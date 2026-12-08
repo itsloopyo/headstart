@@ -1,0 +1,128 @@
+schema = 1
+
+# Ported from Subnautica.toml: Below Zero keeps Subnautica's Player, menus, PDA, HandReticle,
+# PlayerMask and uGUI_Pings types (Assembly-CSharp of build 20245197), and the fleet mod
+# (SubnauticaBelowZeroHeadTracking 1.x, GameState/GameplayDetector.cs, UI/*Compensation.cs) reads
+# the same members.
+[game]
+name = "Subnautica: Below Zero"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 848450, read 2026-12-03)"
+exe = "SubnauticaZero.exe"
+engine = "unity"
+steam = 848450
+# Single player only; no anti-cheat files, and none of EasyAntiCheat, BattlEye or VAC in the
+# exe, UnityPlayer.dll or the Managed assemblies.
+anticheat = []
+culling = "backend: managed/UniversalHeadTracking.Unity/Runtime/Scopes.cs: the drawn [[scope]] runs WaterSurfaceOnCamera.OnUpdate, which culls the water surface's patches against the frustum planes of the camera before the render, with the head pose on the camera's transform and view matrix and the lens at GameFov; Host.OnPreRender poses the camera in Camera.onPreCull before Unity culls the rest"
+
+[[gate]]
+kind = "while_false"
+path = "Player.main"
+reason = "no player"
+
+[[gate]]
+kind = "while_true"
+path = "uGUI_MainMenu.main.gameObject.activeInHierarchy"
+reason = "main menu"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "IngameMenu.main.selected"
+reason = "in-game menu"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "WaitScreen.IsWaiting"
+reason = "loading"
+
+# The PDA draws through its own world-space canvas and camera, which a moved view breaks.
+[[gate]]
+kind = "while_true"
+path = "Player.main.pda.isInUse"
+reason = "PDA open"
+unreadable = "pass"
+
+# Cinematics (ladders, hatches, story scenes) animate the camera themselves. Piloting sets
+# cinematic mode too but keeps look-around on, and there the head looks round the cockpit
+# (MainCameraControl.OnUpdate: mouse look runs while !cinematicMode || lookAroundMode).
+# Marked cutscene: the cinematics above. Death keeps the gate below.
+[[gate]]
+kind = "while_true"
+path = "MainCameraControl.main.cinematicMode"
+unless = ["MainCameraControl.main.lookAroundMode"]
+reason = "cinematic"
+unreadable = "pass"
+cutscene = true
+
+[[gate]]
+kind = "while_true"
+path = "MainCameraControl.main.deathSequence"
+reason = "player dead"
+unreadable = "pass"
+
+[aim]
+exclude_layers = ["Player"]
+
+[reticle]
+elements = ["HandReticle.main"]
+
+[hide]
+under = "Player.main"
+names = [
+    "diveSuit_head_geo",
+    "player_head",
+    "scuba_head",
+]
+
+# Swimming has no stable up, so the lean is laid in the view, not on the horizon.
+[position]
+basis = "view"
+
+# Swimming has no stable up.
+[view]
+yaw_mode = "camera"
+
+# The held flashlight's beam turns with the head (ToggleLights.lightsParent holds the lights;
+# turning the whole tool pulls the model out of the hand). Any other held tool reads null here.
+[[follow]]
+component = "Inventory.main.GetHeldObject().GetComponent(typeof(FlashLight)).toggleLights.lightsParent"
+
+# The flashlight helmet's lamp is set to the clean camera rotation each Update
+# (FlashlightHelmet.UpdateEquipped), so it is turned while the frame renders.
+[[follow]]
+component = "Inventory.main.equipment.GetItemInSlot(\"Head\").item.GetComponent(typeof(FlashlightHelmet)).lightModelPlug"
+
+# The dive mask is face-worn, so it turns exactly with the view. PlayerMask places its parts in
+# LateUpdate (UpdateForCamera); moving it at pre-render comes after that. Inactive while not diving. Below Zero keeps the mask's object
+# in a private field filled from scubaMaskModelSpawn (Player.cs).
+[[follow]]
+component = "Player.main.scubaMaskModel.GetComponentInChildren(typeof(PlayerMask), true)"
+light = false
+stage = "pre_render"
+
+# Ping markers follow the head pose (Runtime/Modules/Subnautica.cs; uGUI_Pings.pingCanvas is the
+# same field in Below Zero).
+[[module]]
+name = "unity.subnautica.hud"
+
+# The eye rises and moves forward while diving (Player.MotorMode Dive = 1, Seaglide = 2, as in
+# Subnautica).
+[[module]]
+name = "unity.subnautica.swim_offset"
+
+# The water surface is a grid of patches that WaterSurfaceOnCamera.OnUpdate culls between renders
+# (ManagedUpdate queue UpdateInput): WaterSurface.BeginRenderWaterSurface hands the camera to
+# HeightFieldMesh.BeginRender, which drops every patch outside CameraUtils.GetSharedFrustumPlanes
+# of the camera. The same path as Subnautica's, where the surface seen from below went missing past
+# the edges of the unturned view. Drawn, the planes are the view as drawn. It runs in Update, before
+# the host takes this frame's head pose in LateUpdate, so it culls with the previous frame's.
+[[scope]]
+method = "WaterSurfaceOnCamera.OnUpdate"
+view = "drawn"
+
+# Assembly-CSharp has no aim state or zoom: the camera's field of view is only the options' setting
+# (MiscSettings.fieldOfView, set through SNCameraRoot), and the tools fire along the camera.
+[absent]
+ads = "the tools and cannons fire from the hip along the view; the game has no sights or zoom"

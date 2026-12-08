@@ -1,0 +1,53 @@
+schema = 1
+
+[game]
+name = "Ghostrunner"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1139900, read 2026-12-03)"
+exe = "Ghostrunner-Win64-Shipping.exe"
+steam = 1139900
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# Death killcam. Unreadable reads as dead.
+# ghostrunner-headtracking src/player_rig.cpp:86-93,140; src/game_state.cpp:128
+[[gate]]
+kind = "while_true"
+path = "pawn.bIsPlayerDead"
+reason = "player dead"
+
+# The game's own pause menu flag on the game instance (BP_GameManager_C), which
+# opens before the clock stops. Missing or unreadable blocks.
+# src/game_state.cpp:100,145
+[[gate]]
+kind = "while_true"
+path = "game_instance.bIsPauseMenuOpened"
+reason = "pause menu open"
+
+# Cutscene, killcam or scripted camera: the clean view is more than 60 cm or
+# 35 degrees off the pawn's FollowCameraRef. A null camera blocks as "no player".
+# src/player_rig.cpp:86-93; src/game_state.cpp:29-30,155-168
+[[gate]]
+kind = "view_near"
+path = "pawn.FollowCameraRef"
+max_cm = 60
+max_deg = 35
+reason = "view is not the pawn's camera (cutscene or killcam)"
+
+# The whole crosshair panel moves, so the sensory-boost gauge (BrdSlowmotion)
+# and the dash charges (BrdDash) laid out round BrdCrosshair go with it. The
+# native UPanelCrosshair matches BP_PanelCrosshair_C through its class chain,
+# and every live panel (campaign and Hel HUDs) is moved. The aim is traced
+# 1000 m out, as the mod's is.
+# ghostrunner-headtracking src/reticle.cpp:27-42; its notes:55-60; src/view_hook.cpp:150
+[reticle]
+widget = "PanelCrosshair"
+distance_m = 1000
+
+# Standoff 10 cm: the near clip is 1 cm (ConsoleGameEngine::NearClipPlane).
+# src/config.h:35-37; its notes:145-146
+[collision]
+radius_cm = 10
+
+# The katana, the shuriken and the skill wheel's abilities raise no sight, and
+# the pawn has no zoom state. ghostrunner-headtracking src/tracking_gate.h:18-22
+[absent]
+ads = "the runner carries a katana and shuriken, and nothing raises a sight"

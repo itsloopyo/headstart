@@ -1,0 +1,195 @@
+schema = 1
+
+[game]
+name = "Grand Theft Auto IV"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 12210, read 2026-12-03)"
+exe = "GTAIV.exe"
+engine = "rage"
+steam = 12210
+culling = "proven: run 1109-180953 of 2026-11-09 (Steam GTAIV.exe 1.2.0.59, indoors in a save the rig's Return taps loaded, the game's 5120x1440 picture in a 1280x720 window, squeezed to half its width in the captures, so the unposed view reaches far round either side; how far was not measured): the Detour in native/rage/src/iv/iv_view.cpp hands the render viewport's camera setter the head-posed camera for the game CViewport's render viewport, and the setter goes on to that viewport's view matrix and frustum (iv_discovery.h). Captures at head yaw +60, yaw -60 and pitch +45 (the view log reads +59.3 from a clean facing of 82.0 degrees, then -58.6 and +44.5 from 78.7 degrees and pitch -6.1) draw what lies past the unposed view's edges: the near wall with its rail and skirting right of the kitchen (yaw +60, where the poster and the drawer cabinet at the unposed view's right edge sit left of centre), the window with its green curtains and the television on its stand, left of the framed picture at the unposed view's left edge (yaw -60), and the ceiling and its pendant lamp above the cornice at the unposed view's top (pitch +45), the unposed view being the set kept from 78.7 degrees and pitch -6.1, as the first set, at 82.0, was overwritten. Beside them, views turned by the mouse (the on-foot camera orbits the player, so these are from a moved eye) show the same kitchen (none shows the near wall, which the moved eye leaves behind it), the window and television at the left edge, and the lamp, from headings 1.9, 3.9 and 2.8 degrees off the head-posed ones (143.2 against 141.3, 24.0 against 20.1, and pitch 40.9 at 80.7 against 38.4 at 77.9). No hole was seen in any capture. Each capture was taken about 3 s after the pose was set, in one room, so a cull a frame behind the head, distance LODs and the city's streaming were not exercised. Four of the 27 window captures came back all black, head-posed and mouse-turned alike"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# GTA IV's native hashes match no published name list, so each name below says
+# what the native was seen to do in GTAIV.exe 1.2.0.59 (Complete Edition): read
+# from its handler's code in the running game's memory, and checked in play
+# where a line says so. The backend looks each hash up in the running game's
+# native table and stops if one is not there.
+[natives]
+# The frontend and pause menu flag: 1 in the title menus and the pause menu, 0 in
+# play, cutscenes and loading (read in game, 2026-11-03).
+PAUSE_MENU_UP = "0x4af14146"
+# 1 while a cutscene plays (the opening cutscene, read in game, 2026-11-03).
+CUTSCENE_RUNNING = "0x4fe17259"
+# The network session's state, an int the session code moves from 0 (no
+# session, read in every single player state) through 1 to 19:
+# true for states 1 to 7, the ones a session is set up and joined in.
+SESSION_JOINING = "0x7563071d"
+# true for states 6 and up, except 17.
+SESSION_UP = "0x59f24327"
+# true in state 10, or in state 8 while signed in with a player slot. The
+# game's phone script reports the session as started after it.
+SESSION_STARTED = "0x65b83afb"
+# true while signed in, with a player slot, in states 8 to 15.
+SESSION_PLAYING = "0x1cf773d4"
+# (ped handle, bone tag, x, y, z, Vector3* out): the bone's world position plus
+# that offset along the bone's axes. Its handler (0x0137f460) hands its
+# arguments to 0x013875b0, which reads the ped from its handle and then calls
+# the ped's bone matrix getter (0x011c70b0, ret 8), the call first person
+# finds its getter by.
+PED_BONE_POSITION = "0x43475bb3"
+# (ped handle) -> BOOL: true while the ped's byte +0x26c has 4 set and its
+# vehicle (+0xb30) is not null (0x013887e0). The lean trace reads the same two
+# fields to skip the player's vehicle.
+PED_IN_VEHICLE = "0x71184da3"
+
+# Multiplayer. The backend never starts in a session and takes every hook out the
+# first time any of these reads true. Between them they cover every session state
+# but 17, which the session code only enters from another session state, by when
+# the guard has already tripped.
+[online]
+while_true = ["SESSION_JOINING", "SESSION_UP", "SESSION_STARTED", "SESSION_PLAYING"]
+
+[[gate]]
+kind = "while_true"
+path = "PAUSE_MENU_UP"
+reason = "the pause menu is up"
+
+# Marked cutscene: CUTSCENE_RUNNING is the game's own cutscene test.
+[[gate]]
+kind = "while_true"
+path = "CUTSCENE_RUNNING"
+reason = "a cutscene is running"
+cutscene = true
+
+# The lean is traced with the world line test the crosshair uses, with the flags
+# the HUD's own crosshair line test hands it (push 7 at 0xdaa747).
+[collision]
+radius_cm = 15
+line_flags = 7
+in_vehicle = "PED_IN_VEHICLE"
+
+# First person. The eye is read off the head bone, tag 0x4b5: the game's own
+# camera code looks a ped's head up by that tag and puts a camera at the bone's
+# world position (push 0x4b5 at 0x01534c55, then +0x30 of the matrix 0x00cb0260
+# returns, written to the camera at 0x01534cf8).
+# eye_m is right and ahead of that bone level along the game camera's heading,
+# and up the world's Z, so the face sits behind the near plane; a starting
+# value, not measured in game. The bone getter copies the matrix the
+# skeleton was last built to (RVA 0x5e70b0, from the array at +0x14 of the
+# skeleton), and the game builds it after the camera (the follow camera's
+# update asks for the head look the build applies), so with [collision] on
+# the backend moves the head with the car or ped he rides by as much as that
+# moved since the last frame; without it the eye sat behind Niko's face in a
+# moving car (owner, 2026-11-21: "the back of Niko's eyeballs"). With
+# [collision] on, the eye is also pulled back toward the head where a wall is
+# closer than the near plane ahead of it. The game viewport's near plane is
+# otherwise the camera's own (+0x64 of the camera frame, handed to Perspective at 0x014263ab); 0.1 m
+# keeps a wall the lean stops at (15 cm) drawn.
+#
+# Camera types are what the camera type virtual (vtable +0x28) returns, read for each class from its
+# RTTI vtable in 1.2.0.59: CCamFollowPed 1, CCamFollowVehicle 2, CCamAimWeapon
+# 9, CCamAimWeaponVeh 19 are the player's own cameras, and first person draws
+# while one is in the camera tree under CCamFinal (the tree the HUD searches
+# for the aim camera, and the game for its scope at 0x011964d0). The rest hand
+# the view back while the game draws one: while it is on the line of cameras
+# each of which takes its frame from the next, from CCamFinal down, as CCam's
+# child update picks them (iv_discovery.h FindCameraLinks). Being in the tree
+# is not enough: CCamFinal's second virtual (RVA 0x846aa0) makes a
+# CCamCutscene, a CCamScript and a CCamDebug as its children with the 0x4 flag
+# cleared, and the owner's log of 2026-11-21 had first person handing the view
+# to a CCamCutscene in the tree every time the key was pressed in ordinary play.
+# CCamFpsWeapon 27 (the sniper scope), CCam1stPerson 17, CCamScript 6,
+# CCamScripted 14, CCamCutscene 15, CCamSpline 25, CCamCinematic 22,
+# CCamCinematicHeliChase 23, CCamCinematicCamMan 24, CCamCinematicVehOffset 36,
+# CCamCinematography 26, CCamAnimated 31, CCamIntermezzo 32, CCamViewSeq 33,
+# CCamViewFind 34, CCamBusted 10, CCamWasted 16, CCamPhoto 11, CCam2Player 13,
+# CCam2PlayerVeh 18, CCamReplay 37, CCamFree 38, CCamDebug 39, CCamMarket 40.
+# CCamFinal makes CCamScript with 0x4 clear, and the handler a script turns
+# its cameras on with (RVA 0x5bad70) sets 0x4 and 0x8 on it from the script's
+# arguments. A blend into or out of a script's shot is a CCamInterp (3) that
+# handler puts beside CCamScript with 0x4 and 0x8 set (RVA 0x847120). The walk
+# ends at it, so first person stays on through the blend (CCamScript's own
+# blend time is 1000 ms, RVA 0x847260) and gives way once CCamScript is drawn.
+# 3 is not named: other code makes one too (RVA 0x840ca0), and where that runs
+# in play was not read.
+#
+# strafe_task is the player's on-foot move task. Its update (RVA 0x673ed0 in
+# 1.2.0.59, found from the class's RTTI vtable) moves Niko one of two ways by
+# the task's byte +0x20: the walk (RVA 0x6741d0) turns him to where the stick
+# points and runs him that way, the strafe (RVA 0x6746d0, what the game uses
+# while he aims) splits the stick into ahead and aside along his body.
+# With the eye drawn the backend holds the task in the strafe and sets the
+# heading he turns to (ped +0xaa4) to the view's.
+#
+# follow_camera is the camera behind him on foot. Read in its update (vtable
+# slot 4, RVA 0x61f9d0), with no look input its heading still moves three ways:
+# - It takes its new heading and pitch from the line between where it stood
+#   after its last update (its +0x230) and Niko's pivot now, so a sidestep pans
+#   the view. With the eye drawn the backend moves that remembered position
+#   by as much as Niko's matrix moved, so a pivot that moves as his matrix
+#   does leaves the line's direction alone. Where the pivot comes from was
+#   not followed.
+# - It swings toward the heading his move blender gives (RVA 0x6226f0), at a
+#   rate that grows with his speed. That is switched off while byte +0x328d of
+#   the player's controls is set, a byte the controls' own update sets
+#   (RVA 0x4f4d00); what sets it was not followed further. With it clear the
+#   swing still runs, toward a body the backend is turning to the view.
+# - When two lookups (ids 0x410 and 0x412) both answer, the move stick's
+#   sideways axis is fed in as look input (RVA 0x6217b0). What they stand for
+#   is not known.
+# A run on 2026-11-09 saw the idle camera's heading move from 82.0 to 78.7
+# degrees in 20 to 30 s with the mouse still. Nothing read here accounts for it.
+#
+# All of this is read in the game's code while it ran. The owner played first
+# person on foot on 2026-11-24 and it looked right. Firing a weapon in first
+# person, at the hip or aimed, has not been tried.
+[first_person]
+bone_position = "PED_BONE_POSITION"
+head_bone = 0x4b5
+eye_m = [0.0, 0.08, 0.14]
+near_clip_m = 0.1
+start_on = false
+strafe_task = "CTaskSimpleMovePlayer"
+follow_camera = "CCamFollowPed"
+draw_under = [1, 2, 9, 19]
+yield_to = [27, 17, 6, 14, 15, 25, 22, 23, 24, 36, 26, 31, 32, 33, 34, 10, 16, 11, 13, 18, 37, 38, 39, 40]
+
+# The sights: the sniper rifles' scope is the game's CCamFpsWeapon (type 27),
+# the camera the game itself searches the tree for to know the scope is up
+# (find(27) at 0x011964d0). The right mouse aim with other weapons is
+# CCamAimWeapon (9), an over-the-shoulder third person view with the crosshair
+# off centre, so it is not a sight, as San Andreas's AIMWEAPON is not
+# (gta-sa.toml). First person yields to 27 above, so a scope raised there is
+# the game's own camera, posed as in third person. Not yet seen in game.
+[ads]
+aiming = "camera_type=27"
+
+# Read in GTAIV, TLAD and TBoGT common/data/WeaponInfo.xml: no weapon type or
+# entry names a flashlight or torch.
+[absent]
+light-follow = "the player carries no light: no weapon in the game's three WeaponInfo.xml files has one"
+
+# The crosshair. The HUD's crosshair update (0xda87b0 in the 1.2.0.59 image at
+# base 0xbe0000) takes the free-aim reticle's screen point from the active aim
+# camera (+0x244, +0x248) through one getter the backend finds by its code
+# shape, and lays the crosshair out there; the lock-on reticle is projected
+# through the game viewport and already follows the drawn view. The backend
+# traces the clean aim through that point and moves the crosshair to where the
+# hit is seen from the drawn eye. line_flags 7 is what the same update hands
+# its own crosshair line test (push 7 at 0xdaa747). The point is a fraction of
+# the screen, and how the HUD lays it on a screen that is not 16:9 is not known,
+# so there, or with the picture between bars, the head pose is held while a
+# crosshair is shown (iv_hud_place.h).
+[reticle]
+distance_m = 200
+line_flags = 7
+
+# The game viewport is a CViewportGame (RTTI). Where it keeps its render viewport
+# (+0x10, built first by CViewport's constructor), where that keeps the camera
+# matrix it is given (+0x40, the copy that opens the render viewport's camera setter), its
+# projection (+0x1c0, built by the perspective call the rebuild makes) and
+# Perspective's vertical FOV, aspect, near and far (+0x2b8 on) are read from the
+# game's code at load (iv_discovery.h FindRenderViewport, FindCameraSetter,
+# FindPerspective; values as read in 1.2.0.59).
+[viewport]
+class = "CViewportGame"

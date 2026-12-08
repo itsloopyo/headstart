@@ -1,0 +1,33 @@
+# Settings and files
+
+The **Settings** page has the defaults for all your games. Each game's page has its own settings, and
+those win.
+
+**Closing the window** leaves Headstart in the tray, so your games keep their head tracking.
+Right-click the tray icon for quick controls, or pick Exit to quit. If you'd rather the close button
+quit, turn off **Keep running in the tray when I close the window**.
+
+**Starting with Windows** is a switch in Settings too.
+
+**Updates** install by themselves the next time Headstart starts. You can turn that off. See
+[updates.md](updates.md).
+
+**The box at the top left of the window** has a few things you can change without opening Settings:
+
+- **Auto inject** turns head tracking on when you switch to a supported game, however you started it.
+- **Auto webcam** starts the webcam when a game needs it. See [trackers.md](trackers.md).
+- **Recenter key** is the key that recenters the webcam.
+- **Input port** is the port your tracker sends to.
+- **Output port** sends the webcam's tracking to another app. Leave it empty to use the webcam in
+  Headstart.
+- If you have more than one webcam, you can pick which one to use.
+
+## Where things are kept
+
+| What | Where |
+|---|---|
+| Defaults for every game | `%AppData%\CameraUnlock\Defaults.ini` |
+| One game's settings | `%AppData%\com.cameraunlock.desktop\games\<exe name>.ini` |
+| Headstart's own settings | `%AppData%\com.cameraunlock.desktop\settings.toml` |
+| A game's log | `%LocalAppData%\com.cameraunlock.desktop\logs\<exe name>.log` |
+| The webcam's log | `%LocalAppData%\com.cameraunlock.desktop\logs\webcam.log` |

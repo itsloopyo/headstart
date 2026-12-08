@@ -1,0 +1,11 @@
+id = "zomboid"
+version = "0.3.0"
+process_started = 134070912000000000
+package = 'C:\Users\p\pkg\zomboid\0.3.0'
+
+[java_agent]
+jar = 'C:\Users\p\pkg\zomboid\0.3.0\Mod.jar'
+
+[java_agent.properties]
+"cameraunlock.zomboid.gameDirectory" = 'C:\Users\p\games\PZ'
+"z.empty" = ""

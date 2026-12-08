@@ -1,0 +1,91 @@
+schema = 1
+
+[game]
+name = "Prey"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 480490, read 2026-12-03)"
+exe = "Prey.exe"
+engine = "cryengine"
+steam = 480490
+gog = 1158493447
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/cry/src/cry_flash_reticle.cpp: [flash_reticle] names the Flash reticle's position, moved onto the clean aim"
+culling = "proven: runs prey-fix-20261109-021149 and prey-bug-20261109-023543 (Steam, Morgan's apartment from +map campaign/research/simulationlabs, the same script, head poses and body facings in both): PutPose poses the view camera with UpdateFrustum inside ISystem::Render, and occlusion_prep hands the coverage buffer prep (RVA 0x23ffb0 on Steam) a copy of the camera with the head pose in it. Without it, with the coverage buffer on, every head-posed capture loses something: a desk (yaw +60), the painting, wall lamp and light switch (yaw -60), the ceiling duct (pitch +45), and from a body facing 52 degrees further round a workbench with its shelves and boxes and part of the dark wall, showing the room behind it (yaw +60), and the front door with the suit hung on it (yaw -60). With it, the captures at head yaw +60 and -60 from both facings and pitch +45 from the first draw all of those, and the mouse-turned view at 51 degrees agrees with yaw +60"
+weapon = "backend: native/cry/src/cry_cvars.cpp: the profile's [[cvar]] holds r_DrawNearFoV, the FOV the weapon and hands are drawn at, on cl_fov as the world is drawn, so the gun is drawn through the world's projection"
+# None found. The Steam store lists Single-player and no multiplayer
+# category or anti-cheat notice (store API, 2026-11-13). The Steam
+# copy (build 5297220) has no anti-cheat file anywhere in its install, and
+# Prey.exe and PreyDll.dll name no EasyAntiCheat, BattlEye or Valve Anti-Cheat.
+# PreyDll.dll keeps CryEngine's PunkBuster console text ("Sets PunkBuster
+# client enabled state", "for the next MP session") but names no pbcl.dll or
+# pbsv.dll, and no Pb folder is installed. The GOG and Game Pass builds were
+# not read.
+anticheat = []
+
+# The flashlight beam turns 1.5x the head's turn, so it lands on what the eyes
+# turned to. Its ArkLight component is handed over live only by the setter its
+# _fBrightness property handler calls; the beam is that component's entity,
+# turned through IEntity::SetPosRotScale (cry_named.h FindHeadLight). On the
+# Steam build of 2019-07-03 discovery finds what prey-headtracking
+# src/PreyHeadTracking/mods/steam_offsets.cpp pinned: the setter 0x14737B0,
+# the entity at +0x38, the class vtable 0x1E405E8 and SetPosRotScale 0x90AF90,
+# measured there, and the entity's transform at +0x38
+# (Flashlight.cpp kEntityPositionOff and the two after it). The Game Pass build
+# was not read.
+[light]
+component = "ArkLight"
+brightness = "_fBrightness"
+
+# The reticle is a Flash movie's: the free-aim reticle update fetches the
+# DanielleHUD element and calls reticlePosition(x, y) on it. Its own place is
+# 0.5 across and, down, the field g_reticleYPercentage is registered on
+# (cry_named.h FindFlashReticle). On the Steam build discovery finds the
+# pinned element fetch 0x1665780, call 0x11797C0 and the float at +0x2D0 in
+# the block the global at 0x2C16830 points to (steam_offsets.cpp).
+[flash_reticle]
+function = "reticlePosition"
+y_variable = "g_reticleYPercentage"
+# Its x and y are fractions of a 16:9 stage scaled to cover the screen (Flash
+# noBorder): past 16:9 the top and bottom run off the screen, below it the sides.
+# Measured in game at 1440x1080, 3840x1080 and 5120x1440: the rest of 0.575 down
+# draws 0.6495 down a 32:9 screen, and 0.3949 across draws 0.3594 across a 4:3 one
+# (prey-headtracking src/PreyHeadTracking/utility/CameraMath.hpp HudScale).
+stage = [16, 9]
+scale = "no_border"
+
+# The world markers are projected by the HUD update two single callers above
+# the function naming markerUpdateArray, before Render, so it runs with the
+# head pose in the camera; the call inside it that reads GetViewCamera itself,
+# the focus update, picks what can be used through the camera and gets the
+# game's own back. The first-person body is placed on the view through the
+# entity render's GetViewCamera call, and is handed the game's own camera too,
+# or it would turn twice. On the Steam build these are the pinned HUD update
+# 0x1667440, focus update 0x1585320 and the call returning to 0x974575
+# (steam_offsets.cpp).
+[view]
+tracked = { name = "markerUpdateArray", callers = 2 }
+# The coverage buffer prep (RVA 0x23ffb0 on Steam) is handed the game's own
+# camera, so with the head turned it culled what is on screen against the view
+# the body faces (prey-headtracking GameCVars.cpp SuppressCoverageBuffer turned
+# e_CoverageBuffer off for it). Discovery reaches it through the 3D engine's
+# leaf PrepareOcclusion and an adjustor thunk, and it is handed a copy of the
+# camera with the head pose in it instead.
+occlusion_prep = true
+
+# The weapon and hands are drawn through r_DrawNearFoV (55 degrees) and the
+# world through cl_fov, so a head turn swept the weapon further than the world
+# (GameCVars.cpp MatchWeaponFieldOfView). The world is drawn at GameFov where
+# one is set, not at cl_fov, so the weapon follows cl_fov as GameFov draws it.
+[[cvar]]
+name = "r_DrawNearFoV"
+follow = "cl_fov"
+fov = true
+
+# In the exterior sections the first-person body is the space suit, drawn as
+# one node hung off the eye, and turns with the head; floating, yaw is the
+# head's own. The suit hangs 0.46 m below the eye in the airlock and 0.69 m
+# outside, the body on foot 1.00 m crouched and 1.70 m standing, so it turns
+# from under 0.90 m and stops past 1.10 m (prey-headtracking
+# src/PreyHeadTracking/mods/CryEngineCamera.cpp:78-98).
+[body]
+near_m = 0.90
+far_m = 1.10

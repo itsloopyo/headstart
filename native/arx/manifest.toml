@@ -1,0 +1,4 @@
+name = "arx"
+label = "Arx backend"
+about = "Arkane's engine for Arx Fatalis: the head pose on the player's camera only while the frame is drawn, the camera the game plays with left clean (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Arx.x86.dll"

@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! The changes the page makes to the settings, one setting at a time, and how each lands in the
+//! file.
+
+use headshot::smoothing::Engine;
+use serde::Deserialize;
+
+use super::checked::{Amount, CountsPerDegree, Fov, GameKey, LanguageCode, Players, Port, RecenterKey, SendPort};
+use super::{BoxArtTable, File, MouseLookTable, TrackerSmoothing, TrackerTable, WebcamSmoothing, WebcamTable};
+use crate::boxart::RawArtId;
+
+/// One change to one setting, as the page sends it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Edit {
+    Set { setting: Setting },
+    /// Removes the setting from the file, so it takes its default. Auto inject has none: its
+    /// only default is "not asked".
+    Reset { key: Key },
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "key", content = "value", rename_all = "snake_case")]
+pub enum Setting {
+    AutoMode(bool),
+    /// A language's code in locales/languages.json.
+    Language(String),
+    /// The in-game keys' list syntax, by name; empty for no key.
+    RecenterKey(String),
+    OneGameList(bool),
+    NewestFirst(bool),
+    /// Lists this game before the others on the Games page, by the catalog's game key.
+    FavouriteGame(String),
+    CloseToTray(bool),
+    UpdateAutomatically(bool),
+    /// Set by Headstart once it has said it is still in the tray.
+    ToldAboutTray(bool),
+    TrackerPort(i64),
+    /// Turns smoothing on or off for one player's tracker.
+    TrackerSmoothingPlayer { player: i64, on: bool },
+    TrackerSmoothingAmount(f64),
+    WebcamCamera(String),
+    WebcamFov(f64),
+    WebcamSmoothingEngine(Engine),
+    WebcamSmoothingAmount(f64),
+    WebcamSmoothingMoves(f64),
+    /// Whether the window asks the player to choose a webcam when a camera is plugged in and none was chosen, or the chosen one is not plugged in.
+    WebcamAskCamera(bool),
+    /// Whether the webcam starts by itself while a game Headstart turned on runs.
+    WebcamAutoStart(bool),
+    /// Sends the webcam's poses to this port on this PC instead of Headstart's tracker port.
+    WebcamSendPort(i64),
+    /// Whether the camera's tilt is measured as the webcam starts and the centre levelled by it.
+    WebcamCameraTilt(bool),
+    MouseLook { exe: String, field: MouseLookField },
+    /// Keeps this game's old standalone head tracking mod beside Headstart, by the catalog's
+    /// game key.
+    KeepOldMod(String),
+    /// Whether the Games page offers to download missing box art.
+    BoxArtAsk(bool),
+    /// Adds games, by art id, to those the page has offered box art for.
+    BoxArtOffered(Vec<RawArtId>),
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "key", content = "value", rename_all = "snake_case")]
+pub enum MouseLookField {
+    CountsPerDegree(f64),
+    InvertYaw(bool),
+    InvertPitch(bool),
+    PauseOnCursor(bool),
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "key", rename_all = "snake_case")]
+#[allow(clippy::enum_variant_names, reason = "RecenterKey is the recenter_key setting's name")]
+pub enum Key {
+    /// Follows the system's language.
+    Language,
+    RecenterKey,
+    OneGameList,
+    NewestFirst,
+    /// Lists this game among the others again.
+    FavouriteGame { game: String },
+    CloseToTray,
+    UpdateAutomatically,
+    TrackerPort,
+    TrackerSmoothingPlayers,
+    TrackerSmoothingAmount,
+    WebcamFov,
+    WebcamSmoothingEngine,
+    WebcamSmoothingAmount,
+    WebcamSmoothingMoves,
+    WebcamAskCamera,
+    WebcamAutoStart,
+    WebcamSendPort,
+    WebcamCameraTilt,
+    MouseLook { exe: String, field: MouseLookKey },
+    /// Offers again to uninstall this game's old standalone mod.
+    KeepOldMod { game: String },
+    BoxArtAsk,
+    /// Forgets which games were offered box art, so the page asks about every one again.
+    BoxArtOffered,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseLookKey {
+    CountsPerDegree,
+    InvertYaw,
+    InvertPitch,
+    PauseOnCursor,
+}
+
+impl Edit {
+    pub fn touches_tracker_port(&self) -> bool {
+        matches!(self, Edit::Set { setting: Setting::TrackerPort(_) } | Edit::Reset { key: Key::TrackerPort })
+    }
+
+    /// Where the webcam's poses go, which a running session takes by starting again.
+    pub fn touches_webcam_send_port(&self) -> bool {
+        matches!(self, Edit::Set { setting: Setting::WebcamSendPort(_) } | Edit::Reset { key: Key::WebcamSendPort })
+    }
+
+    /// Which players a game's backend smooths, or how much: written into every game Headstart has on.
+    pub fn touches_tracker_smoothing(&self) -> bool {
+        matches!(
+            self,
+            Edit::Set { setting: Setting::TrackerSmoothingPlayer { .. } | Setting::TrackerSmoothingAmount(_) }
+                | Edit::Reset { key: Key::TrackerSmoothingPlayers | Key::TrackerSmoothingAmount }
+        )
+    }
+
+    /// The field of view, the smoothing or the camera tilt, which a running webcam session takes as they change.
+    pub fn touches_webcam_tuning(&self) -> bool {
+        matches!(
+            self,
+            Edit::Set {
+                setting: Setting::WebcamFov(_) | Setting::WebcamSmoothingEngine(_) | Setting::WebcamSmoothingAmount(_) | Setting::WebcamSmoothingMoves(_) | Setting::WebcamCameraTilt(_)
+            } | Edit::Reset { key: Key::WebcamFov | Key::WebcamSmoothingEngine | Key::WebcamSmoothingAmount | Key::WebcamSmoothingMoves | Key::WebcamCameraTilt }
+        )
+    }
+}
+
+impl File {
+    pub(super) fn apply(&mut self, edit: &Edit) -> Result<(), String> {
+        match edit {
+            Edit::Set { setting } => self.set(setting)?,
+            Edit::Reset { key } => self.reset(key)?,
+        }
+        self.prune();
+        Ok(())
+    }
+
+    fn set(&mut self, setting: &Setting) -> Result<(), String> {
+        match setting {
+            Setting::AutoMode(on) => self.auto_mode = Some(*on),
+            Setting::Language(code) => self.language = Some(LanguageCode::new(code)?),
+            Setting::RecenterKey(text) => self.recenter_key = Some(RecenterKey::new(text)?),
+            Setting::OneGameList(on) => self.one_game_list = Some(*on),
+            Setting::NewestFirst(on) => self.newest_first = Some(*on),
+            Setting::FavouriteGame(game) => {
+                self.favourite_games = Some(self.favourite_games.clone().unwrap_or_default().with(GameKey::new(game)?)?);
+            }
+            Setting::CloseToTray(on) => self.close_to_tray = Some(*on),
+            Setting::UpdateAutomatically(on) => self.update_automatically = Some(*on),
+            Setting::ToldAboutTray(told) => self.told_about_tray = Some(*told),
+            Setting::TrackerPort(port) => self.tracker_mut().port = Some(Port::new(*port)?),
+            Setting::TrackerSmoothingPlayer { player, on } => {
+                let s = self.tracker_smoothing_mut();
+                let mut list: Vec<i64> = s.players.as_ref().map_or_else(Vec::new, |p| p.get().iter().map(|&n| i64::from(n)).collect());
+                list.retain(|&n| n != *player);
+                if *on {
+                    list.push(*player);
+                }
+                s.players = Some(Players::new(list)?);
+            }
+            Setting::TrackerSmoothingAmount(amount) => self.tracker_smoothing_mut().amount = Some(Amount::new(*amount)?),
+            Setting::WebcamCamera(camera) => self.webcam_mut().camera = Some(camera.clone()),
+            Setting::WebcamFov(fov) => self.webcam_mut().fov_deg = Some(Fov::new(*fov)?),
+            Setting::WebcamSmoothingEngine(engine) => self.webcam_smoothing_mut().engine = Some(*engine),
+            Setting::WebcamSmoothingAmount(amount) => self.webcam_smoothing_mut().amount = Some(Amount::new(*amount)?),
+            Setting::WebcamSmoothingMoves(moves) => self.webcam_smoothing_mut().moves = Some(Amount::new(*moves)?),
+            Setting::WebcamAskCamera(on) => self.webcam_mut().ask_camera = Some(*on),
+            Setting::WebcamAutoStart(on) => self.webcam_mut().auto_start = Some(*on),
+            Setting::WebcamSendPort(port) => self.webcam_mut().send_port = Some(SendPort::new(*port)?),
+            Setting::WebcamCameraTilt(on) => self.webcam_mut().camera_tilt = Some(*on),
+            Setting::KeepOldMod(game) => {
+                let table = self.old_mods.get_or_insert_with(Default::default);
+                table.keep = table.keep.with(GameKey::new(game)?)?;
+            }
+            Setting::BoxArtAsk(on) => self.box_art_mut().ask = Some(*on),
+            Setting::BoxArtOffered(ids) => {
+                let table = self.box_art_mut();
+                table.offered = Some(table.offered.clone().unwrap_or_default().with(ids)?);
+            }
+            Setting::MouseLook { exe, field } => {
+                let t = self.mouse_look_mut(exe);
+                match field {
+                    MouseLookField::CountsPerDegree(v) => t.counts_per_degree = Some(CountsPerDegree::new(*v)?),
+                    MouseLookField::InvertYaw(v) => t.invert_yaw = Some(*v),
+                    MouseLookField::InvertPitch(v) => t.invert_pitch = Some(*v),
+                    MouseLookField::PauseOnCursor(v) => t.pause_on_cursor = Some(*v),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Clears the value `key` names. A table this opens empty is dropped again by `prune`,
+    /// which `apply` runs after every edit.
+    fn reset(&mut self, key: &Key) -> Result<(), String> {
+        match key {
+            Key::Language => self.language = None,
+            Key::RecenterKey => self.recenter_key = None,
+            Key::OneGameList => self.one_game_list = None,
+            Key::NewestFirst => self.newest_first = None,
+            Key::FavouriteGame { game } => {
+                let key = GameKey::new(game)?;
+                self.favourite_games = self.favourite_games.as_ref().map(|g| g.without(&key));
+            }
+            Key::CloseToTray => self.close_to_tray = None,
+            Key::UpdateAutomatically => self.update_automatically = None,
+            Key::TrackerPort => self.tracker_mut().port = None,
+            Key::TrackerSmoothingPlayers => self.tracker_smoothing_mut().players = None,
+            Key::TrackerSmoothingAmount => self.tracker_smoothing_mut().amount = None,
+            Key::WebcamFov => self.webcam_mut().fov_deg = None,
+            Key::WebcamSmoothingEngine => self.webcam_smoothing_mut().engine = None,
+            Key::WebcamSmoothingAmount => self.webcam_smoothing_mut().amount = None,
+            Key::WebcamSmoothingMoves => self.webcam_smoothing_mut().moves = None,
+            Key::WebcamAskCamera => self.webcam_mut().ask_camera = None,
+            Key::WebcamAutoStart => self.webcam_mut().auto_start = None,
+            Key::WebcamSendPort => self.webcam_mut().send_port = None,
+            Key::WebcamCameraTilt => self.webcam_mut().camera_tilt = None,
+            Key::KeepOldMod { game } => {
+                let key = GameKey::new(game)?;
+                let table = self.old_mods.get_or_insert_with(Default::default);
+                table.keep = table.keep.without(&key);
+            }
+            Key::BoxArtAsk => self.box_art_mut().ask = None,
+            Key::BoxArtOffered => self.box_art_mut().offered = None,
+            Key::MouseLook { exe, field } => {
+                let t = self.mouse_look_mut(exe);
+                match field {
+                    MouseLookKey::CountsPerDegree => t.counts_per_degree = None,
+                    MouseLookKey::InvertYaw => t.invert_yaw = None,
+                    MouseLookKey::InvertPitch => t.invert_pitch = None,
+                    MouseLookKey::PauseOnCursor => t.pause_on_cursor = None,
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn tracker_mut(&mut self) -> &mut TrackerTable {
+        self.tracker.get_or_insert_with(Default::default)
+    }
+
+    fn box_art_mut(&mut self) -> &mut BoxArtTable {
+        self.box_art.get_or_insert_with(Default::default)
+    }
+
+    fn mouse_look_mut(&mut self, exe: &str) -> &mut MouseLookTable {
+        self.mouse_look.get_or_insert_with(Default::default).entry(exe.to_string()).or_default()
+    }
+
+    fn tracker_smoothing_mut(&mut self) -> &mut TrackerSmoothing {
+        self.tracker_mut().smoothing.get_or_insert_with(Default::default)
+    }
+
+    fn webcam_mut(&mut self) -> &mut WebcamTable {
+        self.webcam.get_or_insert_with(Default::default)
+    }
+
+    fn webcam_smoothing_mut(&mut self) -> &mut WebcamSmoothing {
+        self.webcam_mut().smoothing.get_or_insert_with(Default::default)
+    }
+}

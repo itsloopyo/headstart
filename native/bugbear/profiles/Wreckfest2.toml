@@ -1,0 +1,82 @@
+schema = 1
+
+[game]
+name = "Wreckfest 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1203190, read 2026-12-03)"
+exe = "Wreckfest2.exe"
+engine = "bugbear"
+steam = 1203190
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "none: a racing game; nothing is aimed"
+culling = "backend: native/bugbear/src/view_hook.cpp: UpdateViewMatrixDetour composes the pose into the render camera's camera-to-world transform before UpdateViewMatrix inverts it and rebuilds the frustum, and it stays on for the frame"
+weapon = "none: a racing game; nothing is held"
+
+# The game patches often, so nothing here is pinned: the camera pipeline and
+# both values are found in each build (wreckfest-2-headtracking
+# src/builds/runtime_discovery.cpp, its notes, "Runtime discovery").
+[view]
+# A car spends real time banked, airborne and upside down, where world up says
+# nothing about where the driver looks (wreckfest-headtracking's notes,
+# "Decisions a future session should not silently undo").
+yaw_mode = "camera"
+# The race cameras, replays and photo mode included
+# (wreckfest-2-headtracking src/game_state.cpp InitGameState).
+cameras = ["romu::CarCamera", "romu::FreeCamera", "romu::TrackSideCamera", "romu::AnimatedCamera", "romu::PhotoModeCamera"]
+menu_cameras = ["romu::GarageCamera", "romu::CarPaintCamera"]
+
+# The lean follows the car's own axes, as the mod's does.
+[position]
+basis = "view"
+
+# No zoom in the game; each camera view has its own FOV.
+[zoom]
+enabled = false
+
+[collision]
+enabled = false
+
+# The player's driver turns neck and head with the tracked head. The rig's
+# model space has the car's forward along +y, its left along +x and up along +z.
+# Only this machine sees the turn: no message the game sends (bbClientInput,
+# bbNetStateCar, bbNetStateGameplay and the rest of its reflected net types)
+# has a head, look or camera direction field. The nearest is "driver stunt",
+# one byte per car, and it cannot carry a glance either: it holds a stunt's
+# index alone, and the clients that receive it queue the stunt with no target
+# car, so a look at a side mirror is refused and a direct look aims at a point
+# one unit along the car's own z (0.378977: send 0x114BC0, receive 0xD4C10).
+[head]
+driver = "BGAME::Driver"
+neck = "bone_neck"
+head = "bone_head"
+forward = "+y"
+right = "-x"
+up = "+z"
+
+# A pause that does not read, or that discovery does not find, is not a pause:
+# a stale chain costs a pose behind the pause menu, not the mod
+# (wreckfest-2-headtracking's IsGamePaused answers false when its chain breaks).
+[gates]
+paused = true
+paused_unreadable = "pass"
+
+# SetPaused fires these two events (wreckfest-2-headtracking's notes,
+# "Runtime discovery" step 8).
+[values.paused]
+recipe = "pause_events"
+events = ["GameState_PauseEnter", "GameState_PauseExit"]
+
+# The race state machine: on from the grid countdown through the race. The main
+# menu, car select, paddock and results all render through race camera classes,
+# so the camera alone cannot tell them from a race (src/game_state.h).
+[values.race_running]
+recipe = "countdown_phase"
+singleton = "romu::GameplayState"
+
+[[gate]]
+kind = "while_false"
+path = "race_running"
+reason = "no race running (menus, paddock or results)"
+
+# Played from the vehicle; the game has no weapon ([game] crosshair above).
+[absent]
+ads = "a racing game; nothing is aimed"

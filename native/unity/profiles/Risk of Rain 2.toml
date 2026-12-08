@@ -1,0 +1,243 @@
+schema = 1
+
+# Risk of Rain 2: a third-person shooter for one to four players, online co-op against the game's
+# monsters, hosted by a player. Written from the game's RoR2.dll (Steam build 25921972, Unity
+# 2021.3.45f2, built-in pipeline, Mono); no fleet mod exists for it. Names below are RoR2.dll's.
+# Played in three runs on 2026-11-09, alone, on the first stage as the Commando: yaw, pitch, roll
+# and a sideways and forward lean move the view, the crosshair moves with a head turn and a head
+# tilt up or down, the hit marker shows on the moved crosshair when a shot hits with the head turned
+# about 15 degrees, tracking holds still in the drop pod, after death, with the game paused and with
+# the game's cursor up, and first person flies in to the survivor's eyes; the culling line says what
+# the captures showed. Nothing else here was seen in those runs: a shot landing under the moved
+# crosshair checked against what it hit, the markers and health bars checked against their targets,
+# the damage numbers checked against what was hit, the brackets round an item to pick up, the
+# survivor's head turning (the Commando's helmet is a plain dome from behind, so a turn would not
+# show from the game's camera), a lean reaching a wall, the crosshair and shots in first person and
+# the swoop back out of it, the menus and the not in a stage gate, the pause screen online,
+# spectating, a scripted camera, friendly fire, the sky camera, the sprint and scope field of view,
+# a vehicle, the Railgunner's scope and the Home key. Out of pre-release on 2026-11-09, after the
+# owner played it and said it looks good.
+[game]
+name = "Risk of Rain 2"
+local_players = "split: the game seats more local players behind the test_splitscreen console command (RoR2.dll LocalUserManager.CCTestSplitscreen, flags None) and gives each a camera rig (RunCameraManager); the Steam store page lists none (app 632360, read 2026-12-03)"
+exe = "Risk of Rain 2.exe"
+engine = "unity"
+steam = 632360
+# Checked 2026-11-09: no EasyAntiCheat or BattlEye files beside the game; Risk of Rain 2.exe and
+# UnityPlayer.dll hold no anti-cheat string, and RoR2.dll and Assembly-CSharp never name one. EOS.dll
+# is the Epic Online Services C# wrapper, which carries bindings for every EOS interface, its
+# anti-cheat client among them; RoR2.dll calls none of them. The Steam store page lists no Valve
+# Anti-Cheat (features: Single-player, Online PvP, Online Co-op, Steam Trading Cards, Steam Cloud,
+# Steam Leaderboards, Remote Play, Family Sharing). The "Online PvP" is the friendly fire gate below.
+anticheat = []
+culling = "proven: run r2, 2026-11-09 19:47 (alone, first stage, the Commando just out of the drop pod; its Scene Camera renders deferred, so the backend puts the pose on the camera transform for the render; drawn at 55 degrees vertical for the game's 60): managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera. The clean view was yaw 55.35, pitch 12.28 down. Head captures by60, bym60 and bp45 were taken turning to yaw +60, yaw -60 and pitch 45 up (the log peaks at +59.2, -58.4 and +44.4, and the log lines nearest each shot read +53.5, -53.7 and +40.5). Mouse captures at the same clean angles: bmy60 logged at yaw 115.35, bmp45 at pitch 32.72 up (with the head about 2 degrees off in yaw), and bmym60 taken 1200 mouse counts left of bmy60, which at the 0.1 degree a count the run measured is yaw 355.35, though no log line confirms it. Each head capture shows the same scenery as its mouse capture with nothing missing at the edges. What lies outside the unposed view is there: the rest of the purple fin that the unposed view cuts off at its right edge and the fog bank beyond it at yaw +60, the dark pillar at yaw -60, and the spiked plant and the top of the rock spire at pitch 45. The game camera orbits the survivor, so the mouse captures are taken from a different spot"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# Everything below reads player one, LocalUserManager.GetFirstLocalUser(). The game has local split
+# screen behind the test_splitscreen console command and its sign-in screen
+# (LocalUserManager.SetLocalUsers, LocalUserSignInController); each extra player gets a camera rig of
+# its own (RunCameraManager), which this profile does not track.
+
+# Play is a scene whose SceneDef is a stage or an intermission; the game's other scene types are
+# Menu, Cutscene and Junk (SceneType). Which scene has which type is in the SceneDef assets, not
+# code; no scene loaded yet reads as unreadable and holds.
+[[gate]]
+kind = "unless_equals"
+path = "RoR2.SceneCatalog.mostRecentSceneDef.sceneType"
+value = ["Stage", "Intermission", "TimedIntermission", "UntimedStage"]
+reason = "not in a stage"
+
+# The player's body: none between stages and once it is gone after death; dead while health is 0.
+[[gate]]
+kind = "while_false"
+path = "RoR2.LocalUserManager.GetFirstLocalUser().cachedBody.healthComponent.alive"
+reason = "no living character"
+
+# After death the camera follows another player (RunCameraManager sets CameraModePlayerBasic.spectator,
+# or CameraModeNone where spectating is off, which has no isSpectatorMode and holds as unreadable).
+[[gate]]
+kind = "while_true"
+path = "RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.cameraMode.isSpectatorMode"
+reason = "spectating"
+
+# A pause screen open for any player. Online the game runs on behind it.
+[[gate]]
+kind = "while_above"
+path = "RoR2.UI.PauseScreenController.instancesList.Count"
+value = 0
+reason = "paused"
+
+# The game's own cursor is up: a picker (Command, the scrapper, void potentials), the logbook, chat.
+# The game takes no look input while it shows (CameraModePlayerBasic.CollectLookInputInternal,
+# hasCursor), and Unity's cursor stays hidden throughout (RoR2Application.UpdateCursorState), so the
+# backend's own cursor gate never sees it.
+[[gate]]
+kind = "while_true"
+path = "RoR2.LocalUserManager.GetFirstLocalUser().eventSystem.isCursorVisible"
+reason = "the game's cursor is up"
+
+# A ForcedCamera (a set piece the game films) takes the camera and the controls away
+# (ForcedCamera.IsUserControlAllowed is false).
+[[gate]]
+kind = "while_false"
+path = "RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.isControlAllowed"
+reason = "a scripted camera"
+cutscene = true
+
+# The drop pod at the start of a stage (Run.HandlePlayerFirstEntryAnimation seats the body in it)
+# puts the camera on the pod's camera bone with no look (SurvivorPodController, IsUserLookAllowed
+# false). The other cameras that call SetOverrideCam are ForcedCamera (the gate above) and the
+# vehicles the player steers and looks from (FireballVehicle, SojournVehicleBase), which stay
+# tracked. No override reads as null, which passes.
+[[gate]]
+kind = "class"
+path = "RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.overrideCam"
+forbid = ["RoR2.SurvivorPodController"]
+unreadable = "pass"
+reason = "the drop pod"
+cutscene = true
+
+# Players hurt each other only with the Artifact of Chaos on (FriendlyFireArtifactManager sets
+# FriendlyFireManager.friendlyFireMode to FriendlyFire; nothing sets FreeForAll). A PvP gate, lifted
+# here because the game has no anti-cheat.
+[[gate]]
+kind = "while_equals"
+path = "RoR2.FriendlyFireManager.friendlyFireMode"
+value = ["FriendlyFire", "FreeForAll"]
+reason = "friendly fire on"
+pvp = true
+
+# CameraRigController.SetCameraState places the rig's transform. The rig also declares skyboxCam,
+# which no code uses; where the prefab places and enables it is not in code. It is drawn with the
+# same head pose so a sky it draws turns with the world; a null or disabled one is passed over.
+[camera]
+path = "RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.sceneCam"
+mirror = ["RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.skyboxCam"]
+
+# The default hold: the aim reads the camera between renders. The input bank aims at
+# crosshairWorldPosition (PlayerCharacterMasterController), worked out from the camera mode's own
+# state, but many skills take their ray from CameraRigController.ModifyAimRayIfApplicable, which
+# casts sceneCam.ViewportPointToRay, so a view held on the camera between renders would move those
+# shots with the head.
+[apply]
+mode = "view_matrix"
+
+# The game aims at crosshairWorldPosition, the first hit on World or EntityPrecise along the clean
+# camera's centre (CameraModePlayerBasic.UpdateCrosshair). Its ray starts on the plane through the
+# character's pivot, not at the camera (GetCrosshairRaycastRay), and passes hits within 3 m of that
+# start and its own team's hurtboxes. Where its hit is a hurtbox, lastCrosshairHurtBox is it and the
+# aim ends on that collider. Otherwise the trace places the aim from the camera, stepping through
+# the player's own model; it stops on an ally's or a drone's hurtbox between the camera and a wall,
+# where the game's ray passes it.
+[aim]
+layers = ["World", "EntityPrecise"]
+skip = "RoR2.LocalUserManager.GetFirstLocalUser().cachedBody.modelLocator.modelTransform"
+target = "RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.lastCrosshairHurtBox.collider"
+
+# CrosshairManager (on the HUD, CameraRigController.Start) instantiates each body's crosshair under
+# container and leaves it at the container's centre (UpdateCrosshair), so the container carries
+# every crosshair, the sprint one and skill overrides (the Railgunner's scope crosshair) included.
+# The hit marker is CrosshairManager.hitmarker.
+[reticle]
+elements = [
+    "RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.hud.GetComponent(typeof(RoR2.UI.CrosshairManager)).container",
+    "RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.hud.GetComponent(typeof(RoR2.UI.CrosshairManager)).hitmarker",
+]
+
+# The marks the game puts on the world are placed through sceneCam's WorldToScreenPoint or
+# WorldToViewportPoint: enemy health bars (CombatHealthBarViewer.UpdateAllHealthbarPositions), the
+# teleporter, ping and objective markers (PositionIndicator.UpdatePositions), skill target
+# indicators such as the Huntress's lock (Indicator.PositionForUI), damage numbers
+# (DamageDisplay.OnUICameraPreCull), the Railgunner's weak points (PointViewer.UpdateAllElementPositions,
+# SniperTargetViewer) and the brackets round an item to pick up (HighlightRect.DoUpdate). Each only
+# places UI. Each runs with the head pose on the camera, so each mark sits on its target in the
+# tracked view.
+[[scope]]
+method = "RoR2.UI.CombatHealthBarViewer.UpdateAllHealthbarPositions"
+view = "tracked"
+
+[[scope]]
+method = "RoR2.PositionIndicator.UpdatePositions"
+view = "tracked"
+
+[[scope]]
+method = "RoR2.Indicator.PositionForUI"
+view = "tracked"
+
+[[scope]]
+method = "RoR2.DamageDisplay.OnUICameraPreCull"
+view = "tracked"
+
+[[scope]]
+method = "RoR2.UI.PointViewer.UpdateAllElementPositions"
+view = "tracked"
+
+[[scope]]
+method = "RoR2.UI.HighlightRect.DoUpdate"
+view = "tracked"
+
+# The lean stops where the game's camera stops: World and CollideWithCharacterHullOnly
+# (CameraRigController.Raycast).
+[collision]
+layers = ["World", "CollideWithCharacterHullOnly"]
+
+# No zoom base: the field of view is each body's CharacterCameraParams fov, widened 1.3 times while
+# sprinting and narrowed by camera param overrides such as the Railgunner's scope
+# (CameraModePlayerBasic.UpdateInternal); CameraRigController.baseFov is used only for a body with
+# no camera params.
+
+# The head is the model's ChildLocator entry "Head" (ModelLocator.modelChildLocator), the name the
+# game's own code looks up for a body's head (AffixBeadAttachment on any elite,
+# EntityStates.GolemMonster.DeathState). Whether every survivor's model has it lives in the model
+# prefabs, not in code; a model without it logs head off and has no first person. Nothing carries a
+# head turn to other players: the networked look is the aim (NetworkedViewAngles).
+[head]
+animator = "RoR2.LocalUserManager.GetFirstLocalUser().cachedBody.modelLocator.modelAnimator"
+bone = "RoR2.LocalUserManager.GetFirstLocalUser().cachedBody.modelLocator.modelChildLocator.FindChild(\"Head\")"
+
+# First person (owner rule for third-person games): from the survivor's eyes, on the first-person
+# key with the swoop between it and the game's camera. The mouse turns the game's camera
+# (CameraModePlayerBasic pitchYaw) and the survivor aims where it looks, so the eye faces where the
+# camera looks. The shot still goes where the game's camera centre lands
+# (crosshairWorldPosition), which the crosshair shows in the first-person view. The eye offset is
+# the default; nothing in code gives a survivor's eye height. ModelLocator.Start detaches the model
+# from the body unless the prefab sets dontDetatchFromParent, so the eye is placed from the bone,
+# not from anything under body.
+#
+# No [[follow]]: no survivor carries a light in RoR2.dll (no flashlight, torch or headlamp).
+[first_person]
+body = "RoR2.LocalUserManager.GetFirstLocalUser().cachedBody"
+bone = "RoR2.LocalUserManager.GetFirstLocalUser().cachedBody.modelLocator.modelChildLocator.FindChild(\"Head\")"
+facing = "camera"
+near_clip_m = 0.05
+start_on = false
+# Controls like a shooter (owner, 2026-11-16), read in RoR2.dll, never run. The look input alone
+# turns the camera and the move input is laid along it. GenericCharacterMain.HandleMovements hands
+# CharacterDirection the aim direction while CharacterBody.shouldAim is true and the move direction
+# otherwise, so stock, between shots, a sideways or backward push turns the survivor to the way it
+# walks. shouldAim is the game's aim mode: true for the seconds after a skill fires (aimTimer), not
+# while sprinting unless the body may aim on the run. Answered true for the local user's body,
+# through a sprint too, the survivor keeps to the aim direction at CharacterDirection's own turn
+# speed, and the walk animation is fed the move direction against the body's facing as always
+# (UpdateAnimationParameters), so it plays what it plays while firing. A survivor whose AimAnimator is of the Smart type turns its body
+# only once the aim is further from the move direction than the torso can twist (the aim animator's
+# yaw and pitch ranges, which are in the assets): inside that the legs follow the walk and the
+# torso twists to the aim. A sprint is the game's own: it stops when the push is more than 60
+# degrees off the aim (sprintMinAimMoveDot), unless the body has the SprintAnyDirection flag. Only
+# GenericCharacterMain, the states built on it and EntityStates.Commando.MainState read shouldAim,
+# so a body in any other state (a skill's own state, a stun) is the game's. The hold is on the
+# local user's body alone; what the game sends other players of a survivor's facing was not read.
+hold = [
+  { method = "RoR2.CharacterBody.get_shouldAim", value = true },
+]
+
+# The game's own first-person camera: while the body's camera params have isFirstPerson,
+# CameraModePlayerBasic.UpdateInternal makes it the camera's firstPersonTarget and
+# CharacterModel.UpdateForCamera fades that body out. firstPersonTarget itself is cleared each
+# EarlyUpdate and set again in the rig's LateUpdate, so the params are read instead:
+# CameraTargetParams.Update works them out (CalcParams, the body's params with every override such
+# as a skill's blended on) into _currentCameraParamsData. Which params turn isFirstPerson on is in
+# the assets, not code. The skill states that add camera params with a scope overlay are the
+# Railgunner's (EntityStates.Railgunner.Scope.BaseScopeState); whether they set it is unchecked.
+[ads]
+aiming = "RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.targetParams._currentCameraParamsData.isFirstPerson.value"

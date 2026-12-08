@@ -1,0 +1,50 @@
+schema = 1
+
+[game]
+name = "Half-Life 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 220, read 2026-12-03)"
+engine = "source"
+mod = "hl2"
+# The episodes and Lost Coast load client.dll from their own folders beside hl2.
+also_mod = ["hl2_complete", "episodic", "lostcoast"]
+steam = 220
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/source/src/reticle.cpp: CHudCrosshair is detoured in client.dll in every Source game, so the crosshair is drawn where the clean aim hits"
+culling = "backend: native/source/src/view_hook.cpp: Detour3 and Detour4 write the pose into the CViewSetup handed to CViewRender::RenderView before calling it, and RenderView builds the frustum, PVS and areaportal visibility from that view"
+weapon = "backend: native/source/src/view_hook.cpp: TurnWeaponPass turns the pass drawn at the view model's FOV by WeaponPassAngles (view_setup.cpp), the ratio of the tangents of the world's and the view model's FOVs, so the gun stays on the clean aim; where CalcViewModelView is found, CalcDetour carries the view model onto the drawn view the same way"
+# The campaign is single player (hl2\gameinfo.txt: type singleplayer_only),
+# but bin\engine.dll is Source's with VAC's "VAC secure mode is activated."
+# and "VAC secure mode disabled." (read 2026-11-13, Steam build 19307283), and
+# the install also holds an hl2mp folder with its own bin\client.dll. VAC
+# leaves no files beside the game, so the pvp gate below holds.
+anticheat = ["vac"]
+
+# Online play here has not been read from the game, so a server with more
+# than one player slot holds the pose off.
+[[gate]]
+kind = "while_above"
+path = "engine.max_clients"
+value = 1
+reason = "on a multiplayer server"
+pvp = true
+
+# The death camera: m_lifeState in DT_BasePlayer is LIFE_ALIVE (0) only while
+# the player lives (Source SDK shareddefs.h), the gate bms.toml and infra.toml hold.
+[[gate]]
+kind = "while_above"
+path = "local.m_lifeState"
+value = 0
+reason = "dead"
+
+# The crossbow's scope and the suit zoom (Z) both narrow the view through
+# CBasePlayer::SetFOV, which sets m_iFOV; it is 0 at the player's own FOV
+# (Source SDK 2013 player.cpp: Spawn and SetFOV(owner, 0) put it back to 0,
+# GetFOV falls back to m_iDefaultFOV). It is sent beside m_iDefaultFOV in
+# DT_BasePlayer, which [zoom] below already reads in this game. An env_zoom a
+# map fires also sets it. Not yet seen in game.
+[ads]
+aiming = ["local.m_iFOV"]
+
+# The player's FOV setting, so the suit zoom is compensated against it.
+[zoom]
+base = "local.m_iDefaultFOV"

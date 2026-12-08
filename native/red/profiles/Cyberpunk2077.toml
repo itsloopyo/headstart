@@ -1,0 +1,86 @@
+schema = 1
+
+# Nothing here is tied to a build: native/red/src/discover.cpp reads where the
+# game's functions are from cyberpunk2077_addresses.json, the address list the
+# game ships beside its exe for each patch, and names come from the game's own
+# reflection.
+[game]
+name = "Cyberpunk 2077"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1091500, read 2026-12-03)"
+exe = "Cyberpunk2077.exe"
+engine = "red"
+steam = 1091500
+gog = 1423049311
+# No anti-cheat: the game is single player, and neither its install (Steam
+# build 26161058, game 2.5) nor its exe's strings name Easy Anti-Cheat,
+# BattlEye or any other.
+anticheat = []
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/red/src/crosshair.cpp: the crosshair controllers are watched and their widget put where the clean aim lands"
+culling = "backend: native/red/src/view.cpp: Publish writes the drawn pose into the camera object's own pose before CameraPublishFn builds the render params that CRenderNode_PrepareCollector's scene culling reads (cyberpunk-2077-headtracking)"
+
+# The lean is kept off the four collision groups the fleet mod's lean cast used
+# (cyberpunk-2077-headtracking modules/camera.lua:455-462): walls and props,
+# the ground, moving things and cars. V's own collider answers in a group of
+# its own, so the cast never meets V. A wall's collision sits a little in
+# front of its drawn face, and the eye clips a wall 1.5 to 3.5 cm off it
+# (measured by the same mod), so 10 cm holds it clear.
+#
+# Seated in a car's own first-person camera the eye is inside the car's
+# chassis hull, so a Vehicle cast from it hits at 0 m in every direction and
+# the lean is cut to nothing (the same mod measured vehicle_chassis at 0.000 m
+# along all six camera axes from a driver's seat). There the lean is cast
+# against PhotoModeCamera in place of Vehicle: it holds the cabin as drawn and
+# other cars' bodies; from that seat it hit the side glass 0.485 m left, the
+# windscreen 0.890 m ahead, the headliner 0.165 m up and the headrest 0.129 m
+# back, and nothing at the eye, and on a bike's seat only the bike 0.223 m
+# below the eye (cyberpunk-2077-headtracking 2686d08, modules/camera.lua
+# MOUNTED_LEAN_GROUPS). The same mod takes "mounted" from
+# Game.GetMountedVehicle (init.lua) and the chase camera from the player state
+# machine's IsVehicleInTPP (modules/state.lua readChaseCamera), which sits
+# outside the car and keeps the on-foot groups. Here "seated" is the player
+# state machine's MountedToVehicle without IsVehicleInTPP, both read from the
+# blackboard: seen in game (2.5) to turn true in a car's and a bike's first
+# person, false in the chase camera and on foot, and the cabin then stopped an
+# upward lean 5 cm out under the headliner and a sideways one at the side
+# glass, a bike's seat a downward one 12 cm out.
+[collision]
+radius_cm = 10.0
+groups = ["Static", "Terrain", "Dynamic", "Vehicle"]
+seated_when = "player_bb.PlayerStateMachine.MountedToVehicle"
+seated_unless = "player_bb.PlayerStateMachine.IsVehicleInTPP"
+seated_groups = ["Static", "Terrain", "Dynamic", "PhotoModeCamera"]
+
+# Aiming down the sights: the player state machine's upper body reads Aim
+# (cyberpunk-2077-headtracking modules/state.lua:237-268).
+[ads]
+aiming = "player_bb.PlayerStateMachine.UpperBody == gamePSMUpperBodyStates.Aim"
+
+# Any menu: the hub (inventory, map, journal), the pause menu, the death screen
+# and the main menu. The fleet mod's live menu test
+# (cyberpunk-2077-headtracking modules/state.lua:312-331).
+[[gate]]
+kind = "while_true"
+path = "bb.UI_System.IsInMenu"
+reason = "a menu is open"
+
+# Scenes: above Tier3_LimitedGameplay the game has the camera (cutscenes,
+# sitting through a conversation, a car ride with control taken away).
+# cyberpunk-2077-headtracking modules/state.lua:71-74,326-331.
+[[gate]]
+kind = "while_above"
+path = "player_bb.PlayerStateMachine.SceneTier"
+value = 3
+reason = "a scene has the camera"
+
+# Photo mode flies a camera of its own.
+[[gate]]
+kind = "while_true"
+path = "system.PhotoModeSystem.IsPhotoModeActive()"
+reason = "photo mode"
+
+# A braindance plays a recording through its own camera.
+[[gate]]
+kind = "while_true"
+path = "bb.Braindance.IsActive"
+reason = "a braindance"

@@ -1,0 +1,92 @@
+# The Linux build, called by build.yml on a push and release.yml on a tag: the same
+# `pixi run package` a developer runs, which runs the tests and then makes the .deb
+# and the .tar.gz.
+
+name: Linux
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: Build from nothing but the tag, with no cache, and keep the packages for the release.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Build and Validate
+    # The oldest glibc and WebKitGTK the packages run on are this image's.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CCACHE_MAXSIZE: 1G
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      # scripts/linux-check.sh names the same ones.
+      - name: Install the libraries Tauri builds against
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libdbus-1-dev pkg-config libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev libwebkit2gtk-4.1-dev libxcb1-dev
+
+      # Only main saves, and only a passing run, as build.yml's Windows caches.
+      - name: Cache Rust build
+        if: ${{ !inputs.release }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.84.2
+
+      - name: Restore native build cache
+        if: ${{ !inputs.release }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-linux-${{ github.sha }}
+          restore-keys: ccache-linux-
+
+      - name: Fetch the MSVC C runtime and Windows SDK
+        run: pixi run fetch-xwin
+
+      - name: Build, test and package
+        id: package
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+        run: pixi run package
+
+      # Saved after a failed build too: what compiled before the failure is kept.
+      - name: Save native build cache
+        if: ${{ !cancelled() && !inputs.release && github.ref == 'refs/heads/main' && steps.package.outcome != 'skipped' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-linux-${{ github.sha }}
+
+      - name: Verify the packages were produced
+        run: ls -l target/release/bundle/deb/*.deb target/release/bundle/tar/*.tar.gz
+
+      # In one folder, so the two arrive side by side.
+      - name: Gather the packages
+        if: ${{ inputs.release }}
+        run: mkdir "$RUNNER_TEMP/packages" && cp target/release/bundle/deb/*.deb target/release/bundle/tar/*.tar.gz "$RUNNER_TEMP/packages"
+
+      - name: Keep the packages for the release
+        if: ${{ inputs.release }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          retention-days: 7

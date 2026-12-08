@@ -1,0 +1,90 @@
+schema = 1
+
+[game]
+name = "BioShock Infinite"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 8870, read 2026-12-03)"
+exe = "BioShockInfinite.exe"
+steam = 8870
+gog = 1752654506
+culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer that ULocalPlayer::CalcSceneView asks for while drawing the frame (CalcSceneViewDetour, non-null drawer), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
+
+# The title is a menu level with a live 3D scene behind it.
+# bioshock-infinite-headtracking src/build_profile.cpp:95-96, src/game_state.cpp:85-97
+[[gate]]
+kind = "while_true"
+path = "world_info.bIsMenuLevel"
+reason = "menu level"
+
+# The pause menu, the map, the gear and the objectives screens all set
+# WorldInfo.Pauser (seen in game 2026-11-04, the same frames as the fleet
+# mod's IsInPauseScreenFlow()), so the engine's pause gate holds them.
+
+# A level loading draws frames before the controller has its pawn.
+[[gate]]
+kind = "while_false"
+path = "controller.Pawn"
+reason = "no pawn"
+
+# Death: XHealth (not the engine's Health, which stays 800) reads 0 from the
+# fatal hit through the white flash, then the revive scene plays as a matinee
+# on the pawn's camera: bIsCameraMatineeAnimating, the controller's
+# XMatineeViewTarget and bIgnoreLookInput are set for all of it, and the
+# view target stays the pawn. Seen in game 2026-11-04 (w-ue3 run b1).
+[[gate]]
+kind = "while_below"
+path = "pawn.XHealth"
+value = 1
+reason = "dead"
+
+[[gate]]
+kind = "while_true"
+path = "pawn.bIsCameraMatineeAnimating"
+reason = "scripted camera"
+
+[[gate]]
+kind = "while_true"
+path = "controller.XMatineeViewTarget"
+reason = "matinee camera"
+
+[[gate]]
+kind = "while_above"
+path = "controller.bIgnoreLookInput"
+value = 0
+reason = "the game ignores look input"
+
+# BioShock Infinite registers no AActor::execTrace, so the line check is the one
+# USeqAct_Trace::Activated makes, UWorld::SingleLineCheck, which takes a filter
+# word where other builds take a source actor. The lean is traced as the fleet
+# mod traces it: TRACE_Level (0x4) and filter 0x200, what the game's own floor
+# probes pass for level geometry, 12 units off.
+# bioshock-infinite-headtracking src/build_profile.cpp:46-50,88-93; src/lean_trace.cpp:39-44; src/config.h:57
+[collision]
+trace_flags = 0x4
+trace_filter = 0x200
+radius_cm = 12
+
+# The crosshair is XClikHUDCrosshair, a native GFxObject the HUD keeps two of
+# (the one on screen and a spare). Its GFxObject script natives are stripped,
+# so the backend finds UGFxObject::SetPosition and the Scaleform matrices by
+# their code shape and moves it there, solving through the HUD's perspective
+# since it sits 1000 twips deep.
+# bioshock-infinite-headtracking src/game_crosshair.cpp:41-51,87-159; src/hud_projection.h:20-48;
+# its notes, "The game's crosshair", "2026-09-09 stock reticle replacement"
+[reticle]
+widget = "XClikHUDCrosshair"
+
+# The sights are up while either zoom bit is set (mask 0x30000 at controller
+# +0x690), read live as bWantsZoom and bZoomHeldOverride.
+# bioshock-infinite-headtracking src/ads_state.cpp:16-19,45-56; src/build_profile.cpp:75-76
+[ads]
+aiming = ["controller.bWantsZoom", "controller.bZoomHeldOverride"]
+
+# The pawn's Mesh holds no SkeletalMesh: Booker is only the first-person
+# arms of his FirstPersonAttachment, so no view, mirror or shadow shows his
+# head, and nothing he carries is a light (his components and attachments are
+# collision, audio, use and the first-person weapon models). Seen in game
+# 2026-11-04.
+[absent]
+head = "Booker has no body mesh, only first-person arms, so no view shows his head"
+light-follow = "Booker carries no light"
+first-person = "played in first person"

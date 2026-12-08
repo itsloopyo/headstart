@@ -1,0 +1,8 @@
+name = "creation"
+label = "Creation Engine backend"
+about = "PlayerCamera found by RTTI, head pose on its NiCamera, per-game profiles (64-bit only)"
+dll = "UniversalHeadTracking.Creation.dll"
+
+[[game]]
+detector = "creation-engine"
+exe = ["SkyrimSE.exe", "Starfield.exe", "Fallout4.exe"]

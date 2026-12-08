@@ -1,0 +1,135 @@
+schema = 1
+
+# Zeepkist (Steam build 26498517, Unity 2021.3.10f1, 64-bit Mono, built-in pipeline with
+# post-processing v2). A soapbox racer: the player sits in a soapbox and steers it down a track,
+# alone, in local split screen of up to four, or online against other players' ghosts. Names below
+# are read from the game's Zeepkist.dll and from the soapbox prefab in sharedassets2.assets.
+# Written from the game files only (2026-11-17); not yet run in the game.
+# Out of pre-release on the owner's word (2026-12-04). Its pre-release note then read: new profile
+# (2026-11-17), written from the game files and not yet played: the view, the sky, the lean against
+# walls, split screen and the gates are unchecked
+[game]
+name = "Zeepkist"
+local_players = "split: the Steam store page lists Shared/Split Screen PvP (app 1440670, read 2026-12-03); each local player's car has its own cameras ([players])"
+exe = "Zeepkist.exe"
+engine = "unity"
+steam = 1440670
+# Checked 2026-11-17: Steam's appinfo for 1440670 carries no Valve Anti-Cheat category (8); no
+# EasyAntiCheat, BattlEye or PunkBuster files sit beside the game; Zeepkist.exe, UnityPlayer.dll,
+# Zeepkist.dll, ZeepkistNetworking.dll and Assembly-CSharp.dll hold no anti-cheat string. The only
+# check is CheckForBepInEx, which looks for a BepInEx folder to show a mods warning at start and to
+# word a disconnect message. Online races are against other players, and a seated racing view runs
+# in PvP whatever the list says.
+anticheat = []
+crosshair = "none: a soapbox racer; nothing is aimed"
+culling = "backend: managed/UniversalHeadTracking.Unity/Runtime/CameraRig.cs: [apply] hold tick puts the transform pose on in CameraRig.PoseForRender from Canvas.willRenderCanvases, ahead of HxVolumetricCamera.OnPreCull and of Unity's cull, so both read the drawn view; the game's own LODManager and LightLOD pick by distance from the soapbox, and CameraCullSphere's per-layer cull distances are applied in Unity's cull"
+weapon = "none: a soapbox racer; nothing is held"
+
+# The menus are scenes of their own (SceneManager.LoadScene names): 3D_MainMenu, Avonturenkaart (the
+# adventure map), Character Select, Cosmetic Thumbnail Maker, MedalsScene, Online Lobby,
+# SelectLevelScene, WorkshopEditor and the level editor, LevelEditor2. Every race, the level
+# editor's test drive included (LEV_TestMap), loads GameScene. The backend's default patterns are
+# kept.
+# No cursor gate: with the game's Disable mouse lock setting on, CursorManager.SetCursorEnabled keeps
+# the cursor shown through every race. The menus inside a race (pause, chat, leaderboard, results)
+# open through PauseHandler.Pause, which the paused gate below reads.
+[gates]
+cursor = false
+scenes = ["menu", "title", "splash", "intro", "credit", "loading", "boot", "Avonturenkaart", "Character Select",
+    "Thumbnail", "MedalsScene", "Online Lobby", "SelectLevelScene", "WorkshopEditor", "LevelEditor"]
+
+# PauseHandler.IsPaused: the pause menu (PauseCount above 0), for every split-screen player at once.
+[[gate]]
+kind = "while_true"
+path = "PlayerManager.Instance.currentMaster.pauseMenuHandler.IsPaused"
+reason = "paused"
+
+# GameMaster.isPhotoMode: the photo mode's flying camera (EnableFlyingCamera2.ToggleFlyingCamera
+# sets it). The soapbox cameras are switched off then as well (SoapboxCameraManager.DisableForFlyingCamera).
+[[gate]]
+kind = "while_true"
+path = "PlayerManager.Instance.currentMaster.isPhotoMode"
+reason = "photo mode"
+
+# GameMaster.roundEndCheck2: set by EndRound2 as the results screen opens, cleared by the restart.
+[[gate]]
+kind = "while_true"
+path = "PlayerManager.Instance.currentMaster.roundEndCheck2"
+reason = "results screen"
+
+# New_ControlCar.GetDead: this player's driver has crashed out (DamageCharacterScript), until the reset.
+[[gate]]
+kind = "while_true"
+path = "$item.cc.GetDead()"
+reason = "crashed"
+
+# One tracker per local player. GameMaster.carSetups holds the local players' soapboxes only (online
+# players are NetworkedZeepkistGhost models), and SetupCar.DoCarSetup numbers each New_ControlCar's
+# playerNum from 1. SoapboxCameraManager switches one of its cameras on at a time and turns the rest's
+# GameObjects off: the look-back camera while the look-back key is held in any view but the chase
+# camera (isFirstPerson is set for every state but 0), else the one SetCameraActive picked (1 bonnet,
+# 2 bumper, 3 static, 0 the chase camera cam3). Player n's tracker listens on the configured port
+# + n - 1.
+[players]
+cameras = "PlayerManager.Instance.currentMaster.carSetups"
+index = "$item.cc.playerNum"
+first = 1
+count = 4
+camera = ["$item.cc.cameraManager.cam1_lookback", "$item.cc.cameraManager.cam1_bonnet", "$item.cc.cameraManager.cam1_bumper",
+    "$item.cc.cameraManager.cam1_static3", "$item.cc.cameraManager.cam3"]
+
+# The pose goes on the camera transform at the frame tick. HxVolumetricCamera, on every player
+# camera, builds its volumetric lighting in its own OnPreCull, before the backend's onPreCull, from the
+# camera's transform (ConstructPlanes, which culls the volumetric lights) and its matrices
+# (BuildBuffer), as in The Painscreek Killings (Painscreek.toml). Each player camera also draws the
+# world over a "Skybox Camera" parented under it (depth -1, clear to skybox, culling layer 16 only,
+# near 900 m; CreateSkyboxCamera clears the player camera to depth alone), which rides the posed
+# transform with it.
+[apply]
+mode = "transform"
+hold = "tick"
+
+# The first-person cameras hang under the soapbox's Rigidbody, which banks, loops and flies; the
+# chase camera (CameraGuideFollower) eases after it. Yaw turns about the view's own up and the lean is
+# laid in the view.
+[view]
+yaw_mode = "camera"
+
+[position]
+basis = "view"
+
+# The soapbox is instantiated at the scene root (GameMaster.SpawnPlayers), so the backend's default
+# skip, the camera's root, steps through the player's own soapbox and driver colliders. The driver's
+# FakeRagdoll is taken out from under it (FakeRagdollManager.DoSetup sets its parent to null) and
+# keeps its solid colliders (an arm rest box, spheres and arm meshes) on layer 20, FakeRagdoll, so
+# that layer is left out. The first-person cameras' near clip is 0.1 m, the chase camera's 0.3 m.
+[collision]
+exclude_layers = ["FakeRagdoll"]
+
+# FastIsZoom eases each player camera's FOV from GameSettings fov_slow (default 75, vertical as
+# Camera.fieldOfView takes it) towards fov_fast (90) with speed, and fov_slow_flying and
+# fov_fast_flying (85, 100) on the paraglider. Lookat, on the same cameras, sets the FOV from the
+# distance to its target when it runs.
+[zoom]
+base = "PlayerManager.Instance.instellingen.Settings.fov_slow"
+
+# The driver's head and body are one bone: Character/Armature has two, Bottom and Top, and Top
+# carries the face, the hat and TopSphereMan, a solid sphere collider (radius 0.9, 1 m off Top's
+# pivot) of the soapbox's Rigidbody through which the track's trigger blocks find the player
+# (ReadyToResetPointer, and SwitchCamera for the camera gates). The head turn stays on the bone until
+# the next LateUpdate, through the physics step, so turning Top would move that collider.
+[head]
+enabled = false
+
+# No [[follow]]: the soapbox's lights come with its auxiliary objects (Object_Soapbox
+# auxiliaryObjectsBase, instantiated under Soapbox/Aux Objects), fixed to the soapbox; nothing
+# under the driver's Character holds a light.
+#
+# No [first_person]: the game has its own first-person seat view, the bonnet camera (and bumper and
+# look-back), on its camera keys, and tracks it like the chase view. The driver walks nowhere.
+#
+# Online players' name tags (DisplayPlayerName) are TextMeshPro objects in the world above each
+# ghost, so they stay on the ghost under the head pose.
+
+[absent]
+ads = "a soapbox racer; nothing is aimed"

@@ -1,0 +1,112 @@
+schema = 1
+
+# Dungeon Defenders, Steam, Binaries\Win64\DunDefGame.exe and the 32-bit
+# Binaries\Win32\DunDefGame.exe of the same name; both were run (n-ue3 runs
+# s1-dd, s2-dd, s3-dd and s2-dd32, 2026-11-04).
+[game]
+name = "Dungeon Defenders"
+local_players = "split: the Steam store page lists Shared/Split Screen (app 65800, read 2026-12-03); local split screen seats up to four heroes"
+exe = "DunDefGame.exe"
+steam = 65800
+# The store page lists Valve Anti-Cheat (read 2026-11-04 and 2026-12-06), and
+# the exe carries the game's own cheat detection ("Cheat Process Detected",
+# "Driver Cheats Detected", UObject::execNotifyAntiCheat). The game ties that to
+# Ranked: UDKGame.upk's text before it connects is "To keep Ranked fair, it uses
+# anti-cheat. It checks for cheat programs and sends us your Steam ID, IP and a
+# hashed PC ID to stop banned players from returning. Continue?", its ban text is
+# "Your account has been banned from Ranked", and it calls Open "anything-goes
+# open online play" with local heroes. The script's own checks (hero stats,
+# towers, speed) run only in multiplayer mode 1, which is Ranked:
+# AntiCheat.DoAntiCheatChecks and OnRankedNoticeClicked. Not read in the exe:
+# what its check for cheat programs looks for, and that it never runs outside
+# Ranked. A private Ranked game is still Ranked, hence online_advice.
+anticheat = ["vac", "other"]
+online_warning = "Steam lists Valve Anti-Cheat for it, and Ranked checks the PC for cheat programs and bans accounts (cited above). Headstart stays loaded in the game in every mode."
+online_advice = "Never play Ranked, not even in a private match."
+culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer that ULocalPlayer::CalcSceneView asks for while drawing the frame (CalcSceneViewDetour, non-null drawer), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
+# Read offline from the game's decompressed script, UDKGame.upk and Engine.u (.lab/dundef-aim,
+# 2026-12-06); the weapon was not measured against the world in game. UDKGame.upk imports from Core,
+# Engine, GameFramework, IpDrv and Leaderboards only, nothing from UDKBase. Its one component class of
+# its own is TextComponent, with no FOV. In Engine.u the only components with a FieldOfView are
+# DecalComponent and SceneCapture2DComponent, and no class in UDKGame.upk makes a scene capture.
+weapon = "world: the hero and what it holds are Engine SkeletalMeshComponents (MySkeletalMeshComponent of Default__DunDefPawn and of the Default__DunDefWeapon classes, UDKGame.upk), and in play nothing in the script gives them a FOV of their own: SkeletalMeshComponent, StaticMeshComponent, MeshComponent and PrimitiveComponent have no FOV or FieldOfView property in the game's Engine.u"
+
+# The title, the hero select and the loads have no pawn, nor do the cinematic
+# that plays before a level (run s1-dd: 36 s with no pawn) and a death until the
+# respawn ("suicide" in the build phase: 4 s, run s2-dd). Pause is the engine's
+# gate (WorldInfo.Pauser, set by the in-level pause menu, run s1-dd).
+[[gate]]
+kind = "while_false"
+path = "controller.Pawn"
+reason = "no pawn"
+
+# A menu over live play: the mission select and the pause menu in the tavern,
+# whose hero stays live behind them and which sets no Pauser there, the forge
+# and any other menu scene. Read from the game's script (UDKGame.upk):
+# DunDefPlayerController.IsInputDisabled returns the GRI's
+# ShouldDisableInput(self), which is Main.DisablePlayerInput (Kismet's Disable
+# Player Input and the trade screen), a movie playing, or
+# DunDefNativeViewportClient.HasAnyInputLockingSceneOpen: a scene owned by the
+# controller's LocalPlayer, with an input mode other than None and without
+# bNeverLocksInput, which among the package's class defaults only UI_PlayerHUD,
+# the in-play HUD, sets (native read at RVA 0x879db0, Win32). DoPlayerMove
+# stops the hero's movement on it and DrawHUD hides the interaction tooltips
+# on it, so the game itself reads it as "a menu has the input". The
+# controller's InCinematic, LockedMovement and LockedMovementAbility states
+# return true from it; the gate calls the class's function, not the state's,
+# so casting does not hold the view. bTargetingCursorHidden, gated on before,
+# is the cursor's look and not a menu: SetTargetingIndicatorNormal sets it for
+# every gamepad player and PlayerWalking.PausedState and
+# PlacingTowerAbility.PushedState set it while an ability is cast or a tower
+# placed, so it held the view off through the build phase (owner's log,
+# 2026-12-04, split screen).
+[[gate]]
+kind = "while_true"
+path = "controller.IsInputDisabled()"
+reason = "a menu is up"
+
+# Co-op stays on. The competitive modes, heroes against each other, set
+# DunDefGameReplicationInfo.bIsCompetitive (false in campaign play, s1-dd and
+# s2-dd); with anti-cheat on the list this gate stays.
+[[gate]]
+kind = "while_true"
+path = "game_state.bIsCompetitive"
+reason = "a competitive match"
+pvp = true
+
+# Local split screen (up to four heroes) is not gated. The UE3 path gives each
+# local player's view its own tracker, by the controller's place in the
+# engine's GamePlayers (native/unreal/src/ue3_path.cpp LocalPlayerOf); not run.
+
+# The four-arrow targeting cursor, read from the game's script (UDKGame.upk).
+# DunDefHUD.PostRender turns the screen centre into MouseProjectionOrigin and
+# MouseProjectionDirection with Canvas.DeProject, and the controller's aim
+# (DoPlayerMove) and SetTargetingIndicatorPosition, which puts
+# TargetingCursorPosition on that ray 500 to 3000 units out, read them.
+# DunDefPlayerController.DrawHUD then draws targetingCursor_MAT_INST with
+# DrawMaterialTile: at the canvas centre while the shoulder camera is on and
+# no gamepad is used, otherwise at Canvas.Project(TargetingCursorPosition).
+# The canvas's DeProject runs through the drawn view, so the cursor stayed at
+# the centre with the head turned (n-swoop runs s1-dd to s4-dd), while shots
+# went down the clean view (run a2-dd, yaw 25). Carried onto the clean view,
+# the point is on the clean aim, and the centred tile is moved to it.
+[reticle]
+canvas = true
+drawn_in = "DunDefPlayerController.DrawHUD"
+point = "TargetingCursorPosition"
+
+# The hero's head is b_Head on the body mesh, with nothing hung from it (the
+# mesh's attachments are on the hands), and the anim tree's one skel control
+# list is the game's own aim (PlayerSkelControlLookAt, SpineControl, a
+# SkelControlSingleBone on b_Torso). The hero's one light is a point light.
+# The game has its own first-person view: DunDefPlayerController.InFPV is its
+# bUseFPV option (from the game's options) with the over-the-shoulder camera on,
+# and DunDefPlayerCamera's OverTheShoulder.UpdateViewTarget places the camera for
+# it (read from UDKGame.upk, not run). Its view comes through the same
+# CalcSceneView as the chase camera's, and DrawHUD's centred cursor branch keys
+# on the shoulder camera, which that view has on.
+[absent]
+head = "the hero's head is a bone with nothing hung from it, and the only skel control turns the torso for the game's own aim"
+light-follow = "the hero's one light is a point light, which shines all ways, so there is nothing to turn"
+ads = "the heroes have no sights or aim-down mode"
+first-person = "the game has its own first-person view, which is tracked"

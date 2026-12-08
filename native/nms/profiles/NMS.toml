@@ -1,0 +1,85 @@
+schema = 1
+
+# No address here is tied to a build: native/nms/src/discovery.cpp finds the
+# camera commits, the drawn rows, the FOV and every value below in the running
+# game's code, by RTTI and the shape of the code that uses them
+# (no-mans-sky-headtracking src/camera/build_resolver.cpp, whose rules
+# reproduced every Steam build it pinned). The graphics manager's render size
+# (state.cpp) and the crosshair's layout fields (reticle.cpp) are fixed offsets
+# inside those objects.
+[game]
+name = "No Man's Sky"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 275850, read 2026-12-03)"
+exe = "NMS.exe"
+engine = "nms"
+steam = 275850
+gog = 1446213994
+# No anti-cheat. Steam's store data for 275850 lists PvP and Online PvP but no
+# Valve Anti-Cheat (appdetails categories, read 2026-11-04 and 2026-11-07); no
+# Easy Anti-Cheat, BattlEye or other anti-cheat files sit beside NMS.exe
+# (Binaries\ holds Vulkan, Streamline, PlayFab, Steam and AMD/NVIDIA DLLs only);
+# and NMS.exe has no "EasyAntiCheat", "BattlEye", "VAC" or "anticheat" string.
+anticheat = []
+crosshair = "backend: native/nms/src/reticle.cpp: the HUD crosshair's draw is hooked and its reticle group moved onto where the clean aim crosses the drawn frame, on foot; in a ship each sight the game laid out through the clean camera is moved to where the drawn view draws that direction"
+culling = "backend: native/nms/src/cull.cpp: a debug-register trap on the play state's camera match test gives its cull copy the drawn rows when it holds the clean rows of the posed frame, so the renderer culls with the head-turned view"
+
+# A planet is a sphere and space has no up, so the game's own world up means
+# nothing. On foot the yaw turns about the explorer's body up, so a head turn
+# with the view pitched keeps the horizon level; in a ship, dead, in a
+# full-body animation or on a spacewalk it turns about the camera's own up
+# (native/nms/src/state.cpp WalkingUp, after no-mans-sky-headtracking
+# src/core/game_state.cpp:522-554 and src/camera/camera_hook.cpp:994-1003).
+# Pinned, as the mod had no yaw setting (its notes, 2026-09-20: "User removed
+# the yaw option: use walking horizon on foot, camera-local in ship").
+[view]
+yaw_mode = "world"
+
+[position]
+basis = "view"
+
+# The multi-tool's torch. The player's torch update eases its direction toward
+# the clean camera over the player globals' TorchFollowCameraTime and lays the
+# beam out from it; discovery finds that update by those fields
+# (native/nms/src/discovery.cpp FindTorch: TorchFollowCameraTime registered at
+# +0x1B8C, the update at RVA 0x14AE850 on the 2026-11-04 Steam build) and the
+# beam is laid out from the direction turned by LightMultiplier times the head.
+[[follow]]
+component = "torch"
+
+# Nothing in this backend sweeps a lean against the world yet.
+[collision]
+enabled = false
+
+# The backend traps two camera commits, cGcCameraBehaviourFirstPerson's and
+# cGcCameraBehaviourThirdPerson's (discovery on the 2026-11-04 Steam build,
+# native/nms/tests/nms_tests.cpp), and poses only the camera the manager draws,
+# so a view another camera behaviour commits is never posed.
+#
+# The application state machine's state: play is cGcApplicationSimulationState,
+# and the title and every load are other states (no-mans-sky-headtracking
+# Headstart's notes "Gameplay gating, from the engine's own state machine":
+# suppressed in cGcApplicationLocalLoadState, active on entering the world).
+[[gate]]
+kind = "while_false"
+path = "in_play"
+reason = "not in play (the title or a load)"
+
+# An in-game menu page, by the game's own inventory-open condition: the PDA
+# walked the page 0 -> 3 -> 4 -> 5 -> 0 across an open and close (same notes).
+[[gate]]
+kind = "while_true"
+path = "menu_open"
+reason = "an in-game menu is open"
+
+# Another explorer in the session, by the game's own multiplayer condition
+# (no-mans-sky-headtracking src/core/game_state.cpp:399-414, which held the
+# pose off for the same count). A shared session may allow PvP and the backend
+# cannot read the session's PvP rule, so any other explorer present counts as a
+# possible fight. Marked pvp: the game has no anti-cheat ([game] anticheat), so
+# the gate is lifted and the pose stays on with other explorers about.
+[[gate]]
+kind = "while_above"
+path = "other_players"
+value = 0
+reason = "another explorer is in the session, who might be able to fight"
+pvp = true

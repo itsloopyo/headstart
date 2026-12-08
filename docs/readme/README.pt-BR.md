@@ -1,0 +1,78 @@
+# Headstart
+
+<!-- languages -->
+[English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
+<!-- /languages -->
+
+<p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 com head tracking"></p>
+
+Head tracking para jogos de PC. Olhe em volta com a cabeça e mire com o mouse ou o controle.
+
+Você só precisa de uma webcam. Escolha um dos [117 jogos compatíveis](../../README.md#supported-games)
+no Headstart, abra e olhe em volta. O Headstart não altera nenhum arquivo do jogo. Se você já tem um
+head tracker, o Headstart funciona com qualquer tracker compatível com
+[OpenTrack](https://github.com/opentrack/opentrack).
+
+Ele roda no Windows e [no Linux](../../README.md#linux), para jogos que você joga pelo Proton.
+
+## Primeiros passos
+
+<p align="center"><img src="../../assets/games-page.jpg" width="800" alt="A página Jogos do Headstart"></p>
+
+1. [Baixe o Headstart](https://github.com/itsloopyo/headstart/releases/latest), instale e abra.
+2. Na página **Tracker**, escolha **Webcam** e aperte Iniciar. Um quadro verde em volta da sua cabeça
+   quer dizer que a webcam está vendo você. Usa outra coisa? Aponte para o endereço e a porta mostrados
+   nessa página.
+3. Olhe para a tela e fique com a cabeça parada por um ou dois segundos. Isso define o centro da
+   webcam. Aperte Delete para definir de novo quando quiser.
+4. Na página **Jogos**, clique em um jogo para abrir.
+
+Você também pode abrir os jogos do jeito de sempre. Ative a **Injeção automática** no canto superior
+esquerdo da janela, deixe o Headstart na bandeja e ele ativa o head tracking quando você muda para um
+jogo compatível.
+
+Não tem webcam? O [Headcam](https://headcam.app) é meu app gratuito que transforma o celular em um
+head tracker.
+
+## Teclas
+
+| Teclas | O que faz |
+|---|---|
+| End ou Ctrl+Shift+Y | Ativa ou desativa o head tracking |
+| Delete ou Ctrl+Shift+R | Recentraliza a webcam |
+| ScrollLock ou Ctrl+Shift+B | Ativa ou desativa a primeira pessoa |
+| Insert ou Ctrl+Shift+U | Muda o modo de mira |
+| PageUp ou Ctrl+Shift+G | Virar e inclinar, só virar ou só inclinar |
+| PageDown ou Ctrl+Shift+H | Gira no eixo vertical do mundo ou no da própria câmera |
+
+Dá para mudar todas em Configurações, para todos os jogos ou só para um. Se você usa o celular ou
+outro tracker, recentralize no app dele.
+
+## Anti-cheat e multiplayer
+
+**Leia isto antes de jogar online.**
+
+- **Easy Anti-Cheat e BattlEye:** o Headstart nunca roda junto com eles. Alguns jogos podem ser abertos
+  sem o anti-cheat, e o Headstart faz isso por você.
+- **Jogos que podem banir você online:** o Headstart avisa antes. Jogue esses somente offline ou em
+  servidores privados.
+- **PunkBuster:** você recebe um aviso antes de o head tracking ser ativado. Não entre em servidores
+  online com o head tracking injetado.
+- **PvP:** o Headstart tenta se desativar quando consegue perceber que você está em uma partida PvP,
+  mas não consegue perceber em todos os jogos, e isso não remove o mod injetado.
+
+As regras completas estão em [docs/anti-cheat.md](../../docs/anti-cheat.md) (em inglês).
+
+*Esta tradução ainda não foi conferida por um falante nativo. / This translation has not yet been
+checked by a native speaker.*
+
+> - **Easy Anti-Cheat and BattlEye:** Headstart never runs alongside them. Some games can be started
+>   without their anti-cheat, and Headstart does that for you.
+> - **Games that might ban you online:** Headstart warns you first. Only play those offline or on
+>   private servers.
+> - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
+>   head tracking injected.
+> - **PvP:** Headstart tries to turn itself off when it can tell you're in a PvP match, but it
+>   can't tell in every game, and it does not remove the injected mod.
+
+A lista de jogos e todo o resto estão no [README em inglês](../../README.md).

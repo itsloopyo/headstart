@@ -1,0 +1,36 @@
+schema = 1
+
+[game]
+name = "Assetto Corsa Rally"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 3917090, read 2026-12-03)"
+exe = "acr.exe"
+steam = 3917090
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+weapon = "none: a rally game; nothing is held"
+
+# The mod decides on the view target alone: it tracks while the camera manager's
+# ViewTarget.Target derives from CarAvatar, the native car pawn class, and
+# holds otherwise (menus, garage, service park, transitions, no view target).
+# It never compares the view target with the pawn, so the engine view-target
+# gate is off and the class gate below stands in for it.
+# assetto-corsa-rally-headtracking src/ue/ue_game_state.h:8-15;
+# src/ue/ue_game_state.cpp:13-26,127-175; src/camera_hook.cpp:183-196
+#
+# Its pause check is AWorldSettings::PauserPlayerState, which the engine paused
+# gate covers. The mod does not read the mouse cursor, so neither does this
+# profile: with the engine cursor gate on, a cursor ACR leaves up holds the pose off.
+# src/ue/ue_game_state.h:37-49; src/camera_hook.cpp:188-195
+[gates]
+view_target = false
+cursor = false
+
+[[gate]]
+kind = "class"
+path = "view_target"
+require = ["CarAvatar"]
+reason = "camera is not following a car"
+
+# What becomes of the crosshair (reticle audit 2026-11-05).
+[absent]
+crosshair = "a rally game; nothing is aimed"
+ads = "a rally game; nothing is aimed"

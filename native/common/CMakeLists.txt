@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: LicenseRef-Headstart
+# Copyright (c) 2026 itsloopyo
+
+# The engine-neutral layer every native backend links: the pose path from the
+# tracker to a view (in the shared frame, view_types.h), the trackers, config,
+# hotkeys and the profile sections every engine shares. native/shared adds it once for
+# every backend in the tree; a backend configured on its own adds it after cameraunlock-core.
+# It builds for x64 and Win32 alike.
+
+add_library(uht_common STATIC
+    src/pose.cpp
+    src/pose_applier.cpp
+    src/aim_hold.cpp
+    src/game_fov.cpp
+    src/trackers.cpp
+    src/hotkeys.cpp
+    src/config.cpp
+    src/profile_shared.cpp
+    src/anticheat_guard.cpp
+    src/paths.cpp
+    src/ansi_path.cpp
+    src/wine_host.cpp
+    src/raw_mouse.cpp
+    src/game_screen.cpp
+)
+target_include_directories(uht_common PUBLIC src ${CORE_DIR}/include)
+target_include_directories(uht_common SYSTEM PUBLIC vendor/tomlplusplus)
+target_link_libraries(uht_common PUBLIC cameraunlock)
+# paths.cpp: SHGetKnownFolderPath and CoTaskMemFree. anticheat_guard.cpp: NtQuerySystemInformation.
+target_link_libraries(uht_common PRIVATE shell32 ole32 ntdll)
+
+# A backend DLL's entry (src/backend_entry.cpp): DllMain starts a thread that opens the
+# game's log and calls <namespace>::RunBackend(HMODULE), which the backend defines.
+function(uht_backend_entry target namespace)
+    target_sources(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/backend_entry.cpp)
+    target_compile_definitions(${target} PRIVATE UHT_BACKEND_NAMESPACE=${namespace} UHT_BACKEND_NAME="${target}")
+endfunction()
+
+# Dev builds only: the game takes keyboard and mouse from a command file.
+add_library(uht_common_dev_input STATIC EXCLUDE_FROM_ALL src/dev_input.cpp)
+target_include_directories(uht_common_dev_input PUBLIC src ${CORE_DIR}/include)
+target_link_libraries(uht_common_dev_input PUBLIC cameraunlock cameraunlock_hooks minhook)
+target_compile_definitions(uht_common_dev_input PUBLIC UHT_DEV_INPUT)
+
+# The free look aim marker on core's D3D9/11/12 overlays, for a backend that
+# draws one. The Direct3D DLLs are delay-loaded: a backend that does not name
+# its renderer gets the one the game has loaded, so it must not load them itself.
+add_library(uht_common_marker STATIC EXCLUDE_FROM_ALL src/aim_marker_overlay.cpp src/aim_marker_d3d9.cpp)
+target_include_directories(uht_common_marker PUBLIC src ${CORE_DIR}/include)
+target_link_libraries(uht_common_marker PUBLIC cameraunlock minhook delayimp)
+target_link_options(uht_common_marker INTERFACE /DELAYLOAD:d3d9.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:d3d12.dll /DELAYLOAD:dxgi.dll
+    /DELAYLOAD:d3dcompiler_47.dll)
+
+add_executable(uht_common_tests tests/common_tests.cpp)
+target_link_libraries(uht_common_tests PRIVATE uht_common)
+add_test(NAME common COMMAND uht_common_tests)
+# The options files Headstart's editor writes, read here as a backend reads them.
+target_compile_definitions(uht_common_tests PRIVATE UHT_APP_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../../crates/headstart-core/tests/fixtures"
+    UHT_NATIVE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")

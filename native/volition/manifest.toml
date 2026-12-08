@@ -1,0 +1,7 @@
+name = "volition"
+label = "Volition backend"
+about = "Volition's engine for Saints Row: the camera and the HUD's reticle found in the game's own code, the head pose on what is drawn and never on the camera the game aims with"
+dll = "UniversalHeadTracking.Volition.dll"
+dll_x86 = "UniversalHeadTracking.Volition.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true

@@ -1,0 +1,33 @@
+{
+  "bundle": {
+    "targets": [
+      "deb"
+    ],
+    "resources": {
+      "../target/release/headstart-cli.exe": null,
+      "../target/release/headstart-cli": "bin/headstart-cli",
+      "../target/x86_64-pc-windows-msvc/release/headstart-cli.exe": "wine/headstart-cli.exe",
+      "../native/build/x86/bondi/Release/UniversalHeadTracking.Bondi.x86.dll": null,
+      "../vendor/onnxruntime/win32-x64/onnxruntime.dll": null,
+      "../vendor/onnxruntime/win32-x64/onnxruntime.LICENSE": null,
+      "../vendor/onnxruntime/win32-x64/onnxruntime.ThirdPartyNotices.txt": null,
+      "../vendor/onnxruntime/linux-x64/libonnxruntime.so": "webcam/libonnxruntime.so",
+      "../vendor/onnxruntime/linux-x64/onnxruntime.LICENSE": "webcam/onnxruntime-LICENSE.txt",
+      "../vendor/onnxruntime/linux-x64/onnxruntime.ThirdPartyNotices.txt": "webcam/onnxruntime-ThirdPartyNotices.txt",
+      "../native/bondi/manifest.toml": null,
+      "../native/bondi/profiles/": null
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libnotify-bin",
+          "pkexec",
+          "zenity"
+        ],
+        "files": {
+          "/usr/share/polkit-1/actions/com.cameraunlock.desktop.policy": "linux/com.cameraunlock.desktop.policy"
+        }
+      }
+    }
+  }
+}

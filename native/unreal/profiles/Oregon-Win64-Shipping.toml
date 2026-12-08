@@ -1,0 +1,81 @@
+schema = 1
+
+[game]
+name = "High on Life"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1583230, read 2026-12-03)"
+exe = "Oregon-Win64-Shipping.exe"
+steam = 1583230
+crosshair = "backend: native/unreal/src/view_hook.cpp: the game projects its own crosshair through the local player view point, which this backend gives the head pose, so it lands on the shot"
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# The mod's last check is bShowMouseCursor, which the engine cursor gate reads
+# by name.
+# high-on-life-headtracking src/game_state.h:18-19; src/game_state.cpp:55-60,76
+
+# Only the gameplay controllers, AORPlayerController and AORXSPlayerController,
+# which the mod tells apart by vtable; AORMainMenu_PlayerController and any
+# other class blocks. This matches the class chain, so a further subclass of
+# AORPlayerController also passes.
+# src/game_state.cpp:65-66; src/builds/steam_offsets.cpp:32-36;
+# src/builds/runtime_discovery.cpp:285-290,318; its notes:527-528,693
+[[gate]]
+kind = "class"
+path = "controller"
+require = ["ORPlayerController", "ORXSPlayerController"]
+forbid = ["ORMainMenu_PlayerController"]
+reason = "not a gameplay player controller"
+
+# The game's own flags on AORPlayerController. A flag that does not read is
+# ignored by the mod, so it passes here.
+# src/game_state.cpp:29-53,69-74; src/builds/build_profile.h:83-87;
+# src/builds/runtime_discovery.cpp:316-317
+[[gate]]
+kind = "while_true"
+path = "controller.bPauseMenuActive"
+reason = "pause menu"
+unreadable = "pass"
+
+# Marked cutscene: the controller's cinematic mode. The engine's view target gate
+# still holds a cutscene that moves the view target off the pawn.
+[[gate]]
+kind = "while_true"
+path = "controller.bCinematicModeActive"
+reason = "cinematic"
+unreadable = "pass"
+cutscene = true
+
+# The retro game at the start (XenoSlaughter) is drawn by a scene capture
+# onto a screen in the room, and the player's view is only the room, so moving
+# it slides a flat picture around. The mod leaves that view clean on every frame
+# the capture asked for a camera, which happens only while the possessed pawn
+# is an AORXSPlayerCharacter, and turns the capture instead. The capture half
+# is not expressed (a native hook on SetCameraView); this keeps the room clean.
+# src/xs_camera.h:8-19,38-40; src/xs_camera.cpp:246-256; src/view_hook.cpp:196-202;
+# its notes, "The retro game at the start has its own camera"
+[[gate]]
+kind = "class"
+path = "pawn"
+forbid = ["ORXSPlayerCharacter"]
+reason = "the retro game's capture camera is drawn, not this view"
+
+# The mod reads ADSOn at an offset from the PDB; whether it is reflected is
+# not checked. If not, the sights never read as up and the lean stays on.
+# high-on-life-headtracking src/ads_state.cpp:28-51
+[ads]
+aiming = "pawn.ADSOn"
+
+# The crosshair: the game places it itself every frame.
+# AORPlayerCharacter::UpdateCrosshairLocation asks the weapon's firing result
+# for its aim point (GetAimLocation), projects it with
+# PlayerController.ProjectWorldLocationToScreen into CrosshairLocation, and that
+# projection asks the local player for its view point, the call this backend
+# gives the head pose. So it follows the head with no key: seen 2026-11-06 with
+# Kenny on the Blim City plaza, head yawed 25 degrees, the cross sat about 155 px
+# left of centre on the shot's splat, and on the splat at centre at yaw 0.
+# Known limit: the game calls GetAimLocation with bUseAimCorrections false, so
+# the aim point is the ray's end at 40.96 m, not what it hits. Under a lean the
+# cross is off by lean * (1/distance - 1/40.96 m): about 1 degree for a 10 cm
+# lean at a target 5 m away. Turning the head alone has no such error. The mod
+# passed true at that one call to get the impact point.
+# high-on-life-headtracking's notes, "The reticle comes free from the
+# game's own projection"; src/aim_point.cpp

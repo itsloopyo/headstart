@@ -1,0 +1,4 @@
+name = "kex-dark"
+label = "KEX Dark Engine backend"
+about = "The Dark Engine as Nightdive's KEX hosts it, for System Shock 2: 25th Anniversary Remaster: the head pose on the camera only while the world is drawn, the camera the game plays with left clean (64-bit only)"
+dll = "UniversalHeadTracking.KexDark.dll"

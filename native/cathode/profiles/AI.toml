@@ -1,0 +1,57 @@
+schema = 1
+
+[game]
+engine = "cathode"
+name = "Alien: Isolation"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 214490, read 2026-12-03)"
+exe = "AI.exe"
+steam = 214490
+# None. Single player, with Survivor Mode's online leaderboards and no
+# fighting between players. The Steam copy (build 4940658) has no anti-cheat
+# files beside AI.exe and no anti-cheat names among AI.exe's strings
+# (EasyAntiCheat, BattlEye, PunkBuster, "VAC Secured"), checked 2026-11-05.
+anticheat = []
+culling = "backend: native/cathode/src/view.cpp: Publish puts the posed turn and eye on the camera entity before CAMERA_UPDATE's publish derives the render camera, and BUILD_MAIN_RENDER_LIST and SOFTWARE_Z_KICK read the drawn cache"
+
+# The lean's ray: COL_CAMERA, the layer whose hits matched the scene's depth
+# at the counter where the standalone mod measured it
+# (alien-isolation-headtracking's notes, "Session (2026-09-29) - lean
+# collision").
+[collision]
+layer = "COL_CAMERA"
+
+# Where the shot lands: the aim's ray on COL_BALLISTIC_TEST. Cast along the
+# clean aim in The Basement (Survivor), every layer was tried (dev probe):
+# COL_BALLISTICS never hits anything, while COL_BALLISTIC_TEST stops on the
+# far door 13.57 m off with the solid layers;
+# COL_EVERYTHING and the sound layers stop 1.4 m off on a trigger volume.
+[reticle]
+layer = "COL_BALLISTIC_TEST"
+distance_m = 100
+
+# Every weapon's reticle is in the weaponstuff movie and the interaction
+# cursor and prompt in pickupOverlay (alien-isolation-headtracking's notes,
+# Session 7 and Session 10). Where an overlay keeps its Scaleform movie and
+# the movie its viewport is read from the code (native/cathode/src/discover.cpp
+# FindPlayer, FindViewport).
+[hud]
+overlays = ["weaponstuff", "pickupOverlay"]
+# weaponstuff also draws the health bar, ammo and torch battery, and draws a
+# reticle only while aiming (at the hip the weapon is lowered and none shows,
+# s3): it follows the aim only while the sights are up, so those panels stay
+# put the rest of the time.
+while_aiming = ["weaponstuff"]
+
+# The player camera's follow modifier (FOLLOW_CAMERA_MODIFIERS), the state the
+# game asks of the camera. The backend reads it in the camera's follow
+# behavior, where the game's own code keeps it (found::Modifier in
+# native/cathode/src/discover.h). Read in the running game with each state
+# held: 0 standing, 2 crouched, 3 aiming, 4 aiming crouched, 47 the motion
+# tracker up, 48 the motion tracker up crouched. The rest follow the enum's
+# names in AI.exe's string table, in order: 15-18 COVER_AIM_*, 20 VENTS_AIM,
+# 40-41 COVER_AIM_*_STANDING, 49 MOTION_TRACKER_VENTS, 50-52 BOLTGUN_AIM*. The
+# motion tracker held up holds the pose off: the player is reading a device
+# fixed to the aim.
+[modifier]
+gate = [47, 48, 49]
+aiming = [3, 4, 15, 16, 17, 18, 20, 40, 41, 50, 51, 52]

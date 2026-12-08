@@ -1,0 +1,927 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! Packages: work released from a repo of its own, listed in the signed catalog, downloaded
+//! into Headstart's store for a game the player starts and loaded into it by a backend. The
+//! format is docs/packages.md's.
+
+use std::collections::BTreeSet;
+use std::path::{Component, Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::Error;
+
+pub mod order;
+pub mod settings;
+pub mod sign;
+pub mod store;
+
+mod catalog_file;
+
+pub use catalog_file::{kept_catalog, take_catalog, update_catalog};
+pub use catalog_file::{split_signed, Taken, CATALOG_FILE, CATALOG_HOST, CATALOG_PATH};
+
+/// A version's manifest, in the store and on a release.
+pub const MANIFEST_FILE: &str = "cameraunlock-package.toml";
+/// The store's folder of downloaded files, beside the packages' folders.
+const BLOBS: &str = "blobs";
+
+/// The `java-agent` interface this Headstart speaks.
+const JAVA_AGENT_INTERFACE: u32 = 1;
+
+/// The owner every package repo is under.
+const OWNER: &str = "itsloopyo";
+
+/// The repo Headstart's own releases are on. A constant here and not a field of the catalog, so
+/// no catalog can name another product's installer.
+const APP_REPO: &str = "itsloopyo/headstart";
+
+/// The catalog's JSON, as the catalog repo writes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Catalog {
+    pub schema: u32,
+    /// Rises with every catalog the catalog repo writes. Headstart takes none lower than the last it took.
+    pub sequence: u64,
+    pub packages: Vec<Entry>,
+    /// Each entry this Headstart cannot read, set aside: one written for a later Headstart (a kind it
+    /// does not know) leaves the others usable.
+    pub set_aside: Vec<SetAside>,
+    /// The release of Headstart itself the catalog names, when it names one: its Windows installer.
+    pub app: Option<AppEntry>,
+    /// The same release's Linux packages, from the catalog's `app_linux`.
+    pub app_deb: Option<AppEntry>,
+    pub app_tar: Option<AppEntry>,
+}
+
+/// What the catalog says of Headstart's own release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppEntry {
+    Named(AppRelease),
+    /// An entry this Headstart cannot read, with why: one written for a later Headstart. It
+    /// still says a release is out, which is all an installed copy needs to send the player
+    /// for it.
+    Unreadable(String),
+}
+
+/// A release of Headstart: its version and where its installer is, or the Linux package that
+/// installs it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppRelease {
+    pub version: String,
+    pub installer: Download,
+}
+
+/// The catalog's `app_linux`. Keys it does not know are passed over, so a later catalog can
+/// name more packages (another architecture's) without leaving this Headstart behind.
+#[derive(Deserialize)]
+struct AppLinux {
+    version: String,
+    deb: Download,
+    tar: Download,
+}
+
+/// A catalog entry set aside, with the game it names when it names one.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SetAside {
+    pub exe: Option<String>,
+    pub why: String,
+}
+
+/// Keys this Headstart does not know are passed over, and `app` and `app_linux` are read apart from the rest: an
+/// installed copy must be able to read the catalog that tells it a newer Headstart is out,
+/// whatever that Headstart's catalog has gained.
+#[derive(Deserialize)]
+struct RawCatalog {
+    schema: u32,
+    sequence: u64,
+    packages: Vec<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    app: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    app_linux: Option<serde_json::Value>,
+}
+
+/// A key that is there, whatever it holds: a null `app` is an entry this Headstart cannot read,
+/// where serde's own `Option` would read it as no entry.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(d).map(Some)
+}
+
+/// A package as the catalog lists it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    pub id: String,
+    /// `itsloopyo/<name>`, the repo its releases are on.
+    pub repo: String,
+    pub name: String,
+    pub game: Game,
+    pub kind: Kind,
+    pub channels: Channels,
+}
+
+/// The game a package is for.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Game {
+    pub name: String,
+    /// The executable's file name.
+    pub exe: String,
+    pub steam: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    JavaAgent,
+}
+
+impl Kind {
+    /// The backend that loads a package of this kind.
+    pub fn backend(self) -> &'static str {
+        match self {
+            Kind::JavaAgent => "java",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Channels {
+    pub stable: Option<Release>,
+    pub dev: Option<Release>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    Stable,
+    Dev,
+}
+
+/// One release of a package: its version and where its manifest is.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Release {
+    pub version: String,
+    pub manifest: Download,
+}
+
+/// A file to download, with the hash and size it must have.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Download {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// A package's manifest, `cameraunlock-package.toml`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub schema: u32,
+    pub id: String,
+    pub version: String,
+    pub kind: Kind,
+    pub interface: u32,
+    #[serde(rename = "file")]
+    pub files: Vec<File>,
+    pub java_agent: Option<JavaAgent>,
+}
+
+/// A file of a package: where it goes in the package's folder and where it comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct File {
+    pub path: String,
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// What a `java-agent` package loads.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JavaAgent {
+    /// The agent jar, one of the package's files.
+    pub jar: String,
+    /// System properties set before the agent starts; values may hold `{package}`, `{data}` and `{port}`.
+    #[serde(default)]
+    pub properties: std::collections::BTreeMap<String, String>,
+}
+
+fn invalid(what: String) -> Error {
+    Error::Invalid(what)
+}
+
+/// Whether Windows keeps `name` for a device, with or without an extension, so no file or
+/// folder can have it.
+fn is_windows_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0')
+}
+
+pub fn check_id(id: &str, what: &str) -> Result<(), Error> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+        return Err(invalid(format!("{what} id \"{id}\" must be lowercase letters, digits and '-'")));
+    }
+    if id == BLOBS {
+        return Err(invalid(format!("{what} id \"{id}\" is the name of the store's own blob folder")));
+    }
+    if is_windows_device(id) {
+        return Err(invalid(format!("{what} id \"{id}\" is a name Windows cannot give a folder")));
+    }
+    Ok(())
+}
+
+/// A version names a folder beside `current` and `previous`, so it holds only what a folder
+/// name can, and is neither of those.
+pub fn check_version(version: &str, what: &str) -> Result<(), Error> {
+    let ok = !version.is_empty()
+        && version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+        && version.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+        && version.bytes().last().is_some_and(|b| b.is_ascii_alphanumeric());
+    if !ok {
+        return Err(invalid(format!("{what} version \"{version}\" must be letters, digits, '.', '-' and '+', starting and ending with a letter or digit")));
+    }
+    if ["current", "previous"].iter().any(|r| version.eq_ignore_ascii_case(r)) {
+        return Err(invalid(format!("{what} version \"{version}\" is the name of one of the store's own files")));
+    }
+    if is_windows_device(version) {
+        return Err(invalid(format!("{what} version \"{version}\" is a name Windows cannot give a folder")));
+    }
+    Ok(())
+}
+
+fn check_sha256(sha: &str, what: &str) -> Result<(), Error> {
+    if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err(invalid(format!("{what} sha256 \"{sha}\" is not 64 lowercase hex digits")));
+    }
+    Ok(())
+}
+
+/// Downloads come only from the package's own releases on GitHub.
+fn check_url(url: &str, repo: &str, what: &str) -> Result<(), Error> {
+    let prefix = format!("https://github.com/{repo}/releases/download/");
+    let rest = url.strip_prefix(&prefix).unwrap_or("");
+    if rest.is_empty() || rest.contains(['?', '#', '\\', '%']) || rest.chars().any(|c| c.is_whitespace() || c.is_control()) || rest.split('/').any(|p| p.is_empty() || p == "." || p == "..") {
+        return Err(invalid(format!("{what} url \"{url}\" is not a release download under {prefix}")));
+    }
+    Ok(())
+}
+
+/// A path inside the package's folder: relative, with `/` between plain names.
+fn check_path(path: &str, what: &str) -> Result<(), Error> {
+    let plain = !path.is_empty()
+        && !path.contains(['\\', ':'])
+        && Path::new(path).components().all(|c| matches!(c, Component::Normal(_)))
+        && path.split('/').all(|p| !p.is_empty() && !p.ends_with(['.', ' ']));
+    if !plain {
+        return Err(invalid(format!("{what} path \"{path}\" must be relative, with '/' between plain names")));
+    }
+    if path.chars().any(|c| c.is_control() || "<>\"|?*".contains(c)) || path.split('/').any(is_windows_device) {
+        return Err(invalid(format!("{what} path \"{path}\" holds a name Windows cannot give a file")));
+    }
+    if path.eq_ignore_ascii_case(MANIFEST_FILE) {
+        return Err(invalid(format!("{what} path \"{path}\" is where Headstart keeps the package's manifest")));
+    }
+    Ok(())
+}
+
+impl Catalog {
+    /// Reads and checks the catalog's JSON. An entry that does not check out is set aside with
+    /// its reason, and so is a second entry with an id or a game already listed.
+    pub fn parse(text: &str) -> Result<Catalog, Error> {
+        let raw: RawCatalog = serde_json::from_str(text).map_err(|e| invalid(format!("the catalog does not parse: {e}")))?;
+        if raw.schema != 1 {
+            return Err(invalid(format!("the catalog is schema {}, and this Headstart reads schema 1", raw.schema)));
+        }
+        let app = raw.app.map(|value| AppEntry::from(AppRelease::read(value)));
+        let app_deb = raw.app_linux.clone().map(|value| AppEntry::from(AppRelease::read_linux(value, ".deb", |l| l.deb)));
+        let app_tar = raw.app_linux.map(|value| AppEntry::from(AppRelease::read_linux(value, ".tar.gz", |l| l.tar)));
+        let mut catalog = Catalog { schema: raw.schema, sequence: raw.sequence, packages: Vec::new(), set_aside: Vec::new(), app, app_deb, app_tar };
+        let mut ids = BTreeSet::new();
+        let mut exes = BTreeSet::new();
+        for (i, value) in raw.packages.into_iter().enumerate() {
+            let named = value.get("id").and_then(|v| v.as_str()).map_or_else(|| format!("package {}", i + 1), |id| format!("package {id}"));
+            let exe = value.get("game").and_then(|g| g.get("exe")).and_then(|v| v.as_str()).map(str::to_string);
+            let entry = match serde_json::from_value::<Entry>(value).map_err(|e| invalid(format!("{named} does not parse: {e}"))).and_then(|e| e.check().map(|()| e)) {
+                Ok(e) => e,
+                Err(e) => {
+                    catalog.set_aside.push(SetAside { exe, why: e.to_string() });
+                    continue;
+                }
+            };
+            if !ids.insert(entry.id.clone()) {
+                catalog.set_aside.push(SetAside { exe, why: format!("the catalog lists package {} twice", entry.id) });
+                continue;
+            }
+            if !exes.insert(entry.game.exe.to_ascii_lowercase()) {
+                catalog.set_aside.push(SetAside { exe, why: format!("{named}: the catalog lists another package for {}", entry.game.exe) });
+                continue;
+            }
+            catalog.packages.push(entry);
+        }
+        Ok(catalog)
+    }
+
+    /// The package for the game whose executable is `exe`; an error when the catalog lists one
+    /// for it that this Headstart set aside, so the game is not loaded as if it had none.
+    pub fn for_exe(&self, exe: &Path) -> Result<Option<&Entry>, Error> {
+        let Some(name) = exe.file_name().and_then(|n| n.to_str()) else { return Ok(None) };
+        if let Some(aside) = self.set_aside.iter().find(|a| a.exe.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(name))) {
+            return Err(invalid(format!("the catalog lists a package for {name} that this Headstart cannot read: {}", aside.why)));
+        }
+        Ok(self.packages.iter().find(|e| e.game.exe.eq_ignore_ascii_case(name)))
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Entry> {
+        self.packages.iter().find(|e| e.id == id)
+    }
+}
+
+/// The three numbers of a Headstart version, `X.Y.Z`, which order as the versions do.
+pub fn app_version(version: &str) -> Option<[u64; 3]> {
+    // One spelling per version: no sign, and no leading zero.
+    let number = |p: &str| (p.bytes().all(|b| b.is_ascii_digit()) && (p == "0" || !p.starts_with('0'))).then(|| p.parse::<u64>().ok()).flatten();
+    let mut parts = version.split('.').map(number);
+    let numbers = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(numbers)
+}
+
+impl From<Result<AppRelease, Error>> for AppEntry {
+    fn from(read: Result<AppRelease, Error>) -> AppEntry {
+        match read {
+            Ok(a) => AppEntry::Named(a),
+            Err(e) => AppEntry::Unreadable(e.to_string()),
+        }
+    }
+}
+
+impl AppRelease {
+    fn read(value: serde_json::Value) -> Result<AppRelease, Error> {
+        let what = "the catalog's app entry";
+        let app: AppRelease = serde_json::from_value(value).map_err(|e| invalid(format!("{what} does not parse: {e}")))?;
+        app.checked(what, ".exe")
+    }
+
+    fn read_linux(value: serde_json::Value, extension: &str, package: fn(AppLinux) -> Download) -> Result<AppRelease, Error> {
+        let what = "the catalog's app_linux entry";
+        let linux: AppLinux = serde_json::from_value(value).map_err(|e| invalid(format!("{what} does not parse: {e}")))?;
+        AppRelease { version: linux.version.clone(), installer: package(linux) }.checked(what, extension)
+    }
+
+    /// Itself, when its version is one and its installer is a file named `*<extension>` on that
+    /// version's own release.
+    fn checked(self, what: &str, extension: &str) -> Result<AppRelease, Error> {
+        let app = self;
+        if app_version(&app.version).is_none() {
+            return Err(invalid(format!("{what}: version \"{}\" is not X.Y.Z", app.version)));
+        }
+        let what = format!("{what} {} installer", app.version);
+        let url = &app.installer.url;
+        check_url(url, APP_REPO, &what)?;
+        let under = format!("https://github.com/{APP_REPO}/releases/download/v{}/", app.version);
+        let file = url.strip_prefix(&under).unwrap_or("");
+        if file.contains('/') || !file.ends_with(extension) {
+            return Err(invalid(format!("{what} url \"{url}\" is not a *{extension} under {under}")));
+        }
+        check_sha256(&app.installer.sha256, &what)?;
+        if app.installer.size == 0 {
+            return Err(invalid(format!("{what} has size 0")));
+        }
+        Ok(app)
+    }
+}
+
+impl Entry {
+    fn check(&self) -> Result<(), Error> {
+        let what = format!("catalog package {}", self.id);
+        check_id(&self.id, "catalog package")?;
+        let name = self.repo.strip_prefix(&format!("{OWNER}/")).unwrap_or("");
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) {
+            return Err(invalid(format!("{what}: repo \"{}\" is not a repo under {OWNER}", self.repo)));
+        }
+        if self.name.trim().is_empty() || self.game.name.trim().is_empty() {
+            return Err(invalid(format!("{what}: its name and its game's name must not be empty")));
+        }
+        let exe = &self.game.exe;
+        if !exe.to_ascii_lowercase().ends_with(".exe") || exe.contains(['/', '\\', ':', '*', '?']) {
+            return Err(invalid(format!("{what}: game exe \"{exe}\" is not an executable's file name")));
+        }
+        if self.channels.stable.is_none() && self.channels.dev.is_none() {
+            return Err(invalid(format!("{what} has no release on either channel")));
+        }
+        for release in [&self.channels.stable, &self.channels.dev].into_iter().flatten() {
+            check_version(&release.version, &what)?;
+            check_url(&release.manifest.url, &self.repo, &format!("{what} {} manifest", release.version))?;
+            check_sha256(&release.manifest.sha256, &format!("{what} {} manifest", release.version))?;
+        }
+        // A version is one build: its folder in the store is never rebuilt with other files.
+        if let (Some(s), Some(d)) = (&self.channels.stable, &self.channels.dev) {
+            if s.version == d.version && s.manifest != d.manifest {
+                return Err(invalid(format!("{what}: stable and dev are both {} with different manifests", s.version)));
+            }
+        }
+        Ok(())
+    }
+
+    /// The release on `channel`; a package with nothing on `dev` follows `stable` there.
+    pub fn release(&self, channel: Channel) -> Option<&Release> {
+        match channel {
+            Channel::Stable => self.channels.stable.as_ref(),
+            Channel::Dev => self.channels.dev.as_ref().or(self.channels.stable.as_ref()),
+        }
+    }
+}
+
+impl Manifest {
+    /// Reads `cameraunlock-package.toml` and checks it is the release `entry` lists as `version`.
+    pub fn parse(text: &str, entry: &Entry, version: &str) -> Result<Manifest, Error> {
+        let m: Manifest = toml::from_str(text).map_err(|e| invalid(format!("{} {version}'s cameraunlock-package.toml does not parse: {e}", entry.id)))?;
+        let what = format!("{} {version}'s cameraunlock-package.toml", entry.id);
+        if m.schema != 1 {
+            return Err(invalid(format!("{what} is schema {}, and this Headstart reads schema 1", m.schema)));
+        }
+        if m.id != entry.id || m.version != version || m.kind != entry.kind {
+            return Err(invalid(format!(
+                "{what} names {} {} ({:?}), not the {:?} package the catalog lists",
+                m.id, m.version, m.kind, entry.kind
+            )));
+        }
+        let mut paths = BTreeSet::new();
+        for f in &m.files {
+            let fw = format!("{what}: file {}", f.path);
+            check_path(&f.path, &fw)?;
+            check_url(&f.url, &entry.repo, &fw)?;
+            check_sha256(&f.sha256, &fw)?;
+            if !paths.insert(f.path.to_lowercase()) {
+                return Err(invalid(format!("{what} lists {} twice", f.path)));
+            }
+        }
+        // The store builds a version as one folder, so no name in it can be both a file and a
+        // folder of other files.
+        for f in &m.files {
+            for (i, _) in f.path.match_indices('/') {
+                let folder = &f.path[..i];
+                if paths.contains(&folder.to_lowercase()) || folder.eq_ignore_ascii_case(MANIFEST_FILE) {
+                    return Err(invalid(format!("{what}: {folder} is both a file and a folder of other files ({})", f.path)));
+                }
+            }
+        }
+        match (m.kind, &m.java_agent) {
+            (Kind::JavaAgent, None) => return Err(invalid(format!("{what} is a java-agent package with no [java_agent]"))),
+            (Kind::JavaAgent, Some(agent)) => {
+                if !m.files.iter().any(|f| f.path == agent.jar) {
+                    return Err(invalid(format!("{what}: [java_agent] jar {} is not one of its files", agent.jar)));
+                }
+                for (key, value) in &agent.properties {
+                    if key.is_empty() || key.contains(['=', '\r', '\n']) {
+                        return Err(invalid(format!("{what}: property name \"{key}\" is not one a JVM takes")));
+                    }
+                    fill(value, Path::new("P"), Path::new("D"), 1).map_err(|e| invalid(format!("{what}: property {key}: {e}")))?;
+                }
+            }
+        }
+        Ok(m)
+    }
+
+    /// Why this Headstart cannot load the package, when it cannot.
+    pub fn held_back(&self) -> Option<String> {
+        let speaks = match self.kind {
+            Kind::JavaAgent => JAVA_AGENT_INTERFACE,
+        };
+        (self.interface != speaks).then(|| {
+            format!(
+                "{} {} needs interface {} of its kind, and this Headstart speaks {speaks}: update Headstart to load it",
+                self.id, self.version, self.interface
+            )
+        })
+    }
+}
+
+/// `value` with `{package}`, `{data}` and `{port}` filled in. Any other `{` is refused, so a
+/// manifest written for a later interface is not read as plain text.
+pub fn fill(value: &str, package: &Path, data: &Path, port: u16) -> Result<String, String> {
+    let mut out = String::new();
+    let mut rest = value;
+    while let Some(at) = rest.find(['{', '}']) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let (with, len) = if rest.starts_with("{package}") {
+            (package.to_string_lossy().into_owned(), "{package}".len())
+        } else if rest.starts_with("{data}") {
+            (data.to_string_lossy().into_owned(), "{data}".len())
+        } else if rest.starts_with("{port}") {
+            (port.to_string(), "{port}".len())
+        } else {
+            return Err(format!(
+                "\"{value}\" holds {}, and only {{package}}, {{data}} and {{port}} are filled in",
+                &rest[..rest.find('}').map_or(rest.len(), |e| e + 1)]
+            ));
+        };
+        out.push_str(&with);
+        rest = &rest[len..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// Holds `path`, a lock file, until the file is dropped; Windows lets it go when the handle
+/// closes, so a Headstart that dies frees it too. `waiting` is told when another holds it.
+#[cfg(windows)]
+pub(crate) fn lock(path: &Path, waiting: &mut dyn FnMut() -> Result<(), Error>) -> Result<std::fs::File, Error> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::ERROR_LOCK_VIOLATION;
+    use windows_sys::Win32::Storage::FileSystem::{LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY};
+    use windows_sys::Win32::System::IO::OVERLAPPED;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| Error::Io { what: format!("opening {}", path.display()), source: e })?;
+    let take = |flags| {
+        // SAFETY: the handle is the open file's, and the OVERLAPPED is zeroed and outlives the call.
+        let ok = unsafe {
+            let mut at: OVERLAPPED = std::mem::zeroed();
+            LockFileEx(file.as_raw_handle(), flags, 0, u32::MAX, u32::MAX, &mut at)
+        };
+        if ok == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+    };
+    match take(LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY) {
+        Ok(()) => return Ok(file),
+        Err(e) if e.raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) => waiting()?,
+        Err(e) => return Err(Error::Io { what: format!("locking {}", path.display()), source: e }),
+    }
+    take(LOCKFILE_EXCLUSIVE_LOCK).map_err(|e| Error::Io { what: format!("locking {}", path.display()), source: e })?;
+    Ok(file)
+}
+
+/// Holds `path`, a lock file, until the file is dropped; flock is let go when the file closes,
+/// so a Headstart that dies frees it too. `waiting` is told when another holds it.
+#[cfg(unix)]
+pub(crate) fn lock(path: &Path, waiting: &mut dyn FnMut() -> Result<(), Error>) -> Result<std::fs::File, Error> {
+    use std::os::fd::AsRawFd;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| Error::Io { what: format!("opening {}", path.display()), source: e })?;
+    let take = |flags| {
+        // SAFETY: the descriptor is the open file's.
+        if unsafe { libc::flock(file.as_raw_fd(), flags) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    };
+    match take(libc::LOCK_EX | libc::LOCK_NB) {
+        Ok(()) => return Ok(file),
+        Err(e) if e.raw_os_error() == Some(libc::EWOULDBLOCK) => waiting()?,
+        Err(e) => return Err(Error::Io { what: format!("locking {}", path.display()), source: e }),
+    }
+    take(libc::LOCK_EX).map_err(|e| Error::Io { what: format!("locking {}", path.display()), source: e })?;
+    Ok(file)
+}
+
+/// Where a package's version lives in the store.
+pub fn version_dir(root: &Path, id: &str, version: &str) -> PathBuf {
+    root.join(id).join(version)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    pub(crate) fn catalog_json(sequence: u64) -> String {
+        format!(
+            r#"{{"schema": 1, "sequence": {sequence}, "packages": [{{
+                "id": "zomboid", "repo": "itsloopyo/zomboid", "name": "Zomboid Head Tracking",
+                "game": {{"name": "Project Zomboid", "exe": "ProjectZomboid64.exe", "steam": 108600}},
+                "kind": "java-agent",
+                "channels": {{"stable": {{"version": "0.3.0", "manifest": {{
+                    "url": "https://github.com/itsloopyo/zomboid/releases/download/v0.3.0/cameraunlock-package.toml",
+                    "sha256": "{SHA}", "size": 10}}}}}}
+            }}]}}"#
+        )
+    }
+
+    pub(crate) fn manifest_toml(version: &str) -> String {
+        format!(
+            r#"schema = 1
+id = "zomboid"
+version = "{version}"
+kind = "java-agent"
+interface = 1
+
+[[file]]
+path = "Mod.jar"
+url = "https://github.com/itsloopyo/zomboid/releases/download/v{version}/Mod-{version}.jar"
+sha256 = "{SHA}"
+size = 3
+
+[java_agent]
+jar = "Mod.jar"
+
+[java_agent.properties]
+"mod.home" = "{{data}}"
+"mod.port" = "{{port}}"
+"#
+        )
+    }
+
+    fn entry() -> Entry {
+        Catalog::parse(&catalog_json(1)).unwrap().packages.remove(0)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_a_catalog_and_finds_its_package_by_exe() {
+        let c = Catalog::parse(&catalog_json(7)).unwrap();
+        assert_eq!(c.sequence, 7);
+        assert_eq!(c.for_exe(Path::new(r"C:\Games\PZ\projectzomboid64.EXE")).unwrap().unwrap().id, "zomboid");
+        assert!(c.for_exe(Path::new("javaw.exe")).unwrap().is_none());
+        let e = &c.packages[0];
+        assert_eq!(e.release(Channel::Stable).unwrap().version, "0.3.0");
+        assert_eq!(e.release(Channel::Dev).unwrap().version, "0.3.0", "dev follows stable when it has nothing of its own");
+    }
+
+    fn with_app(app: &str) -> String {
+        catalog_json(1).replacen("\"packages\"", &format!("\"app\": {app}, \"packages\""), 1)
+    }
+
+    fn app_json(version: &str) -> String {
+        format!(
+            r#"{{"version": "{version}", "installer": {{
+                "url": "https://github.com/itsloopyo/headstart/releases/download/v{version}/Headstart_{version}_x64-setup.exe",
+                "sha256": "{SHA}", "size": 10}}}}"#
+        )
+    }
+
+    #[test]
+    fn reads_the_release_of_headstart_the_catalog_names() {
+        assert_eq!(Catalog::parse(&catalog_json(1)).unwrap().app, None);
+        let c = Catalog::parse(&with_app(&app_json("0.1.1"))).unwrap();
+        let Some(AppEntry::Named(app)) = &c.app else { panic!("{:?}", c.app) };
+        assert_eq!((app.version.as_str(), app.installer.size), ("0.1.1", 10));
+        assert_eq!(c.packages.len(), 1);
+    }
+
+    #[test]
+    fn an_app_entry_it_cannot_read_still_says_a_release_is_out_and_leaves_the_packages_usable() {
+        for (from, to) in [
+            ("https://github.com/itsloopyo/headstart/", "https://github.com/itsloopyo/zomboid/"),
+            ("https://github.com/itsloopyo/headstart/", "https://example.com/"),
+            ("\"version\": \"0.1.1\"", "\"version\": \"0.1.1-dev.2\""),
+            ("\"version\": \"0.1.1\"", "\"version\": \"0.1\""),
+            ("\"version\": \"0.1.1\"", "\"version\": \"0.+1.1\""),
+            ("\"version\": \"0.1.1\"", "\"version\": \"0.01.1\""),
+            ("\"version\": \"0.1.1\"", "\"version\": \"9.9.9\""),
+            ("/v0.1.1/", "/v0.1.0/"),
+            ("/v0.1.1/", "/v0.1.1/x/"),
+            ("/v0.1.1/", "/v0.1.1/%2e%2e/"),
+            ("-setup.exe", "-setup.msi"),
+            (SHA, "AAAA"),
+            ("\"size\": 10", "\"size\": 0"),
+            ("\"size\": 10", "\"size\": 10, \"delta\": {}"),
+            (", \"installer\"", ", \"other\""),
+        ] {
+            let app = app_json("0.1.1");
+            assert!(app.contains(from), "{from}");
+            let c = Catalog::parse(&with_app(&app.replacen(from, to, 1))).unwrap();
+            assert!(matches!(c.app, Some(AppEntry::Unreadable(_))), "took {to}: {:?}", c.app);
+            assert_eq!(c.packages.len(), 1);
+        }
+        for other in ["null", "\"0.1.1\"", "[]"] {
+            let c = Catalog::parse(&with_app(other)).unwrap();
+            assert!(matches!(c.app, Some(AppEntry::Unreadable(_))), "took {other}: {:?}", c.app);
+            assert_eq!(c.packages.len(), 1);
+        }
+    }
+
+    fn linux_json(version: &str) -> String {
+        let package = |name: &str, size: u32| format!(r#"{{"url": "https://github.com/itsloopyo/headstart/releases/download/v{version}/{name}", "sha256": "{SHA}", "size": {size}}}"#);
+        format!(r#"{{"version": "{version}", "deb": {}, "tar": {}}}"#, package("Headstart_amd64.deb", 11), package("Headstart_amd64.tar.gz", 12))
+    }
+
+    fn with_linux(linux: &str) -> Catalog {
+        Catalog::parse(&with_app(&app_json("0.1.1")).replacen("\"packages\"", &format!("\"app_linux\": {linux}, \"packages\""), 1)).unwrap()
+    }
+
+    #[test]
+    fn reads_the_linux_packages_beside_the_windows_installer() {
+        let sizes = |c: &Catalog| [&c.app, &c.app_deb, &c.app_tar].map(|e| match e {
+            Some(AppEntry::Named(a)) if a.version == "0.1.1" => a.installer.size,
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(sizes(&with_linux(&linux_json("0.1.1"))), [10, 11, 12]);
+        let later = linux_json("0.1.1").replacen("\"deb\"", "\"deb_arm64\": {}, \"deb\"", 1);
+        assert_eq!(sizes(&with_linux(&later)), [10, 11, 12], "a package for another machine hid this one's");
+    }
+
+    #[test]
+    fn a_linux_entry_it_cannot_read_leaves_the_windows_one_and_the_packages_usable() {
+        for bad in ["null".to_string(), "{}".into(), linux_json("0.1"), linux_json("0.1.1").replace("/v0.1.1/", "/v0.1.0/"), linux_json("0.1.1").replace("itsloopyo/headstart", "itsloopyo/other"), linux_json("0.1.1").replace(SHA, "AAAA")] {
+            let c = with_linux(&bad);
+            assert!(matches!((&c.app, &c.app_deb, &c.app_tar), (Some(AppEntry::Named(_)), Some(AppEntry::Unreadable(_)), Some(AppEntry::Unreadable(_)))), "took {bad}: {c:?}");
+            assert_eq!(c.packages.len(), 1);
+        }
+        let swapped = with_linux(&linux_json("0.1.1").replace("amd64.deb", "amd64.rpm"));
+        assert!(matches!((&swapped.app_deb, &swapped.app_tar), (Some(AppEntry::Unreadable(_)), Some(AppEntry::Named(_)))), "{swapped:?}");
+    }
+
+    #[test]
+    fn a_key_a_later_headstart_added_to_the_catalog_is_passed_over() {
+        let c = Catalog::parse(&catalog_json(3).replacen("\"schema\"", "\"later\": [1], \"schema\"", 1)).unwrap();
+        assert_eq!((c.sequence, c.packages.len(), c.set_aside.len(), c.app), (3, 1, 0, None));
+    }
+
+    #[test]
+    fn app_versions_order_by_their_numbers() {
+        assert!(app_version("0.10.0").unwrap() > app_version("0.9.9").unwrap());
+        assert_eq!(app_version("1.2.3"), Some([1, 2, 3]));
+        for bad in ["1.2", "1.2.3.4", "1.2.x", "v1.2.3", "1.2.3-dev", "", "1..3", "+1.2.3", "01.2.3", "1.2.00", "18446744073709551616.0.0"] {
+            assert_eq!(app_version(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn refuses_a_catalog_that_points_off_the_package_s_releases() {
+        for (from, to) in [
+            ("https://github.com/itsloopyo/zomboid/releases/download/v0.3.0/", "https://example.com/"),
+            ("https://github.com/itsloopyo/zomboid/releases/download/v0.3.0/", "https://github.com/someone/zomboid/releases/download/v0.3.0/"),
+            ("v0.3.0/cameraunlock-package.toml", "v0.3.0/../../x"),
+            ("v0.3.0/cameraunlock-package.toml", "v0.3.0/%2e%2e/x"),
+            ("v0.3.0/cameraunlock-package.toml", "v0.3.0/a b"),
+            ("\"itsloopyo/zomboid\"", "\"someone/zomboid\""),
+            (SHA, "AAAA"),
+            ("\"0.3.0\"", "\"../0.3.0\""),
+            ("ProjectZomboid64.exe", "..\\\\x.exe"),
+            ("\"kind\": \"java-agent\"", "\"kind\": \"dll\""),
+            ("\"id\": \"zomboid\"", "\"id\": \"blobs\""),
+            ("\"version\": \"0.3.0\"", "\"version\": \"Current\""),
+            ("\"version\": \"0.3.0\"", "\"version\": \"previous\""),
+            ("\"version\": \"0.3.0\"", "\"version\": \"0.3.\""),
+        ] {
+            let text = catalog_json(1).replacen(from, to, 1);
+            assert_ne!(text, catalog_json(1), "{from}");
+            let c = Catalog::parse(&text).unwrap();
+            assert!(c.packages.is_empty() && c.set_aside.len() == 1, "took {to}: {c:?}");
+        }
+        assert!(Catalog::parse(&catalog_json(1).replacen("\"schema\": 1", "\"schema\": 2", 1)).is_err());
+    }
+
+    /// Written by the catalog repo's `pixi run fixture`, from pin.py itself.
+    #[test]
+    fn reads_what_the_catalog_repo_s_pin_writes() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalog");
+        let c = Catalog::parse(&std::fs::read_to_string(dir.join("pinned.json")).unwrap()).unwrap();
+        assert!(c.set_aside.is_empty(), "{:?}", c.set_aside);
+        let e = &c.packages[0];
+        assert_eq!((c.sequence, e.release(Channel::Dev).unwrap().version.as_str()), (5, "0.0.0-dev"));
+        assert!(matches!(&c.app, Some(AppEntry::Named(a)) if a.version == "0.1.1"), "{:?}", c.app);
+        assert!(matches!(&c.app_deb, Some(AppEntry::Named(a)) if a.version == "0.1.1"), "{:?}", c.app_deb);
+        assert!(matches!(&c.app_tar, Some(AppEntry::Named(a)) if a.version == "0.1.1"), "{:?}", c.app_tar);
+        let m = Manifest::parse(&std::fs::read_to_string(dir.join("pinned-manifest.toml")).unwrap(), e, "1.0.0").unwrap();
+        assert!(m.held_back().is_none());
+        assert_eq!(m.java_agent.unwrap().properties["mod.home"], "{data}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_entry_for_a_later_headstart_leaves_the_others_usable() {
+        let mut c: serde_json::Value = serde_json::from_str(&catalog_json(1)).unwrap();
+        let mut later = c["packages"][0].clone();
+        later["id"] = "later".into();
+        later["kind"] = "native-dll".into();
+        later["game"]["exe"] = "Later.exe".into();
+        c["packages"].as_array_mut().unwrap().insert(0, later);
+        let c = Catalog::parse(&c.to_string()).unwrap();
+        assert_eq!(c.packages.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["zomboid"]);
+        assert!(c.set_aside[0].why.contains("package later") && c.set_aside[0].why.contains("native-dll"), "{:?}", c.set_aside);
+        let e = c.for_exe(Path::new(r"C:\g\later.exe")).unwrap_err().to_string();
+        assert!(e.contains("cannot read"), "{e}");
+    }
+
+    #[test]
+    fn one_version_on_both_channels_is_one_build() {
+        let mut c: serde_json::Value = serde_json::from_str(&catalog_json(1)).unwrap();
+        let mut dev = c["packages"][0]["channels"]["stable"].clone();
+        c["packages"][0]["channels"]["dev"] = dev.clone();
+        assert_eq!(Catalog::parse(&c.to_string()).unwrap().packages.len(), 1);
+        dev["manifest"]["size"] = 11.into();
+        c["packages"][0]["channels"]["dev"] = dev;
+        let c = Catalog::parse(&c.to_string()).unwrap();
+        assert!(c.packages.is_empty() && c.set_aside[0].why.contains("different manifests"), "{:?}", c.set_aside);
+    }
+
+    #[test]
+    fn refuses_two_packages_for_one_game() {
+        let mut c: serde_json::Value = serde_json::from_str(&catalog_json(1)).unwrap();
+        let mut second = c["packages"][0].clone();
+        second["id"] = "other".into();
+        c["packages"].as_array_mut().unwrap().push(second);
+        let c = Catalog::parse(&c.to_string()).unwrap();
+        assert_eq!(c.packages.len(), 1);
+        assert!(c.set_aside[0].why.contains("another package for ProjectZomboid64.exe"), "{:?}", c.set_aside);
+    }
+
+    #[test]
+    fn reads_a_manifest_and_holds_it_to_the_catalog_s_entry() {
+        let m = Manifest::parse(&manifest_toml("0.3.0"), &entry(), "0.3.0").unwrap();
+        assert_eq!(m.java_agent.as_ref().unwrap().jar, "Mod.jar");
+        assert!(m.held_back().is_none());
+        let e = Manifest::parse(&manifest_toml("0.3.0"), &entry(), "0.3.1").unwrap_err().to_string();
+        assert!(e.contains("not the"), "{e}");
+    }
+
+    #[test]
+    fn refuses_a_manifest_with_a_bad_file() {
+        for (from, to) in [
+            ("path = \"Mod.jar\"", "path = \"../Mod.jar\""),
+            ("path = \"Mod.jar\"", "path = \"C:/Mod.jar\""),
+            ("path = \"Mod.jar\"", "path = \"a\\\\Mod.jar\""),
+            ("jar = \"Mod.jar\"", "jar = \"Other.jar\""),
+            ("\"{data}\"", "\"{home}\""),
+            ("https://github.com/itsloopyo/zomboid/", "https://github.com/itsloopyo/other/"),
+            ("interface = 1\n", "interface = 1\nextra = 2\n"),
+        ] {
+            let text = manifest_toml("0.3.0").replacen(from, to, 1);
+            assert_ne!(text, manifest_toml("0.3.0"), "{from}");
+            assert!(Manifest::parse(&text, &entry(), "0.3.0").is_err(), "took {to}");
+        }
+    }
+
+    #[test]
+    fn a_file_must_be_one_windows_can_make() {
+        for bad in ["CON", "con.jar", "a/LPT1.txt", "Aux.Jar", "a?.jar", "a|b", "a<b", "tab	here"] {
+            assert!(check_path(bad, "f").is_err(), "{bad}");
+        }
+        for good in ["CONFIG.jar", "COM0.jar", "lpt.jar", "console/a.jar"] {
+            assert!(check_path(good, "f").is_ok(), "{good}");
+        }
+    }
+
+    #[test]
+    fn a_file_cannot_take_the_manifest_s_place() {
+        assert!(check_path("art/cameraunlock-package.toml", "f").is_ok());
+        let e = check_path("CameraUnlock-Package.TOML", "f").unwrap_err().to_string();
+        assert!(e.contains("manifest"), "{e}");
+    }
+
+    #[test]
+    fn an_id_or_version_must_be_a_folder_windows_can_make() {
+        for bad in ["con", "nul", "aux", "prn", "com1", "lpt9"] {
+            assert!(check_id(bad, "p").unwrap_err().to_string().contains("Windows"), "{bad}");
+        }
+        for bad in ["nul", "AUX", "Com1", "con.1", "lpt3.0-dev"] {
+            assert!(check_version(bad, "p").unwrap_err().to_string().contains("Windows"), "{bad}");
+        }
+        for good in ["com0", "console", "nul-mod", "com10"] {
+            assert!(check_id(good, "p").is_ok(), "{good}");
+        }
+        for good in ["1.0", "com0", "nul1.2", "auxiliary"] {
+            assert!(check_version(good, "p").is_ok(), "{good}");
+        }
+    }
+
+    #[test]
+    fn a_name_cannot_be_both_a_file_and_a_folder() {
+        let second = |path: &str| {
+            manifest_toml("0.3.0").replacen(
+                "[java_agent]",
+                &format!("[[file]]\npath = \"{path}\"\nurl = \"https://github.com/itsloopyo/zomboid/releases/download/v0.3.0/b.jar\"\nsha256 = \"{SHA}\"\nsize = 3\n\n[java_agent]"),
+                1,
+            )
+        };
+        for (path, clash) in [("mod.jar/a.jar", "mod.jar"), ("Cameraunlock-Package.toml/a.jar", "Cameraunlock-Package.toml")] {
+            let e = Manifest::parse(&second(path), &entry(), "0.3.0").unwrap_err().to_string();
+            assert!(e.contains(&format!("{clash} is both a file and a folder")), "{e}");
+        }
+        let m = Manifest::parse(&second("lib/Mod.jar"), &entry(), "0.3.0").unwrap();
+        assert_eq!(m.files.len(), 2);
+    }
+
+    #[test]
+    fn holds_back_a_package_for_an_interface_it_does_not_speak() {
+        let text = manifest_toml("0.3.0").replace("interface = 1", "interface = 2");
+        let why = Manifest::parse(&text, &entry(), "0.3.0").unwrap().held_back().unwrap();
+        assert!(why.contains("update Headstart"), "{why}");
+    }
+
+    #[test]
+    fn fills_the_package_and_data_folders() {
+        let p = Path::new(r"C:\p");
+        let d = Path::new(r"C:\d");
+        assert_eq!(fill("{data}/x;{package}", p, d, 4300).unwrap(), r"C:\d/x;C:\p");
+        assert_eq!(fill("{port}", p, d, 4300).unwrap(), "4300");
+        assert_eq!(fill("plain", p, d, 4300).unwrap(), "plain");
+        assert!(fill("{pkg}", p, d, 4300).is_err());
+        assert!(fill("a}b", p, d, 4300).is_err());
+    }
+}

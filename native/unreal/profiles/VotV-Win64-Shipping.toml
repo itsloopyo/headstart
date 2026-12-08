@@ -1,0 +1,153 @@
+schema = 1
+
+[game]
+name = "Voices of the Void"
+local_players = "one: the game has no multiplayer of its own; its co-op mods (Multivoid on Thunderstore, read 2026-12-03) join each player from a PC of their own"
+exe = "VotV-Win64-Shipping.exe"
+# The game is free on itch.io and in no store Headstart reads, so its box art is found by its id in
+# GOG's games database (https://gamesdb.gog.com/games/55958606455284348, "Voices of the Void").
+gamesdb = 55958606455284348
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# The mod lets the cursor be up while the player works an in-world screen
+# (isActiveINterface3D with an activeInterface; the flag alone stays set after
+# a panel closes), and blocks it otherwise. On the ATV the pawn has neither, so
+# the cursor blocks there.
+# voices-of-the-void-headtracking src/game_state.h:36-37; src/player_rig.cpp:177,181,292-294
+[gates]
+cursor_unless = ["pawn.isActiveINterface3D", "pawn.activeInterface"]
+
+# No player: the mod tracks only the on-foot player (mainPlayer_C, a pawn with
+# Camera and Zoom) and the ridden ATV (ATV_C); the main menu's SpectatorPawn
+# and an arcade cabinet's pawn are neither. The mod tells them apart by those
+# fields; a class gate is the nearest the schema has.
+# voices-of-the-void-headtracking src/player_rig.cpp:36-40,146-164,265; its notes:109-111
+[[gate]]
+kind = "class"
+path = "pawn"
+require = ["mainPlayer_C", "ATV_C"]
+reason = "pawn is not the player or the ridden ATV"
+
+# The tutorial is tracked like the rest of the game. Two things there follow
+# the clean eye and break under a lean, and both are moved onto the drawn eye
+# each frame, as the mod does: the post-process instance mainPlayer_C.NewVar
+# (parent NewMaterial) takes the eye's world position in its vector parameter
+# Param, and with the clean eye there a leaned view draws a magenta
+# checkerboard; tutorial3_C.renderThing, an invisible collision-free mesh, is
+# placed 10 cm in front of the clean eye each tick and tested with
+# WasRecentlyRendered, and a lean in past it ends in a stack overflow in
+# lib_C.End. The mod's NewVar is the property this engine names NewVar_5 (an
+# FName's number shows as a suffix); NewVar_0 beside it is a BoolProperty,
+# hence the type. NewVar_5 is null outside the tutorial, so while it is set
+# the tutorial's director is there, and the lean waits until it is found.
+# voices-of-the-void-headtracking src/view_material.cpp:55-82;
+# src/view_anchor.cpp:44-126; its notes:407-461
+[[eye_parameter]]
+material = "pawn.NewVar_5:ObjectProperty"
+parameter = "Param"
+
+[[eye_anchor]]
+component = "<tutorial3_C>.renderThing"
+present_while = "pawn.NewVar_5:ObjectProperty"
+
+# Multiplayer: blocks unless exactly one PlayerState (count != 1 or unreadable
+# blocks). The mod arms this only with DisableInMultiplayer, which defaults to
+# true.
+# src/game_state.cpp:81,92,143-154,187-190; src/game_state.h:72; src/config.h:30
+[[gate]]
+kind = "while_above"
+path = "game_state.PlayerArray"
+value = 1
+reason = "another player is in the session"
+pvp = true
+
+[[gate]]
+kind = "while_equals"
+path = "game_state.PlayerArray"
+value = 0
+reason = "no player state in the session"
+
+# Not in control. Each flag is optional on the player: a class without it, or a
+# read that fails, counts as false. These read the on-foot pawn; the pawn.Player
+# ones below read the rider on the ATV (ATV_C::Player), where the mod reads them.
+# src/player_rig.cpp:128-132,172-180,267-289; src/game_state.h:39-41
+[[gate]]
+kind = "while_true"
+path = "pawn.dead"
+reason = "player dead"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "pawn.isRagdoll"
+reason = "player ragdolled"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "pawn.isWakingUp"
+reason = "player waking up"
+unreadable = "pass"
+
+# Mouse input handed to something else, except at a world interface.
+# src/game_state.h:39-41; src/player_rig.cpp:176,289-294
+[[gate]]
+kind = "while_true"
+path = "pawn.deactivateMouseInput"
+unless = ["pawn.isActiveINterface3D", "pawn.activeInterface"]
+reason = "player mouse input off"
+unreadable = "pass"
+
+# The same four on the ATV's rider. The world interface exception does not
+# apply while riding. src/player_rig.cpp:267-270,285-294
+[[gate]]
+kind = "while_true"
+path = "pawn.Player.dead"
+reason = "rider dead"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "pawn.Player.isRagdoll"
+reason = "rider ragdolled"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "pawn.Player.isWakingUp"
+reason = "rider waking up"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "pawn.Player.deactivateMouseInput"
+reason = "rider mouse input off"
+unreadable = "pass"
+
+# Cutscene or dream camera: the clean view is more than 60 cm or 35 degrees off
+# the pawn's Camera (on foot and on the ATV). A null camera blocks as "no
+# player".
+# src/player_rig.cpp:152-158,275-277; src/game_state.cpp:26-27,180,208-224
+[[gate]]
+kind = "view_near"
+path = "pawn.Camera"
+max_cm = 60
+max_deg = 35
+reason = "view is not the pawn's camera (cutscene or dream)"
+
+# The flashlight, hung off the camera through the lag_fl spring arm. On the
+# ATV the pawn has no light_R, so it is left alone there.
+# voices-of-the-void-headtracking src/flashlight.cpp:117-243, README.md:253
+[[follow]]
+component = "pawn.light_R"
+
+# The crosshair is one WidgetSwitcher, switcher_crosshair, in the HUD's curs
+# panel; it picks between the four cursor panels (canvas_cursor_class, _tri,
+# _cross, _no) by what is looked at, so moving it moves whichever is drawn.
+# The HUD sits under a scale of its own, which the backend measures off the
+# widget's painted geometry. The interaction ray runs 1 km from the clean eye.
+# voices-of-the-void-headtracking src/reticle.cpp:25-38,131-139; src/view_hook.cpp:140-142
+[reticle]
+widget = "WidgetSwitcher"
+name = "switcher_crosshair"
+distance_m = 1000

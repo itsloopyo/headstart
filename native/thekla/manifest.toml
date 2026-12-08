@@ -1,0 +1,8 @@
+name = "thekla"
+label = "Thekla engine backend"
+about = "Thekla's own engine, for The Witness: the head pose on the render cameras only, the camera the game plays and solves puzzles with left clean (64-bit only)"
+dll = "UniversalHeadTracking.Thekla.dll"
+
+[[game]]
+label = "The Witness"
+exe = ["witness64_d3d11.exe"]

@@ -1,0 +1,9 @@
+name = "cathode"
+label = "CATHODE backend"
+about = "Creative Assembly's CATHODE engine: the head pose on the camera entity for the camera publish alone, the cached aim clean for gameplay, and the crosshair's HUD movies moved onto the aim (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Cathode.dll"
+
+[[game]]
+label = "Alien: Isolation"
+exe = ["AI.exe"]
+files = ["DATA/ENGINE_SETTINGS.XML"]

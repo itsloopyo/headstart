@@ -1,0 +1,72 @@
+schema = 1
+
+[game]
+name = "The Elder Scrolls V: Skyrim Special Edition"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 489830, read 2026-12-03)"
+exe = "SkyrimSE.exe"
+engine = "creation"
+steam = 489830
+gog = 1711230643
+culling = "backend: native/creation/src/creation_view.cpp: Detour on TESCamera::Update writes the head pose into the NiCamera local and world in Apply, so the worldToCam the engine culls with holds the drawn view (its forward row matched the view's on 1.7.104)"
+
+# 70 world units a metre: Havok's 0.0142875 metres a unit, a constant ten
+# times in SkyrimSE.exe, and skyrim-special-edition-headtracking
+# src/hooks/camera_boundary.h UNITS_PER_METER.
+[scene]
+units_per_metre = 70.0
+
+# The player's third-person skeleton turns its head with the tracked head, so
+# the body seen in third person looks where the player looks. The skeleton is
+# the reference's own 3D, read where TESObjectREFR's Get3D keeps it: the one
+# PlayerCharacter override that tail-jumps to TESObjectREFR's own (slot 112 on
+# 1.7.104), which loads its loaded data (+0x68) and hands back the 3D in it
+# (+0x68) (creation_code.h FindLoaded3D). In game on 1.7.104 that is the
+# BSFadeNode 'Skeleton.nif' whose 'NPC Head [Head]' stands at the camera
+# (2026-11-02).
+[head]
+bone = "NPC Head [Head]"
+class = "PlayerCharacter"
+base_class = "TESObjectREFR"
+
+# Menus, the console, the map and loading screens free the cursor; the engine
+# gate holds the pose for all of them, as the fleet mod does.
+# skyrim-special-edition-headtracking src/game/game_state.cpp:28-60
+
+# Cameras the player is not looking through: the idle orbit after standing
+# still, the free camera (tfc), the camera that swings round to a menu, and the
+# kill-move camera. The fleet mod has no state gate; these are the TESCameraState
+# classes SkyrimSE.exe carries (RTTI), held off because none is the player's eye.
+[[gate]]
+kind = "class"
+path = "camera_state"
+forbid = ["AutoVanityState", "FreeCameraState", "TweenMenuCameraState", "VATSCameraState"]
+reason = "the camera is not the player's eye"
+
+# The crosshair pick (what Activate takes) reads the NiCamera's forward, which
+# carries the head pose; it is cast along the clean aim instead. It is the one
+# function reading the pick length setting's value (creation_code.h), which on
+# 1.7.104 is the function the fleet mod pinned
+# (skyrim-special-edition-headtracking src/core/sse_addresses.cpp:24-30).
+[pick]
+reads = ["fActivatePickLength:Interface"]
+
+# hudmenu.swf's crosshair and the activate prompt beside it
+# (skyrim-special-edition-headtracking src/hooks/hud_menu_hook.cpp). The floating
+# quest markers are left to the game. It projects them through the NiCamera's
+# worldToCam (skyrim-special-edition-headtracking src/hooks/camera_hook.cpp:287-294),
+# and with the pose written on the NiCamera's local and world that matrix already
+# holds the drawn view when the HUD runs: on 1.7.104 its forward row matched the
+# view's forward in every frame read, not the clean camera's.
+# Where the menu keeps its movie view is read off the load of its movie, and
+# the view's SetVariable and GetVariable slots off the game's own calls with a
+# literal path (creation_code.h FindMovieVariables): 16 and 17 on 1.7.104, the
+# fleet mod's GFxMovieView slots. The crosshair is moved after HUDMenu's
+# message handler, which it runs every frame it is up: the IMenu virtual that
+# reads the message's type and loads the movie before it calls anything
+# (FindMenuMessage), slot 4 on 1.7.104, the slot the fleet mod hooks
+# (skyrim-special-edition-headtracking src/hooks/hud_menu_hook.cpp:34-37).
+[reticle]
+menu = "HUDMenu"
+movie = "HUDMenu"
+clip = "HUDMovieBaseInstance.Crosshair"
+beside = ["HUDMovieBaseInstance.RolloverText", "HUDMovieBaseInstance.RolloverButton_tf"]

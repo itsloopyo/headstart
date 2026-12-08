@@ -1,0 +1,4 @@
+name = "dark"
+label = "Dark Engine backend"
+about = "Looking Glass's Dark Engine for Thief and System Shock 2: the head pose on the camera only while the world is drawn, the camera the game plays with left clean (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Dark.x86.dll"

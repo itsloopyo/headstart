@@ -1,0 +1,55 @@
+schema = 1
+
+[game]
+name = "Mirror's Edge"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 17410, read 2026-12-03)"
+exe = "MirrorsEdge.exe"
+steam = 17410
+gog = 1893001152
+culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer for the CalcSceneView call returning into the frame's draw (CalcSceneViewNoDrawerDetour), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
+
+# The title runs a front end GameInfo, and the 3D city behind "Press Any Key" is
+# drawn through the same CalcSceneView as play. The play modes in MirrorsEdge.exe
+# (TdSpStoryGame, TdSPTimeTrialGame, TdMPTeamPursuitGame, TdLobbyGameInfo, all
+# under TdGameInfo) match none of these patterns. Seen holding on the title
+# 2026-11-02; WorldInfo has no bIsMenuLevel in this build.
+[[gate]]
+kind = "class"
+path = "world_info.Game"
+forbid = ["*Menu*", "*FrontEnd*", "*Title*", "*Entry*"]
+reason = "front end game mode"
+
+# Faith is drawn as first-person arms (Mesh1p, SK_UpperBody) and legs
+# (Mesh1pLowerBody), seen only by her, and a whole body (Mesh3p) hidden from
+# her that casts her shadow (bOwnerNoSeeWithShadow). None has Attachments, so
+# her head, seen only in that shadow, is a bone of Mesh3p. Mesh3p's anim tree
+# has a SkelControlSingleBone on Neck (a TdSkelControlRandom sway, in the
+# bone's own space at strength 1), which turns the neck and the head with it.
+# The pawn holds no light. Seen live 2026-11-04 (w-ue3 runs me2 to me5).
+[head]
+mesh = "pawn.Mesh3p"
+bone = "Neck"
+skel_control = true
+
+# The HUD (TdSPHUD, controller.myHUD) keeps bIsInZoomState beside its reticle
+# flags (DrawReticuleFlag, bDisableDrawCrossHair), read false off the running
+# game on the rooftop with no gun in hand (w-ret-unreal run s2-me). That it
+# is set while a gun Faith holds is zoomed is read from its name; not seen
+# with a gun.
+[ads]
+aiming = ["controller.myHUD.bIsInZoomState"]
+
+[absent]
+light-follow = "Faith carries no light"
+first-person = "played in first person"
+
+# Faith's aim dot is drawn in the HUD's PostRender at the middle of its
+# canvas, ClipX by ClipY halved (mirrors-edge-headtracking moved the quad that
+# sits at the middle of the screen, src/reticle_overlay.cpp:147-168). PostRender
+# reaches ProcessEvent, so for its length ClipX and ClipY are twice where the
+# clean aim lands in the drawn view, and the dot stays on the point the run is aimed at: on the same
+# part of the same office block at yaw 0 and at yaw 25, about 300 px left of
+# the middle (w-ret-unreal run s2-me, step14-n1 and step12-y25, 1280x720).
+[reticle]
+draw = "controller.myHUD.PostRender()"
+halves = ["controller.myHUD.Canvas.ClipX"]

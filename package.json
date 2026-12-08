@@ -1,0 +1,38 @@
+{
+  "name": "headstart",
+  "private": true,
+  "version": "0.0.0",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "test": "tsc -b && vitest run"
+  },
+  "dependencies": {
+    "@react-three/fiber": "^8.18.0",
+    "@tauri-apps/api": "^2.12.5",
+    "lucide-react": "^0.475.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6",
+    "@types/node": "^22.20.5",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@types/three": "^0.172.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "autoprefixer": "10.4.27",
+    "jsdom": "29.0.2",
+    "postcss": "8.5.31",
+    "tailwindcss": "^3.4.19",
+    "typescript": "~5.7.3",
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
+  }
+}

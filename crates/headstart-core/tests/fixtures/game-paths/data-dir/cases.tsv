@@ -1,0 +1,21 @@
+# How each sample data-dir file in this folder reads. The file is UTF-8 with no byte order mark,
+# one line holding an absolute folder path with no control character in it, with or without a
+# trailing line break. A trailing \ or / is dropped from the folder unless it is a drive root.
+# The sample files are written as bytes; .gitattributes keeps git from changing their line ends.
+#
+# Columns, tab separated:
+#   file     the sample file
+#   folder   the folder it names, or empty when it is refused
+#   refused  the word that names why it is refused: relative, empty, lines, bom, utf8 or control;
+#            left off when read
+file	folder	refused
+absolute.data-dir	C:\Rigs\ob run
+no-break.data-dir	C:\Rigs\ob
+relative.data-dir		relative
+empty.data-dir		empty
+two-lines.data-dir		lines
+bom.data-dir		bom
+control.data-dir		control
+trailing-slash.data-dir	C:\Rigs\ob
+lf-only.data-dir	C:\Rigs\ob
+unc.data-dir	\\server\share\rig

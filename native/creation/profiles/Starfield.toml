@@ -1,0 +1,217 @@
+schema = 1
+
+[game]
+name = "Starfield"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1716740, read 2026-12-03)"
+exe = "Starfield.exe"
+engine = "creation"
+steam = 1716740
+# What becomes of the crosshair: on foot [hud_reticle], in the ship [ship_reticle].
+crosshair = "backend: native/creation/src/creation_ship_reticle.cpp: [hud_reticle] moves the HUD crosshair clip onto the clean aim for each capture of the HUD movie"
+# The clean world goes back at the first call of the auto-aim solver's screen
+# projection ([aim_projection]): on Steam 1.16.244.0 that is 0x2BE3AC0, whose
+# two call sites are both in the solver 0x1A7BA40, so that restore is no cull.
+# The renderer's own cull source is not named: the one reader of the NiCamera's
+# clip matrix (+0x180) the fleet mod's watch found is that same projection
+# (starfield-headtracking notes), so the renderer culls from something
+# else, likely the render camera CameraSubmit fills (posed there per those
+# notes). The fleet mod's pass on the same write and restore (2026-09-13) saw no
+# missing geometry at yaw +-70 and pitch +-35, without captures.
+culling = "proven: run 2026-11-09 09:46 (Steam 1.16.244.0, the owner's httest save loaded by the starting console command, in first person on the Argos Extractors landing pad, drawn at 87.5 degrees horizontal and 54.6 vertical): Detour on TESCamera::Update in native/creation/src/creation_view.cpp writes the head pose into the NiCamera local; captures at head yaw +60, yaw -60 and pitch +45 (applied as +59.3, -59.5 and +44.8 from the first facing, +59.6, -59.3 and +44.6 from the second) from two facings 102.6 degrees apart, the second turned by the mouse, draw what lies outside the unposed view (more than 43.75 degrees off its axis, or 27.3 above it): from the first facing the base's tall buildings, about 56 to 78 degrees off, the pile of bags and yellow crates, 85 to 97, and the mountains, 81 to 103 (yaw +60), the overturned vehicle, 67 to 96, and the second body by the barrier, 55 to 62 (yaw -60), and the lattice tower's top, about 27 to 38 above (pitch +45); from the second the figure in a spacesuit, 66 to 70, the red canister, 73, and the tanks and crates, 80 to 103 (yaw +60), the soldier sitting against the tarped crate, 87 to 103 where the frame cuts his legs, and the yellow posts, 77 and 100 (yaw -60), and the crane arms over the buildings, up to about 36 above (pitch +45). The mouse-turned view, 43 degrees on from where yaw +60 from the first facing looked, draws the same pile of bags, yellow crates and tools on the floor. No hole was seen in any capture. Each capture was taken 3 s after the pose was set, in one spot, so a cull a frame behind the head, distance LODs and streaming were not exercised"
+
+# A node's rotation holds the camera's axes as rows. Discovery tells the order
+# from the camera root's turn, but in a ship cell the root sits at identity
+# until the ship is steered, so a save loaded in the pilot seat takes it from
+# here; whenever the root is turned, the camera must agree. The world is
+# metric, one unit a metre (starfield-headtracking src/hooks/camera_boundary.h
+# UNITS_PER_METER).
+[scene]
+axes = "rows"
+units_per_metre = 1.0
+
+# Menus, the console, the scanner's menus and loading screens free the cursor;
+# the engine gate holds the pose for them.
+
+# The pose goes on only through the cameras the player looks through on foot,
+# in a seat and in the ship (starfield-headtracking src/game/game_state.cpp:96-103).
+# Dialogue, photo mode, the idle orbit, the menu swing, the outpost builder,
+# VATS, the free cameras and the far-travel cutaway are all held off.
+[[gate]]
+kind = "class"
+path = "camera_state"
+require = ["FirstPersonState", "ThirdPersonState", "BleedoutCameraState", "FlightCameraState", "FurnitureCameraState", "ShipActionCameraState"]
+reason = "the camera is not one the player looks through"
+
+# The helmet light hangs on p-AttachLight under the skeleton's Camera bone,
+# which PlayerCharacter points at (starfield-headtracking
+# src/game/helmet_light.cpp); it leads the eyes by LightMultiplier. The member
+# is found once the player has 3D, as the one that holds a node named Camera
+# (the fleet mod pinned +0xDF8 on 1.16.244.0).
+[[follow]]
+component = "Camera.p-AttachLight"
+
+# The sights are up while the player's iron sights flag is set: a dword behind
+# PlayerCharacter's AIProcess and the process's high data, which the fleet
+# mod read 0 at the hip and 1 down the sights (starfield-headtracking
+# src/game/ads_state.cpp, notes of 2026-09-07, "Actual ADS state"). It is
+# the one chain HUDCrosshairDataModel's own virtuals read, for the HUD's
+# bIronSights; on the Steam 1.16.244.0 exe the global at RVA 0x5F43230, then
+# +0x228, +8 and +0x518. The player's aim mode decides what the sights do;
+# with no rig in this game (the fleet mod found none: its notes, "Rig
+# search"), sights locked eases the lean out.
+[ads]
+aiming = "iron_sights"
+
+[iron_sights]
+read_by = "HUDCrosshairDataModel"
+
+# The character's head turns with the player's, in third person, in its
+# shadow and in a mirror. C_Head is the head bone the helmet's second light
+# hangs below (starfield-headtracking notes, "Helmet light"). It is
+# found below the PlayerCharacter member holding a node it hangs under; on the
+# Steam 1.16.244.0 exe that is +0xDE8, 'HumanExportRoot', the only member with
+# a C_Head below it, read in 0.9 ms.
+[head]
+bone = "C_Head"
+
+# The game aims from the NiCamera after the frame is drawn from it, so the
+# NiCamera is handed its clean world back in the screen projection the
+# auto-aim solver picks its actor with. The solver is the one function reading
+# both settings (creation_code.h). On the Xbox and Steam 1.16.244.0 exes this finds the
+# fleet mod's screenProjectRva (starfield-headtracking src/game/gdk_offsets.cpp,
+# src/game/steam_offsets.cpp).
+[aim_projection]
+reads = ["fAutoAimMaxDistance", "fAutoAimScreenPercentage"]
+
+# The stars are drawn through a camera of their own, which the sky copies from
+# the NiCamera before the camera update; it is handed the view for that copy.
+# The copy is the one function called with the Sky singleton and the camera a
+# call on Camera::Manager's singleton returns (creation_code.h FindSkyCamera). On the
+# Xbox and Steam 1.16.244.0 exes this finds the fleet mod's skyCameraUpdateRva
+# (src/game/gdk_offsets.cpp, src/game/steam_offsets.cpp).
+[sky_camera]
+sky_class = "Sky"
+camera_class = "Camera::Manager"
+
+# The ship's weapons aim through a second NiCamera, in the ship's exterior
+# space, which the game converts from the player's NiCamera while it may still
+# hold the head's view, so their shots would follow the head. Each conversion
+# is kept with the clean camera of the frame it came from, and the free-aim
+# ray builder is handed a copy of the exterior camera standing at that clean
+# camera. The ray builder is the one reader of the setting below; the
+# conversion is the one function called with, in r8, the camera a member of the
+# Camera::Manager singleton returns (creation_code.h FindCameraConvert). On the
+# Xbox and Steam 1.16.244.0 exes these are the fleet mod's shipAimRva and
+# shipCameraConvertRva (src/game/gdk_offsets.cpp, src/game/steam_offsets.cpp).
+# Only the ship the player flies is aimed so: the GetPilot console command
+# alone uses pilot_text, and its first call is the ship's pilot, which hands
+# back the player character from the global it first loads (the fleet mod's
+# ShipPilot and PlayerSingleton).
+[ship_aim]
+reads = ["fSpaceshipAimAssistReticleTracePushDistance"]
+camera_class = "Camera::Manager"
+pilot_text = "GetPilot: %s (%08X)"
+
+# The ship's aim circle (ShipReticle_mc, with the small steering reticle
+# inside it) is drawn at the screen's centre, so with the head turned it would
+# leave where the shots go. It is moved onto where the clean aim lands on the
+# view for the movie's capture alone and put back straight after, so the
+# movie's own script never sees the offset (starfield-headtracking
+# src/ui/stock_reticle.cpp). The menu's movie and the movie's root are found
+# as the members holding objects of these classes. The slots are read off the
+# code (creation_code.h): the menu's update is the IMenu slot the UI's
+# per-frame pass calls on each open menu with the frame's time, the capture
+# the movie slot the menu's advance calls with dl = 1 after the movie's
+# Advance (FindMenuFrame), the visible frame the MovieImpl virtual that copies
+# its rect out (FindVisibleRect), and GetVariable and SetVariable the root
+# slot Movie::GetVariable hands a literal path on to and the root slot that
+# splits its path at a dot (FindRootVariables). On the Steam 1.16.244.0 exe
+# they read 11, 25, 18, 50 and 49, the fleet mod's ShipHudUpdate, MovieCapture,
+# MovieRect, GetVariable and SetVariable.
+[ship_reticle]
+menu = "SpaceshipHudMenu"
+movie_class = "Scaleform::GFx::MovieImpl"
+root_class = "Scaleform::GFx::AS3::MovieRoot"
+clip = "root1.Menu_mc.Reticle_mc.ShipReticle_mc"
+scaled_by = ["root1", "root1.Menu_mc", "root1.Menu_mc.Reticle_mc"]
+
+# The crosshair on foot (ReticleBase_mc, with the incoming damage arcs that
+# share its parent) is drawn at the screen's centre; it is moved onto where
+# the clean aim lands on the view for the HUD movie's capture alone, the way
+# [ship_reticle] moves the ship's circle (starfield-headtracking
+# src/ui/stock_reticle.cpp PositionReticle, PositionIncomingDamage). The HUD
+# hides it while the sights are up (the HUD movie's own script turns
+# ReticleBase_mc invisible on bIronSights), so in free look with a marker it is
+# held up as the marker (HoldAimMarker, notes of 2026-10-03). HUDMenu
+# overrides the menu's per-frame update, found as for [ship_reticle] (RVA
+# 0x1EC7F20 on Steam build 23518663, beside SpaceshipHudMenu's 0x1673DD0).
+# Only the aim's direction is shown: a lean leaves it off the hit by lean /
+# distance.
+[hud_reticle]
+menu = "HUDMenu"
+movie_class = "Scaleform::GFx::MovieImpl"
+root_class = "Scaleform::GFx::AS3::MovieRoot"
+clip = "root1.CenterGroup_mc.ReticleBase_mc"
+scaled_by = ["root1", "root1.CenterGroup_mc"]
+beside = ["root1.CenterGroup_mc.DirectionalHitIndicatorBase_mc"]
+marker = true
+
+# A scoped weapon's sights-up view is ScopeMenu's movie: a mask and a reticle
+# over the whole frame, centred on the screen, so with the head turned the
+# reticle would leave where the round goes. Menu_mc, which holds all of it, is
+# moved onto where the clean aim lands for the capture alone, and the
+# hold-breath prompt and its backing, its children, are held where they are
+# (starfield-headtracking src/ui/stock_reticle.cpp CaptureScope, notes,
+# "Scope"). ScopeMenu's update is the menu's per-frame update, found as for
+# [ship_reticle] (RVA 0x1671740 on the Steam exe, the fleet mod's notes).
+[scope_reticle]
+menu = "ScopeMenu"
+movie_class = "Scaleform::GFx::MovieImpl"
+root_class = "Scaleform::GFx::AS3::MovieRoot"
+clip = "root1.Menu_mc"
+scaled_by = ["root1"]
+kept = ["root1.Menu_mc.HoldBreathButton_mc", "root1.Menu_mc.ButtonBackground_mc"]
+
+# The held weapon and the arms are drawn in a pass of their own, through the
+# camera the world is drawn through but a narrower projection (the fleet mod
+# measured 1.464 times narrower on a 32:9 screen), so through the head's view
+# they swing further than the world and point off the crosshair. The weapon
+# pass is handed a camera of its own: the stock weapon as the clean camera
+# draws it, with the head's turn laid on through the world's projection, so
+# the barrel stays on the clean aim where the crosshair is moved
+# (starfield-headtracking src/hooks/weapon_hook.cpp, src/game/weapon_projection.h).
+# The builder is the function SceneSetupRenderPass calls that another calls
+# for passes 0, 1 and 2; the NiCamera's submission, which composes the camera
+# the passes are drawn through, is the one NiCamera virtual reading the
+# renderer's registry global SceneSetupRenderPass reads (creation_code.h
+# FindWeaponPass). On the Steam 1.16.244.0 exe these are RVA 0x29FBD40 and
+# NiCamera slot 79, the slot the fleet mod hooked on an older build
+# (starfield-headtracking notes of 2026-09-08).
+[weapon_pass]
+scene_class = "CreationRendererPrivate::SceneSetupRenderPass"
+camera_class = "NiCamera"
+
+# A laser sight's beam is drawn with the world, so under a lean it would start
+# off the weapon the pass above draws. After the game places a first-person
+# beam, its start is moved onto the weapon as that pass draws it and its far
+# end kept (starfield-headtracking src/game/laser_beam.cpp). The beam update is
+# the one function that converts its module's point through a call handed
+# this class's singleton and updates the beam node with flags from a global
+# (creation_code.h FindLaserBeam); on the Steam 1.16.244.0 exe it is RVA
+# 0xFBDD00.
+[laser_sight]
+camera_class = "PlayerCamera"
+
+# Lock-on would pick and keep its target along the head's view: the target
+# picker copies the camera's forward and eye and rates each candidate against
+# them, and the lock angle reads them from the camera Camera::Manager gives.
+# Both are handed the clean camera, as the shots are. The picker is the call
+# of the one function using the text below that copies the camera and hands
+# the copies to its scorers; the lock angle is the function that asks the
+# pilot of its ship first, then [ship_aim]'s camera class for the camera
+# (creation_code.h FindTargetPicker, FindLockAngle). On the Xbox and Steam
+# 1.16.244.0 exes these are the fleet mod's pickShipTargetRva,
+# scoreShipTargetRva, scoreSpaceTargetRva, shipLockAngleRva, activeCameraRva
+# and shipLockCameraReturnRva (src/game/build_selection.cpp).
+[ship_lock]
+targeting_text = "UI_Ship_Targeting_Mode_FocusGeneric"

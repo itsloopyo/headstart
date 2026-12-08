@@ -1,0 +1,14 @@
+name = "bugbear"
+label = "Bugbear backend"
+about = "camera pipeline discovery in Bugbear's ROMU engine, per-game profiles"
+dll = "UniversalHeadTracking.Bugbear.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true
+
+[[game]]
+label = "Bugbear (Wreckfest)"
+exe = ["Wreckfest_x64.exe"]
+
+[[game]]
+label = "Bugbear (Wreckfest 2)"
+exe = ["Wreckfest2.exe"]

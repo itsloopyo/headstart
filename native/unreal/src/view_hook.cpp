@@ -1,0 +1,1789 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "view_hook.h"
+
+#include <Windows.h>
+#include <intrin.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <cwchar>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include <cameraunlock/camera/viewmodel_fov.h>
+#include <cameraunlock/hooks/hook_manager.h>
+#include <cameraunlock/hooks/vtable_slot.h>
+#include <cameraunlock/logging/file_log.h>
+#include <cameraunlock/math/angle_utils.h>
+
+#include "ascent_steering.h"
+#include "gta_trilogy_steering.h"
+#include "weird_west_steering.h"
+#include "aim_hold.h"
+#include "feature_log.h"
+#include "eye_follow.h"
+#include "follow.h"
+#include "foreground_hook.h"
+#include "head_bones.h"
+#include "hide_while_turned.h"
+#include "skeleton.h"
+#include "head_online.h"
+#include "pose.h"
+#include "game_fov.h"
+#include "pose_applier.h"
+#include "ue_frame.h"
+#include "ue_marker.h"
+#include "lean_trace.h"
+#include "gfx_movie.h"
+#include "hud_texture.h"
+#include "im2d_quads.h"
+#include "ue_dev_console.h"
+#include "ue_engine.h"
+#include "screen_position.h"
+#include "profile.h"
+#include "ue_path.h"
+#include <cameraunlock/unreal/ue_call.h>
+#include <cameraunlock/unreal/ue_object_sweep.h>
+#include <cameraunlock/unreal/umg_crosshair.h>
+#include "view_first_person.h"
+#include "view_fov.h"
+#include "view_gates.h"
+#include "runtime_hooks.h"
+#include "view_point_watch.h"
+#include "process_event_hook.h"
+#include "view_scene.h"
+#include "weapon_pose.h"
+#include "weapon_view_fov.h"
+
+namespace uht::view {
+
+namespace viewmodel = ::cameraunlock::camera::viewmodel;
+
+namespace head_bones = ::cameraunlock::camera::head_bones;
+namespace {
+
+namespace log = ::cameraunlock::logging;
+namespace hooks = ::cameraunlock::hooks;
+
+constexpr auto kDefaultsWait = std::chrono::minutes(3);
+constexpr auto kDefaultsLookEvery = std::chrono::seconds(1);
+
+// A backend loaded while the game is still starting can finish discovery
+// before the engine has made the class defaults a mover calls through. Wait for
+// them; past the wait the mover's own check says which one is missing.
+void WaitForDefaults(const ue::Discovery& discovery, const std::vector<std::string>& paths) {
+    const auto missing = [&] {
+        const auto found = discovery.objects.FindPaths(paths);
+        return std::find(found.begin(), found.end(), std::uintptr_t{0}) != found.end();
+    };
+    if (!missing()) return;
+    std::string names;
+    for (const auto& p : paths) names += (names.empty() ? "" : ", ") + p;
+    log::Line("startup: waiting for the engine to create %s", names.c_str());
+    const auto started = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - started < kDefaultsWait) {
+        std::this_thread::sleep_for(kDefaultsLookEvery);
+        if (!missing()) {
+            log::Line("startup: they exist after %lld ms",
+                      static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - started).count()));
+            return;
+        }
+    }
+}
+
+using ViewPointFn = void(__fastcall*)(std::uintptr_t controller, void* outLocation, void* outRotation);
+
+// Every distinct implementation a build's controllers use gets its own detour,
+// because an override that calls its parent directly would otherwise re-enter
+// the wrong trampoline.
+constexpr std::size_t kMaxTargets = 8;
+std::array<ViewPointFn, kMaxTargets> g_original{};
+
+// What Install found of the build and was given, read by every render call.
+struct State {
+    const ue::Discovery* d = nullptr;
+    const cameraunlock::memory::LoadedModule* code = nullptr;
+    Trackers* trackers = nullptr;
+    std::unique_ptr<cu::Reflection> refl;
+    cu::ScriptFunction getFrameCount;
+    std::uintptr_t kismetSystem = 0;
+    std::size_t frameCountSize = 0;
+    std::ptrdiff_t rotationAfterLocation = 0;
+    std::ptrdiff_t fovAfterLocation = 0;
+    profile::Profile profile;
+    cu::ScriptFunction actorRotation;
+    // LocalPlayer.AspectRatioAxisConstraint, which says what MinimalViewInfo.FOV measures
+    // (MeasuredFov); -1 where it is not reflected, and GameFov is then not drawn.
+    std::int32_t aspectConstraint = -1;
+    // The game's values of AspectRatio_MaintainYFOV, MaintainXFOV and MajorAxisFOV,
+    // in the order of kMaintainYFov, kMaintainXFov and kMajorAxisFov.
+    std::array<std::int64_t, 3> aspectAxes{};
+    // MinimalViewInfo.AspectRatio from Location; 0 where it is not reflected.
+    std::ptrdiff_t aspectRatioAfterLocation = 0;
+    // MinimalViewInfo.bConstrainAspectRatio's byte from Location and its bit; no bit where it
+    // is not reflected.
+    std::ptrdiff_t constrainAfterLocation = 0;
+    std::uint8_t constrainBit = 0;
+    // MaintainYFOV takes the FOV as horizontal at the view info's AspectRatio (MeasuredFov),
+    // unless the game turns kMaintainYFovSwitch on.
+    bool fovAtViewAspect = false;
+};
+State g;
+std::optional<Scene> g_scene;
+std::optional<Gates> g_gates;
+std::array<std::optional<PoseApplier>, Trackers::kMaxPlayers> g_appliers;
+// GameFov per player, and the FOV the game thread last drew each player's view at for the
+// frame's repeat calls and other threads (0 for the game's own, as read).
+std::array<std::optional<view::FovOverride>, Trackers::kMaxPlayers> g_fov;
+std::array<std::atomic<float>, Trackers::kMaxPlayers> g_drawnFov{};
+std::optional<cu::UmgCrosshairMover> g_reticle;
+std::optional<reticle::ScreenPosition> g_screen;
+std::optional<reticle::HudTexture> g_hudTexture;
+std::optional<reticle::Im2dQuads> g_im2d;
+std::optional<reticle::MovieMover> g_movie;
+std::optional<aim::Marker> g_marker;
+std::optional<lean::Trace> g_lean;
+std::optional<follow::Carrier> g_follow;
+std::optional<weapon::Poser> g_weapon;
+std::optional<weapon::ViewFov> g_weaponViewFov;
+std::optional<eye::Followers> g_eyeFollowers;
+// Game thread: why each [[eye_parameter]] material last did not read, and whether the lean
+// is held off for what follows the eye, so each is said as it changes.
+std::vector<std::string> g_eyeUnread;
+bool g_eyeLeanHeld = false;
+// The pass that poses the character's bones after its animation, for the head
+// turn and a module's own posing; made by the first that needs it.
+std::optional<skeleton::Animator> g_animator;
+std::optional<head::Turner> g_head;
+std::optional<head_online::Carrier> g_online;
+// [head] view_carries, as its Pitch, Yaw and Roll paths, and what was taken off
+// each player's view on the game thread's last render call, for the repeat
+// calls of that frame and for workers.
+std::array<ue::Path, 3> g_carriesAxes;
+bool g_carries = false;
+SRWLOCK g_carriedLock = SRWLOCK_INIT;
+std::array<cu::FRotator, Trackers::kMaxPlayers> g_carried{};
+std::optional<FirstPersonCamera> g_firstPerson;
+std::optional<first_person::BodyTurner> g_bodyTurner;
+// [[hide_while_turned]], one a section.
+std::vector<hide_while_turned::Hider> g_hideWhileTurned;
+// MinimalViewInfo.ForegroundFOV is reflected and the weapon's projection is turned (foreground_hook.h).
+bool g_foreground = false;
+std::atomic<HWND> g_gameWindow{nullptr};
+
+// The frame each player last had a render call in.
+std::array<std::int64_t, Trackers::kMaxPlayers> g_frames{};
+
+SRWLOCK g_callerLock = SRWLOCK_INIT;
+std::unordered_map<std::uintptr_t, bool> g_callerIsRender;
+
+// UE5 keeps its vectors and rotators in doubles, UE4 in floats.
+bool DoubleReals() { return g.d->layout.realSize == 8; }
+
+// The shared animation pass, made on first use; each user's bone is one it
+// may check a mesh's bone arrays on, so a mesh that has any of them is posed.
+skeleton::Animator& AnimatorWith(const ue::Discovery& discovery, const std::string& bone) {
+    if (g_animator) g_animator->AddProbe(bone);
+    else g_animator.emplace(discovery, *g.refl, bone);
+    return *g_animator;
+}
+
+bool IsRenderCaller(std::uintptr_t returnAddress) {
+    AcquireSRWLockShared(&g_callerLock);
+    const auto it = g_callerIsRender.find(returnAddress);
+    const bool known = it != g_callerIsRender.end();
+    const bool render = known && it->second;
+    ReleaseSRWLockShared(&g_callerLock);
+    if (known) return render;
+
+    const std::uintptr_t root = g.code->RootOf(returnAddress);
+    const bool isRender = root && g.d->renderFunctions.count(root);
+    AcquireSRWLockExclusive(&g_callerLock);
+    g_callerIsRender.emplace(returnAddress, isRender);
+    ReleaseSRWLockExclusive(&g_callerLock);
+    const std::uintptr_t base = g.code->Map().base;
+    log::Line("view: GetPlayerViewPoint called from RVA 0x%llx in the function at RVA 0x%llx: %s",
+              static_cast<unsigned long long>(returnAddress - base),
+              static_cast<unsigned long long>(root ? root - base : 0),
+              isRender ? "a LocalPlayer function, the render view" : "gameplay, no head pose");
+    return isRender;
+}
+
+// A FOV outside these is not one: the out parameters are then not a view info's.
+constexpr float kLeastViewInfoFov = 5.0f;
+constexpr float kMostViewInfoFov = 170.0f;
+
+bool LooksLikeViewInfo(void* outLocation, void* outRotation) {
+    const auto loc = reinterpret_cast<std::uintptr_t>(outLocation);
+    if (reinterpret_cast<std::uintptr_t>(outRotation) - loc != static_cast<std::uintptr_t>(g.rotationAfterLocation))
+        return false;
+    const float fov = ReadAt<float>(loc + g.fovAfterLocation);
+    return std::isfinite(fov) && fov > kLeastViewInfoFov && fov < kMostViewInfoFov;
+}
+
+// Repeat render calls within one frame are told apart from the next frame by
+// GFrameCounter where the build reflects KismetSystemLibrary::GetFrameCount.
+// Older builds (4.12 has none) take a call with the same clean view inside
+// this window of the last computed one as a repeat.
+constexpr double kSameFrameMs = 1.0;
+
+// An applier is made, and its port opened, the first time it is asked for: player one's by
+// Install, before any detour is in, and another player's on the game thread, on that
+// player's first frame.
+PoseApplier& ApplierOf(int player) {
+    auto& a = g_appliers[static_cast<std::size_t>(player)];
+    if (!a) {
+        a.emplace(g.trackers->Of(player));
+        a->SetZoomCompensation(g.profile.zoom.enabled);
+        a->SetHorizonLean(g.profile.position.horizon);
+        if (g.profile.adsForwardStopM > 0) a->SetForwardStop(static_cast<float>(g.profile.adsForwardStopM));
+        g_fov[static_cast<std::size_t>(player)].emplace(
+            player == 0 ? std::string("the view") : "player " + std::to_string(player + 1) + "'s view", g.profile.keepGameFov);
+    }
+    return *a;
+}
+
+// Set while the crosshair is placed: the engine's projection it calls asks for
+// the view point again, and that ask is this frame's, however long the trace
+// before it took (a build with no GetFrameCount knows a repeat only by time).
+thread_local bool t_placingCrosshair = false;
+
+struct PlacingCrosshair {
+    PlacingCrosshair() { t_placingCrosshair = true; }
+    ~PlacingCrosshair() { t_placingCrosshair = false; }
+    PlacingCrosshair(const PlacingCrosshair&) = delete;
+    PlacingCrosshair& operator=(const PlacingCrosshair&) = delete;
+};
+
+bool SameFrame(int player, const PoseApplier& applier) {
+    if (t_placingCrosshair) return true;
+    if (!g.kismetSystem) return applier.MsSinceComputed() < kSameFrameMs;
+    cu::ScriptFunction::Frame f(g.getFrameCount);
+    f.Call(g.kismetSystem);
+    std::int64_t& last = g_frames[static_cast<std::size_t>(player)];
+    const std::int64_t previous = last;
+    last = g.frameCountSize == 8 ? f.Get<std::int64_t>("ReturnValue") : f.Get<std::int32_t>("ReturnValue");
+    return last == previous;
+}
+
+// False when the pose turns only the character's head ([head] camera = false)
+// and the view is the game's camera, not the character's eyes.
+bool ViewTakesPose(bool firstPerson) { return firstPerson || !g.profile.head || g.profile.head->camera; }
+
+cu::FVector Forward(const cu::FRotator& facing) {
+    return cu::QuatRotateVec(cu::QuatFromEulerDeg(facing.Pitch, facing.Yaw, facing.Roll), {1, 0, 0});
+}
+
+// What the profile's [collision] line_function is called on this frame; 0
+// without one, or when its path reads none. Before the player is in a world
+// the path reads none in the GTA Trilogy (the game mode owns no interface
+// yet), so a miss is logged only once the player is there.
+std::uintptr_t LineOn(const Roots& roots) {
+    if (!g.profile.collision.line) return 0;
+    static bool missLogged = false;
+    std::string why;
+    const auto v = g_scene->Read(g.profile.collision.line->on, roots, why);
+    const char* path = g.profile.collision.line->on.text.c_str();
+    if (v && v->kind == ue::Value::Kind::Object && v->object) return v->object;
+    if (roots.pawn && !missLogged) {
+        const char* what = !why.empty() ? why.c_str() : v && v->kind == ue::Value::Kind::Object ? "null" : "not an object";
+        log::Line("lean: %s reads no object with the player in the world (%s), so leans are not kept out of walls "
+                  "while it does not", path, what);
+        missLogged = true;
+    }
+    return 0;
+}
+
+// Where the lean's world query says the line first meets the world; nothing
+// when it meets nothing, or the build has no query.
+std::optional<cu::FVector> LeanLine(const cu::FVector& from, const cu::FVector& to) {
+    return g_lean ? g_lean->Line(from, to) : std::optional<cu::FVector>{};
+}
+
+// The game window's client area; nothing before the window is known, or
+// while it has no area (minimised).
+std::optional<SIZE> GameWindowSize() {
+    RECT rc{};
+    const HWND window = g_gameWindow.load();
+    if (!window || !GetClientRect(window, &rc) || rc.right <= 0 || rc.bottom <= 0) return std::nullopt;
+    return SIZE{rc.right, rc.bottom};
+}
+
+// The character's head turns by the pose the view was given, laid on the way
+// the character faces, and with [head] lean_from the body leans by `lean`,
+// the lean drawn at a first-person eye.
+void TurnHead(const PoseApplier& applier, const Roots& roots, const cu::FVector& lean) {
+    pose::HeadPose pose;
+    if (!applier.Last(pose)) return;
+    const std::uintptr_t mesh = g_scene->ObjectOf(g.profile.head->mesh, roots, kSkinnedMeshComponent);
+    if (!mesh) return;
+    cu::ScriptFunction::Frame facing(g.actorRotation);
+    facing.Call(roots.pawn);
+    const double yaw = DoubleReals() ? facing.Get<cu::FRotator>("ReturnValue").Yaw
+                                     : facing.Get<std::array<float, 3>>("ReturnValue")[1];
+    g_head->Want(mesh, head_bones::WorldTurn(yaw, pose.yaw, pose.pitch, pose.roll, g.profile.head->multiplier), lean);
+}
+
+// The turn the game's own camera added to the view this frame ([head]
+// view_carries); none where the path does not read, which is logged once.
+cu::FRotator CarriedTurn(const Roots& roots) {
+    static std::string logged;
+    cu::FRotator out{0, 0, 0};
+    double* axes[3] = {&out.Pitch, &out.Yaw, &out.Roll};
+    for (std::size_t i = 0; i < 3; ++i) {
+        std::string why;
+        const auto v = g_scene->Read(g_carriesAxes[i], roots, why);
+        if (v && v->kind == ue::Value::Kind::Real) {
+            *axes[i] = v->real;
+            continue;
+        }
+        const std::string line = g_carriesAxes[i].text + (why.empty() ? " is not a number" : ": " + why);
+        if (line != logged) log::Line("view: the game's own turn is not taken off the view: %s", line.c_str());
+        logged = line;
+        return {0, 0, 0};
+    }
+    if (!logged.empty()) log::Line("view: the game's own turn, %s, is taken off the view again", g.profile.head->viewCarries->text.c_str());
+    logged.clear();
+    return out;
+}
+
+void TakeOff(cu::FRotator& rotation, const cu::FRotator& carried) {
+    rotation.Pitch -= carried.Pitch;
+    rotation.Yaw -= carried.Yaw;
+    rotation.Roll -= carried.Roll;
+}
+
+cu::FRotator LastCarried(int player) {
+    AcquireSRWLockShared(&g_carriedLock);
+    const cu::FRotator c = g_carried[static_cast<std::size_t>(player)];
+    ReleaseSRWLockShared(&g_carriedLock);
+    return c;
+}
+
+void KeepCarried(int player, const cu::FRotator& carried) {
+    AcquireSRWLockExclusive(&g_carriedLock);
+    g_carried[static_cast<std::size_t>(player)] = carried;
+    ReleaseSRWLockExclusive(&g_carriedLock);
+}
+
+// ViewShapeLine, once for each player each time the window, its constraint or the view's
+// own aspect ratio changes: a picture the player calls stretched is read off it.
+void LogViewShape(int player, std::uint8_t constraint, bool constrained, float viewAspect, const SIZE& window) {
+    static std::array<std::atomic<std::uint64_t>, Trackers::kMaxPlayers> said{};
+    const bool ratio = std::isfinite(viewAspect) && viewAspect > 0 && viewAspect < 1000;
+    const std::uint64_t aspect = !constrained ? 0 : ratio ? static_cast<std::uint64_t>(std::lround(viewAspect * 1000)) : 0x7fffff;
+    const std::uint64_t shape = (static_cast<std::uint64_t>(window.cx & 0xffff) << 48) |
+                                (static_cast<std::uint64_t>(window.cy & 0xffff) << 32) |
+                                (static_cast<std::uint64_t>(constraint) << 24) | (constrained ? 1ull << 23 : 0) | aspect;
+    if (said[static_cast<std::size_t>(player)].exchange(shape) == shape) return;
+    long screenWidth = 0, screenHeight = 0;
+    MONITORINFO monitor{sizeof monitor};
+    if (const HWND w = g_gameWindow.load(); w && GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &monitor)) {
+        screenWidth = monitor.rcMonitor.right - monitor.rcMonitor.left;
+        screenHeight = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+    }
+    log::Line("view: player %d: %s", player + 1,
+              ViewShapeLine(constraint, constrained, viewAspect, window.cx, window.cy, screenWidth, screenHeight).c_str());
+}
+
+// Game thread. Whether the game turns kMaintainYFovSwitch on; taken as off, the engine's default, with a
+// line saying so, where it cannot be asked.
+bool MaintainYFovSwitchOn() {
+    try {
+        const cu::ScriptFunction get(*g.refl, g.d->processEvent, "/Script/Engine.KismetSystemLibrary:GetConsoleVariableIntValue");
+        const std::uintptr_t library = g.d->objects.FindPath("/Script/Engine.Default__KismetSystemLibrary");
+        if (!library) throw std::runtime_error("KismetSystemLibrary is not loaded");
+        const std::string_view text = kMaintainYFovSwitch;
+        const std::wstring wide(text.begin(), text.end());
+        const auto length = static_cast<std::int32_t>(wide.size() + 1);
+        struct {
+            const wchar_t* data;
+            std::int32_t num, max;
+        } string{wide.c_str(), length, length};
+        cu::ScriptFunction::Frame f(get);
+        f.SetBytes("VariableName", &string, sizeof string);
+        f.Call(library);
+        const bool on = f.Get<std::int32_t>("ReturnValue") != 0;
+        if (on) log::Line("fov: the game turns %s on, so a MaintainYFOV view's FOV is vertical", kMaintainYFovSwitch);
+        return on;
+    } catch (const std::exception& e) {
+        log::Line("fov: %s is taken as off: %s", kMaintainYFovSwitch, e.what());
+        return false;
+    }
+}
+
+// What MinimalViewInfo.FOV measures for `controller`'s view (MeasuredFov). The viewport is
+// the game window's client area: a split screen's half is not told apart. Nothing when the
+// constraint or the window does not read.
+std::optional<FovMeasure> FovMeasureOf(std::uintptr_t controller, int player, std::uintptr_t viewInfo) {
+    if (g.aspectConstraint < 0 || g_scene->PlayerField() < 0) return std::nullopt;
+    const std::optional<SIZE> window = GameWindowSize();
+    if (!window) return std::nullopt;
+    const std::uintptr_t local = ReadAt<std::uintptr_t>(controller + g_scene->PlayerField());
+    if (!local) return std::nullopt;
+    const std::uint8_t raw = ReadAt<std::uint8_t>(local + g.aspectConstraint);
+    std::uint8_t constraint = 0xff;
+    for (std::uint8_t axis = 0; axis < g.aspectAxes.size(); ++axis)
+        if (raw == g.aspectAxes[axis]) constraint = axis;
+    const float viewAspect = g.aspectRatioAfterLocation ? ReadAt<float>(viewInfo + g.aspectRatioAfterLocation) : 0.0f;
+    const bool constrained = g.constrainBit && (ReadAt<std::uint8_t>(viewInfo + g.constrainAfterLocation) & g.constrainBit) != 0;
+    LogViewShape(player, constraint, constrained, viewAspect, *window);
+    bool atViewAspect = false;
+    if (g.fovAtViewAspect && !constrained && constraint != kMaintainXFov) {
+        static const bool switchOn = MaintainYFovSwitchOn();
+        atViewAspect = !switchOn;
+    }
+    return MeasuredFov(constraint, constrained, viewAspect, window->cx, window->cy, atViewAspect);
+}
+
+// The FOV the game thread drew `player`'s view at this frame onto a repeat call's view info.
+void DrawnFovOnto(int player, std::uintptr_t viewInfo) {
+    const float drawn = g_drawnFov[static_cast<std::size_t>(player)].load(std::memory_order_relaxed);
+    if (drawn > 0) *reinterpret_cast<float*>(viewInfo + g.fovAfterLocation) = drawn;
+}
+
+// [weapon]: why the held weapon was last left unturned, so each reason is said once.
+std::string g_weaponWhy;
+// [weapon]: the pose is held because the weapon's FOV did not read.
+bool g_weaponFovHeld = false;
+
+// A weapon FOV outside these is not one in degrees.
+constexpr double kLeastWeaponFov = 1;
+constexpr double kMostWeaponFov = 170;
+// The weapon's FOV is said again once it has moved this far.
+constexpr double kWeaponFovSaidAgainDeg = 0.5;
+
+// [weapon]: the first part as a skeletal mesh; 0 with `why` when its path reads none.
+std::uintptr_t WeaponPart(const Roots& roots, std::string& why) {
+    const ue::Path& path = g.profile.weapon->parts.front();
+    std::string pathWhy;
+    const auto v = g_scene->Read(path, roots, pathWhy);
+    const bool object = v && v->kind == ue::Value::Kind::Object && v->object;
+    if (object && g_scene->ClassMatches(v->object, kSkeletalMeshComponent)) return v->object;
+    why = path.text + (object ? " is a " + g.d->objects.ClassName(v->object) + ", not a skeletal mesh"
+                              : " does not read" + (pathWhy.empty() ? std::string() : ": " + pathWhy));
+    return 0;
+}
+
+// [weapon]: the held weapon turned about the drawn eye so the clean aim lands
+// where the world's projection puts it, and moved so a lean slides it no
+// further than the world (weapon_pose.h, viewmodel::WeaponLeanShift). `posed` is whether
+// the frame takes the head pose; `tanH` the drawn view's horizontal tan(FOV/2),
+// 0 when it is not known. Without a pose or a FOV the weapon is the game's.
+void TurnWeapon(const Roots& roots, bool posed, const cu::FVector& cleanEye, const cu::FRotator& clean,
+                const cu::FVector& drawnEye, const cu::FRotator& drawn, double tanH) {
+    const profile::Weapon& w = *g.profile.weapon;
+    std::string why;
+    const std::uintptr_t part = WeaponPart(roots, why);
+    std::optional<cu::FQuat4d> turn;
+    cu::FVector shift{0, 0, 0};
+    // Read while posed, and while the pose is held for it, to see it read again.
+    if (part && (posed || g_weaponFovHeld)) {
+        std::optional<double> fov;
+        std::string fovWhy;
+        if (w.fov) {
+            const auto v = g_scene->Read(*w.fov, roots, fovWhy);
+            if (v && v->kind == ue::Value::Kind::Real) fov = v->real;
+            else if (v && v->kind == ue::Value::Kind::Int) fov = static_cast<double>(v->i);
+            else if (v) fovWhy = w.fov->text + " reads " + v->ToString() + ", not a number";
+            else fovWhy = w.fov->text + " does not read" + (fovWhy.empty() ? std::string() : ": " + fovWhy);
+        } else {
+            fov = g_weapon->MaterialScalar(part, w.fovParameter, fovWhy);
+            if (!fov) fovWhy = "the weapon's FOV parameter " + w.fovParameter + " does not read: " + fovWhy;
+        }
+        const auto fovName = [&] { return w.fov ? w.fov->text : "the material parameter " + w.fovParameter; };
+        if (fov && !(*fov > kLeastWeaponFov && *fov < kMostWeaponFov)) fovWhy = fovName() + " reads outside 1 to 170, not a FOV in degrees";
+        else if (fov && !(tanH > 0))
+            fovWhy = "the drawn view's horizontal FOV is not known (LocalPlayer.AspectRatioAxisConstraint or the game window "
+                     "does not read)";
+        g_weaponFovHeld = !fovWhy.empty();
+        if (fovWhy.empty()) hold::Ready("weapon-view");
+        else hold::Missing("weapon-view", "the held weapon's FOV is not known, so it would turn with the head: " + fovWhy);
+        if (fovWhy.empty() && posed) {
+            const double ratio = viewmodel::WeaponFovRatio(*fov, tanH, 0, false);
+            const cu::FQuat4d drawnQ = cu::QuatFromEulerDeg(drawn.Pitch, drawn.Yaw, drawn.Roll);
+            turn = viewmodel::WeaponTurn(drawnQ, cu::QuatFromEulerDeg(clean.Pitch, clean.Yaw, clean.Roll), ratio);
+            if (turn) shift = viewmodel::WeaponLeanShift(drawnQ, *turn, cleanEye, drawnEye, ratio);
+            static double saidFov = 0;
+            if (std::fabs(*fov - saidFov) > kWeaponFovSaidAgainDeg) {
+                saidFov = *fov;
+                log::Line("weapon: drawn through %s %.1f; at the view's %.1f horizontal it is %.3f times as wide, so it is "
+                          "to be turned about the drawn eye for the aim to land under the crosshair",
+                          fovName().c_str(), *fov, 2.0 * std::atan(tanH) * 180.0 / ::cameraunlock::math::kPi, ratio);
+            }
+        } else if (posed && why.empty()) {
+            why = fovWhy;
+        }
+    } else if (!part) {
+        g_weaponFovHeld = false;
+        hold::Ready("weapon-view");
+    }
+    std::string wantWhy;
+    const bool asked = g_weapon->Want(posed ? part : 0, turn, drawnEye, shift, wantWhy);
+    if (why.empty()) why = std::move(wantWhy);
+    if (posed && (asked || !why.empty()) && why != g_weaponWhy) {
+        g_weaponWhy = why;
+        log::Line(why.empty() ? "weapon: asked to turn with the head" : "weapon: not turned: %s", why.c_str());
+    }
+}
+
+// [weapon] view_fov_collection: the drawn view's horizontal tan(FOV/2) while the frame takes
+// the head pose, for the frame's repeat calls.
+std::optional<double> g_weaponTanH;
+
+// [weapon] view_fov_collection: the weapon's materials are given the drawn view's FOV while the
+// frame takes the head pose, and the game's own back when it does not.
+void MatchWeaponFov(const Roots& roots, bool posed, double tanH) {
+    g_weaponTanH = posed ? std::optional(tanH) : std::nullopt;
+    std::string why;
+    const auto v = g_scene->Read(g.profile.weaponViewFov->collection, roots, why);
+    // No collection is a pawn without the weapon (a vehicle), so it is said and is no fault.
+    if (!v || v->kind != ue::Value::Kind::Object || !v->object || !roots.pawn) {
+        static std::string said;
+        if (!why.empty() && why != said) log::Line("weapon: %s does not read: %s", g.profile.weaponViewFov->collection.text.c_str(), why.c_str());
+        if (!why.empty()) said = why;
+        return;
+    }
+    if (!posed || !(tanH > 0)) g_weaponViewFov->PutBack(roots.pawn, v->object);
+    if (!posed) return;
+    const double degrees = 2.0 * std::atan(tanH) * ::cameraunlock::math::kRadToDeg;
+    if (!(tanH > 0)) why = "the drawn view's horizontal FOV is not known";
+    else g_weaponViewFov->Write(roots.pawn, v->object, static_cast<float>(degrees), why);
+    static bool matched = false;
+    if (!why.empty()) hold::Missing("weapon-view", why + ", so the held weapon slides by another amount than the world");
+    else if (!matched) hold::Installed("weapon-view");
+    matched = why.empty();
+}
+
+// [zoom] base: the game's FOV setting this frame; 0 where the profile names
+// none or it does not read as an angle.
+double ZoomBase(const Roots& roots) {
+    if (!g.profile.zoom.base) return 0;
+    std::string why;
+    const auto v = g_scene->Read(*g.profile.zoom.base, roots, why);
+    const double deg = !v ? 0 : Number(*v);
+    return deg > 0 && deg < 180 ? deg : 0;
+}
+
+// What the game keeps with its eye this frame ([[eye_parameter]], [[eye_anchor]]).
+struct EyeKept {
+    std::vector<std::pair<std::uintptr_t, const std::string*>> materials;
+    std::vector<eye::Followers::Anchor> anchors;
+};
+
+EyeKept ReadEyeKept(const Roots& roots) {
+    EyeKept kept;
+    for (std::size_t i = 0; i < g.profile.eyeParameters.size(); ++i) {
+        const profile::EyeParameter& e = g.profile.eyeParameters[i];
+        std::string why;
+        const auto v = g_scene->Read(e.material, roots, why);
+        const bool object = v && v->kind == ue::Value::Kind::Object;
+        if (v && !object) why = "it reads a value, not an object";
+        // Said when the reason changes, so a path that never reads is in the log.
+        if (!object && why != g_eyeUnread[i]) log::Line("eye: %s does not read: %s", e.material.text.c_str(), why.c_str());
+        if (object) g_eyeUnread[i].clear();
+        else g_eyeUnread[i] = std::move(why);
+        kept.materials.emplace_back(object ? v->object : 0, &e.parameter);
+    }
+    for (const profile::EyeAnchor& e : g.profile.eyeAnchors) {
+        std::string why;
+        const auto v = g_scene->Read(e.component, roots, why);
+        eye::Followers::Anchor a{v && v->kind == ue::Value::Kind::Object ? v->object : 0, false};
+        if (!a.component && e.presentWhile) {
+            const auto w = g_scene->Read(*e.presentWhile, roots, why);
+            a.expected = w && w->Truthy();
+        }
+        kept.anchors.push_back(a);
+    }
+    return kept;
+}
+
+// A frame where what the game keeps with its eye cannot follow a leaned one is
+// drawn with the turn alone.
+void HoldLeanUnlessSafe(PoseApplier& applier, const EyeKept& kept) {
+    const bool hold = !g_eyeFollowers->Safe(kept.materials, kept.anchors);
+    applier.HoldLean(hold);
+    if (g_eyeLeanHeld == hold) return;
+    g_eyeLeanHeld = hold;
+    log::Line(hold ? "eye: the lean is held off: something the game keeps with its eye cannot follow a leaned one yet"
+                   : "eye: the lean is back on");
+}
+
+struct DrawnGameFov {
+    double deg = 0;               // what the frame is drawn at, on the view info's axis
+    std::optional<FovMeasure> measure;  // what that FOV measures, where it reads
+};
+
+// GameFov: the view info's FOV is what the engine projects the frame and every
+// ProjectWorldLocationToScreen of it through, so the crosshair and the marker take it too.
+// `fov` is the game's, `zoomBase` its un-zoomed setting, `drawnFov` and `drawnFrom` whose
+// view it is, and `notThePlayCamera` whether the frame is kept out of the un-zoomed reference.
+DrawnGameFov DrawGameFov(std::uintptr_t controller, int player, std::uintptr_t viewInfo, double fov, double zoomBase,
+                         const DrawnFov& drawnFov, const FirstPersonCamera::View& drawnFrom,
+                         const std::function<bool()>& notThePlayCamera) {
+    DrawnGameFov out{fov, std::nullopt};
+    view::FovOverride& o = *g_fov[static_cast<std::size_t>(player)];
+    // In first person at the profile's FOV, that FOV is the un-zoomed one GameFov replaces,
+    // and in a swoop to it the un-zoomed one goes there with the flight.
+    o.SetBase(zoomBase);
+    o.SetOwn(drawnFov.whose == DrawnFov::Whose::FirstPerson ? fov : drawnFov.whose == DrawnFov::Whose::Flown ? drawnFrom.ownFov : 0.0,
+             drawnFov.whose == DrawnFov::Whose::FirstPerson ? 1.0 : drawnFov.share);
+    float drawn = 0;
+    if (const std::optional<FovMeasure> measure = FovMeasureOf(controller, player, viewInfo)) {
+        out.measure = measure;
+        drawn = static_cast<float>(o.Draw(fov, notThePlayCamera(), measure->axis, measure->aspect));
+    } else if (view::GameFov() > 0 && g.profile.keepGameFov.empty()) {
+        static bool logged = false;
+        if (!logged) log::Line("fov: GameFov is not drawn: LocalPlayer.AspectRatioAxisConstraint or the game window does not read");
+        logged = true;
+    }
+    const bool replaces = drawn > 0 && drawn != static_cast<float>(fov);
+    if (replaces) {
+        *reinterpret_cast<float*>(viewInfo + g.fovAfterLocation) = drawn;
+        out.deg = drawn;
+    }
+    g_drawnFov[static_cast<std::size_t>(player)].store(replaces ? drawn : 0.0f, std::memory_order_relaxed);
+    return out;
+}
+
+// What each player's [[follow]]s carried on the last frame, so one a path no longer reads is let go.
+struct Followed {
+    std::uintptr_t component = 0;
+    std::int32_t index = -1;  // its object index, so a new component at the same address is told apart
+};
+std::array<std::vector<Followed>, Trackers::kMaxPlayers> g_followed;
+
+// [[follow]]: a followed component is turned only while the frame is drawn.
+// UGameViewportClient::Draw calls the LocalPlayer's view functions, and through
+// them GetPlayerViewPoint, then hands the frame to the renderer, whose
+// BeginRenderingViewFamily sends the components' places to the render thread
+// before Draw returns. A frame's first view call can come earlier, in the tick
+// (a widget projecting a marker), so the carry waits for a call inside Draw,
+// and the game's own place goes back once Draw returns: game code that reads
+// the component between frames (FNAF Security Breach's flashlight) finds it
+// where the game put it. Draw is a virtual of the class's FViewportClient
+// base, so it is detoured in that base's vtable.
+using DrawFn = void(__fastcall*)(std::uintptr_t client, void* a, void* b, void* c);
+DrawFn g_draw = nullptr;
+bool g_inDraw = false;
+// Set from the detour going in, inside an undetoured Draw, until the first Draw
+// through it: that frame carries at its first call.
+bool g_drawFresh = false;
+std::vector<std::uintptr_t> g_drawEntries;
+// A frame whose carry is still due when the next frame's first call comes saw
+// no view call inside Draw; this many in a row say the detoured function is
+// not the frame's draw, and it is let go.
+constexpr int kDrawMissesAllowed = 120;
+int g_drawMisses = 0;
+// Draw is looked for in this many render calls, then given up on.
+constexpr int kDrawLooks = 600;
+int g_drawLooks = 0;
+// How many frames above the outermost LocalPlayer function on the stack Draw may
+// be: UE5's CalcSceneView reaches GetProjectionData through
+// CalcSceneViewInitOptions, which is not virtual, and a game's own client calls
+// the engine's Draw from its override.
+constexpr USHORT kDrawAbove = 3;
+constexpr USHORT kStackDepth = 32;
+std::vector<std::uintptr_t> g_viewportClients;
+std::unordered_set<std::uintptr_t> g_notDraw;
+bool g_putBackSaid = false;
+// Each player whose frame's carry waits for a view call inside Draw.
+std::array<bool, Trackers::kMaxPlayers> g_carryDue{};
+
+void PutFollowsBack() {
+    for (const std::vector<Followed>& followed : g_followed)
+        for (const Followed& f : followed) {
+            if (!f.component || !cu::Live(g.d->objects, f.component, f.index)) continue;
+            if (g_follow->PutBack(f.component) && !g_putBackSaid) {
+                log::Line("follow: %s has the game's own place back once the frame is drawn",
+                          g.d->objects.Name(f.component).c_str());
+                g_putBackSaid = true;
+            }
+        }
+}
+
+void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
+    g_drawFresh = false;
+    g_inDraw = true;
+    g_draw(client, a, b, c);
+    g_inDraw = false;
+    PutFollowsBack();
+}
+
+// Puts `entries` back to `target`, saying each one that cannot be.
+void PutEntriesBack(const std::vector<std::uintptr_t>& entries, std::uintptr_t target) {
+    for (const std::uintptr_t entry : entries) {
+        try {
+            hooks::SwapSlot(reinterpret_cast<void**>(entry), reinterpret_cast<void*>(target), "GameViewportClient's Draw");
+        } catch (const std::exception& e) {
+            log::Line("follow: %s", e.what());
+        }
+    }
+}
+
+void GiveUpOnDraw(const std::string& why) {
+    g_drawLooks = kDrawLooks + 1;
+    log::Line("follow: %s; a followed component is turned from the frame's first view call and gets the game's own "
+              "place back only at the next, so game code that reads it between frames sees it turned",
+              why.c_str());
+}
+
+// Game thread, in a render call: Draw is the function a few frames above the
+// LocalPlayer's view functions on the stack that a live GameViewportClient's
+// second-base vtable holds.
+void DetourDrawBelow() {
+    if (g_draw || g_drawLooks > kDrawLooks) return;
+    if (++g_drawLooks > kDrawLooks) return GiveUpOnDraw("no GameViewportClient Draw was found under the view calls");
+    if (g_viewportClients.empty()) {
+        const std::uintptr_t cls = g.d->objects.FindPath("/Script/Engine.GameViewportClient");
+        if (!cls) return GiveUpOnDraw("the build has no /Script/Engine.GameViewportClient class");
+        g_viewportClients = ue::LiveInstancesOf(*g.refl, cls);
+        if (g_viewportClients.empty()) return GiveUpOnDraw("no GameViewportClient object is live while a view is drawn");
+    }
+    void* frames[kStackDepth];
+    const USHORT n = RtlCaptureStackBackTrace(0, kStackDepth, frames, nullptr);
+    std::optional<USHORT> outer;
+    for (USHORT i = 0; i < n; ++i)
+        if (g.d->renderFunctions.count(g.code->RootOf(reinterpret_cast<std::uintptr_t>(frames[i])))) outer = i;
+    if (!outer) return;
+    for (USHORT i = *outer + 1; i < n && i <= *outer + kDrawAbove; ++i) {
+        const std::uintptr_t root = g.code->RootOf(reinterpret_cast<std::uintptr_t>(frames[i]));
+        if (!root || g_notDraw.count(root)) continue;
+        const std::optional<ue::BaseVirtual> draw =
+            ue::FindBaseVirtual(*g.d->objects.mem, *g.code, g.code->Map(), g_viewportClients, root);
+        if (!draw) {
+            g_notDraw.insert(root);
+            continue;
+        }
+        // Only the game thread calls Draw, and it is inside the original now,
+        // so g_draw is set once every entry is written.
+        std::vector<std::uintptr_t> written;
+        try {
+            for (const std::uintptr_t entry : draw->entries) {
+                hooks::SwapSlot(reinterpret_cast<void**>(entry), reinterpret_cast<void*>(&DrawDetour), "GameViewportClient's Draw");
+                written.push_back(entry);
+            }
+        } catch (const std::exception& e) {
+            PutEntriesBack(written, draw->target);
+            return GiveUpOnDraw(std::string("Draw's vtable entries could not be written (") + e.what() + ")");
+        }
+        g_draw = reinterpret_cast<DrawFn>(draw->target);
+        g_drawEntries = std::move(written);
+        g_drawFresh = true;
+        log::Line("follow: GameViewportClient's Draw at RVA 0x%llx (slot 0x%zx of the vtable at +0x%zx) detoured "
+                  "through %zu vtable entries; a followed component is turned while the frame is drawn and gets the "
+                  "game's own place back after",
+                  static_cast<unsigned long long>(root - g.code->Map().base), draw->slot, draw->offset,
+                  draw->entries.size());
+        return;
+    }
+}
+
+// [[follow]]: each component the profile names is carried with the view.
+void CarryFollows(int player, const Roots& roots, const cu::FVector& cleanLocation, const cu::FRotator& cleanRotation,
+                  const cu::FVector& location, const cu::FRotator& rotation, double fov, double drawnDeg) {
+    g_carryDue[static_cast<std::size_t>(player)] = false;
+    std::vector<Followed>& followed = g_followed[static_cast<std::size_t>(player)];
+    followed.resize(g.profile.follows.size());
+    for (std::size_t i = 0; i < g.profile.follows.size(); ++i) {
+        const profile::Follow& f = g.profile.follows[i];
+        const std::uintptr_t component = g_scene->ObjectOf(f.component, roots, kSceneComponent);
+        const std::int32_t index = component ? ReadAt<std::int32_t>(component + cu::kUObjectIndex) : -1;
+        Followed& last = followed[i];
+        if (last.component && (last.component != component || last.index != index))
+            g_follow->LetGo(last.component, cu::Live(g.d->objects, last.component, last.index));
+        last = {component, index};
+        if (!component) continue;
+        g_follow->Apply(component, f.light ? uht::view::LightMultiplier() : 1.0, cleanLocation, cleanRotation, location,
+                        rotation, f.framed ? follow::FovStretch(fov, drawnDeg) : 1.0);
+    }
+}
+
+// [[hide_while_turned]]: each section's parts, by how far the drawn view is turned to the side.
+void HideTurnedParts(int player, const Roots& roots, bool posed, const cu::FRotator& cleanRotation,
+                     const cu::FRotator& rotation) {
+    const double turnedDeg = TurnedToSideDeg(cleanRotation, rotation);
+    for (std::size_t i = 0; i < g_hideWhileTurned.size(); ++i)
+        g_hideWhileTurned[i].Frame(player, g_scene->ObjectOf(g_hideWhileTurned[i].Mesh(), roots, kSkinnedMeshComponent),
+                                   posed, turnedDeg);
+}
+
+// A view that takes no pose draws the game's own aim: its crosshair too. The
+// screen-space crosshair, HUD texture, movie and swap chain marker are player
+// one's alone; the crosshair widgets are each player's own.
+void LeaveCrosshairToGame(int player) {
+    if (g_reticle) g_reticle->Release(player);
+    if (player != 0) return;
+    if (g_screen) g_screen->Clear();
+    if (g_hudTexture) g_hudTexture->Clear();
+    if (g_im2d) g_im2d->Clear();
+    if (g_movie) g_movie->Clear();
+}
+
+// `player`'s crosshair widgets, and player one's other crosshairs and aim
+// marker, put where the clean view's shot lands in the drawn picture.
+void PlaceCrosshair(int player, std::uintptr_t controller, const PoseApplier& applier, const cu::FVector& cleanLocation,
+                    const cu::FRotator& cleanRotation, const reticle::Clean& gameView, const cu::FVector& location,
+                    const cu::FRotator& rotation) {
+    const PlacingCrosshair placing;
+    const bool first = player == 0;
+    if (g_screen && first) g_screen->Update(controller, cleanLocation, cleanRotation, location, rotation, &LeanLine);
+    const float markerOpacity = g_marker && first ? applier.MarkerOpacity() : 0.0f;
+    if (g_marker && first && !(markerOpacity > 0.0f)) g_marker->Hide();
+    if (!g_reticle && !(first && (g_hudTexture || g_im2d || g_movie || markerOpacity > 0.0f))) return;
+    // The shot goes where the clean view's line first meets the world, so
+    // the mark goes there too: with the eye leaned, a near wall and the
+    // far distance land in different places on screen.
+    const double d = g_reticle      ? g.profile.reticle->distanceCm
+                     : g_hudTexture ? g_hudTexture->DistanceCm()
+                     : g_im2d       ? g_im2d->DistanceCm()
+                     : g_movie      ? g_movie->DistanceCm()
+                                    : profile::Reticle{}.distanceCm;
+    const cu::FVector f = Forward(cleanRotation);
+    const cu::FVector end{cleanLocation.X + f.X * d, cleanLocation.Y + f.Y * d, cleanLocation.Z + f.Z * d};
+    std::optional<cu::FVector> hit;
+    if (g_lean) hit = g_lean->Line(cleanLocation, end);
+    const cu::FVector aim = hit ? *hit : end;
+    // With no head pose on the view (a gate holds it, tracking is off) the
+    // crosshair is the game's again: in a cursor mode the game moves it with
+    // the mouse, and holding it at the aim would fight that every frame.
+    pose::HeadPose posed;
+    if (g_reticle && applier.Last(posed)) {
+        const cu::FVector a = Forward(rotation);
+        g_reticle->Update(player, controller, aim, {location.X + a.X * d, location.Y + a.Y * d, location.Z + a.Z * d});
+    } else if (g_reticle) {
+        g_reticle->Release(player);
+    }
+    if (!first) return;
+    if (g_hudTexture) g_hudTexture->Update(aim);
+    if (g_im2d) {
+        if (applier.Last(posed)) g_im2d->Update(controller, gameView, &LeanLine);
+        else g_im2d->Clear();
+    }
+    if (g_movie) g_movie->Update(controller, aim);
+    if (markerOpacity > 0.0f) g_marker->Show(controller, aim, markerOpacity);
+}
+
+// Game thread: one render call of `player`'s view. A new frame's pose is
+// computed and everything that follows the head is moved with it; a repeat
+// call of the frame gets the same view again.
+void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu::FRotator& rotation, std::uintptr_t viewInfo) {
+    PoseApplier& applier = ApplierOf(player);
+    const bool sameFrame = SameFrame(player, applier);
+    // The game's own camera, before first person takes the view: what a
+    // RenderWare crosshair off the middle was placed through.
+    const cu::FVector gameLocation = location;
+    const cu::FRotator gameViewRotation = rotation;
+    const double gameFov = ReadAt<float>(viewInfo + g.fovAfterLocation);
+    std::optional<std::string> held;
+    bool firstPerson = false;
+    FirstPersonCamera::View drawnFrom;
+    if (g_firstPerson) {
+        if (!sameFrame) {
+            firstPerson = g_firstPerson->Place(controller, player, location, rotation, viewInfo, FovMeasureOf(controller, player, viewInfo), held);
+            drawnFrom = g_firstPerson->Last(player);
+        } else if (const FirstPersonCamera::View v = g_firstPerson->Last(player); v.drawn || v.flying) {
+            g_firstPerson->DrawFrom(v, location, rotation, viewInfo);
+            firstPerson = v.settled;
+            drawnFrom = v;
+        }
+    }
+    // Where the game sends no post-evaluate calls, the head is posed here. First
+    // person has posed its body already, with the eye read off the turned head,
+    // and this then finds the mesh posed and leaves it.
+    if (g_head && g_animator && !sameFrame) {
+        const Roots roots = g_scene->RootsOf(controller);
+        if (roots.pawn)
+            if (const std::uintptr_t mesh = g_scene->ObjectOf(g.profile.head->mesh, roots, kSkinnedMeshComponent))
+                g_animator->PoseFromView(mesh);
+    }
+    // The gates compare the view the game made with its cameras. With tracking
+    // switched off, the game's own turn (its free look) is its own again.
+    const cu::FRotator gameRotation = rotation;
+    if (g_carries && TrackingEnabled()) {
+        if (!sameFrame) KeepCarried(player, CarriedTurn(g_scene->RootsOf(controller)));
+        TakeOff(rotation, LastCarried(player));
+    }
+    const double fov = ReadAt<float>(viewInfo + g.fovAfterLocation);
+    Vec3 eye = ue_frame::In(location);
+    Rot view = ue_frame::In(rotation);
+    const cu::FRotator cleanRotation = rotation;
+    if (applier.Replay(controller, sameFrame, eye, view)) {
+        const cu::FVector clean = location;
+        DrawnFovOnto(player, viewInfo);
+        if (ViewTakesPose(firstPerson)) {
+            location = ue_frame::Out(eye);
+            rotation = ue_frame::Out(view);
+        } else {
+            rotation = gameRotation;
+        }
+        // The game may put them back on the clean eye between two calls in one
+        // frame (voices-of-the-void-headtracking src/view_hook.cpp:247-249).
+        if (g_eyeFollowers && player == 0) g_eyeFollowers->Again(clean, location);
+        // So may the pawn's tick, after a view call the game made before it.
+        if (g_weaponViewFov && player == 0 && g_weaponTanH) MatchWeaponFov(g_scene->RootsOf(controller), true, *g_weaponTanH);
+        if (g_inDraw && g_carryDue[static_cast<std::size_t>(player)]) {
+            const float drawn = g_drawnFov[static_cast<std::size_t>(player)].load(std::memory_order_relaxed);
+            CarryFollows(player, g_scene->RootsOf(controller), clean, cleanRotation, ue_frame::Out(eye),
+                         ue_frame::Out(view), fov, drawn > 0 ? drawn : fov);
+        }
+        return;
+    }
+    const cu::FVector cleanLocation = location;
+    const Roots roots = g_scene->RootsOf(controller);
+    LeanQuery lean;
+    if (g_lean) {
+        g_lean->Set(roots.pawn, location, LineOn(roots));
+        lean = {&lean::Trace::Query, &*g_lean};
+    }
+    const double zoomBase = ZoomBase(roots);
+    applier.SetZoomBase(zoomBase);
+    // What the game keeps with its eye, read before the pose: a frame where
+    // it cannot follow a leaned eye is drawn with the turn alone.
+    EyeKept eyeKept;
+    if (g_eyeFollowers && player == 0) {
+        eyeKept = ReadEyeKept(roots);
+        HoldLeanUnlessSafe(applier, eyeKept);
+    }
+    // An eye at the game's FOV (no [first_person] fov, or no window to size it
+    // by) is flown to at the game's too, so both are the game camera's.
+    const DrawnFov drawnFov = drawnFrom.flying && drawnFrom.flownToOwnFov ? DrawnFov::Flown(fov, drawnFrom.share)
+                              : !drawnFrom.flying && drawnFrom.drawn && drawnFrom.fov > 0 ? DrawnFov::FirstPerson(fov)
+                                                                                          : DrawnFov(fov);
+    const auto aiming = [&] { return g_scene->AnyTruthy(g.profile.ads->aiming, roots); };
+    // Read once a frame, for the pose and for GameFov's reference.
+    std::optional<std::string> heldNow = std::move(held);
+    const auto heldBy = [&]() -> const std::string& {
+        if (!heldNow) heldNow = g_gates->HeldBy(controller, cleanLocation, gameRotation);
+        return *heldNow;
+    };
+    applier.Compute(controller, eye, view, drawnFov, heldBy, lean,
+                    g.profile.ads ? std::function<bool()>(aiming) : std::function<bool()>());
+    location = ue_frame::Out(eye);
+    rotation = ue_frame::Out(view);
+    // A swoop's flown FOV is kept out of the un-zoomed reference, as the sights are.
+    // A frame a gate holds (a menu, a load, a scripted camera) is kept out of the un-zoomed reference too: its camera is not the play camera.
+    const DrawnGameFov drawnGameFov = DrawGameFov(controller, player, viewInfo, fov, zoomBase, drawnFov, drawnFrom, [&] {
+        return drawnFrom.flying || !heldBy().empty() || (g.profile.ads && aiming());
+    });
+    const double drawnDeg = drawnGameFov.deg;
+    const bool vertical = drawnGameFov.measure && drawnGameFov.measure->axis == ::cameraunlock::camera::FovAxis::Vertical;
+    if (g_firstPerson && !sameFrame)
+        g_firstPerson->Settled({player, controller, roots.pawn, firstPerson, cleanLocation, cleanRotation, location, rotation,
+                                vertical || !drawnGameFov.measure ? drawnDeg : AcrossDeg(drawnDeg, drawnGameFov.measure),
+                                drawnGameFov.measure ? std::optional(drawnGameFov.measure->axis) : std::nullopt},
+                               &LeanLine);
+    if (g_draw && !g_inDraw && !g_drawFresh) {
+        bool& due = g_carryDue[static_cast<std::size_t>(player)];
+        g_drawMisses = due ? g_drawMisses + 1 : 0;
+        if (g_drawMisses > kDrawMissesAllowed) {
+            const auto target = reinterpret_cast<std::uintptr_t>(g_draw);
+            PutEntriesBack(g_drawEntries, target);
+            g_draw = nullptr;
+            g_carryDue = {};
+            char why[160];
+            std::snprintf(why, sizeof why, "the detoured Draw at RVA 0x%llx made no view call in %d frames running, so it is put back",
+                          static_cast<unsigned long long>(target - g.code->Map().base), kDrawMissesAllowed);
+            GiveUpOnDraw(why);
+        } else {
+            due = true;
+        }
+    }
+    if (!g_draw || g_inDraw || g_drawFresh)
+        CarryFollows(player, roots, cleanLocation, cleanRotation, location, rotation, fov, drawnDeg);
+    // At the eye the view was the clean eye until the pose went on, so what
+    // it moved by is the lean, walls and the sights already taken into account.
+    if (g_head && roots.pawn)
+        TurnHead(applier, roots,
+                 firstPerson ? cu::FVector{location.X - cleanLocation.X, location.Y - cleanLocation.Y, location.Z - cleanLocation.Z}
+                             : cu::FVector{0, 0, 0});
+    if (g_online && roots.pawn) {
+        pose::HeadPose pose;
+        const cu::FRotator turn = applier.Last(pose) ? head_online::Turn(pose, g.profile.head->multiplier) : cu::FRotator{0, 0, 0};
+        g_online->Update(player, g_scene->RootOf(*g.profile.head->online, roots), turn, NowMs());
+    }
+    const bool takesPose = ViewTakesPose(firstPerson);
+    if (!g_hideWhileTurned.empty()) {
+        pose::HeadPose last;
+        HideTurnedParts(player, roots, takesPose && applier.Last(last), cleanRotation, rotation);
+    }
+    if (g_weaponViewFov && player == 0) {
+        pose::HeadPose last;
+        MatchWeaponFov(roots, takesPose && applier.Last(last), HorizontalTan(drawnDeg, drawnGameFov.measure));
+    }
+    if (g_weapon && player == 0)
+        TurnWeapon(roots, takesPose, cleanLocation, cleanRotation, location, rotation, HorizontalTan(drawnDeg, drawnGameFov.measure));
+    if (g_eyeFollowers && player == 0) {
+        g_eyeFollowers->Frame(eyeKept.materials, eyeKept.anchors, cleanLocation, takesPose ? location : cleanLocation);
+        g_eyeFollowers->Keep(eyeKept.materials, eyeKept.anchors);
+    }
+    if (g_reticle) g_reticle->See(player, controller);
+    if (!takesPose) {
+        location = cleanLocation;
+        rotation = gameRotation;
+        LeaveCrosshairToGame(player);
+        return;
+    }
+    PlaceCrosshair(player, controller, applier, cleanLocation, cleanRotation,
+                   {gameLocation, gameViewRotation, HorizontalTan(gameFov, drawnGameFov.measure)},
+                   location, rotation);
+}
+
+struct WindowSearch {
+    DWORD pid = 0;
+    HWND best = nullptr;
+    LONG area = 0;
+};
+
+BOOL CALLBACK PickLargestWindow(HWND window, LPARAM param) {
+    auto* s = reinterpret_cast<WindowSearch*>(param);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    RECT rc{};
+    // Only the engine's own windows: a boot splash (SplashScreenClass in Tiny
+    // Tina's Wonderlands, tiny-tinas-wonderlands-headtracking's notes:220-227)
+    // can be large and visible and is not the game thread's.
+    wchar_t cls[32]{};
+    if (pid != s->pid || !IsWindowVisible(window) || !GetClassNameW(window, cls, 32) || std::wcscmp(cls, L"UnrealWindow") != 0 ||
+        !GetClientRect(window, &rc))
+        return TRUE;
+    const LONG area = (rc.right - rc.left) * (rc.bottom - rc.top);
+    if (area > s->area) s->best = window, s->area = area;
+    return TRUE;
+}
+
+// Some games (Deep Rock Galactic) tick components on task-graph workers, and
+// some of those ticks ask the local player for its view point, so the render
+// caller arrives on workers too, several at once. The session, the gates'
+// ProcessEvent calls and the crosshair are game-thread state; Slate's widget
+// reference counts are not atomic, and a crosshair moved from a worker killed
+// that game within seconds (deep-rock-galactic-headtracking's notes:571-598).
+// The game thread is the one that owns the largest UnrealWindow, since Unreal
+// makes its windows and pumps their messages there. 0 until the window exists.
+std::atomic<DWORD> g_gameThread{0};
+// Until the window exists it is looked for no more often than this.
+constexpr std::uint64_t kWindowLookEveryMs = 250;
+
+bool OnGameThread() {
+    DWORD id = g_gameThread.load(std::memory_order_relaxed);
+    if (id == 0) {
+        static std::atomic<std::uint64_t> lastLookMs{0};
+        if (!LookDue(lastLookMs, GetTickCount64(), kWindowLookEveryMs)) return false;
+        WindowSearch s{GetCurrentProcessId()};
+        EnumWindows(&PickLargestWindow, reinterpret_cast<LPARAM>(&s));
+        if (!s.best) return false;
+        DWORD expected = 0;
+        g_gameWindow.store(s.best);
+        if (g_gameThread.compare_exchange_strong(expected, GetWindowThreadProcessId(s.best, nullptr)))
+            log::Line("view: thread %lu owns the game window and runs the frame; other threads get its pose",
+                      g_gameThread.load());
+        id = g_gameThread.load(std::memory_order_relaxed);
+    }
+    return GetCurrentThreadId() == id;
+}
+
+// A render call on a thread other than the game thread gets the last view and
+// pose of a player the game thread has drawn; before that there is none to give it.
+void ApplyLast(int player, cu::FVector& location, cu::FRotator& rotation, std::uintptr_t viewInfo) {
+    bool firstPerson = false;
+    if (g_firstPerson) {
+        if (const FirstPersonCamera::View v = g_firstPerson->Last(player); v.drawn || v.flying) {
+            g_firstPerson->DrawFrom(v, location, rotation, viewInfo);
+            firstPerson = v.settled;
+        }
+    }
+    const auto& applier = g_appliers[static_cast<std::size_t>(player)];
+    if (!applier) return;
+    DrawnFovOnto(player, viewInfo);
+    if (!ViewTakesPose(firstPerson)) return;
+    if (g_carries && TrackingEnabled()) TakeOff(rotation, LastCarried(player));
+    Vec3 eye = ue_frame::In(location);
+    Rot view = ue_frame::In(rotation);
+    applier->ApplyLast(eye, view);
+    location = ue_frame::Out(eye);
+    rotation = ue_frame::Out(view);
+}
+
+template <class R>
+void ApplyTo(std::uintptr_t controller, void* outLocation, void* outRotation, std::uintptr_t returnAddress) {
+    R* l = static_cast<R*>(outLocation);
+    R* r = static_cast<R*>(outRotation);
+    cu::FVector location{l[0], l[1], l[2]};
+    cu::FRotator rotation{r[0], r[1], r[2]};
+    const int player = g_scene->PlayerOf(controller);
+    if (player < 0) {
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true))
+            log::Line("view: a view is drawn for a local player that is no tracked player at this machine (%s); it "
+                      "keeps the game's own view and no head pose",
+                      g_scene->LocalPlayerName(controller).c_str());
+        return;
+    }
+    const auto viewInfo = reinterpret_cast<std::uintptr_t>(outLocation);
+    if (OnGameThread()) {
+#ifdef UHT_DEV_INPUT
+        dev_console::Tick(controller);
+#endif
+        cu::FRotator clean = rotation;
+        if (g_follow) DetourDrawBelow();
+        ApplyPose(controller, player, location, rotation, viewInfo);
+        if (g_carries && TrackingEnabled()) TakeOff(clean, LastCarried(player));
+        if (g_foreground) foreground::Drawn(returnAddress, viewInfo, clean, rotation);
+    } else {
+        ApplyLast(player, location, rotation, viewInfo);
+    }
+    l[0] = static_cast<R>(location.X), l[1] = static_cast<R>(location.Y), l[2] = static_cast<R>(location.Z);
+    r[0] = static_cast<R>(rotation.Pitch), r[1] = static_cast<R>(rotation.Yaw), r[2] = static_cast<R>(rotation.Roll);
+}
+
+// Gameplay's calls for the view point of a player drawn in first person get the
+// clean eye: the audio listener (APlayerController::GetAudioListenerPosition)
+// and the rest then hear and look from the head the game steers and aims by.
+// Only the render call takes the head pose.
+template <class R>
+void GiveEye(std::uintptr_t controller, std::uintptr_t returnAddress, void* outLocation, void* outRotation) {
+    if (!g_scene->TellsPlayersApart()) return;
+    const int player = g_scene->LocalPlayerOf(controller);
+    if (player < 0) return;
+    const FirstPersonCamera::View v = g_firstPerson->Last(player);
+    if (!v.drawn || v.flying) return;
+    R* l = static_cast<R*>(outLocation);
+    R* r = static_cast<R*>(outRotation);
+    l[0] = static_cast<R>(v.eye.X), l[1] = static_cast<R>(v.eye.Y), l[2] = static_cast<R>(v.eye.Z);
+    r[0] = static_cast<R>(v.facing.Pitch), r[1] = static_cast<R>(v.facing.Yaw), r[2] = static_cast<R>(v.facing.Roll);
+    static std::atomic<bool> logged{false};
+    if (!logged.exchange(true))
+        log::Line("first person: gameplay's calls for player %d's view point get the clean eye (%.0f %.0f %.0f), facing "
+                  "yaw %.1f; first from RVA 0x%llx",
+                  player + 1, v.eye.X, v.eye.Y, v.eye.Z, v.facing.Yaw,
+                  static_cast<unsigned long long>(returnAddress - g.code->Map().base));
+}
+
+template <std::size_t I>
+void __fastcall Detour(std::uintptr_t controller, void* outLocation, void* outRotation) {
+    const auto returnAddress = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    g_original[I](controller, outLocation, outRotation);
+    if (!IsRenderCaller(returnAddress)) {
+        if (g_firstPerson && DoubleReals()) GiveEye<double>(controller, returnAddress, outLocation, outRotation);
+        else if (g_firstPerson) GiveEye<float>(controller, returnAddress, outLocation, outRotation);
+        return;
+    }
+    if (!LooksLikeViewInfo(outLocation, outRotation)) return;
+    if (DoubleReals()) ApplyTo<double>(controller, outLocation, outRotation, returnAddress);
+    else ApplyTo<float>(controller, outLocation, outRotation, returnAddress);
+}
+
+template <std::size_t... I>
+constexpr std::array<void*, kMaxTargets> DetourTable(std::index_sequence<I...>) {
+    return {reinterpret_cast<void*>(&Detour<I>)...};
+}
+const std::array<void*, kMaxTargets> kDetours = DetourTable(std::make_index_sequence<kMaxTargets>{});
+
+// [head] view_carries: the game's own camera turn, as paths to its three axes.
+void UseViewCarries(const ue::Path& carries) {
+    const char* axes[3] = {"Pitch", "Yaw", "Roll"};
+    for (std::size_t i = 0; i < 3; ++i) {
+        g_carriesAxes[i] = ue::ParsePath(carries.text + "." + axes[i]);
+        RootAtWorld(g_carriesAxes[i]);
+    }
+    g_carries = true;
+    log::Line("view: the game's own camera adds %s to the view; it is taken off before the head pose goes on",
+              carries.text.c_str());
+}
+
+void LogProfile() {
+    log::Line("profile: %s%s%s; engine gates cursor %s, paused %s, view target %s; %zu game gates",
+              g.profile.source.c_str(), g.profile.name.empty() ? "" : ", ", g.profile.name.c_str(),
+              g.profile.cursorGate ? "on" : "off", g.profile.pausedGate ? "on" : "off",
+              g.profile.viewTargetGate ? "on" : "off", g.profile.gates.size());
+    for (const ue::Path& path : g.profile.cursorUnless)
+        log::Line("profile: the cursor gate stands aside while %s", path.text.c_str());
+    if (g.profile.playerActor)
+        log::Line("profile: where the controller has no pawn, the player is %s", g.profile.playerActor->text.c_str());
+    for (const profile::Gate& gate : g.profile.gates) {
+        std::string unless;
+        for (const ue::Path& path : gate.unless) unless += (unless.empty() ? ", unless " : " and ") + path.text;
+        for (const ue::Path& path : gate.unlessAny) unless += (unless.empty() ? ", unless " : " or ") + path.text;
+        log::Line("profile: gate %s holds the pose off as '%s'%s", gate.path.text.c_str(), gate.reason.c_str(), unless.c_str());
+    }
+}
+
+// g.aspectAxes off the enum; false, with `why`, when an entry is not found.
+bool ReadAspectAxes(const cu::Objects& objects, std::string& why) {
+    const char* entries[] = {"AspectRatio_MaintainYFOV", "AspectRatio_MaintainXFOV", "AspectRatio_MajorAxisFOV"};
+    for (std::size_t i = 0; i < g.aspectAxes.size(); ++i) {
+        const auto v = cu::EnumValue(objects, "/Script/Engine.EAspectRatioAxisConstraint", entries[i], why);
+        if (!v) return false;
+        g.aspectAxes[i] = *v;
+    }
+    return true;
+}
+
+// The fields that say what MinimalViewInfo.FOV measures, for GameFov.
+void FindFovFields(const ue::Discovery& discovery) {
+    if (const std::uintptr_t local = discovery.objects.FindPath("/Script/Engine.LocalPlayer"); !local || g_scene->PlayerField() < 0) {
+        log::Line("fov: LocalPlayer or PlayerController.Player is not reflected; GameFov is not drawn");
+    } else if (const auto c = g.refl->Find(local, "AspectRatioAxisConstraint"); !c || c->size != 1) {
+        log::Line("fov: LocalPlayer.AspectRatioAxisConstraint is not a reflected byte; GameFov is not drawn");
+    } else if (std::string why; !ReadAspectAxes(discovery.objects, why)) {
+        log::Line("fov: %s; GameFov is not drawn", why.c_str());
+    } else {
+        g.aspectConstraint = c->offset;
+        if (const std::uintptr_t info = discovery.objects.FindPath("/Script/Engine.MinimalViewInfo"); info) {
+            const auto ratio = g.refl->Find(info, "AspectRatio");
+            const auto at = g.refl->Find(info, "Location");
+            if (ratio && at && ratio->size == 4) g.aspectRatioAfterLocation = ratio->offset - at->offset;
+            const auto constrain = g.refl->Find(info, "bConstrainAspectRatio");
+            std::int32_t byte = 0;
+            std::uint8_t bit = 0;
+            if (constrain && at && g.aspectRatioAfterLocation && g.refl->BoolBit(*constrain, byte, bit)) {
+                g.constrainAfterLocation = byte - at->offset;
+                g.constrainBit = bit;
+            } else {
+                log::Line("fov: MinimalViewInfo.bConstrainAspectRatio or AspectRatio is not reflected; a view that constrains "
+                          "its aspect ratio is drawn on the player's axis");
+            }
+        }
+        std::string name;
+        for (const char letter : std::string_view(kMaintainYFovSwitch)) name += {letter, '\0'};
+        g.fovAtViewAspect = DoubleReals() ||
+                            !cameraunlock::memory::FindBytes(*discovery.objects.mem, g.code->Map().readonly, name).empty();
+        if (g.fovAtViewAspect && !g.aspectRatioAfterLocation)
+            log::Line("fov: MinimalViewInfo.AspectRatio is not reflected; a MaintainYFOV view's FOV is taken as vertical");
+        log::Line("fov: GameFov is drawn on MinimalViewInfo.FOV, on the axis LocalPlayer.AspectRatioAxisConstraint (+0x%x) names",
+                  static_cast<unsigned>(c->offset));
+    }
+}
+
+// A [reticle] the build cannot run holds the head pose at the clean view (aim_hold.h).
+template <class Make>
+void TryCrosshair(Make make) {
+    try {
+        make();
+        hold::Installed("crosshair");
+    } catch (const std::exception& e) {
+        hold::Missing("crosshair", e.what());
+    }
+}
+
+void StartCrosshair(const ue::Discovery& discovery, const cameraunlock::memory::LoadedModule& code) {
+    if (g.profile.reticle && !g.profile.reticle->screenClass.empty()) {
+        TryCrosshair([&] {
+            WaitForDefaults(discovery, {"/Script/UMG.Default__WidgetLayoutLibrary"});
+            g_screen.emplace(discovery, *g.refl, code, *g.profile.reticle);
+        });
+    } else if (g.profile.reticle && !g.profile.reticle->hud.empty()) {
+        TryCrosshair([&] { g_hudTexture.emplace(discovery, *g.refl, code, *g.profile.reticle); });
+    } else if (g.profile.reticle && !g.profile.reticle->im2dTextures.empty()) {
+        TryCrosshair([&] {
+            WaitForDefaults(discovery, {"/Script/UMG.Default__WidgetLayoutLibrary"});
+            g_im2d.emplace(discovery, *g.refl, code, *g.profile.reticle);
+        });
+    } else if (g.profile.reticle && !g.profile.reticle->movies.empty()) {
+        TryCrosshair([&] {
+            WaitForDefaults(discovery, {"/Script/UMG.Default__WidgetLayoutLibrary"});
+            g_movie.emplace(discovery, *g.refl, *g.profile.reticle);
+        });
+    } else if (g.profile.reticle) {
+        TryCrosshair([&] {
+            WaitForDefaults(discovery, {"/Script/UMG.Default__WidgetLayoutLibrary", "/Script/UMG.Default__SlateBlueprintLibrary"});
+            const profile::Reticle& r = *g.profile.reticle;
+            g_reticle.emplace(*g.refl, discovery.processEvent, cu::CrosshairWidgets{r.holder, r.property, r.widgets, r.names, r.within});
+            log::Line("reticle: aim traced up to %.0f m out", r.distanceCm / 100.0);
+        });
+    } else if (g.profile.crosshair.rfind("backend:", 0) == 0) {
+        // [game] crosshair names the code that puts the game's own crosshair on
+        // the shot with no [reticle] (the game projecting it through the view
+        // point this backend gives the head pose, or a steering module).
+        log::Line("crosshair: %s", g.profile.crosshair.c_str());
+        feature::On("crosshair");
+    } else {
+        feature::Off("crosshair", profile::OffReason(g.profile, "crosshair", "no profile names the game's crosshair, so Headstart leaves it where the game draws it"));
+    }
+}
+
+void StartZoom() {
+    if (g.profile.zoom.enabled) feature::On("zoom");
+    else feature::Off("zoom", "the profile turns zoom compensation off");
+    if (!g.profile.zoom.enabled) log::Line("zoom: the profile turns zoom compensation off");
+    else if (g.profile.zoom.base) log::Line("zoom: compensated against the game's FOV setting, %s", g.profile.zoom.base->text.c_str());
+    else log::Line("zoom: compensated against the FOV the view is drawn at longest");
+}
+
+// A weapon drawn through its own narrower projection (Gearbox's
+// MinimalViewInfo.ForegroundFOV, Tiny Tina's Wonderlands) is turned so its
+// sights stay on the clean aim with the head turned. Not with a
+// first-person view of the game's own, which draws no weapon of its own.
+void StartForeground(const ue::Discovery& discovery, const cameraunlock::memory::LoadedModule& code) {
+    if (const std::uintptr_t info = discovery.objects.FindPath("/Script/Engine.MinimalViewInfo"); !info) {
+        log::Line("foreground: MinimalViewInfo is not loaded; a weapon drawn through its own projection is not turned");
+    } else if (const auto foregroundFov = g.refl->Find(info, "ForegroundFOV"); !foregroundFov) {
+        log::Line("foreground: this build's MinimalViewInfo has no ForegroundFOV, so no foreground turn is made");
+    } else if (foregroundFov->type != "FloatProperty") {
+        log::Line("foreground: MinimalViewInfo.ForegroundFOV is a %s, not a FloatProperty; the weapon's projection is left alone",
+                  foregroundFov->type.c_str());
+    } else if (g.profile.firstPerson) {
+        log::Line("foreground: the profile draws its own first-person view; the weapon's projection is left alone");
+    } else {
+        foreground::Start(code, discovery.renderFunctions, g.fovAfterLocation, foregroundFov->offset - discovery.viewInfo.location,
+                          discovery.layout.realSize);
+        g_foreground = true;
+        log::Line("foreground: the weapon is drawn at MinimalViewInfo.ForegroundFOV (+0x%llx); its projection is looked for "
+                  "from the render call",
+                  static_cast<unsigned long long>(foregroundFov->offset));
+    }
+}
+
+void StartAds(const ue::Discovery& discovery) {
+    if (!g.profile.ads) {
+        feature::Off("ads", profile::OffReason(g.profile, "ads", "no profile says when the sights are up"));
+        return;
+    }
+    std::string any;
+    for (const ue::Path& path : g.profile.ads->aiming) any += (any.empty() ? "" : " or ") + path.text;
+    log::Line("ads: sights are up while %s; what that does is the player's aim mode", any.c_str());
+    if (g.profile.adsForwardStopM > 0)
+        log::Line("ads: a lean in stops %.2f m forward with the sights up", g.profile.adsForwardStopM);
+    feature::On("ads");
+    // The marker is an extra on top of the aim modes, like collision.
+    try {
+        g_marker.emplace(discovery, *g.refl);
+    } catch (const std::exception& e) {
+        log::Line("aim marker: free look with a marker draws no mark: %s", e.what());
+    }
+}
+
+void StartFollows(const ue::Discovery& discovery, const Config& config) {
+    if (g.profile.follows.empty()) {
+        feature::Off("light-follow", profile::OffReason(g.profile, "light-follow", "no profile names a light that turns with the head"));
+        return;
+    }
+    g_follow.emplace(discovery, *g.refl);
+    bool light = false;
+    for (const profile::Follow& f : g.profile.follows) {
+        if (f.light)
+            log::Line("follow: %s turns with the head, by %.2f of its turn", f.component.text.c_str(), config.light.multiplier);
+        else
+            log::Line("follow: %s is worn on the face and turns exactly with the view", f.component.text.c_str());
+        light = light || f.light;
+    }
+    if (light)
+        feature::On("light-follow");
+    else
+        feature::Off("light-follow", profile::OffReason(g.profile, "light-follow",
+                                                        "the profile names only things worn on the face, no light"));
+}
+
+void StartWeapon(const ue::Discovery& discovery) {
+    const std::string& part = g.profile.weapon->parts.front().text;
+    try {
+        WaitForDefaults(discovery, {"/Script/Engine.Default__KismetStringLibrary"});
+        g_weapon.emplace(discovery, *g.refl, AnimatorWith(discovery, g.profile.weapon->viewBone), *g.profile.weapon);
+        log::Line("weapon: %s drawn through %s, to be turned with the head so the aim lands under the crosshair",
+                  part.c_str(),
+                  g.profile.weapon->fov ? g.profile.weapon->fov->text.c_str()
+                                        : ("its material's FOV parameter " + g.profile.weapon->fovParameter).c_str());
+    } catch (const std::exception& e) {
+        hold::Missing("weapon-view", part + " cannot be turned with the head: " + e.what());
+    }
+}
+
+void StartWeaponViewFov(const ue::Discovery& discovery) {
+    const profile::WeaponViewFov& w = *g.profile.weaponViewFov;
+    hold::Require("weapon-view");
+    try {
+        WaitForDefaults(discovery, {"/Script/Engine.Default__KismetStringLibrary", "/Script/Engine.Default__KismetMaterialLibrary"});
+        g_weaponViewFov.emplace(discovery, *g.refl, w.parameter);
+        log::Line("weapon: %s's %s is to be given the drawn view's FOV with the head pose, so the weapon is drawn as the world is",
+                  w.collection.text.c_str(), w.parameter.c_str());
+    } catch (const std::exception& e) {
+        hold::Missing("weapon-view", std::string("the held weapon slides by another amount than the world: ") + e.what());
+    }
+}
+
+void StartEyeFollowers(const ue::Discovery& discovery) {
+    g_eyeFollowers.emplace(discovery, *g.refl);
+    g_eyeUnread.assign(g.profile.eyeParameters.size(), std::string());
+    for (const profile::EyeParameter& e : g.profile.eyeParameters)
+        log::Line("eye: %s's vector parameter %s is given the drawn eye", e.material.text.c_str(), e.parameter.c_str());
+    for (const profile::EyeAnchor& e : g.profile.eyeAnchors)
+        log::Line("eye: %s is moved with the lean, kept in front of the drawn eye", e.component.text.c_str());
+}
+
+void StartHead(const ue::Discovery& discovery) {
+    if (!g.profile.head) {
+        feature::Off("head", profile::OffReason(g.profile, "head", "no profile names the character's head bones"));
+        return;
+    }
+    // The head turn is an extra on top of tracking, like collision.
+    try {
+        g.actorRotation = cu::ScriptFunction(*g.refl, discovery.processEvent, "/Script/Engine.Actor:K2_GetActorRotation");
+        g.actorRotation.Param("ReturnValue", discovery.layout.realSize * 3);
+        g_head.emplace(AnimatorWith(discovery, g.profile.head->bone), *g.profile.head);
+        feature::On("head");
+    } catch (const std::exception& e) {
+        log::Line("head: the character's head is the game's: %s", e.what());
+        feature::Off("head", e.what());
+    }
+}
+
+void StartFirstPerson(const ue::Discovery& discovery, const cameraunlock::memory::LoadedModule& code) {
+    if (!g.profile.firstPerson) {
+        if (const auto absent = g.profile.absent.find("first-person"); absent != g.profile.absent.end())
+            feature::Off("first-person", absent->second);
+        return;
+    }
+    // First person is an extra on top of tracking, like the head turn.
+    try {
+        g_firstPerson.emplace(*g_scene, *g_gates, discovery, *g.refl, code, *g.profile.firstPerson, g.fovAfterLocation,
+                              g_gameWindow);
+        if (g_head && !g.profile.head->leanFrom.empty()) g_firstPerson->LeanHeadWith(*g_head);
+        // The GTA Trilogy's steering turns the actor itself.
+        if (g.profile.firstPerson->turnBodyYaw && g.profile.modules.empty()) {
+            g_bodyTurner.emplace(AnimatorWith(discovery, g.profile.firstPerson->bone), discovery, *g.refl);
+            g_firstPerson->TurnBodyWith(*g_bodyTurner);
+        }
+        feature::On("first-person");
+    } catch (const std::exception& e) {
+        g_firstPerson.reset();
+        log::Line("first person: off, the view is the game's: %s", e.what());
+        feature::Off("first-person", e.what());
+    }
+}
+
+// A [[module]] that steers the game by the first-person view. A first-person
+// view the game does not steer or aim by is worse than the game's own camera,
+// so the one does not come up without the other.
+template <class InstallModule>
+void StartSteering(const char* game, Steering steering, InstallModule install) {
+    if (!g_firstPerson) {
+        log::Line("steering: off, since first person is");
+        return;
+    }
+    try {
+        install();
+        g_firstPerson->SteerWith(steering);
+    } catch (const std::exception& e) {
+        g_firstPerson.reset();
+        log::Line("first person: off, the view is the game's: %s's steering: %s", game, e.what());
+        feature::Off("first-person", std::string(game) + "'s steering: " + e.what());
+    }
+}
+
+bool HasModule(const char* name) {
+    return std::find(g.profile.modules.begin(), g.profile.modules.end(), name) != g.profile.modules.end();
+}
+
+void StartSteeringModules(const ue::Discovery& discovery, const cameraunlock::memory::LoadedModule& code) {
+    if (HasModule(ascent::kModuleName))
+        StartSteering("The Ascent", Steering::Ascent, [&] {
+            skeleton::Animator& animator = AnimatorWith(discovery, g.profile.firstPerson->bone);
+            WaitForDefaults(discovery, {"/Script/UMG.Default__WidgetLayoutLibrary", "/Script/Engine.Default__KismetStringLibrary"});
+            ascent::Install(discovery, *g.refl, code, animator);
+        });
+    if (HasModule(weird_west::kModuleName))
+        StartSteering("Weird West", Steering::WeirdWest, [&] { weird_west::Install(discovery, *g.refl, code); });
+    if (HasModule(gta_trilogy::kModuleName))
+        StartSteering("the GTA Trilogy", Steering::GtaTrilogy,
+                      [&] {
+                          const profile::FirstPerson& first = *g.profile.firstPerson;
+                          gta_trilogy::Install(discovery, *g.refl, code, first.followCamera == profile::FirstPerson::FollowCamera::Turning,
+                                               first.turnBodyYaw);
+                      });
+}
+
+void StartLeanCollision(const ue::Discovery& discovery) {
+    if (!g.profile.collision.enabled) {
+        log::Line("lean: the profile turns collision off, so a lean can go through walls");
+        feature::Off("lean-collision", "the profile turns it off, so a lean can go through walls");
+        return;
+    }
+    // Collision is an extra on top of tracking; a build it cannot run on
+    // still tracks, and the log says the lean is unguarded and why.
+    try {
+        g_lean.emplace(discovery, *g.refl, g.profile.collision);
+        feature::On("lean-collision");
+    } catch (const std::exception& e) {
+        log::Line("lean: collision is off, a lean can go through walls: %s", e.what());
+        feature::Off("lean-collision", e.what());
+    }
+}
+
+// MinHook puts a hook's relay within 1 GB of the target, and Hogwarts Legacy has every 64 KB granule within
+// 2 GB of its image taken by its own 16 MB blocks about 35 s after start, before its window is up and
+// Headstart attaches. GetPlayerViewPoint is virtual, so the controllers' vtable
+// entries are pointed at the detour instead, which needs no memory near the image.
+struct VtableEntry {
+    std::uintptr_t entry = 0;
+    void* was = nullptr;
+};
+
+// Each entry is added to `written` before it is written, so a failure part way leaves the caller the ones to put back.
+void PointVtablesAt(const cameraunlock::memory::LoadedModule& code, const ue::Discovery& discovery, std::uintptr_t target, std::size_t i,
+                    std::vector<VtableEntry>& written) {
+    const std::uintptr_t playerController = discovery.objects.FindPath("/Script/Engine.PlayerController");
+    const auto entries = playerController
+                             ? ue::GetPlayerViewPointEntries(*g.refl, playerController, discovery.viewPointSlot, target)
+                             : std::unordered_set<std::uintptr_t>{};
+    if (entries.empty())
+        throw std::runtime_error("no detour on GetPlayerViewPoint: MinHook found no memory near it and no controller's "
+                                 "vtable holds it");
+    g_original[i] = reinterpret_cast<ViewPointFn>(target);
+    for (const std::uintptr_t entry : entries) {
+        // Listed first: a write that throws after the swap is still put back.
+        written.push_back({entry, reinterpret_cast<void*>(target)});
+        hooks::SwapSlot(reinterpret_cast<void**>(entry), kDetours[i], "GetPlayerViewPoint");
+    }
+    log::Line("view: GetPlayerViewPoint at RVA 0x%llx detoured through %zu vtable entries (no memory near it for MinHook)",
+              static_cast<unsigned long long>(target - code.Map().base), entries.size());
+}
+
+ViewPointWatch g_viewPoints{kMaxTargets};
+// The implementations detoured through vtable entries, whose new controllers' entries still hold them.
+std::vector<std::pair<std::uintptr_t, std::size_t>> g_byVtable;
+
+void DetourViewPoints(const ue::Discovery& discovery, const cameraunlock::memory::LoadedModule& code,
+                      const std::vector<ViewPointWatch::Target>& fresh) {
+    std::lock_guard<std::mutex> hold(RuntimeHooks());
+    auto& hm = hooks::HookManager::Instance();
+    cameraunlock::hooks::InitializeHooksOrThrow();
+    const std::uintptr_t base = code.Map().base;
+    // Every detour is made before any goes in, and a failure takes out the ones that went in:
+    // a view detoured on some of a build's controllers would be tracked with no hotkeys.
+    struct Target {
+        std::uintptr_t address = 0;
+        std::size_t index = 0;
+        bool byVtable = false;
+    };
+    std::vector<Target> targets;
+    for (const ViewPointWatch::Target& t : fresh) {
+        const std::uintptr_t target = t.address;
+        const std::size_t i = *t.detour;
+        const auto created = hm.CreateHook(reinterpret_cast<void*>(target), kDetours[i], reinterpret_cast<void**>(&g_original[i]));
+        if (created != hooks::HookStatus::Ok && created != hooks::HookStatus::ErrorMemoryAlloc) {
+            for (const Target& made : targets)
+                if (!made.byVtable) hm.RemoveHook(reinterpret_cast<void*>(made.address));
+            throw std::runtime_error(std::string("no detour on GetPlayerViewPoint: ") + hooks::HookStatusToString(created));
+        }
+        targets.push_back({target, i, created == hooks::HookStatus::ErrorMemoryAlloc});
+    }
+    std::vector<void*> enabled;
+    std::vector<VtableEntry> written;
+    try {
+        for (const Target& t : targets) {
+            if (t.byVtable) {
+                PointVtablesAt(code, discovery, t.address, t.index, written);
+                continue;
+            }
+            if (const auto s = hm.EnableHook(reinterpret_cast<void*>(t.address)); s != hooks::HookStatus::Ok)
+                throw std::runtime_error(std::string("detour on GetPlayerViewPoint not enabled: ") + hooks::HookStatusToString(s));
+            enabled.push_back(reinterpret_cast<void*>(t.address));
+            log::Line("view: detoured GetPlayerViewPoint at RVA 0x%llx", static_cast<unsigned long long>(t.address - base));
+        }
+    } catch (...) {
+        // Disabled and left made: a thread may be inside a detour that went in, on its way to the trampoline.
+        std::size_t disabled = 0;
+        for (void* t : enabled)
+            if (hm.DisableHook(t) == hooks::HookStatus::Ok) ++disabled;
+        std::size_t putBack = 0;
+        for (const VtableEntry& e : written) {
+            try {
+                hooks::SwapSlot(reinterpret_cast<void**>(e.entry), e.was, "GetPlayerViewPoint");
+                ++putBack;
+            } catch (const std::exception& again) {
+                log::Line("view: %s", again.what());
+            }
+        }
+        log::Line("view: %zu of the %zu GetPlayerViewPoint detours that went in were disabled, and %zu of %zu vtable entries put back",
+                  disabled, enabled.size(), putBack, written.size());
+        throw;
+    }
+    for (const Target& t : targets)
+        if (t.byVtable) g_byVtable.emplace_back(t.address, t.index);
+}
+
+void PointNewVtables(std::uintptr_t playerController) {
+    for (const auto& [target, i] : g_byVtable) {
+        const auto entries = ue::GetPlayerViewPointEntries(*g.refl, playerController, g.d->viewPointSlot, target);
+        for (const std::uintptr_t entry : entries) hooks::SwapSlot(reinterpret_cast<void**>(entry), kDetours[i], "GetPlayerViewPoint");
+        if (!entries.empty())
+            log::Line("view: GetPlayerViewPoint at RVA 0x%llx detoured through %zu more vtable entries, of controllers "
+                      "made after attach",
+                      static_cast<unsigned long long>(target - g.code->Map().base), entries.size());
+    }
+}
+
+constexpr auto kViewPointsLookEvery = std::chrono::seconds(2);
+
+void LookForViewPoints(std::uintptr_t playerController) {
+    const std::uintptr_t base = g.code->Map().base;
+    std::vector<ViewPointWatch::Target> fresh;
+    for (const ViewPointWatch::Target& t : g_viewPoints.Take(
+             ue::GetPlayerViewPointDefaults(*g.refl, g.code->Map(), playerController, g.d->viewPointSlot))) {
+        if (t.detour) {
+            log::Line("view: a controller class made after attach brings GetPlayerViewPoint at RVA 0x%llx",
+                      static_cast<unsigned long long>(t.address - base));
+            fresh.push_back(t);
+        } else {
+            log::Line("view: a controller class made after attach brings GetPlayerViewPoint at RVA 0x%llx, past the %zu "
+                      "implementations the hook has detours for, so a view drawn through it has no head pose",
+                      static_cast<unsigned long long>(t.address - base), kMaxTargets);
+        }
+    }
+    if (!fresh.empty()) DetourViewPoints(*g.d, *g.code, fresh);
+    PointNewVtables(playerController);
+}
+
+// A game's own PlayerController class can have no class default yet when the
+// backend attaches, and its view is then drawn through an implementation
+// nothing detoured, for the whole session.
+void WatchViewPoints() {
+    try {
+        const std::uintptr_t playerController = g.d->objects.FindPath("/Script/Engine.PlayerController");
+        if (!playerController) throw std::runtime_error("/Script/Engine.PlayerController is not in the object array");
+        const auto started = std::chrono::steady_clock::now();
+        LookForViewPoints(playerController);
+        log::Line("view: the controller class defaults are looked over every %lld s for GetPlayerViewPoint implementations made after "
+                  "attach; a look takes %lld ms",
+                  static_cast<long long>(kViewPointsLookEvery.count()),
+                  static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - started).count()));
+        for (;;) {
+            std::this_thread::sleep_for(kViewPointsLookEvery);
+            LookForViewPoints(playerController);
+        }
+    } catch (const std::exception& e) {
+        log::Line("view: no longer looking for GetPlayerViewPoint implementations made after attach, so a view drawn "
+                  "through one has no head pose: %s",
+                  e.what());
+    }
+}
+
+}  // namespace
+
+#ifdef UHT_DEV_INPUT
+namespace {
+std::wstring g_devDir;
+}
+void DevConsoleFrom(const std::wstring& dir) { g_devDir = dir; }
+#endif
+
+void ToggleFirstPerson() {
+    if (!g_firstPerson) {
+        log::Line("hotkey: first person is not running in this game");
+        return;
+    }
+    g_firstPerson->Toggle();
+}
+
+void Install(const ue::Discovery& discovery, const cameraunlock::memory::LoadedModule& code, Trackers& trackers, const Config& config,
+             profile::Profile profile) {
+    g.d = &discovery;
+    g.code = &code;
+    g.trackers = &trackers;
+    g.refl = std::make_unique<cu::Reflection>(discovery.objects, discovery.layout);
+    const std::uintptr_t actorClass = discovery.objects.FindPath("/Script/Engine.Actor");
+    if (!actorClass) throw std::runtime_error("/Script/Engine.Actor is not loaded");
+    process_event::SetByVtables(
+        {[&code, &discovery] { return ue::ObjectVtableEntries(*g.refl, code.Map(), discovery.processEvent); },
+         [&discovery, actorClass](std::uintptr_t function) {
+             return g.refl->IsA(discovery.objects.Outer(function), actorClass);
+         }});
+    g_scene.emplace(discovery, *g.refl, FindControllerFields(*g.refl));
+    const auto defaults = discovery.objects.FindPaths({"/Script/Engine.Default__GameplayStatics",
+                                                       "/Script/Engine.Default__KismetSystemLibrary",
+                                                       "/Script/Engine.KismetSystemLibrary:GetFrameCount"});
+    g_gates.emplace(*g_scene, discovery, *g.refl, defaults[0]);
+    if (!defaults[0] || !defaults[1]) throw std::runtime_error("the GameplayStatics or KismetSystemLibrary default object is not loaded");
+    if (defaults[2]) {
+        g.getFrameCount = cu::ScriptFunction(*g.refl, discovery.processEvent, "/Script/Engine.KismetSystemLibrary:GetFrameCount");
+        g.frameCountSize = static_cast<std::size_t>(g.getFrameCount.Param("ReturnValue").size);
+        if (g.frameCountSize != 4 && g.frameCountSize != 8)
+            throw std::runtime_error("KismetSystemLibrary:GetFrameCount returns " + std::to_string(g.frameCountSize) +
+                                     " bytes, not an int32 or an int64");
+        g.kismetSystem = defaults[1];
+    }
+    g.rotationAfterLocation = discovery.viewInfo.rotation - discovery.viewInfo.location;
+    g.fovAfterLocation = discovery.viewInfo.fov - discovery.viewInfo.location;
+    RootPathsAtWorld(profile);
+    if (profile.head && profile.head->viewCarries) UseViewCarries(*profile.head->viewCarries);
+    g.profile = std::move(profile);
+    g_scene->Use(g.profile);
+    g_gates->Use(g.profile);
+    LogProfile();
+    ApplierOf(0);
+    FindFovFields(discovery);
+    if (!g_scene->TellsPlayersApart())
+        log::Line("players: PlayerController.Player, GameInstance.LocalPlayers or World.OwningGameInstance is not "
+                  "reflected, so every view is player one's");
+    else
+        log::Line("players: up to %d local players, player n on UdpPort + n - 1 (from UDP port %d)",
+                  Trackers::kMaxPlayers, config.udp_port);
+    StartCrosshair(discovery, code);
+    StartZoom();
+    StartForeground(discovery, code);
+    if (!g.profile.position.horizon) log::Line("position: the lean follows the full view, not the horizon");
+    StartAds(discovery);
+    StartFollows(discovery, config);
+    if (g.profile.weapon) StartWeapon(discovery);
+    if (g.profile.weaponViewFov) StartWeaponViewFov(discovery);
+    if (!g.profile.eyeParameters.empty() || !g.profile.eyeAnchors.empty()) StartEyeFollowers(discovery);
+    if (g.profile.head && g.profile.head->online)
+        g_online.emplace(*g.refl, g_scene->Paths(), ProcessEventOf(discovery), *g.profile.head);
+    StartHead(discovery);
+    StartFirstPerson(discovery, code);
+    for (const profile::HideWhileTurned& h : g.profile.hideWhileTurned) {
+        try {
+            g_hideWhileTurned.emplace_back(discovery, *g.refl, h);
+        } catch (const std::exception& e) {
+            log::Line("hide while turned: %s stays drawn: %s", h.mesh.text.c_str(), e.what());
+        }
+    }
+    StartSteeringModules(discovery, code);
+    StartLeanCollision(discovery);
+    SetTrackingEnabled(config.enable_on_startup);
+    SetWorldSpaceYaw(config.world_space_yaw);
+    if (g.profile.worldSpaceYaw) {
+        PinWorldSpaceYaw(*g.profile.worldSpaceYaw);
+        log::Line("view: yaw mode %s, pinned by the profile", *g.profile.worldSpaceYaw ? "world" : "camera");
+    }
+
+    const ControllerFields& fields = g_scene->Fields();
+    log::Line("view: gates at Pawn 0x%x, PlayerCameraManager 0x%x, ViewTarget.Target 0x%x, bShowMouseCursor 0x%x mask 0x%02x",
+              fields.pawn, fields.cameraManager, fields.viewTarget, fields.cursorByte, fields.cursorMask);
+    if (g.kismetSystem)
+        log::Line("view: a frame's repeat render calls are known by GetFrameCount (%zu bytes)", g.frameCountSize);
+    else
+        log::Line("view: this build has no GetFrameCount; a render call with the same clean view within %.1f ms is a repeat",
+                  kSameFrameMs);
+#ifdef UHT_DEV_INPUT
+    dev_console::Start(discovery, *g.refl, *g_scene, g_devDir);
+    log::Line("dev console: CameraUnlockConsole.txt and CameraUnlockWatch.txt are read from beside the backend");
+#endif
+    const std::vector<ViewPointWatch::Target> found = g_viewPoints.Take(discovery.viewPointTargets);
+    if (std::any_of(found.begin(), found.end(), [](const ViewPointWatch::Target& t) { return !t.detour; }))
+        throw std::runtime_error(std::to_string(found.size()) + " GetPlayerViewPoint implementations, more than the " +
+                                 std::to_string(kMaxTargets) + " the hook has detours for");
+    DetourViewPoints(discovery, code, found);
+    std::thread(WatchViewPoints).detach();
+}
+
+}  // namespace uht::view

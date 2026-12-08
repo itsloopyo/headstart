@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// The view hook's arithmetic that reads nothing from the engine: what
+// MinimalViewInfo.FOV measures, the turn to the side, the first-person
+// camera's flight a frame at a time, and which local player a view is for.
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "check.h"
+#include "first_person_hide.h"
+#include "first_person_hold.h"
+#include "view_flight.h"
+#include "view_fov.h"
+#include "view_scene.h"
+#include "weapon_view_fov.h"
+
+using namespace uht;
+using namespace uht::view;
+using cameraunlock::camera::FovAxis;
+using uht::test::Near;
+
+namespace {
+
+void TestMeasuredFov() {
+    const auto is = [](const std::optional<FovMeasure>& m, FovAxis axis, double aspect) {
+        return m && m->axis == axis && Near(m->aspect, aspect);
+    };
+    const float none = 0.0f;
+    const double wide = 1920.0 / 1080.0;
+
+    CHECK(!MeasuredFov(3, false, none, 1920, 1080, false));
+    CHECK(!MeasuredFov(255, true, 2.35f, 1920, 1080, true));
+
+    // A constrained view is horizontal at its own aspect ratio, whatever the player's constraint.
+    CHECK(is(MeasuredFov(kMaintainYFov, true, 2.35f, 1920, 1080, false), FovAxis::Horizontal, 2.35f));
+    CHECK(is(MeasuredFov(kMaintainXFov, true, 1.25f, 1920, 1080, true), FovAxis::Horizontal, 1.25f));
+    CHECK(!MeasuredFov(kMaintainXFov, true, none, 1920, 1080, false));
+    CHECK(!MeasuredFov(kMaintainXFov, true, -1.0f, 1920, 1080, false));
+    CHECK(!MeasuredFov(kMaintainXFov, true, std::numeric_limits<float>::quiet_NaN(), 1920, 1080, false));
+    CHECK(!MeasuredFov(kMaintainXFov, true, std::numeric_limits<float>::infinity(), 1920, 1080, false));
+
+    CHECK(is(MeasuredFov(kMaintainXFov, false, none, 1920, 1080, false), FovAxis::Horizontal, wide));
+    CHECK(is(MeasuredFov(kMaintainXFov, false, 1.5f, 1080, 1920, true), FovAxis::Horizontal, 1080.0 / 1920.0));
+
+    CHECK(is(MeasuredFov(kMajorAxisFov, false, none, 1920, 1080, false), FovAxis::Horizontal, wide));
+    CHECK(is(MeasuredFov(kMajorAxisFov, false, none, 1080, 1920, false), FovAxis::Vertical, 1.0));
+    CHECK(is(MeasuredFov(kMajorAxisFov, false, none, 1000, 1000, false), FovAxis::Vertical, 1.0));
+    CHECK(is(MeasuredFov(kMajorAxisFov, false, 1.5f, 1080, 1920, true), FovAxis::Horizontal, 1.5));
+
+    // MaintainYFOV: vertical on a build without the switch whatever the view's aspect ratio,
+    // horizontal at it on one with it where the ratio is set.
+    CHECK(is(MeasuredFov(kMaintainYFov, false, none, 1920, 1080, false), FovAxis::Vertical, 1.0));
+    CHECK(is(MeasuredFov(kMaintainYFov, false, 1.5f, 1920, 1080, false), FovAxis::Vertical, 1.0));
+    CHECK(is(MeasuredFov(kMaintainYFov, false, 1.5f, 1920, 1080, true), FovAxis::Horizontal, 1.5));
+    CHECK(is(MeasuredFov(kMaintainYFov, false, none, 1920, 1080, true), FovAxis::Vertical, 1.0));
+    CHECK(is(MeasuredFov(kMaintainYFov, false, std::numeric_limits<float>::infinity(), 1920, 1080, true), FovAxis::Vertical, 1.0));
+}
+
+void TestViewShapeLine() {
+    const std::string fullscreen16x9 = ViewShapeLine(kMaintainYFov, false, 0.0f, 1920, 1080, 5120, 1440);
+    CHECK(fullscreen16x9 ==
+          "the game window is 1920x1080 (1.78:1) on a 5120x1440 screen (3.56:1); the local player keeps the vertical FOV "
+          "(MaintainYFOV), so a wider window shows more at the sides; the view holds no aspect ratio of its own");
+    const std::string barred = ViewShapeLine(kMaintainXFov, true, 1.7777f, 5120, 1440, 0, 0);
+    CHECK(barred ==
+          "the game window is 5120x1440 (3.56:1); the local player keeps the horizontal FOV (MaintainXFOV), so a wider "
+          "window shows less above and below; the view holds its own aspect ratio, 1.78:1, and the engine bars the window to it");
+    CHECK(ViewShapeLine(kMajorAxisFov, false, 0.0f, 100, 100, 100, 100).find("(MajorAxisFOV)") != std::string::npos);
+    CHECK(ViewShapeLine(255, false, 0.0f, 100, 100, 100, 100).find("not one this backend knows") != std::string::npos);
+    CHECK(ViewShapeLine(kMaintainYFov, false, 0.0f, 0, 0, 0, 0).find("0x0 (0.00:1);") != std::string::npos);
+    CHECK(ViewShapeLine(kMaintainYFov, true, std::numeric_limits<float>::quiet_NaN(), 100, 100, 0, 0)
+              .find("its AspectRatio does not read as one") != std::string::npos);
+    CHECK(ViewShapeLine(kMaintainYFov, true, 0.0f, 100, 100, 0, 0).find("does not read as one") != std::string::npos);
+}
+
+void TestHorizontalTan() {
+    const auto tanAt = [](double deg, std::uint8_t constraint, bool constrained, float viewAspect, long w, long h, bool atViewAspect) {
+        return HorizontalTan(deg, MeasuredFov(constraint, constrained, viewAspect, w, h, atViewAspect));
+    };
+    const auto half = [](double deg) { return std::tan(deg / 2 * 3.14159265358979323846 / 180.0); };
+    CHECK(Near(tanAt(90.0, kMaintainXFov, false, 0, 1920, 1080, false), 1.0));
+    CHECK(Near(tanAt(90.0, kMajorAxisFov, false, 0, 5120, 1440, false), 1.0));
+    CHECK(Near(tanAt(60.0, kMaintainYFov, false, 0, 1920, 1080, false), half(60.0) * 1920.0 / 1080.0));
+    CHECK(tanAt(60.0, kMaintainYFov, false, 0, 0, 0, false) == 0.0);
+    CHECK(tanAt(60.0, kMaintainYFov, false, 0, 1920, 0, false) == 0.0);
+    CHECK(HorizontalTan(60.0, std::nullopt) == 0.0);
+
+    // A view barred to its own shape is no wider on a wider window.
+    CHECK(Near(tanAt(85.0, kMaintainYFov, true, 2.0f, 5120, 1440, true), half(85.0)));
+    // Horizontal at the view's own shape (Ghostrunner 2): the FOV itself on a window of that
+    // shape, wider on a wider one.
+    CHECK(Near(tanAt(85.0, kMaintainYFov, false, 2.0f, 2000, 1000, true), half(85.0)));
+    CHECK(Near(tanAt(85.0, kMaintainYFov, false, 2.0f, 4000, 1000, true), 2 * half(85.0)));
+    CHECK(Near(AcrossDeg(90.0, MeasuredFov(kMaintainYFov, false, 2.0f, 2000, 1000, true)), 90.0));
+    CHECK(Near(half(AcrossDeg(90.0, MeasuredFov(kMaintainYFov, false, 2.0f, 4000, 1000, true))), 2.0));
+    CHECK(Near(tanAt(85.0, kMaintainYFov, false, 2.0f, 1000, 1000, true), half(85.0) / 2));
+}
+
+void TestWeaponFovOverwrite() {
+    weapon::Overwrite o;
+    CHECK(!o.Written());
+    CHECK(o.Give(85.5f, 110.0f) == 110.0f);
+    CHECK(o.Written());
+    CHECK(!o.Give(110.0f, 110.0f));
+    CHECK(o.Give(110.0f, 100.0f) == 100.0f);
+    CHECK(o.Back(100.0f) == 85.5f);
+    CHECK(!o.Written());
+
+    // The game sets its own again, at another window shape: that is what goes back.
+    CHECK(o.Give(85.5f, 110.0f) == 110.0f);
+    CHECK(o.Give(101.0f, 110.0f) == 110.0f);
+    CHECK(o.Back(110.0f) == 101.0f);
+
+    // The game has set its own since the last write: nothing to put back.
+    CHECK(o.Give(85.5f, 110.0f) == 110.0f);
+    CHECK(!o.Back(85.5f));
+
+    // The view's FOV is the game's value: nothing to write either way.
+    CHECK(!o.Give(85.5f, 85.5f));
+    CHECK(!o.Back(85.5f));
+}
+
+void TestTurnedToSide() {
+    namespace cu = ::cameraunlock::unreal;
+    const cu::FRotator level{0, 0, 0};
+    CHECK(Near(TurnedToSideDeg(level, level), 0.0));
+    CHECK(Near(TurnedToSideDeg(level, {0, 30, 0}), 30.0));
+    CHECK(Near(TurnedToSideDeg(level, {0, -30, 0}), 30.0));
+    CHECK(Near(TurnedToSideDeg({0, 90, 0}, {0, 120, 0}), 30.0));
+    CHECK(Near(TurnedToSideDeg({0, 170, 0}, {0, -170, 0}), 20.0));
+    CHECK(Near(TurnedToSideDeg(level, {0, 150, 0}), 150.0));
+    // Looking up or down turns nothing to the side, and takes nothing off a turn that is.
+    CHECK(Near(TurnedToSideDeg(level, {40, 0, 0}), 0.0));
+    CHECK(Near(TurnedToSideDeg(level, {-40, 20, 0}), 20.0));
+    // The side is the clean view's own: a clean view that looks down counts a yaw as less.
+    CHECK(Near(TurnedToSideDeg({-60, 0, 0}, {-60, 0, 0}), 0.0));
+    CHECK(TurnedToSideDeg({-60, 0, 0}, {-60, 30, 0}) < 30.0);
+    // Roll about the forward axis moves it nowhere.
+    CHECK(Near(TurnedToSideDeg(level, {0, 0, 45}), 0.0));
+}
+
+void TestFlight() {
+    namespace cu = ::cameraunlock::unreal;
+    using Way = Flight::Way;
+    const double gameFov = 90.0;
+    const DrawnEye eye{{100, 200, 300}, {0, 45, 0}, 0.0f};
+    const DrawnEye eyeOwnFov{{100, 200, 300}, {0, 45, 0}, 75.0f};
+    const std::optional<std::pair<cu::FVector, cu::FRotator>> noEye;
+    // A frame of 16 ms moves the flight 0.016 / kFlightSeconds; a long one no more than kFlightMostAFrame.
+    const double frame = 0.016 / first_person::kFlightSeconds;
+    const double most = first_person::kFlightMostAFrame / first_person::kFlightSeconds;
+
+    {
+        // Switched off and never drawn: no flight, the camera stays the game's.
+        Flight f;
+        CHECK(StepFlight(f, 1000.0, nullptr, gameFov, true, false, false, noEye) == Way::None);
+        CHECK(f.way == Way::None && f.at == 0.0 && f.ms == 1000.0);
+    }
+    {
+        // Drawn with first person already on (a gate let go): cut straight to the eye.
+        Flight f;
+        CHECK(StepFlight(f, 1000.0, &eye, gameFov, false, false, false, noEye) == Way::None);
+        CHECK(f.way == Way::None && f.at == 1.0 && f.ms == 1000.0);
+        CHECK(f.eye.location.X == 100 && f.eye.rotation.Yaw == 45);
+        // An eye with no FOV of its own is flown to at the game's.
+        CHECK(f.eye.fov == gameFov && !f.eyeOwnFov);
+    }
+    {
+        // Held by a gate (not switched off): cut straight back to the game's camera.
+        Flight f;
+        StepFlight(f, 1000.0, &eye, gameFov, false, false, false, noEye);
+        CHECK(StepFlight(f, 1016.0, nullptr, gameFov, false, false, true, noEye) == Way::None);
+        CHECK(f.way == Way::None && f.at == 0.0);
+        // The eye it last drew is kept.
+        CHECK(f.eye.location.X == 100);
+    }
+    {
+        // Switched on: flies in from the game's camera, a frame's step at a time, and lands.
+        Flight f;
+        StepFlight(f, 1000.0, nullptr, gameFov, true, false, false, noEye);
+        CHECK(StepFlight(f, 1016.0, &eyeOwnFov, gameFov, false, true, false, noEye) == Way::In);
+        CHECK(f.way == Way::In && Near(f.at, frame));
+        CHECK(f.eye.fov == 75.0 && f.eyeOwnFov);
+        CHECK(StepFlight(f, 1032.0, &eyeOwnFov, gameFov, false, false, false, noEye) == Way::None);
+        CHECK(f.way == Way::In && Near(f.at, 2 * frame));
+        // A frame that took a second moves it no further than the cap.
+        CHECK(StepFlight(f, 2032.0, &eyeOwnFov, gameFov, false, false, false, noEye) == Way::None);
+        CHECK(f.way == Way::In && Near(f.at, 2 * frame + most));
+        for (int i = 0; i < 20 && f.way == Way::In; ++i)
+            StepFlight(f, 3000.0 + 1000.0 * i, &eyeOwnFov, gameFov, false, false, false, noEye);
+        CHECK(f.way == Way::None && f.at == 1.0);
+    }
+    {
+        // Switched off while drawn: flies out, from where the eye is now, and lands on the game's camera.
+        Flight f;
+        StepFlight(f, 1000.0, &eye, gameFov, false, false, false, noEye);
+        const std::optional<std::pair<cu::FVector, cu::FRotator>> moved{{{500, 600, 700}, {0, 90, 0}}};
+        CHECK(StepFlight(f, 1016.0, nullptr, gameFov, true, false, true, moved) == Way::Out);
+        CHECK(f.way == Way::Out && Near(f.at, 1.0 - frame));
+        CHECK(f.eye.location.X == 500 && f.eye.rotation.Yaw == 90);
+        // The eye's FOV is the one it was last drawn at.
+        CHECK(f.eye.fov == gameFov);
+        // Without the eye this frame (the mesh is gone) it leaves from where it last was.
+        CHECK(StepFlight(f, 1032.0, nullptr, gameFov, true, true, false, noEye) == Way::None);
+        CHECK(f.way == Way::Out && Near(f.at, 1.0 - 2 * frame) && f.eye.location.X == 500);
+        for (int i = 0; i < 20 && f.way == Way::Out; ++i)
+            StepFlight(f, 3000.0 + 1000.0 * i, nullptr, gameFov, true, true, false, noEye);
+        CHECK(f.way == Way::None && f.at == 0.0);
+    }
+    {
+        // Switched off part of the way in: turns round from where it is.
+        Flight f;
+        StepFlight(f, 1000.0, nullptr, gameFov, true, false, false, noEye);
+        StepFlight(f, 1016.0, &eye, gameFov, false, true, false, noEye);
+        StepFlight(f, 1032.0, &eye, gameFov, false, false, false, noEye);
+        CHECK(StepFlight(f, 1048.0, nullptr, gameFov, true, false, false, noEye) == Way::Out);
+        CHECK(f.way == Way::Out && Near(f.at, frame));
+        // Switched on again on the way out: flies in again from there.
+        CHECK(StepFlight(f, 1064.0, &eye, gameFov, false, true, false, noEye) == Way::In);
+        CHECK(f.way == Way::In && Near(f.at, 2 * frame));
+    }
+    {
+        // A gate that closes during a flight in ends it: the next frame is the game's camera.
+        Flight f;
+        StepFlight(f, 1000.0, nullptr, gameFov, true, false, false, noEye);
+        StepFlight(f, 1016.0, &eye, gameFov, false, true, false, noEye);
+        CHECK(StepFlight(f, 1032.0, nullptr, gameFov, false, false, false, noEye) == Way::None);
+        CHECK(f.way == Way::None && f.at == 0.0);
+    }
+}
+
+void TestPlayerAmong() {
+    const std::uintptr_t players[] = {0x1000, 0x2000, 0x3000, 0x4000, 0x5000};
+    CHECK(PlayerAmong(0x1000, players, 5, 4) == 0);
+    CHECK(PlayerAmong(0x4000, players, 5, 4) == 3);
+    // A local player the game instance does not list is no tracker's player, not player one.
+    CHECK(PlayerAmong(0x9000, players, 5, 4) == -1);
+    CHECK(PlayerAmong(0x5000, players, 5, 4) == -1);
+    CHECK(PlayerAmong(0x2000, players, 1, 4) == -1);
+    CHECK(PlayerAmong(0x1000, nullptr, 0, 4) == -1);
+}
+
+void TestHideByPlayers() {
+    using first_person::HideBy;
+    // One local player, or a count that does not read: hides on the body reach no one else.
+    CHECK(first_person::AloneOnScreen(0));
+    CHECK(first_person::AloneOnScreen(1));
+    // Couch co-op: the other player's view draws this body, so the head bone stays.
+    CHECK(!first_person::AloneOnScreen(2));
+    CHECK(!first_person::AloneOnScreen(4));
+    // The player's own list hides a component from that view alone, at any count.
+    CHECK(first_person::HideComponent(true, 1) == HideBy::OwnView);
+    CHECK(first_person::HideComponent(true, 2) == HideBy::OwnView);
+    // Without it, every view loses the component only while no one else is drawn.
+    CHECK(first_person::HideComponent(false, 1) == HideBy::EveryView);
+    CHECK(first_person::HideComponent(false, 0) == HideBy::EveryView);
+    CHECK(first_person::HideComponent(false, 2) == HideBy::Nothing);
+    // The head bone: hidden on the body for one player, left shown in couch co-op once the
+    // player's own list holds a part of the head, and hidden as before where it holds none
+    // (a profile with no hide_components, or a list that took nothing).
+    CHECK(first_person::HideBoneOnBody(1, false));
+    CHECK(first_person::HideBoneOnBody(1, true));
+    CHECK(first_person::HideBoneOnBody(0, true));
+    CHECK(!first_person::HideBoneOnBody(2, true));
+    CHECK(first_person::HideBoneOnBody(2, false));
+}
+
+void TestHeldField() {
+    using first_person::HeldField;
+    HeldField f;
+    // Nothing held: nothing to give back.
+    CHECK(!first_person::LetGo(f, 0).has_value());
+    first_person::Hold(f, 0);
+    CHECK(f.held && f.game == 0);
+    f.wrote = 1;
+    // Our own write read back is not the game's.
+    first_person::Hold(f, 1);
+    CHECK(f.game == 0);
+    // The game wrote its own value between our writes: that is its value now.
+    first_person::Hold(f, 0.5);
+    CHECK(f.game == 0.5);
+    f.wrote = 1;
+    const auto back = first_person::LetGo(f, 1);
+    CHECK(back.has_value() && *back == 0.5);
+    CHECK(!f.held);
+    // A write of the game's own since our last is left alone.
+    first_person::Hold(f, 0);
+    f.wrote = 1;
+    CHECK(!first_person::LetGo(f, 0).has_value());
+}
+
+void TestHeldMemory() {
+    using first_person::HeldType;
+    using K = HeldType::Kind;
+    std::string why;
+    CHECK(!first_person::HeldTypeOf("StrProperty").has_value());
+    CHECK(!first_person::HeldTypeOf("EnumProperty").has_value());
+    const HeldType b = *first_person::HeldTypeOf("BoolProperty");
+    std::uint8_t bits[8] = {0x05, 0xaa};
+    CHECK(first_person::ReadHeld(bits, b, 0x02) == 0);
+    first_person::WriteHeld(bits, b, 0x02, 1);
+    CHECK(bits[0] == 0x07 && bits[1] == 0xaa && first_person::ReadHeld(bits, b, 0x02) == 1);
+    first_person::WriteHeld(bits, b, 0x04, 0);
+    CHECK(bits[0] == 0x03);
+    CHECK(first_person::Fits(b, 1, why) && !first_person::Fits(b, 2, why) && !first_person::Fits(b, 0.5, why));
+    // Each integer writes its own width and nothing past it.
+    std::uint8_t ints[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0x5a};
+    const HeldType i16 = *first_person::HeldTypeOf("Int16Property");
+    CHECK(i16.kind == K::Signed && i16.width == 2);
+    first_person::WriteHeld(ints, i16, 0, -2);
+    CHECK(ints[0] == 0xfe && ints[1] == 0xff && ints[2] == 0 && first_person::ReadHeld(ints, i16, 0) == -2);
+    const HeldType u8 = *first_person::HeldTypeOf("ByteProperty");
+    first_person::WriteHeld(ints + 4, u8, 0, 200);
+    CHECK(ints[4] == 200 && ints[5] == 0 && first_person::ReadHeld(ints + 4, u8, 0) == 200);
+    CHECK(first_person::Fits(u8, 255, why) && !first_person::Fits(u8, 256, why) && !first_person::Fits(u8, -1, why));
+    CHECK(!first_person::Fits(i16, 1.5, why) && first_person::Fits(i16, -32768, why) && !first_person::Fits(i16, 32768, why));
+    const HeldType i64 = *first_person::HeldTypeOf("Int64Property");
+    first_person::WriteHeld(ints, i64, 0, -3);
+    CHECK(first_person::ReadHeld(ints, i64, 0) == -3 && ints[8] == 0x5a);
+    CHECK(!first_person::Fits(i64, 1e30, why));
+    const HeldType f32 = *first_person::HeldTypeOf("FloatProperty");
+    first_person::WriteHeld(ints, f32, 0, 0.25);
+    CHECK(first_person::ReadHeld(ints, f32, 0) == 0.25 && first_person::Fits(f32, -7.5, why));
+    CHECK(!first_person::Fits(f32, 1e39, why) && first_person::Fits(*first_person::HeldTypeOf("DoubleProperty"), 1e39, why));
+}
+
+}  // namespace
+
+// A window that is not there yet is looked for again a quarter second on, however often the
+// game asks in between.
+void TestLookDue() {
+    std::atomic<std::uint64_t> last{0};
+    CHECK(LookDue(last, 100'000, 250));
+    int looks = 0;
+    for (std::uint64_t now = 100'016; now <= 101'000; now += 16) looks += LookDue(last, now, 250);
+    CHECK(looks == 3);
+}
+
+int main() {
+    uht::test::Run("TestMeasuredFov", [] { TestMeasuredFov(); });
+    uht::test::Run("TestViewShapeLine", [] { TestViewShapeLine(); });
+    uht::test::Run("TestHorizontalTan", [] { TestHorizontalTan(); });
+    uht::test::Run("TestWeaponFovOverwrite", [] { TestWeaponFovOverwrite(); });
+    uht::test::Run("TestTurnedToSide", [] { TestTurnedToSide(); });
+    uht::test::Run("TestFlight", [] { TestFlight(); });
+    uht::test::Run("TestPlayerAmong", [] { TestPlayerAmong(); });
+    uht::test::Run("TestHideByPlayers", [] { TestHideByPlayers(); });
+    uht::test::Run("TestHeldField", [] { TestHeldField(); });
+    uht::test::Run("TestHeldMemory", [] { TestHeldMemory(); });
+    uht::test::Run("TestLookDue", [] { TestLookDue(); });
+    return uht::test::Tally();
+}

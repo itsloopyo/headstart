@@ -1,0 +1,235 @@
+; SPDX-License-Identifier: LicenseRef-Headstart
+; Copyright (c) 2026 itsloopyo
+
+; Headstart's NSIS installer hooks (bundle.windows.nsis.installerHooks in tauri.conf.json).
+;
+; An install replaces backend\ whole. Tauri's installer writes only the files the new build
+; ships, so a profile or backend a later build drops would otherwise stay in an upgraded
+; install and still load. A game's settings file lives in %AppData%\com.cameraunlock.desktop\games now
+; (crates/headstart-core/src/game_files.rs); one an earlier build left in backend\<name>\ as
+; UniversalHeadTracking.<exe>.ini is carried over into the backends the new build still has, so
+; Headstart can move it there the next time it loads that backend into the game
+; (take_old_settings). A dropped backend's are listed in the install log and go with it.
+;
+; PREINSTALL moves backend\ aside to backend.old. A running game has a backend DLL from there
+; loaded, and Windows can refuse the move then; when the move fails the installer asks to close
+; any game Headstart loaded into and retry (a silent install fails). POSTINSTALL copies the settings files into the
+; new backend\, then moves backend.old to a fresh backend.remove.<n> and deletes it; whatever a
+; process still holds there stays until a later install or the uninstaller deletes it. So
+; backend.old is left only by an install that did not finish: the next one keeps it as the
+; settings to carry over, newer settings from backend\ copied over it first.
+;
+; PREINSTALL tries what can stop it before Tauri's installer closes Headstart: that backend\
+; can be moved (there and back, as PREUNINSTALL does) and that headstart-cli.exe can be opened
+; for writing, which Windows refuses while it runs. A Headstart updating itself starts the
+; installer silently and waits on it (src-tauri/src/update.rs), so an install that stops here
+; leaves that Headstart running, and it reads which of the two it was from the exit code: 3 for
+; backend\, 4 for headstart-cli.exe. Headstart is still running during the check, so for that
+; moment it has no backend\; one the check could not move back is moved back by Headstart
+; (update.rs) or by the next install.
+;
+; PREUNINSTALL checks that backend\ can be moved before the uninstaller deletes anything, so
+; the upgrade path that runs the old uninstaller first (Tauri's PageReinstall) stops on a
+; running game instead of leaving no Headstart behind. The check moves backend\ to
+; backend.uninstall-check and back; one that could not move it back leaves it there, and the
+; next install or uninstall moves it back first.
+
+; What a player reads here comes from locales/ (node scripts/locales.mjs installer writes it).
+; $HeadstartWhat and $HeadstartWhere are the file and folder the messages name.
+Var HeadstartWhat
+Var HeadstartWhere
+!include "${__FILEDIR__}\installer-strings.nsh"
+
+!macro HEADSTART_FAIL_WITH code message
+  IfSilent +2
+    MessageBox MB_ICONSTOP|MB_OK "${message}"
+  DetailPrint "${message}"
+  SetErrorLevel ${code}
+  Abort "${message}"
+!macroend
+
+!macro HEADSTART_FAIL message
+  !insertmacro HEADSTART_FAIL_WITH 2 "${message}"
+!macroend
+
+; Moves $INSTDIR\<from> to $INSTDIR\<to>. While it does not move (as can happen while a game has
+; a backend from it loaded),
+; asks to close the game and retry; Cancel, or a silent install, fails the install.
+!define HEADSTART_MOVES 0
+!macro HEADSTART_MOVE from to
+  ; Labels are unique per use: a counter, since ${__LINE__} is one line for every use made
+  ; through another macro.
+  !define /redef /math HEADSTART_MOVES ${HEADSTART_MOVES} + 1
+  !define HEADSTART_ID ${HEADSTART_MOVES}
+  StrCpy $HeadstartWhat "$INSTDIR\${from}"
+  headstart_move_${HEADSTART_ID}:
+  ClearErrors
+  Rename "$INSTDIR\${from}" "$INSTDIR\${to}"
+  ${If} ${Errors}
+  ${OrIf} ${FileExists} "$INSTDIR\${from}\*.*"
+    IfSilent headstart_move_fail_${HEADSTART_ID}
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(headstart_files_in_use)" IDRETRY headstart_move_${HEADSTART_ID}
+    headstart_move_fail_${HEADSTART_ID}:
+    !insertmacro HEADSTART_FAIL "$(headstart_files_in_use_failed)"
+  ${EndIf}
+  !undef HEADSTART_ID
+!macroend
+
+; Moves $INSTDIR\<from> to a backend.remove.<n> not in use yet and deletes that; a process
+; holding a file in it keeps it until a later install or the uninstaller deletes it.
+!macro HEADSTART_DISCARD from
+  StrCpy $R9 1
+  ${DoWhile} ${FileExists} "$INSTDIR\backend.remove.$R9\*.*"
+    IntOp $R9 $R9 + 1
+  ${Loop}
+  !insertmacro HEADSTART_MOVE "${from}" "backend.remove.$R9"
+  RMDir /r "$INSTDIR\backend.remove.$R9"
+  ${If} ${FileExists} "$INSTDIR\backend.remove.$R9\*.*"
+    DetailPrint "A running game still holds files in $INSTDIR\backend.remove.$R9; the next install deletes it."
+  ${EndIf}
+!macroend
+
+; Deletes every backend.remove.<n> that nothing holds any more.
+!macro HEADSTART_DELETE_DISCARDED
+  FindFirst $R7 $R8 "$INSTDIR\backend.remove.*"
+  ${DoWhile} $R8 != ""
+    RMDir /r "$INSTDIR\$R8"
+    FindNext $R7 $R8
+  ${Loop}
+  FindClose $R7
+!macroend
+
+; Copies each backend\<name>\UniversalHeadTracking.*.ini in $INSTDIR\<from> to $INSTDIR\<to>\<name>,
+; for the <name>s that have <need> in <to> ("*.*" for any folder). A settings file left behind
+; is listed in the install log; one that does not copy fails the install with <from> kept.
+!macro HEADSTART_CARRY_SETTINGS from to need
+  FindFirst $R5 $R6 "$INSTDIR\${from}\*"
+  ${DoWhile} $R6 != ""
+    ${If} $R6 != "."
+    ${AndIf} $R6 != ".."
+    ${AndIf} ${FileExists} "$INSTDIR\${from}\$R6\*.*"
+      FindFirst $R3 $R4 "$INSTDIR\${from}\$R6\UniversalHeadTracking.*.ini"
+      ${DoWhile} $R4 != ""
+        ${If} ${FileExists} "$INSTDIR\${to}\$R6\${need}"
+          CreateDirectory "$INSTDIR\${to}\$R6"
+          ClearErrors
+          CopyFiles /SILENT "$INSTDIR\${from}\$R6\$R4" "$INSTDIR\${to}\$R6\$R4"
+          ${If} ${Errors}
+          ${OrIfNot} ${FileExists} "$INSTDIR\${to}\$R6\$R4"
+            FindClose $R3
+            FindClose $R5
+            StrCpy $HeadstartWhat "$INSTDIR\${from}\$R6\$R4"
+            StrCpy $HeadstartWhere "$INSTDIR\${to}\$R6"
+            !insertmacro HEADSTART_FAIL "$(headstart_settings_not_copied)"
+          ${EndIf}
+        ${Else}
+          DetailPrint "${to} has no $R6 backend, so the game settings $R4 in ${from}\$R6 are dropped."
+        ${EndIf}
+        FindNext $R3 $R4
+      ${Loop}
+      FindClose $R3
+    ${EndIf}
+    FindNext $R5 $R6
+  ${Loop}
+  FindClose $R5
+!macroend
+
+; Moves backend.uninstall-check back to backend\ when an uninstaller's check moved it there and
+; could not move it back. An installer from before this hook lays a fresh backend\ beside it,
+; and while both are there the check's first move can never succeed; settings changed in that
+; backend\ are newer, as in a backend\ beside backend.old.
+!macro HEADSTART_RESTORE_CHECKED
+  ${If} ${FileExists} "$INSTDIR\backend.uninstall-check\*.*"
+    ${If} ${FileExists} "$INSTDIR\backend\*.*"
+      !insertmacro HEADSTART_CARRY_SETTINGS "backend" "backend.uninstall-check" "*.*"
+      !insertmacro HEADSTART_DISCARD "backend"
+    ${EndIf}
+    !insertmacro HEADSTART_MOVE "backend.uninstall-check" "backend"
+  ${EndIf}
+!macroend
+
+!macro HEADSTART_BACKEND_MOVABLE
+  ; A backend.uninstall-check already there is put right after Headstart is closed.
+  ${If} ${FileExists} "$INSTDIR\backend\*.*"
+  ${AndIfNot} ${FileExists} "$INSTDIR\backend.uninstall-check\*.*"
+    StrCpy $HeadstartWhat "$INSTDIR\backend"
+    headstart_backend_check:
+    ClearErrors
+    Rename "$INSTDIR\backend" "$INSTDIR\backend.uninstall-check"
+    ${If} ${Errors}
+    ${OrIf} ${FileExists} "$INSTDIR\backend\*.*"
+      IfSilent headstart_backend_fail
+      MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(headstart_files_in_use)" IDRETRY headstart_backend_check
+      headstart_backend_fail:
+      !insertmacro HEADSTART_FAIL_WITH 3 "$(headstart_files_in_use_failed)"
+    ${EndIf}
+    !insertmacro HEADSTART_MOVE "backend.uninstall-check" "backend"
+  ${EndIf}
+!macroend
+
+!macro HEADSTART_CLI_REPLACEABLE
+  ${If} ${FileExists} "$INSTDIR\headstart-cli.exe"
+    StrCpy $HeadstartWhat "$INSTDIR\headstart-cli.exe"
+    headstart_cli_check:
+    ClearErrors
+    FileOpen $R9 "$INSTDIR\headstart-cli.exe" a
+    ${If} ${Errors}
+      IfSilent headstart_cli_fail
+      MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(headstart_cli_in_use)" IDRETRY headstart_cli_check
+      headstart_cli_fail:
+      !insertmacro HEADSTART_FAIL_WITH 4 "$(headstart_cli_in_use_failed)"
+    ${EndIf}
+    FileClose $R9
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  ${If} $INSTDIR == ""
+    !insertmacro HEADSTART_FAIL "$(headstart_no_folder)"
+  ${EndIf}
+  !insertmacro HEADSTART_BACKEND_MOVABLE
+  !insertmacro HEADSTART_CLI_REPLACEABLE
+  ; Headstart writes the settings files; it must be closed before they are moved.
+  !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro HEADSTART_DELETE_DISCARDED
+  !insertmacro HEADSTART_RESTORE_CHECKED
+  ${If} ${FileExists} "$INSTDIR\backend.old\*.*"
+    ; An earlier install stopped after moving the old backend aside. backend.old holds the
+    ; settings from before it; backend\ holds what that install copied, and any settings
+    ; changed since, which are newer.
+    ${If} ${FileExists} "$INSTDIR\backend\*.*"
+      !insertmacro HEADSTART_CARRY_SETTINGS "backend" "backend.old" "*.*"
+      !insertmacro HEADSTART_DISCARD "backend"
+    ${EndIf}
+  ${ElseIf} ${FileExists} "$INSTDIR\backend\*.*"
+    !insertmacro HEADSTART_MOVE "backend" "backend.old"
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  ; The uninstaller asks for a language when none is kept here, which the installer's pages do
+  ; and a silent install does not. An update also moves the uninstaller to Windows' language now.
+  !ifdef MUI_LANGDLL_REGISTRY_KEY
+    WriteRegStr ${MUI_LANGDLL_REGISTRY_ROOT} "${MUI_LANGDLL_REGISTRY_KEY}" "${MUI_LANGDLL_REGISTRY_VALUENAME}" $LANGUAGE
+  !endif
+  ${If} ${FileExists} "$INSTDIR\backend.old\*.*"
+    !insertmacro HEADSTART_CARRY_SETTINGS "backend.old" "backend" "manifest.toml"
+    !insertmacro HEADSTART_DISCARD "backend.old"
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro HEADSTART_RESTORE_CHECKED
+  ${If} ${FileExists} "$INSTDIR\backend\*.*"
+    !insertmacro HEADSTART_MOVE "backend" "backend.uninstall-check"
+    !insertmacro HEADSTART_MOVE "backend.uninstall-check" "backend"
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ; The settings files in backend\ stay for a later install, as Tauri's uninstaller leaves them.
+  ${If} $UpdateMode <> 1
+    RMDir /r "$INSTDIR\backend.old"
+    !insertmacro HEADSTART_DELETE_DISCARDED
+  ${EndIf}
+!macroend

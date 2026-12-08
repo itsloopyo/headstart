@@ -1,0 +1,59 @@
+schema = 1
+
+[game]
+engine = "lithtech"
+name = "F.E.A.R."
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 21090, read 2026-12-03)"
+exe = "FEAR.exe"
+steam = 21090
+# PunkBuster: pbcl.dll and pbsv.dll are loaded in the single-player process from
+# the start, from the pb folder beside FEAR.exe (module list of the Steam copy,
+# 2026-11-05). Headstart turns the game on only by hand, after the player accepts
+# a warning; auto mode and Play leave it alone.
+anticheat = ["punkbuster"]
+culling = "backend: native/lithtech/src/view_hook.cpp: RenderCameraDetour sets the posed transform on the camera object for the whole of ILTRenderer::RenderCamera, the call that takes the camera and its initial sector, then puts the clean one back"
+
+# The crosshair is a CHUDCrosshair HUD item
+# (fear-headtracking src/crosshair.cpp, Game/ClientShellDLL/HUDCrosshair.cpp in
+# the v1.08 tools source).
+[reticle]
+class = "CHUDCrosshair"
+
+# The first-person body is its own model, and the camera rides its "Camera"
+# socket (CPlayerCamera::GetTargetSocketPosRot, PlayerCamera.cpp). Its
+# skeleton has Neck and Head nodes (nodes 5 and 6, found in game on the Steam
+# copy, 2026-11-02).
+[head]
+socket = "Camera"
+neck = "Neck"
+head = "Head"
+
+# The player's flashlight is a Flashlight object that the one CPlayerMgr points
+# to, both found by their RTTI names. Its layout is read off GameClient's code
+# at load (FindFearLight in src/game_object.h): TurnOff, TurnOn and the update
+# TurnOn calls give the object it follows, the on flag, the engine light
+# handles (start, stride, count, max) and the ClientFX sequence; the
+# sequence's Loop state and CClientFXInstance give the running instance and
+# its effect list. The light effect's type and engine light are read off
+# ClientFx.fxd's fxDelete, its "DynaLight" table entry, CDynaLightFX's
+# constructor and its EnumerateObjects (FindEffectLayout). On the modules in
+# every Steam archive that carries them (F.E.A.R.'s FEARE.Arch00 and
+# FEARE_1 to FEARE_8.Arch00, FEARE_XP.Arch00 of each expansion) both read
+# what this profile used to hold: follows 16, on 24,
+# lights 28, 112 apart, counted at 252, at most 2, the instance at 0x1C8 with
+# its list at +4, and effects typed at 0x1C, the light effect 4 with its light
+# at 0x7C (uht_lithtech_tests with LITHTECH_FEAR_MODULES).
+[light]
+owner = "CPlayerMgr"
+class = "Flashlight"
+# Turned with the head, it moved the drawn beam (2026-11-03, head yaw +-20 in
+# the Interval 01 alley).
+
+# The weapon's zoom (Shift, a toggle) narrows the view: SetZoomAspectRatio
+# draws the un-zoomed FovY divided by the weapon's scope magnification, 53.8
+# degrees against 70 (fear-headtracking's notes, the zoom and FOV notes).
+# So the view's own width says when the sights are up, as for F.E.A.R. 2
+# (FEAR2.toml). Not yet checked in this game: whether the zoom brings the
+# weapon's sight to the eye.
+[ads]
+aiming = "view.zoomed"

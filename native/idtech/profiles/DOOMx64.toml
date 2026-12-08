@@ -1,0 +1,80 @@
+schema = 1
+
+[game]
+name = "DOOM"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 379720, read 2026-12-03)"
+engine = "idtech"
+# The OpenGL and the Vulkan build ship side by side.
+exe = "DOOMx64.exe"
+also_exe = ["DOOMx64vk.exe"]
+steam = 379720
+# The bad FOVs helper (DOOMx64.exe 0x18319f0) is called from the view setup
+# with this+0x8E0 as the view (Headstart's notes, id Tech 4/6/7 backend,
+# 2026-11-02), a different layout from Wolfenstein II's. The setup's order
+# after that call, and DOOMx64vk.exe's, were never read: neither exe is on
+# this machine.
+culling = "unproven: Pre writes the pose into the view the bad FOVs helper is handed (this+0x8E0) and leaves it there; in Wolfenstein II the setup builds its view-projection and frustum from that view after the helper, and whether DOOM's setup and DOOMx64vk.exe's do the same was never read, as neither exe is on this machine"
+weapon = "backend: native/idtech/src/idtech_view_hook.cpp: renderView_t.inhibitModelFovScale is set on the renderer's copy of the view while the pose moves it, so the hands and gun are drawn with the world's FOV"
+
+# The crosshair is an SWF the game draws on a model it places in the world
+# each frame from the player's own eye and view axis, a world GUI model
+# (idRenderModelParms.mvpIsWorldGui) about 15 cm ahead of it;
+# idMenuManager.renderModelOrigin reads 0 in game and writing it moves
+# nothing (b-idtech, 2026-11-07). Only the renderer's copy of the view takes the pose, so
+# that model stays on the clean aim with nothing moved: with the head yawed 25
+# and -25 degrees the dot sat on the pistol's fresh scorch marks (w-ret-idtech,
+# 2026-11-06, DOOMx64vk.exe). Under a lean the crosshair and the HUD, models
+# about 15 cm in front of the clean eye, swung about 400 px across a 1280 px
+# frame for a 15 cm lean, so they are moved against the end of the game's own
+# aim trace: idPlayer.focusTracker's trace runs from the eye to 2048 units
+# along the clean aim, and its endpos is where the shot lands. With that,
+# shotgun pellets landed inside the crosshair ring at -15 cm, +15 cm and 20
+# degrees of yaw. The HUD panels take the same move, so under a lean they
+# shift as far as the aimed-at surface does: the health bar moved 5 px with
+# the aim on the far door up the stairs and 24 px with it on the floor 156
+# units away, for a 15 cm lean on a 1280 px frame (b-idtech, 2026-11-07,
+# DOOMx64vk.exe).
+[reticle]
+placed_in_world = true
+aim_point = "<idPlayer>.focusTracker.focusTrace.tr.endpos"
+
+# The front end draws its 3D menus from cameras that stand still, which no
+# viewID marks; the pose stays off them. The main menu looks down -X from
+# (1, 0, 0); the campaign menus look down +Y from (56, 240, -272.2).
+[gates]
+menu_eyes = [[1.0, 0.0, 0.0, -1.0, 0.0, 0.0], [56.0, 240.0, -272.2, 0.0, 1.0, 0.0]]
+
+# The world is in inches, as in id Tech 4, unlike Wolfenstein II: the cvar
+# defaults in both exes are g_gravity 1066 and pm_jumpheight 72, and the
+# owner's log has the eye at z 3160 and walking about 2 units per 10 ms frame.
+# Its help strings that say "(meters)" (the stride, the weapon bob, a pendulum)
+# describe tunables, not the world's unit. Set to 1.0 the lean shrank 39
+# times and the owner saw rotation only (2026-11-06).
+[view]
+units_per_metre = 39.3701
+
+# The player carries no light: DOOMx64.exe's type info and strings name no
+# flashlight, torch or lamp, only muzzle flash and effect lights.
+[lacks]
+light = "DOOM (2016) gives the player no flashlight"
+
+# The pause menu: the game clock's own paused flag, read through the type
+# tables from the clock the live idGameLocal holds. Seen 1 with the in-game
+# menu up and 0 again after Resume, in the intro (w-idtech2, 2026-11-04). The
+# clock is read through idGameLocal because stale idGameTimeManagerLocal
+# copies on the heap carry its vtable too.
+[[gate]]
+kind = "while_true"
+path = "<idGameLocal>.gameTimeManager.paused"
+reason = "the pause menu"
+unreadable = "pass"
+
+# Death: the player's health. The death camera and the "load from
+# checkpoint" screen keep the pose off once it reaches 0; idPlayer.deathTime
+# and deathCamera stay 0 through a campaign death and mark nothing.
+[[gate]]
+kind = "while_below"
+value = 1
+path = "<idPlayer>.previousHealth"
+reason = "the player is dead"
+unreadable = "pass"

@@ -1,0 +1,52 @@
+schema = 1
+
+# Out of pre-release on the owner's word (2026-12-04). Its pre-release note then read: new backend
+# (2026-11-11). Seen in the rig: the view turns and leans with the head, the gun and the shot stay
+# on the game's aim, the sights are read and the turn is scaled through their zoom, a lean stops
+# short of a wall, the pause menu stops tracking, and the third-person cover camera turns with the
+# head with its crosshair following. Seen on 2026-11-23: Insert (or Ctrl+Shift+U) cycles the four
+# aim modes; with the sights up and the head turned, sights locked and both free look modes keep the
+# gun on the game's aim while the view turns, stock sights brings the sight picture back to the
+# middle, and free look with marker draws its marker in the gun's sight on Direct3D 11. Not seen:
+# the crosshair at the hip (the rig's window drew no HUD outside cover), conversations, cutscenes,
+# death, loading, and the inventory, map, augmentation and hacking screens. The character's head
+# does not turn with the player's. The held gun was settled on release (2026-12-04, the weapon line
+# below).
+[game]
+name = "Deus Ex: Human Revolution - Director's Cut"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 238010, read 2026-12-03)"
+engine = "cdc"
+exe = "DXHRDC.exe"
+steam = 238010
+# None. Single player only. The Steam copy has no anti-cheat files beside
+# DXHRDC.exe or in its folder, and none of EasyAntiCheat, BattlEye, PunkBuster or
+# "VAC Secured" among DXHRDC.exe's strings, checked 2026-11-11.
+anticheat = []
+# In the rig (run dc3) at head yaw 60 and -60 and pitch 45 nothing at the
+# frame's edges was missing.
+culling = "backend: native/cdc/src/view.cpp: the pose is written into the camera's world transform after CameraManager::Update, before the render camera's matrices and frustum are built from it"
+# Measured in the rig: at head yaw 24.7 at the hip the backend put the aim
+# 195 px left of centre (run dc7), where the scene had moved 198 px (run dc5);
+# in cover the crosshair moved 150 px left, as placed (run dc10).
+crosshair = "backend: native/cdc/src/reticle.cpp: the crosshair movie's root is moved onto where the game's own aim cast lands, projected through the drawn view with the engine's own FOV and aspect"
+# Read in DXHRDC.exe (2026-12-04): the world's perspective is built from
+# the scene camera filled at 0x618C50, whose FOV is the active camera's
+# (manager slot 0xF0) and whose aspect is the engine's; nothing else writes that
+# FOV. Measured in rig run dxhrdc-r1 (engine aspect 3.53, the world's
+# projection fitted to two fixed things in the room): at head yaw 25 at the hip
+# the front sight landed 275 px left of centre where that projection puts it
+# at 275, and with the sights up (sights locked) at head yaw 20 the sight landed
+# 303 px left of centre against 304. The gun sways about 10 px between still
+# frames. The standalone mod found the gun is world geometry behind the world's
+# 40 unit near plane (deus-ex-human-revolution-headtracking
+# src/tracking_runtime.cpp:17-20).
+weapon = "world: the gun and arms are drawn through the world's own perspective (one FOV, from the active camera, built at DXHRDC.exe 0x618C50) and stay where the game's clean aim puts them, so they slide across the screen with the world; measured at the hip and down the sights in rig run dxhrdc-r1"
+
+# The eye is kept 20 cm off walls; the backend raises that to the near
+# plane's reach when it is further (it depends on the near plane and the FOV).
+[collision]
+radius_cm = 20
+
+[absent]
+# No flashlight or torch string in DXHRDC.exe.
+light-follow = "the game gives the player no flashlight or torch"

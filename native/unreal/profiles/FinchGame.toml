@@ -1,0 +1,48 @@
+schema = 1
+
+[game]
+name = "What Remains of Edith Finch"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 501300, read 2026-12-03)"
+exe = "FinchGame.exe"
+steam = 501300
+gog = 1651927092
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# The mod's cursor gate is off on this build (its bShowMouseCursor offset is 0),
+# so it tracks in the menus. The engine gates stay on here.
+# what-remains-of-edith-finch-headtracking src/headtracking_mod.cpp:103-111;
+# src/builds/steam_offsets.cpp:20
+
+# Two chapters pin the camera straight down (Lewis' cannery at -90, Barbara's
+# comic at -89.5) and the mod holds the pose beyond 89 degrees either way. The
+# clean view GetPlayerViewPoint returns is CameraCache.POV, which the mod reads
+# by these names.
+# src/view_injection.h:53-78; src/headtracking_mod.cpp:195-202,306-311;
+# src/builds/runtime_layout.cpp:78-94
+[[gate]]
+kind = "while_above"
+path = "camera_manager.CameraCache.POV.Rotation.Pitch"
+value = 89
+reason = "view pinned straight up"
+unreadable = "pass_if_missing"
+
+[[gate]]
+kind = "while_below"
+path = "camera_manager.CameraCache.POV.Rotation.Pitch"
+value = -89
+reason = "view pinned straight down"
+unreadable = "pass_if_missing"
+
+# The sweep radius the mod measured in game on channel 0: it stops the eye on
+# level geometry and the player capsule does not block it.
+# src/config.h:38-52; its notes:379-397
+[collision]
+radius_cm = 10
+channel = 0
+
+# What becomes of the crosshair (reticle audit 2026-11-05).
+[absent]
+crosshair = "a walking story with no crosshair (what-remains-of-edith-finch-headtracking src/builds/build_profile.h:13)"
+# "a first-person narrative walking-sim: no weapons, no crosshair":
+# what-remains-of-edith-finch-headtracking src/builds/build_profile.h:13.
+ads = "a walking story with no weapons or sights"

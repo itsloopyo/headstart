@@ -1,0 +1,141 @@
+schema = 1
+
+[game]
+name = "Wolfenstein II: The New Colossus"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 612880, read 2026-12-03)"
+engine = "idtech"
+exe = "NewColossus_x64vk.exe"
+steam = 612880
+# The view setup (NewColossus_x64vk.exe 0x7ff7f0, read in the running game's
+# memory) copies the game's view
+# into idRenderView.r (+0xb80), calls the bad FOVs helper (0x7fe490) on r and
+# projectionMatrix (+0x1218) at 0x7ff93c, and only then builds viewMatrix
+# (+0x1318) from r's origin and axis and the products after it
+# (viewProjectionMatrix +0x1398 and its inverse and unjittered forms). The
+# setup's caller (0x7ddf00) runs it before its cull work, the frustum builder
+# (0x82f540) is fed viewProjectionMatrix with r's origin and axis, and the
+# Umbra settings (0x751480) read r's vieworg. The pose goes into r at the
+# helper call and stays.
+culling = "backend: native/idtech/src/idtech_view_hook.cpp: Pre writes the pose into idRenderView.r at the view setup's call of the bad FOVs helper and leaves it there, and the setup then builds viewMatrix and viewProjectionMatrix from r, which the frustum builder and the Umbra settings read"
+weapon = "backend: native/idtech/src/idtech_view_hook.cpp: renderView_t.inhibitModelFovScale is set on the renderer's copy of the view while the pose moves it, so the hands and gun are drawn with the world's FOV"
+
+# The front end draws its 3D menu from a camera at (-50, 0, 0) looking down
+# +X, which no viewID marks; the pose stays off it.
+[gates]
+menu_eyes = [[-50.0, 0.0, 0.0, 1.0, 0.0, 0.0]]
+
+# The game measures in metres, not id Tech 4's inches. Read in game: in the
+# scripted walk after the bedroom the eye goes from x -38.1 to -35.0 in 1.7 s,
+# a walking pace in metres and 5 cm a second in inches; the exe's help strings
+# give distances in meters ("Cull all morphs after this distance in meters").
+# With the inch default a 10 cm lean put the eye 3.9 m away, into the walls.
+[view]
+units_per_metre = 1.0
+
+# The HUD is a Flash screen drawn into an idRenderModelGui through
+# idSWF::RenderSprite, and moves with the drawn view: the crosshair and the
+# interaction prompt stayed at the centre under a head turn (owner,
+# 2026-11-07). idMenuWidget_Hud_Main binds its widgets to the HUD's sprites by
+# name (NewColossus_x64vk.exe 0x34a770): the reticle manager to
+# "mc_reticle_cont", the interaction prompt (use text, button, description)
+# to "interaction". Both are drawn moved to where the clean aim lands, the end
+# of the player's focus trace (idFocusTracker.focusTrace.tr in the type
+# tables, the trace DOOM (2016)'s profile reads too), or 100 m out along the
+# clean aim while it does not read. Both sprites are in swf/merchud.swf and
+# were seen moved onto the clean aim at head yaw +25 and -25: the crosshair
+# on the same spot as at yaw 0, and "Talk to Kreisau fighter" under it on
+# Eva's Hammer (2026-11-07).
+[reticle]
+sprites = ["mc_reticle_cont", "interaction"]
+aim_point = "<idPlayer>.playerVolatileUnsaved.focusTracker.focusTrace.tr.endpos"
+
+# The sights: idPlayer.playerVolatile.zoom (idPlayer::idPlayerVolatile::
+# playerZoom_t) holds the player's zoom, and its bool zoomedIn is the zoom in
+# progress or held (type tables of the running exe). Read in the running
+# game's memory: the zoom update (NewColossus_x64vk.exe
+# 0xff9bc0) goes on only when the held weapon's zoomMode reads ZOOM_WEAPON (1 in
+# zoomMode_t's enum table), starts zoomFov and zoomBlend from the weapon's zoom
+# info (its zoomTime and zoomBlendTime), stores zoomedIn 1 (0xff9e29), and
+# stores 0 on the way out (0xff9ec6); the zoom reset (0xffa2b0), run for
+# ZOOM_NONE and ZOOM_WEAPON_OFFSET, clears it with the rest of the zoom. A weapon
+# whose decl says ZOOM_WEAPON_OFFSET aims by easing
+# playerVolatile.weaponZoomPoseBlend instead (0xfbdd61), a float moved toward
+# its target by the gap times a rate each frame (0xfaf030), so how long it stays
+# above 0 after the sights come down is not known from the code; it is not read.
+# Which weapons use that mode is in the game's resources, not the exe. Not yet
+# seen in game.
+[ads]
+aiming = "<idPlayer>.playerVolatile.zoom.zoomedIn"
+
+# The player carries no light: the only flashlights in NewColossus_x64vk.exe's
+# type info are the enemies' (idAIMemory::aiFlashlightState_t,
+# aiEditable.perception.usesFlashlights*).
+[lacks]
+light = "Wolfenstein II gives the player no flashlight; only enemies carry one"
+
+# Read from the game's own type tables (idPlayer). Wolfenstein II's pause menu
+# covers the whole screen and pauses nothing these read: the game time
+# manager's paused bool, which DOOM sets, stays 0 under it.
+[[gate]]
+kind = "while_true"
+path = "<idPlayer>.playerHealth.isDead"
+reason = "the player is dead"
+unreadable = "pass"
+
+# A cutscene drawn from a camera of its own, away from the player's eyes.
+[[gate]]
+kind = "view_near"
+path = "<idPlayer>.playerVolatile.firstPersonViewOriginWorldSpace"
+reason = "a cutscene's camera has the view"
+unreadable = "pass"
+
+# HUDSTATE_CINEMATIC is 7 in idPlayerHud::hudState_t's enum table.
+# Marked cutscene: the HUD's cinematic state. A cutscene drawn from a camera of its
+# own is still held by the view_near gate above, which also catches other cameras.
+[[gate]]
+kind = "while_equals"
+value = 7
+path = "<idPlayer>.playerVolatile.playerHud.hudState"
+reason = "a cutscene"
+unreadable = "pass"
+cutscene = true
+
+# Marked cutscene: the letterbox the HUD draws over a cutscene.
+[[gate]]
+kind = "while_true"
+path = "<idPlayer>.playerVolatile.playerHud.isLetterboxView"
+reason = "a letterboxed cutscene"
+unreadable = "pass"
+cutscene = true
+
+# Scripted first-person scenes, where the game plays Blazkowicz's body and
+# leaves the mouse a narrow cone to look in. Seen in the opening after
+# Continue (the ceiling over a bed, the sky, Blazkowicz dragged along the
+# deck's floor grating): it reads 10, MOVEMENT_MODE_MIDNIGHT_LIMITVIEW_NARROW
+# in movementMode_t's enum table, for the whole of it, and 0 for about a
+# millisecond at each cut, where a frame may take the pose. None of the gates
+# above holds there: the view sits at firstPersonViewOriginWorldSpace,
+# hudState stays 3 and isLetterboxView 0. LIMITVIEW_WIDE (11) is held too:
+# its name says it is the same mode with a wider cone. It was not seen.
+# Until the player object is found (1.4-3.3 s into a load) these hold too, and
+# the log gives this reason with "does not read" after it: a load that starts
+# in such a scene, like the opening, drew the pose there for those seconds
+# when they passed.
+# Marked cutscene: the scripted scene plays the player's body from the player's own
+# eyes. A load that does not read the mode yet still holds.
+[[gate]]
+kind = "while_equals"
+value = 10
+path = "<idPlayer>.playerVolatile.currentMovementMode"
+reason = "a scripted scene that plays the player's body (LIMITVIEW_NARROW)"
+unreadable = "block"
+cutscene = true
+
+# Marked cutscene, by the mode's name, as LIMITVIEW_NARROW above; not yet seen in game.
+[[gate]]
+kind = "while_equals"
+value = 11
+path = "<idPlayer>.playerVolatile.currentMovementMode"
+reason = "a scripted scene that plays the player's body (LIMITVIEW_WIDE)"
+unreadable = "block"
+cutscene = true

@@ -1,0 +1,14 @@
+name = "cdc"
+label = "cdc backend"
+about = "The cdc engine of Deus Ex: Human Revolution: the head pose in the active camera's world transform after the camera manager's update, served to the drawn view's reads alone while aim and gameplay read the clean one, and the crosshair's movie moved onto the aim (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Cdc.dll"
+
+[[game]]
+label = "Deus Ex: Human Revolution"
+exe = ["dxhr.exe"]
+files = ["DFEngine.dll"]
+
+[[game]]
+label = "Deus Ex: Human Revolution - Director's Cut"
+exe = ["DXHRDC.exe"]
+files = ["DFEngine.dll"]

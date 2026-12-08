@@ -1,0 +1,17 @@
+name = "cry"
+label = "CryEngine backend"
+about = "ISystem::Render view camera, found without per-build data"
+dll = "UniversalHeadTracking.Cry.dll"
+# The 32-bit build is CryEngine 1's (src/cry1).
+dll_x86 = "UniversalHeadTracking.Cry.x86.dll"
+
+[[game]]
+label = "CryEngine"
+modules = ["WHGame.dll", "PreyDll.dll"]
+
+# A build that keeps the engine in its own DLLs loads CrySystem.dll
+# (src/backend.cpp). No game claimed this way has been run yet, so each one
+# is untested until a profile names it.
+[[game]]
+label = "CryEngine"
+modules = ["CrySystem.dll"]

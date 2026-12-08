@@ -1,0 +1,70 @@
+schema = 1
+
+[game]
+name = "Outlast"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 238320, read 2026-12-03)"
+exe = "OLGame.exe"
+steam = 238320
+culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer that ULocalPlayer::CalcSceneView asks for while drawing the frame (CalcSceneViewDetour, non-null drawer), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
+
+# The front end. Outlast streams each chapter into the front end's world as a
+# LevelStreamingPersistent, so the persistent level's WorldInfo says
+# bIsMenuLevel all session; world_info is the streamed level's, as
+# UWorld::GetWorldInfo(TRUE) resolves it. A world that does not read (a load)
+# holds the pose off too.
+# outlast-headtracking src/game_state.cpp:158-196
+[[gate]]
+kind = "while_true"
+path = "world_info.bIsMenuLevel"
+reason = "front end"
+
+# Lean collision keeps the default TRACE_World (0x2086) and 15 cm. The mod used
+# 0x20BF, which takes characters in too, because it was the one mask it had
+# confirmed, and says so (src/config.h:38-47); this build's execTrace builds
+# 0x2086 for a trace that leaves actors out, as Thief's and Blue Estate's do.
+
+# The crosshair is a dot (OLHUD bShowCrosshair, on by default) that fades in
+# where something can be used. Native code in the HUD's PostRender draws it at
+# the middle of the canvas, ClipX * 0.5 by ClipY * 0.5, so for the length of
+# PostRender the clip size is set to twice where the shot lands, and the dot
+# lands there. With the head turned 25 degrees the dot sits about 270 pixels
+# off centre on the spot of the lobby's elevator door it marks with the head
+# straight, nothing is left at the centre, and a 25 cm lean leaves it on that
+# spot (w-ret-unreal run s1-outlast: step25-a0, step26-a25, step27-lean).
+# outlast-headtracking src/crosshair_hook.cpp:65-75; its notes, "The crosshair"
+[reticle]
+draw = "controller.myHUD.PostRender()"
+halves = ["controller.myHUD.Canvas.ClipX"]
+
+# Miles is drawn twice: the body the player sees (Miles_beheaded on the
+# pawn's Mesh, the camera on its Hero-Camera bone) and a hidden copy that only
+# casts his shadow (the ShadowParent of HeadMesh), with Miles_head, a static
+# mesh that is hidden in game and casts a hidden shadow, attached to its
+# Hero-Head bone. Turning that attachment turns the head in his shadow; the
+# camera does not ride it. Seen live 2026-11-04 (w-ue3 run outlast).
+[head]
+mesh = "pawn.HeadMesh.ShadowParent"
+bone = "Hero-Head"
+
+# The camcorder's lights are spot lights of the pawn itself, placed from it
+# each tick: NVLightPowered and NVLightDefault light the night vision,
+# DarkLight lights the dark around him without it. With night vision on,
+# NVLightPowered sat at the eye (Translation 20.5 2.4 168.5) aimed with the
+# view's pitch (Rotation pitch -69). With head yaw 30 DarkLight shone at yaw
+# 45, the light multiplier's 1.5, and back at 0 with the head centred (w-ue3
+# run outlast4); the shadow head turned 30 and back.
+[[follow]]
+component = "pawn.NVLightPowered"
+
+[[follow]]
+component = "pawn.NVLightDefault"
+
+[[follow]]
+component = "pawn.DarkLight"
+
+# Miles carries no weapon. The camcorder held up narrows the view (AOLHero's
+# DefaultFOV is the angle "while the player is neither running nor holding the
+# camcorder up"), which zoom compensation scales the head for.
+# outlast-headtracking src/build_profile.h:107-110; its notes, "Zoom compensation"
+[absent]
+ads = "Miles carries no weapon; the camcorder's zoom narrows the view, which zoom compensation handles"

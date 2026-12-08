@@ -1,0 +1,19 @@
+name = "saber"
+label = "Saber backend"
+about = "camera, menus and loading screens found in the executable at load, per-game profiles"
+dll = "UniversalHeadTracking.Saber.dll"
+
+[[game]]
+label = "Saber (combine, Direct3D 9)"
+about = "D3DXMatrixLookAtLH in the main camera, menus from the open dialogs, side mirrors"
+exe = ["MudRunner.exe"]
+
+[[game]]
+label = "Saber (combine, Direct3D 11)"
+about = "the main camera's look-at and perspective setters, menus from the open dialogs"
+exe = ["SnowRunner.exe"]
+
+[[game]]
+label = "Saber (gs)"
+about = "Camera::SetTransform from the camera system, menus from the sound state, loading screen"
+exe = ["Roadcraft - Retail.exe"]

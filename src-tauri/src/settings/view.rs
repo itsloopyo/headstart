@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! What the page shows of the settings, every value with its default filled in.
+
+use headshot::smoothing::Engine;
+use headstart_core::freelook::Tuning;
+use headstart_webcam::listed_fov::ListedFov;
+use serde::Serialize;
+
+use super::Store;
+use crate::boxart::ArtId;
+use crate::language;
+
+/// What the page shows of Headstart's settings, every value with its default filled in.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct View {
+    /// The language the window is shown in.
+    pub language: String,
+    /// Whether the player picked it, rather than Headstart following the system.
+    pub language_set: bool,
+    pub system_language: String,
+    pub auto_mode: bool,
+    /// Canonical text, empty for no key.
+    pub recenter_key: String,
+    pub recenter_key_set: bool,
+    /// Whether the Games page lists every game together rather than grouped by installed and not.
+    pub one_game_list: bool,
+    /// Whether the Games page lists the games Headstart listed most recently first, rather than by name.
+    pub newest_first: bool,
+    /// The games the Games page lists before the others, by game key.
+    pub favourite_games: Vec<String>,
+    /// Whether the window's close button keeps Headstart running in the tray.
+    pub close_to_tray: bool,
+    /// Whether Headstart downloads its own newer version and installs it at its next start.
+    pub update_automatically: bool,
+    pub tracker_port: u16,
+    pub tracker_port_set: bool,
+    pub tracker_smoothing: TrackerSmoothingValues,
+    pub webcam: WebcamValues,
+    /// The games whose old standalone mod the player keeps beside Headstart, by game key.
+    pub kept_old_mods: Vec<String>,
+    pub box_art: BoxArtValues,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoxArtValues {
+    /// Whether the Games page offers to download missing box art.
+    pub ask: bool,
+    pub ask_set: bool,
+    /// The games already offered, by art id, in order.
+    pub offered: Vec<ArtId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TrackerSmoothingValues {
+    /// Players whose tracker each game's backend smooths, in order.
+    pub players: Vec<u8>,
+    /// The amount, 0 lightest to 1 heaviest.
+    pub amount: f64,
+    pub set: TrackerSmoothingSet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct TrackerSmoothingSet {
+    pub players: bool,
+    pub amount: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WebcamValues {
+    pub camera: Option<String>,
+    /// The field of view the player set, or else the camera's listed one, or else headshot's
+    /// default.
+    pub fov_deg: f64,
+    /// The camera's listed field of view, if it is one Headstart knows.
+    pub fov_listed: Option<ListedFov>,
+    /// The amount, 0 lightest to 1 heaviest.
+    pub smoothing: f64,
+    /// How firmly Hold holds an axis the head is not moving while it moves another, 0 not at
+    /// all to 1 most.
+    pub moves: f64,
+    pub engine: Engine,
+    pub ask_camera: bool,
+    /// Whether Auto webcam starts the webcam by itself.
+    pub auto_start: bool,
+    /// Where the webcam's poses go instead of Headstart's tracker port, if anywhere.
+    pub send_port: Option<u16>,
+    /// Whether the camera's tilt is measured and the centre levelled by it.
+    pub camera_tilt: bool,
+    pub set: WebcamSet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct WebcamSet {
+    pub fov_deg: bool,
+    pub smoothing: bool,
+    pub moves: bool,
+    pub engine: bool,
+    pub ask_camera: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct MouseLookValues {
+    pub tuning: Tuning,
+    pub set: MouseLookSet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct MouseLookSet {
+    pub counts_per_degree: bool,
+    pub invert_yaw: bool,
+    pub invert_pitch: bool,
+    pub pause_on_cursor: bool,
+}
+
+impl Store {
+    pub fn view(&self) -> View {
+        let f = &self.file;
+        View {
+            language: language::code(f.language()),
+            language_set: f.language().is_some(),
+            system_language: language::code(None),
+            auto_mode: f.auto_on(),
+            recenter_key: f.recenter_key().to_string(),
+            recenter_key_set: f.recenter_key.is_some(),
+            one_game_list: f.one_game_list == Some(true),
+            newest_first: f.newest_first == Some(true),
+            favourite_games: f.favourite_games.as_ref().map_or_else(Vec::new, |g| g.get().iter().map(|k| k.get().to_string()).collect()),
+            close_to_tray: f.close_to_tray(),
+            update_automatically: f.update_automatically(),
+            tracker_port: f.tracker_port(),
+            tracker_port_set: f.tracker.as_ref().is_some_and(|t| t.port.is_some()),
+            tracker_smoothing: f.tracker_smoothing(),
+            webcam: f.webcam(),
+            kept_old_mods: f.old_mods.as_ref().map_or_else(Vec::new, |t| t.keep.get().iter().map(|k| k.get().to_string()).collect()),
+            box_art: BoxArtValues {
+                ask: f.box_art.as_ref().and_then(|b| b.ask).unwrap_or(true),
+                ask_set: f.box_art.as_ref().is_some_and(|b| b.ask.is_some()),
+                offered: f.box_art.as_ref().and_then(|b| b.offered.as_ref()).map_or_else(Vec::new, |o| o.get().to_vec()),
+            },
+            path: self.path.display().to_string(),
+        }
+    }
+}

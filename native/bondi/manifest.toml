@@ -1,0 +1,10 @@
+name = "bondi"
+label = "Team Bondi backend"
+about = "Team Bondi's engine for L.A. Noire: the head pose on the camera the frame is drawn from, the camera the game plays with left clean, with the frame rate unlocked and the picture fitted to wide monitors (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Bondi.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true
+
+[[game]]
+label = "Team Bondi (L.A. Noire)"
+exe = ["LANoire.exe"]

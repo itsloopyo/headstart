@@ -1,0 +1,66 @@
+schema = 1
+
+[game]
+engine = "hpl3"
+name = "SOMA"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 282140, read 2026-12-03)"
+exe = "Soma.exe"
+also_exe = ["Soma_NoSteam.exe"]
+steam = 282140
+culling = "backend: native/hpl3/src/view_hook.cpp: RenderViewportDetour writes the pose onto the viewport camera before cScene::RenderViewport, which opens with cCamera::GetExtendedFrustum, so the frustum it draws and culls with is the tracked one"
+
+# The engine gates (a map loaded, the player active, the game not paused, the
+# viewport on the player's own camera) come from every HPL3 game. These add the
+# player states the game takes the camera over in. SOMA's enum carries no
+# numbers (script/player/Player_Types.hps:17-39), so these are its positions,
+# which config/PlayerStates.cfg lists in the same place for each of the three.
+[[gate]]
+kind = "while_true"
+path = "cLux.IsLoadingScreenVisible"
+reason = "loading screen"
+
+[[gate]]
+kind = "while_true"
+path = "player.IsDead"
+reason = "dead"
+
+[[gate]]
+kind = "while_equals"
+path = "player.GetCurrentStateId"
+value = 14
+reason = "camera animation (ePlayerState_InteractiveCameraAnimation)"
+
+[[gate]]
+kind = "while_equals"
+path = "player.GetCurrentStateId"
+value = 17
+reason = "death (ePlayerState_Dead)"
+
+[[gate]]
+kind = "while_equals"
+path = "player.GetCurrentStateId"
+value = 20
+reason = "no player state (ePlayerState_Null)"
+
+# The player's FOV setting, in radians like the camera's.
+[zoom]
+base = "player.GetDefaultFOV"
+
+# Every crosshair the player draws is one of the hud/crosshair_*.tga files
+# script/player/Player.hps:99-132 lists, made with cGui_CreateGfxImage and drawn
+# on the game HUD with its middle at the HUD's middle (Player.hps:402-411), not
+# through cImGui.
+[reticle]
+centred_gui = true
+
+# Simon's flashlight, a spotlight the game sets to the camera's matrix every
+# tick it is lit (script/player/Player.hps:1418, 1668-1692).
+[[follow]]
+component = "light.Flashlight"
+
+# SOMA has no player body module: Simon is drawn only as the hands of a few
+# interactions, so there is no head to turn (no PlayerBodyHandler in script/,
+# unlike the Amnesia games).
+[absent]
+head = "SOMA draws no body for Simon in play, so there is no head to turn"
+ads = "Simon carries no gun, so there are no sights to raise"

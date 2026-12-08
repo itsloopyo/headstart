@@ -1,0 +1,10 @@
+# Where Headstart leaves the order for the backend it injects into a process, read by headstart-core
+# (game_files::Place::order) and native/common (paths.cpp) alike.
+#
+# Columns, tab separated:
+#   pid        the process
+#   order      its order, under %LOCALAPPDATA% when no data-dir file is beside the backend DLL
+#   dir-order  its name in the folder a data-dir file names
+pid	order	dir-order
+1234	com.cameraunlock.desktop\orders\1234.toml	UniversalHeadTracking.1234.order.toml
+4294967295	com.cameraunlock.desktop\orders\4294967295.toml	UniversalHeadTracking.4294967295.order.toml

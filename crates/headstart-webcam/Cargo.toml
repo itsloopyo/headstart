@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: LicenseRef-Headstart
+# Copyright (c) 2026 itsloopyo
+
+[package]
+name = "headstart-webcam"
+description = "Webcam head tracking with headshot-runtime's tracker"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+headshot = { path = "../../headshot-runtime/crates/headshot" }
+headshot-ort = { path = "../../headshot-runtime/crates/headshot-ort" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+headshot-v4l2 = { path = "../../headshot-runtime/crates/headshot-v4l2" }
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "=0.62.2"
+windows = { version = "=0.62.2", features = [
+  "Win32_Foundation",
+  "Win32_Media_DirectShow",
+  "Win32_Media_KernelStreaming",
+  "Win32_Media_MediaFoundation",
+  "Win32_System_Com",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+] }

@@ -1,0 +1,77 @@
+schema = 1
+
+# Dishonored: Definitive Edition, Binaries\Win64\Dishonored.exe, and the 2012
+# game, Binaries\Win32\Dishonored.exe, which shares the exe name.
+[game]
+name = "Dishonored"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 205100, read 2026-12-03)"
+exe = "Dishonored.exe"
+steam = 205100
+gog = 1701063787
+culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer that ULocalPlayer::CalcSceneView asks for while drawing the frame (CalcSceneViewDetour, non-null drawer), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
+
+# The main and pause menus are Scaleform movies the UI manager holds; a null
+# movie is a menu not loaded, which reads as no menu here. These are the names
+# the 2012 mod reflects (dishonored-headtracking src/runtime_discovery.cpp:383-395,
+# src/runtime_layout.cpp:63-84). The Definitive Edition mod has no menu gate
+# (dishonored-definitive-edition-headtracking src/camera_hook.cpp:63-86), so a
+# build without these names runs as that mod does, tracking in the menus.
+# Cutscenes, takedowns and death cameras are tracked, as both mods do.
+[[gate]]
+kind = "while_true"
+path = "game_mode.m_pGlobalUIManager.m_pMainMenu.bMovieIsOpen"
+unreadable = "pass"
+reason = "main menu"
+
+[[gate]]
+kind = "while_true"
+path = "game_mode.m_pGlobalUIManager.m_pPauseMenu.bMovieIsOpen"
+unreadable = "pass"
+reason = "pause menu"
+
+# The lean is held 20 cm off walls by the line check AActor::execTrace makes,
+# with TRACE_World (0x2086).
+# dishonored-definitive-edition-headtracking src/config.h:30-34; src/camera_collision.cpp:41-48
+[collision]
+radius_cm = 20
+
+# The crosshair is the HUD movie's _root._dot_mc, which DisGFxMoviePlayerHUD's
+# native crosshair update places at m_CrosshairCurPos (SetDisplayInfo) once
+# each view is drawn: UGameViewportClient::Draw calls it through the
+# controller after CalcSceneView, outside any event, while m_pHUD is open. The
+# update sets m_CrosshairTargetPos to the middle of the movie, or with a ranged
+# weapon at times to a world point it projects through the drawn view itself,
+# and the HUD's tick eases m_CrosshairCurPos toward it. The screen in the
+# movie's units is m_MovieSpaceSize, its edges m_EmptySpace before the movie's
+# 0 (the movie is fitted inside a wider or taller screen). Read from the 2012
+# Steam exe (Binaries\Win32, build 8335061) and DishonoredGame.upk; the 2012
+# mod wrote m_CrosshairCurPos before the update the same way. The update's
+# middle is m_MovieSize / 2, which is m_MovieSpaceSize / 2 - m_EmptySpace, and
+# its own projection is m_MovieSpaceSize / 2 * (1 + ndc) - m_EmptySpace. The
+# member names at those offsets are read from the package's declaration order,
+# not seen live. The Definitive Edition was not read.
+# dishonored-headtracking src/crosshair_hook.cpp:58-91; src/runtime_discovery.cpp:424-429,698-816
+[reticle]
+eased = "game_mode.m_pGlobalUIManager.m_pHUD.m_CrosshairCurPos"
+eased_toward = "game_mode.m_pGlobalUIManager.m_pHUD.m_CrosshairTargetPos"
+screen = ["game_mode.m_pGlobalUIManager.m_pHUD.m_MovieSpaceInfoOnLastPreRender.m_MovieSpaceSize.X",
+          "game_mode.m_pGlobalUIManager.m_pHUD.m_MovieSpaceInfoOnLastPreRender.m_MovieSpaceSize.Y"]
+screen_inset = ["game_mode.m_pGlobalUIManager.m_pHUD.m_MovieSpaceInfoOnLastPreRender.m_EmptySpace.X",
+                "game_mode.m_pGlobalUIManager.m_pHUD.m_MovieSpaceInfoOnLastPreRender.m_EmptySpace.Y"]
+
+# Corvo is drawn as first-person arms only (pMesh, Skm_Player, seen only by
+# him, CastShadow false); what hangs from it is the casting effect and the
+# held sword and pistol on the hand joints. The pawn holds no light. Seen live
+# in the 2012 game 2026-11-04 (w-ue3 run dis1).
+[absent]
+head = "Corvo is drawn as first-person arms that cast no shadow, so no view shows his head"
+light-follow = "Corvo carries no light"
+first-person = "played in first person"
+# The Definitive Edition exe's natives name an iron sight only as a cheat
+# command, execEnableIronSight, and the zoom as execDis_Zoom, the mask's
+# spyglass (its native names as read for
+# dishonored-definitive-edition-headtracking). The spyglass moves the FOV, so
+# zoom compensation handles it. The 2012 build's packages are not installed
+# here to read the same from.
+# Dishonored 2 is the same (native/idtech5/profiles/Dishonored2.toml).
+ads = "no iron sights or scopes; the crossbow and pistol fire from the hip, and the spyglass zoom narrows the view, which zoom compensation handles"

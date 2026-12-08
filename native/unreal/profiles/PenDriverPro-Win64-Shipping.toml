@@ -1,0 +1,66 @@
+schema = 1
+
+[game]
+name = "Pacific Drive"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1458140, read 2026-12-03)"
+exe = "PenDriverPro-Win64-Shipping.exe"
+steam = 1458140
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# The mod tracks with the view target on a plain CameraActor (the in-car
+# camera) as well as on the pawn (PDP_MainCharacter_C), so the engine
+# view-target gate, which would hold every frame in the car, is off. The class
+# gate on the view target below stands in for it.
+# pacific-drive-headtracking src/game_state.h:46-51; src/game_state.cpp:245-251
+#
+# The mod's pause check is AWorldSettings::PauserPlayerState on the
+# controller's level, which the engine paused gate covers. Its no-pawn check is
+# the engine's no-pawn gate.
+# src/game_state.cpp:125-208,263-286
+[gates]
+view_target = false
+
+# The main menu controller possesses a live pawn too, so the mod blocks on its
+# class.
+# src/game_state.cpp:130-132,277-278
+[[gate]]
+kind = "class"
+path = "controller"
+forbid = ["BP_MainMenu_PlayerController_C"]
+reason = "main menu"
+
+# Cutscene: the view target's class name contains CineCamera or Cinematic. The
+# mod matches either case and only the target's own class; this matches the
+# class chain, case-sensitive. No view target passes, as in the mod.
+# src/game_state.cpp:210-257,287-288
+# Marked cutscene: only a cine camera matches.
+[[gate]]
+kind = "class"
+path = "view_target"
+forbid = ["*CineCamera*", "*Cinematic*"]
+reason = "cutscene (view target is a cine camera)"
+unreadable = "pass"
+cutscene = true
+
+# The mod has no cursor gate; the engine cursor gate stays on here. Whether the
+# game raises bShowMouseCursor anywhere in play is not checked.
+# src/game_state.cpp:259-301
+
+# The crosshair, and the full-screen container that holds the interaction
+# highlights and prompts, which the game projects from the clean view. One
+# translation moves every child with it. The mod also scales the container by
+# its FovOffset ratio, which has nothing to scale here.
+# src/reticle.cpp:20-38; its notes, "HUD elements do not use the engine's projection"
+[reticle]
+widget = ["Widget_Crosshair_C", "UMG_Highlight_Screen_C"]
+
+# The game moves its own FOV with speed and context (CarFOV, PlayerFOV,
+# bSpeedBasedFOV) and has no zoom. Compensating against the widest FOV seen
+# would shrink the head pose after every speed widening, and the mod has no
+# zoom compensation.
+# its notes, "Field of view: measured off the projection matrix, changed there too"
+[zoom]
+enabled = false
+
+# The mod has no lean collision. Collision stays on as for every game; how the
+# sweep meets the car interior from the in-car CameraActor is not checked.

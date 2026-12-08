@@ -1,0 +1,258 @@
+# Headstart
+
+<!-- languages -->
+[English](README.md) | [简体中文](docs/readme/README.zh-CN.md) | [Русский](docs/readme/README.ru.md) | [Українська](docs/readme/README.uk.md) | [Español](docs/readme/README.es.md) | [Português (Brasil)](docs/readme/README.pt-BR.md) | [Deutsch](docs/readme/README.de.md) | [Français](docs/readme/README.fr.md) | [日本語](docs/readme/README.ja.md) | [Polski](docs/readme/README.pl.md) | [한국어](docs/readme/README.ko.md) | [Türkçe](docs/readme/README.tr.md) | [繁體中文](docs/readme/README.zh-TW.md) | [ไทย](docs/readme/README.th.md) | [Italiano](docs/readme/README.it.md) | [Čeština](docs/readme/README.cs.md)
+<!-- /languages -->
+
+<p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 with head tracking"></p>
+
+Head tracking for PC games. Look around with your head, aim with your mouse or controller.
+
+All you need is a webcam. Pick one of the [117 supported games](#supported-games) in Headstart, start
+it, and look around. Headstart doesn't change any game files. If you already have a head tracker,
+Headstart works with any [OpenTrack](https://github.com/opentrack/opentrack) compatible tracker.
+
+It runs on Windows, and [on Linux](#linux) for games you play through Proton.
+
+## Getting started
+
+<p align="center"><img src="assets/games-page.jpg" width="800" alt="Headstart's Games page"></p>
+
+1. [Download Headstart](https://github.com/itsloopyo/headstart/releases/latest), install it and open it.
+2. On the **Tracker** page, pick **Webcam** and press Start. A green box around your head means it
+   can see you. Using something else? Point it at the address and port shown on that page.
+3. Look at the screen and keep your head still for a second or two. That sets the webcam's centre.
+   Press Delete to set it again whenever you like.
+4. On the **Games** page, click a game to start it.
+
+You can also start games the way you normally do. Turn on **Auto inject** at the top left of the
+window, leave Headstart in the tray, and it turns head tracking on when you switch to a supported
+game.
+
+No webcam? [Headcam](https://headcam.app) is my free app that turns your phone into a head tracker.
+
+## What you get
+
+- **Look and aim separately.** Your head turns the view, and your mouse or stick still decides where
+  you shoot. The crosshair stays where your shots will land.
+- **Lean as well as turn**, without poking your head through walls.
+- **Torches follow your head**, and so does your character's head in games that allow it.
+- **First person in third person games**, with shooter controls where the game allows it.
+- **Split screen head tracking**, with a tracker for each player.
+- **Fixes for older games**, like frame rate unlocks. You can turn each one off.
+
+Not every game has all of these. Each game's page in Headstart shows what it has.
+
+## Keys
+
+| Keys | What it does |
+|---|---|
+| End or Ctrl+Shift+Y | Turn head tracking on or off |
+| Delete or Ctrl+Shift+R | Recenter the webcam |
+| ScrollLock or Ctrl+Shift+B | Switch first person on or off |
+| Insert or Ctrl+Shift+U | Change the aim mode |
+| PageUp or Ctrl+Shift+G | Turn and lean, only turn, or only lean |
+| PageDown or Ctrl+Shift+H | Turn around the world's vertical axis or the camera's own |
+
+You can change them all in Settings, for every game or just one. If you use a phone or another
+tracker, recenter in its own app.
+
+## Anti-cheat and multiplayer
+
+**Please read this before you play online.**
+
+- **Easy Anti-Cheat and BattlEye:** Headstart never runs alongside them. Some games can be started
+  without their anti-cheat, and Headstart does that for you.
+- **Games that might ban you online:** Headstart warns you first. Only play those offline or on
+  private servers.
+- **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
+  head tracking injected.
+- **PvP:** Headstart tries to turn itself off when it can tell you're in a PvP match, but it
+  can't tell in every game, and it does not remove the injected mod.
+
+The full rules are in [docs/anti-cheat.md](docs/anti-cheat.md).
+
+## Supported games
+
+A game update can break head tracking until I fix it. If that happens, tell me on
+[Discord](https://discord.gg/8H97rteh3b).
+
+<details>
+<summary>All 117 games</summary>
+
+- ABZU
+- Alien: Isolation
+- Amnesia: The Dark Descent
+- Assetto Corsa EVO
+- Assetto Corsa Rally
+- BioShock 2 Remastered
+- BioShock Infinite
+- BioShock Remastered
+- Black & White
+- Black Mesa
+- Blue Estate
+- Blue Prince
+- Bully: Scholarship Edition
+- Burnout Paradise: The Ultimate Box
+- Cyberpunk 2077
+- Dead Island 2
+- Deep Rock Galactic
+- Deus Ex: Human Revolution
+- Deus Ex: Human Revolution - Director's Cut
+- Dishonored
+- DOOM (2016)
+- DOOM 3
+- DOOM 3: BFG Edition
+- Dungeon Defenders
+- Dying Light 2
+- Eternal Afternoon
+- F.E.A.R.
+- Fallout 3
+- Fallout 4
+- Fallout: New Vegas
+- Far Cry 6
+- Firewatch
+- Garry's Mod
+- Ghostrunner
+- Ghostrunner 2
+- Gone Home
+- Grand Theft Auto III - The Definitive Edition
+- Grand Theft Auto IV (single player only)
+- Grand Theft Auto: San Andreas - The Definitive Edition
+- Grand Theft Auto: Vice City - The Definitive Edition
+- Green Hell
+- Half-Life 2
+- Hardspace: Shipbreaker
+- High on Life
+- Horizon Chase Turbo
+- Indiana Jones and the Great Circle
+- Jump Space
+- Kingdom Come: Deliverance
+- Kingdom Come: Deliverance II
+- L.A. Noire
+- Left 4 Dead 2
+- Metro 2033 Redux
+- Minecraft: Bedrock Edition
+- Minecraft: Java Edition 26.1 and later
+- Mirror's Edge
+- MudRunner
+- No Man's Sky
+- ObsCure
+- Outer Wilds
+- Outlast
+- Pacific Drive
+- Pathologic 2
+- PEAK
+- Portal
+- Portal 2
+- Portal with RTX
+- Prey
+- Quake II RTX
+- R.E.P.O.
+- Red Dead Redemption 2 (single player only)
+- Resident Evil 2
+- Resident Evil 3
+- Resident Evil 6
+- Resident Evil Requiem
+- Return of the Obra Dinn
+- Risk of Rain 2
+- RoadCraft
+- Roadside Research
+- RV There Yet?
+- Scorn
+- Screencheat
+- Shadows of Doubt
+- SnowRunner
+- SOMA
+- Spec Ops: The Line
+- Starfield
+- Still Wakes the Deep
+- Subliminal
+- Subnautica
+- Subnautica 2
+- Subnautica: Below Zero
+- Superliminal
+- System Shock
+- Tacoma
+- Tesla Effect: A Tex Murphy Adventure
+- The Ascent
+- The Elder Scrolls IV: Oblivion Remastered (the Microsoft Store version)
+- The Elder Scrolls V: Skyrim Special Edition
+- The Forest
+- The Forgotten City
+- The Last of Us Part II Remastered
+- The Outer Worlds: Spacer's Choice Edition
+- The Stanley Parable
+- The Vanishing of Ethan Carter Redux
+- The Witness
+- Tiny Tina's Wonderlands
+- Trepang2
+- Valheim
+- Viewfinder
+- Voices of the Void
+- What Remains of Edith Finch
+- Wobbly Life
+- Wolfenstein II: The New Colossus
+- Wreckfest
+- Wreckfest 2
+- YAPYAP
+- Zeepkist
+
+</details>
+
+Want one that isn't here? Ask on [Discord](https://discord.gg/8H97rteh3b). Until then, some other
+games can use **Mouse look**, which turns your head movement into mouse movement, so your aim moves
+with your head.
+
+## Linux
+
+Download the `.tar.gz`, unpack it somewhere in your home folder and run `Headstart/bin/headstart`. It
+needs WebKitGTK 4.1, GTK 3, libayatana-appindicator, zenity and `notify-send`.
+
+There's also a `.deb` for Ubuntu 24.04, Mint 22 and later, which installs those for you. Both update
+themselves, but the `.deb` asks for your password each time.
+
+If a game has its own Linux version, pick a Proton version for it in Steam, under Properties >
+Compatibility. Project Zomboid is the exception: it works as it is.
+
+## Help
+
+Something not working? On the game's page, press **Copy the details for a problem report** and paste
+it into [Discord](https://discord.gg/8H97rteh3b).
+
+If you still have one of my older head tracking mods in a game, Headstart offers to take it out for
+you. It keeps a copy of the files.
+
+More detail: [settings and files](docs/settings.md), and [trackers](docs/trackers.md).
+
+## Building from source
+
+You need [Pixi](https://pixi.sh), [pnpm](https://pnpm.io) 10.17.0, Rust, MSVC with CMake and the
+.NET SDK. For Linux, see [docs/development.md](docs/development.md#on-linux).
+
+```sh
+git submodule update --init
+export HEADSTART_NO_PRERELEASE=1   # in PowerShell: $env:HEADSTART_NO_PRERELEASE = 1
+pixi run dev        # the app with hot reload
+pixi run test       # all the tests
+pixi run build      # target/release/headstart.exe
+```
+
+`HEADSTART_NO_PRERELEASE` leaves out the games I'm still working on, which are in a private
+repository. [docs/development.md](docs/development.md) explains how it all works.
+
+## Licence
+
+Headstart is free, and I'll never charge for it. The source is here so you can see what it does and
+help improve it should you choose to do so, but it isn't open source. You can change it and build it
+for yourself, and send me pull requests. You need my written permission to share a build, or to use
+the code or game profiles in something else. The exact terms are in [LICENSE](LICENSE), and for pull
+requests in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Head tracking by Headshot: https://github.com/itsloopyo/headshot-runtime. Its models have their own licence, in
+`headshot-runtime/models/headshot/LICENSE`. The camera tilt net is GeoCalib's, copyright 2024 ETH
+Zurich, under CC BY 4.0. Everything else I've used is in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Headstart has no game code or assets in it, and isn't affiliated with or endorsed by any game's
+developer or publisher, or by any engine maker or store.

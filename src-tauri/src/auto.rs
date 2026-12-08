@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! Auto inject: the game in the foreground gets head tracking without a click. Each
+//! process is looked at once; what came of it is kept so a failure is shown, not retried.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use headstart_core::engine::{self, Probe};
+use headstart_core::locale::Msg;
+use headstart_core::manifest::Backends;
+use headstart_core::msg;
+use headstart_core::package::Catalog;
+use headstart_core::process;
+use headstart_core::profiled::{manual_by_profile, parked, refused_by_profile, ProcessFacts, Profiled};
+use tauri::{AppHandle, Manager};
+
+use crate::games::backends;
+use crate::packages::Packages;
+use crate::relays::{load_backend, Load};
+use crate::{oldmods, settings, App, PRERELEASE_SHOWN};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Decision {
+    /// Load this backend DLL.
+    Enable(PathBuf),
+    AlreadyLoaded,
+    /// Not a game Headstart supports, or not one it can tell yet: nothing to say about it,
+    /// and it is looked at again later.
+    Ignore,
+    /// A supported game Auto inject will not touch, and why.
+    Refuse(Msg),
+}
+
+/// `started` is what `App::started_without_anticheat` says of the process: a game whose
+/// files or profile show Easy Anti-Cheat or BattlEye is turned on only when its profile
+/// names how it starts without it and `started` is `Some(Ok)`. A game
+/// `engine::refused_game` names is refused before anything claims it. A pre-release game,
+/// and a game no profile names, is refused unless `prerelease_shown` (`crate::PRERELEASE_SHOWN`).
+pub fn decide(
+    backends: &Backends,
+    catalog: Option<&Catalog>,
+    probe: &Probe,
+    process: &dyn ProcessFacts,
+    started: Option<Result<(), Msg>>,
+    prerelease_shown: bool,
+) -> Decision {
+    if let Some(why) = engine::refused_game(probe) {
+        return Decision::Refuse(why);
+    }
+    let id = match backends.identify_packaged(probe, process, catalog) {
+        Ok((id, _)) => id,
+        Err(e) => return Decision::Refuse(e.into()),
+    };
+    let Some(dll) = id.dll else { return Decision::Ignore };
+    let profile = id.info.profile.expect("a claimed game has a profile answer");
+    if let Some(why) = parked(&profile, prerelease_shown) {
+        return Decision::Refuse(why);
+    }
+    let starts_without = matches!(profile, Profiled::Named { starts_without_anticheat: true, .. });
+    let shows_anticheat = engine::anticheat(probe).is_some()
+        || probe.anticheat_read_error.is_some()
+        || matches!(profile, Profiled::Named { refused_anticheat: Some(_), .. });
+    if shows_anticheat && starts_without {
+        match started {
+            Some(Ok(())) => {}
+            Some(Err(why)) => return Decision::Refuse(msg!("auto.leaves_alone", why = why)),
+            None => return Decision::Refuse(msg!("auto.only_play")),
+        }
+    }
+    if let Some(e) = probe.module_read_error.as_ref().or(probe.anticheat_read_error.as_ref()) {
+        return Decision::Refuse(msg!("auto.unchecked").because(e));
+    }
+    if !(starts_without && started == Some(Ok(()))) {
+        if let Some(ac) = engine::anticheat(probe) {
+            return Decision::Refuse(msg!("auto.leaves_anticheat", anticheat = ac));
+        }
+    }
+    if let Some(file) = engine::installed_mod(probe, &|n| backends.is_ours(n)) {
+        return Decision::Refuse(msg!("auto.mod_installed", file = file));
+    }
+    if let Some(e) = &probe.mark_read_error {
+        return Decision::Refuse(msg!("auto.mod_unchecked").because(e));
+    }
+    if backends.any_loaded(&probe.module_names) {
+        return Decision::AlreadyLoaded;
+    }
+    match profile {
+        // PunkBuster: only by hand, after the player accepts the warning (enable.rs enable_game).
+        Profiled::Named { refused_anticheat: None, manual_anticheat: Some(ac), .. } => Decision::Refuse(manual_by_profile(ac)),
+        Profiled::Named { refused_anticheat: Some(_), manual_anticheat: None, starts_without_anticheat: true, .. } => Decision::Enable(dll),
+        Profiled::Named { refused_anticheat: Some(ac), .. } => Decision::Refuse(refused_by_profile(ac)),
+        Profiled::Named { .. } => Decision::Enable(dll),
+        Profiled::Untested => Decision::Refuse(msg!("auto.untested")),
+        Profiled::Pending { .. } => Decision::Ignore,
+    }
+}
+
+const AUTO_RECHECK: Duration = Duration::from_secs(15);
+
+/// Lets go of games that have closed, so Auto inject frees the tracker's port once the
+/// last one is gone.
+fn forget_closed_games(app: &AppHandle) {
+    let state = app.state::<App>();
+    let pids: Vec<u32> = state.relays.lock().keys().copied().collect();
+    if pids.is_empty() {
+        return;
+    }
+    let backends = backends(app).expect("a game was turned on, so the backends loaded");
+    // Only the module list is read: a whole probe reads the game's folder and executable too.
+    let closed: Vec<u32> = pids
+        .into_iter()
+        .filter(|&pid| {
+            has_closed(process::module_names(pid), backends, || matches!(process::wait_exit(pid, Duration::ZERO), Ok(true)))
+        })
+        .collect();
+    if closed.is_empty() {
+        return;
+    }
+    state.relays.lock().retain(|pid, _| !closed.contains(pid));
+    state.reconcile();
+}
+
+/// Whether a game Headstart turned on is done with it: its backend is no longer loaded, or the
+/// process has exited. A module list can fail to read while the game loads one, so a failed
+/// read lets go only of a process that `exited`.
+fn has_closed(modules: Result<Vec<String>, headstart_core::Error>, backends: &Backends, exited: impl FnOnce() -> bool) -> bool {
+    match modules {
+        Ok(m) => !backends.any_loaded(&m),
+        Err(_) => exited(),
+    }
+}
+
+pub fn step(app: &AppHandle, own: u32) {
+    forget_closed_games(app);
+    let state = app.state::<App>();
+    // An expired lease, or Headstart's window losing the focus, closes the port with no command.
+    let leased = state.tracker_lease.lock().is_some();
+    if leased {
+        state.reconcile();
+    }
+    // Nothing runs while settings.toml could not be read.
+    if !state.settings_with(settings::File::auto_on).unwrap_or(false) || state.tracker.lock().stopped {
+        return;
+    }
+    // The games list shows why the backends could not be read.
+    let Ok(backends) = backends(app) else { return };
+    let Some(pid) = process::foreground_pid() else { return };
+    if pid == own || state.auto_done.lock().contains_key(&pid) {
+        return;
+    }
+    if state.auto_ignored.lock().get(&pid).is_some_and(|at| at.elapsed() < AUTO_RECHECK) {
+        return;
+    }
+    // A window this process may not read (one running elevated) shows its reason in
+    // the game list; Auto inject has nothing to add.
+    let Ok(probe) = process::probe(pid) else {
+        state.auto_ignored.lock().insert(pid, Instant::now());
+        return;
+    };
+    // A module list can fail to read while the game loads a module: it is read again
+    // later, and the game list shows why meanwhile.
+    if probe.module_read_error.is_some() {
+        state.auto_ignored.lock().insert(pid, Instant::now());
+        return;
+    }
+    let started = state.started_without_anticheat(pid);
+    let catalog = app.state::<Packages>().catalog();
+    let note = match decide(backends, catalog.as_deref(), &probe, &process::Live(pid), started, PRERELEASE_SHOWN) {
+        Decision::Ignore => {
+            state.auto_ignored.lock().insert(pid, Instant::now());
+            return;
+        }
+        Decision::AlreadyLoaded => None,
+        Decision::Refuse(why) => Some(why),
+        Decision::Enable(dll) => match process::exe_path(pid).map(|exe| oldmods::refusal(&exe)) {
+            Err(e) => Some(could_not(e.into())),
+            Ok(Some(why)) => Some(msg!("auto.leaves_alone", why = why)),
+            Ok(None) => match load_backend(app, &dll, pid, None) {
+                Ok(Load::On(_)) => Some(msg!("auto.on")),
+                // The note is on the game's page, and Auto inject looks again once the package is in
+                // or the player clicks OK on the online warning.
+                Ok(Load::Waiting(_)) => return,
+                Err(e) => Some(could_not(e)),
+            },
+        },
+    };
+    state.auto_done.lock().insert(pid, note);
+}
+
+fn could_not(why: Msg) -> Msg {
+    why.within(msg!("auto.failed_unsaid"), |why| msg!("auto.failed", why = why))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use headstart_core::catalog::CatalogGame;
+    use headstart_core::manifest;
+    use headstart_core::Error;
+    use std::path::Path;
+
+    struct NoProcess;
+
+    impl ProcessFacts for NoProcess {
+        fn arguments(&self) -> Result<Vec<String>, Error> {
+            panic!("the test asked for the command line")
+        }
+        fn module_path(&self, name: &str) -> Result<Option<PathBuf>, Error> {
+            panic!("the test asked for module {name}")
+        }
+    }
+
+    #[test]
+    fn a_game_is_let_go_once_its_backend_is_gone_or_it_has_exited() {
+        let b = backends();
+        let ours = vec!["FSD-Win64-Shipping.exe".to_string(), "UniversalHeadTracking.Unreal.dll".to_string()];
+        assert!(!has_closed(Ok(ours), &b, || panic!("the module list read")));
+        assert!(has_closed(Ok(vec!["FSD-Win64-Shipping.exe".to_string()]), &b, || panic!("the module list read")));
+        let unread = || Err(Error::Invalid("Module32NextW(42)".into()));
+        assert!(!has_closed(unread(), &b, || false), "a module list that failed to read is not a closed game");
+        assert!(has_closed(unread(), &b, || true));
+    }
+
+    fn backends() -> Backends {
+        let text = "name = \"unreal\"\nlabel = \"Unreal\"\ndll = \"UniversalHeadTracking.Unreal.dll\"\n[[game]]\ndetector = \"unreal-engine\"\n";
+        let mut b = manifest::parse("unreal", Path::new(r"C:\b\unreal\manifest.toml"), text).unwrap();
+        b.profiles.push(CatalogGame { name: "Deep Rock Galactic".into(), exes: vec!["FSD-Win64-Shipping.exe".into()], ..CatalogGame::default() });
+        Backends { list: vec![b] }
+    }
+
+    fn ue_game() -> Probe {
+        Probe {
+            executable_name: "FSD-Win64-Shipping.exe".into(),
+            module_names: vec!["FSD-Win64-Shipping.exe".into(), "kernel32.dll".into()],
+            ..Probe::default()
+        }
+    }
+
+    fn decide(b: &Backends, p: &Probe) -> Decision {
+        super::decide(b, None, p, &NoProcess, None, false)
+    }
+
+    #[test]
+    fn refuses_a_game_whose_module_list_could_not_be_read() {
+        let mut p = ue_game();
+        p.module_read_error = Some("module list unreadable (denied)".into());
+        assert_eq!(
+            decide(&backends(), &p),
+            Decision::Refuse(msg!("auto.unchecked").because("module list unreadable (denied)"))
+        );
+    }
+
+    /// Ready or Not's shape: EAC by its profile and its EOS bootstrapper, with a start without it.
+    fn eac_game() -> (Backends, Probe) {
+        let mut b = backends();
+        b.list[0].profiles[0].refused_anticheat = Some("Easy Anti-Cheat");
+        b.list[0].profiles[0].no_anticheat = Some(headstart_core::catalog::ExeStart {
+            exe: "FSD/Binaries/Win64/FSD-Win64-Shipping.exe".into(),
+            args: Vec::new(),
+            dir: None,
+            skips: "FSD.exe".into(),
+            evidence: "e".into(),
+            online: Some("o".into()),
+        });
+        let p = Probe { eos_anticheat: Some(r"C:\g\FSD.exe".into()), ..ue_game() };
+        (b, p)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn turns_on_a_game_with_anticheat_only_when_play_started_it_without() {
+        let (b, p) = eac_game();
+        let dll = Decision::Enable(PathBuf::from(r"C:\b\unreal\UniversalHeadTracking.Unreal.dll"));
+        assert_eq!(super::decide(&b, None, &p, &NoProcess, Some(Ok(())), false), dll);
+        assert!(matches!(super::decide(&b, None, &p, &NoProcess, None, false), Decision::Refuse(r) if r.to_string().contains("only when Headstart's Play started it")));
+        let why = msg!("guard.parent_gone");
+        assert_eq!(super::decide(&b, None, &p, &NoProcess, Some(Err(why.clone())), false), Decision::Refuse(msg!("auto.leaves_alone", why = why)));
+        let mut unread = p.clone();
+        unread.anticheat_read_error = Some("denied".into());
+        assert!(matches!(super::decide(&b, None, &unread, &NoProcess, Some(Ok(())), false), Decision::Refuse(r) if r.to_string().contains("could not check")));
+        // Without the start in its profile, Play having started it counts for nothing.
+        let mut no_start = b.clone();
+        no_start.list[0].profiles[0].no_anticheat = None;
+        assert!(matches!(super::decide(&no_start, None, &p, &NoProcess, Some(Ok(())), false), Decision::Refuse(r) if r.to_string().contains("Easy Anti-Cheat")));
+        // Nor for a game whose files show anti-cheat and whose profile names none.
+        let mut plain = backends();
+        plain.list[0].profiles[0].refused_anticheat = None;
+        assert!(matches!(super::decide(&plain, None, &p, &NoProcess, Some(Ok(())), false), Decision::Refuse(r) if r.to_string().contains("Easy Anti-Cheat")));
+    }
+
+    #[test]
+    fn leaves_a_game_with_punkbuster_to_the_player_whoever_started_it() {
+        let mut b = backends();
+        b.list[0].profiles[0].manual_anticheat = Some("PunkBuster");
+        let why = Decision::Refuse(msg!("auto.manual", anticheat = "PunkBuster"));
+        assert_eq!(decide(&b, &ue_game()), why);
+        // Play does not start it any differently, and its say counts for nothing here.
+        assert_eq!(super::decide(&b, None, &ue_game(), &NoProcess, Some(Ok(())), false), why);
+        let mut loaded = ue_game();
+        loaded.module_names.push("UniversalHeadTracking.Unreal.dll".into());
+        assert_eq!(decide(&b, &loaded), Decision::AlreadyLoaded, "turned on by hand, so Auto inject has nothing to say");
+        // Easy Anti-Cheat or BattlEye beside it still refuses it outright, start or no start.
+        let (mut eac, p) = eac_game();
+        eac.list[0].profiles[0].manual_anticheat = Some("PunkBuster");
+        assert!(matches!(super::decide(&eac, None, &p, &NoProcess, Some(Ok(())), false), Decision::Refuse(r) if r.to_string().contains("Easy Anti-Cheat")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn turns_on_a_pre_release_game_only_where_pre_release_games_are_shown() {
+        let mut b = backends();
+        b.list[0].profiles[0].prerelease = Some("the gun swings".into());
+        assert_eq!(decide(&b, &ue_game()), Decision::Refuse(msg!("auto.prerelease", why = "the gun swings")));
+        let dll = Decision::Enable(PathBuf::from(r"C:\b\unreal\UniversalHeadTracking.Unreal.dll"));
+        assert_eq!(super::decide(&b, None, &ue_game(), &NoProcess, None, true), dll);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn enables_a_supported_game() {
+        assert_eq!(decide(&backends(), &ue_game()), Decision::Enable(PathBuf::from(r"C:\b\unreal\UniversalHeadTracking.Unreal.dll")));
+    }
+
+    #[test]
+    fn ignores_what_it_does_not_support() {
+        let p = Probe { executable_name: "notepad.exe".into(), ..Probe::default() };
+        assert_eq!(decide(&backends(), &p), Decision::Ignore);
+    }
+
+    #[test]
+    fn leaves_a_game_no_profile_names_parked_or_in_a_development_build_to_the_user() {
+        let p = Probe { executable_name: "Abzu-Win64-Shipping.exe".into(), ..ue_game() };
+        assert_eq!(decide(&backends(), &p), Decision::Refuse(msg!("auto.unprofiled")));
+        let dev = |p: &Probe| super::decide(&backends(), None, p, &NoProcess, None, true);
+        assert_eq!(dev(&p), Decision::Refuse(msg!("auto.untested")));
+        let mut loaded = p;
+        loaded.module_names.push("UniversalHeadTracking.Unreal.dll".into());
+        assert_eq!(dev(&loaded), Decision::AlreadyLoaded, "turned on by hand, so Auto inject has nothing to say");
+    }
+
+    #[test]
+    fn refuses_a_game_whose_profile_names_eac_or_battleye() {
+        let mut b = backends();
+        b.list[0].profiles[0].refused_anticheat = Some("BattlEye");
+        assert_eq!(decide(&b, &ue_game()), Decision::Refuse(refused_by_profile("BattlEye")));
+    }
+
+    #[test]
+    fn refuses_a_game_with_anticheat() {
+        let mut p = ue_game();
+        p.sibling_names.push("EasyAntiCheat".into());
+        assert!(matches!(decide(&backends(), &p), Decision::Refuse(r) if r.to_string().contains("Easy Anti-Cheat")));
+    }
+
+    #[test]
+    fn refuses_a_game_started_by_an_eos_bootstrapper_or_one_it_could_not_check() {
+        let mut p = ue_game();
+        p.module_names.push("EOSSDK-Win64-Shipping.dll".into());
+        assert!(matches!(decide(&backends(), &p), Decision::Enable(_)), "the EOS SDK alone is not anti-cheat");
+        p.eos_anticheat = Some(r"C:\g\ReadyOrNot.exe".into());
+        assert!(matches!(decide(&backends(), &p), Decision::Refuse(r) if r.to_string().contains("Easy Anti-Cheat")));
+        p.eos_anticheat = None;
+        p.anticheat_read_error = Some("reading ReadyOrNot.ini: denied".into());
+        assert!(matches!(decide(&backends(), &p), Decision::Refuse(r) if r.to_string().contains("could not check the game for anti-cheat")));
+    }
+
+    #[test]
+    fn refuses_a_game_with_its_own_head_tracking_mod() {
+        let mut p = ue_game();
+        p.sibling_names.push("CameraUnlock.ini".into());
+        assert!(matches!(decide(&backends(), &p), Decision::Enable(_)));
+        p.sibling_names.push("DeepRockGalacticHeadTracking.asi".into());
+        assert!(matches!(decide(&backends(), &p), Decision::Refuse(r) if r.to_string().contains("DeepRockGalacticHeadTracking.asi")));
+    }
+
+    #[test]
+    fn refuses_deus_ex_invisible_war_whether_a_profile_names_it_or_no_backend_claims_it() {
+        let refused = |d: Decision| matches!(d, Decision::Refuse(r) if r.to_string().contains("Deus Ex: Invisible War locks up the PC"));
+        let mut named = backends();
+        named.list[0].profiles[0].exes = vec!["DX2Main.exe".into()];
+        let p = Probe { executable_name: "DX2Main.exe".into(), ..ue_game() };
+        assert!(refused(super::decide(&named, None, &p, &NoProcess, Some(Ok(())), false)));
+        let unclaimed = Probe { executable_name: "DX2Main.EXE".into(), ..Probe::default() };
+        assert!(refused(decide(&backends(), &unclaimed)));
+    }
+
+    #[test]
+    fn leaves_a_loaded_game_alone() {
+        let mut p = ue_game();
+        p.module_names.push("UniversalHeadTracking.Unreal.dll".into());
+        assert_eq!(decide(&backends(), &p), Decision::AlreadyLoaded);
+    }
+}

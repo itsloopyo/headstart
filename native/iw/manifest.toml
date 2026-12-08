@@ -1,0 +1,5 @@
+name = "iw"
+label = "IW backend"
+about = "Infinity Ward's IW engine: the head pose on the scene the renderer culls and draws, the aim left on the game's own view, and the crosshair moved onto the aim (32-bit and 64-bit, single player only)"
+dll = "UniversalHeadTracking.IW.dll"
+dll_x86 = "UniversalHeadTracking.IW.x86.dll"

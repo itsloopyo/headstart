@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <optional>
+
+#include "dunia_frame.h"
+#include "dunia_ray_discovery.h"
+#include "pose_applier.h"
+
+// The camera update (dunia_ray_discovery.h), detoured for what is read or done
+// on the game's own camera thread: the lean's wall check and the sights.
+//
+// The wall check uses the world ray query the game's camera uses, swept as a
+// sphere of line casts. The view is built on a thread the query is not safe on
+// (far-cry-6-headtracking's notes: a cast from the render camera builder
+// made the game exit), so the builder only asks: the camera update casts what
+// the builder last asked for after it has run, and the builder takes that
+// answer a frame later, moved by how far the eye has come along the lean since.
+namespace uht::duniaupdate {
+
+struct Options {
+    // The wall check's sweep radius; none leaves the lean unchecked.
+    std::optional<double> leanRadiusCm;
+    // Whether the owner's sights byte is read; the query must have one.
+    bool sights = false;
+    // Whether the shot's line is traced for the crosshair (AskAim).
+    bool aim = false;
+};
+
+void Install(const dunia::ray::Query& query, const Options& options);
+
+// The wall check for the view being built: none when not installed.
+view::LeanQuery Lean();
+
+// Whether the camera update has run in the last second on a live camera with
+// an owner, the player's camera.
+bool PlayerCameraUpdating();
+
+// Whether the sights were up at the camera's last update; false when the
+// update has not run lately (a menu, a load).
+bool SightsUp();
+
+// The shot's line, asked for by the view and traced by the camera update after
+// it runs, with the same query and the player's collider left out: from `eye`
+// along unit `forward` (metres, Dunia's frame) for `lengthM`. AimDistance is
+// the last answer, the distance to the first thing hit or `lengthM` when
+// nothing is; none when the update has not answered lately or the trace is not
+// installed.
+void AskAim(const dunia::frame::V3& eye, const dunia::frame::V3& forward, float lengthM);
+std::optional<float> AimDistance();
+
+}  // namespace uht::duniaupdate

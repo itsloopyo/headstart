@@ -1,0 +1,57 @@
+schema = 1
+
+# Out of pre-release on the owner's word, 2026-11-30. Not yet seen in a run at that date: the
+# camera under a head turn, the crosshair on the shot after a head turn, and the death and
+# multiplayer gates. The one rig run that loaded a level captured only RTX Remix's licence box.
+# The RTX Remix portal gun glow stayed on the barrel under a head turn in rig runs on 2026-11-10.
+
+[game]
+name = "Portal with RTX"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 2012840, read 2026-12-03)"
+engine = "source"
+# hl2.exe runs the portal_rtx folder, whose bin holds client.dll
+# (portal_rtx\gameinfo.txt: gamebin portal_rtx/bin). Half-Life 2 and Portal run
+# an hl2.exe too, from their own hl2 and portal folders, so the folder is what
+# tells them apart.
+mod = "portal_rtx"
+steam = 2012840
+# Single player only (portal_rtx\gameinfo.txt: type singleplayer_only; no
+# multiplayer menu entry, as portal-with-rtx-headtracking recorded),
+# but its engine.dll is Source's with VAC's "VAC secure mode is activated."
+# (read 2026-11-09, Steam build 26118380), so a server it is made to join
+# counts as VAC secured.
+anticheat = ["vac"]
+crosshair = "backend: native/source/src/reticle.cpp: CHudCrosshair is detoured in client.dll in every Source game, and the portal gun's pieces of the reticle, CHUDQuickInfo's and CHudPortalCrosshair's, are moved with it, so the reticle is drawn where the clean aim hits"
+culling = "backend: native/source/src/view_hook.cpp: Detour3 and Detour4 write the pose into the CViewSetup handed to CViewRender::RenderView before calling it, and RenderView builds the frustum, PVS and areaportal visibility from that view"
+weapon = "backend: native/source/src/view_hook.cpp: TurnWeaponPass turns the pass drawn at the view model's FOV by WeaponPassAngles (view_setup.cpp), the ratio of the tangents of the world's and the view model's FOVs, so the gun stays on the clean aim; where CalcViewModelView is found, CalcDetour carries the view model onto the drawn view the same way"
+
+[[gate]]
+kind = "while_above"
+path = "engine.max_clients"
+value = 1
+reason = "on a multiplayer server"
+pvp = true
+
+[[gate]]
+kind = "while_above"
+path = "local.m_lifeState"
+value = 0
+reason = "dead"
+
+# The player's FOV setting (fov_desired, 75 to 120; portal-with-rtx-headtracking
+# src/fov_override.cpp:18-25), so the zoom key's narrowed view is compensated
+# against it.
+[zoom]
+base = "local.m_iDefaultFOV"
+
+# Z is +zoom (portal_rtx\cfg\config_default.cfg:36), which only narrows the view.
+[absent]
+ads = "the player's one tool is the portal gun, which has no sights or scope; the zoom key narrows the view, which zoom compensation handles"
+
+# The game ducks on Ctrl, walks on Alt and runs on Shift, and G is phys_swap
+# (portal_rtx\cfg\config_default.cfg:13,17,18,37). Shift+Alt crouches nobody,
+# so the chords are Shift+Alt, with J in place of G.
+[hotkeys]
+toggle = "End, Shift+Alt+Y"
+cycle_tracking_mode = "PageUp, Shift+Alt+J"
+yaw_mode = "PageDown, Shift+Alt+H"

@@ -1,0 +1,51 @@
+schema = 1
+
+[game]
+name = "The Vanishing of Ethan Carter Redux"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 400430, read 2026-12-03)"
+exe = "EthanCarter-Win64-Shipping.exe"
+steam = 400430
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+weapon = "none: a walking story with no weapons ([absent] ads)"
+
+# The mod's one gate is bShowMouseCursor, which the engine cursor gate reads by
+# name. That flag reads clear for the first seconds of the main menu, which is a
+# level with its own character seen through another camera; the engine
+# view-target gate stays on for that.
+# the-vanishing-of-ethan-carter-redux-headtracking src/headtracking_mod.cpp:136-144;
+# its notes:136-145
+
+# The mod writes nothing unless the possessed character's class is the one it
+# validated, Player_C.
+# src/builds/runtime_layout.cpp:101-107,126-139
+[[gate]]
+kind = "class"
+path = "pawn"
+require = ["Player_C"]
+reason = "not the player character"
+
+# The dot crosshair (Options, Controls, Display Dot Crosshair: No, Smart or
+# Always) is drawn by the HUD Blueprint /Game/Gameplay/UI/HUD over the native
+# EthanCarterHUD, through HUD.DrawTexture as a 16 x 16 quad at the middle of
+# the canvas, every frame, the setting changing only its alpha. Smart shows it
+# when the game's own look trace is on something to use. That draw is moved to
+# where the clean view's line meets the world, traced 200 m out as the mod did.
+# the-vanishing-of-ethan-carter-redux-headtracking src/hud_reticle.cpp:52-60,90-153;
+# src/builds/build_profile.h:110-119; its notes:219-240
+[reticle]
+hud = "HUD_C"
+distance_m = 200
+
+# Running widens the view by 6 degrees and the mod scales the pose up while
+# running, walking at 1.0. The backend's reference, the FOV drawn at longest,
+# is the walking FOV, so it does the same with no key here.
+# src/fov_override.cpp:107-151; its notes:104-150
+
+# Lean collision: the mod sweeps a 15 cm sphere on channel 0 from the clean eye,
+# which are the backend's defaults.
+# src/engine_trace.cpp:203-236; src/config.h:59-71
+
+# "a narrative walking-sim: no weapons, no crosshair":
+# the-vanishing-of-ethan-carter-redux-headtracking src/builds/build_profile.h:16.
+[absent]
+ads = "a walking story with no weapons or sights"

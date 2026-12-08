@@ -1,0 +1,4 @@
+name = "asobo"
+label = "Asobo engine backend"
+about = "Asobo Studio's own engine, for A Plague Tale: Innocence: finds the viewport's draw setup in the game's own code and poses only the camera that is drawn, the camera the game aims and moves by left clean (64-bit only)"
+dll = "UniversalHeadTracking.Asobo.dll"

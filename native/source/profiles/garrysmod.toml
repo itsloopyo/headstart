@@ -1,0 +1,82 @@
+schema = 1
+
+[game]
+name = "Garry's Mod"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 4000, read 2026-12-03)"
+engine = "source"
+# gmod.exe runs the garrysmod folder, whose bin holds client.dll. Steam's
+# default Play starts it. "Play Garry's Mod (64-bit)" starts gmod_win64.exe,
+# whose client.dll is garrysmod/bin/win64/client.dll (on disk, Steam build
+# 25375506). The 64-bit Source backend reads the mod from that folder too, so
+# this profile serves both.
+mod = "garrysmod"
+steam = 4000
+# Its servers are VAC secured: engine.dll holds "VAC secure mode is activated."
+# and "VAC secure mode disabled." (read 2026-11-04, Steam build 25375506), and
+# so does the 64-bit bin/win64/engine.dll (read 2026-11-07, same build). VAC
+# leaves no files beside the game, so the pvp gate below holds.
+anticheat = ["vac"]
+online_warning = "Its servers are VAC secured (engine.dll's 'VAC secure mode is activated.', cited above). The pvp gate holds the view, but Headstart stays loaded in the game on every server."
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/source/src/reticle.cpp: CHudCrosshair is detoured in client.dll in every Source game, so the crosshair is drawn where the clean aim hits"
+culling = "backend: native/source/src/view_hook.cpp: Detour3 and Detour4 write the pose into the CViewSetup handed to CViewRender::RenderView before calling it, and RenderView builds the frustum, PVS and areaportal visibility from that view"
+weapon = "backend: native/source/src/view_hook.cpp: TurnWeaponPass turns the pass drawn at the view model's FOV by WeaponPassAngles (view_setup.cpp), the ratio of the tangents of the world's and the view model's FOVs, so the gun stays on the clean aim; where CalcViewModelView is found, CalcDetour carries the view model onto the drawn view the same way"
+
+# Single player has one slot. Any server with more (a listen server started
+# with more than one player, or someone else's server) can run a gamemode
+# where players fight, sandbox included (sbox_playershurtplayers defaults to
+# 1 and is not sent to clients), and the client cannot read the server's
+# rule, so it holds the pose off.
+[[gate]]
+kind = "while_above"
+path = "engine.max_clients"
+value = 1
+reason = "on a multiplayer server, where other players can be fought"
+pvp = true
+
+# Dead, the view goes to the ragdoll's death camera.
+[[gate]]
+kind = "while_above"
+path = "local.m_lifeState"
+value = 0
+reason = "dead"
+
+[[gate]]
+kind = "while_true"
+path = "local.m_iObserverMode"
+reason = "watching from an observer camera"
+
+# The camera tool's placed cameras and map cameras (point_viewcontrol) set the
+# player's view entity; gmod_cameraprop.lua hands it back with
+# SetViewEntity(player), which reads as no other camera.
+[[gate]]
+kind = "while_true"
+path = "local.m_hViewEntity"
+reason = "looking through a placed or scripted camera"
+
+# The spawn menu (Q), the context menu (C) and every Lua panel that takes the
+# mouse show vgui's cursor over play; the context menu picks what is under
+# the cursor through the clean view.
+[gates]
+cursor = true
+
+# The crossbow's scope, the suit zoom (B, +zoom) and any Lua weapon that zooms
+# through Player:SetFOV narrow the view through CBasePlayer::SetFOV, which sets
+# m_iFOV; it is 0 at the player's own FOV (Source SDK 2013 player.cpp). A Lua
+# weapon that draws its sights through its own CalcView or TranslateFOV and
+# never calls SetFOV is not seen. Not yet seen in game.
+[ads]
+aiming = ["local.m_iFOV"]
+
+# The player's FOV setting (fov_desired), so the camera's and the crossbow's
+# zoom are compensated against it.
+[zoom]
+base = "local.m_iDefaultFOV"
+
+# The default chords' Y and U open the chat (messagemode, messagemode2 in
+# cfg/config_default.cfg), so the toggle moves to J and the aim mode to K,
+# which nothing binds there (Facepunch/garrysmod garrysmod/cfg/config_default.cfg,
+# read 2026-11-08); Insert is unbound there too.
+[hotkeys]
+toggle = "End, Ctrl+Shift+J"
+aim_mode = "Insert, Ctrl+Shift+K"

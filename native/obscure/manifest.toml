@@ -1,0 +1,9 @@
+name = "obscure"
+label = "ObsCure backend"
+about = "Hydravision's Zoe engine: the world camera posed between the game setting it and the world being drawn (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Obscure.x86.dll"
+
+[[game]]
+label = "ObsCure"
+exe = ["Obscure.exe"]
+files = ["datapack.hvp"]

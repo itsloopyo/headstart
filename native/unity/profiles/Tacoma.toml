@@ -1,0 +1,86 @@
+schema = 1
+
+# Tacoma (Unity 2018.4, UFPS camera). Gates, camera and crosshair come from the game's
+# Assembly-CSharp and the fleet mod (TacomaHeadTracking, GameState/TacomaGameStateDetector.cs,
+# Aim/*Controller.cs), which rotated the camera transform and so had to patch FPRayCaster back
+# onto the clean aim; with the pose on the view matrix the interaction ray stays clean by itself.
+[game]
+name = "Tacoma"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 343860, read 2026-12-03)"
+exe = "Tacoma.exe"
+engine = "unity"
+steam = 343860
+# Single player; no anti-cheat files, and no EasyAntiCheat or BattlEye strings in the exe,
+# UnityPlayer.dll or the Managed assemblies (the only VAC strings are Steamworks.NET's auth enums).
+anticheat = []
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera; the owner's log of 2026-11-07 23:09 lists no game onPreCull callback ahead of it (Host.OrderPreCull)"
+weapon = "none: a walking game with no weapon ([absent] ads)"
+
+# BootLoader and StartMenu are the menu scenes; play runs under !OcclusionAndLighting.
+[gates]
+scenes = ["BootLoader", "StartMenu"]
+
+[[gate]]
+kind = "while_true"
+path = "TacMenuManager.startMenuOpen"
+reason = "start menu"
+
+# Paused time is a serialized pausedTimeScale, not 0, and a pad leaves the cursor locked.
+[[gate]]
+kind = "while_true"
+path = "find(Tac_UI_PauseScreen).pauseScreenOpen"
+reason = "pause menu"
+unreadable = "pass_if_missing"
+
+[[gate]]
+kind = "while_true"
+path = "TacMenuManager.loadingAnimationPlaying"
+reason = "loading"
+
+# TacFPCamera.EnableScriptedCamera: the docking intro and other scripted shots move the camera.
+# Marked cutscene: scripted shots; menus, pause and loading keep gates of their own.
+[[gate]]
+kind = "while_true"
+path = "find(TacFPCamera).bIsScripted"
+reason = "scripted camera"
+unreadable = "pass_if_missing"
+cutscene = true
+
+# The game freezes mouse look while it turns the view itself: the artificial gravity
+# transfers swing it onto the door button, and scripted moments and the AR login take it.
+[[gate]]
+kind = "while_false"
+path = "find(TacFPPlayerInput).IsLookEnabled()"
+reason = "the game is turning the view"
+unreadable = "pass_if_missing"
+
+# Riding a shaft between modules the MainCamera tag moves to the transfer camera and the
+# player's camera is off.
+[[gate]]
+kind = "while_true"
+path = "TacGameManager.transferInProgress"
+reason = "shaft transfer"
+
+# The Skybox and Foreground cameras hang under the main camera and draw with it.
+[camera]
+path = "find(TacFPCamera).Camera"
+children = true
+
+# FPRayCaster casts the interaction ray along the camera transform with this mask.
+[aim]
+mask = "find(FPRayCaster).layermask"
+
+# The centre ring and dot (and their desktop variants) are uGUI RawImages; the interaction
+# label sits over the centre.
+[reticle]
+elements = [
+    "find(TacFPPlayerReticle).reticle",
+    "find(TacFPPlayerReticle).desktopReticle",
+    "find(TacFPPlayerReticleRing).reticleRing",
+    "find(TacFPPlayerReticleRing).desktopRing",
+    "find(Tac_UI_TextInteract).textInteract",
+]
+
+# Holding Zoom narrows vp_FPCamera's field of view by its ZoomOffset (TacInputManager.IsZoomInputHeld).
+[absent]
+ads = "a walking game with no weapon or sights; holding Zoom narrows the view, which zoom compensation handles"

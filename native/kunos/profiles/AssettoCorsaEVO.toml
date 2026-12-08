@@ -1,0 +1,33 @@
+schema = 1
+
+[game]
+name = "Assetto Corsa EVO"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 3058630, read 2026-12-03)"
+exe = "AssettoCorsaEVO.exe"
+engine = "kunos"
+steam = 3058630
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "none: a racing sim; nothing is aimed"
+culling = "backend: native/kunos/src/view_hook.cpp: Apply writes the pose into the transform each driving camera's Compute outputs (vtable Thunk), at the source and left on, so the view and frustum built from it later carry the head"
+weapon = "none: a racing sim; nothing is held"
+
+# The five driving views. Discovery requires all of them to agree on one
+# virtual slot and one output offset, so a patch that breaks the shape is
+# refused instead of guessed at (assetto-corsa-evo-headtracking
+# src/builds/runtime_discovery.cpp, Headstart's notes "Runtime discovery").
+# ExternalDampedCamera is the chase camera.
+[view]
+cameras = ["CockpitCamera", "DashCamera", "BonnetCamera", "ExternalFixedCamera", "ExternalDampedCamera"]
+
+# The lean follows the car's own axes, as the fleet mod's does
+# (src/camera_transform.cpp AddBodyFrameLean).
+[position]
+basis = "view"
+
+# No zoom in a car; each camera view has its own FOV.
+[zoom]
+enabled = false
+
+# Played from the vehicle; the game has no weapon ([game] crosshair above).
+[absent]
+ads = "a racing game; nothing is aimed"

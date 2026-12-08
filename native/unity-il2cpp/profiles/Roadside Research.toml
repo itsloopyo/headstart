@@ -1,0 +1,162 @@
+schema = 1
+
+# Roadside Research (Unity 6000.0 IL2CPP, HDRP, Photon Fusion co-op for 1 to 4 players). No fleet
+# mod: the per-game repo holds no source. Written on 2026-11-17 from the Microsoft Store (Game Pass)
+# build 0.2.17.0 on disk, never run with the backend in: every path below was read off the game's
+# global-metadata.dat (metadata v31) and GameAssembly.dll, none was seen in game.
+#
+# The Steam build (app 3643170) was not installed here, so its exe name is taken to be the same
+# "Roadside Research.exe" the Microsoft build ships, and nothing below was read from it.
+#
+# Anti-cheat: none. The game ships no Easy Anti-Cheat, BattlEye or EOS anti-cheat files, and none of
+# their names is in GameAssembly.dll, UnityPlayer.dll or global-metadata.dat; the one "AntiCheat"
+# string is FishingCactus.OnlineSessions.OnlineSessionSettings.AntiCheatProtected, a session setting
+# with no anti-cheat module behind it. The Steam store page lists online co-op and no VAC. Online
+# play is Photon Fusion sessions of 1 to 4 players working one station together: the store page
+# and the game's types have no versus mode, teams or PvP rule, so no gate is marked pvp. The laser
+# gun and the probing gun can be turned on a fellow player (Gadget.LaserGun.HandlePlayerHit,
+# Gadget.ProbingGun.RpcProbePlayer) inside that co-op session.
+[game]
+name = "Roadside Research"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 3643170, read 2026-12-03)"
+exe = "Roadside Research.exe"
+engine = "unity-il2cpp"
+steam = 3643170
+microsoft = "OroInteractive.RoadsideResearch"
+anticheat = []
+culling = "backend: native/unity-il2cpp/src/backend.cpp: Backend::Tick, hooked on Canvas.SendWillRenderCanvases, puts the pose on the camera's transform once the game's frame is done and before HDRP culls inside its render; it comes off at endContextRendering"
+# Read offline from GameAssembly.dll and global-metadata.dat of build 0.2.17.0 (2026-12-06,
+# .lab/roadside-research-re), not seen in game. The tools and guns (Research.Tool.PrimedTool,
+# Gadget.BaseAlienGadget and the carried Gadget types) are Interaction.Dragging.DraggableComponents
+# on a DraggableItem. DragRigidbody.get__dragPivot (0x782930) returns BaseController._cameraPivot,
+# not the scene camera; PrimedTool.UpdateHoldPosition (0x733270) only copies a stored offset to
+# DraggableItem.FixedPosition; DraggableItem.Render (0x79cbf0) and DoVisualCorrection (0x79adb0) call
+# nothing on a camera. The custom passes (LiquidVolume's depth prepass, the A* debug lines, HTrace AO,
+# EPOOutline's outlines and HDRP's own, among others) have no FOV, projection or matrix field.
+# No arms: FirstPersonController.SetVisualMode (0x6ca630) sets every renderer in _shadowOnlyRenderers
+# to ShadowsOnly in mode 1, FirstPerson by the enum's order. That the list holds the whole body,
+# arms included, is taken from its name; its contents are prefab data.
+weapon = "world: what the player carries (the research tools, the probing and laser guns, any prop) is a DraggableItem rigidbody in the world, pulled toward the player's camera pivot (DragRigidbody.get__dragPivot, GameAssembly.dll 0x782930) and not hung from the scene camera, and no custom pass has a FOV of its own to draw it at; the player's body is drawn as shadows only in first person (FirstPersonController.SetVisualMode, 0x6ca630)"
+
+# Scenes in build order are Scene_PreLoad, Scene_Menu, Scene_Game and Scene_Art; play is Scene_Game.
+[gates]
+scenes = ["Scene_PreLoad", "Scene_Menu"]
+
+[[gate]]
+kind = "while_false"
+path = "Player.PlayerInfo.LocalPlayer"
+reason = "no local player yet"
+
+# The local player's open panel (PlayerInfo.get_LocalActiveUI returns LocalPlayer.UIController
+# .ActivePanel). HUD is play; EditMode is construction placement (Construction
+# .PlacablePlacePlayerInput.EnterEditMode), where the cursor gate still holds if the game frees the
+# pointer; the three research overlays are the panels a primed research tool opens (PrimedTool
+# ._panelTypeToOpen), going by their names: the film camera, picture camera, probing gun and
+# abductor (Research.Abduction.Abductor, primed on an NPC it then leads away). The abductor's
+# question sequence has a panel of its own, ResearchAbductorQuestionaireOverlay, which holds, as do
+# PauseMenu, ConstructionMenu, Minigame (the probing, blinking, breathing, farting and spinning
+# minigames), PriceTag, EndOfDaySlate, AlienRoomScreen and DeathOverlay.
+[[gate]]
+kind = "unless_equals"
+path = "Player.PlayerInfo.LocalActiveUI"
+value = ["HUD", "EditMode", "ResearchFilmCameraOverlay", "ResearchPictureCameraOverlay", "ResearchProbingCameraOverlay", "ResearchAbductorOverlay"]
+reason = "a panel is open (menu, minigame, price tag, end of day)"
+
+[[gate]]
+kind = "while_true"
+path = "Player.PlayerInfo.LocalPlayer.IsDead"
+reason = "player dead"
+
+[[gate]]
+kind = "while_true"
+path = "Player.PlayerInfo.LocalPlayer.IsRespawning"
+reason = "respawning"
+
+# The scene camera is put each frame on BaseController.get_CameraHandle, the top of a stack of
+# camera handles (_cameraOverrides) with the player's own _cameraHandle under it. Others are pushed
+# by the death spectator camera (Death.DoDeathSpectatorCam), the spawn camera
+# (SpawnManager.HandleSpawnCameraAsync), NPC.CinematicPlayerGunDeath, the third-person orbit while
+# emoting (EmotingController.SetThirdPerson) and the stations that lock the player in place
+# (Interaction.LockPlayer.EnterLockLocally, _cameraLockposition at priority 1). OverridingCamera
+# (Count > 0) is no test of that: ClearCameraOverrides pushes the player's own handle back, so the
+# count stays 1 after a spawn. So the gate holds while the clean view is away from the own handle.
+[[gate]]
+kind = "view_near"
+path = "Player.PlayerInfo.LocalPlayer.PlayerController._cameraHandle"
+reason = "a camera other than the player's (death, spawn, emote, a station)"
+
+# SceneCamera holds the one scene camera (PlatformConfiguration.Camera); FirstPersonController
+# .RefreshCamera puts it on the player's camera handle each frame with SetPositionAndRotation.
+[camera]
+path = "CameraScene.SceneCamera.Instance.GetActiveCamera()"
+
+# The FOV setting: Settings.FOVController.UpdateFieldOfView writes (override or FieldOfView) times
+# FieldOfViewMultiplier into the player's Cinemachine lens, which is vertical. The research camera
+# zooms through the multiplier (CameraTool.SetActiveMode and UpdateZoom set FieldOfViewMultiplier),
+# and the stations through OverrideFOV (LockPlayer.EnterLockLocally), so FieldOfView stays the
+# un-zoomed setting.
+[zoom]
+base = "Settings.FOVController.Instance.FieldOfView"
+
+# Interactor.DetectPlayerAimHits casts a sphere of InteractionCastRadius along the aim with
+# CullLayers as its mask, skips the prop the player carries (DragRigidbody.CurrentDraggable) and
+# keeps the closest solid hit in ClosestHit, which it clears each cast. The aim ends on that
+# collider while there is one; otherwise the ray along CullLayers places it, and that ray does not
+# skip a carried prop.
+[aim]
+mask = "Player.PlayerInfo.LocalPlayer.Interactor.CullLayers"
+target = "Player.PlayerInfo.LocalPlayer.Interactor.ClosestHit.collider"
+
+# UI.ReticleController draws the crosshair as _crosshairRect (an Image it resizes and swaps for the
+# interact and holding sprites). Each panel of the player's UI has its own: sharedassets0.assets
+# puts UI_Player_EditMode, UI_Player_CameraOverlay, UI_Player_PictureCameraOverlay,
+# UI_Player_ProbingOverlay, UI_Player_AbductorOverlay, UI_Player_AbductorOverlayQuestionnare and
+# UI_Player_HUD, in that order, each a ReticleController with a CenterReticle/Reticle Image, on
+# one screen-space overlay canvas under "Canvas - Player UI" (the UIController).
+# UIController.RefreshActivePanelWithStackOrDefault shows and hides panels with
+# GameObject.SetActive, so an active ReticleController under the UIController is a shown panel's.
+# Unchecked: whether a panel stacked over the HUD leaves the HUD active too, in which case the first
+# in the order above is moved. The path used to search from the Interactor with inactive objects
+# included, which can return a hidden panel's copy; it logged "Reticle, moved onto the aim" while
+# the crosshair on screen stayed in the middle as the head turned (owner, 2026-12-03).
+[reticle]
+elements = ["Player.PlayerInfo.LocalPlayer.UIController.GetComponentInChildren(typeof(UI.ReticleController), false)._crosshairRect"]
+
+# What the player's own capsule collides with (the KCC's CollisionLayerMask).
+[collision]
+mask = "Player.PlayerInfo.LocalPlayer.PlayerController.KCC.Settings.CollisionLayerMask"
+
+# The primed tool: PrimedTool.SetActiveMode sets Active to the tool the local player holds up
+# (only with drag authority) and back to null, and IsPrimed is its _localActiveMode. The
+# PrimedTools are the film and picture cameras (Research.Observation.CameraTool and
+# CameraRecordingTool, with a zoom), the probing gun (Gadget.ProbingGun), the abductor and the
+# battery charger (Gadget.BatteryCharger). The charger is no sight but reads as one here, as no
+# path tells it apart. The laser gun (Gadget.LaserGun) has no aim state of its own.
+[ads]
+aiming = "Research.Tool.PrimedTool.Active.IsPrimed"
+
+# PlayerInfo.get_HeadBone returns its _headbone. FirstPersonController keeps a list of
+# _shadowOnlyRenderers, by its name the parts of the local body drawn only into shadows in first
+# person, so the turn would show in the player's shadow. Unchecked: whether the game's LookAtIK on
+# the head (FirstPersonController._lookatIKs) or its BonesStimulators run after the backend's turn
+# and undo it, and whether the camera pivot hangs under the head bone, so that the turn would feed
+# back into the view.
+[head]
+bone = "Player.PlayerInfo.LocalPlayer.HeadBone"
+
+# No [[follow]]: the game gives the player no light to carry. Its code has no flashlight, torch,
+# lantern or headlamp type, and no object in its scenes or assets is so named; the only Lights the
+# game's own scripts hold are the sun and moon (CelestialBodiesManager) and the store's expansion
+# lights (Progress.UpdateLightOnExpansion).
+
+# The game places one world-anchored HUD element with Camera.WorldToScreenPoint, in its update while
+# the camera still holds the clean view: Research.Observation.UI.NpcPositionTracker.Update, the
+# marker that follows an NPC on screen and points to one off it. It runs with the drawn view on the
+# camera, so the marker lands on its NPC. Read off the compiled code: it is the only game method
+# that calls Camera.WorldToScreenPoint, WorldToViewportPoint or RectTransformUtility.WorldToScreenPoint
+# (the others are SkillWeb's research tree, Cinemachine, TextMeshPro and plugin demos). Not run in a
+# rig. It projects through Camera.main, so this holds only if the scene camera is the one tagged
+# MainCamera, which is unchecked.
+[[scope]]
+method = "Research.Observation.UI.NpcPositionTracker.Update"
+view = "tracked"

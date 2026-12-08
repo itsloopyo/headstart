@@ -1,0 +1,44 @@
+schema = 1
+
+# Ported from snowrunner-headtracking (867a714). The camera's setters, the open
+# dialogs and the game's singletons are found by discovery on whatever build is
+# installed; this file holds only what the executable cannot say.
+[game]
+name = "SnowRunner"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1465360, read 2026-12-03)"
+exe = "SnowRunner.exe"
+engine = "saber"
+steam = 1465360
+# A truck game played from the driver's seat, so it runs in co-op and PvP alike.
+# The Steam build ships no EasyAntiCheat or BattlEye folder beside the exe, and
+# the exe names no EOS_AntiCheat call (read 2026-11-08, buildid 26218478).
+# Nothing on disk rules out server-side checks, so no anticheat list is given.
+crosshair = "none: an off-road truck sim; nothing is aimed"
+culling = "backend: native/saber/src/combine/camera_hook.cpp: SetLookAtDetour composes the pose into the eye, target and up given to the main camera's look-at setter, which builds the view and marks its caches stale, so culling rebuilds from the tracked view"
+weapon = "none: a truck sim played from the driver's seat; nothing is held"
+
+# Yaw turns about world up by default, as the mod shipped it: the chase camera
+# looks down at the truck, and a camera-local yaw there sweeps the view round a
+# cone (40 degrees of head turned the heading 42.1 and tipped the horizon). In
+# the cab, which banks with the truck, the yaw mode key gives camera-local
+# (snowrunner-headtracking src/camera_transform.h:24-31, src/config.h:34-36).
+
+# The game has no zoom: the mod draws the head 1:1 at every FOV
+# (snowrunner-headtracking src/camera_transform.h:33-38).
+[zoom]
+enabled = false
+
+# The main camera's view is set only by the drive camera's update (RVA 0x861159
+# on buildid 26218478), which stops while the pause menu is up and never runs
+# in the main menu or a load; the map sets no main-camera view at all. That is
+# the gameplay gate, as the mod found it (snowrunner-headtracking
+# src/camera_hook.h:9). GUI_SYSTEM's open-dialog list was never found in play,
+# the pause menu or the map, and until it is found the dialog gate holds the
+# pose off (read in game 2026-11-08: "clean view, the open dialog list is not
+# found yet").
+[gates]
+menu = false
+
+# Played from the vehicle; the game has no weapon ([game] crosshair above).
+[absent]
+ads = "a truck sim played from the driver's seat; nothing is aimed"

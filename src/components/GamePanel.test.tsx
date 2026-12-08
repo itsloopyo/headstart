@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GameRow } from "@/lib/ipc";
+
+const ipcMock = vi.hoisted(() => ({
+  enableGame: vi.fn(),
+  gameStatus: vi.fn(),
+  gameOptions: vi.fn(),
+  oldmodCheck: vi.fn(),
+  openPath: vi.fn(),
+  reportFiles: vi.fn(),
+  shownText: vi.fn(),
+}));
+vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
+vi.mock("./GameOptions", () => ({ GameOptions: () => null }));
+vi.mock("./MouseLook", () => ({ MouseLook: () => null }));
+
+import { GamePanel } from "./GamePanel";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  for (const f of Object.values(ipcMock)) f.mockReset();
+  ipcMock.gameStatus.mockResolvedValue({ loaded: false, status: null, log: "l" });
+  ipcMock.gameOptions.mockRejectedValue("not read in this test");
+  ipcMock.oldmodCheck.mockResolvedValue(null);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+const game = (manual: string | null, extra: Partial<GameRow> = {}): GameRow => ({
+  pid: 4321,
+  name: "FEAR",
+  title: "F.E.A.R. v1.08",
+  exe_path: "C:\\G\\FEAR.exe",
+  engine: null,
+  info: { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "named", game: "F.E.A.R.", manual_anticheat: manual } },
+  probe_error: null,
+  backend_loaded: false,
+  auto_note: null,
+  installed_mod: null,
+  parked: null,
+  java_main: null,
+  product_name: null,
+  files: [],
+  steam: null,
+  package: null,
+  ...extra,
+});
+
+const render = (g: GameRow, onWarn = vi.fn()) =>
+  act(async () => root.render(<GamePanel game={g} shown trackerLive port={4242} onOldMod={vi.fn()} onWarn={onWarn} />));
+const turnOn = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Turn on head tracking")!;
+
+describe("a game's page", () => {
+  it("asks for the warning before turning on a game with PunkBuster, and never turns it on itself", async () => {
+    const onWarn = vi.fn();
+    await render(game("PunkBuster", { auto_note: { key: "auto.manual", args: { anticheat: "PunkBuster" } } }), onWarn);
+    const note = container.querySelector('[role="note"]')!;
+    expect(note.textContent).toContain("PunkBuster: turn on by hand");
+    expect(note.textContent).toContain("so Auto inject leaves it alone. You can turn it on here, from the tray's Attach menu or with Play");
+    // Auto inject's note says the same, so it is not shown twice.
+    expect(container.textContent!.split("turn on by hand")).toHaveLength(2);
+    await act(async () => turnOn().click());
+    expect(onWarn).toHaveBeenCalledWith({ pid: 4321, name: "F.E.A.R.", anticheat: "PunkBuster" });
+    expect(ipcMock.enableGame).not.toHaveBeenCalled();
+  });
+
+  it("turns any other game on at once", async () => {
+    ipcMock.enableGame.mockResolvedValue({ pid: 4321, relay_port: 5000, log: "l" });
+    const onWarn = vi.fn();
+    await render(game(null), onWarn);
+    expect(container.textContent).not.toContain("turn on by hand");
+    await act(async () => turnOn().click());
+    expect(ipcMock.enableGame).toHaveBeenCalledWith(4321, false);
+    expect(onWarn).not.toHaveBeenCalled();
+  });
+
+  it("says a pre-release game is parked, with what is still wrong, and offers no way to turn it on", async () => {
+    const why = "Pre-release, parked until its profile is fixed: the gun swings";
+    const profile = { state: "named" as const, game: "F.E.A.R.", prerelease: "the gun swings" };
+    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile };
+    await render(game(null, { info, parked: why, auto_note: why }));
+    const note = container.querySelector('[role="note"]')!;
+    expect(note.textContent).toContain("Pre-release, parked");
+    expect(note.textContent).toContain("the gun swings");
+    expect(turnOn()).toBeUndefined();
+    // A development build shows the same game as pre-release and turns it on.
+    await render(game(null, { info }));
+    expect(container.querySelector('[role="note"]')!.textContent).not.toContain("parked");
+    expect(container.querySelector('[role="note"]')!.textContent).toContain("the gun swings");
+    expect(turnOn()).toBeDefined();
+  });
+
+  it("offers a game no profile names only a profile request, and a try in a development build", async () => {
+    const why = "No profile names this game yet, so Headstart does not turn it on";
+    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "untested" as const } };
+    const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text);
+    const tryIt = "Try it. If it doesn't work, I'll ask for a profile";
+    await render(game(null, { info, parked: why, auto_note: why }));
+    expect(container.querySelector('[role="note"]')!.textContent).toContain("Headstart only turns on games it has a profile for");
+    expect(button("Copy the details for a profile request")).toBeDefined();
+    expect(button(tryIt)).toBeUndefined();
+    expect(turnOn()).toBeUndefined();
+    await act(async () =>
+      root.render(<GamePanel game={game(null, { info, parked: why })} shown trackerLive={false} port={4242} onOldMod={vi.fn()} onWarn={vi.fn()} />),
+    );
+    expect(container.textContent).not.toContain("You can turn it on now");
+    await render(game(null, { info }));
+    expect(button(tryIt)).toBeDefined();
+  });
+
+  it("reminds the player what it means once a game with PunkBuster is on", async () => {
+    ipcMock.gameStatus.mockResolvedValue({ loaded: true, status: null, log: "l" });
+    await render(game("PunkBuster", { backend_loaded: true }));
+    expect(container.querySelector('[role="note"]')?.textContent).toContain(
+      "Headstart stays loaded in the game until the game closes, even with tracking off. Do not join an online server until you close the game.",
+    );
+    expect(turnOn()).toBeUndefined();
+  });
+
+  it("copies a problem report for a game with a profile once it is on, and offers none for a game without one", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      ipcMock.gameStatus.mockResolvedValue({ loaded: true, status: null, log: "l" });
+      ipcMock.reportFiles.mockResolvedValue({
+        version: "0.1.0",
+        exe: "C:\\G\\FEAR.exe",
+        dll: "C:\\H\\LithTech.dll",
+        dll_written_ms: 0,
+        profile: "C:\\H\\profiles\\FEAR.toml",
+        options_path: "C:\\R\\FEAR.ini",
+        options: null,
+        log: "l",
+        log_tail: ["backend: running, tracking on"],
+      });
+      const report = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Copy the details for a problem report");
+      await render(game(null, { backend_loaded: true }));
+      await act(async () => report()!.click());
+      expect(ipcMock.reportFiles).toHaveBeenCalledWith(4321);
+      expect(writeText.mock.calls[0][0]).toContain("Problem report: F.E.A.R. v1.08");
+      expect(writeText.mock.calls[0][0]).toContain("Profile: C:\\H\\profiles\\FEAR.toml");
+      expect(container.textContent).toContain("Copied");
+
+      const untested = game(null, { backend_loaded: true });
+      untested.info = { ...untested.info!, profile: { state: "untested" } };
+      await render(untested);
+      expect(report()).toBeUndefined();
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("copies a profile request for a game without a profile, as Headstart shows its text", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      ipcMock.shownText.mockImplementation((text: string) => Promise.resolve(text.replaceAll("C:\\G", "%HOME%")));
+      const request = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Copy the details for a profile request")!;
+      const untested = (extra: Partial<GameRow>) => {
+        const g = game(null, extra);
+        g.info = { ...g.info!, profile: { state: "untested" } };
+        return g;
+      };
+      await render(untested({}));
+      await act(async () => request().click());
+      expect(ipcMock.shownText.mock.calls[0][0]).toContain("Executable: C:\\G\\FEAR.exe\n");
+      expect(writeText.mock.calls[0][0]).toContain("Executable: %HOME%\\FEAR.exe\n");
+      expect(writeText.mock.calls[0][0]).not.toContain("Backend log");
+
+      ipcMock.gameStatus.mockResolvedValue({ loaded: true, status: null, log: "C:\\R\\FEAR.log" });
+      await render(untested({ pid: 4322, backend_loaded: true }));
+      await act(async () => request().click());
+      expect(writeText.mock.calls[1][0]).toContain("Executable: %HOME%\\FEAR.exe\n");
+      expect(writeText.mock.calls[1][0]).toContain("Backend log: C:\\R\\FEAR.log\n");
+      expect(ipcMock.shownText).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("says why when the backend's log cannot be shown", async () => {
+    ipcMock.gameStatus.mockResolvedValue({ loaded: true, status: null, log: "C:\\R\\FEAR.log" });
+    ipcMock.openPath.mockRejectedValue("C:\\R\\FEAR.log is not there");
+    await render(game(null, { backend_loaded: true }));
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Show the backend's log")!.click());
+    expect(ipcMock.openPath).toHaveBeenCalledWith("C:\\R\\FEAR.log");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not show the backend's log.C:\\R\\FEAR.log is not there");
+  });
+
+  it("stops saying the progress could not be read once it reads again", async () => {
+    vi.useFakeTimers();
+    try {
+      ipcMock.gameStatus.mockRejectedValueOnce("the module list did not read");
+      await render(game(null));
+      expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not read what head tracking is doing in this game.the module list did not read");
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks for the game's progress and its old mod only while the window is on screen, and keeps what it had meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      ipcMock.gameStatus.mockResolvedValue({ loaded: true, status: null, log: "l" });
+      const g = game("PunkBuster");
+      const show = (shown: boolean) =>
+        act(async () => root.render(<GamePanel game={g} shown={shown} trackerLive port={4242} onOldMod={vi.fn()} onWarn={vi.fn()} />));
+      await show(true);
+      expect(ipcMock.gameStatus).toHaveBeenCalledTimes(1);
+      expect(ipcMock.oldmodCheck).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(ipcMock.gameStatus).toHaveBeenCalledTimes(6);
+      expect(ipcMock.oldmodCheck).toHaveBeenCalledTimes(2);
+      await show(false);
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(ipcMock.gameStatus).toHaveBeenCalledTimes(6);
+      expect(ipcMock.oldmodCheck).toHaveBeenCalledTimes(2);
+      expect(container.textContent).toContain("PunkBuster: turned on by hand");
+      // Back on screen, both ask at once rather than at their next tick.
+      await show(true);
+      expect(ipcMock.gameStatus).toHaveBeenCalledTimes(7);
+      expect(ipcMock.oldmodCheck).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops reading Headstart's settings once the running game turns out to have a package", async () => {
+    ipcMock.gameOptions.mockResolvedValue({ rows: [] });
+    await render(game(null));
+    expect(ipcMock.gameOptions).toHaveBeenCalledTimes(1);
+    await render(game(null, { package: "zomboid" }));
+    ipcMock.gameOptions.mockClear();
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(ipcMock.gameOptions).not.toHaveBeenCalled();
+  });
+});

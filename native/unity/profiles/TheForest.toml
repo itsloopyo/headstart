@@ -1,0 +1,87 @@
+schema = 1
+
+[game]
+name = "The Forest"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 242760, read 2026-12-03)"
+exe = "TheForest.exe"
+also_exe = ["TheForestVR.exe"]
+engine = "unity"
+steam = 242760
+culling = "backend: managed/UniversalHeadTracking.Unity/Runtime/CameraRig.cs: hold frame sets the tracked view matrix in CameraRig.Hold from LateUpdate and again in Host.OnPreRender from Camera.onPreCull, before Unity culls; the owner's log of 2026-11-07 23:59 lists no game onPreCull callback ahead of it"
+
+[[gate]]
+kind = "while_true"
+path = "TheForest.Utils.GameSetup.IsMultiplayer"
+reason = "co-op session"
+pvp = true
+
+# TheForestVR.exe shares the folder, so the backend loads there too and the headset owns the view.
+[[gate]]
+kind = "while_true"
+path = "ForestVR.Enabled"
+reason = "VR mode"
+
+[[gate]]
+kind = "while_false"
+path = "TheForest.Utils.Scene.HudGui"
+reason = "no world loaded"
+
+[[gate]]
+kind = "unless_equals"
+path = "TheForest.Utils.LocalPlayer.CurrentView"
+value = ["World", "WakingUp", "PlaneCrash", "EndCrash", "EndDeactivate"]
+reason = "not in the world view (inventory, book, pause, loading)"
+
+[[gate]]
+kind = "while_false"
+path = "$camera.isActiveAndEnabled"
+reason = "main camera disabled"
+
+[camera]
+path = "TheForest.Utils.LocalPlayer.MainCam"
+
+[apply]
+mode = "view_matrix"
+hold = "frame"
+
+# AimingReticle._targetLayers minus Player (the local player's collider at the camera).
+[aim]
+layers = ["enemyBody", "treeMid", "ReflectBig", "Cave", "Prop", "Blocker", "Terrain"]
+min_distance_m = 0
+max_distance_m = 500
+
+[reticle]
+dot = true
+
+[collision]
+layers = ["Default", "Terrain", "Prop", "PropSmall", "ReflectBig", "Cave", "treeMid", "Wall", "Blocker"]
+
+[zoom]
+base = "PlayerPreferences.Fov"
+
+# char_Head. camFollowHead's headJnt is camFollowGo, a point under char_Head that no mesh is
+# skinned to (the head, hair, beard and shadow meshes use char_Head), and the camera's parent is
+# put on it. The animation lock and the camera lock (hit reactions, drinking, eating, cutscenes)
+# copy the joint's rotation onto the camera as well, so the head would turn the view twice there.
+[head]
+bone = "TheForest.Utils.LocalPlayer.CamFollowHead.headJnt.parent"
+unless = ["TheForest.Utils.LocalPlayer.CamFollowHead.followAnim", "TheForest.Utils.LocalPlayer.CamFollowHead.lockYCam"]
+
+# With a ranged weapon up, the lean across the aim moves onto jointsOffsetVR, which carries the
+# camera, the arms, the weapon and the round's start point, so the sights stay on the eye and
+# the round leaves from it. LookObject (CamFollowHead) is the camera's parent, placed from the
+# head joint, and moves with it. Each sighted weapon's forward stop holds the eye short of the
+# weapon's rear (hammer or release, less the 0.20 near clip and 0.02). Bow and slingshot are
+# drawn, with no sights, so the dot stays up for them.
+[[module]]
+name = "unity.the_forest.ads_rig"
+animator = "TheForest.Utils.LocalPlayer.Animator"
+layer = 1
+rig = "TheForest.Utils.LocalPlayer.PlayerBase.transform.Find(\"jointsOffsetVR\")"
+carry = ["TheForest.Utils.LocalPlayer.CamFollowHead"]
+sights = [
+    { states = ["toAimIdle", "aimIdle", "aimIdleShoot"], forward_stop_m = 1.10 },
+    { states = ["toFlareAimIdle", "aimFlareIdle", "flareGunAimShoot"], forward_stop_m = 0.93 },
+    { states = ["crossbowAimIdle"], forward_stop_m = 0.53 },
+]
+drawn = ["toSlingShotAim", "slingShotAimIdle", "drawBow", "drawBowIdle"]

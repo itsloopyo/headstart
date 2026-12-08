@@ -1,0 +1,23 @@
+name = "idtech"
+label = "id Tech 4/6/7/8 backend"
+about = "the renderer's bad FOVs function hooked, the view's layout read off live calls, per-game profiles, 64-bit and 32-bit"
+dll = "UniversalHeadTracking.IdTech.dll"
+dll_x86 = "UniversalHeadTracking.IdTech.x86.dll"
+
+# id Tech 4: the bad FOVs check is in idRenderWorld::RenderScene in each of these.
+[[game]]
+label = "id Tech 4"
+exe = ["Doom3.exe", "Doom3BFG.exe"]
+
+# id Tech 6: the bad FOVs check is in a projection helper handed the frame's own view copy.
+# Both games keep a virtualtextures folder, which the id Tech 5 backend claims only beside
+# its own executables.
+[[game]]
+label = "id Tech 6"
+exe = ["DOOMx64.exe", "DOOMx64vk.exe", "NewColossus_x64vk.exe"]
+
+# id Tech 7: the bad FOVs check is inlined into a dozen functions in The Great Circle; Render is
+# the one that also names the projection matrix's failed inverse.
+[[game]]
+label = "id Tech 7"
+exe = ["TheGreatCircle.exe"]

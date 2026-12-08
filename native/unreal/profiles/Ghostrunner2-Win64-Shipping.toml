@@ -1,0 +1,88 @@
+schema = 1
+
+[game]
+name = "Ghostrunner 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 2144740, read 2026-12-03)"
+exe = "Ghostrunner2-Win64-Shipping.exe"
+steam = 2144740
+# No anti-cheat and no one to fight. The Steam store page (read 2026-11-04)
+# lists Single-player only, with no Multi-player, PvP or Valve Anti-Cheat
+# category; the game's modes are all single player (CAMPAIGN, LEVEL SELECT,
+# HARDCORE MODE, roguelike and the leaderboard runs; every game mode class is
+# single player, ghostrunner-2-headtracking's notes:183-191). The
+# install (Steam build 16083277) has no EasyAntiCheat or BattlEye folder; the
+# AntiCheatClient_* names in its exe are the Epic Online Services SDK's own
+# exports, bundled by the RedpointEOS plugin.
+anticheat = []
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# Death killcam. Unreadable reads as dead.
+# ghostrunner-2-headtracking src/player_rig.cpp:105-112,159; src/game_state.cpp:128
+[[gate]]
+kind = "while_true"
+path = "pawn.bIsPlayerDead"
+reason = "player dead"
+
+# The game's own pause menu flag on the game instance (BP_GameManager_C), which
+# opens before the clock stops. Missing or unreadable blocks.
+# src/game_state.cpp:100,145
+[[gate]]
+kind = "while_true"
+path = "game_instance.bIsPauseMenuOpened"
+reason = "pause menu open"
+
+# Cutscene, killcam or scripted camera: the clean view is more than 60 cm or
+# 35 degrees off the pawn's FollowCameraRef. A null camera blocks as "no player".
+# src/player_rig.cpp:105-112; src/game_state.cpp:29-30,155-165
+[[gate]]
+kind = "view_near"
+path = "pawn.FollowCameraRef"
+max_cm = 60
+max_deg = 35
+reason = "view is not the pawn's camera (cutscene or killcam)"
+
+# Two crosshair panels sit on top of each other in CanvasHUD and both are
+# painted: BP_HUD_Crosshair_Panel_C (the bright ring, straight off UUserWidget)
+# and BP_PanelCrosshair_C (on the native UPanelCrosshair, with the slow-motion
+# gauge and dash charges). Moving one alone left the bright ring 147 px from the
+# moved one. Whole panels move. The aim is traced 1000 m out, as the mod's is.
+# ghostrunner-2-headtracking src/reticle.cpp:26-50; its notes:55-72; src/view_hook.cpp:146
+[reticle]
+widget = ["BP_HUD_Crosshair_Panel_C", "PanelCrosshair"]
+distance_m = 1000
+
+# Standoff 10 cm: the near clip is 1 cm (ConsoleGameEngine::NearClipPlane).
+# src/config.h:34-36
+[collision]
+radius_cm = 10
+
+# The hands, katana, shuriken, grappling hook and wingsuit are drawn at a FOV of their own by their
+# materials, read off the pak and the exe (Steam build 16083277, 2026-12-06). Each uses MF_WeaponFOV.
+# Most use MF_View_Model_Fov_Correction too, and the only other FOV parameter those have is FOV_Blend,
+# which the pawn sets to 1 on the sword and gloves. The FOV is the scalar WeaponFov of the collection
+# MP_WeaponFOV, the pawn's WeaponFOVParams, and the pawn sets it to
+# 2 * atan(0.520567 * viewport width / height) degrees (0x1c80763-0x1c80878): 85.6 at 16:9, whatever
+# the view's FOV is. ghostrunner-2-headtracking's fz_play85_rest.png and fz_slider60_rest.png agree:
+# the katana keeps its size while the world grows about 1.6 times from FOV 85 to 60. The shader's own
+# code was not read.
+# Given the view's own FOV, the materials should scale nothing and the weapon slide as the world
+# does. At a FOV setting of 85 that leaves the katana's size as it was; at a wider one it is smaller
+# than the game draws it, at a narrower one bigger. The screen blood, force push, energy wave and
+# sword swoosh materials read the same collection, so they change size with it. The change comes and
+# goes with the head pose (a pause, a death, tracking switched off). Not yet seen in game.
+[weapon]
+view_fov_collection = "pawn.WeaponFOVParams"
+view_fov_parameter = "WeaponFov"
+
+# Read off the running game's reflection (2026-11-04, Steam build 16083277):
+# the player (BP_PlayerCharacter_C on /Script/Ghostrunner.PlayerCharacter)
+# holds a katana and shuriken and has an aim assist, but no zoom, aim-down or
+# scope state, and no weapon class with sights exists. Its one light is
+# ViewModel_Light, a rect light that lights the first-person hands, not a lamp
+# the player carries. The body is the first-person view model, hands
+# (SK_GR2_VM_Hand_Default_01) and legs (SK_NPC_GrHero_VM_Legs_GR_skel), with
+# no head mesh.
+[absent]
+ads = "Ghostrunner 2 has no sights or aim-down mode"
+light-follow = "the player carries no light"
+head = "the player is drawn as first-person hands and legs, with no head"

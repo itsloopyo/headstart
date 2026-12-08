@@ -1,0 +1,108 @@
+schema = 1
+
+[game]
+name = "Outer Wilds"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 753640, read 2026-12-03)"
+exe = "OuterWilds.exe"
+engine = "unity"
+steam = 753640
+culling = "backend: managed/UniversalHeadTracking.Unity/Runtime/CameraRig.cs: hold frame sets the tracked view matrix in CameraRig.Hold from LateUpdate and again in Host.OnPreRender from Camera.onPreCull, before Unity culls; the owner's log of 2026-11-07 19:21 lists no game onPreCull callback ahead of it"
+# Checked 2026-11-13, Steam build 20230391: single player. No EasyAntiCheat, BattlEye or PunkBuster
+# files in the install; no exe or DLL in it holds an anti-cheat string (the one hit is
+# Steamworks.NET's EDenyReason enum in com.rlabrecque.steamworks.net.dll). The Epic Online Services
+# files it ships (Managed/EOS-SDK.dll, Plugins/x86_64/EOSSDK-Win64-Shipping.dll) hold no
+# "AntiCheat" at all. The Steam store page lists Single-player and no multiplayer feature, no
+# Valve Anti-Cheat and no anti-cheat notice.
+anticheat = []
+
+# The view follows the head under PauseType.Reading (the translator); only the pause menu holds it off.
+[gates]
+paused = false
+
+[[gate]]
+kind = "while_true"
+path = "OWTime.IsPaused(\"Menu\")"
+reason = "pause menu"
+
+# The fleet mod held the view still while the signalscope is zoomed and while flying the
+# model ship from its console (HeadTrackingMod.cs:116-121); the game keeps both as state.
+[[gate]]
+kind = "while_true"
+path = "find(Signalscope).InZoomMode()"
+reason = "signalscope zoomed"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "find(RemoteFlightConsole).enabled"
+reason = "flying the model ship"
+unreadable = "pass"
+
+# In conversation the head eases down to 15% (TrackingConstants.cs:10).
+[[scale]]
+kind = "while_true"
+path = "PlayerState.InConversation()"
+factor = 0.15
+
+[camera]
+path = "find(PlayerCameraController).GetComponent(typeof(OWCamera)).mainCamera"
+
+[reticle]
+elements = [
+    "UnityEngine.GameObject.Find(\"Reticule/Image\")",
+    "Locator.GetPromptManager().GetScreenPromptList(\"Center\")",
+]
+
+[[follow]]
+component = "find(Flashlight)"
+
+# The helmet, its visor and the HUD painted on it hang from the camera's transform, which a held
+# view matrix leaves where the body faces, so the head would turn inside the helmet.
+[[follow]]
+component = "find(PlayerCameraController).transform.Find(\"Helmet\")"
+light = false
+
+# Gravity points anywhere on a planet, so the lean is laid in the view, not on the world horizon.
+[position]
+basis = "view"
+limit_x_m = 0.30
+limit_up_m = 0.20
+limit_down_m = 0.20
+limit_forward_m = 0.40
+limit_back_m = 0
+
+# Each planet has its own up, so world up means nothing here.
+[view]
+yaw_mode = "camera"
+
+# Map markers and fog-light glare project through Camera.WorldToScreenPoint
+# (MapMarker, FogLight); interaction and the translator ray read the transform,
+# which a held view matrix leaves alone.
+[apply]
+mode = "view_matrix"
+hold = "frame"
+
+# On foot the signalscope scans along its own forward; it scans where the head looks
+# (SignalscopePatches.cs:11). At the flight console the game scans along the ship.
+[[scope]]
+method = "Signalscope.GetScopeDirection"
+view = "head_direction"
+unless = ["PlayerState.AtFlightConsole()"]
+
+# The lock-on and autopilot marks on planets are placed by ReferenceFrameGUI.UpdateLockOnGUI on a
+# canvas hung in front of the player camera (Screen Space - Camera), which is laid out from the
+# camera's clean transform. The game's own OWExtensions.WorldToCanvasPosition places them through
+# Camera.WorldToViewportPoint, which reads the view matrix and lens. Through the tracked view held
+# between renders the brackets slid off their planet with the head, about two and a half times
+# as far as the planet moved (rig, 2026-12-03; the owner saw them "drift with my head" the same
+# day). The fleet mod needed no patch: it posed the camera transform itself, so the canvas and
+# the projection agreed (MapMarkerPatch.cs:9-10). Which body is targeted stays on the clean aim
+# (ReferenceFrameTracker.FindReferenceFrameInLineOfSight reads the transform).
+[[scope]]
+method = "ReferenceFrameGUI.UpdateLockOnGUI"
+view = "clean"
+
+# No weapon in Assembly-CSharp. The scout leaves the launcher along the view, and the signalscope's
+# zoom (Signalscope, SetTargetFieldOfView) is held still by the gate above.
+[absent]
+ads = "no weapon or sights; the scout launcher fires along the view, and the signalscope zooms to listen for signals, with no shot to land"

@@ -1,0 +1,138 @@
+schema = 1
+
+# Fallout 3's current Steam build (GOTY, app 22370) is a recent recompile of
+# the game: SSE floats, inlined getters and stack cookies where New Vegas's
+# exe has x87 code and small out-of-line getters. Discovery reads both shapes;
+# nothing in this profile or the backend is pinned to either build.
+# No fleet mod exists for Fallout 3; the findings below come from New Vegas's
+# (fallout-new-vegas-headtracking), whose engine this is, and from Fallout3.exe.
+[game]
+name = "Fallout 3"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 22370, read 2026-12-03)"
+exe = "Fallout3.exe"
+engine = "gamebryo"
+steam = 22370
+# Single player only. Fallout3.exe imports no network or Steam API library and
+# carries no anti-cheat strings; nothing beside it in the game folder is one.
+anticheat = []
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/gamebryo/src/view_crosshair.cpp: the HUD crosshair tile is hidden while the head pose is on and a bracket reticle is drawn in its place where the clean aim lands, in every Gamebryo game"
+culling = "backend: native/gamebryo/src/gamebryo_view.cpp: the Culling detour on the NiCullingProcess plane builder puts the head pose on the world NiCamera before its planes are built, so the world is culled against the head-turned view with no widening; at Present the last planes culled at the posed lens are compared with the view the camera still holds and the fit is logged on cull lines; seen in a rig run (2026-11-08): the world drawn with the exact cull at head yaw 0, +-25, +-25 with pitch +-15, pitch 45 and yaw +-60, not compared with the widened cull, and the cull line was not read in game"
+weapon = "backend: native/gamebryo/src/view_math.h: WeaponView turns the weapon's own camera by the head's turn, matched across the two lenses by the ratio of their tangents, so the weapon stays on the clean aim"
+
+# The zoom compensation measures the drawn FOV against the player's world FOV
+# setting, as New Vegas's does (fallout-new-vegas-headtracking
+# src/d3d9_culling.cpp HookedCalcCullingPlanes); Fallout3.exe has the same
+# fDefaultWorldFOV:Display setting.
+[zoom]
+base = "setting.fDefaultWorldFOV:Display"
+
+# The player's third-person skeleton turns its head with the tracked head, so
+# the body seen in third person looks where the player looks. Fallout 3's
+# skeletons name the bone Bip01 Head, as New Vegas's do.
+[head]
+bone = "Bip01 Head"
+
+# The sights are up while the player's HighProcess says so. New Vegas's HUD
+# asks that query before it hides the crosshair for iron sights; Fallout 3 has
+# no iron-sights setting, and its first-person update asks the same HighProcess
+# byte getter (discovery's "first-person update's aiming process query"). The
+# player's aim mode decides what that does; the default is sights locked, as
+# New Vegas's. The exe never looks up a sight line to put the eye on: it has
+# no ##SightingNode (New Vegas's has), so aiming is the game's raise animation
+# and its zoom (fIronSightsZoomDefault:Combat). The HUD keeps its crosshair
+# up while aiming without a scope (its shown flags, Steam GOTY 0x932E3C to
+# 0x9332BB), so the backend draws its reticle where the shot lands then too.
+[ads]
+aiming = "aiming"
+
+# Ctrl is the game's sneak, Alt its aim key with a gun and Shift its run, so
+# the chords are Shift+Alt with letters the game leaves unbound, as New Vegas's.
+[hotkeys]
+toggle = "End, Shift+Alt+Y"
+cycle_tracking_mode = "PageUp, Shift+Alt+G"
+yaw_mode = "PageDown, Shift+Alt+H"
+aim_mode = "Insert, Shift+Alt+U"
+
+# The one light the player carries is the Pip-Boy's, PipboyLight640 (0002923E)
+# in Fallout3.esm, an omni light with no spot flag (LIGH DATA flags 0): it
+# lights all round the player and has no beam to turn, so there is no [[follow]].
+
+# As New Vegas's: tracking only while the player stands in a loaded cell and
+# the interface is in gameplay mode, with each menu named so the log says which
+# one held the pose; menu_mode last catches every other menu.
+[[gate]]
+kind = "while_false"
+path = "in_world"
+reason = "no world is loaded"
+
+[[gate]]
+kind = "while_true"
+path = "menu.LoadingMenu"
+reason = "a loading screen"
+
+[[gate]]
+kind = "while_true"
+path = "menu.InventoryMenu"
+reason = "the Pip-Boy is up (items)"
+
+[[gate]]
+kind = "while_true"
+path = "menu.StatsMenu"
+reason = "the Pip-Boy is up (stats)"
+
+[[gate]]
+kind = "while_true"
+path = "menu.MapMenu"
+reason = "the Pip-Boy is up (data)"
+
+[[gate]]
+kind = "while_true"
+path = "menu.DialogMenu"
+reason = "a conversation"
+
+[[gate]]
+kind = "while_true"
+path = "menu.VATSMenu"
+reason = "VATS"
+
+[[gate]]
+kind = "while_true"
+path = "menu.StartMenu"
+reason = "the pause menu"
+
+[[gate]]
+kind = "while_true"
+path = "menu.RaceSexMenu"
+reason = "character creation"
+
+[[gate]]
+kind = "while_true"
+path = "console"
+reason = "the console is open"
+
+[[gate]]
+kind = "while_true"
+path = "menu_mode"
+reason = "a menu is up"
+
+# The frame-rate unlock, on unless the player turns FrameRateUnlock off in
+# Defaults.ini or this game's file. Read off Fallout3.exe (Steam GOTY 2021-05-21): the main
+# loop updates its frame timer with GetTickCount, whose value moves in steps
+# of about 15.6 ms; the update counts whole milliseconds, and a frame shorter
+# than 10 ms is held there with Sleep and counted as 10 ms (cmp ecx, 0Ah ...
+# call Sleep), with a cap of 166 ms. The timer is the object whose clamp
+# iFPSClamp's reader sets. The Havok scheduler steps the world in fixed steps
+# of fMaxTime (0.016 in Fallout.ini, iUpdateType=0): a frame shorter than half
+# a step gets no physics step, which the 10 ms floor never let happen and a
+# frame under 8 ms counted at its own length would, so the unlock shortens
+# fMaxTime to such a frame. frame_rate_scan.h describes what is checked.
+# mods: frame-rate mods that do this job already; with one beside the game
+# the unlock stays off. Fallout Stutter Remover's FOSE plugin is
+# Data\fose\plugins\sr_Fallout_Stutter_Remover.dll (its Nexus page,
+# fallout3/mods/8886). A mod that patches the timer or redirects the game's
+# GetTickCount, Sleep or QueryPerformanceCounter is caught by what it changed.
+[frame_rate]
+timer_clamp = "iFPSClamp:General"
+physics_step = "fMaxTime:HAVOK"
+mods = ["Data/FOSE/Plugins/sr_Fallout_Stutter_Remover.dll"]

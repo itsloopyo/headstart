@@ -1,0 +1,617 @@
+schema = 1
+
+[game]
+name = "Bully: Scholarship Edition"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 12200, read 2026-12-03)"
+exe = "Bully.exe"
+engine = "renderware"
+steam = 12200
+# Single player only. No EasyAntiCheat, BattlEye or PunkBuster files in the
+# install; Bully.exe holds no VAC, PunkBuster, Easy Anti-Cheat or BattlEye
+# string, in ASCII or UTF-16 (read 2026-11-17, Steam build 16483958); the
+# Steam store page shows no anti-cheat notice (features: Single-player,
+# Partial Controller Support, Family Sharing).
+anticheat = []
+culling = "backend: native/renderware/src/rw_frame_view.cpp: Pose puts the pose on the camera frame when frame_readers returns, before draw_scene builds its render list (ped_pose, 0x453A00) and begins the camera's update, and PoseCopies turns the game camera's inverse matrix that IsSphereVisible reads (camera_copy camera_matrix_inverse)"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# The world is in metres with Z up (bully-scholarship-edition-headtracking).
+[world]
+units_per_metre = 1.0
+
+# The scene RwCamera is not what Bully draws from. The view is built from an
+# RwFrame of the game's own, which it sets from its camera's eye and target
+# once a frame, inside the draw.
+[camera]
+frame = "camera_frame"
+# Each frame draw_scene sets the scene camera's view window from the game
+# camera's FOV, after the pose goes on and before the camera begins its
+# update; the frame path reads its half-width (the last frame's) for zoom
+# compensation and the crosshair, and its half-height for the crosshair. Read
+# before the game sets this frame's, the crosshair follows a change of FOV a
+# frame late.
+view_window = "view_window_x"
+view_window_height = "view_window_y"
+
+# Inside draw_scene the camera update sets the frame, then the game reads it
+# (frame_readers) before the view is built and drawn. Posed any earlier, that
+# read steered Jimmy and swung the camera toward the head when walking.
+[render]
+pose_after = "frame_readers"
+put_back_after = "draw_scene"
+
+# What draw_scene culls with, in the order it runs after frame_readers (read in
+# the Steam build's code):
+# - its render list (0x453A00, called at 0x43CAB1; the same call poses the
+#   visible peds' bones, ped_pose below) lays the frustum's corners
+#   through the camera frame's world matrix to choose the world sectors, which
+#   the pose has turned;
+# - each entity in those sectors is kept only if the game camera's
+#   IsSphereVisible (0x4F13D0) passes it, and that takes the entity through
+#   camera_matrix_inverse, the inverse of the camera frame's world matrix that
+#   the camera update made (0x4F1F10, at the end of 0x4F3900) before the pose
+#   went on. So it is posed with the frame, or the edges of the drawn view lose
+#   whatever lies outside the game's own;
+# - an entity whose centre fails that test is given a second chance by a box
+#   test (0x467590, from the render list at 0x45227F and 0x4523B6) that takes
+#   its corners through the matrix the game camera points to at +0x44 (read at
+#   0x4677E3). The camera's constructor (0x4F2F10) zeroes that pointer and no
+#   code read sets it, so which matrix that is was not found, and it is not
+#   posed;
+# - the camera's begin update (0x43B580, called at 0x43CB16) builds the
+#   RenderWare view matrix and frustum planes from the frame, so the pose
+#   reaches them, and 0x578150 (called at 0x43CBAC), the "culling camera"
+#   rebuilt inside draw_scene, copies its matrix from that view matrix.
+# 0x524290 (called at 0x43CA91) can draw the scene a second time from another
+# RwCamera; when it sets the scene camera back it has the inverse made again
+# from the frame (0x524FB4), with the pose on. That copy is put back to the
+# game's own after draw_scene too.
+[[camera_copy]]
+value = "camera_matrix_inverse"
+kind = "to_camera"
+
+# system_is_ready is the byte the game's SystemIsReady script command returns.
+# CGame::ShutDownForRestart clears it. The end of "Loading the Game" (the
+# code's own trace) writes 1 there when the byte at draw_state's load_flag
+# reads 0, as it does for a new game, and 0 otherwise; draw_scene writes 1
+# when the ReadyToLoad script command has asked it to. Seen 2026-11-03: 0 at
+# the main menu and through a new game's load, 1 from the arrival cutscene on;
+# after loading a save from the main menu's Story, 1 once the save was in play.
+[[gate]]
+kind = "while_false"
+path = "system_is_ready"
+reason = "system_is_ready reads 0, as it does at the main menu and in the load"
+
+# in_play_b reads 0 through the arrival cutscene and the fade into play, and 1
+# in play and behind the pause menu (seen 2026-11-03 in three runs, one of
+# them after Restart; not checked in any other cutscene). The pause menu
+# covers the whole screen, so it needs no gate of its own.
+[[gate]]
+kind = "while_false"
+path = "in_play_b"
+reason = "in_play_b reads 0, as it does in the arrival cutscene"
+
+# No world query is wired for this game yet, so a lean is not kept out of walls.
+[collision]
+enabled = false
+
+# The player's crosshair is a record at 0xC3B708 in the Steam build, its fields
+# found by the xhair_show shapes: a shown byte, a point at +4, +8 and +0xC, and
+# at +0x1C a flag for what the point is. The HUD (0x4DBBF0) draws it only while
+# shown.
+# - Flag 1: the point is in HUD units, 640 by 480 (0x52C690, 0x52C6B0), across
+#   the whole screen. xhair_show (0x4DB660) and the record's reset (0x4DB4CA)
+#   put it at the middle, and this is the one that is moved. The flag stays 1
+#   while the crosshair is hidden (0x4DB5F0 clears the shown byte alone), so
+#   the hidden point is moved and put back too, and the log's "the crosshair
+#   first moved" can come before the player has aimed.
+# - Flag 0: the lock-on's world point (0x4DB6E0, from the follow camera's
+#   update, 0x4FDCF0). The HUD projects it through the game camera's view
+#   matrix (0x52AEE0), taken with the pose on, so it is on its target already.
+# The shot goes to the middle of the clean view: for the player in camera 2 or
+# 13 with no target, the aim point (0x662BA0) is what a ray down the middle of
+# the camera frame meets (0x6622E0), read with the pose off. With a target the
+# game's own aim assist sends the shot to it instead.
+# With [collision] off the crosshair is placed for distance_m (the shared
+# default, 100 m), so a lean, where the aim mode keeps it while aiming, leaves
+# it off what is nearer. A turn of the head leaves no such error.
+# Not yet seen in game.
+[reticle]
+x = "xhair_x"
+y = "xhair_y"
+hud_width = 640
+hud_height = 480
+while = "xhair_in_hud_units"
+
+# The sights: the cameras the game aims the player's shot by, 2
+# (FirstPersonCameraController by its RTTI name) and 13 (OffsetCameraController),
+# tested at 0x662BA6 to 0x662BDF. They are also the two that show the middle
+# crosshair: xhair_show is called at 0x507600 in camera 13's update, and at
+# 0x663EAE in UpdateFirstPersonTrack (RTTI name, vtable 0x935EB4), which needs
+# camera 2 (0x663DA5) and a ped of faction 13 (+0x1310, at 0x663D9C, the field
+# PedSetFaction writes; no camera). The lock-on is drawn in the follow camera
+# (1) and is not counted.
+# Which camera each weapon switches to is in the game's action trees
+# (SetCameraTrack, 0x660BAA), not in the exe; the log's "ads: active_camera
+# reads N" line shows it when a weapon is aimed. Not yet seen in game.
+[ads]
+aiming = "active_camera=2|13"
+
+# First person from Jimmy's head. Bully poses its peds' skinned hierarchies in
+# the world inside the draw, in ped_pose (draw_scene calls it after the camera
+# frame is read and before the peds are drawn), so the head is hidden after it
+# returns. player_head is where the game's PedGetHeadPos reads the head: the
+# position of one node of the player's hierarchy. First person holds while the
+# active camera is the player's (1, what CameraReturnToPlayer asks for); a
+# script's camera (CameraSetXYZ asks for 4) is the game's to show. The game's
+# own FOV stays, and so does its near clip: the player camera sets 0.05 m.
+#
+# The game's own camera is no first-person camera: it eases the mouse in over
+# up to 200 ms and holds it to a top speed (the input update, 0x50CD30, before
+# the camera's yaw and pitch speeds), and its follow camera swings back behind
+# Jimmy as he walks. So in first person the mouse turns the view itself, from
+# the counts the game last read off its DirectInput mouse (look_x, look_y), at
+# the game's own mouse sensitivity (0.4 to 5, 1 by default; the options menu
+# writes it and the mouse bindings multiply by it). The camera frame holds the
+# view for the game's readers of it, and the follow camera's direction
+# (look_behind) is set to the view's, which is what Jimmy walks by. The game
+# takes one count off any x movement it reads (0x50D0DF), as it does for its
+# own camera. The game's Invert option inverts it. The game's camera
+# takes no mouse while either of two flags is set or the UI object's +0x2C is
+# (0x50DF50); nor does the view. On a bike or in a car the game's camera turns
+# the view, as the vehicle needs it.
+[first_person]
+hierarchy = "player_hierarchy"
+head = "player_head"
+position = "player_position"
+hide_after = "ped_pose"
+while = "active_camera=1"
+eye_offset_m = [0, 0.08, 0.10]
+face = "face_heading"
+player = "player_ped"
+heading = "player_heading"
+face_unless = ["player_vehicle"]
+turn_body_while = ["player_vehicle=0"]
+look_x = "mouse_x"
+look_y = "mouse_y"
+look_sensitivity = "mouse_sensitivity"
+look_degrees_per_count = 0.05
+look_invert = "invert_look"
+look_still_while = ["camera_input_off_a", "camera_input_off_b", "camera_input_off_ui"]
+look_unless = ["player_vehicle"]
+look_behind_object = "follow_camera_object"
+look_behind_vtable = "follow_camera_vtable"
+look_behind = ["follow_back_field", "follow_back_blend_field"]
+
+# Bully holds itself to about 30 fps. Its main loop, once a frame before the
+# game runs, waits until 1/fps of a second has passed since the last frame,
+# looking at QueryPerformanceCounter with a Sleep(1) between looks. fps is a
+# global that is -1 (read as 31, a constant in the code; the sleeps make it 30)
+# everywhere but the music class, which sets 35 for its rhythm game and puts
+# -1 back after. The 31 is raised to the display's refresh; the music class
+# keeps its 35. SilentPatch changes the limiter (30, and no sleep): the shapes
+# take either.
+# The game moves, animates and runs physics by the measured frame time in
+# 1/50 s steps (capped at 3 steps), but its timer counts any frame shorter
+# than 10 ms as 10 ms (half a step), and so do the bikes' lean and crash code.
+# Frames jitter by a few milliseconds, so at 100 fps half of them are counted
+# long and the game runs 4% fast; at 200 fps Jimmy walks twice as fast. While
+# the rate is raised those floors are lowered with it (step_floors: the
+# timer's, and in each bike function both the constant it compares the step
+# with and the one it loads), to the same share of a frame as at 31 fps. The
+# car's crash damping floors the step too, against a constant it also
+# multiplies by, so that one is left as the game has it: it only matters to a
+# car crashing at more than about 60 fps.
+# Its millisecond clock, which the scripts' timers and the day clock run on,
+# adds each frame's milliseconds rounded down (it sets the FPU to chop for
+# that one conversion), so it runs slow by the dropped fractions: 0.98 of real
+# time at 31 fps. The rate is kept to one whose frame is a whole number of
+# milliseconds (200 at 240 Hz, 125 at 144 Hz, 50 at 60 Hz), and while it is
+# raised:
+# - the limiter's Sleep(1) between looks at the clock is a Sleep(0), a yield,
+#   so a short frame is not overshot by the sleep;
+# - the clock rounds each frame's milliseconds to nearest instead of chopping,
+#   so a frame of 4.9 or 5.1 ms counts 5.
+# The player's FrameRateUnlock turns it off, for a game that runs another
+# frame-rate mod.
+[frame_rate]
+limit = "frame_limit"
+fps = "display"
+whole_ms = true
+while_raised = [
+    { value = "frame_sleep", set = 0 },
+    { value = "clock_chop", set = 0 },
+]
+step_floors = [
+    { value = "timer_step_floor", holds = "f32" },
+    { value = "bike_lean_floor_test", holds = "f64" },
+    { value = "bike_lean_floor", holds = "f32" },
+    { value = "bike_crash_floor_test", holds = "f64" },
+    { value = "bike_crash_floor", holds = "f32" },
+]
+
+# FXAA, when the player turns Fxaa on. draw_scene calls hud_draw once a frame
+# after the world is drawn: hud_draw draws the HUD (the crosshair record is
+# read only there), and after it draw_scene sets 2D render states (no depth
+# test, alpha blending) for what it draws next. draw_scene skips hud_draw in
+# frames where the byte at 0x20C32E9 or 0x20C32EA is set or 0x404F40
+# answers true, so those frames get no pass. The device is the
+# IDirect3DDevice9 the game's renderer object keeps: the renderer's
+# CreateDevice call (0x880117) writes it into that field. In the game (800x600
+# windowed), the render target bound when hud_draw is called is the whole
+# 800x600 frame, and the HUD drawn after the pass stays sharp.
+[fxaa]
+before = "hud_draw"
+device = "d3d_device"
+
+# On a screen wider than the game's view the 3D is drawn wider at the game's
+# own height, so it is not stretched. Every view window the game gives its scene
+# camera goes through set_view_window, the game's own sizing of the camera,
+# which takes the FOV's half-width and an aspect and gives the camera
+# (half-width, half-width / aspect) through camera_view_window
+# (RwCameraSetViewWindow). The aspect is the game camera's (0x4F1360): one of two
+# kept in the player's attributes ([0x20C88B8] +0x74 / +0x78, or +0x7C / +0x80
+# while a byte at 0xC1870E is set, which the game sets when the screen it starts
+# is wider than 3:2: 0x406085, 0x43AA9D), never the screen's own, so on a 32:9
+# screen the picture was a 16:9 one stretched. The camera's raster is no help:
+# set_view_window gives it 640 by 480 when handed no rectangle, as draw_scene's
+# calls are (0x5EF8D7), so the screen's shape comes from the size the game
+# keeps for its video mode, which its widescreen test reads.
+#
+# What the game culls with, widened with the view:
+# - the world sectors it draws are chosen through the corners of the scene
+#   camera's view window (the render list at 0x452F36 reads it), so they follow
+#   the widened window;
+# - each entity is tested by the game camera's IsSphereVisible against four
+#   plane normals, 16 bytes apart (+0xC8, +0xD8, +0xE8 and +0xF8, a vector of
+#   three floats and a pad each), that frustum_planes (0x4F1D10) works out from
+#   the FOV each time the camera is processed (0x4F3CFB) and again around a
+#   mirror's pass (0x524C42, 0x524CBE, 0x524FAA). The side planes are widened
+#   each time it returns. The box test that gives an entity a second chance
+#   (0x467590) reads the same two side planes (at 0x46786F and 0x467892);
+# - its markers are placed on the screen through the camera's view matrix
+#   (0x52AEE0 reads the game camera's copy of it, taken after the camera begins
+#   its update at 0x43B6C5), which RenderWare makes from the widened window.
+# The HUD and the other 2D are left as the game draws them, laid out at 640 by
+# 480 and drawn across the whole screen: the markers the game places over the
+# 3D are drawn in the same HUD pass as its fixed parts (0x4DC0B0 under
+# hud_draw), and this reading found no way to tell the two apart. A marker
+# sits on its object, but its size comes from the FOV in 640 by 480 units
+# (0x52AFC4), so on a 32:9 screen it is drawn about twice as wide as the
+# object under it. The 3D the game draws behind its menus goes through the
+# same camera (0x43CE3E, 0x43DA80, 0x43DFB7) and is widened too. Read in the
+# Steam build's code; not seen in a running game.
+[widescreen]
+set_view_window = "camera_view_window"
+camera = "scene_camera_object"
+screen_width = "screen_width"
+screen_height = "screen_height"
+frustum = "frustum_normals"
+frustum_after = "frustum_planes"
+frustum_stride = 16
+
+# Where each value and function lies is found in the game's code when it
+# starts, from the shapes of the code that uses it
+# (native/renderware/src/rw_find.h). The shapes were checked against the Steam
+# build's code as the running game holds it in memory, which is where the
+# backend reads it.
+
+# draw_scene: each frame it runs the camera update, which writes the camera
+# frame's modelling matrix from the camera's eye and target, then calls
+# frame_readers, then builds the view and draws.
+[[find]]
+code = "<draw_scene:here> A1 <draw_state:abs> 83 EC 0C 80 B8 <load_flag:u32> 00 74 ?? 80 3D ?? ?? ?? ?? 00 74"
+
+[[find]]
+in = "draw_scene"
+span = 0x100
+code = "E8 <time_bar_begin:rel> 83 C4 ?? E8 <camera_update:rel> E8 <time_bar_end:rel> B9 ?? ?? ?? ?? E8 <frame_readers:rel>"
+
+# The function the camera update sets the frame with: it takes the frame from
+# the camera object, and the modelling matrix from the frame.
+[[find]]
+code = "83 EC 30 A1 <camera_object:abs> 56 57 50 E8 <frame_of:rel> 50 E8 <modelling_of:rel>"
+
+[[find]]
+in = "frame_of"
+span = 0xB
+code = "8B 44 24 04 8B 80 <object_frame_field:u32> C3"
+
+[[find]]
+in = "modelling_of"
+span = 8
+code = "8B 44 24 04 83 C0 14 C3"
+
+# draw_scene, before the scene camera begins its update, gives it its view
+# window for the game camera's FOV and the screen's aspect; the setter hands it
+# on to the camera's own view window setter, which keeps it in the camera.
+[[find]]
+in = "draw_scene"
+span = 0x600
+code = "8B 15 <scene_camera:abs> 51 D9 1C 24 6A 00 52 E8 <set_view_window:rel>"
+
+[[find]]
+in = "set_view_window"
+span = 0xA0
+code = "D8 74 24 38 56 D9 5C 24 18 E8 <camera_view_window:rel>"
+
+[[find]]
+in = "camera_view_window"
+span = 0x20
+code = "8B 45 00 89 83 <view_window_field:u32> D8 93 {view_window_field:u32}"
+
+# The camera's view window setter stores the half-height next, after the
+# half-width.
+[[find]]
+in = "camera_view_window"
+span = 0x30
+code = "89 83 {view_window_field:u32} D8 93 {view_window_field:u32} 8B 4D 04 56 57 DF E0 89 8B <view_window_y_field:u32>"
+
+# xhair_show: the crosshair shown for the aiming cameras. The flag goes to 1
+# at the end, and while it was 0 the point goes to the HUD's middle first.
+[[find]]
+code = "<xhair_show:here> 83 3D <xhair_in_hud_units:abs> 00 D9 44 24 04 8A 44 24 08 D9 1D ?? ?? ?? ?? 8A 4C 24 0C 8A 54 24 10 A2 ?? ?? ?? ?? 8A 44 24 14 C6 05 ?? ?? ?? ?? 01 88 0D ?? ?? ?? ?? 88 15 ?? ?? ?? ?? A2 ?? ?? ?? ?? 75 ?? 6A 01 E8 ?? ?? ?? ?? D9 1D <xhair_x:abs> 6A 01 E8 ?? ?? ?? ?? D9 1D <xhair_y:abs> ..16 C7 05 {xhair_in_hud_units} 01 00 00 00 C3"
+
+# The crosshair placed for the lock-on, the function after it: a world point
+# in x, y and the next float, and the flag 0.
+[[find]]
+in = "xhair_show"
+span = 0x100
+code = "8B 44 24 04 D9 44 24 10 8B 4C 24 08 D9 1D ?? ?? ?? ?? 8B 54 24 0C A3 {xhair_x} 8A 44 24 14 89 0D {xhair_y} ..64 C7 05 {xhair_in_hud_units} 00 00 00 00 C3"
+
+# The one reader of in_play_b: a method that answers false while it is 0.
+[[find]]
+code = "80 3D <in_play_b:abs> 00 75 ?? 32 C0 C2 04 00 80 79 ?? 00 74"
+
+# The frame limiter: the rate it waits for when the frame rate global is not
+# above 0, and the sleep between its looks at the clock.
+[[find]]
+code = "7E 03 99 EB 07 B8 <frame_limit:here> ?? 00 00 00 33 D2"
+
+[[find]]
+code = "3B FB 73 ?? 6A <frame_sleep:here> 01 FF 15 ?? ?? ?? ?? 8D 4C 24 ?? 51 FF 15"
+
+# The timer's update adding the frame's milliseconds to its clock: the FPU
+# control word's rounding bits it sets (0xC00, chop) for that conversion.
+[[find]]
+code = "0F B7 44 24 ?? 0D <clock_chop:here> 00 0C 00 00 89 44 24 ?? D9 6C 24 ?? DF 7C 24 ?? 8B 4C 24 ?? 01 0D"
+
+# The timer's update, after the clock: if the frame's step (in 1/50 s) is
+# below its floor, and the game is not paused or slowed, the step is the floor.
+[[find]]
+code = "E8 ?? ?? ?? ?? D9 05 <timer_step_floor:here> ?? ?? ?? ?? 8B F0 D9 05 <time_step:abs> 8B 0D ?? ?? ?? ?? D8 D1"
+
+# A bike's lean: the step, floored, divides the lean it turned this frame.
+[[find]]
+code = "D9 05 {time_step} DC 15 <bike_lean_floor_test:here> ?? ?? ?? ?? DF E0 F6 C4 05 7A 0C D9 05 <bike_lean_floor:here>"
+
+# A bike in a crash: the step, floored, divides the knock it took.
+[[find]]
+code = "D9 05 {time_step} DC 15 <bike_crash_floor_test:here> ?? ?? ?? ?? DF E0 F6 C4 05 7A 08 DD D8 D9 05 <bike_crash_floor:here>"
+
+# The end of "Loading the Game", which sets system_is_ready from draw_state's
+# load flag.
+[[find]]
+code = "A1 {draw_state} 80 B8 {load_flag:u32} 00 0F 94 C1 88 0D <system_is_ready:abs> C3"
+
+# The script handle lookup (the player for type 3): it answers the player's ped
+# from a global. The shape is its entry, the handle's test against -1, the
+# type's against 3 and the global's load.
+[[find]]
+code = "<ped_of:here> 57 8B 7C 24 ?? 83 FF FF 75 ?? 33 C0 5F C3 83 7C 24 ?? 03 75 ?? A1 <player_ped:abs>"
+
+# PedGetHeadPos's reader: the ped's model, its hierarchy, the hierarchy's
+# matrices and the head's position in them, each pointer tested for null on
+# the way. head_read is where it loads the model.
+[[find]]
+code = "<head_read:here> 8B 88 <ped_model:u32> 85 C9 74 ?? 8B 49 <model_hierarchy:u8> 85 C9 74 ?? 8B 49 <hierarchy_matrices:u8> 85 C9 74 ?? 8B 91 <head_at:u32>"
+
+# The reader's other way out, from its ret 4 on: the ped's own position, from
+# its matrix or from itself.
+[[find]]
+in = "head_read"
+span = 0x48
+code = "C2 04 00 8B 48 <ped_matrix:u8> 85 C9 74 ?? 83 C1 <matrix_position:u8>"
+
+# PedGetHeading: the heading in radians of the ped that ped_of answers.
+[[find]]
+code = "E8 {ped_of:rel} 83 C4 ?? 85 C0 74 ?? D9 80 <ped_heading:u32> 51 D9 1C 24"
+
+# PlayerGetPosXYZ: the vehicle the player is in, if any, read from the ped
+# that ped_of answers after one more call.
+[[find]]
+code = "E8 {ped_of:rel} 83 C4 ?? B9 ?? ?? ?? ?? 8B F0 E8 ?? ?? ?? ?? 8B 86 <ped_vehicle:u32>"
+
+# What PedFaceHeading calls, as cdecl (ped, mode, radians): it ends in a plain
+# ret, so the caller takes the arguments off. With mode 0 it sets the ped's
+# heading at once, puts its matrix into its model's frame and updates the frame.
+# The shape is its opening: the mode's test against 0, then the ped and the
+# radians taken from the stack.
+[[find]]
+code = "<face_heading:here> 83 7C 24 ?? 00 56 75 ?? 8B 74 24 ?? D9 44 24 ?? 51 8B CE"
+
+# The game's input reads, when no player is named, take the input object of
+# the player whose index is input_player_one, from an array of them. The skip
+# is over the read of another global, taken when the argument is 1, and the
+# load of the first argument.
+[[find]]
+code = "8B 4C 24 ?? 85 C9 75 ?? 8B 0D <input_player_one:abs> EB ?? 83 F9 01 75 ..11 69 C9 <input_stride:u32> 50 81 C1 <input_objects:abs>"
+
+# The input update reads the mouse's DIMOUSESTATE (GetDeviceState, 0x10 bytes)
+# into the input object, trying again after an Acquire, then takes one off a
+# nonzero x and reads y. The first shape is the read and its test of the
+# answer against DIERR_NOTACQUIRED (0x8007000C); the second, searched from
+# there, is the load of y.
+[[find]]
+code = "<mouse_read:here> 8D B5 <mouse_state_x:u32> 56 6A 10 50 FF D2 3D 0C 00 07 80"
+
+[[find]]
+in = "mouse_read"
+span = 0x80
+code = "F6 C4 41 75 ?? 89 1E DB 85 <mouse_state_y:u32>"
+
+# A mouse binding's value: its counts this frame, scaled, times the mouse
+# sensitivity. The counts are the field at +0xB4; the same code for the field
+# at +0xB0 comes after it and uses the same sensitivity.
+[[find]]
+code = "8B 91 B4 00 00 00 F7 DA 89 54 24 ?? DB 44 24 ?? 5E DC 0D ?? ?? ?? ?? D8 0D <mouse_sensitivity:abs>"
+
+# The game camera's look up and down: turned the other way unless the Invert
+# option's byte is set.
+[[find]]
+code = "80 3D <invert_look:abs> 00 75 0E D9 44 24 04 DC 0D"
+
+# Whether the game's camera takes input: five flags of its own, then two
+# flags and the UI object's field that each hold it off. The shape is the two
+# flags and the field.
+[[find]]
+code = "80 3D <camera_input_off_a:abs> 00 75 ?? 80 3D <camera_input_off_b:abs> 00 75 ?? A1 <ui_object:abs> 83 78 <ui_busy_field:u8> 00"
+
+# The player's follow camera, which runs while the active camera is 1, and
+# the vtable its constructor sets (mov [esi], 0x914598 at 0x4FD11E; the object
+# at [0xC3CE98] had that vtable in rig run 1108-064040).
+[[find]]
+code = "83 3D ?? ?? ?? ?? 01 75 0D 8B 0D <follow_camera:abs> E8"
+
+[[find]]
+code = "68 F8 00 00 00 C7 06 <follow_camera_vtable:abs> C7 86 20 05 00 00 00 00 00 00"
+
+# The follow camera keeps the level direction from what it looks at back to
+# its eye twice in its state: at +0xD0, read where it places its eye, and at
+# +0x78, one of the fields it blends between two cameras. Jimmy walks by these,
+# not by the camera frame: with only the frame written, the view turned and
+# Jimmy walked where the game's camera looked; with both directions written
+# as well, he walked along the view (rig run 1108-064040).
+[[find]]
+code = "8D 9E ?? ?? ?? ?? D8 8E <follow_back_field:u32> 8D 44 24 ?? 53 50 D9 5C 24"
+
+# The blend takes each field from the two cameras and stores their weighted
+# sum, one field after another: this is the field between +0x74 and +0x7C.
+[[find]]
+code = "D9 59 74 D9 42 <follow_back_blend_field:u8> D8 C9 D9 46 {follow_back_blend_field:u8} D8 CB DE C1 D9 59 {follow_back_blend_field:u8} D9 42 7C D8 C9 D9 46 7C"
+
+# CameraSetXYZ: asks for camera 4 unless the active camera is 4 already.
+[[find]]
+code = "83 3D <active_camera:abs> 04 74 ?? 6A 00 6A 00 6A 01 6A 00 51 8B C4 B9 ?? ?? ?? ?? C7 00 04 00 00 00"
+
+# IsSphereVisible: the game camera takes a sphere's centre into its own space
+# through the world-to-camera matrix it keeps in camera_matrix_inverse_field,
+# then tests it against the near and far planes and its frustum's sides. The
+# shape is its opening, up to the arguments pushed for that transform.
+[[find]]
+code = "<is_sphere_visible:here> 83 EC ?? 8B 44 24 ?? 56 57 8B F1 50 8D 4E <camera_matrix_inverse_field:u8> 51 8D 54 24 ?? 52"
+
+# IsSphereVisible, past its near and far tests: the sphere's centre in camera
+# space against the first plane's normal, y then x.
+[[find]]
+in = "is_sphere_visible"
+span = 0x90
+code = "D9 86 ?? ?? ?? ?? D9 44 24 ?? D9 C0 DE CA D9 86 <frustum_normals_field:u32> D9 44 24 ?? D9 C0 DE CA"
+
+# frustum_planes, a method of the game camera: half the FOV in radians, its
+# cosine and sine, and the first plane's x stored where IsSphereVisible reads it.
+[[find]]
+code = "<frustum_planes:here> 83 EC 1C 56 8B F1 D9 86 ?? ?? ?? ?? DC 0D ?? ?? ?? ?? DC 0D ?? ?? ?? ?? D9 5C 24 04 D9 44 24 04 E8 ?? ?? ?? ?? D9 5C 24 08 D9 44 24 08 D9 5C 24 0C D9 44 24 04 E8 ?? ?? ?? ?? D9 5C 24 08 D9 44 24 08 D9 5C 24 08 D9 44 24 0C D9 54 24 10 8B 44 24 10 D9 44 24 08 89 86 {frustum_normals_field:u32}"
+
+# The game's widescreen test: it reads its video mode (video_mode_of copies the
+# kept width, height and the rest into the caller's) and sets the widescreen
+# byte unless width over height is no more than 3:2.
+[[find]]
+code = "C6 05 <widescreen_byte:abs> 01 E8 <video_mode_of:rel> 83 C4 04 83 7C 24 ?? 00 74 ?? DB 44 24 ?? DA 74 24 ?? DC 1D"
+
+[[find]]
+in = "video_mode_of"
+span = 0x90
+code = "8B 44 24 04 8B 15 <screen_width:abs> 89 10 8B 15 <screen_height:abs> 89 50 04"
+
+# The game camera, which IsSphereVisible is called on.
+[[find]]
+code = "B9 <the_camera:abs> E8 {is_sphere_visible:rel}"
+
+# draw_scene, unless two flags hold, has the visible entities animated and
+# their skinned hierarchies posed in the world (ped_pose) before it reads the
+# active camera to draw.
+[[find]]
+in = "draw_scene"
+span = 0x200
+code = "80 3D ?? ?? ?? ?? 00 75 ?? 80 3D ?? ?? ?? ?? 00 75 ?? E8 <ped_pose:rel> 83 3D {active_camera} 02"
+
+# draw_scene, after the world: unless those tests hold, it calls hud_draw,
+# then calls a test with 0x16 before the next draw.
+[[find]]
+in = "draw_scene"
+span = 0x500
+code = "84 C0 75 05 E8 <hud_draw:rel> 6A 16 E8 ?? ?? ?? ?? 83 C4 04 84 C0"
+
+# Where the renderer sets render state 0xB5 to the FOURCC 'COPL': it reads
+# the device from the renderer object first. The shape runs from that read to
+# the FOURCC's push, past the load of the device's SetRenderState (+0xE4 in
+# IDirect3DDevice9's vtable).
+[[find]]
+code = "8B 0D <renderer:abs> 8B B9 <renderer_device:u32> 74 ?? 8B 17 8B 82 E4 00 00 00 68 43 4F 50 4C"
+
+# RwFrameGetLTM, with the hierarchy sync inlined: when the root is marked
+# dirty it copies the root's packed modelling matrix (13 dwords) over its LTM,
+# syncs the children, and returns the frame's LTM.
+[[find]]
+code = "53 55 8B 6C 24 0C 8B 9D ?? ?? ?? ?? F6 43 03 01 74 ?? 8A 43 03 A8 04 74 ?? 56 57 8D 73 <rw_frame_modelling:u8> 8D 7B <rw_frame_ltm:u8> B9 0D 00 00 00 F3 A5 ..30 8D 45 {rw_frame_ltm:u8}"
+
+# The packed hierarchy's matrix update (RpHAnimHierarchyUpdateMatrices): it
+# walks the node count's nodes, the matrix pointer stepping a matrix and the
+# node info pointer a node info each time, and reads each node's push and pop
+# flags through the node info. The matrix pointer is the one the head's shape
+# above reads.
+[[find]]
+code = "83 7D <rw_hierarchy_count:u8> 00 8B 5D {hierarchy_matrices:u8} 8D 84 24 ?? ?? ?? ?? 89 44 24 ?? 8B 45 <rw_hierarchy_nodes:u8> C7 44 24 ?? 00 00 00 00 0F 8E ?? ?? ?? ?? 83 C0 <rw_hierarchy_node_flags:u8> 89 44 24 ?? B9 0D 00 00 00 ..300 83 44 24 ?? <rw_hierarchy_node_size:u8> 83 C0 01 83 C3 <rw_hierarchy_matrix_size:u8> 3B 41 {rw_hierarchy_count:u8} 89 44 24 ?? 0F 8C"
+
+# Where Bully's RenderWare keeps its packed frame's matrices and its packed
+# hierarchy's fields: each is read off the game's code above (rw_types.h Layout).
+[layout]
+frame_modelling = "rw_frame_modelling"
+frame_ltm = "rw_frame_ltm"
+hierarchy_count = "rw_hierarchy_count"
+hierarchy_matrices = "hierarchy_matrices"
+hierarchy_nodes = "rw_hierarchy_nodes"
+hierarchy_node_size = "rw_hierarchy_node_size"
+hierarchy_node_flags = "rw_hierarchy_node_flags"
+hierarchy_matrix_size = "rw_hierarchy_matrix_size"
+
+[values]
+camera_frame = { at = "camera_object", hops = ["object_frame_field"], width = "ptr" }
+frame_limit = { at = "frame_limit", width = "u32" }
+frame_sleep = { at = "frame_sleep", width = "u8" }
+clock_chop = { at = "clock_chop", width = "u32" }
+timer_step_floor = { at = "timer_step_floor", width = "u32" }
+bike_lean_floor_test = { at = "bike_lean_floor_test", width = "u32" }
+bike_lean_floor = { at = "bike_lean_floor", width = "u32" }
+bike_crash_floor_test = { at = "bike_crash_floor_test", width = "u32" }
+bike_crash_floor = { at = "bike_crash_floor", width = "u32" }
+in_play_b = { at = "in_play_b", width = "u8" }
+system_is_ready = { at = "system_is_ready", width = "u8" }
+view_window_x = { at = "scene_camera", hops = ["view_window_field"], width = "f32" }
+view_window_y = { at = "scene_camera", hops = ["view_window_y_field"], width = "f32" }
+xhair_x = { at = "xhair_x", width = "f32" }
+xhair_y = { at = "xhair_y", width = "f32" }
+xhair_in_hud_units = { at = "xhair_in_hud_units", width = "u32" }
+player_ped = { at = "player_ped", width = "ptr" }
+player_hierarchy = { at = "player_ped", hops = ["ped_model", "model_hierarchy"], width = "ptr" }
+player_head = { at = "player_ped", hops = ["ped_model", "model_hierarchy", "hierarchy_matrices", "head_at"], width = "f32" }
+player_position = { at = "player_ped", hops = ["ped_matrix", "matrix_position"], width = "f32" }
+player_heading = { at = "player_ped", hops = ["ped_heading"], width = "f32" }
+player_vehicle = { at = "player_ped", hops = ["ped_vehicle"], width = "ptr" }
+active_camera = { at = "active_camera", width = "u32" }
+camera_matrix_inverse = { at = "the_camera + camera_matrix_inverse_field", width = "matrix" }
+input_player = { at = "input_player_one", width = "u32" }
+mouse_x = { at = "input_objects + mouse_state_x", index = "input_player", stride = "input_stride", width = "i32" }
+mouse_y = { at = "input_objects + mouse_state_y", index = "input_player", stride = "input_stride", width = "i32" }
+mouse_sensitivity = { at = "mouse_sensitivity", width = "f32" }
+invert_look = { at = "invert_look", width = "u8" }
+camera_input_off_a = { at = "camera_input_off_a", width = "u8" }
+camera_input_off_b = { at = "camera_input_off_b", width = "u8" }
+camera_input_off_ui = { at = "ui_object", hops = ["ui_busy_field"], width = "u32" }
+follow_camera_object = { at = "follow_camera", width = "ptr" }
+d3d_device = { at = "renderer", hops = ["renderer_device"], width = "ptr" }
+scene_camera_object = { at = "scene_camera", width = "ptr" }
+screen_width = { at = "screen_width", width = "i32" }
+screen_height = { at = "screen_height", width = "i32" }
+frustum_normals = { at = "the_camera + frustum_normals_field", width = "f32" }

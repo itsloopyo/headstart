@@ -1,0 +1,253 @@
+schema = 2
+
+# Resident Evil 2 (2019). Gate names from resident-evil-2-headtracking,
+# src/camera/game_state_detector.cpp; everything else read in the game through
+# the dev console (2026-11-05, Steam build, type database 70).
+[game]
+name = "Resident Evil 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 883710, read 2026-12-03)"
+exe = "re2.exe"
+engine = "re-engine"
+steam = 883710
+# Single player only. No anti-cheat files beside the game and no EasyAntiCheat,
+# BattlEye, PunkBuster or "VAC Secured" in re2.exe.
+anticheat = []
+culling = "proven: run 2026-11-09 02:27 (Steam, in first person from the Continue save, drawn at 73.7 degrees horizontal with the pose at full scale): BeforeRendering in native/re/src/camera.cpp puts the pose on the primary camera's world matrix for the BeginRendering stage; captures at head yaw +60, yaw -60 and pitch +45 (applied as +59.1, -58.4 and +44.3) draw the crates, boxes and six-pack that lie wholly outside the body's view, 1 to 6 m away. One body facing only, in one closed room, so distance LODs and streaming were not exercised"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# No player: the title menu and loading. game_state_detector.cpp:106-130
+[[gate]]
+singleton = "app.ropeway.PlayerManager"
+method = "get_CurrentPlayer"
+holds_when = "null"
+reason = "no player (a menu or loading)"
+
+# A cut scene. game_state_detector.cpp:131-160
+# Marked cutscene: IsEvent is the mod's cut scene test, apart from pause, menu and death.
+[[gate]]
+singleton = "app.ropeway.PlayerManager"
+method = "get_CurrentPlayerCondition"
+then = ["get_IsEvent"]
+holds_when = "true"
+reason = "a cut scene"
+cutscene = true
+
+# The pause menu. game_state_detector.cpp:161-186
+[[gate]]
+singleton = "app.ropeway.gui.GUIMaster"
+method = "get_IsOpenPause"
+holds_when = "true"
+reason = "the game is paused"
+
+# The inventory, the map and the files: 1 with the inventory open, 0 in play
+# (read in the game).
+[[gate]]
+singleton = "app.ropeway.gui.GUIMaster"
+method = "get_IsGuiOpen"
+holds_when = "true"
+reason = "a menu screen"
+
+# Death: the player's condition answers IsDead (type database; read false in
+# play, not yet seen true).
+[[gate]]
+singleton = "app.ropeway.PlayerManager"
+method = "get_CurrentPlayerCondition"
+then = ["get_IsDead"]
+holds_when = "true"
+reason = "the player is dead"
+
+# Leon's root pl0000 carries the one app.ropeway.camera.PlayerCameraPositionSetting
+# in the scene (read in the game).
+[player]
+component = "app.ropeway.camera.PlayerCameraPositionSetting"
+
+# Sights up: the player's condition answers IsHold true while the aim button
+# is held and the gun is raised, false at the hip (read in the game).
+[ads]
+singleton = "app.ropeway.PlayerManager"
+method = "get_CurrentPlayerCondition"
+then = ["get_IsHold"]
+
+# Leon carries a via.physics.CharacterController (read in the game).
+[collision]
+filter_component = "via.physics.CharacterController"
+
+# GUI_Reticle draws while the sights are up; its node "main" (one of 93) sits at
+# the canvas centre, 960 x 540 of 1920 x 1080 (read in the game).
+# resident-evil-2-headtracking moved the whole GUI_Reticle view
+# (src/camera/gui_compensation.cpp:240-248). Layers by name from
+# via.physics.System.getLayerName (read in the game).
+# The query's own filter meets no collider here: casts down the aim in the
+# gas station's back rooms gave 0 contacts frame after frame, so the reticle had
+# no depth and in first person was drawn on the aim's direction from the eye,
+# about 1.8 m ahead of and 0.4 m beside the camera the shot leaves from. Cast
+# with Layer and MaskBits set, the gas station gave: TerrainHitRay (2) with
+# MaskBits 0 meets the walls (Terrain, some with MaskBits 0x2000, some 0),
+# MaskBits 0xffffffff meets nothing; AimChecker (16) with MaskBits 1 meets the
+# zombie's AimTarget (15) colliders and no wall, MaskBits 0 nothing (dev build
+# sweep of layers 0 to 30 by masks 0, 1, 2, 0xfffffffe and 0xffffffff).
+#
+# The ammo count, GUI_RemainingBullet, is drawn beside the reticle: the
+# per-game mod moved its whole view by the same aim offset as GUI_Reticle
+# (resident-evil-2-headtracking src/camera/gui_compensation.cpp:20-25, 60-78),
+# and so does this. Not yet seen moved in game.
+[reticle]
+gui = "GUI_Reticle"
+node = "main"
+beside = ["GUI_RemainingBullet"]
+block_layers = ["Terrain", "Press", "Effect", "AimTarget"]
+cast_filters = [{ layer = "TerrainHitRay", mask = 0 }, { layer = "AimChecker", mask = 1 }]
+
+# The shot does not leave from the game's camera. With the sights up in first
+# person, the camera at the eye, the handgun's fire matrix (getFireMatrix, fire
+# type 0, Camera) starts 0.29 to 0.52 m beside the camera, right of and below
+# it, and points the way the camera looks, so a reticle on what the camera looks
+# at put the shot about 0.4 m off at every range. With the game's camera over
+# the shoulder it starts on the camera's line at the player's depth. Its row 2
+# is the way the shot goes (the camera's row 2 negated), its row 3 the start
+# (dev build probe at the frame the rounds went down, rig run 2026-11-09 11:03,
+# run1). Cast from that line, the reticle sits on the
+# shot: in first person with the sights up the zombie bled at the reticle, 2.8
+# and 1.7 m away, and a hole came in the wall 7.2 m away about 10 pixels below it
+# (rig run 2026-11-09 12:35, run4, w4, w8, w22). The equipped weapon is
+# PlayerCameraPositionSetting.get_Equipment().get_EquipWeapon(), a Gun while a
+# gun is out (type database).
+[reticle.fire]
+from = ["get_Equipment", "get_EquipWeapon"]
+gun = "app.ropeway.implement.Gun"
+matrix = "getFireMatrix"
+forward = "+z"
+
+# The world prompts (GUI_FloatIcon: item and door icons) are placed by
+# app.ropeway.gui.FloatIconBehavior.lateUpdate, which projects each one's world
+# point with its transformWorldToScreen(via.vec3) from the game's camera (the
+# dev console's hook counts and caller); via.math.worldPos2ScreenPos, hooked
+# beside it, was called 0 times in the gas station. Hooked, the cold room door's icon stays on the door at head yaw 25 in
+# third person and from the eye in first person, and stays put on the screen with
+# the hook off (rig run, 2026-11-08).
+#
+# GUI_Purpose is left where the game draws it, though the per-game mod moved
+# its view by the aim offset with the markers (gui_compensation.cpp:20-25,
+# 47-59): in Resident Evil 3, whose GUI names the mods share, the GUI master
+# holds one of it and opens, hides and closes it as it does the count-down and
+# time-stamp screens (re3.toml [markers]), which reads as one screen panel and
+# not a marker on a thing in the world. Resident Evil 2's own type database was
+# not read for it. Not seen in play in either game.
+[markers]
+through = ["app.ropeway.gui.FloatIconBehavior.transformWorldToScreen"]
+
+# The flashlight's beam: the player's condition keeps the flashlight's
+# GameObject in <FlashLight>k__BackingField, and the app.ropeway.FlashLight on
+# it keeps the via.render.IESLight that lights in <IESLight>k__BackingField
+# (type database). That GameObject, FlashLight, is the torch model on Leon's
+# l_weapon joint; the beam is its child IESLight, beside FakeGI and LightShaft
+# (read in the game, 2026-11-08). A child's world matrix is placed before the
+# frame is drawn, so turning FlashLight's left the beam on the aim. The
+# via.render.LightShaft, the beam's lit haze, turns with it.
+# app.ropeway.survivor.player.PlayerCondition is on pl0000 alone.
+[light]
+component = "PlayerCondition"
+field = "<FlashLight>k__BackingField"
+then = ["@app.ropeway.FlashLight", "<IESLight>k__BackingField"]
+also = ["<FlashLight>k__BackingField @app.ropeway.FlashLight <LightShaft>k__BackingField"]
+
+# Leon's left arm, the one holding the torch: l_arm_clavicle, l_arm_humerus,
+# l_arm_radius, l_arm_wrist, then l_weapon, the joint FlashLight hangs from
+# (dev console joints and who, 2026-11-10). With the sights up he holds the
+# torch against the gun, so the arm is left to the animation then. The beam
+# keeps its own lead: turning the arm moves the IES light only about 15% of
+# the turn, so it leads a little past 1.5x while the arm is turned (rig runs
+# 4-8, 2026-11-12: 51 degrees instead of 44 at a 30 degree head turn).
+[light.arm]
+joints = ["l_arm_humerus", "l_arm_radius", "l_arm_wrist"]
+after = "LateUpdateBehavior"
+
+# Leon's joints: spine_2, neck_0, neck_1, head (dev console joints).
+# His face and hair are not under pl0000 but held by the costume changer, as
+# [first_person] reads them, and are turned with his skeleton when they hold
+# neck_0 and head. In Resident Evil 3 the face mesh keeps its own copy of
+# both; whether Leon's do is not checked, and the log says how many copies
+# were found.
+[head]
+neck = "neck_0"
+head = "head"
+after = "LateUpdateBehavior"
+copies_component = "app.ropeway.survivor.player.PlayerCondition"
+copies_fields = [
+    "<CostumeChanger>k__BackingField <Face>k__BackingField",
+    "<CostumeChanger>k__BackingField <Hair>k__BackingField",
+]
+
+# First person from Leon's head joint. His face and hair are not under pl0000
+# (in the game, the only mesh within 4 levels of it is FlashLight): the
+# costume changer the player's condition holds keeps them in
+# <Face>k__BackingField and <Hair>k__BackingField (type database,
+# app.ropeway.survivor.SurvivorCostumeChanger; both read as meshes in the
+# game, 2026-11-08).
+[first_person]
+bone = "head"
+eye_offset_m = [0, 0.08, 0.10]
+hide_component = "app.ropeway.survivor.player.PlayerCondition"
+hide_fields = [
+    "<CostumeChanger>k__BackingField <Face>k__BackingField",
+    "<CostumeChanger>k__BackingField <Hair>k__BackingField",
+]
+# The body drawn facing the view while Leon moves. root is the top joint of
+# his skeleton (root, Null_Offset, COG, hips: dev console joints, rig run
+# 2026-11-10). The controls below turn him for real only while he stands;
+# this turns the drawing alone, so the way he walks stays the game's, and a
+# step to the side or back plays whatever walk the game gives it under a body
+# that faces the view. Not seen in the game: it was not installed on
+# 2026-11-16, when this was added. A sidestep and a walk back of the game's
+# own would be better and are not used: whether it has them with the sights
+# down, and what would pick them, could not be read without the game. By name
+# in the type database the places to look are
+# app.ropeway.survivor.SurvivorController (CharAngle, MoveAngle,
+# AutoUpdateCharDir, set_CharDir), PlayerController's CharAngleNormal and
+# CharAngleHold, and the motion's HoldUp and MoveDir variables. The face and
+# hair meshes are separate from this skeleton, so a mirror or a shadow may
+# show the head left behind the body's turn.
+# No turn_body_unless: the body is left to the game only where the controls
+# below let go (another controller has the camera, it is not controllable, a
+# grab). A ladder, a climb, a push or a knockdown that keeps the player's own
+# camera in use is not covered. SurvivorCondition's get_IsAttacked and
+# get_IsReaction were left out because how long each stays true is not known.
+turn_body = "root"
+turn_body_after = "LateUpdateBehavior"
+
+# First person played as a shooter: the mouse turns the view with no easing,
+# and the game's camera is put at the eye looking along it, meant to have Leon
+# walk and aim along the view; he is turned to face it while he stands. In
+# the rig (2026-11-09, run4 12:33) the angles were learnt from two still
+# cameras, the view took over, the body was turned toward it standing, and the
+# game put its camera back within 0.06 degrees of the view; a grab took the
+# camera and the controls let go until it ended. No rig run moved the mouse
+# or held a move key, so the mouse turning the view and a walk along it have
+# not been seen. The busy controller is the camera the game is using
+# (app.ropeway.camera.CameraSystem.get_BusyCameraController); the
+# CameraControlType enum has PLAYER and PLAYER_SIGHT, and both controllers
+# below are TwirlerCameraControllerRoots, which keep <Yaw>, <Pitch> and
+# <IsControllable>, and CameraControllerRoots, which keep two camera pairs,
+# CameraObject* and Camera*. The camera system's MainCameraController keeps
+# both pairs too; REFramework's first person writes its camera into
+# CameraPosition and CameraRotation, and holds off while get_SwitchingCamera
+# is true (FirstPerson.cpp:1725, 463). The angles are learnt against
+# CameraRotation; which pair the game draws from is not known, so both are
+# written. How the angles map and the mouse speed are learnt in the game. A
+# grab is app.ropeway.JackDominator get_Jacked on the player, as REFramework's
+# is_jacked reads it (FirstPerson.cpp:1930). Type database for all the names.
+[first_person.controls]
+singleton = "app.ropeway.camera.CameraSystem"
+method = "get_BusyCameraController"
+controllers = ["app.ropeway.camera.PlayerCameraController", "app.ropeway.camera.PlayerSightCameraController"]
+yaw = "<Yaw>k__BackingField"
+pitch = "<Pitch>k__BackingField"
+positions = ["<CameraObjectPosition>k__BackingField", "<CameraPosition>k__BackingField"]
+rotations = ["<CameraRotation>k__BackingField", "<CameraObjectRotation>k__BackingField"]
+controllable = "<IsControllable>k__BackingField"
+main = "MainCameraController"
+main_positions = ["<CameraObjectPosition>k__BackingField", "<CameraPosition>k__BackingField"]
+main_rotations = ["<CameraObjectRotation>k__BackingField", "<CameraRotation>k__BackingField"]
+switching = "get_SwitchingCamera"
+held_component = "app.ropeway.JackDominator"
+held_method = "get_Jacked"

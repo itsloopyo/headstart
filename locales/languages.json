@@ -1,0 +1,18 @@
+[
+  { "code": "en", "name": "English", "plural": "one-other", "nsis": "English", "langid": 1033 },
+  { "code": "zh-CN", "name": "简体中文", "plural": "other", "nsis": "SimpChinese", "langid": 2052 },
+  { "code": "ru", "name": "Русский", "plural": "east-slavic", "nsis": "Russian", "langid": 1049 },
+  { "code": "uk", "name": "Українська", "plural": "east-slavic", "nsis": "Ukrainian", "langid": 1058 },
+  { "code": "es", "name": "Español", "plural": "one-other", "nsis": "SpanishInternational", "langid": 3082 },
+  { "code": "pt-BR", "name": "Português (Brasil)", "plural": "zero-one-other", "nsis": "PortugueseBR", "langid": 1046 },
+  { "code": "de", "name": "Deutsch", "plural": "one-other", "nsis": "German", "langid": 1031 },
+  { "code": "fr", "name": "Français", "plural": "zero-one-other", "nsis": "French", "langid": 1036 },
+  { "code": "ja", "name": "日本語", "plural": "other", "nsis": "Japanese", "langid": 1041 },
+  { "code": "pl", "name": "Polski", "plural": "polish", "nsis": "Polish", "langid": 1045 },
+  { "code": "ko", "name": "한국어", "plural": "other", "nsis": "Korean", "langid": 1042 },
+  { "code": "tr", "name": "Türkçe", "plural": "one-other", "nsis": "Turkish", "langid": 1055 },
+  { "code": "zh-TW", "name": "繁體中文", "plural": "other", "nsis": "TradChinese", "langid": 1028 },
+  { "code": "th", "name": "ไทย", "plural": "other", "nsis": "Thai", "langid": 1054 },
+  { "code": "it", "name": "Italiano", "plural": "one-other", "nsis": "Italian", "langid": 1040 },
+  { "code": "cs", "name": "Čeština", "plural": "czech", "nsis": "Czech", "langid": 1029 }
+]

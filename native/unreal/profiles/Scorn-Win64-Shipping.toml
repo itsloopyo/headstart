@@ -1,0 +1,95 @@
+schema = 1
+
+# Scorn, Steam, Scorn\Binaries\Win64\Scorn-Win64-Shipping.exe (UE 4.27: the
+# exe names ++UE4+Release-4.27); the Scorn.exe beside the game folder is the
+# launcher stub. First written from the files on disk only: the names were
+# read from the exe's strings or from the name and export tables of
+# Scorn-WindowsNoEditor.pak. Then played in a rig run on 2026-11-09 (branch w-sweep-ue, run
+# r4) from a new game to the first rooms; the notes marked "seen in the rig"
+# are what was seen there. Yaw, pitch, roll and lean were seen right in the
+# first rooms; the crosshair and aiming (no weapon that early), death and the
+# in-world animations were not reached. Out of pre-release
+# on 2026-11-09, after the owner played it and said it looks good.
+[game]
+name = "Scorn"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 698670, read 2026-12-03)"
+exe = "Scorn-Win64-Shipping.exe"
+steam = 698670
+# Single player only. The Steam store page lists Single-player and no
+# anti-cheat (read 2026-11-09). No Easy Anti-Cheat or BattlEye files are in the
+# install, and the exe's only cheat-related strings are OnlineSubsystemSteam's
+# stock "VAC banned" and bVACEnabled.
+anticheat = []
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# The main menu runs on BP_MainMenuGameMode and BP_MainMenuPlayerController,
+# play on BP_ScornGameMode and BP_BaseScorn_PlayerController (the pak's
+# Blueprints folder). Menus and pause are left to the engine gates (the mouse
+# cursor, the paused world, a view target that is not the pawn); this one
+# holds the main menu's level in case its camera is the pawn's.
+[[gate]]
+kind = "class"
+path = "controller"
+forbid = ["BP_MainMenuPlayerController_C"]
+reason = "main menu"
+
+# Seen in the rig: the main menu and the pause menu hold on the mouse cursor,
+# and the opening sequence on a view target that is not the pawn, with the
+# head pose back once the player has control. No controller.bCinematicMode
+# gate: BP_BaseScorn_PlayerController_C has no reflected property of that
+# name (the dev console's props listed none), so it would read as unreadable
+# and hold tracking off all through play.
+
+# Death: the pawn's health component. In play the pawn is BP_MainCharacter_C,
+# a ScornCharacter (its props list ScornCharacter's FOVInAim, CharacterState
+# and CurrentHealthState), and it has no reflected bIsCharacterDead: a gate on
+# that name read as unreadable and held tracking off. The HealthController
+# property it inherits from BaseCharacter is a MainCharacterHealthController
+# with BaseHealthController's Health, MaxHealth and Dead (dev console props,
+# Dead false at 7 of 7 health). Read in play without complaint; a death was
+# not reached to see it go true.
+[[gate]]
+kind = "while_true"
+path = "pawn.HealthController.Dead"
+reason = "dead"
+
+# The crosshair is the Image CrosshairL in WBP_HUD_C's widget tree (with
+# SetCrosshairAim, SetCrosshairWeaponMode and the EnlargeCrosshair animation),
+# moved to where the aim lands. The HUD also has a
+# GetCrosshairScreenCenterOffset function, so the game may place the
+# crosshair off centre itself, and the EnlargeCrosshair animation may write
+# the render transform the move also writes. How either combines with the
+# move is not known. In the first rooms CrosshairL is live but drawn at a
+# render scale of 0 (no weapon yet), so the move was not seen.
+[reticle]
+widget = "Image"
+name = "CrosshairL"
+within = "WBP_HUD_C"
+
+# Aiming: BP_MainCharacter_C has ScornCharacter's FOVInAim (75 against
+# FOVInResurrectedState 110), and ScornCharacter's WeaponController property
+# is a WeaponController component of the pawn with the bools
+# isSwitchingWeapon, inRecoil, doReload, aiming, isPeeking and IsRaised (dev
+# console props in play, all false with no weapon). That aiming is set
+# while the weapon is raised to aim is read from its name, not seen.
+[ads]
+aiming = "pawn.WeaponController.aiming"
+
+# Lean collision: the backend's defaults, a 15 cm sphere on channel 0. Seen
+# in the rig: leaning 40 cm forward with the face to the first room's sealed
+# door, the sweep met it and the eye stopped 8.8 cm out, short of the door.
+
+# Culling, seen in the rig: head yaw 60 and -60 and pitch 45 in the first
+# room drew the same world as the views turned there by the mouse.
+
+# [head] is left out: which mesh of the player's body carries the head bone,
+# and what it is named, was not read.
+
+# No [[follow]] and no light-follow absence: no flashlight, torch or lamp of
+# the player's was found, but the exe has a SetPlayerLightIntensity console
+# command and the pak BP_PlayerDirectionalLight and
+# BP_Ref_PlayerDirectionalLight. What that light is was not read; in the
+# first rooms the pawn's props name no light component.
+
+[absent]
+first-person = "played in first person"

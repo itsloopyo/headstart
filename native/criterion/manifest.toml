@@ -1,0 +1,10 @@
+name = "criterion"
+label = "Criterion backend"
+about = "Criterion's Burnout Paradise engine: the head pose on the camera transforms the main view is drawn with (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Criterion.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true
+
+[[game]]
+label = "Burnout Paradise: The Ultimate Box"
+exe = ["BurnoutParadise.exe"]

@@ -1,0 +1,63 @@
+schema = 1
+
+[game]
+name = "R.E.P.O."
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 3241660, read 2026-12-03)"
+exe = "REPO.exe"
+engine = "unity"
+steam = 3241660
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
+# Checked 2026-11-13, Steam build 26407089: no EasyAntiCheat, BattlEye or PunkBuster files in the
+# install; no exe or DLL in it holds an anti-cheat string (the hits are Facepunch.Steamworks'
+# IncompatibleAnticheat enum value and Assembly-CSharp's ShootRicochet and soundRicochet). Online
+# play is Photon rooms (Photon*.dll in Managed). The Steam store page shows no Valve Anti-Cheat and
+# no anti-cheat notice (multiplayer features: Multi-player, Co-op, Online Co-op).
+anticheat = []
+
+[[gate]]
+kind = "while_false"
+path = "GameDirector.instance"
+reason = "level loading"
+
+[[gate]]
+kind = "while_true"
+path = "SemiFunc.MenuLevel()"
+reason = "main menu, lobby menu or splash"
+
+[[gate]]
+kind = "unless_equals"
+path = "GameDirector.instance.currentState"
+value = "Main"
+reason = "run not in its Main state"
+
+# The game keeps Cursor.visible false and draws its own pointer; a menu overlay only unlocks the cursor.
+[[gate]]
+kind = "while_equals"
+path = "UnityEngine.Cursor.lockState"
+value = "None"
+reason = "menu overlay"
+
+[[gate]]
+kind = "while_true"
+path = "Map.Instance.Active"
+reason = "map open"
+unreadable = "pass"
+
+[apply]
+mode = "view_matrix"
+
+# Aim is an Image on HUD Canvas (UI/HUD/HUD Canvas, world space, layer 5), which Camera Overlay
+# (orthographic, never posed) draws over Camera Main's picture; the host moves it on that canvas
+# through Camera Overlay's view (rig run r2, 2026-12-03). repo-headtracking moved the same element
+# by the aim's NDC across the canvas rect (src/REPOHeadTracking/Core/HeadTrackingHost.cs:186-205,
+# src/REPOHeadTracking/Camera/GameCrosshair.cs:9-13). In v0.5.4 Aim.LateUpdate writes
+# anchoredPosition back to its own place each frame (the gamepad grab cursor), and the offset is
+# laid on top of that.
+[reticle]
+elements = ["Aim.instance"]
+
+[[follow]]
+component = "FlashlightController.Instance.spotlight"
+
+[axes]
+pivot_forward_m = 0.08

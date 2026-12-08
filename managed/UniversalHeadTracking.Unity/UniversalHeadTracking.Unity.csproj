@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The managed half of the Unity backend. native/unity loads it into the game's Mono
+       runtime: net35 for the legacy runtime (Unity 2017 and older), net472 for
+       MonoBleedingEdge. Built against cameraunlock-core's Unity stubs, never a game install. -->
+  <PropertyGroup>
+    <TargetFrameworks>net35;net472</TargetFrameworks>
+    <AssemblyName>UniversalHeadTracking.Unity</AssemblyName>
+    <RootNamespace>UniversalHeadTracking.Unity</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <OutputType>Library</OutputType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>CS1591</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net35'">
+    <DefineConstants>$(DefineConstants);NET35</DefineConstants>
+    <MSBuildWarningsAsMessages>MSB3258</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\cameraunlock-core\csharp\src\CameraUnlock.Core\CameraUnlock.Core.csproj" />
+    <ProjectReference Include="..\..\cameraunlock-core\csharp\src\CameraUnlock.Core.Unity\CameraUnlock.Core.Unity.csproj" />
+    <ProjectReference Include="..\..\cameraunlock-core\csharp\stubs\UnityEngine\Stubs.UnityEngine.csproj" Private="false" />
+    <PackageReference Include="Lib.Harmony" Version="2.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="UniversalHeadTracking.Unity.Tests" />
+  </ItemGroup>
+</Project>

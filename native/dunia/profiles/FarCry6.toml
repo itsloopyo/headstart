@@ -1,0 +1,46 @@
+schema = 1
+
+[game]
+name = "Far Cry 6"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 2369390, read 2026-12-03)"
+exe = "FarCry6.exe"
+engine = "dunia"
+steam = 2369390
+ubisoft = 5266
+culling = "backend: native/dunia/src/dunia_view_hook.cpp: the render camera builder is detoured and fed a head-posed copy of its source camera (BuildDetour via SourceFor), and the render thread's rebuilds take the same copy from the history"
+weapon = "backend: native/dunia/src/dunia_view_hook.cpp: BuildDetour sets the held weapon's FOV to the world's in the render camera (dunia::weapon::AfterBuild) on every view the head pose is laid on, centred or turned, so the gun keeps one size across the centre"
+
+# Far Cry 6 acts on Y, G and H with Ctrl and Shift held (weapon inspect, the
+# Amigo, holster) and does nothing on T, K and N
+# (far-cry-6-headtracking's notes).
+[hotkeys]
+toggle = "End, Ctrl+Shift+T"
+cycle_tracking_mode = "PageUp, Ctrl+Shift+K"
+yaw_mode = "PageDown, Ctrl+Shift+N"
+
+# The camera update stops running on the player's camera in the pause menu,
+# the map, photo mode and a load, while the view behind them is still built.
+[[gate]]
+kind = "while_false"
+path = "player_camera"
+reason = "the player's camera is not updating (a menu, photo mode or a load)"
+
+# The player's headlight, which the game turns on in dark places (the sewers),
+# found from HeadLightParam (src/dunia_light_discovery.cpp).
+[[follow]]
+component = "headlight"
+multiplier = 1.5
+
+# The byte the camera update reads while the sights are up (+0x2afa of the
+# camera's owner in both the Ubisoft and the Steam build), found by discovery
+# (src/dunia_ray_discovery.cpp). The aim button sets it whatever is in hand.
+[ads]
+aiming = "sights"
+
+# The crosshair: the weapon's reticle update keeps its place and hands it to
+# the HUD (far-cry-6-headtracking src/reticle.cpp: Ubisoft 0x27ee100 at +0xb74
+# to the property at +0x1340 through 0x2777930, Steam 0x27fff30 / 0x27897b0;
+# discovery reproduces both, src/dunia_reticle_discovery.cpp). It is moved to
+# where the shot, traced down the clean aim, lands on the head-turned picture.
+[reticle]
+distance_m = 500

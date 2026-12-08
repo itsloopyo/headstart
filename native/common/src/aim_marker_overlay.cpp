@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "aim_marker_overlay.h"
+
+#include <Windows.h>
+
+#include <atomic>
+#include <cmath>
+#include <stdexcept>
+#include <thread>
+#include <utility>
+
+#include <cameraunlock/logging/file_log.h>
+
+#include "aim_marker_d3d9.h"
+
+#define CAMERAUNLOCK_DX11_OVERLAY_IMPLEMENTATION
+#define CAMERAUNLOCK_DX12_OVERLAY_IMPLEMENTATION
+#include <cameraunlock/rendering/aim_marker.h>
+#include <cameraunlock/rendering/dx11_overlay.h>
+#include <cameraunlock/rendering/dx12_overlay.h>
+
+namespace uht::view {
+namespace {
+
+namespace log = ::cameraunlock::logging;
+namespace cr = ::cameraunlock::rendering;
+
+// A published aim older than this is not drawn: Present runs on through
+// loading screens and menus, where the view is not built and a marker left
+// standing points at nothing.
+constexpr ULONGLONG kStaleMs = 200;
+
+enum Choice : int { kUnchosen, kNone, kD3D9, kD3D11, kD3D12 };
+std::atomic<int> g_choice{kUnchosen};
+std::atomic<bool> g_installStarted{false};
+std::atomic<bool> g_installed{false};
+std::atomic<bool> g_settled{false};
+
+// Written by the thread that builds the view, read in Present. With `g_slope`
+// the aim is a marker::Slope seen through a marker::Lens, else NDC.
+std::atomic<bool> g_visible{false};
+std::atomic<bool> g_slope{false};
+std::atomic<double> g_x{0}, g_y{0}, g_tan{0};
+std::atomic<bool> g_vertical{true};
+std::atomic<float> g_opacity{0};
+std::atomic<ULONGLONG> g_stamp{0};
+
+// Present's thread only.
+bool g_loggedDraw = false;
+// The publishing thread only.
+bool g_loggedPoint = false;
+
+std::atomic<void (*)()> g_watch{nullptr};
+
+void Draw(cr::OverlayDrawList& dc) {
+    if (void (*const watch)() = g_watch.load(std::memory_order_acquire)) watch();
+    if (!g_visible.load(std::memory_order_acquire)) return;
+    if (GetTickCount64() - g_stamp.load(std::memory_order_acquire) > kStaleMs) return;
+    const double x = g_x.load(std::memory_order_relaxed), y = g_y.load(std::memory_order_relaxed);
+    const double width = dc.Width(), height = dc.Height();
+    const marker::Pixel at =
+        g_slope.load(std::memory_order_relaxed)
+            ? marker::OnScreen({x, y}, {g_tan.load(std::memory_order_relaxed), g_vertical.load(std::memory_order_relaxed)}, width, height)
+            : marker::Pixel{(x * 0.5 + 0.5) * width, (0.5 - y * 0.5) * height};
+    const float opacity = g_opacity.load(std::memory_order_relaxed);
+    DrawAimMark(dc, static_cast<float>(at.x), static_cast<float>(at.y), cr::AimMarkerStyle{}, opacity);
+    if (!g_loggedDraw) {
+        g_loggedDraw = true;
+        log::Line("marker: first drawn at (%.0f, %.0f) on a %.0f x %.0f back buffer, opacity %.2f", at.x, at.y, width, height, opacity);
+    }
+}
+
+void OverlayLog(const char* message) { log::Line("marker: %s", message); }
+
+int Version(int choice) { return choice == kD3D9 ? 9 : choice == kD3D11 ? 11 : 12; }
+
+// The two DXGI overlays hook the same Present, so only the chosen one goes in.
+// Leaked, as every hook is: tearing it down at exit would run under the loader
+// lock.
+void Install(int choice) {
+    bool installed = false;
+    if (choice == kD3D9) {
+        installed = d3d9::Install(&Draw, &OverlayLog);
+    } else if (choice == kD3D12) {
+        cr::SetDX12OverlayLogger(&OverlayLog);
+        auto* overlay = new cr::DX12Overlay();
+        overlay->SetRenderCallback(&Draw);
+        installed = overlay->Install();
+    } else {
+        cr::SetDX11OverlayLogger(&OverlayLog);
+        auto* overlay = new cr::DX11Overlay();
+        overlay->SetRenderCallback(&Draw);
+        installed = overlay->Install();
+    }
+    if (!installed) log::Line("marker: the Direct3D %d overlay did not install; no marker", Version(choice));
+    g_installed.store(installed, std::memory_order_release);
+}
+
+void Choose(Renderer renderer, const char* name) {
+    const int choice = renderer == Renderer::D3D9    ? kD3D9
+                       : renderer == Renderer::D3D11 ? kD3D11
+                       : renderer == Renderer::D3D12 ? kD3D12
+                                                     : kNone;
+    if (choice == kNone) log::Line("marker: the game draws with %s, which has no overlay, so free look with a marker draws none", name);
+    else log::Line("marker: the game draws with %s, the marker goes on the Direct3D %d overlay", name, Version(choice));
+    g_choice.store(choice, std::memory_order_release);
+}
+
+// The renderer is told by the swap chain the game presents: one Present is
+// watched and its device asked for. Loaded modules do not tell: Ready or Not
+// under -dx11 loads d3d12.dll and D3D12Core.dll and holds a live D3D12 device,
+// and presents a Direct3D 11 swap chain.
+using PresentFn = HRESULT(__stdcall*)(IDXGISwapChain*, UINT, UINT);
+using Present1Fn = HRESULT(__stdcall*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*);
+PresentFn g_probePresent = nullptr;
+Present1Fn g_probePresent1 = nullptr;
+std::atomic<int> g_probeInside{0};
+std::atomic<int> g_presented{kUnchosen};
+
+void SeePresented(IDXGISwapChain* swap) {
+    if (g_presented.load(std::memory_order_acquire) != kUnchosen) return;
+    ID3D12Device* d3d12 = nullptr;
+    ID3D11Device* d3d11 = nullptr;
+    if (SUCCEEDED(swap->GetDevice(IID_PPV_ARGS(&d3d12)))) {
+        d3d12->Release();
+        g_presented.store(kD3D12, std::memory_order_release);
+    } else if (SUCCEEDED(swap->GetDevice(IID_PPV_ARGS(&d3d11)))) {
+        d3d11->Release();
+        g_presented.store(kD3D11, std::memory_order_release);
+    } else {
+        g_presented.store(kNone, std::memory_order_release);
+    }
+}
+
+HRESULT __stdcall ProbePresent(IDXGISwapChain* swap, UINT sync, UINT flags) {
+    g_probeInside.fetch_add(1);
+    SeePresented(swap);
+    const HRESULT hr = g_probePresent(swap, sync, flags);
+    g_probeInside.fetch_sub(1);
+    return hr;
+}
+
+HRESULT __stdcall ProbePresent1(IDXGISwapChain1* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* params) {
+    g_probeInside.fetch_add(1);
+    SeePresented(swap);
+    const HRESULT hr = g_probePresent1(swap, sync, flags, params);
+    g_probeInside.fetch_sub(1);
+    return hr;
+}
+
+// IDXGISwapChain::Present and IDXGISwapChain1::Present1, from a throwaway
+// swap chain's vtable, under Streamline's wrapper where it has one (core's
+// overlays hook the same). Every swap chain in the process presents through
+// them, whichever device made it.
+std::pair<void*, void*> PresentTargets() {
+    WNDCLASSEXW wc{sizeof(wc)};
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpszClassName = L"UHT_PresentProbe";
+    if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        throw std::runtime_error("the probe window class could not be registered");
+    HWND window = CreateWindowExW(0, wc.lpszClassName, L"", WS_POPUP, 0, 0, 16, 16, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!window) throw std::runtime_error("the probe window could not be made");
+    DXGI_SWAP_CHAIN_DESC desc{};
+    desc.BufferDesc.Width = 16;
+    desc.BufferDesc.Height = 16;
+    desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 1;
+    desc.OutputWindow = window;
+    desc.Windowed = TRUE;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+    const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+    IDXGISwapChain* swap = nullptr;
+    ID3D11Device* device = nullptr;
+    const HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, &level, 1,
+                                                     D3D11_SDK_VERSION, &desc, &swap, &device, nullptr, nullptr);
+    DestroyWindow(window);
+    if (FAILED(hr)) throw std::runtime_error("the probe swap chain could not be made");
+    IDXGISwapChain* native = cr::detail12::NativeSwapChain(swap);
+    void** vtable = *reinterpret_cast<void***>(native);
+    IDXGISwapChain1* swap1 = nullptr;
+    const bool hasPresent1 = SUCCEEDED(native->QueryInterface(IID_PPV_ARGS(&swap1)));
+    if (hasPresent1) swap1->Release();
+    const std::pair<void*, void*> targets{vtable[8], hasPresent1 ? vtable[22] : nullptr};
+    swap->Release();
+    device->Release();
+    return targets;
+}
+
+// Off the game's threads: a probe device is not something to make inside a
+// frame, and the wait for a Present is not something to do in one.
+std::pair<Renderer, const char*> PresentedRenderer() {
+    const auto [present, present1] = PresentTargets();
+    if (MH_CreateHook(present, reinterpret_cast<void*>(&ProbePresent), reinterpret_cast<void**>(&g_probePresent)) != MH_OK ||
+        MH_EnableHook(present) != MH_OK)
+        throw std::runtime_error("Present could not be watched");
+    if (present1 && (MH_CreateHook(present1, reinterpret_cast<void*>(&ProbePresent1), reinterpret_cast<void**>(&g_probePresent1)) != MH_OK ||
+                     MH_EnableHook(present1) != MH_OK))
+        throw std::runtime_error("Present1 could not be watched");
+    const ULONGLONG until = GetTickCount64() + 10000;
+    while (g_presented.load(std::memory_order_acquire) == kUnchosen && GetTickCount64() < until) Sleep(10);
+    if (MH_DisableHook(present) != MH_OK || (present1 && MH_DisableHook(present1) != MH_OK))
+        throw std::runtime_error("the Present watch could not be taken off");
+    // A thread still inside the probe calls through its trampoline, which
+    // MH_RemoveHook frees before the overlay hooks the same address. The count
+    // misses a thread between the detour's first instruction and its increment,
+    // so the drain waits a few frames first.
+    Sleep(100);
+    while (g_probeInside.load() != 0) Sleep(1);
+    if (MH_RemoveHook(present) != MH_OK || (present1 && MH_RemoveHook(present1) != MH_OK))
+        throw std::runtime_error("the Present watch could not be removed");
+    switch (g_presented.load(std::memory_order_acquire)) {
+        case kD3D12: return {Renderer::D3D12, "a Direct3D 12 swap chain (seen on Present)"};
+        case kD3D11: return {Renderer::D3D11, "a Direct3D 11 swap chain (seen on Present)"};
+        case kNone: return {Renderer::Other, "a swap chain of neither Direct3D 11 nor 12 (seen on Present)"};
+    }
+    throw std::runtime_error("the game presented nothing through DXGI for 10 s");
+}
+
+void Start() {
+    if (g_choice.load(std::memory_order_acquire) == kUnchosen) {
+        try {
+            const auto [renderer, name] = PresentedRenderer();
+            Choose(renderer, name);
+        } catch (const std::exception& e) {
+            log::Line("marker: the renderer could not be told from a Present (%s), so free look with a marker draws none", e.what());
+            g_choice.store(kNone, std::memory_order_release);
+        }
+    }
+    const int choice = g_choice.load(std::memory_order_acquire);
+    if (choice != kNone) Install(choice);
+    g_settled.store(true, std::memory_order_release);
+}
+
+// A marker is wanted this frame. Off this thread, the renderer is picked from
+// a Present if nobody named it and the overlay installs (a window, a probe
+// device, hooks); nothing is drawn until the renderer is known.
+bool Wanted() {
+    if (!g_installStarted.load(std::memory_order_acquire) && !g_installStarted.exchange(true, std::memory_order_acq_rel))
+        std::thread(&Start).detach();
+    const int choice = g_choice.load(std::memory_order_acquire);
+    return choice == kD3D9 || choice == kD3D11 || choice == kD3D12;
+}
+
+void Store(bool slope, double x, double y, const marker::Lens& lens, float opacity) {
+    g_slope.store(slope, std::memory_order_relaxed);
+    g_x.store(x, std::memory_order_relaxed);
+    g_y.store(y, std::memory_order_relaxed);
+    g_tan.store(lens.tanHalf, std::memory_order_relaxed);
+    g_vertical.store(lens.vertical, std::memory_order_relaxed);
+    g_opacity.store(opacity, std::memory_order_relaxed);
+    g_stamp.store(GetTickCount64(), std::memory_order_release);
+    g_visible.store(true, std::memory_order_release);
+}
+
+void HideMarker() { g_visible.store(false, std::memory_order_release); }
+
+bool Usable(const marker::Lens& lens) { return lens.tanHalf > 0 && std::isfinite(lens.tanHalf); }
+
+}  // namespace
+
+void StartAimMarker(Renderer renderer, const char* name) {
+    Choose(renderer, name);
+    if (renderer == Renderer::D3D9 && !g_installStarted.exchange(true, std::memory_order_acq_rel)) std::thread(&Start).detach();
+}
+
+void WatchPresents(void (*watch)()) {
+    if (g_watch.exchange(watch, std::memory_order_acq_rel)) throw std::logic_error("WatchPresents was called twice");
+    Wanted();
+}
+
+void ReadD3D9Frames(void (*read)(void* device)) { d3d9::ReadFrames(read); }
+
+bool AimMarkerDraws() { return g_installed.load(std::memory_order_acquire); }
+
+bool AimMarkerSettled() { return g_settled.load(std::memory_order_acquire); }
+
+void PublishAimMarker(bool visible, float ndcX, float ndcY, float opacity) {
+    if (!visible || !(opacity > 0) || !Wanted()) {
+        HideMarker();
+        return;
+    }
+    Store(false, ndcX, ndcY, {}, opacity);
+}
+
+void PublishAimMarker(float opacity, const Rot& clean, const Rot& drawn, const marker::Lens& lens) {
+    if (!(opacity > 0) || !Wanted()) {
+        HideMarker();
+        return;
+    }
+    const std::optional<marker::Slope> aim = marker::AimInView(clean, drawn);
+    if (!aim || !Usable(lens)) {
+        HideMarker();
+        return;
+    }
+    Store(true, aim->x, aim->y, lens, opacity);
+}
+
+void PublishAimMarker(float opacity, const Rot& clean, const Rot& drawn, const marker::Lens& lens, const Vec3& drawnEye,
+                      const std::optional<Vec3>& point) {
+    if (!point) {
+        PublishAimMarker(opacity, clean, drawn, lens);
+        return;
+    }
+    if (!(opacity > 0) || !Wanted()) {
+        HideMarker();
+        return;
+    }
+    const std::optional<marker::Slope> aim = marker::PointInView(drawnEye, drawn, *point);
+    if (!aim) {
+        // A hit at the eye or beside it, as a cast that meets the player's
+        // own weapon reports, says nothing about where the shot goes.
+        PublishAimMarker(opacity, clean, drawn, lens);
+        return;
+    }
+    if (!Usable(lens)) {
+        HideMarker();
+        return;
+    }
+    if (!g_loggedPoint) {
+        g_loggedPoint = true;
+        const double dx = point->x - drawnEye.x, dy = point->y - drawnEye.y, dz = point->z - drawnEye.z;
+        log::Line("marker: placed on what the aim hits, %.1f m from the eye", std::sqrt(dx * dx + dy * dy + dz * dz) / 100.0);
+    }
+    Store(true, aim->x, aim->y, lens, opacity);
+}
+
+std::optional<Vec3> CastAim(const AimCast& aim, const Vec3& cleanEye, const Rot& clean) {
+    namespace cu = ::cameraunlock::unreal;
+    if (!aim.cast) return std::nullopt;
+    const cu::FVector f = cu::QuatRotateVec(cu::QuatFromEulerDeg(clean.pitch, clean.yaw, clean.roll), {1, 0, 0});
+    const ::cameraunlock::math::Vec3 start{static_cast<float>(cleanEye.x), static_cast<float>(cleanEye.y), static_cast<float>(cleanEye.z)};
+    const ::cameraunlock::math::Vec3 dir{static_cast<float>(f.X), static_cast<float>(f.Y), static_cast<float>(f.Z)};
+    const ::cameraunlock::camera::LineHit hit = aim.cast(aim.context, start, dir, static_cast<float>(kAimCastCm));
+    // A hit at the cast's full length places nothing (an exported [collision]
+    // call that returns a hit without shortening `range`).
+    if (!hit.queried || !hit.hit || !(hit.distance < kAimCastCm * 0.999)) return std::nullopt;
+    return Vec3{cleanEye.x + f.X * hit.distance, cleanEye.y + f.Y * hit.distance, cleanEye.z + f.Z * hit.distance};
+}
+
+}  // namespace uht::view

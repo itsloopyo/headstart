@@ -1,0 +1,25 @@
+schema = 1
+
+[game]
+name = "Minecraft: Bedrock Edition"
+local_players = "one: Minecraft's help center offers split screen on Xbox, PlayStation and Switch only (read 2026-12-03), not on Windows"
+exe = "Minecraft.Windows.exe"
+engine = "bedrock"
+microsoft = "Microsoft.MinecraftUWP"
+# What becomes of the crosshair (reticle audit 2026-11-05).
+# On by default (native/bedrock/src/profile.h Reticle::enabled).
+crosshair = "backend: native/bedrock/src/crosshair_hook.cpp: the crosshair renderer and its UI blit are hooked, so the cross is drawn where the clean aim lands"
+# Read in the code of build 1.26.6005 as it is mapped in memory: setupCamera
+# (0x53b3290 there, called from _renderLevelPrep+0x1a1) multiplies the
+# post-view transform (CameraComponent +0x5C) into the view matrix and
+# copies the view and projection to LevelRendererPlayer +0xF10 and +0xF50,
+# all before the transform is put back. The same call also stores at
+# +0x11E0 a direction made from the orientation quaternion (+0x30) alone,
+# which the pose does not touch; nothing _renderLevelPrep calls two levels
+# down reads it, so its reader is elsewhere in the frame.
+culling = "proven: runs b3 and b5 of 2026-11-09 (Minecraft for Windows 1.26.6301, a Survival world switched to Creative and set to noon by chat commands, the world copied aside first and put back byte for byte after, a 1280x720 window, the field of view option at 60, which the captures put at about 66 degrees high and 99 wide): setupCamera (RVA 0x53B3360 in this build) builds the view and projection from the posed post-view transform, and also stores at LevelRendererPlayer +0x11E0 a direction from the clean orientation quaternion. Captures at head yaw +60, yaw -60 and pitch +45, taken 40 blocks above the floor of a taiga forest from facings set by /tp (yaw 0 pitch 20 down for the yaw pair, yaw 0 pitch 60 down for the pitch one), line up to the pixel with views /tp turned to yaw +60, yaw -60 and 15 down from the same spot: the terraced hillside, the forested ridge and the tall trunks in the right half (yaw +60) and the lake with its sandy islands in the left half (yaw -60), all 60 degrees or more round from the unposed view's centre, where that view reaches 45 to 58 degrees either side; and the far forest, the snowy peaks, the mountains, the sea and the clouds in the top two thirds of the pitch +45 frame, none of which the unposed view holds, its top edge being 27 degrees below the horizon at its centre and 19 below at its corners. A head turn shows the distant chunks at the far edge still filling in a second after it; in run b5, 45 seconds into a held head yaw of -60 and +60, the far hill and the shore are drawn as in the /tp views taken after. Past the drifting clouds and the bobbing held block, the pairs match"
+
+# The bow and crossbow are fired from the hip; drawing the bow and looking through the
+# spyglass narrow the view, which zoom compensation handles. Nothing is raised to a sight.
+[absent]
+ads = "no weapon is raised to a sight; the bow and crossbow fire from the hip, and drawing the bow or looking through the spyglass narrows the view, which zoom compensation handles"

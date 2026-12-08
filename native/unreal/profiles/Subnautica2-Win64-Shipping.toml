@@ -1,0 +1,86 @@
+schema = 1
+
+[game]
+name = "Subnautica 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1962700, read 2026-12-03)"
+exe = "Subnautica2-Win64-Shipping.exe"
+# The Xbox app copy, in Content\Subnautica2\Binaries\WinGDK.
+also_exe = ["Subnautica2-WinGDK-Shipping.exe"]
+steam = 1962700
+# The Xbox app package and its application (subnautica-2-headtracking .lab/NOTES.md:643).
+microsoft = "UnknownWorldsEntertainmen.Subnautica2!AppSubnautica2Shipping"
+# Co-op PvE, with no anti-cheat: the exe holds none of EasyAntiCheat, BattlEye,
+# "VAC Secured" or EOS_AntiCheat, and EOSSDK-Win64-Shipping.dll beside it holds
+# only the SDK's own strings (read 2026-11-06, Steam build 25400633, 0.1.2.3).
+anticheat = []
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# Menus, the PDA, pause and death show the mouse cursor, which the engine
+# cursor gate reads; pause and the death screen ("You have been reprinted")
+# also pause the game. Seen 2026-11-06: with the PDA open at a head yaw of 25,
+# and on the death screen after drowning, the view was the clean one. The fleet
+# mod gates on the cursor alone.
+# subnautica-2-headtracking src/Subnautica2HeadTracking/headtracking_mod.cpp:1609-1615,2228,2346-2353
+#
+# No cinematic was met in play: leaving the lifepod through its hatch plays no
+# synced animation (the character's BPC_UWESyncedAnimation DrivenActor stayed
+# null), so nothing past the engine's view-target gate is held for one. The
+# builder was not tried: the save used holds no Habitat Builder.
+
+# Third person (emotes): first person is the controller's CurrentPerspective 0,
+# read in play 2026-11-06. It reads otherwise while a save loads.
+[[gate]]
+kind = "unless_equals"
+path = "controller.CurrentPerspective"
+value = 0
+reason = "not in the first-person view"
+
+# The reticle, the look-at name and the interaction prompts are one widget,
+# WBP_HoverTargetInfo_C in the HUD screen (WBP_HUDScreen_C); its InteractionIcon
+# is the ring at the centre. The fleet mod moved the same InteractionIcon by
+# object name. Seen 2026-11-06 in the lifepod: at a head yaw of 25 the hand
+# and "Use Fabricator" sat on the fabricator's button, 300 px left of the
+# centre of a 1280x720 window, and the game's hovered actor was the fabricator.
+# headtracking_mod.cpp:1038-1048,1618-1631
+[reticle]
+widget = "WBP_HoverTargetInfo_C"
+
+# Swimming has no stable up, so the lean is laid in the view, not on the
+# horizon, as for Below Zero.
+[position]
+basis = "view"
+
+# The character's Head bone turns with the tracked head, none of it in the
+# neck: the camera rides ik_camera < ik_camera_head < neck_02, so a turned
+# neck would turn the view a second time. Bones read off CharacterMesh0
+# 2026-11-06; a head yaw of 24.2 turned the view by 24.2 and left the game's
+# own view where it was.
+[head]
+bone = "Head"
+neck_share = 0
+
+# The dive mask is worn on the face, so it turns exactly with the view. The
+# character's ScubaMaskSections is one UWEScubaMaskComponent (a scene component
+# on the capsule) whose five attached StaticMeshComponents (TopLeft, TopRight,
+# Nose, BottomRight, BottomLeft) the game places for the clean view;
+# without this the mask stayed where the clean view had it and slid off the
+# screen as the head turned. Seen 2026-11-06 at 17 m: at a head yaw of 25 the
+# mask's rim and nose stay framed as at 0. The fleet mod moved the same parts.
+# headtracking_mod.cpp:492-700
+#
+# The component lays the rim out from the camera manager's FOV and the
+# viewport's aspect (UUWEScubaMaskComponent::Update reads both and lays the
+# sections again when either changes), so with the view drawn at GameFov the
+# rim sat inside the frame, too far from the face (the owner, 2026-11-06, at
+# 5120x1440). framed stretches it to the drawn FOV. Seen 2026-11-06 at
+# 1280x360 (32:9), 17 m down: at GameFov 75 the rim was
+# stretched by 1.364 and framed the window's corners as at the game's own FOV.
+[[follow]]
+component = "pawn.ScubaMaskSections"
+light = false
+framed = true
+
+# Not expressed yet: the flashlight. Its only trace in the running game was
+# the class of a gameplay cue actor, GC_Flashlight_Active_C, holding a
+# SpotLightComponent; the save used holds no flashlight, so it was never seen
+# lit, and a cue actor found by class could be a co-op teammate's.

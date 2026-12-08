@@ -1,0 +1,228 @@
+schema = 1
+
+[game]
+name = "Burnout Paradise: The Ultimate Box"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 24740, read 2026-12-03)"
+exe = "BurnoutParadise.exe"
+engine = "criterion"
+steam = 24740
+# No anti-cheat: the exe names no Easy Anti-Cheat, BattlEye, PunkBuster or
+# GameGuard, and the Steam build imports no Games for Windows Live (xlive.dll).
+# Read 2026-11-04, Steam build 3645.
+anticheat = []
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "none: a driving game; nothing is aimed"
+culling = "backend: native/criterion/src/cull.cpp: Detour and OntoDrawn move the main view's frustum record onto the drawn view before the game's FrustumTestJob tests the city ([cull] frustum_job), and RenderViewDetour moves the render list's view-projection onto it after its camera constants are filled ([cull] render_view), both opened by widen_deg, as the game thread reads the pose the render thread last drew"
+weapon = "none: a driving game seen from the game's own chase and bumper cameras; nothing is held"
+
+# Seen in game (Steam build 3645, 2026-11-05): yaw, pitch, roll and the three
+# leans apply in the chase and bumper (C) cameras, in free roam and while
+# driving; the forward lean reaches its 0.40 m limit. No crosshair anywhere:
+# nothing is aimed.
+
+# A car rolls, flips and leaves the ground, where world up says nothing about
+# where the driver looks: yaw turns about the camera's own up, and the lean
+# follows the view.
+[view]
+yaw_mode = "camera"
+
+[position]
+basis = "view"
+
+# The driver sits in the car; the backend has no world query.
+[collision]
+enabled = false
+
+# No first person view of Headstart's: the game's own chase and bumper cameras
+# are the views (owner's ruling, 2026-11-07). The game's camera key cycles its
+# own cameras untouched.
+[absent]
+first-person = "owner's ruling 2026-11-07: the game's own chase and bumper cameras are the views"
+ads = "a racing game; nothing is aimed"
+
+# The game culls the city on its own thread against the view it computes, so
+# with the head turned or leaning, what the drawn view saw outside the game's
+# frame was missing (owner, 2026-11-06). Each view's frustum reaches the
+# game's frustum test job (the job the code names "FrustumTestJob") through
+# one function, which takes the view's world-to-clip matrix in EDI and its
+# planes in ECX. The main view's record is moved onto the drawn view there.
+# frustum_job names the job as the game does; the backend finds the function
+# from it by the shape of the code (cull_recipes::FrustumRecordFunction): the
+# function that launches the job tests and clears a byte per view, and the one
+# store of a register into that byte (mov byte [base + index + disp32], r8)
+# lies in the function, which returns with ret 12 and reads EDI and ECX. Checked offline against the build 3645 exe on
+# 2026-11-09: it finds 0x81EA40, the function the earlier byte pattern found.
+# Measured on Steam build 3645 (2026-11-07): one main view record a frame, on
+# the game's thread, beside records of square 90 degree views and of
+# orthographic ones, which keep the game's. widen_deg opens the sides past
+# the drawn view, as the game thread culls with the pose of the frame the
+# render thread last drew.
+#
+# The frustum record does not cover everything: with the head turned 90
+# degrees on the Big Surf boardwalk the beach's palms, huts, lifeguard towers
+# and railings were still missing with the record moved (rig runs,
+# 2026-11-08). They were drawn when the render list's own copy of its
+# view-projection was the drawn view after the render list hands it to the
+# function that fills its camera constants (the copy the render list then
+# puts into constant slot 3 and reads again); which reader of it brings them
+# back was not found. render_view names that slot as the game's slot table
+# does ("viewProjection", slot 3 in Steam build 3645); the backend finds the
+# camera constants function from it by the shape of the code
+# (cull_recipes::RenderViewFunction: the slot's fills, the one in a function
+# that returns with ret 0x1C and copies its second argument). Checked offline
+# against the build 3645 exe on 2026-11-09: it finds 0x785340, the function
+# the rig runs hooked, and nothing else. The copy is moved after that function
+# returns, so the constants keep the game's view. It is opened by the same
+# widen_deg as the record; the rig runs moved it without opening it, so the
+# opened copy has not been seen in game.
+[cull]
+frustum_job = "FrustumTestJob"
+render_view = "viewProjection"
+widen_deg = 8
+
+# The pose is held off in the menus: the front end, the pause menu and its
+# map, the car select and the loading cards (owner, 2026-11-05, replacing the
+# earlier "no gates is fine"). The game's own state, read at runtime:
+# - menu: the PC build counts the mouse hit areas of the menu on screen. The
+#   function that names "hitArea_%d" pushes "mbHitable" and then zeroes the
+#   count with mov [count], ebx; the Apt hit-area code adds one per clickable
+#   item. Steam build 3645, 2026-11-05 (count at 0x010152E8): 0 in free roam
+#   and driving, 12 on the pause map, 30 on Driver Details, 16 on Paradise
+#   City Online, back to 0 when the menu closes. In the front end: 4 on the
+#   title, 0x18 on the welcome screens, 0x10 on the main menu, 3 to 0x12 on
+#   the loading card, 0x12 on vehicle and car select, 0xC on the car's card.
+#   The attract video counts 0 but draws no camera.
+# - menu_blur: bit 0 of the renderer's post-effect flags, set for the frame
+#   the game blurs the world behind the pause menu and the loading cards
+#   (the function at 0x005404F0 sets it from the blur's settings: or [flags], 1). 0x0E in
+#   free roam and driving, 0x0F in the pause menu and on the map; it covers
+#   the frames between one menu closing its hit areas and the next opening.
+#   The flags are the one dword in the exe whose bits the code sets and
+#   clears one at a time with or [flags], bit and and [flags], ~bit (83 0D
+#   and 83 25; bits 0 to 4);
+#   checked offline against build 3645 on 2026-11-09: 0x011014F8, what the
+#   earlier byte pattern found, and no other dword.
+# - idle_camera: after about 30 seconds without input the game cuts to its
+#   idle showcase camera, which circles the car; it is not the player's view.
+#   The frame's out camera is a pointer the game stores once a frame
+#   (the function at 0x00421FF0: mov [out camera], ecx), the only value of the game's that
+#   function moves a register to (mov [x], r32); the function names
+#   "Event_Win(50)", which nothing else in the exe names. The showcase camera
+#   is made by one of the states of the game's camera director: a trace of the
+#   game going idle (Steam build 3645, 2026-11-25) caught the one call that
+#   makes it, from the state's update (0x00415FE0, a switch on its phase),
+#   and the out camera named the showcase 1.3 s later. That update is the only
+#   code naming the string "Picture_Effect" (three times). It calls two
+#   camera makers, each calling one constructor that sets one vtable with
+#   mov dword [reg], vtable: the showcase's (0x00455190, constructor
+#   0x004569F0, vtable 0xA7C4A4), called in two of its phases, and one
+#   called once (0x00454CF0, vtable 0xA7C724). object_made_by names the
+#   update by that string, and the class is the one it makes at the most
+#   places (gate_recipes::MostMadeClass; the log line "gates: idle_camera
+#   class" lists every class it counted). Checked offline against build 3645
+#   on 2026-11-25: the recipes find the out camera at 0x00FC8FD4 and the
+#   vtable 0xA7C4A4.
+#   Steam build 3645, 2026-11-08: the out camera named the showcase (vtable 0xA7C4A4)
+#   from each cut until a key was pressed (three cuts in two runs; in the
+#   run with this gate the pose was held from the cut to the key); the chase
+#   camera (0xA7C6D8) and the start camera (0xA7C504) otherwise, and 0
+#   between them. The game reuses one object for several cameras (the
+#   showcase's object held a camera of class 0xA7C76C for 3.5 s while
+#   driving), so the class is matched, not the pointer.
+# Online play keeps the pose outside menus: racing from a seat is tracked in
+# PvP.
+# The backend's tests run every recipe here and in [cull] over the installed
+# exe when CRITERION_GAME_EXES names it, split into one run per section as
+# the backend splits the game (tests/criterion_tests.cpp InstalledGame).
+[gates]
+menu = true
+menu_blur = true
+idle_camera = true
+
+[values.menu]
+recipe = "pushed_string_store"
+why = "a menu is on screen (the game counts its mouse hit areas)"
+string = "mbHitable"
+store = "89 1D"
+window = 32
+
+[values.menu_blur]
+recipe = "flag_word"
+why = "the game blurs the world behind a menu or a loading card"
+mask = 1
+
+[values.idle_camera]
+recipe = "function_store"
+why = "the game's idle showcase camera circles the car"
+string = "Event_Win(50)"
+object_made_by = "Picture_Effect"
+
+# The city is drawn through ViewProjectionModified (the packed camera the
+# backend poses on upload), but other passes take the camera whole as a 4x4
+# constant of their own, and left clean they drew in the clean view while the
+# city drew in the head's: the sky stayed on the screen, the street lights'
+# coronas and the headlight pools slid with the head, and SSAO's contact
+# shadows were cast from the clean view (owner's report, 2026-11-05). Each is
+# named here by the name the game's compiled shaders declare for it (their
+# constant tables, Steam build 3645, 2026-11-05), with the way the shader
+# reads it. Lighting and the shadow maps are world-space (world,
+# KeyLightDirection, ShadowMap_WorldToLight) and need nothing.
+
+# The sky dome (with ViewPositionAndSkyScale) and the clouds and other
+# camera-centred meshes: clip = x c0 + y c1 + z c2 + c3.
+[[camera_constant]]
+name = "worldViewProj"
+shader = "vertex"
+layout = "rows"
+maps = "into_clip"
+
+# Lines and ribbons (gStartColour, gEndColour).
+[[camera_constant]]
+name = "gWorldViewProj"
+shader = "vertex"
+layout = "rows"
+maps = "into_clip"
+
+# Particles and twinkles (gEyePosPlusDepthBias, gDepthFadeUvZScale, gTwinkleVector).
+[[camera_constant]]
+name = "gWorldViewProjection"
+shader = "vertex"
+layout = "rows"
+maps = "into_clip"
+
+# The street lights' coronas (cameraPositionPlusBrightness, viewXyScale).
+[[camera_constant]]
+name = "viewProjectionMatrix"
+shader = "vertex"
+layout = "rows"
+maps = "into_clip"
+
+# Instanced props (gaWorldTransforms, gEyeLocation), at c128.
+[[camera_constant]]
+name = "gViewProjection"
+shader = "vertex"
+layout = "rows"
+maps = "into_clip"
+
+# SSAO rebuilds each pixel from the depth buffer with g_invVPNoTranslation
+# (read as columns, out.i = dot(c_i, (ndc x, ndc y, depth, 1))) and projects
+# its samples back with g_ViewProjNoTranslation (rows).
+[[camera_constant]]
+name = "g_ViewProjNoTranslation"
+shader = "pixel"
+layout = "rows"
+maps = "into_clip"
+
+[[camera_constant]]
+name = "g_invVPNoTranslation"
+shader = "pixel"
+layout = "columns"
+maps = "from_clip"
+
+# The headlight pools: each pixel's (ndc x, ndc y, depth, 1) times
+# g_clipToHeadlight (rows) is where it sits in the headlight's cone.
+[[camera_constant]]
+name = "g_clipToHeadlight"
+shader = "pixel"
+layout = "rows"
+maps = "from_main_clip"

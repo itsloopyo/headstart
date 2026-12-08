@@ -1,0 +1,4 @@
+name = "dawn"
+label = "Dawn backend"
+about = "Eidos Montreal's Dawn Engine, for Deus Ex: Mankind Divided: the head pose on the camera transform the render graph's camera node draws and culls from, the camera the game aims and moves with left clean (64-bit only)"
+dll = "UniversalHeadTracking.Dawn.dll"

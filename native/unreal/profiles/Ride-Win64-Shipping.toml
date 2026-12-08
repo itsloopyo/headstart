@@ -1,0 +1,37 @@
+schema = 1
+
+[game]
+name = "RV There Yet?"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 3949040, read 2026-12-03)"
+exe = "Ride-Win64-Shipping.exe"
+# The Xbox app's build, Ride\Binaries\WinGDK. The mod runs on both stores.
+# rv-there-yet-headtracking's notes:12-15; cameraunlock-core data/games.json:336
+also_exe = ["Ride-WinGDK-Shipping.exe"]
+steam = 3949040
+# The Xbox app package and its application (rv-there-yet-headtracking .lab/NOTES.md:23).
+microsoft = "NuggetsEntertainmentAB.RVThereYet!AppRideShipping"
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# Menus and loading: the mod tracks only while one of three gameplay HUD
+# widgets is live, WG_PlayerHUD_C, WG_VehicleHUD_C or WG_PlayerInteraction_C
+# (class names matched exactly, class defaults skipped).
+# rv-there-yet-headtracking src/RVThereYetHeadTracking/headtracking_mod.cpp:93-95,267-271,501-547;
+# its notes:126-128,140-141
+[[gate]]
+kind = "while_false"
+path = "<WG_PlayerHUD_C>"
+reason = "no gameplay HUD (menu or loading)"
+unless_any = ["<WG_VehicleHUD_C>", "<WG_PlayerInteraction_C>"]
+
+# The crosshair and the look-at label are an Image named Crosshair and a
+# TextBlock named LookAtObjectName inside the HUD. A texture asset is also
+# named Crosshair, so the class is pinned to a widget and the HUD is required.
+# rv-there-yet-headtracking src/reticle.cpp:89-92,484-497
+[reticle]
+widget = ["Image", "TextBlock"]
+name = ["Crosshair", "LookAtObjectName"]
+within = "WG_PlayerHUD_C"
+# Known short: the mod divides by the drawn HUD's cached geometry scale, 0.666
+# here, where GetViewportScale reads 1.0, so this mark moves about 1.5 times too
+# little until the backend reads the scale from cached geometry.
+# rv-there-yet-headtracking src/reticle.cpp:188-213

@@ -1,0 +1,93 @@
+schema = 1
+
+[game]
+name = "Wobbly Life"
+local_players = "split: the Steam store page lists Shared/Split Screen Co-op (app 1211020, read 2026-12-03); each local player has a GameplayCamera of their own ([players])"
+exe = "Wobbly Life.exe"
+also_exe = ["Wobbly Life_EOS.exe"]
+engine = "unity"
+steam = 1211020
+# None. No EasyAntiCheat, BattlEye or PunkBuster file is in the game's folder;
+# for both exes (Wobbly Life.exe and Wobbly Life_EOS.exe, each with its own
+# _Data folder) only the Epic Online Services wrapper (Managed/EOS.dll) and
+# EOS SDK DLL, which carry every EOS interface, name AntiCheat, and the game's
+# own assemblies never do; the Steam store's categories list no Valve
+# Anti-Cheat and no PvP (checked 2026-11-24 on the Steam build).
+anticheat = []
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "none: no crosshair anywhere in the game's code (Assembly-CSharp, Game.dll)"
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: [apply] pose_first puts Host.OnPreRender ahead of Nature Renderer's FrameRenderer.RenderCamera in Camera.onPreCull (Host.OrderPreCull), so its grass and tree cells and Unity's own cull use the posed transform"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the arms are the character's own body, drawn in the world, with no first-person view model; the game has no weapon ([absent] ads)"
+
+[gates]
+scenes = ["menu", "title", "splash", "intro", "credit", "loading", "boot", "customization", "charactercreation"]
+
+# The UI, water and reflection cameras are named after the gameplay camera they serve,
+# so a player's camera is the one carrying the game's GameplayCamera component. Local split
+# screen gives each player one; GetLocalPlayerid() says whose, and player n's tracker listens
+# on the configured port + n (WobblyLifeCameraController.cs:102-106, WobblyLifeSettings.cs:14-18).
+[players]
+cameras = "find_all(GameplayCamera)"
+index = "$item.GetLocalPlayerid()"
+count = 4
+
+# GameplayCamera adds and removes its shake relative to the transform in its own
+# OnPreCull and OnPostRender, so the pose must come off relative to where it stands.
+# Nature Renderer draws the terrain grass (and trees on terrains that use it) and culls them, on the
+# CPU by cell and on the GPU, against the camera's frustum in a Camera.onPreCull callback it adds at
+# game start (VisualDesignCafe.Rendering.Instancing FrameRenderer.RenderCamera, CellLayout and
+# InstanceRenderer.CalculateFrustumPlanes). Behind the pose it culled against the clean view: a
+# lawn bare at head yaw 50 has its tufts when the mouse turns the camera there (seen 2026-11-07).
+# pose_first puts the pose ahead of it. Not hold = "tick": GameplayCamera's own OnPreCull fades out
+# every character within 2.5 m of the camera (CharacterCustomize.OnCameraPreCull), and posed at the
+# tick it would measure from the first-person eye and hide the player's body and anyone beside them.
+[apply]
+mode = "transform_relative"
+pose_first = true
+
+# The camera is on something other than this player's character or the vehicle it drives: the
+# free camera, a cutscene, a job's or a shop's fixed shot (the CameraFocus subclasses in
+# Game.dll). Read on each player's camera, so one player's cutscene holds only that player's view.
+[[gate]]
+kind = "class"
+path = "$item.GetCameraFocus()"
+require = ["CameraFocusPlayerCharacter", "CameraFocusVehicle"]
+reason = "the camera is on something other than the player (free camera, cutscene, a fixed shot)"
+
+# First person (owner, 2026-11-05): from each local player's own character, on the first-person
+# key with the swoop between it and the game's camera. The body is the player controller's
+# character's PlayerBody (GameplayCamera.GetPlayerController(), PlayerController.GetPlayerCharacter(),
+# PlayerCharacter.GetPlayerBody()), the ragdoll's hip (PlayerCharacter(Clone)/Player/Wobbly/Hip),
+# which moves with the character where the PlayerCharacter root does not; the eye sits on the
+# Head under it (Hip/Chest/Head), the bone the game's own wizard head effects find
+# (CharacterCustomize.GetBone("Head")). The mouse turns the game's camera and the character walks
+# relative to it, so the eye looks where the camera looks (facing = "camera") and forward stays
+# forward. The body is an active ragdoll: the head's offset from the body is smoothed, more while
+# it has gone limp (RagdollController.IsActiveRagdoll() false: knocked out or fallen), and the
+# body's own travel reaches the eye at once. The head is part of the character's one skinned mesh
+# and carries the head's collider, so it is shrunk only while that player's own camera renders:
+# the other players' views and the physics see it whole. The head bone sits at the neck, and the
+# body's shader draws its inside faces, so an eye inside the head or low over the neck sees the
+# inside of the body; 0.25 m up and 0.12 m forward of the bone the view clears the body while
+# walking and stays inside the head's own collider, so a face pressed to a wall does not see
+# through it. Lying limp, the chubby body sits at the eye's height and fills the view from inside,
+# so while it is limp none of it is drawn for that player's camera (limp_hides_body). The hat and
+# clothes are renderers of their own bound to the body's bones, with their root bone on it
+# (ClothingPiece.AttachBones), so they shrink with the head and go with the body. The FOV is the player's own setting. Ragdoll on purpose: hold X.
+[first_person]
+body = "$item.GetPlayerController().GetPlayerCharacter().GetPlayerBody()"
+bone_child = "Head"
+facing = "camera"
+eye_offset_m = [0, 0.25, 0.12]
+near_clip_m = 0.03
+start_on = false
+smoothing_s = 0.04
+upright = "$item.GetPlayerController().GetPlayerCharacter().GetRagdollController().IsActiveRagdoll()"
+limp_smoothing_s = 0.2
+limp_hides_body = true
+
+# GameplayCamera eases the field of view between 30 and 90 degrees on the FovZoom action (the mouse
+# wheel). No weapon, gun or scope type in Game.dll; the observatory telescope is a 2D screen
+# (UIPlayerBasedEffectsTelescope), and a fishing rod's "aiming" places a cast marker on the water.
+[absent]
+ads = "no weapon or sights; the mouse wheel zooms the view, which zoom compensation handles"

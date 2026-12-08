@@ -1,0 +1,60 @@
+schema = 1
+
+# Out of pre-release on the owner's word, 2026-11-30. Not yet seen in a run at that date:
+# cutscenes and death past the first animated camera, photo mode, loading screens, the bow, the
+# scope and the throwables' reticles, a camera cut with motion blur on, screens that are not
+# 16:9, FSR 3 or DLSS 3 frame generation, and the flashlight in the dark and indoors. In first
+# person: running, climbing, in water, aiming or in cover, the reticle and the bow, where a shot
+# lands, and how much of Ellie's body shows looking down. Her movement with first person
+# switched off has not been compared with a run without the backend.
+
+[game]
+name = "The Last of Us Part II Remastered"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 2531310, read 2026-12-03)"
+# Frame generation: FSR 3's (Tuaa::DispatchFSR3FrameGenPrep and NxPrepareInput)
+# reads its camera from the frame's own copy of the render camera, which the head
+# pose is written into; DLSS 3's constants (Tuaa::NxSetSlAndDlssConstants) are
+# built from the game's getters of this and last frame's camera, which the pose
+# does not reach (read in tlou-ii.exe 1.6.10721.0105, 2026-11-12).
+engine = "naughtydog"
+# launcher.exe starts one of two full builds of the game, picked by the CPU's
+# AVX-512 support. The Steam copy's window title reads
+# v1.6.10721.0105, and the backend finds the same render camera and reticle in
+# both exes (native/naughtydog/tests/nd_tests.cpp, linked 687DF976 and 687DFAA4).
+# The rig runs started tlou-ii.exe with -nolauncher.
+exe = "tlou-ii.exe"
+also_exe = ["tlou-ii-l.exe"]
+steam = 2531310
+# None found. The game folder holds no EasyAntiCheat, BattlEye or PunkBuster
+# folder or file; tlou-ii.exe, tlou-ii-l.exe and launcher.exe
+# hold none of their names, and the exes' sections are the compiler's own
+# (.text, .rdata, .data, .pdata, _RDATA, .rsrc, .reloc)
+# (read 2026-11-11, build 1.6.10721.0105). The Steam store lists the game as
+# Single-player only and names no anti-cheat; signing in to
+# PlayStation Network is optional there, and no sign-in was asked for in the
+# rig runs.
+anticheat = []
+culling = "backend: native/naughtydog/src/view.cpp: the head pose is written into the frame's own copy of the render camera as PrepareRenderFrameJob makes it, and the engine's matrix update rebuilds that copy's view and projection, which the render culls and draws from"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+crosshair = "backend: native/naughtydog/src/reticle.cpp: the HUD's reticle widgets take the reticle's place on their canvas from one function, which the backend patches; for those widgets the place becomes where the clean aim meets the world, cast again each frame with the camera's own aim probe, as seen in the drawn view, and the shot, aimed through the unmoved place, is left alone, except that while first person draws the view from the eyes the ray the game aims along starts at the eye (native/naughtydog/src/reticle.cpp ShotRay)"
+
+[collision]
+# The render camera's near plane is 0.24 m (the projection's m32 and the float at
+# camera + 0x358, read in rig run c2, 2026-11-12), and its corners 0.31 m from
+# the eye at the 70 degrees across, 16:9, the rig's runs were drawn at.
+radius_cm = 32
+
+# First person: the eye at the player's "headb" joint (read through the game's own joint getter, the one
+# get-joint-locator calls), moved up and ahead along the game camera's level heading. The view keeps the game
+# camera's turn, field of view and 0.24 m near plane, which is in front of the eye, so the head is not drawn.
+[first_person]
+eye_offset_m = [0, 0.08, 0.10]
+# The move controller's facing step (c34750 in tlou-ii.exe 1.6.10721.0105, found at runtime from
+# player-force-facing/f) faces her along the direction it is handed and works one out itself when it is handed
+# none; its caller (c34640) hands it none when the move's source has no facing of its own. With this on, the
+# view's level heading is handed in then. Rig run s3 (2026-11-16) with it on: A held for 2.5 s moved her 4.2 m to
+# the view's left with the view's yaw unchanged and her head staying ahead of her pelvis along the view, and once
+# A was let go her head was ahead of her pelvis along the way she had moved. A run on 2026-11-23 held W, A, D and S
+# for 2 s each, crouched and standing, and read the head joint between: the same distance along the view, its
+# left, its right and its rear, and after each she stood facing the view.
+face_view = true

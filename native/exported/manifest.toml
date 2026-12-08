@@ -1,0 +1,13 @@
+name = "exported"
+label = "Exported-symbol backend"
+about = "engines that export their C++ classes (X-Ray, Chrome), bound by name from per-game profiles, 64-bit and 32-bit"
+dll = "UniversalHeadTracking.Exported.dll"
+dll_x86 = "UniversalHeadTracking.Exported.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true
+
+# One table per profile in profiles/: every name the backend binds comes from
+# a profile, so it claims only the games it has one for.
+[[game]]
+label = "Dying Light 2"
+exe = ["DyingLightGame_x64_rwdi.exe"]

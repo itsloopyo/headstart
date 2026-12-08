@@ -1,0 +1,4 @@
+name = "odyssey"
+label = "The KotOR backend"
+about = "BioWare's Odyssey engine for Star Wars: Knights of the Old Republic: finds the camera's draw and the client's input state from the game's own imports and code, and poses only the camera that is drawn (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Odyssey.x86.dll"

@@ -1,0 +1,103 @@
+schema = 1
+
+[game]
+name = "Tiny Tina's Wonderlands"
+local_players = "split: the game has local split screen (tiny-tinas-wonderlands-headtracking src/session_gate.h:12); the Steam store page lists none (app 1286680, read 2026-12-03)"
+exe = "Wonderlands.exe"
+steam = 1286680
+# No anti-cheat. Wonderlands.exe (Steam, read 2026-11-04) holds no anti-cheat
+# word at all: no Easy Anti-Cheat or BattlEye, none of Steam's VAC policy
+# lines, not even an online subsystem's anti-cheat flags; no anti-cheat folder
+# lies beside it; the store page lists co-op and no Valve Anti-Cheat. Its one
+# PvP is the duel between players in a co-op session one of them hosts, so the
+# duel gate below goes.
+anticheat = []
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+weapon = "backend: native/unreal/src/foreground_hook.cpp: the weapon's projection at MinimalViewInfo.ForegroundFOV is given a view-space turn that brings the clean aim to where the world's projection puts it"
+
+# Menus: the engine's paused and cursor gates. Seen 2026-11-04 (Steam build,
+# first run under Headstart): the pause menu, the inventory and skills pages and
+# photo mode (with its pause toggled off and its UI hidden too) all held the
+# pose off, and it came back in play.
+# Not a gate: AOakPlayerController::MenuStack is a GbxMenuStack object, and the
+# array inside it (MenuStack.MenuStack) read 0 entries with the pause menu and
+# the inventory open as in play, so it does not say a menu is up.
+#
+# Co-op stays on (AGENTS.md: on in co-op and PvE, off in PvP). The game's one
+# PvP is the duel: OakGameState.DuelManager keeps a DuelArena actor for each
+# duel from its setup until it is taken down ("Duel Arena finished setup.
+# Starting the duel." / "...finished being taken down. Removing active duel."
+# in the game's own messages). The count read 0 in solo play, as host; a duel
+# needs a second player and was not seen, nor was a client's view of it (the
+# DuelManager actor replicates and is always relevant, so a client should have
+# it too). Any duel in the session should hold the pose off, also one between
+# two other players. With no game state or DuelManager (front end, loading)
+# the gate holds too.
+[[gate]]
+kind = "while_above"
+path = "game_state.DuelManager.ActiveDuelArenas"
+value = 0
+reason = "a duel is on"
+pvp = true
+
+# GbxCharacter.IsZoomed() reads true while right mouse holds the weapon's zoom
+# and false again on release (seen 2026-11-04). The crosshair widget's
+# CachedZoomComponent route the fleet mod suggested has no live
+# GFxCrosshairWidget object to start from.
+# The weapon is drawn through its own narrower projection
+# (MinimalViewInfo.ForegroundFOV); the backend turns it so the sights stay on
+# the aim with the head turned (seen 2026-11-04, sights up in sights locked:
+# at head yaw 12, and at yaw -15 pitch 10, the front sight sat inside the
+# game's crosshair ring, well off the middle of the screen). Uncorrected it sat
+# off where the shot lands: yaw 9 put the sight at x=447 against the aim at 512
+# of 1280 (tiny-tinas-wonderlands-headtracking's notes:835-856).
+[ads]
+aiming = "pawn.IsZoomed()"
+
+# The player has a third-person body (CharacterMesh0, with a Head mesh
+# component beside it) for photo mode and the other players. The turn is posed
+# on this machine only, so co-op players do not see it: the game sends the
+# server nothing that could carry where the head looks apart from where the
+# gun aims. Its player server calls that hold a view (read off Wonderlands.exe
+# 2026-11-04) are the camera and aim: ServerUpdateCamera(CamLoc,
+# CamPitchAndYaw), ServerSetRemoteCameraInfo, ServerSetRemoteViewportInfo,
+# ServerSetRemoteCrosshairPosition, ServerSetRotationInputs and
+# ServerSetFullyAimingAtTarget; a head turned through any of them would move
+# the shot the other players and the server see. The game's head look-at
+# (HeadLookAtLocation, GbxAnimNode_LookAt) is its AI's, set on each machine,
+# with no server call.
+[head]
+bone = "Head"
+
+# The hip-fire crosshair stayed at the middle of the screen with the head
+# turned (owner, 2026-11-04). The game asks the controller where the
+# crosshair goes: AOakPlayerController's virtual GetCrosshairScreenPosition
+# hands back OverrideCrosshairScreenPosition while
+# bOverrideCrosshairScreenPosition is set, else CrosshairScreenPosition, a
+# fraction of the view across and down (0.5, 0.575 here, below the middle).
+# Two kinds of caller ask: the aim view, which bends the shot through that
+# point of the clean view, and RPC sends it to the server, so neither field may
+# change; and UOakUIDataCollector_PlayerControllerInfo, whose update copies
+# the answer into the HUD's crosshair data. Only that class's asks get where
+# the shot lands in the drawn view (read off Wonderlands.exe 2026-11-04; the
+# getter reads +0x213C, +0x2140 and +0x1748, the collector's constructor sets
+# its copy at +0x1C8 to 0.5, 0.5). Seen 2026-11-04: at head yaw 20 and -20
+# the hip crosshair moved 146 px of 808 with the world and kept to the same
+# spot beside a tree, and with a 30 cm lean it stayed on a wall a metre or two
+# ahead; with the sights up the game hides it and the sights stay on the aim.
+# tiny-tinas-wonderlands-headtracking's notes:572-620
+[reticle]
+screen_position = "OakPlayerController.CrosshairScreenPosition"
+override = "OverrideCrosshairScreenPosition"
+asked_by = "OakUIDataCollector_PlayerControllerInfo"
+
+# No light: no light component is on the player character or its weapon;
+# the light components loaded are the level's, the menus' and cutscenes'.
+[absent]
+light-follow = "the player carries no light"
+
+# End drops the held weapon (how a crossbow was lost). Ctrl+Shift+Y and Insert
+# were measured to do nothing in the game.
+# tiny-tinas-wonderlands-headtracking's notes:830-833
+[hotkeys]
+toggle = "Insert, Ctrl+Shift+Y"

@@ -1,0 +1,4 @@
+name = "red3"
+label = "REDengine 3 backend"
+about = "REDengine 3 for The Witcher 3: Wild Hunt: finds the game's camera calculation, gates and traces from its own RTTI and script natives, and poses only the camera that is drawn (64-bit only)"
+dll = "UniversalHeadTracking.Red3.dll"

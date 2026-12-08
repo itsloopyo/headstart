@@ -1,0 +1,128 @@
+schema = 1
+
+# The Elder Scrolls IV: Oblivion Remastered, the Microsoft Store (Xbox app)
+# build. Unreal Engine 5 draws the game and the original game's logic runs
+# beside it; the asset registry in OblivionRemastered-WinGDK.pak names the
+# Unreal side's classes: VOblivionPlayerCharacter, VAltarPlayerCameraManager,
+# VEnhancedAltarPlayerController and VModernHudReticle. The backend poses the
+# view Unreal draws from and nothing else. The exe cannot be read on disk
+# (Store installs deny reading the main exe), so names below come from the
+# paks and from the running game.
+# Played in a rig 2026-11-09 (the opening prison cell): yaw,
+# pitch, roll and lean turn and move the first-person view, the crosshair moves
+# off the screen's middle and stays on the same spot of a guard at head yaw 25,
+# a forward lean into the cell wall stops short of it ("the eye stops 29.1 of
+# 29.6 cm out"), head yaw +-60 draws the same walls at the edges as the mouse
+# does, and the pause and inventory menus hold the pose off by the cursor gate.
+# Out of pre-release on 2026-11-09, after the owner played it and said it looks
+# good. Open from the rig run, and not recorded from the owner's play: no shot
+# or activation was made with the head turned there, so whether the logic
+# side's aim and activation stay on the clean view is unchecked; no bow was
+# drawn; third person is locked in the cell, so the third-person view and the
+# head were not seen and no head bones are named; the torch does not follow
+# the head; no death gate is named and the persuasion camera was not seen;
+# horseback, furniture, swimming and third person in play were not seen, and
+# the gate that wants the camera on one of the player's camera arms would hold
+# the pose off there if the game uses another arm.
+# Out of pre-release on the owner's word (2026-12-04). Its pre-release note then read: moved back
+# from release to pre-release on the owner's word (2026-11-30); the held gun is not settled: not yet
+# known whether the game draws it at its own FOV (since read as the world's, at [game] weapon)
+[game]
+name = "The Elder Scrolls IV: Oblivion Remastered"
+local_players = "one: the Steam store page lists the game as single-player only (the note below)"
+exe = "OblivionRemastered-WinGDK-Shipping.exe"
+# Content\MicrosoftGame.config Identity Name; the one application in
+# Content\appxmanifest.xml is AppUEGameShipping, started through
+# GameLaunchHelper.exe. The Steam build (app 2623190) is not installed here and
+# its exe name is not known, so it is not listed.
+microsoft = "BethesdaSoftworks.ProjectAltar"
+# No anti-cheat files beside the game (Content holds only GameChat2, XCurl,
+# tbb, D3D12 and FidelityFX DLLs and the Wwise plugin), and the Steam store
+# page (app 2623190, read 2026-11-09) shows no anti-cheat notice and lists the
+# game as single-player only.
+anticheat = []
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+# How the first-person arms and what they hold are drawn. The first-person
+# camera's spring arm hangs from pawn.FirstPersonSkeletalMeshComponent at its
+# Camera01_Anchor socket, with bUsePawnControlRotation false, and the pawn
+# lists First Person Upper Body, Hands and Ring child actors beside it
+# (.lab/w-oblivion-rig dump1 and dump2, the running game, 2026-11-09): the
+# arms are pawn meshes in the world, which the backend leaves alone, since it
+# poses only the view a render caller of GetPlayerViewPoint gets
+# (native/unreal/src/view_hook.cpp Detour). Whether a material draws them at a
+# FOV of their own, as The Outer Worlds' does (Indiana-Win64-Shipping.toml
+# [weapon]), was not read; the paks were not on this machine. Against it: the
+# game is Unreal 5.3 (community builds against 5.3.2), which has no
+# first-person FOV, this build's MinimalViewInfo has no ForegroundFOV, and
+# players report no viewmodel FOV setting, with the hands, weapon, shield and
+# torch widening with the world's FOV (Steam discussions 604154270792672366
+# and 604154444533211611, the latter on the Camera Utilities mod moving the
+# hands at FOV above 100). Not yet measured on a head turn. The pawn's
+# FPSClippingFix fields and MPC_FirstPersonClippingFixState suggest, by name
+# only, a material that shrinks the arms facing a wall; what it scales about
+# is not read.
+weapon = "world: the arms are meshes of the pawn in the world (the first-person camera hangs from pawn.FirstPersonSkeletalMeshComponent at socket Camera01_Anchor), in an Unreal 5.3 build whose MinimalViewInfo has no ForegroundFOV; players report the hands and weapon widen with the world's FOV and no viewmodel FOV setting"
+
+# A drawn bow. WBP_ModernHud_Reticle (UI/Modern/HUD/Reticle) names
+# bIsAimingCrosshairDrawing beside PlayDrawBowAnimation and
+# OnAimingCrosshairTriggered; it is taken as true while a bow is drawn,
+# though a name in the name map may be a local or a parameter rather than a
+# property, and an unreadable flag reads as not aiming.
+# Owner: draw a bow with the head turned; does the view stay put?
+[ads]
+aiming = "<WBP_ModernHud_Reticle_C>.bIsAimingCrosshairDrawing"
+
+# The crosshair. WBP_ModernHud_Reticle's widget tree holds one widget,
+# WBP_ModernHud_CrosshairV2. Owner: with the head turned, does the crosshair
+# sit on what an arrow hits and on what E activates?
+[reticle]
+name = ["WBP_ModernHud_CrosshairV2"]
+within = "WBP_ModernHud_Reticle_C"
+
+# The view target in the cell is a VAltarCameraActor in every frame seen, never
+# the pawn, so the engine's view target gate held the pose off all through play. The camera
+# actor's root component hangs off the pawn's First Person Camera Spring Arm in
+# first person and off its Camera Spring Arm (TargetArmLength 250) while the
+# idle camera circles the player; both are VAltarSpringArmComponents (read in
+# game 2026-11-09). The gates below take the engine gate's place.
+[gates]
+view_target = false
+
+# A camera not on one of the player's camera arms holds the pose off: the
+# inventory's preview camera (on BP_Box_Preview_Inventory) was one, and no
+# camera actor at all is another. The character creation arm is a plain
+# SpringArmComponent, so it holds there too.
+[[gate]]
+kind = "class"
+path = "view_target.RootComponent.AttachParent"
+require = ["VAltarSpringArmComponent"]
+reason = "view is not on the player's camera arm"
+
+# The camera manager's state machine (ASM_Camera_C) is in ASM_CameraAction_C
+# in play and in AST_Vanity_Camera_C while the idle camera circles the player
+# (the first time 2 min 3 s after the last input; seen in game 2026-11-09).
+# AST_Persuasion_C is its persuasion state, not seen.
+[[gate]]
+kind = "class"
+path = "camera_manager.StateMachineComponent.StateMachineInstance.CurrentState"
+forbid = ["AST_Vanity_Camera_C", "AST_Persuasion_C"]
+reason = "idle or persuasion camera"
+
+# AST_Dialogue_C held through the Emperor's talk in the cell, the part after
+# the dialogue menu closes included (seen in game 2026-11-09). It holds for
+# conversations alone; the menu itself shows the cursor, which the engine's
+# cursor gate holds.
+[[gate]]
+kind = "class"
+path = "camera_manager.StateMachineComponent.StateMachineInstance.CurrentState"
+forbid = ["AST_Dialogue_C"]
+reason = "dialogue camera"
+cutscene = true
+conversation = true
+
+# Not found in the files, for the owner to check in game: the torch
+# (BP_OblivionPlayerCharacter has a TorchActor and OnTorchChanged, but the
+# light component inside it is not named in the paks) and death. A lead for
+# death: the pawn's StateMachineComponent holds an AST_CharacterDead_C state,
+# but its current state is the parallel PSM_CharacterMain_C, which names no
+# current state of its own, so no path reaches it yet.

@@ -1,0 +1,83 @@
+schema = 1
+
+# Carried over from la-noire-headtracking (2026-11-22), whose camera, gates,
+# lean, reticle, frame rate, wide-screen fit and picture passes were found and
+# checked in a running game; the backend finds each by its bytes in LANoire.exe
+# (native/bondi/src). The owner played it in Headstart and took it out of
+# pre-release on 2026-11-23.
+#
+# No [hotkeys]: la-noire-headtracking ships the same default keys (End, Page
+# Up, Page Down and their Ctrl+Shift chords; HeadTracking.ini ToggleKey,
+# CycleTrackingModeKey and YawModeKey = default). A clash with the game's own
+# bindings is unchecked.
+[game]
+name = "L.A. Noire"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 110800, read 2026-12-03)"
+engine = "bondi"
+exe = "LANoire.exe"
+steam = 110800
+# None. Single player only, with no multiplayer mode. No anti-cheat file
+# (EasyAntiCheat, BattlEye, PunkBuster) is in the game's folder, and none of
+# those names nor a VAC policy line is among LANoire.exe's strings, checked
+# 2026-11-22 on the Steam build (v2675.1, Build 2675).
+anticheat = []
+culling = "backend: native/bondi/src/camera.cpp: the head-posed camera goes through the engine's own SetCamera before the render frame draws, and SetCamera rebuilds the view, projection and culling frustum from it (la-noire-headtracking src/camera_hook.cpp:20-25)"
+weapon = "none: third person: aiming is drawn from the third-person camera over the shoulder ([absent] ads), so no first-person gun or arms are drawn"
+
+# The camera modes the player drives, by class (la-noire-headtracking
+# src/camera_hook.cpp:241-250). In any other (cutscenes, scripted shots, the
+# main menu) the pose is held off, and the pause menu, which keeps the mode on
+# top, is held by game time standing still. Conversations and clue inspection
+# are the player's, so they are tracked.
+[cameras]
+player = [
+    ".?AVPlayerCamera@@", ".?AVVehicleFollowCamera@@", ".?AVVehicleSideCamera@@",
+    ".?AVShootingCamera@@", ".?AVCoverCamera@@", ".?AVConversationCamera@@",
+    ".?AVClueConversationCamera@@", ".?AVInspectionCamera@@", ".?AVManualZoomCamera@@",
+    ".?AVLocatorZoomCamera@@", ".?AVSittingCamera@@", ".?AVSpecificSittingCamera@@",
+    ".?AVTrolleyCarCamera@@", ".?AVLedgerCamera@@", ".?AVBalancePlatformCamera@@",
+    ".?AVBrawlingLockOnCamera@@", ".?AVBrawlingMoveCamera@@", ".?AVIdleCamera@@",
+    ".?AVBlendCamera@@", ".?AVTackleCamera@@", ".?AVFallingCamera@@",
+]
+# Its field of view is the game's un-zoomed one (la-noire-headtracking
+# src/camera_hook.cpp:341-345).
+walking = ".?AVPlayerCamera@@"
+
+# The lean stops 20 cm short of what the game's camera sweep meets, the
+# standoff la-noire-headtracking holds the eye off a wall by
+# (HeadTracking.ini CollisionMargin=0.2, in the game's metres).
+[collision]
+radius_cm = 20
+
+# The aim point is traced 1000 m down the clean aim (la-noire-headtracking
+# src/camera_hook.cpp:463).
+[reticle]
+distance_m = 1000
+
+# Unlocked unless the player turns FrameRateUnlock off, as the mod ships it
+# (HeadTracking.ini UnlockFrameRate=true). At most 120 frames per second: at 240
+# the player's car brakes by itself when the throttle is let go, and at 60 and
+# 120 it drives as at 30 (la-noire-headtracking commit a2c2270 and its notes of
+# 2026-11-01, a car run measured at each rate).
+[frame_rate]
+max = 120
+
+# The mod's own passes at the strengths it ships (HeadTracking.ini [Graphics]).
+[post]
+ambient_occlusion = 0.8
+sharpening = 0.4
+vibrance = 0.0
+contrast = 0.0
+
+# A 16:9 picture shown whole on a 21:9 or 32:9 monitor, with a blurred copy of
+# the frame at the sides and cutscene letterbox bars cropped away.
+[screen_fit]
+enabled = true
+
+# The game's display mode list offers each monitor's own shape, so a 21:9 or
+# 32:9 monitor can run at its own resolution.
+[display_modes]
+enabled = true
+
+[absent]
+ads = "aiming is drawn from the third-person camera over the shoulder (ShootingCamera, CoverCamera), not down a weapon's sights"

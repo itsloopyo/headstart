@@ -1,0 +1,6 @@
+name = "respawn"
+label = "Respawn backend"
+about = "Titanfall 2's camera, crosshair and campaign gate, found by CViewRender's RTTI and the shapes of the calls around it"
+dll = "UniversalHeadTracking.Respawn.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true

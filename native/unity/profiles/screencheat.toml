@@ -1,0 +1,89 @@
+schema = 1
+
+# Screencheat: a split-screen arena shooter. Every local player has a first-person camera
+# (Player/LookNode/Camera) and a quarter of the screen. Names below are read from the game's
+# Assembly-CSharp (Steam build 3860511, Unity 5.3.4f1, 32-bit) and its scene data.
+[game]
+name = "Screencheat"
+local_players = "split: the Steam store page lists Shared/Split Screen PvP (app 301970, read 2026-12-03); each player has a PlayerGameScreen and camera of their own ([players])"
+exe = "screencheat.exe"
+engine = "unity"
+steam = 301970
+# Checked 2026-11-04: Steam lists no Valve Anti-Cheat for the app (categories: Online PvP, Shared/
+# Split Screen PvP, no "Valve Anti-Cheat enabled"); no EasyAntiCheat or BattlEye files, no VAC or
+# anti-cheat strings in screencheat.exe or Assembly-CSharp; online play is Photon rooms.
+anticheat = []
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: managed/UniversalHeadTracking.Unity/Runtime/Aim.cs: [players] reticle moves each player's crosshair onto their clean aim"
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
+
+# SplashScreen, MainMenu, Lobby (characters, maps, modes), LoadingScreen, CompletelyBlankScene
+# (between network loads), NoSteamAuth (the licence check failed).
+[gates]
+scenes = ["Splash", "MainMenu", "Lobby", "Loading", "Blank", "NoSteamAuth", "Credits"]
+
+# GameSystem.state: PlayersConnecting, ShowObjective (the start countdown), MainGame, Paused,
+# PreGameOver, GameOver, Scoreboard, GameOverPlayerOptions.
+[[gate]]
+kind = "unless_equals"
+path = "GameSystem.Instance.state"
+value = "MainGame"
+reason = "round not in play (countdown, pause, scoreboard, game over)"
+
+# Elimination and the like restart the round with state still MainGame.
+[[gate]]
+kind = "while_true"
+path = "GameSystem.Instance.Restarting"
+reason = "between rounds"
+
+# NetworkManager.InRoom: a Photon room, or a legacy LAN game. Every mode is versus. A PvP gate,
+# lifted here because the game has no anti-cheat; local split screen is never gated.
+[[gate]]
+kind = "while_true"
+path = "NetworkManager.InRoom"
+reason = "online match"
+pvp = true
+
+# One tracker per local player. The game's screens (PlayerGameScreen) each show one player
+# (.Player, numbered from 1: Player.playerNumber); bots and the overflow players 5 to 8 have
+# screens too. Player n's tracker listens on the configured port + n - 1.
+[players]
+cameras = "find_all(PlayerGameScreen)"
+camera = "$item.Player.Camera"
+index = "$item.Player.playerNumber"
+first = 1
+count = 8
+# ScreenQuadrant/CrosshairContainer: the crosshair and its charge ring, NGUI sprites drawn by the
+# game UI root's orthographic camera; each player's moves onto that player's aim.
+reticle = "$item.crosshairSprite.transform.parent"
+
+# The weapon is drawn by the player's camera under LookNode, so it stays on the clean aim.
+[apply]
+mode = "view_matrix"
+
+# Weapon.PerformRaycasts: Physics.Raycast from lookTransform along its forward, unlimited, on
+# Unity's default layers. The level is Default (the game's own wall tests use mask 1); the players
+# (layers 9-12, 17-20) are hit by a cone test, not by the ray, and the trace leaves them out.
+[aim]
+layers = ["Default"]
+min_distance_m = 0
+max_distance_m = 1000
+
+# The level is Default; players, weapons (23) and ragdolls (24) are not.
+[collision]
+layers = ["Default"]
+
+# GraphicsOptions.FieldOfView, the options' vertical FOV (50-110, default 60), set on each
+# player's camera (Player.SetCameraFOV). No weapon zooms it.
+[zoom]
+base = "GraphicsOptions.FieldOfView"
+
+# The players are invisible (each camera culls the others' layers) and have no head bone or
+# Animator; the only Animator is the weapon's.
+[head]
+enabled = false
+
+# PlayerInput: both triggers shoot (IsShootHeld), and there is no aim input; the camera's field of
+# view is only the options' (Player.SetCameraFOV from GraphicsOptions.FieldOfView).
+[absent]
+ads = "every weapon fires from the hip; the game has no aim, sights or zoom"

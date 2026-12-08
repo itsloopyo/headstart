@@ -1,0 +1,4 @@
+name = "idtech5"
+label = "id Tech 5 backend"
+about = "type-table discovery, renderView hook, per-game profiles"
+dll = "UniversalHeadTracking.IdTech5.dll"

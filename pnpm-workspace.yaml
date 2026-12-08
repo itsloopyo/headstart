@@ -1,0 +1,4 @@
+allowBuilds:
+  esbuild: false
+# Nothing newer than two weeks is resolved.
+minimumReleaseAge: 20160

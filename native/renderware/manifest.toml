@@ -1,0 +1,8 @@
+name = "renderware"
+label = "RenderWare backend"
+about = "the scene RwCamera found in memory and posed between its begin and end update, per-game profiles (32-bit only)"
+dll_x86 = "UniversalHeadTracking.RenderWare.x86.dll"
+
+[[game]]
+label = "RenderWare (Bully: Scholarship Edition)"
+exe = ["Bully.exe"]

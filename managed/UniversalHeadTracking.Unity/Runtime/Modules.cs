@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using UniversalHeadTracking.Unity.Pose;
+using UniversalHeadTracking.Unity.Profiles;
+
+namespace UniversalHeadTracking.Unity.Runtime
+{
+    /// <summary>Names a module class: the name a profile's [[module]] gives, "unity.&lt;what&gt;".</summary>
+    [AttributeUsage(AttributeTargets.Class)]
+    public sealed class ModuleAttribute : Attribute
+    {
+        public ModuleAttribute(string name) { Name = name; }
+        public string Name { get; }
+    }
+
+    /// <summary>What a module is handed: the profile, its own [[module]] table and the backend's parts.</summary>
+    public sealed class ModuleContext
+    {
+        public Profile Profile;
+        public TomlTable Settings;
+        public Profile.Reader Reader;
+        public TypeIndex Types;
+        public IPathRoots Roots;
+        public CameraRig Rig;
+        public Host Host;
+    }
+
+    /// <summary>
+    /// Code for what a profile cannot say: built into the backend, picked by name, never loaded
+    /// from a path a profile gives. Each hook runs at the point of the frame its name says.
+    /// </summary>
+    public abstract class Module
+    {
+        private const BindingFlags AnyMember = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+
+        protected ModuleContext Context { get; private set; }
+
+        internal void Bind(ModuleContext context) => Context = context;
+
+        private string Name => ((ModuleAttribute)GetType().GetCustomAttributes(typeof(ModuleAttribute), false)[0]).Name;
+
+        // The game's own types and members, by name: the host is not built against any game.
+        protected Type GameType(string name) =>
+            Context.Types.Find(name) ?? throw new InvalidOperationException(Name + ": the game has no type " + name);
+
+        protected static FieldInfo Field(Type type, string name) => type.GetField(name, AnyMember) ?? throw new MissingFieldException(type.Name, name);
+
+        protected static MethodInfo Method(Type type, string name) => type.GetMethod(name, AnyMember) ?? throw new MissingMethodException(type.Name, name);
+
+        protected static PropertyInfo Property(Type type, string name) => type.GetProperty(name, AnyMember) ?? throw new MissingMemberException(type.Name, name);
+
+        /// <summary>Reads the module's settings (unknown keys throw) and sets up. Main thread.</summary>
+        public abstract void Start();
+
+        /// <summary>Each frame, first thing in the backend's LateUpdate, before the camera is read.</summary>
+        public virtual void BeginFrame() { }
+
+        /// <summary>Each frame, after the pose for the frame is shaped and before it renders.</summary>
+        public virtual void LateUpdate(bool applying, HeadPose head) { }
+
+        /// <summary>Shapes the pose before it is drawn; a module that owns the view may replace it.</summary>
+        public virtual void ShapePose(ref HeadPose head) { }
+
+        /// <summary>Shapes the pose after the lean is cut back against the world, while it is drawn.</summary>
+        public virtual void ShapeClampedPose(ref HeadPose head) { }
+
+        /// <summary>
+        /// The module tells when the player has the sights up, so the aim mode applies, and in
+        /// sights locked carries the lean on a rig of its own rather than have it eased out.
+        /// </summary>
+        public virtual bool AimTest => false;
+
+        /// <summary>Whether the sights are up this frame, asked before the pose is shaped.</summary>
+        public virtual bool Aiming() => false;
+
+        /// <summary>A reason to hold the pose off this frame, or null.</summary>
+        public virtual string Blocked() => null;
+
+        /// <summary>
+        /// Each frame at the frame tick (Canvas.willRenderCanvases) after the backend's LateUpdate,
+        /// once the game's code for the frame has run and before any camera draws. What is changed
+        /// here for the render goes back in AfterRender.
+        /// </summary>
+        public virtual void BeforeRender() { }
+
+        /// <summary>Each frame after every camera has drawn, before the game's next FixedUpdate or Update.</summary>
+        public virtual void AfterRender() { }
+
+        public virtual void Dispose() { }
+    }
+
+    public static class ModuleRegistry
+    {
+        private static Dictionary<string, Type> _byName;
+
+        public static Module Create(string name)
+        {
+            if (_byName == null)
+            {
+                _byName = new Dictionary<string, Type>();
+                foreach (Type t in typeof(ModuleRegistry).Assembly.GetTypes())
+                {
+                    object[] a = t.GetCustomAttributes(typeof(ModuleAttribute), false);
+                    if (a.Length == 1) _byName.Add(((ModuleAttribute)a[0]).Name, t);
+                }
+            }
+            if (!_byName.TryGetValue(name, out Type type))
+                throw new InvalidOperationException("[[module]] " + name + " is not a module this backend has (it has: " + string.Join(", ", new List<string>(_byName.Keys).ToArray()) + ")");
+            return (Module)Activator.CreateInstance(type);
+        }
+    }
+}

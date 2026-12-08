@@ -1,0 +1,83 @@
+schema = 1
+
+# Hardspace: Shipbreaker (Unity 2020.3, HDRP, Cinemachine). The gameplay code is in
+# BBI.Unity.Game.dll; the fleet mod (ShipbreakerHeadTracking, GameState/GameStateDetector.cs)
+# read the same GameSession state.
+[game]
+name = "Hardspace: Shipbreaker"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1161580, read 2026-12-03)"
+exe = "Shipbreaker.exe"
+engine = "unity"
+steam = 1161580
+# Single player. No EasyAntiCheat or BattlEye. The game ships CodeStage's Anti-Cheat Toolkit
+# but starts only its ObscuredCheatingDetector (LynxAntiCheatService.SetUp), which watches the
+# game's own obscured values and only stops leaderboard stats; EOS is used for accounts and
+# achievements, never its AntiCheatClient.
+anticheat = []
+culling = "backend: managed/UniversalHeadTracking.Unity/Runtime/CameraRig.cs: on HDRP the transform pose goes on in CameraRig.PoseForRender at Canvas.willRenderCanvases, after LateUpdate and Cinemachine and before HDRP culls the camera inside its render"
+
+# Gameplay is the only state with the player in a shift: the main menu (None), the HAB, pause,
+# loading, NIS cutscenes, death (GameOver) and the end of a shift all hold the view.
+[[gate]]
+kind = "unless_equals"
+path = "BBI.Unity.Game.GameSession.CurrentGameState"
+value = "Gameplay"
+reason = "not in a shift"
+
+# The tool wheel leaves the state at Gameplay.
+[[gate]]
+kind = "while_true"
+path = "BBI.Unity.Game.EquipmentController.ToolMenuOpen"
+reason = "tool wheel open"
+unreadable = "pass"
+
+[camera]
+path = "LynxCameraController.MainCamera"
+
+# Zero g: the player rolls the body (Q/E), so there is no world up.
+[position]
+basis = "view"
+
+[view]
+yaw_mode = "camera"
+
+# The grapple crosshair and the cutter's reticle. GrappleCrosshairController.UpdateCrosshair sets
+# the icon's and the "denied" mark's world position itself every frame, lerped from where they
+# are towards the screen centre or the hook point it has locked onto. They sit directly under
+# the controller (HUD Canvas - Other/Grapple Crosshair Controller/Reticule-Centre and
+# Reticule-Denied, read in game), so they ride on it with the grips, centre dot and thrust marks.
+# Listing them as placed puts the controller back after each frame, so the game's lerp starts
+# from where it left them, not from our offset (left on, it built into an overshoot during a
+# head turn that settled over about a second). CuttingUIController lays out the cut lines,
+# edge detection points and centre icon from LynxCameraController.ScreenCenter each frame
+# (CutLineUIObject.SetCutData, CutEdgeDetectionUIObject.SetPointData, CuttingController's edge
+# points), all under itself, so they ride on it the same way. "Center Dot" is an image beside
+# them on HUD Canvas - Other that stayed at the screen centre through head turns with the
+# grapple, the cutter and the scanner; no CentreDotUIController is alive in a shift
+# (FindObjectsOfType found none), so that path never moved it.
+[reticle]
+elements = [
+    "find(GrappleCrosshairController)",
+    "find(CuttingUIController)",
+    "find(GrappleCrosshairController).transform.parent.Find(\"Center Dot\")",
+]
+placed = [
+    "find(GrappleCrosshairController).CrosshairIcon",
+    "find(GrappleCrosshairController).ReticuleDeniedImage",
+]
+
+# The helmet spotlight (5 or L) turns with the head.
+[[follow]]
+component = "find(BBI.Unity.Game.HelmetController).CurrentHelment.Spotlight"
+
+# Left Ctrl brakes and Left Shift thrusts down, so the chords use Shift+Alt.
+[hotkeys]
+toggle = "End, Shift+Alt+Y"
+cycle_tracking_mode = "PageUp, Shift+Alt+G"
+yaw_mode = "PageDown, Shift+Alt+H"
+
+# LynxCameraController.Update toggles m_ZoomedGameCamera, a narrower Cinemachine camera, on the Zoom
+# action (LynxCameraController.IsZoomed). No weapon: the one gun is the grapple (GunController modes
+# Grapple and Magnet).
+[absent]
+ads = "a salvage game with cutting and grappling tools and no weapon or sights; the Zoom key switches to a narrower camera, which zoom compensation handles"

@@ -1,0 +1,6 @@
+name = "evolution"
+label = "Evolution engine backend"
+about = "Digital Extremes' Evolution engine: the head pose on the view the camera builds for the renderer, the camera the game plays with left clean (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Evolution.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true

@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <optional>
+
+#include "discovery.h"
+#include "pose_applier.h"
+#include "profile.h"
+
+// The head pose goes into the CViewSetup's origin and angles for the span of
+// the BuildRenderView call that builds the frame's main view, and comes
+// straight back out. Everything the frame draws and culls is built from that
+// view; aim, projectiles and traces read the setup outside that span and stay
+// on the clean view. The crosshair's transform block is then moved onto where
+// the clean aim lands in the posed picture. After titanfall-2-headtracking
+// src/view_angles_hook.cpp and src/crosshair_hook.cpp.
+namespace uht::respawn::view {
+
+using GetLevelNameFn = const char*(__fastcall*)(void*);
+using IsPausedFn = bool(__fastcall*)(void*);
+
+struct Setup {
+    RenderFound render;
+    std::optional<CrosshairFound> crosshair;
+    std::optional<std::uint32_t> aimingField;  // C_Player: non-zero while the sights are up
+    std::optional<AimTraceFound> aimTrace;
+    std::optional<WorldToScreenFound> worldToScreen;
+    void* engineClient = nullptr;
+    GetLevelNameFn getLevelName = nullptr;
+    IsPausedFn isPaused = nullptr;
+};
+
+// Detours BuildRenderView, the crosshair submitter and filler, and
+// WorldToScreen, each when it was found. Throws when a detour cannot be made.
+void Install(const Setup& setup, const profile::Profile& profile, uht::view::Session& session);
+
+}  // namespace uht::respawn::view

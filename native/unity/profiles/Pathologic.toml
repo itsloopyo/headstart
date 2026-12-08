@@ -1,0 +1,99 @@
+schema = 1
+
+[game]
+name = "Pathologic 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 505230, read 2026-12-03)"
+exe = "Pathologic.exe"
+engine = "unity"
+steam = 505230
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera; the owner's log of 2026-11-07 22:41 lists no game onPreCull callback ahead of it (Host.OrderPreCull)"
+
+# The gates run in order and stop at the first that holds, so the ones below that read
+# UIService.Active (which throws until the service initialises) come after IsInitialize.
+# InstanceByRequest<T>.Instance and CursorService.Instance create their object on first
+# read, so nothing here is read before GameCamera is live.
+[[gate]]
+kind = "while_false"
+path = "GameCamera.Instance.Camera.isActiveAndEnabled"
+reason = "no world loaded"
+
+[[gate]]
+kind = "while_false"
+path = "Engine.Common.Services.ServiceLocator.GetService(typeof(Engine.Source.Services.CameraServices.CameraService)).initialise"
+reason = "camera service not initialised"
+
+# The player drives the camera only in FirstPerson_Controlling and FirstPerson_Controlling2,
+# the pair the game's own PlayerUtility.IsPlayerCanControlling tests.
+[[gate]]
+kind = "unless_equals"
+path = "Engine.Common.Services.ServiceLocator.GetService(typeof(Engine.Source.Services.CameraServices.CameraService)).kind"
+value = ["FirstPerson_Controlling", "FirstPerson_Controlling2"]
+reason = "a screen, cutscene, dialogue or ragdoll has the camera"
+
+[[gate]]
+kind = "while_true"
+path = "Engine.Source.Commons.InstanceByRequest<Engine.Source.Commons.EngineApplication>.Instance.IsPaused"
+reason = "game paused"
+
+[[gate]]
+kind = "while_true"
+path = "InputServices.CursorService.Instance.Visible"
+reason = "a screen owns the cursor"
+
+[[gate]]
+kind = "while_true"
+path = "InputServices.CursorService.Instance.Free"
+reason = "a screen owns the cursor"
+
+[[gate]]
+kind = "while_false"
+path = "Engine.Common.Services.ServiceLocator.GetService(typeof(Engine.Impl.Services.UIService)).IsInitialize"
+reason = "UI not initialised"
+
+[[gate]]
+kind = "while_true"
+path = "Engine.Common.Services.ServiceLocator.GetService(typeof(Engine.Impl.Services.UIService)).IsTransition"
+reason = "UI changing windows"
+
+# Only an IHudWindow has InteractableInterface, so any other active window reads as missing
+# and holds the pose off.
+[[gate]]
+kind = "while_false"
+path = "Engine.Common.Services.ServiceLocator.GetService(typeof(Engine.Impl.Services.UIService)).Active.InteractableInterface"
+reason = "HUD not up"
+
+# GameCamera.Instance.CameraTransform is the rig the game aims along; the Sky and
+# Fog Portals cameras hang under it and must turn with the main one.
+[camera]
+path = "GameCamera.Instance.Camera"
+mirror = ["GameCamera.Instance.CameraTransform.GetComponentsInChildren(typeof(UnityEngine.Camera))"]
+
+[apply]
+mode = "view_matrix"
+
+[position]
+basis = "view"
+
+# NPC hit boxes are triggers on "Npc Hit Colliders": RaycastAbilityProjectile casts with
+# triggers on and keeps only the trigger hits on that layer, so the mark lands on the man
+# rather than the wall behind him.
+[aim]
+trigger_layers = ["Npc Hit Colliders"]
+layers = ["Default", "Doors", "Buildings", "Indoor_Transparant_Object", "Dynamic", "Target", "Indoor", "Indoor Isolated", "Dynamic_Sunless", "Ragdoll", "Key Building", "Unimportant Object", "Pond", "Terrain"]
+min_distance_m = 0
+max_distance_m = 500
+
+[reticle]
+elements = ["Engine.Common.Services.ServiceLocator.GetService(typeof(Engine.Impl.Services.UIService)).Active.InteractableInterface"]
+dot = true
+
+[collision]
+layers = ["Default", "Doors", "Buildings", "Indoor", "Indoor Isolated", "Key Building", "Terrain", "InvisibleWall"]
+
+# PlayerWeaponServiceNew.currentWeaponController is the equipped weapon's controller. The revolver,
+# rifle and shotgun controllers set isAiming from their aim listener and clear it on reload and on
+# shutdown (PlayerRevolverWeaponController, PlayerRifleWeaponController,
+# PlayerShotgunWeaponController); the hands, knife, scalpel, lockpick and flashlight controllers
+# have no isAiming, and read as not aiming.
+[ads]
+aiming = "find(Engine.Behaviours.Engines.Services.PlayerWeaponServiceNew).currentWeaponController.isAiming"

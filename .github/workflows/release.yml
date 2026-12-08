@@ -1,0 +1,307 @@
+# Builds a pushed version tag for Windows and for Linux and publishes both as one
+# GitHub release: the Windows installer, and Linux's .deb and .tar.gz. Nothing is
+# published unless both build. `pixi run release` (scripts/release.ps1) pushes the
+# tag. The builds are the same `pixi run package` the push build and a developer run.
+#
+# Every exe and DLL in the Windows installer, and the installer, are code signed with
+# SSL.com's eSigner, and the run stops before building when the ESIGNER_*
+# secrets are missing.
+#
+# Installed copies learn of a release from the signed catalog
+# (itsloopyo/cameraunlock-catalog, docs/updates.md). Once the release is out
+# the last step starts the catalog's Pin workflow and waits for the served
+# catalog to name this version. That needs CAMERAUNLOCK_CATALOG_TOKEN, a
+# fine-grained token with Actions: write and Contents: read on the catalog
+# repo only, and the run stops before building when it is missing. The
+# catalog names Headstart's release only while its packages.toml has the
+# [app] table.
+
+name: Release
+run-name: "Release ${{ github.ref_name }}"
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+env:
+  GH_TELEMETRY: "false"
+
+permissions:
+  contents: read
+
+# A release is never cancelled: one stopped after its publish step is out on
+# GitHub and half done.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Linux
+    uses: ./.github/workflows/linux.yml
+    with:
+      release: true
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 180
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      product: ${{ steps.version.outputs.product }}
+
+    steps:
+      - name: Require the signing secrets and the catalog token
+        shell: pwsh
+        env:
+          HAVE_SIGNING_SECRETS: ${{ secrets.ESIGNER_USERNAME != '' && secrets.ESIGNER_PASSWORD != '' && secrets.ESIGNER_CREDENTIAL_ID != '' && secrets.ESIGNER_TOTP_SECRET != '' }}
+          HAVE_CATALOG_TOKEN: ${{ secrets.CAMERAUNLOCK_CATALOG_TOKEN != '' }}
+        run: |
+          if ($env:HAVE_SIGNING_SECRETS -ne 'true') {
+            Write-Host "::error::ESIGNER_USERNAME, ESIGNER_PASSWORD, ESIGNER_CREDENTIAL_ID and ESIGNER_TOTP_SECRET must all be set: a release is never published unsigned"
+            exit 1
+          }
+          if ($env:HAVE_CATALOG_TOKEN -ne 'true') {
+            Write-Host "::error::CAMERAUNLOCK_CATALOG_TOKEN is not set, so the catalog could not be asked to name this release and no installed Headstart would update to it. Set it (a fine-grained token with Actions: write and Contents: read on itsloopyo/cameraunlock-catalog only) with 'gh secret set CAMERAUNLOCK_CATALOG_TOKEN --repo ${{ github.repository }}' and re-run."
+            exit 1
+          }
+
+      # The Windows image turns every line ending into CRLF on checkout, and headshot-runtime's
+      # tests compare its files' text with LF.
+      - name: Keep line endings as they are in git
+        run: git config --global core.autocrlf input
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      # The last step needs it, and by then the release is out.
+      - name: Require a cameraunlock-core that can ask the catalog
+        shell: pwsh
+        run: |
+          Import-Module ./cameraunlock-core/powershell/HeadstartCatalog.psm1 -Force
+          if (-not (Get-Command Sync-HeadstartAppPin -ErrorAction SilentlyContinue)) {
+            Write-Host "::error::The pinned cameraunlock-core has no Sync-HeadstartAppPin, which has the catalog name a Headstart release. Run 'pixi run update-submodule', commit, and tag again."
+            exit 1
+          }
+
+      - name: Check the tag against the version in the tree
+        id: version
+        shell: pwsh
+        env:
+          # A tag name is text someone else chose: it reaches the script as
+          # data, never pasted into it.
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if ($env:REF_NAME -notmatch '^v(\d+\.\d+\.\d+)$') {
+            Write-Host "::error::Tag '$($env:REF_NAME)' is not vX.Y.Z"
+            exit 1
+          }
+          $version = $matches[1]
+          $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ($config.version -ne $version) {
+            Write-Host "::error::Tag is v$version but src-tauri/tauri.conf.json has $($config.version)"
+            exit 1
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "product=$($config.productName)" >> $env:GITHUB_OUTPUT
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.17.0
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.84.2
+
+      # release.ps1 runs the same check before it tags; this one holds for a tag pushed any other way.
+      - name: Require a published headshot-runtime release in the pin
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pixi run headshot-runtime-released
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::The pinned headshot-runtime commit is not a published release. Release headshot-runtime, run 'pixi run bump-headshot-runtime', and tag again."
+            exit 1
+          }
+
+      # headshot-runtime's tool builds ONNX Runtime from source, an hour or more, unless the
+      # finished files are in its per-user folder, which main's push build saves. The key changes
+      # when the tool does, which is where the version and commit it builds are written.
+      - name: Restore the ONNX Runtime build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\AppData\Local\headshot\*\out
+          key: onnxruntime-windows-${{ hashFiles('headshot-runtime/tools/build_onnxruntime.py') }}
+
+      - name: Build, test and package
+        shell: pwsh
+        run: |
+          pixi run package
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::pixi run package failed"
+            exit 1
+          }
+
+      - name: Fetch CodeSignTool
+        shell: pwsh
+        run: |
+          pixi run fetch-codesigntool
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::pixi run fetch-codesigntool failed"
+            exit 1
+          }
+
+      # The only step that holds the signing credentials. `tauri bundle` packs
+      # what the step above built: it runs no install, no web build, no cargo
+      # and no test, so none of those has the credentials in its environment.
+      - name: Sign and make the installer
+        shell: pwsh
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: |
+          pixi run bundle-signed
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::pixi run bundle-signed failed"
+            exit 1
+          }
+
+      - name: Find the installer
+        id: installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $installer = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe -ErrorAction SilentlyContinue)
+          if ($installer.Count -ne 1) {
+            Write-Host "::error::Expected one target/release/bundle/nsis/*-setup.exe, found $($installer.Count)"
+            exit 1
+          }
+          if ($installer[0].Name -notlike "*_$($env:VERSION)_*") {
+            Write-Host "::error::$($installer[0].Name) is not version $($env:VERSION)"
+            exit 1
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer[0].FullName
+          if ($signature.Status -ne 'Valid') {
+            Write-Host "::error::$($installer[0].Name) is not signed: $($signature.Status) $($signature.StatusMessage)"
+            exit 1
+          }
+          "path=$($installer[0].FullName)" >> $env:GITHUB_OUTPUT
+          Write-Host "Installer: $($installer[0].Name)"
+
+      - name: Keep the installer for the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: ${{ steps.installer.outputs.path }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish
+    needs: [windows, linux]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The release notes are written from the commits since the last tag.
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Fetch the Windows installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+          path: release-files
+
+      - name: Fetch the Linux packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+          path: release-files
+
+      - name: Check that every file of the release is there
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.windows.outputs.version }}
+        run: |
+          $found = @(Get-ChildItem release-files -Recurse -File)
+          $found | ForEach-Object { Write-Host "$($_.Name) ($([math]::Round($_.Length / 1MB, 1)) MB)" }
+          foreach ($like in "*_$($env:VERSION)_*-setup.exe", "*_$($env:VERSION)_amd64.deb", "*_$($env:VERSION)_amd64.tar.gz") {
+            $matching = @($found | Where-Object Name -like $like)
+            if ($matching.Count -ne 1) {
+              Write-Host "::error::Expected one $like, found $($matching.Count)"
+              exit 1
+            }
+          }
+          if ($found.Count -ne 3) {
+            Write-Host "::error::Expected three files, found $($found.Count)"
+            exit 1
+          }
+
+      - name: Generate release notes
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.windows.outputs.version }}
+          PRODUCT: ${{ needs.windows.outputs.product }}
+        run: |
+          & cameraunlock-core/scripts/generate-release-notes.ps1 `
+            -Version $env:VERSION `
+            -ArtifactPaths src, src-tauri, crates, native, managed, cameraunlock-core, headshot-runtime `
+            -ProjectName $env:PRODUCT
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+          PRODUCT: ${{ needs.windows.outputs.product }}
+        run: |
+          $files = @(Get-ChildItem release-files -Recurse -File | ForEach-Object FullName)
+          gh release create $env:REF_NAME `
+            --title "$($env:PRODUCT) $($env:REF_NAME)" `
+            --notes-file release-notes.txt `
+            @files
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::Failed to create the GitHub release"
+            exit 1
+          }
+
+      # The release is out by now. A failure here leaves only the catalog
+      # behind, and its message says how to pin again without a new release.
+      - name: Have the catalog name this release
+        shell: pwsh
+        env:
+          CAMERAUNLOCK_CATALOG_TOKEN: ${{ secrets.CAMERAUNLOCK_CATALOG_TOKEN }}
+          VERSION: ${{ needs.windows.outputs.version }}
+        run: |
+          Import-Module ./cameraunlock-core/powershell/HeadstartCatalog.psm1 -Force
+          try {
+            Sync-HeadstartAppPin -Version $env:VERSION -Token $env:CAMERAUNLOCK_CATALOG_TOKEN
+          } catch {
+            Write-Host "::error::$($_.Exception.Message)"
+            exit 1
+          }

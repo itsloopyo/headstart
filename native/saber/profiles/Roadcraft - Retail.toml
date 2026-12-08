@@ -1,0 +1,27 @@
+schema = 1
+
+# Every name below is from roadcraft-headtracking (a07a0ba).
+# The camera and the loading screen are found by discovery;
+# this file holds only what the executable cannot say.
+[game]
+name = "RoadCraft"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 2104890, read 2026-12-03)"
+exe = "Roadcraft - Retail.exe"
+engine = "saber"
+steam = 2104890
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "none: a construction vehicle sim; nothing is aimed"
+culling = "backend: native/saber/src/gs/hook.cpp: SetTransformDetour composes the pose into Camera::SetTransform's arguments, and SetTransform tail-calls Camera::Update, which builds the view, frustum planes and corners from them"
+weapon = "none: a construction vehicle sim; nothing is held"
+
+# The Wwise state group the UI sets on every menu change. It reads menu_off only
+# in gameplay: pause and photo mode set menu_on, the map menu_eagle_mod_on, and
+# the title, main menu and hub their own states (roadcraft-headtracking
+# src/game_state.h:18-19 and that mod's notes).
+[menu_sound]
+group = "ui_menu_toggle"
+closed = "menu_off"
+
+# Played from the vehicle; the game has no weapon ([game] crosshair above).
+[absent]
+ads = "a construction vehicle sim; nothing is aimed"

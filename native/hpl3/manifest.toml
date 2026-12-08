@@ -1,0 +1,9 @@
+name = "hpl3"
+label = "HPL3 backend"
+about = "script registration discovery, the head pose on the camera for the viewport's draw, crosshair onto the aim, per-game profiles"
+dll = "UniversalHeadTracking.Hpl3.dll"
+
+# The engine's base script types, which every HPL3 game this backend reads ships.
+[[game]]
+label = "HPL3"
+files = ["script/base/Base_Types.hps"]

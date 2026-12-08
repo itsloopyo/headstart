@@ -1,0 +1,182 @@
+schema = 1
+
+[game]
+name = "Shadows of Doubt"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 986130, read 2026-12-03)"
+exe = "Shadows of Doubt.exe"
+engine = "unity-il2cpp"
+steam = 986130
+gog = 1755185542
+culling = "backend: native/unity-il2cpp/src/backend.cpp: Backend::Tick, hooked on Canvas.SendWillRenderCanvases, puts the pose on the camera's transform once the game's frame is done and before HDRP culls inside its render; it comes off at endContextRendering"
+
+# Gates from shadows-of-doubt-headtracking src/ShadowsOfDoubtHeadTracking/State/GameplayStateDetector.cs.
+# Each game class is reached through its static Instance; a flag that cannot be read
+# passes where the mod's fallback lets play through, and holds where it does not.
+[gates]
+cursor = false
+
+[[gate]]
+kind = "while_true"
+path = "MainMenuController.Instance.mainMenuActive"
+reason = "main menu"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_false"
+path = "SessionData.Instance.startedGame"
+reason = "no game started"
+
+[[gate]]
+kind = "while_true"
+path = "CityConstructor.Instance.loadingOperationActive"
+reason = "city loading"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "CityConstructor.Instance.preSimActive"
+reason = "city pre-simulation"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_false"
+path = "SessionData.Instance.play"
+reason = "game paused"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "InterfaceController.Instance.desktopMode"
+reason = "desktop mode"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "InterfaceController.Instance.playerTextInputActive"
+reason = "typing"
+unreadable = "pass"
+
+# Marked conversation, by the flag's name: InteractionController's dialog mode.
+[[gate]]
+kind = "while_true"
+path = "InteractionController.Instance.dialogMode"
+reason = "dialog"
+unreadable = "pass"
+cutscene = true
+conversation = true
+
+[[gate]]
+kind = "while_true"
+path = "InteractionController.Instance.readingMode"
+reason = "reading"
+unreadable = "pass"
+
+# Marked cutscene: CutSceneController's own flag. Whether the forced look-at or the
+# player transition gates below also hold in a cutscene has not been seen.
+[[gate]]
+kind = "while_true"
+path = "CutSceneController.Instance.cutSceneActive"
+reason = "cutscene"
+unreadable = "pass"
+cutscene = true
+
+[[gate]]
+kind = "unless_equals"
+path = "UnityEngine.Cursor.lockState"
+value = "Locked"
+reason = "pointer not captured"
+
+[[gate]]
+kind = "while_true"
+path = "Player.Instance.transitionActive"
+reason = "player transition"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "Player.Instance.forceLookAtActive"
+reason = "view forced onto a target"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "Player.Instance.playerKOInProgress"
+reason = "knocked out"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "Player.Instance.spendingTimeMode"
+reason = "spending time"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "Player.Instance.autoTravelActive"
+reason = "auto travel"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_false"
+path = "Player.Instance"
+reason = "no player yet"
+
+# The crosshair is the child named Crosshairs under InterfaceControls.reticleContainer
+# (Camera/CrosshairOffsetManager.cs).
+# InterfaceControls.interactionRect holds the corner brackets round what the aim rests on, and
+# moves with the crosshair. Read off the compiled code (build
+# 26483926): InteractionController.Update calls InteractableController.GetScreenBox, which
+# projects the 8 corners of the collider's world bounds with Camera.WorldToScreenPoint and keeps
+# their screen min and max; Update puts interactionRect at the middle of that box and sizes it
+# to 0.9 of it, held between interactionCursorMin and interactionCursorMax. Run clean, that is
+# the box the game draws round its own crosshair, and it rides the crosshair onto the aim.
+# Run with the drawn view ([[scope]] tracked), it gets the head pose of the frame before, as
+# Update comes before the backend works the pose out (read off backend.cpp, not measured in
+# this game). The corners of a door or window up close sit far off the view axis, where a turn
+# moves them several times as far as the middle of the view, and GetScreenBox does not check
+# that a corner is in front of the camera. The owner saw the brackets fly off
+# a door or window up close as the head moved, less so further away, and not on a light
+# switch (2026-12-04).
+[reticle]
+elements = [
+    "InterfaceControls.Instance.reticleContainer.Find(\"Crosshairs\")",
+    "InterfaceControls.Instance.interactionRect",
+]
+
+# The game places its world-anchored HUD with Camera.WorldToScreenPoint during its own
+# Update and LateUpdate, while the camera still holds the clean view; the pose goes on only
+# for the render. These methods run with the drawn view on the camera, so each marker and
+# label lands on its world point instead of following the head. They call the icall, read
+# off the compiled code (a call to the wrapper or a load of the icall's name); the first
+# was also seen calling it in game (build 24616330):
+# - UIPointerController.Update: the objective pointers.
+# - SpeechBubbleController.Update: speech over citizens.
+# - ReactionIndicatorController.Update: the reaction icons over citizens.
+# - AttackBarController.Update: an attacker's attack and block bar.
+# - PrintOverlay.LateUpdate: the letters on fingerprints.
+# The fleet mod kept the drawn view on the camera for the whole frame and gave the clean one
+# only to InteractionController.InteractionRaycastCheck, which picks what the aim rests on
+# (shadows-of-doubt-headtracking src/ShadowsOfDoubtHeadTracking/Camera/CameraViewWriter.cs,
+# InteractionRaycastPatch.cs); that one stays clean here. The other callers,
+# ComputerController.UpdateCursor (an in-world computer's cursor) and SceneCapture.CaptureScene
+# (photos), are left on the clean view: neither was checked in game. So is
+# InteractableController.GetScreenBox, whose brackets move with the crosshair ([reticle]).
+[[scope]]
+method = "UIPointerController.Update"
+view = "tracked"
+
+[[scope]]
+method = "SpeechBubbleController.Update"
+view = "tracked"
+
+[[scope]]
+method = "ReactionIndicatorController.Update"
+view = "tracked"
+
+[[scope]]
+method = "AttackBarController.Update"
+view = "tracked"
+
+[[scope]]
+method = "PrintOverlay.LateUpdate"
+view = "tracked"

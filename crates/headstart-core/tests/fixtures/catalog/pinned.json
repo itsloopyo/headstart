@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "sequence": 5,
+  "packages": [
+    {
+      "id": "zomboid",
+      "repo": "itsloopyo/zomboid",
+      "name": "Zomboid Head Tracking",
+      "game": {
+        "name": "Project Zomboid",
+        "exe": "ProjectZomboid64.exe",
+        "steam": 108600
+      },
+      "kind": "java-agent",
+      "channels": {
+        "stable": {
+          "version": "1.0.0",
+          "manifest": {
+            "url": "https://github.com/itsloopyo/zomboid/releases/download/v1.0.0/cameraunlock-package.toml",
+            "sha256": "8535801d853009c2ec56ddba7aba4925fa747ddf6b945c1b4f45fe7dd3840879",
+            "size": 535
+          }
+        },
+        "dev": {
+          "version": "0.0.0-dev",
+          "manifest": {
+            "url": "https://github.com/itsloopyo/zomboid/releases/download/dev/cameraunlock-package.toml",
+            "sha256": "592823cf9772bbd7971874685c3b3b1308b8dffefa66e87b5c8a615af5da79d6",
+            "size": 489
+          }
+        }
+      }
+    }
+  ],
+  "app": {
+    "version": "0.1.1",
+    "installer": {
+      "url": "https://github.com/itsloopyo/headstart/releases/download/v0.1.1/Headstart_0.1.1_x64-setup.exe",
+      "sha256": "9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c",
+      "size": 9
+    }
+  },
+  "app_linux": {
+    "version": "0.1.1",
+    "deb": {
+      "url": "https://github.com/itsloopyo/headstart/releases/download/v0.1.1/Headstart_0.1.1_amd64.deb",
+      "sha256": "9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c",
+      "size": 9
+    },
+    "tar": {
+      "url": "https://github.com/itsloopyo/headstart/releases/download/v0.1.1/Headstart_0.1.1_amd64.tar.gz",
+      "sha256": "9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c",
+      "size": 9
+    }
+  }
+}

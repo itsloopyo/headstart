@@ -1,0 +1,251 @@
+[workspace]
+name = "universal-head-tracking"
+version = "0.0.0"
+description = "Headstart: turns on head tracking in a running game (Tauri app, Rust core, per-engine backends)"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64"]
+
+[tasks]
+sync = "git submodule update --remote cameraunlock-core"
+update-submodule = "git submodule update --remote cameraunlock-core && powershell -NoProfile -ExecutionPolicy Bypass -File cameraunlock-core/scripts/update-submodule.ps1"
+# Headstart: the Tauri window, the Rust core and headstart-cli. cargo and MSVC come from the
+# host, as in lopari; pnpm installs never run package scripts.
+deps = "pnpm install --frozen-lockfile --ignore-scripts"
+# What the installer carries beside Headstart.exe, which Tauri copies in as resources, so it
+# is built before Tauri starts: every backend, headstart-cli, the webcam tracker's ONNX Runtime,
+# and the third-party licence files.
+bundle-inputs = { depends-on = ["native-build", "native-x86-build", "build-cli", "fetch-onnxruntime", "third-party-licenses", "prune-resources"] }
+# Tauri copies resource folders into target/ but never removes a file the source dropped.
+prune-resources = "node scripts/prune-stale-resources.mjs"
+# The window with hot reload. A debug build, so it carries the pre-release games
+# (scripts/prerelease.mjs).
+# `pixi run dev release` runs the release build the same way: optimized, the released games only.
+dev = { args = [{ arg = "mode", default = "debug" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:dev --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:dev --release{% else %}echo 'dev: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
+# `pixi run build` is the release build, target/release/headstart.exe, without the tests `package`
+# runs first. `pixi run build debug` is a debug build, target/debug/headstart.exe (its installer
+# under target/debug/bundle/nsis): it carries the pre-release games from the private
+# headstart-prerelease repository beside the main checkout (scripts/prerelease.mjs) and lists
+# them (PRERELEASE_SHOWN in src-tauri/src/lib.rs). The backends are the Release ones either way.
+build = { args = [{ arg = "mode", default = "release" }], depends-on = ["headshot-runtime", { task = "app-build", args = ["{{ mode }}"] }] }
+# The same build with the headshot-runtime submodule left as it is, for release.ps1, which has
+# checked it already.
+app-build = { args = [{ arg = "mode", default = "release" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:build --debug --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:build{% else %}echo 'build: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
+package = { cmd = "pnpm tauri:build", depends-on = ["deps", "test"] }
+build-web = { cmd = "pnpm build", depends-on = ["deps"] }
+test-web = { cmd = "pnpm test", depends-on = ["deps"] }
+
+build-cli = "cargo build --release -p headstart-cli"
+# Before a local build: the headshot-runtime submodule moves to the commit the repo pins (the
+# staged one, if `git add headshot-runtime` staged another). A submodule with changes of its own
+# is left alone and built as it is. Not in package: CI checks out the pinned commit itself.
+headshot-runtime = "node scripts/headshot-runtime.mjs pin"
+# The only way the pin moves to a new headshot-runtime: to its latest published release, with the
+# whole suite run on it, committed alone. It refuses when that release does not contain the pinned commit.
+bump-headshot-runtime = "node scripts/headshot-runtime.mjs bump"
+# For release.ps1: fails unless the pinned commit is a published headshot-runtime release.
+headshot-runtime-released = "node scripts/headshot-runtime.mjs released"
+# onnxruntime.dll for the webcam tracker, into vendor/onnxruntime/win32-x64, by the tool
+# headshot-runtime gets its own with. On Windows that tool runs headshot-runtime's
+# tools/build_onnxruntime.py, which builds it from source with the C runtime linked in: an
+# hour or more, once per machine, kept in %LOCALAPPDATA%/headshot.
+# cl.exe reads _CL_: ONNX Runtime's own code and its dependencies' give these four warnings about
+# 1800 times, and GitHub puts them on the run's page in place of ours.
+fetch-onnxruntime = { cmd = "python -I headshot-runtime/tools/fetch_onnxruntime.py vendor/onnxruntime", env = { _CL_ = "/wd4244 /wd4267 /wd4875 /wd4996" } }
+# The licences of the Rust crates and npm packages that end up in the installer, written to
+# vendor/licenses for the bundle to carry, with the Rust standard library's copyright file.
+third-party-licenses = { cmd = "node scripts/third-party-licenses.mjs", depends-on = ["deps"] }
+# The app crate bundles every backend DLL and headstart-cli, so its build needs them built.
+test-rust = { cmd = "cargo test --workspace --no-fail-fast", depends-on = ["bundle-inputs"] }
+# crates/headstart-core/data/old-mods.json, what each itsloopyo *-headtracking mod puts in a game
+# folder, from the mod repos beside this one (or the folder given after `--`). Checked in, so a
+# build never needs the repos.
+old-mods-table = "node scripts/old-mods-table.mjs"
+# src/lib/gameNames.json, what Steam's store calls each game in Headstart's languages, for the game
+# search. Checked in: run it when a game is added.
+game-names = "node scripts/game-names.mjs"
+# Run headstart-cli. Pass args after `--`, e.g. `pixi run cli -- --json list`.
+cli = "cargo run -q -p headstart-cli --"
+
+# The NSIS Tauri builds the installer with, checked against its pinned SHA-256, for test-installer.
+fetch-nsis = "node scripts/fetch-nsis.mjs"
+# The NSIS installer's hooks (src-tauri/installer-hooks.nsh) on scratch folders.
+test-installer = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-installer-hooks.ps1", depends-on = ["fetch-nsis"] }
+
+test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "unity-test", "test-installer"] }
+
+# For trying a first start: moves Headstart's settings, each game's settings, the first-start
+# bubbles' marks, the downloaded box art and Defaults.ini into a dated folder it names, and turns
+# Start with Windows off. Downloaded packages, the cached catalog and logs stay. Quit Headstart first.
+reset = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/reset.ps1"
+
+# Cut a release: `pixi run release patch` (or minor, major, X.Y.Z). Runs the whole suite, sets
+# the version, writes the CHANGELOG entry, then pushes the commit and its tag, which
+# .github/workflows/release.yml builds and publishes.
+release = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1"
+
+# SSL.com's CodeSignTool for scripts/sign-windows.ps1, checked against its pinned SHA-256.
+fetch-codesigntool = "node scripts/fetch-codesigntool.mjs"
+# Makes the installer again, code signed, from what `pixi run package` built. Every exe and
+# DLL it carries that is not signed already, the uninstaller and the installer go through
+# scripts/sign-windows.ps1 (76 files on 2026-11-16), which needs the ESIGNER_* credentials in
+# the environment. `tauri bundle` runs neither the web build nor cargo, so the release
+# workflow holds the credentials for this task alone, after the tests and the build ran
+# without them.
+bundle-signed = { cmd = "pnpm tauri bundle --config src-tauri/tauri.windows-signing.conf.json", depends-on = ["fetch-codesigntool"] }
+
+# Every native backend, in one CMake tree per architecture (native/CMakeLists.txt), so
+# cameraunlock-core and native/common compile once. MSVC and CMake come from the host, Ninja,
+# ccache and the JDK from pixi. scripts/native.ps1 runs CMake in Visual Studio's developer
+# environment for the architecture, and ccache keeps every object file by a hash of its source
+# and flags, so a file that has not changed is not compiled again in the same checkout or in CI.
+# The hash takes in the checkout's path, so a new worktree compiles everything once.
+# A backend's DLL lands in native/build/<x64|x86>/<backend>/Release.
+# Some backends' tests also check installed games, named by a <BACKEND>_GAME_EXES style variable
+# that the test's source reads (e.g. CREATION_GAME_EXES, CRY_GAME_DLLS, UNITY_MONO_GAMES).
+# cmake --build regenerates the tree itself when a CMakeLists.txt changes, so setup only runs
+# when the tree is missing.
+native-setup = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 x64 configure", outputs = ["native/build/x64/CMakeCache.txt"] }
+native-build = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 x64 build", depends-on = ["native-setup"] }
+native-test = { cmd = "ctest --test-dir native/build/x64 -C Release --output-on-failure", depends-on = ["native-build"] }
+native-x86-setup = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 x86 configure", outputs = ["native/build/x86/CMakeCache.txt"] }
+native-x86-build = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 x86 build", depends-on = ["native-x86-setup"] }
+native-x86-test = { cmd = "ctest --test-dir native/build/x86 -C Release --output-on-failure", depends-on = ["native-x86-build"] }
+# How many compiles came from ccache since the counts were last zeroed.
+native-cache-stats = "ccache --show-stats"
+native-cache-zero = "ccache --zero-stats"
+# One backend and its tests, e.g. `pixi run backend saber`, or `pixi run backend-x86 source`
+# for a 32-bit one. The name is the backend's folder under native/.
+backend = { args = ["name"], cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 x64 build backend_{{ name }} && ctest --test-dir native/build/x64/{{ name }} -C Release --output-on-failure", depends-on = ["native-setup"] }
+backend-x86 = { args = ["name"], cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 x86 build backend_{{ name }} && ctest --test-dir native/build/x86/{{ name }} -C Release --output-on-failure", depends-on = ["native-x86-setup"] }
+# The managed host the Unity backend loads, tested on its own.
+unity-test = "dotnet test managed/UniversalHeadTracking.Unity.Tests --nologo"
+
+# Lab builds, one backend each in its own tree: keyboard and mouse come from the rig's command
+# file (some add a frame capture). Never ship one.
+native-build-dev = "cmake -S native/unreal -B native/unreal/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/unreal/build-dev --config Release --target UniversalHeadTracking.Unreal"
+native-idtech5-build-dev = "cmake -S native/idtech5 -B native/idtech5/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/idtech5/build-dev --config Release --target UniversalHeadTracking.IdTech5"
+native-idtech-build-dev = "cmake -S native/idtech -B native/idtech/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/idtech/build-dev --config Release --target UniversalHeadTracking.IdTech"
+native-idtech-x86-build-dev = "cmake -S native/idtech -B native/idtech/build-x86-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/idtech/build-x86-dev --config Release --target UniversalHeadTracking.IdTech"
+unity-build-dev = "cmake -S native/unity -B native/unity/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/unity/build-dev --config Release"
+unity-x86-build-dev = "cmake -S native/unity -B native/unity/build-x86-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/unity/build-x86-dev --config Release --target UniversalHeadTracking.Unity"
+unity-il2cpp-build-dev = "cmake -S native/unity-il2cpp -B native/unity-il2cpp/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/unity-il2cpp/build-dev --config Release --target UniversalHeadTracking.UnityIl2cpp"
+native-source-build-dev = "cmake -S native/source -B native/source/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/source/build-dev --config Release --target UniversalHeadTracking.Source"
+native-source-x64-build-dev = "cmake -S native/source -B native/source/build-x64-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/source/build-x64-dev --config Release --target UniversalHeadTracking.Source"
+native-lithtech-build-dev = "cmake -S native/lithtech -B native/lithtech/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/lithtech/build-dev --config Release --target UniversalHeadTracking.LithTech"
+native-asura-build-dev = "cmake -S native/asura -B native/asura/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/asura/build-dev --config Release --target UniversalHeadTracking.Asura uht_asura_tests"
+native-asura-x86-build-dev = "cmake -S native/asura -B native/asura/build-x86-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/asura/build-x86-dev --config Release --target UniversalHeadTracking.Asura uht_asura_tests"
+native-volition-build-dev = "cmake -S native/volition -B native/volition/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/volition/build-dev --config Release --target UniversalHeadTracking.Volition uht_volition_tests"
+native-volition-x86-build-dev = "cmake -S native/volition -B native/volition/build-dev.x86 -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/volition/build-dev.x86 --config Release --target UniversalHeadTracking.Volition uht_volition_tests"
+native-cry-build-dev = "cmake -S native/cry -B native/cry/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/cry/build-dev --config Release --target UniversalHeadTracking.Cry"
+native-cry-x86-build-dev = "cmake -S native/cry -B native/cry/build-x86-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/cry/build-x86-dev --config Release --target UniversalHeadTracking.Cry"
+native-hpl3-build-dev = "cmake -S native/hpl3 -B native/hpl3/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/hpl3/build-dev --config Release --target UniversalHeadTracking.Hpl3"
+saber-build-dev = "cmake -S native/saber -B native/saber/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/saber/build-dev --config Release --target UniversalHeadTracking.Saber"
+native-4a-build-dev = "cmake -S native/4a -B native/4a/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/4a/build-dev --config Release --target UniversalHeadTracking.4A"
+native-unreal2-build-dev = "cmake -S native/unreal2 -B native/unreal2/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/unreal2/build-dev --config Release --target UniversalHeadTracking.Unreal2"
+rage-build-dev = "cmake -S native/rage -B native/rage/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/rage/build-dev --config Release --target UniversalHeadTracking.Rage"
+rage-x86-build-dev = "cmake -S native/rage -B native/rage/build-x86-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/rage/build-x86-dev --config Release --target UniversalHeadTracking.Rage"
+creation-build-dev = "cmake -S native/creation -B native/creation/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/creation/build-dev --config Release --target UniversalHeadTracking.Creation"
+native-exported-build-dev = "cmake -S native/exported -B native/exported/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/exported/build-dev --config Release --target UniversalHeadTracking.Exported"
+native-exported-x86-build-dev = "cmake -S native/exported -B native/exported/build-x86-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/exported/build-x86-dev --config Release --target UniversalHeadTracking.Exported"
+gamebryo-build-dev = "cmake -S native/gamebryo -B native/gamebryo/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/gamebryo/build-dev --config Release --target UniversalHeadTracking.Gamebryo"
+renderware-build-dev = "cmake -S native/renderware -B native/renderware/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/renderware/build-dev --config Release --target UniversalHeadTracking.RenderWare"
+obscure-build-dev = "cmake -S native/obscure -B native/obscure/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/obscure/build-dev --config Release --target UniversalHeadTracking.Obscure"
+lionhead-build-dev = "cmake -S native/lionhead -B native/lionhead/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/lionhead/build-dev --config Release"
+criterion-build-dev = "cmake -S native/criterion -B native/criterion/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/criterion/build-dev --config Release"
+cathode-build-dev = "cmake -S native/cathode -B native/cathode/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/cathode/build-dev --config Release"
+cdc-build-dev = "cmake -S native/cdc -B native/cdc/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/cdc/build-dev --config Release"
+bondi-build-dev = "cmake -S native/bondi -B native/bondi/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/bondi/build-dev --config Release --target UniversalHeadTracking.Bondi"
+arx-build-dev = "cmake -S native/arx -B native/arx/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/arx/build-dev --config Release --target UniversalHeadTracking.Arx"
+maxfx-build-dev = "cmake -S native/maxfx -B native/maxfx/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/maxfx/build-dev --config Release --target UniversalHeadTracking.MaxFx"
+dark-build-dev = "cmake -S native/dark -B native/dark/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/dark/build-dev --config Release --target UniversalHeadTracking.Dark"
+evolution-build-dev = "cmake -S native/evolution -B native/evolution/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/evolution/build-dev --config Release --target UniversalHeadTracking.Evolution evolution_scan uht_evolution_tests uht_evolution_profile_tests"
+hpl-build-dev = "cmake -S native/hpl -B native/hpl/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/hpl/build-dev --config Release --target UniversalHeadTracking.Hpl hpl_scan uht_hpl_tests uht_hpl_profile_tests"
+iw-build-dev = "cmake -S native/iw -B native/iw/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/iw/build-dev --config Release"
+iw-x64-build-dev = "cmake -S native/iw -B native/iw/build-x64-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/iw/build-x64-dev --config Release"
+frostbite-build-dev = "cmake -S native/frostbite -B native/frostbite/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/frostbite/build-dev --config Release --target UniversalHeadTracking.Frostbite uht_fb_tests"
+naughtydog-build-dev = "cmake -S native/naughtydog -B native/naughtydog/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/naughtydog/build-dev --config Release --target UniversalHeadTracking.NaughtyDog"
+mtf-build-dev = "cmake -S native/mtf -B native/mtf/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/mtf/build-dev --config Release"
+mtf-x64-build-dev = "cmake -S native/mtf -B native/mtf/build-x64-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/mtf/build-x64-dev --config Release"
+native-pdb-build-dev = "cmake -S native/pdb -B native/pdb/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/pdb/build-dev --config Release --target UniversalHeadTracking.Pdb"
+native-bugbear-build-dev = "cmake -S native/bugbear -B native/bugbear/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/bugbear/build-dev --config Release --target UniversalHeadTracking.Bugbear"
+native-kunos-build-dev = "cmake -S native/kunos -B native/kunos/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/kunos/build-dev --config Release --target UniversalHeadTracking.Kunos"
+native-respawn-build-dev = "cmake -S native/respawn -B native/respawn/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/respawn/build-dev --config Release --target UniversalHeadTracking.Respawn uht_respawn_tests"
+native-nms-build-dev = "cmake -S native/nms -B native/nms/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/nms/build-dev --config Release --target UniversalHeadTracking.NMS"
+native-bedrock-build-dev = "cmake -S native/bedrock -B native/bedrock/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/bedrock/build-dev --config Release --target UniversalHeadTracking.Bedrock"
+native-re-build-dev = "cmake -S native/re -B native/re/build-dev -A x64 -DUHT_RE_DEV_INPUT=ON && cmake --build native/re/build-dev --config Release --target UniversalHeadTracking.RE"
+native-dunia-build-dev = "cmake -S native/dunia -B native/dunia/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/dunia/build-dev --config Release --target UniversalHeadTracking.Dunia"
+avalanche1-build-dev = "cmake -S native/avalanche1 -B native/avalanche1/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/avalanche1/build-dev --config Release --target UniversalHeadTracking.Avalanche1 uht_avalanche1_tests"
+avalanche2-build-dev = "cmake -S native/avalanche2 -B native/avalanche2/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/avalanche2/build-dev --config Release --target UniversalHeadTracking.Avalanche2 avalanche2_scan uht_avalanche2_tests"
+red2-build-dev = "cmake -S native/red2 -B native/red2/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/red2/build-dev --config Release --target UniversalHeadTracking.Red2 uht_red2_tests"
+odyssey-build-dev = "cmake -S native/odyssey -B native/odyssey/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/odyssey/build-dev --config Release --target UniversalHeadTracking.Odyssey uht_odyssey_tests"
+aurora-build-dev = "cmake -S native/aurora -B native/aurora/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/aurora/build-dev --config Release --target UniversalHeadTracking.Aurora uht_aurora_tests"
+titanium-build-dev = "cmake -S native/titanium -B native/titanium/build-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/titanium/build-dev --config Release --target UniversalHeadTracking.Titanium titanium_scan uht_titanium_tests"
+red3-build-dev = "cmake -S native/red3 -B native/red3/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/red3/build-dev --config Release --target UniversalHeadTracking.Red3 red3_scan uht_red3_tests"
+stormworks-build-dev = "cmake -S native/stormworks -B native/stormworks/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/stormworks/build-dev --config Release --target UniversalHeadTracking.Stormworks uht_stormworks_tests uht_stormworks_profile_tests"
+thekla-build-dev = "cmake -S native/thekla -B native/thekla/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/thekla/build-dev --config Release --target UniversalHeadTracking.Thekla thekla_scan uht_thekla_tests"
+asobo-build-dev = "cmake -S native/asobo -B native/asobo/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/asobo/build-dev --config Release --target UniversalHeadTracking.Asobo asobo_scan uht_asobo_tests"
+kex-dark-build-dev = "cmake -S native/kex-dark -B native/kex-dark/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/kex-dark/build-dev --config Release --target UniversalHeadTracking.KexDark kex_dark_scan uht_kex_dark_tests"
+dawn-build-dev = "cmake -S native/dawn -B native/dawn/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/dawn/build-dev --config Release --target UniversalHeadTracking.Dawn uht_dawn_tests"
+decima-build-dev = "cmake -S native/decima -B native/decima/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/decima/build-dev --config Release --target UniversalHeadTracking.Decima decima_scan uht_decima_tests"
+ctg-build-dev = "cmake -S native/ctg -B native/ctg/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/ctg/build-dev --config Release --target UniversalHeadTracking.Ctg ctg_scan uht_ctg_tests"
+red-build-dev = "cmake -S native/red -B native/red/build-dev -A x64 -DUHT_DEV_INPUT=ON && cmake --build native/red/build-dev --config Release --target UniversalHeadTracking.Red red_scan uht_red_tests"
+native-dunia-x86-build-dev = "cmake -S native/dunia -B native/dunia/build-x86-dev -A Win32 -DUHT_DEV_INPUT=ON && cmake --build native/dunia/build-x86-dev --config Release --target UniversalHeadTracking.Dunia"
+
+[activation.env]
+DOTNET_CLI_TELEMETRY_OPTOUT = "1"
+GH_TELEMETRY = "false"
+
+[dependencies]
+nodejs = "==25.9.0"
+# Runs headshot-runtime's tools/fetch_onnxruntime.py, and the ONNX Runtime build it starts.
+python = "==3.13.18"
+gh = "==2.105.0"
+# Builds the Java backend's host (java.lang.classfile needs 24+; Minecraft 26.x runs on 25) and gives
+# the native bootstrap jni.h and jvmti.h.
+openjdk = "==25.0.2"
+# The native backends build with Ninja and ccache (scripts/native.ps1).
+ninja = "==1.13.2"
+ccache = "==4.14.3"
+
+# On Linux, games run through Proton or Wine, so the backends are still Windows DLLs: they are
+# cross-compiled with clang-cl and lld-link against the MSVC CRT and Windows SDK that xwin fetches
+# (scripts/native.sh). cmake comes from the host on Windows; here pixi gives it too.
+[target.linux-64.dependencies]
+clang = "==23.1.5"
+clang-tools = "==23.1.5"
+lld = "==23.1.5"
+llvm-tools = "==23.1.5"
+cmake = "==4.5.1"
+# The Unity backend's managed host (managed/), which the host's .NET SDK builds on Windows.
+dotnet-sdk = "==11.0.100"
+
+# The tasks on Linux, where they differ: the backends cross-compile (scripts/native.sh, which
+# reads the MSVC CRT and SDK from $XWIN, by default ~/.local/share/xwin, put there once with
+# `pixi run fetch-xwin`), Headstart
+# loads a backend through a Windows headstart-cli.exe it runs under the game's Wine
+# (scripts/wine-helper.sh). Rust (rustup) and the libraries Tauri builds against come from the host:
+# linux-check names whatever is missing before anything builds. pnpm comes from npm (get-pnpm
+# task), as conda-forge's needs another Node, and scripts/activate-linux.sh puts it and
+# ~/.cargo/bin on PATH.
+[target.linux-64.activation]
+scripts = ["scripts/activate-linux.sh"]
+
+[target.linux-64.tasks]
+linux-check = "bash scripts/linux-check.sh"
+get-pnpm = "bash scripts/pnpm-linux.sh"
+deps = { cmd = "pnpm install --frozen-lockfile --ignore-scripts", depends-on = ["linux-check", "get-pnpm"] }
+native-setup = { cmd = "bash scripts/native.sh x64 configure", outputs = ["native/build/x64/CMakeCache.txt"], depends-on = ["linux-check"] }
+native-build = { cmd = "bash scripts/native.sh x64 build", depends-on = ["native-setup"] }
+native-x86-setup = { cmd = "bash scripts/native.sh x86 configure", outputs = ["native/build/x86/CMakeCache.txt"], depends-on = ["linux-check"] }
+native-x86-build = { cmd = "bash scripts/native.sh x86 build", depends-on = ["native-x86-setup"] }
+backend = { args = ["name"], cmd = "bash scripts/native.sh x64 build backend_{{ name }}", depends-on = ["native-setup"] }
+backend-x86 = { args = ["name"], cmd = "bash scripts/native.sh x86 build backend_{{ name }}", depends-on = ["native-x86-setup"] }
+wine-helper = { cmd = "bash scripts/wine-helper.sh", depends-on = ["linux-check"] }
+bundle-inputs = { depends-on = ["native-build", "native-x86-build", "build-cli", "wine-helper", "fetch-onnxruntime", "third-party-licenses", "prune-resources"] }
+# Accepts Microsoft's licence for the C runtime and SDK it downloads (scripts/fetch-xwin.sh).
+fetch-xwin = "bash scripts/fetch-xwin.sh"
+# The native and Unity tests run Windows code and the installer's are NSIS's: the Windows build
+# runs all three.
+test = { depends-on = ["test-rust", "test-web"] }
+# The tests, then the .deb and the .tar.gz, under target/release/bundle.
+package = { cmd = "pnpm tauri:build && bash scripts/linux-tarball.sh", depends-on = ["deps", "test"] }

@@ -1,0 +1,137 @@
+schema = 1
+
+# Minecraft: Java Edition from 26.1, which ships with Mojang's own names. The
+# behaviour follows minecraft-java-edition-headtracking (versions/mc26_2 and
+# versions/shared); every name below was read off the 26.2 and 26.3 client jars.
+
+[game]
+name = "Minecraft: Java Edition"
+local_players = "one: Minecraft's help center offers split screen on consoles only (read 2026-12-03), not in Java Edition"
+engine = "java"
+microsoft = "Microsoft.4297127D64EC6"
+culling = "backend: native/java/host/src/uht/java/Minecraft.java: the pose is set right after Camera.alignWithEntity inside Camera.update, which then builds the cull frustum from the camera rotation (prepareCullFrustum, read with javap in the 26.2 client)"
+weapon = "backend: native/java/host/src/uht/java/Minecraft.java: the first-person hand, drawn in view space through its own projection at the camera's hudFov, is turned back by the head and on by the shortest arc that scales the clean aim across the view by tan(hudFov/2)/tan(fov/2) (handBegin, handTurn)"
+
+[java]
+main = "net.minecraft.client.main.Main"
+# An obfuscated build (1.21.11 and older) starts from the same main class and
+# has no class by this name.
+probe = "net.minecraft.client.Minecraft"
+roots = { minecraft = "net.minecraft.client.Minecraft.getInstance()" }
+
+[[gate]]
+kind = "while_false"
+path = "minecraft.level"
+reason = "no world loaded"
+
+[[gate]]
+kind = "while_false"
+path = "minecraft.player"
+reason = "no player"
+
+[[gate]]
+kind = "while_true"
+path = "minecraft.isPaused()"
+reason = "the game is paused"
+
+# Inventory, chat, death screen, pause menu: any screen over the world.
+[[gate]]
+kind = "while_true"
+path = "minecraft.gui.screen()"
+reason = "a screen is open"
+
+# The game lets the mouse go when its window loses focus, as well as under a
+# screen.
+[[gate]]
+kind = "while_false"
+path = "minecraft.mouseHandler.isMouseGrabbed()"
+reason = "the game does not have the mouse"
+
+# Looking and aiming apart is a freelook advantage, so the pose stays off while
+# anyone else is in the world (fleet SessionPolicy: Java has no pvp rule the
+# client can read).
+[[gate]]
+kind = "while_above"
+path = "minecraft.level.players()"
+value = 1
+reason = "another player is in the world"
+pvp = true
+
+[collision]
+radius_cm = 15
+
+# Where the crosshair goes when the aim hits nothing (fleet FALLBACK_DISTANCE).
+[reticle]
+distance_m = 32
+
+[head]
+multiplier = 1.0
+
+[[module]]
+name = "java.minecraft"
+camera = "net.minecraft.client.Camera"
+camera_update = "update(net.minecraft.client.DeltaTracker)"
+# update() aligns the camera with the player, then builds the cull frustum from
+# it: the pose goes in between, so the world is culled against the tracked view.
+camera_aligned = "alignWithEntity(float)"
+camera_set_rotation = "setRotation(float,float)"
+camera_set_position = "setPosition(double,double,double)"
+camera_yaw = "yRot()"
+camera_pitch = "xRot()"
+camera_position = "position()"
+camera_fov = "getFov()"
+# The angle the first-person hand is drawn at: Camera.update sets it from
+# calculateHudFov (70 degrees, changed only by death and fluids) and
+# GameRenderer.renderLevel hands it to the hand's projection
+# (hudProjection.setupPerspective), read with javap in the 26.2 and 26.3 clients.
+camera_hud_fov = "hudFov"
+camera_detached = "isDetached()"
+camera_rotation = "rotation"
+camera_basis = ["forwards", "up", "left"]
+camera_basis_rest = ["FORWARDS", "UP", "LEFT"]
+vec3 = "net.minecraft.world.phys.Vec3"
+vec3_x = "x"
+vec3_y = "y"
+vec3_z = "z"
+player = "minecraft.player"
+level = "minecraft.level"
+hit_result = "minecraft.hitResult"
+game_renderer = "minecraft.gameRenderer"
+window = "minecraft.getWindow()"
+delta_tracker = "minecraft.getDeltaTracker()"
+partial_tick = "getGameTimeDeltaPartialTick(boolean)"
+gui_width = "getGuiScaledWidth()"
+gui_height = "getGuiScaledHeight()"
+project = "projectPointToScreen(net.minecraft.world.phys.Vec3)"
+eye = "getEyePosition(float)"
+view_vector = "getViewVector(float)"
+hit_location = "getLocation()"
+hit_type = "getType()"
+hit_miss = "MISS"
+clip = "clip(net.minecraft.world.level.ClipContext)"
+clip_context = "net.minecraft.world.level.ClipContext"
+clip_context_args = ["net.minecraft.world.phys.Vec3", "net.minecraft.world.phys.Vec3", "net.minecraft.world.level.ClipContext$Block", "net.minecraft.world.level.ClipContext$Fluid", "net.minecraft.world.entity.Entity"]
+clip_block = "VISUAL"
+clip_fluid = "NONE"
+hud = "net.minecraft.client.gui.Hud"
+hud_crosshair = "extractCrosshair(net.minecraft.client.gui.GuiGraphicsExtractor,net.minecraft.client.DeltaTracker)"
+graphics_pose = "pose()"
+# The first-person hand and item are submitted in view space; the host turns
+# that pose back by the head's rotation so they stay on the aim. The method is
+# found by name on whichever of the game renderer's fields declares it
+# (ItemInHandRenderer in 26.2, FirstPersonHandsAndItemsRenderer in 26.3, which
+# also takes other parameters), and the PoseStack rotation by its signature
+# (mulPose in 26.2, rotate in 26.3); both read off the client jars with javap.
+hand_submit = "submitHandsWithItems"
+pose_stack = "com.mojang.blaze3d.vertex.PoseStack"
+pose_stack_push = "pushPose()"
+pose_stack_pop = "popPose()"
+living_renderer = "net.minecraft.client.renderer.entity.LivingEntityRenderer"
+living_extract = "extractRenderState(net.minecraft.world.entity.LivingEntity,net.minecraft.client.renderer.entity.state.LivingEntityRenderState,float)"
+living_state_yaw = "yRot"
+living_state_pitch = "xRot"
+
+# The bow and crossbow are fired from the hip; drawing the bow and looking through the
+# spyglass narrow the view, which zoom compensation handles. Nothing is raised to a sight.
+[absent]
+ads = "no weapon is raised to a sight; the bow and crossbow fire from the hip, and drawing the bow or looking through the spyglass narrows the view, which zoom compensation handles"

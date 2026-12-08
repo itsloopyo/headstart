@@ -1,0 +1,162 @@
+schema = 1
+
+[game]
+name = "Jump Space"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1757300, read 2026-12-03)"
+exe = "Jump Space.exe"
+engine = "unity-il2cpp"
+steam = 1757300
+culling = "backend: native/unity-il2cpp/src/backend.cpp: Backend::Tick, hooked on Canvas.SendWillRenderCanvases, puts the pose on the camera's transform once the game's frame is done and before HDRP culls inside its render; it comes off at endContextRendering"
+
+# Gates from jump-space-headtracking src/JumpSpaceHeadTracking/State/GameplayStateDetector.cs.
+# The game captures the pointer for the whole of play and frees it for every screen,
+# the boot sequence included, so a free pointer holds the pose whether or not it shows.
+[gates]
+cursor = false
+
+[[gate]]
+kind = "unless_equals"
+path = "UnityEngine.Cursor.lockState"
+value = "Locked"
+reason = "pointer not captured (menu, terminal, chart, boot)"
+
+# Unreadable holds: a pause state that cannot be read is no sign the game is running.
+[[gate]]
+kind = "while_true"
+path = "PauseGameplayController.IsGameplayPaused"
+reason = "gameplay paused"
+
+# The handler exists only during a run.
+# Marked cutscene: the game's cinematic handler.
+[[gate]]
+kind = "while_true"
+path = "find(Keepsake.CinematicHandler).IsPlayingCinematic"
+reason = "cinematic"
+unreadable = "pass"
+cutscene = true
+
+# Keepsake.CameraManager.MainCamera renders every view; Camera.main is also carried by
+# menu and map cameras (Camera/CameraFinder.cs). HDRP takes the eye from the transform,
+# so the pose goes on there (Camera/CameraPoseWriter.cs); that is the HDRP default.
+[camera]
+path = "Keepsake.CameraManager.Get.MainCamera"
+
+# The ship's scanner (Keepsake.HyperSpace.GameplayFeatures.Player.DetectiveMode.Scanner.State_Scanner,
+# entered at the Scanner_Interaction station, with a camera of its own it moves and zooms). The
+# owner's log of 2026-12-04, from the session the owner asked for this after, has the clean view at
+# pitch -90 yaw 0 roll -90, straight down, from 20:23:43 to 20:23:54. There the world's up is the
+# line of sight, so world-space yaw turns the picture about its centre, and a nod (pitch about the
+# yawed frame's right) slides it across the screen: 15.5 up at 20:23:48.602 moved the view towards
+# +X, the picture's right, and a nod down does nothing, since world-space pitch stops at -89.9
+# (native/common/src/pose.cpp). With the yaw mode key on local (20:23:49.766) the same nod moved it
+# towards -Y, the camera's own up. State_Scanner.get_PlayerStateType returns 13, PlayerState.Scanner
+# (mov eax,0xd at RVA 0x3f35210); the path reads the player's top state, as StateMachine_Base keeps
+# its stack. Read off the compiled code (build 26159069); not yet seen in game.
+[[camera_yaw]]
+kind = "while_equals"
+path = "PlayerHandler.GetPlayerHandler.localPlayerController.StateMachine.TopmostState.PlayerStateType"
+value = "Scanner"
+reason = "the ship's scanner looks straight down"
+unreadable = "pass"
+
+[zoom]
+base = "Keepsake.CameraManager.Get.UnmodifiedFov"
+
+# The held item is drawn on FirstPersonForeground in front of the eye (Camera/AimTrace.cs).
+[aim]
+exclude_layers = ["FirstPersonForeground"]
+
+# The held item is drawn by a custom pass of its own (Keepsake.FirstPersonCamera.Execute calls
+# CustomPassUtils.RenderFromCamera) through Keepsake.FirstPersonCamera.Camera, at its own FOV:
+# Execute sets it to CurrentFieldOfView times FieldOfViewModifier, which CameraManager.LateUpdate
+# writes from its m_FirstPersonCameraFov and m_FovModifier. Through the world's turned view, a
+# head turn moves the item across the screen by its FOV and the world and the reticle by theirs,
+# so the sights drift off the reticle. Keepsake.FirstPersonCameraMotionVectors draws the item's
+# motion vectors through FirstPersonMotionVectorsCamera, at the FOV it copies from that camera.
+# SetupCameraIfNeeded parents both under CameraManager.Get.MainCamera's transform. Read off the
+# compiled code (build 26159069).
+[weapon]
+cameras = [
+    "Keepsake.FirstPersonCamera.Camera",
+    '$camera.transform.Find("FirstPersonMotionVectorsCamera")',
+]
+
+# Sights up: the local player's blackboard flag, true while the right mouse button is held
+# (Player/FireSecondary, /Mouse/rightButton, read off the game's input asset) and Keepsake.ADSAbility
+# is active, false after it is let go, read in the running game.
+[ads]
+aiming = "PlayerHandler.GetPlayerHandler.localPlayerController.BlackboardData.m_IsADS.Value"
+
+# Each role has its own crosshair object; the ones not in use are inactive, which find() skips
+# (Camera/CrosshairFinder.cs).
+[reticle]
+elements = [
+    "find(Keepsake.HyperSpace.GameplayFeatures.GUI.FirstPersonGUI.CrosshairManager.GUICrosshair_Base)",
+    "find(GUI_Crosshair)",
+    "find(Keepsake.HyperSpace.GameplayFeatures.PlayerShip.CombatStation.GUI.GUI_CombatStationCrosshair)",
+    "find(GUI_TurretCrossHair)",
+    "find(GUI_PilotCrosshair)",
+    "find(Keepsake.HyperSpace.GameplayFeatures.GUI.GUI_OverviewCrosshair)",
+]
+
+# The game places its world-anchored HUD with Camera.WorldToScreenPoint (often through its own
+# CamFrustum helpers, on Global.ActiveCam) during its update, while the camera still holds the
+# clean view; the pose goes on only for the render. These run with the drawn view on the camera,
+# so each marker lands on its world point instead of staying put while the head turns. Read off
+# the compiled code (build 26159069): the WorldToScreenPoint icall's callers, named through
+# il2cpp.usym and global-metadata.dat. Global.ActiveCam is compiled inline as CameraManager.Get's
+# +0x50, the field CameraManager.get_MainCamera returns (mov rax,[rcx+0x50]), in
+# CamFrustum.GetScreenPos and HUDIconBase.SetIconPosition alike, so a tracked scope projects
+# through the camera [camera] names, the one the head pose is drawn on. Measured in game
+# (2026-11-08): walking and turning with the mouse at head yaw 25, the camera HUDIconTracker.LateTick
+# projected through matched the drawn one to 0.01 cm and within 0.07 deg, the float precision of
+# the measure; while the head itself was turning, it was up to 0.9 deg behind the drawn one.
+# - HUDIconTracker.LateTick ticks every HUD icon (HUDIconData_Base.IconTick and its overrides):
+#   grapple points with their prompt (HUDIconData_GrapplingPoint), objectives, crewmates, loot,
+#   enemies, ship damage points, off-screen arrows; HUDIconGroup.Tick, which places the grouped
+#   icons, has no other direct caller in the compiled code. Its own screen-centre checks (which
+#   icon shows its text, PerformIsPlayerLookingAtIcon) follow the head with it; which grapple
+#   point is selected is set by GrapplingHookIconHandler below, on the clean view.
+# - VAssistLabelMover.Update and VAssistInfoLabel.LateUpdate: the V-Assist labels and the line
+#   from each label to its object.
+# - DamageTakenIndicatorGUIHandler(_Ship).Update: the arrows pointing at where a hit came from.
+# Left on the clean view, as aim and play read them: GrapplingHookIconHandler.UpdateGrapplingHookIcon
+# (picks the grapple point nearest the screen centre and reads the grapple button),
+# AutoAim_Tracker, PilotAndCombatStationAutoaimAndCritTracker, PlayerhudTargetingController
+# .SelectTarget, PickupableItem_Railgun's lock-on, PickupableSocketLine.CanPlaceItem,
+# Interactable_Base and Pinghighlight_PlayerController.
+# GUI_TurretCrossHair.Update, GUI_PilotCrosshair.Update and GUICrosshair_RocketLauncher.Tick
+# project points of their own as well; the first two are [reticle] elements. None of the three
+# was checked in game.
+[[scope]]
+method = "HUDIconTracker.LateTick"
+view = "tracked"
+
+[[scope]]
+method = "VAssistLabelMover.Update"
+view = "tracked"
+
+[[scope]]
+method = "VAssistInfoLabel.LateUpdate"
+view = "tracked"
+
+[[scope]]
+method = "DamageTakenIndicatorGUIHandler.Update"
+view = "tracked"
+
+[[scope]]
+method = "DamageTakenIndicatorGUIHandler_Ship.Update"
+view = "tracked"
+
+# No [[follow]]: this build (v0.7.16.12) gives the player no flashlight to turn on. The code keeps
+# traces of one (InputKeys.Flashlight, InputManager_Player.OnFlashLight, Keepsake.FlashlightAbility),
+# but read in the running game: the input asset ("Default") has no Flashlight action, so no key
+# reaches OnFlashLight; the player's FlashlightAbility is a ScriptableObject with no members or
+# overrides of its own, never active; and no Light hangs under MainCamera or FirstPersonCamera, and
+# the only Lights under the player are four jetpack trail spots (Spine2/JetPackThrusterEffect_01/
+# PF_JetpackTrail).
+
+# The body has no humanoid avatar, so the head bone is named: the helmet socket hangs from it
+# (jump-space-headtracking SharedHeads/SharedHeadTurns.cs turns the same bone).
+[head]
+bone = 'UnityEngine.GameObject.Find("Socket_Helmet").transform.parent'

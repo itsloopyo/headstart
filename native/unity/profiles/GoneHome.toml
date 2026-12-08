@@ -1,0 +1,49 @@
+schema = 1
+
+[game]
+name = "Gone Home"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 232430, read 2026-12-03)"
+exe = "GoneHome.exe"
+engine = "unity"
+steam = 232430
+gog = 1207665163
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera; the owner's log of 2026-11-08 00:12 lists no game onPreCull callback ahead of it (Host.OrderPreCull)"
+weapon = "none: a walking game with no weapon ([absent] ads)"
+# Checked 2026-11-13, Steam build 4845033: single player. No EasyAntiCheat, BattlEye or PunkBuster
+# files in the install; no exe or DLL in it holds an anti-cheat string (the one hit is
+# Steamworks.NET's EDenyReason enum in Assembly-CSharp-firstpass); the Steam store page shows no
+# Valve Anti-Cheat and no anti-cheat notice (features: Single-player, Steam Achievements, Full
+# controller support, Steam Trading Cards, Captions available, Steam Cloud, Commentary available,
+# Remote Play on TV, Family Sharing).
+anticheat = []
+
+[[gate]]
+kind = "while_false"
+path = "$camera.GetComponentInParent(typeof(vp_FPSCamera)).isActiveAndEnabled"
+reason = "player camera not in control"
+
+[apply]
+mode = "view_matrix"
+
+[position]
+basis = "view"
+
+[axes]
+pivot_forward_m = 0.01
+
+# The interaction ray FrobManager.GetFrobbableUnderCameraCenter casts. FrobManager sits on
+# vp_FPSCamera's object or one of its ancestors. max_distance_m is FrobManager.MaxFrobDistance's
+# initial value; the profile cannot read the field itself.
+[aim]
+mask = "$camera.GetComponentInParent(typeof(FrobManager)).FrobLayerMask"
+min_distance_m = 0
+max_distance_m = 5
+
+[reticle]
+dot = true
+hide = ["NGUI_HUD.instance.ReticuleSprite"]
+
+# Holding Zoom narrows the field of view (ZoomInputContext, TweenFOV; gone-home-headtracking).
+# The UFPS weapon classes in Assembly-CSharp come with the framework; the house holds nothing to fire.
+[absent]
+ads = "a walking game with no weapon or sights; holding Zoom narrows the view, which zoom compensation handles"

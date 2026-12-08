@@ -1,0 +1,9 @@
+name = "red"
+label = "REDengine backend"
+about = "REDengine 4 for Cyberpunk 2077: finds the game's functions through the address list it ships with each patch and reads it through its own reflection"
+dll = "UniversalHeadTracking.Red.dll"
+
+[[game]]
+label = "Cyberpunk 2077"
+exe = ["Cyberpunk2077.exe"]
+files = ["cyberpunk2077_addresses.json"]

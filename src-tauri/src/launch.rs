@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! Play: the games the stores have installed, the start of one, and the watch that turns
+//! head tracking on in it once it comes up (`play`). A game whose profile names how it starts
+//! from its own executable around its launcher is started that way; one started without its
+//! anti-cheat is looked at again for as long as it runs.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use headstart_core::catalog::{self, CatalogBackend, CatalogGame};
+use headstart_core::locale::{Arg, Msg};
+use headstart_core::manifest::Backends;
+use headstart_core::profiled::Profiled;
+use headstart_core::stores::{self, Launch};
+use headstart_core::{guard, msg, process};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
+
+use crate::enable::enable_by_hand;
+use crate::games::backends;
+use crate::{packages, play, App, PRERELEASE_SHOWN};
+
+#[tauri::command]
+pub async fn supported_games(app: AppHandle) -> Result<Vec<CatalogBackend>, String> {
+    app.state::<App>().ready()?;
+    tauri::async_runtime::spawn_blocking(move || listed(&app).map(|c| shown_catalog(c, PRERELEASE_SHOWN)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Every game a backend's profile names, and every game the catalog has a package for. A
+/// development build lists a package's dev build as a game of its own, which only the Games
+/// page and Play's start from it ever name: a running process is told by `identify_packaged`,
+/// which knows the game and never its dev build.
+pub fn listed(app: &AppHandle) -> Result<Vec<CatalogBackend>, String> {
+    let mut listed = catalog::catalog(backends(app)?);
+    if let Some(packages) = app.state::<packages::Packages>().catalog() {
+        packages::add_games(&packages, &mut listed, PRERELEASE_SHOWN);
+    }
+    Ok(listed)
+}
+
+/// The game the Games page names by "<backend>/<game name>".
+pub fn catalog_game(app: &AppHandle, key: &str) -> Result<CatalogGame, String> {
+    listed(app)?
+        .into_iter()
+        .flat_map(|b| b.games.into_iter().map(move |g| (format!("{}/{}", b.name, g.name), g)))
+        .find(|(k, _)| k == key)
+        .map(|(_, g)| g)
+        .ok_or_else(|| format!("No profile is called {key}"))
+}
+
+/// The catalog the Games page lists: a build that parks pre-release games lists none of them
+/// as supported.
+fn shown_catalog(mut catalog: Vec<CatalogBackend>, prerelease_shown: bool) -> Vec<CatalogBackend> {
+    if !prerelease_shown {
+        for b in &mut catalog {
+            b.games.retain(|g| g.prerelease.is_none());
+        }
+    }
+    catalog
+}
+
+/// How Play starts one installed game.
+pub enum Start {
+    /// Through its store, as the store's own shortcut does.
+    Store(Launch),
+    /// From its own executable around its launcher (`[game.no_anticheat]`, its anti-cheat
+    /// launcher, or `[game.direct_start]`), from the install `store` found.
+    Direct { start: stores::DirectStart, store: &'static str },
+}
+
+impl Start {
+    /// The store, or the store and what its start leaves out: its anti-cheat, or its launcher.
+    fn label(&self) -> Arg {
+        match self {
+            Start::Store(l) => l.store.label().into(),
+            Start::Direct { start, store } => match start.anticheat {
+                Some(ac) => msg!("play.without_anticheat", store = *store, anticheat = ac).into(),
+                None => msg!("play.without_launcher", store = *store).into(),
+            },
+        }
+    }
+}
+
+/// What the stores have installed, by "<backend>/<game name>".
+pub struct StoreInstalls {
+    /// How to start each game Play can start. A game whose profile names how it starts
+    /// around its launcher starts that way, and has no Play when that cannot be built.
+    pub launches: BTreeMap<String, Start>,
+    /// Every game a store lists as installed, whether or not Play can start it.
+    pub on_disk: Vec<String>,
+    /// What could not be read along the way.
+    problems: Vec<String>,
+}
+
+pub fn store_installs(app: &AppHandle) -> Result<StoreInstalls, String> {
+    let catalog = shown_catalog(listed(app)?, PRERELEASE_SHOWN);
+    let mut found = stores::scan();
+    let mut problems = std::mem::take(&mut found.problems);
+    let mut launches = BTreeMap::new();
+    let mut on_disk = Vec::new();
+    for b in &catalog {
+        for g in &b.games {
+            let key = format!("{}/{}", b.name, g.name);
+            let listed = found.find(&g.stores);
+            if matches!(listed, Ok(Some(_))) {
+                on_disk.push(key.clone());
+            }
+            match listed {
+                Ok(Some(l)) => {
+                    // The catalog never gives a game both, and gives no_anticheat only with refused_anticheat.
+                    let around = match (&g.no_anticheat, &g.direct_start) {
+                        (Some(start), _) => g.refused_anticheat.map(|ac| (start, Some(ac))),
+                        (None, Some(start)) => Some((start, None)),
+                        (None, None) => None,
+                    };
+                    match around {
+                        Some((start, anticheat)) => match stores::direct_start(&l, &g.stores, start, anticheat) {
+                            Ok(start) => {
+                                launches.insert(key, Start::Direct { start, store: l.store.label() });
+                            }
+                            // A dev build's row shares its game's store ids, so the game's own row says it.
+                            Err(_) if g.dev_build => {}
+                            Err(e) => problems.push(match anticheat {
+                                Some(ac) => format!("{}: Headstart will not start it without {ac}: {e}", g.name),
+                                None => format!("{}: Play cannot start it around its launcher: {e}", g.name),
+                            }),
+                        },
+                        None => {
+                            launches.insert(key, Start::Store(l));
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(_) if g.dev_build => {}
+                Err(e) => problems.push(format!("{}: {e}", g.name)),
+            }
+        }
+    }
+    Ok(StoreInstalls { launches, on_disk, problems })
+}
+
+#[derive(Serialize)]
+pub struct Installed {
+    /// How each game Play can start starts, by "<backend>/<game name>": the store, or the
+    /// store and the anti-cheat or launcher Play starts it without.
+    games: BTreeMap<String, Arg>,
+    /// Every game a store lists as installed, Play or not.
+    on_disk: Vec<String>,
+    problems: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn installed_games(app: AppHandle) -> Result<Installed, String> {
+    app.state::<App>().ready()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let StoreInstalls { launches, on_disk, problems } = store_installs(&app)?;
+        Ok(Installed { games: launches.into_iter().map(|(k, l)| (k, l.label())).collect(), on_disk, problems })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A game Play started from its own executable without its anti-cheat (`stores::start_direct`).
+pub struct Launched {
+    pub child: std::process::Child,
+    /// The anti-cheat launcher the start went around, as a file name.
+    pub skips: String,
+    /// Why Headstart stopped passing the tracker on to it: anti-cheat was found running
+    /// while it was loaded. Once set it is never cleared for this run of the game.
+    pub stopped: Option<Msg>,
+    /// When reads of it began to fail, while they go on failing.
+    pub unread_since: Option<Instant>,
+}
+
+impl App {
+    /// For a game Play started without its anti-cheat: `Some(Ok)` when it is still running,
+    /// was started by this process and no anti-cheat runs in or around it now, `Some(Err)`
+    /// with the reason when one of those fails, `None` when Play did not start it.
+    pub fn started_without_anticheat(&self, pid: u32) -> Option<Result<(), Msg>> {
+        let mut launched = self.launched.lock();
+        let l = launched.get_mut(&pid)?;
+        if let Some(why) = &l.stopped {
+            return Some(Err(why.clone()));
+        }
+        match l.child.try_wait() {
+            Ok(None) => {}
+            Ok(Some(_)) => return Some(Err(msg!("guard.play_closed"))),
+            Err(e) => return Some(Err(msg!("guard.play_unknown").because(e))),
+        }
+        let skips = l.skips.clone();
+        drop(launched);
+        Some(match guard::check(pid, &skips, guard::StartedBy::This(std::process::id())) {
+            None => Ok(()),
+            Some(why) => Err(why),
+        })
+    }
+}
+
+/// Starts a game from its own executable around its launcher. One started without its
+/// anti-cheat is started only once no anti-cheat is running, and its handle is kept.
+pub fn start_direct(app: &AppHandle, start: stores::DirectStart) -> Result<(), Msg> {
+    let Some(anticheat) = start.anticheat else {
+        stores::start_direct(&start).map_err(|e| e.to_string())?;
+        return Ok(());
+    };
+    let around = guard::around().map_err(|e| msg!("play.unchecked").because(e))?;
+    if let Some(why) = guard::running_anticheat(&[], &around) {
+        return Err(msg!("play.anticheat_running", why = why, anticheat = anticheat));
+    }
+    let child = stores::start_direct(&start).map_err(|e| e.to_string())?;
+    app.state::<App>().launched.lock().insert(child.id(), Launched { child, skips: start.skips, stopped: None, unread_since: None });
+    Ok(())
+}
+
+/// Starts a supported game through the store it is installed from, or for a game whose
+/// profile names how it starts around its launcher, from its own executable with Headstart
+/// as its parent, holding its handle when the start leaves its anti-cheat out. With `attach`, Headstart turns head tracking on in
+/// the game once it comes up, Auto inject on or off (`play`); a game whose profile names
+/// PunkBuster only with `accepted_warning`, the player's yes to its warning for this start.
+/// A game whose head tracking is a package is started once that package is here
+/// (`packages::bring_in`), so the answer waits for its download.
+#[tauri::command]
+pub async fn start_game(app: AppHandle, key: String, attach: bool, accepted_warning: bool) -> Result<(), Msg> {
+    app.state::<App>().ready()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let game = catalog_game(&app, &key)?;
+        let watch = play::watch_for(&game, attach, accepted_warning, PRERELEASE_SHOWN, Instant::now())?;
+        let mut launches = store_installs(&app)?.launches;
+        let launch = launches.remove(&key).ok_or_else(|| msg!("play.not_installed", game = &game.name))?;
+        if let (true, Some(id)) = (attach, &game.package) {
+            packages::bring_in(&app, id, game.dev_build)?;
+        }
+        // The wait for the game counts from its start, not from the click a download followed.
+        let watch = watch.since(Instant::now());
+        match launch {
+            Start::Store(l) => stores::launch(&l).map_err(|e| e.to_string())?,
+            Start::Direct { start, .. } => start_direct(&app, start)?,
+        }
+        let state = app.state::<App>();
+        state.plays.lock().watch(key, watch);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The games Play started that are on their way, and the starts that did not start or that
+/// Play could not turn head tracking on in.
+#[tauri::command]
+pub fn play_state(state: State<'_, App>) -> play::View {
+    state.plays.lock().view()
+}
+
+/// The player closed the line about a start Play could not turn on.
+#[tauri::command]
+pub fn play_dismiss(state: State<'_, App>, key: String) {
+    state.plays.lock().dismiss(&key);
+}
+
+/// The running system for Play's watch.
+struct PlayWorld<'a> {
+    app: &'a AppHandle,
+    backends: &'a Backends,
+    own: u32,
+}
+
+impl play::World for PlayWorld<'_> {
+    fn windowed(&self) -> Result<Vec<(u32, String)>, String> {
+        let list = process::list_windowed().map_err(|e| e.to_string())?;
+        // The list names a process by its executable's stem, the profiles by its file name. One
+        // whose path could not be read keeps the list's stand-in, which no profile names.
+        Ok(list
+            .into_iter()
+            .filter(|w| w.pid != self.own)
+            .map(|w| {
+                let file = w.exe_path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|f| f.to_string_lossy().into_owned());
+                (w.pid, file.unwrap_or(w.name))
+            })
+            .collect())
+    }
+
+    fn running(&self) -> Result<Vec<(u32, String)>, String> {
+        process::list_all().map_err(|e| e.to_string())
+    }
+
+    fn claimed(&self, pid: u32) -> Result<play::Claimed, String> {
+        let probe = process::probe(pid).map_err(|e| e.to_string())?;
+        let catalog = self.app.state::<packages::Packages>().catalog();
+        let (id, _) = self.backends.identify_packaged(&probe, &process::Live(pid), catalog.as_deref()).map_err(|e| e.to_string())?;
+        let profile = match (&id.dll, id.info.profile) {
+            (Some(_), Some(Profiled::Named { path, .. })) => Some(path),
+            _ => None,
+        };
+        Ok(play::Claimed { profile, loaded: self.backends.any_loaded(&probe.module_names) })
+    }
+
+    fn turn_on(&self, pid: u32, accepted_warning: bool, dev_build: bool) -> Result<play::TurnedOn, Msg> {
+        if dev_build {
+            packages::started_from_dev_tile(self.app, pid)?;
+        }
+        let turned = enable_by_hand(self.app, pid, false, accepted_warning);
+        // A game this did not turn on (already on with the released package, say) is not one
+        // that loads the dev build if it is loaded into again.
+        if dev_build && turned.is_err() {
+            packages::not_from_dev_tile(self.app, pid);
+        }
+        turned.map(|t| match t {
+            crate::enable::Turned::On { .. } => play::TurnedOn::On,
+            crate::enable::Turned::Waiting(why) => play::TurnedOn::Waiting(why),
+        })
+    }
+
+    fn note(&self, pid: u32, note: Msg) {
+        self.app.state::<App>().auto_done.lock().insert(pid, Some(note));
+    }
+}
+
+/// One look for the games Play started (`play::step`).
+pub fn play_step(app: &AppHandle, own: u32) {
+    let state = app.state::<App>();
+    if !state.plays.lock().waiting() {
+        return;
+    }
+    let backends = backends(app).expect("Play started a game from a profile, so the backends loaded");
+    for line in play::step(&state.plays, &PlayWorld { app, backends, own }, Instant::now()) {
+        crate::applog::line(&line);
+    }
+}
+
+/// How often a game Play started without its anti-cheat is checked again while loaded.
+pub const ANTICHEAT_RECHECK: Duration = Duration::from_secs(2);
+
+/// Looks again at each game Play started without its anti-cheat, loaded into or not. One
+/// where anti-cheat is now found running gets nothing more passed on from the tracker,
+/// is never loaded into again in this run, and says why; the backend stops tracking in it
+/// on its own too. Games that have closed are let go of.
+pub fn watch_launched(app: &AppHandle) {
+    let state = app.state::<App>();
+    let pids: Vec<u32> = {
+        let mut launched = state.launched.lock();
+        launched.retain(|_, l| matches!(l.child.try_wait(), Ok(None)));
+        launched.iter().filter(|(_, l)| l.stopped.is_none()).map(|(pid, _)| *pid).collect()
+    };
+    for pid in pids {
+        let seen = guard::check_loaded(pid);
+        let why = {
+            let mut launched = state.launched.lock();
+            let Some(l) = launched.get_mut(&pid) else { continue };
+            if let guard::Recheck::Unread(e) = &seen {
+                if l.unread_since.is_none() {
+                    crate::applog::line(&format!("anti-cheat check: process {pid} could not be read ({e}); tracking goes on unless that lasts {} s", guard::UNREAD_FOR.as_secs()));
+                }
+            }
+            let Some(why) = guard::stop_reason(seen, &mut l.unread_since, Instant::now()) else { continue };
+            why
+        };
+        let note = msg!("guard.stopped", why = why);
+        if let Some(l) = state.launched.lock().get_mut(&pid) {
+            l.stopped = Some(note.clone());
+        }
+        state.relays.lock().remove(&pid);
+        state.auto_done.lock().insert(pid, Some(note));
+        state.reconcile();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_games_page_lists_pre_release_games_only_where_they_are_shown() {
+        let game = |text: &str| catalog::parse_profile("x.toml", text).unwrap();
+        let both = vec![CatalogBackend {
+            name: "unreal".into(),
+            label: "Unreal".into(),
+            games: vec![
+                game("[game]\nname = \"A\"\nexe = \"a.exe\"\n"),
+                game("[game]\nname = \"B\"\nexe = \"b.exe\"\nprerelease = \"the gun swings\"\n"),
+            ],
+            others: Vec::new(),
+        }];
+        let names = |c: Vec<CatalogBackend>| c[0].games.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(shown_catalog(both.clone(), false)), ["A"]);
+        assert_eq!(names(shown_catalog(both, true)), ["A", "B"]);
+    }
+}

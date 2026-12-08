@@ -1,0 +1,5 @@
+name = "avalanche1"
+label = "Avalanche Engine 1 backend"
+about = "Avalanche Studios' first engine, for Just Cause (2006): finds the game's camera in its own code in the running game's memory, and poses only the view that is drawn (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Avalanche1.x86.dll"
+needs_profile = true

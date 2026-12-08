@@ -1,0 +1,175 @@
+/* SPDX-License-Identifier: LicenseRef-Headstart
+   Copyright (c) 2026 itsloopyo */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    /* Transparent so Mica shows through the title bar; the app paints its own surfaces. */
+    background: transparent;
+    color: theme("colors.ink");
+    font-family: theme("fontFamily.sans");
+    overflow-wrap: break-word;
+    text-wrap: pretty;
+    -webkit-font-smoothing: antialiased;
+    cursor: default;
+    user-select: none;
+    overscroll-behavior: none;
+  }
+
+  /* Without Mica (main.tsx) a transparent title bar would show the desktop. */
+  .no-mica body {
+    background: theme("colors.base");
+  }
+
+  input {
+    cursor: auto;
+    user-select: text;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid theme("colors.action");
+    outline-offset: 2px;
+  }
+
+  .selectable {
+    user-select: text;
+    cursor: text;
+  }
+}
+
+/* Chinese writes its quotes and ellipsis a full character wide, at code points Latin fonts have
+   too, so they are taken from the Chinese font by name before Headstart's Latin one is asked. */
+@font-face {
+  font-family: "Headstart quotes SC";
+  src: local("Microsoft YaHei UI"), local("Microsoft YaHei"), local("Noto Sans CJK SC"), local("Noto Sans SC");
+  unicode-range: U+2018-2019, U+201C-201D, U+2026;
+}
+
+@layer utilities {
+  /* Chinese, Japanese and Korean share code points that each draws its own way, so each language
+     names a font of its own. Headstart's Latin font comes first for the Latin in between. */
+  :root {
+    --font-script: "Segoe UI";
+    /* No font has this name, so the next one in the list is used. */
+    --font-quotes: "Headstart no quotes";
+  }
+  :root:lang(zh-CN) {
+    --font-quotes: "Headstart quotes SC";
+    --font-script: "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC";
+  }
+  :root:lang(zh-TW) {
+    --font-script: "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans TC";
+  }
+  :root:lang(ja) {
+    word-break: auto-phrase;
+    --font-script: "Yu Gothic UI", "Meiryo UI", "Noto Sans CJK JP", "Noto Sans JP";
+  }
+  :root:lang(ko) {
+    --font-script: "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR";
+    /* Korean breaks between words, not inside them. */
+    word-break: keep-all;
+  }
+  :root:lang(th) {
+    --font-script: "Leelawadee UI", "Noto Sans Thai";
+  }
+  /* Thai stacks vowels and tone marks above and below the letters. */
+  :root:lang(th) :is(.text-xs, .text-sm, .text-base, .text-lg, .text-xl, .text-2xl, .leading-tight, .leading-none, .leading-snug) {
+    line-height: 1.65;
+  }
+  :root:lang(th) .truncate {
+    padding-block: 0.1em;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scroll-quiet {
+    scrollbar-width: thin;
+    scrollbar-color: theme("colors.line") transparent;
+  }
+}
+
+/* The one moment of motion that is not answering a click: the live dot breathes while
+   packets arrive. */
+@keyframes breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 theme('colors.good / 55%');
+  }
+  50% {
+    box-shadow: 0 0 0 6px theme('colors.good / 0%');
+  }
+}
+
+.live-dot {
+  animation: breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes enter-panel {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.enter-panel {
+  animation: enter-panel 220ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot,
+  .enter-panel {
+    animation: none;
+  }
+}
+
+/* The range input behind Slider, drawn in the app's colours. */
+.slider {
+  appearance: none;
+  height: 1.25rem;
+  background: transparent;
+  cursor: pointer;
+}
+.slider:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: theme("colors.line");
+}
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -6px;
+  height: 16px;
+  width: 16px;
+  border-radius: 9999px;
+  background: theme("colors.action");
+  box-shadow: 0 0 0 3px theme("colors.base");
+}
+.slider:focus-visible {
+  outline: none;
+}
+.slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px theme("colors.base"), 0 0 0 5px theme("colors.action");
+}

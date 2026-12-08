@@ -1,0 +1,90 @@
+schema = 1
+
+[game]
+name = "Subnautica"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 264710, read 2026-12-03)"
+exe = "Subnautica.exe"
+engine = "unity"
+steam = 264710
+culling = "backend: managed/UniversalHeadTracking.Unity/Runtime/Scopes.cs: the drawn [[scope]] runs WaterSurfaceOnCamera.OnUpdate, which culls the water surface's patches against the frustum planes of the camera before the render, with the head pose on the camera's transform and view matrix and the lens at GameFov; Host.OnPreRender poses the camera in Camera.onPreCull before Unity culls the rest"
+
+[[gate]]
+kind = "while_false"
+path = "Player.main"
+reason = "no player"
+
+[[gate]]
+kind = "while_true"
+path = "uGUI_MainMenu.main.gameObject.activeInHierarchy"
+reason = "main menu"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "IngameMenu.main.selected"
+reason = "in-game menu"
+unreadable = "pass"
+
+# The PDA draws through its own world-space canvas and camera, which a moved view breaks.
+[[gate]]
+kind = "while_true"
+path = "Player.main.pda.isInUse"
+reason = "PDA open"
+unreadable = "pass"
+
+[aim]
+exclude_layers = ["Player"]
+
+[reticle]
+elements = ["HandReticle.main"]
+
+[hide]
+under = "Player.main"
+names = [
+    "diveSuit_head_geo",
+    "player_head",
+    "radiationSuit_head_geo",
+    "radiationSuit_helmet_geo",
+    "radiationSuit_helmet_geo 1",
+    "scuba_head",
+]
+
+# Swimming has no stable up, so the lean is laid in the view, not on the horizon.
+[position]
+basis = "view"
+
+# Swimming has no stable up.
+[view]
+yaw_mode = "camera"
+
+# The dive mask is placed by the game in its own OnWillRenderObject, after the pose goes on, so
+# it is moved once that has run. Inactive while not diving.
+[[follow]]
+component = "Player.main.scubaMaskModel.GetComponentInChildren(typeof(PlayerMask), true)"
+light = false
+stage = "pre_render"
+
+# Ping markers follow the head pose (Runtime/Modules/Subnautica.cs).
+[[module]]
+name = "unity.subnautica.hud"
+
+# The eye rises and moves forward while diving, out of the player's own body.
+[[module]]
+name = "unity.subnautica.swim_offset"
+
+# The water surface is a grid of patches that WaterSurfaceOnCamera.OnUpdate culls between renders
+# (ManagedUpdate queue UpdateGUIHand): WaterSurface.BeginRenderWaterSurface hands the camera to
+# HeightFieldMesh.BeginRender, which drops every patch outside CameraUtils.GetSharedFrustumPlanes
+# (GeometryUtility.CalculateFrustumPlanes of the camera, cached for the frame). On the clean camera
+# the surface seen from below went missing past the edges of the unturned view. Drawn, the planes
+# are the view as drawn. It runs in Update, before the host takes this frame's head pose in
+# LateUpdate, so it culls with the previous frame's.
+[[scope]]
+method = "WaterSurfaceOnCamera.OnUpdate"
+view = "drawn"
+
+# The tools and cannons fire along the camera with no aim stance, and the field of view is only the
+# options' setting. Read in Below Zero's code (MiscSettings.fieldOfView, SNCameraRoot), which carries
+# Subnautica's player tools; Subnautica's own code was not read.
+[absent]
+ads = "the tools and cannons fire from the hip along the view; the game has no sights or zoom"

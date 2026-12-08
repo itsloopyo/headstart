@@ -1,0 +1,6 @@
+name = "titanium"
+label = "The Titanium backend"
+about = "Radical Entertainment's Titanium engine for Prototype 2: finds the render camera's hand-over to the viewport in the engine module's own code and poses only the copy the viewport draws and culls from (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Titanium.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true

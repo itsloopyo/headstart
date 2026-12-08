@@ -1,0 +1,82 @@
+schema = 1
+
+[game]
+name = "Deep Rock Galactic"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 548430, read 2026-12-03)"
+exe = "FSD-Win64-Shipping.exe"
+steam = 548430
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# Multiplayer: blocks unless exactly one PlayerState (count != 1, unreadable or
+# over 64 all block). The mod arms this only with DisableInMultiplayer, which
+# defaults to true.
+# deep-rock-galactic-headtracking src/game_state.cpp:68,79,126-138,175; src/game_state.h:59; src/config.h:39
+[[gate]]
+kind = "while_above"
+path = "game_state.PlayerArray"
+value = 1
+reason = "another player is in the session"
+pvp = true
+
+[[gate]]
+kind = "while_equals"
+path = "game_state.PlayerArray"
+value = 0
+reason = "no player state in the session"
+
+# Third person (salute, downed and the other pawn cameras): first person is
+# CameraMode 0. A pawn without CameraMode is not a PlayerCharacter and blocks.
+# src/player_rig.cpp:110-111,196-199; src/game_state.cpp:36,193
+[[gate]]
+kind = "unless_equals"
+path = "pawn.CameraMode"
+value = 0
+reason = "pawn is not in its first-person camera mode"
+
+# Cutscene, drop pod, downed or spectator camera: the clean view is more than
+# 60 cm or 35 degrees off the pawn's FirstPersonCamera. A pawn with no
+# FirstPersonCamera, or a null one, blocks as "no player".
+# src/player_rig.cpp:108,181; src/game_state.cpp:27-28,168,198-211
+[[gate]]
+kind = "view_near"
+path = "pawn.FirstPersonCamera"
+max_cm = 60
+max_deg = 35
+reason = "view is not the pawn's camera (cutscene or downed)"
+
+# The crosshair is drawn at the middle of the screen. Every item's
+# CrosshairAggregator builds its crosshair widget and holds it in
+# CrosshairWidget; the blueprints derive straight from UUserWidget, so the
+# aggregator is what identifies them. Five are live at once under one
+# WidgetSwitcher; the mod writes only the painted one (IsVisible, then the
+# switcher's active widget), the backend moves all five.
+# deep-rock-galactic-headtracking src/reticle.cpp:27-45,183-196; its notes:595-597
+# The aim is traced 1000 m out, as the mod's aim trace is.
+# src/view_hook.cpp:202,432
+[reticle]
+holder = "CrosshairAggregator"
+property = "CrosshairWidget"
+distance_m = 1000
+
+# The headlamp leads the eyes by half as much again.
+# deep-rock-galactic-headtracking src/headlamp.cpp:57-167
+[[follow]]
+component = "pawn.FP_SpotLight_Light"
+
+# The reflected names in FSD-Win64-Shipping.exe (read for
+# deep-rock-galactic-headtracking's runtime discovery) hold no aim-down, iron
+# sight or scope state for any weapon. A weapon state they do name is
+# the bolt-action rifle's focused shot (BoltActionWeaponFullyFocusedDelegate,
+# bisShotFocused), a charge on the fire button. All 90 action maps of the
+# running game have Fire as the only weapon action, with no Aim, Zoom or Focus
+# (the same mod's notes:754-780), and the M1000's charged FOV change is
+# handled by zoom compensation.
+[absent]
+ads = "every weapon fires from the hip; there are no sights to raise"
+
+# Deep Rock binds G to Grenade and H to ToggleHUD, and an action mapping with
+# no modifiers still fires with Ctrl and Shift held. J and T do nothing there.
+# deep-rock-galactic-headtracking src/config.h:57-67
+[hotkeys]
+cycle_tracking_mode = "PageUp, Ctrl+Shift+J"
+yaw_mode = "PageDown, Ctrl+Shift+T"

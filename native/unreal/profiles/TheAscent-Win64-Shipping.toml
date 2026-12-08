@@ -1,0 +1,110 @@
+schema = 1
+
+[game]
+name = "The Ascent"
+local_players = "split: the Steam store page lists Shared/Split Screen Co-op (app 979690, read 2026-12-03); native/unreal/src/ascent_coop.cpp splits the screen while a player is in first person"
+exe = "TheAscent-Win64-Shipping.exe"
+steam = 979690
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/unreal/src/ascent_steering.cpp: the mouse crosshair is the mouse cursor, rested on where the shot lands by the steering module; ascent_pad_crosshair.cpp moves the gamepad crosshair widget there"
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo GetPlayerViewPoint fills for a ULocalPlayer caller, the view the FSceneView is culled from; in first person ascent_rig.cpp doubles the body's BoundsScale so leaned, turned arms stay drawn"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+# No anti-cheat file or folder in the install (Steam build 9339875). The
+# shipping exe and the launcher at the root carry no Easy Anti-Cheat, BattlEye,
+# PunkBuster, EOS_AntiCheat or other anti-cheat strings; the exe's one VAC
+# string is steam_api's "VAC banned" result text. The store page lists
+# Single-player, Online Co-op and Shared/Split Screen Co-op, with no PvP
+# category and no anti-cheat named (read 2026-11-13).
+anticheat = []
+
+[gates]
+# The view target in play is the game's follow camera (TheAscentCoopCamera),
+# never the pawn; the gate below requires that camera, so "view target is
+# the pawn" would never pass.
+view_target = false
+# The crosshair is the game's mouse cursor, so the flag may be up in play.
+# Not checked in game.
+cursor = false
+
+# Only the player character.
+[[gate]]
+kind = "class"
+path = "pawn"
+require = ["TheAscentPlayerCharacter"]
+reason = "pawn is not the player character"
+
+# The game's own camera is up (title, loading, cutscene, journal and dialogue
+# cameras are not the follow camera).
+[[gate]]
+kind = "class"
+path = "view_target"
+require = ["TheAscentCoopCamera"]
+reason = "view is not the follow camera"
+
+# A panel has the player's input: the controller blueprint's bIsInUI, missing
+# or unreadable included, or CanInput() false.
+[[gate]]
+kind = "while_true"
+path = "controller.bIsInUI"
+reason = "panel open (bIsInUI)"
+
+[[gate]]
+kind = "while_false"
+path = "controller.CanInput()"
+reason = "panel open (CanInput false)"
+
+# No player-count gate: online co-op keeps one local player, and in couch co-op
+# each local player n is tracked from UdpPort + n - 1. The engine draws only
+# player one's view until the screen is split; ascent_coop.cpp splits it while
+# a player is in first person with two or more local players.
+
+# Left Ctrl toggles crouch on every press; Shift and Alt do nothing in play.
+[hotkeys]
+toggle = "End, Shift+Alt+Y"
+cycle_tracking_mode = "PageUp, Shift+Alt+J"
+yaw_mode = "PageDown, Shift+Alt+H"
+first_person = "ScrollLock, Shift+Alt+B"
+
+# The character's neck and head turn with the tracked head; the follow camera
+# stays the game's. In first person the body leans with the view, bent from
+# spine_01 up, so the head moves with the eye: in couch co-op the Head bone
+# stays on the body for the other player's half, and a lean back would
+# otherwise put the eye inside it. CharacterMesh0's 72 bones, read off the
+# live mesh by the standalone mod's dev bone dump on 2026-10-04, run Root,
+# pelvis, spine_01, spine_02, spine_03, then the arms, then neck_01 and Head.
+[head]
+bone = "Head"
+neck = "neck_01"
+lean_from = "spine_01"
+camera = false
+
+# The game has no first-person view; this one replaces the overhead camera at
+# the character's head, 14 cm ahead of the head bone along the view and 6 cm
+# up, 90 degrees across the screen (59 up and down at 16:9), and the
+# first-person key (Scroll Lock) switches back to the game's camera.
+# With one local player the Head bone is hidden on the body. In couch co-op it
+# stays shown while the player's own list takes the helmet or hair, since a
+# hidden bone is gone from the other player's half too; the helmet and hair, components of their own on the pawn (the
+# KallamariPlayerCharacter_C properties Head_Armor_Mesh and Hair_Mesh, read off
+# the live pawn's reflection on 2026-11-01, before the game's 2026-11-19
+# update), are kept out of each player's own view only, through their
+# controller's HiddenPrimitiveComponents.
+[first_person]
+bone = "Head"
+hide_components = ["pawn.Head_Armor_Mesh", "pawn.Hair_Mesh"]
+eye_offset_m = [0, 0.06, 0.14]
+fov = 59
+
+# The game moves by its follow camera's yaw and aims at the world point under
+# the mouse cursor, so the first-person view is steered and aimed through the
+# game's own input handling: the mouse (raw input) or the aim stick turns the
+# view, and the cursor, which the game draws its crosshair at, is held where
+# the shot lands.
+[[module]]
+name = "unreal.the_ascent.steering"
+
+# The sights: TACharacter::IsAimingHigh reads 1 while the right mouse button is
+# held, the gun raised level at the shoulder, and 0 when it is let go. The
+# backend's own rig already polls it (ascent_rig.cpp g_aimingHigh).
+[ads]
+aiming = "pawn.IsAimingHigh()"

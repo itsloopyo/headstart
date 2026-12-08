@@ -1,0 +1,5 @@
+name = "avalanche2"
+label = "Avalanche Engine 2 backend"
+about = "Avalanche Studios' engine for Just Cause 2: finds the game's camera from its own RTTI and code, and poses only the view that is drawn (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Avalanche2.x86.dll"
+needs_profile = true

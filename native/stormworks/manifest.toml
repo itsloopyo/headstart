@@ -1,0 +1,4 @@
+name = "stormworks"
+label = "Stormworks backend"
+about = "Geometa's OpenGL engine for Stormworks: Build and Rescue: the head pose on the camera uniforms the game's shaders draw with, and on the frustum its renderer culls with, the game's own camera left clean (64-bit only)"
+dll = "UniversalHeadTracking.Stormworks.dll"

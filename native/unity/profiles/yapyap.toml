@@ -1,0 +1,35 @@
+schema = 1
+
+[game]
+name = "YAPYAP"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 3834090, read 2026-12-03)"
+exe = "yapyap.exe"
+engine = "unity"
+steam = 3834090
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
+
+[[gate]]
+kind = "while_false"
+path = "YAPYAP.Pawn.LocalInstance"
+reason = "no local player (menu or loading)"
+unreadable = "pass_if_missing"
+
+[[gate]]
+kind = "while_false"
+path = "YAPYAP.InputManager.Instance.HasFocus"
+reason = "a UI overlay has input focus"
+unreadable = "pass_if_missing"
+
+[camera]
+path = "YAPYAP.CameraManager.Instance.MainCamera"
+else_main = true
+
+# Spell aim reads the Cinemachine state and FirstPersonCamFollowIK drives the body from the camera's rotation.
+[apply]
+mode = "view_matrix"
+
+[reticle]
+elements = ["YAPYAP.UIManager.Instance.uiGame.crosshairRootObj"]
+
+[axes]
+pivot_forward_m = 0.08

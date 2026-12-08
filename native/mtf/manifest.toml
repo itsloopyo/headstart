@@ -1,0 +1,11 @@
+name = "mtf"
+label = "MT Framework backend"
+about = "Capcom's MT Framework: the head pose on the camera the frame is drawn with, found through the engine's own class registry by name"
+dll = "UniversalHeadTracking.Mtf.dll"
+dll_x86 = "UniversalHeadTracking.Mtf.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true
+
+[[game]]
+label = "Resident Evil 6"
+exe = ["BH6.exe"]

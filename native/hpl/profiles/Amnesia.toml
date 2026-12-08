@@ -1,0 +1,66 @@
+schema = 1
+
+[game]
+name = "Amnesia: The Dark Descent"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 57300, read 2026-12-03)"
+engine = "hpl"
+# HPL2, 32-bit. Amnesia_NoSteam.exe is the same game without Steam, beside it.
+exe = "Amnesia.exe"
+also_exe = ["Amnesia_NoSteam.exe"]
+steam = 57300
+# None. The Steam store lists Single-player only (store API categories,
+# 2026-11-12); the folder has no anti-cheat file, and no anti-cheat name is
+# among either exe's strings, checked 2026-11-12.
+anticheat = []
+# How the arms and the lantern are drawn. The hands are a mesh entity the
+# game makes in the map's own world (amnesia/src/game/LuxPlayerHands.cpp:454-
+# 462 of Frictional's GPL release, read only, models/player/hands/hands.ent),
+# and the lantern is a mesh entity hung on one of its bones (:476-500). After
+# each update the game puts the hands at the player camera's position and its
+# smoothed angles (:250-253, :517-565), so they stand on the clean aim. The
+# renderer draws everything in the scene through one projection, the frustum
+# of the camera it is handed (HPL2 core/sources/graphics/RenderFunctions.cpp
+# SetNormalFrustumProjection, Renderer.cpp:634), with no second pass or FOV
+# for the hands, and the backend hands it the head-posed camera for the whole
+# of cScene::Render (native/hpl/src/view.cpp Render). So a head turn moves the
+# arms and the lantern across the view exactly as the world. Through a lean
+# [held] carried below takes them with the eye, as the game's own lean does
+# (it leaves the lean in the hands' place, LuxPlayerHands.cpp:554).
+weapon = "world: the hands and the lantern on them are mesh entities in the map's world, placed on the clean camera after each update (LuxPlayerHands.cpp UpdatePlayerHandsPos), and HPL2 draws the whole scene through the one frustum of the camera the backend poses for the whole of cScene::Render, with no FOV or pass of their own"
+culling = "backend: native/hpl/src/view.cpp: the player's camera holds the head-posed position and angles, with its view, frustum and move bytes raised, for the whole of cScene::Render, which builds the frustum it culls with from that camera"
+crosshair = "backend: native/hpl/src/view.cpp: inside cLuxPlayer::DrawHud, only its own crosshair draw (and the use-item flashes of the same image) is moved, on the game HUD set, to where the clean aim shows in this frame's drawn view: the first body the aim meets in the physics world that collides and is not a character (as the game's own attack ray filters them), or the aim's direction when it meets none. The focus text stays where the game puts it"
+
+# The engine gates are the backend's own (native/hpl/src/game.cpp
+# EngineHolds): the input state off play (eLuxInputState_Game is 1; the menu,
+# the inventory, the journal, the credits and load screens each have their own,
+# amnesia-the-dark-descent-headtracking src/game_offsets.h:46-54), and the
+# player made inactive by a script, which CutsceneTracking lifts.
+# The player dies when health reaches 0 or less (amnesia/src/game/LuxPlayer.cpp:601,
+# 863 and 899 of Frictional's GPL release start the death there).
+[[gate]]
+kind = "while_below"
+path = "GetPlayerHealth"
+value = 0.0001
+reason = "dead"
+
+# The lantern, the hand object cLuxPlayerLantern puts in the hands by this
+# name (amnesia/src/game/LuxPlayerHelpers.cpp:1825). The arms it hangs on are
+# carried with the eye through a lean and never turned with the head, so they
+# and the lantern slide across the view with the world as the head turns (the
+# owner's rule of 2026-12-01 for held guns and arms).
+[held]
+carried = ["lantern"]
+
+[absent]
+# The lantern's lights are two point lights (models/hand_objects/lantern/
+# hand_lantern.ent). A point light shines the same all round, so turning one in
+# place changes nothing (owner, 2026-11-02). Turning the lantern about the eye
+# would swing its lights to another place, and the lantern off the world.
+# The game's own lantern light, which it places on the camera each update
+# (LuxPlayerHelpers.cpp:1717-1727), has a radius of 0.0001 m (config/game.cfg
+# Player_Lantern Radius, read at LuxPlayerHelpers.cpp:1635).
+light-follow = "the lantern carries only point lights, with no beam to turn"
+# models/player holds only the hands; the player has no body to cast a shadow
+# or show in a mirror.
+head = "the player has no body: the game's models/player folder holds only the hands"
+ads = "the player carries no weapon, so there are no sights to raise"

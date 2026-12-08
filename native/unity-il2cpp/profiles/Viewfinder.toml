@@ -1,0 +1,106 @@
+schema = 1
+
+[game]
+name = "Viewfinder"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1382070, read 2026-12-03)"
+exe = "Viewfinder.exe"
+engine = "unity-il2cpp"
+steam = 1382070
+culling = "backend: native/unity-il2cpp/src/frame_hooks.cpp: Subscribe adds Backend::PreRender to RenderPipelineManager.beginCameraRendering, which URP raises before it culls the camera, and the pose goes on the view matrix there"
+
+# The default scene list held the pose on nine play levels whose names hold "Intro" ("FG Rotation
+# Intro EgdeDamage", "FG Mural Intro Polish" and seven more in StreamingAssets/aa/catalog.json;
+# owner's log 2026-12-04: "clean view, scene FG Rotation Intro EgdeDamage" after a teleport).
+# Every play level is an "FG ..." scene and none holds these three names, three of the six
+# _Technical scenes in globalgamemanagers; the other three (Init, Empty, EmptyLevelTransition)
+# are not held, and the default list did not hold them either. viewfinder-headtracking had no
+# scene gate: the state, camera, head, cutscene head, popup, cursor and pause gates hold menus,
+# loading and cutscenes (GameplayState.cs:16-32; the teleport above logged "not in play", then
+# "no camera").
+[gates]
+scenes = ["Main Menu", "Attract", "Credits"]
+
+# Gates from viewfinder-headtracking src/ViewfinderHeadTracking/Game/GameplayState.cs:134-141.
+[[gate]]
+kind = "unless_equals"
+path = "GameStateManager.Instance.CurrentState"
+value = "Game"
+reason = "not in play (menu, pause, loading, cutscene)"
+
+[[gate]]
+kind = "while_false"
+path = "$camera.isActiveAndEnabled"
+reason = "player camera off"
+
+# LimitedLook is a mounted camera or a held photo being lined up: the photo is cut from
+# the clean frustum, so the view must be the clean one (GameplayState.cs:35-43, 103-111).
+[[gate]]
+kind = "unless_equals"
+path = "find(PlayerCharacter).HeadRotation.CurrentHeadState"
+value = "FreeLook"
+reason = "head locked (cutscene, mounted camera, photo lined up)"
+
+[[gate]]
+kind = "unless_equals"
+path = "find(PlayerCharacter).CutsceneHeadMove.HeadState"
+value = "None"
+reason = "cutscene head move"
+
+# "Quit to menu?" leaves the state at Game (viewfinder-headtracking).
+[[gate]]
+kind = "while_true"
+path = "find(PopupMenu).IsShowing"
+reason = "popup menu"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "find(PopupManager).popupOpen"
+reason = "popup open"
+unreadable = "pass"
+
+# The camera raised: the photo is cut from the clean view. The hub has no EquipmentManager.
+[[gate]]
+kind = "while_equals"
+path = "find(PlayerCharacter).EquipmentManager.GetEquipmentAction()"
+value = ["CameraToCameraAim", "CameraAim", "CameraAimToCamera", "CameraFire", "PhotosToPhotosAim", "PhotosAim",
+         "PhotosAimToPhotos", "PhotosFire", "GenericToGenericAim", "GenericAim", "GenericAimToGeneric"]
+reason = "camera or photo raised"
+unreadable = "pass"
+
+# PlayerCharacter.WorldCamera, not Camera.main (Game/PlayerRig.cs:103-107).
+[camera]
+path = "find(PlayerCharacter).WorldCamera"
+mirror = ["find(PlayerCameraController).playerWorldCameras"]
+
+[zoom]
+base = "find(PlayerCameraController).fovSetting"
+
+# Interactor.layerMask is Default (viewfinder-headtracking).
+[aim]
+mask = "find(Interactor).layerMask"
+
+[reticle]
+elements = ["find(ReticleController).reticleImage"]
+
+# KinematicCharacterMotor.CollidableLayers (Camera/LeanClamp.cs:189-191).
+[collision]
+mask = "find(PlayerCharacter).Movement.Motor.CollidableLayers"
+
+# What the player holds (the lowered camera, the photos) is drawn by RenderObjectsPassHUD, a pass of
+# the game's own URP, only for the camera named "Player World Camera". Its Execute takes the view
+# matrix, sets its position to a fixed offset and its rotation to none (absolutePositioning and
+# absoluteRotation, both set on the two features in globalgamemanagers.assets, for the layers HUD and
+# Viewfinder), and builds its projection and its culling planes with Matrix4x4.Perspective at
+# HudFovComponent's FOV.
+# So the head pose never reached it: the lowered camera sat at the same pixel with the head 25 degrees
+# off (viewfinder-headtracking's .lab/shots/eq_hold2.png and eq_hold.png). Read off GameAssembly.dll,
+# 2026-12-06. Taking and placing a photo hold the pose (the equipment and head gates above). The fix
+# is not yet seen in game.
+[weapon]
+pass = "UnityEngine.Experimental.Rendering.Universal.RenderObjectsPassHUD.Execute"
+
+# What the player holds is the photos, the instant camera or a generic item
+# (EquipmentManager.ItemEnum); raising any of them holds the pose (the equipment gate above).
+[absent]
+ads = "no weapon or sights; the only things raised to the eye are the camera, a photo or a held item, and lining one up holds the head pose"

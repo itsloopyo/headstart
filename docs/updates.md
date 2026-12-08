@@ -1,0 +1,96 @@
+# How Headstart updates itself
+
+Headstart downloads new versions by itself and installs them the next time it starts. It never
+installs one while you're playing. To get one straight away, press **Restart to update** in Settings.
+
+To decide for yourself, turn off **Update Headstart automatically** in Settings
+(`update_automatically = false` in `settings.toml`). Headstart then tells you when there's a new
+version, and you press **Download** and **Restart to update**.
+
+Only an installed release updates itself. A development build, or a copy you run from another folder,
+doesn't. Settings says if yours doesn't.
+
+## On Linux
+
+- **The `.tar.gz`** updates like Windows does, with no password. Keep the `Headstart` folder somewhere
+  you can write to, like your home folder, and don't put anything else in it: the whole folder gets
+  replaced, so Headstart leaves it alone if it finds something that isn't its own.
+- **The `.deb`** asks for your password, because it installs for the whole system. Headstart asks the
+  next time you open it. If it started hidden when you logged in, it shows a notification instead. If
+  you close the password prompt, Headstart won't ask again for that version. Press **Try again** in
+  Settings when you want it.
+
+## If an update doesn't install
+
+Settings shows the reason, with a **Try again** button that downloads the installer again. Headstart
+won't retry that version by itself, but it will install the next one as normal.
+
+If Headstart says your copy may be part old and part new, run the installer again.
+
+## The details
+
+Headstart finds out about new versions from the same signed catalog that lists packages
+([packages.md](packages.md)). The catalog gives the version, and the installer's address, size and
+SHA-256. Headstart only runs an installer that matches. The steps below are for Windows.
+[Linux is further down](#how-it-installs-on-linux).
+
+1. Headstart fetches the catalog when it starts, every six hours, and when you press Play on a game
+   with a package. Every 30 seconds it compares its own version with the catalog it has.
+2. If there's a newer one, it downloads the installer to
+   `%LocalAppData%\com.cameraunlock.desktop\update\Headstart-<version>-setup.exe` and checks it. If
+   the download fails, it tries again after ten minutes.
+3. The next time Headstart starts, it runs the installer before it looks at any game. **Restart to
+   update** does that at once, but Headstart refuses while a running game has a backend loaded.
+4. The installer runs silently (`/S /UPDATE /R`). It closes Headstart, replaces it and starts the new
+   version. If Headstart had started hidden with Windows, it stays hidden.
+
+An "installed" copy is a release build in the folder the installer registered, which is the default
+value of `HKCU\Software\itsloopyo\Headstart`. The installer always writes to that folder, so updating
+a copy anywhere else would close it without replacing it.
+
+### When the installer stops
+
+Before it closes Headstart, the installer checks that it can move `backend\` and replace
+`headstart-cli.exe` (`src-tauri/installer-hooks.nsh`). If it can't, it exits with code 3 or 4 and
+Headstart keeps running.
+
+Headstart notes the version in `update\failed` before it starts the installer, and the new version
+clears the note the first time it starts. So an installer that fails after closing Headstart isn't
+run again at every start.
+
+An install that stops part way leaves a `backend.old` folder beside `headstart.exe`. That's how
+Headstart knows to warn you.
+
+### How it installs on Linux
+
+The package is downloaded to `~/.local/share/com.cameraunlock.desktop/update/Headstart-<version>-package`
+and checked the same way, and `update/failed` works the same. Nothing installs while a game has a
+backend loaded, and Headstart doesn't load one while it's installing.
+
+- **`.tar.gz`:** `lib/Headstart/files.txt` lists everything in the package. Headstart only replaces or
+  deletes a folder with nothing else in it. It unpacks the new version beside its own folder and runs it with `--version`.
+  If that fails, because your system is missing a library it needs for example, the old one stays.
+  Otherwise the two folders swap places in one step, Headstart restarts as the new version, and that
+  deletes the old folder. The swap needs a file system that can do it. ext4, Btrfs and XFS can.
+- **`.deb`:** Headstart runs `headstart-cli install-update` as root through `pkexec`. That checks the
+  catalog's signature again, copies the `.deb` to where only root can write, checks the copy against
+  the catalog and installs it with `apt-get`. So the password only ever installs a newer Headstart
+  that I signed.
+
+The code is in `src-tauri/src/update/linux.rs` and `crates/headstart-core/src/update_linux.rs`.
+
+### The log
+
+Every step is in `%LocalAppData%\com.cameraunlock.desktop\logs\headstart.log`. If it's over 1 MiB when
+Headstart starts, it's moved to `headstart.prev.log`.
+
+## Releasing
+
+`release.yml` builds the tag for Windows and Linux. Once both have built, it publishes the signed
+installer, the `.deb` and the `.tar.gz` as one GitHub release. Then it starts the catalog repo's Pin
+workflow and waits for the live catalog to name the new version.
+
+- The catalog names Headstart's release because its `packages.toml` has an `[app]` table. See the
+  catalog repo's README.
+- A version can't be reused. The catalog refuses a version it has already pinned with different
+  files, and any version lower than the one it names.

@@ -1,0 +1,236 @@
+schema = 1
+
+# Valheim: a third-person survival game for one to ten players in one world, hosted by a player
+# (Steam lobby) or a dedicated server. Names below are read from assembly_valheim (Steam build
+# 26249040, game 1.0.21, Unity 6000.0.75f1, Mono).
+[game]
+name = "Valheim"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 892970, read 2026-12-03)"
+exe = "valheim.exe"
+engine = "unity"
+steam = 892970
+# Checked 2026-11-05: the Steam store page lists no Valve Anti-Cheat (features: Single-player,
+# Online Co-op, Steam Achievements, Steam Cloud, Stats, Remote Play on Tablet, Family Sharing);
+# valheim.exe, UnityPlayer.dll and assembly_valheim.dll hold no "VAC Secure", EasyAntiCheat or
+# BattlEye string, and no anti-cheat files sit beside the game. A world hosted from the game is a
+# Steam lobby (ZSteamMatchmaking.SetLobbyGameServer with the host's own Steam id), not a secure
+# game server.
+anticheat = []
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the weapon and arms are the character's own body, drawn in the world, with no first-person view model"
+
+[[gate]]
+kind = "while_false"
+path = "Player.m_localPlayer"
+reason = "no local player"
+
+[[gate]]
+kind = "while_false"
+path = "Game.instance"
+reason = "no game running"
+
+[[gate]]
+kind = "while_true"
+path = "Menu.IsVisible()"
+reason = "menu open"
+
+[[gate]]
+kind = "while_true"
+path = "InventoryGui.IsVisible()"
+reason = "inventory open"
+
+[[gate]]
+kind = "while_true"
+path = "TextInput.IsVisible()"
+reason = "text input open"
+
+[[gate]]
+kind = "while_true"
+path = "Hud.IsPieceSelectionVisible()"
+reason = "build piece selection open"
+
+[[gate]]
+kind = "while_true"
+path = "Minimap.IsOpen()"
+reason = "map open"
+
+[[gate]]
+kind = "while_true"
+path = "StoreGui.IsVisible()"
+reason = "trader open"
+
+# The barber's chair puts the game's camera on the chair's own camera point
+# (Barber.Interact -> Player.AttachStart cameraPos), looking at the player's face.
+[[gate]]
+kind = "while_true"
+path = "PlayerCustomizaton.IsBarberGuiVisible()"
+reason = "barber open"
+
+# The console's freefly command: a photo camera of its own (GameCamera.UpdateFreeFly).
+[[gate]]
+kind = "while_true"
+path = "GameCamera.InFreeFly()"
+reason = "free-fly camera"
+
+[[gate]]
+kind = "while_true"
+path = "Player.m_localPlayer.IsDead()"
+reason = "player dead"
+
+# InCutscene is a cutscene animation, a cinematic, sleeping or the valkyrie's intro flight
+# (Player.InCutscene). Cinematics turn the game's camera off, so they hold; sleeping and the intro
+# keep it on (the intro follows the valkyrie), so they stay tracked, in first person too.
+[[gate]]
+kind = "while_true"
+path = "Player.m_localPlayer.InCutscene()"
+reason = "cutscene without the game camera"
+unless = ["$camera.enabled"]
+
+# PvP is each player's own toggle (InventoryGui -> Player.SetPVP): a player whose toggle is off
+# takes no damage from players (bar hits marked m_ignorePVP), and deals none to them (Character.Damage, Attack, Projectile check
+# the attacker's and the target's IsPVPEnabled), so a fight is possible only while it is on. A PvP
+# gate, lifted here because the game has no anti-cheat.
+[[gate]]
+kind = "while_true"
+path = "Player.m_localPlayer.IsPVPEnabled()"
+reason = "PvP on"
+pvp = true
+
+[camera]
+path = "GameCamera.instance"
+
+# hold = "frame": the world-anchored UI (enemy health bars in EnemyHud, the ship's controls in
+# Hud.UpdateShipHud, chat bubbles, damage numbers) is placed with Camera.WorldToScreenPoint between
+# renders, so it lines up with the tracked view, and with the eye in first person.
+[apply]
+mode = "view_matrix"
+hold = "frame"
+
+# Player.FindHoverObject's m_interactMask, stepping through the local player's own body.
+[aim]
+layers = ["item", "piece", "piece_nonsolid", "Default", "static_solid", "Default_small", "character", "character_net", "terrain", "vehicle", "character_ghost"]
+min_distance_m = 0
+max_distance_m = 1000
+skip = "Player.m_localPlayer"
+
+# The crosshair, the bow's draw crosshair and the hover name. A bow or spear shot leaves from the
+# hand along the player's look (Attack.GetProjectileSpawnPoint, Humanoid.GetAimDir = m_eye.forward),
+# parallel to the camera's ray (bar the game's camera shake) and to the first-person eye's, so it
+# lands under the crosshair less the drop.
+# The rest are drawn round the crosshair and go with it: the sneak eye (m_hidden, m_targeted,
+# m_targetedAlert) and the stealth bar under it, shown while crouching or while the stealth factor is
+# below 1, with no bow drawn (Hud.UpdateStealth), and the health bar of the piece the hammer is on
+# (Hud.UpdateCrosshair). Read in game: all eight are children of one HUD object,
+# hudroot/crosshair, none inside another, and that object has no other children.
+[reticle]
+elements = [
+    "Hud.instance.m_crosshair",
+    "Hud.instance.m_crosshairBow",
+    "Hud.instance.m_hoverName",
+    "Hud.instance.m_hidden",
+    "Hud.instance.m_targeted",
+    "Hud.instance.m_targetedAlert",
+    "Hud.instance.m_stealthBar",
+    "Hud.instance.m_pieceHealthRoot",
+]
+
+# The camera sits behind the player, so the lean must not stop on the player's own body.
+[collision]
+skip = "Player.m_localPlayer"
+
+[position]
+limit_x_m = 0.60
+limit_forward_m = 0.80
+limit_back_m = 0.60
+
+# CharacterAnimEvent.UpdateHeadRotation sends m_lookAt's position, when it is set, as the ZDO's
+# LookTarget every 0.2 s in place of eye + GetLookDir() * 100; every client, this one too, turns
+# the character's head toward it with the animator's look-at IK. Attacks aim from GetLookDir.
+[online]
+path = "Player.m_localPlayer.m_animEvent.m_lookAt"
+value = "look_target"
+from = "Player.m_localPlayer.m_eye"
+rate_hz = 10
+
+# The head is turned by the game's own look-at IK toward [online]'s look target, on this client
+# too, so turning the head bone as well would turn it twice.
+[head]
+enabled = false
+
+# First person (owner, 2026-11-05): from the Viking's eyes, on the first-person key with the swoop
+# between it and the game's camera. The game's camera faces the player's m_eye, which the mouse
+# turns (Player.SetMouseLook, GameCamera.GetCameraPosition), so the eye faces where the camera
+# looks, with the horizon level (the ship tilt the game camera has is left out). The eye sits on
+# the humanoid Head bone of the player's Visual; the helmet, hair and beard hang from
+# VisEquipment.m_helmet under it (VisEquipment.SetHelmetEquipped, SetHairEquipped,
+# SetBeardEquipped), so shrink_head takes them with the head while the body, hands and held items
+# stay drawn. The field of view is the game's own (65 vertical, and what the grappling hook eases
+# it to). The game hides the body only when its own camera comes within 2 m (Player.FixedUpdate),
+# which the eye does not move.
+# The game's states with first person on:
+# - Sitting on a chair or bench, at a ship's helm, on a saddle (Lox, Asksvin), in bed: the view stays
+#   at the eyes, the mouse still turns m_eye, and the game camera's own distance is not used.
+# - Pulling a cart (Vagon): the player is not attached and walks; first person as on foot.
+# - On a ship's deck: first person as on foot, level with the horizon while the deck rolls.
+# - Building with the hammer: the piece goes where the centre of the first-person view points
+#   (the [[scope]]s below).
+# - The barber's chair, the free-fly camera, death and the menus hold the game's view (gates).
+[first_person]
+body = "Player.m_localPlayer"
+bone = "Head"
+facing = "camera"
+eye_offset_m = [0, 0.09, 0.12]
+near_clip_m = 0.04
+start_on = false
+# Controls like a shooter (owner, 2026-11-16), read in assembly_valheim, not yet seen in play.
+# The mouse alone turns the camera, and the move keys are laid along the look direction
+# (Player.SetControls lays the move input along the look direction and its right).
+# Character.UpdateRotation turns the body to m_lookYaw while AlwaysRotateCamera() is true and to the
+# move direction otherwise, so stock, a sideways or backward push spins the body under the eye.
+# The game answers true itself while attacking, drawing a bow or blocking; held true for the local
+# player, the body stays on the look yaw walking, running, sneaking, jumping and swimming, at the
+# game's own turn speed, and the animator is fed the sideways and forward speed it already gets
+# (Character.UpdateWalking: sideway_speed, forward_speed), which is what it plays while blocking.
+# Nothing else reads the answer but the turn toward an open crafting station (Player.UpdateStations),
+# which the inventory gate covers. The hold lets go in a seat, at a helm, in a saddle or a bed
+# (IsAttached, m_doodadController) and during an emote (InEmote), where the game has the body.
+# Other players see the body face as it does here: the turn is written to the transform, whose
+# rotation ZSyncTransform sends (m_syncRotation).
+hold = [
+  { method = "Player.AlwaysRotateCamera", value = true, unless = ["Player.m_localPlayer.IsAttached()", "Player.m_localPlayer.m_doodadController", "Player.m_localPlayer.InEmote()", "InventoryGui.IsVisible()"] },
+]
+
+# The game casts what is hovered, what the hammer places, repairs, copies and removes from its
+# camera's transform (Player.FindHoverObject, PieceRayTest, UpdateWearNTearHover, CopyPiece,
+# RemovePiece). In first person they run from the eye, so they act on what is under the centre of
+# the view, as the crosshair shows. The game keeps its camera's ray start out of walls
+# (GameCamera.CollideRay2, from m_eye); the eye is stopped short of anything between m_eye and it.
+[[scope]]
+method = "Player.FindHoverObject"
+view = "eye"
+from = "Player.m_localPlayer.m_eye"
+
+[[scope]]
+method = "Player.PieceRayTest"
+view = "eye"
+from = "Player.m_localPlayer.m_eye"
+
+[[scope]]
+method = "Player.UpdateWearNTearHover"
+view = "eye"
+from = "Player.m_localPlayer.m_eye"
+
+[[scope]]
+method = "Player.CopyPiece"
+view = "eye"
+from = "Player.m_localPlayer.m_eye"
+
+[[scope]]
+method = "Player.RemovePiece"
+view = "eye"
+from = "Player.m_localPlayer.m_eye"
+
+# Humanoid.IsDrawingBow: true while a bow is drawn (m_attackDrawTime above 0 on a weapon whose attack
+# has m_bowDraw), the time the HUD shows m_crosshairBow. The game camera does not move for it.
+[ads]
+aiming = "Player.m_localPlayer.IsDrawingBow()"

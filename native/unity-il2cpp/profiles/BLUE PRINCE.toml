@@ -1,0 +1,72 @@
+schema = 1
+
+[game]
+name = "Blue Prince"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1569580, read 2026-12-03)"
+exe = "BLUE PRINCE.exe"
+engine = "unity-il2cpp"
+steam = 1569580
+microsoft = "RawFury.BluePrince"
+culling = "backend: native/unity-il2cpp/src/backend.cpp: the hook on Camera.FireOnPreCull runs Backend::PreRender (Backend::Apply) before any Camera.onPreCull delegate, putting the pose on the view matrix that Unity's built-in cull then uses"
+weapon = "none: the player carries no weapon; play is clicking what is in view ([absent] ads)"
+
+# Gates from blue-prince-headtracking src/BluePrinceHeadTracking/State/GameplayStateDetector.cs:98-113:
+# the player is pointing at the world, and no UI screen is open. Both hold when unreadable,
+# as the mod's do.
+[[gate]]
+kind = "while_false"
+path = "BluePrince.Inputs.ClickableRaycaster.Active.IsRaycasting()"
+reason = "not pointing at the world (cutscene, menu, loading)"
+
+[[gate]]
+kind = "while_above"
+path = "BluePrince.UI.BluePrinceUIManager.Active.OpenScreenCount"
+value = 0
+reason = "a screen is open"
+
+# The game tags several cameras MainCamera and retags them as overlays come and go, so
+# the camera is the stock first-person controller's own (Camera/CameraFinder.cs:30-31,149).
+[camera]
+path = "find(UnityStandardAssets.Characters.FirstPerson.FirstPersonController).m_Camera"
+
+# The player is a camera on a capsule with no body: FPSController - Prince holds the camera,
+# a 0.1 mm box and two map icons, and the backend finds no Head bone for FirstPersonCharacter
+# (read in game). There is no head to turn. Nor is there a carried light or a weapon: the
+# game's types hold no torch, lantern or flashlight, so there is no [[follow]] and no [ads].
+[head]
+enabled = false
+
+# What a click can reach: the clickable objects and the geometry that blocks them, read off
+# the game's own raycaster (Camera/AimTrace.cs:18-19,102-103). Contacts nearer than 5 cm are
+# the player's own collider (AimTrace.cs:33); the house and grounds fit in 300 m (AimTrace.cs:29).
+# The rooms' walk blockers are invisible colliders on layer 0, the same layer as what is drawn
+# (Entrance Hall/_COLLIDERS: the table's is a capsule of radius 0.84 m), so close to furniture
+# the trace stops short of the surface seen and a lean would move the pointer too far. So while
+# the game has picked something to click, the aim ends on that: ClickableRaycaster sphere-casts
+# (radius 0.2 m, 5 m) from the clean view and keeps its pick's trigger collider in _targetHit
+# (the entrance letter's is a layer 10 trigger box, which the trace skips).
+[aim]
+mask = ["BluePrince.Inputs.ClickableRaycaster.Active.RaycastMask", "BluePrince.Inputs.ClickableRaycaster.Active.BlockerMask"]
+target = "BluePrince.Inputs.ClickableRaycaster.Active._targetHit"
+min_distance_m = 0.05
+max_distance_m = 300
+
+# The pointer is the game's own, drawn by CustomCursorRenderer from _mousePos in screen pixels
+# while ProcessVertex submits each of its vertices, so it is moved by holding the aim point
+# there for that call (Camera/GameCursorPosition.cs:28-37,49-68). A miss is a target at
+# infinity (Camera/AimReticle.cs:58-64); 1000 m is under a pixel from it at any lean.
+[reticle]
+pointer = "CustomCursorRenderer._mousePos"
+pointer_method = "ProcessVertex"
+distance_m = 1000
+
+# No [widescreen]: shelved on the owner's word (2026-12-04). The game holds its picture to 16:9:
+# FurySDK's FixedAspectRatio (target 1.7778) is on FirstPersonCharacter and on Brightness cam, the
+# camera CustomCursorRenderer is on (read from the 1.1.12.0 build's level0 and level2), and its own
+# bars cover the rest. At 5120x1440 FirstPersonCharacter draws 2560x1440 (read in game), so the
+# pointer is placed in the part of the screen the camera draws (its pixelRect).
+
+# The player carries nothing to aim: the game's types hold no weapon (see [head] above),
+# and play is clicking what is in view.
+[absent]
+ads = "the player carries no weapon; play is clicking what is in view, and nothing is aimed down sights"

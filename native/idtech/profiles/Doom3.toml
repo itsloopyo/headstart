@@ -1,0 +1,32 @@
+schema = 1
+
+[game]
+name = "DOOM 3"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 9050, read 2026-12-03)"
+engine = "idtech"
+exe = "Doom3.exe"
+steam = 9050
+culling = "backend: native/idtech/src/idtech_view_hook.cpp: Pre writes the pose into the renderView handed to idRenderWorld::RenderScene before the call, and RenderScene copies it and floods portals and culls the frustum from that copy in R_RenderView"
+# Multiplayer runs behind PunkBuster: the Steam copy (build 251953) ships
+# pb\pbcl.dll and pb\pbsv.dll, and Doom3.exe names pbcl.dll and pbsv.dll and
+# has the cvars cl_punkbuster and sv_punkbuster ("is client side PunkBuster
+# enabled?"). The Steam store lists Single-player and Multi-player and no
+# Valve Anti-Cheat. Read 2026-11-13. Headstart turns the game on only by hand,
+# after the player accepts a warning; auto mode and Play leave it alone.
+anticheat = ["punkbuster"]
+
+# The crosshair is a GUI of its own, the player's cursor GUI guis/cursor.gui
+# (base/pak000.pk4, also named "cursor" in def/player.def), its windows centred on the GUIs'
+# 640 by 480 (guis/cursor.gui crosshairParent 304,224). Drawn after the HUD by
+# idPlayer::DrawHUD; its plain idWindow desktop is drawn moved onto the clean
+# aim, and Doom3.exe's idWindow::Redraw (RVA 0x14fe20) adds its x and y to the
+# window's rects before drawing the children and takes them off after. Found
+# and hooked in a live Doom3.exe (w-ret-idtech, 2026-11-06); not yet seen on a
+# shot, since a rig launch of Doom3.exe took the owner's mouse.
+[reticle]
+guis = ["guis/cursor.gui"]
+
+# No weapon has sights or a scope. The _zoom button narrows the view through idPlayer's
+# zoomFov (both named in Doom3.exe and base/gamex86.dll), which zoom compensation handles.
+[absent]
+ads = "no iron sights or scopes; weapons fire from the hip, and the zoom key narrows the view, which zoom compensation handles"

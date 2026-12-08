@@ -1,0 +1,97 @@
+schema = 1
+
+# Out of pre-release on the owner's word (2026-12-04). Its pre-release note then read: the owner
+# reports it is not working right. The gun swinging further than the crosshair on a head turn is
+# fixed (seen in rig runs 2026-11-09 at the hip and down the sights, head yaw 25 and pitch 15, shots
+# under the crosshair) and waits on the owner's check. The gun sliding several times as far as the
+# world on a sideways lean is fixed and was seen in a rig run (2026-11-23, 1280x720): a 10 cm lean
+# moved the pistol about 120 px and a wall edge about 0.7 m away 70 px, as an object held about 0.4
+# m from the eye would move. At head yaw 25 the crosshair stayed on its aim point. Not yet checked
+# by the owner
+[game]
+name = "The Outer Worlds: Spacer's Choice Edition"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1920490, read 2026-12-03)"
+exe = "Indiana-Win64-Shipping.exe"
+steam = 1920490
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+# No EasyAntiCheat or BattlEye file or folder in the install (Steam build
+# 25338010). EOSSDK-Win64-Shipping.dll sits beside the exe and holds the
+# EOS_AntiCheat interface every EOS SDK carries, but the shipping exe names no
+# EOS_AntiCheat function and carries no Easy Anti-Cheat, BattlEye, PunkBuster
+# or other anti-cheat strings; its one VAC string is steam_api's "VAC banned"
+# result text. The store page lists Single-player only and names no anti-cheat
+# (read 2026-11-13).
+anticheat = []
+
+# The mod's gate is bShowMouseCursor (read at a profile offset, held for
+# 100 ms), which the engine cursor gate reads by name. It keeps tracking with
+# the cursor up while a ConversationWidget_BP_C is live and has an
+# InputComponent: a dialogue, not a menu.
+# outer-worlds-spacers-choice-edition-headtracking src/game_state.cpp:50-73,81-84;
+# src/conversation_state.cpp:23,62,79; src/view_hook.cpp:428-450
+[gates]
+cursor_unless = ["<ConversationWidget_BP_C>.InputComponent"]
+
+# Sights up eases the lean out, so the eye stays on the sight line.
+# outer-worlds-spacers-choice-edition-headtracking src/ads_state.cpp:19-24
+[ads]
+aiming = "pawn.FPVMesh.AnimScriptInstance.bIsFineAiming"
+
+# The mod's sweep radius, on channel 0.
+# outer-worlds-spacers-choice-edition-headtracking src/config.h:52-60
+[collision]
+radius_cm = 12
+
+# The crosshair, left at the centre until 2026-11-06 (the owner: "Reticle is
+# stuck at center screen"). Seen in game at GameFov 75: with the head turned
+# 24 degrees the crosshair moved off centre the other way by that turn, 216 px
+# (24.7 degrees) at 1280x720 and 108 px (24.8 degrees) at 1280x360. The mod
+# moved the six children of the Reticle widget (Reticle_BP_C), all drawn
+# centred on the aim:
+# Crosshair, ReticuleInteract (the look-at highlight), CauseDamageWidget (the
+# hit marker), StealthOverlay, TTDOverlay and TTDDTOverlay (Tactical Time
+# Dilation). Not Reticle itself: its Blueprint rewrites its RenderTransform
+# every tick, so a move there shows nothing. CharacterOverview, the health
+# bar, has a TTDOverlay of its own, which `within` leaves alone. The mod's aim
+# cast reached 200 m.
+# outer-worlds-spacers-choice-edition-headtracking src/crosshair_widgets.h:8-38;
+# src/reticle_mover.cpp:12-19; src/config.h:77; its notes:335-363
+# The game lays its crosshair out below the middle of the screen, where its
+# shots land: 47 px below at 1280x720 with GameFov 75, tracking off, the
+# crosshair and a bullet hole together. The backend moved it by the aim's
+# offset from the middle, so with the head still it sat 47 px further down,
+# below the hole (the owner, 2026-11-07: "my shots all land above the
+# reticle"). The game's projection is off centre: the backend logs its view
+# axis landing at (640.0, 406.8) of 1280 x 720, 46.8 px below the middle, where
+# the crosshair sits at rest. The crosshair is now moved by the aim's offset
+# from that point.
+[reticle]
+name = ["Crosshair", "ReticuleInteract", "CauseDamageWidget", "StealthOverlay", "TTDOverlay", "TTDDTOverlay"]
+within = "Reticle_BP_C"
+distance_m = 200
+
+# The first-person arms and gun (pawn.FPVMesh, with the gun and its effects
+# attached under it) are drawn by a material that spreads their vertices
+# across the view by tan(drawn FOV/2) over tan(FOV/2), FOV being the material
+# instance's own "FOV" parameter (75). With the head turned the gun then
+# swings that many times as far as the aim does, opposite to the head: 1.86
+# by that sum at the rig's 1280x720 with GameFov 75, where the gun moved about
+# twice as far as the crosshair at head yaw 25 (captures, 2026-11-09), and
+# about 6 by the sum at the owner's 105 on 32:9. The owner reported it again
+# on 2026-11-09. The mod rewrote the
+# material's shader to read the clean view's rotation; [weapon] turns the
+# mesh's bones instead, so the aim lands under the sights.
+# outer-worlds-spacers-choice-edition-headtracking src/weapon_sight.cpp:24;
+# src/weapon_view.cpp:141; its notes:874-896
+# The camera (FPVCamera) hangs from FPVMesh, whose camera bones run Root_JNT >
+# Camera_Bone_JNT > Camera_Offset_JNT > Camera_Anim_JNT, and the arms hang
+# under Camera_Bone_JNT (the bones the backend logs it keeps). With view_bone
+# Camera_Bone_JNT the view turned with the gun, so the camera hangs from below
+# it; with Camera_Anim_JNT the view held and the gun and its sights stayed on
+# the aim at the hip and down the sights, head yaw +-25 and pitch +-15, and
+# shots at head yaw 25 landed under the crosshair (captures, 2026-11-09).
+[weapon]
+parts = ["pawn.FPVMesh"]
+fov_parameter = "FOV"
+narrows_with_zoom = false
+view_bone = "Camera_Anim_JNT"

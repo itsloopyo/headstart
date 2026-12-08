@@ -1,0 +1,74 @@
+schema = 1
+
+[game]
+name = "Return of the Obra Dinn"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 653530, read 2026-12-03)"
+exe = "ObraDinn.exe"
+engine = "unity"
+steam = 653530
+gog = 1108393852
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
+
+[gates]
+scenes = ["Title", "Credits", "Intro"]
+
+# MouseLook.Update checks the same flag before it takes input.
+[[gate]]
+kind = "while_false"
+path = "Clock.play.running"
+reason = "game clock stopped"
+
+[[gate]]
+kind = "while_false"
+path = "Player.instance.inputEnabled"
+reason = "player input disabled"
+unreadable = "pass"
+
+[camera]
+path = "Player.instance.mainCamera"
+
+[apply]
+mode = "transform"
+
+# The glint over a corpse or item with a memory is drawn by OneBit's post shader at
+# linedSettings.sparkleScreenPos, which Sparkle.ShowBestSparkle (from Sparkle.LateUpdate) works out
+# with Player.instance.mainCamera.WorldToViewportPoint between renders, when the camera is clean.
+# Drawn, not tracked: in transform mode both move the transform, and drawn also puts the player's
+# GameFov on when it is set, so the glint is placed through the view and lens the picture is drawn
+# with and stays on its corpse.
+# It picks the glint nearest the drawn centre. The old mod left its pose on the camera transform
+# from LateUpdate (obra-dinn-headtracking src/ObraDinnHeadTracking/Core/HeadTrackingPlugin.cs:204,
+# Camera/CameraController.cs:344).
+[[scope]]
+method = "Sparkle.ShowBestSparkle"
+view = "drawn"
+
+# The moon's streak on the ocean: Sky.LateUpdate sets the ocean's _MoonViewportX from
+# oneBit.sourceCamera.WorldToViewportPoint of the moon's direction.
+[[scope]]
+method = "Sky.LateUpdate"
+view = "drawn"
+
+# VaporEmit.LateUpdate places the corpse photo's vapour at mainCamera.WorldToViewportPoint of its
+# source when forCorpsePhoto is set (scene data; no C# sets it). With the flag clear it returns
+# without reading the camera.
+[[scope]]
+method = "VaporEmit.LateUpdate"
+view = "drawn"
+
+# The face sketch shown while zooming on a person is shifted by a tenth of that face's offset from
+# the screen centre (Examiner.UpdateForCurFace, mainCamera.WorldToViewportPoint of
+# Face.worldOrigin). It runs from Examiner.Update, so with the head pose of the frame before.
+[[scope]]
+method = "Examiner.UpdateForCurFace"
+view = "drawn"
+
+[reticle]
+dot = true
+
+[axes]
+pivot_forward_m = 0.08
+
+# The player carries the pocket watch and the logbook, and nothing to fire.
+[absent]
+ads = "an investigation game with no weapon or sights"

@@ -1,0 +1,549 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! Headstart's own settings, in `settings.toml` in Headstart's app data folder. The file holds
+//! only what the player chose: every setting is optional, and a missing one takes its
+//! default from here. It carries a version, every value is checked as it is read, a key
+//! Headstart does not know is an error, and it is written to a temporary file that is then
+//! renamed over it. A change is refused when the file was edited by hand since Headstart last
+//! read or wrote it.
+
+mod checked;
+mod edit;
+mod legacy;
+mod view;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use headshot::output::WEBCAM_SMOOTHING;
+use headshot::smoothing::{Engine, EXTERNAL_TRACKER_KNOB};
+use headshot::tracker::DEFAULT_FOV_DEG;
+use headstart_core::freelook::Tuning;
+use headstart_core::opentrack::DEFAULT_PORT;
+use headstart_webcam::listed_fov::listed_fov;
+use serde::{Deserialize, Serialize};
+
+use checked::{Amount, ArtIds, CountsPerDegree, Fov, GameKeys, LanguageCode, Port, RecenterKey, SendPort};
+pub use checked::Players;
+pub use edit::{Edit, Key, Setting};
+use legacy::carry_over;
+pub use view::{MouseLookValues, View, WebcamValues};
+use view::{MouseLookSet, TrackerSmoothingSet, TrackerSmoothingValues, WebcamSet};
+
+/// Tauri's bundle identifier, which names the app data folders (tauri.conf.json).
+pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
+/// The shape of the file. It goes up with any change to the shape, an added key included,
+/// so an older Headstart given a newer file says so instead of naming a key it never heard of.
+pub const VERSION: i64 = 10;
+const FILE_NAME: &str = "settings.toml";
+const HEADER: &str = "# Headstart's settings. Headstart rewrites this file when a setting changes, so comments added here are not kept.\n";
+
+/// Players two to eight use the seven ports after the tracker port.
+pub const MAX_TRACKER_PORT: u16 = 65528;
+pub const FOV_RANGE: std::ops::RangeInclusive<f64> = 30.0..=120.0;
+
+fn roaming() -> Result<PathBuf, String> {
+    dirs::config_dir().ok_or_else(|| "Windows gave Headstart no roaming app data folder".to_string())
+}
+
+/// Headstart's roaming app data folder: settings.toml, and what the webcam session keeps.
+pub fn dir() -> Result<PathBuf, String> {
+    Ok(roaming()?.join(BUNDLE_ID))
+}
+
+pub fn path_in(dir: &Path) -> PathBuf {
+    dir.join(FILE_NAME)
+}
+
+/// Where settings.toml is.
+pub fn path() -> Result<PathBuf, String> {
+    dir().map(|d| path_in(&d))
+}
+
+/// The settings file Headstart kept before settings.toml.
+pub fn legacy_path() -> Result<PathBuf, String> {
+    Ok(roaming()?.join("Headstart").join("settings.json"))
+}
+
+/// Reads settings.toml, as Headstart's start does. With no settings.toml yet, the choices in
+/// the settings.json an earlier Headstart kept are carried over once.
+pub fn load() -> Result<Store, LoadError> {
+    let path = path().map_err(|message| LoadError::Unreadable { path: format!(r"%APPDATA%\{BUNDLE_ID}\{FILE_NAME}"), message })?;
+    let legacy = legacy_path().map_err(|message| LoadError::Unreadable { path: r"%APPDATA%\Headstart\settings.json".into(), message })?;
+    Store::load_carrying(path, &legacy)
+}
+
+/// The file as written, version 2. Every table and value is optional.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct File {
+    pub version: i64,
+    /// The language the player picked; missing is the system's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<LanguageCode>,
+    /// Missing until the player turns Auto inject on or back off; missing is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_mode: Option<bool>,
+    /// The key that recenters the webcam while Headstart or a game it turned on is in front.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recenter_key: Option<RecenterKey>,
+    /// True once the player puts the Games page's games in one list; missing is grouped by installed and not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_game_list: Option<bool>,
+    /// True once the player sorts the Games page's games newest first; missing is by name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub newest_first: Option<bool>,
+    /// The games the player marked with the heart, which the Games page lists before the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favourite_games: Option<GameKeys>,
+    /// False once the player has the window's close button quit Headstart; missing keeps it in the tray.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub close_to_tray: Option<bool>,
+    /// True once Headstart has said, the first time its window was closed, that it is still in the tray.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub told_about_tray: Option<bool>,
+    /// False once the player has turned off Headstart updating itself; missing is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_automatically: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<TrackerTable>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webcam: Option<WebcamTable>,
+    /// By executable name in lower case.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mouse_look: Option<BTreeMap<String, MouseLookTable>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub old_mods: Option<OldModsTable>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub box_art: Option<BoxArtTable>,
+}
+
+/// The Games page's offer to download box art from Steam or the Microsoft Store.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoxArtTable {
+    /// False once the player ticks Don't ask again; asked when missing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<bool>,
+    /// The games already offered, by art id, so the page asks again only for new ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offered: Option<ArtIds>,
+}
+
+/// The games whose old standalone head tracking mod the player chose to keep beside Headstart,
+/// so Headstart stops offering to uninstall it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OldModsTable {
+    pub keep: GameKeys,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrackerTable {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<Port>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smoothing: Option<TrackerSmoothing>,
+}
+
+/// Accela for trackers other than Headstart's webcam, run by each game's backend after its jump
+/// gate. Off for every player unless listed: a tracker may smooth already.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrackerSmoothing {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub players: Option<Players>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amount: Option<Amount>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebcamTable {
+    /// The camera's Media Foundation symbolic link, which only means something on this PC.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub camera: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fov_deg: Option<Fov>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smoothing: Option<WebcamSmoothing>,
+    /// Whether the window asks the player to pick a webcam when several are plugged in and none was chosen, or the chosen one is not plugged in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask_camera: Option<bool>,
+    /// Whether the webcam starts by itself while a game Headstart turned on runs; missing is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_start: Option<bool>,
+    /// A port on this PC the webcam's poses go to instead of Headstart's tracker port, for
+    /// another app listening there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub send_port: Option<SendPort>,
+    /// Whether the camera's tilt is measured as the webcam starts and the centre levelled by
+    /// it; missing is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub camera_tilt: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebcamSmoothing {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<Engine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amount: Option<Amount>,
+    /// How firmly Hold holds an axis the head is not moving while it moves another, 0 not at all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moves: Option<Amount>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MouseLookTable {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counts_per_degree: Option<CountsPerDegree>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invert_yaw: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invert_pitch: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pause_on_cursor: Option<bool>,
+}
+
+impl File {
+    /// The language the player picked, by its code; None follows the system.
+    pub fn language(&self) -> Option<&str> {
+        self.language.as_ref().map(LanguageCode::get)
+    }
+
+    pub fn auto_on(&self) -> bool {
+        self.auto_mode == Some(true)
+    }
+
+    /// The window's close button hides Headstart to the tray rather than quitting it.
+    pub fn close_to_tray(&self) -> bool {
+        self.close_to_tray != Some(false)
+    }
+
+    /// Headstart downloads its own newer version and installs it at its next start.
+    pub fn update_automatically(&self) -> bool {
+        self.update_automatically != Some(false)
+    }
+
+    pub fn told_about_tray(&self) -> bool {
+        self.told_about_tray == Some(true)
+    }
+
+    /// The webcam may start by itself, whether the game was turned on by Auto inject or by hand.
+    pub fn webcam_auto_on(&self) -> bool {
+        self.webcam.as_ref().and_then(|w| w.auto_start) != Some(false)
+    }
+
+    /// The recenter key's canonical text, `recenter::DEFAULT_KEY` where the player set none.
+    pub fn recenter_key(&self) -> &str {
+        self.recenter_key.as_ref().map_or(crate::recenter::DEFAULT_KEY, |k| k.get())
+    }
+
+    /// The player chose to keep this game's old standalone head tracking mod beside Headstart.
+    pub fn keeps_old_mod(&self, game: &str) -> bool {
+        self.old_mods.as_ref().is_some_and(|t| t.keep.get().iter().any(|k| k.get() == game))
+    }
+
+    pub fn tracker_port(&self) -> u16 {
+        self.tracker.as_ref().and_then(|t| t.port).map_or(DEFAULT_PORT, Port::get)
+    }
+
+    /// The tracker smoothing: which players, how much, and what the player set of it.
+    pub fn tracker_smoothing(&self) -> TrackerSmoothingValues {
+        let s = self.tracker.as_ref().and_then(|t| t.smoothing.as_ref());
+        let players = s.and_then(|s| s.players.as_ref());
+        let amount = s.and_then(|s| s.amount);
+        TrackerSmoothingValues {
+            players: players.map_or_else(Vec::new, |p| p.get().to_vec()),
+            amount: amount.map_or(EXTERNAL_TRACKER_KNOB, Amount::get),
+            set: TrackerSmoothingSet { players: players.is_some(), amount: amount.is_some() },
+        }
+    }
+
+    /// What `tracker_smoothing` says of one player, without the list: whether the player is
+    /// in it, and the amount.
+    pub fn tracker_smoothing_for(&self, player: u8) -> (bool, f64) {
+        let s = self.tracker.as_ref().and_then(|t| t.smoothing.as_ref());
+        let listed = s.and_then(|s| s.players.as_ref()).is_some_and(|p| p.get().contains(&player));
+        (listed, s.and_then(|s| s.amount).map_or(EXTERNAL_TRACKER_KNOB, Amount::get))
+    }
+
+    /// The webcam settings, with the field of view for the chosen camera.
+    pub fn webcam(&self) -> WebcamValues {
+        let camera = self.webcam.as_ref().and_then(|w| w.camera.as_deref());
+        self.webcam_on(camera)
+    }
+
+    /// The webcam settings, with the field of view for `camera`: the one a session runs on,
+    /// which Auto webcam picks when none is chosen.
+    pub fn webcam_on(&self, camera: Option<&str>) -> WebcamValues {
+        let (no_table, no_smoothing) = (WebcamTable::default(), WebcamSmoothing::default());
+        let w = self.webcam.as_ref().unwrap_or(&no_table);
+        let s = w.smoothing.as_ref().unwrap_or(&no_smoothing);
+        let fov_listed = camera.and_then(listed_fov);
+        WebcamValues {
+            camera: w.camera.clone(),
+            fov_deg: w.fov_deg.map(Fov::get).or(fov_listed.map(|l| l.fov_deg)).unwrap_or(DEFAULT_FOV_DEG),
+            fov_listed,
+            smoothing: s.amount.map_or(WEBCAM_SMOOTHING.knob, Amount::get),
+            moves: s.moves.map_or(WEBCAM_SMOOTHING.moves, Amount::get),
+            engine: s.engine.unwrap_or(WEBCAM_SMOOTHING.engine),
+            ask_camera: w.ask_camera.unwrap_or(true),
+            auto_start: w.auto_start.unwrap_or(true),
+            send_port: w.send_port.map(SendPort::get),
+            camera_tilt: w.camera_tilt.unwrap_or(true),
+            set: WebcamSet {
+                fov_deg: w.fov_deg.is_some(),
+                smoothing: s.amount.is_some(),
+                moves: s.moves.is_some(),
+                engine: s.engine.is_some(),
+                ask_camera: w.ask_camera.is_some(),
+            },
+        }
+    }
+
+    /// A game's mouse look tuning, with what the player set in it.
+    pub fn mouse_look(&self, exe: &str) -> MouseLookValues {
+        let t = self.mouse_look.as_ref().and_then(|m| m.get(exe)).cloned().unwrap_or_default();
+        let d = Tuning::default();
+        MouseLookValues {
+            tuning: Tuning {
+                counts_per_degree: t.counts_per_degree.map_or(d.counts_per_degree, CountsPerDegree::get),
+                invert_yaw: t.invert_yaw.unwrap_or(d.invert_yaw),
+                invert_pitch: t.invert_pitch.unwrap_or(d.invert_pitch),
+                pause_on_cursor: t.pause_on_cursor.unwrap_or(d.pause_on_cursor),
+            },
+            set: MouseLookSet {
+                counts_per_degree: t.counts_per_degree.is_some(),
+                invert_yaw: t.invert_yaw.is_some(),
+                invert_pitch: t.invert_pitch.is_some(),
+                pause_on_cursor: t.pause_on_cursor.is_some(),
+            },
+        }
+    }
+
+    /// Drops tables left with nothing set, so the writer puts no empty headers in the file.
+    fn prune(&mut self) {
+        if let Some(t) = &mut self.tracker {
+            if t.smoothing.as_ref().is_some_and(|s| s.players.is_none() && s.amount.is_none()) {
+                t.smoothing = None;
+            }
+            if t.port.is_none() && t.smoothing.is_none() {
+                self.tracker = None;
+            }
+        }
+        if let Some(w) = &mut self.webcam {
+            if w.smoothing.as_ref().is_some_and(|s| s.engine.is_none() && s.amount.is_none() && s.moves.is_none()) {
+                w.smoothing = None;
+            }
+            if w.camera.is_none() && w.fov_deg.is_none() && w.smoothing.is_none() && w.ask_camera.is_none() && w.auto_start.is_none() && w.send_port.is_none() && w.camera_tilt.is_none() {
+                self.webcam = None;
+            }
+        }
+        if let Some(m) = &mut self.mouse_look {
+            m.retain(|_, t| *t != MouseLookTable::default());
+            if m.is_empty() {
+                self.mouse_look = None;
+            }
+        }
+        if self.favourite_games.as_ref().is_some_and(|g| g.get().is_empty()) {
+            self.favourite_games = None;
+        }
+        if self.old_mods.as_ref().is_some_and(|t| t.keep.get().is_empty()) {
+            self.old_mods = None;
+        }
+        if let Some(b) = &mut self.box_art {
+            if b.offered.as_ref().is_some_and(|o| o.get().is_empty()) {
+                b.offered = None;
+            }
+            if b.ask.is_none() && b.offered.is_none() {
+                self.box_art = None;
+            }
+        }
+    }
+
+    fn text(&self) -> String {
+        format!("{HEADER}{}", toml::to_string(self).expect("the settings serialize"))
+    }
+}
+
+/// Why the file could not be read. Headstart opens to one screen that says so.
+#[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LoadError {
+    #[error("Headstart could not read {path}: {message}")]
+    Unreadable { path: String, message: String },
+    #[error("{path} was written by a newer version of Headstart (settings version {version}; this one reads {VERSION})")]
+    Newer { path: String, version: i64 },
+}
+
+/// Why a change was not made. The file and Headstart's copy are as they were.
+#[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ChangeError {
+    #[error("settings.toml was changed outside Headstart, so nothing was written")]
+    Changed { path: String },
+    #[error("{message}")]
+    Refused { message: String },
+    #[error("{message}")]
+    Failed { message: String },
+}
+
+/// The file's text as Headstart reads it: the version first, then every key and value.
+pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
+    let unreadable = |message: String| LoadError::Unreadable { path: path.display().to_string(), message };
+    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| unreadable(e.to_string()))?;
+    match table.get("version") {
+        None => return Err(unreadable("it has no version line, so Headstart cannot tell which Headstart wrote it".into())),
+        Some(toml::Value::Integer(v)) if *v > VERSION => return Err(LoadError::Newer { path: path.display().to_string(), version: *v }),
+        // Version 3 added one_game_list, version 4 the webcam's auto_start, version 5
+        // close_to_tray and told_about_tray, version 6 update_automatically, version 7
+        // newest_first, version 8 favourite_games, version 9 the webcam's camera_tilt and
+        // version 10 language, so a version 2 to 9 file reads as it stands.
+        Some(toml::Value::Integer(v)) if (2..=VERSION).contains(v) => {}
+        Some(toml::Value::Integer(1)) => {
+            if let Some(without) = without_v1_webcam_tracker(table).map_err(unreadable)? {
+                return without.try_into().map_err(|e: toml::de::Error| unreadable(e.to_string()));
+            }
+        }
+        Some(v) => return Err(unreadable(format!("its version is {v}; this Headstart reads versions 1 to {VERSION}"))),
+    }
+    toml::from_str(text).map_err(|e: toml::de::Error| unreadable(e.to_string()))
+}
+
+/// A version 1 file may name one of two webcam trackers in `[webcam] tracker`, which is all
+/// that sets it apart from version 2. Returns the file without that key, or None when it has
+/// none and reads as it stands.
+fn without_v1_webcam_tracker(mut file: toml::Table) -> Result<Option<toml::Table>, String> {
+    let Some(toml::Value::Table(webcam)) = file.get_mut("webcam") else { return Ok(None) };
+    match webcam.remove("tracker") {
+        None => Ok(None),
+        Some(toml::Value::String(name)) if name == "headshot" || name == "mediapipe" => Ok(Some(file)),
+        Some(other) => Err(format!("[webcam] tracker is {other}; in a version 1 file it is \"headshot\" or \"mediapipe\"")),
+    }
+}
+
+/// The settings Headstart runs on, with the bytes last read from or written to the file.
+#[derive(Debug)]
+pub struct Store {
+    path: PathBuf,
+    file: File,
+    /// `None` when there is no file.
+    bytes: Option<Vec<u8>>,
+}
+
+fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+impl Store {
+    /// Loads `path`, or with no file there and an earlier Headstart's settings.json at `legacy`,
+    /// writes the choices carried over from it to `path` first. The old file is left as it was.
+    pub fn load_carrying(path: PathBuf, legacy: &Path) -> Result<Store, LoadError> {
+        let unreadable = |path: &Path, message: String| LoadError::Unreadable { path: path.display().to_string(), message };
+        if read_bytes(&path).map_err(|m| unreadable(&path, m))?.is_some() {
+            return Store::load(path);
+        }
+        let Some(old) = read_bytes(legacy).map_err(|m| unreadable(legacy, m))? else { return Store::load(path) };
+        let text = String::from_utf8(old).map_err(|e| unreadable(legacy, format!("it is not UTF-8 text ({e})")))?;
+        let file = carry_over(&text).map_err(|m| unreadable(legacy, m))?;
+        if file == (File { version: VERSION, ..File::default() }) {
+            return Store::load(path);
+        }
+        let mut store = Store { path, file: File { version: VERSION, ..File::default() }, bytes: None };
+        let text = file.text();
+        store.write(&text).map_err(|m| unreadable(&store.path, m))?;
+        store.file = file;
+        store.bytes = Some(text.into_bytes());
+        Ok(store)
+    }
+
+    pub fn load(path: PathBuf) -> Result<Store, LoadError> {
+        let bytes = read_bytes(&path).map_err(|message| LoadError::Unreadable { path: path.display().to_string(), message })?;
+        let file = match &bytes {
+            None => File { version: VERSION, ..File::default() },
+            Some(b) => {
+                let text = std::str::from_utf8(b).map_err(|e| LoadError::Unreadable {
+                    path: path.display().to_string(),
+                    message: format!("it is not UTF-8 text ({e})"),
+                })?;
+                parse(text, &path)?
+            }
+        };
+        Ok(Store { path, file, bytes })
+    }
+
+    pub fn file(&self) -> &File {
+        &self.file
+    }
+
+    /// Applies one edit and writes the file. On any error the file on disk and this copy
+    /// are left as they were.
+    pub fn change(&mut self, edit: &Edit) -> Result<(), ChangeError> {
+        let failed = |message: String| ChangeError::Failed { message };
+        let now = read_bytes(&self.path).map_err(|e| failed(format!("Headstart could not read {}: {e}", self.path.display())))?;
+        if now != self.bytes {
+            return Err(ChangeError::Changed { path: self.path.display().to_string() });
+        }
+        let mut file = self.file.clone();
+        file.version = VERSION;
+        file.apply(edit).map_err(|message| ChangeError::Refused { message })?;
+        let text = file.text();
+        let reread = parse(&text, &self.path).map_err(|e| failed(format!("Headstart wrote settings it could not read back: {e}")))?;
+        assert_eq!(reread, file, "settings.toml reads back as written");
+        // `now` was the file a moment ago, so with the same text there is nothing to write.
+        if self.bytes.as_deref() != Some(text.as_bytes()) {
+            self.write(&text).map_err(failed)?;
+        }
+        self.file = file;
+        self.bytes = Some(text.into_bytes());
+        Ok(())
+    }
+
+    fn write(&self, text: &str) -> Result<(), String> {
+        write_toml(&self.path, text)
+    }
+}
+
+/// Writes `text` to `<path>.tmp` beside the TOML file at `path` and renames it over the file,
+/// so a write that fails leaves the file as it was. Makes the folder first.
+pub fn write_toml(path: &Path, text: &str) -> Result<(), String> {
+    let dir = path.parent().expect("Headstart's TOML files sit in a folder");
+    std::fs::create_dir_all(dir).map_err(|e| format!("Headstart could not make {}: {e}", dir.display()))?;
+    let tmp = path.with_extension("toml.tmp");
+    let write = || -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()
+    };
+    write().map_err(|e| format!("Headstart could not write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("Headstart could not replace {} with {}: {e}", path.display(), tmp.display()))
+}
+
+/// Moves the file that could not be read aside as `<its name>.unreadable-<stamp>`, so Headstart
+/// starts with its defaults. Refused for a newer Headstart's file, which that Headstart still needs.
+pub fn move_aside(problem: &LoadError, stamp: &str) -> Result<PathBuf, String> {
+    let path = match problem {
+        LoadError::Newer { .. } => {
+            return Err("A newer Headstart's settings are not moved aside; install that version, or move the file yourself".into())
+        }
+        LoadError::Unreadable { path, .. } => Path::new(path),
+    };
+    let name = path.file_name().ok_or_else(|| format!("{} names no file", path.display()))?.to_string_lossy();
+    let aside = path.with_file_name(format!("{name}.unreadable-{stamp}"));
+    std::fs::rename(path, &aside).map_err(|e| format!("Headstart could not rename {} to {}: {e}", path.display(), aside.display()))?;
+    Ok(aside)
+}
+

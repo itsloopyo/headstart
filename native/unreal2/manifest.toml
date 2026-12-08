@@ -1,0 +1,16 @@
+name = "unreal2"
+label = "Unreal Engine 1/2 backend"
+about = "reflection measured on the running game, ProcessEvent view hook, per-game profiles"
+dll_x86 = "UniversalHeadTracking.Unreal2.dll"
+
+# Unreal Engine 1 and 2 keep the executable in System beside Core.dll,
+# Engine.dll and the script packages they load.
+[[game]]
+label = "Unreal Engine 1/2"
+files = ["Core.u"]
+modules = ["Engine.dll"]
+
+# BioShock's Vengeance engine links Core and Engine into the executable.
+[[game]]
+label = "Unreal Engine 2.5 (Vengeance)"
+exe = ["Bioshock.exe", "BioshockHD.exe", "Bioshock2HD.exe"]

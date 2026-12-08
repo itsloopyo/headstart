@@ -1,0 +1,218 @@
+# SPDX-License-Identifier: LicenseRef-Headstart
+# Copyright (c) 2026 itsloopyo
+
+# Tests src-tauri/installer-hooks.nsh: builds scripts/installer-hooks-test.nsi with the NSIS
+# scripts/fetch-nsis.mjs keeps in vendor\nsis (the one Tauri builds the installer with), runs it
+# silently against scratch install folders and checks that backend\ is replaced whole and each
+# game's settings file is carried over.
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$repo = Split-Path -Parent $PSScriptRoot
+$makensis = Join-Path $repo 'vendor\nsis\makensis.exe'
+if (-not (Test-Path $makensis)) {
+    throw "No NSIS at $makensis. 'pixi run test-installer' fetches it first, and 'pixi run fetch-nsis' fetches it alone."
+}
+
+# Chinese, Russian, Japanese, Korean, Thai and Turkish letters, which no one ANSI code page but
+# UTF-8 spells. As codes: Windows PowerShell reads a script with no byte order mark as ANSI.
+$mixed = -join [char[]](0x6E38, 0x620F, 0x20, 0x0438, 0x0433, 0x20, 0x30B2, 0x30E0, 0x20, 0xAC8C, 0xC784, 0x20, 0x0E40, 0x0E01, 0x20, 0x0131, 0x011F, 0x0130)
+$work = Join-Path ([IO.Path]::GetTempPath()) ("headstart-hooks-test-" + [Guid]::NewGuid().ToString('N') + " $mixed")
+New-Item -ItemType Directory $work | Out-Null
+$failures = [Collections.Generic.List[string]]::new()
+function Check([bool]$ok, [string]$what) {
+    if ($ok) { Write-Host "  ok    $what" } else { Write-Host "  FAIL  $what"; $failures.Add($what) }
+}
+function Put([string]$path, [string]$text) {
+    New-Item -ItemType Directory -Force (Split-Path -Parent $path) | Out-Null
+    [IO.File]::WriteAllText($path, $text)
+}
+function Text([string]$path) { if (Test-Path $path) { [IO.File]::ReadAllText($path) } else { $null } }
+
+try {
+    $exe = Join-Path $work 'hooks-test.exe'
+    & $makensis /V2 "/DOUTFILE=$exe" "/DHOOKS=$(Join-Path $repo 'src-tauri\installer-hooks.nsh')" (Join-Path $PSScriptRoot 'installer-hooks-test.nsi')
+    if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
+
+    function Install([string]$dir, [string]$hook = '') {
+        $installerArgs = @('/S')
+        if ($hook) { $installerArgs += "/HOOK=$hook" }
+        $installerArgs += "/D=$dir"
+        $p = Start-Process -FilePath $exe -ArgumentList $installerArgs -Wait -PassThru
+        return $p.ExitCode
+    }
+    function Leftovers([string]$dir) {
+        @(Get-ChildItem $dir -Directory | Where-Object { $_.Name -like 'backend.*' } | ForEach-Object Name)
+    }
+    # A process that loads a copy of a system DLL from <dll> and opens <log> as the backend's
+    # log does (cameraunlock-core file_log.cpp: write, read sharing only), as a game does.
+    function Start-Game([string]$dll, [string]$log) {
+        # Both go inside single quotes below, and a temp folder can hold one (a user named O'Brien).
+        $dllText = $dll.Replace("'", "''")
+        $logText = $log.Replace("'", "''")
+        # The process says when it holds both. Its module list cannot tell: read before the
+        # loader has built it, it fails with ERROR_PARTIAL_COPY, and PowerShell gives $null.
+        $testPid = $PID
+        $readyName = 'Local\headstart-hooks-test-' + [Guid]::NewGuid().ToString('N')
+        $ready = [Threading.EventWaitHandle]::new($false, 'ManualReset', $readyName)
+        try {
+            $h = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command',
+                "`$ErrorActionPreference = 'Stop'; Add-Type -Name K -Namespace W -MemberDefinition '[DllImport(\`"kernel32\`")] public static extern System.IntPtr LoadLibraryW([MarshalAs(UnmanagedType.LPWStr)] string p);'; if ([W.K]::LoadLibraryW('$dllText') -eq [IntPtr]::Zero) { exit 3 }; `$f = if ('$logText') { [IO.File]::Open('$logText', 'Create', 'Write', 'Read') }; [void][Threading.EventWaitHandle]::OpenExisting('$readyName').Set(); (Get-Process -Id $testPid).WaitForExit()"
+            # Without a handle taken while it runs, a process object reports no exit code.
+            $null = $h.Handle
+            $what = if ($log) { "loaded $dll and opened $log" } else { "loaded $dll" }
+            $deadline = (Get-Date).AddSeconds(60)
+            while (-not $ready.WaitOne(200)) {
+                if ($h.HasExited) { throw "the test process exited with code $($h.ExitCode) before it had $what" }
+                if ((Get-Date) -gt $deadline) { Stop-Game $h; throw "the test process had not $what after 60 s" }
+            }
+        } finally {
+            $ready.Dispose()
+        }
+        return $h
+    }
+    function Stop-Game($h) {
+        Stop-Process -Id $h.Id -Force -ErrorAction SilentlyContinue
+        $h.WaitForExit()
+    }
+    $systemDll = Join-Path $env:SystemRoot 'System32\version.dll'
+
+    Write-Host 'a fresh install'
+    $d = Join-Path $work 'fresh'
+    Check ((Install $d) -eq 0) 'exits 0'
+    Check (Test-Path "$d\headstart-was-closed") 'Headstart is closed on the way'
+    Check ((Text "$d\backend\unreal\manifest.toml") -eq 'new') 'backend is written'
+    Check (@(Leftovers $d).Count -eq 0) 'no backend.old or backend.remove.<n>'
+
+    Write-Host 'an upgrade'
+    $d = Join-Path $work 'upgrade'
+    Put "$d\backend\unreal\manifest.toml" 'old'
+    Put "$d\backend\unreal\profiles\Kept.toml" 'old'
+    Put "$d\backend\unreal\profiles\Bodycam.toml" 'old'
+    Put "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini" 'settings'
+    Put "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.log" 'log'
+    Put "$d\backend\rage\manifest.toml" 'old'
+    Put "$d\backend\rage\UniversalHeadTracking.RDR2.ini" 'settings'
+    Put "$d\headstart.exe" 'app'
+    Check ((Install $d) -eq 0) 'exits 0'
+    Check (-not (Test-Path "$d\backend\unreal\profiles\Bodycam.toml")) 'a profile the new build dropped is gone'
+    Check ((Text "$d\backend\unreal\profiles\Kept.toml") -eq 'new') 'a profile the new build has is the new one'
+    Check (-not (Test-Path "$d\backend\rage")) 'a backend the new build dropped is gone'
+    Check ((Text "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini") -eq 'settings') "a game's settings file is carried over"
+    Check (-not (Test-Path "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.log")) 'a log is not carried over'
+    Check ((Text "$d\headstart.exe") -eq 'app') 'files outside backend are left alone'
+    Check (@(Leftovers $d).Count -eq 0) 'no backend.old or backend.remove.<n>'
+
+    Write-Host 'an install that did not finish before, with a setting changed since'
+    $d = Join-Path $work 'unfinished'
+    Put "$d\backend.old\unreal\manifest.toml" 'old'
+    Put "$d\backend.old\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini" 'settings'
+    Put "$d\backend.old\unreal\UniversalHeadTracking.Abzu-Win64-Shipping.ini" 'old settings'
+    Put "$d\backend\unreal\manifest.toml" 'partial'
+    Put "$d\backend\unreal\profiles\Partial.toml" 'partial'
+    Put "$d\backend\unreal\UniversalHeadTracking.Abzu-Win64-Shipping.ini" 'changed since'
+    Check ((Install $d) -eq 0) 'exits 0'
+    Check (-not (Test-Path "$d\backend\unreal\profiles\Partial.toml")) 'what the unfinished install copied is gone'
+    Check ((Text "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini") -eq 'settings') 'the settings come from backend.old'
+    Check ((Text "$d\backend\unreal\UniversalHeadTracking.Abzu-Win64-Shipping.ini") -eq 'changed since') 'a setting changed after the unfinished install is kept'
+    Check (@(Leftovers $d).Count -eq 0) 'no backend.old or backend.remove.<n>'
+
+    Write-Host 'an upgrade while a game has a backend DLL loaded and its log open'
+    $d = Join-Path $work 'game'
+    Put "$d\backend\unreal\manifest.toml" 'old'
+    Put "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini" 'settings'
+    Copy-Item $systemDll "$d\backend\unreal\Loaded.dll"
+    $game = Start-Game "$d\backend\unreal\Loaded.dll" "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.log"
+    try {
+        Check ((Install $d) -eq 3) 'a silent install exits 3'
+        Check (-not (Test-Path "$d\headstart-was-closed")) 'and stops before Headstart is closed'
+        Check ((Text "$d\backend\unreal\manifest.toml") -eq 'old') 'backend is left as it was'
+        Check (@(Leftovers $d).Count -eq 0) 'no backend.old or backend.remove.<n>'
+        Check ((Install $d 'PREUNINSTALL') -ne 0) 'the uninstaller stops before deleting anything'
+        Check ((Text "$d\backend\unreal\manifest.toml") -eq 'old') 'backend is still as it was'
+    } finally {
+        Stop-Game $game
+    }
+    Check ((Install $d 'PREUNINSTALL') -eq 0) 'with the game closed the uninstaller goes on'
+    Check ((Text "$d\backend\unreal\manifest.toml") -eq 'old') 'and its check leaves backend in place'
+
+    Write-Host 'an upgrade while headstart-cli.exe is running'
+    $d = Join-Path $work 'cli'
+    Put "$d\backend\unreal\manifest.toml" 'old'
+    Copy-Item (Join-Path $env:SystemRoot 'System32\ping.exe') "$d\headstart-cli.exe"
+    $cli = Start-Process "$d\headstart-cli.exe" -ArgumentList '-n', '600', '127.0.0.1' -WindowStyle Hidden -PassThru
+    $null = $cli.Handle
+    try {
+        Check ((Install $d) -eq 4) 'a silent install exits 4'
+        Check (-not $cli.HasExited) 'with headstart-cli.exe still running'
+        # Not Get-FileHash: started from PowerShell 7, as on the runners, Windows PowerShell can fail to find it.
+        $same = [System.Linq.Enumerable]::SequenceEqual([byte[]][IO.File]::ReadAllBytes("$d\headstart-cli.exe"), [byte[]][IO.File]::ReadAllBytes((Join-Path $env:SystemRoot 'System32\ping.exe')))
+        Check $same 'and unchanged'
+        Check (-not (Test-Path "$d\headstart-was-closed")) 'and stops before Headstart is closed'
+        Check ((Text "$d\backend\unreal\manifest.toml") -eq 'old') 'backend is left as it was'
+        Check (@(Leftovers $d).Count -eq 0) 'no backend.uninstall-check, backend.old or backend.remove.<n>'
+    } finally {
+        Stop-Game $cli
+    }
+    Check ((Install $d) -eq 0) 'with headstart-cli.exe closed the install exits 0'
+    Check ((Text "$d\backend\unreal\manifest.toml") -eq 'new') 'and backend is the new build'
+
+    Write-Host 'an uninstall whose check left backend as backend.uninstall-check'
+    $d = Join-Path $work 'stranded-uninstall'
+    Put "$d\backend.uninstall-check\unreal\manifest.toml" 'old'
+    Check ((Install $d 'PREUNINSTALL') -eq 0) 'the next uninstall goes on'
+    Check ((Text "$d\backend\unreal\manifest.toml") -eq 'old') 'with backend moved back'
+    Check (@(Leftovers $d).Count -eq 0) 'no backend.uninstall-check'
+    $d = Join-Path $work 'stranded-install'
+    Put "$d\backend.uninstall-check\unreal\manifest.toml" 'old'
+    Put "$d\backend.uninstall-check\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini" 'settings'
+    Check ((Install $d) -eq 0) 'the next install exits 0'
+    Check ((Text "$d\backend\unreal\manifest.toml") -eq 'new') 'backend is the new build'
+    Check ((Text "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini") -eq 'settings') "a game's settings file is carried over from it"
+    Check (@(Leftovers $d).Count -eq 0) 'no backend.uninstall-check, backend.old or backend.remove.<n>'
+
+    Write-Host 'a backend.uninstall-check beside a backend an older installer laid down after it'
+    foreach ($hook in @('PREUNINSTALL', '')) {
+        $d = Join-Path $work "stranded-beside-$hook"
+        Put "$d\backend.uninstall-check\unreal\manifest.toml" 'checked'
+        Put "$d\backend.uninstall-check\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini" 'settings'
+        Put "$d\backend.uninstall-check\unreal\UniversalHeadTracking.Abzu-Win64-Shipping.ini" 'old settings'
+        Put "$d\backend\unreal\manifest.toml" 'laid since'
+        Put "$d\backend\unreal\UniversalHeadTracking.Abzu-Win64-Shipping.ini" 'changed since'
+        Check ((Install $d $hook) -eq 0) "the $(if ($hook) { 'uninstaller' } else { 'installer' }) goes on"
+        Check ((Text "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini") -eq 'settings') 'a settings file only the checked folder had is kept'
+        Check ((Text "$d\backend\unreal\UniversalHeadTracking.Abzu-Win64-Shipping.ini") -eq 'changed since') 'a setting changed since is kept'
+        Check (@(Leftovers $d).Count -eq 0) 'no backend.uninstall-check, backend.old or backend.remove.<n>'
+    }
+
+    Write-Host 'two upgrades while a process has a backend DLL loaded (no log open)'
+    $d = Join-Path $work 'loaded'
+    Put "$d\backend\unreal\manifest.toml" 'old'
+    Put "$d\backend\unreal\profiles\Bodycam.toml" 'old'
+    Copy-Item $systemDll "$d\backend\unreal\Loaded.dll"
+    $game = Start-Game "$d\backend\unreal\Loaded.dll" ''
+    try {
+        Check ((Install $d) -eq 0) 'exits 0'
+        Check (-not (Test-Path "$d\backend\unreal\profiles\Bodycam.toml")) 'the dropped profile is gone from backend'
+        Check ((Text "$d\backend\unreal\manifest.toml") -eq 'new') 'backend is the new build'
+        Check (Test-Path "$d\backend.remove.1\unreal\Loaded.dll") 'the loaded DLL waits in backend.remove.1'
+        Check ((Install $d) -eq 0) 'a second install with the DLL still held exits 0'
+        Check ((Text "$d\backend\unreal\manifest.toml") -eq 'new') 'backend is the new build again'
+        Check ((@(Leftovers $d) -join ',') -eq 'backend.remove.1') 'only the held backend.remove.1 is left'
+    } finally {
+        Stop-Game $game
+    }
+    Put "$d\backend.old\unreal\manifest.toml" 'stray'
+    Put "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini" 'settings'
+    Check ((Install $d 'POSTUNINSTALL') -eq 0) 'the uninstaller exits 0'
+    Check (@(Leftovers $d).Count -eq 0) 'the uninstaller deletes backend.old and backend.remove.<n>'
+    Check ((Text "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini") -eq 'settings') 'the uninstaller leaves the settings files'
+} finally {
+    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}
+
+if ($failures.Count -gt 0) {
+    throw "$($failures.Count) installer hook check(s) failed: $($failures -join '; ')"
+}
+Write-Host 'installer hooks: all checks passed'

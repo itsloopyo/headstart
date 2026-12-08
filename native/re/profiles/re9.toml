@@ -1,0 +1,134 @@
+schema = 2
+
+# Every name below is from resident-evil-requiem-headtracking (v0.5.1, 80a7b41) and
+# its notes, where each was found and checked in the game.
+[game]
+name = "Resident Evil Requiem"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 3764200, read 2026-12-03)"
+exe = "re9.exe"
+engine = "re-engine"
+steam = 3764200
+culling = "unproven: BeforeRendering in native/re/src/camera.cpp puts the pose on the primary camera's world matrix for the BeginRendering stage and takes it off when that stage returns; the renderer's PrepareRendering is an empty function in re3, re4, re7 and Village (re7.exe 0x57B2E0), and the camera's view getter, reached from UpdatePrimitive after BeginRendering, rebuilds from the transform when it is called, so which stage culls, and whether the earlier primitive, area map and geometry stages pick LODs or stream by facing, was never settled; re9.exe is not on this machine, so this rests on the other games"
+# None. Single player only: the Steam store lists Single-player and no
+# multiplayer category and no anti-cheat notice (store
+# API, 2026-11-13). The Steam copy (build 23634047) has no anti-cheat file and
+# no EOS SDK in its install, and re9.exe names no EasyAntiCheat, BattlEye,
+# PunkBuster or Valve Anti-Cheat. Its only anti-cheat words are startAntiCheat,
+# stopAntiCheat, SyncRemoveMemberOnAntiCheat and EosAntiCheatHelper, among the
+# engine's method and type names, the words re4.toml records for re4.exe.
+anticheat = []
+
+# What the fleet mod's gate answered on in Requiem: the managers its probes found
+# (app.GuiManager, app.SceneTransitionManager, app.CharacterManager) and the
+# readings that hold the pose. cameraunlock-core manager_probe_checks.cpp, with the
+# probes a Requiem session log showed found.
+[[gate]]
+singleton = "app.GuiManager"
+method = "get_CurrentSituationType"
+holds_when = "zero_or_more"
+reason = "a cut scene or menu situation"
+
+[[gate]]
+singleton = "app.SceneTransitionManager"
+method = "get_IsRunningTransition"
+holds_when = "true"
+reason = "a scene transition"
+
+[[gate]]
+singleton = "app.CharacterManager"
+method = "getPlayerContextRef"
+holds_when = "null"
+reason = "no player (a menu or loading)"
+
+# The pause menu leaves GlobalSpeed running and none of the checks above holds on
+# it, so the gate reads the manager's pause bits, a System.UInt64: 0 in play, 2
+# with PAUSE MENU open, 0 again once it closes (read in the game, 2026-11-02).
+[[gate]]
+singleton = "app.PauseManager"
+field = "_CurrentPauseTypeBits"
+reason = "a pause"
+
+# Death: the player's HitPoint answers IsDead from the frame its hit points reach
+# 0, through the 7 s Grace takes to fall, until YOU ARE DEAD sets the pause bits
+# above; Continue builds a new player context that reads false (read in the
+# game, 2026-11-04). The fleet's Requiem mod has no death check.
+[[gate]]
+singleton = "app.CharacterManager"
+method = "getPlayerContextRef"
+then = ["get_HitPoint", "get_IsDead"]
+holds_when = "true"
+reason = "the player is dead"
+
+# On the player root cp_A100, which carries the camera, the arms, the weapon and
+# the round's start point. src/camera/player_rig.cpp:17-19
+[player]
+component = "app.PlayerCameraPositionSetting"
+
+# _IsHold is the game's own sights-up state (input flags follow the button).
+# Revolver eye relief: at 0.15 m the rear sight is still in the picture, at 0.20 m
+# the eye has passed it. NOTES "Aim state", "Lean direction fixed".
+[ads]
+aiming = "_IsHold"
+forward_stop_m = 0.15
+
+# The player's own filter: the bullet layers miss walls the body collides with.
+# src/camera/lean_trace.cpp:38-43
+[collision]
+filter_component = "via.physics.CharacterController"
+
+# Gui_ui2020's node "layout" sits at the canvas centre. Layers 1, 5 and 8 with a
+# non-zero mask are what a shot stops on; via.physics.System.getLayerIndex gives
+# Terrain, Press and Effect those indices (read in the game, 2026-11-03).
+# src/camera/gui_compensation.cpp:320-329, src/camera/aim_trace.cpp:122-131
+[reticle]
+gui = "Gui_ui2020"
+node = "layout"
+block_layers = ["Terrain", "Press", "Effect"]
+
+# Gui_ui2010's node "main" parents every marker. src/camera/gui_compensation.cpp:171-178
+[markers]
+gui = "Gui_ui2010"
+node = "main"
+
+# The beam is a pooled light the controller checks out into _CurrentLightObject.
+# src/camera/flashlight_hook.cpp:17-28
+[light]
+component = "FlashLightController"
+field = "_CurrentLightObject"
+
+# Grace holds the torch in her left hand. The dev console's `joints` lists
+# L_Arm_Clavicle, L_Arm_Upper, L_Arm_Lower, L_Arm_Hand, then L_Wep, where its
+# `who` puts the torch model HandLight, which turned with the hand (rig runs
+# 1-4, 2026-11-12). As in Resident Evil 2 the turn starts below the clavicle,
+# and L_Wep is left out because it follows the hand. The hand seen in first
+# person is the player's own skeleton's: at a -30 degree head turn these
+# joints moved it toward the beam, while the same turn on ShadowBody's copies
+# of them changed nothing on screen. `who` puts the beam, a pooled light, at
+# the head, not on the hand. With the sights up both hands are on the
+# revolver and the arm is left to the animation.
+[light.arm]
+joints = ["L_Arm_Upper", "L_Arm_Lower", "L_Arm_Hand"]
+after = "LateUpdateBehavior"
+
+# G puts the torch away and takes it out again. Put away, the controller's
+# _CurrentMeshObject (the torch model HandLight) goes null, while
+# _CurrentLightObject keeps the pooled beam, so the beam alone left the empty
+# hand posed as if holding the torch. Taken out, it is HandLight again with
+# get_Draw 1; with the sights up it stays drawn and the sights leave the arm on
+# the gun (rig run, 2026-11-15). The beam is not held back: put away, its light
+# reads get_Enabled 0, so turning it shows nothing.
+[light.arm.held]
+singleton = "app.FlashLightController"
+method = "get_CurrentMeshObject"
+then = ["get_Draw"]
+holds_when = "true"
+
+# Spine_2 -> Neck_0 -> Neck_1 -> Head_0; the first person camera is placed from
+# under Head_0 during LateUpdateBehavior. In first person the drawn body is the
+# ShadowBody child, posed through UpdateJointExpression. NOTES "Character head turn".
+[head]
+neck = "Neck_0"
+head = "Head_0"
+after = "LateUpdateBehavior"
+shadow_child = "ShadowBody"
+shadow_after = "UpdateJointExpression"

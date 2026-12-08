@@ -1,0 +1,7 @@
+name = "asura"
+label = "Asura backend"
+about = "Rebellion's Asura engine: the view found by the shape of its rotation setter, the frame split from the game's own call stacks, gates on the game's script variables"
+dll = "UniversalHeadTracking.Asura.dll"
+dll_x86 = "UniversalHeadTracking.Asura.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true

@@ -1,0 +1,11 @@
+name = "source"
+label = "Source backend"
+about = "CViewRender::RenderView hook, crosshair and flashlight follow, per-mod profiles, 32-bit and 64-bit"
+dll = "UniversalHeadTracking.Source.dll"
+dll_x86 = "UniversalHeadTracking.Source.x86.dll"
+
+# Any executable with the engine beside it. The backend picks its profile by
+# the mod client.dll loads from, so a mod no profile names is untested.
+[[game]]
+label = "Source"
+files = ["bin/engine.dll"]

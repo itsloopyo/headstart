@@ -1,0 +1,109 @@
+schema = 1
+
+# Horizon Chase Turbo: an arcade racer drawn pseudo-3D. The car stays where it is and the road (a
+# skinned mesh whose bones TrackView.SetTrack bends in x and y) scrolls past under a sky plane, so
+# the world exists ahead of the car only: a wide head turn shows the road mesh's edge. The view is
+# a fixed chase camera (CameraMovementController adds only sway and dolly), or in the Ayrton Senna
+# modes with an F1 car, the game's own cockpit camera (FirstPersonCameraController, C or O). Names
+# below are read from the game's Assembly-CSharp (Steam build 20246174, Unity 2018.4.27f1, 32-bit).
+[game]
+name = "Horizon Chase Turbo"
+local_players = "split: the Steam store page lists Shared/Split Screen PvP (app 389140, read 2026-12-03); each local player drives a PlayerCarTrackView of their own, with its own camera ([players])"
+exe = "HorizonChase.exe"
+engine = "unity"
+steam = 389140
+# Checked 2026-11-04: Steam lists no Valve Anti-Cheat for the app; no EasyAntiCheat or BattlEye
+# files; Steamworks is used for achievements, leaderboards and ghosts only. There is no live online
+# race (Live Trials race against downloaded ghosts), and a seated racing view runs in PvP anyway.
+anticheat = []
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "none: an arcade racer; nothing is aimed"
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera; the owner's log of 2026-11-07 15:25 lists no game onPreCull callback ahead of it (Host.OrderPreCull)"
+weapon = "none: an arcade racer; nothing is held"
+
+# The build's menu scenes: splash, title, map (the world tour) and the ending_* scenes. Car
+# selection has no scene of its own and shows no camera the backend takes. A race loads its track
+# scene and "game" additively; no track scene's name holds any of these.
+[gates]
+scenes = ["splash", "title", "map", "ending"]
+
+# StaticData.IsInRace: set for the length of a race, menus and loading excluded.
+[[gate]]
+kind = "while_false"
+path = "StaticData.IsInRace"
+reason = "not in a race"
+
+# TimeManager.isPaused: the pause screen (timeScale 0) and the 2.5 s resume countdown after it.
+[[gate]]
+kind = "while_true"
+path = "TimeManager.isPaused"
+reason = "paused"
+
+# GameManager.HasGameStarted: false through the track's fly-by and the countdown
+# (CameraStartAnimation drives the camera then), true 3.1 s after the countdown starts.
+[[gate]]
+kind = "while_false"
+path = "RRApplication.Instance.Game.HasGameStarted"
+reason = "fly-by and countdown"
+
+# GameManager.HasGameFinished: the finish line, then the results.
+[[gate]]
+kind = "while_true"
+path = "RRApplication.Instance.Game.HasGameFinished"
+reason = "race over"
+
+# One tracker per local player on split screen. Each PlayerCarTrackView is a local player's car
+# (other players' cars are AnotherPlayerCarTrackView), GetPlayerId() its index in
+# InputHandler.Players from 0. Its camera is the F1 cockpit camera while that is up, else
+# PlayerCar.Camera (camera_prefab/camera, the chase view). Player n's tracker listens on the
+# configured port + n - 1.
+[players]
+cameras = "find_all(PlayerCarTrackView)"
+index = "$item.GetPlayerId()"
+camera = ["$item._f1FirstPersonCameraController.FirstPersonGameCamera", "$item.GetPlayerCar().Camera"]
+count = 4
+
+# The camera rides the car, which leans into the bends: yaw about the camera's own up.
+[view]
+yaw_mode = "camera"
+
+[apply]
+mode = "view_matrix"
+
+# The road has no collider; props carry box and sphere colliders and the cars trigger boxes.
+# A lean stops at props (the trigger boxes are not walls).
+
+# Player one's F1 driver: the third-person helmet (root/sub_root/helmet_pivot on the F1 model,
+# AyrtonF1CarModelComponentHandler) turns with the player's head. Other cars have no driver.
+[head]
+bone = "RRApplication.Instance.Game.PlayerCar.PlayerView.ModelTransform.Find(\"root/sub_root/helmet_pivot\")"
+
+# The distance is a backdrop on the camera rig: camera_prefab/sky, a plane 837 wide (x -418.5
+# to 418.5, y -86 to 92) 75 ahead of camera_prefab in the asset, with background (the skyline),
+# clouds and track_backdrop (the ground at the horizon) under it. SkyMovementController slides it
+# sideways by 279 * frac(-heading / 360), a third of its width, so
+# its picture repeats every 279 and its two side edges match. A head turn past about 60 degrees
+# sees past its edge to the camera's clear colour, black (camera_prefab/camera clears to a solid
+# 0 0 0).
+# While the head pose is on:
+# - the camera clears to the sky material's top colour, _SkyColor. EnvironmentManager.m_SkyMesh
+#   shares the "sky" material (both renderers hold it in the game's assets) that
+#   AnimatedBackgroundProperty sets per track and time of day, so it is read every frame.
+#   _HorColor, the horizon
+#   colour, is near white on Grass Hills (0.79 0.93 1.00) and hid the white HUD text above the
+#   plane's top edge, where most of the uncovered view is.
+# - every mesh under each player's sky gets a copy folded 120 degrees at each side edge. The 837 wide
+#   plane and its two copies close into a triangle round the camera, and the 279 repeat lines the
+#   skyline up at both seams.
+# - the camera draws to 1000 m, as its far clip of 250 hid the copies and the plane's own corners.
+#   CameraMovementController.RefreshConfigurations sets the camera's projectionMatrix itself
+#   (mirrored in Mirror Mode), so the new far is written
+#   into that matrix too.
+[backdrop]
+clear_color = "find(EnvironmentManager).m_SkyMesh.sharedMaterial.GetColor(\"_SkyColor\")"
+meshes = "find_all(SkyMovementController)"
+fold_deg = 120
+far_clip_m = 1000
+
+[absent]
+ads = "an arcade racer; nothing is aimed"

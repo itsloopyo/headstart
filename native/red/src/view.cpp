@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "view.h"
+
+#include <Windows.h>
+
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+
+#include <cameraunlock/hooks/hook_manager.h>
+#include <cameraunlock/logging/file_log.h>
+#include <cameraunlock/memory/safe_memory.h>
+
+#include "game.h"
+#include "red_frame.h"
+
+namespace uht::red::view {
+namespace {
+
+namespace log = cameraunlock::logging;
+
+using PublishFn = std::uintptr_t (*)(void* self);
+
+PublishFn g_original = nullptr;
+std::uint32_t g_poseOffset = 0, g_poseQuat = 0;
+uht::view::PoseApplier* g_applier = nullptr;
+uht::view::LeanQuery g_lean;
+
+// The last frame's views, for the aim's checks on other threads: a seqlock, an
+// odd count while a write is under way.
+std::atomic<std::uint32_t> g_seq{0};
+Last g_last{};
+bool g_lastPosed = false;
+
+std::atomic<std::uint32_t> g_calls{0}, g_posed{0}, g_faults{0};
+std::uint64_t g_loggedAt = 0;
+constexpr std::uint64_t kLogEveryMs = 60000;
+
+// The camera's own pose: the fixed-point position, then the orientation.
+struct Pose {
+    std::int32_t fixed[3];
+    float q[4];
+};
+
+bool ReadPose(const std::uint8_t* at, Pose& out) {
+    __try {
+        std::memcpy(out.fixed, at, sizeof out.fixed);
+        std::memcpy(out.q, at + g_poseQuat, sizeof out.q);
+        return true;
+    } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
+        return false;
+    }
+}
+
+void WritePose(std::uint8_t* at, const Pose& p) {
+    std::memcpy(at, p.fixed, sizeof p.fixed);
+    std::memcpy(at + g_poseQuat, p.q, sizeof p.q);
+}
+
+void EyeMetres(const Pose& p, double m[3]) {
+    for (int i = 0; i < 3; ++i) m[i] = p.fixed[i] / frame::kFixedPerMetre;
+}
+
+bool Unitish(const float q[4]) {
+    const float n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+    return std::isfinite(n) && n > 0.9f && n < 1.1f;
+}
+
+void Store(const Pose& clean, const Pose* drawn) {
+    std::uint32_t s = g_seq.load(std::memory_order_relaxed);
+    g_seq.store(s + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    std::memcpy(g_last.clean, clean.q, sizeof g_last.clean);
+    EyeMetres(clean, g_last.cleanEye);
+    const Pose& d = drawn ? *drawn : clean;
+    std::memcpy(g_last.drawn, d.q, sizeof g_last.drawn);
+    EyeMetres(d, g_last.drawnEye);
+    g_lastPosed = drawn != nullptr;
+    g_seq.store(s + 2, std::memory_order_release);
+}
+
+std::string HeldBy() { return game::Held(); }
+bool Aiming() { return game::Aiming(); }
+
+void LogNow(void* self) {
+    const std::uint64_t now = GetTickCount64();
+    if (now - g_loggedAt < kLogEveryMs) return;
+    g_loggedAt = now;
+    log::Line("view: %u publishes, %u with the pose on, %u unreadable; the camera at %p, on %s",
+              g_calls.load(), g_posed.load(), g_faults.load(), self, game::OnMainThread() ? "the main thread" : "another thread");
+}
+
+// The last publish's clean pose, for the next frame tick's Compute.
+struct Published {
+    bool have = false;
+    void* self = nullptr;
+    Pose clean{};
+};
+SRWLOCK g_publishedLock = SRWLOCK_INIT;
+Published g_published;
+
+// The view the frame tick computed, main thread only.
+Last g_tickView{};
+bool g_tickPosed = false;
+
+// When the frame tick last computed the pose (GetTickCount64). The tick runs
+// only while the game is in its running state; a publish with no tick for this
+// long draws no pose, so a pose is never left on while nothing computes it (the
+// toggle, a lost tracker and the gates all act in the tick).
+std::atomic<std::uint64_t> g_computedAt{0};
+constexpr std::uint64_t kStaleMs = 1000;
+
+std::uintptr_t Publish(void* self) {
+    g_calls.fetch_add(1, std::memory_order_relaxed);
+    auto* at = static_cast<std::uint8_t*>(self) + g_poseOffset;
+    Pose clean;
+    if (!ReadPose(at, clean) || !Unitish(clean.q)) {
+        g_faults.fetch_add(1, std::memory_order_relaxed);
+        return g_original(self);
+    }
+    LogNow(self);
+    AcquireSRWLockExclusive(&g_publishedLock);
+    g_published = {true, self, clean};
+    ReleaseSRWLockExclusive(&g_publishedLock);
+    // The pose the frame tick computed, the one the crosshair was placed for,
+    // put on this publish's own clean view.
+    uht::pose::HeadPose applied;
+    const std::uint64_t computedAt = g_computedAt.load(std::memory_order_relaxed);
+    const bool stale = computedAt && GetTickCount64() - computedAt > kStaleMs;
+    static std::atomic<bool> wasStale{false};
+    if (wasStale.exchange(stale, std::memory_order_relaxed) != stale) {
+        if (stale) log::Line("view: no frame tick for %llu ms, so the camera is drawn without the pose until one comes", kStaleMs);
+        else log::Line("view: the frame tick is back, and the pose with it");
+    }
+    if (!g_applier->Last(applied) || !computedAt || stale) {
+        Store(clean, nullptr);
+        return g_original(self);
+    }
+    double m[3];
+    EyeMetres(clean, m);
+    Vec3 location = frame::FromRed(m);
+    Rot rotation = frame::RotFromRed(clean.q);
+    g_applier->ApplyLast(location, rotation);
+    Pose drawn = clean;
+    frame::RotToRed(rotation, drawn.q);
+    double posed[3];
+    frame::ToRed(location, posed);
+    for (int i = 0; i < 3; ++i)
+        drawn.fixed[i] = clean.fixed[i] + static_cast<std::int32_t>(std::llround((posed[i] - m[i]) * frame::kFixedPerMetre));
+    Store(clean, &drawn);
+    g_posed.fetch_add(1, std::memory_order_relaxed);
+    WritePose(at, drawn);
+    const std::uintptr_t r = g_original(self);
+    // Put the clean pose back unless the publish replaced ours with its own.
+    Pose now;
+    if (ReadPose(at, now) && std::memcmp(&now, &drawn, sizeof now) == 0) WritePose(at, clean);
+    return r;
+}
+
+}  // namespace
+
+void Install(std::uintptr_t base, const discover::Found& found, uht::view::PoseApplier& applier,
+             const profile::Profile& profile, const uht::view::LeanQuery& lean) {
+    g_applier = &applier;
+    g_poseOffset = found.poseOffset;
+    g_poseQuat = found.poseQuat;
+    g_lean = lean;
+    applier.SetZoomCompensation(profile.zoom.enabled);
+    applier.SetHorizonLean(profile.position.horizon);
+    cameraunlock::hooks::InitializeHooksOrThrow();
+    void* target = reinterpret_cast<void*>(base + found.publish);
+    cameraunlock::hooks::CreateHookOrThrow(target, &Publish, &g_original, "the camera publish");
+    cameraunlock::hooks::EnableHookOrThrow(target, "the camera publish");
+    log::Line("view: the camera publish is hooked; the camera's pose is at +0x%X", g_poseOffset);
+}
+
+Snapshot LastView(Last& out) {
+    for (int tries = 0; tries < 4; ++tries) {
+        const std::uint32_t s = g_seq.load(std::memory_order_acquire);
+        if (s & 1u) continue;
+        Last copy = g_last;
+        const bool posed = g_lastPosed;
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (g_seq.load(std::memory_order_relaxed) != s) continue;
+        out = copy;
+        return posed ? Snapshot::Posed : Snapshot::Clean;
+    }
+    return Snapshot::Busy;
+}
+
+void Tick() {
+    AcquireSRWLockShared(&g_publishedLock);
+    const Published p = g_published;
+    ReleaseSRWLockShared(&g_publishedLock);
+    if (!p.have) return;
+    double m[3];
+    EyeMetres(p.clean, m);
+    Vec3 location = frame::FromRed(m);
+    Rot rotation = frame::RotFromRed(p.clean.q);
+    g_applier->Compute(reinterpret_cast<std::uintptr_t>(p.self), location, rotation, game::Fov(), HeldBy, g_lean, Aiming);
+    g_computedAt.store(GetTickCount64(), std::memory_order_relaxed);
+    uht::pose::HeadPose applied;
+    g_tickPosed = g_applier->Last(applied);
+    std::memcpy(g_tickView.clean, p.clean.q, sizeof g_tickView.clean);
+    std::memcpy(g_tickView.cleanEye, m, sizeof m);
+    if (g_tickPosed) {
+        frame::RotToRed(rotation, g_tickView.drawn);
+        frame::ToRed(location, g_tickView.drawnEye);
+    } else {
+        std::memcpy(g_tickView.drawn, p.clean.q, sizeof g_tickView.drawn);
+        std::memcpy(g_tickView.drawnEye, m, sizeof m);
+    }
+}
+
+Snapshot TickView(Last& out) {
+    out = g_tickView;
+    return g_tickPosed ? Snapshot::Posed : Snapshot::Clean;
+}
+
+}  // namespace uht::red::view

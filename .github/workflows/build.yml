@@ -1,0 +1,162 @@
+# The push build. From `on:` to `jobs:` it is the fleet's
+# cameraunlock-core/scripts/templates/build-workflow.yml as it stands. Each job
+# (the Linux one is in linux.yml) runs the same `pixi run package` a developer
+# runs, which runs the tests and then builds the packages, so there is no test
+# step and no build logic here.
+
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux
+    # release.ps1's version commit is built by the tag's release workflow.
+    if: ${{ !startsWith(github.event.head_commit.message, 'Release v') }}
+    uses: ./.github/workflows/linux.yml
+
+  build:
+    name: Build and Validate
+    runs-on: windows-latest
+    timeout-minutes: 120
+    # release.ps1's version commit is built by the tag's release workflow.
+    if: ${{ !startsWith(github.event.head_commit.message, 'Release v') }}
+    # ccache (scripts/native.ps1) keeps the native backends' object files in
+    # runner.temp\ccache between runs. The runner context is not readable here, so each
+    # step that uses the folder names it.
+    env:
+      CCACHE_MAXSIZE: 1G
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+    steps:
+      # The Windows image turns every line ending into CRLF on checkout, and headshot-runtime's
+      # tests compare its files' text with LF.
+      - name: Keep line endings as they are in git
+        run: git config --global core.autocrlf input
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
+
+      # pixi brings Node, the JDK, Ninja and ccache, and the runner image brings Rust, CMake
+      # and Visual Studio. pnpm is in neither.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.17.0
+
+      # Only main saves, as with the native cache, so branches do not fill the repo's cache
+      # space. Only a passing run saves: the key has no commit in it, and the first save under
+      # a key stands until Cargo.lock or the toolchain changes, so a run that failed or was
+      # cancelled before cargo finished would leave a near empty cache in place.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          # Without pixi-version, setup-pixi installs the newest pixi release.
+          pixi-version: v0.84.2
+
+      # headshot-runtime's tool builds ONNX Runtime from source, an hour or more, unless the
+      # finished files are in its per-user folder. The key changes when the tool does, which is
+      # where the version and commit it builds are written. It is saved as soon as it is built
+      # (by main only, as with the other caches), so a run that fails or is cancelled later does
+      # not leave the next one to build it again.
+      - name: Restore the ONNX Runtime build
+        id: ort
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\AppData\Local\headshot\*\out
+          key: onnxruntime-windows-${{ hashFiles('headshot-runtime/tools/build_onnxruntime.py') }}
+
+      - name: Get ONNX Runtime
+        run: pixi run fetch-onnxruntime
+
+      - name: Save the ONNX Runtime build
+        if: ${{ github.ref == 'refs/heads/main' && steps.ort.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\AppData\Local\headshot\*\out
+          key: onnxruntime-windows-${{ hashFiles('headshot-runtime/tools/build_onnxruntime.py') }}
+
+      # Every run starts from the newest cache main saved. Only main saves one, so branches
+      # do not fill the repo's cache space and still build from main's.
+      - name: Restore native build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\ccache
+          key: ccache-windows-${{ github.sha }}
+          restore-keys: ccache-windows-
+
+      # The counts are kept in the cache folder, so they would add up every run before this one.
+      - name: Zero native build cache stats
+        env:
+          CCACHE_DIR: ${{ runner.temp }}\ccache
+        run: pixi run native-cache-zero
+
+      - name: Build, test and package
+        id: package
+        shell: pwsh
+        env:
+          CCACHE_DIR: ${{ runner.temp }}\ccache
+        run: |
+          pixi run package
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::pixi run package failed"
+            exit 1
+          }
+
+      - name: Native build cache stats
+        if: ${{ !cancelled() && steps.package.outcome != 'skipped' }}
+        env:
+          CCACHE_DIR: ${{ runner.temp }}\ccache
+        run: pixi run native-cache-stats
+
+      # Saved after a failed build too: what compiled before the failure is kept.
+      - name: Save native build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.package.outcome != 'skipped' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\ccache
+          key: ccache-windows-${{ github.sha }}
+
+      - name: Verify installer was produced
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem target/release/bundle/nsis/*-setup.exe -ErrorAction SilentlyContinue
+          if (-not $installer) {
+            Write-Host "::error::No target/release/bundle/nsis/*-setup.exe after pixi run package"
+            exit 1
+          }
+          Write-Host "Installer: $($installer.Name) ($([math]::Round($installer.Length / 1MB, 1)) MB)"

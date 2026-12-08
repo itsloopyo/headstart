@@ -1,0 +1,16 @@
+name = "java"
+label = "Java backend"
+about = "attaches to the game's Java VM, patches its classes by name, per-game profiles picked by the main class"
+dll = "UniversalHeadTracking.Java.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true
+
+# The backend claims any java.exe or javaw.exe with a JVM loaded, and its
+# profiles decide by the main class which game it is. Headstart reads the main
+# class off the command line the same way, so a Java program no profile names
+# is not offered the backend at all.
+[[game]]
+label = "Java"
+about = "Minecraft: Java Edition 26.1 and later (builds that keep Mojang's names)"
+exe = ["javaw.exe", "java.exe"]
+modules = ["jvm.dll"]

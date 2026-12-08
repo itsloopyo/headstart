@@ -1,0 +1,23 @@
+schema = 1
+id = "zomboid"
+version = "1.0.0"
+kind = "java-agent"
+interface = 1
+
+[[file]]
+path = "Mod.jar"
+url = "https://github.com/itsloopyo/zomboid/releases/download/v1.0.0/Mod.jar"
+sha256 = "5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b"
+size = 4
+
+[[file]]
+path = "Art.jar"
+url = "https://github.com/itsloopyo/zomboid/releases/download/v1.0.0/Art.jar"
+sha256 = "d3cec99112255db9bf4963f7798562b6a36f1bd0b2016918629e007d474deb70"
+size = 3
+
+[java_agent]
+jar = "Mod.jar"
+
+[java_agent.properties]
+"mod.home" = "{data}"

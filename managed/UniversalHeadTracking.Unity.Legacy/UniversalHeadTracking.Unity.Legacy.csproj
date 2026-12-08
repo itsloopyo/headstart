@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The managed host for Unity 4 games (no Camera.onPreCull, no Canvas, no uGUI). It is the
+       Unity host's own source, compiled again against Unity 4.3's surface (Stubs/), with the
+       files under Seams/ in place of the host's: everything else is one copy, so a fix lands
+       in both. native/unity loads it from host\legacy when the game's UnityEngine.dll has no
+       Camera.onPreCull. -->
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <AssemblyName>UniversalHeadTracking.Unity</AssemblyName>
+    <RootNamespace>UniversalHeadTracking.Unity</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <OutputType>Library</OutputType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>CS1591</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);NET35</DefineConstants>
+    <MSBuildWarningsAsMessages>MSB3258</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <SharedHost>..\UniversalHeadTracking.Unity\</SharedHost>
+    <CoreUnity>..\..\cameraunlock-core\csharp\src\CameraUnlock.Core.Unity\</CoreUnity>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(SharedHost)**\*.cs" Exclude="$(SharedHost)obj\**;$(SharedHost)bin\**;$(SharedHost)Seams\**;$(SharedHost)Runtime\Modules\**" LinkBase="Shared" />
+    <Compile Include="Seams\**\*.cs" />
+    <Compile Include="Modules\**\*.cs" />
+    <Compile Include="$(CoreUnity)Effects\HeadFollowLight.cs;$(CoreUnity)Rendering\IMGUIReticle.cs" LinkBase="CameraUnlock.Core.Unity" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\cameraunlock-core\csharp\src\CameraUnlock.Core\CameraUnlock.Core.csproj" />
+    <ProjectReference Include="Stubs\Stubs.UnityEngine.Legacy.csproj" Private="false" />
+    <PackageReference Include="Lib.Harmony" Version="2.2.2" />
+  </ItemGroup>
+</Project>

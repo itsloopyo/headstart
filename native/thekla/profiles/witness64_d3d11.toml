@@ -1,0 +1,65 @@
+schema = 1
+
+# Seen in background rig runs (2026-11-12 and 2026-11-24; the pre-release note below).
+# The frame this backend follows (pose the render cameras after the refresh
+# has picked and traced puzzles through the clean camera, set the clean one
+# back up before the next simulation) is the one the-witness-headtracking runs
+# and checked in this build: the reticle's place under a turn, a roll and a
+# lean, a puzzle started and traced with the head turned and leaning, and the
+# focus circle round the moved cursor (its notes, "Verified in game",
+# "Interaction decoupling correction, 2026-09-12" and "Focus circle
+# correction, 2026-09-13"). The turn's signs are that mod's
+# (src/camera/pose_conversion.cpp, yaw and roll mirrored, pitch not), which
+# the y mirror in native/thekla/src/thekla_math.h gives. Discovery finds every
+# part in the installed Steam exe (buildid 11370412, stamped 2019-01-23) at
+# the addresses that mod had read off it
+# (native/thekla/tests/thekla_tests.cpp InstalledBuilds).
+#
+# Only the 64-bit exe. Steam also installs witness_d3d11.exe, a 32-bit build,
+# which this backend does not read.
+# Out of pre-release on the owner's word (2026-12-04). Its pre-release note then read: new backend
+# and profile (2026-11-12), seen only in a background rig run, not yet played. Seen in that run
+# (desert ruins save, 2026-11-12): the backend finds everything in the running game, yaw 30 turns
+# the view right, pitch 20 up, lean x 15 moves the eye left, nothing is culled at the screen's edges
+# at yaw 45 either way, and with the head turned 20 degrees the puzzle cursor appears where the
+# clean view's centre shows on the drawn screen. Unchecked: a puzzle traced with the head turned and
+# leaning (no live panel was in reach), the reticle and the focus circle, zoom compensation through
+# the game's own FOV zoom, and the flythrough gate and the NVIDIA Ansel photo mode gate (neither
+# seen to fire). The backend adds the tracked head's turn to the head bone's override that the
+# player's body's update writes each frame: in a rig run of the follow-up (2026-11-12) it found and
+# hooked the update, and with the head turned 0.172 radians right the override's turn went from the
+# game's -0.478 to -0.650. Not seen: the player's head turning anywhere on screen (the shadow was
+# not checked), and the head's pitch (no frame with the head pitched was logged). Seen in rig run
+# witness-r1 (2026-11-24, the same desert ruins save, walked up against a pillar): a 40 cm lean
+# toward the pillar stopped at 11.1 cm and the drawn view stayed on the near side of it, and a
+# forward lean of 40 cm with no wall within reach went the whole way; the pause menu draws its own
+# dark screen, so it shows nothing of the head's turn
+[game]
+name = "The Witness"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 210970, read 2026-12-03)"
+engine = "thekla"
+exe = "witness64_d3d11.exe"
+steam = 210970
+# None. The Steam store page lists Single-player and Steam Cloud and no
+# multiplayer or anti-cheat; the install has no anti-cheat file (no
+# EasyAntiCheat or BattlEye folder, no anti-cheat DLL beside the exe) and no
+# anti-cheat name is among the exe's strings, checked 2026-11-11.
+anticheat = []
+culling = "backend: native/thekla/src/view.cpp: after the refresh, the head-posed camera is pushed by the game's own camera setup into the render camera objects the frame is drawn from (the-witness-headtracking's notes, Frame shape); nothing was culled at the screen's edges with the head turned 45 degrees either way in a rig run (2026-11-12); the clean camera is set up again before the next simulation"
+weapon = "none: the player has no weapon ([absent] ads)"
+crosshair = "backend: native/thekla/src/view.cpp: the HUD's reticle sprite is drawn, for that draw, at the UV where the clean view's centre (traced through the engine's own ray while leaning) shows on the drawn screen, solved on the render camera's screen-ray basis turned by the head; the 2D cursor and its focus circle are drawn where their clean UV shows, so the panel the mouse traces is the one under them"
+
+# No [[gate]]: the backend holds the pose itself while NVIDIA Ansel's photo
+# mode is up (the session flag its start callback sets) and while the camera's
+# mode is the flythrough's (native/thekla/src/discover.cpp FindPhotoMode,
+# FindCameraMode). The pause menu stops the main loop calling the simulation,
+# the camera setup and the refresh at all (the-witness-headtracking's
+# notes, "Verified in game"), so behind the menu the world holds the
+# last drawn pose and the head moves nothing.
+
+[absent]
+light-follow = "the player carries no light"
+ads = "the player has no weapon, sights or scope"
+
+# No [hotkeys]: the defaults are what the-witness-headtracking shipped with
+# (its HeadTracking.ini, every key "default").

@@ -1,0 +1,53 @@
+schema = 1
+
+[game]
+name = "Still Wakes the Deep"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1622910, read 2026-12-03)"
+exe = "StillWakesTheDeep.exe"
+steam = 1622910
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# The mod's one gate is bShowMouseCursor, which the engine cursor gate reads by
+# name. It reads AHabitatPlayerController's cutscene flag only to drop its FOV
+# offset, and keeps head tracking on through cutscenes. It has no view-target
+# check, so the engine view-target gate is off to keep tracking there too.
+# still-wakes-the-deep-headtracking src/view_hook.cpp:184-194,199-208,351-372
+#
+# The exe is Habitat\Binaries\Win64\StillWakesTheDeep.exe; the top-level exe of
+# the same name is a launcher.
+# its notes:7-8
+[gates]
+view_target = false
+
+# The crosshair, the look-at tooltip and the interaction prompt all move onto
+# the aim. The mod finds them by object name under a required outer
+# (HBTT_Crosshair and WBP_TooltipHUD under the HUD actor, BP_PromptManager_C
+# under the game instance); this finds them by class. The prompt manager's
+# instance is named after its class. The other two classes are inferred from
+# the instance names and have not been read from the game: if the crosshair or
+# the tooltip stays at the centre while the head turns, its pattern is wrong.
+# Skip_Prompt shares a class with the prompts, not with the manager, so it stays.
+# src/reticle_mover.cpp:68-74; its notes:451-471,599-624
+[reticle]
+widget = ["HBTT_Crosshair*", "WBP_TooltipHUD*", "BP_PromptManager_C"]
+
+# The torch beam leads the head by half as much again. The mod turns the torch's
+# spring arm (PrimaryLightComponent and SecondaryLightComponent hang off it);
+# this carries the arm. It is found by class on the torch actor, as the arm's
+# property name was never read. Not run in game.
+# src/torch_aim.cpp:4-33,78-128; src/config.h:59; its notes:661-667
+[[follow]]
+component = "<HabitatCharacterTorch>.[HabitatTorchSpringArmComponent]"
+
+# The flare card hangs off the torch's root, not the arm, so the mod re-parents
+# it onto the arm to keep the glare with the beam. Carrying it by the same turn
+# keeps the two together. LightFlareStaticMeshComponent is a reflected property
+# at actor+0x2b8. Not run in game.
+# src/torch_flare.cpp:150-200; its notes:741-746,775-801
+[[follow]]
+component = "<HabitatCharacterTorch>.LightFlareStaticMeshComponent"
+
+# "a narrative walking-sim: no weapons, no crosshair".
+# still-wakes-the-deep-headtracking's notes:39-40
+[absent]
+ads = "a walking story with no weapons or sights"

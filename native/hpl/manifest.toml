@@ -1,0 +1,9 @@
+name = "hpl"
+label = "HPL backend"
+about = "Frictional Games' HPL1 (the Penumbra games) and HPL2 (Amnesia: The Dark Descent): the head pose on the camera only while the scene is culled and drawn, the camera the game plays with left clean (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Hpl.x86.dll"
+
+[[game]]
+label = "Amnesia: The Dark Descent"
+exe = ["Amnesia.exe", "Amnesia_NoSteam.exe"]
+files = ["entities"]

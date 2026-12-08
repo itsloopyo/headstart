@@ -1,0 +1,118 @@
+schema = 1
+
+[game]
+name = "Wreckfest"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 228380, read 2026-12-03)"
+exe = "Wreckfest_x64.exe"
+engine = "bugbear"
+steam = 228380
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "none: a racing game; nothing is aimed"
+culling = "backend: native/bugbear/src/view_hook.cpp: UpdateViewMatrixDetour composes the pose into the render camera's camera-to-world transform before UpdateViewMatrix inverts it and rebuilds the frustum, and it stays on for the frame"
+weapon = "none: a racing game; nothing is held"
+
+[view]
+# A car spends real time banked, airborne and upside down, where world up says
+# nothing about where the driver looks (wreckfest-headtracking's notes,
+# "Decisions a future session should not silently undo").
+yaw_mode = "camera"
+# The race cameras, replays included (wreckfest-headtracking src/game_state.cpp).
+cameras = ["BGAME::IngameCamera", "BGAME::IngameCarCamera", "BGAME::IngameFreeCamera", "BGAME::IngameTrackSideCamera",
+           "BGAME::IngameAnimatedCamera"]
+menu_cameras = ["BGAME::GarageCamera"]
+# The view manager allocates its cameras and holds them by pointer, where
+# Wreckfest 2's builds them in place.
+held_cameras = true
+
+[position]
+basis = "view"
+
+[zoom]
+enabled = false
+
+[collision]
+enabled = false
+
+# No [head]: the driver in the car is one rigid mesh with no bones (the car
+# model's "driver" or "driverx" node, which the car setup makes a panel), so
+# there is no head to turn apart from the body. The boned drivers are the
+# ragdoll and the post-race celebrate and fail scenes.
+
+# A pause that does not read, or that discovery does not find, is not a pause:
+# a stale chain costs a pose behind the pause menu, not the mod
+# (wreckfest-headtracking's IsGamePaused answers false when its chain breaks).
+[gates]
+paused = true
+paused_unreadable = "pass"
+
+# The function that writes the pause byte names both events. The one that
+# clears the race started flag names RESUME_ALL as well, so the recipe takes the
+# one function naming both.
+[values.paused]
+recipe = "pause_events"
+events = ["PAUSE_ALL", "RESUME_ALL"]
+
+# The main menu renders through an IngameCarCamera, so the race session byte is
+# what tells it from a race: raised when the cars go on the grid
+# (wreckfest-headtracking's notes, "The gameplay gate"). The one function
+# that clears the race started flag (bgIsRaceStarted) clears this byte too, and
+# one other function raises it.
+[values.race_session]
+recipe = "teardown_flag"
+assert = "c->bgIsRaceStarted()"
+
+[[gate]]
+kind = "while_false"
+path = "race_session"
+reason = "no race session (menus or garage)"
+
+# The results screen after a race keeps the session byte up and every car on
+# the track. The engine keeps a byte that one event sets from its argument: 1 in
+# every front end screen, results included, and 0 from the paddock through the
+# countdown, the race and the pause menu (watched in game 2026-11-02, Steam: it
+# rose as the retire was confirmed and the results opened). The event is known
+# by the hash the engine compares, not by name.
+[values.front_end]
+recipe = "event_flag"
+event = 0x082B3A63
+
+[[gate]]
+kind = "while_true"
+path = "front_end"
+unreadable = "pass"
+reason = "the front end (the results after a race, and the menus)"
+
+# The front end byte stays down on the results after an event that ends on its
+# own (a derby the AI wins), so the game flow state machine
+# (data/machine/gameflow.mchc) is read too. It runs the whole game, the title,
+# menus, garage and career screens included, so the pose goes on only in the
+# three states an event is driven in: PRERACE_STATE (the paddock before the
+# start), RACE_STATE and RESPAWN_STATE (a wrecked car waiting to come back, with
+# the results panel shown over it as before).
+# Every other state holds it off: the results and the screens after them
+# (POSTRACE_STATE once the player finishes or retires, RESULTS_STATE when a
+# wrecked car may not come back), their replay (REPLAY_STATE, a cinematic),
+# and the menus after a race, which keep the race session byte raised until the
+# next event loads. Read as "not one of the states after an event", the load
+# out of the rewards screen kept the pose for over a second, and a
+# count of the cars could not tell a race with no opponents from those menus.
+# The loads in and out of an event (LOAD_LEVEL, CHANGE_LEVEL,
+# UNLOAD_LEVEL, LOAD_GARAGE) and photo mode (CAMERA_STATE) are held off too.
+# Online, the lobby is MULTIPLAYER_STATE, a menu; a race goes through LOAD_LEVEL,
+# PRERACE_STATE and RACE_STATE as offline, and the multiplayer machine sends
+# POSTRACE_STATE once the player's car is done, then SPECTATE_STATE (read from
+# the Steam exe, not tried online).
+[values.flow_state]
+recipe = "machine_state"
+machine = "data/machine/gameflow.mchc"
+states = ["PRERACE_STATE", "RACE_STATE", "RESPAWN_STATE"]
+
+[[gate]]
+kind = "while_false"
+path = "flow_state"
+unreadable = "pass"
+reason = "no event running (the menus, a load, the results and the screens after them)"
+
+# Played from the vehicle; the game has no weapon ([game] crosshair above).
+[absent]
+ads = "a racing game; nothing is aimed"

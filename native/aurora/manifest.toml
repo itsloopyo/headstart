@@ -1,0 +1,6 @@
+name = "aurora"
+label = "The Witcher backend"
+about = "CD Projekt's Aurora engine for The Witcher: Enhanced Edition: finds the camera, its draws and the client's state from the game's own Lua bindings and code, and poses only the camera the module is played through (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Aurora.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true

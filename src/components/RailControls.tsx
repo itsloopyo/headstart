@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+import { useEffect, useRef, useState } from "react";
+import { relistCameras, useCameras } from "@/lib/cameras";
+import { problemOf, t, type Told } from "@/lib/i18n";
+import { ipc, type SettingsView, type WebcamView } from "@/lib/ipc";
+import { changeSetting } from "@/lib/settings";
+import { cameraChoiceLine, sendOffLine, webcamToUse, type CameraAsk } from "@/lib/webcam";
+import { BubbleShell, SendOff } from "./Bubble";
+import { primaryButton } from "./buttons";
+import { MAX_TRACKER_PORT } from "./Connection";
+import { Failed, type Failure } from "./Failed";
+import { Select } from "./OptionControls";
+import { ownPlayer } from "./WebcamCard";
+
+/** How often the cameras are listed again while the question waits on one being plugged in. */
+export const RELIST_MS = 3000;
+
+/** The webcam to track with, in the rail only while there is one to pick: more than one is
+ * plugged in, or the one chosen is not. It shows the camera a running webcam is on, which Auto
+ * webcam may have picked, and choosing another moves the tracking to it. When `ask` is now, a
+ * bubble beside it asks for the pick until one is made or the player puts it off. The send-off,
+ * while one is owed, shows once no question is left to ask: beside the picker, or with no picker
+ * beside the top of the box the rail's controls are in. */
+export function RailWebcam({
+  saved,
+  webcam,
+  onWebcam,
+  ask,
+  sendOff,
+}: {
+  saved: string | null;
+  webcam: WebcamView | null;
+  onWebcam: (view: WebcamView) => void;
+  ask: CameraAsk;
+  /** What the send-off's line is written from and what marks it read, null when none is owed. */
+  sendOff: { autoInject: boolean; autoWebcam: boolean; onRead: () => void } | null;
+}) {
+  const { cameras, error } = useCameras();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Failure | null>(null);
+  const [moved, setMoved] = useState(false);
+  // Not now holds until Headstart next starts.
+  const [putOff, setPutOff] = useState(false);
+  const missing = saved !== null && cameras !== null && !cameras.some((c) => c.id === saved);
+  const pick = cameras !== null && (cameras.length > 1 || (missing && cameras.length > 0));
+  const question = pick && !putOff ? cameraChoiceLine(cameras, saved) : null;
+  const line = ask === "now" ? question : null;
+  const use = cameras && webcamToUse(cameras, saved);
+  // The send-off is the last word, so it waits for a question that is still to be asked.
+  const bye =
+    sendOff !== null && use !== null && (ask === "no" || !question)
+      ? { line: sendOffLine({ ...sendOff, webcamRunning: webcam?.session?.running ?? false, webcam: use }), onRead: sendOff.onRead }
+      : null;
+  // Plugging the camera in takes the question away, and changes a send-off about a webcam that
+  // is not there, without the window being left.
+  const waiting = (ask === "now" && !putOff && missing) || (bye !== null && (use?.is === "none" || use?.is === "unplugged"));
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(relistCameras, RELIST_MS);
+    return () => clearInterval(timer);
+  }, [waiting]);
+  const choose = async (id: string) => {
+    setBusy(true);
+    setProblem(null);
+    setMoved(false);
+    try {
+      await changeSetting({ kind: "set", setting: { key: "webcam_camera", value: id } });
+      const view = await ipc.moveWebcam(id);
+      onWebcam(view);
+      setMoved(view.camera === id);
+    } catch (e) {
+      setProblem({ lead: "railctl.webcam.switch_failed", why: problemOf(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const never = async () => {
+    setProblem(null);
+    try {
+      await changeSetting({ kind: "set", setting: { key: "webcam_ask_camera", value: false } });
+    } catch (e) {
+      setProblem({ lead: "control.not_saved.setting", why: problemOf(e) });
+    }
+  };
+  if (!pick && !error) return bye && <SendOff {...bye} />;
+  const on = webcam?.camera ?? saved;
+  const known = pick && cameras.some((c) => c.id === on);
+  // A camera that will not open stops the session after the move has answered. A session that
+  // had stopped before the choice was not moved, and its error is not about this camera.
+  const stopped = moved && webcam?.session && !webcam.session.running ? webcam.session.error : null;
+  return (
+    <>
+      <div className="mx-3 border-t border-line/60" />
+      <div
+        // Focus is not moved into the question's bubble, so Escape puts it off from the picker
+        // too, and reads a send-off that shows after a pick.
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          if (line) setPutOff(true);
+          else if (bye) bye.onRead();
+        }}
+        className={`relative space-y-1.5 rounded-xl px-3 py-2.5 ${line ? "ring-2 ring-action/70" : ""}`}
+      >
+        {pick && (
+          <>
+            <label htmlFor="rail-webcam" className="block text-sm text-ink">
+              {t("railctl.webcam.label")}
+            </label>
+            <Select
+              id="rail-webcam"
+              value={known && on !== null ? on : ""}
+              disabled={busy}
+              aria-describedby={line ? "rail-webcam-tip" : undefined}
+              onChange={(e) => void choose(e.target.value)}
+              className="w-full"
+            >
+              {!known && (
+                <option value="" disabled>
+                  {t("railctl.webcam.choose")}
+                </option>
+              )}
+              {cameras.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </>
+        )}
+        {error && (
+          <p className="selectable text-xs text-fault">
+            <Failed lead="railctl.webcam.list_failed" why={error} />
+          </p>
+        )}
+        {problem && (
+          <p role="alert" className="selectable text-xs text-fault">
+            <Failed {...problem} />
+          </p>
+        )}
+        {stopped && (
+          <p role="alert" className="selectable text-xs text-fault">
+            <Failed lead="railctl.webcam.stopped" why={stopped} />
+          </p>
+        )}
+        {line && (
+          <BubbleShell onEscape={() => setPutOff(true)}>
+            <p id="rail-webcam-tip" className="text-sm text-ink">
+              {line}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              <button type="button" onClick={() => void never()} className="rounded-lg px-2 py-1 text-xs text-muted transition-colors hover:text-ink">
+                {t("railctl.webcam.never")}
+              </button>
+              <button type="button" onClick={() => setPutOff(true)} className={primaryButton}>
+                {t("railctl.webcam.not_now")}
+              </button>
+            </div>
+          </BubbleShell>
+        )}
+        {bye && <SendOff {...bye} />}
+      </div>
+    </>
+  );
+}
+
+/** The UDP port trackers send to, and the port the webcam sends to when that is another app's. */
+export function RailPorts({ settings }: { settings: SettingsView }) {
+  const port = settings.tracker_port;
+  const sendPort = settings.webcam.send_port;
+  const player = sendPort === null ? null : ownPlayer(port, sendPort);
+  return (
+    <div className="space-y-2 px-3 py-2.5">
+      <div className="grid grid-cols-2 items-end gap-3">
+        <RailPort
+          id="rail-input-port"
+          label={t("railctl.input.label")}
+          saveLabel={t("railctl.input.save")}
+          resetLabel={t("railctl.input.reset")}
+          description={t("railctl.input.help")}
+          value={port}
+          max={MAX_TRACKER_PORT}
+          isSet={settings.tracker_port_set}
+          onSet={(value) => changeSetting({ kind: "set", setting: { key: "tracker_port", value } })}
+          onReset={() => changeSetting({ kind: "reset", key: { key: "tracker_port" } })}
+        />
+        <RailPort
+          id="rail-output-port"
+          label={t("railctl.output.label")}
+          saveLabel={t("railctl.output.save")}
+          resetLabel={t("railctl.output.reset")}
+          description={t("railctl.output.help")}
+          value={sendPort}
+          placeholder="Headstart"
+          max={65535}
+          isSet={sendPort !== null}
+          onSet={(value) => changeSetting({ kind: "set", setting: { key: "webcam_send_port", value } })}
+          onReset={() => changeSetting({ kind: "reset", key: { key: "webcam_send_port" } })}
+        />
+      </div>
+      {player !== null && sendPort !== null && (
+        <p role="status" className="text-xs text-caution">
+          {t("railctl.port.own", { port: String(sendPort), player })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const railPortButton = "rounded px-1 text-xs transition-colors disabled:opacity-50";
+
+/** A port to type over. Enter or Save saves it, and Escape puts back what was there. Leaving
+ * the box saves nothing, as the window going behind another leaves it too, half typed. With a
+ * `placeholder` the port may be left empty, which resets it. The rail is short of room, so
+ * `description` shows on hover and is read out, and is not drawn. */
+function RailPort({
+  id,
+  label,
+  saveLabel,
+  resetLabel,
+  description,
+  value,
+  placeholder,
+  max,
+  isSet,
+  onSet,
+  onReset,
+}: {
+  id: string;
+  label: string;
+  /** What a screen reader calls the Save and Reset buttons. */
+  saveLabel: string;
+  resetLabel: string;
+  description: string;
+  value: number | null;
+  placeholder?: string;
+  max: number;
+  isSet: boolean;
+  onSet: (port: number) => Promise<unknown>;
+  onReset: () => Promise<unknown>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<"range" | { why: Told } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  // The Tracker page sets these ports too: what was typed here was about the port before.
+  useEffect(() => {
+    setDraft(null);
+    setError(null);
+  }, [value]);
+
+  const text = draft === null ? null : draft.normalize("NFKC").trim();
+  const typed = text !== null && /^\d+$/.test(text) ? Number(text) : null;
+  const changed = text !== null && text !== (value === null ? "" : String(value)) && (typed === null || typed !== value);
+
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+      setDraft(null);
+      // A box left focused counts as typing, which holds the recenter key off.
+      input.current?.blur();
+    } catch (e) {
+      setError({ why: problemOf(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () => {
+    if (busy) return;
+    if (!changed) {
+      setDraft(null);
+      setError(null);
+      return;
+    }
+    if (text === "" && placeholder !== undefined) {
+      void run(onReset);
+      return;
+    }
+    if (typed === null || typed < 1 || typed > max) {
+      setError("range");
+      return;
+    }
+    void run(() => onSet(typed));
+  };
+
+  return (
+    <div className="min-w-0 space-y-1" title={description}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-1">
+        <label htmlFor={id} className="text-sm text-ink">
+          {label}
+        </label>
+        {changed ? (
+          <button type="button" disabled={busy} onClick={save} aria-label={saveLabel} className={`${railPortButton} text-action hover:text-ink`}>
+            {t("railctl.port.save")}
+          </button>
+        ) : (
+          isSet && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(onReset)}
+              aria-label={resetLabel}
+              className={`${railPortButton} text-muted hover:text-ink`}
+            >
+              {t("railctl.port.reset")}
+            </button>
+          )
+        )}
+      </div>
+      <input
+        id={id}
+        ref={input}
+        inputMode="numeric"
+        readOnly={busy}
+        placeholder={placeholder}
+        aria-invalid={error !== null}
+        aria-describedby={error ? `${id}-desc ${id}-error` : `${id}-desc`}
+        value={draft ?? (value === null ? "" : String(value))}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setError(null);
+        }}
+        onKeyDown={(e) => {
+          // Enter and Escape also end an input method's composing.
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Enter") save();
+          if (e.key === "Escape") {
+            setDraft(null);
+            setError(null);
+          }
+        }}
+        className="tabular w-full rounded-lg border border-line bg-base px-2 py-1.5 text-sm text-ink outline-none focus:border-action/70"
+      />
+      <p id={`${id}-desc`} className="sr-only">
+        {description}
+      </p>
+      {error && (
+        <p id={`${id}-error`} role="alert" className="selectable text-xs text-fault">
+          {error === "range" ? t("railctl.port.range", { max: String(max) }) : <Failed lead="railctl.port.not_saved" why={error.why} />}
+        </p>
+      )}
+    </div>
+  );
+}

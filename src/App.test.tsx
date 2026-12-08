@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GameRow, TrayAttach, TrayTracker } from "@/lib/ipc";
+
+const ipcMock = vi.hoisted(() => ({
+  listGames: vi.fn(),
+  onTrayAttach: vi.fn(),
+  onTrayTracker: vi.fn(),
+  onShowNewGames: vi.fn(),
+}));
+vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
+const settings = vi.hoisted(() => ({
+  state: {
+    state: "ready",
+    view: {
+      language: "en",
+      language_set: false,
+      system_language: "en",
+      auto_mode: true,
+      tracker_port_set: false,
+      tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },
+      webcam: { ask_camera: false, camera: null },
+      path: "C:\\R\\settings.toml",
+    },
+  },
+  changedOutside: null,
+}));
+vi.mock("@/lib/settings", () => ({ useSettings: () => settings, loadSettings: () => Promise.resolve(), changeSetting: vi.fn() }));
+/** What the window's hooks say, for a test to change before it draws the window again. */
+const heard = vi.hoisted(() => ({ shown: true, tracker: null as unknown, webcam: null as unknown }));
+vi.mock("@/lib/windowShown", () => ({ useWindowShown: () => ({ shown: heard.shown, error: null }) }));
+vi.mock("@/lib/useTracker", () => ({
+  useTracker: () => ({ tracker: heard.tracker, pose: null, setPort: vi.fn(), resetPort: vi.fn(), setTracking: vi.fn() }),
+}));
+vi.mock("@/lib/useCatalog", () => ({ useCatalog: () => ({ catalog: null, error: null, packages: null, packagesError: null, during: vi.fn() }) }));
+vi.mock("@/lib/useWebcam", () => ({ useWebcam: () => ({ webcam: heard.webcam, setWebcam: vi.fn(), error: null }) }));
+vi.mock("@/lib/useOldMods", () => ({ useOldMods: () => ({ shown: null, ask: vi.fn(), close: vi.fn(), error: null }) }));
+const rail = vi.hoisted(() => ({
+  select: null as ((pid: number) => void) | null,
+  switches: null as { askCamera: string; sendOffNow: boolean } | null,
+}));
+vi.mock("@/components/GameRail", () => ({
+  GameRail: ({ onSelect }: { onSelect: (pid: number) => void }) => {
+    rail.select = onSelect;
+    return null;
+  },
+}));
+vi.mock("@/components/GamePanel", () => ({ GamePanel: ({ game }: { game: GameRow }) => `The page of game ${game.pid}` }));
+vi.mock("@/components/Games", () => ({ Games: () => "The Games page" }));
+vi.mock("@/components/Settings", () => ({ Settings: () => null }));
+vi.mock("@/components/Support", () => ({ Support: () => null }));
+vi.mock("@/components/AutoSwitch", () => ({
+  AutoSwitches: (props: { askCamera: string; sendOffNow: boolean }) => {
+    rail.switches = props;
+    return null;
+  },
+}));
+vi.mock("@/components/TitleBar", () => ({ TitleBar: () => null, ResizeEdges: () => null }));
+vi.mock("@/components/TrackerChip", () => ({ TrackerChip: () => null }));
+vi.mock("@/components/TrackerSources", () => ({ TrackerSources: () => "The Tracker page" }));
+vi.mock("@/components/TrackerStrip", () => ({ TrackerStrip: () => null }));
+vi.mock("@/components/SettingsError", () => ({ SettingsError: () => null, SettingsChangedOutside: () => null }));
+vi.mock("@/components/OldModDialog", () => ({ OldModDialog: () => null }));
+vi.mock("@/components/AnticheatWarning", () => ({ AnticheatWarning: () => null }));
+
+import { App } from "./App";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+let trayAttach!: (pick: TrayAttach) => unknown;
+let showNewGames!: () => unknown;
+let trayTracker!: (told: TrayTracker) => unknown;
+
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  for (const f of Object.values(ipcMock)) f.mockReset();
+  Object.assign(heard, { shown: true, tracker: null, webcam: null });
+  settings.state.view.webcam.ask_camera = false;
+  ipcMock.onTrayAttach.mockImplementation((f: (pick: TrayAttach) => unknown) => {
+    trayAttach = f;
+    return Promise.resolve(() => undefined);
+  });
+  ipcMock.onTrayTracker.mockImplementation((f: (told: TrayTracker) => unknown) => {
+    trayTracker = f;
+    return Promise.resolve(() => undefined);
+  });
+  ipcMock.onShowNewGames.mockImplementation((f: () => unknown) => {
+    showNewGames = f;
+    return Promise.resolve(() => undefined);
+  });
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+const fear: GameRow = {
+  pid: 4321,
+  name: "FEAR",
+  title: "F.E.A.R. v1.08",
+  exe_path: "C:\\G\\FEAR.exe",
+  engine: null,
+  info: { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "named", game: "F.E.A.R.", manual_anticheat: null } },
+  probe_error: null,
+  backend_loaded: false,
+  auto_note: null,
+  installed_mod: null,
+  parked: null,
+  java_main: null,
+  product_name: null,
+  files: [],
+  steam: null,
+  package: null,
+};
+
+const show = () => act(async () => root.render(<App />));
+const pick = (p: TrayAttach) => act(async () => void (await trayAttach(p)));
+
+describe("a game picked from the tray's Attach menu", () => {
+  it("opens the page of a game that started since the games were last listed, and says why it could not be turned on", async () => {
+    ipcMock.listGames.mockResolvedValueOnce([]);
+    await show();
+    expect(container.textContent).toContain("The Games page");
+    ipcMock.listGames.mockResolvedValue([fear]);
+    await pick({ pid: 4321, name: "F.E.A.R.", warn: null, error: "FEAR.exe refused Headstart" });
+    expect(ipcMock.listGames).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("The page of game 4321");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not turn it on from the tray.FEAR.exe refused Headstart");
+  });
+
+  it("says why a game that has since closed could not be turned on, over the Games page", async () => {
+    ipcMock.listGames.mockResolvedValue([]);
+    await show();
+    await pick({ pid: 4321, name: "F.E.A.R.", warn: null, error: "FEAR.exe is no longer running" });
+    expect(container.textContent).toContain("The Games page");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not turn F.E.A.R. on from the tray.FEAR.exe is no longer running");
+  });
+
+  it("names a game that has since closed on the page of the game shown in its place", async () => {
+    ipcMock.listGames.mockResolvedValue([fear]);
+    await show();
+    await pick({ pid: 999, name: "Prey", warn: null, error: "Prey.exe is no longer running" });
+    expect(container.textContent).toContain("The page of game 4321");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not turn Prey on from the tray.Prey.exe is no longer running");
+  });
+
+  it("says the game when the pick failed before Headstart could name it", async () => {
+    ipcMock.listGames.mockResolvedValue([]);
+    await show();
+    await pick({ pid: 999, name: "", warn: null, error: "process 999 is not running" });
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not turn the game on from the tray.process 999 is not running");
+  });
+
+  it("stops saying why once the player picks a game themselves", async () => {
+    ipcMock.listGames.mockResolvedValue([fear]);
+    await show();
+    await pick({ pid: 999, name: "Prey", warn: null, error: "Prey.exe is no longer running" });
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => rail.select!(4321));
+    expect(container.textContent).toContain("The page of game 4321");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+describe("a tray item that opens the Tracker page", () => {
+  const tell = (t: TrayTracker) => act(async () => void trayTracker(t));
+
+  it("opens the page to choose a camera, with nothing to say", async () => {
+    ipcMock.listGames.mockResolvedValue([]);
+    await show();
+    expect(container.textContent).toContain("The Games page");
+    await tell({ error: null });
+    expect(container.textContent).toContain("The Tracker page");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("says why the item could not do its job until a game's page shows", async () => {
+    ipcMock.listGames.mockResolvedValue([fear]);
+    await show();
+    await tell({ error: "Headstart could not start the webcam from the tray: the webcam you chose is not plugged in" });
+    expect(container.textContent).toContain("The Tracker page");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe(
+      "Headstart could not start the webcam from the tray: the webcam you chose is not plugged in",
+    );
+    await act(async () => rail.select!(4321));
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await tell({ error: null });
+    expect(container.textContent).toContain("The Tracker page");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+describe("a click on the tray's notification of new games", () => {
+  it("opens the Games page from another page", async () => {
+    ipcMock.listGames.mockResolvedValue([]);
+    await show();
+    await act(async () => void trayTracker({ error: null }));
+    expect(container.textContent).toContain("The Tracker page");
+    await act(async () => void showNewGames());
+    expect(container.textContent).toContain("The Games page");
+  });
+});
+
+describe("what the window tells the rail's switches", () => {
+  const tracker = (over: object = {}) => ({ port: 4242, stopped: false, error: null, state: null, ...over });
+  const webcam = (running: boolean | null) => ({ session: running === null ? null : { running }, feeds_headstart: running === true });
+  const drawn = async (over: Partial<typeof heard>) => {
+    Object.assign(heard, over);
+    await show();
+    return rail.switches!;
+  };
+
+  beforeEach(() => {
+    ipcMock.listGames.mockResolvedValue([]);
+    settings.state.view.webcam.ask_camera = true;
+  });
+
+  it("has the webcam asked about now only in a shown window, off the Tracker page, with the webcam known and no tracker sending", async () => {
+    expect((await drawn({})).askCamera).toBe("later");
+    expect((await drawn({ webcam: webcam(null) })).askCamera).toBe("now");
+    expect((await drawn({ shown: false })).askCamera).toBe("later");
+    expect((await drawn({ shown: true, tracker: tracker({ state: { live: true } }) })).askCamera).toBe("later");
+    expect((await drawn({ tracker: tracker({ state: { live: false } }) })).askCamera).toBe("now");
+    await act(async () => void trayTracker({ error: null }));
+    expect(rail.switches!.askCamera).toBe("later");
+    await act(async () => void showNewGames());
+    expect(rail.switches!.askCamera).toBe("now");
+  });
+
+  it("has it not asked about once the question is turned off, or a webcam has run", async () => {
+    expect((await drawn({ webcam: webcam(null) })).askCamera).toBe("now");
+    settings.state.view.webcam.ask_camera = false;
+    expect((await drawn({})).askCamera).toBe("no");
+    settings.state.view.webcam.ask_camera = true;
+    expect((await drawn({})).askCamera).toBe("now");
+    expect((await drawn({ webcam: webcam(true) })).askCamera).toBe("no");
+    expect((await drawn({ webcam: webcam(false) })).askCamera).toBe("no");
+  });
+
+  it("lets the send-off show only in a shown window, with tracking not stopped and the tracker port not failing", async () => {
+    expect((await drawn({})).sendOffNow).toBe(false);
+    expect((await drawn({ tracker: tracker() })).sendOffNow).toBe(true);
+    expect((await drawn({ shown: false })).sendOffNow).toBe(false);
+    expect((await drawn({ shown: true, tracker: tracker({ stopped: true }) })).sendOffNow).toBe(false);
+    expect((await drawn({ tracker: tracker({ error: { message: "port 4242 is in use" } }) })).sendOffNow).toBe(false);
+    expect((await drawn({ tracker: tracker() })).sendOffNow).toBe(true);
+  });
+});

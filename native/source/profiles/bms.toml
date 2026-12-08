@@ -1,0 +1,82 @@
+schema = 1
+
+[game]
+name = "Black Mesa"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 362890, read 2026-12-03)"
+engine = "source"
+# bms.exe runs the bms folder, whose bin holds client.dll; the campaign and
+# deathmatch both load it.
+mod = "bms"
+steam = 362890
+# Its servers are VAC secured: engine.dll holds "VAC secure mode is
+# activated." (read 2026-11-05, Steam build 19042901). VAC leaves no files
+# beside the game, so the pvp gate below holds.
+anticheat = ["vac"]
+# What becomes of the crosshair: the weapon draws it on vgui's surface from
+# CHudCrosshair::Paint, and the backend moves those draws.
+crosshair = "backend: native/source/src/reticle.cpp: the weapon draws its crosshair on vgui's surface from CHudCrosshair::Paint, and those draws are moved to where the clean aim hits"
+culling = "backend: native/source/src/view_hook.cpp: Detour3 and Detour4 write the pose into the CViewSetup handed to CViewRender::RenderView before calling it, and RenderView builds the frustum, PVS and areaportal visibility from that view"
+weapon = "backend: native/source/src/view_hook.cpp: TurnWeaponPass turns the pass drawn at the view model's FOV by WeaponPassAngles (view_setup.cpp), the ratio of the tangents of the world's and the view model's FOVs, so the gun stays on the clean aim; where CalcViewModelView is found, CalcDetour carries the view model onto the drawn view the same way"
+
+# The campaign has one slot. Deathmatch servers (a listen server started
+# with more than one slot, or someone else's) are players against players,
+# so any server with more than one slot holds the pose off.
+[[gate]]
+kind = "while_above"
+path = "engine.max_clients"
+value = 1
+reason = "on a multiplayer server, where other players can be fought"
+pvp = true
+
+[[gate]]
+kind = "while_above"
+path = "local.m_lifeState"
+value = 0
+reason = "dead"
+
+[[gate]]
+kind = "while_true"
+path = "local.m_iObserverMode"
+reason = "watching from an observer camera"
+
+# Scripted cameras (point_viewcontrol) set the player's view entity.
+# Marked cutscene: the same signal as Left 4 Dead 2's scripted camera. Death, the
+# observer camera and multiplayer keep gates of their own.
+[[gate]]
+kind = "while_true"
+path = "local.m_hViewEntity"
+reason = "a scripted camera"
+cutscene = true
+
+# Doors, NPCs and physics props stop the lean as walls do: the mod traced
+# MASK_SOLID ignoring only the local player (black-mesa-headtracking
+# src/lean_trace.cpp:28-31, 92), and the facility is full of doors and
+# scientists at arm's length.
+[collision]
+entities = true
+
+# Right mouse raises the sights of the weapons that have them (the .357 holds
+# them up to the eye, seen 2026-11-05); the weapon's m_bIronSights says so.
+[ads]
+aiming = ["weapon.m_bIronSights"]
+
+# The player's FOV setting, so the suit zoom and the crossbow's and .357's
+# scopes are compensated against it. Black Mesa widens it as Source does: at
+# 1280x720 CViewSetup's fov read 106.2602, fov_desired's 90 widened by
+# (1280/720)/(4/3) (black-mesa-headtracking src/builds/steam_offsets.cpp:29-31),
+# and a 960x540 rig run (2026-11-05) logged a base of 106.3 with the view drawn
+# at 106.3. Not yet seen wider than 16:9.
+[zoom]
+base = "local.m_iDefaultFOV"
+
+# The game ducks on Ctrl, sprints on Shift and walks on Alt, and binds Y and U
+# (chat) and G (quick grenade) (bms/cfg/config_default.cfg), so the chords
+# are Shift+Alt on the first free letters. It also binds End (centerview),
+# PageUp and PageDown (+lookup, +lookdown) and Insert (+klook) there; a tap
+# of those is a small look the mouse takes back. T is unbound, so the aim
+# mode's chord is Shift+Alt+T.
+[hotkeys]
+toggle = "End, Shift+Alt+J"
+cycle_tracking_mode = "PageUp, Shift+Alt+K"
+yaw_mode = "PageDown, Shift+Alt+H"
+aim_mode = "Insert, Shift+Alt+T"

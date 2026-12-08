@@ -1,0 +1,73 @@
+schema = 1
+
+# BioShock Remastered, Steam, Build\Final\BioshockHD.exe (32-bit). Started in
+# its own folder; the game's "settings are out of date" dialog is answered No
+# (n2-ue3b runs s14, s16, s17, 2026-11-05).
+[game]
+name = "BioShock Remastered"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 409710, read 2026-12-03)"
+engine = "unreal2"
+exe = "BioshockHD.exe"
+steam = 409710
+# Single player only, and the store page names no anti-cheat.
+anticheat = []
+culling = "backend: native/unreal2/src/player_view.cpp: OnSceneNode poses the eye and rotation handed to the exe's FCameraSceneNode constructor ([view] scene_node = camera, found by RTTI), the scene node the player's frame is rendered and culled from"
+weapon = "backend: native/unreal2/src/player_view.cpp: AfterSceneNode finds the weapon's projection and its view times that projection in the scene node built at weaponFov, and turns the pass so the clean aim lands where the world's projection puts it (scene_frame.cpp TurnWeapon, by WeaponFovRatio and WeaponPassAxes)"
+
+# The drawn view is the one FCameraSceneNode builds, not FPlayerSceneNode's:
+# posing the player node left the picture still (run s14), the camera node
+# turns it (run s16, steps 07-11).
+#
+# The pose is held while LevelInfo.Pauser is set, while the controller has no
+# pawn and while the view is not the player's (the backend's own gates). The
+# load into a level showed the no-pawn gate (run s16); play in the background
+# was posed with the pause gate on (run s18). In run s14 Pauser was set (to a
+# PlayerReplicationInfo) right after the load and held the pose to the end of
+# that short run; why is not known.
+[view]
+cm_per_unit = 1.0
+scene_node = "camera"
+
+# The HUD is a gameswf movie (FlashMovie HUD); its crosshair is the clip
+# ReticleHolder, placed at 480, 363 in centerBox (the SWF's PlaceObject tags).
+# HUDPC.swf's stage is 1280 by 719 and centerBox is placed at scale 1; its
+# SetRes moves centerBox to _x 0 on a 4:3 screen and 160 on any other. So the
+# clip's units are stage pixels, the backend's default (no flash_height). Run
+# bs1-drift a1 (2026-12-02, the clip's place logged each frame) found the
+# drawn crosshair within about a pixel of that place laid on the window by the
+# movie's display report at 1280x720, 1280x548, 1280x360 and 960x720: twips
+# 0..25600 by 0..14380 stretched over the whole window at the three wide
+# shapes (at 32:9 the crosshair is drawn at half its height), 0..19200 by
+# 0..14380 at 4:3. With the head yawed 25 at 1280x720 the shot's hole was at
+# 400, 375; the old flash_height 480 drew the crosshair at 479, 372, two thirds
+# of the way to the aim at every shape, and stage pixels drew it at 398, 376
+# in run a2, head yawed 25 again. There, at all four shapes, the head pitched 10
+# and yawed -20 with pitch 6 put the clip's logged place within 3 pixels of
+# where the world point the straight crosshair covers was found in the frame.
+# Those runs took the weapon's projection for the world's at 1280x360 (the
+# weapon's pass is the wider there) and turned the world as if it were the
+# gun, so their 1280x360 results no longer stand. With the world told by the
+# inverse the node keeps of it, the shot's hole at 1280x360, head yawed 25,
+# was within 3 px of the crosshair (run bs1-compass c6).
+[reticle]
+flash_movie = "HUD"
+flash_clip = "_root.centerBox.ReticleHolder"
+flash_x = 480
+flash_y = 363
+
+# The compass at the top of the screen is an actor, ShockPlayer.GPSArrow (a
+# GPSArrow mesh with no collision), that the game places in front of the
+# clean view on nearly every frame (590 of the first 600 posed frames, run
+# bs1-compass c6). It is drawn in the held weapon's pass: worn with the world
+# it moved 116 px right at yaw 25 once that pass was turned onto the aim (run
+# bs1-drift a2, 1280x720). Worn in the weapon's pass it stays put: at yaw +25
+# and -25, pitch 15, roll 15 and a 25 cm lean, and over 15 frames held at yaw
+# 25, its centre is within 5 px of where it sits with the head straight at
+# 1280x720, 1280x548 and 1280x360 (run bs1-compass c6).
+[[worn]]
+actor = "pawn.GPSArrow"
+pass = "weapon"
+
+# No [ads]: the game zooms (its User.ini binds Z to ZoomCycle, rig run s10-bs1r
+# as crates/headstart-core/src/catalog.rs records it), and what reads true while it
+# is zoomed has not been found. No light carried.

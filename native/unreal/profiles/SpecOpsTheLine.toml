@@ -1,0 +1,124 @@
+schema = 1
+
+# Spec Ops: The Line, Steam, Binaries\Win32\SpecOpsTheLine.exe (32-bit UE3).
+# Run with the fleet mod's dinput8.dll set aside (n2-ue3b runs s1-s3, s8, s9,
+# 2026-11-04).
+[game]
+name = "Spec Ops: The Line"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 50300, read 2026-12-03)"
+exe = "SpecOpsTheLine.exe"
+steam = 50300
+# The store page lists no Valve Anti-Cheat (read 2026-11-04); the exe carries
+# only Steamworks' bUseVAC setting and its "VAC banned" message, no cheat
+# detection of its own.
+anticheat = []
+culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer that ULocalPlayer::CalcSceneView asks for while drawing the frame (CalcSceneViewDetour, non-null drawer), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# The title and its menus run on YPlayerController_Menu_Content, with
+# YGameInfo/YGRI *_Menu_Content beside it (run s1); play is YPlayerController_0.
+[[gate]]
+kind = "class"
+path = "controller"
+forbid = ["*_Menu*"]
+reason = "front end"
+
+[[gate]]
+kind = "while_false"
+path = "controller.Pawn"
+reason = "no pawn"
+
+# A chapter's opening cinematic sets bCinematicMode and bIgnoreLookInput 2 for
+# its length (75 s for chapter 1's, runs s2, s8). Pause is the engine's gate
+# (WorldInfo.Pauser, set by the pause menu, run s2).
+# Marked cutscene: the controller's cinematic mode. Death and pause keep gates of
+# their own.
+[[gate]]
+kind = "while_true"
+path = "controller.bCinematicMode"
+reason = "cinematic"
+cutscene = true
+
+# Set beside cinematic mode through a cinematic, so it stands aside while that is on
+# and the setting can lift the cinematic; outside one it holds as before.
+[[gate]]
+kind = "while_above"
+path = "controller.bIgnoreLookInput"
+value = 0
+reason = "the game ignores look input"
+unless = ["controller.bCinematicMode"]
+
+[[gate]]
+kind = "while_true"
+path = "pawn.bPlayedDeath"
+reason = "dead"
+
+[[gate]]
+kind = "while_below"
+path = "pawn.Health"
+value = 1
+reason = "dead"
+
+# The versus modes run on *_MP* classes (YPlayerController_MP and the rest, in
+# the exe's natives table); co-op runs on the campaign's YPlayerController and
+# stays on. With no anti-cheat named this gate is lifted.
+[[gate]]
+kind = "class"
+path = "controller"
+forbid = ["*_MP*"]
+reason = "a versus match"
+pvp = true
+
+# The crosshair shows only while aiming. YHUD draws it at CenterX/CenterY,
+# the HUD's centre of the canvas, kept between frames, so CenterX's float pair
+# is moved for the length of PostRender, on the screen SizeX by SizeY, and put
+# back after. Whatever else YHUD places from that centre in PostRender moves
+# with it. Seen with
+# the head turned, at the hip in third person (runs s3: step27-padaim25,
+# step32-34, the burst's dust and spark under the moved crosshair) and in first
+# person (run s8: step45-fptank off centre on the tank where step44's centred
+# aim was, step47 the shot's spark there). Over a squadmate the game's own
+# no-fire state shows on the moved crosshair (run s8, step27).
+[reticle]
+draw = "controller.myHUD.PostRender()"
+positions = ["controller.myHUD.CenterX"]
+screen = ["controller.myHUD.SizeX", "controller.myHUD.SizeY"]
+
+# Aiming (the left trigger or the right mouse button) sets
+# YPlayerController.m_wantsToZoom, with m_zoomButtonPressed and the pawn's
+# m_aimingReplicated (runs s3, s8); the camera narrows from 44.5 to about 30
+# degrees down.
+[ads]
+aiming = ["controller.m_wantsToZoom"]
+
+# The camera follows Walker from behind; first person puts it at the head bone
+# of his mesh (CH_MC_SK: head, Neck, FACE_* bones, run s3), facing the
+# controller's rotation. Hiding head takes the face and helmet bones with it;
+# looking down shows his body and rifle (run s3, step48-fpdown80). Off at
+# start, on the key (runs s3, s8). The rifle starts its shot at the view
+# point YPlayerController.GetPlayerViewPoint reads from YCamera's
+# CameraCache, the camera over his shoulder; the backend puts the eye in that
+# cache while the view is at it, so the shot leaves from the eye and lands
+# under the crosshair (w-specops-aim run s2: about 150 px to the right of it
+# without, step20; under it with, step16 and step24). Run s5, head yawed 25
+# both ways, the sights up: the dust under the moved crosshair at about 2 m
+# (step30 yaw 0, step33 yaw 25, step36 yaw -25) and 16 m (step46, step49);
+# at the hip step22 and step25; third person unchanged (step16, step56).
+[first_person]
+bone = "head"
+start_on = false
+
+# Walker's head is the head bone of the same mesh, with nothing hung from it
+# (only audio components ride on it). His anim tree looks it about through a
+# YSkelControlLookAt on head (HeadLook: a world TargetLocation the game
+# interpolates, MaxAngle 30, bDisableBeyondLimit; run s1), which the head's
+# turn steers: his head turns with yours up to that limit (run s13, step07-hym40).
+# The pawn's m_disableLookAtWhenAiming is true, so the game may switch the
+# control off while he aims; a control at strength 0 is left alone.
+[head]
+mesh = "pawn.Mesh"
+bone = "head"
+skel_control = true
+
+[absent]
+light-follow = "Walker carries no light"

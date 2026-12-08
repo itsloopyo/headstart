@@ -1,0 +1,4 @@
+name = "red2"
+label = "The Witcher 2 backend"
+about = "CD Projekt RED's engine for The Witcher 2: finds the game's camera calculation, gates and trace from its own RTTI and script natives, and poses only the camera that is drawn (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Red2.x86.dll"

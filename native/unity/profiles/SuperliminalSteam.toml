@@ -1,0 +1,81 @@
+schema = 1
+
+[game]
+name = "Superliminal"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1049410, read 2026-12-03)"
+exe = "SuperliminalSteam.exe"
+engine = "unity"
+steam = 1049410
+culling = "backend: managed/UniversalHeadTracking.Unity/Runtime/Scopes.cs: the tracked [[scope]] on PortalManager.LateUpdate hands the game's portal cull and portal cameras the drawn view, and Host.OnPreRender moves the transform in Camera.onPreCull before Unity culls the rest"
+weapon = "none: a puzzle game with no weapon ([absent] ads)"
+
+# Photon is connected from the multiplayer menu on, through the lobby and a match.
+# An unreadable Photon state holds tracking off.
+[[gate]]
+kind = "while_true"
+path = "Photon.Pun.PhotonNetwork.IsConnected"
+reason = "multiplayer"
+pvp = true
+
+[[gate]]
+kind = "while_true"
+path = "Photon.Pun.PhotonNetwork.InRoom"
+reason = "multiplayer"
+pvp = true
+
+# The game clears canControl for its menus, credits, scripted camera moves, doors and portal lerps.
+[[gate]]
+kind = "while_false"
+path = "GameManager.GM.PM.canControl"
+reason = "player has no control"
+
+[[gate]]
+kind = "while_false"
+path = "GameManager.GM.playerCamera.isActiveAndEnabled"
+reason = "player camera not active"
+
+# The GUI camera is a sibling and must stay untouched. The grab outline camera is a
+# child of the player camera and renders before it, so it is posed on its own.
+[camera]
+path = "GameManager.GM.playerCamera"
+mirror = ["$camera.GetComponentsInChildren(typeof(UnityEngine.Camera))"]
+
+# Portal cameras and mirrors are placed from the player camera's transform.
+[apply]
+mode = "transform"
+
+[[scope]]
+method = "PortalManager.LateUpdate"
+view = "tracked"
+
+[aim]
+mask = "GameManager.GM.playerCamera.GetComponent(typeof(ResizeScript))._layerMaskIgnorePlayer"
+min_distance_m = 0
+
+[reticle]
+elements = [
+    "find(DrawCursorScriptHand).GetComponentInChildren(typeof(UnityEngine.Canvas)).GetComponentInChildren(typeof(UnityEngine.UI.RawImage), true)",
+    "find(DrawCursorScriptHand).GrabProgress",
+    "find(DrawCursorScriptHand).ButtonPrompt_Consoles",
+]
+
+[collision]
+radius_cm = 12
+mask = "GameManager.GM.playerCamera.GetComponent(typeof(ResizeScript))._layerMaskIgnoreGrabbed"
+# The grab mask also holds layers the player walks through (PortalHitTest in a doorway).
+solid_to = "Player"
+
+[zoom]
+base = "UnityEngine.PlayerPrefs.GetFloat(\"FOV\", 70.0)"
+
+[position]
+basis = "view"
+
+# The crosshair marks the wall seen through a portal, not the portal plane.
+[[module]]
+name = "unity.superliminal.portal_aim"
+
+# No weapon and no zoom key in Assembly-CSharp; the field of view changes only in the puzzles
+# (DollyEffect, DollyObject, FoVEnterColliderLerp) and from the options.
+[absent]
+ads = "a puzzle game with no weapon, sights or zoom key"

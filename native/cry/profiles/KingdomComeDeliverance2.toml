@@ -1,0 +1,101 @@
+schema = 1
+
+[game]
+name = "Kingdom Come: Deliverance II"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1771300, read 2026-12-03)"
+exe = "KingdomCome.exe"
+product = "KCD2"
+engine = "cryengine"
+steam = 1771300
+gog = 1076704248
+# The Game Pass package, from appxmanifest.xml beside its KingdomCome.exe, which
+# other processes cannot open, so Headstart reads the ProductName from
+# the running game's memory.
+microsoft = "DeepSilver.77536C3FE941"
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/cry/src/cry_hud_cursor.cpp: [hud_cursor] names the HUD's cursor crosses, moved onto the clean aim"
+culling = "backend: native/cry/src/cry_view_hook.cpp: OcclusionPrepDetour hands the coverage buffer prep (the function naming PrepareOcclusion) a head-posed copy with UpdateFrustum run, and PutPose poses the view camera with UpdateFrustum inside ISystem::Render"
+
+# The game's own pause: IGameFramework::IsGamePaused, the engine value
+# `paused` (kingdom-come-deliverance-2-headtracking src/game_state.cpp,
+# verified on the Backspace menu).
+[[gate]]
+kind = "while_true"
+path = "paused"
+reason = "the game is paused"
+
+# A cutscene: CryAction's view system counts the cut-scene sequences the movie
+# system is playing (IViewSystem::IsPlayingCutScene, cry_framework.cpp FindCutscene),
+# and the pose is held off while it counts any.
+# Marked cutscene: the count is of cut-scene sequences alone, so CutsceneTracking can
+# let it through. Whether a conversation raises it has not been seen.
+[[gate]]
+kind = "while_true"
+path = "cutscene"
+reason = "a cutscene is playing"
+cutscene = true
+
+# Death: the game's own "player is dead" flow node asks the client actor
+# (cry_framework.cpp FindDead), and the pose is held off while it answers yes.
+[[gate]]
+kind = "while_true"
+path = "dead"
+reason = "the player is dead"
+
+# The bow and the crossbow are up while the player's shooting expansion is in a
+# state that answers its aim query (aiming, charging and instant charging do).
+# The fleet mod also counts the query it calls IsCharging, which of the shooting
+# states only reloading answers (kingdom-come-deliverance-2-headtracking
+# src/game_state.cpp IsAiming).
+[ads]
+aiming = ["aiming", "reloading"]
+
+[values.aiming]
+recipe = "expansion_state"
+expansion = "wh::entitymodule::C_ActorShootingExpansion"
+state = "wh::entitymodule::C_ActorActionShootingAiming"
+
+[values.reloading]
+recipe = "expansion_state"
+expansion = "wh::entitymodule::C_ActorShootingExpansion"
+state = "wh::entitymodule::C_ActorActionShootingReloading"
+
+# The 3D engine prepares its coverage buffer, the occlusion culling, from the
+# view camera outside ISystem::Render, before the head pose goes in. With the
+# head turned it culled what the head looked at against the view the body
+# faces: at a head yaw of -90 a tower in the Suchdol courtyard was missing and
+# the planks on it hung in the sky. With e_CoverageBuffer 0 the tower was drawn,
+# so the coverage buffer was what culled it. With the prep handed the head's
+# camera the tower, its lighting and its shadows match the body turned the same
+# way, at head yaws of +-90 and with leans (seen 2026-11-06). KCD1's pass_info
+# does not port: KCD2's Render is handed its pass info by its caller, and its
+# builder takes the camera in r8, not rdx.
+[view]
+occlusion_prep = true
+
+# Every HUD cursor is placed through one helper, and the calls that hand it
+# these elements with one of these placement modes place a crosshair. The renderer
+# reports the HUD's own pixel space (960x540 at 1080p), which is what the helper
+# takes (measured in kingdom-come-deliverance-2-headtracking).
+# A fourth call hands it CursorCross in mode 3, and the fleet mod leaves that
+# one alone.
+[hud_cursor]
+elements = ["CursorCross", "CombatCursorCross"]
+modes = [1, 2]
+
+# The speech shown over a speaker's head is placed by the HUD's bubble update
+# (vtable +0x8 of C_UIHudBubbles on the Steam build) through the renderer's
+# ProjectToScreen, which projects through the view camera as the game set it
+# (ISystem::GetViewCamera, then the camera's cached view and projection; RVA
+# 0x9356D8, CD3D9Renderer vtable +0x308). It runs in the game's update, outside
+# ISystem::Render, so with the head turned the speech stayed where the head-free
+# view would put it (owner, 2026-11-07). Those calls are answered through the
+# view the last frame was drawn through. The same projection also serves the
+# interaction pick's screen box (0x935600, under C_PlayerInteractor) and the
+# combat target choice (0x686A50, under C_CombatPlayer), which keep the game's
+# own view. Kingdom Come: Deliverance's renderer projects through the matrices
+# of the last frame drawn (KingdomComeDeliverance.toml, [magnetism]), and its
+# bubble update (C_BubbleMaker, vtable +0x8) calls that projection, so it is
+# given no [hud_projection].
+[hud_projection]
+classes = ["wh::guimodule::C_UIHudBubbles"]

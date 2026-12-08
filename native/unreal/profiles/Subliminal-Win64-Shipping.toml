@@ -1,0 +1,53 @@
+schema = 1
+
+[game]
+name = "Subliminal"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 2300840, read 2026-12-03)"
+exe = "Subliminal-Win64-Shipping.exe"
+steam = 2300840
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# The mod gates on bShowMouseCursor, which the engine cursor gate reads by name.
+# subliminal-headtracking src/game_state.cpp:160-171
+
+# Multiplayer: a world with a net driver blocks, and so does one that does not
+# read. The game has no multiplayer and NetDriver reads null in play; the mod
+# keeps the check anyway, and reads World.NetDriver by typed reflection since
+# its runtime discovery.
+# src/game_state.cpp:93-111,155-171; its notes, "No multiplayer", "Runtime discovery completed"
+[[gate]]
+kind = "while_true"
+path = "world.NetDriver"
+reason = "the world has a net driver"
+pvp = true
+
+# The ring is the full-screen Image named GUI inside HUD_C (material M_HUD, no
+# position parameter), so the Image is what moves. The mod finds it by object
+# name with GameInstance_Main in its outer chain; whether HUD_C reflects GUI as
+# a property is not checked, and if it does not the log says
+# "reticle: HUD_C has no property GUI" and the ring stays centred. The aim is
+# traced 200 m out.
+# src/reticle_mover.cpp:12-35,60-64,193-216; src/config.h:77; its notes, "The reticle"
+[reticle]
+holder = "HUD_C"
+property = "GUI"
+distance_m = 200
+
+# The mod's standoff from walls is 20 cm.
+# src/config.h:54; CameraUnlock.ini [Position] CollisionMargin
+[collision]
+radius_cm = 20
+
+# The flashlight hangs on its own spring arm, which takes the pawn's control
+# rotation and ignores the camera; the beam leads the head by LightMultiplier.
+# src/flashlight.cpp:21,61-122,157-187; its notes, "The flashlight, and why it ignored the head"
+[[follow]]
+component = "pawn.FlashlightLightSpot"
+
+# The game's input set has no aim and no fire action; BP_ToyGun_C and
+# BP_WaterGun_C are physics pickups with no camera, FOV or aim member. IA_Zoom
+# (C) narrows the view to 39 degrees, which zoom compensation scales the head
+# for. Read off the live object table: subliminal-headtracking's notes
+# "No aim-down-sights state", "The zoom is real".
+[absent]
+ads = "no aim or fire action: the toy guns are physics pickups with no sights, and the zoom key narrows the view, which zoom compensation handles"

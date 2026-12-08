@@ -1,0 +1,38 @@
+schema = 1
+
+[game]
+name = "Portal"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 400, read 2026-12-03)"
+engine = "source"
+mod = "portal"
+steam = 400
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/source/src/reticle.cpp: CHudCrosshair is detoured in client.dll in every Source game, and the portal gun's pieces of the reticle, CHUDQuickInfo's and CHudPortalCrosshair's, are moved with it, so the reticle is drawn where the clean aim hits"
+culling = "backend: native/source/src/view_hook.cpp: Detour3 and Detour4 write the pose into the CViewSetup handed to CViewRender::RenderView before calling it, and RenderView builds the frustum, PVS and areaportal visibility from that view"
+weapon = "backend: native/source/src/view_hook.cpp: TurnWeaponPass turns the pass drawn at the view model's FOV by WeaponPassAngles (view_setup.cpp), the ratio of the tangents of the world's and the view model's FOVs, so the gun stays on the clean aim; where CalcViewModelView is found, CalcDetour carries the view model onto the drawn view the same way"
+
+# Online play here has not been read from the game, so a server with more
+# than one player slot holds the pose off.
+[[gate]]
+kind = "while_above"
+path = "engine.max_clients"
+value = 1
+reason = "on a multiplayer server"
+pvp = true
+
+# The death camera: m_lifeState in DT_BasePlayer is LIFE_ALIVE (0) only while
+# the player lives (Source SDK shareddefs.h), the gate bms.toml and infra.toml hold.
+[[gate]]
+kind = "while_above"
+path = "local.m_lifeState"
+value = 0
+reason = "dead"
+
+# The player's FOV setting, so a zoomed view is compensated against it.
+[zoom]
+base = "local.m_iDefaultFOV"
+
+# The player's one tool is the portal gun, fired from the hip at the
+# portal crosshair (portal-headtracking, CHudPortalCrosshair).
+[absent]
+ads = "the player's one tool is the portal gun, which has no sights or scope"

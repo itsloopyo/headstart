@@ -1,0 +1,46 @@
+schema = 1
+
+[game]
+name = "Firewatch"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 383870, read 2026-12-03)"
+exe = "Firewatch.exe"
+engine = "unity"
+steam = 383870
+gog = 1459256379
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
+
+# The menu scenes are boot, menu, main_menu and MainMenu. No other scene name holds the pose off.
+[gates]
+scenes = ["boot", "menu"]
+
+[[gate]]
+kind = "unless_equals"
+path = "UnityEngine.Cursor.lockState"
+value = "Locked"
+reason = "cursor not locked"
+
+[[gate]]
+kind = "while_true"
+path = "vgPauseManager.isPaused"
+reason = "game paused"
+unreadable = "pass_if_missing"
+
+# Lens flares and light halos read camera.transform rather than the view matrix on this
+# Unity 2017 build, so the transform itself has to carry the pose while the frame renders.
+[apply]
+mode = "transform"
+
+[position]
+basis = "view"
+
+[axes]
+pivot_forward_m = 0.01
+
+# reticuleParent sits two levels under ReticuleGroup, which also holds the
+# TargetName and TargetDetailGroup labels, so the whole group is moved.
+[reticle]
+elements = ["find(vgHudManager).reticuleParent.transform.parent.parent"]
+
+# A walking and talking game: Henry carries no weapon.
+[absent]
+ads = "a walking game with no weapon or sights"

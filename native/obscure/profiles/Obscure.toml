@@ -1,0 +1,40 @@
+schema = 1
+
+[game]
+name = "ObsCure"
+local_players = "split: the Steam store page lists Shared/Split Screen (app 254460, read 2026-12-03); the backend draws the level once for each player's half (native/obscure/src/view.cpp)"
+exe = "Obscure.exe"
+engine = "obscure"
+steam = 254460
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "none: ObsCure draws no crosshair; the backend's own aim marker shows where the look lands (native/obscure/src/backend.cpp)"
+# Its multiplayer is local: the Steam store page lists Shared/Split Screen
+# and Remote Play Together, and no anti-cheat notice. No EasyAntiCheat,
+# BattlEye or PunkBuster files in the install; Obscure.exe holds no VAC,
+# PunkBuster, Easy Anti-Cheat or BattlEye string, in ASCII or UTF-16 (read
+# 2026-11-17, Steam build 215286).
+anticheat = []
+culling = "backend: native/obscure/src/view.cpp: Pose, called from the Render detour just before the level's Render, writes the posed camera and rebuilds its projection, view and frustum planes through the game's own CZoeCamera builds"
+
+# The game's fullscreen setting is shown in a borderless window over the
+# game's monitor, never exclusive fullscreen, so Alt+Tab, the Windows key and
+# other windows keep working (native/obscure/src/borderless.cpp). It has no
+# key and is not part of [remaster].
+
+# The remaster. With no [remaster] section each part takes the default given
+# below. "enabled = false" on its own turns every part off and draws the game
+# as it was; or set one part to false (or 0) to turn just that one off.
+# widescreen: fullscreen wide modes fill the screen, the 2D keeps a centred
+#   4:3 column (the HUD's item models with it), and play and cutscenes see
+#   wider instead of cropping. Fullscreen only: the game's window keeps the
+#   4:3 shape it was made with. On by default.
+# anisotropy: anisotropic texture filtering, 0 (off) to 16. 16 by default.
+# fps_limit: frames per second the game is held to; 0 (the default) is no limit.
+# atmosphere: a haze that thickens with distance, drawn from the level's
+#   depth. On by default. It needs a graphics card with INTZ depth textures
+#   and d3dcompiler_47.dll; without them the game closes on its first frame
+#   and the log says why, and atmosphere = false is the way back in.
+# override_files: files in a "remaster" folder beside Obscure.exe are read
+#   in place of the game's own of the same path. On by default.
+# [remaster]
+# enabled = false

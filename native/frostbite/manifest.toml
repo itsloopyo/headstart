@@ -1,0 +1,6 @@
+name = "frostbite"
+label = "Frostbite backend"
+about = "EA's Frostbite engine: the head pose on the render's copy of each view only, the camera the game plays with left clean (64-bit only)"
+dll = "UniversalHeadTracking.Frostbite.dll"
+# It is offered only where a profile names the game.
+needs_profile = true

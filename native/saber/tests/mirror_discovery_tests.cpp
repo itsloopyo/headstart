@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// Finding the mirror renderer's addresses, on a small x64 image built here: a
+// code section of hand-assembled functions with the relationships the resolver
+// relies on, an exception directory, strings, import slots and a device slot.
+
+#include "combine/mirror/mirror_discovery.h"
+
+#include "test_support.h"
+
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+using namespace uht::saber::combine::mirror;
+using saber_test::Check;
+
+namespace {
+
+constexpr std::uintptr_t kBase = 0x140000000;
+constexpr std::uint32_t kImageSize = 0xB000;
+constexpr std::uintptr_t kNormalize = 0x7FF812340010;
+constexpr std::uintptr_t kInverse = 0x7FF812340020;
+constexpr std::uintptr_t kTransform = 0x7FF812340030;
+constexpr CameraFields kFields = {0x108, 0x10C, 0x110, 0x114};
+
+constexpr std::uint32_t kNormalizeSlot = 0x6100;
+constexpr std::uint32_t kInverseSlot = 0x6108;
+constexpr std::uint32_t kTransformSlot = 0x6110;
+constexpr std::uint32_t kBlurString = 0x6201;
+constexpr std::uint32_t kDeviceSlot = 0x8000;
+constexpr std::uint32_t kOtherSlot = 0x8008;
+constexpr std::uint32_t kUnwind = 0x6800;
+
+// What to break in the image.
+struct Faults {
+    std::uint32_t code_shift = 0;
+    bool no_blur_string = false;
+    bool second_blur_string = false;
+    bool second_blur_reference = false;
+    bool device_slots_disagree = false;
+    bool hud_not_target_zero = false;
+    bool builder_not_normalizing = false;
+    bool test_only_with_other_planes = false;
+    bool second_bounds = false;
+    bool bounds_skips_far = false;
+    bool bounds_second_caller = false;
+    bool second_terrain_test = false;
+    bool no_terrain_test = false;
+    bool normalize_not_imported = false;
+    bool wrong_image_size = false;
+};
+
+struct Fixture {
+    std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(kImageSize);
+    std::uint32_t at = 0;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> functions;
+
+    // Function entries, each given its extent in the exception directory.
+    std::uint32_t S, P, T, B, W, X, Y, Z, D;
+    std::uint32_t hud_return = 0;
+    std::uint32_t terrain_return = 0;
+
+    template <class T>
+    void Put(std::uint32_t where, T v) { std::memcpy(bytes.data() + where, &v, sizeof v); }
+
+    void Emit(std::initializer_list<std::uint8_t> code) {
+        for (std::uint8_t b : code) bytes[at++] = b;
+    }
+    void Rel32(std::uint32_t target, std::uint32_t end) {
+        Put<std::int32_t>(at, static_cast<std::int32_t>(target) - static_cast<std::int32_t>(end));
+        at += 4;
+    }
+    void Call(std::uint32_t target) {
+        Emit({0xE8});  // call rel32
+        Rel32(target, at + 4);
+    }
+    void CallImport(std::uint32_t slot) {
+        Emit({0xFF, 0x15});  // call [rip + rel32]
+        Rel32(slot, at + 4);
+    }
+    void LeaPlanes(std::uint8_t disp) {
+        Emit({0x48, 0x8D, 0x8D, disp, 0x00, 0x00, 0x00});  // lea rcx, [rbp + disp32]
+    }
+    void ReadField(std::uint32_t disp) {
+        Emit({0xF3, 0x0F, 0x10, 0x81});  // movss xmm0, [rcx + disp32]
+        Put(at, disp);
+        at += 4;
+    }
+    void SetRenderTarget(std::uint32_t slot, bool target_zero) {
+        Emit({0x48, 0x8B, 0x0D});  // mov rcx, [rip + rel32]
+        Rel32(slot, at + 4);
+        Emit({0x48, 0x8B, 0x01});  // mov rax, [rcx]
+        Emit({0x4C, 0x8B, 0x45, 0xF0});  // mov r8, [rbp - 0x10]
+        if (target_zero) {
+            Emit({0x33, 0xD2});  // xor edx, edx
+        } else {
+            Emit({0x8B, 0xD7});  // mov edx, edi
+        }
+        Emit({0xFF, 0x90, 0x28, 0x01, 0x00, 0x00});  // call [rax + 0x128]
+    }
+    void Function(std::uint32_t begin, std::uint32_t size) { functions.push_back({begin, begin + size}); }
+
+    explicit Fixture(const Faults& f) {
+        const std::uint32_t o = f.code_shift;
+        S = 0x1000 + o; P = 0x2000 + o; T = 0x2100 + o; B = 0x2200 + o; W = 0x2400 + o;
+        X = 0x2500 + o; Y = 0x2600 + o; Z = 0x2700 + o; D = 0x2800 + o;
+
+        // Headers: DOS, PE, optional header, four sections.
+        Put<std::uint16_t>(0, 0x5A4D);
+        Put<std::uint32_t>(0x3C, 0x80);
+        Put<std::uint32_t>(0x80, 0x4550);
+        Put<std::uint16_t>(0x84, 0x8664);
+        Put<std::uint16_t>(0x86, 4);
+        Put<std::uint16_t>(0x94, 240);
+        Put<std::uint16_t>(0x98, 0x20B);
+        Put<std::uint32_t>(0x98 + 56, f.wrong_image_size ? kImageSize + 0x1000 : kImageSize);
+        struct Section { const char* name; std::uint32_t rva, size, flags; };
+        const Section sections[] = {
+            {".text", 0x1000, 0x4000, 0x60000020},
+            {".rdata", 0x6000, 0x1000, 0x40000040},
+            {".data", 0x8000, 0x1000, 0xC0000040},
+            {".pdata", 0xA000, 0x1000, 0x40000040},
+        };
+        std::uint32_t header = 0x188;
+        for (const Section& s : sections) {
+            std::memcpy(bytes.data() + header, s.name, std::strlen(s.name));
+            Put(header + 8, s.size);
+            Put(header + 12, s.rva);
+            Put(header + 36, s.flags);
+            header += 40;
+        }
+
+        // Imports and strings.
+        Put<std::uint64_t>(kNormalizeSlot, f.normalize_not_imported ? 0 : kNormalize);
+        Put<std::uint64_t>(kInverseSlot, kInverse);
+        Put<std::uint64_t>(kTransformSlot, kTransform);
+        if (!f.no_blur_string) std::memcpy(bytes.data() + kBlurString, "PrintGUIBlur", 13);
+        if (f.second_blur_string) std::memcpy(bytes.data() + 0x6301, "PrintGUIBlur", 13);
+        // A longer name ending the same way is a different string.
+        std::memcpy(bytes.data() + 0x6401, "NoPrintGUIBlur", 15);
+        bytes[kUnwind] = 0x01;
+
+        // The scene render.
+        at = S + 0x10;
+        Emit({0x48, 0x8D, 0x55, 0x20});  // lea rdx, [rbp + 0x20]
+        LeaPlanes(0x80);
+        Call(P);
+        at = S + 0x30;
+        Emit({0x48, 0x8D, 0x8D, 0x40, 0x00, 0x00, 0x00});  // lea rcx, [rbp + 0x40]
+        Call(Z);
+        at = S + 0x40;
+        if (!f.test_only_with_other_planes) {
+            Emit({0x48, 0x8D, 0x55, 0x20});  // lea rdx, [rbp + 0x20]
+            LeaPlanes(0x80);
+            Call(T);
+        }
+        at = S + 0x100;
+        SetRenderTarget(f.device_slots_disagree ? kOtherSlot : kDeviceSlot, true);
+        at = S + 0x200;
+        SetRenderTarget(kDeviceSlot, !f.hud_not_target_zero);
+        hud_return = at;
+        at = S + 0x300;
+        Emit({0x48, 0x8D, 0x15});  // lea rdx, [rip + rel32]
+        Rel32(kBlurString, at + 4);
+        if (f.second_blur_reference) {
+            at = Z + 0x20;
+            Emit({0x48, 0x8D, 0x15});  // lea rdx, [rip + rel32]
+            Rel32(kBlurString, at + 4);
+        }
+        at = S + 0x340;
+        SetRenderTarget(kDeviceSlot, true);
+        Function(S, 0x400);
+
+        // The plane builder, the test, the bounds function.
+        at = P + 0x10;
+        CallImport(f.builder_not_normalizing ? kInverseSlot : kNormalizeSlot);
+        Function(P, 0x40);
+        at = T;
+        Emit({0x33, 0xC0});  // xor eax, eax
+        Emit({0xC3});        // ret
+        Function(T, 0x40);
+        at = B;
+        ReadField(kFields.fov);
+        ReadField(kFields.aspect);
+        ReadField(kFields.near_clip);
+        if (!f.bounds_skips_far) ReadField(kFields.far_clip);
+        CallImport(kInverseSlot);
+        CallImport(kTransformSlot);
+        Function(B, 0x80);
+
+        // The terrain walker, two calls above its frustum test.
+        at = W + 0x08;
+        CallImport(kInverseSlot);
+        CallImport(kTransformSlot);
+        ReadField(kFields.fov);
+        Call(B);
+        Call(X);
+        Function(W, 0x80);
+        at = X + 0x08;
+        Call(Y);
+        if (f.second_terrain_test) Call(T);
+        Function(X, 0x20);
+        at = Y + 0x08;
+        if (!f.no_terrain_test) {
+            Call(T);
+            terrain_return = at;
+        }
+        Function(Y, 0x20);
+
+        // Elsewhere: something else that builds planes and tests them, and with
+        // the faults, a second bounds function or a second caller of the first.
+        at = Z + 0x08;
+        Emit({0x48, 0x8D, 0x4D, 0x40});  // lea rcx, [rbp + 0x40]
+        Call(P);
+        Emit({0x48, 0x8D, 0x4D, 0x40});  // lea rcx, [rbp + 0x40]
+        Call(T);
+        if (f.bounds_second_caller) Call(B);
+        Function(Z, 0x40);
+        at = D;
+        if (f.second_bounds) {
+            ReadField(kFields.fov);
+            ReadField(kFields.aspect);
+            ReadField(kFields.near_clip);
+            ReadField(kFields.far_clip);
+            CallImport(kInverseSlot);
+            CallImport(kTransformSlot);
+        }
+        Emit({0xC3});  // ret
+        Function(D, 0x80);
+
+        std::uint32_t record = 0xA000;
+        for (const auto& fn : functions) {
+            Put(record, fn.first);
+            Put(record + 4, fn.second);
+            Put(record + 8, kUnwind);
+            record += 12;
+        }
+        Put<std::uint32_t>(0x98 + 112 + 24, 0xA000);
+        Put<std::uint32_t>(0x98 + 112 + 28, record - 0xA000);
+    }
+
+    bool Discover(MirrorAddresses& out, std::string& reason) const {
+        const ImageView view{bytes.data(), bytes.size(), kBase};
+        return DiscoverMirrorAddresses(view, {kNormalize, kInverse, kTransform}, kFields, out, reason);
+    }
+};
+
+void Finds(std::uint32_t shift) {
+    std::printf("finds every address, with the code at +0x%X\n", shift);
+    Faults faults;
+    faults.code_shift = shift;
+    const Fixture fx(faults);
+    MirrorAddresses a{};
+    std::string reason;
+    if (!Check(fx.Discover(a, reason), "discovery succeeds")) {
+        std::printf("        %s\n", reason.c_str());
+        return;
+    }
+    Check(a.scene_render == fx.S, "the scene render is the function naming PrintGUIBlur");
+    Check(a.device_slot == kDeviceSlot, "the device slot is the one SetRenderTarget is called through");
+    Check(a.hud_target_return == fx.hud_return, "the HUD target is the last SetRenderTarget before it");
+    Check(a.frustum_planes == fx.P, "the plane builder is the callee that normalises planes");
+    Check(a.frustum_test == fx.T, "the test is the callee handed the same planes");
+    Check(a.frustum_bounds == fx.B, "the bounds function reads all four frustum fields");
+    Check(a.terrain_test_return == fx.terrain_return, "the terrain's call into the test is found");
+}
+
+void Rejects(const char* what, Faults faults, const char* expected) {
+    const Fixture fx(faults);
+    MirrorAddresses a{};
+    a.scene_render = 0xDEAD;
+    std::string reason;
+    const bool found = fx.Discover(a, reason);
+    Check(!found && a.scene_render == 0xDEAD, what);
+    if (found) return;
+    const bool named = reason.find(expected) != std::string::npos;
+    Check(named, "  and says why");
+    if (!named) std::printf("        got: %s\n", reason.c_str());
+}
+
+}  // namespace
+
+int main() {
+    std::printf("MudRunner head tracking - mirror address discovery tests\n");
+    std::printf("=====================================================\n");
+    saber_test::Run("mirror discovery", [&] {
+        saber_test::Run("Finds", [&] { Finds(0); });
+        saber_test::Run("Finds", [&] { Finds(0x80); });
+
+        std::printf("rejects an image it cannot be sure of\n");
+        Faults f;
+        f = {}; f.no_blur_string = true;
+        saber_test::Run("Rejects", [&] { Rejects("no PrintGUIBlur", f, "PrintGUIBlur"); });
+        f = {}; f.second_blur_string = true;
+        saber_test::Run("Rejects", [&] { Rejects("two PrintGUIBlur strings", f, "PrintGUIBlur"); });
+        f = {}; f.second_blur_reference = true;
+        saber_test::Run("Rejects", [&] { Rejects("PrintGUIBlur named twice", f, "exactly one instruction"); });
+        f = {}; f.device_slots_disagree = true;
+        saber_test::Run("Rejects", [&] { Rejects("SetRenderTarget calls through two device slots", f, "one device slot"); });
+        f = {}; f.hud_not_target_zero = true;
+        saber_test::Run("Rejects", [&] { Rejects("the HUD's SetRenderTarget is not for target 0", f, "target 0"); });
+        f = {}; f.builder_not_normalizing = true;
+        saber_test::Run("Rejects", [&] { Rejects("no callee normalises planes", f, "plane builder"); });
+        f = {}; f.test_only_with_other_planes = true;
+        saber_test::Run("Rejects", [&] { Rejects("the planes reach no test", f, "frustum test"); });
+        f = {}; f.second_bounds = true;
+        saber_test::Run("Rejects", [&] { Rejects("two functions could be the bounds", f, "frustum fields"); });
+        f = {}; f.bounds_skips_far = true;
+        saber_test::Run("Rejects", [&] { Rejects("the bounds function skips a field", f, "frustum fields"); });
+        f = {}; f.bounds_second_caller = true;
+        saber_test::Run("Rejects", [&] { Rejects("the bounds function has two callers", f, "exactly one caller"); });
+        f = {}; f.second_terrain_test = true;
+        saber_test::Run("Rejects", [&] { Rejects("the terrain walker tests twice", f, "exactly once"); });
+        f = {}; f.no_terrain_test = true;
+        saber_test::Run("Rejects", [&] { Rejects("the terrain walker never tests", f, "exactly once"); });
+        f = {}; f.normalize_not_imported = true;
+        saber_test::Run("Rejects", [&] { Rejects("D3DXPlaneNormalize is not imported", f, "D3DXPlaneNormalize"); });
+        f = {}; f.wrong_image_size = true;
+        saber_test::Run("Rejects", [&] { Rejects("the image is not the size its header says", f, "size"); });
+    });
+    return saber_test::Summary("mirror discovery");
+}

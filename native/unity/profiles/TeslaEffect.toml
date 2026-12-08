@@ -1,0 +1,130 @@
+schema = 1
+
+# Tesla Effect: A Tex Murphy Adventure (Steam, Unity 4.3, 32-bit Mono). The backend gives it the
+# Unity 4 host (host\legacy). Names below are read from its Assembly-CSharp. Tex walks and looks
+# with UFPS (vp_FPSController on FPSPlayer, vp_FPSCamera on its child Camera); conversations and
+# story scenes are full-screen Bink movies.
+# Out of pre-release on the owner's word (2026-12-04). Its pre-release note then read: new profile
+# (2026-11-11), not yet played by the owner. Seen in rig run tesla-r2 (2026-11-24, the owner's
+# autosave on the rooftop): the pose applies in play through the first-person controller's camera;
+# head yaw 25 turns the view right and pitch 15 looks up, and the crosshair moves with the world to
+# stay on the clean aim; the Escape menu holds the pose (cursor up) and play takes it back. Not
+# seen: a lean drawn on screen (the log moved the eye 17.7 cm, too little against a distant skyline
+# to see), lean collision, culling at wide head turns, conversations, close-up inspection, cutscenes
+# and loading, and the movies drawn whole on a screen wider than 2:1 (unity.tesla.movie_fit)
+[game]
+name = "Tesla Effect: A Tex Murphy Adventure"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 261510, read 2026-12-03)"
+exe = "TeslaEffect.exe"
+engine = "unity"
+steam = 261510
+# Checked 2026-11-11: Steam's categories are Single-player, Steam Trading Cards and Family Sharing,
+# with no anti-cheat notice; beside the game are only TeslaEffect.exe, bink2w32.dll and the Bink
+# Unity plugins, and the exe and every Managed assembly hold no "VAC Secure", EasyAntiCheat or
+# BattlEye string.
+anticheat = []
+culling = "backend: managed/UniversalHeadTracking.Unity.Legacy/Seams/Host.Render.cs: Unity 4 has no Camera.onPreCull, so a CameraHook component on each camera puts the pose on with Host.OnPreRender from its own OnPreCull, before Unity culls the camera"
+weapon = "none: an adventure game with no weapon ([absent] ads)"
+
+# Off while UFPS does not have the view: SceneManager.SetFirstPersonControllerEnabled turns
+# vp_FPSCamera off for the movies (SceneManager.SetMoviePlaying), the gesture menus
+# (GameplayController.DoMainGestureMenu), the cinematic bars (GameplayController) and while
+# the mouse is outside the window (GameplayController); Ladder_Update turns it off while
+# Tex climbs onto a ladder.
+[[gate]]
+kind = "while_false"
+path = "SceneManager.GetFirstPersonController().transform.Find(\"Camera\").GetComponent(typeof(vp_FPSCamera)).enabled"
+reason = "player camera not in control"
+
+# The main menu and the video scenes; levels are Scene.TYPE_LEVEL.
+[[gate]]
+kind = "unless_equals"
+path = "SceneManager.GetCurrentScene().sType"
+value = "Level"
+reason = "not in a level"
+
+[[gate]]
+kind = "while_true"
+path = "SceneManager.GetPauseMenuOpen()"
+reason = "pause menu"
+
+# Bink movies: conversations and story scenes (SceneManager.SetMoviePlaying).
+[[gate]]
+kind = "while_true"
+path = "SceneManager.GetMoviePlaying()"
+reason = "movie"
+
+[[gate]]
+kind = "while_true"
+path = "SceneManager.GetGestureMenuOpen()"
+reason = "gesture menu"
+
+# The inventory, map and hint screens (GameplayController.GetGuiMenuOpen).
+[[gate]]
+kind = "while_true"
+path = "find(GameplayController).GetGuiMenuOpen()"
+reason = "game menu"
+
+# Puzzles: DoRaycast picks with the mouse through the camera while one is open
+# (GameplayController).
+[[gate]]
+kind = "while_true"
+path = "find(GameplayController).GetInMinigame()"
+reason = "puzzle"
+
+# The game moves the camera itself: along a camera path, and turning it to look at something
+# (m_bRotateCamera, GameplayController), and with the cinematic bars up.
+[[gate]]
+kind = "while_true"
+path = "find(GameplayController).m_bAnimatingCameraPath"
+reason = "camera path"
+
+[[gate]]
+kind = "while_true"
+path = "find(GameplayController).m_bRotateCamera"
+reason = "camera turned by the game"
+
+[[gate]]
+kind = "while_true"
+path = "find(GameplayController).GetCinematicBarsVisible()"
+reason = "cinematic view"
+
+# SceneManager.GetFirstPersonCamera falls back to Camera.main without a player; this path reads
+# nothing then.
+[camera]
+path = "SceneManager.GetFirstPersonController().transform.Find(\"Camera\").camera"
+# The flashlight model is drawn by FlashlightCamera, a child of the player's camera that draws
+# layer 31 only (GameplayController.SetFlashlightVisible), so it draws from the same head pose.
+mirror = ["find(GameplayController).m_pFlashLightCamera.camera"]
+
+# What Tex looks at is picked by GameplayController.DoRaycast, a Physics.Raycast from the camera's
+# position along its forward with the default mask, out to RAYCAST_DISTANCE (128).
+# The hit it keeps is m_pRaycastHit. On the Unity 4 host a
+# trace that takes triggers is the same Unity raycast as the game's, so triggers stop the aim
+# exactly where they stop the game's ray.
+[aim]
+min_distance_m = 0
+max_distance_m = 128
+triggers = true
+target = "find(GameplayController).m_pRaycastHit.collider"
+
+# The crosshair is two 70x70 textures drawn at the screen's centre in OnGUI (Crosshair.Draw), so they are drawn moved onto the aim.
+[reticle]
+imgui = ["Crosshair.Draw"]
+
+# The flashlight (the gesture menu, or its key: GameplayController) is a UFPS weapon on the
+# camera, with its three lights under flashlightemitter (GameplayController); the
+# emitter turns, so the beam turns at LightMultiplier. The model is drawn by FlashlightCamera, and
+# a follow is on only while the player's camera renders, so the model keeps the head's own pose.
+[[follow]]
+component = "find(GameplayController).m_pFlashLightEmitter"
+
+# The movies are 2048x1024 (every .bk2 under ExternalData\Video). VideoPlayer.OnGUI draws them at
+# the screen's width while the game's Wide Screen Video setting is on, which cuts off their top
+# and bottom on a screen wider than 2:1 (owner, 2026-11-30, on a super ultrawide monitor); the module draws
+# them at the screen's height there, with bars at the sides.
+[[module]]
+name = "unity.tesla.movie_fit"
+
+[absent]
+ads = "an adventure game with no weapon or sights"

@@ -1,0 +1,33 @@
+schema = 1
+
+[game]
+name = "MudRunner"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 675010, read 2026-12-03)"
+exe = "MudRunner.exe"
+engine = "saber"
+steam = 675010
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "none: an off-road truck sim; nothing is aimed"
+culling = "backend: native/saber/src/combine/camera_hook.cpp: LookAtDetour composes the pose into the main camera's D3DXMatrixLookAtLH view at the source and leaves it there, so the frustum the frame culls with is built from the tracked view"
+weapon = "none: an off-road truck sim; nothing is held"
+
+# The game chat is a dialog that stays open for the whole level.
+[dialogs]
+pass = ["DIALOG_GAME_CHAT"]
+
+# The side mirrors show what is behind the truck from where the head is. Each
+# mirror in view costs the game another pass over the scene; the player turns
+# them off with MirrorsEnabled in the game's settings.
+[mirrors]
+enabled = true
+
+# MudRunner reads Y, G and H whatever modifiers are held, so the chords use
+# letters it leaves alone (the keys the MudRunner mod shipped with).
+[hotkeys]
+toggle = "End, Ctrl+Shift+U"
+cycle_tracking_mode = "PageUp, Ctrl+Shift+J"
+yaw_mode = "PageDown, Ctrl+Shift+K"
+
+# Played from the vehicle; the game has no weapon ([game] crosshair above).
+[absent]
+ads = "an off-road truck sim; nothing is aimed"

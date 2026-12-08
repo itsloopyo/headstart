@@ -1,0 +1,67 @@
+# Headstart
+
+<!-- languages -->
+[English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
+<!-- /languages -->
+
+<p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 กับ Head Tracking"></p>
+
+Head Tracking สำหรับเกม PC หันหัวเพื่อมองรอบๆ แล้วเล็งด้วยเมาส์หรือจอยเหมือนเดิม
+
+มีแค่เว็บแคมก็พอ เลือกหนึ่งใน [117 เกมที่รองรับ](../../README.md#supported-games) ใน Headstart
+เปิดเกม แล้วหันมองได้เลย Headstart ไม่แก้ไฟล์เกมใดๆ ถ้าคุณมีแทร็กเกอร์อยู่แล้ว Headstart ใช้ได้กับแทร็กเกอร์ทุกตัวที่รองรับ
+[OpenTrack](https://github.com/opentrack/opentrack)
+
+ใช้ได้บน Windows และ[บน Linux](../../README.md#linux) สำหรับเกมที่เล่นผ่าน Proton
+
+## เริ่มต้นใช้งาน
+
+<p align="center"><img src="../../assets/games-page.jpg" width="800" alt="หน้าเกมของ Headstart"></p>
+
+1. [ดาวน์โหลด Headstart](https://github.com/itsloopyo/headstart/releases/latest) ติดตั้งแล้วเปิดขึ้นมา
+2. ในหน้า **แทร็กเกอร์** เลือก **เว็บแคม** แล้วกด “เริ่ม” ถ้าเห็นกรอบสีเขียวรอบหัวแปลว่ากล้องมองเห็นคุณแล้ว
+   ถ้าใช้อย่างอื่น ให้ตั้งให้ส่งมาที่ที่อยู่และพอร์ตที่แสดงในหน้านั้น
+3. มองจอแล้วอยู่นิ่งๆ สักหนึ่งหรือสองวินาที เพื่อตั้งจุดกึ่งกลางของเว็บแคม กด Delete เพื่อตั้งใหม่ได้ทุกเมื่อ
+4. ในหน้า **เกม** คลิกเกมเพื่อเปิด
+
+จะเปิดเกมแบบที่เคยเปิดก็ได้ เปิด **Auto Inject** ที่มุมซ้ายบนของหน้าต่าง ปล่อย Headstart ไว้ในถาดระบบ
+แล้วมันจะเปิด Head Tracking ให้เองเมื่อคุณสลับไปที่เกมที่รองรับ
+
+ไม่มีเว็บแคม? [Headcam](https://headcam.app) คือแอปฟรีของเราที่เปลี่ยนมือถือให้เป็นแทร็กเกอร์
+
+## ปุ่ม
+
+| ปุ่ม | ทำอะไร |
+|---|---|
+| End หรือ Ctrl+Shift+Y | เปิดปิด Head Tracking |
+| Delete หรือ Ctrl+Shift+R | ตั้งกึ่งกลางเว็บแคมใหม่ |
+| ScrollLock หรือ Ctrl+Shift+B | เปิดปิดมุมมองบุคคลที่หนึ่ง |
+| Insert หรือ Ctrl+Shift+U | เปลี่ยนโหมดเล็ง |
+| PageUp หรือ Ctrl+Shift+G | หันและขยับ, หันอย่างเดียว หรือขยับอย่างเดียว |
+| PageDown หรือ Ctrl+Shift+H | หันรอบแกนตั้งของโลก หรือแกนตั้งของกล้องเอง |
+
+เปลี่ยนได้ทุกปุ่มใน “การตั้งค่า” จะเปลี่ยนสำหรับทุกเกมหรือแค่เกมเดียวก็ได้ ถ้าใช้มือถือหรือแทร็กเกอร์อื่น ให้ตั้งกึ่งกลางใหม่ในแอปของมันเอง
+
+## ระบบกันโกงและมัลติเพลเยอร์
+
+**อ่านส่วนนี้ก่อนเล่นออนไลน์**
+
+- **Easy Anti-Cheat และ BattlEye:** Headstart จะไม่ทำงานร่วมกับสองตัวนี้เด็ดขาด บางเกมเปิดโดยไม่มีระบบกันโกงได้ และ Headstart จะเปิดแบบนั้นให้คุณ
+- **เกมที่อาจแบนคุณเมื่อเล่นออนไลน์:** Headstart จะเตือนคุณก่อน ให้เล่นเกมเหล่านี้แบบออฟไลน์หรือในเซิร์ฟเวอร์ส่วนตัวเท่านั้น
+- **PunkBuster:** คุณจะเห็นคำเตือนก่อนที่ Head Tracking จะเปิด ห้ามเข้าเซิร์ฟเวอร์ออนไลน์ขณะที่มี Head Tracking โหลดอยู่ในเกม
+- **PvP:** Headstart จะพยายามปิดตัวเองเมื่อรู้ว่าคุณอยู่ในแมตช์ PvP แต่ไม่ใช่ทุกเกมที่ Headstart จะรู้ได้ และไม่ได้เอาม็อดที่โหลดเข้าไปแล้วออกจากเกม
+
+กฎทั้งหมดอยู่ใน [docs/anti-cheat.md](../../docs/anti-cheat.md) (ภาษาอังกฤษ)
+
+ข้อความส่วนนี้ยังไม่ได้ตรวจโดยเจ้าของภาษา ต้นฉบับภาษาอังกฤษอยู่ด้านล่าง / Not yet checked by a native speaker. The English:
+
+> - **Easy Anti-Cheat and BattlEye:** Headstart never runs alongside them. Some games can be started
+>   without their anti-cheat, and Headstart does that for you.
+> - **Games that might ban you online:** Headstart warns you first. Only play those offline or on
+>   private servers.
+> - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
+>   head tracking injected.
+> - **PvP:** Headstart tries to turn itself off when it can tell you're in a PvP match, but it
+>   can't tell in every game, and it does not remove the injected mod.
+
+ดูรายชื่อเกมและข้อมูลอื่นทั้งหมดได้ใน [README ภาษาอังกฤษ](../../README.md)

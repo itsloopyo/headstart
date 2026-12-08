@@ -1,0 +1,4 @@
+name = "ctg"
+label = "Volition CTG backend"
+about = "Volition's CTG engine as Saints Row (2022) ships it: finds the render camera through the game's RTTI and code and writes the head pose only on the camera the frame is drawn from (64-bit only)"
+dll = "UniversalHeadTracking.Ctg.dll"

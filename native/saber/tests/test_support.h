@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+// Minimal assertion helpers shared by the test binaries. No framework: these
+// tests are linked into tiny standalone executables that ctest runs, and a
+// pass/fail line per check is all the output a CI log needs.
+
+#include <cmath>
+#include <cstdio>
+#include <exception>
+#include <functional>
+
+namespace saber_test {
+
+inline int g_checks = 0;
+inline int g_failures = 0;
+
+// Returns what it checked, so a test that cannot meaningfully continue past a
+// failed precondition can bail out instead of cascading. Most call sites ignore
+// it.
+inline bool Check(bool cond, const char* what) {
+    ++g_checks;
+    if (cond) {
+        std::printf("  ok:   %s\n", what);
+        return true;
+    }
+    std::printf("  FAIL: %s\n", what);
+    ++g_failures;
+    return false;
+}
+
+// Tolerance-based compare for values that go through trig. 1e-5 is far tighter
+// than any real regression in the camera math and far looser than the float
+// rounding of a sin/cos round trip.
+constexpr float kEpsilon = 1e-5f;
+
+inline void CheckClose(float actual, float expected, const char* what) {
+    ++g_checks;
+    const bool ok = std::fabs(actual - expected) <= kEpsilon;
+    if (ok) {
+        std::printf("  ok:   %s\n", what);
+        return;
+    }
+    std::printf("  FAIL: %s (expected %.6f, got %.6f)\n", what, expected, actual);
+    ++g_failures;
+}
+
+// A test that throws counts as one failure, and the run goes on to the next.
+inline void Run(const char* name, const std::function<void()>& test) {
+    try {
+        test();
+    } catch (const std::exception& e) {
+        ++g_failures;
+        std::printf("  FAIL: %s threw: %s\n", name, e.what());
+    }
+}
+
+inline int Summary(const char* suite) {
+    std::printf("\n%s: %d checks, %d failed\n", suite, g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}
+
+}  // namespace saber_test

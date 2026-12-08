@@ -1,0 +1,9 @@
+name = "bedrock"
+label = "Minecraft Bedrock backend"
+about = "camera, crosshair and session state found in the running executable, per-game profiles"
+dll = "UniversalHeadTracking.Bedrock.dll"
+
+[[game]]
+label = "Bedrock (Minecraft for Windows)"
+about = "setupCamera's post-view transform, the crosshair moved onto the aim, off in PvP with other players"
+exe = ["Minecraft.Windows.exe"]

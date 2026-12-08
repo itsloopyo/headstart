@@ -1,0 +1,121 @@
+schema = 1
+
+# Grand Theft Auto III - The Definitive Edition (Steam 1546970), UE 4.26 with the
+# original game's code native underneath. Measured in rig runs r4-r9 and g1-g6 (2026-11-15)
+# on the Steam build.
+# Out of pre-release on 2026-11-16 on the owner's word. Seen in rig runs with
+# cheat weapons: the flamethrower's crosshair, the rocket launcher's and the
+# sniper scope moved onto the shot under a head turn, and the sights read up
+# with the rocket launcher and the sniper rifle. Not seen in the rig runs, with
+# nothing recorded from the owner's play: the M16's crosshair, two shots at
+# opposite leans landing in one hole, the lean held off a wall through the
+# game's own line check (it was seen in Vice City), the black surround of the
+# sniper scope, which the game draws apart from the scope and which stays put
+# while the scope moves, uncovering a strip of the view, first person facing
+# the game camera, Claude's head turn as seen in third person, the gates for
+# scripted mission shots that keep the player's camera, being wasted or busted,
+# any HUD marker pinned to the world under a head turn, leaning and first
+# person in a car (the line check is asked to hit vehicles, and nothing yet
+# leaves out the player's own), the cutscene gate lifted by the
+# CutsceneTracking setting, and the crosshairs at any window size but the rig's
+# 1280 by 720.
+
+[game]
+name = "Grand Theft Auto III - The Definitive Edition"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1546970, read 2026-12-03)"
+exe = "LibertyCity.exe"
+steam = 1546970
+# Single player only. The store page lists Single-player as its one feature and
+# names no anti-cheat (read 2026-11-15). LibertyCity.exe carries no Easy
+# Anti-Cheat, BattlEye or PunkBuster strings; its only VAC strings are steam_api's
+# "VAC banned" result text and a bVACEnabled key.
+anticheat = []
+# Captures at head yaw +60, -60 and pitch +45 in rig run r6 showed nothing missing.
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# The player is a GTAPlayerActor, an Actor and not a Pawn: PlayerController.Pawn
+# reads null in gameplay (r4).
+[player]
+actor = "<GTAPlayerActor>"
+
+# The view target in gameplay is the GTAPlayerController itself; sequencer
+# cutscenes put a CameraActor (Cinematic_Record_*) there (r5, r6).
+[gates]
+view_target = false
+
+[[gate]]
+kind = "class"
+path = "view_target"
+require = ["GTAPlayerController"]
+reason = "the view is not the game's own camera (a cutscene's camera)"
+cutscene = true
+
+# Gameterface is GTABase's game interface (BP_GTA3Interface_C here), owned by the
+# game mode. These paths ran here as game_mode.<BP_GTA3Interface_C> (r6-r9);
+# <Gameterface> matches that class by its parent, as it did in Vice City and San
+# Andreas. The transition gate was seen holding the pose off in r6; CurrentMenu
+# was seen reading true only in Vice City (v1).
+[[gate]]
+kind = "while_true"
+path = "game_mode.<Gameterface>.CurrentMenu"
+reason = "a menu is open"
+
+[[gate]]
+kind = "while_false"
+path = "game_mode.<Gameterface>.IsPlayingGame()"
+reason = "the game is not being played"
+
+[[gate]]
+kind = "while_true"
+path = "game_mode.<Gameterface>.HasCurrentTransitionScreen()"
+reason = "a transition or loading screen is up"
+
+# Player mesh GTAPoseableComponent SK_playerp; its head bone is Shead (bone list, r5).
+[head]
+mesh = "pawn.Mesh"
+bone = "Shead"
+
+# ScrollLock in r6 hid Shead and drew from it with a 5 cm near clip, but facing
+# the control rotation the eye looked along world yaw 0. Facing the game camera
+# was seen right in Vice City and San Andreas, not yet here.
+#
+# [[module]] unreal.gta_trilogy.steering, which keeps the view's heading
+# through a sidestep in Vice City and San Andreas, is not on here: this game
+# was never run with the module. Read, not run: in
+# the running game's memory, each pattern the module finds Vice
+# City's camera by matched exactly once, the follow camera's pitch among them
+# (read under mode 4), which is the "trailing" camera's set.
+[first_person]
+body = "pawn.Mesh"
+bone = "Shead"
+start_on = false
+facing = "camera"
+
+# The UE meshes collide with nothing (CollisionEnabled 0), so Unreal's own traces
+# see no world (r5). Gameterface:CheckWorldLine is the original game's line check
+# in UE coordinates: called by hand with buildings on, a line down hit the ground
+# 100 cm under the player (r6). Peds are left out: with them on, the same line hit
+# the player's own head (r6).
+[collision]
+line_function = "/Script/GTABase.Gameterface:CheckWorldLine"
+line_on = "game_mode.<Gameterface>"
+line_params = ["Start", "finished", "outCol", "outNormal"]
+line_true = ["bCheckBuildings", "bCheckVehicles"]
+
+# No widget draws the crosshairs: the original HUD code draws them as
+# RenderWare 2D sprites, named by the texture they are drawn with (named
+# *site*, g2). The flamethrower's third-person mark is T_siteM16_BC centred at
+# 53% across and 40% down; the rocket launcher's first-person box
+# (T_siterocket_BC) and the sniper scope (T_sitesniper_BC, its four quarters
+# one texture) sit at the middle. At head yaw 20 each moved about 190 px to
+# where the game camera's aim lands in the drawn view (g3, g4, g6). The M16 was
+# not reached: the weapon cheat's set held none in these runs.
+[reticle]
+im2d_textures = ["T_siteM16_BC", "T_sitesniper_BC", "T_siterocket_BC"]
+
+# The rocket launcher and sniper rifle aim in the game's first-person view,
+# which hides the player: pawn.bHidden read up with either aimed and stayed
+# down while the flamethrower aimed in third person (g2, g4).
+[ads]
+aiming = "pawn.bHidden"

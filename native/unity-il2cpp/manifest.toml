@@ -1,0 +1,7 @@
+name = "unity-il2cpp"
+label = "Unity IL2CPP backend"
+about = "camera posed while it renders, through the IL2CPP runtime's own metadata, per-game profiles"
+dll = "UniversalHeadTracking.UnityIl2cpp.dll"
+
+[[game]]
+detector = "unity-il2cpp"

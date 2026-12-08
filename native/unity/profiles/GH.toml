@@ -1,0 +1,42 @@
+schema = 1
+
+[game]
+name = "Green Hell"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 815370, read 2026-12-03)"
+exe = "GH.exe"
+engine = "unity"
+steam = 815370
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
+
+[gates]
+scenes = ["MainMenu", "Loading"]
+
+[[gate]]
+kind = "while_true"
+path = "Player.Get().IsDead()"
+reason = "player dead"
+unreadable = "pass"
+
+# The OutlineCamera child draws the outlines of interactable objects and must see the same view.
+[camera]
+children = true
+
+[apply]
+mode = "view_matrix"
+
+# The HUD projects its world markers with WorldToScreenPoint here, so they follow the tracked view.
+[[scope]]
+method = "HUDManager.UpdateAfterCamera"
+view = "tracked"
+
+[reticle]
+elements = ["HUDCrosshair.Get().m_CrosshairLeft.transform.parent"]
+
+[axes]
+pivot_forward_m = 0.01
+
+# Player.IsAiming returns m_Aim, which Player.StartAim sets while a bow or blowpipe is drawn, a spear
+# or an item (a stone, the torch) is held ready to throw, or a fishing rod is cast, and StopAim clears
+# (Assembly-CSharp Player.cs, BowController, BlowpipeController, WeaponSpearController, ItemController).
+[ads]
+aiming = "Player.Get().IsAiming()"

@@ -1,0 +1,98 @@
+schema = 1
+
+[game]
+name = "Blue Estate"
+local_players = "unseen: the Steam store page lists Shared/Split Screen (app 305380, read 2026-12-03) and the game counts its players (UBEGameManager::GetNbPlayers, blue-estate-headtracking src/game_state.cpp); how it draws a second player on the PC was not seen"
+exe = "BEGame.exe"
+steam = 305380
+culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer that ULocalPlayer::CalcSceneView asks for while drawing the frame (CalcSceneViewDetour, non-null drawer), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
+# Tony's first-person arms (BEPlayerPawn's BEPawnSkeletalMeshComponent) and
+# the gun (BEPlayerWeapon's WeaponMesh) are BESkeletalMeshComponents with FOV
+# 60, drawn in the foreground, against the world's 90 (their defaults in
+# BEGame.upk, read 2026-12-01; neither sets AbsoluteTranslation or
+# AbsoluteRotation, and BEPawn and BEWeapon come from GamePawn and Weapon), so
+# the gun swung about 1.7 times as far as the world under a head turn.
+# The arms (Tony_1st) hang from the pawn with the mesh's own -90 yaw between
+# them, and the gun hangs from the arms' BneRightHandWeapon bone. The game
+# places its camera at the arms' BneCam bone, so arms left turned after the
+# draw turned the next frame's camera and the aim with it; the turn is put
+# back at the HUD's PostRender. In play (2026-12-02), at 1280x720 and at
+# 1280x360 (the game's 16:9 picture with bars), at head yaw 25 the gun moved
+# with the world under the crosshair (305 px against 295, and 155 against
+# 150), the clean aim stayed put, and the arms'
+# origin landed within 0.0002 degrees of where it was set, seen from the eye,
+# with their forward within 0.02 degrees of the turn.
+weapon = "backend: native/unreal/src/ue3_view_hook.cpp: TurnFoundWeapon finds the pawn's and its weapon's meshes drawn at a FOV of their own and turns each about the eye by the ratio of its FOV's tangent to the world's (core viewmodel::WeaponTurn), a mesh hung from another by what is left of its own, and puts them back at the HUD's PostRender"
+
+# The front end. A world that does not read (a load) holds the pose off too.
+# blue-estate-headtracking src/game_state.cpp:84-93
+[[gate]]
+kind = "while_true"
+path = "world_info.bIsMenuLevel"
+reason = "front end"
+
+# The pause menu and the death screen ("Remaining lives", Continue / Restart
+# level / Menu) set BEWorldInfo.m_bIsInPauseIngameMenu. The engine's paused
+# gate (WorldInfo.Pauser) also holds the pause menu; on the death screen only
+# this gate and m_bPlayersCanShoot below hold (2026-11-04, CM_Root).
+[[gate]]
+kind = "while_true"
+path = "world_info.m_bIsInPauseIngameMenu"
+reason = "pause or death menu"
+
+# Play itself: BEWorldInfo.m_bPlayersCanShoot read false through the level's
+# opening cutscene (the money bag), from the fall when the player is killed
+# (m_bFakeDead) through the death screen, and in the pause menu, and true
+# while shooting at the zombies (2026-11-04, CM_Root, sampled every 4 s). With
+# these gates the pose stayed off through the whole opening and came on with
+# the HUD, went off as the player fell, stayed off on the death screen, and
+# came back on Continue and on leaving the pause menu.
+# Not seen: a rail move between two fights, which should keep it true, and
+# two-player co-op: the flag is the world's, so one player's death may hold
+# the pose off for the other too.
+[[gate]]
+kind = "while_false"
+path = "world_info.m_bPlayersCanShoot"
+reason = "not in play (cutscene or death)"
+
+# Not carried over from the mod: the split-screen gate calls
+# UBEGameManager::GetNbPlayers on the manager UBEEngine::s_GetGameManager
+# returns, which no UE3 root reaches (src/game_state.cpp:95-101). Its
+# cinematic, pause and death gate counted calls to
+# ABEPlayerWeapon::execGetSpreadValue (src/game_state.cpp:103-105;
+# src/aim_cursor.cpp:438-455); the two gates above read the game's own flags
+# instead. world_info.IsAiming(), which BEGUIManager.ShouldCrosshairBeDisplayed
+# answers, read true through the intro and on the death screen, and
+# PlayerController.bCinematicMode stays false in the intro.
+
+# The crosshair is aimed with a mouse cursor, and the shot leaves along that
+# cursor off the clean view: script GetCameraVector turns it into a direction
+# with ComputeDirFromScreenPos through GetSafePlayerViewPoint (BEGame.u
+# bytecode), forward + x tan(fov/2) right - y tan(fov/2) 0.5625 up
+# (blue-estate-headtracking's notes, "Head tracking mod: engine facts"). So the head moves neither
+# the cursor nor the shot, and the marks are moved onto where that direction
+# lands in the drawn view while the HUD draws them.
+# UpdateFlashCrossHair hands SetCrossHairPos the cursor (the ring) and the snap
+# point (the small white cross) as (pos + 1) * 1280 / 2 and (pos + 1) * 720 / 2,
+# which keeps them in m_vPos and m_vSnapPos for BEGUICrossHair.Render, reached
+# from the HUD's PostRender through BEPlayerController.DrawHUD (BEGUIManager.Render,
+# RenderCrossHair). The frame is letterboxed to 16:9 (NOTES "Projection
+# matrix at FSceneView+0xC0, 16:9 forced"). The mod followed the aim 1000 m
+# (src/aim_cursor.cpp:44).
+[reticle]
+draw = "controller.myHUD.PostRender()"
+positions = ["controller.m_pGUICrossHair.m_vPos", "controller.m_pGUICrossHair.m_vSnapPos"]
+screen = [1280, 720]
+distance_m = 1000
+
+# Lean collision is the default: TRACE_World (0x2086), 15 cm off walls against
+# a 10 unit near plane. blue-estate-headtracking src/config.h:22-31
+
+# Tony's body is a first-person mesh (Tony_1st) that casts no shadow; his hair
+# (GR_Chr_1st_TonyHair) hangs on the camera bone, hidden and casting no shadow;
+# the only thing on his head bone BneHead is the head collision cylinder. The
+# pawn holds no light. Seen live 2026-11-04 (w-ue3 run be1).
+[absent]
+head = "Tony's head is never drawn and casts no shadow: his first-person body casts none, and his hidden hair hangs on the camera"
+light-follow = "Tony carries no light"
+first-person = "played in first person"

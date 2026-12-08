@@ -1,0 +1,12 @@
+name = "pdb"
+label = "PDB backend"
+about = "names from the game's own PDB, view hook and crosshair, per-game profiles"
+dll = "UniversalHeadTracking.Pdb.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true
+
+# One table per profile in profiles/: the backend needs a profile to know
+# where a game keeps its view, so it claims only games it has one for.
+[[game]]
+label = "Quake II RTX"
+exe = ["q2rtx.exe"]

@@ -1,0 +1,4 @@
+name = "maxfx"
+label = "MAX-FX backend"
+about = "Remedy's MAX-FX engine for Max Payne and Max Payne 2: the head pose on the level camera only while the frame is drawn, the camera the game plays with left clean (32-bit only)"
+dll_x86 = "UniversalHeadTracking.MaxFx.x86.dll"

@@ -1,0 +1,107 @@
+schema = 1
+
+# Quake II RTX (Q2PRO lineage), which ships q2rtx.pdb beside q2rtx.exe. The
+# names come from quake-ii-rtx-headtracking (its notes and
+# src/core/steam_offsets.cpp, read out of that PDB) and bind with uht_pdb_check
+# against the Steam build of 2025-03-26.
+[game]
+name = "Quake II RTX"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1089130, read 2026-12-03)"
+exe = "q2rtx.exe"
+engine = "pdb"
+steam = 1089130
+gog = 1825786806
+culling = "backend: native/pdb/src/view_hook.cpp: AroundHook writes the pose into cl.refdef vieworg and viewangles for the R_RenderFrame call, and the renderer takes its PVS cluster and frustum from that refdef"
+
+# R_RenderFrame is a function pointer R_Init sets; V_RenderView calls it with
+# the long-lived cl.refdef. The pose goes into the refdef for the call and comes
+# out after it, so prediction, sound and the usercmd (built from cl.viewangles)
+# keep the clean view.
+# quake-ii-rtx-headtracking's notes "Hook"
+[view]
+hook = "R_RenderFrame"
+mode = "around"
+convention = "quake"
+# vieworg is in Quake units, about an inch each.
+# quake-ii-rtx-headtracking src/core/config.h:23-24
+units_per_metre = 39.37
+position = "arg0.vieworg"
+angles = "arg0.viewangles"
+# The FOV the client chose before cl_adjustfov fits it to the window; the fov
+# cvar is the same quantity unzoomed.
+# quake-ii-rtx-headtracking's notes "fov" (CL_CalcViewValues, info_fov)
+fov = "cl.fov_x"
+# Counts the client's frames; the crosshair and the flashlight use the pose
+# only while it is this frame's or the last.
+frame = "cls.framecount"
+
+# Connected and in the level (ca_active).
+# src/engine/game_state.cpp IsInGameplay; src/core/steam_offsets.cpp
+[[gate]]
+kind = "unless_equals"
+path = "cls.state"
+value = "ca_active"
+reason = "not in a level"
+
+# The console, a menu or a message prompt has the keyboard.
+[[gate]]
+kind = "unless_equals"
+path = "cls.key_dest"
+value = "KEY_GAME"
+reason = "the console or a menu has the keyboard"
+
+# Coop and deathmatch: a view that looks behind while the aim stays forward is
+# an edge over other players.
+[[gate]]
+kind = "while_above"
+path = "cl.maxclients"
+value = 1
+reason = "coop or deathmatch"
+pvp = true
+
+# The intermission parks the camera with pm_type PM_FREEZE and forces FOV 90.
+[[gate]]
+kind = "while_equals"
+path = "cl.frame.ps.pmove.pm_type"
+value = "PM_FREEZE"
+reason = "intermission"
+
+# The fov cvar (cvar_t*), its integer value.
+[zoom]
+base = "info_fov.integer"
+
+# CL_Trace(trace_t *tr, start, mins, maxs, end, contentmask) traces the world
+# and the client's solid entities, the local player left out. MASK_SOLID (1 | 2)
+# stops at level geometry and brush entities such as doors.
+# quake-ii-rtx-headtracking's notes offsets table, src/engine/lean_trace.h
+[collision]
+radius_cm = 10
+trace = "CL_Trace(result, from, zero, zero, to, 3)"
+fraction = "arg0.fraction"
+normal = "arg0.plane.normal"
+
+# SCR_DrawCrosshair centres the pic on scr.hud_width by scr.hud_height and adds
+# the ch_x and ch_y cvars, in HUD units. The view is drawn with cl.refdef.fov_x
+# (cl.fov_x after cl_adjustfov fits it to the window), so that projects the aim.
+# This places the crosshair right while the 3D view fills the screen
+# (viewsize 100, the default).
+# quake-ii-rtx-headtracking's notes "What the crosshair hook actually has to touch"
+[reticle]
+hook = "SCR_DrawCrosshair"
+x = "ch_x.integer"
+y = "ch_y.integer"
+relative = true
+width = "scr.hud_width"
+height = "scr.hud_height"
+fov = "cl.refdef.fov_x"
+
+# The cl_flashlight spotlight. V_Flashlight aims it by cl.predicted_angles
+# outside demo playback (by the frames' view angles in a demo), so those turn
+# with the head for the call.
+[[follow]]
+component = "cl.predicted_angles"
+hook = "V_Flashlight"
+
+# Quake II's weapons have no iron sights or scope; the one crosshair is SCR_DrawCrosshair's ([reticle] above).
+[absent]
+ads = "no iron sights or scopes; every weapon fires from the hip"

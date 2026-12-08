@@ -1,0 +1,812 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+use super::checked::GameKey;
+use super::edit::MouseLookField;
+use super::view::BoxArtValues;
+use super::*;
+use crate::boxart::{ArtId, RawArtId};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+fn temp_dir() -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let d = std::env::temp_dir().join(format!("headstart-settings-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    // Windows reuses process ids, so an earlier run's folder of the same name can be there
+    // with its settings still in it.
+    match std::fs::remove_dir_all(&d) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("could not clear {}: {e}", d.display()),
+        _ => {}
+    }
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn set(setting: Setting) -> Edit {
+    Edit::Set { setting }
+}
+
+fn written(store: &Store) -> String {
+    std::fs::read_to_string(store.path.as_path()).unwrap()
+}
+
+fn load_text(text: &str) -> Result<File, LoadError> {
+    parse(text, Path::new("settings.toml"))
+}
+
+fn unreadable(e: LoadError) -> String {
+    match e {
+        LoadError::Unreadable { message, .. } => message,
+        other => panic!("expected an unreadable file, got {other:?}"),
+    }
+}
+
+const VERSION_1: &str = "version = 1\nauto_mode = false\n\n[tracker]\nport = 4300\n\n[webcam]\ntracker = \"headshot\"\ncamera = \"cam1\"\nfov_deg = 78.0\nask_camera = false\nsend_port = 5000\n\n[webcam.smoothing]\nengine = \"hold\"\namount = 0.5\nmoves = 0.4\n\n[mouse_look.\"a.exe\"]\ninvert_yaw = true\n";
+
+#[test]
+fn a_version_1_file_reads_without_its_webcam_tracker_and_is_written_at_the_current_version_at_the_next_change() {
+    let dir = temp_dir();
+    std::fs::write(path_in(&dir), VERSION_1).unwrap();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    let same_now = load_text(&VERSION_1.replace("version = 1", &format!("version = {VERSION}")).replace("tracker = \"headshot\"\n", "")).unwrap();
+    assert_eq!(File { version: VERSION, ..store.file().clone() }, same_now);
+    let w = store.file().webcam();
+    assert_eq!((w.camera.as_deref(), w.fov_deg, w.ask_camera, w.send_port), (Some("cam1"), 78.0, false, Some(5000)));
+    assert_eq!((w.engine, w.smoothing, w.moves), (Engine::Hold, 0.5, 0.4));
+    assert_eq!(written(&store), VERSION_1, "reading leaves the file as it was");
+    store.change(&set(Setting::AutoMode(false))).unwrap();
+    let text = written(&store);
+    assert!(text.starts_with(&format!("{HEADER}version = 10\n")), "{text}");
+    assert!(!text.contains("tracker ="), "{text}");
+    assert_eq!(Store::load(path_in(&dir)).unwrap().file(), &same_now);
+}
+
+#[test]
+fn a_version_1_file_that_chose_mediapipe_reads_with_its_other_webcam_values() {
+    for (name, engine) in [("steady", Engine::Steady), ("hold", Engine::Hold), ("accela", Engine::Accela), ("one_euro", Engine::OneEuro), ("off", Engine::Off)] {
+        let text = format!("version = 1\n\n[webcam]\ntracker = \"mediapipe\"\nfov_deg = 78.0\n\n[webcam.smoothing]\nengine = \"{name}\"\namount = 0.6\n");
+        let w = load_text(&text).unwrap().webcam();
+        assert_eq!((w.fov_deg, w.engine, w.smoothing), (78.0, engine, 0.6), "{name}");
+    }
+    for text in ["version = 1\nwebcam = { tracker = \"mediapipe\", fov_deg = 78.0 }\n", "version = 1\nwebcam.tracker = \"headshot\"\nwebcam.fov_deg = 78.0\n"] {
+        assert_eq!(load_text(text).unwrap().webcam().fov_deg, 78.0, "{text}");
+    }
+    let dir = temp_dir();
+    std::fs::write(path_in(&dir), "version = 1\n\n[webcam]\ntracker = \"mediapipe\"\n").unwrap();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    assert_eq!(store.file().webcam(), File::default().webcam());
+    store.change(&set(Setting::AutoMode(true))).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10\nauto_mode = true\n"));
+}
+
+#[test]
+fn a_version_1_file_is_still_checked_key_by_key() {
+    let m = unreadable(load_text("version = 1\n\n[webcam]\ntracker = \"opentrack\"\n").unwrap_err());
+    assert!(m.contains("[webcam] tracker is \"opentrack\""), "{m}");
+    let m = unreadable(load_text("version = 1\n\n[webcam]\ntracker = \"headshot\"\nfov = 78.0\n").unwrap_err());
+    assert!(m.contains("fov"), "{m}");
+    let m = unreadable(load_text("version = 1\n\n[webcam]\ntracker = \"headshot\"\nfov_deg = 140.0\n").unwrap_err());
+    assert!(m.contains("fov_deg is 140"), "{m}");
+    let m = unreadable(load_text("version = 1\n\n[webcam]\nfov = 78.0\n").unwrap_err());
+    assert!(m.contains("line 4") && m.contains("fov"), "{m}");
+}
+
+#[test]
+fn a_version_2_file_has_no_webcam_tracker_key() {
+    let m = unreadable(load_text("version = 2\n\n[webcam]\ntracker = \"headshot\"\n").unwrap_err());
+    assert!(m.contains("line 4") && m.contains("unknown field `tracker`"), "{m}");
+}
+
+#[test]
+fn a_version_below_1_is_refused() {
+    let m = unreadable(load_text("version = 0\n").unwrap_err());
+    assert_eq!(m, format!("its version is 0; this Headstart reads versions 1 to {VERSION}"));
+}
+
+#[test]
+fn a_version_2_file_reads_as_it_stands_and_is_written_at_the_current_version_at_the_next_change() {
+    let dir = temp_dir();
+    std::fs::write(path_in(&dir), "version = 2\nauto_mode = false\n\n[webcam]\nfov_deg = 78.0\n").unwrap();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    assert_eq!((store.file().auto_mode, store.file().webcam().fov_deg), (Some(false), 78.0));
+    store.change(&set(Setting::OneGameList(true))).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10\nauto_mode = false\none_game_list = true\n\n[webcam]\nfov_deg = 78.0\n"));
+}
+
+#[test]
+fn the_games_page_is_grouped_until_put_in_one_list_and_grouped_again_once_reset() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert!(!store.view().one_game_list);
+    store.change(&set(Setting::WebcamFov(78.0))).unwrap();
+    let on: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"one_game_list","value":true}}"#).unwrap();
+    store.change(&on).unwrap();
+    assert!(store.view().one_game_list);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\none_game_list = true\n\n[webcam]\nfov_deg = 78.0\n"));
+    let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"one_game_list"}}"#).unwrap();
+    store.change(&reset).unwrap();
+    assert!(!store.view().one_game_list);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\nfov_deg = 78.0\n"));
+}
+
+#[test]
+fn the_webcam_question_is_asked_until_turned_off_and_asked_again_once_reset() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert!(store.view().webcam.ask_camera);
+    assert!(!store.view().webcam.set.ask_camera);
+    let off: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"webcam_ask_camera","value":false}}"#).unwrap();
+    store.change(&off).unwrap();
+    assert!(!store.view().webcam.ask_camera);
+    assert!(store.view().webcam.set.ask_camera);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\nask_camera = false\n"));
+    let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"webcam_ask_camera"}}"#).unwrap();
+    store.change(&reset).unwrap();
+    assert!(store.view().webcam.ask_camera);
+    assert_eq!(store.file().webcam, None);
+}
+
+#[test]
+fn the_webcam_starts_by_itself_until_that_is_turned_off_and_again_once_reset() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert!(store.view().webcam.auto_start);
+    let off: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"webcam_auto_start","value":false}}"#).unwrap();
+    store.change(&off).unwrap();
+    assert!(!store.view().webcam.auto_start);
+    assert!(!store.file().webcam_auto_on());
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\nauto_start = false\n"));
+    let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"webcam_auto_start"}}"#).unwrap();
+    store.change(&reset).unwrap();
+    assert!(store.view().webcam.auto_start);
+    assert!(store.file().webcam_auto_on());
+    assert_eq!(store.file().webcam, None);
+    assert!(!store.file().auto_on() && store.file().webcam_auto_on(), "with Auto inject off the webcam still starts for a game turned on by hand");
+    store.change(&set(Setting::AutoMode(true))).unwrap();
+    store.change(&off).unwrap();
+    assert!(store.file().auto_on() && !store.file().webcam_auto_on(), "Auto inject still turns games on");
+}
+
+#[test]
+fn closing_the_window_keeps_headstart_in_the_tray_until_that_is_turned_off_and_again_once_reset() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert!(store.view().close_to_tray);
+    let off: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"close_to_tray","value":false}}"#).unwrap();
+    store.change(&off).unwrap();
+    assert!(!store.view().close_to_tray);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\nclose_to_tray = false\n"));
+    let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"close_to_tray"}}"#).unwrap();
+    store.change(&reset).unwrap();
+    assert!(store.view().close_to_tray);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+}
+
+#[test]
+fn headstart_has_not_said_it_is_in_the_tray_until_it_records_that_it_has() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert!(!store.file().told_about_tray());
+    store.change(&set(Setting::ToldAboutTray(true))).unwrap();
+    assert!(store.file().told_about_tray());
+    assert_eq!(written(&store), format!("{HEADER}version = 10\ntold_about_tray = true\n"));
+    assert!(Store::load(store.path.clone()).unwrap().file().told_about_tray());
+}
+
+#[test]
+fn a_version_4_file_reads_as_it_stands_with_the_close_button_keeping_headstart_in_the_tray() {
+    let file = load_text("version = 4\n\n[webcam]\nauto_start = false\n").unwrap();
+    assert!(file.close_to_tray() && !file.told_about_tray());
+}
+
+#[test]
+fn the_webcam_levels_by_the_camera_tilt_until_that_is_turned_off_and_again_once_reset() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert!(store.view().webcam.camera_tilt);
+    let off: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"webcam_camera_tilt","value":false}}"#).unwrap();
+    assert!(off.touches_webcam_tuning(), "a running session takes it at once");
+    store.change(&off).unwrap();
+    assert!(!store.view().webcam.camera_tilt);
+    assert_eq!(written(&store), format!("{HEADER}version = 10
+
+[webcam]
+camera_tilt = false
+"));
+    assert!(!Store::load(store.path.clone()).unwrap().view().webcam.camera_tilt);
+    let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"webcam_camera_tilt"}}"#).unwrap();
+    assert!(reset.touches_webcam_tuning());
+    store.change(&reset).unwrap();
+    assert!(store.view().webcam.camera_tilt);
+    assert_eq!(store.file().webcam, None);
+}
+
+#[test]
+fn a_version_8_file_reads_as_it_stands_with_the_webcam_levelling_by_the_camera_tilt() {
+    assert!(load_text("version = 8
+
+[webcam]
+auto_start = false
+").unwrap().webcam().camera_tilt);
+}
+
+#[test]
+fn a_version_3_file_reads_as_it_stands_with_the_webcam_starting_by_itself() {
+    assert!(load_text("version = 3\none_game_list = true\n").unwrap().webcam().auto_start);
+    assert!(!load_text("version = 4\n\n[webcam]\nauto_start = false\n").unwrap().webcam().auto_start);
+}
+
+#[test]
+fn a_listed_camera_gets_its_own_field_of_view_until_the_player_sets_one() {
+    let lifecam = r"\\?\usb#vid_045e&pid_0772&mi_00#b&35047469&0&0000#{e5323777-f976-4f5b-9b55-b94699c46e44}\global";
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert_eq!((store.view().webcam.fov_deg, store.view().webcam.fov_listed), (DEFAULT_FOV_DEG, None));
+    store.change(&set(Setting::WebcamCamera(lifecam.into()))).unwrap();
+    let w = store.view().webcam;
+    assert_eq!((w.fov_deg, w.fov_listed.map(|l| l.product), w.set.fov_deg), (75.0, Some("Microsoft LifeCam Studio"), false));
+    store.change(&set(Setting::WebcamFov(60.0))).unwrap();
+    assert_eq!((store.view().webcam.fov_deg, store.view().webcam.set.fov_deg), (60.0, true));
+    store.change(&Edit::Reset { key: Key::WebcamFov }).unwrap();
+    assert_eq!(store.view().webcam.fov_deg, 75.0);
+    store.change(&set(Setting::WebcamCamera("cam1".into()))).unwrap();
+    assert_eq!(store.view().webcam.fov_deg, DEFAULT_FOV_DEG);
+    // Auto webcam may run a camera that is not the chosen one.
+    assert_eq!(store.file().webcam_on(Some(lifecam)).fov_deg, 75.0);
+    store.change(&set(Setting::WebcamFov(60.0))).unwrap();
+    assert_eq!(store.file().webcam_on(Some(lifecam)).fov_deg, 60.0);
+}
+
+#[test]
+fn resetting_the_webcam_question_keeps_the_chosen_camera() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    store.change(&set(Setting::WebcamCamera("cam1".into()))).unwrap();
+    store.change(&set(Setting::WebcamAskCamera(false))).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\ncamera = \"cam1\"\nask_camera = false\n"));
+    store.change(&Edit::Reset { key: Key::WebcamAskCamera }).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\ncamera = \"cam1\"\n"));
+    assert!(store.view().webcam.ask_camera);
+}
+
+#[test]
+fn no_file_reads_as_every_default_and_writes_nothing() {
+    let dir = temp_dir();
+    let store = Store::load(path_in(&dir)).unwrap();
+    assert_eq!(store.file().tracker_port(), DEFAULT_PORT);
+    assert_eq!(store.file().auto_mode, None);
+    assert_eq!(store.file().webcam().fov_deg, DEFAULT_FOV_DEG);
+    assert_eq!(store.file().mouse_look("game.exe").tuning, Tuning::default());
+    assert!(!path_in(&dir).exists());
+}
+
+#[test]
+fn one_change_writes_the_version_and_that_key_only() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    store.change(&set(Setting::WebcamFov(78.0))).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\nfov_deg = 78.0\n"));
+}
+
+#[test]
+fn a_change_that_leaves_the_file_s_text_as_it_is_writes_nothing() {
+    let dir = temp_dir();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    store.change(&set(Setting::WebcamFov(78.0))).unwrap();
+    // A folder where the temporary file goes makes every write fail.
+    std::fs::create_dir(path_in(&dir).with_extension("toml.tmp")).unwrap();
+    store.change(&set(Setting::WebcamFov(78.0))).unwrap();
+    assert!(matches!(store.change(&set(Setting::WebcamFov(80.0))), Err(ChangeError::Failed { .. })));
+    assert_eq!(store.file().webcam().fov_deg, 78.0);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\nfov_deg = 78.0\n"));
+}
+
+#[test]
+fn a_kept_old_mod_is_listed_once_in_order_and_reset_offers_it_again() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    store.change(&set(Setting::KeepOldMod("unreal/The Ascent".into()))).unwrap();
+    store.change(&set(Setting::KeepOldMod("rage/Red Dead Redemption 2".into()))).unwrap();
+    store.change(&set(Setting::KeepOldMod("unreal/The Ascent".into()))).unwrap();
+    assert_eq!(
+        written(&store),
+        format!("{HEADER}version = 10\n\n[old_mods]\nkeep = [\"rage/Red Dead Redemption 2\", \"unreal/The Ascent\"]\n")
+    );
+    assert!(store.file().keeps_old_mod("unreal/The Ascent"));
+    assert!(!store.file().keeps_old_mod("unreal/Thief"));
+    store.change(&Edit::Reset { key: Key::KeepOldMod { game: "unreal/The Ascent".into() } }).unwrap();
+    store.change(&Edit::Reset { key: Key::KeepOldMod { game: "rage/Red Dead Redemption 2".into() } }).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+}
+
+#[test]
+fn a_favourite_game_is_listed_once_in_order_and_a_version_7_file_reads_as_it_stands() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert!(store.view().favourite_games.is_empty());
+    let thief: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"favourite_game","value":"unreal/Thief"}}"#).unwrap();
+    store.change(&thief).unwrap();
+    store.change(&set(Setting::FavouriteGame("rage/Red Dead Redemption 2".into()))).unwrap();
+    store.change(&thief).unwrap();
+    assert_eq!(store.view().favourite_games, ["rage/Red Dead Redemption 2", "unreal/Thief"]);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\nfavourite_games = [\"rage/Red Dead Redemption 2\", \"unreal/Thief\"]\n"));
+    let not_one: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"favourite_game","game":"unreal/ABZU"}}"#).unwrap();
+    store.change(&not_one).unwrap();
+    assert_eq!(store.view().favourite_games.len(), 2);
+    let no_thief: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"favourite_game","game":"unreal/Thief"}}"#).unwrap();
+    store.change(&no_thief).unwrap();
+    assert_eq!(store.view().favourite_games, ["rage/Red Dead Redemption 2"]);
+    store.change(&Edit::Reset { key: Key::FavouriteGame { game: "rage/Red Dead Redemption 2".into() } }).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+
+    assert!(store.change(&set(Setting::FavouriteGame("Thief".into()))).is_err());
+    assert!(store.change(&Edit::Reset { key: Key::FavouriteGame { game: "Thief".into() } }).is_err());
+    let older = load_text("version = 7\nnewest_first = true\n").unwrap();
+    assert!(older.favourite_games.is_none() && older.newest_first == Some(true));
+    let by_hand = load_text("version = 8\nfavourite_games = [\"unreal/Thief\", \"rage/Red Dead Redemption 2\"]\n[webcam]\nfov_deg = 78.0").unwrap();
+    let games: Vec<&str> = by_hand.favourite_games.as_ref().unwrap().get().iter().map(GameKey::get).collect();
+    assert_eq!(games, ["rage/Red Dead Redemption 2", "unreal/Thief"]);
+    let twice = load_text("version = 8\nfavourite_games = [\"unreal/Thief\", \"unreal/Thief\"]");
+    assert!(matches!(twice, Err(LoadError::Unreadable { message, .. }) if message.contains("favourite_games = [") && message.contains("the list holds \"unreal/Thief\" twice")));
+}
+
+#[test]
+fn a_game_key_must_name_a_backend_and_a_game() {
+    let mut f = File { version: VERSION, ..File::default() };
+    for bad in ["", "unreal", "/Thief", "unreal/ ", "unreal/Thief\n", " unreal/Thief", "unreal /Thief", "unreal/Thief "] {
+        assert!(f.apply(&Edit::Set { setting: Setting::KeepOldMod(bad.into()) }).is_err(), "{bad:?}");
+    }
+    assert!(load_text("version = 2\n[old_mods]\nkeep = [\"Thief\"]").is_err());
+    assert!(load_text("version = 2\n[old_mods]\nkeep = [\"unreal/Thief\"]").unwrap().keeps_old_mod("unreal/Thief"));
+}
+
+#[test]
+fn a_hand_written_keep_list_reads_sorted_and_refuses_a_key_twice() {
+    let f = load_text("version = 2\n[old_mods]\nkeep = [\"unreal/Thief\", \"rage/Red Dead Redemption 2\"]").unwrap();
+    let keep: Vec<&str> = f.old_mods.as_ref().unwrap().keep.get().iter().map(GameKey::get).collect();
+    assert_eq!(keep, ["rage/Red Dead Redemption 2", "unreal/Thief"]);
+    let twice = load_text("version = 2\n[old_mods]\nkeep = [\"unreal/Thief\", \"unreal/Thief\"]");
+    assert!(matches!(twice, Err(LoadError::Unreadable { message, .. }) if message.contains("keep = [") && message.contains("the list holds \"unreal/Thief\" twice")));
+    assert!(load_text("version = 2\n[old_mods]").is_err(), "a table without keep is not a file Headstart writes");
+    assert!(load_text("version = 2\n[old_mods]\nkeep = []").unwrap().old_mods.unwrap().keep.get().is_empty());
+}
+
+#[test]
+fn box_art_offers_add_up_in_order_and_don_t_ask_again_resets_to_asking() {
+    let dir = std::env::temp_dir().join(format!("headstart-boxart-settings-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    assert_eq!(store.view().box_art, BoxArtValues { ask: true, ask_set: false, offered: vec![] });
+    let offered: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"box_art_offered","value":[2677660,1569580]}}"#).unwrap();
+    store.change(&offered).unwrap();
+    store.change(&set(Setting::BoxArtOffered(vec![RawArtId::Number(3293010), RawArtId::Number(1569580)]))).unwrap();
+    let ask: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"box_art_ask","value":false}}"#).unwrap();
+    store.change(&ask).unwrap();
+    let minecraft: Edit =
+        serde_json::from_str(r#"{"kind":"set","setting":{"key":"box_art_offered","value":["Microsoft.MinecraftUWP",2677660]}}"#).unwrap();
+    store.change(&minecraft).unwrap();
+    assert_eq!(
+        store.view().box_art,
+        BoxArtValues {
+            ask: false,
+            ask_set: true,
+            offered: vec![
+                ArtId::Steam(1569580),
+                ArtId::Steam(2677660),
+                ArtId::Steam(3293010),
+                ArtId::Microsoft("Microsoft.MinecraftUWP".into())
+            ]
+        }
+    );
+    assert_eq!(
+        written(&store),
+        format!("{HEADER}version = 10\n\n[box_art]\nask = false\noffered = [1569580, 2677660, 3293010, \"Microsoft.MinecraftUWP\"]\n")
+    );
+    assert_eq!(Store::load(path_in(&dir)).unwrap().view().box_art.offered.len(), 4);
+    let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"box_art_ask"}}"#).unwrap();
+    store.change(&reset).unwrap();
+    assert!(store.view().box_art.ask);
+    assert!(!store.view().box_art.ask_set);
+    let forget: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"box_art_offered"}}"#).unwrap();
+    store.change(&forget).unwrap();
+    assert_eq!(store.file().box_art, None);
+    for bad in [RawArtId::Number(0), RawArtId::Number(-1), RawArtId::Number(i64::from(u32::MAX) + 1), RawArtId::Text("A_B".into())] {
+        assert!(store.change(&set(Setting::BoxArtOffered(vec![bad.clone()]))).is_err(), "{bad:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(load_text("version = 2\n[box_art]\noffered = [620, 620]").unwrap_err().to_string().contains("offered holds Steam app 620 twice"));
+    assert!(load_text("version = 2\n[box_art]\noffered = [620, \"x y\"]").unwrap_err().to_string().contains("not a Microsoft Store package name"));
+}
+
+#[test]
+fn keep_old_mod_edits_read_from_the_page_json_and_show_in_the_view() {
+    let set: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"keep_old_mod","value":"unreal/Thief"}}"#).unwrap();
+    assert_eq!(set, Edit::Set { setting: Setting::KeepOldMod("unreal/Thief".into()) });
+    let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"keep_old_mod","game":"unreal/Thief"}}"#).unwrap();
+    assert_eq!(reset, Edit::Reset { key: Key::KeepOldMod { game: "unreal/Thief".into() } });
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    store.change(&set).unwrap();
+    assert_eq!(store.view().kept_old_mods, ["unreal/Thief"]);
+    store.change(&reset).unwrap();
+    assert!(store.view().kept_old_mods.is_empty());
+    let typo: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"keep_old_mod","game":"unreal/Thief "}}"#).unwrap();
+    assert!(matches!(store.change(&typo), Err(ChangeError::Refused { message }) if message.contains("no spaces around either part")));
+}
+
+#[test]
+fn reset_removes_the_key_and_an_emptied_table() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    store.change(&set(Setting::AutoMode(true))).unwrap();
+    store.change(&set(Setting::TrackerPort(5555))).unwrap();
+    store.change(&set(Setting::WebcamSmoothingAmount(0.5))).unwrap();
+    store.change(&Edit::Reset { key: Key::TrackerPort }).unwrap();
+    store.change(&Edit::Reset { key: Key::WebcamSmoothingAmount }).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10\nauto_mode = true\n"));
+    assert_eq!(store.file().tracker_port(), DEFAULT_PORT);
+}
+
+#[test]
+fn the_recenter_key_is_delete_or_ctrl_shift_r_until_set_and_reads_by_name_only() {
+    assert_eq!(load_text("version = 2").unwrap().recenter_key(), "Delete, Ctrl+Shift+R");
+    assert_eq!(load_text("version = 2\nrecenter_key = \"home, ctrl+shift+r\"").unwrap().recenter_key(), "Home, Ctrl+Shift+R");
+    assert_eq!(load_text("version = 2\nrecenter_key = \"\"").unwrap().recenter_key(), "", "empty is no key");
+    assert!(load_text("version = 2\nrecenter_key = \"0x24\"").is_err());
+    let mut f = File { version: VERSION, ..File::default() };
+    f.apply(&Edit::Set { setting: Setting::RecenterKey("F9".into()) }).unwrap();
+    assert_eq!(f.recenter_key(), "F9");
+    assert!(f.apply(&Edit::Set { setting: Setting::RecenterKey("Ctrl+".into()) }).is_err());
+    f.apply(&Edit::Reset { key: Key::RecenterKey }).unwrap();
+    assert_eq!((f.recenter_key(), f.recenter_key.is_none()), ("Delete, Ctrl+Shift+R", true));
+}
+
+#[test]
+fn newest_first_is_off_until_turned_on_and_a_version_6_file_reads_as_it_stands() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert!(!store.view().newest_first);
+    let on: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"newest_first","value":true}}"#).unwrap();
+    store.change(&on).unwrap();
+    assert!(store.view().newest_first);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\nnewest_first = true\n"));
+    let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"newest_first"}}"#).unwrap();
+    store.change(&reset).unwrap();
+    assert!(!store.view().newest_first);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+    let older = load_text("version = 6\nupdate_automatically = false\n").unwrap();
+    assert!(older.newest_first.is_none() && !older.update_automatically());
+}
+
+#[test]
+fn updating_automatically_is_on_until_turned_off_and_a_version_5_file_reads_as_it_stands() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert!(store.view().update_automatically);
+    let off: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"update_automatically","value":false}}"#).unwrap();
+    store.change(&off).unwrap();
+    assert!(!store.view().update_automatically);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\nupdate_automatically = false\n"));
+    let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"update_automatically"}}"#).unwrap();
+    store.change(&reset).unwrap();
+    assert!(store.view().update_automatically);
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+    let older = load_text("version = 5\nclose_to_tray = false\n").unwrap();
+    assert!(older.update_automatically() && !older.close_to_tray());
+}
+
+#[test]
+fn auto_mode_reads_as_on_or_off_and_is_off_until_turned_on() {
+    assert_eq!(load_text("version = 2\nauto_mode = true").unwrap().auto_mode, Some(true));
+    assert_eq!(load_text("version = 2\nauto_mode = false").unwrap().auto_mode, Some(false));
+    assert_eq!(load_text("version = 2").unwrap().auto_mode, None);
+    assert!(load_text("version = 2\nauto_mode = true").unwrap().auto_on());
+    assert!(!load_text("version = 2").unwrap().auto_on());
+    assert!(!load_text("version = 2\nauto_mode = false").unwrap().auto_on());
+}
+
+#[test]
+fn an_unknown_key_is_named_with_its_line() {
+    let m = unreadable(load_text("version = 2\n\n[tracker]\nprot = 4242\n").unwrap_err());
+    assert!(m.contains("line 4"), "{m}");
+    assert!(m.contains("prot"), "{m}");
+}
+
+#[test]
+fn a_missing_version_names_the_file() {
+    let e = load_text("auto_mode = true\n").unwrap_err();
+    assert_eq!(e.to_string(), "Headstart could not read settings.toml: it has no version line, so Headstart cannot tell which Headstart wrote it");
+}
+
+#[test]
+fn a_newer_file_says_so_even_with_keys_this_headstart_does_not_know() {
+    let e = load_text(&format!("version = {}\nsomething_new = 3\n[brand_new]\nx = 1\n", VERSION + 1)).unwrap_err();
+    assert_eq!(e, LoadError::Newer { path: "settings.toml".into(), version: VERSION + 1 });
+}
+
+#[test]
+fn values_out_of_range_fail_with_their_line() {
+    for (text, line, what) in [
+        ("version = 2\n[tracker]\nport = 65529\n", "line 3", "tracker port is 65529"),
+        ("version = 2\n[tracker]\nport = 0\n", "line 3", "tracker port is 0"),
+        ("version = 2\n[webcam]\nfov_deg = 140.0\n", "line 3", "fov_deg is 140"),
+        ("version = 2\n[webcam.smoothing]\namount = 1.5\n", "line 3", "amount is 1.5"),
+        ("version = 2\n[webcam.smoothing]\nengine = \"fast\"\n", "line 3", "unknown variant `fast`"),
+        ("version = 2\n[mouse_look.\"a.exe\"]\ncounts_per_degree = inf\n", "line 3", "counts_per_degree is inf"),
+        ("version = 2\n[mouse_look.\"a.exe\"]\ncounts_per_degree = 0.0\n", "line 3", "counts_per_degree is 0"),
+    ] {
+        let m = unreadable(load_text(text).unwrap_err());
+        assert!(m.contains(line) && m.contains(what), "{text}: {m}");
+    }
+}
+
+#[test]
+fn a_change_out_of_range_is_refused_and_nothing_is_written() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    let e = store.change(&set(Setting::TrackerPort(70000))).unwrap_err();
+    assert!(matches!(e, ChangeError::Refused { .. }), "{e:?}");
+    assert!(!store.path.as_path().exists());
+}
+
+#[test]
+fn two_changes_made_at_once_both_land() {
+    let store = std::sync::Arc::new(parking_lot::Mutex::new(Store::load(path_in(&temp_dir())).unwrap()));
+    let a = {
+        let s = store.clone();
+        std::thread::spawn(move || s.lock().change(&set(Setting::TrackerPort(5000))).unwrap())
+    };
+    let b = {
+        let s = store.clone();
+        std::thread::spawn(move || s.lock().change(&set(Setting::WebcamFov(90.0))).unwrap())
+    };
+    a.join().unwrap();
+    b.join().unwrap();
+    let s = store.lock();
+    let back = Store::load(s.path.as_path().to_path_buf()).unwrap();
+    assert_eq!(back.file().tracker_port(), 5000);
+    assert_eq!(back.file().webcam().fov_deg, 90.0);
+}
+
+#[test]
+fn a_failed_write_leaves_memory_and_the_file_as_they_were() {
+    let dir = temp_dir();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    store.change(&set(Setting::AutoMode(false))).unwrap();
+    let before = written(&store);
+    std::fs::create_dir(dir.join("settings.toml.tmp")).unwrap();
+    let e = store.change(&set(Setting::TrackerPort(6000))).unwrap_err();
+    assert!(matches!(e, ChangeError::Failed { .. }), "{e:?}");
+    assert_eq!(store.file().tracker_port(), DEFAULT_PORT);
+    assert_eq!(written(&store), before);
+}
+
+#[test]
+fn a_change_after_a_hand_edit_is_refused_and_leaves_the_edit() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    store.change(&set(Setting::AutoMode(true))).unwrap();
+    let edited = format!("{HEADER}version = 4\nauto_mode = false\n");
+    std::fs::write(store.path.as_path(), &edited).unwrap();
+    let e = store.change(&set(Setting::TrackerPort(6000))).unwrap_err();
+    assert!(matches!(e, ChangeError::Changed { .. }), "{e:?}");
+    assert_eq!(written(&store), edited);
+    assert_eq!(store.file().auto_mode, Some(true));
+}
+
+#[test]
+fn a_written_file_reads_back_the_same() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    for edit in [
+        set(Setting::AutoMode(true)),
+        set(Setting::TrackerPort(4300)),
+        set(Setting::WebcamCamera(r"\\?\usb#vid_046d&pid_085e#cam".into())),
+        set(Setting::WebcamFov(78.0)),
+        set(Setting::WebcamSmoothingEngine(Engine::OneEuro)),
+        set(Setting::WebcamSmoothingAmount(0.6)),
+        set(Setting::MouseLook { exe: "eldenring.exe".into(), field: MouseLookField::CountsPerDegree(12.5) }),
+        set(Setting::MouseLook { exe: "eldenring.exe".into(), field: MouseLookField::InvertPitch(true) }),
+    ] {
+        store.change(&edit).unwrap();
+    }
+    let back = Store::load(store.path.as_path().to_path_buf()).unwrap();
+    assert_eq!(back.file(), store.file());
+    assert!(written(&store).contains("[mouse_look.\"eldenring.exe\"]"));
+}
+
+#[test]
+fn an_unreadable_file_moves_aside_but_a_newer_one_does_not() {
+    let dir = temp_dir();
+    let path = path_in(&dir);
+    std::fs::write(&path, "version = 2\nbroken = \n").unwrap();
+    let problem = Store::load(path.clone()).unwrap_err();
+    let aside = move_aside(&problem, "20261105-061500").unwrap();
+    assert_eq!(aside, dir.join("settings.toml.unreadable-20261105-061500"));
+    assert!(!path.exists());
+    let newer = LoadError::Newer { path: path.display().to_string(), version: VERSION + 1 };
+    assert!(move_aside(&newer, "x").is_err());
+}
+
+const OWNER_JSON: &str = r#"{
+  "tracker_port": 4242,
+  "auto": false,
+  "mouse_look": {},
+  "webcam": {
+    "camera": "\\\\?\\usb#vid_045e&pid_0772#global",
+    "fov_deg": 57.0,
+    "smoothing": 1.0,
+    "engine": "one_euro"
+  }
+}"#;
+
+#[test]
+fn an_earlier_settings_json_carries_over_its_choices_once_and_stays() {
+    let dir = temp_dir();
+    let legacy = dir.join("settings.json");
+    std::fs::write(&legacy, OWNER_JSON).unwrap();
+    let store = Store::load_carrying(path_in(&dir), &legacy).unwrap();
+    let w = store.file().webcam();
+    assert_eq!(w.camera.as_deref(), Some(r"\\?\usb#vid_045e&pid_0772#global"));
+    assert_eq!((w.fov_deg, w.smoothing, w.engine), (57.0, 1.0, Engine::OneEuro));
+    assert_eq!(store.file().auto_mode, None);
+    assert!(store.file().tracker.is_none());
+    assert_eq!(std::fs::read_to_string(&legacy).unwrap(), OWNER_JSON);
+    let text = written(&store);
+    assert!(!text.contains("port") && !text.contains("auto_mode") && !text.contains("mouse_look"), "{text}");
+    std::fs::write(&legacy, r#"{"tracker_port": 5000}"#).unwrap();
+    let again = Store::load_carrying(path_in(&dir), &legacy).unwrap();
+    assert_eq!(again.file().tracker_port(), DEFAULT_PORT);
+}
+
+#[test]
+fn an_earlier_settings_json_carries_only_what_differs_from_its_defaults() {
+    let dir = temp_dir();
+    let legacy = dir.join("settings.json");
+    let json = r#"{"tracker_port": 5000, "auto": true, "mouse_look": {"a.exe": {"counts_per_degree": 40.0, "invert_yaw": true, "invert_pitch": false, "pause_on_cursor": true}, "b.exe": {"counts_per_degree": 40.0}}, "webcam": {"camera": null, "fov_deg": 56.0, "smoothing": 0.75, "engine": "accela"}}"#;
+    std::fs::write(&legacy, json).unwrap();
+    let store = Store::load_carrying(path_in(&dir), &legacy).unwrap();
+    assert_eq!(
+        written(&store),
+        format!("{HEADER}version = 10\n\n[tracker]\nport = 5000\n\n[mouse_look.\"a.exe\"]\ninvert_yaw = true\n")
+    );
+}
+
+#[test]
+fn move_smoothing_is_at_its_default_until_set_and_a_reset_takes_it_back() {
+    let dir = temp_dir();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    assert_eq!((store.file().webcam().moves, store.file().webcam().set.moves), (WEBCAM_SMOOTHING.moves, false));
+    store.change(&set(Setting::WebcamSmoothingMoves(0.5))).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10
+
+[webcam.smoothing]
+moves = 0.5
+"));
+    assert_eq!(Store::load(path_in(&dir)).unwrap().file().webcam().moves, 0.5);
+    store.change(&Edit::Reset { key: Key::WebcamSmoothingMoves }).unwrap();
+    assert_eq!(store.file().webcam().moves, WEBCAM_SMOOTHING.moves);
+    assert!(store.change(&set(Setting::WebcamSmoothingMoves(1.5))).is_err(), "a move smoothing past 100% is refused");
+}
+
+#[test]
+fn the_webcam_sends_to_any_port_even_one_headstart_listens_on() {
+    let dir = temp_dir();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    assert_eq!(store.file().webcam().send_port, None);
+    for port in [4242, 4249] {
+        store.change(&set(Setting::WebcamSendPort(port))).unwrap();
+        assert_eq!(store.file().webcam().send_port, Some(port as u16));
+    }
+    store.change(&set(Setting::TrackerPort(4300))).unwrap();
+    store.change(&set(Setting::WebcamSendPort(4242))).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10
+
+[tracker]
+port = 4300
+
+[webcam]
+send_port = 4242
+"));
+    assert_eq!(Store::load(path_in(&dir)).unwrap().file().webcam().send_port, Some(4242));
+    store.change(&Edit::Reset { key: Key::TrackerPort }).unwrap();
+    store.change(&Edit::Reset { key: Key::WebcamSendPort }).unwrap();
+    assert_eq!(store.file().webcam().send_port, None);
+}
+
+#[test]
+fn tracker_smoothing_reads_and_writes_and_a_missing_table_is_off_at_the_default_amount() {
+    let dir = temp_dir();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    let v = store.file().tracker_smoothing();
+    assert_eq!((v.players.as_slice(), v.amount), (&[][..], EXTERNAL_TRACKER_KNOB));
+    assert_eq!((store.file().webcam().engine, store.file().webcam().smoothing), (WEBCAM_SMOOTHING.engine, WEBCAM_SMOOTHING.knob));
+    for (player, on) in [(3, true), (2, true), (3, false), (8, true)] {
+        store.change(&set(Setting::TrackerSmoothingPlayer { player, on })).unwrap();
+    }
+    store.change(&set(Setting::TrackerSmoothingAmount(0.5))).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[tracker.smoothing]\nplayers = [2, 8]\namount = 0.5\n"));
+    let again = Store::load(path_in(&dir)).unwrap();
+    assert_eq!(again.file().tracker_smoothing().players, vec![2, 8]);
+    store.change(&set(Setting::TrackerSmoothingAmount(0.75))).unwrap();
+    store.change(&set(Setting::TrackerSmoothingPlayer { player: 2, on: false })).unwrap();
+    store.change(&set(Setting::TrackerSmoothingPlayer { player: 8, on: false })).unwrap();
+    let v = store.file().tracker_smoothing();
+    assert!(v.set.players && v.players.is_empty(), "every switch off is still the player's choice");
+    store.change(&Edit::Reset { key: Key::TrackerSmoothingPlayers }).unwrap();
+    store.change(&Edit::Reset { key: Key::TrackerSmoothingAmount }).unwrap();
+    assert_eq!(store.file().tracker, None, "a table left with nothing set is dropped");
+}
+
+#[test]
+fn tracker_smoothing_refuses_a_player_out_of_range_or_twice() {
+    for (text, problem) in [
+        ("version = 2\n[tracker.smoothing]\nplayers = [0]\n", "numbered 1 to 8"),
+        ("version = 2\n[tracker.smoothing]\nplayers = [9]\n", "numbered 1 to 8"),
+        ("version = 2\n[tracker.smoothing]\nplayers = [2, 2]\n", "2 twice"),
+    ] {
+        let dir = temp_dir();
+        std::fs::write(path_in(&dir), text).unwrap();
+        let e = Store::load(path_in(&dir)).unwrap_err().to_string();
+        assert!(e.contains(problem) && e.contains("line 3"), "{e}");
+    }
+    let dir = temp_dir();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    assert!(store.change(&set(Setting::TrackerSmoothingPlayer { player: 9, on: true })).is_err());
+}
+
+#[test]
+fn an_earlier_settings_json_carries_each_filter_as_itself() {
+    for (engine, expected) in [("off", Engine::Off), ("one_euro", Engine::OneEuro)] {
+        let dir = temp_dir();
+        let legacy = dir.join("settings.json");
+        std::fs::write(&legacy, format!(r#"{{"webcam": {{"camera": null, "engine": "{engine}"}}}}"#)).unwrap();
+        let store = Store::load_carrying(path_in(&dir), &legacy).unwrap();
+        assert_eq!(store.file().webcam().engine, expected);
+        assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam.smoothing]\nengine = \"{engine}\"\n"));
+    }
+}
+
+#[test]
+fn an_earlier_settings_json_with_nothing_chosen_writes_no_file() {
+    let dir = temp_dir();
+    let legacy = dir.join("settings.json");
+    std::fs::write(&legacy, r#"{"tracker_port": 4242, "auto": false, "mouse_look": {}, "webcam": {"camera": null}}"#).unwrap();
+    Store::load_carrying(path_in(&dir), &legacy).unwrap();
+    assert!(!path_in(&dir).exists());
+}
+
+#[test]
+fn an_unreadable_earlier_settings_json_names_that_file_and_moves_aside() {
+    let dir = temp_dir();
+    let legacy = dir.join("settings.json");
+    std::fs::write(&legacy, r#"{"tracker_port": 70000}"#).unwrap();
+    let problem = Store::load_carrying(path_in(&dir), &legacy).unwrap_err();
+    assert!(problem.to_string().contains("settings.json") && problem.to_string().contains("70000"), "{problem}");
+    let aside = move_aside(&problem, "s").unwrap();
+    assert_eq!(aside, dir.join("settings.json.unreadable-s"));
+    assert!(Store::load_carrying(path_in(&dir), &legacy).is_ok());
+}
+
+#[test]
+fn an_earlier_settings_json_with_an_unknown_filter_is_refused() {
+    let dir = temp_dir();
+    let legacy = dir.join("settings.json");
+    std::fs::write(&legacy, r#"{"webcam": {"engine": "fast"}}"#).unwrap();
+    let problem = Store::load_carrying(path_in(&dir), &legacy).unwrap_err().to_string();
+    assert!(problem.contains("settings.json") && problem.contains("unknown variant `fast`"), "{problem}");
+    assert!(!path_in(&dir).as_path().exists(), "nothing is carried from a file that does not read");
+}
+
+#[test]
+fn the_bundle_id_is_tauri_s_identifier() {
+    let conf: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    assert_eq!(conf["identifier"], BUNDLE_ID);
+}
+
+#[test]
+fn the_language_the_player_picks_is_kept_and_reset_follows_the_system() {
+    let dir = temp_dir();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    assert!(!store.view().language_set);
+    for l in headstart_core::locale::languages() {
+        store.change(&Edit::Set { setting: Setting::Language(l.code.clone()) }).unwrap();
+        assert_eq!(written(&store), format!("{HEADER}version = 10\nlanguage = \"{}\"\n", l.code));
+        assert_eq!((store.view().language, store.view().language_set), (l.code.clone(), true));
+    }
+    let e = store.change(&Edit::Set { setting: Setting::Language("tlh".into()) }).unwrap_err();
+    assert!(matches!(&e, ChangeError::Refused { message } if message.starts_with("the language is \"tlh\"; it is one of en, zh-CN")), "{e:?}");
+    store.change(&Edit::Reset { key: Key::Language }).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+    assert_eq!(store.view().language, store.view().system_language);
+}
+
+#[test]
+fn a_version_9_file_reads_as_it_stands_and_takes_a_language() {
+    let file = load_text("version = 9\n\n[webcam]\ncamera_tilt = false\n").unwrap();
+    assert_eq!(file.language(), None);
+    assert_eq!(load_text("version = 10\nlanguage = \"uk\"\n").unwrap().language(), Some("uk"));
+    let m = unreadable(load_text("version = 10\nlanguage = \"xx\"\n").unwrap_err());
+    assert!(m.contains("the language is \"xx\""), "{m}");
+}

@@ -1,0 +1,15 @@
+name = "rage"
+label = "RAGE backend"
+about = "camera discovery in Rockstar's RAGE engine, single player only, per-game profiles"
+dll = "UniversalHeadTracking.Rage.dll"
+dll_x86 = "UniversalHeadTracking.Rage.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true
+
+[[game]]
+label = "RAGE (Red Dead Redemption 2)"
+exe = ["RDR2.exe"]
+
+[[game]]
+label = "RAGE (Grand Theft Auto IV)"
+exe = ["GTAIV.exe"]

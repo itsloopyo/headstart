@@ -1,0 +1,575 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// The Redux games' camera path (view_shared.h): the render camera's update,
+// the player's eye, the hud manager's hands and weapon, and the crosshair.
+
+#include <Windows.h>
+#include <intrin.h>
+
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <mutex>
+
+#include <cameraunlock/logging/file_log.h>
+
+#include "aim_hold.h"
+#include "aim_marker_overlay.h"
+#include "feature_log.h"
+#include "view_shared.h"
+
+namespace uht::four_a::view {
+namespace {
+
+namespace log = ::cameraunlock::logging;
+
+// The Redux games' render camera update (discovery.h, DiscoverRenderCamera). Its
+// one caller hands it the object in rcx and a byte in edx, and tests eax after
+// (metro.exe 0x6C3A3B to 0x6C3A73, 2026 Steam build).
+using UpdateFn = std::uintptr_t(__fastcall*)(void* camera, std::uintptr_t flag);
+using FrustumBuildFn = void(__fastcall*)(void* planes, const void* viewProjection, std::uint32_t mask);
+using FrustumFinishFn = void(__fastcall*)(void* planes);
+
+UpdateFn g_originalUpdate = nullptr;
+FrustumBuildFn g_frustumBuild = nullptr;
+FrustumFinishFn g_frustumFinish = nullptr;
+Pipeline g_pipeline;
+// The render camera object the update was first handed; any other is passed
+// straight through, so the pose is stepped once a frame.
+std::atomic<void*> g_camera{nullptr};
+bool g_loggedOtherCamera = false;
+// Whether the profile keeps zoom compensation, the weapon view and the
+// crosshair on: their feature lines wait for the layout check. The check runs on the render thread
+// and may settle before the install hands these over, so both sides take the
+// lock and whichever comes second says the lines.
+std::mutex g_sayLock;
+bool g_zoomOn = false;
+bool g_weaponViewOn = false;
+bool g_weaponDeclared = false;
+bool g_crosshairOn = false;
+bool g_crosshairDeclared = false;
+enum class Layout { Unseen, Holds, Fails };
+std::atomic<Layout> g_layout{Layout::Unseen};
+
+// The player's eye (discovery.h, FindEyeGetters) copies the block's rows,
+// which the update leaves head-posed, so its answers are turned back onto the
+// game's own camera here. The update publishes, under the lock, the position,
+// forward and right it left on the block and the two cameras it was handed. An
+// eye whose forward (or right) is not those rows is left as it is: it read a
+// clean row, or one torn by a write on another thread. Its position is moved
+// when it is the posed one, or the block still holds the posed one (the eye
+// pulls its position back along the forward when 0xFBDF2A is set); 0x6C54C0
+// writes the block's position by itself.
+using EyeFn = std::uintptr_t(__fastcall*)(void* entity, float* position, float* forward);
+using EyeFrameFn = std::uintptr_t(__fastcall*)(void* entity, float* position, float* forward, float* right);
+EyeFn g_originalEye = nullptr;
+EyeFrameFn g_originalEyeFrame = nullptr;
+struct EyeTurn {
+    bool on = false;
+    float position[3] = {}, forward[3] = {}, right[3] = {};
+    Camera clean{}, drawn{};
+    // The projection's m11 as the game made it and as it was drawn (GameFov),
+    // 0 when the block's FOV goes unread.
+    float ownM11 = 0, drawnM11 = 0;
+};
+SRWLOCK g_eyeLock = SRWLOCK_INIT;
+EyeTurn g_eyeTurn;
+// The thread inside a render camera update that puts the head pose on, 0 outside one.
+std::atomic<DWORD> g_updating{0};
+std::atomic<bool> g_loggedEyeTurned{false};
+
+// One asker of the head-posed rows, for AwaitUpdate's lines.
+struct Asker {
+    const char* line;
+    std::atomic<bool> loggedInUpdate{false};
+    std::atomic<std::uint64_t> waitsRunOut{0};
+};
+Asker g_eyeAsker{"eye: the player's eye was asked for"};
+Asker g_hudAsker{"hud: the hands and weapon were placed"};
+
+enum class EyeRow { Forward, Right };
+
+// Where the block keeps its rows (discovery.h, FindEyeGetters).
+BlockRows g_rows;
+
+const float* BlockRow(std::uint32_t row) { return reinterpret_cast<const float*>(g_context.block + row); }
+
+bool EyeTurnFor(EyeRow row, const float* value, EyeTurn& out) {
+    AcquireSRWLockShared(&g_eyeLock);
+    const bool match = g_eyeTurn.on && Same3(row == EyeRow::Forward ? g_eyeTurn.forward : g_eyeTurn.right, value);
+    if (match) out = g_eyeTurn;
+    ReleaseSRWLockShared(&g_eyeLock);
+    return match;
+}
+
+// Whether an update on another thread was waited out, for an eye that read the
+// block's rows as they stand now: that update may have written them and not
+// yet published them, and the eye is asked again. The wait is bounded in case
+// that thread is waiting on one this thread holds.
+bool AwaitUpdate(EyeRow row, const float* value, Asker& asker) {
+    const DWORD updating = g_updating.load(std::memory_order_acquire);
+    if (updating == 0) return false;
+    if (!Same3(BlockRow(row == EyeRow::Forward ? g_rows.forward : g_rows.right), value)) return false;
+    if (updating == GetCurrentThreadId()) {
+        if (!asker.loggedInUpdate.exchange(true))
+            log::Line("%s inside the camera's update, so off the head-posed rows as they stood", asker.line);
+        return false;
+    }
+    const ULONGLONG until = GetTickCount64() + 50;
+    while (g_updating.load(std::memory_order_acquire) == updating) {
+        if (GetTickCount64() > until) {
+            const std::uint64_t n = ++asker.waitsRunOut;
+            if (n == 1 || n == 10 || n == 100 || n == 1000 || n % 10000 == 0)
+                log::Line("%s while an update of the camera ran past 50 ms (%llu times), so off the rows as they stood", asker.line,
+                          static_cast<unsigned long long>(n));
+            return false;
+        }
+        SwitchToThread();
+    }
+    return true;
+}
+
+void LogEyeTurned(const EyeTurn& t) {
+    if (g_loggedEyeTurned.load(std::memory_order_relaxed)) return;
+    const double degrees = TurnDegrees(t.drawn, t.clean);
+    // A turn under a degree says nothing about whether the answer was moved.
+    if (degrees < 1.0 || g_loggedEyeTurned.exchange(true)) return;
+    log::Line("eye: the player's eye was asked for while the head pose was on the camera; it was handed the game's own, %.1f degrees from the drawn one",
+              degrees);
+}
+
+std::uintptr_t __fastcall EyeDetour(void* entity, float* position, float* forward) {
+    std::uintptr_t result = g_originalEye(entity, position, forward);
+    EyeTurn t;
+    bool found = EyeTurnFor(EyeRow::Forward, forward, t);
+    // An update that published between the two looks is matched by the second.
+    if (!found && AwaitUpdate(EyeRow::Forward, forward, g_eyeAsker)) result = g_originalEye(entity, position, forward);
+    if (!found) found = EyeTurnFor(EyeRow::Forward, forward, t);
+    if (!found) return result;
+    const bool posedPosition = Same3(position, t.position) || Same3(BlockRow(g_rows.position), t.position);
+    OntoClean(t.drawn, t.clean, posedPosition ? position : nullptr, forward);
+    LogEyeTurned(t);
+    return result;
+}
+
+// Its call to the eye goes through EyeDetour, so only the right is turned here.
+std::uintptr_t __fastcall EyeFrameDetour(void* entity, float* position, float* forward, float* right) {
+    std::uintptr_t result = g_originalEyeFrame(entity, position, forward, right);
+    EyeTurn t;
+    bool found = EyeTurnFor(EyeRow::Right, right, t);
+    if (!found && AwaitUpdate(EyeRow::Right, right, g_eyeAsker)) result = g_originalEyeFrame(entity, position, forward, right);
+    if (!found) found = EyeTurnFor(EyeRow::Right, right, t);
+    if (found) OntoClean(t.drawn, t.clean, nullptr, right);
+    return result;
+}
+
+void PublishEye(bool moved, const Camera& clean, const Camera& drawn, float ownM11, float drawnM11) {
+    AcquireSRWLockExclusive(&g_eyeLock);
+    g_eyeTurn.on = moved;
+    if (moved) {
+        std::memcpy(g_eyeTurn.position, BlockRow(g_rows.position), sizeof(g_eyeTurn.position));
+        std::memcpy(g_eyeTurn.forward, BlockRow(g_rows.forward), sizeof(g_eyeTurn.forward));
+        std::memcpy(g_eyeTurn.right, BlockRow(g_rows.right), sizeof(g_eyeTurn.right));
+        g_eyeTurn.clean = clean;
+        g_eyeTurn.drawn = drawn;
+        g_eyeTurn.ownM11 = ownM11;
+        g_eyeTurn.drawnM11 = drawnM11;
+    }
+    ReleaseSRWLockExclusive(&g_eyeLock);
+}
+
+// The hands and weapon (discovery.h, FindHudPlacement). The hud manager puts
+// each item on a camera built off the block's rows, which the update left
+// head-posed, so the weapon stayed put on the screen while the head turned.
+// The manager's turn is looked up on its way in, as the eye's is, and its call
+// of the placement gets the matrix put back on the game's aim: drawn at the
+// hud's own, narrower FOV through the head-turned view, the weapon is turned by
+// the arc that puts the clean aim where the world's projection puts it
+// (frame.h, HudOnAim). Items placed off another item's bones follow that item.
+// The manager also sways the items by how far the block's forward and position
+// moved since the last frame it kept, and lags a forward behind the block's
+// (discovery.h, FindHudSway). Those are kept here as the game's own camera
+// left them and handed to the manager carried onto this frame's head-posed
+// camera, so it sees the game's own turn and step and none of the head's. That
+// holds exactly for the update's own effects (shake, bob) if it adds them in
+// the camera's frame, which has not been checked.
+using HudManagerFn = std::uintptr_t(__fastcall*)(void* manager, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+using PlaceFn = std::uintptr_t(__fastcall*)(void* item, float* matrix, float sway);
+HudManagerFn g_originalHudManager = nullptr;
+PlaceFn g_originalPlace = nullptr;
+std::uintptr_t g_placeReturn = 0;
+const float* g_hudCamera = nullptr;
+const float* g_hudScale = nullptr;
+const float* g_hudItem = nullptr;
+thread_local bool t_hudTurnOn = false;
+thread_local EyeTurn t_hudTurn;
+std::atomic<bool> g_loggedHudTurned{false}, g_loggedHudNoFov{false};
+HudSway g_hudSwayAt;
+bool g_haveHudSway = false;
+
+// The manager's record (lag, forward, position) as it left it, and as the
+// game's own camera would have; `manager` is 0 until one is kept.
+struct SwayRecord {
+    std::uintptr_t manager = 0;
+    float left[9] = {}, clean[9] = {};
+};
+SRWLOCK g_swayLock = SRWLOCK_INIT;
+SwayRecord g_sway;
+std::atomic<bool> g_loggedSwayKept{false};
+
+// Frames whose turn the manager could not be handed while the head pose was
+// on: the hands and weapon are placed on the drawn view for those, and turn
+// with the head. Said when it starts and when it ends, for the first, tenth,
+// hundredth and thousandth time and every ten thousandth after.
+std::atomic<bool> g_hudSkipping{false};
+std::atomic<std::uint64_t> g_hudSkipRuns{0}, g_hudSkippedFrames{0};
+
+bool SayRun(std::uint64_t n) { return n == 1 || n == 10 || n == 100 || n == 1000 || n % 10000 == 0; }
+
+void NoteHudTurn(bool skipped) {
+    if (skipped) g_hudSkippedFrames.fetch_add(1, std::memory_order_relaxed);
+    if (g_hudSkipping.load(std::memory_order_relaxed) == skipped || g_hudSkipping.exchange(skipped) == skipped) return;
+    const std::uint64_t frames = g_hudSkippedFrames.load(std::memory_order_relaxed);
+    if (skipped) {
+        const std::uint64_t n = g_hudSkipRuns.fetch_add(1) + 1;
+        if (SayRun(n))
+            log::Line("hud: the hands and weapon were left on the drawn view, turning with the head, since the camera's turn for this frame "
+                      "was not found while the head pose was on (%llu times, %llu frames in all)",
+                      static_cast<unsigned long long>(n), static_cast<unsigned long long>(frames));
+    } else if (SayRun(g_hudSkipRuns.load())) {
+        log::Line("hud: the hands and weapon are back on the game's aim (%llu frames left on the drawn view in all)",
+                  static_cast<unsigned long long>(frames));
+    }
+}
+
+void ReadSway(std::uint8_t* manager, float (&out)[9]) {
+    std::memcpy(out, manager + g_hudSwayAt.lag, 12);
+    std::memcpy(out + 3, manager + g_hudSwayAt.forward, 12);
+    std::memcpy(out + 6, manager + g_hudSwayAt.position, 12);
+}
+
+void WriteSway(std::uint8_t* manager, const float (&in)[9]) {
+    std::memcpy(manager + g_hudSwayAt.lag, in, 12);
+    std::memcpy(manager + g_hudSwayAt.forward, in + 3, 12);
+    std::memcpy(manager + g_hudSwayAt.position, in + 6, 12);
+}
+
+std::uintptr_t __fastcall HudManagerDetour(void* manager, std::uintptr_t a2, std::uintptr_t a3, std::uintptr_t a4) {
+    const float* const forward = BlockRow(g_rows.forward);
+    bool found = EyeTurnFor(EyeRow::Forward, forward, t_hudTurn);
+    if (!found && AwaitUpdate(EyeRow::Forward, forward, g_hudAsker)) found = EyeTurnFor(EyeRow::Forward, forward, t_hudTurn);
+    t_hudTurnOn = found;
+    // No turn found while the pose is on: the block's rows are head-posed by
+    // an amount not known here, so the items are placed on the drawn view and
+    // the record is neither handed in nor kept, and the manager reads it as
+    // it would with no fix this one frame.
+    bool posedUnknown = false;
+    if (!found) {
+        AcquireSRWLockShared(&g_eyeLock);
+        posedUnknown = g_eyeTurn.on;
+        ReleaseSRWLockShared(&g_eyeLock);
+    }
+    NoteHudTurn(posedUnknown);
+    if (!g_haveHudSway) {
+        const std::uintptr_t result = g_originalHudManager(manager, a2, a3, a4);
+        t_hudTurnOn = false;
+        return result;
+    }
+    auto* const fields = static_cast<std::uint8_t*>(manager);
+    float record[9];
+    ReadSway(fields, record);
+    AcquireSRWLockExclusive(&g_swayLock);
+    // A record the manager has not changed since it last ran is the one kept
+    // here, and goes in carried onto this frame's camera. One it has (its
+    // first frame, a frame not kept, or the game set it) is left as it is.
+    const bool kept = !posedUnknown && g_sway.manager == reinterpret_cast<std::uintptr_t>(manager) &&
+                      std::memcmp(record, g_sway.left, sizeof(record)) == 0;
+    if (kept) std::memcpy(record, g_sway.clean, sizeof(record));
+    if (posedUnknown) g_sway.manager = 0;
+    ReleaseSRWLockExclusive(&g_swayLock);
+    if (kept && found) CarryHudRecord(t_hudTurn.clean, t_hudTurn.drawn, record);
+    if (kept) WriteSway(fields, record);
+    const std::uintptr_t result = g_originalHudManager(manager, a2, a3, a4);
+    if (!posedUnknown) {
+        float left[9];
+        ReadSway(fields, left);
+        std::memcpy(record, left, sizeof(record));
+        if (found) CarryHudRecord(t_hudTurn.drawn, t_hudTurn.clean, record);
+        AcquireSRWLockExclusive(&g_swayLock);
+        g_sway.manager = reinterpret_cast<std::uintptr_t>(manager);
+        std::memcpy(g_sway.left, left, sizeof(left));
+        std::memcpy(g_sway.clean, record, sizeof(record));
+        ReleaseSRWLockExclusive(&g_swayLock);
+    }
+    if (kept && found && !g_loggedSwayKept.exchange(true))
+        log::Line("hud: the hud manager's record of the last camera was kept off the game's own camera and handed to it on the head-posed one");
+    t_hudTurnOn = false;
+    return result;
+}
+
+void PlaceOnAim(const EyeTurn& t, float* matrix) {
+    if (t.ownM11 <= 0 || t.drawnM11 <= 0) {
+        if (!g_loggedHudNoFov.exchange(true))
+            log::Line("hud: the camera block's FOV goes unread, so the hands and weapon are left on the drawn view");
+        return;
+    }
+    const double hudFov = *g_hudCamera * *g_hudScale * *g_hudItem * VerticalFovDeg(t.ownM11);
+    const double hudM11 = 1.0 / std::tan(hudFov * ::cameraunlock::camera::fov::kHalfDegToRad);
+    // tan(world FOV / 2) / tan(hud FOV / 2), the world as drawn.
+    const double tanRatio = hudM11 / t.drawnM11;
+    HudOnAim(t.clean, t.drawn, tanRatio, matrix);
+    if (!g_loggedHudTurned.load(std::memory_order_relaxed)) {
+        const double degrees = TurnDegrees(t.drawn, t.clean);
+        if (degrees >= 1.0 && !g_loggedHudTurned.exchange(true))
+            log::Line("hud: the hands and weapon were placed on the game's aim, %.1f degrees from the drawn view, at a hud FOV of %.1f against the view's %.1f",
+                      degrees, hudFov, VerticalFovDeg(t.drawnM11));
+    }
+}
+
+std::uintptr_t __fastcall PlaceDetour(void* item, float* matrix, float sway) {
+    if (t_hudTurnOn && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_placeReturn) PlaceOnAim(t_hudTurn, matrix);
+    return g_originalPlace(item, matrix, sway);
+}
+
+// The crosshair (discovery.h, FindCrosshair). Its draw puts the ticks round
+// the middle of the UI whatever the view, so each tick is moved, for its own
+// call of the element draw, by where the drawn view puts the clean aim, and put
+// back after. The update works the move out on each frame it poses; a frame it
+// leaves clean leaves the ticks where the game puts them.
+using ElementDrawFn = std::uintptr_t(__fastcall*)(void* element, float alpha, std::uintptr_t a3, float a4, std::uintptr_t a5,
+                                                  std::uintptr_t a6, std::uintptr_t a7);
+ElementDrawFn g_originalElementDraw = nullptr;
+Crosshair g_crosshair;
+enum class Aim { Middle, Shifted, Behind };
+SRWLOCK g_shiftLock = SRWLOCK_INIT;
+Aim g_aim = Aim::Middle;
+UiShift g_shift{};
+std::atomic<bool> g_loggedShifted{false}, g_loggedBehind{false};
+
+void PublishCrosshair(Aim aim, UiShift shift) {
+    AcquireSRWLockExclusive(&g_shiftLock);
+    g_aim = aim;
+    g_shift = shift;
+    ReleaseSRWLockExclusive(&g_shiftLock);
+}
+
+bool IsCrosshairTick(std::uintptr_t ret) {
+    for (const std::uint32_t r : g_crosshair.returns)
+        if (ret == g_context.base + r) return true;
+    return false;
+}
+
+std::uintptr_t __fastcall ElementDrawDetour(void* element, float alpha, std::uintptr_t a3, float a4, std::uintptr_t a5, std::uintptr_t a6,
+                                            std::uintptr_t a7) {
+    if (!IsCrosshairTick(reinterpret_cast<std::uintptr_t>(_ReturnAddress()))) return g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7);
+    AcquireSRWLockShared(&g_shiftLock);
+    const Aim aim = g_aim;
+    const UiShift shift = g_shift;
+    ReleaseSRWLockShared(&g_shiftLock);
+    if (aim == Aim::Middle) return g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7);
+    if (aim == Aim::Behind) {
+        if (!g_loggedBehind.exchange(true)) log::Line("crosshair: the clean aim is behind the drawn view, so the crosshair is not drawn");
+        return 0;
+    }
+    auto* const place = reinterpret_cast<float*>(static_cast<std::uint8_t*>(element) + g_crosshair.position);
+    const float x = place[0], y = place[1];
+    place[0] = x + shift.x;
+    place[1] = y + shift.y;
+    const std::uintptr_t result = g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7);
+    place[0] = x;
+    place[1] = y;
+    if (!g_loggedShifted.load(std::memory_order_relaxed) && (std::fabs(shift.x) >= 1 || std::fabs(shift.y) >= 1) && !g_loggedShifted.exchange(true))
+        log::Line("crosshair: the crosshair was drawn on the clean aim, %.1f across and %.1f down from the middle of the %.0f by %.0f UI", shift.x,
+                  shift.y, 2 * g_crosshair.halfWidth, 2 * g_crosshair.halfHeight);
+    return result;
+}
+
+void Multiply(const float (&a)[16], const float (&b)[16], float (&out)[16]) {
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) out[r * 4 + c] = a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c] + a[r * 4 + 3] * b[12 + c];
+}
+
+// The block's view (+0x40), projection (+0x80) and view-projection (+0xC0),
+// checked on the first perspective projection the update writes: discovery
+// takes the layout from Metro Exodus's, and a block that is laid out otherwise
+// keeps its FOV unread rather than scaled in the wrong place.
+void SayLayout(bool zoom, bool weaponView, bool weaponDeclared, bool crosshair, bool crosshairDeclared, bool holds) {
+    constexpr const char* kWeaponWhy =
+        "the camera block's view-projection is not its view times the projection read, so the hud's FOV is unknown";
+    constexpr const char* kCrosshairWhy =
+        "the camera block's view-projection is not its view times the projection read, so the crosshair stays in the middle of the screen";
+    if (holds) {
+        if (zoom) feature::On("zoom");
+        if (weaponView && weaponDeclared) uht::hold::Installed("weapon-view");
+        else if (weaponView) feature::On("weapon-view");
+        if (crosshair && crosshairDeclared) uht::hold::Installed("crosshair");
+        else if (crosshair) feature::On("crosshair");
+    } else {
+        if (zoom) feature::Off("zoom", "the camera block's view-projection is not its view times the projection read, so the FOV goes unread");
+        if (weaponView && weaponDeclared) uht::hold::Missing("weapon-view", kWeaponWhy);
+        else if (weaponView) feature::Off("weapon-view", std::string(kWeaponWhy) + " and the hands and weapon turn with the head");
+        if (crosshair && crosshairDeclared) uht::hold::Missing("crosshair", kCrosshairWhy);
+        else if (crosshair) feature::Off("crosshair", kCrosshairWhy);
+    }
+}
+
+// Checked again on every update until it holds, so a layout that fails on one
+// update and holds on a later one lets the weapon view's hold go.
+bool LayoutHolds(std::uint8_t* block) {
+    const Layout was = g_layout.load();
+    if (was == Layout::Holds) return true;
+    float view[16], projection[16], viewProjection[16], product[16];
+    std::memcpy(view, block + kBlockView, sizeof(view));
+    std::memcpy(projection, block + kBlockProjection, sizeof(projection));
+    std::memcpy(viewProjection, block + kBlockViewProjection, sizeof(viewProjection));
+    if (!(projection[kM11Index] > 0) || projection[11] != 1.0f || projection[15] != 0.0f) return false;  // no perspective projection yet
+    Multiply(view, projection, product);
+    bool same = true;
+    for (int i = 0; i < 16; ++i) same = same && std::fabs(product[i] - viewProjection[i]) <= 1e-3f * (1.0f + std::fabs(viewProjection[i]));
+    if (!same && was == Layout::Fails) return false;
+    if (same) log::Line("view: the camera block's view-projection is its view times its projection; GameFov and zoom read the projection at +0x80");
+    else log::Line("view: the camera block's +0xC0 is not its +0x40 times its +0x80, so the FOV goes unread and GameFov is not drawn");
+    std::lock_guard<std::mutex> lock(g_sayLock);
+    g_layout = same ? Layout::Holds : Layout::Fails;
+    SayLayout(g_zoomOn, g_weaponViewOn, g_weaponDeclared, g_crosshairOn, g_crosshairDeclared, same);
+    return same;
+}
+
+std::uintptr_t __fastcall UpdateDetour(void* camera, std::uintptr_t flag) {
+    void* expected = nullptr;
+    if (g_camera.compare_exchange_strong(expected, camera)) log::Line("view: the render camera object is at %p", camera);
+    else if (expected != camera) {
+        if (!g_loggedOtherCamera) {
+            g_loggedOtherCamera = true;
+            log::Line("view: the render camera's update was handed a second object (%p after %p); it is left alone", camera, expected);
+        }
+        return g_originalUpdate(camera, flag);
+    }
+    auto* const object = static_cast<std::uint8_t*>(camera);
+    float* const position = reinterpret_cast<float*>(object + g_pipeline.cameraPosition);
+    float* const forward = reinterpret_cast<float*>(object + g_pipeline.cameraForward);
+    float* const up = reinterpret_cast<float*>(object + g_pipeline.cameraUp);
+    const Camera clean = Handed(position, forward, up);
+    if (!BasisHolds(clean)) {
+        PublishEye(false, clean, clean, 0, 0);
+        PublishCrosshair(Aim::Middle, {});
+        return g_originalUpdate(camera, flag);
+    }
+    Held held;
+    SharedView v;
+    const SharedView start = ToShared(clean);
+    const bool moved = PoseView(start, VerticalFovDeg(g_projection.own11), v, held);
+    const Camera drawn = ToEngine(v, clean);
+    // The update builds the block, its frustum included, from these fields with
+    // the camera's effects added. Its caller holds the camera object's lock,
+    // which the copier also takes, and the game's own camera is back in them
+    // before the lock is let go.
+    if (moved) {
+        LogReaching();
+        g_updating.store(GetCurrentThreadId(), std::memory_order_release);
+        Copy3(position, drawn.position);
+        Copy3(forward, drawn.forward);
+        Copy3(up, drawn.up);
+    }
+    const std::uintptr_t result = g_originalUpdate(camera, flag);
+    if (moved) {
+        Copy3(position, clean.position);
+        Copy3(forward, clean.forward);
+        Copy3(up, clean.up);
+    }
+    auto* const block = reinterpret_cast<std::uint8_t*>(g_context.block);
+    if (!g_context.projectionM11 || !LayoutHolds(block)) {
+        PublishEye(moved, clean, drawn, 0, 0);
+        PublishCrosshair(Aim::Middle, {});
+        g_updating.store(0, std::memory_order_release);
+        uht::view::PublishAimMarker(g_context.applier->MarkerOpacity(), start.rotation, v.rotation, {0, true});
+        return result;
+    }
+    // GameFov scales the projection after the update and makes the
+    // view-projection and frustum again through the engine's own routines; the
+    // update writes nothing else from the projection into the block (its stores
+    // past +0x100 are the frustum and values it writes before it builds the
+    // projection, metro.exe 0x6C47F9 to 0x6C4948). What it had is kept, so a call
+    // that leaves the projection as GameFov left it is not scaled twice.
+    float* const projection = reinterpret_cast<float*>(block + kBlockProjection);
+    float m00 = projection[0], m11 = projection[kM11Index];
+    g_projection.GameOwn(m00, m11);
+    const double gameFov = VerticalFovDeg(m11);
+    const float scale = FovScale(gameFov, held);
+    projection[0] = m00 * scale;
+    projection[kM11Index] = m11 * scale;
+    g_projection = {m00, m11, projection[0], projection[kM11Index]};
+    if (scale != 1.0f) {
+        float view[16], scaled[16], viewProjection[16];
+        std::memcpy(view, block + kBlockView, sizeof(view));
+        std::memcpy(scaled, projection, sizeof(scaled));
+        Multiply(view, scaled, viewProjection);
+        std::memcpy(block + kBlockViewProjection, viewProjection, sizeof(viewProjection));
+        g_frustumBuild(block + g_pipeline.frustum, block + kBlockViewProjection, g_pipeline.frustumMask);
+        g_frustumFinish(block + g_pipeline.frustum);
+    }
+    PublishEye(moved, clean, drawn, m11, projection[kM11Index]);
+    UiShift shift{};
+    if (!moved) PublishCrosshair(Aim::Middle, {});
+    else if (CrosshairShift(clean, drawn, projection[0], projection[kM11Index], g_crosshair.halfWidth, g_crosshair.halfHeight, shift))
+        PublishCrosshair(Aim::Shifted, shift);
+    else PublishCrosshair(Aim::Behind, {});
+    g_updating.store(0, std::memory_order_release);
+    // The opt-in free look marker (FreeLookMarker) marks the clean aim, which
+    // the shot follows here; it has not been looked at in a Redux game.
+    uht::view::PublishAimMarker(g_context.applier->MarkerOpacity(), start.rotation, v.rotation, {gameFov > 0 ? 1.0 / projection[kM11Index] : 0, true});
+    return result;
+}
+
+}  // namespace
+
+void InstallRenderCamera(const Resolved& resolved, std::uintptr_t moduleBase) {
+    g_pipeline = resolved.pipeline;
+    g_rows = resolved.rows;
+    g_frustumBuild = reinterpret_cast<FrustumBuildFn>(moduleBase + resolved.pipeline.frustumBuild);
+    g_frustumFinish = reinterpret_cast<FrustumFinishFn>(moduleBase + resolved.pipeline.frustumFinish);
+    // The eye first, so no shot is fired from a head-posed one.
+    Hook(moduleBase + resolved.eye.eye, reinterpret_cast<void*>(&EyeDetour), reinterpret_cast<void**>(&g_originalEye), "the player's eye");
+    Hook(moduleBase + resolved.eye.frame, reinterpret_cast<void*>(&EyeFrameDetour), reinterpret_cast<void**>(&g_originalEyeFrame),
+         "the player's eye and its right");
+    log::Line("view: made the hook on the player's eye at RVA 0x%X and RVA 0x%X; they hand out the game's own camera", resolved.eye.eye, resolved.eye.frame);
+    if (resolved.hud.manager) {
+        g_placeReturn = moduleBase + resolved.hud.placeReturn;
+        g_hudCamera = reinterpret_cast<const float*>(moduleBase + resolved.hudFov.camera);
+        g_hudScale = reinterpret_cast<const float*>(moduleBase + resolved.hudFov.scale);
+        g_hudItem = reinterpret_cast<const float*>(moduleBase + resolved.hudFov.item);
+        g_hudSwayAt = resolved.hudSway;
+        g_haveHudSway = resolved.hudSway != HudSway{};
+        Hook(moduleBase + resolved.hud.place, reinterpret_cast<void*>(&PlaceDetour), reinterpret_cast<void**>(&g_originalPlace),
+             "the hud item's placement");
+        Hook(moduleBase + resolved.hud.manager, reinterpret_cast<void*>(&HudManagerDetour), reinterpret_cast<void**>(&g_originalHudManager),
+             "the hud manager's update");
+        log::Line("view: made the hook on the hud manager at RVA 0x%X and its items' placement at RVA 0x%X; the hands and weapon stay on the game's aim",
+                  resolved.hud.manager, resolved.hud.place);
+    }
+    if (!resolved.crosshair.returns.empty()) {
+        g_crosshair = resolved.crosshair;
+        Hook(moduleBase + resolved.crosshair.elementDraw, reinterpret_cast<void*>(&ElementDrawDetour),
+             reinterpret_cast<void**>(&g_originalElementDraw), "the UI's element draw");
+        log::Line("view: made the hook on the UI's element draw at RVA 0x%X; the crosshair's ticks are drawn on the game's aim",
+                  resolved.crosshair.elementDraw);
+    }
+    Hook(moduleBase + resolved.pipeline.viewBuilder, reinterpret_cast<void*>(&UpdateDetour), reinterpret_cast<void**>(&g_originalUpdate),
+         "the render camera's update");
+    log::Line("view: made the hook on the render camera's update at RVA 0x%X for the camera block at RVA 0x%X", resolved.pipeline.viewBuilder,
+              resolved.pipeline.cameraBlock);
+}
+
+void SayOnLayoutCheck(bool zoom, bool weaponView, bool weaponDeclared, bool crosshair, bool crosshairDeclared) {
+    std::lock_guard<std::mutex> lock(g_sayLock);
+    if (zoom) g_zoomOn = true;
+    if (weaponView) g_weaponViewOn = true;
+    g_weaponDeclared = weaponDeclared;
+    if (crosshair) g_crosshairOn = true;
+    g_crosshairDeclared = crosshairDeclared;
+    if (const Layout layout = g_layout.load(); layout != Layout::Unseen)
+        SayLayout(zoom, weaponView, weaponDeclared, crosshair, crosshairDeclared, layout == Layout::Holds);
+}
+
+}  // namespace uht::four_a::view

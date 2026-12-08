@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// The Unity backend's native half: loaded into the game by Headstart, it waits
+// for the game's Mono runtime, loads the managed host from
+// host\<net35|net472|legacy>\ beside itself into the root domain and calls
+// UniversalHeadTracking.Unity.Entry.Start. Everything else is managed but the
+// log, which the host writes through this side, and the aim marker's overlay.
+
+#include <Windows.h>
+
+#include <chrono>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <MinHook.h>
+#include <cameraunlock/logging/file_log.h>
+
+#include "aim_marker_overlay.h"
+#include "host_choice.h"
+#include "mono_api.h"
+#include "paths.h"
+#include "swoop.h"
+#include "unity_frame.h"
+
+namespace {
+
+namespace log = cameraunlock::logging;
+namespace fs = std::filesystem;
+
+constexpr std::chrono::milliseconds kMonoPollInterval{100};
+
+HMODULE g_self = nullptr;
+const uht::mono::Api* g_api = nullptr;
+
+std::wstring ModulePath(HMODULE module) {
+    std::wstring path(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD n = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+        if (n < path.size()) {
+            path.resize(n);
+            return path;
+        }
+        path.resize(path.size() * 2);
+    }
+}
+
+// GetModuleFileName answers in the \\?\ form when the DLL was loaded by a path
+// in that form (Headstart's backend folder comes from Tauri that way), and Mono's
+// class libraries reject it: Outer Wilds' Path.Validate threw "path" from
+// File.GetLastWriteTimeUtc on the config file.
+std::wstring WithoutVerbatimPrefix(const std::wstring& p) {
+    if (p.rfind(LR"(\\?\UNC\)", 0) == 0) return L"\\" + p.substr(7);
+    if (p.rfind(LR"(\\?\)", 0) == 0) return p.substr(4);
+    return p;
+}
+
+std::string Utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<std::size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+std::string Utf8(const fs::path& p) { return Utf8(p.wstring()); }
+
+// Mono internal calls the host declares extern. A managed bool arrives as one byte.
+
+// UniversalHeadTracking.Unity.Log.Native: every line the host logs, so the log
+// has one writer whichever side the line comes from.
+void LogLine(uht::mono::MonoString* text) { log::Text(uht::mono::Text(*g_api, text)); }
+
+// UniversalHeadTracking.Unity.Runtime.Marker.Start/Publish: the renderer the
+// game draws with (SystemInfo.graphicsDeviceType), then the aim in the drawn
+// view once a frame.
+void MarkerStart(int renderer, uht::mono::MonoString* name) {
+    uht::view::StartAimMarker(static_cast<uht::view::Renderer>(renderer), uht::mono::Text(*g_api, name).c_str());
+}
+
+void MarkerPublish(std::uint8_t visible, float ndcX, float ndcY, float opacity) {
+    uht::view::PublishAimMarker(visible != 0, ndcX, ndcY, opacity);
+}
+
+// UniversalHeadTracking.Unity.Runtime.Swoop.Step: the shared first-person swoop
+// (native/common swoop.h), one flight per local player, in Unity's frame at the
+// boundary. `view` is flight::Flight::View's value. Answers 1 while the camera
+// is under way, with `out` set; 0 when it is not; -1 for a player out of range.
+// `going` is the flight's way (Flight::Way) after the step.
+constexpr int kSwoopPlayers = 4;
+uht::flight::Flight g_flights[kSwoopPlayers];
+
+struct SwoopCamera {
+    uht::unity::Vector3 position;
+    uht::unity::Quaternion rotation;
+    float fov;
+};
+
+int SwoopStep(int player, double nowMs, int view, const SwoopCamera* game, const SwoopCamera* eye, SwoopCamera* out,
+              int* going) {
+    using uht::flight::Flight;
+    using uht::flight::Flown;
+    if (player < 0 || player >= kSwoopPlayers || view < 0 || view > static_cast<int>(Flight::View::Held)) return -1;
+    const auto shared = [](const SwoopCamera& c) {
+        return Flown{uht::unity::ToShared(c.position), uht::unity::ToShared(c.rotation), c.fov};
+    };
+    Flown flown;
+    Flight& f = g_flights[player];
+    const bool flying = f.Step(nowMs, static_cast<Flight::View>(view), shared(*game), shared(*eye), flown);
+    *going = static_cast<int>(f.Going());
+    if (!flying) return 0;
+    out->position = uht::unity::FromShared(flown.location);
+    out->rotation = uht::unity::FromShared(flown.rotation);
+    out->fov = static_cast<float>(flown.fov);
+    return 1;
+}
+
+#ifdef UHT_DEV_INPUT
+// Dev builds only: with CameraUnlockInput.txt beside this DLL, the game takes its
+// keyboard and mouse from that command file. The detours live in core's
+// CameraUnlockIsolatedInput.dll, which Start-IsolatedGame -ModHost managed copies
+// here, as for the fleet's C# mods (cameraunlock-core Dev/IsolatedInput.cs).
+void StartIsolatedInputIfAsked(const fs::path& dir) {
+    const fs::path commandFile = dir / L"CameraUnlockInput.txt";
+    if (!fs::exists(commandFile)) return;
+    const fs::path host = dir / L"CameraUnlockIsolatedInput.dll";
+    HMODULE module = LoadLibraryW(host.c_str());
+    if (!module) {
+        throw std::runtime_error("isolated input was asked for and its host DLL did not load: " + Utf8(host) +
+                                 ", Win32 error " + std::to_string(GetLastError()));
+    }
+    using Start = int(__cdecl*)(const wchar_t*);
+    const auto start = reinterpret_cast<Start>(GetProcAddress(module, "CameraUnlockStartIsolatedInput"));
+    if (!start) throw std::runtime_error("the isolated input host has no CameraUnlockStartIsolatedInput export: " + Utf8(host));
+    const int result = start(commandFile.c_str());
+    if (result != 0) {
+        throw std::runtime_error("the isolated input host did not start (it answered " + std::to_string(result) +
+                                 "; CameraUnlockIsolatedInput.log beside it has the reason)");
+    }
+    log::Line("isolated input: the game takes its keyboard and mouse from %s, not from the real devices",
+              Utf8(commandFile).c_str());
+}
+#endif
+
+// A game built with managed code stripping can ship an mscorlib without types every
+// assembly the host loads names. Mono aborts the whole game on the first one it cannot
+// resolve (mono_assembly_load_friends), so they are asked for before anything is loaded.
+// Dorfromantik's corlib lacks all of these. The net35 host carries no
+// TargetFrameworkAttribute, which the legacy runtime's corlib does not have.
+void RequireFullCorlib(const uht::mono::Api& api) {
+    struct Needed {
+        const char* space;
+        const char* name;
+        bool net472Only;
+    };
+    static const Needed kNeeded[] = {
+        {"System.Runtime.CompilerServices", "CompilationRelaxationsAttribute", false},
+        {"System.Diagnostics", "DebuggableAttribute", false},
+        {"System.Reflection", "AssemblyTitleAttribute", false},
+        {"System.Reflection", "MethodBody", false},
+        {"System.Runtime.Versioning", "TargetFrameworkAttribute", true},
+    };
+    uht::mono::MonoImage* corlib = api.get_corlib();
+    std::string missing;
+    for (const Needed& t : kNeeded) {
+        if ((t.net472Only && !api.bleedingEdge) || api.class_from_name(corlib, t.space, t.name)) continue;
+        missing += missing.empty() ? "" : ", ";
+        missing += std::string(t.space) + "." + t.name;
+    }
+    if (missing.empty()) return;
+    throw std::runtime_error("this game ships a stripped mscorlib (managed code stripping removed " + missing +
+                             "), which the managed host and Harmony need; loading the host would abort the game, so "
+                             "it is not loaded");
+}
+
+struct Mono {
+    const uht::mono::Api* api;
+    uht::mono::MonoDomain* domain;
+};
+
+// The game's Mono runtime, once its module is loaded and has a root domain and
+// its corlib: mono_init sets the root domain first and loads corlib after it,
+// so a launch can be caught with the domain there and mono_get_corlib null.
+Mono WaitForMono() {
+    bool said = false;
+    for (;;) {
+        const uht::mono::Api* api = uht::mono::Find();
+        uht::mono::MonoDomain* domain = api ? api->get_root_domain() : nullptr;
+        if (domain && api->get_corlib()) return {api, domain};
+        if (!said) {
+            log::Line("discovery: waiting for the Mono runtime");
+            said = true;
+        }
+        std::this_thread::sleep_for(kMonoPollInterval);
+    }
+}
+
+void RegisterInternalCalls(const uht::mono::Api& api) {
+    api.add_internal_call("UniversalHeadTracking.Unity.Log::Native", reinterpret_cast<const void*>(&LogLine));
+    api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Start", reinterpret_cast<const void*>(&MarkerStart));
+    api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Publish", reinterpret_cast<const void*>(&MarkerPublish));
+    api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Swoop::Step", reinterpret_cast<const void*>(&SwoopStep));
+}
+
+// Loads the managed host in `hostDir` into the domain and answers its Entry.Start.
+uht::mono::MonoMethod* LoadHost(const uht::mono::Api& api, uht::mono::MonoDomain* domain, const fs::path& hostDir) {
+    const fs::path host = hostDir / L"UniversalHeadTracking.Unity.dll";
+    if (!fs::is_regular_file(host)) throw std::runtime_error("the managed host is missing: " + Utf8(host));
+
+    // Mono resolves an assembly's references among those already loaded into the
+    // domain, so the host's dependencies go in first.
+    std::vector<fs::path> dependencies;
+    for (const fs::directory_entry& e : fs::directory_iterator(hostDir)) {
+        if (e.path().extension() == L".dll" && e.path() != host) dependencies.push_back(e.path());
+    }
+    for (const fs::path& dll : dependencies) {
+        if (!api.domain_assembly_open(domain, Utf8(dll).c_str())) throw std::runtime_error("Mono could not load " + Utf8(dll));
+    }
+    uht::mono::MonoAssembly* assembly = api.domain_assembly_open(domain, Utf8(host).c_str());
+    if (!assembly) throw std::runtime_error("Mono could not load " + Utf8(host));
+    uht::mono::MonoClass* entry = api.class_from_name(api.assembly_get_image(assembly), "UniversalHeadTracking.Unity", "Entry");
+    if (!entry) throw std::runtime_error("UniversalHeadTracking.Unity.Entry is not in the host");
+    uht::mono::MonoMethod* start = api.class_get_method_from_name(entry, "Start", 3);
+    if (!start) throw std::runtime_error("Entry.Start(string, string, string) is not in the host");
+    return start;
+}
+
+void StartHost(const uht::mono::Api& api, uht::mono::MonoDomain* domain, uht::mono::MonoMethod* start, const fs::path& dir) {
+    // The settings file is where uht::paths puts it, which the managed host can't work out.
+    const std::wstring settings = uht::paths::ForModule(g_self).Settings(uht::paths::ExeStem());
+    void* args[3] = {api.string_new(domain, Utf8(dir).c_str()), api.string_new(domain, Utf8(settings).c_str()),
+                     api.string_new(domain, Utf8(WithoutVerbatimPrefix(ModulePath(nullptr))).c_str())};
+    uht::mono::MonoObject* exception = nullptr;
+    api.runtime_invoke(start, nullptr, args, &exception);
+    if (exception) throw std::runtime_error("Entry.Start threw: " + uht::mono::Describe(api, exception));
+}
+
+// host\legacy is the Unity host built against Unity 4, whose Camera has no onPreCull. Which host a
+// game on the .NET 3.5 runtime gets is read off the game's own Managed\UnityEngine.dll.
+const wchar_t* ChooseHost(const uht::mono::Api& api, uht::mono::MonoDomain* domain) {
+    if (api.bleedingEdge) return uht::unity::HostFolder(true, false, std::nullopt);
+    const fs::path exe = WithoutVerbatimPrefix(ModulePath(nullptr));
+    const fs::path managed = exe.parent_path() / (exe.stem().wstring() + L"_Data") / L"Managed";
+    const fs::path engine = managed / L"UnityEngine.dll";
+    if (!fs::is_regular_file(engine))
+        throw std::runtime_error("the game has no " + Utf8(engine) + ", so which Unity this is cannot be told; no managed host is loaded");
+    if (fs::is_regular_file(managed / L"UnityEngine.CoreModule.dll")) return uht::unity::HostFolder(false, true, std::nullopt);
+    uht::mono::MonoAssembly* assembly = api.domain_assembly_open(domain, Utf8(engine).c_str());
+    if (!assembly) throw std::runtime_error("Mono could not open " + Utf8(engine) + ", so which Unity this is cannot be told; no managed host is loaded");
+    uht::mono::MonoClass* camera = api.class_from_name(api.assembly_get_image(assembly), "UnityEngine", "Camera");
+    std::optional<bool> onPreCull;
+    if (camera) onPreCull = api.class_get_field_from_name(camera, "onPreCull") != nullptr;
+    const wchar_t* folder = uht::unity::HostFolder(false, false, onPreCull);
+    if (!*onPreCull) log::Line("discovery: UnityEngine.Camera has no onPreCull (Unity 4), so the Unity 4 host");
+    return folder;
+}
+
+void Run(const fs::path& dir) {
+    log::Line("backend: Unity, %s", Utf8(ModulePath(nullptr)).c_str());
+#ifdef UHT_DEV_INPUT
+    StartIsolatedInputIfAsked(dir);
+#endif
+    if (GetModuleHandleW(L"GameAssembly.dll")) {
+        throw std::runtime_error("this is an IL2CPP build (GameAssembly.dll is loaded); the Unity backend runs Mono games only");
+    }
+
+    const Mono mono = WaitForMono();
+    const uht::mono::Api& api = *mono.api;
+    log::Line("discovery: %s (%s class libraries)", Utf8(api.moduleName).c_str(), api.bleedingEdge ? ".NET 4.x" : ".NET 3.5");
+    api.thread_attach(mono.domain);
+    RequireFullCorlib(api);
+    g_api = &api;
+    const MH_STATUS hooks = MH_Initialize();
+    if (hooks != MH_OK) throw std::runtime_error(std::string("MinHook did not start: ") + MH_StatusToString(hooks));
+    RegisterInternalCalls(api);
+
+    const fs::path hostDir = dir / L"host" / ChooseHost(api, mono.domain);
+    uht::mono::MonoMethod* start = LoadHost(api, mono.domain, hostDir);
+    log::Line("backend: managed host %s", Utf8(hostDir).c_str());
+    StartHost(api, mono.domain, start, dir);
+}
+
+DWORD WINAPI Main(LPVOID) {
+    if (!uht::paths::OpenGameLog(g_self)) return 0;
+    const fs::path dir = fs::path(WithoutVerbatimPrefix(ModulePath(g_self))).parent_path();
+    try {
+        Run(dir);
+    } catch (const std::exception& e) {
+        log::Line("FATAL: %s", e.what());
+    }
+    return 0;
+}
+
+}  // namespace
+
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_self = module;
+        DisableThreadLibraryCalls(module);
+        // Module enumeration and the Mono calls may not run under the loader lock.
+        if (HANDLE thread = CreateThread(nullptr, 0, Main, nullptr, 0, nullptr)) CloseHandle(thread);
+    }
+    return TRUE;
+}

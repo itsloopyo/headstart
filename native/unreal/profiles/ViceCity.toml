@@ -1,0 +1,139 @@
+schema = 1
+
+# Grand Theft Auto: Vice City - The Definitive Edition (Steam 1546990), UE 4.26
+# with the original game's code native underneath, built like GTA III's
+# (LibertyCity.toml). Measured in rig runs v1-v20 (2026-11-15) on the Steam build,
+# from the owner's save.
+# Out of pre-release on 2026-11-16 on the owner's word. Seen in rig runs with
+# cheat weapons: the M4's sights and the sniper and laser scopes moved onto the
+# shot under a head turn, the M4's free-aim mark moved with a lean, the sights
+# read up while scoped, and the lean held off a wall. Not seen in the rig runs,
+# with nothing recorded from the owner's play: the M4's free-aim mark under a
+# head turn, the rocket launcher's crosshair, two shots at opposite leans
+# landing in one hole (the rig's captures were too dark to tell), the scope's
+# black surround, which the game draws apart from the scope and which stays put
+# while the scope moves, Tommy's head turn as seen in third person, the
+# cutscene gate (seen only in GTA III and San Andreas), the gates for scripted
+# mission shots that keep the player's camera, being wasted or busted, any HUD
+# marker pinned to the world under a head turn, leaning and first person in a
+# car (the line check is asked to hit vehicles, and nothing yet leaves out the
+# player's own), the cutscene gate lifted by the CutsceneTracking setting, and
+# the crosshairs at any window size but the rig's 1280 by 720.
+
+[game]
+name = "Grand Theft Auto: Vice City - The Definitive Edition"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1546990, read 2026-12-03)"
+exe = "ViceCity.exe"
+steam = 1546990
+# Single player only. The store page lists Single-player as its one feature and
+# names no anti-cheat (read 2026-11-15). ViceCity.exe carries no Easy
+# Anti-Cheat, BattlEye or PunkBuster strings; its only VAC strings are steam_api's
+# "VAC banned" result text and a bVACEnabled key.
+anticheat = []
+# Captures at head yaw +60, -60 and pitch +45 in rig run v4 showed nothing missing.
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# The player is a GTAPlayerActor, an Actor and not a Pawn: PlayerController.Pawn
+# reads null in gameplay (r4, GTA III); the player here is BP_Player_Character_C (v1).
+[player]
+actor = "<GTAPlayerActor>"
+
+# The view target in gameplay is the GTAPlayerController itself; sequencer
+# cutscenes put a CameraActor there (r5, r6 in GTA III; not yet seen here).
+[gates]
+view_target = false
+
+[[gate]]
+kind = "class"
+path = "view_target"
+require = ["GTAPlayerController"]
+reason = "the view is not the game's own camera (a cutscene's camera)"
+cutscene = true
+
+# Gameterface is GTABase's game interface (BP_ViceCityInterface_C here), owned by
+# the game mode. The menu gate was seen holding the pose off in v1, the
+# transition gate in v3-v5.
+[[gate]]
+kind = "while_true"
+path = "game_mode.<Gameterface>.CurrentMenu"
+reason = "a menu is open"
+
+[[gate]]
+kind = "while_false"
+path = "game_mode.<Gameterface>.IsPlayingGame()"
+reason = "the game is not being played"
+
+[[gate]]
+kind = "while_true"
+path = "game_mode.<Gameterface>.HasCurrentTransitionScreen()"
+reason = "a transition or loading screen is up"
+
+# pawn.Mesh holds the player's 24 bones; the head bone is Head (bone list, v3).
+[head]
+mesh = "pawn.Mesh"
+bone = "Head"
+
+# ScrollLock in v4 hid Head and drew from it with a 5 cm near clip, facing the
+# game camera's yaw. The game keeps no control rotation for the player: facing
+# the control rotation looked along world yaw 0 in GTA III (r6).
+[first_person]
+body = "pawn.Mesh"
+bone = "Head"
+start_on = false
+facing = "camera"
+# The actor's yaw is 90 past the way Tommy faces: 4.88 with the game's camera
+# behind him at yaw -85.12 (rig run b3). Turned to the view every frame, the
+# body is drawn under the view through a sidestep, where the game left it
+# sideways (captures in rig run b2). The legs play the forward walk whichever
+# way he moves.
+turn_body_yaw = 90
+follow_camera = "trailing"
+
+# The original game walks Tommy along its own follow camera, which trails him
+# on a string, so a sidestep swings it round: with first person off, D held
+# for 2 s took the camera's yaw from -34.11 to 116.02 (rig run b7), and in
+# first person the view went with it. The module keeps the view's heading and
+# pitch its own and puts the game's camera back behind Tommy on that heading
+# after each of the game's frames. In rig run b5 the view's yaw stayed at
+# -96.87 through A, D, S and W held 3.4 s each, and over the second half of
+# each hold he walked within 1.5 degrees of the view's left, right, back and
+# forward. The pad's look stick turned the view about 62 degrees in half a
+# second either way (b5) and 51 degrees in 0.4 s during a D strafe (b7). It
+# pitched the view to the module's 83 degrees up and down, past the game's own
+# stops, and a pitch of 64 degrees down held through a 2.5 s walk that the
+# game eases its own camera level in (b7; captures looking down before and
+# after an A strafe in b8). The mouse cannot be moved in the rig, so mouse
+# look was not run.
+[[module]]
+name = "unreal.gta_trilogy.steering"
+
+# The UE meshes collide with nothing (CollisionEnabled 0), so Unreal's own traces
+# see no world (r5, GTA III). Gameterface:CheckWorldLine is the original game's
+# line check in UE coordinates: called by hand in GTA III with buildings on, a
+# line down hit the ground 100 cm under the player, and with peds on it hit the
+# player's own head (r6), so peds are left out. It was not called by hand here.
+[collision]
+line_function = "/Script/GTABase.Gameterface:CheckWorldLine"
+line_on = "game_mode.<Gameterface>"
+line_params = ["Start", "finished", "outCol", "outNormal"]
+line_true = ["bCheckBuildings", "bCheckVehicles"]
+
+# No widget draws the crosshairs: the original HUD code draws them as
+# RenderWare 2D sprites, named by the texture they are drawn with (named
+# T_hud_site*, v9). The M4's free-aim mark is T_hud_siteM16_BC centred at 53%
+# across and 40% down (v18); the sniper and laser scopes are four quarters of
+# one texture at the middle (v20). In v18 a yaw-20 shot with the M4's sights
+# up hit under its moved mark, and in v20 the laser scope's ticks at yaw 20 sat
+# on the red dot the rifle casts in the world. The free-aim mark moved with a
+# 25 cm lean (v20) but was not seen under a head turn. T_hud_siterocket_BC is
+# the rocket launcher's, by its name; it was not seen drawn.
+[reticle]
+im2d_textures = ["T_hud_siteM16_BC", "T_hud_sitesniper_BC", "T_hud_siterocket_BC", "T_hud_sitelaser_BC"]
+
+# Aiming the sniper rifle goes to the game's first-person view, which hides
+# the player: Actor.bHidden went true with the scope up, and nothing else on
+# the player actor or Gameterface changed (property diffs, v15). In v20 it
+# read up and down with the pad's aim on the sniper rifle.
+[ads]
+aiming = "pawn.bHidden"

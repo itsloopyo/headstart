@@ -1,0 +1,84 @@
+schema = 1
+
+[game]
+name = "PEAK"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 3527290, read 2026-12-03)"
+exe = "PEAK.exe"
+engine = "unity"
+steam = 3527290
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
+
+[gates]
+scenes = ["Title"]
+
+[[gate]]
+kind = "while_false"
+path = "Character.localCharacter"
+reason = "no local character"
+
+[[gate]]
+kind = "while_true"
+path = "GUIManager.InPauseMenu"
+reason = "pause menu"
+
+[[gate]]
+kind = "while_true"
+path = "LoadingScreenHandler.loading"
+reason = "loading screen"
+
+[camera]
+min_near_clip_m = 0.15
+
+# CameraQuad.LateUpdate places the near-plane fog quad from the camera transform, so the pose has
+# to be on the transform while it runs; a view matrix alone would leave the quad on the clean view.
+[apply]
+mode = "transform"
+
+[[scope]]
+method = "CameraQuad.LateUpdate"
+view = "tracked"
+
+# The reticle parent holds every reticle type; the interaction prompts move one by one because
+# their own parent also holds item prompts that stay in the corner.
+[reticle]
+elements = [
+    "GUIManager.instance.reticleDefault.transform.parent",
+    "GUIManager.instance.interactName",
+    "GUIManager.instance.interactPromptPrimary",
+    "GUIManager.instance.interactPromptSecondary",
+    "GUIManager.instance.interactPromptHold",
+    "GUIManager.instance.interactPromptLunge",
+]
+
+# The character's head turns with the player's, seen by the player (its shadow) and by every other
+# Headstart player in the room. PEAK has no carrier for a head turn alone: CharacterSyncData.lookValues
+# is the aim, and on every client it turns the whole body (Character) and Look Y
+# (CharacterAnimations), while Look X is the damped mouse turn rate, not an angle. So
+# Headstart sends the turn on a Photon event of its own and turns the head of the sender's character;
+# PEAK's CustomCommandListener.OnEvent (Zorro.PhotonUtility) drops a code it has no package for,
+# silently from 6 up, and PEAK itself sends 18 (PhotonShim) and its custom commands. The
+# head is the ragdoll's Head bodypart (CharacterRefs.head), turned only for the frame's render, after
+# the camera is placed from that bodypart (Character.GetCameraPos, MainCameraMovement).
+# The characters are PlayerHandler.GetAllPlayerCharacters() (players only, no bots), each owned by
+# the actor of its PhotonView (PlayerHandler.RegisterCharacter). A turn is sent relative to where the
+# sender looks and put on relative to data.lookDirection, which every client rebuilds each Update
+# from the synced lookValues, off the emote wheel (CharacterMovement, Character).
+[head]
+enabled = false
+
+[[module]]
+name = "unity.photon.heads"
+characters = "PlayerHandler.GetAllPlayerCharacters()"
+actor = "$item.refs.view.OwnerActorNr"
+head = "$item.refs.head"
+local = "Character.localCharacter"
+look = "$item.data.lookDirection"
+event_code = 173
+
+# Nothing in PEAK is aimed down sights. Action_RaycastDart.FireDart, RopeShooter.WillAttach and
+# VineShooter.WillAttach aim their shot along MainCamera.instance.transform.forward with no aim
+# state of their own. The binoculars (Action_ShowBinocularOverlay.RunAction) hand MainCamera a
+# CameraOverride_Binoculars, which MainCameraMovement.OverrideCam draws through at its own FOV,
+# and fire nothing.
+[absent]
+ads = "a climbing game with no sights or aim stance; the dart, rope and vine shooters fire along the view from the hip, and the binoculars narrow the view to look through, with no shot to land"

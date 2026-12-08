@@ -1,0 +1,10 @@
+name = "kunos"
+label = "Kunos backend"
+about = "Assetto Corsa EVO's driving cameras, found by their RTTI names and the transform their compute method writes"
+dll = "UniversalHeadTracking.Kunos.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true
+
+[[game]]
+label = "Assetto Corsa EVO"
+exe = ["AssettoCorsaEVO.exe"]

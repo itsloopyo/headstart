@@ -1,0 +1,75 @@
+schema = 1
+
+# Out of pre-release on the owner's word (2026-12-04). Its pre-release note then read: In rig runs
+# s4 to s6 (2026-11-11) the backend loaded in map1 and found the view hook, the crosshair hooks,
+# lean collision, the light and the weapon view. The scripted-camera gate held the pose through the
+# opening shots and let go about 100 seconds after the map loaded; then yaw and pitch turned the
+# view, a sideways lean moved the eye, and the backend's mark stayed on the clean aim (164 px off
+# centre at 25 degrees of yaw at 960x540). The game UI gate held the pose on Escape and the zoom
+# base read from m_iDefaultFOV (106.3 degrees across at 960x540). Not seen: the lean stopping at a
+# wall (the run leant at the desk, and the captures do not show it either way).
+[game]
+name = "The Stanley Parable"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 221910, read 2026-12-03)"
+engine = "source"
+# stanley.exe runs the thestanleyparable folder (it needs -game
+# thestanleyparable when started directly), whose bin holds client.dll.
+mod = "thestanleyparable"
+steam = 221910
+# Single player only, but its engine.dll is Source's with VAC's "VAC secure
+# mode is activated." (read 2026-11-11, Steam build 1541646), so a server it is
+# made to join counts as VAC secured.
+anticheat = ["vac"]
+culling = "backend: native/source/src/view_hook.cpp: Detour3 and Detour4 write the pose into the CViewSetup handed to CViewRender::RenderView before calling it, and RenderView builds the frustum, PVS and areaportal visibility from that view"
+weapon = "none: no weapon ([absent] ads)"
+
+# Online play here has not been read from the game, so a server with more
+# than one player slot holds the pose off.
+[[gate]]
+kind = "while_above"
+path = "engine.max_clients"
+value = 1
+reason = "on a multiplayer server"
+pvp = true
+
+[[gate]]
+kind = "while_above"
+path = "local.m_lifeState"
+value = 0
+reason = "dead"
+
+# Scripted cameras (point_viewcontrol) set the player's view entity. In the
+# rig run it read 1 while map1's opening shot played and 0 once Stanley was in
+# his office. Marked cutscene: the same signal as INFRA's and Left 4 Dead 2's
+# scripted camera.
+[[gate]]
+kind = "while_true"
+path = "local.m_hViewEntity"
+reason = "a scripted camera"
+cutscene = true
+
+# The Stanley Parable draws no crosshair: it ships `crosshair "0"`
+# (cfg/config.cfg and config_default.cfg) and its scripts/HudLayout.res has no
+# HudCrosshair entry (its console says so on every map load). What use acts
+# on is the centre of the clean view; once the head turns the view off it, the
+# backend draws its own mark there.
+[reticle]
+marker = true
+
+# The player's FOV setting, so a narrowed view is compensated against it.
+[zoom]
+base = "local.m_iDefaultFOV"
+
+# Nothing in the game narrows the view to aim: its key list
+# (config_default.cfg) binds movement, jump, duck, use, the mouse buttons,
+# pause, a screenshot and quick save and load, and no zoom, weapon slot or
+# reload.
+[absent]
+ads = "no weapon or sights"
+
+# The game ducks on Ctrl (thestanleyparable/cfg/config_default.cfg) and binds
+# no Shift, Alt, Y, G, H, End, PageUp or PageDown, so the chords are Shift+Alt.
+[hotkeys]
+toggle = "End, Shift+Alt+Y"
+cycle_tracking_mode = "PageUp, Shift+Alt+G"
+yaw_mode = "PageDown, Shift+Alt+H"

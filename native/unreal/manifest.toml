@@ -1,0 +1,12 @@
+name = "unreal"
+label = "Unreal backend"
+dll = "UniversalHeadTracking.Unreal.dll"
+dll_x86 = "UniversalHeadTracking.Unreal.x86.dll"
+
+[[game]]
+detector = "unreal-engine"
+about = "reflection, view point hook, per-game profiles"
+
+[[game]]
+detector = "unreal-engine-3"
+about = "native table discovery, CalcSceneView view point, 64-bit and 32-bit"

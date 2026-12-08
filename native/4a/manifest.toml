@@ -1,0 +1,9 @@
+name = "4a"
+label = "4A Engine backend"
+about = "camera block and view builder found in the code, the torch led by the head, per-game profiles (64-bit only)"
+dll = "UniversalHeadTracking.4A.dll"
+
+[[game]]
+label = "4A Engine (Metro 2033 Redux)"
+exe = ["metro.exe"]
+files = ["2033"]

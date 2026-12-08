@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <optional>
+
+#include <cameraunlock/camera/lean_line_sweep.h>
+
+#include "aim_marker.h"
+#include "view_types.h"
+
+// The free look aim marker, core's mark (cameraunlock/rendering/aim_marker.h
+// DrawAimMark), drawn over the frame on core's Direct3D 9, 11 or 12 overlay.
+// Link uht_common_marker, which delay-loads the Direct3D DLLs; MinHook must be
+// initialised before the first call.
+namespace uht::view {
+
+enum class Renderer { D3D9, D3D11, D3D12, Other };
+
+// Once, before the first PublishAimMarker, by a backend the engine tells which
+// renderer it draws with. `name` is the renderer as the game named it, for the
+// log. A backend that does not call it gets the renderer of the swap chain the
+// game presents, watched on one Present the first time a marker is wanted; a
+// Direct3D 9 game presents no DXGI swap chain, so its backend has to name it.
+// Direct3D 9's overlay goes in at once, so its Present hook is there for
+// ReadD3D9Frames from the start.
+void StartAimMarker(Renderer renderer, const char* name);
+
+// `watch` is called in every Present on the thread that presents, before the
+// marker is drawn, from the first Present after the overlay is in. The overlay
+// goes in now, for the renderer StartAimMarker named or else the one a Present
+// shows, so a backend that times its frame by Present has it before any marker
+// is wanted. Once per process.
+void WatchPresents(void (*watch)());
+
+// Direct3D 9 only: `read` is called with the IDirect3DDevice9 in the overlay's
+// Present after the marker is drawn and before the frame is shown, so a dev
+// capture shares the one Present hook a process can have.
+void ReadD3D9Frames(void (*read)(void* device));
+
+// Once a frame: where the clean aim lands in the drawn view, NDC with x right
+// and y up, and the opacity from PoseApplier::MarkerOpacity(). Not visible, or
+// opacity 0, draws nothing. The overlay installs on the first frame with a
+// marker to draw.
+void PublishAimMarker(bool visible, float ndcX, float ndcY, float opacity);
+
+// The same from the clean and the drawn rotation, for a backend that knows the
+// field of view along one axis only: the other comes from the back buffer.
+void PublishAimMarker(float opacity, const Rot& clean, const Rot& drawn, const marker::Lens& lens);
+
+// The same with the point the clean aim hits, seen from the eye the frame is
+// drawn from, so a lean moves the marker as it moves the shot across the view.
+// With no point (nothing hit, no cast) it is the call above.
+void PublishAimMarker(float opacity, const Rot& clean, const Rot& drawn, const marker::Lens& lens, const Vec3& drawnEye,
+                      const std::optional<Vec3>& point);
+
+// The backend's line cast along the clean aim, in shared cm. Core's
+// LineCastFn contract has it skip the player's own body; one that does not (a
+// profile that names no object to skip) puts the marker on the player.
+// The lean's line casts are one where the backend has them.
+struct AimCast {
+    cameraunlock::camera::LineCastFn cast = nullptr;
+    void* context = nullptr;
+};
+
+// The renderer is known and its overlay is in, so a published marker is drawn.
+// Until then nothing is drawn, and a cast for the marker would be wasted.
+bool AimMarkerDraws();
+
+// The overlay has gone in or given up, so AimMarkerDraws() no longer changes.
+bool AimMarkerSettled();
+
+// What the clean aim from `cleanEye` along `clean` hits within kAimCastCm;
+// nothing when it hits nothing there or the cast cannot run. Call it only
+// while a marker is wanted (opacity above 0) and AimMarkerDraws(): it casts
+// every time.
+constexpr double kAimCastCm = 10000;
+std::optional<Vec3> CastAim(const AimCast& aim, const Vec3& cleanEye, const Rot& clean);
+
+}  // namespace uht::view

@@ -1,0 +1,35 @@
+schema = 1
+
+[game]
+name = "Eternal Afternoon"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 3924170, read 2026-12-03)"
+exe = "Eternal Afternoon.exe"
+engine = "unity"
+steam = 3924170
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
+
+# The game turns the CinemachineInputProvider off for menus, dialogue, sitting transitions
+# and cutscenes.
+[[gate]]
+kind = "while_false"
+path = "KlexberGameTemplate.Core.UserInput.Instance.cinemachineInputProvider.isActiveAndEnabled"
+reason = "player input is off"
+
+[apply]
+mode = "view_matrix"
+
+[position]
+basis = "view"
+
+[axes]
+pivot_forward_m = 0.01
+
+[reticle]
+elements = ["find(KlexberGameTemplate.Core.PlayerScript).middleOfScreenCircle"]
+distance_m = 1000
+
+# The player is a rigidbody capsule the eye can sit outside of, so a lean back or down
+# would otherwise sweep into the player's own body.
+[collision]
+radius_cm = 10
+skip = "find(KlexberGameTemplate.Core.PlayerScript)"

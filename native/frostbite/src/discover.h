@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <cameraunlock/memory/x86_decode.h>
+
+// What the backend needs from a Frostbite exe, read from its own code at load,
+// with no per-build addresses.
+//
+// Each frame the render queues its views, and one function fills a render view
+// slot from each request: (slot, view id, context, description, cull block,
+// view block). The two blocks are camera-to-world transforms, row-major, rows
+// right, up, back and eye, each kept twice (+0 and +64), and the slot builds
+// its view, projection and frustum from them. The loop that queues the views
+// stores the name "UnknownView" into the slot just before the call, and hands
+// the blocks over as the fifth and sixth arguments, each a lea off the request
+// node; the distance between the two leas is a block's size. The setup hands
+// the view block to a copy that first tests it against the slot's: the first
+// transform's rows and the field past both transforms, so the second
+// transform starts where the first one's rows end. The description's
+// vertical FOV, in radians, is what the slot's FOV setter is handed first in
+// that function; the setter is the one it also calls on the slot's second
+// view, a lea away.
+//
+// The game clock is the float the statistics code reads beside
+// "impossibleCompletionTime" (seconds played): it runs in play and holds still
+// in menus, while paused and while loading.
+namespace uht::frostbite::found {
+
+// A PE image laid out as the loader maps it: headers at 0, each section at its RVA. Sections are told
+// apart by their flags, not their names.
+class Image {
+public:
+    // `pointersAt` is the address the image's absolute pointers count from: where it was loaded, or for a file mapped
+    // without its relocations, its preferred base.
+    Image(const std::uint8_t* base, std::size_t size, std::uint64_t pointersAt);
+
+    bool Has(std::uint64_t rva, std::uint64_t len) const { return rva + len <= size_ && rva + len >= rva; }
+    std::uint64_t PointersAt() const { return pointersAt_; }
+    // The image's bytes at `rva`, which the caller has checked with Has.
+    const std::uint8_t* At(std::uint32_t rva) const { return base_ + rva; }
+    // Every RVA in the read-only data where `text` occurs whole: a NUL before it and one after.
+    std::vector<std::uint32_t> FindString(const char* text) const;
+    // The instructions in the code whose RIP-relative operand names `target`, inside the functions the
+    // exception directory lists.
+    std::vector<std::uint32_t> RipRefs(std::uint32_t target) const;
+    // The rel32 calls in the code to `target`.
+    std::vector<std::uint32_t> CallsTo(std::uint32_t target) const;
+    // Every RVA in the code where the `n` bytes at `bytes` occur.
+    std::vector<std::uint32_t> FindInCode(const std::uint8_t* bytes, std::size_t n) const;
+    bool InWritableData(std::uint32_t rva) const;
+    // Every 8-byte aligned RVA in the data sections holding a pointer to `rva`.
+    std::vector<std::uint32_t> PointersTo(std::uint32_t rva) const;
+    // Every stub in the code that returns `rva`, `lea rax, [rva]; ret`, as a class's type getter does.
+    std::vector<std::uint32_t> StubsReturning(std::uint32_t rva) const;
+    // [begin, end) of the exception directory's entry holding `rva`.
+    std::optional<std::pair<std::uint32_t, std::uint32_t>> PartOf(std::uint32_t rva) const;
+    // [begin, end) of the function that starts at `rva`: its own entry and the entries right after it that chain back
+    // to it, which hold the code the compiler moved out of line. Nothing when no entry starts at `rva`.
+    std::optional<std::pair<std::uint32_t, std::uint32_t>> FunctionAt(std::uint32_t rva) const;
+    std::optional<cameraunlock::memory::Insn> Decode(std::uint32_t rva) const;
+    // The instructions from `begin` up to `end`, stopping early at one that does not decode.
+    std::vector<cameraunlock::memory::Insn> DecodeRange(std::uint32_t begin, std::uint32_t end) const;
+
+private:
+    using Range = std::pair<std::uint32_t, std::uint32_t>;
+    static bool In(const std::vector<Range>& ranges, std::uint32_t rva);
+
+    const std::uint8_t* base_;
+    std::size_t size_;
+    std::uint64_t pointersAt_;
+    // Executable and not writable; initialised read-only data; writable data that is not executable.
+    std::vector<Range> code_, rdata_, data_;
+    Range pdata_{};
+};
+
+struct Found {
+    std::uint32_t queueCall = 0;     // the queue loop's call to the view setup
+    std::uint32_t setupView = 0;     // (slot, view id, context, description, cull block, view block)
+    std::uint32_t blockBytes = 0;    // the size of one cull or view block
+    std::uint32_t secondTransform = 0;  // where a block's second transform starts
+    std::uint32_t descFovY = 0;      // the description's vertical FOV, radians
+    std::uint32_t fovSetter = 0;     // the slot's FOV setter, (slot, radians)
+    std::uint32_t clock = 0;         // the game clock, float seconds
+    std::uint32_t setupCallers = 0;  // rel32 calls to the view setup in the code, the queue loop's among them
+};
+
+// Throws, saying which step failed and why, when anything is missing or ambiguous.
+Found Discover(const Image& image);
+
+// Where the description holds the view's near and far planes, in metres. The view setup loads each from the
+// description into a register and hands it, from that register, to a setter on the slot that only stores xmm1 to one
+// field (ucomiss xmm1, [rcx + field]; a branch; an or of the slot's flags; movss [rcx + field], xmm1; ret). The near
+// plane is handed first; on the path where the description gives no far plane, the setup adds the near plane into the
+// far one (addss far, near). A value of 0 or less leaves the plane to the game's settings. Dead Space 1.0 loads them
+// from +C0 and +D8 and hands them to +2298710 and +22985D0.
+struct Planes {
+    std::uint32_t descNear = 0;
+    std::uint32_t descFar = 0;
+};
+
+// Throws, saying which step failed, when the view setup at `setupView` does not read as above.
+Planes DiscoverPlanes(const Image& image, std::uint32_t setupView);
+
+// The head bone's name hash, as the game's head bone getter asks for it (GameplayBones_HeadBone, a string in the
+// exe). The class names below are the exe's own type info strings.
+inline constexpr std::uint32_t kHeadBoneHash = 0xFB48630B;
+
+// What first person reads: the local player's character and its head bone.
+//
+// The game finds its first player as `context` (a pointer global) + `players`, the player manager, handed with
+// player index 0 to `findPlayer`; the player, moved by the int globals `shiftAdd` less `shiftSub`, is handed to
+// `character`, which returns the player's ClientCharacterEntity or null. Dead Space 1.0 does this at 4 call sites;
+// the finder places each by the shift (a subtract and an add right before the call to `character`) and reads the
+// globals, the manager's offset and the two callees off the instructions before it.
+//
+// The head bone getter is the code that asks for kHeadBoneHash: `bone`(animatable + `boneBase`, hash, matrix out,
+// flag) on a ClientAntAnimatableEntity, the class whose ClassInfo `animatable` is. Its callers check an entity is
+// one by its ClassInfo (vtable slot 0 returns it, as lea rax, [ClassInfo]; ret) and the chain of supers at + `super`,
+// which they walk (mov rbx, [rbx + super] in the loop that compares each class with the animatable's).
+struct Player {
+    std::uint32_t context = 0;
+    std::uint32_t players = 0;
+    std::uint32_t findPlayer = 0;
+    std::uint32_t shiftAdd = 0, shiftSub = 0;
+    std::uint32_t character = 0;
+    std::uint32_t bone = 0;
+    std::uint32_t boneBase = 0;
+    std::uint32_t animatable = 0;
+    std::uint32_t super = 0;
+};
+
+// Throws, saying which step failed, when the code does not read as above.
+Player DiscoverPlayer(const Image& image);
+
+// The two fades that make an entity see-through as the game's camera comes close, each at the conditional jump that
+// keeps it opaque when nothing is near; first person turns each into a plain jump while the frame is drawn from the
+// eye, which the game's camera behind the player would otherwise fade the player for. The code is every entity's,
+// so nothing near the game's camera fades while first person draws from the eye. Each is found in its class's
+// per-frame update, the one function in the class's table of virtual functions with one short conditional jump to
+// code that takes opacity 1.0 and a test of whether the opacity it settles on is 1.0 (subss, andps, comiss, setbe).
+// The class is found by its name in the game's type info: the name's string, the type data pointing at it, the
+// ClassInfo registered with that data, and the table whose slot 0 is the stub returning the ClassInfo. Read off Dead
+// Space 1.0:
+//   chimera: ClientChimeraOpacityComponent's update (vtable slot 39, +FF8000), jb at +FF8056 taken while its camera
+//     distance is below 0 (no hit), to opacity 1.0;
+//   decorator: EntityOpacityCameraChimeraDecorator's update (vtable slot 9, +B4D220), je at +B4D290 taken when its
+//     sweep from the camera hits nothing of its entity, to opacity 1.0.
+struct Fades {
+    std::uint32_t chimera = 0;
+    std::uint32_t decorator = 0;
+};
+
+// Throws, saying which one, when either update does not read as above.
+Fades DiscoverFades(const Image& image);
+
+// Where every light the renderer draws is handed its world transform. The renderer keeps its lights behind a light
+// manager, an object the pointer global `manager` holds, and a light's transform reaches it through one function of
+// the manager's table of virtual functions, at byte `slot`: (manager, light handle, transform), the transform four
+// rows of four floats, the fourth row the light's place. A light entity's transform setter is a two-instruction stub,
+// add rcx, <its handle's offset>; jmp to a thunk that loads the manager and jumps through that slot:
+//   mov r9, rcx; mov r8, rdx; mov rcx, [rip + manager]; mov edx, [r9]; mov rax, [rcx]; jmp [rax + slot]
+// It is found in PbrSpotLightEntity's table, where it is the one slot of that shape (slot 26, +2D970A0, in Dead
+// Space 1.0, shared by every LocalLightEntity class). The thunk (+299C830) is the only code that calls that slot,
+// and the ECS lights call it too, each with a transform built from the light's turn, scale and place (+1592A80).
+// The manager's own function there (+2AC91E0 in the table at +4634B78) splits the handle into a kind, the top three
+// bits, and an index, and hands the transform on to the light of that kind and index.
+struct LightSetter {
+    std::uint32_t manager = 0;
+    std::uint32_t slot = 0;
+};
+
+// Throws, saying which step failed, when the code does not read as above.
+LightSetter DiscoverLightSetter(const Image& image);
+
+// Whether the function at `rva` opens by splitting a light handle as the light manager's transform setter does:
+// within its first instructions, shr eax, n and and edx, 2^n - 1: the handle's top 32 - n bits are its kind and the rest
+// its index. A function in the manager's slot that does not is not hooked: a renderer with no lights fills its table
+// with an empty return shared by thousands of slots.
+bool SplitsLightHandle(const Image& image, std::uint32_t rva);
+
+std::string Hex(std::uint64_t v);
+
+}  // namespace uht::frostbite::found

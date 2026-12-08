@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Unity-free half of the host (profiles, member paths, pose shaping) compiled from
+       source, as cameraunlock-core's Unity tests do: the host itself is built against the
+       Unity stubs, which cannot run. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\cameraunlock-core\csharp\src\CameraUnlock.Core\CameraUnlock.Core.csproj" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Profiles\*.cs" Link="UnderTest\%(Filename).cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Pose\PoseShaper.cs" Link="UnderTest\PoseShaper.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Pose\FovOverride.cs" Link="UnderTest\FovOverride.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Pose\LeanStandoff.cs" Link="UnderTest\LeanStandoff.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Settings.cs" Link="UnderTest\Settings.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Log.cs" Link="UnderTest\Log.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Hotkeys.cs" Link="UnderTest\Hotkeys.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\EditWatch.cs" Link="UnderTest\EditWatch.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Modules\AdsRigSplit.cs" Link="UnderTest\AdsRigSplit.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Modules\GooseControls.cs" Link="UnderTest\GooseControls.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Modules\SplitLayout.cs" Link="UnderTest\SplitLayout.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\ScreenOffset.cs" Link="UnderTest\ScreenOffset.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WeaponView.cs" Link="UnderTest\WeaponView.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Riding.cs" Link="UnderTest\Riding.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\ElementOffset.cs" Link="UnderTest\ElementOffset.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\PlacementLog.cs" Link="UnderTest\PlacementLog.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\HeldViews.cs" Link="UnderTest\HeldViews.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WorldCanvas.cs" Link="UnderTest\WorldCanvas.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\FirstPersonTurn.cs" Link="UnderTest\FirstPersonTurn.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\CallbackOrder.cs" Link="UnderTest\CallbackOrder.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\DrawnFieldOfView.cs" Link="UnderTest\DrawnFieldOfView.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WholeScreen.cs" Link="UnderTest\WholeScreen.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\GateValue.cs" Link="UnderTest\GateValue.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\AimHold.cs" Link="UnderTest\AimHold.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity.Legacy\Seams\Unity4.cs" Link="UnderTest\Unity4.cs" />
+  </ItemGroup>
+
+  <!-- The pre-release games' tests are in headstart-prerelease, beside the main checkout, found as
+       ShippedProfileDirs.cs finds it, or in the checkout HEADSTART_PRERELEASE names; that file fails
+       the run when the repository is missing outside CI and HEADSTART_NO_PRERELEASE. -->
+  <Target Name="AddPrereleaseTests" BeforeTargets="BeforeCompile">
+    <Exec Command="git rev-parse --path-format=absolute --git-common-dir" WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMSBuild="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="UhtGitCommon" />
+    </Exec>
+    <PropertyGroup>
+      <UhtPrereleaseTests>$([System.IO.Path]::GetFullPath('$(UhtGitCommon)\..\..\headstart-prerelease'))</UhtPrereleaseTests>
+      <UhtPrereleaseTests Condition="'$(HEADSTART_PRERELEASE)' != ''">$(HEADSTART_PRERELEASE)</UhtPrereleaseTests>
+    </PropertyGroup>
+    <ItemGroup Condition="Exists('$(UhtPrereleaseTests)\.git') Or '$(HEADSTART_PRERELEASE)' != ''">
+      <Compile Include="$(UhtPrereleaseTests)\managed\UniversalHeadTracking.Unity.Tests\*.cs" />
+    </ItemGroup>
+  </Target>
+</Project>

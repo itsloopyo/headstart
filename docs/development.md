@@ -1,0 +1,372 @@
+# Development
+
+Headstart is a [Tauri 2](https://tauri.app) app: Rust underneath, with a React window. It works out
+which engine a game uses, loads the backend for that engine into the game, and passes your head
+tracking to it.
+
+One backend covers every game on its engine. Whatever is different about a particular game goes in a
+small TOML file, its **profile**.
+
+- [Building](#building)
+- [Command line](#command-line)
+- [Backends](#backends)
+- [Profiles](#profiles)
+- [Where everything is](#where-everything-is)
+
+## Building
+
+This is for Windows. [Linux is below](#on-linux).
+
+You need pnpm 10.17.0, Rust, MSVC with CMake, and the .NET SDK. [Pixi](https://pixi.sh) brings Node,
+the GitHub CLI and the JDK.
+
+```sh
+git submodule update --init       # cameraunlock-core (the shared tracking pipeline and config) and headshot-runtime
+pixi run test                     # every backend's tests, the Rust workspace and the web tests
+pixi run dev                      # the window with hot reload
+pixi run build                    # the release build, target/release/headstart.exe, without the tests
+pixi run build debug              # a debug build, target/debug/headstart.exe, which lists pre-release games
+pixi run package                  # the tests, then the release installer, under target/release/bundle/nsis
+pixi run reset                    # for trying a first start: moves your Headstart settings into a dated folder (packages and logs stay)
+```
+
+**The first build takes an hour or more.** The webcam tracker needs ONNX Runtime 1.32.0, and Headstart
+builds it from source so that players don't need the Visual C++ runtime. That needs git, CMake and
+Visual Studio 2022's C++ build tools. It happens once per PC: the finished DLL is kept in
+`%LOCALAPPDATA%/headshot`, and every checkout copies it from there into `vendor/onnxruntime/win32-x64`.
+
+### Building backends
+
+Always build them through Pixi. A plain `cmake --build` doesn't have MSVC's paths.
+
+```sh
+pixi run backend saber        # build and test one backend
+pixi run backend-x86 source   # the same for a 32-bit one
+pixi run native-cache-stats   # how much ccache is saving you
+```
+
+There's one CMake tree per architecture, `native/build/x64` and `native/build/x86`, so the shared code
+only compiles once in each.
+
+Never ship anything from the `-build-dev` tasks. They let the test rig send input to the game.
+
+### The headshot-runtime submodule
+
+Headstart builds against the headshot-runtime commit this repo pins. `pixi run build` checks that commit
+out first. `dev`, `test` and `package` use whatever is there. Only a commit moves the pin.
+
+- **Moving to the latest release:** `pixi run bump-headshot-runtime`. It runs the tests and commits the
+  new pin. It needs a clean tree, and refuses if the release doesn't include the commit you're on.
+- **Trying something unreleased:** check the commit out in the submodule and run
+  `git add headshot-runtime`. It's fine to land that on main while you're working on it.
+- **Releasing Headstart:** `pixi run release` refuses unless the pin is a published headshot-runtime
+  release. `pixi run headshot-runtime-released` checks.
+
+If the submodule has uncommitted changes, they get built, and the build tells you. If it's on a commit
+that isn't staged or on any branch or tag, the build stops.
+
+### Testing the webcam tracker
+
+`crates/headstart-webcam/tests/replay.rs` plays a recording (`.hcr`) through the tracker and writes a
+CSV, so you can compare it with headcam-android's run of the same recording. The top of the file lists
+the variables it reads.
+
+`depth_bench.rs`, beside it, measures how good the position is, mostly depth, and compares it with an
+earlier run.
+
+### On Linux
+
+Headstart runs on Linux for games that use Proton or Wine. The app, the window and `headstart-cli` are
+Linux programs. The backends are still Windows DLLs, cross-compiled.
+
+You need Rust (from rustup) and the libraries Tauri uses. Pixi brings the rest. `pixi run linux-check`
+tells you what's missing and how to install it, and every Linux build runs it first. On Debian, Ubuntu
+and Mint the libraries are:
+
+```
+libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libgtk-3-dev libssl-dev libxcb1-dev libdbus-1-dev
+```
+
+The backends also need Microsoft's C runtime and Windows SDK. [xwin](https://github.com/Jake-Shadle/xwin)
+downloads them once, which accepts Microsoft's licence for them.
+
+```sh
+pixi run fetch-xwin      # into ~/.local/share/xwin, or where XWIN says
+rustup target add x86_64-pc-windows-msvc
+pixi run dev             # the backends, both headstart-clis, then the window
+pixi run dev release     # the same with the release build
+pixi run package         # the tests, then target/release/bundle/deb and tar
+```
+
+The tasks have the same names as on Windows. The Linux versions are under `[target.linux-64.tasks]` in
+`pixi.toml`, and `src-tauri/tauri.linux.conf.json` changes what gets bundled.
+
+L.A. Noire's backend (bondi) is left out of the Linux packages. Its shaders need `fxc` from the Windows
+SDK, which xwin doesn't download. To build it, put an `fxc` on your PATH or pass `-DBONDI_FXC=`.
+
+How it works there:
+
+- **Finding games.** Headstart looks for processes running under Wine's loader, and reads their modules
+  from `/proc/<pid>/maps` (`process/linux.rs` in `crates/headstart-core/src`). It finds windows through
+  X11, or XWayland if you're on Wayland. Steam is the only store it can start games from
+  (`stores/linux.rs`).
+- **Loading a backend.** It runs the Windows `headstart-cli.exe wine-load` inside the game's own Wine
+  session, and that loads the DLL into the game (`inject_linux.rs`, `wine_load.rs`). If the game's
+  wineserver has gone, it refuses, and doesn't start a new one.
+- **Linux Java games.** Project Zomboid's own Linux version works without Wine. Headstart attaches the
+  package's agent through the JVM (`inject_java.rs`). The game still goes by its Windows exe name
+  (`process/linux/native.rs`).
+- **Files.** Settings are in `~/.config/com.cameraunlock.desktop` and logs in
+  `~/.local/share/com.cameraunlock.desktop`. Backends running under Wine use the same folders, and name
+  their files by Unix process id (`native/common/src/wine_host.cpp`). A data-dir file can name a Unix
+  folder.
+- **Input.** The recenter key and mouse look use X11 (`input_linux.rs`). Notifications use
+  `notify-send`, the online warning uses zenity or kdialog, and Start with Windows writes an XDG
+  autostart entry.
+- **Webcam.** headshot-runtime opens it and reads the frames (its `headshot-v4l2` crate). `camera_linux.rs`
+  sets the exposure and focus, and puts them back afterwards. The rest of the tracker is the same as on Windows.
+- **Packages.** There's a `.deb`, and a `.tar.gz` of the same files that runs from anywhere. Both
+  [update themselves](updates.md#on-linux).
+  `scripts/linux-tarball.sh` explains why there's no AppImage.
+
+Not there yet: centring a game's window, and starting games from stores other than
+Steam.
+
+### Licence files
+
+The installer puts `LICENSE`, `THIRD-PARTY-NOTICES.md` and `THIRD-PARTY-LICENSES.txt` beside
+`headstart.exe`, along with the Rust standard library's copyright file. `pixi run third-party-licenses`
+writes the last two, from the Rust crates and npm packages Headstart uses.
+
+## Command line
+
+`headstart-cli` does what the window does, for scripts and launchers. Every command takes `--json`.
+
+```sh
+pixi run cli -- list                 # windowed processes and the engine each runs on
+pixi run cli -- scan <pid>           # one process's engine, with the evidence for it
+pixi run cli -- inject <pid>         # load the backend into a running game (--dll, --port)
+pixi run cli -- play <game>          # start a game without its anti-cheat ([game.no_anticheat]) and load the backend
+pixi run cli -- status <pid>         # whether the backend is loaded and what its log says
+pixi run cli -- centre <pid>         # centre a windowed game's window on its monitor, as Headstart does
+pixi run cli -- oldmods <pid>        # whether one of the old per-game head tracking mods is installed
+pixi run cli -- survey               # every game Steam has installed, and what would claim it
+pixi run cli -- track                # print the tracker's pose as it arrives (--port)
+pixi run cli -- catalog update       # fetch the signed package catalog and keep it
+pixi run cli -- package install <id> # download a package the catalog lists (--channel, --mirror)
+pixi run cli -- package rollback <id> # go back to the package's previous version
+pixi run cli -- version
+pixi run cli -- help                 # every command with its options
+```
+
+Some games need an extra flag:
+
+| Game | Flag |
+|---|---|
+| Pre-release games (`inject` and `play`) | `--prerelease` |
+| PunkBuster games (`inject`) | `--accept-warning` |
+| Games that might ban you online (`inject` and `play`) | `--accept-online-warning` |
+| Games with no profile (`inject`) | `--untested` |
+
+If the catalog has a package for a game, `inject` loads the package, not a profile. It fails if the
+package isn't downloaded yet. See [packages.md](packages.md).
+
+`survey` only reads files. It can't see which modules a game loads, or which mod a Source game is
+running.
+
+## Backends
+
+Each backend is a folder inside `backend`, where Headstart is installed. Add a folder to add a backend,
+or delete it to remove one. You don't have to rebuild Headstart.
+
+A backend folder has:
+
+- `manifest.toml` (below)
+- the DLL that gets injected
+- a `profiles` folder, with one TOML file per game
+- anything else the backend needs, like a managed host or Java jars
+
+If any backend is broken, Headstart loads none of them and lists every problem on the Games page.
+Broken means a manifest that's missing or doesn't parse, a missing DLL, or two backends claiming the
+same games.
+
+```toml
+name = "example"            # must be the folder's name
+label = "Example backend"   # shown in Headstart
+about = "what it does"      # optional
+dll = "Example.dll"         # inside this folder; Headstart matches loaded modules by this file name
+dll_x86 = "x86/Example.dll" # optional, for 32-bit games
+needs_profile = true        # optional: the backend refuses a game no profile names
+
+# One [[game]] table per kind of game the backend serves. A game is the backend's when
+# every condition given in one table holds; a list holds when any of its entries does.
+[[game]]
+label = "Example Game"          # shown as the game's engine; optional with a detector
+about = "notes for this game"   # optional, replaces the top-level about
+detector = "unreal-engine"      # one of Headstart's built-in engine detectors
+exe = ["Example*.exe"]          # the executable's file name
+files = ["Data", "../Content/Paks"]  # paths from the exe's folder, '..' first for a parent
+modules = ["example_core.dll"]  # modules loaded in the game
+product = ["*Example*"]         # version info of the exe: product name
+company = ["Example Studio"]    # version info: company name
+description = ["Example*"]      # version info: file description
+```
+
+Upper and lower case don't matter. `*` matches anything, and `?` matches one character. Each `[[game]]`
+needs a detector or at least one list. Without a detector, it needs a label too.
+
+The detectors are `unreal-engine`, `unreal-engine-3`, `unity-mono`, `unity-il2cpp`, `re-engine`,
+`red-engine`, `creation-engine` and `openvr`. They're in `crates/headstart-core/src/engine.rs`.
+
+If two backends claim a running game, Headstart doesn't load either one, and shows which manifests
+clash.
+
+In this repo, a backend's manifest is `native/<name>/manifest.toml` and its profiles are in
+`native/<name>/profiles`. `src-tauri/tauri.conf.json` copies them into `backend/<name>/`.
+
+### Feature lines
+
+Backends log a line for each feature: `feature: <name> on`, or `feature: <name> off: <reason>`
+(`native/common/src/feature_log.h`). That's where a game's page gets its list. The names are `head`,
+`crosshair`, `light-follow`, `lean-collision`, `zoom`, `ads`, `first-person` and `frame-rate`.
+
+### A game's settings and log
+
+They're named after the game's exe, without `.exe`:
+
+- Settings: `%AppData%\com.cameraunlock.desktop\games\<exe name>.ini`
+- Log: `%LocalAppData%\com.cameraunlock.desktop\logs\<exe name>.log`, or `<exe name>.<pid>.log` for a
+  second copy of the game
+
+A setting of `default` uses the value in the game's profile. If the profile has none, it uses
+`%AppData%\CameraUnlock\Defaults.ini`. Headstart's Settings page and the game's page edit these files
+for you.
+
+If you copy a backend DLL somewhere else, put a `UniversalHeadTracking.data-dir` file beside it with a
+folder's path on one line. Its settings and log go there, as `UniversalHeadTracking.<exe name>.ini` and
+`.log`. `headstart-cli inject --dll <copy>` writes that file for you, using the copy's own folder or
+`--data-dir`.
+
+### Pre-release games
+
+Games I'm still working on are in a private repo, `itsloopyo/headstart-prerelease`, cloned beside the
+main checkout. Only debug builds include them.
+
+**If you don't have that repo,** set `HEADSTART_NO_PRERELEASE=1` before you build. Without it, the build
+stops and tells you. `CI` does the same thing. Both only work in a git clone. CMake remembers the
+choice, so a build folder configured with one of them set won't build once neither is.
+
+**If you do,** it's laid out like this one:
+
+- `native/<name>/profiles/` has the profiles.
+- `native/<name>/manifest.prerelease.toml` has the `[[game]]` tables.
+- `native/<name>/tests/<stem>.prerelease.inc` has C++ tests. `native/<name>/tests/<stem>.cpp` here
+  includes them, and runs them with `PrereleaseTests()`.
+- `managed/UniversalHeadTracking.Unity.Tests/` has C# tests, which the Unity test project compiles in.
+
+`scripts/prerelease.mjs` adds the games to the debug build, and `native/common/prerelease.cmake` finds
+them for the backends. Backends that only have pre-release games are in
+`src-tauri/tauri.prerelease.conf.json`.
+
+Every worktree uses the copy beside the main checkout, so don't leave uncommitted edits in it. To try a
+change, make a worktree of headstart-prerelease and set `HEADSTART_PRERELEASE` to its full path.
+
+## Profiles
+
+### How a profile is matched
+
+Headstart looks in the backend's `profiles` folder for one of these:
+
+- a file named after the exe
+- a `[game] exe` or `also_exe` that matches, along with `[game] files` and `[game] product` if they're
+  there
+- a Source game's mod folder
+- a Java program's main class
+
+### Games with no profile
+
+If a backend recognises the engine but there's no profile, the game is untested.
+
+- **Release builds** never load into it. `headstart-cli inject --untested` tries it with the engine's
+  defaults.
+- **Debug builds** offer a button on the game's page: "Try it. If it doesn't work, I'll ask for a
+  profile". They still refuse if Easy Anti-Cheat or BattlEye is there.
+- **Backends with `needs_profile = true`** are never tried without one.
+
+The game's page can also copy the details for a profile request. That includes a `[game]` table to
+start from, with the name, the exe, the product name, some `files` to choose from, and the Steam id if
+it can find it.
+
+### What a profile has to say
+
+The tests fail if a shipped profile leaves any of these out.
+
+**The crosshair.** One of:
+
+- a `[reticle]` section that moves it to where the shot lands
+- `[game] crosshair = "none: <why>"` if the game has none. In Unreal and HPL3 profiles,
+  `[absent] crosshair` works too.
+- `[game] crosshair = "backend: <source file>: <how>"` if the backend's own code moves it
+
+**Culling.** Games skip drawing what's off screen, so things can vanish when you turn your head.
+`[game] culling` says how that's avoided:
+
+- `"backend: <source file>: <how>"` if the backend's code handles it
+- `"proven: <captures>"` if you've compared turning your head with turning the mouse, at yaw +60 and -60
+  and pitch +45
+- `"unproven: <what is known>"`, only for games on a list in the tests. Don't add to that list.
+
+**Sights.** An `[ads]` section that says how to tell the player is aiming, or
+`[absent] ads = "<what the game lacks>"` for a game with no aiming. There's a list in the tests of games
+still waiting for this.
+
+**The held gun.** When you turn your head, the gun and arms should slide across the screen exactly as
+the world does. One of:
+
+- a `[weapon]` or `[weapon_pass]` section that corrects them
+- `[game] weapon = "none: <why>"` if there's no gun or arms in view
+- `[game] weapon = "world: <evidence>"` if the gun is drawn with the world's projection
+- `[game] weapon = "backend: <source file>: <how>"` if the backend's own code corrects it
+
+Games known or suspected to get this wrong are on another list that should only shrink. A pre-release
+game with this unsettled has to say "held gun" in its `[game] prerelease`.
+
+### Other profile keys
+
+**`[game] prerelease = "<what is still wrong>"`** parks a game. Release builds don't list it or turn it
+on. If it's running, its page says it's parked, and why. Debug builds list it, marked Pre-release, and
+it works like any other.
+
+**`[view] keep_game_fov = "<why>"`** keeps the game's own field of view, whatever the player's setting
+is. It's for games where the lens is part of how a shot is framed. The player sees your reason next to
+the setting. Zoom compensation still works. Backends that can't change the field of view refuse this
+key.
+
+**Cutscenes.** If a profile can tell when a cutscene is playing, the game gets a CutsceneTracking
+setting, off by default. It keeps head tracking on in those cutscenes. A cutscene with its own camera
+can still turn it off, and first person waits until the cutscene ends. A conversation doesn't take the
+player out of first person by itself.
+
+**`[widescreen]`** (Unity and RenderWare) gives the game a Widescreen setting, on by default. Changes
+apply from the next frame.
+
+- **Unity:** on hides the game's black bars while the player's camera fills the screen, and off brings
+  them back. A `bars` path should point to a Behaviour the game leaves on, because Headstart turns it
+  back on.
+- **RenderWare:** on widens the view and the culling, keeps the 2D at 4:3 and draws black sides. Off
+  leaves the picture as the game draws it.
+
+## Where everything is
+
+| Folder | What's in it |
+|---|---|
+| `src-tauri/` | The app: tracker ports, injection and settings |
+| `src/` | The React window |
+| `crates/headstart-core/` | Engine detection, manifests, profile matching, injection, the OpenTrack receiver, stores, mouse look and packages |
+| `crates/headstart-cli/` | The command line |
+| `crates/headstart-webcam/` | The webcam tracker's camera, session and sender |
+| `headshot-runtime/` | Submodule: the Headshot tracker and its models |
+| `native/<engine>/` | One backend each: source, tests, manifest and profiles |
+| `native/common/` | Code the backends share |
+| `managed/` | The Unity backend's C# side and its tests |
+| `cameraunlock-core/` | Submodule: the tracking pipeline, config files and hotkeys, shared with my per-game mods |

@@ -1,0 +1,86 @@
+schema = 1
+
+[game]
+name = "Dead Island 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 934700, read 2026-12-03)"
+exe = "DeadIsland-Win64-Shipping.exe"
+steam = 934700
+# No anti-cheat. Steam's launch runs DeadIsland.exe, Epic's EOS bootstrapper
+# (DeadIsland.ini beside it names DeadIsland\Binaries\Win64\DeadIsland-Win64-Shipping.exe),
+# but the game never calls the EOS anti-cheat client: the exe holds no
+# EOS_AntiCheatClient_ name; only EOSSDK-Win64-Shipping.dll, the SDK, does.
+# Started through the bootstrapper, the EasyAntiCheat_EOS service stayed
+# stopped and no EasyAntiCheat module loaded.
+# The exe has no VAC policy line (bVACEnabled and "VAC banned" are stock
+# OnlineSubsystemSteam strings). The Steam store page
+# lists Single-player and Online Co-op, no PvP, and no anti-cheat notice; the
+# front end's modes are the story and Neighborhood Watch, "a new co-op horde
+# experience". Read 2026-11-06, Steam build 25629748.
+anticheat = []
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# A HUD state over play: the pause menu, the player menu, the workbench, the
+# weapon wheel and the rest of DA_HUDStatesGroup_Story's fifteen states are
+# added to HUDStateManagerComponent.EnabledHUDStates on top of
+# BP_HUDStateStoryPlayer_C, which is alone there in play. Seen 2026-11-06:
+# one state in play, two with the pause menu up (StoryPlayer, PauseMenu). The
+# front end's BP_Frontend_PlayerController_C has no story HUD, so it blocks.
+[[gate]]
+kind = "while_above"
+path = "controller.MyHUD.StateMgr.EnabledHUDStates"
+value = 1
+reason = "a menu or HUD state is over play"
+
+# A cutscene the player is in. BP_Base_Player_C's own flag, read off the
+# reflection; unreadable blocks.
+# Marked cutscene: the player's own cutscene flag. A cutscene drawn from a camera
+# of its own is still held by the view_near gate below.
+[[gate]]
+kind = "while_true"
+path = "pawn.IsInActiveCutscene"
+reason = "cutscene"
+cutscene = true
+
+# Death. DamageableComponent declares IsDead beside Kill and Resurrect; read
+# off the reflection, false while the player bleeds out in the prologue.
+[[gate]]
+kind = "while_true"
+path = "pawn.DamageableComponent.IsDead()"
+reason = "player dead"
+
+# A takedown, a downed or death camera, photo mode or any camera that is not
+# the player's: the clean view is more than 60 cm or 25 degrees off the
+# pawn's FirstPersonPlayerCamera (a DIPlayerCameraComponent on the first-person
+# mesh's camera_root socket). Seen 2026-11-06 closing on the spawn camera.
+[[gate]]
+kind = "view_near"
+path = "pawn.FirstPersonPlayerCamera"
+max_cm = 60
+max_deg = 25
+reason = "view is not the player's camera"
+
+# The reticle is a Scaleform movie of its own, SWF_HUD_Reticle in a
+# BP_GFxMoviePlayer_Reticle_C (a HUDGFxMoviePlayer) that BP_HUDObject_Reticle_C
+# holds as ReticleAsset. Its ViewportPositionNormalized is (0.5, 0.5) and its
+# GetViewport reads 556,276 166x166 on a 1280x720 window; writing those
+# fields does not move it, so the viewport itself is moved.
+[reticle]
+movie = "BP_GFxMoviePlayer_Reticle_C"
+
+# Sights up: the ranged weapon's selected AimDownSightsHandler is in any
+# state but AimDownSightsInactive (its ADSState runs through ZoomIn, Zoomed
+# and ZoomOut). Read off the reflection; the prologue has no gun.
+[ads]
+aiming = ["pawn.RangedWeaponModulesComponent.GetSelectedAimDownSightsHandler().ADSState"]
+
+# The body the other players see, and the player's own shadow: CharacterMesh0,
+# whose head bone DICharacter.HeadBone names "head".
+[head]
+mesh = "pawn.Mesh"
+bone = "head"
+
+# The flashlight, a ScopedSpotlightComponent with the TLP_Flashlight_04 light
+# profile, hangs off SpringArmComponentForTorch, a lagged arm on the
+# FirstPersonPlayerCamera. It is off (bVisible false) through the prologue.
+[[follow]]
+component = "pawn.ScopedSpotlightComponent"

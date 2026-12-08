@@ -1,0 +1,98 @@
+schema = 1
+
+[game]
+name = "Trepang2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1164940, read 2026-12-03)"
+exe = "CPPFPS-Win64-Shipping.exe"
+# The Game Pass build. trepang2-headtracking's notes:10; README.md:54
+also_exe = ["CPPFPS-WinGDK-Shipping.exe"]
+steam = 1164940
+gog = 1599916752
+microsoft = "Team17DigitalLimited.Trepang2"
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# Death. Unreadable reads as dead.
+# trepang2-headtracking src/player_rig.cpp:96,149-150; src/game_state.cpp:132-135
+[[gate]]
+kind = "while_true"
+path = "pawn.bIsDead"
+reason = "player dead"
+
+# The authority game mode must be a BaseGameMode_C; any other game mode is not
+# gameplay.
+# src/game_state.cpp:54-57,104-121
+[[gate]]
+kind = "class"
+path = "game_mode"
+require = ["BaseGameMode_C"]
+reason = "game mode is not a BaseGameMode_C"
+
+# Level loading. Unreadable blocks.
+# src/game_state.cpp:63,137-142
+[[gate]]
+kind = "while_true"
+path = "game_mode.IsLoading()"
+reason = "level loading"
+
+# Cutscene. GetIsPlayingCutscene is a Blueprint function, so its answer comes
+# back in the out parameter PlayingCutscene. Unreadable blocks.
+# src/game_state.cpp:58-63,155-159
+# Marked cutscene: the game mode's own cutscene test. A cutscene drawn from a camera
+# of its own is still held by the view_near gate below.
+[[gate]]
+kind = "while_true"
+path = "game_mode.GetIsPlayingCutscene(PlayingCutscene)"
+reason = "cutscene"
+cutscene = true
+
+# Kamera (photo) mode on the controller. A controller without the flag passes.
+# src/game_state.cpp:81-83,160-165
+[[gate]]
+kind = "while_true"
+path = "controller.KameraMode"
+reason = "Kamera camera mode"
+unreadable = "pass_if_missing"
+
+# Cutscene camera: the clean view is more than 60 cm or 25 degrees off the
+# pawn's FirstPersonCameraComponent. A null camera blocks as "no player".
+# src/player_rig.cpp:90,142-143; src/game_state.cpp:25-26,128,167-180
+[[gate]]
+kind = "view_near"
+path = "pawn.FirstPersonCameraComponent"
+max_cm = 60
+max_deg = 25
+reason = "view is not the first-person camera"
+
+# The torch. trepang2-headtracking src/torch_aim.cpp:59-162
+[[follow]]
+component = "pawn.Flashlight"
+
+# trepang2-headtracking src/player_rig.cpp:151-161
+[ads]
+aiming = "pawn.bWantZoom"
+
+# The crosshair and everything else the HUD lays on the aim point, moved onto
+# where the shot lands. The panels, not the crosshair widget alone: CrosshairBox
+# holds the crosshair, the stealth "+" dot and the kill marker (moving only
+# WBCrosshair left the dot at centre); Scanner_CrosshairPanel and
+# Scanner_Overlay are the tactical visor's dot and its target label; then the
+# weapon and grenade pickup prompts, the interaction prompt, the ability rings,
+# the out-of-ammo text, and ScopeFrame, the full-screen picture an optic puts up
+# with the sights raised. Their siblings (stamina, health and ammo, the damage
+# flash) stay pinned to the screen's edges. All sit inside the pawn's
+# PlayerHUD2_C. Iron sights hide the crosshair (Get_CrosshairPanel_Visibility).
+# Shots are projectiles from the FirstPersonCameraComponent; the mod traced
+# 1 km.
+# trepang2-headtracking src/reticle.cpp:48-100,252-345,463-468; src/view_hook.cpp:161;
+# its notes:31-49,366-367
+[reticle]
+widget = ["CanvasPanel", "VerticalBox", "Overlay"]
+name = ["CrosshairBox", "Scanner_CrosshairPanel", "Scanner_Overlay", "WeaponSwapPanel", "UI_Interaction",
+        "GrenadeSwapCanvasPanel", "AbilitiesPanelNew", "NoAmmoPanel", "ScopeFrame"]
+within = "PlayerHUD2_C"
+distance_m = 1000
+
+# The mod keeps the eye 10 cm off a wall (near clip is 3 cm).
+# src/config.h:45; its notes:71
+[collision]
+radius_cm = 10

@@ -1,0 +1,7 @@
+name = "re-engine"
+label = "RE Engine backend"
+dll = "UniversalHeadTracking.RE.dll"
+
+[[game]]
+detector = "re-engine"
+about = "type database and frame stage hooks of its own, runs with or without REFramework, per-game profiles"

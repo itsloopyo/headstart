@@ -1,0 +1,185 @@
+schema = 1
+
+[game]
+name = "Resident Evil 6"
+local_players = "split: the Steam store page lists Shared/Split Screen (app 221040, read 2026-12-03); its split screen co-op draws each player's view from a viewport of its own ([players] below)"
+engine = "mtf"
+exe = "BH6.exe"
+steam = 221040
+# Its online sessions use Steam's VAC: BH6.exe holds "VacKickMember" and
+# "VAC: host executing delayed kick other member" (read 2026-11-05, Steam
+# build). VAC leaves no files beside the game, so the pvp gates hold.
+anticheat = ["vac"]
+online_warning = "Its online sessions use Steam's VAC (BH6.exe's 'VacKickMember', cited above). Headstart stays loaded, and tracks, in online co-op."
+culling = "proven: run re6-1109-132710 (Steam, the prologue's first walk, Leon holding up Helena, drawn at 55 degrees vertical and 85.6 horizontal in a 1280x720 window): Update in native/mtf/src/view.cpp puts the posed eye, target, up and FOV on the first viewport's uCamera around sCamera's update (BH6.exe 0xEFEA60), which stores the viewport's view and projection from the camera's vtable +0x48 and +0x4C and builds its six frustum planes (0xEFD850) from them. In first person, captures at head yaw +60, yaw -60 and pitch +45 (logged as +59.2, -58.4 and +44.4) from a facing of -120.1 degrees match views the mouse turned to -60.2, -180.0 and pitch +45.0 from Leon's eye, object for object: the crate, the lit duct, the corrugated sheet and the lit Colombian Roast shop sign beyond them, about 55 to 100 degrees off the unposed axis (yaw +60); the green dumpster, the bin bags and the lit gap in the left-hand wall, about 60 to 100 degrees off (yaw -60); and two lit window strips about 45 degrees up and 58 to the side, and a rusted frame 32 to 47 degrees up (pitch +45), where the unposed view reaches 42.8 degrees either side and 27.5 up"
+weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# Only the player's camera takes the pose: the first viewport draws from a
+# uCameraCtrl in play, a uEventMotionCamera in the cutscenes and the QTEs, and
+# a uFreeCamera on the game-over screen (seen 2026-11-06).
+[[gate]]
+kind = "class"
+path = "camera"
+require = ["uCameraCtrl"]
+reason = "the camera is not the player's"
+unreadable = "block"
+
+# Versus (online, player against player). The game hands Steam's rich
+# presence the session's mode from sBioStorage, which registers no fields; the
+# backend finds that field from the switch whose case names "Single player"
+# (+0x47C, BH6.exe read 2026-11-06). The modes: 0 to 7 the menus and the
+# prelude, 8 single player, 9 co-op, 10 to 12 Agent Hunt (a player who
+# invades another's campaign as a creature), 13 to 22 The Mercenaries (co-op),
+# 23 to 35 Onslaught, Survivors, Predator and Siege. Agent Hunt and those last
+# four are fought against other players.
+[[gate]]
+kind = "while_equals"
+path = "sBioStorage.switch(Single player)"
+value = 10
+reason = "Agent Hunt: other players are fought"
+pvp = true
+unreadable = "block"
+
+[[gate]]
+kind = "while_equals"
+path = "sBioStorage.switch(Single player)"
+value = 11
+reason = "Agent Hunt: other players are fought"
+pvp = true
+unreadable = "block"
+
+[[gate]]
+kind = "while_equals"
+path = "sBioStorage.switch(Single player)"
+value = 12
+reason = "Agent Hunt: other players are fought"
+pvp = true
+unreadable = "block"
+
+[[gate]]
+kind = "while_above"
+path = "sBioStorage.switch(Single player)"
+value = 22
+reason = "versus: other players are fought"
+pvp = true
+unreadable = "block"
+
+# The pause menu has no gate yet: no HUD unit comes or goes with it and
+# sMain.mPause moves only while loading (BH6.exe, 2026-11-06), and no field
+# the game's systems register was seen to change with it (2026-11-08). The
+# view stays tracked behind it.
+
+# The lean's wall check: RE6's camera keeps itself out of walls with a call
+# of five arguments, two of them filter objects its caller builds, where
+# Resident Evil 5's takes four and the backend makes only that call (lean.h;
+# BH6.exe read 2026-11-08). Off until the backend can make RE6's, so a lean
+# can go through walls.
+[collision]
+enabled = false
+
+# The crosshair is the uIdScope's cIdParts: four ticks 33 px off the centre at
+# a depth that makes a unit a pixel of the 720-high canvas, written by the HUD
+# each frame before the engine builds their matrices. The shot's point is the
+# laser sight's own position, the red dot on the aim (uLaserSight's mPos,
+# 0.07 deg off the aim; read 2026-11-06). Named, as the laser also holds its
+# start on the aim, nearer the eye. With the head turned 25 degrees the
+# crosshair sat on the laser's dot and the shot's spark (2026-11-08).
+# How the parts' canvas is laid over a window that is not 16:9 was never seen
+# (only a 1280x720 window was played), so off 16:9 the crosshair stays where
+# the game puts it, and the log says why.
+# In split screen each uIdScope moves by the view of the player it points to
+# (+0x20C), its 1280x720 laid over that player's panel: the shot goes where
+# the crosshair's (x, y) falls through that player's own projection (BH6.exe
+# 0xCCCCAA to 0xCCCCF6), and the parts are laid out from the same (x, y) times
+# 640 and 360 (0x9EFB57, 0x9EFB81). Read 2026-12-06, not yet seen in the game.
+[reticle]
+parts = "uIdScope"
+shooter = "uLaserSight"
+hit = "mPos"
+
+# Aiming is the weapon held ready: bit 2 of the uPlayer's dword at +0x4E68,
+# which the game's own crosshair test reads (BH6.exe 0xA50C00). Starting an
+# action clears the dword (0xA75530), and the begin function (vtable slot 6)
+# of each ready action below sets that bit; it is the only one they all set
+# there. Lowering the weapon (weapon_ready_end) sets bits 3 and 6 in its begin
+# function, and walking and running bit 3. All of them set bit 28 as they
+# finish, which the '!' class leaves out. The backend finds the bit from these
+# classes' code (native/mtf/src/status_find.h). Read 2026-12-06 in the image
+# of BH6.exe 0x5A543B8A, not yet seen in the game.
+[ads]
+aiming = ["player.status(cPlAction_pl_act_weapon_ready_begin, cPlAction_pl_act_weapon_ready_loop, cPlAction_pl_act_cover_wall_weapon_ready_begin, cPlAction_pl_act_cover_wall_weapon_ready_loop, cPlAction_pl_act_lying_down_weapon_ready_loop, cPlAction_pl_act_bike_weapon_ready_loop, !cPlAction_pl_act_weapon_ready_end)"]
+
+# Viewport i of the camera system is local player i + 1's: BH6.exe 0x4F9030
+# hands it the uCameraCtrl of that local player and shows it, and 0x500560
+# lays the screens out (one full screen, or in split screen two 20:9 panels,
+# the first viewport's at the top and the second's at the bottom). Player
+# two's tracker is heard on the next port once the second viewport draws a
+# player's camera. First person and its key are player one's. Read 2026-12-06,
+# not yet seen in the game.
+[players]
+viewports = 2
+
+# First person from the eye of the player the play camera belongs to. RE6's
+# uCameraBase registers no fields, so there is no mpTarget to read; each
+# player has a uCameraCtrl of their own that holds them at +0x80, which the
+# backend finds by its shape (Leon's, 2026-11-08). Joint numbers 3 and 4 of
+# the body model are the neck and the head, the last two of the chain up from
+# the hips (Leon's 45 joints, read 2026-11-08). The eye 12 cm above and 10 cm
+# ahead of joint 4 sees over the dumpsters of the prologue's alley at a
+# standing height, with no part of Leon in view looking 40 degrees down
+# (2026-11-08). Only the body's joint 4 is hidden: the face is a model of its
+# own (uPl00HeadLeonAsia), not hidden, and was not seen from the eye. The FOV
+# is measured high, as uCamera.mFov is, and is Resident Evil 5's.
+[first_person]
+bone = 4
+follow = "uPlayer"
+eye_offset_m = [0, 0.12, 0.10]
+hide = [4]
+fov = 65
+
+# First person played like a first-person shooter. The play camera is each
+# player's uCameraCtrl, which keeps a uCameraQFPS at +0x1570. The mouse sets
+# that sub-camera's mDirectionAngle (radians, the world yaw atan2(x, z) the
+# camera turns to) and mElevationAngle (in degrees over 90: the player's
+# input code at 0xABBBE0 takes it times 90, adds the mouse, holds that within
+# 90 degrees and multiplies by 1/90) in the frame it moves: 400 counts turned
+# the yaw 95.5 degrees between two 5 ms samples, while the camera the game
+# draws eased there over about 550 ms, and 200 counts down took
+# mElevationAngle to -0.667 and the camera's pitch down to -23.6 degrees, so
+# up is positive (2026-11-09). The game
+# rewrites its camera whole each frame, so a camera put in its place does not
+# drift; the uCameraCtrl's vtable slot 21 (thiscall, two floats) writes
+# mCameraPos and mTargetPos from its eased state, and slot 9 calls it and then
+# copies them for the frame. With the camera put 30 degrees off at the end of
+# the frame, Leon walked along the camera put there, and the laser sight (the
+# aim) followed the game's own camera; with the camera put on right after
+# slot 21 instead, the laser followed the camera put on (rig runs,
+# 2026-11-09). The backend finds that slot as the one uCameraCtrl overrides
+# whose own code stores mCameraPos (native/mtf/src/fps_find.h; slot 21 in
+# the image of BH6.exe 0x5A543B8A, 2026-11-24). Standing, Leon does not turn
+# to the camera by himself, so the body is turned; walking or aiming he does,
+# and a facing written while he stands stays.
+[first_person.controls]
+camera = "uCameraCtrl"
+move_args = 2
+angles = "uCameraQFPS"
+yaw = "mDirectionAngle"
+pitch = "mElevationAngle"
+pitch_deg = 90
+turn_body = true
+
+# The player's neck and head are joint numbers 3 and 4 of the body model, as
+# in [first_person] (each joint's parent is the byte at +0x91, read
+# 2026-11-08). The face is a model of its own (uPl00HeadLeonAsia, a uPlHead)
+# attached to the body through uCoord.mpParent (+0x40; uCoord's
+# createProperty, BH6.exe 0xFA7E64), with joints numbered 2, 3 and 4 of its
+# own and the face's under 4 (seen 2026-11-08), so its 3 and 4 are turned
+# with the body's. The hands are attached the same way but are not uPlHead.
+# Seen 2026-11-09 in the prologue's alley: 49 of the face's joints turned with
+# the body's, the face's joints 3 and 4 held the body's turned matrices
+# exactly at head yaw 45 and 0 (turned once, not twice), and Leon's head
+# lifted with a pitch of 25.
+[head]
+neck = 3
+head = 4
+models = "uPlHead"

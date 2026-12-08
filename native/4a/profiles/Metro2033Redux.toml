@@ -1,0 +1,94 @@
+schema = 1
+
+# Metro 2033 Redux. Nothing here is tied to a build: native/4a/src finds the
+# render camera (discover_render_camera.cpp, DiscoverRenderCamera) and the
+# pause flag, the player, its sights and the level's name
+# (discover_values.cpp: FindPausePusher, FindSavedPlayer, FindAimBit,
+# FindLevelName) in the running game's code. Metro: Last
+# Light Redux ships a metro.exe whose .rdata, .data, .pdata and .reloc
+# sections are the same as this one's (2026 Steam builds; the two differ only
+# in their .text and .bind sections), so the 2033 folder beside it tells the
+# two apart.
+[game]
+name = "Metro 2033 Redux"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 286690, read 2026-12-03)"
+exe = "metro.exe"
+files = ["2033"]
+engine = "4a"
+steam = 286690
+# None found: no anti-cheat files beside metro.exe, and no anti-cheat names
+# (EasyAntiCheat, BattlEye, PunkBuster, "VAC Secured", GameGuard, XIGNCODE)
+# among the strings of its code, read in the running game's memory. Checked
+# 2026-11-08, Steam build
+# 26162904.
+anticheat = []
+# The game's crosshair (g_show_crosshair, on in the owner's user.cfg) is drawn
+# in the middle of the screen whatever the view, so it followed the head (the
+# owner, of Metro Redux, 2026-12-06). The backend finds its ticks from the "ui.ui_crosshair"
+# section the hud manager loads (discover_render_camera.cpp, FindCrosshair) and
+# moves each, as it is drawn, to where the drawn view puts the clean aim
+# (render_camera_view.cpp, ElementDrawDetour; four_a_tests.cpp, CrosshairOnAim,
+# at 16:9, 21:9 and 32:9). It is moved along the clean aim's direction, so a
+# lean puts it off the shot by the lean's parallax on a near target. Not yet
+# seen in the game. The shot follows the
+# clean aim: the backend hands the player's eye the game's own camera
+# (render_camera_view.cpp, EyeDetour), and a hip shot fired at head yaw 25 marked the
+# wall where a shot at yaw 0 had, with no mark at the drawn view's centre
+# (2026-11-08). Before that it landed on the drawn view's centre. The hands and
+# weapon are put back on that aim too (render_camera_view.cpp, PlaceDetour): at head yaw
+# 25 the rifle's red dot sight moved across the screen with the wall it pointed
+# at, where before it stayed put while the room turned (2026-11-08).
+crosshair = "backend: native/4a/src/render_camera_view.cpp: ElementDrawDetour moves each of the crosshair's ticks to where the drawn view puts the clean aim"
+culling = "backend: native/4a/src/render_camera_view.cpp: UpdateDetour puts the tracked position, forward and up on the render camera object for its update, which builds the block's view, view-projection and frustum from them; captures at head yaw +60, yaw -60 and pitch +45 drew the same geometry as the mouse turned there (2026-11-08)"
+weapon = "backend: native/4a/src/render_camera_view.cpp: PlaceDetour puts the hands and weapon on the clean aim through PlaceOnAim, turned by the ratio of the tangents of the HUD's FOV and the drawn view's"
+
+# Nothing in this backend sweeps a lean against the world yet.
+[collision]
+enabled = false
+
+# The main menu is a level of its own with a player in it (Artyom's hands on
+# the desk), so the player alone does not tell it from play. Its level is
+# "2033\000", whose name's CRC32 is 0x32E9CABB: read on the main menu in the
+# running game on 2026-11-08, and 0x5B6BB75E ("2033\l00_intro") in the first
+# level.
+[[gate]]
+kind = "while_equals"
+path = "level"
+value = 0x32E9CABB
+reason = "the main menu"
+
+# No player on the level: the save code refuses with "there's no player on
+# level" when the player's own cast answers none (FindSavedPlayer).
+[[gate]]
+kind = "while_false"
+path = "player"
+reason = "no player on the level"
+
+# The byte the PUSH PAUSE function sets on the engine: read 1 in the pause
+# menu, in the diary (the journal, opened from the pause menu) and during a
+# load, and 0 in play and on the main menu, in the running game on 2026-11-08.
+[[gate]]
+kind = "while_true"
+path = "paused"
+reason = "the game is paused"
+unreadable = "pass"
+
+# Death: the save code calls the player dead when its health, a float, is not
+# above zero. Read as its bits, that is 0 or a negative float's sign bit.
+[[gate]]
+kind = "while_false"
+path = "health"
+reason = "the player is dead"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_above"
+path = "health"
+value = 2147483647
+reason = "the player is dead"
+unreadable = "pass"
+
+# The sights: one bit of the player's state word, set while the right mouse
+# button held the sights up and clear at the hip (FindAimBit).
+[ads]
+aiming = ["aiming"]

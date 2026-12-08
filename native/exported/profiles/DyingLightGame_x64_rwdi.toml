@@ -1,0 +1,151 @@
+schema = 1
+
+# Dying Light 2 Stay Human (Steam build 26404378, patch 30). Chrome Engine
+# keeps its classes in engine_x64_rwdi.dll, which exports them; the game's own
+# gamedll_ph_x64_rwdi.dll exports almost nothing, so everything here is an
+# engine export or found from gamedll's RTTI. Ported from
+# dying-light-2-headtracking (src/hooks/engine_camera_hook.cpp,
+# src/hooks/lean_trace.cpp and its notes) and from this backend's Dying
+# Light profile, and bound with exported_scan against this build.
+[game]
+name = "Dying Light 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 534380, read 2026-12-03)"
+exe = "DyingLightGame_x64_rwdi.exe"
+steam = 534380
+engine = "exported"
+# No EasyAntiCheat or BattlEye files in the install, no anti-cheat name
+# (EasyAntiCheat, BattlEye, PunkBuster, "VAC Secured") among the strings of
+# the exe, engine_x64_rwdi.dll or gamedll_ph_x64_rwdi.dll, and the Steam store
+# page shows no anti-cheat notice; it lists Single-player and Online Co-op.
+# Checked 2026-11-07.
+anticheat = []
+culling = "backend: native/exported/src/view_hook.cpp: ViewHook hands IBaseCamera::FromForwardUpPos the posed forward, up and position, so the camera's own view matrix is built from the drawn view"
+
+# Dying Light 2 binds Ctrl, Shift and Alt (aim, sprint, grapple) and every
+# letter but Y (default.pro); End, PageUp, PageDown and Insert are free.
+[hotkeys]
+toggle = "End, Ctrl+Shift+Y"
+cycle_tracking_mode = "PageUp"
+yaw_mode = "PageDown"
+aim_mode = "Insert"
+
+# IBaseCamera::FromForwardUpPos(forward, up, position) builds every camera's
+# matrix: the export reads the engine camera at +0x38 and jumps on to it. The
+# vector it calls forward is the one the camera looks against
+# (dying-light-2-headtracking's notes, "Reticle aim direction correction":
+# walking forward moved the eye against it).
+[view]
+hook = "IBaseCamera::FromForwardUpPos"
+# Right-handed, Y up, metres, as in Dying Light.
+axes = ["z", "-x", "y"]
+backward = "arg1"
+up = "arg2"
+position = "arg3"
+# Degrees: GetFOV reads the engine camera's FOV in radians and scales it.
+fov = "arg0.IBaseCamera::GetFOV()"
+# The engine camera's projection element 5 is 1/tan of half of it
+# (dying-light-2-headtracking's notes, "Camera and aim structure").
+fov_axis = "vertical"
+# The player's camera only. IGame is a two-word handle on the engine object
+# the global ILevel::IsLoading reads first holds. GetViewCamera returns the
+# view camera, CameraFPPDI, the one the standalone mod moved
+# (src/hooks/engine_camera_hook.cpp SampleFppCamera); GetActiveCamera would
+# fall back to another camera when there is none.
+camera = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::GetViewCamera()"
+
+[[gate]]
+kind = "while_false"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel()"
+reason = "no level"
+
+[[gate]]
+kind = "while_true"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::IsLoading()"
+reason = "loading"
+
+# The main menu runs in a level of its own, menu_level
+# (dying-light-2-headtracking src/hooks/engine_camera_hook.cpp IsOnMainMenu).
+[[gate]]
+kind = "while_true"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::GetLevelName()~menu"
+reason = "the main menu"
+
+# The level's timer stops in the pause menu (src/hooks/engine_camera_hook.cpp
+# IsTimerFrozen).
+[[gate]]
+kind = "while_true"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::IsTimerFrozen()"
+reason = "paused"
+
+# The view camera is the player's first-person camera, CameraFPPDI, in play
+# (dying-light-2-headtracking's notes, "Camera and aim structure"). Any
+# other class (gamedll also has FreeCamera, MapCamera, TPPCameraDI,
+# VehicleCamera and CameraHelperMenuScene3dDI) is a camera the player is not
+# looking through as themselves.
+[[gate]]
+kind = "class"
+path = "arg0"
+require = ["CameraFPPDI"]
+reason = "not the player's first-person camera"
+
+# Co-op: gamedll carries a PvP mode (its strings hold m_IsPvpMode,
+# m_PVPAllowed and PVPModeEnabled), and these cannot tell it from co-op, so a
+# session counts as one where players could be fought. With
+# anticheat = [] they are taken out and head tracking runs in every session.
+[[gate]]
+kind = "while_true"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::ReplIsReplicationEnabled()"
+reason = "multiplayer"
+pvp = true
+
+[[gate]]
+kind = "while_above"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::ReplGetConnectedTargetsCount()"
+value = 0
+reason = "multiplayer"
+pvp = true
+
+# The sights narrow the drawn FOV where the weapon zooms; the standalone mod
+# read the firearm module's IsIronsightAiming, which gamedll does not export.
+[ads]
+aiming = ["view.zoomed"]
+
+# No [[follow]]: Dying Light's route, a LightObject aimed through
+# IControlObject::SetWorldDir, does not reach this game's flashlight. With it
+# in, the flashlight lit and the head turned 20 degrees, the beam stayed on the
+# clean aim and the hook never turned a light (read in the game). gamedll runs
+# the flashlight from its PlayerFlashlightModule, through no setter found yet.
+
+# IGSObject::Raytrace on the view camera: it reads the level through the
+# camera and casts a line, filling a 0x40-byte hit record and moving the end
+# point back to the hit. Type 7 (the physics world and the terrain) and the
+# filter mask 0x100e1e00 several of the game's own queries use, which does not
+# hit the player's own body; mask 0 does (dying-light-2-headtracking
+# src/hooks/lean_trace.cpp, its notes, "Lean collision"). The last argument
+# is an empty span of objects. The near clip is 0.05 m (IBaseCamera::GetClipNear,
+# the same notes, "Lean collision"), under the 15 cm standoff. Leaning forward
+# into a wall stopped the eye 21.7 of 22.3 cm out (read in the game).
+[collision]
+call = "IGSObject::Raytrace"
+args = ["arg0", "7", "scratch", "from", "to", "0", "0", "null", "0", "0", "0x100e1e00", "scratch"]
+
+# The crosshair is a GUI element, the symbol root "crosshair" of the HUD's
+# display list hud_screen_layer_2 (gui/hud_pc/hud_screen_layer_2_pc.gui in
+# data0.pak); its dot and weapon crosshairs are drawn inside it. Its layout's
+# left and top margins move it in its parent's units, which grow right and
+# down, and MapScreenToLocal turns a screen pixel into them: a 5120 x 1440
+# screen mapped onto x -960 to 2880 and y 0 to 1080, the crosshair at
+# (960, 540) with both margins 0 (read in the game). With the head turned 25
+# degrees the element's left margin went to -579 and the dot sat on the wall
+# point it covered with the head straight (read in the game).
+[reticle]
+gui = 'wrap(global(ILevel::IsLoading):ptr).IGame::GetIGuiManager().gui::IManager::GetDisplayList("hud_screen_layer_2").gui::IDisplayList::GetCanva().gui::ICanva::GetObjectFromAbsolutePath("hud_screen_layer_2/crosshair")'
+layout = "gui::IElement::GetLayout"
+set_x = "gui::ILayoutComponent::SetMarginLeft"
+set_y = "gui::ILayoutComponent::SetMarginTop"
+get_x = "gui::ILayoutComponent::GetMarginLeft"
+get_y = "gui::ILayoutComponent::GetMarginTop"
+parent = "gui::IElement::GetParent"
+screen_to_local = "gui::IElement::MapScreenToLocal"
+width = "wrap(global(ILevel::IsLoading):ptr).IGame::GetScreenWidth()"
+height = "wrap(global(ILevel::IsLoading):ptr).IGame::GetScreenHeight()"

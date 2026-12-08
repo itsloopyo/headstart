@@ -1,0 +1,6 @@
+[submodule "cameraunlock-core"]
+	path = cameraunlock-core
+	url = https://github.com/itsloopyo/cameraunlock-core.git
+[submodule "headshot-runtime"]
+	path = headshot-runtime
+	url = https://github.com/itsloopyo/headshot-runtime.git

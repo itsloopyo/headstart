@@ -1,0 +1,113 @@
+schema = 1
+
+[game]
+name = "Kingdom Come: Deliverance"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 379430, read 2026-12-03)"
+exe = "KingdomCome.exe"
+product = "KCD"
+engine = "cryengine"
+steam = 379430
+gog = 1719198803
+# The Game Pass package, from appxmanifest.xml beside its KingdomCome.exe, which
+# other processes cannot open, so Headstart reads the ProductName from
+# the running game's memory.
+microsoft = "DeepSilver.KingdomComeDeliverance"
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/cry/src/cry_hud_cursor.cpp: [hud_cursor] names the HUD's cursor crosses, moved onto the clean aim"
+culling = "backend: native/cry/src/cry_view_hook.cpp: PassInfoDetour hands CreateGeneralPassRenderingInfo a copy of the view camera with the head pose and UpdateFrustum run on it, and CullPrepDetour hands the occlusion cull buffer prep that same copy"
+
+# The game's own pause: IGameFramework::IsGamePaused, the engine value
+# `paused`, found as in KCD2 (cry_framework.cpp FindPaused).
+[[gate]]
+kind = "while_true"
+path = "paused"
+reason = "the game is paused"
+
+# A cutscene: CryAction's view system counts the cut-scene sequences the movie
+# system is playing (IViewSystem::IsPlayingCutScene, cry_framework.cpp FindCutscene),
+# and the pose is held off while it counts any.
+# Marked cutscene: the count is of cut-scene sequences alone, so CutsceneTracking can
+# let it through. Whether a conversation raises it has not been seen.
+[[gate]]
+kind = "while_true"
+path = "cutscene"
+reason = "a cutscene is playing"
+cutscene = true
+
+# Death: the game's own "player is dead" flow node asks the client actor
+# (cry_framework.cpp FindDead), and the pose is held off while it answers yes.
+[[gate]]
+kind = "while_true"
+path = "dead"
+reason = "the player is dead"
+
+# The game's own Tobii eye tracking turns the view as well, so it is off while
+# head tracking is on and back as it was when tracking goes off
+# (kingdom-come-deliverance-headtracking src/native_tracking.cpp).
+[[cvar]]
+name = "tobii_enabled"
+value = 0
+
+[[cvar]]
+name = "tobii_ext_view_on"
+value = 0
+
+[[cvar]]
+name = "tobii_interact_on"
+value = 0
+
+[[cvar]]
+name = "tobii_lock_target_on"
+value = 0
+
+[[cvar]]
+name = "tobii_cleanui_on"
+value = 0
+
+# A field of view of your own is Headstart's GameFov setting, which draws it and
+# keeps the bow's zoom at its ratio.
+
+# The game's crosshair is placed through one HUD helper; the calls that hand it
+# these elements with one of these placement modes place a crosshair, all four
+# of them here (kingdom-come-deliverance-headtracking src/builds/steam_offsets.cpp,
+# measured in game to about a pixel).
+[hud_cursor]
+elements = ["CursorCross", "CombatCursorCross"]
+modes = [1, 2, 3]
+
+# The HUD update inside ISystem::Render reads the view camera, and the game
+# picks what can be used through it, so the head pose goes into a copy of the
+# camera handed to the pass info builder instead. The occlusion prep is handed
+# that copy too, or with the head turned it culls buildings and people on
+# screen against the view the body faces (found in the fleet mod).
+#
+# The pass setup inside RenderWorld copies the pass's camera into the 3D
+# engine's rendering camera and nothing puts it back, so the interaction pick,
+# which runs between frames, judged what can be used around the head-turned
+# view and lost the prompt about 25 degrees off the aim. The game's own camera
+# goes back into it once each Render returns.
+#
+# Discovery finds each of these from ISystem::Render and CCamera::operator=
+# (cry_pass.h). On the Steam build of 2026-04-01 it finds the values that
+# build was pinned with: the builder 0x353CD8, the occlusion prep 0x2D7E34,
+# the rendering camera 0x3018510 (written only by 0x3E36CC, inside
+# RenderWorld's pass setup 0x3E3850) and sizeof(CCamera) 0x260. On the Game
+# Pass build of the same day it finds the builder 0x3733B8 and the occlusion
+# prep 0x2F8014 that build was pinned with (kingdom-come-deliverance-headtracking
+# src/builds/gdk_offsets.cpp), and the rendering camera 0x30A0110, which has
+# the same references as the Steam build's (tests/cry_tests.cpp InstalledBuilds).
+[view]
+pass_info = true
+
+# Where the aim's ray misses, the interaction magnetism picks what lies inside a
+# box round the screen centre, sized by these two console variables. Its test
+# (0x2DFF98 on the Steam build, called only from the magnetism query 0x288A38)
+# places each point through the renderer's ProjectToScreen (CD3D9Renderer
+# vtable +0x2B0, RVA 0x2E0068), which projects through the matrices of the last
+# frame drawn, the head-turned one, so with the head turned the box sat round
+# where the head looked. The point is carried to where it sat in front of the
+# game's own camera. Seen 2026-11-03: the stool's Sit prompt dropped at head
+# yaw +40 and pitch +30 without this and held at every pose tried with it.
+[magnetism]
+width = "wh_player_InteractorMagnetismWidth"
+height = "wh_player_InteractorMagnetismHeight"

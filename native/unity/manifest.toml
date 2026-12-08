@@ -1,0 +1,8 @@
+name = "unity"
+label = "Unity backend"
+about = "managed host in the game's Mono runtime, camera posed while it renders, per-game profiles"
+dll = "UniversalHeadTracking.Unity.dll"
+dll_x86 = "UniversalHeadTracking.Unity.x86.dll"
+
+[[game]]
+detector = "unity-mono"

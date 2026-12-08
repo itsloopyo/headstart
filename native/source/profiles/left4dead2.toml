@@ -1,0 +1,106 @@
+schema = 1
+
+[game]
+name = "Left 4 Dead 2"
+local_players = "split: the engine's split screen (CSplitScreen), which client.dll is built for two players of (NextValidSplitScreenSlot loops to 2, read 2026-11-05); the Steam store page lists none (app 550, read 2026-12-03)"
+engine = "source"
+mod = "left4dead2"
+steam = 550
+# Its servers are VAC secured: engine.dll holds "VAC secure mode is activated."
+# and "VAC secure mode disabled." (read 2026-11-04, Steam build 23990068). VAC
+# leaves no files beside the game, so the pvp gate below holds.
+anticheat = ["vac"]
+online_warning = "Its servers are VAC secured (engine.dll's 'VAC secure mode is activated.', cited above). The pvp gates hold the view, but Headstart stays loaded in the game on every server, co-op included."
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/source/src/reticle.cpp: CHudCrosshair is detoured in client.dll in every Source game, so the crosshair is drawn where the clean aim hits"
+culling = "backend: native/source/src/view_hook.cpp: Detour3 and Detour4 write the pose into the CViewSetup handed to CViewRender::RenderView before calling it, and RenderView builds the frustum, PVS and areaportal visibility from that view"
+weapon = "backend: native/source/src/view_hook.cpp: TurnWeaponPass turns the pass drawn at the view model's FOV by WeaponPassAngles (view_setup.cpp), the ratio of the tangents of the world's and the view model's FOVs, so the gun stays on the clean aim; where CalcViewModelView is found, CalcDetour carries the view model onto the drawn view the same way"
+
+# Split screen (ss_map, ss_connect, two players, split side by side on a wide
+# screen): the backend follows the engine's own split-screen manager, so each
+# local player's half takes its own tracker (player one on UdpPort, player two
+# on UdpPort + 1) with its own pose, lean, crosshair on its own shot and
+# flashlight, and every gate below is read off that player's own entity. Two
+# is the game's limit: server.dll's GetMaxSplitscreenPlayers returns a
+# constant 2 and client.dll is built for two slots (its slot loop stops at 2
+# and its per-player state is sized for two), so a third or fourth player
+# would need the game's own code and structures changed, which the backend
+# never does. It reads the split screen and changes nothing in it, the same
+# as for one player, so VAC sees nothing new.
+
+# The game ducks on Ctrl and walks on Shift, and binds Y (chat), U (team
+# chat), H (message of the day) and T (spray) (cfg/config_default.cfg), so
+# the chords are Shift+Alt on the first free letters. The aim mode takes N,
+# which that file leaves unbound as it does Insert (the game's stock
+# cfg/config_default.cfg; not yet checked against an installed game).
+[hotkeys]
+toggle = "End, Shift+Alt+J"
+cycle_tracking_mode = "PageUp, Shift+Alt+K"
+yaw_mode = "PageDown, Shift+Alt+B"
+aim_mode = "Insert, Shift+Alt+N"
+
+# Versus, scavenge and the mutations built on them let people play the
+# infected, so another player can be fought; campaign, realism, survival and
+# the co-op mutations are survivors against the AI director only. The client's
+# own CTerrorGameRules::HasPlayerControlledZombies reads that off the mode
+# mp_gamemode names ("playercontrolledzombies" "1" in its mode file, as
+# modes/l4d1vs.txt has and modes/l4d1coop.txt has not), and is re-read every
+# frame, so a lobby that changes mode is followed. Other people in a co-op game
+# are on the player's side and do not gate.
+[[gate]]
+kind = "while_true"
+path = "rules.player_controlled_zombies"
+reason = "the game mode lets people play the infected, so other players can be fought"
+pvp = true
+
+# The mode lookup above is the client's, so a server mode the client has no
+# mode file for reads as no infected. A local player on the infected team (3)
+# is in such a fight whatever the mode is called.
+[[gate]]
+kind = "while_equals"
+path = "local.m_iTeamNum"
+value = 3
+reason = "playing the infected, so other players can be fought"
+pvp = true
+
+# Dead, the view goes to the death camera and then to a survivor still alive.
+[[gate]]
+kind = "while_above"
+path = "local.m_lifeState"
+value = 0
+reason = "dead"
+
+[[gate]]
+kind = "while_true"
+path = "local.m_iObserverMode"
+reason = "watching another player"
+
+# The intro fly-in at a campaign's start and the rescue at its end are drawn
+# from a point_viewcontrol the player's view entity is set to.
+# Marked cutscene: the intro and the rescue are the scenes it was found in.
+[[gate]]
+kind = "while_true"
+path = "local.m_hViewEntity"
+reason = "a scripted camera (the intro or the rescue)"
+cutscene = true
+
+# The sniper rifles' scopes (middle mouse, +zoom) narrow the view in steps.
+# Source narrows a view for a zoom through CBasePlayer::SetFOV, which sets
+# m_iFOV, 0 at the player's own FOV (Source SDK 2013 player.cpp). Seen in a
+# 1280x360 rig run (2026-11-26): the military sniper's scope read as sights
+# up while the view narrowed from 138.9 to 71.3, and down as it went back.
+[ads]
+aiming = ["local.m_iFOV"]
+
+# No [zoom] base: the client draws at cl_fov widened to the view's rect, not
+# at m_iDefaultFOV, and cl_fov is a ConVar, which a profile path does not
+# read. Both are 90 for one player: a 960x540 rig run (2026-11-04) drew 106.3,
+# 90 widened by (960/540)/(4/3), and a 1280x360 one (2026-11-26) drew 138.9,
+# 90 widened by 32:9. Split screen sets cl_fov from
+# splitscreen_config.txt in pak01 (80 on a 4:3 screen, 75 split top and
+# bottom, 110 split side by side; the console says "debugfov: Changing cl_fov
+# from 90.000000 to 110.000000"), so in a side-by-side rig run (2026-11-26)
+# each 480x540 half was drawn at 87.2 at the hip, 110 widened, while
+# m_iDefaultFOV still read 90 and widened to 67.4. Zoom compensation and
+# GameFov measure against the FOV each view is drawn at longest, counted again
+# when the view's rect changes.

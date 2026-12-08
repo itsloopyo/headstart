@@ -1,0 +1,41 @@
+schema = 1
+
+[game]
+name = "System Shock"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 482400, read 2026-12-03)"
+exe = "SystemReShock-Win64-Shipping.exe"
+steam = 482400
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# Dead: the first of bIsDead, bDead, IsDead on the pawn. A pawn with none of
+# them reads as alive; one that does not read blocks.
+# system-shock-headtracking src/player_rig.cpp:138-145,197-200; src/game_state.cpp:87-90
+[[gate]]
+kind = "while_true"
+path = "pawn.{bIsDead|bDead|IsDead}"
+reason = "player dead"
+unreadable = "pass_if_missing"
+
+# Not first person: the clean view is more than 60 cm or 25 degrees off the
+# camera held by the pawn's first object property that holds a CameraComponent.
+# src/player_rig.cpp:99-117; src/game_state.cpp:25-26,104-118
+[[gate]]
+kind = "view_near"
+path = "pawn.[CameraComponent]"
+max_cm = 60
+max_deg = 25
+reason = "view is not the first-person camera"
+
+# The crosshair cursor and the mouse-over details panel both sit on the aim
+# point. Torn-down crosshair instances linger in the object table, so every
+# live one is moved. The aim is traced 1 km out.
+# system-shock-headtracking src/reticle.cpp:30-68; src/view_hook.cpp:148,516-528
+# The prologue (01_HackerApartment, where a new game starts) has no
+# WIDGET_PlayerHUD_C: its HUD is WIDGET_SimpleHUD_C, whose crosshair is a 4 px
+# Image named IMG_CursorDot anchored at the centre. Every widget the other two
+# classes put on screen is named WIDGET_* in its HUD's tree (WIDGET_CrosshairCursor,
+# WIDGET_MouseOverToolTip), so the names keep the other Images out.
+[reticle]
+widget = ["WIDGET_CrosshairCursor_C", "WIDGET_MouseOverDetails_C", "Image"]
+name = ["WIDGET_*", "IMG_CursorDot"]
+distance_m = 1000

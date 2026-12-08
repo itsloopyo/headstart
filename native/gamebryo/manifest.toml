@@ -1,0 +1,10 @@
+name = "gamebryo"
+label = "Gamebryo backend"
+about = "Fallout 3 and Fallout: New Vegas: camera, menus and settings found by console commands and RTTI, head pose at the culling plane build (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Gamebryo.x86.dll"
+# It refuses a game no profile names, so Headstart offers it nothing else.
+needs_profile = true
+
+[[game]]
+detector = "creation-engine"
+exe = ["FalloutNV.exe", "Fallout3.exe"]

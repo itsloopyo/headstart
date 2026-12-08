@@ -1,0 +1,9 @@
+name = "lionhead"
+label = "Lionhead backend"
+about = "Lionhead's engine for Black & White: the head pose on the matrix the world is drawn through, the camera the game thinks with left clean (32-bit only)"
+dll_x86 = "UniversalHeadTracking.Lionhead.x86.dll"
+
+[[game]]
+label = "Black & White"
+exe = ["runblack.exe"]
+files = ["LHMultiplayerR.dll"]

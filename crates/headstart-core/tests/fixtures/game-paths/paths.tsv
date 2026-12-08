@@ -1,0 +1,16 @@
+# Where a game's settings and log go, read by headstart-core (prefs::game::path, backend::log_path)
+# and native/common (paths.cpp) alike.
+#
+# Columns, tab separated:
+#   exe       the game's exe file name
+#   settings  its settings file, under %APPDATA% when no data-dir file is beside the backend DLL
+#   log       its log, under %LOCALAPPDATA% when no data-dir file is beside the backend DLL
+#   dir-settings, dir-log  the same two files' names in the folder a data-dir file names
+#
+# The first part of settings and log is the bundle id, which src-tauri/tauri.conf.json's
+# identifier must match.
+exe	settings	log	dir-settings	dir-log
+javaw.exe	com.cameraunlock.desktop\games\javaw.ini	com.cameraunlock.desktop\logs\javaw.log	UniversalHeadTracking.javaw.ini	UniversalHeadTracking.javaw.log
+Red Eclipse.exe	com.cameraunlock.desktop\games\Red Eclipse.ini	com.cameraunlock.desktop\logs\Red Eclipse.log	UniversalHeadTracking.Red Eclipse.ini	UniversalHeadTracking.Red Eclipse.log
+CPPFPS-Win64-Shipping.exe	com.cameraunlock.desktop\games\CPPFPS-Win64-Shipping.ini	com.cameraunlock.desktop\logs\CPPFPS-Win64-Shipping.log	UniversalHeadTracking.CPPFPS-Win64-Shipping.ini	UniversalHeadTracking.CPPFPS-Win64-Shipping.log
+Game.v1.2.exe	com.cameraunlock.desktop\games\Game.v1.2.ini	com.cameraunlock.desktop\logs\Game.v1.2.log	UniversalHeadTracking.Game.v1.2.ini	UniversalHeadTracking.Game.v1.2.log

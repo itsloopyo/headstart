@@ -1,0 +1,8 @@
+name = "nms"
+label = "No Man's Sky backend"
+about = "Hello Games' engine: the head pose on the rows the frame is drawn from, the camera gameplay reads left clean, the crosshair on the aim (64-bit only)"
+dll = "UniversalHeadTracking.NMS.dll"
+
+[[game]]
+label = "No Man's Sky"
+exe = ["NMS.exe"]

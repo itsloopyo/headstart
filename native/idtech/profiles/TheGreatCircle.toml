@@ -1,0 +1,77 @@
+schema = 1
+
+[game]
+name = "Indiana Jones and the Great Circle"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 2677660, read 2026-12-03)"
+engine = "idtech"
+exe = "TheGreatCircle.exe"
+# The Game Pass package; its launcher starts TheGreatCircle.exe.
+microsoft = "BethesdaSoftworks.ProjectRelic"
+# Steam app 2677660 is Indiana Jones and the Great Circle (store.steampowered.com/api/appdetails
+# names it); the box art comes from it.
+steam = 2677660
+# Render (TheGreatCircle.exe 0xcaf760, from indiana-jones-and-the-great-
+# circle-headtracking) copies the view at the start of its first
+# argument to +0x18FC0 as its first call (0xcaf7bf) and builds the projection
+# and view matrices (+0x18850) from that copy; the pose goes into the view
+# before the call and stays. Render builds no frustum itself, and what its
+# callers (0xc31030, 0xc31320) cull with after it was not traced. The fleet
+# mod posed the same view: in gameplay, yaw +20 left nothing culled at the
+# newly shown edge and pitch +20 showed the ceiling whole (that repo's notes,
+# axes table), short of the yaw 60 and pitch 45 a proof needs.
+culling = "unproven: Pre writes the pose into the view handed to idRenderWorldLocal::Render and leaves it there, and Render copies that view first and builds its projection and view matrices from the copy; the frustum and occlusion its callers cull with after Render were never traced to those matrices"
+
+# The game measures in metres (g_gravity 9.82, pm_stepsize 0.3048).
+[view]
+units_per_metre = 1.0
+
+# The crosshair is a sprite element of the game's logic UI, held by the
+# crosshair controller as spriteParent, with the dot, the spread and the whip
+# marks laid out inside it (the type tables' idLogicUISystemController_
+# CrosshairRelic). Drawn at the centre of the canvas, it stayed on the centre
+# of the screen under a head turn (owner, 2026-11-08). It is drawn moved from
+# there to where the clean aim lands, through the game's own sprite position
+# setter. The controller is caught in its update, the one virtual that
+# writes crosshairUpdateIndex (TheGreatCircle.exe 0x1c621f0 in the Game Pass
+# build, found by that write; the element's draw and the setter are found
+# from the element's vtable, idtech_discovery.h LogicUiShape). The per-game
+# mod moved the same element the same way and saw it stay on the statue it
+# was aimed at under yaw, pitch and both at once
+# (indiana-jones-and-the-great-circle-headtracking's notes,
+# "2026-09-16 HUD correction").
+[reticle]
+element = "idLogicUISystemController_CrosshairRelic.spriteParent"
+element_update = "crosshairUpdateIndex"
+
+# World-pinned markers (the round interaction marker the per-game mod saw in
+# the chapel) are idLogicUIInworldMarkerElement. That mod found their
+# projection is handed the game's clean view, and fixed it by handing it a
+# copy turned by the head pose, after which the ring tracked the world
+# geometry (the same NOTES section). The same is done here.
+[markers]
+element = "idLogicUIInworldMarkerElement"
+
+# Loading and everything that stops game time: the engine's frame parameters
+# (gameFrameParms_t in the type tables), which the backend finds inside the
+# static idCommonLocal (idtech_discovery.h FrameParms). Ported from
+# indiana-jones-and-the-great-circle-headtracking, which held the head still
+# while isLoading reads 1 and while advanceTime reads 0, which that mod names
+# as the pause menu, an inventory screen and an alt-tab alike
+# (src/game_state.cpp:38-52, src/game_state.h:9-14). That mod's earlier search for the block was
+# checked against loading screens and the pause menu
+# (src/builds/gdk_offsets.cpp:45-52); the read of the block it then pinned was
+# seen in gameplay only (its .lab/NOTES.md, "gameFrameParms_t is a static").
+# The main menu runs its own scene with time advancing, so it is not held;
+# the mod left it open on purpose (src/game_state.h:27-41). Not yet seen in
+# Headstart.
+[[gate]]
+kind = "while_true"
+path = "<gameFrameParms_t>.isLoading"
+reason = "a level is loading"
+unreadable = "pass"
+
+[[gate]]
+kind = "while_false"
+path = "<gameFrameParms_t>.advanceTime"
+reason = "game time is stopped: the pause menu, an inventory screen or an alt-tab"
+unreadable = "pass"

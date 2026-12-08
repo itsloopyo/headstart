@@ -1,0 +1,91 @@
+schema = 1
+
+[game]
+name = "Red Dead Redemption 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1174180, read 2026-12-03)"
+exe = "RDR2.exe"
+engine = "rage"
+steam = 1174180
+culling = "backend: native/rage/src/view_hook.cpp: Detour on the game viewport's camera setter hands it the head-posed current and previous matrices before the camera update copies that render viewport, frustum planes at +0x450, to the render slots"
+
+# Hashes from alloc8or's rdr3-nativedb-data. The backend looks each one up in
+# the running game's native table and stops if one is not there.
+[natives]
+NETWORK_IS_GAME_IN_PROGRESS = "0x10FAB35428CCC9D7"
+NETWORK_IS_SESSION_STARTED = "0x9DE624D2FC4B603F"
+IS_PAUSE_MENU_ACTIVE = "0x535384D6067BA42E"
+IS_SCREEN_FADED_OUT = "0xF5472C80DF2FF847"
+IS_LOADING_SCREEN_VISIBLE = "0xB54ADBE65D528FCB"
+IS_GAMEPLAY_CAM_RENDERING = "0x8660EA714834E412"
+IS_AIM_CAM_ACTIVE = "0x698F456FB909E077"
+_FORCE_FIRST_PERSON_CAM_THIS_FRAME = "0x90DA5BA5C2635416"
+WAIT = "0x4EDE34FBADD967A6"
+TASK_LOOK_AT_COORD = "0x6FA46612594F7973"
+TASK_CLEAR_LOOK_AT = "0x0F804F1DB19B9689"
+PLAYER_PED_ID = "0x096275889B8E0EE0"
+START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE = "0x377906D8A31E5586"
+GET_SHAPE_TEST_RESULT = "0xEDE8AC7C5108FB1D"
+
+# Red Dead Online. The backend never runs in it.
+[online]
+while_true = ["NETWORK_IS_GAME_IN_PROGRESS", "NETWORK_IS_SESSION_STARTED"]
+
+[[gate]]
+kind = "while_true"
+path = "IS_PAUSE_MENU_ACTIVE"
+reason = "the pause menu is up"
+
+[[gate]]
+kind = "while_true"
+path = "IS_SCREEN_FADED_OUT"
+reason = "the screen is faded out"
+
+[[gate]]
+kind = "while_true"
+path = "IS_LOADING_SCREEN_VISIBLE"
+reason = "a loading screen is up"
+
+[[gate]]
+kind = "while_false"
+path = "IS_GAMEPLAY_CAM_RENDERING"
+reason = "a camera other than the gameplay camera is drawn"
+
+# Reads true while the right mouse button aims (seen in story mode, 2026-11-02).
+[ads]
+aiming = "IS_AIM_CAM_ACTIVE"
+
+# The toggle key holds the game's own first-person camera until it is pressed
+# again. Seen to switch the camera only once the game's camera button had put
+# it in first person once that session (2026-11-03); before that the game took
+# the mode but kept drawing the third-person camera.
+[first_person]
+force = "_FORCE_FIRST_PERSON_CAM_THIS_FRAME"
+
+# Arthur's head turns toward the point (seen 2026-11-03 in third person, turns
+# of 60 degrees either way). Flags and priority as seen to work.
+[head]
+player = "PLAYER_PED_ID"
+look = "TASK_LOOK_AT_COORD"
+clear = "TASK_CLEAR_LOOK_AT"
+flags = 2048
+priority = 3
+
+# The reticle is HUD data offset from the screen's centre (the UI binds
+# offsetBehavior.XOffset/YOffset to reticle.positionOffset.x/y, read in the
+# running game 2026-11-04); the backend moves it by how far the head pose
+# carries the aim across the drawn view, the aim taken to land 100 m out.
+[reticle]
+distance_m = 100
+
+# The game's scripts call WAIT; with many running it is called several times
+# a frame, and the work runs after each call.
+[script]
+tick = "WAIT"
+
+# A lean stops short of what the game's line probe meets, skipping the player.
+[collision]
+player = "PLAYER_PED_ID"
+probe = "START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE"
+result = "GET_SHAPE_TEST_RESULT"
+flags = 17
+options = 4

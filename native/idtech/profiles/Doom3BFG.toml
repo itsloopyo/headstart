@@ -1,0 +1,19 @@
+schema = 1
+
+[game]
+name = "DOOM 3: BFG Edition"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 208200, read 2026-12-03)"
+engine = "idtech"
+exe = "Doom3BFG.exe"
+steam = 208200
+culling = "backend: native/idtech/src/idtech_view_hook.cpp: Pre writes the pose into the renderView handed to idRenderWorld::RenderScene before the call, and RenderScene copies it and floods portals and culls the frustum from that copy in R_RenderView"
+
+# The Flash HUD's crosshairs, children of "_center" in hud.swf
+# (DOOM-3-BFG neo/d3xp/menus/MenuScreen_HUD.cpp). The one drawn in Mars City
+# was seen on the clean aim at yaw 30 (bfg7, 2026-11-03).
+[reticle]
+sprites = ["crosshairCombat", "crosshairGrabber", "crosshairTalk"]
+
+# The BFG Edition keeps DOOM 3's weapons, none of which has iron sights or a scope.
+[absent]
+ads = "no iron sights or scopes; weapons fire from the hip"

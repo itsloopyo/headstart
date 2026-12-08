@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <cstdint>
+
+#include "discovery.h"
+#include "profile.h"
+#include "trackers.h"
+
+// The gs engine's view hook: Camera::SetTransform, composed only when the camera
+// component system drives the player's camera. The pose goes into the arguments,
+// never into the component or entity the system copies from, so steering, physics
+// and the next frame all start from the clean camera.
+namespace uht::saber::gs {
+
+// Hooks SetTransform and the Wwise state setter. Throws naming what failed.
+void Install(const DiscoveryResult& found, std::uintptr_t moduleBase, const profile::Profile& profile,
+             view::Trackers& trackers);
+
+}  // namespace uht::saber::gs

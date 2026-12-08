@@ -1,0 +1,112 @@
+schema = 1
+
+# The Forgotten City, Steam, ModernStoryteller01\Binaries\Win64\
+# ModernStoryteller01-Win64-Shipping.exe (UE 4.26: the exe names
+# ++UE4+Release-4.26); the ModernStoryteller01.exe beside the game folder is
+# the 330 KB launcher stub. First written from the files on disk only: the
+# names were read from the exe's strings or from the name and export tables
+# of pakchunk0-WindowsNoEditor.pak. Then played in a rig run on 2026-11-09 (branch w-sweep-ue, runs
+# r4 to r6, on the owner's save at the lake); the notes marked "seen in the
+# rig" are what was seen there. Death, cutscenes and the bow's aim were not
+# reached in it. Out of pre-release on 2026-11-09, after the owner played it
+# and said it looks good.
+[game]
+name = "The Forgotten City"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 874260, read 2026-12-03)"
+exe = "ModernStoryteller01-Win64-Shipping.exe"
+steam = 874260
+# Single player only. The Steam store page lists Single-player and no
+# anti-cheat (read 2026-11-09). No Easy Anti-Cheat or BattlEye files are in the
+# install; the exe's only cheat-related strings are stock engine ones
+# (OnlineSubsystemSteam's "VAC banned" and bVACEnabled, the session setting
+# bAntiCheatProtected) and bIsAnticheatEnabled beside them.
+anticheat = []
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# Menus, the pause menu (PauseMenu_C, opened from BP_PlayerController's Pause
+# input), photo mode (BP_PhotoModeCamera, BP_Freecamera) and dialogue are left
+# to the engine gates. Seen in the rig: the main menu and the pause menu hold
+# on the mouse cursor, photo mode on the paused world, and a conversation with
+# Karen on the cursor (the game shows it for the choices), with the head
+# pose back at once when each closed.
+#
+# No controller.bCinematicMode gate: BP_PlayerController_C has no reflected
+# property of that name (the dev console's props listed none), so the gate
+# read as unreadable and held tracking off all through play.
+
+# Death: BP_PlayerCharacter_C keeps a "Player Death Screen" of class
+# PlayerDeath_C (/Game/0Game/UI/Menus/PlayerDeath) and has a ShowDeathScreen
+# function. Held while that screen is on the viewport; with no such widget
+# alive the player has not died, so an unreadable one passes. The first live
+# PlayerDeath_C found is the one read, so a stale screen kept alive after a
+# first death could hide a second one. The death
+# montages before it (AM_FP_Drowned, Fall Death Montage, Fire Death Montage)
+# are not gated: the owner checks them.
+[[gate]]
+kind = "while_true"
+path = "<PlayerDeath_C>.IsInViewport()"
+reason = "death screen"
+unreadable = "pass"
+
+# The crosshair is two Images in PlayerHUD_C's widget tree: Comfort_Nib (the
+# normal crosshair, shown by "Get Normal Crosshair Visibility", drawn with
+# M_Crosshair_Nib_Inst) and Stealth_Nib (by "Get Stealth Crosshair
+# Visibility"). Settings_Game names ShowCrosshair and AlwaysDrawCrosshair.
+# Stealth_Eye is a 36 x 32 Image anchored on the screen centre like the two
+# nibs (the dev console's tree of PlayerHUD_C), and VerticalBox_0 the box
+# holding the name and key of what the crosshair is on ("Karen", "E Talk":
+# InteractContext and an InputGlyph). All four move to where the aim lands.
+# Seen in the rig: with the head turned 25 degrees the dot stays on the point
+# the clean view looks at (on Karen's eye), and the prompt moves with it; with
+# VerticalBox_0 left out the prompt stayed at screen centre while the dot
+# moved. There is no widget = "Image" filter because VerticalBox_0 is not an
+# Image. VerticalBox_0 is the editor's default name: in r6 the only widget of
+# that name under PlayerHUD_C was PlayerHUD_C's own (the backend bound four
+# widgets), but a HUD state not seen there could add another, and it would
+# move too.
+#
+# Seen in the rig, not fixed: the objective markers (Quest_Objective_Marker_C)
+# stay on their world point with the head turned while on screen, but one
+# pinned to the screen edge for something off screen sits on the opposite edge
+# from where it sits in the same view turned by the mouse (head yaw 60 and -60
+# against mouse-turned 60 and -60, run r4).
+[reticle]
+name = ["Comfort_Nib", "Stealth_Nib", "Stealth_Eye", "VerticalBox_0"]
+within = "PlayerHUD_C"
+
+# The bow and the guns zoom: BP_PlayerCharacter_C has the BoolProperty Zooming
+# beside Zoom FOV, Target FOV and Base Field Of View, and PlayerHUD_C a "Get
+# Aiming Bar Visibility". That Zooming is set while the bow is drawn or a gun
+# aimed is read from its name, not seen.
+[ads]
+aiming = "pawn.Zooming"
+
+# The flashlight is the equippable BP_Flashlight_C, whose beam is its
+# SpotLightComponent SpotLight (its SimpleConstructionScript). It is read
+# from what the player holds: the native UEquipmentComponent on the pawn has
+# GetCurrentEquippable, which returns the held actor's EquippableComponent
+# (called from the dev console with the flashlight out: an
+# EquippableComponent whose outer is BP_Flashlight_C), so GetOwner() steps to
+# the actor. Without the GetOwner() step no SpotLight was found and the beam
+# stayed on the clean aim. Seen in the rig with it: at head yaw 20 and -20
+# the beam's pool sits about 10 degrees past the view centre the same way,
+# the 1.5x turn.
+# With anything else in hand no SpotLight is found and no light is turned.
+[[follow]]
+component = "pawn.[EquipmentComponent].GetCurrentEquippable().GetOwner().SpotLight"
+
+# Lean collision: the backend's defaults, a 15 cm sphere on channel 0. Seen
+# in the rig: in the open a 15 cm lean left moved the eye 15 cm, 40 cm right
+# stopped at the 30 cm limit and 40 cm forward gave 39; next to a tree trunk
+# the eye did not go inside it. A stop against a wall was not measured.
+
+# Culling, seen in the rig: head yaw 60 and -60 and pitch 45 drew the same
+# world as the views turned there by the mouse, nothing missing at the edges
+# (run r4).
+
+# [head] is left out: BP_PlayerCharacter_C draws first-person arms (Mesh,
+# with LeftSleeve and RightSleeve) and Legs, and whether any of them carries a
+# head bone was not read.
+
+[absent]
+first-person = "played in first person"

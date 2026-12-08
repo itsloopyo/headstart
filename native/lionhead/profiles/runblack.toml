@@ -1,0 +1,51 @@
+schema = 1
+
+[game]
+name = "Black & White"
+local_players = "one: single player here; its multiplayer was online play (LHMultiplayer, Join Online Game, the note below)"
+exe = "runblack.exe"
+engine = "lionhead"
+# No anti-cheat: the 2001 game and its fan patch 1.42 ship none (no
+# anti-cheat file sits in the install folder, and the exe names none).
+anticheat = []
+# What becomes of the crosshair (reticle audit 2026-11-05).
+crosshair = "backend: native/lionhead/src/view.cpp: the game has no crosshair, its pointer is the hand cursor, and the cursor pick goes through the drawn view so the hand takes what is under the cursor"
+culling = "proven: run 1109-140705 (the fan patch 1.42, a 1280x720 window drawn 70 degrees wide and 43 high): Pose writes the drawn view into the renderer's scaled matrices and their inverse when the camera is built, and WorldDraw puts it in the view global (0xEA1D28 on 1.42) for the whole of the world's draw. Captures at head yaw +60, yaw -60 and pitch +45 (logged as +59.1, -58.3 and +44.4, drawn at yaw 128.2, yaw 10.8 and pitch 3.4) from a facing of yaw 69.1 and pitch -40.9 match, object for object, views the keyboard turned to yaw 129.7, yaw 9.3 and pitch 3.4. Ctrl+arrows swing the camera round the point it looks at, so each turned view was panned and zoomed back until the eye global at 0xEA1DB8 read 5.0, 3.4 and 0.9 game units from where the head captures were taken, with that point 101 units from the eye. Wholly outside the unposed view are the trees in the middle, the fenced fields and the long building beside them, and the water at the top right, about 60 to 105 degrees round from the unposed view's centre (yaw +60); the forested cliff, the boulder, the round fence pen, the trees along the path and the left of the two wooden towers, about 41 to 91 degrees round (yaw -60); and the forested hill, the far mountains, the valley's trees and the sky (pitch +45), in a view whose bottom edge is 18.1 degrees below the horizon at its centre and 15.1 at its corners, above the unposed view's top edge at 19.4 and 16.2. Looking 40.9 degrees down, the unposed view reaches 35 degrees round either side along its top edge, 43 across its middle and 55 along its bottom. Only what moves differs between the pairs: villagers walking, a flag on its pole by the round fenced building, and clouds drifting"
+weapon = "none: a god game played through the hand cursor, with no weapon ([absent] ads)"
+
+# The lean is kept off the land and out of the camera volumes the game's own
+# camera stays out of, asked through the game's height and volume functions.
+# The eye is held off the land by the game camera's own radius, or by the near
+# plane's reach where that is larger, so radius_cm is not read here.
+[collision]
+enabled = true
+
+# The game's sea is a sheet made on the screen: it casts a ray through each
+# vertex's pixel and draws the result already projected, so it cannot follow a
+# head-turned view, and drawn from the clean one it warps as the head rolls
+# (black-and-white-headtracking src/camera_hook.cpp:65 and water_surface.h,
+# which drew a sea of its own in its place). hide = true skips the sea's draw
+# while the view is posed; set false to keep it.
+[sea]
+hide = true
+
+# The game draws at the size set in its own Setup, at most 16:9 in shape as it
+# is meant to look: its FOV is the width's, so a wider screen shows less above
+# and below. desktop_size = true switches a fullscreen game to the desktop's
+# resolution through the game's own mode switch (0x007DDCB0 on 1.42) once the
+# land is first drawn, and widens the view to fill it at the height it had.
+# Setup's saved size is not touched.
+[screen]
+desktop_size = true
+
+# Gates are the backend's own, found in the game's code: the pose is held off
+# while a frontend panel is up (the main menu shows over the paused land, and
+# Escape brings it back in play; options and saves are panels too) and while a
+# script has the camera (the story's cutscenes: the camera's current mode is
+# the script's, which the game's scripts check with a cast to CameraModeScript).
+# The game is single player here; its online play is through LHMultiplayer and
+# Join Online Game, whose servers are long closed.
+
+# The player is the god's hand cursor ([game] crosshair above); there is no weapon to aim.
+[absent]
+ads = "a god game played through the hand cursor; there is no weapon or sights"

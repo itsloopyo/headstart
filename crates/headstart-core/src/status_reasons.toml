@@ -1,0 +1,194 @@
+# SPDX-License-Identifier: LicenseRef-Headstart
+# Copyright (c) 2026 itsloopyo
+
+# What each reason a backend logs after "view: clean view, " comes down to for the player, who is
+# told that in their own language (status.why.<kind> in locales/). A reason that is not here is
+# "other". A backend may add more in brackets after a reason ("dead (Health gave no number)").
+
+# The reasons the profiles in native/*/profiles give.
+[profiles]
+dead = [
+  "a camera other than the player's (death, spawn, emote, a station)",
+  "dead", "death (ePlayerState_Dead)", "death screen", "knocked out", "no living character",
+  "player dead", "respawning", "rider dead", "the player is dead",
+]
+paused = [
+  "a pause", "game clock stopped", "game paused", "gameplay paused", "pause menu", "pause menu open",
+  "pause or death menu", "paused", "the game is paused", "the pause menu", "the pause menu is up",
+  "game time is stopped: the pause menu, an inventory screen or an alt-tab",
+]
+menu = [
+  "a menu is on screen (the game counts its mouse hit areas)", "a menu is open", "a menu is up",
+  "a menu or HUD state is over play", "a menu screen", "an in-game menu is open", "front end",
+  "front end game mode", "game menu", "gesture menu", "in-game menu", "main menu",
+  "main menu, lobby menu or splash", "menu level", "menu open", "menu overlay", "no gameplay HUD (menu or loading)",
+  "no player (a menu or loading)", "no local player (menu or loading)", "no race session (menus or garage)",
+  "no race running (menus, paddock or results)", "not in the world view (inventory, book, pause, loading)",
+  "not in play (menu, pause, loading, cutscene)", "pointer not captured (menu, terminal, chart, boot)",
+  "popup menu", "start menu", "the console or a menu has the keyboard",
+  "the front end (the results after a race, and the menus)",
+  "the game blurs the world behind a menu or a loading card", "the main menu",
+  "the player's camera is not updating (a menu, photo mode or a load)",
+  "no event running (the menus, a load, the results and the screens after them)",
+  "a panel is open (menu, minigame, price tag, end of day)",
+  "system_is_ready reads 0, as it does at the main menu and in the load",
+]
+loading = [
+  "a level is loading", "a loading screen", "a loading screen is up", "a scene transition",
+  "a transition or loading screen is up", "city loading", "city pre-simulation", "level loading", "loading",
+  "loading screen", "no level", "no world is loaded", "no world loaded", "not in play (the title or a load)",
+  "the screen is faded out", "UI not initialised", "camera service not initialised",
+]
+cutscene = [
+  "a braindance", "a cut scene", "a cut scene or menu situation", "a cutscene", "a cutscene is playing",
+  "a cutscene is running", "a cutscene's camera has the view", "a letterboxed cutscene", "a scene has the camera",
+  "a scripted camera", "a scripted camera (the intro or the rescue)",
+  "a scripted scene that plays the player's body (LIMITVIEW_NARROW)",
+  "a scripted scene that plays the player's body (LIMITVIEW_WIDE)",
+  "a screen, cutscene, dialogue or ragdoll has the camera", "cinematic", "cinematic view", "cutscene",
+  "cutscene (view target is a cine camera)", "cutscene head move", "cutscene without the game camera",
+  "fly-by and countdown", "head locked (cutscene, mounted camera, photo lined up)",
+  "in_play_b reads 0, as it does in the arrival cutscene", "matinee camera", "movie",
+  "not in play (cutscene or death)", "not pointing at the world (cutscene, menu, loading)", "scripted camera",
+  "the view is not the game's own camera (a cutscene's camera)",
+  "view is not the pawn's camera (cutscene or downed)", "view is not the pawn's camera (cutscene or dream)",
+  "view is not the pawn's camera (cutscene or killcam)", "shaft transfer", "the drop pod",
+]
+dialogue = ["a conversation", "dialog", "dialogue camera", "idle or persuasion camera"]
+multiplayer = [
+  "a competitive match", "a duel is on", "a versus match", "Agent Hunt: other players are fought",
+  "another explorer is in the session, who might be able to fight", "another player is in the session",
+  "another player is in the world", "co-op session", "coop or deathmatch", "friendly fire on", "multiplayer",
+  "on a multiplayer server", "on a multiplayer server, where other players can be fought", "online match",
+  "playing the infected, so other players can be fought", "PvP on",
+  "the game mode lets people play the infected, so other players can be fought", "the world has a net driver",
+  "versus: other players are fought",
+]
+not_playing = [
+  "between rounds", "game mode is not a BaseGameMode_C", "intermission", "no game running", "no game started",
+  "not in a level", "not in a race", "not in a shift", "not in a stage", "race over",
+  "round not in play (countdown, pause, scoreboard, game over)", "run not in its Main state",
+  "the game is not being played",
+]
+camera = [
+  "a camera other than the gameplay camera is drawn", "camera animation (ePlayerState_InteractiveCameraAnimation)",
+  "camera is not following a car", "camera path", "camera turned by the game", "free-fly camera",
+  "Kamera camera mode", "looking through a placed or scripted camera", "main camera disabled",
+  "not in the first-person view", "not the player's first-person camera",
+  "pawn is not in its first-person camera mode", "player camera not active", "player camera not in control",
+  "player camera off", "signalscope zoomed", "spectating",
+  "the camera is not one the player looks through", "the camera is not the player's",
+  "the camera is not the player's eye",
+  "the camera is on something other than the player (free camera, cutscene, a fixed shot)",
+  "the game is turning the view", "the game's idle showcase camera circles the car",
+  "the retro game's capture camera is drawn, not this view", "view forced onto a target",
+  "view is not on the player's camera arm", "view is not the first-person camera", "view is not the follow camera",
+  "view is not the player's camera", "view pinned straight down", "view pinned straight up",
+  "watching another player", "watching from an observer camera",
+]
+no_player = [
+  "no local character", "no local player", "no local player yet", "no pawn", "no player", "no player on the level",
+  "no player state (ePlayerState_Null)", "no player state in the session", "no player yet",
+  "not a gameplay player controller", "not the player character", "pawn is not the player character",
+  "pawn is not the player or the ridden ATV",
+]
+control = [
+  "auto travel", "crashed", "player has no control", "player input disabled", "player input is off",
+  "player mouse input off", "player ragdolled", "player transition", "player waking up", "rider mouse input off",
+  "rider ragdolled", "rider waking up", "spending time", "the game ignores look input",
+]
+screen = [
+  "a screen is open", "a screen owns the cursor", "a scope's overlay is up", "a UI overlay has input focus",
+  "barber open", "build piece selection open", "character creation", "cursor not locked", "desktop mode",
+  "HUD not up", "inventory open", "map open", "panel open (bIsInUI)", "panel open (CanInput false)", "PDA open",
+  "pointer not captured", "popup open", "puzzle", "reading", "results screen", "text input open",
+  "the console is open", "the game does not have the mouse", "the game's cursor is up", "the Pip-Boy is up",
+  "the Pip-Boy is up (data)", "the Pip-Boy is up (items)", "the Pip-Boy is up (stats)", "tool wheel open",
+  "trader open", "typing", "UI changing windows", "VATS", "VATS is up",
+]
+photo = ["camera or photo raised", "photo mode"]
+vehicle = ["flying the model ship"]
+other = ["VR mode"]
+
+# The reasons in the backends' own code.
+[backends]
+dead = [
+  "the death camera is drawn (DeathCameraEntity)", "the death menu is up", "the player is dead",
+  "the player's character is dead",
+]
+paused = [
+  "game paused", "game time is stopped (the pause menu)", "paused", "paused: a menu, the inventory, the map or a video",
+  "the game clock is stopped (a menu, paused or loading)", "the game clock is stopped (paused, a menu or loading)",
+  "the game clock has only just started again",
+  "the game is paused", "the game is paused (a menu, a load or a screen over the game)",
+  "the game is paused (a menu, the map, the inventory or a load)",
+  "the game is paused (its clock hands the camera no time)", "the session is paused", "time stopped",
+]
+menu = [
+  "a menu is open", "a menu is open (the cursor is showing)", "a menu is up", "a menu or a popup is open",
+  "a menu's own camera (the profile's menu_eyes)", "a menu, the inventory, the journal or a load screen is up",
+  "a menu, the intro, the credits or the map loading text is up", "menu open", "no module is loaded (the main menu or a load)",
+  "the camera is not placed yet (a menu or a load)", "the cursor is up (a menu)", "the game UI is up",
+  "the main menu's camera (drawn at 1 radian, the menu's own FOV)",
+]
+loading = [
+  "camera settling after a change", "loading", "no camera controller (loading)", "no level is loaded", "no level loaded",
+  "no map is loaded", "the game has no pause state yet (loading)",
+  "the game has no state yet", "the game has not built its state manager yet", "the game has not finished a frame's camera yet",
+  "the game has not made its global object yet", "the game has not ticked yet", "the screen is black (a load or a fade)",
+  "the world is still joining", "there is no client (a load)", "there is no client app (a load)", "there is no world (a load)",
+]
+cutscene = [
+  "a cinematic is playing", "a cinematic plays", "a cut scene is playing", "a cutscene is playing",
+  "a cutscene or a dialogue is playing", "a cutscene plays", "a cutscene's camera is drawn (SequenceCameraEntity)",
+  "a movie is playing", "a script holds the player (a cutscene)", "an in-engine cinematic (the NIS state) is running",
+  "the camera drawn is not the one the game is played from (a dialogue, a cutscene or another scripted camera)",
+  "the camera drawn is not the one the game is played from (a scene, a cutscene or another scripted camera)",
+  "the game's camera is not the player's own (a cutscene or a scripted camera)",
+]
+multiplayer = [
+  "on a multiplayer server, and no profile says this mod's online play is co-op", "PvP is on and other players are here",
+  "an online session: the game traded messages with another player through Steam in the last 10 s",
+  "the Just Cause 2 multiplayer mod is in the game, where other players can be fought",
+]
+not_playing = ["no game state is running", "no session is running", "not in a game", "not in a world", "not in play"]
+camera = [
+  "a camera controller the profile does not name", "a flyover camera is drawn (FlyoverCameraEntity)", "a static camera is on",
+  "no camera for player one", "the camera is away from the player", "the camera is not the player's",
+  "the flythrough camera flies the view", "the free camera is on",
+  "the game draws the world from another camera than its main one",
+  "the scene does not draw through the player's camera",
+  "the view is a camera other than the player's own (a remote or scripted camera, or one the player looks through)",
+  "the view is not the player's eye (the death camera, a conversation or a scripted camera)",
+  "the viewport shows a camera other than the player's",
+]
+no_player = [
+  "no pawn", "no single player avatar with a camera is found", "the controller has no pawn", "the player has no camera",
+  "the player's entity has no client (no player in the level)", "there is no local player", "there is no player", "there is no player character",
+]
+control = [
+  "the game has taken the player's controls (a scripted scene, or the player has died)", "the player is not active",
+  "the player's avatar hides its reticle",
+]
+screen = [
+  "a full screen panel is open", "a minigame is on", "a screen with the game's cursor on it (the pause menu, the map)",
+  "cursor is up", "mouse cursor shown", "the book, the inventory, a note or a stealing window is open", "the cursor is up",
+  "the game is not the foreground window", "the game window is not in front",
+  "the interface cursor is up (the inventory and the other panels)",
+]
+photo = ["NVIDIA Ansel's photo mode is up", "photo mode is open", "photo mode is up"]
+toggled_off = ["head tracking toggled off", "tracking toggled off"]
+tracker = ["no tracker data", "no tracker data yet", "the tracker sent a pose that is not finite"]
+anticheat = ["anti-cheat found running"]
+
+# How reasons in the backends' code start that go on with a name, a number or a cause.
+[starts]
+paused = ["the HUD did not place its reticle since the last frame"]
+menu = ["the HUD's crosshair update has not run in the last 250 ms"]
+cutscene = ["a camera other than the player's is active"]
+dialogue = ["a conversation is playing"]
+not_playing = ["not in a level", "the game is not being played"]
+camera = ["the camera is ", "the game's camera is ", "the view is on ", "view target is not the pawn"]
+no_player = ["no character is moved by the player", "no player actor"]
+dead = ["the player's character is dying or dead"]
+tracker = ["the tracker has sent nothing for "]

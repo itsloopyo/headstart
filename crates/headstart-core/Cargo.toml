@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: LicenseRef-Headstart
+# Copyright (c) 2026 itsloopyo
+
+[package]
+name = "headstart-core"
+description = "Find running games, identify their engine, load the head-tracking backend into them and read OpenTrack poses"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[features]
+test-support = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+dirs = "6"
+sha2 = "0.10"
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+# Linux runs Windows games through Wine and Proton: their processes are read from /proc, and
+# their windows (titles, focus, closing) through X11, which XWayland gives them too.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+x11rb = { version = "0.13", features = ["xtest", "xfixes"] }
+# The catalog's signature and Headstart's downloads, which Windows' CNG and WinHTTP do there.
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }

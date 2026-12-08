@@ -1,0 +1,7 @@
+# Byte fixtures: the CRLF endings are what the tests compare.
+crates/headstart-core/tests/fixtures/*.ini -text
+crates/headstart-core/tests/fixtures/game-paths/data-dir/* -text
+# Signed bytes: a changed line ending is a changed catalog.
+crates/headstart-core/tests/fixtures/catalog/* -text
+crates/headstart-core/tests/fixtures/order/* -text
+crates/headstart-core/tests/fixtures/game-paths/*.tsv -text

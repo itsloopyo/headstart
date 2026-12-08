@@ -1,0 +1,10 @@
+name = "dunia"
+label = "Dunia backend"
+about = "render camera builder found without per-build data, per-game profiles, 64-bit and 32-bit"
+dll = "UniversalHeadTracking.Dunia.dll"
+dll_x86 = "UniversalHeadTracking.Dunia.x86.dll"
+
+# The engine DLL Far Cry 6 (FC_m64d3d12.dll) loads beside its executable.
+[[game]]
+label = "Dunia (Far Cry)"
+modules = ["FC_m64d3d12.dll"]

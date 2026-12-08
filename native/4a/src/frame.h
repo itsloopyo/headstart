@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <cmath>
+#include <cstddef>
+
+#include <cameraunlock/effects/follow_turn.h>
+#include <cameraunlock/rendering/weapon_pass_axes.h>
+#include <cameraunlock/unreal/ue_math.h>
+
+#include "view_types.h"
+
+// Where the 4A camera meets the shared view frame (view_types.h). 4A publishes
+// one camera per frame as a block its view builder is handed with pointers to
+// the position (metres), forward and up rows, each a float4 (block_view.cpp,
+// BuilderFn); the projection's m11, 1/tan(vfov/2), sits where the builder loads
+// it from (discovery.h, DiscoverProjectionM11).
+//
+// The world is left-handed with +Y up and right == cross(up, forward), so a 4A
+// vector (x right, y up, z forward) is the shared (X forward, Y right, Z up)
+// vector (z, x, y): a rotation, not a mirror.
+namespace uht::four_a {
+
+// Where an entity keeps the float rows of its world transform (right, up,
+// forward, position), from the pointer its holder keeps: +0x30 in the Enhanced
+// Edition, which the engine's matrix narrowing writes (a write watch in play,
+// metro-exodus-enhanced-edition-headtracking's notes, "The float basis is a
+// COPY"), and +0x20 in the original Metro Exodus (1.0.0.7), which its transform
+// row writer writes (discovery.h, DiscoverRowWriters). Both routines are handed
+// the rows as a pointer their callers pass down, and the caller that passes the
+// torch's was only ever seen in play, so these were measured there; a build
+// that moves the rows leaves the follow logging that nothing writes them.
+constexpr std::size_t kEntityTransform = 0x30;
+constexpr std::size_t kWrittenTransform = 0x20;
+
+struct Camera {
+    float position[4];
+    float forward[4];
+    float up[4];
+    float right[4];
+};
+
+struct SharedView {
+    Vec3 location;
+    Rot rotation;
+};
+
+namespace detail {
+
+namespace cu = ::cameraunlock::unreal;
+
+inline cu::FVector Across(const float* v) { return {v[2], v[0], v[1]}; }
+
+inline void Back(const cu::FVector& v, double scale, float* out) {
+    out[0] = static_cast<float>(v.Y * scale);
+    out[1] = static_cast<float>(v.Z * scale);
+    out[2] = static_cast<float>(v.X * scale);
+}
+
+inline double Dot(const cu::FVector& a, const cu::FVector& b) { return a.X * b.X + a.Y * b.Y + a.Z * b.Z; }
+
+inline cu::FVector Normal(const cu::FVector& v) {
+    const double n = std::sqrt(Dot(v, v));
+    return {v.X / n, v.Y / n, v.Z / n};
+}
+
+constexpr double kRadToDeg = 57.29577951308232;
+
+}  // namespace detail
+
+// The camera the view builder is handed, with the right axis that goes with
+// it, cross(up, forward), as one of the builder's callers writes it beside the
+// rows it hands over (both Steam builds).
+inline Camera Handed(const float* position, const float* forward, const float* up) {
+    Camera c{};
+    for (int i = 0; i < 3; ++i) c.position[i] = position[i], c.forward[i] = forward[i], c.up[i] = up[i];
+    c.right[0] = up[1] * forward[2] - up[2] * forward[1];
+    c.right[1] = up[2] * forward[0] - up[0] * forward[2];
+    c.right[2] = up[0] * forward[1] - up[1] * forward[0];
+    return c;
+}
+
+// Whether the camera is one the view could be built from: a finite position
+// and finite unit forward and up at right angles. A block mid-write, or one not
+// yet built, fails it and is left alone.
+inline bool IsCameraBasis(const Camera& c) {
+    const float* axes[2] = {c.forward, c.up};
+    for (const float* a : axes) {
+        for (int i = 0; i < 3; ++i)
+            if (!std::isfinite(a[i])) return false;
+        const double len = std::sqrt(double(a[0]) * a[0] + double(a[1]) * a[1] + double(a[2]) * a[2]);
+        if (std::fabs(len - 1.0) > 1e-3) return false;
+    }
+    for (int i = 0; i < 3; ++i)
+        if (!std::isfinite(c.position[i])) return false;
+    return std::fabs(double(c.forward[0]) * c.up[0] + double(c.forward[1]) * c.up[1] + double(c.forward[2]) * c.up[2]) <= 1e-3;
+}
+
+inline SharedView ToShared(const Camera& c) {
+    namespace cu = ::cameraunlock::unreal;
+    using namespace detail;
+    const cu::FVector f = Normal(Across(c.forward));
+    const cu::FVector up = Normal(Across(c.up));
+    const double yaw = std::atan2(f.Y, f.X) * kRadToDeg;
+    const double pitch = std::atan2(f.Z, std::sqrt(f.X * f.X + f.Y * f.Y)) * kRadToDeg;
+    const cu::FQuat4d level = cu::QuatFromEulerDeg(pitch, yaw, 0);
+    const cu::FVector right0 = cu::QuatRotateVec(level, {0, 1, 0});
+    const cu::FVector up0 = cu::QuatRotateVec(level, {0, 0, 1});
+    // How far the up axis has turned from the unrolled up, about the view.
+    const double roll = std::atan2(Dot(up, right0), Dot(up, up0)) * kRadToDeg;
+    const cu::FVector at = Across(c.position);
+    return {{at.X * 100.0, at.Y * 100.0, at.Z * 100.0}, {pitch, yaw, roll}};
+}
+
+// `clean` with its position and basis replaced by the posed view's; anything
+// else in the rows (each position's and axis's fourth float) is kept.
+inline Camera ToEngine(const SharedView& v, const Camera& clean) {
+    namespace cu = ::cameraunlock::unreal;
+    using namespace detail;
+    Camera out = clean;
+    const cu::FQuat4d q = cu::QuatFromEulerDeg(v.rotation.pitch, v.rotation.yaw, v.rotation.roll);
+    Back(cu::QuatRotateVec(q, {1, 0, 0}), 1.0, out.forward);
+    Back(cu::QuatRotateVec(q, {0, 0, 1}), 1.0, out.up);
+    Back(cu::QuatRotateVec(q, {0, 1, 0}), 1.0, out.right);
+    Back({v.location.x, v.location.y, v.location.z}, 0.01, out.position);
+    return out;
+}
+
+// What the engine derived from the drawn camera (a point placed by it, a
+// direction turned with it, its effects included) carried onto the clean
+// camera: it keeps its place relative to the drawn camera's position and
+// axes, now relative to the clean camera's. `position` may be null.
+inline void OntoClean(const Camera& drawn, const Camera& clean, float* position, float* direction) {
+    const float* const axes[2][3] = {{drawn.right, drawn.up, drawn.forward}, {clean.right, clean.up, clean.forward}};
+    float from[3][4] = {}, to[3][4] = {}, rows[3][4] = {};
+    for (int a = 0; a < 3; ++a)
+        for (int i = 0; i < 3; ++i) from[a][i] = axes[0][a][i], to[a][i] = axes[1][a][i];
+    for (int i = 0; i < 3; ++i) rows[0][i] = direction[i], rows[1][i] = position ? position[i] - drawn.position[i] : 0.0f;
+    ::cameraunlock::effects::CarryTurn(rows, from, to, 1.0);
+    for (int i = 0; i < 3; ++i) {
+        direction[i] = rows[0][i];
+        if (position) position[i] = clean.position[i] + rows[1][i];
+    }
+}
+
+// The hud manager's record of the camera (discovery.h, HudSway: a lagged
+// forward, the last forward and the last position, three floats each), kept
+// relative to camera `from`, put in the same place relative to `to`.
+inline void CarryHudRecord(const Camera& from, const Camera& to, float (&record)[9]) {
+    float unused[3] = {0, 0, 1};
+    OntoClean(from, to, nullptr, record);
+    OntoClean(from, to, nullptr, record + 3);
+    OntoClean(from, to, record + 6, unused);
+}
+
+// A hud item's world matrix (three axis rows and a position row, each a
+// float4), placed off the drawn camera, put back on the clean aim. The hud is
+// drawn through the drawn view at its own projection, `tanRatio` = the hud's
+// m11 over the world's, so the item is turned by the arc that lands the clean
+// aim where the world's projection puts it (core rendering::WeaponPassAxes). It stays
+// at the drawn eye, as Unreal 2's held item does (ue2::Wear): a lean moves it
+// with the head and never into the hud's near plane.
+inline void HudOnAim(const Camera& clean, const Camera& drawn, double tanRatio, float* matrix) {
+    float c[3][4] = {}, d[3][4] = {}, weapon[3][4];
+    for (int i = 0; i < 3; ++i) {
+        c[0][i] = clean.forward[i], c[1][i] = clean.right[i], c[2][i] = clean.up[i];
+        d[0][i] = drawn.forward[i], d[1][i] = drawn.right[i], d[2][i] = drawn.up[i];
+    }
+    ::cameraunlock::rendering::WeaponPassAxes(c, d, tanRatio, weapon);
+    // What the clean camera is to the weapon's view (the drawn one turned),
+    // the hud's camera is to the drawn view.
+    Camera view = drawn;
+    for (int i = 0; i < 3; ++i) view.forward[i] = weapon[0][i], view.right[i] = weapon[1][i], view.up[i] = weapon[2][i];
+    Camera hud = clean;
+    for (float* axis : {hud.forward, hud.right, hud.up}) OntoClean(view, drawn, nullptr, axis);
+    for (int i = 0; i < 3; ++i) hud.position[i] = drawn.position[i];
+    float scratch[3] = {0, 0, 1};
+    for (int row = 0; row < 3; ++row) OntoClean(drawn, hud, nullptr, matrix + 4 * row);
+    OntoClean(drawn, hud, matrix + 12, scratch);
+}
+
+// How far the crosshair moves, in the units of a UI `halfWidth` * 2 by
+// `halfHeight` * 2 stretched over the screen with y down, to sit where the
+// drawn view's projection (`m00`, `m11`) puts the clean aim: the clean forward
+// as a direction, which a lean does not move. False when that direction is not
+// ahead of the drawn view.
+struct UiShift {
+    float x, y;
+};
+inline bool CrosshairShift(const Camera& clean, const Camera& drawn, float m00, float m11, float halfWidth, float halfHeight, UiShift& out) {
+    double along = 0, across = 0, up = 0;
+    for (int i = 0; i < 3; ++i) {
+        along += double(clean.forward[i]) * drawn.forward[i];
+        across += double(clean.forward[i]) * drawn.right[i];
+        up += double(clean.forward[i]) * drawn.up[i];
+    }
+    if (!(along > 1e-6)) return false;
+    out = {static_cast<float>(halfWidth * m00 * across / along), static_cast<float>(-halfHeight * m11 * up / along)};
+    return true;
+}
+
+// The vertical FOV, in degrees, a projection's m11 gives; 0 for one that is not a projection.
+inline double VerticalFovDeg(float m11) {
+    if (!(m11 > 0) || !std::isfinite(m11)) return 0;
+    return 2.0 * std::atan(1.0 / m11) * detail::kRadToDeg;
+}
+
+}  // namespace uht::four_a

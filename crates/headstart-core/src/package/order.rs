@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! The order Headstart leaves for a backend before injecting it: what package to load into
+//! the game, with every placeholder already filled in. The backend reads its own process's
+//! order as it starts and deletes it; with none it runs from its profiles. An order names
+//! when its process started, so one left for an earlier process that had the same id is
+//! told apart and not loaded.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::store::Installed;
+use super::{fill, Kind};
+use crate::game_files::Place;
+use crate::Error;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Order {
+    pub id: String,
+    pub version: String,
+    /// The game process's creation time, as Windows' FILETIME, from [`crate::process::started`].
+    pub process_started: u64,
+    /// The package's folder.
+    pub package: PathBuf,
+    pub java_agent: Option<JavaAgentOrder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JavaAgentOrder {
+    /// The agent jar's full path.
+    pub jar: PathBuf,
+    pub properties: BTreeMap<String, String>,
+}
+
+impl Order {
+    /// The order to load `installed` into the game whose exe is `exe`, started at
+    /// `process_started`, its `{data}` folder made on the way. `port` is `{port}`: the first
+    /// player's tracker port, each later player's the one after.
+    pub fn for_package(place: &Place, exe: &Path, process_started: u64, installed: &Installed, port: u16) -> Result<Order, Error> {
+        let m = &installed.manifest;
+        let data = place.package_data(exe)?;
+        std::fs::create_dir_all(&data).map_err(|e| Error::Io { what: format!("making {}", data.display()), source: e })?;
+        let java_agent = match m.kind {
+            Kind::JavaAgent => {
+                let agent = m.java_agent.as_ref().expect("a checked java-agent manifest has [java_agent]");
+                let properties = agent
+                    .properties
+                    .iter()
+                    .map(|(k, v)| fill(v, &installed.dir, &data, port).map(|v| (k.clone(), v)))
+                    .collect::<Result<_, _>>()
+                    .map_err(Error::Invalid)?;
+                let jar = installed.dir.join(&agent.jar);
+                // The JVM reads anything after an '=' in an agent's jar path as its arguments.
+                if jar.to_string_lossy().contains('=') {
+                    return Err(Error::Invalid(format!("{} holds an '=', which a Java agent's jar path cannot", jar.display())));
+                }
+                Some(JavaAgentOrder { jar, properties })
+            }
+        };
+        Ok(Order { id: m.id.clone(), version: m.version.clone(), process_started, package: installed.dir.clone(), java_agent })
+    }
+}
+
+/// Leaves `order` for the backend about to be injected into `pid`, or, with None, makes sure
+/// no order is there: one left by an earlier process with the same id would be read as this one's.
+pub fn prepare(place: &Place, pid: u32, order: Option<&Order>) -> Result<(), Error> {
+    let path = place.order(pid);
+    match order {
+        Some(order) => {
+            let dir = path.parent().expect("an order is inside a folder");
+            std::fs::create_dir_all(dir).map_err(|e| Error::Io { what: format!("making {}", dir.display()), source: e })?;
+            let text = toml::to_string(order).map_err(|e| Error::Invalid(format!("writing the order for process {pid}: {e}")))?;
+            std::fs::write(&path, text).map_err(|e| Error::Io { what: format!("writing {}", path.display()), source: e })
+        }
+        None => match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(Error::Io { what: format!("deleting {}", path.display()), source: e }),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{tests as pkg, Catalog, Manifest};
+    use super::*;
+    use crate::game_files::{Known, DATA_DIR_FILE};
+
+    fn installed(dir: &Path) -> Installed {
+        let entry = Catalog::parse(&pkg::catalog_json(1)).unwrap().packages.remove(0);
+        Installed { dir: dir.to_path_buf(), manifest: Manifest::parse(&pkg::manifest_toml("0.3.0"), &entry, "0.3.0").unwrap() }
+    }
+
+    #[test]
+    fn an_order_names_the_jar_and_fills_the_data_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let place = Place::Central(Known { roaming: tmp.path().join("Roaming"), local: tmp.path().join("Local") });
+        let package = tmp.path().join("pkg");
+        let order = Order::for_package(&place, Path::new("PZ.exe"), 5, &installed(&package), 4242).unwrap();
+        let data = place.package_data(Path::new("PZ.exe")).unwrap();
+        assert!(data.is_dir());
+        let agent = order.java_agent.as_ref().unwrap();
+        assert_eq!(agent.jar, package.join("Mod.jar"));
+        assert_eq!(agent.properties["mod.home"], data.to_string_lossy());
+        assert_eq!(agent.properties["mod.port"], "4242");
+
+        prepare(&place, 77, Some(&order)).unwrap();
+        let back: Order = toml::from_str(&std::fs::read_to_string(place.order(77)).unwrap()).unwrap();
+        assert_eq!(back, order);
+        prepare(&place, 77, None).unwrap();
+        assert!(!place.order(77).exists());
+        prepare(&place, 77, None).unwrap();
+    }
+
+    /// native/java's tests read the same file, so both languages agree on what an order holds.
+    #[test]
+    fn an_order_is_written_as_the_fixture_the_java_backend_reads() {
+        let order = Order {
+            id: "zomboid".into(),
+            version: "0.3.0".into(),
+            process_started: 134070912000000000,
+            package: PathBuf::from(r"C:\Users\p\pkg\zomboid\0.3.0"),
+            java_agent: Some(JavaAgentOrder {
+                jar: PathBuf::from(r"C:\Users\p\pkg\zomboid\0.3.0\Mod.jar"),
+                properties: [
+                    ("cameraunlock.zomboid.gameDirectory".to_string(), r"C:\Users\p\games\PZ".to_string()),
+                    ("z.empty".to_string(), String::new()),
+                ]
+                .into(),
+            }),
+        };
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/order/order.toml");
+        assert_eq!(toml::to_string(&order).unwrap(), std::fs::read_to_string(fixture).unwrap());
+    }
+
+    #[test]
+    fn a_jar_path_with_an_equals_sign_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let place = Place::Central(Known { roaming: tmp.path().join("Roaming"), local: tmp.path().join("Local") });
+        let e = Order::for_package(&place, Path::new("PZ.exe"), 5, &installed(&tmp.path().join("a=b")), 4242).unwrap_err().to_string();
+        assert!(e.contains("'='"), "{e}");
+    }
+
+    #[test]
+    fn a_rig_s_order_goes_in_its_data_dir_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("rig");
+        let place = Place::DataDir { file: tmp.path().join(DATA_DIR_FILE), folder: folder.clone() };
+        let order = Order::for_package(&place, Path::new("PZ.exe"), 5, &installed(&tmp.path().join("pkg")), 4242).unwrap();
+        prepare(&place, 9, Some(&order)).unwrap();
+        assert!(folder.join("UniversalHeadTracking.9.order.toml").is_file());
+        assert!(folder.join("UniversalHeadTracking.PZ").is_dir());
+    }
+}

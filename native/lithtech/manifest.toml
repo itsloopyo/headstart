@@ -1,0 +1,11 @@
+name = "lithtech"
+label = "LithTech backend"
+about = "engine interfaces found through the game code's own holders, the head pose on the camera for RenderCamera, crosshair, carried lights and the character's head, per-game profiles"
+dll_x86 = "UniversalHeadTracking.LithTech.dll"
+
+# LithTech Jupiter EX games keep their content and game code in .Arch00 archives
+# beside the executable.
+[[game]]
+label = "F.E.A.R."
+exe = ["FEAR.exe"]
+files = ["*.Arch00"]

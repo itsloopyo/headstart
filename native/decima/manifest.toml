@@ -1,0 +1,4 @@
+name = "decima"
+label = "Decima engine backend"
+about = "Guerrilla's Decima engine, for Death Stranding Director's Cut: finds the camera's render copy through the engine's own reflection and poses only the copy that is drawn, the camera the game plays by left clean (64-bit only)"
+dll = "UniversalHeadTracking.Decima.dll"
