@@ -1,6 +1,6 @@
 [workspace]
 name = "universal-head-tracking"
-version = "0.0.0"
+version = "0.0.1"
 description = "Headstart: turns on head tracking in a running game (Tauri app, Rust core, per-engine backends)"
 channels = ["conda-forge"]
 platforms = ["win-64", "linux-64"]
