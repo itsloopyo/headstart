@@ -9,7 +9,7 @@
 Head tracking para juegos de PC. Mira a tu alrededor con la cabeza, apunta con el mouse o el gamepad.
 
 Solo necesitas una webcam. Elige en Headstart uno de los
-[117 juegos compatibles](../../README.md#supported-games), inícialo y mira a tu alrededor. Headstart
+[122 juegos compatibles](../../README.md#supported-games), inícialo y mira a tu alrededor. Headstart
 no modifica ningún archivo de los juegos. Si ya tienes un head tracker, Headstart funciona con
 cualquier tracker compatible con [OpenTrack](https://github.com/opentrack/opentrack).
 

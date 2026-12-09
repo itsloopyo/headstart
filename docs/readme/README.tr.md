@@ -8,7 +8,7 @@
 
 PC oyunları için kafa takibi. Kafanla etrafa bak, fare veya gamepad ile nişan al.
 
-Tek ihtiyacın bir webcam. Headstart'ta [desteklenen 117 oyundan](../../README.md#supported-games)
+Tek ihtiyacın bir webcam. Headstart'ta [desteklenen 122 oyundan](../../README.md#supported-games)
 birini seç, başlat ve etrafa bak. Headstart hiçbir oyun dosyasını değiştirmez. Zaten bir kafa takip
 cihazın varsa, Headstart [OpenTrack](https://github.com/opentrack/opentrack) uyumlu her tracker ile
 çalışır.

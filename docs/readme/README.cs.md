@@ -8,7 +8,7 @@
 
 Head tracking pro PC hry. Rozhlížej se hlavou, miř myší nebo ovladačem.
 
-Stačí ti webkamera. Vyber si v Headstartu jednu ze [117 podporovaných her](../../README.md#supported-games),
+Stačí ti webkamera. Vyber si v Headstartu jednu ze [122 podporovaných her](../../README.md#supported-games),
 spusť ji a rozhlížej se. Headstart nemění žádné soubory her. Pokud už head tracker máš, Headstart
 funguje s jakýmkoli trackerem kompatibilním s [OpenTrackem](https://github.com/opentrack/opentrack).
 
