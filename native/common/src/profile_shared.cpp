@@ -517,7 +517,8 @@ namespace detail {
 
 std::string ModuleProductName(const void* module) {
     const HMODULE exe = static_cast<HMODULE>(const_cast<void*>(module));
-    const HRSRC found = FindResourceW(exe, MAKEINTRESOURCEW(VS_VERSION_INFO), RT_VERSION);
+    // RT_VERSION's number, wide whether or not the backend defines UNICODE (native/re does not).
+    const HRSRC found = FindResourceW(exe, MAKEINTRESOURCEW(VS_VERSION_INFO), MAKEINTRESOURCEW(16));
     if (!found) {
         const DWORD error = GetLastError();
         if (error == ERROR_RESOURCE_TYPE_NOT_FOUND || error == ERROR_RESOURCE_NAME_NOT_FOUND || error == ERROR_RESOURCE_DATA_NOT_FOUND)
