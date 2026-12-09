@@ -6,6 +6,7 @@
 use headshot::smoothing::Engine;
 use headstart_core::freelook::Tuning;
 use headstart_webcam::listed_fov::ListedFov;
+use headstart_webcam::session::MoveFilter;
 use serde::Serialize;
 
 use super::Store;
@@ -81,6 +82,9 @@ pub struct WebcamValues {
     /// How firmly Hold holds an axis the head is not moving while it moves another, 0 not at
     /// all to 1 most.
     pub moves: f64,
+    /// The filter that smooths a moving head after Hold, and its amount.
+    pub move_filter: MoveFilter,
+    pub move_amount: f64,
     pub engine: Engine,
     pub ask_camera: bool,
     /// Whether Auto webcam starts the webcam by itself.
@@ -97,6 +101,8 @@ pub struct WebcamSet {
     pub fov_deg: bool,
     pub smoothing: bool,
     pub moves: bool,
+    pub move_filter: bool,
+    pub move_amount: bool,
     pub engine: bool,
     pub ask_camera: bool,
 }

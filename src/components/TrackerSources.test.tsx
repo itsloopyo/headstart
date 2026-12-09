@@ -277,7 +277,7 @@ describe("the Tracker page", () => {
 
   it("asks for the webcam's picture only while the window is on screen", async () => {
     const webcam = {
-      settings: { camera: "cam1", fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, engine: "hold", ask_camera: true, auto_start: true, send_port: null, set: { fov_deg: false, smoothing: false, moves: false, engine: false, ask_camera: false } },
+      settings: { camera: "cam1", fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "hold", ask_camera: true, auto_start: true, send_port: null, set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
       session: { running: true, camera: "Cam", format: null, tracker: null, exposure: null, focus: null, sender: null, error: null, no_picture_s: null },
     } as unknown as WebcamView;
     await show(tracker(0), webcam);
@@ -293,7 +293,7 @@ describe("the Tracker page", () => {
   const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text);
   const advanced = () => container.querySelector("details")!;
   const idle = {
-    settings: { camera: null, fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, engine: "hold", ask_camera: true, auto_start: true, send_port: null, set: { fov_deg: false, smoothing: false, moves: false, engine: false, ask_camera: false } },
+    settings: { camera: null, fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "hold", ask_camera: true, auto_start: true, send_port: null, set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
     session: null,
     auto: null,
     feeds_headstart: false,
@@ -362,9 +362,26 @@ describe("the Tracker page", () => {
 
   it("offers move smoothing only with Hold", async () => {
     await show(tracker(0), idle);
-    expect(container.textContent).toContain("Move smoothing");
+    const filters = () => [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Move smoothing"] [role="radio"]')];
+    expect(filters().map((b) => b.textContent)).toEqual(["One Euro", "Accela", "Off"]);
+    expect(container.textContent).toContain("Steady other directions");
     await show(tracker(0), { ...idle, settings: { ...idle.settings, engine: "accela" } } as WebcamView);
+    expect(filters()).toEqual([]);
     expect(container.textContent).not.toContain("Move smoothing");
+    expect(container.textContent).not.toContain("Steady other directions");
+  });
+
+  it("saves the move smoothing filter picked, and shows its amount unless it is off", async () => {
+    await show(tracker(0), idle);
+    expect(container.textContent).toContain("Move smoothing amount");
+    for (const [label, value] of [["Accela", "accela"], ["Off", "off"]] as const) {
+      vi.mocked(changeSetting).mockClear();
+      const pick = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Move smoothing"] [role="radio"]')].find((b) => b.textContent === label)!;
+      await act(async () => pick.click());
+      expect(vi.mocked(changeSetting).mock.calls).toEqual([[{ kind: "set", setting: { key: "webcam_smoothing_move_filter", value } }]]);
+    }
+    await show(tracker(0), { ...idle, settings: { ...idle.settings, move_filter: "off" } } as WebcamView);
+    expect(container.textContent).not.toContain("Move smoothing amount");
   });
 
   it("sends the webcam to another app's port, refuses one out of range, and puts Headstart back", async () => {

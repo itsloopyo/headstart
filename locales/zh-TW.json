@@ -983,8 +983,11 @@
   "webcam.list_failed": "Headstart 無法列出鏡頭。",
   "webcam.listing": "正在尋找鏡頭",
   "webcam.look_again": "重新尋找",
+  "webcam.move_amount.label": "動作平滑強度",
+  "webcam.move_filter.help": "「定住」讓視角在頭不動時保持穩定，這個濾波器讓視角在頭動時更平滑。",
+  "webcam.move_filter.label": "動作平滑",
   "webcam.moves.help": "讓頭沒在動的那些方向保持穩定。越高越穩。",
-  "webcam.moves.label": "動作平滑",
+  "webcam.moves.label": "穩定其他方向",
   "webcam.no_picture.camera": {
     "other": "{camera} 已經 {count} 秒沒有傳來畫面，Headstart 會繼續等。如果一直沒有，請按「停止」再選別的鏡頭。"
   },

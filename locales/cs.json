@@ -1041,8 +1041,11 @@
   "webcam.list_failed": "Headstartu se nepodařilo zjistit kamery.",
   "webcam.listing": "Hledání kamer",
   "webcam.look_again": "Hledat znovu",
+  "webcam.move_amount.label": "Síla vyhlazování pohybu",
+  "webcam.move_filter.help": "Podržení drží pohled klidný, když hlavou nehýbeš. Tento filtr ho vyhlazuje, když hlavou hýbeš.",
+  "webcam.move_filter.label": "Vyhlazování pohybu",
   "webcam.moves.help": "Uklidňuje směry, kterými zrovna hlavou nehýbeš. Vyšší hodnota je klidnější.",
-  "webcam.moves.label": "Vyhlazování pohybu",
+  "webcam.moves.label": "Uklidnění ostatních směrů",
   "webcam.no_picture.camera": {
     "one": "Kamera {camera} už {count} sekundu neposílá obraz. Headstart čeká dál. Když nic nepřijde, stiskni Zastavit a vyber jinou.",
     "few": "Kamera {camera} už {count} sekundy neposílá obraz. Headstart čeká dál. Když nic nepřijde, stiskni Zastavit a vyber jinou.",

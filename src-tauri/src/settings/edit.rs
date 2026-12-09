@@ -5,6 +5,7 @@
 //! file.
 
 use headshot::smoothing::Engine;
+use headstart_webcam::session::MoveFilter;
 use serde::Deserialize;
 
 use super::checked::{Amount, CountsPerDegree, Fov, GameKey, LanguageCode, Players, Port, RecenterKey, SendPort};
@@ -46,6 +47,8 @@ pub enum Setting {
     WebcamSmoothingEngine(Engine),
     WebcamSmoothingAmount(f64),
     WebcamSmoothingMoves(f64),
+    WebcamSmoothingMoveFilter(MoveFilter),
+    WebcamSmoothingMoveAmount(f64),
     /// Whether the window asks the player to choose a webcam when a camera is plugged in and none was chosen, or the chosen one is not plugged in.
     WebcamAskCamera(bool),
     /// Whether the webcam starts by itself while a game Headstart turned on runs.
@@ -93,6 +96,8 @@ pub enum Key {
     WebcamSmoothingEngine,
     WebcamSmoothingAmount,
     WebcamSmoothingMoves,
+    WebcamSmoothingMoveFilter,
+    WebcamSmoothingMoveAmount,
     WebcamAskCamera,
     WebcamAutoStart,
     WebcamSendPort,
@@ -138,8 +143,22 @@ impl Edit {
         matches!(
             self,
             Edit::Set {
-                setting: Setting::WebcamFov(_) | Setting::WebcamSmoothingEngine(_) | Setting::WebcamSmoothingAmount(_) | Setting::WebcamSmoothingMoves(_) | Setting::WebcamCameraTilt(_)
-            } | Edit::Reset { key: Key::WebcamFov | Key::WebcamSmoothingEngine | Key::WebcamSmoothingAmount | Key::WebcamSmoothingMoves | Key::WebcamCameraTilt }
+                setting: Setting::WebcamFov(_)
+                    | Setting::WebcamSmoothingEngine(_)
+                    | Setting::WebcamSmoothingAmount(_)
+                    | Setting::WebcamSmoothingMoves(_)
+                    | Setting::WebcamSmoothingMoveFilter(_)
+                    | Setting::WebcamSmoothingMoveAmount(_)
+                    | Setting::WebcamCameraTilt(_)
+            } | Edit::Reset {
+                key: Key::WebcamFov
+                    | Key::WebcamSmoothingEngine
+                    | Key::WebcamSmoothingAmount
+                    | Key::WebcamSmoothingMoves
+                    | Key::WebcamSmoothingMoveFilter
+                    | Key::WebcamSmoothingMoveAmount
+                    | Key::WebcamCameraTilt
+            }
         )
     }
 }
@@ -183,6 +202,8 @@ impl File {
             Setting::WebcamSmoothingEngine(engine) => self.webcam_smoothing_mut().engine = Some(*engine),
             Setting::WebcamSmoothingAmount(amount) => self.webcam_smoothing_mut().amount = Some(Amount::new(*amount)?),
             Setting::WebcamSmoothingMoves(moves) => self.webcam_smoothing_mut().moves = Some(Amount::new(*moves)?),
+            Setting::WebcamSmoothingMoveFilter(filter) => self.webcam_smoothing_mut().move_filter = Some(*filter),
+            Setting::WebcamSmoothingMoveAmount(amount) => self.webcam_smoothing_mut().move_amount = Some(Amount::new(*amount)?),
             Setting::WebcamAskCamera(on) => self.webcam_mut().ask_camera = Some(*on),
             Setting::WebcamAutoStart(on) => self.webcam_mut().auto_start = Some(*on),
             Setting::WebcamSendPort(port) => self.webcam_mut().send_port = Some(SendPort::new(*port)?),
@@ -230,6 +251,8 @@ impl File {
             Key::WebcamSmoothingEngine => self.webcam_smoothing_mut().engine = None,
             Key::WebcamSmoothingAmount => self.webcam_smoothing_mut().amount = None,
             Key::WebcamSmoothingMoves => self.webcam_smoothing_mut().moves = None,
+            Key::WebcamSmoothingMoveFilter => self.webcam_smoothing_mut().move_filter = None,
+            Key::WebcamSmoothingMoveAmount => self.webcam_smoothing_mut().move_amount = None,
             Key::WebcamAskCamera => self.webcam_mut().ask_camera = None,
             Key::WebcamAutoStart => self.webcam_mut().auto_start = None,
             Key::WebcamSendPort => self.webcam_mut().send_port = None,

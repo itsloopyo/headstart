@@ -983,8 +983,11 @@
   "webcam.list_failed": "无法列出摄像头。",
   "webcam.listing": "正在查找摄像头",
   "webcam.look_again": "重新查找",
+  "webcam.move_amount.label": "移动平滑强度",
+  "webcam.move_filter.help": "“静止锁定”让视角在头不动时保持稳定，这个算法让视角在头动时更平滑。",
+  "webcam.move_filter.label": "移动平滑",
   "webcam.moves.help": "头部移动时，让没有移动的方向保持稳定。数值越高越稳。",
-  "webcam.moves.label": "移动平滑",
+  "webcam.moves.label": "稳定其他方向",
   "webcam.no_picture.camera": {
     "other": "{camera} 已经 {count} 秒没有画面了。Headstart 会继续等待。如果一直没有，请点“停止”，换一个摄像头。"
   },

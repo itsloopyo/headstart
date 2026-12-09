@@ -25,6 +25,7 @@ use headshot::tracker::DEFAULT_FOV_DEG;
 use headstart_core::freelook::Tuning;
 use headstart_core::opentrack::DEFAULT_PORT;
 use headstart_webcam::listed_fov::listed_fov;
+use headstart_webcam::session::MoveFilter;
 use serde::{Deserialize, Serialize};
 
 use checked::{Amount, ArtIds, CountsPerDegree, Fov, GameKeys, LanguageCode, Port, RecenterKey, SendPort};
@@ -38,7 +39,7 @@ use view::{MouseLookSet, TrackerSmoothingSet, TrackerSmoothingValues, WebcamSet}
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 10;
+pub const VERSION: i64 = 11;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# Headstart's settings. Headstart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -198,6 +199,11 @@ pub struct WebcamSmoothing {
     /// How firmly Hold holds an axis the head is not moving while it moves another, 0 not at all.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moves: Option<Amount>,
+    /// The filter that smooths a moving head after Hold, and its amount.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_filter: Option<MoveFilter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_amount: Option<Amount>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -295,6 +301,8 @@ impl File {
             fov_listed,
             smoothing: s.amount.map_or(WEBCAM_SMOOTHING.knob, Amount::get),
             moves: s.moves.map_or(WEBCAM_SMOOTHING.moves, Amount::get),
+            move_filter: s.move_filter.unwrap_or_else(MoveFilter::webcam_default),
+            move_amount: s.move_amount.map_or(WEBCAM_SMOOTHING.after_hold, Amount::get),
             engine: s.engine.unwrap_or(WEBCAM_SMOOTHING.engine),
             ask_camera: w.ask_camera.unwrap_or(true),
             auto_start: w.auto_start.unwrap_or(true),
@@ -304,6 +312,8 @@ impl File {
                 fov_deg: w.fov_deg.is_some(),
                 smoothing: s.amount.is_some(),
                 moves: s.moves.is_some(),
+                move_filter: s.move_filter.is_some(),
+                move_amount: s.move_amount.is_some(),
                 engine: s.engine.is_some(),
                 ask_camera: w.ask_camera.is_some(),
             },
@@ -341,7 +351,7 @@ impl File {
             }
         }
         if let Some(w) = &mut self.webcam {
-            if w.smoothing.as_ref().is_some_and(|s| s.engine.is_none() && s.amount.is_none() && s.moves.is_none()) {
+            if w.smoothing.as_ref().is_some_and(|s| *s == WebcamSmoothing::default()) {
                 w.smoothing = None;
             }
             if w.camera.is_none() && w.fov_deg.is_none() && w.smoothing.is_none() && w.ask_camera.is_none() && w.auto_start.is_none() && w.send_port.is_none() && w.camera_tilt.is_none() {
@@ -406,8 +416,9 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
         Some(toml::Value::Integer(v)) if *v > VERSION => return Err(LoadError::Newer { path: path.display().to_string(), version: *v }),
         // Version 3 added one_game_list, version 4 the webcam's auto_start, version 5
         // close_to_tray and told_about_tray, version 6 update_automatically, version 7
-        // newest_first, version 8 favourite_games, version 9 the webcam's camera_tilt and
-        // version 10 language, so a version 2 to 9 file reads as it stands.
+        // newest_first, version 8 favourite_games, version 9 the webcam's camera_tilt,
+        // version 10 language and version 11 the webcam's move_filter and move_amount, so a
+        // version 2 to 10 file reads as it stands.
         Some(toml::Value::Integer(v)) if (2..=VERSION).contains(v) => {}
         Some(toml::Value::Integer(1)) => {
             if let Some(without) = without_v1_webcam_tracker(table).map_err(unreadable)? {

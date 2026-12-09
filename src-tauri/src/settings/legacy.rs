@@ -59,6 +59,8 @@ pub(super) fn carry_over(text: &str) -> Result<File, String> {
         engine: (w.engine != Engine::default()).then_some(w.engine),
         amount: if w.smoothing != DEFAULT_KNOB { Some(Amount::new(w.smoothing)?) } else { None },
         moves: None,
+        move_filter: None,
+        move_amount: None,
     };
     file.webcam = Some(WebcamTable {
         camera: w.camera.clone(),

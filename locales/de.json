@@ -1012,8 +1012,11 @@
   "webcam.list_failed": "Headstart konnte die Kameras nicht auflisten.",
   "webcam.listing": "Kameras werden gesucht",
   "webcam.look_again": "Erneut suchen",
+  "webcam.move_amount.label": "Stärke der Glättung bei Bewegung",
+  "webcam.move_filter.help": "„Halten“ hält die Sicht ruhig, solange dein Kopf still ist. Dieser Filter glättet sie, wenn du den Kopf bewegst.",
+  "webcam.move_filter.label": "Glättung bei Bewegung",
   "webcam.moves.help": "Beruhigt die Richtungen, in die du den Kopf gerade nicht bewegst. Höher ist ruhiger.",
-  "webcam.moves.label": "Glättung bei Bewegung",
+  "webcam.moves.label": "Andere Richtungen beruhigen",
   "webcam.no_picture.camera": {
     "one": "{camera} hat seit {count} Sekunde kein Bild geliefert. Headstart wartet weiter. Wenn nichts kommt, drücke auf „Stoppen“ und wähle eine andere Kamera.",
     "other": "{camera} hat seit {count} Sekunden kein Bild geliefert. Headstart wartet weiter. Wenn nichts kommt, drücke auf „Stoppen“ und wähle eine andere Kamera."

@@ -1012,8 +1012,11 @@
   "webcam.list_failed": "Headstart kameraları listeleyemedi.",
   "webcam.listing": "Kameralar aranıyor",
   "webcam.look_again": "Yeniden ara",
+  "webcam.move_amount.label": "Hareket yumuşatma miktarı",
+  "webcam.move_filter.help": "“Sabit tut”, kafan sabitken görüşü sabit tutar. Bu filtre, kafanı oynatırken görüşü yumuşatır.",
+  "webcam.move_filter.label": "Hareket yumuşatma",
   "webcam.moves.help": "Kafanı oynatmadığın yönleri sabitler. Yüksek değer daha dengelidir.",
-  "webcam.moves.label": "Hareket yumuşatma",
+  "webcam.moves.label": "Diğer yönleri sabitle",
   "webcam.no_picture.camera": {
     "one": "{count} saniyedir görüntü gelmiyor: {camera}. Headstart beklemeye devam edecek. Bir şey gelmezse “Durdur”a basıp başka bir kamera seç.",
     "other": "{count} saniyedir görüntü gelmiyor: {camera}. Headstart beklemeye devam edecek. Bir şey gelmezse “Durdur”a basıp başka bir kamera seç."

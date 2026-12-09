@@ -507,7 +507,7 @@ pub(crate) fn view(state: &App) -> Result<WebcamView, String> {
 }
 
 fn tuning(w: &WebcamValues) -> Tuning {
-    Tuning { fov_deg: w.fov_deg, knob: w.smoothing, engine: w.engine, moves: w.moves, camera_tilt: w.camera_tilt }
+    Tuning { fov_deg: w.fov_deg, knob: w.smoothing, engine: w.engine, moves: w.moves, move_filter: w.move_filter, move_amount: w.move_amount, camera_tilt: w.camera_tilt }
 }
 
 /// Gives a running session the field of view and smoothing in `file`.

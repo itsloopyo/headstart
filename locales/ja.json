@@ -983,8 +983,11 @@
   "webcam.list_failed": "カメラの一覧を取得できませんでした。",
   "webcam.listing": "カメラを検索中",
   "webcam.look_again": "再検索",
+  "webcam.move_amount.label": "動作中のスムージングの強さ",
+  "webcam.move_filter.help": "「ホールド」は、頭を動かしていない間の視点を安定させます。このフィルターは、頭を動かしている間の視点を滑らかにします。",
+  "webcam.move_filter.label": "動作中のスムージング",
   "webcam.moves.help": "頭を動かしていない方向のぶれを抑えます。高いほど安定します。",
-  "webcam.moves.label": "動作中のスムージング",
+  "webcam.moves.label": "ほかの方向の安定化",
   "webcam.no_picture.camera": {
     "other": "{camera}から{count}秒間映像が届いていません。このまま待ち続けます。届かない場合は、「停止」を押して別のカメラを選んでください。"
   },

@@ -1012,8 +1012,11 @@
   "webcam.list_failed": "O Headstart não conseguiu listar as câmeras.",
   "webcam.listing": "Procurando câmeras",
   "webcam.look_again": "Procurar de novo",
+  "webcam.move_amount.label": "Nível de suavização dos movimentos",
+  "webcam.move_filter.help": "Fixar mantém a visão firme enquanto sua cabeça está parada. Este filtro suaviza a visão enquanto você move a cabeça.",
+  "webcam.move_filter.label": "Suavização dos movimentos",
   "webcam.moves.help": "Estabiliza as direções em que você não está movendo a cabeça. Mais alto deixa mais estável.",
-  "webcam.moves.label": "Suavização dos movimentos",
+  "webcam.moves.label": "Estabilizar as outras direções",
   "webcam.no_picture.camera": {
     "one": "{camera} está há {count} segundo sem enviar imagem. O Headstart vai continuar esperando. Se nada chegar, aperte Parar e escolha outra câmera.",
     "other": "{camera} está há {count} segundos sem enviar imagem. O Headstart vai continuar esperando. Se nada chegar, aperte Parar e escolha outra câmera."

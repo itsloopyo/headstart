@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use headshot::calibration::{Calibration, Centre, Tick};
 use headshot::camera_tilt::CameraTilt;
@@ -45,6 +45,26 @@ const MAX_REOPENS: u32 = 3;
 const MISSED_SHOWN_MS: u64 = 5000;
 const PREVIEW_MAX_WIDTH: usize = 320;
 
+/// The filter that smooths a moving head after Hold, which passes a move through as read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveFilter {
+    OneEuro,
+    Accela,
+    Off,
+}
+
+impl MoveFilter {
+    /// [`WEBCAM_SMOOTHING`]'s.
+    pub fn webcam_default() -> MoveFilter {
+        match WEBCAM_SMOOTHING.after_engine {
+            Engine::OneEuro => MoveFilter::OneEuro,
+            Engine::Accela => MoveFilter::Accela,
+            other => unreachable!("the runtime's filter after Hold is One Euro or Accela, not {other:?}"),
+        }
+    }
+}
+
 /// The settings that can change while a session runs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tuning {
@@ -57,8 +77,23 @@ pub struct Tuning {
     /// How firmly Hold holds an axis the head is not moving while it moves another, 0 not at
     /// all to 1 most.
     pub moves: f64,
+    /// The filter run on what Hold gives, and its amount, 0 for none to 1 heaviest.
+    pub move_filter: MoveFilter,
+    pub move_amount: f64,
     /// The camera's tilt is measured from its first frames and the centre levelled by it.
     pub camera_tilt: bool,
+}
+
+impl Tuning {
+    fn smoothing(&self) -> Smoothing {
+        // headshot runs no filter after Hold at 0.
+        let (after_engine, after_hold) = match self.move_filter {
+            MoveFilter::OneEuro => (Engine::OneEuro, self.move_amount),
+            MoveFilter::Accela => (Engine::Accela, self.move_amount),
+            MoveFilter::Off => (Engine::OneEuro, 0.0),
+        };
+        Smoothing { engine: self.engine, knob: self.knob, moves: self.moves, after_engine, after_hold }
+    }
 }
 
 /// A small grey copy of the camera frame, for the window to draw.
@@ -542,9 +577,7 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
     while !stop.load(Ordering::Acquire) {
         let new_tuning = shared.lock().unwrap().tuning;
         if new_tuning != tuning {
-            if new_tuning.knob != tuning.knob || new_tuning.moves != tuning.moves {
-                output.pose.set_knobs(new_tuning.knob, new_tuning.moves, WEBCAM_SMOOTHING.after_hold);
-            }
+            output.retune(&new_tuning);
             if new_tuning.fov_deg != tuning.fov_deg {
                 output.pose.restart();
                 shared.lock().unwrap().drop_centre();
@@ -558,7 +591,6 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
                     shared.lock().unwrap().state.camera_tilt = None;
                 }
             }
-            output.pose.set_engine(new_tuning.engine);
             live.tracker.set_fov(new_tuning.fov_deg);
             tuning = new_tuning;
         }
@@ -639,9 +671,14 @@ struct Output {
 
 impl Output {
     fn new(centre: Option<Centre>, tuning: &Tuning, sender: Sender) -> Output {
-        let smoothing = Smoothing { engine: tuning.engine, knob: tuning.knob, moves: tuning.moves, ..WEBCAM_SMOOTHING };
-        let pose = headshot::output::Output::with(centre, &smoothing).expect("the default's filter after Hold is one Hold can run");
+        let pose = headshot::output::Output::with(centre, &tuning.smoothing()).expect("a move filter is one Hold can run");
         Output { pose, sender }
+    }
+
+    /// Takes up `tuning`'s smoothing.
+    fn retune(&mut self, tuning: &Tuning) {
+        let s = tuning.smoothing();
+        self.pose.set_smoothing(s.engine, s.after_engine, s.knob, s.moves, s.after_hold).expect("a move filter is one Hold can run");
     }
 
     /// The camera's up in the tracker's raw frame, or None for a camera taken as level. A
@@ -892,7 +929,15 @@ mod tests {
     const MS: i64 = 1_000_000;
 
     fn tuning() -> Tuning {
-        Tuning { fov_deg: headshot::tracker::DEFAULT_FOV_DEG, knob: headshot::smoothing::DEFAULT_KNOB, engine: Engine::default(), moves: 0.0, camera_tilt: false }
+        Tuning {
+            fov_deg: headshot::tracker::DEFAULT_FOV_DEG,
+            knob: headshot::smoothing::DEFAULT_KNOB,
+            engine: Engine::default(),
+            moves: 0.0,
+            move_filter: MoveFilter::webcam_default(),
+            move_amount: WEBCAM_SMOOTHING.after_hold,
+            camera_tilt: false,
+        }
     }
 
     /// A head seen by a camera turned 40 degrees and pitched 30, captured at `capture_ns`.
@@ -957,6 +1002,44 @@ mod tests {
         // The filter after Hold (WEBCAM_SMOOTHING's) is still a little short of a stopped turn six
         // frames on.
         assert!(last > 15.5, "a turn that stopped at 18 degrees was sent as {last} six frames on");
+    }
+
+    /// What goes out for a turn to 18 degrees, with `before` the tuning a session opened with and
+    /// `after` the one it was given before the first frame.
+    fn turn_sent(before: &Tuning, after: &Tuning) -> Vec<f64> {
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        receiver.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
+        let mut output = Output::new(None, before, sender);
+        output.retune(after);
+        let moving = Signals { motion: 0.03, flow: None, distance_cm: None };
+        [0.0, 6.0, 12.0, 18.0, 18.0]
+            .into_iter()
+            .enumerate()
+            .map(|(frame, yaw)| {
+                let t = (1000 + frame as i64 * 33) * MS;
+                let raw = Pose { quat: headshot::quat::from_euler_yxz(yaw, 0.0, 0.0), capture_ns: t, ..Pose::ZERO }.with_euler_from_quat();
+                output.step(Some(&raw), Some(&moving), t);
+                sent_yaw(&receiver)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn hold_smooths_a_turn_with_the_move_filter_and_amount_picked() {
+        let with = |move_filter, move_amount| Tuning { engine: Engine::Hold, move_filter, move_amount, ..tuning() };
+        let one_euro = with(MoveFilter::OneEuro, 0.35);
+        let off = with(MoveFilter::Off, 0.35);
+        for (tuning, name) in [(&one_euro, "One Euro"), (&with(MoveFilter::Accela, 0.35), "Accela")] {
+            let sent = turn_sent(&off, tuning);
+            assert!(sent[3] < 17.0, "{name} sent a turn to 18 degrees as {sent:?}, not smoothed");
+            assert_eq!(sent, turn_sent(tuning, tuning), "{name} picked while a session runs is not {name} from its start");
+        }
+        assert_ne!(turn_sent(&one_euro, &one_euro), turn_sent(&one_euro, &with(MoveFilter::Accela, 0.35)));
+        let (light, heavy) = (turn_sent(&one_euro, &with(MoveFilter::OneEuro, 0.1)), turn_sent(&one_euro, &with(MoveFilter::OneEuro, 0.9)));
+        assert!(heavy[3] < light[3], "One Euro at 0.9 sent {heavy:?}, no further behind than at 0.1, {light:?}");
+        let sent = turn_sent(&one_euro, &off);
+        assert!((sent[3] - 18.0).abs() < 1e-4, "with no move filter a turn to 18 degrees was sent as {sent:?}, not as read");
     }
 
     #[test]

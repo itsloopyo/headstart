@@ -1012,8 +1012,11 @@
   "webcam.list_failed": "Headstart non è riuscito a elencare le webcam.",
   "webcam.listing": "Ricerca delle webcam",
   "webcam.look_again": "Cerca di nuovo",
+  "webcam.move_amount.label": "Intensità dello smoothing dei movimenti",
+  "webcam.move_filter.help": "«Blocco» tiene stabile la visuale quando la testa è ferma. Questo filtro la rende più fluida quando muovi la testa.",
+  "webcam.move_filter.label": "Smoothing dei movimenti",
   "webcam.moves.help": "Stabilizza le direzioni in cui non stai muovendo la testa. Più è alto, più è stabile.",
-  "webcam.moves.label": "Smoothing dei movimenti",
+  "webcam.moves.label": "Stabilizza le altre direzioni",
   "webcam.no_picture.camera": {
     "one": "{camera} non invia immagini da {count} secondo. Headstart continuerà ad aspettare. Se non arriva nulla, premi Ferma e scegli un'altra webcam.",
     "other": "{camera} non invia immagini da {count} secondi. Headstart continuerà ad aspettare. Se non arriva nulla, premi Ferma e scegli un'altra webcam."

@@ -216,6 +216,9 @@ export interface MouseLookSettings extends MouseLookValues {
   exe: string;
 }
 
+/** The filter that smooths a moving head after Hold. */
+export type MoveFilter = "one_euro" | "accela" | "off";
+
 export type SmoothingEngine = "off" | "accela" | "one_euro" | "steady" | "hold";
 
 export interface WebcamSettings {
@@ -225,8 +228,10 @@ export interface WebcamSettings {
   /** The chosen camera's listed field of view, if it is one Headstart knows. */
   fov_listed: { product: string; fov_deg: number } | null;
   smoothing: number;
-  /** How much Hold smooths a move, 0 not at all to 1 most. */
+  /** How firmly Hold holds an axis the head is not moving while it moves another, 0 not at all to 1 most. */
   moves: number;
+  move_filter: MoveFilter;
+  move_amount: number;
   engine: SmoothingEngine;
   /** Whether the window asks the player to pick a webcam when several are plugged in and none was chosen, or the chosen one is not plugged in. */
   ask_camera: boolean;
@@ -236,7 +241,7 @@ export interface WebcamSettings {
   send_port: number | null;
   /** Whether the camera's tilt is measured as the webcam starts and the centre levelled by it. */
   camera_tilt: boolean;
-  set: { fov_deg: boolean; smoothing: boolean; moves: boolean; engine: boolean; ask_camera: boolean };
+  set: { fov_deg: boolean; smoothing: boolean; moves: boolean; move_filter: boolean; move_amount: boolean; engine: boolean; ask_camera: boolean };
 }
 
 /** Accela for trackers other than the webcam, which each game's backend runs. */
@@ -346,6 +351,8 @@ export type Setting =
   | { key: "webcam_smoothing_engine"; value: SmoothingEngine }
   | { key: "webcam_smoothing_amount"; value: number }
   | { key: "webcam_smoothing_moves"; value: number }
+  | { key: "webcam_smoothing_move_filter"; value: MoveFilter }
+  | { key: "webcam_smoothing_move_amount"; value: number }
   | { key: "webcam_ask_camera"; value: boolean }
   | { key: "webcam_auto_start"; value: boolean }
   | { key: "webcam_send_port"; value: number }
@@ -378,6 +385,8 @@ export type SettingKey =
   | { key: "webcam_smoothing_engine" }
   | { key: "webcam_smoothing_amount" }
   | { key: "webcam_smoothing_moves" }
+  | { key: "webcam_smoothing_move_filter" }
+  | { key: "webcam_smoothing_move_amount" }
   | { key: "webcam_ask_camera" }
   | { key: "webcam_auto_start" }
   | { key: "webcam_send_port" }

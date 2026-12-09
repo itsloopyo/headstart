@@ -983,8 +983,11 @@
   "webcam.list_failed": "Headstart ดึงรายชื่อกล้องไม่สำเร็จ",
   "webcam.listing": "กำลังหากล้อง",
   "webcam.look_again": "ค้นหาอีกครั้ง",
+  "webcam.move_amount.label": "ระดับความสมูทตอนขยับ",
+  "webcam.move_filter.help": "Hold (ล็อกนิ่ง) ทำให้มุมมองนิ่งตอนหัวอยู่เฉยๆ ส่วนตัวกรองนี้ทำให้มุมมองสมูทตอนขยับหัว",
+  "webcam.move_filter.label": "ความสมูทตอนขยับ",
   "webcam.moves.help": "ทำให้ทิศที่คุณไม่ได้ขยับหัวนิ่งขึ้น ค่ามากจะนิ่งกว่า",
-  "webcam.moves.label": "ความสมูทตอนขยับ",
+  "webcam.moves.label": "ทำให้ทิศอื่นนิ่ง",
   "webcam.no_picture.camera": {
     "other": "{camera} ไม่ส่งภาพมา {count} วินาทีแล้ว Headstart จะรอต่อไป ถ้ายังไม่มีอะไรมา ให้กด “หยุด” แล้วเลือกกล้องอื่น"
   },

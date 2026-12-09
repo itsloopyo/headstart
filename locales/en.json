@@ -1012,8 +1012,11 @@
   "webcam.list_failed": "Headstart could not list the cameras.",
   "webcam.listing": "Looking for cameras",
   "webcam.look_again": "Look again",
+  "webcam.move_amount.label": "Move smoothing amount",
+  "webcam.move_filter.help": "Hold steadies the view while your head is still. This filter smooths it while your head moves.",
+  "webcam.move_filter.label": "Move smoothing",
   "webcam.moves.help": "Steadies the directions you aren't moving your head in. Higher is steadier.",
-  "webcam.moves.label": "Move smoothing",
+  "webcam.moves.label": "Steady other directions",
   "webcam.no_picture.camera": {
     "one": "{camera} hasn't sent a picture for {count} second. Headstart will keep waiting. If nothing comes, press Stop and pick another camera.",
     "other": "{camera} hasn't sent a picture for {count} seconds. Headstart will keep waiting. If nothing comes, press Stop and pick another camera."

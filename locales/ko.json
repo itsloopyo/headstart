@@ -983,8 +983,11 @@
   "webcam.list_failed": "카메라 목록을 가져오지 못했습니다.",
   "webcam.listing": "카메라 찾는 중",
   "webcam.look_again": "다시 찾기",
+  "webcam.move_amount.label": "움직임 스무딩 강도",
+  "webcam.move_filter.help": "‘홀드’는 머리를 가만히 두는 동안 시점을 안정시킵니다. 이 필터는 머리를 움직이는 동안 시점을 부드럽게 합니다.",
+  "webcam.move_filter.label": "움직임 스무딩",
   "webcam.moves.help": "머리를 움직이지 않는 방향의 흔들림을 줄입니다. 높을수록 안정적입니다.",
-  "webcam.moves.label": "움직임 스무딩",
+  "webcam.moves.label": "다른 방향 안정화",
   "webcam.no_picture.camera": {
     "other": "{camera} 카메라에서 {count}초 동안 영상이 들어오지 않았습니다. 계속 기다립니다. 그래도 들어오지 않으면 ‘중지’를 누르고 다른 카메라를 고르세요."
   },

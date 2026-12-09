@@ -1041,8 +1041,11 @@
   "webcam.list_failed": "Nie udało się pobrać listy kamer.",
   "webcam.listing": "Szukanie kamer",
   "webcam.look_again": "Szukaj ponownie",
+  "webcam.move_amount.label": "Siła wygładzania ruchu",
+  "webcam.move_filter.help": "Trzymanie stabilizuje widok, gdy nie ruszasz głową. Ten filtr wygładza go, gdy nią ruszasz.",
+  "webcam.move_filter.label": "Wygładzanie ruchu",
   "webcam.moves.help": "Stabilizuje kierunki, w których nie ruszasz głową. Wyższa wartość to większa stabilność.",
-  "webcam.moves.label": "Wygładzanie ruchu",
+  "webcam.moves.label": "Stabilizacja innych kierunków",
   "webcam.no_picture.camera": {
     "one": "{camera} nie wysyła obrazu od {count} sekundy. Headstart czeka dalej. Jeśli nic się nie pojawi, naciśnij Stop i wybierz inną kamerę.",
     "few": "{camera} nie wysyła obrazu od {count} sekund. Headstart czeka dalej. Jeśli nic się nie pojawi, naciśnij Stop i wybierz inną kamerę.",

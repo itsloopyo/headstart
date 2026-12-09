@@ -55,7 +55,7 @@ fn a_version_1_file_reads_without_its_webcam_tracker_and_is_written_at_the_curre
     assert_eq!(written(&store), VERSION_1, "reading leaves the file as it was");
     store.change(&set(Setting::AutoMode(false))).unwrap();
     let text = written(&store);
-    assert!(text.starts_with(&format!("{HEADER}version = 10\n")), "{text}");
+    assert!(text.starts_with(&format!("{HEADER}version = 11\n")), "{text}");
     assert!(!text.contains("tracker ="), "{text}");
     assert_eq!(Store::load(path_in(&dir)).unwrap().file(), &same_now);
 }
@@ -75,7 +75,7 @@ fn a_version_1_file_that_chose_mediapipe_reads_with_its_other_webcam_values() {
     let mut store = Store::load(path_in(&dir)).unwrap();
     assert_eq!(store.file().webcam(), File::default().webcam());
     store.change(&set(Setting::AutoMode(true))).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10\nauto_mode = true\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\nauto_mode = true\n"));
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn a_version_2_file_reads_as_it_stands_and_is_written_at_the_current_version_at_
     let mut store = Store::load(path_in(&dir)).unwrap();
     assert_eq!((store.file().auto_mode, store.file().webcam().fov_deg), (Some(false), 78.0));
     store.change(&set(Setting::OneGameList(true))).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10\nauto_mode = false\none_game_list = true\n\n[webcam]\nfov_deg = 78.0\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\nauto_mode = false\none_game_list = true\n\n[webcam]\nfov_deg = 78.0\n"));
 }
 
 #[test]
@@ -120,11 +120,11 @@ fn the_games_page_is_grouped_until_put_in_one_list_and_grouped_again_once_reset(
     let on: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"one_game_list","value":true}}"#).unwrap();
     store.change(&on).unwrap();
     assert!(store.view().one_game_list);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\none_game_list = true\n\n[webcam]\nfov_deg = 78.0\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\none_game_list = true\n\n[webcam]\nfov_deg = 78.0\n"));
     let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"one_game_list"}}"#).unwrap();
     store.change(&reset).unwrap();
     assert!(!store.view().one_game_list);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\nfov_deg = 78.0\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n\n[webcam]\nfov_deg = 78.0\n"));
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn the_webcam_question_is_asked_until_turned_off_and_asked_again_once_reset() {
     store.change(&off).unwrap();
     assert!(!store.view().webcam.ask_camera);
     assert!(store.view().webcam.set.ask_camera);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\nask_camera = false\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n\n[webcam]\nask_camera = false\n"));
     let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"webcam_ask_camera"}}"#).unwrap();
     store.change(&reset).unwrap();
     assert!(store.view().webcam.ask_camera);
@@ -151,7 +151,7 @@ fn the_webcam_starts_by_itself_until_that_is_turned_off_and_again_once_reset() {
     store.change(&off).unwrap();
     assert!(!store.view().webcam.auto_start);
     assert!(!store.file().webcam_auto_on());
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\nauto_start = false\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n\n[webcam]\nauto_start = false\n"));
     let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"webcam_auto_start"}}"#).unwrap();
     store.change(&reset).unwrap();
     assert!(store.view().webcam.auto_start);
@@ -170,11 +170,11 @@ fn closing_the_window_keeps_headstart_in_the_tray_until_that_is_turned_off_and_a
     let off: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"close_to_tray","value":false}}"#).unwrap();
     store.change(&off).unwrap();
     assert!(!store.view().close_to_tray);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\nclose_to_tray = false\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\nclose_to_tray = false\n"));
     let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"close_to_tray"}}"#).unwrap();
     store.change(&reset).unwrap();
     assert!(store.view().close_to_tray);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n"));
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn headstart_has_not_said_it_is_in_the_tray_until_it_records_that_it_has() {
     assert!(!store.file().told_about_tray());
     store.change(&set(Setting::ToldAboutTray(true))).unwrap();
     assert!(store.file().told_about_tray());
-    assert_eq!(written(&store), format!("{HEADER}version = 10\ntold_about_tray = true\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\ntold_about_tray = true\n"));
     assert!(Store::load(store.path.clone()).unwrap().file().told_about_tray());
 }
 
@@ -201,7 +201,7 @@ fn the_webcam_levels_by_the_camera_tilt_until_that_is_turned_off_and_again_once_
     assert!(off.touches_webcam_tuning(), "a running session takes it at once");
     store.change(&off).unwrap();
     assert!(!store.view().webcam.camera_tilt);
-    assert_eq!(written(&store), format!("{HEADER}version = 10
+    assert_eq!(written(&store), format!("{HEADER}version = 11
 
 [webcam]
 camera_tilt = false
@@ -254,9 +254,9 @@ fn resetting_the_webcam_question_keeps_the_chosen_camera() {
     let mut store = Store::load(path_in(&temp_dir())).unwrap();
     store.change(&set(Setting::WebcamCamera("cam1".into()))).unwrap();
     store.change(&set(Setting::WebcamAskCamera(false))).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\ncamera = \"cam1\"\nask_camera = false\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n\n[webcam]\ncamera = \"cam1\"\nask_camera = false\n"));
     store.change(&Edit::Reset { key: Key::WebcamAskCamera }).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\ncamera = \"cam1\"\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n\n[webcam]\ncamera = \"cam1\"\n"));
     assert!(store.view().webcam.ask_camera);
 }
 
@@ -275,7 +275,7 @@ fn no_file_reads_as_every_default_and_writes_nothing() {
 fn one_change_writes_the_version_and_that_key_only() {
     let mut store = Store::load(path_in(&temp_dir())).unwrap();
     store.change(&set(Setting::WebcamFov(78.0))).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\nfov_deg = 78.0\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n\n[webcam]\nfov_deg = 78.0\n"));
 }
 
 #[test]
@@ -288,7 +288,7 @@ fn a_change_that_leaves_the_file_s_text_as_it_is_writes_nothing() {
     store.change(&set(Setting::WebcamFov(78.0))).unwrap();
     assert!(matches!(store.change(&set(Setting::WebcamFov(80.0))), Err(ChangeError::Failed { .. })));
     assert_eq!(store.file().webcam().fov_deg, 78.0);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam]\nfov_deg = 78.0\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n\n[webcam]\nfov_deg = 78.0\n"));
 }
 
 #[test]
@@ -299,13 +299,13 @@ fn a_kept_old_mod_is_listed_once_in_order_and_reset_offers_it_again() {
     store.change(&set(Setting::KeepOldMod("unreal/The Ascent".into()))).unwrap();
     assert_eq!(
         written(&store),
-        format!("{HEADER}version = 10\n\n[old_mods]\nkeep = [\"rage/Red Dead Redemption 2\", \"unreal/The Ascent\"]\n")
+        format!("{HEADER}version = 11\n\n[old_mods]\nkeep = [\"rage/Red Dead Redemption 2\", \"unreal/The Ascent\"]\n")
     );
     assert!(store.file().keeps_old_mod("unreal/The Ascent"));
     assert!(!store.file().keeps_old_mod("unreal/Thief"));
     store.change(&Edit::Reset { key: Key::KeepOldMod { game: "unreal/The Ascent".into() } }).unwrap();
     store.change(&Edit::Reset { key: Key::KeepOldMod { game: "rage/Red Dead Redemption 2".into() } }).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n"));
 }
 
 #[test]
@@ -317,7 +317,7 @@ fn a_favourite_game_is_listed_once_in_order_and_a_version_7_file_reads_as_it_sta
     store.change(&set(Setting::FavouriteGame("rage/Red Dead Redemption 2".into()))).unwrap();
     store.change(&thief).unwrap();
     assert_eq!(store.view().favourite_games, ["rage/Red Dead Redemption 2", "unreal/Thief"]);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\nfavourite_games = [\"rage/Red Dead Redemption 2\", \"unreal/Thief\"]\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\nfavourite_games = [\"rage/Red Dead Redemption 2\", \"unreal/Thief\"]\n"));
     let not_one: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"favourite_game","game":"unreal/ABZU"}}"#).unwrap();
     store.change(&not_one).unwrap();
     assert_eq!(store.view().favourite_games.len(), 2);
@@ -325,7 +325,7 @@ fn a_favourite_game_is_listed_once_in_order_and_a_version_7_file_reads_as_it_sta
     store.change(&no_thief).unwrap();
     assert_eq!(store.view().favourite_games, ["rage/Red Dead Redemption 2"]);
     store.change(&Edit::Reset { key: Key::FavouriteGame { game: "rage/Red Dead Redemption 2".into() } }).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n"));
 
     assert!(store.change(&set(Setting::FavouriteGame("Thief".into()))).is_err());
     assert!(store.change(&Edit::Reset { key: Key::FavouriteGame { game: "Thief".into() } }).is_err());
@@ -388,7 +388,7 @@ fn box_art_offers_add_up_in_order_and_don_t_ask_again_resets_to_asking() {
     );
     assert_eq!(
         written(&store),
-        format!("{HEADER}version = 10\n\n[box_art]\nask = false\noffered = [1569580, 2677660, 3293010, \"Microsoft.MinecraftUWP\"]\n")
+        format!("{HEADER}version = 11\n\n[box_art]\nask = false\noffered = [1569580, 2677660, 3293010, \"Microsoft.MinecraftUWP\"]\n")
     );
     assert_eq!(Store::load(path_in(&dir)).unwrap().view().box_art.offered.len(), 4);
     let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"box_art_ask"}}"#).unwrap();
@@ -429,7 +429,7 @@ fn reset_removes_the_key_and_an_emptied_table() {
     store.change(&set(Setting::WebcamSmoothingAmount(0.5))).unwrap();
     store.change(&Edit::Reset { key: Key::TrackerPort }).unwrap();
     store.change(&Edit::Reset { key: Key::WebcamSmoothingAmount }).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10\nauto_mode = true\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\nauto_mode = true\n"));
     assert_eq!(store.file().tracker_port(), DEFAULT_PORT);
 }
 
@@ -454,11 +454,11 @@ fn newest_first_is_off_until_turned_on_and_a_version_6_file_reads_as_it_stands()
     let on: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"newest_first","value":true}}"#).unwrap();
     store.change(&on).unwrap();
     assert!(store.view().newest_first);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\nnewest_first = true\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\nnewest_first = true\n"));
     let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"newest_first"}}"#).unwrap();
     store.change(&reset).unwrap();
     assert!(!store.view().newest_first);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n"));
     let older = load_text("version = 6\nupdate_automatically = false\n").unwrap();
     assert!(older.newest_first.is_none() && !older.update_automatically());
 }
@@ -470,11 +470,11 @@ fn updating_automatically_is_on_until_turned_off_and_a_version_5_file_reads_as_i
     let off: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"update_automatically","value":false}}"#).unwrap();
     store.change(&off).unwrap();
     assert!(!store.view().update_automatically);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\nupdate_automatically = false\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\nupdate_automatically = false\n"));
     let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"update_automatically"}}"#).unwrap();
     store.change(&reset).unwrap();
     assert!(store.view().update_automatically);
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n"));
     let older = load_text("version = 5\nclose_to_tray = false\n").unwrap();
     assert!(older.update_automatically() && !older.close_to_tray());
 }
@@ -649,7 +649,7 @@ fn an_earlier_settings_json_carries_only_what_differs_from_its_defaults() {
     let store = Store::load_carrying(path_in(&dir), &legacy).unwrap();
     assert_eq!(
         written(&store),
-        format!("{HEADER}version = 10\n\n[tracker]\nport = 5000\n\n[mouse_look.\"a.exe\"]\ninvert_yaw = true\n")
+        format!("{HEADER}version = 11\n\n[tracker]\nport = 5000\n\n[mouse_look.\"a.exe\"]\ninvert_yaw = true\n")
     );
 }
 
@@ -659,7 +659,7 @@ fn move_smoothing_is_at_its_default_until_set_and_a_reset_takes_it_back() {
     let mut store = Store::load(path_in(&dir)).unwrap();
     assert_eq!((store.file().webcam().moves, store.file().webcam().set.moves), (WEBCAM_SMOOTHING.moves, false));
     store.change(&set(Setting::WebcamSmoothingMoves(0.5))).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10
+    assert_eq!(written(&store), format!("{HEADER}version = 11
 
 [webcam.smoothing]
 moves = 0.5
@@ -668,6 +668,29 @@ moves = 0.5
     store.change(&Edit::Reset { key: Key::WebcamSmoothingMoves }).unwrap();
     assert_eq!(store.file().webcam().moves, WEBCAM_SMOOTHING.moves);
     assert!(store.change(&set(Setting::WebcamSmoothingMoves(1.5))).is_err(), "a move smoothing past 100% is refused");
+}
+
+#[test]
+fn the_move_filter_and_its_amount_are_at_their_defaults_until_set_and_a_reset_takes_them_back() {
+    let dir = temp_dir();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    let w = store.file().webcam();
+    assert_eq!((w.move_filter, w.move_amount), (MoveFilter::webcam_default(), WEBCAM_SMOOTHING.after_hold));
+    assert_eq!((w.set.move_filter, w.set.move_amount), (false, false));
+    let picked: Edit = serde_json::from_str(r#"{"kind": "set", "setting": {"key": "webcam_smoothing_move_filter", "value": "accela"}}"#).unwrap();
+    assert!(picked.touches_webcam_tuning());
+    store.change(&picked).unwrap();
+    store.change(&set(Setting::WebcamSmoothingMoveAmount(0.6))).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n\n[webcam.smoothing]\nmove_filter = \"accela\"\nmove_amount = 0.6\n"));
+    let w = Store::load(path_in(&dir)).unwrap().file().webcam();
+    assert_eq!((w.move_filter, w.move_amount, w.set.move_filter, w.set.move_amount), (MoveFilter::Accela, 0.6, true, true));
+    assert!(store.change(&set(Setting::WebcamSmoothingMoveAmount(1.5))).is_err());
+    store.change(&Edit::Reset { key: Key::WebcamSmoothingMoveFilter }).unwrap();
+    assert_eq!(store.file().webcam().move_filter, MoveFilter::webcam_default());
+    store.change(&Edit::Reset { key: Key::WebcamSmoothingMoveAmount }).unwrap();
+    assert_eq!(store.file().webcam, None, "a table left with nothing set is dropped");
+    let m = unreadable(load_text("version = 11\n\n[webcam.smoothing]\nmove_filter = \"hold\"\n").unwrap_err());
+    assert!(m.contains("line 4") && m.contains("hold"), "{m}");
 }
 
 #[test]
@@ -681,7 +704,7 @@ fn the_webcam_sends_to_any_port_even_one_headstart_listens_on() {
     }
     store.change(&set(Setting::TrackerPort(4300))).unwrap();
     store.change(&set(Setting::WebcamSendPort(4242))).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10
+    assert_eq!(written(&store), format!("{HEADER}version = 11
 
 [tracker]
 port = 4300
@@ -706,7 +729,7 @@ fn tracker_smoothing_reads_and_writes_and_a_missing_table_is_off_at_the_default_
         store.change(&set(Setting::TrackerSmoothingPlayer { player, on })).unwrap();
     }
     store.change(&set(Setting::TrackerSmoothingAmount(0.5))).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[tracker.smoothing]\nplayers = [2, 8]\namount = 0.5\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n\n[tracker.smoothing]\nplayers = [2, 8]\namount = 0.5\n"));
     let again = Store::load(path_in(&dir)).unwrap();
     assert_eq!(again.file().tracker_smoothing().players, vec![2, 8]);
     store.change(&set(Setting::TrackerSmoothingAmount(0.75))).unwrap();
@@ -744,7 +767,7 @@ fn an_earlier_settings_json_carries_each_filter_as_itself() {
         std::fs::write(&legacy, format!(r#"{{"webcam": {{"camera": null, "engine": "{engine}"}}}}"#)).unwrap();
         let store = Store::load_carrying(path_in(&dir), &legacy).unwrap();
         assert_eq!(store.file().webcam().engine, expected);
-        assert_eq!(written(&store), format!("{HEADER}version = 10\n\n[webcam.smoothing]\nengine = \"{engine}\"\n"));
+        assert_eq!(written(&store), format!("{HEADER}version = 11\n\n[webcam.smoothing]\nengine = \"{engine}\"\n"));
     }
 }
 
@@ -792,13 +815,13 @@ fn the_language_the_player_picks_is_kept_and_reset_follows_the_system() {
     assert!(!store.view().language_set);
     for l in headstart_core::locale::languages() {
         store.change(&Edit::Set { setting: Setting::Language(l.code.clone()) }).unwrap();
-        assert_eq!(written(&store), format!("{HEADER}version = 10\nlanguage = \"{}\"\n", l.code));
+        assert_eq!(written(&store), format!("{HEADER}version = 11\nlanguage = \"{}\"\n", l.code));
         assert_eq!((store.view().language, store.view().language_set), (l.code.clone(), true));
     }
     let e = store.change(&Edit::Set { setting: Setting::Language("tlh".into()) }).unwrap_err();
     assert!(matches!(&e, ChangeError::Refused { message } if message.starts_with("the language is \"tlh\"; it is one of en, zh-CN")), "{e:?}");
     store.change(&Edit::Reset { key: Key::Language }).unwrap();
-    assert_eq!(written(&store), format!("{HEADER}version = 10\n"));
+    assert_eq!(written(&store), format!("{HEADER}version = 11\n"));
     assert_eq!(store.view().language, store.view().system_language);
 }
 

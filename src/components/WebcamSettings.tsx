@@ -4,7 +4,7 @@
 import { memo, type ReactNode } from "react";
 import { Webcam as WebcamIcon } from "lucide-react";
 import { num, problemOf, t } from "@/lib/i18n";
-import { ipc, type Setting, type SettingKey, type SmoothingEngine, type WebcamSession, type WebcamView } from "@/lib/ipc";
+import { ipc, type MoveFilter, type Setting, type SettingKey, type SmoothingEngine, type WebcamSession, type WebcamView } from "@/lib/ipc";
 import { changeSetting } from "@/lib/settings";
 import { Problem, ResetButton, Segmented, Slider, Switch } from "./OptionControls";
 import { percent } from "./Connection";
@@ -13,6 +13,8 @@ import { Card } from "./SourceCard";
 import { useWebcamAct } from "./WebcamCard";
 
 const ENGINES: SmoothingEngine[] = ["steady", "hold", "accela", "one_euro", "off"];
+
+const MOVE_FILTERS: MoveFilter[] = ["one_euro", "accela", "off"];
 
 const FOV_MIN = 30;
 const FOV_MAX = 120;
@@ -89,6 +91,34 @@ export const WebcamSettings = memo(function WebcamSettings({
             help={webcam.settings.engine === "hold" ? t("webcam.amount.help_hold") : t("webcam.amount.help")}
             onSet={(value) => tuneLive({ key: "webcam_smoothing_amount", value })}
             onReset={set.smoothing ? () => reset({ key: "webcam_smoothing_amount" }) : undefined}
+          />
+        )}
+        {webcam.settings.engine === "hold" && (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <span className="min-w-36 max-w-56 text-sm text-ink">{t("webcam.move_filter.label")}</span>
+              <Segmented
+                label={t("webcam.move_filter.label")}
+                options={MOVE_FILTERS.map((mode) => ({ mode, label: t(`webcam.engine.${mode}`) }))}
+                current={webcam.settings.move_filter}
+                onPick={(value) => tune({ key: "webcam_smoothing_move_filter", value })}
+              />
+              {set.move_filter && <ResetButton label={t("webcam.move_filter.label")} onReset={() => reset({ key: "webcam_smoothing_move_filter" })} />}
+            </div>
+            <p className="max-w-3xl text-xs text-muted">{t("webcam.move_filter.help")}</p>
+          </div>
+        )}
+        {webcam.settings.engine === "hold" && webcam.settings.move_filter !== "off" && (
+          <LabelledSlider
+            setting="move_amount"
+            min={0}
+            max={1}
+            step={0.05}
+            value={webcam.settings.move_amount}
+            text={percent}
+            help={t("webcam.amount.help")}
+            onSet={(value) => tuneLive({ key: "webcam_smoothing_move_amount", value })}
+            onReset={set.move_amount ? () => reset({ key: "webcam_smoothing_move_amount" }) : undefined}
           />
         )}
         {webcam.settings.engine === "hold" && (
@@ -169,7 +199,7 @@ function LabelledSlider({
   onSet,
   onReset,
 }: {
-  setting: "amount" | "moves" | "fov";
+  setting: "amount" | "moves" | "move_amount" | "fov";
   min: number;
   max: number;
   step: number;
