@@ -1587,11 +1587,21 @@ void TestProfiles() {
     CHECK(Throws("schema = 1\n[game]\nengine = \"unreal\"\n"));
 }
 
-}  // namespace
+void TheWolfensteinProfileReads() {
+    const ip::Profile wolf = ip::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"WolfNewOrder_x64.exe");
+    CHECK(wolf.ads && wolf.ads->aiming.size() == 1 && wolf.ads->aiming[0].root == "idPresentablePlayer");
+    CHECK(wolf.collision.mask == std::optional<std::uint32_t>(0x802085));
+    CHECK(std::fabs(wolf.collision.radiusCm - 12.7) < 1e-9 && wolf.levelGate && wolf.pausedGate);
+    CHECK(std::fabs(wolf.unitsPerMetre - 39.3701) < 1e-9);
+    CHECK(wolf.reticle && wolf.reticle->mask == 0x802085 && wolf.reticle->follow.size() == 2 &&
+          wolf.reticle->view.text == "<idPresentablePlayer>.view.gameview");
+    CHECK(wolf.rig && wolf.rig->function == "player_camera_game" && wolf.rig->onlyWhile && wolf.rig->onlyWhileEquals == 8191);
+    CHECK(wolf.lacksHead && wolf.lacksLight && wolf.lacksHead->find("hands") != std::string::npos);
+    CHECK(wolf.gates.size() == 1 && wolf.gates[0].path.text == "<idPlayer>.controlledCameraEntity" &&
+          wolf.gates[0].kind == uht::profile::BasicGate<uht::idt::Path>::Kind::UnlessEquals && wolf.gates[0].value == 8191);
+}
 
-#ifdef UHT_PRERELEASE_PROFILES_DIR
-#include "idtech5_tests.prerelease.inc"
-#endif
+}  // namespace
 
 int main() {
     uht::test::Run("TestFrame", [] { TestFrame(); });
@@ -1616,8 +1626,6 @@ int main() {
     uht::test::Run("TestHeldGunOnTheAim", [] { TestHeldGunOnTheAim(); });
     uht::test::Run("TestGateHold", [] { TestGateHold(); });
     uht::test::Run("TestProfiles", [] { TestProfiles(); });
-#ifdef UHT_PRERELEASE_PROFILES_DIR
-    uht::test::Run("PrereleaseTests", [] { PrereleaseTests(); });
-#endif
+    uht::test::Run("TheWolfensteinProfileReads", [] { TheWolfensteinProfileReads(); });
     return uht::test::Tally();
 }

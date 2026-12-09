@@ -105,6 +105,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 - DOOM 3: BFG Edition
 - Dungeon Defenders
 - Dying Light 2
+- Easy Delivery Co
 - Eternal Afternoon
 - F.E.A.R.
 - Fallout 3
@@ -159,6 +160,8 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 - RoadCraft
 - Roadside Research
 - RV There Yet?
+- S.T.A.L.K.E.R.: Call of Prypiat Enhanced Edition
+- S.T.A.L.K.E.R.: Shadow of Chornobyl Enhanced Edition
 - Scorn
 - Screencheat
 - Shadows of Doubt
@@ -193,6 +196,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 - What Remains of Edith Finch
 - Wobbly Life
 - Wolfenstein II: The New Colossus
+- Wolfenstein: The New Order
 - Wreckfest
 - Wreckfest 2
 - YAPYAP

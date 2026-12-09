@@ -2,3 +2,11 @@ name = "idtech5"
 label = "id Tech 5 backend"
 about = "type-table discovery, renderView hook, per-game profiles"
 dll = "UniversalHeadTracking.IdTech5.dll"
+
+# MegaTexture streaming keeps its pages in a folder beside the executable. id Tech 6
+# and 7 games (DOOM 2016, Wolfenstein II) keep one too and belong to native/idtech, so
+# the claim also names the executables this backend has been run on.
+[[game]]
+label = "id Tech 5"
+exe = ["WolfNewOrder_x64.exe"]
+files = ["virtualtextures"]

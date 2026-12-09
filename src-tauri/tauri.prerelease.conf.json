@@ -26,8 +26,6 @@
       "../native/build/x86/evolution/Release/UniversalHeadTracking.Evolution.x86.dll": "backend/evolution/UniversalHeadTracking.Evolution.x86.dll",
       "../native/frostbite/manifest.toml": "backend/frostbite/manifest.toml",
       "../native/build/x64/frostbite/Release/UniversalHeadTracking.Frostbite.dll": "backend/frostbite/UniversalHeadTracking.Frostbite.dll",
-      "../native/idtech5/manifest.toml": "backend/idtech5/manifest.toml",
-      "../native/build/x64/idtech5/Release/UniversalHeadTracking.IdTech5.dll": "backend/idtech5/UniversalHeadTracking.IdTech5.dll",
       "../native/iw/manifest.toml": "backend/iw/manifest.toml",
       "../native/build/x64/iw/Release/UniversalHeadTracking.IW.dll": "backend/iw/UniversalHeadTracking.IW.dll",
       "../native/build/x86/iw/Release/UniversalHeadTracking.IW.x86.dll": "backend/iw/UniversalHeadTracking.IW.x86.dll",

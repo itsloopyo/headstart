@@ -1,0 +1,67 @@
+schema = 1
+
+[game]
+name = "Easy Delivery Co"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 3293010, read 2026-12-03)"
+exe = "EasyDeliveryCo.exe"
+engine = "unity"
+steam = 3293010
+gog = 1186701134
+# The Game Pass copy's Identity Name (its MicrosoftGame.config). That copy runs the same exe name, 64-bit
+# and on Mono.
+microsoft = "OroInteractive.20054D907281A"
+culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
+weapon = "none: a delivery driving game with no weapon ([absent] ads)"
+crosshair = "none: no crosshair, reticle or aim anywhere in the game's code (Assembly-CSharp of the Game Pass copy, read 2026-12-09)"
+
+# TrainIntro is a train ride with no control, and TitleScreen and Credits are menus.
+[gates]
+scenes = ["menu", "title", "main", "load", "boot", "intro", "credit"]
+
+[[gate]]
+kind = "while_true"
+path = "PauseSystem.paused"
+reason = "pause menu or photo mode"
+unreadable = "pass_if_missing"
+
+[apply]
+mode = "view_matrix"
+
+# The words and icons the game pins to the world (road signs, prompts such as "get in", delivery markers)
+# are drawn into the HUD's texture, which its own camera (Camera Persp) shows. These three place each
+# one through sHUD.WorldToHUDPoint, which drops a point behind carCamera's transform and puts the rest
+# through carCamera.WorldToScreenPoint. They only read the camera, so they run with it as drawn, its
+# transform included: a point behind the turned head would otherwise be mirrored back onto the screen.
+# WorldToHUDPoint itself is left alone: sHUD.CashPay flies the coins to the point it gives and the
+# dialogue waits for them to land, so a payment must not depend on where the head is turned.
+[[scope]]
+method = "sHUD.DrawWorldPointMarker"
+view = "drawn"
+
+[[scope]]
+method = "sHUD.DrawWorldPointLabel"
+view = "drawn"
+
+[[scope]]
+method = "sHUD.DrawWorldPointSprite"
+view = "drawn"
+
+# A sign's own test for being in front of the camera reads the same transform, so without this the
+# words of a sign beside the truck go out while the head is turned to it. The rest of the method only
+# picks and places the words.
+[[scope]]
+method = "RoadSign.Update"
+view = "drawn"
+
+# The truck is kept: a lean must not pass through the cab.
+[collision]
+radius_cm = 10
+exclude_layers = ["Players"]
+
+[axes]
+pivot_forward_m = 0.08
+
+# Assembly-CSharp has no weapon, gun or scope; sCameraController widens the field of view only with
+# the truck's speed, and the scroll zoom is sFreeCam's, photo mode, which the pause gate holds.
+[absent]
+ads = "a delivery driving game with no weapon, sights or zoom"

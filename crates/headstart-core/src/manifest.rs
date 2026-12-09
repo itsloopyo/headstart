@@ -852,11 +852,8 @@ files = ["../Data/*.pak"]
 
     #[test]
     fn the_id_tech_5_manifest_claims_its_executables_beside_a_virtualtextures_folder() {
-        // Its only game claimed this way, Wolfenstein: The New Order, is pre-release.
-        let Some(private) = crate::shipped::prerelease_native() else { return };
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/idtech5").join(MANIFEST_NAME);
-        let mut idtech5 = parse_ok("idtech5", &std::fs::read_to_string(path).unwrap());
-        add_prerelease_games(&mut idtech5, &std::fs::read_to_string(private.join("idtech5").join(PRERELEASE_GAMES_NAME)).unwrap()).unwrap();
+        let idtech5 = parse_ok("idtech5", &std::fs::read_to_string(path).unwrap());
         let set = Backends { list: vec![idtech5] };
         let wolf = fake_fs(&[(r"C:\Games\Example\Bin", &[("base", true), ("virtualtextures", true), ("bink2w64.dll", false)])]);
         let id = set.identify_with(&probe("WolfNewOrder_x64.exe"), &wolf, &NoProcess).unwrap();

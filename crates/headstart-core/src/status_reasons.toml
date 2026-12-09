@@ -14,7 +14,7 @@ dead = [
 ]
 paused = [
   "a pause", "game clock stopped", "game paused", "gameplay paused", "pause menu", "pause menu open",
-  "pause or death menu", "paused", "the game is paused", "the pause menu", "the pause menu is up",
+  "pause menu or photo mode", "pause or death menu", "paused", "the game is paused", "the pause menu", "the pause menu is up",
   "game time is stopped: the pause menu, an inventory screen or an alt-tab",
 ]
 menu = [
@@ -42,7 +42,7 @@ loading = [
 cutscene = [
   "a braindance", "a cut scene", "a cut scene or menu situation", "a cutscene", "a cutscene is playing",
   "a cutscene is running", "a cutscene's camera has the view", "a letterboxed cutscene", "a scene has the camera",
-  "a scripted camera", "a scripted camera (the intro or the rescue)",
+  "a scripted camera", "a scripted camera has the view", "a scripted camera (the intro or the rescue)",
   "a scripted scene that plays the player's body (LIMITVIEW_NARROW)",
   "a scripted scene that plays the player's body (LIMITVIEW_WIDE)",
   "a screen, cutscene, dialogue or ragdoll has the camera", "cinematic", "cinematic view", "cutscene",
@@ -78,7 +78,7 @@ camera = [
   "pawn is not in its first-person camera mode", "player camera not active", "player camera not in control",
   "player camera off", "signalscope zoomed", "spectating",
   "the camera is not one the player looks through", "the camera is not the player's",
-  "the camera is not the player's eye",
+  "the camera is not the player's eye", "the view is not the player's",
   "the camera is on something other than the player (free camera, cutscene, a fixed shot)",
   "the game is turning the view", "the game's idle showcase camera circles the car",
   "the retro game's capture camera is drawn, not this view", "view forced onto a target",

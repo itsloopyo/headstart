@@ -11,3 +11,13 @@ needs_profile = true
 [[game]]
 label = "Dying Light 2"
 exe = ["DyingLightGame_x64_rwdi.exe"]
+
+[[game]]
+label = "S.T.A.L.K.E.R.: Shadow of Chornobyl Enhanced Edition"
+exe = ["xrEngine.exe"]
+files = ["fsgame_soc.ltx"]
+
+[[game]]
+label = "S.T.A.L.K.E.R.: Call of Prypiat Enhanced Edition"
+exe = ["xrEngine.exe"]
+files = ["fsgame_cop.ltx"]

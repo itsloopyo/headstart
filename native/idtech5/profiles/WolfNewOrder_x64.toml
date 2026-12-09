@@ -1,0 +1,90 @@
+schema = 1
+
+[game]
+name = "Wolfenstein: The New Order"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 201810, read 2026-12-03)"
+engine = "idtech5"
+# The same exe name on Steam and on the Game Pass (GDK) build.
+exe = "WolfNewOrder_x64.exe"
+steam = 201810
+microsoft = "BethesdaSoftworks.WolfensteinTNO-PC"
+culling = "backend: native/idtech5/src/id_view_hook.cpp: the pose is written into the game renderView_t before idRenderView::Setup, which copies it to the render copy and derives projection, view and MVP, so the cull frustum, from it"
+# The hands and what they hold are drawn at a FOV of their own: the held
+# item's handsFovScale, scaled by 80 over g_fov at the hip (Steam RVA
+# 0x8FBDA0), goes into each model's fovScale, which the model MVP builder
+# (Steam 0x40D770, Game Pass 0xA0CD50) draws as fov_y times fovScale.
+weapon = "backend: native/idtech5/src/id_weapon.cpp: the model MVP builder's detour turns a model drawn at its own fovScale about the drawn eye by the ratio of its projection's tangent to the world's (core viewmodel::WeaponTurn and WeaponLeanShift), so the gun points where the shot lands"
+
+# The engine's held aim state: the aim input writes it, and the engine clears
+# it on every path where zooming is refused (weapon switch, sprint, takedown).
+# idHands::isZooming is not it: only the fire animation writes that.
+# wolfenstein-the-new-order-headtracking's notes, "Aim down sights";
+# src/game_state.cpp:18-32
+[ads]
+aiming = "<idPresentablePlayer>.wantZoom"
+# CalculateFirstPersonView, the one function naming the player camera's
+# label, builds the origin the eye and the weapon both hang from. Moved after
+# it returns, a lean while aiming carries the sights with the eye. Not while
+# controlling a turret or a vehicle: an empty idEntityPtr reads 0x1FFF, which
+# controlledEntity holds on foot.
+# wolfenstein-the-new-order-headtracking src/rig_hook.cpp
+rig_origin = "<idPresentablePlayer>.firstPersonViewOrigin"
+rig_function = "player_camera_game"
+rig_while = "<idPresentablePlayer>.controlledEntity"
+rig_while_equals = 8191
+
+# In-engine cutscenes play through a scripted camera the player is handed:
+# controlledCameraEntity names it, and reads 8191 (an empty idEntityPtr,
+# 0x1FFF) in play. Seen holding a camera through the c01p1 opening and the
+# c01p2 wake-up, both letterboxed, and empty once play starts. The seated
+# bomber scene in c01p1, where the mouse looks around, keeps the same camera,
+# so the pose is held there too. Bink films already fail the level gate
+# (GAMESTATE_PLAYVIDEO). The value is compared whole, so a camera removed
+# without the pointer being cleared would hold the pose off until the level
+# changes; not seen. Turrets and vehicles were not tried. idPlayer is its own
+# live object beside idPresentablePlayer, found again after each load.
+# Game Pass build, runs tno-20261104-051449 and
+# -053426.
+[[gate]]
+kind = "unless_equals"
+path = "<idPlayer>.controlledCameraEntity"
+value = 8191
+reason = "a scripted camera has the view"
+
+# The contents mask the weapons trace their rounds with, read in the
+# InventoryItem firing functions on both builds. The radius is that mod's
+# CollisionMargin, 5 units, past r_znear's 3.
+# wolfenstein-the-new-order-headtracking src/lean_trace.cpp:29; its notes,
+# "Canonical config audit"
+[collision]
+mask = 0x802085
+radius_cm = 12.7
+
+# The crosshair sprite, and the use prompt and its description drawn beside
+# it, traced along the weapons' mask to as far as that mod traced (131072
+# units). wolfenstein-the-new-order-headtracking src/reticle_hook.cpp
+[reticle]
+sprite = "<idPresentablePlayer>.localView.hudRender.crossHair.obj"
+follow = [
+    "<idPresentablePlayer>.localView.hudRender.interaction.interactionSprite",
+    "<idPresentablePlayer>.localView.hudRender.interaction.descriptionSprite",
+]
+view = "<idPresentablePlayer>.view.gameview"
+mask = 0x802085
+distance_m = 3329
+
+# Ctrl toggles crouch and the crouch stays on after the key comes up; Shift
+# and Alt, alone or together, change nothing in the game.
+# wolfenstein-the-new-order-headtracking's notes, "Keys, measured"
+[hotkeys]
+toggle = "End, Shift+Alt+Y"
+cycle_tracking_mode = "PageUp, Shift+Alt+G"
+yaw_mode = "PageDown, Shift+Alt+H"
+
+# The player is idPresentablePlayer, which has no head or neck joint in the
+# type tables, and the game draws only the hands; nor does it carry a light
+# (neither the Steam nor the GDK exe names a flashlight).
+# wolfenstein-the-new-order-headtracking (read in the Steam and the GDK exe)
+[lacks]
+head = "Wolfenstein: The New Order draws only the player's hands, with no head to turn"
+light = "Wolfenstein: The New Order gives the player no flashlight"

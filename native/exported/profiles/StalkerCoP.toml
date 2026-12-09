@@ -1,0 +1,234 @@
+schema = 1
+
+# S.T.A.L.K.E.R.: Call of Prypiat Enhanced Edition. The whole engine is
+# linked into xrEngine.exe, which exports its classes. Read from
+# stalker-call-of-prypiat-enhanced-edition-headtracking and the Steam
+# build's export table. What it does not export is found in its code and
+# RTTI when the game starts, not pinned to one build.
+[game]
+name = "S.T.A.L.K.E.R.: Call of Prypiat Enhanced Edition"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 2427430, read 2026-12-03)"
+exe = "xrEngine.exe"
+steam = 2427430
+files = ["fsgame_cop.ltx"]
+engine = "exported"
+culling = "backend: native/exported/src/view_hook.cpp: ViewHook poses CCameraManager::ApplyDevice, so Device.mView and mProject, and the full transform the renderer culls with, carry the head; TrackedDuringHook gives the device camera vectors the drawn view again for IGame_Level::OnRender, so Render->Calculate's sector and portal walk and Render->Render's wallmarks, sky and clouds read the drawn eye, while the HUD drawn after it and the frame's aim read the clean one"
+
+# The renderer's light, for the torch's [[follow]]: set_position and
+# set_rotation (the direction and the right vector), the two virtual functions
+# after IRender_Light::set_indirect, which light does not override. Both
+# start with AVX instructions and are reached only through the vtable.
+[[symbol]]
+name = "light::set_position"
+class = "light"
+after = "IRender_Light::set_indirect"
+member = true
+returns = "void"
+params = ["ptr", "ptr"]
+
+[[symbol]]
+name = "light::set_rotation"
+class = "light"
+after = "light::set_position"
+member = true
+returns = "void"
+params = ["ptr", "ptr", "ptr"]
+
+# For [reticle]: the HUD target's draw, the one function that prints the aim
+# distance with "%4.1f"; the crosshair's draw, which it calls on its member
+# CHUDCrosshair; and the UI renderer's call that places each 2D point, the
+# one dxUIRender slot the console's DrawRect calls.
+[[symbol]]
+name = "CHUDTarget::Render"
+uses_string = "%4.1f"
+member = true
+returns = "void"
+params = ["ptr"]
+
+[[symbol]]
+name = "CHUDCrosshair::OnRender"
+member_call_in = "CHUDTarget::Render"
+member = true
+returns = "void"
+params = ["ptr"]
+
+[[symbol]]
+name = "dxUIRender::PushPoint"
+class = "dxUIRender"
+slot_called_by = "CConsole::DrawRect"
+member = true
+returns = "void"
+params = ["ptr", "f32", "f32", "f32", "u32", "f32", "f32"]
+
+# The actor's camera manager's override of UpdateCamEffectors, which copies
+# the camera into the camera the weapon in the player's hands is posed from
+# before the camera effectors run.
+[[symbol]]
+name = "CActorCameraManager::UpdateCamEffectors"
+class = "CActorCameraManager"
+overrides = "CCameraManager::UpdateCamEffectors"
+member = true
+returns = "void"
+params = ["ptr"]
+
+# Where CHUDTarget holds its CHUDCrosshair, and the aim distance it prints.
+[[member]]
+name = "CHUDTarget::crosshair"
+in = "CHUDTarget::Render"
+passed_to = "CHUDCrosshair::OnRender"
+
+[[member]]
+name = "CHUDTarget::distance"
+in = "CHUDTarget::Render"
+printed = "%4.1f"
+
+# How far on from the camera CActorCameraManager holds the weapon's camera:
+# where UpdateCamEffectors copies the camera position to.
+[[member]]
+name = "CActorCameraManager::hud"
+in = "CActorCameraManager::UpdateCamEffectors"
+copy_of = "CCameraManager::Position"
+
+# The bit of psHUD_Flags that says the HUD is shown: a dialog saves it and
+# clears it as it opens. CDialogHolder::StartMenu (exported;
+# xrEngine.exe+0xD0780 in the EE build linked 6A4A377F) and the function at
+# +0x60563B each save bit 5 (mov edx, [psHUD_Flags]; shr edx, 5) and then
+# clear it, so the mask reads 0x20 there.
+[[member]]
+name = "psHUD_Flags::shown"
+in = "psHUD_Flags"
+bit = "saved_and_cleared"
+
+# Where the device holds the screen size its getters read.
+[[member]]
+name = "CRenderDevice::CRenderDeviceData"
+in = "CRenderDevice"
+base = "CRenderDeviceData"
+
+# CCameraManager::ApplyDevice copies the camera info into the render device
+# and builds the view and projection from it. Its prologue saves AVX
+# registers, so the calls to it are redirected rather than the function
+# detoured. The camera managers that run ApplyDevice after UpdateFromCamera
+# are the views the player looks through.
+[view]
+hook = "CCameraManager::ApplyDevice"
+patch = "callers"
+callers_calling = ["CCameraManager::UpdateFromCamera"]
+# Left-handed: Z forward, X right, Y up, in metres.
+axes = ["z", "x", "y"]
+position = "arg0[CCameraManager::Position]"
+forward = "arg0[CCameraManager::Direction]"
+up = "arg0[CCameraManager::Up]"
+right = "arg0[CCameraManager::Right]"
+# Vertical, degrees. Measured in CoP EE at 2560x1440 with fov 67.5: a 15
+# degree pitch moved the crosshair 289 px, tan15/tan33.75 * 720, where a
+# horizontal 67.5 would give 513 (stalker-call-of-prypiat-enhanced-edition-headtracking's
+# notes, measurements of 2026-09-17). CoP EE's CCameraManager::ApplyDevice
+# (xrEngine.exe, Steam build 24067133, read 2026-11-26) builds the projection
+# from the vertical fov and scales only its horizontal term by the aspect, as
+# SoC EE's does, so the height is drawn at the fov at any aspect, 21:9 and
+# 32:9 included.
+fov = "arg0[CCameraManager::Fov]:f32"
+fov_axis = "vertical"
+
+# The render device's camera vectors, which the shot, the crosshair cast and
+# the use key read after the frame is set up: where ApplyDevice copies the
+# camera manager's own. Each goes back to the clean view.
+[[copy]]
+position = "copy(arg0[CCameraManager::Position])"
+forward = "copy(arg0[CCameraManager::Direction])"
+up = "copy(arg0[CCameraManager::Up])"
+right = "copy(arg0[CCameraManager::Right])"
+# The level's render sees the drawn vectors. IGame_Level::OnRender is just
+# Render->Calculate and Render->Render (CLevel::OnRender calls it, then the
+# HUD). Calculate finds the camera's sector and walks the portals from the
+# camera position; Render's wallmarks rebuild the view from the position,
+# direction and top (the function that saves and shifts mProject._43, CoP
+# 0x7BC510, SoC 0x6C4510 in the Steam builds), and the sky and clouds are
+# centred on the position. With the clean vectors there, a lean walked the
+# portals from the wrong eye and bullet holes were drawn through the mouse's
+# view. The HUD's crosshair and aim are drawn after OnRender and keep the
+# clean vectors.
+tracked_during = ["IGame_Level::OnRender"]
+
+# The player's own eyes: not a vehicle, a cutscene camera or the demo record.
+[[gate]]
+kind = "class"
+path = "g_pGameLevel.IGame_Level::CurrentViewEntity()"
+require = ["CActor"]
+reason = "the view is not the player's"
+
+[[gate]]
+kind = "while_true"
+path = "instance(CRenderDevice).CRenderDevice::Paused()"
+reason = "paused"
+
+[[gate]]
+kind = "while_true"
+path = "g_bLoadRendering"
+reason = "loading"
+
+# The HUD draw bit, cleared while the inventory, the PDA, trade or a dialog is up.
+[[gate]]
+kind = "while_false"
+path = "psHUD_Flags:u32&[psHUD_Flags::shown]"
+reason = "a menu is up"
+
+# The sights are up while the view is drawn narrower than usual. [weapon]
+# turns the weapon onto the aim, so with the head turned the sights point at
+# the shot in every aim mode. It only turns the weapon: a lean still moves the
+# eye off the line of the sights.
+[ads]
+aiming = ["view.zoomed"]
+
+# The torch: CTorch aims its light from the first-person camera's yaw and
+# pitch, which is the clean view, and places it at the head. A light within
+# reach of the eye and aimed along the view is turned with the head.
+[[follow]]
+component = "arg0"
+hook = "light::set_rotation"
+patch = "pointers"
+direction = "arg1"
+also = ["arg2"]
+position_hook = "light::set_position"
+position = "arg1"
+# Where the light is: what set_position compares the place it is given with.
+position_at = "arg0[light::set_position]"
+classes = ["light"]
+
+# The rain's ray pick: the level's collision world, the entity the view is
+# from skipped, against objects and level geometry (collide::rqtBoth, 3). It
+# reads nothing of the rain, so it is called on no object, and it shortens
+# the range it is handed to the hit. It reads the level from g_pGameLevel
+# itself, so it is called only while there is one.
+[collision]
+call = "CEffect_Rain::RayPick"
+args = ["null", "from", "direction", "range", "3"]
+only_while = "g_pGameLevel"
+
+# The crosshair is four ticks drawn around the middle of the screen. Each of
+# their points is moved onto the clean aim, at the distance the game's own
+# aim cast found this frame, read from the CHUDTarget that holds the
+# CHUDCrosshair being drawn.
+[reticle]
+hook = "CHUDCrosshair::OnRender"
+point = "dxUIRender::PushPoint"
+x = "arg1"
+y = "arg2"
+distance = "arg0-[CHUDTarget::crosshair]+[CHUDTarget::distance]:f32"
+width = "instance(CRenderDevice)+[CRenderDevice::CRenderDeviceData][CRenderDeviceData::GetWidth]:u32"
+height = "instance(CRenderDevice)+[CRenderDevice::CRenderDeviceData][CRenderDeviceData::GetHeight]:u32"
+
+# The weapon in the player's hands is posed from the actor's camera manager's
+# weapon camera and drawn through the view's turn at psHUD_FOV times the
+# view's FOV (stalker-call-of-prypiat-enhanced-edition-headtracking,
+# src/hud_view_math.h), so a head turn swung it more than twice as far as the
+# world and it pointed away from the crosshair. Its camera is turned so the
+# muzzle stays on the shot.
+[weapon]
+classes = ["CActorCameraManager"]
+position = "arg0+[CActorCameraManager::hud][CCameraManager::Position]"
+forward = "arg0+[CActorCameraManager::hud][CCameraManager::Direction]"
+up = "arg0+[CActorCameraManager::hud][CCameraManager::Up]"
+right = "arg0+[CActorCameraManager::hud][CCameraManager::Right]"
+fov_scale = "psHUD_FOV"

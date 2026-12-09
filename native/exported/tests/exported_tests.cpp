@@ -3493,9 +3493,22 @@ void ModuleCodeWalk() {
 }
 #endif
 
-#ifdef UHT_PRERELEASE_PROFILES_DIR
-#include "exported_tests.prerelease.inc"
-#endif
+// Both S.T.A.L.K.E.R. games run xrEngine.exe; the fsgame file beside it picks one.
+void StalkerPick() {
+    const std::filesystem::path install =
+        std::filesystem::temp_directory_path() / ("uht_exported_pick_" + std::to_string(GetCurrentProcessId()));
+    // Emptied first: a run that died here leaves its fsgame files for the next process given its id.
+    std::filesystem::remove_all(install);
+    std::filesystem::create_directories(install);
+    const auto facts = [&] { return uht::profile::ExeFacts{install.wstring(), ""}; };
+    const std::wstring profiles = std::filesystem::path(UHT_PROFILES_DIR).wstring();
+    CHECK(Throws([&] { xp::Load(profiles, L"xrEngine.exe", facts); }));
+    std::ofstream(install / "fsgame_cop.ltx") << "x";
+    CHECK(xp::Load(profiles, L"XRENGINE.exe", facts).name.find("Call of Prypiat") != std::string::npos);
+    std::ofstream(install / "fsgame_soc.ltx") << "x";
+    CHECK(Throws([&] { xp::Load(profiles, L"xrEngine.exe", facts); }));
+    std::filesystem::remove_all(install);
+}
 
 int main() {
     Group("HeadersWithoutWriteFlag", HeadersWithoutWriteFlag);
@@ -3526,8 +3539,6 @@ int main() {
     Group("Profiles", Profiles);
     Group("ProfileErrors", ProfileErrors);
     Group("RedirectedCalls", RedirectedCalls);
-#ifdef UHT_PRERELEASE_PROFILES_DIR
-    Group("PrereleaseTests", PrereleaseTests);
-#endif
+    Group("StalkerPick", StalkerPick);
     return uht::test::Tally();
 }
