@@ -329,14 +329,6 @@ struct BuilderRead {
 // sprite, or a read failed.
 std::optional<Move> BuiltMove(Move move, const Cockpit& c, const BuilderRead& b, const std::optional<SplitCanvas>& rest);
 
-// The cockpit that builds each crosshair sprite. Resident Evil 5 builds each
-// sprite's matrix twice a frame, once inside its cockpit's update and once
-// after it, outside any (logged in the running game in single player,
-// 2026-12-09; in split screen the build outside, with no cockpit, held the
-// head pose until it was told its cockpit this way); the build outside is
-// told its cockpit from the one inside. At most `most` sprites are kept:
-// once full, those not built within the fresh window are let go, and while
-// it is still full, the longest unbuilt.
 // The cockpits whose crosshair update ran, and when. Resident Evil 5 runs one
 // per local player: one in single player, two in split screen (rig probe,
 // 2026-12-09). At most `most` are kept, by MakeRoom.
@@ -344,9 +336,15 @@ class CockpitsRun {
 public:
     explicit CockpitsRun(std::size_t most) : most_(most) {}
     void Ran(std::uintptr_t cockpit, unsigned long long now);
-    // The cockpit that ran last, while no other ran within `windowMs` of
-    // `now`; 0 while another did, or before any ran.
-    std::uintptr_t Only(unsigned long long now, unsigned long long windowMs) const;
+    // How many cockpits ran within `windowMs` of `now`, and the one when
+    // exactly one did (0 otherwise). A cockpit that has not run within the
+    // window is never given, as a load may have freed it, and the backend sees
+    // no load.
+    struct Recent {
+        std::size_t count = 0;
+        std::uintptr_t only = 0;
+    };
+    Recent Within(unsigned long long now, unsigned long long windowMs) const;
 
 private:
     struct Run {
@@ -354,10 +352,16 @@ private:
     };
     std::size_t most_;
     std::unordered_map<std::uintptr_t, Run> ran_;
-    std::uintptr_t last_ = 0;
 };
 
-
+// The cockpit that builds each crosshair sprite. Resident Evil 5 builds each
+// sprite's matrix twice a frame, once inside its cockpit's update and once
+// after it, outside any (logged in the running game in single player,
+// 2026-12-09; in split screen the build outside, with no cockpit, was left
+// where the game drew it until it was told its cockpit this way); the build
+// outside is told its cockpit from the one inside. At most `most` sprites are
+// kept: once full, those not built within the fresh window are let go, and
+// while it is still full, the longest unbuilt.
 class SpriteBuilders {
 public:
     explicit SpriteBuilders(std::size_t most) : most_(most) {}
@@ -377,25 +381,27 @@ private:
 
 // What one build of a crosshair sprite is laid out and anchored by: the
 // cockpit that built it lately (SpriteBuilders), else, with fewer than two
-// views drawn, the only cockpit run (CockpitsRun::Only), as one player's
-// cockpit is then not in doubt; none in a split screen with no builder. That
-// cockpit's split dword and mode and anchor are read with checked reads.
+// views drawn, the one cockpit run lately (CockpitsRun::Within), as one
+// player's cockpit is then not in doubt; none in a split screen with no
+// builder, and why (`why`, empty when one was chosen). That cockpit's split
+// dword and mode and anchor are read with checked reads.
 struct BuildRead {
     std::optional<std::uint32_t> split;
     BuilderRead anchor;
+    std::string why;
 };
 class CrosshairBuilds {
 public:
-    // A builder, and another cockpit's run, count for `freshMs`; at most
+    // A builder, and a cockpit's run, count for `freshMs`; at most
     // `most` of each are kept.
     CrosshairBuilds(std::size_t most, unsigned long long freshMs) : builders_(most), run_(most), freshMs_(freshMs) {}
     // From the cockpit's crosshair update, as it starts.
     void Ran(std::uintptr_t cockpit, unsigned long long now) { run_.Ran(cockpit, now); }
     // One build of `sprite`, inside the update of cockpit `running` (0 outside
-    // any), with `drawnViews` views drawn; read at CanvasFit's `splitAt` and
-    // `c`'s mode and anchor.
-    BuildRead Read(std::uintptr_t sprite, std::uintptr_t running, unsigned long long now, std::size_t drawnViews, std::uint32_t splitAt,
-                   const Cockpit& c);
+    // any), with the views `seats`; read at CanvasFit's `splitAt` and `c`'s
+    // mode and anchor.
+    BuildRead Read(std::uintptr_t sprite, std::uintptr_t running, unsigned long long now, const std::vector<SeatSeen>& seats,
+                   std::uint32_t splitAt, const Cockpit& c);
 
 private:
     SpriteBuilders builders_;

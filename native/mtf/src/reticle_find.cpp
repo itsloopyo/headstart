@@ -292,7 +292,7 @@ SpritePlan PlanSprites(double pictureShape, double screenW, double screenH, bool
     if (!(pictureShape > 0)) return unknown("the camera's aspect has not been read yet");
     if (!hud::SameShape(pictureShape, screenW / screenH)) return unknown("the picture does not fill the window, and where it sits in it is not known");
     if (!split && !hud::SameShape(screenW / screenH, 16.0 / 9))
-        return unknown("no cockpit built the crosshair lately, so how it lays its canvas over a window that is not 16:9 is not known");
+        return unknown("which cockpit lays the crosshair out is not known, so how it lays its canvas over a window that is not 16:9 is not known");
     return {SpriteFit::kScreen, {}};
 }
 
@@ -322,20 +322,31 @@ std::optional<Move> BuiltMove(Move move, const Cockpit& c, const BuilderRead& b,
 void CockpitsRun::Ran(std::uintptr_t cockpit, unsigned long long now) {
     MakeRoom(ran_, cockpit, most_, now, 0);
     ran_[cockpit].at = now;
-    last_ = cockpit;
 }
 
-std::uintptr_t CockpitsRun::Only(unsigned long long now, unsigned long long windowMs) const {
+CockpitsRun::Recent CockpitsRun::Within(unsigned long long now, unsigned long long windowMs) const {
+    Recent r;
     for (const auto& [cockpit, run] : ran_)
-        if (cockpit != last_ && now - run.at <= windowMs) return 0;
-    return last_;
+        if (now - run.at <= windowMs) {
+            ++r.count;
+            r.only = cockpit;
+        }
+    if (r.count != 1) r.only = 0;
+    return r;
 }
 
-BuildRead CrosshairBuilds::Read(std::uintptr_t sprite, std::uintptr_t running, unsigned long long now, std::size_t drawnViews, std::uint32_t splitAt,
-                                const Cockpit& c) {
-    const std::uintptr_t builder = builders_.Of(sprite, running, now, freshMs_);
+BuildRead CrosshairBuilds::Read(std::uintptr_t sprite, std::uintptr_t running, unsigned long long now, const std::vector<SeatSeen>& seats,
+                                std::uint32_t splitAt, const Cockpit& c) {
     BuildRead r;
-    r.anchor.cockpit = builder ? builder : drawnViews < 2 ? run_.Only(now, freshMs_) : 0;
+    r.anchor.cockpit = builders_.Of(sprite, running, now, freshMs_);
+    if (!r.anchor.cockpit) {
+        const auto drawn = std::count_if(seats.begin(), seats.end(), [](const SeatSeen& s) { return s.drawn; });
+        const CockpitsRun::Recent recent = run_.Within(now, freshMs_);
+        if (drawn > 1) r.why = "no cockpit built the crosshair lately and more than one player's view is drawn, so whose it is is not known";
+        else if (recent.count > 1) r.why = "no cockpit built the crosshair lately and more than one cockpit ran, so which lays it out is not known";
+        else if (!recent.count) r.why = "no cockpit built the crosshair or ran lately, so what lays it out is not known";
+        else r.anchor.cockpit = recent.only;
+    }
     const std::uintptr_t at = r.anchor.cockpit;
     if (!at) return r;
     std::uint32_t v = 0;

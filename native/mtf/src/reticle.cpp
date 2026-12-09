@@ -357,6 +357,7 @@ std::string Place(Aim& a, const view::Frame& f, const BuildRead& build, double& 
     } else {
         std::uint32_t settings = 0, flag = 0;
         const bool settingsRead = ReadU32(g->fit.settings, settings) && settings && ReadU32(settings + g->fit.flag, flag);
+        if (build.anchor.cockpit && !build.split) return "the split screen dword of the cockpit the crosshair is laid out by does not read";
         const SpritePlan plan = PlanSprites(f.aspect, w, h, settingsRead, build.split, g->splitFit.has_value());
         if (plan.fit == SpriteFit::kUnknown) return plan.why;
         if (plan.fit == SpriteFit::kSplit) return PlaceSplit(a, f, build.anchor.cockpit, settings, (flag & 0xFF) != 0);
@@ -476,9 +477,7 @@ std::uintptr_t CockpitPlayer(std::uintptr_t c) {
 // The player whose view this crosshair sprite is moved by, from the cockpit
 // building it while more than one player's view is drawn; nothing when that
 // is not known (under the lock).
-std::optional<std::size_t> FramePlayer(const std::vector<view::Frame>& frames, std::uintptr_t owner) {
-    std::vector<SeatSeen> seats;
-    for (const view::Frame& f : frames) seats.push_back({f.drawn, f.player});
+std::optional<std::size_t> FramePlayer(const std::vector<SeatSeen>& seats, std::uintptr_t owner) {
     const std::optional<std::size_t> player = SpritePlayer(seats, owner);
     if (!player && !g->saidUnowned) {
         g->saidUnowned = true;
@@ -497,8 +496,9 @@ void __fastcall Transform(void* self, void* edx) {
         if (IsPiece(s)) {
             const unsigned long long now = GetTickCount64();
             const std::vector<view::Frame> frames = view::LastFrames();
-            const std::size_t drawnViews = static_cast<std::size_t>(std::count_if(frames.begin(), frames.end(), [](const view::Frame& f) { return f.drawn; }));
-            const BuildRead build = g->builds.Read(s, t_cockpit, now, drawnViews, g->fit.split, g->cockpit);
+            std::vector<SeatSeen> seats;
+            for (const view::Frame& f : frames) seats.push_back({f.drawn, f.player});
+            const BuildRead build = g->builds.Read(s, t_cockpit, now, seats, g->fit.split, g->cockpit);
             const std::uintptr_t owner = build.anchor.cockpit ? CockpitPlayer(build.anchor.cockpit) : 0;
             std::uint32_t v = 0;
             if (g->shownAt && ReadU32(s + *g->shownAt, v)) {
@@ -510,7 +510,7 @@ void __fastcall Transform(void* self, void* edx) {
                 if (g->saidUnder.size() < kMostKept && g->saidUnder.insert(name).second)
                     log::Line("reticle: crosshair sprite '%s' is built on '%s''s matrix, so it is left to move with that one (said once a sprite)",
                               name.c_str(), NameOf(above).c_str());
-            } else if (const std::optional<std::size_t> player = FramePlayer(frames, owner)) {
+            } else if (const std::optional<std::size_t> player = FramePlayer(seats, owner)) {
                 move = FrameMove(*player, frames.at(*player), build);
                 rest = g->aims.at(*player).split;
             } else {
@@ -523,8 +523,8 @@ void __fastcall Transform(void* self, void* edx) {
                 move = BuiltMove(*move, g->cockpit, b, rest);
                 if (!move)
                     hold::HoldBriefly("crosshair",
-                                      b.cockpit ? "the cockpit that built the crosshair does not read, so where it anchored it is not known"
-                                                : "no cockpit built the crosshair lately, so where it anchored it is not known",
+                                      b.cockpit ? "the cockpit the crosshair is laid out by does not read, so where it anchored it is not known"
+                                                : build.why,
                                       kUnplacedHoldMs);
                 if (b.mode && g->modesSaid.insert(*b.mode).second)
                     log::Line("reticle: the cockpit lays its crosshair out in mode %u, %s (said once a mode)", *b.mode,

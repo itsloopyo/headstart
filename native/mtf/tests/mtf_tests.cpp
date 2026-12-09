@@ -2107,7 +2107,7 @@ void EachCrosshairSpriteMovesByItsOwnPlayersView() {
     // Two drawn: the view of the player whose cockpit built it.
     CHECK(reticle::SpritePlayer(Seats{{true, chris}, {true, sheva}}, chris) == std::optional<std::size_t>(0));
     CHECK(reticle::SpritePlayer(Seats{{true, chris}, {true, sheva}}, sheva) == std::optional<std::size_t>(1));
-    // Two drawn and the builder not known, or neither's: not known, so the pose is held.
+    // Two drawn and the builder not known, or neither's: not known, so the crosshair is out of place.
     CHECK(!reticle::SpritePlayer(Seats{{true, chris}, {true, sheva}}, 0));
     CHECK(!reticle::SpritePlayer(Seats{{true, chris}, {true, sheva}}, 0x3000));
     // A drawn view with no player is never a cockpit's that is not known.
@@ -2160,6 +2160,9 @@ struct FakeCockpit {
     std::uintptr_t At() const { return reinterpret_cast<std::uintptr_t>(bytes.data()); }
 };
 
+// Two views drawn (split screen), and one (single player, the second viewport off).
+const std::vector<reticle::SeatSeen> kTwoDrawn{{true, 0x1000}, {true, 0x2000}}, kOneDrawn{{true, 0x1000}, {false, 0}};
+
 reticle::Cockpit Re5Cockpit() {
     reticle::Cockpit c;
     c.mode = 0x375;
@@ -2178,10 +2181,10 @@ void TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove() {
     // Split screen: Chris's update builds aim1, then Sheva's update runs last; aim1's build outside any update is
     // still Chris's, read off Chris's cockpit, not off the one run last nor off none.
     builds.Ran(chris.At(), 1000);
-    const reticle::BuildRead inside = builds.Read(aim1, chris.At(), 1000, 2, 0xE0, c);
+    const reticle::BuildRead inside = builds.Read(aim1, chris.At(), 1000, kTwoDrawn, 0xE0, c);
     builds.Ran(sheva.At(), 1001);
-    CHECK(builds.Read(other, sheva.At(), 1001, 2, 0xE0, c).anchor.cockpit == sheva.At());
-    const reticle::BuildRead outside = builds.Read(aim1, 0, 1002, 2, 0xE0, c);
+    CHECK(builds.Read(other, sheva.At(), 1001, kTwoDrawn, 0xE0, c).anchor.cockpit == sheva.At());
+    const reticle::BuildRead outside = builds.Read(aim1, 0, 1002, kTwoDrawn, 0xE0, c);
     CHECK(outside.anchor.cockpit == chris.At());
     CHECK(outside.split == std::optional<std::uint32_t>(1));
     CHECK(outside.anchor.mode == std::optional<std::uint8_t>(3));
@@ -2193,7 +2196,7 @@ void TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove() {
     const std::optional<reticle::Move> b = reticle::BuiltMove(m, c, outside.anchor, std::nullopt);
     CHECK(a && b && uht::test::Near(a->x, 20) && uht::test::Near(a->y, -25) && uht::test::Near(b->x, 20) && uht::test::Near(b->y, -25));
     // A sprite with no builder lately in a split screen is laid out by none, even with a cockpit run.
-    const reticle::BuildRead none = builds.Read(0x30, 0, 1002, 2, 0xE0, c);
+    const reticle::BuildRead none = builds.Read(0x30, 0, 1002, kTwoDrawn, 0xE0, c);
     CHECK(none.anchor.cockpit == 0 && !none.split && !none.anchor.mode);
     CHECK(!reticle::BuiltMove(m, c, none.anchor, std::nullopt));
     // A mode laid out from the canvas's centre leaves the move as it is, whatever the anchor reads.
@@ -2222,27 +2225,47 @@ void AFullMapMakesRoomByTheStaleThenTheOldest() {
 void InSinglePlayerTheOneCockpitRunLaysOutASpriteWithNoBuilder() {
     const reticle::Cockpit c = Re5Cockpit();
     const float cx = static_cast<float>(reticle::kSpriteWidth / 2), cy = static_cast<float>(reticle::kSpriteHeight / 2);
-    const FakeCockpit chris(0, 1, cx + 10, cy + 5), sheva(1, 0, cx, cy);
+    const FakeCockpit chris(0, 1, cx + 10, cy + 5), other(1, 0, cx, cy);
     reticle::CrosshairBuilds builds(8, 250);
     const std::uintptr_t aim1 = 0x10;
-    // Before any cockpit runs (its hook not yet in), nothing lays the sprite out.
-    CHECK(builds.Read(aim1, 0, 900, 1, 0xE0, c).anchor.cockpit == 0);
-    // One view drawn and one cockpit run: a sprite never built inside it, or built too long ago (a scope that stops
-    // the update), is laid out and anchored by that cockpit.
+    // Before any cockpit runs (its hook not yet in), nothing lays the sprite out, and why says so.
+    const reticle::BuildRead before = builds.Read(aim1, 0, 900, kOneDrawn, 0xE0, c);
+    CHECK(before.anchor.cockpit == 0 && before.why.find("ran lately") != std::string::npos);
+    // One view drawn and one cockpit run within the window: a sprite never built inside it is laid out and
+    // anchored by that cockpit.
     builds.Ran(chris.At(), 1000);
-    const reticle::BuildRead fresh = builds.Read(aim1, 0, 1000, 1, 0xE0, c);
-    CHECK(fresh.anchor.cockpit == chris.At() && fresh.split == std::optional<std::uint32_t>(0) && fresh.anchor.mode == std::optional<std::uint8_t>(1));
+    const reticle::BuildRead fresh = builds.Read(aim1, 0, 1000, kOneDrawn, 0xE0, c);
+    CHECK(fresh.anchor.cockpit == chris.At() && fresh.why.empty() && fresh.split == std::optional<std::uint32_t>(0) &&
+          fresh.anchor.mode == std::optional<std::uint8_t>(1));
     const std::optional<reticle::Move> moved = reticle::BuiltMove({30, -20}, c, fresh.anchor, std::nullopt);
     CHECK(moved && uht::test::Near(moved->x, 20) && uht::test::Near(moved->y, -25));
-    CHECK(builds.Read(aim1, 0, 5000, 1, 0xE0, c).anchor.cockpit == chris.At());
-    // Two views drawn: no builder is none, whatever ran.
-    CHECK(builds.Read(aim1, 0, 1000, 2, 0xE0, c).anchor.cockpit == 0);
-    // Two cockpits run within the window: which is not known, even with one view drawn.
-    builds.Ran(sheva.At(), 1100);
-    CHECK(builds.Read(aim1, 0, 1100, 1, 0xE0, c).anchor.cockpit == 0);
-    // Once only one runs again, past the window, it is that one.
-    builds.Ran(chris.At(), 1400);
-    CHECK(builds.Read(aim1, 0, 1400, 1, 0xE0, c).anchor.cockpit == chris.At());
+    // Two views drawn: no builder is none, whatever ran, and why says whose is in doubt.
+    const reticle::BuildRead split = builds.Read(aim1, 0, 1000, kTwoDrawn, 0xE0, c);
+    CHECK(split.anchor.cockpit == 0 && split.why.find("view") != std::string::npos);
+    // Two cockpits run within the window: which is not known, even with one view drawn, and why says so.
+    builds.Ran(other.At(), 1100);
+    const reticle::BuildRead doubt = builds.Read(aim1, 0, 1100, kOneDrawn, 0xE0, c);
+    CHECK(doubt.anchor.cockpit == 0 && doubt.why.find("more than one cockpit ran") != std::string::npos);
+    // The other runs alone past the window (a load that freed Chris's cockpit): it is that one, not Chris's.
+    builds.Ran(other.At(), 1400);
+    CHECK(builds.Read(aim1, 0, 1400, kOneDrawn, 0xE0, c).anchor.cockpit == other.At());
+    // Once even the only cockpit has not run within the window, none: it may be freed.
+    const reticle::BuildRead stale = builds.Read(aim1, 0, 1700, kOneDrawn, 0xE0, c);
+    CHECK(stale.anchor.cockpit == 0 && !stale.anchor.mode && stale.why.find("ran lately") != std::string::npos);
+}
+
+void CockpitsRunLately() {
+    reticle::CockpitsRun run(8);
+    CHECK(run.Within(1000, 250).count == 0 && run.Within(1000, 250).only == 0);
+    run.Ran(0xA, 1000);
+    CHECK(run.Within(1000, 250).only == 0xA);
+    run.Ran(0xB, 1100);
+    CHECK(run.Within(1100, 250).count == 2 && run.Within(1100, 250).only == 0);
+    // A ran before B and B alone since, past the window: B, whichever ran first.
+    run.Ran(0xB, 1300);
+    CHECK(run.Within(1300, 250).count == 1 && run.Within(1300, 250).only == 0xB);
+    // Nothing within the window: none.
+    CHECK(run.Within(1600, 250).count == 0 && run.Within(1600, 250).only == 0);
 }
 
 void TheEasedAnchorIsTakenOutFromWhereTheCleanAimRests() {
@@ -3312,7 +3335,7 @@ void CockpitCanvasToScreen(double cx, double cy, double w, double h, bool fitHei
 void TheCockpitsCrosshairLandsOnTheShotAtEveryShape() {
     const V3 distant{0, 0, 1e6};
     for (const Screen& s : kScreens) {
-        // A picture that does not fill the screen holds the pose: the cockpit's own projection assumes it does.
+        // A picture that does not fill the screen puts the crosshair out of place: the cockpit's own projection assumes it does.
         const auto plan = [&](bool settingsRead, std::optional<std::uint32_t> split, bool splitMap = true) {
             const reticle::SpritePlan p = reticle::PlanSprites(s.PictureShape(), s.width, s.height, settingsRead, split, splitMap);
             CHECK(p.why.empty() == (p.fit != reticle::SpriteFit::kUnknown));
@@ -3361,7 +3384,7 @@ void TheCockpitsCrosshairLandsOnTheShotAtEveryShape() {
 void TheScopePartsHoldOffSixteenByNine() {
     const V3 distant{0, 0, 1e6};
     for (const Screen& s : kScreens) {
-        // How the parts' canvas lies on a screen of another shape was never seen: those hold the pose.
+        // How the parts' canvas lies on a screen of another shape was never seen: those put the crosshair out of place.
         const std::string why = reticle::PartsUnsettled(s.PictureShape(), s.width, s.height);
         CHECK(why.empty() == (s.Filled() && s.SixteenByNine()));
         if (!why.empty()) continue;
@@ -3515,12 +3538,12 @@ void TheCrosshairHudIsMovedAndPutBack() {
     frame.posed = false;
     reticle.Move(frame, 1280, 720);
     CHECK(uht::test::Near(pos(0).x, 10) && uht::test::Near(pos(0).y, 20) && uht::test::Near(pos(2).x, 0));
-    // A frame drawn unposed from a camera of another shape (a title camera) does not hold the pose.
+    // A frame drawn unposed from a camera of another shape (a title camera) does not put the crosshair out of place.
     uht::hold::ResetForTest();
     frame.aspect = 1;
     reticle.Move(frame, 1280, 720);
     CHECK(uht::hold::NotInPlace().empty());
-    // A posed one does, and the hold is checked again on unposed frames until the shapes agree.
+    // A posed one does, and it is checked again on unposed frames until the shapes agree.
     frame.posed = true;
     reticle.Move(frame, 1280, 720);
     CHECK(!uht::hold::NotInPlace().empty() && uht::test::Near(pos(2).x, 0));
@@ -3675,6 +3698,7 @@ int main() {
     Run("AFullListOfBuildersLetsGoOfTheStaleFirstThenTheLongestUnbuilt", AFullListOfBuildersLetsGoOfTheStaleFirstThenTheLongestUnbuilt);
     Run("TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove", TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove);
     Run("InSinglePlayerTheOneCockpitRunLaysOutASpriteWithNoBuilder", InSinglePlayerTheOneCockpitRunLaysOutASpriteWithNoBuilder);
+    Run("CockpitsRunLately", CockpitsRunLately);
     Run("AFullMapMakesRoomByTheStaleThenTheOldest", AFullMapMakesRoomByTheStaleThenTheOldest);
     Run("TheSightsAreReadOffEachPlayersOwnCrosshair", TheSightsAreReadOffEachPlayersOwnCrosshair);
     Run("AViewportIsDrawnByItsVisibleFlagElseBitZeroOfItsAttr", AViewportIsDrawnByItsVisibleFlagElseBitZeroOfItsAttr);
