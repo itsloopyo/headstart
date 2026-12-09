@@ -34,13 +34,28 @@ try {
     $exe = Join-Path $work 'hooks-test.exe'
     & $makensis /V2 "/DOUTFILE=$exe" "/DHOOKS=$(Join-Path $repo 'src-tauri\installer-hooks.nsh')" (Join-Path $PSScriptRoot 'installer-hooks-test.nsi')
     if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
+    $passiveExe = Join-Path $work 'hooks-test-passive.exe'
+    & $makensis /V2 /DPASSIVE "/DOUTFILE=$passiveExe" "/DHOOKS=$(Join-Path $repo 'src-tauri\installer-hooks.nsh')" (Join-Path $PSScriptRoot 'installer-hooks-test.nsi')
+    if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
 
-    function Install([string]$dir, [string]$hook = '') {
+    function Install([string]$dir, [string]$hook = '', [switch]$update) {
         $installerArgs = @('/S')
+        if ($update) { $installerArgs += '/UPDATE' }
         if ($hook) { $installerArgs += "/HOOK=$hook" }
         $installerArgs += "/D=$dir"
         $p = Start-Process -FilePath $exe -ArgumentList $installerArgs -Wait -PassThru
         return $p.ExitCode
+    }
+    # As a Headstart updating itself runs the installer with its window up: /P /UPDATE. One still
+    # running after 30 s is waiting on a click (a prompt, or a failure left on screen), and is
+    # ended and counts as 'hung'.
+    function Install-Update([string]$dir) {
+        $p = Start-Process -FilePath $passiveExe -ArgumentList @('/P', '/UPDATE', "/D=$dir") -PassThru
+        $null = $p.Handle
+        if ($p.WaitForExit(30000)) { return $p.ExitCode }
+        Stop-Process -Id $p.Id -Force
+        $p.WaitForExit()
+        return 'hung'
     }
     function Leftovers([string]$dir) {
         @(Get-ChildItem $dir -Directory | Where-Object { $_.Name -like 'backend.*' } | ForEach-Object Name)
@@ -157,6 +172,50 @@ try {
     }
     Check ((Install $d) -eq 0) 'with headstart-cli.exe closed the install exits 0'
     Check ((Text "$d\backend\unreal\manifest.toml") -eq 'new') 'and backend is the new build'
+
+    Write-Host 'Headstart updating itself with the installer window up'
+    $d = Join-Path $work 'update'
+    Put "$d\backend\unreal\manifest.toml" 'old'
+    Put "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini" 'settings'
+    Check ((Install-Update $d) -eq 0) 'exits 0 and closes its window'
+    Check ((Text "$d\backend\unreal\manifest.toml") -eq 'new') 'backend is the new build'
+    Check ((Text "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini") -eq 'settings') "a game's settings file is carried over"
+    $d = Join-Path $work 'update-game'
+    Put "$d\backend\unreal\manifest.toml" 'old'
+    Copy-Item $systemDll "$d\backend\unreal\Loaded.dll"
+    $game = Start-Game "$d\backend\unreal\Loaded.dll" "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.log"
+    try {
+        Check ((Install-Update $d) -eq 3) 'with a game holding backend it exits 3 without asking'
+        Check (-not (Test-Path "$d\headstart-was-closed")) 'and stops before Headstart is closed'
+        Check ((Install $d -update) -eq 3) 'started hidden (/S /UPDATE) it exits 3'
+    } finally {
+        Stop-Game $game
+    }
+    $d = Join-Path $work 'update-cli'
+    Put "$d\backend\unreal\manifest.toml" 'old'
+    Copy-Item (Join-Path $env:SystemRoot 'System32\ping.exe') "$d\headstart-cli.exe"
+    $cli = Start-Process "$d\headstart-cli.exe" -ArgumentList '-n', '600', '127.0.0.1' -WindowStyle Hidden -PassThru
+    $null = $cli.Handle
+    try {
+        Check ((Install-Update $d) -eq 4) 'with headstart-cli.exe running it exits 4 without asking'
+        Check (-not (Test-Path "$d\headstart-was-closed")) 'and stops before Headstart is closed'
+        Check ((Install $d -update) -eq 4) 'started hidden (/S /UPDATE) it exits 4'
+    } finally {
+        Stop-Game $cli
+    }
+
+    # After Headstart is closed nothing waits on the installer: a failure there must stay on
+    # screen for the player, not end the installer with no Headstart and nothing said.
+    $d = Join-Path $work 'update-after-close'
+    Put "$d\backend.uninstall-check\unreal\manifest.toml" 'checked'
+    Copy-Item $systemDll "$d\backend.uninstall-check\unreal\Loaded.dll"
+    $game = Start-Game "$d\backend.uninstall-check\unreal\Loaded.dll" "$d\backend.uninstall-check\unreal\UniversalHeadTracking.FSD-Win64-Shipping.log"
+    try {
+        Check ((Install-Update $d) -eq 'hung') 'a failure after Headstart is closed is left on screen'
+        Check (Test-Path "$d\headstart-was-closed") 'and came after Headstart was closed'
+    } finally {
+        Stop-Game $game
+    }
 
     Write-Host 'an uninstall whose check left backend as backend.uninstall-check'
     $d = Join-Path $work 'stranded-uninstall'

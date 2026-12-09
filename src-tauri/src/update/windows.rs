@@ -87,7 +87,10 @@ impl Installed {
         }
         before();
         let mut command = std::process::Command::new(installer);
-        command.args(["/S", "/UPDATE", "/R"]);
+        // Passive shows the installer's progress and closes it when done: Headstart has no window
+        // while it installs, and with none on screen an update reads as Headstart not starting.
+        // A start that keeps Headstart in the tray installs with nothing shown.
+        command.args([if hidden { "/S" } else { "/P" }, "/UPDATE", "/R"]);
         if hidden {
             // What follows /ARGS is all the installer passes to the Headstart it starts.
             command.args(["/ARGS", startup::HIDDEN]);

@@ -41,8 +41,9 @@ SHA-256. Headstart only runs an installer that matches. The steps below are for 
    the download fails, it tries again after ten minutes.
 3. The next time Headstart starts, it runs the installer before it looks at any game. **Restart to
    update** does that at once, but Headstart refuses while a running game has a backend loaded.
-4. The installer runs silently (`/S /UPDATE /R`). It closes Headstart, replaces it and starts the new
-   version. If Headstart had started hidden with Windows, it stays hidden.
+4. The installer runs with its progress window showing and nothing to click (`/P /UPDATE /R`). It
+   closes Headstart, replaces it, closes its window and starts the new version. If Headstart had
+   started hidden with Windows, the installer runs with no window (`/S`) and Headstart stays hidden.
 
 An "installed" copy is a release build in the folder the installer registered, which is the default
 value of `HKCU\Software\itsloopyo\Headstart`. The installer always writes to that folder, so updating
@@ -52,7 +53,9 @@ a copy anywhere else would close it without replacing it.
 
 Before it closes Headstart, the installer checks that it can move `backend\` and replace
 `headstart-cli.exe` (`src-tauri/installer-hooks.nsh`). If it can't, it exits with code 3 or 4 and
-Headstart keeps running.
+Headstart keeps running. Under `/UPDATE` these two checks ask nothing: the installer exits at once and
+Headstart's Settings page says why. Anything that goes wrong after the installer has closed Headstart
+is shown in the installer's window, as it is in an install run by hand.
 
 Headstart notes the version in `update\failed` before it starts the installer, and the new version
 clears the note the first time it starts. So an installer that fails after closing Headstart isn't

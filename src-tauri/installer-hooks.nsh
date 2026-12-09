@@ -13,7 +13,8 @@
 ;
 ; PREINSTALL moves backend\ aside to backend.old. A running game has a backend DLL from there
 ; loaded, and Windows can refuse the move then; when the move fails the installer asks to close
-; any game Headstart loaded into and retry (a silent install fails). POSTINSTALL copies the settings files into the
+; any game Headstart loaded into and retry (a silent install fails, as does an /UPDATE one
+; while Headstart still waits on it). POSTINSTALL copies the settings files into the
 ; new backend\, then moves backend.old to a fresh backend.remove.<n> and deletes it; whatever a
 ; process still holds there stays until a later install or the uninstaller deletes it. So
 ; backend.old is left only by an install that did not finish: the next one keeps it as the
@@ -22,9 +23,12 @@
 ; PREINSTALL tries what can stop it before Tauri's installer closes Headstart: that backend\
 ; can be moved (there and back, as PREUNINSTALL does) and that headstart-cli.exe can be opened
 ; for writing, which Windows refuses while it runs. A Headstart updating itself starts the
-; installer silently and waits on it (src-tauri/src/update.rs), so an install that stops here
-; leaves that Headstart running, and it reads which of the two it was from the exit code: 3 for
-; backend\, 4 for headstart-cli.exe. Headstart is still running during the check, so for that
+; installer with /UPDATE, passive or silent, and waits on it (src-tauri/src/update/windows.rs),
+; so an install that stops here leaves that Headstart running, and it reads which of the two it
+; was from the exit code: 3 for backend\, 4 for headstart-cli.exe. Until Headstart is closed an
+; /UPDATE install asks nothing and a failure ends it at once, since Headstart waits on it and
+; says what went wrong. Once Headstart is closed nothing waits, so a passive install asks and
+; shows its failures as an install run by hand does. Headstart is still running during the check, so for that
 ; moment it has no backend\; one the check could not move back is moved back by Headstart
 ; (update.rs) or by the next install.
 ;
@@ -38,13 +42,36 @@
 ; $HeadstartWhat and $HeadstartWhere are the file and folder the messages name.
 Var HeadstartWhat
 Var HeadstartWhere
+; 1 once PREINSTALL has closed Headstart.
+Var HeadstartClosed
 !include "${__FILEDIR__}\installer-strings.nsh"
 
+; Jumps to <label> when no one is to be asked: a silent install, or a Headstart updating itself
+; that still waits on the installer.
+!macro HEADSTART_IF_UNASKED label
+  IfSilent ${label}
+  ${If} $UpdateMode = 1
+  ${AndIf} $HeadstartClosed != 1
+    Goto ${label}
+  ${EndIf}
+!macroend
+
+!define HEADSTART_FAILS 0
 !macro HEADSTART_FAIL_WITH code message
-  IfSilent +2
-    MessageBox MB_ICONSTOP|MB_OK "${message}"
+  !define /redef /math HEADSTART_FAILS ${HEADSTART_FAILS} + 1
+  !define HEADSTART_FAIL_ID ${HEADSTART_FAILS}
+  !insertmacro HEADSTART_IF_UNASKED headstart_fail_said_${HEADSTART_FAIL_ID}
+  MessageBox MB_ICONSTOP|MB_OK "${message}"
+  headstart_fail_said_${HEADSTART_FAIL_ID}:
+  !undef HEADSTART_FAIL_ID
   DetailPrint "${message}"
   SetErrorLevel ${code}
+  ; A passive install would hold its window open on the failure until it is closed, while
+  ; Headstart waits on it.
+  ${If} $UpdateMode = 1
+  ${AndIf} $HeadstartClosed != 1
+    Quit
+  ${EndIf}
   Abort "${message}"
 !macroend
 
@@ -54,7 +81,7 @@ Var HeadstartWhere
 
 ; Moves $INSTDIR\<from> to $INSTDIR\<to>. While it does not move (as can happen while a game has
 ; a backend from it loaded),
-; asks to close the game and retry; Cancel, or a silent install, fails the install.
+; asks to close the game and retry; Cancel, or an install no one is asked in, fails it.
 !define HEADSTART_MOVES 0
 !macro HEADSTART_MOVE from to
   ; Labels are unique per use: a counter, since ${__LINE__} is one line for every use made
@@ -67,7 +94,7 @@ Var HeadstartWhere
   Rename "$INSTDIR\${from}" "$INSTDIR\${to}"
   ${If} ${Errors}
   ${OrIf} ${FileExists} "$INSTDIR\${from}\*.*"
-    IfSilent headstart_move_fail_${HEADSTART_ID}
+    !insertmacro HEADSTART_IF_UNASKED headstart_move_fail_${HEADSTART_ID}
     MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(headstart_files_in_use)" IDRETRY headstart_move_${HEADSTART_ID}
     headstart_move_fail_${HEADSTART_ID}:
     !insertmacro HEADSTART_FAIL "$(headstart_files_in_use_failed)"
@@ -158,7 +185,7 @@ Var HeadstartWhere
     Rename "$INSTDIR\backend" "$INSTDIR\backend.uninstall-check"
     ${If} ${Errors}
     ${OrIf} ${FileExists} "$INSTDIR\backend\*.*"
-      IfSilent headstart_backend_fail
+      !insertmacro HEADSTART_IF_UNASKED headstart_backend_fail
       MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(headstart_files_in_use)" IDRETRY headstart_backend_check
       headstart_backend_fail:
       !insertmacro HEADSTART_FAIL_WITH 3 "$(headstart_files_in_use_failed)"
@@ -174,7 +201,7 @@ Var HeadstartWhere
     ClearErrors
     FileOpen $R9 "$INSTDIR\headstart-cli.exe" a
     ${If} ${Errors}
-      IfSilent headstart_cli_fail
+      !insertmacro HEADSTART_IF_UNASKED headstart_cli_fail
       MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(headstart_cli_in_use)" IDRETRY headstart_cli_check
       headstart_cli_fail:
       !insertmacro HEADSTART_FAIL_WITH 4 "$(headstart_cli_in_use_failed)"
@@ -191,6 +218,7 @@ Var HeadstartWhere
   !insertmacro HEADSTART_CLI_REPLACEABLE
   ; Headstart writes the settings files; it must be closed before they are moved.
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  StrCpy $HeadstartClosed 1
   !insertmacro HEADSTART_DELETE_DISCARDED
   !insertmacro HEADSTART_RESTORE_CHECKED
   ${If} ${FileExists} "$INSTDIR\backend.old\*.*"

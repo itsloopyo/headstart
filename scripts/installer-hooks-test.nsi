@@ -2,7 +2,9 @@
 ; Copyright (c) 2026 itsloopyo
 
 ; A stand-in for Tauri's installer that runs src-tauri/installer-hooks.nsh. Built and run by
-; scripts/test-installer-hooks.ps1 against scratch folders (/S /D=<folder>).
+; scripts/test-installer-hooks.ps1 against scratch folders (/S /D=<folder>). Built with /DPASSIVE
+; it shows its progress page and, under /P, closes it on success as Tauri's does. /UPDATE is read
+; as Tauri's installer reads it.
 ;   no /HOOK=      PREINSTALL, a "new build" of backend\ (unreal: manifest and one profile;
 ;                  unity: manifest), POSTINSTALL
 ;   /HOOK=PREUNINSTALL, /HOOK=POSTUNINSTALL   that hook alone, as the uninstaller runs it
@@ -16,7 +18,11 @@ Name "${PRODUCTNAME}"
 OutFile "${OUTFILE}"
 RequestExecutionLevel user
 InstallDir "$TEMP\headstart-hooks-test-default"
-SilentInstall silent
+!ifdef PASSIVE
+  Page instfiles
+!else
+  SilentInstall silent
+!endif
 
 ; Tauri's installer declares these.
 Var UpdateMode
@@ -35,6 +41,16 @@ Section Install
   StrCpy $UpdateMode 0
   StrCpy $PassiveMode 0
   ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $UpdateMode 1
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $0 "/P" $1
+  ${IfNot} ${Errors}
+    StrCpy $PassiveMode 1
+  ${EndIf}
   ClearErrors
   ${GetOptions} $0 "/HOOK=" $1
   ${If} $1 == "PREUNINSTALL"
@@ -58,4 +74,7 @@ Section Install
   FileWrite $0 "new"
   FileClose $0
   !insertmacro NSIS_HOOK_POSTINSTALL
+  ${If} $PassiveMode = 1
+    SetAutoClose true
+  ${EndIf}
 SectionEnd
