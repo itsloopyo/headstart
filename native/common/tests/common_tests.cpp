@@ -2260,16 +2260,23 @@ void TestAimMarker() {
     CHECK(leaned && Near(leaned->x, -10.0 / 500) && Near(leaned->y, 0));
     const auto clean = view::marker::PointInView({0, 0, 0}, {0, 0, 0}, {500, 0, 0});
     CHECK(clean && Near(clean->x, 0) && Near(clean->y, 0));
-    // A 1920 x 1080 GUI canvas on a 32:9 picture: canvas x -101.7, which
-    // Resident Evil 4 put its reticle at with the head yawed 25 degrees, is
-    // 0.2235 across the picture (1144 of 5120 pixels), not left of it.
-    const view::marker::Pixel uv = view::marker::PictureUv({-101.7, 540}, 1920, 1080, 32.0 / 9);
-    CHECK(Near(uv.x, 0.5 + (-101.7 - 960) / (32.0 / 9 * 1080)) && Near(uv.x * 5120, 1144.4, 0.1) && Near(uv.y, 0.5));
-    const view::marker::Pixel back = view::marker::CanvasPixel(uv, 1920, 1080, 32.0 / 9);
-    CHECK(Near(back.x, -101.7) && Near(back.y, 540));
-    // At the canvas's own shape the two are the same.
-    const view::marker::Pixel same = view::marker::PictureUv({480, 270}, 1920, 1080, 16.0 / 9);
-    CHECK(Near(same.x, 0.25) && Near(same.y, 0.25));
+    // A 1920 x 1080 GUI canvas on a 32:9 picture: canvas x -101.7, where
+    // Resident Evil 4 put its reticle with the head yawed 25 degrees, is
+    // 1144.4 of 5120 pixels across the picture, so the lens is asked about
+    // 0.2235 across, not a point left of the picture.
+    view::marker::Pixel asked{};
+    const auto still = [&asked](view::marker::Pixel uv) { return asked = uv; };
+    const view::marker::Pixel kept = view::marker::ThroughPicture({-101.7, 540}, 1920, 1080, 32.0 / 9, still);
+    CHECK(Near(asked.x * 5120, 1144.4, 0.1) && Near(asked.y, 0.5));
+    CHECK(Near(kept.x, -101.7) && Near(kept.y, 540));
+    // A lens pushing that point 0.0087 of the picture's width outward moves
+    // the reticle 0.0087 x 5120 = 44.5 screen pixels, 33.4 canvas pixels.
+    const auto outward = [](view::marker::Pixel uv) { return view::marker::Pixel{uv.x - 0.0087, uv.y}; };
+    const view::marker::Pixel lensed = view::marker::ThroughPicture({-101.7, 540}, 1920, 1080, 32.0 / 9, outward);
+    CHECK(Near(lensed.x, -101.7 - 0.0087 * 3840, 1e-6) && Near(lensed.y, 540));
+    // At 16:9 the canvas is the picture: a quarter across is 0.25.
+    view::marker::ThroughPicture({480, 270}, 1920, 1080, 16.0 / 9, still);
+    CHECK(Near(asked.x, 0.25) && Near(asked.y, 0.25));
     // A turned and raised eye, the point straight along its view.
     const auto along = view::marker::PointInView({100, 50, 20}, {10, 45, 0},
                                                  {100 + 300 * std::cos(10 * 3.14159265358979323846 / 180) * std::cos(45 * 3.14159265358979323846 / 180),

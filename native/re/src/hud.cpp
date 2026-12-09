@@ -533,11 +533,12 @@ view::marker::Pixel Hud::Lensed(void* ctx, view::marker::Pixel p, double w, doub
     // The lens works on the picture from 0 to 1 across and down, its centre
     // and corners staying put, and the GUI canvas is not the picture's shape
     // at 32:9 (1920 x 1080 there, read in the game, 2026-12-09).
-    const view::marker::Pixel uv = view::marker::PictureUv(p, w, h, lensAspect_);
-    alignas(16) const float in[4] = {static_cast<float>(uv.x), static_cast<float>(uv.y), 0.f, 0.f};
-    alignas(16) float out[4] = {};
-    lensProjected_(out, ctx, lens_, in);
-    return view::marker::CanvasPixel({out[0], out[1]}, w, h, lensAspect_);
+    return view::marker::ThroughPicture(p, w, h, lensAspect_, [&](view::marker::Pixel uv) {
+        alignas(16) const float in[4] = {static_cast<float>(uv.x), static_cast<float>(uv.y), 0.f, 0.f};
+        alignas(16) float out[4] = {};
+        lensProjected_(out, ctx, lens_, in);
+        return view::marker::Pixel{out[0], out[1]};
+    });
 }
 
 bool Hud::Apply(void* ctx, const HudFrame& f) {
