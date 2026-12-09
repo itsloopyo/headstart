@@ -151,18 +151,29 @@ function stamp(lang, keys) {
 }
 
 /** The installer's messages in every language, for installer-hooks.nsh. The language ids are written
- * as numbers because the hooks are read before the installer names its languages. */
+ * as numbers because the hooks are read before the installer names its languages.
+ *
+ * These are the first LangStrings makensis reads, so the order of their languages is the order of
+ * the installer's language tables, and a Windows in a language the installer does not have gets
+ * the first table. The last LangString read gives its language to every VIAddVersionKey without
+ * /LANG, which Tauri's template adds just after the hooks: the version info on the Details tab of
+ * the installer's and uninstaller's Properties. So English comes first, and its last message is
+ * held back to end the file. */
 export function installer() {
   const name = (key) => key.replace("installer.", "headstart_");
   const value = (text) =>
     text.replace(/\$/g, "$$$$").replace(/"/g, '$\\"').replace(/\{what\}/g, "$$HeadstartWhat").replace(/\{where\}/g, "$$HeadstartWhere");
-  const lines = read(at("languages.json")).flatMap(({ code, langid }) => {
+  const languages = read(at("languages.json"));
+  if (languages[0].code !== "en") throw new Error(`locales/languages.json must list English first, not ${languages[0].code}`);
+  const keys = Object.keys(english()).filter((k) => k.startsWith("installer."));
+  const lines = languages.flatMap(({ code, langid }) => {
     const texts = code === "en" ? english() : translation(code);
-    return Object.keys(english())
-      .filter((k) => k.startsWith("installer."))
-      .map((k) => `LangString ${name(k)} ${langid} "${value(texts[k])}"`);
+    return keys.map((k) => `LangString ${name(k)} ${langid} "${value(texts[k])}"`);
   });
-  return `\ufeff; SPDX-License-Identifier: LicenseRef-Headstart\n; Copyright (c) 2026 itsloopyo\n\n; Made from locales/ by node scripts/locales.mjs installer.\n${lines.join("\n")}\n`;
+  if (keys.length < 2) throw new Error(`English must start and end the installer's messages, which needs two installer.* keys, not ${keys.length}`);
+  const lastEnglish = keys.length - 1;
+  const ordered = [...lines.slice(0, lastEnglish), ...lines.slice(lastEnglish + 1), lines[lastEnglish]];
+  return `\ufeff; SPDX-License-Identifier: LicenseRef-Headstart\n; Copyright (c) 2026 itsloopyo\n\n; Made from locales/ by node scripts/locales.mjs installer.\n${ordered.join("\n")}\n`;
 }
 
 export const installerFile = path.join(root, "src-tauri", "installer-strings.nsh");

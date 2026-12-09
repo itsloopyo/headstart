@@ -50,6 +50,13 @@ describe("the installer", () => {
     expect(readFileSync(locales.installerFile, "utf8").replace(/\r\n/g, "\n"), "run node scripts/locales.mjs installer").toBe(locales.installer());
   });
 
+  it("starts its messages in English, for anyone else, and ends them in English, for the version info", () => {
+    const strings = (locales.installer() as string).split("\n").filter((line) => line.startsWith("LangString "));
+    expect(strings[0].split(" ")[2]).toBe("1033");
+    expect(strings[strings.length - 1].split(" ")[2]).toBe("1033");
+    expect(new Set(strings.map((line) => line.split('"')[0])).size).toBe(strings.length);
+  });
+
   it("holds every language, with English first for anyone else", () => {
     const { languages, displayLanguageSelector } = tauri.bundle.windows.nsis;
     expect(languages).toEqual(list.map((l) => l.nsis));

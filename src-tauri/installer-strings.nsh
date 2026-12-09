@@ -7,7 +7,6 @@ LangString headstart_cli_in_use_failed 1033 "HeadStart could not open $Headstart
 LangString headstart_files_in_use 1033 "HeadStart cannot replace $HeadstartWhat: a file in it is in use, which happens while a game HeadStart turned head tracking on in is running. Close the game, then try again."
 LangString headstart_files_in_use_failed 1033 "HeadStart could not move $HeadstartWhat: a file in it is in use. Close every game HeadStart has turned head tracking on in, then run the installer again."
 LangString headstart_no_folder 1033 "HeadStart's installer has no install folder."
-LangString headstart_settings_not_copied 1033 "HeadStart could not copy the game settings $HeadstartWhat to $HeadstartWhere. The originals are still where they were."
 LangString headstart_cli_in_use 2052 "HeadStart 无法替换 $HeadstartWhat：Windows 不允许写入，这个文件正在运行时就会这样。请关闭所有 headstart-cli，然后再试一次。"
 LangString headstart_cli_in_use_failed 2052 "HeadStart 无法打开 $HeadstartWhat 进行替换。请关闭所有正在运行的 headstart-cli，然后重新运行安装程序。"
 LangString headstart_files_in_use 2052 "HeadStart 无法替换 $HeadstartWhat：其中有文件正被占用。开启了 HeadStart 头部追踪的游戏还在运行时，就会这样。请关闭游戏，然后再试一次。"
@@ -98,3 +97,4 @@ LangString headstart_files_in_use 1029 "HeadStart nemůže nahradit $HeadstartWh
 LangString headstart_files_in_use_failed 1029 "HeadStartu se nepodařilo přesunout $HeadstartWhat: některý soubor uvnitř se používá. Zavřete všechny hry, ve kterých HeadStart zapnul head tracking, a pak spusťte instalátor znovu."
 LangString headstart_no_folder 1029 "Instalátor HeadStartu nemá instalační složku."
 LangString headstart_settings_not_copied 1029 "HeadStartu se nepodařilo zkopírovat nastavení her $HeadstartWhat do $HeadstartWhere. Původní soubory zůstaly na svém místě."
+LangString headstart_settings_not_copied 1033 "HeadStart could not copy the game settings $HeadstartWhat to $HeadstartWhere. The originals are still where they were."

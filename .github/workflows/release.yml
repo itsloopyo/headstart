@@ -214,6 +214,11 @@ jobs:
             Write-Host "::error::$($installer[0].Name) is not signed: $($signature.Status) $($signature.StatusMessage)"
             exit 1
           }
+          $language = $installer[0].VersionInfo.Language
+          if ($language -notlike 'English*') {
+            Write-Host "::error::$($installer[0].Name)'s version info is labelled $language, not English: the last LangString in src-tauri/installer-strings.nsh must be English (scripts/locales.mjs installer)"
+            exit 1
+          }
           "path=$($installer[0].FullName)" >> $env:GITHUB_OUTPUT
           Write-Host "Installer: $($installer[0].Name)"
 
