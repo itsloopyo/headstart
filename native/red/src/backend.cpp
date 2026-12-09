@@ -171,7 +171,7 @@ rtti::Engine EngineAt(std::uintptr_t base, const discover::Found& found) {
     e.gameEngine = reinterpret_cast<void**>(base + found.gameEngine);
     e.findProperty = reinterpret_cast<void* (*)(void*, std::uint64_t)>(base + found.findProperty);
     e.valuePtr = reinterpret_cast<void* (*)(void*, void*)>(base + found.valuePtr);
-    e.decWeakRef = reinterpret_cast<void (*)(void*)>(base + found.decWeakRef);
+    e.freeRefCount = reinterpret_cast<void (*)(void*)>(base + found.freeRefCount);
     e.kinds = found.kinds;
     return e;
 }

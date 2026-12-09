@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include <intrin.h>
+
+#include <cameraunlock/hooks/hook_manager.h>
+
 #include "addresses.h"
+#include "aim_stub.h"
+#include "discover.h"
+#include "image.h"
 #include "check.h"
 #include "crosshair_place.h"
 #include "kind_switch.h"
@@ -452,16 +462,510 @@ void TheKindSwitchSaysWhichKindEachNameIs() {
     };
     std::vector<std::uint8_t> narrow = code;
     narrow[15] = 0x90, narrow[16] = 0x90, narrow[17] = 0x90;
-    CHECK(refused(narrow, "does not widen the kind"));
+    CHECK(refused(narrow, "branches at 0x1015 on something other than the kind"));
     std::vector<std::uint8_t> direct = code;
     direct[6] = 0x90, direct[7] = 0x90, direct[8] = 0x90;
     CHECK(refused(direct, "no call through the type's vtable"));
     std::vector<std::uint8_t> strange = code;
     strange[25] = 0x31, strange[26] = 0xC9;  // xor ecx, ecx
-    CHECK(refused(strange, "an instruction it was not seen with at 0x1019"));
+    CHECK(refused(strange, "branches at 0x101B on something other than the kind"));
     std::vector<std::uint8_t> away = code;
     away[22] = 0x70;  // ja past the end
     CHECK(refused(away, "jumps out of its function"));
+}
+
+
+bool RefusedWith(const std::function<void()>& f, const char* why) {
+    try {
+        f();
+    } catch (const std::runtime_error& e) {
+        if (std::string(e.what()).find(why) != std::string::npos) return true;
+        std::printf("  refused with: %s\n", e.what());
+        return false;
+    }
+    return false;
+}
+
+// The same names picked through a jump table, as the build linked at 6B0DCF48
+// does: the kind widened into eax, bounded with ja, and indexed into a table of
+// case RVAs read against the image base (lea rdx, [rip - here]). Each case
+// leaves its name in rdx, some set its length in r8d first, and all meet at the
+// call that builds the string.
+std::vector<std::uint8_t> TableKindSwitchCode() {
+    std::vector<std::uint8_t> c = {
+        0x48, 0x8B, 0x01,                    // 0   mov rax, [rcx]
+        0x48, 0x8B, 0xDA,                    // 3   mov rbx, rdx
+        0xFF, 0x50, 0x20,                    // 6   call [rax + 20h]
+        0x0F, 0xB6, 0xC0,                    // 9   movzx eax, al
+        0x83, 0xF8, 0x03,                    // 12  cmp eax, 3
+        0x77, 61,                            // 15  ja 78
+        0x48, 0x8D, 0x15, 0, 0, 0, 0,        // 17  lea rdx, [the image base]
+        0x8B, 0x8C, 0x82, 0, 0, 0, 0,        // 24  mov ecx, [rdx + rax*4 + table]
+        0x48, 0x03, 0xCA,                    // 31  add rcx, rdx
+        0xFF, 0xE1,                          // 34  jmp rcx
+        0x48, 0x8D, 0x15, 0, 0, 0, 0,        // 36  lea rdx, [kind 0's name]
+        0xEB, 46,                            // 43  jmp 91
+        0x48, 0x8D, 0x15, 0, 0, 0, 0,        // 45  lea rdx, [kind 1's name]
+        0xEB, 37,                            // 52  jmp 91
+        0x48, 0x8D, 0x15, 0, 0, 0, 0,        // 54  lea rdx, [kind 2's name]
+        0xEB, 28,                            // 61  jmp 91
+        0x41, 0xB8, 0x07, 0, 0, 0,           // 63  mov r8d, 7
+        0x48, 0x8D, 0x15, 0, 0, 0, 0,        // 69  lea rdx, [kind 3's name]
+        0xEB, 13,                            // 76  jmp 91
+        0x41, 0xB8, 0x0E, 0, 0, 0,           // 78  mov r8d, 0Eh
+        0x48, 0x8D, 0x15, 0, 0, 0, 0,        // 84  lea rdx, [the unhandled name]
+        0x33, 0xC0,                          // 91  xor eax, eax
+        0x48, 0x8B, 0xCB,                    // 93  mov rcx, rbx
+        0x88, 0x03,                          // 96  mov [rbx], al
+        0xE8, 0, 0, 0, 0,                    // 98  call the string's builder
+        0xC3,                                // 103 ret
+    };
+    const std::uint32_t table = 0x1000 + static_cast<std::uint32_t>(c.size());
+    for (const std::uint32_t at : {36u, 45u, 54u, 63u}) {
+        const std::uint32_t rva = 0x1000 + at;
+        c.insert(c.end(), reinterpret_cast<const std::uint8_t*>(&rva), reinterpret_cast<const std::uint8_t*>(&rva) + 4);
+    }
+    const auto lea = [&c](std::size_t at, std::uint32_t target) {
+        const std::int32_t disp = static_cast<std::int32_t>(target - (0x1000 + at + 7));
+        std::memcpy(c.data() + at + 3, &disp, sizeof disp);
+    };
+    lea(17, 0);
+    std::memcpy(c.data() + 27, &table, sizeof table);
+    lea(36, 0x5020), lea(45, 0x5000), lea(54, 0x5010), lea(69, 0x5040), lea(84, 0x5030);
+    return c;
+}
+
+void TheKindSwitchReadsAJumpTable() {
+    const std::vector<std::uint8_t> c = TableKindSwitchCode();
+    const kind_switch::KindSwitch k = kind_switch::Read(c.data(), c.size(), 0x1000);
+    CHECK(k.slot == 0x20);
+    CHECK(k.names.at(0) == 0x5020 && k.names.at(1) == 0x5000 && k.names.at(2) == 0x5010 && k.names.at(3) == 0x5040);
+    CHECK(k.names.at(4) == 0x5030 && k.names.at(255) == 0x5030);
+    // The table is not in the code it was given.
+    CHECK(RefusedWith([&] { kind_switch::Read(c.data(), 104, 0x1000); }, "reads a table outside the code it was given"));
+}
+
+void ThreeByteOpcodesDecode() {
+    const std::uint8_t dpps[] = {0x66, 0x0F, 0x3A, 0x40, 0xC6, 0x7F};
+    const image::Insn a = image::Decode(dpps, 0x1000);
+    CHECK(!a.error && a.len == 6 && a.op == 0x0F3A40 && a.opsize && a.mod == 3 && a.reg == 0 && a.rm == 6 && a.imm == 0x7F);
+    const std::uint8_t pshufb[] = {0x66, 0x41, 0x0F, 0x38, 0x00, 0x04, 0x24};
+    const image::Insn b = image::Decode(pshufb, 0x1000);
+    CHECK(!b.error && b.len == 7 && b.op == 0x0F3800 && b.base == 12 && b.index < 0);
+    const std::uint8_t rip[] = {0x66, 0x44, 0x0F, 0x3A, 0x40, 0x0D, 0x10, 0, 0, 0, 0x7F};
+    const image::Insn c = image::Decode(rip, 0x1000);
+    CHECK(!c.error && c.len == 11 && c.ripRelative && c.reg == 9 && c.target == 0x1000 + 11 + 0x10 && c.imm == 0x7F);
+}
+
+// A PE image laid out in memory as the loader lays one out: .text from 0x1000
+// with whatever code a test puts there, and an exception directory of the
+// chunks it names, a chunk chained to its function's entry when it has a parent.
+class FakeImage {
+public:
+    static constexpr std::uint32_t kText = 0x1000, kTextSize = 0x5000, kPdata = 0x6000, kUnwind = 0x7000, kSize = 0x9000;
+
+    FakeImage() : mem_(kSize, 0) { std::fill(mem_.begin() + kText, mem_.begin() + kText + kTextSize, std::uint8_t{0xCC}); }
+
+    void Code(std::uint32_t rva, const std::vector<std::uint8_t>& bytes) { std::copy(bytes.begin(), bytes.end(), mem_.begin() + rva); }
+    void Rel32(std::uint32_t at, std::uint32_t target) {
+        const std::int32_t rel = static_cast<std::int32_t>(target - (at + 4));
+        std::memcpy(mem_.data() + at, &rel, 4);
+    }
+    void Chunk(std::uint32_t begin, std::uint32_t end, std::uint32_t parent = 0) { chunks_.push_back({begin, end, parent}); }
+
+    image::Image Make() {
+        auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(mem_.data());
+        dos->e_magic = IMAGE_DOS_SIGNATURE;
+        dos->e_lfanew = 0x40;
+        auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(mem_.data() + 0x40);
+        nt->Signature = IMAGE_NT_SIGNATURE;
+        nt->FileHeader.Machine = IMAGE_FILE_MACHINE_AMD64;
+        nt->FileHeader.NumberOfSections = 1;
+        nt->FileHeader.SizeOfOptionalHeader = sizeof(IMAGE_OPTIONAL_HEADER64);
+        nt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+        nt->OptionalHeader.SizeOfImage = kSize;
+        nt->OptionalHeader.NumberOfRvaAndSizes = IMAGE_NUMBEROF_DIRECTORY_ENTRIES;
+        IMAGE_SECTION_HEADER* text = IMAGE_FIRST_SECTION(nt);
+        std::memcpy(text->Name, ".text", 5);
+        text->VirtualAddress = kText;
+        text->Misc.VirtualSize = kTextSize;
+        std::sort(chunks_.begin(), chunks_.end(), [](const auto& a, const auto& b) { return a.begin < b.begin; });
+        auto* pdata = reinterpret_cast<std::uint32_t*>(mem_.data() + kPdata);
+        for (std::size_t i = 0; i < chunks_.size(); ++i) {
+            const std::uint32_t unwind = kUnwind + static_cast<std::uint32_t>(i) * 16;
+            pdata[i * 3] = chunks_[i].begin, pdata[i * 3 + 1] = chunks_[i].end, pdata[i * 3 + 2] = unwind;
+            mem_[unwind] = static_cast<std::uint8_t>(1 | (chunks_[i].parent ? 0x4 << 3 : 0));
+            if (chunks_[i].parent) std::memcpy(mem_.data() + unwind + 4, &chunks_[i].parent, 4);
+        }
+        nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION] = {kPdata, static_cast<DWORD>(chunks_.size() * 12)};
+        return image::Image(mem_.data());
+    }
+
+private:
+    struct ChunkAt {
+        std::uint32_t begin, end, parent;
+    };
+    std::vector<std::uint8_t> mem_;
+    std::vector<ChunkAt> chunks_;
+};
+
+
+// The property value pointer as both builds compile it: bt on the flags, and
+// shr then test, with the instance and the property copied to other registers.
+void ThePropertyValuePointerIsReadByWhatItDoes() {
+    const std::vector<std::uint8_t> bt = {
+        0x40, 0x57, 0x48, 0x83, 0xEC, 0x20,  // push rdi; sub rsp, 20h
+        0x8B, 0x41, 0x28,                    // mov eax, [rcx + 28h]
+        0x48, 0x8B, 0xFA,                    // mov rdi, rdx
+        0x48, 0x0F, 0xBA, 0xE0, 0x15,        // bt rax, 15h
+        0x73, 0x09,                          // jae
+        0x48, 0x83, 0x7A, 0x38, 0x00,        // cmp qword [rdx + 38h], 0
+        0x48, 0x8B, 0x7F, 0x38,              // mov rdi, [rdi + 38h]
+        0x8B, 0x41, 0x20,                    // mov eax, [rcx + 20h]
+        0x48, 0x03, 0xC7,                    // add rax, rdi
+        0x48, 0x83, 0xC4, 0x20, 0x5F, 0xC3,  // add rsp, 20h; pop rdi; ret
+    };
+    std::vector<std::uint8_t> shr = {
+        0x40, 0x55, 0x48, 0x83, 0xEC, 0x20,  // push rbp; sub rsp, 20h
+        0x8B, 0x41, 0x28,                    // mov eax, [rcx + 28h]
+        0x48, 0x8B, 0xDA,                    // mov rbx, rdx
+        0x48, 0xC1, 0xE8, 0x15,              // shr rax, 15h
+        0x48, 0x8B, 0xE9,                    // mov rbp, rcx
+        0xA8, 0x01,                          // test al, 1
+        0x74, 0x09,                          // je
+        0x48, 0x83, 0x7A, 0x38, 0x00,        // cmp qword [rdx + 38h], 0
+        0x48, 0x8B, 0x5B, 0x38,              // mov rbx, [rbx + 38h]
+        0x8B, 0x45, 0x20,                    // mov eax, [rbp + 20h]
+        0x48, 0x03, 0xC3,                    // add rax, rbx
+        0x48, 0x83, 0xC4, 0x20, 0x5D, 0xC3,  // add rsp, 20h; pop rbp; ret
+    };
+    const auto check = [](const std::vector<std::uint8_t>& code, bool split) {
+        FakeImage f;
+        f.Code(0x1000, code);
+        const std::uint32_t end = 0x1000 + static_cast<std::uint32_t>(code.size());
+        // Split after the prologue, as the compiler does when it shrink-wraps.
+        if (split) f.Chunk(0x1000, 0x1006), f.Chunk(0x1006, end, 0x1000);
+        else f.Chunk(0x1000, end);
+        const image::Image image = f.Make();
+        discover::CheckValuePtr(image, 0x1000);
+    };
+    CHECK(!uht::test::Throws([&] { check(bt, false); }));
+    CHECK(!uht::test::Throws([&] { check(shr, true); }));
+    const std::vector<std::uint8_t> testByte = {
+        0x40, 0x53, 0x48, 0x83, 0xEC, 0x20,  // push rbx; sub rsp, 20h
+        0x48, 0x8B, 0xDA,                    // mov rbx, rdx
+        0xF6, 0x41, 0x2A, 0x20,              // test byte [rcx + 2Ah], 20h
+        0x74, 0x04,                          // je
+        0x48, 0x8B, 0x5B, 0x38,              // mov rbx, [rbx + 38h]
+        0x8B, 0x41, 0x20,                    // mov eax, [rcx + 20h]
+        0x48, 0x03, 0xC3,                    // add rax, rbx
+        0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3,  // add rsp, 20h; pop rbx; ret
+    };
+    CHECK(!uht::test::Throws([&] { check(testByte, false); }));
+    std::vector<std::uint8_t> shifted = shr;
+    shifted[15] = 0x16;  // shr rax, 16h
+    CHECK(RefusedWith([&] { check(shifted, true); }, "tests no value-holder bit"));
+    std::vector<std::uint8_t> elsewhere = shr;
+    elsewhere[34] = 0x24;  // mov eax, [rbp + 24h]
+    CHECK(RefusedWith([&] { check(elsewhere, true); }, "adds no property's offset"));
+    // Without the chained chunk the body ends at the prologue.
+    CHECK(RefusedWith([&] {
+        FakeImage f;
+        f.Code(0x1000, shr);
+        f.Chunk(0x1000, 0x1006), f.Chunk(0x1006, 0x1000 + static_cast<std::uint32_t>(shr.size()));
+        discover::CheckValuePtr(f.Make(), 0x1000);
+    }, "reads no property's flags"));
+}
+
+// The native call reads the context inline; the script call through a getter
+// it hands the stack to.
+void TheStackContextIsReadInlineOrThroughAGetter() {
+    FakeImage f;
+    f.Code(0x1100, {
+        0x48, 0x8B, 0xDA,              // mov rbx, rdx
+        0x48, 0x8D, 0x55, 0xD0,        // lea rdx, [rbp - 30h]
+        0x48, 0x8B, 0xCB,              // mov rcx, rbx
+        0xFF, 0x50, 0x28,              // call [rax + 28h]
+        0x48, 0x8B, 0x43, 0x18,        // mov rax, [rbx + 18h]
+        0x45, 0x33, 0xC9,              // xor r9d, r9d
+        0x4C, 0x8B, 0x43, 0x10,        // mov r8, [rbx + 10h]
+        0x48, 0x85, 0xC0,              // test rax, rax
+        0x75, 0x00,                    // jne
+        0x48, 0x8B, 0x4B, 0x28,        // mov rcx, [rbx + 28h]
+        0x48, 0x85, 0xC9,              // test rcx, rcx
+        0xC3,
+    });
+    f.Chunk(0x1100, 0x1124);
+    const std::vector<std::uint8_t> scripted = {
+        0x48, 0x8B, 0xFA,              // mov rdi, rdx
+        0x48, 0x8B, 0xCF,              // mov rcx, rdi
+        0xE8, 0, 0, 0, 0,              // call the getter
+        0xC3,
+    };
+    f.Code(0x1200, scripted);
+    f.Rel32(0x1207, 0x1300);
+    f.Chunk(0x1200, 0x120C);
+    f.Code(0x1300, {0x48, 0x8B, 0x41, 0x18, 0x48, 0x85, 0xC0, 0xC3});  // mov rax, [rcx + 18h]; test rax, rax; ret
+    f.Code(0x1400, scripted);
+    f.Rel32(0x1407, 0x1500);
+    f.Chunk(0x1400, 0x140C);
+    f.Code(0x1500, {0x48, 0x8B, 0x41, 0x20, 0x48, 0x85, 0xC0, 0xC3});  // mov rax, [rcx + 20h]; ...
+    const image::Image image = f.Make();
+    CHECK(discover::StackContext(image, 0x1100, 0x1200) == 0x18);
+    CHECK(RefusedWith([&] { discover::StackContext(image, 0x1100, 0x1400); }, "at +24 and the script call at +32"));
+}
+
+// 120 inlined weak releases call the free, five call something else.
+void TheCountBlockFreeIsWhatTheWeakReleasesCall() {
+    const auto build = [](int sites, FakeImage& f) {
+        f.Code(0x1000, {0xC3});
+        f.Chunk(0x1000, 0x1001);
+        f.Code(0x1010, {0xC3});
+        f.Chunk(0x1010, 0x1011);
+        std::uint32_t at = 0x1100;
+        for (int i = 0; i < sites + 5; ++i, at += 16) {
+            // lock xadd [rcx + 4], eax; cmp eax, 1; jne +5; call free
+            f.Code(at, {0xF0, 0x0F, 0xC1, 0x41, 0x04, 0x83, 0xF8, 0x01, 0x75, 0x05, 0xE8, 0, 0, 0, 0});
+            f.Rel32(at + 11, i < sites ? 0x1000 : 0x1010);
+        }
+    };
+    FakeImage f;
+    build(120, f);
+    CHECK(discover::RefCountFree(f.Make()) == 0x1000);
+    FakeImage few;
+    build(50, few);
+    CHECK(RefusedWith([&] { discover::RefCountFree(few.Make()); }, "do not share one free"));
+    // 120 to one free and 20 to another is not one free.
+    FakeImage split;
+    build(120, split);
+    for (std::uint32_t i = 0, at = 0x1100 + 125 * 16; i < 20; ++i, at += 16) {
+        split.Code(at, {0xF0, 0x0F, 0xC1, 0x41, 0x04, 0x83, 0xF8, 0x01, 0x75, 0x05, 0xE8, 0, 0, 0, 0});
+        split.Rel32(at + 11, 0x1010);
+    }
+    CHECK(RefusedWith([&] { discover::RefCountFree(split.Make()); }, "the most call 120 times, the next 25"));
+}
+
+// The publish calls its params builder from a chunk away from its entry, with
+// another function between; the bytes of a call inside another instruction
+// are not a call.
+void ThePublishIsTheParamsBuildersCaller() {
+    FakeImage f;
+    f.Code(0x2000, {0xC3});
+    f.Code(0x2100, {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xF1, 0x90});  // sub rsp, 28h; mov rsi, rcx
+    f.Chunk(0x2100, 0x2108);
+    f.Code(0x2108, {0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0xC3});
+    f.Chunk(0x2108, 0x2110);
+    f.Code(0x2110, {0x48, 0x8B, 0xCE, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x28, 0xC3});
+    f.Rel32(0x2114, 0x2000);
+    f.Chunk(0x2110, 0x211D, 0x2100);
+    // mov eax, imm32 whose bytes read as a call to the builder from 0x2201
+    f.Code(0x2200, {0xB8, 0xE8, 0, 0, 0, 0, 0xC3});
+    f.Rel32(0x2202, 0x2000);
+    f.Chunk(0x2200, 0x2207);
+    // a caller that hands the builder something other than its own this
+    f.Code(0x2300, {0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0, 0xC3});  // lea rcx, [rsp + 20h]; call
+    f.Rel32(0x2306, 0x2000);
+    f.Chunk(0x2300, 0x230B);
+    const image::Image image = f.Make();
+    CHECK(discover::Publish(image, 0x2000) == 0x2100);
+    FakeImage two;
+    two.Code(0x2000, {0xC3});
+    for (const std::uint32_t at : {0x2100u, 0x2200u}) {
+        two.Code(at, {0xE8, 0, 0, 0, 0, 0xC3});
+        two.Rel32(at + 1, 0x2000);
+        two.Chunk(at, at + 6);
+    }
+    CHECK(RefusedWith([&] { discover::Publish(two.Make(), 0x2000); }, "2 functions call the camera publish's params builder with their own this"));
+}
+
+// dir = normalise(target - muzzle) inlined, in a chunk of its own after the
+// function's entry. The direction is in xmm9 where the two paths meet.
+std::vector<std::uint8_t> InlineNormalise() {
+    return {
+        0x0F, 0x28, 0xC6,                                // 0   movaps xmm0, xmm6
+        0x44, 0x0F, 0x28, 0xCE,                          // 3   movaps xmm9, xmm6
+        0x66, 0x0F, 0x3A, 0x40, 0xC6, 0x7F,              // 7   dpps xmm0, xmm6, 7Fh
+        0xF3, 0x0F, 0x51, 0xD8,                          // 13  sqrtss xmm3, xmm0
+        0x41, 0x0F, 0x2E, 0xDA,                          // 17  ucomiss xmm3, xmm10
+        0x74, 0x0F,                                      // 21  je 38
+        0xF3, 0x0F, 0x10, 0x0D, 0, 0, 0, 0,              // 23  movss xmm1, [rip]
+        0x0F, 0x28, 0xD3,                                // 31  movaps xmm2, xmm3
+        0x44, 0x0F, 0x5E, 0xCB,                          // 34  divps xmm9, xmm3
+        0x80, 0xBD, 0xE8, 0x01, 0, 0, 0x00,              // 38  cmp byte [rbp + 1E8h], 0
+        0x44, 0x0F, 0x29, 0x8D, 0xA0, 0, 0, 0,           // 45  movaps [rbp + 0A0h], xmm9
+    };
+}
+
+void TheShotsDirectionIsFoundAfterItsNormalise() {
+    const auto image = [](const std::vector<std::uint8_t>& body, FakeImage& f) {
+        f.Code(0x1000, {0x48, 0x83, 0xEC, 0x28, 0xE9, 0, 0, 0, 0});
+        f.Rel32(0x1005, 0x1100);
+        f.Chunk(0x1000, 0x1009);
+        std::vector<std::uint8_t> code = body;
+        code.push_back(0xC3);
+        f.Code(0x1100, code);
+        f.Chunk(0x1100, 0x1100 + static_cast<std::uint32_t>(code.size()), 0x1000);
+        return f.Make();
+    };
+    FakeImage one;
+    const discover::Found::Direction d = discover::Normalised(image(InlineNormalise(), one), discover::Part{0x1000, {}}, "the routine");
+    CHECK(d && d.rva == 0x1100 + 38 && d.xmm == 9);
+
+    std::vector<std::uint8_t> twice = InlineNormalise();
+    const std::vector<std::uint8_t> again = InlineNormalise();
+    twice.insert(twice.end(), again.begin(), again.end());
+    FakeImage two;
+    const discover::Found::Direction t = discover::Normalised(image(twice, two), discover::Part{0x1000, {}}, "the routine");
+    CHECK(!t && t.why == "the routine normalises 2 directions inline, where it normalised one");
+
+    // divps divides xmm9, which was copied from xmm7 and not from the vector
+    // the length was taken of.
+    std::vector<std::uint8_t> other = InlineNormalise();
+    other[6] = 0xCF;  // movaps xmm9, xmm7
+    FakeImage another;
+    const discover::Found::Direction o = discover::Normalised(image(other, another), discover::Part{0x1000, {}}, "the routine");
+    CHECK(!o && o.why == "the routine normalises 0 directions inline, where it normalised one");
+
+    // A jump to 40, inside the cmp a hook at 38 moves.
+    std::vector<std::uint8_t> into = {0xEB, 0x00};
+    const std::vector<std::uint8_t> body = InlineNormalise();
+    into.insert(into.end(), body.begin(), body.end());
+    into[1] = 40;
+    FakeImage jumps;
+    const discover::Found::Direction j = discover::Normalised(image(into, jumps), discover::Part{0x1000, {}}, "the routine");
+    CHECK(!j && j.why.find("jumps into the code after its normalise") != std::string::npos);
+
+    FakeImage empty;
+    empty.Chunk(0x1000, 0x1001);
+    const discover::Found::Direction none = discover::Normalised(empty.Make(), discover::Part{0, "not there"}, "the routine");
+    CHECK(!none && none.why == "no the routine: not there");
+}
+
+// Runs the aim's stub as a hook would: a harness loads xmm0-5, the direction's
+// register and the volatile general registers with known values and sets the
+// carry, jumps to the stub, and the stub's trampoline is the harness's tail,
+// which stores them all for the test to read.
+struct StubRun {
+    float xmm[6][4], dir[4];
+    float kept[10][4];  // the caller's xmm6-15, which the harness puts back
+    std::uint64_t gpr[7];
+    std::uint64_t flags;
+};
+
+int g_peels = 0;
+bool g_peelAligned = false;
+void TestPeel(float* v) noexcept {
+    ++g_peels;
+    // At a call the stack is 16-aligned, so the return address sits at 8 mod 16.
+    g_peelAligned = reinterpret_cast<std::uintptr_t>(_AddressOfReturnAddress()) % 16 == 8;
+    // Work the volatile registers the way a real peel's maths does.
+    const double l = std::sqrt(static_cast<double>(v[0]) * v[0] + static_cast<double>(v[1]) * v[1]);
+    v[0] = static_cast<float>(v[0] * 2.0), v[1] = -v[1], v[2] = static_cast<float>(v[2] + l * 0.0 + 1.0);
+}
+
+// `skew` enters the stub with the stack 8 bytes off 16, as it may be in the
+// middle of a routine.
+void RunStub(int dir, bool skew, StubRun& run) {
+    std::vector<std::uint8_t> h;
+    const auto u32 = [&h](std::uint32_t v) { h.insert(h.end(), reinterpret_cast<std::uint8_t*>(&v), reinterpret_cast<std::uint8_t*>(&v) + 4); };
+    const auto u64 = [&h](std::uint64_t v) { h.insert(h.end(), reinterpret_cast<std::uint8_t*>(&v), reinterpret_cast<std::uint8_t*>(&v) + 8); };
+    // movups xmmN, [rbx + at] or movups [rbx + at], xmmN
+    const auto xmm = [&](bool store, int n, std::uint32_t at) {
+        if (n >= 8) h.push_back(0x44);
+        h.insert(h.end(), {0x0F, static_cast<std::uint8_t>(store ? 0x11 : 0x10), static_cast<std::uint8_t>(0x83 | ((n & 7) << 3))});
+        u32(at);
+    };
+    const std::uint32_t xmmAt = offsetof(StubRun, xmm), dirAt = offsetof(StubRun, dir), gprAt = offsetof(StubRun, gpr),
+                        flagsAt = offsetof(StubRun, flags), keptAt = offsetof(StubRun, kept);
+    h.insert(h.end(), {0x53, 0x48, 0x89, 0xCB});  // push rbx; mov rbx, rcx
+    for (int n = 6; n < 16; ++n) xmm(true, n, keptAt + 16 * (n - 6));
+    for (int n = 0; n < 6; ++n) xmm(false, n, xmmAt + 16 * n);
+    xmm(false, dir, dirAt);
+    // mov rax, rcx, rdx, r8-r11, each to its own sentinel
+    const std::uint8_t movs[7][2] = {{0x48, 0xB8}, {0x48, 0xB9}, {0x48, 0xBA}, {0x49, 0xB8}, {0x49, 0xB9}, {0x49, 0xBA}, {0x49, 0xBB}};
+    for (int i = 0; i < 7; ++i) h.insert(h.end(), {movs[i][0], movs[i][1]}), u64(0x5151000000000000ull + i);
+    if (skew) h.insert(h.end(), {0x48, 0x83, 0xEC, 0x08});  // sub rsp, 8
+    h.push_back(0xF9);                                       // stc
+    const std::size_t jump = h.size();
+    h.push_back(0xE9), u32(0);  // jmp stub
+    const std::size_t tail = h.size();
+    h.push_back(0x9C), h.insert(h.end(), {0x8F, 0x83}), u32(flagsAt);  // pushfq; pop [rbx + flags]
+    if (skew) h.insert(h.end(), {0x48, 0x83, 0xC4, 0x08});            // add rsp, 8
+    for (int n = 0; n < 6; ++n) xmm(true, n, xmmAt + 16 * n);
+    xmm(true, dir, dirAt);
+    const std::uint8_t stores[7][3] = {{0x48, 0x89, 0x83}, {0x48, 0x89, 0x8B}, {0x48, 0x89, 0x93}, {0x4C, 0x89, 0x83},
+                                       {0x4C, 0x89, 0x8B}, {0x4C, 0x89, 0x93}, {0x4C, 0x89, 0x9B}};
+    for (int i = 0; i < 7; ++i) h.insert(h.end(), {stores[i][0], stores[i][1], stores[i][2]}), u32(gprAt + 8 * i);
+    for (int n = 6; n < 16; ++n) xmm(false, n, keptAt + 16 * (n - 6));
+    h.insert(h.end(), {0x5B, 0xC3});  // pop rbx; ret
+
+    std::vector<std::uint8_t> stub = aim_stub::Make(dir, &TestPeel);
+    auto* mem = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
+    if (!mem) throw std::runtime_error("no memory for the stub's run");
+    const std::size_t stubAt = (h.size() + 15) & ~std::size_t{15};
+    const std::uint64_t back = reinterpret_cast<std::uint64_t>(mem + tail);
+    std::memcpy(stub.data() + stub.size() - 8, &back, 8);
+    const std::int32_t rel = static_cast<std::int32_t>(stubAt - (jump + 5));
+    std::memcpy(h.data() + jump + 1, &rel, 4);
+    std::memcpy(mem, h.data(), h.size());
+    std::memcpy(mem + stubAt, stub.data(), stub.size());
+    FlushInstructionCache(GetCurrentProcess(), mem, 0x1000);
+    reinterpret_cast<void (*)(StubRun*)>(mem)(&run);
+    VirtualFree(mem, 0, MEM_RELEASE);
+}
+
+void TheAimStubPeelsTheDirectionAndKeepsEverythingElse() {
+    for (const auto [dir, skew] : {std::pair{9, false}, std::pair{4, true}, std::pair{15, true}, std::pair{0, false}}) {
+        StubRun run{};
+        for (int n = 0; n < 6; ++n)
+            for (int i = 0; i < 4; ++i) run.xmm[n][i] = static_cast<float>(n * 10 + i);
+        const float in[4] = {0.25f, 0.5f, -0.75f, 7.0f};
+        std::memcpy(run.dir, in, sizeof in);
+        const int peels = g_peels;
+        g_peelAligned = false;
+        RunStub(dir, skew, run);
+        CHECK(g_peels == peels + 1);
+        CHECK(g_peelAligned);
+        CHECK(run.dir[0] == 0.5f && run.dir[1] == -0.5f && run.dir[2] == 0.25f && run.dir[3] == 7.0f);
+        for (int n = 0; n < 6; ++n) {
+            if (n == dir) continue;
+            for (int i = 0; i < 4; ++i) CHECK(run.xmm[n][i] == static_cast<float>(n * 10 + i));
+        }
+        for (int i = 0; i < 7; ++i) CHECK(run.gpr[i] == 0x5151000000000000ull + i);
+        CHECK((run.flags & 1) == 1);
+    }
+}
+
+// The hook as the backend makes it, through MinHook, at an instruction in the
+// middle of a function: v = load; join: movaps xmm0, v; shufps xmm0, xmm0, 0;
+// store v back and xmm0 to `out`. The peel runs before the moved instructions,
+// so `out` is the turned direction's x four times.
+void TheAimHookRunsThroughMinHook() {
+    const std::vector<std::uint8_t> code = {
+        0x0F, 0x10, 0x21,              // 0  movups xmm4, [rcx]
+        0x0F, 0x28, 0xC4,              // 3  movaps xmm0, xmm4      <- the hook
+        0x0F, 0xC6, 0xC0, 0x00,        // 6  shufps xmm0, xmm0, 0
+        0x0F, 0x11, 0x21,              // 10 movups [rcx], xmm4
+        0x0F, 0x11, 0x02,              // 13 movups [rdx], xmm0
+        0xC3,                          // 16 ret
+    };
+    auto* fn = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    if (!fn) throw std::runtime_error("no memory for the hooked function");
+    std::memcpy(fn, code.data(), code.size());
+    DWORD old;
+    VirtualProtect(fn, 0x1000, PAGE_EXECUTE_READ, &old);
+    aim_stub::Install(fn + 3, 4, &TestPeel, "the test function's direction");
+    float v[4] = {0.25f, 0.5f, -0.75f, 7.0f}, out[4] = {};
+    const int peels = g_peels;
+    reinterpret_cast<void (*)(float*, float*)>(fn)(v, out);
+    CHECK(g_peels == peels + 1);
+    CHECK(v[0] == 0.5f && v[1] == -0.5f && v[2] == 0.25f && v[3] == 7.0f);
+    CHECK(out[0] == 0.5f && out[1] == 0.5f && out[2] == 0.5f && out[3] == 0.5f);
+    CHECK(cameraunlock::hooks::HookManager::Instance().RemoveHook(fn + 3) == cameraunlock::hooks::HookStatus::Ok);
+    // A hook that cannot be made says why: MinHook will not hook memory that is not code.
+    std::vector<std::uint8_t> data(64, 0x90);
+    CHECK(RefusedWith([&] { aim_stub::Install(data.data(), 4, &TestPeel, "a data buffer"); }, "a data buffer"));
+    VirtualFree(fn, 0, MEM_RELEASE);
 }
 
 }  // namespace
@@ -482,6 +986,15 @@ int main() {
     uht::test::Run("TheMarkersAreInPixelsAndTheCarBracketsInDoubleUnits", [] { TheMarkersAreInPixelsAndTheCarBracketsInDoubleUnits(); });
     uht::test::Run("TheSmartBracketsChannelIsTheOneTheEngineDoesNotMove", [] { TheSmartBracketsChannelIsTheOneTheEngineDoesNotMove(); });
     uht::test::Run("TheKindSwitchSaysWhichKindEachNameIs", [] { TheKindSwitchSaysWhichKindEachNameIs(); });
+    uht::test::Run("TheKindSwitchReadsAJumpTable", [] { TheKindSwitchReadsAJumpTable(); });
+    uht::test::Run("ThreeByteOpcodesDecode", [] { ThreeByteOpcodesDecode(); });
+    uht::test::Run("ThePropertyValuePointerIsReadByWhatItDoes", [] { ThePropertyValuePointerIsReadByWhatItDoes(); });
+    uht::test::Run("TheStackContextIsReadInlineOrThroughAGetter", [] { TheStackContextIsReadInlineOrThroughAGetter(); });
+    uht::test::Run("TheCountBlockFreeIsWhatTheWeakReleasesCall", [] { TheCountBlockFreeIsWhatTheWeakReleasesCall(); });
+    uht::test::Run("ThePublishIsTheParamsBuildersCaller", [] { ThePublishIsTheParamsBuildersCaller(); });
+    uht::test::Run("TheShotsDirectionIsFoundAfterItsNormalise", [] { TheShotsDirectionIsFoundAfterItsNormalise(); });
+    uht::test::Run("TheAimStubPeelsTheDirectionAndKeepsEverythingElse", [] { TheAimStubPeelsTheDirectionAndKeepsEverythingElse(); });
+    uht::test::Run("TheAimHookRunsThroughMinHook", [] { TheAimHookRunsThroughMinHook(); });
     uht::test::Run("uht::red::profile_tests::Run", [] { uht::red::profile_tests::Run(); });
     return uht::test::Tally();
 }

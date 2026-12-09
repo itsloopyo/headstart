@@ -23,7 +23,9 @@ namespace {
 
 namespace log = cameraunlock::logging;
 
-using PublishFn = std::uintptr_t (*)(void* self);
+// The camera and whatever else the game passes (from the build linked at
+// 6B0DCF48, a pointer to a float in rdx), handed on untouched.
+using PublishFn = std::uintptr_t (*)(void* self, void* a, void* b, void* c);
 
 PublishFn g_original = nullptr;
 std::uint32_t g_poseOffset = 0, g_poseQuat = 0;
@@ -114,13 +116,13 @@ bool g_tickPosed = false;
 std::atomic<std::uint64_t> g_computedAt{0};
 constexpr std::uint64_t kStaleMs = 1000;
 
-std::uintptr_t Publish(void* self) {
+std::uintptr_t Publish(void* self, void* a, void* b, void* c) {
     g_calls.fetch_add(1, std::memory_order_relaxed);
     auto* at = static_cast<std::uint8_t*>(self) + g_poseOffset;
     Pose clean;
     if (!ReadPose(at, clean) || !Unitish(clean.q)) {
         g_faults.fetch_add(1, std::memory_order_relaxed);
-        return g_original(self);
+        return g_original(self, a, b, c);
     }
     LogNow(self);
     AcquireSRWLockExclusive(&g_publishedLock);
@@ -138,7 +140,7 @@ std::uintptr_t Publish(void* self) {
     }
     if (!g_applier->Last(applied) || !computedAt || stale) {
         Store(clean, nullptr);
-        return g_original(self);
+        return g_original(self, a, b, c);
     }
     double m[3];
     EyeMetres(clean, m);
@@ -154,7 +156,7 @@ std::uintptr_t Publish(void* self) {
     Store(clean, &drawn);
     g_posed.fetch_add(1, std::memory_order_relaxed);
     WritePose(at, drawn);
-    const std::uintptr_t r = g_original(self);
+    const std::uintptr_t r = g_original(self, a, b, c);
     // Put the clean pose back unless the publish replaced ours with its own.
     Pose now;
     if (ReadPose(at, now) && std::memcmp(&now, &drawn, sizeof now) == 0) WritePose(at, clean);

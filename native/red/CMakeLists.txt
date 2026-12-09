@@ -43,6 +43,11 @@ add_library(uht_red_discovery STATIC src/image.cpp src/addresses.cpp src/discove
 target_include_directories(uht_red_discovery PUBLIC src ${HDE_DIR})
 target_link_libraries(uht_red_discovery PUBLIC minhook)
 
+# The aim's hook in the middle of a routine, which the tests run through MinHook.
+add_library(uht_red_aim_stub STATIC src/aim_stub.cpp)
+target_include_directories(uht_red_aim_stub PUBLIC src)
+target_link_libraries(uht_red_aim_stub PUBLIC cameraunlock_hooks)
+
 add_library(uht_red_profile STATIC src/profile.cpp src/red_path.cpp)
 target_include_directories(uht_red_profile PUBLIC src)
 target_link_libraries(uht_red_profile PUBLIC uht_common)
@@ -61,7 +66,7 @@ add_library(UniversalHeadTracking.Red SHARED
 )
 uht_backend_entry(UniversalHeadTracking.Red uht::red)
 target_include_directories(UniversalHeadTracking.Red PRIVATE src)
-target_link_libraries(UniversalHeadTracking.Red PRIVATE uht_red_discovery uht_red_profile uht_common cameraunlock cameraunlock_hooks minhook ws2_32)
+target_link_libraries(UniversalHeadTracking.Red PRIVATE uht_red_discovery uht_red_aim_stub uht_red_profile uht_common cameraunlock cameraunlock_hooks minhook ws2_32)
 if(UHT_DEV_INPUT)
     target_link_libraries(UniversalHeadTracking.Red PRIVATE uht_common_dev_input)
 endif()
@@ -74,7 +79,7 @@ add_custom_command(TARGET UniversalHeadTracking.Red POST_BUILD
 
 add_executable(uht_red_tests tests/red_tests.cpp tests/profile_tests.cpp)
 target_include_directories(uht_red_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
-target_link_libraries(uht_red_tests PRIVATE uht_red_discovery uht_red_profile)
+target_link_libraries(uht_red_tests PRIVATE uht_red_discovery uht_red_aim_stub uht_red_profile)
 target_compile_definitions(uht_red_tests PRIVATE UHT_RED_PROFILES=L"${CMAKE_CURRENT_SOURCE_DIR}/profiles")
 uht_prerelease_profiles(uht_red_tests)
 add_test(NAME red COMMAND uht_red_tests)

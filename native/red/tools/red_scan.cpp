@@ -49,9 +49,9 @@ const std::uint8_t* Map(const std::wstring& path) {
     return at;
 }
 
-void Show(const char* what, const discover::Part& p) {
-    if (p) std::printf("  %-22s +0x%X\n", what, p.rva);
-    else std::printf("  %-22s not found: %s\n", what, p.why.c_str());
+void Show(const char* what, const discover::Found::Direction& d) {
+    if (d) std::printf("  %-22s +0x%X, in xmm%d\n", what, d.rva, d.xmm);
+    else std::printf("  %-22s not found: %s\n", what, d.why.c_str());
 }
 
 }  // namespace
@@ -71,15 +71,14 @@ int wmain(int argc, wchar_t** argv) {
                     GetTickCount() - started);
         const discover::Found f = discover::Discover(image, file);
         std::printf("reflection: get +0x%X, stack vtable +0x%X, scripted +0x%X, native +0x%X, engine +0x%X, find property +0x%X, "
-                    "property value +0x%X, weak release +0x%X\n",
-                    f.getRtti, f.stackVtbl, f.executeScripted, f.executeNative, f.gameEngine, f.findProperty, f.valuePtr, f.decWeakRef);
+                    "property value +0x%X, count block free +0x%X\n",
+                    f.getRtti, f.stackVtbl, f.executeScripted, f.executeNative, f.gameEngine, f.findProperty, f.valuePtr, f.freeRefCount);
         std::printf("a call's object at stack +0x%X; type kind at vtable +0x%X: fundamental %u, class %u, enum %u, handle %u, weak "
                     "handle %u\n",
                     f.stackContext, f.kinds.slot, f.kinds.fundamental, f.kinds.cls, f.kinds.enm, f.kinds.handle, f.kinds.weakHandle);
         std::printf("tick +0x%X, camera publish +0x%X, its params +0x%X, the camera's pose at +0x%X, its quaternion +0x%X\n", f.tick,
                     f.publish, f.publishParams, f.poseOffset, f.poseQuat);
         std::printf("aim:\n");
-        Show("normalise", f.normalize);
         Show("fire direction", f.fireDirection);
         Show("hitscan direction", f.hitscanDirection);
         return 0;

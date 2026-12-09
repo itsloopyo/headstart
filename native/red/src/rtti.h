@@ -41,7 +41,7 @@ struct Engine {
     void** gameEngine = nullptr;            // the CGameEngine* global
     void* (*findProperty)(void* cls, std::uint64_t name) = nullptr;
     void* (*valuePtr)(void* property, void* instance) = nullptr;  // makes the script values when not yet made
-    void (*decWeakRef)(void* instanceAndBlock) = nullptr;           // {instance, count block}; frees the block at the last
+    void (*freeRefCount)(void* block) = nullptr;                    // frees a count block once no reference is left
     TypeKinds kinds;
 };
 // Throws when `offset`, where the game's calls keep the object they are made

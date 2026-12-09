@@ -342,12 +342,9 @@ Weak& Weak::operator=(Weak&& o) noexcept {
 }
 
 void Weak::Release() {
-    // Through the game's own release, which frees the count block when ours
-    // was the last weak reference (a controller the game has let go of).
-    if (ref_) {
-        void* pair[2] = {instance_, ref_};
-        g_engine.decWeakRef(pair);
-    }
+    // As the game drops one: the count block is freed when ours was the last
+    // weak reference (a controller the game has let go of).
+    if (ref_ && InterlockedDecrement(static_cast<volatile LONG*>(ref_) + 1) == 0) g_engine.freeRefCount(ref_);
     instance_ = ref_ = nullptr;
 }
 

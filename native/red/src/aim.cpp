@@ -9,6 +9,9 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <vector>
+
+#include "aim_stub.h"
 
 #include <cameraunlock/logging/file_log.h>
 
@@ -19,10 +22,6 @@ namespace uht::red::aim {
 namespace {
 
 namespace log = cameraunlock::logging;
-
-// Vector4* Normalize(const Vector4* in, Vector4* out), returning out.
-using NormalizeFn = float* (*)(const float* in, float* out);
-NormalizeFn g_normalize = nullptr;
 
 std::atomic<std::uint32_t> g_checked{0}, g_turned{0}, g_clean{0};
 
@@ -66,69 +65,12 @@ void Peel(float* dir) {
     g_turned.fetch_add(1, std::memory_order_relaxed);
 }
 
-float* Tap(const float* in, float* out) {
-    float* r = g_normalize(in, out);
-    Peel(r);
-    return r;
-}
-
-// How far below the call a page for its jump is looked for: well inside a rel32's 2 GB.
-constexpr std::uintptr_t kSearchBelow = 0x70000000;
-
-// A page within reach of a rel32 from `site`, for the jump the call is sent through.
-std::uint8_t* PageNear(std::uintptr_t site) {
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    const std::uintptr_t gran = si.dwAllocationGranularity;
-    const std::uintptr_t lo = site > kSearchBelow ? site - kSearchBelow : gran;
-    for (std::uintptr_t at = (site & ~(gran - 1)) - gran; at > lo; at -= gran) {
-        MEMORY_BASIC_INFORMATION mbi;
-        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi)) break;
-        if (mbi.State != MEM_FREE) continue;
-        if (void* p = VirtualAlloc(reinterpret_cast<void*>(at), si.dwPageSize, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE))
-            return static_cast<std::uint8_t*>(p);
-    }
-    return nullptr;
-}
-
-std::uint8_t* g_page = nullptr;
-std::size_t g_used = 0;
-
-// Sends the call at `site` (E8 rel32 to the normalise) to `to` instead.
-std::string Route(std::uintptr_t site, void* to) {
-    auto* code = reinterpret_cast<std::uint8_t*>(site);
-    if (code[0] != 0xE8) return "the call is not where discovery put it";
-    std::int32_t rel;
-    std::memcpy(&rel, code + 1, 4);
-    if (site + 5 + rel != reinterpret_cast<std::uintptr_t>(g_normalize)) return "the call no longer goes to the normalise";
-    // The four bytes are rewritten while the game runs: within one cache line
-    // the store lands whole for any thread fetching the call.
-    if ((site + 1) % 64 > 60) return "the call's offset straddles a cache line";
-    if (!g_page) g_page = PageNear(site);
-    if (!g_page) return "no memory within reach of the call for its jump";
-    std::uint8_t* stub = g_page + g_used;
-    g_used += 16;
-    // jmp [rip+0]; dq to
-    const std::uint8_t jmp[6] = {0xFF, 0x25, 0, 0, 0, 0};
-    std::memcpy(stub, jmp, sizeof jmp);
-    const std::uintptr_t target = reinterpret_cast<std::uintptr_t>(to);
-    std::memcpy(stub + 6, &target, 8);
-    const std::int64_t reach = reinterpret_cast<std::int64_t>(stub) - static_cast<std::int64_t>(site + 5);
-    if (reach > INT32_MAX || reach < INT32_MIN) return "the jump is out of a call's reach";
-    const std::int32_t newRel = static_cast<std::int32_t>(reach);
-    DWORD old;
-    if (!VirtualProtect(code + 1, 4, PAGE_EXECUTE_READWRITE, &old)) return "the call's code could not be made writable";
-    std::memcpy(code + 1, &newRel, 4);
-    VirtualProtect(code + 1, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), code, 5);
-    return {};
-}
+// What the stub calls, with the direction's register spilled to `v`.
+void PeelSpilled(float* v) noexcept { Peel(v); }
 
 }  // namespace
 
 std::string Install(std::uintptr_t base, const discover::Found& found) {
-    if (!found.normalize) return "the shot's direction is not checked: " + found.normalize.why;
-    g_normalize = reinterpret_cast<NormalizeFn>(base + found.normalize.rva);
     std::string off;
     for (const auto& [part, what] : {std::pair{&found.fireDirection, "the fire routine's direction"},
                                      std::pair{&found.hitscanDirection, "each hitscan round's direction"}}) {
@@ -136,9 +78,13 @@ std::string Install(std::uintptr_t base, const discover::Found& found) {
             off += std::string(off.empty() ? "" : "; ") + what + " is not checked: " + part->why;
             continue;
         }
-        const std::string why = Route(base + part->rva, reinterpret_cast<void*>(&Tap));
-        if (!why.empty()) off += std::string(off.empty() ? "" : "; ") + what + " is not checked: " + why;
-        else log::Line("aim: %s is checked against the clean view (+0x%X)", what, part->rva);
+        try {
+            aim_stub::Install(reinterpret_cast<void*>(base + part->rva), part->xmm, &PeelSpilled, what);
+        } catch (const std::exception& e) {
+            off += std::string(off.empty() ? "" : "; ") + what + " is not checked: " + e.what();
+            continue;
+        }
+        log::Line("aim: %s is checked against the clean view (+0x%X, xmm%d)", what, part->rva, part->xmm);
     }
     return off;
 }
