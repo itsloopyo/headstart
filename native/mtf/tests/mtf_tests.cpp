@@ -2128,9 +2128,54 @@ void ASpriteBuiltOutsideItsCockpitIsToldItsCockpitFromTheBuildInside() {
     // Built inside another cockpit since: that one.
     CHECK(b.Of(aim1, shevaCockpit, 1400, 250) == shevaCockpit);
     CHECK(b.Of(aim1, 0, 1401, 250) == shevaCockpit);
-    // Past the most it keeps it starts again, and still answers for what it is told.
-    for (std::uintptr_t s = 0x40; s < 0x48; ++s) CHECK(b.Of(s, chrisCockpit, 1500, 250) == chrisCockpit);
-    CHECK(b.Of(0x47, 0, 1500, 250) == chrisCockpit);
+}
+
+void AFullListOfBuildersLetsGoOfTheStaleFirstThenTheLongestUnbuilt() {
+    reticle::SpriteBuilders b(3);
+    const std::uintptr_t chrisCockpit = 0x100, shevaCockpit = 0x200;
+    CHECK(b.Of(0x10, chrisCockpit, 1000, 250) == chrisCockpit);
+    CHECK(b.Of(0x11, shevaCockpit, 1000, 250) == shevaCockpit);
+    CHECK(b.Of(0x12, chrisCockpit, 1300, 250) == chrisCockpit);
+    // Full: the two built 300 ms ago go, and the one built just now is kept, as a clear would not keep it.
+    CHECK(b.Of(0x13, shevaCockpit, 1305, 250) == shevaCockpit);
+    CHECK(b.Of(0x12, 0, 1305, 250) == chrisCockpit);
+    CHECK(b.Of(0x14, chrisCockpit, 1310, 250) == chrisCockpit);
+    // Full with none stale: the longest unbuilt goes, and only it.
+    CHECK(b.Of(0x15, shevaCockpit, 1320, 250) == shevaCockpit);
+    CHECK(b.Of(0x12, 0, 1320, 250) == 0);
+    CHECK(b.Of(0x13, 0, 1320, 250) == shevaCockpit);
+    CHECK(b.Of(0x14, 0, 1320, 250) == chrisCockpit);
+    CHECK(b.Of(0x15, 0, 1320, 250) == shevaCockpit);
+}
+
+void TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove() {
+    reticle::SpriteBuilders builders(8);
+    reticle::Cockpit c;
+    c.projecting = 0b1010;  // modes 1 and 3 project (re5dx9.exe 0x9F22F6)
+    const std::uintptr_t chrisCockpit = 0x100, shevaCockpit = 0x200, aim1 = 0x10;
+    // Chris's cockpit builds aim1, then Sheva's update runs last; aim1's build outside both is still Chris's,
+    // so Place reads Chris's split side and the move takes Chris's anchor out, not Sheva's.
+    CHECK(builders.Of(aim1, chrisCockpit, 1000, 250) == chrisCockpit);
+    CHECK(builders.Of(0x20, shevaCockpit, 1001, 250) == shevaCockpit);
+    const std::uintptr_t outside = builders.Of(aim1, 0, 1002, 250);
+    CHECK(outside == chrisCockpit);
+    const reticle::Move m{30, -20};
+    const reticle::BuilderRead chris{outside, std::uint8_t{3}, float(reticle::kSpriteWidth / 2 + 10), float(reticle::kSpriteHeight / 2 + 5)};
+    const std::optional<reticle::Move> eased = reticle::BuiltMove(m, c, chris, std::nullopt);
+    CHECK(eased && uht::test::Near(eased->x, 20) && uht::test::Near(eased->y, -25));
+    // The build inside the update gets the same move from the same reads.
+    const reticle::BuilderRead inside{builders.Of(aim1, chrisCockpit, 1003, 250), chris.mode, chris.anchorX, chris.anchorY};
+    const std::optional<reticle::Move> again = reticle::BuiltMove(m, c, inside, std::nullopt);
+    CHECK(again && uht::test::Near(again->x, eased->x) && uht::test::Near(again->y, eased->y));
+    // A mode laid out from the canvas's centre leaves the move as it is, whatever the anchor reads.
+    const std::optional<reticle::Move> centred = reticle::BuiltMove(m, c, {chrisCockpit, std::uint8_t{2}, std::nullopt, std::nullopt}, std::nullopt);
+    CHECK(centred && uht::test::Near(centred->x, 30) && uht::test::Near(centred->y, -20));
+    // Not known: no cockpit built it, its mode does not read, or it projects and its anchor does not read.
+    CHECK(!reticle::BuiltMove(m, c, {0, std::uint8_t{2}, 0.0f, 0.0f}, std::nullopt));
+    CHECK(!reticle::BuiltMove(m, c, {chrisCockpit, std::nullopt, 640.0f, 360.0f}, std::nullopt));
+    CHECK(!reticle::BuiltMove(m, c, {chrisCockpit, std::uint8_t{1}, 640.0f, std::nullopt}, std::nullopt));
+    // Built too long ago, the build outside is told no cockpit, so its move is not known.
+    CHECK(!reticle::BuiltMove(m, c, {builders.Of(aim1, 0, 1300, 250), std::uint8_t{2}, 0.0f, 0.0f}, std::nullopt));
 }
 
 void TheEasedAnchorIsTakenOutFromWhereTheCleanAimRests() {
@@ -3560,6 +3605,8 @@ int main() {
     Run("EachCrosshairSpriteMovesByItsOwnPlayersView", EachCrosshairSpriteMovesByItsOwnPlayersView);
     Run("TheEasedAnchorIsTakenOutFromWhereTheCleanAimRests", TheEasedAnchorIsTakenOutFromWhereTheCleanAimRests);
     Run("ASpriteBuiltOutsideItsCockpitIsToldItsCockpitFromTheBuildInside", ASpriteBuiltOutsideItsCockpitIsToldItsCockpitFromTheBuildInside);
+    Run("AFullListOfBuildersLetsGoOfTheStaleFirstThenTheLongestUnbuilt", AFullListOfBuildersLetsGoOfTheStaleFirstThenTheLongestUnbuilt);
+    Run("TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove", TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove);
     Run("TheSightsAreReadOffEachPlayersOwnCrosshair", TheSightsAreReadOffEachPlayersOwnCrosshair);
     Run("AViewportIsDrawnByItsVisibleFlagElseBitZeroOfItsAttr", AViewportIsDrawnByItsVisibleFlagElseBitZeroOfItsAttr);
     Run("AnMtStringsLayoutIsReadOffItsConstructor", AnMtStringsLayoutIsReadOffItsConstructor);

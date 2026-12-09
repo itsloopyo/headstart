@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <set>
 #include <stdexcept>
 #include <vector>
@@ -311,9 +312,21 @@ Move Uneased(Move move, double anchorX, double anchorY, const std::optional<Spli
     return move;
 }
 
+std::optional<Move> BuiltMove(Move move, const Cockpit& c, const BuilderRead& b, const std::optional<SplitCanvas>& rest) {
+    if (!b.cockpit || !b.mode) return std::nullopt;
+    if (!c.Projects(*b.mode)) return move;
+    if (!b.anchorX || !b.anchorY) return std::nullopt;
+    return Uneased(move, *b.anchorX, *b.anchorY, rest);
+}
+
 std::uintptr_t SpriteBuilders::Of(std::uintptr_t sprite, std::uintptr_t cockpit, unsigned long long now, unsigned long long freshMs) {
     if (cockpit) {
-        if (built_.size() >= most_ && !built_.count(sprite)) built_.clear();
+        if (built_.size() >= most_ && !built_.count(sprite)) {
+            for (auto it = built_.begin(); it != built_.end();)
+                it = now - it->second.at > freshMs ? built_.erase(it) : std::next(it);
+            if (built_.size() >= most_)
+                built_.erase(std::min_element(built_.begin(), built_.end(), [](const auto& a, const auto& b) { return a.second.at < b.second.at; }));
+        }
         built_[sprite] = {cockpit, now};
         return cockpit;
     }

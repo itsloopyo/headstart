@@ -59,7 +59,9 @@ struct Frame {
     // [players] only. Whether the viewport was drawn from a camera, the player
     // that camera belongs to (0 for none), whether the viewport takes only
     // a part of the window (a split screen's panel), and the viewport's width
-    // and height in back buffer pixels (0 unread).
+    // and height as its region holds them (0 unread). Resident Evil 5's were
+    // seen in the units of the screen size its cockpit maps against at
+    // 1920x1080 only (the profile's [players]).
     bool drawn = false;
     std::uintptr_t player = 0;
     bool panel = false;

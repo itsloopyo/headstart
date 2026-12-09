@@ -267,8 +267,8 @@ inline rendering::HudSpace SpriteSpace(bool fitHeight) {
 // SpriteSpace, over a split screen's panel by SplitFit's map, or not known,
 // with why (`why`, empty otherwise). On a `screenW` by `screenH` window, with
 // the drawn picture `pictureShape` wide over high, the settings byte read or
-// not, the cockpit's dword at +split as last seen (nothing before a cockpit
-// is) and whether SplitFit was found. While the split dword is set the
+// not, the dword at +split of the cockpit that built the sprite (nothing when
+// no cockpit did) and whether SplitFit was found. While the split dword is set the
 // panel's map is used whatever the picture's shape, as each panel is a part
 // of the screen; it is not known when SplitFit was not found. Otherwise the
 // cockpit's projection divides the viewport's pixels by the screen's, so it
@@ -299,12 +299,29 @@ std::optional<std::size_t> SpritePlayer(const std::vector<SeatSeen>& seats, std:
 // the canvas's centre, or in a split screen's panel the panel's centre.
 Move Uneased(Move move, double anchorX, double anchorY, const std::optional<SplitCanvas>& split);
 
+// What the cockpit that built a crosshair sprite (SpriteBuilders::Of, 0 when
+// none did) holds, read with checked reads, as it may be freed by the time a
+// build outside its update is told it: nothing where a read failed.
+struct BuilderRead {
+    std::uintptr_t cockpit = 0;
+    std::optional<std::uint8_t> mode;
+    std::optional<float> anchorX, anchorY;
+};
+// The sprite's move with that cockpit's eased anchor taken out (Uneased)
+// while its mode projects, as it is from the build inside the update and the
+// build outside it alike; the move as it is in the other modes. Nothing when
+// whether it projects or where it anchored is not known: no cockpit built the
+// sprite, or a read failed.
+std::optional<Move> BuiltMove(Move move, const Cockpit& c, const BuilderRead& b, const std::optional<SplitCanvas>& rest);
+
 // The cockpit that builds each crosshair sprite. Resident Evil 5 builds each
 // sprite's matrix twice a frame, once inside its cockpit's update and once
 // after it, outside any (logged in the running game in single player,
 // 2026-12-09; in split screen the build outside, with no cockpit, held the
 // head pose until it was told its cockpit this way); the build outside is
-// told its cockpit from the one inside. At most `most` sprites are kept.
+// told its cockpit from the one inside. At most `most` sprites are kept:
+// once full, those not built within the fresh window are let go, and while
+// it is still full, the longest unbuilt.
 class SpriteBuilders {
 public:
     explicit SpriteBuilders(std::size_t most) : most_(most) {}
