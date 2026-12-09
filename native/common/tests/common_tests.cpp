@@ -603,6 +603,50 @@ std::string ReadText(const std::wstring& path) {
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
+// A world query that fails, as a backend's does before its first cast has answered, is logged
+// once, and so is its coming back; frames that keep failing or keep working log nothing more.
+cameraunlock::camera::LeanObstruction Unqueried(void*, const cameraunlock::math::Vec3&, const cameraunlock::math::Vec3&, float) {
+    return {false, false, 0.0f};
+}
+
+void TestLeanQueryFailureAndRecoveryAreLogged() {
+    const std::wstring logFile = ScratchDir() + L"\\lean-query.log";
+    cameraunlock::logging::Open(logFile);
+    cameraunlock::UdpReceiver receiver;
+    view::Session session(receiver);
+    session.SetLocalSmoothing(0.0f);
+    std::int64_t nowUs = 1'000'000'000;
+    const sockaddr_in tracker = LoopbackTracker();
+    const double packet[6] = {-15.0, 0.0, 0.0, 20.0, -5.0, 0.0};
+    view::PoseApplier applier(session, [&] { return nowUs; });
+    Wall wall;
+    const view::LeanQuery failing{&Unqueried, nullptr};
+    const view::LeanQuery working{&WallAt, &wall};
+    const auto frames = [&](const view::LeanQuery& lean, int count) {
+        for (int i = 0; i < count; ++i) {
+            nowUs += 16'667;
+            Deliver(receiver, packet, tracker, nowUs);
+            Vec3 location{};
+            Rot rotation{-10, 40, 0};
+            applier.Compute(1, location, rotation, 0, [] { return std::string{}; }, lean);
+        }
+    };
+    frames(failing, 3);
+    frames(working, 3);
+    frames(failing, 1);
+    frames(working, 1);
+    cameraunlock::logging::Close();
+    const std::string log = ReadText(logFile);
+    const auto count = [&log](const std::string& line) {
+        int n = 0;
+        for (std::size_t at = log.find(line); at != std::string::npos; at = log.find(line, at + 1)) ++n;
+        return n;
+    };
+    CHECK(count("lean: the world query could not run, so this lean is not kept out of walls") == 2);
+    CHECK(count("lean: the world query runs again, so the lean is kept out of walls") == 2);
+    CHECK(log.find("could not run") < log.find("runs again"));
+}
+
 bool Has(const std::string& text, const char* line) { return text.find(line) != std::string::npos; }
 
 void TestProfileByProductAndFiles() {
@@ -3007,6 +3051,7 @@ int main() {
     Group("the applier on the view's axes", TestApplierOnAxes);
     Group("a pose computed ahead is laid on the frame's own view and kept out of its walls", TestApplyLastOnTheFramesView);
     Group("a hitch drops the walls the lean met before it", TestLeanForgetsWallsAcrossAHitch);
+    Group("the lean's world query is logged when it fails and when it runs again", TestLeanQueryFailureAndRecoveryAreLogged);
     Group("a still camera follows the head, and a quiet tracker eases back to the middle", TestStillCameraFollowsHead);
     Group("zoom reference", TestZoomReference);
     Group("swoop", TestSwoop);

@@ -335,7 +335,7 @@ private:
     double zoomBase_ = 0;
     const char* zoomBaseWhat_ = "the game's setting";
     float loggedZoom_ = 1.0f;
-    bool queryFailureLogged_ = false;
+    bool queryFailing_ = false;
     bool rig_ = false;
     std::optional<float> forwardStop_;
     // Read and written through atomic_ref, so the applier stays copyable.

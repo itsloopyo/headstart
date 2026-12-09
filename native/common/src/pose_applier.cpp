@@ -453,9 +453,15 @@ void PoseApplier::KeepOutOfWalls(const LeanQuery& lean, const Vec3& location, fl
         inContact_ = false;
         log::Line("%slean: clear again", label_.c_str());
     }
-    if (clamp_.LastQueryFailed() && !queryFailureLogged_) {
-        queryFailureLogged_ = true;
-        log::Line("%slean: the world query could not run, so this lean is not kept out of walls", label_.c_str());
+    // A backend that casts on the game's own tick answers a frame late, so the first query of a
+    // run can fail before the cast has answered once. Both ways are logged, so a failure that
+    // lasted one frame reads as one.
+    if (clamp_.LastQueryFailed() != queryFailing_) {
+        queryFailing_ = !queryFailing_;
+        if (queryFailing_)
+            log::Line("%slean: the world query could not run, so this lean is not kept out of walls", label_.c_str());
+        else
+            log::Line("%slean: the world query runs again, so the lean is kept out of walls", label_.c_str());
     }
 }
 
