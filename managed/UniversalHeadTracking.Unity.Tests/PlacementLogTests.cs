@@ -6,6 +6,7 @@ using Xunit;
 
 namespace UniversalHeadTracking.Unity.Tests
 {
+    // The test runner is not a dev build, so these are release's lines.
     public class PlacementLogTests
     {
         [Fact]
@@ -15,13 +16,14 @@ namespace UniversalHeadTracking.Unity.Tests
         }
 
         [Fact]
-        public void A_new_place_is_logged_at_most_once_a_second()
+        public void A_new_place_is_logged_at_most_once_a_minute()
         {
             PlacementLog log = new PlacementLog();
             Assert.True(log.ShouldLog(0f, 0f, 10f));
-            Assert.False(log.ShouldLog(-300f, 0f, 10.5f));
-            Assert.True(log.ShouldLog(-300f, 0f, 11f));
-            Assert.False(log.ShouldLog(300f, 0f, 11.9f));
+            Assert.False(log.ShouldLog(-300f, 0f, 11f));
+            Assert.False(log.ShouldLog(-300f, 0f, 69.9f));
+            Assert.True(log.ShouldLog(-300f, 0f, 10f + PlacementLog.ReleaseGapSeconds));
+            Assert.False(log.ShouldLog(300f, 0f, 100f));
         }
 
         [Fact]
@@ -29,8 +31,8 @@ namespace UniversalHeadTracking.Unity.Tests
         {
             PlacementLog log = new PlacementLog();
             Assert.True(log.ShouldLog(-300f, 20f, 0f));
-            Assert.False(log.ShouldLog(-300f + PlacementLog.MinMove, 20f - PlacementLog.MinMove, 5f));
-            Assert.True(log.ShouldLog(-300f, 20f + PlacementLog.MinMove + 0.5f, 6f));
+            Assert.False(log.ShouldLog(-300f + PlacementLog.MinMove, 20f - PlacementLog.MinMove, 500f));
+            Assert.True(log.ShouldLog(-300f, 20f + PlacementLog.MinMove + 0.5f, 600f));
         }
     }
 }

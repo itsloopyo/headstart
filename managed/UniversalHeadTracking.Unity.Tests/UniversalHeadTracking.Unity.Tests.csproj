@@ -24,6 +24,7 @@
     <ProjectReference Include="..\..\cameraunlock-core\csharp\src\CameraUnlock.Core\CameraUnlock.Core.csproj" />
     <Compile Include="..\UniversalHeadTracking.Unity\Profiles\*.cs" Link="UnderTest\%(Filename).cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Pose\PoseShaper.cs" Link="UnderTest\PoseShaper.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Pose\PoseLog.cs" Link="UnderTest\PoseLog.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Pose\FovOverride.cs" Link="UnderTest\FovOverride.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Pose\LeanStandoff.cs" Link="UnderTest\LeanStandoff.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Settings.cs" Link="UnderTest\Settings.cs" />

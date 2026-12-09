@@ -268,7 +268,8 @@ private:
     // A held pose: the last one applied, eased off. False once nothing of it is left to apply.
     bool EaseOff(std::int64_t now, bool gateHeld, bool worldSpaceYaw, pose::HeadPose& head, pose::HeadPose& rigHead);
     // Shortens the lean, the camera's share and the rig's together, to what the world query allows.
-    void KeepOutOfWalls(const LeanQuery& lean, const Vec3& location, float dt, Vec3& offset, Vec3& rig, pose::HeadPose& head);
+    void KeepOutOfWalls(const LeanQuery& lean, const Vec3& location, float dt, std::int64_t now, Vec3& offset, Vec3& rig,
+                        pose::HeadPose& head);
 
     Session* session_;
     std::function<std::int64_t()> nowUs_;
@@ -290,6 +291,7 @@ private:
     // Not a reason any call gives, so the first call is always logged.
     std::optional<std::string> lastHeld_;
     pose::HeadPose logged_{1e9f, 1e9f, 1e9f, 0, 0, 0};
+    std::int64_t loggedAt_ = 0;
     pose::HeadPose settled_{1e9f, 1e9f, 1e9f, 0, 0, 0};  // where the head last stopped
     std::int64_t settledAt_ = 0;
 
@@ -316,7 +318,13 @@ private:
     Vec3 lastForward_{1, 0, 0};
     double lastFov_ = 0;
     static constexpr double kContactCm = 0.5;
-    bool inContact_ = false;
+    bool inContact_ = false;  // as last logged
+    bool touching_ = false;   // as the last frame found it
+    std::int64_t touchingSince_ = 0;
+    std::int64_t wallsAt_ = 0;
+    std::int64_t briefSince_ = 0;  // the first and last of the brief changes
+    std::int64_t briefAt_ = 0;
+    unsigned briefContacts_ = 0;  // changes back to inContact_ before one held
     bool zoom_ = true;
     bool horizonLean_ = true;
     bool turnOnAxes_ = false;

@@ -28,6 +28,11 @@ target_include_directories(uht_common SYSTEM PUBLIC vendor/tomlplusplus)
 target_link_libraries(uht_common PUBLIC cameraunlock)
 # paths.cpp: SHGetKnownFolderPath and CoTaskMemFree. anticheat_guard.cpp: NtQuerySystemInformation.
 target_link_libraries(uht_common PRIVATE shell32 ole32 ntdll)
+# A dev build is a backend's own tree configured with -DUHT_DEV_INPUT=ON (RE's with
+# -DUHT_RE_DEV_INPUT=ON); there the pose is logged each time the head settles, for a test to read.
+if(UHT_DEV_INPUT OR UHT_RE_DEV_INPUT)
+    target_compile_definitions(uht_common PRIVATE UHT_DEV_INPUT)
+endif()
 
 # A backend DLL's entry (src/backend_entry.cpp): DllMain starts a thread that opens the
 # game's log and calls <namespace>::RunBackend(HMODULE), which the backend defines.
@@ -53,7 +58,10 @@ target_link_options(uht_common_marker INTERFACE /DELAYLOAD:d3d9.dll /DELAYLOAD:d
 
 add_executable(uht_common_tests tests/common_tests.cpp)
 target_link_libraries(uht_common_tests PRIVATE uht_common)
-add_test(NAME common COMMAND uht_common_tests)
+# The tests hold uht_common to a release build's log timings.
+if(NOT UHT_DEV_INPUT AND NOT UHT_RE_DEV_INPUT)
+    add_test(NAME common COMMAND uht_common_tests)
+endif()
 # The options files Headstart's editor writes, read here as a backend reads them.
 target_compile_definitions(uht_common_tests PRIVATE UHT_APP_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../../crates/headstart-core/tests/fixtures"
     UHT_NATIVE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")

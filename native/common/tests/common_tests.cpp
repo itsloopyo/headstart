@@ -647,6 +647,118 @@ void TestLeanQueryFailureAndRecoveryAreLogged() {
     CHECK(log.find("could not run") < log.find("runs again"));
 }
 
+// A lean grazing a wall can go in and out of contact every few frames. Only a change that holds for
+// half a second is logged, and it counts the ones that did not; contact that keeps coming and going
+// is summed up once a minute instead.
+void TestLeanContactThatComesAndGoesIsLoggedOnceItHolds() {
+    // With no release smoothing the eye is back out of contact five frames after the wall goes.
+    const bool collision = view::CollisionEnabled();
+    const float release = view::CollisionReleaseSmoothing();
+    view::SetCollision(true, 0.0f);
+    cameraunlock::UdpReceiver receiver;
+    view::Session session(receiver);
+    session.SetLocalSmoothing(0.0f);
+    std::int64_t nowUs = 1'000'000'000;
+    const sockaddr_in tracker = LoopbackTracker();
+    const double packet[6] = {-15.0, 0.0, 0.0, 20.0, -5.0, 0.0};
+    view::PoseApplier applier(session, [&] { return nowUs; });
+    Wall wall;
+    const view::LeanQuery lean{&WallAt, &wall};
+    const auto frames = [&](float at, int count) {
+        for (int i = 0; i < count; ++i) {
+            wall.at = at;
+            nowUs += 16'667;
+            Deliver(receiver, packet, tracker, nowUs);
+            Vec3 location{};
+            Rot rotation{-10, 40, 0};
+            applier.Compute(1, location, rotation, 0, [] { return std::string{}; }, lean);
+        }
+    };
+    const auto count = [](const std::string& log, const std::string& line) {
+        int n = 0;
+        for (std::size_t at = log.find(line); at != std::string::npos; at = log.find(line, at + 1)) ++n;
+        return n;
+    };
+    const auto logged = [&](const wchar_t* name, const std::function<void()>& run) {
+        const std::wstring file = ScratchDir() + L"\\" + name;
+        cameraunlock::logging::Open(file);
+        run();
+        cameraunlock::logging::Close();
+        return ReadText(file);
+    };
+    const std::string flicker = logged(L"lean-flicker.log", [&] {
+        frames(-1, 60);
+        for (int i = 0; i < 10; ++i) frames(0.0f, 1), frames(-1, 11);
+    });
+    CHECK(count(flicker, "lean: something is in the way") == 0);
+    CHECK(count(flicker, "lean: clear again") == 0);
+    const std::string hold = logged(L"lean-hold.log", [&] {
+        frames(0.0f, 40);
+        frames(-1, 120);
+    });
+    CHECK(count(hold, "lean: something is in the way, the eye stops 0.0 of") == 1);
+    CHECK(count(hold, "(it came and went 10 times before this, never for 500 ms)") == 1);
+    CHECK(count(hold, "lean: clear again") == 1);
+    CHECK(count(hold, "lean: clear again (") == 0);
+    // A cut that wobbles between the two thresholds stays one contact.
+    const std::string wobble = logged(L"lean-wobble.log", [&] {
+        for (int i = 0; i < 60; ++i) frames(14.4f, 1), frames(14.6f, 1);
+        frames(-1, 120);
+    });
+    CHECK(count(wobble, "lean: something is in the way") == 1);
+    CHECK(count(wobble, "lean: clear again") == 1);
+    CHECK(count(wobble, "came and went") == 0);
+    // Frames the walls were not checked on do not count towards the half second.
+    const std::string gap = logged(L"lean-gap.log", [&] {
+        frames(0.0f, 10);
+        nowUs += 1'000'000;
+        frames(0.0f, 1);
+    });
+    CHECK(count(gap, "lean: something is in the way") == 0);
+    const std::string resumed = logged(L"lean-resumed.log", [&] {
+        frames(0.0f, 30);
+        frames(-1, 120);
+    });
+    CHECK(count(resumed, "lean: something is in the way") == 1);
+    const std::string endless = logged(L"lean-endless.log", [&] {
+        for (int i = 0; i < 320; ++i) frames(0.0f, 1), frames(-1, 11);
+    });
+    CHECK(count(endless, "lean: something is in the way") == 0);
+    CHECK(count(endless, "lean: the eye went in and out of contact ") == 1);
+    CHECK(count(endless, " times in 60 s, never for 500 ms") == 1);
+    view::SetCollision(collision, release);
+}
+
+// A release build logs the settled pose at most once a minute, however often the head settles.
+void TestTheSettledPoseIsLoggedAtMostOnceAMinute() {
+    const std::wstring logFile = ScratchDir() + L"\\pose-gap.log";
+    cameraunlock::logging::Open(logFile);
+    cameraunlock::UdpReceiver receiver;
+    view::Session session(receiver);
+    session.SetLocalSmoothing(0.0f);
+    std::int64_t nowUs = 1'000'000'000;
+    const sockaddr_in tracker = LoopbackTracker();
+    view::PoseApplier applier(session, [&] { return nowUs; });
+    const auto hold = [&](double yaw, int count) {
+        const double packet[6] = {0.0, 0.0, 0.0, yaw, 0.0, 0.0};
+        for (int i = 0; i < count; ++i) {
+            nowUs += 16'667;
+            Deliver(receiver, packet, tracker, nowUs);
+            Vec3 location{};
+            Rot rotation{0, 0, 0};
+            applier.Compute(1, location, rotation, 0, [] { return std::string{}; }, {});
+        }
+    };
+    for (int i = 0; i < 20; ++i) hold(i % 2 ? 10.0 : -10.0, 60);
+    hold(25.0, 60 * 45);
+    cameraunlock::logging::Close();
+    const std::string log = ReadText(logFile);
+    int lines = 0;
+    for (std::size_t at = log.find("view: head yaw"); at != std::string::npos; at = log.find("view: head yaw", at + 1)) ++lines;
+    CHECK(lines == 2);
+    CHECK(log.find("view: head yaw 25.0") != std::string::npos);
+}
+
 bool Has(const std::string& text, const char* line) { return text.find(line) != std::string::npos; }
 
 void TestProfileByProductAndFiles() {
@@ -3052,6 +3164,8 @@ int main() {
     Group("a pose computed ahead is laid on the frame's own view and kept out of its walls", TestApplyLastOnTheFramesView);
     Group("a hitch drops the walls the lean met before it", TestLeanForgetsWallsAcrossAHitch);
     Group("the lean's world query is logged when it fails and when it runs again", TestLeanQueryFailureAndRecoveryAreLogged);
+    Group("a lean contact that comes and goes is logged once it holds", TestLeanContactThatComesAndGoesIsLoggedOnceItHolds);
+    Group("the settled pose is logged at most once a minute in release", TestTheSettledPoseIsLoggedAtMostOnceAMinute);
     Group("a still camera follows the head, and a quiet tracker eases back to the middle", TestStillCameraFollowsHead);
     Group("zoom reference", TestZoomReference);
     Group("swoop", TestSwoop);

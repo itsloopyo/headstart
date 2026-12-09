@@ -56,10 +56,20 @@ bool Same(const Rot& a, const Rot& b) {
 
 // The applied pose is logged again once it has moved this far from the one last logged and
 // then stayed within that of where it stopped for kLogSettledMs: a head held still is logged,
-// a head that keeps moving is not logged every half second for the whole session.
+// a head that keeps moving is not logged every half second for the whole session. A release
+// build logs it at most once a minute.
 constexpr float kLogTurnDeg = 2.0f;
 constexpr float kLogLeanM = 0.02f;
 constexpr double kLogSettledMs = 500.0;
+#ifdef UHT_DEV_INPUT
+constexpr double kPoseLogGapMs = 0.0;
+constexpr double kContactFlickerLogMs = 5000.0;
+#else
+constexpr double kPoseLogGapMs = 60000.0;
+constexpr double kContactFlickerLogMs = 60000.0;
+#endif
+// A gap this long between two wall checks restarts the wait before a contact change is logged.
+constexpr double kWallsGapMs = 250.0;
 
 bool Moved(const pose::HeadPose& head, const pose::HeadPose& logged) {
     return std::fabs(head.yaw - logged.yaw) > kLogTurnDeg || std::fabs(head.pitch - logged.pitch) > kLogTurnDeg ||
@@ -423,7 +433,7 @@ bool PoseApplier::EaseOff(std::int64_t now, bool gateHeld, bool worldSpaceYaw, p
     return easing;
 }
 
-void PoseApplier::KeepOutOfWalls(const LeanQuery& lean, const Vec3& location, float dt, Vec3& offset, Vec3& rig,
+void PoseApplier::KeepOutOfWalls(const LeanQuery& lean, const Vec3& location, float dt, std::int64_t now, Vec3& offset, Vec3& rig,
                                  pose::HeadPose& head) {
     // The view already carries last frame's rig share; the walls are
     // judged from the eye without it, against both shares together.
@@ -443,15 +453,45 @@ void PoseApplier::KeepOutOfWalls(const LeanQuery& lean, const Vec3& location, fl
     head.x *= static_cast<float>(kept), head.y *= static_cast<float>(kept), head.z *= static_cast<float>(kept);
     // The clamp reports contact for any shortfall at all, so a head at
     // rest beside a rock flapped between "0.0 of 0.0 cm" and clear.
-    // Only a cut the player could see is logged, and it has to fall
-    // well back under that before it reads as clear.
+    // Only a cut the player could see counts, and it has to fall well
+    // back under that before it reads as clear. A lean grazing a wall
+    // still went in and out of contact every few frames (82 lines in one
+    // second in Jedi: Fallen Order), so a change is logged once it has
+    // held for kLogSettledMs, and contact that keeps coming and going is
+    // summed up every kContactFlickerLogMs instead.
     const double cut = wanted - allowed.Magnitude();
-    if (!inContact_ && cut >= kContactCm) {
-        inContact_ = true;
-        log::Line("%slean: something is in the way, the eye stops %.1f of %.1f cm out", label_.c_str(), allowed.Magnitude(), wanted);
-    } else if (inContact_ && cut < kContactCm / 2) {
-        inContact_ = false;
-        log::Line("%slean: clear again", label_.c_str());
+    // Frames the walls were not checked on (a gate, collision off) do not count towards a hold.
+    if (wallsAt_ && MsBetween(wallsAt_, now) > kWallsGapMs) touchingSince_ = now;
+    wallsAt_ = now;
+    const bool touching = touching_ ? cut >= kContactCm / 2 : cut >= kContactCm;
+    if (touching != touching_) {
+        touching_ = touching;
+        touchingSince_ = now;
+        if (touching == inContact_) {
+            if (briefContacts_++ == 0) briefSince_ = now;
+            briefAt_ = now;
+        }
+    }
+    if (touching_ != inContact_ && MsBetween(touchingSince_, now) >= kLogSettledMs) {
+        inContact_ = touching_;
+        char brief[96] = "";
+        if (briefContacts_ == 1)
+            std::snprintf(brief, sizeof brief, " (it came and went once before this, for under %.0f ms)", kLogSettledMs);
+        else if (briefContacts_)
+            std::snprintf(brief, sizeof brief, " (it came and went %u times before this, never for %.0f ms)", briefContacts_, kLogSettledMs);
+        briefContacts_ = 0;
+        if (inContact_)
+            log::Line("%slean: something is in the way, the eye stops %.1f of %.1f cm out%s", label_.c_str(), allowed.Magnitude(), wanted,
+                      brief);
+        else
+            log::Line("%slean: clear again%s", label_.c_str(), brief);
+    } else if (briefContacts_ && MsBetween(briefSince_, now) >= kContactFlickerLogMs) {
+        if (briefContacts_ == 1)
+            log::Line("%slean: the eye went in and out of contact once, for under %.0f ms", label_.c_str(), kLogSettledMs);
+        else
+            log::Line("%slean: the eye went in and out of contact %u times in %.0f s, never for %.0f ms", label_.c_str(), briefContacts_,
+                      MsBetween(briefSince_, briefAt_) / 1000.0, kLogSettledMs);
+        briefContacts_ = 0;
     }
     // A backend that casts on the game's own tick answers a frame late, so the first query of a
     // run can fail before the cast has answered once. Both ways are logged, so a failure that
@@ -532,7 +572,7 @@ void PoseApplier::Compute(std::uintptr_t key, Vec3& location, Rot& rotation, con
             releaseSmoothing_ = release;
             clamp_.SetSettings({0.0f, release});
         }
-        if (lean.query && g_collision.load(std::memory_order_relaxed)) KeepOutOfWalls(lean, location, dt, offset, rig, head);
+        if (lean.query && g_collision.load(std::memory_order_relaxed)) KeepOutOfWalls(lean, location, dt, now, offset, rig, head);
         AcquireSRWLockExclusive(&lastLock_);
         lastApplies_ = true;
         last_ = head;
@@ -545,8 +585,9 @@ void PoseApplier::Compute(std::uintptr_t key, Vec3& location, Rot& rotation, con
             settledAt_ = now;
         }
         if (Moved(head, logged_) && held.empty() && MsBetween(poseSince_, now) >= pose::kEntryEaseMs &&
-            MsBetween(settledAt_, now) >= kLogSettledMs) {
+            MsBetween(settledAt_, now) >= kLogSettledMs && (!loggedAt_ || MsBetween(loggedAt_, now) >= kPoseLogGapMs)) {
             logged_ = head;
+            loggedAt_ = now;
             log::Line("%sview: head yaw %.1f pitch %.1f roll %.1f, view rotation %.1f %.1f %.1f -> %.1f %.1f %.1f, eye moved %.1f %.1f %.1f cm", label_.c_str(),
                       head.yaw, head.pitch, head.roll, clean.pitch, clean.yaw, clean.roll, rotation.pitch, rotation.yaw,
                       rotation.roll, offset.x, offset.y, offset.z);

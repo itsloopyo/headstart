@@ -17,7 +17,17 @@ namespace UniversalHeadTracking.Unity
         // Set only in the game: the test runner's runtime refuses to compile a call to an internal call.
         private static Action<string> _write;
 
-        internal static void Open() => _write = Write;
+        /// <summary>
+        /// Whether the native bootstrap is a dev build (UHT_DEV_INPUT), whose lines a test reads:
+        /// lines a release build writes at most once a minute come as often as they change there.
+        /// </summary>
+        public static bool DevBuild { get; private set; }
+
+        internal static void Open()
+        {
+            _write = Write;
+            DevBuild = NativeDevBuild() != 0;
+        }
 
         /// <summary>
         /// What a game got of a feature, in the line every backend writes
@@ -34,5 +44,8 @@ namespace UniversalHeadTracking.Unity
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void Native(string message);
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern int NativeDevBuild();
     }
 }

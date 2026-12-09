@@ -17,10 +17,6 @@ namespace UniversalHeadTracking.Unity
     // gates, the pose and what follows it).
     public sealed partial class Host
     {
-        private const float PoseLogDegrees = 2f;
-        private const float PoseLogMetres = 0.02f;
-        private const float PoseLogGapSeconds = 0.5f;
-
         private void Tick()
         {
             ApplyEdits();
@@ -329,16 +325,10 @@ namespace UniversalHeadTracking.Unity
             return target;
         }
 
-        // The pose as drawn, at most twice a second and only when it has moved, in the words
-        // native/common's PoseApplier uses.
+        // The pose as drawn, in the words native/common's PoseApplier uses.
         private void LogPose(HeadPose h)
         {
-            HeadPose l = _loggedPose;
-            bool moved = Math.Abs(h.Yaw - l.Yaw) > PoseLogDegrees || Math.Abs(h.Pitch - l.Pitch) > PoseLogDegrees || Math.Abs(h.Roll - l.Roll) > PoseLogDegrees ||
-                         Math.Abs(h.X - l.X) > PoseLogMetres || Math.Abs(h.Y - l.Y) > PoseLogMetres || Math.Abs(h.Z - l.Z) > PoseLogMetres;
-            if (!moved || Engine.UnscaledTime - _loggedPoseAt < PoseLogGapSeconds) return;
-            _loggedPose = h;
-            _loggedPoseAt = Engine.UnscaledTime;
+            if (!_poseLog.ShouldLog(h, Engine.UnscaledTime)) return;
             Log.Line(string.Format(CultureInfo.InvariantCulture,
                 "view: head yaw {0:0.0} pitch {1:0.0} roll {2:0.0}, eye moved {3:0.0} {4:0.0} {5:0.0} cm (right, up, forward)",
                 h.Yaw, h.Pitch, h.Roll, h.X * 100, h.Y * 100, h.Z * 100));

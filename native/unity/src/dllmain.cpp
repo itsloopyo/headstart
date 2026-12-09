@@ -76,6 +76,15 @@ std::string Utf8(const fs::path& p) { return Utf8(p.wstring()); }
 // has one writer whichever side the line comes from.
 void LogLine(uht::mono::MonoString* text) { log::Text(uht::mono::Text(*g_api, text)); }
 
+// UniversalHeadTracking.Unity.Log.NativeDevBuild: 1 in a dev build, whose host logs as often as a test needs.
+int DevBuild() {
+#ifdef UHT_DEV_INPUT
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 // UniversalHeadTracking.Unity.Runtime.Marker.Start/Publish: the renderer the
 // game draws with (SystemInfo.graphicsDeviceType), then the aim in the drawn
 // view once a frame.
@@ -202,6 +211,7 @@ Mono WaitForMono() {
 
 void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Log::Native", reinterpret_cast<const void*>(&LogLine));
+    api.add_internal_call("UniversalHeadTracking.Unity.Log::NativeDevBuild", reinterpret_cast<const void*>(&DevBuild));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Start", reinterpret_cast<const void*>(&MarkerStart));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Publish", reinterpret_cast<const void*>(&MarkerPublish));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Swoop::Step", reinterpret_cast<const void*>(&SwoopStep));

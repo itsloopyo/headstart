@@ -94,8 +94,7 @@ namespace UniversalHeadTracking.Unity
         // Why the view was last logged clean, null when the pose was applied; logged once at least.
         private string _lastClean;
         private bool _viewLogged;
-        private HeadPose _loggedPose;
-        private float _loggedPoseAt = -1f;
+        private readonly PoseLog _poseLog = new PoseLog();
         private float _scale = 1f;
         private string _cameraYaw;
         private object _item;
