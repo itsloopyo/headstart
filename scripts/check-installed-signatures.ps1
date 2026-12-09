@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: LicenseRef-Headstart
+# Copyright (c) 2026 itsloopyo
+
+# Installs a signed Windows installer silently into a new folder and checks that every exe and DLL
+# it put there, uninstall.exe included, carries a valid signature from the installer's own
+# certificate. makensis carries on when the uninstaller's sign command fails, so only an install
+# shows whether the uninstaller was signed. The install registers Headstart for the current user,
+# so this runs only on a CI runner.
+param(
+    [Parameter(Mandatory)][string]$Installer,
+    [Parameter(Mandatory)][string]$Into
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+if ($env:GITHUB_ACTIONS -ne 'true') {
+    throw "This installs Headstart for the current user, replacing the registration of any copy installed here. It runs only on a CI runner."
+}
+if (Test-Path -LiteralPath $Into) { throw "$Into exists; the install needs a new folder" }
+
+$own = Get-AuthenticodeSignature -LiteralPath $Installer
+if ($own.Status -ne 'Valid') { throw "$Installer is not signed: $($own.Status) $($own.StatusMessage)" }
+
+# NSIS reads /D= raw to the end of the command line, so it is last and unquoted.
+$install = Start-Process -FilePath $Installer -ArgumentList "/S /NS /D=$Into" -Wait -PassThru
+if ($install.ExitCode -ne 0) { throw "The silent install of $Installer exited $($install.ExitCode)" }
+if (-not (Test-Path -LiteralPath (Join-Path $Into 'uninstall.exe'))) { throw "The install put no uninstall.exe in $Into" }
+
+$files = @(Get-ChildItem -LiteralPath $Into -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' })
+$bad = [Collections.Generic.List[string]]::new()
+foreach ($file in $files) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+    if ($signature.Status -ne 'Valid') {
+        $bad.Add("$($file.FullName): $($signature.Status) $($signature.StatusMessage)")
+    } elseif ($signature.SignerCertificate.Thumbprint -ne $own.SignerCertificate.Thumbprint) {
+        $bad.Add("$($file.FullName): signed by $($signature.SignerCertificate.Subject), not $($own.SignerCertificate.Subject)")
+    }
+}
+if ($bad.Count -gt 0) { throw "$($bad.Count) of $($files.Count) installed exes and DLLs are not signed as the installer is:`n$($bad -join "`n")" }
+Write-Host "All $($files.Count) installed exes and DLLs, uninstall.exe included, are signed by $($own.SignerCertificate.Subject)"

@@ -3,9 +3,10 @@
 # published unless both build. `pixi run release` (scripts/release.ps1) pushes the
 # tag. The builds are the same `pixi run package` the push build and a developer run.
 #
-# Every exe and DLL in the Windows installer, and the installer, are code signed with
-# SSL.com's eSigner, and the run stops before building when the ESIGNER_*
-# secrets are missing.
+# Every exe and DLL in the Windows installer, the uninstaller and the installer are code
+# signed with SSL.com's eSigner, and the run stops before building when the ESIGNER_*
+# secrets are missing. The installer is installed on the runner and the run stops unless
+# every installed exe and DLL carries the installer's signature.
 #
 # Installed copies learn of a release from the signed catalog
 # (itsloopyo/cameraunlock-catalog, docs/updates.md). Once the release is out
@@ -215,6 +216,19 @@ jobs:
           }
           "path=$($installer[0].FullName)" >> $env:GITHUB_OUTPUT
           Write-Host "Installer: $($installer[0].Name)"
+
+      - name: Check that everything the installer installs is signed
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          INSTALLER: ${{ steps.installer.outputs.path }}
+        run: |
+          try {
+            ./scripts/check-installed-signatures.ps1 -Installer $env:INSTALLER -Into (Join-Path $env:RUNNER_TEMP 'installed')
+          } catch {
+            Write-Host "::error::$($_.Exception.Message)"
+            exit 1
+          }
 
       - name: Keep the installer for the release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
