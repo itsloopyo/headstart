@@ -48,14 +48,65 @@ try {
     }
     # As a Headstart updating itself runs the installer with its window up: /P /UPDATE. One still
     # running after 30 s is waiting on a click (a prompt, or a failure left on screen), and is
-    # ended and counts as 'hung'.
+    # ended and counts as 'hung'. It runs on a desktop of its own, so its windows and message
+    # boxes never reach the screen of whoever runs the tests, and nobody can click them away.
+    Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class HooksTestDesktop {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct StartupInfo {
+        public int cb; public string reserved; public string desktop; public string title;
+        public int x, y, width, height, columns, rows, fill, flags;
+        public short show, reserved2; public IntPtr reserved3, input, output, error;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessInfo { public IntPtr process, thread; public int id, threadId; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr attributes);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcessW(string application, StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes,
+        bool inherit, uint flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInfo info);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    const string Name = "headstart-hooks-test";
+    static IntPtr desktop;
+    // The exit code, or -1 when it was still running after `ms` and was ended.
+    public static long Run(string exe, string arguments, uint ms) {
+        if (desktop == IntPtr.Zero) {
+            desktop = CreateDesktopW(Name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+            if (desktop == IntPtr.Zero) throw new Win32Exception();
+        }
+        var startup = new StartupInfo();
+        startup.cb = Marshal.SizeOf(startup);
+        startup.desktop = Name;
+        ProcessInfo info;
+        if (!CreateProcessW(exe, new StringBuilder("\"" + exe + "\" " + arguments), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out info))
+            throw new Win32Exception();
+        CloseHandle(info.thread);
+        try {
+            if (WaitForSingleObject(info.process, ms) != 0) {
+                TerminateProcess(info.process, 1);
+                WaitForSingleObject(info.process, 0xFFFFFFFF);
+                return -1;
+            }
+            uint code;
+            if (!GetExitCodeProcess(info.process, out code)) throw new Win32Exception();
+            return code;
+        } finally {
+            CloseHandle(info.process);
+        }
+    }
+}
+'@
     function Install-Update([string]$dir) {
-        $p = Start-Process -FilePath $passiveExe -ArgumentList @('/P', '/UPDATE', "/D=$dir") -PassThru
-        $null = $p.Handle
-        if ($p.WaitForExit(30000)) { return $p.ExitCode }
-        Stop-Process -Id $p.Id -Force
-        $p.WaitForExit()
-        return 'hung'
+        $code = [HooksTestDesktop]::Run($passiveExe, "/P /UPDATE /D=$dir", 30000)
+        if ($code -eq -1) { return 'hung' }
+        return [int]$code
     }
     function Leftovers([string]$dir) {
         @(Get-ChildItem $dir -Directory | Where-Object { $_.Name -like 'backend.*' } | ForEach-Object Name)
