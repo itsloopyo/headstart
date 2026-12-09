@@ -32,6 +32,7 @@ export const GameRail = memo(function GameRail({
   trackerShown,
   trackerNote,
   onTracker,
+  trackerAction = null,
   supportShown,
   onSupport,
   port,
@@ -49,6 +50,8 @@ export const GameRail = memo(function GameRail({
   trackerShown: boolean;
   trackerNote: string;
   onTracker: () => void;
+  /** Beside the Tracker button: the webcam's Start and Stop. */
+  trackerAction?: ReactNode;
   supportShown: boolean;
   onSupport: () => void;
   /** Where the tracker port listens, null until known, for the Tracker button's first-start bubble. */
@@ -121,6 +124,7 @@ export const GameRail = memo(function GameRail({
           note={trackerNote}
           shown={trackerShown}
           onOpen={onTracker}
+          action={trackerAction}
           tipId="rail-udp-tip"
           bubble={
             tour.tip === "udp" &&
@@ -155,6 +159,7 @@ function PageButton({
   shown,
   onOpen,
   tipId,
+  action = null,
   bubble = null,
 }: {
   Icon: LucideIcon;
@@ -163,6 +168,8 @@ function PageButton({
   shown: boolean;
   onOpen: () => void;
   tipId?: string;
+  /** A control beside the button, kept out of it so the two take their own clicks. */
+  action?: ReactNode;
   bubble?: ReactNode;
 }) {
   return (
@@ -174,7 +181,7 @@ function PageButton({
         aria-describedby={bubble ? tipId : undefined}
         className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors [@media(max-height:740px)]:py-1.5 ${
           shown ? "bg-raised" : "hover:bg-white/[0.035]"
-        } ${bubble ? "ring-2 ring-action/70" : ""}`}
+        } ${bubble ? "ring-2 ring-action/70" : ""} ${action ? "pr-20" : ""}`}
       >
         <Icon className="h-4 w-4 flex-none text-muted" aria-hidden />
         <span className="min-w-0 flex-1">
@@ -182,6 +189,7 @@ function PageButton({
           <span className="block text-xs text-muted [@media(max-height:740px)]:sr-only">{note}</span>
         </span>
       </button>
+      {action}
       {bubble}
     </div>
   );

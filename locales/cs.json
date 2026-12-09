@@ -730,6 +730,8 @@
   "railctl.webcam.list_failed": "Headstartu se nepodařilo zjistit kamery.",
   "railctl.webcam.never": "Už se neptat",
   "railctl.webcam.not_now": "Teď ne",
+  "railctl.webcam.start": "Spustit webkameru",
+  "railctl.webcam.stop": "Zastavit webkameru",
   "railctl.webcam.stopped": "Sledování webkamerou se zastavilo.",
   "railctl.webcam.switch_failed": "Headstartu se nepodařilo přepnout na tuto webkameru.",
   "recenter.clash.defaults.CycleTrackingModeKey": "Klávesa {key} zároveň přepíná otáčení, posun, nebo obojí, takže její stisk ve hře vycentruje i webkameru.",

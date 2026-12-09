@@ -730,6 +730,8 @@
   "railctl.webcam.list_failed": "Не удалось получить список камер.",
   "railctl.webcam.never": "Больше не спрашивать",
   "railctl.webcam.not_now": "Не сейчас",
+  "railctl.webcam.start": "Запустить веб-камеру",
+  "railctl.webcam.stop": "Остановить веб-камеру",
   "railctl.webcam.stopped": "Трекинг с веб-камеры остановился.",
   "railctl.webcam.switch_failed": "Не удалось переключиться на эту веб-камеру.",
   "recenter.clash.defaults.CycleTrackingModeKey": "{key} также меняет режим трекинга (поворот, перемещение или всё сразу), поэтому нажатие в игре заодно центрирует веб-камеру.",

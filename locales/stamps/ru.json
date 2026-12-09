@@ -627,6 +627,8 @@
   "railctl.webcam.list_failed": "ff0605f952",
   "railctl.webcam.never": "1a6eb57d1b",
   "railctl.webcam.not_now": "a0e63d7c71",
+  "railctl.webcam.start": "16b8960c64",
+  "railctl.webcam.stop": "e5d06770ee",
   "railctl.webcam.stopped": "ef17b41f4e",
   "railctl.webcam.switch_failed": "ed8e37b098",
   "recenter.clash.defaults.CycleTrackingModeKey": "d17c650478",

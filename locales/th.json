@@ -678,6 +678,8 @@
   "railctl.webcam.list_failed": "Headstart ดึงรายชื่อกล้องไม่สำเร็จ",
   "railctl.webcam.never": "ไม่ต้องถามอีก",
   "railctl.webcam.not_now": "ไว้ทีหลัง",
+  "railctl.webcam.start": "เริ่มเว็บแคม",
+  "railctl.webcam.stop": "หยุดเว็บแคม",
   "railctl.webcam.stopped": "การแทร็กด้วยเว็บแคมหยุดแล้ว",
   "railctl.webcam.switch_failed": "Headstart สลับไปใช้เว็บแคมนั้นไม่สำเร็จ",
   "recenter.clash.defaults.CycleTrackingModeKey": "{key} เป็นปุ่มสลับโหมดหันหัว ขยับหัว หรือทั้งสองอย่างด้วย กดในเกมแล้วจะตั้งกึ่งกลางเว็บแคมใหม่ไปพร้อมกัน",

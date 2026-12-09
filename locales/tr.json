@@ -704,6 +704,8 @@
   "railctl.webcam.list_failed": "Headstart kameraları listeleyemedi.",
   "railctl.webcam.never": "Bir daha sorma",
   "railctl.webcam.not_now": "Şimdi değil",
+  "railctl.webcam.start": "Webcam'i başlat",
+  "railctl.webcam.stop": "Webcam'i durdur",
   "railctl.webcam.stopped": "Webcam takibi durdu.",
   "railctl.webcam.switch_failed": "Headstart o webcam'e geçemedi.",
   "recenter.clash.defaults.CycleTrackingModeKey": "{key}, dönüş, konum veya ikisi arasında geçiş yapan tuş olarak da atanmış; oyunda basınca webcam takibi de ortalanır.",

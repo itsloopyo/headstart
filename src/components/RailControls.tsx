@@ -1,18 +1,69 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+import { LoaderCircle, Play, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { relistCameras, useCameras } from "@/lib/cameras";
 import { problemOf, t, type Told } from "@/lib/i18n";
 import { ipc, type SettingsView, type WebcamView } from "@/lib/ipc";
 import { changeSetting } from "@/lib/settings";
 import { cameraChoiceLine, sendOffLine, webcamToUse, type CameraAsk } from "@/lib/webcam";
+import { setWebcamBusy, useWebcamBusy } from "@/lib/webcamBusy";
 import { BubbleShell, SendOff } from "./Bubble";
-import { primaryButton } from "./buttons";
+import { primaryButton, smallButton } from "./buttons";
 import { MAX_TRACKER_PORT } from "./Connection";
 import { Failed, type Failure } from "./Failed";
 import { Select } from "./OptionControls";
 import { ownPlayer } from "./WebcamCard";
+
+/** Start and Stop for the webcam on the rail's Tracker row, whose note says what the webcam is
+ * doing. Start uses the camera Auto webcam would: the one chosen, or the first listed when none
+ * was. With none to start (the chosen one unplugged, or none plugged in) only Stop shows, while
+ * one runs: the picker above asks for another, and the Tracker page says what to plug in. */
+export function RailWebcamStart({ webcam, onWebcam }: { webcam: WebcamView; onWebcam: (view: WebcamView) => void }) {
+  const { cameras } = useCameras();
+  const busy = useWebcamBusy();
+  const [problem, setProblem] = useState<Failure | null>(null);
+  const running = webcam.session?.running ?? false;
+  // A failed press is stale once the webcam starts or stops some other way.
+  useEffect(() => setProblem(null), [running]);
+  const use = cameras && webcamToUse(cameras, webcam.settings.camera);
+  const camera = !use || use.is === "none" || use.is === "unplugged" ? null : (webcam.settings.camera ?? cameras![0].id);
+  const act = async (lead: Failure["lead"], f: () => Promise<WebcamView>) => {
+    setWebcamBusy(true);
+    setProblem(null);
+    try {
+      onWebcam(await f());
+    } catch (e) {
+      setProblem({ lead, why: problemOf(e) });
+    } finally {
+      setWebcamBusy(false);
+    }
+  };
+  if (!running && camera === null && !problem) return null;
+  const Icon = busy ? LoaderCircle : running ? Square : Play;
+  return (
+    <>
+      <button
+        type="button"
+        disabled={busy || (!running && camera === null)}
+        aria-label={t(running ? "railctl.webcam.stop" : "railctl.webcam.start")}
+        onClick={() =>
+          running ? void act("webcam.stop_failed", () => ipc.stopWebcam()) : camera !== null && void act("webcam.start_failed", () => ipc.startWebcam(camera))
+        }
+        className={`absolute right-2 top-1/2 -translate-y-1/2 ${running ? `inline-flex items-center gap-1.5 ${smallButton}` : `${primaryButton} px-2 py-1 text-xs`}`}
+      >
+        <Icon className={`h-3.5 w-3.5 flex-none ${busy ? "animate-spin" : ""}`} aria-hidden />
+        {t(running ? "webcam.stop" : "webcam.start")}
+      </button>
+      {problem && (
+        <p role="alert" className="selectable px-3 pb-1 text-xs text-fault">
+          <Failed {...problem} />
+        </p>
+      )}
+    </>
+  );
+}
 
 /** How often the cameras are listed again while the question waits on one being plugged in. */
 export const RELIST_MS = 3000;
@@ -38,7 +89,7 @@ export function RailWebcam({
   sendOff: { autoInject: boolean; autoWebcam: boolean; onRead: () => void } | null;
 }) {
   const { cameras, error } = useCameras();
-  const [busy, setBusy] = useState(false);
+  const busy = useWebcamBusy();
   const [problem, setProblem] = useState<Failure | null>(null);
   const [moved, setMoved] = useState(false);
   // Not now holds until Headstart next starts.
@@ -62,7 +113,7 @@ export function RailWebcam({
     return () => clearInterval(timer);
   }, [waiting]);
   const choose = async (id: string) => {
-    setBusy(true);
+    setWebcamBusy(true);
     setProblem(null);
     setMoved(false);
     try {
@@ -73,7 +124,7 @@ export function RailWebcam({
     } catch (e) {
       setProblem({ lead: "railctl.webcam.switch_failed", why: problemOf(e) });
     } finally {
-      setBusy(false);
+      setWebcamBusy(false);
     }
   };
   const never = async () => {

@@ -678,6 +678,8 @@
   "railctl.webcam.list_failed": "카메라 목록을 가져오지 못했습니다.",
   "railctl.webcam.never": "다시 묻지 않기",
   "railctl.webcam.not_now": "나중에",
+  "railctl.webcam.start": "웹캠 시작",
+  "railctl.webcam.stop": "웹캠 중지",
   "railctl.webcam.stopped": "웹캠 트래커가 중지되었습니다.",
   "railctl.webcam.switch_failed": "웹캠을 바꾸지 못했습니다.",
   "recenter.clash.defaults.CycleTrackingModeKey": "{key} 키는 트래킹 방식(회전, 이동, 둘 다)을 전환하는 키이기도 해서, 게임에서 누르면 웹캠 중심도 재설정됩니다.",

@@ -13,6 +13,7 @@ import { Failed } from "./Failed";
 import { Card } from "./SourceCard";
 import { WebcamCard } from "./WebcamCard";
 import { WebcamSettings } from "./WebcamSettings";
+import { setWebcamBusy, useWebcamBusy } from "@/lib/webcamBusy";
 
 /** How often the page asks to keep the port open; the backend's lease lasts 5 s. */
 const HOLD_EVERY_MS = 2000;
@@ -104,7 +105,7 @@ export function TrackerSources({
   useEffect(() => {
     if (portFailed) setAdvanced(true);
   }, [portFailed]);
-  const [webcamBusy, setWebcamBusy] = useState(false);
+  const webcamBusy = useWebcamBusy();
   const [headcamError, setHeadcamError] = useState<Told | null>(null);
   const openHeadcam = () => {
     setHeadcamError(null);

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { GameRail } from "@/components/GameRail";
 import { GamePanel } from "@/components/GamePanel";
+import { RailWebcamStart } from "@/components/RailControls";
 import { Games } from "@/components/Games";
 import { Settings } from "@/components/Settings";
 import { Support } from "@/components/Support";
@@ -250,6 +251,7 @@ function Main({
             trackerShown={page === "tracker"}
             trackerNote={trackerNote}
             onTracker={openTracker}
+            trackerAction={webcam && <RailWebcamStart webcam={webcam} onWebcam={setWebcam} />}
             supportShown={page === "support"}
             onSupport={openSupport}
             port={tracker?.port ?? null}

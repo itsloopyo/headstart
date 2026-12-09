@@ -678,6 +678,8 @@
   "railctl.webcam.list_failed": "Headstart 無法列出鏡頭。",
   "railctl.webcam.never": "不再詢問",
   "railctl.webcam.not_now": "先不要",
+  "railctl.webcam.start": "啟動視訊鏡頭",
+  "railctl.webcam.stop": "停止視訊鏡頭",
   "railctl.webcam.stopped": "視訊鏡頭追蹤已停止。",
   "railctl.webcam.switch_failed": "Headstart 無法切換到那個視訊鏡頭。",
   "recenter.clash.defaults.CycleTrackingModeKey": "{key} 也是切換旋轉、位移或兩者的按鍵，所以在遊戲中按下時，視訊鏡頭也會重新置中。",

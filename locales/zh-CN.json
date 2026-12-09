@@ -678,6 +678,8 @@
   "railctl.webcam.list_failed": "无法列出摄像头。",
   "railctl.webcam.never": "不再询问",
   "railctl.webcam.not_now": "以后再说",
+  "railctl.webcam.start": "启动摄像头",
+  "railctl.webcam.stop": "停止摄像头",
   "railctl.webcam.stopped": "摄像头追踪已停止。",
   "railctl.webcam.switch_failed": "无法切换到该摄像头。",
   "recenter.clash.defaults.CycleTrackingModeKey": "{key} 也是“切换追踪模式”的按键，所以在游戏里按它也会让摄像头回中。",

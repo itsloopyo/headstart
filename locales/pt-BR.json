@@ -704,6 +704,8 @@
   "railctl.webcam.list_failed": "O Headstart não conseguiu listar as câmeras.",
   "railctl.webcam.never": "Não perguntar mais",
   "railctl.webcam.not_now": "Agora não",
+  "railctl.webcam.start": "Iniciar a webcam",
+  "railctl.webcam.stop": "Parar a webcam",
   "railctl.webcam.stopped": "O tracker da webcam parou.",
   "railctl.webcam.switch_failed": "O Headstart não conseguiu mudar para essa webcam.",
   "recenter.clash.defaults.CycleTrackingModeKey": "{key} também é a tecla que alterna entre rotação, posição ou as duas, então apertá-la em um jogo também recentraliza a webcam.",

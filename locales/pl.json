@@ -730,6 +730,8 @@
   "railctl.webcam.list_failed": "Nie udało się pobrać listy kamer.",
   "railctl.webcam.never": "Nie pytaj więcej",
   "railctl.webcam.not_now": "Nie teraz",
+  "railctl.webcam.start": "Uruchom kamerkę",
+  "railctl.webcam.stop": "Zatrzymaj kamerkę",
   "railctl.webcam.stopped": "Śledzenie z kamerki zatrzymało się.",
   "railctl.webcam.switch_failed": "Nie udało się przełączyć na tę kamerkę.",
   "recenter.clash.defaults.CycleTrackingModeKey": "{key} zmienia też tryb śledzenia (obrót, pozycja albo oba), więc w grze wycentruje przy okazji kamerkę.",

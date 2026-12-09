@@ -678,6 +678,8 @@
   "railctl.webcam.list_failed": "カメラの一覧を取得できませんでした。",
   "railctl.webcam.never": "今後は確認しない",
   "railctl.webcam.not_now": "今はしない",
+  "railctl.webcam.start": "Webカメラを開始",
+  "railctl.webcam.stop": "Webカメラを停止",
   "railctl.webcam.stopped": "Webカメラのトラッキングが停止しました。",
   "railctl.webcam.switch_failed": "そのWebカメラに切り替えられませんでした。",
   "recenter.clash.defaults.CycleTrackingModeKey": "{key}は回転・位置・両方を切り替えるキーでもあるため、ゲーム中に押すとWebカメラの正面もリセットされます。",

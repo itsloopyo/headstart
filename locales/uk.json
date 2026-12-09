@@ -730,6 +730,8 @@
   "railctl.webcam.list_failed": "Не вдалося отримати список камер.",
   "railctl.webcam.never": "Більше не питати",
   "railctl.webcam.not_now": "Не зараз",
+  "railctl.webcam.start": "Запустити вебкамеру",
+  "railctl.webcam.stop": "Зупинити вебкамеру",
   "railctl.webcam.stopped": "Трекер із вебкамери зупинився.",
   "railctl.webcam.switch_failed": "Не вдалося перемкнутися на цю вебкамеру.",
   "recenter.clash.defaults.CycleTrackingModeKey": "{key} ще й перемикає поворот, положення або все разом, тому в грі натискання також центруватиме вебкамеру.",

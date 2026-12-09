@@ -10,10 +10,11 @@ import type { CameraAsk } from "@/lib/webcam";
 
 const changeSetting = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/settings", () => ({ changeSetting }));
-const ipc = vi.hoisted(() => ({ webcamCameras: vi.fn(), moveWebcam: vi.fn() }));
+const ipc = vi.hoisted(() => ({ webcamCameras: vi.fn(), moveWebcam: vi.fn(), startWebcam: vi.fn(), stopWebcam: vi.fn() }));
 vi.mock("@/lib/ipc", () => ({ ipc }));
 
-import { RailPorts, RailWebcam, RELIST_MS } from "./RailControls";
+import { setWebcamBusy } from "@/lib/webcamBusy";
+import { RailPorts, RailWebcam, RailWebcamStart, RELIST_MS } from "./RailControls";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -28,6 +29,8 @@ beforeEach(() => {
   changeSetting.mockResolvedValue(undefined);
   ipc.webcamCameras.mockReset();
   ipc.moveWebcam.mockReset();
+  ipc.startWebcam.mockReset();
+  ipc.stopWebcam.mockReset();
 });
 
 afterEach(() => {
@@ -57,6 +60,93 @@ const type = (input: HTMLInputElement, text: string) =>
 const press = (input: HTMLInputElement, key: string) => act(async () => void input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
 const leave = (input: HTMLInputElement) => act(async () => void input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
 const focusWindow = () => act(async () => void window.dispatchEvent(new Event("focus")));
+
+describe("Start and Stop for the webcam in the rail", () => {
+  const view = (camera: string | null, session: Partial<NonNullable<WebcamView["session"]>> | null = null) =>
+    ({ settings: { camera }, session: session && { running: false, error: null, no_picture_s: null, tracker: null, ...session } }) as unknown as WebcamView;
+  const onWebcam = vi.fn();
+  const button = () => container.querySelector<HTMLButtonElement>("button");
+  const show = (webcam: WebcamView) => act(async () => root.render(<RailWebcamStart webcam={webcam} onWebcam={onWebcam} />));
+  const click = () => act(async () => button()!.click());
+
+  beforeEach(() => {
+    onWebcam.mockReset();
+    ipc.webcamCameras.mockResolvedValue([brio, builtIn]);
+  });
+
+  it("starts the chosen webcam and hands on what it answers, without saving a camera", async () => {
+    const started = view("built-in", { running: true });
+    ipc.startWebcam.mockResolvedValue(started);
+    await show(view("built-in"));
+    expect(button()!.getAttribute("aria-label")).toBe("Start the webcam");
+    await click();
+    expect(ipc.startWebcam).toHaveBeenCalledWith("built-in");
+    expect(onWebcam).toHaveBeenCalledWith(started);
+    expect(changeSetting).not.toHaveBeenCalled();
+  });
+
+  it("starts the first webcam listed when none was chosen, as Auto webcam does", async () => {
+    ipc.startWebcam.mockResolvedValue(view(null, { running: true }));
+    await show(view(null));
+    await click();
+    expect(ipc.startWebcam).toHaveBeenCalledWith("brio");
+  });
+
+  it("starts the only webcam plugged in, chosen or not", async () => {
+    ipc.webcamCameras.mockResolvedValue([builtIn]);
+    ipc.startWebcam.mockResolvedValue(view(null, { running: true }));
+    await show(view(null));
+    await click();
+    expect(ipc.startWebcam).toHaveBeenLastCalledWith("built-in");
+    await show(view("built-in"));
+    await click();
+    expect(ipc.startWebcam).toHaveBeenLastCalledWith("built-in");
+  });
+
+  it("shows nothing to press while there is no webcam to start", async () => {
+    await show(view("gone"));
+    expect(button()).toBeNull();
+    ipc.webcamCameras.mockResolvedValue([]);
+    await focusWindow();
+    await show(view(null));
+    expect(button()).toBeNull();
+  });
+
+  it("stops a running webcam, even one whose camera is unplugged now", async () => {
+    const stopped = view("gone");
+    ipc.stopWebcam.mockResolvedValue(stopped);
+    await show(view("gone", { running: true }));
+    expect(button()!.getAttribute("aria-label")).toBe("Stop the webcam");
+    await click();
+    expect(ipc.stopWebcam).toHaveBeenCalled();
+    expect(onWebcam).toHaveBeenCalledWith(stopped);
+  });
+
+  it("takes no press while any webcam action is out, and says why one failed", async () => {
+    const starting = held<WebcamView>();
+    ipc.startWebcam.mockReturnValue(starting.promise);
+    await show(view("brio"));
+    await click();
+    expect(button()!.disabled).toBe(true);
+    await act(async () => starting.reject("the camera is in use"));
+    expect(button()!.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("Headstart could not start the webcam.");
+    expect(container.textContent).toContain("the camera is in use");
+    expect(onWebcam).not.toHaveBeenCalled();
+    await act(async () => setWebcamBusy(true));
+    expect(button()!.disabled).toBe(true);
+    await act(async () => setWebcamBusy(false));
+  });
+
+  it("drops a failed press's error once the webcam starts some other way", async () => {
+    ipc.startWebcam.mockRejectedValue("the camera is in use");
+    await show(view("brio"));
+    await click();
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    await show(view("brio", { running: true }));
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+});
 
 describe("the webcam in the rail", () => {
   const view = (camera: string | null, session: { running: boolean; error: string | null } | null = null) => ({ camera, session }) as WebcamView;
