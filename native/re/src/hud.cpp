@@ -478,8 +478,11 @@ bool Hud::PlaceMarkers(void* ctx, const Group& g, const Element& e, const HudFra
 void Hud::SayLens(LensState state, const char* why) {
     if (state == lensState_) return;
     lensState_ = state;
-    log::Line("hud: the lens distortion %s, so the reticle goes where %s", why,
-              state == LensState::On ? "the lens shows the aim" : "the projection puts the aim");
+    if (lensLogsLeft_ <= 0) return;
+    --lensLogsLeft_;
+    log::Line("hud: the lens distortion %s, so the reticle goes where %s%s", why,
+              state == LensState::On ? "the lens shows the aim" : "the projection puts the aim",
+              lensLogsLeft_ ? "" : " (said for the last time)");
 }
 
 void Hud::ReadLens(void* ctx, void* camera) {

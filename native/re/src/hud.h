@@ -205,6 +205,9 @@ private:
     void* lens_ = nullptr;
     enum class LensState { Unread, On, Off, Missing };
     LensState lensState_ = LensState::Unread;
+    // A lens that flickers between states (a camera that comes and goes) is
+    // told about this many times, then no more.
+    int lensLogsLeft_ = 16;
     // Sets lens_ from the post process on `camera`'s GameObject.
     void ReadLens(void* ctx, void* camera);
     void SayLens(LensState state, const char* why);
