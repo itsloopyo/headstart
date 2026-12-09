@@ -9,6 +9,7 @@
 
 #include <cameraunlock/re_engine/scene.h>
 
+#include "aim_marker.h"
 #include "profile.h"
 #include "rt/rt.h"
 #include "view_types.h"
@@ -162,6 +163,25 @@ private:
     Getter nodeName_ = nullptr;
     // via.Size's w and h, from the start of the value get_ScreenSize writes.
     int sizeW_ = -1, sizeH_ = -1;
+    // The lens distortion RE Engine bends the picture with after projecting it
+    // (via.render.LDRPostProcess.get_LensDistortion), which the GUI is not
+    // drawn through. While it is on (Resident Evil 4's Lens Distortion option),
+    // a point off the centre shows where calcProjectedCoord puts it, not where
+    // the projection does. Null where the engine has no such effect.
+    using LensMap = void* (*)(void* out, void* ctx, void* self, const float* in);
+    const rt::Type* postType_ = nullptr;
+    Getter getLens_ = nullptr;
+    BoolGetter lensEffective_ = nullptr;
+    LensMap lensProjected_ = nullptr;
+    void* post_ = nullptr;
+    int framesToSearchPost_ = 0;
+    // This frame's lens, when it bends the picture; null when it does not.
+    void* lens_ = nullptr;
+    bool saidLens_ = false;
+    void ReadLens(void* ctx);
+    // `p`, a point on a `w` by `h` canvas where the projection puts it, moved
+    // to where the lens shows it.
+    view::marker::Pixel Lensed(void* ctx, view::marker::Pixel p, double w, double h) const;
     int framesToSearch_ = 0;
     // A GUI whose node is never found is looked through on every search; how
     // long that took is said once, not every search.

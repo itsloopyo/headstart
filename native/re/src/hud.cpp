@@ -78,6 +78,16 @@ Hud::Hud(const std::optional<profile::Reticle>& reticle, const std::optional<pro
     if (w.offset < 0 || h.offset < 0 || w.typeName != "System.Single" || h.typeName != "System.Single")
         throw std::runtime_error("hud: via.Size has no System.Single w and h");
     sizeW_ = w.offset, sizeH_ = h.offset;
+    postType_ = tdb.FindType("via.render.LDRPostProcess");
+    const rt::Type* lensType = tdb.FindType("via.render.LDRLensDistortion");
+    if (postType_ && lensType) {
+        getLens_ = reinterpret_cast<Getter>(rt::MethodCode("via.render.LDRPostProcess", "get_LensDistortion", 0, "via.render.LDRLensDistortion"));
+        lensEffective_ = reinterpret_cast<BoolGetter>(rt::MethodCode("via.render.LDRLensDistortion", "get_Effective", 0, "System.Boolean"));
+        lensProjected_ = reinterpret_cast<LensMap>(rt::MethodCode("via.render.LDRLensDistortion", "calcProjectedCoord", 1, "via.vec2"));
+        tdb.RequireFloats(*tdb.FindType("via.vec2"), {"x", "y"}, sizeof(float) * 4);
+    } else {
+        log::Line("hud: the engine has no via.render.LDRLensDistortion, so the reticle is placed by the projection alone");
+    }
     if (tdb.ValueSize(*size) > sizeof(float) * 4)
         throw std::runtime_error("hud: via.Size takes " + std::to_string(tdb.ValueSize(*size)) + " bytes, more than the 16 read back");
     if (reticle && !reticle->panels.empty()) {
@@ -352,7 +362,7 @@ bool Hud::PlaceReticle(void* ctx, Group& g, Element& e, const HudFrame& f, float
     // player's own arm reports, says nothing about where the shot goes.
     std::optional<view::marker::Slope> aim = f.aimPoint ? view::marker::PointInView(f.drawnEye, f.drawn, *f.aimPoint) : std::nullopt;
     if (!aim) aim = view::marker::AimInView(f.aim, f.drawn);
-    const view::marker::Pixel p = aim ? view::marker::OnScreen(*aim, lens, w, h) : view::marker::Pixel{cx, cy};
+    const view::marker::Pixel p = aim ? Lensed(ctx, view::marker::OnScreen(*aim, lens, w, h), w, h) : view::marker::Pixel{cx, cy};
     // A view or a panel rests where it rests and moves by the aim's
     // distance from the centre; a named node rests at the centre and
     // goes to the aim. A panel rests wherever the game last put it: where
@@ -394,16 +404,47 @@ bool Hud::PlaceMarkers(void* ctx, const Group& g, const Element& e, const HudFra
     const auto a = CleanInDrawn(f.clean, f.drawn, 0, 0);
     const auto b = CleanInDrawn(f.clean, f.drawn, kStep, 0);
     if (!a || !b) return false;
-    const view::marker::Pixel p0 = view::marker::OnScreen(*a, lens, w, h);
-    const view::marker::Pixel p1 = view::marker::OnScreen(*b, lens, w, h);
+    const view::marker::Pixel p0 = Lensed(ctx, view::marker::OnScreen(*a, lens, w, h), w, h);
+    const view::marker::Pixel p1 = Lensed(ctx, view::marker::OnScreen(*b, lens, w, h), w, h);
     const double angle = std::atan2(p1.y - p0.y, p1.x - p0.x);
     const double c = std::cos(angle), s = std::sin(angle);
     return Place(ctx, g, e, static_cast<float>(p0.x - (c * cx - s * cy) + (c * e.restX - s * e.restY)),
                  static_cast<float>(p0.y - (s * cx + c * cy) + (s * e.restX + c * e.restY)), static_cast<float>(angle * kRadToDeg));
 }
 
+void Hud::ReadLens(void* ctx) {
+    lens_ = nullptr;
+    if (!lensProjected_) return;
+    // A new area brings a new camera, so the component is looked for again on
+    // a cadence, and at once when the one held is gone.
+    if (--framesToSearchPost_ <= 0 || (post_ && !rt::Scene::Is(post_, postType_))) {
+        framesToSearchPost_ = rt::kSearchEveryFrames;
+        post_ = scene_->FirstComponent(ctx, *postType_);
+    }
+    if (!post_) return;
+    void* lens = getLens_(ctx, post_);
+    if (!lens || !lensEffective_(ctx, lens)) return;
+    lens_ = lens;
+    if (!saidLens_) {
+        saidLens_ = true;
+        log::Line("hud: the game bends the picture through its lens distortion, so the reticle goes where the lens shows the aim (said once)");
+    }
+}
+
+view::marker::Pixel Hud::Lensed(void* ctx, view::marker::Pixel p, double w, double h) const {
+    if (!lens_) return p;
+    // The lens works on the picture from 0 to 1 across and down, its centre
+    // and corners where they were: (0.25, 0.5) goes out to (0.2418, 0.5) at
+    // Resident Evil 4's default strength, read off calcProjectedCoord.
+    alignas(16) const float in[4] = {static_cast<float>(p.x / w), static_cast<float>(p.y / h), 0.f, 0.f};
+    alignas(16) float out[4] = {};
+    lensProjected_(out, ctx, lens_, in);
+    return {out[0] * w, out[1] * h};
+}
+
 bool Hud::Apply(void* ctx, const HudFrame& f) {
     Find(ctx);
+    ReadLens(ctx);
     bool reticleShows = false;
     EachGroup([&](Group& g) {
         for (Element& e : g.found) {
