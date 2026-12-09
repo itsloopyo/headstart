@@ -24,6 +24,16 @@ $jar = @(Get-ChildItem (Join-Path $tool 'jar\code_sign_tool-*.jar'))
 if (-not (Test-Path $java) -or $jar.Count -ne 1) { throw "$tool is not CodeSignTool as fetched: pixi run fetch-codesigntool" }
 $env:CODE_SIGN_TOOL_PATH = $tool
 
+# makensis hands over the uninstaller as a temporary nst*.tmp file. CodeSignTool chooses how to
+# sign by the extension, refuses .tmp ("Unsupported file format for signing - tmp") and still
+# exits 0, and makensis ignores what the command returns. The uninstaller is an exe, so a copy
+# named .exe is signed instead.
+$target = $File
+if ([IO.Path]::GetExtension($File) -eq '.tmp') {
+    $target = "$File.exe"
+    Copy-Item -LiteralPath $File -Destination $target -Force
+}
+
 # What CodeSignTool.bat runs, without the batch file: cmd would read an &, |, ^, % or ) in a
 # credential as its own syntax, and print the pieces.
 & $java -jar $jar[0].FullName sign `
@@ -31,9 +41,10 @@ $env:CODE_SIGN_TOOL_PATH = $tool
     "-password=$env:ESIGNER_PASSWORD" `
     "-credential_id=$env:ESIGNER_CREDENTIAL_ID" `
     "-totp_secret=$env:ESIGNER_TOTP_SECRET" `
-    "-input_file_path=$File" `
+    "-input_file_path=$target" `
     -override
 if ($LASTEXITCODE -ne 0) { throw "CodeSignTool failed for $File (exit $LASTEXITCODE)" }
 
-$signature = Get-AuthenticodeSignature -LiteralPath $File
+$signature = Get-AuthenticodeSignature -LiteralPath $target
 if ($signature.Status -ne 'Valid') { throw "$File is not signed after CodeSignTool ran: $($signature.Status) $($signature.StatusMessage)" }
+if ($target -ne $File) { Move-Item -LiteralPath $target -Destination $File -Force }
