@@ -59,10 +59,6 @@ impl Runner {
         self.view.lock().clone()
     }
 
-    pub fn pid(&self) -> u32 {
-        self.view.lock().pid
-    }
-
     pub fn running(&self) -> bool {
         self.view.lock().ended.is_none()
     }

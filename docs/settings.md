@@ -16,7 +16,8 @@ quit, turn off **Keep running in the tray when I close the window**.
 
 - **Auto inject** turns head tracking on when you switch to a supported game, however you started it.
 - **Auto webcam** starts the webcam when a game needs it. See [trackers.md](trackers.md).
-- **Recenter key** is the key that recenters the webcam.
+- **Recenter key** is the key that recenters the webcam. It works whichever app is in front, except on a
+  Linux Wayland desktop, where it works only while an X or XWayland window is in front.
 - **Input port** is the port your tracker sends to.
 - **Output port** sends the webcam's tracking to another app. Leave it empty to use the webcam in
   HeadStart.

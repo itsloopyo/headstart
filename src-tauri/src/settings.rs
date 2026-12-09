@@ -89,7 +89,7 @@ pub struct File {
     /// Missing until the player turns Auto inject on or back off; missing is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_mode: Option<bool>,
-    /// The key that recenters the webcam while Headstart or a game it turned on is in front.
+    /// The key that recenters the webcam, whichever app is in front.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recenter_key: Option<RecenterKey>,
     /// True once the player puts the Games page's games in one list; missing is grouped by installed and not.

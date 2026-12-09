@@ -3,9 +3,8 @@
 
 //! Headstart's recenter key. While the webcam runs, a thread reads it about 100 times a second
 //! with GetAsyncKeyState, the call core's hotkey poller uses, and a press recenters the webcam
-//! while Headstart's own window, a game Headstart turned on, or the mouse look game is in front.
-//! In Headstart's window a key typed into a text field or a key recorder is left to it. Anywhere
-//! else the key does nothing.
+//! whichever app is in front, so it works in a game the webcam reaches through OpenTrack too.
+//! In Headstart's own window a key typed into a text field or a key recorder is left to it.
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -59,8 +58,8 @@ fn vk(binding: &Binding) -> u8 {
     }
 }
 
-/// Key edges, tracked on every poll whoever is in front, so a key already down when it is
-/// bound or when the game comes to the front fires only after it is let go and pressed again.
+/// Key edges, tracked on every poll, typing or not, so a key already down when it is bound or
+/// when a text field lets go fires only after it is let go and pressed again.
 #[derive(Default)]
 pub struct Edges {
     down: HashMap<u8, bool>,
@@ -70,7 +69,7 @@ pub struct Edges {
 
 impl Edges {
     /// One poll. `is_down` reads a key by its virtual-key code, `held` is the modifiers held
-    /// now, and `allowed` says whether a window the key works in is in front. True when the
+    /// now, and `allowed` is false while the key is typed into Headstart's own window. True when the
     /// recenter fires.
     pub fn poll(&mut self, bindings: &[Binding], is_down: impl Fn(u8) -> bool, held: u8, allowed: bool) -> bool {
         let mut fired = false;
@@ -130,17 +129,6 @@ const KEY_POLL: Duration = Duration::from_millis(10);
 /// How often the thread looks for a running webcam while there is none.
 const IDLE_POLL: Duration = Duration::from_millis(250);
 
-impl App {
-    /// Whether `pid` is Headstart itself with no text field focused, a game Headstart turned on,
-    /// or the mouse look game: the recenter key works only while one of those is in front.
-    fn recenter_allowed(&self, pid: u32) -> bool {
-        if pid == std::process::id() {
-            return !self.typing.load(Ordering::Relaxed);
-        }
-        self.relays.lock().contains_key(&pid) || self.mouse_look.lock().as_ref().is_some_and(|r| r.running() && r.pid() == pid)
-    }
-}
-
 /// Reads the recenter key for as long as Headstart runs, and recenters the webcam on a press.
 pub fn poll_recenter_key(app: AppHandle) {
     std::thread::Builder::new()
@@ -177,8 +165,8 @@ pub fn poll_recenter_key(app: AppHandle) {
                         key = None;
                     }
                 }
-                let allowed = process::foreground_pid().is_some_and(|pid| state.recenter_allowed(pid));
-                if edges.poll(&bindings, os::is_down, os::held(), allowed) {
+                let typing = process::foreground_pid() == Some(std::process::id()) && state.typing.load(Ordering::Relaxed);
+                if edges.poll(&bindings, os::is_down, os::held(), !typing) {
                     if let Some(r) = state.webcam.lock().as_ref().filter(|r| r.running()) {
                         r.recenter();
                     }
@@ -234,8 +222,8 @@ mod tests {
         down.set(false);
         edges.poll(&keys, |_| down.get(), 0, false);
         down.set(true);
-        assert!(!edges.poll(&keys, |_| down.get(), 0, false), "another program is in front");
-        assert!(!edges.poll(&keys, |_| down.get(), 0, true), "still the same press when the game comes to the front");
+        assert!(!edges.poll(&keys, |_| down.get(), 0, false), "typed into Headstart's window");
+        assert!(!edges.poll(&keys, |_| down.get(), 0, true), "still the same press once the text field lets go");
     }
 
     #[test]
