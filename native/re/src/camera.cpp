@@ -224,7 +224,7 @@ void PlaceAimMarks(void* ctx, void* camera, const CameraView& clean, const Vec3&
     if (g.fire) g.fire->Probe(ctx, g.clean, point);
 #endif
     // The game's own reticle, moved onto the aim, is the marker while it shows.
-    const bool gameReticle = posed && g.hud && g.hud->Apply(ctx, {clean.rotation, rotation, location, point, tanHalf, along});
+    const bool gameReticle = posed && g.hud && g.hud->Apply(ctx, {clean.rotation, rotation, location, point, camera, tanHalf, along});
     if (gameReticle != g.gameReticle && g.reticleLogsLeft > 0) {
         g.gameReticle = gameReticle;
         --g.reticleLogsLeft;

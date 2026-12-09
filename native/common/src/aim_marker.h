@@ -66,4 +66,15 @@ inline Pixel OnScreen(const Slope& aim, const Lens& lens, double width, double h
     return {(0.5 + 0.5 * aim.x / tanX) * width, (0.5 - 0.5 * aim.y / tanY) * height};
 }
 
+// A point on a `width` by `height` GUI canvas laid over a picture `aspect`
+// wide to 1 high by its height and centred, as OnScreen places by: where it is
+// on the picture from 0 to 1 across and down (`x` and `y`), and back. A 1920 by
+// 1080 canvas on a 32:9 picture reaches 960 canvas pixels past each side.
+inline Pixel PictureUv(Pixel p, double width, double height, double aspect) {
+    return {0.5 + (p.x - width / 2.0) / (aspect * height), p.y / height};
+}
+inline Pixel CanvasPixel(Pixel uv, double width, double height, double aspect) {
+    return {width / 2.0 + (uv.x - 0.5) * aspect * height, uv.y * height};
+}
+
 }  // namespace uht::view::marker

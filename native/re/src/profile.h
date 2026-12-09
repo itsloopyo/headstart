@@ -154,6 +154,10 @@ struct Reticle {
         std::uint32_t mask = 0;
     };
     std::vector<CastFilter> castFilters;
+    // The game draws its picture through RE Engine's lens distortion
+    // (via.render.LDRLensDistortion) and its GUI not, so the reticle goes where
+    // the lens shows the aim (Resident Evil 4's Lens Distortion option).
+    bool lensDistortion = false;
     // [reticle.fire]: where the equipped gun fires from and along (fire_line.h).
     // Nothing when the section is absent: the aim is cast from the game's camera.
     std::optional<Fire> fire;

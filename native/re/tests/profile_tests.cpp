@@ -91,6 +91,10 @@ void TestReticleByComponent() {
     Check(p.reticle && p.reticle->gui.empty() && p.reticle->component == "ReticleGuiBehavior" && p.reticle->guiField == "_GUI" &&
               p.reticle->node.empty(),
           "[reticle] component and gui_field name the GUI, and no node means its view");
+    Check(!p.reticle->lensDistortion, "[reticle] lens_distortion is off unless a profile turns it on");
+    const auto lens = Parse(kGame + "[reticle]\ngui = \"G\"\nblock_layers = [\"L\"]\nlens_distortion = true\n", "test.toml");
+    Check(lens.reticle && lens.reticle->lensDistortion, "[reticle] lens_distortion = true turns the lens mapping on");
+    Refuses(kGame + "[reticle]\ngui = \"G\"\nblock_layers = [\"L\"]\nlens_distortion = 1\n", "lens_distortion must be true or false");
     Check(p.markers && p.markers->gui == "Gui_FloatIcon" && p.markers->node.empty(), "[markers] with no node means the GUI's view");
     Refuses(kGame + "[reticle]\ngui = \"G\"\ncomponent = \"C\"\ngui_field = \"_GUI\"\nblock_layers = [\"L\"]\n", "one of gui, component or panels");
     Refuses(kGame + "[reticle]\ncomponent = \"C\"\nblock_layers = [\"L\"]\n", "[reticle] needs gui_field");

@@ -9,6 +9,7 @@
 
 #include <cameraunlock/re_engine/scene.h>
 
+#include "aim_marker.h"
 #include "profile.h"
 #include "rt/rt.h"
 #include "view_types.h"
@@ -21,6 +22,17 @@
 // src/camera/gui_compensation.cpp.
 namespace uht::re {
 
+#ifdef UHT_DEV_INPUT
+namespace dev {
+// The dev console's switch for the lens mapping, to set the old placement
+// beside the new one in one session.
+bool LensMapOff();
+void SetLensMapOff(bool off);
+// Logs the lens strength and one mapped point at the next BeginRendering.
+void ProbeLens();
+}  // namespace dev
+#endif
+
 // One frame's views, in the shared frame.
 struct HudFrame {
     // The game's camera, which the markers are placed from, and the view drawn.
@@ -28,6 +40,8 @@ struct HudFrame {
     Vec3 drawnEye;
     // What the shot's line hits; nothing when the cast hit nothing.
     std::optional<Vec3> aimPoint;
+    // The via.Camera the frame is drawn from.
+    void* camera = nullptr;
     // The tangent of half the vertical field of view the frame is drawn at.
     double tanHalfVertical = 0;
     // The way the shot goes, which the reticle follows to the horizon when
@@ -162,6 +176,41 @@ private:
     Getter nodeName_ = nullptr;
     // via.Size's w and h, from the start of the value get_ScreenSize writes.
     int sizeW_ = -1, sizeH_ = -1;
+    // RE Engine's lens distortion (via.render.LDRLensDistortion), which bends
+    // the picture after it is projected and leaves the GUI alone, for a profile
+    // that says its game draws through it ([reticle] lens_distortion). While it
+    // is on, and the game's Lens Distortion option is not OFF, the reticle goes
+    // where calcProjectedCoord shows the aim, called at BeginRendering with the
+    // strength the lens holds then. Null pointers where the profile does not
+    // ask or the engine lacks a part: the reticle is then placed by the
+    // projection alone.
+    using LensMap = void* (*)(void* out, void* ctx, void* self, const float* in);
+    const rt::Type* postType_ = nullptr;
+    const rt::Type* lensType_ = nullptr;
+    Getter getLens_ = nullptr;
+    BoolGetter lensEffective_ = nullptr;
+    LensMap lensProjected_ = nullptr;
+    Find1 getComponent_ = nullptr;
+    using FloatGetter = float (*)(void* ctx, void* self);
+    using IntGetter = int (*)(void* ctx, void* self);
+    using StaticGetter = void* (*)(void* ctx);
+    FloatGetter cameraAspect_ = nullptr;
+    const rt::Type* configType_ = nullptr;
+    StaticGetter renderConfig_ = nullptr;
+    IntGetter lensSetting_ = nullptr;
+    int lensOff_ = -1;
+    // The drawn picture's width over its height, this frame.
+    double lensAspect_ = 0;
+    // This frame's lens, when it bends the picture; null when it does not.
+    void* lens_ = nullptr;
+    enum class LensState { Unread, On, Off, Missing };
+    LensState lensState_ = LensState::Unread;
+    // Sets lens_ from the post process on `camera`'s GameObject.
+    void ReadLens(void* ctx, void* camera);
+    void SayLens(LensState state, const char* why);
+    // `p`, a point on a `w` by `h` canvas where the projection puts it, moved
+    // to where the lens shows it.
+    view::marker::Pixel Lensed(void* ctx, view::marker::Pixel p, double w, double h) const;
     int framesToSearch_ = 0;
     // A GUI whose node is never found is looked through on every search; how
     // long that took is said once, not every search.

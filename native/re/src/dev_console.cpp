@@ -22,6 +22,7 @@
 #include <cameraunlock/re_engine/exe.h>
 
 #include "camera.h"
+#include "hud.h"
 #include "pinned.h"
 #include "re_frame.h"
 #include "rt/rt.h"
@@ -694,6 +695,17 @@ void Command(void* ctx, rt::Scene& scene, const std::string& line) {
         if (rest != "on" && rest != "off") throw std::runtime_error("arm takes on or off");
         camera::SetArmOff(rest == "off");
         LogLines("arm " + rest);
+        return;
+    }
+    if (verb == "lensmap") {
+        if (rest == "probe") {
+            ProbeLens();
+            LogLines("lensmap probe");
+            return;
+        }
+        if (rest != "on" && rest != "off") throw std::runtime_error("lensmap takes on, off or probe");
+        SetLensMapOff(rest == "off");
+        LogLines("lensmap " + rest);
         return;
     }
     if (verb == "write") return WriteTypes(rest);

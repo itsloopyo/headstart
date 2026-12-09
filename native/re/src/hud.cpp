@@ -22,6 +22,19 @@
 #include "re_frame.h"
 
 namespace uht::re {
+#ifdef UHT_DEV_INPUT
+namespace {
+bool lensMapOff = false;
+bool lensProbe = false;
+bool reticleProbe = false;
+}
+namespace dev {
+bool LensMapOff() { return lensMapOff; }
+void SetLensMapOff(bool off) { lensMapOff = off; }
+void ProbeLens() { lensProbe = true; }
+}  // namespace dev
+#endif
+
 namespace {
 
 namespace log = cameraunlock::logging;
@@ -78,6 +91,59 @@ Hud::Hud(const std::optional<profile::Reticle>& reticle, const std::optional<pro
     if (w.offset < 0 || h.offset < 0 || w.typeName != "System.Single" || h.typeName != "System.Single")
         throw std::runtime_error("hud: via.Size has no System.Single w and h");
     sizeW_ = w.offset, sizeH_ = h.offset;
+    if (reticle && reticle->lensDistortion) {
+        // Each part is looked for without throwing: a game whose engine lacks
+        // one keeps its reticle on the projection, and its head pose is not
+        // held for want of a crosshair.
+        const auto method = [&tdb](const rt::Type* type, const char* name, int params, const char* returns, bool isStatic = false) -> void* {
+            if (!type) return nullptr;
+            const rt::Method m = tdb.FindMethod(*type, name, params);
+            if (!m.fn || m.isStatic != isStatic || !m.returnType || tdb.FullName(*m.returnType) != returns) return nullptr;
+            return m.fn;
+        };
+        postType_ = tdb.FindType("via.render.LDRPostProcess");
+        lensType_ = tdb.FindType("via.render.LDRLensDistortion");
+        configType_ = tdb.FindType("via.render.RenderConfig");
+        const rt::Type* setting = tdb.FindType("via.render.RenderConfig.LensDistortionSetting");
+        const rt::Type* gameObject = tdb.FindType("via.GameObject");
+        getLens_ = reinterpret_cast<Getter>(method(postType_, "get_LensDistortion", 0, "via.render.LDRLensDistortion"));
+        lensEffective_ = reinterpret_cast<BoolGetter>(method(lensType_, "get_Effective", 0, "System.Boolean"));
+        lensProjected_ = reinterpret_cast<LensMap>(method(lensType_, "calcProjectedCoord", 1, "via.vec2"));
+        cameraAspect_ = reinterpret_cast<FloatGetter>(method(tdb.FindType("via.Camera"), "get_AspectRatio", 0, "System.Single"));
+        renderConfig_ = reinterpret_cast<StaticGetter>(method(tdb.FindType("via.render.Renderer"), "get_RenderConfig", 0, "via.render.RenderConfig", true));
+        lensSetting_ = reinterpret_cast<IntGetter>(method(configType_, "getLensDistortionSetting", 0, "via.render.RenderConfig.LensDistortionSetting"));
+        const rt::Method find = gameObject ? tdb.FindMethodTaking(*gameObject, "getComponent", "System.Type") : rt::Method{};
+        getComponent_ = reinterpret_cast<Find1>(find.isStatic ? nullptr : find.fn);
+        // The engine's own layouts are the boundary here: one that differs
+        // leaves the reticle on the projection, with the reason logged.
+        std::string fault;
+        try {
+            const rt::Type* vec2 = tdb.FindType("via.vec2");
+            if (!vec2) throw std::runtime_error("the type database has no via.vec2");
+            tdb.RequireFloats(*vec2, {"x", "y"}, sizeof(float) * 4);
+            if (!setting) throw std::runtime_error("the type database has no via.render.RenderConfig.LensDistortionSetting");
+            if (tdb.ValueSize(*setting) != sizeof(int)) throw std::runtime_error("via.render.RenderConfig.LensDistortionSetting is not 4 bytes");
+            lensOff_ = static_cast<int>(tdb.EnumConstant(*setting, "OFF"));
+        } catch (const std::exception& e) {
+            fault = e.what();
+        }
+        const std::pair<bool, const char*> parts[] = {
+            {getLens_, "via.render.LDRPostProcess.get_LensDistortion"},
+            {lensEffective_, "via.render.LDRLensDistortion.get_Effective"},
+            {lensProjected_, "via.render.LDRLensDistortion.calcProjectedCoord answering a via.vec2"},
+            {cameraAspect_, "via.Camera.get_AspectRatio"},
+            {renderConfig_, "the static via.render.Renderer.get_RenderConfig"},
+            {lensSetting_, "via.render.RenderConfig.getLensDistortionSetting"},
+            {getComponent_, "via.GameObject.getComponent(System.Type)"},
+            {fault.empty(), fault.c_str()},
+        };
+        for (const auto& [found, name] : parts) {
+            if (found) continue;
+            log::Line("hud: [reticle] lens_distortion, but the engine has no %s, so the reticle is placed by the projection alone", name);
+            lensProjected_ = nullptr;
+            break;
+        }
+    }
     if (tdb.ValueSize(*size) > sizeof(float) * 4)
         throw std::runtime_error("hud: via.Size takes " + std::to_string(tdb.ValueSize(*size)) + " bytes, more than the 16 read back");
     if (reticle && !reticle->panels.empty()) {
@@ -352,7 +418,14 @@ bool Hud::PlaceReticle(void* ctx, Group& g, Element& e, const HudFrame& f, float
     // player's own arm reports, says nothing about where the shot goes.
     std::optional<view::marker::Slope> aim = f.aimPoint ? view::marker::PointInView(f.drawnEye, f.drawn, *f.aimPoint) : std::nullopt;
     if (!aim) aim = view::marker::AimInView(f.aim, f.drawn);
-    const view::marker::Pixel p = aim ? view::marker::OnScreen(*aim, lens, w, h) : view::marker::Pixel{cx, cy};
+    const view::marker::Pixel p = aim ? Lensed(ctx, view::marker::OnScreen(*aim, lens, w, h), w, h) : view::marker::Pixel{cx, cy};
+#ifdef UHT_DEV_INPUT
+    if (reticleProbe && aim) {
+        reticleProbe = false;
+        const view::marker::Pixel plain = view::marker::OnScreen(*aim, lens, w, h);
+        log::Line("hud(dev): the reticle's canvas is %.0f x %.0f on a picture %.4f wide to 1 high; the projection puts the aim at %.1f %.1f and the lens at %.1f %.1f", w, h, lensAspect_, plain.x, plain.y, p.x, p.y);
+    }
+#endif
     // A view or a panel rests where it rests and moves by the aim's
     // distance from the centre; a named node rests at the centre and
     // goes to the aim. A panel rests wherever the game last put it: where
@@ -402,8 +475,74 @@ bool Hud::PlaceMarkers(void* ctx, const Group& g, const Element& e, const HudFra
                  static_cast<float>(p0.y - (s * cx + c * cy) + (s * e.restX + c * e.restY)), static_cast<float>(angle * kRadToDeg));
 }
 
+void Hud::SayLens(LensState state, const char* why) {
+    if (state == lensState_) return;
+    lensState_ = state;
+    log::Line("hud: the lens distortion %s, so the reticle goes where %s", why,
+              state == LensState::On ? "the lens shows the aim" : "the projection puts the aim");
+}
+
+void Hud::ReadLens(void* ctx, void* camera) {
+    lens_ = nullptr;
+    if (!lensProjected_) return;
+    void* object = camera ? scene_->GameObjectOf(ctx, camera) : nullptr;
+    void* post = object ? getComponent_(ctx, object, scene_->RuntimeType(ctx, *postType_)) : nullptr;
+    if (!rt::Scene::IsA(post, postType_)) return SayLens(LensState::Missing, "is not found: the drawn camera's GameObject has no via.render.LDRPostProcess");
+    void* lens = getLens_(ctx, post);
+    if (!rt::Scene::IsA(lens, lensType_)) return SayLens(LensState::Missing, "is not found: the drawn camera's via.render.LDRPostProcess holds no via.render.LDRLensDistortion");
+    // The game's Lens Distortion option leaves the lens Effective at its
+    // strength and turns it off in the renderer's config (option OFF, read
+    // with the lens still Effective at 0.08, 2026-12-09).
+    void* config = renderConfig_(ctx);
+    if (!rt::Scene::IsA(config, configType_)) return SayLens(LensState::Missing, "is not known: via.render.Renderer.get_RenderConfig reads no via.render.RenderConfig");
+    if (lensSetting_(ctx, config) == lensOff_) return SayLens(LensState::Off, "is set OFF in the game's options (via.render.RenderConfig.getLensDistortionSetting)");
+    if (!lensEffective_(ctx, lens)) return SayLens(LensState::Off, "on the drawn camera's via.render.LDRPostProcess is off");
+    lensAspect_ = cameraAspect_(ctx, camera);
+    if (!(lensAspect_ > 0.25 && lensAspect_ < 8.0)) return SayLens(LensState::Missing, "is not placed: the drawn camera's via.Camera.get_AspectRatio reads no picture shape");
+    lens_ = lens;
+#ifdef UHT_DEV_INPUT
+    if (lensProbe) {
+        lensProbe = false;
+        const auto read = [&](const char* name) {
+            const rt::Method m = rt::Tdb::Get().FindMethod(*lensType_, name, 0);
+            return m.fn ? reinterpret_cast<FloatGetter>(m.fn)(ctx, lens) : -1.f;
+        };
+        log::Line("hud(dev): at BeginRendering the lens's DistortionCoef is %.4f, ProjectionCoef %.4f, Refraction %.4f, VerticalExpantion %.4f",
+                  read("get_DistortionCoef"), read("get_ProjectionCoef"), read("get_Refraction"), read("get_VerticalExpantion"));
+        for (const float u : {0.05f, 0.1f, 0.2f, 0.25f, 0.3f, 0.4f}) {
+            alignas(16) const float in[4] = {u, 0.5f, 0.f, 0.f};
+            alignas(16) float out[4] = {};
+            lensProjected_(out, ctx, lens, in);
+            alignas(16) const float in2[4] = {u, 0.1f, 0.f, 0.f};
+            alignas(16) float out2[4] = {};
+            lensProjected_(out2, ctx, lens, in2);
+            log::Line("hud(dev): calcProjectedCoord (%.2f, 0.5) -> (%.5f, %.5f); (%.2f, 0.1) -> (%.5f, %.5f)", u, out[0], out[1], u, out2[0], out2[1]);
+        }
+        reticleProbe = true;
+    }
+    if (dev::LensMapOff()) {
+        lens_ = nullptr;
+        return SayLens(LensState::Off, "is on, but the dev console turned the mapping off");
+    }
+#endif
+    SayLens(LensState::On, "on the drawn camera's via.render.LDRPostProcess is on and set on in the game's options");
+}
+
+view::marker::Pixel Hud::Lensed(void* ctx, view::marker::Pixel p, double w, double h) const {
+    if (!lens_) return p;
+    // The lens works on the picture from 0 to 1 across and down, its centre
+    // and corners staying put, and the GUI canvas is not the picture's shape
+    // at 32:9 (1920 x 1080 there, read in the game, 2026-12-09).
+    const view::marker::Pixel uv = view::marker::PictureUv(p, w, h, lensAspect_);
+    alignas(16) const float in[4] = {static_cast<float>(uv.x), static_cast<float>(uv.y), 0.f, 0.f};
+    alignas(16) float out[4] = {};
+    lensProjected_(out, ctx, lens_, in);
+    return view::marker::CanvasPixel({out[0], out[1]}, w, h, lensAspect_);
+}
+
 bool Hud::Apply(void* ctx, const HudFrame& f) {
     Find(ctx);
+    ReadLens(ctx, f.camera);
     bool reticleShows = false;
     EachGroup([&](Group& g) {
         for (Element& e : g.found) {

@@ -396,7 +396,7 @@ Fire ReadFire(const toml::node& node, const std::string& source, bool hasPlayer)
 }
 
 Reticle ReadReticle(const toml::table& t, const std::string& source, bool hasPlayer) {
-    OnlyKeys(t, {"gui", "component", "gui_field", "node", "panels", "beside", "block_layers", "cast_filters", "fire"}, source, "[reticle]");
+    OnlyKeys(t, {"gui", "component", "gui_field", "node", "panels", "beside", "block_layers", "cast_filters", "fire", "lens_distortion"}, source, "[reticle]");
     Reticle r;
     if (int(t.contains("gui")) + int(t.contains("component")) + int(t.contains("panels")) != 1)
         Fail(source, "[reticle] names its reticle by one of gui, component or panels");
@@ -438,6 +438,7 @@ Reticle ReadReticle(const toml::table& t, const std::string& source, bool hasPla
     }
     if (r.blockLayers.empty()) Fail(source, "[reticle] block_layers names no layer");
     if (t.contains("cast_filters")) r.castFilters = ReadCastFilters(t, source);
+    r.lensDistortion = Flag(t, "lens_distortion", source, "[reticle]");
     if (const toml::node* fire = t.get("fire")) r.fire = ReadFire(*fire, source, hasPlayer);
     return r;
 }
