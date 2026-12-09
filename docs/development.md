@@ -138,6 +138,30 @@ The installer puts `LICENSE`, `THIRD-PARTY-NOTICES.md` and `THIRD-PARTY-LICENSES
 `headstart.exe`, along with the Rust standard library's copyright file. `pixi run third-party-licenses`
 writes the last two, from the Rust crates and npm packages HeadStart uses.
 
+### Releasing
+
+A release reaches players only once you've tried it.
+
+1. `pixi run release patch` (or `minor`, `major`, `X.Y.Z`) runs the tests, sets the version, and pushes
+   the release commit and its tag. The Release workflow builds and signs it. It installs the current
+   release on a clean Windows machine and installs the new one over it, the way HeadStart updates
+   itself, and stops if the result differs from a fresh install. Then it publishes the new version as
+   a GitHub pre-release.
+2. A pre-release reaches no one. HeadStart updates to the release the catalog names, and the catalog
+   and the README's download links both follow GitHub's latest release, which is never a
+   pre-release. Download the installer from the pre-release page and install it over your own copy.
+3. `pixi run promote vX.Y.Z` once you're happy. It makes the release the latest, has the catalog name
+   it so every installed copy updates, and announces it on Discord.
+
+If the pre-release is no good, don't promote it. Fix the problem and release again. The same goes for
+a release whose workflow failed before publishing. Promote writes the notes again from the commits
+since the latest release, so the notes and the announcement list everything players get, including
+what was in a version that was never promoted.
+
+The update check fails if the old version leaves a file behind that a fresh install doesn't have.
+The installer only overwrites files, apart from `backend\`, which it replaces whole. A release that
+renames or drops a file anywhere else needs `src-tauri/installer-hooks.nsh` to delete the old one.
+
 ## Command line
 
 `headstart-cli` does what the window does, for scripts and launchers. Every command takes `--json`.

@@ -2,7 +2,7 @@
 # Copyright (c) 2026 itsloopyo
 
 # Posts a published Headstart release to Discord through the DISCORD_RELEASE_WEBHOOK webhook,
-# with the release's own notes read back from GitHub. The release workflow runs it once the
+# with the release's own notes read back from GitHub. The Promote workflow runs it once the
 # catalog names the release, so installed copies can update by the time the post is seen; the
 # Announce workflow runs it by hand for a release that went out without one. Each run posts, so
 # a release run by hand twice is announced twice.

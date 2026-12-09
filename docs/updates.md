@@ -89,9 +89,12 @@ HeadStart starts, it's moved to `headstart.prev.log`.
 
 ## Releasing
 
-`release.yml` builds the tag for Windows and Linux. Once both have built, it publishes the signed
-installer, the `.deb` and the `.tar.gz` as one GitHub release. Then it starts the catalog repo's Pin
-workflow and waits for the live catalog to name the new version.
+`release.yml` builds the tag for Windows and Linux. Once both have built, and the new Windows installer
+has updated the latest release on a clean machine, it publishes the signed installer, the `.deb` and
+the `.tar.gz` as one GitHub pre-release. No installed copy is offered a pre-release.
+`pixi run promote vX.Y.Z` (`promote.yml`) makes it the latest release, then starts the catalog repo's
+Pin workflow and waits for the live catalog to name the new version. The steps are in
+[development.md](development.md#releasing).
 
 - The catalog names HeadStart's release because its `packages.toml` has an `[app]` table. See the
   catalog repo's README.

@@ -16,7 +16,8 @@
     5. pixi run app-build, which also brings Cargo.lock up to the new version
     6. Commit "Release v<version>", tag v<version>, push main and the tag together
 
-    .github/workflows/release.yml builds the tag on Windows and Linux and publishes both.
+    .github/workflows/release.yml builds the tag on Windows and Linux and publishes both as a
+    GitHub pre-release, which reaches no one until `pixi run promote <tag>` (scripts/promote.ps1).
 
 .PARAMETER Force
     Release with no user-facing commit since the last tag, as a maintenance entry.
@@ -141,4 +142,5 @@ try {
     Fail "$($_.Exception.Message). Nothing was pushed; the commit and tag $tag exist here. Once the cause is fixed: git push --atomic origin main $tag"
 }
 
-Write-Host "Pushed $tag. The Release workflow builds and publishes it." -ForegroundColor Green
+Write-Host "Pushed $tag. The Release workflow builds it and publishes it as a pre-release: https://github.com/itsloopyo/headstart/releases/tag/$tag" -ForegroundColor Green
+Write-Host "No one gets it until you promote it. Install it from there over your own copy, try it, then: pixi run promote $tag" -ForegroundColor Green

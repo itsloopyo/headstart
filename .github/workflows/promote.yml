@@ -1,0 +1,106 @@
+# Promotes a tried pre-release (the Release workflow publishes each one as a pre-release): makes it
+# GitHub's latest release, which the README's download links open; has the catalog name it, so
+# installed copies update to it (docs/updates.md); and announces it on Discord. `pixi run promote
+# vX.Y.Z` (scripts/promote.ps1) starts it and follows it.
+#
+# The catalog step needs CAMERAUNLOCK_CATALOG_TOKEN, a fine-grained token with Actions: write and
+# Contents: read on itsloopyo/cameraunlock-catalog only; the catalog names HeadStart's release only
+# while its packages.toml has the [app] table. The announcement needs DISCORD_RELEASE_WEBHOOK. A
+# run that failed part way is run again for the same tag: a release already promoted is left as
+# it is, and the catalog is asked again.
+
+name: Promote
+run-name: "Promote ${{ inputs.tag }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The pre-release to promote, e.g. v0.0.5"
+        required: true
+        type: string
+
+env:
+  GH_TELEMETRY: "false"
+
+permissions:
+  contents: read
+
+# A promotion is never cancelled part way: one stopped after the release is made latest has
+# players downloading it with no update offered to installed copies.
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      # The release notes are written again from the commits since the latest release.
+      - name: Checkout the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: release
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Make it the latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Read through the environment: ${{ }} in the script body would run a crafted tag as code.
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          try {
+            ./scripts/promote-release.ps1 -Tag $env:TAG -Repo $env:REPO -Checkout (Resolve-Path release).Path
+          } catch {
+            Write-Host "::error::$($_.Exception.Message)"
+            exit 1
+          }
+
+      - name: Have the catalog name it
+        shell: pwsh
+        env:
+          CAMERAUNLOCK_CATALOG_TOKEN: ${{ secrets.CAMERAUNLOCK_CATALOG_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          Import-Module ./cameraunlock-core/powershell/HeadstartCatalog.psm1 -Force
+          try {
+            Sync-HeadstartAppPin -Version ($env:TAG -replace '^v', '') -Token $env:CAMERAUNLOCK_CATALOG_TOKEN
+          } catch {
+            Write-Host "::error::$($_.Exception.Message)"
+            exit 1
+          }
+
+  announce:
+    name: Announce
+    needs: promote
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Announce the release on Discord
+        shell: pwsh
+        env:
+          DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: ./scripts/announce-release.ps1 -Tag $env:TAG -Repo $env:REPO

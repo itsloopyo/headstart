@@ -80,8 +80,12 @@ reset = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/reset.ps1"
 
 # Cut a release: `pixi run release patch` (or minor, major, X.Y.Z). Runs the whole suite, sets
 # the version, writes the CHANGELOG entry, then pushes the commit and its tag, which
-# .github/workflows/release.yml builds and publishes.
+# .github/workflows/release.yml builds and publishes as a pre-release that reaches no one until
+# `pixi run promote`.
 release = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1"
+# Makes a tried pre-release the latest release, updates installed copies to it and announces it:
+# pixi run promote vX.Y.Z (scripts/promote.ps1, .github/workflows/promote.yml).
+promote = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/promote.ps1"
 
 # SSL.com's CodeSignTool for scripts/sign-windows.ps1, checked against its pinned SHA-256.
 fetch-codesigntool = "node scripts/fetch-codesigntool.mjs"

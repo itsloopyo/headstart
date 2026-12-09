@@ -1,6 +1,6 @@
 # Announces a published release on Discord by hand, for one that went out without its post
-# (the webhook was missing, or Discord refused it). The release workflow announces each new
-# release by itself.
+# (the webhook was missing, or Discord refused it). The Promote workflow announces each release
+# it promotes by itself.
 
 name: Announce
 run-name: "Announce ${{ inputs.tag }}"
