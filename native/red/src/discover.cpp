@@ -325,12 +325,13 @@ std::uint32_t StackContext(const image::Image& image, std::uint32_t native, std:
     return *a;
 }
 
-// The camera publish: the one function that calls its params builder, handing
-// it its own this (rcx at its entry, or a register it was copied to) in rcx.
-// Found by that call, since the address file gives the publish a new name
-// whenever its parameters change.
-std::uint32_t Publish(const image::Image& image, std::uint32_t params) {
-    std::set<std::uint32_t> callers;
+// Where the camera publish returns to from its params builder: the one direct
+// call to the builder that hands it the caller's own this (rcx at its entry, or
+// a register it was copied to) in rcx. The builder is also a virtual method
+// that other code calls on cameras, so the head pose goes on for this call
+// alone.
+std::uint32_t PublishReturn(const image::Image& image, std::uint32_t params) {
+    std::set<std::uint32_t> callers, sites;
     for (const std::uint32_t site : image::CallsTo(image, params)) {
         const std::uint32_t fn = image.FunctionStart(site);
         if (!fn) continue;
@@ -358,11 +359,13 @@ std::uint32_t Publish(const image::Image& image, std::uint32_t params) {
                 thisInRcx = false;
             at = in.Next();
         }
-        if (at == site && thisInRcx) callers.insert(fn);
+        if (at == site && thisInRcx) callers.insert(fn), sites.insert(site);
     }
     if (callers.size() != 1)
         throw std::runtime_error(std::to_string(callers.size()) + " functions call the camera publish's params builder with their own this, where one did");
-    return *callers.begin();
+    if (sites.size() != 1)
+        throw std::runtime_error("the camera publish calls its params builder " + std::to_string(sites.size()) + " times, where it did once");
+    return *sites.begin() + 5;
 }
 
 Found Discover(const image::Image& image, const addresses::File& file) {
@@ -381,7 +384,7 @@ Found Discover(const image::Image& image, const addresses::File& file) {
     f.stackContext = StackContext(image, f.executeNative, f.executeScripted);
 
     f.publishParams = Need(file, kPublishParams, "camera publish's params builder");
-    f.publish = Publish(image, f.publishParams);
+    f.publishReturn = PublishReturn(image, f.publishParams);
     // The builder hands its own pose to the pose builder as `lea r8, [this + N]`,
     // with this kept in whichever register it was copied to.
     std::vector<std::uint32_t> leas, builders;

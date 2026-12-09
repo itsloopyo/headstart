@@ -9,11 +9,12 @@
 #include "pose_applier.h"
 #include "profile.h"
 
-// The head pose on the frame's camera. The camera publish builds the camera
-// everything is drawn through from the camera's own pose; the pose is put on
-// that pose for the publish alone and the clean one put back after, so the
-// camera's transform getter, which the crosshair raycast and the targeting ask,
-// answers with the clean view.
+// The head pose on the frame's camera. The camera publish's params builder
+// builds the camera everything is drawn through from the camera's own pose;
+// the head pose is put on that pose for the publish's call to the builder alone
+// and the clean one put back after, so the camera's transform getter, which the
+// crosshair raycast and the targeting ask, and the builder's other callers get
+// the clean view.
 //
 // The pose is computed on the frame tick (Tick), from the last publish's clean
 // view, and the publish that follows puts that same pose on its own clean
@@ -22,7 +23,7 @@
 // view it sat in, and trailed the world while the head moved.
 namespace uht::red::view {
 
-// Hooks the publish. Throws when the hook cannot go in.
+// Hooks the params builder. Throws when the hook cannot go in.
 void Install(std::uintptr_t base, const discover::Found& found, uht::view::PoseApplier& applier,
              const profile::Profile& profile, const uht::view::LeanQuery& lean);
 

@@ -76,8 +76,9 @@ int wmain(int argc, wchar_t** argv) {
         std::printf("a call's object at stack +0x%X; type kind at vtable +0x%X: fundamental %u, class %u, enum %u, handle %u, weak "
                     "handle %u\n",
                     f.stackContext, f.kinds.slot, f.kinds.fundamental, f.kinds.cls, f.kinds.enm, f.kinds.handle, f.kinds.weakHandle);
-        std::printf("tick +0x%X, camera publish +0x%X, its params +0x%X, the camera's pose at +0x%X, its quaternion +0x%X\n", f.tick,
-                    f.publish, f.publishParams, f.poseOffset, f.poseQuat);
+        std::printf("tick +0x%X, the camera publish's params builder +0x%X, called from the publish returning to +0x%X, the camera's pose at "
+                    "+0x%X, its quaternion +0x%X\n",
+                    f.tick, f.publishParams, f.publishReturn, f.poseOffset, f.poseQuat);
         std::printf("aim:\n");
         Show("fire direction", f.fireDirection);
         Show("hitscan direction", f.hitscanDirection);

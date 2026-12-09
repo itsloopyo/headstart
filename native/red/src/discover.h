@@ -31,10 +31,11 @@ struct Found {
     TypeKinds kinds;
     // Where a call's stack keeps the object it is made on.
     std::uint32_t stackContext = 0;
-    // The camera: what the camera publish builds the frame's camera from.
-    std::uint32_t publish = 0, publishParams = 0;
+    // The camera publish's params builder, which builds the frame's camera
+    // from the camera's own pose, and where the publish's call to it returns.
+    std::uint32_t publishParams = 0, publishReturn = 0;
     // Where the camera keeps its own pose (fixed-point position, then the
-    // orientation quaternion), which the publish builds from and the camera's
+    // orientation quaternion), which the params builder reads and the camera's
     // transform getter answers with; poseQuat is the quaternion's offset in it.
     std::uint32_t poseOffset = 0, poseQuat = 0;
 
@@ -63,7 +64,7 @@ void CheckValuePtr(const image::Image& image, std::uint32_t rva);
 std::uint32_t RefCountFree(const image::Image& image);
 // Where in a stack the native call (`native`) and the script call (`scripted`) read its context.
 std::uint32_t StackContext(const image::Image& image, std::uint32_t native, std::uint32_t scripted);
-// The camera publish: the one function that calls `params`.
-std::uint32_t Publish(const image::Image& image, std::uint32_t params);
+// Where the camera publish's one call to `params` returns.
+std::uint32_t PublishReturn(const image::Image& image, std::uint32_t params);
 
 }  // namespace uht::red::discover

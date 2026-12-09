@@ -228,7 +228,7 @@ void RunBackend(HMODULE self) {
     rtti::CheckStackContext(found.stackContext);
     log::Line("game: read %zu entries of the game's address file and found the reflection (a call's object at stack +0x%X, "
               "type kind at vtable +0x%X: fundamental %u, class %u, enum %u, handle %u, weak handle %u), the frame tick and the "
-              "camera publish (its pose at +0x%X, quaternion +0x%X) in %llu ms",
+              "camera's params builder (its pose at +0x%X, quaternion +0x%X) in %llu ms",
               file.Count(), found.stackContext, found.kinds.slot, found.kinds.fundamental, found.kinds.cls, found.kinds.enm,
               found.kinds.handle, found.kinds.weakHandle, found.poseOffset, found.poseQuat, GetTickCount64() - started);
 

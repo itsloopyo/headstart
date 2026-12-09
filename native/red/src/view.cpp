@@ -4,6 +4,7 @@
 #include "view.h"
 
 #include <Windows.h>
+#include <intrin.h>
 
 #include <atomic>
 #include <cmath>
@@ -23,11 +24,14 @@ namespace {
 
 namespace log = cameraunlock::logging;
 
-// The camera and whatever else the game passes (from the build linked at
-// 6B0DCF48, a pointer to a float in rdx), handed on untouched.
+// The camera and what the builder fills, handed on untouched. From the build
+// linked at 6B0DCF48 the publish recomputes the camera's pose before it calls
+// the builder, so the pose goes on in a hook of the builder: a pose put on in a
+// hook of the publish was overwritten.
 using PublishFn = std::uintptr_t (*)(void* self, void* a, void* b, void* c);
 
 PublishFn g_original = nullptr;
+std::uintptr_t g_publishReturn = 0;
 std::uint32_t g_poseOffset = 0, g_poseQuat = 0;
 uht::view::PoseApplier* g_applier = nullptr;
 uht::view::LeanQuery g_lean;
@@ -117,6 +121,9 @@ std::atomic<std::uint64_t> g_computedAt{0};
 constexpr std::uint64_t kStaleMs = 1000;
 
 std::uintptr_t Publish(void* self, void* a, void* b, void* c) {
+    // Other code calls the builder through the camera's vtable; only the
+    // publish's own call is drawn from.
+    if (reinterpret_cast<std::uintptr_t>(_ReturnAddress()) != g_publishReturn) return g_original(self, a, b, c);
     g_calls.fetch_add(1, std::memory_order_relaxed);
     auto* at = static_cast<std::uint8_t*>(self) + g_poseOffset;
     Pose clean;
@@ -157,7 +164,7 @@ std::uintptr_t Publish(void* self, void* a, void* b, void* c) {
     g_posed.fetch_add(1, std::memory_order_relaxed);
     WritePose(at, drawn);
     const std::uintptr_t r = g_original(self, a, b, c);
-    // Put the clean pose back unless the publish replaced ours with its own.
+    // Put the clean pose back unless the builder replaced ours with its own.
     Pose now;
     if (ReadPose(at, now) && std::memcmp(&now, &drawn, sizeof now) == 0) WritePose(at, clean);
     return r;
@@ -169,15 +176,16 @@ void Install(std::uintptr_t base, const discover::Found& found, uht::view::PoseA
              const profile::Profile& profile, const uht::view::LeanQuery& lean) {
     g_applier = &applier;
     g_poseOffset = found.poseOffset;
+    g_publishReturn = base + found.publishReturn;
     g_poseQuat = found.poseQuat;
     g_lean = lean;
     applier.SetZoomCompensation(profile.zoom.enabled);
     applier.SetHorizonLean(profile.position.horizon);
     cameraunlock::hooks::InitializeHooksOrThrow();
-    void* target = reinterpret_cast<void*>(base + found.publish);
-    cameraunlock::hooks::CreateHookOrThrow(target, &Publish, &g_original, "the camera publish");
-    cameraunlock::hooks::EnableHookOrThrow(target, "the camera publish");
-    log::Line("view: the camera publish is hooked; the camera's pose is at +0x%X", g_poseOffset);
+    void* target = reinterpret_cast<void*>(base + found.publishParams);
+    cameraunlock::hooks::CreateHookOrThrow(target, &Publish, &g_original, "the camera publish's params builder");
+    cameraunlock::hooks::EnableHookOrThrow(target, "the camera publish's params builder");
+    log::Line("view: the camera publish's params builder is hooked; the camera's pose is at +0x%X", g_poseOffset);
 }
 
 Snapshot LastView(Last& out) {

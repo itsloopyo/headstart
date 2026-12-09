@@ -748,7 +748,7 @@ void TheCountBlockFreeIsWhatTheWeakReleasesCall() {
 // The publish calls its params builder from a chunk away from its entry, with
 // another function between; the bytes of a call inside another instruction
 // are not a call.
-void ThePublishIsTheParamsBuildersCaller() {
+void ThePublishsCallToTheParamsBuilderIsFound() {
     FakeImage f;
     f.Code(0x2000, {0xC3});
     f.Code(0x2100, {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xF1, 0x90});  // sub rsp, 28h; mov rsi, rcx
@@ -767,7 +767,7 @@ void ThePublishIsTheParamsBuildersCaller() {
     f.Rel32(0x2306, 0x2000);
     f.Chunk(0x2300, 0x230B);
     const image::Image image = f.Make();
-    CHECK(discover::Publish(image, 0x2000) == 0x2100);
+    CHECK(discover::PublishReturn(image, 0x2000) == 0x2118);
     FakeImage two;
     two.Code(0x2000, {0xC3});
     for (const std::uint32_t at : {0x2100u, 0x2200u}) {
@@ -775,7 +775,14 @@ void ThePublishIsTheParamsBuildersCaller() {
         two.Rel32(at + 1, 0x2000);
         two.Chunk(at, at + 6);
     }
-    CHECK(RefusedWith([&] { discover::Publish(two.Make(), 0x2000); }, "2 functions call the camera publish's params builder with their own this"));
+    CHECK(RefusedWith([&] { discover::PublishReturn(two.Make(), 0x2000); }, "2 functions call the camera publish's params builder with their own this"));
+    FakeImage twice;
+    twice.Code(0x2000, {0xC3});
+    twice.Code(0x2100, {0xE8, 0, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0xC3});
+    twice.Rel32(0x2101, 0x2000);
+    twice.Rel32(0x2106, 0x2000);
+    twice.Chunk(0x2100, 0x210B);
+    CHECK(RefusedWith([&] { discover::PublishReturn(twice.Make(), 0x2000); }, "calls its params builder 2 times"));
 }
 
 // dir = normalise(target - muzzle) inlined, in a chunk of its own after the
@@ -991,7 +998,7 @@ int main() {
     uht::test::Run("ThePropertyValuePointerIsReadByWhatItDoes", [] { ThePropertyValuePointerIsReadByWhatItDoes(); });
     uht::test::Run("TheStackContextIsReadInlineOrThroughAGetter", [] { TheStackContextIsReadInlineOrThroughAGetter(); });
     uht::test::Run("TheCountBlockFreeIsWhatTheWeakReleasesCall", [] { TheCountBlockFreeIsWhatTheWeakReleasesCall(); });
-    uht::test::Run("ThePublishIsTheParamsBuildersCaller", [] { ThePublishIsTheParamsBuildersCaller(); });
+    uht::test::Run("ThePublishsCallToTheParamsBuilderIsFound", [] { ThePublishsCallToTheParamsBuilderIsFound(); });
     uht::test::Run("TheShotsDirectionIsFoundAfterItsNormalise", [] { TheShotsDirectionIsFoundAfterItsNormalise(); });
     uht::test::Run("TheAimStubPeelsTheDirectionAndKeepsEverythingElse", [] { TheAimStubPeelsTheDirectionAndKeepsEverythingElse(); });
     uht::test::Run("TheAimHookRunsThroughMinHook", [] { TheAimHookRunsThroughMinHook(); });
