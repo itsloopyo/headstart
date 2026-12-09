@@ -27,8 +27,8 @@ export const Support = memo(function Support() {
         <div className="mt-2 space-y-2 text-sm text-muted">
           <p className="font-semibold text-ink">{t("support.free")}</p>
           <p>{t("support.story")}</p>
-          <p>{t("support.making")}</p>
           <p>{t("support.ask")}</p>
+          <p>{t("support.making")}</p>
         </div>
       </header>
       <div className="flex flex-wrap gap-2">
