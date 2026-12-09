@@ -88,14 +88,36 @@ struct Seen {
     name: String,
     /// The backend DLL, the game's name and what picking it does, when the menu lists it.
     listed: Option<(PathBuf, String, How)>,
-    /// When it was looked at. A game not listed is looked at again after `LOOK_AGAIN`,
-    /// since its engine or mod can show only after its window appears.
+    /// Its window's title when it was last looked at.
+    title: String,
+    /// When it was first seen.
+    first: Instant,
+    /// When it was last looked at.
     at: Instant,
 }
 
+/// A program not listed is looked at again, since a game's engine or mod can show only after its
+/// window does: every `LOOK_AGAIN` while it is new, then every `LOOK_AGAIN_SETTLED`, or every
+/// `LOOK_AGAIN` while its window's title changes, as it does when a game's own launcher window
+/// gives way to the game's (a browser's changes with each tab). A look reads the program's modules
+/// and folder, which took 3 to 67 ms a program on a desktop measured 2026-12-09, so the programs
+/// left open all day are not read every 15 s.
 const LOOK_AGAIN: Duration = Duration::from_secs(15);
+const SETTLES: Duration = Duration::from_secs(2 * 60);
+const LOOK_AGAIN_SETTLED: Duration = Duration::from_secs(2 * 60);
 
-/// The running games the Attach menu lists, each looked at once.
+/// When the program now titled `title` was first seen, if it is to be looked at `now`.
+fn look_due(seen: Option<&Seen>, title: &str, now: Instant) -> Option<Instant> {
+    let Some(s) = seen else { return Some(now) };
+    if s.listed.is_some() {
+        return None;
+    }
+    let every = if now - s.first < SETTLES || s.title != title { LOOK_AGAIN } else { LOOK_AGAIN_SETTLED };
+    (now - s.at >= every).then_some(s.first)
+}
+
+/// The running games the Attach menu lists. A game is looked at once; a program found to be no
+/// game is looked at again by `look_due`.
 #[derive(Default)]
 pub struct Lister {
     seen: BTreeMap<u32, Seen>,
@@ -107,9 +129,9 @@ impl Lister {
         let windowed = process::list_windowed().map_err(|e| e.to_string())?;
         self.seen.retain(|pid, s| windowed.iter().any(|w| w.pid == *pid && w.name == s.name));
         let mut items = Vec::new();
+        let now = Instant::now();
         for w in &windowed {
-            let fresh = self.seen.get(&w.pid).is_some_and(|s| s.listed.is_some() || s.at.elapsed() < LOOK_AGAIN);
-            if !fresh {
+            if let Some(first) = look_due(self.seen.get(&w.pid), &w.title, now) {
                 let listed = match look(backends, catalog, w) {
                     Ok(listed) => listed,
                     Err(e) => {
@@ -118,7 +140,7 @@ impl Lister {
                         None
                     }
                 };
-                self.seen.insert(w.pid, Seen { name: w.name.clone(), listed, at: Instant::now() });
+                self.seen.insert(w.pid, Seen { name: w.name.clone(), title: w.title.clone(), listed, first, at: now });
             }
             let Some((dll, name, how)) = &self.seen[&w.pid].listed else { continue };
             // A game that closed since the window list was read is simply left out.
@@ -192,6 +214,26 @@ pub fn picked(app: &AppHandle, pid: u32) {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_program_that_is_no_game_is_looked_at_every_15_s_while_new_or_retitled_then_every_2_min() {
+        let first = Instant::now();
+        let s = Duration::from_secs;
+        let seen = |at: u64| Seen { name: "a.exe".into(), title: "A".into(), listed: None, first, at: first + s(at) };
+        let due = |at: u64, now: u64| look_due(Some(&seen(at)), "A", first + s(now));
+        assert_eq!(look_due(None, "A", first), Some(first), "a program first seen is looked at");
+        assert_eq!(due(0, 14), None);
+        assert_eq!(due(0, 15), Some(first), "a look keeps when it was first seen");
+        assert_eq!(due(100, 115), Some(first), "still new at 115 s");
+        assert_eq!(due(105, 120), None, "settled at 120 s, so 15 s since the last look is not enough");
+        assert_eq!(due(110, 229), None);
+        assert_eq!(due(110, 230), Some(first));
+        let retitled = |now: u64| look_due(Some(&seen(600)), "A - game", first + s(now));
+        assert_eq!(retitled(614), None, "a title that keeps changing is looked at no more often than a new program");
+        assert_eq!(retitled(615), Some(first));
+        let game = Seen { listed: Some((PathBuf::from("b.dll"), "A".into(), How::Now)), ..seen(0) };
+        assert_eq!(look_due(Some(&game), "A - game", first + s(3600)), None, "a game listed is not looked at again");
+    }
 
     fn named(manual: Option<&'static str>, refused: Option<&'static str>, start: bool) -> Profiled {
         Profiled::Named {
