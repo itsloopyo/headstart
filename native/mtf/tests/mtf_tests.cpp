@@ -33,6 +33,7 @@
 #include "mem.h"
 #include "mtf_math.h"
 #include "profile.h"
+#include "viewport.h"
 #include "props.h"
 #include "reticle_find.h"
 #include "skeleton.h"
@@ -2025,6 +2026,37 @@ void TheSplitFitIsFoundInTheCockpit() {
         CHECK(uht::test::Throws([&] { reticle::FindSplitFit(f.Img(), at, 0xE0); }));
     }
     {
+        // A register overwritten between its load or copy and the read off it, or a cockpit in a register a call does not
+        // keep, is not it.
+        const auto patched = [](std::vector<std::uint8_t> from, std::vector<std::uint8_t> to) {
+            Fake f;
+            const std::uintptr_t k0 = f.Ro({FloatBits(1.009375f)}), k1 = f.Ro({FloatBits(0.990625f)});
+            const std::uintptr_t layout = f.Code(AsksTheLayout(0x3084, 0x3085));
+            const std::uintptr_t at = f.NextCode();
+            std::vector<std::uint8_t> b = LaysOutTheSplit(at, layout, k0, k1, 0x12345D4);
+            const auto it = std::search(b.begin(), b.end(), from.begin(), from.end());
+            CHECK(it != b.end());
+            if (it != b.end()) std::copy(to.begin(), to.end(), it);
+            f.Code(b);
+            return uht::test::Throws([&] { reticle::FindSplitFit(f.Img(), at, 0xE0); });
+        };
+        // movaps xmm0, xmm1 made mov eax, ecx; nop: the screen object is lost before its size is read.
+        CHECK(patched({0x0F, 0x28, 0xC1}, {0x8B, 0xC1, 0x90}));
+        // mov edi, ecx made mov eax, ecx: the copy is lost to the screen's load before a read off it.
+        CHECK(patched({0x8B, 0xF9, 0x8B, 0x9F}, {0x8B, 0xC1, 0x8B, 0x9F}));
+        // cmp dword [eax+split], 0 and cmp byte [eax+side], al: eax does not live through the call between them.
+        Fake f;
+        const std::uintptr_t k0 = f.Ro({FloatBits(1.009375f)}), k1 = f.Ro({FloatBits(0.990625f)});
+        const std::uintptr_t layout = f.Code(AsksTheLayout(0x3084, 0x3085));
+        const std::uintptr_t at = f.NextCode();
+        std::vector<std::uint8_t> b = LaysOutTheSplit(at, layout, k0, k1, 0x12345D4);
+        const std::vector<std::uint8_t> cmp{0x83, 0xBF}, side{0x38, 0x87};
+        *(std::search(b.begin(), b.end(), cmp.begin(), cmp.end()) + 1) = 0xB8;
+        *(std::search(b.begin(), b.end(), side.begin(), side.end()) + 1) = 0x80;
+        f.Code(b);
+        CHECK(uht::test::Throws([&] { reticle::FindSplitFit(f.Img(), at, 0xE0); }));
+    }
+    {
         // A call that is not the layout's two bytes is not it.
         Fake f;
         const std::uintptr_t k0 = f.Ro({FloatBits(1.009375f)}), k1 = f.Ro({FloatBits(0.990625f)});
@@ -2062,6 +2094,93 @@ void TheSplitPanelMapsAsTheCockpitDoes() {
     const auto there = map((ndc.x + 1) / 2 * pw, (1 - ndc.y) / 2 * ph);
     const reticle::Move mv = s.At(ndc);
     CHECK(uht::test::Near(mv.x, there.first - centre.first) && uht::test::Near(mv.y, there.second - centre.second));
+}
+
+void EachCrosshairSpriteMovesByItsOwnPlayersView() {
+    const std::uintptr_t chris = 0x1000, sheva = 0x2000;
+    using Seats = std::vector<reticle::SeatSeen>;
+    // One view drawn: that one, whoever's cockpit built the sprite; none drawn: the first.
+    CHECK(reticle::SpritePlayer(Seats{{true, chris}, {false, 0}}, 0) == std::optional<std::size_t>(0));
+    CHECK(reticle::SpritePlayer(Seats{{false, chris}, {true, sheva}}, chris) == std::optional<std::size_t>(1));
+    CHECK(reticle::SpritePlayer(Seats{{false, 0}, {false, 0}}, sheva) == std::optional<std::size_t>(0));
+    CHECK(reticle::SpritePlayer(Seats{{true, chris}}, 0) == std::optional<std::size_t>(0));
+    // Two drawn: the view of the player whose cockpit built it.
+    CHECK(reticle::SpritePlayer(Seats{{true, chris}, {true, sheva}}, chris) == std::optional<std::size_t>(0));
+    CHECK(reticle::SpritePlayer(Seats{{true, chris}, {true, sheva}}, sheva) == std::optional<std::size_t>(1));
+    // Two drawn and the builder not known, or neither's: not known, so the pose is held.
+    CHECK(!reticle::SpritePlayer(Seats{{true, chris}, {true, sheva}}, 0));
+    CHECK(!reticle::SpritePlayer(Seats{{true, chris}, {true, sheva}}, 0x3000));
+    // A drawn view with no player is never a cockpit's that is not known.
+    CHECK(!reticle::SpritePlayer(Seats{{true, 0}, {true, sheva}}, 0));
+}
+
+void ASpriteBuiltOutsideItsCockpitIsToldItsCockpitFromTheBuildInside() {
+    reticle::SpriteBuilders b(4);
+    const std::uintptr_t chrisCockpit = 0x100, shevaCockpit = 0x200, aim1 = 0x10, sheva1 = 0x20;
+    // Inside each cockpit's update, then after both, outside any: each sprite keeps its own.
+    CHECK(b.Of(aim1, chrisCockpit, 1000, 250) == chrisCockpit);
+    CHECK(b.Of(sheva1, shevaCockpit, 1001, 250) == shevaCockpit);
+    CHECK(b.Of(aim1, 0, 1010, 250) == chrisCockpit);
+    CHECK(b.Of(sheva1, 0, 1010, 250) == shevaCockpit);
+    // A sprite never built inside one, or built inside one too long ago: none.
+    CHECK(b.Of(0x30, 0, 1010, 250) == 0);
+    CHECK(b.Of(aim1, 0, 1300, 250) == 0);
+    // Built inside another cockpit since: that one.
+    CHECK(b.Of(aim1, shevaCockpit, 1400, 250) == shevaCockpit);
+    CHECK(b.Of(aim1, 0, 1401, 250) == shevaCockpit);
+    // Past the most it keeps it starts again, and still answers for what it is told.
+    for (std::uintptr_t s = 0x40; s < 0x48; ++s) CHECK(b.Of(s, chrisCockpit, 1500, 250) == chrisCockpit);
+    CHECK(b.Of(0x47, 0, 1500, 250) == chrisCockpit);
+}
+
+void TheEasedAnchorIsTakenOutFromWhereTheCleanAimRests() {
+    // Full screen: the clean aim rests at the canvas's centre, so an anchor there leaves the move as it is.
+    const reticle::Move m{30, -20};
+    const reticle::Move same = reticle::Uneased(m, reticle::kSpriteWidth / 2, reticle::kSpriteHeight / 2, std::nullopt);
+    CHECK(uht::test::Near(same.x, 30) && uht::test::Near(same.y, -20));
+    // An anchor the cockpit eased 10 right and 5 down of it is taken back out.
+    const reticle::Move eased = reticle::Uneased(m, reticle::kSpriteWidth / 2 + 10, reticle::kSpriteHeight / 2 + 5, std::nullopt);
+    CHECK(uht::test::Near(eased.x, 20) && uht::test::Near(eased.y, -25));
+    // In a split screen's panel the clean aim rests at the panel's centre on the canvas, not the canvas's.
+    const reticle::SplitCanvas panel = reticle::SplitMap(1, 1280, 720, 1280, 360);
+    CHECK(uht::test::Near(panel.restX, 640) && uht::test::Near(panel.restY, 180));
+    const reticle::Move atRest = reticle::Uneased(m, panel.restX, panel.restY, panel);
+    CHECK(uht::test::Near(atRest.x, 30) && uht::test::Near(atRest.y, -20));
+    const reticle::Move off = reticle::Uneased(m, panel.restX + 10, panel.restY + 5, panel);
+    CHECK(uht::test::Near(off.x, 20) && uht::test::Near(off.y, -25));
+    // The canvas's centre taken for the panel's would leave the sprite 180 units off.
+    const reticle::Move wrong = reticle::Uneased(m, panel.restX, panel.restY, std::nullopt);
+    CHECK(uht::test::Near(wrong.y - atRest.y, 180));
+}
+
+void TheSightsAreReadOffEachPlayersOwnCrosshair() {
+    const std::uintptr_t chris = 0x1000, sheva = 0x2000;
+    const unsigned long long now = 10000, fresh = 250;
+    const std::vector<reticle::ShownRead> reads{{now - 10, true, chris}, {now - 10, false, sheva}};
+    CHECK(reticle::ShownAmong(reads, now, fresh, chris) == std::optional<bool>(true));
+    CHECK(reticle::ShownAmong(reads, now, fresh, sheva) == std::optional<bool>(false));
+    // With no player named, any player's counts.
+    CHECK(reticle::ShownAmong(reads, now, fresh, 0) == std::optional<bool>(true));
+    // A read whose player is not known counts for everyone.
+    const std::vector<reticle::ShownRead> unknown{{now - 10, true, 0}};
+    CHECK(reticle::ShownAmong(unknown, now, fresh, sheva) == std::optional<bool>(true));
+    // A player whose crosshair was not built lately, or none built lately: nothing.
+    CHECK(!reticle::ShownAmong(reads, now, fresh, 0x3000));
+    const std::vector<reticle::ShownRead> onlyChris{{now - 10, true, chris}};
+    CHECK(!reticle::ShownAmong(onlyChris, now, fresh, sheva));
+    const std::vector<reticle::ShownRead> old{{now - 1000, true, chris}};
+    CHECK(!reticle::ShownAmong(old, now, fresh, chris));
+}
+
+void AViewportIsDrawnByItsVisibleFlagElseBitZeroOfItsAttr() {
+    // Resident Evil 6's mVisible decides alone.
+    CHECK(view::ViewportDrawn(std::uint8_t{1}, 0));
+    CHECK(!view::ViewportDrawn(std::uint8_t{0}, 0xFFFFFFFF));
+    // Resident Evil 5 registers no mVisible: bit 0 of mAttr, as made (0x17) and as split screen sets it (0x80017).
+    CHECK(view::ViewportDrawn(std::nullopt, 0x17));
+    CHECK(view::ViewportDrawn(std::nullopt, 0x80017));
+    CHECK(!view::ViewportDrawn(std::nullopt, 0x80016));
+    CHECK(!view::ViewportDrawn(std::nullopt, 0));
 }
 
 // MtString's constructor as FindStringLayout matches it: the count of
@@ -3082,14 +3201,21 @@ void TheCockpitsCrosshairLandsOnTheShotAtEveryShape() {
     const V3 distant{0, 0, 1e6};
     for (const Screen& s : kScreens) {
         // A picture that does not fill the screen holds the pose: the cockpit's own projection assumes it does.
-        const auto unsettled = [&](bool settingsRead, std::optional<std::uint32_t> split) {
-            return !reticle::SpriteUnsettled(s.PictureShape(), s.width, s.height, settingsRead, split).empty();
+        const auto plan = [&](bool settingsRead, std::optional<std::uint32_t> split, bool splitMap = true) {
+            const reticle::SpritePlan p = reticle::PlanSprites(s.PictureShape(), s.width, s.height, settingsRead, split, splitMap);
+            CHECK(p.why.empty() == (p.fit != reticle::SpriteFit::kUnknown));
+            return p.fit;
         };
-        CHECK(unsettled(true, 0u) == !s.Filled());
-        // No settings byte holds at every shape; a split dword set, or no cockpit seen yet, holds off 16:9.
-        CHECK(unsettled(false, 0u));
-        CHECK(unsettled(true, 1u) == !(s.Filled() && s.SixteenByNine()));
-        CHECK(unsettled(true, std::nullopt) == !(s.Filled() && s.SixteenByNine()));
+        CHECK((plan(true, 0u) == reticle::SpriteFit::kScreen) == s.Filled());
+        // No settings byte holds at every shape; no cockpit seen yet holds off 16:9.
+        CHECK(plan(false, 0u) == reticle::SpriteFit::kUnknown);
+        CHECK(plan(false, 1u) == reticle::SpriteFit::kUnknown);
+        CHECK((plan(true, std::nullopt) == reticle::SpriteFit::kScreen) == (s.Filled() && s.SixteenByNine()));
+        // A split dword set lays the canvas over the panel by its map at every shape, the panel being a part of the screen,
+        // and holds when that map was not found.
+        CHECK(plan(true, 1u) == reticle::SpriteFit::kSplit);
+        CHECK(plan(true, 1u, false) == reticle::SpriteFit::kUnknown);
+        CHECK(plan(true, 0u, false) == plan(true, 0u));
         if (!s.Filled()) continue;
         for (const double yaw : kYaws)
             for (const double pitch : kPitches) {
@@ -3111,10 +3237,13 @@ void TheCockpitsCrosshairLandsOnTheShotAtEveryShape() {
                 }
             }
     }
-    CHECK(!reticle::SpriteUnsettled(0, 1920, 1080, true, 0u).empty());
-    CHECK(!reticle::SpriteUnsettled(16.0 / 9, 0, 0, true, 0u).empty());
+    CHECK(reticle::PlanSprites(0, 1920, 1080, true, 0u, true).fit == reticle::SpriteFit::kUnknown);
+    CHECK(reticle::PlanSprites(16.0 / 9, 0, 0, true, 0u, true).fit == reticle::SpriteFit::kUnknown);
+    CHECK(reticle::PlanSprites(16.0 / 9, 0, 0, true, 1u, true).fit == reticle::SpriteFit::kUnknown);
     // The reasons hold no sizes: one window dragged through two sizes is one reason.
-    CHECK(reticle::SpriteUnsettled(16.0 / 9, 3440, 1440, true, 1u) == reticle::SpriteUnsettled(16.0 / 9, 5120, 1440, true, 1u));
+    CHECK(reticle::PlanSprites(16.0 / 9, 3440, 1440, true, 0u, true).why == reticle::PlanSprites(16.0 / 9, 5120, 1440, true, 0u, true).why);
+    CHECK(reticle::PlanSprites(16.0 / 9, 3440, 1440, true, std::nullopt, true).why ==
+          reticle::PlanSprites(16.0 / 9, 5120, 1440, true, std::nullopt, true).why);
 }
 
 void TheScopePartsHoldOffSixteenByNine() {
@@ -3428,6 +3557,11 @@ int main() {
     Run("TheCanvasFitIsFoundInTheCockpit", TheCanvasFitIsFoundInTheCockpit);
     Run("TheSplitFitIsFoundInTheCockpit", TheSplitFitIsFoundInTheCockpit);
     Run("TheSplitPanelMapsAsTheCockpitDoes", TheSplitPanelMapsAsTheCockpitDoes);
+    Run("EachCrosshairSpriteMovesByItsOwnPlayersView", EachCrosshairSpriteMovesByItsOwnPlayersView);
+    Run("TheEasedAnchorIsTakenOutFromWhereTheCleanAimRests", TheEasedAnchorIsTakenOutFromWhereTheCleanAimRests);
+    Run("ASpriteBuiltOutsideItsCockpitIsToldItsCockpitFromTheBuildInside", ASpriteBuiltOutsideItsCockpitIsToldItsCockpitFromTheBuildInside);
+    Run("TheSightsAreReadOffEachPlayersOwnCrosshair", TheSightsAreReadOffEachPlayersOwnCrosshair);
+    Run("AViewportIsDrawnByItsVisibleFlagElseBitZeroOfItsAttr", AViewportIsDrawnByItsVisibleFlagElseBitZeroOfItsAttr);
     Run("AnMtStringsLayoutIsReadOffItsConstructor", AnMtStringsLayoutIsReadOffItsConstructor);
     Run("ThePartsAreFoundInTheirUnit", ThePartsAreFoundInTheirUnit);
     Run("APartIsMovedOnlyToAFiniteFloat", APartIsMovedOnlyToAFiniteFloat);

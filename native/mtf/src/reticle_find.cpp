@@ -280,15 +280,56 @@ SplitCanvas SplitMap(double k, double screenW, double screenH, double panelW, do
             kSpriteWidth * (k * panelW / 2 / screenW - (k - 1) / 2), kSpriteHeight * panelH / 2 / screenH};
 }
 
-std::string SpriteUnsettled(double pictureShape, double screenW, double screenH, bool settingsRead, std::optional<std::uint32_t> split) {
-    if (!(screenW > 0) || !(screenH > 0)) return "the game window's size does not read";
-    if (!(pictureShape > 0)) return "the camera's aspect has not been read yet";
-    if (!hud::SameShape(pictureShape, screenW / screenH)) return "the picture does not fill the window, and where it sits in it is not known";
-    if (!settingsRead) return "the object whose byte says how the cockpit's canvas is fitted to the screen is not there";
-    if (hud::SameShape(screenW / screenH, 16.0 / 9)) return {};
-    if (!split) return "no cockpit has been seen yet, so how it lays its canvas over a window that is not 16:9 is not known";
-    if (*split) return "the cockpit lays its canvas over the window by rules not followed here (its split dword is set)";
-    return {};
+SpritePlan PlanSprites(double pictureShape, double screenW, double screenH, bool settingsRead, std::optional<std::uint32_t> split, bool splitMap) {
+    const auto unknown = [](const char* why) { return SpritePlan{SpriteFit::kUnknown, why}; };
+    if (!(screenW > 0) || !(screenH > 0)) return unknown("the game window's size does not read");
+    if (!settingsRead) return unknown("the object whose byte says how the cockpit's canvas is fitted to the screen is not there");
+    if (split && *split) {
+        if (!splitMap) return unknown("the cockpit lays its canvas over a split screen's panel, and its map of the panel was not found");
+        return {SpriteFit::kSplit, {}};
+    }
+    if (!(pictureShape > 0)) return unknown("the camera's aspect has not been read yet");
+    if (!hud::SameShape(pictureShape, screenW / screenH)) return unknown("the picture does not fill the window, and where it sits in it is not known");
+    if (!split && !hud::SameShape(screenW / screenH, 16.0 / 9))
+        return unknown("no cockpit has been seen yet, so how it lays its canvas over a window that is not 16:9 is not known");
+    return {SpriteFit::kScreen, {}};
+}
+
+std::optional<std::size_t> SpritePlayer(const std::vector<SeatSeen>& seats, std::uintptr_t owner) {
+    std::vector<std::size_t> drawn;
+    for (std::size_t i = 0; i < seats.size(); ++i)
+        if (seats[i].drawn) drawn.push_back(i);
+    if (drawn.size() < 2) return drawn.empty() ? 0 : drawn.front();
+    for (const std::size_t i : drawn)
+        if (owner && seats[i].player == owner) return i;
+    return std::nullopt;
+}
+
+Move Uneased(Move move, double anchorX, double anchorY, const std::optional<SplitCanvas>& split) {
+    move.x -= anchorX - (split ? split->restX : kSpriteWidth / 2);
+    move.y -= anchorY - (split ? split->restY : kSpriteHeight / 2);
+    return move;
+}
+
+std::uintptr_t SpriteBuilders::Of(std::uintptr_t sprite, std::uintptr_t cockpit, unsigned long long now, unsigned long long freshMs) {
+    if (cockpit) {
+        if (built_.size() >= most_ && !built_.count(sprite)) built_.clear();
+        built_[sprite] = {cockpit, now};
+        return cockpit;
+    }
+    const auto it = built_.find(sprite);
+    return it != built_.end() && now - it->second.at <= freshMs ? it->second.cockpit : 0;
+}
+
+std::optional<bool> ShownAmong(const std::vector<ShownRead>& reads, unsigned long long now, unsigned long long freshMs, std::uintptr_t player) {
+    bool built = false, on = false;
+    for (const ShownRead& r : reads) {
+        if (now - r.at > freshMs) continue;
+        if (player && r.owner && r.owner != player) continue;
+        built = true;
+        on = on || r.on;
+    }
+    return built ? std::optional<bool>(on) : std::nullopt;
 }
 
 std::string PartsUnsettled(double pictureShape, double screenW, double screenH) {
@@ -415,8 +456,10 @@ SplitFit FindSplitFit(const image::Image& img, std::uintptr_t update, std::uint3
         if (cmp.error) break;
         p = cmp.Next();
         // cmp dword [r + split], 0 (83 /7 ib), the cockpit in r.
-        if (cmp.op != 0x83 || cmp.reg != 7 || !cmp.Memory() || cmp.base < 0 || cmp.base == insn::kEsp || cmp.index != -1 ||
-            static_cast<std::uint32_t>(cmp.disp) != split || cmp.imm != 0)
+        // A call comes between it and the side byte's compare, so the cockpit is in a register a call keeps.
+        const bool kept = cmp.base == insn::kEbx || cmp.base == insn::kEsi || cmp.base == insn::kEdi || cmp.base == insn::kEbp;
+        if (cmp.op != 0x83 || cmp.reg != 7 || !cmp.Memory() || !kept || cmp.index != -1 || static_cast<std::uint32_t>(cmp.disp) != split ||
+            cmp.imm != 0)
             continue;
         const insn::Insn je = After(img, cmp);
         const insn::Insn call = After(img, je);
@@ -456,10 +499,13 @@ SplitFit FindSplitFit(const image::Image& img, std::uintptr_t update, std::uint3
         if (load.op != 0xA1) continue;
         std::optional<std::uint32_t> w;
         insn::Insn in = load;
-        for (int i = 0; i < kScreenReadInsns; ++i) {
+        std::set<int> holding{insn::kEax};
+        for (int i = 0; i < kScreenReadInsns && holding.count(insn::kEax); ++i) {
             in = After(img, in);
             if (in.error) break;
-            if (in.op != 0x8B || !in.Memory() || in.base != insn::kEax || in.index != -1) continue;
+            const bool read = in.op == 0x8B && in.Memory() && in.base == insn::kEax && in.index == -1;
+            insn::Follow(in, holding);
+            if (!read) continue;
             const auto d = static_cast<std::uint32_t>(in.disp);
             if (!w) w = d;
             else if (d == *w + 4) {
@@ -474,21 +520,24 @@ SplitFit FindSplitFit(const image::Image& img, std::uintptr_t update, std::uint3
     fit.screen = screen->first;
     fit.screenW = screen->second;
     fit.screenH = screen->second + 4;
-    // mov r, ecx, then the first mov r2, [r + player].
-    std::optional<int> cockpit;
+    // mov r, ecx, then the first mov r2, [r + player] while r still holds it.
+    std::set<int> cockpit;
     for (std::uintptr_t p = update; p < update + kCockpitPlayerSpan && img.InCode(p) && img.InCode(p + 15);) {
         const insn::Insn in = insn::Decode(p);
         if (in.error) break;
         p = in.Next();
-        if (!cockpit) {
-            if (in.op == 0x8B && in.mod == 3 && in.rm == insn::kEcx && in.reg != insn::kEcx) cockpit = in.reg;
-            else if (in.op == 0x89 && in.mod == 3 && in.reg == insn::kEcx && in.rm != insn::kEcx) cockpit = in.rm;
+        if (cockpit.empty()) {
+            if (in.op == 0x8B && in.mod == 3 && in.rm == insn::kEcx && in.reg != insn::kEcx) cockpit.insert(in.reg);
+            else if (in.op == 0x89 && in.mod == 3 && in.reg == insn::kEcx && in.rm != insn::kEcx) cockpit.insert(in.rm);
             continue;
         }
-        if (in.op == 0x8B && in.Memory() && in.base == *cockpit && in.index == -1 && in.hasDisp) {
+        if (in.op == 0x8B && in.Memory() && cockpit.count(in.base) && in.base != insn::kEcx && in.index == -1 && in.hasDisp) {
             fit.player = static_cast<std::uint32_t>(in.disp);
             break;
         }
+        insn::Follow(in, cockpit);
+        cockpit.erase(insn::kEcx);
+        if (cockpit.empty()) break;
     }
     if (!fit.player) throw std::runtime_error("the cockpit's crosshair update at " + img.Name(update) + " reads no player off the cockpit");
     return fit;

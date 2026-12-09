@@ -83,15 +83,15 @@ struct State {
     // [reticle] sprites: the byte that says how the cockpit's canvas is fitted to the screen, and the fit said last.
     CanvasFit fit;
     std::optional<bool> fitSaid;
-    // [reticle] sprites: how a cockpit lays its canvas over a split screen's panel, and the K said last.
-    SplitFit splitFit;
-    std::optional<double> kSaid;
+    // [reticle] sprites: how a cockpit lays its canvas over a split screen's panel; nothing when it was not found.
+    std::optional<SplitFit> splitFit;
     // Each cockpit's player, read off it and checked to be a live shooter, and when.
     struct CockpitOwner {
         std::uintptr_t player = 0;
         unsigned long long at = 0;
     };
     std::unordered_map<std::uintptr_t, CockpitOwner> owners;
+    SpriteBuilders builders{kMostKept};
     bool saidNoOwner = false, saidCockpitPlayer = false, saidUnowned = false;
     // Where this frame's HUD lies on the screen.
     rendering::DrawnPicture drawn;
@@ -121,8 +121,9 @@ struct State {
         std::string said;
         // Why the HUD's place is not known (the crosshair's hold), or empty.
         std::string unsettled;
-        // In a split screen's panel: the cockpit's map of the panel onto its canvas.
+        // In a split screen's panel: the cockpit's map of the panel onto its canvas, and the panel, screen and K said last.
         std::optional<SplitCanvas> split;
+        std::optional<std::array<double, 5>> splitSaid;
     };
     std::array<Aim, uht::view::Trackers::kMaxPlayers> aims;
     // The trace in each shooter.
@@ -138,12 +139,6 @@ struct State {
     // WatchShown: the sprites' field read as each piece is built, and what
     // each piece read when it was last built.
     std::optional<std::uint32_t> shownAt;
-    struct ShownRead {
-        unsigned long long at = 0;
-        bool on = false;
-        // The player whose cockpit built it; 0 when not known.
-        std::uintptr_t owner = 0;
-    };
     std::unordered_map<std::uintptr_t, ShownRead> shown;
 };
 using Aim = State::Aim;
@@ -319,21 +314,25 @@ std::optional<Move> MoveFor(Aim& a, const view::Frame& f, unsigned long long now
 // player's viewport by SplitFit's mapping, read off the game each frame. Why
 // it cannot be, or empty.
 std::string PlaceSplit(Aim& a, const view::Frame& f, std::uintptr_t cockpit, std::uint32_t settings, bool fitHeight) {
+    const SplitFit& fit = *g->splitFit;
     std::uint32_t screenObject = 0, sw = 0, sh = 0;
-    if (!ReadU32(g->splitFit.screen, screenObject) || !screenObject || !ReadU32(screenObject + g->splitFit.screenW, sw) ||
-        !ReadU32(screenObject + g->splitFit.screenH, sh) || static_cast<std::int32_t>(sw) <= 0 || static_cast<std::int32_t>(sh) <= 0)
+    if (!ReadU32(fit.screen, screenObject) || !screenObject || !ReadU32(screenObject + fit.screenW, sw) ||
+        !ReadU32(screenObject + fit.screenH, sh) || static_cast<std::int32_t>(sw) <= 0 || static_cast<std::int32_t>(sh) <= 0)
         return "in a split screen, the game's screen size does not read";
     if (!(f.panelW > 0) || !(f.panelH > 0)) return "in a split screen, the player's viewport has no size read";
     const double w = static_cast<std::int32_t>(sw), h = static_cast<std::int32_t>(sh);
     if (f.panelW > w + 1 || f.panelH > h + 1) return "in a split screen, the player's viewport is larger than the game's screen";
     std::uint32_t on = 0, off = 0, side = 0;
-    if (!ReadU32(settings + g->splitFit.layoutOn, on) || !ReadU32(settings + g->splitFit.layoutOff, off) || !ReadU32(cockpit + g->splitFit.side, side))
+    if (!ReadU32(settings + fit.layoutOn, on) || !ReadU32(settings + fit.layoutOff, off) || !ReadU32(cockpit + fit.side, side))
         return "in a split screen, the bytes that pick how the cockpit lays its canvas over the panel do not read";
-    const double k = SplitScale(g->splitFit, fitHeight, (on & 0xFF) != 0, (off & 0xFF) != 0, (side & 0xFF) != 0, w, h);
-    if (g->kSaid != k) {
-        g->kSaid = k;
-        log::Line("reticle: in a split screen, the cockpit lays its canvas over a %.0fx%.0f viewport of a %.0fx%.0f screen with its width scaled by %.6f",
-                  f.panelW, f.panelH, w, h, k);
+    const double k = SplitScale(fit, fitHeight, (on & 0xFF) != 0, (off & 0xFF) != 0, (side & 0xFF) != 0, w, h);
+    const std::array<double, 5> said{f.panelW, f.panelH, w, h, k};
+    if (a.splitSaid != said) {
+        a.splitSaid = said;
+        const auto player = &a - g->aims.data();
+        log::Line("%sreticle: in a split screen, the cockpit lays its canvas over a %.0fx%.0f viewport of a %.0fx%.0f screen with its width "
+                  "scaled by %.6f",
+                  player > 0 ? ("player " + std::to_string(player + 1) + ": ").c_str() : "", f.panelW, f.panelH, w, h, k);
     }
     a.split = SplitMap(k, w, h, f.panelW, f.panelH);
     return {};
@@ -361,10 +360,10 @@ std::string Place(Aim& a, const view::Frame& f, double& w, double& h) {
         // The cockpit building this crosshair, else the last one seen.
         const std::uintptr_t cockpit = t_cockpit ? t_cockpit : g_lastCockpit.load(std::memory_order_relaxed);
         const bool splitRead = cockpit && ReadU32(cockpit + g->fit.split, split);
-        if (splitRead && split && settingsRead) return PlaceSplit(a, f, cockpit, settings, (flag & 0xFF) != 0);
-        if (std::string why = SpriteUnsettled(f.aspect, w, h, settingsRead, splitRead ? std::optional<std::uint32_t>(split) : std::nullopt);
-            !why.empty())
-            return why;
+        const SpritePlan plan =
+            PlanSprites(f.aspect, w, h, settingsRead, splitRead ? std::optional<std::uint32_t>(split) : std::nullopt, g->splitFit.has_value());
+        if (plan.fit == SpriteFit::kUnknown) return plan.why;
+        if (plan.fit == SpriteFit::kSplit) return PlaceSplit(a, f, cockpit, settings, (flag & 0xFF) != 0);
         const bool fitHeight = (flag & 0xFF) != 0;
         if (g->fitSaid != fitHeight) {
             g->fitSaid = fitHeight;
@@ -456,10 +455,11 @@ std::optional<Move> PartsMove(std::uintptr_t u) {
 // SplitFit's +player, checked against the live shooters once every kHoldMs
 // (under the lock). 0 when that is not one.
 std::uintptr_t CockpitPlayer(std::uintptr_t c) {
+    if (!g->splitFit) return 0;
     const unsigned long long now = GetTickCount64();
     State::CockpitOwner& o = g->owners[c];
     std::uint32_t p = 0;
-    if (!ReadU32(c + g->splitFit.player, p)) p = 0;
+    if (!ReadU32(c + g->splitFit->player, p)) p = 0;
     if (o.player == p && p && now - o.at <= kHoldMs) return p;
     if (g->owners.size() > kMostKept) {
         g->owners.clear();
@@ -470,7 +470,7 @@ std::uintptr_t CockpitPlayer(std::uintptr_t c) {
     o.at = now;
     if (!o.player && !g->saidCockpitPlayer) {
         g->saidCockpitPlayer = true;
-        log::Line("reticle: a cockpit's +0x%X holds no live %s, so whose crosshair it builds is not known (said once)", g->splitFit.player,
+        log::Line("reticle: a cockpit's +0x%X holds no live %s, so whose crosshair it builds is not known (said once)", g->splitFit->player,
                   g->shooter->name.c_str());
     }
     return o.player;
@@ -479,20 +479,16 @@ std::uintptr_t CockpitPlayer(std::uintptr_t c) {
 // The player whose view this crosshair sprite is moved by, from the cockpit
 // building it while more than one player's view is drawn; nothing when that
 // is not known (under the lock).
-std::optional<std::size_t> SpritePlayer(const std::vector<view::Frame>& frames, std::uintptr_t owner) {
-    std::vector<std::size_t> drawn;
-    for (std::size_t i = 0; i < frames.size(); ++i)
-        if (frames[i].drawn) drawn.push_back(i);
-    if (drawn.size() < 2) return drawn.size() == 1 ? drawn.front() : 0;
-    for (const std::size_t i : drawn)
-        if (owner && frames[i].player == owner) return i;
-    if (!g->saidUnowned) {
+std::optional<std::size_t> FramePlayer(const std::vector<view::Frame>& frames, std::uintptr_t owner) {
+    std::vector<SeatSeen> seats;
+    for (const view::Frame& f : frames) seats.push_back({f.drawn, f.player});
+    const std::optional<std::size_t> player = SpritePlayer(seats, owner);
+    if (!player && !g->saidUnowned) {
         g->saidUnowned = true;
-        log::Line("reticle: a crosshair sprite was built with %zu players' views drawn and no cockpit of theirs building it, so the head pose "
-                  "is held while it is (said once)",
-                  drawn.size());
+        log::Line("reticle: a crosshair sprite was built with more than one player's view drawn and no cockpit of theirs building it, so the "
+                  "head pose is held while it is (said once)");
     }
-    return std::nullopt;
+    return player;
 }
 
 void __fastcall Transform(void* self, void* edx) {
@@ -502,7 +498,8 @@ void __fastcall Transform(void* self, void* edx) {
     {
         std::lock_guard<std::mutex> lock(g->lock);
         if (IsPiece(s)) {
-            const std::uintptr_t owner = t_cockpit ? CockpitPlayer(t_cockpit) : 0;
+            const std::uintptr_t builder = g->builders.Of(s, t_cockpit, GetTickCount64(), kHoldMs);
+            const std::uintptr_t owner = builder ? CockpitPlayer(builder) : 0;
             std::uint32_t v = 0;
             if (g->shownAt && ReadU32(s + *g->shownAt, v)) {
                 if (g->shown.size() > kMostKept) g->shown.clear();
@@ -513,7 +510,7 @@ void __fastcall Transform(void* self, void* edx) {
                 if (g->saidUnder.size() < kMostKept && g->saidUnder.insert(name).second)
                     log::Line("reticle: crosshair sprite '%s' is built on '%s''s matrix, so it is left to move with that one (said once a sprite)",
                               name.c_str(), NameOf(above).c_str());
-            } else if (const std::vector<view::Frame> frames = view::LastFrames(); const std::optional<std::size_t> player = SpritePlayer(frames, owner)) {
+            } else if (const std::vector<view::Frame> frames = view::LastFrames(); const std::optional<std::size_t> player = FramePlayer(frames, owner)) {
                 move = FrameMove(*player, frames.at(*player));
                 rest = g->aims.at(*player).split;
             } else {
@@ -527,8 +524,7 @@ void __fastcall Transform(void* self, void* edx) {
                     const float ax = *reinterpret_cast<const float*>(t_cockpit + g->cockpit.anchorX);
                     const float ay = *reinterpret_cast<const float*>(t_cockpit + g->cockpit.anchorY);
                     // In a split screen's panel the clean aim rests at the panel's centre on the canvas.
-                    move->x -= ax - (rest ? rest->restX : kSpriteWidth / 2);
-                    move->y -= ay - (rest ? rest->restY : kSpriteHeight / 2);
+                    *move = Uneased(*move, ax, ay, rest);
                 }
                 if (g->modesSaid.insert(mode).second)
                     log::Line("reticle: the cockpit lays its crosshair out in mode %u, %s (said once a mode)", mode,
@@ -699,7 +695,12 @@ void Install(const image::Image& img, const dti::Registry& reg, const profile::R
     g->position = FindPosition(img, transform);
     g->cockpit = FindCockpit(img);
     g->fit = FindCanvasFit(img, g->cockpit.update);
-    g->splitFit = FindSplitFit(img, g->cockpit.update, g->fit.split);
+    // Only a split screen's crosshair needs it, so a miss holds only that one.
+    try {
+        g->splitFit = FindSplitFit(img, g->cockpit.update, g->fit.split);
+    } catch (const std::runtime_error& e) {
+        log::Line("reticle: %s, so the head pose is held while a split screen's crosshair is built", e.what());
+    }
     g->easedAnchor = section.easedAnchor;
     Hook(img, transform, reinterpret_cast<void*>(&Transform), reinterpret_cast<void**>(&g_transform), "the sprite transform");
     log::Line("reticle: the crosshair is the cSprites named %s, moved at the sprite transform %s; the shot's trace in the %s (cSprite.mName +0x%X, "
@@ -709,11 +710,13 @@ void Install(const image::Image& img, const dti::Registry& reg, const profile::R
     log::Line("reticle: the cockpit's canvas is fitted to the screen as the byte at +0x%X of the object at %s says, while the cockpit's "
               "dword at +0x%X is 0",
               g->fit.flag, img.Name(g->fit.settings).c_str(), g->fit.split);
-    log::Line("reticle: in a split screen, where that dword is not 0, the cockpit of the player at its +0x%X lays its canvas over that player's viewport "
-              "against the screen size at +0x%X, +0x%X of the object at %s, its width scaled by the screen's shape over 16:9 while that "
-              "object's bytes +0x%X and +0x%X are set and clear, else by %.6f or %.6f as the cockpit's byte +0x%X is clear or set",
-              g->splitFit.player, g->splitFit.screenW, g->splitFit.screenH, img.Name(g->splitFit.screen).c_str(), g->splitFit.layoutOn,
-              g->splitFit.layoutOff, g->splitFit.sideClear, g->splitFit.sideSet, g->splitFit.side);
+    if (const auto& sf = g->splitFit)
+        log::Line("reticle: in a split screen, where that dword is not 0, the cockpit of the player at its +0x%X lays its canvas over that "
+                  "player's viewport against the screen size at +0x%X, +0x%X of the object at %s, its width scaled by the screen's shape over "
+                  "16:9 while that object's bytes +0x%X and +0x%X are set and clear, else by %.6f or %.6f as the cockpit's byte +0x%X is "
+                  "clear or set",
+                  sf->player, sf->screenW, sf->screenH, img.Name(sf->screen).c_str(), sf->layoutOn, sf->layoutOff, sf->sideClear, sf->sideSet,
+                  sf->side);
     // Hooked whether or not its anchor is taken out: it is where the cockpit, and its split dword, are seen.
     Hook(img, g->cockpit.update, reinterpret_cast<void*>(&CockpitUpdate), reinterpret_cast<void**>(&g_cockpitUpdate), "the cockpit's crosshair update");
     if (!section.easedAnchor) return;
@@ -739,15 +742,9 @@ void WatchShown(const image::Image& img, const dti::Registry& reg, const std::st
 std::optional<bool> Shown(std::uintptr_t player) {
     if (!g) return std::nullopt;
     std::lock_guard<std::mutex> lock(g->lock);
-    const unsigned long long now = GetTickCount64();
-    bool built = false, on = false;
-    for (const auto& [sprite, r] : g->shown) {
-        if (now - r.at > kUnbuiltMs) continue;
-        if (player && r.owner && r.owner != player) continue;
-        built = true;
-        on = on || r.on;
-    }
-    return built ? std::optional<bool>(on) : std::nullopt;
+    std::vector<ShownRead> reads;
+    for (const auto& [sprite, r] : g->shown) reads.push_back(r);
+    return ShownAmong(reads, GetTickCount64(), kUnbuiltMs, player);
 }
 
 }  // namespace uht::mtf::reticle

@@ -39,6 +39,7 @@
 #include "mtf_math.h"
 #include "props.h"
 #include "state.h"
+#include "viewport.h"
 #include "window_aspect.h"
 
 namespace uht::mtf::view {
@@ -68,12 +69,8 @@ struct Fields {
 };
 
 // sCamera::Viewport's fields, by their offsets, read with [players] only.
-// `visible` is 0 where the class registers no mVisible: a viewport is then
-// drawn while bit 0 of its mAttr, at `attr`, is set, which is the bit the
-// camera system's own draw loop tests (re5dx9.exe 0x442036 to 0x442056: a
-// viewport is skipped unless (mAttr & 1); the byte before mNo it also tests
-// is set to 1 when the viewport is made, 0x439953, and not written by the
-// camera code after that, read 2026-12-09).
+// `visible` is 0 where the class registers no mVisible, and the viewport is
+// then drawn by its mAttr at `attr` (ViewportDrawn).
 struct ViewportFields {
     std::uint32_t visible = 0, region = 0, attr = 0;
 };
@@ -213,10 +210,10 @@ void ReadViewport(std::uintptr_t vp, Seat& seat) {
     if (!g->viewport) return;
     if (g->viewport->visible) {
         std::uint8_t visible = 0;
-        seat.visible = cameraunlock::memory::SafeCopy(&visible, vp + g->viewport->visible, 1) && visible;
+        seat.visible = cameraunlock::memory::SafeCopy(&visible, vp + g->viewport->visible, 1) && ViewportDrawn(visible, 0);
     } else {
         std::uint32_t attr = 0;
-        seat.visible = cameraunlock::memory::SafeCopy(&attr, vp + g->viewport->attr, sizeof attr) && (attr & 1) != 0;
+        seat.visible = cameraunlock::memory::SafeCopy(&attr, vp + g->viewport->attr, sizeof attr) && ViewportDrawn(std::nullopt, attr);
     }
     std::array<std::int32_t, 4> r{};
     if (cameraunlock::memory::SafeCopy(r.data(), vp + g->viewport->region, sizeof r) && r[2] > r[0] && r[3] > r[1]) {

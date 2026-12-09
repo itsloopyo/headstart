@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -181,9 +182,9 @@ inline constexpr double kSpriteWidth = 1280, kSpriteHeight = 720;
 //   clear: x = 1280 * px / W, y = 720 * (py / H / a - (1 / a - 1) / 2)
 //          the canvas fitted by width, its height centred (fit_width).
 // At 16:9 both are the canvas stretched over the screen. Both hold only while
-// the cockpit's dword at +split is 0: set (its modes that do not project then
-// anchor at y 180, not 360), it maps by other rules, which are not followed
-// here. Found from the cockpit's crosshair update: a load of the static pointer and a compare of
+// the cockpit's dword at +split is 0: while it is set the cockpit lays its
+// canvas over a split screen's panel, by SplitFit's map. Found from the
+// cockpit's crosshair update: a load of the static pointer and a compare of
 // the byte at +flag in it with 0 (mov r, [settings]; cmp byte [r + flag], 0),
 // then within kFitJumpSpan, past only moves and float arithmetic, the je
 // taken while it is clear, whose target compares the cockpit's dword at
@@ -222,8 +223,12 @@ CanvasFit FindCanvasFit(const image::Image& img, std::uintptr_t update);
 // cmp byte [ecx + off], 0, jne, mov al, 1, ret); the static pointer loaded
 // into eax and the two dwords a 4 apart read off it within kScreenReadInsns
 // after; and the first load off the register the update copies ecx into
-// within kCockpitPlayerSpan of its start. Throws when one is not found, or
-// any is found twice.
+// within kCockpitPlayerSpan of its start. The cockpit's register is one a
+// call keeps (ebx, esi, edi or ebp), as the call comes between the compares
+// that read off it, and each register a read is made off holds its value from
+// the load or copy to the read. Throws when one is not found, or any is found
+// twice. Only a split screen's crosshair needs it: a miss leaves the rest of
+// the crosshair as it is.
 inline constexpr std::uintptr_t kCockpitPlayerSpan = 0x30;
 inline constexpr int kScreenReadInsns = 6;
 struct SplitFit {
@@ -258,15 +263,76 @@ inline rendering::HudSpace SpriteSpace(bool fitHeight) {
     return {kSpriteWidth, kSpriteHeight, 0, 0, false, fitHeight ? rendering::HudScaleMode::FitHeight : rendering::HudScaleMode::FitWidth};
 }
 
-// Why the cockpit's canvas has no known place this frame, or empty when
-// SpriteSpace places it: on a `screenW` by `screenH` window, with the drawn
-// picture `pictureShape` wide over high, the settings byte read or not, and
-// the cockpit's dword at +split as last seen (nothing before a cockpit is).
-// The cockpit's projection divides the viewport's pixels by the screen's, so
-// it holds only while the picture fills the screen; off 16:9 it holds only
-// while the split dword is 0. The reasons hold no sizes, so a window dragged
+// How the cockpit's canvas is placed this frame: on the screen by
+// SpriteSpace, over a split screen's panel by SplitFit's map, or not known,
+// with why (`why`, empty otherwise). On a `screenW` by `screenH` window, with
+// the drawn picture `pictureShape` wide over high, the settings byte read or
+// not, the cockpit's dword at +split as last seen (nothing before a cockpit
+// is) and whether SplitFit was found. While the split dword is set the
+// panel's map is used whatever the picture's shape, as each panel is a part
+// of the screen; it is not known when SplitFit was not found. Otherwise the
+// cockpit's projection divides the viewport's pixels by the screen's, so it
+// holds only while the picture fills the screen, and off 16:9 only once a
+// cockpit has been seen. The reasons hold no sizes, so a window dragged
 // through many sizes is one reason.
-std::string SpriteUnsettled(double pictureShape, double screenW, double screenH, bool settingsRead, std::optional<std::uint32_t> split);
+enum class SpriteFit { kUnknown, kScreen, kSplit };
+struct SpritePlan {
+    SpriteFit fit = SpriteFit::kUnknown;
+    std::string why;
+};
+SpritePlan PlanSprites(double pictureShape, double screenW, double screenH, bool settingsRead, std::optional<std::uint32_t> split, bool splitMap);
+
+// Which of the views `seats` a crosshair sprite is moved by, built by the
+// cockpit whose player is `owner` (0 when not known): the one drawn view
+// while there is only one (the first while none is), else the drawn view of
+// `owner`; nothing when more than one is drawn and none is `owner`'s, as
+// whose crosshair it is is then not known.
+struct SeatSeen {
+    bool drawn = false;
+    std::uintptr_t player = 0;
+};
+std::optional<std::size_t> SpritePlayer(const std::vector<SeatSeen>& seats, std::uintptr_t owner);
+
+// A move from the canvas's centre made a move from where the cockpit left the
+// sprite, when the cockpit anchored it at (anchorX, anchorY) from its own
+// eased projection of the aim: the anchor less where the clean aim rests,
+// the canvas's centre, or in a split screen's panel the panel's centre.
+Move Uneased(Move move, double anchorX, double anchorY, const std::optional<SplitCanvas>& split);
+
+// The cockpit that builds each crosshair sprite. Resident Evil 5 builds each
+// sprite's matrix twice a frame, once inside its cockpit's update and once
+// after it, outside any (logged in the running game in single player,
+// 2026-12-09; in split screen the build outside, with no cockpit, held the
+// head pose until it was told its cockpit this way); the build outside is
+// told its cockpit from the one inside. At most `most` sprites are kept.
+class SpriteBuilders {
+public:
+    explicit SpriteBuilders(std::size_t most) : most_(most) {}
+    // The cockpit building `sprite` now: `cockpit` while one's update runs
+    // (0 when none does), else the one that built it within `freshMs` before
+    // `now`; 0 when none did.
+    std::uintptr_t Of(std::uintptr_t sprite, std::uintptr_t cockpit, unsigned long long now, unsigned long long freshMs);
+
+private:
+    struct Built {
+        std::uintptr_t cockpit = 0;
+        unsigned long long at = 0;
+    };
+    std::size_t most_;
+    std::unordered_map<std::uintptr_t, Built> built_;
+};
+
+// One crosshair sprite's read of the field that says it shows: when it was
+// built, what it read, and the player whose cockpit built it (0 not known).
+struct ShownRead {
+    unsigned long long at = 0;
+    bool on = false;
+    std::uintptr_t owner = 0;
+};
+// Whether any of `reads` built within `freshMs` of `now` read true; nothing
+// when none was. With `player` (not 0), only that player's and those whose
+// player is not known count.
+std::optional<bool> ShownAmong(const std::vector<ShownRead>& reads, unsigned long long now, unsigned long long freshMs, std::uintptr_t player);
 
 // Resident Evil 6's scope parts sit at a depth that makes a unit a pixel of
 // the 720-high canvas, seen only in a 1280x720 window: how that canvas is laid
