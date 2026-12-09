@@ -270,7 +270,7 @@ const char* Prepare(const Mover& m, void* movie, Place& p, bool& still) {
 }
 
 void Fail(Mover& m, const char* why) {
-    if (m.failLogged.load() == why || !Due(m.failLoggedAt, 1000)) return;
+    if (m.failLogged.load() == why || !Due(m.failLoggedAt, kRepeatLogMs)) return;
     m.failLogged.store(why);
     log::Line("%s: the clip stays where the game puts it this frame: %s", m.name, why);
 }

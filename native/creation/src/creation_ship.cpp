@@ -104,13 +104,13 @@ bool ReadParent(const float* parent, double out[3][3]) {
 }
 
 void LogConvertRate() {
-    if (!Due(g_convertRateAt, 10000)) return;
+    if (!Due(g_convertRateAt, kTallyLogMs)) return;
     const std::uint32_t n = g_conversions.exchange(0), distant = g_farConversions.exchange(0);
     const double farthest = Take(g_farthestBits);
     if (distant)
-        log::Line("ship: %u of %u conversions of the player's camera in the last 10 s lay past %.0e from every recent frame "
+        log::Line("ship: %u of %u conversions of the player's camera in the last %llu s lay past %.0e from every recent frame "
                   "(farthest %.2e) and took the nearest frame's head turn all the same",
-                  distant, n, kNearFrame, farthest);
+                  distant, n, kTallyLogMs / 1000, kNearFrame, farthest);
 }
 
 void ConvertDetour(void* context, void* cell, void* source, float* parent) {
@@ -120,7 +120,7 @@ void ConvertDetour(void* context, void* cell, void* source, float* parent) {
     const bool mine = at && at == view::Node();
     const Match m = player ? view::MatchOf(drawn.rot) : Match{};
     g_convert(context, cell, source, parent);
-    if (mine && !player && Due(g_convertFailLoggedAt, 1000))
+    if (mine && !player && Due(g_convertFailLoggedAt, kRepeatLogMs))
         log::Line("ship: the player's camera was converted into the ship's space but its transform does not read; its shots go "
                   "as the game has them");
     if (!player) return;
@@ -128,7 +128,7 @@ void ConvertDetour(void* context, void* cell, void* source, float* parent) {
     if (!ReadParent(parent, p)) {
         // Nothing is kept: a shot through this conversion finds no recent
         // conversion and goes as the game has it, and the circle with it.
-        if (Due(g_convertFailLoggedAt, 1000))
+        if (Due(g_convertFailLoggedAt, kRepeatLogMs))
             log::Line("ship: the ship camera's conversion wrote out a parent that is not a rotation; its shots go as the game "
                       "has them");
         return;
@@ -167,13 +167,13 @@ void ConvertDetour(void* context, void* cell, void* source, float* parent) {
 }
 
 void LogAimRate() {
-    if (!Due(g_aimRateAt, 10000)) return;
+    if (!Due(g_aimRateAt, kTallyLogMs)) return;
     const std::uint32_t n = g_shots.exchange(0), loose = g_looseShots.exchange(0), asIs = g_asIsShots.exchange(0);
     const double nearest = Take(g_looseBits), pairing = Take(g_pairingBits);
     if (n)
-        log::Line("ship: %u shots of the player's ship in the last 10 s; %u matched no conversion within %.0e (nearest %.2e at "
+        log::Line("ship: %u shots of the player's ship in the last %llu s; %u matched no conversion within %.0e (nearest %.2e at "
                   "worst) and took the newest one's; %u went as the game has them; conversions lay at most %.2e from their frames",
-                  n, loose, kSameExterior, nearest, asIs, pairing);
+                  n, kTallyLogMs / 1000, loose, kSameExterior, nearest, asIs, pairing);
 }
 
 // A piloted shot that goes along the clean aim: the circle goes back to it.
@@ -190,7 +190,7 @@ void AsIs(const char* why, std::uintptr_t camera) {
     g_asIs = true;
     ReleaseSRWLockExclusive(&g_lock);
     ++g_asIsShots;
-    if (Due(g_aimFailLoggedAt, 1000))
+    if (Due(g_aimFailLoggedAt, kRepeatLogMs))
         log::Line("ship: a shot through the exterior camera at 0x%llx goes as the game has it: %s", static_cast<unsigned long long>(camera),
                   why);
     LogAimRate();
@@ -214,7 +214,7 @@ bool AimDetour(void* context, void* camera, const float* screen, void* craft, vo
             converted = g_kept.Find(seen.rot, kSameExterior, k, error) && k.turn;
             ReleaseSRWLockShared(&g_lock);
         }
-        if (converted && Due(g_pilotLoggedAt, 1000))
+        if (converted && Due(g_pilotLoggedAt, kRepeatLogMs))
             log::Line("ship: a shot through a conversion of the player's head-turned view comes from a ship the player is not "
                       "found to fly (%s); it goes as the game has it",
                       player ? "another pilot" : "no player character");

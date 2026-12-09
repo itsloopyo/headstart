@@ -108,25 +108,25 @@ void Widen(std::atomic<std::uint32_t>& widest, double degrees) {
 }
 
 void LogRate() {
-    if (!Due(g_rateAt, 10000)) return;
+    if (!Due(g_rateAt, kTallyLogMs)) return;
     const std::uint32_t picks = g_picks.exchange(0), turned = g_turnedPicks.exchange(0), held = g_heldPicks.exchange(0);
     const std::uint32_t unmatched = g_unmatched.exchange(0), offThread = g_offThread.exchange(0);
     const std::uint32_t angles = g_angles.exchange(0), turnedAngles = g_turnedAngles.exchange(0), heldAngles = g_heldAngles.exchange(0);
     const std::uint32_t loosePicks = g_loosePicks.exchange(0), looseAngles = g_looseAngles.exchange(0);
     const double widestPick = g_widestPick.exchange(0) / 100.0, widestAngle = g_widestAngle.exchange(0) / 100.0;
     if (picks || angles || offThread)
-        log::Line("lock-on: in the last 10 s %u target picks (%u from the clean camera, up to %.1f degrees from the view's, %u of them by "
+        log::Line("lock-on: in the last %llu s %u target picks (%u from the clean camera, up to %.1f degrees from the view's, %u of them by "
                   "the newest conversion's turn as the camera matched none kept; %u held at the caller's target; %u scorer copies "
                   "neither the camera's nor the clean camera's; %u scorer calls made on another thread while a pick ran) and %u lock "
                   "angles (%u from the clean camera, up to %.1f degrees, %u by the newest conversion's turn; %u held)",
-                  picks, turned, widestPick, loosePicks, held, unmatched, offThread, angles, turnedAngles, widestAngle, looseAngles,
-                  heldAngles);
+                  kTallyLogMs / 1000, picks, turned, widestPick, loosePicks, held, unmatched, offThread, angles, turnedAngles, widestAngle,
+                  looseAngles, heldAngles);
 }
 
-// At most every 10 s for each of the picker and the angle, so one does not
+// At most every kTallyLogMs for each of the picker and the angle, so one does not
 // hide the other and a state lasting a whole flight stays a few lines.
 void Why(std::atomic<ULONGLONG>& last, const char* what, const char* why) {
-    if (Due(last, 10000)) log::Line("lock-on: %s is held, not left to the head's view: %s", what, why);
+    if (Due(last, kTallyLogMs)) log::Line("lock-on: %s is held, not left to the head's view: %s", what, why);
 }
 
 const char* Reason(ship::Standing s) {
@@ -205,7 +205,7 @@ std::uintptr_t Hold(void* result, std::uintptr_t ret) {
     if (!known) {
         // No target, as the picker starts its own result.
         target = 0;
-        if (Due(g_callerAt, 10000))
+        if (Due(g_callerAt, kTallyLogMs))
             log::Line("lock-on: a held pick for a call returning to RVA 0x%llX, which discovery did not find, hands back no target",
                       static_cast<unsigned long long>(ret));
     }

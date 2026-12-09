@@ -162,13 +162,13 @@ float Take(std::atomic<std::uint32_t>& bits) {
 }
 
 void LogRate() {
-    if (!Due(g_rateAt, 10000)) return;
+    if (!Due(g_rateAt, kTallyLogMs)) return;
     const std::uint32_t drawn = g_drawn.exchange(0), unmatched = g_unmatched.exchange(0);
     const float eye = Take(g_worstEyeBits), axes = Take(g_worstAxesBits);
     if (drawn + unmatched == 0) return;
-    log::Line("weapon: in the last 10 s %u weapon passes drawn on the clean aim (submitted frames matched to %.1e eye, %.1e axes at "
+    log::Line("weapon: in the last %llu s %u weapon passes drawn on the clean aim (submitted frames matched to %.1e eye, %.1e axes at "
               "worst), %u left as the game has them (no submitted frame of the head's pose matched)",
-              drawn, eye, axes, unmatched);
+              kTallyLogMs / 1000, drawn, eye, axes, unmatched);
 }
 
 // The weapon pass is drawn through the world pass's camera with a narrower

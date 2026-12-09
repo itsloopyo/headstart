@@ -31,6 +31,16 @@ void Hook(std::uintptr_t at, void* detour, Fn* original, const char* what) {
     }
 }
 
+// How often a tally of the last stretch is logged, and a line that repeats while its cause lasts:
+// often enough for a dev build's test to read, once a minute in release.
+#ifdef UHT_DEV_INPUT
+inline constexpr ULONGLONG kTallyLogMs = 10000;
+inline constexpr ULONGLONG kRepeatLogMs = 1000;
+#else
+inline constexpr ULONGLONG kTallyLogMs = 60000;
+inline constexpr ULONGLONG kRepeatLogMs = 60000;
+#endif
+
 // True for one caller once `everyMs` have passed since `last`, which it moves on.
 inline bool Due(std::atomic<ULONGLONG>& last, ULONGLONG everyMs) {
     const ULONGLONG now = GetTickCount64();
