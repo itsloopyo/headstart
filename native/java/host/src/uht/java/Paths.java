@@ -61,7 +61,23 @@ final class Paths {
         roots.put(name, m);
     }
 
+    /**
+     * `text` is one path, or several with " | " between them where builds of the game
+     * keep the same thing in different places: the first that resolves is the path.
+     */
     Path resolve(String text) {
+        int before = members.missing.size();
+        for (String one : text.split(" \\| ")) {
+            Path path = resolveOne(one);
+            if (path != null) {
+                members.missing.subList(before, members.missing.size()).clear();
+                return path;
+            }
+        }
+        return null;
+    }
+
+    private Path resolveOne(String text) {
         String[] parts = text.split("\\.");
         Member root = roots.get(parts[0]);
         if (root == null) {

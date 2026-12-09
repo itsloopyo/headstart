@@ -81,6 +81,12 @@ public class Fixture {
         }
     }
 
+    public static class StaticCaller {
+        public static void run(Stack stack) {
+            StaticHands.submit(stack);
+        }
+    }
+
     public static class Hands {
         public void submit(double partial, Stack stack, int light) {
         }
@@ -96,12 +102,60 @@ public class Fixture {
 
     public static class Renderer {
         public final Hands hands = new Hands();
+        public final TwoHands uncalled = new TwoHands();
         public final List<String> names = List.of();
         public int frames;
+
+        public void render(Stack stack) {
+            bob(stack);
+            hands.submit(0.5, stack, 15);
+        }
+
+        private void bob(Stack stack) {
+        }
     }
 
     public static class TwoRenderers {
         public Hands first;
         public TwoHands second;
+
+        public void render(Stack stack) {
+            first.submit(0.5, stack, 15);
+            second.submit(stack);
+        }
+    }
+
+    public static class Gui {
+        public Hud hud;
+    }
+
+    public static class Hud {
+        private static final String FULL = id("hud/crosshair_full");
+        private static final String CROSSHAIR = id("hud/crosshair");
+        private static final String HOTBAR = id("hud/hotbar");
+
+        private static String id(String path) {
+            return "minecraft:" + path;
+        }
+
+        public String aim() {
+            return CROSSHAIR + FULL;
+        }
+
+        public String charge() {
+            return FULL;
+        }
+
+        public String hearts() {
+            return id("hud/hearts");
+        }
+
+        public String bar() {
+            return HOTBAR;
+        }
+
+        public String offhand() {
+            return HOTBAR;
+        }
     }
 }

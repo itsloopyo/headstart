@@ -63,7 +63,7 @@ final class Minecraft implements Host.Module {
     private final Field vector3fX, vector3fY, vector3fZ;
     private final Method livingExtract;
     private final Method handSubmit, posePush, poseMul, posePop;
-    private final int handPoseSlot;
+    private final int graphicsSlot, livingSlot, livingStateSlot, handPoseSlot;
     private final Constructor<?> newQuaternion;
     private final Method quaternionConjugate, quaternionMul, quaternionSet, quaternionSetComponents;
     private final Field quaternionX, quaternionY, quaternionZ, quaternionW;
@@ -95,8 +95,9 @@ final class Minecraft implements Host.Module {
     Minecraft(Members m, Paths paths, Map<String, String> keys) {
         ModuleKeys k = new ModuleKeys("java.minecraft", keys, m);
         Class<?> camera = m.type(k.get("camera"));
-        update = m.declared(camera, k.get("camera_update"));
-        aligned = m.method(camera, k.get("camera_aligned"));
+        Code code = new Code(m);
+        aligned = m.declaredNamed(camera, k.get("camera_aligned"));
+        update = code.caller(camera, aligned);
         setRotation = m.method(camera, k.get("camera_set_rotation"));
         setPosition = m.method(camera, k.get("camera_set_position"));
         yaw = m.method(camera, k.get("camera_yaw"));
@@ -131,26 +132,27 @@ final class Minecraft implements Host.Module {
         gameRenderer = paths.resolve(k.get("game_renderer"));
         window = paths.resolve(k.get("window"));
         deltaTracker = paths.resolve(k.get("delta_tracker"));
-        partialTick = deltaTracker == null ? null : m.method(deltaTracker.type(), k.get("partial_tick"));
-        guiWidth = window == null ? null : m.method(window.type(), k.get("gui_width"));
-        guiHeight = window == null ? null : m.method(window.type(), k.get("gui_height"));
-        project = gameRenderer == null ? null : m.method(gameRenderer.type(), k.get("project"));
-        eye = player == null ? null : m.method(player.type(), k.get("eye"));
-        viewVector = player == null ? null : m.method(player.type(), k.get("view_vector"));
-        hitLocation = hitResult == null ? null : m.method(hitResult.type(), k.get("hit_location"));
-        hitType = hitResult == null ? null : m.method(hitResult.type(), k.get("hit_type"));
-        miss = hitType == null ? null : m.constant(hitType.getReturnType(), k.get("hit_miss"));
+        partialTick = m.method(typeOf(deltaTracker), k.get("partial_tick"));
+        guiWidth = m.method(typeOf(window), k.get("gui_width"));
+        guiHeight = m.method(typeOf(window), k.get("gui_height"));
+        project = m.method(typeOf(gameRenderer), k.get("project"));
+        eye = m.method(typeOf(player), k.get("eye"));
+        viewVector = m.method(typeOf(player), k.get("view_vector"));
+        hitLocation = m.method(typeOf(hitResult), k.get("hit_location"));
+        hitType = m.method(typeOf(hitResult), k.get("hit_type"));
+        miss = m.constant(hitType == null ? null : hitType.getReturnType(), k.get("hit_miss"));
 
-        clip = level == null ? null : m.method(level.type(), k.get("clip"));
+        clip = m.method(typeOf(level), k.get("clip"));
         Class<?> context = m.type(k.get("clip_context"));
         clipContext = m.constructor(context, k.get("clip_context_args"));
-        clipBlock = clipContext == null ? null : m.constant(clipContext.getParameterTypes()[2], k.get("clip_block"));
-        clipFluid = clipContext == null ? null : m.constant(clipContext.getParameterTypes()[3], k.get("clip_fluid"));
+        clipBlock = m.constant(clipContext == null ? null : clipContext.getParameterTypes()[2], k.get("clip_block"));
+        clipFluid = m.constant(clipContext == null ? null : clipContext.getParameterTypes()[3], k.get("clip_fluid"));
 
-        Class<?> hud = m.type(k.get("hud"));
-        hudCrosshair = m.declared(hud, k.get("hud_crosshair"));
-        graphicsPose = hudCrosshair == null ? null : m.method(hudCrosshair.getParameterTypes()[0], k.get("graphics_pose"));
-        Class<?> stack = graphicsPose == null ? null : graphicsPose.getReturnType();
+        hudCrosshair = code.drawing(typeOf(paths.resolve(k.get("gui"))), k.get("crosshair_sprite"), k.get("crosshair_word"));
+        Class<?> graphics = m.type(k.get("graphics"));
+        graphicsSlot = slotOf(m, hudCrosshair, graphics);
+        Class<?> stack = m.type("org.joml.Matrix3x2fStack");
+        graphicsPose = m.bySignature(graphics, stack);
         matrixPush = m.method(stack, "pushMatrix()");
         matrixTranslate = m.method(stack, "translate(float,float)");
         matrixPop = m.method(stack, "popMatrix()");
@@ -164,12 +166,8 @@ final class Minecraft implements Host.Module {
         vector3fY = m.field(vector3f, "y");
         vector3fZ = m.field(vector3f, "z");
 
-        // 26.2 draws the hand from ItemInHandRenderer, 26.3 from FirstPersonHandsAndItemsRenderer
-        // with other parameters, and the game renderer holds whichever the build has.
-        String submitName = k.get("hand_submit");
-        Class<?> hand = gameRenderer == null ? null : m.fieldTypeDeclaring(gameRenderer.type(), submitName);
-        handSubmit = m.declaredNamed(hand, submitName);
         Class<?> poseStack = m.type(k.get("pose_stack"));
+        handSubmit = code.calledOnField(typeOf(gameRenderer), poseStack, k.get("hand_word"));
         handPoseSlot = slotOf(m, handSubmit, poseStack);
         posePush = m.method(poseStack, k.get("pose_stack_push"));
         // mulPose(Quaternionfc) in 26.2, rotate(Quaternionfc) in 26.3.
@@ -186,8 +184,10 @@ final class Minecraft implements Host.Module {
         quaternionW = m.field(quaternion, "w");
 
         Class<?> living = m.type(k.get("living_renderer"));
-        livingExtract = m.declared(living, k.get("living_extract"));
-        Class<?> state = livingExtract == null ? null : livingExtract.getParameterTypes()[1];
+        livingExtract = m.declaredNamed(living, k.get("living_extract"));
+        livingSlot = slotOf(m, livingExtract, m.type(k.get("living_entity")));
+        Class<?> state = m.type(k.get("living_state"));
+        livingStateSlot = slotOf(m, livingExtract, state);
         stateYaw = m.field(state, k.get("living_state_yaw"));
         statePitch = m.field(state, k.get("living_state_pitch"));
 
@@ -204,11 +204,16 @@ final class Minecraft implements Host.Module {
     List<Patch> patches() {
         return List.of(
                 new Patch(Patch.Kind.AFTER_CALL, CAMERA, update, aligned, 0, -1),
-                new Patch(Patch.Kind.SKIP_AT_START, CROSSHAIR, hudCrosshair, null, 1, -1),
-                new Patch(Patch.Kind.BEFORE_RETURN, CROSSHAIR_END, hudCrosshair, null, 1, -1),
-                new Patch(Patch.Kind.BEFORE_RETURN, LIVING_STATE, livingExtract, null, 1, 2),
+                new Patch(Patch.Kind.SKIP_AT_START, CROSSHAIR, hudCrosshair, null, graphicsSlot, -1),
+                new Patch(Patch.Kind.BEFORE_RETURN, CROSSHAIR_END, hudCrosshair, null, graphicsSlot, -1),
+                new Patch(Patch.Kind.BEFORE_RETURN, LIVING_STATE, livingExtract, null, livingSlot, livingStateSlot),
                 new Patch(Patch.Kind.SKIP_AT_START, HAND, handSubmit, null, handPoseSlot, -1),
                 new Patch(Patch.Kind.BEFORE_RETURN, HAND_END, handSubmit, null, handPoseSlot, -1));
+    }
+
+    /** The type the path reaches, or null when it did not resolve. */
+    private static Class<?> typeOf(Paths.Path path) {
+        return path == null ? null : path.type();
     }
 
     /** The local slot of the one `type` parameter of instance method `method`, or -1 once written down as missing. */
@@ -290,7 +295,7 @@ final class Minecraft implements Host.Module {
         handPushed = false;
         if (!applied || viewToAim == null) return false;
         // Both are vertical angles in degrees at the window's shape: the level is
-        // projected at the camera's fov, the hand at its hudFov (GameRenderer.renderLevel
+        // projected at the camera's fov, the hand at its hudFov (GameRenderer
         // hands hudFov to hudProjection.setupPerspective before renderItemInHand).
         double ratio = handFovRatio(hudFov.getFloat(lastCamera), ((Number) fov.invoke(lastCamera)).doubleValue());
         double[] hand = handTurn(quaternionX.getFloat(viewToAim), quaternionY.getFloat(viewToAim), quaternionZ.getFloat(viewToAim),

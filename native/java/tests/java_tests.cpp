@@ -143,6 +143,8 @@ void Refusals() {
     CHECK(Throws([&] { profile::Parse(head + kModule + "[[gate]]\nkind = \"class\"\npath = \"game\"\nforbid = [\"X\"]\n", "class gate"); }));
     CHECK(Throws([&] { profile::Parse(head + kModule + "[[gate]]\nkind = \"while_true\"\npath = \"game\"\n", "root alone"); }));
     CHECK(Throws([&] { profile::Parse(head + kModule + "[[gate]]\nkind = \"while_true\"\npath = \"game.a-b\"\n", "bad name"); }));
+    CHECK(Throws([&] { profile::Parse(head + kModule + "[[gate]]\nkind = \"while_true\"\npath = \"game.a | game.b-c\"\n", "bad second path"); }));
+    CHECK(profile::ParsePath("game.a | game.b()") == "game.a | game.b()");
     CHECK(Throws([&] { profile::Parse(head + kModule + "[[module]]\nname = \"java.other\"\n", "two modules"); }));
     CHECK(Throws([&] {
         profile::Parse(head + "[java]\nmain = \"a\"\nprobe = \"b\"\n[[module]]\nname = \"m\"\nl = [\"a,b\"]\n", "comma in a list");

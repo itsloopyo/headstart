@@ -43,6 +43,7 @@ public final class HostTests {
         group("paths", HostTests::paths);
         group("members", HostTests::members);
         group("contracts", HostTests::contracts);
+        group("code", HostTests::code);
         group("patches", HostTests::patches);
         group("objects", HostTests::objects);
         group("module keys", HostTests::moduleKeys);
@@ -65,10 +66,13 @@ public final class HostTests {
         check(Double.isNaN(Paths.read(p.resolve("none.flag"))), "a null root reads NaN");
         check(m.missing.isEmpty(), "nothing missing so far: " + m.missing);
         check(p.resolve("fx.nothere") == null, "a missing field resolves to nothing");
+        Paths.Path either = p.resolve("fx.gone | fx.speed");
+        check(either != null && Paths.read(either) == 2.5 && m.missing.size() == 1, "the first path that resolves is read, and no miss is left: " + m.missing);
         check(p.resolve("nobody.flag") == null, "an unknown root resolves to nothing");
         p.root("bad", "uht.java.Fixture.count()");
         check(m.missing.size() == 3, "each miss is written down: " + m.missing);
         check(m.missing.get(0).contains("nothere") && m.missing.get(2).contains("not static"), "misses name what is missing");
+        check(p.resolve("fx.gone | fx.lost") == null && m.missing.size() == 5, "with none resolving, each is written down: " + m.missing);
     }
 
     private static void members() {
@@ -76,7 +80,7 @@ public final class HostTests {
         Method clip = m.method(Fixture.Level.class, "clip(java.lang.String)");
         check(clip != null, "a default method is found through the class's interfaces");
         check(m.method(Fixture.class, "align(float)") != null, "a private method is found");
-        check(m.declared(Fixture.Level.class, "clip(java.lang.String)") == null, "declared refuses an inherited method");
+        check(m.declaredNamed(Fixture.Level.class, "clip") == null, "declaredNamed refuses an inherited method");
         check(m.method(Fixture.class, "align") == null, "a spec without parentheses is refused");
         check(m.type("no.such.Type") == null, "an absent class resolves to nothing");
         check(m.missing.size() == 3, "three misses written down: " + m.missing);
@@ -89,15 +93,12 @@ public final class HostTests {
 
     private static void contracts() {
         Members m = new Members(HostTests.class.getClassLoader());
-        check(m.fieldTypeDeclaring(Fixture.Renderer.class, "submit") == Fixture.Hands.class,
-                "the field type declaring the method is found among the holder's fields");
         Method submit = m.declaredNamed(Fixture.Hands.class, "submit");
         check(submit != null && submit.getParameterCount() == 3, "the one method by that name is found");
         Method turn = m.bySignature(Fixture.Stack.class, void.class, String.class);
         check(turn != null && turn.getName().equals("turn"), "a method is found by its return and parameters");
         check(Minecraft.slotOf(m, submit, Fixture.Stack.class) == 3, "a double before the stack takes two slots");
         check(m.missing.isEmpty(), "nothing missing so far: " + m.missing);
-        check(m.fieldTypeDeclaring(Fixture.TwoRenderers.class, "submit") == null, "two field types declaring it is refused");
         check(m.declaredNamed(Fixture.TwoHands.class, "submit") == null, "two methods by the name are refused");
         check(m.bySignature(Fixture.Stack.class, void.class, Long.class) == null, "no method with the signature is refused");
         check(m.declaredNamed(Fixture.Hands.class, "absent") == null, "no method by the name is refused");
@@ -107,7 +108,34 @@ public final class HostTests {
         check(m.bySignature(Fixture.TwoTurns.class, void.class, String.class) == null, "two methods with the signature are refused");
         check(Minecraft.slotOf(m, m.declaredNamed(Fixture.StaticHands.class, "submit"), Fixture.Stack.class) == -1,
                 "a static method is refused");
-        check(m.missing.size() == 8, "each refusal is written down: " + m.missing);
+        check(m.missing.size() == 7, "each refusal is written down: " + m.missing);
+    }
+
+    private static void code() {
+        Members m = new Members(HostTests.class.getClassLoader());
+        Code code = new Code(m);
+        Method align = m.declaredNamed(Fixture.class, "align");
+        Method update = code.caller(Fixture.class, align);
+        check(update != null && update.getName().equals("update"), "the one method calling another is found");
+        Method submit = code.calledOnField(Fixture.Renderer.class, Fixture.Stack.class, "submit");
+        check(submit != null && submit.getDeclaringClass() == Fixture.Hands.class && submit.getName().equals("submit"),
+                "the one method taking the type that the class calls on a field is found: " + submit);
+        Method crosshair = code.drawing(Fixture.Gui.class, "hud/crosshair", "aim");
+        check(crosshair != null && crosshair.getDeclaringClass() == Fixture.Hud.class && crosshair.getName().equals("aim"),
+                "the sprite's method is found on a field's type, through the static that keeps its id: " + crosshair);
+        check(code.drawing(Fixture.Hud.class, "hud/crosshair", "aim") != null, "and on the class itself");
+        Method inline = code.drawing(Fixture.Hud.class, "hud/hearts", "heart");
+        check(inline != null && inline.getName().equals("hearts"), "as is a method that loads the id itself");
+        check(m.missing.isEmpty(), "nothing missing so far: " + m.missing);
+        check(code.drawing(Fixture.Hud.class, "hud/hotbar", "") == null, "two methods drawing one sprite are refused");
+        check(code.drawing(Fixture.Hud.class, "hud/nothing", "") == null, "a sprite nothing draws is refused");
+        check(code.calledOnField(Fixture.TwoRenderers.class, Fixture.Stack.class, "submit") == null, "two such calls are refused");
+        check(code.caller(Fixture.class, m.method(Fixture.class, "count()")) == null, "a method nothing calls is refused");
+        check(code.drawing(Fixture.Hud.class, "hud/crosshair", "extract") == null, "a method drawing the sprite under another name is refused");
+        check(code.calledOnField(Fixture.Renderer.class, Fixture.Stack.class, "hand") == null, "as is a call under another name");
+        check(code.caller(Fixture.StaticCaller.class, m.method(Fixture.StaticHands.class, "submit(uht.java.Fixture$Stack)")) == null,
+                "a static caller is refused");
+        check(m.missing.size() == 7, "each refusal is written down: " + m.missing);
     }
 
     private static void objects() {
@@ -221,9 +249,9 @@ public final class HostTests {
 
     private static void patches() throws Exception {
         Members m = new Members(HostTests.class.getClassLoader());
-        Method update = m.declared(Fixture.class, "update(int)");
+        Method update = m.method(Fixture.class, "update(int)");
         Method align = m.method(Fixture.class, "align(float)");
-        Method draw = m.declared(Fixture.class, "draw(java.lang.Object)");
+        Method draw = m.method(Fixture.class, "draw(java.lang.Object)");
         byte[] original;
         try (InputStream in = HostTests.class.getResourceAsStream("Fixture.class")) {
             original = in.readAllBytes();
@@ -281,7 +309,7 @@ public final class HostTests {
 
         boolean threw = false;
         try {
-            Method count = m.declared(Fixture.class, "count()");
+            Method count = m.method(Fixture.class, "count()");
             Patch.apply(original, List.of(new Patch(Patch.Kind.AFTER_CALL, 1, count, align, 0, -1)), HostTests.class.getClassLoader(), Bridge.class.getName());
         } catch (IllegalStateException e) {
             threw = e.getMessage().contains("found nowhere");

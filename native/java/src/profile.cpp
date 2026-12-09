@@ -108,6 +108,11 @@ void ReadModule(Reader& r, Profile& p) {
 }  // namespace
 
 std::string ParsePath(const std::string& text) {
+    if (const std::size_t bar = text.find(" | "); bar != std::string::npos) {
+        ParsePath(text.substr(0, bar));
+        ParsePath(text.substr(bar + 3));
+        return text;
+    }
     std::size_t start = 0;
     int parts = 0;
     for (;;) {

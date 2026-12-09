@@ -2,7 +2,8 @@ schema = 1
 
 # Minecraft: Java Edition from 26.1, which ships with Mojang's own names. The
 # behaviour follows minecraft-java-edition-headtracking (versions/mc26_2 and
-# versions/shared); every name below was read off the 26.2 and 26.3 client jars.
+# versions/shared); every name below was resolved against the 26.1, 26.1.1, 26.1.2,
+# 26.2, 26.3 and 26.4 client jars.
 
 [game]
 name = "Minecraft: Java Edition"
@@ -34,10 +35,11 @@ kind = "while_true"
 path = "minecraft.isPaused()"
 reason = "the game is paused"
 
-# Inventory, chat, death screen, pause menu: any screen over the world.
+# Inventory, chat, death screen, pause menu: any screen over the world. 26.1 keeps
+# it on Minecraft, 26.2 on its Gui (javap of both).
 [[gate]]
 kind = "while_true"
-path = "minecraft.gui.screen()"
+path = "minecraft.gui.screen() | minecraft.screen"
 reason = "a screen is open"
 
 # The game lets the mouse go when its window loses focus, as well as under a
@@ -70,10 +72,10 @@ multiplier = 1.0
 [[module]]
 name = "java.minecraft"
 camera = "net.minecraft.client.Camera"
-camera_update = "update(net.minecraft.client.DeltaTracker)"
-# update() aligns the camera with the player, then builds the cull frustum from
-# it: the pose goes in between, so the world is culled against the tracked view.
-camera_aligned = "alignWithEntity(float)"
+# The one Camera method that calls this, update(), aligns the camera with the
+# player, then builds the cull frustum from it: the pose goes in between, so the
+# world is culled against the tracked view.
+camera_aligned = "alignWithEntity"
 camera_set_rotation = "setRotation(float,float)"
 camera_set_position = "setPosition(double,double,double)"
 camera_yaw = "yRot()"
@@ -82,8 +84,8 @@ camera_position = "position()"
 camera_fov = "getFov()"
 # The angle the first-person hand is drawn at: Camera.update sets it from
 # calculateHudFov (70 degrees, changed only by death and fluids) and
-# GameRenderer.renderLevel hands it to the hand's projection
-# (hudProjection.setupPerspective), read with javap in the 26.2 and 26.3 clients.
+# GameRenderer hands it to the hand's projection (hudProjection.setupPerspective,
+# in renderLevel to 26.2 and render3dHud from 26.3), read with javap.
 camera_hud_fov = "hudFov"
 camera_detached = "isDetached()"
 camera_rotation = "rotation"
@@ -113,21 +115,27 @@ clip_context = "net.minecraft.world.level.ClipContext"
 clip_context_args = ["net.minecraft.world.phys.Vec3", "net.minecraft.world.phys.Vec3", "net.minecraft.world.level.ClipContext$Block", "net.minecraft.world.level.ClipContext$Fluid", "net.minecraft.world.entity.Entity"]
 clip_block = "VISUAL"
 clip_fluid = "NONE"
-hud = "net.minecraft.client.gui.Hud"
-hud_crosshair = "extractCrosshair(net.minecraft.client.gui.GuiGraphicsExtractor,net.minecraft.client.DeltaTracker)"
-graphics_pose = "pose()"
+# The crosshair is drawn by the one method, on Gui (26.1) or its Hud (26.2 on),
+# that uses this sprite. Resource packs replace the sprite by this id. 26.4 took
+# a parameter off the method.
+gui = "minecraft.gui"
+crosshair_sprite = "hud/crosshair"
+crosshair_word = "Crosshair"
+graphics = "net.minecraft.client.gui.GuiGraphicsExtractor"
 # The first-person hand and item are submitted in view space; the host turns
 # that pose back by the head's rotation so they stay on the aim. The method is
-# found by name on whichever of the game renderer's fields declares it
-# (ItemInHandRenderer in 26.2, FirstPersonHandsAndItemsRenderer in 26.3, which
-# also takes other parameters), and the PoseStack rotation by its signature
-# (mulPose in 26.2, rotate in 26.3); both read off the client jars with javap.
-hand_submit = "submitHandsWithItems"
+# the only one taking a PoseStack that GameRenderer calls on one of its fields
+# (ItemInHandRenderer.renderHandsWithItems in 26.1, submitHandsWithItems in 26.2,
+# on FirstPersonHandsAndItemsRenderer from 26.3), and the PoseStack rotation is
+# found by its signature (mulPose in 26.2, rotate in 26.3); all read with javap.
+hand_word = "Hand"
 pose_stack = "com.mojang.blaze3d.vertex.PoseStack"
 pose_stack_push = "pushPose()"
 pose_stack_pop = "popPose()"
 living_renderer = "net.minecraft.client.renderer.entity.LivingEntityRenderer"
-living_extract = "extractRenderState(net.minecraft.world.entity.LivingEntity,net.minecraft.client.renderer.entity.state.LivingEntityRenderState,float)"
+living_extract = "extractRenderState"
+living_entity = "net.minecraft.world.entity.LivingEntity"
+living_state = "net.minecraft.client.renderer.entity.state.LivingEntityRenderState"
 living_state_yaw = "yRot"
 living_state_pitch = "xRot"
 
