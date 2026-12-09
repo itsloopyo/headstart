@@ -107,6 +107,7 @@ function Main({
   // The PunkBuster warning, for the game whose page or tray line asked to turn it on.
   const [warning, setWarning] = useState<WarnFor | null>(null);
   const [trayError, setTrayError] = useState<Told | null>(null);
+  const [settingsError, setSettingsError] = useState<Failure | null>(null);
   // Why the tray's Attach menu could not turn a game on, shown until the player picks a game.
   const [trayFailed, setTrayFailed] = useState<{ pid: number; name: string; error: Told } | null>(null);
   // Behind a dialog the page takes no clicks or focus.
@@ -170,6 +171,25 @@ function Main({
       );
     };
   }, [setPage]);
+  useEffect(() => {
+    let live = true;
+    // "Don't tell me again" in the window in front of a game changed a setting.
+    const unlisten = ipc.onSettingsChanged(() => {
+      if (!live) return;
+      loadSettings().then(
+        () => live && setSettingsError(null),
+        (e) => live && setSettingsError({ lead: "app.error.settings", why: problemOf(e) }),
+      );
+    });
+    unlisten.catch((e) => live && setSettingsError({ lead: "app.error.settings_changes", why: problemOf(e) }));
+    return () => {
+      live = false;
+      unlisten.then(
+        (f) => f(),
+        () => undefined,
+      );
+    };
+  }, []);
   useEffect(() => {
     if (page !== "tracker") setTrayTracker(null);
   }, [page]);
@@ -256,11 +276,12 @@ function Main({
             onSupport={openSupport}
             port={tracker?.port ?? null}
             errors={
-              error || windowState.error || trayError || oldMods.error ? (
+              error || windowState.error || trayError || settingsError || oldMods.error ? (
                 <>
                   {error && <RailError lead="app.error.games" why={error} />}
                   {windowState.error && <RailError lead="app.error.window" why={windowState.error} />}
                   {trayError && <RailError lead="app.error.tray" why={trayError} />}
+                  {settingsError && <RailError {...settingsError} />}
                   {oldMods.error && <RailError lead="app.error.oldmods" why={oldMods.error} />}
                 </>
               ) : null

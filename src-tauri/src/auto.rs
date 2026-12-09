@@ -16,7 +16,8 @@ use headstart_core::process;
 use headstart_core::profiled::{manual_by_profile, parked, refused_by_profile, ProcessFacts, Profiled};
 use tauri::{AppHandle, Manager};
 
-use crate::games::backends;
+use crate::alert::{self, Said};
+use crate::games::{backend_of, backends};
 use crate::packages::Packages;
 use crate::relays::{load_backend, Load};
 use crate::{oldmods, settings, App, PRERELEASE_SHOWN};
@@ -31,6 +32,28 @@ pub enum Decision {
     Ignore,
     /// A supported game Auto inject will not touch, and why.
     Refuse(Msg),
+    /// A supported game Auto inject will not touch, and why, which the player can do something
+    /// about: Headstart says so in front of the game (`alert`).
+    Tell(Msg, Fixable),
+}
+
+/// What the player can do about a game Auto inject left alone.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Fixable {
+    pub game: String,
+    /// The profile's file, which tells the game from any other.
+    pub profile: PathBuf,
+    /// The game's key, `<backend>/<game>`, under which the player can turn the message off.
+    pub key: String,
+    pub fix: Fix,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fix {
+    /// Turn it on by hand, after the warning about this anti-cheat (PunkBuster).
+    ByHand { anticheat: &'static str },
+    /// Close it and start it with Headstart's Play, which starts it without its anti-cheat.
+    Play,
 }
 
 /// `started` is what `App::started_without_anticheat` says of the process: a game whose
@@ -59,6 +82,10 @@ pub fn decide(
         return Decision::Refuse(why);
     }
     let starts_without = matches!(profile, Profiled::Named { starts_without_anticheat: true, .. });
+    let fixable = |fix: Fix| {
+        let Profiled::Named { game, path, .. } = &profile else { unreachable!("only a game a profile names has an anti-cheat to fix") };
+        Fixable { game: game.clone(), profile: path.clone(), key: format!("{}/{game}", backend_of(backends, &dll).name), fix }
+    };
     let shows_anticheat = engine::anticheat(probe).is_some()
         || probe.anticheat_read_error.is_some()
         || matches!(profile, Profiled::Named { refused_anticheat: Some(_), .. });
@@ -66,7 +93,7 @@ pub fn decide(
         match started {
             Some(Ok(())) => {}
             Some(Err(why)) => return Decision::Refuse(msg!("auto.leaves_alone", why = why)),
-            None => return Decision::Refuse(msg!("auto.only_play")),
+            None => return Decision::Tell(msg!("auto.only_play"), fixable(Fix::Play)),
         }
     }
     if let Some(e) = probe.module_read_error.as_ref().or(probe.anticheat_read_error.as_ref()) {
@@ -88,7 +115,7 @@ pub fn decide(
     }
     match profile {
         // PunkBuster: only by hand, after the player accepts the warning (enable.rs enable_game).
-        Profiled::Named { refused_anticheat: None, manual_anticheat: Some(ac), .. } => Decision::Refuse(manual_by_profile(ac)),
+        Profiled::Named { refused_anticheat: None, manual_anticheat: Some(ac), .. } => Decision::Tell(manual_by_profile(ac), fixable(Fix::ByHand { anticheat: ac })),
         Profiled::Named { refused_anticheat: Some(_), manual_anticheat: None, starts_without_anticheat: true, .. } => Decision::Enable(dll),
         Profiled::Named { refused_anticheat: Some(ac), .. } => Decision::Refuse(refused_by_profile(ac)),
         Profiled::Named { .. } => Decision::Enable(dll),
@@ -134,6 +161,7 @@ fn has_closed(modules: Result<Vec<String>, headstart_core::Error>, backends: &Ba
 
 pub fn step(app: &AppHandle, own: u32) {
     forget_closed_games(app);
+    alert::forget_closed(app);
     let state = app.state::<App>();
     // An expired lease, or Headstart's window losing the focus, closes the port with no command.
     let leased = state.tracker_lease.lock().is_some();
@@ -174,6 +202,10 @@ pub fn step(app: &AppHandle, own: u32) {
         }
         Decision::AlreadyLoaded => None,
         Decision::Refuse(why) => Some(why),
+        Decision::Tell(why, fixable) => {
+            tell(app, pid, fixable);
+            Some(why)
+        }
         Decision::Enable(dll) => match process::exe_path(pid).map(|exe| oldmods::refusal(&exe)) {
             Err(e) => Some(could_not(e.into())),
             Ok(Some(why)) => Some(msg!("auto.leaves_alone", why = why)),
@@ -187,6 +219,28 @@ pub fn step(app: &AppHandle, own: u32) {
         },
     };
     state.auto_done.lock().insert(pid, note);
+}
+
+/// Says in front of the game in `pid` why Auto inject left it alone and what the player can do,
+/// unless the player turned that off for the game, or started it with Play and so answered in
+/// Headstart already. Once per process, as Auto inject looks at each once.
+fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix }: Fixable) {
+    let state = app.state::<App>();
+    if state.plays.lock().started(&profile, Instant::now()) {
+        return;
+    }
+    match state.settings_with(|f| f.quiet_game(&key)) {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(e) => crate::applog::line(&format!("auto: settings.toml could not be read, so the window in front of {game} shows whether or not it was turned off: {e}")),
+    }
+    let said = match fix {
+        Fix::ByHand { anticheat } => Said::Manual { pid, anticheat: anticheat.to_string() },
+        Fix::Play => Said::OnlyPlay,
+    };
+    if let Err(e) = alert::tell(app, &game, said, pid, key) {
+        crate::applog::line(&format!("auto: could not say in front of {game} (process {pid}) why Auto inject left it alone: {e}"));
+    }
 }
 
 fn could_not(why: Msg) -> Msg {
@@ -274,7 +328,8 @@ mod tests {
         let (b, p) = eac_game();
         let dll = Decision::Enable(PathBuf::from(r"C:\b\unreal\UniversalHeadTracking.Unreal.dll"));
         assert_eq!(super::decide(&b, None, &p, &NoProcess, Some(Ok(())), false), dll);
-        assert!(matches!(super::decide(&b, None, &p, &NoProcess, None, false), Decision::Refuse(r) if r.to_string().contains("only when Headstart's Play started it")));
+        let play = Fixable { game: "Deep Rock Galactic".into(), profile: PathBuf::new(), key: "unreal/Deep Rock Galactic".into(), fix: Fix::Play };
+        assert_eq!(super::decide(&b, None, &p, &NoProcess, None, false), Decision::Tell(msg!("auto.only_play"), play));
         let why = msg!("guard.parent_gone");
         assert_eq!(super::decide(&b, None, &p, &NoProcess, Some(Err(why.clone())), false), Decision::Refuse(msg!("auto.leaves_alone", why = why)));
         let mut unread = p.clone();
@@ -294,10 +349,11 @@ mod tests {
     fn leaves_a_game_with_punkbuster_to_the_player_whoever_started_it() {
         let mut b = backends();
         b.list[0].profiles[0].manual_anticheat = Some("PunkBuster");
-        let why = Decision::Refuse(msg!("auto.manual", anticheat = "PunkBuster"));
+        let fix = || Fixable { game: "Deep Rock Galactic".into(), profile: PathBuf::new(), key: "unreal/Deep Rock Galactic".into(), fix: Fix::ByHand { anticheat: "PunkBuster" } };
+        let why = Decision::Tell(msg!("auto.manual", anticheat = "PunkBuster"), fix());
         assert_eq!(decide(&b, &ue_game()), why);
         // Play does not start it any differently, and its say counts for nothing here.
-        assert_eq!(super::decide(&b, None, &ue_game(), &NoProcess, Some(Ok(())), false), why);
+        assert_eq!(super::decide(&b, None, &ue_game(), &NoProcess, Some(Ok(())), false), Decision::Tell(msg!("auto.manual", anticheat = "PunkBuster"), fix()));
         let mut loaded = ue_game();
         loaded.module_names.push("UniversalHeadTracking.Unreal.dll".into());
         assert_eq!(decide(&b, &loaded), Decision::AlreadyLoaded, "turned on by hand, so Auto inject has nothing to say");

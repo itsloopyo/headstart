@@ -3,7 +3,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gamepad2, Radar, Sparkles } from "lucide-react";
-import { num, problemOf, Said, t, type Told } from "@/lib/i18n";
+import { num, problemOf, Said, t, type Msg, type Told } from "@/lib/i18n";
 import { ipc, type BoxArtDownloaded, type CatalogBackend, type GameRow, type PackagesView, type PackageView } from "@/lib/ipc";
 import { smallButton } from "@/components/buttons";
 import { BoxArtDialog } from "@/components/BoxArtDialog";
@@ -13,7 +13,7 @@ import { PackageDialog } from "@/components/PackageDialog";
 import { GetGameDialog } from "@/components/GetGameDialog";
 import { GameTile } from "@/components/GameTile";
 import { Finder, useFinder } from "@/components/Finder";
-import { PlayWarning } from "@/components/AnticheatWarning";
+import { PlayOnlineWarning, PlayWarning } from "@/components/AnticheatWarning";
 import { Switch } from "@/components/OptionControls";
 import { changeSetting } from "@/lib/settings";
 import { useInstalled } from "@/lib/useInstalled";
@@ -244,8 +244,11 @@ export const Games = memo(function Games({
   const [startError, setStartError] = useState<Trouble | null>(null);
   const { starting, failed: playFailed, error: playsError, read: readPlays } = usePlays();
   const onTheirWay = useMemo(() => new Set([...starting, ...pressed]), [starting, pressed]);
-  // The game whose PunkBuster warning shows before Play starts it.
-  const [warnPlay, setWarnPlay] = useState<CatalogRow | null>(null);
+  // The game whose warning shows before Play starts it: PunkBuster's first where it has it, then
+  // the one about playing it online (`online`, its paragraphs) where it has that.
+  // The games Play is reading the warnings of, so a second press meanwhile starts nothing.
+  const asking = useRef(new Set<string>());
+  const [warnPlay, setWarnPlay] = useState<{ row: CatalogRow; online: Msg[] | null; step: "punkbuster" | "online" } | null>(null);
   // The game whose settings are open from its tile.
   const [configuring, setConfiguring] = useState<CatalogRow | null>(null);
   // The game whose stores are open from its tile.
@@ -265,8 +268,9 @@ export const Games = memo(function Games({
   const groups = gameSections(matching, { oneList, favourites: pinned, isInstalled: installed ? isInstalled : null });
   const gameOn = games.some((g) => g.backend_loaded);
 
-  /** `tracking`: turn head tracking on once it comes up; for a game with PunkBuster, the player accepted its warning. */
-  const start = (r: CatalogRow, tracking: boolean) => {
+  /** `tracking`: turn head tracking on once it comes up; for a game with PunkBuster, the player
+   * accepted its warning. `acceptedOnline`: the player accepted the warning about playing it online. */
+  const start = (r: CatalogRow, tracking: boolean, acceptedOnline = false) => {
     const { key, name } = r;
     setStartError(null);
     const unpress = () =>
@@ -276,7 +280,7 @@ export const Games = memo(function Games({
         return next;
       });
     setPressed((s) => new Set(s).add(key));
-    const started = ipc.startGame(key, tracking, tracking && r.manualAnticheat !== null);
+    const started = ipc.startGame(key, tracking, tracking && r.manualAnticheat !== null, acceptedOnline);
     // Play with head tracking downloads the game's package first when it is not here or a newer one is out.
     if (tracking && r.package) onPackageAsked(started);
     started.then(
@@ -287,8 +291,25 @@ export const Games = memo(function Games({
       },
     );
   };
-  // Play turns head tracking on, except in a game Headstart never loads into; a game with PunkBuster asks first, every time.
-  const play = (r: CatalogRow) => (r.neverLoads ? start(r, false) : r.manualAnticheat ? setWarnPlay(r) : start(r, true));
+  // Play turns head tracking on, except in a game Headstart never loads into. A game with
+  // PunkBuster, or one that may ban players online, asks first, every time, before the game starts
+  // rather than in front of it.
+  const play = (r: CatalogRow) => {
+    if (r.neverLoads) return start(r, false);
+    if (asking.current.has(r.key)) return;
+    asking.current.add(r.key);
+    setStartError(null);
+    ipc.playOnlineWarning(r.key)
+      .then(
+        (online) => {
+          if (r.manualAnticheat) setWarnPlay({ row: r, online, step: "punkbuster" });
+          else if (online) setWarnPlay({ row: r, online, step: "online" });
+          else start(r, true);
+        },
+        (e) => setStartError({ lead: "games.error.start", args: { game: r.name }, why: problemOf(e) }),
+      )
+      .finally(() => asking.current.delete(r.key));
+  };
   const dismiss = (key: string) => {
     setDismissError(null);
     ipc.playDismiss(key).then(readPlays, (e) => setDismissError({ lead: "games.error.dismiss", why: problemOf(e) }));
@@ -396,14 +417,26 @@ export const Games = memo(function Games({
         </div>
       ))}
 
-      {warnPlay?.manualAnticheat && (
+      {warnPlay?.step === "punkbuster" && warnPlay.row.manualAnticheat && (
         <PlayWarning
-          name={warnPlay.name}
-          anticheat={warnPlay.manualAnticheat}
+          name={warnPlay.row.name}
+          anticheat={warnPlay.row.manualAnticheat}
+          onClose={() => setWarnPlay(null)}
+          onStart={(tracking) => {
+            if (tracking && warnPlay.online) return setWarnPlay({ ...warnPlay, step: "online" });
+            setWarnPlay(null);
+            start(warnPlay.row, tracking);
+          }}
+        />
+      )}
+      {warnPlay?.step === "online" && warnPlay.online && (
+        <PlayOnlineWarning
+          name={warnPlay.row.name}
+          paragraphs={warnPlay.online}
           onClose={() => setWarnPlay(null)}
           onStart={(tracking) => {
             setWarnPlay(null);
-            start(warnPlay, tracking);
+            start(warnPlay.row, tracking, tracking);
           }}
         />
       )}

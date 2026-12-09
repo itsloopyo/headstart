@@ -227,7 +227,8 @@ fn turn_on_restarted(app: &AppHandle, pid: u32, exe: &Path) {
         Err(e) => Some(not_on_after(e)),
         Ok(auto::Decision::Ignore) => return,
         Ok(auto::Decision::AlreadyLoaded) => None,
-        Ok(auto::Decision::Refuse(why)) => Some(why),
+        // The player is at Headstart's old mod dialog, not in the game: the game's row says why.
+        Ok(auto::Decision::Refuse(why) | auto::Decision::Tell(why, _)) => Some(why),
         // What the removal left behind (a shim it could not put the original back for) still
         // keeps Headstart out.
         Ok(auto::Decision::Enable(dll)) => match refusal(exe) {

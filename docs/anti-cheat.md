@@ -25,7 +25,9 @@ Some games have their own supported way to start without anti-cheat. A profile c
 goes around, the evidence that it works, and what happens to online play.
 
 You have to start these games with Play in Headstart. If you start one from Steam, its launcher or
-anywhere else, Auto inject, "Turn on" and `headstart-cli inject` all refuse it.
+anywhere else, Auto inject, "Turn on" and `headstart-cli inject` all refuse it. With Auto inject on,
+Headstart says so in a window in front of the game: head tracking is off for this run, and starting
+the game with Play in Headstart starts it with head tracking on.
 
 Headstart and the backend both check these things before loading, and every two seconds after:
 
@@ -42,7 +44,9 @@ they pass its own view through untouched.
 ## PunkBuster
 
 A profile with `[game] anticheat = ["punkbuster"]` (F.E.A.R.) is never turned on by Auto inject. Its
-tile and page say "PunkBuster: turn on by hand".
+tile and page say "PunkBuster: turn on by hand". With Auto inject on, starting the game outside
+Headstart brings up a window in front of it that says Headstart left the game alone, with the
+warning below and a button to turn head tracking on.
 
 When you turn it on from its page or the tray, or start it with Play, you get a warning to accept:
 
@@ -53,19 +57,32 @@ When you turn it on from its page or the tray, or start it with Play, you get a 
 Cancel leaves the game alone. If you were starting it with Play, it starts without head tracking.
 `headstart-cli inject` needs `--accept-warning`.
 
+### The window in front of the game
+
+The window Auto inject brings up for these games shows once each time you run the game, and only for
+the game in front. If Windows won't let it come to the front, Headstart minimises the game until you
+answer, and the window says so. Tick "Don't tell me again" to stop it for that game. The game's page
+still says why Auto inject left it alone, and Settings lists the games you stopped it for, each with
+a button to bring the window back.
+
 ## Games that might ban you online
 
 Some games might ban players for using outside tools online. A profile says so with
 `[game] online_warning`, along with the evidence: an anti-cheat, a ban policy, or a check found in
 the game. `[game] online_advice` can add a line of its own, like a mode to stay out of.
 
-However you turn head tracking on, the warning comes up in front of the game first. **OK** turns head
-tracking on. **Cancel** leaves the game alone until you restart it.
+Press Play in Headstart and the warning comes up in Headstart before the game starts. **Start with
+head tracking** starts it and turns head tracking on, with no question in front of the game.
+**Start without head tracking** starts it, and nothing loads into that run, Auto inject included.
+
+Start the game any other way and the warning comes up in front of the game before head tracking turns
+on. **OK** turns head tracking on. **Cancel** leaves the game alone until you restart it.
 
 - You see it once each time you run the game. If you restart Headstart while the game is open, it
-  asks again before it loads.
+  asks again before it loads, in front of the game.
 - Your other games keep their head tracking while the warning is up.
-- If Windows won't let the warning come to the front, Headstart minimises the game until you answer.
+- If Windows won't let the warning come to the front, Headstart minimises the game until you answer,
+  and the warning says so.
 - `headstart-cli inject` and `play` need `--accept-online-warning`.
 
 The warning never replaces the anti-cheat checks above. A game they refuse stays refused, and you

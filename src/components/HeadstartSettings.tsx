@@ -54,6 +54,7 @@ export function HeadstartGroup({ catalog }: { catalog: CatalogBackend[] | null }
         </Problem>
       )}
       <CloseToTrayRow />
+      <QuietGamesRow />
       <UpdateRow />
       <BoxArtRow catalog={catalog} />
       <AskCameraRow />
@@ -112,6 +113,49 @@ function PackagesRow() {
       {problem && (
         <Problem>
           <Failed {...problem} />
+        </Problem>
+      )}
+    </div>
+  );
+}
+
+/** The games whose message in front of the game, when Auto inject leaves them alone, the player
+ * turned off, each with a button that turns it back on. Shown only while there are some. */
+function QuietGamesRow() {
+  const settings = useSettings().state;
+  const [problem, setProblem] = useState<Told | null>(null);
+  if (settings?.state !== "ready" || settings.view.quiet_games.length === 0) return null;
+  const again = async (game: string) => {
+    setProblem(null);
+    try {
+      await changeSetting({ kind: "reset", key: { key: "quiet_game", game } });
+    } catch (e) {
+      setProblem(problemOf(e));
+    }
+  };
+  return (
+    <div className="space-y-2 rounded-xl border border-line/80 bg-panel/60 px-4 py-3">
+      <div id="quiet-label" className="text-sm font-medium text-ink">
+        {t("settings.quiet.label")}
+      </div>
+      <p className="text-xs text-muted">{t("settings.quiet.help")}</p>
+      <ul aria-labelledby="quiet-label" className="space-y-1">
+        {settings.view.quiet_games.map((key) => {
+          // A game key is "<backend>/<game name>".
+          const name = key.slice(key.indexOf("/") + 1);
+          return (
+            <li key={key} className="flex items-center justify-between gap-3 text-sm text-ink">
+              <span className="min-w-0 truncate">{name}</span>
+              <button type="button" className={smallButton} aria-label={t("settings.quiet.again_for", { game: name })} onClick={() => void again(key)}>
+                {t("settings.quiet.again")}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {problem && (
+        <Problem>
+          <Failed lead="control.not_saved.setting" why={problem} />
         </Problem>
       )}
     </div>

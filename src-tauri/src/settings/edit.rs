@@ -34,6 +34,9 @@ pub enum Setting {
     NewestFirst(bool),
     /// Lists this game before the others on the Games page, by the catalog's game key.
     FavouriteGame(String),
+    /// Turns off the message Auto inject shows in front of this game when it leaves it alone, by
+    /// game key.
+    QuietGame(String),
     CloseToTray(bool),
     UpdateAutomatically(bool),
     /// Set by Headstart once it has said it is still in the tray.
@@ -87,6 +90,8 @@ pub enum Key {
     NewestFirst,
     /// Lists this game among the others again.
     FavouriteGame { game: String },
+    /// Shows the message in front of this game again when Auto inject leaves it alone.
+    QuietGame { game: String },
     CloseToTray,
     UpdateAutomatically,
     TrackerPort,
@@ -183,6 +188,9 @@ impl File {
             Setting::FavouriteGame(game) => {
                 self.favourite_games = Some(self.favourite_games.clone().unwrap_or_default().with(GameKey::new(game)?)?);
             }
+            Setting::QuietGame(game) => {
+                self.quiet_games = Some(self.quiet_games.clone().unwrap_or_default().with(GameKey::new(game)?)?);
+            }
             Setting::CloseToTray(on) => self.close_to_tray = Some(*on),
             Setting::UpdateAutomatically(on) => self.update_automatically = Some(*on),
             Setting::ToldAboutTray(told) => self.told_about_tray = Some(*told),
@@ -241,6 +249,10 @@ impl File {
             Key::FavouriteGame { game } => {
                 let key = GameKey::new(game)?;
                 self.favourite_games = self.favourite_games.as_ref().map(|g| g.without(&key));
+            }
+            Key::QuietGame { game } => {
+                let key = GameKey::new(game)?;
+                self.quiet_games = self.quiet_games.as_ref().map(|g| g.without(&key));
             }
             Key::CloseToTray => self.close_to_tray = None,
             Key::UpdateAutomatically => self.update_automatically = None,

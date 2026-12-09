@@ -4,7 +4,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { problemOf, toldText, type Told } from "./i18n";
+import { problemOf, toldText, type Msg, type Told } from "./i18n";
 
 /** What finds a game's box art: its Steam app id, else its Microsoft Store package name, else
  * `gamesdb:<id>`, its id in GOG's games database. */
@@ -302,6 +302,9 @@ export interface SettingsView {
   newest_first: boolean;
   /** The games the Games page lists before the others, by "<backend>/<game name>". */
   favourite_games: string[];
+  /** The games whose message in front of the game, when Auto inject leaves them alone, the
+   * player turned off, by "<backend>/<game name>". */
+  quiet_games: string[];
   /** The window's close button keeps Headstart running in the tray rather than quitting it. */
   close_to_tray: boolean;
   /** Headstart downloads its own newer version and installs it at its next start. */
@@ -342,6 +345,7 @@ export type Setting =
   | { key: "one_game_list"; value: boolean }
   | { key: "newest_first"; value: boolean }
   | { key: "favourite_game"; value: string }
+  | { key: "quiet_game"; value: string }
   | { key: "close_to_tray"; value: boolean }
   | { key: "update_automatically"; value: boolean }
   | { key: "tracker_port"; value: number }
@@ -377,6 +381,7 @@ export type SettingKey =
   | { key: "one_game_list" }
   | { key: "newest_first" }
   | { key: "favourite_game"; game: string }
+  | { key: "quiet_game"; game: string }
   | { key: "close_to_tray" }
   | { key: "update_automatically" }
   | { key: "tracker_port" }
@@ -494,6 +499,30 @@ export interface PlayView {
   failed: PlayFailed[];
 }
 
+/** What Headstart's window in front of a game says (src-tauri/src/alert.rs). */
+export type AlertSaid =
+  /** The warning before a load into a game that may ban players online, a paragraph each. */
+  | { kind: "online"; paragraphs: Msg[] }
+  /** Auto inject left a game with `anticheat` (PunkBuster) alone; Turn on loads into `pid`. */
+  | { kind: "manual"; pid: number; anticheat: string }
+  /** Auto inject left alone a game it turns on only when Headstart's Play started it. */
+  | { kind: "only_play" };
+
+export interface AlertShown {
+  id: number;
+  game: string;
+  said: AlertSaid;
+  /** The player may turn this message off for the game. */
+  quiet: boolean;
+  /** Windows kept the game in front, so Headstart minimised it until the player answers. */
+  minimised: boolean;
+}
+
+export interface AlertView {
+  language: string;
+  shown: AlertShown | null;
+}
+
 export const ipc = {
   /** The version of the Headstart running. */
   version: () => getVersion(),
@@ -553,10 +582,14 @@ export const ipc = {
     await unlisten();
     return result;
   },
-  /** With `attach`, Headstart turns head tracking on in the game once it comes up; a game with
-   * PunkBuster only with `acceptedWarning`. */
-  startGame: (key: string, attach: boolean, acceptedWarning = false) =>
-    invoke<void>("start_game", { key, attach, acceptedWarning }),
+  /** With `attach`, Headstart turns head tracking on in the game once it comes up: a game with
+   * PunkBuster only with `acceptedWarning`, the player's yes to its warning, and one that may ban
+   * players online only with `acceptedOnline`, the player's yes to that warning (`playOnlineWarning`). */
+  startGame: (key: string, attach: boolean, acceptedWarning = false, acceptedOnline = false) =>
+    invoke<void>("start_game", { key, attach, acceptedWarning, acceptedOnline }),
+  /** The warning about playing the game online, a paragraph each, for Play to ask before it starts
+   * the game; null for a game with none. */
+  playOnlineWarning: (key: string) => invoke<Msg[] | null>("play_online_warning", { key }),
   /** The games Play started that are on their way, and the starts that did not start or that
    * Play could not turn head tracking on in. */
   playState: () => invoke<PlayView>("play_state"),
@@ -583,6 +616,13 @@ export const ipc = {
   oldmodUninstall: (gameKey: string, pid: number, endIt: boolean) =>
     invoke<OldModUninstalled>("oldmod_uninstall", { gameKey, pid, endIt }),
   onOldModFound: (f: (offer: OldModOffer) => void) => listen<OldModOffer>("oldmod-found", (e) => f(e.payload)),
+  alertState: () => invoke<AlertView>("alert_state"),
+  /** `accept`: the button that goes ahead; `quiet`: Don't tell me again was ticked. */
+  alertAnswer: (id: number, accept: boolean, quiet: boolean) => invoke<void>("alert_answer", { id, accept, quiet }),
+  alertFit: (id: number, height: number) => invoke<void>("alert_fit", { id, height }),
+  onAlertChanged: (f: () => void) => listen<null>("alert-changed", () => f()),
+  /** Settings changed from outside the window: "Don't tell me again" in the window in front of a game. */
+  onSettingsChanged: (f: () => void) => listen<null>("settings-changed", () => f()),
   /** The tray's Attach menu opened the window on a running game, with the warning to ask for it. */
   onTrayAttach: (f: (pick: TrayAttach) => void) => listen<TrayAttach>("tray-attach", (e) => f(e.payload)),
   /** The games Headstart lists that are new since the player last dismissed them, and the day it

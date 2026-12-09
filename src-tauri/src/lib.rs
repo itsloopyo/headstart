@@ -5,6 +5,7 @@
 //! working once a game is enabled: every game it loads the backend into is told a port
 //! of its own, and Headstart passes each tracker datagram on to all of them.
 
+mod alert;
 mod app_settings;
 mod applog;
 mod attach;
@@ -98,6 +99,8 @@ struct App {
     plays: Mutex<play::Plays>,
     /// The player's answers to the warning about online play, by process.
     online: Mutex<online::Answers>,
+    /// What Headstart's window in front of a game shows, and what waits its turn.
+    alerts: Mutex<alert::Alerts>,
     /// What `game_status` keeps for each game whose backend it found loaded, by process id.
     status_tails: Mutex<BTreeMap<u32, games::StatusKept>>,
     /// The Steam app id `list_games` found for each process.
@@ -129,6 +132,7 @@ impl App {
             typing: AtomicBool::new(false),
             plays: Mutex::new(play::Plays::default()),
             online: Mutex::new(online::Answers::default()),
+            alerts: Mutex::new(alert::Alerts::default()),
             status_tails: Mutex::new(BTreeMap::new()),
             steam_ids: Mutex::new(BTreeMap::new()),
             others: Mutex::new(BTreeMap::new()),
@@ -186,6 +190,7 @@ pub fn run() {
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(StateFlags::all() & !StateFlags::VISIBLE)
                 .skip_initial_state("main")
+                .with_denylist(&[alert::LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
@@ -194,11 +199,15 @@ pub fn run() {
         })
         .manage(App::new(settings, tracker))
         .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } if window.label() == alert::LABEL => {
+                api.prevent_close();
+                alert::closed(window.app_handle());
+            }
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 tray::close(window);
             }
-            tauri::WindowEvent::Focused(focused) => {
+            tauri::WindowEvent::Focused(focused) if window.label() == "main" => {
                 window.app_handle().state::<App>().window_focused.store(*focused, Ordering::Relaxed);
             }
             _ => {}
@@ -214,6 +223,7 @@ pub fn run() {
             launch::start_game,
             launch::play_state,
             launch::play_dismiss,
+            launch::play_online_warning,
             tracker::tracker_state,
             tracker::hold_tracker_port,
             app_settings::settings_state,
@@ -264,7 +274,10 @@ pub fn run() {
             update::download_update,
             update::install_update,
             new_games::new_games,
-            new_games::dismiss_new_games
+            new_games::dismiss_new_games,
+            alert::alert_state,
+            alert::alert_answer,
+            alert::alert_fit
         ])
         .setup(setup)
         .build(tauri::generate_context!())
@@ -315,7 +328,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(windows)]
 /// WebView2's browser keys would reload the page on Ctrl+Shift+R, the default recenter key,
 /// and on F5 and Ctrl+R. Editing keys such as Ctrl+C stay.
-fn turn_off_browser_keys(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+pub(crate) fn turn_off_browser_keys(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     window.with_webview(|w| {
         use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
         use windows_core::Interface;

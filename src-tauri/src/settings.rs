@@ -39,7 +39,7 @@ use view::{MouseLookSet, TrackerSmoothingSet, TrackerSmoothingValues, WebcamSet}
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 11;
+pub const VERSION: i64 = 12;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# Headstart's settings. Headstart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -101,6 +101,10 @@ pub struct File {
     /// The games the player marked with the heart, which the Games page lists before the others.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub favourite_games: Option<GameKeys>,
+    /// The games Auto inject left alone whose message in front of the game the player turned off
+    /// with "Don't tell me again" (`alert`), by game key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quiet_games: Option<GameKeys>,
     /// False once the player has the window's close button quit Headstart; missing keeps it in the tray.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub close_to_tray: Option<bool>,
@@ -253,6 +257,11 @@ impl File {
         self.recenter_key.as_ref().map_or(crate::recenter::DEFAULT_KEY, |k| k.get())
     }
 
+    /// The player turned off the message Auto inject shows in front of this game when it leaves it alone.
+    pub fn quiet_game(&self, game: &str) -> bool {
+        self.quiet_games.as_ref().is_some_and(|g| g.get().iter().any(|k| k.get() == game))
+    }
+
     /// The player chose to keep this game's old standalone head tracking mod beside Headstart.
     pub fn keeps_old_mod(&self, game: &str) -> bool {
         self.old_mods.as_ref().is_some_and(|t| t.keep.get().iter().any(|k| k.get() == game))
@@ -367,6 +376,9 @@ impl File {
         if self.favourite_games.as_ref().is_some_and(|g| g.get().is_empty()) {
             self.favourite_games = None;
         }
+        if self.quiet_games.as_ref().is_some_and(|g| g.get().is_empty()) {
+            self.quiet_games = None;
+        }
         if self.old_mods.as_ref().is_some_and(|t| t.keep.get().is_empty()) {
             self.old_mods = None;
         }
@@ -417,8 +429,8 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
         // Version 3 added one_game_list, version 4 the webcam's auto_start, version 5
         // close_to_tray and told_about_tray, version 6 update_automatically, version 7
         // newest_first, version 8 favourite_games, version 9 the webcam's camera_tilt,
-        // version 10 language and version 11 the webcam's move_filter and move_amount, so a
-        // version 2 to 10 file reads as it stands.
+        // version 10 language, version 11 the webcam's move_filter and move_amount and version
+        // 12 quiet_games, so a version 2 to 11 file reads as it stands.
         Some(toml::Value::Integer(v)) if (2..=VERSION).contains(v) => {}
         Some(toml::Value::Integer(1)) => {
             if let Some(without) = without_v1_webcam_tracker(table).map_err(unreadable)? {

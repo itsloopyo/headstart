@@ -14,6 +14,7 @@ const ipc = vi.hoisted(() => ({
   installedGames: vi.fn(),
   boxArt: vi.fn(),
   startGame: vi.fn(),
+  playOnlineWarning: vi.fn(),
   downloadBoxArt: vi.fn(),
   playState: vi.fn(),
   playDismiss: vi.fn(),
@@ -55,6 +56,7 @@ beforeEach(() => {
   ipc.installedGames.mockResolvedValue({ games: { "unreal/Thief": "Steam" }, on_disk: ["unreal/Thief"], problems: [] });
   ipc.boxArt.mockResolvedValue({ found: [239160], unavailable: [], problems: [] });
   ipc.startGame.mockResolvedValue(undefined);
+  ipc.playOnlineWarning.mockResolvedValue(null);
   ipc.playState.mockResolvedValue({ starting: [], failed: [] });
   ipc.playDismiss.mockResolvedValue(undefined);
   ipc.newGames.mockResolvedValue({ unshown: [], first_listed: {} });
@@ -185,7 +187,7 @@ describe("the Games page", () => {
     play.focus();
     ipc.playState.mockResolvedValue({ starting: ["unreal/Thief"], failed: [] });
     await act(async () => play.click());
-    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false);
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false, false);
     expect(tile("Thief").textContent).toContain("Starting");
     expect(tile("Thief").querySelector('[role="status"]')!.textContent).toBe("Starting Thief");
     expect(play.querySelector('[role="status"]')).toBeNull();
@@ -206,7 +208,7 @@ describe("the Games page", () => {
     // With no caption under a name card, the hover sign carries the name.
     expect(play.querySelector("[aria-hidden] .text-white")!.textContent).toBe("Play Thief");
     await act(async () => play.click());
-    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false);
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false, false);
   });
 
   it("gives a game no store has installed no way to play it", async () => {
@@ -386,7 +388,7 @@ describe("the Games page", () => {
     expect(lines()).toEqual([]);
     expect(play().title).toContain("Headstart downloads Zomboid Head Tracking first when it is not on this PC or a newer version is out");
     await act(async () => play().click());
-    expect(ipc.startGame).toHaveBeenCalledWith("java/Project Zomboid", true, false);
+    expect(ipc.startGame).toHaveBeenCalledWith("java/Project Zomboid", true, false, false);
     expect(ipc.downloadPackage).not.toHaveBeenCalled();
     // The packages are read each second for as long as Play's start is unanswered.
     expect(asked).toHaveBeenCalledWith(started);
@@ -527,7 +529,7 @@ describe("the Games page", () => {
     expect(tile(DEV).querySelector<HTMLButtonElement>('[aria-label^="Play"]')!.title).toContain("Headstart downloads dev build 0.7.1-nightly.5 of Zomboid Head Tracking first");
 
     await act(async () => tile(DEV).querySelector<HTMLButtonElement>('[aria-label^="Play"]')!.click());
-    expect(ipc.startGame).toHaveBeenCalledWith(`java/${DEV}`, true, false);
+    expect(ipc.startGame).toHaveBeenCalledWith(`java/${DEV}`, true, false, false);
 
     await show({ ...dev, downloading: [250, 1000] });
     expect(lines(DEV)).toContain("Downloading dev build 0.7.1-nightly.5 25%");
@@ -1120,7 +1122,7 @@ describe("a game with PunkBuster on the Games page", () => {
     await act(async () => tile("F.E.A.R.").querySelector("button")!.click());
     ipc.playState.mockResolvedValue({ starting: ["unreal/F.E.A.R."], failed: [] });
     await act(async () => dialogButton("Start with head tracking").click());
-    expect(ipc.startGame).toHaveBeenCalledWith("unreal/F.E.A.R.", true, true);
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/F.E.A.R.", true, true, false);
     expect(dialog()).toBeNull();
     expect(tile("F.E.A.R.").textContent).toContain("Starting");
   });
@@ -1133,8 +1135,19 @@ describe("a game with PunkBuster on the Games page", () => {
     expect(ipc.startGame).not.toHaveBeenCalled();
     await act(async () => tile("F.E.A.R.").querySelector("button")!.click());
     await act(async () => dialogButton("Start without head tracking").click());
-    expect(ipc.startGame).toHaveBeenCalledWith("unreal/F.E.A.R.", false, false);
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/F.E.A.R.", false, false, false);
     expect(dialog()).toBeNull();
+  });
+
+  it("asks about online play next where the game has that warning too", async () => {
+    ipc.playOnlineWarning.mockResolvedValue([{ key: "online.risk", args: { game: "F.E.A.R." } }]);
+    await showFear();
+    await act(async () => tile("F.E.A.R.").querySelector("button")!.click());
+    await act(async () => dialogButton("Start with head tracking").click());
+    expect(ipc.startGame).not.toHaveBeenCalled();
+    expect(dialog()!.textContent).toContain("Before you play F.E.A.R. online");
+    await act(async () => dialogButton("Start with head tracking").click());
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/F.E.A.R.", true, true, true);
   });
 
   it("asks again on every Play, remembering no answer", async () => {
@@ -1154,7 +1167,7 @@ describe("Play turns head tracking on", () => {
     const play = container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!;
     expect(play.title).toBe("Start Thief through Steam. Headstart turns head tracking on once it runs");
     await act(async () => play.click());
-    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false);
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false, false);
     expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
   });
 
@@ -1170,7 +1183,7 @@ describe("Play turns head tracking on", () => {
     const play = container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!;
     expect(play.title).toBe("Start Thief through Steam. Headstart never loads into a game with Easy Anti-Cheat");
     await act(async () => play.click());
-    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", false, false);
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", false, false, false);
   });
 
   it("asks for head tracking in a game whose profile names a start without its anti-cheat", async () => {
@@ -1183,7 +1196,7 @@ describe("Play turns head tracking on", () => {
       ),
     );
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!.click());
-    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false);
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false, false);
   });
 
   it("says when the game never came up or could not be turned on, until dismissed", async () => {
@@ -1540,5 +1553,62 @@ describe("favourite games on the Games page", () => {
     settings.changeSetting.mockRejectedValue("settings.toml is read only");
     await press("Mixtape");
     expect(said()).toBe("Thief is no longer a favourite");
+  });
+});
+
+describe("a game that may ban players online on the Games page", () => {
+  const paragraphs = [
+    { key: "online.risk", args: { game: "Thief" } },
+    { key: "online.to_cancel", args: { cancel: "Start without head tracking" } },
+    { key: "online.to_accept", args: { ok: "Start with head tracking" } },
+  ];
+  const dialog = () => document.body.querySelector('[role="alertdialog"]');
+  const dialogButton = (text: string) => [...dialog()!.querySelectorAll("button")].find((b) => b.textContent === text)!;
+  const pressPlay = async () => {
+    ipc.playOnlineWarning.mockResolvedValue(paragraphs);
+    await render();
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!.click());
+  };
+
+  it("asks before the game starts, not in front of it, and starts it with the warning accepted", async () => {
+    await pressPlay();
+    expect(ipc.playOnlineWarning).toHaveBeenCalledWith("unreal/Thief");
+    expect(ipc.startGame).not.toHaveBeenCalled();
+    expect(dialog()!.textContent).toContain("Before you play Thief online");
+    expect(dialog()!.textContent).toContain("Thief may ban players who use outside tools online.");
+    expect(dialog()!.textContent).toContain("If you are going to play online, click Start without head tracking");
+    expect(document.activeElement).toBe(dialogButton("Start without head tracking"));
+    await act(async () => dialogButton("Start with head tracking").click());
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false, true);
+    expect(dialog()).toBeNull();
+  });
+
+  it("starts it without head tracking on the other answer, and nothing on Escape", async () => {
+    await pressPlay();
+    await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(dialog()).toBeNull();
+    expect(ipc.startGame).not.toHaveBeenCalled();
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!.click());
+    await act(async () => dialogButton("Start without head tracking").click());
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", false, false, false);
+  });
+
+  it("starts a game once when Play is pressed twice while its warnings are read", async () => {
+    let read!: (v: null) => void;
+    ipc.playOnlineWarning.mockReturnValue(new Promise((r) => (read = r)));
+    await render();
+    const play = container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!;
+    await act(async () => play.click());
+    await act(async () => play.click());
+    await act(async () => read(null));
+    expect(ipc.startGame).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why it could not start when the warning could not be read", async () => {
+    ipc.playOnlineWarning.mockRejectedValue("the catalog is not read yet");
+    await render();
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!.click());
+    expect(ipc.startGame).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("the catalog is not read yet");
   });
 });

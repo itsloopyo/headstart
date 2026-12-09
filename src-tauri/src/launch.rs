@@ -220,15 +220,17 @@ pub fn start_direct(app: &AppHandle, start: stores::DirectStart) -> Result<(), M
 /// profile names how it starts around its launcher, from its own executable with Headstart
 /// as its parent, holding its handle when the start leaves its anti-cheat out. With `attach`, Headstart turns head tracking on in
 /// the game once it comes up, Auto inject on or off (`play`); a game whose profile names
-/// PunkBuster only with `accepted_warning`, the player's yes to its warning for this start.
+/// PunkBuster only with `accepted_warning`, the player's yes to its warning for this start, and
+/// one whose profile warns about online play only with `accepted_online`, the player's yes to that
+/// warning, asked before the game starts (`play_online_warning`).
 /// A game whose head tracking is a package is started once that package is here
 /// (`packages::bring_in`), so the answer waits for its download.
 #[tauri::command]
-pub async fn start_game(app: AppHandle, key: String, attach: bool, accepted_warning: bool) -> Result<(), Msg> {
+pub async fn start_game(app: AppHandle, key: String, attach: bool, accepted_warning: bool, accepted_online: bool) -> Result<(), Msg> {
     app.state::<App>().ready()?;
     tauri::async_runtime::spawn_blocking(move || {
         let game = catalog_game(&app, &key)?;
-        let watch = play::watch_for(&game, attach, accepted_warning, PRERELEASE_SHOWN, Instant::now())?;
+        let watch = play::watch_for(&game, attach, (accepted_warning, accepted_online), PRERELEASE_SHOWN, Instant::now())?;
         let mut launches = store_installs(&app)?.launches;
         let launch = launches.remove(&key).ok_or_else(|| msg!("play.not_installed", game = &game.name))?;
         if let (true, Some(id)) = (attach, &game.package) {
@@ -243,6 +245,18 @@ pub async fn start_game(app: AppHandle, key: String, attach: bool, accepted_warn
         let state = app.state::<App>();
         state.plays.lock().watch(key, watch);
         Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The warning about playing the game `key` online, a paragraph each, for the player to answer
+/// before Play starts it; None for a game whose profile has none.
+#[tauri::command]
+pub async fn play_online_warning(app: AppHandle, key: String) -> Result<Option<Vec<Msg>>, Msg> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let game = catalog_game(&app, &key)?;
+        Ok(game.online_warning.as_ref().map(|w| crate::online::before_play(&game.name, w, crate::language::shown())))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -316,6 +330,14 @@ impl play::World for PlayWorld<'_> {
 
     fn note(&self, pid: u32, note: Msg) {
         self.app.state::<App>().auto_done.lock().insert(pid, Some(note));
+    }
+
+    fn started_without(&self, pid: u32, name: &str) {
+        // Auto inject looks at a process once; this one it leaves alone, saying nothing in front of it.
+        self.app.state::<App>().auto_done.lock().entry(pid).or_insert(None);
+        if let Err(e) = crate::online::started_without(self.app, pid, name) {
+            crate::applog::line(&format!("online warning: {name} (process {pid}) started without head tracking, but that could not be kept: {e}"));
+        }
     }
 }
 

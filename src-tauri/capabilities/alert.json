@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "alert",
+  "description": "What Headstart's window in front of a game may do",
+  "windows": [
+    "alert"
+  ],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-close"
+  ]
+}

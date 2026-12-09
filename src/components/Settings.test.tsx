@@ -256,6 +256,7 @@ describe("the box art offer", () => {
     one_game_list: false,
     newest_first: false,
     favourite_games: [],
+    quiet_games: [],
     close_to_tray: true,
     update_automatically: true,
     tracker_port: 4242,
@@ -524,6 +525,7 @@ describe("the webcam question", () => {
     one_game_list: false,
     newest_first: false,
     favourite_games: [],
+    quiet_games: [],
     close_to_tray: true,
     update_automatically: true,
     tracker_port: 4242,
@@ -566,6 +568,62 @@ describe("the webcam question", () => {
   });
 });
 
+describe("the games Auto inject does not tell about", () => {
+  const view = (quiet: string[]): SettingsView => ({
+    language: "en",
+    language_set: false,
+    system_language: "en",
+    auto_mode: true,
+    recenter_key: "Delete",
+    recenter_key_set: false,
+    one_game_list: false,
+    newest_first: false,
+    favourite_games: [],
+    quiet_games: quiet,
+    close_to_tray: true,
+    update_automatically: true,
+    tracker_port: 4242,
+    tracker_port_set: false,
+    tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },
+    webcam: {
+      camera: null,
+      fov_deg: 56,
+      fov_listed: null,
+      smoothing: 0.75,
+      moves: 0,
+      move_filter: "one_euro",
+      move_amount: 0.35,
+      engine: "hold",
+      ask_camera: true,
+      auto_start: true,
+      send_port: null,
+      camera_tilt: true,
+      set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false },
+    },
+    kept_old_mods: [],
+    box_art: { ask: true, ask_set: false, offered: [] },
+    path: "settings.toml",
+  });
+  const label = () => [...container.querySelectorAll("div")].find((d) => d.textContent === "Games Auto inject doesn't tell you about");
+
+  it("lists each by name with a button that tells about it again, and goes once there are none", async () => {
+    ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(["lithtech/F.E.A.R.", "unreal/Thief"]) });
+    await act(() => loadSettings());
+    await show(absent());
+    expect(label()).toBeDefined();
+    const again = container.querySelector<HTMLButtonElement>('button[aria-label="Tell me again about Thief"]')!;
+    expect(again.textContent).toBe("Tell me again");
+    expect(again.closest("li")?.textContent).toBe("ThiefTell me again");
+    ipcMock.changeSettings.mockResolvedValue(view(["lithtech/F.E.A.R."]));
+    await act(async () => again.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "quiet_game", game: "unreal/Thief" } });
+    expect(container.querySelector('button[aria-label="Tell me again about Thief"]')).toBeNull();
+    ipcMock.changeSettings.mockResolvedValue(view([]));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Tell me again about F.E.A.R."]')!.click());
+    expect(label()).toBeUndefined();
+  });
+});
+
 describe("the close button", () => {
   const view = (toTray: boolean): SettingsView => ({
     language: "en",
@@ -577,6 +635,7 @@ describe("the close button", () => {
     one_game_list: false,
     newest_first: false,
     favourite_games: [],
+    quiet_games: [],
     close_to_tray: toTray,
     update_automatically: true,
     tracker_port: 4242,

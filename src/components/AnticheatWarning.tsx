@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { LoaderCircle, TriangleAlert } from "lucide-react";
-import { problemOf, Safety, t, type Key } from "@/lib/i18n";
+import { problemOf, Safety, Said, t, type Key, type Msg } from "@/lib/i18n";
 import { ipc } from "@/lib/ipc";
 import { Failed, type Failure } from "./Failed";
 import { primaryButton, secondaryButton } from "./buttons";
@@ -39,8 +39,8 @@ export function AnticheatWarning({ game, onClose }: { game: WarnFor; onClose: ()
 
   return (
     <Warning
-      name={game.name}
-      anticheat={game.anticheat}
+      title={<Safety k="anticheat.warning.title" args={{ game: game.name, anticheat: game.anticheat }} />}
+      body={<WarningPoints id="acwarn-what" anticheat={game.anticheat} />}
       working={working}
       problem={problem}
       onEscape={onClose}
@@ -69,8 +69,48 @@ export function PlayWarning({
 }) {
   return (
     <Warning
-      name={name}
-      anticheat={anticheat}
+      title={<Safety k="anticheat.warning.title" args={{ game: name, anticheat }} />}
+      body={<WarningPoints id="acwarn-what" anticheat={anticheat} />}
+      working={false}
+      problem={null}
+      onEscape={onClose}
+      decline={{ label: "anticheat.warning.start_without", act: () => onStart(false) }}
+      accept={{ label: "anticheat.warning.start_with", act: () => onStart(true) }}
+    />
+  );
+}
+
+/**
+ * The warning before Play starts a game whose profile says it may ban players online, every time.
+ * Start with head tracking starts it and turns Headstart on in it once it comes up, without
+ * asking again in front of the game; Start without head tracking starts it with Headstart kept
+ * out of that run; Escape starts nothing.
+ */
+export function PlayOnlineWarning({
+  name,
+  paragraphs,
+  onStart,
+  onClose,
+}: {
+  name: string;
+  /** The warning, a paragraph each, naming the two buttons. */
+  paragraphs: Msg[];
+  /** `tracking`: the player accepted the warning. */
+  onStart: (tracking: boolean) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Warning
+      title={<Safety k="alert.online.title" args={{ game: name }} />}
+      body={
+        <div id="acwarn-what" className="space-y-2 text-sm text-ink">
+          {paragraphs.map((p, i) => (
+            <p key={i}>
+              <Said msg={p} />
+            </p>
+          ))}
+        </div>
+      }
       working={false}
       problem={null}
       onEscape={onClose}
@@ -81,16 +121,17 @@ export function PlayWarning({
 }
 
 function Warning({
-  name,
-  anticheat,
+  title,
+  body,
   working,
   problem,
   onEscape,
   decline,
   accept,
 }: {
-  name: string;
-  anticheat: string;
+  title: ReactNode;
+  /** What the player accepts, with the id the dialog is described by. */
+  body: ReactNode;
   working: boolean;
   problem: Failure | null;
   onEscape: () => void;
@@ -114,21 +155,9 @@ function Warning({
       >
         <h2 id="acwarn-title" className="flex items-center gap-2 font-display text-lg font-semibold text-ink">
           <TriangleAlert className="h-5 w-5 flex-none text-caution" aria-hidden />
-          <span>
-            <Safety k="anticheat.warning.title" args={{ game: name, anticheat }} />
-          </span>
+          <span>{title}</span>
         </h2>
-        <ul id="acwarn-what" className="list-disc space-y-2 pl-5 text-sm text-ink">
-          <li>
-            <Safety k="anticheat.warning.detect" args={{ anticheat }} />
-          </li>
-          <li>
-            <Safety k="anticheat.warning.stays" />
-          </li>
-          <li>
-            <Safety k="anticheat.warning.offline" />
-          </li>
-        </ul>
+        {body}
         {working && (
           <p role="status" className="flex items-center gap-2 text-sm text-muted">
             <LoaderCircle className="h-4 w-4 flex-none animate-spin" aria-hidden />
@@ -150,5 +179,22 @@ function Warning({
         </div>
       </div>
     </div>
+  );
+}
+
+/** What the player accepts before Headstart loads into a game with `anticheat`, a point each. */
+export function WarningPoints({ id, anticheat }: { id: string; anticheat: string }) {
+  return (
+    <ul id={id} className="list-disc space-y-2 pl-5 text-sm text-ink">
+      <li>
+        <Safety k="anticheat.warning.detect" args={{ anticheat }} />
+      </li>
+      <li>
+        <Safety k="anticheat.warning.stays" />
+      </li>
+      <li>
+        <Safety k="anticheat.warning.offline" />
+      </li>
+    </ul>
   );
 }

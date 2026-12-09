@@ -63,6 +63,7 @@ const view = (recenter_key: string, recenter_key_set = false): SettingsView => (
   one_game_list: false,
   newest_first: false,
   favourite_games: [],
+  quiet_games: [],
   close_to_tray: true,
   update_automatically: true,
   tracker_port: 4242,

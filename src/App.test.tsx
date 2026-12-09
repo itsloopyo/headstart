@@ -12,6 +12,7 @@ const ipcMock = vi.hoisted(() => ({
   onTrayAttach: vi.fn(),
   onTrayTracker: vi.fn(),
   onShowNewGames: vi.fn(),
+  onSettingsChanged: vi.fn(),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
 const settings = vi.hoisted(() => ({
@@ -97,6 +98,7 @@ beforeEach(() => {
     showNewGames = f;
     return Promise.resolve(() => undefined);
   });
+  ipcMock.onSettingsChanged.mockImplementation(() => Promise.resolve(() => undefined));
 });
 
 afterEach(() => {

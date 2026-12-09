@@ -15,6 +15,8 @@ decides.
   says so and offers Play again. If the game does come up, head tracking still turns on.
 - **Nothing after 10 minutes?** Headstart gives up, and says so on the Games page.
 - **PunkBuster games** ask you first.
+- **Games that might ban you online** ask you first too, before the game starts: start with head
+  tracking or without. Your answer stands for that run, so nothing asks again in front of the game.
 - **Easy Anti-Cheat and BattlEye games** start without head tracking, unless their profile has a way
   to start them without the anti-cheat. See [anti-cheat.md](anti-cheat.md).
 

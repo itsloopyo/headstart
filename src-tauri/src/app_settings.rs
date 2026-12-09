@@ -50,7 +50,7 @@ impl From<String> for SettingsFailure {
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum SettingsState {
-    Ready { view: settings::View },
+    Ready { view: Box<settings::View> },
     /// `language` is the system's, since the player's choice cannot be read.
     Unreadable { problem: LoadError, message: String, language: String },
 }
@@ -91,7 +91,7 @@ impl App {
 
     fn settings_state(&self) -> SettingsState {
         match &*self.settings.lock() {
-            SettingsSlot::Ready(store) => SettingsState::Ready { view: store.view() },
+            SettingsSlot::Ready(store) => SettingsState::Ready { view: Box::new(store.view()) },
             SettingsSlot::Unreadable(problem) => SettingsState::Unreadable { problem: problem.clone(), message: problem.to_string(), language: language::code(None) },
         }
     }
@@ -121,7 +121,7 @@ pub async fn change_settings(app: AppHandle, edit: Edit) -> Result<settings::Vie
             state.reconcile();
         }
         match state.settings_state() {
-            SettingsState::Ready { view } => Ok(view),
+            SettingsState::Ready { view } => Ok(*view),
             SettingsState::Unreadable { message, .. } => Err(message.into()),
         }
     })

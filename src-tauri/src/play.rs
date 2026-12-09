@@ -15,7 +15,7 @@
 //! until `GIVE_UP`.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use headstart_core::catalog::CatalogGame;
@@ -39,6 +39,9 @@ const GIVE_UP: Duration = Duration::from_secs(10 * 60);
 /// How soon a process found not to be the game yet is looked at again: its engine or the
 /// thing its profile is picked by can show only after its window does.
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
+/// How long after Play found its game a process of that game still counts as Play's start: a
+/// game may hand over to a second process of itself (a relaunch through its store) as it starts.
+const HANDOVER: Duration = Duration::from_secs(60);
 
 /// One game Play started, waited for.
 #[derive(Debug, Clone)]
@@ -59,6 +62,10 @@ pub struct Watch {
     profile: PathBuf,
     /// The player accepted the PunkBuster warning for this start.
     accepted_warning: bool,
+    /// For a game whose profile warns about online play, the player's answer to that warning,
+    /// asked before Play started it: true for Start with head tracking. It stands for the run
+    /// Play started, so the game is not asked about again in front of it (`online::consent`).
+    online: Option<bool>,
     /// Play started it from its package's dev build tile, so it loads that build.
     dev_build: bool,
     since: Instant,
@@ -77,8 +84,9 @@ pub struct Watch {
 /// The watch for Play's start of `game`. With `attach`, the start turns head tracking on: a
 /// game whose profile names PunkBuster only when the player accepted its warning, and one
 /// whose profile names Easy Anti-Cheat or BattlEye with no start without it never, and a
-/// pre-release game only when `prerelease_shown`.
-pub fn watch_for(game: &CatalogGame, attach: bool, accepted_warning: bool, prerelease_shown: bool, now: Instant) -> Result<Watch, Msg> {
+/// pre-release game only when `prerelease_shown`, and one whose profile warns about online play
+/// only when the player accepted that warning (`accepted_online`).
+pub fn watch_for(game: &CatalogGame, attach: bool, (accepted_warning, accepted_online): (bool, bool), prerelease_shown: bool, now: Instant) -> Result<Watch, Msg> {
     if attach {
         if let (Some(why), false) = (&game.prerelease, prerelease_shown) {
             return Err(headstart_core::profiled::parked_note(why));
@@ -90,6 +98,9 @@ pub fn watch_for(game: &CatalogGame, attach: bool, accepted_warning: bool, prere
             if !accepted_warning {
                 return Err(msg!("play.accept_warning", anticheat = ac, game = &game.name));
             }
+        }
+        if game.online_warning.is_some() && !accepted_online {
+            return Err(msg!("play.accept_online", game = &game.name));
         }
     }
     let (exes, own_exes) = if game.java_mains.is_empty() {
@@ -104,6 +115,7 @@ pub fn watch_for(game: &CatalogGame, attach: bool, accepted_warning: bool, prere
         own_exes,
         profile: game.path.clone(),
         accepted_warning,
+        online: game.online_warning.as_ref().map(|_| attach),
         dev_build: game.dev_build,
         since: now,
         came_up: false,
@@ -159,6 +171,9 @@ pub trait World {
     fn turn_on(&self, pid: u32, accepted_warning: bool, dev_build: bool) -> Result<TurnedOn, Msg>;
     /// Puts what Play did on the game's page.
     fn note(&self, pid: u32, note: Msg);
+    /// The game `name` in `pid` was started without head tracking: nothing loads into it or asks
+    /// about it in front of it in this run.
+    fn started_without(&self, pid: u32, name: &str);
 }
 
 /// What came of turning a game on.
@@ -173,6 +188,9 @@ pub enum TurnedOn {
 #[derive(Default)]
 pub struct Plays {
     watches: BTreeMap<String, Watch>,
+    /// The games Play found lately, by profile: when, and the answer to the online warning
+    /// the watch held (`Watch::online`).
+    found: BTreeMap<PathBuf, (Instant, Option<bool>)>,
     failed: BTreeMap<String, Failed>,
     generations: u64,
     /// The listing fault last logged, so one that stays is logged once and not at every look.
@@ -206,6 +224,22 @@ impl Plays {
             starting: self.watches.iter().filter(|(_, w)| !w.late).map(|(k, _)| k.clone()).collect(),
             failed: self.failed.values().cloned().collect(),
         }
+    }
+
+    /// The player's answer, asked before Play started it, to the online warning of the game whose
+    /// profile is `profile`, while Play waits for that game or found it in the last `HANDOVER`:
+    /// true for Start with head tracking.
+    pub fn online_answer(&self, profile: &Path, now: Instant) -> Option<bool> {
+        match self.watches.values().find(|w| w.profile == profile) {
+            Some(w) => w.online,
+            None => self.found.get(profile).filter(|(at, _)| now.duration_since(*at) < HANDOVER).and_then(|(_, online)| *online),
+        }
+    }
+
+    /// Play started the game whose profile is `profile`: it waits for it, or found it in the last
+    /// `HANDOVER`. Auto inject says nothing in front of such a game: the player answered in Headstart.
+    pub fn started(&self, profile: &Path, now: Instant) -> bool {
+        self.watches.values().any(|w| w.profile == profile) || self.found.get(profile).is_some_and(|(at, _)| now.duration_since(*at) < HANDOVER)
     }
 
     pub fn waiting(&self) -> bool {
@@ -387,6 +421,7 @@ pub fn step(plays: &parking_lot::Mutex<Plays>, world: &dyn World, now: Instant) 
             // game is never probed.
             let Some(pid) = up else { continue };
             log.push(format!("Play's start of {} came up as process {pid}", w.name));
+            world.started_without(pid, &w.name);
             None
         } else {
             match look(world, &w, &windowed, now) {
@@ -404,6 +439,8 @@ pub fn step(plays: &parking_lot::Mutex<Plays>, world: &dyn World, now: Instant) 
         let mut p = plays.lock();
         if p.watches.get(&key).is_some_and(|l| l.generation == w.generation) {
             p.watches.remove(&key);
+            p.found.retain(|_, (at, _)| now.duration_since(*at) < HANDOVER);
+            p.found.insert(w.profile.clone(), (now, w.online));
             // The only line a live watch can have says the game did not start, and it has.
             p.failed.remove(&key);
             if let Some(message) = outcome {
@@ -419,6 +456,7 @@ pub fn step(plays: &parking_lot::Mutex<Plays>, world: &dyn World, now: Instant) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use headstart_core::catalog::OnlineWarning;
     use parking_lot::Mutex;
     use std::cell::RefCell;
 
@@ -454,6 +492,8 @@ mod tests {
         running_fails: bool,
         /// Processes with no window: id and executable name.
         windowless: RefCell<Vec<(u32, String)>>,
+        /// The processes said to be started without head tracking, with the game's name.
+        without: RefCell<Vec<(u32, String)>>,
     }
 
     impl Fake {
@@ -507,11 +547,14 @@ mod tests {
         fn note(&self, pid: u32, note: Msg) {
             self.notes.borrow_mut().push((pid, note.to_string()));
         }
+        fn started_without(&self, pid: u32, name: &str) {
+            self.without.borrow_mut().push((pid, name.into()));
+        }
     }
 
     fn played(manual: Option<&'static str>, accepted: bool, at: Instant) -> Mutex<Plays> {
         let mut plays = Plays::default();
-        plays.watch("dunia/Far Cry 3".into(), watch_for(&game(manual), true, accepted, false, at).unwrap());
+        plays.watch("dunia/Far Cry 3".into(), watch_for(&game(manual), true, (accepted, false), false, at).unwrap());
         Mutex::new(plays)
     }
 
@@ -547,8 +590,8 @@ mod tests {
         world.open(12, "FarCry3.exe", game_claim(false));
         let mut plays = Plays::default();
         let dev = CatalogGame { name: "Far Cry 3 (dev build)".into(), prerelease: Some("Dev build 1.1.0-dev.2 of Far Cry 3 Head Tracking".into()), dev_build: true, ..game(None) };
-        assert!(watch_for(&dev, true, false, false, t).is_err(), "a build that parks pre-release games never starts one");
-        plays.watch("dunia/Far Cry 3 (dev build)".into(), watch_for(&dev, true, false, true, t).unwrap());
+        assert!(watch_for(&dev, true, (false, false), false, t).is_err(), "a build that parks pre-release games never starts one");
+        plays.watch("dunia/Far Cry 3 (dev build)".into(), watch_for(&dev, true, (false, false), true, t).unwrap());
         step(&Mutex::new(plays), &world, t);
         assert_eq!((world.loads.borrow().clone(), world.dev_loads.borrow().clone()), (vec![(12, false)], vec![12]));
         assert_eq!(*world.notes.borrow(), vec![(12, "Turned on by Play, with its dev build".to_string())]);
@@ -655,7 +698,7 @@ mod tests {
         assert_eq!(plays.lock().view().failed[0].message.to_string(), "Headstart could not turn head tracking on in Far Cry 3 (the game closed)");
         assert_eq!(*world.notes.borrow(), vec![(11, "Play could not turn it on (the game closed)".to_string())]);
         // Play again starts afresh.
-        plays.lock().watch("dunia/Far Cry 3".into(), watch_for(&game(None), true, false, false, t).unwrap());
+        plays.lock().watch("dunia/Far Cry 3".into(), watch_for(&game(None), true, (false, false), false, t).unwrap());
         assert!(plays.lock().view().failed.is_empty());
     }
 
@@ -676,14 +719,55 @@ mod tests {
     fn punkbuster_is_watched_only_with_the_warning_accepted_and_loads_with_it() {
         let t = Instant::now();
         let pb = game(Some("PunkBuster"));
-        assert_eq!(watch_for(&pb, true, false, false, t).unwrap_err().to_string(), "Accept the PunkBuster warning for Play to turn Far Cry 3 on");
+        assert_eq!(watch_for(&pb, true, (false, false), false, t).unwrap_err().to_string(), "Accept the PunkBuster warning for Play to turn Far Cry 3 on");
         // Cancel on the warning: Play starts it and Headstart stays out.
-        assert!(!watch_for(&pb, false, false, false, t).unwrap().attach);
+        assert!(!watch_for(&pb, false, (false, false), false, t).unwrap().attach);
         let plays = played(Some("PunkBuster"), true, t);
         let world = Fake::default();
         world.open(11, "FarCry3.exe", game_claim(false));
         step(&plays, &world, t);
         assert_eq!(*world.loads.borrow(), vec![(11, true)]);
+    }
+
+    #[test]
+    fn a_game_that_may_ban_online_is_asked_about_before_play_and_the_answer_stands_for_the_run() {
+        let t = Instant::now();
+        let online = CatalogGame { online_warning: Some(OnlineWarning { why: "e".into(), advice: None }), ..game(None) };
+        assert_eq!(
+            watch_for(&online, true, (false, false), false, t).unwrap_err().to_string(),
+            "Headstart starts Far Cry 3 with head tracking only once you accept the warning about playing it online"
+        );
+        let profile = Path::new(PROFILE);
+
+        let plays = Mutex::new(Plays::default());
+        plays.lock().watch(KEY.into(), watch_for(&online, true, (false, true), false, t).unwrap());
+        assert_eq!(plays.lock().online_answer(profile, t), Some(true));
+        assert_eq!(plays.lock().online_answer(Path::new(r"C:\b\other.toml"), t), None);
+
+        // Start without head tracking: the answer stands until the game is up, then the process keeps it.
+        let plays = Mutex::new(Plays::default());
+        plays.lock().watch(KEY.into(), watch_for(&online, false, (false, false), false, t).unwrap());
+        assert_eq!(plays.lock().online_answer(profile, t), Some(false));
+        let world = Fake::default();
+        world.windowless.borrow_mut().push((11, "FarCry3.exe".into()));
+        step(&plays, &world, t);
+        assert_eq!(*world.without.borrow(), vec![(11, "Far Cry 3".to_string())]);
+        // A second process the game hands over to soon after takes the answer too; a run started later does not.
+        assert_eq!(plays.lock().online_answer(profile, t + Duration::from_secs(30)), Some(false));
+        assert!(plays.lock().started(profile, t + Duration::from_secs(30)));
+        assert_eq!(plays.lock().online_answer(profile, t + HANDOVER), None);
+        assert!(!plays.lock().started(profile, t + HANDOVER));
+
+        // A game with no warning has no answer to keep, but Play started it all the same.
+        let plays = Mutex::new(Plays::default());
+        plays.lock().watch(KEY.into(), watch_for(&game(None), false, (false, false), false, t).unwrap());
+        assert_eq!(plays.lock().online_answer(profile, t), None);
+        assert!(plays.lock().started(profile, t));
+        let world = Fake::default();
+        world.windowless.borrow_mut().push((11, "FarCry3.exe".into()));
+        step(&plays, &world, t);
+        assert_eq!(*world.without.borrow(), vec![(11, "Far Cry 3".to_string())]);
+        assert!(plays.lock().started(profile, t));
     }
 
     const KEY: &str = "dunia/Far Cry 3";
@@ -715,7 +799,7 @@ mod tests {
             vec!["Far Cry 3 did not start within 60 seconds of Play. If its start was cancelled, press Play to try again. If it is still on its way (an update, or a launch option to pick), Headstart turns head tracking on once it runs, up to 10 minutes after Play".to_string()]
         );
         assert!(step(&plays, &world, t + START_WAIT + Duration::from_secs(1)).is_empty(), "said once");
-        plays.lock().watch(KEY.into(), watch_for(&game(None), true, false, false, t + START_WAIT).unwrap());
+        plays.lock().watch(KEY.into(), watch_for(&game(None), true, (false, false), false, t + START_WAIT).unwrap());
         assert_eq!(starting(&plays), vec![KEY.to_string()], "Play again waits afresh");
         assert!(lines(&plays).is_empty());
     }
@@ -749,7 +833,7 @@ mod tests {
         let mut source = game(None);
         source.exes = Vec::new();
         let plays = Mutex::new(Plays::default());
-        plays.lock().watch(KEY.into(), watch_for(&source, true, false, false, t).unwrap());
+        plays.lock().watch(KEY.into(), watch_for(&source, true, (false, false), false, t).unwrap());
         let world = Fake::default();
         assert_eq!(
             step(&plays, &world, t + START_WAIT),
@@ -762,7 +846,7 @@ mod tests {
     fn a_failed_process_list_is_said_and_neither_probes_a_start_without_head_tracking_nor_calls_it_late() {
         let t = Instant::now();
         let plays = Mutex::new(Plays::default());
-        plays.lock().watch(KEY.into(), watch_for(&game(None), false, false, false, t).unwrap());
+        plays.lock().watch(KEY.into(), watch_for(&game(None), false, (false, false), false, t).unwrap());
         let world = Fake { running_fails: true, ..Fake::default() };
         world.open(11, "FarCry3.exe", game_claim(false));
         assert_eq!(step(&plays, &world, t + START_WAIT), vec!["Play's watch could not list the running processes: the snapshot failed".to_string()]);
@@ -798,7 +882,7 @@ mod tests {
         java.exes = Vec::new();
         java.java_mains = vec!["net.minecraft.client.main.Main".into()];
         let plays = Mutex::new(Plays::default());
-        plays.lock().watch(KEY.into(), watch_for(&java, true, false, false, t).unwrap());
+        plays.lock().watch(KEY.into(), watch_for(&java, true, (false, false), false, t).unwrap());
         let world = Fake::default();
         world.windowless.borrow_mut().push((9, "javaw.exe".into()));
         step(&plays, &world, t + START_WAIT);
@@ -826,7 +910,7 @@ mod tests {
     fn a_start_without_head_tracking_is_starting_until_its_process_runs_and_is_never_turned_on() {
         let t = Instant::now();
         let plays = Mutex::new(Plays::default());
-        plays.lock().watch(KEY.into(), watch_for(&game(None), false, false, false, t).unwrap());
+        plays.lock().watch(KEY.into(), watch_for(&game(None), false, (false, false), false, t).unwrap());
         let world = Fake::default();
         step(&plays, &world, t);
         assert_eq!(starting(&plays), vec![KEY.to_string()]);
@@ -844,7 +928,7 @@ mod tests {
     fn a_start_without_head_tracking_that_never_comes_up_keeps_its_line_and_is_forgotten() {
         let t = Instant::now();
         let plays = Mutex::new(Plays::default());
-        plays.lock().watch(KEY.into(), watch_for(&game(None), false, false, false, t).unwrap());
+        plays.lock().watch(KEY.into(), watch_for(&game(None), false, (false, false), false, t).unwrap());
         let world = Fake::default();
         step(&plays, &world, t + START_WAIT);
         assert_eq!(step(&plays, &world, t + GIVE_UP), vec!["Play stopped waiting for Far Cry 3, 10 minutes after Play".to_string()]);
@@ -857,9 +941,9 @@ mod tests {
         let t = Instant::now();
         let mut pre = game(None);
         pre.prerelease = Some("the gun swings".into());
-        assert_eq!(watch_for(&pre, true, false, false, t).unwrap_err().to_string(), "Pre-release, parked until its profile is fixed: the gun swings");
-        assert!(!watch_for(&pre, false, false, false, t).unwrap().attach);
-        assert!(watch_for(&pre, true, false, true, t).unwrap().attach);
+        assert_eq!(watch_for(&pre, true, (false, false), false, t).unwrap_err().to_string(), "Pre-release, parked until its profile is fixed: the gun swings");
+        assert!(!watch_for(&pre, false, (false, false), false, t).unwrap().attach);
+        assert!(watch_for(&pre, true, (false, false), true, t).unwrap().attach);
     }
 
     #[test]
@@ -867,8 +951,8 @@ mod tests {
         let t = Instant::now();
         let mut eac = game(None);
         eac.refused_anticheat = Some("Easy Anti-Cheat");
-        assert_eq!(watch_for(&eac, true, false, false, t).unwrap_err(), refused_by_profile("Easy Anti-Cheat"));
-        assert!(!watch_for(&eac, false, false, false, t).unwrap().attach);
+        assert_eq!(watch_for(&eac, true, (false, false), false, t).unwrap_err(), refused_by_profile("Easy Anti-Cheat"));
+        assert!(!watch_for(&eac, false, (false, false), false, t).unwrap().attach);
         eac.no_anticheat = Some(headstart_core::catalog::ExeStart {
             exe: "FarCry3.exe".into(),
             args: Vec::new(),
@@ -877,7 +961,7 @@ mod tests {
             evidence: "e".into(),
             online: Some("o".into()),
         });
-        assert!(watch_for(&eac, true, false, false, t).unwrap().attach, "Play starts it without, so the load's own checks decide");
+        assert!(watch_for(&eac, true, (false, false), false, t).unwrap().attach, "Play starts it without, so the load's own checks decide");
     }
 
     #[test]
@@ -887,7 +971,7 @@ mod tests {
         java.exes = Vec::new();
         java.java_mains = vec!["net.minecraft.client.main.Main".into()];
         let plays = Mutex::new(Plays::default());
-        plays.lock().watch("java/Minecraft".into(), watch_for(&java, true, false, false, t).unwrap());
+        plays.lock().watch("java/Minecraft".into(), watch_for(&java, true, (false, false), false, t).unwrap());
         let world = Fake::default();
         world.open(10, "MinecraftLauncher.exe", nothing());
         world.open(11, "javaw.exe", game_claim(false));
@@ -898,7 +982,7 @@ mod tests {
         let mut source = game(None);
         source.exes = Vec::new();
         let plays = Mutex::new(Plays::default());
-        plays.lock().watch("source/Mod".into(), watch_for(&source, true, false, false, t).unwrap());
+        plays.lock().watch("source/Mod".into(), watch_for(&source, true, (false, false), false, t).unwrap());
         let world = Fake::default();
         world.open(10, "steam.exe", nothing());
         world.open(11, "hl2.exe", game_claim(false));
@@ -922,12 +1006,15 @@ mod tests {
             }
             fn turn_on(&self, pid: u32, accepted: bool, dev_build: bool) -> Result<TurnedOn, Msg> {
                 // Play pressed again while the first start loads.
-                self.0.lock().watch("dunia/Far Cry 3".into(), watch_for(&game(None), true, false, false, Instant::now()).unwrap());
+                self.0.lock().watch("dunia/Far Cry 3".into(), watch_for(&game(None), true, (false, false), false, Instant::now()).unwrap());
                 self.1.turn_on(pid, accepted, dev_build)?;
                 Err("the game closed".into())
             }
             fn note(&self, pid: u32, note: Msg) {
                 self.1.note(pid, note)
+            }
+            fn started_without(&self, pid: u32, name: &str) {
+                self.1.started_without(pid, name)
             }
         }
         let t = Instant::now();
