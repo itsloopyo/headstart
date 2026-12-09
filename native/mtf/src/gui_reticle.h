@@ -64,7 +64,8 @@ public:
     // Moves every live HUD of the classes by the frame's AimShift, or puts
     // each back where the game left it when the frame was not posed or the
     // canvas is unsettled on a `screenW` by `screenH` window (CanvasUnsettled),
-    // which holds the head pose until it is settled: checked on posed frames
+    // which puts the crosshair out of place until it is settled (aim_hold.h:
+    // tracking goes on, with the HUD where the game leaves it): checked on posed frames
     // and, while it holds, on every frame. From the camera update, after the
     // pose is made, posed or not.
     void Move(const view::Frame& frame, double screenW, double screenH);
@@ -88,7 +89,7 @@ private:
     };
     std::map<std::uintptr_t, Moved> moved_;
     std::optional<std::pair<double, double>> canvas_;
-    // Why the crosshair holds the head pose (CanvasUnsettled), or empty.
+    // Why the crosshair is out of place (CanvasUnsettled), or empty.
     std::string unsettled_;
 };
 

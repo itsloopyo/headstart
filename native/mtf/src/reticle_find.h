@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
@@ -267,13 +269,13 @@ inline rendering::HudSpace SpriteSpace(bool fitHeight) {
 // SpriteSpace, over a split screen's panel by SplitFit's map, or not known,
 // with why (`why`, empty otherwise). On a `screenW` by `screenH` window, with
 // the drawn picture `pictureShape` wide over high, the settings byte read or
-// not, the dword at +split of the cockpit that built the sprite (nothing when
-// no cockpit did) and whether SplitFit was found. While the split dword is set the
+// not, the dword at +split of the cockpit CrosshairBuilds lays the sprite out by
+// (nothing when it chose none or the read failed) and whether SplitFit was found. While the split dword is set the
 // panel's map is used whatever the picture's shape, as each panel is a part
 // of the screen; it is not known when SplitFit was not found. Otherwise the
 // cockpit's projection divides the viewport's pixels by the screen's, so it
 // holds only while the picture fills the screen, and off 16:9 only once a
-// cockpit has been seen. The reasons hold no sizes, so a window dragged
+// cockpit to lay it out by was chosen. The reasons hold no sizes, so a window dragged
 // through many sizes is one reason.
 enum class SpriteFit { kUnknown, kScreen, kSplit };
 struct SpritePlan {
@@ -299,9 +301,22 @@ std::optional<std::size_t> SpritePlayer(const std::vector<SeatSeen>& seats, std:
 // the canvas's centre, or in a split screen's panel the panel's centre.
 Move Uneased(Move move, double anchorX, double anchorY, const std::optional<SplitCanvas>& split);
 
-// What the cockpit that built a crosshair sprite (SpriteBuilders::Of, 0 when
-// none did) holds, read with checked reads, as it may be freed by the time a
-// build outside its update is told it: nothing where a read failed.
+// A map of what was seen at `at` making room for `key`: when it holds
+// `most` and not `key`, those seen more than `freshMs` before `now` are let
+// go, and while it still holds `most`, the one seen longest ago.
+template <typename Map>
+void MakeRoom(Map& map, typename Map::key_type key, std::size_t most, unsigned long long now, unsigned long long freshMs) {
+    if (map.size() < most || map.count(key)) return;
+    for (auto it = map.begin(); it != map.end();)
+        it = now - it->second.at > freshMs ? map.erase(it) : std::next(it);
+    if (map.size() >= most)
+        map.erase(std::min_element(map.begin(), map.end(), [](const auto& a, const auto& b) { return a.second.at < b.second.at; }));
+}
+
+// What the cockpit a crosshair sprite's build is laid out by holds
+// (CrosshairBuilds; 0 when none), read with checked reads, as it may be freed
+// by the time a build outside its update is told it: nothing where a read
+// failed.
 struct BuilderRead {
     std::uintptr_t cockpit = 0;
     std::optional<std::uint8_t> mode;
@@ -322,6 +337,27 @@ std::optional<Move> BuiltMove(Move move, const Cockpit& c, const BuilderRead& b,
 // told its cockpit from the one inside. At most `most` sprites are kept:
 // once full, those not built within the fresh window are let go, and while
 // it is still full, the longest unbuilt.
+// The cockpits whose crosshair update ran, and when. Resident Evil 5 runs one
+// per local player: one in single player, two in split screen (rig probe,
+// 2026-12-09). At most `most` are kept, by MakeRoom.
+class CockpitsRun {
+public:
+    explicit CockpitsRun(std::size_t most) : most_(most) {}
+    void Ran(std::uintptr_t cockpit, unsigned long long now);
+    // The cockpit that ran last, while no other ran within `windowMs` of
+    // `now`; 0 while another did, or before any ran.
+    std::uintptr_t Only(unsigned long long now, unsigned long long windowMs) const;
+
+private:
+    struct Run {
+        unsigned long long at = 0;
+    };
+    std::size_t most_;
+    std::unordered_map<std::uintptr_t, Run> ran_;
+    std::uintptr_t last_ = 0;
+};
+
+
 class SpriteBuilders {
 public:
     explicit SpriteBuilders(std::size_t most) : most_(most) {}
@@ -337,6 +373,34 @@ private:
     };
     std::size_t most_;
     std::unordered_map<std::uintptr_t, Built> built_;
+};
+
+// What one build of a crosshair sprite is laid out and anchored by: the
+// cockpit that built it lately (SpriteBuilders), else, with fewer than two
+// views drawn, the only cockpit run (CockpitsRun::Only), as one player's
+// cockpit is then not in doubt; none in a split screen with no builder. That
+// cockpit's split dword and mode and anchor are read with checked reads.
+struct BuildRead {
+    std::optional<std::uint32_t> split;
+    BuilderRead anchor;
+};
+class CrosshairBuilds {
+public:
+    // A builder, and another cockpit's run, count for `freshMs`; at most
+    // `most` of each are kept.
+    CrosshairBuilds(std::size_t most, unsigned long long freshMs) : builders_(most), run_(most), freshMs_(freshMs) {}
+    // From the cockpit's crosshair update, as it starts.
+    void Ran(std::uintptr_t cockpit, unsigned long long now) { run_.Ran(cockpit, now); }
+    // One build of `sprite`, inside the update of cockpit `running` (0 outside
+    // any), with `drawnViews` views drawn; read at CanvasFit's `splitAt` and
+    // `c`'s mode and anchor.
+    BuildRead Read(std::uintptr_t sprite, std::uintptr_t running, unsigned long long now, std::size_t drawnViews, std::uint32_t splitAt,
+                   const Cockpit& c);
+
+private:
+    SpriteBuilders builders_;
+    CockpitsRun run_;
+    unsigned long long freshMs_;
 };
 
 // One crosshair sprite's read of the field that says it shows: when it was

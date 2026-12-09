@@ -292,7 +292,7 @@ SpritePlan PlanSprites(double pictureShape, double screenW, double screenH, bool
     if (!(pictureShape > 0)) return unknown("the camera's aspect has not been read yet");
     if (!hud::SameShape(pictureShape, screenW / screenH)) return unknown("the picture does not fill the window, and where it sits in it is not known");
     if (!split && !hud::SameShape(screenW / screenH, 16.0 / 9))
-        return unknown("no cockpit has been seen yet, so how it lays its canvas over a window that is not 16:9 is not known");
+        return unknown("no cockpit built the crosshair lately, so how it lays its canvas over a window that is not 16:9 is not known");
     return {SpriteFit::kScreen, {}};
 }
 
@@ -319,14 +319,37 @@ std::optional<Move> BuiltMove(Move move, const Cockpit& c, const BuilderRead& b,
     return Uneased(move, *b.anchorX, *b.anchorY, rest);
 }
 
+void CockpitsRun::Ran(std::uintptr_t cockpit, unsigned long long now) {
+    MakeRoom(ran_, cockpit, most_, now, 0);
+    ran_[cockpit].at = now;
+    last_ = cockpit;
+}
+
+std::uintptr_t CockpitsRun::Only(unsigned long long now, unsigned long long windowMs) const {
+    for (const auto& [cockpit, run] : ran_)
+        if (cockpit != last_ && now - run.at <= windowMs) return 0;
+    return last_;
+}
+
+BuildRead CrosshairBuilds::Read(std::uintptr_t sprite, std::uintptr_t running, unsigned long long now, std::size_t drawnViews, std::uint32_t splitAt,
+                                const Cockpit& c) {
+    const std::uintptr_t builder = builders_.Of(sprite, running, now, freshMs_);
+    BuildRead r;
+    r.anchor.cockpit = builder ? builder : drawnViews < 2 ? run_.Only(now, freshMs_) : 0;
+    const std::uintptr_t at = r.anchor.cockpit;
+    if (!at) return r;
+    std::uint32_t v = 0;
+    float f = 0;
+    if (mem::ReadU32(at + splitAt, v)) r.split = v;
+    if (mem::ReadU32(at + c.mode, v)) r.anchor.mode = static_cast<std::uint8_t>(v & 0xFF);
+    if (mem::ReadF(at + c.anchorX, f)) r.anchor.anchorX = f;
+    if (mem::ReadF(at + c.anchorY, f)) r.anchor.anchorY = f;
+    return r;
+}
+
 std::uintptr_t SpriteBuilders::Of(std::uintptr_t sprite, std::uintptr_t cockpit, unsigned long long now, unsigned long long freshMs) {
     if (cockpit) {
-        if (built_.size() >= most_ && !built_.count(sprite)) {
-            for (auto it = built_.begin(); it != built_.end();)
-                it = now - it->second.at > freshMs ? built_.erase(it) : std::next(it);
-            if (built_.size() >= most_)
-                built_.erase(std::min_element(built_.begin(), built_.end(), [](const auto& a, const auto& b) { return a.second.at < b.second.at; }));
-        }
+        MakeRoom(built_, sprite, most_, now, freshMs);
         built_[sprite] = {cockpit, now};
         return cockpit;
     }

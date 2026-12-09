@@ -2148,34 +2148,101 @@ void AFullListOfBuildersLetsGoOfTheStaleFirstThenTheLongestUnbuilt() {
     CHECK(b.Of(0x15, 0, 1320, 250) == shevaCockpit);
 }
 
-void TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove() {
-    reticle::SpriteBuilders builders(8);
+// A cockpit as RE5 lays one out: split dword +0xE0, mode +0x375, anchor +0x378, +0x37C (re5dx9.exe 0x9F2280).
+struct FakeCockpit {
+    alignas(4) std::array<std::uint8_t, 0x400> bytes{};
+    FakeCockpit(std::uint32_t split, std::uint8_t mode, float ax, float ay) {
+        std::memcpy(&bytes[0xE0], &split, 4);
+        bytes[0x375] = mode;
+        std::memcpy(&bytes[0x378], &ax, 4);
+        std::memcpy(&bytes[0x37C], &ay, 4);
+    }
+    std::uintptr_t At() const { return reinterpret_cast<std::uintptr_t>(bytes.data()); }
+};
+
+reticle::Cockpit Re5Cockpit() {
     reticle::Cockpit c;
+    c.mode = 0x375;
+    c.anchorX = 0x378;
+    c.anchorY = 0x37C;
     c.projecting = 0b1010;  // modes 1 and 3 project (re5dx9.exe 0x9F22F6)
-    const std::uintptr_t chrisCockpit = 0x100, shevaCockpit = 0x200, aim1 = 0x10;
-    // Chris's cockpit builds aim1, then Sheva's update runs last; aim1's build outside both is still Chris's,
-    // so Place reads Chris's split side and the move takes Chris's anchor out, not Sheva's.
-    CHECK(builders.Of(aim1, chrisCockpit, 1000, 250) == chrisCockpit);
-    CHECK(builders.Of(0x20, shevaCockpit, 1001, 250) == shevaCockpit);
-    const std::uintptr_t outside = builders.Of(aim1, 0, 1002, 250);
-    CHECK(outside == chrisCockpit);
+    return c;
+}
+
+void TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove() {
+    const reticle::Cockpit c = Re5Cockpit();
+    const float cx = static_cast<float>(reticle::kSpriteWidth / 2), cy = static_cast<float>(reticle::kSpriteHeight / 2);
+    const FakeCockpit chris(1, 3, cx + 10, cy + 5), sheva(1, 0, cx - 40, cy - 40);
+    reticle::CrosshairBuilds builds(8, 250);
+    const std::uintptr_t aim1 = 0x10, other = 0x20;
+    // Split screen: Chris's update builds aim1, then Sheva's update runs last; aim1's build outside any update is
+    // still Chris's, read off Chris's cockpit, not off the one run last nor off none.
+    builds.Ran(chris.At(), 1000);
+    const reticle::BuildRead inside = builds.Read(aim1, chris.At(), 1000, 2, 0xE0, c);
+    builds.Ran(sheva.At(), 1001);
+    CHECK(builds.Read(other, sheva.At(), 1001, 2, 0xE0, c).anchor.cockpit == sheva.At());
+    const reticle::BuildRead outside = builds.Read(aim1, 0, 1002, 2, 0xE0, c);
+    CHECK(outside.anchor.cockpit == chris.At());
+    CHECK(outside.split == std::optional<std::uint32_t>(1));
+    CHECK(outside.anchor.mode == std::optional<std::uint8_t>(3));
+    CHECK(outside.anchor.anchorX && uht::test::Near(*outside.anchor.anchorX, cx + 10));
+    CHECK(outside.anchor.anchorY && uht::test::Near(*outside.anchor.anchorY, cy + 5));
+    // Both builds take Chris's eased anchor out of the move alike.
     const reticle::Move m{30, -20};
-    const reticle::BuilderRead chris{outside, std::uint8_t{3}, float(reticle::kSpriteWidth / 2 + 10), float(reticle::kSpriteHeight / 2 + 5)};
-    const std::optional<reticle::Move> eased = reticle::BuiltMove(m, c, chris, std::nullopt);
-    CHECK(eased && uht::test::Near(eased->x, 20) && uht::test::Near(eased->y, -25));
-    // The build inside the update gets the same move from the same reads.
-    const reticle::BuilderRead inside{builders.Of(aim1, chrisCockpit, 1003, 250), chris.mode, chris.anchorX, chris.anchorY};
-    const std::optional<reticle::Move> again = reticle::BuiltMove(m, c, inside, std::nullopt);
-    CHECK(again && uht::test::Near(again->x, eased->x) && uht::test::Near(again->y, eased->y));
+    const std::optional<reticle::Move> a = reticle::BuiltMove(m, c, inside.anchor, std::nullopt);
+    const std::optional<reticle::Move> b = reticle::BuiltMove(m, c, outside.anchor, std::nullopt);
+    CHECK(a && b && uht::test::Near(a->x, 20) && uht::test::Near(a->y, -25) && uht::test::Near(b->x, 20) && uht::test::Near(b->y, -25));
+    // A sprite with no builder lately in a split screen is laid out by none, even with a cockpit run.
+    const reticle::BuildRead none = builds.Read(0x30, 0, 1002, 2, 0xE0, c);
+    CHECK(none.anchor.cockpit == 0 && !none.split && !none.anchor.mode);
+    CHECK(!reticle::BuiltMove(m, c, none.anchor, std::nullopt));
     // A mode laid out from the canvas's centre leaves the move as it is, whatever the anchor reads.
-    const std::optional<reticle::Move> centred = reticle::BuiltMove(m, c, {chrisCockpit, std::uint8_t{2}, std::nullopt, std::nullopt}, std::nullopt);
+    const std::optional<reticle::Move> centred = reticle::BuiltMove(m, c, {chris.At(), std::uint8_t{2}, std::nullopt, std::nullopt}, std::nullopt);
     CHECK(centred && uht::test::Near(centred->x, 30) && uht::test::Near(centred->y, -20));
-    // Not known: no cockpit built it, its mode does not read, or it projects and its anchor does not read.
-    CHECK(!reticle::BuiltMove(m, c, {0, std::uint8_t{2}, 0.0f, 0.0f}, std::nullopt));
-    CHECK(!reticle::BuiltMove(m, c, {chrisCockpit, std::nullopt, 640.0f, 360.0f}, std::nullopt));
-    CHECK(!reticle::BuiltMove(m, c, {chrisCockpit, std::uint8_t{1}, 640.0f, std::nullopt}, std::nullopt));
-    // Built too long ago, the build outside is told no cockpit, so its move is not known.
-    CHECK(!reticle::BuiltMove(m, c, {builders.Of(aim1, 0, 1300, 250), std::uint8_t{2}, 0.0f, 0.0f}, std::nullopt));
+    // A mode or, where it projects, an anchor that does not read: not known.
+    CHECK(!reticle::BuiltMove(m, c, {chris.At(), std::nullopt, 640.0f, 360.0f}, std::nullopt));
+    CHECK(!reticle::BuiltMove(m, c, {chris.At(), std::uint8_t{1}, 640.0f, std::nullopt}, std::nullopt));
+}
+
+void AFullMapMakesRoomByTheStaleThenTheOldest() {
+    std::unordered_map<std::uintptr_t, reticle::ShownRead> shown;
+    for (std::uintptr_t i = 0; i < 3; ++i) shown[i] = {1000 + i * 100, true, 0};
+    // Not full, or already holding the key: nothing goes.
+    reticle::MakeRoom(shown, 9, 4, 1300, 250);
+    reticle::MakeRoom(shown, 1, 3, 1300, 250);
+    CHECK(shown.size() == 3);
+    // Full: those seen more than 250 ms ago go, the fresh stay.
+    reticle::MakeRoom(shown, 9, 3, 1300, 250);
+    CHECK(shown.size() == 2 && shown.count(1) && shown.count(2));
+    // Full with none stale: only the oldest goes.
+    reticle::MakeRoom(shown, 9, 2, 1300, 250);
+    CHECK(shown.size() == 1 && shown.count(2));
+}
+
+void InSinglePlayerTheOneCockpitRunLaysOutASpriteWithNoBuilder() {
+    const reticle::Cockpit c = Re5Cockpit();
+    const float cx = static_cast<float>(reticle::kSpriteWidth / 2), cy = static_cast<float>(reticle::kSpriteHeight / 2);
+    const FakeCockpit chris(0, 1, cx + 10, cy + 5), sheva(1, 0, cx, cy);
+    reticle::CrosshairBuilds builds(8, 250);
+    const std::uintptr_t aim1 = 0x10;
+    // Before any cockpit runs (its hook not yet in), nothing lays the sprite out.
+    CHECK(builds.Read(aim1, 0, 900, 1, 0xE0, c).anchor.cockpit == 0);
+    // One view drawn and one cockpit run: a sprite never built inside it, or built too long ago (a scope that stops
+    // the update), is laid out and anchored by that cockpit.
+    builds.Ran(chris.At(), 1000);
+    const reticle::BuildRead fresh = builds.Read(aim1, 0, 1000, 1, 0xE0, c);
+    CHECK(fresh.anchor.cockpit == chris.At() && fresh.split == std::optional<std::uint32_t>(0) && fresh.anchor.mode == std::optional<std::uint8_t>(1));
+    const std::optional<reticle::Move> moved = reticle::BuiltMove({30, -20}, c, fresh.anchor, std::nullopt);
+    CHECK(moved && uht::test::Near(moved->x, 20) && uht::test::Near(moved->y, -25));
+    CHECK(builds.Read(aim1, 0, 5000, 1, 0xE0, c).anchor.cockpit == chris.At());
+    // Two views drawn: no builder is none, whatever ran.
+    CHECK(builds.Read(aim1, 0, 1000, 2, 0xE0, c).anchor.cockpit == 0);
+    // Two cockpits run within the window: which is not known, even with one view drawn.
+    builds.Ran(sheva.At(), 1100);
+    CHECK(builds.Read(aim1, 0, 1100, 1, 0xE0, c).anchor.cockpit == 0);
+    // Once only one runs again, past the window, it is that one.
+    builds.Ran(chris.At(), 1400);
+    CHECK(builds.Read(aim1, 0, 1400, 1, 0xE0, c).anchor.cockpit == chris.At());
 }
 
 void TheEasedAnchorIsTakenOutFromWhereTheCleanAimRests() {
@@ -3607,6 +3674,8 @@ int main() {
     Run("ASpriteBuiltOutsideItsCockpitIsToldItsCockpitFromTheBuildInside", ASpriteBuiltOutsideItsCockpitIsToldItsCockpitFromTheBuildInside);
     Run("AFullListOfBuildersLetsGoOfTheStaleFirstThenTheLongestUnbuilt", AFullListOfBuildersLetsGoOfTheStaleFirstThenTheLongestUnbuilt);
     Run("TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove", TheCockpitThatBuiltASpriteLaysItOutAndAnchorsItsMove);
+    Run("InSinglePlayerTheOneCockpitRunLaysOutASpriteWithNoBuilder", InSinglePlayerTheOneCockpitRunLaysOutASpriteWithNoBuilder);
+    Run("AFullMapMakesRoomByTheStaleThenTheOldest", AFullMapMakesRoomByTheStaleThenTheOldest);
     Run("TheSightsAreReadOffEachPlayersOwnCrosshair", TheSightsAreReadOffEachPlayersOwnCrosshair);
     Run("AViewportIsDrawnByItsVisibleFlagElseBitZeroOfItsAttr", AViewportIsDrawnByItsVisibleFlagElseBitZeroOfItsAttr);
     Run("AnMtStringsLayoutIsReadOffItsConstructor", AnMtStringsLayoutIsReadOffItsConstructor);

@@ -102,8 +102,8 @@ void GuiReticle::Move(const view::Frame& frame, double screenW, double screenH) 
         log::Line("reticle: the canvas is %.0f by %.0f (%d %d %d %d); the camera's aspect is %.3f", canvas->first, canvas->second, rect[0], rect[1],
                   rect[2], rect[3], frame.aspect);
     }
-    // Checked on posed frames, and on every frame while it holds the pose so it lets go again; not on a frame drawn
-    // unposed for another reason (a title or menu camera of its own shape), which would hold and let go to no purpose.
+    // Checked on posed frames, and on every frame while it is out of place so it comes back; not on a frame drawn
+    // unposed for another reason (a title or menu camera of its own shape), which would put it out and back to no purpose.
     if (!frame.posed && unsettled_.empty()) {
         PutBack();
         return;
