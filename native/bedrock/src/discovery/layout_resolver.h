@@ -5,7 +5,6 @@
 
 #include <cstdint>
 
-#include "entity_access.h"
 #include "image_scan.h"
 
 namespace uht::bedrock::discovery {
@@ -41,11 +40,12 @@ struct ResolvedLayout {
 };
 
 // Recover the layout from the setupCamera the code resolver found, logging
-// each offset and what evidence carried it. `camera` is CameraComponent's size
-// as the lea and shl its lookups build it from. False means a field was missing
+// each offset and what evidence carried it. `componentBytes` is
+// CameraComponent's size, which every field must fit in, or 0 when it was not
+// read. False means a field was missing
 // or its evidence was ambiguous, which leaves the game unmodified rather than
 // writing a head transform into a field that merely looked like the right one.
-bool ResolveLayout(const ModuleImage& image, std::uint32_t cameraSetupRva, const LeaShift& camera,
+bool ResolveLayout(const ModuleImage& image, std::uint32_t cameraSetupRva, std::uint32_t componentBytes,
                    ResolvedLayout& out);
 
 }  // namespace uht::bedrock::discovery

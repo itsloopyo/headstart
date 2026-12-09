@@ -201,7 +201,11 @@ bool ReadCameraLookup(const ModuleImage& image, std::uint32_t function, LookupRe
     return true;
 }
 
-void ResolveEntityAccess(const ModuleImage& image, const EntityLayout& camera, EntityAccess& out) {
+void ResolveEntityAccess(const ModuleImage& image, const std::optional<LookupRead>& lookup, EntityAccess& out) {
+    if (!lookup) {
+        return;
+    }
+    const EntityLayout& camera = lookup->Walk;
     log::Line("Reading component sizes and the head yaw getter's registry walk...");
     std::array<ComponentSize, 2> sizes{{{"ActorOwnerComponent", kActorOwnerComponentHash},
                                         {"BlockSourceComponent", kBlockSourceComponentHash}}};

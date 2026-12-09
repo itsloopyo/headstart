@@ -4,15 +4,19 @@
 #include "session_access.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <initializer_list>
 
 #include "cameraunlock/logging/file_log.h"
+#include "cameraunlock/memory/x86_decode.h"
 #include "code_bytes.h"
 #include "code_contract.h"
 
 namespace uht::bedrock::discovery {
 namespace {
+
+using cameraunlock::memory::Insn;
 
 // Only relocations and member offsets are masked. The called entity helpers
 // have their own contracts; masking a call target alone is not enough. Where a
@@ -67,21 +71,6 @@ constexpr std::size_t kInGameLevelSlotAt = 42;
 constexpr std::size_t kInGameMultiplayerSlotAt = 61;
 const CodeContract kPrimary{11, 0x4a17aedd2de72a2cULL, {{2, 4}}};
 constexpr std::size_t kPrimaryFlagAt = 2;
-// The level data getter checks its reference is set before returning the data
-// member: through the assert handler, and (from 1.26) with the asserts compiled
-// down to a trap. Reference is where the reference member is read, Data the
-// data member, and ReferenceAgain where the reference is read a second time,
-// which must be the same member.
-struct LevelDataShape {
-    CodeContract Contract;
-    std::size_t Reference;
-    std::size_t ReferenceAgain;
-    std::size_t Data;
-};
-const LevelDataShape kLevelDataAsserted{{161, 0xab584ecc93ba3da1ULL,
-    {{11, 4}, {21, 4}, {33, 4}, {40, 4}, {47, 4}, {53, 4}, {58, 4}, {80, 4},
-     {92, 4}, {104, 4}, {111, 4}, {118, 4}, {124, 4}, {129, 4}, {151, 4}}}, 11, 80, 151};
-const LevelDataShape kLevelDataTrapped{{52, 0x1e0fa899948ebeabULL, {{3, 4}, {20, 4}}}, 3, 3, 20};
 // A level getter returning the address of a member of the level data.
 const CodeContract kDataMember{31, 0xfcca29f592a56fc6ULL, {{10, 4}, {16, 4}, {22, 4}}};
 constexpr std::size_t kDataMemberDataSlotAt = 10;
@@ -162,17 +151,18 @@ const unsigned char* CallTarget(const unsigned char* code, std::size_t displacem
 
 bool ResolveData(const ModuleImage& image, const void* vtable, std::uint32_t slot,
                   std::uint32_t& reference, std::uint32_t& data) {
-    const unsigned char* getter = Virtual(image, vtable, slot);
-    for (const LevelDataShape* shape : {&kLevelDataAsserted, &kLevelDataTrapped}) {
-        if (!IsCode(image, getter, shape->Contract) ||
-            Read32(getter + shape->Reference) != Read32(getter + shape->ReferenceAgain)) {
-            continue;
-        }
-        reference = Read32(getter + shape->Reference);
-        data = Read32(getter + shape->Data);
-        return true;
+    const unsigned char* const getter = Virtual(image, vtable, slot);
+    const unsigned char* const text = image.Base + image.TextRva;
+    if (!InRange(reinterpret_cast<std::uintptr_t>(getter), 1, reinterpret_cast<std::uintptr_t>(text), image.TextSize)) {
+        return false;
     }
-    return false;
+    const auto read = DecodeLevelData(getter, image.TextSize - static_cast<std::size_t>(getter - text));
+    if (!read) {
+        return false;
+    }
+    reference = read->Reference;
+    data = read->Data;
+    return true;
 }
 
 // A getter of a pointer member: mov rax, [rcx + member]; ret. The level
@@ -223,7 +213,161 @@ bool LevelDataMember(const ModuleImage& image, const void* vtable, std::uint32_t
     return true;
 }
 
+// The value a failed assert stores on its way to crashing the game.
+constexpr std::uint32_t kAssertTrap = 0xDEADC0DE;
+// Far more code than the getter has, with its asserts.
+constexpr std::size_t kLevelDataBytes = 0x100;
+constexpr int kLevelDataSteps = 128;
+
+// What a register holds in the level data getter: nothing known, the level, or
+// the pointer the level keeps at Member.
+struct Held {
+    enum class Kind { Unknown, Level, Member };
+    Kind What = Kind::Unknown;
+    std::uint32_t Member = 0;
+};
+
+// Walks the getter's every path from its entry to a ret. A path that fails an
+// assert is dropped: one that stores kAssertTrap, executes int3 or ud2, or makes
+// any call, which is taken for the assert handler's; the rest must all
+// check and return the same members.
+class LevelDataWalk {
+public:
+    LevelDataWalk(const unsigned char* code, std::size_t available)
+        : m_code(code), m_available(std::min(available, kLevelDataBytes)) {}
+
+    std::optional<LevelDataRead> Run() {
+        Registers entry{};
+        entry[kRcx].What = Held::Kind::Level;
+        if (!Path(0, entry, std::nullopt)) return std::nullopt;
+        return m_found;
+    }
+
+private:
+    static constexpr std::size_t kRax = 0;
+    static constexpr std::size_t kRcx = 1;
+    static constexpr std::size_t kRsp = 4;
+    using Registers = std::array<Held, 16>;
+
+    // False when the path from `at` does something else than such a getter.
+    bool Path(std::size_t at, Registers registers, std::optional<std::uint32_t> checked) {
+        std::optional<std::uint32_t> compared;
+        for (;;) {
+            Insn insn;
+            if (++m_steps > kLevelDataSteps || at >= m_available ||
+                !cameraunlock::memory::DecodeX64(m_code + at, m_available - at, static_cast<std::uint32_t>(at), insn) ||
+                insn.addr_size) {
+                return false;
+            }
+            const std::size_t next = at + insn.len;
+            const unsigned char op = insn.opcode;
+            const bool oneByte = insn.map == 0;
+
+            const bool ud2 = insn.map == 1 && insn.opcode2 == 0x0B;
+            const bool trap = oneByte && op == 0xC7 && insn.HasMemory() &&
+                              static_cast<std::uint32_t>(insn.imm) == kAssertTrap;
+            const bool call = oneByte && (op == 0xE8 || (op == 0xFF && (insn.reg & 7) == 2));
+            if (ud2 || trap || call || (oneByte && op == 0xCC)) return true;
+
+            if (oneByte && op == 0xC3) {
+                const Held& returned = registers[kRax];
+                if (returned.What != Held::Kind::Member || !checked) return false;
+                const LevelDataRead read{*checked, returned.Member};
+                if (m_found && !(*m_found == read)) return false;
+                m_found = read;
+                return true;
+            }
+            if (oneByte && (op == 0xE9 || op == 0xEB)) {
+                at = insn.target;
+                continue;
+            }
+            if ((oneByte && op >= 0x70 && op <= 0x7F) || (insn.map == 1 && insn.opcode2 >= 0x80 && insn.opcode2 <= 0x8F)) {
+                // The byte checked by the compare just before is set on one
+                // side of a je or jne only.
+                const unsigned condition = (oneByte ? op : insn.opcode2) & 0xFu;
+                std::optional<std::uint32_t> taken = checked;
+                std::optional<std::uint32_t>& set = condition == 5 ? taken : checked;
+                if (compared && (condition == 4 || condition == 5)) {
+                    if (set && *set != *compared) return false;
+                    set = compared;
+                }
+                compared.reset();
+                if (!Path(insn.target, registers, taken)) return false;
+                at = next;
+                continue;
+            }
+            compared.reset();
+            if (!Step(insn, registers, compared)) return false;
+            at = next;
+        }
+    }
+
+    // One instruction that does not branch. `compared` is the member whose first
+    // byte it compares with 0, if it does.
+    static bool Step(const Insn& insn, Registers& registers, std::optional<std::uint32_t>& compared) {
+        if (insn.map == 1) return insn.opcode2 == 0x1F;  // nop
+        if (insn.map != 0) return false;
+        const unsigned char op = insn.opcode;
+        const unsigned ext = insn.reg & 7u;
+        const unsigned opReg = (op & 7u) | (insn.rex_b ? 8u : 0u);
+        if (op >= 0x50 && op <= 0x57) return true;  // push
+        if (op >= 0x58 && op <= 0x5F) {             // pop
+            registers[opReg] = {};
+            return true;
+        }
+        if (op >= 0xB8 && op <= 0xBF) {  // mov r, imm
+            registers[opReg] = {};
+            return true;
+        }
+        if ((op == 0x90 && !insn.rex_b) || op == 0x85) return true;  // nop, test
+        // add and sub of rsp, and a compare of memory or a register with an immediate.
+        if (op == 0x80 || op == 0x81 || op == 0x83) {
+            if (ext == 7) {
+                if (op == 0x80 && insn.HasMemory() && insn.index == Insn::kNone && insn.disp == 0 && insn.imm == 0 &&
+                    insn.base >= 0 && insn.base < 16) {
+                    const Held& base = registers[static_cast<std::size_t>(insn.base)];
+                    if (base.What == Held::Kind::Member) {
+                        compared = base.Member;
+                    }
+                }
+                return true;
+            }
+            return op != 0x80 && insn.rex_w && (ext == 0 || ext == 5) && insn.mod == 3 && insn.rm == kRsp;
+        }
+        if (op == 0x89) {  // mov r/m, r
+            if (insn.HasMemory()) return insn.base == static_cast<int>(kRsp);
+            registers[insn.rm] = insn.rex_w ? registers[insn.reg] : Held{};
+            return true;
+        }
+        if (op == 0x8B) {  // mov r, r/m
+            Held value;
+            if (insn.mod == 3) {
+                if (insn.rex_w) value = registers[insn.rm];
+            } else if (insn.rex_w && insn.index == Insn::kNone && insn.base >= 0 && insn.base < 16 && insn.disp > 0 &&
+                       registers[static_cast<std::size_t>(insn.base)].What == Held::Kind::Level) {
+                value = {Held::Kind::Member, static_cast<std::uint32_t>(insn.disp)};
+            }
+            registers[insn.reg] = value;
+            return true;
+        }
+        if (op == 0x8D) {  // lea
+            registers[insn.reg] = {};
+            return true;
+        }
+        return false;
+    }
+
+    const unsigned char* m_code;
+    std::size_t m_available;
+    int m_steps = 0;
+    std::optional<LevelDataRead> m_found;
+};
+
 }  // namespace
+
+std::optional<LevelDataRead> DecodeLevelData(const unsigned char* code, std::size_t available) {
+    return LevelDataWalk(code, available).Run();
+}
 
 bool ResolveClientAccess(const ModuleImage& image, const void* vtable, ClientAccess& out) {
     const auto level = FindVirtual(image, vtable, kLevel);

@@ -70,11 +70,11 @@ void Discover(Discovered& out) {
         throw std::runtime_error(
             "the camera was not found in this build (the log above says which step); the game runs unmodified");
     }
-    if (!discovery::ResolveLayout(out.image, out.code.CameraSetup, out.code.Camera, out.layout)) {
+    if (!discovery::ResolveLayout(out.image, out.code.CameraSetup, out.code.Lookup ? out.code.Lookup->Bytes : 0, out.layout)) {
         throw std::runtime_error(
             "the camera's fields were not found in setupCamera (the log above says which); the game runs unmodified");
     }
-    discovery::ResolveEntityAccess(out.image, out.code.Registry, out.entities);
+    discovery::ResolveEntityAccess(out.image, out.code.Lookup, out.entities);
     log::Line("Reading HitResult's layout from the code that writes and reads it...");
     out.hits = discovery::ResolveHitEvidence(out.image);
     discovery::ResolveBlockAccess(out.image, out.hits, out.blocks);

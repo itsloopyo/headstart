@@ -7,6 +7,7 @@
 
 #include <cstring>
 #include <optional>
+#include <vector>
 
 #include "cameraunlock/logging/file_log.h"
 #include "cameraunlock/memory/safe_memory.h"
@@ -17,15 +18,15 @@ namespace uht::bedrock::discovery {
 namespace {
 
 
-// setupCamera reads nine floats through the component and takes one address.
-// The cap is what keeps this allocation-free; overflowing it means the function
-// is not the shape this reads and the resolve fails rather than truncating.
-constexpr std::size_t kMaxAccesses = 64;
-
 // The first two integer argument registers. The client instance is loaded
 // straight into one of them on its way to the getter.
 constexpr unsigned kRcx = 1;
 constexpr unsigned kRdx = 2;
+// The frame register, which locals are read through.
+constexpr unsigned kRbp = 5;
+
+// The most a CameraComponent is taken to hold when its size was not read.
+constexpr std::uint32_t kMaxComponentBytes = 0x400;
 
 // How far into the function the prologue may park `this`.
 constexpr std::uint32_t kPrologueWindow = 0x60;
@@ -89,20 +90,6 @@ struct Access {
     std::uint32_t Next;
 };
 
-struct AccessList {
-    Access Items[kMaxAccesses];
-    std::size_t Count = 0;
-    bool Overflowed = false;
-
-    void Add(const Access& access) {
-        if (Count == kMaxAccesses) {
-            Overflowed = true;
-            return;
-        }
-        Items[Count++] = access;
-    }
-};
-
 // F3 [REX] 0F 10 /r - movss xmm, [base + disp], or with F2, movsd (two floats).
 bool MatchScalarLoad(const unsigned char* base, std::uint32_t rva, unsigned char mandatory,
                      Access& out) {
@@ -150,76 +137,6 @@ bool MatchMovLoad(const unsigned char* base, std::uint32_t rva, Access& out) {
     }
     out = {rva, mem.Displacement, mem.Reg, mem.Base, rva + 2 + mem.Length};
     return true;
-}
-
-// The register the CameraComponent pointer ends up in.
-//
-// The registry walk finishes by scaling the component index by the class size,
-// as `camera` builds it: `lea rX, [rI + rI*s]` then `shl eX, n` (index * 0x120
-// is s = 8, n = 5), and the `add` that applies it names the pointer. The three
-// are matched by shape rather than by byte pattern because the register
-// allocation differs between builds that compile the same source - 20260806
-// used rdx/rax where 20260812 used rcx/rdi.
-//
-// Nothing when nothing matched or when two different registers did, either of
-// which means the component pointer is not identified and nothing may be read
-// through it.
-std::optional<unsigned> FindComponentRegister(const ModuleImage& image, const FunctionBounds& bounds, const LeaShift& camera) {
-    const unsigned char* const base = image.Base;
-    std::optional<unsigned> found;
-    bool ambiguous = false;
-
-    for (std::uint32_t rva = bounds.Begin; rva + 16 <= bounds.End; ++rva) {
-        const unsigned char* const p = base + rva;
-        if (!IsRexW(p[0]) || p[1] != 0x8D || (p[2] & 0xC7) != 0x04) {
-            continue;
-        }
-        const unsigned char sib = p[3];
-        if (static_cast<unsigned>(sib >> 6) != camera.SibScale || ((sib >> 3) & 7) != (sib & 7)) {
-            continue;
-        }
-        const unsigned scaled = ((p[2] >> 3) & 7) | (RexR(p[0]) << 3);
-
-        std::uint32_t afterShift = 0;
-        for (std::uint32_t probe = rva + 4; probe + 3 <= bounds.End && probe < rva + 24; ++probe) {
-            const unsigned prefix = IsRex(base[probe]) ? 1u : 0u;
-            const unsigned char* const shl = base + probe + prefix;
-            if (shl[0] != 0xC1 || (shl[1] & 0xC0) != 0xC0 || (shl[1] & 0x38) != 0x20 ||
-                shl[2] != static_cast<unsigned char>(camera.Shift)) {
-                continue;
-            }
-            if (((shl[1] & 7) | (RexB(base[probe]) << 3)) != scaled) {
-                continue;
-            }
-            afterShift = probe + prefix + 3;
-            break;
-        }
-        if (afterShift == 0) {
-            continue;
-        }
-
-        for (std::uint32_t probe = afterShift; probe + 3 <= bounds.End && probe < afterShift + 24;
-             ++probe) {
-            const unsigned char* const add = base + probe;
-            if (!IsRexW(add[0]) || add[1] != 0x01 || (add[2] & 0xC0) != 0xC0) {
-                continue;
-            }
-            if ((((add[2] >> 3) & 7) | (RexR(add[0]) << 3)) != scaled) {
-                continue;
-            }
-            const unsigned component = (add[2] & 7) | (RexB(add[0]) << 3);
-            ambiguous = ambiguous || (found && *found != component);
-            found = component;
-            break;
-        }
-    }
-
-    if (ambiguous) {
-        cameraunlock::logging::Line(
-            "  the component pointer lands in more than one register; not guessing.");
-        return std::nullopt;
-    }
-    return found;
 }
 
 // The register the prologue parks `this` in, which is where the client
@@ -280,22 +197,27 @@ std::uint32_t FindClientInstanceOffset(const ModuleImage& image, const FunctionB
     return found;
 }
 
-// Every field read through the component, in address order.
-void CollectAccesses(const ModuleImage& image, const FunctionBounds& bounds, unsigned component,
-                     AccessList& floats, AccessList& pairs, AccessList& addresses) {
-    const unsigned char* const base = image.Base;
+// Every float, float pair and address the function takes off a register, in
+// address order.
+struct Accesses {
+    std::vector<Access> Floats;
+    std::vector<Access> Pairs;
+    std::vector<Access> Addresses;
+};
+
+Accesses CollectAccesses(const ModuleImage& image, const FunctionBounds& bounds) {
+    Accesses out;
     for (std::uint32_t rva = bounds.Begin; rva + 8 <= bounds.End; ++rva) {
         Access access;
-        if (MatchScalarLoad(base, rva, 0xF3, access) && access.Base == component) {
-            floats.Add(access);
-        }
-        if (MatchScalarLoad(base, rva, 0xF2, access) && access.Base == component) {
-            pairs.Add(access);
-        }
-        if (MatchLea(base, rva, access) && access.Base == component) {
-            addresses.Add(access);
-        }
+        if (MatchScalarLoad(image.Base, rva, 0xF3, access)) out.Floats.push_back(access);
+        if (MatchScalarLoad(image.Base, rva, 0xF2, access)) out.Pairs.push_back(access);
+        if (MatchLea(image.Base, rva, access)) out.Addresses.push_back(access);
     }
+    return out;
+}
+
+void KeepBase(std::vector<Access>& accesses, unsigned base) {
+    std::erase_if(accesses, [base](const Access& access) { return access.Base != base; });
 }
 
 // The orientation quaternion: the lowest offset whose four float lanes are all
@@ -303,14 +225,14 @@ void CollectAccesses(const ModuleImage& image, const FunctionBounds& bounds, uns
 // what separates the pose from the loose floats beside it. The projection block
 // (near, aspect, fov, far) is read whole as well, so a block holding either
 // projection input is not the pose.
-std::uint32_t FindOrientation(const AccessList& floats, const AccessList& pairs,
+std::uint32_t FindOrientation(const std::vector<Access>& floats, const std::vector<Access>& pairs,
                               std::uint32_t aspect, std::uint32_t fov) {
     const auto read = [&](std::int32_t offset) {
-        for (std::size_t j = 0; j < floats.Count; ++j) {
-            if (floats.Items[j].Displacement == offset) return true;
+        for (std::size_t j = 0; j < floats.size(); ++j) {
+            if (floats[j].Displacement == offset) return true;
         }
-        for (std::size_t j = 0; j < pairs.Count; ++j) {
-            const std::int32_t d = pairs.Items[j].Displacement;
+        for (std::size_t j = 0; j < pairs.size(); ++j) {
+            const std::int32_t d = pairs[j].Displacement;
             if (d == offset || d + 4 == offset) return true;
         }
         return false;
@@ -331,8 +253,8 @@ std::uint32_t FindOrientation(const AccessList& floats, const AccessList& pairs,
             found = offset;
         }
     };
-    for (std::size_t i = 0; i < floats.Count; ++i) consider(floats.Items[i].Displacement);
-    for (std::size_t i = 0; i < pairs.Count; ++i) consider(pairs.Items[i].Displacement);
+    for (std::size_t i = 0; i < floats.size(); ++i) consider(floats[i].Displacement);
+    for (std::size_t i = 0; i < pairs.size(); ++i) consider(pairs[i].Displacement);
     return found;
 }
 
@@ -378,24 +300,36 @@ bool MatchMulssRegisters(const unsigned char* base, std::uint32_t rva, unsigned&
     return true;
 }
 
-// The two projection inputs, told apart by what the code does with them rather
-// than by where they sit.
-//
+// Where setupCamera keeps the CameraComponent and the two projection inputs in
+// it, told apart by what the code does with them rather than by where they sit.
+struct Projection {
+    unsigned Component;
+    std::uint32_t Aspect;
+    std::uint32_t Fov;
+
+    bool operator==(const Projection&) const = default;
+};
+
 // setupCamera builds the projection as 1/(aspect * tan(fov/2)) and 1/tan(fov/2),
 // so the field of view is the float halved and handed to the tangent, and the
 // aspect ratio is the float that tangent's result is then multiplied by. The
 // four floats read in that block are otherwise indistinguishable: two of them
-// are the near and far planes, read the same way, one instruction apart.
+// are the near and far planes, read the same way, one instruction apart. The
+// register all of them are read through holds the component.
+//
+// This is how the component is found, not by how its address is computed: that
+// turns on the component's size, so an update that adds a field to it changes
+// the instructions.
 //
 // The half-angle constant is checked rather than assumed, because it is what
-// makes "this float is an angle" evidence instead of a guess.
-void FindProjectionFields(const ModuleImage& image, const FunctionBounds& bounds,
-                          const AccessList& floats, std::uint32_t& aspectOut,
-                          std::uint32_t& fovOut) {
+// makes "this float is an angle" evidence instead of a guess. Nothing when no
+// read is one, or when two are and differ.
+std::optional<Projection> FindProjection(const ModuleImage& image, const FunctionBounds& bounds,
+                                         const std::vector<Access>& floats) {
     const unsigned char* const base = image.Base;
+    std::optional<Projection> found;
 
-    for (std::size_t i = 0; i < floats.Count; ++i) {
-        const Access& fov = floats.Items[i];
+    for (const Access& fov : floats) {
         std::uint32_t constant = 0;
         std::uint32_t afterMultiply = 0;
         if (!MatchMulssRipConstant(base, fov.Next, fov.Reg, constant, afterMultiply)) {
@@ -426,59 +360,65 @@ void FindProjectionFields(const ModuleImage& image, const FunctionBounds& bounds
             }
             // The aspect ratio is whatever was last loaded into the register
             // the tangent is being scaled into.
-            for (std::size_t j = 0; j < floats.Count; ++j) {
-                const Access& candidate = floats.Items[j];
-                if (candidate.Reg == dest && candidate.Site < rva) {
-                    aspectOut = static_cast<std::uint32_t>(candidate.Displacement);
-                }
+            const Access* aspect = nullptr;
+            for (const Access& candidate : floats) {
+                if (candidate.Reg == dest && candidate.Site < rva) aspect = &candidate;
             }
+            if (aspect == nullptr || aspect->Base != fov.Base) {
+                break;
+            }
+            const Projection read{fov.Base, static_cast<std::uint32_t>(aspect->Displacement),
+                                  static_cast<std::uint32_t>(fov.Displacement)};
+            if (found && !(*found == read)) {
+                cameraunlock::logging::Line("  setupCamera builds two projections; not guessing.");
+                return std::nullopt;
+            }
+            found = read;
             break;
         }
-        fovOut = static_cast<std::uint32_t>(fov.Displacement);
-        return;
     }
+    return found;
 }
 
-bool Resolve(const ModuleImage& image, std::uint32_t cameraSetupRva, const LeaShift& camera,
-             ResolvedLayout& out) {
+bool Resolve(const ModuleImage& image, std::uint32_t cameraSetupRva, std::uint32_t componentBytes,
+                   ResolvedLayout& out) {
     FunctionBounds bounds;
     if (!FunctionContaining(image, cameraSetupRva, bounds)) {
         cameraunlock::logging::Line("  setupCamera has no .pdata entry; cannot read its code.");
         return false;
     }
 
-    out.ClientInstance =
-        FindClientInstanceOffset(image, bounds, FindThisRegister(image, bounds));
+    const unsigned thisRegister = FindThisRegister(image, bounds);
+    out.ClientInstance = FindClientInstanceOffset(image, bounds, thisRegister);
 
-    const std::optional<unsigned> component = FindComponentRegister(image, bounds, camera);
-    if (!component) {
+    Accesses accesses = CollectAccesses(image, bounds);
+    const std::optional<Projection> projection = FindProjection(image, bounds, accesses.Floats);
+    if (!projection) {
         cameraunlock::logging::Line(
-            "  could not follow setupCamera to the camera component; nothing read.");
+            "  setupCamera's projection does not read as one field of view halved, its tangent taken and scaled by "
+            "an aspect ratio beside it; nothing read.");
         return false;
     }
-
-    AccessList floats;
-    AccessList pairs;
-    AccessList addresses;
-    CollectAccesses(image, bounds, *component, floats, pairs, addresses);
-    if (floats.Overflowed || pairs.Overflowed || addresses.Overflowed) {
-        cameraunlock::logging::Line(
-            "  setupCamera reads more camera fields than this recognises; not guessing.");
+    if (projection->Component == kRbp || projection->Component == thisRegister) {
+        cameraunlock::logging::Line("  setupCamera's projection is read off its frame or the renderer, not the camera component.");
         return false;
     }
-
-    FindProjectionFields(image, bounds, floats, out.AspectRatio, out.FieldOfView);
-    out.Orientation = FindOrientation(floats, pairs, out.AspectRatio, out.FieldOfView);
+    out.AspectRatio = projection->Aspect;
+    out.FieldOfView = projection->Fov;
+    KeepBase(accesses.Floats, projection->Component);
+    KeepBase(accesses.Pairs, projection->Component);
+    KeepBase(accesses.Addresses, projection->Component);
+    out.Orientation = FindOrientation(accesses.Floats, accesses.Pairs, out.AspectRatio, out.FieldOfView);
 
     // The post-view transform is the only field setupCamera takes the ADDRESS
     // of, because it is the only one handed to the matrix helpers rather than
     // loaded. More than one would mean that is no longer true.
-    if (addresses.Count == 1) {
-        out.PostViewTransform = static_cast<std::uint32_t>(addresses.Items[0].Displacement);
-    } else if (addresses.Count > 1) {
+    if (accesses.Addresses.size() == 1) {
+        out.PostViewTransform = static_cast<std::uint32_t>(accesses.Addresses.front().Displacement);
+    } else if (accesses.Addresses.size() > 1) {
         cameraunlock::logging::Line(
             "  setupCamera takes the address of %zu camera fields; expected exactly one.",
-            addresses.Count);
+            accesses.Addresses.size());
     }
 
     cameraunlock::logging::Line(
@@ -486,12 +426,24 @@ bool Resolve(const ModuleImage& image, std::uint32_t cameraSetupRva, const LeaSh
         "postViewTransform=0x%X",
         out.ClientInstance, out.Orientation, out.AspectRatio, out.FieldOfView,
         out.PostViewTransform);
-    return out.Complete();
+    if (!out.Complete()) {
+        return false;
+    }
+    // A negative displacement reads as a huge offset here.
+    const std::uint64_t limit = componentBytes != 0 ? componentBytes : kMaxComponentBytes;
+    const auto fits = [limit](std::uint32_t offset, std::uint64_t bytes) { return offset + bytes <= limit; };
+    if (!fits(out.Orientation, 16) || !fits(out.AspectRatio, 4) || !fits(out.FieldOfView, 4) ||
+        !fits(out.PostViewTransform, 64)) {
+        cameraunlock::logging::Line("  a camera field runs past the component's %llu bytes; not guessing.",
+                                    static_cast<unsigned long long>(limit));
+        return false;
+    }
+    return true;
 }
 
 }  // namespace
 
-bool ResolveLayout(const ModuleImage& image, std::uint32_t cameraSetupRva, const LeaShift& camera,
+bool ResolveLayout(const ModuleImage& image, std::uint32_t cameraSetupRva, std::uint32_t componentBytes,
                    ResolvedLayout& out) {
     cameraunlock::logging::Line("Recovering the camera layout from setupCamera...");
     ResolvedLayout resolved;
@@ -500,7 +452,7 @@ bool ResolveLayout(const ModuleImage& image, std::uint32_t cameraSetupRva, const
     // there means the image is not the shape this reads, which is a reason to
     // leave the game unmodified rather than to take the process down.
     __try {
-        ok = Resolve(image, cameraSetupRva, camera, resolved);
+        ok = Resolve(image, cameraSetupRva, componentBytes, resolved);
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         cameraunlock::logging::Line("  faulted while reading setupCamera.");
         return false;

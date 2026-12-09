@@ -14,15 +14,17 @@ namespace uht::bedrock::discovery {
 namespace {
 
 // Each function is found by a short run of its own bytes and then matched over
-// its opening, with only the security cookie, branch and call displacements
-// masked.
+// its opening, with the security cookie, branch and call displacements masked.
 
 // movsx ecx,word [rcx+0x3a]: the build height check on the BlockPos's y. The
 // contract runs on through the sub-chunk's block storage at +0x30, which is
-// what tells the main layer's getter from the extra layer's (+0x38).
+// what tells the main layer's getter from the extra layer's (+0x38). Masked
+// too: the vtable slot it gets the chunk through and the chunk's sub-chunk
+// vector, begin and end, all of which move between builds.
 constexpr unsigned char kGetBlockAnchor[] = {0x0F, 0xBF, 0x49, 0x3A};
 const AnchoredContract kGetBlock{"BlockSource::getBlock", kGetBlockAnchor, sizeof(kGetBlockAnchor), 0x1B,
-                         {0xAC, 0xc2669f2ca8708bffULL, {{0x0C, 4}, {0x23, 4}, {0x2F, 4}, {0x5D, 4}}}};
+                         {0xAC, 0xc56c9aaa92b462c8ULL,
+                          {{0x0C, 4}, {0x23, 4}, {0x2F, 4}, {0x4F, 4}, {0x5D, 4}, {0x7E, 4}, {0x85, 4}}}};
 
 // mov rdx,[r8+0x80]: the block's shape list, whose boxes the function folds
 // into one AABB before moving it to the BlockPos.

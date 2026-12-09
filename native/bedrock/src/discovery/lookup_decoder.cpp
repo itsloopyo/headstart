@@ -84,9 +84,10 @@ bool TakesModRm(const unsigned char* code, std::size_t op) {
            o == 0xC6 || o == 0xC7 || o == 0xF6 || o == 0xF7 || o == 0xFE || o == 0xFF;
 }
 
-// The scale the instruction at `at` puts on `index`: shl index, n, a memory
-// operand with index in its SIB byte, or lea r, [index + index*s] then
-// shl r, n. 0 for anything else, another lea or an operand with the index as
+// The scale the instruction at `at` puts on `index`: shl index, n, imul r,
+// index, n, a memory operand with index in its SIB byte, or
+// lea r, [index + index*s] then shl r, n. Which one the compiler picks turns on
+// the size alone. 0 for anything else, another lea or an operand with the index as
 // its own base among them, since those multiply the index further rather than
 // address the element.
 std::uint32_t ScaleOf(const unsigned char* code, std::size_t available, std::size_t at, unsigned index) {
@@ -97,6 +98,14 @@ std::uint32_t ScaleOf(const unsigned char* code, std::size_t available, std::siz
     if (shl.Opcode + 3 <= available && code[shl.Opcode] == 0xC1 && (code[shl.Opcode + 1] & 0xF8) == 0xE0 &&
         RmOf(code[shl.Opcode + 1], shl.Rex) == index) {
         return code[shl.Opcode + 2] < 32 ? 1u << code[shl.Opcode + 2] : 0;
+    }
+    if (shl.Opcode + 3 <= available && (code[shl.Opcode] == 0x69 || code[shl.Opcode] == 0x6B) &&
+        (code[shl.Opcode + 1] & 0xC0) == 0xC0 && RmOf(code[shl.Opcode + 1], shl.Rex) == index) {
+        if (code[shl.Opcode] == 0x6B) {
+            return code[shl.Opcode + 2] < 0x80 ? code[shl.Opcode + 2] : 0;
+        }
+        const std::uint32_t size = shl.Opcode + 6 <= available ? Read32(code + shl.Opcode + 2) : 0;
+        return size < 0x80000000u ? size : 0;
     }
     if (shl.Opcode + 3 <= available && code[shl.Opcode] == 0x8D && (code[shl.Opcode + 1] & 0xC7) == 0x04) {
         const unsigned char sib = code[shl.Opcode + 2];
@@ -367,6 +376,26 @@ std::uint32_t DecodeComponentStride(const unsigned char* code, std::size_t avail
     return 0;
 }
 
+bool LooksUpElement(const unsigned char* code, std::size_t available, std::size_t hashAt) {
+    if (hashAt < 4 || hashAt + 4 > available) {
+        return false;
+    }
+    const unsigned char* const p = code + hashAt;
+    const bool withIndex = p[-4] == 0x81 && p[-3] == 0x7C;
+    const bool baseOnly = p[-3] == 0x81 && (p[-2] & 0xF8) == 0x78 && p[-2] != 0x7C;
+    if (!withIndex && !baseOnly) {
+        return false;
+    }
+    // A page holds at least 16 elements.
+    constexpr std::uint32_t kSmallestIndexMask = 0xF;
+    for (const Insn& insn : DecodeRun(code, hashAt + 4, std::min(available, hashAt + 4 + kStrideWindow))) {
+        if (insn.What == Insn::Kind::And8 && IsLowMask(insn.Imm) && insn.Imm >= kSmallestIndexMask) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::optional<WalkDifference> RegistryDifference(const EntityLayout& a, const EntityLayout& b) {
     static constexpr struct {
         const char* Name;
@@ -595,24 +624,6 @@ std::optional<LookupRead> DecodeLookupWalk(const unsigned char* code, std::size_
         return std::nullopt;
     }
     return packedRead;
-}
-
-std::optional<LeaShift> AsLeaShift(std::uint32_t bytes) {
-    if (bytes == 0) {
-        return std::nullopt;
-    }
-    LeaShift form;
-    while ((bytes & 1u) == 0) {
-        bytes >>= 1;
-        ++form.Shift;
-    }
-    switch (bytes) {
-        case 3: form.SibScale = 1; break;
-        case 5: form.SibScale = 2; break;
-        case 9: form.SibScale = 3; break;
-        default: return std::nullopt;
-    }
-    return form;
 }
 
 }  // namespace uht::bedrock::discovery

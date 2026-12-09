@@ -44,7 +44,7 @@ add_library(uht_bedrock_discovery STATIC
     src/profile.cpp
 )
 target_include_directories(uht_bedrock_discovery PUBLIC src ${CORE_DIR}/include)
-target_link_libraries(uht_bedrock_discovery PUBLIC uht_common cameraunlock)
+target_link_libraries(uht_bedrock_discovery PUBLIC uht_common cameraunlock cameraunlock_hooks)
 
 add_library(UniversalHeadTracking.Bedrock SHARED
     src/backend.cpp
@@ -87,3 +87,6 @@ endforeach()
 target_sources(uht_bedrock_discovery_tests PRIVATE src/entity_walk.cpp)
 target_compile_definitions(uht_bedrock_profile_tests PRIVATE UHT_BEDROCK_PROFILES="${CMAKE_CURRENT_SOURCE_DIR}/profiles")
 uht_prerelease_profiles(uht_bedrock_profile_tests)
+# bedrock_scan <Minecraft.Windows.exe> runs the backend's discovery on an exe.
+add_executable(bedrock_scan tools/bedrock_scan.cpp)
+target_link_libraries(bedrock_scan PRIVATE uht_bedrock_discovery)

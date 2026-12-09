@@ -35,9 +35,9 @@ struct EntityAccess {
 bool ReadCameraLookup(const ModuleImage& image, std::uint32_t function, LookupRead& out);
 
 // Fills in what it finds and logs what it does not; HeadTurn() and
-// BlockSourceBytes say what is usable. `camera` is the walk setupCamera's
-// lookup reads, which the component sizes are decoded with and which the head
-// yaw getter's walk must agree with.
-void ResolveEntityAccess(const ModuleImage& image, const EntityLayout& camera, EntityAccess& out);
+// BlockSourceBytes say what is usable. `camera` is what
+// setupCamera's own lookup reads: the component sizes are decoded with its walk,
+// and the head yaw getter's must agree with it. Without it nothing is found.
+void ResolveEntityAccess(const ModuleImage& image, const std::optional<LookupRead>& camera, EntityAccess& out);
 
 }  // namespace uht::bedrock::discovery

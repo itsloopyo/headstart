@@ -72,7 +72,8 @@ std::optional<WalkDifference> RegistryDifference(const EntityLayout& a, const En
 //   and  page, PackedPages                ... shr page, PackedShift
 //   ...
 //   and  slot, PackedMask
-//   shl  slot, log2(size)  or  op [base + slot*size]  or  lea r, [slot + slot*s] / shl r, n
+//   shl  slot, log2(size)  or  imul r, slot, size  or  op [base + slot*size]
+//   or  lea r, [slot + slot*s] / shl r, n
 //
 // 0 when the bytes at `hashAt` are not that compare's immediate, when the
 // first packed page mask after it is not that shape, or when a call or an
@@ -80,6 +81,12 @@ std::optional<WalkDifference> RegistryDifference(const EntityLayout& a, const En
 // another component.
 std::uint32_t DecodeComponentStride(const unsigned char* code, std::size_t available, std::size_t hashAt,
                                     const EntityLayout& walk);
+
+// Whether the four bytes at `hashAt` are the immediate of an inline lookup's
+// entry compare and the lookup goes on to an element: an and r32, imm8 by a low
+// mask, the packed index's, comes after it. Code that only finds the component's
+// pool has none. Says nothing of the element's size or the walk's offsets.
+bool LooksUpElement(const unsigned char* code, std::size_t available, std::size_t hashAt);
 
 // The walk an inline lookup reads, and the size it scales the packed index by,
 // where the four bytes at `hashAt` in the `available` bytes of `code` are the
@@ -102,15 +109,5 @@ struct LookupRead {
 };
 std::optional<LookupRead> DecodeLookupWalk(const unsigned char* code, std::size_t available, std::size_t hashAt,
                                            const char*& why);
-
-// An element size as a lookup builds it when it is not a power of two:
-// lea r, [i + i*(1 << SibScale)] then shl r, Shift.
-struct LeaShift {
-    unsigned SibScale = 0;
-    unsigned Shift = 0;
-};
-
-// Nothing when `bytes` is not 3, 5 or 9 shifted left.
-std::optional<LeaShift> AsLeaShift(std::uint32_t bytes);
 
 }  // namespace uht::bedrock::discovery

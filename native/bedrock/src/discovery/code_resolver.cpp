@@ -12,7 +12,9 @@
 #include "cameraunlock/memory/safe_memory.h"
 #include "code_bytes.h"
 #include "component_hashes.h"
+#include "entity_access.h"
 #include "image_scan.h"
+#include "lookup_decoder.h"
 
 namespace uht::bedrock::discovery {
 namespace {
@@ -74,6 +76,8 @@ struct Flagged {
     std::uint32_t End;
     bool HasHash;
     bool HasRenderHash;
+    // It looks a CameraComponent up inline, through to the element.
+    bool LooksUpCamera;
 };
 
 // REX.W-prefixed lea/mov whose ModRM selects [rip + disp32]. This is how
@@ -188,41 +192,8 @@ Flagged* FlaggedFor(std::vector<Flagged>& flagged, const ModuleImage& image, std
             return &entry;
         }
     }
-    flagged.push_back({bounds.Begin, bounds.End, false, false});
+    flagged.push_back({bounds.Begin, bounds.End, false, false, false});
     return &flagged.back();
-}
-
-// Does this function index an element of sizeof(MinecraftCamera::CameraComponent),
-// as `camera` builds it? Used to confirm the getter, never to find it.
-//
-// Matched without pinning registers. The 20260806 build wrote 0x120 as
-// `lea rax, [rdx + rdx*8]` / `shl eax, 5` and 20260812 writes the same thing as
-// `lea rdi, [rcx + rcx*8]` / `shl edi, 5`; a byte pattern taken from one of
-// them silently fails on the other, and picks a different function instead.
-bool ComputesComponentStride(const ModuleImage& image, const FunctionBounds& bounds, const LeaShift& camera) {
-    const unsigned char* const base = image.Base;
-    bool sawLea = false;
-    bool sawShift = false;
-
-    for (std::uint32_t rva = bounds.Begin; rva + 4 <= bounds.End; ++rva) {
-        const unsigned char* const p = base + rva;
-
-        // lea r64, [rX + rX*s]: REX.W, 8D, ModRM(mod=00, rm=100 -> SIB),
-        // SIB(scale, index == base).
-        if (p[0] >= 0x48 && p[0] <= 0x4F && p[1] == 0x8D && (p[2] & 0xC7) == 0x04) {
-            const unsigned char sib = p[3];
-            if (static_cast<unsigned>(sib >> 6) == camera.SibScale && ((sib >> 3) & 7) == (sib & 7)) {
-                sawLea = true;
-            }
-        }
-
-        // shl r32, n: C1 /4 ib with a register operand.
-        if (p[0] == 0xC1 && (p[1] & 0xC0) == 0xC0 && (p[1] & 0x38) == 0x20 &&
-            p[2] == static_cast<unsigned char>(camera.Shift)) {
-            sawShift = true;
-        }
-    }
-    return sawLea && sawShift;
 }
 
 // One pass over .text answering all three questions at once. .text is 240 MB
@@ -279,6 +250,8 @@ void ScanText(const ModuleImage& image, const std::vector<std::uint32_t>& target
     for (const std::uint32_t hit : hashHits) {
         if (Flagged* const entry = FlaggedFor(flaggedOut, image, hit)) {
             entry->HasHash = true;
+            entry->LooksUpCamera =
+                entry->LooksUpCamera || LooksUpElement(image.Base + entry->Begin, entry->End - entry->Begin, hit - entry->Begin);
         }
     }
     for (const std::uint32_t hit : renderHashHits) {
@@ -335,18 +308,15 @@ std::uint32_t FindCameraSetup(const ModuleImage& image, std::uint32_t renderLeve
 }
 
 // The one function that looks a CameraComponent up on the entity tagged as the
-// RENDER camera: it carries both type hashes and indexes a CameraComponent.
+// RENDER camera: it carries both type hashes and does the CameraComponent
+// lookup inline. Nothing here depends on the component's size, which a game
+// update changes, and with it the instructions the compiler indexes it by.
 // It takes the registry, so the mod cannot call it directly.
-std::uint32_t FindRenderCameraAccessor(const ModuleImage& image, const std::vector<Flagged>& flagged,
-                                       const LeaShift& camera) {
+std::uint32_t FindRenderCameraAccessor(const std::vector<Flagged>& flagged) {
     std::uint32_t found = 0;
     for (const Flagged& entry : flagged) {
-        if (!entry.HasHash || !entry.HasRenderHash ||
+        if (!entry.LooksUpCamera || !entry.HasRenderHash ||
             entry.End - entry.Begin >= kMaxAccessorSize) {
-            continue;
-        }
-        const FunctionBounds bounds{entry.Begin, entry.End};
-        if (!ComputesComponentStride(image, bounds, camera)) {
             continue;
         }
         if (found != 0) {
@@ -654,21 +624,12 @@ bool Resolve(const ModuleImage& image, ResolvedCode& out) {
         return false;
     }
     LookupRead lookup;
-    if (!ReadCameraLookup(image, out.CameraSetup, lookup)) {
-        return false;
+    if (ReadCameraLookup(image, out.CameraSetup, lookup)) {
+        out.Lookup = lookup;
+    } else {
+        cameraunlock::logging::Line("  the head turn and keeping the lean out of blocks are off, the camera is unaffected.");
     }
-    const auto camera = AsLeaShift(lookup.Bytes);
-    if (!camera) {
-        cameraunlock::logging::Line(
-            "  CameraComponent's %u bytes are not 3, 5 or 9 shifted, the lea and shl the accessor is matched by.",
-            lookup.Bytes);
-        return false;
-    }
-    out.Registry = lookup.Walk;
-    out.CameraBytes = lookup.Bytes;
-    out.Camera = *camera;
-
-    const std::uint32_t accessor = FindRenderCameraAccessor(image, flagged, *camera);
+    const std::uint32_t accessor = FindRenderCameraAccessor(flagged);
     if (accessor != 0) {
         out.GetRenderCameraComponent = FindRenderCameraGetter(image, accessor);
         cameraunlock::logging::Line("  render-camera accessor at 0x%08X.", accessor);

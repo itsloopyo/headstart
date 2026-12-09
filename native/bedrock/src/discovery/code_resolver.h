@@ -4,9 +4,10 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
-#include "entity_access.h"
 #include "image_scan.h"
+#include "lookup_decoder.h"
 
 namespace uht::bedrock::discovery {
 
@@ -26,12 +27,9 @@ struct ResolvedCode {
     // IClientInstance* -> MinecraftCamera::CameraComponent*, or null.
     std::uint32_t GetRenderCameraComponent = 0;
 
-    // The registry walk and CameraComponent's size as setupCamera's own lookup
-    // of the component reads them, and the size as the lea and shl it is built
-    // with, which the render-camera accessor is matched by.
-    EntityLayout Registry;
-    std::uint32_t CameraBytes = 0;
-    LeaShift Camera;
+    // The registry walk and CameraComponent's size, as setupCamera's own lookup
+    // reads them, when it reads. The camera does without.
+    std::optional<LookupRead> Lookup;
 
     // HudCursorRenderer::render, and the UI blit it draws the crosshair
     // through. Found together, by the hardcoded 16x16 the renderer packs into

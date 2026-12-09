@@ -75,6 +75,23 @@ struct HitResultAccess {
     HitLayout Layout;
 };
 
+// What the level data getter reads off the level it is called on: the reference
+// whose first byte it checks, and the data it returns.
+struct LevelDataRead {
+    std::uint32_t Reference = 0;
+    std::uint32_t Data = 0;
+
+    bool operator==(const LevelDataRead&) const = default;
+};
+
+// The read the getter at `code`, with `available` bytes, makes:
+//   assert(level[Reference] != null && *level[Reference] != 0)
+//   return level[Data]
+// Read by following it, not by its bytes: how a failed assert is compiled
+// changes from build to build. A path that traps or calls is taken for a failed
+// assert; nothing when any other does something else, or when two differ.
+std::optional<LevelDataRead> DecodeLevelData(const unsigned char* code, std::size_t available);
+
 bool ResolveClientAccess(const ModuleImage& image, const void* vtable, ClientAccess& out);
 // `rules` is what ResolveGameRules found; the level's getters among those
 // slots (the level data getter, or a getter of a member of the level data)

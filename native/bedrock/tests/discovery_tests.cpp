@@ -20,6 +20,7 @@
 #include "discovery/entity_access.h"
 #include "discovery/game_rules.h"
 #include "discovery/hit_layout.h"
+#include "discovery/layout_resolver.h"
 #include "discovery/session_access.h"
 #include "entity_walk.h"
 
@@ -387,19 +388,26 @@ void TestCameraStride() {
     Check(Stride(code, 5) == 48, "camera: a lea of 3 shifted by 4 is 48 bytes");
 
     code = lookup;
+    code.erase(code.begin() + 25, code.begin() + 32);
+    code.insert(code.begin() + 25, {0x48, 0x69, 0xCF, 0x28, 0x01, 0x00, 0x00});  // imul rcx, rdi, 0x128
+    Check(Stride(code, 5) == 0x128, "camera: an imul by 0x128 is 0x128 bytes");
+    code[27] = 0xC8;  // imul rcx, rax, 0x128
+    Check(Stride(code, 5) == 0, "camera: an imul of another register than the index does not scale it");
+    code = lookup;
+    code.erase(code.begin() + 25, code.begin() + 32);
+    code.insert(code.begin() + 25, {0x48, 0x6B, 0xCF, 0x58});  // imul rcx, rdi, 0x58
+    Check(Stride(code, 5) == 0x58, "camera: an imul by a byte is read too");
+
+    Check(LooksUpElement(lookup.data(), lookup.size(), 5), "camera: a lookup through to the element is one");
+    Check(!LooksUpElement(lookup.data(), 22, 5), "camera: one that stops before the index mask is not");
+    Check(!LooksUpElement(lookup.data(), lookup.size(), 6), "camera: nor is anything but the compare's immediate");
+    code = lookup;
     code[28] = 0xF8;  // lea rcx, [rax+rdi*8]
     Check(Stride(code, 5) == 0, "camera: a lea adding another register is not a multiple of the index");
 
     code = lookup;
     code[13] = 0x00;  // and esi, 0x3FF00
     Check(Stride(code, 5) == 0, "camera: a page mask that is neither form is not this registry's");
-
-    const auto camera = AsLeaShift(0x120);
-    Check(camera && camera->SibScale == 3 && camera->Shift == 5, "camera: 0x120 is a lea of 9 shifted by 5");
-    const auto three = AsLeaShift(48);
-    Check(three && three->SibScale == 1 && three->Shift == 4, "camera: 48 is a lea of 3 shifted by 4");
-    Check(!AsLeaShift(16) && !AsLeaShift(0) && !AsLeaShift(7 << 2),
-          "camera: a power of two, nothing, or 7 shifted is no lea and shl");
 }
 
 // The inlined HitResult(start, end) of a ray that hit nothing, with the end's
@@ -661,6 +669,173 @@ void TestBlockLegacy() {
           "block: getBlock's callers reading the Block in two places refuse it");
 }
 
+// The level data getter as three compilers leave it, with this test's members:
+// the reference at +0x80 and the data at +0x90.
+std::optional<LevelDataRead> LevelData(const std::vector<unsigned char>& code) {
+    return DecodeLevelData(code.data(), code.size());
+}
+
+void TestLevelData() {
+    const LevelDataRead expected{0x80, 0x90};
+
+    // A failed assert stores through a pointer it loads, and reloads the reference.
+    const std::vector<unsigned char> loaded = {
+        0x48, 0x8B, 0x81, 0x80, 0x00, 0x00, 0x00,  // 00 mov rax, [rcx+0x80]
+        0x48, 0x85, 0xC0,                          // 07 test rax, rax
+        0x74, 0x0D,                                // 0A je 19
+        0x80, 0x38, 0x00,                          // 0C cmp byte [rax], 0
+        0x74, 0x21,                                // 0F je 32
+        0x48, 0x8B, 0x81, 0x90, 0x00, 0x00, 0x00,  // 11 mov rax, [rcx+0x90]
+        0xC3,                                      // 18 ret
+        0x48, 0x8B, 0x05, 0x00, 0x00, 0x00, 0x00,  // 19 mov rax, [rip]
+        0xC7, 0x00, 0xDE, 0xC0, 0xAD, 0xDE,        // 20 mov dword [rax], 0xDEADC0DE
+        0x48, 0x8B, 0x81, 0x80, 0x00, 0x00, 0x00,  // 26 mov rax, [rcx+0x80]
+        0x80, 0x38, 0x00,                          // 2D cmp byte [rax], 0
+        0x75, 0xDF,                                // 30 jne 11
+        0x48, 0x8B, 0x05, 0x00, 0x00, 0x00, 0x00,  // 32 mov rax, [rip]
+        0xC7, 0x00, 0xDE, 0xC0, 0xAD, 0xDE,        // 39 mov dword [rax], 0xDEADC0DE
+        0x48, 0x8B, 0x81, 0x90, 0x00, 0x00, 0x00,  // 3F mov rax, [rcx+0x90]
+        0xC3,                                      // 46 ret
+    };
+    Check(LevelData(loaded) == expected, "level data: read past asserts that store through a loaded pointer");
+
+    const std::vector<unsigned char> trapped = {
+        0x48, 0x8B, 0x81, 0x80, 0x00, 0x00, 0x00,                          // 00 mov rax, [rcx+0x80]
+        0x48, 0x85, 0xC0,                                                  // 07 test rax, rax
+        0x74, 0x0D,                                                        // 0A je 19
+        0x80, 0x38, 0x00,                                                  // 0C cmp byte [rax], 0
+        0x74, 0x18,                                                        // 0F je 29
+        0x48, 0x8B, 0x81, 0x90, 0x00, 0x00, 0x00,                          // 11 mov rax, [rcx+0x90]
+        0xC3,                                                              // 18 ret
+        0xC7, 0x04, 0x25, 0x00, 0x00, 0x00, 0x00, 0xDE, 0xC0, 0xAD, 0xDE,  // 19 mov dword [0], 0xDEADC0DE
+        0x80, 0x38, 0x00,                                                  // 24 cmp byte [rax], 0
+        0x75, 0xE8,                                                        // 27 jne 11
+        0xC7, 0x04, 0x25, 0x00, 0x00, 0x00, 0x00, 0xDE, 0xC0, 0xAD, 0xDE,  // 29 mov dword [0], 0xDEADC0DE
+    };
+    Check(LevelData(trapped) == expected, "level data: read past asserts that store to a null pointer");
+
+    const std::vector<unsigned char> called = {
+        0x56,                                            // 00 push rsi
+        0x48, 0x83, 0xEC, 0x20,                          // 01 sub rsp, 0x20
+        0x48, 0x89, 0xCE,                                // 05 mov rsi, rcx
+        0x48, 0x83, 0xB9, 0x80, 0x00, 0x00, 0x00, 0x00,  // 08 cmp qword [rcx+0x80], 0
+        0x75, 0x05,                                      // 10 jne 17
+        0xE8, 0x00, 0x00, 0x00, 0x00,                    // 12 call
+        0x48, 0x8B, 0x86, 0x80, 0x00, 0x00, 0x00,        // 17 mov rax, [rsi+0x80]
+        0x80, 0x38, 0x00,                                // 1E cmp byte [rax], 0
+        0x75, 0x05,                                      // 21 jne 28
+        0xE8, 0x00, 0x00, 0x00, 0x00,                    // 23 call
+        0x48, 0x8B, 0x86, 0x90, 0x00, 0x00, 0x00,        // 28 mov rax, [rsi+0x90]
+        0x48, 0x83, 0xC4, 0x20,                          // 2F add rsp, 0x20
+        0x5E,                                            // 33 pop rsi
+        0xC3,                                            // 34 ret
+    };
+    Check(LevelData(called) == expected, "level data: read past asserts that call their handler");
+
+    Check(!LevelData({0x48, 0x8B, 0x81, 0x90, 0x00, 0x00, 0x00, 0xC3}),  // mov rax, [rcx+0x90]; ret
+          "level data: a getter that checks no reference is not it");
+    std::vector<unsigned char> code = loaded;
+    code[3] = 0x00;
+    code[4] = 0x01;  // mov rax, [rcx+0x100]: the path past the first assert still checks +0x80
+    Check(LevelData(code) == LevelDataRead{0x100, 0x90}, "level data: a path that fails an assert is not followed");
+    code = trapped;
+    code[0x0F] = 0x90;
+    code[0x10] = 0x90;
+    code[0x0A] = 0x74;
+    code[0x0B] = 0x05;  // je 11: returns the data with the reference unchecked
+    Check(!LevelData(code), "level data: a path that skips the check refuses it");
+    Check(!LevelData({0x48, 0x8B, 0x81, 0x80, 0x00, 0x00, 0x00,  // mov rax, [rcx+0x80]
+                      0x80, 0x38, 0x00,                          // cmp byte [rax], 0
+                      0x48, 0x8B, 0x81, 0x90, 0x00, 0x00, 0x00,  // mov rax, [rcx+0x90]
+                      0xC3}),                                    // ret
+          "level data: a check nothing branches on is no check");
+    code = loaded;
+    code[0x0F] = 0x75;  // jne 32
+    code[0x30] = 0x74;  // je 11
+    Check(!LevelData(code), "level data: data returned while the byte is 0 is not it");
+    code = loaded;
+    code[0x11] = 0x49;  // mov rax, [r9+0x90]
+    Check(!LevelData(code), "level data: data returned off another register than the level is not it");
+    code = loaded;
+    code[0x11] = 0xEB;
+    code[0x12] = 0xED;  // jmp 00
+    Check(!LevelData(code), "level data: a loop is not it");
+    code = loaded;
+    code.resize(0x18);
+    Check(!LevelData(code), "level data: nor is code that is cut short");
+}
+
+// setupCamera's projection and the camera fields around it, with this test's
+// own offsets: the component in rbx, the orientation at +0x38, the aspect ratio
+// at +0x54, the field of view at +0x58 and the post-view transform at +0x64,
+// and the client instance at renderer +0x1168. The component is never
+// computed: nothing the layout is read from turns on how it is.
+constexpr std::size_t kSetupHalfAt = 0x80;
+std::vector<unsigned char> CameraSetupImage() {
+    std::vector<unsigned char> code = {
+        0x48, 0x89, 0xCE,                                      // 00 mov rsi, rcx
+        0x48, 0x8B, 0x8E, 0x68, 0x11, 0x00, 0x00,              // 03 mov rcx, [rsi+0x1168]
+        0xE8, 0x00, 0x00, 0x00, 0x00,                          // 0A call
+        0xF3, 0x0F, 0x10, 0x63, 0x38,                          // 0F movss xmm4, [rbx+0x38]
+        0xF3, 0x0F, 0x10, 0x4B, 0x3C,                          // 14 movss xmm1, [rbx+0x3C]
+        0xF2, 0x0F, 0x10, 0x53, 0x40,                          // 19 movsd xmm2, [rbx+0x40]
+        0x4C, 0x8D, 0x7B, 0x64,                                // 1E lea r15, [rbx+0x64]
+        0x48, 0x8D, 0x47, 0x10,                                // 22 lea rax, [rdi+0x10]
+        0xF3, 0x0F, 0x10, 0x7B, 0x54,                          // 26 movss xmm7, [rbx+0x54]
+        0xF3, 0x0F, 0x10, 0x43, 0x58,                          // 2B movss xmm0, [rbx+0x58]
+        0xF3, 0x0F, 0x59, 0x05, 0x48, 0x00, 0x00, 0x00,        // 30 mulss xmm0, [rip -> 80]
+        0xFF, 0x15, 0x00, 0x00, 0x00, 0x00,                    // 38 call [rip]
+        0xF3, 0x0F, 0x59, 0xF8,                                // 3E mulss xmm7, xmm0
+        0xC3,                                                  // 42 ret
+    };
+    code.resize(kSetupHalfAt, 0xCC);
+    const float half = 0.5f;
+    const auto bytes = reinterpret_cast<const unsigned char*>(&half);
+    code.insert(code.end(), bytes, bytes + sizeof(half));
+    return code;
+}
+
+bool ReadSetup(const std::vector<unsigned char>& code, ResolvedLayout& out, std::uint32_t bytes = 0xA4) {
+    static constexpr std::uint32_t kFunction[] = {0, kSetupHalfAt, 0};
+    ModuleImage image = TextImage(code);
+    image.TextSize = kSetupHalfAt;
+    image.RdataRva = kSetupHalfAt;
+    image.RdataSize = sizeof(float);
+    image.Functions = kFunction;
+    image.FunctionCount = 1;
+    out = {};
+    return ResolveLayout(image, 0, bytes, out);
+}
+
+void TestCameraLayout() {
+    std::vector<unsigned char> code = CameraSetupImage();
+    ResolvedLayout layout;
+    Check(ReadSetup(code, layout) && layout.ClientInstance == 0x1168 && layout.Orientation == 0x38 &&
+              layout.AspectRatio == 0x54 && layout.FieldOfView == 0x58 && layout.PostViewTransform == 0x64,
+          "camera layout: every field is read through the register the projection reads its field of view from");
+
+    code[kSetupHalfAt + 3] = 0x3E;  // 0.125
+    Check(!ReadSetup(code, layout), "camera layout: a float that is not halved is no field of view");
+
+    code = CameraSetupImage();
+    code[0x29] = 0x7F;  // movss xmm7, [rdi+0x54]
+    Check(!ReadSetup(code, layout), "camera layout: an aspect ratio off another register than the component refuses it");
+
+    code = CameraSetupImage();
+    code[0x24] = 0x43;  // lea rax, [rbx+0x10]
+    Check(!ReadSetup(code, layout), "camera layout: so does a second camera field whose address is taken");
+
+    code = CameraSetupImage();
+    Check(!ReadSetup(code, layout, 0xA3), "camera layout: a transform that runs past the component refuses it");
+    Check(ReadSetup(code, layout, 0), "camera layout: a component whose size was not read does not");
+    code[0x21] = 0xF0;  // lea r15, [rbx-0x10]
+    Check(!ReadSetup(code, layout, 0), "camera layout: a field before the component does");
+    code = CameraSetupImage();
+    code[0x02] = 0xCB;  // mov rbx, rcx
+    code[0x05] = 0x8B;  // mov rcx, [rbx+0x1168]
+    Check(!ReadSetup(code, layout), "camera layout: and so does a projection read off the renderer");
+}
+
 // An inline component lookup written by hand from what DecodeLookupWalk and
 // DecodeComponentStride read, and nothing between. Every offset, mask and
 // shift is this test's own:
@@ -848,11 +1023,16 @@ void TestCameraWithoutHeadGetter() {
     Check(ReadCameraLookup(image, 0, read) && read.Walk == CameraLookupWalk() && read.Bytes == 80,
           "camera: the camera lookup alone gives the walk and CameraComponent's size");
     EntityAccess entities;
-    ResolveEntityAccess(image, read.Walk, entities);
+    ResolveEntityAccess(image, read, entities);
     Check(!entities.Walk && entities.HeadRotationBytes == 0 && !entities.HeadTurn(),
           "camera: with the head yaw getter unreadable, the head turn and the lean have no walk");
     Check(entities.OwnerBytes == 80 && entities.BlockSourceBytes == 0,
           "camera: other components' sizes are read with the camera's walk alone");
+
+    EntityAccess unread;
+    ResolveEntityAccess(image, std::nullopt, unread);
+    Check(!unread.Walk && unread.OwnerBytes == 0 && !unread.HeadTurn(),
+          "camera: with no camera lookup that reads, nothing is read through the registry");
 }
 
 // FNV-1a over `size` bytes of `code` with the masked bytes read as zero, as
@@ -993,6 +1173,8 @@ int main() {
     Run("TestHitUse", [] { TestHitUse(); });
     Run("TestHitEvidence", [] { TestHitEvidence(); });
     Run("TestBlockLegacy", [] { TestBlockLegacy(); });
+    Run("TestLevelData", [] { TestLevelData(); });
+    Run("TestCameraLayout", [] { TestCameraLayout(); });
     Run("TestLookupWalk", [] { TestLookupWalk(); });
     Run("TestCameraWithoutHeadGetter", [] { TestCameraWithoutHeadGetter(); });
     Run("TestRegistryWalk", [] { TestRegistryWalk(); });
