@@ -15,6 +15,11 @@
 # repo only, and the run stops before building when it is missing. The
 # catalog names Headstart's release only while its packages.toml has the
 # [app] table.
+#
+# After the catalog names the release, the Announce job posts it to Discord through the
+# DISCORD_RELEASE_WEBHOOK secret, and the run stops before building when that is missing. A
+# failed post is sent again by re-running that job alone. When the catalog step failed, the
+# Announce job never ran: pin the catalog as its error says, then run the Announce workflow.
 
 name: Release
 run-name: "Release ${{ github.ref_name }}"
@@ -52,9 +57,10 @@ jobs:
       product: ${{ steps.version.outputs.product }}
 
     steps:
-      - name: Require the signing secrets and the catalog token
+      - name: Require the signing secrets, the catalog token and the Discord webhook
         shell: pwsh
         env:
+          HAVE_DISCORD_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK != '' }}
           HAVE_SIGNING_SECRETS: ${{ secrets.ESIGNER_USERNAME != '' && secrets.ESIGNER_PASSWORD != '' && secrets.ESIGNER_CREDENTIAL_ID != '' && secrets.ESIGNER_TOTP_SECRET != '' }}
           HAVE_CATALOG_TOKEN: ${{ secrets.CAMERAUNLOCK_CATALOG_TOKEN != '' }}
         run: |
@@ -64,6 +70,10 @@ jobs:
           }
           if ($env:HAVE_CATALOG_TOKEN -ne 'true') {
             Write-Host "::error::CAMERAUNLOCK_CATALOG_TOKEN is not set, so the catalog could not be asked to name this release and no installed Headstart would update to it. Set it (a fine-grained token with Actions: write and Contents: read on itsloopyo/cameraunlock-catalog only) with 'gh secret set CAMERAUNLOCK_CATALOG_TOKEN --repo ${{ github.repository }}' and re-run."
+            exit 1
+          }
+          if ($env:HAVE_DISCORD_WEBHOOK -ne 'true') {
+            Write-Host "::error::DISCORD_RELEASE_WEBHOOK is not set, so this release could not be announced on Discord. Set it with 'gh secret set DISCORD_RELEASE_WEBHOOK --repo ${{ github.repository }}' and re-run."
             exit 1
           }
 
@@ -305,3 +315,23 @@ jobs:
             Write-Host "::error::$($_.Exception.Message)"
             exit 1
           }
+
+  announce:
+    name: Announce
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Announce the release on Discord
+        shell: pwsh
+        env:
+          DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: ./scripts/announce-release.ps1 -Tag $env:REF_NAME -Repo $env:REPO

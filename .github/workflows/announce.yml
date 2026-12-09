@@ -1,0 +1,41 @@
+# Announces a published release on Discord by hand, for one that went out without its post
+# (the webhook was missing, or Discord refused it). The release workflow announces each new
+# release by itself.
+
+name: Announce
+run-name: "Announce ${{ inputs.tag }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release to announce, e.g. v0.0.3"
+        required: true
+        type: string
+
+env:
+  GH_TELEMETRY: "false"
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    name: Announce
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Announce the release on Discord
+        shell: pwsh
+        env:
+          DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
+          # Read through the environment: ${{ }} in the script body would run a crafted tag as code.
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: ./scripts/announce-release.ps1 -Tag $env:TAG -Repo $env:REPO
