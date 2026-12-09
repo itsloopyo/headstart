@@ -45,6 +45,6 @@ describe("Support", () => {
     ipcMock.openSupportPage.mockRejectedValue("no browser");
     act(() => root.render(<Support />));
     await act(async () => button("Ko-fi").click());
-    expect(container.querySelector("[role=alert]")?.textContent).toBe("Headstart could not open Ko-fi in your browser.no browser");
+    expect(container.querySelector("[role=alert]")?.textContent).toBe("HeadStart could not open Ko-fi in your browser.no browser");
   });
 });

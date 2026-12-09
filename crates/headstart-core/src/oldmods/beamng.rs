@@ -39,7 +39,7 @@ pub(super) fn find(m: &Mod, b: &BeamNg, game: &Path, user: &Path, lopari_receipt
             Below::File => {}
             Below::Not => continue,
             Below::Link(at) => {
-                left.push(Left { path: p, why: format!("reached through {}, a link to somewhere else, which Headstart does not go into", at.display()) });
+                left.push(Left { path: p, why: format!("reached through {}, a link to somewhere else, which HeadStart does not go into", at.display()) });
                 continue;
             }
         }

@@ -107,12 +107,12 @@ describe("a game's page", () => {
   });
 
   it("offers a game no profile names only a profile request, and a try in a development build", async () => {
-    const why = "No profile names this game yet, so Headstart does not turn it on";
+    const why = "No profile names this game yet, so HeadStart does not turn it on";
     const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "untested" as const } };
     const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text);
     const tryIt = "Try it. If it doesn't work, I'll ask for a profile";
     await render(game(null, { info, parked: why, auto_note: why }));
-    expect(container.querySelector('[role="note"]')!.textContent).toContain("Headstart only turns on games it has a profile for");
+    expect(container.querySelector('[role="note"]')!.textContent).toContain("HeadStart only turns on games it has a profile for");
     expect(button("Copy the details for a profile request")).toBeDefined();
     expect(button(tryIt)).toBeUndefined();
     expect(turnOn()).toBeUndefined();
@@ -128,7 +128,7 @@ describe("a game's page", () => {
     ipcMock.gameStatus.mockResolvedValue({ loaded: true, status: null, log: "l" });
     await render(game("PunkBuster", { backend_loaded: true }));
     expect(container.querySelector('[role="note"]')?.textContent).toContain(
-      "Headstart stays loaded in the game until the game closes, even with tracking off. Do not join an online server until you close the game.",
+      "HeadStart stays loaded in the game until the game closes, even with tracking off. Do not join an online server until you close the game.",
     );
     expect(turnOn()).toBeUndefined();
   });
@@ -166,7 +166,7 @@ describe("a game's page", () => {
     }
   });
 
-  it("copies a profile request for a game without a profile, as Headstart shows its text", async () => {
+  it("copies a profile request for a game without a profile, as HeadStart shows its text", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     try {
@@ -201,7 +201,7 @@ describe("a game's page", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
     await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Show the backend's log")!.click());
     expect(ipcMock.openPath).toHaveBeenCalledWith("C:\\R\\FEAR.log");
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not show the backend's log.C:\\R\\FEAR.log is not there");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not show the backend's log.C:\\R\\FEAR.log is not there");
   });
 
   it("stops saying the progress could not be read once it reads again", async () => {
@@ -209,7 +209,7 @@ describe("a game's page", () => {
     try {
       ipcMock.gameStatus.mockRejectedValueOnce("the module list did not read");
       await render(game(null));
-      expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not read what head tracking is doing in this game.the module list did not read");
+      expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not read what head tracking is doing in this game.the module list did not read");
       await act(async () => vi.advanceTimersByTimeAsync(1000));
       expect(container.querySelector('[role="alert"]')).toBeNull();
     } finally {
@@ -244,7 +244,7 @@ describe("a game's page", () => {
     }
   });
 
-  it("stops reading Headstart's settings once the running game turns out to have a package", async () => {
+  it("stops reading HeadStart's settings once the running game turns out to have a package", async () => {
     ipcMock.gameOptions.mockResolvedValue({ rows: [] });
     await render(game(null));
     expect(ipcMock.gameOptions).toHaveBeenCalledTimes(1);

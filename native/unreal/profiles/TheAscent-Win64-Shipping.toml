@@ -8,7 +8,7 @@ steam = 979690
 # What becomes of the crosshair (reticle audit 2026-11-05).
 crosshair = "backend: native/unreal/src/ascent_steering.cpp: the mouse crosshair is the mouse cursor, rested on where the shot lands by the steering module; ascent_pad_crosshair.cpp moves the gamepad crosshair widget there"
 culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo GetPlayerViewPoint fills for a ULocalPlayer caller, the view the FSceneView is culled from; in first person ascent_rig.cpp doubles the body's BoundsScale so leaned, turned arms stay drawn"
-weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
 # No anti-cheat file or folder in the install (Steam build 9339875). The
 # shipping exe and the launcher at the root carry no Easy Anti-Cheat, BattlEye,
 # PunkBuster, EOS_AntiCheat or other anti-cheat strings; the exe's one VAC

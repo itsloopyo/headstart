@@ -219,7 +219,7 @@ describe("the Auto inject and Auto webcam switches", () => {
   it("remembers every bubble when one is skipped, and goes to the send-off", async () => {
     await show(settings());
     await click(button("Skip"));
-    expect(bubble()!.querySelector("p")!.textContent).toBe("Headstart can't find a webcam. Plug one in, or track with your phone or another tracker.");
+    expect(bubble()!.querySelector("p")!.textContent).toBe("HeadStart can't find a webcam. Plug one in, or track with your phone or another tracker.");
     expect(localStorage.getItem(TIPS_READ)).toBe("1");
     expect(localStorage.getItem(TRACKER_TIPS_READ)).toBe("1");
     expect(localStorage.getItem(GAMES_TIP_READ)).toBe("1");

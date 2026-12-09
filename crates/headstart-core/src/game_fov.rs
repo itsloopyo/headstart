@@ -91,7 +91,7 @@ const BACKENDS: &[(&str, Support)] = &[
 ];
 
 /// The reason for a backend whose FOV path has not been built and proven in a game yet.
-const NOT_YET: &str = "Headstart cannot change this engine's field of view yet.";
+const NOT_YET: &str = "HeadStart cannot change this engine's field of view yet.";
 
 /// What `backend` does with GameFov. An unknown name is a programming error: every backend in
 /// native/ is listed.
@@ -106,7 +106,7 @@ pub fn support(backend: &str) -> Support {
 /// The reason for an Unreal Engine 3 game: the unreal backend's UE3 path
 /// (native/unreal/src/ue3_view_hook.cpp) moves the view point and reads the game's projection,
 /// but sets no FOV.
-const UE3_NOT_YET: &str = "Headstart cannot change an Unreal Engine 3 game's field of view yet.";
+const UE3_NOT_YET: &str = "HeadStart cannot change an Unreal Engine 3 game's field of view yet.";
 
 /// Why a game on `backend`, identified as `engine` and run with the profile at `profile` (`None`
 /// for none), keeps its own FOV; `None` where the backend draws GameFov for it.

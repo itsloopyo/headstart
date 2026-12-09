@@ -63,7 +63,7 @@ fn new_keep_folder(keep: &Path, name: &str) -> Result<PathBuf, Error> {
 /// does not undo (`found.unsupported`), or one something on disk stops (`found.blocked`).
 pub fn uninstall(found: &Found, keep: &Path, now: SystemTime) -> Result<Done, Error> {
     if !found.unsupported.is_empty() {
-        return Err(Error::Invalid(format!("Headstart does not take {} out itself: {}", found.names.join(" and "), found.unsupported.join("; "))));
+        return Err(Error::Invalid(format!("HeadStart does not take {} out itself: {}", found.names.join(" and "), found.unsupported.join("; "))));
     }
     if !found.blocked.is_empty() {
         return Err(Error::Invalid(found.blocked.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ")));
@@ -87,7 +87,7 @@ pub fn uninstall(found: &Found, keep: &Path, now: SystemTime) -> Result<Done, Er
                         continue;
                     }
                     Kind::File => {}
-                    _ => return Err(Error::Invalid(format!("{} is no longer a plain file, so Headstart stopped before it", path.display()))),
+                    _ => return Err(Error::Invalid(format!("{} is no longer a plain file, so HeadStart stopped before it", path.display()))),
                 }
                 let (dst, h) = keep_copy(path, root, game, &kept)?;
                 std::fs::remove_file(path).map_err(io(format!("removing {}", path.display())))?;
@@ -102,11 +102,11 @@ pub fn uninstall(found: &Found, keep: &Path, now: SystemTime) -> Result<Done, Er
             Step::Restore { path, backup, why } => files += restore(path, backup, why, root, game, &kept, &mut log)?,
             Step::Rewrite { path, was, content, why } => {
                 if !matches!(kind_of(path)?, Kind::File) {
-                    return Err(Error::Invalid(format!("{} is no longer a plain file, so Headstart stopped before it", path.display())));
+                    return Err(Error::Invalid(format!("{} is no longer a plain file, so HeadStart stopped before it", path.display())));
                 }
                 let (dst, h) = keep_copy(path, root, game, &kept)?;
                 if h != *was {
-                    return Err(Error::Invalid(format!("{} changed after Headstart looked at it, so Headstart stopped before it", path.display())));
+                    return Err(Error::Invalid(format!("{} changed after HeadStart looked at it, so HeadStart stopped before it", path.display())));
                 }
                 rewrite(path, content)?;
                 files += 1;
@@ -185,7 +185,7 @@ fn keep_copy(p: &Path, root: &Path, game: Option<&Path>, kept: &Path) -> Result<
     let parent = dst.parent().expect("a kept file is in a folder");
     std::fs::create_dir_all(parent).map_err(io(format!("making {}", parent.display())))?;
     if dst.exists() {
-        return Err(Error::Invalid(format!("{} is kept already; Headstart does not write over a kept file", dst.display())));
+        return Err(Error::Invalid(format!("{} is kept already; HeadStart does not write over a kept file", dst.display())));
     }
     std::fs::copy(p, &dst).map_err(io(format!("copying {} to {}", p.display(), dst.display())))?;
     let (a, b) = (sha256_file(p)?, sha256_file(&dst)?);
@@ -201,7 +201,7 @@ fn restore(path: &Path, backup: &Path, why: &str, root: &Path, game: Option<&Pat
     let live = match kind_of(path)? {
         Kind::File => Some(keep_copy(path, root, game, kept)?),
         Kind::Missing => None,
-        _ => return Err(Error::Invalid(format!("{} is no longer a plain file, so Headstart stopped before it", path.display()))),
+        _ => return Err(Error::Invalid(format!("{} is no longer a plain file, so HeadStart stopped before it", path.display()))),
     };
     let (bdst, bh) = keep_copy(backup, root, game, kept)?;
     // One rename, which replaces the mod's file: the game is never left without

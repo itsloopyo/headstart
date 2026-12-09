@@ -5,7 +5,7 @@
 - 합니다체 for statements and errors, 하세요 for instructions, as on Steam and in most Korean games.
 - 해요체 only where the developer is speaking to the player: the tour bubbles, the send-off lines and
   the support page. No 당신.
-- "Headstart could not X" is "X하지 못했습니다": the subject is dropped where it is plain.
+- "HeadStart could not X" is "X하지 못했습니다": the subject is dropped where it is plain.
 - Short labels are nouns (트래킹 시작, 머리 찾는 중).
 - Safety text is 합니다체: 절대, ~에서만, ~할 수 있습니다 are never dropped.
 
@@ -13,7 +13,7 @@
 
 - No 을(를) or 이(가). A noun takes the particle: {game} 게임을, {mod} 모드가, {file} 파일이, UDP 포트
   {port}번을, 안티치트({anticheat})가, ‘{ok}’ 버튼을. 에서, 에, 의 go straight on.
-- Headstart is read 헤드스타트 (가, 는, 를, 로); Headcam 헤드캠 (은, 이).
+- HeadStart is read 헤드스타트 (가, 는, 를, 로); Headcam 헤드캠 (은, 이).
 - UI names in ‘ ’. Ranges with ~. No space before a bracket.
 
 ## Words

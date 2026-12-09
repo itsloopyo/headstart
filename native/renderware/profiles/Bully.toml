@@ -13,7 +13,7 @@ steam = 12200
 # Partial Controller Support, Family Sharing).
 anticheat = []
 culling = "backend: native/renderware/src/rw_frame_view.cpp: Pose puts the pose on the camera frame when frame_readers returns, before draw_scene builds its render list (ped_pose, 0x453A00) and begins the camera's update, and PoseCopies turns the game camera's inverse matrix that IsSphereVisible reads (camera_copy camera_matrix_inverse)"
-weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
 
 # The world is in metres with Z up (bully-scholarship-edition-headtracking).
 [world]

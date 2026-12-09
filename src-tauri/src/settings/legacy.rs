@@ -49,7 +49,7 @@ impl Default for LegacyWebcam {
 /// today's default, which for the smoothing filter is now Hold rather than that file's
 /// Accela. A camera is always a choice.
 pub(super) fn carry_over(text: &str) -> Result<File, String> {
-    let old: Legacy = serde_json::from_str(text).map_err(|e| format!("it is not the settings JSON an earlier Headstart wrote: {e}"))?;
+    let old: Legacy = serde_json::from_str(text).map_err(|e| format!("it is not the settings JSON an earlier HeadStart wrote: {e}"))?;
     let mut file = File { version: VERSION, ..File::default() };
     if old.tracker_port != DEFAULT_PORT as i64 {
         file.tracker = Some(TrackerTable { port: Some(Port::new(old.tracker_port)?), smoothing: None });

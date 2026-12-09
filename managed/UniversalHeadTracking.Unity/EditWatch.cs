@@ -72,7 +72,7 @@ namespace UniversalHeadTracking.Unity
 
         private static InvalidOperationException NotWatched(string because)
         {
-            string why = "config: edits are not watched, so a change made in Headstart waits for the next start: " + because;
+            string why = "config: edits are not watched, so a change made in HeadStart waits for the next start: " + because;
             Log.Line(why);
             return new InvalidOperationException(why);
         }

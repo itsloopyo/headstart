@@ -1,29 +1,29 @@
 # Packages and the catalog
 
-Some head tracking mods are too big to ship inside Headstart. Project Zomboid's has about 470 MB of
-art. Those are **packages**: each one is built and released from its own repo, and Headstart downloads
+Some head tracking mods are too big to ship inside HeadStart. Project Zomboid's has about 470 MB of
+art. Those are **packages**: each one is built and released from its own repo, and HeadStart downloads
 it when you turn on head tracking in its game.
 
-The **catalog** is a signed list of the packages. It also tells Headstart when there's a new version of
-Headstart.
+The **catalog** is a signed list of the packages. It also tells HeadStart when there's a new version of
+HeadStart.
 
-Packages never go into the game's folder. Headstart keeps them in a folder of its own and loads them
+Packages never go into the game's folder. HeadStart keeps them in a folder of its own and loads them
 into the running game.
 
 ## For players
 
-- **Downloading.** Press Play. If you don't have the newest version of the package, Headstart downloads
+- **Downloading.** Press Play. If you don't have the newest version of the package, HeadStart downloads
   it first and then starts the game. The game's tile shows the progress.
-- **Offline?** The game starts with the version you have. If you don't have one, Headstart tells you
+- **Offline?** The game starts with the version you have. If you don't have one, HeadStart tells you
   and doesn't start the game.
 - **Starting the game another way.** The package is downloaded the first time head tracking is turned
   on in that game, and turns on once the download is finished.
-- **Updates.** Once you have a package, Headstart downloads new versions in the background. A running
+- **Updates.** Once you have a package, HeadStart downloads new versions in the background. A running
   game keeps the version it started with.
 - **Settings.** Use the cog on the game's tile, or right-click it.
 - **Deleting.** That same dialog deletes one package. **Delete downloads** in Settings deletes them
   all. Close the game first. Play downloads the package again.
-- **Going back a version.** `headstart-cli package rollback <id>`. Headstart keeps the previous version
+- **Going back a version.** `headstart-cli package rollback <id>`. HeadStart keeps the previous version
   on disk, so there's nothing to download. Your choice sticks until a newer version comes out.
 
 The rest of this page is for developers.
@@ -44,7 +44,7 @@ They're in one file so a cache can't serve one catalog with another one's signat
   "sequence": 42,
   "app": {
     "version": "0.1.1",
-    "installer": { "url": "https://github.com/itsloopyo/headstart/releases/download/v0.1.1/Headstart_0.1.1_x64-setup.exe", "sha256": "...", "size": 98765432 }
+    "installer": { "url": "https://github.com/itsloopyo/headstart/releases/download/v0.1.1/HeadStart_0.1.1_x64-setup.exe", "sha256": "...", "size": 98765432 }
   },
   "app_linux": {
     "version": "0.1.1",
@@ -68,16 +68,16 @@ They're in one file so a cache can't serve one catalog with another one's signat
 ```
 
 A package's entry says which game it's for and where its manifest is. The signed catalog has the
-manifest's hash, and the manifest has every file's hash, so one signature covers everything Headstart
+manifest's hash, and the manifest has every file's hash, so one signature covers everything HeadStart
 loads.
 
-### What Headstart accepts
+### What HeadStart accepts
 
-- The signature has to match the public key built into Headstart.
+- The signature has to match the public key built into HeadStart.
 - `sequence` can't be lower than the last one it accepted, so nobody can replay an old catalog. If it's
   the same, the whole file has to be identical.
 
-Headstart keeps the last good catalog in `%LocalAppData%\com.cameraunlock.desktop\catalog\catalog.signed`
+HeadStart keeps the last good catalog in `%LocalAppData%\com.cameraunlock.desktop\catalog\catalog.signed`
 and checks it again every time it reads it, so it works offline. It fetches a new one when it starts,
 every six hours, and when you press Play on a game with a package. `headstart-cli catalog update` does
 it by hand. If a fetch fails, the Games page says so and the old one stays in use.
@@ -87,9 +87,9 @@ tells you to run `headstart-cli catalog update`. The next catalog fetched replac
 `sequence` check. If the file can't be read at all, because another program has it open, the update
 stops instead.
 
-### Old versions of Headstart
+### Old versions of HeadStart
 
-An old Headstart has to be able to read the catalog that tells it there's a new one. So:
+An old HeadStart has to be able to read the catalog that tells it there's a new one. So:
 
 - It ignores top-level keys it doesn't know.
 - If it can't read the `app` entry (`app_linux` on Linux), it says there's a release it can't read, and the packages still
@@ -104,14 +104,14 @@ Builds from before the `app` entry existed refuse any key they don't know. The c
 ### The `app` entry
 
 The version is `X.Y.Z`. The installer has to be an `.exe` on that version's own release under
-`itsloopyo/headstart`. That repo is built into Headstart, so the catalog can't point anywhere else.
+`itsloopyo/headstart`. That repo is built into HeadStart, so the catalog can't point anywhere else.
 
 ### Who writes it
 
 Only the catalog repo's Pin workflow, which signs it with a key in that repo's secrets. When a package
 repo makes a release, it asks that workflow to pin it. The workflow:
 
-1. downloads the manifest and checks it by the same rules Headstart uses
+1. downloads the manifest and checks it by the same rules HeadStart uses
 2. checks each file's hash and size against GitHub's own record of the release
 3. writes the entry
 
@@ -127,8 +127,8 @@ schema = 1
 id = "project-zomboid-headtracking"
 version = "0.3.0"
 kind = "java-agent"
-# What the package and Headstart's backend agree on. If Headstart doesn't know this number,
-# it won't load the package, and tells the player to update Headstart.
+# What the package and HeadStart's backend agree on. If HeadStart doesn't know this number,
+# it won't load the package, and tells the player to update HeadStart.
 interface = 1
 
 [[file]]
@@ -158,7 +158,7 @@ by these names. `url` has to be https, on `github.com`, under the package's own 
 
 `java-agent` is the only kind of package so far. It's a `java.lang.instrument` agent.
 
-Headstart injects its Java backend, which finds the running VM, sets the manifest's properties and
+HeadStart injects its Java backend, which finds the running VM, sets the manifest's properties and
 calls `Agent_OnAttach` in `instrument.dll` with the jar's path. The agent's `agentmain` then runs. By
 then the game has already loaded its classes, so the agent has to patch loaded classes. Project
 Zomboid's does, from 0.2.1.
@@ -171,12 +171,12 @@ Interface 1 fills in these placeholders:
 
 - `{package}`: the package's folder.
 - `{data}`: the game's own folder, `%AppData%\com.cameraunlock.desktop\games\<exe name without .exe>\`,
-  for the agent's settings and log. Headstart creates it first.
+  for the agent's settings and log. HeadStart creates it first.
 - `{port}`: the UDP port for player 1's tracking. Player 2 is the next port up, and so on. The app picks
   free ports. `headstart-cli inject` uses `--port`, or 4242.
 
 **Jar paths.** `Agent_OnAttach` reads the path in the PC's ANSI code page, not UTF-8. If the code page
-can't spell the path, Headstart uses its short (8.3) name. If the drive doesn't have those, the load
+can't spell the path, HeadStart uses its short (8.3) name. If the drive doesn't have those, the load
 fails and the log says why. The path can't contain `=`, because that's where the agent's options start.
 
 The load is logged in the game's usual backend log, so it shows on the Games page like any other
@@ -184,7 +184,7 @@ backend.
 
 ## Package settings
 
-A package keeps its settings in a file in its `{data}` folder. To get a settings page in Headstart, it
+A package keeps its settings in a file in its `{data}` folder. To get a settings page in HeadStart, it
 ships `cameraunlock-settings.json` at the top of its folder, as another `[[file]]`. cameraunlock-core
 generates that from the package's own settings (`cameraunlock_config_schema`), so nobody writes it by
 hand.
@@ -221,18 +221,18 @@ hand.
 | `default` | The value when the file doesn't set one, written as the file would write it. |
 | `follows_defaults` | The row uses the value in `Defaults.ini` unless the file sets its own. The file says `default` for that. `default` above is then what it gets when `Defaults.ini` has nothing either. |
 | `live` | The package picks up a change while the game runs. Otherwise it needs a restart. |
-| `writable` | Whether the package changes this row itself. Headstart ignores it. |
+| `writable` | Whether the package changes this row itself. HeadStart ignores it. |
 
-Headstart refuses the file if it has an unknown key or kind, a default that doesn't fit, or the same
+HeadStart refuses the file if it has an unknown key or kind, a default that doesn't fit, or the same
 row twice. The dialog says why.
 
-The dialog works whether or not the game is running. Headstart only changes the row you edited and
-leaves the rest of the file exactly as it was. If the file has changed since Headstart read it, the
+The dialog works whether or not the game is running. HeadStart only changes the row you edited and
+leaves the rest of the file exactly as it was. If the file has changed since HeadStart read it, the
 write is refused and the dialog shows the new contents. There's still a tiny gap between that check and
 the write, and a save the game makes in that gap is lost.
 
 **Reset** writes `default` for a row that follows `Defaults.ini`, and the default value for any other.
-If there's no settings file yet, Headstart makes one with just the rows you changed.
+If there's no settings file yet, HeadStart makes one with just the rows you changed.
 
 ## Where packages are kept
 
@@ -242,10 +242,10 @@ They're in `%LocalAppData%\com.cameraunlock.desktop\packages\`:
 blobs\<sha256>                       every file downloaded, by its hash
 <id>\<version>\                      the package, its files hard linked from blobs
 <id>\<version>\cameraunlock-package.toml
-<id>\current                         one line: the version Headstart loads next
+<id>\current                         one line: the version HeadStart loads next
 <id>\previous                        one line: the version before that
 <id>\.dev-current, .dev-previous     the same two for the dev build
-.lock                                held by whichever Headstart has the store open
+.lock                                held by whichever HeadStart has the store open
 ```
 
 - **Downloads** are written as `<sha256>.part`, and renamed only once the size and hash match. If they
@@ -258,9 +258,9 @@ blobs\<sha256>                       every file downloaded, by its hash
 - **Loading** checks the current version against the catalog. If the catalog lists that version, the
   manifest has to be the signed one.
 - **Trying a catalog signed with another key** (`--catalog` with `--key`) needs `--store`, so it never
-  touches Headstart's own packages.
+  touches HeadStart's own packages.
 
-### Two Headstarts at once
+### Two HeadStarts at once
 
 A development build and a release build share the store, and so does `headstart-cli`. Only one can have
 it open. `headstart-cli` waits its turn. The app doesn't: it says the store is busy, and Play doesn't
@@ -271,15 +271,15 @@ from it. Play still checks for itself.
 
 ### Background updates
 
-Headstart only updates a package in the background if you're on the stable version the last catalog
+HeadStart only updates a package in the background if you're on the stable version the last catalog
 named. It leaves a version you chose yourself alone, like a rollback or a `--channel dev` install. It
 never downloads a package you haven't used.
 
 ### Old versions
 
-Headstart keeps the current and previous versions and deletes anything older. Each one is renamed to
+HeadStart keeps the current and previous versions and deletes anything older. Each one is renamed to
 `.trash-<version>` first, so a half-deleted version is never mistaken for a real one. If a running game
-has the files open, they're left whole and Headstart tries again next time.
+has the files open, they're left whole and HeadStart tries again next time.
 
 You can't delete downloads while one is in progress, or while a game that uses them is running. If
 something still can't be deleted, the app says which version.
@@ -288,7 +288,7 @@ something still can't be deleted, the app says which version.
 
 `stable` follows a package's release tags. `dev` follows its nightly `dev` release.
 
-**Release builds of Headstart only use stable.** If a package only has a dev release, its game isn't
+**Release builds of HeadStart only use stable.** If a package only has a dev release, its game isn't
 turned on, and its page says there's no stable release.
 
 **Development builds** (`pixi run dev`, `pixi run build debug`) use stable as well, but also list each
@@ -307,13 +307,13 @@ there's no dev release. `headstart-cli` only changes `current` and `previous`.
 
 ## Telling a backend what to load
 
-Before it injects into a game with a package, Headstart writes an order file:
+Before it injects into a game with a package, HeadStart writes an order file:
 `%LocalAppData%\com.cameraunlock.desktop\orders\<pid>.toml`, or `UniversalHeadTracking.<pid>.order.toml`
 in a data-dir folder. It names the package's folder and, for a Java agent, the jar and its properties.
 
 The backend reads its own order when it starts, then deletes it. With no order, it uses its profiles.
 The order includes the process's start time, so one left behind for an old process with the same id is
-deleted instead of used. If injecting fails, Headstart deletes the order.
+deleted instead of used. If injecting fails, HeadStart deletes the order.
 
 ## The repos
 

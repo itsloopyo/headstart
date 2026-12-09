@@ -397,7 +397,7 @@ fn a_shared_file_that_changed_after_the_look_is_not_written_over() {
     let found = find(&ue4ss(), &g, &format!("{UE}/Lua-Win64-Shipping.exe")).unwrap();
     write(&g.root(), &format!("{UE}/Mods/mods.txt"), b"HeadTracking : 1\nNew : 1\n");
     let e = uninstall(&found, &g.keep(), SystemTime::now()).unwrap_err().to_string();
-    assert!(e.contains("changed after Headstart looked"), "{e}");
+    assert!(e.contains("changed after HeadStart looked"), "{e}");
     assert_eq!(g.read(&format!("{UE}/Mods/mods.txt")), b"HeadTracking : 1\nNew : 1\n");
 }
 

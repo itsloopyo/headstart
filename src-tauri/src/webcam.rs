@@ -42,7 +42,7 @@ struct HighPriority;
 #[cfg(windows)]
 impl HighPriority {
     fn take() -> HighPriority {
-        set_priority_class(HIGH_PRIORITY_CLASS, "raising Headstart to high priority class for the webcam");
+        set_priority_class(HIGH_PRIORITY_CLASS, "raising HeadStart to high priority class for the webcam");
         HighPriority
     }
 }
@@ -50,7 +50,7 @@ impl HighPriority {
 #[cfg(windows)]
 impl Drop for HighPriority {
     fn drop(&mut self) {
-        set_priority_class(NORMAL_PRIORITY_CLASS, "putting Headstart back to normal priority class after the webcam");
+        set_priority_class(NORMAL_PRIORITY_CLASS, "putting HeadStart back to normal priority class after the webcam");
     }
 }
 
@@ -959,7 +959,7 @@ mod tests {
         assert_eq!(watched_player(true, own, None, 4242), Some(1));
         assert_eq!(watched_player(true, own, Some(4242), 4242), Some(1));
         assert_eq!(watched_player(true, own, Some(4243), 4242), Some(2));
-        assert_eq!(watched_player(true, own, Some(9000), 4242), None, "another app's port reaches no game through Headstart");
+        assert_eq!(watched_player(true, own, Some(9000), 4242), None, "another app's port reaches no game through HeadStart");
         assert_eq!(watched_player(true, None, Some(4243), 4242), None, "before its sender opens its packets cannot be told apart");
     }
 

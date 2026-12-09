@@ -280,7 +280,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
 
         private void Enter(PlayerView p, MonoBehaviour goose)
         {
-            if (p.Steering == null) p.Steering = new GameObject("Headstart goose steering").transform;
+            if (p.Steering == null) p.Steering = new GameObject("HeadStart goose steering").transform;
             p.Goose = goose;
             p.Head = (Transform)_gooseHead.GetValue(goose);
             p.Yaw = goose.transform.eulerAngles.y;
@@ -346,7 +346,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             source.SetActive(false);
             GameObject copy = UnityEngine.Object.Instantiate(source);
             source.SetActive(true);
-            copy.name = "Headstart second goose camera";
+            copy.name = "HeadStart second goose camera";
             // The game finds its camera by tag.
             copy.tag = "Untagged";
             UnityEngine.Object.DestroyImmediate(copy.GetComponent(_postProcessingManagerType));

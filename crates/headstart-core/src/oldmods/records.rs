@@ -112,7 +112,7 @@ fn read_receipt(path: PathBuf, root: &Path, packages: &[String]) -> Result<Optio
         match e["base"].as_str() {
             None | Some("game_root") => Ok(true),
             Some("mod_home") => Ok(false),
-            Some(other) => Err(bad(&format!("names a base {other:?} Headstart does not know"))),
+            Some(other) => Err(bad(&format!("names a base {other:?} HeadStart does not know"))),
         }
     };
     let mut files = Vec::new();

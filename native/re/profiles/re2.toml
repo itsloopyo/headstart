@@ -13,7 +13,7 @@ steam = 883710
 # BattlEye, PunkBuster or "VAC Secured" in re2.exe.
 anticheat = []
 culling = "proven: run 2026-11-09 02:27 (Steam, in first person from the Continue save, drawn at 73.7 degrees horizontal with the pose at full scale): BeforeRendering in native/re/src/camera.cpp puts the pose on the primary camera's world matrix for the BeginRendering stage; captures at head yaw +60, yaw -60 and pitch +45 (applied as +59.1, -58.4 and +44.3) draw the crates, boxes and six-pack that lie wholly outside the body's view, 1 to 6 m away. One body facing only, in one closed room, so distance LODs and streaming were not exercised"
-weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
 
 # No player: the title menu and loading. game_state_detector.cpp:106-130
 [[gate]]

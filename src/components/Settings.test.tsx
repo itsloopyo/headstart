@@ -127,7 +127,7 @@ async function type(el: HTMLInputElement, text: string, done: "focusout" | "poin
 const sent = vi.fn();
 
 describe("Settings", () => {
-  it("hides the rows Headstart writes or its backends do not apply, and creates the file with the aim mode picked", async () => {
+  it("hides the rows HeadStart writes or its backends do not apply, and creates the file with the aim mode picked", async () => {
     await show(absent());
     for (const hidden of ["UdpPort", "RemoteSmoothing", "Accela"]) expect(container.textContent).not.toContain(hidden);
     expect(checked(radio("Aim mode", "Sights locked"))).toBe(true);
@@ -194,7 +194,7 @@ describe("Settings", () => {
     expect(input("Lean left and right").value).toBe("25");
     expect(input("Lean left and right, cm").value).toBe("25");
     const alert = container.querySelector('[role="alert"]')!;
-    expect(alert.textContent).toBe("Headstart could not save your change to Defaults.ini.Defaults.ini is read only.");
+    expect(alert.textContent).toBe("HeadStart could not save your change to Defaults.ini.Defaults.ini is read only.");
     expect(alert.closest("fieldset")).toBeNull();
   });
 
@@ -323,7 +323,7 @@ describe("the box art offer", () => {
     expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "box_art_offered", value: [239160, 384190] } });
     expect(ipcMock.downloadBoxArt).toHaveBeenCalledWith([239160, 384190], expect.any(Function));
     const said = container.querySelector("[data-boxart-now]")!.textContent;
-    expect(said).toContain("Headstart downloaded box art for 1 game.Box art for 1 game did not download, so it keeps what it shows now:");
+    expect(said).toContain("HeadStart downloaded box art for 1 game.Box art for 1 game did not download, so it keeps what it shows now:");
     expect(said).toContain("Steam app 384190: Steam has no 600 x 900 box art for this game");
     expect(now().disabled).toBe(false);
   });
@@ -364,7 +364,7 @@ describe("the box art offer", () => {
     await act(async () => finish({ got: [239160, 384190], failed: [] }));
     root = createRoot(container);
     await showWith(catalog);
-    expect(container.querySelector("[data-boxart-now]")!.textContent).toBe("Headstart downloaded box art for 2 games.");
+    expect(container.querySelector("[data-boxart-now]")!.textContent).toBe("HeadStart downloaded box art for 2 games.");
     act(() => root.unmount());
     await act(() => new Promise((r) => setTimeout(r, 0)));
     root = createRoot(container);
@@ -411,7 +411,7 @@ describe("the box art offer", () => {
     await act(async () => fail("the box art folder is read only"));
     await settle();
     expect(container.querySelector('[role="progressbar"]')).toBeNull();
-    expect(container.textContent).toContain("Headstart could not download box art.the box art folder is read only");
+    expect(container.textContent).toContain("HeadStart could not download box art.the box art folder is read only");
   });
 
   it("keeps what it could not read when the download fails", async () => {
@@ -421,7 +421,7 @@ describe("the box art offer", () => {
     await showWith(catalog);
     await act(async () => now().click());
     await settle();
-    expect(container.textContent).toContain("Headstart could not download box art.the box art folder is read only");
+    expect(container.textContent).toContain("HeadStart could not download box art.the box art folder is read only");
     expect(container.textContent).toContain("Steam app 384190: the folder is locked");
     expect(now().disabled).toBe(false);
   });
@@ -436,8 +436,8 @@ describe("the box art offer", () => {
     await act(async () => now().click());
     await settle();
     expect(ipcMock.downloadBoxArt).not.toHaveBeenCalled();
-    expect(container.querySelector("[data-boxart-now]")!.textContent).toBe("Headstart found no box art to download.");
-    expect(container.textContent).toContain("Headstart could not read the box art on this PC for some games:");
+    expect(container.querySelector("[data-boxart-now]")!.textContent).toBe("HeadStart found no box art to download.");
+    expect(container.textContent).toContain("HeadStart could not read the box art on this PC for some games:");
     expect(container.textContent).toContain("Steam app 620: the folder is locked");
     expect(container.textContent).toContain("The box art for ABZU (Steam app 384190) could not be read.the picture did not decode");
   });
@@ -449,7 +449,7 @@ describe("the box art offer", () => {
     await act(async () => now().click());
     await settle();
     expect(ipcMock.downloadBoxArt).not.toHaveBeenCalled();
-    expect(container.querySelector("[data-boxart-now]")!.textContent).toBe("No game is missing box art that Headstart can download.");
+    expect(container.querySelector("[data-boxart-now]")!.textContent).toBe("No game is missing box art that HeadStart can download.");
     await act(async () => now().click());
     await settle();
     expect(ipcMock.boxArt).toHaveBeenCalledTimes(2);
@@ -460,7 +460,7 @@ describe("the box art offer", () => {
     await act(async () => now().click());
     await settle();
     expect(ipcMock.boxArt).not.toHaveBeenCalled();
-    expect(container.querySelector("[data-boxart-now]")!.textContent).toBe("No game is missing box art that Headstart can download.");
+    expect(container.querySelector("[data-boxart-now]")!.textContent).toBe("No game is missing box art that HeadStart can download.");
     expect(now().disabled).toBe(false);
   });
 
@@ -469,7 +469,7 @@ describe("the box art offer", () => {
     await showWith(catalog);
     await act(async () => now().click());
     await settle();
-    expect(container.textContent).toContain("Headstart could not look for box art.listing C:\\Steam\\appcache: denied");
+    expect(container.textContent).toContain("HeadStart could not look for box art.listing C:\\Steam\\appcache: denied");
     act(() => root.unmount());
     root = createRoot(container);
     await showWith(null);
@@ -662,7 +662,7 @@ describe("the close button", () => {
   });
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="closetotray-label"]')!;
 
-  it("keeps Headstart in the tray until turned off with one setting, and again once that is reset", async () => {
+  it("keeps HeadStart in the tray until turned off with one setting, and again once that is reset", async () => {
     ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(true) });
     await act(() => loadSettings());
     ipcMock.changeSettings.mockResolvedValue(view(false));

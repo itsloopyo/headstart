@@ -14,7 +14,7 @@ export function problemReport(game: GameRow, status: GameStatus, files: ReportFi
     `Problem report: ${gameTitle(game)}`,
     "What happened: ",
     "",
-    `Headstart: ${files.version}`,
+    `HeadStart: ${files.version}`,
     `Executable: ${files.exe}`,
     `Engine: ${game.info?.label ?? "unknown"}`,
     `Backend: ${game.info?.backend ?? "none"}`,

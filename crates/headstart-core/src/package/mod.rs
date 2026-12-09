@@ -286,7 +286,7 @@ fn check_path(path: &str, what: &str) -> Result<(), Error> {
         return Err(invalid(format!("{what} path \"{path}\" holds a name Windows cannot give a file")));
     }
     if path.eq_ignore_ascii_case(MANIFEST_FILE) {
-        return Err(invalid(format!("{what} path \"{path}\" is where Headstart keeps the package's manifest")));
+        return Err(invalid(format!("{what} path \"{path}\" is where HeadStart keeps the package's manifest")));
     }
     Ok(())
 }
@@ -297,7 +297,7 @@ impl Catalog {
     pub fn parse(text: &str) -> Result<Catalog, Error> {
         let raw: RawCatalog = serde_json::from_str(text).map_err(|e| invalid(format!("the catalog does not parse: {e}")))?;
         if raw.schema != 1 {
-            return Err(invalid(format!("the catalog is schema {}, and this Headstart reads schema 1", raw.schema)));
+            return Err(invalid(format!("the catalog is schema {}, and this HeadStart reads schema 1", raw.schema)));
         }
         let app = raw.app.map(|value| AppEntry::from(AppRelease::read(value)));
         let app_deb = raw.app_linux.clone().map(|value| AppEntry::from(AppRelease::read_linux(value, ".deb", |l| l.deb)));
@@ -333,7 +333,7 @@ impl Catalog {
     pub fn for_exe(&self, exe: &Path) -> Result<Option<&Entry>, Error> {
         let Some(name) = exe.file_name().and_then(|n| n.to_str()) else { return Ok(None) };
         if let Some(aside) = self.set_aside.iter().find(|a| a.exe.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(name))) {
-            return Err(invalid(format!("the catalog lists a package for {name} that this Headstart cannot read: {}", aside.why)));
+            return Err(invalid(format!("the catalog lists a package for {name} that this HeadStart cannot read: {}", aside.why)));
         }
         Ok(self.packages.iter().find(|e| e.game.exe.eq_ignore_ascii_case(name)))
     }
@@ -444,7 +444,7 @@ impl Manifest {
         let m: Manifest = toml::from_str(text).map_err(|e| invalid(format!("{} {version}'s cameraunlock-package.toml does not parse: {e}", entry.id)))?;
         let what = format!("{} {version}'s cameraunlock-package.toml", entry.id);
         if m.schema != 1 {
-            return Err(invalid(format!("{what} is schema {}, and this Headstart reads schema 1", m.schema)));
+            return Err(invalid(format!("{what} is schema {}, and this HeadStart reads schema 1", m.schema)));
         }
         if m.id != entry.id || m.version != version || m.kind != entry.kind {
             return Err(invalid(format!(
@@ -496,7 +496,7 @@ impl Manifest {
         };
         (self.interface != speaks).then(|| {
             format!(
-                "{} {} needs interface {} of its kind, and this Headstart speaks {speaks}: update Headstart to load it",
+                "{} {} needs interface {} of its kind, and this HeadStart speaks {speaks}: update HeadStart to load it",
                 self.id, self.version, self.interface
             )
         })
@@ -911,7 +911,7 @@ jar = "Mod.jar"
     fn holds_back_a_package_for_an_interface_it_does_not_speak() {
         let text = manifest_toml("0.3.0").replace("interface = 1", "interface = 2");
         let why = Manifest::parse(&text, &entry(), "0.3.0").unwrap().held_back().unwrap();
-        assert!(why.contains("update Headstart"), "{why}");
+        assert!(why.contains("update HeadStart"), "{why}");
     }
 
     #[test]

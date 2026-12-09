@@ -10,7 +10,7 @@ const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*"]
 const ENGLISH = ["./report.ts", "./untested.ts", "./testWords.ts", "./i18n.tsx"];
 
 /** Names, which no language translates. */
-const NAMES = new Set(["Headstart", "Headcam", "Discord", "OpenTrack", "Steam", "GitHub", "GitHub Sponsors", "Ko-fi", "Language", "/ Language", "/ ", "UDP", "FPS", "PID", "ms", "MB", "GB", "cm", "x", "X", "Y", "Z"]);
+const NAMES = new Set(["HeadStart", "Headcam", "Discord", "OpenTrack", "Steam", "GitHub", "GitHub Sponsors", "Ko-fi", "Language", "/ Language", "/ ", "UDP", "FPS", "PID", "ms", "MB", "GB", "cm", "x", "X", "Y", "Z"]);
 
 /** JSX attributes a player reads or hears. */
 const SAID = new Set(["title", "alt", "placeholder", "label", "help", "text", "heading", "hint", "note", "aria-label", "aria-description", "aria-roledescription", "aria-valuetext"]);

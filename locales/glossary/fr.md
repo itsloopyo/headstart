@@ -4,7 +4,7 @@
 
 - **Vous**, as in Steam's French and most games' menus. Friendly and plain: "ça marche", "amusez-vous bien". Short sentences.
 - Buttons and option labels in the infinitive (Démarrer, Activer le head tracking). Instructions in the imperative (Lancez un jeu). Statuses as a noun or participle (En attente, Tracker actif).
-- A failure: "Headstart n'a pas pu ...".
+- A failure: "HeadStart n'a pas pu ...".
 - Straight apostrophes, « » quotation marks, no-break space (U+00A0) before : ; ! ? % and inside « ». No dashes but the hyphen.
 - {game}, {mod}, {store} can start with a vowel: never "de {game}". Use "dans {game}", "via {store}", "du jeu {game}" or a colon.
 - `one` also covers 0 in French, so it keeps {count}.

@@ -10,9 +10,9 @@ steam = 221040
 # "VAC: host executing delayed kick other member" (read 2026-11-05, Steam
 # build). VAC leaves no files beside the game, so the pvp gates hold.
 anticheat = ["vac"]
-online_warning = "Its online sessions use Steam's VAC (BH6.exe's 'VacKickMember', cited above). Headstart stays loaded, and tracks, in online co-op."
+online_warning = "Its online sessions use Steam's VAC (BH6.exe's 'VacKickMember', cited above). HeadStart stays loaded, and tracks, in online co-op."
 culling = "proven: run re6-1109-132710 (Steam, the prologue's first walk, Leon holding up Helena, drawn at 55 degrees vertical and 85.6 horizontal in a 1280x720 window): Update in native/mtf/src/view.cpp puts the posed eye, target, up and FOV on the first viewport's uCamera around sCamera's update (BH6.exe 0xEFEA60), which stores the viewport's view and projection from the camera's vtable +0x48 and +0x4C and builds its six frustum planes (0xEFD850) from them. In first person, captures at head yaw +60, yaw -60 and pitch +45 (logged as +59.2, -58.4 and +44.4) from a facing of -120.1 degrees match views the mouse turned to -60.2, -180.0 and pitch +45.0 from Leon's eye, object for object: the crate, the lit duct, the corrugated sheet and the lit Colombian Roast shop sign beyond them, about 55 to 100 degrees off the unposed axis (yaw +60); the green dumpster, the bin bags and the lit gap in the left-hand wall, about 60 to 100 degrees off (yaw -60); and two lit window strips about 45 degrees up and 58 to the side, and a rusted frame 32 to 47 degrees up (pitch +45), where the unposed view reaches 42.8 degrees either side and 27.5 up"
-weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
 
 # Only the player's camera takes the pose: the first viewport draws from a
 # uCameraCtrl in play, a uEventMotionCamera in the cutscenes and the QTEs, and

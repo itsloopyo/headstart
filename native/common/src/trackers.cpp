@@ -37,7 +37,7 @@ std::string UntrackedSmoothingLine(const Config& config, int trackers) {
     }
     if (count == 0) return {};
     return "smoothing: " + std::string(count == 1 ? "player " : "players ") + players +
-           (count == 1 ? " has" : " have") + " no tracker in this game; Headstart's list is for every game";
+           (count == 1 ? " has" : " have") + " no tracker in this game; HeadStart's list is for every game";
 }
 
 Trackers::Trackers(const Config& config, int players) : config_(config), count_(players) {

@@ -1,4 +1,4 @@
-# Headstart
+# HeadStart
 
 <!-- languages -->
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
@@ -8,18 +8,18 @@
 
 PC oyunları için kafa takibi. Kafanla etrafa bak, fare veya gamepad ile nişan al.
 
-Tek ihtiyacın bir webcam. Headstart'ta [desteklenen 122 oyundan](../../README.md#supported-games)
-birini seç, başlat ve etrafa bak. Headstart hiçbir oyun dosyasını değiştirmez. Zaten bir kafa takip
-cihazın varsa, Headstart [OpenTrack](https://github.com/opentrack/opentrack) uyumlu her tracker ile
+Tek ihtiyacın bir webcam. HeadStart'ta [desteklenen 122 oyundan](../../README.md#supported-games)
+birini seç, başlat ve etrafa bak. HeadStart hiçbir oyun dosyasını değiştirmez. Zaten bir kafa takip
+cihazın varsa, HeadStart [OpenTrack](https://github.com/opentrack/opentrack) uyumlu her tracker ile
 çalışır.
 
 Windows'ta çalışır. Proton ile oynadığın oyunlarda [Linux'ta](../../README.md#linux) da çalışır.
 
 ## Başlarken
 
-<p align="center"><img src="../../assets/games-page.jpg" width="800" alt="Headstart'ın Oyunlar sayfası"></p>
+<p align="center"><img src="../../assets/games-page.jpg" width="800" alt="HeadStart'ın Oyunlar sayfası"></p>
 
-1. [Headstart'ı indir](https://github.com/itsloopyo/headstart/releases/latest), kur ve aç.
+1. [HeadStart'ı indir](https://github.com/itsloopyo/headstart/releases/latest), kur ve aç.
 2. **Tracker** sayfasında **Webcam**'i seç ve **Başlat**'a bas. Kafanın etrafındaki yeşil kutu, seni
    gördüğü anlamına gelir. Başka bir şey mi kullanıyorsun? Onu o sayfada yazan adrese ve porta yönlendir.
 3. Ekrana bak ve kafanı bir iki saniye sabit tut. Bu, webcam'in merkezini ayarlar. İstediğin zaman
@@ -27,7 +27,7 @@ Windows'ta çalışır. Proton ile oynadığın oyunlarda [Linux'ta](../../READM
 4. **Oyunlar** sayfasında bir oyuna tıklayıp başlat.
 
 Oyunları her zamanki gibi de başlatabilirsin. Pencerenin sol üstünden **Otomatik inject**'i aç ve
-Headstart'ı tepside bırak; desteklenen bir oyuna geçtiğinde kafa takibini açar.
+HeadStart'ı tepside bırak; desteklenen bir oyuna geçtiğinde kafa takibini açar.
 
 Webcam'in yok mu? [Headcam](https://headcam.app), telefonunu kafa takip cihazına çeviren ücretsiz uygulamam.
 
@@ -49,13 +49,13 @@ bir tracker kullanıyorsan onu kendi uygulamasından ortala.
 
 **Online oynamadan önce lütfen bunu oku.**
 
-- **Easy Anti-Cheat ve BattlEye:** Headstart asla onlarla birlikte çalışmaz. Bazı oyunlar hile
-  koruması olmadan başlatılabilir ve Headstart bunu senin için yapar.
-- **Seni online'da banlayabilecek oyunlar:** Headstart önce seni uyarır. Bu oyunları yalnızca çevrimdışı
+- **Easy Anti-Cheat ve BattlEye:** HeadStart asla onlarla birlikte çalışmaz. Bazı oyunlar hile
+  koruması olmadan başlatılabilir ve HeadStart bunu senin için yapar.
+- **Seni online'da banlayabilecek oyunlar:** HeadStart önce seni uyarır. Bu oyunları yalnızca çevrimdışı
   modda veya özel sunucularda oyna.
 - **PunkBuster:** Kafa takibi açılmadan önce bir uyarı görürsün. Kafa takibi oyuna yüklenmişken
   online sunuculara girme.
-- **PvP:** Headstart, senin PvP maçında olduğunu anlayabildiğinde kafa takibini kapatmaya çalışır ama
+- **PvP:** HeadStart, senin PvP maçında olduğunu anlayabildiğinde kafa takibini kapatmaya çalışır ama
   bunu her oyunda anlayamaz ve oyuna yüklenmiş modu kaldırmaz.
 
 Kuralların tamamı (İngilizce): [docs/anti-cheat.md](../../docs/anti-cheat.md).
@@ -63,13 +63,13 @@ Kuralların tamamı (İngilizce): [docs/anti-cheat.md](../../docs/anti-cheat.md)
 *Bu çeviri henüz anadili Türkçe olan biri tarafından kontrol edilmedi. / This translation has not yet
 been checked by a native speaker.*
 
-> - **Easy Anti-Cheat and BattlEye:** Headstart never runs alongside them. Some games can be started
->   without their anti-cheat, and Headstart does that for you.
-> - **Games that might ban you online:** Headstart warns you first. Only play those offline or on
+> - **Easy Anti-Cheat and BattlEye:** HeadStart never runs alongside them. Some games can be started
+>   without their anti-cheat, and HeadStart does that for you.
+> - **Games that might ban you online:** HeadStart warns you first. Only play those offline or on
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
-> - **PvP:** Headstart tries to turn itself off when it can tell you're in a PvP match, but it
+> - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 
 Oyun listesi ve diğer her şey [İngilizce README'de](../../README.md).

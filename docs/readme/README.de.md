@@ -1,4 +1,4 @@
-# Headstart
+# HeadStart
 
 <!-- languages -->
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
@@ -8,9 +8,9 @@
 
 Headtracking für PC-Spiele. Schau dich mit dem Kopf um, ziele mit Maus oder Controller.
 
-Du brauchst nur eine Webcam. Such dir in Headstart eins der
+Du brauchst nur eine Webcam. Such dir in HeadStart eins der
 [122 unterstützten Spiele](../../README.md#supported-games) aus, starte es und schau dich um.
-Headstart ändert keine Spieldateien. Wenn du schon einen Headtracker hast: Headstart funktioniert
+HeadStart ändert keine Spieldateien. Wenn du schon einen Headtracker hast: HeadStart funktioniert
 mit jedem [OpenTrack](https://github.com/opentrack/opentrack)-kompatiblen Tracker.
 
 Es läuft unter Windows und, für Spiele, die du über Proton spielst,
@@ -18,9 +18,9 @@ Es läuft unter Windows und, für Spiele, die du über Proton spielst,
 
 ## Erste Schritte
 
-<p align="center"><img src="../../assets/games-page.jpg" width="800" alt="Die Seite „Spiele“ in Headstart"></p>
+<p align="center"><img src="../../assets/games-page.jpg" width="800" alt="Die Seite „Spiele“ in HeadStart"></p>
 
-1. [Lade Headstart herunter](https://github.com/itsloopyo/headstart/releases/latest), installiere
+1. [Lade HeadStart herunter](https://github.com/itsloopyo/headstart/releases/latest), installiere
    und öffne es.
 2. Wähle auf der Seite **Tracker** die **Webcam** und drücke auf **Starten**. Ein grüner Rahmen um
    deinen Kopf heißt, dass sie dich sieht. Du nutzt etwas anderes? Dann lass es an die Adresse und
@@ -30,7 +30,7 @@ Es läuft unter Windows und, für Spiele, die du über Proton spielst,
 4. Klicke auf der Seite **Spiele** auf ein Spiel, um es zu starten.
 
 Du kannst Spiele auch wie gewohnt starten. Schalte oben links im Fenster **Auto-Inject** ein und
-lass Headstart im Tray laufen. Es schaltet Headtracking ein, sobald du zu einem unterstützten Spiel
+lass HeadStart im Tray laufen. Es schaltet Headtracking ein, sobald du zu einem unterstützten Spiel
 wechselst.
 
 Keine Webcam? [Headcam](https://headcam.app) ist meine kostenlose App, die dein Handy zum
@@ -57,13 +57,13 @@ oder einen anderen Tracker nutzt, zentriere in dessen eigener App neu.
 
 **Bitte lies das, bevor du online spielst.**
 
-- **Easy Anti-Cheat und BattlEye:** Headstart läuft nie zusammen mit ihnen. Manche Spiele lassen
-  sich ohne ihr Anti-Cheat starten, und Headstart macht das für dich.
-- **Spiele, die dich online bannen könnten:** Headstart warnt dich vorher. Spiele sie nur offline
+- **Easy Anti-Cheat und BattlEye:** HeadStart läuft nie zusammen mit ihnen. Manche Spiele lassen
+  sich ohne ihr Anti-Cheat starten, und HeadStart macht das für dich.
+- **Spiele, die dich online bannen könnten:** HeadStart warnt dich vorher. Spiele sie nur offline
   oder auf privaten Servern.
 - **PunkBuster:** Du bekommst eine Warnung, bevor Headtracking eingeschaltet wird. Geh nicht auf
   Online-Server, wenn Headtracking injiziert ist.
-- **PvP:** Headstart versucht sich auszuschalten, wenn es erkennt, dass du in einem PvP-Match bist.
+- **PvP:** HeadStart versucht sich auszuschalten, wenn es erkennt, dass du in einem PvP-Match bist.
   Es erkennt das aber nicht in jedem Spiel, und die injizierte Mod wird dabei nicht entfernt.
 
 Die vollständigen Regeln stehen (auf Englisch) in [docs/anti-cheat.md](../../docs/anti-cheat.md).
@@ -71,13 +71,13 @@ Die vollständigen Regeln stehen (auf Englisch) in [docs/anti-cheat.md](../../do
 *Diese Übersetzung wurde noch nicht von einem Muttersprachler geprüft. / This translation has not
 yet been checked by a native speaker.*
 
-> - **Easy Anti-Cheat and BattlEye:** Headstart never runs alongside them. Some games can be started
->   without their anti-cheat, and Headstart does that for you.
-> - **Games that might ban you online:** Headstart warns you first. Only play those offline or on
+> - **Easy Anti-Cheat and BattlEye:** HeadStart never runs alongside them. Some games can be started
+>   without their anti-cheat, and HeadStart does that for you.
+> - **Games that might ban you online:** HeadStart warns you first. Only play those offline or on
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
-> - **PvP:** Headstart tries to turn itself off when it can tell you're in a PvP match, but it
+> - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 
 Die Spieleliste und alles Weitere findest du im [englischen README](../../README.md).

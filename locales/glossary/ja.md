@@ -15,7 +15,7 @@ Punctuation: full-width 、。：（）？！, ～ for ranges, 「」 for names 
 | aim / aim mode | エイム / エイムモード |
 | Stock sights / Sights locked / True free look / Free look with a marker | 標準サイト / サイト固定 / 完全フリールック / フリールック（マーカー付き） |
 | first person / third person | 一人称視点 / 三人称視点 |
-| inject, load into | 読み込む (in safety text: Headstartがゲームの中に読み込まれる) |
+| inject, load into | 読み込む (in safety text: HeadStartがゲームの中に読み込まれる) |
 | Auto inject | 自動オン (leaves a game alone: 自動オンの対象外) |
 | Auto webcam | Webカメラ自動起動 |
 | tracker | トラッカー |

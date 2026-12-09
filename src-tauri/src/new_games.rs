@@ -32,7 +32,7 @@ use crate::{launch, packages, settings, tray, App};
 
 const FILE_NAME: &str = "known-games.toml";
 const VERSION: i64 = 1;
-const HEADER: &str = "# The games Headstart has listed, by the day each was first listed here. Headstart rewrites this file.\n";
+const HEADER: &str = "# The games HeadStart has listed, by the day each was first listed here. HeadStart rewrites this file.\n";
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 
 /// The file as written.
@@ -88,7 +88,7 @@ impl Known {
     fn parse(text: &str) -> Result<Known, String> {
         let known: Known = toml::from_str(text).map_err(|e| e.to_string())?;
         if known.version != VERSION {
-            return Err(format!("its version is {}; this Headstart reads version {VERSION}", known.version));
+            return Err(format!("its version is {}; this HeadStart reads version {VERSION}", known.version));
         }
         for (name, day) in &known.first_listed {
             if !is_day(day) {
@@ -135,10 +135,10 @@ impl NewGames {
         match std::fs::read_to_string(path) {
             Ok(text) => match Known::parse(&text) {
                 Ok(known) => Slot::Read(known),
-                Err(e) => Slot::Unreadable(format!("Headstart could not read {}: {e}", path.display())),
+                Err(e) => Slot::Unreadable(format!("HeadStart could not read {}: {e}", path.display())),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Slot::Missing,
-            Err(e) => Slot::Unreadable(format!("Headstart could not read {}: {e}", path.display())),
+            Err(e) => Slot::Unreadable(format!("HeadStart could not read {}: {e}", path.display())),
         }
     }
 
@@ -330,7 +330,7 @@ pub fn new_games(new_games: State<'_, NewGames>) -> Result<NewGamesView, String>
 #[tauri::command]
 pub fn dismiss_new_games(new_games: State<'_, NewGames>, names: Vec<String>) -> Result<(), String> {
     new_games.change(|known| {
-        let mut next = known.ok_or("Headstart has not recorded which games it lists yet")?.clone();
+        let mut next = known.ok_or("HeadStart has not recorded which games it lists yet")?.clone();
         next.shown(&names);
         Ok((next, ()))
     })
@@ -452,8 +452,8 @@ mod tests {
         assert_eq!(notice(1, 0).0, "Head tracking is available in 1 new game");
         assert_eq!(notice(4, 4).0, "Head tracking is available in 4 of your games");
         assert_eq!(notice(1, 1).0, "Head tracking is available in 1 of your games");
-        assert_eq!(notice(1, 1).1, "Click to see it in Headstart.");
-        assert_eq!(notice(2, 1).1, "Click to see them in Headstart.");
+        assert_eq!(notice(1, 1).1, "Click to see it in HeadStart.");
+        assert_eq!(notice(2, 1).1, "Click to see them in HeadStart.");
     }
 
     #[test]

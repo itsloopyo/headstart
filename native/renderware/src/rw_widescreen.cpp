@@ -287,7 +287,7 @@ void WidenFrustum(double k) {
 
 void Say(bool on) {
     if (on) feature::On("widescreen");
-    else feature::Off("widescreen", "Widescreen is off for this game, so it draws its picture as it would without Headstart");
+    else feature::Off("widescreen", "Widescreen is off for this game, so it draws its picture as it would without HeadStart");
 }
 
 // A frustum_after that works out another camera's planes leaves these as they were, still ours.

@@ -39,7 +39,7 @@ pub enum Offer {
 /// `running`. Only a higher version is an
 /// offer: the installer itself would install a lower one.
 pub fn offer(entry: Option<&AppEntry>, running: &str) -> Result<Offer, Error> {
-    let here = app_version(running).ok_or_else(|| Error::Invalid(format!("this Headstart's version, \"{running}\", is not X.Y.Z")))?;
+    let here = app_version(running).ok_or_else(|| Error::Invalid(format!("this HeadStart's version, \"{running}\", is not X.Y.Z")))?;
     Ok(match entry {
         None => Offer::None,
         Some(AppEntry::Unreadable(why)) => Offer::Unreadable(why.clone()),
@@ -62,7 +62,7 @@ pub fn verify(path: &Path, app: &AppRelease) -> Result<(), Error> {
     let sha = hex(&hasher.finalize());
     if got != app.installer.size || sha != app.installer.sha256 {
         return Err(Error::Invalid(format!(
-            "{} is {got} bytes with sha256 {sha}, and the catalog says Headstart {}'s installer is {} bytes with sha256 {}",
+            "{} is {got} bytes with sha256 {sha}, and the catalog says HeadStart {}'s installer is {} bytes with sha256 {}",
             path.display(),
             app.version,
             app.installer.size,

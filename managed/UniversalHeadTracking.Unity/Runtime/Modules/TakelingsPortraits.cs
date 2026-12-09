@@ -65,7 +65,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             int order = 0;
             foreach (KeyValuePair<Canvas, RenderMode> h in _hud) order = Math.Max(order, (int)_canvasSortingOrder.GetValue(h.Key, null));
             // Kept through a scene load, so only Leave takes it down; HudOver shows it.
-            _portraitHud = new GameObject("Headstart takelings portraits");
+            _portraitHud = new GameObject("HeadStart takelings portraits");
             _portraitHud.SetActive(false);
             UnityEngine.Object.DontDestroyOnLoad(_portraitHud);
             var canvas = _portraitHud.AddComponent<Canvas>();
@@ -85,7 +85,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
                 ClearWas = c.clearFlags,
                 BackgroundWas = c.backgroundColor,
                 RectWas = c.rect,
-                Image = new GameObject("Headstart takelings portrait " + c.name),
+                Image = new GameObject("HeadStart takelings portrait " + c.name),
             };
             _portraits.Add(p);
             // HDR and post-processing off, so the texture keeps the clear alpha around the

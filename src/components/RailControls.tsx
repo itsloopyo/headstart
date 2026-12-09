@@ -243,7 +243,7 @@ export function RailPorts({ settings }: { settings: SettingsView }) {
           resetLabel={t("railctl.output.reset")}
           description={t("railctl.output.help")}
           value={sendPort}
-          placeholder="Headstart"
+          placeholder="HeadStart"
           max={65535}
           isSet={sendPort !== null}
           onSet={(value) => changeSetting({ kind: "set", setting: { key: "webcam_send_port", value } })}

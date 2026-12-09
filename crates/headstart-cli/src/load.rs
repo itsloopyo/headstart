@@ -46,7 +46,7 @@ fn place_files(dll: &Path, data_dir: Option<&str>, backend_folder: &Path) -> Res
     if is_under(dll, backend_folder)? {
         if data_dir.is_some() {
             return Err(Error::Invalid(format!(
-                "{} is Headstart's own backend; a data-dir file there would move the files of every game on that engine",
+                "{} is HeadStart's own backend; a data-dir file there would move the files of every game on that engine",
                 dll.display()
             )));
         }
@@ -94,7 +94,7 @@ fn refused_anticheat(probe: &engine::Probe, profile: &Option<Profiled>) -> Optio
 /// its client.dll loads): until then nothing says which gates the game is held to.
 fn profile_settled(profile: &Option<Profiled>) -> Result<(), Error> {
     match profile {
-        Some(Profiled::Pending { reason }) => Err(Error::Invalid(format!("Headstart cannot tell which game this is yet: {reason}"))),
+        Some(Profiled::Pending { reason }) => Err(Error::Invalid(format!("HeadStart cannot tell which game this is yet: {reason}"))),
         _ => Ok(()),
     }
 }
@@ -215,7 +215,7 @@ fn package_dll(
     let dll = match given_dll(rest)? {
         Some(dll) => dll,
         None => backends.list.iter().find(|b| b.name == name).and_then(|b| b.dll.clone()).ok_or_else(|| {
-            Error::Invalid(format!("{} is loaded by the {name} backend, and Headstart has no 64-bit {name} backend", entry.id))
+            Error::Invalid(format!("{} is loaded by the {name} backend, and HeadStart has no 64-bit {name} backend", entry.id))
         })?,
     };
     Ok((dll, installed))
@@ -237,14 +237,14 @@ fn profile_dll(rest: &[String], backends: &Backends, probe: &engine::Probe, id: 
     let ours = id.dll.clone();
     let dll = match given_dll(rest)? {
         Some(dll) => dll,
-        None => id.dll.ok_or_else(|| Error::Invalid(format!("Headstart has no backend for {}", id.info.label)))?,
+        None => id.dll.ok_or_else(|| Error::Invalid(format!("HeadStart has no backend for {}", id.info.label)))?,
     };
     // A game with anti-cheat, started without it, takes only the backend that checks for it.
     let guarded = engine::anticheat(probe).is_some() || matches!(id.info.profile, Some(Profiled::Named { refused_anticheat: Some(_), .. }));
     if guarded && ours.as_ref() != Some(&dll) {
         return Err(Error::Invalid(format!(
             "this game has anti-cheat, so it takes only {}, the backend that checks for it, not {}",
-            ours.map(|d| d.display().to_string()).unwrap_or_else(|| "a backend Headstart has".into()),
+            ours.map(|d| d.display().to_string()).unwrap_or_else(|| "a backend HeadStart has".into()),
             dll.display()
         ))
         .into());
@@ -382,21 +382,21 @@ pub fn cmd_play(json: bool, rest: &[String]) -> Result<(), Failure> {
     let launch = found
         .find(&game.stores)
         .map_err(Error::Invalid)?
-        .ok_or_else(|| Error::Invalid(format!("{} is not installed through a store Headstart can find it in", game.name)))?;
+        .ok_or_else(|| Error::Invalid(format!("{} is not installed through a store HeadStart can find it in", game.name)))?;
     let direct = stores::direct_start(&launch, &game.stores, start, Some(anticheat)).map_err(Error::Invalid)?;
     // A package is never loaded into a game whose profile names an anti-cheat, so the game is
     // not started to find that out.
     if let Some(c) = catalog(rest)? {
         if c.for_exe(&direct.exe)?.is_some() {
             return Err(Error::Invalid(format!(
-                "the catalog Headstart keeps lists a package for {}, and a package is not loaded into a game with {anticheat}, so it was not started",
+                "the catalog HeadStart keeps lists a package for {}, and a package is not loaded into a game with {anticheat}, so it was not started",
                 game.name
             ))
             .into());
         }
     }
     if let Some(why) = guard::running_anticheat(&[], &guard::around()?) {
-        return Err(Error::Invalid(format!("{why}. Headstart starts the game without {anticheat} only when none is running")).into());
+        return Err(Error::Invalid(format!("{why}. HeadStart starts the game without {anticheat} only when none is running")).into());
     }
     let mut child = stores::start_direct(&direct)?;
     let pid = child.id();
@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn a_game_with_punkbuster_takes_the_backend_only_with_the_warning_accepted() {
         let e = manual_consent(Some("PunkBuster"), false).unwrap_err().to_string();
-        assert!(e.contains("this game runs PunkBuster. PunkBuster may detect Headstart."), "{e}");
+        assert!(e.contains("this game runs PunkBuster. PunkBuster may detect HeadStart."), "{e}");
         assert!(e.contains("Pass --accept-warning"), "{e}");
         assert!(manual_consent(Some("PunkBuster"), true).is_ok());
         assert!(manual_consent(None, false).is_ok());
@@ -459,7 +459,7 @@ mod tests {
     fn a_game_whose_profile_cannot_be_picked_yet_is_not_loaded_into() {
         let pending = Some(Profiled::Pending { reason: "the Source mod is known once the game loads its client.dll".into() });
         let e = profile_settled(&pending).unwrap_err().to_string();
-        assert_eq!(e, "Headstart cannot tell which game this is yet: the Source mod is known once the game loads its client.dll");
+        assert_eq!(e, "HeadStart cannot tell which game this is yet: the Source mod is known once the game loads its client.dll");
         assert!(profile_settled(&Some(Profiled::Untested)).is_ok());
         assert!(profile_settled(&None).is_ok());
     }
@@ -467,7 +467,7 @@ mod tests {
     #[test]
     fn a_game_no_profile_names_takes_the_backend_only_when_asked_for() {
         let e = untested_consent(&Some(Profiled::Untested), false).unwrap_err().to_string();
-        assert_eq!(e, "No profile names this game yet, so Headstart does not turn it on. Pass --untested to try it on the engine's defaults");
+        assert_eq!(e, "No profile names this game yet, so HeadStart does not turn it on. Pass --untested to try it on the engine's defaults");
         assert!(untested_consent(&Some(Profiled::Untested), true).is_ok());
         assert!(untested_consent(&None, false).is_ok());
     }
@@ -509,7 +509,7 @@ mod tests {
         std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
         std::fs::write(&bundled, "").unwrap();
         let e = place_files(&bundled, Some(tmp.path().to_str().unwrap()), &backend).unwrap_err().to_string();
-        assert!(e.contains("is Headstart's own backend"), "{e}");
+        assert!(e.contains("is HeadStart's own backend"), "{e}");
         assert!(place_files(&bundled, None, &backend).unwrap());
         assert!(!backend.join("unreal").join(DATA_DIR_FILE).exists(), "the bundled DLL always uses the central folders");
         let neighbour = tmp.path().join("headstart").join("backend2").join("x.dll");
@@ -536,7 +536,7 @@ mod tests {
         ];
         for dll in spellings {
             let e = place_files(Path::new(&dll), Some(tmp.path().to_str().unwrap()), &backend).unwrap_err().to_string();
-            assert!(e.contains("is Headstart's own backend"), "{dll}: {e}");
+            assert!(e.contains("is HeadStart's own backend"), "{dll}: {e}");
         }
         let folder = std::path::absolute(&backend).unwrap().to_string_lossy().into_owned();
         assert!(is_under(&bundled, Path::new(&format!(r"\\?\{folder}"))).unwrap());

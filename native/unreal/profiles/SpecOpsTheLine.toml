@@ -13,7 +13,7 @@ steam = 50300
 # detection of its own.
 anticheat = []
 culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer that ULocalPlayer::CalcSceneView asks for while drawing the frame (CalcSceneViewDetour, non-null drawer), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
-weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
 
 # The title and its menus run on YPlayerController_Menu_Content, with
 # YGameInfo/YGRI *_Menu_Content beside it (run s1); play is YPlayerController_0.

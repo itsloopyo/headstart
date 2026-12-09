@@ -315,14 +315,14 @@ describe("the Games page", () => {
       await get("ABZU");
       expect(dialog()!.textContent).toContain("GOG Galaxy's list of the games you own could not be read: locked");
       await act(async () => inDialog("Install")[0].click());
-      expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not open the store.Opening steam://install/384190: no handler");
+      expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not open the store.Opening steam://install/384190: no handler");
     });
 
     it("says when the profile names no store, or the stores could not be looked up", async () => {
       ipc.storeOffers.mockResolvedValue({ offers: [], problems: [] });
       await render();
       await get("Mixtape");
-      expect(dialog()!.textContent).toContain("Headstart doesn't know a store that sells this game.");
+      expect(dialog()!.textContent).toContain("HeadStart doesn't know a store that sells this game.");
       await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
       ipc.storeOffers.mockRejectedValue("No profile is called unreal/Mixtape");
       await get("Mixtape");
@@ -386,7 +386,7 @@ describe("the Games page", () => {
     await show(pkg, asked);
     // Not downloaded yet: nothing to press but Play, which says it downloads first.
     expect(lines()).toEqual([]);
-    expect(play().title).toContain("Headstart downloads Zomboid Head Tracking first when it is not on this PC or a newer version is out");
+    expect(play().title).toContain("HeadStart downloads Zomboid Head Tracking first when it is not on this PC or a newer version is out");
     await act(async () => play().click());
     expect(ipc.startGame).toHaveBeenCalledWith("java/Project Zomboid", true, false, false);
     expect(ipc.downloadPackage).not.toHaveBeenCalled();
@@ -413,7 +413,7 @@ describe("the Games page", () => {
     expect(tile("Project Zomboid").textContent).toContain("Download failed. Try again");
   });
 
-  it("deletes a package game's download from its tile's dialog, and says why when Headstart refuses", async () => {
+  it("deletes a package game's download from its tile's dialog, and says why when HeadStart refuses", async () => {
     const zomboid: CatalogBackend = {
       name: "java",
       label: "Java backend",
@@ -444,10 +444,10 @@ describe("the Games page", () => {
     await show(pkg);
     await act(async () => tile("Project Zomboid").querySelector<HTMLButtonElement>('[aria-label="Settings for Project Zomboid"]')!.click());
     expect(ipc.packageSettings).toHaveBeenCalledWith("zomboid", false);
-    expect(container.querySelector('[role="dialog"]')!.textContent).toContain("This version of Zomboid Head Tracking lists no settings for Headstart to show.");
+    expect(container.querySelector('[role="dialog"]')!.textContent).toContain("This version of Zomboid Head Tracking lists no settings for HeadStart to show.");
     const dialog = () => container.querySelector('[role="dialog"]')!;
     const del = () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === "Delete")!;
-    expect(dialog().textContent).toContain("This game's head tracking is Zomboid Head Tracking 0.7.0, which Headstart downloaded to this PC.");
+    expect(dialog().textContent).toContain("This game's head tracking is Zomboid Head Tracking 0.7.0, which HeadStart downloaded to this PC.");
     expect(ipc.catalogGameOptions).not.toHaveBeenCalled();
 
     ipc.deletePackage.mockRejectedValueOnce("Project Zomboid is running, and it may have Zomboid Head Tracking open. Close the game first");
@@ -465,13 +465,13 @@ describe("the Games page", () => {
     expect(dialog().textContent).toContain("Deleted. Play downloads Zomboid Head Tracking again.");
     expect(del().disabled).toBe(true);
     await show({ ...pkg, here: null, downloading: [1, 4] });
-    expect(dialog().textContent).toContain("Headstart is downloading Zomboid Head Tracking.");
+    expect(dialog().textContent).toContain("HeadStart is downloading Zomboid Head Tracking.");
     expect(del().disabled).toBe(true);
 
     // A current version that cannot be read is what Delete puts right.
     ipc.deletePackage.mockResolvedValue(undefined);
     await show({ ...pkg, here: null, error: "zomboid 0.7.0 is current, and its manifest is gone" });
-    expect(dialog().textContent).toContain("Headstart could not download it or read what is here. If you delete what is here, Play downloads it again.zomboid 0.7.0 is current, and its manifest is gone");
+    expect(dialog().textContent).toContain("HeadStart could not download it or read what is here. If you delete what is here, Play downloads it again.zomboid 0.7.0 is current, and its manifest is gone");
     await act(async () => del().click());
     expect(ipc.deletePackage).toHaveBeenCalledTimes(3);
   });
@@ -526,7 +526,7 @@ describe("the Games page", () => {
     expect([...container.querySelectorAll("ul[aria-label]")].map((ul) => [...ul.querySelectorAll("figcaption")].map((f) => f.textContent))).toEqual([[DEV], ["Project Zomboid"]]);
     expect(lines("Project Zomboid")).toEqual([]);
     expect(lines(DEV)).toEqual(["Pre-release", "Dev build 0.7.1-nightly.5"]);
-    expect(tile(DEV).querySelector<HTMLButtonElement>('[aria-label^="Play"]')!.title).toContain("Headstart downloads dev build 0.7.1-nightly.5 of Zomboid Head Tracking first");
+    expect(tile(DEV).querySelector<HTMLButtonElement>('[aria-label^="Play"]')!.title).toContain("HeadStart downloads dev build 0.7.1-nightly.5 of Zomboid Head Tracking first");
 
     await act(async () => tile(DEV).querySelector<HTMLButtonElement>('[aria-label^="Play"]')!.click());
     expect(ipc.startGame).toHaveBeenCalledWith(`java/${DEV}`, true, false, false);
@@ -627,7 +627,7 @@ describe("the Games page", () => {
     ipc.installedGames.mockResolvedValue({
       games: {},
       on_disk: ["unreal/Thief"],
-      problems: ["Thief: Headstart will not start it without EasyAntiCheat: no exe"],
+      problems: ["Thief: HeadStart will not start it without EasyAntiCheat: no exe"],
     });
     await render();
     const first = container.querySelector('ul[aria-label="Installed on this PC: games with a profile"]')!;
@@ -638,7 +638,7 @@ describe("the Games page", () => {
   it("claims nothing about installs when the stores could not be read", async () => {
     ipc.installedGames.mockRejectedValue("registry denied");
     await render();
-    expect(container.textContent).toContain("Headstart could not read which games are installed.registry denied");
+    expect(container.textContent).toContain("HeadStart could not read which games are installed.registry denied");
     expect(container.querySelectorAll("figcaption")).toHaveLength(3);
     expect(container.textContent).not.toContain("Not installed");
     expect(tile("ABZU").querySelector(".grayscale")).toBeNull();
@@ -708,7 +708,7 @@ describe("the Games page", () => {
     ipc.boxArt.mockRejectedValue("listing C:\\Steam\\appcache\\librarycache\\239160: denied");
     await render();
     expect(container.querySelector('[role="alert"]')!.textContent).toBe(
-      "Headstart could not look for box art.listing C:\\Steam\\appcache\\librarycache\\239160: denied",
+      "HeadStart could not look for box art.listing C:\\Steam\\appcache\\librarycache\\239160: denied",
     );
   });
 
@@ -739,7 +739,7 @@ describe("the Games page", () => {
       expect(settings.changeSetting).toHaveBeenCalledWith({ kind: "set", setting: { key: "box_art_offered", value: [384190] } });
       expect(settings.changeSetting).toHaveBeenCalledTimes(1);
       expect(ipc.downloadBoxArt).toHaveBeenCalledWith([384190], expect.any(Function));
-      expect(dialog()!.textContent).toContain("Headstart downloaded box art for 1 game.");
+      expect(dialog()!.textContent).toContain("HeadStart downloaded box art for 1 game.");
       // A new address, so art a download replaced loads again.
       expect(tile("ABZU").querySelector("img")!.getAttribute("src")).toBe("http://boxart.localhost/384190?v=1");
       await act(async () => button("Done").click());
@@ -814,7 +814,7 @@ describe("the Games page", () => {
       await render();
       await act(async () => button("Download box art").click());
       expect(dialog()!.querySelector("h2")!.textContent).toBe("No box art downloaded");
-      expect(dialog()!.textContent).toContain("Headstart downloaded no box art. 1 game keeps its name card:");
+      expect(dialog()!.textContent).toContain("HeadStart downloaded no box art. 1 game keeps its name card:");
       await act(async () => button("Done").click());
       expect(container.textContent).toContain("Box art for some games did not download, so they show their name:");
       expect(container.textContent).toContain(why);
@@ -826,7 +826,7 @@ describe("the Games page", () => {
       settings.changeSetting.mockRejectedValueOnce("settings.toml is read-only");
       await render();
       await act(async () => button("Download box art").click());
-      expect(dialog()!.textContent).toContain("Headstart could not save your answer. Not now closes this, and the page asks again next time.settings.toml is read-only");
+      expect(dialog()!.textContent).toContain("HeadStart could not save your answer. Not now closes this, and the page asks again next time.settings.toml is read-only");
       expect(ipc.downloadBoxArt).not.toHaveBeenCalled();
       settings.changeSetting.mockRejectedValue("settings.toml is read-only");
       await act(async () => button("Not now").click());
@@ -919,7 +919,7 @@ describe("the Games page", () => {
         expect([...tile("Pinball Game").querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Not installed", "Pre-release"]);
         expect(container.innerHTML).not.toContain("the ball flies off");
         expect(sectionWith(PARKED)).toEqual(["Pre-release"]);
-        expect(sectionWith("Headstart looks for games in Steam")).toEqual(["Not installed"]);
+        expect(sectionWith("HeadStart looks for games in Steam")).toEqual(["Not installed"]);
       });
 
       it("has no section above the installed games when no pre-release game is installed, and says what pre-release means at the bottom", async () => {
@@ -929,12 +929,12 @@ describe("the Games page", () => {
         expect(sectionWith(PARKED)).toEqual(["Pre-release, not installed"]);
       });
 
-      it("says where Headstart looks for installs under the bottom section when the finder leaves no other game that is not installed", async () => {
+      it("says where HeadStart looks for installs under the bottom section when the finder leaves no other game that is not installed", async () => {
         await renderWithPre();
         await ctrlF();
         await type(finder()!, "pinball");
         expect(headings()).toEqual(["Pre-release, not installed"]);
-        expect(sectionWith("Headstart looks for games in Steam")).toEqual(["Pre-release, not installed"]);
+        expect(sectionWith("HeadStart looks for games in Steam")).toEqual(["Pre-release, not installed"]);
       });
 
       it("counts a running pre-release game that no store lists as installed", async () => {
@@ -974,12 +974,12 @@ describe("the Games page", () => {
         expect(tile("Thief").textContent).not.toContain("Not installed");
       });
 
-      it("when on, keeps the notes on where Headstart looks for installs and what pre-release means", async () => {
+      it("when on, keeps the notes on where HeadStart looks for installs and what pre-release means", async () => {
         await renderWithPre(true);
-        expect(container.textContent).toContain("Headstart looks for games in Steam, Epic, GOG");
+        expect(container.textContent).toContain("HeadStart looks for games in Steam, Epic, GOG");
         expect(container.textContent).toContain("Pre-release games are profiles parked until they are fixed, and dev builds of packages.");
         await render({ oneList: true });
-        expect(container.textContent).toContain("Headstart looks for games in Steam, Epic, GOG");
+        expect(container.textContent).toContain("HeadStart looks for games in Steam, Epic, GOG");
         expect(container.textContent).not.toContain("parked");
       });
 
@@ -1002,7 +1002,7 @@ describe("the Games page", () => {
         await render();
         await act(async () => toggle().click());
         const alerts = [...container.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
-        expect(alerts).toContain("Headstart could not change how the games are listed.settings.toml is read only");
+        expect(alerts).toContain("HeadStart could not change how the games are listed.settings.toml is read only");
       });
     });
 
@@ -1079,7 +1079,7 @@ describe("a Microsoft Store game on the Games page", () => {
     expect(settings.changeSetting).toHaveBeenCalledWith({ kind: "set", setting: { key: "box_art_offered", value: [384190, "Microsoft.MinecraftUWP"] } });
   });
 
-  it("makes no offer when the only game missing art is one Headstart cannot download", async () => {
+  it("makes no offer when the only game missing art is one HeadStart cannot download", async () => {
     boxArt(true, [384190]);
     ipc.boxArt.mockResolvedValue({ found: [239160, "Microsoft.MinecraftUWP"], unavailable: ["Microsoft.4297127D64EC6"], problems: [] });
     await show();
@@ -1109,11 +1109,11 @@ describe("a game with PunkBuster on the Games page", () => {
     expect(fear.textContent).toContain("PunkBuster: turn on by hand");
     expect(tile("Thief").textContent).not.toContain("turn on by hand");
     const play = fear.querySelector("button")!;
-    expect(play.title).toBe("Start F.E.A.R. through Steam. Headstart asks about PunkBuster before it turns head tracking on");
+    expect(play.title).toBe("Start F.E.A.R. through Steam. HeadStart asks about PunkBuster before it turns head tracking on");
     await act(async () => play.click());
     expect(ipc.startGame).not.toHaveBeenCalled();
     expect(dialog()!.textContent).toContain("F.E.A.R. runs PunkBuster");
-    expect(dialog()!.textContent).toContain("PunkBuster may detect Headstart.");
+    expect(dialog()!.textContent).toContain("PunkBuster may detect HeadStart.");
     expect(document.activeElement).toBe(dialogButton("Start without head tracking"));
   });
 
@@ -1165,7 +1165,7 @@ describe("Play turns head tracking on", () => {
   it("asks for head tracking whether Auto inject is on or off", async () => {
     await render();
     const play = container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!;
-    expect(play.title).toBe("Start Thief through Steam. Headstart turns head tracking on once it runs");
+    expect(play.title).toBe("Start Thief through Steam. HeadStart turns head tracking on once it runs");
     await act(async () => play.click());
     expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false, false);
     expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
@@ -1181,7 +1181,7 @@ describe("Play turns head tracking on", () => {
       ),
     );
     const play = container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!;
-    expect(play.title).toBe("Start Thief through Steam. Headstart never loads into a game with Easy Anti-Cheat");
+    expect(play.title).toBe("Start Thief through Steam. HeadStart never loads into a game with Easy Anti-Cheat");
     await act(async () => play.click());
     expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", false, false, false);
   });
@@ -1200,7 +1200,7 @@ describe("Play turns head tracking on", () => {
   });
 
   it("says when the game never came up or could not be turned on, until dismissed", async () => {
-    const message = "Headstart did not find Thief running within 10 minutes of Play, so it did not turn head tracking on in it. Once it runs, turn it on from its page under Running games";
+    const message = "HeadStart did not find Thief running within 10 minutes of Play, so it did not turn head tracking on in it. Once it runs, turn it on from its page under Running games";
     ipc.playState.mockResolvedValue({ starting: [], failed: [{ key: "unreal/Thief", name: "Thief", message }] });
     await render();
     const line = [...container.querySelectorAll('[role="alert"]')].find((a) => a.textContent?.includes(message))!;
@@ -1211,7 +1211,7 @@ describe("Play turns head tracking on", () => {
     expect(container.textContent).not.toContain(message);
   });
 
-  it("says Starting while Headstart says the game is on its way, and offers Play again with its line once Headstart says it did not start", async () => {
+  it("says Starting while HeadStart says the game is on its way, and offers Play again with its line once HeadStart says it did not start", async () => {
     vi.useFakeTimers();
     try {
       await render();
@@ -1258,7 +1258,7 @@ describe("Play turns head tracking on", () => {
   it("says when what came of Play cannot be read", async () => {
     ipc.playState.mockRejectedValue("the app is gone");
     await render();
-    expect(container.textContent).toContain("Headstart could not check what happened after Play.the app is gone");
+    expect(container.textContent).toContain("HeadStart could not check what happened after Play.the app is gone");
   });
 });
 
@@ -1285,7 +1285,7 @@ describe("games new since the player last looked", () => {
     expect(lists()).toEqual([["New games not installed", ["ABZU", "Mixtape"]]]);
   });
 
-  it("shows nothing when there are none, and reads them again when Headstart lists a game for the first time", async () => {
+  it("shows nothing when there are none, and reads them again when HeadStart lists a game for the first time", async () => {
     await render();
     expect(section()).toBeNull();
     ipc.newGames.mockResolvedValue({ unshown: ["Mixtape"], first_listed: { Mixtape: "2026-11-25" } });
@@ -1294,7 +1294,7 @@ describe("games new since the player last looked", () => {
     expect(section()!.textContent).toContain("It isn't installed on this PC.");
   });
 
-  it("Dismiss tells Headstart every new game it was showing, and the section goes", async () => {
+  it("Dismiss tells HeadStart every new game it was showing, and the section goes", async () => {
     ipc.newGames.mockResolvedValue({ unshown: ["Thief", "Gone from the catalog"], first_listed: { Thief: "2026-11-25", "Gone from the catalog": "2026-11-25" } });
     await render();
     ipc.newGames.mockResolvedValue({ unshown: [], first_listed: { Thief: "2026-11-25" } });
@@ -1311,7 +1311,7 @@ describe("games new since the player last looked", () => {
     const dismiss = [...section()!.querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!;
     await act(async () => dismiss.click());
     const alerts = [...container.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
-    expect(alerts).toContain("Headstart could not dismiss the new games.known-games.toml is read only");
+    expect(alerts).toContain("HeadStart could not dismiss the new games.known-games.toml is read only");
   });
 
   it("Newest first lists the games most recently listed first, and the switch sets newest_first", async () => {
@@ -1334,7 +1334,7 @@ describe("favourite games on the Games page", () => {
   const lists = () => [...container.querySelectorAll("ul[data-games]")].map((ul) => [...ul.querySelectorAll("figcaption")].map((f) => f.textContent));
   const sectionWith = (text: string) => [...container.querySelectorAll("h2")].filter((h) => h.parentElement!.parentElement!.textContent!.includes(text)).map((h) => h.textContent);
   const alerts = () => [...container.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
-  const STORES = "Headstart looks for games in Steam";
+  const STORES = "HeadStart looks for games in Steam";
   const withPre: CatalogBackend[] = [
     {
       ...catalog[0],
@@ -1389,7 +1389,7 @@ describe("favourite games on the Games page", () => {
     expect(settings.changeSetting).toHaveBeenCalledWith({ kind: "reset", key: { key: "favourite_game", game: "unreal/Thief" } });
   });
 
-  it("says where Headstart looks for installs under the favourites only when no other section lists a game that is not installed", async () => {
+  it("says where HeadStart looks for installs under the favourites only when no other section lists a game that is not installed", async () => {
     await render({ favourites: ["unreal/ABZU", "unreal/Mixtape"] });
     expect(headings()).toEqual(["Favourites", "Installed on this PC"]);
     expect(sectionWith(STORES)).toEqual(["Favourites"]);
@@ -1448,9 +1448,9 @@ describe("favourite games on the Games page", () => {
     settings.changeSetting.mockRejectedValue("settings.toml is read only");
     await render({ favourites: ["unreal/Thief"] });
     await act(async () => heart("ABZU").click());
-    expect(alerts()).toEqual(["Headstart could not make ABZU a favourite.settings.toml is read only"]);
+    expect(alerts()).toEqual(["HeadStart could not make ABZU a favourite.settings.toml is read only"]);
     await act(async () => heart("Thief").click());
-    expect(alerts()).toEqual(["Headstart could not take Thief out of your favourites.settings.toml is read only"]);
+    expect(alerts()).toEqual(["HeadStart could not take Thief out of your favourites.settings.toml is read only"]);
     settings.changeSetting.mockResolvedValue({});
     await act(async () => heart("Thief").click());
     expect(alerts()).toEqual([]);

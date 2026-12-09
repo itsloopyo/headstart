@@ -20,7 +20,7 @@ describe("portErrorText", () => {
   const CLOSE = "Close it and press Try again on the Tracker page, or change the port there and in your tracker.";
   const NAMED = "opentrack.exe (PID 812) is using UDP port 4242.";
   const UNNAMED = "A program Windows won't name (PID 4) is using UDP port 4242.";
-  const OWN = "Headstart already has UDP port 4242 open for another of its own sockets.";
+  const OWN = "HeadStart already has UDP port 4242 open for another of its own sockets.";
   it.each([
     ["in_use", "program", true, `${NAMED} ${CLOSE_HERE}`],
     ["in_use", "program", false, `${NAMED} ${CLOSE}`],

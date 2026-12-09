@@ -150,7 +150,7 @@ Engine WaitForEngine(HMODULE self, const std::string& game) {
         }
         log::Line("discovery: stopped after %lld ms: %s", ms, why.c_str());
         if (std::chrono::steady_clock::now() - started > kStartupWait)
-            throw std::runtime_error("Headstart could not find " + game +
+            throw std::runtime_error("HeadStart could not find " + game +
                                      "'s camera in the game's code within 3 minutes, so head tracking is off and the game is unchanged. "
                                      "The last search said: " + why);
         std::this_thread::sleep_for(kRetryEvery);
@@ -254,7 +254,7 @@ void FindX86Parts(const Profile& profile, const Gates& gates, Parts& parts) {
         parts.magma = magma.found;
         if (!magma.found) parts.noMagma = magma.why;
         if (parts.magma && parts.weapon)
-            throw std::runtime_error("Headstart found both a weapon reticle update and a Magma HUD crosshair in " + game +
+            throw std::runtime_error("HeadStart found both a weapon reticle update and a Magma HUD crosshair in " + game +
                                      "'s code and cannot tell which one draws the crosshair, so head tracking is off and the game is unchanged.");
     }
     // The player's camera update is the gate's, where the sights are read,
@@ -268,7 +268,7 @@ void FindX86Parts(const Profile& profile, const Gates& gates, Parts& parts) {
         const dunia::pawn::SingleResultX86 r = dunia::pawn::DiscoverSinglePlayerX86(g_mem, map);
         const long long ms = MsSince(t0);
         if (!r.found)
-            throw std::runtime_error("Headstart could not find the part of " + game +
+            throw std::runtime_error("HeadStart could not find the part of " + game +
                                      "'s code that tells a story game from multiplayer, so head tracking is off and the game is unchanged. (" +
                                      r.why + "; another mod hooking that code would also hide it.)");
         log::Line("single player: discovery complete in %lld ms", ms);
@@ -312,7 +312,7 @@ Parts FindParts(const Profile& profile, const Gates& gates) {
 }
 
 [[noreturn, maybe_unused]] void RefuseUngated(const std::string& game, const std::string& missing) {
-    throw std::runtime_error("Headstart could not find the part of " + game +
+    throw std::runtime_error("HeadStart could not find the part of " + game +
                              "'s code that tells it you are playing rather than in a menu or a load, so head tracking is off and the game "
                              "is unchanged. (" + missing + "; another mod hooking that code would also hide it.)");
 }
@@ -360,7 +360,7 @@ void RefuseBeforeHooking(const Engine& engine, const Parts& parts, const Profile
         RefuseIfHooked(map, parts.light->setMatrix, "light placement", game);
     }
     if (kReadsCameraUpdate && !parts.update && !profile.gates.empty())
-        throw std::runtime_error("Headstart could not find the part of " + game +
+        throw std::runtime_error("HeadStart could not find the part of " + game +
                                  "'s code that tells it you are playing rather than in a menu, the map or a load, so head tracking is "
                                  "off and the game is unchanged. (" + parts.noUpdate +
                                  ", see the ray: line above; another mod hooking that code would also hide it.)");
@@ -368,7 +368,7 @@ void RefuseBeforeHooking(const Engine& engine, const Parts& parts, const Profile
     // A module that takes no inline hooks gets only the event form's
     // crosshair (by a breakpoint).
     if (profile.reticle && parts.reticle && !parts.reticle->event && parts.breakpointOnly)
-        throw std::runtime_error("Headstart found " + game +
+        throw std::runtime_error("HeadStart found " + game +
                                  "'s crosshair update, but the crosshair update needs an inline hook and this game's module takes none, so head tracking is off and the game is "
                                  "unchanged. Remove [reticle] from the profile to track the head with the crosshair left at the middle.");
 #endif
@@ -385,14 +385,14 @@ std::function<bool()> InstallSights(const Profile& profile, const Parts& parts, 
         duniasights::Install(*parts.pick, parts.breakpointOnly);
         return &duniasights::SightsUp;
     }
-    noSights = (parts.update ? std::string("the game's camera update reads no sights byte that Headstart knows") : parts.noUpdate) +
+    noSights = (parts.update ? std::string("the game's camera update reads no sights byte that HeadStart knows") : parts.noUpdate) +
                ", and the pick of the eye's offset was not found, so the sights are not read";
     return {};
 #else
     (void)updateSights;
     if (profile.ads && parts.pawnCamera && parts.pawnCamera->sights) return &duniapawn::SightsUp;
     if (!parts.pawnCamera) noSights = "the player's camera update was not found, so the sights are not read";
-    else noSights = "the player's camera update tests no sights bit that Headstart knows, so the sights are not read";
+    else noSights = "the player's camera update tests no sights bit that HeadStart knows, so the sights are not read";
     return {};
 #endif
 }

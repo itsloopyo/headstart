@@ -250,7 +250,7 @@ describe("the Tracker page's Connection section", () => {
   });
 
   it("shows the datagrams dropped as too short, and a smoothing write that failed", () => {
-    render({ ...base, state: { ...receiving(true), short_datagrams: 1 }, smoothing_error: "Headstart could not write the tracker smoothing into a.ini (denied)" });
+    render({ ...base, state: { ...receiving(true), short_datagrams: 1 }, smoothing_error: "HeadStart could not write the tracker smoothing into a.ini (denied)" });
     expect(container.textContent).toContain("1 datagram was too short to be an OpenTrack packet and dropped.");
     expect(container.querySelector('[role="alert"]')!.textContent).toContain("could not write the tracker smoothing");
   });

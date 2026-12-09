@@ -52,12 +52,12 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), Error> {
     let place = Place::for_dll(dll, Known::from_os()?)?;
     let path = place.order(pid);
     let text = std::fs::read_to_string(&path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => Error::Invalid("this is the game's Linux version, and Headstart has no package for it".into()),
+        std::io::ErrorKind::NotFound => Error::Invalid("this is the game's Linux version, and HeadStart has no package for it".into()),
         _ => io(format!("reading {}", path.display()))(e),
     })?;
     let order: Order = toml::from_str(&text).map_err(|e| Error::Invalid(format!("{}: {e}", path.display())))?;
     if order.process_started != process::started(pid)? {
-        return Err(Error::Invalid(format!("process {pid} is no longer the game Headstart was turning on")));
+        return Err(Error::Invalid(format!("process {pid} is no longer the game HeadStart was turning on")));
     }
     let Some(agent) = &order.java_agent else { return Err(Error::Invalid(format!("the package {} has no Java agent", order.id))) };
 

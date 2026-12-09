@@ -150,7 +150,7 @@ describe("runningPid", () => {
   it("finds a running supported game by its executable", () => {
     expect(runningPid(thief, [running("shipping-thiefgame")])).toBe(7);
   });
-  it("ignores a process Headstart does not support", () => {
+  it("ignores a process HeadStart does not support", () => {
     expect(runningPid(thief, [running("Shipping-ThiefGame", false)])).toBeNull();
   });
   it("finds a Java game by what its launcher runs, not by javaw.exe", () => {
@@ -208,7 +208,7 @@ describe("rowAction", () => {
   it("offers nothing for a game no store has installed", () => {
     expect(rowAction(thief, [], {}, new Set())).toEqual({ kind: "none" });
   });
-  it("says starting while Headstart says the game is on its way, and running once it runs", () => {
+  it("says starting while HeadStart says the game is on its way, and running once it runs", () => {
     const starting = new Set(["unreal/Thief"]);
     expect(rowAction(thief, [], installed, starting)).toEqual({ kind: "starting" });
     expect(rowAction(thief, [running("Shipping-ThiefGame")], installed, starting)).toEqual({ kind: "running", pid: 7 });
@@ -234,7 +234,7 @@ describe("artToOffer", () => {
     expect(artToOffer([21090], art([21090], [], [21090]), [21090])).toEqual([]);
   });
 
-  it("never offers art Headstart cannot download", () => {
+  it("never offers art HeadStart cannot download", () => {
     expect(artMissing([400, "A.B", "C.D"], art([400], ["C.D"]))).toEqual(["A.B"]);
     expect(artToOffer(["C.D"], art([], ["C.D"]), [])).toEqual([]);
   });
@@ -304,7 +304,7 @@ describe("gameSections", () => {
     ]);
   });
 
-  it("splits nothing by install while the stores are unread, and says nothing of where Headstart looks", () => {
+  it("splits nothing by install while the stores are unread, and says nothing of where HeadStart looks", () => {
     expect(shape(gameSections(all, { oneList: false, favourites: new Set(), isInstalled: null }))).toEqual([
       ["pre", "Pre-release", ["PreAway", "PreHere"], false, true],
       ["released", "Released", ["Away", "Here", "Liked"], false, false],

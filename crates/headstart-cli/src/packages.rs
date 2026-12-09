@@ -39,11 +39,11 @@ pub fn store(rest: &[String]) -> Result<Store, Failure> {
     let root = match option(rest, "--store")? {
         Some(folder) => absolute(Path::new(folder))?,
         // Only what the catalog key signed goes in Headstart's own store.
-        None if option(rest, "--key")?.is_some() => return Err(Usage("--key needs --store: a catalog signed with another key never fills Headstart's own store".into()).into()),
+        None if option(rest, "--key")?.is_some() => return Err(Usage("--key needs --store: a catalog signed with another key never fills HeadStart's own store".into()).into()),
         None => Known::from_os()?.packages(),
     };
     Ok(Store::open(root.clone(), &mut || {
-        eprintln!("Waiting for another Headstart to finish with {}...", root.display());
+        eprintln!("Waiting for another HeadStart to finish with {}...", root.display());
         Ok(())
     })?)
 }
@@ -70,7 +70,7 @@ pub fn cmd_catalog(json: bool, rest: &[String]) -> Result<(), Failure> {
                     println!("  {} for {} ({})", p.id, p.game.name, p.game.exe);
                 }
                 for aside in &catalog.set_aside {
-                    println!("  Set aside, this Headstart cannot read it: {}", aside.why);
+                    println!("  Set aside, this HeadStart cannot read it: {}", aside.why);
                 }
             }
             Ok(())
@@ -115,7 +115,7 @@ pub fn cmd_package(json: bool, rest: &[String]) -> Result<(), Failure> {
                 Some("dev") => Channel::Dev,
                 Some(other) => return Err(Usage(format!("--channel {other} is not stable or dev")).into()),
             };
-            let catalog = catalog(rest)?.ok_or_else(|| Error::Invalid("Headstart has no catalog yet; give one with --catalog".into()))?;
+            let catalog = catalog(rest)?.ok_or_else(|| Error::Invalid("HeadStart has no catalog yet; give one with --catalog".into()))?;
             let entry = entry(&catalog, id)?;
             let release = entry.release(channel).ok_or_else(|| Error::Invalid(format!("{id} has no release on that channel")))?;
             let source: Box<dyn Source> = match option(rest, "--mirror")? {

@@ -1136,13 +1136,13 @@ void TestCutsceneTracking() {
 
 constexpr const char* kNotApplied =
     "smoothing: LocalSmoothing and RemoteSmoothing are not applied, from Defaults.ini or this game's file; smoothing is "
-    "set in Headstart, on its Tracker page";
+    "set in HeadStart, on its Tracker page";
 
 // Headstart writes Accela and AccelaPlayers into the game's file; each tracker's session runs at
 // smoothing 0 whatever LocalSmoothing and RemoteSmoothing say, with the Accela stage on the
 // players listed, through SessionTuningFor, Trackers::Open and Trackers::Apply.
 void TestSmoothingRows() {
-    std::printf("-- smoothing: Accela on the players Headstart lists, LocalSmoothing and RemoteSmoothing not applied\n");
+    std::printf("-- smoothing: Accela on the players HeadStart lists, LocalSmoothing and RemoteSmoothing not applied\n");
     // Trackers::Apply sets these process-wide; later groups get them back as they were.
     const AimMode aimMode = view::AimMode();
     const bool worldSpaceYaw = view::WorldSpaceYaw();
@@ -1178,9 +1178,9 @@ void TestSmoothingRows() {
     CHECK(!one.accela && Near(one.accelaAmount, 0.5));
     CHECK(two.accela && Near(two.accelaAmount, 0.5));
     CHECK(Near(two.position.limit_x, c.position.limit_x) && Near(two.position.limit_z_back, c.position.limit_z_back));
-    CHECK(view::UntrackedSmoothingLine(c, 2) == "smoothing: player 5 has no tracker in this game; Headstart's list is for every game");
+    CHECK(view::UntrackedSmoothingLine(c, 2) == "smoothing: player 5 has no tracker in this game; HeadStart's list is for every game");
     CHECK(view::UntrackedSmoothingLine(c, 1) ==
-          "smoothing: players 2, 5 have no tracker in this game; Headstart's list is for every game");
+          "smoothing: players 2, 5 have no tracker in this game; HeadStart's list is for every game");
     CHECK(view::UntrackedSmoothingLine(c, 8).empty());
 
     {
@@ -1310,11 +1310,11 @@ void TestSmoothingRows() {
     std::size_t notApplied = 0;
     for (std::size_t at = log.find(kNotApplied); at != std::string::npos; at = log.find(kNotApplied, at + 1)) ++notApplied;
     CHECK(notApplied == 3);
-    CHECK(Has(log, "smoothing: Accela 0.50 on players 2, 5, set by Headstart"));
-    CHECK(Has(log, "smoothing: Accela 0.25 on players 1, 2, set by Headstart"));
+    CHECK(Has(log, "smoothing: Accela 0.50 on players 2, 5, set by HeadStart"));
+    CHECK(Has(log, "smoothing: Accela 0.25 on players 1, 2, set by HeadStart"));
     CHECK(Has(log, "smoothing: none of this game's trackers are smoothed"));
-    CHECK(Has(log, "smoothing: player 5 has no tracker in this game; Headstart's list is for every game"));
-    CHECK(Has(log, "smoothing: players 2, 5 have no tracker in this game; Headstart's list is for every game"));
+    CHECK(Has(log, "smoothing: player 5 has no tracker in this game; HeadStart's list is for every game"));
+    CHECK(Has(log, "smoothing: players 2, 5 have no tracker in this game; HeadStart's list is for every game"));
     CHECK(Has(log, "smoothing: AccelaPlayers '2, 9' is not a player list ('9' is not a player number from 1 to 8)"));
 
     // Neither file sets LocalSmoothing or RemoteSmoothing away from its default: no line about them.
@@ -1327,7 +1327,7 @@ void TestSmoothingRows() {
     cameraunlock::logging::Close();
     const std::string quietText = ReadText(quietLog);
     CHECK(!Has(quietText, "LocalSmoothing and RemoteSmoothing are not applied"));
-    CHECK(Has(quietText, "smoothing: Accela 0.75 on players 1, set by Headstart"));
+    CHECK(Has(quietText, "smoothing: Accela 0.75 on players 1, set by HeadStart"));
 
     view::SetAimMode(aimMode);
     view::SetWorldSpaceYaw(worldSpaceYaw);
@@ -1518,7 +1518,7 @@ void TestMixedScriptFolder() {
 // The files Headstart's editor writes (crates/headstart-core/tests/options_fixtures.rs)
 // read as a backend reads them.
 void TestAppFixtures() {
-    std::printf("-- config: the options files Headstart writes\n");
+    std::printf("-- config: the options files HeadStart writes\n");
     const std::string fixtures = UHT_APP_FIXTURES;
     const std::wstring from(fixtures.begin(), fixtures.end());
     const std::wstring dir = ScratchDir();
@@ -2565,7 +2565,7 @@ void TestRefusedAntiCheat() {
     CHECK(guardSays("uht_common_tests.exe", "has no HEADSTART_STARTED_WITHOUT_ANTICHEAT=Launcher.exe"));
     SetEnvironmentVariableA(anticheat::kStartedWithoutEnv, "launcher.EXE");
     CHECK(anticheat::StartedWithout() && anticheat::StartedWithoutSkips() == "launcher.EXE");
-    CHECK(guardSays("uht_common_tests.exe", "not by Headstart's Play"));
+    CHECK(guardSays("uht_common_tests.exe", "not by HeadStart's Play"));
     // A game Play started without its anti-cheat never runs on a profile without that start, nor on defaults.
     CHECK(Throws([] { profile::RefuseAntiCheat(std::nullopt, "engine defaults"); }));
     CHECK(Throws([&] { profile::RefuseAntiCheat(Read("schema = 1\n[game]\nname = \"g\"\n").anticheat, "g.toml"); }));
@@ -2608,7 +2608,7 @@ void TestAntiCheatGuard() {
     CHECK(by("ReadyOrNot.exe").find("its anti-cheat launcher") != std::string::npos);
     CHECK(by("start_protected_game.exe").find("which starts Easy Anti-Cheat") != std::string::npos);
     CHECK(by("Game_BE.exe").find("which starts BattlEye") != std::string::npos);
-    CHECK(by("steam.exe").find("not by Headstart's Play") != std::string::npos);
+    CHECK(by("steam.exe").find("not by HeadStart's Play") != std::string::npos);
     CHECK(by("").find("whatever did has closed") != std::string::npos);
     CHECK(ac::ModuleAntiCheat("EOSSDK-Win64-Shipping.dll").empty());
     clean.processes = {"explorer.exe", "steam.exe", "ReadyOrNotSteam-Win64-Shipping.exe"};
@@ -2860,7 +2860,7 @@ void WriteLikeHeadstartSameTick(const std::wstring& path, const std::string& tex
 }
 
 void TestLiveEdits() {
-    std::printf("-- live edits: Headstart's change reaches the running game at once, the keys and the light included\n");
+    std::printf("-- live edits: HeadStart's change reaches the running game at once, the keys and the light included\n");
     // Trackers::Apply sets these process-wide; later groups get them back as they were.
     const float light = view::LightMultiplier();
     const AimMode aimMode = view::AimMode();

@@ -162,7 +162,7 @@ impl Session {
         let prefix = wine_prefix(pid)?;
         if !server_socket(&prefix).is_some_and(|s| s.exists()) {
             return Err(Error::Invalid(format!(
-                "the wineserver of process {pid}'s prefix {} cannot be reached from here (Steam from Flatpak or Snap keeps it in a sandbox of its own), so Headstart cannot load into it",
+                "the wineserver of process {pid}'s prefix {} cannot be reached from here (Steam from Flatpak or Snap keeps it in a sandbox of its own), so HeadStart cannot load into it",
                 prefix.display()
             )));
         }
@@ -211,7 +211,7 @@ fn wine_of(pid: u32) -> Result<PathBuf, Error> {
 fn load_path(pid: u32, dll: &Path) -> Result<String, Error> {
     let inside = path_inside(pid, dll).ok_or_else(|| {
         Error::Invalid(format!(
-            "process {pid} cannot see {}: its container shows neither that folder nor the host's /usr. Install Headstart in your home folder",
+            "process {pid} cannot see {}: its container shows neither that folder nor the host's /usr. Install HeadStart in your home folder",
             dll.display()
         ))
     })?;

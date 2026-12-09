@@ -88,7 +88,7 @@ describe("the settings error screen", () => {
 
   it("shows the path and the error, and offers all three ways on", () => {
     render(<SettingsError problem={broken} />);
-    expect(container.textContent).toContain("Headstart could not read its settings");
+    expect(container.textContent).toContain("HeadStart could not read its settings");
     expect(container.textContent).toContain(PATH);
     expect(container.querySelector("[role=alert]")?.textContent).toContain("line 4");
     expect(buttons()).toEqual(["Show the file", "Try again", "Start with defaults"]);
@@ -111,21 +111,21 @@ describe("the settings error screen", () => {
   });
 
   it("moves the file aside on Start with defaults, and says why when that fails", async () => {
-    ipcMock.settingsStartWithDefaults.mockRejectedValue("Headstart could not rename settings.toml: access denied");
+    ipcMock.settingsStartWithDefaults.mockRejectedValue("HeadStart could not rename settings.toml: access denied");
     render(<SettingsError problem={broken} />);
     await click(button("Start with defaults"));
     expect(ipcMock.settingsStartWithDefaults).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain("access denied");
   });
 
-  it("offers no Start with defaults for a newer Headstart's file", () => {
+  it("offers no Start with defaults for a newer HeadStart's file", () => {
     render(<SettingsError problem={{ kind: "newer", path: PATH, version: 2 }} />);
-    expect(container.textContent).toContain("written by a newer version of Headstart");
+    expect(container.textContent).toContain("written by a newer version of HeadStart");
     expect(buttons()).toEqual(["Show the file", "Try again"]);
   });
 });
 
-describe("Headstart's settings on the page", () => {
+describe("HeadStart's settings on the page", () => {
   it("lets Auto inject be turned back on, and has no Reset for it", async () => {
     const onChange = vi.fn();
     render(<AutoSwitch id="rail-auto" label="Auto inject" description="Turns head tracking on in games you switch to." on={false} onChange={onChange} />);
@@ -160,7 +160,7 @@ describe("Headstart's settings on the page", () => {
   });
 
   it("raises the changed-outside notice when a change is refused for a hand edit, and Load it loads the file", async () => {
-    ipcMock.changeSettings.mockRejectedValue({ changed_outside: true, message: "settings.toml was changed outside Headstart, so nothing was written" });
+    ipcMock.changeSettings.mockRejectedValue({ changed_outside: true, message: "settings.toml was changed outside HeadStart, so nothing was written" });
     ipcMock.reloadSettings.mockResolvedValue(ready);
     function Notice() {
       const { changedOutside } = useSettings();
@@ -169,10 +169,10 @@ describe("Headstart's settings on the page", () => {
     render(<Notice />);
     await act(async () => {
       await expect(changeSetting({ kind: "set", setting: { key: "auto_mode", value: true } })).rejects.toBe(
-        "settings.toml was changed outside Headstart, so nothing was written",
+        "settings.toml was changed outside HeadStart, so nothing was written",
       );
     });
-    expect(container.textContent).toContain("changed outside Headstart");
+    expect(container.textContent).toContain("changed outside HeadStart");
     await click(button("Load it"));
     expect(ipcMock.reloadSettings).toHaveBeenCalledTimes(1);
     expect(container.textContent).toBe("");

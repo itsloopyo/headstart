@@ -1,11 +1,11 @@
-# Contributing to Headstart
+# Contributing to HeadStart
 
 Thanks for wanting to help. Bug reports, new game profiles and fixes are all welcome.
 
 Before a pull request can be merged, you need to agree to the contributor agreement below.
 You agree by adding this line to the description of your first pull request:
 
-    I agree to the Headstart Contributor Agreement, version 1.0.
+    I agree to the HeadStart Contributor Agreement, version 1.0.
 
 Contributions are taken by pull request only. You agree once, and that covers every
 contribution you make afterwards. Each contribution is under the version of the agreement
@@ -14,21 +14,21 @@ people who have agreed to it, by adding the same line with the new version numbe
 
 ## Why there is an agreement
 
-Headstart's source is public, but all rights in it are reserved by itsloopyo (see LICENSE).
-itsloopyo may later release Headstart, in whole or in part, under an open source licence such as
+HeadStart's source is public, but all rights in it are reserved by itsloopyo (see LICENSE).
+itsloopyo may later release HeadStart, in whole or in part, under an open source licence such as
 MIT, and may use parts of it in other projects, such as cameraunlock-core. The agreement
 gives itsloopyo the right to do all of that with your contribution too. You keep the copyright
 in your work.
 
-In return, itsloopyo promises that Headstart stays free to download and use (section 4).
+In return, itsloopyo promises that HeadStart stays free to download and use (section 4).
 
-## Headstart Contributor Agreement, version 1.0
+## HeadStart Contributor Agreement, version 1.0
 
 "You" means the person agreeing to this, or the organisation they agree on behalf of.
 "itsloopyo" means the person who holds the itsloopyo account on GitHub and publishes
-Headstart, and anyone they pass the Headstart project on to. A "Contribution" is anything
-you submit by pull request to the Headstart repository that is meant to be part of
-Headstart: code, profiles, documentation, tests, images or anything else.
+HeadStart, and anyone they pass the HeadStart project on to. A "Contribution" is anything
+you submit by pull request to the HeadStart repository that is meant to be part of
+HeadStart: code, profiles, documentation, tests, images or anything else.
 
 1. **You keep your copyright.** Nothing here transfers ownership of your Contribution to
    itsloopyo. You may use your own work in any way you like.
@@ -45,14 +45,14 @@ Headstart: code, profiles, documentation, tests, images or anything else.
    itsloopyo, and anyone who receives software containing your Contribution, a permanent,
    worldwide, free of charge, non-exclusive and irrevocable licence to make, use, sell,
    offer for sale, import and otherwise transfer that software, as far as that patent
-   would otherwise stop them. If you start a patent lawsuit claiming that Headstart or
+   would otherwise stop them. If you start a patent lawsuit claiming that HeadStart or
    your Contribution infringes a patent, the patent licences anyone gave you under this
    agreement end on the day you file it.
 
-4. **Headstart stays free.** For as long as itsloopyo publishes official builds of
-   Headstart, players will be able to download and use them free of charge. This does
+4. **HeadStart stays free.** For as long as itsloopyo publishes official builds of
+   HeadStart, players will be able to download and use them free of charge. This does
    not stop itsloopyo from accepting donations, selling separate products or services,
-   or charging others for permission to distribute, change or reuse Headstart. A breach
+   or charging others for permission to distribute, change or reuse HeadStart. A breach
    of this section does not end the licences in sections 2 and 3.
 
 5. **What you confirm.** By agreeing, you confirm that:

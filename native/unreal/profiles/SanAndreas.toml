@@ -34,7 +34,7 @@ steam = 1547000
 anticheat = []
 # Captures at head yaw +60, -60 and pitch +45 in rig run s2 showed nothing missing.
 culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
-weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
 
 # The player is a GTAPlayerActor, an Actor and not a Pawn: PlayerController.Pawn
 # reads null in gameplay (r4, GTA III); the player here is BP_Player_Character_C (s1).

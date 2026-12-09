@@ -71,10 +71,10 @@ pub fn not_edited(doc: &CanonicalIni) -> Option<String> {
             "Line {line} of this game's settings file holds a NUL byte, so the backend cannot read it and runs on the fallbacks."
         )),
         ReadStatus::Readable if !doc.stamped => {
-            Some("This game's settings file has no [CameraUnlock] section, so Headstart does not edit it.".into())
+            Some("This game's settings file has no [CameraUnlock] section, so HeadStart does not edit it.".into())
         }
         ReadStatus::Readable if doc.format > ini::CONFIG_FORMAT => Some(format!(
-            "This game's settings file states ConfigFormat={}, a newer format than this version of Headstart edits.",
+            "This game's settings file states ConfigFormat={}, a newer format than this version of HeadStart edits.",
             doc.format
         )),
         ReadStatus::Readable => None,
@@ -220,7 +220,7 @@ pub fn set_headstart_rows(path: &Path, port: Option<u16>, smoothing: &BackendSmo
     changes.push(GameChange::Set { id: ACCELA_PLAYERS, value: GlobalValue::Players(smoothing.players.clone()) });
     let (what, again) = match port {
         Some(_) => ("its port and the tracker smoothing", "turn the game on again"),
-        None => ("the tracker smoothing", "Headstart tries again the next time it checks the games"),
+        None => ("the tracker smoothing", "HeadStart tries again the next time it checks the games"),
     };
     write_changes(path, &changes, what, again)
 }
@@ -236,7 +236,7 @@ fn write_changes(path: &Path, changes: &[GameChange], what: &str, again: &str) -
     }
     store::write_checked(path, current.as_deref(), &edited).map_err(|e| match e {
         WriteError::Changed => Error::Invalid(format!(
-            "{} changed while Headstart was writing {what} into it; {again}",
+            "{} changed while HeadStart was writing {what} into it; {again}",
             path.display()
         )),
         e => write_error(e),
@@ -514,7 +514,7 @@ pub fn options(src: &GameSource) -> Result<GameOptions, Error> {
 fn change(edit: &GameEdit) -> Result<GameChange<'_>, String> {
     let shown = |id: &str| {
         if id == UDP_PORT {
-            Err(format!("{UDP_PORT} is set by Headstart each time it turns the game on"))
+            Err(format!("{UDP_PORT} is set by HeadStart each time it turns the game on"))
         } else {
             Ok(())
         }
@@ -533,7 +533,7 @@ fn change(edit: &GameEdit) -> Result<GameChange<'_>, String> {
     }
 }
 
-const CHANGED: &str = "This game's settings file changed since Headstart read it, so nothing was written.";
+const CHANGED: &str = "This game's settings file changed since HeadStart read it, so nothing was written.";
 
 /// Writes `edits` into the game's file when it still holds the bytes whose SHA-256 is
 /// `expected` (`None`: when there is none, which is then created), and reads it again.

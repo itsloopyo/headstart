@@ -1,10 +1,10 @@
 # Čeština
 
-Tone: friendly, plain, short. The player is addressed as **ty** (tykání): the tutorials and key hints of Czech game localisations ("Stiskni", "Vyber") and Discord talk this way, and Headstart is one hobby developer's app. Buttons and switches are infinitives (Spustit, Zavřít). The installer (installer.*, src-tauri/nsis/Czech.nsh) uses **vy**, as NSIS's own Czech around it does.
+Tone: friendly, plain, short. The player is addressed as **ty** (tykání): the tutorials and key hints of Czech game localisations ("Stiskni", "Vyber") and Discord talk this way, and HeadStart is one hobby developer's app. Buttons and switches are infinitives (Spustit, Zavřít). The installer (installer.*, src-tauri/nsis/Czech.nsh) uses **vy**, as NSIS's own Czech around it does.
 
 No gendered past tense or adjective for the player: not "spustil jsi", but "spuštěno", "máš vybranou". The same goes for the developer's own "I".
 
-Names such as {game}, {mod}, {exe} and {store} come in undeclined, behind a noun: hra {game}, mod {mod}, program {exe}, obchod {store}. Headstart itself is declined like a masculine noun (v Headstartu). Quotation marks: „ “. No long dashes.
+Names such as {game}, {mod}, {exe} and {store} come in undeclined, behind a noun: hra {game}, mod {mod}, program {exe}, obchod {store}. HeadStart itself is declined like a masculine noun (v HeadStartu). Quotation marks: „ “. No long dashes.
 
 | English | Czech |
 |---|---|

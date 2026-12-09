@@ -156,7 +156,7 @@ pub fn consent(app: &AppHandle, pid: u32, dll: &std::path::Path, by_hand: Option
         Step::Ask => {}
     }
     state.auto_done.lock().insert(pid, Some(note.clone()));
-    applog::line(&format!("online warning: asking the player about {game} (process {pid}) before Headstart loads into it"));
+    applog::line(&format!("online warning: asking the player about {game} (process {pid}) before HeadStart loads into it"));
     let handle = app.clone();
     let named = game.clone();
     let spawned = std::thread::Builder::new()
@@ -181,11 +181,11 @@ fn answered(app: &AppHandle, pid: u32, started: u64, game: &str, shown: Result<b
     let answer = match shown {
         Ok(true) => Ok(()),
         Ok(false) => {
-            applog::line(&format!("online warning: the player clicked Cancel for {game} (process {pid}); Headstart leaves it alone until it closes"));
+            applog::line(&format!("online warning: the player clicked Cancel for {game} (process {pid}); HeadStart leaves it alone until it closes"));
             Err(online_declined(game))
         }
         Err(e) => {
-            applog::line(&format!("online warning: the warning for {game} (process {pid}) could not be shown, so Headstart leaves it alone: {e}"));
+            applog::line(&format!("online warning: the warning for {game} (process {pid}) could not be shown, so HeadStart leaves it alone: {e}"));
             Err(msg!("online.not_shown", game = game).because(e))
         }
     };
@@ -280,7 +280,7 @@ mod tests {
             text,
             [
                 "Sonic may ban players who use outside tools online. Only play offline or on private servers with head tracking.",
-                "If you are going to play online, click Cancel, and Headstart leaves this run of the game alone.",
+                "If you are going to play online, click Cancel, and HeadStart leaves this run of the game alone.",
                 "Click OK to turn head tracking on.",
             ]
         );
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn the_play_warning_names_plays_buttons() {
         let text: Vec<String> = before_play("Sonic", &warning(None), locale::english()).iter().map(Msg::to_string).collect();
-        assert_eq!(text[1], "If you are going to play online, click Start without head tracking, and Headstart leaves this run of the game alone.");
+        assert_eq!(text[1], "If you are going to play online, click Start without head tracking, and HeadStart leaves this run of the game alone.");
         assert_eq!(text[2], "Click Start with head tracking to turn head tracking on.");
     }
 

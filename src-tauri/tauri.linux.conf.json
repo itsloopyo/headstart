@@ -1,4 +1,5 @@
 {
+  "productName": "Headstart",
   "bundle": {
     "targets": [
       "deb"
@@ -26,7 +27,8 @@
         ],
         "files": {
           "/usr/share/polkit-1/actions/com.cameraunlock.desktop.policy": "linux/com.cameraunlock.desktop.policy"
-        }
+        },
+        "desktopTemplate": "linux/headstart.desktop"
       }
     }
   }

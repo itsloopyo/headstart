@@ -175,7 +175,7 @@ fn at_start(app: &AppHandle, copy: &Installed) -> Result<(), Msg> {
     let dir = update_dir()?;
     copy.tidy()?;
     if update::finish(&dir, &running).map_err(|e| e.to_string())? {
-        updates.log(&format!("update: updated to Headstart {running}"));
+        updates.log(&format!("update: updated to HeadStart {running}"));
     }
     if !app.state::<App>().settings_with(|f| f.update_automatically())? {
         return Ok(());
@@ -210,7 +210,7 @@ fn download(app: &AppHandle, dir: &Path, app_release: &AppRelease) {
     });
     match staged {
         Ok(_) => {
-            updates.log(&format!("update: the installer of Headstart {version} is downloaded and checked"));
+            updates.log(&format!("update: the installer of HeadStart {version} is downloaded and checked"));
             *updates.download_again.lock() = None;
             updates.set(Phase::Ready { version });
         }
@@ -291,7 +291,7 @@ fn step(app: &AppHandle) -> Result<(), String> {
     };
     let version = app_release.version.clone();
     if updates.named.lock().as_deref() != Some(&version) {
-        updates.log(&format!("update: the catalog names Headstart {version}, and this is {running}"));
+        updates.log(&format!("update: the catalog names HeadStart {version}, and this is {running}"));
         *updates.named.lock() = Some(version.clone());
     }
     let failed = update::failed(&dir).map_err(|e| e.to_string())?.filter(|f| f.version == version);
@@ -408,12 +408,12 @@ pub fn update_state(app: AppHandle) -> UpdateView {
 
 /// The release the phase names, read again from the catalog in use.
 fn offered(app: &AppHandle, version: &str) -> Result<AppRelease, String> {
-    let catalog = app.state::<Packages>().catalog().ok_or("Headstart has no catalog yet")?;
+    let catalog = app.state::<Packages>().catalog().ok_or("HeadStart has no catalog yet")?;
     let updates = app.state::<Updates>();
-    let copy = updates.copy.as_ref().ok_or("this copy of Headstart does not update itself")?;
+    let copy = updates.copy.as_ref().ok_or("this copy of HeadStart does not update itself")?;
     match update::offer(copy.entry(&catalog), &running_version(app)).map_err(|e| e.to_string())? {
         Offer::Newer(app_release) if app_release.version == version => Ok(app_release),
-        _ => Err(format!("the catalog no longer names Headstart {version}")),
+        _ => Err(format!("the catalog no longer names HeadStart {version}")),
     }
 }
 
@@ -476,7 +476,7 @@ pub async fn install_update(app: AppHandle) -> Result<UpdateView, String> {
                 Phase::Ready { version } | Phase::Waiting { version, .. } => version,
                 _ => return Err("there is no update ready to install".to_string()),
             };
-            let copy = updates.copy.as_ref().ok_or("this copy of Headstart does not update itself")?;
+            let copy = updates.copy.as_ref().ok_or("this copy of HeadStart does not update itself")?;
             install_now(&app, copy, &update_dir()?, &offered(&app, &version)?);
         }
         Ok(update_state(app))

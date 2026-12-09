@@ -31,7 +31,7 @@ pub fn program(args: &[String]) -> Result<Option<String>, String> {
     while let Some(arg) = it.next() {
         let a = arg.as_str();
         if a.starts_with('@') {
-            return Err(format!("the Java command line reads its options from {a}, which Headstart does not expand"));
+            return Err(format!("the Java command line reads its options from {a}, which HeadStart does not expand"));
         }
         if !a.starts_with('-') {
             return Ok(Some(arg.clone()));

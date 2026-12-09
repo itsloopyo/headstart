@@ -532,7 +532,7 @@ impl Gap {
         if now - self.quiet_since >= REOPEN_AFTER {
             if self.reopens == MAX_REOPENS {
                 log.line(format_args!("giving up on {name}: no picture for {:.1} s through {MAX_REOPENS} reopens", waited.as_secs_f64()));
-                let text = format!("{name} sent no picture for {:.0} s, though Headstart closed it and opened it again {MAX_REOPENS} times", waited.as_secs_f64());
+                let text = format!("{name} sent no picture for {:.0} s, though HeadStart closed it and opened it again {MAX_REOPENS} times", waited.as_secs_f64());
                 return Err(Failure { problem: Problem::NoPicture, text });
             }
             log.line(format_args!("closing {name} and opening it again: no picture for {:.1} s", waited.as_secs_f64()));
@@ -541,7 +541,7 @@ impl Gap {
                 Err(e) => {
                     log.line(format_args!("could not open {name} again: {e}"));
                     let problem = if e.problem == Problem::Other { Problem::NoPicture } else { e.problem };
-                    let text = format!("{name} sent no picture for {:.0} s, and Headstart could not open it again: {e}", waited.as_secs_f64());
+                    let text = format!("{name} sent no picture for {:.0} s, and HeadStart could not open it again: {e}", waited.as_secs_f64());
                     return Err(Failure { problem, text });
                 }
             }
@@ -892,7 +892,7 @@ mod tests {
         assert_eq!(camera.reopens, MAX_REOPENS as usize);
         let e = camera.read_at(&mut gap, false, t0 + REOPEN_AFTER * (MAX_REOPENS + 1), &log).unwrap_err();
         assert_eq!(e.problem, Problem::NoPicture);
-        assert_eq!(e.text, "Test Camera sent no picture for 20 s, though Headstart closed it and opened it again 3 times");
+        assert_eq!(e.text, "Test Camera sent no picture for 20 s, though HeadStart closed it and opened it again 3 times");
         assert_eq!(camera.reopens, MAX_REOPENS as usize);
         assert_eq!(logged(&path).last().unwrap(), "giving up on Test Camera: no picture for 20.0 s through 3 reopens");
     }
@@ -915,7 +915,7 @@ mod tests {
         let t0 = camera.start();
         let mut gap = Gap::new(t0);
         let e = camera.read_at(&mut gap, false, t0 + Duration::from_secs(5), &log).unwrap_err();
-        assert_eq!(e.text, "Test Camera sent no picture for 5 s, and Headstart could not open it again: opening it: the device is gone");
+        assert_eq!(e.text, "Test Camera sent no picture for 5 s, and HeadStart could not open it again: opening it: the device is gone");
         assert_eq!(camera.reopens, 1);
         assert_eq!(logged(&path).last().unwrap(), "could not open Test Camera again: opening it: the device is gone");
     }

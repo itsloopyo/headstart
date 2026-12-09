@@ -47,7 +47,7 @@ fn backend_dll_for(app: &AppHandle, pid: u32) -> Result<PathBuf, String> {
     let probe = process::probe(pid).map_err(|e| e.to_string())?;
     let catalog = app.state::<Packages>().catalog();
     let (id, _) = backends(app)?.identify_packaged(&probe, &process::Live(pid), catalog.as_deref()).map_err(|e| e.to_string())?;
-    id.dll.ok_or_else(|| format!("Headstart has no backend for {}", id.info.label))
+    id.dll.ok_or_else(|| format!("HeadStart has no backend for {}", id.info.label))
 }
 
 #[derive(Clone, Serialize)]

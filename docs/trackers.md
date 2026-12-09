@@ -1,6 +1,6 @@
 # Trackers
 
-Headstart listens for head tracking on UDP port 4242, in OpenTrack's format. You can use the webcam
+HeadStart listens for head tracking on UDP port 4242, in OpenTrack's format. You can use the webcam
 tracker that's built in, or any OpenTrack compatible tracker.
 
 ## Webcam
@@ -8,7 +8,7 @@ tracker that's built in, or any OpenTrack compatible tracker.
 Press Start on the Tracker page, look at the screen and keep your head still for a second and a half.
 That sets your centre. The recenter key sets it again.
 
-You can pick the camera, its field of view and how much smoothing you want. Headstart remembers all
+You can pick the camera, its field of view and how much smoothing you want. HeadStart remembers all
 three.
 
 ### Auto webcam
@@ -36,7 +36,7 @@ it.
 
 ### Camera tilt
 
-If your camera looks down at you, turning your head also looks like a tilt. Headstart measures the
+If your camera looks down at you, turning your head also looks like a tilt. HeadStart measures the
 camera's angle when the webcam starts and corrects for it. The measured angle is in the webcam
 settings, where you can also turn off **Level by camera tilt** (`camera_tilt` under `[webcam]` in
 `settings.toml`).
@@ -46,7 +46,7 @@ is used as it is. A failure is written to `webcam.log`.
 
 ### If the camera stops sending pictures
 
-After five seconds without a picture, Headstart closes the camera and opens it again. It tries three
+After five seconds without a picture, HeadStart closes the camera and opens it again. It tries three
 times, then stops with an error. Gaps of two seconds or more, and every retry, are in
 `%LocalAppData%\com.cameraunlock.desktop\logs\webcam.log`.
 
@@ -57,7 +57,7 @@ submodule. Its models find your head, read its pose and check there's a face, al
 The tilt model is GeoCalib's. The code around it is in `crates/headstart-webcam`.
 
 On Windows, frames come from Media Foundation as NV12, and only the brightness is used. Headshot
-steadies a still head by itself. Headstart's smoothing setting is an extra filter on top. Each pose is
+steadies a still head by itself. HeadStart's smoothing setting is an extra filter on top. Each pose is
 sent once, as soon as it's ready, so games get them at the camera's frame rate.
 
 ## OpenTrack compatible trackers
@@ -87,13 +87,13 @@ In any other game, only player 1 is tracked.
 
 ## More than one game at once
 
-Every open game gets your head tracking. Headstart is the only thing listening on the tracker port.
+Every open game gets your head tracking. HeadStart is the only thing listening on the tracker port.
 It gives each game a free port of its own (`UdpPort` under `[Network]` in that game's options) and
 passes the tracking on.
 
 ## Mouse look
 
-Games that Headstart has no backend for can use Mouse look. It turns your head movement into mouse
+Games that HeadStart has no backend for can use Mouse look. It turns your head movement into mouse
 movement, so your aim moves with your view.
 
 It only works while the game is in front, and pauses while the game shows a mouse cursor (you can turn

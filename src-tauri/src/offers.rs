@@ -63,7 +63,7 @@ fn target(offers: Vec<Offer>, key: &str, store: Store, link: Link) -> Result<Tar
         (Link::Install, None, _) => Err(format!("{} cannot install it from here", offer.label)),
         (Link::Page, _, Some(Page::Url(url) | Page::Search(url))) => Ok(Target::Open(url)),
         (Link::Page, _, Some(Page::Gog(id))) => Ok(Target::GogProduct(id)),
-        (Link::Page, _, None) => Err(format!("Headstart has no page to open for it in {}", offer.label)),
+        (Link::Page, _, None) => Err(format!("HeadStart has no page to open for it in {}", offer.label)),
     }
 }
 
@@ -99,7 +99,7 @@ mod tests {
         assert_eq!(pick(Store::Gog, Link::Page), Ok(Target::GogProduct(1207658924)));
         assert_eq!(pick(Store::Gog, Link::Install), Err("GOG Galaxy cannot install it from here".into()));
         assert_eq!(pick(Store::Ubisoft, Link::Install), Ok(Target::Open("uplay://install/5266".into())));
-        assert_eq!(pick(Store::Ubisoft, Link::Page), Err("Headstart has no page to open for it in Ubisoft Connect".into()));
+        assert_eq!(pick(Store::Ubisoft, Link::Page), Err("HeadStart has no page to open for it in Ubisoft Connect".into()));
         assert_eq!(pick(Store::Epic, Link::Install), Err("source/Half-Life 2's profile names no Epic Games Launcher id".into()));
     }
 }

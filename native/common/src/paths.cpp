@@ -145,7 +145,7 @@ std::wstring Place::Order(unsigned long pid) const {
 std::string Place::Describe() const {
     if (dataDir) return "files: settings and log in " + Narrow(folder) + ", which " + Narrow(file) + " names";
     return "files: settings in " + Narrow(Games(known)) + " and log in " + Narrow(Logs(known)) +
-           ", Headstart's app data folders, since no " + Narrow(kDataDirFile) + " is beside the backend";
+           ", HeadStart's app data folders, since no " + Narrow(kDataDirFile) + " is beside the backend";
 }
 
 void Place::MakeFolders() const {

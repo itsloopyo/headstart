@@ -3,7 +3,7 @@
 Ton: prosty, krótki, koleżeński. Zwracamy się na "ty", małą literą (ty, twój), jak w polskich wersjach gier.
 Bez rodzaju gracza: żadnych "włączyłeś/aś". Zamiast tego czas teraźniejszy, przyszły, rozkaźnik albo "włączono".
 To samo dotyczy autora ("ja"). Błędy: "Nie udało się ...". Cudzysłów „ ”, bez półpauz i pauz.
-Headstart odmieniamy: Headstarta, Headstartowi, Headstartem, w Headstarcie. Nazwy gier, modów i pakietów
+HeadStart odmieniamy: HeadStarta, HeadStartowi, HeadStartem, w HeadStarcie. Nazwy gier, modów i pakietów
 zostają nieodmienione: "gra {game}", "w grze {game}", "mod {mod}", "pakiet {name}".
 
 | English | Polski |

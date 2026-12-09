@@ -35,7 +35,7 @@ describe("where the recenter key is typed rather than pressed", () => {
     expect(isTyping(null)).toBe(false);
   });
 
-  it("tells Headstart where focus starts and each time it moves into a field or out of one", () => {
+  it("tells HeadStart where focus starts and each time it moves into a field or out of one", () => {
     document.body.innerHTML = '<input type="search"><input type="text"><button type="button">Play</button>';
     const [search, text] = document.querySelectorAll("input");
     const button = document.querySelector("button")!;

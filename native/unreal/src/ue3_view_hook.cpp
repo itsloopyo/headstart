@@ -5594,7 +5594,7 @@ void Install(const ue3::Discovery& discovery, const cameraunlock::memory::Loaded
     }
 #endif
     else if (!traced) {
-        feature::Off("crosshair", profile::OffReason(g.profile, "crosshair", "no profile names the game's crosshair, so Headstart leaves it where the game draws it"));
+        feature::Off("crosshair", profile::OffReason(g.profile, "crosshair", "no profile names the game's crosshair, so HeadStart leaves it where the game draws it"));
     }
 #if defined(_WIN64)
     if (g.profile.hudProjection) {

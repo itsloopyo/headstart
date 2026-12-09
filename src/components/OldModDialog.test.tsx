@@ -72,7 +72,7 @@ describe("the old mod dialog", () => {
     expect(document.activeElement).toBe(button("Take it out"));
   });
 
-  it("offers only to keep a mod Headstart cannot take out, and says why", async () => {
+  it("offers only to keep a mod HeadStart cannot take out, and says why", async () => {
     await show(offer("It patches the game's own assemblies, so only its installer can take it out."));
     expect(container.textContent).toContain("only its installer can take it out");
     expect(names()).toEqual(["Decide later", "Keep it"]);
@@ -101,9 +101,9 @@ describe("the old mod dialog", () => {
     expect(container.querySelector('[role="status"]')!.textContent).toContain("Ending BioShock Infinite");
     expect(button("Keep it").disabled).toBe(true);
 
-    await act(async () => finish({ kept: "C:\\kept\\bioshock", log: "C:\\kept\\bioshock\\log.txt", files: 2, started: "Headstart started the game again through Steam." }));
+    await act(async () => finish({ kept: "C:\\kept\\bioshock", log: "C:\\kept\\bioshock\\log.txt", files: 2, started: "HeadStart started the game again through Steam." }));
     expect(container.textContent).toContain(
-      "BioShockInfiniteHeadTracking is out of BioShock Infinite. Headstart kept its 2 files in C:\\kept\\bioshock.Headstart started the game again through Steam.",
+      "BioShockInfiniteHeadTracking is out of BioShock Infinite. HeadStart kept its 2 files in C:\\kept\\bioshock.HeadStart started the game again through Steam.",
     );
     ipcMock.openPath.mockResolvedValue(undefined);
     await act(async () => button("Show the kept files").click());
@@ -127,7 +127,7 @@ describe("the old mod dialog", () => {
     await act(async () => button("Take it out").click());
     await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
     expect(onClose).not.toHaveBeenCalled();
-    await act(async () => finish({ kept: "C:\kept", log: "C:\kept\log.txt", files: 1, started: "Headstart started the game again through Steam." }));
+    await act(async () => finish({ kept: "C:\kept", log: "C:\kept\log.txt", files: 1, started: "HeadStart started the game again through Steam." }));
     await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
     expect(onClose).toHaveBeenCalledWith(true);
   });
@@ -182,8 +182,8 @@ describe("the old mod dialog", () => {
     await act(async () => button("Keep it").click());
     expect(names()).toEqual(["Decide later", "Keep it", "Take it out"]);
     expect([...container.querySelectorAll("button")].every((b) => b.disabled)).toBe(true);
-    await act(async () => fail("settings.toml was changed outside Headstart"));
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not keep it.settings.toml was changed outside Headstart");
+    await act(async () => fail("settings.toml was changed outside HeadStart"));
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not keep it.settings.toml was changed outside HeadStart");
     expect(button("Take it out").disabled).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -193,7 +193,7 @@ describe("the old mod dialog", () => {
       step: "close",
       still_running: true,
       reason: "no_window",
-      message: "BioShock Infinite has no window Headstart can ask to close. Close it yourself, or let Headstart end it (anything not saved is lost).",
+      message: "BioShock Infinite has no window HeadStart can ask to close. Close it yourself, or let HeadStart end it (anything not saved is lost).",
     });
     await show(offer());
     await act(async () => button("Take it out").click());
@@ -214,28 +214,28 @@ describe("the old mod dialog", () => {
     const onClose = await show(offer());
     await act(async () => button("Take it out").click());
     expect(container.querySelector('[role="alert"]')!.textContent).toBe(
-      "Headstart could not take the old mod out.invalid args `gameKey` for command `oldmod_uninstall`",
+      "HeadStart could not take the old mod out.invalid args `gameKey` for command `oldmod_uninstall`",
     );
     await act(async () => button("Close").click());
     expect(onClose).toHaveBeenCalledWith(false);
   });
 
   it("keeps the result when the kept files cannot be shown, and claims no kept files when there were none", async () => {
-    ipcMock.oldmodUninstall.mockResolvedValue({ kept: "C:\kept", log: "C:\kept\log.txt", files: 2, started: "Headstart started the game again through Steam." });
+    ipcMock.oldmodUninstall.mockResolvedValue({ kept: "C:\kept", log: "C:\kept\log.txt", files: 2, started: "HeadStart started the game again through Steam." });
     ipcMock.openPath.mockRejectedValue("no such folder");
     await show(offer());
     await act(async () => button("Take it out").click());
     await act(async () => button("Show the kept files").click());
     expect(container.textContent).toContain("is out of BioShock Infinite");
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not show the folder.no such folder");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not show the folder.no such folder");
 
     act(() => root.unmount());
     root = createRoot(container);
-    ipcMock.oldmodUninstall.mockResolvedValue({ kept: "C:\kept", log: "C:\kept\log.txt", files: 0, started: "Headstart started the game again through Steam." });
+    ipcMock.oldmodUninstall.mockResolvedValue({ kept: "C:\kept", log: "C:\kept\log.txt", files: 0, started: "HeadStart started the game again through Steam." });
     await show(offer());
     await act(async () => button("Take it out").click());
     expect(container.querySelector("#oldmod-what")!.textContent).toBe(
-      "BioShock Infinite had nothing left to take out.Headstart started the game again through Steam.",
+      "BioShock Infinite had nothing left to take out.HeadStart started the game again through Steam.",
     );
     expect(names()).toEqual(["Done"]);
   });

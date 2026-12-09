@@ -92,7 +92,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
             if (_target == null)
             {
-                var go = new GameObject("Headstart look target");
+                var go = new GameObject("HeadStart look target");
                 go.hideFlags = HideFlags.HideAndDontSave;
                 UnityEngine.Object.DontDestroyOnLoad(go);
                 _target = go.transform;

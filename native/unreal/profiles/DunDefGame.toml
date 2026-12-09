@@ -21,7 +21,7 @@ steam = 65800
 # what its check for cheat programs looks for, and that it never runs outside
 # Ranked. A private Ranked game is still Ranked, hence online_advice.
 anticheat = ["vac", "other"]
-online_warning = "Steam lists Valve Anti-Cheat for it, and Ranked checks the PC for cheat programs and bans accounts (cited above). Headstart stays loaded in the game in every mode."
+online_warning = "Steam lists Valve Anti-Cheat for it, and Ranked checks the PC for cheat programs and bans accounts (cited above). HeadStart stays loaded in the game in every mode."
 online_advice = "Never play Ranked, not even in a private match."
 culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer that ULocalPlayer::CalcSceneView asks for while drawing the frame (CalcSceneViewDetour, non-null drawer), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
 # Read offline from the game's decompressed script, UDKGame.upk and Engine.u (.lab/dundef-aim,

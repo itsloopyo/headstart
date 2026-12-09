@@ -310,7 +310,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         {
             if (MemberPath.IsNull(_proxy))
             {
-                _proxy = new GameObject("Headstart first-person view") { hideFlags = HideFlags.HideAndDontSave };
+                _proxy = new GameObject("HeadStart first-person view") { hideFlags = HideFlags.HideAndDontSave };
                 UnityEngine.Object.DontDestroyOnLoad(_proxy);
             }
             Transform t = _proxy.transform;

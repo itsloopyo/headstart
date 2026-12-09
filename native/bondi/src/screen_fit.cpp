@@ -537,7 +537,7 @@ void DecideLate(IDXGISwapChain* sc, const DXGI_SWAP_CHAIN_DESC& desc) {
     if (pid != GetCurrentProcessId() || GetWindow(desc.OutputWindow, GW_OWNER) || GetParent(desc.OutputWindow)) return;
     bool leftFullscreen = false;
     const auto off = [&](const std::string& why) {
-        ::uht::feature::Off("screen-fit", "Headstart came in after the game had made its swap chain, and " + why +
+        ::uht::feature::Off("screen-fit", "HeadStart came in after the game had made its swap chain, and " + why +
                                               "; the picture is left as the game draws it");
         ReleasePipeline();
         SafeRelease(g_fit.own);
@@ -599,7 +599,7 @@ void DecideLate(IDXGISwapChain* sc, const DXGI_SWAP_CHAIN_DESC& desc) {
         off("the fit's textures could not be made");
         return;
     }
-    log::Line("fit: Headstart came in after the game made its swap chain, so each frame is copied out of it and shown through a swap "
+    log::Line("fit: HeadStart came in after the game made its swap chain, so each frame is copied out of it and shown through a swap "
               "chain of the fit's own%s",
               leftFullscreen ? "; the game was in full screen and is shown as a borderless window covering the monitor" : "");
     Activate(sc, m, true);

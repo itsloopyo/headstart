@@ -114,7 +114,7 @@ describe("cameraChoiceLine", () => {
   });
 
   it("says Auto webcam will not start the chosen webcam when it is not found, with one camera or several", () => {
-    const line = "Headstart can't find the webcam you chose, so Auto webcam won't start it. Pick another here.";
+    const line = "HeadStart can't find the webcam you chose, so Auto webcam won't start it. Pick another here.";
     expect(cameraChoiceLine([c920, builtIn], "usb#9")).toBe(line);
     expect(cameraChoiceLine([c920], "usb#9")).toBe(line);
   });
@@ -217,7 +217,7 @@ describe("sendOffLine", () => {
       expect(sendOffLine({ ...both, autoInject, webcam: { is: "unplugged" } })).toBe("Auto webcam can't start the webcam you chose. Plug it in or pick another here.");
       for (const autoWebcam of [true, false]) {
         expect(sendOffLine({ ...both, autoInject, autoWebcam, webcam: { is: "none" } })).toBe(
-          "Headstart can't find a webcam. Plug one in, or track with your phone or another tracker.",
+          "HeadStart can't find a webcam. Plug one in, or track with your phone or another tracker.",
         );
       }
     }

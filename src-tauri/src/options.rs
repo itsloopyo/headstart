@@ -23,7 +23,7 @@ use crate::App;
 
 /// Defaults.ini, which every backend reads: `%AppData%\CameraUnlock\Defaults.ini`.
 pub fn defaults_ini() -> Result<PathBuf, String> {
-    let config = dirs::config_dir().ok_or("Windows reported no roaming AppData folder, so Headstart cannot find Defaults.ini")?;
+    let config = dirs::config_dir().ok_or("Windows reported no roaming AppData folder, so HeadStart cannot find Defaults.ini")?;
     Ok(config.join("CameraUnlock").join("Defaults.ini"))
 }
 
@@ -71,7 +71,7 @@ fn game_files(app: &AppHandle, pid: u32) -> Result<GameFiles, String> {
     let backends = backends(app)?;
     let catalog = app.state::<crate::packages::Packages>().catalog();
     let (id, package) = backends.identify_packaged(&probe, &process::Live(pid), catalog.as_deref()).map_err(|e| e.to_string())?;
-    let dll = id.dll.ok_or_else(|| format!("Headstart has no backend for {}", id.info.label))?;
+    let dll = id.dll.ok_or_else(|| format!("HeadStart has no backend for {}", id.info.label))?;
     let backend = backend_of(backends, &dll);
     let exe = process::exe_path(pid).map_err(|e| e.to_string())?;
     if let Some(entry) = package {
@@ -125,13 +125,13 @@ fn catalog_game_files(app: &AppHandle, key: &str, engine: GameEngine) -> Result<
     if profiled.exes.is_empty() {
         let by = if profiled.java_mains.is_empty() { "the mod folder it runs from" } else { "the Java program it runs" };
         return Err(format!(
-            "Headstart tells {} apart by {by}, not by its executable, so it knows the game's settings file only once it runs. Start it, then change its settings on its page under Running games",
+            "HeadStart tells {} apart by {by}, not by its executable, so it knows the game's settings file only once it runs. Start it, then change its settings on its page under Running games",
             profiled.name
         ));
     }
     if let Some(pattern) = profiled.exes.iter().find(|e| e.contains(['*', '?'])) {
         return Err(format!(
-            "{} names its executable by the pattern {pattern}, so Headstart knows the game's settings file only once it runs. Start it, then change its settings on its page under Running games",
+            "{} names its executable by the pattern {pattern}, so HeadStart knows the game's settings file only once it runs. Start it, then change its settings on its page under Running games",
             profiled.path.display()
         ));
     }
@@ -163,7 +163,7 @@ fn catalog_profile<'a>(app: &'a AppHandle, key: &str) -> Result<(&'a headstart_c
 
 /// What a game of the unreal backend says of GameFov before it runs when the engine of its
 /// install cannot be read: UE3 and later games share the backend and only UE3 keeps its own.
-const ENGINE_UNKNOWN: &str = "Headstart tells an Unreal Engine 3 game, whose field of view it cannot change yet, from a later one by the game's installed files, and it found none of this game's executables in a folder a store gives. Its page under Running games says once it runs.";
+const ENGINE_UNKNOWN: &str = "HeadStart tells an Unreal Engine 3 game, whose field of view it cannot change yet, from a later one by the game's installed files, and it found none of this game's executables in a folder a store gives. Its page under Running games says once it runs.";
 
 /// The engine Headstart reads a catalog game's install as, for the one backend where it changes
 /// what the game's file means (game_fov::own_only), worked out once per game while Headstart
@@ -232,7 +232,7 @@ fn files_differ(files: &[GameFiles], shown: &GameOptions) -> Result<Option<Strin
     for other in &files[1..] {
         if held(&game::options(&other.source()).map_err(|e| e.to_string())?) != held(shown) {
             return Ok(Some(format!(
-                "This game has a settings file for each of its executables, and {} and {} hold different settings, so Headstart does not change them here. Change them on its page under Running games while the one you play runs.",
+                "This game has a settings file for each of its executables, and {} and {} hold different settings, so HeadStart does not change them here. Change them on its page under Running games while the one you play runs.",
                 files[0].path.display(),
                 other.path.display()
             )));
@@ -277,7 +277,7 @@ pub async fn catalog_game_set_rows(app: AppHandle, key: String, expected: Option
         let (shown, others) = files.split_first().expect("a game with executables has a file for each");
         for other in others {
             if let Some(why) = game::options(&other.source()).map_err(|e| e.to_string())?.not_edited {
-                return Err(format!("Headstart does not change {}, the settings file of the game's other executable: {why}", other.path.display()));
+                return Err(format!("HeadStart does not change {}, the settings file of the game's other executable: {why}", other.path.display()));
             }
         }
         let mut report = game::set_rows(&shown.source(), expected.as_deref(), &edits).map_err(|e| e.to_string())?;
@@ -293,7 +293,7 @@ pub async fn catalog_game_set_rows(app: AppHandle, key: String, expected: Option
                 Done::Changed { message } | Done::Refused { message } | Done::Failed { message } => message,
             };
             return Err(format!(
-                "Headstart wrote {} but not {}, the settings file of the game's other executable: {why}",
+                "HeadStart wrote {} but not {}, the settings file of the game's other executable: {why}",
                 shown.path.display(),
                 other.path.display()
             ));

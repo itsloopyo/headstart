@@ -141,7 +141,7 @@ fn headstart_prerelease_holds_only_pre_release_games_of_headstart_s_backends() {
     let mut problems = Vec::new();
     for (backend, dir) in backend_folders(private) {
         if !public.join(&backend).join(crate::manifest::MANIFEST_NAME).is_file() {
-            problems.push(format!("headstart-prerelease's native/{backend} is no backend of Headstart's (native/{backend}/manifest.toml)"));
+            problems.push(format!("headstart-prerelease's native/{backend} is no backend of HeadStart's (native/{backend}/manifest.toml)"));
         }
         for e in std::fs::read_dir(&dir).unwrap() {
             let name = e.unwrap().file_name().to_string_lossy().into_owned();

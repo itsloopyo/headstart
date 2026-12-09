@@ -88,7 +88,7 @@ pub fn explain(port: u16, e: &io::Error) -> PortError {
         Ok(pids) if !pids.is_empty() && pids.iter().all(|&pid| pid == std::process::id()) => (
             None,
             Who::Headstart,
-            format!("Headstart already has UDP port {port} open for another of its own sockets."),
+            format!("HeadStart already has UDP port {port} open for another of its own sockets."),
             Advice::PickAnother,
         ),
         Ok(pids) => match pids.into_iter().find(|&pid| pid != std::process::id()) {
@@ -120,9 +120,9 @@ fn unowned(kind: PortErrorKind, port: u16) -> String {
 fn unknown_owner(kind: PortErrorKind, port: u16, e: &Error) -> String {
     match kind {
         PortErrorKind::Refused => {
-            format!("Windows refused UDP port {port} (error 10013), and Headstart could not tell whether a program holds it: {e}.")
+            format!("Windows refused UDP port {port} (error 10013), and HeadStart could not tell whether a program holds it: {e}.")
         }
-        _ => format!("Another program is using UDP port {port}, and Headstart could not tell which: {e}."),
+        _ => format!("Another program is using UDP port {port}, and HeadStart could not tell which: {e}."),
     }
 }
 
@@ -218,7 +218,7 @@ mod tests {
         let e = explain(port, &taken);
         assert_eq!(e.kind, PortErrorKind::InUse);
         assert_eq!((e.owner, e.who), (None, Who::Headstart));
-        assert_eq!(e.message, format!("Headstart already has UDP port {port} open for another of its own sockets."));
+        assert_eq!(e.message, format!("HeadStart already has UDP port {port} open for another of its own sockets."));
         assert_eq!(e.advice, Advice::PickAnother);
         assert_eq!(e.detail, taken.to_string());
         drop(socket);
@@ -270,8 +270,8 @@ mod tests {
         let e = Error::Invalid("no table".into());
         assert_eq!(
             unknown_owner(PortErrorKind::InUse, 4242, &e),
-            format!("Another program is using UDP port 4242, and Headstart could not tell which: {e}.")
+            format!("Another program is using UDP port 4242, and HeadStart could not tell which: {e}.")
         );
-        assert!(unknown_owner(PortErrorKind::Refused, 4242, &e).starts_with("Windows refused UDP port 4242 (error 10013), and Headstart could not tell whether"));
+        assert!(unknown_owner(PortErrorKind::Refused, 4242, &e).starts_with("Windows refused UDP port 4242 (error 10013), and HeadStart could not tell whether"));
     }
 }

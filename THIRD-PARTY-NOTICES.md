@@ -1,19 +1,19 @@
 # Third-Party Notices
 
-Headstart bundles, statically links, ports from or credits the third-party work listed
+HeadStart bundles, statically links, ports from or credits the third-party work listed
 below. Each remains the property of its authors and is used under its own licence.
 Where a licence requires its copyright notice, conditions and disclaimer to accompany
 a binary distribution, the full text is reproduced here or in a file named here, and
-the Headstart installer puts this file, `LICENSE`, `THIRD-PARTY-LICENSES.txt` and
+the HeadStart installer puts this file, `LICENSE`, `THIRD-PARTY-LICENSES.txt` and
 `RUST-STANDARD-LIBRARY-COPYRIGHT.html` in the install folder beside `headstart.exe`.
 
-Headstart's own code and its game profiles are copyright itsloopyo, all rights
+HeadStart's own code and its game profiles are copyright itsloopyo, all rights
 reserved; see `LICENSE`. Where a file of ours is ported from or follows a project below,
 that project's part stays under its own licence, whose notice is kept here.
 
 The source tree contains no game code, no game assets and no game data
 files. Game, engine and store names may be trademarks of their owners, and are named
-only to say what Headstart works with. Headstart is not affiliated with or endorsed by any
+only to say what HeadStart works with. HeadStart is not affiliated with or endorsed by any
 game's developer or publisher, any engine vendor, any store, or any of the third-party
 projects credited below.
 
@@ -30,7 +30,7 @@ projects credited below.
 | Headshot models | see below | Headshot Model Licence, copyright itsloopyo | `head-localizer.onnx`, `head-landmarks.onnx` and `pose-c5-int8conv.onnx` ship in the installer's `webcam/models/headshot` folder, from `headshot-runtime/models/headshot`, with the licence beside them as `LICENSE.txt` |
 | GeoCalib pinhole weights, changed (ONNX, int8 weights), the webcam's camera tilt net | release v1.0 | CC BY 4.0, copyright 2024 ETH Zurich | `geocalib-pinhole-int8w.onnx` ships in the installer's `webcam/models/geocalib` folder, from `headshot-runtime/models/geocalib`, with its licence beside it as `LICENSE.txt`, which credits its authors and says what was changed |
 | Rust crates and npm packages | as locked in `Cargo.lock` and `pnpm-lock.yaml` | each its own | Compiled into `headstart.exe` and `headstart-cli.exe`, or among the window's production dependencies; listed with their licence texts in `THIRD-PARTY-LICENSES.txt`, which `scripts/third-party-licenses.mjs` writes at build time |
-| Rust standard library | the toolchain Headstart is built with | MIT OR Apache-2.0 | Compiled into `headstart.exe` and `headstart-cli.exe`; its copyright file ships as `RUST-STANDARD-LIBRARY-COPYRIGHT.html`, copied from the toolchain |
+| Rust standard library | the toolchain HeadStart is built with | MIT OR Apache-2.0 | Compiled into `headstart.exe` and `headstart-cli.exe`; its copyright file ships as `RUST-STANDARD-LIBRARY-COPYRIGHT.html`, copied from the toolchain |
 | Microsoft WebView2 loader | 1.0.3800.47, via the `webview2-com-sys` crate | Microsoft's WebView2 SDK licence (BSD-style) | Statically linked into `headstart.exe`; its licence and notice are in `THIRD-PARTY-LICENSES.txt` under `webview2-com-sys` |
 
 ## What is ported from or follows another project's source
@@ -353,7 +353,7 @@ Mono.Cecil:
 
 ## OpenTrack
 
-Headstart implements the OpenTrack UDP pose datagram layout so that OpenTrack
+HeadStart implements the OpenTrack UDP pose datagram layout so that OpenTrack
 (https://github.com/opentrack/opentrack) and compatible trackers can drive it.
 
 The webcam tracker in `headshot-runtime/crates/headshot` is a port of headcam-android's tracking
@@ -369,7 +369,7 @@ pipeline are ports of, or closely reproduce, code from opentrack:
   including the 129x129 grayscale crop and the percentile brightness normalisation
   from `model_adapters.cpp`.
 
-No opentrack model weights ship with Headstart. opentrack's `filter-accela` and
+No opentrack model weights ship with HeadStart. opentrack's `filter-accela` and
 `tracker-neuralnet` sources carry these notices, under the ISC licence:
 
     Copyright (c) 2012-2016 Stanislaw Halik
@@ -570,7 +570,7 @@ Head tracking by Headshot: https://github.com/itsloopyo/headshot-runtime
 
 `head-localizer.onnx`, `head-landmarks.onnx` and `pose-c5-int8conv.onnx`, which the
 installer takes from `headshot-runtime/models/headshot`, are Headshot, itsloopyo's own models, under the Headshot Model Licence, not
-Headstart's own licence: `webcam/models/headshot/LICENSE.txt` in the installer, and
+HeadStart's own licence: `webcam/models/headshot/LICENSE.txt` in the installer, and
 `headshot-runtime/models/headshot/LICENSE` in the repository. They keep the input size and tensor names
 of opentrack's `tracker-neuralnet` models (a 129x129 crop, `logit_box`, `pos_size`), so
 that the pipeline ported from it can run them; no opentrack model weights are among
@@ -662,7 +662,7 @@ Sarlin, Philipp Lindenberger and Marc Pollefeys (https://github.com/cvg/GeoCalib
 2024 ETH Zurich.
 
 `geocalib-pinhole-int8w.onnx` is not a Headshot model and is not under the Headshot Model
-Licence or Headstart's own licence. It is a changed copy of GeoCalib's pinhole weights (release
+Licence or HeadStart's own licence. It is a changed copy of GeoCalib's pinhole weights (release
 v1.0) under the Creative Commons Attribution 4.0 International licence
 (https://creativecommons.org/licenses/by/4.0/). Changed by itsloopyo: the network alone
 converted to ONNX, and its larger weights stored as int8. Its licence, with the full CC BY 4.0

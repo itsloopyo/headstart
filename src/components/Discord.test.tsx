@@ -45,6 +45,6 @@ describe("Discord", () => {
     ipcMock.openSupportPage.mockRejectedValue("no browser");
     act(() => root.render(<DiscordLink />));
     await act(async () => container.querySelector("button")!.click());
-    expect(container.querySelector("[role=alert]")?.textContent).toBe("Headstart could not open Discord in your browser.no browser");
+    expect(container.querySelector("[role=alert]")?.textContent).toBe("HeadStart could not open Discord in your browser.no browser");
   });
 });

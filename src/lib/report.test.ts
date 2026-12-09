@@ -57,7 +57,7 @@ describe("problemReport", () => {
         "Problem report: ABZU",
         "What happened: ",
         "",
-        "Headstart: 0.1.0",
+        "HeadStart: 0.1.0",
         "Executable: C:\\Games\\ABZU\\Abzu-Win64-Shipping.exe",
         "Engine: Unreal Engine 4/5",
         "Backend: Unreal backend: reflection",

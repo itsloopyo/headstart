@@ -583,7 +583,7 @@ pub(super) fn pe_is_x86(image: &[u8]) -> Result<bool, String> {
     match u16_at(pe + 4).ok_or("cut short")? {
         0x014C => Ok(true),
         0x8664 | 0xAA64 => Ok(false),
-        m => Err(format!("built for machine {m:#06x}, which Headstart does not load into")),
+        m => Err(format!("built for machine {m:#06x}, which HeadStart does not load into")),
     }
 }
 

@@ -40,7 +40,7 @@ export function TitleBar({ children }: { children?: React.ReactNode }) {
       <div data-tauri-drag-region className="flex items-center gap-2.5">
         <Mark />
         <span data-tauri-drag-region className="font-display text-[13px] font-semibold text-ink">
-          Headstart
+          HeadStart
         </span>
         {version && (
           <span data-tauri-drag-region className="text-[11px] tabular-nums text-muted">

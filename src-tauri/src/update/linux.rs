@@ -68,7 +68,7 @@ impl Installed {
     /// returns only when that did not happen: with why.
     pub fn install(&self, app: &AppHandle, dir: &Path, package: &Path, app_release: &AppRelease, hidden: bool, before: impl FnOnce()) -> Stopped {
         let version = &app_release.version;
-        let unfinished = format!("the install of Headstart {version} was started and did not finish");
+        let unfinished = format!("the install of HeadStart {version} was started and did not finish");
         // Marked first, as on Windows: one that goes wrong is not tried again by every start.
         let why = match update::verify(package, app_release).and_then(|()| update::mark_failed(dir, version, &unfinished)) {
             Err(e) => return Stopped::Failed(e.into()),
@@ -87,7 +87,7 @@ impl Installed {
             },
         };
         let why = why.unwrap_or_else(|e| e);
-        applog::line(&format!("update: Headstart {version} was not installed: {why}"));
+        applog::line(&format!("update: HeadStart {version} was not installed: {why}"));
         if let Err(e) = update::mark_failed(dir, version, &why.to_string()) {
             return Stopped::Failed(format!("{why}; and {e}").into());
         }
@@ -97,7 +97,7 @@ impl Installed {
 
 /// Runs `exe` in place of this process, and returns why it could not.
 fn become_new(app: &AppHandle, exe: &Path, folder: &Path, hidden: bool) -> String {
-    applog::line("update: installed, starting the new Headstart");
+    applog::line("update: installed, starting the new HeadStart");
     // Or the new one finds this one's name still taken, and quits as a second Headstart.
     tauri_plugin_single_instance::destroy(app);
     let mut command = Command::new(exe);

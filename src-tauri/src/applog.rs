@@ -47,7 +47,7 @@ fn open_at(path: &Path) -> Result<File, String> {
 fn opened() -> Result<(), String> {
     let known = Known::from_os().map_err(|e| e.to_string())?;
     let file = open_at(&path(&known))?;
-    LOG.set(Mutex::new(file)).map_err(|_| "Headstart's log was opened twice".to_string())
+    LOG.set(Mutex::new(file)).map_err(|_| "HeadStart's log was opened twice".to_string())
 }
 
 /// Opens Headstart's log. Called once, as Headstart starts; why it could not is kept for [`problem`].
@@ -63,8 +63,8 @@ fn stamped(text: &str) -> String {
 }
 
 fn write(text: &str) -> Result<(), String> {
-    let log = LOG.get().ok_or("Headstart's log is not open")?;
-    log.lock().write_all(stamped(text).as_bytes()).map_err(|e| format!("writing Headstart's log: {e}"))
+    let log = LOG.get().ok_or("HeadStart's log is not open")?;
+    log.lock().write_all(stamped(text).as_bytes()).map_err(|e| format!("writing HeadStart's log: {e}"))
 }
 
 /// Appends one line, with the local time in front. A debug build prints it too. Why a line could

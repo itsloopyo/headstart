@@ -1,19 +1,19 @@
-# Starting games from Headstart
+# Starting games from HeadStart
 
 Click a game on the Games page to start it with head tracking. This works whether Auto inject is on
 or off.
 
 ## What happens when you press Play
 
-Headstart starts the game through its store, waits for the game's window, and turns head tracking on.
+HeadStart starts the game through its store, waits for the game's window, and turns head tracking on.
 It waits past launchers that come up first, like Ubisoft Connect, the EA app or Rockstar's.
 
-This only counts for that one start. If you start the game outside Headstart later, Auto inject
+This only counts for that one start. If you start the game outside HeadStart later, Auto inject
 decides.
 
 - **Nothing after 60 seconds?** The store may be waiting for you, or updating the game. The Games page
   says so and offers Play again. If the game does come up, head tracking still turns on.
-- **Nothing after 10 minutes?** Headstart gives up, and says so on the Games page.
+- **Nothing after 10 minutes?** HeadStart gives up, and says so on the Games page.
 - **PunkBuster games** ask you first.
 - **Games that might ban you online** ask you first too, before the game starts: start with head
   tracking or without. Your answer stands for that run, so nothing asks again in front of the game.
@@ -26,13 +26,13 @@ Click one to see the stores that have it. **Install** opens that store's app, if
 **Store page** opens the game's page on Steam or GOG, or searches the Microsoft Store for it.
 
 "You own it here" comes from GOG Galaxy, if you use it. Galaxy knows about your GOG games, and your
-Steam and Epic ones if you've linked those accounts. Headstart doesn't look anywhere else, so a game
+Steam and Epic ones if you've linked those accounts. HeadStart doesn't look anywhere else, so a game
 you own might not be marked. Ubisoft Connect games never are, because Galaxy uses different ids for
 most of them.
 
 ## Box art
 
-Headstart uses the box art Steam has already saved on your PC. If any is missing, it asks once whether
+HeadStart uses the box art Steam has already saved on your PC. If any is missing, it asks once whether
 to download it, and downloads nothing if you say no. A game with no art shows its name.
 
 Downloaded art goes in `%LocalAppData%\com.cameraunlock.desktop\box-art`. It comes from:
@@ -54,7 +54,7 @@ Press the heart on a game to make it a favourite. Favourites come first, install
 saved as `favourite_games` in `settings.toml`, each as `"<backend>/<game name>"`.
 
 The settings button on a game's art, or a right-click, opens its settings even when it isn't running.
-A few games only have settings on their page under Running games. Those are the ones Headstart
+A few games only have settings on their page under Running games. Those are the ones HeadStart
 recognises by a Java program, a Source mod folder or an executable name pattern.
 
 ## For profile authors
@@ -81,9 +81,9 @@ gamesdb = 55958606455284348                # https://gamesdb.gog.com/games/<id>
 
 ### How each store is found and started
 
-Headstart uses the first store in this list that has the game installed.
+HeadStart uses the first store in this list that has the game installed.
 
-| Store | Where Headstart looks | How it starts the game |
+| Store | Where HeadStart looks | How it starts the game |
 |---|---|---|
 | Steam | Library folders and app manifests | `steam://rungameid/<id>` |
 | Epic | `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests` | The address Epic's own shortcuts use |
@@ -91,18 +91,18 @@ Headstart uses the first store in this list that has the game installed.
 | Microsoft | The current user's installed packages | `shell:AppsFolder\<family>!<app>` |
 | Ubisoft | `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>`, if its `InstallDir` exists | `uplay://launch/<id>/0` |
 
-If Headstart can't read a store's records, the Games page says which store, and you can't start its
+If HeadStart can't read a store's records, the Games page says which store, and you can't start its
 games from there. The same goes for a game you only have on GOG or Ubisoft Connect when that store's
 app isn't installed. A Ubisoft game bought on Steam starts through Steam.
 
 Install uses `steam://install/<id>`, `com.epicgames.launcher://apps/<AppName>?action=install`,
 `goggalaxy://openGameView/<id>` or `uplay://install/<id>`. GOG store pages come from
 `api.gog.com/products/<id>`. "You own it here" is read from
-`%ProgramData%\GOG.com\Galaxy\storage\galaxy-2.0.db`, and Headstart doesn't change its records.
+`%ProgramData%\GOG.com\Galaxy\storage\galaxy-2.0.db`, and HeadStart doesn't change its records.
 
 ### Running the executable directly
 
-Headstart only does this in two cases: a profile with `[game.no_anticheat]`
+HeadStart only does this in two cases: a profile with `[game.no_anticheat]`
 ([anti-cheat.md](anti-cheat.md)), or one that skips a launcher in a game with no Easy Anti-Cheat or
 BattlEye:
 

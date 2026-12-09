@@ -6,7 +6,7 @@ Nouns stay singular after a number.
 
 Never put a suffix on a placeholder: add a noun and inflect that ("{game} oyununda", "{store}
 mağazasından", "{port} numaralı port", "{key} kısayolu"). Suffixes on fixed names take an apostrophe
-as they are read: Headstart'ın, Headstart'ı, Headstart'a, Headstart'ta, Steam'den, webcam'i,
+as they are read: HeadStart'ın, HeadStart'ı, HeadStart'a, HeadStart'ta, Steam'den, webcam'i,
 tracker'ı, backend'i.
 
 | English | Turkish |

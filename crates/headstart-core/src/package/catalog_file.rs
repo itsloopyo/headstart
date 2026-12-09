@@ -61,7 +61,7 @@ pub fn take_catalog(dir: &Path, key: &str, signed: &[u8]) -> Result<Taken, Error
         Ok(Some((kept, kept_json))) => {
             if catalog.sequence < kept || (catalog.sequence == kept && json != kept_json.as_slice()) {
                 return Err(invalid(format!(
-                    "the catalog served is sequence {}, and Headstart already took {kept}: it is stale or replayed",
+                    "the catalog served is sequence {}, and HeadStart already took {kept}: it is stale or replayed",
                     catalog.sequence
                 )));
             }

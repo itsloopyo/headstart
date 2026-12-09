@@ -282,7 +282,7 @@ describe("HotkeyRecorder", () => {
     const { onSet, field } = start();
     key(field, { key: ";", keyCode: 0xba });
     expect(onSet).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("Headstart has no name for that key, so it can't be set here. Pick another key.");
+    expect(container.textContent).toContain("HeadStart has no name for that key, so it can't be set here. Pick another key.");
     expect(container.querySelector('[aria-label^="Press the new key"]')).not.toBeNull();
   });
 

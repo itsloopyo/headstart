@@ -37,8 +37,8 @@ describe("the PunkBuster warning", () => {
     await show(vi.fn());
     const dialog = container.querySelector('[role="alertdialog"]')!;
     expect(dialog.textContent).toContain("F.E.A.R. runs PunkBuster");
-    expect(dialog.textContent).toContain("PunkBuster may detect Headstart.");
-    expect(dialog.textContent).toContain("Headstart stays loaded in the game until the game closes, even with tracking off.");
+    expect(dialog.textContent).toContain("PunkBuster may detect HeadStart.");
+    expect(dialog.textContent).toContain("HeadStart stays loaded in the game until the game closes, even with tracking off.");
     expect(dialog.textContent).toContain("Do not join an online server until you close the game.");
     expect(dialog.textContent).not.toMatch(/—|–/);
     // No way to stop it asking: it asks every time.
@@ -69,7 +69,7 @@ describe("the PunkBuster warning", () => {
     const onClose = vi.fn();
     await show(onClose);
     await act(async () => button("Turn it on").click());
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Headstart could not turn it on.the game closed");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("HeadStart could not turn it on.the game closed");
     expect(onClose).not.toHaveBeenCalled();
     expect(button("Turn it on").disabled).toBe(false);
   });

@@ -17,7 +17,7 @@ anticheat = []
 # What becomes of the crosshair (reticle audit 2026-11-05).
 crosshair = "none: no crosshair anywhere in the game's code (Assembly-CSharp, Game.dll)"
 culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: [apply] pose_first puts Host.OnPreRender ahead of Nature Renderer's FrameRenderer.RenderCamera in Camera.onPreCull (Host.OrderPreCull), so its grass and tree cells and Unity's own cull use the posed transform"
-weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the arms are the character's own body, drawn in the world, with no first-person view model; the game has no weapon ([absent] ads)"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the arms are the character's own body, drawn in the world, with no first-person view model; the game has no weapon ([absent] ads)"
 
 [gates]
 scenes = ["menu", "title", "splash", "intro", "credit", "loading", "boot", "customization", "charactercreation"]

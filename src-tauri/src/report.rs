@@ -108,7 +108,7 @@ pub async fn report_files(app: AppHandle, pid: u32) -> Result<ReportFiles, Strin
         let probe = process::probe(pid).map_err(|e| e.to_string())?;
         let catalog = app.state::<crate::packages::Packages>().catalog();
         let (id, package) = backends(&app)?.identify_packaged(&probe, &process::Live(pid), catalog.as_deref()).map_err(|e| e.to_string())?;
-        let dll = id.dll.ok_or_else(|| format!("Headstart has no backend for {}", id.info.label))?;
+        let dll = id.dll.ok_or_else(|| format!("HeadStart has no backend for {}", id.info.label))?;
         // A package has no profile file: what it loads is in the backend's log.
         let profile = match id.info.profile {
             Some(Profiled::Named { path, .. }) if package.is_none() => Some(path),

@@ -155,13 +155,13 @@ describe("a package's settings", () => {
     await show();
     const port = row("Udp port");
     expect(port.querySelector("input")).toBeNull();
-    expect(port.textContent).toContain("Uses the value on Headstart's Settings page, now 5000.");
+    expect(port.textContent).toContain("Uses the value on HeadStart's Settings page, now 5000.");
     ipc.packageSetSettings.mockResolvedValue(settings({ rows: rows.map((r) => (r.key === "UdpPort" ? { ...r, held: { state: "set", text: "5000" } } : r)) }));
     // Setting it for this game starts from the value it has, so the game does not change.
     await act(async () => button(port, "Set for this game").click());
     expect(ipc.packageSetSettings).toHaveBeenLastCalledWith("zomboid", false, "f00d", [{ section: "Network", key: "UdpPort", value: "5000" }]);
     expect(row("Udp port").querySelector("input")!.value).toBe("5000");
-    expect(row("Udp port").textContent).not.toContain("Uses the value on Headstart's Settings page");
+    expect(row("Udp port").textContent).not.toContain("Uses the value on HeadStart's Settings page");
     // Set to what the Settings page gives, it can still be put back to following it.
     expect(button(row("Udp port"), "Reset to default")).toBeDefined();
   });
@@ -169,10 +169,10 @@ describe("a package's settings", () => {
   it("says why a change was refused and reads the file again", async () => {
     ipc.packageSettings.mockResolvedValue(settings());
     await show();
-    ipc.packageSetSettings.mockRejectedValue("CameraUnlock.ini changed since Headstart read it, so nothing was written");
+    ipc.packageSetSettings.mockRejectedValue("CameraUnlock.ini changed since HeadStart read it, so nothing was written");
     ipc.packageSettings.mockResolvedValue(settings({ identity: "cafe" }));
     await act(async () => row("Crosshair").querySelector<HTMLButtonElement>('[role="switch"]')!.click());
-    expect(row("Crosshair").querySelector('[role="alert"]')!.textContent).toContain("changed since Headstart read it");
+    expect(row("Crosshair").querySelector('[role="alert"]')!.textContent).toContain("changed since HeadStart read it");
     expect(ipc.packageSettings).toHaveBeenCalledTimes(2);
     ipc.packageSetSettings.mockResolvedValue(settings({ identity: "cafe" }));
     await act(async () => row("Crosshair").querySelector<HTMLButtonElement>('[role="switch"]')!.click());
@@ -260,13 +260,13 @@ describe("a package's settings", () => {
   it("says so when the version lists no settings, when the file cannot be edited, and when reading fails", async () => {
     ipc.packageSettings.mockResolvedValue(null);
     await show();
-    expect(container.textContent).toBe("This version of Zomboid Head Tracking lists no settings for Headstart to show. It keeps its own.");
+    expect(container.textContent).toBe("This version of Zomboid Head Tracking lists no settings for HeadStart to show. It keeps its own.");
 
     act(() => root.unmount());
     root = createRoot(container);
     ipc.packageSettings.mockResolvedValue(settings({ notEdited: "the file is UTF-16, and a settings file is UTF-8" }));
     await show();
-    expect(container.querySelector('[role="alert"]')!.textContent).toContain("Headstart does not change this file.the file is UTF-16");
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("HeadStart does not change this file.the file is UTF-16");
     expect(row("Quality").querySelector("select")!.disabled).toBe(true);
     expect(row("Crosshair").querySelector<HTMLButtonElement>('[role="switch"]')!.disabled).toBe(true);
     expect(row("Cycle style key").querySelector("button")).toBeNull();
@@ -276,6 +276,6 @@ describe("a package's settings", () => {
     root = createRoot(container);
     ipc.packageSettings.mockRejectedValue("cameraunlock-settings.json does not parse");
     await show();
-    expect(container.textContent).toBe("Headstart could not read this game's settings.cameraunlock-settings.json does not parse");
+    expect(container.textContent).toBe("HeadStart could not read this game's settings.cameraunlock-settings.json does not parse");
   });
 });

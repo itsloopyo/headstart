@@ -99,7 +99,7 @@ fn a_version_2_file_has_no_webcam_tracker_key() {
 #[test]
 fn a_version_below_1_is_refused() {
     let m = unreadable(load_text("version = 0\n").unwrap_err());
-    assert_eq!(m, format!("its version is 0; this Headstart reads versions 1 to {VERSION}"));
+    assert_eq!(m, format!("its version is 0; this HeadStart reads versions 1 to {VERSION}"));
 }
 
 #[test]
@@ -374,7 +374,7 @@ fn a_hand_written_keep_list_reads_sorted_and_refuses_a_key_twice() {
     assert_eq!(keep, ["rage/Red Dead Redemption 2", "unreal/Thief"]);
     let twice = load_text("version = 2\n[old_mods]\nkeep = [\"unreal/Thief\", \"unreal/Thief\"]");
     assert!(matches!(twice, Err(LoadError::Unreadable { message, .. }) if message.contains("keep = [") && message.contains("the list holds \"unreal/Thief\" twice")));
-    assert!(load_text("version = 2\n[old_mods]").is_err(), "a table without keep is not a file Headstart writes");
+    assert!(load_text("version = 2\n[old_mods]").is_err(), "a table without keep is not a file HeadStart writes");
     assert!(load_text("version = 2\n[old_mods]\nkeep = []").unwrap().old_mods.unwrap().keep.get().is_empty());
 }
 
@@ -518,7 +518,7 @@ fn an_unknown_key_is_named_with_its_line() {
 #[test]
 fn a_missing_version_names_the_file() {
     let e = load_text("auto_mode = true\n").unwrap_err();
-    assert_eq!(e.to_string(), "Headstart could not read settings.toml: it has no version line, so Headstart cannot tell which Headstart wrote it");
+    assert_eq!(e.to_string(), "HeadStart could not read settings.toml: it has no version line, so HeadStart cannot tell which HeadStart wrote it");
 }
 
 #[test]

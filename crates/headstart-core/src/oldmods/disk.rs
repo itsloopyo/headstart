@@ -23,7 +23,7 @@ pub(super) fn system_dir_for(exe: &Path) -> Result<PathBuf, Error> {
         let mut f = std::fs::File::open(exe).map_err(io(format!("opening {}", exe.display())))?;
         f.read(&mut head).map_err(io(format!("reading {}", exe.display())))?
     };
-    let bad = || Error::Invalid(format!("{} is not a Windows executable Headstart can read the machine of", exe.display()));
+    let bad = || Error::Invalid(format!("{} is not a Windows executable HeadStart can read the machine of", exe.display()));
     if n < 0x40 || &head[..2] != b"MZ" {
         return Err(bad());
     }
@@ -38,7 +38,7 @@ pub(super) fn system_dir_for(exe: &Path) -> Result<PathBuf, Error> {
     match machine {
         IMAGE_FILE_MACHINE_I386 => Ok(windows.join(wow)),
         IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 => Ok(windows.join(native)),
-        other => Err(Error::Invalid(format!("{} is for machine 0x{other:x}, which Headstart does not know", exe.display()))),
+        other => Err(Error::Invalid(format!("{} is for machine 0x{other:x}, which HeadStart does not know", exe.display()))),
     }
 }
 
@@ -53,7 +53,7 @@ fn windows_dir(_exe: &Path) -> Result<PathBuf, Error> {
 /// holds a file for each DLL Wine has built in. Only a Steam game's prefix is found.
 #[cfg(not(windows))]
 fn windows_dir(exe: &Path) -> Result<PathBuf, Error> {
-    let unknown = |why: String| Error::Invalid(format!("Headstart could not find the Wine prefix {} runs in: {why}", exe.display()));
+    let unknown = |why: String| Error::Invalid(format!("HeadStart could not find the Wine prefix {} runs in: {why}", exe.display()));
     let app = crate::stores::steam_app_id(exe).map_err(unknown)?.ok_or_else(|| unknown("it is not a Steam game".into()))?;
     let steamapps = exe
         .ancestors()
@@ -74,7 +74,7 @@ pub(super) fn no_link_between(root: &Path, p: &Path) -> Result<(), Error> {
     for c in rel.components() {
         at.push(c);
         if matches!(kind_of(&at)?, Kind::Link) {
-            return Err(Error::Invalid(format!("{} is a link to somewhere else, which Headstart does not go into", at.display())));
+            return Err(Error::Invalid(format!("{} is a link to somewhere else, which HeadStart does not go into", at.display())));
         }
     }
     Ok(())
@@ -145,7 +145,7 @@ pub(super) fn walk(dir: &Path) -> Result<Vec<PathBuf>, Error> {
     match kind_of(dir)? {
         Kind::Missing => return Ok(out),
         Kind::File => return Err(Error::Invalid(format!("{} is a file, not a folder", dir.display()))),
-        Kind::Link => return Err(Error::Invalid(format!("{} is a link to somewhere else, which Headstart does not go into", dir.display()))),
+        Kind::Link => return Err(Error::Invalid(format!("{} is a link to somewhere else, which HeadStart does not go into", dir.display()))),
         Kind::Dir => {}
     }
     let mut stack = vec![dir.to_path_buf()];
@@ -155,7 +155,7 @@ pub(super) fn walk(dir: &Path) -> Result<Vec<PathBuf>, Error> {
             match kind_of(&p)? {
                 Kind::Dir => stack.push(p),
                 Kind::File => out.push(p),
-                Kind::Link => return Err(Error::Invalid(format!("{} is a link to somewhere else, which Headstart does not go into", p.display()))),
+                Kind::Link => return Err(Error::Invalid(format!("{} is a link to somewhere else, which HeadStart does not go into", p.display()))),
                 Kind::Missing => {}
             }
         }

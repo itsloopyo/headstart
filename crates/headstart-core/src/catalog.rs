@@ -254,7 +254,7 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
     check_starts(source, game.no_anticheat.as_ref(), game.direct_start.as_ref(), refused, &exes)?;
     if game.online_warning.is_some() && refused.is_some() && game.no_anticheat.is_none() {
         return Err(format!(
-            "{source}: [game] online_warning is for a game Headstart loads into, and this one's anticheat keeps it out with no [game.no_anticheat]"
+            "{source}: [game] online_warning is for a game HeadStart loads into, and this one's anticheat keeps it out with no [game.no_anticheat]"
         ));
     }
     if !java_mains.is_empty() && (game.product.is_some() || !game.files.is_empty()) {
@@ -324,7 +324,7 @@ fn check_absent(source: &str, p: &ProfileFile) -> Result<(), String> {
     if let Some(why) = absent_reason(p, "ads") {
         if let Some(excuse) = headstart_excuse(why) {
             return Err(format!(
-                "{source}: [absent] ads blames Headstart (\"{excuse}\"): sights the backend cannot read yet are backend work, \
+                "{source}: [absent] ads blames HeadStart (\"{excuse}\"): sights the backend cannot read yet are backend work, \
                  not a reason; say what the game lacks, or read the sights with [ads]"
             ));
         }
@@ -650,7 +650,7 @@ online = "servers refuse it"
         assert_eq!(parse_profile("x.toml", plain).unwrap().online_warning, None);
         assert_eq!(warned(RON, RON_START).unwrap().online_warning, sega);
         let e = warned(RON, "").unwrap_err();
-        assert!(e.contains("x.toml: [game] online_warning is for a game Headstart loads into"), "{e}");
+        assert!(e.contains("x.toml: [game] online_warning is for a game HeadStart loads into"), "{e}");
         for blank in ["\"\"", "\" \""] {
             let e = parse_profile("x.toml", &format!("{plain}online_warning = {blank}\n")).unwrap_err();
             assert!(e.contains("x.toml: [game] online_warning must say why"), "{e}");
@@ -1215,7 +1215,7 @@ evidence = "the launcher stops with Initialization error"
         assert!(parse_profile("x.toml", &format!("{head}weapon = \"drifts\"\n")).unwrap_err().contains("[game] weapon must be"));
         assert!(parse_profile("x.toml", &format!("{head}weapon = \"none: not yet checked\"\n"))
             .unwrap_err()
-            .contains("[game] weapon blames Headstart"));
+            .contains("[game] weapon blames HeadStart"));
         for section in ["[weapon]\nparts = [\"pawn.Arms\"]\n", "[weapon_pass]\nenabled = true\n"] {
             assert!(parse_profile("x.toml", &format!("{head}{none}{section}")).unwrap_err().contains("keep one"), "{section}");
             assert_eq!(weapon_settled(&format!("{head}{section}")), Ok(Some(None)));
@@ -1327,13 +1327,13 @@ evidence = "the launcher stops with Initialization error"
         assert!(parse_profile("x.toml", &format!("{head}[absent]\nads = \"the game has no aim-down-sights or zoom\"\n")).is_ok());
         for excuse in [
             "the backend reads no aim state yet",
-            "Headstart cannot find the sights flag",
+            "HeadStart cannot find the sights flag",
             "not yet found",
             "the sights are left for now",
             "the x64 build is unimplemented",
         ] {
             let err = parse_profile("x.toml", &format!("{head}[absent]\nads = \"{excuse}\"\n")).unwrap_err();
-            assert!(err.contains("[absent] ads blames Headstart"), "{excuse}: {err}");
+            assert!(err.contains("[absent] ads blames HeadStart"), "{excuse}: {err}");
         }
         let err = parse_profile("x.toml", &format!("{head}[ads]\naiming = \"a.b\"\n[absent]\nads = \"no gun\"\n")).unwrap_err();
         assert!(err.contains("keep one"), "{err}");

@@ -259,7 +259,7 @@ describe("a game's settings", () => {
     render(<GameOptions game={{ pid: 3 }} options={o} onOptions={() => {}} />);
     await showAll();
     await click(radio("Aim mode for this game", "Stock sights"));
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Headstart has read it again");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("HeadStart has read it again");
   });
 
   it("lists every row from the start, Advanced open, with no button to show more, when asked for everything", () => {
@@ -306,12 +306,12 @@ describe("a game's settings", () => {
   it("names where the file will go before it exists, and counts every listed row without 'the rest'", () => {
     const rows = [row("CollisionEnabled", "Position", { state: "set", text: "false" }, defaults(true))];
     render(<GameOptions game={{ pid: 1 }} options={{ ...options(rows), identity: null }} onOptions={() => {}} />);
-    expect(container.textContent).toContain("Headstart writes this game's settings to game.ini when you change one.");
+    expect(container.textContent).toContain("HeadStart writes this game's settings to game.ini when you change one.");
     expect(container.textContent).toContain("1 setting set for this game.");
     expect(() => button("Show file")).toThrow();
   });
 
-  it("offers only Show file for a file Headstart does not edit", () => {
+  it("offers only Show file for a file HeadStart does not edit", () => {
     render(<GameOptions game={{ pid: 3 }} options={{ ...options(followingRows()), notEdited: "The file has no ConfigFormat stamp." }} onOptions={() => {}} />);
     expect(container.textContent).toContain("The file has no ConfigFormat stamp.");
     expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Show file"]);

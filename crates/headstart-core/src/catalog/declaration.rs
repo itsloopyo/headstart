@@ -76,7 +76,7 @@ pub fn headstart_excuse(reason: &str) -> Option<&'static str> {
 
 pub(super) fn excuse_error(excuse: &str) -> String {
     format!(
-        "blames Headstart (\"{excuse}\"): a crosshair the backend cannot move yet, or moves only on another architecture, \
+        "blames HeadStart (\"{excuse}\"): a crosshair the backend cannot move yet, or moves only on another architecture, \
          is backend work, not a reason; move it with [reticle] or backend code"
     )
 }
@@ -138,7 +138,7 @@ pub fn parse_culling(value: &str) -> Result<CullingDeclaration<'_>, String> {
     let blames = |text: &str| {
         headstart_excuse(text).map(|excuse| {
             format!(
-                "[game] culling blames Headstart (\"{excuse}\"): a cull the head pose does not reach is backend work, \
+                "[game] culling blames HeadStart (\"{excuse}\"): a cull the head pose does not reach is backend work, \
                  not a reason; say what the game does"
             )
         })
@@ -215,7 +215,7 @@ pub fn parse_weapon(value: &str) -> Result<WeaponDeclaration<'_>, String> {
     }
     if let Some(excuse) = headstart_excuse(text) {
         return Err(format!(
-            "[game] weapon blames Headstart (\"{excuse}\"): a gun the backend does not correct is backend work, not a reason; \
+            "[game] weapon blames HeadStart (\"{excuse}\"): a gun the backend does not correct is backend work, not a reason; \
              say what the game does, or correct the gun in the backend"
         ));
     }
@@ -324,13 +324,13 @@ mod tests {
         for excuse in [
             "unproven: not yet checked",
             "unproven: the backend cannot reach the occlusion pass",
-            "unproven: Headstart doesn't pose the cull camera",
+            "unproven: HeadStart doesn't pose the cull camera",
             "unproven: culling is left to the game for now",
             "backend: native/unreal/src/view_hook.cpp: posed before the cull; the occlusion pass is unimplemented",
             "proven: run x: head yaw 60 and pitch 45, the backend never widens the cull",
         ] {
             let err = parse_culling(excuse).unwrap_err();
-            assert!(err.contains("blames Headstart"), "{excuse}: {err}");
+            assert!(err.contains("blames HeadStart"), "{excuse}: {err}");
         }
         for fact in [
             "unproven: the engine culls in CRenderer::Cull before the view hook poses the camera",
@@ -362,9 +362,9 @@ mod tests {
             "none: the backend does not correct the gun yet",
             "world: not yet measured",
             "backend: native/unreal/src/foreground_hook.cpp: turned in x64 builds only",
-            "none: Headstart cannot find the view model",
+            "none: HeadStart cannot find the view model",
         ] {
-            assert!(parse_weapon(excuse).unwrap_err().contains("[game] weapon blames Headstart"), "{excuse}");
+            assert!(parse_weapon(excuse).unwrap_err().contains("[game] weapon blames HeadStart"), "{excuse}");
         }
     }
 
@@ -385,7 +385,7 @@ mod tests {
         for excuse in [
             "none: the backend moves GFx crosshairs only in x86 games",
             "none: the crosshair stays at centre for now",
-            "none: Headstart cannot move this game's Scaleform crosshair",
+            "none: HeadStart cannot move this game's Scaleform crosshair",
             "none: the backend doesn't reach the HUD movie",
             "none: the crosshair cannot be moved by the backend",
             "none: the backend never moves it",
@@ -396,7 +396,7 @@ mod tests {
             "backend: native/unreal/src/ue3_view_hook.cpp: moved in 32-bit builds; the x64 build is unimplemented",
         ] {
             let err = parse_crosshair(excuse).unwrap_err();
-            assert!(err.contains("blames Headstart"), "{excuse}: {err}");
+            assert!(err.contains("blames HeadStart"), "{excuse}: {err}");
         }
         for fact in [
             "none: a racing game; nothing is aimed",
@@ -414,7 +414,7 @@ mod tests {
         let head = "[game]\nname = \"G\"\nexe = \"g.exe\"\n";
         let err = parse_profile("x.toml", &format!("{head}[absent]\ncrosshair = \"the backend moves it on x86 only\"\n"))
             .unwrap_err();
-        assert!(err.contains("[absent] crosshair blames Headstart"), "{err}");
+        assert!(err.contains("[absent] crosshair blames HeadStart"), "{err}");
         assert!(parse_profile("x.toml", &format!("{head}[absent]\ncrosshair = \"a pinball table has no crosshair\"\n")).is_ok());
     }
 }

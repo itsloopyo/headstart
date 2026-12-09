@@ -1,6 +1,6 @@
 # 简体中文 (zh-CN)
 
-Tone: friendly, plain, short, as one mainland PC gamer to another. The player is 你, never 您. "Headstart could not X" is usually 无法X, without the name. Safety text is exact: 绝不会 = never, 可能会 = may, 只能 / 只有 = only, 不要 = do not.
+Tone: friendly, plain, short, as one mainland PC gamer to another. The player is 你, never 您. "HeadStart could not X" is usually 无法X, without the name. Safety text is exact: 绝不会 = never, 可能会 = may, 只能 / 只有 = only, 不要 = do not.
 
 Typography: full-width punctuation ，。：；（）, quotes “ ” around names of buttons and pages, one space between Chinese and Latin letters, digits or placeholders, none beside full-width punctuation or before %. No dashes.
 

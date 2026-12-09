@@ -1,0 +1,13 @@
+[Desktop Entry]
+# Name is written out: on Linux productName stays "Headstart", which names the package (headstart) and
+# its folder (/usr/lib/Headstart) that installed copies update in place.
+Categories={{categories}}
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Exec={{exec}}
+StartupWMClass={{exec}}
+Icon={{icon}}
+Name=HeadStart
+Terminal=false
+Type=Application

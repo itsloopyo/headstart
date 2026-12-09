@@ -82,10 +82,10 @@ fn steam_command() -> Option<PathBuf> {
 pub fn launch(l: &Launch) -> Result<(), Error> {
     let (program, args): (PathBuf, Vec<String>) = match l.store {
         Store::Steam => {
-            let steam = steam_command().ok_or_else(|| Error::Invalid("Steam is not installed, so Headstart cannot start a Steam game".into()))?;
+            let steam = steam_command().ok_or_else(|| Error::Invalid("Steam is not installed, so HeadStart cannot start a Steam game".into()))?;
             (steam, vec![l.file.clone()])
         }
-        other => return Err(Error::Invalid(format!("Headstart on Linux starts games through Steam only, and this one is installed from {}", other.label()))),
+        other => return Err(Error::Invalid(format!("HeadStart on Linux starts games through Steam only, and this one is installed from {}", other.label()))),
     };
     let mut command = Command::new(&program);
     command.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());

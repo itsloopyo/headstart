@@ -45,8 +45,8 @@ std::string OwnerOf(std::uintptr_t at) {
 }
 
 [[noreturn]] void RefuseHook(std::uintptr_t to, const char* what, const std::string& game) {
-    throw std::runtime_error("Another mod has already hooked " + game + "'s " + what + ", so Headstart's head tracking is off and has changed nothing. " +
-                             "The hook leads into " + OwnerOf(to) + ". Remove that mod to use Headstart here, or play with that mod alone.");
+    throw std::runtime_error("Another mod has already hooked " + game + "'s " + what + ", so HeadStart's head tracking is off and has changed nothing. " +
+                             "The hook leads into " + OwnerOf(to) + ". Remove that mod to use HeadStart here, or play with that mod alone.");
 }
 
 bool CarriesCameraUnlockMark(const std::wstring& path) {
@@ -96,12 +96,12 @@ void RefuseIfAModIsLoaded(HMODULE self, const std::string& game) {
         const std::wstring path = cameraunlock::os::ModuleFilePath(handle);
         if (!CarriesCameraUnlockMark(path)) continue;
         const bool ownName = Lower(name).find(L"headtracking") != std::wstring::npos;
-        throw std::runtime_error("Another head-tracking mod is running in " + game + ", so Headstart's head tracking is off and has changed nothing: " +
+        throw std::runtime_error("Another head-tracking mod is running in " + game + ", so HeadStart's head tracking is off and has changed nothing: " +
                                  uht::profile::Narrow(path) + " is one" +
                                  (ownName ? std::string(". Remove it")
                                           : std::string(", loaded under the name of one of the game's own files. Remove it (put the game's own "
                                                         "file back, or verify the game's files in its launcher)")) +
-                                 " to use Headstart here, or play with that mod alone.");
+                                 " to use HeadStart here, or play with that mod alone.");
     }
 }
 

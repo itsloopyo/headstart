@@ -1,6 +1,6 @@
 # Development
 
-Headstart is a [Tauri 2](https://tauri.app) app: Rust underneath, with a React window. It works out
+HeadStart is a [Tauri 2](https://tauri.app) app: Rust underneath, with a React window. It works out
 which engine a game uses, loads the backend for that engine into the game, and passes your head
 tracking to it.
 
@@ -27,10 +27,10 @@ pixi run dev                      # the window with hot reload
 pixi run build                    # the release build, target/release/headstart.exe, without the tests
 pixi run build debug              # a debug build, target/debug/headstart.exe, which lists pre-release games
 pixi run package                  # the tests, then the release installer, under target/release/bundle/nsis
-pixi run reset                    # for trying a first start: moves your Headstart settings into a dated folder (packages and logs stay)
+pixi run reset                    # for trying a first start: moves your HeadStart settings into a dated folder (packages and logs stay)
 ```
 
-**The first build takes an hour or more.** The webcam tracker needs ONNX Runtime 1.32.0, and Headstart
+**The first build takes an hour or more.** The webcam tracker needs ONNX Runtime 1.32.0, and HeadStart
 builds it from source so that players don't need the Visual C++ runtime. That needs git, CMake and
 Visual Studio 2022's C++ build tools. It happens once per PC: the finished DLL is kept in
 `%LOCALAPPDATA%/headshot`, and every checkout copies it from there into `vendor/onnxruntime/win32-x64`.
@@ -52,14 +52,14 @@ Never ship anything from the `-build-dev` tasks. They let the test rig send inpu
 
 ### The headshot-runtime submodule
 
-Headstart builds against the headshot-runtime commit this repo pins. `pixi run build` checks that commit
+HeadStart builds against the headshot-runtime commit this repo pins. `pixi run build` checks that commit
 out first. `dev`, `test` and `package` use whatever is there. Only a commit moves the pin.
 
 - **Moving to the latest release:** `pixi run bump-headshot-runtime`. It runs the tests and commits the
   new pin. It needs a clean tree, and refuses if the release doesn't include the commit you're on.
 - **Trying something unreleased:** check the commit out in the submodule and run
   `git add headshot-runtime`. It's fine to land that on main while you're working on it.
-- **Releasing Headstart:** `pixi run release` refuses unless the pin is a published headshot-runtime
+- **Releasing HeadStart:** `pixi run release` refuses unless the pin is a published headshot-runtime
   release. `pixi run headshot-runtime-released` checks.
 
 If the submodule has uncommitted changes, they get built, and the build tells you. If it's on a commit
@@ -76,7 +76,7 @@ earlier run.
 
 ### On Linux
 
-Headstart runs on Linux for games that use Proton or Wine. The app, the window and `headstart-cli` are
+HeadStart runs on Linux for games that use Proton or Wine. The app, the window and `headstart-cli` are
 Linux programs. The backends are still Windows DLLs, cross-compiled.
 
 You need Rust (from rustup) and the libraries Tauri uses. Pixi brings the rest. `pixi run linux-check`
@@ -106,14 +106,14 @@ SDK, which xwin doesn't download. To build it, put an `fxc` on your PATH or pass
 
 How it works there:
 
-- **Finding games.** Headstart looks for processes running under Wine's loader, and reads their modules
+- **Finding games.** HeadStart looks for processes running under Wine's loader, and reads their modules
   from `/proc/<pid>/maps` (`process/linux.rs` in `crates/headstart-core/src`). It finds windows through
   X11, or XWayland if you're on Wayland. Steam is the only store it can start games from
   (`stores/linux.rs`).
 - **Loading a backend.** It runs the Windows `headstart-cli.exe wine-load` inside the game's own Wine
   session, and that loads the DLL into the game (`inject_linux.rs`, `wine_load.rs`). If the game's
   wineserver has gone, it refuses, and doesn't start a new one.
-- **Linux Java games.** Project Zomboid's own Linux version works without Wine. Headstart attaches the
+- **Linux Java games.** Project Zomboid's own Linux version works without Wine. HeadStart attaches the
   package's agent through the JVM (`inject_java.rs`). The game still goes by its Windows exe name
   (`process/linux/native.rs`).
 - **Files.** Settings are in `~/.config/com.cameraunlock.desktop` and logs in
@@ -136,7 +136,7 @@ Steam.
 
 The installer puts `LICENSE`, `THIRD-PARTY-NOTICES.md` and `THIRD-PARTY-LICENSES.txt` beside
 `headstart.exe`, along with the Rust standard library's copyright file. `pixi run third-party-licenses`
-writes the last two, from the Rust crates and npm packages Headstart uses.
+writes the last two, from the Rust crates and npm packages HeadStart uses.
 
 ## Command line
 
@@ -148,7 +148,7 @@ pixi run cli -- scan <pid>           # one process's engine, with the evidence f
 pixi run cli -- inject <pid>         # load the backend into a running game (--dll, --port)
 pixi run cli -- play <game>          # start a game without its anti-cheat ([game.no_anticheat]) and load the backend
 pixi run cli -- status <pid>         # whether the backend is loaded and what its log says
-pixi run cli -- centre <pid>         # centre a windowed game's window on its monitor, as Headstart does
+pixi run cli -- centre <pid>         # centre a windowed game's window on its monitor, as HeadStart does
 pixi run cli -- oldmods <pid>        # whether one of the old per-game head tracking mods is installed
 pixi run cli -- survey               # every game Steam has installed, and what would claim it
 pixi run cli -- track                # print the tracker's pose as it arrives (--port)
@@ -176,8 +176,8 @@ running.
 
 ## Backends
 
-Each backend is a folder inside `backend`, where Headstart is installed. Add a folder to add a backend,
-or delete it to remove one. You don't have to rebuild Headstart.
+Each backend is a folder inside `backend`, where HeadStart is installed. Add a folder to add a backend,
+or delete it to remove one. You don't have to rebuild HeadStart.
 
 A backend folder has:
 
@@ -186,15 +186,15 @@ A backend folder has:
 - a `profiles` folder, with one TOML file per game
 - anything else the backend needs, like a managed host or Java jars
 
-If any backend is broken, Headstart loads none of them and lists every problem on the Games page.
+If any backend is broken, HeadStart loads none of them and lists every problem on the Games page.
 Broken means a manifest that's missing or doesn't parse, a missing DLL, or two backends claiming the
 same games.
 
 ```toml
 name = "example"            # must be the folder's name
-label = "Example backend"   # shown in Headstart
+label = "Example backend"   # shown in HeadStart
 about = "what it does"      # optional
-dll = "Example.dll"         # inside this folder; Headstart matches loaded modules by this file name
+dll = "Example.dll"         # inside this folder; HeadStart matches loaded modules by this file name
 dll_x86 = "x86/Example.dll" # optional, for 32-bit games
 needs_profile = true        # optional: the backend refuses a game no profile names
 
@@ -203,7 +203,7 @@ needs_profile = true        # optional: the backend refuses a game no profile na
 [[game]]
 label = "Example Game"          # shown as the game's engine; optional with a detector
 about = "notes for this game"   # optional, replaces the top-level about
-detector = "unreal-engine"      # one of Headstart's built-in engine detectors
+detector = "unreal-engine"      # one of HeadStart's built-in engine detectors
 exe = ["Example*.exe"]          # the executable's file name
 files = ["Data", "../Content/Paks"]  # paths from the exe's folder, '..' first for a parent
 modules = ["example_core.dll"]  # modules loaded in the game
@@ -218,7 +218,7 @@ needs a detector or at least one list. Without a detector, it needs a label too.
 The detectors are `unreal-engine`, `unreal-engine-3`, `unity-mono`, `unity-il2cpp`, `re-engine`,
 `red-engine`, `creation-engine` and `openvr`. They're in `crates/headstart-core/src/engine.rs`.
 
-If two backends claim a running game, Headstart doesn't load either one, and shows which manifests
+If two backends claim a running game, HeadStart doesn't load either one, and shows which manifests
 clash.
 
 In this repo, a backend's manifest is `native/<name>/manifest.toml` and its profiles are in
@@ -239,7 +239,7 @@ They're named after the game's exe, without `.exe`:
   second copy of the game
 
 A setting of `default` uses the value in the game's profile. If the profile has none, it uses
-`%AppData%\CameraUnlock\Defaults.ini`. Headstart's Settings page and the game's page edit these files
+`%AppData%\CameraUnlock\Defaults.ini`. HeadStart's Settings page and the game's page edit these files
 for you.
 
 If you copy a backend DLL somewhere else, put a `UniversalHeadTracking.data-dir` file beside it with a
@@ -275,7 +275,7 @@ change, make a worktree of headstart-prerelease and set `HEADSTART_PRERELEASE` t
 
 ### How a profile is matched
 
-Headstart looks in the backend's `profiles` folder for one of these:
+HeadStart looks in the backend's `profiles` folder for one of these:
 
 - a file named after the exe
 - a `[game] exe` or `also_exe` that matches, along with `[game] files` and `[game] product` if they're
@@ -351,7 +351,7 @@ player out of first person by itself.
 apply from the next frame.
 
 - **Unity:** on hides the game's black bars while the player's camera fills the screen, and off brings
-  them back. A `bars` path should point to a Behaviour the game leaves on, because Headstart turns it
+  them back. A `bars` path should point to a Behaviour the game leaves on, because HeadStart turns it
   back on.
 - **RenderWare:** on widens the view and the culling, keeps the 2D at 4:3 and draws black sides. Off
   leaves the picture as the game draws it.

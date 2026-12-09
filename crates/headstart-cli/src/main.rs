@@ -27,7 +27,7 @@ use serde_json::json;
 use args::{option, parse_args, pid, port, reject_unknown, Args, Failure};
 
 const HELP: &str = "\
-Headstart command line
+HeadStart command line
 
 Usage: headstart-cli [--json] <command> [options]
 
@@ -47,10 +47,10 @@ Commands:
                              --untested, which tries it on the engine's defaults. Refused
                              when the game's profile names eac or battleye in [game] anticheat,
                              or its files show Easy Anti-Cheat or BattlEye, unless the profile
-                             names how the game starts without it, Headstart (the app or
+                             names how the game starts without it, HeadStart (the app or
                              'headstart-cli play') started it that way and no anti-cheat runs.
-                             A game's settings and log are in Headstart's app data folders. A
-                             --dll copied out of Headstart's install keeps them beside the copy,
+                             A game's settings and log are in HeadStart's app data folders. A
+                             --dll copied out of HeadStart's install keeps them beside the copy,
                              or in --data-dir, through a UniversalHeadTracking.data-dir file
                              written beside it. --port writes the tracker port into the game's
                              settings first; a game the catalog has a package for is given it
@@ -63,22 +63,22 @@ Commands:
                              pre-release game needs --prerelease, a game whose profile says
                              it may ban players online needs --accept-online-warning, and
                              --dll, --data-dir and --port are as for inject. Refused before the game starts when the
-                             catalog Headstart kept lists it: a package is never loaded into a
+                             catalog HeadStart kept lists it: a package is never loaded into a
                              game whose profile names eac or battleye
   catalog update             Download the catalog from the catalog repo, check its signature
-                             and that it is no older than the one Headstart kept, and keep it
+                             and that it is no older than the one HeadStart kept, and keep it
   package install <id> [--channel stable|dev] [--mirror <folder>]
-                             Download a package the catalog lists into Headstart's store and
+                             Download a package the catalog lists into HeadStart's store and
                              make it the version loaded next. --mirror reads every file whose
                              name is in <folder> from there instead of the web, for trying a
                              package before its release; each is still held to its hash
   package rollback <id>      Go back to the version loaded before the current one
                              inject and package take --catalog <folder> [--key <hex>], a
-                             folder holding a catalog.signed to use instead of the one Headstart kept,
-                             and --store <folder>, a store to use instead of Headstart's
+                             folder holding a catalog.signed to use instead of the one HeadStart kept,
+                             and --store <folder>, a store to use instead of HeadStart's
   oldmods <pid>              Whether one of our old head-tracking mods is installed beside a running
-                             game: the check Headstart makes before it turns one on
-  centre <pid>               Centre a windowed game's window on its monitor as Headstart does once it
+                             game: the check HeadStart makes before it turns one on
+  centre <pid>               Centre a windowed game's window on its monitor as HeadStart does once it
                              turns a game on (never fullscreen, maximized or resized)
   status <pid> [--dll <path>] Whether the backend is loaded in a game and what its log says,
                              from the backend DLL the game loaded
@@ -115,7 +115,7 @@ fn absolute(path: &Path) -> Result<PathBuf, Error> {
 fn bundled_dll(pid: u32) -> Result<PathBuf, Failure> {
     let catalog = packages::catalog(&[])?;
     let (id, _) = backends()?.identify_packaged(&process::probe(pid)?, &process::Live(pid), catalog.as_ref())?;
-    Ok(id.dll.ok_or_else(|| Error::Invalid(format!("Headstart has no backend for {}", id.info.label)))?)
+    Ok(id.dll.ok_or_else(|| Error::Invalid(format!("HeadStart has no backend for {}", id.info.label)))?)
 }
 
 #[derive(Serialize)]
@@ -211,7 +211,7 @@ fn cmd_scan(json: bool, rest: &[String]) -> Result<(), Failure> {
     match &info.profile {
         Some(Profiled::Named { game, refused_anticheat: None, .. }) => println!("  profile    : {game}"),
         Some(Profiled::Named { game, refused_anticheat: Some(ac), .. }) => {
-            println!("  profile    : {game}; it says the game has {ac}, so Headstart never loads into it")
+            println!("  profile    : {game}; it says the game has {ac}, so HeadStart never loads into it")
         }
         Some(Profiled::Untested) => println!("  profile    : none names this game; it is untested and runs on the engine's defaults"),
         Some(Profiled::Pending { reason }) => println!("  profile    : not known yet: {reason}"),
@@ -343,7 +343,7 @@ fn dirs_config() -> Result<PathBuf, Failure> {
 fn cmd_centre(_json: bool, rest: &[String]) -> Result<(), Failure> {
     pid(rest, "centre")?;
     reject_unknown(rest, 1, &[])?;
-    Err(Error::Invalid("Headstart centres game windows on Windows only; on Linux the window manager places them".into()).into())
+    Err(Error::Invalid("HeadStart centres game windows on Windows only; on Linux the window manager places them".into()).into())
 }
 
 /// Headstart's window centring, once, on a running game: what it does to a game it turns on.
@@ -473,7 +473,7 @@ fn run(args: Args) -> Result<(), Failure> {
                 return Err(Failure::Usage("install-update takes the catalog's folder and a .deb".into()));
             };
             let version = headstart_core::update_linux::install_deb(Path::new(catalog), Path::new(deb), env!("CARGO_PKG_VERSION"))?;
-            println!("Headstart {version} is installed.");
+            println!("HeadStart {version} is installed.");
             Ok(())
         }
         "version" => {

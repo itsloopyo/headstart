@@ -1,4 +1,4 @@
-# Headstart
+# HeadStart
 
 <!-- languages -->
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
@@ -8,20 +8,20 @@
 
 给 PC 游戏加上头部追踪（也叫头瞄、头追）。用头看四周，用鼠标或手柄瞄准。
 
-你只需要一个摄像头。在 Headstart 里从 [122 款支持的游戏](../../README.md#supported-games)中选一款，启动，然后转头看看四周。Headstart 不会改动任何游戏文件。如果你已经有头部追踪器，只要兼容 [OpenTrack](https://github.com/opentrack/opentrack)，就能配合 Headstart 使用。
+你只需要一个摄像头。在 HeadStart 里从 [122 款支持的游戏](../../README.md#supported-games)中选一款，启动，然后转头看看四周。HeadStart 不会改动任何游戏文件。如果你已经有头部追踪器，只要兼容 [OpenTrack](https://github.com/opentrack/opentrack)，就能配合 HeadStart 使用。
 
 支持 Windows，也[支持 Linux](../../README.md#linux)（通过 Proton 运行的游戏）。
 
 ## 快速上手
 
-<p align="center"><img src="../../assets/games-page.jpg" width="800" alt="Headstart 的“游戏”页"></p>
+<p align="center"><img src="../../assets/games-page.jpg" width="800" alt="HeadStart 的“游戏”页"></p>
 
-1. [下载 Headstart](https://github.com/itsloopyo/headstart/releases/latest)，安装并打开。
+1. [下载 HeadStart](https://github.com/itsloopyo/headstart/releases/latest)，安装并打开。
 2. 在**追踪器**页选择**摄像头**，点“启动”。看到绿框框住你的头，就说明它能看到你了。用的是别的设备？让它把数据发到该页显示的地址和端口。
 3. 看着屏幕，头保持不动一两秒，摄像头就会以此为中心。之后随时可以按 Delete 重新回中。
 4. 在**游戏**页点击一款游戏即可启动。
 
-你也可以照常启动游戏。打开窗口左上角的**自动注入**，让 Headstart 留在托盘里，切换到支持的游戏时，它就会开启头部追踪。
+你也可以照常启动游戏。打开窗口左上角的**自动注入**，让 HeadStart 留在托盘里，切换到支持的游戏时，它就会开启头部追踪。
 
 没有摄像头？[Headcam](https://headcam.app) 是我做的免费应用，能把手机变成头部追踪器。
 
@@ -42,10 +42,10 @@
 
 **在线游玩之前，请务必阅读。**
 
-- **Easy Anti-Cheat 和 BattlEye：** Headstart 绝不会与它们同时运行。有些游戏可以不带反作弊启动，Headstart 会替你这样启动。
-- **在线游玩可能会被封号的游戏：** Headstart 会先警告你。这些游戏只能离线玩，或在私人服务器上玩。
+- **Easy Anti-Cheat 和 BattlEye：** HeadStart 绝不会与它们同时运行。有些游戏可以不带反作弊启动，HeadStart 会替你这样启动。
+- **在线游玩可能会被封号的游戏：** HeadStart 会先警告你。这些游戏只能离线玩，或在私人服务器上玩。
 - **PunkBuster：** 开启头部追踪之前，你会看到警告。注入了头部追踪时，不要加入在线服务器。
-- **PvP：** 当 Headstart 能判断出你正在 PvP 对局中时，会尝试关闭自己，但并不是每款游戏都能判断出来，而且它不会移除已注入的模组。
+- **PvP：** 当 HeadStart 能判断出你正在 PvP 对局中时，会尝试关闭自己，但并不是每款游戏都能判断出来，而且它不会移除已注入的模组。
 
 完整规则见 [docs/anti-cheat.md](../../docs/anti-cheat.md)（英文）。
 
@@ -54,13 +54,13 @@ This section has not yet been checked by a native speaker. The English:
 
 > **Please read this before you play online.**
 >
-> - **Easy Anti-Cheat and BattlEye:** Headstart never runs alongside them. Some games can be started
->   without their anti-cheat, and Headstart does that for you.
-> - **Games that might ban you online:** Headstart warns you first. Only play those offline or on
+> - **Easy Anti-Cheat and BattlEye:** HeadStart never runs alongside them. Some games can be started
+>   without their anti-cheat, and HeadStart does that for you.
+> - **Games that might ban you online:** HeadStart warns you first. Only play those offline or on
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
-> - **PvP:** Headstart tries to turn itself off when it can tell you're in a PvP match, but it
+> - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 
 支持的游戏列表和其他内容，见[英文 README](../../README.md)。

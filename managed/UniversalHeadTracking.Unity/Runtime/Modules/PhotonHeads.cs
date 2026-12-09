@@ -156,7 +156,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             _onEvent = Delegate.CreateDelegate(_received.EventHandlerType, this, typeof(PhotonHeads).GetMethod(nameof(OnEvent), Instance));
             _received.AddEventHandler(_client, _onEvent);
             _bound = true;
-            Log.Line("heads: listening for other Headstart players' head turns on Photon event " + _code);
+            Log.Line("heads: listening for other HeadStart players' head turns on Photon event " + _code);
             return true;
         }
 

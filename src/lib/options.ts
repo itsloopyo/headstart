@@ -185,7 +185,7 @@ export function defaultsValue(row: DefaultsRow): Value {
 
 export function defaultsRow(rows: DefaultsRow[], id: string): DefaultsRow {
   const row = rows.find((r) => r.id === id);
-  if (!row) throw new Error(`Headstart's backend sent no ${id} row`);
+  if (!row) throw new Error(`HeadStart's backend sent no ${id} row`);
   return row;
 }
 
@@ -242,7 +242,7 @@ export function resetLabel(own: boolean): string {
 
 export function gameRow(options: GameOptions, id: string): GameOptionRow {
   const row = options.rows.find((r) => r.id === id);
-  if (!row) throw new Error(`Headstart's backend sent no ${id} row`);
+  if (!row) throw new Error(`HeadStart's backend sent no ${id} row`);
   return row;
 }
 

@@ -52,19 +52,19 @@ const status = () => container.querySelector('[role="status"]')!.textContent;
 describe("the words for each place an update can stand", () => {
   it("names the version and offers the one thing to do", () => {
     const of = (phase: UpdatePhase, automatic = true) => updateWords(view(phase), automatic);
-    expect(of({ state: "up_to_date" })).toEqual({ text: "This is Headstart 0.1.0. Headstart's catalog names nothing newer.", why: null, action: null, label: "" });
+    expect(of({ state: "up_to_date" })).toEqual({ text: "This is HeadStart 0.1.0. HeadStart's catalog names nothing newer.", why: null, action: null, label: "" });
     expect(of({ state: "unchecked" }).text).toContain("has not looked for a newer version yet");
     expect(of({ state: "available", version: "0.2.0" })).toMatchObject({ action: "download", label: "Download" });
-    expect(of({ state: "downloading", version: "0.2.0", done: 50, total: 200 }).text).toBe("Downloading Headstart 0.2.0: 25%.");
-    expect(of({ state: "downloading", version: "0.2.0", done: 0, total: 0 }).text).toBe("Downloading Headstart 0.2.0: 0%.");
+    expect(of({ state: "downloading", version: "0.2.0", done: 50, total: 200 }).text).toBe("Downloading HeadStart 0.2.0: 25%.");
+    expect(of({ state: "downloading", version: "0.2.0", done: 0, total: 0 }).text).toBe("Downloading HeadStart 0.2.0: 0%.");
     expect(of({ state: "ready", version: "0.2.0" })).toMatchObject({ action: "install", label: "Restart to update" });
-    expect(of({ state: "ready", version: "0.2.0" }).text).toContain("the next time Headstart starts");
+    expect(of({ state: "ready", version: "0.2.0" }).text).toContain("the next time HeadStart starts");
     expect(of({ state: "ready", version: "0.2.0" }, false).text).toContain("when you choose Restart to update");
     expect(updateWords({ ...view({ state: "ready", version: "0.2.0" }), asks_password: true }, true).text).toContain("starts, and asks for your password.");
     expect(of({ state: "ready", version: "0.2.0" }).text).not.toContain("password");
     expect(of({ state: "waiting", version: "0.2.0", game: "Subnautica" }).text).toContain("while Subnautica is running");
     expect(of({ state: "download_failed", version: "0.2.0", why: "no network" })).toMatchObject({ action: "download", label: "Try again" });
-    expect(of({ state: "install_failed", version: "0.2.0", why: "exit code 2" })).toMatchObject({ text: "Headstart 0.2.0 could not be installed.", why: "exit code 2" });
+    expect(of({ state: "install_failed", version: "0.2.0", why: "exit code 2" })).toMatchObject({ text: "HeadStart 0.2.0 could not be installed.", why: "exit code 2" });
     expect(of({ state: "unreadable", why: "x" }).text).toContain("github.com/itsloopyo/headstart/releases");
     expect(of({ state: "unreadable", why: "the schema is 3" }).why).toBe("the schema is 3");
     expect(of({ state: "installing", version: "0.2.0" }).action).toBeNull();
@@ -93,7 +93,7 @@ describe("the update row", () => {
     await show({ state: "available", version: "0.2.0" }, false);
     ipcMock.downloadUpdate.mockResolvedValue(view({ state: "download_failed", version: "0.2.0", why: "no network" }));
     await act(async () => button()!.click());
-    expect(status()).toBe("Headstart 0.2.0 could not be downloaded.no network");
+    expect(status()).toBe("HeadStart 0.2.0 could not be downloaded.no network");
     expect(button()!.textContent).toBe("Try again");
     ipcMock.downloadUpdate.mockResolvedValue(view({ state: "ready", version: "0.2.0" }));
     await act(async () => button()!.click());
@@ -119,7 +119,7 @@ describe("the update row", () => {
       await show({ state: "unchecked" });
       ipcMock.updateState.mockResolvedValue(view({ state: "downloading", version: "0.2.0", done: 1, total: 4 }));
       await act(async () => vi.advanceTimersByTime(2000));
-      expect(status()).toBe("Downloading Headstart 0.2.0: 25%.");
+      expect(status()).toBe("Downloading HeadStart 0.2.0: 25%.");
       const calls = ipcMock.updateState.mock.calls.length;
       act(() => root.unmount());
       await act(async () => vi.advanceTimersByTime(10000));
@@ -139,9 +139,9 @@ describe("the update row", () => {
       await act(async () => vi.advanceTimersByTime(2000));
       ipcMock.downloadUpdate.mockResolvedValue(view({ state: "downloading", version: "0.2.0", done: 1, total: 4 }));
       await act(async () => button()!.click());
-      expect(status()).toBe("Downloading Headstart 0.2.0: 25%.");
+      expect(status()).toBe("Downloading HeadStart 0.2.0: 25%.");
       await act(async () => late(view({ state: "available", version: "0.2.0" })));
-      expect(status()).toBe("Downloading Headstart 0.2.0: 25%.");
+      expect(status()).toBe("Downloading HeadStart 0.2.0: 25%.");
     } finally {
       vi.useRealTimers();
     }
@@ -188,8 +188,8 @@ describe("the update row", () => {
   it("shows a problem the app reports beside the phase", async () => {
     ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { update_automatically: true } });
     await act(() => loadSettings());
-    ipcMock.updateState.mockResolvedValue(view({ state: "up_to_date" }, "the last install of Headstart did not finish"));
+    ipcMock.updateState.mockResolvedValue(view({ state: "up_to_date" }, "the last install of HeadStart did not finish"));
     await act(async () => root.render(<UpdateRow />));
-    expect(container.textContent).toContain("the last install of Headstart did not finish");
+    expect(container.textContent).toContain("the last install of HeadStart did not finish");
   });
 });

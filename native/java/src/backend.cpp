@@ -36,7 +36,7 @@ void RunBackend(const std::filesystem::path& dir) {
     const std::optional<order::Order> pending = agent::TakeOrder(dir);
     JavaVM* vm = FindVm();
     JNIEnv* env = nullptr;
-    JavaVMAttachArgs args{JNI_VERSION_21, const_cast<char*>("Headstart backend"), nullptr};
+    JavaVMAttachArgs args{JNI_VERSION_21, const_cast<char*>("HeadStart backend"), nullptr};
     if (vm->AttachCurrentThreadAsDaemon(reinterpret_cast<void**>(&env), &args) != JNI_OK)
         throw std::runtime_error("could not attach to the Java VM");
     try {

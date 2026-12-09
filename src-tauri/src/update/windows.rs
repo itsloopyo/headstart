@@ -81,7 +81,7 @@ impl Installed {
         // Marked before the installer runs: one that ends this Headstart and then fails, or
         // installs some other version, must not be run again by every start after it. The start
         // of the version it names clears the mark.
-        let unfinished = format!("the installer of Headstart {version} was started and did not install it");
+        let unfinished = format!("the installer of HeadStart {version} was started and did not install it");
         if let Err(e) = update::mark_failed(dir, version, &unfinished) {
             return Stopped::Failed(e.into());
         }
@@ -108,7 +108,7 @@ impl Installed {
             }
         };
         drop(held);
-        applog::line(&format!("update: the installer of Headstart {version} was started"));
+        applog::line(&format!("update: the installer of HeadStart {version} was started"));
         let why = match child.wait() {
             // The codes installer-hooks.nsh exits with when it stops before closing Headstart.
             Ok(status) if status.code() == Some(3) => msg!("update.error.backend_in_use", version = version),

@@ -35,7 +35,7 @@ steam = 2531310
 # rig runs.
 anticheat = []
 culling = "backend: native/naughtydog/src/view.cpp: the head pose is written into the frame's own copy of the render camera as PrepareRenderFrameJob makes it, and the engine's matrix update rebuilds that copy's view and projection, which the render culls and draws from"
-weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
 crosshair = "backend: native/naughtydog/src/reticle.cpp: the HUD's reticle widgets take the reticle's place on their canvas from one function, which the backend patches; for those widgets the place becomes where the clean aim meets the world, cast again each frame with the camera's own aim probe, as seen in the drawn view, and the shot, aimed through the unmoved place, is left alone, except that while first person draws the view from the eyes the ray the game aims along starts at the eye (native/naughtydog/src/reticle.cpp ShotRay)"
 
 [collision]

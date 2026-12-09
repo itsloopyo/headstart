@@ -58,14 +58,14 @@ const open = async (alert: AlertShown | null) => {
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text)!;
 const text = () => container.textContent ?? "";
 
-describe("Headstart's window in front of a game", () => {
+describe("HeadStart's window in front of a game", () => {
   it("tells a PunkBuster game's player why tracking is off, that Play starts it with tracking, and turns it on only after the warning", async () => {
     await open(shown({ said: { kind: "manual", pid: 4321, anticheat: "PunkBuster" } }));
-    expect(text()).toContain("Headstart left F.E.A.R. alone");
+    expect(text()).toContain("HeadStart left F.E.A.R. alone");
     expect(text()).toContain("F.E.A.R. runs PunkBuster, so Auto inject does not turn head tracking on in it.");
-    expect(text()).toContain("PunkBuster may detect Headstart.");
+    expect(text()).toContain("PunkBuster may detect HeadStart.");
     expect(text()).toContain("Do not join an online server until you close the game.");
-    expect(text()).toContain("start F.E.A.R. with Play in Headstart");
+    expect(text()).toContain("start F.E.A.R. with Play in HeadStart");
     expect(text()).toContain("the game starts with head tracking on");
     expect(text()).not.toMatch(/—|–/);
     expect(document.activeElement).toBe(button("Leave it off"));
@@ -82,7 +82,7 @@ describe("Headstart's window in front of a game", () => {
     ipcMock.enableGame.mockRejectedValue("the game closed");
     await open(shown({ said: { kind: "manual", pid: 4321, anticheat: "PunkBuster" } }));
     await act(async () => button("Turn it on").click());
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Headstart could not turn it on.the game closed");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("HeadStart could not turn it on.the game closed");
     expect(ipcMock.alertAnswer).not.toHaveBeenCalled();
     expect(button("Turn it on").disabled).toBe(false);
   });
@@ -107,7 +107,7 @@ describe("Headstart's window in front of a game", () => {
     await open(shown({ game: "Thief", said: { kind: "only_play" } }));
     expect(text()).toContain("Head tracking is off in Thief");
     expect(text()).toContain("This run of Thief was started some other way.");
-    expect(text()).toContain("close Thief and start it with Play in Headstart. It starts with head tracking on.");
+    expect(text()).toContain("close Thief and start it with Play in HeadStart. It starts with head tracking on.");
     expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["OK"]);
   });
 
@@ -120,7 +120,7 @@ describe("Headstart's window in front of a game", () => {
     await open(shown({ game: "Sonic", quiet: false, minimised: true, said: { kind: "online", paragraphs } }));
     expect(text()).toContain("Before you play Sonic online");
     expect(text()).toContain("Sonic may ban players who use outside tools online.");
-    expect(text()).toContain("Headstart put Sonic in the background so you can read this. It comes back when you answer.");
+    expect(text()).toContain("HeadStart put Sonic in the background so you can read this. It comes back when you answer.");
     expect(container.querySelector("input")).toBeNull();
     expect(document.activeElement).toBe(button("Cancel"));
     await act(async () => button("OK").click());
@@ -128,10 +128,10 @@ describe("Headstart's window in front of a game", () => {
   });
 
   it("keeps the alert and says why when the answer was not taken", async () => {
-    ipcMock.alertAnswer.mockRejectedValue("settings.toml was changed outside Headstart");
+    ipcMock.alertAnswer.mockRejectedValue("settings.toml was changed outside HeadStart");
     await open(shown({ said: { kind: "only_play" } }));
     await act(async () => button("OK").click());
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Headstart could not take your answer.settings.toml was changed outside Headstart");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("HeadStart could not take your answer.settings.toml was changed outside HeadStart");
     expect(button("OK").disabled).toBe(false);
   });
 

@@ -1,4 +1,4 @@
-# Headstart
+# HeadStart
 
 <!-- languages -->
 [English](README.md) | [简体中文](docs/readme/README.zh-CN.md) | [Русский](docs/readme/README.ru.md) | [Українська](docs/readme/README.uk.md) | [Español](docs/readme/README.es.md) | [Português (Brasil)](docs/readme/README.pt-BR.md) | [Deutsch](docs/readme/README.de.md) | [Français](docs/readme/README.fr.md) | [日本語](docs/readme/README.ja.md) | [Polski](docs/readme/README.pl.md) | [한국어](docs/readme/README.ko.md) | [Türkçe](docs/readme/README.tr.md) | [繁體中文](docs/readme/README.zh-TW.md) | [ไทย](docs/readme/README.th.md) | [Italiano](docs/readme/README.it.md) | [Čeština](docs/readme/README.cs.md)
@@ -8,17 +8,17 @@
 
 Head tracking for PC games. Look around with your head, aim with your mouse or controller.
 
-All you need is a webcam. Pick one of the [122 supported games](#supported-games) in Headstart, start
-it, and look around. Headstart doesn't change any game files. If you already have a head tracker,
-Headstart works with any [OpenTrack](https://github.com/opentrack/opentrack) compatible tracker.
+All you need is a webcam. Pick one of the [122 supported games](#supported-games) in HeadStart, start
+it, and look around. HeadStart doesn't change any game files. If you already have a head tracker,
+HeadStart works with any [OpenTrack](https://github.com/opentrack/opentrack) compatible tracker.
 
 It runs on Windows, and [on Linux](#linux) for games you play through Proton.
 
 ## Getting started
 
-<p align="center"><img src="assets/games-page.jpg" width="800" alt="Headstart's Games page"></p>
+<p align="center"><img src="assets/games-page.jpg" width="800" alt="HeadStart's Games page"></p>
 
-1. [Download Headstart](https://github.com/itsloopyo/headstart/releases/latest), install it and open it.
+1. [Download HeadStart](https://github.com/itsloopyo/headstart/releases/latest), install it and open it.
 2. On the **Tracker** page, pick **Webcam** and press Start. A green box around your head means it
    can see you. Using something else? Point it at the address and port shown on that page.
 3. Look at the screen and keep your head still for a second or two. That sets the webcam's centre.
@@ -26,7 +26,7 @@ It runs on Windows, and [on Linux](#linux) for games you play through Proton.
 4. On the **Games** page, click a game to start it.
 
 You can also start games the way you normally do. Turn on **Auto inject** at the top left of the
-window, leave Headstart in the tray, and it turns head tracking on when you switch to a supported
+window, leave HeadStart in the tray, and it turns head tracking on when you switch to a supported
 game.
 
 No webcam? [Headcam](https://headcam.app) is my free app that turns your phone into a head tracker.
@@ -41,7 +41,7 @@ No webcam? [Headcam](https://headcam.app) is my free app that turns your phone i
 - **Split screen head tracking**, with a tracker for each player.
 - **Fixes for older games**, like frame rate unlocks. You can turn each one off.
 
-Not every game has all of these. Each game's page in Headstart shows what it has.
+Not every game has all of these. Each game's page in HeadStart shows what it has.
 
 ## Keys
 
@@ -61,13 +61,13 @@ tracker, recenter in its own app.
 
 **Please read this before you play online.**
 
-- **Easy Anti-Cheat and BattlEye:** Headstart never runs alongside them. Some games can be started
-  without their anti-cheat, and Headstart does that for you.
-- **Games that might ban you online:** Headstart warns you first. Only play those offline or on
+- **Easy Anti-Cheat and BattlEye:** HeadStart never runs alongside them. Some games can be started
+  without their anti-cheat, and HeadStart does that for you.
+- **Games that might ban you online:** HeadStart warns you first. Only play those offline or on
   private servers.
 - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
   head tracking injected.
-- **PvP:** Headstart tries to turn itself off when it can tell you're in a PvP match, but it
+- **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
   can't tell in every game, and it does not remove the injected mod.
 
 The full rules are in [docs/anti-cheat.md](docs/anti-cheat.md).
@@ -225,7 +225,7 @@ Compatibility. Project Zomboid is the exception: it works as it is.
 Something not working? On the game's page, press **Copy the details for a problem report** and paste
 it into [Discord](https://discord.gg/8H97rteh3b).
 
-If you still have one of my older head tracking mods in a game, Headstart offers to take it out for
+If you still have one of my older head tracking mods in a game, HeadStart offers to take it out for
 you. It keeps a copy of the files.
 
 More detail: [settings and files](docs/settings.md), and [trackers](docs/trackers.md).
@@ -248,7 +248,7 @@ repository. [docs/development.md](docs/development.md) explains how it all works
 
 ## Licence
 
-Headstart is free, and I'll never charge for it. The source is here so you can see what it does and
+HeadStart is free, and I'll never charge for it. The source is here so you can see what it does and
 help improve it should you choose to do so, but it isn't open source. You can change it and build it
 for yourself, and send me pull requests. You need my written permission to share a build, or to use
 the code or game profiles in something else. The exact terms are in [LICENSE](LICENSE), and for pull
@@ -259,5 +259,5 @@ Head tracking by Headshot: https://github.com/itsloopyo/headshot-runtime. Its mo
 Zurich, under CC BY 4.0. Everything else I've used is in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-Headstart has no game code or assets in it, and isn't affiliated with or endorsed by any game's
+HeadStart has no game code or assets in it, and isn't affiliated with or endorsed by any game's
 developer or publisher, or by any engine maker or store.

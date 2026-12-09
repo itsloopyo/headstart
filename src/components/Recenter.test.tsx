@@ -220,7 +220,7 @@ describe("the recenter key in the rail", () => {
     ipcMock.defaultsState.mockResolvedValue({ kind: "unopenable", path: "Defaults.ini", reason: "it is locked" });
     await render(<Rail />);
     expect(container.querySelector('[aria-label="Add a key to Recenter"]')).toBeNull();
-    expect(text()).toContain("Headstart can't record a key while it can't open Defaults.ini.it is locked");
+    expect(text()).toContain("HeadStart can't record a key while it can't open Defaults.ini.it is locked");
   });
 
   it("is no longer on the Settings page", async () => {

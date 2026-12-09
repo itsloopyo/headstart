@@ -17,7 +17,7 @@ steam = 892970
 # game server.
 anticheat = []
 culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera (RenderPipelineManager.beginCameraRendering on a scriptable pipeline); game onPreCull callbacks added before injection read the clean view"
-weapon = "none: a third-person game, to which Headstart adds its first person ([first_person]): the weapon and arms are the character's own body, drawn in the world, with no first-person view model"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the weapon and arms are the character's own body, drawn in the world, with no first-person view model"
 
 [[gate]]
 kind = "while_false"

@@ -151,7 +151,7 @@ pub fn survey_app(backends: &Backends, app: &SteamApp) -> Surveyed {
                 supported: id.info.supported,
                 profile,
                 anticheat: engine::anticheat(&probe).map(str::to_string).or_else(|| {
-                    probe.anticheat_read_error.as_ref().map(|e| format!("anti-cheat Headstart could not rule out ({e})"))
+                    probe.anticheat_read_error.as_ref().map(|e| format!("anti-cheat HeadStart could not rule out ({e})"))
                 }),
             },
             None => Verdict::Unclaimed { exe: Some(exe.clone()), engine: id.info.label },

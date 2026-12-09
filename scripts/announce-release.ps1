@@ -23,7 +23,7 @@ if (-not $env:GH_TOKEN) { throw 'GH_TOKEN is not set, so the release notes could
 # Only a published release is found by its tag; a draft or a tag with no release yet is a 404.
 $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$([Uri]::EscapeDataString($Tag))" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
 $url = $release.html_url
-$description = "A new release of **Headstart** is out.`n`n**[Download Headstart $Tag]($url)**"
+$description = "A new release of **HeadStart** is out.`n`n**[Download HeadStart $Tag]($url)**"
 $notes = if ($release.body) { ($release.body -replace "`r`n", "`n").Trim() } else { '' }
 if ($notes) {
     # Discord refuses an embed whose description is over 4096 characters. The link goes first
@@ -39,9 +39,9 @@ if ($notes) {
     $description += "`n`n$notes"
 }
 $payload = @{
-    username = 'Headstart Releases'
+    username = 'HeadStart Releases'
     embeds   = @(@{
-        title       = "Headstart $Tag"
+        title       = "HeadStart $Tag"
         url         = $url
         description = $description
         color       = 5814783

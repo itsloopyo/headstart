@@ -235,7 +235,7 @@ void RefuseAntiCheat(const AntiCheat& anticheat, const std::string& source) {
     const std::string why = RefusedAntiCheat(anticheat);
     if (anticheat::StartedWithout() && (why.empty() || !anticheat.start))
         throw std::runtime_error("profile " + source +
-                                 ": Headstart's Play started this game without its anti-cheat, and this profile names no such start, "
+                                 ": HeadStart's Play started this game without its anti-cheat, and this profile names no such start, "
                                  "so the backend does not run in it");
     if (why.empty()) return;
     if (!anticheat.start) throw std::runtime_error("profile " + source + ": " + why);

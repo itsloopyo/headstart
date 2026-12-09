@@ -189,8 +189,8 @@ type ReceiptLoader = (bool, Vec<(PathBuf, String)>);
 /// receipts folder. `None` unless one of the mod's own plugins or proxies is there: settings,
 /// logs and loaders a removed mod left behind are not reported.
 pub fn find(exe: &Path, lopari_receipts: &Path) -> Result<Option<Found>, Error> {
-    let roaming = dirs::config_dir().ok_or_else(|| Error::Invalid("Windows gave Headstart no roaming app data folder".into()))?;
-    let local = dirs::data_local_dir().ok_or_else(|| Error::Invalid("Windows gave Headstart no local app data folder".into()))?;
+    let roaming = dirs::config_dir().ok_or_else(|| Error::Invalid("Windows gave HeadStart no roaming app data folder".into()))?;
+    let local = dirs::data_local_dir().ok_or_else(|| Error::Invalid("Windows gave HeadStart no local app data folder".into()))?;
     // cmd's `if defined` takes an empty variable as unset.
     let beamng = super::beamng::user_folder(&local, std::env::var_os("BEAMNG_USER_FOLDER").filter(|v| !v.is_empty()).map(PathBuf::from));
     find_in(table(), exe, lopari_receipts, &Places { roaming, beamng })
@@ -792,7 +792,7 @@ impl<'a> Planner<'a> {
         let bytes = std::fs::read(path).map_err(io(format!("reading {}", path.display())))?;
         let parsed = std::str::from_utf8(&bytes).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok());
         let Some(serde_json::Value::Object(mut map)) = parsed else {
-            self.leave(path, format!("not a JSON object Headstart can read, so the mod's \"{k}\" section in it, if there is one, stays"));
+            self.leave(path, format!("not a JSON object HeadStart can read, so the mod's \"{k}\" section in it, if there is one, stays"));
             return Ok(());
         };
         if map.remove(k).is_none() {

@@ -171,7 +171,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let icon = app.default_window_icon().cloned().expect("the bundle sets a window icon");
     let tray = TrayIconBuilder::with_id(ID)
         .icon(icon)
-        .tooltip("Headstart")
+        .tooltip("HeadStart")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| menu_clicked(app, event.id().as_ref()))
@@ -188,7 +188,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         let _ = &tray;
         notice::install(app);
     }
-    app.manage(Tooltip(Mutex::new("Headstart".into())));
+    app.manage(Tooltip(Mutex::new("HeadStart".into())));
     app.manage(tray_menu);
     app.manage(AttachMenu { menu: attach, shown: Mutex::new(None) });
     Ok(())
@@ -231,7 +231,7 @@ fn menu_clicked(app: &AppHandle, id: &str) {
 /// Sets the menu's lines to show `controls`. The lines that come and go are taken out or put
 /// back in at their place; the rest are changed where they are.
 fn apply(tray: &TrayMenu, controls: &Controls) -> tauri::Result<()> {
-    let lang = locale::language(controls.lang).expect("the language Headstart is shown in is one it has");
+    let lang = locale::language(controls.lang).expect("the language HeadStart is shown in is one it has");
     let text = |m: Msg| menu_text(&m.said(lang));
     tray.status.set_text(menu_text(&controls.status))?;
     tray.open.set_text(text(msg!("tray.open")))?;
@@ -403,15 +403,15 @@ pub fn close(window: &tauri::Window) {
 
 fn tell_still_running(app: &AppHandle) {
     if let Err(e) = notice::show(&language::say(&msg!("notice.tray.title")), &language::say(&still_running_text()), false) {
-        crate::applog::line(&format!("could not say that Headstart is still in the tray: {e}"));
+        crate::applog::line(&format!("could not say that HeadStart is still in the tray: {e}"));
         notice::SHOWN.store(false, Ordering::Relaxed);
         return;
     }
-    crate::applog::line("the window closed to the tray, and a notification said Headstart is still running");
+    crate::applog::line("the window closed to the tray, and a notification said HeadStart is still running");
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = app.state::<App>().change_settings(&Edit::Set { setting: Setting::ToldAboutTray(true) }) {
-            crate::applog::line(&format!("could not record that Headstart said it is still in the tray, so it says so again next time: {}", e.message));
+            crate::applog::line(&format!("could not record that HeadStart said it is still in the tray, so it says so again next time: {}", e.message));
         }
     });
 }
@@ -470,7 +470,7 @@ mod notice {
         WINDOW.store(window, Ordering::Relaxed);
         // SAFETY: `window` is tray-icon's live window for the icon, and this is its thread.
         let ok = unsafe { SetWindowSubclass(window as HWND, Some(watch), 1, 0) };
-        assert!(ok != 0, "Windows refused to let Headstart watch the tray icon's window");
+        assert!(ok != 0, "Windows refused to let HeadStart watch the tray icon's window");
     }
 
     unsafe extern "system" fn watch(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
@@ -529,7 +529,7 @@ mod notice {
                 return Err("the taskbar did not answer".into());
             }
         }
-        Err("Windows found no tray icon for Headstart's notification".into())
+        Err("Windows found no tray icon for HeadStart's notification".into())
     }
 
     #[cfg(test)]
@@ -565,7 +565,7 @@ mod notice {
     /// Shows the notification and returns; a thread waits for the player's click on it.
     pub fn show(title: &str, text: &str, opens_games: bool) -> Result<(), String> {
         let child = Command::new("notify-send")
-            .args(["--app-name=Headstart", "--icon=headstart", "--wait", &format!("--action=open={}", crate::language::say(&headstart_core::msg!("tray.open"))), "--", title, text])
+            .args(["--app-name=HeadStart", "--icon=headstart", "--wait", &format!("--action=open={}", crate::language::say(&headstart_core::msg!("tray.open"))), "--", title, text])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -702,7 +702,7 @@ mod tests {
         );
         assert_eq!(
             attach_lines(&Lines::Games(Vec::new()), english),
-            vec![("attach-none".to_string(), "No running game Headstart can turn on".to_string(), false, false)]
+            vec![("attach-none".to_string(), "No running game HeadStart can turn on".to_string(), false, false)]
         );
         assert_eq!(attach_lines(&Lines::Empty("why".into()), english), vec![("attach-none".to_string(), "why".to_string(), false, false)]);
         let ampersand = vec![Item { pid: 9, label: "Black & White".into(), on: false }];
@@ -743,10 +743,10 @@ mod tests {
     fn the_tooltip_asks_for_the_webcam_s_centre_on_a_second_line_until_it_has_one() {
         let view = Glance { port: 4242, stopped: false, idle: false, error: None, live: false, port_failed: false };
         let english = locale::english();
-        assert_eq!(tooltip(state_text(&view, true), None, english), "Headstart: Waiting for webcam");
+        assert_eq!(tooltip(state_text(&view, true), None, english), "HeadStart: Waiting for webcam");
         assert_eq!(
             tooltip(state_text(&view, true), Some(msg!("webcam.centre_prompt")), english),
-            "Headstart: Waiting for webcam\nLook at the screen with your head level and hold still"
+            "HeadStart: Waiting for webcam\nLook at the screen with your head level and hold still"
         );
     }
 

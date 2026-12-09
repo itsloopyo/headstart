@@ -18,7 +18,7 @@ use super::defaults::{
 use super::keys::{KEYS, MODIFIERS};
 use super::store::{self, WriteError};
 
-const CHANGED_MESSAGE: &str = "Defaults.ini changed since Headstart read it, so nothing was written.";
+const CHANGED_MESSAGE: &str = "Defaults.ini changed since HeadStart read it, so nothing was written.";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]

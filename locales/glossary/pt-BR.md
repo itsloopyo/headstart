@@ -50,4 +50,4 @@ Tom: simpático, direto e curto, como um jogador explicando para outro. Tratamen
 | Retry (Windows message box) | Repetir |
 
 Nomes de jogos, lojas e programas entram sem artigo: "em {game}", "via {store}".
-O Headstart é masculino: "o Headstart".
+O HeadStart é masculino: "o HeadStart".

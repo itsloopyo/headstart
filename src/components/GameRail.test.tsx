@@ -110,7 +110,7 @@ describe("GameRail", () => {
   });
 
   it("marks a game no profile names as having none yet, or as untested in a development build", async () => {
-    const why = "No profile names this game yet, so Headstart does not turn it on";
+    const why = "No profile names this game yet, so HeadStart does not turn it on";
     const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "untested" as const } };
     await render(game({ info, parked: why, auto_note: why }));
     expect(subtitle()).toBe("LithTech, no profile yet");

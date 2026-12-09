@@ -95,7 +95,7 @@ function ValueControl({
   if (value.kind === "hotkeys") {
     return <HotkeyRecorder label={label} bindings={value.value} keys={keys} onSet={onSet} />;
   }
-  if (value.kind === "players") throw new Error(`${label} is written by Headstart from its Tracker page, not edited here`);
+  if (value.kind === "players") throw new Error(`${label} is written by HeadStart from its Tracker page, not edited here`);
   if (codec.kind !== "int" && codec.kind !== "float") throw new Error(`${label} holds a number but is not a number row`);
   return <NumberInput label={label} codec={codec} value={value.value} revision={revision} onSet={onSet} />;
 }

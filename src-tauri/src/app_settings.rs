@@ -21,7 +21,7 @@ pub enum SettingsSlot {
     Unreadable(LoadError),
 }
 
-const SETTINGS_UNREAD: &str = "Headstart could not read its settings, so it does nothing until settings.toml is fixed or moved aside";
+const SETTINGS_UNREAD: &str = "HeadStart could not read its settings, so it does nothing until settings.toml is fixed or moved aside";
 
 /// A settings change that was not made, for the page.
 #[derive(Debug, Serialize)]
@@ -202,7 +202,7 @@ pub async fn settings_start_with_defaults(app: AppHandle) -> Result<SettingsStat
         {
             let mut held = state.settings.lock();
             if let SettingsSlot::Ready(_) = &*held {
-                return Err("Headstart read its settings, so there is nothing to move aside".to_string());
+                return Err("HeadStart read its settings, so there is nothing to move aside".to_string());
             }
             *held = match settings::load() {
                 Ok(store) => SettingsSlot::Ready(store),

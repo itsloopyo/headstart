@@ -1,15 +1,15 @@
-Headstart
+HeadStart
 Copyright (c) 2026 itsloopyo. All rights reserved.
 
-This licence covers Headstart: its source code and its game profiles (the .toml
+This licence covers HeadStart: its source code and its game profiles (the .toml
 files in each native/<backend>/profiles folder), in this repository and in every
 build made from it.
 
 What you may do
 
-1. Download, install and run official builds of Headstart free of charge.
+1. Download, install and run official builds of HeadStart free of charge.
    Official builds are the installers itsloopyo publishes on the Releases page
-   of https://github.com/itsloopyo/headstart, and the updates Headstart
+   of https://github.com/itsloopyo/headstart, and the updates HeadStart
    downloads through its own updater.
 
 2. Read and change the source code, and build and run it on computers you
@@ -22,9 +22,9 @@ What you may do
 
 What you may not do without itsloopyo's written permission
 
-- Distribute Headstart, a build of it, or a changed version of it, in whole or
+- Distribute HeadStart, a build of it, or a changed version of it, in whole or
   in part.
-- Use any part of Headstart's source code or game profiles in other software.
+- Use any part of HeadStart's source code or game profiles in other software.
 
 GitHub's terms of service let GitHub users view and fork this repository on
 GitHub. That right goes no further: a fork may be built only as point 2 allows,
@@ -35,7 +35,7 @@ If you break these terms, the permissions above end for you.
 
 What this licence does not cover
 
-- The Headshot models Headstart ships (in webcam/models/headshot in the
+- The Headshot models HeadStart ships (in webcam/models/headshot in the
   installer, from headshot-runtime/models/headshot in the repository) are under
   the Headshot Model Licence, in webcam/models/headshot/LICENSE.txt and
   headshot-runtime/models/headshot/LICENSE.
@@ -49,7 +49,7 @@ What this licence does not cover
 - The cameraunlock-core and headshot-runtime submodules, and the third-party
   code listed in THIRD-PARTY-NOTICES.md and THIRD-PARTY-LICENSES.txt, are under
   their own licences, given there. Nothing in this licence limits your rights
-  under them. Where a file of Headstart's is ported from or follows one of those
+  under them. Where a file of HeadStart's is ported from or follows one of those
   projects, that project's part stays under its own licence.
 
 No warranty

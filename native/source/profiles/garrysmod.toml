@@ -16,7 +16,7 @@ steam = 4000
 # so does the 64-bit bin/win64/engine.dll (read 2026-11-07, same build). VAC
 # leaves no files beside the game, so the pvp gate below holds.
 anticheat = ["vac"]
-online_warning = "Its servers are VAC secured (engine.dll's 'VAC secure mode is activated.', cited above). The pvp gate holds the view, but Headstart stays loaded in the game on every server."
+online_warning = "Its servers are VAC secured (engine.dll's 'VAC secure mode is activated.', cited above). The pvp gate holds the view, but HeadStart stays loaded in the game on every server."
 # What becomes of the crosshair (reticle audit 2026-11-05).
 crosshair = "backend: native/source/src/reticle.cpp: CHudCrosshair is detoured in client.dll in every Source game, so the crosshair is drawn where the clean aim hits"
 culling = "backend: native/source/src/view_hook.cpp: Detour3 and Detour4 write the pose into the CViewSetup handed to CViewRender::RenderView before calling it, and RenderView builds the frustum, PVS and areaportal visibility from that view"

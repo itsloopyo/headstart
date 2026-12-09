@@ -43,7 +43,7 @@ bool OpenLog() {
         if (!DeleteFileW(own.c_str())) {
             const DWORD error = GetLastError();
             if (error != ERROR_FILE_NOT_FOUND)
-                log::Line("log: %ls, left by an earlier process with this id, could not be deleted (error %lu), and Headstart will read it for this one",
+                log::Line("log: %ls, left by an earlier process with this id, could not be deleted (error %lu), and HeadStart will read it for this one",
                           own.c_str(), error);
         }
         return true;

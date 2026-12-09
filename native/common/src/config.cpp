@@ -161,7 +161,7 @@ std::vector<std::string> ValueLines(const Config& c) {
     if (c.smoothed_players == 0)
         lines.push_back("smoothing: none of this game's trackers are smoothed");
     else
-        lines.push_back(Format("smoothing: Accela %.2f on players %s, set by Headstart", c.accela, c.accela_players.c_str()));
+        lines.push_back(Format("smoothing: Accela %.2f on players %s, set by HeadStart", c.accela, c.accela_players.c_str()));
     lines.push_back(c.game_fov > 0 ? Format("config: GameFov %.1f vertical degrees", c.game_fov)
                                    : std::string("config: GameFov at the game's own"));
     if (g_cutscenesRow)
@@ -184,7 +184,7 @@ void LogSmoothingNotApplied(const Config& c) {
     const Config built_in;
     if (c.local_smoothing != built_in.local_smoothing || c.remote_smoothing != built_in.remote_smoothing)
         log::Line("smoothing: LocalSmoothing and RemoteSmoothing are not applied, from Defaults.ini or this game's file; "
-                  "smoothing is set in Headstart, on its Tracker page");
+                  "smoothing is set in HeadStart, on its Tracker page");
 }
 
 void Save(const char* rows, const std::function<void(Config&)>& change) {
@@ -271,7 +271,7 @@ void LogReread(const cfg::ConfigReloadResult<Config>& result) {
 // An edited UdpPort, FrameRateUnlock or MirrorsEnabled is not taken while the game runs: says so, once per change.
 void LogWaitsForNextStart(const Config& c) {
     if (c.udp_port != g_portInFile && c.udp_port != g_loaded.udp_port)
-        log::Line("config: UdpPort is now %d, and the tracker stays on port %d until the game next starts: Headstart gives "
+        log::Line("config: UdpPort is now %d, and the tracker stays on port %d until the game next starts: HeadStart gives "
                   "every copy of a game its own port through this one file, so a running copy keeps the one it started with",
                   c.udp_port, g_loaded.udp_port);
     if (c.frame_rate_unlock != g_lastRead.frame_rate_unlock)

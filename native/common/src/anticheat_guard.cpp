@@ -232,7 +232,7 @@ std::vector<std::pair<std::string, Service>> Services() {
     return out;
 }
 
-constexpr const char* kPlay = "Start it with Headstart's Play, which starts it without its anti-cheat";
+constexpr const char* kPlay = "Start it with HeadStart's Play, which starts it without its anti-cheat";
 
 std::atomic<bool> g_armed{false};
 
@@ -324,7 +324,7 @@ std::string Problem(const Facts& facts, const std::string& skips) {
     if (const std::string ac = LauncherAntiCheat(facts.parent); !ac.empty())
         return "the game was started by " + facts.parent + ", which starts " + ac + ". " + kPlay;
     if (!Same(facts.parent, "headstart.exe") && !Same(facts.parent, "headstart-cli.exe"))
-        return "the game was started by " + facts.parent + ", not by Headstart's Play. " + kPlay;
+        return "the game was started by " + facts.parent + ", not by HeadStart's Play. " + kPlay;
     return {};
 }
 
@@ -346,7 +346,7 @@ std::string Arm(const std::string& exe, const std::string& skips) {
     if (_stricmp(running.c_str(), exe.c_str()) != 0)
         return "the profile's start without anti-cheat is for " + exe + ", and this game is " + running;
     if (_stricmp(StartedWithoutSkips().c_str(), skips.c_str()) != 0)
-        return std::string("the game was not started by Headstart's Play (it has no ") + kStartedWithoutEnv + "=" + skips + "). " + kPlay;
+        return std::string("the game was not started by HeadStart's Play (it has no ") + kStartedWithoutEnv + "=" + skips + "). " + kPlay;
     std::string why;
     try {
         why = Problem(Read(true), skips);
@@ -355,7 +355,7 @@ std::string Arm(const std::string& exe, const std::string& skips) {
     }
     if (!why.empty()) return why;
     if (!g_armed.exchange(true)) std::thread(Watch).detach();
-    log::Line("anti-cheat: none running, and Headstart started the game without its launcher (%s); checking again every 2 s",
+    log::Line("anti-cheat: none running, and HeadStart started the game without its launcher (%s); checking again every 2 s",
               skips.c_str());
     return {};
 }

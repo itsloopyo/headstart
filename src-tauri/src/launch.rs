@@ -125,7 +125,7 @@ pub fn store_installs(app: &AppHandle) -> Result<StoreInstalls, String> {
                             // A dev build's row shares its game's store ids, so the game's own row says it.
                             Err(_) if g.dev_build => {}
                             Err(e) => problems.push(match anticheat {
-                                Some(ac) => format!("{}: Headstart will not start it without {ac}: {e}", g.name),
+                                Some(ac) => format!("{}: HeadStart will not start it without {ac}: {e}", g.name),
                                 None => format!("{}: Play cannot start it around its launcher: {e}", g.name),
                             }),
                         },

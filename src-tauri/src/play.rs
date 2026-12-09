@@ -284,7 +284,7 @@ impl Plays {
             }
             let mut message = msg!("play.gave_up", game = &w.name, minutes = (GIVE_UP.as_secs() / 60).to_string());
             if let Some(p) = w.last_problem {
-                message = message.because(format!("a process Headstart looked at could not be read: {p}"));
+                message = message.because(format!("a process HeadStart looked at could not be read: {p}"));
             }
             self.failed.insert(key.clone(), Failed { key, name: w.name, message });
         }
@@ -536,11 +536,11 @@ mod tests {
             if self.on_by_hand {
                 let name = self.windows.borrow().iter().find(|(p, _, _)| *p == pid).unwrap().1.clone();
                 self.open(pid, &name, game_claim(true));
-                return Err("Headstart is already on in this game".into());
+                return Err("HeadStart is already on in this game".into());
             }
             match &self.load_fails {
                 Some(e) => Err(e.clone().into()),
-                None if self.downloads => Ok(TurnedOn::Waiting("Headstart is downloading it".into())),
+                None if self.downloads => Ok(TurnedOn::Waiting("HeadStart is downloading it".into())),
                 None => Ok(TurnedOn::On),
             }
         }
@@ -665,7 +665,7 @@ mod tests {
         assert_eq!((key.as_str(), name.as_str()), ("dunia/Far Cry 3", "Far Cry 3"));
         assert_eq!(
             message.to_string(),
-            "Headstart did not find Far Cry 3 running within 10 minutes of Play, so it did not turn head tracking on in it. Once it runs, turn it on from its page under Running games (a process Headstart looked at could not be read: FarCry3.exe: access is denied)"
+            "HeadStart did not find Far Cry 3 running within 10 minutes of Play, so it did not turn head tracking on in it. Once it runs, turn it on from its page under Running games (a process HeadStart looked at could not be read: FarCry3.exe: access is denied)"
         );
         plays.lock().dismiss("dunia/Far Cry 3");
         assert!(plays.lock().view().failed.is_empty());
@@ -683,7 +683,7 @@ mod tests {
         let world = Fake { windows_fail: true, ..world };
         assert_eq!(step(&plays, &world, t + Duration::from_secs(3)).len(), 1, "a fault that comes back after a look that worked is logged again");
         step(&plays, &world, t + GIVE_UP);
-        assert!(plays.lock().view().failed[0].message.to_string().ends_with("(a process Headstart looked at could not be read: listing the open windows: out of memory)"));
+        assert!(plays.lock().view().failed[0].message.to_string().ends_with("(a process HeadStart looked at could not be read: listing the open windows: out of memory)"));
     }
 
     #[test]
@@ -695,7 +695,7 @@ mod tests {
         step(&plays, &world, t);
         step(&plays, &world, t + Duration::from_secs(1));
         assert_eq!(world.loads.borrow().len(), 1);
-        assert_eq!(plays.lock().view().failed[0].message.to_string(), "Headstart could not turn head tracking on in Far Cry 3 (the game closed)");
+        assert_eq!(plays.lock().view().failed[0].message.to_string(), "HeadStart could not turn head tracking on in Far Cry 3 (the game closed)");
         assert_eq!(*world.notes.borrow(), vec![(11, "Play could not turn it on (the game closed)".to_string())]);
         // Play again starts afresh.
         plays.lock().watch("dunia/Far Cry 3".into(), watch_for(&game(None), true, (false, false), false, t).unwrap());
@@ -708,7 +708,7 @@ mod tests {
         let plays = played(None, false, t);
         let world = Fake { downloads: true, ..Fake::default() };
         world.open(11, "FarCry3.exe", game_claim(false));
-        assert_eq!(step(&plays, &world, t), vec!["Play's start of Far Cry 3 (process 11) is not on yet: Headstart is downloading it".to_string()]);
+        assert_eq!(step(&plays, &world, t), vec!["Play's start of Far Cry 3 (process 11) is not on yet: HeadStart is downloading it".to_string()]);
         step(&plays, &world, t + Duration::from_secs(1));
         assert_eq!(world.loads.borrow().len(), 1);
         assert!(plays.lock().view().failed.is_empty());
@@ -735,7 +735,7 @@ mod tests {
         let online = CatalogGame { online_warning: Some(OnlineWarning { why: "e".into(), advice: None }), ..game(None) };
         assert_eq!(
             watch_for(&online, true, (false, false), false, t).unwrap_err().to_string(),
-            "Headstart starts Far Cry 3 with head tracking only once you accept the warning about playing it online"
+            "HeadStart starts Far Cry 3 with head tracking only once you accept the warning about playing it online"
         );
         let profile = Path::new(PROFILE);
 
@@ -796,7 +796,7 @@ mod tests {
         assert!(starting(&plays).is_empty(), "the page offers Play again");
         assert_eq!(
             lines(&plays),
-            vec!["Far Cry 3 did not start within 60 seconds of Play. If its start was cancelled, press Play to try again. If it is still on its way (an update, or a launch option to pick), Headstart turns head tracking on once it runs, up to 10 minutes after Play".to_string()]
+            vec!["Far Cry 3 did not start within 60 seconds of Play. If its start was cancelled, press Play to try again. If it is still on its way (an update, or a launch option to pick), HeadStart turns head tracking on once it runs, up to 10 minutes after Play".to_string()]
         );
         assert!(step(&plays, &world, t + START_WAIT + Duration::from_secs(1)).is_empty(), "said once");
         plays.lock().watch(KEY.into(), watch_for(&game(None), true, (false, false), false, t + START_WAIT).unwrap());
@@ -839,7 +839,7 @@ mod tests {
             step(&plays, &world, t + START_WAIT),
             vec!["Play's start of Far Cry 3 was not found by a backend within 60 s, so the Games page says it did not start".to_string()]
         );
-        assert!(lines(&plays)[0].starts_with("Headstart has not seen Far Cry 3 come up within 60 seconds of Play. If its start was cancelled"));
+        assert!(lines(&plays)[0].starts_with("HeadStart has not seen Far Cry 3 come up within 60 seconds of Play. If its start was cancelled"));
     }
 
     #[test]

@@ -391,10 +391,10 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         // before it is let out.
         private Camera CopyShared(int index)
         {
-            var holder = new GameObject("Headstart takelings view holder");
+            var holder = new GameObject("HeadStart takelings view holder");
             holder.SetActive(false);
             var copy = (GameObject)_instantiateUnder.Invoke(null, new object[] { _shared.gameObject, holder.transform });
-            copy.name = "Headstart takelings view " + (index + 1);
+            copy.name = "HeadStart takelings view " + (index + 1);
             copy.tag = Untagged;
             foreach (Component c in copy.GetComponents<Component>())
             {

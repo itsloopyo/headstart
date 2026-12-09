@@ -95,7 +95,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             _mesh.triangles = triangles.ToArray();
             _mesh.RecalculateBounds();
 
-            _object = new GameObject("Headstart goose sky");
+            _object = new GameObject("HeadStart goose sky");
             UnityEngine.Object.DontDestroyOnLoad(_object);
             _object.AddComponent<MeshFilter>().sharedMesh = _mesh;
             _renderer = _object.AddComponent<MeshRenderer>();

@@ -420,7 +420,7 @@ namespace UniversalHeadTracking.Unity
         {
             if (c.UdpPort != _portInFile && c.UdpPort != _loaded.UdpPort)
                 Log.Line("config: UdpPort is now " + c.UdpPort + ", and the tracker stays on port " + _loaded.UdpPort +
-                         " until the game next starts: Headstart gives every copy of a game its own port through this one file, " +
+                         " until the game next starts: HeadStart gives every copy of a game its own port through this one file, " +
                          "so a running copy keeps the one it started with");
             _portInFile = c.UdpPort;
             // The port in effect is the one read at load, whatever the file says now.
@@ -503,10 +503,10 @@ namespace UniversalHeadTracking.Unity
             var builtIn = new Settings();
             bool changed = before == null || c.LocalSmoothing != before.LocalSmoothing || c.RemoteSmoothing != before.RemoteSmoothing;
             if (changed && (c.LocalSmoothing != builtIn.LocalSmoothing || c.RemoteSmoothing != builtIn.RemoteSmoothing))
-                lines.Add("smoothing: LocalSmoothing and RemoteSmoothing are not applied, from Defaults.ini or this game's file; smoothing is set in Headstart, on its Tracker page");
+                lines.Add("smoothing: LocalSmoothing and RemoteSmoothing are not applied, from Defaults.ini or this game's file; smoothing is set in HeadStart, on its Tracker page");
             lines.Add(c.SmoothedPlayers == 0
                 ? "smoothing: none of this game's trackers are smoothed"
-                : "smoothing: Accela " + M(c.Accela) + " on players " + c.AccelaPlayers + ", set by Headstart");
+                : "smoothing: Accela " + M(c.Accela) + " on players " + c.AccelaPlayers + ", set by HeadStart");
             return lines;
         }
 
@@ -521,7 +521,7 @@ namespace UniversalHeadTracking.Unity
                 if (c.Smooths(i)) players.Add((i + 1).ToString(CultureInfo.InvariantCulture));
             if (players.Count == 0) return null;
             return "smoothing: " + (players.Count == 1 ? "player " : "players ") + string.Join(", ", players.ToArray()) +
-                   (players.Count == 1 ? " has" : " have") + " no tracker in this game; Headstart's list is for every game";
+                   (players.Count == 1 ? " has" : " have") + " no tracker in this game; HeadStart's list is for every game";
         }
 
         /// <summary>

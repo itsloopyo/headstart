@@ -108,7 +108,7 @@ void RunBackend(HMODULE self) {
     else if (Try("display-modes", [&] { display_modes::Start(image); })) {
         feature::On("display-modes");
         if (GameWindow())
-            log::Line("display: the game's window was up before Headstart came in, so a mode list it built before then does not offer "
+            log::Line("display: the game's window was up before HeadStart came in, so a mode list it built before then does not offer "
                       "the monitor shapes");
     }
 

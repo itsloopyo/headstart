@@ -130,7 +130,7 @@ describe("Start and Stop for the webcam in the rail", () => {
     expect(button()!.disabled).toBe(true);
     await act(async () => starting.reject("the camera is in use"));
     expect(button()!.disabled).toBe(false);
-    expect(container.querySelector('[role="alert"]')!.textContent).toContain("Headstart could not start the webcam.");
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("HeadStart could not start the webcam.");
     expect(container.textContent).toContain("the camera is in use");
     expect(onWebcam).not.toHaveBeenCalled();
     await act(async () => setWebcamBusy(true));
@@ -232,7 +232,7 @@ describe("the webcam in the rail", () => {
   it("says when the cameras could not be listed, and keeps the ones it had", async () => {
     ipc.webcamCameras.mockRejectedValue("Media Foundation said no");
     await show("brio");
-    expect(container.textContent).toBe("Headstart could not list the cameras.Media Foundation said no");
+    expect(container.textContent).toBe("HeadStart could not list the cameras.Media Foundation said no");
     ipc.webcamCameras.mockResolvedValue([brio, builtIn]);
     await focusWindow();
     expect(container.textContent).not.toContain("could not list");
@@ -255,7 +255,7 @@ describe("the webcam in the rail", () => {
     ipc.moveWebcam.mockRejectedValue("the webcam's models are missing");
     await show("brio");
     await choose("built-in");
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not switch to that webcam.the webcam's models are missing");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not switch to that webcam.the webcam's models are missing");
     expect(select()!.disabled).toBe(false);
   });
 
@@ -364,7 +364,7 @@ describe("the question beside the webcam in the rail", () => {
     vi.useFakeTimers();
     ipc.webcamCameras.mockResolvedValue([builtIn]);
     await show("brio");
-    expect(bubble()!.textContent).toContain("Headstart can't find the webcam you chose, so Auto webcam won't start it. Pick another here.");
+    expect(bubble()!.textContent).toContain("HeadStart can't find the webcam you chose, so Auto webcam won't start it. Pick another here.");
     expect([...select()!.options].map((o) => o.textContent)).toEqual(["Choose a webcam", "Integrated Camera"]);
     const asked = ipc.webcamCameras.mock.calls.length;
     await act(async () => void vi.advanceTimersByTime(RELIST_MS));
@@ -403,11 +403,11 @@ describe("the question beside the webcam in the rail", () => {
     await show("brio");
     ipc.webcamCameras.mockRejectedValue("Media Foundation said no");
     await act(async () => void vi.advanceTimersByTime(RELIST_MS));
-    expect(container.textContent).toContain("Headstart could not list the cameras.Media Foundation said no");
+    expect(container.textContent).toContain("HeadStart could not list the cameras.Media Foundation said no");
     const slow = held<CameraInfo[]>();
     ipc.webcamCameras.mockReturnValue(slow.promise);
     await act(async () => void vi.advanceTimersByTime(RELIST_MS));
-    expect(container.textContent).toContain("Headstart could not list the cameras.Media Foundation said no");
+    expect(container.textContent).toContain("HeadStart could not list the cameras.Media Foundation said no");
     const asked = ipc.webcamCameras.mock.calls.length;
     await act(async () => void vi.advanceTimersByTime(RELIST_MS * 3));
     expect(ipc.webcamCameras.mock.calls.length).toBe(asked);
@@ -420,7 +420,7 @@ describe("the question beside the webcam in the rail", () => {
     vi.useFakeTimers();
     ipc.webcamCameras.mockRejectedValue("Media Foundation said no");
     await show(null);
-    expect(container.textContent).toContain("Headstart could not list the cameras.Media Foundation said no");
+    expect(container.textContent).toContain("HeadStart could not list the cameras.Media Foundation said no");
     const asked = ipc.webcamCameras.mock.calls.length;
     await act(async () => void vi.advanceTimersByTime(RELIST_MS * 3));
     expect(ipc.webcamCameras.mock.calls.length).toBe(asked);
@@ -440,7 +440,7 @@ describe("the send-off beside the webcam in the rail", () => {
   const escape = (on: Element) => act(async () => void on.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   const GOOD = "You're good to go. Start a supported game and have fun!";
   const FIRST = "Auto webcam will use Logitech BRIO unless you pick another here. Start a supported game and have fun!";
-  const NONE = "Headstart can't find a webcam. Plug one in, or track with your phone or another tracker.";
+  const NONE = "HeadStart can't find a webcam. Plug one in, or track with your phone or another tracker.";
   const UNPLUGGED = "Auto webcam can't start the webcam you chose. Plug it in or pick another here.";
 
   beforeEach(() => {
@@ -519,7 +519,7 @@ describe("the send-off beside the webcam in the rail", () => {
     vi.useFakeTimers();
     ipc.webcamCameras.mockResolvedValue([builtIn]);
     await show("brio");
-    expect(lines()).toEqual(["Headstart can't find the webcam you chose, so Auto webcam won't start it. Pick another here."]);
+    expect(lines()).toEqual(["HeadStart can't find the webcam you chose, so Auto webcam won't start it. Pick another here."]);
     await act(async () => button("Not now").click());
     expect(lines()).toEqual([UNPLUGGED]);
     ipc.webcamCameras.mockResolvedValue([builtIn, brio]);
@@ -594,11 +594,11 @@ describe("the ports in the rail", () => {
   const reset = (what: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Reset the ${what} to default"]`);
   const save = (what: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Save the ${what}"]`);
 
-  it("shows the port trackers send to and an empty output port that stands for Headstart", async () => {
+  it("shows the port trackers send to and an empty output port that stands for HeadStart", async () => {
     await show(settings());
     expect(input().value).toBe("4242");
     expect(output().value).toBe("");
-    expect(output().placeholder).toBe("Headstart");
+    expect(output().placeholder).toBe("HeadStart");
     expect(container.querySelectorAll("button").length).toBe(0);
   });
 
@@ -714,10 +714,10 @@ describe("the ports in the rail", () => {
     expect(save("input port")).toBeNull();
   });
 
-  it("warns when the webcam sends to one of Headstart's own ports", async () => {
+  it("warns when the webcam sends to one of HeadStart's own ports", async () => {
     await show(settings({ sendPort: 4300 }));
     expect(container.querySelector('[role="status"]')).toBeNull();
     await show(settings({ sendPort: 4244 }));
-    expect(container.querySelector('[role="status"]')!.textContent).toBe("Port 4244 is one of Headstart's own, so the webcam comes back in as player 3.");
+    expect(container.querySelector('[role="status"]')!.textContent).toBe("Port 4244 is one of HeadStart's own, so the webcam comes back in as player 3.");
   });
 });

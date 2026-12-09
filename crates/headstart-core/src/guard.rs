@@ -299,10 +299,10 @@ mod tests {
         assert!(says(by(r"D:\Ready Or Not\ReadyOrNot.exe", 5), StartedBy::Headstart).contains("started by ReadyOrNot.exe, its anti-cheat launcher"));
         assert!(says(by(r"D:\G\start_protected_game.exe", 5), StartedBy::Headstart).contains("which starts Easy Anti-Cheat"));
         assert!(says(by(r"D:\G\Game_BE.exe", 5), StartedBy::Headstart).contains("which starts BattlEye"));
-        assert!(says(by(r"C:\Steam\steam.exe", 5), StartedBy::Headstart).contains("started by steam.exe, not by Headstart's Play"));
-        assert!(says(by(r"C:\Windows\explorer.exe", 5), StartedBy::This(100)).contains("not by Headstart's Play"));
+        assert!(says(by(r"C:\Steam\steam.exe", 5), StartedBy::Headstart).contains("started by steam.exe, not by HeadStart's Play"));
+        assert!(says(by(r"C:\Windows\explorer.exe", 5), StartedBy::This(100)).contains("not by HeadStart's Play"));
         // Another Headstart's game is not this app's.
-        assert!(says(by(r"C:\Headstart\headstart.exe", 5), StartedBy::This(100)).contains("not by Headstart's Play"));
+        assert!(says(by(r"C:\Headstart\headstart.exe", 5), StartedBy::This(100)).contains("not by HeadStart's Play"));
         assert!(says(Facts { parent: Parent::Gone, ..clean() }, StartedBy::Headstart).contains("cannot tell what started the game"));
     }
 
@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(f.around.services.len(), SERVICES.len());
         assert!(f.around.processes.iter().any(|p| p.eq_ignore_ascii_case("explorer.exe") || p.eq_ignore_ascii_case("csrss.exe")));
         assert!(!f.around.drivers.is_empty());
-        assert!(check(std::process::id(), "x.exe", StartedBy::Headstart).is_some(), "the tests are not started by Headstart");
+        assert!(check(std::process::id(), "x.exe", StartedBy::Headstart).is_some(), "the tests are not started by HeadStart");
     }
 
     #[test]

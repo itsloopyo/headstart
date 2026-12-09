@@ -281,7 +281,7 @@ pub fn run() {
         ])
         .setup(setup)
         .build(tauri::generate_context!())
-        .expect("building Headstart")
+        .expect("building HeadStart")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<App>().stop_before_exit();

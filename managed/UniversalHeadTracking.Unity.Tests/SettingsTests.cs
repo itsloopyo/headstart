@@ -251,7 +251,7 @@ namespace UniversalHeadTracking.Unity.Tests
         }
 
         private const string NotApplied =
-            "smoothing: LocalSmoothing and RemoteSmoothing are not applied, from Defaults.ini or this game's file; smoothing is set in Headstart, on its Tracker page";
+            "smoothing: LocalSmoothing and RemoteSmoothing are not applied, from Defaults.ini or this game's file; smoothing is set in HeadStart, on its Tracker page";
 
         private static HeadTrackingSession Make(Settings s, int index) =>
             PlayerSessions.Make(new OpenTrackReceiver(), new TrackingProcessor(), new PositionProcessor(), s, index,
@@ -334,18 +334,18 @@ namespace UniversalHeadTracking.Unity.Tests
             File.WriteAllText(defaults, "[Smoothing]\r\nLocalSmoothing=0.6\r\n");
             File.WriteAllText(game, "[CameraUnlock]\r\nConfigFormat=1\r\n[Smoothing]\r\nAccela=0.5\r\nAccelaPlayers=2, 5\r\n");
             Settings s = Settings.LoadAt(game, none, DefaultsFile.At(defaults), defaults);
-            Assert.Equal(new[] { NotApplied, "smoothing: Accela 0.50 on players 2, 5, set by Headstart" }, Settings.SmoothingLines(s, null));
+            Assert.Equal(new[] { NotApplied, "smoothing: Accela 0.50 on players 2, 5, set by HeadStart" }, Settings.SmoothingLines(s, null));
 
             // A reread that leaves both as they were says nothing more about them; one that changes
             // either says it again.
             File.WriteAllText(game, "[CameraUnlock]\r\nConfigFormat=1\r\n[Smoothing]\r\nAccela=0.4\r\nAccelaPlayers=2, 5\r\n");
             File.SetLastWriteTimeUtc(game, DateTime.UtcNow.AddMinutes(1));
             Settings same = Settings.Reread();
-            Assert.Equal(new[] { "smoothing: Accela 0.40 on players 2, 5, set by Headstart" }, Settings.SmoothingLines(same, s));
+            Assert.Equal(new[] { "smoothing: Accela 0.40 on players 2, 5, set by HeadStart" }, Settings.SmoothingLines(same, s));
             File.WriteAllText(game, "[CameraUnlock]\r\nConfigFormat=1\r\n[Smoothing]\r\nRemoteSmoothing=0.4\r\nAccela=0.4\r\nAccelaPlayers=2, 5\r\n");
             File.SetLastWriteTimeUtc(game, DateTime.UtcNow.AddMinutes(2));
             Settings changed = Settings.Reread();
-            Assert.Equal(new[] { NotApplied, "smoothing: Accela 0.40 on players 2, 5, set by Headstart" }, Settings.SmoothingLines(changed, same));
+            Assert.Equal(new[] { NotApplied, "smoothing: Accela 0.40 on players 2, 5, set by HeadStart" }, Settings.SmoothingLines(changed, same));
 
             // Set in the game's own file, not Defaults.ini: still not applied, and still said.
             File.WriteAllText(defaults, "");
@@ -357,7 +357,7 @@ namespace UniversalHeadTracking.Unity.Tests
             File.WriteAllText(defaults, "[Smoothing]\r\nLocalSmoothing=0\r\n");
             File.WriteAllText(game, "[CameraUnlock]\r\nConfigFormat=1\r\n[Smoothing]\r\nRemoteSmoothing=0.15\r\nAccelaPlayers=1\r\n");
             s = Settings.LoadAt(game, none, DefaultsFile.At(defaults), defaults);
-            Assert.Equal(new[] { "smoothing: Accela 0.75 on players 1, set by Headstart" }, Settings.SmoothingLines(s, null));
+            Assert.Equal(new[] { "smoothing: Accela 0.75 on players 1, set by HeadStart" }, Settings.SmoothingLines(s, null));
         }
 
         [Fact]
@@ -365,8 +365,8 @@ namespace UniversalHeadTracking.Unity.Tests
         {
             var s = new Settings { AccelaPlayers = "2, 5" };
             Settings.ReadSmoothedPlayers(s);
-            Assert.Equal("smoothing: player 5 has no tracker in this game; Headstart's list is for every game", Settings.UntrackedSmoothingLine(s, 4));
-            Assert.Equal("smoothing: players 2, 5 have no tracker in this game; Headstart's list is for every game", Settings.UntrackedSmoothingLine(s, 1));
+            Assert.Equal("smoothing: player 5 has no tracker in this game; HeadStart's list is for every game", Settings.UntrackedSmoothingLine(s, 4));
+            Assert.Equal("smoothing: players 2, 5 have no tracker in this game; HeadStart's list is for every game", Settings.UntrackedSmoothingLine(s, 1));
             Assert.Null(Settings.UntrackedSmoothingLine(s, 8));
         }
 

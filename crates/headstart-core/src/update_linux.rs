@@ -76,7 +76,7 @@ pub fn beside(root: &Path) -> Result<PathBuf, Error> {
 pub fn clear_beside(root: &Path) -> Result<(), Error> {
     let left = beside(root)?;
     if left.join(FILES).exists() && !only_ours(&left) {
-        return Err(invalid(format!("{} is the Headstart from before the last update, and holds files that are not Headstart's: move them, then delete it", left.display())));
+        return Err(invalid(format!("{} is the HeadStart from before the last update, and holds files that are not HeadStart's: move them, then delete it", left.display())));
     }
     remove_if_there(&left)
 }
@@ -98,12 +98,12 @@ pub fn unpack(archive: &Path, root: &Path, version: &str) -> Result<(), Error> {
     std::fs::create_dir(&new).map_err(io(format!("making {}", new.display())))?;
     let unpacked = (|| {
         run(Command::new("tar").args(["--no-same-owner", "--strip-components=1", "-xzf"]).arg(archive).arg("-C").arg(&new), "unpacking the update with tar")?;
-        let said = run(Command::new(new.join("bin/headstart")).arg("--version"), &format!("trying Headstart {version} on this system"))?;
+        let said = run(Command::new(new.join("bin/headstart")).arg("--version"), &format!("trying HeadStart {version} on this system"))?;
         if said != version {
-            return Err(invalid(format!("the package of Headstart {version} holds a Headstart that says it is \"{said}\"")));
+            return Err(invalid(format!("the package of HeadStart {version} holds a HeadStart that says it is \"{said}\"")));
         }
         if unpacked_root(&new.join("bin/headstart")).is_none() {
-            return Err(invalid(format!("the package of Headstart {version} is not laid out as this Headstart expects")));
+            return Err(invalid(format!("the package of HeadStart {version} is not laid out as this HeadStart expects")));
         }
         // On the disk before it takes the old copy's place, or a power cut could leave neither.
         let dir = std::fs::File::open(&new).map_err(io(format!("opening {}", new.display())))?;
@@ -125,12 +125,12 @@ pub fn exchange(root: &Path) -> Result<(), Error> {
     let new = beside(root)?;
     // Looked at again: the last look was when Headstart started.
     if !only_ours(root) {
-        return Err(invalid(format!("{} holds files that are not Headstart's, and the update replaces the whole folder: move them out of it", root.display())));
+        return Err(invalid(format!("{} holds files that are not HeadStart's, and the update replaces the whole folder: move them out of it", root.display())));
     }
     let c = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|_| invalid(format!("{} holds a NUL", p.display())));
     let (from, to) = (c(&new)?, c(root)?);
     if unsafe { libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_EXCHANGE) } != 0 {
-        return Err(Error::Io { what: format!("putting the new Headstart at {}", root.display()), source: std::io::Error::last_os_error() });
+        return Err(Error::Io { what: format!("putting the new HeadStart at {}", root.display()), source: std::io::Error::last_os_error() });
     }
     Ok(())
 }
@@ -144,7 +144,7 @@ pub fn install_deb(catalog: &Path, deb: &Path, running: &str) -> Result<String, 
     unsafe { libc::umask(0o022) };
     let lock = std::fs::OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(ROOT_LOCK).map_err(io(format!("opening {ROOT_LOCK}")))?;
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err(Error::Io { what: "another Headstart update is being installed".into(), source: std::io::Error::last_os_error() });
+        return Err(Error::Io { what: "another HeadStart update is being installed".into(), source: std::io::Error::last_os_error() });
     }
     let stage = Path::new(ROOT_STAGE);
     remove_if_there(stage)?;
@@ -171,7 +171,7 @@ fn checked_copy(catalog: &Path, key: &str, deb: &Path, running: &str, stage: &Pa
     let (catalog, _) = kept_catalog(catalog, key)?.ok_or_else(|| invalid(format!("there is no catalog in {}", catalog.display())))?;
     let app = match offer(catalog.app_deb.as_ref(), running)? {
         Offer::Newer(app) => app,
-        Offer::None => return Err(invalid(format!("the catalog names no .deb newer than Headstart {running}"))),
+        Offer::None => return Err(invalid(format!("the catalog names no .deb newer than HeadStart {running}"))),
         Offer::Unreadable(why) => return Err(invalid(why)),
     };
     let copy = stage.join("headstart.deb");
@@ -209,14 +209,14 @@ mod tests {
     #[test]
     fn only_a_folder_that_is_all_headstart_s_is_replaced() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("My Headstart");
+        let root = tmp.path().join("My HeadStart");
         copy_at(&root, "");
         let exe = root.join("bin/headstart");
         assert_eq!(unpacked_root(&exe), Some(root.clone()));
         for other in ["notes.txt", "bin/other", "lib/python3", "share/Steam", "lib/Headstart/backend/mine.toml"] {
             std::fs::write(root.join(other), "mine").unwrap();
             assert_eq!(unpacked_root(&exe), None, "took a folder with {other} in it");
-            assert!(exchange(&root).unwrap_err().to_string().contains("not Headstart's"));
+            assert!(exchange(&root).unwrap_err().to_string().contains("not HeadStart's"));
             std::fs::remove_file(root.join(other)).unwrap();
         }
         std::fs::remove_file(root.join(FILES)).unwrap();

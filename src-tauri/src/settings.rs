@@ -41,14 +41,14 @@ pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
 pub const VERSION: i64 = 12;
 const FILE_NAME: &str = "settings.toml";
-const HEADER: &str = "# Headstart's settings. Headstart rewrites this file when a setting changes, so comments added here are not kept.\n";
+const HEADER: &str = "# HeadStart's settings. HeadStart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
 /// Players two to eight use the seven ports after the tracker port.
 pub const MAX_TRACKER_PORT: u16 = 65528;
 pub const FOV_RANGE: std::ops::RangeInclusive<f64> = 30.0..=120.0;
 
 fn roaming() -> Result<PathBuf, String> {
-    dirs::config_dir().ok_or_else(|| "Windows gave Headstart no roaming app data folder".to_string())
+    dirs::config_dir().ok_or_else(|| "Windows gave HeadStart no roaming app data folder".to_string())
 }
 
 /// Headstart's roaming app data folder: settings.toml, and what the webcam session keeps.
@@ -401,9 +401,9 @@ impl File {
 #[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LoadError {
-    #[error("Headstart could not read {path}: {message}")]
+    #[error("HeadStart could not read {path}: {message}")]
     Unreadable { path: String, message: String },
-    #[error("{path} was written by a newer version of Headstart (settings version {version}; this one reads {VERSION})")]
+    #[error("{path} was written by a newer version of HeadStart (settings version {version}; this one reads {VERSION})")]
     Newer { path: String, version: i64 },
 }
 
@@ -411,7 +411,7 @@ pub enum LoadError {
 #[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChangeError {
-    #[error("settings.toml was changed outside Headstart, so nothing was written")]
+    #[error("settings.toml was changed outside HeadStart, so nothing was written")]
     Changed { path: String },
     #[error("{message}")]
     Refused { message: String },
@@ -424,7 +424,7 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
     let unreadable = |message: String| LoadError::Unreadable { path: path.display().to_string(), message };
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| unreadable(e.to_string()))?;
     match table.get("version") {
-        None => return Err(unreadable("it has no version line, so Headstart cannot tell which Headstart wrote it".into())),
+        None => return Err(unreadable("it has no version line, so HeadStart cannot tell which HeadStart wrote it".into())),
         Some(toml::Value::Integer(v)) if *v > VERSION => return Err(LoadError::Newer { path: path.display().to_string(), version: *v }),
         // Version 3 added one_game_list, version 4 the webcam's auto_start, version 5
         // close_to_tray and told_about_tray, version 6 update_automatically, version 7
@@ -437,7 +437,7 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
                 return without.try_into().map_err(|e: toml::de::Error| unreadable(e.to_string()));
             }
         }
-        Some(v) => return Err(unreadable(format!("its version is {v}; this Headstart reads versions 1 to {VERSION}"))),
+        Some(v) => return Err(unreadable(format!("its version is {v}; this HeadStart reads versions 1 to {VERSION}"))),
     }
     toml::from_str(text).map_err(|e: toml::de::Error| unreadable(e.to_string()))
 }
@@ -516,7 +516,7 @@ impl Store {
     /// are left as they were.
     pub fn change(&mut self, edit: &Edit) -> Result<(), ChangeError> {
         let failed = |message: String| ChangeError::Failed { message };
-        let now = read_bytes(&self.path).map_err(|e| failed(format!("Headstart could not read {}: {e}", self.path.display())))?;
+        let now = read_bytes(&self.path).map_err(|e| failed(format!("HeadStart could not read {}: {e}", self.path.display())))?;
         if now != self.bytes {
             return Err(ChangeError::Changed { path: self.path.display().to_string() });
         }
@@ -524,7 +524,7 @@ impl Store {
         file.version = VERSION;
         file.apply(edit).map_err(|message| ChangeError::Refused { message })?;
         let text = file.text();
-        let reread = parse(&text, &self.path).map_err(|e| failed(format!("Headstart wrote settings it could not read back: {e}")))?;
+        let reread = parse(&text, &self.path).map_err(|e| failed(format!("HeadStart wrote settings it could not read back: {e}")))?;
         assert_eq!(reread, file, "settings.toml reads back as written");
         // `now` was the file a moment ago, so with the same text there is nothing to write.
         if self.bytes.as_deref() != Some(text.as_bytes()) {
@@ -543,16 +543,16 @@ impl Store {
 /// Writes `text` to `<path>.tmp` beside the TOML file at `path` and renames it over the file,
 /// so a write that fails leaves the file as it was. Makes the folder first.
 pub fn write_toml(path: &Path, text: &str) -> Result<(), String> {
-    let dir = path.parent().expect("Headstart's TOML files sit in a folder");
-    std::fs::create_dir_all(dir).map_err(|e| format!("Headstart could not make {}: {e}", dir.display()))?;
+    let dir = path.parent().expect("HeadStart's TOML files sit in a folder");
+    std::fs::create_dir_all(dir).map_err(|e| format!("HeadStart could not make {}: {e}", dir.display()))?;
     let tmp = path.with_extension("toml.tmp");
     let write = || -> std::io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(text.as_bytes())?;
         f.sync_all()
     };
-    write().map_err(|e| format!("Headstart could not write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("Headstart could not replace {} with {}: {e}", path.display(), tmp.display()))
+    write().map_err(|e| format!("HeadStart could not write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("HeadStart could not replace {} with {}: {e}", path.display(), tmp.display()))
 }
 
 /// Moves the file that could not be read aside as `<its name>.unreadable-<stamp>`, so Headstart
@@ -560,13 +560,13 @@ pub fn write_toml(path: &Path, text: &str) -> Result<(), String> {
 pub fn move_aside(problem: &LoadError, stamp: &str) -> Result<PathBuf, String> {
     let path = match problem {
         LoadError::Newer { .. } => {
-            return Err("A newer Headstart's settings are not moved aside; install that version, or move the file yourself".into())
+            return Err("A newer HeadStart's settings are not moved aside; install that version, or move the file yourself".into())
         }
         LoadError::Unreadable { path, .. } => Path::new(path),
     };
     let name = path.file_name().ok_or_else(|| format!("{} names no file", path.display()))?.to_string_lossy();
     let aside = path.with_file_name(format!("{name}.unreadable-{stamp}"));
-    std::fs::rename(path, &aside).map_err(|e| format!("Headstart could not rename {} to {}: {e}", path.display(), aside.display()))?;
+    std::fs::rename(path, &aside).map_err(|e| format!("HeadStart could not rename {} to {}: {e}", path.display(), aside.display()))?;
     Ok(aside)
 }
 

@@ -80,7 +80,7 @@ pub struct Watch {
 }
 
 fn lopari_receipts() -> Result<PathBuf, String> {
-    Ok(dirs::config_dir().ok_or("Windows gave Headstart no roaming app data folder")?.join("Lopari").join("receipts"))
+    Ok(dirs::config_dir().ok_or("Windows gave HeadStart no roaming app data folder")?.join("Lopari").join("receipts"))
 }
 
 /// Where removed files are kept: `<Headstart's app data>\old-mods`.

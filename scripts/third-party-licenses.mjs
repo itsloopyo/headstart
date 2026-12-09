@@ -106,9 +106,9 @@ const sysrootDocs = join(run("rustc --print sysroot").trim(), "share", "doc", "r
 const byVersion = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 const packages = [...linkedCrates(), ...windowPackages()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name) || byVersion(a.version, b.version));
 const lines = [
-  "Third-party software in Headstart",
+  "Third-party software in HeadStart",
   "",
-  "Headstart is copyright itsloopyo, all rights reserved (see LICENSE). The components",
+  "HeadStart is copyright itsloopyo, all rights reserved (see LICENSE). The components",
   "THIRD-PARTY-NOTICES.md lists are covered there. This file covers the rest: the Rust",
   "crates from crates.io compiled into headstart.exe and headstart-cli.exe, the window's",
   "production npm dependencies and Tailwind CSS, each under the licence named and with the",

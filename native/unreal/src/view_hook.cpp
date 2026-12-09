@@ -1316,7 +1316,7 @@ void StartCrosshair(const ue::Discovery& discovery, const cameraunlock::memory::
         log::Line("crosshair: %s", g.profile.crosshair.c_str());
         feature::On("crosshair");
     } else {
-        feature::Off("crosshair", profile::OffReason(g.profile, "crosshair", "no profile names the game's crosshair, so Headstart leaves it where the game draws it"));
+        feature::Off("crosshair", profile::OffReason(g.profile, "crosshair", "no profile names the game's crosshair, so HeadStart leaves it where the game draws it"));
     }
 }
 

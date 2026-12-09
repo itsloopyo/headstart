@@ -145,7 +145,7 @@ pub(crate) mod registry {
 }
 
 pub(crate) fn current_exe() -> Result<std::path::PathBuf, String> {
-    std::env::current_exe().map_err(|e| format!("Headstart could not find its own executable: {e}"))
+    std::env::current_exe().map_err(|e| format!("HeadStart could not find its own executable: {e}"))
 }
 
 /// The switch as the registry has it now.
@@ -173,7 +173,7 @@ pub fn set(on: bool) -> Result<StartupView, String> {
 /// The autostart entry Headstart writes: `headstart.desktop` in the user's autostart folder.
 #[cfg(not(windows))]
 fn desktop_file() -> Result<std::path::PathBuf, String> {
-    let config = dirs::config_dir().ok_or("Headstart could not find the home folder's config folder")?;
+    let config = dirs::config_dir().ok_or("HeadStart could not find the home folder's config folder")?;
     Ok(config.join("autostart").join("headstart.desktop"))
 }
 
@@ -232,7 +232,7 @@ pub fn set(on: bool) -> Result<StartupView, String> {
     if on {
         let exe = current_exe()?;
         let text = format!(
-            "[Desktop Entry]\nType=Application\nName=Headstart\nComment=Turns on head tracking in a running game\nExec={} {HIDDEN}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+            "[Desktop Entry]\nType=Application\nName=HeadStart\nComment=Turns on head tracking in a running game\nExec={} {HIDDEN}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
             exec_quoted(&exe)
         );
         let folder = file.parent().expect("the autostart file is in a folder");

@@ -25,8 +25,8 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         // Found again by name, so a host rebuilt after a scene load takes up the copies its
         // predecessor made rather than adding more.
-        private const string LeftName = "Headstart backdrop fold left";
-        private const string RightName = "Headstart backdrop fold right";
+        private const string LeftName = "HeadStart backdrop fold left";
+        private const string RightName = "HeadStart backdrop fold right";
 
         // The share of a far clip by which a projection's far plane may differ from it and still be at it.
         private const float FarTolerance = 1e-3f;

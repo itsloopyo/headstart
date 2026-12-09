@@ -216,7 +216,7 @@ void RunBackend(HMODULE self) {
     if (GetModuleHandleW(L"HeadTrackingAim.dll"))
         throw std::runtime_error(
             "the cyberpunk-2077-headtracking mod (red4ext\\plugins\\HeadTrackingAim.dll) is running in this game; "
-            "Headstart stands aside while it does");
+            "HeadStart stands aside while it does");
 
     const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     const image::Image image(reinterpret_cast<const std::uint8_t*>(base));

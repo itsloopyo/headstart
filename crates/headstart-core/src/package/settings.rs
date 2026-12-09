@@ -172,7 +172,7 @@ fn kind_of(r: &RawRow, row: &str) -> Result<Kind, Error> {
         },
         "text" => Kind::Text,
         "hotkeys" => Kind::Hotkeys,
-        other => return Err(invalid(format!("{row} is of kind \"{other}\", which this Headstart does not know: update Headstart to change it"))),
+        other => return Err(invalid(format!("{row} is of kind \"{other}\", which this HeadStart does not know: update HeadStart to change it"))),
     })
 }
 
@@ -181,7 +181,7 @@ impl Schema {
     pub fn parse(text: &str, what: &str) -> Result<Schema, Error> {
         let raw: RawSchema = serde_json::from_str(text).map_err(|e| invalid(format!("{what} does not parse: {e}")))?;
         if raw.schema != 1 {
-            return Err(invalid(format!("{what} is schema {}, and this Headstart reads schema 1", raw.schema)));
+            return Err(invalid(format!("{what} is schema {}, and this HeadStart reads schema 1", raw.schema)));
         }
         let named = raw.file.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')) && !raw.file.starts_with('.');
         if !named || !raw.file.to_ascii_lowercase().ends_with(".ini") {
@@ -314,7 +314,7 @@ pub fn set(schema: &Schema, data: &Path, defaults_ini: &Path, expected: Option<&
     let _writing = store::WRITING.lock().expect("no writer panics holding the lock");
     let current = store::read(&path).map_err(write_error)?;
     if current.as_deref().map(store::identity).as_deref() != expected {
-        return Err(invalid(format!("{} changed since Headstart read it, so nothing was written. The settings shown are now the file's", path.display())));
+        return Err(invalid(format!("{} changed since HeadStart read it, so nothing was written. The settings shown are now the file's", path.display())));
     }
     let mut values = Vec::with_capacity(edits.len());
     for e in edits {
@@ -392,7 +392,7 @@ mod tests {
         refused("\"CameraUnlock.ini\"", "\"a:b.ini\"", "is not an .ini file's name");
         refused("[\"Automatic\", \"Low\", \"High\"]", "[\"Automatic\", \"Low\", \"low\"]", "lists the choice low twice");
         refused("\"key\": \"Crosshair\"", "\"key\": \"Cross hair\"", "is not a name a settings file takes");
-        refused("\"kind\": \"float\"", "\"kind\": \"colour\"", "which this Headstart does not know");
+        refused("\"kind\": \"float\"", "\"kind\": \"colour\"", "which this HeadStart does not know");
         refused("\"default\": \"70.0\"", "\"default\": \"120\"", "its default \"120\" is not a value it takes");
         refused("\"key\": \"Quality\"", "\"key\": \"fieldofview\"", "is listed twice");
         refused("\"min\": 40, \"max\": 110", "\"min\": 40", "has no min and max");
@@ -527,6 +527,6 @@ mod tests {
         refused(&[edit("General", "FieldOfView", Some("default"))], None, "does not take \"default\"");
         refused(&[edit("General", "Gamma", Some("1"))], None, "the package lists no setting [General] Gamma");
         refused(&[edit("Voice", "Microphone", Some("a\nb"))], None, "a control byte");
-        refused(&[edit("General", "Crosshair", Some("false"))], Some("f00d"), "changed since Headstart read it");
+        refused(&[edit("General", "Crosshair", Some("false"))], Some("f00d"), "changed since HeadStart read it");
     }
 }

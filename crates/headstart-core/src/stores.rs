@@ -288,7 +288,7 @@ impl Installs {
             return Err("installed from Ubisoft Connect, and Ubisoft Connect itself is not installed".into());
         }
         if gog.is_some() {
-            return Err("installed from GOG, and Headstart starts GOG games through GOG Galaxy, which is not installed".into());
+            return Err("installed from GOG, and HeadStart starts GOG games through GOG Galaxy, which is not installed".into());
         }
         Ok(None)
     }
@@ -430,7 +430,7 @@ pub fn direct_start(launch: &Launch, ids: &StoreIds, start: &crate::catalog::Exe
         None => "around its launcher",
     };
     let root = launch.root.as_ref().ok_or_else(|| {
-        format!("installed from {}, which gives Headstart no install folder to start the game {around} from", launch.store.label())
+        format!("installed from {}, which gives HeadStart no install folder to start the game {around} from", launch.store.label())
     })?;
     let exe = start.exe_in(root);
     if !exe.is_file() {
@@ -615,7 +615,7 @@ mod tests {
         let i = installs();
         let ids = StoreIds { microsoft: Some("Microsoft.MinecraftUWP!Game".into()), ..Default::default() };
         assert_eq!(i.find(&ids).unwrap().unwrap().file, r"shell:AppsFolder\Microsoft.MinecraftUWP_8wekyb3d8bbwe!Game");
-        assert_eq!(i.find(&ids).unwrap().unwrap().root, None, "a package's executable is not Headstart's to start");
+        assert_eq!(i.find(&ids).unwrap().unwrap().root, None, "a package's executable is not HeadStart's to start");
         let unnamed = StoreIds { microsoft: Some("Microsoft.MinecraftUWP".into()), ..Default::default() };
         assert!(i.find(&unnamed).unwrap_err().contains(r"C:\nowhere\AppxManifest.xml"));
     }
@@ -654,7 +654,7 @@ mod tests {
         let epic = Launch { store: Store::Epic, root: Some(root.path().into()), ..steam.clone() };
         assert_eq!(direct_start(&epic, &ids, &ron_start(), EAC).unwrap().steam_app, None);
         let package = Launch { store: Store::Microsoft, root: None, ..steam.clone() };
-        assert!(direct_start(&package, &ids, &ron_start(), EAC).unwrap_err().contains("gives Headstart no install folder"));
+        assert!(direct_start(&package, &ids, &ron_start(), EAC).unwrap_err().contains("gives HeadStart no install folder"));
         std::fs::remove_file(bin.join("ReadyOrNotSteam-Win64-Shipping.exe")).unwrap();
         assert!(direct_start(&steam, &ids, &ron_start(), EAC).unwrap_err().contains("is not there"));
     }

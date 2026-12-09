@@ -144,7 +144,7 @@ pub struct BoxArt {
 
 /// Where Headstart keeps the art it downloaded: `%LocalAppData%\com.cameraunlock.desktop\box-art`.
 pub fn folder() -> Result<PathBuf, String> {
-    Ok(dirs::data_local_dir().ok_or("Windows gave Headstart no local app data folder")?.join(settings::BUNDLE_ID).join("box-art"))
+    Ok(dirs::data_local_dir().ok_or("Windows gave HeadStart no local app data folder")?.join(settings::BUNDLE_ID).join("box-art"))
 }
 
 fn downloaded(folder: &Path, id: &ArtId) -> PathBuf {
@@ -184,7 +184,7 @@ fn families(ids: &[ArtId]) -> Result<BTreeMap<String, String>, String> {
     if !ids.iter().any(|id| matches!(id, ArtId::Microsoft(_))) {
         return Ok(BTreeMap::new());
     }
-    stores::microsoft_families().map_err(|e| format!("Headstart could not read which Microsoft Store games are installed: {e}"))
+    stores::microsoft_families().map_err(|e| format!("HeadStart could not read which Microsoft Store games are installed: {e}"))
 }
 
 /// Which of `ids` have portrait art, in Steam's cache or downloaded, and which of the rest
@@ -246,12 +246,12 @@ pub async fn download_box_art(app: AppHandle, ids: Vec<ArtId>) -> Result<Downloa
     tauri::async_runtime::spawn_blocking(move || {
         let _running = match DOWNLOADING.try_lock() {
             Ok(held) => held,
-            Err(std::sync::TryLockError::WouldBlock) => return Err("Headstart is already downloading box art. Try again once that is done.".into()),
+            Err(std::sync::TryLockError::WouldBlock) => return Err("HeadStart is already downloading box art. Try again once that is done.".into()),
             // A run that panicked left nothing behind the lock to put right: it guards no data.
             Err(std::sync::TryLockError::Poisoned(held)) => held.into_inner(),
         };
         let folder = folder()?;
-        std::fs::create_dir_all(&folder).map_err(|e| format!("Headstart could not make {}: {e}", folder.display()))?;
+        std::fs::create_dir_all(&folder).map_err(|e| format!("HeadStart could not make {}: {e}", folder.display()))?;
         let families = families(&ids);
         let mut out = Downloaded { got: Vec::new(), failed: Vec::new() };
         let started = std::time::Instant::now();
@@ -260,7 +260,7 @@ pub async fn download_box_art(app: AppHandle, ids: Vec<ArtId>) -> Result<Downloa
             download_one(&folder, &families, started, id, &mut out);
             let progress = Progress { done: n + 1, total, failed: out.failed.len() };
             app.emit("box-art-progress", progress).map_err(|e| {
-                format!("Headstart stopped downloading box art after {} of {total} games, as it could not tell the page how far it had got: {e}", n + 1)
+                format!("HeadStart stopped downloading box art after {} of {total} games, as it could not tell the page how far it had got: {e}", n + 1)
             })?;
         }
         Ok(out)

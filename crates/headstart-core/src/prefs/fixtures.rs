@@ -880,7 +880,7 @@ fn global_rows_match_config_schema() {
         };
         assert_eq!(row.codec, codec, "{id}: type, codec and range");
         if matches!(codec, RowCodec::Bool | RowCodec::Hotkeys | RowCodec::Players) {
-            assert!(range.is_null(), "{id}: a range Headstart does not restate");
+            assert!(range.is_null(), "{id}: a range HeadStart does not restate");
         }
         if let Some(fields) = range.as_object() {
             for (name, value) in fields {

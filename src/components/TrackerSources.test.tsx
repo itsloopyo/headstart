@@ -116,9 +116,9 @@ describe("the Tracker page", () => {
   });
 
   it("says when it cannot keep the port open, and clears it once it can", async () => {
-    ipcMock.holdTrackerPort.mockRejectedValue("Headstart's settings could not be read.");
+    ipcMock.holdTrackerPort.mockRejectedValue("HeadStart's settings could not be read.");
     await show(tracker(0));
-    expect(container.textContent).toContain("Headstart could not keep the tracker port open for this page.Headstart's settings could not be read.");
+    expect(container.textContent).toContain("HeadStart could not keep the tracker port open for this page.HeadStart's settings could not be read.");
     ipcMock.holdTrackerPort.mockResolvedValue(undefined);
     await wait(2000);
     expect(container.textContent).not.toContain("could not keep the tracker port open");
@@ -206,9 +206,9 @@ describe("the Tracker page", () => {
       expect(copy().textContent).toBe("Copy address");
       writeText.mockRejectedValueOnce("NotAllowedError");
       await act(async () => copy().click());
-      expect(container.textContent).toContain("Headstart could not copy the address.NotAllowedError");
+      expect(container.textContent).toContain("HeadStart could not copy the address.NotAllowedError");
       await act(async () => copy().click());
-      expect(container.textContent).not.toContain("Headstart could not copy the address");
+      expect(container.textContent).not.toContain("HeadStart could not copy the address");
     } finally {
       Reflect.deleteProperty(navigator, "clipboard");
     }
@@ -258,7 +258,7 @@ describe("the Tracker page", () => {
   it("says why this PC's address could not be found, and still names 127.0.0.1 and the port", async () => {
     ipcMock.lanAddress.mockRejectedValue("this PC has no route to a network: os error 10051");
     await show(tracker(0));
-    expect(container.textContent).toContain("Headstart could not find this PC's network address.this PC has no route to a network: os error 10051");
+    expect(container.textContent).toContain("HeadStart could not find this PC's network address.this PC has no route to a network: os error 10051");
     expect(container.textContent).toContain("send to 127.0.0.1 on port 4242");
     expect(container.querySelector('svg[role="img"]')).toBeNull();
   });
@@ -268,7 +268,7 @@ describe("the Tracker page", () => {
     await show(tracker(0));
     const open = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Open headcam.app")!;
     await act(async () => open().click());
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not open headcam.app in your browser.no browser is set to open links");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not open headcam.app in your browser.no browser is set to open links");
     ipcMock.openHeadcamSite.mockResolvedValue(undefined);
     await act(async () => open().click());
     expect(ipcMock.openHeadcamSite).toHaveBeenCalledTimes(2);
@@ -309,8 +309,8 @@ describe("the Tracker page", () => {
   });
 
   it("says what Auto webcam did with the webcam, or why it stopped", async () => {
-    await show(tracker(0), { ...idle, auto: "The webcam stopped: another tracker was sending to Headstart" });
-    expect(container.textContent).toContain("The webcam stopped: another tracker was sending to Headstart");
+    await show(tracker(0), { ...idle, auto: "The webcam stopped: another tracker was sending to HeadStart" });
+    expect(container.textContent).toContain("The webcam stopped: another tracker was sending to HeadStart");
   });
 
   it("turns the webcam starting by itself off and back on", async () => {
@@ -384,11 +384,11 @@ describe("the Tracker page", () => {
     expect(container.textContent).not.toContain("Move smoothing amount");
   });
 
-  it("sends the webcam to another app's port, refuses one out of range, and puts Headstart back", async () => {
+  it("sends the webcam to another app's port, refuses one out of range, and puts HeadStart back", async () => {
     await show(tracker(0), idle);
     const input = container.querySelector<HTMLInputElement>("#webcam-send-port")!;
     expect(input.value).toBe("");
-    expect(input.placeholder).toBe("Headstart (4242)");
+    expect(input.placeholder).toBe("HeadStart (4242)");
     expect(container.textContent).toContain("Leave this empty unless you want the webcam's tracking to go to another app on this PC");
     const type = async (text: string) => {
       await act(async () => {
@@ -405,11 +405,11 @@ describe("the Tracker page", () => {
     await type("4242");
     expect(changeSetting).toHaveBeenCalledWith({ kind: "set", setting: { key: "webcam_send_port", value: 4242 } });
     await show(tracker(0), sending);
-    expect(container.textContent).toContain("Port 4242 is one of Headstart's own ports, so the webcam's tracking comes back into Headstart as player 1, and another app may not get it.");
-    expect(container.textContent).toContain("If the app has to use port 4242, change Headstart's port first, in the OpenTrack compatible tracker section below.");
+    expect(container.textContent).toContain("Port 4242 is one of HeadStart's own ports, so the webcam's tracking comes back into HeadStart as player 1, and another app may not get it.");
+    expect(container.textContent).toContain("If the app has to use port 4242, change HeadStart's port first, in the OpenTrack compatible tracker section below.");
     await show(tracker(0, 4300), sending);
-    expect(container.textContent).toContain("The webcam's tracking goes to UDP port 4242 on this PC, not to Headstart.");
-    expect(container.textContent).not.toContain("one of Headstart's own ports");
+    expect(container.textContent).toContain("The webcam's tracking goes to UDP port 4242 on this PC, not to HeadStart.");
+    expect(container.textContent).not.toContain("one of HeadStart's own ports");
     await show(tracker(0), sending);
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label^="Reset “Send to another app"]')!.click());
     expect(changeSetting).toHaveBeenCalledWith({ kind: "reset", key: { key: "webcam_send_port" } });
@@ -496,7 +496,7 @@ describe("the Tracker page", () => {
     expect(container.querySelector("#webcam-camera")).toBeNull();
     ipcMock.webcamCameras.mockRejectedValue("Media Foundation said no");
     await act(async () => button("Look again")!.click());
-    expect(container.textContent).toContain("Headstart could not list the cameras.Media Foundation said no");
+    expect(container.textContent).toContain("HeadStart could not list the cameras.Media Foundation said no");
     let answer!: (found: { id: string; name: string }[]) => void;
     ipcMock.webcamCameras.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     await act(async () => button("Look again")!.click());

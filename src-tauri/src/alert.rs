@@ -210,7 +210,7 @@ fn bring_up(app: &AppHandle, alerts: &mut MutexGuard<'_, Alerts>, id: u64, game_
         None => build(app)?,
     };
     let game = alerts.queue.front().map(|p| p.game.clone()).expect("the alert to bring up is queued");
-    window.set_title(&format!("Headstart: {game}")).map_err(|e| format!("naming the window: {e}"))?;
+    window.set_title(&format!("HeadStart: {game}")).map_err(|e| format!("naming the window: {e}"))?;
     app.emit_to(LABEL, CHANGED, ()).map_err(|e| format!("telling the window what to show: {e}"))?;
     window.show().map_err(|e| format!("showing the window: {e}"))?;
     applog::line(&format!("alert: the window about {game} is up"));
@@ -221,7 +221,7 @@ fn build(app: &AppHandle) -> Result<WebviewWindow, String> {
     // WebView2 runs every window of a process in one browser, which takes one set of arguments.
     let args = app.config().app.windows.iter().find(|w| w.label == "main").and_then(|w| w.additional_browser_args.clone());
     let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("Headstart")
+        .title("HeadStart")
         .inner_size(WIDTH, FIRST_HEIGHT)
         .resizable(false)
         .maximizable(false)
@@ -236,7 +236,7 @@ fn build(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(args) = &args {
         builder = builder.additional_browser_args(args);
     }
-    let window = builder.build().map_err(|e| format!("making Headstart's window in front of the game: {e}"))?;
+    let window = builder.build().map_err(|e| format!("making HeadStart's window in front of the game: {e}"))?;
     #[cfg(windows)]
     crate::turn_off_browser_keys(&window).map_err(|e| format!("turning off the browser keys in the window in front of the game: {e}"))?;
     Ok(window)
@@ -254,7 +254,7 @@ fn front(app: &AppHandle, window: &WebviewWindow, id: u64, game_pid: u32, game: 
             foreground::Fronted::Front => applog::line(&format!("alert: the window about {game} came to the front")),
             foreground::Fronted::Behind(why) => applog::line(&format!("alert: the window about {game} is on top but could not take the focus: {why}")),
             foreground::Fronted::Minimised(game_window) => {
-                applog::line(&format!("alert: Windows kept {game} in front of the window, so Headstart minimised the game until the player answers"));
+                applog::line(&format!("alert: Windows kept {game} in front of the window, so HeadStart minimised the game until the player answers"));
                 let state = app.state::<App>();
                 let mut alerts = state.alerts.lock();
                 if !alerts.minimised(id, game_window) {
@@ -285,7 +285,7 @@ fn answer(app: &AppHandle, id: u64, accept: bool, quiet: bool) -> Result<(), Str
         let key = shown.quiet_key.clone().ok_or_else(|| format!("the message about {} cannot be turned off", shown.game))?;
         state.change_settings(&Edit::Set { setting: Setting::QuietGame(key) }).map_err(|e| e.message)?;
         applog::line(&format!("alert: the player turned off the message about {} when Auto inject leaves it alone", shown.game));
-        app.emit("settings-changed", ()).map_err(|e| format!("telling Headstart's window the settings changed: {e}"))?;
+        app.emit("settings-changed", ()).map_err(|e| format!("telling HeadStart's window the settings changed: {e}"))?;
     }
     let done = alerts.take(id).expect("the shown alert is the one answered");
     applog::line(&format!("alert: the player answered the window about {} with {}", done.game, if accept { "the button that goes ahead" } else { "the one that does not" }));

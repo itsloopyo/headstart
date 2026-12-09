@@ -287,7 +287,7 @@ fn parse_game(n: usize, g: GameFile) -> Result<Game, String> {
         Some(name) => Some(
             engine::DETECTORS.iter().find(|(d, _)| *d == name).map(|(_, e)| *e).ok_or_else(|| {
                 let names: Vec<&str> = engine::DETECTORS.iter().map(|(d, _)| *d).collect();
-                format!("[[game]] {n} names detector '{name}', which Headstart does not have (it has {})", names.join(", "))
+                format!("[[game]] {n} names detector '{name}', which HeadStart does not have (it has {})", names.join(", "))
             })?,
         ),
     };
@@ -355,7 +355,7 @@ impl Backends {
     pub fn load(dir: &Path) -> Result<Backends, Error> {
         let read = std::fs::read_dir(dir).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => Error::Invalid(format!(
-                "Headstart's backend folder {} is missing. The installer puts it in the folder Headstart is installed in; run the Headstart installer again to put it back.",
+                "HeadStart's backend folder {} is missing. The installer puts it in the folder HeadStart is installed in; run the HeadStart installer again to put it back.",
                 dir.display()
             )),
             _ => Error::Io { what: format!("reading the backends folder {}", dir.display()), source: e },
@@ -382,7 +382,7 @@ impl Backends {
         if problems.is_empty() {
             Ok(Backends { list })
         } else {
-            Err(Error::Invalid(format!("Headstart could not load its backends:\n{}", problems.join("\n"))))
+            Err(Error::Invalid(format!("HeadStart could not load its backends:\n{}", problems.join("\n"))))
         }
     }
 
@@ -438,12 +438,12 @@ impl Backends {
             Some(b) => {
                 let dll = if probe.x86 { b.dll_x86.clone() } else { b.dll.clone() };
                 let backend = match dll {
-                    Some(_) => format!("{}: loads {} from Headstart's catalog", b.label, entry.name),
+                    Some(_) => format!("{}: loads {} from HeadStart's catalog", b.label, entry.name),
                     None => format!("{} (no {} build of it)", b.label, if probe.x86 { "32-bit" } else { "64-bit" }),
                 };
                 (dll, backend)
             }
-            None => (None, format!("the {name} backend, which loads {}, and this Headstart has none", entry.name)),
+            None => (None, format!("the {name} backend, which loads {}, and this HeadStart has none", entry.name)),
         };
         let profile = Profiled::Named {
             game: entry.game.name.clone(),
@@ -592,7 +592,7 @@ fn conflicts(list: &[Backend]) -> Vec<String> {
             for da in a.dll_names() {
                 if b.dll_names().any(|db| db.eq_ignore_ascii_case(&da)) {
                     out.push(format!(
-                        "{} and {} both name a DLL called {da}; Headstart tells backends apart by DLL name, so each needs its own",
+                        "{} and {} both name a DLL called {da}; HeadStart tells backends apart by DLL name, so each needs its own",
                         a.manifest.display(),
                         b.manifest.display()
                     ));
@@ -709,7 +709,7 @@ mod tests {
                 }
             }
         }
-        assert!(missing.is_empty(), "Headstart never offers these games, since their backend does not claim them:
+        assert!(missing.is_empty(), "HeadStart never offers these games, since their backend does not claim them:
 {}", missing.join("
 "));
     }
@@ -906,7 +906,7 @@ files = ["../Data/*.pak"]
         let claimed = none.identify_with(&pz, &fake_fs(&[]), &NoProcess).unwrap();
         let (id, entry) = none.claim_package(claimed, &pz, Some(&catalog)).unwrap();
         assert!(entry.is_some() && id.dll.is_none() && !id.info.supported, "{:?}", id.info);
-        assert!(id.info.backend.contains("this Headstart has none"), "{}", id.info.backend);
+        assert!(id.info.backend.contains("this HeadStart has none"), "{}", id.info.backend);
     }
 
     fn probe(exe: &str) -> Probe {

@@ -100,7 +100,7 @@ describe("the language picker", () => {
     ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view("en", true) });
     ipcMock.changeSettings.mockRejectedValue("settings.toml is read-only");
     await pick("fr");
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Headstart could not change the language.settings.toml is read-only");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not change the language.settings.toml is read-only");
     expect(select().value).toBe("en");
     act(() => root.unmount());
     root = createRoot(container);

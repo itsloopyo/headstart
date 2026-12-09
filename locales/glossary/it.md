@@ -1,6 +1,6 @@
 # Italian (it)
 
-Tone: friendly, plain, short. Address the player as **tu**, buttons in the imperative (Avvia, Ferma, Salva, Riprova). Nothing that marks the player's gender ("non muoverti", not "resta fermo"). Loanwords stay where players use them (head tracking, tracker, webcam, backend, mod, anti-cheat, PC, FOV). Quotes: «». No dashes other than the hyphen. Headstart takes no article.
+Tone: friendly, plain, short. Address the player as **tu**, buttons in the imperative (Avvia, Ferma, Salva, Riprova). Nothing that marks the player's gender ("non muoverti", not "resta fermo"). Loanwords stay where players use them (head tracking, tracker, webcam, backend, mod, anti-cheat, PC, FOV). Quotes: «». No dashes other than the hyphen. HeadStart takes no article.
 
 | English | Italian |
 |---|---|

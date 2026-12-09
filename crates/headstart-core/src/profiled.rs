@@ -63,8 +63,8 @@ pub fn manual_by_profile(ac: &str) -> Msg {
 /// The warning the player accepts before Headstart loads into a game with `ac`, one line each.
 pub fn manual_warning(ac: &str) -> [String; 3] {
     [
-        format!("{ac} may detect Headstart."),
-        "Once on, Headstart stays loaded in the game until the game closes, even with tracking off.".into(),
+        format!("{ac} may detect HeadStart."),
+        "Once on, HeadStart stays loaded in the game until the game closes, even with tracking off.".into(),
         "Do not join an online server until you close the game.".into(),
     ]
 }
@@ -352,7 +352,7 @@ pub(crate) mod tests {
         assert_eq!(manual_consent(&named("Prey"), false), Ok(()));
         assert_eq!(manual_consent(&Profiled::Untested, false), Ok(()));
         let [first, ..] = manual_warning("PunkBuster");
-        assert_eq!(first, "PunkBuster may detect Headstart.");
+        assert_eq!(first, "PunkBuster may detect HeadStart.");
     }
 
     #[test]

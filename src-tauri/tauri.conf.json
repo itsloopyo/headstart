@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Headstart",
+  "productName": "HeadStart",
   "version": "0.0.3",
   "identifier": "com.cameraunlock.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Headstart",
+        "title": "HeadStart",
         "width": 1180,
         "height": 780,
         "minWidth": 900,
@@ -55,7 +55,7 @@
     "homepage": "https://github.com/itsloopyo/headstart",
     "category": "Utility",
     "shortDescription": "Turns on head tracking in a running game",
-    "longDescription": "Headstart finds the games you have running, tells which engine each one is built on, and loads a head-tracking backend into the ones it supports, fed by any OpenTrack compatible tracker.",
+    "longDescription": "HeadStart finds the games you have running, tells which engine each one is built on, and loads a head-tracking backend into the ones it supports, fed by any OpenTrack compatible tracker.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

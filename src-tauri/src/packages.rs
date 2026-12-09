@@ -120,7 +120,7 @@ impl Packages {
             return Ok(store);
         }
         let root = Known::from_os().map_err(|e| e.to_string())?.packages();
-        let in_use = format!("another Headstart or headstart-cli is using {}; try again once it is done", root.display());
+        let in_use = format!("another HeadStart or headstart-cli is using {}; try again once it is done", root.display());
         let store = Arc::new(Store::open(root, &mut || Err(headstart_core::Error::Invalid(in_use.clone()))).map_err(|e| e.to_string())?);
         *held = Arc::downgrade(&store);
         Ok(store)
@@ -611,7 +611,7 @@ pub async fn package_state(app: AppHandle) -> Result<PackagesView, Msg> {
 #[tauri::command]
 pub fn download_package(app: AppHandle, packages: State<'_, Packages>, id: String, dev: bool) -> Result<(), Msg> {
     if dev && !crate::PRERELEASE_SHOWN {
-        return Err("Only a development build of Headstart downloads a package's dev build".into());
+        return Err("Only a development build of HeadStart downloads a package's dev build".into());
     }
     let catalog = packages.catalog().ok_or_else(|| msg!("package.error.no_catalog"))?;
     let entry = catalog.get(&id).ok_or_else(|| msg!("package.error.not_listed", name = &id))?;
@@ -676,7 +676,7 @@ pub async fn packages_size(app: AppHandle) -> Result<u64, String> {
 fn settings_of(app: &AppHandle, id: &str, dev: bool) -> Result<Option<(Schema, PathBuf)>, Msg> {
     app.state::<App>().ready()?;
     if dev && !crate::PRERELEASE_SHOWN {
-        return Err("Only a development build of Headstart shows a package's dev build".into());
+        return Err("Only a development build of HeadStart shows a package's dev build".into());
     }
     let packages = app.state::<Packages>();
     let catalog = packages.catalog().ok_or_else(|| msg!("package.error.no_catalog"))?;
@@ -697,7 +697,7 @@ fn settings_of(app: &AppHandle, id: &str, dev: bool) -> Result<Option<(Schema, P
         .iter()
         .find(|b| b.name == backend)
         .and_then(|b| b.dll.as_ref().or(b.dll_x86.as_ref()))
-        .ok_or_else(|| format!("Headstart has no {backend} backend to load {} with", entry.name))?;
+        .ok_or_else(|| format!("HeadStart has no {backend} backend to load {} with", entry.name))?;
     let place = Place::for_dll(dll, Known::from_os().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let data = place.package_data(Path::new(&entry.game.exe)).map_err(|e| e.to_string())?;
     Ok(Some((schema, data)))

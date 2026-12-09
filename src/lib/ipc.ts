@@ -575,7 +575,7 @@ export const ipc = {
         // Typed as returning nothing, but at run time it is a promise that can reject.
         await unlisten();
       } catch (u) {
-        throw new Error(`${toldText(problemOf(e))}, and Headstart could not stop listening for its progress: ${String(u)}`);
+        throw new Error(`${toldText(problemOf(e))}, and HeadStart could not stop listening for its progress: ${String(u)}`);
       }
       throw e;
     }
