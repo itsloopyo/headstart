@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use headshot::calibration::{Calibration, Centre, Tick};
 use headshot::camera_tilt::CameraTilt;
 use headshot::hold::Signals;
-use headshot::output::Smoothing;
+use headshot::output::{Smoothing, WEBCAM_SMOOTHING};
 use headshot::pose::Pose;
 use headshot::smoothing::Engine;
 use headshot::tracker::{Frame, Status};
@@ -55,9 +55,13 @@ pub enum MoveFilter {
 }
 
 impl MoveFilter {
-    /// Accela, the owner's pick for Headstart (2026-12-09), where the runtime's own default is One Euro.
+    /// [`WEBCAM_SMOOTHING`]'s.
     pub fn webcam_default() -> MoveFilter {
-        MoveFilter::Accela
+        match WEBCAM_SMOOTHING.after_engine {
+            Engine::OneEuro => MoveFilter::OneEuro,
+            Engine::Accela => MoveFilter::Accela,
+            other => unreachable!("the runtime's filter after Hold is One Euro or Accela, not {other:?}"),
+        }
     }
 }
 
@@ -931,7 +935,7 @@ mod tests {
             engine: Engine::default(),
             moves: 0.0,
             move_filter: MoveFilter::webcam_default(),
-            move_amount: headshot::output::WEBCAM_SMOOTHING.after_hold,
+            move_amount: WEBCAM_SMOOTHING.after_hold,
             camera_tilt: false,
         }
     }
@@ -995,7 +999,7 @@ mod tests {
             }
             last = sent;
         }
-        // The filter after Hold is still a little short of a stopped turn six
+        // The filter after Hold (WEBCAM_SMOOTHING's) is still a little short of a stopped turn six
         // frames on.
         assert!(last > 15.5, "a turn that stopped at 18 degrees was sent as {last} six frames on");
     }
