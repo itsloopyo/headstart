@@ -269,6 +269,17 @@ Move HudMove(const rendering::NdcPoint& ndc, const rendering::DrawnPicture& draw
     return {at.x - (hud.topLeftX + hud.width / 2), at.y - (hud.topLeftY + hud.height / 2)};
 }
 
+double SplitScale(const SplitFit& fit, bool fitHeight, bool layoutOn, bool layoutOff, bool side, double screenW, double screenH) {
+    if (!fitHeight) return 1;
+    if (layoutOn && !layoutOff) return screenW / screenH * 9 / 16;
+    return side ? fit.sideSet : fit.sideClear;
+}
+
+SplitCanvas SplitMap(double k, double screenW, double screenH, double panelW, double panelH) {
+    return {kSpriteWidth / 2 * k * panelW / screenW, kSpriteHeight / 2 * panelH / screenH,
+            kSpriteWidth * (k * panelW / 2 / screenW - (k - 1) / 2), kSpriteHeight * panelH / 2 / screenH};
+}
+
 std::string SpriteUnsettled(double pictureShape, double screenW, double screenH, bool settingsRead, std::optional<std::uint32_t> split) {
     if (!(screenW > 0) || !(screenH > 0)) return "the game window's size does not read";
     if (!(pictureShape > 0)) return "the camera's aspect has not been read yet";
@@ -342,6 +353,145 @@ CanvasFit FindCanvasFit(const image::Image& img, std::uintptr_t update) {
     }
     if (!found) throw std::runtime_error("the cockpit's crosshair update at " + img.Name(update) + " picks no fit of its canvas to the screen");
     return *found;
+}
+
+namespace {
+
+// The instruction after `in`, or one with error set when it is not in the image's code.
+insn::Insn After(const image::Image& img, const insn::Insn& in) {
+    const std::uintptr_t p = in.Next();
+    if (!img.InCode(p) || !img.InCode(p + 15)) return insn::Insn{p, 0, true};
+    return insn::Decode(p);
+}
+
+bool IsJcc(const insn::Insn& in, unsigned shortOp) { return in.op == shortOp || in.op == (0x0F00 | (shortOp + 0x10)); }
+
+// A float the image keeps at `address`.
+std::optional<double> FloatAt(const image::Image& img, std::uintptr_t address) {
+    std::uint32_t bits = 0;
+    if (!img.U32(address, bits)) return std::nullopt;
+    float f = 0;
+    std::memcpy(&f, &bits, sizeof f);
+    return std::isfinite(f) ? std::optional<double>(f) : std::nullopt;
+}
+
+// movss xmm0, [address] (F3 0F 10 05): the float loaded.
+std::optional<double> LoadedConstant(const image::Image& img, const insn::Insn& in) {
+    if (in.error || in.op != 0x0F10 || in.rep != 0xF3 || !in.Memory() || in.base != -1 || in.index != -1) return std::nullopt;
+    return FloatAt(img, static_cast<std::uint32_t>(in.disp));
+}
+
+// cmp byte [ecx + d], 0 (80 /7 ib): d.
+std::optional<std::uint32_t> EcxByteZero(const insn::Insn& in) {
+    if (in.error || in.op != 0x80 || in.reg != 7 || !in.Memory() || in.base != insn::kEcx || in.index != -1 || !in.hasImm || in.imm != 0)
+        return std::nullopt;
+    return static_cast<std::uint32_t>(in.disp);
+}
+
+// The two layout bytes of the call at `fn`: cmp byte [ecx + on], 0; je; cmp
+// byte [ecx + off], 0; jne; mov al, 1; ret.
+std::optional<std::pair<std::uint32_t, std::uint32_t>> LayoutBytes(const image::Image& img, std::uintptr_t fn) {
+    if (!img.InCode(fn) || !img.InCode(fn + 15)) return std::nullopt;
+    const insn::Insn a = insn::Decode(fn);
+    const auto on = EcxByteZero(a);
+    const insn::Insn je = After(img, a);
+    if (!on || !IsJcc(je, 0x74)) return std::nullopt;
+    const insn::Insn b = After(img, je);
+    const auto off = EcxByteZero(b);
+    const insn::Insn jne = After(img, b);
+    if (!off || !IsJcc(jne, 0x75)) return std::nullopt;
+    const insn::Insn one = After(img, jne);
+    if (one.error || one.op != 0xB0 || one.imm != 1 || !After(img, one).Ret()) return std::nullopt;
+    return std::make_pair(*on, *off);
+}
+
+}  // namespace
+
+SplitFit FindSplitFit(const image::Image& img, std::uintptr_t update, std::uint32_t split) {
+    SplitFit fit;
+    std::optional<SplitFit> found;
+    for (std::uintptr_t p = update; p < update + kCockpitSpan && img.InCode(p) && img.InCode(p + 15);) {
+        const insn::Insn cmp = insn::Decode(p);
+        if (cmp.error) break;
+        p = cmp.Next();
+        // cmp dword [r + split], 0 (83 /7 ib), the cockpit in r.
+        if (cmp.op != 0x83 || cmp.reg != 7 || !cmp.Memory() || cmp.base < 0 || cmp.base == insn::kEsp || cmp.index != -1 ||
+            static_cast<std::uint32_t>(cmp.disp) != split || cmp.imm != 0)
+            continue;
+        const insn::Insn je = After(img, cmp);
+        const insn::Insn call = After(img, je);
+        const insn::Insn test = After(img, call);
+        const insn::Insn jne = After(img, test);
+        const insn::Insn side = After(img, jne);
+        const insn::Insn jne2 = After(img, side);
+        const insn::Insn clear = After(img, jne2);
+        const insn::Insn jmp = After(img, clear);
+        const insn::Insn set = After(img, jmp);
+        if (!IsJcc(je, 0x74) || call.error || call.op != 0xE8 || test.error || test.op != 0x84 || test.mod != 3 || test.reg != insn::kEax ||
+            test.rm != insn::kEax || !IsJcc(jne, 0x75))
+            continue;
+        // cmp byte [cockpit + side], al (38 /r).
+        if (side.error || side.op != 0x38 || side.reg != insn::kEax || !side.Memory() || side.base != cmp.base || side.index != -1 || !IsJcc(jne2, 0x75))
+            continue;
+        const auto k0 = LoadedConstant(img, clear), k1 = LoadedConstant(img, set);
+        if (!k0 || !k1 || jmp.error || (jmp.op != 0xEB && jmp.op != 0xE9)) continue;
+        const auto layout = LayoutBytes(img, call.target);
+        if (!layout) continue;
+        if (found) throw std::runtime_error("the cockpit's crosshair update at " + img.Name(update) + " lays its canvas over a split screen twice");
+        fit.layoutOn = layout->first;
+        fit.layoutOff = layout->second;
+        fit.side = static_cast<std::uint32_t>(side.disp);
+        fit.sideClear = *k0;
+        fit.sideSet = *k1;
+        found = fit;
+    }
+    if (!found) throw std::runtime_error("the cockpit's crosshair update at " + img.Name(update) + " lays its canvas over no split screen");
+    fit = *found;
+    // mov eax, [screen] (A1), then mov r, [eax + w] and mov r, [eax + w + 4].
+    std::optional<std::pair<std::uintptr_t, std::uint32_t>> screen;
+    for (std::uintptr_t p = update; p < update + kCockpitSpan && img.InCode(p) && img.InCode(p + 15);) {
+        const insn::Insn load = insn::Decode(p);
+        if (load.error) break;
+        p = load.Next();
+        if (load.op != 0xA1) continue;
+        std::optional<std::uint32_t> w;
+        insn::Insn in = load;
+        for (int i = 0; i < kScreenReadInsns; ++i) {
+            in = After(img, in);
+            if (in.error) break;
+            if (in.op != 0x8B || !in.Memory() || in.base != insn::kEax || in.index != -1) continue;
+            const auto d = static_cast<std::uint32_t>(in.disp);
+            if (!w) w = d;
+            else if (d == *w + 4) {
+                if (screen && (screen->first != load.imm || screen->second != *w))
+                    throw std::runtime_error("the cockpit's crosshair update at " + img.Name(update) + " reads two different screen sizes");
+                screen = std::make_pair(static_cast<std::uintptr_t>(load.imm), *w);
+                break;
+            }
+        }
+    }
+    if (!screen) throw std::runtime_error("the cockpit's crosshair update at " + img.Name(update) + " reads no screen size");
+    fit.screen = screen->first;
+    fit.screenW = screen->second;
+    fit.screenH = screen->second + 4;
+    // mov r, ecx, then the first mov r2, [r + player].
+    std::optional<int> cockpit;
+    for (std::uintptr_t p = update; p < update + kCockpitPlayerSpan && img.InCode(p) && img.InCode(p + 15);) {
+        const insn::Insn in = insn::Decode(p);
+        if (in.error) break;
+        p = in.Next();
+        if (!cockpit) {
+            if (in.op == 0x8B && in.mod == 3 && in.rm == insn::kEcx && in.reg != insn::kEcx) cockpit = in.reg;
+            else if (in.op == 0x89 && in.mod == 3 && in.reg == insn::kEcx && in.rm != insn::kEcx) cockpit = in.rm;
+            continue;
+        }
+        if (in.op == 0x8B && in.Memory() && in.base == *cockpit && in.index == -1 && in.hasDisp) {
+            fit.player = static_cast<std::uint32_t>(in.disp);
+            break;
+        }
+    }
+    if (!fit.player) throw std::runtime_error("the cockpit's crosshair update at " + img.Name(update) + " reads no player off the cockpit");
+    return fit;
 }
 
 std::optional<std::uint32_t> FindParts(std::uintptr_t unit, std::uint32_t span, const std::set<std::uint32_t>& vtables) {

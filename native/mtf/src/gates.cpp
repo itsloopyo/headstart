@@ -196,7 +196,7 @@ std::string Gates::HeldBy(std::uintptr_t camera, std::uintptr_t player) const {
 
 bool Gates::Aiming(std::uintptr_t player) const {
 #ifndef _WIN64
-    if (aimingOnCrosshair_ && reticle::Shown().value_or(false)) return true;
+    if (aimingOnCrosshair_ && reticle::Shown(player).value_or(false)) return true;
 #endif
     // An aiming path is never the camera root, so no camera is needed.
     return std::any_of(aiming_.begin(), aiming_.end(), [&](const LivePath& p) { return Truthy(p, 0, player); });

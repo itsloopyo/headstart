@@ -40,6 +40,10 @@
 // it moves each part's position, lets the matrices be built, and puts the
 // HUD's position back. With [players] each unit moves by the view of the
 // player it belongs to.
+//
+// With [players] and sprites, each sprite moves by the view of the player
+// whose cockpit builds it (SplitFit's player), and in a split screen's panel
+// by the cockpit's own map of that panel onto its canvas.
 namespace uht::mtf::reticle {
 
 // Finds the shooter class and either the sprite transform build and
@@ -56,7 +60,8 @@ void WatchShown(const image::Image& img, const dti::Registry& reg, const std::st
 
 // Whether any crosshair sprite the HUD built in the last kUnbuiltMs read
 // truthy in the watched field; nothing while the HUD built none in that time.
-// Any thread.
-std::optional<bool> Shown();
+// With `player` (not 0), only the sprites of that player's cockpit and those
+// whose cockpit is not known count. Any thread.
+std::optional<bool> Shown(std::uintptr_t player);
 
 }  // namespace uht::mtf::reticle

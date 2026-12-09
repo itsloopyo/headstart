@@ -68,8 +68,14 @@ struct Fields {
 };
 
 // sCamera::Viewport's fields, by their offsets, read with [players] only.
+// `visible` is 0 where the class registers no mVisible: a viewport is then
+// drawn while bit 0 of its mAttr, at `attr`, is set, which is the bit the
+// camera system's own draw loop tests (re5dx9.exe 0x442036 to 0x442056: a
+// viewport is skipped unless (mAttr & 1); the byte before mNo it also tests
+// is set to 1 when the viewport is made, 0x439953, and not written by the
+// camera code after that, read 2026-12-09).
 struct ViewportFields {
-    std::uint32_t visible = 0, region = 0;
+    std::uint32_t visible = 0, region = 0, attr = 0;
 };
 
 // The camera's posed eye, target and up, written in place of its own. The FOV
@@ -102,8 +108,9 @@ struct Seat {
     // This update's.
     std::uintptr_t camera = 0, player = 0;
     bool visible = false, panel = false, posed = false;
-    // The width over height of the viewport's part of the window; 0 unread.
-    double shape = 0;
+    // The width over height of the viewport's part of the window, and its
+    // width and height in back buffer pixels; 0 unread.
+    double shape = 0, regionW = 0, regionH = 0;
     Saved saved;
 };
 
@@ -202,13 +209,21 @@ std::string Logged(Seat& seat, std::string why) {
 // frame's.
 void ReadViewport(std::uintptr_t vp, Seat& seat) {
     seat.visible = true;
-    seat.shape = 0;
+    seat.shape = seat.regionW = seat.regionH = 0;
     if (!g->viewport) return;
-    std::uint8_t visible = 0;
-    seat.visible = cameraunlock::memory::SafeCopy(&visible, vp + g->viewport->visible, 1) && visible;
+    if (g->viewport->visible) {
+        std::uint8_t visible = 0;
+        seat.visible = cameraunlock::memory::SafeCopy(&visible, vp + g->viewport->visible, 1) && visible;
+    } else {
+        std::uint32_t attr = 0;
+        seat.visible = cameraunlock::memory::SafeCopy(&attr, vp + g->viewport->attr, sizeof attr) && (attr & 1) != 0;
+    }
     std::array<std::int32_t, 4> r{};
-    if (cameraunlock::memory::SafeCopy(r.data(), vp + g->viewport->region, sizeof r) && r[2] > r[0] && r[3] > r[1])
-        seat.shape = static_cast<double>(r[2] - r[0]) / (r[3] - r[1]);
+    if (cameraunlock::memory::SafeCopy(r.data(), vp + g->viewport->region, sizeof r) && r[2] > r[0] && r[3] > r[1]) {
+        seat.regionW = r[2] - r[0];
+        seat.regionH = r[3] - r[1];
+        seat.shape = seat.regionW / seat.regionH;
+    }
 }
 
 // Split screen: a viewport not the window's shape while more than one is
@@ -342,6 +357,8 @@ void Publish(const Seat& seat) {
     frame.drawn = seat.visible && seat.camera;
     frame.player = seat.player;
     frame.panel = seat.panel;
+    frame.panelW = seat.regionW;
+    frame.panelH = seat.regionH;
     // Kept on frames drawn as the game left them too, so the crosshair can tell its HUD's place while the pose is held.
     if (saved.aspect > 0) frame.aspect = saved.aspect;
     if (!seat.posed) return;
@@ -542,14 +559,21 @@ void Install(const image::Image& img, const dti::Registry& reg, uht::view::Track
     int players = profile.players.viewports;
     if (players > 1) {
         const auto visible = props::Find(img, reg, *viewport, "mVisible");
+        const auto attr = props::Find(img, reg, *viewport, "mAttr");
         const auto region = props::Find(img, reg, *viewport, "mRegion");
-        if (visible && visible->offset && visible->type == props::Type::Bool && region && region->offset && region->type == props::Type::Rect) {
-            g->viewport = {visible->offset, region->offset};
+        const bool regionHeld = region && region->offset && region->type == props::Type::Rect;
+        if (regionHeld && visible && visible->offset && visible->type == props::Type::Bool) {
+            g->viewport = ViewportFields{visible->offset, region->offset, 0};
             log::Line("view: the first %d viewports are a local player's each (mVisible at +0x%X, mRegion at +0x%X)", players, visible->offset,
                       region->offset);
+        } else if (regionHeld && attr && attr->offset && (attr->type == props::Type::U32 || attr->type == props::Type::S32)) {
+            g->viewport = ViewportFields{0, region->offset, attr->offset};
+            log::Line("view: the first %d viewports are a local player's each, drawn while bit 0 of mAttr (+0x%X) is set, as sCamera::Viewport "
+                      "registers no mVisible (mRegion at +0x%X)",
+                      players, attr->offset, region->offset);
         } else {
             players = 1;
-            log::Line("view: sCamera::Viewport registers no mVisible flag or no mRegion rect, so only player one is tracked");
+            log::Line("view: sCamera::Viewport registers no mVisible flag or 32-bit mAttr, or no mRegion rect, so only player one is tracked");
         }
     }
     g->seats.resize(players);

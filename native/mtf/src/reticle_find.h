@@ -199,6 +199,59 @@ struct CanvasFit {
 };
 CanvasFit FindCanvasFit(const image::Image& img, std::uintptr_t update);
 
+// How the cockpit lays its canvas over a split screen's panel, while its
+// dword at +split is set (Resident Evil 5's split screen co-op, re5dx9.exe
+// 0x9F23D7 to 0x9F2651, read 2026-12-09 off an image of the running game).
+// Each local player has a cockpit of its own, whose player is the uPlayer it
+// keeps at +player: the update loads it first (0x9F2291) and reads that
+// player's trace off it (0x9F235E). It projects the aim through its player's
+// viewport, the one the camera system keeps for that player (0x9F23BC), to a
+// pixel (px, py) of the viewport, measured from the viewport's own top left
+// (0x9F2477 to 0x9F24B1), and turns it into canvas units against the whole
+// back buffer, W by H, read off the object at a static pointer
+// (0x9F24C4 to 0x9F24D4):
+//   x = 1280 * (K * px / W - (K - 1) / 2), y = 720 * py / H.
+// K is 1 while CanvasFit's byte is clear (0x9F261B). While it is set, K is
+// (W / H) * 9 / 16 when a call on the camera system answers true, which it
+// does while one byte of it is set and the next is clear (0x763170), and
+// otherwise one of two constants, by whether a byte of the cockpit is clear
+// (0x9F251B to 0x9F252D: 1.009375 clear, 0.990625 set).
+// Found from the compare of the cockpit's split dword that is followed by
+// je, a call, test al, al, jne, cmp byte [cockpit + side], al, jne and the two
+// constants' loads (0x9F2505); the call's code (cmp byte [ecx + on], 0, je,
+// cmp byte [ecx + off], 0, jne, mov al, 1, ret); the static pointer loaded
+// into eax and the two dwords a 4 apart read off it within kScreenReadInsns
+// after; and the first load off the register the update copies ecx into
+// within kCockpitPlayerSpan of its start. Throws when one is not found, or
+// any is found twice.
+inline constexpr std::uintptr_t kCockpitPlayerSpan = 0x30;
+inline constexpr int kScreenReadInsns = 6;
+struct SplitFit {
+    std::uintptr_t screen = 0;
+    std::uint32_t screenW = 0, screenH = 0;
+    std::uint32_t layoutOn = 0, layoutOff = 0;
+    std::uint32_t side = 0;
+    double sideClear = 0, sideSet = 0;
+    std::uint32_t player = 0;
+};
+SplitFit FindSplitFit(const image::Image& img, std::uintptr_t update, std::uint32_t split);
+
+// The K of SplitFit's mapping: from CanvasFit's byte, the camera system's two
+// layout bytes, the cockpit's side byte and the back buffer's size.
+double SplitScale(const SplitFit& fit, bool fitHeight, bool layoutOn, bool layoutOff, bool side, double screenW, double screenH);
+
+// A split screen panel's crosshair move in canvas units (x right, y down,
+// from where the clean aim rests) for a point at `ndc` in the panel's
+// picture, and where the cockpit puts the clean aim, the panel's centre: from
+// SplitFit's mapping with `k`, a `panelW` by `panelH` viewport on a `screenW`
+// by `screenH` back buffer. The constant terms leave the move; the rest keeps
+// them.
+struct SplitCanvas {
+    double perNdcX = 0, perNdcY = 0, restX = 0, restY = 0;
+    Move At(const rendering::NdcPoint& ndc) const { return {perNdcX * ndc.x, -perNdcY * ndc.y}; }
+};
+SplitCanvas SplitMap(double k, double screenW, double screenH, double panelW, double panelH);
+
 // The cockpit's canvas, fitted by height when the byte CanvasFit names is set
 // and by width when it is clear.
 inline rendering::HudSpace SpriteSpace(bool fitHeight) {

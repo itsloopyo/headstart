@@ -1956,6 +1956,114 @@ void TheCanvasFitIsFoundInTheCockpit() {
     }));
 }
 
+// The call that says whether the camera system's split layout is the one
+// that scales by the screen's shape, as re5dx9.exe 0x763170 holds it.
+std::vector<std::uint8_t> AsksTheLayout(std::uint32_t on, std::uint32_t off) {
+    std::vector<std::uint8_t> b{0x80, 0xB9};  // cmp byte ptr [ecx+on], 0
+    Le(b, on);
+    b.insert(b.end(), {0x00, 0x74, 0x0C, 0x80, 0xB9});  // je to the clear answer; cmp byte ptr [ecx+off], 0
+    Le(b, off);
+    b.insert(b.end(), {0x00, 0x75, 0x03, 0xB0, 0x01, 0xC3, 0x32, 0xC0, 0xC3});  // jne; mov al, 1; ret; xor al, al; ret
+    return b;
+}
+
+// A cockpit's crosshair update in the shapes FindSplitFit matches, as
+// re5dx9.exe 0x9F2280 holds them: the cockpit copied out of ecx and its player
+// loaded off it, the screen's size read off a static pointer, and the split
+// compare followed by the call to `layout`, the side byte's compare and the
+// two constants' loads. `at` is where the code is placed.
+std::vector<std::uint8_t> LaysOutTheSplit(std::uintptr_t at, std::uintptr_t layout, std::uintptr_t k0, std::uintptr_t k1, std::uint32_t screen,
+                                          std::uint8_t sideOp = 0x38) {
+    std::vector<std::uint8_t> b{0x8B, 0xF9, 0x8B, 0x9F};  // mov edi, ecx; mov ebx, [edi+player]
+    Le(b, 0x1A0);
+    b.push_back(0xA1);  // mov eax, [screen]
+    Le(b, screen);
+    b.insert(b.end(), {0x0F, 0x28, 0xC1, 0x8B, 0x70, 0x50, 0x8B, 0x58, 0x54});  // movaps; mov esi, [eax+0x50]; mov ebx, [eax+0x54]
+    b.insert(b.end(), {0x83, 0xBF});                                            // cmp dword ptr [edi+split], 0
+    Le(b, 0xE0);
+    b.insert(b.end(), {0x00, 0x0F, 0x84});  // je
+    Le(b, 0);
+    b.push_back(0xE8);  // call layout
+    Le(b, static_cast<std::uint32_t>(layout - (at + b.size() + 4)));
+    b.insert(b.end(), {0x84, 0xC0, 0x75, 0x00, sideOp, 0x87});  // test al, al; jne; cmp byte ptr [edi+side], al
+    Le(b, 0x1AA);
+    b.insert(b.end(), {0x75, 0x00, 0xF3, 0x0F, 0x10, 0x05});  // jne; movss xmm0, [k0]
+    Le(b, static_cast<std::uint32_t>(k0));
+    b.insert(b.end(), {0xEB, 0x08, 0xF3, 0x0F, 0x10, 0x05});  // jmp; movss xmm0, [k1]
+    Le(b, static_cast<std::uint32_t>(k1));
+    b.push_back(0xC3);
+    return b;
+}
+
+void TheSplitFitIsFoundInTheCockpit() {
+    {
+        Fake f;
+        const std::uintptr_t k0 = f.Ro({FloatBits(1.009375f)}), k1 = f.Ro({FloatBits(0.990625f)});
+        const std::uintptr_t layout = f.Code(AsksTheLayout(0x3084, 0x3085));
+        const std::uintptr_t at = f.NextCode();
+        CHECK(f.Code(LaysOutTheSplit(at, layout, k0, k1, 0x12345D4)) == at);
+        const reticle::SplitFit fit = reticle::FindSplitFit(f.Img(), at, 0xE0);
+        CHECK(fit.player == 0x1A0 && fit.side == 0x1AA && fit.layoutOn == 0x3084 && fit.layoutOff == 0x3085);
+        CHECK(fit.screen == 0x12345D4 && fit.screenW == 0x50 && fit.screenH == 0x54);
+        CHECK(std::fabs(fit.sideClear - 1.009375) < 1e-6 && std::fabs(fit.sideSet - 0.990625) < 1e-6);
+        // Another split dword is not compared there.
+        CHECK(uht::test::Throws([&] { reticle::FindSplitFit(f.Img(), at, 0xE4); }));
+    }
+    {
+        // The side byte compared with another register than al is not it.
+        Fake f;
+        const std::uintptr_t k0 = f.Ro({FloatBits(1.009375f)}), k1 = f.Ro({FloatBits(0.990625f)});
+        const std::uintptr_t layout = f.Code(AsksTheLayout(0x3084, 0x3085));
+        const std::uintptr_t at = f.NextCode();
+        std::vector<std::uint8_t> b = LaysOutTheSplit(at, layout, k0, k1, 0x12345D4);
+        // cmp byte ptr [edi+side], cl
+        const std::vector<std::uint8_t> sideAl{0x38, 0x87};
+        const auto side = std::search(b.begin(), b.end(), sideAl.begin(), sideAl.end());
+        CHECK(side != b.end());
+        *(side + 1) = 0x8F;
+        f.Code(b);
+        CHECK(uht::test::Throws([&] { reticle::FindSplitFit(f.Img(), at, 0xE0); }));
+    }
+    {
+        // A call that is not the layout's two bytes is not it.
+        Fake f;
+        const std::uintptr_t k0 = f.Ro({FloatBits(1.009375f)}), k1 = f.Ro({FloatBits(0.990625f)});
+        const std::uintptr_t layout = f.Code({0xB0, 0x01, 0xC3});
+        const std::uintptr_t at = f.NextCode();
+        f.Code(LaysOutTheSplit(at, layout, k0, k1, 0x12345D4));
+        CHECK(uht::test::Throws([&] { reticle::FindSplitFit(f.Img(), at, 0xE0); }));
+    }
+}
+
+void TheSplitPanelMapsAsTheCockpitDoes() {
+    reticle::SplitFit fit;
+    fit.sideClear = 1.009375;
+    fit.sideSet = 0.990625;
+    // The width fit (16:9 and narrower) leaves the width as it is.
+    CHECK(reticle::SplitScale(fit, false, true, false, true, 1280, 720) == 1);
+    // The height fit scales by the screen's shape over 16:9 in one layout, by the side's constant in the other.
+    CHECK(std::fabs(reticle::SplitScale(fit, true, true, false, false, 2560, 1080) - 2560.0 / 1080 * 9 / 16) < 1e-12);
+    CHECK(reticle::SplitScale(fit, true, false, false, false, 2560, 1080) == 1.009375);
+    CHECK(reticle::SplitScale(fit, true, true, true, true, 2560, 1080) == 0.990625);
+    // An 800x360 panel of a 1280x720 screen, unscaled: the clean aim rests at the panel's centre in canvas units,
+    // and the panel's right edge (ndc x 1) and top edge (ndc y 1) are half a panel away.
+    const reticle::SplitCanvas m = reticle::SplitMap(1, 1280, 720, 800, 360);
+    CHECK(uht::test::Near(m.restX, 400) && uht::test::Near(m.restY, 180));
+    const reticle::Move right = m.At({1, 0}), up = m.At({0, 1});
+    CHECK(uht::test::Near(right.x, 400) && uht::test::Near(right.y, 0) && uht::test::Near(up.x, 0) && uht::test::Near(up.y, -180));
+    // The cockpit's own map of a pixel: x = 1280 (K px / W - (K - 1) / 2), y = 720 py / H, so the move is the
+    // difference of the map at the point and at the panel's centre.
+    const double k = 1.009375, w = 2560, h = 1080, pw = 1500, ph = 540;
+    const auto map = [&](double px, double py) { return std::make_pair(1280 * (k * px / w - (k - 1) / 2), 720 * py / h); };
+    const reticle::SplitCanvas s = reticle::SplitMap(k, w, h, pw, ph);
+    const auto centre = map(pw / 2, ph / 2);
+    CHECK(uht::test::Near(s.restX, centre.first) && uht::test::Near(s.restY, centre.second));
+    const rendering::NdcPoint ndc{0.3, -0.4};
+    const auto there = map((ndc.x + 1) / 2 * pw, (1 - ndc.y) / 2 * ph);
+    const reticle::Move mv = s.At(ndc);
+    CHECK(uht::test::Near(mv.x, there.first - centre.first) && uht::test::Near(mv.y, there.second - centre.second));
+}
+
 // MtString's constructor as FindStringLayout matches it: the count of
 // references, the length at +`length` and the text copied from +`text`. The
 // registers and what is around it are this test's own.
@@ -3239,8 +3347,11 @@ void ThePlayersAreRead() {
     for (const char* bad : {"viewports = 1", "viewports = 5", ""})
         CHECK(uht::test::Throws([&] { profile::Parse(kTestHead + kTestFollow + "[players]\n" + bad + "\n", "test"); }));
     CHECK(uht::test::Throws([&] { profile::Parse(kTestHead + "[players]\nviewports = 2\n", "test"); }));
+    // A crosshair of sprites moves by each player's view; one of GUIs is player one's alone.
+    CHECK(profile::Parse(kTestHead + kTestFollow + "[reticle]\nsprites = \"a\"\nshooter = \"uShooter\"\n[players]\nviewports = 2\n", "test")
+              .players.viewports == 2);
     CHECK(uht::test::Throws([&] {
-        profile::Parse(kTestHead + kTestFollow + "[reticle]\nsprites = \"a\"\nshooter = \"uShooter\"\n[players]\nviewports = 2\n", "test");
+        profile::Parse(kTestHead + kTestFollow + "[reticle]\ngui = [\"uGUIHudA\"]\ncanvas = \"sMhCamera.mVirtualRect\"\n[players]\nviewports = 2\n", "test");
     }));
 }
 
@@ -3315,6 +3426,8 @@ int main() {
     Run("TheStatusBitIsFoundByTheActionsThatSetIt", TheStatusBitIsFoundByTheActionsThatSetIt);
     Run("TheCockpitsAnchorIsFoundByItsEasing", TheCockpitsAnchorIsFoundByItsEasing);
     Run("TheCanvasFitIsFoundInTheCockpit", TheCanvasFitIsFoundInTheCockpit);
+    Run("TheSplitFitIsFoundInTheCockpit", TheSplitFitIsFoundInTheCockpit);
+    Run("TheSplitPanelMapsAsTheCockpitDoes", TheSplitPanelMapsAsTheCockpitDoes);
     Run("AnMtStringsLayoutIsReadOffItsConstructor", AnMtStringsLayoutIsReadOffItsConstructor);
     Run("ThePartsAreFoundInTheirUnit", ThePartsAreFoundInTheirUnit);
     Run("APartIsMovedOnlyToAFiniteFloat", APartIsMovedOnlyToAFiniteFloat);

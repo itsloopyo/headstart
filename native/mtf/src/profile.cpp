@@ -231,7 +231,8 @@ Players ReadPlayers(Reader& r, const toml::table& t, const Profile& p) {
     out.viewports = static_cast<int>(*n);
     if (!p.firstPerson || p.firstPerson->follow.empty())
         r.Fail("[players] tells the players apart by the one each camera belongs to, so it needs [first_person] with follow");
-    if (p.reticle && p.reticle->parts.empty()) r.Fail("[players] moves a crosshair of parts for each player; [reticle] sprites and gui are player one's alone");
+    if (p.reticle && p.reticle->parts.empty() && p.reticle->sprites.empty())
+        r.Fail("[players] moves a crosshair of parts or sprites for each player; a [reticle] gui is player one's alone");
     return out;
 }
 

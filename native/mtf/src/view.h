@@ -57,11 +57,13 @@ struct Frame {
     // or not; 0 until one is.
     double fovY = 0, aspect = 0;
     // [players] only. Whether the viewport was drawn from a camera, the player
-    // that camera belongs to (0 for none), and whether the viewport takes only
-    // a part of the window (a split screen's panel).
+    // that camera belongs to (0 for none), whether the viewport takes only
+    // a part of the window (a split screen's panel), and the viewport's width
+    // and height in back buffer pixels (0 unread).
     bool drawn = false;
     std::uintptr_t player = 0;
     bool panel = false;
+    double panelW = 0, panelH = 0;
 };
 Frame LastFrame();
 
