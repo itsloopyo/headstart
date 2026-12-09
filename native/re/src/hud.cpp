@@ -92,35 +92,35 @@ Hud::Hud(const std::optional<profile::Reticle>& reticle, const std::optional<pro
         throw std::runtime_error("hud: via.Size has no System.Single w and h");
     sizeW_ = w.offset, sizeH_ = h.offset;
     if (reticle && reticle->lensDistortion) {
-        // Each part is looked for without throwing: a game whose engine lacks
-        // one keeps its reticle on the projection, and its head pose is not
-        // held for want of a crosshair.
-        const auto method = [&tdb](const rt::Type* type, const char* name, int params, const char* returns, bool isStatic = false) -> void* {
-            if (!type) return nullptr;
-            const rt::Method m = tdb.FindMethod(*type, name, params);
-            if (!m.fn || m.isStatic != isStatic || !m.returnType || tdb.FullName(*m.returnType) != returns) return nullptr;
-            return m.fn;
-        };
-        postType_ = tdb.FindType("via.render.LDRPostProcess");
-        lensType_ = tdb.FindType("via.render.LDRLensDistortion");
-        configType_ = tdb.FindType("via.render.RenderConfig");
-        const rt::Type* setting = tdb.FindType("via.render.RenderConfig.LensDistortionSetting");
-        const rt::Type* gameObject = tdb.FindType("via.GameObject");
-        getLens_ = reinterpret_cast<Getter>(method(postType_, "get_LensDistortion", 0, "via.render.LDRLensDistortion"));
-        lensEffective_ = reinterpret_cast<BoolGetter>(method(lensType_, "get_Effective", 0, "System.Boolean"));
-        lensProjected_ = reinterpret_cast<LensMap>(method(lensType_, "calcProjectedCoord", 1, "via.vec2"));
-        cameraAspect_ = reinterpret_cast<FloatGetter>(method(tdb.FindType("via.Camera"), "get_AspectRatio", 0, "System.Single"));
-        renderConfig_ = reinterpret_cast<StaticGetter>(method(tdb.FindType("via.render.Renderer"), "get_RenderConfig", 0, "via.render.RenderConfig", true));
-        lensSetting_ = reinterpret_cast<IntGetter>(method(configType_, "getLensDistortionSetting", 0, "via.render.RenderConfig.LensDistortionSetting"));
-        const rt::Method find = gameObject ? tdb.FindMethodTaking(*gameObject, "getComponent", "System.Type") : rt::Method{};
-        getComponent_ = reinterpret_cast<Find1>(find.isStatic ? nullptr : find.fn);
-        // The engine's own layouts are the boundary here: one that differs
-        // leaves the reticle on the projection, with the reason logged.
+        // Each part is looked for inside the try: a game whose engine lacks
+        // one, or holds it in a shape the lookups refuse (an overload they
+        // cannot tell apart), keeps its reticle on the projection, and its
+        // head pose is not held for want of a crosshair.
         std::string fault;
         try {
+            const auto method = [&tdb](const rt::Type* type, const char* name, int params, const char* returns, bool isStatic = false) -> void* {
+                if (!type) return nullptr;
+                const rt::Method m = tdb.FindMethod(*type, name, params);
+                if (!m.fn || m.isStatic != isStatic || !m.returnType || tdb.FullName(*m.returnType) != returns) return nullptr;
+                return m.fn;
+            };
+            postType_ = tdb.FindType("via.render.LDRPostProcess");
+            lensType_ = tdb.FindType("via.render.LDRLensDistortion");
+            configType_ = tdb.FindType("via.render.RenderConfig");
+            const rt::Type* gameObject = tdb.FindType("via.GameObject");
+            getLens_ = reinterpret_cast<Getter>(method(postType_, "get_LensDistortion", 0, "via.render.LDRLensDistortion"));
+            lensEffective_ = reinterpret_cast<BoolGetter>(method(lensType_, "get_Effective", 0, "System.Boolean"));
+            lensProjected_ = reinterpret_cast<LensMap>(method(lensType_, "calcProjectedCoord", 1, "via.vec2"));
+            cameraAspect_ = reinterpret_cast<FloatGetter>(method(tdb.FindType("via.Camera"), "get_AspectRatio", 0, "System.Single"));
+            renderConfig_ = reinterpret_cast<StaticGetter>(method(tdb.FindType("via.render.Renderer"), "get_RenderConfig", 0, "via.render.RenderConfig", true));
+            lensSetting_ = reinterpret_cast<IntGetter>(method(configType_, "getLensDistortionSetting", 0, "via.render.RenderConfig.LensDistortionSetting"));
+            const rt::Method find = gameObject ? tdb.FindMethodTaking(*gameObject, "getComponent", "System.Type") : rt::Method{};
+            getComponent_ = reinterpret_cast<Find1>(find.isStatic ? nullptr : find.fn);
+            // The engine's own layouts are the boundary here too.
             const rt::Type* vec2 = tdb.FindType("via.vec2");
             if (!vec2) throw std::runtime_error("the type database has no via.vec2");
             tdb.RequireFloats(*vec2, {"x", "y"}, sizeof(float) * 4);
+            const rt::Type* setting = tdb.FindType("via.render.RenderConfig.LensDistortionSetting");
             if (!setting) throw std::runtime_error("the type database has no via.render.RenderConfig.LensDistortionSetting");
             if (tdb.ValueSize(*setting) != sizeof(int)) throw std::runtime_error("via.render.RenderConfig.LensDistortionSetting is not 4 bytes");
             lensOff_ = static_cast<int>(tdb.EnumConstant(*setting, "OFF"));
@@ -128,6 +128,7 @@ Hud::Hud(const std::optional<profile::Reticle>& reticle, const std::optional<pro
             fault = e.what();
         }
         const std::pair<bool, const char*> parts[] = {
+            {fault.empty(), fault.c_str()},
             {getLens_, "via.render.LDRPostProcess.get_LensDistortion"},
             {lensEffective_, "via.render.LDRLensDistortion.get_Effective"},
             {lensProjected_, "via.render.LDRLensDistortion.calcProjectedCoord answering a via.vec2"},
@@ -135,11 +136,10 @@ Hud::Hud(const std::optional<profile::Reticle>& reticle, const std::optional<pro
             {renderConfig_, "the static via.render.Renderer.get_RenderConfig"},
             {lensSetting_, "via.render.RenderConfig.getLensDistortionSetting"},
             {getComponent_, "via.GameObject.getComponent(System.Type)"},
-            {fault.empty(), fault.c_str()},
         };
         for (const auto& [found, name] : parts) {
             if (found) continue;
-            log::Line("hud: [reticle] lens_distortion, but the engine has no %s, so the reticle is placed by the projection alone", name);
+            log::Line("hud: [reticle] lens_distortion, but %s%s, so the reticle is placed by the projection alone", fault.empty() ? "the engine has no " : "", name);
             lensProjected_ = nullptr;
             break;
         }
