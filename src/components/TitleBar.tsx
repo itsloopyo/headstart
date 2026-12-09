@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { languageKnown, t, type Key } from "@/lib/i18n";
+import { ipc } from "@/lib/ipc";
 import { palette } from "@/lib/palette";
 
 const appWindow = getCurrentWindow();
@@ -30,6 +31,10 @@ function useMaximized() {
 
 export function TitleBar({ children }: { children?: React.ReactNode }) {
   const maximized = useMaximized();
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    void ipc.version().then(setVersion);
+  }, []);
   return (
     <header data-tauri-drag-region className="flex h-10 flex-none items-center justify-between pl-4">
       <div data-tauri-drag-region className="flex items-center gap-2.5">
@@ -37,6 +42,11 @@ export function TitleBar({ children }: { children?: React.ReactNode }) {
         <span data-tauri-drag-region className="font-display text-[13px] font-semibold text-ink">
           Headstart
         </span>
+        {version && (
+          <span data-tauri-drag-region className="text-[11px] tabular-nums text-muted">
+            {version}
+          </span>
+        )}
       </div>
       <div className="flex items-center gap-3">
         {children}

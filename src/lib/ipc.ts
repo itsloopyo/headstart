@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { problemOf, toldText, type Told } from "./i18n";
@@ -494,6 +495,8 @@ export interface PlayView {
 }
 
 export const ipc = {
+  /** The version of the Headstart running. */
+  version: () => getVersion(),
   listGames: () => invoke<GameRow[]>("list_games"),
   /** `acceptedWarning`: the player accepted the warning for a game with PunkBuster, for this load. */
   enableGame: (pid: number, tryUntested: boolean, acceptedWarning = false) =>
