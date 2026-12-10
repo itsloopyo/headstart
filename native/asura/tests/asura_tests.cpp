@@ -169,6 +169,10 @@ void Split() {
 // ---- the decoder, on bytes in this program's own code
 
 #pragma section(".text$dec", read, execute)
+// clang-cl marks constant data read-only whatever the pragma says, and
+// lld-link puts it in a second .text that is not executable. This makes every
+// .text executable, as MSVC's link already leaves the one it merges these into.
+#pragma comment(linker, "/SECTION:.text,ER")
 __declspec(allocate(".text$dec")) const unsigned char kDecoded[] = {
     0xE8, 0x10, 0x00, 0x00, 0x00,              // call +0x10
     0x0F, 0x82, 0xF0, 0xFF, 0xFF, 0xFF,        // jb -0x10

@@ -39,6 +39,10 @@ namespace {
 // Hand-assembled functions, placed in this executable's code so the walk reads
 // them out of a real mapped image.
 #pragma section(".text$uht", read, execute)
+// clang-cl marks constant data read-only whatever the pragma says, and
+// lld-link puts it in a second .text that is not executable. This makes every
+// .text executable, as MSVC's link already leaves the one it merges these into.
+#pragma comment(linker, "/SECTION:.text,ER")
 __declspec(allocate(".text$uht")) const std::uint8_t kThisInRegister[] = {
     0x56,              // push esi
     0x8B, 0xF1,        // mov esi, ecx
