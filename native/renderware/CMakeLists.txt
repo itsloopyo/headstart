@@ -72,7 +72,10 @@ add_custom_command(TARGET UniversalHeadTracking.RenderWare POST_BUILD
 enable_testing()
 add_executable(uht_rw_tests tests/renderware_tests.cpp)
 target_include_directories(uht_rw_tests PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
-target_link_libraries(uht_rw_tests PRIVATE uht_rw_core)
+target_link_libraries(uht_rw_tests PRIVATE uht_rw_core delayimp)
+# Linked as the backend is, so a system without d3dcompiler_47.dll fails the FXAA test with
+# Compile's reason instead of the whole run failing to start.
+target_link_options(uht_rw_tests PRIVATE /DELAYLOAD:d3dcompiler_47.dll)
 target_compile_definitions(uht_rw_tests PRIVATE UHT_PROFILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/profiles")
 uht_prerelease_profiles(uht_rw_tests)
 add_test(NAME renderware COMMAND uht_rw_tests)
