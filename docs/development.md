@@ -287,9 +287,11 @@ folder's path on one line. Its settings and log go there, as `UniversalHeadTrack
 Games I'm still working on are in a private repo, `itsloopyo/headstart-prerelease`, cloned beside the
 main checkout. Only debug builds include them.
 
-**If you don't have that repo,** set `HEADSTART_NO_PRERELEASE=1` before you build. Without it, the build
-stops and tells you. `CI` does the same thing. Both only work in a git clone. CMake remembers the
-choice, so a build folder configured with one of them set won't build once neither is.
+**If you don't have that repo,** or want a build without it, set `HEADSTART_NO_PRERELEASE=1` before you
+build. If the repo is missing and you don't, the build stops and tells you. `CI` does the same thing
+where the repo is missing. Both only work in a git clone. CMake remembers the choice, so a build
+folder configured with one of them set won't build once neither is (on Windows it's configured again
+by itself).
 
 **If you do,** it's laid out like this one:
 

@@ -46,13 +46,14 @@ foreach ($line in $env_lines) {
 
 # A tree configured by another generator, for a cl.exe this environment no longer gives
 # (Visual Studio updated its tools), or with another HEADSTART_PRERELEASE
-# (native/common/prerelease.cmake), is configured again from scratch. The build checks too,
+# or HEADSTART_NO_PRERELEASE (native/common/prerelease.cmake), is configured again from scratch. The build checks too,
 # since pixi runs the configure step only when CMakeCache.txt is missing or has changed.
 $cache = Join-Path $dir 'CMakeCache.txt'
 function Get-Cached([string]$name) {
     $line = Select-String -Path $cache -Pattern "^$([regex]::Escape($name)):\w+=(.*)$" | Select-Object -First 1
     if ($line) { $line.Matches[0].Groups[1].Value } else { $null }
 }
+$prerelease = if (Test-Path Env:HEADSTART_NO_PRERELEASE) { 'none' } else { "$env:HEADSTART_PRERELEASE" }
 $stale = $null
 if (Test-Path $cache) {
     $cl = (Get-Command cl.exe).Source
@@ -62,8 +63,8 @@ if (Test-Path $cache) {
         $stale = "configured by '$cachedGenerator', not '$generator'"
     } elseif (-not $cachedCl -or [IO.Path]::GetFullPath($cachedCl) -ne [IO.Path]::GetFullPath($cl)) {
         $stale = "configured for $cachedCl, and this environment's cl.exe is $cl"
-    } elseif ("$(Get-Cached 'UHT_PRERELEASE_ENV')" -ne "$env:HEADSTART_PRERELEASE") {
-        $stale = "configured with HEADSTART_PRERELEASE '$(Get-Cached 'UHT_PRERELEASE_ENV')', and it is now '$env:HEADSTART_PRERELEASE'"
+    } elseif ("$(Get-Cached 'UHT_PRERELEASE_ENV')" -ne $prerelease) {
+        $stale = "configured with HEADSTART_PRERELEASE '$(Get-Cached 'UHT_PRERELEASE_ENV')', and it is now '$prerelease'"
     }
 }
 if ($stale) {

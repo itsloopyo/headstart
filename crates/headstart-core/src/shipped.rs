@@ -18,14 +18,17 @@ pub(crate) fn repo() -> PathBuf {
 }
 
 /// headstart-prerelease's `native/`, which may not exist yet unless HEADSTART_PRERELEASE names it. The repository sits beside the
-/// main checkout, which a worktree under `.lab/` shares its git folder with. Only CI, which
-/// cannot fetch the private repository, and a build that sets HEADSTART_NO_PRERELEASE (anyone
-/// without access to it) go without it, and there only this checkout's games are checked.
+/// main checkout, which a worktree under `.lab/` shares its git folder with. CI, which cannot
+/// fetch the private repository, goes without it where it is missing, and a run that sets
+/// HEADSTART_NO_PRERELEASE goes without it always: then only this checkout's games are checked.
 /// HEADSTART_PRERELEASE names another checkout of it to use instead, as native/common/prerelease.cmake reads it.
 pub(crate) fn prerelease_native() -> Option<&'static Path> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
+            if std::env::var_os("HEADSTART_NO_PRERELEASE").is_some() {
+                return None;
+            }
             if let Some(named) = std::env::var_os("HEADSTART_PRERELEASE") {
                 let native = PathBuf::from(&named).join("native");
                 assert!(
@@ -45,7 +48,7 @@ pub(crate) fn prerelease_native() -> Option<&'static Path> {
             let dir = common.parent().and_then(Path::parent).expect("the git folder is inside a checkout").join("headstart-prerelease");
             if dir.join(".git").exists() {
                 Some(dir.join("native"))
-            } else if std::env::var_os("CI").is_some() || std::env::var_os("HEADSTART_NO_PRERELEASE").is_some() {
+            } else if std::env::var_os("CI").is_some() {
                 None
             } else {
                 panic!(

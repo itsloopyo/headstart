@@ -2,8 +2,8 @@
 # repository beside the main checkout, laid out as native/ is (native/<backend>/profiles/,
 # native/<backend>/manifest.prerelease.toml); crates/headstart-core/src/shipped.rs and
 # scripts/prerelease.mjs find it the same way. A git worktree shares the main checkout's
-# git folder, so it is found from any worktree. Only CI and a build that sets
-# HEADSTART_NO_PRERELEASE (anyone without access to it) go without it. HEADSTART_PRERELEASE,
+# git folder, so it is found from any worktree. CI goes without it where it is missing, and a
+# build that sets HEADSTART_NO_PRERELEASE goes without it always. HEADSTART_PRERELEASE,
 # the absolute path of another headstart-prerelease checkout, is used instead of the one beside
 # the main checkout, which every worktree's build reads: a change to a private profile is tried
 # in a worktree of headstart-prerelease named here, never as an uncommitted edit there. The value
@@ -18,9 +18,16 @@
 
 get_property(uht_prerelease_found GLOBAL PROPERTY UHT_PRERELEASE_NATIVE SET)
 if(NOT uht_prerelease_found)
-    set(UHT_PRERELEASE_ENV "$ENV{HEADSTART_PRERELEASE}" CACHE INTERNAL "HEADSTART_PRERELEASE when this tree was configured")
+    if(DEFINED ENV{HEADSTART_NO_PRERELEASE})
+        set(uht_prerelease_env none)
+    else()
+        set(uht_prerelease_env "$ENV{HEADSTART_PRERELEASE}")
+    endif()
+    set(UHT_PRERELEASE_ENV "${uht_prerelease_env}" CACHE INTERNAL "HEADSTART_PRERELEASE when this tree was configured, or none for HEADSTART_NO_PRERELEASE")
 endif()
-if(NOT uht_prerelease_found AND DEFINED ENV{HEADSTART_PRERELEASE})
+if(NOT uht_prerelease_found AND DEFINED ENV{HEADSTART_NO_PRERELEASE})
+    set_property(GLOBAL PROPERTY UHT_PRERELEASE_NATIVE "")
+elseif(NOT uht_prerelease_found AND DEFINED ENV{HEADSTART_PRERELEASE})
     file(TO_CMAKE_PATH "$ENV{HEADSTART_PRERELEASE}" uht_named)
     if(NOT IS_ABSOLUTE "${uht_named}" OR NOT IS_DIRECTORY "${uht_named}/native")
         message(FATAL_ERROR "HEADSTART_PRERELEASE must be the absolute path of a headstart-prerelease checkout, and '$ENV{HEADSTART_PRERELEASE}' has no native folder")
@@ -40,7 +47,7 @@ elseif(NOT uht_prerelease_found)
     get_filename_component(uht_beside ${uht_main_checkout} DIRECTORY)
     if(EXISTS ${uht_beside}/headstart-prerelease/.git)
         set_property(GLOBAL PROPERTY UHT_PRERELEASE_NATIVE ${uht_beside}/headstart-prerelease/native)
-    elseif(DEFINED ENV{CI} OR DEFINED ENV{HEADSTART_NO_PRERELEASE})
+    elseif(DEFINED ENV{CI})
         set_property(GLOBAL PROPERTY UHT_PRERELEASE_NATIVE "")
     else()
         message(FATAL_ERROR "the pre-release games' repository is missing: clone itsloopyo/headstart-prerelease to ${uht_beside}/headstart-prerelease, or set HEADSTART_NO_PRERELEASE=1 to build without them")

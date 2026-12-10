@@ -37,7 +37,9 @@ export function prereleaseRoot() {
   return join(dirname(dirname(common)), "headstart-prerelease");
 }
 
+// HEADSTART_NO_PRERELEASE leaves it out even where it is.
 export function prereleasePresent() {
+  if (process.env.HEADSTART_NO_PRERELEASE !== undefined) return false;
   if (process.env.HEADSTART_PRERELEASE !== undefined) return existsSync(join(prereleaseRoot(), "native"));
   return existsSync(join(prereleaseRoot(), ".git"));
 }
