@@ -430,7 +430,9 @@ namespace UniversalHeadTracking.Unity
             return false;
         }
 
-        private void OnPreRender(Camera cam)
+        // Not named OnPreRender/OnPostRender: Unity takes those names on a MonoBehaviour as its own
+        // parameterless messages, and logs a script error for each at startup when they take a camera.
+        private void BeforeCameraRender(Camera cam)
         {
             try
             {
@@ -438,12 +440,12 @@ namespace UniversalHeadTracking.Unity
             }
             catch (Exception e)
             {
-                LogFirst("OnPreRender", e);
+                LogFirst("BeforeCameraRender", e);
                 throw;
             }
         }
 
-        private void OnPostRender(Camera cam)
+        private void AfterCameraRender(Camera cam)
         {
             try
             {
@@ -451,7 +453,7 @@ namespace UniversalHeadTracking.Unity
             }
             catch (Exception e)
             {
-                LogFirst("OnPostRender", e);
+                LogFirst("AfterCameraRender", e);
                 throw;
             }
         }

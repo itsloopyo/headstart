@@ -20,7 +20,7 @@ namespace UniversalHeadTracking.Unity
         private void HookRender()
         {
             Camera.CameraCallback preCullBefore = Camera.onPreCull;
-            RenderPipelineHelper.RegisterCallbacks(OnPreRender, OnPostRender);
+            RenderPipelineHelper.RegisterCallbacks(BeforeCameraRender, AfterCameraRender);
             if (!RenderPipelineHelper.IsSRP) OrderPreCull(preCullBefore);
         }
 

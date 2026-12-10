@@ -96,7 +96,7 @@ namespace UniversalHeadTracking.Unity
                 _tickFrame = Time.frameCount;
                 OnWillRenderCanvases();
             }
-            OnPreRender(cam);
+            BeforeCameraRender(cam);
         }
 
         internal void CameraPreRender(Camera cam)
@@ -106,7 +106,7 @@ namespace UniversalHeadTracking.Unity
 
         internal void CameraPostRender(Camera cam)
         {
-            if (_renderHooked) OnPostRender(cam);
+            if (_renderHooked) AfterCameraRender(cam);
             if (_followsHooked) DropFollowsAfterCull(cam);
         }
     }
