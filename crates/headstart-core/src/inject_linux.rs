@@ -7,6 +7,9 @@
 //! Wine session: the game's Wine, prefix and synchronisation settings, so it joins the
 //! wineserver the game runs under. The checks before the load are made here, from /proc.
 //!
+//! The helper comes in both sizes, and a game gets the one of its own: from a 64-bit process
+//! Wine refuses the module snapshot of a 32-bit one (ERROR_PARTIAL_COPY).
+//!
 //! A Proton game runs in the Steam Linux Runtime's container, which sees the home folder where
 //! the host does and the host's /usr under /run/host: the game is handed the DLL by the path it
 //! sees it at.
@@ -24,9 +27,13 @@ use crate::Error;
 const HELPER_TIMEOUT: Duration = Duration::from_secs(60);
 const LOAD_TIMEOUT_SECS: u32 = 30;
 
-/// Names the Windows headstart-cli.exe to run in the game's session, over the places
+/// Names the Windows headstart-cli.exe to run in a 64-bit game's session, over the places
 /// `helper` looks.
 pub const HELPER_VARIABLE: &str = "HEADSTART_WINE_HELPER";
+/// Names the 32-bit headstart-cli-x86.exe to run in a 32-bit game's session, likewise.
+pub const HELPER_X86_VARIABLE: &str = "HEADSTART_WINE_HELPER_X86";
+const HELPER_X64: &str = "headstart-cli.exe";
+const HELPER_X86: &str = "headstart-cli-x86.exe";
 
 /// Whether a module with this DLL's file name is loaded in the process.
 pub fn is_loaded(pid: u32, dll: &Path) -> Result<bool, Error> {
@@ -50,10 +57,10 @@ pub fn check(pid: u32, dll: &Path) -> Result<(), Error> {
     if process::is_native_java(pid) {
         return crate::inject_java::check(pid, dll);
     }
-    let (full, _) = resolve(pid, dll)?;
+    let (full, x86) = resolve(pid, dll)?;
     Session::of(pid)?;
     load_path(pid, &full)?;
-    helper()?;
+    helper(x86)?;
     Ok(())
 }
 
@@ -77,10 +84,10 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), Error> {
     if process::is_native_java(pid) {
         return crate::inject_java::inject(pid, dll);
     }
-    let (full, _) = resolve(pid, dll)?;
+    let (full, x86) = resolve(pid, dll)?;
     let session = Session::of(pid)?;
     let load_as = load_path(pid, &full)?;
-    let helper = helper()?;
+    let helper = helper(x86)?;
     let exe = process::exe_path(pid)?;
     let started = process::started(pid)?;
 
@@ -229,33 +236,46 @@ pub fn set_bundled_helper(path: PathBuf) {
     let _ = BUNDLED.set(path);
 }
 
-/// The Windows headstart-cli.exe that loads the backend in the game's session: the one
-/// HEADSTART_WINE_HELPER names, else the app's bundled one (`set_bundled_helper`), else
-/// wine/headstart-cli.exe beside this program, else, in a cargo build's target folder, the
-/// Windows build beside it.
-pub fn helper() -> Result<PathBuf, Error> {
-    if let Some(p) = std::env::var_os(HELPER_VARIABLE) {
+/// The Windows headstart-cli of the game's size, which loads the backend in its session:
+/// headstart-cli.exe for a 64-bit game, headstart-cli-x86.exe for a 32-bit one. The one its
+/// variable (HEADSTART_WINE_HELPER, HEADSTART_WINE_HELPER_X86) names, else the first of these
+/// that is there: beside the app's bundled helper (`set_bundled_helper`), in wine/ beside this
+/// program, in a package's lib/Headstart/wine, and, in a cargo build's target folder, the
+/// Windows build beside it. Each place is asked for the size the game needs, so a folder that
+/// holds only the other size, such as one an older build left, is passed over.
+pub fn helper(x86: bool) -> Result<PathBuf, Error> {
+    let (variable, name) = if x86 { (HELPER_X86_VARIABLE, HELPER_X86) } else { (HELPER_VARIABLE, HELPER_X64) };
+    if let Some(p) = std::env::var_os(variable) {
         let p = PathBuf::from(p);
-        return if p.is_file() { Ok(p) } else { Err(Error::Invalid(format!("{HELPER_VARIABLE} names {}, which is not there", p.display()))) };
+        return if p.is_file() { Ok(p) } else { Err(Error::Invalid(format!("{variable} names {}, which is not there", p.display()))) };
     }
     let exe = std::env::current_exe().map_err(|e| Error::Io { what: "finding this program".into(), source: e })?;
     let dir = exe.parent().ok_or_else(|| Error::Invalid("this program has no folder".into()))?;
-    let mut tried: Vec<PathBuf> = BUNDLED.get().cloned().into_iter().collect();
-    tried.push(dir.join("wine").join("headstart-cli.exe"));
-    // A package's own headstart-cli is in lib/Headstart/bin.
-    tried.push(dir.with_file_name("wine").join("headstart-cli.exe"));
-    // target/<profile>/headstart: the Windows build is target/x86_64-pc-windows-msvc/<profile>.
-    if let (Some(profile), Some(target)) = (dir.file_name(), dir.parent()) {
-        let windows = target.join("x86_64-pc-windows-msvc");
-        tried.push(windows.join(profile).join("headstart-cli.exe"));
-        tried.push(windows.join("release").join("headstart-cli.exe"));
-    }
+    let tried = helper_places(BUNDLED.get().map(PathBuf::as_path), dir, name);
     tried.iter().find(|p| p.is_file()).cloned().ok_or_else(|| {
         Error::Invalid(format!(
-            "the Windows headstart-cli.exe that loads backends under Wine is missing; looked at {}",
+            "the {} Windows {name} that loads backends into {} games under Wine is missing; looked at {}",
+            bits(x86),
+            bits(x86),
             tried.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
         ))
     })
+}
+
+/// Where `helper` looks for the helper called `name`, in order, for a program in `dir`.
+fn helper_places(bundled: Option<&Path>, dir: &Path, name: &str) -> Vec<PathBuf> {
+    let mut tried: Vec<PathBuf> = bundled.map(|b| b.with_file_name(name)).into_iter().collect();
+    tried.push(dir.join("wine").join(name));
+    // A package's own headstart-cli is in lib/Headstart/bin.
+    tried.push(dir.with_file_name("wine").join(name));
+    // target/<profile>/headstart: wine-helper.sh puts both sizes in target/x86_64-pc-windows-msvc/<profile>.
+    if let (Some(profile), Some(target)) = (dir.file_name(), dir.parent()) {
+        let windows = target.join("x86_64-pc-windows-msvc");
+        tried.push(windows.join(profile).join(name));
+        tried.push(windows.join("release").join(name));
+    }
+    tried.dedup();
+    tried
 }
 
 fn bits(x86: bool) -> &'static str {
@@ -299,6 +319,25 @@ mod tests {
         let socket = server_socket(dir.path()).unwrap().display().to_string();
         assert!(socket.starts_with(&format!("/tmp/.wine-{}/server-", unsafe { libc::getuid() })), "{socket}");
         assert!(socket.ends_with("/socket"));
+    }
+
+    #[test]
+    fn each_place_is_asked_for_the_helper_of_the_game_s_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        let release = target.join("release");
+        let windows = target.join("x86_64-pc-windows-msvc").join("release");
+        std::fs::create_dir_all(release.join("wine")).unwrap();
+        std::fs::create_dir_all(&windows).unwrap();
+        // An older build left a 64-bit helper alone in wine/; the build's own folder has both.
+        std::fs::write(release.join("wine").join(HELPER_X64), b"").unwrap();
+        std::fs::write(windows.join(HELPER_X64), b"").unwrap();
+        std::fs::write(windows.join(HELPER_X86), b"").unwrap();
+        let first = |name| helper_places(None, &release, name).into_iter().find(|p| p.is_file());
+        assert_eq!(first(HELPER_X64), Some(release.join("wine").join(HELPER_X64)));
+        assert_eq!(first(HELPER_X86), Some(windows.join(HELPER_X86)));
+        let bundled = dir.path().join("res").join("wine").join(HELPER_X64);
+        assert_eq!(helper_places(Some(&bundled), &release, HELPER_X86)[0], bundled.with_file_name(HELPER_X86));
     }
 
     #[test]

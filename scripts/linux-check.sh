@@ -3,7 +3,7 @@
 # Copyright (c) 2026 itsloopyo
 
 # Checks, before a Linux build, for what pixi does not bring: Rust through rustup (the Wine
-# helper needs its x86_64-pc-windows-msvc target), the MSVC CRT and Windows SDK xwin fetches
+# helper needs its x86_64- and i686-pc-windows-msvc targets), the MSVC CRT and Windows SDK xwin fetches
 # (scripts/native.sh), and the system libraries Tauri builds against. It names everything that
 # is missing at once, with the command that installs it, rather than failing in a build script.
 set -uo pipefail
@@ -16,6 +16,18 @@ if ! command -v cargo >/dev/null 2>&1 || ! command -v rustup >/dev/null 2>&1; th
         missing+=("cargo is in ~/.cargo/bin but not on PATH: add it (rustup's installer offers to, or: . \"\$HOME/.cargo/env\" in ~/.bashrc), then open a new terminal")
     else
         missing+=("Rust: install rustup from https://rustup.rs, then open a new terminal")
+    fi
+fi
+
+# The Wine helper is built for both sizes of game (scripts/wine-helper.sh).
+if command -v rustup >/dev/null 2>&1; then
+    installed=$(rustup target list --installed 2>/dev/null)
+    targets=()
+    for t in x86_64-pc-windows-msvc i686-pc-windows-msvc; do
+        grep -qx "$t" <<<"$installed" || targets+=("$t")
+    done
+    if ((${#targets[@]})); then
+        missing+=("Rust's Windows targets for the Wine helper: rustup target add ${targets[*]}")
     fi
 fi
 

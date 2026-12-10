@@ -237,7 +237,7 @@ fn kernel32_x86_base(pid: u32) -> Result<usize, Error> {
     while ok != 0 {
         // The 64-bit modules of a WOW64 process all sit above 4 GB, out of a 32-bit thread's reach.
         if from_wide(&entry.szModule).eq_ignore_ascii_case("kernel32.dll")
-            && (entry.modBaseAddr as usize) < 1 << 32
+            && (entry.modBaseAddr as u64) < 1 << 32
         {
             return Ok(entry.modBaseAddr as usize);
         }

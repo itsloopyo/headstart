@@ -565,12 +565,42 @@ pub fn probe_file(exe: &Path) -> Result<Probe, Error> {
     if coff.is_some_and(|at| at + 6 > PE_HEAD_BYTES) {
         file.read_to_end(&mut image).map_err(io)?;
     }
+    // A .NET program's CLR header, which says whether it runs 64-bit, can sit past the head.
+    if clr_flags_at(&image).is_some_and(|at| at + 4 > image.len()) {
+        file.read_to_end(&mut image).map_err(io)?;
+    }
     Ok(Probe { x86: pe_is_x86(&image).map_err(|e| Error::Invalid(format!("{}: {e}", exe.display())))?, ..files_of(exe) })
 }
 
 const PE_HEAD_BYTES: u64 = 64 * 1024;
 
-/// Whether a PE image is built for x86, from the machine field of its COFF header.
+/// The file offset of the Flags field of a PE32 image's CLR header, the header every .NET
+/// program carries; `None` for a native image, or one whose headers `image` does not reach.
+fn clr_flags_at(image: &[u8]) -> Option<usize> {
+    let u16_at = |at: usize| image.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
+    let u32_at = |at: usize| image.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let pe = u32_at(0x3C)?;
+    let optional = pe + 24;
+    // PE32's optional header (magic 0x10B); its 15th data directory, at 208, is the CLR header's.
+    if u16_at(optional)? != 0x10B || u32_at(optional + 92)? < 15 {
+        return None;
+    }
+    let rva = u32_at(optional + 208)?;
+    if rva == 0 {
+        return None;
+    }
+    let sections = optional + u16_at(pe + 20)?;
+    (0..u16_at(pe + 6)?).find_map(|i| {
+        let s = sections + i * 40;
+        let (virtual_size, address, raw_size, raw) = (u32_at(s + 8)?, u32_at(s + 12)?, u32_at(s + 16)?, u32_at(s + 20)?);
+        // cb, the runtime version and the metadata directory come before the flags.
+        (rva >= address && rva < address + virtual_size.max(raw_size)).then(|| raw + (rva - address) + 16)
+    })
+}
+
+/// Whether a PE image runs as an x86 process, from the machine field of its COFF header. A .NET
+/// program built for any CPU is an x86 image that a 64-bit Windows, and Wine, run as a 64-bit
+/// process: IL only, with neither 32BITREQUIRED nor 32BITPREFERRED in its CLR header.
 pub(super) fn pe_is_x86(image: &[u8]) -> Result<bool, String> {
     let u16_at = |at: usize| image.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
     if image.get(..2) != Some(b"MZ") {
@@ -581,7 +611,13 @@ pub(super) fn pe_is_x86(image: &[u8]) -> Result<bool, String> {
         return Err("not a PE image (no PE signature)".into());
     }
     match u16_at(pe + 4).ok_or("cut short")? {
-        0x014C => Ok(true),
+        0x014C => {
+            const IL_ONLY: u32 = 0x1;
+            const REQUIRED_32: u32 = 0x2;
+            const PREFERRED_32: u32 = 0x2_0000;
+            let flags = clr_flags_at(image).and_then(|at| image.get(at..at + 4)).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            Ok(!flags.is_some_and(|f| f & IL_ONLY != 0 && f & (REQUIRED_32 | PREFERRED_32) == 0))
+        }
         0x8664 | 0xAA64 => Ok(false),
         m => Err(format!("built for machine {m:#06x}, which HeadStart does not load into")),
     }
@@ -590,6 +626,42 @@ pub(super) fn pe_is_x86(image: &[u8]) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A PE32 x86 image whose one section, .text, holds a CLR header with these flags.
+    fn dotnet(flags: u32) -> Vec<u8> {
+        let mut image = vec![0u8; 0x400];
+        let put32 = |image: &mut Vec<u8>, at: usize, v: u32| image[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        let put16 = |image: &mut Vec<u8>, at: usize, v: u16| image[at..at + 2].copy_from_slice(&v.to_le_bytes());
+        image[..2].copy_from_slice(b"MZ");
+        put32(&mut image, 0x3C, 0x80);
+        image[0x80..0x84].copy_from_slice(b"PE\0\0");
+        put16(&mut image, 0x84, 0x014C);
+        put16(&mut image, 0x86, 1); // sections
+        put16(&mut image, 0x94, 224); // optional header size
+        let optional = 0x98;
+        put16(&mut image, optional, 0x10B);
+        put32(&mut image, optional + 92, 16); // data directories
+        put32(&mut image, optional + 208, 0x2008); // the CLR header's RVA
+        let section = optional + 224;
+        put32(&mut image, section + 8, 0x100); // virtual size
+        put32(&mut image, section + 12, 0x2000); // virtual address
+        put32(&mut image, section + 16, 0x100); // raw size
+        put32(&mut image, section + 20, 0x200); // raw offset
+        put32(&mut image, 0x208 + 16, flags);
+        image
+    }
+
+    #[test]
+    fn a_dotnet_program_for_any_cpu_runs_64_bit() {
+        assert_eq!(pe_is_x86(&dotnet(0x1)), Ok(false), "any CPU runs 64-bit");
+        assert_eq!(pe_is_x86(&dotnet(0x1 | 0x2)), Ok(true), "32BITREQUIRED");
+        assert_eq!(pe_is_x86(&dotnet(0x1 | 0x2 | 0x2_0000)), Ok(true), "prefers 32-bit");
+        assert_eq!(pe_is_x86(&dotnet(0x0)), Ok(true), "mixed native and IL code is x86");
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join("AnyCpu.exe");
+        std::fs::write(&exe, dotnet(0x1)).unwrap();
+        assert!(!probe_file(&exe).unwrap().x86);
+    }
 
     #[test]
     fn probe_file_reads_a_coff_header_that_sits_past_the_head_it_reads_first() {

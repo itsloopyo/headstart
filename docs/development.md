@@ -92,7 +92,7 @@ downloads them once, which accepts Microsoft's licence for them.
 
 ```sh
 pixi run fetch-xwin      # into ~/.local/share/xwin, or where XWIN says
-rustup target add x86_64-pc-windows-msvc
+rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc
 pixi run dev             # the backends, both headstart-clis, then the window
 pixi run dev release     # the same with the release build
 pixi run package         # the tests, then target/release/bundle/deb, rpm and tar
@@ -111,7 +111,8 @@ How it works there:
   X11, or XWayland if you're on Wayland. Steam is the only store it can start games from
   (`stores/linux.rs`).
 - **Loading a backend.** It runs the Windows `headstart-cli.exe wine-load` inside the game's own Wine
-  session, and that loads the DLL into the game (`inject_linux.rs`, `wine_load.rs`). If the game's
+  session (`headstart-cli-x86.exe` for a 32-bit game, which a 64-bit program cannot list the modules of there),
+  and that loads the DLL into the game (`inject_linux.rs`, `wine_load.rs`). If the game's
   wineserver has gone, it refuses, and doesn't start a new one.
 - **Linux Java games.** Project Zomboid's own Linux version works without Wine. HeadStart attaches the
   package's agent through the JVM (`inject_java.rs`). The game still goes by its Windows exe name

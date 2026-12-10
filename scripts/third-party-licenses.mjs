@@ -60,11 +60,12 @@ function licenceFiles(dir) {
 }
 
 // What ships, by the platform it is built for. The Linux package carries a Windows headstart-cli
-// too, which loads the backends under Wine.
+// in both sizes too, which loads the backends under Wine.
 const WINDOWS = "x86_64-pc-windows-msvc";
+const WINDOWS_X86 = "i686-pc-windows-msvc";
 const SHIPPED =
   process.platform === "linux"
-    ? [["x86_64-unknown-linux-gnu", ["headstart", "headstart-cli"]], [WINDOWS, ["headstart-cli"]]]
+    ? [["x86_64-unknown-linux-gnu", ["headstart", "headstart-cli"]], [WINDOWS, ["headstart-cli"]], [WINDOWS_X86, ["headstart-cli"]]]
     : [[WINDOWS, ["headstart", "headstart-cli"]]];
 
 function linkedCrates() {
