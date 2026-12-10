@@ -119,8 +119,9 @@ function PackagesRow() {
   );
 }
 
-/** The games whose message in front of the game, when Auto inject leaves them alone, the player
- * turned off, each with a button that turns it back on. Shown only while there are some. */
+/** The games whose message in front of the game the player turned off, each with a button that
+ * turns it back on: why Auto inject left the game alone, by its game key, and that it runs its Linux
+ * build, by its game key after "linux:" (src-tauri/src/linux_build.rs). Shown only while there are some. */
 function QuietGamesRow() {
   const settings = useSettings().state;
   const [problem, setProblem] = useState<Told | null>(null);
@@ -141,8 +142,9 @@ function QuietGamesRow() {
       <p className="text-xs text-muted">{t("settings.quiet.help")}</p>
       <ul aria-labelledby="quiet-label" className="space-y-1">
         {settings.view.quiet_games.map((key) => {
-          // A game key is "<backend>/<game name>".
-          const name = key.slice(key.indexOf("/") + 1);
+          // A game key is "<backend>/<game name>"; the Linux build's message puts "linux:" before it.
+          const game = key.slice(key.indexOf("/") + 1);
+          const name = key.startsWith("linux:") ? t("settings.quiet.linux", { game }) : game;
           return (
             <li key={key} className="flex items-center justify-between gap-3 text-sm text-ink">
               <span className="min-w-0 truncate">{name}</span>

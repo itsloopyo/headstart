@@ -3,7 +3,8 @@
 
 //! Headstart's window in front of a game, for what the player must read before playing on: the
 //! warning before a load into a game that may ban players online (`online`), and why Auto inject
-//! left a game alone where the player can do something about it (`auto`). Owner, 2026-12-09: a
+//! left a game alone where the player can do something about it (`auto`), and that a game runs
+//! its Linux build, which Headstart cannot load into (`linux_build`). Owner, 2026-12-09: a
 //! player with a full-screen game in front has to understand what is happening. The window is
 //! Headstart's own page, so it looks like the rest of Headstart. It stands above other windows and
 //! takes the focus from the game; where Windows keeps the game in front, the game is minimised
@@ -38,6 +39,9 @@ pub enum Said {
     Manual { pid: u32, anticheat: String },
     /// Auto inject left alone a game it turns on only when Headstart's Play started it.
     OnlyPlay,
+    /// The game runs its own Linux build, which Headstart cannot load into (`linux_build`).
+    #[cfg(not(windows))]
+    LinuxBuild,
 }
 
 /// The alert the window shows.
@@ -64,7 +68,16 @@ struct Pending {
     /// The game's window, minimised to let the alert in front.
     minimised: Option<isize>,
     /// Who waits for the answer: true for the button that goes ahead.
-    reply: Option<mpsc::Sender<bool>>,
+    reply: Option<Reply>,
+}
+
+/// Where an alert's answer goes.
+enum Reply {
+    /// `ask`'s thread, which waits until it comes.
+    Awaited(mpsc::Sender<bool>),
+    /// `tell_heard`'s hearer, which lets go once the game's processes have all closed.
+    #[cfg(not(windows))]
+    Heard(mpsc::Sender<bool>),
 }
 
 /// The alerts waiting, the one shown first.
@@ -78,7 +91,7 @@ pub struct Alerts {
 
 impl Alerts {
     /// Queues an alert and gives its id, and whether the window has to come up for it.
-    fn push(&mut self, game: &str, said: Said, (game_pid, game_started): (u32, u64), quiet_key: Option<String>, reply: Option<mpsc::Sender<bool>>) -> (u64, bool) {
+    fn push(&mut self, game: &str, said: Said, (game_pid, game_started): (u32, u64), quiet_key: Option<String>, reply: Option<Reply>) -> (u64, bool) {
         self.next += 1;
         let id = self.next;
         self.queue.push_back(Pending { id, game: game.to_string(), said, game_pid, game_started, quiet_key, minimised: None, reply });
@@ -123,7 +136,7 @@ impl Alerts {
 /// player: true for the button that goes ahead. Blocks, so it runs on a thread of its own.
 pub fn ask(app: &AppHandle, game: &str, said: Said, game_pid: u32) -> Result<bool, String> {
     let (tx, rx) = mpsc::channel();
-    add(app, game, said, game_pid, None, Some(tx))?;
+    add(app, game, said, game_pid, None, Some(Reply::Awaited(tx)))?;
     rx.recv().map_err(|_| format!("the window about {game} closed without an answer"))
 }
 
@@ -133,7 +146,17 @@ pub fn tell(app: &AppHandle, game: &str, said: Said, game_pid: u32, key: String)
     add(app, game, said, game_pid, Some(key), None)
 }
 
-fn add(app: &AppHandle, game: &str, said: Said, game_pid: u32, quiet_key: Option<String>, reply: Option<mpsc::Sender<bool>>) -> Result<(), String> {
+/// As `tell`, and hands back where the answer comes: the player's answer (true for the button
+/// that goes ahead), or a close without one when the alert is dropped, as it is when the game's
+/// process closes first.
+#[cfg(not(windows))]
+pub fn tell_heard(app: &AppHandle, game: &str, said: Said, game_pid: u32, key: String) -> Result<mpsc::Receiver<bool>, String> {
+    let (tx, rx) = mpsc::channel();
+    add(app, game, said, game_pid, Some(key), Some(Reply::Heard(tx)))?;
+    Ok(rx)
+}
+
+fn add(app: &AppHandle, game: &str, said: Said, game_pid: u32, quiet_key: Option<String>, reply: Option<Reply>) -> Result<(), String> {
     let game_started = process::started(game_pid).map_err(|e| format!("reading when {game} started: {e}"))?;
     let state = app.state::<App>();
     // Held while the window comes up, so an answer to the alert before it cannot hide it meanwhile.
@@ -284,7 +307,7 @@ fn answer(app: &AppHandle, id: u64, accept: bool, quiet: bool) -> Result<(), Str
     if quiet {
         let key = shown.quiet_key.clone().ok_or_else(|| format!("the message about {} cannot be turned off", shown.game))?;
         state.change_settings(&Edit::Set { setting: Setting::QuietGame(key) }).map_err(|e| e.message)?;
-        applog::line(&format!("alert: the player turned off the message about {} when Auto inject leaves it alone", shown.game));
+        applog::line(&format!("alert: the player turned off the messages about {} in front of the game", shown.game));
         app.emit("settings-changed", ()).map_err(|e| format!("telling HeadStart's window the settings changed: {e}"))?;
     }
     let done = alerts.take(id).expect("the shown alert is the one answered");
@@ -293,8 +316,14 @@ fn answer(app: &AppHandle, id: u64, accept: bool, quiet: bool) -> Result<(), Str
     if let Some(game_window) = done.minimised {
         foreground::restore(game_window);
     }
-    if let Some(reply) = done.reply {
-        reply.send(accept).expect("the thread that asked waits for the answer");
+    match done.reply {
+        Some(Reply::Awaited(tx)) => tx.send(accept).expect("the thread that asked waits for the answer"),
+        // The hearer lets go when its game has closed, and then has no use for the answer.
+        #[cfg(not(windows))]
+        Some(Reply::Heard(tx)) => {
+            let _ = tx.send(accept);
+        }
+        None => {}
     }
     show_first(app, &mut alerts);
     Ok(())

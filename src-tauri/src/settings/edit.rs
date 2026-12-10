@@ -34,8 +34,7 @@ pub enum Setting {
     NewestFirst(bool),
     /// Lists this game before the others on the Games page, by the catalog's game key.
     FavouriteGame(String),
-    /// Turns off the message Auto inject shows in front of this game when it leaves it alone, by
-    /// game key.
+    /// Turns off a message in front of a game, by its key in `quiet_games`.
     QuietGame(String),
     CloseToTray(bool),
     UpdateAutomatically(bool),
@@ -92,7 +91,7 @@ pub enum Key {
     NewestFirst,
     /// Lists this game among the others again.
     FavouriteGame { game: String },
-    /// Shows the message in front of this game again when Auto inject leaves it alone.
+    /// Shows a message in front of a game again, by its key in `quiet_games`.
     QuietGame { game: String },
     CloseToTray,
     UpdateAutomatically,

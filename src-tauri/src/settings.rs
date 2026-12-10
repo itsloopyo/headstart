@@ -101,8 +101,9 @@ pub struct File {
     /// The games the player marked with the heart, which the Games page lists before the others.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub favourite_games: Option<GameKeys>,
-    /// The games Auto inject left alone whose message in front of the game the player turned off
-    /// with "Don't tell me again" (`alert`), by game key.
+    /// The messages in front of a game the player turned off with "Don't tell me again" (`alert`):
+    /// why Auto inject left the game alone, by its game key, and that it runs its Linux build, by
+    /// its game key after `linux:` (`linux_build::quiet_key`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quiet_games: Option<GameKeys>,
     /// False once the player has the window's close button quit Headstart; missing keeps it in the tray.
@@ -265,7 +266,7 @@ impl File {
         self.recenter_key.as_ref().map_or(crate::recenter::DEFAULT_KEY, |k| k.get())
     }
 
-    /// The player turned off the message Auto inject shows in front of this game when it leaves it alone.
+    /// The player turned off the message in front of a game under this key (`quiet_games`).
     pub fn quiet_game(&self, game: &str) -> bool {
         self.quiet_games.as_ref().is_some_and(|g| g.get().iter().any(|k| k.get() == game))
     }

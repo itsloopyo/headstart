@@ -187,6 +187,16 @@ function Alert({ shown, onAnswered }: { shown: AlertShown; onAnswered: () => voi
       );
       buttons = { decline: "alert.ok", accept: null };
       break;
+    case "linux_build":
+      title = t("alert.linux_build.title", { game });
+      body = (
+        <>
+          <p className="text-sm text-ink">{t("alert.linux_build.why", { game })}</p>
+          <p className="text-sm text-ink">{t("alert.linux_build.fix", { game })}</p>
+        </>
+      );
+      buttons = { decline: "alert.ok", accept: null };
+      break;
   }
 
   return (

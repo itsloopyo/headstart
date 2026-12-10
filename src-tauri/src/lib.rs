@@ -17,6 +17,8 @@ mod games;
 mod language;
 mod launch;
 mod links;
+#[cfg(not(windows))]
+mod linux_build;
 mod offers;
 mod mouse_look;
 mod new_games;
@@ -343,7 +345,8 @@ pub(crate) fn turn_off_browser_keys(window: &tauri::WebviewWindow) -> tauri::Res
     })
 }
 
-/// Auto inject's once-a-second loop, and the watch on games Play started without their
+/// Auto inject's once-a-second loop (with, on Linux, the look for a supported game running its
+/// Linux build), and the watch on games Play started without their
 /// anti-cheat launcher.
 fn start_background_threads(app: &tauri::AppHandle) -> std::io::Result<()> {
     let handle = app.clone();
@@ -352,6 +355,8 @@ fn start_background_threads(app: &tauri::AppHandle) -> std::io::Result<()> {
         #[cfg(windows)]
         let mut placer = window_place::Placer::default();
         let mut lister = attach::Lister::default();
+        #[cfg(not(windows))]
+        let mut linux_builds = linux_build::Watch::default();
         for tick in 0u64.. {
             std::thread::sleep(Duration::from_secs(1));
             launch::play_step(&handle, own);
@@ -362,6 +367,10 @@ fn start_background_threads(app: &tauri::AppHandle) -> std::io::Result<()> {
             tray::refresh(&handle);
             if tick % 2 == 0 {
                 tray::refresh_attach(&handle, &mut lister);
+            }
+            #[cfg(not(windows))]
+            if tick % 5 == 0 {
+                linux_build::step(&handle, &mut linux_builds);
             }
         }
     })?;

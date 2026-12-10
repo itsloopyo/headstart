@@ -568,7 +568,7 @@ describe("the webcam question", () => {
   });
 });
 
-describe("the games Auto inject does not tell about", () => {
+describe("the games HeadStart does not warn about", () => {
   const view = (quiet: string[]): SettingsView => ({
     language: "en",
     language_set: false,
@@ -604,7 +604,7 @@ describe("the games Auto inject does not tell about", () => {
     box_art: { ask: true, ask_set: false, offered: [] },
     path: "settings.toml",
   });
-  const label = () => [...container.querySelectorAll("div")].find((d) => d.textContent === "Games Auto inject doesn't tell you about");
+  const label = () => [...container.querySelectorAll("div")].find((d) => d.textContent === "Games HeadStart doesn't warn you about");
 
   it("lists each by name with a button that tells about it again, and goes once there are none", async () => {
     ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(["lithtech/F.E.A.R.", "unreal/Thief"]) });
@@ -621,6 +621,16 @@ describe("the games Auto inject does not tell about", () => {
     ipcMock.changeSettings.mockResolvedValue(view([]));
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Tell me again about F.E.A.R."]')!.click());
     expect(label()).toBeUndefined();
+  });
+  it("names a game's Linux build message apart from Auto inject's, and turns that one back on", async () => {
+    ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(["hpl/Amnesia", "linux:hpl/Amnesia"]) });
+    await act(() => loadSettings());
+    await show(absent());
+    const items = [...container.querySelectorAll('ul[aria-labelledby="quiet-label"] li')].map((li) => li.textContent);
+    expect(items).toEqual(["AmnesiaTell me again", "Amnesia (Linux version)Tell me again"]);
+    ipcMock.changeSettings.mockResolvedValue(view(["hpl/Amnesia"]));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Tell me again about Amnesia (Linux version)"]')!.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "quiet_game", game: "linux:hpl/Amnesia" } });
   });
 });
 

@@ -234,7 +234,8 @@ If HeadStart doesn't open, run `Headstart/bin/headstart` (or `headstart`, for th
 a terminal, and paste what it says into [Discord](https://discord.gg/8H97rteh3b).
 
 If a game has its own Linux version, pick a Proton version for it in Steam, under Properties >
-Compatibility. Project Zomboid is the exception: it works as it is.
+Compatibility. Project Zomboid is the exception: it works as it is. HeadStart tells you when a game
+is running its Linux version, and marks it on the Games page.
 
 ## Help
 

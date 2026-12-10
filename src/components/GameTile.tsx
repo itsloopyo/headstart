@@ -91,6 +91,7 @@ export function GameTile({
   artVersion,
   generated,
   installed,
+  linuxBuild,
   action,
   onPlay,
   onGet,
@@ -113,6 +114,8 @@ export function GameTile({
   /** A store lists the game as installed on this PC, or it is running; null until the stores
    * have been read, or when they could not be. */
   installed: boolean | null;
+  /** Steam installed the game's own Linux build, which Headstart cannot load into. */
+  linuxBuild: boolean;
   action: RowAction;
   onPlay: () => void;
   /** Shows where to get a game no store has installed. */
@@ -275,6 +278,13 @@ export function GameTile({
         {row.name}
       </figcaption>
       {installed === false && <p className="-mt-0.5 text-[11px] text-muted">{t("tile.notInstalled")}</p>}
+      {linuxBuild && (
+        <p className="-mt-0.5 text-[11px] text-caution" title={t("tile.linuxBuild.tip", { game: row.name })}>
+          {t("tile.linuxBuild")}
+          {/* The tooltip's instructions, for a screen reader, which mostly leaves a title unsaid. */}
+          <span className="sr-only"> {t("tile.linuxBuild.tip", { game: row.name })}</span>
+        </p>
+      )}
       {row.manualAnticheat && (
         <p className="-mt-0.5 text-[11px] text-caution">
           <Safety k="anticheat.manual.note" args={{ anticheat: row.manualAnticheat }} />

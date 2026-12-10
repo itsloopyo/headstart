@@ -363,6 +363,50 @@ fn games() -> Vec<(u32, String)> {
         .collect()
 }
 
+/// A running program from a Steam library that Wine does not run and that is no Java game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SteamProgram {
+    pub pid: u32,
+    /// Its executable as /proc/<pid>/exe names it, inside the process's own mount namespace.
+    pub link: PathBuf,
+    /// Its executable as this process opens it; `None` for a program the caller already knew.
+    pub exe: Option<PathBuf>,
+}
+
+/// Every running program from a Steam library that Wine does not run and that is no Java game:
+/// a game's own Linux build, which Headstart cannot load into (only a Windows game under Proton,
+/// or a Java game), or one of Steam's own tools (the Linux runtime, Proton's loader before Wine
+/// names the program). Which game, if any, is the caller's to tell, by the Steam app the
+/// executable's folder belongs to. A program `known` names by its id and executable link is
+/// listed as it is, without its arguments and libraries being read again.
+pub fn steam_native_programs(known: impl Fn(u32, &Path) -> bool) -> Result<Vec<SteamProgram>, Error> {
+    let entries = std::fs::read_dir("/proc").map_err(|e| Error::Io { what: "listing /proc".into(), source: e })?;
+    let own = std::process::id();
+    Ok(entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| *pid != own)
+        .filter_map(|pid| {
+            let link = std::fs::read_link(proc_file(pid, "exe")).ok()?;
+            native::in_steam_library(&link).then_some(())?;
+            if known(pid, &link) {
+                return Some(SteamProgram { pid, link, exe: None });
+            }
+            // A process whose arguments cannot be read is left out: it may be a Wine program.
+            windows_exe(pid).ok()?.is_none().then_some(())?;
+            native::exe(pid).is_none().then_some(())?;
+            let exe = host_path(pid, &link);
+            Some(SteamProgram { pid, link, exe: Some(exe) })
+        })
+        .collect())
+}
+
+/// The processes with a titled window in the window manager's client list; `None` when there
+/// is no X display to ask.
+pub fn titled_windows() -> Option<std::collections::BTreeSet<u32>> {
+    x11::titles().map(|t| t.into_keys().collect())
+}
+
 /// Wine programs with a visible, titled top-level window: the ones a person could be playing.
 /// Without an X display to ask, every Wine program outside the prefix's Windows folder.
 /// Sorted by name.

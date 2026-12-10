@@ -111,6 +111,17 @@ describe("HeadStart's window in front of a game", () => {
     expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["OK"]);
   });
 
+  it("tells the player of a game running its Linux build how to have Steam run its Windows build instead", async () => {
+    await open(shown({ game: "Amnesia: The Dark Descent", said: { kind: "linux_build" } }));
+    expect(text()).toContain("Amnesia: The Dark Descent is running its Linux version");
+    expect(text()).toContain("Steam started the game's Linux version, so head tracking is off.");
+    expect(text()).toContain("“Force the use of a specific Steam Play compatibility tool”");
+    expect(text()).toContain("Don't tell me again for Amnesia: The Dark Descent");
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["OK"]);
+    await act(async () => button("OK").click());
+    expect(ipcMock.alertAnswer).toHaveBeenCalledWith(3, false, false);
+  });
+
   it("shows the online warning with its buttons, no Don't tell me again, and says the game was minimised", async () => {
     const paragraphs: Msg[] = [
       { key: "online.risk", args: { game: "Sonic" } },

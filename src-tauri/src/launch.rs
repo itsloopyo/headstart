@@ -54,7 +54,7 @@ pub fn catalog_game(app: &AppHandle, key: &str) -> Result<CatalogGame, String> {
 
 /// The catalog the Games page lists: a build that parks pre-release games lists none of them
 /// as supported.
-fn shown_catalog(mut catalog: Vec<CatalogBackend>, prerelease_shown: bool) -> Vec<CatalogBackend> {
+pub fn shown_catalog(mut catalog: Vec<CatalogBackend>, prerelease_shown: bool) -> Vec<CatalogBackend> {
     if !prerelease_shown {
         for b in &mut catalog {
             b.games.retain(|g| g.prerelease.is_none());
@@ -92,6 +92,9 @@ pub struct StoreInstalls {
     pub launches: BTreeMap<String, Start>,
     /// Every game a store lists as installed, whether or not Play can start it.
     pub on_disk: Vec<String>,
+    /// The games Steam installed as their own Linux build, which Headstart cannot load into
+    /// (`linux_build`).
+    pub linux_builds: Vec<String>,
     /// What could not be read along the way.
     problems: Vec<String>,
 }
@@ -102,12 +105,20 @@ pub fn store_installs(app: &AppHandle) -> Result<StoreInstalls, String> {
     let mut problems = std::mem::take(&mut found.problems);
     let mut launches = BTreeMap::new();
     let mut on_disk = Vec::new();
+    #[cfg_attr(windows, allow(unused_mut, reason = "Windows installs no Linux build"))]
+    let mut linux_builds = Vec::new();
     for b in &catalog {
         for g in &b.games {
             let key = format!("{}/{}", b.name, g.name);
             let listed = found.find(&g.stores);
             if matches!(listed, Ok(Some(_))) {
                 on_disk.push(key.clone());
+            }
+            #[cfg(not(windows))]
+            if let (Ok(Some(Launch { store: stores::Store::Steam, root: Some(root), .. })), Some(app)) = (&listed, g.stores.steam) {
+                if !crate::linux_build::runs_natively(&b.name) && crate::linux_build::installed_as_linux_build(root, app, &g.exes) {
+                    linux_builds.push(key.clone());
+                }
             }
             match listed {
                 Ok(Some(l)) => {
@@ -140,7 +151,7 @@ pub fn store_installs(app: &AppHandle) -> Result<StoreInstalls, String> {
             }
         }
     }
-    Ok(StoreInstalls { launches, on_disk, problems })
+    Ok(StoreInstalls { launches, on_disk, linux_builds, problems })
 }
 
 #[derive(Serialize)]
@@ -150,6 +161,8 @@ pub struct Installed {
     games: BTreeMap<String, Arg>,
     /// Every game a store lists as installed, Play or not.
     on_disk: Vec<String>,
+    /// The games Steam installed as their own Linux build, which Headstart cannot load into.
+    linux_builds: Vec<String>,
     problems: Vec<String>,
 }
 
@@ -157,8 +170,8 @@ pub struct Installed {
 pub async fn installed_games(app: AppHandle) -> Result<Installed, String> {
     app.state::<App>().ready()?;
     tauri::async_runtime::spawn_blocking(move || {
-        let StoreInstalls { launches, on_disk, problems } = store_installs(&app)?;
-        Ok(Installed { games: launches.into_iter().map(|(k, l)| (k, l.label())).collect(), on_disk, problems })
+        let StoreInstalls { launches, on_disk, linux_builds, problems } = store_installs(&app)?;
+        Ok(Installed { games: launches.into_iter().map(|(k, l)| (k, l.label())).collect(), on_disk, linux_builds, problems })
     })
     .await
     .map_err(|e| e.to_string())?

@@ -22,8 +22,9 @@ pub fn exe(pid: u32) -> Option<PathBuf> {
     modules(pid).iter().any(|m| m == "libjvm.so").then(|| named(&exe))
 }
 
-fn in_steam_library(exe: &Path) -> bool {
-    exe.to_string_lossy().contains("/steamapps/common/") && exe.extension().is_none_or(|e| e != "exe")
+pub(super) fn in_steam_library(exe: &Path) -> bool {
+    // An old library's folder is SteamApps, as Steam once named it.
+    exe.to_string_lossy().to_lowercase().contains("/steamapps/common/") && exe.extension().is_none_or(|e| !e.eq_ignore_ascii_case("exe"))
 }
 
 fn named(exe: &Path) -> PathBuf {
@@ -68,6 +69,8 @@ mod tests {
         assert!(in_steam_library(exe));
         assert_eq!(named(exe).file_name().unwrap(), "ProjectZomboid64.exe");
         assert!(!in_steam_library(Path::new("/usr/bin/java")));
+        assert!(in_steam_library(Path::new("/mnt/old/SteamApps/common/Game/game.x86_64")));
+        assert!(!in_steam_library(Path::new("/mnt/old/SteamApps/common/Game/Game.EXE")));
     }
 
     #[test]

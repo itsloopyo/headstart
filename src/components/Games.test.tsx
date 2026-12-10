@@ -612,6 +612,15 @@ describe("the Games page", () => {
     expect(tile("Thief").textContent).not.toContain("Not installed");
   });
 
+  it("marks a game Steam installed as its Linux build, which HeadStart cannot load into", async () => {
+    ipc.installedGames.mockResolvedValue({ games: { "unreal/Thief": "Steam" }, on_disk: ["unreal/Thief"], linux_builds: ["unreal/Thief"], problems: [] });
+    await render();
+    const note = [...tile("Thief").querySelectorAll("p")].find((p) => p.textContent?.startsWith("Linux version, no head tracking"))!;
+    expect(note.title).toContain("Steam installed the Linux version of Thief");
+    expect(note.querySelector(".sr-only")!.textContent).toContain("Force the use of a specific Steam Play compatibility tool");
+    expect(tile("ABZU").textContent).not.toContain("Linux version");
+  });
+
   it("lists every game, ungrouped, while the stores are read, then all under Not installed when none is", async () => {
     let answer: (v: unknown) => void = () => {};
     ipc.installedGames.mockReturnValue(new Promise((r) => (answer = r)));

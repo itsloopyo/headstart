@@ -506,7 +506,9 @@ export type AlertSaid =
   /** Auto inject left a game with `anticheat` (PunkBuster) alone; Turn on loads into `pid`. */
   | { kind: "manual"; pid: number; anticheat: string }
   /** Auto inject left alone a game it turns on only when Headstart's Play started it. */
-  | { kind: "only_play" };
+  | { kind: "only_play" }
+  /** The game runs its own Linux build, which Headstart cannot load into (src-tauri/src/linux_build.rs). */
+  | { kind: "linux_build" };
 
 export interface AlertShown {
   id: number;
@@ -1004,6 +1006,8 @@ export interface Installed {
   games: Record<string, Told>;
   /** Every game a store lists as installed, Play or not, by "<backend>/<game name>". */
   on_disk: string[];
+  /** The games Steam installed as their own Linux build, which Headstart cannot load into. */
+  linux_builds: string[];
   problems: Told[];
 }
 
