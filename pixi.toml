@@ -71,7 +71,7 @@ fetch-nsis = "node scripts/fetch-nsis.mjs"
 # The NSIS installer's hooks (src-tauri/installer-hooks.nsh) on scratch folders.
 test-installer = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-installer-hooks.ps1", depends-on = ["fetch-nsis"] }
 
-test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "unity-test", "test-installer"] }
+test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-seh-check", "unity-test", "test-installer"] }
 
 # For trying a first start: moves Headstart's settings, each game's settings, the first-start
 # bubbles' marks, the downloaded box art and Defaults.ini into a dated folder it names, and turns
@@ -114,6 +114,9 @@ native-test = { cmd = "ctest --test-dir native/build/x64 -C Release --output-on-
 native-x86-setup = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 x86 configure", outputs = ["native/build/x86/CMakeCache.txt"] }
 native-x86-build = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native.ps1 x86 build", depends-on = ["native-x86-setup"] }
 native-x86-test = { cmd = "ctest --test-dir native/build/x86 -C Release --output-on-failure", depends-on = ["native-x86-build"] }
+# A load, store or copy in a __try that the Linux (clang-cl) build would not guard, in the
+# sources and headers the two trees compile, after a self-test (scripts/seh-guard-check.mjs).
+native-seh-check = { cmd = "node scripts/seh-guard-check.mjs", depends-on = ["native-setup", "native-x86-setup"] }
 # How many compiles came from ccache since the counts were last zeroed.
 native-cache-stats = "ccache --show-stats"
 native-cache-zero = "ccache --zero-stats"
@@ -249,8 +252,8 @@ bundle-inputs = { depends-on = ["native-build", "native-x86-build", "build-cli",
 # Accepts Microsoft's licence for the C runtime and SDK it downloads (scripts/fetch-xwin.sh).
 fetch-xwin = "bash scripts/fetch-xwin.sh"
 # The native and Unity tests run Windows code and the installer's are NSIS's: the Windows build
-# runs all three.
-test = { depends-on = ["test-rust", "test-web"] }
+# runs all three. The __try check reads source, and runs on both.
+test = { depends-on = ["test-rust", "test-web", "native-seh-check"] }
 # The tests, then the .deb, the .rpm and the .tar.gz, under target/release/bundle. Tauri leaves
 # the last version's packages there, so they go first.
 # umask 022: the .rpm keeps the modes of the files it packs (scripts/bundle-modes.mjs).
