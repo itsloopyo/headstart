@@ -25,7 +25,7 @@ Sights* g_sights = nullptr;
 
 bool ReadBool(void* object, int offset, bool& out) {
     __try {
-        out = *static_cast<const std::uint8_t*>(rt::FieldAddress(object, offset)) != 0;
+        out = CU_SEH_LOAD(static_cast<const std::uint8_t*>(RT_SEH_FIELD(object, offset))) != 0;
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

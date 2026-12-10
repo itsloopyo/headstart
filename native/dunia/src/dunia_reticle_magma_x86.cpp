@@ -64,8 +64,8 @@ MagmaX86 gm;
 // HUD torn down or rebuilt can leave stale. False when a read faults.
 bool ReadCrosshair(std::uintptr_t hud, std::uint32_t& instance, std::uint32_t& state) {
     __try {
-        instance = *reinterpret_cast<const std::uint32_t*>(hud + gm.site.crosshairField);
-        state = instance ? *reinterpret_cast<const std::uint32_t*>(instance + gm.site.instanceState) : 0u;
+        instance = CU_SEH_LOAD(reinterpret_cast<const std::uint32_t*>(hud + gm.site.crosshairField));
+        state = instance ? CU_SEH_LOAD(reinterpret_cast<const std::uint32_t*>(instance + gm.site.instanceState)) : 0u;
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;
@@ -78,13 +78,13 @@ bool ReadCrosshair(std::uintptr_t hud, std::uint32_t& instance, std::uint32_t& s
 bool IsClass(std::uintptr_t object, const char* name, std::size_t length) {
     __try {
         if (!object) return false;
-        const auto vtable = *reinterpret_cast<const std::uint32_t*>(object);
+        const auto vtable = CU_SEH_LOAD(reinterpret_cast<const std::uint32_t*>(object));
         if (!vtable) return false;
-        const auto locator = *reinterpret_cast<const std::uint32_t*>(vtable - 4);
+        const auto locator = CU_SEH_LOAD(reinterpret_cast<const std::uint32_t*>(vtable - 4));
         if (!locator) return false;
-        const auto type = *reinterpret_cast<const std::uint32_t*>(locator + 0xc);
+        const auto type = CU_SEH_LOAD(reinterpret_cast<const std::uint32_t*>(locator + 0xc));
         if (!type) return false;
-        return std::memcmp(reinterpret_cast<const void*>(type + 8), name, length + 1) == 0;
+        return CU_SEH_MEMCMP(reinterpret_cast<const void*>(type + 8), name, length + 1) == 0;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;
     }
@@ -101,8 +101,8 @@ struct CanvasRead {
 };
 bool ReadWords(std::uintptr_t at, std::uint16_t& a, std::uint16_t& b) {
     __try {
-        a = *reinterpret_cast<const std::uint16_t*>(at);
-        b = *reinterpret_cast<const std::uint16_t*>(at + 2);
+        a = CU_SEH_LOAD(reinterpret_cast<const std::uint16_t*>(at));
+        b = CU_SEH_LOAD(reinterpret_cast<const std::uint16_t*>(at + 2));
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;
@@ -110,7 +110,7 @@ bool ReadWords(std::uintptr_t at, std::uint16_t& a, std::uint16_t& b) {
 }
 bool ReadWord32(std::uintptr_t at, std::uint32_t& v) {
     __try {
-        v = *reinterpret_cast<const std::uint32_t*>(at);
+        v = CU_SEH_LOAD(reinterpret_cast<const std::uint32_t*>(at));
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

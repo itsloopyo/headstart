@@ -44,9 +44,9 @@ bool OwnsItself(void* actor) {
 bool WriteHeadYaw(float* head, const unsigned char* rotation, float yawDegrees, float& written) {
     __try {
         float aim;
-        std::memcpy(&aim, rotation + g_access.AimYawAt, sizeof(aim));
+        CU_SEH_MEMCPY(&aim, rotation + g_access.AimYawAt, sizeof(aim));
         written = aim + yawDegrees;
-        head[0] = written;
+        CU_SEH_STORE(&head[0], written);
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

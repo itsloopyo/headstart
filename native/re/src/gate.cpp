@@ -102,7 +102,7 @@ bool CallAsked(void* fn, void* ctx, void* self, const rt::Type* on, const std::i
 bool ReadField(void* self, int offset, std::uint32_t size, std::uintptr_t& out) {
     __try {
         out = 0;
-        memcpy(&out, rt::FieldAddress(self, offset), size);
+        CU_SEH_MEMCPY(&out, RT_SEH_FIELD(self, offset), size);
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

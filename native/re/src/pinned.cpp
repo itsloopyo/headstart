@@ -94,7 +94,7 @@ const rt::Type* g_sourceType = nullptr;
 
 bool ReadMatrix(void* object, int offset, Mat4& out) {
     __try {
-        std::memcpy(&out, rt::FieldAddress(object, offset), sizeof out);
+        CU_SEH_MEMCPY(&out, RT_SEH_FIELD(object, offset), sizeof out);
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;
@@ -109,8 +109,8 @@ bool ReadSource(void* ctx, Mat4& out) {
 // The camera in `object` when it is of the type the getter chain answers.
 bool ReadSourceOf(void* object, Mat4& out) {
     __try {
-        if (rt::TypeOf(object) != g_sourceType) return false;
-        std::memcpy(&out, rt::FieldAddress(object, g_source.matrix), sizeof out);
+        if (RT_SEH_TYPE(object) != g_sourceType) return false;
+        CU_SEH_MEMCPY(&out, RT_SEH_FIELD(object, g_source.matrix), sizeof out);
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

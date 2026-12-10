@@ -435,7 +435,7 @@ bool CopyHitResult(void* self, unsigned char* out, discovery::HitLayout& layout)
         if (hit == nullptr || !IsReadable(hit, bytes)) {
             return false;
         }
-        std::memcpy(out, hit, bytes);
+        CU_SEH_MEMCPY(out, hit, bytes);
         layout = g_access.HitResult.Layout;
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {

@@ -136,9 +136,9 @@ bool ReadCameraState(const unsigned char* fields, float orientationOut[4]) {
     float aspect = 0.0f;
     float fov = 0.0f;
     __try {
-        aspect = *reinterpret_cast<const float*>(fields + component.AspectRatio);
-        fov = *reinterpret_cast<const float*>(fields + component.FieldOfView);
-        std::memcpy(orientationOut, fields + component.Orientation, sizeof(float) * 4);
+        aspect = CU_SEH_LOAD(reinterpret_cast<const float*>(fields + component.AspectRatio));
+        fov = CU_SEH_LOAD(reinterpret_cast<const float*>(fields + component.FieldOfView));
+        CU_SEH_MEMCPY(orientationOut, fields + component.Orientation, sizeof(float) * 4);
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;
     }
@@ -186,7 +186,7 @@ bool WorldUpInViewSpace(const float quaternion[4], float out[3]) {
 // persist.
 bool SaveTransform(const float* transform, float* savedOut) {
     __try {
-        std::memcpy(savedOut, transform, kTransformBytes);
+        CU_SEH_MEMCPY(savedOut, transform, kTransformBytes);
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;
@@ -199,7 +199,7 @@ bool SaveTransform(const float* transform, float* savedOut) {
 // the matrices themselves are built in local buffers, where nothing can fault.
 bool WriteTransform(float* transform, const float* bytes) {
     __try {
-        std::memcpy(transform, bytes, kTransformBytes);
+        CU_SEH_MEMCPY(transform, bytes, kTransformBytes);
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

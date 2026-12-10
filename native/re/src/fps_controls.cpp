@@ -51,13 +51,13 @@ bool WritePlaces(void* object, const int* positions, std::size_t positionCount, 
                  const float* position, const float* rotation) {
     __try {
         for (std::size_t r = 0; r < rotationCount; ++r) {
-            float* at = static_cast<float*>(rt::FieldAddress(object, rotations[r]));
-            for (int i = 0; i < 4; ++i) at[i] = rotation[i];
+            float* at = static_cast<float*>(RT_SEH_FIELD(object, rotations[r]));
+            for (int i = 0; i < 4; ++i) CU_SEH_STORE(&at[i], rotation[i]);
         }
         if (position)
             for (std::size_t p = 0; p < positionCount; ++p) {
-                float* at = static_cast<float*>(rt::FieldAddress(object, positions[p]));
-                for (int i = 0; i < 3; ++i) at[i] = position[i];
+                float* at = static_cast<float*>(RT_SEH_FIELD(object, positions[p]));
+                for (int i = 0; i < 3; ++i) CU_SEH_STORE(&at[i], position[i]);
             }
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
@@ -67,8 +67,8 @@ bool WritePlaces(void* object, const int* positions, std::size_t positionCount, 
 
 bool WriteAngles(void* object, int yawAt, int pitchAt, float yaw, float pitch) {
     __try {
-        *static_cast<float*>(rt::FieldAddress(object, yawAt)) = yaw;
-        *static_cast<float*>(rt::FieldAddress(object, pitchAt)) = pitch;
+        CU_SEH_STORE(static_cast<float*>(RT_SEH_FIELD(object, yawAt)), yaw);
+        CU_SEH_STORE(static_cast<float*>(RT_SEH_FIELD(object, pitchAt)), pitch);
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;
@@ -77,7 +77,7 @@ bool WriteAngles(void* object, int yawAt, int pitchAt, float yaw, float pitch) {
 
 bool ReadObject(void* object, int at, void*& out) {
     __try {
-        out = *static_cast<void* const*>(rt::FieldAddress(object, at));
+        out = CU_SEH_LOAD(static_cast<void* const*>(RT_SEH_FIELD(object, at)));
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;
@@ -241,12 +241,12 @@ void FpsControls::StepGuarded() {
 
 bool FpsControls::Read(void* ctx, void* object, const Controller& c, Reading& out) const {
     __try {
-        out.yaw = *static_cast<const float*>(rt::FieldAddress(object, c.yaw));
-        out.pitch = *static_cast<const float*>(rt::FieldAddress(object, c.pitch));
-        if (c.controllable >= 0) out.controllable = *static_cast<const bool*>(rt::FieldAddress(object, c.controllable));
+        out.yaw = CU_SEH_LOAD(static_cast<const float*>(RT_SEH_FIELD(object, c.yaw)));
+        out.pitch = CU_SEH_LOAD(static_cast<const float*>(RT_SEH_FIELD(object, c.pitch)));
+        if (c.controllable >= 0) out.controllable = CU_SEH_LOAD(static_cast<const bool*>(RT_SEH_FIELD(object, c.controllable)));
         // The first rotation field is the one the mapping is learnt from.
-        const float* rot = static_cast<const float*>(rt::FieldAddress(object, c.places.rotations.front()));
-        for (int i = 0; i < 4; ++i) out.rotation[i] = rot[i];
+        const float* rot = static_cast<const float*>(RT_SEH_FIELD(object, c.places.rotations.front()));
+        for (int i = 0; i < 4; ++i) out.rotation[i] = CU_SEH_LOAD(&rot[i]);
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;
     }

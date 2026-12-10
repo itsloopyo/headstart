@@ -130,7 +130,7 @@ double FovXDeg() { return 2.0 * std::atan(1.0 / *Floats(C().scaleX) / screen::Wi
 // A read of the game's memory that may meet nothing mapped.
 bool Read(std::uintptr_t at, std::uint32_t& out) {
     __try {
-        out = *reinterpret_cast<const volatile std::uint32_t*>(at);
+        out = CU_SEH_LOAD(reinterpret_cast<const volatile std::uint32_t*>(at));
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

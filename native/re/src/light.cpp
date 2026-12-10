@@ -128,10 +128,10 @@ bool Carrier::Placed(void* object) const { return rt::Scene::Is(object, gameObje
 
 bool Carrier::Lead(Mat4* world, const Mat4& clean, const Mat4& drawn, Mat4& own) {
     __try {
-        own = *world;
+        own = CU_SEH_LOAD(world);
         Mat4 led = own;
         ::cameraunlock::effects::CarryTurn(led.m, clean.m, drawn.m, uht::view::LightMultiplier());
-        *world = led;
+        CU_SEH_STORE(world, led);
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

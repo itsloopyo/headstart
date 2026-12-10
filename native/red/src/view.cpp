@@ -54,8 +54,8 @@ struct Pose {
 
 bool ReadPose(const std::uint8_t* at, Pose& out) {
     __try {
-        std::memcpy(out.fixed, at, sizeof out.fixed);
-        std::memcpy(out.q, at + g_poseQuat, sizeof out.q);
+        CU_SEH_MEMCPY(out.fixed, at, sizeof out.fixed);
+        CU_SEH_MEMCPY(out.q, at + g_poseQuat, sizeof out.q);
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

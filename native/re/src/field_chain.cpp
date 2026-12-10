@@ -14,7 +14,7 @@ namespace {
 
 bool ReadObjectField(void* object, int offset, void*& out) {
     __try {
-        out = *static_cast<void**>(rt::FieldAddress(object, offset));
+        out = CU_SEH_LOAD(static_cast<void**>(RT_SEH_FIELD(object, offset)));
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

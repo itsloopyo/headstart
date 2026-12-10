@@ -57,10 +57,10 @@ bool Poke(std::uintptr_t object, const props::Field& f, double value) {
         void* at = reinterpret_cast<void*>(object + f.offset);
         using props::Type;
         switch (f.type) {
-            case Type::Bool: case Type::U8: case Type::S8: *static_cast<std::uint8_t*>(at) = static_cast<std::uint8_t>(value); break;
-            case Type::U16: case Type::S16: *static_cast<std::uint16_t*>(at) = static_cast<std::uint16_t>(value); break;
-            case Type::F32: *static_cast<float*>(at) = static_cast<float>(value); break;
-            case Type::U32: case Type::S32: *static_cast<std::int32_t*>(at) = static_cast<std::int32_t>(value); break;
+            case Type::Bool: case Type::U8: case Type::S8: CU_SEH_STORE(static_cast<std::uint8_t*>(at), static_cast<std::uint8_t>(value)); break;
+            case Type::U16: case Type::S16: CU_SEH_STORE(static_cast<std::uint16_t*>(at), static_cast<std::uint16_t>(value)); break;
+            case Type::F32: CU_SEH_STORE(static_cast<float*>(at), static_cast<float>(value)); break;
+            case Type::U32: case Type::S32: CU_SEH_STORE(static_cast<std::int32_t*>(at), static_cast<std::int32_t>(value)); break;
             default: return false;
         }
         return true;

@@ -57,8 +57,8 @@ void OffsetCursorRect(int* rect) {
         // the control's size. The rect's own width is a hardcoded 16 and is
         // NOT what it centred with, so recovering the screen size from rect[2]
         // is only right when the control happens to be 16 wide.
-        const float width = static_cast<float>(2 * rect[0]) + g_cursorSize[0];
-        const float height = static_cast<float>(2 * rect[1]) + g_cursorSize[1];
+        const float width = static_cast<float>(2 * CU_SEH_LOAD(&rect[0])) + g_cursorSize[0];
+        const float height = static_cast<float>(2 * CU_SEH_LOAD(&rect[1])) + g_cursorSize[1];
 
         // A miss leaves the rect exactly where the game put it, which is the
         // right answer when the aim point is behind the camera: pushing it
@@ -67,8 +67,8 @@ void OffsetCursorRect(int* rect) {
         camera::AimNdc ndc;
         if (camera::ProjectAimPoint(g_frame->headMatrix, g_frame->aimMetres, g_frame->fovRadians, g_frame->aspect,
                                     ndc)) {
-            rect[0] += static_cast<int>(ndc.x * width * 0.5f);
-            rect[1] += static_cast<int>(-ndc.y * height * 0.5f);
+            CU_SEH_STORE(&rect[0], CU_SEH_LOAD(&rect[0]) + static_cast<int>(ndc.x * width * 0.5f));
+            CU_SEH_STORE(&rect[1], CU_SEH_LOAD(&rect[1]) + static_cast<int>(-ndc.y * height * 0.5f));
         }
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
     }
@@ -91,8 +91,8 @@ void CaptureCursorSize(const void* owner) {
     }
     const auto sizeField = static_cast<const unsigned char*>(owner) + sizeOffset;
     __try {
-        const float x = *reinterpret_cast<const float*>(sizeField);
-        const float y = *reinterpret_cast<const float*>(sizeField + sizeof(float));
+        const float x = CU_SEH_LOAD(reinterpret_cast<const float*>(sizeField));
+        const float y = CU_SEH_LOAD(reinterpret_cast<const float*>(sizeField + sizeof(float)));
         if (x > 0.0f && y > 0.0f && x < kMaxPlausibleCursorPixels && y < kMaxPlausibleCursorPixels) {
             g_cursorSize[0] = x;
             g_cursorSize[1] = y;

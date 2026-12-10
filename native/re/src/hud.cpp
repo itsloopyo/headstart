@@ -192,8 +192,8 @@ Hud::Hud(const std::optional<profile::Reticle>& reticle, const std::optional<pro
 void* Hud::HeldBy(const Group& g, void* owner) const {
     const rt::Tdb& tdb = rt::Tdb::Get();
     __try {
-        void* held = *static_cast<void**>(rt::FieldAddress(owner, g.guiField));
-        return held && tdb.Derives(rt::TypeOf(held), *g.held) ? held : nullptr;
+        void* held = CU_SEH_LOAD(static_cast<void**>(RT_SEH_FIELD(owner, g.guiField)));
+        return held && tdb.Derives(RT_SEH_TYPE(held), *g.held) ? held : nullptr;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return nullptr;
     }

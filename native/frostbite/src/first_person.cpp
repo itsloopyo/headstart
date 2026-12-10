@@ -148,7 +148,7 @@ bool FindAnimatable(std::uintptr_t character, std::uint32_t& offset, bool& point
             return false;
         }
         __try {
-            const std::uintptr_t p = *reinterpret_cast<const std::uintptr_t*>(character + off);
+            const std::uintptr_t p = CU_SEH_LOAD(reinterpret_cast<const std::uintptr_t*>(character + off));
             if (p && (p & 7) == 0 && IsAnimatable(p)) {
                 offset = off;
                 pointed = true;

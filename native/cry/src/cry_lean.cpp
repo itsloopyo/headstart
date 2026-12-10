@@ -73,10 +73,10 @@ bool InReadonly(std::uintptr_t at) {
 // faulted.
 bool ReadWorld(void** world, std::uintptr_t* vtable) {
     __try {
-        *world = *reinterpret_cast<void* const*>(g_global);
+        *world = CU_SEH_LOAD(reinterpret_cast<void* const*>(g_global));
         if (g_envOffset && *world)
-            *world = *reinterpret_cast<void* const*>(reinterpret_cast<std::uintptr_t>(*world) + *g_envOffset);
-        *vtable = *world ? *reinterpret_cast<const std::uintptr_t*>(*world) : 0;
+            *world = CU_SEH_LOAD(reinterpret_cast<void* const*>(reinterpret_cast<std::uintptr_t>(*world) + *g_envOffset));
+        *vtable = *world ? CU_SEH_LOAD(reinterpret_cast<const std::uintptr_t*>(*world)) : 0;
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return false;

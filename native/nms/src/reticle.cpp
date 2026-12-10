@@ -52,10 +52,10 @@ SizeFn g_sizeFn = nullptr;
 // The canvas the render is about to lay the gui out on, by the render's own rule.
 bool CanvasGuarded(std::uintptr_t gui, Canvas& out) {
     __try {
-        const bool own = *reinterpret_cast<const char*>(gui + g_rule.customFlag) != 0;
-        const bool screen = *reinterpret_cast<const char*>(gui + g_rule.screenFlag) != 0;
+        const bool own = CU_SEH_LOAD(reinterpret_cast<const char*>(gui + g_rule.customFlag)) != 0;
+        const bool screen = CU_SEH_LOAD(reinterpret_cast<const char*>(gui + g_rule.screenFlag)) != 0;
         out = ChooseCanvas(g_rule, own, reinterpret_cast<const float*>(gui + g_rule.customSize), screen, [](float* size) {
-            const std::uintptr_t block = *reinterpret_cast<const std::uintptr_t*>(g_globals);
+            const std::uintptr_t block = CU_SEH_LOAD(reinterpret_cast<const std::uintptr_t*>(g_globals));
             g_sizeFn(reinterpret_cast<void*>(block + g_rule.sizeArg), size);
         });
         return true;
