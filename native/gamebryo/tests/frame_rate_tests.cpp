@@ -320,7 +320,10 @@ void TestDetour() {
     t.floorMs = 5;
     t.capMs = 200;
     frame_rate::Install(t);
-    const auto update = reinterpret_cast<Update>(reinterpret_cast<void*>(&GameUpdate));
+    // Through a pointer clang cannot see through, as the game's own call is: clang takes a
+    // __thiscall call to a function it knows is __fastcall as undefined, and compiles it to a trap.
+    Update volatile gameCalls = reinterpret_cast<Update>(reinterpret_cast<void*>(&GameUpdate));
+    const Update update = gameCalls;
 
     // The first free frame is the game's to count, from its own last tick.
     const std::int64_t first = Now();
