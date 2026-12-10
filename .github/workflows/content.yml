@@ -151,6 +151,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential libdbus-1-dev pkg-config libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev libwebkit2gtk-4.1-dev libxcb1-dev wine wine64 wine32:i386
 
+      # scripts/linux-check.sh asks for them.
+      - name: Add Rust's Windows targets
+        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        run: rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc
+
       - name: Setup pixi
         uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
         with:
