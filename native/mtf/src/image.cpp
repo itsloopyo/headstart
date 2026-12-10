@@ -16,9 +16,40 @@ namespace {
 
 enum class Scan { Hit, End, Faulted };
 
+#if defined(__clang__)
+// The clang-cl build guards only the real calls a __try makes (safe_memory.h), so a guarded scan
+// runs in these, reached through pointers clang cannot see through: one call a range rather than
+// one a byte. MSVC guards the whole block and keeps the loops inline.
+Scan ScanRaw(std::uintptr_t from, std::uintptr_t end, const int* bytes, std::size_t n, std::uintptr_t* hit) {
+    for (std::uintptr_t p = from; p + n <= end; ++p) {
+        const auto* c = reinterpret_cast<const std::uint8_t*>(p);
+        std::size_t i = 0;
+        while (i < n && (bytes[i] < 0 || c[i] == bytes[i])) ++i;
+        if (i == n) {
+            *hit = p;
+            return Scan::Hit;
+        }
+    }
+    return Scan::End;
+}
+Scan ScanPtr(std::uintptr_t from, std::uintptr_t end, std::uintptr_t value, std::uintptr_t* hit) {
+    for (std::uintptr_t p = from; p + sizeof value <= end; p += sizeof value)
+        if (*reinterpret_cast<const std::uintptr_t*>(p) == value) {
+            *hit = p;
+            return Scan::Hit;
+        }
+    return Scan::End;
+}
+Scan (*const volatile g_scanRaw)(std::uintptr_t, std::uintptr_t, const int*, std::size_t, std::uintptr_t*) = &ScanRaw;
+Scan (*const volatile g_scanPtr)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t*) = &ScanPtr;
+#endif
+
 // The first address from `from` on where `bytes` starts, in `hit`.
 Scan NextRaw(std::uintptr_t from, std::uintptr_t end, const int* bytes, std::size_t n, std::uintptr_t* hit) {
     __try {
+#if defined(__clang__)
+        return g_scanRaw(from, end, bytes, n, hit);
+#else
         for (std::uintptr_t p = from; p + n <= end; ++p) {
             const auto* c = reinterpret_cast<const std::uint8_t*>(p);
             std::size_t i = 0;
@@ -29,6 +60,7 @@ Scan NextRaw(std::uintptr_t from, std::uintptr_t end, const int* bytes, std::siz
             }
         }
         return Scan::End;
+#endif
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return Scan::Faulted;
     }
@@ -37,12 +69,16 @@ Scan NextRaw(std::uintptr_t from, std::uintptr_t end, const int* bytes, std::siz
 // The first pointer-aligned address from `from` on holding `value`, in `hit`.
 Scan NextPtrRaw(std::uintptr_t from, std::uintptr_t end, std::uintptr_t value, std::uintptr_t* hit) {
     __try {
+#if defined(__clang__)
+        return g_scanPtr(from, end, value, hit);
+#else
         for (std::uintptr_t p = from; p + sizeof value <= end; p += sizeof value)
             if (*reinterpret_cast<const std::uintptr_t*>(p) == value) {
                 *hit = p;
                 return Scan::Hit;
             }
         return Scan::End;
+#endif
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
         return Scan::Faulted;
     }
