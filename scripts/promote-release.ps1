@@ -54,6 +54,20 @@ foreach ($skipped in $between) {
     Invoke-Git tag -d $skipped
 }
 
+# Players of the latest release may have content from after it (docs/updates.md), and updating drops
+# it: a fix or a withdrawn profile in it that <Tag> does not have would be undone.
+Import-Module (Join-Path $PSScriptRoot 'ContentCommits.psm1') -Force
+$pages = gh api --paginate --slurp "repos/$Repo/releases?per_page=100"
+if ($LASTEXITCODE -ne 0) { throw "Could not list $Repo's releases" }
+$content = @(($pages -join "`n") | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { -not $_.prerelease -and -not $_.draft -and $_.tag_name -match "^content-$([regex]::Escape($latestVersion.ToString()))-r\d+$" } |
+        ForEach-Object { $_.tag_name } | Sort-Object { [int]($_ -replace '^.*-r', '') } | Select-Object -Last 1)
+if ($content.Count -gt 0) {
+    $undone = @(Get-UnlandedCommit -Checkout $Checkout -Range "$($latest.tag_name)..$($content[0])" -Landed $Tag)
+    if ($undone.Count -gt 0) {
+        throw "Players have $($content[0]), and $Tag does not have these commits from it, so updating would undo them:`n$($undone -join "`n")`nRelease a version that has them."
+    }
+}
+
 $notesFile = Join-Path $Checkout 'release-notes.txt'
 $product = (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $Checkout 'src-tauri\tauri.conf.json') | ConvertFrom-Json).productName
 Push-Location -LiteralPath $Checkout

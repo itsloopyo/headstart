@@ -30,16 +30,18 @@ concurrency:
 jobs:
   linux:
     name: Linux
-    # release.ps1's version commit is built by the tag's release workflow.
-    if: ${{ !startsWith(github.event.head_commit.message, 'Release v') }}
+    # release.ps1's version commit is built by the tag's release workflow, and release-content.ps1's
+    # branch by the Content workflow.
+    if: ${{ !startsWith(github.event.head_commit.message, 'Release v') && !startsWith(github.ref_name, 'content-') }}
     uses: ./.github/workflows/linux.yml
 
   build:
     name: Build and Validate
     runs-on: windows-latest
     timeout-minutes: 120
-    # release.ps1's version commit is built by the tag's release workflow.
-    if: ${{ !startsWith(github.event.head_commit.message, 'Release v') }}
+    # release.ps1's version commit is built by the tag's release workflow, and release-content.ps1's
+    # branch by the Content workflow.
+    if: ${{ !startsWith(github.event.head_commit.message, 'Release v') && !startsWith(github.ref_name, 'content-') }}
     # ccache (scripts/native.ps1) keeps the native backends' object files in
     # runner.temp\ccache between runs. The runner context is not readable here, so each
     # step that uses the folder names it.

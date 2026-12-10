@@ -87,6 +87,16 @@ release = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.p
 # pixi run promote vX.Y.Z (scripts/promote.ps1, .github/workflows/promote.yml).
 promote = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/promote.ps1"
 
+# Releases new and changed games, and the engines under them, to everyone on the latest HeadStart
+# without a full update: on a branch content-X.Y.Z, tests it and pushes it with its next tag, which
+# .github/workflows/content.yml builds (docs/updates.md). `pixi run promote content-X.Y.Z-rN` then
+# sends it out.
+release-content = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-content.ps1"
+# The steps of that workflow (scripts/content-release.mjs), and the engines it packs, tested.
+content-release = "node scripts/content-release.mjs"
+content-engines = { depends-on = ["native-test", "native-x86-test", "unity-test"] }
+sign-engines = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sign-engines.ps1", depends-on = ["fetch-codesigntool"] }
+
 # SSL.com's CodeSignTool for scripts/sign-windows.ps1, checked against its pinned SHA-256.
 fetch-codesigntool = "node scripts/fetch-codesigntool.mjs"
 # Makes the installer again, code signed, from what `pixi run package` built. Every exe and
@@ -258,6 +268,7 @@ native-wine-prefix = "bash scripts/wine-run.sh --init"
 native-test = { cmd = "ctest --test-dir native/build/x64 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-build", "native-wine-prefix"] }
 native-x86-test = { cmd = "ctest --test-dir native/build/x86 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-x86-build", "native-wine-prefix"] }
 test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-seh-check"] }
+content-engines = { depends-on = ["native-test", "native-x86-test"] }
 # The tests, then the .deb, the .rpm and the .tar.gz, under target/release/bundle. Tauri leaves
 # the last version's packages there, so they go first.
 # umask 022: the .rpm keeps the modes of the files it packs (scripts/bundle-modes.mjs).

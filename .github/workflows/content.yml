@@ -1,0 +1,216 @@
+# Builds a pushed tag content-X.Y.Z-rN, the game support that every installed HeadStart X.Y.Z
+# downloads without a full update (docs/updates.md), and publishes it as a GitHub pre-release.
+# `pixi run release-content` (scripts/release-content.ps1) tests it and pushes the tag, and
+# `pixi run promote content-X.Y.Z-rN` sends it out.
+#
+# The engines are built, tested and, for Windows, signed only when something they are built from
+# has changed since the ones players have. Otherwise the profiles are packed and nothing compiles.
+# Nothing is published unless HeadStart X.Y.Z, as released, takes the packs on both systems.
+
+name: Content
+run-name: "Content ${{ github.ref_name }}"
+
+on:
+  push:
+    tags:
+      - 'content-*'
+
+env:
+  GH_TELEMETRY: "false"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+permissions:
+  contents: read
+
+# Never cancelled: one stopped after its publish step is out on GitHub and half done.
+concurrency:
+  group: content-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      rebuild: ${{ steps.plan.outputs.rebuild }}
+      engines_revision: ${{ steps.plan.outputs.engines_revision }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # What changed since the engines players have were built is read from the history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.84.2
+
+      - name: See whether the engines have changed
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pixi run content-release plan
+
+      - name: Require the signing secrets
+        if: ${{ steps.plan.outputs.rebuild == 'true' }}
+        env:
+          HAVE_SIGNING_SECRETS: ${{ secrets.ESIGNER_USERNAME != '' && secrets.ESIGNER_PASSWORD != '' && secrets.ESIGNER_CREDENTIAL_ID != '' && secrets.ESIGNER_TOTP_SECRET != '' }}
+        run: |
+          if [ "$HAVE_SIGNING_SECRETS" != true ]; then
+            echo "::error::ESIGNER_USERNAME, ESIGNER_PASSWORD, ESIGNER_CREDENTIAL_ID and ESIGNER_TOTP_SECRET must all be set: engines are never published unsigned"
+            exit 1
+          fi
+
+  windows:
+    name: Windows
+    needs: plan
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      # The Windows image turns every line ending into CRLF on checkout.
+      - name: Keep line endings as they are in git
+        run: git config --global core.autocrlf input
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: ${{ needs.plan.outputs.rebuild == 'true' && 'recursive' || 'false' }}
+          persist-credentials: false
+
+      - name: Setup .NET
+        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup MSBuild
+        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.84.2
+
+      - name: Build and test the engines
+        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        run: pixi run content-engines
+
+      - name: Fetch CodeSignTool
+        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        run: pixi run fetch-codesigntool
+
+      # The only step that holds the signing credentials.
+      - name: Sign the engines
+        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: pixi run sign-engines
+
+      - name: Pack
+        run: pixi run content-release pack ${{ needs.plan.outputs.rebuild == 'true' && '--engines' || '' }}
+
+      - name: Check that the released HeadStart takes it
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINES_REVISION: ${{ needs.plan.outputs.engines_revision }}
+        run: pixi run content-release check
+
+      - name: Keep the packs for the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: content-windows
+          path: target/content/*.pack
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: Linux
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: ${{ needs.plan.outputs.rebuild == 'true' && 'recursive' || 'false' }}
+          persist-credentials: false
+
+      # As linux.yml installs them: scripts/linux-check.sh asks for them all before any build.
+      - name: Install the libraries Tauri builds against, and Wine
+        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y build-essential libdbus-1-dev pkg-config libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev libwebkit2gtk-4.1-dev libxcb1-dev wine wine64 wine32:i386
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.84.2
+
+      - name: Fetch the MSVC C runtime and Windows SDK
+        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        run: pixi run fetch-xwin
+
+      - name: Build and test the engines
+        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        run: pixi run content-engines
+
+      - name: Pack
+        run: pixi run content-release pack ${{ needs.plan.outputs.rebuild == 'true' && '--engines' || '' }}
+
+      - name: Check that the released HeadStart takes it
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINES_REVISION: ${{ needs.plan.outputs.engines_revision }}
+        run: pixi run content-release check
+
+      - name: Keep the packs for the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: content-linux
+          path: target/content/*.pack
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish
+    needs: [plan, windows, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The release notes are written from the commits since the last revision.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.84.2
+
+      - name: Fetch the packs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: content-*
+          path: target/content
+          merge-multiple: true
+
+      - name: Publish it as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINES_REVISION: ${{ needs.plan.outputs.engines_revision }}
+        run: pixi run content-release publish

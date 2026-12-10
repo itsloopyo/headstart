@@ -3,6 +3,9 @@
 # installed copies update to it (docs/updates.md); and announces it on Discord. `pixi run promote
 # vX.Y.Z` (scripts/promote.ps1) starts it and follows it.
 #
+# A content release (the Content workflow's, tagged content-X.Y.Z-rN) is promoted here too. It
+# becomes a full release but never the latest, the catalog names it, and it is not announced.
+#
 # The catalog step needs CAMERAUNLOCK_CATALOG_TOKEN, a fine-grained token with Actions: write and
 # Contents: read on itsloopyo/cameraunlock-catalog only; the catalog names HeadStart's release only
 # while its packages.toml has the [app] table. The announcement needs DISCORD_RELEASE_WEBHOOK. A
@@ -16,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "The pre-release to promote, e.g. v0.0.5"
+        description: "The pre-release to promote, e.g. v0.0.5 or content-0.0.5-r1"
         required: true
         type: string
 
@@ -48,6 +51,7 @@ jobs:
 
       # The release notes are written again from the commits since the latest release.
       - name: Checkout the release
+        if: ${{ !startsWith(inputs.tag, 'content-') }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag }}
@@ -57,6 +61,7 @@ jobs:
           persist-credentials: false
 
       - name: Make it the latest release
+        if: ${{ !startsWith(inputs.tag, 'content-') }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,6 +76,21 @@ jobs:
             exit 1
           }
 
+      - name: Make the content a full release
+        if: ${{ startsWith(inputs.tag, 'content-') }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          try {
+            ./scripts/promote-content.ps1 -Tag $env:TAG -Repo $env:REPO
+          } catch {
+            Write-Host "::error::$($_.Exception.Message)"
+            exit 1
+          }
+
       - name: Have the catalog name it
         shell: pwsh
         env:
@@ -79,7 +99,11 @@ jobs:
         run: |
           Import-Module ./cameraunlock-core/powershell/HeadstartCatalog.psm1 -Force
           try {
-            Sync-HeadstartAppPin -Version ($env:TAG -replace '^v', '') -Token $env:CAMERAUNLOCK_CATALOG_TOKEN
+            if ($env:TAG -match '^content-(.+)-r(\d+)$') {
+              Sync-HeadstartContentPin -App $Matches[1] -Revision $Matches[2] -Token $env:CAMERAUNLOCK_CATALOG_TOKEN
+            } else {
+              Sync-HeadstartAppPin -Version ($env:TAG -replace '^v', '') -Token $env:CAMERAUNLOCK_CATALOG_TOKEN
+            }
           } catch {
             Write-Host "::error::$($_.Exception.Message)"
             exit 1
@@ -88,6 +112,7 @@ jobs:
   announce:
     name: Announce
     needs: promote
+    if: ${{ !startsWith(inputs.tag, 'content-') }}
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
