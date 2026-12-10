@@ -171,7 +171,9 @@ public:
 };
 class __declspec(dllexport) TestKindly : public TestFirst, public TestBase {
 public:
-    int Kind() const override;
+    // clang-cl would otherwise inline the body into the thunk, leaving no
+    // jump for the backend to follow.
+    __declspec(noinline) int Kind() const override;
 };
 int TestKindly::Kind() const { return 7 + base_ * 3 + first_; }
 class __declspec(dllexport) TestPlain {
