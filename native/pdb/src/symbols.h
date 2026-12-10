@@ -91,6 +91,10 @@ private:
     Type Describe(std::uint32_t index) const;
     // FindMember's search of `of` and its bases; nothing when none has `name`.
     std::optional<Member> MemberIn(const Type& of, const std::string& name, const std::wstring& wideName) const;
+    // The type index of the type named `name`; nothing when the PDB has none.
+    std::optional<std::uint32_t> TypeNamed(const std::string& name) const;
+    // Whether what qualifies `qualified` (Class in Class::Method) is a struct or class.
+    bool InClass(const std::string& qualified) const;
     std::uint32_t Tag(std::uint32_t index) const;
     bool Info(std::uint32_t index, int what, void* out) const;
     std::vector<std::uint32_t> Children(std::uint32_t index) const;

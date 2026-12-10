@@ -35,23 +35,17 @@
 #include "view_hook.h"
 #include "view_state.h"
 #include "../../common/tests/profile_dirs.h"
+#include "../../common/tests/wine.h"
 
 using namespace uht;
 using namespace uht::pdb;
 
+using uht::test::g_checks;
+using uht::test::g_failures;
+using uht::test::SkippedUnderWine;
+using uht::test::UnderWine;
+
 namespace {
-
-int g_checks = 0;
-int g_failures = 0;
-
-#define CHECK(cond)                                                     \
-    do {                                                                \
-        ++g_checks;                                                     \
-        if (!(cond)) {                                                  \
-            ++g_failures;                                               \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-        }                                                               \
-    } while (0)
 
 #define CHECK_NEAR(a, b, eps)                                                                                    \
     do {                                                                                                         \
@@ -129,8 +123,12 @@ void TestSymbols(const Fixture& f, const Symbols& s) {
     const Member refdef = s.FindMember(cl.type, "refdef");
     CHECK(refdef.type.kind == Kind::Struct && refdef.type.name == "Refdef");
     // A member of a base class, at the base's offset within the struct.
-    const Member magic = s.FindMember(refdef.type, "magic");
-    CHECK(magic.offset == 0 && magic.type.kind == Kind::Int);
+    if (!SkippedUnderWine("dbghelp lists no base classes, so Refdef's magic, from Header, is not found")) {
+        const Member magic = s.FindMember(refdef.type, "magic");
+        CHECK(magic.offset == 0 && magic.type.kind == Kind::Int);
+    }
+    if (UnderWine())
+        CheckThrows("base member under Wine", [&] { s.FindMember(refdef.type, "magic"); }, "Refdef has no member magic (under Wine,");
     const Member vieworg = s.FindMember(refdef.type, "vieworg");
     CHECK(vieworg.type.kind == Kind::Array && s.Count(vieworg.type) == 3 && s.Target(vieworg.type).kind == Kind::Float);
     const Member mode = s.FindMember(refdef.type, "mode");
@@ -143,8 +141,20 @@ void TestSymbols(const Fixture& f, const Symbols& s) {
     CheckThrows("no such enum member", [&] { s.Enumerator(connState.type, "ca_loading"); }, "has no member ca_loading");
     CheckThrows("not an enum", [&] { s.Enumerator(cl.type, "ca_active"); }, "is not an enum");
     // An enumerator by its name alone, whichever enum it is in, named or not.
-    CHECK(s.Constant("TAG_MUZZLE") == 2 && s.Constant("RAY_CLIPMAT") == 8 && s.Constant("RAY_POLY") == 5);
-    CheckThrows("enumerator in two enums", [&] { s.Constant("ca_active"); }, "is 7 in one enum and 2 in another");
+    CHECK(s.Constant("TAG_MUZZLE") == 2);
+    if (!SkippedUnderWine("dbghelp leaves out the enum with no name that RAY_CLIPMAT and RAY_POLY are in"))
+        CHECK(s.Constant("RAY_CLIPMAT") == 8 && s.Constant("RAY_POLY") == 5);
+    if (UnderWine())
+        CheckThrows("enumerator with no enum under Wine", [&] { s.Constant("RAY_CLIPMAT"); }, "member RAY_CLIPMAT (under Wine,");
+    // Which enum comes first is dbghelp's order, which Wine's does not share.
+    std::string twice;
+    try {
+        s.Constant("ca_active");
+    } catch (const std::exception& e) {
+        twice = e.what();
+    }
+    CHECK(twice == "enumerator ca_active is 7 in one enum and 2 in another" ||
+          twice == "enumerator ca_active is 2 in one enum and 7 in another");
     CheckThrows("no such enumerator", [&] { s.Constant("TAG_NONE"); }, "no enum in the PDB has a member TAG_NONE");
 
     CHECK(s.FindMember(cl.type, "paused").type.kind == Kind::Bool);
@@ -170,14 +180,29 @@ void TestSymbols(const Fixture& f, const Symbols& s) {
     CheckThrows("argument list alone", [&] { s.Find("(int)"); }, "follows a function's name");
     // A struct pointer through its typedef, a member function without its this,
     // and a function with no arguments.
-    CHECK(s.Find("RenderFrameImpl(Refdef *)").function);
-    CHECK(s.Find("Emitter::Emit(float)").function);
+    if (!SkippedUnderWine("dbghelp does not say whether a pointer is a reference, so RenderFrameImpl(Refdef *) is refused"))
+        CHECK(s.Find("RenderFrameImpl(Refdef *)").function);
+    if (UnderWine()) {
+        CheckThrows("pointer argument type under Wine", [&] { s.Find("RenderFrameImpl(Refdef *)"); },
+                    "under Wine, dbghelp does not say whether a pointer is a reference");
+        // A pointer is no plain type, so a list without one passes over it.
+        CheckThrows("plain argument type against a pointer under Wine", [&] { s.Find("RenderFrameImpl(int)"); },
+                    "no function RenderFrameImpl(int); it has RenderFrameImpl(a pointer)");
+        CheckThrows("pattern under Wine", [&] { s.Find("Emitter::Em*"); }, "names functions by a pattern");
+    }
+    if (!SkippedUnderWine("dbghelp gives a member function no this pointer, so Emitter::Emit is refused"))
+        CHECK(s.Find("Emitter::Emit(float)").function);
+    if (UnderWine()) {
+        CheckThrows("member function under Wine", [&] { s.Find("Emitter::Emit(float)"); }, "Emitter::Emit is a member of a class");
+        CheckThrows("static member function under Wine", [&] { s.Find("Emitter::Count"); }, "Emitter::Count is a member of a class");
+    }
     CHECK(s.Find("game::fov()").function);
     CHECK(s.Find("hud::hasinput(bool, bool)").function);
     CHECK(s.Find("hud::negative(int)").function);
     CheckThrows("missing member", [&] { s.FindMember(cl.type, "nope"); }, "Client has no member nope");
     // A base class's own refusal reaches the caller, not a "has no member".
-    CheckThrows("static member of a base", [&] { s.FindMember(refdef.type, "version"); }, "Header::version is static");
+    if (!SkippedUnderWine("dbghelp lists no base classes, so Header::version is not seen as static"))
+        CheckThrows("static member of a base", [&] { s.FindMember(refdef.type, "version"); }, "Header::version is static");
     // A struct's own member hides its base's of the same name.
     CHECK(s.FindMember(s.Find("shadow").type, "magic").offset == sizeof(int));
 }
@@ -199,7 +224,8 @@ void TestPaths(const Fixture& f, const Symbols& s) {
     CHECK(bind("game::player1[TAG_CAMERA].frames[TAG_MUZZLE].fov_x").Text() ==
           "game::player1[TAG_CAMERA = 0].frames[TAG_MUZZLE = 2].fov_x");
     CheckThrows("index enumerator missing", [&] { bind("cl.frames[TAG_NONE].fov_x"); }, "no enum in the PDB has a member TAG_NONE");
-    CheckThrows("index enumerator past the array", [&] { bind("cl.frames[RAY_CLIPMAT]"); }, "index 8 is past the array's 4");
+    if (!SkippedUnderWine("dbghelp leaves out the enum with no name that RAY_CLIPMAT is in"))
+        CheckThrows("index enumerator past the array", [&] { bind("cl.frames[RAY_CLIPMAT]"); }, "index 8 is past the array's 4");
 
     const Bound fovx = bind("cl.refdef.fov_x");
     const Bound org1 = bind("cl.refdef.vieworg[1]");
@@ -314,10 +340,12 @@ void TestDetours(const Fixture& f, const Symbols& s) {
     CHECK(detour::Hookable(s, s.Find("SetView").type, "SetView").params.size() == 2);
 
     // A member function takes its this pointer first; a static one has none.
-    const std::vector<Type> emit = detour::Hookable(s, s.Find("Emitter::Emit").type, "Emitter::Emit").params;
-    CHECK(emit.size() == 2 && emit[0].kind == Kind::Pointer && emit[1].kind == Kind::Float);
-    CHECK(Path::Parse("arg0.from").Bind(s, emit).Leaf().name == "Vec");
-    CHECK(detour::Hookable(s, s.Find("Emitter::Count").type, "Emitter::Count").params.size() == 1);
+    if (!SkippedUnderWine("dbghelp gives a member function no this pointer, so Emitter's functions are refused")) {
+        const std::vector<Type> emit = detour::Hookable(s, s.Find("Emitter::Emit").type, "Emitter::Emit").params;
+        CHECK(emit.size() == 2 && emit[0].kind == Kind::Pointer && emit[1].kind == Kind::Float);
+        CHECK(Path::Parse("arg0.from").Bind(s, emit).Leaf().name == "Vec");
+        CHECK(detour::Hookable(s, s.Find("Emitter::Count").type, "Emitter::Count").params.size() == 1);
+    }
     CheckThrows("struct argument", [&] { detour::Hookable(s, s.Find("ByValue").type, "ByValue"); },
                 "ByValue takes a Vec; a hook passes on numbers and pointers only");
 }
@@ -471,17 +499,17 @@ void TestLean(const Fixture& f, const Symbols& s) {
     CHECK_NEAR(hit.normal.x, 0.0, 1e-6);
     CHECK_NEAR(hit.normal.y, 1.0, 1e-6);
     CHECK(*Export<int>(f, "raymode") == 19 && *Export<int>(f, "raysize") == 0 && *Export<void*>(f, "raylist") == nullptr);
-    {
+    if (!SkippedUnderWine("dbghelp leaves out the enum with no name that the trace's RAY_CLIPMAT and RAY_POLY are in")) {
         pp::Trace named = pp::ParseTrace("Raycast(from, direction, distance, RAY_CLIPMAT | RAY_POLY, 0, 0)");
         named.normal = Path::Parse("hitnormal");
         const lean::Trace t(s, named, 10.0, Convention::Cube, 12.5);
         CHECK(t.Describe().find("RAY_CLIPMAT | RAY_POLY = 13") != std::string::npos);
         *Export<int>(f, "raymode") = 0;
         CHECK(t.Cast(math::Vec3(0, 0, 0), math::Vec3(0, -1, 0), 200.0f).hit && *Export<int>(f, "raymode") == 13);
-        CheckThrows("trace enumerator missing",
-                    [&] { lean::Trace(s, pp::ParseTrace("Raycast(from, direction, distance, RAY_NONE, 0, 0)"), 10, Convention::Cube, 12.5); },
-                    "no enum in the PDB has a member RAY_NONE");
     }
+    CheckThrows("trace enumerator missing",
+                [&] { lean::Trace(s, pp::ParseTrace("Raycast(from, direction, distance, RAY_NONE, 0, 0)"), 10, Convention::Cube, 12.5); },
+                "no enum in the PDB has a member RAY_NONE");
 
     const auto closer = trace.Cast(math::Vec3(0, -50, 0), math::Vec3(0, -1, 0), 200.0f);
     CHECK(closer.hit);
@@ -676,6 +704,11 @@ void TestPincushion() {
 // only in the calls its conditions pick, and not inside the map.
 void TestReticleFollow(const Fixture& f, const Symbols& s) {
     namespace view = ::uht::pdb::view;
+    if (SkippedUnderWine("dbghelp gives the fixture's Ring no members, and every follow here reads arg0.shape")) {
+        CheckThrows("Ring's member under Wine", [&] { s.FindMember(s.Target(s.Params(s.Find("DrawRing").type)[0]), "shape"); },
+                    "has no member shape (under Wine,");
+        return;
+    }
     const std::string text =
         "schema = 1\n[game]\nname = \"T\"\nexe = \"t.exe\"\nengine = \"pdb\"\n"
         "[view]\nhook = \"RenderFrameImpl\"\nmode = \"around\"\nconvention = \"quake\"\nunits_per_metre = 40\n"
@@ -1204,6 +1237,5 @@ int main() {
             CubeConventionAxes(v.yaw, v.pitch, v.roll, f, r, u);
         });
     });
-    std::printf("%d checks, %d failed\n", g_checks, g_failures);
-    return g_failures ? 1 : 0;
+    return uht::test::Tally();
 }

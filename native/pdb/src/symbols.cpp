@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "profile_shared.h"
+#include "wine_host.h"
 
 namespace uht::pdb {
 namespace {
@@ -65,6 +66,17 @@ std::string Win32(const char* what) { return std::string(what) + " (win32 " + st
 // value of its own that is never a real process handle. Every module is loaded
 // from its file, so the handle is never read through.
 std::atomic<std::uintptr_t> g_nextSession{0x55485450};  // 'UHTP'
+
+// A game under Proton reads its PDB through Wine's dbghelp, which answers less than Windows'.
+bool UnderWine() {
+    static const bool wine = wine_host::HostSystem().has_value();
+    return wine;
+}
+
+// What Wine's dbghelp leaves out of a PDB's types, said where it makes a lookup fail.
+constexpr const char* kWineMembers =
+    " (under Wine, whose dbghelp lists no base classes and leaves some structs without their members)";
+constexpr const char* kWineEnums = " (under Wine, whose dbghelp leaves out enums with no name)";
 
 }  // namespace
 
@@ -237,8 +249,12 @@ std::string Symbols::Spell(const Type& t) const {
         }
         case Kind::Pointer: {
             BOOL reference = FALSE;
-            if (!Info(t.index, TI_GET_IS_REFERENCE, &reference))
+            if (!Info(t.index, TI_GET_IS_REFERENCE, &reference)) {
+                if (UnderWine())
+                    throw std::runtime_error("under Wine, dbghelp does not say whether a pointer is a reference, so a function "
+                                             "cannot be picked by an argument list with a pointer in it");
                 throw std::runtime_error(Win32("whether a pointer type is a reference is unreadable"));
+            }
             return Spell(Target(t)) + (reference ? "&" : "*");
         }
         default: return t.name;
@@ -265,6 +281,18 @@ Symbol Symbols::Find(const std::string& name) const {
     if (!SymEnumSymbolsW(session_, base_, Widen(base).c_str(), collect, &hits))
         throw std::runtime_error(Win32(("looking up " + base + " failed").c_str()));
     if (hits.all.empty()) throw std::runtime_error("the PDB has no symbol " + base);
+    // Wine's dbghelp gives a member function no this pointer, so its arguments would read one
+    // short. A function named in a class is refused there, static or not.
+    if (UnderWine()) {
+        bool function = false;
+        for (const SYMBOL_INFOW& hit : hits.all) function = function || hit.Tag == kFunction;
+        if (function && base.find_first_of("*?") != std::string::npos)
+            throw std::runtime_error(base + " names functions by a pattern, and under Wine, dbghelp does not say whether one "
+                                     "takes a this pointer, so their arguments cannot be read");
+        if (function && InClass(base))
+            throw std::runtime_error(base + " is a member of a class, and under Wine, dbghelp does not say whether it takes a "
+                                     "this pointer, so its arguments cannot be read");
+    }
     if (wanted) {
         std::vector<SYMBOL_INFOW> matching;
         std::string seen;
@@ -275,7 +303,11 @@ Symbol Symbols::Find(const std::string& name) const {
             DWORD self = 0;
             if (Info(fn.index, TI_GET_OBJECTPOINTERTYPE, &self)) params.erase(params.begin());
             std::vector<std::string> spelled;
-            for (const Type& p : params) spelled.push_back(Spell(p));
+            for (std::size_t i = 0; i < params.size(); ++i) {
+                // Wine cannot spell a pointer (Spell refuses), but no pointer is the plain type asked for.
+                const bool askedPointer = i < wanted->size() && ((*wanted)[i].back() == '*' || (*wanted)[i].back() == '&');
+                spelled.push_back(UnderWine() && params[i].kind == Kind::Pointer && !askedPointer ? "a pointer" : Spell(params[i]));
+            }
             seen += (seen.empty() ? "" : ", ") + base + Joined(spelled);
             if (spelled == *wanted) matching.push_back(hit);
         }
@@ -299,17 +331,57 @@ Symbol Symbols::Find(const std::string& name) const {
 Member Symbols::FindMember(const Type& of, const std::string& name) const {
     if (of.kind != Kind::Struct) throw std::runtime_error("cannot take member " + name + " of " + of.name + ", which is not a struct");
     if (std::optional<Member> m = MemberIn(of, name, Widen(name))) return *m;
-    throw std::runtime_error(of.name + " has no member " + name);
+    throw std::runtime_error(of.name + " has no member " + name + (UnderWine() ? kWineMembers : ""));
+}
+
+bool Symbols::InClass(const std::string& qualified) const {
+    // The last :: outside template arguments and before any operator's name, so neither
+    // Foo::Bar<ns::T> nor Foo::operator ns::X* is split inside what follows Foo.
+    const std::size_t op = qualified.find("operator");
+    const std::size_t end = op == std::string::npos ? qualified.size() : op;
+    std::size_t last = std::string::npos;
+    int depth = 0;
+    for (std::size_t i = 0; i + 1 < end; ++i) {
+        if (qualified[i] == '<') ++depth;
+        if (qualified[i] == '>') --depth;
+        if (depth == 0 && qualified.compare(i, 2, "::") == 0) last = i;
+    }
+    if (last == std::string::npos) return false;
+    struct Search {
+        std::wstring name;
+        bool found = false;
+    } search{Widen(qualified.substr(0, last))};
+    const auto match = [](PSYMBOL_INFOW info, ULONG, PVOID context) -> BOOL {
+        auto* s = static_cast<Search*>(context);
+        s->found = s->found || (info->Tag == kUdt && s->name == info->Name);
+        return TRUE;
+    };
+    if (!SymEnumTypesW(session_, base_, match, &search)) throw std::runtime_error(Win32("the PDB's types do not list"));
+    return search.found;
+}
+
+std::optional<std::uint32_t> Symbols::TypeNamed(const std::string& name) const {
+    // Wine's dbghelp exports SymGetTypeFromNameW as a stub that ends the process when it is
+    // called, so a game under Proton takes the ANSI SymGetTypeFromName, which Wine implements.
+    if (UnderWine()) {
+        std::vector<ULONG64> storage((sizeof(SYMBOL_INFO) + MAX_SYM_NAME + sizeof(ULONG64) - 1) / sizeof(ULONG64));
+        auto* info = reinterpret_cast<SYMBOL_INFO*>(storage.data());
+        info->SizeOfStruct = sizeof(SYMBOL_INFO);
+        info->MaxNameLen = MAX_SYM_NAME;
+        if (!SymGetTypeFromName(session_, base_, name.c_str(), info)) return std::nullopt;
+        return info->TypeIndex;
+    }
+    SYMBOL_INFOW info{};
+    info.SizeOfStruct = sizeof(info);
+    if (!SymGetTypeFromNameW(session_, base_, Widen(name).c_str(), &info)) return std::nullopt;
+    return info.TypeIndex;
 }
 
 std::optional<Member> Symbols::MemberIn(const Type& of, const std::string& name, const std::wstring& wideName) const {
     std::vector<std::uint32_t> children = Children(of.index);
     if (children.empty() && !of.name.empty()) {
         // A forward reference: the definition is a type of its own.
-        SYMBOL_INFOW info{};
-        info.SizeOfStruct = sizeof(info);
-        if (SymGetTypeFromNameW(session_, base_, Widen(of.name).c_str(), &info))
-            children = Children(Describe(info.TypeIndex).index);
+        if (const std::optional<std::uint32_t> definition = TypeNamed(of.name)) children = Children(Describe(*definition).index);
     }
     // The struct's own members first, then its bases', as C++ looks a name up.
     std::vector<std::uint32_t> bases;
@@ -413,7 +485,7 @@ std::int64_t Symbols::Constant(const std::string& name) const {
             found = value;
         }
     }
-    if (!found) throw std::runtime_error("no enum in the PDB has a member " + name);
+    if (!found) throw std::runtime_error("no enum in the PDB has a member " + name + (UnderWine() ? kWineEnums : ""));
     return *found;
 }
 
