@@ -36,6 +36,7 @@
 #include "profile_shared.h"
 #include "swoop.h"
 #include "trackers.h"
+#include "wine.h"
 
 #include <cameraunlock/camera/viewmodel_matrix.h>
 #include <cameraunlock/logging/file_log.h>
@@ -795,7 +796,8 @@ void TestProfileByProductAndFiles() {
     CHECK(Throws([&] { find("Game One"); }));
     CHECK(profile::RunningExe().directory.size() > 3);
     CHECK(profile::RunningExe().product.empty());
-    CHECK(profile::detail::ModuleProductName(GetModuleHandleW(L"kernel32.dll")).find("Windows") != std::string::npos);
+    CHECK(profile::detail::ModuleProductName(GetModuleHandleW(L"kernel32.dll")).find(test::UnderWine() ? "Wine" : "Windows") !=
+          std::string::npos);
     CHECK(profile::detail::ExeMatches("Game-Win?4-*.exe", L"game-WIN64-shipping.exe"));
     CHECK(!profile::detail::ExeMatches("Game.exe", L"Game2.exe"));
     CHECK(profile::EngineDefaultsSource(L"C:\\g\\profiles", L"Game.Win64.exe") ==
@@ -2572,7 +2574,9 @@ void TestRefusedAntiCheat() {
     CHECK(guardSays("uht_common_tests.exe", "has no HEADSTART_STARTED_WITHOUT_ANTICHEAT=Launcher.exe"));
     SetEnvironmentVariableA(anticheat::kStartedWithoutEnv, "launcher.EXE");
     CHECK(anticheat::StartedWithout() && anticheat::StartedWithoutSkips() == "launcher.EXE");
-    CHECK(guardSays("uht_common_tests.exe", "not by HeadStart's Play"));
+    // Wine may start a program run from Linux with no Windows parent, which the guard reads as closed.
+    const bool orphan = test::UnderWine() && anticheat::Read(true).parent.empty();
+    CHECK(guardSays("uht_common_tests.exe", orphan ? "whatever did has closed" : "not by HeadStart's Play"));
     // A game Play started without its anti-cheat never runs on a profile without that start, nor on defaults.
     CHECK(Throws([] { profile::RefuseAntiCheat(std::nullopt, "engine defaults"); }));
     CHECK(Throws([&] { profile::RefuseAntiCheat(Read("schema = 1\n[game]\nname = \"g\"\n").anticheat, "g.toml"); }));
@@ -2637,12 +2641,13 @@ void TestAntiCheatGuard() {
     bool kernel = false;
     for (const std::string& m : live.modules) kernel = kernel || _stricmp(m.c_str(), "kernel32.dll") == 0;
     CHECK(kernel);
-    CHECK(!live.parent.empty());
+    if (!(live.parent.empty() && test::SkippedUnderWine("this run has no Windows parent: Wine started it from Linux")))
+        CHECK(!live.parent.empty());
     CHECK(live.services.size() == std::size(ac::kServices));
     CHECK(_stricmp(live.modules.front().c_str(), "uht_common_tests.exe") == 0);
     CHECK(live.processes.size() > 1 && live.drivers.size() > 1);
-    // A list read from zeroed driver addresses repeats one name.
-    CHECK(std::set<std::string>(live.drivers.begin(), live.drivers.end()).size() > 10);
+    // A list read from zeroed driver addresses repeats one name. Wine lists three drivers.
+    CHECK(std::set<std::string>(live.drivers.begin(), live.drivers.end()).size() > (test::UnderWine() ? 2u : 10u));
     bool kernelDriver = false;
     for (const std::string& d : live.drivers) kernelDriver = kernelDriver || _stricmp(d.c_str(), "ntoskrnl.exe") == 0;
     CHECK(kernelDriver);
