@@ -33,6 +33,7 @@
 #include "rw_walk.h"
 #include "rw_widescreen.h"
 #include "../../common/tests/profile_dirs.h"
+#include "../../common/tests/wine.h"
 
 namespace head_bones = ::cameraunlock::camera::head_bones;
 
@@ -1535,7 +1536,16 @@ void VideoModesProfile() {
 
 // The pass's shaders compile for Direct3D 9's shader model 3.
 void FxaaShadersCompile() {
-    const fxaa_shader::Compiled c = fxaa_shader::Compile();
+    fxaa_shader::Compiled c;
+    try {
+        c = fxaa_shader::Compile();
+    } catch (const std::exception& e) {
+        // Any other error is the shader's own, under Wine too.
+        if (std::string(e.what()).find("not yet implemented feature") != std::string::npos &&
+            uht::test::SkippedUnderWine("its d3dcompiler cannot compile the FXAA pixel shader"))
+            return;
+        throw;
+    }
     CHECK(!c.vertex.empty() && (c.vertex[0] & 0xFFFF0000u) == 0xFFFE0000u && (c.vertex[0] & 0xFFFFu) == 0x0300u);
     CHECK(!c.pixel.empty() && (c.pixel[0] & 0xFFFF0000u) == 0xFFFF0000u && (c.pixel[0] & 0xFFFFu) == 0x0300u);
 }
