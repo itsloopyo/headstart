@@ -47,16 +47,33 @@ wine=$(find_wine)
 real=$(readlink -f "$wine")
 key=$(printf '%s' "$real" | sha256sum | cut -c1-12)
 export WINEPREFIX="${XDG_CACHE_HOME:-$HOME/.cache}/headstart/test-wineprefix-$key"
-# A prefix is ready once this names the Wine that made it, written after the prefix is complete.
+# A prefix is ready once this holds the Wine and the version that made it, written last.
 ready="$WINEPREFIX/.headstart-ready"
+made_by="$real $("$wine" --version)"
 # Wine's errors stay on: they are often the only word on why a test did not start.
 export WINEDEBUG=${WINEDEBUG-fixme-all}
 # No Mono or Gecko: the tests need neither, and their installers would ask.
 export WINEDLLOVERRIDES=${WINEDLLOVERRIDES-mscoree,mshtml=}
+# Proton keeps the wineserver beside its wine; a distribution's wine may keep the real programs
+# elsewhere, behind a link.
+server="$(dirname "$real")/wineserver"
+proton_dlls="$(dirname "$real")/../share/default_pfx/drive_c/windows"
 
-unfinished() {
-    echo "wine-run.sh: the Wine prefix $WINEPREFIX was left unfinished. Delete that folder and run: pixi run native-wine-prefix" >&2
-    exit 1
+# A Proton starts every game's prefix from its default_pfx, which holds the vkd3d DLLs Wine's
+# d3dcompiler needs and a bare prefix lacks. Only those are copied, whichever of them this Proton
+# has: the default_pfx links its other DLLs by relative path, and its z: drive links to /.
+copy_vkd3d() {
+    [[ -d "$proton_dlls" ]] || return 0
+    local dir dll
+    for dir in system32 syswow64; do
+        [[ -f "$proton_dlls/$dir/libvkd3d-shader-1.dll" ]] || {
+            echo "wine-run.sh: $wine is a Proton with no $dir/libvkd3d-shader-1.dll in its default_pfx" >&2
+            exit 1
+        }
+        for dll in "$proton_dlls/$dir"/libvkd3d*.dll; do
+            cp -L "$dll" "$WINEPREFIX/drive_c/windows/$dir/"
+        done
+    done
 }
 
 case "${1:-}" in
@@ -64,27 +81,28 @@ case "${1:-}" in
         echo "$wine"
         ;;
     --init)
-        [[ -f "$ready" ]] && exit 0
-        [[ -e "$WINEPREFIX" ]] && unfinished
-        mkdir -p "$WINEPREFIX"
-        "$wine" wineboot -i
-        # A Proton starts every game's prefix from its default_pfx, which holds the vkd3d DLLs
-        # Wine's d3dcompiler needs and a bare prefix lacks. Only those are copied: the
-        # default_pfx links its other DLLs by relative path, and its z: drive links to /.
-        proton_pfx="$(dirname "$real")/../share/default_pfx/drive_c/windows"
-        if [[ -d "$proton_pfx" ]]; then
-            for dir in system32 syswow64; do
-                for dll in libvkd3d-1.dll libvkd3d-shader-1.dll libvkd3d-utils-1.dll; do
-                    cp -L "$proton_pfx/$dir/$dll" "$WINEPREFIX/drive_c/windows/$dir/$dll"
-                done
-            done
-        fi
-        # The registry is written when the wineserver exits. Proton keeps the wineserver beside
-        # its wine; a distribution's wine may keep the real programs elsewhere, behind a link.
-        server="$(dirname "$real")/wineserver"
         [[ -x "$server" ]] || { echo "wine-run.sh: no wineserver beside $real" >&2; exit 1; }
+        mkdir -p "$(dirname "$WINEPREFIX")"
+        # One session makes a prefix at a time; another waits for it here.
+        exec 9>"$WINEPREFIX.lock"
+        flock 9
+        if [[ -f "$ready" ]]; then
+            [[ "$(cat "$ready")" == "$made_by" ]] && exit 0
+            # The same Wine, updated where it is installed: Wine updates the prefix, and the DLLs
+            # are copied again.
+            "$wine" wineboot -u
+        else
+            if [[ -e "$WINEPREFIX" ]]; then
+                echo "wine-run.sh: the Wine prefix $WINEPREFIX was left unfinished by an earlier run. Delete that folder and run: pixi run native-wine-prefix" >&2
+                exit 1
+            fi
+            mkdir "$WINEPREFIX"
+            "$wine" wineboot -i
+        fi
+        copy_vkd3d
+        # The registry is written when the wineserver exits.
         "$server" -w
-        echo "$real" > "$ready"
+        echo "$made_by" > "$ready"
         echo "wine-run.sh: the prefix in $WINEPREFIX is ready, under $wine"
         ;;
     "")
@@ -92,9 +110,8 @@ case "${1:-}" in
         exit 2
         ;;
     *)
-        if [[ ! -f "$ready" ]]; then
-            [[ -e "$WINEPREFIX" ]] && unfinished
-            echo "wine-run.sh: no Wine prefix in $WINEPREFIX yet: run pixi run native-wine-prefix" >&2
+        if [[ ! -f "$ready" || "$(cat "$ready")" != "$made_by" ]]; then
+            echo "wine-run.sh: the Wine prefix in $WINEPREFIX is not ready for $made_by: run pixi run native-wine-prefix" >&2
             exit 2
         fi
         exec "$wine" "$@"
