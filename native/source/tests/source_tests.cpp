@@ -2502,8 +2502,11 @@ void TestConVarNamed() {
     const Image self(reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)));
     // Put together here, so this function's own code holds no address of the names.
     const std::string name = std::string("uht_fixture_") + "convar";
-    // Referenced, so the linker keeps the initialisers.
-    CHECK(kConVarInit.movEcx == 0xB9 && kConVarTwice[1].object == g_convarAgain);
+    // Read through volatile pointers, so the compiler cannot fold the reads
+    // and drop the initialisers (clang-cl did), and the linker keeps them.
+    const ConVarInit* volatile init = &kConVarInit;
+    const ConVarInit* volatile twice = kConVarTwice;
+    CHECK(init->movEcx == 0xB9 && twice[1].object == g_convarAgain);
     std::string why;
     CHECK(ConVarNamed(self, name.c_str(), why) == At(g_convar));
     CHECK(ConVarNamed(self, (name + "_twice").c_str(), why) == 0);  // two objects under one name
