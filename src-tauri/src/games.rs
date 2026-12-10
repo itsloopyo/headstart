@@ -327,8 +327,34 @@ pub struct StatusKept {
     tail: backend::StatusTail,
 }
 
+/// How long a failed read waits for the game to finish exiting. A game part way through closing
+/// already fails reads (its modules, /proc/<pid>/exe) before the system counts it as ended.
+const ENDING: Duration = Duration::from_millis(300);
+
+/// A read of the game in `pid`, or None when it failed because the game has ended. A read of a
+/// game that closes fails for a moment before the games list drops it, and that is no problem to
+/// show the player: a page asking after the game is told it has ended instead.
+pub(crate) async fn unless_ended<T>(pid: u32, read: Result<T, String>) -> Result<Option<T>, String> {
+    let Err(e) = read else { return read.map(Some) };
+    let waited = tauri::async_runtime::spawn_blocking(move || process::wait_exit(pid, ENDING))
+        .await
+        .map_err(|j| j.to_string())
+        .and_then(|w| w.map_err(|w| w.to_string()));
+    match waited {
+        Ok(true) => Ok(None),
+        Ok(false) => Err(e),
+        Err(w) => Err(format!("{e} (whether the game has ended could not be read either: {w})")),
+    }
+}
+
+/// The game's status, or None once the game has ended (`unless_ended`).
 #[tauri::command]
-pub async fn game_status(app: AppHandle, pid: u32) -> Result<GameStatus, String> {
+pub async fn game_status(app: AppHandle, pid: u32) -> Result<Option<GameStatus>, String> {
+    unless_ended(pid, read_status(&app, pid).await).await
+}
+
+async fn read_status(app: &AppHandle, pid: u32) -> Result<GameStatus, String> {
+    let app = app.clone();
     app.state::<App>().ready()?;
     let kept = app.state::<App>().status_tails.lock().remove(&pid);
     let dll = match &kept {
@@ -385,6 +411,21 @@ pub fn centre_windows(app: &AppHandle, placer: &mut window_place::Placer) {
 mod tests {
     use super::*;
     use crate::testing::auto_app;
+
+    #[test]
+    fn a_game_that_has_exited_has_ended_and_a_running_one_has_not() {
+        let read = |pid| tauri::async_runtime::block_on(unless_ended::<()>(pid, Err("the read failed".into())));
+        assert_eq!(read(std::process::id()), Err("the read failed".into()));
+        assert_eq!(tauri::async_runtime::block_on(unless_ended(std::process::id(), Ok(7))), Ok(Some(7)));
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        assert_eq!(read(pid), Ok(None));
+    }
 
     fn row(pid: u32, backend_loaded: bool) -> GameRow {
         GameRow {

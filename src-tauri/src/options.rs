@@ -95,15 +95,17 @@ fn game_files(app: &AppHandle, pid: u32) -> Result<GameFiles, String> {
     })
 }
 
+/// The game's options, or None once the game has ended (`games::unless_ended`).
 #[tauri::command]
-pub async fn game_options(app: AppHandle, pid: u32) -> Result<GameOptions, String> {
+pub async fn game_options(app: AppHandle, pid: u32) -> Result<Option<GameOptions>, String> {
     app.state::<App>().ready()?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let read = tauri::async_runtime::spawn_blocking(move || {
         let files = game_files(&app, pid)?;
         game::options(&files.source()).map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    crate::games::unless_ended(pid, read).await
 }
 
 #[tauri::command]

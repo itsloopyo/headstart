@@ -61,6 +61,11 @@ export const GamePanel = memo(function GamePanel({
       ipc.gameOptions(game.pid).then(
         (o) => {
           if (!live) return;
+          // A game that has ended keeps the options last read until the games list drops it.
+          if (o === null) {
+            setOptionsError(null);
+            return;
+          }
           setOptions(o);
           setOptionsError(null);
         },
@@ -87,6 +92,14 @@ export const GamePanel = memo(function GamePanel({
       try {
         const s = await ipc.gameStatus(game.pid);
         if (stopped) return;
+        // The game has ended: what was last read stays until the games list drops it, a moment
+        // later, rather than a failed read showing as a problem.
+        if (s === null) {
+          setPollError(null);
+          stopped = true;
+          clearInterval(id);
+          return;
+        }
         setStatus(unlessSame<GameStatus | null>(s));
         setPollError(null);
       } catch (e) {
@@ -106,8 +119,12 @@ export const GamePanel = memo(function GamePanel({
     setError(null);
     try {
       await ipc.enableGame(game.pid, tryUntested);
-      setStatus(await ipc.gameStatus(game.pid));
-      if (!game.package) setOptions(await ipc.gameOptions(game.pid));
+      const s = await ipc.gameStatus(game.pid);
+      if (s !== null) setStatus(s);
+      if (!game.package) {
+        const o = await ipc.gameOptions(game.pid);
+        if (o !== null) setOptions(o);
+      }
     } catch (e) {
       setError({ lead: "game.error.turn_on", why: problemOf(e) });
     } finally {

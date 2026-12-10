@@ -532,7 +532,8 @@ export const ipc = {
   /** `acceptedWarning`: the player accepted the warning for a game with PunkBuster, for this load. */
   enableGame: (pid: number, tryUntested: boolean, acceptedWarning = false) =>
     invoke<{ pid: number; relay_port: number | null; log: string | null; waiting: Told | null }>("enable_game", { pid, tryUntested, acceptedWarning }),
-  gameStatus: (pid: number) => invoke<GameStatus>("game_status", { pid }),
+  /** Null once the game has ended: the games list drops it a moment later. */
+  gameStatus: (pid: number) => invoke<GameStatus | null>("game_status", { pid }),
   reportFiles: (pid: number) => invoke<ReportFiles>("report_files", { pid }),
   /** The text with the player's home folder shown as %USERPROFILE%, for text that is copied to be pasted elsewhere. */
   shownText: (text: string) => invoke<string>("shown_text", { text }),
@@ -658,7 +659,8 @@ export const ipc = {
   /** `expected` is the identity of the file the view read, null when there was none. */
   defaultsSetRows: (expected: string | null, edits: DefaultsEdit[]) =>
     invoke<DefaultsReport>("defaults_set_rows", { expected, edits }),
-  gameOptions: (pid: number) => invoke<GameOptions>("game_options", { pid }),
+  /** Null once the game has ended, as gameStatus. */
+  gameOptions: (pid: number) => invoke<GameOptions | null>("game_options", { pid }),
   gameSetRows: (pid: number, expected: string | null, edits: GameEdit[]) =>
     invoke<GameReport>("game_set_rows", { pid, expected, edits }),
   /** A game the catalog lists, by "<backend>/<game name>", whether or not it runs. */

@@ -484,10 +484,13 @@ pub async fn oldmod_keep(app: AppHandle, game_key: String) -> Result<(), String>
     .map_err(|e| e.to_string())?
 }
 
-/// The old mod installed in the game in `pid`, kept or not, for its page.
+/// The old mod installed in the game in `pid`, kept or not, for its page. Once the game has ended
+/// (`games::unless_ended`), the offer kept for it, which still stands (`still_runs`), rather than the
+/// failed read.
 #[tauri::command]
 pub async fn oldmod_check(app: AppHandle, pid: u32) -> Result<Option<Offer>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let kept = app.clone();
+    let read = tauri::async_runtime::spawn_blocking(move || {
         let exe = process::exe_path(pid).map_err(|e| e.to_string())?;
         Ok(match look_at(&app, pid, &exe)? {
             Look::Mod(o) => Some(o),
@@ -495,7 +498,11 @@ pub async fn oldmod_check(app: AppHandle, pid: u32) -> Result<Option<Offer>, Str
         })
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    match crate::games::unless_ended(pid, read).await? {
+        Some(offer) => Ok(offer),
+        None => Ok(kept.state::<Watch>().offers.lock().get(&pid).cloned()),
+    }
 }
 
 /// The offers still open, for a page that was not listening when they were made.

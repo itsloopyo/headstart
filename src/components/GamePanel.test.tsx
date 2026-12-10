@@ -217,6 +217,38 @@ describe("a game's page", () => {
     }
   });
 
+  it("says nothing is wrong when the game closes, and stops asking after it", async () => {
+    vi.useFakeTimers();
+    try {
+      ipcMock.gameStatus.mockResolvedValue({ loaded: true, status: null, log: "l" });
+      await render(game(null));
+      ipcMock.gameStatus.mockResolvedValue(null);
+      ipcMock.gameOptions.mockResolvedValue(null);
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      const asked = ipcMock.gameStatus.mock.calls.length;
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(ipcMock.gameStatus).toHaveBeenCalledTimes(asked);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears a failed read seen while the game was still closing once it has ended", async () => {
+    vi.useFakeTimers();
+    try {
+      ipcMock.gameStatus.mockRejectedValueOnce("process 4321 is not running");
+      await render(game(null));
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+      ipcMock.gameStatus.mockResolvedValue(null);
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks for the game's progress and its old mod only while the window is on screen, and keeps what it had meanwhile", async () => {
     vi.useFakeTimers();
     try {
