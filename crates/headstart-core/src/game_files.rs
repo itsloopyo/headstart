@@ -60,6 +60,11 @@ impl Known {
         self.local.join(BUNDLE_ID).join("catalog")
     }
 
+    /// Where Headstart keeps the profiles, engines and webcam tracker it has downloaded.
+    pub fn content(&self) -> PathBuf {
+        self.local.join(BUNDLE_ID).join("content")
+    }
+
     /// Where Headstart keeps the installer of its own next version.
     pub fn update(&self) -> PathBuf {
         self.local.join(BUNDLE_ID).join("update")

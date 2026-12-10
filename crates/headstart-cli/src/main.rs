@@ -14,7 +14,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use headstart_core::backend::{self, Status};
+use headstart_core::content;
 use headstart_core::engine::{self, EngineMatch};
+use headstart_core::game_files::Known;
 use headstart_core::manifest::{Backends, EngineInfo};
 use headstart_core::package::Catalog;
 use headstart_core::opentrack::{self, Receiver};
@@ -102,9 +104,12 @@ fn backend_folder() -> Result<PathBuf, Error> {
     Ok(beside)
 }
 
-/// The backends in `backend\` beside this executable.
+/// The backends Headstart uses: the content it downloaded for the copy this executable is in, or
+/// the ones in `backend\` beside this executable.
 fn backends() -> Result<Backends, Error> {
-    Backends::load(&backend_folder()?)
+    let installed = backend_folder()?;
+    let set = content::active(&Known::from_os()?.content(), env!("CARGO_PKG_VERSION"), &installed)?;
+    Backends::load(&set.map_or(installed, |s| s.backend()))
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, Error> {
@@ -448,6 +453,33 @@ fn cmd_track(json: bool, rest: &[String]) -> Result<(), Failure> {
     }
 }
 
+/// `content check --profiles <pack> [--engines <pack>]`: whether the Headstart this is in can use
+/// a content release, put together as the app does.
+fn cmd_content(json: bool, rest: &[String]) -> Result<(), Failure> {
+    if rest.first().map(String::as_str) != Some("check") {
+        return Err(Failure::Usage("content has one command, check".into()));
+    }
+    reject_unknown(rest, 1, &["--profiles", "--engines"])?;
+    let profiles = option(rest, "--profiles")?.ok_or_else(|| Failure::Usage("content check needs --profiles".into()))?;
+    let installed = backend_folder()?;
+    let engines = match option(rest, "--engines")? {
+        Some(pack) => content::Engines::Pack(Path::new(pack)),
+        None => content::Engines::Folder(installed.clone()),
+    };
+    let dir = std::env::temp_dir().join(format!("headstart-content-check-{}", std::process::id()));
+    let checked = content::assemble(&dir, Path::new(profiles), engines, &installed).and_then(|()| content::load(&dir));
+    let tidied = std::fs::remove_dir_all(&dir).map_err(|e| Error::Io { what: format!("deleting {}", dir.display()), source: e });
+    let backends = checked?;
+    tidied?;
+    let games: usize = backends.list.iter().map(|b| b.profiles.len()).sum();
+    if json {
+        println!("{}", json!({ "backends": backends.list.len(), "profiles": games }));
+    } else {
+        println!("HeadStart {} can use it: {} backends, {games} profiles.", env!("CARGO_PKG_VERSION"), backends.list.len());
+    }
+    Ok(())
+}
+
 fn run(args: Args) -> Result<(), Failure> {
     match args.command.as_str() {
         "list" => cmd_list(args.json, &args.rest),
@@ -460,6 +492,9 @@ fn run(args: Args) -> Result<(), Failure> {
         "centre" => cmd_centre(args.json, &args.rest),
         "oldmods" => cmd_oldmods(args.json, &args.rest),
         "survey" => cmd_survey(args.json, &args.rest),
+        // Not in the help: the content release workflow's check of what it built, run by the
+        // released headstart-cli.
+        "content" => cmd_content(args.json, &args.rest),
         "track" => cmd_track(args.json, &args.rest),
         // Not in the help: Headstart on Linux runs this build in a game's Wine session to load
         // the backend there (headstart-core's inject_linux.rs).

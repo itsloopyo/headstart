@@ -156,7 +156,7 @@ fn read_line(path: &Path) -> Result<Option<String>, Error> {
 }
 
 /// Writes `bytes` to a new file at `path` and flushes it to disk.
-fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path).map_err(io(format!("making {}", path.display())))?;
     file.write_all(bytes).map_err(io(format!("writing {}", path.display())))?;
     file.sync_all().map_err(io(format!("flushing {}", path.display())))
