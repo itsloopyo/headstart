@@ -965,6 +965,21 @@ std::uintptr_t FirstGlobal(const cameraunlock::memory::Memory& mem, std::uintptr
     throw std::runtime_error("the function at " + Hex(function) + " reads no global in its first instructions");
 }
 
+namespace {
+
+// `add rsp, n` or a `pop` of a callee-saved register: the frame a function
+// takes down before a tail jump, which leaves the jump's arguments as they were.
+bool TakesDownFrame(const Insn& in) {
+    if (in.vex || in.map != 0) return false;
+    if (in.opcode >= 0x58 && in.opcode <= 0x5F) {
+        const int r = in.opreg;
+        return r == kRbx || r == kRbp || r == kRsi || r == kRdi || (kPointerSize == 8 && r >= 12);
+    }
+    return (in.opcode == 0x81 || in.opcode == 0x83) && in.mod == 3 && (in.reg & 7) == 0 && in.rm == kRsp;
+}
+
+}  // namespace
+
 std::vector<CallSite> CallSites(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map, const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t target) {
     std::vector<CallSite> out;
     for (const cameraunlock::memory::Range& r : map.code) {
@@ -1003,6 +1018,7 @@ std::vector<CallSite> CallSites(const cameraunlock::memory::Memory& mem, const c
             bool hasLast = false;
             const std::uintptr_t stopped = Walk(mem, part.begin, at + 1, [&](std::uintptr_t a, const Insn& in) {
                 if (a == at) return false;
+                if (site.jump && TakesDownFrame(in)) return true;
                 last = in;
                 hasLast = true;
                 return true;

@@ -3230,6 +3230,47 @@ void UsesBesideATable() {
 }
 #endif
 
+// A static initializer that takes its frame down between loading the object
+// and the tail jump to the constructor still names the object; one that
+// overwrites `this`, or moves another register than the stack, does not.
+void StaticInitializers() {
+    constexpr std::uintptr_t kObject = 0x30000, kCtor = 0x31000;
+    const auto constructed = [&](std::initializer_list<std::uint8_t> teardown) {
+        Asm a;
+#if defined(_WIN64)
+        a({0x53})                         // push rbx
+         ({0x41, 0x54})                   // push r12
+         ({0x48, 0x83, 0xEC, 0x20})       // sub rsp, 20h
+         .To({0x48, 0x8D, 0x0D}, kObject);  // lea rcx, [object]
+#else
+        a({0x53})                         // push ebx
+         .At({0xB9}, kObject);            // mov ecx, object
+#endif
+        a(teardown).To({0xE9}, kCtor);    // jmp ctor
+        const HandCode f(a);
+        cameraunlock::memory::ModuleMap map;
+        map.base = Bytes::kAt;
+        map.end = Bytes::kAt + a.b.size();
+        map.code = {{map.base, map.end}};
+        return code::ConstructedGlobals(f.mem, map, f.map, kCtor);
+    };
+    const std::vector<std::uintptr_t> object{kObject};
+    CHECK(constructed({}) == object);
+#if defined(_WIN64)
+    CHECK(constructed({0x48, 0x83, 0xC4, 0x20, 0x41, 0x5C, 0x5B}) == object);  // add rsp, 20h; pop r12; pop rbx
+    CHECK(constructed({0x48, 0x81, 0xC4, 0x00, 0x01, 0x00, 0x00}) == object);  // add rsp, 100h
+    CHECK(constructed({0x59}).empty());                                         // pop rcx
+    CHECK(constructed({0x41, 0x59}).empty());                                   // pop r9
+    CHECK(constructed({0x49, 0x83, 0xC4, 0x20}).empty());                       // add r12, 20h
+    CHECK(constructed({0x48, 0x83, 0xEC, 0x20}).empty());                       // sub rsp, 20h
+#else
+    CHECK(constructed({0x83, 0xC4, 0x08, 0x5B}) == object);  // add esp, 8; pop ebx
+    CHECK(constructed({0x59}).empty());                      // pop ecx
+    CHECK(constructed({0x5A}).empty());                      // pop edx
+    CHECK(constructed({0x83, 0xEC, 0x08}).empty());          // sub esp, 8
+#endif
+}
+
 // A group that throws counts as one failure and the next group still runs.
 void Group(const char* name, void (*f)()) {
     try {
@@ -3525,6 +3566,7 @@ int main() {
 #if defined(_WIN64)
     Group("UsesBesideATable", UsesBesideATable);
 #endif
+    Group("StaticInitializers", StaticInitializers);
     Group("Frames", Frames);
     Group("WeaponTurn", WeaponTurn);
     Group("Binding", Binding);

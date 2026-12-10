@@ -158,7 +158,8 @@ struct CallSite {
     std::uintptr_t at = 0;        // the call or jump instruction
     bool jump = false;
     std::uintptr_t function = 0;  // the start of the function it is in; 0 in a leaf function
-    Insn previous;                // the instruction before it, in the same function part
+    Insn previous;                // the instruction before it, in the same function part; before a
+                                  // jump, the one before the frame is taken down
     bool hasPrevious = false;
 };
 std::vector<CallSite> CallSites(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map, const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t target);
