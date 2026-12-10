@@ -15,7 +15,7 @@ doesn't. Settings says if yours doesn't.
 - **The `.tar.gz`** updates like Windows does, with no password. Keep the `Headstart` folder somewhere
   you can write to, like your home folder, and don't put anything else in it: the whole folder gets
   replaced, so HeadStart leaves it alone if it finds something that isn't its own.
-- **The `.deb`** asks for your password, because it installs for the whole system. HeadStart asks the
+- **The `.deb` and the `.rpm`** ask for your password, because they install for the whole system. HeadStart asks the
   next time you open it. If it started hidden when you logged in, it shows a notification instead. If
   you close the password prompt, HeadStart won't ask again for that version. Press **Try again** in
   Settings when you want it.
@@ -75,10 +75,13 @@ backend loaded, and HeadStart doesn't load one while it's installing.
   If that fails, because your system is missing a library it needs for example, the old one stays.
   Otherwise the two folders swap places in one step, HeadStart restarts as the new version, and that
   deletes the old folder. The swap needs a file system that can do it. ext4, Btrfs and XFS can.
-- **`.deb`:** HeadStart runs `headstart-cli install-update` as root through `pkexec`. That checks the
-  catalog's signature again, copies the `.deb` to where only root can write, checks the copy against
-  the catalog and installs it with `apt-get`. So the password only ever installs a newer HeadStart
-  that I signed.
+- **`.deb` and `.rpm`:** HeadStart runs `headstart-cli install-update` as root through `pkexec`. That
+  asks dpkg, then rpm, which of them installed HeadStart, checks the catalog's signature again, copies
+  the package to where only root can write, checks the copy against the catalog's `deb` or `rpm` and
+  installs it with `apt-get` or `dnf`. So the password only ever installs a newer HeadStart that I
+  signed. A catalog from before the `.rpm` names none, and an `.rpm` copy then sees no update. On an
+  image-based Fedora (`/run/ostree-booted`), where dnf can't install, an `.rpm` copy doesn't update
+  itself.
 
 The code is in `src-tauri/src/update/linux.rs` and `crates/headstart-core/src/update_linux.rs`.
 
@@ -90,8 +93,8 @@ HeadStart starts, it's moved to `headstart.prev.log`.
 ## Releasing
 
 `release.yml` builds the tag for Windows and Linux. Once both have built, and the new Windows installer
-has updated the latest release on a clean machine, it publishes the signed installer, the `.deb` and
-the `.tar.gz` as one GitHub pre-release. No installed copy is offered a pre-release.
+has updated the latest release on a clean machine, it publishes the signed installer, the `.deb`, the
+`.rpm` and the `.tar.gz` as one GitHub pre-release. No installed copy is offered a pre-release.
 `pixi run promote vX.Y.Z` (`promote.yml`) makes it the latest release, then starts the catalog repo's
 Pin workflow and waits for the live catalog to name the new version. The steps are in
 [development.md](development.md#releasing).

@@ -1,8 +1,12 @@
 {
   "productName": "Headstart",
+  "build": {
+    "beforeBundleCommand": "node scripts/bundle-modes.mjs"
+  },
   "bundle": {
     "targets": [
-      "deb"
+      "deb",
+      "rpm"
     ],
     "resources": {
       "../target/release/headstart-cli.exe": null,
@@ -21,8 +25,23 @@
     "linux": {
       "deb": {
         "depends": [
+          "libglib2.0-bin",
           "libnotify-bin",
           "pkexec",
+          "zenity"
+        ],
+        "files": {
+          "/usr/share/polkit-1/actions/com.cameraunlock.desktop.policy": "linux/com.cameraunlock.desktop.policy"
+        },
+        "desktopTemplate": "linux/headstart.desktop"
+      },
+      "rpm": {
+        "depends": [
+          "webkit2gtk4.1",
+          "gtk3",
+          "libayatana-appindicator-gtk3",
+          "libnotify",
+          "polkit",
           "zenity"
         ],
         "files": {

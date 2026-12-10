@@ -251,5 +251,7 @@ fetch-xwin = "bash scripts/fetch-xwin.sh"
 # The native and Unity tests run Windows code and the installer's are NSIS's: the Windows build
 # runs all three.
 test = { depends-on = ["test-rust", "test-web"] }
-# The tests, then the .deb and the .tar.gz, under target/release/bundle.
-package = { cmd = "pnpm tauri:build && bash scripts/linux-tarball.sh", depends-on = ["deps", "test"] }
+# The tests, then the .deb, the .rpm and the .tar.gz, under target/release/bundle. Tauri leaves
+# the last version's packages there, so they go first.
+# umask 022: the .rpm keeps the modes of the files it packs (scripts/bundle-modes.mjs).
+package = { cmd = "bash -c 'umask 022 && rm -rf target/release/bundle/deb target/release/bundle/rpm && pnpm tauri:build && bash scripts/linux-tarball.sh'", depends-on = ["deps", "test"] }

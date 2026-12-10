@@ -435,6 +435,7 @@
     "one": "Oyunlarından {count} tanesine kafa takibi geldi",
     "other": "Oyunlarından {count} tanesine kafa takibi geldi"
   },
+  "notice.minimized.text": "HeadStart burada tepsi simgesi gösteremiyor, bu yüzden simge durumuna küçültüldü ve kafa takibi çalışmaya devam ediyor. Kapat düğmesinin HeadStart'tan çıkması için Ayarlar'da “{setting}” seçeneğini kapat.",
   "notice.tray.text": "HeadStart sistem tepsisindeyken kafa takibi çalışmaya devam eder. Çıkmak için tepsi simgesine sağ tıklayıp “{exit}” seçeneğine tıkla. Pencereyi kapatınca çıksın istersen bunu Ayarlar'dan değiştirebilirsin.",
   "notice.tray.title": "HeadStart hâlâ çalışıyor",
   "notice.update.text": "HeadStart'ta Ayarlar'ı aç ve “{update}” seçeneğine tıkla. Parolanı soracak.",

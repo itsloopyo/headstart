@@ -49,7 +49,8 @@ They're in one file so a cache can't serve one catalog with another one's signat
   "app_linux": {
     "version": "0.1.1",
     "deb": { "url": "https://github.com/itsloopyo/headstart/releases/download/v0.1.1/Headstart_0.1.1_amd64.deb", "sha256": "...", "size": 98765432 },
-    "tar": { "url": "https://github.com/itsloopyo/headstart/releases/download/v0.1.1/Headstart_0.1.1_amd64.tar.gz", "sha256": "...", "size": 98765432 }
+    "tar": { "url": "https://github.com/itsloopyo/headstart/releases/download/v0.1.1/Headstart_0.1.1_amd64.tar.gz", "sha256": "...", "size": 98765432 },
+    "rpm": { "url": "https://github.com/itsloopyo/headstart/releases/download/v0.1.1/Headstart-0.1.1-1.x86_64.rpm", "sha256": "...", "size": 98765432 }
   },
   "packages": [
     {

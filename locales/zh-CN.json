@@ -413,6 +413,7 @@
   "notice.games.yours": {
     "other": "你的 {count} 款游戏支持头部追踪了"
   },
+  "notice.minimized.text": "HeadStart 在这里无法显示托盘图标，所以已最小化，头部追踪照常工作。要让关闭按钮直接退出，请在“设置”里关闭“{setting}”。",
   "notice.tray.text": "HeadStart 缩到系统托盘后，头部追踪照常工作。要退出，请右键点击托盘图标，选择“{exit}”。也可以在“设置”里改成点关闭按钮就退出。",
   "notice.tray.title": "HeadStart 仍在运行",
   "notice.update.text": "打开 HeadStart 的“设置”，选择“{update}”。安装时会要求输入密码。",

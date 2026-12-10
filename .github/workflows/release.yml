@@ -1,5 +1,5 @@
 # Builds a pushed version tag for Windows and for Linux and publishes both as one
-# GitHub pre-release: the Windows installer, and Linux's .deb and .tar.gz. Nothing is
+# GitHub pre-release: the Windows installer, and Linux's .deb, .rpm and .tar.gz. Nothing is
 # published unless both build. `pixi run release` (scripts/release.ps1) pushes the
 # tag. The builds are the same `pixi run package` the push build and a developer run.
 #
@@ -299,15 +299,15 @@ jobs:
         run: |
           $found = @(Get-ChildItem release-files -Recurse -File)
           $found | ForEach-Object { Write-Host "$($_.Name) ($([math]::Round($_.Length / 1MB, 1)) MB)" }
-          foreach ($like in "*_$($env:VERSION)_*-setup.exe", "*_$($env:VERSION)_amd64.deb", "*_$($env:VERSION)_amd64.tar.gz") {
+          foreach ($like in "*_$($env:VERSION)_*-setup.exe", "*_$($env:VERSION)_amd64.deb", "*-$($env:VERSION)-*.x86_64.rpm", "*_$($env:VERSION)_amd64.tar.gz") {
             $matching = @($found | Where-Object Name -like $like)
             if ($matching.Count -ne 1) {
               Write-Host "::error::Expected one $like, found $($matching.Count)"
               exit 1
             }
           }
-          if ($found.Count -ne 3) {
-            Write-Host "::error::Expected three files, found $($found.Count)"
+          if ($found.Count -ne 4) {
+            Write-Host "::error::Expected four files, found $($found.Count)"
             exit 1
           }
 

@@ -435,6 +435,7 @@
     "one": "Headtracking jetzt in {count} deiner Spiele",
     "other": "Headtracking jetzt in {count} deiner Spiele"
   },
+  "notice.minimized.text": "HeadStart kann hier kein Tray-Symbol anzeigen, deshalb ist es minimiert, und Headtracking läuft weiter. Damit Schließen HeadStart beendet, schalte in den Einstellungen „{setting}“ aus.",
   "notice.tray.text": "Headtracking läuft weiter, solange HeadStart im Tray ist. Zum Beenden mach einen Rechtsklick auf das Tray-Symbol und wähle „{exit}“. In den Einstellungen kannst du festlegen, dass Schließen HeadStart beendet.",
   "notice.tray.title": "HeadStart läuft weiter",
   "notice.update.text": "Öffne die Einstellungen von HeadStart und wähle „{update}“. Du wirst nach deinem Passwort gefragt.",

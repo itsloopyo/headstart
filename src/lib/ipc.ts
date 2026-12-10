@@ -271,7 +271,7 @@ export interface UpdateView {
   /** The version of the Headstart running. */
   running: string;
   phase: UpdatePhase;
-  /** Installing an update asks for the player's password, as the Linux .deb does. */
+  /** Installing an update asks for the player's password, as the Linux .deb and .rpm do. */
   asks_password: boolean;
   /** Something that went wrong beside the phase, such as an install that did not finish. */
   problem: Told | null;

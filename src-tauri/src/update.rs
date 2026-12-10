@@ -4,7 +4,7 @@
 //! Headstart updating itself. The signed catalog names Headstart's newest release. An installed
 //! release build downloads a newer one's installer as soon as a catalog names it, and runs it
 //! at its next start or when the player asks, never under a session in use. On Linux the
-//! installer is the .deb or the .tar.gz, whichever the copy came from.
+//! installer is the .deb, the .rpm or the .tar.gz, whichever the copy came from.
 //!
 //! Which copies update, and how an installer is run, is `update/windows.rs` and
 //! `update/linux.rs`.

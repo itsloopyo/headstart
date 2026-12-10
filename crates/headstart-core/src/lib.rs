@@ -40,6 +40,8 @@ pub mod profiled;
 mod shipped;
 pub mod stores;
 pub mod survey;
+#[cfg(target_os = "linux")]
+pub mod tray_host;
 pub mod update;
 #[cfg(target_os = "linux")]
 pub mod update_linux;

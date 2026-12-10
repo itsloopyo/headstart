@@ -435,6 +435,7 @@
     "one": "Head tracking disponible dans {count} de vos jeux",
     "other": "Head tracking disponible dans {count} de vos jeux"
   },
+  "notice.minimized.text": "HeadStart ne peut pas afficher d'icône de notification ici : il est réduit, et le head tracking continue. Pour que Fermer quitte HeadStart, désactivez « {setting} » dans Paramètres.",
   "notice.tray.text": "Le head tracking continue tant que HeadStart est dans la zone de notification. Pour quitter, faites un clic droit sur son icône et choisissez {exit}. Dans Paramètres, vous pouvez faire en sorte que fermer la fenêtre quitte HeadStart.",
   "notice.tray.title": "HeadStart tourne toujours",
   "notice.update.text": "Ouvrez les Paramètres de HeadStart et choisissez {update}. Votre mot de passe sera demandé.",

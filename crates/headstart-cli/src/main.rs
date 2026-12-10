@@ -465,14 +465,14 @@ fn run(args: Args) -> Result<(), Failure> {
         // the backend there (headstart-core's inject_linux.rs).
         #[cfg(windows)]
         "wine-load" => cmd_wine_load(args.json, &args.rest),
-        // Not in the help: Headstart runs this as root, through pkexec, to install its .deb.
+        // Not in the help: Headstart runs this as root, through pkexec, to install its .deb or .rpm.
         #[cfg(target_os = "linux")]
         "install-update" => {
             reject_unknown(&args.rest, 2, &[])?;
-            let [catalog, deb] = args.rest.as_slice() else {
-                return Err(Failure::Usage("install-update takes the catalog's folder and a .deb".into()));
+            let [catalog, package] = args.rest.as_slice() else {
+                return Err(Failure::Usage("install-update takes the catalog's folder and a .deb or .rpm".into()));
             };
-            let version = headstart_core::update_linux::install_deb(Path::new(catalog), Path::new(deb), env!("CARGO_PKG_VERSION"))?;
+            let version = headstart_core::update_linux::install_package(Path::new(catalog), Path::new(package), env!("CARGO_PKG_VERSION"))?;
             println!("HeadStart {version} is installed.");
             Ok(())
         }

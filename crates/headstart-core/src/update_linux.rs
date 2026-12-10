@@ -2,8 +2,8 @@
 // Copyright (c) 2026 itsloopyo
 
 //! How Headstart's update goes in on Linux. A copy unpacked from the .tar.gz changes places with
-//! the new one, unpacked beside it. The .deb is installed by `headstart-cli install-update`, which
-//! the app runs as root through pkexec.
+//! the new one, unpacked beside it. The .deb and the .rpm are installed by `headstart-cli
+//! install-update`, which the app runs as root through pkexec.
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -15,18 +15,79 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::package::store::{io, remove_if_there};
-use crate::package::{kept_catalog, sign};
+use crate::package::{kept_catalog, sign, AppEntry, Catalog};
 use crate::update::{offer, verify, Offer};
 use crate::Error;
 
-/// Where root puts the .deb to check and install it. Only root can write to /var/cache, so what
-/// was checked there is what apt installs.
+/// Where root puts the package to check and install it. Only root can write to /var/cache, so what
+/// was checked there is what apt or dnf installs.
 const ROOT_STAGE: &str = "/var/cache/headstart-update";
-/// Held through a root install, so a second one cannot change the .deb the first has checked.
+/// Held through a root install, so a second one cannot change the package the first has checked.
 const ROOT_LOCK: &str = "/run/headstart-update.lock";
 /// The .tar.gz's list of every file and folder in it, one a line, from its `Headstart` folder.
 /// scripts/linux-tarball.sh writes it.
 const FILES: &str = "lib/Headstart/files.txt";
+
+/// dpkg's list of the files the headstart package installed, there while it is installed.
+pub const DEB_FILES: &str = "/var/lib/dpkg/info/headstart.list";
+
+/// There on an image-based system (Fedora Atomic, Bazzite, Silverblue), where a package layered
+/// with rpm-ostree shows in rpm's database but dnf cannot install over it.
+const OSTREE_BOOTED: &str = "/run/ostree-booted";
+
+/// The package manager that installed the Headstart at /usr/bin/headstart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum System {
+    /// From the .deb, by dpkg.
+    Deb,
+    /// From the .rpm, by rpm.
+    Rpm,
+}
+
+impl System {
+    /// Asks dpkg, then rpm: a Debian system can have rpm, with nothing of Headstart's in it. None
+    /// on an image-based system: there the player updates Headstart with rpm-ostree.
+    pub fn find() -> Option<System> {
+        if Path::new(DEB_FILES).exists() {
+            return Some(System::Deb);
+        }
+        if Path::new(OSTREE_BOOTED).exists() {
+            return None;
+        }
+        let rpm = Command::new("/usr/bin/rpm").args(["--query", "--quiet", "headstart"]).stdin(std::process::Stdio::null()).status();
+        rpm.is_ok_and(|s| s.success()).then_some(System::Rpm)
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            System::Deb => "deb",
+            System::Rpm => "rpm",
+        }
+    }
+
+    fn entry(self, catalog: &Catalog) -> Option<&AppEntry> {
+        match self {
+            System::Deb => catalog.app_deb.as_ref(),
+            System::Rpm => catalog.app_rpm.as_ref(),
+        }
+    }
+
+    /// Installs the checked package at `copy` over the installed Headstart.
+    fn install(self, copy: &Path) -> Result<String, Error> {
+        match self {
+            System::Deb => run(
+                Command::new("/usr/bin/apt-get")
+                    .env("DEBIAN_FRONTEND", "noninteractive")
+                    .args(["-y", "--no-remove", "-o", "DPkg::Lock::Timeout=120", "install"])
+                    .arg(copy),
+                "apt-get",
+            ),
+            // dnf takes a path ending in .rpm as that file, and an unsigned local package
+            // (localpkg_gpgcheck is off by default): what it installs was checked against the catalog.
+            System::Rpm => run(Command::new("/usr/bin/dnf").args(["-y", "install"]).arg(copy), "dnf"),
+        }
+    }
+}
 
 fn invalid(what: String) -> Error {
     Error::Invalid(what)
@@ -135,12 +196,15 @@ pub fn exchange(root: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Installs `deb` with apt, as root, when it is the .deb of a Headstart newer than `running` that
-/// the signed catalog kept in `catalog` names. The caller is whoever gave an administrator's
-/// password, so nothing it passes is trusted: the catalog's signature is checked here, and the
-/// .deb is checked once it is where only root can change it.
-pub fn install_deb(catalog: &Path, deb: &Path, running: &str) -> Result<String, Error> {
-    // pkexec passes on its caller's, which could leave the .deb open to anyone's changes.
+/// Installs `package`, as root, with whatever installed this Headstart (apt for the .deb, dnf for
+/// the .rpm), when it is that kind of package of a Headstart newer than `running` that the signed
+/// catalog kept in `catalog` names. The caller is whoever gave an administrator's password, so
+/// nothing it passes is trusted: which package manager installed Headstart is asked here, the
+/// catalog's signature is checked here, and the package is checked once it is where only root
+/// can change it.
+pub fn install_package(catalog: &Path, package: &Path, running: &str) -> Result<String, Error> {
+    let system = System::find().ok_or_else(|| invalid("HeadStart was not installed from its .deb or its .rpm, so it is not updated this way".into()))?;
+    // pkexec passes on its caller's, which could leave the package open to anyone's changes.
     unsafe { libc::umask(0o022) };
     let lock = std::fs::OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(ROOT_LOCK).map_err(io(format!("opening {ROOT_LOCK}")))?;
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
@@ -150,14 +214,8 @@ pub fn install_deb(catalog: &Path, deb: &Path, running: &str) -> Result<String, 
     remove_if_there(stage)?;
     // Open to reading, for the user apt reads packages as.
     std::fs::DirBuilder::new().mode(0o755).create(stage).map_err(io(format!("making {ROOT_STAGE}")))?;
-    let installed = checked_copy(catalog, sign::CATALOG_KEY, deb, running, stage).and_then(|(copy, version)| {
-        run(
-            Command::new("/usr/bin/apt-get")
-                .env("DEBIAN_FRONTEND", "noninteractive")
-                .args(["-y", "--no-remove", "-o", "DPkg::Lock::Timeout=120", "install"])
-                .arg(&copy),
-            "apt-get",
-        )?;
+    let installed = checked_copy(catalog, sign::CATALOG_KEY, system, package, running, stage).and_then(|(copy, version)| {
+        system.install(&copy)?;
         Ok(version)
     });
     let cleared = remove_if_there(stage);
@@ -166,18 +224,19 @@ pub fn install_deb(catalog: &Path, deb: &Path, running: &str) -> Result<String, 
     Ok(version)
 }
 
-/// `deb` copied into `stage` and held to the catalog, with the version it installs.
-fn checked_copy(catalog: &Path, key: &str, deb: &Path, running: &str, stage: &Path) -> Result<(PathBuf, String), Error> {
+/// `package` copied into `stage` and held to the catalog's entry for `system`, with the version it installs.
+fn checked_copy(catalog: &Path, key: &str, system: System, package: &Path, running: &str, stage: &Path) -> Result<(PathBuf, String), Error> {
     let (catalog, _) = kept_catalog(catalog, key)?.ok_or_else(|| invalid(format!("there is no catalog in {}", catalog.display())))?;
-    let app = match offer(catalog.app_deb.as_ref(), running)? {
+    let extension = system.extension();
+    let app = match offer(system.entry(&catalog), running)? {
         Offer::Newer(app) => app,
-        Offer::None => return Err(invalid(format!("the catalog names no .deb newer than HeadStart {running}"))),
+        Offer::None => return Err(invalid(format!("the catalog names no .{extension} newer than HeadStart {running}"))),
         Offer::Unreadable(why) => return Err(invalid(why)),
     };
-    let copy = stage.join("headstart.deb");
-    let file = std::fs::File::open(deb).map_err(io(format!("opening {}", deb.display())))?;
+    let copy = stage.join(format!("headstart.{extension}"));
+    let file = std::fs::File::open(package).map_err(io(format!("opening {}", package.display())))?;
     let mut out = std::fs::File::create(&copy).map_err(io(format!("making {}", copy.display())))?;
-    std::io::copy(&mut file.take(app.installer.size + 1), &mut out).map_err(io(format!("copying {} to {}", deb.display(), copy.display())))?;
+    std::io::copy(&mut file.take(app.installer.size + 1), &mut out).map_err(io(format!("copying {} to {}", package.display(), copy.display())))?;
     drop(out);
     verify(&copy, &app)?;
     Ok((copy, app.version))
@@ -258,14 +317,16 @@ mod tests {
     }
 
     #[test]
-    fn root_takes_no_deb_without_a_signed_catalog() {
-        let tmp = tempfile::tempdir().unwrap();
-        let deb = tmp.path().join("x.deb");
-        std::fs::write(&deb, "deb").unwrap();
-        let check = || checked_copy(tmp.path(), sign::CATALOG_KEY, &deb, "0.1.0", tmp.path()).unwrap_err().to_string();
-        assert!(check().contains("no catalog"), "{}", check());
-        std::fs::write(tmp.path().join(crate::package::CATALOG_FILE), "00\n{\"schema\": 1, \"sequence\": 1, \"packages\": []}").unwrap();
-        assert!(check().contains("signature"), "{}", check());
-        assert!(!tmp.path().join("headstart.deb").exists());
+    fn root_takes_no_package_without_a_signed_catalog() {
+        for system in [System::Deb, System::Rpm] {
+            let tmp = tempfile::tempdir().unwrap();
+            let package = tmp.path().join("x");
+            std::fs::write(&package, "package").unwrap();
+            let check = || checked_copy(tmp.path(), sign::CATALOG_KEY, system, &package, "0.1.0", tmp.path()).unwrap_err().to_string();
+            assert!(check().contains("no catalog"), "{}", check());
+            std::fs::write(tmp.path().join(crate::package::CATALOG_FILE), "00\n{\"schema\": 1, \"sequence\": 1, \"packages\": []}").unwrap();
+            assert!(check().contains("signature"), "{}", check());
+            assert!(!tmp.path().join(format!("headstart.{}", system.extension())).exists());
+        }
     }
 }

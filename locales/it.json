@@ -435,6 +435,7 @@
     "one": "Head tracking disponibile in {count} dei tuoi giochi",
     "other": "Head tracking disponibile in {count} dei tuoi giochi"
   },
+  "notice.minimized.text": "Qui HeadStart non può mostrare un'icona di notifica: è ridotto a icona e l'head tracking continua. Perché la chiusura esca da HeadStart, disattiva «{setting}» nelle Impostazioni.",
   "notice.tray.text": "L'head tracking continua a funzionare con HeadStart nell'area di notifica. Per uscire, fai clic destro sulla sua icona e scegli «{exit}». Nelle Impostazioni puoi scegliere di uscire quando chiudi la finestra.",
   "notice.tray.title": "HeadStart è ancora in esecuzione",
   "notice.update.text": "Apri le Impostazioni di HeadStart e scegli «{update}». Ti chiederà la password.",

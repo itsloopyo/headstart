@@ -413,6 +413,7 @@
   "notice.games.yours": {
     "other": "เกมของคุณใช้ Head Tracking ได้แล้ว {count} เกม"
   },
+  "notice.minimized.text": "HeadStart แสดงไอคอนในถาดระบบที่นี่ไม่ได้ จึงถูกย่อหน้าต่างไว้ และ Head Tracking ยังทำงานต่อ ถ้าอยากให้ปุ่มปิดหน้าต่างปิดโปรแกรมเลย ให้ปิด “{setting}” ในการตั้งค่า",
   "notice.tray.text": "Head Tracking ยังทำงานต่อขณะที่ HeadStart อยู่ในถาดระบบ ถ้าจะปิดโปรแกรม คลิกขวาที่ไอคอนในถาดระบบแล้วเลือก “{exit}” ถ้าอยากให้ปุ่มปิดหน้าต่างปิดโปรแกรมเลย ตั้งได้ใน “การตั้งค่า”",
   "notice.tray.title": "HeadStart ยังทำงานอยู่",
   "notice.update.text": "เปิดการตั้งค่าของ HeadStart แล้วเลือก “{update}” ระบบจะถามรหัสผ่านของคุณ",

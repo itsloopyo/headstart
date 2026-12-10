@@ -2,7 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 //! The Linux side of Headstart updating itself. A copy from the .tar.gz replaces its own folder.
-//! One from the .deb is replaced by apt, as root, so the player is asked for a password. Either
+//! One from the .deb or the .rpm is replaced by apt or dnf, as root, so the player is asked for a password. Either
 //! way this process then becomes the new Headstart.
 
 use std::os::unix::process::CommandExt;
@@ -12,54 +12,56 @@ use std::process::Command;
 use headstart_core::game_files::Known;
 use headstart_core::locale::Msg;
 use headstart_core::package::{AppEntry, AppRelease, Catalog};
+use headstart_core::update_linux::System;
 use headstart_core::{msg, process, update, update_linux};
 use tauri::AppHandle;
 
 use super::Stopped;
 use crate::{applog, startup};
 
-const DEB_EXE: &str = "/usr/bin/headstart";
-/// dpkg's list of the files the headstart package installed, there while it is installed.
-const DEB_FILES: &str = "/var/lib/dpkg/info/headstart.list";
+/// Where the .deb and the .rpm put Headstart.
+const SYSTEM_EXE: &str = "/usr/bin/headstart";
 /// As com.cameraunlock.desktop.policy names it.
-const DEB_HELPER: &str = "/usr/lib/Headstart/bin/headstart-cli";
+const SYSTEM_HELPER: &str = "/usr/lib/Headstart/bin/headstart-cli";
 
 /// How this Headstart was put here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Installed {
-    Deb,
+    /// From the .deb or the .rpm.
+    System(System),
     /// Unpacked from the .tar.gz, into this folder.
     Unpacked(PathBuf),
 }
 
 impl Installed {
-    /// A release build from the .deb, or in the .tar.gz's folder as it was unpacked.
+    /// A release build from the .deb or the .rpm, or in the .tar.gz's folder as it was unpacked.
     pub fn find() -> Result<Option<Installed>, String> {
         if cfg!(debug_assertions) {
             return Ok(None);
         }
         let exe = startup::current_exe()?;
-        if exe == Path::new(DEB_EXE) {
-            return Ok(Path::new(DEB_FILES).exists().then_some(Installed::Deb));
+        if exe == Path::new(SYSTEM_EXE) {
+            return Ok(System::find().map(Installed::System));
         }
         Ok(update_linux::unpacked_root(&exe).map(Installed::Unpacked))
     }
 
     pub fn entry<'a>(&self, catalog: &'a Catalog) -> Option<&'a AppEntry> {
         match self {
-            Installed::Deb => catalog.app_deb.as_ref(),
+            Installed::System(System::Deb) => catalog.app_deb.as_ref(),
+            Installed::System(System::Rpm) => catalog.app_rpm.as_ref(),
             Installed::Unpacked(_) => catalog.app_tar.as_ref(),
         }
     }
 
     pub fn asks_password(&self) -> bool {
-        *self == Installed::Deb
+        matches!(self, Installed::System(_))
     }
 
     /// Deletes the copy the last update replaced.
     pub fn tidy(&self) -> Result<(), Msg> {
         match self {
-            Installed::Deb => Ok(()),
+            Installed::System(_) => Ok(()),
             Installed::Unpacked(root) => update_linux::clear_beside(root).map_err(Msg::from),
         }
     }
@@ -73,9 +75,9 @@ impl Installed {
         let why = match update::verify(package, app_release).and_then(|()| update::mark_failed(dir, version, &unfinished)) {
             Err(e) => return Stopped::Failed(e.into()),
             Ok(()) => match self {
-                Installed::Deb => install_deb(package).map(|()| {
+                Installed::System(_) => install_system(package).map(|()| {
                     before();
-                    Msg::from(become_new(app, Path::new(DEB_EXE), Path::new("/"), hidden))
+                    Msg::from(become_new(app, Path::new(SYSTEM_EXE), Path::new("/"), hidden))
                 }),
                 Installed::Unpacked(root) => update_linux::unpack(package, root, version).map_err(Msg::from).and_then(|()| {
                     before();
@@ -108,10 +110,10 @@ fn become_new(app: &AppHandle, exe: &Path, folder: &Path, hidden: bool) -> Strin
     format!("starting {}: {}", exe.display(), command.exec())
 }
 
-fn install_deb(package: &Path) -> Result<(), Msg> {
+fn install_system(package: &Path) -> Result<(), Msg> {
     let catalog = Known::from_os().map_err(|e| e.to_string())?.catalog();
     let out = Command::new("pkexec")
-        .args(["--disable-internal-agent", DEB_HELPER, "install-update"])
+        .args(["--disable-internal-agent", SYSTEM_HELPER, "install-update"])
         .args([&catalog, package])
         .output()
         .map_err(|e| msg!("update.error.no_prompt").because(e))?;

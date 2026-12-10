@@ -413,6 +413,7 @@
   "notice.games.yours": {
     "other": "你有 {count} 款遊戲支援頭部追蹤了"
   },
+  "notice.minimized.text": "HeadStart 在這裡無法顯示系統匣圖示，所以已最小化，頭部追蹤仍會繼續運作。要讓關閉按鈕直接結束，請在「設定」關閉「{setting}」。",
   "notice.tray.text": "HeadStart 縮到系統匣時，頭部追蹤仍會繼續運作。要結束的話，對系統匣圖示按右鍵，選「{exit}」。你也可以在「設定」改成按關閉就結束。",
   "notice.tray.title": "HeadStart 仍在執行",
   "notice.update.text": "開啟 HeadStart 的「設定」，選「{update}」。過程中會要求輸入密碼。",

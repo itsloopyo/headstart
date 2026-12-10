@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<!-- What the password prompt says when Headstart installs its own update. Only the .deb has this. -->
+<!-- What the password prompt says when Headstart installs its own update. Only the .deb and the .rpm have this. -->
 <policyconfig>
   <vendor>itsloopyo</vendor>
   <action id="com.cameraunlock.desktop.install-update">

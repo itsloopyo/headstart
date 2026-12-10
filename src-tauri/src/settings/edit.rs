@@ -41,6 +41,8 @@ pub enum Setting {
     UpdateAutomatically(bool),
     /// Set by Headstart once it has said it is still in the tray.
     ToldAboutTray(bool),
+    /// Set by Headstart once it has said it is still running, minimized, where there is no tray.
+    ToldAboutMinimize(bool),
     TrackerPort(i64),
     /// Turns smoothing on or off for one player's tracker.
     TrackerSmoothingPlayer { player: i64, on: bool },
@@ -194,6 +196,7 @@ impl File {
             Setting::CloseToTray(on) => self.close_to_tray = Some(*on),
             Setting::UpdateAutomatically(on) => self.update_automatically = Some(*on),
             Setting::ToldAboutTray(told) => self.told_about_tray = Some(*told),
+            Setting::ToldAboutMinimize(told) => self.told_about_minimize = Some(*told),
             Setting::TrackerPort(port) => self.tracker_mut().port = Some(Port::new(*port)?),
             Setting::TrackerSmoothingPlayer { player, on } => {
                 let s = self.tracker_smoothing_mut();

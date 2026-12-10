@@ -457,6 +457,7 @@
     "few": "Head tracking pro {count} tvoje hry",
     "other": "Head tracking pro {count} tvých her"
   },
+  "notice.minimized.text": "HeadStart tu nemůže zobrazit ikonu v oznamovací oblasti, takže je minimalizovaný a head tracking funguje dál. Aby ho zavírací tlačítko ukončilo, vypni v Nastavení „{setting}“.",
   "notice.tray.text": "Head tracking funguje dál, i když je HeadStart v oznamovací oblasti. Ukončíš ho pravým klikem na jeho ikonu a volbou {exit}. V Nastavení jde zvolit, aby ho ukončilo i zavření okna.",
   "notice.tray.title": "HeadStart pořád běží",
   "notice.update.text": "Otevři Nastavení HeadStartu a zvol {update}. Bude chtít tvoje heslo.",

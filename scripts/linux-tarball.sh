@@ -19,7 +19,7 @@ rm -rf "$out"
 mkdir -p "$out/deb"
 dpkg-deb -x "$deb" "$out/deb"
 mv "$out/deb/usr" "$out/Headstart"
-# The password prompt of the .deb's updates.
+# The password prompt of the .deb's and the .rpm's updates.
 rm -r "$out/Headstart/share/polkit-1"
 # An update replaces the whole folder, and only one that holds nothing but these (update_linux.rs).
 touch "$out/Headstart/lib/Headstart/files.txt"

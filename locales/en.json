@@ -435,6 +435,7 @@
     "one": "Head tracking is available in {count} of your games",
     "other": "Head tracking is available in {count} of your games"
   },
+  "notice.minimized.text": "HeadStart can't show a tray icon here, so it's minimized, and head tracking keeps working. To make the close button quit, turn off “{setting}” in Settings.",
   "notice.tray.text": "Head tracking keeps working while HeadStart is in the system tray. To quit, right-click its tray icon and choose {exit}. You can make the close button quit in Settings.",
   "notice.tray.title": "HeadStart is still running",
   "notice.update.text": "Open HeadStart's Settings and choose {update}. It asks for your password.",

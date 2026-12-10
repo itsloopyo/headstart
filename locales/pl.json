@@ -457,6 +457,7 @@
     "few": "Śledzenie głowy działa już w {count} z twoich gier",
     "many": "Śledzenie głowy działa już w {count} z twoich gier"
   },
+  "notice.minimized.text": "HeadStart nie może tu pokazać ikony w zasobniku, więc jest zminimalizowany, a śledzenie głowy działa dalej. Żeby przycisk zamykania wyłączał HeadStart, wyłącz „{setting}” w Ustawieniach.",
   "notice.tray.text": "Śledzenie głowy działa dalej, gdy HeadStart jest w zasobniku. Żeby go zamknąć, kliknij ikonę prawym przyciskiem i wybierz „{exit}”. W Ustawieniach możesz sprawić, żeby przycisk X zamykał program.",
   "notice.tray.title": "HeadStart nadal działa",
   "notice.update.text": "Otwórz Ustawienia w HeadStarcie i wybierz „{update}”. Trzeba będzie podać hasło.",

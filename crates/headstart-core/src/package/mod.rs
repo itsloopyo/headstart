@@ -52,6 +52,8 @@ pub struct Catalog {
     /// The same release's Linux packages, from the catalog's `app_linux`.
     pub app_deb: Option<AppEntry>,
     pub app_tar: Option<AppEntry>,
+    /// None when `app_linux` has no `rpm`: releases before 0.0.6 have none.
+    pub app_rpm: Option<AppEntry>,
 }
 
 /// What the catalog says of Headstart's own release.
@@ -80,6 +82,10 @@ struct AppLinux {
     version: String,
     deb: Download,
     tar: Download,
+    /// Read on its own, so a later catalog's `rpm` this Headstart cannot read leaves the .deb and
+    /// the .tar.gz readable.
+    #[serde(default)]
+    rpm: Option<serde_json::Value>,
 }
 
 /// A catalog entry set aside, with the game it names when it names one.
@@ -300,9 +306,11 @@ impl Catalog {
             return Err(invalid(format!("the catalog is schema {}, and this HeadStart reads schema 1", raw.schema)));
         }
         let app = raw.app.map(|value| AppEntry::from(AppRelease::read(value)));
-        let app_deb = raw.app_linux.clone().map(|value| AppEntry::from(AppRelease::read_linux(value, ".deb", |l| l.deb)));
-        let app_tar = raw.app_linux.map(|value| AppEntry::from(AppRelease::read_linux(value, ".tar.gz", |l| l.tar)));
-        let mut catalog = Catalog { schema: raw.schema, sequence: raw.sequence, packages: Vec::new(), set_aside: Vec::new(), app, app_deb, app_tar };
+        let app_deb = raw.app_linux.clone().map(|value| AppEntry::from(AppRelease::read_linux(value, ".deb", |l| Ok(Some(l.deb)))));
+        let app_tar = raw.app_linux.clone().map(|value| AppEntry::from(AppRelease::read_linux(value, ".tar.gz", |l| Ok(Some(l.tar)))));
+        // An app_linux with no rpm names no .rpm; one this Headstart cannot read is unreadable for the .rpm too.
+        let app_rpm = raw.app_linux.filter(|value| !value.is_object() || value.get("rpm").is_some()).map(|value| AppEntry::from(AppRelease::read_linux(value, ".rpm", |l| l.rpm.map(serde_json::from_value).transpose())));
+        let mut catalog = Catalog { schema: raw.schema, sequence: raw.sequence, packages: Vec::new(), set_aside: Vec::new(), app, app_deb, app_tar, app_rpm };
         let mut ids = BTreeSet::new();
         let mut exes = BTreeSet::new();
         for (i, value) in raw.packages.into_iter().enumerate() {
@@ -368,10 +376,12 @@ impl AppRelease {
         app.checked(what, ".exe")
     }
 
-    fn read_linux(value: serde_json::Value, extension: &str, package: fn(AppLinux) -> Download) -> Result<AppRelease, Error> {
+    fn read_linux(value: serde_json::Value, extension: &str, package: fn(AppLinux) -> Result<Option<Download>, serde_json::Error>) -> Result<AppRelease, Error> {
         let what = "the catalog's app_linux entry";
         let linux: AppLinux = serde_json::from_value(value).map_err(|e| invalid(format!("{what} does not parse: {e}")))?;
-        AppRelease { version: linux.version.clone(), installer: package(linux) }.checked(what, extension)
+        let version = linux.version.clone();
+        let installer = package(linux).map_err(|e| invalid(format!("{what}'s *{extension} does not parse: {e}")))?.ok_or_else(|| invalid(format!("{what} names no *{extension}")))?;
+        AppRelease { version, installer }.checked(what, extension)
     }
 
     /// Itself, when its version is one and its installer is a file named `*<extension>` on that
@@ -722,6 +732,18 @@ jar = "Mod.jar"
         assert_eq!(sizes(&with_linux(&linux_json("0.1.1"))), [10, 11, 12]);
         let later = linux_json("0.1.1").replacen("\"deb\"", "\"deb_arm64\": {}, \"deb\"", 1);
         assert_eq!(sizes(&with_linux(&later)), [10, 11, 12], "a package for another machine hid this one's");
+        assert_eq!(with_linux(&linux_json("0.1.1")).app_rpm, None, "a catalog from before the .rpm named one");
+        let rpm = linux_json("0.1.1").replacen("\"deb\"", &format!(r#""rpm": {{"url": "https://github.com/itsloopyo/headstart/releases/download/v0.1.1/Headstart-0.1.1-1.x86_64.rpm", "sha256": "{SHA}", "size": 13}}, "deb""#), 1);
+        let c = with_linux(&rpm);
+        assert_eq!(sizes(&c), [10, 11, 12]);
+        assert!(matches!(&c.app_rpm, Some(AppEntry::Named(a)) if a.installer.size == 13), "{:?}", c.app_rpm);
+        let not_rpm = with_linux(&rpm.replace("x86_64.rpm", "x86_64.deb"));
+        assert!(matches!((&not_rpm.app_deb, &not_rpm.app_rpm), (Some(AppEntry::Named(_)), Some(AppEntry::Unreadable(_)))), "{not_rpm:?}");
+        for later in [rpm.replacen("\"size\": 13", "\"size\": 13, \"signed\": true", 1), rpm.replacen("\"size\": 13", "\"size\": \"13\"", 1)] {
+            let c = with_linux(&later);
+            assert_eq!(sizes(&c), [10, 11, 12], "an rpm it cannot read hid the .deb or the .tar.gz: {later}");
+            assert!(matches!(&c.app_rpm, Some(AppEntry::Unreadable(_))), "{:?}", c.app_rpm);
+        }
     }
 
     #[test]
@@ -729,6 +751,7 @@ jar = "Mod.jar"
         for bad in ["null".to_string(), "{}".into(), linux_json("0.1"), linux_json("0.1.1").replace("/v0.1.1/", "/v0.1.0/"), linux_json("0.1.1").replace("itsloopyo/headstart", "itsloopyo/other"), linux_json("0.1.1").replace(SHA, "AAAA")] {
             let c = with_linux(&bad);
             assert!(matches!((&c.app, &c.app_deb, &c.app_tar), (Some(AppEntry::Named(_)), Some(AppEntry::Unreadable(_)), Some(AppEntry::Unreadable(_)))), "took {bad}: {c:?}");
+            assert!(matches!(&c.app_rpm, None | Some(AppEntry::Unreadable(_))), "took {bad}: {c:?}");
             assert_eq!(c.packages.len(), 1);
         }
         let swapped = with_linux(&linux_json("0.1.1").replace("amd64.deb", "amd64.rpm"));
@@ -787,6 +810,7 @@ jar = "Mod.jar"
         assert!(matches!(&c.app, Some(AppEntry::Named(a)) if a.version == "0.1.1"), "{:?}", c.app);
         assert!(matches!(&c.app_deb, Some(AppEntry::Named(a)) if a.version == "0.1.1"), "{:?}", c.app_deb);
         assert!(matches!(&c.app_tar, Some(AppEntry::Named(a)) if a.version == "0.1.1"), "{:?}", c.app_tar);
+        assert!(matches!(&c.app_rpm, Some(AppEntry::Named(a)) if a.version == "0.1.1"), "{:?}", c.app_rpm);
         let m = Manifest::parse(&std::fs::read_to_string(dir.join("pinned-manifest.toml")).unwrap(), e, "1.0.0").unwrap();
         assert!(m.held_back().is_none());
         assert_eq!(m.java_agent.unwrap().properties["mod.home"], "{data}");

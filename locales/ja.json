@@ -413,6 +413,7 @@
   "notice.games.yours": {
     "other": "お持ちのゲーム{count}本がヘッドトラッキングに対応"
   },
+  "notice.minimized.text": "ここでは HeadStart のタスクトレイアイコンを表示できないため、最小化されています。ヘッドトラッキングは動き続けます。閉じるボタンで終了するには、設定で「{setting}」をオフにしてください。",
   "notice.tray.text": "タスクトレイにある間も、ヘッドトラッキングは動き続けます。終了するには、タスクトレイのアイコンを右クリックして「{exit}」を選んでください。閉じるボタンで終了するように、設定で変更できます。",
   "notice.tray.title": "HeadStartはまだ動いています",
   "notice.update.text": "HeadStartの設定を開いて「{update}」を選んでください。パスワードの入力が必要です。",

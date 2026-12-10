@@ -435,6 +435,7 @@
     "one": "Head tracking disponível em {count} dos seus jogos",
     "other": "Head tracking disponível em {count} dos seus jogos"
   },
+  "notice.minimized.text": "O HeadStart não consegue mostrar um ícone na bandeja aqui, então foi minimizado e o head tracking continua funcionando. Para o botão de fechar sair do HeadStart, desative “{setting}” em Configurações.",
   "notice.tray.text": "O head tracking continua funcionando com o HeadStart na bandeja do sistema. Para sair, clique com o botão direito no ícone e escolha {exit}. Em Configurações, dá para fazer o botão de fechar encerrar o programa.",
   "notice.tray.title": "O HeadStart continua aberto",
   "notice.update.text": "Abra as Configurações do HeadStart e escolha {update}. Ele vai pedir sua senha.",

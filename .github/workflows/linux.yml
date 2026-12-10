@@ -1,6 +1,6 @@
 # The Linux build, called by build.yml on a push and release.yml on a tag: the same
-# `pixi run package` a developer runs, which runs the tests and then makes the .deb
-# and the .tar.gz.
+# `pixi run package` a developer runs, which runs the tests and then makes the .deb,
+# the .rpm and the .tar.gz.
 
 name: Linux
 
@@ -75,12 +75,12 @@ jobs:
           key: ccache-linux-${{ github.sha }}
 
       - name: Verify the packages were produced
-        run: ls -l target/release/bundle/deb/*.deb target/release/bundle/tar/*.tar.gz
+        run: ls -l target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm target/release/bundle/tar/*.tar.gz
 
-      # In one folder, so the two arrive side by side.
+      # In one folder, so the three arrive side by side.
       - name: Gather the packages
         if: ${{ inputs.release }}
-        run: mkdir "$RUNNER_TEMP/packages" && cp target/release/bundle/deb/*.deb target/release/bundle/tar/*.tar.gz "$RUNNER_TEMP/packages"
+        run: mkdir "$RUNNER_TEMP/packages" && cp target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm target/release/bundle/tar/*.tar.gz "$RUNNER_TEMP/packages"
 
       - name: Keep the packages for the release
         if: ${{ inputs.release }}

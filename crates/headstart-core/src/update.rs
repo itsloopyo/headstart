@@ -5,7 +5,7 @@
 //! release; a newer one's installer is downloaded into the update folder, held to the hash the
 //! catalog gives for it, and run by the app.
 //!
-//! On Linux the installer is a package: the .deb, or the .tar.gz a copy is unpacked from.
+//! On Linux the installer is a package: the .deb, the .rpm, or the .tar.gz a copy is unpacked from.
 //!
 //! The update folder holds at most one installer, `Headstart-<version>-setup.exe` (`-package` on
 //! Linux), and `failed`,

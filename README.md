@@ -211,11 +211,27 @@ with your head.
 
 ## Linux
 
-Download the `.tar.gz`, unpack it somewhere in your home folder and run `Headstart/bin/headstart`. It
-needs WebKitGTK 4.1, GTK 3, libayatana-appindicator, zenity and `notify-send`.
+Pick the download for your distribution:
 
-There's also a `.deb` for Ubuntu 24.04, Mint 22 and later, which installs those for you. Both update
-themselves, but the `.deb` asks for your password each time.
+- **Ubuntu 24.04, Mint 22, Pop!_OS and later:** the `.deb`.
+- **Fedora 40 and later, and Nobara:** the `.x86_64.rpm`. On Bazzite, Silverblue and other
+  image-based Fedoras, install it with `rpm-ostree install`. It doesn't update itself there:
+  install each new version the same way.
+- **Anything else:** the `.tar.gz`. Unpack it somewhere in your home folder and run
+  `Headstart/bin/headstart`. It needs WebKitGTK 4.1, GTK 3, libayatana-appindicator, zenity, `gdbus` and
+  `notify-send`, which you install yourself:
+
+  ```sh
+  sudo dnf install webkit2gtk4.1 libayatana-appindicator-gtk3 zenity libnotify            # Fedora
+  sudo pacman -S webkit2gtk-4.1 libayatana-appindicator zenity libnotify                 # Arch
+  sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1 zenity libnotify-bin libglib2.0-bin   # Debian
+  ```
+
+The `.deb` and the `.rpm` install those for you. All three update themselves, but the `.deb` and the
+`.rpm` ask for your password each time.
+
+If HeadStart doesn't open, run `Headstart/bin/headstart` (or `headstart`, for the `.deb` and `.rpm`) in
+a terminal, and paste what it says into [Discord](https://discord.gg/8H97rteh3b).
 
 If a game has its own Linux version, pick a Proton version for it in Steam, under Properties >
 Compatibility. Project Zomboid is the exception: it works as it is.

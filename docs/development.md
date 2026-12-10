@@ -95,7 +95,7 @@ pixi run fetch-xwin      # into ~/.local/share/xwin, or where XWIN says
 rustup target add x86_64-pc-windows-msvc
 pixi run dev             # the backends, both headstart-clis, then the window
 pixi run dev release     # the same with the release build
-pixi run package         # the tests, then target/release/bundle/deb and tar
+pixi run package         # the tests, then target/release/bundle/deb, rpm and tar
 ```
 
 The tasks have the same names as on Windows. The Linux versions are under `[target.linux-64.tasks]` in
@@ -125,9 +125,14 @@ How it works there:
   autostart entry.
 - **Webcam.** headshot-runtime opens it and reads the frames (its `headshot-v4l2` crate). `camera_linux.rs`
   sets the exposure and focus, and puts them back afterwards. The rest of the tracker is the same as on Windows.
-- **Packages.** There's a `.deb`, and a `.tar.gz` of the same files that runs from anywhere. Both
-  [update themselves](updates.md#on-linux).
+- **Packages.** There's a `.deb`, an `.rpm` for Fedora with the same files (its dependencies are
+  Fedora's package names, in `tauri.linux.conf.json`), and a `.tar.gz` of the same files that runs
+  from anywhere. All three [update themselves](updates.md#on-linux).
   `scripts/linux-tarball.sh` explains why there's no AppImage.
+- **Tray.** tray-icon panics when it can't load libayatana-appindicator, so `tray.rs` checks for it
+  first. Stock GNOME shows no tray icons at all, so it also asks whether anything will show one: a
+  StatusNotifierWatcher on the session bus, or an X11 system tray (`tray_host.rs`). Without either,
+  the close button minimizes the window and a login start puts it on the taskbar minimized.
 
 Not there yet: centring a game's window, and starting games from stores other than
 Steam.

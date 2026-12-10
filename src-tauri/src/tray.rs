@@ -9,11 +9,18 @@
 //! notification says it is still running and how to quit; with `close_to_tray` off the close
 //! button quits instead.
 //!
+//! On Linux the icon needs libayatana-appindicator, which tray-icon loads when the icon is made and
+//! panics without, and a desktop that shows tray icons, which stock GNOME does not. Without
+//! either, Headstart has no tray to come back from: the close button minimizes the window instead
+//! of hiding it, and a login start puts it on the taskbar minimized. Whether the desktop shows
+//! tray icons is asked off the main thread (`watch_for_tray`), and again at a close while the
+//! answer is no, for a tray that started late.
+//!
 //! Window and tray calls made off the main thread wait on the main thread's event loop, and
 //! the main thread runs the sync commands, which take App's locks. So nothing here is called
 //! while an App lock is held: whether the window is focused is kept in App's flag.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use headstart_core::locale::{self, Language, Msg};
 use headstart_core::msg;
@@ -30,6 +37,128 @@ use crate::tracker::Glance;
 use crate::{language, App};
 
 const ID: &str = "main";
+
+/// Whether there is a tray icon the player can see, to bring the window back from.
+static PRESENT: AtomicBool = AtomicBool::new(false);
+/// Whether the icon was made, which a tray that starts later can still show.
+#[cfg(target_os = "linux")]
+static MADE: AtomicBool = AtomicBool::new(false);
+
+/// Set once the minimized notice has been asked for in this run; notice::SHOWN is the tray's.
+static MINIMIZE_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// The flag that says the notice for `tray` (hidden to it, or minimized) was asked for in this run.
+fn notice_shown(tray: bool) -> &'static AtomicBool {
+    if tray {
+        &notice::SHOWN
+    } else {
+        &MINIMIZE_SHOWN
+    }
+}
+
+/// Whether Headstart has a tray icon the player can see.
+pub fn present() -> bool {
+    PRESENT.load(Ordering::Relaxed)
+}
+
+/// Whether a library tray-icon draws the icon with on Linux can be loaded: the ones
+/// libappindicator-sys tries, in its order.
+#[cfg(target_os = "linux")]
+fn indicator_library() -> bool {
+    ["libayatana-appindicator3.so.1", "libappindicator3.so.1", "libayatana-appindicator3.so", "libappindicator3.so"].iter().any(|name| {
+        let name = std::ffi::CString::new(*name).expect("no NUL in a library name");
+        // SAFETY: a NUL-terminated name. The library stays loaded for tray-icon, which loads it next.
+        !unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_LAZY) }.is_null()
+    })
+}
+
+/// Whether the desktop shows tray icons, asked on its own thread so a bus or X server that never
+/// answers costs no more than `within`. Not found out counts as no tray: a minimized window
+/// always comes back, a window hidden to a tray nobody sees does not.
+#[cfg(target_os = "linux")]
+fn tray_shown_within(within: std::time::Duration) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = std::thread::Builder::new().name("tray-host".into()).spawn(move || {
+        let _ = tx.send(headstart_core::tray_host::shown());
+    });
+    asked.is_ok() && rx.recv_timeout(within) == Ok(Some(true))
+}
+
+/// Asks `tray_shown_within` until one says yes or `deadline` passes.
+#[cfg(target_os = "linux")]
+fn tray_shown_by(deadline: std::time::Instant) -> bool {
+    use std::time::{Duration, Instant};
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if tray_shown_within(left.max(Duration::from_millis(100))) {
+            return true;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        std::thread::sleep(left.min(Duration::from_millis(500)));
+    }
+}
+
+/// Finds out, off the main thread, whether the desktop shows the icon just made. At login the
+/// tray may start after Headstart, so a hidden start gives it five seconds, then puts the window
+/// on the taskbar minimized: hidden, it could not come back.
+#[cfg(target_os = "linux")]
+fn watch_for_tray(app: &AppHandle) {
+    use std::time::{Duration, Instant};
+    let hidden = !crate::startup::shows_window(&std::env::args().collect::<Vec<_>>());
+    let app = app.clone();
+    let watched = std::thread::Builder::new().name("tray-watch".into()).spawn(move || {
+        if tray_shown_by(Instant::now() + Duration::from_secs(if hidden { 5 } else { 1 })) {
+            PRESENT.store(true, Ordering::Relaxed);
+            return;
+        }
+        crate::applog::line("no tray to show the icon in (no StatusNotifierWatcher on the session bus, nor an X11 system tray), so closing the window minimizes it");
+        if hidden {
+            let main = app.clone();
+            if let Err(e) = app.run_on_main_thread(move || show_minimized(&main)) {
+                crate::applog::line(&format!("could not put the window on the taskbar: {e}"));
+            }
+        }
+    });
+    if let Err(e) = watched {
+        // As before this check: the icon was made, so it counts as seen.
+        crate::applog::line(&format!("could not start looking for the tray, so it counts as there: {e}"));
+        PRESENT.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Puts the window, hidden at login, on the taskbar minimized, as it was last placed. Left as it
+/// is when something has shown it since.
+#[cfg(target_os = "linux")]
+fn show_minimized(app: &AppHandle) {
+    let w = app.get_webview_window("main").expect("the main window exists");
+    if w.is_visible().unwrap_or(true) {
+        return;
+    }
+    let shown = (|| {
+        if app.state::<App>().restore_maximized.swap(false, Ordering::Relaxed) {
+            w.restore_state(StateFlags::MAXIMIZED)?;
+        }
+        w.show()?;
+        w.minimize()
+    })();
+    if let Err(e) = shown {
+        crate::applog::line(&format!("could not put the window on the taskbar: {e}"));
+    }
+}
+
+/// Asks again whether there is a tray, when the icon was made but none was seen: a tray that
+/// started late shows it now. Once, briefly: the close button waits on it.
+fn tray_now() -> bool {
+    #[cfg(target_os = "linux")]
+    if !present() && MADE.load(Ordering::Relaxed) && tray_shown_within(std::time::Duration::from_millis(300)) {
+        crate::applog::line("a tray shows the icon now, so closing the window hides it there");
+        PRESENT.store(true, Ordering::Relaxed);
+    }
+    present()
+}
 
 /// The tooltip last set, so the once-a-second refresh only calls into the tray on a change.
 pub struct Tooltip(Mutex<String>);
@@ -168,6 +297,31 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &PredefinedMenuItem::separator(app)?, &attach, &PredefinedMenuItem::separator(app)?, &exit])?;
     let tray_menu = TrayMenu { menu: menu.clone(), status, open, attach: attach.clone(), exit, kept, shown: Mutex::new(starting.clone()) };
     apply(&tray_menu, &starting)?;
+    app.manage(Tooltip(Mutex::new("HeadStart".into())));
+    app.manage(tray_menu);
+    app.manage(AttachMenu { menu: attach, shown: Mutex::new(None) });
+    // Before anything else: a notification can already be on screen, from the update thread.
+    #[cfg(not(windows))]
+    notice::install(app);
+    #[cfg(target_os = "linux")]
+    if !indicator_library() {
+        crate::applog::line("no tray icon: neither libayatana-appindicator3 nor libappindicator3 is installed, so closing the window minimizes it");
+        // Posted from another thread: from the main thread, run_on_main_thread runs it at once,
+        // before setup has placed the window.
+        if !crate::startup::shows_window(&std::env::args().collect::<Vec<_>>()) {
+            let app = app.clone();
+            let posted = std::thread::Builder::new().name("tray-none".into()).spawn(move || {
+                let main = app.clone();
+                if let Err(e) = app.run_on_main_thread(move || show_minimized(&main)) {
+                    crate::applog::line(&format!("could not put the window on the taskbar: {e}"));
+                }
+            });
+            if let Err(e) = posted {
+                crate::applog::line(&format!("could not put the window on the taskbar: {e}"));
+            }
+        }
+        return Ok(());
+    }
     let icon = app.default_window_icon().cloned().expect("the bundle sets a window icon");
     let tray = TrayIconBuilder::with_id(ID)
         .icon(icon)
@@ -181,16 +335,19 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    // The icon is made even where nothing shows it: libayatana-appindicator hands it to a tray
+    // that starts later.
+    #[cfg(target_os = "linux")]
+    {
+        MADE.store(true, Ordering::Relaxed);
+        watch_for_tray(app);
+    }
+    #[cfg(not(target_os = "linux"))]
+    PRESENT.store(true, Ordering::Relaxed);
     #[cfg(windows)]
     notice::install(app, tray.with_inner_tray_icon(|inner| inner.window_handle() as usize)?);
     #[cfg(not(windows))]
-    {
-        let _ = &tray;
-        notice::install(app);
-    }
-    app.manage(Tooltip(Mutex::new("HeadStart".into())));
-    app.manage(tray_menu);
-    app.manage(AttachMenu { menu: attach, shown: Mutex::new(None) });
+    let _ = &tray;
     Ok(())
 }
 
@@ -378,46 +535,64 @@ pub fn show(app: &AppHandle) {
     w.set_focus().expect("focusing the window");
 }
 
-/// Hides the main window to the tray, which also takes it off the taskbar.
-fn hide(window: &tauri::Window) {
-    window.hide().expect("hiding the window");
+/// Hides the main window to the tray, which also takes it off the taskbar. With no tray it is
+/// minimized instead: hidden, it could only come back by starting Headstart again.
+fn put_away(window: &tauri::Window, tray: bool) {
+    if tray {
+        window.hide().expect("hiding the window");
+    } else if let Err(e) = window.minimize() {
+        crate::applog::line(&format!("could not minimize the window: {e}"));
+    }
 }
 
-/// The window's close button. It hides Headstart to the tray, and the first time says so in a
-/// notification, or quits Headstart when the player turned `close_to_tray` off. While the
-/// settings cannot be read it only hides, since nothing could record that the player was told.
+/// The window's close button. It hides Headstart to the tray (or minimizes it, with no tray), and
+/// the first time says so in a notification, or quits Headstart when the player turned
+/// `close_to_tray` off. While the settings cannot be read it only hides, since nothing could
+/// record that the player was told.
 pub fn close(window: &tauri::Window) {
     let app = window.app_handle();
-    match app.state::<App>().settings_with(|f| (f.close_to_tray(), f.told_about_tray())) {
-        Ok((false, _)) => app.exit(0),
-        Ok((true, told)) => {
-            hide(window);
-            // The flag covers a second close before the background write of told_about_tray lands.
-            if !told && !notice::SHOWN.swap(true, Ordering::Relaxed) {
-                tell_still_running(app);
+    if app.state::<App>().settings_with(|f| f.close_to_tray()) == Ok(false) {
+        app.exit(0);
+        return;
+    }
+    let tray = tray_now();
+    // Told apart: a player told about a tray on another desktop has not been told about this.
+    match app.state::<App>().settings_with(|f| if tray { f.told_about_tray() } else { f.told_about_minimize() }) {
+        Ok(told) => {
+            put_away(window, tray);
+            // The flag covers a second close before the background write of the told setting lands.
+            if !told && !notice_shown(tray).swap(true, Ordering::Relaxed) {
+                tell_still_running(app, tray);
             }
         }
-        Err(_) => hide(window),
+        Err(_) => put_away(window, tray),
     }
 }
 
-fn tell_still_running(app: &AppHandle) {
-    if let Err(e) = notice::show(&language::say(&msg!("notice.tray.title")), &language::say(&still_running_text()), false) {
-        crate::applog::line(&format!("could not say that HeadStart is still in the tray: {e}"));
-        notice::SHOWN.store(false, Ordering::Relaxed);
+fn tell_still_running(app: &AppHandle, tray: bool) {
+    let text = if tray { still_running_text() } else { still_minimized_text() };
+    if let Err(e) = notice::show(&language::say(&msg!("notice.tray.title")), &language::say(&text), false) {
+        crate::applog::line(&format!("could not say that HeadStart is still running: {e}"));
+        notice_shown(tray).store(false, Ordering::Relaxed);
         return;
     }
-    crate::applog::line("the window closed to the tray, and a notification said HeadStart is still running");
+    crate::applog::line("the window closed, and a notification said HeadStart is still running");
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(e) = app.state::<App>().change_settings(&Edit::Set { setting: Setting::ToldAboutTray(true) }) {
-            crate::applog::line(&format!("could not record that HeadStart said it is still in the tray, so it says so again next time: {}", e.message));
+        let setting = if tray { Setting::ToldAboutTray(true) } else { Setting::ToldAboutMinimize(true) };
+        if let Err(e) = app.state::<App>().change_settings(&Edit::Set { setting }) {
+            crate::applog::line(&format!("could not record that HeadStart said it is still running, so it says so again next time: {}", e.message));
         }
     });
 }
 
 fn still_running_text() -> Msg {
     msg!("notice.tray.text", exit = msg!("tray.exit"))
+}
+
+/// What the first close says when there is no tray, so the window was minimized.
+fn still_minimized_text() -> Msg {
+    msg!("notice.minimized.text", setting = msg!("settings.tray.label"))
 }
 
 fn update_ready(version: &str) -> (Msg, Msg) {
@@ -765,7 +940,7 @@ mod tests {
             msg!("tracker.state.waiting_tracker"),
         ];
         let counts = [1, 2, 3, 5, 11, 12, 21, 22, 25, 101, 999];
-        let mut notices = vec![(msg!("notice.tray.title"), still_running_text()), update_ready("100.100.100")];
+        let mut notices = vec![(msg!("notice.tray.title"), still_running_text()), (msg!("notice.tray.title"), still_minimized_text()), update_ready("100.100.100")];
         for total in counts {
             notices.extend([0, 1, 2, 5, 21, total - 1, total].into_iter().filter(|n| *n <= total).map(|n| crate::new_games::notice(total, n)));
         }
