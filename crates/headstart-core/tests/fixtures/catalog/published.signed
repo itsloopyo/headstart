@@ -1,6 +1,57 @@
-3044022011b25625f76816f662fa840721b5d0c0daa9066017a6ffb7de1ee02be30af4b30220658053bd4f2b5bc1dc233ddb48b812499ce6261ca31fcf1ac63cb5ad7701fe3e
+3045022066b837db986c0fa92db984a8dec1aa33580ff0c6288d4f3e003be23226ad0f4d022100cc4dddb985c8636622abf615abc0c05ee8231c311708525b4538049721477768
 {
   "schema": 1,
-  "sequence": 1,
-  "packages": []
+  "sequence": 13,
+  "packages": [
+    {
+      "id": "project-zomboid-headtracking",
+      "repo": "itsloopyo/project-zomboid-headtracking",
+      "name": "Project Zomboid Head Tracking",
+      "game": {
+        "name": "Project Zomboid",
+        "exe": "ProjectZomboid64.exe",
+        "steam": 108600
+      },
+      "kind": "java-agent",
+      "channels": {
+        "stable": {
+          "version": "0.6.3",
+          "manifest": {
+            "url": "https://github.com/itsloopyo/project-zomboid-headtracking/releases/download/v0.6.3/cameraunlock-package.toml",
+            "sha256": "632f06aed4bc83ae30b8e3fae5a6d5707d18b385f45d00f411644310f291ff57",
+            "size": 3151
+          }
+        },
+        "dev": {
+          "version": "0.6.2-nightly.20261203.74e767179",
+          "manifest": {
+            "url": "https://github.com/itsloopyo/project-zomboid-headtracking/releases/download/dev/cameraunlock-package.toml",
+            "sha256": "9f40c5c04b348414794bf91360aadadc2bd8ab2152dcc3dcccffa60314a0a7f5",
+            "size": 3148
+          }
+        }
+      }
+    }
+  ],
+  "app": {
+    "version": "0.0.5",
+    "installer": {
+      "url": "https://github.com/itsloopyo/headstart/releases/download/v0.0.5/HeadStart_0.0.5_x64-setup.exe",
+      "sha256": "e6b98d4dcf9a86ba822d3908ba75d6f92d00b5a0af88291c5e2683069b4f23dc",
+      "size": 52986320
+    }
+  },
+  "app_linux": {
+    "version": "0.0.5",
+    "deb": {
+      "url": "https://github.com/itsloopyo/headstart/releases/download/v0.0.5/Headstart_0.0.5_amd64.deb",
+      "sha256": "ed5c0d63fb30cbdbcc96dd8771ec1202889aedd1937a2948860ce14e936fdf81",
+      "size": 95520340
+    },
+    "tar": {
+      "url": "https://github.com/itsloopyo/headstart/releases/download/v0.0.5/Headstart_0.0.5_amd64.tar.gz",
+      "sha256": "1315e2389c44f41ffa47fcb3db6757c848bd4e45a9a72791519b7adaa52a71af",
+      "size": 94094582
+    }
+  }
 }
