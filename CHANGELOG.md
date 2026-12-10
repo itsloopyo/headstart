@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.5] - 2026-12-09
+
+### Added
+
+- let the webcam recenter key work whichever app is in front
+
+### Fixed
+
+- label the Windows installer's and uninstaller's version info English, not Czech
+
 ## [0.0.4] - 2026-12-09
 
 ### Added
