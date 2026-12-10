@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use headstart_core::backend::{self, Status};
@@ -17,7 +18,7 @@ use headstart_core::prefs::game;
 use headstart_core::profiled::Profiled;
 #[cfg(windows)]
 use headstart_core::window_place;
-use headstart_core::{inject, java, msg, process, stores};
+use headstart_core::{java, msg, process, stores};
 use parking_lot::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -26,11 +27,14 @@ use crate::packages::Packages;
 use crate::relays::Relay;
 use crate::{App, PRERELEASE_SHOWN};
 
-/// The backends read from `backend/*/manifest.toml` at startup, or why they could not be.
-pub struct Loaded(pub Result<Backends, String>);
+/// The backends in use, or why they could not be read. A content release replaces them while
+/// Headstart runs (content.rs).
+pub struct Loaded(pub Mutex<Result<Arc<Backends>, String>>);
 
-pub fn backends(app: &AppHandle) -> Result<&Backends, String> {
-    app.state::<Loaded>().inner().0.as_ref().map_err(Clone::clone)
+/// The backends in use now. Work that looks at them twice keeps the one it was given: a DLL or
+/// a profile of one set is in no other.
+pub fn backends(app: &AppHandle) -> Result<Arc<Backends>, String> {
+    app.state::<Loaded>().0.lock().clone()
 }
 
 /// The backend `dll` belongs to, a DLL `Backends::identify` handed back.
@@ -77,6 +81,10 @@ pub struct GameRow {
     package: Option<String>,
     #[serde(skip)]
     dll: Option<PathBuf>,
+    /// The game has anti-cheat and no profile says how it starts without it: one a backend was
+    /// loaded into before its profile was withdrawn, or a game no profile ever named.
+    #[serde(skip)]
+    unjudged: bool,
 }
 
 /// The games list's row for one windowed process. One that cannot be probed or identified
@@ -97,6 +105,7 @@ fn game_row(backends: &Backends, catalog: Option<&Catalog>, steam_ids: &SteamIds
         steam: None,
         package: None,
         dll: None,
+        unjudged: false,
     };
     let probe = match process::probe(p.pid) {
         Ok(probe) => probe,
@@ -132,12 +141,14 @@ fn game_row(backends: &Backends, catalog: Option<&Catalog>, steam_ids: &SteamIds
     }
     let backend_loaded = backends.any_loaded(&probe.module_names);
     let installed_mod = engine::installed_mod(&probe, &|n| backends.is_ours(n));
+    let unjudged = !matches!(id.info.profile, Some(Profiled::Named { .. })) && engine::anticheat_refusal(&probe).is_some();
     // Read only by an untested game's starter profile: any other window's folder is not sent
     // to the window every listing.
     let mut files = if matches!(id.info.profile, Some(Profiled::Untested)) { probe.sibling_names } else { Vec::new() };
     files.sort_by_cached_key(|f| f.to_lowercase());
     GameRow {
         process: p,
+        unjudged,
         engine: Some(id.engine),
         parked: id.info.profile.as_ref().and_then(|profile| headstart_core::profiled::parked(profile, PRERELEASE_SHOWN)),
         info: Some(id.info),
@@ -250,7 +261,7 @@ fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
     let cleared: Vec<u32> = state.launched.lock().iter().filter(|(_, l)| l.stopped.is_none()).map(|(pid, _)| *pid).collect();
     let held = |r: &GameRow| {
         let guarded = matches!(r.info.as_ref().and_then(|i| i.profile.as_ref()), Some(Profiled::Named { starts_without_anticheat: true, .. }));
-        guarded && !cleared.contains(&r.process.pid)
+        (guarded || r.unjudged) && !cleared.contains(&r.process.pid)
     };
     let mut relays = state.relays.lock();
     relays.retain(|pid, _| rows.iter().any(|r| r.process.pid == *pid && r.backend_loaded) || !known.relays.contains(pid));
@@ -264,8 +275,8 @@ fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
         if relays.contains_key(&r.process.pid) || held(r) {
             continue;
         }
-        let (Some(dll), Some(exe)) = (&r.dll, &r.process.exe_path) else { continue };
-        match relay_of(r.process.pid, dll, Path::new(exe)) {
+        let Some(exe) = &r.process.exe_path else { continue };
+        match relay_of(r.process.pid, Path::new(exe)) {
             Ok(Some(relay)) => {
                 relays.insert(r.process.pid, relay);
             }
@@ -278,9 +289,10 @@ fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
     }
 }
 
-/// The relay for a game that has the backend loaded, from the port its options file holds.
-fn relay_of(pid: u32, dll: &Path, exe: &Path) -> Result<Option<Relay>, String> {
-    let dll = inject::loaded_dll(pid, dll).map_err(|e| e.to_string())?;
+/// The relay for a game that has a backend loaded, from the port its options file holds. The
+/// backend is the one in the game, which the backends in use may no longer have.
+fn relay_of(pid: u32, exe: &Path) -> Result<Option<Relay>, String> {
+    let Some(dll) = process::loaded_backend(pid).map_err(|e| e.to_string())? else { return Ok(None) };
     let file = game::path(&dll, exe).map_err(|e| e.to_string())?;
     let port = game::read_udp_port(&file).map_err(|e| e.to_string())?;
     Ok(port.map(|port| Relay { port, file, smoothing: None }))
@@ -296,7 +308,7 @@ pub async fn list_games(app: AppHandle, state: State<'_, App>) -> Result<Vec<Gam
         let processes = process::list_windowed().map_err(|e| e.to_string())?;
         let state = app.state::<App>();
         let now = Instant::now();
-        Ok(processes.into_iter().map(|p| row_for(&state.others, p, now, |p| game_row(backends, catalog.as_deref(), &state.steam_ids, p))).collect())
+        Ok(processes.into_iter().map(|p| row_for(&state.others, p, now, |p| game_row(&backends, catalog.as_deref(), &state.steam_ids, p))).collect())
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -357,17 +369,13 @@ async fn read_status(app: &AppHandle, pid: u32) -> Result<GameStatus, String> {
     let app = app.clone();
     app.state::<App>().ready()?;
     let kept = app.state::<App>().status_tails.lock().remove(&pid);
-    let dll = match &kept {
-        Some(k) => k.dll.clone(),
-        None => backend_dll_for(&app, pid)?,
-    };
     tauri::async_runtime::spawn_blocking(move || -> Result<GameStatus, String> {
-        // One read of the game's modules says both whether the backend is loaded and where from.
-        let found = {
-            let name = dll.file_name().ok_or_else(|| format!("{} names no file", dll.display()))?.to_string_lossy();
-            process::module_path(pid, &name).map_err(|e| e.to_string())?
-        };
-        let Some(found) = found else {
+        // Whichever backend is in the game: the backends in use may no longer have it.
+        let Some(found) = process::loaded_backend(pid).map_err(|e| e.to_string())? else {
+            let dll = match &kept {
+                Some(k) => k.dll.clone(),
+                None => backend_dll_for(&app, pid)?,
+            };
             // A log left by an earlier run of the game says nothing about this one.
             let log = backend::log_path(&dll, &process::exe_path(pid).map_err(|e| e.to_string())?, pid).map_err(|e| e.to_string())?;
             return Ok(GameStatus { loaded: false, status: None, log });
@@ -443,6 +451,7 @@ mod tests {
             steam: None,
             package: None,
             dll: None,
+            unjudged: false,
         }
     }
 

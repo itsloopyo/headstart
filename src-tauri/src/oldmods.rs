@@ -101,7 +101,7 @@ fn profiled_game(app: &AppHandle, pid: u32) -> Result<Option<(String, String)>, 
         return Ok(None);
     }
     let Profiled::Named { game, .. } = profile else { return Ok(None) };
-    let backend = backend_of(backends, &dll);
+    let backend = backend_of(&backends, &dll);
     Ok(Some((format!("{}/{}", backend.name, game), game)))
 }
 
@@ -221,7 +221,7 @@ fn turn_on_restarted(app: &AppHandle, pid: u32, exe: &Path) {
     let decided = backends(app).map_err(Msg::from).and_then(|b| {
         let probe = process::probe(pid)?;
         let catalog = app.state::<Packages>().catalog();
-        Ok(auto::decide(b, catalog.as_deref(), &probe, &process::Live(pid), state.started_without_anticheat(pid), crate::PRERELEASE_SHOWN))
+        Ok(auto::decide(&b, catalog.as_deref(), &probe, &process::Live(pid), state.started_without_anticheat(pid), crate::PRERELEASE_SHOWN))
     });
     let note = match decided {
         Err(e) => Some(not_on_after(e)),

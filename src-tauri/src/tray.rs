@@ -495,7 +495,7 @@ pub fn refresh_attach(app: &AppHandle, lister: &mut attach::Lister) {
     let lang = language::shown();
     let listed = crate::games::backends(app).and_then(|b| {
         app.state::<App>().ready()?;
-        lister.items(b, app.state::<crate::packages::Packages>().catalog().as_deref(), lang)
+        lister.items(&b, app.state::<crate::packages::Packages>().catalog().as_deref(), lang)
     });
     let lines = match listed {
         Ok(items) => Lines::Games(items),

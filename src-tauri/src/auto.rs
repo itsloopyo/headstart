@@ -139,7 +139,7 @@ fn forget_closed_games(app: &AppHandle) {
     let closed: Vec<u32> = pids
         .into_iter()
         .filter(|&pid| {
-            has_closed(process::module_names(pid), backends, || matches!(process::wait_exit(pid, Duration::ZERO), Ok(true)))
+            has_closed(process::module_names(pid), &backends, || matches!(process::wait_exit(pid, Duration::ZERO), Ok(true)))
         })
         .collect();
     if closed.is_empty() {
@@ -195,7 +195,7 @@ pub fn step(app: &AppHandle, own: u32) {
     }
     let started = state.started_without_anticheat(pid);
     let catalog = app.state::<Packages>().catalog();
-    let note = match decide(backends, catalog.as_deref(), &probe, &process::Live(pid), started, PRERELEASE_SHOWN) {
+    let note = match decide(&backends, catalog.as_deref(), &probe, &process::Live(pid), started, PRERELEASE_SHOWN) {
         Decision::Ignore => {
             state.auto_ignored.lock().insert(pid, Instant::now());
             return;
@@ -254,6 +254,16 @@ mod tests {
     use headstart_core::manifest;
     use headstart_core::Error;
     use std::path::Path;
+
+    #[test]
+    fn a_game_goes_on_when_the_backends_in_use_no_longer_have_its_own() {
+        let modules = |names: &[&str]| Ok(names.iter().map(|n| n.to_string()).collect());
+        assert!(!has_closed(modules(&["game.exe", "UniversalHeadTracking.Pulled.dll"]), &backends(), || false));
+        assert!(has_closed(modules(&["game.exe"]), &backends(), || false));
+        let mut p = ue_game();
+        p.module_names.push("UniversalHeadTracking.Pulled.dll".into());
+        assert_eq!(decide(&backends(), &p), Decision::AlreadyLoaded);
+    }
 
     struct NoProcess;
 

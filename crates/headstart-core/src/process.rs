@@ -34,6 +34,20 @@ pub struct WindowedProcess {
     pub exe_path: Option<String>,
 }
 
+/// Whether a module's file name is a Headstart backend's: every one's DLL is named
+/// `UniversalHeadTracking.<engine>.dll`.
+pub fn is_backend(module: &str) -> bool {
+    module.to_ascii_lowercase().starts_with("universalheadtracking.")
+}
+
+/// The path of the Headstart backend loaded in a process, if one is, whichever it is.
+pub fn loaded_backend(pid: u32) -> Result<Option<PathBuf>, Error> {
+    match backend_module(pid)? {
+        Some(name) => module_path(pid, &name),
+        None => Ok(None),
+    }
+}
+
 /// What a running process can say about itself, for profiles that pick their game by it.
 pub struct Live(pub u32);
 

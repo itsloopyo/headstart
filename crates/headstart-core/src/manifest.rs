@@ -386,8 +386,10 @@ impl Backends {
         }
     }
 
+    /// Whether `file_name` is a backend's DLL: one of these, or one by its name, which a game
+    /// may still have loaded from a set of backends this one took the place of.
     pub fn is_ours(&self, file_name: &str) -> bool {
-        self.list
+        crate::process::is_backend(file_name) || self.list
             .iter()
             .flat_map(Backend::dlls)
             .any(|d| d.file_name().expect("a checked DLL path names a file").to_string_lossy().eq_ignore_ascii_case(file_name))
@@ -1089,6 +1091,7 @@ files = ["../Data/*.pak"]
         let set = backends(&[("unreal", UNREAL), ("oneoff", ONE_OFF)]);
         assert!(set.any_loaded(&["kernel32.dll".into(), "universalheadtracking.unreal.dll".into()]));
         assert!(set.is_ours("OneOff.dll"));
+        assert!(set.is_ours("UniversalHeadTracking.Pulled.dll"), "a game can have a backend loaded that a newer set does not have");
         assert!(!set.any_loaded(&["kernel32.dll".into()]));
     }
 

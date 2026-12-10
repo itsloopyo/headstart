@@ -58,7 +58,7 @@ pub struct Watch {
     /// Empty for a game picked by its main class or its folder, which shows it started only
     /// once a backend claims it.
     own_exes: Vec<String>,
-    /// The profile's file, which is what tells this game from any other.
+    /// The profile's file (`profile_key`), which is what tells this game from any other.
     profile: PathBuf,
     /// The player accepted the PunkBuster warning for this start.
     accepted_warning: bool,
@@ -79,6 +79,13 @@ pub struct Watch {
     last_problem: Option<String>,
     /// Tells this watch from a later Play of the same game.
     generation: u64,
+}
+
+/// `<backend>/profiles/<file>`, the end of a profile's path: the same for the same game's profile
+/// in another set of backends, which one may take the place of while the game starts (content.rs).
+fn profile_key(profile: &Path) -> PathBuf {
+    let parts: Vec<_> = profile.components().collect();
+    parts[parts.len().saturating_sub(3)..].iter().collect()
 }
 
 /// The watch for Play's start of `game`. With `attach`, the start turns head tracking on: a
@@ -113,7 +120,7 @@ pub fn watch_for(game: &CatalogGame, attach: bool, (accepted_warning, accepted_o
         attach,
         exes,
         own_exes,
-        profile: game.path.clone(),
+        profile: profile_key(&game.path),
         accepted_warning,
         online: game.online_warning.as_ref().map(|_| attach),
         dev_build: game.dev_build,
@@ -230,7 +237,8 @@ impl Plays {
     /// profile is `profile`, while Play waits for that game or found it in the last `HANDOVER`:
     /// true for Start with head tracking.
     pub fn online_answer(&self, profile: &Path, now: Instant) -> Option<bool> {
-        match self.watches.values().find(|w| w.profile == profile) {
+        let profile = &profile_key(profile);
+        match self.watches.values().find(|w| w.profile == *profile) {
             Some(w) => w.online,
             None => self.found.get(profile).filter(|(at, _)| now.duration_since(*at) < HANDOVER).and_then(|(_, online)| *online),
         }
@@ -239,7 +247,8 @@ impl Plays {
     /// Play started the game whose profile is `profile`: it waits for it, or found it in the last
     /// `HANDOVER`. Auto inject says nothing in front of such a game: the player answered in Headstart.
     pub fn started(&self, profile: &Path, now: Instant) -> bool {
-        self.watches.values().any(|w| w.profile == profile) || self.found.get(profile).is_some_and(|(at, _)| now.duration_since(*at) < HANDOVER)
+        let profile = &profile_key(profile);
+        self.watches.values().any(|w| w.profile == *profile) || self.found.get(profile).is_some_and(|(at, _)| now.duration_since(*at) < HANDOVER)
     }
 
     pub fn waiting(&self) -> bool {
@@ -310,7 +319,7 @@ fn look(world: &dyn World, w: &Watch, windowed: &[(u32, String)], now: Instant) 
             continue;
         }
         match world.claimed(*pid) {
-            Ok(Claimed { profile: Some(p), loaded }) if p == w.profile => return Look::Found { pid: *pid, loaded },
+            Ok(Claimed { profile: Some(p), loaded }) if profile_key(&p) == w.profile => return Look::Found { pid: *pid, loaded },
             Ok(_) => {}
             Err(e) => problem = Some(format!("{name}: {e}")),
         }

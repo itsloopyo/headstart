@@ -692,7 +692,8 @@ fn settings_of(app: &AppHandle, id: &str, dev: bool) -> Result<Option<(Schema, P
     };
     let schema = Schema::parse(&text, &file.display().to_string()).map_err(|e| e.to_string())?;
     let backend = entry.kind.backend();
-    let dll = crate::games::backends(app)?
+    let backends = crate::games::backends(app)?;
+    let dll = backends
         .list
         .iter()
         .find(|b| b.name == backend)

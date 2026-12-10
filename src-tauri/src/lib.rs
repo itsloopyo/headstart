@@ -300,7 +300,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // The Windows headstart-cli.exe that loads a backend into a game under Wine.
     #[cfg(target_os = "linux")]
     headstart_core::inject::set_bundled_helper(app.path().resolve("wine/headstart-cli.exe", tauri::path::BaseDirectory::Resource)?);
-    app.manage(Loaded(Backends::load(&dir).map_err(|e| e.to_string())));
+    app.manage(Loaded(Mutex::new(Backends::load(&dir).map(std::sync::Arc::new).map_err(|e| e.to_string()))));
     app.state::<App>().reconcile();
     // Before anything that looks at the games: what claims a game depends on the catalog.
     packages::start(app.handle())?;

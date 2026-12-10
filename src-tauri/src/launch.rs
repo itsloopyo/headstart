@@ -35,7 +35,7 @@ pub async fn supported_games(app: AppHandle) -> Result<Vec<CatalogBackend>, Stri
 /// page and Play's start from it ever name: a running process is told by `identify_packaged`,
 /// which knows the game and never its dev build.
 pub fn listed(app: &AppHandle) -> Result<Vec<CatalogBackend>, String> {
-    let mut listed = catalog::catalog(backends(app)?);
+    let mut listed = catalog::catalog(&*backends(app)?);
     if let Some(packages) = app.state::<packages::Packages>().catalog() {
         packages::add_games(&packages, &mut listed, PRERELEASE_SHOWN);
     }
@@ -361,7 +361,7 @@ pub fn play_step(app: &AppHandle, own: u32) {
         return;
     }
     let backends = backends(app).expect("Play started a game from a profile, so the backends loaded");
-    for line in play::step(&state.plays, &PlayWorld { app, backends, own }, Instant::now()) {
+    for line in play::step(&state.plays, &PlayWorld { app, backends: &backends, own }, Instant::now()) {
         crate::applog::line(&line);
     }
 }

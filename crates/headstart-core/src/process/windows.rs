@@ -350,13 +350,12 @@ fn path_of_module(pid: u32, module: HMODULE) -> Result<PathBuf, Error> {
     Ok(PathBuf::from(OsString::from_wide(&path[..n as usize])))
 }
 
-/// The file name of the Headstart backend loaded in a process, if one is. Every backend's DLL
-/// is named `UniversalHeadTracking.<engine>.dll`.
+/// The file name of the Headstart backend loaded in a process, if one is.
 pub fn backend_module(pid: u32) -> Result<Option<String>, Error> {
     let mut found = None;
     each_module(pid, &mut |module| {
         let name = from_wide(&module.szModule);
-        if name.to_ascii_lowercase().starts_with("universalheadtracking.") {
+        if super::is_backend(&name) {
             found = Some(name);
         }
         found.is_none()

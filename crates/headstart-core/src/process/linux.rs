@@ -527,10 +527,9 @@ pub fn module_path(pid: u32, name: &str) -> Result<Option<PathBuf>, Error> {
     Ok(mapped_images(pid)?.into_iter().find(|p| windows_file_name(p).eq_ignore_ascii_case(name)).map(|p| host_path(pid, Path::new(&p))))
 }
 
-/// The file name of the Headstart backend loaded in a process, if one is. Every backend's DLL
-/// is named `UniversalHeadTracking.<engine>.dll`.
+/// The file name of the Headstart backend loaded in a process, if one is.
 pub fn backend_module(pid: u32) -> Result<Option<String>, Error> {
-    Ok(module_names(pid)?.into_iter().find(|n| n.to_ascii_lowercase().starts_with("universalheadtracking.")))
+    Ok(module_names(pid)?.into_iter().find(|n| super::is_backend(n)))
 }
 
 #[cfg(test)]

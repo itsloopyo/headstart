@@ -72,7 +72,7 @@ fn game_files(app: &AppHandle, pid: u32) -> Result<GameFiles, String> {
     let catalog = app.state::<crate::packages::Packages>().catalog();
     let (id, package) = backends.identify_packaged(&probe, &process::Live(pid), catalog.as_deref()).map_err(|e| e.to_string())?;
     let dll = id.dll.ok_or_else(|| format!("HeadStart has no backend for {}", id.info.label))?;
-    let backend = backend_of(backends, &dll);
+    let backend = backend_of(&backends, &dll);
     let exe = process::exe_path(pid).map_err(|e| e.to_string())?;
     if let Some(entry) = package {
         let place = game_files::Place::for_dll(&dll, game_files::Known::from_os().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -155,11 +155,11 @@ fn catalog_game_files(app: &AppHandle, key: &str, engine: GameEngine) -> Result<
         .collect()
 }
 
-fn catalog_profile<'a>(app: &'a AppHandle, key: &str) -> Result<(&'a headstart_core::manifest::Backend, &'a catalog::CatalogGame), String> {
+fn catalog_profile(app: &AppHandle, key: &str) -> Result<(headstart_core::manifest::Backend, catalog::CatalogGame), String> {
     backends(app)?
         .list
         .iter()
-        .find_map(|b| b.profiles.iter().find(|g| format!("{}/{}", b.name, g.name) == key).map(|g| (b, g)))
+        .find_map(|b| b.profiles.iter().find(|g| format!("{}/{}", b.name, g.name) == key).map(|g| (b.clone(), g.clone())))
         .ok_or_else(|| format!("No profile is called {key}"))
 }
 
@@ -178,7 +178,7 @@ fn catalog_engine(app: &AppHandle, key: &str) -> Result<Option<GameEngine>, Stri
         return Ok(*engine);
     }
     let (backend, profiled) = catalog_profile(app, key)?;
-    let engine = if backend.name == "unreal" { installed_engine(profiled)? } else { Some(GameEngine::Unknown) };
+    let engine = if backend.name == "unreal" { installed_engine(&profiled)? } else { Some(GameEngine::Unknown) };
     // Not found is asked again, so installing the game while Headstart runs is seen.
     if engine.is_some() {
         known.lock().insert(key.to_string(), engine);
