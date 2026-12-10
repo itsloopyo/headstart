@@ -54,6 +54,23 @@ pub struct Catalog {
     pub app_tar: Option<AppEntry>,
     /// None when `app_linux` has no `rpm`: releases before 0.0.6 have none.
     pub app_rpm: Option<AppEntry>,
+    /// The content release for this system, from the catalog's `content` or `content_linux`, or
+    /// why it cannot be read.
+    pub content: Option<Result<Content, String>>,
+}
+
+/// A content release: the profiles, and the engines they were tested with, of one version of
+/// Headstart (docs/updates.md).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Content {
+    /// The only version of Headstart it is for.
+    pub app: String,
+    /// Rises with every content release for `app`.
+    pub revision: u64,
+    pub profiles: Download,
+    /// None when the engines are the ones `app` was released with.
+    pub engines: Option<Download>,
 }
 
 /// What the catalog says of Headstart's own release.
@@ -95,7 +112,7 @@ pub struct SetAside {
     pub why: String,
 }
 
-/// Keys this Headstart does not know are passed over, and `app` and `app_linux` are read apart from the rest: an
+/// Keys this Headstart does not know are passed over, and `app`, `content` and their `_linux` twins are read apart from the rest: an
 /// installed copy must be able to read the catalog that tells it a newer Headstart is out,
 /// whatever that Headstart's catalog has gained.
 #[derive(Deserialize)]
@@ -107,6 +124,10 @@ struct RawCatalog {
     app: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "present")]
     app_linux: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    content: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    content_linux: Option<serde_json::Value>,
 }
 
 /// A key that is there, whatever it holds: a null `app` is an entry this Headstart cannot read,
@@ -262,7 +283,7 @@ pub fn check_version(version: &str, what: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn check_sha256(sha: &str, what: &str) -> Result<(), Error> {
+pub(crate) fn check_sha256(sha: &str, what: &str) -> Result<(), Error> {
     if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err(invalid(format!("{what} sha256 \"{sha}\" is not 64 lowercase hex digits")));
     }
@@ -270,7 +291,7 @@ fn check_sha256(sha: &str, what: &str) -> Result<(), Error> {
 }
 
 /// Downloads come only from the package's own releases on GitHub.
-fn check_url(url: &str, repo: &str, what: &str) -> Result<(), Error> {
+pub(crate) fn check_url(url: &str, repo: &str, what: &str) -> Result<(), Error> {
     let prefix = format!("https://github.com/{repo}/releases/download/");
     let rest = url.strip_prefix(&prefix).unwrap_or("");
     if rest.is_empty() || rest.contains(['?', '#', '\\', '%']) || rest.chars().any(|c| c.is_whitespace() || c.is_control()) || rest.split('/').any(|p| p.is_empty() || p == "." || p == "..") {
@@ -310,7 +331,9 @@ impl Catalog {
         let app_tar = raw.app_linux.clone().map(|value| AppEntry::from(AppRelease::read_linux(value, ".tar.gz", |l| Ok(Some(l.tar)))));
         // An app_linux with no rpm names no .rpm; one this Headstart cannot read is unreadable for the .rpm too.
         let app_rpm = raw.app_linux.filter(|value| !value.is_object() || value.get("rpm").is_some()).map(|value| AppEntry::from(AppRelease::read_linux(value, ".rpm", |l| l.rpm.map(serde_json::from_value).transpose())));
-        let mut catalog = Catalog { schema: raw.schema, sequence: raw.sequence, packages: Vec::new(), set_aside: Vec::new(), app, app_deb, app_tar, app_rpm };
+        let (key, content) = if cfg!(windows) { ("content", raw.content) } else { ("content_linux", raw.content_linux) };
+        let content = content.map(|value| Content::read(value, &format!("the catalog's {key} entry")).map_err(|e| e.to_string()));
+        let mut catalog = Catalog { schema: raw.schema, sequence: raw.sequence, packages: Vec::new(), set_aside: Vec::new(), app, app_deb, app_tar, app_rpm, content };
         let mut ids = BTreeSet::new();
         let mut exes = BTreeSet::new();
         for (i, value) in raw.packages.into_iter().enumerate() {
@@ -404,6 +427,36 @@ impl AppRelease {
             return Err(invalid(format!("{what} has size 0")));
         }
         Ok(app)
+    }
+}
+
+impl Content {
+    fn read(value: serde_json::Value, what: &str) -> Result<Content, Error> {
+        let content: Content = serde_json::from_value(value).map_err(|e| invalid(format!("{what} does not parse: {e}")))?;
+        if app_version(&content.app).is_none() {
+            return Err(invalid(format!("{what}: app \"{}\" is not X.Y.Z", content.app)));
+        }
+        content.check_pack(&content.profiles, &format!("{what}'s profiles"))?;
+        if let Some(engines) = &content.engines {
+            content.check_pack(engines, &format!("{what}'s engines"))?;
+        }
+        Ok(content)
+    }
+
+    /// Whether `pack` is a file on one of this version's content releases, up to this revision.
+    fn check_pack(&self, pack: &Download, what: &str) -> Result<(), Error> {
+        check_url(&pack.url, APP_REPO, what)?;
+        let under = format!("https://github.com/{APP_REPO}/releases/download/content-{}-r", self.app);
+        let on = pack.url.strip_prefix(&under).and_then(|rest| rest.split_once('/')).filter(|(_, file)| !file.contains('/'));
+        let from = on.and_then(|(r, _)| r.parse::<u64>().ok().filter(|n| n.to_string() == r && (1..=self.revision).contains(n)));
+        if from.is_none() {
+            return Err(invalid(format!("{what} url \"{}\" is not a file on {under}1 to r{}", pack.url, self.revision)));
+        }
+        check_sha256(&pack.sha256, what)?;
+        if pack.size == 0 {
+            return Err(invalid(format!("{what} has size 0")));
+        }
+        Ok(())
     }
 }
 
@@ -671,6 +724,46 @@ jar = "Mod.jar"
                 "url": "https://github.com/itsloopyo/headstart/releases/download/v{version}/Headstart_{version}_x64-setup.exe",
                 "sha256": "{SHA}", "size": 10}}}}"#
         )
+    }
+
+    const CONTENT: &str = if cfg!(windows) { "content" } else { "content_linux" };
+
+    fn with_content(content: &str) -> Option<Result<Content, String>> {
+        let text = catalog_json(1).replacen("\"packages\"", &format!("\"{CONTENT}\": {content}, \"packages\""), 1);
+        let c = Catalog::parse(&text).unwrap();
+        assert_eq!(c.packages.len(), 1, "the rest of the catalog is usable");
+        c.content
+    }
+
+    fn content_json(app: &str, revision: &str, from: &str) -> String {
+        format!(
+            r#"{{"app": "{app}", "revision": {revision}, "profiles": {{
+                "url": "https://github.com/itsloopyo/headstart/releases/download/{from}",
+                "sha256": "{SHA}", "size": 10}}}}"#
+        )
+    }
+
+    #[test]
+    fn reads_the_content_release_the_catalog_names() {
+        assert_eq!(with_content("null").unwrap().unwrap_err().is_empty(), false);
+        assert_eq!(Catalog::parse(&catalog_json(1)).unwrap().content, None);
+        let c = with_content(&content_json("0.0.6", "3", "content-0.0.6-r2/profiles.pack")).unwrap().unwrap();
+        assert_eq!((c.app.as_str(), c.revision, c.engines), ("0.0.6", 3, None));
+        for wrong in [
+            content_json("0.0.6", "3", "content-0.0.6-r4/profiles.pack"),
+            content_json("0.0.6", "3", "content-0.0.6-r0/profiles.pack"),
+            content_json("0.0.6", "3", "content-0.0.6-r03/profiles.pack"),
+            content_json("0.0.6", "3", "content-0.0.6-r+3/profiles.pack"),
+            content_json("0.0.6", "3", "content-0.0.5-r3/profiles.pack"),
+            content_json("0.0.6", "3", "content-0.0.6-r3/x/profiles.pack"),
+            content_json("0.0.6", "3", "v0.0.6/profiles.pack"),
+            content_json("0.6", "3", "content-0.6-r3/profiles.pack"),
+            content_json("0.0.6", "-1", "content-0.0.6-r1/profiles.pack"),
+            content_json("0.0.6", "3", "content-0.0.6-r3/profiles.pack").replace("\"size\": 10", "\"size\": 0"),
+            content_json("0.0.6", "3", "content-0.0.6-r3/profiles.pack").replace("\"revision\"", "\"later\": 1, \"revision\""),
+        ] {
+            assert!(with_content(&wrong).unwrap().is_err(), "{wrong}");
+        }
     }
 
     #[test]
