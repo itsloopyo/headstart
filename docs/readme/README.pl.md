@@ -8,7 +8,7 @@
 
 Śledzenie głowy (head tracking) w grach na PC. Rozglądasz się głową, celujesz myszą lub padem.
 
-Wystarczy kamerka. Wybierz w HeadStarcie jedną ze [122 obsługiwanych gier](../../README.md#supported-games),
+Wystarczy kamerka. Wybierz w HeadStarcie jedną ze [121 obsługiwanych gier](../../README.md#supported-games),
 uruchom ją i rozejrzyj się. HeadStart nie zmienia żadnych plików gier. Masz już tracker? HeadStart
 działa z każdym trackerem zgodnym z [OpenTrack](https://github.com/opentrack/opentrack).
 

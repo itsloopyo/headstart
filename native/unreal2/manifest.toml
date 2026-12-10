@@ -13,4 +13,4 @@ modules = ["Engine.dll"]
 # BioShock's Vengeance engine links Core and Engine into the executable.
 [[game]]
 label = "Unreal Engine 2.5 (Vengeance)"
-exe = ["Bioshock.exe", "BioshockHD.exe", "Bioshock2HD.exe"]
+exe = ["Bioshock.exe", "BioshockHD.exe"]

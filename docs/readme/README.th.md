@@ -8,7 +8,7 @@
 
 Head Tracking สำหรับเกม PC หันหัวเพื่อมองรอบๆ แล้วเล็งด้วยเมาส์หรือจอยเหมือนเดิม
 
-มีแค่เว็บแคมก็พอ เลือกหนึ่งใน [122 เกมที่รองรับ](../../README.md#supported-games) ใน HeadStart
+มีแค่เว็บแคมก็พอ เลือกหนึ่งใน [121 เกมที่รองรับ](../../README.md#supported-games) ใน HeadStart
 เปิดเกม แล้วหันมองได้เลย HeadStart ไม่แก้ไฟล์เกมใดๆ ถ้าคุณมีแทร็กเกอร์อยู่แล้ว HeadStart ใช้ได้กับแทร็กเกอร์ทุกตัวที่รองรับ
 [OpenTrack](https://github.com/opentrack/opentrack)
 

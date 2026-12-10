@@ -8,7 +8,7 @@
 
 PCゲーム用のヘッドトラッキングです。頭で見回し、マウスやコントローラーで狙えます。
 
-必要なのはWebカメラだけ。HeadStartで[対応ゲーム122本](../../README.md#supported-games)から選んで起動し、見回してみてください。ゲームのファイルは一切変更しません。すでにヘッドトラッカーをお持ちなら、[OpenTrack](https://github.com/opentrack/opentrack)対応のトラッカーが使えます。
+必要なのはWebカメラだけ。HeadStartで[対応ゲーム121本](../../README.md#supported-games)から選んで起動し、見回してみてください。ゲームのファイルは一切変更しません。すでにヘッドトラッカーをお持ちなら、[OpenTrack](https://github.com/opentrack/opentrack)対応のトラッカーが使えます。
 
 Windowsで動作します。Protonで遊ぶゲームなら、[Linuxでも](../../README.md#linux)使えます。
 

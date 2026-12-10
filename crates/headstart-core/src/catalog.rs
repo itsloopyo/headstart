@@ -1274,11 +1274,9 @@ evidence = "the launcher stops with Initialization error"
         "unreal/Ride-Win64-Shipping.toml",
         "unreal/Subnautica2-Win64-Shipping.toml",
         "unreal/VotV-Win64-Shipping.toml",
-        // The BioShocks zoom: BioShock Remastered's User.ini binds Z to ZoomCycle (rig
-        // run s10-bs1r), and BioShock 2's PlayerController has ZoomCycle and ZoomLevel (run
-        // s23-bs2c). Whether the zoom raises the gun to a sight, and what reads truthy while
-        // zoomed, is not known, and neither remaster is installed to read it from.
-        "unreal2/bioshock2hd.toml",
+        // BioShock Remastered zooms: its User.ini binds Z to ZoomCycle (rig run s10-bs1r).
+        // Whether the zoom raises the gun to a sight, and what reads truthy while zoomed, is not
+        // known, and the remaster is not installed to read it from.
         "unreal2/BioshockHD.toml",
     ];
 

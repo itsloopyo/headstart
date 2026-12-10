@@ -300,9 +300,6 @@ reason = "paused by script"
     CHECK(Throws([] { Parse("schema = 1\n[[worn]]\nactor = \"pawn.Helmet\"\nbone = \"x\"\n", "t"); }));
 
     const std::wstring dir = L"" UHT_PROFILES_DIR;
-    const Profile bs2 = Load(dir, L"Bioshock2HD.exe");
-    CHECK(bs2.name == "BioShock 2 Remastered" && bs2.reticle && bs2.reticle->flash && bs2.reticle->flash->clip == "_root.centerBox.ReticleHolder" && bs2.worn.size() == 1 && bs2.worn[0].weaponPass &&
-          bs2.reticle->flash->height == 0);
     const Profile bs1 = Load(dir, L"BioshockHD.exe");
     CHECK(bs1.cameraSceneNode && bs1.reticle && bs1.reticle->flash && bs1.reticle->flash->height == 0 && bs1.worn.size() == 1 &&
           bs1.worn[0].weaponPass);

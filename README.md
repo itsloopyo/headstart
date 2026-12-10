@@ -8,7 +8,7 @@
 
 Head tracking for PC games. Look around with your head, aim with your mouse or controller.
 
-All you need is a webcam. Pick one of the [122 supported games](#supported-games) in HeadStart, start
+All you need is a webcam. Pick one of the [121 supported games](#supported-games) in HeadStart, start
 it, and look around. HeadStart doesn't change any game files. If you already have a head tracker,
 HeadStart works with any [OpenTrack](https://github.com/opentrack/opentrack) compatible tracker.
 
@@ -78,14 +78,13 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 [Discord](https://discord.gg/8H97rteh3b).
 
 <details>
-<summary>All 122 games</summary>
+<summary>All 121 games</summary>
 
 - ABZU
 - Alien: Isolation
 - Amnesia: The Dark Descent
 - Assetto Corsa EVO
 - Assetto Corsa Rally
-- BioShock 2 Remastered
 - BioShock Infinite
 - BioShock Remastered
 - Black & White
