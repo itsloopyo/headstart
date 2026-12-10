@@ -1030,6 +1030,8 @@
     "other": "摄像头已经 {count} 秒没有画面了。HeadStart 会继续等待。如果一直没有，请点“停止”，换一个摄像头。"
   },
   "webcam.none": "没有找到摄像头。请插上一个，再点“重新查找”；也可以在下面用手机上的 Headcam 或其他兼容 OpenTrack 的追踪器。",
+  "webcam.pack.downloading": "摄像头追踪仍在下载：{percent}%。",
+  "webcam.pack.failed": "无法下载摄像头追踪。HeadStart 正在重试。",
   "webcam.preview": "摄像头画面（镜像），标出了追踪到的头部",
   "webcam.preview_failed": "无法显示摄像头画面。",
   "webcam.readout.camera": "摄像头",

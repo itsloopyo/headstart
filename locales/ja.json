@@ -1030,6 +1030,8 @@
     "other": "カメラから{count}秒間映像が届いていません。このまま待ち続けます。届かない場合は、「停止」を押して別のカメラを選んでください。"
   },
   "webcam.none": "カメラが見つかりません。接続して「再検索」を押すか、下の項目からスマホのHeadcamやその他のOpenTrack対応トラッカーを使ってください。",
+  "webcam.pack.downloading": "Webカメラのトラッキング機能をまだダウンロード中です：{percent}%。",
+  "webcam.pack.failed": "Webカメラのトラッキング機能をダウンロードできませんでした。HeadStartが再試行しています。",
   "webcam.preview": "Webカメラの映像（左右反転、検出した頭の位置を表示）",
   "webcam.preview_failed": "Webカメラの映像を表示できませんでした。",
   "webcam.readout.camera": "カメラ",

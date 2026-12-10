@@ -1092,6 +1092,8 @@
     "other": "Kamera už {count} sekund neposílá obraz. HeadStart čeká dál. Když nic nepřijde, stiskni Zastavit a vyber jinou."
   },
   "webcam.none": "Nenašla se žádná kamera. Připoj ji a stiskni Hledat znovu, nebo použij Headcam v mobilu či jiný tracker kompatibilní s OpenTrackem, viz část níže.",
+  "webcam.pack.downloading": "Sledování webkamerou se ještě stahuje: {percent} %.",
+  "webcam.pack.failed": "Sledování webkamerou se nepodařilo stáhnout. HeadStart to zkouší znovu.",
   "webcam.preview": "Zrcadlený obraz z webkamery s vyznačenou hlavou",
   "webcam.preview_failed": "HeadStartu se nepodařilo zobrazit obraz z webkamery.",
   "webcam.readout.camera": "Kamera",

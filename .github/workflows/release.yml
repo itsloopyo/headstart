@@ -1,6 +1,8 @@
 # Builds a pushed version tag for Windows and for Linux and publishes both as one
 # GitHub pre-release: the Windows installer, and Linux's .deb, .rpm and .tar.gz. Nothing is
-# published unless both build. `pixi run release` (scripts/release.ps1) pushes the
+# published unless both build. The webcam tracker is not in them: each names a pack of it that
+# HeadStart downloads, on a release of its own (scripts/webcam-pack.mjs) which is published first
+# when what it is made from has changed. `pixi run release` (scripts/release.ps1) pushes the
 # tag. The builds are the same `pixi run package` the push build and a developer run.
 #
 # A pre-release reaches no one by itself: GitHub's latest release, which the catalog pins
@@ -146,14 +148,15 @@ jobs:
           path: ~\AppData\Local\headshot\*\out
           key: onnxruntime-windows-${{ hashFiles('headshot-runtime/tools/build_onnxruntime.py') }}
 
-      - name: Build, test and package
-        shell: pwsh
-        run: |
-          pixi run package
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::pixi run package failed"
-            exit 1
-          }
+      - name: See whether this webcam tracker is released already
+        id: webcam
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pixi run webcam-pack find
+
+      - name: Build the webcam tracker's library
+        if: ${{ steps.webcam.outputs.found != 'true' }}
+        run: pixi run fetch-onnxruntime
 
       - name: Fetch CodeSignTool
         shell: pwsh
@@ -164,9 +167,32 @@ jobs:
             exit 1
           }
 
-      # The only step that holds the signing credentials. `tauri bundle` packs
-      # what the step above built: it runs no install, no web build, no cargo
-      # and no test, so none of those has the credentials in its environment.
+      # This step and the installer's are the only ones that hold the signing credentials.
+      - name: Sign the webcam tracker's library
+        if: ${{ steps.webcam.outputs.found != 'true' }}
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: pixi run sign-onnxruntime
+
+      - name: Pack the webcam tracker
+        if: ${{ steps.webcam.outputs.found != 'true' }}
+        run: pixi run webcam-pack make
+
+      - name: Build, test and package
+        shell: pwsh
+        run: |
+          pixi run package slim
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::pixi run package slim failed"
+            exit 1
+          }
+
+      # `tauri bundle` packs what the step above built: it runs no install, no web
+      # build, no cargo and no test, so none of those has the credentials in its
+      # environment.
       - name: Sign and make the installer
         shell: pwsh
         env:
@@ -175,9 +201,9 @@ jobs:
           ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
           ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
         run: |
-          pixi run bundle-signed
+          pixi run bundle-signed slim
           if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::pixi run bundle-signed failed"
+            Write-Host "::error::pixi run bundle-signed slim failed"
             exit 1
           }
 
@@ -227,6 +253,14 @@ jobs:
         with:
           name: windows
           path: ${{ steps.installer.outputs.path }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the webcam pack for the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webcam-windows
+          path: target/webcam
           if-no-files-found: error
           retention-days: 7
 
@@ -309,6 +343,37 @@ jobs:
           if ($found.Count -ne 4) {
             Write-Host "::error::Expected four files, found $($found.Count)"
             exit 1
+          }
+
+      - name: Fetch the Windows webcam pack
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: webcam-windows
+          path: webcam-packs/windows
+
+      - name: Fetch the Linux webcam pack
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: webcam-linux
+          path: webcam-packs/linux
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.84.2
+
+      # Before the release that names them, so its HeadStart never finds them missing.
+      - name: Publish the webcam packs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          foreach ($system in 'windows', 'linux') {
+            pixi run webcam-pack publish "webcam-packs/$system"
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "::error::the $system webcam pack was not published"
+              exit 1
+            }
           }
 
       - name: Generate release notes

@@ -1092,6 +1092,8 @@
     "many": "Kamera nie wysyła obrazu od {count} sekund. HeadStart czeka dalej. Jeśli nic się nie pojawi, naciśnij Stop i wybierz inną kamerę."
   },
   "webcam.none": "Nie znaleziono kamery. Podłącz ją i naciśnij „Szukaj ponownie” albo użyj aplikacji Headcam na telefonie lub innego trackera zgodnego z OpenTrack w sekcji niżej.",
+  "webcam.pack.downloading": "Śledzenie z kamerki jeszcze się pobiera: {percent}%.",
+  "webcam.pack.failed": "Nie udało się pobrać śledzenia z kamerki. HeadStart próbuje ponownie.",
   "webcam.preview": "Obraz z kamerki, odbicie lustrzane, z zaznaczoną śledzoną głową",
   "webcam.preview_failed": "Nie udało się pokazać obrazu z kamerki.",
   "webcam.readout.camera": "Kamera",

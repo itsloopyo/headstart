@@ -1061,6 +1061,8 @@
     "other": "A câmera está há {count} segundos sem enviar imagem. O HeadStart vai continuar esperando. Se nada chegar, aperte Parar e escolha outra câmera."
   },
   "webcam.none": "Nenhuma câmera encontrada. Conecte uma e aperte Procurar de novo, ou use o Headcam no celular ou outro tracker compatível com OpenTrack na seção abaixo.",
+  "webcam.pack.downloading": "O tracker da webcam ainda está sendo baixado: {percent}%.",
+  "webcam.pack.failed": "Não foi possível baixar o tracker da webcam. O HeadStart está tentando de novo.",
   "webcam.preview": "Imagem da webcam, espelhada, com a cabeça rastreada marcada",
   "webcam.preview_failed": "O HeadStart não conseguiu mostrar a imagem da webcam.",
   "webcam.readout.camera": "Câmera",

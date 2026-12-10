@@ -66,11 +66,22 @@ jobs:
       - name: Fetch the MSVC C runtime and Windows SDK
         run: pixi run fetch-xwin
 
+      - name: See whether this webcam tracker is released already
+        id: webcam
+        if: ${{ inputs.release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pixi run webcam-pack find
+
+      - name: Pack the webcam tracker
+        if: ${{ inputs.release && steps.webcam.outputs.found != 'true' }}
+        run: pixi run fetch-onnxruntime && pixi run webcam-pack make
+
       - name: Build, test and package
         id: package
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: pixi run package
+        run: pixi run package ${{ inputs.release && 'slim' || 'full' }}
 
       # Saved after a failed build too: what compiled before the failure is kept.
       - name: Save native build cache
@@ -94,5 +105,14 @@ jobs:
         with:
           name: linux
           path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the webcam pack for the release
+        if: ${{ inputs.release }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webcam-linux
+          path: target/webcam
           if-no-files-found: error
           retention-days: 7

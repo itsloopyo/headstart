@@ -1030,6 +1030,8 @@
     "other": "카메라에서 {count}초 동안 영상이 들어오지 않았습니다. 계속 기다립니다. 그래도 들어오지 않으면 ‘중지’를 누르고 다른 카메라를 고르세요."
   },
   "webcam.none": "카메라를 찾지 못했습니다. 카메라를 연결하고 ‘다시 찾기’를 누르거나, 휴대폰의 Headcam 또는 아래 항목의 다른 OpenTrack 호환 트래커를 쓰세요.",
+  "webcam.pack.downloading": "웹캠 트래커를 아직 다운로드하고 있습니다: {percent}%.",
+  "webcam.pack.failed": "웹캠 트래커 다운로드에 실패했습니다. HeadStart가 다시 시도하고 있습니다.",
   "webcam.preview": "트래킹 중인 머리를 표시한 웹캠 영상(좌우 반전)",
   "webcam.preview_failed": "웹캠 영상을 표시하지 못했습니다.",
   "webcam.readout.camera": "카메라",

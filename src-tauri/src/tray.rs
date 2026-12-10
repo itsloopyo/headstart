@@ -482,7 +482,7 @@ fn start_webcam(app: &AppHandle) -> Result<Option<TrayTracker>, Msg> {
     let Some(camera) = crate::webcam::auto_camera(Some(saved)).map_err(webcam_not_started)? else {
         return Err(msg!("tray.failed.webcam_missing"));
     };
-    crate::webcam::start_by_hand(app, camera).map_err(webcam_not_started)?;
+    crate::webcam::start_by_hand(app, camera).map_err(|why| why.within(webcam_not_started(""), |why| why))?;
     Ok(None)
 }
 

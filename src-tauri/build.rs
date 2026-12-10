@@ -5,7 +5,25 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     tauri_build::build();
+    check_webcam();
     move_resources_out_of_build_dir();
+}
+
+/// A build either carries the webcam tracker or is told where to download it
+/// (src/webcam_pack.rs), and a release that does neither would have a webcam that never starts.
+fn check_webcam() {
+    const PACK: &str = "HEADSTART_WEBCAM_PACK";
+    println!("cargo:rerun-if-env-changed={PACK}");
+    let carried = resource_tops().iter().any(|top| top == "webcam");
+    match (carried, std::env::var(PACK)) {
+        (true, Err(_)) => {}
+        (false, Ok(pack)) => {
+            let pack: serde_json::Value = serde_json::from_str(&pack).unwrap_or_else(|e| panic!("{PACK}: {e}"));
+            assert!(pack["url"].is_string() && pack["sha256"].is_string() && pack["size"].is_u64(), "{PACK} must have url, sha256 and size: {pack}");
+        }
+        (true, Ok(_)) => panic!("{PACK} is set in a build that carries the webcam tracker"),
+        (false, Err(_)) => panic!("this build does not carry the webcam tracker, and {PACK} does not say where to download it"),
+    }
 }
 
 /// tauri-build copies the bundle's resources into the folder three above OUT_DIR, which was

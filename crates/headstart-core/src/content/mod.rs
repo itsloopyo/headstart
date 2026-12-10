@@ -313,6 +313,32 @@ fn remove_whole(root: &Path, dir: &Path, name: &str) -> Result<(), Error> {
 
 const WEBCAM: &str = "webcam-";
 
+/// Where the webcam tracker of `pack` is kept, there only once it is complete.
+pub fn webcam_dir(root: &Path, pack: &Download) -> PathBuf {
+    root.join(format!("{WEBCAM}{}", pack.sha256))
+}
+
+/// Downloads the webcam tracker of `pack` into its folder in `root`. `progress` is told the
+/// length of each piece as it comes.
+pub fn install_webcam(source: &dyn Source, root: &Path, pack: &Download, progress: &mut dyn FnMut(u64)) -> Result<(), Error> {
+    let dir = webcam_dir(root, pack);
+    let part = dir.with_extension("part");
+    remove_if_there(&part)?;
+    std::fs::create_dir_all(&part).map_err(io(format!("making {}", part.display())))?;
+    let file = part.join("webcam.pack");
+    fetch_checked(source, &pack.url, &part.join("webcam.pack.part"), &file, &pack.sha256, pack.size, progress)?;
+    unpack(&file, &part.join("files"), Holds::Webcam)?;
+    remove_if_there(&dir)?;
+    std::fs::rename(part.join("files"), &dir).map_err(io(format!("renaming {} to {}", part.display(), dir.display())))?;
+    remove_if_there(&part)
+}
+
+/// Deletes every webcam tracker in `root` but the one of `pack`.
+pub fn tidy_webcams(root: &Path, pack: &Download) -> Result<(), Error> {
+    let keep = webcam_dir(root, pack);
+    tidy_but(root, &|dir, name| dir == keep || !name.trim_start_matches(".old-").starts_with(WEBCAM))
+}
+
 fn tidy_but(root: &Path, kept: &dyn Fn(&Path, &str) -> bool) -> Result<(), Error> {
     let read = match std::fs::read_dir(root) {
         Ok(read) => read,
@@ -501,6 +527,31 @@ mod tests {
         // The same folder, spelt another way.
         let spelt = copy.installed.join("..").join("backend");
         assert!(active(&copy.root, "0.0.6", &spelt).unwrap().is_some());
+    }
+
+    #[test]
+    fn the_webcam_tracker_is_there_only_whole_and_an_older_one_is_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("content");
+        let mut served = Served::default();
+        let bytes = pack::tests::pack_of(&[("onnxruntime.dll", b"library"), ("models/headshot/a.onnx", b"model")]);
+        let pack = served.add("webcam", bytes);
+        let cut = Download { sha256: "c".repeat(64), ..pack.clone() };
+        assert!(install_webcam(&served, &root, &cut, &mut |_| {}).is_err());
+        assert!(!webcam_dir(&root, &cut).exists());
+        let mut got = 0;
+        install_webcam(&served, &root, &pack, &mut |n| got += n).unwrap();
+        assert_eq!(got, pack.size);
+        std::fs::remove_file(webcam_dir(&root, &pack).join("onnxruntime.dll")).unwrap();
+        install_webcam(&served, &root, &pack, &mut |_| {}).unwrap();
+        assert_eq!(read(webcam_dir(&root, &pack).join("onnxruntime.dll")), "library");
+        assert_eq!(read(webcam_dir(&root, &pack).join("models/headshot/a.onnx")), "model");
+        std::fs::create_dir_all(root.join("webcam-old/models")).unwrap();
+        std::fs::create_dir_all(root.join("0.0.6-r1")).unwrap();
+        tidy_webcams(&root, &pack).unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["0.0.6-r1".to_string(), format!("webcam-{}", pack.sha256)]);
     }
 
     #[test]

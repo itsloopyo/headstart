@@ -30,7 +30,9 @@ build = { args = [{ arg = "mode", default = "release" }], depends-on = ["headsho
 # The same build with the headshot-runtime submodule left as it is, for release.ps1, which has
 # checked it already.
 app-build = { args = [{ arg = "mode", default = "release" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:build --debug --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:build{% else %}echo 'build: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
-package = { cmd = "pnpm tauri:build", depends-on = ["deps", "test"] }
+# `pixi run package slim` is a release's build, which leaves out the webcam tracker and downloads it
+# instead (scripts/slim-build.mjs). Every other build carries it.
+package = { args = [{ arg = "mode", default = "full" }], cmd = "{% if mode == 'slim' %}node scripts/slim-build.mjs{% elif mode == 'full' %}pnpm tauri:build{% else %}echo 'package: the mode is full or slim, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "test"] }
 build-web = { cmd = "pnpm build", depends-on = ["deps"] }
 test-web = { cmd = "pnpm test", depends-on = ["deps"] }
 
@@ -92,6 +94,9 @@ promote = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/promote.p
 # .github/workflows/content.yml builds (docs/updates.md). `pixi run promote content-X.Y.Z-rN` then
 # sends it out.
 release-content = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-content.ps1"
+# The webcam tracker's pack that a release downloads (scripts/webcam-pack.mjs).
+webcam-pack = "node scripts/webcam-pack.mjs"
+sign-onnxruntime = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sign-windows.ps1 vendor/onnxruntime/win32-x64/onnxruntime.dll", depends-on = ["fetch-codesigntool"] }
 # The steps of that workflow (scripts/content-release.mjs), and the engines it packs, tested.
 content-release = "node scripts/content-release.mjs"
 content-engines = { depends-on = ["native-test", "native-x86-test", "unity-test"] }
@@ -105,7 +110,8 @@ fetch-codesigntool = "node scripts/fetch-codesigntool.mjs"
 # the environment. `tauri bundle` runs neither the web build nor cargo, so the release
 # workflow holds the credentials for this task alone, after the tests and the build ran
 # without them.
-bundle-signed = { cmd = "pnpm tauri bundle --config src-tauri/tauri.windows-signing.conf.json", depends-on = ["fetch-codesigntool"] }
+# `pixi run bundle-signed slim` is for what `pixi run package slim` built.
+bundle-signed = { args = [{ arg = "mode", default = "full" }], cmd = "pnpm tauri bundle --config src-tauri/tauri.windows-signing.conf.json{% if mode == 'slim' %} --config src-tauri/tauri.slim.conf.json{% endif %}", depends-on = ["fetch-codesigntool"] }
 
 # Every native backend, in one CMake tree per architecture (native/CMakeLists.txt), so
 # cameraunlock-core and native/common compile once. MSVC and CMake come from the host, Ninja,
@@ -272,4 +278,4 @@ content-engines = { depends-on = ["native-test", "native-x86-test"] }
 # The tests, then the .deb, the .rpm and the .tar.gz, under target/release/bundle. Tauri leaves
 # the last version's packages there, so they go first.
 # umask 022: the .rpm keeps the modes of the files it packs (scripts/bundle-modes.mjs).
-package = { cmd = "bash -c 'umask 022 && rm -rf target/release/bundle/deb target/release/bundle/rpm && pnpm tauri:build && bash scripts/linux-tarball.sh'", depends-on = ["deps", "test"] }
+package = { args = [{ arg = "mode", default = "full" }], cmd = "bash -c 'umask 022 && rm -rf target/release/bundle/deb target/release/bundle/rpm && {% if mode == 'slim' %}node scripts/slim-build.mjs{% elif mode == 'full' %}pnpm tauri:build{% else %}exit 2{% endif %} && bash scripts/linux-tarball.sh'", depends-on = ["deps", "test"] }

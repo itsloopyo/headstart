@@ -27,6 +27,8 @@ $install = Start-Process -FilePath $Installer -ArgumentList "/S /NS /D=$Into" -W
 if ($install.ExitCode -ne 0) { throw "The silent install of $Installer exited $($install.ExitCode)" }
 if (-not (Test-Path -LiteralPath (Join-Path $Into 'uninstall.exe'))) { throw "The install put no uninstall.exe in $Into" }
 
+if (Test-Path -LiteralPath (Join-Path $Into 'webcam')) { throw "$Installer carries the webcam tracker, which a release downloads: it was not made by 'pixi run bundle-signed slim'" }
+
 $files = @(Get-ChildItem -LiteralPath $Into -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' })
 $bad = [Collections.Generic.List[string]]::new()
 foreach ($file in $files) {

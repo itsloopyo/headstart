@@ -23,7 +23,7 @@ use tauri::{AppHandle, Manager, State};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, PROCESS_CREATION_FLAGS};
 
 use crate::settings::{self, WebcamValues};
-use crate::App;
+use crate::{webcam_pack, App};
 
 pub struct Running {
     session: Session,
@@ -390,7 +390,10 @@ pub fn auto_step(app: &AppHandle) {
                 }
                 Err(e) => {
                     state.webcam_auto.lock().hold(now);
-                    crate::applog::line_when_changed("auto webcam", &format!("auto webcam could not start the webcam: {e}"));
+                    // What webcam_pack logs says it once; its percentage would be a line each time.
+                    if webcam_pack::dir().is_ok() {
+                        crate::applog::line_when_changed("auto webcam", &format!("auto webcam could not start the webcam: {e}"));
+                    }
                 }
             },
             Ok(None) => state.webcam_auto.lock().hold(now),
@@ -517,9 +520,14 @@ pub fn retune(state: &App, file: &settings::File) {
     }
 }
 
-fn files(app: &AppHandle) -> Result<Files, String> {
-    let dir = app.path().resolve("webcam", tauri::path::BaseDirectory::Resource).map_err(|e| e.to_string())?;
-    Ok(Files { onnxruntime: dir.join(if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.so" }), models: dir.join("models") })
+pub const LIBRARY: &str = if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.so" };
+
+fn files(app: &AppHandle) -> Result<Files, Msg> {
+    let dir = match webcam_pack::dir()? {
+        Some(dir) => dir,
+        None => app.path().resolve("webcam", tauri::path::BaseDirectory::Resource).map_err(|e| e.to_string())?,
+    };
+    Ok(Files { onnxruntime: dir.join(LIBRARY), models: dir.join("models") })
 }
 
 fn target(port: u16) -> SocketAddr {
@@ -531,7 +539,7 @@ fn target(port: u16) -> SocketAddr {
 static STARTING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// Starts a session on `camera`, ending the one before it. The caller holds STARTING.
-fn start_held(app: &AppHandle, camera: String) -> Result<(), String> {
+fn start_held(app: &AppHandle, camera: String) -> Result<(), Msg> {
     let state = app.state::<App>();
     let files = files(app)?;
     let (port, send_port, tuning) = state.settings_with(|f| (f.tracker_port(), f.webcam().send_port, tuning(&f.webcam_on(Some(&camera)))))?;
@@ -564,7 +572,7 @@ fn start_held(app: &AppHandle, camera: String) -> Result<(), String> {
 
 /// Points a running session at a new tracker port or port to send to. The sender's address
 /// is fixed for its life, so the session starts again on the same camera.
-pub fn retarget(app: &AppHandle) -> Result<(), String> {
+pub fn retarget(app: &AppHandle) -> Result<(), Msg> {
     // Held from the look at the session to its restart, so a stop in between is not undone.
     let _one = STARTING.lock();
     let camera = match app.state::<App>().webcam.lock().as_ref() {
@@ -596,19 +604,20 @@ pub fn webcam_state(state: State<'_, App>) -> Result<WebcamView, String> {
 /// the webcam's poses arrive through one of Headstart's ports, not another app's. The page stores the camera as a setting
 /// first, so a refusal for a hand-edited settings.toml reaches it as one.
 #[tauri::command]
-pub async fn start_webcam(app: AppHandle, camera: String) -> Result<WebcamView, String> {
+pub async fn start_webcam(app: AppHandle, camera: String) -> Result<WebcamView, Msg> {
     tauri::async_runtime::spawn_blocking(move || {
         start_by_hand(&app, camera)?;
-        view(&app.state::<App>())
+        Ok(view(&app.state::<App>())?)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 /// Starts the webcam by hand, with Auto webcam leaving it to the user.
-pub fn start_by_hand(app: &AppHandle, camera: String) -> Result<(), String> {
+pub fn start_by_hand(app: &AppHandle, camera: String) -> Result<(), Msg> {
     let state = app.state::<App>();
     state.ready()?;
+    webcam_pack::try_again();
     {
         let _one = STARTING.lock();
         start_held(app, camera.clone())?;
@@ -621,10 +630,10 @@ pub fn start_by_hand(app: &AppHandle, camera: String) -> Result<(), String> {
 
 /// Moves a running webcam session to `camera`. The page stores the camera as a setting first.
 #[tauri::command]
-pub async fn move_webcam(app: AppHandle, camera: String) -> Result<WebcamView, String> {
+pub async fn move_webcam(app: AppHandle, camera: String) -> Result<WebcamView, Msg> {
     tauri::async_runtime::spawn_blocking(move || {
         move_to(&app, camera)?;
-        view(&app.state::<App>())
+        Ok(view(&app.state::<App>())?)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -633,7 +642,7 @@ pub async fn move_webcam(app: AppHandle, camera: String) -> Result<WebcamView, S
 /// Moves a running session to another camera and leaves the rest as it was: Auto webcam keeps
 /// its hold on a session it started, and a tracker port the user stopped stays stopped. Does
 /// nothing while no session runs, so a stop that came first is not undone.
-pub fn move_to(app: &AppHandle, camera: String) -> Result<(), String> {
+pub fn move_to(app: &AppHandle, camera: String) -> Result<(), Msg> {
     let state = app.state::<App>();
     state.ready()?;
     let from = {

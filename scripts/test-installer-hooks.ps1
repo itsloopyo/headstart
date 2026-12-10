@@ -161,7 +161,11 @@ public static class HooksTestDesktop {
     Put "$d\backend\rage\manifest.toml" 'old'
     Put "$d\backend\rage\UniversalHeadTracking.RDR2.ini" 'settings'
     Put "$d\headstart.exe" 'app'
+    Put "$d\webcam\models\headshot\a.onnx" 'old'
+    Put "$d\data\content\webcam-abc\a.onnx" 'downloaded'
     Check ((Install $d) -eq 0) 'exits 0'
+    Check (-not (Test-Path "$d\webcam")) 'the webcam tracker the new build does not carry is gone'
+    Check ((Text "$d\data\content\webcam-abc\a.onnx") -eq 'downloaded') 'what Headstart downloaded is left alone'
     Check (-not (Test-Path "$d\backend\unreal\profiles\Bodycam.toml")) 'a profile the new build dropped is gone'
     Check ((Text "$d\backend\unreal\profiles\Kept.toml") -eq 'new') 'a profile the new build has is the new one'
     Check (-not (Test-Path "$d\backend\rage")) 'a backend the new build dropped is gone'
@@ -188,12 +192,14 @@ public static class HooksTestDesktop {
     $d = Join-Path $work 'game'
     Put "$d\backend\unreal\manifest.toml" 'old'
     Put "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini" 'settings'
+    Put "$d\webcam\a.onnx" 'old'
     Copy-Item $systemDll "$d\backend\unreal\Loaded.dll"
     $game = Start-Game "$d\backend\unreal\Loaded.dll" "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.log"
     try {
         Check ((Install $d) -eq 3) 'a silent install exits 3'
         Check (-not (Test-Path "$d\headstart-was-closed")) 'and stops before Headstart is closed'
         Check ((Text "$d\backend\unreal\manifest.toml") -eq 'old') 'backend is left as it was'
+        Check (Test-Path "$d\webcam\a.onnx") 'and so is the webcam tracker'
         Check (@(Leftovers $d).Count -eq 0) 'no backend.old or backend.remove.<n>'
         Check ((Install $d 'PREUNINSTALL') -ne 0) 'the uninstaller stops before deleting anything'
         Check ((Text "$d\backend\unreal\manifest.toml") -eq 'old') 'backend is still as it was'
@@ -315,7 +321,21 @@ public static class HooksTestDesktop {
     }
     Put "$d\backend.old\unreal\manifest.toml" 'stray'
     Put "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini" 'settings'
+    Put "$d\data\content\0.0.6-r1\content.json" 'downloaded'
+    Check ((Install $d 'POSTUNINSTALL' -update) -eq 0) 'the uninstaller an update runs exits 0'
+    Check (Test-Path "$d\data\content\0.0.6-r1\content.json") 'and leaves what Headstart downloaded'
+    Put "$d\data\content\open.txt" 'open'
+    $held = [IO.File]::Open("$d\data\content\open.txt", 'Open', 'Read', 'Read')
+    try {
+        Check ((Install $d 'POSTUNINSTALL') -eq 0) 'the uninstaller exits 0 while something holds what Headstart downloaded'
+        Check (Test-Path "$d\data\content\0.0.6-r1\content.json") 'and leaves it whole'
+    } finally {
+        $held.Dispose()
+    }
+    Put "$d\backend.old\unreal\manifest.toml" 'stray'
+    Put "$d\data\content.remove\a.onnx" 'stray'
     Check ((Install $d 'POSTUNINSTALL') -eq 0) 'the uninstaller exits 0'
+    Check (@(Get-ChildItem "$d\data").Count -eq 0) 'the uninstaller deletes what Headstart downloaded'
     Check (@(Leftovers $d).Count -eq 0) 'the uninstaller deletes backend.old and backend.remove.<n>'
     Check ((Text "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini") -eq 'settings') 'the uninstaller leaves the settings files'
 } finally {

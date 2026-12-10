@@ -1061,6 +1061,8 @@
     "other": "Kameradan {count} saniyedir görüntü gelmiyor. HeadStart beklemeye devam edecek. Bir şey gelmezse “Durdur”a basıp başka bir kamera seç."
   },
   "webcam.none": "Kamera bulunamadı. Bir tane takıp “Yeniden ara”ya bas ya da telefonunda Headcam'i veya aşağıdaki bölümden OpenTrack uyumlu başka bir tracker kullan.",
+  "webcam.pack.downloading": "Webcam tracker'ı hâlâ indiriliyor: %{percent}.",
+  "webcam.pack.failed": "Webcam tracker'ı indirilemedi. HeadStart yeniden deniyor.",
   "webcam.preview": "Webcam görüntüsü, aynalanmış, takip edilen kafa işaretli",
   "webcam.preview_failed": "HeadStart webcam görüntüsünü gösteremedi.",
   "webcam.readout.camera": "Kamera",

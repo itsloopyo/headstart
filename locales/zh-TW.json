@@ -1030,6 +1030,8 @@
     "other": "鏡頭已經 {count} 秒沒有傳來畫面，HeadStart 會繼續等。如果一直沒有，請按「停止」再選別的鏡頭。"
   },
   "webcam.none": "找不到鏡頭。請接上鏡頭再按「重新尋找」，或在下方區塊使用手機上的 Headcam 或其他相容 OpenTrack 的追蹤器。",
+  "webcam.pack.downloading": "視訊鏡頭追蹤仍在下載：{percent}%。",
+  "webcam.pack.failed": "無法下載視訊鏡頭追蹤。HeadStart 正在重試。",
   "webcam.preview": "視訊鏡頭畫面（左右相反），標示追蹤到的頭部",
   "webcam.preview_failed": "HeadStart 無法顯示視訊鏡頭的畫面。",
   "webcam.readout.camera": "鏡頭",

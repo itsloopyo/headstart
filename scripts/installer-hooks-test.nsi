@@ -35,6 +35,7 @@ Var PassiveMode
   FileClose $R9
 !macroend
 
+!define HEADSTART_CONTENT "$INSTDIR\data\content"
 !include "${HOOKS}"
 
 Section Install

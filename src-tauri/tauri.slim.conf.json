@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "../vendor/onnxruntime/win32-x64/onnxruntime.dll": null,
+      "../vendor/onnxruntime/win32-x64/onnxruntime.LICENSE": null,
+      "../vendor/onnxruntime/win32-x64/onnxruntime.ThirdPartyNotices.txt": null,
+      "../headshot-runtime/models/headshot/head-localizer.onnx": null,
+      "../headshot-runtime/models/headshot/head-landmarks.onnx": null,
+      "../headshot-runtime/models/headshot/pose-c5-int8conv.onnx": null,
+      "../headshot-runtime/models/headshot/LICENSE": null,
+      "../headshot-runtime/models/geocalib/geocalib-pinhole-int8w.onnx": null,
+      "../headshot-runtime/models/geocalib/LICENSE": null,
+      "../vendor/onnxruntime/linux-x64/libonnxruntime.so": null,
+      "../vendor/onnxruntime/linux-x64/onnxruntime.LICENSE": null,
+      "../vendor/onnxruntime/linux-x64/onnxruntime.ThirdPartyNotices.txt": null
+    }
+  }
+}

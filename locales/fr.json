@@ -1061,6 +1061,8 @@
     "other": "La caméra n'a pas envoyé d'image depuis {count} secondes. HeadStart continue d'attendre. Si rien ne vient, cliquez sur Arrêter et choisissez une autre caméra."
   },
   "webcam.none": "Aucune caméra trouvée. Branchez-en une et cliquez sur Chercher à nouveau, ou utilisez Headcam sur votre téléphone ou un autre tracker compatible OpenTrack dans la section ci-dessous.",
+  "webcam.pack.downloading": "Le tracker webcam est encore en cours de téléchargement : {percent} %.",
+  "webcam.pack.failed": "Le tracker webcam n'a pas pu être téléchargé. HeadStart réessaie.",
   "webcam.preview": "Image de la webcam, en miroir, avec la tête suivie encadrée",
   "webcam.preview_failed": "HeadStart n'a pas pu afficher l'image de la webcam.",
   "webcam.readout.camera": "Caméra",

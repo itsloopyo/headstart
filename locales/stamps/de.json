@@ -969,6 +969,8 @@
   "webcam.no_picture.camera": "91ccb90cd4",
   "webcam.no_picture.unnamed": "9187513d3b",
   "webcam.none": "46dac6b1e0",
+  "webcam.pack.downloading": "d44cd148c0",
+  "webcam.pack.failed": "de57185384",
   "webcam.preview": "320210761e",
   "webcam.preview_failed": "024ea37a60",
   "webcam.readout.camera": "03494b0d1f",

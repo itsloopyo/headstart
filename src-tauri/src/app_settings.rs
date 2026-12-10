@@ -114,7 +114,7 @@ pub async fn change_settings(app: AppHandle, edit: Edit) -> Result<settings::Vie
         let auto = matches!(edit, Edit::Set { setting: Setting::AutoMode(_) });
         follow_settings(&app, edit.touches_tracker_port(), auto, edit.touches_webcam_tuning())?;
         if edit.touches_webcam_send_port() {
-            webcam::retarget(&app)?;
+            webcam::retarget(&app).map_err(String::from)?;
             webcam::open_port_for_webcam(&state);
         }
         if edit.touches_tracker_smoothing() {

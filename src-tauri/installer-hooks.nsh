@@ -37,6 +37,14 @@
 ; running game instead of leaving no Headstart behind. The check moves backend\ to
 ; backend.uninstall-check and back; one that could not move it back leaves it there, and the
 ; next install or uninstall moves it back first.
+;
+; A release does not carry the webcam tracker (src-tauri/src/webcam_pack.rs), so an install deletes
+; the webcam\ an earlier one left. What Headstart downloaded for itself is in HEADSTART_CONTENT,
+; which the uninstaller deletes.
+
+!ifndef HEADSTART_CONTENT
+  !define HEADSTART_CONTENT "$LOCALAPPDATA\com.cameraunlock.desktop\content"
+!endif
 
 ; What a player reads here comes from locales/ (node scripts/locales.mjs installer writes it).
 ; $HeadstartWhat and $HeadstartWhere are the file and folder the messages name.
@@ -232,6 +240,7 @@ Var HeadstartClosed
   ${ElseIf} ${FileExists} "$INSTDIR\backend\*.*"
     !insertmacro HEADSTART_MOVE "backend" "backend.old"
   ${EndIf}
+  RMDir /r "$INSTDIR\webcam"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -259,5 +268,12 @@ Var HeadstartClosed
   ${If} $UpdateMode <> 1
     RMDir /r "$INSTDIR\backend.old"
     !insertmacro HEADSTART_DELETE_DISCARDED
+    RMDir /r "${HEADSTART_CONTENT}.remove"
+    ; Windows can refuse the move while a game has a file from there open, and then it all stays.
+    ClearErrors
+    Rename "${HEADSTART_CONTENT}" "${HEADSTART_CONTENT}.remove"
+    ${IfNot} ${Errors}
+      RMDir /r "${HEADSTART_CONTENT}.remove"
+    ${EndIf}
   ${EndIf}
 !macroend
