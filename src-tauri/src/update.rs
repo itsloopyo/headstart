@@ -32,7 +32,8 @@ mod platform;
 #[path = "update/windows.rs"]
 mod platform;
 
-use platform::{game_with_backend, Installed};
+pub use platform::game_with_backend;
+use platform::Installed;
 
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 /// Until there is a catalog to look at, so that what it says is known as Headstart opens.
@@ -68,6 +69,8 @@ pub struct UpdateView {
     /// The version of the Headstart running.
     pub running: String,
     pub phase: Phase,
+    /// Where the profiles and engines Headstart downloads stand.
+    pub content: crate::content::Phase,
     /// Installing an update asks for the player's password.
     pub asks_password: bool,
     /// What went wrong beside the phase: at start, in the last look at the catalog, or writing
@@ -122,6 +125,16 @@ impl Updates {
             named: Mutex::new(None),
             mismatched: Mutex::new(None),
         }
+    }
+
+    /// Whether this copy of Headstart was installed and updates itself.
+    pub fn installed(&self) -> bool {
+        self.copy.is_some()
+    }
+
+    /// Keeps the installer from running until what it gives is dropped.
+    pub fn hold_install(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.working.lock()
     }
 
     fn set(&self, phase: Phase) {
@@ -403,7 +416,7 @@ pub fn update_state(app: AppHandle) -> UpdateView {
         let more: Vec<String> = first.detail.clone().into_iter().chain(problems.map(|p| p.to_string())).collect();
         if more.is_empty() { first } else { first.because(more.join("; ")) }
     });
-    UpdateView { running: running_version(&app), phase, asks_password: updates.copy.as_ref().is_some_and(Installed::asks_password), problem }
+    UpdateView { running: running_version(&app), phase, content: crate::content::phase(&app), asks_password: updates.copy.as_ref().is_some_and(Installed::asks_password), problem }
 }
 
 /// The release the phase names, read again from the catalog in use.

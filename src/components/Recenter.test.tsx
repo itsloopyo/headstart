@@ -92,7 +92,7 @@ beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
   resetTips();
   ipcMock.startWithWindows.mockResolvedValue({ on: false, other: null });
-  ipcMock.updateState.mockResolvedValue({ running: "0.1.0", phase: { state: "not_installed" }, asks_password: false, problem: null });
+  ipcMock.updateState.mockResolvedValue({ running: "0.1.0", phase: { state: "not_installed" }, content: { state: "settled" }, asks_password: false, problem: null });
   ipcMock.packagesSize.mockResolvedValue(0);
   ipcMock.webcamCameras.mockResolvedValue([{ id: "cam1", name: "Cam" }]);
   ipcMock.lanAddress.mockResolvedValue("192.168.1.2");

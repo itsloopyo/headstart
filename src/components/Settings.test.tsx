@@ -49,7 +49,7 @@ beforeEach(() => {
   resetDownloadNow();
   resetSettingsStore();
   ipcMock.startWithWindows.mockResolvedValue({ on: false, other: null });
-  ipcMock.updateState.mockResolvedValue({ running: "0.1.0", phase: { state: "not_installed" }, asks_password: false, problem: null });
+  ipcMock.updateState.mockResolvedValue({ running: "0.1.0", phase: { state: "not_installed" }, content: { state: "settled" }, asks_password: false, problem: null });
   ipcMock.packagesSize.mockResolvedValue(0);
 });
 

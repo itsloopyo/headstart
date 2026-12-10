@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Said, problemOf, t, type Told } from "@/lib/i18n";
-import { ipc, type UpdateView } from "@/lib/ipc";
+import { ipc, type ContentPhase, type UpdateView } from "@/lib/ipc";
 import { changeSetting, useSettings } from "@/lib/settings";
 import { smallButton } from "./buttons";
 import { Failed, type Failure } from "./Failed";
@@ -11,7 +11,7 @@ import { Problem, Switch } from "./OptionControls";
 
 const RELEASES = "github.com/itsloopyo/headstart/releases";
 
-type Action = "download" | "install";
+type Action = "download" | "install" | "content";
 
 /** What the row says of where Headstart's own update stands, why when it went wrong, and the one
  * thing the player can do about it. */
@@ -48,6 +48,20 @@ export function updateWords(view: UpdateView, automatic: boolean): { text: strin
       return { text: t("update.download_failed", { version: p.version }), why: p.why, action: "download", label: t("update.action.retry") };
     case "install_failed":
       return { text: t("update.install_failed", { version: p.version }), why: p.why, action: "download", label: t("update.action.retry") };
+  }
+}
+
+/** What the row says of the profiles and engines Headstart downloads, or null when there is nothing to say. */
+export function contentWords(p: ContentPhase): { text: string; why: Told | null; label: string | null } | null {
+  switch (p.state) {
+    case "settled":
+      return null;
+    case "available":
+      return { text: t("update.content.available"), why: null, label: t("update.action.download") };
+    case "downloading":
+      return { text: t("update.content.downloading", { percent: p.total > 0 ? Math.floor((p.done * 100) / p.total) : 0 }), why: null, label: null };
+    default:
+      return { text: t(`update.content.${p.state}`), why: p.why, label: t("update.action.retry") };
   }
 }
 
@@ -105,14 +119,15 @@ export function UpdateRow() {
     }
   };
   const words = updateWords(view, automatic);
-  const act = async () => {
+  const content = contentWords(view.content);
+  const act = async (action: Action) => {
     setProblem(null);
     setBusy(true);
     try {
-      const v = await (words.action === "install" ? ipc.installUpdate() : ipc.downloadUpdate());
+      const v = await { install: ipc.installUpdate, download: ipc.downloadUpdate, content: ipc.downloadContent }[action]();
       take(++asked.current, v);
     } catch (e) {
-      setProblem({ lead: words.action === "install" ? "update.start_failed.install" : "update.start_failed.download", why: problemOf(e) });
+      setProblem({ lead: action === "install" ? "update.start_failed.install" : "update.start_failed.download", why: problemOf(e) });
     } finally {
       setBusy(false);
     }
@@ -138,13 +153,30 @@ export function UpdateRow() {
         </div>
         <div className="flex flex-none items-center gap-3">
           {words.action && (
-            <button type="button" disabled={busy} onClick={() => void act()} className={smallButton}>
+            <button type="button" disabled={busy} onClick={() => void act(words.action!)} className={smallButton}>
               {words.label}
             </button>
           )}
           <Switch on={automatic} labelledBy="update-label" describedBy="update-help" onChange={(v) => void change(v)} />
         </div>
       </div>
+      {content && (
+        <div className="flex items-start justify-between gap-3">
+          <p className="selectable min-w-0 text-xs text-muted" role="status" data-content>
+            {content.text}
+            {content.why && (
+              <span className="mt-0.5 block">
+                <Said msg={content.why} />
+              </span>
+            )}
+          </p>
+          {content.label && (
+            <button type="button" disabled={busy} onClick={() => void act("content")} className={smallButton}>
+              {content.label}
+            </button>
+          )}
+        </div>
+      )}
       {view.problem && (
         <Problem>
           <Failed lead="update.problem" why={view.problem} />

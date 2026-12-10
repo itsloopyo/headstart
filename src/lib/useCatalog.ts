@@ -11,7 +11,7 @@ const DOWNLOADING_EVERY_MS = 1_000;
 const PACKAGES_EVERY_MS = 15_000;
 
 /** The games the backends have a profile for and the catalog has a package for, read again
- * whenever the catalog lists other packages, and the packages as they download, read while
+ * whenever the catalog lists other packages or Headstart downloads newer profiles, and the packages as they download, read while
  * the window shows. */
 export function useCatalog(shown: boolean) {
   const [catalog, setCatalog] = useState<CatalogBackend[] | null>(null);
@@ -20,6 +20,11 @@ export function useCatalog(shown: boolean) {
   const [packagesError, setPackagesError] = useState<Told | null>(null);
   // A dev build that comes or goes adds or takes away a game too.
   const ids = packages?.packages.map((p) => `${p.id} ${p.dev}`).join("\n") ?? "";
+  const [changes, setChanges] = useState(0);
+  useEffect(() => {
+    const heard = ipc.onGamesChanged(() => setChanges((n) => n + 1));
+    return () => void heard.then((unlisten) => unlisten());
+  }, []);
   useEffect(() => {
     // A read started for an older list of packages may answer after the newer one's.
     let live = true;
@@ -34,7 +39,7 @@ export function useCatalog(shown: boolean) {
     return () => {
       live = false;
     };
-  }, [ids]);
+  }, [ids, changes]);
   const downloading = packages?.packages.some((p) => p.downloading) ?? false;
   // How many things asked of Headstart may start a download and have not been answered yet.
   const [asking, setAsking] = useState(0);

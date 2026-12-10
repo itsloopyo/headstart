@@ -11,6 +11,7 @@ const ipcMock = vi.hoisted(() => ({
   updateState: vi.fn(),
   downloadUpdate: vi.fn(),
   installUpdate: vi.fn(),
+  downloadContent: vi.fn(),
   settingsState: vi.fn(),
   changeSettings: vi.fn(),
 }));
@@ -24,7 +25,7 @@ import { loadSettings, resetSettingsStore } from "@/lib/settings";
 let container: HTMLDivElement;
 let root: Root;
 
-const view = (phase: UpdatePhase, problem: string | null = null): UpdateView => ({ running: "0.1.0", phase, asks_password: false, problem });
+const view = (phase: UpdatePhase, problem: string | null = null): UpdateView => ({ running: "0.1.0", phase, content: { state: "settled" }, asks_password: false, problem });
 
 beforeEach(() => {
   container = document.createElement("div");
@@ -87,6 +88,24 @@ describe("the update row", () => {
     await act(async () => button()!.click());
     expect(ipcMock.installUpdate).toHaveBeenCalledTimes(1);
     expect(status()).toContain("while Subnautica is running");
+  });
+
+  it("says nothing of game support that is settled, and downloads what is newer when asked", async () => {
+    await show({ state: "up_to_date" }, false);
+    const said = () => container.querySelector("[data-content]")?.textContent ?? null;
+    expect(said()).toBeNull();
+    ipcMock.updateState.mockResolvedValue({ ...view({ state: "up_to_date" }), content: { state: "available" } });
+    await act(async () => root.render(<UpdateRow key="again" />));
+    expect(said()).toBe("Newer game support is out.");
+    expect(button()!.textContent).toBe("Download");
+    ipcMock.downloadContent.mockResolvedValue({ ...view({ state: "up_to_date" }), content: { state: "unusable", why: "a profile does not parse" } });
+    await act(async () => button()!.click());
+    expect(said()).toBe("HeadStart could not use the newer game support it downloaded.a profile does not parse");
+    expect(button()!.textContent).toBe("Try again");
+    ipcMock.downloadContent.mockResolvedValue(view({ state: "up_to_date" }));
+    await act(async () => button()!.click());
+    expect(said()).toBeNull();
+    expect(ipcMock.downloadUpdate).not.toHaveBeenCalled();
   });
 
   it("downloads on Download and on Try again", async () => {

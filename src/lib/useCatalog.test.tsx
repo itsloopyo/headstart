@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalogBackend, PackagesView } from "@/lib/ipc";
 
-const ipc = vi.hoisted(() => ({ supportedGames: vi.fn(), packageState: vi.fn() }));
+const ipc = vi.hoisted(() => ({ supportedGames: vi.fn(), packageState: vi.fn(), onGamesChanged: vi.fn() }));
 vi.mock("@/lib/ipc", () => ({ ipc }));
 
 import { useCatalog } from "./useCatalog";
@@ -26,6 +26,8 @@ function Probe() {
 beforeEach(() => {
   ipc.supportedGames.mockReset();
   ipc.packageState.mockReset();
+  ipc.onGamesChanged.mockReset();
+  ipc.onGamesChanged.mockResolvedValue(() => {});
   container = document.createElement("div");
   root = createRoot(container);
 });
@@ -47,5 +49,19 @@ describe("the catalog's games", () => {
     expect(catalog).toBe(newer);
     await act(async () => answerOlder(older));
     expect(catalog).toBe(newer);
+  });
+
+  it("reads the games again once Headstart has newer profiles", async () => {
+    let changed: () => void = () => {};
+    ipc.onGamesChanged.mockImplementation((f: () => void) => {
+      changed = f;
+      return Promise.resolve(() => {});
+    });
+    ipc.supportedGames.mockResolvedValue([]);
+    ipc.packageState.mockResolvedValue({ packages: [] } as unknown as PackagesView);
+    await act(async () => root.render(<Probe />));
+    expect(ipc.supportedGames).toHaveBeenCalledTimes(1);
+    await act(async () => changed());
+    expect(ipc.supportedGames).toHaveBeenCalledTimes(2);
   });
 });

@@ -267,10 +267,20 @@ export type UpdatePhase =
   | { state: "download_failed"; version: string; why: Told }
   | { state: "install_failed"; version: string; why: Told };
 
+/** Where the profiles and engines Headstart downloads for its version stand. */
+export type ContentPhase =
+  | { state: "settled" }
+  | { state: "available" }
+  | { state: "downloading"; done: number; total: number }
+  | { state: "download_failed"; why: Told }
+  | { state: "unusable"; why: Told }
+  | { state: "dropped"; why: Told };
+
 export interface UpdateView {
   /** The version of the Headstart running. */
   running: string;
   phase: UpdatePhase;
+  content: ContentPhase;
   /** Installing an update asks for the player's password, as the Linux .deb and .rpm do. */
   asks_password: boolean;
   /** Something that went wrong beside the phase, such as an install that did not finish. */
@@ -557,6 +567,8 @@ export const ipc = {
   downloadUpdate: () => invoke<UpdateView>("download_update"),
   /** Installs the downloaded version and restarts Headstart. It answers only when the update did not go in. */
   installUpdate: () => invoke<UpdateView>("install_update"),
+  /** Downloads the profiles and engines on offer: Download, and Try again after a failure. */
+  downloadContent: () => invoke<UpdateView>("download_content"),
   /** A package's own settings as its version on this PC lists them, null when it lists none. */
   packageSettings: (id: string, dev: boolean) => invoke<PackageSettings | null>("package_settings", { id, dev }),
   /** Writes edits into a package's settings file, which must still be the one `expected` names. */
@@ -635,6 +647,8 @@ export const ipc = {
   dismissNewGames: (names: string[]) => invoke<void>("dismiss_new_games", { names }),
   /** Headstart listed a game for the first time. */
   onNewGames: (f: () => void) => listen<null>("new-games", () => f()),
+  /** Headstart downloaded newer profiles, so the games it supports may be others. */
+  onGamesChanged: (f: () => void) => listen<null>("games-changed", () => f()),
   /** A click on the tray's notification of new games opened the window. */
   onShowNewGames: (f: () => void) => listen<null>("show-new-games", () => f()),
   /** A tray item opened the window on the Tracker page. */

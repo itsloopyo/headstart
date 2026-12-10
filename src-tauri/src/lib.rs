@@ -12,6 +12,7 @@ mod attach;
 mod clock;
 mod auto;
 mod boxart;
+mod content;
 mod enable;
 mod games;
 mod language;
@@ -43,7 +44,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use headstart_core::locale::Msg;
-use headstart_core::manifest::Backends;
 #[cfg(windows)]
 use headstart_core::window_place;
 use parking_lot::Mutex;
@@ -275,6 +275,7 @@ pub fn run() {
             update::update_state,
             update::download_update,
             update::install_update,
+            content::download_content,
             new_games::new_games,
             new_games::dismiss_new_games,
             alert::alert_state,
@@ -300,11 +301,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // The Windows headstart-cli.exe that loads a backend into a game under Wine.
     #[cfg(target_os = "linux")]
     headstart_core::inject::set_bundled_helper(app.path().resolve("wine/headstart-cli.exe", tauri::path::BaseDirectory::Resource)?);
-    app.manage(Loaded(Mutex::new(Backends::load(&dir).map(std::sync::Arc::new).map_err(|e| e.to_string()))));
+    app.manage(Loaded(Mutex::new(content::start(app.handle(), &dir))));
     app.state::<App>().reconcile();
     // Before anything that looks at the games: what claims a game depends on the catalog.
     packages::start(app.handle())?;
     update::watch(app.handle())?;
+    content::watch(app.handle())?;
     tray::install(app.handle())?;
     oldmods::start(app.handle())?;
     new_games::start(app.handle())?;
