@@ -46,8 +46,16 @@ struct ValueSteps : Steps {
     //   cmp dword [this+countdown], 0 ; jl done
     //   cmp dword [this+phase], N ; ... jne
     //   mov dword [this+phase], N+1 ; call SetRaceStarted
-    // where SetRaceStarted is the leaf `mov [rip+flag], cl ; ret`, and the
-    // object is the singleton because something reads the phase through it.
+    // or, from the build of 2026-12-10, which first corrects the countdown
+    // for the network clock in a call that returns it:
+    //   cmp dword [this+phase], N ; ... jne
+    //   mov edx, [this+countdown] ; mov rcx, [rip+static] ; call
+    //   test eax, eax ; js done ; [mov cl, imm8]
+    //   mov dword [this+phase], N+1 ; call SetRaceStarted
+    // (the two loads in either order, and only moves, the build's spills,
+    // around the jne, both branches landing past the write) where SetRaceStarted is the leaf
+    // `mov [rip+flag], cl ; ret`, and the object is the singleton because
+    // something reads the phase through it.
     bool CountdownPhase(const std::string& singleton, profile::Chain& out) {
         std::uint32_t vt = 0, st = 0, size = 0;
         if (!FindVtable(img, MangledClass(singleton), vt, fail)) return false;
@@ -77,24 +85,66 @@ struct ValueSteps : Steps {
                 if (w == SIZE_MAX) continue;
                 const cameraunlock::memory::Insn& write = body[w];
                 if (!IsField(write)) continue;
-                std::size_t cmpPhase = SIZE_MAX;
-                for (std::size_t k = w; k-- > 0 && w - k <= 8;) {
-                    const cameraunlock::memory::Insn& in = body[k];
-                    if (IsCmpDwordImm8(in) && in.IsMem(write.base) && in.disp == write.disp) {
-                        cmpPhase = k;
-                        break;
+                const auto ComparesPhase = [&](std::size_t below) {
+                    for (std::size_t k = below; k-- > 0 && below - k <= 8;) {
+                        const cameraunlock::memory::Insn& in = body[k];
+                        if (IsCmpDwordImm8(in) && in.IsMem(write.base) && in.disp == write.disp) return k;
                     }
+                    return SIZE_MAX;
+                };
+                std::size_t cmpPhase = ComparesPhase(w);
+                std::size_t countdown = SIZE_MAX;  // the instruction reading the countdown
+                if (cmpPhase != SIZE_MAX && cmpPhase >= 2) {
+                    const cameraunlock::memory::Insn& jl = body[cmpPhase - 1];
+                    const cameraunlock::memory::Insn& cmpCd = body[cmpPhase - 2];
+                    const bool isJl = jl.relative && (IsTwoByte(jl, 0x8C) || jl.opcode == 0x7C);
+                    if (isJl && IsCmpDwordImm8(cmpCd) && cmpCd.IsMem(write.base) && cmpCd.imm == 0 && cmpCd.disp > 0) countdown = cmpPhase - 2;
                 }
-                if (cmpPhase == SIZE_MAX || cmpPhase < 2) continue;
-                const cameraunlock::memory::Insn& jl = body[cmpPhase - 1];
-                const cameraunlock::memory::Insn& cmpCd = body[cmpPhase - 2];
-                const bool isJl = jl.relative && (IsTwoByte(jl, 0x8C) || jl.opcode == 0x7C);
-                if (!isJl || !IsCmpDwordImm8(cmpCd) || !cmpCd.IsMem(write.base) || cmpCd.imm != 0 || cmpCd.disp <= 0) continue;
-                const std::vector<bool> object = Held(fn, write.base, {cmpCd.rva});
-                if (!object[cmpPhase] || !object[w]) continue;
+                if (countdown == SIZE_MAX) {
+                    if (w < 6) continue;
+                    std::size_t js = w - 1;
+                    if (body[js].opcode == 0xB1 && !body[js].rex) --js;  // mov cl, imm8
+                    const cameraunlock::memory::Insn& sign = body[js];
+                    const cameraunlock::memory::Insn& test = body[js - 1];
+                    const std::uint32_t past = write.rva + write.len;  // where a branch skipping the write lands, or beyond
+                    const bool isJs = sign.relative && (IsTwoByte(sign, 0x88) || sign.opcode == 0x78) && sign.target >= past;
+                    const bool testEax = test.opcode == 0x85 && test.mod == 3 && test.reg == kRax && test.rm == kRax;
+                    if (!isJs || !testEax || !IsCall(body[js - 2])) continue;
+                    const auto LoadsCountdown = [&](const cameraunlock::memory::Insn& in) {
+                        return in.opcode == 0x8B && !in.rex_w && in.reg == kRdx && in.IsMem(write.base) && in.disp > 0 &&
+                               in.index == cameraunlock::memory::Insn::kNone;
+                    };
+                    const auto LoadsStatic = [&](const cameraunlock::memory::Insn& in) { return IsMovRegFromMem(in, kRcx) && in.IsRipRelative(); };
+                    const std::size_t a = js - 4, b = js - 3;
+                    std::size_t staticLoad = SIZE_MAX;
+                    if (LoadsCountdown(body[a]) && LoadsStatic(body[b])) {
+                        countdown = a;
+                        staticLoad = b;
+                    } else if (LoadsStatic(body[a]) && LoadsCountdown(body[b])) {
+                        staticLoad = a;
+                        countdown = b;
+                    } else {
+                        continue;
+                    }
+                    if (!Held(fn, kRdx, {body[countdown].rva})[js - 2] || !Held(fn, kRcx, {body[staticLoad].rva})[js - 2]) continue;
+                    cmpPhase = ComparesPhase(a);
+                    if (cmpPhase == SIZE_MAX) continue;
+                    // Between the compare and the loads, one jne past the write
+                    // and nothing but moves, which leave the flags as they are.
+                    bool jne = false, other = false;
+                    for (std::size_t k = cmpPhase + 1; k < a; ++k) {
+                        const cameraunlock::memory::Insn& in = body[k];
+                        if (!jne && in.relative && (in.opcode == 0x75 || IsTwoByte(in, 0x85)) && in.target >= past) jne = true;
+                        else if (in.opcode != 0x89 && in.opcode != 0x8B) other = true;
+                    }
+                    if (!jne || other) continue;
+                }
+                // The object held from the first of the two reads through both.
+                const std::vector<bool> object = Held(fn, write.base, {body[std::min(countdown, cmpPhase)].rva});
+                if (!object[std::max(countdown, cmpPhase)] || !object[w]) continue;
                 const std::int64_t from = body[cmpPhase].imm;
                 if (from <= 0 || write.imm != from + 1) continue;
-                ticks.push_back({s, static_cast<std::uint32_t>(write.disp), static_cast<std::uint32_t>(cmpCd.disp),
+                ticks.push_back({s, static_cast<std::uint32_t>(write.disp), static_cast<std::uint32_t>(body[countdown].disp),
                                  static_cast<std::uint32_t>(from), static_cast<std::uint32_t>(write.imm)});
             }
         }

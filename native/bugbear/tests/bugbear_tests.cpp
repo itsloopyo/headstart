@@ -580,6 +580,9 @@ struct Clobber {
 void RegisterClobbers() {
     const std::string noHeld = "view manager: expected one constructor holding four or more cameras by pointer at a stride of 8, found 0";
     const std::string noHandoff = "view matrix: expected one call handing a held camera to the view matrix derivation, found 0";
+    // A derivation that inverts nothing takes no hand-off of the embedded render camera.
+    const std::string noEmbedded =
+        "view matrix: expected one tail jump or call into a transform-to-view inversion with rcx at the render camera (+0x1350), found 0";
     const std::vector<Clobber> raxWrites = {
         {"xor eax, eax in its r/m form", {0x31, 0xC0}},
         {"cmove eax, ecx", {0x0F, 0x44, 0xC1}},
@@ -650,19 +653,13 @@ void RegisterClobbers() {
     {
         Faults f;
         f.entry_rcx_clobber = loadRcx;
-        char want[128];
-        std::snprintf(want, sizeof(want), "view matrix: expected one transform-to-view inversion in 0x%X, found 0",
-                      Fixture({}, f, false).Label("update_view_matrix"));
-        Rejects("rcx overwritten ahead of the derivation's copy of it", f, want);
+        Rejects("rcx overwritten ahead of the derivation's copy of it", f, noEmbedded);
         Rejects("rcx overwritten ahead of the held update's copy of it", f, noHandoff, Held());
     }
     {
         Faults f;
         f.self_clobber = loadRbx;
-        char want[128];
-        std::snprintf(want, sizeof(want), "view matrix: expected one transform-to-view inversion in 0x%X, found 0",
-                      Fixture({}, f, false).Label("update_view_matrix"));
-        Rejects("The derivation's copy of rcx overwritten ahead of its inversion", f, want);
+        Rejects("The derivation's copy of rcx overwritten ahead of its inversion", f, noEmbedded);
         Rejects("The held update's copy of rcx overwritten ahead of its handoff", f, noHandoff, Held());
     }
     {
@@ -676,10 +673,7 @@ void RegisterClobbers() {
     const auto flow = [](const char* shape) { Faults f; f.self_flow = shape; return f; };
     for (const char* shape : {"loop_back", "switch_clobber", "switch_other_register", "switch_reloaded", "switch_and_address", "mid_branch", "evex_path",
                               "xbegin"}) {
-        char want[128];
-        std::snprintf(want, sizeof(want), "view matrix: expected one transform-to-view inversion in 0x%X, found 0",
-                      Fixture({}, flow(shape), false).Label("update_view_matrix"));
-        Rejects((std::string("The derivation's copy of rcx overwritten on a path through ") + shape).c_str(), flow(shape), want);
+        Rejects((std::string("The derivation's copy of rcx overwritten on a path through ") + shape).c_str(), flow(shape), noEmbedded);
         Rejects((std::string("The held update's copy of rcx overwritten on a path through ") + shape).c_str(), flow(shape), noHandoff,
                 Held());
     }
@@ -1062,7 +1056,41 @@ void SyntheticImages() {
         Faults f;
         f.second_tail_jump = true;
         Rejects("Two tail jumps into the view matrix derivation", f,
-                "view matrix: expected one tail jump with rcx at the render camera (+0x1350), found 2");
+                "view matrix: expected one tail jump or call into a transform-to-view inversion with rcx at the render camera "
+                "(+0x1350), found 2");
+    }
+    // The build of 2026-12-10: the update calls the derivation and goes on to
+    // more viewports, whose own cameras the derivation also runs on.
+    const std::string handoffs = "view matrix: expected one tail jump or call into a transform-to-view inversion with rcx at the render camera "
+                                 "(+0x1350), found ";
+    Resolves("The update's tail jump into a derivation the viewports call and tail-jump to as well", Layout{},
+             [] { Faults f; f.viewport_callers = true; return f; }());
+    for (const char* shape : {"copy_backwards", "copy_32", "elsewhere"}) {
+        Faults f;
+        f.update_handoff = shape;
+        Rejects((std::string("The update handing on something else than the render camera (") + shape + ")").c_str(), f, handoffs + "0");
+    }
+    for (const char* shape : {"call", "copy", "copy_out"}) {
+        Faults f;
+        f.update_handoff = shape;
+        f.handoff_joined = true;
+        Rejects((std::string("A branch landing on the update's call with rcx the view manager (") + shape + ")").c_str(), f,
+                handoffs + "0");
+    }
+    for (const char* shape : {"call", "copy", "copy_out"}) {
+        Faults f;
+        f.update_handoff = shape;
+        Resolves((std::string("The update calling the view matrix derivation on the render camera (") + shape + ")").c_str(), Layout{}, f);
+        Resolves((std::string("The same, with every address, static, vtable and field moved (") + shape + ")").c_str(), Relocated(), f);
+        f.second_tail_jump = true;
+        Rejects((std::string("A tail jump and a call handing on the render camera (") + shape + ")").c_str(), f,
+                "view matrix: expected one tail jump or call into a transform-to-view inversion with rcx at the render camera "
+                "(+0x1350), found 2");
+        f.second_tail_jump = false;
+        f.entry_rcx_clobber = {0x31, 0xC9};  // xor ecx, ecx
+        Rejects((std::string("The update calling a derivation that inverts nothing (") + shape + ")").c_str(), f,
+                "view matrix: expected one tail jump or call into a transform-to-view inversion with rcx at the render camera "
+                "(+0x1350), found 0");
     }
     {
         Faults f;
@@ -1121,6 +1149,24 @@ void SyntheticImages() {
         Faults f;
         f.second_countdown_tick = true;
         Rejects("Two countdown ticks", f, "value race_running: race phase: expected one countdown tick, found 2");
+    }
+    {
+        Faults f;
+        f.countdown_call = "corrected";
+        Resolves("The countdown tick correcting the countdown in a call, as the build of 2026-12-10 does", Layout{}, f);
+        Resolves("The same, with every address, static, vtable and field moved", Relocated(), f);
+        f.second_countdown_tick = true;
+        Rejects("A corrected countdown tick and a plain one", f, "value race_running: race phase: expected one countdown tick, found 2");
+        f.second_countdown_tick = false;
+        for (const char* shape : {"static_first", "no_cl"}) {
+            f.countdown_call = shape;
+            Resolves((std::string("The corrected countdown tick, ") + shape).c_str(), Layout{}, f);
+        }
+        for (const char* shape : {"unsigned", "joined", "short_js"}) {
+            f.countdown_call = shape;
+            Rejects((std::string("The corrected countdown tick broken, ") + shape).c_str(), f,
+                    "value race_running: race phase: expected one countdown tick, found 0");
+        }
     }
     {
         Faults f;

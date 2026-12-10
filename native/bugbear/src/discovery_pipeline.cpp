@@ -170,47 +170,86 @@ struct PipelineSteps : Steps {
         return false;
     }
 
-    // ViewManager::Update ends by restoring its saved registers and tail-jumping
-    // to Camera::UpdateViewMatrix with rcx at the embedded render camera, the
-    // view matrix derivation's only caller.
+    // ViewManager::Update hands the embedded render camera to
+    // Camera::UpdateViewMatrix. Up to the build of 2026-12-10 it ends by
+    // restoring its saved registers and tail-jumping there with rcx at the
+    // camera. From that build it goes on to the cameras of three more
+    // viewports after the render camera's, so it calls it instead:
+    //   lea rcx, [vm+camera] ; call
+    //   lea reg, [vm+camera] ; mov rcx, reg ; call   (reg kept for later)
+    //   lea rcx, [vm+camera] ; mov reg, rcx ; call
+    // and the viewports' cameras go through the derivation too, by calls and
+    // by a tail jump of their own, which the hook tells apart by the camera's
+    // address. The view manager's constructor and destructor call on the
+    // camera with the same lea, so either shape counts only into another
+    // function that inverts the transform, and the two together make one
+    // hand-off.
     bool HookTargets(profile::Pipeline& p) {
         const std::uint32_t rc = p.renderCamera;
-        struct Tail {
-            std::uint32_t jmp;
+        struct Handoff {
+            std::uint32_t site;
             std::uint32_t target;
         };
-        std::vector<Tail> tails;
+        std::vector<Handoff> handoffs;
         std::set<std::uint32_t> seen;
+        std::map<std::uint32_t, bool> inverts;  // target -> whether it is a transform-to-view inversion
+        const auto Inverts = [&](std::uint32_t target) {
+            const auto [it, added] = inverts.emplace(target, false);
+            if (added) {
+                std::string why;
+                Fail quiet(why);
+                PipelineSteps probe{{img, an, quiet}};
+                std::uint32_t transform = 0;
+                it->second = an.IsFunctionStart(target) && probe.TransformInversion(target, transform);
+            }
+            return it->second;
+        };
         for (std::uint32_t hit : img.Find(img.Text(), &rc, 4)) {
             const std::uint32_t fn = an.PrimaryOf(hit);
             if (fn == 0) continue;
             const Insns& body = an.Function(fn);
+            const auto Hands = [&](const cameraunlock::memory::Insn& in) {
+                if (an.PrimaryOf(in.target) == fn || !Inverts(in.target) || !seen.insert(in.rva).second) return;
+                handoffs.push_back({in.rva, in.target});
+            };
             for (std::size_t i = 0; i < body.size(); ++i) {
                 const cameraunlock::memory::Insn& lea = body[i];
-                if (!IsLea(lea, kRcx) || lea.disp != static_cast<std::int64_t>(rc) || lea.index != cameraunlock::memory::Insn::kNone) continue;
+                if (lea.opcode != 0x8D || !lea.rex_w || !IsField(lea) || lea.disp != static_cast<std::int64_t>(rc)) continue;
                 if (lea.rva > hit || hit >= lea.rva + lea.len) continue;
-                for (std::size_t j = i + 1; j < body.size() && j <= i + 12; ++j) {
-                    const cameraunlock::memory::Insn& in = body[j];
-                    if (in.opcode == 0xE9 && in.relative && in.len == 5) {
-                        if (Held(fn, kRcx, {lea.rva})[j] && seen.insert(in.rva).second) tails.push_back({in.rva, in.target});
-                        break;
+                if (lea.reg == kRcx) {
+                    const std::vector<bool> held = Held(fn, kRcx, {lea.rva});
+                    for (std::size_t j = i + 1; j < body.size() && j <= i + 12; ++j) {
+                        const cameraunlock::memory::Insn& in = body[j];
+                        if (in.opcode == 0xE9 && in.relative && in.len == 5) {
+                            if (held[j]) Hands(in);
+                            break;
+                        }
+                        if (!IsEpilogue(in)) break;
                     }
-                    if (!IsEpilogue(in)) break;
+                    std::size_t c = i + 1;
+                    if (c < body.size()) {
+                        const int copy = RegRegDst(body[c]);
+                        if (copy != cameraunlock::memory::Insn::kNone && copy != kRcx && IsMovRegReg(body[c], copy, kRcx)) ++c;
+                    }
+                    if (c < body.size() && IsCall(body[c]) && held[c]) Hands(body[c]);
+                } else if (lea.reg != kRsp && i + 2 < body.size()) {
+                    const cameraunlock::memory::Insn& mov = body[i + 1];
+                    const cameraunlock::memory::Insn& call = body[i + 2];
+                    if (IsMovRegReg(mov, kRcx, lea.reg) && IsCall(call) && Held(fn, lea.reg, {lea.rva})[i + 1] &&
+                        Held(fn, kRcx, {mov.rva})[i + 2])
+                        Hands(call);
                 }
             }
         }
-        if (tails.size() != 1)
-            return fail("view matrix: expected one tail jump with rcx at the render camera (+0x%X), found %zu", rc, tails.size());
+        if (handoffs.size() != 1)
+            return fail("view matrix: expected one tail jump or call into a transform-to-view inversion with rcx at the render camera "
+                        "(+0x%X), found %zu",
+                        rc, handoffs.size());
 
-        const std::uint32_t vmx = tails[0].target;
-        if (!an.IsFunctionStart(vmx)) return fail("view matrix: tail jump target 0x%X is not a function entry", vmx);
-        std::vector<Ref> vmxRefs;
-        if (!CallsTo(vmx, "view matrix", vmxRefs)) return false;
-        if (vmxRefs.size() != 1) return fail("view matrix: expected the tail jump to be its only caller, found %zu", vmxRefs.size());
+        const std::uint32_t vmx = handoffs[0].target;
         if (!TransformInversion(vmx, p.transform)) return false;
-
-        const std::uint32_t update = an.PrimaryOf(tails[0].jmp);
-        if (update == 0 || !an.IsFunctionStart(update)) return fail("view manager update: the tail jump is not inside a function");
+        const std::uint32_t update = an.PrimaryOf(handoffs[0].site);
+        if (update == 0 || !an.IsFunctionStart(update)) return fail("view manager update: the hand-off is not inside a function");
         if (!UpdateCallerStatic(update, p.viewManager)) return false;
         p.updateViewMatrix = vmx;
         p.viewManagerUpdate = update;
