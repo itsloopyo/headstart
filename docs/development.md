@@ -27,6 +27,7 @@ pixi run dev                      # the window with hot reload
 pixi run build                    # the release build, target/release/headstart.exe, without the tests
 pixi run build debug              # a debug build, target/debug/headstart.exe, which lists pre-release games
 pixi run package                  # the tests, then the release installer, under target/release/bundle/nsis
+pixi run package slim             # the same without the webcam tracker, which is what a release ships
 pixi run reset                    # for trying a first start: moves your HeadStart settings into a dated folder (packages and logs stay)
 ```
 
@@ -172,6 +173,42 @@ what was in a version that was never promoted.
 The update check fails if the old version leaves a file behind that a fresh install doesn't have.
 The installer only overwrites files, apart from `backend\`, which it replaces whole. A release that
 renames or drops a file anywhere else needs `src-tauri/installer-hooks.nsh` to delete the old one.
+
+A release doesn't carry the webcam tracker. It names a download of it, and the Release workflow
+publishes that first, as a pre-release called `webcam-<system>-<key>`, if what it's made from has
+changed. `pixi run package slim` needs `pixi run webcam-pack make` first, to know what to name. Every
+other build carries the tracker.
+
+### Releasing games without a new version
+
+Profiles, and the engines under them, can go out to everyone on the latest HeadStart without a new
+version ([how it works](updates.md#how-game-support-is-downloaded)). App code can't.
+
+1. Land the change on main and push it.
+2. Make a branch from the latest release's tag, the first time: `git switch -c content-X.Y.Z vX.Y.Z`,
+   then `git submodule update`. After that, `git switch content-X.Y.Z`.
+3. `git cherry-pick -x` each commit you want from main. A content release refuses a commit that isn't
+   on main, or that was picked without `-x`, because the next version wouldn't have it.
+4. `pixi run release-content` runs the tests, lists any app code that changed and won't ship, and
+   pushes the branch with the next tag, `content-X.Y.Z-rN`. The Content workflow builds it. It
+   rebuilds the engines only if something they're built from has changed, and then runs their tests
+   and signs them. It checks that HeadStart X.Y.Z, as released, can use the result. Then it publishes
+   a GitHub pre-release, which reaches no one.
+5. `pixi run promote content-X.Y.Z-rN` sends it out. It never becomes the latest release, and there's
+   no Discord post.
+
+To undo one, release another. A revision never goes back down.
+
+The engines a release is tested with are the ones in the newest promoted revision that rebuilt them,
+or the ones HeadStart was released with. So if you release one with engines and don't promote it, the
+next one builds its own.
+
+`release-content` can't see every mistake. HeadStart's app only reads a profile's `[game]` section and
+its settings, so the check on the released app doesn't notice a key the engine doesn't know. The
+engines' own tests do that. And if you revert a fix on main after it went out, nothing notices.
+
+`pixi run promote vX.Y.Z` refuses a new version that doesn't have every commit players already got
+this way, and names the ones it's missing.
 
 ## Command line
 

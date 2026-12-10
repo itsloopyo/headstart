@@ -10,6 +10,22 @@ version, and you press **Download** and **Restart to update**.
 Only an installed release updates itself. A development build, or a copy you run from another folder,
 doesn't. Settings says if yours doesn't.
 
+## Game support between versions
+
+HeadStart can also take new and changed games without a full update. It downloads them in the
+background and uses them straight away, with no restart. A game you're already playing keeps what it
+started with. With **Update HeadStart automatically** off, Settings shows a **Download** button
+instead.
+
+A full update takes the place of anything downloaded this way.
+
+## The webcam tracker
+
+From 0.0.6, the installer doesn't include the webcam tracker, so updates are smaller. HeadStart
+downloads it once, in the background, whether or not it updates itself. If you press Start on the
+webcam before it's there, HeadStart tells you how far it's got. If the download fails, it tries again
+after ten minutes, or when you press Start.
+
 ## On Linux
 
 - **The `.tar.gz`** updates like Windows does, with no password. Keep the `Headstart` folder somewhere
@@ -85,6 +101,38 @@ backend loaded, and HeadStart doesn't load one while it's installing.
 
 The code is in `src-tauri/src/update/linux.rs` and `crates/headstart-core/src/update_linux.rs`.
 
+### How game support is downloaded
+
+The catalog's `content` entry (`content_linux` on Linux) names one **content release**: the profiles,
+and the engines they were tested with, for one version of HeadStart. HeadStart looks every 30 seconds
+whether the catalog it has names a newer one for its own version. The code is in
+`src-tauri/src/content.rs` and `crates/headstart-core/src/content/`.
+
+1. It downloads the profiles, about 150 KB, and the engines if they aren't the ones it was installed
+   with or already has. Each is one brotli file, checked against the catalog's size and SHA-256.
+2. It builds a whole backend folder in
+   `%LocalAppData%\com.cameraunlock.desktop\content\<version>-r<revision>` (on Linux, in
+   `~/.local/share/com.cameraunlock.desktop/content`). Engines that haven't changed are copied, from
+   its own `backend` folder or from the set it's using.
+3. It loads that folder the same way it loads its own. If it doesn't load, HeadStart keeps what it
+   has, says so in Settings, and leaves that revision alone until it's restarted or you press **Try
+   again**. If the download fails, it tries again after ten minutes.
+4. From then on every game it turns on gets its engine and profile from there. `headstart-cli` uses it
+   too.
+
+A set is only for the copy of HeadStart that downloaded it. A development build, or a copy in another
+folder, uses its own `backend`. Old sets are deleted when HeadStart starts, unless a running game has
+a backend loaded. Uninstalling on Windows deletes the whole `content` folder, unless something has a
+file in it open.
+
+### The webcam tracker's download
+
+`release.yml` builds HeadStart with the address, size and SHA-256 of a pack of the tracker's files
+(`HEADSTART_WEBCAM_PACK`), and it goes in `content\webcam-<sha256>`. The pack is on a GitHub release of
+its own, `webcam-windows-<key>` or `webcam-linux-<key>`. The key is a hash of everything the pack is
+made from, so versions share one until that changes. Don't delete those releases: installed copies
+name them.
+
 ### The log
 
 Every step is in `%LocalAppData%\com.cameraunlock.desktop\logs\headstart.log`. If it's over 1 MiB when
@@ -98,6 +146,10 @@ has updated the latest release on a clean machine, it publishes the signed insta
 `pixi run promote vX.Y.Z` (`promote.yml`) makes it the latest release, then starts the catalog repo's
 Pin workflow and waits for the live catalog to name the new version. The steps are in
 [development.md](development.md#releasing).
+
+For game support between versions, `pixi run release-content` pushes a tag `content-X.Y.Z-rN` and
+`content.yml` builds it. The steps are in
+[development.md](development.md#releasing-games-without-a-new-version).
 
 - The catalog names HeadStart's release because its `packages.toml` has an `[app]` table. See the
   catalog repo's README.

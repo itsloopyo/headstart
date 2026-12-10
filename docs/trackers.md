@@ -5,6 +5,9 @@ tracker that's built in, or any OpenTrack compatible tracker.
 
 ## Webcam
 
+A released HeadStart downloads the webcam tracker the first time it starts. See
+[updates.md](updates.md#the-webcam-tracker).
+
 Press Start on the Tracker page, look at the screen and keep your head still for a second and a half.
 That sets your centre. The recenter key sets it again, whichever app is in front, so it also works
 in a game you play through the Output port. On a Linux Wayland desktop, HeadStart only sees the
