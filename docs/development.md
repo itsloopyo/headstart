@@ -98,6 +98,11 @@ pixi run dev release     # the same with the release build
 pixi run package         # the tests, then target/release/bundle/deb, rpm and tar
 ```
 
+`pixi run test` runs the backends' tests under Wine. `scripts/wine-run.sh` picks the Wine: `HEADSTART_WINE`
+if you set it, then `wine` on your PATH, then the newest numbered Proton in your Steam libraries. The
+32-bit tests need a Wine that runs 32-bit programs (on Ubuntu, `wine32:i386` beside `wine64`). The tests
+get a Wine prefix of their own for each Wine, in `~/.cache/headstart`, or under `XDG_CACHE_HOME`.
+
 The tasks have the same names as on Windows. The Linux versions are under `[target.linux-64.tasks]` in
 `pixi.toml`, and `src-tauri/tauri.linux.conf.json` changes what gets bundled.
 

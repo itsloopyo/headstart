@@ -251,9 +251,13 @@ wine-helper = { cmd = "bash scripts/wine-helper.sh", depends-on = ["linux-check"
 bundle-inputs = { depends-on = ["native-build", "native-x86-build", "build-cli", "wine-helper", "fetch-onnxruntime", "third-party-licenses", "prune-resources"] }
 # Accepts Microsoft's licence for the C runtime and SDK it downloads (scripts/fetch-xwin.sh).
 fetch-xwin = "bash scripts/fetch-xwin.sh"
-# The native and Unity tests run Windows code and the installer's are NSIS's: the Windows build
-# runs all three. The __try check reads source, and runs on both.
-test = { depends-on = ["test-rust", "test-web", "native-seh-check"] }
+# The native tests run under Wine (scripts/wine-run.sh), which ctest starts them through. The
+# Unity tests and the installer's are Windows's only. The __try check reads source, and runs on
+# both.
+native-wine-prefix = "bash scripts/wine-run.sh --init"
+native-test = { cmd = "ctest --test-dir native/build/x64 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-build", "native-wine-prefix"] }
+native-x86-test = { cmd = "ctest --test-dir native/build/x86 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-x86-build", "native-wine-prefix"] }
+test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-seh-check"] }
 # The tests, then the .deb, the .rpm and the .tar.gz, under target/release/bundle. Tauri leaves
 # the last version's packages there, so they go first.
 # umask 022: the .rpm keeps the modes of the files it packs (scripts/bundle-modes.mjs).
