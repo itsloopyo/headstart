@@ -1654,6 +1654,7 @@ dependencies = [
 name = "headstart-core"
 version = "0.0.5"
 dependencies = [
+ "brotli-decompressor",
  "dirs 6.0.0",
  "libc",
  "p256",

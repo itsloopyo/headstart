@@ -6,6 +6,7 @@
 
 pub mod backend;
 pub mod catalog;
+pub mod content;
 pub mod engine;
 pub mod freelook;
 #[cfg(target_os = "linux")]

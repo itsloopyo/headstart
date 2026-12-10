@@ -280,7 +280,7 @@ fn check_url(url: &str, repo: &str, what: &str) -> Result<(), Error> {
 }
 
 /// A path inside the package's folder: relative, with `/` between plain names.
-fn check_path(path: &str, what: &str) -> Result<(), Error> {
+pub(crate) fn check_path(path: &str, what: &str) -> Result<(), Error> {
     let plain = !path.is_empty()
         && !path.contains(['\\', ':'])
         && Path::new(path).components().all(|c| matches!(c, Component::Normal(_)))
