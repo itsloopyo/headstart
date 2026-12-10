@@ -21,7 +21,7 @@ A full update takes the place of anything downloaded this way.
 
 ## The webcam tracker
 
-From 0.0.6, the installer doesn't include the webcam tracker, so updates are smaller. HeadStart
+The installer doesn't include the webcam tracker, so updates are smaller. HeadStart
 downloads it once, in the background, whether or not it updates itself. If you press Start on the
 webcam before it's there, HeadStart tells you how far it's got. If the download fails, it tries again
 after ten minutes, or when you press Start.
