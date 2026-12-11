@@ -10,7 +10,14 @@ label = "Unreal Engine 1/2"
 files = ["Core.u"]
 modules = ["Engine.dll"]
 
-# BioShock's Vengeance engine links Core and Engine into the executable.
+# The BioShocks' Vengeance engine links Core and Engine into the executable.
 [[game]]
 label = "Unreal Engine 2.5 (Vengeance)"
-exe = ["Bioshock.exe", "BioshockHD.exe"]
+exe = ["Bioshock.exe", "BioshockHD.exe", "Bioshock2HD.exe"]
+
+# BioShock 2's multiplayer exe has the same name and joins VAC servers, so only
+# the story's is claimed: ShockAI.U is beside that one alone.
+[[game]]
+label = "Unreal Engine 2.5 (Vengeance)"
+exe = ["Bioshock2.exe"]
+files = ["ShockAI.U"]

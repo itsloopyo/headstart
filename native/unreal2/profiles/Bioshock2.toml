@@ -1,0 +1,73 @@
+schema = 1
+
+# BioShock 2 (2010), Steam, SP\Builds\Binaries\Bioshock2.exe (32-bit, the
+# engine in the exe). n2-ue3b runs s20-s24, 2026-11-05. The multiplayer exe in
+# MP\Builds\Binaries has the same name and Steam's VAC strings ("VACSecured",
+# "SteamGameServer_BSecure"), which this one lacks (read 2026-12-11). `files`
+# keeps Headstart out of it: ShockAI.U is beside the story's exe only.
+[game]
+name = "BioShock 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 8850, read 2026-12-03)"
+engine = "unreal2"
+exe = "Bioshock2.exe"
+files = ["ShockAI.U"]
+steam = 8850
+anticheat = []
+weapon = "backend: native/unreal2/src/player_view.cpp: AfterSceneNode turns the weapon's own projection in the scene node, built at weaponFov, so the clean aim lands where the world's projection puts it (scene_frame.cpp TurnWeapon)"
+culling = "backend: native/unreal2/src/player_view.cpp: OnSceneNode poses the eye and rotation handed to the FPlayerSceneNode constructor (found by RTTI), the scene node the player's frame is rendered and culled from"
+
+# The backend's own gates hold the pose while LevelInfo.Pauser is set (the
+# pause menu: run s24, "the game is paused (LevelInfo_0.Pauser is
+# PlayerReplicationInfo_1)", posed again on resume), while the controller has
+# no pawn (the front end) and while the view is drawn for something other
+# than the player (the Big Sister cutscene, FakeBigSister).
+[view]
+cm_per_unit = 1.0
+# The scene node keeps the held weapon's projection (+0x320, 60 degrees against
+# the world's 75) and the view (+0x140) but not their product, which the
+# Remaster's node has (dumped in play, 2026-12-11).
+weapon_matrices = "apart"
+
+# The opening's in-engine cinematic plays on the player's own view with the
+# HUD off: ShockPlayer.HudElementsDisabled is true through it and false in
+# play (run s24).
+[[gate]]
+kind = "while_true"
+path = "pawn.HudElementsDisabled"
+reason = "the game has the HUD off (a cinematic)"
+
+# The diving helmet's frame is the actor ShockPlayer.Helmet, as in BioShock 2
+# Remastered; it is moved and turned with the head. It is drawn in the held
+# weapon's pass: with that pass turned onto the aim and the helmet not kept in
+# it, the helmet's rim swam off the screen's edges (rig run, 2026-12-11).
+[[worn]]
+actor = "pawn.Helmet"
+pass = "weapon"
+
+# The HUD is a gameswf movie (FlashMovie HUD); its crosshair is the clip
+# ReticleHolder at 481.2, 361.5 in centerBox (the SWF's PlaceObject tags), on a
+# 1280 by 720 stage. This build's movie_interface answers set_variable through
+# its own vtable, and keeps the viewport the movie is drawn across in its own
+# fields, which the backend reads (swf_root.h, SwfViewportFields): the whole
+# window at 1280x720, 1280x548 and 1280x360 (rig, 2026-12-11), so the HUD is
+# stretched. In those runs, at each of the three shapes, with the head yawed 15
+# and again yawed -12 and pitched 6 or 8, the crosshair stayed on the point it
+# covers with the head straight and the rivets fired there landed in it.
+[reticle]
+flash_movie = "HUD"
+flash_clip = "_root.centerBox.ReticleHolder"
+flash_x = 481.2
+flash_y = 361.5
+# The research camera's target and frame, a clip of its own at 635.95, 354.45
+# (the SWF's PlaceObject tags).
+flash_also = "_root.CameraOverlay"
+flash_also_x = 635.95
+flash_also_y = 354.45
+
+# The sights: the weapon's CurrentZoomLevel is -1 at the hip and 0 while it is
+# zoomed (T, ZoomCycle), which raises it to the middle of the screen (rig run ads1, 2026-12-11).
+[ads]
+aiming = "pawn.CrtWeapon.CurrentZoomLevel"
+above = -1
+
+# No light carried.

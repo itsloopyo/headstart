@@ -8,7 +8,7 @@
 
 PC 遊戲的頭部追蹤。用頭看四周，用滑鼠或手把瞄準。
 
-你只需要一個視訊鏡頭。在 HeadStart 挑一款[支援的遊戲（共 121 款）](../../README.md#supported-games)，啟動它，然後轉頭看看四周。HeadStart 不會更改任何遊戲檔案。已經有頭部追蹤器了嗎？只要相容 [OpenTrack](https://github.com/opentrack/opentrack)，就能直接拿來用。
+你只需要一個視訊鏡頭。在 HeadStart 挑一款[支援的遊戲（共 123 款）](../../README.md#supported-games)，啟動它，然後轉頭看看四周。HeadStart 不會更改任何遊戲檔案。已經有頭部追蹤器了嗎？只要相容 [OpenTrack](https://github.com/opentrack/opentrack)，就能直接拿來用。
 
 HeadStart 支援 Windows。用 Proton 玩的遊戲，[在 Linux 上](../../README.md#linux)也能用。
 

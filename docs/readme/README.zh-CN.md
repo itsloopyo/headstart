@@ -8,7 +8,7 @@
 
 给 PC 游戏加上头部追踪（也叫头瞄、头追）。用头看四周，用鼠标或手柄瞄准。
 
-你只需要一个摄像头。在 HeadStart 里从 [121 款支持的游戏](../../README.md#supported-games)中选一款，启动，然后转头看看四周。HeadStart 不会改动任何游戏文件。如果你已经有头部追踪器，只要兼容 [OpenTrack](https://github.com/opentrack/opentrack)，就能配合 HeadStart 使用。
+你只需要一个摄像头。在 HeadStart 里从 [123 款支持的游戏](../../README.md#supported-games)中选一款，启动，然后转头看看四周。HeadStart 不会改动任何游戏文件。如果你已经有头部追踪器，只要兼容 [OpenTrack](https://github.com/opentrack/opentrack)，就能配合 HeadStart 使用。
 
 支持 Windows，也[支持 Linux](../../README.md#linux)（通过 Proton 运行的游戏）。
 

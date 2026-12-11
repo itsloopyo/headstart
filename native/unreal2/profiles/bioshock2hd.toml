@@ -1,0 +1,67 @@
+schema = 1
+
+[game]
+name = "BioShock 2 Remastered"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 409720, read 2026-12-03)"
+engine = "unreal2"
+exe = "Bioshock2HD.exe"
+steam = 409720
+culling = "backend: native/unreal2/src/player_view.cpp: OnSceneNode poses the eye and rotation handed to the FPlayerSceneNode constructor (found by RTTI), the scene node the player's frame is rendered and culled from"
+weapon = "backend: native/unreal2/src/player_view.cpp: AfterSceneNode finds the weapon's projection and its view times that projection in the scene node built at weaponFov, and turns the pass so the clean aim lands where the world's projection puts it (scene_frame.cpp TurnWeapon, by WeaponFovRatio and WeaponPassAxes)"
+
+[view]
+cm_per_unit = 1.0
+
+# The pose is held while LevelInfo.Pauser is set (the pause menu and its
+# submenus) and while the controller has no pawn, the backend's own gates, as
+# bioshock-remastered-headtracking src/engine_hook.rs:504-506,522-525 holds it.
+
+# The diving helmet's frame is the actor ShockPlayer.Helmet (a property of
+# class Helmet, declared in ShockGame.u). The game placed it again on 600 of the
+# first 600 posed frames (run of 2026-11-03), from a bone of the player's mesh
+# (read off the native that reads ShockPlayer.Helmet and HelmetBoneLocation).
+# It is part of the player's head, so it is moved and turned with it. It is
+# taken as drawn in the held weapon's pass: with that pass left as the game
+# built it the owner reported only the gun (1920x1080, 2026-12-01 15:27), and
+# once the pass was turned onto the aim the helmet swam with the head
+# (2026-12-02 01:09). In rig runs on 2026-12-11 its rim stayed steady in the view.
+[[worn]]
+actor = "pawn.Helmet"
+pass = "weapon"
+
+# The HUD is a gameswf movie (FlashMovies/HUDPC.swf, played by the
+# FlashMovie object HUD). Its crosshair is the clip ReticleHolder, placed at
+# 480, 360 in centerBox on a 1280 by 720 stage (read from the SWF's
+# PlaceObject tags); the backend moves it with the movie's own set_variable,
+# in stage pixels, from where the clean aim lands in the picture the scene
+# node draws, laid on the screen by how the movie reports it is displayed.
+# The node draws wider than the view's FOV says: in play the view is 75
+# degrees and the node's tangents are 2.3835 across and 0.6704 down at
+# 3840x1080 (owner log, 2026-12-02 11:41). The movie reports its whole 1280
+# by 720 stage (0..25600 by 0..14400 twips) across the screen at 1920x1080
+# and at 3840x1080. That agrees with the 16:9 measurements: placed at the
+# view's FOV, 720 units down overshot the aim 1.5 times (run bs2-cal1920x1080,
+# 2026-11-04), as the node's tangents predict (1.55), and 480 units, which the
+# owner saw stay on the aim at 1920x1080 (2026-12-01), is within 4% of this.
+# The build Steam installed on 2026-12-11 draws the movie in a 16:9 box
+# centred in the screen instead (2560 by 1440 at 1280, 0 on a 5120x1440 screen,
+# 974 by 548 at 153, 0 in a 1280x548 window) and the world across all of it. In
+# rig runs that day at 1280x720, 1280x548 and 5120x1440, with the head yawed
+# 15 and again yawed -12 and pitched 6 or 8, the crosshair stayed on the point
+# it covers with the head straight and the shots landed in it.
+[reticle]
+flash_movie = "HUD"
+flash_clip = "_root.centerBox.ReticleHolder"
+flash_x = 480
+flash_y = 360
+# The research camera's target and frame, a clip of its own at 635.95, 354.45
+# (the SWF's PlaceObject tags).
+flash_also = "_root.CameraOverlay"
+flash_also_x = 635.95
+flash_also_y = 354.45
+
+# The sights: the weapon's CurrentZoomLevel is -1 at the hip and 0 while it is
+# zoomed (T, ZoomCycle), which raises it to the middle of the screen (rig run thd, 2026-12-11).
+[ads]
+aiming = "pawn.CrtWeapon.CurrentZoomLevel"
+above = -1

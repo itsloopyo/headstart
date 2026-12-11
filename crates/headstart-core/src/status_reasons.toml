@@ -50,6 +50,7 @@ cutscene = [
   "fly-by and countdown", "head locked (cutscene, mounted camera, photo lined up)",
   "in_play_b reads 0, as it does in the arrival cutscene", "matinee camera", "movie",
   "not in play (cutscene or death)", "not pointing at the world (cutscene, menu, loading)", "scripted camera",
+  "the game has the HUD off (a cinematic)",
   "the view is not the game's own camera (a cutscene's camera)",
   "view is not the pawn's camera (cutscene or downed)", "view is not the pawn's camera (cutscene or dream)",
   "view is not the pawn's camera (cutscene or killcam)", "shaft transfer", "the drop pod",

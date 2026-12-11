@@ -6,7 +6,7 @@
 
 PC 게임용 헤드 트래킹입니다. 머리로 둘러보고, 조준은 마우스나 컨트롤러로 하세요.
 
-웹캠만 있으면 됩니다. HeadStart에서 [지원 게임 121개](../../README.md#supported-games) 중 하나를 골라 시작하고
+웹캠만 있으면 됩니다. HeadStart에서 [지원 게임 123개](../../README.md#supported-games) 중 하나를 골라 시작하고
 둘러보세요. HeadStart는 게임 파일을 전혀 변경하지 않습니다. 이미 헤드 트래커가 있다면
 [OpenTrack](https://github.com/opentrack/opentrack) 호환 트래커는 무엇이든 쓸 수 있습니다.
 

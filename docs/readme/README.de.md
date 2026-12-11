@@ -9,7 +9,7 @@
 Headtracking für PC-Spiele. Schau dich mit dem Kopf um, ziele mit Maus oder Controller.
 
 Du brauchst nur eine Webcam. Such dir in HeadStart eins der
-[121 unterstützten Spiele](../../README.md#supported-games) aus, starte es und schau dich um.
+[123 unterstützten Spiele](../../README.md#supported-games) aus, starte es und schau dich um.
 HeadStart ändert keine Spieldateien. Du hast schon einen Headtracker? Dann nimm einfach den,
 solange er mit [OpenTrack](https://github.com/opentrack/opentrack) kompatibel ist.
 

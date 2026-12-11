@@ -866,6 +866,18 @@ files = ["../Data/*.pak"]
         assert!(!set.identify_with(&probe("DOOMx64.exe"), &wolf, &NoProcess).unwrap().info.supported);
     }
 
+    /// BioShock 2's multiplayer exe has the story's name and joins VAC servers.
+    #[test]
+    fn the_unreal_2_manifest_claims_bioshock_2_s_story_and_not_its_multiplayer() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/unreal2").join(MANIFEST_NAME);
+        let set = Backends { list: vec![parse_ok("unreal2", &std::fs::read_to_string(path).unwrap())] };
+        let exe = Probe { x86: true, ..probe("Bioshock2.exe") };
+        let story = fake_fs(&[(r"C:\Games\Example\Bin", &[("Core.U", false), ("Engine.U", false), ("ShockAI.U", false)])]);
+        assert!(set.identify_with(&exe, &story, &NoProcess).unwrap().info.supported);
+        let multiplayer = fake_fs(&[(r"C:\Games\Example\Bin", &[("Core.U", false), ("Engine.U", false), ("ShockMPGame.ini", false)])]);
+        assert!(!set.identify_with(&exe, &multiplayer, &NoProcess).unwrap().info.supported);
+    }
+
     #[test]
     fn globs() {
         assert!(glob("*-Win64-Shipping.exe", "FSD-win64-shipping.EXE"));

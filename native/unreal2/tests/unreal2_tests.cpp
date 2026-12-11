@@ -291,6 +291,26 @@ reason = "paused by script"
                             "t"); }));
     CHECK(Parse("schema = 1\n[view]\nweapon_matrices = \"apart\"\n", "t").weaponApart && !shown.weaponApart);
     CHECK(Throws([] { Parse("schema = 1\n[view]\nweapon_matrices = \"together\"\n", "t"); }));
+    const Profile camera = Parse("schema = 1\n[reticle]\nflash_movie = \"HUD\"\nflash_clip = \"_root.R\"\nflash_x = 1\nflash_y = 1\n"
+                                 "flash_also = \"_root.C\"\nflash_also_x = 3\nflash_also_y = 4\n", "t");
+    CHECK(camera.reticle->flash->also == "_root.C" && Near(camera.reticle->flash->alsoX, 3) && Near(camera.reticle->flash->alsoY, 4) &&
+          shown.reticle->flash->also.empty());
+    CHECK(Throws([] { Parse("schema = 1\n[reticle]\nflash_movie = \"HUD\"\nflash_clip = \"_root.R\"\nflash_x = 1\nflash_y = 1\nflash_also = \"_root.C\"\n",
+                            "t"); }));
+    // BioShock 2's zoom level: -1 at the hip, 0 with the sights up; nothing but a number is compared.
+    const Profile zoomed = Parse("schema = 1\n[ads]\naiming = \"pawn.CrtWeapon.CurrentZoomLevel\"\nabove = -1\n", "t");
+    CHECK(zoomed.ads && zoomed.adsAbove && *zoomed.adsAbove == -1 && !shown.adsAbove);
+    const auto level = [](std::int64_t i) {
+        Value v;
+        v.i = i;
+        return v;
+    };
+    CHECK(!SightsUp(level(-1), zoomed.adsAbove) && SightsUp(level(0), zoomed.adsAbove) && SightsUp(level(1), zoomed.adsAbove));
+    CHECK(SightsUp(level(-1), std::nullopt) && !SightsUp(level(0), std::nullopt));
+    Value none;
+    none.kind = Value::Kind::Object;
+    CHECK(!SightsUp(none, zoomed.adsAbove));
+    CHECK(Throws([] { Parse("schema = 1\n[ads]\naiming = \"pawn.a\"\nabove = \"hip\"\n", "t"); }));
     const Profile helmet = Parse("schema = 1\n[[worn]]\nactor = \"pawn.Helmet\"\n", "t");
     CHECK(helmet.worn.size() == 1 && helmet.worn[0].actor.root == "pawn" && helmet.worn[0].actor.segments.size() == 1 && !helmet.worn[0].weaponPass);
     const Profile inPass =
@@ -305,6 +325,12 @@ reason = "paused by script"
     const Profile bs1 = Load(dir, L"BioshockHD.exe");
     CHECK(bs1.cameraSceneNode && bs1.reticle && bs1.reticle->flash && bs1.reticle->flash->height == 0 && bs1.worn.size() == 1 &&
           bs1.worn[0].weaponPass);
+    const Profile bs2hd = Load(L"" UHT_PROFILES_DIR, L"Bioshock2HD.exe");
+    CHECK(bs2hd.name == "BioShock 2 Remastered" && bs2hd.reticle && bs2hd.reticle->flash && bs2hd.reticle->flash->clip == "_root.centerBox.ReticleHolder" &&
+          bs2hd.reticle->flash->height == 0 && bs2hd.worn.size() == 1 && bs2hd.worn[0].weaponPass && !bs2hd.weaponApart);
+    const Profile bs2 = Load(L"" UHT_PROFILES_DIR, L"Bioshock2.exe");
+    CHECK(bs2.name == "BioShock 2" && bs2.reticle && bs2.reticle->flash && bs2.worn.size() == 1 && bs2.worn[0].weaponPass && bs2.weaponApart);
+    for (const Profile* own : {&bs2hd, &bs2}) CHECK(own->ads && own->adsAbove == -1.0 && own->weapon.rfind("backend:", 0) == 0);
     CHECK(Load(dir, L"NoSuchGame.exe").source.starts_with("engine defaults"));
 
     int shipped = 0;
@@ -757,6 +783,18 @@ void WeaponOnTheAim() {
     const std::vector<std::uint8_t> same = SceneNode(ViewMatrix(kEye, kClean), worldP, worldP);
     const scene::Found one = scene::Find(same.data(), same.size(), kEye, kClean, 80, 80, false);
     CHECK(one.world && !one.weaponProjection && Near(one.world->x, 1.2, 1e-6) && one.worldWhy.empty() && !one.weaponWhy.empty());
+    // One FOV handed for both and two projections in the node: the world is twice as wide as the weapon (BioShock 2
+    // at 32:9, zoomed), and both are read.
+    const std::vector<std::uint8_t> wide = SceneNode(ViewMatrix(kEye, kClean), PerspectiveMatrix(1.0688, 0.3006), PerspectiveMatrix(0.5344, 0.1503));
+    const scene::Found sameFov = scene::Find(wide.data(), wide.size(), kEye, kClean, 56.2f, 56.2f, false);
+    CHECK(sameFov.world && Near(sameFov.world->x, 1.0688, 1e-4) && sameFov.weaponOwnFov && sameFov.weaponProjection == 0x380u);
+    // A zoom crossing the weapon's FOV, its two projections a hair apart (BioShock 2 at 4:3): the world is read, and
+    // the weapon is at its FOV rather than missing.
+    const std::vector<std::uint8_t> crossing = SceneNode(ViewMatrix(kEye, kClean), PerspectiveMatrix(0.5263, 0.3948), PerspectiveMatrix(0.5264, 0.3948));
+    for (const float worldFov : {59.0f, 59.1f}) {
+        const scene::Found cross = scene::Find(crossing.data(), crossing.size(), kEye, kClean, worldFov, 59.0f, false);
+        CHECK(cross.world && Near(cross.world->x, 0.5263, 2e-4) && !cross.weaponOwnFov && cross.weaponWhy == "the weapon is drawn at the world's FOV");
+    }
     // A weapon FOV the node does not hold leaves both unread.
     const scene::Found missing = scene::Find(same.data(), same.size(), kEye, kClean, 80, 60, false);
     CHECK(!missing.world && !missing.weaponProjection && !missing.worldWhy.empty());
