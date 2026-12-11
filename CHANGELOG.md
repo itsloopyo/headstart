@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.1.0] - 2026-12-11
+
+### Added
+
+- ship an .rpm for Fedora and Nobara, and start where there is no tray
+- tell a player when a supported Steam game runs its Linux version, which HeadStart cannot load into
+- BioShock 2 Remastered goes back to pre-release
+- add a pack format for downloading many files as one brotli stream
+- read the content release for this system from the catalog
+- build a set of profiles and engines from a content release, and use it in headstart-cli
+- download new profiles and engines in the background and use them without a restart
+- release game support between versions with pixi run release-content, and promote it
+- download the webcam tracker once instead of carrying it in every release
+- carry the webcam tracker in the installer people download, and leave it out of the one updates take
+
+### Fixed
+
+- find a Wine game started by a relative path, such as Blue Estate on Linux
+- load head tracking into 32-bit games under Wine, such as BioShock Remastered on Linux
+- catch faults in the backends' guarded reads and writes of game memory in the Linux build
+- catch a fault part way through MT Framework's image search in the Linux build
+- find Wreckfest 2's view matrix and race start again after its December 2026 update
+- stop a game's page showing an error while the game is closing
+- rename the Unity host's OnPreRender and OnPostRender so Unity does not take them for its own camera messages
+- stop the PDB backend aborting a game under Proton, and refuse what Wine's dbghelp cannot read
+- find a static instance whose initializer takes its frame down before tail-jumping to the constructor
+- drop BioShock 2 Remastered's localised names now that it is back in pre-release
+
 ## [0.0.5] - 2026-12-09
 
 ### Added
