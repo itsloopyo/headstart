@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-// `pixi run package slim`, a release's build: without the webcam tracker, which it downloads from
-// the address in target/webcam/pack.json (scripts/webcam-pack.mjs).
+// `pixi run package slim`, a release's build: without the webcam tracker's files, knowing it by
+// the pack in target/webcam/pack.json (scripts/webcam-pack.mjs).
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

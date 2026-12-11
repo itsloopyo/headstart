@@ -308,7 +308,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     packages::start(app.handle())?;
     update::watch(app.handle())?;
     content::watch(app.handle())?;
-    webcam_pack::start()?;
+    webcam_pack::start(app.handle())?;
     tray::install(app.handle())?;
     oldmods::start(app.handle())?;
     new_games::start(app.handle())?;

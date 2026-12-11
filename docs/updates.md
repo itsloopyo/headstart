@@ -21,10 +21,13 @@ A full update takes the place of anything downloaded this way.
 
 ## The webcam tracker
 
-The installer doesn't include the webcam tracker, so updates are smaller. HeadStart
-downloads it once, in the background, whether or not it updates itself. If you press Start on the
-webcam before it's there, HeadStart tells you how far it's got. If the download fails, it tries again
-after ten minutes, or when you press Start.
+The installer you download includes the webcam tracker, so everything works offline. Updates leave it
+out, which makes them smaller, and HeadStart keeps the tracker it has. When a new version changes the
+tracker, HeadStart downloads the new one in the background the first time that version starts, whether
+or not it updates itself. The first update from a version before 0.1.0 downloads it too.
+
+If you press Start on the webcam before it's there, HeadStart tells you how far it's got. If the
+download fails, it tries again after ten minutes, or when you press Start.
 
 ## On Linux
 
@@ -47,7 +50,8 @@ If HeadStart says your copy may be part old and part new, run the installer agai
 
 HeadStart finds out about new versions from the same signed catalog that lists packages
 ([packages.md](packages.md)). The catalog gives the version, and the installer's address, size and
-SHA-256. HeadStart only runs an installer that matches. The steps below are for Windows.
+SHA-256. It names the `-updater-only` files, which don't carry the webcam tracker. HeadStart only runs
+an installer that matches. The steps below are for Windows.
 [Linux is further down](#how-it-installs-on-linux).
 
 1. HeadStart fetches the catalog when it starts, every six hours, and when you press Play on a game
@@ -125,10 +129,12 @@ folder, uses its own `backend`. Old sets are deleted when HeadStart starts, unle
 a backend loaded. Uninstalling on Windows deletes the whole `content` folder, unless something has a
 file in it open.
 
-### The webcam tracker's download
+### The webcam tracker's pack
 
 `release.yml` builds HeadStart with the address, size and SHA-256 of a pack of the tracker's files
-(`HEADSTART_WEBCAM_PACK`), and it goes in `content\webcam-<sha256>`. The pack is on a GitHub release of
+(`HEADSTART_WEBCAM_PACK`), and HeadStart unpacks it in `content\webcam-<sha256>`. The full
+installer carries the pack as `webcam.pack`, and HeadStart only downloads it if that isn't there or
+isn't the right one. The pack is on a GitHub release of
 its own, `webcam-windows-<key>` or `webcam-linux-<key>`. The key is a hash of everything the pack is
 made from, so versions share one until that changes. Don't delete those releases: installed copies
 name them.

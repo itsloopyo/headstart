@@ -16,7 +16,7 @@
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="HeadStart 的“游戏”页"></p>
 
-1. [下载 HeadStart](https://github.com/itsloopyo/headstart/releases/latest)，安装并打开。
+1. [下载 HeadStart](https://headstart.decoupled.cam/download/windows)（[Linux](../../README.md#linux)），安装并打开。
 2. 在**追踪器**页选择**摄像头**，点“启动”。看到绿框框住你的头，就说明它能看到你了。用的是别的设备？让它把数据发到该页显示的地址和端口。
 3. 看着屏幕，头保持不动一两秒，摄像头就会以此为中心。之后随时可以按 Delete 重新回中。
 4. 在**游戏**页点击一款游戏即可启动。

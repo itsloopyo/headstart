@@ -20,7 +20,7 @@ Il tourne sous Windows, et [sous Linux](../../README.md#linux) pour les jeux lan
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="La page Jeux de HeadStart"></p>
 
-1. [Téléchargez HeadStart](https://github.com/itsloopyo/headstart/releases/latest), installez-le et
+1. [Téléchargez HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](../../README.md#linux)), installez-le et
    ouvrez-le.
 2. Sur la page **Tracker**, choisissez **Webcam** et cliquez sur **Démarrer**. Un cadre vert autour de
    votre tête veut dire qu'elle vous voit. Vous utilisez autre chose ? Configurez-le pour qu'il envoie vers

@@ -1,8 +1,10 @@
 # Builds a pushed version tag for Windows and for Linux and publishes both as one
 # GitHub pre-release: the Windows installer, and Linux's .deb, .rpm and .tar.gz. Nothing is
-# published unless both build. The webcam tracker is not in them: each names a pack of it that
-# HeadStart downloads, on a release of its own (scripts/webcam-pack.mjs) which is published first
-# when what it is made from has changed. `pixi run release` (scripts/release.ps1) pushes the
+# published unless both build. Each file comes twice: in full, for people to download, and
+# -updater-only, without the webcam tracker, for HeadStart to update itself with
+# (scripts/release-bundles.mjs). Both name a pack of the tracker on a release of its own
+# (scripts/webcam-pack.mjs), published first when what it is made from has changed.
+# `pixi run release` (scripts/release.ps1) pushes the
 # tag. The builds are the same `pixi run package` the push build and a developer run.
 #
 # A pre-release reaches no one by itself: GitHub's latest release, which the catalog pins
@@ -193,7 +195,7 @@ jobs:
       # `tauri bundle` packs what the step above built: it runs no install, no web
       # build, no cargo and no test, so none of those has the credentials in its
       # environment.
-      - name: Sign and make the installer
+      - name: Sign and make the installers
         shell: pwsh
         env:
           ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
@@ -201,58 +203,54 @@ jobs:
           ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
           ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
         run: |
-          pixi run bundle-signed slim
+          pixi run release-bundles
           if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::pixi run bundle-signed slim failed"
+            Write-Host "::error::pixi run release-bundles failed"
             exit 1
           }
 
-      - name: Find the installer
-        id: installer
+      - name: Check the installers
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $installer = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe -ErrorAction SilentlyContinue)
-          if ($installer.Count -ne 1) {
-            Write-Host "::error::Expected one target/release/bundle/nsis/*-setup.exe, found $($installer.Count)"
-            exit 1
+          foreach ($like in "*_$($env:VERSION)_*-setup.exe", "*_$($env:VERSION)_*-updater-only.exe") {
+            $installer = @(Get-ChildItem target/release-files -Filter $like)
+            if ($installer.Count -ne 1) {
+              Write-Host "::error::Expected one target/release-files/$like, found $($installer.Count)"
+              exit 1
+            }
+            $signature = Get-AuthenticodeSignature -LiteralPath $installer[0].FullName
+            if ($signature.Status -ne 'Valid') {
+              Write-Host "::error::$($installer[0].Name) is not signed: $($signature.Status) $($signature.StatusMessage)"
+              exit 1
+            }
+            $language = $installer[0].VersionInfo.Language
+            if ($language -notlike 'English*') {
+              Write-Host "::error::$($installer[0].Name)'s version info is labelled $language, not English: the last LangString in src-tauri/installer-strings.nsh must be English (scripts/locales.mjs installer)"
+              exit 1
+            }
+            Write-Host "Installer: $($installer[0].Name)"
           }
-          if ($installer[0].Name -notlike "*_$($env:VERSION)_*") {
-            Write-Host "::error::$($installer[0].Name) is not version $($env:VERSION)"
-            exit 1
-          }
-          $signature = Get-AuthenticodeSignature -LiteralPath $installer[0].FullName
-          if ($signature.Status -ne 'Valid') {
-            Write-Host "::error::$($installer[0].Name) is not signed: $($signature.Status) $($signature.StatusMessage)"
-            exit 1
-          }
-          $language = $installer[0].VersionInfo.Language
-          if ($language -notlike 'English*') {
-            Write-Host "::error::$($installer[0].Name)'s version info is labelled $language, not English: the last LangString in src-tauri/installer-strings.nsh must be English (scripts/locales.mjs installer)"
-            exit 1
-          }
-          "path=$($installer[0].FullName)" >> $env:GITHUB_OUTPUT
-          Write-Host "Installer: $($installer[0].Name)"
 
-      - name: Check that everything the installer installs is signed
+      - name: Check that everything the installers install is signed
         shell: pwsh
         timeout-minutes: 10
-        env:
-          INSTALLER: ${{ steps.installer.outputs.path }}
         run: |
           try {
-            ./scripts/check-installed-signatures.ps1 -Installer $env:INSTALLER -Into (Join-Path $env:RUNNER_TEMP 'installed')
+            foreach ($installer in Get-ChildItem target/release-files -Filter *.exe) {
+              ./scripts/check-installed-signatures.ps1 -Installer $installer.FullName -Into (Join-Path $env:RUNNER_TEMP $installer.BaseName)
+            }
           } catch {
             Write-Host "::error::$($_.Exception.Message)"
             exit 1
           }
 
-      - name: Keep the installer for the release
+      - name: Keep the installers for the release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
-          path: ${{ steps.installer.outputs.path }}
+          path: target/release-files/*.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -289,7 +287,7 @@ jobs:
           VERSION: ${{ needs.windows.outputs.version }}
         run: |
           try {
-            $installer = @(Get-ChildItem new-installer -Filter *-setup.exe)
+            $installer = @(Get-ChildItem new-installer -Filter *-updater-only.exe)
             if ($installer.Count -ne 1) { throw "Expected one installer in the windows artifact, found $($installer.Count)" }
             ./scripts/check-upgrade.ps1 -Repo $env:REPO -Installer $installer[0].FullName -Version $env:VERSION -Work (Join-Path $env:RUNNER_TEMP 'upgrade')
           } catch {
@@ -333,15 +331,16 @@ jobs:
         run: |
           $found = @(Get-ChildItem release-files -Recurse -File)
           $found | ForEach-Object { Write-Host "$($_.Name) ($([math]::Round($_.Length / 1MB, 1)) MB)" }
-          foreach ($like in "*_$($env:VERSION)_*-setup.exe", "*_$($env:VERSION)_amd64.deb", "*-$($env:VERSION)-*.x86_64.rpm", "*_$($env:VERSION)_amd64.tar.gz") {
-            $matching = @($found | Where-Object Name -like $like)
-            if ($matching.Count -ne 1) {
-              Write-Host "::error::Expected one $like, found $($matching.Count)"
+          $version = [regex]::Escape($env:VERSION)
+          foreach ($like in "_${version}_x64-(setup|updater-only)\.exe", "_${version}_amd64(-updater-only)?\.deb", "-$version-\d+\.x86_64(-updater-only)?\.rpm", "_${version}_amd64(-updater-only)?\.tar\.gz") {
+            $matching = @($found | Where-Object Name -match "$like$")
+            if ($matching.Count -ne 2) {
+              Write-Host "::error::Expected two $like, found $($matching.Count)"
               exit 1
             }
           }
-          if ($found.Count -ne 4) {
-            Write-Host "::error::Expected four files, found $($found.Count)"
+          if ($found.Count -ne 8) {
+            Write-Host "::error::Expected eight files, found $($found.Count)"
             exit 1
           }
 
@@ -386,6 +385,7 @@ jobs:
             -Version $env:VERSION `
             -ArtifactPaths src, src-tauri, crates, native, managed, cameraunlock-core, headshot-runtime `
             -ProjectName $env:PRODUCT
+          [IO.File]::AppendAllText("$PWD/release-notes.txt", "`n" + [IO.File]::ReadAllText("$PWD/.github/release-files.md"))
 
       - name: Create GitHub Release
         shell: pwsh

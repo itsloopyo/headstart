@@ -38,8 +38,9 @@
 ; backend.uninstall-check and back; one that could not move it back leaves it there, and the
 ; next install or uninstall moves it back first.
 ;
-; A release does not carry the webcam tracker (src-tauri/src/webcam_pack.rs), so an install deletes
-; the webcam\ an earlier one left. What Headstart downloaded for itself is in HEADSTART_CONTENT,
+; The webcam tracker runs from where Headstart unpacks it (src-tauri/src/webcam_pack.rs), so an
+; install deletes the webcam\ a version before 0.1.0 left, and the webcam.pack a full installer
+; left, which the installer an update runs does not carry. What Headstart downloaded for itself is in HEADSTART_CONTENT,
 ; which the uninstaller deletes.
 
 !ifndef HEADSTART_CONTENT
@@ -241,6 +242,7 @@ Var HeadstartClosed
     !insertmacro HEADSTART_MOVE "backend" "backend.old"
   ${EndIf}
   RMDir /r "$INSTDIR\webcam"
+  Delete "$INSTDIR\webcam.pack"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL

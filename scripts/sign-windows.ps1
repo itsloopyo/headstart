@@ -4,7 +4,7 @@
 # Authenticode signs one file with SSL.com's eSigner. Tauri runs it for every exe and DLL the
 # installer carries that is not signed already, for the uninstaller and for the installer
 # (bundle.windows.signCommand in src-tauri/tauri.windows-signing.conf.json, which only
-# `pixi run bundle-signed` merges in). The credentials come from the environment, where the
+# `pixi run release-bundles` merges in). The credentials come from the environment, where the
 # release workflow puts them.
 param([Parameter(Mandatory)][string]$File)
 

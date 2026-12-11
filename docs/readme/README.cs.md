@@ -18,7 +18,7 @@ Běží na Windows a [na Linuxu](../../README.md#linux) u her, které hraješ p�
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="Stránka Hry v HeadStartu"></p>
 
-1. [Stáhni si HeadStart](https://github.com/itsloopyo/headstart/releases/latest), nainstaluj ho a otevři.
+1. [Stáhni si HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](../../README.md#linux)), nainstaluj ho a otevři.
 2. Na stránce **Tracker** vyber **Webkamera** a stiskni Spustit. Zelený rámeček kolem hlavy znamená,
    že tě vidí. Používáš něco jiného? Nasměruj to na adresu a port uvedené na té stránce.
 3. Podívej se na obrazovku a vteřinu nebo dvě nehýbej hlavou. Tím se nastaví střed webkamery. Znovu

@@ -27,7 +27,7 @@ pixi run dev                      # the window with hot reload
 pixi run build                    # the release build, target/release/headstart.exe, without the tests
 pixi run build debug              # a debug build, target/debug/headstart.exe, which lists pre-release games
 pixi run package                  # the tests, then the release installer, under target/release/bundle/nsis
-pixi run package slim             # the same without the webcam tracker, which is what a release ships
+pixi run package slim             # the same without the webcam tracker's files, as a release is built
 pixi run reset                    # for trying a first start: moves your HeadStart settings into a dated folder (packages and logs stay)
 ```
 
@@ -174,10 +174,14 @@ The update check fails if the old version leaves a file behind that a fresh inst
 The installer only overwrites files, apart from `backend\`, which it replaces whole. A release that
 renames or drops a file anywhere else needs `src-tauri/installer-hooks.nsh` to delete the old one.
 
-A release doesn't carry the webcam tracker. It names a download of it, and the Release workflow
-publishes that first, as a pre-release called `webcam-<system>-<key>`, if what it's made from has
-changed. `pixi run package slim` needs `pixi run webcam-pack make` first, to know what to name. Every
-other build carries the tracker.
+Every file of a release comes twice. The full one, for people to download, carries the webcam tracker.
+The `-updater-only` one doesn't, and it's the one the catalog names for updates. The tracker is a pack
+on a pre-release of its own, `webcam-<system>-<key>`, which the Release workflow publishes first if
+what it's made from has changed. To make a release's files here: `pixi run webcam-pack make`,
+`pixi run package slim`, `pixi run release-bundles --unsigned`. Every other build carries the
+tracker's files.
+
+headstart.decoupled.cam serves the full files, which the catalog names under `downloads`.
 
 ### Releasing games without a new version
 

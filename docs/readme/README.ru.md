@@ -20,7 +20,7 @@ Proton.
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="Страница «Игры» в HeadStart"></p>
 
-1. [Скачайте HeadStart](https://github.com/itsloopyo/headstart/releases/latest), установите и откройте.
+1. [Скачайте HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](../../README.md#linux)), установите и откройте.
 2. На странице **Трекер** выберите **Веб-камера** и нажмите «Старт». Зелёная рамка вокруг головы
    значит, что камера вас видит. Другой трекер? Укажите в нём адрес и порт с этой страницы.
 3. Посмотрите на экран и секунду-две не двигайте головой. Так задаётся центр для веб-камеры. Задать

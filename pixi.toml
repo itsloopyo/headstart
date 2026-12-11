@@ -30,8 +30,8 @@ build = { args = [{ arg = "mode", default = "release" }], depends-on = ["headsho
 # The same build with the headshot-runtime submodule left as it is, for release.ps1, which has
 # checked it already.
 app-build = { args = [{ arg = "mode", default = "release" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:build --debug --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:build{% else %}echo 'build: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
-# `pixi run package slim` is a release's build, which leaves out the webcam tracker and downloads it
-# instead (scripts/slim-build.mjs). Every other build carries it.
+# `pixi run package slim` is a release's build, which takes the webcam tracker from a pack
+# (scripts/slim-build.mjs). Every other build carries the tracker's files.
 package = { args = [{ arg = "mode", default = "full" }], cmd = "{% if mode == 'slim' %}node scripts/slim-build.mjs{% elif mode == 'full' %}pnpm tauri:build{% else %}echo 'package: the mode is full or slim, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "test"] }
 build-web = { cmd = "pnpm build", depends-on = ["deps"] }
 test-web = { cmd = "pnpm test", depends-on = ["deps"] }
@@ -104,14 +104,13 @@ sign-engines = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scri
 
 # SSL.com's CodeSignTool for scripts/sign-windows.ps1, checked against its pinned SHA-256.
 fetch-codesigntool = "node scripts/fetch-codesigntool.mjs"
-# Makes the installer again, code signed, from what `pixi run package` built. Every exe and
-# DLL it carries that is not signed already, the uninstaller and the installer go through
-# scripts/sign-windows.ps1 (76 files on 2026-11-16), which needs the ESIGNER_* credentials in
-# the environment. `tauri bundle` runs neither the web build nor cargo, so the release
-# workflow holds the credentials for this task alone, after the tests and the build ran
-# without them.
-# `pixi run bundle-signed slim` is for what `pixi run package slim` built.
-bundle-signed = { args = [{ arg = "mode", default = "full" }], cmd = "pnpm tauri bundle --config src-tauri/tauri.windows-signing.conf.json{% if mode == 'slim' %} --config src-tauri/tauri.slim.conf.json{% endif %}", depends-on = ["fetch-codesigntool"] }
+# The installers of a release, code signed, from what `pixi run package slim` built: the full one
+# people download and the one updates install (scripts/release-bundles.mjs). Every exe and DLL they
+# carry that is not signed already, the uninstaller and the installer go through
+# scripts/sign-windows.ps1, which needs the ESIGNER_* credentials in the environment. `tauri
+# bundle` runs neither the web build nor cargo, so the release workflow holds the credentials for
+# this task alone, after the tests and the build ran without them.
+release-bundles = { cmd = "node scripts/release-bundles.mjs", depends-on = ["fetch-codesigntool"] }
 
 # Every native backend, in one CMake tree per architecture (native/CMakeLists.txt), so
 # cameraunlock-core and native/common compile once. MSVC and CMake come from the host, Ninja,
@@ -275,6 +274,8 @@ native-test = { cmd = "ctest --test-dir native/build/x64 -C Release --output-on-
 native-x86-test = { cmd = "ctest --test-dir native/build/x86 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-x86-build", "native-wine-prefix"] }
 test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-seh-check"] }
 content-engines = { depends-on = ["native-test", "native-x86-test"] }
+# umask 022: as package's below.
+release-bundles = "bash -c 'umask 022 && node scripts/release-bundles.mjs'"
 # The tests, then the .deb, the .rpm and the .tar.gz, under target/release/bundle. Tauri leaves
 # the last version's packages there, so they go first.
 # umask 022: the .rpm keeps the modes of the files it packs (scripts/bundle-modes.mjs).

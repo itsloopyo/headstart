@@ -16,7 +16,7 @@ Windows에서 작동하며, Proton으로 플레이하는 게임이라면 [Linux�
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="HeadStart의 게임 페이지"></p>
 
-1. [HeadStart를 다운로드](https://github.com/itsloopyo/headstart/releases/latest)해 설치하고 실행하세요.
+1. [HeadStart를 다운로드](https://headstart.decoupled.cam/download/windows) ([Linux](../../README.md#linux))해 설치하고 실행하세요.
 2. **트래커** 페이지에서 **웹캠**을 고르고 ‘시작’을 누르세요. 머리 주위에 초록색 상자가 보이면 인식된 것입니다.
    다른 트래커를 쓰나요? 그 페이지에 나온 주소와 포트로 보내도록 설정하세요.
 3. 화면을 보고 1~2초 동안 머리를 움직이지 마세요. 그러면 웹캠의 중심이 잡힙니다.

@@ -19,7 +19,7 @@ Funciona en Windows, y [en Linux](../../README.md#linux) con los juegos que abre
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="La página “Juegos” de HeadStart"></p>
 
-1. [Descarga HeadStart](https://github.com/itsloopyo/headstart/releases/latest), instálalo y ábrelo.
+1. [Descarga HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](../../README.md#linux)), instálalo y ábrelo.
 2. En la página **Tracker**, elige **Webcam** y presiona **Iniciar**. Un recuadro verde alrededor de
    tu cabeza significa que te ve. ¿Usas otra cosa? Haz que envíe a la dirección y el puerto que
    aparecen en esa página.

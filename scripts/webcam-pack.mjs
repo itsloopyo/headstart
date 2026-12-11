@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-// The webcam tracker's pack, which a release downloads once instead of carrying it
+// The webcam tracker's pack, which a release's full installer carries and its updates download
 // (src-tauri/src/webcam_pack.rs). Its GitHub release webcam-<system>-<key> is named by a hash of
 // what it is made from, so HeadStart releases share one until that changes.
-//   pixi run webcam-pack find       whether that release is out: its address goes in target/webcam/pack.json
+//   pixi run webcam-pack find       whether that release is out: if it is, fetches the pack into target/webcam
 //   pixi run webcam-pack make       makes the pack, for one that is not
 //   pixi run webcam-pack publish <folder>   publishes the pack in <folder>, or checks the one that is out
 import { spawnSync } from "node:child_process";
@@ -63,8 +63,14 @@ function write(pack) {
 async function find() {
   const tag = `webcam-${system}-${key()}`;
   const pack = await released(tag, name);
-  if (pack) write(pack);
-  else console.log(`There is no release ${tag} yet.`);
+  if (pack) {
+    const answer = await fetch(pack.url);
+    if (!answer.ok) throw new Error(`${pack.url} answered ${answer.status}`);
+    const bytes = Buffer.from(await answer.arrayBuffer());
+    if (sha256(bytes) !== pack.sha256) throw new Error(`${pack.url} is not the file GitHub says it is`);
+    write(pack);
+    writeFileSync(join(out, name), bytes);
+  } else console.log(`There is no release ${tag} yet.`);
   appendFileSync(process.env.GITHUB_OUTPUT, `found=${pack !== null}\n`);
 }
 

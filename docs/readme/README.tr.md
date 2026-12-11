@@ -19,7 +19,7 @@ Windows'ta çalışır. Proton ile oynadığın oyunlarda [Linux'ta](../../READM
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="HeadStart'ın Oyunlar sayfası"></p>
 
-1. [HeadStart'ı indir](https://github.com/itsloopyo/headstart/releases/latest), kur ve aç.
+1. [HeadStart'ı indir](https://headstart.decoupled.cam/download/windows) ([Linux](../../README.md#linux)), kur ve aç.
 2. **Tracker** sayfasında **Webcam**'i seç ve **Başlat**'a bas. Kafanın etrafındaki yeşil kutu, seni
    gördüğü anlamına gelir. Başka bir şey mi kullanıyorsun? Onu o sayfada yazan adrese ve porta yönlendir.
 3. Ekrana bak ve kafanı bir iki saniye sabit tut. Bu, webcam'in merkezini ayarlar. İstediğin zaman

@@ -19,7 +19,7 @@ Gira su Windows e, per i giochi che usi con Proton, anche [su Linux](../../READM
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="La pagina Giochi di HeadStart"></p>
 
-1. [Scarica HeadStart](https://github.com/itsloopyo/headstart/releases/latest), installalo e aprilo.
+1. [Scarica HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](../../README.md#linux)), installalo e aprilo.
 2. Nella pagina **Tracker**, scegli **Webcam** e premi Avvia. Un riquadro verde attorno alla testa
    vuol dire che ti vede. Usi qualcos'altro? Fallo inviare all'indirizzo e alla porta indicati in
    quella pagina.

@@ -18,7 +18,7 @@ Działa na Windows, a [na Linuksie](../../README.md#linux) z grami uruchamianymi
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="Strona Gry w HeadStarcie"></p>
 
-1. [Pobierz HeadStarta](https://github.com/itsloopyo/headstart/releases/latest), zainstaluj go i otwórz.
+1. [Pobierz HeadStarta](https://headstart.decoupled.cam/download/windows) ([Linux](../../README.md#linux)), zainstaluj go i otwórz.
 2. Na stronie **Tracker** wybierz **Kamerka** i naciśnij Start. Zielona ramka wokół głowy oznacza, że
    kamerka cię widzi. Używasz czegoś innego? Ustaw w nim adres i port podane na tej stronie.
 3. Spójrz na ekran i przez sekundę lub dwie nie ruszaj głową. To ustala środek kamerki. Klawiszem

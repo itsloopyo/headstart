@@ -16,7 +16,7 @@ HeadStart 支援 Windows。用 Proton 玩的遊戲，[在 Linux 上](../../READM
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="HeadStart 的「遊戲」頁面"></p>
 
-1. [下載 HeadStart](https://github.com/itsloopyo/headstart/releases/latest)，安裝並開啟。
+1. [下載 HeadStart](https://headstart.decoupled.cam/download/windows)（[Linux](../../README.md#linux)），安裝並開啟。
 2. 在**追蹤器**頁面選**視訊鏡頭**，按「啟動」。看到綠框圍住你的頭，就代表它看得到你。用別的追蹤器嗎？讓它傳送到那個頁面顯示的位址和連接埠。
 3. 看著螢幕，頭保持一兩秒不動，視訊鏡頭的中心點就設好了。隨時可以按 Delete 重新設定。
 4. 在**遊戲**頁面點一款遊戲，就能啟動。

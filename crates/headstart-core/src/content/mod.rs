@@ -546,6 +546,15 @@ mod tests {
         install_webcam(&served, &root, &pack, &mut |_| {}).unwrap();
         assert_eq!(read(webcam_dir(&root, &pack).join("onnxruntime.dll")), "library");
         assert_eq!(read(webcam_dir(&root, &pack).join("models/headshot/a.onnx")), "model");
+        let carried = dir.path().join("webcam.pack");
+        std::fs::write(&carried, pack::tests::pack_of(&[("onnxruntime.dll", b"library"), ("models/headshot/a.onnx", b"model")])).unwrap();
+        std::fs::remove_dir_all(webcam_dir(&root, &pack)).unwrap();
+        install_webcam(&crate::package::store::OnDisk(&carried), &root, &pack, &mut |_| {}).unwrap();
+        assert_eq!(read(webcam_dir(&root, &pack).join("models/headshot/a.onnx")), "model");
+        std::fs::write(&carried, "another version's").unwrap();
+        std::fs::remove_dir_all(webcam_dir(&root, &pack)).unwrap();
+        assert!(install_webcam(&crate::package::store::OnDisk(&carried), &root, &pack, &mut |_| {}).is_err());
+        install_webcam(&served, &root, &pack, &mut |_| {}).unwrap();
         std::fs::create_dir_all(root.join("webcam-old/models")).unwrap();
         std::fs::create_dir_all(root.join("0.0.6-r1")).unwrap();
         tidy_webcams(&root, &pack).unwrap();

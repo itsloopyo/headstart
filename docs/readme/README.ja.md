@@ -16,7 +16,7 @@ Windowsで動作します。Protonで遊ぶゲームなら、[Linuxでも](../..
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="HeadStartのゲームページ"></p>
 
-1. [HeadStartをダウンロード](https://github.com/itsloopyo/headstart/releases/latest)し、インストールして開きます。
+1. [HeadStartをダウンロード](https://headstart.decoupled.cam/download/windows)（[Linux](../../README.md#linux)）し、インストールして開きます。
 2. **トラッカー**ページで**Webカメラ**を選び、「開始」を押します。頭のまわりに緑の枠が出れば、認識されています。Webカメラ以外を使う場合は、このページに表示されたアドレスとポートに送信してください。
 3. 画面を見て、1～2秒ほど頭を動かさずにいると、Webカメラの正面が決まります。Deleteキーを押せば、いつでも決め直せます。
 4. **ゲーム**ページでゲームをクリックすると起動します。

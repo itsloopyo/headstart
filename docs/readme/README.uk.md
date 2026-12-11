@@ -17,7 +17,7 @@
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="Сторінка «Ігри» в HeadStart"></p>
 
-1. [Завантажте HeadStart](https://github.com/itsloopyo/headstart/releases/latest), встановіть і відкрийте.
+1. [Завантажте HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](../../README.md#linux)), встановіть і відкрийте.
 2. На сторінці **Трекер** виберіть **Вебкамера** й натисніть «Запустити». Зелена рамка навколо голови
    означає, що вебкамера вас бачить. Маєте щось інше? Надсилайте дані на адресу й порт, указані на цій
    сторінці.

@@ -16,7 +16,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -41,6 +41,26 @@ impl Source for Web {
         match head.status {
             200 => Ok(()),
             status => Err(format!("{url} answered {status}")),
+        }
+    }
+}
+
+/// One file, whatever is asked for, where an installer carried a download.
+pub struct OnDisk<'a>(pub &'a Path);
+
+impl Source for OnDisk<'_> {
+    fn fetch(&self, _url: &str, limit: u64, sink: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String> {
+        let failed = |e: std::io::Error| format!("reading {}: {e}", self.0.display());
+        let mut file = File::open(self.0).map_err(failed)?.take(limit + 1);
+        let mut chunk = vec![0; 1 << 16];
+        let mut left = limit;
+        loop {
+            let n = file.read(&mut chunk).map_err(failed)?;
+            if n == 0 {
+                return Ok(());
+            }
+            left = left.checked_sub(n as u64).ok_or_else(|| format!("{} is over {limit} bytes", self.0.display()))?;
+            sink(&chunk[..n])?;
         }
     }
 }

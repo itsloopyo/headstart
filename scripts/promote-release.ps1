@@ -78,6 +78,7 @@ try {
     Pop-Location
 }
 
+[IO.File]::AppendAllText($notesFile, "`n" + [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) '.github\release-files.md')))
 gh release edit $Tag --repo $Repo --prerelease=false --latest --notes-file $notesFile
 if ($LASTEXITCODE -ne 0) { throw "gh release edit $Tag failed" }
 $now = Get-Api "repos/$Repo/releases/latest"

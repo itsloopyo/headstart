@@ -27,7 +27,9 @@ $install = Start-Process -FilePath $Installer -ArgumentList "/S /NS /D=$Into" -W
 if ($install.ExitCode -ne 0) { throw "The silent install of $Installer exited $($install.ExitCode)" }
 if (-not (Test-Path -LiteralPath (Join-Path $Into 'uninstall.exe'))) { throw "The install put no uninstall.exe in $Into" }
 
-if (Test-Path -LiteralPath (Join-Path $Into 'webcam')) { throw "$Installer carries the webcam tracker, which a release downloads: it was not made by 'pixi run bundle-signed slim'" }
+if (Test-Path -LiteralPath (Join-Path $Into 'webcam')) { throw "$Installer carries the webcam tracker's files, whose DLL goes unsigned: it was not made by 'pixi run release-bundles'" }
+$carries = Test-Path -LiteralPath (Join-Path $Into 'webcam.pack')
+if ($carries -eq ($Installer -like '*-updater-only.exe')) { throw "$Installer $(if ($carries) { 'carries' } else { 'does not carry' }) the webcam tracker's pack: only the full installer does" }
 
 $files = @(Get-ChildItem -LiteralPath $Into -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' })
 $bad = [Collections.Generic.List[string]]::new()

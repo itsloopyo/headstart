@@ -18,7 +18,7 @@ Head Tracking สำหรับเกม PC หันหัวเพื่อ�
 
 <p align="center"><img src="../../assets/games-page.jpg" width="800" alt="หน้าเกมของ HeadStart"></p>
 
-1. [ดาวน์โหลด HeadStart](https://github.com/itsloopyo/headstart/releases/latest) ติดตั้งแล้วเปิดขึ้นมา
+1. [ดาวน์โหลด HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](../../README.md#linux)) ติดตั้งแล้วเปิดขึ้นมา
 2. ในหน้า **แทร็กเกอร์** เลือก **เว็บแคม** แล้วกด “เริ่ม” ถ้าเห็นกรอบสีเขียวรอบหัวแปลว่ากล้องมองเห็นคุณแล้ว
    ถ้าใช้อย่างอื่น ให้ตั้งให้ส่งมาที่ที่อยู่และพอร์ตที่แสดงในหน้านั้น
 3. มองจอแล้วอยู่นิ่งๆ สักหนึ่งหรือสองวินาที เพื่อตั้งจุดกึ่งกลางของเว็บแคม กด Delete เพื่อตั้งใหม่ได้ทุกเมื่อ

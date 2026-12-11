@@ -18,7 +18,7 @@ It runs on Windows, and [on Linux](#linux) for games you play through Proton.
 
 <p align="center"><img src="assets/games-page.jpg" width="800" alt="HeadStart's Games page"></p>
 
-1. [Download HeadStart](https://github.com/itsloopyo/headstart/releases/latest), install it and open it.
+1. [Download HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](#linux)), install it and open it.
 2. On the **Tracker** page, pick **Webcam** and press Start. A green box around your head means it
    can see you. Using something else? Point it at the address and port shown on that page.
 3. Look at the screen and keep your head still for a second or two. That sets the webcam's centre.
@@ -212,11 +212,11 @@ with your head.
 
 Pick the download for your distribution:
 
-- **Ubuntu 24.04, Mint 22, Pop!_OS and later:** the `.deb`.
-- **Fedora 40 and later, and Nobara:** the `.x86_64.rpm`. On Bazzite, Silverblue and other
+- **Ubuntu 24.04, Mint 22, Pop!_OS and later:** the [`.deb`](https://headstart.decoupled.cam/download/deb).
+- **Fedora 40 and later, and Nobara:** the [`.x86_64.rpm`](https://github.com/itsloopyo/headstart/releases/latest). On Bazzite, Silverblue and other
   image-based Fedoras, install it with `rpm-ostree install`. It doesn't update itself there:
   install each new version the same way.
-- **Anything else:** the `.tar.gz`. Unpack it somewhere in your home folder and run
+- **Anything else:** the [`.tar.gz`](https://headstart.decoupled.cam/download/tar). Unpack it somewhere in your home folder and run
   `Headstart/bin/headstart`. It needs WebKitGTK 4.1, GTK 3, libayatana-appindicator, zenity, `gdbus` and
   `notify-send`, which you install yourself:
 
