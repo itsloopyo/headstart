@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.2] - 2026-12-11
+
+### Added
+
+- add a hidden Test updates switch that updates HeadStart to a pre-release, for trying an update before it is out
+
+### Fixed
+
+- running a newer installer by hand updates HeadStart in place, so the webcam tracker is not deleted
+
 ## [0.1.1] - 2026-12-11
 
 ### Added
