@@ -8,9 +8,9 @@
 
 .DESCRIPTION
     Runs start to finish with no questions:
-    1. Resolve the version, check main, a clean tree, .lab ignored, the tag absent, and that
-       the headshot-runtime commit the repo pins is a published headshot-runtime release
-    2. pixi run test, before any file is edited
+    1. Resolve the version, check main, a clean tree, .lab ignored, the tag absent, and move
+       the headshot-runtime submodule to its latest published release
+    2. pixi run test, before any file is edited, then commit the headshot-runtime pin if it moved
     3. Write the CHANGELOG entry
     4. Set the version in Cargo.toml, src-tauri/tauri.conf.json, package.json and pixi.toml
     5. pixi run app-build, which also brings Cargo.lock up to the new version
@@ -84,7 +84,13 @@ $tag = "v$Version"
 
 $branch = (& git rev-parse --abbrev-ref HEAD).Trim()
 if ($branch -ne "main") { Fail "releases are cut from main, and this is '$branch'" }
-if (-not (Test-CleanGitStatus)) { Fail "the working tree has uncommitted changes" }
+# A local build leaves the headshot-runtime submodule on that project's tip, and Cargo.lock at its
+# dependencies; the release sets both below.
+$changes = @(& git status --porcelain | Where-Object { $_ -notmatch '^.[ M] (headshot-runtime|Cargo\.lock)$' })
+if ($LASTEXITCODE -ne 0) { Fail "git status failed" }
+if ($changes) { Fail "the working tree has uncommitted changes:`n$($changes -join "`n")" }
+& git diff --cached --quiet
+if ($LASTEXITCODE -ne 0) { Fail "there are staged changes: commit them, or git restore --staged ." }
 if (Test-GitTagExists -Tag $tag) { Fail "tag $tag already exists" }
 
 # A main that origin has moved past would be tested, built, committed and tagged before the
@@ -97,8 +103,8 @@ if ($LASTEXITCODE -ne 0) { Fail "origin/main has commits this main does not: reb
 if ($LASTEXITCODE -ne 0) { Fail ".lab/ is not in .gitignore" }
 if (& git ls-files .lab) { Fail "files under .lab are tracked, so nothing is pushed" }
 
-& pixi run headshot-runtime-released
-if ($LASTEXITCODE -ne 0) { Fail "a release carries only a released headshot-runtime. Nothing was changed." }
+& node scripts/headshot-runtime.mjs latest
+if ($LASTEXITCODE -ne 0) { Fail "a release carries only a released headshot-runtime." }
 
 Write-Host "Releasing $currentVersion -> $Version" -ForegroundColor Cyan
 
@@ -108,6 +114,14 @@ try {
 } catch {
     Fail "$($_.Exception.Message). Nothing was changed."
 }
+
+if (& git status --porcelain '--' headshot-runtime Cargo.lock) {
+    $runtimeTag = & git -C headshot-runtime describe --tags --exact-match
+    if ($LASTEXITCODE -ne 0) { Fail "the headshot-runtime submodule is not on a release tag" }
+    Invoke-Git commit --quiet -m "chore: pin headshot-runtime to $runtimeTag" '--' headshot-runtime Cargo.lock
+}
+& pixi run headshot-runtime-released
+if ($LASTEXITCODE -ne 0) { Fail "a release carries only a released headshot-runtime." }
 
 # Before the version files: when this throws (no commit since the last tag), the tree is still clean.
 Write-Host "Writing the CHANGELOG entry..." -ForegroundColor Cyan

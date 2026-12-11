@@ -20,7 +20,8 @@ prune-resources = "node scripts/prune-stale-resources.mjs"
 # The window with hot reload. A debug build, so it carries the pre-release games
 # (scripts/prerelease.mjs).
 # `pixi run dev release` runs the release build the same way: optimized, the released games only.
-dev = { args = [{ arg = "mode", default = "debug" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:dev --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:dev --release{% else %}echo 'dev: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
+dev = { args = [{ arg = "mode", default = "debug" }], depends-on = ["headshot-runtime", { task = "app-dev", args = ["{{ mode }}"] }] }
+app-dev = { args = [{ arg = "mode", default = "debug" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:dev --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:dev --release{% else %}echo 'dev: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
 # `pixi run build` is the release build, target/release/headstart.exe, without the tests `package`
 # runs first. `pixi run build debug` is a debug build, target/debug/headstart.exe (its installer
 # under target/debug/bundle/nsis): it carries the pre-release games from the private
@@ -28,7 +29,7 @@ dev = { args = [{ arg = "mode", default = "debug" }], cmd = "{% if mode == 'debu
 # them (PRERELEASE_SHOWN in src-tauri/src/lib.rs). The backends are the Release ones either way.
 build = { args = [{ arg = "mode", default = "release" }], depends-on = ["headshot-runtime", { task = "app-build", args = ["{{ mode }}"] }] }
 # The same build with the headshot-runtime submodule left as it is, for release.ps1, which has
-# checked it already.
+# set it already.
 app-build = { args = [{ arg = "mode", default = "release" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:build --debug --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:build{% else %}echo 'build: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
 # `pixi run package slim` is a release's build, which takes the webcam tracker from a pack
 # (scripts/slim-build.mjs). Every other build carries the tracker's files.
@@ -37,14 +38,12 @@ build-web = { cmd = "pnpm build", depends-on = ["deps"] }
 test-web = { cmd = "pnpm test", depends-on = ["deps"] }
 
 build-cli = "cargo build --release -p headstart-cli"
-# Before a local build: the headshot-runtime submodule moves to the commit the repo pins (the
-# staged one, if `git add headshot-runtime` staged another). A submodule with changes of its own
-# is left alone and built as it is. Not in package: CI checks out the pinned commit itself.
-headshot-runtime = "node scripts/headshot-runtime.mjs pin"
-# The only way the pin moves to a new headshot-runtime: to its latest published release, with the
-# whole suite run on it, committed alone. It refuses when that release does not contain the pinned commit.
-bump-headshot-runtime = "node scripts/headshot-runtime.mjs bump"
-# For release.ps1: fails unless the pinned commit is a published headshot-runtime release.
+# Before a local build: the headshot-runtime submodule moves to that project's tip, the furthest along
+# of ../headshot-runtime's main and GitHub's. A submodule with changes of its own is left alone and
+# built as it is. Not in package: CI checks out the pinned commit itself, and release.ps1 moves the
+# pin to the latest published release.
+headshot-runtime = "node scripts/headshot-runtime.mjs tip"
+# For release.ps1 and the release workflow: fails unless the pinned commit is a published headshot-runtime release.
 headshot-runtime-released = "node scripts/headshot-runtime.mjs released"
 # onnxruntime.dll for the webcam tracker, into vendor/onnxruntime/win32-x64, by the tool
 # headshot-runtime gets its own with. On Windows that tool runs headshot-runtime's

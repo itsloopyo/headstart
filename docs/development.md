@@ -53,18 +53,14 @@ Never ship anything from the `-build-dev` tasks. They let the test rig send inpu
 
 ### The headshot-runtime submodule
 
-HeadStart builds against the headshot-runtime commit this repo pins. `pixi run build` checks that commit
-out first. `dev`, `test` and `package` use whatever is there. Only a commit moves the pin.
+`pixi run dev` and `pixi run build` use headshot-runtime's tip: whichever is further along of `main` in
+`../headshot-runtime` and `main` on GitHub. `test` and `package` use whatever the submodule is on.
 
-- **Moving to the latest release:** `pixi run bump-headshot-runtime`. It runs the tests and commits the
-  new pin. It needs a clean tree, and refuses if the release doesn't include the commit you're on.
-- **Trying something unreleased:** check the commit out in the submodule and run
-  `git add headshot-runtime`. It's fine to land that on main while you're working on it.
-- **Releasing HeadStart:** `pixi run release` refuses unless the pin is a published headshot-runtime
-  release. `pixi run headshot-runtime-released` checks.
+`pixi run release` uses headshot-runtime's latest published release, and commits the new pin itself. If
+the tip has newer tracker code than that release, it stops and lists it: run `pixi run release patch` in
+headshot-runtime first.
 
-If the submodule has uncommitted changes, they get built, and the build tells you. If it's on a commit
-that isn't staged or on any branch or tag, the build stops.
+If the submodule has uncommitted changes, they get built, and the build tells you.
 
 ### Testing the webcam tracker
 

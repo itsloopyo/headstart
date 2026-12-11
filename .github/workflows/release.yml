@@ -137,7 +137,7 @@ jobs:
         run: |
           pixi run headshot-runtime-released
           if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::The pinned headshot-runtime commit is not a published release. Release headshot-runtime, run 'pixi run bump-headshot-runtime', and tag again."
+            Write-Host "::error::The pinned headshot-runtime commit is not a published release. Release headshot-runtime, then run 'pixi run release' again."
             exit 1
           }
 

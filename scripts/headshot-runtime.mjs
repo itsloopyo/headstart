@@ -57,30 +57,47 @@ function tagCommit(tag) {
   return git(submodule, "rev-parse", `refs/tags/${tag}^{commit}`);
 }
 
-function pin() {
-  const to = pinned();
-  const from = checkedOut();
+// The sibling checkout is beside the main checkout, from a worktree too.
+const sibling = path.join(path.dirname(path.dirname(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))), "headshot-runtime");
+
+// Every main there is to build: GitHub's, and the sibling checkout's if there is one. Fetched
+// into the submodule, so builds in several worktrees never race on the sibling's refs.
+function mains() {
+  git(submodule, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main");
+  const found = [["origin/main", git(submodule, "rev-parse", "refs/remotes/origin/main")]];
+  if (existsSync(path.join(sibling, ".git"))) {
+    git(submodule, "fetch", "--quiet", sibling, "+refs/heads/main:refs/remotes/sibling/main");
+    found.push([`main in ${sibling}`, git(submodule, "rev-parse", "refs/remotes/sibling/main")]);
+  }
+  return found;
+}
+
+const contains = (commit, other) => succeeds(submodule, "merge-base", "--is-ancestor", other, commit);
+
+function tip() {
   const dirty = changes();
   if (dirty) {
-    const where = from === to ? "the commit the repo pins" : `${short(from)}, and the repo pins ${short(to)}`;
-    console.log(`headshot-runtime: the submodule has changes of its own, so this build is of them, on ${where}:\n${dirty}`);
-  } else if (from === to) {
-    console.log(`headshot-runtime: the submodule is on ${short(to)}, the commit the repo pins`);
-  } else {
-    // A commit made in the submodule and not staged here would be left on no branch by the move.
-    // checkOut fetches a pin by SHA, which moves no remote ref, so an earlier pin can be on the
-    // remote's main and still held by nothing here until the remote's branches are read.
-    const held = () => git(submodule, "for-each-ref", "--count=1", "--contains", from);
-    if (!held()) git(submodule, "fetch", "--quiet", "origin");
-    if (!held()) {
-      throw new Error(
-        `headshot-runtime: the submodule is on ${short(from)}, which no branch or tag of it holds, and the repo pins ${short(to)}. ` +
-          `To build ${short(from)}: git add headshot-runtime. To drop it: git -C headshot-runtime checkout --detach ${short(to)}`,
-      );
-    }
-    checkOut(to);
-    console.log(`headshot-runtime: moved the submodule from ${short(from)} to ${short(to)}, the commit the repo pins`);
+    console.log(`headshot-runtime: the submodule has changes of its own, so this build is of them, on ${short(checkedOut())}:\n${dirty}`);
+    return;
   }
+  const [[name, main], ...others] = mains();
+  let [from, tip] = [name, main];
+  for (const [other, commit] of others) {
+    if (contains(commit, tip)) [from, tip] = [other, commit];
+    else if (!contains(tip, commit)) {
+      throw new Error(`headshot-runtime: ${from} (${short(tip)}) and ${other} (${short(commit)}) have diverged: settle it in ${sibling}`);
+    }
+  }
+  const was = checkedOut();
+  if (!contains(tip, was) && !git(submodule, "for-each-ref", "--count=1", "--contains", was)) {
+    throw new Error(
+      `headshot-runtime: the submodule is on ${short(was)}, which no branch or tag of it holds. ` +
+        `To drop it: git -C headshot-runtime checkout --detach ${short(tip)}`,
+    );
+  }
+  if (was !== tip) git(submodule, "checkout", "--quiet", "--detach", tip);
+  console.log(`headshot-runtime: this build is of ${short(tip)}, the tip (${from})`);
+  if (pinned() !== tip) console.log(`headshot-runtime: the repo pins ${short(pinned())}, which is what GitHub's builds use until a release moves it`);
 }
 
 // Asked of GitHub alone: the release workflow's checkout keeps no credentials for the
@@ -106,50 +123,37 @@ async function released() {
   if (!tag) {
     throw new Error(
       `headshot-runtime: the repo pins ${short(head)}, which is no published release of headshot-runtime. ` +
-        "Release it there: pixi run release patch|minor|major makes the tag, whose workflow leaves the release a draft; " +
-        "then, on the owner's Windows machine with the tag checked out, pixi run -e native publish-engines vX.Y.Z publishes it. " +
-        "Then pixi run bump-headshot-runtime here",
+        "Release it there: pixi run release patch|minor|major",
     );
   }
   console.log(`headshot-runtime: the repo pins ${tag} (${short(head)}), a published release`);
 }
 
-async function bump() {
-  const from = git(repo, "ls-tree", "HEAD", "headshot-runtime").split(/\s+/)[2];
-  if (pinned() !== from || checkedOut() !== from || changes()) {
-    throw new Error(`headshot-runtime: the submodule is not cleanly on ${short(from)}, the commit the last commit pins`);
-  }
-  const uncommitted = git(repo, "status", "--porcelain");
-  if (uncommitted) {
-    throw new Error(`headshot-runtime: the suite must run on the tree the pin is committed to, and this one has changes:
-${uncommitted}`);
-  }
-  // releases/latest skips drafts and pre-releases, so a release whose workflow has not yet
-  // published it is never picked up.
+// What HeadStart takes from headshot-runtime (scripts/webcam-pack.mjs and the crates' Cargo.toml).
+const CARRIED = [
+  "crates/headshot", "crates/headshot-ort", "crates/headshot-v4l2", "models",
+  "tools/fetch_onnxruntime.py", "tools/build_onnxruntime.py", "tools/native_bundle.py",
+];
+
+// For release.ps1, which runs the suite on it and commits it.
+async function latest() {
+  const dirty = changes();
+  if (dirty) throw new Error(`headshot-runtime: the submodule has changes of its own:\n${dirty}`);
   const { tag_name: tag } = await github("releases/latest");
   const to = tagCommit(tag);
-  if (to === from) {
-    console.log(`headshot-runtime: the repo already pins ${tag} (${short(to)}), the latest published release`);
-    return;
+  if (!contains(to, pinned())) {
+    throw new Error(`headshot-runtime: the repo pins ${short(pinned())}, which ${tag} does not contain. In ${sibling}: pixi run release patch`);
   }
-  if (!succeeds(submodule, "merge-base", "--is-ancestor", from, to)) {
-    throw new Error(
-      `headshot-runtime: the repo pins ${short(from)}, which ${tag} (${short(to)}) does not contain, so moving to ${tag} would drop work. ` +
-        "Release headshot-runtime first (pixi run release patch|minor|major there)",
-    );
+  // A local build is of the tip, so a release short of it would not be what was tried.
+  for (const [name, commit] of mains()) {
+    const newer = git(submodule, "log", "--format=  %h %s", `${to}..${commit}`, "--", ...CARRIED);
+    if (newer) throw new Error(`headshot-runtime: ${name} has work that ${tag} does not:\n${newer}\nIn ${sibling}: pixi run release patch`);
   }
-  const commits = git(submodule, "log", "--format=- %s", `${from}..${to}`);
   checkOut(to);
-  console.log(`headshot-runtime: moved the submodule from ${short(from)} to ${tag} (${short(to)}); running the suite on it`);
-  if (spawnSync("pixi run test", { cwd: repo, stdio: "inherit", shell: true }).status !== 0) {
-    checkOut(from);
-    throw new Error(`headshot-runtime: the suite failed on ${tag}, so the pin stays on ${short(from)} and the submodule is back on it`);
-  }
-  git(repo, "commit", "--quiet", "-m", `chore: pin headshot-runtime to ${tag}`, "-m", commits, "--", "headshot-runtime");
-  console.log(`headshot-runtime: committed the pin on ${tag} (${short(to)})`);
+  console.log(`headshot-runtime: the release carries ${tag} (${short(to)})`);
 }
 
-const tasks = { pin, released, bump };
+const tasks = { tip, released, latest };
 const task = tasks[process.argv[2]];
 if (!task) throw new Error(`headshot-runtime: the task is one of ${Object.keys(tasks).join(", ")}, not ${process.argv[2]}`);
 await task();

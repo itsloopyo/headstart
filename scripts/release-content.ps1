@@ -24,6 +24,8 @@ if ($branch -notmatch '^content-(\d+\.\d+\.\d+)$') {
     throw "Content is released from a branch content-X.Y.Z that starts at the tag vX.Y.Z, and this is '$branch'. Anything else would also ship what is not released yet. To make one: git switch -c content-X.Y.Z vX.Y.Z, then git cherry-pick -x each commit from main"
 }
 $app = $Matches[1]
+# A local build leaves the headshot-runtime submodule on that project's tip.
+if (-not (& git -C headshot-runtime status --porcelain)) { Invoke-Git submodule update --quiet headshot-runtime }
 if (-not (Test-CleanGitStatus)) { throw "The working tree has uncommitted changes" }
 & git check-ignore -q .lab/x
 if ($LASTEXITCODE -ne 0) { throw ".lab/ is not in .gitignore" }
