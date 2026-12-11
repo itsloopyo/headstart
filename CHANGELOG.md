@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.3] - 2026-12-11
+
+### Added
+
+- the Unreal 2 backend reads sights from a number and moves a second crosshair clip with the aim
+- BioShock 2 and BioShock 2 Remastered leave pre-release
+
+### Fixed
+
+- BioShock 2's gun no longer swings further than the world when the head turns
+
 ## [0.1.2] - 2026-12-11
 
 ### Added
