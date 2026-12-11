@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.1] - 2026-12-11
+
+### Added
+
+- rename the webcam's Hold smoothing to Headlock
+
+### Fixed
+
+- keep the crosshair on the aim in BioShock 2, and in BioShock 2 Remastered on ultrawide screens
+
 ## [0.1.0] - 2026-12-11
 
 ### Added
