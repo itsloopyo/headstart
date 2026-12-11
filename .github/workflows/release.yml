@@ -404,3 +404,11 @@ jobs:
             Write-Host "::error::Failed to create the GitHub release"
             exit 1
           }
+
+      # A copy with Test updates on updates to it (docs/updates.md). The token is the one promote.yml has.
+      - name: Have the catalog name it for testing
+        shell: pwsh
+        env:
+          CAMERAUNLOCK_CATALOG_TOKEN: ${{ secrets.CAMERAUNLOCK_CATALOG_TOKEN }}
+          VERSION: ${{ needs.windows.outputs.version }}
+        run: ./scripts/preview-release.ps1 -Version $env:VERSION -Token $env:CAMERAUNLOCK_CATALOG_TOKEN

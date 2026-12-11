@@ -16,7 +16,7 @@ use headstart_core::game_files::Known;
 use headstart_core::locale::Msg;
 use headstart_core::msg;
 use headstart_core::package::store::Web;
-use headstart_core::package::{self, sign, AppRelease};
+use headstart_core::package::{self, sign, AppRelease, Catalog};
 use headstart_core::update::{self, Offer};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -171,11 +171,16 @@ fn install(app: &AppHandle, copy: &Installed, dir: &Path, app_release: &AppRelea
     }
 }
 
+fn offer(app: &AppHandle, copy: &Installed, catalog: &Catalog, running: &str) -> Result<Offer, String> {
+    let testing = app.state::<App>().settings_with(|f| f.test_updates())?;
+    update::offered(catalog, |named| copy.entry(named), testing, running).map_err(|e| e.to_string())
+}
+
 /// What the catalog Headstart kept offers this Headstart.
-fn kept_offer(copy: &Installed, running: &str) -> Result<Offer, String> {
+fn kept_offer(app: &AppHandle, copy: &Installed, running: &str) -> Result<Offer, String> {
     let known = Known::from_os().map_err(|e| e.to_string())?;
     match package::kept_catalog(&known.catalog(), sign::CATALOG_KEY).map_err(|e| e.to_string())? {
-        Some((catalog, _)) => update::offer(copy.entry(&catalog), running).map_err(|e| e.to_string()),
+        Some((catalog, _)) => offer(app, copy, &catalog, running),
         None => Ok(Offer::None),
     }
 }
@@ -193,7 +198,7 @@ fn at_start(app: &AppHandle, copy: &Installed) -> Result<(), Msg> {
     if !app.state::<App>().settings_with(|f| f.update_automatically())? {
         return Ok(());
     }
-    let Offer::Newer(app_release) = kept_offer(copy, &running)? else { return Ok(()) };
+    let Offer::Newer(app_release) = kept_offer(app, copy, &running)? else { return Ok(()) };
     if !update::installer_path(&dir, &app_release.version).is_file() {
         return Ok(());
     }
@@ -288,7 +293,7 @@ fn step(app: &AppHandle) -> Result<(), String> {
     let (Some(copy), Some(catalog)) = (&updates.copy, app.state::<Packages>().catalog()) else { return Ok(()) };
     let running = running_version(app);
     let dir = update_dir()?;
-    let app_release = match update::offer(copy.entry(&catalog), &running).map_err(|e| e.to_string())? {
+    let app_release = match offer(app, copy, &catalog, &running)? {
         Offer::None => {
             if *updates.phase.lock() != Phase::UpToDate {
                 update::discard(&dir).map_err(|e| e.to_string())?;
@@ -419,12 +424,25 @@ pub fn update_state(app: AppHandle) -> UpdateView {
     UpdateView { running: running_version(&app), phase, content: crate::content::phase(&app), asks_password: updates.copy.as_ref().is_some_and(Installed::asks_password), problem }
 }
 
+/// Fetches the catalog and looks at it now, rather than at the next six hours' fetch: the hidden
+/// Check now button, for testing updates.
+#[tauri::command]
+pub async fn check_for_update(app: AppHandle) -> Result<UpdateView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::packages::fetch_catalog(&app)?;
+        step(&app)?;
+        Ok(update_state(app))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// The release the phase names, read again from the catalog in use.
 fn offered(app: &AppHandle, version: &str) -> Result<AppRelease, String> {
     let catalog = app.state::<Packages>().catalog().ok_or("HeadStart has no catalog yet")?;
     let updates = app.state::<Updates>();
     let copy = updates.copy.as_ref().ok_or("this copy of HeadStart does not update itself")?;
-    match update::offer(copy.entry(&catalog), &running_version(app)).map_err(|e| e.to_string())? {
+    match offer(app, copy, &catalog, &running_version(app))? {
         Offer::Newer(app_release) if app_release.version == version => Ok(app_release),
         _ => Err(format!("the catalog no longer names HeadStart {version}")),
     }

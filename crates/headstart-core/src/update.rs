@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use crate::package::store::{fetch_checked, hex, io, remove_if_there, replace, Progress, Source};
-use crate::package::{app_version, AppEntry, AppRelease};
+use crate::package::{app_version, AppEntries, AppEntry, AppRelease, Catalog};
 use crate::Error;
 
 const FAILED: &str = "failed";
@@ -46,6 +46,21 @@ pub fn offer(entry: Option<&AppEntry>, running: &str) -> Result<Offer, Error> {
         // A named entry's version has been checked to be X.Y.Z.
         Some(AppEntry::Named(app)) if app_version(&app.version) > Some(here) => Offer::Newer(app.clone()),
         Some(AppEntry::Named(_)) => Offer::None,
+    })
+}
+
+/// What the catalog offers a copy of Headstart running version `running`, whose `entry` picks its
+/// own from a release: the newer of the release and, when `testing` updates, the pre-release.
+pub fn offered<'a>(catalog: &'a Catalog, entry: impl Fn(&'a AppEntries) -> Option<&'a AppEntry>, testing: bool, running: &str) -> Result<Offer, Error> {
+    let release = offer(entry(&catalog.app), running)?;
+    if !testing {
+        return Ok(release);
+    }
+    let preview = offer(entry(&catalog.preview), running)?;
+    Ok(match (&release, &preview) {
+        (_, Offer::None) | (Offer::Newer(_), Offer::Unreadable(_)) => release,
+        (Offer::Newer(r), Offer::Newer(p)) if app_version(&r.version) >= app_version(&p.version) => release,
+        _ => preview,
     })
 }
 
@@ -202,6 +217,25 @@ mod tests {
         assert_eq!(offer(Some(&named("0.10.0")), "0.9.0").unwrap(), Offer::Newer(release("0.10.0", b"x")));
         assert_eq!(offer(Some(&AppEntry::Unreadable("why".into())), "0.1.0").unwrap(), Offer::Unreadable("why".into()));
         assert!(offer(Some(&named("0.2.0")), "0.1.0-dev").is_err());
+    }
+
+    #[test]
+    fn a_pre_release_is_offered_only_to_a_copy_testing_updates_and_only_when_it_is_the_newer() {
+        let offers = |app: &str, preview: Option<&str>, testing: bool| {
+            let mut catalog = Catalog::parse(r#"{"schema": 1, "sequence": 1, "packages": []}"#).unwrap();
+            catalog.app.exe = Some(AppEntry::Named(release(app, b"x")));
+            catalog.preview.exe = preview.map(|v| AppEntry::Named(release(v, b"x")));
+            match offered(&catalog, |named| named.exe.as_ref(), testing, "0.1.1").unwrap() {
+                Offer::Newer(app) => Some(app.version),
+                _ => None,
+            }
+        };
+        assert_eq!(offers("0.1.1", Some("0.1.2"), false), None);
+        assert_eq!(offers("0.1.1", Some("0.1.2"), true).as_deref(), Some("0.1.2"));
+        assert_eq!(offers("0.1.0", Some("0.1.2"), true).as_deref(), Some("0.1.2"));
+        assert_eq!(offers("0.1.3", Some("0.1.2"), true).as_deref(), Some("0.1.3"));
+        assert_eq!(offers("0.1.2", None, true).as_deref(), Some("0.1.2"));
+        assert_eq!(offers("0.1.1", Some("0.1.1"), true), None);
     }
 
     #[test]

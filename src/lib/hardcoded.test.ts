@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 
 const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*"], { eager: true, query: "?raw", import: "default" });
 
-/** Problem reports and profile requests are written for us, in English; testWords is a test's. */
-const ENGLISH = ["./report.ts", "./untested.ts", "./testWords.ts", "./i18n.tsx"];
+/** Problem reports, profile requests and the hidden Test updates are for us, in English; testWords is a test's. */
+const ENGLISH = ["./report.ts", "./untested.ts", "./testWords.ts", "./i18n.tsx", "../components/TestUpdates.tsx"];
 
 /** Names, which no language translates. */
 const NAMES = new Set(["HeadStart", "Headcam", "Discord", "OpenTrack", "Steam", "GitHub", "GitHub Sponsors", "Ko-fi", "Language", "/ Language", "/ ", "UDP", "FPS", "PID", "ms", "MB", "GB", "cm", "x", "X", "Y", "Z"]);

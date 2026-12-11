@@ -8,10 +8,14 @@ import { changeSetting, useSettings } from "@/lib/settings";
 import { smallButton } from "./buttons";
 import { Failed, type Failure } from "./Failed";
 import { Problem, Switch } from "./OptionControls";
+import { TestUpdates } from "./TestUpdates";
 
 const RELEASES = "github.com/itsloopyo/headstart/releases";
 
-type Action = "download" | "install" | "content";
+/** Clicks on where the update stands, which names the running version, that show Test updates. */
+const CLICKS_TO_TEST = 7;
+
+type Action = "download" | "install" | "content" | "check";
 
 /** What the row says of where Headstart's own update stands, why when it went wrong, and the one
  * thing the player can do about it. */
@@ -70,6 +74,7 @@ export function UpdateRow() {
   const settings = useSettings().state;
   const [view, setView] = useState<UpdateView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [clicks, setClicks] = useState(0);
   const [problem, setProblem] = useState<Failure | null>(null);
   // Why the last read of where the update stands failed, gone once a read works again.
   const [readProblem, setReadProblem] = useState<Told | null>(null);
@@ -110,6 +115,17 @@ export function UpdateRow() {
   );
   if (settings?.state !== "ready" || !view) return unread;
   const automatic = settings.view.update_automatically;
+  const testing = settings.view.test_updates;
+  const test = async (on: boolean) => {
+    setProblem(null);
+    try {
+      await changeSetting(on ? { kind: "set", setting: { key: "test_updates", value: true } } : { kind: "reset", key: { key: "test_updates" } });
+    } catch (e) {
+      setProblem({ lead: "control.not_saved.setting", why: problemOf(e) });
+      return;
+    }
+    await act("check");
+  };
   const change = async (on: boolean) => {
     setProblem(null);
     try {
@@ -124,7 +140,7 @@ export function UpdateRow() {
     setProblem(null);
     setBusy(true);
     try {
-      const v = await { install: ipc.installUpdate, download: ipc.downloadUpdate, content: ipc.downloadContent }[action]();
+      const v = await { install: ipc.installUpdate, download: ipc.downloadUpdate, content: ipc.downloadContent, check: ipc.checkForUpdate }[action]();
       take(++asked.current, v);
     } catch (e) {
       setProblem({ lead: action === "install" ? "update.start_failed.install" : "update.start_failed.download", why: problemOf(e) });
@@ -142,7 +158,7 @@ export function UpdateRow() {
           <p id="update-help" className="text-xs text-muted">
             {t("update.help")}
           </p>
-          <p className="selectable text-xs text-muted" role="status">
+          <p className="selectable text-xs text-muted" role="status" onClick={() => setClicks((n) => n + 1)}>
             {words.text}
             {words.why && (
               <span className="mt-0.5 block">
@@ -177,6 +193,7 @@ export function UpdateRow() {
           )}
         </div>
       )}
+      {(testing || clicks >= CLICKS_TO_TEST) && <TestUpdates on={testing} busy={busy} onChange={(on) => void test(on)} onCheck={() => void act("check")} />}
       {view.problem && (
         <Problem>
           <Failed lead="update.problem" why={view.problem} />

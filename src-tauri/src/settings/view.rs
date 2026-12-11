@@ -38,6 +38,8 @@ pub struct View {
     pub close_to_tray: bool,
     /// Whether Headstart downloads its own newer version and installs it at its next start.
     pub update_automatically: bool,
+    /// Whether Headstart updates to a pre-release too.
+    pub test_updates: bool,
     pub tracker_port: u16,
     pub tracker_port_set: bool,
     pub tracker_smoothing: TrackerSmoothingValues,
@@ -142,6 +144,7 @@ impl Store {
             quiet_games: f.quiet_games.as_ref().map_or_else(Vec::new, |g| g.get().iter().map(|k| k.get().to_string()).collect()),
             close_to_tray: f.close_to_tray(),
             update_automatically: f.update_automatically(),
+            test_updates: f.test_updates(),
             tracker_port: f.tracker_port(),
             tracker_port_set: f.tracker.as_ref().is_some_and(|t| t.port.is_some()),
             tracker_smoothing: f.tracker_smoothing(),

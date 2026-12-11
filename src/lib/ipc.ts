@@ -321,6 +321,7 @@ export interface SettingsView {
   close_to_tray: boolean;
   /** Headstart downloads its own newer version and installs it at its next start. */
   update_automatically: boolean;
+  test_updates: boolean;
   tracker_port: number;
   tracker_port_set: boolean;
   tracker_smoothing: TrackerSmoothing;
@@ -360,6 +361,7 @@ export type Setting =
   | { key: "quiet_game"; value: string }
   | { key: "close_to_tray"; value: boolean }
   | { key: "update_automatically"; value: boolean }
+  | { key: "test_updates"; value: boolean }
   | { key: "tracker_port"; value: number }
   | { key: "tracker_smoothing_player"; value: { player: number; on: boolean } }
   | { key: "tracker_smoothing_amount"; value: number }
@@ -396,6 +398,7 @@ export type SettingKey =
   | { key: "quiet_game"; game: string }
   | { key: "close_to_tray" }
   | { key: "update_automatically" }
+  | { key: "test_updates" }
   | { key: "tracker_port" }
   | { key: "tracker_smoothing_players" }
   | { key: "tracker_smoothing_amount" }
@@ -565,6 +568,7 @@ export const ipc = {
   packagesSize: () => invoke<number>("packages_size"),
   /** Where Headstart's own update stands. */
   updateState: () => invoke<UpdateView>("update_state"),
+  checkForUpdate: () => invoke<UpdateView>("check_for_update"),
   /** Downloads the version on offer: Download, and Try again after a failure. */
   downloadUpdate: () => invoke<UpdateView>("download_update"),
   /** Installs the downloaded version and restarts Headstart. It answers only when the update did not go in. */

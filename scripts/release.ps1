@@ -157,4 +157,4 @@ try {
 }
 
 Write-Host "Pushed $tag. The Release workflow builds it and publishes it as a pre-release: https://github.com/itsloopyo/headstart/releases/tag/$tag" -ForegroundColor Green
-Write-Host "No one gets it until you promote it. Install it from there over your own copy, try it, then: pixi run promote $tag" -ForegroundColor Green
+Write-Host "No player gets it until you promote it. Turn on Test updates in HeadStart's Settings to be offered it, try it, then: pixi run promote $tag" -ForegroundColor Green

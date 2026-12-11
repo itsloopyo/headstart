@@ -11,7 +11,7 @@ use std::process::Command;
 
 use headstart_core::game_files::Known;
 use headstart_core::locale::Msg;
-use headstart_core::package::{AppEntry, AppRelease, Catalog};
+use headstart_core::package::{AppEntries, AppEntry, AppRelease};
 use headstart_core::update_linux::System;
 use headstart_core::{msg, process, update, update_linux};
 use tauri::AppHandle;
@@ -46,11 +46,10 @@ impl Installed {
         Ok(update_linux::unpacked_root(&exe).map(Installed::Unpacked))
     }
 
-    pub fn entry<'a>(&self, catalog: &'a Catalog) -> Option<&'a AppEntry> {
+    pub fn entry<'a>(&self, named: &'a AppEntries) -> Option<&'a AppEntry> {
         match self {
-            Installed::System(System::Deb) => catalog.app_deb.as_ref(),
-            Installed::System(System::Rpm) => catalog.app_rpm.as_ref(),
-            Installed::Unpacked(_) => catalog.app_tar.as_ref(),
+            Installed::System(system) => system.entry(named),
+            Installed::Unpacked(_) => named.tar.as_ref(),
         }
     }
 

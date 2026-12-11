@@ -10,6 +10,14 @@ version, and you press **Download** and **Restart to update**.
 Only an installed release updates itself. A development build, or a copy you run from another folder,
 doesn't. Settings says if yours doesn't.
 
+### Testing an update before it's out
+
+In Settings, click the line under **Update HeadStart automatically** that says where the update stands seven times, and
+turn on **Test updates**. HeadStart then updates to pre-releases too, the same way as to any release, and
+**Check now** looks for one straight away. It stays on until you turn it off, which doesn't
+put back the version before: the copy stays on the pre-release until there's something newer. The catalog names the
+pre-release in `preview`, which every other copy ignores.
+
 ## Game support between versions
 
 HeadStart can also take new and changed games without a full update. It downloads them in the
@@ -148,7 +156,7 @@ HeadStart starts, it's moved to `headstart.prev.log`.
 
 `release.yml` builds the tag for Windows and Linux. Once both have built, and the new Windows installer
 has updated the latest release on a clean machine, it publishes the signed installer, the `.deb`, the
-`.rpm` and the `.tar.gz` as one GitHub pre-release. No installed copy is offered a pre-release.
+`.rpm` and the `.tar.gz` as one GitHub pre-release. Only a copy with Test updates on is offered a pre-release.
 `pixi run promote vX.Y.Z` (`promote.yml`) makes it the latest release, then starts the catalog repo's
 Pin workflow and waits for the live catalog to name the new version. The steps are in
 [development.md](development.md#releasing).

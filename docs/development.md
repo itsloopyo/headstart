@@ -155,9 +155,10 @@ A release reaches players only once you've tried it.
    release on a clean Windows machine and installs the new one over it, the way HeadStart updates
    itself, and stops if the result differs from a fresh install. Then it publishes the new version as
    a GitHub pre-release.
-2. A pre-release reaches no one. HeadStart updates to the release the catalog names, and the catalog
+2. A pre-release reaches no player. HeadStart updates to the release the catalog names, and the catalog
    and the README's download links both follow GitHub's latest release, which is never a
-   pre-release. Download the installer from the pre-release page and install it over your own copy.
+   pre-release. Turn on **Test updates** once
+   ([updates.md](updates.md#testing-an-update-before-its-out)), and HeadStart offers it to you as an update.
 3. `pixi run promote vX.Y.Z` once you're happy. It makes the release the latest, has the catalog name
    it so every installed copy updates, and announces it on Discord.
 

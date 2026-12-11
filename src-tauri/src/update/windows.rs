@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use headstart_core::locale::Msg;
-use headstart_core::package::{AppEntry, AppRelease, Catalog};
+use headstart_core::package::{AppEntries, AppEntry, AppRelease};
 use headstart_core::{msg, process, update};
 use tauri::AppHandle;
 
@@ -40,8 +40,8 @@ impl Installed {
         Ok(in_install_folder(&exe, startup::registry::read_string(INSTALL_KEY, "")?.as_deref()).then_some(Installed))
     }
 
-    pub fn entry<'a>(&self, catalog: &'a Catalog) -> Option<&'a AppEntry> {
-        catalog.app.as_ref()
+    pub fn entry<'a>(&self, named: &'a AppEntries) -> Option<&'a AppEntry> {
+        named.exe.as_ref()
     }
 
     pub fn asks_password(&self) -> bool {

@@ -274,6 +274,7 @@ pub fn run() {
             packages::package_settings,
             packages::package_set_settings,
             update::update_state,
+            update::check_for_update,
             update::download_update,
             update::install_update,
             content::download_content,

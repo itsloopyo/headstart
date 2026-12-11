@@ -38,6 +38,7 @@ pub enum Setting {
     QuietGame(String),
     CloseToTray(bool),
     UpdateAutomatically(bool),
+    TestUpdates(bool),
     /// Set by Headstart once it has said it is still in the tray.
     ToldAboutTray(bool),
     /// Set by Headstart once it has said it is still running, minimized, where there is no tray.
@@ -95,6 +96,7 @@ pub enum Key {
     QuietGame { game: String },
     CloseToTray,
     UpdateAutomatically,
+    TestUpdates,
     TrackerPort,
     TrackerSmoothingPlayers,
     TrackerSmoothingAmount,
@@ -194,6 +196,7 @@ impl File {
             }
             Setting::CloseToTray(on) => self.close_to_tray = Some(*on),
             Setting::UpdateAutomatically(on) => self.update_automatically = Some(*on),
+            Setting::TestUpdates(on) => self.test_updates = Some(*on),
             Setting::ToldAboutTray(told) => self.told_about_tray = Some(*told),
             Setting::ToldAboutMinimize(told) => self.told_about_minimize = Some(*told),
             Setting::TrackerPort(port) => self.tracker_mut().port = Some(Port::new(*port)?),
@@ -258,6 +261,7 @@ impl File {
             }
             Key::CloseToTray => self.close_to_tray = None,
             Key::UpdateAutomatically => self.update_automatically = None,
+            Key::TestUpdates => self.test_updates = None,
             Key::TrackerPort => self.tracker_mut().port = None,
             Key::TrackerSmoothingPlayers => self.tracker_smoothing_mut().players = None,
             Key::TrackerSmoothingAmount => self.tracker_smoothing_mut().amount = None,

@@ -66,6 +66,7 @@ const view = (recenter_key: string, recenter_key_set = false): SettingsView => (
   quiet_games: [],
   close_to_tray: true,
   update_automatically: true,
+  test_updates: false,
   tracker_port: 4242,
   tracker_port_set: false,
   tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },

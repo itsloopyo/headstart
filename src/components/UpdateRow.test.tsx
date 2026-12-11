@@ -10,6 +10,7 @@ import type { UpdatePhase, UpdateView } from "@/lib/ipc";
 const ipcMock = vi.hoisted(() => ({
   updateState: vi.fn(),
   downloadUpdate: vi.fn(),
+  checkForUpdate: vi.fn(),
   installUpdate: vi.fn(),
   downloadContent: vi.fn(),
   settingsState: vi.fn(),
@@ -130,6 +131,25 @@ describe("the update row", () => {
     ipcMock.changeSettings.mockResolvedValue({ update_automatically: true });
     await act(async () => toggle()!.click());
     expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "update_automatically" } });
+  });
+
+  it("shows Test updates after seven clicks, and looks at once when it is turned on", async () => {
+    await show({ state: "up_to_date" });
+    const test = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="test-updates-label"]');
+    for (let i = 0; i < 7; i++) {
+      expect(test()).toBeNull();
+      await act(async () => container.querySelector<HTMLElement>('[role="status"]')!.click());
+    }
+    ipcMock.changeSettings.mockResolvedValue({ update_automatically: true, test_updates: true });
+    ipcMock.checkForUpdate.mockResolvedValue(view({ state: "ready", version: "0.2.0" }));
+    await act(async () => test()!.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "test_updates", value: true } });
+    expect(ipcMock.checkForUpdate).toHaveBeenCalledTimes(1);
+    expect(status()).toContain("0.2.0");
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toContain("Check now");
+    ipcMock.changeSettings.mockResolvedValue({ update_automatically: true, test_updates: false });
+    await act(async () => test()!.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "test_updates" } });
   });
 
   it("reads where the update stands again every two seconds, and stops once it is gone", async () => {

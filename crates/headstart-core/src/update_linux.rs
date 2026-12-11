@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::package::store::{io, remove_if_there};
-use crate::package::{kept_catalog, sign, AppEntry, Catalog};
+use crate::package::{kept_catalog, sign, AppEntries, AppEntry};
 use crate::update::{offer, verify, Offer};
 use crate::Error;
 
@@ -65,10 +65,10 @@ impl System {
         }
     }
 
-    fn entry(self, catalog: &Catalog) -> Option<&AppEntry> {
+    pub fn entry(self, named: &AppEntries) -> Option<&AppEntry> {
         match self {
-            System::Deb => catalog.app_deb.as_ref(),
-            System::Rpm => catalog.app_rpm.as_ref(),
+            System::Deb => named.deb.as_ref(),
+            System::Rpm => named.rpm.as_ref(),
         }
     }
 
@@ -228,18 +228,32 @@ pub fn install_package(catalog: &Path, package: &Path, running: &str) -> Result<
 fn checked_copy(catalog: &Path, key: &str, system: System, package: &Path, running: &str, stage: &Path) -> Result<(PathBuf, String), Error> {
     let (catalog, _) = kept_catalog(catalog, key)?.ok_or_else(|| invalid(format!("there is no catalog in {}", catalog.display())))?;
     let extension = system.extension();
-    let app = match offer(system.entry(&catalog), running)? {
-        Offer::Newer(app) => app,
-        Offer::None => return Err(invalid(format!("the catalog names no .{extension} newer than HeadStart {running}"))),
-        Offer::Unreadable(why) => return Err(invalid(why)),
+    // The player may have turned on testing updates, so it may be the pre-release. Both are signed for.
+    let mut newer = Vec::new();
+    let mut unreadable = None;
+    for named in [&catalog.app, &catalog.preview] {
+        match offer(system.entry(named), running)? {
+            Offer::Newer(app) => newer.push(app),
+            Offer::None => {}
+            Offer::Unreadable(why) => unreadable = Some(why),
+        }
+    }
+    let Some(largest) = newer.iter().map(|app| app.installer.size).max() else {
+        return Err(invalid(unreadable.unwrap_or_else(|| format!("the catalog names no .{extension} newer than HeadStart {running}"))));
     };
     let copy = stage.join(format!("headstart.{extension}"));
     let file = std::fs::File::open(package).map_err(io(format!("opening {}", package.display())))?;
     let mut out = std::fs::File::create(&copy).map_err(io(format!("making {}", copy.display())))?;
-    std::io::copy(&mut file.take(app.installer.size + 1), &mut out).map_err(io(format!("copying {} to {}", package.display(), copy.display())))?;
+    std::io::copy(&mut file.take(largest + 1), &mut out).map_err(io(format!("copying {} to {}", package.display(), copy.display())))?;
     drop(out);
-    verify(&copy, &app)?;
-    Ok((copy, app.version))
+    let mut refused = None;
+    for app in newer {
+        match verify(&copy, &app) {
+            Ok(()) => return Ok((copy, app.version)),
+            Err(e) => refused = Some(e),
+        }
+    }
+    Err(refused.expect("a newer HeadStart is named"))
 }
 
 #[cfg(test)]

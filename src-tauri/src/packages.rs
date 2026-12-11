@@ -146,17 +146,23 @@ pub fn start(app: &AppHandle) -> std::io::Result<()> {
             Err(e) => *packages.catalog_error.lock() = Some(e.into()),
         }
         loop {
-            refresh(&handle, &dir);
+            // The Games page says what went wrong.
+            let _ = refresh(&handle, &dir);
             std::thread::sleep(REFRESH_EVERY);
         }
     })?;
     Ok(())
 }
 
+/// Fetches the catalog now, with why it could not.
+pub fn fetch_catalog(app: &AppHandle) -> Result<(), String> {
+    refresh(app, &Known::from_os().map_err(|e| e.to_string())?.catalog()).map_err(|e| e.to_string())
+}
+
 /// Fetches the catalog into `dir` and starts the download of the newer version of any package
 /// already here (`update_downloaded`). A fetch that fails leaves the catalog Headstart has in
 /// use, and the Games page says why.
-fn refresh(app: &AppHandle, dir: &Path) {
+fn refresh(app: &AppHandle, dir: &Path) -> Result<(), Msg> {
     let packages = app.state::<Packages>();
     let _one = packages.one_refresh.lock();
     let before = packages.catalog();
@@ -170,8 +176,13 @@ fn refresh(app: &AppHandle, dir: &Path) {
                 update_downloaded(app, &before, &taken.catalog);
             }
             *packages.catalog.lock() = Some(Arc::new(taken.catalog));
+            Ok(())
         }
-        Err(e) => *packages.catalog_error.lock() = Some(msg!("package.error.catalog").because(e)),
+        Err(e) => {
+            let why = msg!("package.error.catalog").because(e);
+            *packages.catalog_error.lock() = Some(why.clone());
+            Err(why)
+        }
     }
 }
 
@@ -316,7 +327,7 @@ fn play_downloads(current: Option<&str>, named: &str, named_on_disk: bool) -> bo
 pub fn bring_in(app: &AppHandle, id: &str, dev: bool) -> Result<(), Msg> {
     let packages = app.state::<Packages>();
     let line = line_of(dev);
-    refresh(app, &Known::from_os().map_err(|e| e.to_string())?.catalog());
+    let _ = refresh(app, &Known::from_os().map_err(|e| e.to_string())?.catalog());
     let catalog = packages.catalog().ok_or_else(|| msg!("package.error.no_catalog"))?;
     let entry = catalog.get(id).ok_or_else(|| msg!("package.error.not_listed", name = id))?;
     let store = packages.store()?;
