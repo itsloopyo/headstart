@@ -12,11 +12,18 @@
 Unicode true
 !include LogicLib.nsh
 !include FileFunc.nsh
+!include WordFunc.nsh
 !define MAINBINARYNAME "headstart-hooks-test-not-running"
 !define PRODUCTNAME "Headstart hooks test"
 Name "${PRODUCTNAME}"
 OutFile "${OUTFILE}"
 RequestExecutionLevel user
+; The installer's version, which it compares with the one registered as installed.
+!ifndef VERSION
+  !define VERSION 2.0.5.0
+!endif
+VIProductVersion "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}"
 InstallDir "$TEMP\headstart-hooks-test-default"
 !ifdef PASSIVE
   Page instfiles
@@ -36,7 +43,12 @@ Var PassiveMode
 !macroend
 
 !define HEADSTART_CONTENT "$INSTDIR\data\content"
+!define HEADSTART_UNINSTALL "Software\headstart-hooks-test"
 !include "${HOOKS}"
+
+Function .onGUIInit
+  Call "${MUI_CUSTOMFUNCTION_GUIINIT}"
+FunctionEnd
 
 Section Install
   StrCpy $UpdateMode 0
@@ -62,6 +74,9 @@ Section Install
     Return
   ${EndIf}
   SetOutPath $INSTDIR
+  FileOpen $1 "$INSTDIR\ran-with" w
+  FileWrite $1 $0
+  FileClose $1
   !insertmacro NSIS_HOOK_PREINSTALL
   CreateDirectory "$INSTDIR\backend\unreal\profiles"
   CreateDirectory "$INSTDIR\backend\unity"

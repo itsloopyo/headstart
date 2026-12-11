@@ -103,6 +103,16 @@ public static class HooksTestDesktop {
     }
 }
 '@
+    # The installer as double-clicking it runs it, without /P or /UPDATE. A run with pages never
+    # closes by itself, so it counts as 'hung'; what it started is ended with it.
+    function Install-ByHand([string]$dir) {
+        $code = [HooksTestDesktop]::Run($passiveExe, "/D=$dir", 30000)
+        if ($code -eq -1) {
+            Get-Process | Where-Object { $_.Path -eq $passiveExe } | ForEach-Object { Stop-Game $_ }
+            return 'hung'
+        }
+        return [int]$code
+    }
     function Install-Update([string]$dir) {
         $code = [HooksTestDesktop]::Run($passiveExe, "/P /UPDATE /D=$dir", 30000)
         if ($code -eq -1) { return 'hung' }
@@ -276,6 +286,41 @@ public static class HooksTestDesktop {
         Stop-Game $game
     }
 
+    Write-Host 'the installer run by hand'
+    # Where a Headstart already installed is registered, for the test build of the installer.
+    $registered = 'HKCU:\Software\headstart-hooks-test'
+    New-Item -Path $registered -Force | Out-Null
+    foreach ($v in '1.9.9', '2.0.4') {
+        $d = Join-Path $work "by-hand-$v"
+        Put "$d\backend\unreal\manifest.toml" 'old'
+        Put "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini" 'settings'
+        Put "$d\data\content\webcam-abc\a.onnx" 'downloaded'
+        Set-ItemProperty -Path $registered -Name DisplayVersion -Value $v
+        Check ((Install-ByHand $d) -eq 0) "over Headstart $v, older than itself, it exits 0 with no page shown"
+        Check ("$(Text "$d\ran-with")" -match '^/P /UPDATE /R /BYHAND') 'and installs as an update does'
+        Check ((Text "$d\backend\unreal\manifest.toml") -eq 'new') 'backend is the new build'
+        Check ((Text "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini") -eq 'settings') "a game's settings file is carried over"
+        Check ((Text "$d\data\content\webcam-abc\a.onnx") -eq 'downloaded') 'the webcam tracker is left alone'
+    }
+    foreach ($v in '2.0.5', '2.0.10', '3.0.0') {
+        $d = Join-Path $work "by-hand-$v"
+        New-Item -ItemType Directory $d | Out-Null
+        Set-ItemProperty -Path $registered -Name DisplayVersion -Value $v
+        Check ((Install-ByHand $d) -eq 'hung') "over Headstart $v, not older than itself, it shows its pages"
+        Check ("$(Text "$d\ran-with")" -notmatch '/UPDATE') 'and is not an update'
+    }
+    $d = Join-Path $work 'by-hand-game'
+    Put "$d\backend\unreal\manifest.toml" 'old'
+    Set-ItemProperty -Path $registered -Name DisplayVersion -Value '1.9.9'
+    Copy-Item $systemDll "$d\backend\unreal\Loaded.dll"
+    $game = Start-Game "$d\backend\unreal\Loaded.dll" "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.log"
+    try {
+        Check ((Install-ByHand $d) -eq 'hung') 'with a game holding backend it asks, as no Headstart waits on it'
+        Check (-not (Test-Path "$d\headstart-was-closed")) 'before Headstart is closed'
+    } finally {
+        Stop-Game $game
+    }
+
     Write-Host 'an uninstall whose check left backend as backend.uninstall-check'
     $d = Join-Path $work 'stranded-uninstall'
     Put "$d\backend.uninstall-check\unreal\manifest.toml" 'old'
@@ -342,6 +387,7 @@ public static class HooksTestDesktop {
     Check ((Text "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini") -eq 'settings') 'the uninstaller leaves the settings files'
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath 'HKCU:\Software\headstart-hooks-test' -ErrorAction SilentlyContinue
 }
 
 if ($failures.Count -gt 0) {

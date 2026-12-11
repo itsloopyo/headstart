@@ -32,6 +32,12 @@
 ; moment it has no backend\; one the check could not move back is moved back by Headstart
 ; (update.rs) or by the next install.
 ;
+; An installer run by hand over an older Headstart updates it in place. Tauri's own page
+; (PageReinstall) offers to run the old uninstaller first, with that as its first choice, and the
+; uninstaller deletes the webcam tracker, which an updater-only installer does not carry. So before
+; any page shows, HeadstartUpdateInPlace runs this same installer again as a Headstart updating
+; itself does, with /BYHAND: no Headstart waits on it, so it asks and shows its failures.
+;
 ; PREUNINSTALL checks that backend\ can be moved before the uninstaller deletes anything, so
 ; the upgrade path that runs the old uninstaller first (Tauri's PageReinstall) stops on a
 ; running game instead of leaving no Headstart behind. The check moves backend\ to
@@ -47,12 +53,19 @@
   !define HEADSTART_CONTENT "$LOCALAPPDATA\com.cameraunlock.desktop\content"
 !endif
 
+; Where Tauri's installer registers what it installed, which PageReinstall reads too.
+!ifndef HEADSTART_UNINSTALL
+  !define HEADSTART_UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\HeadStart"
+!endif
+
 ; What a player reads here comes from locales/ (node scripts/locales.mjs installer writes it).
 ; $HeadstartWhat and $HeadstartWhere are the file and folder the messages name.
 Var HeadstartWhat
 Var HeadstartWhere
 ; 1 once PREINSTALL has closed Headstart.
 Var HeadstartClosed
+; 1 in an update someone started by running the installer.
+Var HeadstartByHand
 !include "${__FILEDIR__}\installer-strings.nsh"
 
 ; Jumps to <label> when no one is to be asked: a silent install, or a Headstart updating itself
@@ -61,6 +74,7 @@ Var HeadstartClosed
   IfSilent ${label}
   ${If} $UpdateMode = 1
   ${AndIf} $HeadstartClosed != 1
+  ${AndIf} $HeadstartByHand != 1
     Goto ${label}
   ${EndIf}
 !macroend
@@ -79,6 +93,7 @@ Var HeadstartClosed
   ; Headstart waits on it.
   ${If} $UpdateMode = 1
   ${AndIf} $HeadstartClosed != 1
+  ${AndIf} $HeadstartByHand != 1
     Quit
   ${EndIf}
   Abort "${message}"
@@ -219,7 +234,46 @@ Var HeadstartClosed
   ${EndIf}
 !macroend
 
+!define MUI_CUSTOMFUNCTION_GUIINIT HeadstartUpdateInPlace
+Function HeadstartUpdateInPlace
+  ${GetOptions} $CMDLINE "/P" $R0
+  ${IfNot} ${Errors}
+    Return
+  ${EndIf}
+  ${GetOptions} $CMDLINE "/UPDATE" $R0
+  ${IfNot} ${Errors}
+    Return
+  ${EndIf}
+  ReadRegStr $R2 HKCU "${HEADSTART_UNINSTALL}" "DisplayVersion"
+  ${If} $R2 == ""
+    Return
+  ${EndIf}
+  ClearErrors
+  GetDLLVersion "$EXEPATH" $R0 $R1
+  ${If} ${Errors}
+    Return
+  ${EndIf}
+  IntOp $R3 $R0 >> 16
+  IntOp $R4 $R0 & 0xFFFF
+  IntOp $R5 $R1 >> 16
+  ${VersionCompare} "$R3.$R4.$R5" $R2 $R0
+  ${If} $R0 = 1
+    ClearErrors
+    ExecWait '"$EXEPATH" /P /UPDATE /R /BYHAND /D=$INSTDIR' $R0
+    ; One Windows would not start leaves this run to show its pages.
+    ${If} ${Errors}
+      Return
+    ${EndIf}
+    SetErrorLevel $R0
+    Quit
+  ${EndIf}
+FunctionEnd
+
 !macro NSIS_HOOK_PREINSTALL
+  ${GetOptions} $CMDLINE "/BYHAND" $R9
+  ${IfNot} ${Errors}
+    StrCpy $HeadstartByHand 1
+  ${EndIf}
   ${If} $INSTDIR == ""
     !insertmacro HEADSTART_FAIL "$(headstart_no_folder)"
   ${EndIf}

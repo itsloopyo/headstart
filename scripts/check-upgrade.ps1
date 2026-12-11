@@ -6,7 +6,9 @@
 # when HeadStart is hidden), and checks the result: the new version installed where the old one
 # was, registered there for the next update, nothing half moved left behind, a game settings file
 # from the old backend\ carried over, and every other file the same as a fresh install of
-# <Installer>. The installs register HeadStart for the current user, so this runs only on a CI runner.
+# <Installer>. Then it runs <Installer> over the latest release the way double-clicking it does, and
+# checks that the old uninstaller did not run, since that deletes the downloaded webcam tracker.
+# The installs register HeadStart for the current user, so this runs only on a CI runner.
 param(
     [Parameter(Mandatory)][string]$Repo,
     [Parameter(Mandatory)][string]$Installer,
@@ -100,4 +102,19 @@ foreach ($path in $upgraded.Keys | Where-Object { -not $expected.ContainsKey($_)
 if ($problems.Count -gt 0) {
     throw "Updating $($latest.tag_name) to $Version went wrong:`n$($problems -join "`n")"
 }
+Write-Host "Running $Version by hand over $($latest.tag_name)"
+Install-Headstart $oldInstaller '/S /NS'
+$installed = (Get-Item -LiteralPath $registration).GetValue('')
+# The uninstaller deletes this whole key, and nothing else deletes the value.
+$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HeadStart'
+Set-ItemProperty -LiteralPath $uninstallKey -Name UpgradeCheck -Value kept
+$byHand = Start-Process -FilePath $Installer -PassThru
+$null = $byHand.Handle
+if (-not $byHand.WaitForExit(180000)) { throw "$Version run by hand over $($latest.tag_name) was still waiting after 3 minutes; it must update without a question" }
+if ($byHand.ExitCode -ne 0) { throw "$Version run by hand over $($latest.tag_name) exited $($byHand.ExitCode)" }
+$exeVersion = (Get-Item -LiteralPath (Join-Path $installed 'headstart.exe')).VersionInfo.ProductVersion
+if ($exeVersion -ne $Version) { throw "$Version run by hand over $($latest.tag_name) left headstart.exe at version $exeVersion" }
+if ((Get-Item -LiteralPath $uninstallKey).GetValue('UpgradeCheck') -ne 'kept') { throw "$Version run by hand over $($latest.tag_name) ran the old uninstaller, which deletes the webcam tracker" }
+Write-Host "Run by hand it updates $($latest.tag_name) in place"
+
 Write-Host "Updating $($latest.tag_name) to $Version gives the same $($expected.Count) files as a fresh install, in the registered folder, with the game settings file carried over"
