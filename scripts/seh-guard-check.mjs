@@ -405,7 +405,7 @@ function castHits(body) {
         if (dereferenced(body, m.index, pastClose(body, paren))) hits.push([m.index, "a dereferenced cast: CU_SEH_LOAD or CU_SEH_STORE"]);
     }
     // C-style casts to a pointer type, `(T*)p` and `(T* const*)p`.
-    const cCast = /\(\s*(?:(?:const|volatile|struct|class|unsigned|signed)\s+)*[A-Za-z_][\w:]*(?:\s*<[^()]*?>)?(?:\s+(?:const|volatile|long|int|char|short))*(?:\s*\*\s*(?:const|volatile)?)+\s*\)/g;
+    const cCast = /\(\s*(?:(?:const|volatile|struct|class|unsigned|signed)\s+)*[A-Za-z_][\w:]*(?:\s*<[^()]*?>)?(?:\s+(?:const|volatile|long|int|char|short))*\s*(?:\*\s*(?:(?:const|volatile)\s*)?)+\)/g;
     for (const m of body.matchAll(cCast)) {
         const after = skipOn(body, m.index + m[0].length);
         if (!/[A-Za-z_(:]/.test(body[after] ?? "")) continue;
