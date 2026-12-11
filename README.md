@@ -8,11 +8,13 @@
 
 Head tracking for PC games. Look around with your head, aim with your mouse or controller.
 
-All you need is a webcam. Pick one of the [121 supported games](#supported-games) in HeadStart, start
-it, and look around. HeadStart doesn't change any game files. If you already have a head tracker,
-HeadStart works with any [OpenTrack](https://github.com/opentrack/opentrack) compatible tracker.
+All you need is a webcam. Open HeadStart, pick one of the [121 supported games](#supported-games) and
+start playing. It doesn't change any of your game files.
 
-It runs on Windows, and [on Linux](#linux) for games you play through Proton.
+Already have a head tracker? You can use that instead, as long as it's
+[OpenTrack](https://github.com/opentrack/opentrack) compatible.
+
+HeadStart runs on Windows, and [on Linux](#linux) for games you play through Proton.
 
 ## Getting started
 
@@ -20,28 +22,28 @@ It runs on Windows, and [on Linux](#linux) for games you play through Proton.
 
 1. [Download HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](#linux)), install it and open it.
 2. On the **Tracker** page, pick **Webcam** and press Start. A green box around your head means it
-   can see you. Using something else? Point it at the address and port shown on that page.
-3. Look at the screen and keep your head still for a second or two. That sets the webcam's centre.
-   Press Delete to set it again whenever you like.
+   can see you. Using another tracker? Set it to send to the address and port shown on that page.
+3. Look at the screen and keep your head still for a second or two, so the webcam knows where your
+   centre is. You can press Delete to set it again at any time.
 4. On the **Games** page, click a game to start it.
 
 You can also start games the way you normally do. Turn on **Auto inject** at the top left of the
-window, leave HeadStart in the tray, and it turns head tracking on when you switch to a supported
-game.
+window and leave HeadStart in the tray. When you switch to a supported game, it turns head tracking on
+for you.
 
-No webcam? [Headcam](https://headcam.app) is my free app that turns your phone into a head tracker.
+No webcam? My free app, [Headcam](https://headcam.app), turns your phone into a head tracker.
 
 ## What you get
 
-- **Look and aim separately.** Your head turns the view, and your mouse or stick still decides where
-  you shoot. The crosshair stays where your shots will land.
-- **Lean as well as turn**, without poking your head through walls.
-- **Torches follow your head**, and so does your character's head in games that allow it.
-- **First person in third person games**, with shooter controls where the game allows it.
+- **Look and aim separately.** Look around with your head while you aim with your mouse or stick as
+  usual. The crosshair stays where your shots will land.
+- **Lean as well as look around**, without poking your head through walls.
+- **Torches follow your head**, and your character's head moves with yours in games that allow it.
+- **A first person view in third person games**, with shooter controls where the game allows it.
 - **Split screen head tracking**, with a tracker for each player.
 - **Fixes for older games**, like frame rate unlocks. You can turn each one off.
 
-Not every game has all of these. Each game's page in HeadStart shows what it has.
+Not every game has all of these. Check the game's page in HeadStart to see what it has.
 
 ## Keys
 
@@ -51,11 +53,11 @@ Not every game has all of these. Each game's page in HeadStart shows what it has
 | Delete or Ctrl+Shift+R | Recenter the webcam |
 | ScrollLock or Ctrl+Shift+B | Switch first person on or off |
 | Insert or Ctrl+Shift+U | Change the aim mode |
-| PageUp or Ctrl+Shift+G | Turn and lean, only turn, or only lean |
-| PageDown or Ctrl+Shift+H | Turn around the world's vertical axis or the camera's own |
+| PageUp or Ctrl+Shift+G | Switch between turning and leaning, just turning, or just leaning |
+| PageDown or Ctrl+Shift+H | Switch between turning around the world's vertical axis and the camera's own |
 
 You can change them all in Settings, for every game or just one. If you use a phone or another
-tracker, recenter in its own app.
+tracker, recenter it in its own app.
 
 ## Anti-cheat and multiplayer
 
@@ -204,9 +206,9 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 
 </details>
 
-Want one that isn't here? Ask on [Discord](https://discord.gg/8H97rteh3b). Until then, some other
-games can use **Mouse look**, which turns your head movement into mouse movement, so your aim moves
-with your head.
+Want one that isn't here? Ask on [Discord](https://discord.gg/8H97rteh3b). In the meantime,
+**Mouse look** works in some other games. It moves the mouse when you move your head, so your aim
+moves too.
 
 ## Linux
 
@@ -217,8 +219,8 @@ Pick the download for your distribution:
   image-based Fedoras, install it with `rpm-ostree install`. It doesn't update itself there:
   install each new version the same way.
 - **Anything else:** the [`.tar.gz`](https://headstart.decoupled.cam/download/tar). Unpack it somewhere in your home folder and run
-  `Headstart/bin/headstart`. It needs WebKitGTK 4.1, GTK 3, libayatana-appindicator, zenity, `gdbus` and
-  `notify-send`, which you install yourself:
+  `Headstart/bin/headstart`. You'll need to install WebKitGTK 4.1, GTK 3,
+  libayatana-appindicator, zenity, `gdbus` and `notify-send` yourself:
 
   ```sh
   sudo dnf install webkit2gtk4.1 libayatana-appindicator-gtk3 zenity libnotify            # Fedora
@@ -230,10 +232,10 @@ The `.deb` and the `.rpm` install those for you. All three update themselves, bu
 `.rpm` ask for your password each time.
 
 If HeadStart doesn't open, run `Headstart/bin/headstart` (or `headstart`, for the `.deb` and `.rpm`) in
-a terminal, and paste what it says into [Discord](https://discord.gg/8H97rteh3b).
+a terminal, and paste the output into [Discord](https://discord.gg/8H97rteh3b).
 
 If a game has its own Linux version, pick a Proton version for it in Steam, under Properties >
-Compatibility. Project Zomboid is the exception: it works as it is. HeadStart tells you when a game
+Compatibility. You don't need to do this for Project Zomboid. HeadStart tells you when a game
 is running its Linux version, and marks it on the Games page.
 
 ## Help
@@ -241,10 +243,11 @@ is running its Linux version, and marks it on the Games page.
 Something not working? On the game's page, press **Copy the details for a problem report** and paste
 it into [Discord](https://discord.gg/8H97rteh3b).
 
-If you still have one of my older head tracking mods in a game, HeadStart offers to take it out for
+If a game still has one of my older head tracking mods installed, HeadStart offers to remove it for
 you. It keeps a copy of the files.
 
-More detail: [settings and files](docs/settings.md), and [trackers](docs/trackers.md).
+For more detail, see the guides to [settings and files](docs/settings.md) and
+[trackers](docs/trackers.md).
 
 ## Building from source
 
@@ -265,7 +268,7 @@ repository. [docs/development.md](docs/development.md) explains how it all works
 ## Licence
 
 HeadStart is free, and I'll never charge for it. The source is here so you can see what it does and
-help improve it should you choose to do so, but it isn't open source. You can change it and build it
+help improve it if you'd like to, but it isn't open source. You can change it and build it
 for yourself, and send me pull requests. You need my written permission to share a build, or to use
 the code or game profiles in something else. The exact terms are in [LICENSE](LICENSE), and for pull
 requests in [CONTRIBUTING.md](CONTRIBUTING.md).

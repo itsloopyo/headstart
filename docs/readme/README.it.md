@@ -9,8 +9,8 @@
 Head tracking per i giochi PC. Guardati intorno con la testa, mira con il mouse o il controller.
 
 Ti basta una webcam. Scegli uno dei [121 giochi supportati](../../README.md#supported-games) in
-HeadStart, avvialo e guardati intorno. HeadStart non modifica nessun file dei giochi. Se hai già un
-head tracker, HeadStart funziona con qualsiasi tracker compatibile con
+HeadStart, avvialo e guardati intorno. HeadStart non modifica nessun file dei giochi. Hai già un head
+tracker? Puoi usare quello, purché sia compatibile con
 [OpenTrack](https://github.com/opentrack/opentrack).
 
 Gira su Windows e, per i giochi che usi con Proton, anche [su Linux](../../README.md#linux).

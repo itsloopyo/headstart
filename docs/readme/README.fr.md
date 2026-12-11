@@ -10,8 +10,8 @@ Le head tracking pour les jeux PC. Regardez autour de vous avec la tête, visez 
 manette.
 
 Une webcam suffit. Choisissez l'un des [121 jeux pris en charge](../../README.md#supported-games)
-dans HeadStart, lancez-le et regardez autour de vous. HeadStart ne modifie aucun fichier de jeu. Si
-vous avez déjà un tracker, HeadStart fonctionne avec tous les trackers compatibles
+dans HeadStart, lancez-le et regardez autour de vous. HeadStart ne modifie aucun fichier de jeu. Vous
+avez déjà un tracker ? Vous pouvez l'utiliser à la place, s'il est compatible
 [OpenTrack](https://github.com/opentrack/opentrack).
 
 Il tourne sous Windows, et [sous Linux](../../README.md#linux) pour les jeux lancés avec Proton.
