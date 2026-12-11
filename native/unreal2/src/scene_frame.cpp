@@ -47,6 +47,21 @@ std::vector<Perspective> Perspectives(const std::uint8_t* node, std::size_t size
     return out;
 }
 
+bool SameAspect(double a, double b) { return std::abs(a - b) <= kSameAspect * b; }
+
+bool Boxed(const MovieDisplay& m) { return m.viewportX != 0 || m.viewportY != 0; }
+
+// The back buffer a boxed movie is centred in.
+double ScreenWidth(const MovieDisplay& m) { return m.viewportWidth + 2 * m.viewportX; }
+double ScreenHeight(const MovieDisplay& m) { return m.viewportHeight + 2 * m.viewportY; }
+
+// The box's offset is in whole pixels, so an odd number left over puts the back buffer's size one out.
+bool ScreenAspect(double picture, const MovieDisplay& m) {
+    const double rounding = (m.viewportX != 0 ? 1 / ScreenWidth(m) : 0) + (m.viewportY != 0 ? 1 / ScreenHeight(m) : 0);
+    const double screen = ScreenWidth(m) / ScreenHeight(m);
+    return std::abs(picture - screen) <= (kSameAspect + rounding) * screen;
+}
+
 bool SameScale(const Mat4& a, const Mat4& b) { return std::abs(a.m[0][0] - b.m[0][0]) <= kSameScale * a.m[0][0]; }
 
 }  // namespace
@@ -288,7 +303,14 @@ std::string FlashDisplayWhy(const MovieDisplay& movie, const Tangents& drawn) {
     if (!(movie.viewportWidth > 0) || !(movie.viewportHeight > 0) || !(movie.frameX1 > movie.frameX0) || !(movie.frameY1 > movie.frameY0) ||
         !(drawn.x > 0) || !(drawn.y > 0))
         return "the movie's display or the drawn picture has no size";
-    if (drawn.x / drawn.y > movie.viewportWidth / movie.viewportHeight * (1 + kSameAspect))
+    const double picture = drawn.x / drawn.y, viewport = movie.viewportWidth / movie.viewportHeight;
+    if (Boxed(movie)) {
+        const bool largest = movie.viewportX >= 0 && movie.viewportY >= 0 && (movie.viewportX == 0 || movie.viewportY == 0);
+        if (!largest) return "the movie's viewport is not the largest box centred in the screen";
+        if (SameAspect(picture, viewport) || ScreenAspect(picture, movie)) return {};
+        return "the drawn picture is the shape of neither the movie's viewport nor the screen that viewport is centred in";
+    }
+    if (picture > viewport && !SameAspect(picture, viewport))
         return "the drawn picture is wider than the movie's viewport, a shape with no known place for the movie";
     return {};
 }
@@ -299,7 +321,14 @@ std::optional<ClipPlace> FlashDisplayPlace(const PosedView& view, double reach, 
     rendering::HudSpace hud{movie.frameX1 - movie.frameX0, movie.frameY1 - movie.frameY0, movie.frameX0, movie.frameY0, false,
                             rendering::HudScaleMode::Stretch, 0};
     rendering::DrawnPicture shown = rendering::FullPicture(vw, vh);
-    if (picture < vw / vh * (1 - kSameAspect)) {
+    if (SameAspect(picture, vw / vh)) {
+        // The picture fills the movie's viewport.
+    } else if (Boxed(movie)) {
+        // The picture fills a back buffer wider or taller than the movie's box.
+        shown = rendering::FullPicture(ScreenWidth(movie), ScreenHeight(movie));
+        hud.mode = rendering::HudScaleMode::SafeArea;
+        hud.safeAspect = vw / vh;
+    } else if (picture < vw / vh) {
         // A picture held narrower than the screen sits centred between bars, and the
         // movie is drawn into that box too: the render handler's begin_display and
         // the scene's viewport test the same ShockGameDriver flag against the same

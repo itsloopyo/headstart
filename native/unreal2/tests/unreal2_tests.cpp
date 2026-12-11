@@ -866,6 +866,40 @@ void FlashDisplay() {
         const auto aim = Pinhole(AimPoint(kEye, kClean, 5000), kEye, v.drawn, drawn.x, drawn.y, Picture{960, 0, 1920, 1080});
         CHECK(c && Near(1920 + (c->x - restX) * 1920 / 1280, aim.first, 0.5) && Near(540 + (c->y - restY) * 1080 / 720, aim.second, 0.5));
     }
+    // The Remaster's build of December 2026 draws the movie in the largest 16:9 box centred in the screen, and the picture
+    // across the whole screen: at 5120x1440 it reported the movie 2560 by 1440 at 1280, 0 (rig run hd-bug, 2026-12-11).
+    struct Box {
+        double w, h, boxW, boxH;
+    };
+    for (const Box& b : {Box{5120, 1440, 2560, 1440}, Box{3840, 1080, 1920, 1080}, Box{3440, 1440, 2560, 1440}, Box{1280, 720, 1280, 720},
+                         Box{1024, 768, 1024, 576}}) {
+        const scene::MovieDisplay movie{b.boxW, b.boxH, 0, 25600, 0, 14400, (b.w - b.boxW) / 2, (b.h - b.boxH) / 2};
+        const scene::Tangents drawn{ty * b.w / b.h, ty};
+        CHECK(scene::FlashDisplayWhy(movie, drawn).empty());
+        for (const FRotator& head : kHeads) {
+            const PosedView v{kEye, kEye, kClean, Turned(head), 75};
+            const std::optional<scene::ClipPlace> c = scene::FlashDisplayPlace(v, 5000, drawn, movie, restX, restY, 0);
+            const auto aim = Pinhole(AimPoint(kEye, kClean, 5000), kEye, v.drawn, drawn.x, drawn.y, Picture{0, 0, b.w, b.h});
+            CHECK(c && Near(b.w / 2 + (c->x - restX) * b.boxW / 1280, aim.first, 0.5) &&
+                  Near(b.h / 2 + (c->y - restY) * b.boxH / 720, aim.second, 0.5));
+        }
+    }
+    // A picture the box's own shape fills the box; one of neither shape, or a box off the middle both ways, is not placed.
+    const scene::MovieDisplay boxed{2560, 1440, 0, 25600, 0, 14400, 1280, 0};
+    {
+        const scene::Tangents drawn{ty * 16 / 9, ty};
+        CHECK(scene::FlashDisplayWhy(boxed, drawn).empty());
+        const PosedView v{kEye, kEye, kClean, Turned(kHeads[4]), 75};
+        const std::optional<scene::ClipPlace> c = scene::FlashDisplayPlace(v, 5000, drawn, boxed, restX, restY, 0);
+        const auto aim = Pinhole(AimPoint(kEye, kClean, 5000), kEye, v.drawn, drawn.x, drawn.y, Picture{1280, 0, 2560, 1440});
+        CHECK(c && Near(2560 + (c->x - restX) * 2, aim.first, 0.5) && Near(720 + (c->y - restY) * 2, aim.second, 0.5));
+    }
+    CHECK(!scene::FlashDisplayWhy(boxed, {ty * 21 / 9, ty}).empty());
+    CHECK(!scene::FlashDisplayWhy({1280, 720, 0, 25600, 0, 14400, 320, 180}, {ty * 16 / 9, ty}).empty());
+    // An odd number of pixels left over: the offset is rounded down or up.
+    for (const double y : {1.0, 2.0}) CHECK(scene::FlashDisplayWhy({1360, 765, 0, 25600, 0, 14400, 0, y}, {ty * 1360 / 768, ty}).empty());
+    for (const double x : {154.0, 155.0})
+        CHECK(scene::FlashDisplayWhy({973, 547, 0, 25600, 0, 14400, x, 0}, {ty * 1282 / 547, ty}).empty());
     CHECK(!scene::FlashDisplayWhy(stage(1920, 1080), {ty * 32 / 9, ty}).empty());
     CHECK(!scene::FlashDisplayWhy(stage(0, 0), {ty * 16 / 9, ty}).empty());
     CHECK(!scene::FlashDisplayPlace(PosedView{kEye, kEye, kClean, FRotator{0, kClean.yaw + Units(180), 0}, 75}, 5000, {ty * 16 / 9, ty},
@@ -943,6 +977,53 @@ void SwfDisplays() {
     const std::uintptr_t none[] = {at(0), at(0x40), 0};
     const std::uintptr_t without[] = {reinterpret_cast<std::uintptr_t>(none)};
     CHECK(SwfDisplayRect(reinterpret_cast<std::uintptr_t>(without)) == 0);
+    VirtualFree(code, 0, MEM_RELEASE);
+
+    // BioShock 2's 2010 build (0x10d71a00 in memory): no such virtual, and the viewport is the movie_root's own fields.
+    code = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    CHECK(code != nullptr);
+    if (!code) return;
+    const std::uint8_t setViewport[] = {
+        0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0xDB, 0x45, 0x10, 0x8B, 0x55, 0x0C, 0x89, 0x41, 0x10, 0x8B, 0x45, 0x10, 0x89, 0x51, 0x14,
+        0x8B, 0x55, 0x14, 0x89, 0x41, 0x18, 0x8B, 0x41, 0x08, 0x89, 0x51, 0x1C, 0xD9, 0x40, 0x68, 0xD8, 0x60, 0x64, 0xD9, 0x5D, 0x10,
+        0xD9, 0x40, 0x70, 0xD8, 0x60, 0x6C, 0xD9, 0x5D, 0x10, 0x5D, 0xC2, 0x10, 0x00};
+    // Another function of four arguments, storing them in the definition (0x10d75c50).
+    const std::uint8_t setFrame[] = {0x55, 0x8B, 0xEC, 0x8B, 0x41, 0x08, 0xF3, 0x0F, 0x2A, 0x45, 0x08, 0xF3, 0x0F, 0x11, 0x40, 0x64, 0x5D, 0xC2, 0x10, 0x00};
+    std::memcpy(code, plain, sizeof(plain));
+    std::memcpy(code + 0x40, setFrame, sizeof(setFrame));
+    std::memcpy(code + 0x80, setViewport, sizeof(setViewport));
+    float definition[0x84 / 4 + 1] = {};
+    const auto root2010 = [&](const std::uintptr_t* vtable) {
+        std::vector<std::uint32_t> r(8);
+        r[0] = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(vtable));
+        r[2] = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(definition));
+        r[4] = 0, r[5] = 0, r[6] = 1280, r[7] = 360;
+        return r;
+    };
+    const std::uintptr_t table2010[] = {at(0), at(0x40), at(0x80), 0};
+    const std::vector<std::uint32_t> live = root2010(table2010);
+    const std::uintptr_t liveAt = reinterpret_cast<std::uintptr_t>(live.data());
+    CHECK(SwfDisplayRect(liveAt) == 0);
+    const std::optional<SwfViewportFields> fields = FindSwfViewportFields(liveAt);
+    CHECK(fields && fields->viewport == 0x10 && fields->definition == 8 && fields->frame == 0x64);
+    if (fields) {
+        const float frame[] = {0, 25600, 0, 14400, 1, 1, 0, 0};
+        std::memcpy(reinterpret_cast<std::uint8_t*>(definition) + 0x64, frame, sizeof(frame));
+        const SwfDisplay shown = ReadSwfDisplay(*fields, liveAt);
+        CHECK(shown.x == 0 && shown.y == 0 && shown.width == 1280 && shown.height == 360);
+        CHECK(shown.x0 == 0 && shown.x1 == 25600 && shown.y0 == 0 && shown.y1 == 14400);
+        const float moved[] = {50, 25600, 30, 14400, 0.75f, 0.5f, 100, 200};
+        std::memcpy(reinterpret_cast<std::uint8_t*>(definition) + 0x64, moved, sizeof(moved));
+        const SwfDisplay scaled = ReadSwfDisplay(*fields, liveAt);
+        CHECK(scaled.x0 == 150 && scaled.x1 == 19300 && scaled.y0 == 230 && scaled.y1 == 7400);
+    }
+    const std::uintptr_t both[] = {at(0x80), at(0x80), 0};
+    const std::vector<std::uint32_t> twoOfThem = root2010(both);
+    CHECK(!FindSwfViewportFields(reinterpret_cast<std::uintptr_t>(twoOfThem.data())));
+    const std::uintptr_t neither[] = {at(0), at(0x40), 0};
+    const std::vector<std::uint32_t> noneOfThem = root2010(neither);
+    CHECK(!FindSwfViewportFields(reinterpret_cast<std::uintptr_t>(noneOfThem.data())));
+    CHECK(!FindSwfViewportFields(0));
     VirtualFree(code, 0, MEM_RELEASE);
 
     const std::int32_t movie[] = {0, 10, 20, 1920, 1080, 53, 907, 120, 600};

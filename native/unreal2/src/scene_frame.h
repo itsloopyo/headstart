@@ -89,16 +89,19 @@ WeaponPass TurnWeapon(const Tangents& world, const Mat4& weaponProjection, const
 Placement Keep(const Placement& placement, const Mat4& keep);
 
 // A gameswf movie's display as its movie_root reports it (swf_root.h,
-// SwfDisplayRect): the viewport in back-buffer pixels and the rectangle of the
+// SwfDisplay): the viewport in back-buffer pixels and the rectangle of the
 // movie's own units, twips, drawn across it.
 struct MovieDisplay {
     double viewportWidth = 0, viewportHeight = 0;
     double frameX0 = 0, frameX1 = 0, frameY0 = 0, frameY1 = 0;
+    double viewportX = 0, viewportY = 0;
 };
 // Why a clip cannot be placed by `movie` for a picture drawn at half-field
-// tangents `drawn`: empty when it can. A picture narrower than the viewport
-// sits centred between bars and the movie in the same box; a wider one has no
-// known place.
+// tangents `drawn`: empty when it can. A picture the viewport's shape fills
+// the viewport. Where the viewport is at 0, 0, a narrower picture sits centred
+// between bars and the movie in the same box. Where the viewport is off 0, 0,
+// it is the largest box of its shape centred in the back buffer, and a picture
+// the back buffer's shape fills that. Anything else has no known place.
 std::string FlashDisplayWhy(const MovieDisplay& movie, const Tangents& drawn);
 
 struct ClipPlace {

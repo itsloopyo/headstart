@@ -8,8 +8,8 @@
 // level or HUD load makes a new one), never kept across that. With the view
 // not turned off the clean one, the clip is put back once and then left to the
 // game. The clip is placed in the picture the scene node draws, by how the
-// movie reports it is displayed each frame; a picture wider than the movie's
-// viewport has no known place, and the clip stays where the game puts it.
+// movie reports it is displayed each frame; where FlashDisplayWhy knows no
+// place for the movie, the clip stays where the game puts it.
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +39,7 @@ struct State {
     std::optional<Property> movieInterface;
     // The movie_root vtable the display report was looked for in, what was found, and what it last said.
     std::uintptr_t displayTable = 0, displayRect = 0;
+    std::optional<SwfViewportFields> displayFields;
     double displayLogged[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     bool moved = false, logged = false, placed = false;
     std::string why;
@@ -83,20 +84,21 @@ std::optional<scene::MovieDisplay> Display(std::string& why) {
     if (table != g.displayTable) {
         g.displayTable = table;
         g.displayRect = SwfDisplayRect(g.movieRoot);
+        g.displayFields = g.displayRect ? std::nullopt : FindSwfViewportFields(g.movieRoot);
     }
-    if (!g.displayRect) {
-        why = "the movie's movie_root has no one virtual that reports its display (eight out-pointers), so where the movie lies on the "
-              "screen is not known";
+    if (!g.displayRect && !g.displayFields) {
+        why = "the movie's movie_root has no one virtual that reports its display (eight out-pointers) or sets its viewport, so where the "
+              "movie lies on the screen is not known";
         return std::nullopt;
     }
-    const SwfDisplay d = ReadSwfDisplay(g.displayRect, g.movieRoot);
+    const SwfDisplay d = g.displayRect ? ReadSwfDisplay(g.displayRect, g.movieRoot) : ReadSwfDisplay(*g.displayFields, g.movieRoot);
     const double shown[8] = {double(d.x), double(d.y), double(d.width), double(d.height), double(d.x0), double(d.x1), double(d.y0), double(d.y1)};
     if (!std::equal(shown, shown + 8, g.displayLogged)) {
         std::copy(shown, shown + 8, g.displayLogged);
         log::Line("reticle: the movie is displayed %d by %d at %d, %d, showing its twips %d..%d across and %d..%d down", d.width, d.height, d.x,
                   d.y, d.x0, d.x1, d.y0, d.y1);
     }
-    return scene::MovieDisplay{double(d.width), double(d.height), double(d.x0), double(d.x1), double(d.y0), double(d.y1)};
+    return scene::MovieDisplay{double(d.width), double(d.height), double(d.x0), double(d.x1), double(d.y0), double(d.y1), double(d.x), double(d.y)};
 }
 
 void Rest(const FlashClip& f) {
