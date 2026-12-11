@@ -234,6 +234,33 @@ Var HeadstartByHand
   ${EndIf}
 !macroend
 
+; Ends the Headstart that runs this installer to update itself and waits on it. Windows' Restart
+; Manager, which CheckIfAppIsRunning closes Headstart with, asks first and kills it when it does
+; not answer, which took 35 seconds in all four self-updates one PC had logged by 0.1.3. It has
+; nothing left to do by then: it stops the webcam and mouse look and saves its window's place
+; before it starts the installer.
+; Only the process that started this one, and only when it is this folder's Headstart.
+!macro HEADSTART_END_WAITING
+  ; PROCESS_BASIC_INFORMATION, in a 32-bit process: the parent's process id is the last field.
+  System::Call '*(i, i, i, i, i, i) p .R0'
+  System::Call 'ntdll::NtQueryInformationProcess(p -1, i 0, p R0, i 24, p 0) i .R1'
+  System::Call '*$R0(i, i, i, i, i, i .R2)'
+  System::Free $R0
+  ${If} $R1 = 0
+    ; PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE
+    System::Call 'kernel32::OpenProcess(i 0x101001, i 0, i R2) p .R0'
+    ${If} $R0 P<> 0
+      System::Call 'kernel32::QueryFullProcessImageNameW(p R0, i 0, w .R3, *i ${NSIS_MAX_STRLEN}) i .R1'
+      ${If} $R1 <> 0
+      ${AndIf} $R3 == "$INSTDIR\${MAINBINARYNAME}.exe"
+        System::Call 'kernel32::TerminateProcess(p R0, i 0)'
+        System::Call 'kernel32::WaitForSingleObject(p R0, i 5000)'
+      ${EndIf}
+      System::Call 'kernel32::CloseHandle(p R0)'
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !define MUI_CUSTOMFUNCTION_GUIINIT HeadstartUpdateInPlace
 Function HeadstartUpdateInPlace
   ${GetOptions} $CMDLINE "/P" $R0
@@ -280,6 +307,9 @@ FunctionEnd
   !insertmacro HEADSTART_BACKEND_MOVABLE
   !insertmacro HEADSTART_CLI_REPLACEABLE
   ; Headstart writes the settings files; it must be closed before they are moved.
+  ${If} $UpdateMode = 1
+    !insertmacro HEADSTART_END_WAITING
+  ${EndIf}
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   StrCpy $HeadstartClosed 1
   !insertmacro HEADSTART_DELETE_DISCARDED

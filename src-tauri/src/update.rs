@@ -21,6 +21,7 @@ use headstart_core::update::{self, Offer};
 use parking_lot::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 use crate::packages::Packages;
 use crate::{applog, relays, startup, tray, App, StoppedForExit};
@@ -471,8 +472,26 @@ pub async fn download_update(app: AppHandle) -> Result<UpdateView, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Saves where the window is, which Headstart's exit does, and an installer ends it without one.
+/// On the main thread: the plugin asks the window while it holds a lock the main thread takes as
+/// the window moves. Waited on only so long, since the update goes in either way.
+fn keep_window_place(app: &AppHandle) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let main = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        let _ = tx.send(main.save_window_state(StateFlags::all() & !StateFlags::VISIBLE).map_err(|e| e.to_string()));
+    });
+    let saved = match asked {
+        Ok(()) => rx.recv_timeout(Duration::from_secs(2)).unwrap_or_else(|e| Err(e.to_string())),
+        Err(e) => Err(e.to_string()),
+    };
+    if let Err(e) = saved {
+        applog::line(&format!("update: the window's place was not saved: {e}"));
+    }
+}
+
 /// Installs the update with Headstart up. It ends this Headstart, so first what its exit does is
-/// done here: the webcam is given back as it was found and mouse look stops. Returns only when
+/// done here: the webcam is given back as it was found, mouse look stops and the window's place is saved. Returns only when
 /// the update did not go in, with the phase saying why.
 fn install_now(app: &AppHandle, copy: &Installed, dir: &Path, app_release: &AppRelease) {
     let updates = app.state::<Updates>();
@@ -481,6 +500,7 @@ fn install_now(app: &AppHandle, copy: &Installed, dir: &Path, app_release: &AppR
     let stopped = install(app, copy, dir, app_release, false, || {
         updates.set(Phase::Installing { version: version.clone() });
         stopped_for_it = app.state::<App>().stop_before_exit();
+        keep_window_place(app);
     });
     updates.set(match stopped {
         Stopped::Game(game) => Phase::Waiting { version, game },

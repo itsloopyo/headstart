@@ -273,6 +273,37 @@ public static class HooksTestDesktop {
         Stop-Game $cli
     }
 
+    # Headstart waits on the installer it started, and Windows takes 35 seconds to close it.
+    $app = Join-Path $work 'app.exe'
+    Add-Type -OutputAssembly $app -OutputType WindowsApplication -TypeDefinition @'
+public static class UpdatingHeadstart {
+    public static void Main(string[] args) {
+        var start = new System.Diagnostics.ProcessStartInfo(args[0], string.Join(" ", args, 1, args.Length - 1));
+        start.UseShellExecute = false;
+        System.Diagnostics.Process.Start(start).WaitForExit();
+        System.IO.File.WriteAllText(System.Reflection.Assembly.GetEntryAssembly().Location + ".outlived", "");
+    }
+}
+'@
+    foreach ($case in @(
+            @{ name = 'update-waiting'; from = ''; switches = '/S /UPDATE'; ended = $true; what = 'a Headstart updating itself is ended' }
+            @{ name = 'update-elsewhere'; from = 'other\'; switches = '/S /UPDATE'; ended = $false; what = 'one run from another folder is not' }
+            @{ name = 'no-update'; from = ''; switches = '/S'; ended = $false; what = 'one that runs an install that is no update is not' })) {
+        $d = Join-Path $work $case.name
+        Put "$d\backend\unreal\manifest.toml" 'old'
+        $updating = "$d\$($case.from)headstart-hooks-test-not-running.exe"
+        New-Item -ItemType Directory -Force (Split-Path -Parent $updating) | Out-Null
+        Copy-Item $app $updating
+        $h = Start-Process $updating -ArgumentList "`"$exe`" $($case.switches) /D=$d" -PassThru
+        $null = $h.Handle
+        if (-not $h.WaitForExit(30000)) { Stop-Game $h }
+        $deadline = (Get-Date).AddSeconds(30)
+        # The installer outlives the Headstart it ends. Nothing in $d is read while it runs: an open file there stops its moves.
+        while ((Get-Process | Where-Object { $_.Path -eq $exe }) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        Check ((Text "$d\backend\unreal\manifest.toml") -eq 'new') 'the install goes in'
+        Check ((Test-Path "$updating.outlived") -ne $case.ended) $case.what
+    }
+
     # After Headstart is closed nothing waits on the installer: a failure there must stay on
     # screen for the player, not end the installer with no Headstart and nothing said.
     $d = Join-Path $work 'update-after-close'
