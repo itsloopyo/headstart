@@ -98,7 +98,7 @@ async function publish(folder) {
   if (!existsSync(made)) throw new Error(`this build names ${pack.url}, which is not there`);
   const ran = spawnSync("gh", [
     "release", "create", tag, "--repo", repo, "--prerelease", "--latest=false",
-    "--title", `Webcam tracker (${tag})`, "--notes", "HeadStart downloads this by itself, so there's nothing to install here. Leave it up: installed copies of HeadStart name it.",
+    "--title", `Webcam tracker (${tag})`, "--notes", "HeadStart downloads this by itself, so there's nothing to install here.",
     made,
   ], { stdio: "inherit" });
   if (ran.error) throw ran.error;
