@@ -52,13 +52,19 @@ FlashClip ReadFlashClip(profile::Reader& r, const toml::table& t, const std::str
     if (f.clip.empty()) r.Fail("[reticle] flash_clip is empty; it names the crosshair's clip, as _root.centerBox.ReticleHolder");
     const auto need = [&](const char* key) {
         const std::optional<double> v = r.Number(t, key);
-        if (!v) r.Fail(std::string("[reticle] flash_clip needs ") + key);
+        if (!v) r.Fail(std::string(key).rfind("flash_also", 0) == 0 ? std::string("[reticle] flash_also needs ") + key : std::string("[reticle] flash_clip needs ") + key);
         return *v;
     };
     f.movie = r.String(t, "flash_movie").value_or(std::string{});
     if (f.movie.empty()) r.Fail("[reticle] flash_clip needs flash_movie, the name of the FlashMovie object that plays it");
     f.x = need("flash_x");
     f.y = need("flash_y");
+    if (const std::optional<std::string> also = r.String(t, "flash_also")) {
+        f.also = *also;
+        if (f.also.empty()) r.Fail("[reticle] flash_also is empty; it names another clip that marks the aim");
+        f.alsoX = need("flash_also_x");
+        f.alsoY = need("flash_also_y");
+    }
     if (const std::optional<double> height = r.Number(t, "flash_height")) {
         f.height = *height;
         if (!(f.height > 0)) r.Fail("[reticle] flash_height must be above 0");
@@ -160,6 +166,11 @@ Head ReadHead(profile::Reader& r, const toml::table& t) {
 
 }  // namespace
 
+bool SightsUp(const Value& v, const std::optional<double>& above) {
+    if (!above) return v.Truthy();
+    return (v.kind == Value::Kind::Int || v.kind == Value::Kind::Real) && v.Number() > *above;
+}
+
 Profile Parse(const std::string& text, const std::string& source) {
     profile::Reader r(text, source);
     Profile p;
@@ -168,6 +179,7 @@ Profile Parse(const std::string& text, const std::string& source) {
     if (const toml::table* t = r.Section("view")) ReadView(r, *t, p);
     if (const toml::table* t = r.Section("collision")) profile::ReadCollision(r, *t, p.collision);
     if (const toml::table* t = r.Section("reticle")) p.reticle = ReadReticle(r, *t);
+    if (const toml::table* t = r.Section("ads")) p.adsAbove = r.Number(*t, "above");
     ReadFollowHooks(r, p);
     ReadWorn(r, p);
     if (const toml::table* t = r.Section("head")) p.head = ReadHead(r, *t);

@@ -51,6 +51,11 @@ struct FlashClip {
     std::string movie, clip;
     // 0 when the clip's units are stage pixels.
     double x = 0, y = 0, height = 0;
+    // flash_also: another clip of the movie that marks the aim (BioShock 2's
+    // research camera), resting at (flash_also_x, flash_also_y) and moved as
+    // far as the first; empty when there is none.
+    std::string also;
+    double alsoX = 0, alsoY = 0;
 };
 
 struct Reticle {
@@ -94,6 +99,10 @@ struct Profile : profile::Shared<Path> {
     // weapon's view and projection and not the one times the other (BioShock 2
     // of 2010). Unsaid, a node without that product holds the head pose.
     bool weaponApart = false;
+    // [ads] above: the sights are up while an aiming path reads a number over
+    // this, for a game that keeps -1 at the hip and 0 at its first zoom
+    // (BioShock 2's CurrentZoomLevel), where truthy says the opposite.
+    std::optional<double> adsAbove;
     Collision collision;
     std::vector<FollowHook> followHooks;  // one for each of follows, in order
     std::optional<Reticle> reticle;
@@ -111,6 +120,9 @@ struct Profile : profile::Shared<Path> {
     std::vector<Worn> worn;
     std::optional<Head> head;
 };
+
+// Whether `v`, read from an [ads] aiming path, says the sights are up.
+bool SightsUp(const Value& v, const std::optional<double>& above);
 
 // Parses one profile's text; `source` names it in errors.
 Profile Parse(const std::string& text, const std::string& source);

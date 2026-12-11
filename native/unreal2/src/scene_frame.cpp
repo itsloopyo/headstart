@@ -23,6 +23,8 @@ constexpr double kDegreesPerRadian = 57.29577951308232;
 constexpr double kSameScale = 1e-5;
 // Width over height this close is one shape.
 constexpr double kSameAspect = 1e-3;
+// How far apart, of their scale, two projections are too close to tell the world's from the weapon's.
+constexpr double kNearScale = 1e-3;
 // A SWF stage pixel is 20 twips, the unit a movie reports its display in (SWF file format).
 constexpr double kTwipsPerPixel = 20;
 // The FOVs handed to the node this close draw the weapon as the world.
@@ -166,10 +168,20 @@ Found Find(const std::uint8_t* node, std::size_t size, const FVector& eye, const
     }
     Found out;
     for (const Perspective& g : groups) out.projections.push_back(TangentsOf(g.m));
-    const bool ownFov = std::abs(fov - weaponFov) > kSameFov;
+    // A zoom crosses the weapon's FOV: for a frame the two projections are a
+    // hair apart, both match the one kept inverted, and either is the world's.
+    const auto near = [](double a, double b) { return std::abs(a - b) <= kNearScale * b; };
+    if (groups.size() == 2 && near(groups[0].m.m[0][0], groups[1].m.m[0][0]) && near(groups[0].m.m[1][1], groups[1].m.m[1][1])) {
+        out.world = TangentsOf(groups[0].m);
+        out.weaponWhy = "the weapon is drawn at the world's FOV";
+        return out;
+    }
+    // At 32:9 BioShock 2 draws the world twice as wide as the weapon where the
+    // two FOVs it was handed are the same number, so two projections are two FOVs.
+    const bool ownFov = groups.size() == 2 || std::abs(fov - weaponFov) > kSameFov;
     out.weaponOwnFov = ownFov;
     if (!ownFov) out.weaponWhy = "the weapon is drawn at the world's FOV";
-    if (groups.empty() || groups.size() > 2 || (groups.size() == 2 && !ownFov)) {
+    if (groups.empty() || groups.size() > 2) {
         out.worldWhy = "the scene node holds " + std::to_string(groups.size()) + " distinct perspective projections, not the world's and the weapon's";
         if (ownFov) out.weaponWhy = out.worldWhy;
         return out;

@@ -74,5 +74,7 @@ std::optional<Value> Read(const Path& path, std::string& why, bool* missing = nu
 // that is no object.
 std::uintptr_t ReadObject(const Path& path, const char* what, std::string& why);
 bool AnyTruthy(const std::vector<Path>& paths);
+// Whether any of the profile's [ads] aiming paths says the sights are up; one that does not read says no.
+bool SightsUp(const Profile& profile);
 
 }  // namespace uht::ue2::session

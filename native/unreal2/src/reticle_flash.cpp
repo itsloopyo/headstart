@@ -69,13 +69,16 @@ std::string FindRoot(const FlashClip& f) {
 
 void MoveTo(const FlashClip& f, double x, double y) {
     char path[256], value[32];
-    const auto set = [&](const char* member, double v) {
-        std::snprintf(path, sizeof(path), "%s.%s", f.clip.c_str(), member);
+    const auto set = [&](const std::string& clip, const char* member, double v) {
+        std::snprintf(path, sizeof(path), "%s.%s", clip.c_str(), member);
         std::snprintf(value, sizeof(value), "%.2f", v);
         SetSwfVariable(g.setVariable, g.root, path, value);
     };
-    set("_x", x);
-    set("_y", y);
+    set(f.clip, "_x", x);
+    set(f.clip, "_y", y);
+    if (f.also.empty()) return;
+    set(f.also, "_x", f.alsoX + (x - f.x));
+    set(f.also, "_y", f.alsoY + (y - f.y));
 }
 
 // The movie's display as its movie_root reports it; why not, when it does not.

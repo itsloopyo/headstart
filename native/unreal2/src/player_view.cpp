@@ -135,7 +135,7 @@ bool PoseView(std::uintptr_t actor, FVector& loc, FRotator& rot, float fov, bool
         const Profile& profile = session::GameProfile();
         if (profile.zoom.base) SetZoomBase(fov);
         std::function<bool()> aiming;
-        if (profile.ads) aiming = [] { return session::AnyTruthy(session::GameProfile().ads->aiming); };
+        if (profile.ads) aiming = [] { return session::SightsUp(session::GameProfile()); };
         Vec3 location = ToShared(loc, profile.cmPerUnit);
         Rot rotation = ToShared(rot);
         const FRotator clean = rot;

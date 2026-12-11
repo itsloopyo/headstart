@@ -191,4 +191,12 @@ bool AnyTruthy(const std::vector<Path>& paths) {
     return false;
 }
 
+bool SightsUp(const Profile& profile) {
+    for (const Path& p : profile.ads->aiming) {
+        std::string why;
+        if (const std::optional<Value> v = Read(p, why); v && ue2::SightsUp(*v, profile.adsAbove)) return true;
+    }
+    return false;
+}
+
 }  // namespace uht::ue2::session
