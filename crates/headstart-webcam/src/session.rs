@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use headshot::calibration::{Calibration, Centre, Tick};
 use headshot::camera_tilt::CameraTilt;
-use headshot::hold::Signals;
+use headshot::headlock::Signals;
 use headshot::output::{Smoothing, WEBCAM_SMOOTHING};
 use headshot::pose::Pose;
 use headshot::smoothing::Engine;
@@ -45,7 +45,7 @@ const MAX_REOPENS: u32 = 3;
 const MISSED_SHOWN_MS: u64 = 5000;
 const PREVIEW_MAX_WIDTH: usize = 320;
 
-/// The filter that smooths a moving head after Hold, which passes a move through as read.
+/// The filter that smooths a moving head after Headlock, which passes a move through as read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MoveFilter {
@@ -60,7 +60,7 @@ impl MoveFilter {
         match WEBCAM_SMOOTHING.after_engine {
             Engine::OneEuro => MoveFilter::OneEuro,
             Engine::Accela => MoveFilter::Accela,
-            other => unreachable!("the runtime's filter after Hold is One Euro or Accela, not {other:?}"),
+            other => unreachable!("the runtime's filter after Headlock is One Euro or Accela, not {other:?}"),
         }
     }
 }
@@ -74,10 +74,10 @@ pub struct Tuning {
     pub knob: f64,
     /// The filter that smooths the pose; off, the sender gets it as tracked.
     pub engine: Engine,
-    /// How firmly Hold holds an axis the head is not moving while it moves another, 0 not at
+    /// How firmly Headlock holds an axis the head is not moving while it moves another, 0 not at
     /// all to 1 most.
     pub moves: f64,
-    /// The filter run on what Hold gives, and its amount, 0 for none to 1 heaviest.
+    /// The filter run on what Headlock gives, and its amount, 0 for none to 1 heaviest.
     pub move_filter: MoveFilter,
     pub move_amount: f64,
     /// The camera's tilt is measured from its first frames and the centre levelled by it.
@@ -86,13 +86,13 @@ pub struct Tuning {
 
 impl Tuning {
     fn smoothing(&self) -> Smoothing {
-        // headshot runs no filter after Hold at 0.
-        let (after_engine, after_hold) = match self.move_filter {
+        // headshot runs no filter after Headlock at 0.
+        let (after_engine, after_headlock) = match self.move_filter {
             MoveFilter::OneEuro => (Engine::OneEuro, self.move_amount),
             MoveFilter::Accela => (Engine::Accela, self.move_amount),
             MoveFilter::Off => (Engine::OneEuro, 0.0),
         };
-        Smoothing { engine: self.engine, knob: self.knob, moves: self.moves, after_engine, after_hold }
+        Smoothing { engine: self.engine, knob: self.knob, moves: self.moves, after_engine, after_headlock }
     }
 }
 
@@ -595,7 +595,7 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
             tuning = new_tuning;
         }
 
-        live.tracker.set_registering(tuning.engine == Engine::Hold);
+        live.tracker.set_registering(tuning.engine == Engine::Headlock);
         live.tracker.set_steadying(tuning.engine.steadies());
         let picture = source.read(&mut luma)?;
         let no_picture = gap.after_read(picture.is_some(), Instant::now, source, log)?;
@@ -671,14 +671,14 @@ struct Output {
 
 impl Output {
     fn new(centre: Option<Centre>, tuning: &Tuning, sender: Sender) -> Output {
-        let pose = headshot::output::Output::with(centre, &tuning.smoothing()).expect("a move filter is one Hold can run");
+        let pose = headshot::output::Output::with(centre, &tuning.smoothing()).expect("a move filter is one Headlock can run");
         Output { pose, sender }
     }
 
     /// Takes up `tuning`'s smoothing.
     fn retune(&mut self, tuning: &Tuning) {
         let s = tuning.smoothing();
-        self.pose.set_smoothing(s.engine, s.after_engine, s.knob, s.moves, s.after_hold).expect("a move filter is one Hold can run");
+        self.pose.set_smoothing(s.engine, s.after_engine, s.knob, s.moves, s.after_headlock).expect("a move filter is one Headlock can run");
     }
 
     /// The camera's up in the tracker's raw frame, or None for a camera taken as level. A
@@ -935,7 +935,7 @@ mod tests {
             engine: Engine::default(),
             moves: 0.0,
             move_filter: MoveFilter::webcam_default(),
-            move_amount: WEBCAM_SMOOTHING.after_hold,
+            move_amount: WEBCAM_SMOOTHING.after_headlock,
             camera_tilt: false,
         }
     }
@@ -977,11 +977,11 @@ mod tests {
     }
 
     #[test]
-    fn hold_sends_a_turn_the_picture_shows_smoothed_and_never_past_the_head() {
+    fn headlock_sends_a_turn_the_picture_shows_smoothed_and_never_past_the_head() {
         let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
         receiver.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
         let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
-        let mut output = Output::new(None, &Tuning { engine: Engine::Hold, ..tuning() }, sender);
+        let mut output = Output::new(None, &Tuning { engine: Engine::Headlock, ..tuning() }, sender);
         let moving = Signals { motion: 0.03, flow: None, distance_cm: None };
         let mut last = 0.0;
         for (frame, yaw) in [0.0, 6.0, 12.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0].into_iter().enumerate() {
@@ -992,14 +992,14 @@ mod tests {
             if frame == 0 {
                 assert!((sent - yaw).abs() < 1e-4, "the first pose went out as {sent}, not as read ({yaw})");
             } else if frame == 3 {
-                // Hold alone sends 18 here; the filter after it is still on its way.
+                // Headlock alone sends 18 here; the filter after it is still on its way.
                 assert!(sent < 17.0 && sent > last, "frame 3: the head at {yaw} was sent as {sent} after {last}, not smoothed");
             } else {
                 assert!(sent >= last - 1e-9 && sent <= yaw + 1e-4, "frame {frame}: the head turned to {yaw}, UDP carried {sent} after {last}");
             }
             last = sent;
         }
-        // The filter after Hold (WEBCAM_SMOOTHING's) is still a little short of a stopped turn six
+        // The filter after Headlock (WEBCAM_SMOOTHING's) is still a little short of a stopped turn six
         // frames on.
         assert!(last > 15.5, "a turn that stopped at 18 degrees was sent as {last} six frames on");
     }
@@ -1026,8 +1026,8 @@ mod tests {
     }
 
     #[test]
-    fn hold_smooths_a_turn_with_the_move_filter_and_amount_picked() {
-        let with = |move_filter, move_amount| Tuning { engine: Engine::Hold, move_filter, move_amount, ..tuning() };
+    fn headlock_smooths_a_turn_with_the_move_filter_and_amount_picked() {
+        let with = |move_filter, move_amount| Tuning { engine: Engine::Headlock, move_filter, move_amount, ..tuning() };
         let one_euro = with(MoveFilter::OneEuro, 0.35);
         let off = with(MoveFilter::Off, 0.35);
         for (tuning, name) in [(&one_euro, "One Euro"), (&with(MoveFilter::Accela, 0.35), "Accela")] {
@@ -1043,11 +1043,11 @@ mod tests {
     }
 
     #[test]
-    fn hold_sends_a_head_found_again_where_it_is() {
+    fn headlock_sends_a_head_found_again_where_it_is() {
         let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
         receiver.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
         let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
-        let mut output = Output::new(None, &Tuning { engine: Engine::Hold, ..tuning() }, sender);
+        let mut output = Output::new(None, &Tuning { engine: Engine::Headlock, ..tuning() }, sender);
         let moving = Signals { motion: 0.03, flow: None, distance_cm: None };
         for (frame, yaw) in [(0, 0.0), (1, 2.0), (2, 4.0), (3, 6.0), (33, 36.0)] {
             let t = (1000 + frame * 33) * MS;

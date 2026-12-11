@@ -82,13 +82,15 @@ pub struct WebcamValues {
     pub fov_listed: Option<ListedFov>,
     /// The amount, 0 lightest to 1 heaviest.
     pub smoothing: f64,
-    /// How firmly Hold holds an axis the head is not moving while it moves another, 0 not at
+    /// How firmly Headlock holds an axis the head is not moving while it moves another, 0 not at
     /// all to 1 most.
     pub moves: f64,
-    /// The filter that smooths a moving head after Hold, and its amount.
+    /// The filter that smooths a moving head after Headlock, and its amount.
     pub move_filter: MoveFilter,
     pub move_amount: f64,
     pub engine: Engine,
+    /// The runtime's name for Headlock, which the page shows.
+    pub headlock_label: &'static str,
     pub ask_camera: bool,
     /// Whether Auto webcam starts the webcam by itself.
     pub auto_start: bool,

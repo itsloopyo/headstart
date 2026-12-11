@@ -217,10 +217,10 @@ export interface MouseLookSettings extends MouseLookValues {
   exe: string;
 }
 
-/** The filter that smooths a moving head after Hold. */
+/** The filter that smooths a moving head after Headlock. */
 export type MoveFilter = "one_euro" | "accela" | "off";
 
-export type SmoothingEngine = "off" | "accela" | "one_euro" | "steady" | "hold";
+export type SmoothingEngine = "off" | "accela" | "one_euro" | "steady" | "headlock";
 
 export interface WebcamSettings {
   camera: string | null;
@@ -229,11 +229,13 @@ export interface WebcamSettings {
   /** The chosen camera's listed field of view, if it is one Headstart knows. */
   fov_listed: { product: string; fov_deg: number } | null;
   smoothing: number;
-  /** How firmly Hold holds an axis the head is not moving while it moves another, 0 not at all to 1 most. */
+  /** How firmly Headlock holds an axis the head is not moving while it moves another, 0 not at all to 1 most. */
   moves: number;
   move_filter: MoveFilter;
   move_amount: number;
   engine: SmoothingEngine;
+  /** The runtime's name for its Headlock filter. */
+  headlock_label: string;
   /** Whether the window asks the player to pick a webcam when several are plugged in and none was chosen, or the chosen one is not plugged in. */
   ask_camera: boolean;
   /** Whether the webcam starts by itself while a game Headstart turned on runs (Auto webcam). */

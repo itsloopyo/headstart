@@ -39,7 +39,7 @@ use view::{MouseLookSet, TrackerSmoothingSet, TrackerSmoothingValues, WebcamSet}
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 13;
+pub const VERSION: i64 = 14;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# HeadStart's settings. HeadStart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -205,10 +205,10 @@ pub struct WebcamSmoothing {
     pub engine: Option<Engine>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub amount: Option<Amount>,
-    /// How firmly Hold holds an axis the head is not moving while it moves another, 0 not at all.
+    /// How firmly Headlock holds an axis the head is not moving while it moves another, 0 not at all.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moves: Option<Amount>,
-    /// The filter that smooths a moving head after Hold, and its amount.
+    /// The filter that smooths a moving head after Headlock, and its amount.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub move_filter: Option<MoveFilter>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -320,8 +320,9 @@ impl File {
             smoothing: s.amount.map_or(WEBCAM_SMOOTHING.knob, Amount::get),
             moves: s.moves.map_or(WEBCAM_SMOOTHING.moves, Amount::get),
             move_filter: s.move_filter.unwrap_or_else(MoveFilter::webcam_default),
-            move_amount: s.move_amount.map_or(WEBCAM_SMOOTHING.after_hold, Amount::get),
+            move_amount: s.move_amount.map_or(WEBCAM_SMOOTHING.after_headlock, Amount::get),
             engine: s.engine.unwrap_or(WEBCAM_SMOOTHING.engine),
+            headlock_label: headshot::smoothing::Engine::Headlock.label(),
             ask_camera: w.ask_camera.unwrap_or(true),
             auto_start: w.auto_start.unwrap_or(true),
             send_port: w.send_port.map(SendPort::get),
@@ -439,7 +440,8 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
         // close_to_tray and told_about_tray, version 6 update_automatically, version 7
         // newest_first, version 8 favourite_games, version 9 the webcam's camera_tilt,
         // version 10 language, version 11 the webcam's move_filter and move_amount, version
-        // 12 quiet_games and version 13 told_about_minimize, so a version 2 to 12 file reads as it stands.
+        // 12 quiet_games, version 13 told_about_minimize and version 14 the name headlock for the webcam
+        // engine hold, which is still read, so a version 2 to 13 file reads as it stands.
         Some(toml::Value::Integer(v)) if (2..=VERSION).contains(v) => {}
         Some(toml::Value::Integer(1)) => {
             if let Some(without) = without_v1_webcam_tracker(table).map_err(unreadable)? {

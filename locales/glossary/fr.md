@@ -36,7 +36,7 @@
 | frame rate | FPS |
 | jagged edges, anti-aliasing | crénelage, anticrénelage |
 | cutscene | cinématique |
-| smoothing / Steady / Hold | lissage / Stable / Maintien |
+| smoothing / Steady / Headlock | lissage / Stable / Headlock |
 | hotkey, key | raccourci, touche |
 | tray / tray icon | zone de notification / icône de notification |
 | tray menu Attach | Activer dans un jeu |

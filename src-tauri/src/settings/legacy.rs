@@ -46,7 +46,7 @@ impl Default for LegacyWebcam {
 
 /// The choices in an earlier Headstart's settings.json. That file wrote every value, so one
 /// equal to its default cannot be told from one never chosen; it is left out and reads as
-/// today's default, which for the smoothing filter is now Hold rather than that file's
+/// today's default, which for the smoothing filter is now Headlock rather than that file's
 /// Accela. A camera is always a choice.
 pub(super) fn carry_over(text: &str) -> Result<File, String> {
     let old: Legacy = serde_json::from_str(text).map_err(|e| format!("it is not the settings JSON an earlier HeadStart wrote: {e}"))?;

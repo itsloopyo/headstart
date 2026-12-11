@@ -12,7 +12,7 @@ import { Failed } from "./Failed";
 import { Card } from "./SourceCard";
 import { useWebcamAct } from "./WebcamCard";
 
-const ENGINES: SmoothingEngine[] = ["steady", "hold", "accela", "one_euro", "off"];
+const ENGINES: SmoothingEngine[] = ["steady", "headlock", "accela", "one_euro", "off"];
 
 const MOVE_FILTERS: MoveFilter[] = ["one_euro", "accela", "off"];
 
@@ -61,8 +61,8 @@ export const WebcamSettings = memo(function WebcamSettings({
       {session?.running && <Readout session={session} />}
       <fieldset disabled={busy} className="space-y-3 border-t border-line/70 pt-3">
         <legend className="sr-only">{t("webcam.settings.legend")}</legend>
-        {(webcam.settings.engine === "steady" || webcam.settings.engine === "hold") && (
-          <p className="text-xs text-muted">{t("webcam.settings.steady")}</p>
+        {(webcam.settings.engine === "steady" || webcam.settings.engine === "headlock") && (
+          <p className="text-xs text-muted">{t("webcam.settings.steady", { headlock: webcam.settings.headlock_label })}</p>
         )}
         <Fov
           value={webcam.settings.fov_deg}
@@ -74,7 +74,7 @@ export const WebcamSettings = memo(function WebcamSettings({
           <span className="min-w-36 max-w-56 text-sm text-ink">{t("webcam.engine.label")}</span>
           <Segmented
             label={t("webcam.engine.filter")}
-            options={ENGINES.map((mode) => ({ mode, label: t(`webcam.engine.${mode}`) }))}
+            options={ENGINES.map((mode) => ({ mode, label: mode === "headlock" ? webcam.settings.headlock_label : t(`webcam.engine.${mode}`) }))}
             current={webcam.settings.engine}
             onPick={(value) => tune({ key: "webcam_smoothing_engine", value })}
           />
@@ -88,12 +88,12 @@ export const WebcamSettings = memo(function WebcamSettings({
             step={0.05}
             value={webcam.settings.smoothing}
             text={percent}
-            help={webcam.settings.engine === "hold" ? t("webcam.amount.help_hold") : t("webcam.amount.help")}
+            help={webcam.settings.engine === "headlock" ? t("webcam.amount.help_hold") : t("webcam.amount.help")}
             onSet={(value) => tuneLive({ key: "webcam_smoothing_amount", value })}
             onReset={set.smoothing ? () => reset({ key: "webcam_smoothing_amount" }) : undefined}
           />
         )}
-        {webcam.settings.engine === "hold" && (
+        {webcam.settings.engine === "headlock" && (
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <span className="min-w-36 max-w-56 text-sm text-ink">{t("webcam.move_filter.label")}</span>
@@ -105,10 +105,10 @@ export const WebcamSettings = memo(function WebcamSettings({
               />
               {set.move_filter && <ResetButton label={t("webcam.move_filter.label")} onReset={() => reset({ key: "webcam_smoothing_move_filter" })} />}
             </div>
-            <p className="max-w-3xl text-xs text-muted">{t("webcam.move_filter.help")}</p>
+            <p className="max-w-3xl text-xs text-muted">{t("webcam.move_filter.help", { headlock: webcam.settings.headlock_label })}</p>
           </div>
         )}
-        {webcam.settings.engine === "hold" && webcam.settings.move_filter !== "off" && (
+        {webcam.settings.engine === "headlock" && webcam.settings.move_filter !== "off" && (
           <LabelledSlider
             setting="move_amount"
             min={0}
@@ -121,7 +121,7 @@ export const WebcamSettings = memo(function WebcamSettings({
             onReset={set.move_amount ? () => reset({ key: "webcam_smoothing_move_amount" }) : undefined}
           />
         )}
-        {webcam.settings.engine === "hold" && (
+        {webcam.settings.engine === "headlock" && (
           <LabelledSlider
             setting="moves"
             min={0}

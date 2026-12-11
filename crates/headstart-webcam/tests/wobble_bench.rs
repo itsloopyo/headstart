@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 
 use headshot::flow::Flow;
-use headshot::hold::{Hold, HoldParams, Signals};
+use headshot::headlock::{Headlock, HeadlockParams, Signals};
 use headshot::pose::Pose;
 use headshot::quat::from_euler_yxz;
 use headshot::smoothing::{Engine, Smoother, SmoothingParams};
@@ -68,7 +68,7 @@ fn load(path: &str) -> Clip {
 enum Filter {
     /// The tracker's published pose, after [`headshot::steady`].
     Pose,
-    Hold(f64, f64),
+    Headlock(f64, f64),
     Accela(f64),
 }
 
@@ -76,13 +76,13 @@ impl Filter {
     fn name(&self) -> String {
         match self {
             Filter::Pose => "tracker's pose".into(),
-            Filter::Hold(k, m) => format!("Hold {:.0}%, moves {:.0}%", k * 100.0, m * 100.0),
+            Filter::Headlock(k, m) => format!("Headlock {:.0}%, moves {:.0}%", k * 100.0, m * 100.0),
             Filter::Accela(k) => format!("Accela {:.0}%", k * 100.0),
         }
     }
 
     fn run(&self, clip: &Clip) -> Vec<[f64; 6]> {
-        let mut hold = Hold::default();
+        let mut headlock = Headlock::default();
         let mut accela = Smoother::new(&SmoothingParams::from_knob(if let Filter::Accela(k) = self { *k } else { 0.0 }));
         (0..clip.ns.len())
             .map(|i| {
@@ -90,7 +90,7 @@ impl Filter {
                 let p = Pose { x, y, z, yaw, pitch, roll, quat: from_euler_yxz(yaw, pitch, roll), capture_ns: clip.ns[i] };
                 let o = match self {
                     Filter::Pose => p,
-                    Filter::Hold(k, m) => hold.filter(&p, &Signals { motion: clip.motion[i], flow: clip.flow[i], distance_cm: Some(clip.raw[i][5]) }, &HoldParams::new(*k, *m)),
+                    Filter::Headlock(k, m) => headlock.filter(&p, &Signals { motion: clip.motion[i], flow: clip.flow[i], distance_cm: Some(clip.raw[i][5]) }, &HeadlockParams::new(*k, *m)),
                     Filter::Accela(_) => accela.filter(&p, clip.ns[i] as f64 / 1e9, Engine::Accela),
                 };
                 [o.yaw, o.pitch, o.roll, o.x, o.y, o.z]
@@ -180,7 +180,7 @@ struct Move {
     axis: usize,
     size: f64,
     seconds: f64,
-    /// Whether the move is given the picture change of a moving head (0.03, past Hold's
+    /// Whether the move is given the picture change of a moving head (0.03, past Headlock's
     /// moving threshold); a slow drift is given only its registered motion.
     seen: bool,
 }
@@ -198,7 +198,7 @@ const MOVES: [Move; 7] = [
 /// `clip` with `m` added from `start` seconds, its registered motion with it at the scale and
 /// sign the owner's recording relates them: least squares fits of the smoothed pose's change
 /// on the registered motion over owner1.hcr give -124 degrees of yaw per shift across the crop
-/// on its turns and 21 cm of x on its leans (18 taken, as hold.rs does); the face's turn is
+/// on its turns and 21 cm of x on its leans (18 taken, as headlock.rs does); the face's turn is
 /// roll; log scale is the change of depth over the depth.
 fn with_move(clip: &Clip, t: &[f64], start: f64, m: &Move) -> (Clip, Vec<f64>) {
     let mut c = clip.clone();
@@ -238,7 +238,7 @@ fn score_output_smoothing() {
     let clip = load(&path);
     let phases = phases();
     let still: f64 = std::env::var("HEADSTART_BENCH_STILL").expect("HEADSTART_BENCH_STILL gives the start of a still stretch").parse().unwrap();
-    let filters = [Filter::Pose, Filter::Hold(1.0, 1.0), Filter::Hold(0.25, 0.25), Filter::Hold(0.75, 0.0), Filter::Accela(0.25)];
+    let filters = [Filter::Pose, Filter::Headlock(1.0, 1.0), Filter::Headlock(0.25, 0.25), Filter::Headlock(0.75, 0.0), Filter::Accela(0.25)];
     let t: Vec<f64> = clip.ns.iter().map(|&n| (n - clip.ns[0]) as f64 / 1e9).collect();
     let reference: Vec<Vec<f64>> = (0..6).map(|a| centred(&clip.raw.iter().map(|r| r[a]).collect::<Vec<_>>())).collect();
     let outputs: HashMap<String, Vec<[f64; 6]>> = filters.iter().map(|f| (f.name(), f.run(&clip))).collect();

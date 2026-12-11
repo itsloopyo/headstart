@@ -7,7 +7,7 @@
 //!     HEADSTART_EVAL_CLIPS=<a.hcr;b.hcr> HEADSTART_EVAL_STRIDE=<keep every Nth frame, default 1>
 //!     HEADSTART_EVAL_DELAY=<frames the localizer's answer lands late, default 0>
 //!     HEADSTART_EVAL_CSV=<folder for per-frame CSVs, optional>
-//!     HEADSTART_EVAL_HOLD=<smoothing knob for the CSV's Hold columns, default 0.75>
+//!     HEADSTART_EVAL_HOLD=<smoothing knob for the CSV's Headlock columns, default 0.75>
 //!     HEADSTART_EVAL_ACCELA=<smoothing knob for the CSV's Accela columns, default 0.25>
 //!     HEADSTART_EVAL_READS=<four, spread or all, the pose net reads a frame takes, default four as the app runs>
 //!     cargo test -p headstart-webcam --release --test eval -- --ignored --nocapture
@@ -16,7 +16,7 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
-use headshot::hold::{Hold, HoldParams};
+use headshot::headlock::{Headlock, HeadlockParams};
 use headshot::smoothing::{Engine, Smoother, SmoothingParams};
 use headshot::tracker::{Frame, PoseReads};
 use headshot_ort::Files;
@@ -43,7 +43,7 @@ fn score_recordings() {
     let delay: u64 = std::env::var("HEADSTART_EVAL_DELAY").map_or(0, |s| s.parse().unwrap());
     let csv_dir = std::env::var_os("HEADSTART_EVAL_CSV").map(PathBuf::from);
     let reads = std::env::var("HEADSTART_EVAL_READS").map_or(PoseReads::default(), |s| PoseReads::from_name(&s).expect("HEADSTART_EVAL_READS is four, spread or all"));
-    let hold_params = HoldParams::new(std::env::var("HEADSTART_EVAL_HOLD").map_or(0.75, |s| s.parse().unwrap()), std::env::var("HEADSTART_EVAL_MOVES").map_or(0.0, |s| s.parse().unwrap()));
+    let headlock_params = HeadlockParams::new(std::env::var("HEADSTART_EVAL_HOLD").map_or(0.75, |s| s.parse().unwrap()), std::env::var("HEADSTART_EVAL_MOVES").map_or(0.0, |s| s.parse().unwrap()));
     for clip in clips.split(';').filter(|c| !c.is_empty()) {
         let mut input = BufReader::with_capacity(1 << 22, File::open(clip).unwrap());
         assert_eq!(i32::from_be_bytes(read(&mut input)), 0x48435231, "{clip} is not an .hcr recording");
@@ -58,7 +58,7 @@ fn score_recordings() {
             writeln!(f, "frame,ns,published,yaw,pitch,roll,x,y,z,raw_yaw,raw_pitch,raw_roll,raw_x,raw_y,raw_z,motion,next_roi_l,next_roi_t,next_roi_r,next_roi_b,fdx,fdy,fls,fturn,hold_yaw,hold_pitch,hold_roll,hold_x,hold_y,hold_z,accela_yaw,accela_pitch,accela_roll,accela_x,accela_y,accela_z,reading_z").unwrap();
             f
         });
-        let mut hold = Hold::default();
+        let mut headlock = Headlock::default();
         let mut accela = Smoother::new(&SmoothingParams::from_knob(std::env::var("HEADSTART_EVAL_ACCELA").map_or(0.25, |s| s.parse().unwrap())));
         let mut luma = vec![0u8; w * h];
         let mut last_luma: Vec<u8> = Vec::new();
@@ -98,7 +98,7 @@ fn score_recordings() {
                         let r = d.unsteadied.expect("a published pose was filtered");
                         let b = d.roi.expect("a published pose has a crop");
                         let fl = d.flow.map_or([f64::NAN; 4], |f| [f.dx, f.dy, f.log_scale, f.turn]);
-                        let o = hold.filter(&p, &tracker.tracker.signals(), &hold_params);
+                        let o = headlock.filter(&p, &tracker.tracker.signals(), &headlock_params);
                         let a = accela.filter(&p, p.capture_ns as f64 / 1e9, Engine::Accela);
                         writeln!(
                             f,

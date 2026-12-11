@@ -38,7 +38,7 @@ tracker'ı, backend'i.
 | tray; Attach, Exit | sistem tepsisi; “Oyuna yükle”, “Çıkış” |
 | profile, backend, package, mod | profil, backend, paket, mod |
 | old mod: Take it out / Keep it | “Kaldır” / “Kalsın” |
-| smoothing; Steady, Hold | yumuşatma; Dengeli, Sabit tut |
+| smoothing; Steady, Headlock | yumuşatma; Dengeli, Headlock |
 | hotkey | kısayol tuşu |
 | field of view (FOV) | görüş alanı (FOV) |
 | mouse look | fareyle bakış |
