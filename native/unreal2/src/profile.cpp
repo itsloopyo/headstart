@@ -40,6 +40,10 @@ void ReadView(profile::Reader& r, const toml::table& t, Profile& p) {
         if (*node == "camera") p.cameraSceneNode = true;
         else if (*node != "player") r.Fail("[view] scene_node is \"player\" or \"camera\", not \"" + *node + "\"");
     }
+    if (const auto matrices = r.String(t, "weapon_matrices")) {
+        if (*matrices != "apart") r.Fail("[view] weapon_matrices is \"apart\" or left out, not \"" + *matrices + "\"");
+        p.weaponApart = true;
+    }
 }
 
 FlashClip ReadFlashClip(profile::Reader& r, const toml::table& t, const std::string& clip) {

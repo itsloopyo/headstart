@@ -167,6 +167,8 @@ void Command(const std::string& line) {
     else if (verb == "#weaponturn") {
         player_view::DevWeaponTurn(part == "1");
         log::Line("dev: weapon turn %s", part == "1" ? "on" : "off");
+    } else if (verb == "#node") {
+        player_view::DevDumpNode(g_file + L"." + std::wstring(part.begin(), part.end()) + L".node");
     } else if (verb == "#worn") {
         player_view::DevWorn(part == "1");
         log::Line("dev: worn %s", part == "1" ? "on" : "off");

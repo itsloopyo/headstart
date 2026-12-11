@@ -289,6 +289,8 @@ reason = "paused by script"
     CHECK(Throws([] { Parse("schema = 1\n[reticle]\nflash_movie = \"HUD\"\nflash_clip = \"_root.R\"\nflash_y = 1\nflash_height = 1\n", "t"); }));
     CHECK(Throws([] { Parse("schema = 1\n[reticle]\nmaterial = \"pawn.b\"\nflash_movie = \"HUD\"\nflash_clip = \"_root.R\"\nflash_x = 1\nflash_y = 1\n",
                             "t"); }));
+    CHECK(Parse("schema = 1\n[view]\nweapon_matrices = \"apart\"\n", "t").weaponApart && !shown.weaponApart);
+    CHECK(Throws([] { Parse("schema = 1\n[view]\nweapon_matrices = \"together\"\n", "t"); }));
     const Profile helmet = Parse("schema = 1\n[[worn]]\nactor = \"pawn.Helmet\"\n", "t");
     CHECK(helmet.worn.size() == 1 && helmet.worn[0].actor.root == "pawn" && helmet.worn[0].actor.segments.size() == 1 && !helmet.worn[0].weaponPass);
     const Profile inPass =
@@ -683,7 +685,7 @@ void WeaponOnTheAim() {
                                       static_cast<float>(kEye.z + lean * axes[1][2] + 0.4 * lean * axes[2][2])};
                     const scene::Mat4 view = ViewMatrix(eye, drawn);
                     const std::vector<std::uint8_t> node = SceneNode(view, worldP, weaponP);
-                    const scene::Found found = scene::Find(node.data(), node.size(), eye, drawn, fov, weaponFov);
+                    const scene::Found found = scene::Find(node.data(), node.size(), eye, drawn, fov, weaponFov, false);
                     CHECK(found.world && found.weaponProjection == 0x380u && found.weaponViewProjection == 0x290u && found.worldWhy.empty() &&
                           found.weaponWhy.empty());
                     if (!found.world || !found.weaponProjection) {
@@ -693,7 +695,14 @@ void WeaponOnTheAim() {
                     }
                     CHECK(Near(found.world->x, world.x, 1e-6) && Near(found.world->y, world.y, 1e-6));
                     const scene::WeaponPass pass = scene::TurnWeapon(*found.world, scene::ReadMat(node.data() + 0x380),
-                                                                     scene::ReadMat(node.data() + 0x290), kEye, kClean, eye, drawn);
+                                                                     found.weaponView, kEye, kClean, eye, drawn);
+                    // The 2010 BioShock 2's node keeps no view times projection for the weapon: it is turned the same without.
+                    std::vector<std::uint8_t> apart = node;
+                    std::fill_n(apart.begin() + 0x290, 64, std::uint8_t{0});
+                    const scene::Found split = scene::Find(apart.data(), apart.size(), eye, drawn, fov, weaponFov, true);
+                    CHECK(split.world && split.weaponProjection == 0x380u && !split.weaponViewProjection && split.weaponWhy.empty());
+                    const scene::WeaponPass splitPass = scene::TurnWeapon(*split.world, scene::ReadMat(apart.data() + 0x380), split.weaponView,
+                                                                          kEye, kClean, eye, drawn);
                     const FVector distant = AimPoint(kEye, kClean, 100000), barrel = AimPoint(kEye, kClean, 60);
                     const auto worldFar = Pixel(scene::Mul(view, worldP), distant, at);
                     const auto worldNear = Pixel(scene::Mul(view, worldP), AimPoint(kEye, kClean, 60), at);
@@ -701,6 +710,9 @@ void WeaponOnTheAim() {
                     const auto splitFar = Pixel(scene::Mul(view, pass.projection), distant, at);
                     CHECK(Near(gunFar.first, worldFar.first, 0.5) && Near(gunFar.second, worldFar.second, 0.5));
                     CHECK(Near(splitFar.first, worldFar.first, 0.5) && Near(splitFar.second, worldFar.second, 0.5));
+                    const auto apartFar = Pixel(scene::Mul(view, splitPass.projection), distant, at);
+                    CHECK(Near(apartFar.first, worldFar.first, 0.5) && Near(apartFar.second, worldFar.second, 0.5));
+                    CHECK(OffLine(Pixel(scene::Mul(view, splitPass.projection), barrel, at), worldNear, worldFar) < 0.5);
                     CHECK(OffLine(Pixel(pass.viewProjection, barrel, at), worldNear, worldFar) < 0.5);
                     // Untouched, the gun lands off the aim by more than a pixel wherever the head pitches or yaws; a roll turns about the aim line.
                     const auto untouched = Pixel(scene::Mul(view, weaponP), distant, at);
@@ -727,13 +739,15 @@ void WeaponOnTheAim() {
                         const auto wasTip = Pixel(gamePass, tip(worn, axis), at), nowTip = Pixel(pass.viewProjection, tip(kept, axis), at);
                         CHECK(Near(nowTip.first, wasTip.first, 0.5) && Near(nowTip.second, wasTip.second, 0.5));
                     }
+                    const auto splitNow = Pixel(scene::Mul(view, splitPass.projection), scene::Keep(worn, splitPass.keep).location, at);
+                    CHECK(Near(splitNow.first, was.first, 0.5) && Near(splitNow.second, was.second, 0.5));
                     const auto swum = Pixel(pass.viewProjection, worn.location, at);
                     CHECK((head.pitch == 0 && head.yaw == 0) || std::hypot(swum.first - was.first, swum.second - was.second) > 1);
                 }
             }
             // With the head centred the pass is the game's own.
             const scene::Mat4 view = ViewMatrix(kEye, kClean);
-            const scene::WeaponPass still = scene::TurnWeapon(world, weaponP, scene::Mul(view, weaponP), kEye, kClean, kEye, kClean);
+            const scene::WeaponPass still = scene::TurnWeapon(world, weaponP, view, kEye, kClean, kEye, kClean);
             for (int i = 0; i < 4; ++i)
                 for (int j = 0; j < 4; ++j) CHECK(Near(still.projection.m[i][j], weaponP.m[i][j], 1e-5 * (1 + std::abs(weaponP.m[i][j]))));
         }
@@ -741,31 +755,48 @@ void WeaponOnTheAim() {
     // At one FOV for both there is no weapon pass to turn, and the world is still read.
     const scene::Mat4 worldP = PerspectiveMatrix(1.2, 0.675);
     const std::vector<std::uint8_t> same = SceneNode(ViewMatrix(kEye, kClean), worldP, worldP);
-    const scene::Found one = scene::Find(same.data(), same.size(), kEye, kClean, 80, 80);
+    const scene::Found one = scene::Find(same.data(), same.size(), kEye, kClean, 80, 80, false);
     CHECK(one.world && !one.weaponProjection && Near(one.world->x, 1.2, 1e-6) && one.worldWhy.empty() && !one.weaponWhy.empty());
     // A weapon FOV the node does not hold leaves both unread.
-    const scene::Found missing = scene::Find(same.data(), same.size(), kEye, kClean, 80, 60);
+    const scene::Found missing = scene::Find(same.data(), same.size(), kEye, kClean, 80, 60, false);
     CHECK(!missing.world && !missing.weaponProjection && !missing.worldWhy.empty());
     // A node built from another view still gives the world's projection, but not the weapon's matrices.
     const std::vector<std::uint8_t> other = SceneNode(ViewMatrix(kEye, Turned(kHeads[0])), worldP, PerspectiveMatrix(0.8, 0.45));
-    const scene::Found elsewhere = scene::Find(other.data(), other.size(), kEye, kClean, 80, 60);
+    const scene::Found elsewhere = scene::Find(other.data(), other.size(), kEye, kClean, 80, 60, false);
     CHECK(elsewhere.world && Near(elsewhere.world->x, 1.2, 1e-6) && !elsewhere.weaponProjection && !elsewhere.weaponWhy.empty());
-    CHECK(scene::Find(other.data(), other.size(), kEye, Turned(kHeads[0]), 80, 60).weaponProjection == 0x380u);
+    CHECK(scene::Find(other.data(), other.size(), kEye, Turned(kHeads[0]), 80, 60, false).weaponProjection == 0x380u);
+    // Neither the weapon's view times its projection nor the view itself: the weapon's projection is not taken.
+    std::vector<std::uint8_t> viewless = SceneNode(ViewMatrix(kEye, kClean), worldP, PerspectiveMatrix(0.8, 0.45));
+    std::fill_n(viewless.begin() + 0x150, 64, std::uint8_t{0});
+    std::fill_n(viewless.begin() + 0x290, 64, std::uint8_t{0});
+    const scene::Found noView = scene::Find(viewless.data(), viewless.size(), kEye, kClean, 80, 60, true);
+    CHECK(noView.world && !noView.weaponProjection && !noView.weaponWhy.empty());
+    // A game not said to keep the two apart is missed without the product, so its pose is held and its gun is not left to drift;
+    // one said to is missed with it.
+    std::vector<std::uint8_t> productless = SceneNode(ViewMatrix(kEye, kClean), worldP, PerspectiveMatrix(0.8, 0.45));
+    CHECK(!scene::Find(productless.data(), productless.size(), kEye, kClean, 80, 60, true).weaponProjection);
+    std::fill_n(productless.begin() + 0x290, 64, std::uint8_t{0});
+    const scene::Found undeclared = scene::Find(productless.data(), productless.size(), kEye, kClean, 80, 60, false);
+    CHECK(undeclared.weaponOwnFov && !undeclared.weaponProjection && !undeclared.weaponWhy.empty());
+    CHECK(scene::Find(productless.data(), productless.size(), kEye, kClean, 80, 60, true).weaponProjection == 0x380u);
+    // The view kept twice, read and never written, is no miss.
+    scene::WriteMat(ViewMatrix(kEye, kClean), productless.data() + 0x440);
+    CHECK(scene::Find(productless.data(), productless.size(), kEye, kClean, 80, 60, true).weaponProjection == 0x380u);
     // A weapon projection stored twice is not written.
     std::vector<std::uint8_t> twice = SceneNode(ViewMatrix(kEye, kClean), worldP, PerspectiveMatrix(0.8, 0.45));
     scene::WriteMat(PerspectiveMatrix(0.8, 0.45), twice.data() + 0x440);
-    const scene::Found doubled = scene::Find(twice.data(), twice.size(), kEye, kClean, 80, 60);
+    const scene::Found doubled = scene::Find(twice.data(), twice.size(), kEye, kClean, 80, 60, false);
     CHECK(doubled.world && !doubled.weaponProjection);
     // Neither projection kept inverted: neither is taken for the world's.
     std::vector<std::uint8_t> unknown = SceneNode(ViewMatrix(kEye, kClean), worldP, PerspectiveMatrix(0.8, 0.45));
     scene::WriteMat(scene::Mat4{}, unknown.data() + 0x210);
-    const scene::Found neither = scene::Find(unknown.data(), unknown.size(), kEye, kClean, 80, 60);
+    const scene::Found neither = scene::Find(unknown.data(), unknown.size(), kEye, kClean, 80, 60, false);
     CHECK(!neither.world && !neither.weaponProjection && !neither.worldWhy.empty() && !neither.weaponWhy.empty());
     CHECK(neither.projections.size() == 2 && Near(neither.projections[0].x, 1.2, 1e-6) && Near(neither.projections[1].x, 0.8, 1e-6));
     // Both kept inverted: neither is taken for the world's either.
     std::vector<std::uint8_t> twin = SceneNode(ViewMatrix(kEye, kClean), worldP, PerspectiveMatrix(0.8, 0.45));
     scene::WriteMat(*scene::Inverse(PerspectiveMatrix(0.8, 0.45)), twin.data() + 0x440);
-    const scene::Found both = scene::Find(twin.data(), twin.size(), kEye, kClean, 80, 60);
+    const scene::Found both = scene::Find(twin.data(), twin.size(), kEye, kClean, 80, 60, false);
     CHECK(!both.world && !both.weaponProjection && both.worldWhy.starts_with("both"));
 }
 
@@ -800,7 +831,7 @@ void BioShockShapes() {
                 const FVector eye{static_cast<float>(kEye.x + lean * axes[1][0]), static_cast<float>(kEye.y + lean * axes[1][1]),
                                   static_cast<float>(kEye.z + lean * axes[1][2])};
                 const std::vector<std::uint8_t> node = SceneNode(ViewMatrix(eye, drawn), worldP, weaponP);
-                const scene::Found found = scene::Find(node.data(), node.size(), eye, drawn, 75, 60);
+                const scene::Found found = scene::Find(node.data(), node.size(), eye, drawn, 75, 60, false);
                 CHECK(found.world && Near(found.world->x, s.worldX, 1e-4) && Near(found.world->y, s.worldY, 1e-4) && found.weaponProjection == 0x380u &&
                       found.weaponViewProjection == 0x290u);
                 if (!found.world || !found.weaponProjection) {
@@ -808,7 +839,7 @@ void BioShockShapes() {
                     continue;
                 }
                 const scene::WeaponPass pass = scene::TurnWeapon(*found.world, scene::ReadMat(node.data() + 0x380),
-                                                                 scene::ReadMat(node.data() + 0x290), kEye, kClean, eye, drawn);
+                                                                 found.weaponView, kEye, kClean, eye, drawn);
                 const Placement worn = scene::Keep(Wear(compass, compassTurn, kEye, kClean, eye, drawn), pass.keep);
                 const auto now = Pixel(pass.viewProjection, worn.location, at);
                 CHECK(Near(now.first, unmodded.first, 0.5) && Near(now.second, unmodded.second, 0.5));

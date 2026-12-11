@@ -46,6 +46,7 @@ void Install(const Reflection& refl, const Entry& entry, std::uint32_t slot, vie
 // Rig switches: the held weapon's pass left as the game built it, and [[worn]] actors left where the game put them.
 void DevWeaponTurn(bool on);
 void DevWorn(bool on);
+void DevDumpNode(const std::wstring& file);
 #endif
 
 }  // namespace uht::ue2::player_view

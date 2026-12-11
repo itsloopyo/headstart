@@ -90,6 +90,10 @@ struct Profile : profile::Shared<Path> {
     // makes a plain FCameraSceneNode, not its FPlayerSceneNode, for a game that
     // draws its world through the first (BioShock Remastered).
     bool cameraSceneNode = false;
+    // [view] weapon_matrices = "apart": the two-FOV scene node keeps the held
+    // weapon's view and projection and not the one times the other (BioShock 2
+    // of 2010). Unsaid, a node without that product holds the head pose.
+    bool weaponApart = false;
     Collision collision;
     std::vector<FollowHook> followHooks;  // one for each of follows, in order
     std::optional<Reticle> reticle;

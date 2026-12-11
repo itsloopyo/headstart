@@ -43,6 +43,8 @@ namespace log = cameraunlock::logging;
 hold::Retry g_weaponRetry("weapon-view");
 #ifdef UHT_DEV_INPUT
 bool g_devWeaponTurn = true, g_devWorn = true;
+// Where the next posed scene node goes, empty for nowhere.
+std::wstring g_devNodeFile;
 #endif
 
 using SceneNode = void*(__fastcall*)(void*, void*, void*, void*, std::uintptr_t, FVector, FRotator, float, float);
@@ -63,6 +65,9 @@ constexpr double kHalfDegToRad = 3.14159265358979323846 / 360.0;
 // BioshockHD.exe's matrix update reads the node up to +0x3f8 (its rotator at
 // +0x3e4, FOVs at +0x3f0 and +0x3f4).
 constexpr std::size_t kSceneNodeBytes = 0x500;
+#ifdef UHT_DEV_INPUT
+constexpr std::size_t kDevNodeBytes = 0x700;
+#endif
 
 struct State {
     std::unique_ptr<view::PoseApplier> applier;
@@ -168,6 +173,26 @@ bool Pose(std::uintptr_t actor, FVector& loc, FRotator& rot, float fov) {
     return posed;
 }
 
+#ifdef UHT_DEV_INPUT
+// The view, both FOVs and the node's bytes, for a look at where a game keeps its matrices.
+void DumpNode(const std::uint8_t* node, const PosedView& v, float fov, float weaponFov) {
+    const std::wstring file = std::exchange(g_devNodeFile, {});
+    std::array<std::uint8_t, kDevNodeBytes> bytes;
+    if (!ReadBytes(reinterpret_cast<std::uintptr_t>(node), bytes.data(), bytes.size())) {
+        log::Line("dev: the scene node does not read");
+        return;
+    }
+    FILE* f = _wfopen(file.c_str(), L"wb");
+    if (!f) throw std::runtime_error("dev: could not write the scene node's file");
+    std::fwrite(&v, sizeof(v), 1, f);
+    std::fwrite(&fov, sizeof(fov), 1, f);
+    std::fwrite(&weaponFov, sizeof(weaponFov), 1, f);
+    std::fwrite(bytes.data(), bytes.size(), 1, f);
+    std::fclose(f);
+    log::Line("dev: the scene node at 0x%x is written out", static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(node)));
+}
+#endif
+
 // The posed frame's scene node, just built from the drawn view: the world's
 // projection in it places a flash crosshair, and the held weapon's pass, drawn
 // at weaponFov from the same view, is turned to put the clean aim where the
@@ -177,7 +202,7 @@ void AfterSceneNode(std::uint8_t* node, float fov, float weaponFov) {
     std::array<std::uint8_t, kSceneNodeBytes> bytes;
     scene::Found found;
     if (ReadBytes(reinterpret_cast<std::uintptr_t>(node), bytes.data(), bytes.size()))
-        found = scene::Find(bytes.data(), bytes.size(), v.eye, v.drawn, fov, weaponFov);
+        found = scene::Find(bytes.data(), bytes.size(), v.eye, v.drawn, fov, weaponFov, session::GameProfile().weaponApart);
     else
         found.worldWhy = found.weaponWhy = "the scene node's first " + std::to_string(kSceneNodeBytes) + " bytes do not read";
     if (found.worldWhy != g.worldWhy) {
@@ -207,9 +232,10 @@ void AfterSceneNode(std::uint8_t* node, float fov, float weaponFov) {
     if (found.weaponWhy != g.weaponWhy) {
         g.weaponWhy = found.weaponWhy;
         if (found.weaponWhy.empty())
-            log::Line("weapon: the held weapon is drawn at %.1f degrees against the view's %.1f, through its projection at +0x%x and its "
-                      "view-projection at +0x%x in the scene node; both are turned so the aim lands where the world puts it",
-                      weaponFov, fov, static_cast<unsigned>(*found.weaponProjection), static_cast<unsigned>(*found.weaponViewProjection));
+            log::Line("weapon: the held weapon is drawn at %.1f degrees against the view's %.1f, through its projection at +0x%x in the scene "
+                      "node, %s; it is turned so the aim lands where the world puts it",
+                      weaponFov, fov, static_cast<unsigned>(*found.weaponProjection),
+                      found.weaponViewProjection ? "with a view-projection of its own" : "with no view-projection of its own");
         else log::Line("weapon: the held weapon's pass is drawn as the game made it: %s", found.weaponWhy.c_str());
     }
     const std::optional<Reticle>& reticle = session::GameProfile().reticle;
@@ -220,6 +246,9 @@ void AfterSceneNode(std::uint8_t* node, float fov, float weaponFov) {
             hold::HoldBriefly("crosshair", "the world's projection is not read from the scene node: " + found.worldWhy);
         }
     }
+#ifdef UHT_DEV_INPUT
+    if (!g_devNodeFile.empty()) DumpNode(node, v, fov, weaponFov);
+#endif
     const bool turned = !(v.cleanEye == v.eye && v.clean == v.drawn);
     // Only a profile whose [game] weapon names this backend has its gun's pass turned.
     const bool backendGun = session::GameProfile().weapon.rfind("backend:", 0) == 0;
@@ -235,9 +264,9 @@ void AfterSceneNode(std::uint8_t* node, float fov, float weaponFov) {
     std::optional<scene::WeaponPass> pass;
     if (turnPass) {
         pass = scene::TurnWeapon(*found.world, scene::ReadMat(bytes.data() + *found.weaponProjection),
-                                 scene::ReadMat(bytes.data() + *found.weaponViewProjection), v.cleanEye, v.clean, v.eye, v.drawn);
+                                 found.weaponView, v.cleanEye, v.clean, v.eye, v.drawn);
         scene::WriteMat(pass->projection, node + *found.weaponProjection);
-        scene::WriteMat(pass->viewProjection, node + *found.weaponViewProjection);
+        if (found.weaponViewProjection) scene::WriteMat(pass->viewProjection, node + *found.weaponViewProjection);
     }
 #ifdef UHT_DEV_INPUT
     if (!g_devWorn) return;
@@ -431,6 +460,7 @@ void Install(const Reflection& refl, const Entry& entry, std::uint32_t slot, vie
 #ifdef UHT_DEV_INPUT
 void DevWeaponTurn(bool on) { g_devWeaponTurn = on; }
 void DevWorn(bool on) { g_devWorn = on; }
+void DevDumpNode(const std::wstring& file) { g_devNodeFile = file; }
 #endif
 
 }  // namespace uht::ue2::player_view

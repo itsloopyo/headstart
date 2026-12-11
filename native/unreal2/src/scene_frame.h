@@ -50,10 +50,15 @@ inline Tangents TangentsOf(const Mat4& perspective) { return {1 / perspective.m[
 bool IsViewFrom(const Mat4& view, const FVector& eye, const FRotator& drawn);
 
 // What a node's bytes say: the world's projection, and where the weapon's
-// two matrices are when it is drawn at a FOV of its own.
+// matrices are when it is drawn at a FOV of its own. The 2010 BioShock 2's
+// node keeps no view times projection for the weapon, only the view and the
+// projection apart ([view] weapon_matrices), so weaponViewProjection is empty
+// there.
 struct Found {
     std::optional<Tangents> world;
     std::optional<std::size_t> weaponProjection, weaponViewProjection;
+    // The view the weapon is drawn from; read when weaponProjection is found.
+    Mat4 weaponView;
     // Why each is missing, empty when it is found.
     std::string worldWhy, weaponWhy;
     // The weapon is drawn at a field of view of its own, so its pass needs turning.
@@ -64,8 +69,10 @@ struct Found {
 // Reads the node's `size` bytes, built from `eye` along `drawn` at `fov` and
 // `weaponFov` degrees. The world's projection is the one perspective, or of
 // two the one the node also keeps inverted; the weapon's matrices are each
-// found exactly once or not at all.
-Found Find(const std::uint8_t* node, std::size_t size, const FVector& eye, const FRotator& drawn, float fov, float weaponFov);
+// found exactly once or not at all. With `weaponApart` the weapon's view times
+// its projection must be nowhere in the node, and the view itself is read in
+// its place; without it a node that holds no such product is a miss.
+Found Find(const std::uint8_t* node, std::size_t size, const FVector& eye, const FRotator& drawn, float fov, float weaponFov, bool weaponApart);
 
 // The weapon's projection and view-projection for its pass to put the clean
 // aim where the world's projection puts it (core WeaponFovRatio and
@@ -81,7 +88,7 @@ struct WeaponPass {
 // `world` is the world's projection's half-field tangents; the gun hangs off
 // `cleanEye` looking along `clean`, and the frame is drawn from `eye` along
 // `drawn`.
-WeaponPass TurnWeapon(const Tangents& world, const Mat4& weaponProjection, const Mat4& weaponViewProjection, const FVector& cleanEye,
+WeaponPass TurnWeapon(const Tangents& world, const Mat4& weaponProjection, const Mat4& view, const FVector& cleanEye,
                       const FRotator& clean, const FVector& eye, const FRotator& drawn);
 
 // A placement moved by a rigid `keep` (WeaponPass::keep): its location as a

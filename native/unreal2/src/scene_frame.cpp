@@ -149,7 +149,7 @@ bool IsViewFrom(const Mat4& view, const FVector& eye, const FRotator& drawn) {
     return true;
 }
 
-Found Find(const std::uint8_t* node, std::size_t size, const FVector& eye, const FRotator& drawn, float fov, float weaponFov) {
+Found Find(const std::uint8_t* node, std::size_t size, const FVector& eye, const FRotator& drawn, float fov, float weaponFov, bool weaponApart) {
     std::vector<Perspective> groups;
     std::vector<int> counts;
     for (const Perspective& p : Perspectives(node, size)) {
@@ -222,23 +222,32 @@ Found Find(const std::uint8_t* node, std::size_t size, const FVector& eye, const
         return out;
     }
     const Mat4 unproject = *Inverse(w);
-    std::optional<std::size_t> product;
+    std::optional<std::size_t> product, view;
     int products = 0;
-    for (std::size_t at = 0; at + 64 <= size; at += 4)
-        if (IsViewFrom(Mul(ReadMat(node + at), unproject), eye, drawn)) {
+    for (std::size_t at = 0; at + 64 <= size; at += 4) {
+        const Mat4 stored = ReadMat(node + at);
+        if (weaponApart && IsViewFrom(stored, eye, drawn)) view = at;
+        if (IsViewFrom(Mul(stored, unproject), eye, drawn)) {
             product = at;
             ++products;
         }
-    if (products != 1) {
-        out.weaponWhy = "the weapon's view times its projection is found " + std::to_string(products) + " times in the scene node, not once";
+    }
+    if (weaponApart && products == 0 && !view) {
+        out.weaponWhy = "the view the weapon is drawn from is not found in the scene node";
+        return out;
+    }
+    if (products != (weaponApart ? 0 : 1)) {
+        out.weaponWhy = "the weapon's view times its projection is found " + std::to_string(products) + " times in the scene node, not " +
+                        (weaponApart ? "never, as the profile says" : "once");
         return out;
     }
     out.weaponProjection = groups[weapon].at;
     out.weaponViewProjection = product;
+    out.weaponView = product ? Mul(ReadMat(node + *product), unproject) : ReadMat(node + *view);
     return out;
 }
 
-WeaponPass TurnWeapon(const Tangents& world, const Mat4& weaponProjection, const Mat4& weaponViewProjection, const FVector& cleanEye,
+WeaponPass TurnWeapon(const Tangents& world, const Mat4& weaponProjection, const Mat4& view, const FVector& cleanEye,
                       const FRotator& clean, const FVector& eye, const FRotator& drawn) {
     const Tangents own = TangentsOf(weaponProjection);
     const double weaponFovDeg = 2 * std::atan(own.x) * kDegreesPerRadian;
@@ -247,7 +256,6 @@ WeaponPass TurnWeapon(const Tangents& world, const Mat4& weaponProjection, const
     Axes(clean, c);
     Axes(drawn, d);
     rendering::WeaponPassAxes(c, d, 1 / ratio, turned);
-    const Mat4 view = Mul(weaponViewProjection, *Inverse(weaponProjection));
     // The game's view axes are a signed reordering of the rotator's rows: view
     // coordinates are rotator coordinates times S = A_d * M_d. The turned view
     // is A_w^T * S, so the turn in view space is S^T * A_d * A_w^T * S.
