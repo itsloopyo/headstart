@@ -128,4 +128,30 @@ struct Reticle {
 };
 Reticle FindReticle(const scan::Image& image);
 
+constexpr char kTextSettingClass[] = ".?AV?$Setting@VAString@@@@";
+
+// The game's resolution setting, the options it lists, and the calls its
+// options page makes to change it.
+struct Resolution {
+    // The settings object's global, and the list of settings in it.
+    std::uintptr_t settings = 0;
+    std::uint32_t registry = 0;
+    // __thiscall(list, name), and the setting's name.
+    void* find = nullptr;
+    const char* name = nullptr;
+    // The setting's value, whether the command line stands over it, and its
+    // options' begin and end.
+    std::uint32_t value = 0, overridden = 0, options = 0, optionsEnd = 0;
+    // The virtual that sets the value waiting to be applied (a byte offset).
+    std::uint32_t setPending = 0;
+    // __stdcall(setting, value) adds an option; __cdecl(begin, end) sorts them.
+    void* add = nullptr;
+    void* sort = nullptr;
+    // Applies every waiting value. EDI = the settings object.
+    void* commit = nullptr;
+    // The DXGI_MODE_DESCs the game read: the array's global and its count's.
+    std::uintptr_t modes = 0, modeCount = 0;
+};
+Resolution FindResolution(const scan::Image& image);
+
 }  // namespace uht::bondi::layout

@@ -52,7 +52,7 @@ struct Profile : uht::profile::Shared<uht::profile::NoPath> {
     Post post;
     // [screen_fit] enabled: the picture is fitted to a monitor of another shape.
     bool screenFit = false;
-    // [display_modes] enabled: the game's mode list offers every monitor's shape.
+    // [display_modes] enabled: the game's display options list every monitor's shape.
     bool displayModes = false;
     // [absent] <feature> = "<what the game does not have>" (kAbsent in profile.cpp).
     std::map<std::string, std::string> absent;

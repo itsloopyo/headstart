@@ -4,105 +4,220 @@
 #include "display_modes.h"
 
 #include <Windows.h>
+#include <dxgi.h>
 
-#include <cmath>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include <string>
-#include <string_view>
+#include <vector>
 
 #include <cameraunlock/logging/file_log.h>
 
-// Found by la-noire-headtracking (src/display_modes.cpp), whose game listed a
-// 32:9 monitor's own resolution with it in.
+#include "feature_log.h"
+#include "layout.h"
+#include "resolution.h"
+
 namespace uht::bondi::display_modes {
 namespace {
 
 namespace log = ::cameraunlock::logging;
 
-// The last of the filter's seven tests: width / height (a float at [esp+4])
-// against 17:9, |diff| > 0.01 goes on to reject. The rejection,
-// `xor al, al; add esp, 0Ch; ret`, is at kRejectOffset.
-constexpr std::string_view kLastTestPattern =
-    "F3 0F 5A 44 24 04 F2 0F 10 0D ?? ?? ?? ?? F2 0F 5C C8 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? "
-    "E8 ?? ?? ?? ?? D9 05 ?? ?? ?? ?? ?? ?? ?? DF F1 ?? ?? 77 06 32 C0 83 C4 0C C3";
-constexpr std::size_t kRatioOperand = 10;
-constexpr std::size_t kToleranceOperand = 35;
-constexpr std::size_t kRejectOffset = 48;
-constexpr std::size_t kRejectSize = 6;
+// The game's string: the text, its length, and a capacity whose low bit says
+// the buffer is not the string's to free. The game copies one it is handed.
+struct AString {
+    const char* text;
+    std::uint16_t length;
+    std::uint16_t capacity;
+};
+constexpr std::uint16_t kBorrowed = 1;
 
-constexpr int kMaxShapes = 16;
-float g_shapes[kMaxShapes];
-int g_shapeCount = 0;
-float g_tolerance = 0;
+using FindFn = std::uint8_t*(__thiscall*)(void* registry, const char* name);
+using AddFn = void(__stdcall*)(std::uint8_t* setting, const AString* value);
+using SortFn = void(__cdecl*)(std::uint8_t* begin, std::uint8_t* end);
+using SetPendingFn = void(__thiscall*)(std::uint8_t* setting, const char* value);
 
-BOOL CALLBACK AddMonitorShape(HMONITOR monitor, HDC, LPRECT, LPARAM) {
+scan::Image g_image;
+layout::Resolution g_r;
+std::wstring g_chosenFile;
+std::atomic<bool> g_armed{false};
+
+// The main thread's from here.
+bool g_started = false;
+std::uint8_t* g_setting = nullptr;
+std::vector<std::string> g_added;
+std::string g_active;
+std::string g_chosen;
+
+template <class T>
+T& At(std::uint8_t* object, std::uint32_t offset) {
+    return *reinterpret_cast<T*>(object + offset);
+}
+
+BOOL CALLBACK AddMonitorShape(HMONITOR monitor, HDC, LPRECT, LPARAM out) {
     MONITORINFOEXW info = {};
     info.cbSize = sizeof(info);
     DEVMODEW mode = {};
     mode.dmSize = sizeof(mode);
-    if (!GetMonitorInfoW(monitor, &info) || !EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode)) {
+    // The desktop's own mode: in exclusive full screen the current one is the game's.
+    if (!GetMonitorInfoW(monitor, &info) || !EnumDisplaySettingsW(info.szDevice, ENUM_REGISTRY_SETTINGS, &mode)) {
         log::Line("display: a monitor's mode could not be read (error %lu); its shape is not added", GetLastError());
-        return TRUE;
-    }
-    if (g_shapeCount == kMaxShapes) {
-        log::Line("display: more than %d monitors; %lux%lu is not added", kMaxShapes, mode.dmPelsWidth, mode.dmPelsHeight);
         return TRUE;
     }
     const float shape = float(mode.dmPelsWidth) / float(mode.dmPelsHeight);
     log::Line("display: monitor %lux%lu, aspect %.4f", mode.dmPelsWidth, mode.dmPelsHeight, shape);
-    g_shapes[g_shapeCount++] = shape;
+    reinterpret_cast<std::vector<float>*>(out)->push_back(shape);
     return TRUE;
 }
 
-extern "C" bool __cdecl AcceptsMonitorShape(float shape) {
-    for (int i = 0; i < g_shapeCount; ++i)
-        if (std::fabs(g_shapes[i] - shape) <= g_tolerance) return true;
+// The commit takes the settings in EDI.
+void Commit(void* settings, void* commit) {
+    __asm {
+        push edi
+        mov edi, settings
+        call commit
+        pop edi
+    }
+}
+
+std::string ReadChosen() {
+    const HANDLE file = CreateFileW(g_chosenFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        if (GetLastError() != ERROR_FILE_NOT_FOUND) log::Line("display: the chosen resolution could not be read (error %lu)", GetLastError());
+        return {};
+    }
+    char text[32];
+    DWORD read = 0;
+    const BOOL ok = ReadFile(file, text, sizeof text, &read, nullptr);
+    const DWORD error = GetLastError();
+    CloseHandle(file);
+    if (!ok) {
+        log::Line("display: the chosen resolution could not be read (error %lu)", error);
+        return {};
+    }
+    return std::string(text, read);
+}
+
+void KeepChosen(const std::string& chosen) {
+    if (chosen == g_chosen) return;
+    if (chosen.empty()) {
+        if (DeleteFileW(g_chosenFile.c_str())) {
+            g_chosen.clear();
+            log::Line("display: the game keeps %s itself", g_active.c_str());
+        } else log::Line("display: the resolution chosen before could not be forgotten (error %lu)", GetLastError());
+        return;
+    }
+    const HANDLE file = CreateFileW(g_chosenFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD wrote = 0;
+    const bool ok = file != INVALID_HANDLE_VALUE && WriteFile(file, chosen.data(), DWORD(chosen.size()), &wrote, nullptr) && wrote == chosen.size();
+    const DWORD error = GetLastError();
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    if (ok) {
+        g_chosen = chosen;
+        log::Line("display: %s is kept for the next start", chosen.c_str());
+    } else log::Line("display: %s could not be kept for the next start (error %lu)", chosen.c_str(), error);
+}
+
+bool Added(const std::string& text) {
+    for (const std::string& a : g_added)
+        if (a == text) return true;
     return false;
 }
 
-// Runs in place of the filter's rejection, with the stack as the filter left
-// it: the mode's width / height at [esp+4], 0Ch of locals to drop.
-__declspec(naked) void RejectDetour() {
-    __asm {
-        push dword ptr [esp + 4]
-        call AcceptsMonitorShape
-        add esp, 4
-        add esp, 0Ch
-        ret
+void AddModes() {
+    const auto* modes = *reinterpret_cast<const std::uint8_t* const*>(g_r.modes);
+    const std::uint32_t count = *reinterpret_cast<const std::uint32_t*>(g_r.modeCount);
+    if (!modes || !count) throw std::runtime_error("the game read no Direct3D 11 display modes");
+    std::vector<float> shapes;
+    if (!EnumDisplayMonitors(nullptr, nullptr, AddMonitorShape, reinterpret_cast<LPARAM>(&shapes)) || shapes.empty())
+        throw std::runtime_error("no monitor's shape could be read");
+    std::vector<resolution::Mode> read(count);
+    for (std::uint32_t i = 0; i < count; ++i) std::memcpy(&read[i], modes + i * sizeof(DXGI_MODE_DESC), sizeof(resolution::Mode));
+    const std::vector<std::string> wanted = resolution::OfShapes(read.data(), read.size(), shapes);
+    if (wanted.empty()) {
+        log::Line("display: none of the %u modes the game read has a monitor's shape, so none was added", count);
+        return;
     }
+    for (const std::string& mode : wanted) {
+        const std::uint8_t* end = At<std::uint8_t*>(g_setting, g_r.optionsEnd);
+        const std::uint8_t* begin = At<std::uint8_t*>(g_setting, g_r.options);
+        const auto before = end - begin;
+        const AString value{mode.c_str(), static_cast<std::uint16_t>(mode.size()), kBorrowed};
+        reinterpret_cast<AddFn>(g_r.add)(g_setting, &value);
+        // The game leaves out one it lists already.
+        if (At<std::uint8_t*>(g_setting, g_r.optionsEnd) - At<std::uint8_t*>(g_setting, g_r.options) != before) g_added.push_back(mode);
+    }
+    if (g_added.empty()) {
+        log::Line("display: the game already offers every mode of the monitors' shapes");
+        return;
+    }
+    reinterpret_cast<SortFn>(g_r.sort)(At<std::uint8_t*>(g_setting, g_r.options), At<std::uint8_t*>(g_setting, g_r.optionsEnd));
+    std::string all;
+    for (const std::string& a : g_added) all += (all.empty() ? "" : ", ") + a;
+    log::Line("display: added to the game's display options: %s", all.c_str());
+}
+
+void Begin() {
+    auto* settings = *reinterpret_cast<std::uint8_t**>(g_r.settings);
+    if (!settings) throw std::runtime_error("the game has no settings yet");
+    std::uint8_t* setting = reinterpret_cast<FindFn>(g_r.find)(settings + g_r.registry, g_r.name);
+    if (!setting) throw std::runtime_error("the game has no Resolution setting");
+    if (const char* name = scan::ClassName(g_image, setting); std::strcmp(name, layout::kTextSettingClass) != 0)
+        throw std::runtime_error(std::string("the game's Resolution setting is a ") + name);
+    g_setting = setting;
+    AddModes();
+    g_active = At<AString>(g_setting, g_r.value).text;
+    // A resolution given on the command line stands over the setting.
+    if (At<std::uint8_t>(g_setting, g_r.overridden)) {
+        log::Line("display: the resolution is set on the game's command line and is left as it is");
+        g_setting = nullptr;
+        return;
+    }
+    g_chosen = ReadChosen();
+    const std::string restore = resolution::ToRestore(g_chosen, g_active, g_added);
+    if (restore.empty()) {
+        if (g_chosen.empty()) return;
+        if (resolution::IsFallback(g_active)) log::Line("display: %s, chosen before, is not a mode of this monitor now, and is kept for when it is", g_chosen.c_str());
+        else KeepChosen({});
+        return;
+    }
+    const auto setPending = *reinterpret_cast<SetPendingFn*>(At<std::uint8_t*>(g_setting, 0) + g_r.setPending);
+    setPending(g_setting, restore.c_str());
+    Commit(settings, g_r.commit);
+    const std::string fallback = g_active;
+    g_active = At<AString>(g_setting, g_r.value).text;
+    log::Line("display: the game had gone back to %s; %s was chosen before, %s was applied and the game now has %s", fallback.c_str(),
+              g_chosen.c_str(), restore.c_str(), g_active.c_str());
 }
 
 }  // namespace
 
-void Start(const scan::Image& image) {
-    std::uint8_t* test = scan::Unique(image, "the display mode filter", kLastTestPattern);
-    const std::uintptr_t ratioAt = scan::Address(test + kRatioOperand), toleranceAt = scan::Address(test + kToleranceOperand);
-    if (!image.Holds(ratioAt, sizeof(double)) || !image.Holds(toleranceAt, sizeof(float)))
-        throw std::runtime_error("the display mode filter's constants are outside LANoire.exe");
-    double ratio;
-    float tolerance;
-    std::memcpy(&ratio, reinterpret_cast<const void*>(ratioAt), sizeof ratio);
-    std::memcpy(&tolerance, reinterpret_cast<const void*>(toleranceAt), sizeof tolerance);
-    if (std::fabs(ratio - 17.0 / 9.0) > 1e-6 || std::fabs(tolerance - 0.01f) > 1e-6f)
-        throw std::runtime_error("the display mode filter compares " + std::to_string(ratio) + " within " + std::to_string(tolerance) +
-                                 ", not 17:9 within 0.01");
-    g_tolerance = tolerance;
-    if (!EnumDisplayMonitors(nullptr, nullptr, AddMonitorShape, 0) || g_shapeCount == 0)
-        throw std::runtime_error("no monitor's shape could be read (error " + std::to_string(GetLastError()) + ")");
-    std::uint8_t* reject = test + kRejectOffset;
-    std::uint8_t patch[kRejectSize] = {0xE9, 0, 0, 0, 0, 0x90};
-    const auto rel = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(&RejectDetour) - reinterpret_cast<std::uintptr_t>(reject + 5));
-    std::memcpy(patch + 1, &rel, 4);
-    DWORD old;
-    if (!VirtualProtect(reject, kRejectSize, PAGE_EXECUTE_READWRITE, &old))
-        throw std::runtime_error("the display mode filter could not be unprotected (error " + std::to_string(GetLastError()) + ")");
-    std::memcpy(reject, patch, kRejectSize);
-    VirtualProtect(reject, kRejectSize, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), reject, kRejectSize);
-    log::Line("display: the display mode filter at +%zx also takes the %d monitor shape(s) above",
-              static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(reject) - image.base), g_shapeCount);
+void Find(const scan::Image& image, const std::wstring& chosenFile) {
+    g_image = image;
+    g_r = layout::FindResolution(image);
+    g_chosenFile = chosenFile;
+}
+
+void Arm() { g_armed.store(true, std::memory_order_release); }
+
+void Frame() {
+    if (!g_armed.load(std::memory_order_acquire)) return;
+    if (!g_started) {
+        g_started = true;
+        try {
+            Begin();
+            feature::On("display-modes");
+        } catch (const std::exception& e) {
+            g_setting = nullptr;
+            feature::Off("display-modes", e.what());
+        }
+    }
+    if (!g_setting) return;
+    const AString& value = At<AString>(g_setting, g_r.value);
+    if (g_active.size() == value.length && std::memcmp(g_active.data(), value.text, value.length) == 0) return;
+    g_active.assign(value.text, value.length);
+    KeepChosen(Added(g_active) ? g_active : std::string());
 }
 
 }  // namespace uht::bondi::display_modes

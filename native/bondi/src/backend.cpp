@@ -19,11 +19,11 @@
 #endif
 #include "display_modes.h"
 #include "feature_log.h"
-#include "game_window.h"
 #include "first_person.h"
 #include "frame_rate.h"
 #include "head_turn.h"
 #include "hotkeys.h"
+#include "paths.h"
 #include "post_fx.h"
 #include "profile.h"
 #include "scan.h"
@@ -59,6 +59,13 @@ uht::GameDefaults DefaultsOf(const profile::Profile& p, bool firstPerson) {
         "the Team Bondi backend holds the pose in every camera mode the player does not drive, cutscenes, scripted shots and the main menu "
         "alike, and does not yet tell a cutscene's camera from the others";
     return d;
+}
+
+// Beside the game's settings file.
+std::wstring ChosenResolutionFile(HMODULE self) {
+    std::wstring path = uht::paths::ForModule(self).Settings(uht::paths::ExeStem());
+    path.resize(path.size() - 4);
+    return path + L".resolution";
 }
 
 const char* Absent(const profile::Profile& p, const char* name, const char* otherwise) {
@@ -102,15 +109,8 @@ void RunBackend(HMODULE self) {
     else if ((firstPerson = Try("first-person", [&] { first_person::Start(image); }))) feature::On("first-person");
     const Config config = config::Load(dir, DefaultsOf(p, firstPerson));
 
-    // Before the device hold, in the order la-noire-headtracking starts them
-    // (src/dllmain.cpp:92-94). When the game builds its mode list is not measured.
     if (!p.displayModes) feature::Off("display-modes", "the profile leaves the game's display mode list as it is");
-    else if (Try("display-modes", [&] { display_modes::Start(image); })) {
-        feature::On("display-modes");
-        if (GameWindow())
-            log::Line("display: the game's window was up before HeadStart came in, so a mode list it built before then does not offer "
-                      "the monitor shapes");
-    }
+    const bool modes = p.displayModes && Try("display-modes", [&] { display_modes::Find(image, ChosenResolutionFile(self)); });
 
     // The game's D3D11 device waits from here until the swap chain hooks are
     // in, whatever goes wrong in between.
@@ -184,6 +184,7 @@ void RunBackend(HMODULE self) {
     ReportFeatures(p, sweepFound);
     if (firstPerson) hotkeys::Register(config, *g_trackers, false, [] { first_person::Toggle(); });
     else hotkeys::Register(config, *g_trackers, false);
+    if (modes) display_modes::Arm();
     log::Line("backend: running, tracking %s", config.enable_on_startup ? "on" : "off until the toggle key");
 }
 

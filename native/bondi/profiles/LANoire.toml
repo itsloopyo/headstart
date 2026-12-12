@@ -74,8 +74,9 @@ contrast = 0.0
 [screen_fit]
 enabled = true
 
-# The game's display mode list offers each monitor's own shape, so a 21:9 or
-# 32:9 monitor can run at its own resolution.
+# The game's display options also list each monitor's own shape, so a 21:9 or
+# 32:9 monitor can run at its own resolution, and the one chosen is put back
+# at the next start, where the game alone goes back to 1280x720.
 [display_modes]
 enabled = true
 

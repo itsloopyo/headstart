@@ -17,6 +17,7 @@
 #include "layout.h"
 #include "pose.h"
 #include "profile.h"
+#include "resolution.h"
 #include "scan.h"
 
 namespace profile = uht::bondi::profile;
@@ -299,6 +300,32 @@ void AnImageWithoutTheGamesCodeIsRefused() {
     CHECK(uht::test::Throws([&] { layout::FindTorch(image); }));
     CHECK(uht::test::Throws([&] { layout::FindClock(image); }));
     CHECK(uht::test::Throws([&] { layout::FindReticle(image); }));
+    CHECK(uht::test::Throws([&] { layout::FindResolution(image); }));
+}
+
+// The modes Windows gave for a 5120x1440 monitor, as the game keeps them.
+void AWideMonitorsModesAreListedOnceEach() {
+    namespace res = uht::bondi::resolution;
+    const std::vector<res::Mode> modes = {{640, 180, 60, 1},       {1920, 1080, 60, 1},        {2560, 1440, 240, 1},     {3840, 1080, 60000, 1001},
+                                          {5120, 1440, 59940, 1000}, {5120, 1440, 60, 1},       {5120, 1440, 239998, 1000}, {5120, 1440, 60, 0}};
+    const auto wide = res::OfShapes(modes.data(), modes.size(), {5120.0f / 1440.0f});
+    CHECK((wide == std::vector<std::string>{"3840x1080x60", "5120x1440x60", "5120x1440x240"}));
+    CHECK(res::OfShapes(modes.data(), modes.size(), {3440.0f / 1440.0f}).empty());
+    const res::Mode ultra{3440, 1440, 144, 1};
+    CHECK((res::OfShapes(&ultra, 1, {1920.0f / 1080.0f, 3440.0f / 1440.0f}) == std::vector<std::string>{"3440x1440x144"}));
+}
+
+void AChosenResolutionComesBackOnlyOverTheGamesFallback() {
+    namespace res = uht::bondi::resolution;
+    const std::vector<std::string> added = {"3840x1080x60", "5120x1440x60", "5120x1440x240"};
+    CHECK(res::ToRestore("5120x1440x240", "1280x720x60", added) == "5120x1440x240");
+    CHECK(res::ToRestore("5120x1440x240", "800x600x60", added) == "5120x1440x240");
+    CHECK(res::ToRestore("5120x1440x120", "1280x720x60", added) == "5120x1440x240");
+    CHECK(res::ToRestore("5120x1440x120", "1280x720x60", {"5120x1440x240", "5120x1440x60"}) == "5120x1440x240");
+    CHECK(res::ToRestore("5120x1440x240", "2560x1440x60", added).empty());
+    CHECK(res::ToRestore("3440x1440x60", "1280x720x60", added).empty());
+    CHECK(res::ToRestore("5120x1440x240", "1280x720x60", {}).empty());
+    CHECK(res::ToRestore("", "1280x720x60", added).empty());
 }
 
 // The walking camera is 1.25 rad across at 16:9. Widened, a shot 10 degrees off
@@ -335,6 +362,8 @@ int main() {
     uht::test::Run("TheShippedProfileLoadsForTheGame", [] { TheShippedProfileLoadsForTheGame(); });
     uht::test::Run("AnAddressNearTheTopIsNotInTheImage", [] { AnAddressNearTheTopIsNotInTheImage(); });
     uht::test::Run("AnImageWithoutTheGamesCodeIsRefused", [] { AnImageWithoutTheGamesCodeIsRefused(); });
+    uht::test::Run("AWideMonitorsModesAreListedOnceEach", [] { AWideMonitorsModesAreListedOnceEach(); });
+    uht::test::Run("AChosenResolutionComesBackOnlyOverTheGamesFallback", [] { AChosenResolutionComesBackOnlyOverTheGamesFallback(); });
     uht::test::Run("TheCrosshairLandsOnTheShotAtEveryShape", [] { TheCrosshairLandsOnTheShotAtEveryShape(); });
     return uht::test::Tally();
 }

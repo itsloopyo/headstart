@@ -888,6 +888,26 @@ constexpr const char* kReticleDraw =
     "?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? FF D0 ?? ?? ?? ?? "
     "F3 0F 10 86 ?? ?? ?? ?? F3 0F 10 96 ?? ?? ?? ?? F3 0F 10 8E ?? ?? ?? ?? 8B 0D ?? ?? ?? ??";
 
+// The resolution's getter (0x92ec90): the settings list (+2), "Resolution"
+// (+7), the find (+0xb), the type cast to (+0x13), then the command line's
+// value when its flag (+0x29) is set, else the setting's own (+0x34).
+constexpr const char* kResolutionGetter =
+    "81 C1 ?? ?? ?? ?? 68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 6A 00 68 ?? ?? ?? ?? 68 ?? ?? ?? ?? 6A 00 50 E8 ?? ?? ?? ?? 83 C4 14 "
+    "80 78 ?? 00 74 05 83 C0 ?? EB 03 83 C0 ?? 8B 4C 24 0C";
+// A text setting's add of an option (0x9306a0): its options' begin (+0x30) and end (+0x33).
+constexpr const char* kAddOption =
+    "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 18 55 56 57 A1 ?? ?? ?? ?? 33 C4 50 8D 44 24 28 64 A3 00 00 00 00 "
+    "8B 6C 24 3C 8B 44 24 38 8B 78 ?? 8B 70 ?? 3B FE 74 53";
+// The list's builder sorting it (0x92e5cf): the options' end (+2) and begin (+5), and the sort (+8).
+constexpr const char* kSortOptions = "8B 43 ?? 8B 4B ?? 50 51 E8 ?? ?? ?? ?? 83 C4 08 80 7C 24 ?? 01 75 26";
+// The options page's apply (0xbe31b0): the settings (+1, +0x11, +0x1b), the commit (+0x15), then the save.
+constexpr const char* kApplySettings =
+    "A1 ?? ?? ?? ?? 57 E8 ?? ?? ?? ?? 84 C0 75 16 8B 3D ?? ?? ?? ?? E8 ?? ?? ?? ?? A1 ?? ?? ?? ?? 50 E8 ?? ?? ?? ?? 5F C3";
+// The options page setting what a row was changed to (0xbe0ec7): the virtual that takes it (+6).
+constexpr const char* kSetPending = "8B 46 08 50 8B 42 ?? FF D0 88 5E 50 EB 0E 8B 52 ?? 8D 46 08 50 FF D2";
+// The display modes read from DXGI (0xd887a8): the array (+1), and the count tested after (+0x15).
+constexpr const char* kReadModes = "A3 ?? ?? ?? ?? 8B 42 20 51 FF D0 C7 03 20 03 00 00 33 DB 39 1D ?? ?? ?? ??";
+
 }  // namespace
 
 Reticle FindReticle(const scan::Image& image) {
@@ -904,6 +924,55 @@ Reticle FindReticle(const scan::Image& image) {
     r.swayX = U32(r.draw + 0x47);
     if (r.swayY != r.swayX + 4) Fail("the reticle's sway is not an x and a y side by side");
     if (r.swayScale == r.swayX || r.swayScale == r.swayY) Fail("the reticle's sway scale shares a field with its sway");
+    return r;
+}
+
+Resolution FindResolution(const scan::Image& image) {
+    Resolution r;
+    const auto held = [&](std::uintptr_t p, std::size_t n, const char* what) {
+        if (!image.Holds(p, n)) Fail(std::string(what) + " is outside LANoire.exe");
+        return p;
+    };
+    const auto code = [&](std::uint8_t* call, const char* what) {
+        std::uint8_t* to = scan::RelTarget(call);
+        held(reinterpret_cast<std::uintptr_t>(to), 16, what);
+        return to;
+    };
+
+    // The getter of the resolution: the setting found by name, cast, and its
+    // command line value taken over its own.
+    std::uint8_t* getter = scan::Unique(image, "the resolution's getter", kResolutionGetter);
+    r.registry = U32(getter + 2);
+    r.name = reinterpret_cast<const char*>(held(U32(getter + 7), sizeof "Resolution", "the resolution setting's name"));
+    if (std::memcmp(r.name, "Resolution", sizeof "Resolution") != 0) Fail("the resolution's getter asks for another setting");
+    r.find = code(getter + 11, "the settings' find");
+    const std::uintptr_t type = held(U32(getter + 19), 8 + sizeof kTextSettingClass, "the resolution setting's type");
+    if (std::memcmp(reinterpret_cast<const char*>(type + 8), kTextSettingClass, sizeof kTextSettingClass) != 0)
+        Fail("the resolution's getter casts to another type of setting");
+    r.overridden = getter[41];
+    r.value = getter[52];
+
+    std::uint8_t* add = scan::Unique(image, "the setting's add of an option", kAddOption);
+    r.add = add;
+    r.options = add[48];
+    r.optionsEnd = add[51];
+    if (r.optionsEnd != r.options + 4) Fail("the setting's options are not a begin and an end side by side");
+
+    std::uint8_t* sort = scan::Unique(image, "the sort of the resolutions", kSortOptions);
+    if (sort[2] != r.optionsEnd || sort[5] != r.options) Fail("the sort of the resolutions takes other fields than the add fills");
+    r.sort = code(sort + 8, "the sort of the resolutions");
+
+    // The options page: nothing to apply, or apply and save.
+    std::uint8_t* apply = scan::Unique(image, "the options page's apply", kApplySettings);
+    r.settings = held(U32(apply + 1), 4, "the settings global");
+    if (U32(apply + 17) != r.settings || U32(apply + 27) != r.settings) Fail("the options page applies other settings than it checks");
+    r.commit = code(apply + 21, "the settings' commit");
+    r.setPending = scan::Unique(image, "the options page's set of a value", kSetPending)[6];
+    if (r.setPending % 4) Fail("the options page's set of a value is not a virtual slot");
+
+    std::uint8_t* modes = scan::Unique(image, "the read of the display modes", kReadModes);
+    r.modes = held(U32(modes + 1), 4, "the display modes global");
+    r.modeCount = held(U32(modes + 21), 4, "the display modes' count");
     return r;
 }
 

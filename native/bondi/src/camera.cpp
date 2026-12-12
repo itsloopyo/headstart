@@ -19,6 +19,7 @@
 
 #include "aim_hold.h"
 #include "bondi_math.h"
+#include "display_modes.h"
 #include "first_person.h"
 #include "game_fov.h"
 #include "layout.h"
@@ -264,6 +265,7 @@ void __fastcall HookSetCamera(std::uint8_t* camera, void* edx, std::uint8_t* man
 // update before it set that camera clean. The head goes on for the call and
 // comes off before it returns, so the next update never sees it.
 void __stdcall HookRenderFrame(void* app, float dt) {
+    display_modes::Frame();
     std::uint8_t* manager = *g_found.engineCameraManager;
     g->drawnTracked = false;
     if (manager) {
