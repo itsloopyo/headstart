@@ -533,6 +533,22 @@ fn run(args: Args) -> Result<(), Failure> {
             }
             Ok(())
         }
+        #[cfg(windows)]
+        "camera-install" => {
+            reject_unknown(&args.rest, 0, &[])?;
+            headstart_camera::windows::setup::install().map_err(Failure::Camera)?;
+            println!("HeadStart Camera is set up.");
+            Ok(())
+        }
+        #[cfg(windows)]
+        "camera-remove" => {
+            reject_unknown(&args.rest, 0, &[])?;
+            match headstart_camera::windows::setup::remove().map_err(Failure::Camera)? {
+                headstart_camera::windows::setup::Removed::Now => println!("HeadStart Camera is gone."),
+                headstart_camera::windows::setup::Removed::AtRestart => println!("Windows has HeadStart Camera's DLL open, and deletes it when this PC restarts."),
+            }
+            Ok(())
+        }
         "version" => {
             let v = env!("CARGO_PKG_VERSION");
             if args.json {

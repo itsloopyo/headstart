@@ -7,6 +7,7 @@
 
 mod pipe;
 mod publish;
+pub mod setup;
 mod virtual_camera;
 
 use windows_core::GUID;
