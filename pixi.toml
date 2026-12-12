@@ -37,7 +37,10 @@ package = { args = [{ arg = "mode", default = "full" }], cmd = "{% if mode == 's
 build-web = { cmd = "pnpm build", depends-on = ["deps"] }
 test-web = { cmd = "pnpm test", depends-on = ["deps"] }
 
-build-cli = "cargo build --release -p headstart-cli"
+# First the DLL Windows' camera service loads for HeadStart Camera, then headstart-cli, which sets up
+# that DLL and no other. Both are checked for what Windows would load beside them.
+build-camera = "cargo build --release -p headstart-camera-source"
+build-cli = { cmd = "cargo build --release -p headstart-cli && node scripts/check-loads-system-dlls.mjs", env = { HEADSTART_CAMERA_DLL = "target/release/headstart_camera_source.dll" }, depends-on = ["build-camera"] }
 # Before a local build: the headshot-runtime submodule moves to that project's tip, the furthest along
 # of ../headshot-runtime's main and GitHub's. A submodule with changes of its own is left alone and
 # built as it is. Not in package: CI checks out the pinned commit itself, and release.ps1 moves the
@@ -261,6 +264,7 @@ native-x86-setup = { cmd = "bash scripts/native.sh x86 configure", outputs = ["n
 native-x86-build = { cmd = "bash scripts/native.sh x86 build", depends-on = ["native-x86-setup"] }
 backend = { args = ["name"], cmd = "bash scripts/native.sh x64 build backend_{{ name }}", depends-on = ["native-setup"] }
 backend-x86 = { args = ["name"], cmd = "bash scripts/native.sh x86 build backend_{{ name }}", depends-on = ["native-x86-setup"] }
+build-cli = "cargo build --release -p headstart-cli"
 wine-helper = { cmd = "bash scripts/wine-helper.sh", depends-on = ["linux-check"] }
 bundle-inputs = { depends-on = ["native-build", "native-x86-build", "build-cli", "wine-helper", "fetch-onnxruntime", "third-party-licenses", "prune-resources"] }
 # Accepts Microsoft's licence for the C runtime and SDK it downloads (scripts/fetch-xwin.sh).

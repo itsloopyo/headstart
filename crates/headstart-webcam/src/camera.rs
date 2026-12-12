@@ -165,8 +165,8 @@ fn devices() -> Result<Vec<IMFActivate>, Error> {
         }
         let mut others = Vec::with_capacity(out.len());
         for a in out {
-            let i = info(&a)?;
-            if !headstart_camera::is_own(&i.id, &i.name) {
+            // (A camera whose name cannot be read is another's: HeadStart's has one.)
+            if !info(&a).is_ok_and(|i| headstart_camera::is_own(&i.id, &i.name)) {
                 others.push(a);
             }
         }

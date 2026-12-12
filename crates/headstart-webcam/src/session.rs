@@ -415,7 +415,7 @@ fn run(files: &Files, state_dir: &Path, camera_id: &str, target: SocketAddr, sha
     }
     let (w, h) = (camera.format.width as usize, camera.format.height as usize);
     let shown = (camera.exposure.clone(), camera.focus.clone());
-    let mut sharing = Sharing { share, fps: camera.format.fps };
+    let mut sharing = Sharing { share, fps: camera.format.fps, asked: false };
     let mut webcam = Webcam { camera: Some(camera), id: camera_id.to_string(), state_dir: state_dir.to_path_buf(), log: log.clone(), shared: sharing.share.tap(), shown };
     let tracked = track(files, w, h, target, shared, stop, &mut webcam, &mut sharing, log);
     // Closed rather than dropped: a camera that stalled may not close cleanly, which is an
@@ -579,6 +579,8 @@ impl Gap {
 struct Sharing {
     share: Share,
     fps: f64,
+    /// Started since it was last off, whether or not it could: one that failed waits to be asked again.
+    asked: bool,
 }
 
 impl Sharing {
@@ -586,11 +588,12 @@ impl Sharing {
     fn step(&mut self, on: bool, w: usize, h: usize, shared: &Mutex<Shared>) {
         let again = std::mem::take(&mut shared.lock().unwrap().share_again);
         let failed = matches!(self.share.state(), share::State::Failed(_));
-        if on && (!self.share.is_on() || again && failed) {
+        if on && (!self.asked || again && failed) {
             self.share.start(w as u32, h as u32, self.fps);
-        } else if !on && self.share.is_on() {
+        } else if !on && self.asked {
             self.share.stop();
         }
+        self.asked = on;
         shared.lock().unwrap().state.share = self.share.state();
     }
 }
@@ -793,6 +796,28 @@ mod tests {
 
     /// What the tracker saw of the face's motion, for the engines that do not read it.
     const UNSEEN: Signals = Signals { motion: f32::NAN, flow: None, distance_cm: None };
+
+    #[test]
+    fn a_camera_that_could_not_be_shared_is_tried_again_only_when_asked() {
+        let tries = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let failed = tries.clone();
+        let share = Share::new(Arc::new(move |line: &str| {
+            assert!(line.contains("failed"), "{line}");
+            failed.fetch_add(1, Ordering::Relaxed);
+        }));
+        let mut sharing = Sharing { share, fps: 30.0, asked: false };
+        let shared = Mutex::new(Shared::new(tuning(), None));
+        // No camera has pictures of an odd size, so each try fails at once.
+        let mut steps = |on: bool| (0..5).for_each(|_| sharing.step(on, 3, 3, &shared));
+        steps(true);
+        assert_eq!(tries.load(Ordering::Relaxed), 1);
+        shared.lock().unwrap().share_again = true;
+        steps(true);
+        assert_eq!(tries.load(Ordering::Relaxed), 2);
+        steps(false);
+        steps(true);
+        assert_eq!(tries.load(Ordering::Relaxed), 3);
+    }
 
     /// A recording read by a closure, with no camera to adjust.
     struct Recording<F>(F);
@@ -1331,7 +1356,7 @@ mod tests {
             }
             frames_read += 1;
             Ok(Some(now_ns()))
-        }), &mut Sharing { share: Share::new(Arc::new(|_: &str| {})), fps: 30.0 }, &log)
+        }), &mut Sharing { share: Share::new(Arc::new(|_: &str| {})), fps: 30.0, asked: false }, &log)
         .unwrap();
         // Let the last sends out before the listener stops.
         std::thread::sleep(Duration::from_millis(300));

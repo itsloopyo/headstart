@@ -9,7 +9,7 @@ use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITH
 
 use super::pipe::{Server, Stop, FOR_THE_CAMERA_SERVICE};
 use super::virtual_camera::VirtualCamera;
-use super::Frame;
+use super::{setup, Frame};
 use crate::share::{Report, State, Why};
 use crate::tap::Tap;
 use crate::wire::Shape;
@@ -84,6 +84,10 @@ impl From<windows_core::Error> for Why {
 pub fn publish(shape: Shape, tap: &Tap<Frame>, stop: &Stopper, report: &Report) -> Result<(), Why> {
     if !VirtualCamera::supported() {
         return Err(Why::OldWindows);
+    }
+    // An earlier HeadStart's may not read what this one sends.
+    if setup::check()? != setup::Setup::Ready {
+        return Err(Why::NotSetUp);
     }
     let _mf = MediaFoundation::start()?;
     let server = Server::new(shape, FOR_THE_CAMERA_SERVICE)?;

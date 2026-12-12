@@ -13,13 +13,9 @@ use std::fs;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HANDLE, HWND, TRUST_E_NOSIGNATURE, TRUST_E_SUBJECT_NOT_TRUSTED, WIN32_ERROR};
-use windows::Win32::Security::Cryptography::{CertGetCertificateContextProperty, CERT_SHA256_HASH_PROP_ID};
-use windows::Win32::Security::WinTrust::{
-    WTHelperGetProvCertFromChain, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA,
-    WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CHOICE_FILE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
-};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, WIN32_ERROR};
 use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Registry::{
@@ -29,6 +25,7 @@ use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath, KF_
 use windows_core::{w, HSTRING, PCWSTR, PWSTR};
 
 use super::SOURCE;
+use crate::image_digest::image_digest;
 use crate::NAME;
 
 /// Goes up when HeadStart needs a newer media source than the one set up, which asks the player
@@ -86,7 +83,7 @@ pub fn check() -> windows_core::Result<Setup> {
     Ok(if version_of(&dll) == Some(VERSION) { Setup::Ready } else { Setup::Outdated })
 }
 
-/// The folder a DLL is in is named for its version and which copy of it this is: 1-2.
+/// The folder a DLL is in is named for its version and when it was put there: 1-1765559000123.
 fn version_of(dll: &Path) -> Option<u32> {
     dll.parent()?.file_name()?.to_str()?.split_once('-')?.0.parse().ok()
 }
@@ -95,62 +92,11 @@ fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 
-/// The certificate a file is signed with, as its hash, or None for a file with no signature. Err
-/// for one whose signature is not good.
-fn signer(path: &Path) -> Result<Option<Vec<u8>>, String> {
-    let name = wide(path);
-    let mut file = WINTRUST_FILE_INFO { cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32, pcwszFilePath: PCWSTR(name.as_ptr()), ..Default::default() };
-    let mut data = WINTRUST_DATA {
-        cbStruct: size_of::<WINTRUST_DATA>() as u32,
-        dwUIChoice: WTD_UI_NONE,
-        fdwRevocationChecks: WTD_REVOKE_NONE,
-        dwUnionChoice: WTD_CHOICE_FILE,
-        Anonymous: WINTRUST_DATA_0 { pFile: &mut file },
-        dwStateAction: WTD_STATEACTION_VERIFY,
-        ..Default::default()
-    };
-    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-    // SAFETY: the structs live through both calls, the second of which frees what the first made,
-    // and every pointer read in between is checked.
-    unsafe {
-        let status = WinVerifyTrust(HWND::default(), &mut action, (&raw mut data).cast());
-        let hash = if status == 0 { certificate_hash(data.hWVTStateData) } else { None };
-        data.dwStateAction = WTD_STATEACTION_CLOSE;
-        WinVerifyTrust(HWND::default(), &mut action, (&raw mut data).cast());
-        match status {
-            0 => hash.map(Some).ok_or_else(|| format!("{} is signed by no certificate that can be read", path.display())),
-            s if s == TRUST_E_NOSIGNATURE.0 => Ok(None),
-            s if s == TRUST_E_SUBJECT_NOT_TRUSTED.0 => Err(format!("{} is not trusted", path.display())),
-            s => Err(format!("{}: {}", path.display(), windows_core::HRESULT(s).message())),
-        }
-    }
-}
-
-unsafe fn certificate_hash(state: HANDLE) -> Option<Vec<u8>> {
-    unsafe {
-        let provider = WTHelperProvDataFromStateData(state);
-        if provider.is_null() {
-            return None;
-        }
-        let signer = WTHelperGetProvSignerFromChain(provider, 0, false, 0);
-        if signer.is_null() {
-            return None;
-        }
-        let cert = WTHelperGetProvCertFromChain(signer, 0).as_ref()?.pCert;
-        let mut hash = vec![0u8; 32];
-        let mut len = hash.len() as u32;
-        CertGetCertificateContextProperty(cert, CERT_SHA256_HASH_PROP_ID, Some(hash.as_mut_ptr().cast()), &mut len).ok()?;
-        Some(hash)
-    }
-}
-
-/// Whether `dll` was made by whoever made the program at `exe`. A development build signs neither.
-fn same_maker(exe: &Path, dll: &Path) -> Result<(), String> {
-    let Some(ours) = signer(exe)? else { return Ok(()) };
-    if signer(dll)? == Some(ours) {
-        Ok(())
-    } else {
-        Err(format!("{} is not signed as HeadStart is", dll.display()))
+fn checked(dll: &Path, ours: &str) -> Result<Vec<u8>, String> {
+    let file = fs::read(dll).map_err(|e| format!("reading {}: {e}", dll.display()))?;
+    match image_digest(&file) {
+        Some(digest) if digest.map(|b| format!("{b:02x}")).concat() == ours => Ok(file),
+        _ => Err(format!("{DLL} is not the one this HeadStart came with. Install HeadStart again.")),
     }
 }
 
@@ -186,28 +132,31 @@ pub fn last_failure() -> Option<String> {
     fs::read_to_string(home().ok()?.join(FAILURE)).ok()
 }
 
-/// Puts the media source beside this program in place and registers it. Run as administrator.
-pub fn install() -> Result<(), String> {
+/// Puts the media source beside this program in place and registers it, if it is the one with the
+/// image digest `ours`, in hexadecimal. Run as administrator.
+pub fn install(ours: &str) -> Result<(), String> {
     let home = home().map_err(|e| format!("finding Program Files: {e}"))?;
     fs::create_dir_all(&home).map_err(|e| format!("making {}: {e}", home.display()))?;
     match fs::remove_file(home.join(FAILURE)) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(format!("deleting {}: {e}", home.join(FAILURE).display())),
         _ => {}
     }
-    place(&home).inspect_err(|why| {
+    place(&home, ours).inspect_err(|why| {
         // (The failure itself is on this program's error output as well.)
         let _ = fs::write(home.join(FAILURE), why);
     })
 }
 
-fn place(home: &Path) -> Result<(), String> {
+fn place(home: &Path, ours: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("finding this program: {e}"))?;
-    let from = exe.with_file_name(DLL);
-    let to = (1..).map(|copy| home.join(format!("{VERSION}-{copy}"))).find(|dir| !dir.exists()).expect("there is always another number");
-    fs::create_dir_all(&to).map_err(|e| format!("making {}: {e}", to.display()))?;
+    // What is checked is what is written, whatever becomes of the file it was read from.
+    let file = checked(&exe.with_file_name(DLL), ours)?;
+    // A name no folder had before: Windows may still have an older one to delete at the next restart.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| format!("reading the clock: {e}"))?;
+    let to = home.join(format!("{VERSION}-{}", now.as_millis()));
+    fs::create_dir(&to).map_err(|e| format!("making {}: {e}", to.display()))?;
     let dll = to.join(DLL);
-    // Checked where only an administrator can change it any more.
-    let placed = fs::copy(&from, &dll).map_err(|e| format!("copying {} to {}: {e}", from.display(), dll.display())).and_then(|_| same_maker(&exe, &dll));
+    let placed = fs::write(&dll, &file).map_err(|e| format!("writing {}: {e}", dll.display()));
     if let Err(e) = placed.and_then(|()| register(&dll).map_err(|e| format!("registering {}: {e}", dll.display()))) {
         delete_folder(&to);
         return Err(e);
@@ -290,15 +239,41 @@ mod tests {
     }
 
     #[test]
-    fn a_dll_signed_by_another_is_not_put_where_the_camera_service_loads_it() {
-        let system = PathBuf::from(std::env::var("SystemRoot").unwrap());
-        let unsigned = std::env::current_exe().unwrap();
-        // Signed in the file itself, as HeadStart's are; most of Windows is signed by catalog.
-        let microsoft = system.join(r"explorer.exe");
-        assert!(signer(&unsigned).unwrap().is_none());
-        assert!(signer(&microsoft).unwrap().is_some());
-        same_maker(&microsoft, &microsoft).unwrap();
-        same_maker(&unsigned, &unsigned).unwrap();
-        assert!(same_maker(&microsoft, &unsigned).is_err());
+    fn only_the_dll_headstart_came_with_is_set_up() {
+        let dir = std::env::temp_dir().join(format!("headstart-camera-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let dll = dir.join(DLL);
+        // Any image does: this test's own.
+        let image = fs::read(std::env::current_exe().unwrap()).unwrap();
+        let ours = image_digest(&image).unwrap().map(|b| format!("{b:02x}")).concat();
+        fs::write(&dll, &image).unwrap();
+        assert_eq!(checked(&dll, &ours).unwrap(), image);
+        let signed = signed(&image);
+        fs::write(&dll, &signed).unwrap();
+        assert_eq!(checked(&dll, &ours).unwrap(), signed);
+        let mut other = signed.clone();
+        other[0x1000] ^= 1;
+        let mut longer = signed;
+        longer.push(0);
+        for bad in [other, longer, b"MZ".to_vec(), Vec::new()] {
+            fs::write(&dll, bad).unwrap();
+            assert!(checked(&dll, &ours).is_err());
+        }
+        fs::remove_file(&dll).unwrap();
+        fs::remove_dir(&dir).unwrap();
+    }
+
+    /// `image` as signing leaves it: a checksum, a signature at its end and where that is.
+    fn signed(image: &[u8]) -> Vec<u8> {
+        let mut file = image.to_vec();
+        let pe = u32::from_le_bytes(file[0x3c..0x40].try_into().unwrap()) as usize;
+        let directory = pe + 24 + if file[pe + 25] == 2 { 112 } else { 96 } + 4 * 8;
+        assert_eq!(file[directory..directory + 8], [0; 8], "the test's own image is not signed");
+        let at = file.len() as u32;
+        file[pe + 24 + 64] ^= 0x55;
+        file[directory..directory + 4].copy_from_slice(&at.to_le_bytes());
+        file[directory + 4..directory + 8].copy_from_slice(&16u32.to_le_bytes());
+        file.extend([7; 16]);
+        file
     }
 }

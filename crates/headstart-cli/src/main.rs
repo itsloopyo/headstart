@@ -536,7 +536,8 @@ fn run(args: Args) -> Result<(), Failure> {
         #[cfg(windows)]
         "camera-install" => {
             reject_unknown(&args.rest, 0, &[])?;
-            headstart_camera::windows::setup::install().map_err(Failure::Camera)?;
+            let dll = option_env!("HEADSTART_CAMERA_DLL_DIGEST").ok_or_else(|| Failure::Camera("this headstart-cli was built without HeadStart Camera: use the one from pixi run build-cli".into()))?;
+            headstart_camera::windows::setup::install(dll).map_err(Failure::Camera)?;
             println!("HeadStart Camera is set up.");
             Ok(())
         }

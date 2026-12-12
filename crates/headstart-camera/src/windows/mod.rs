@@ -16,6 +16,11 @@ pub use pipe::{Server, Stop, FOR_THE_CAMERA_SERVICE};
 pub use publish::{publish, Stopper};
 pub use virtual_camera::VirtualCamera;
 
+/// Whether this Windows has virtual cameras.
+pub fn supported() -> bool {
+    VirtualCamera::supported()
+}
+
 /// A whole picture: NV12, its rows tightly packed.
 pub type Frame = Vec<u8>;
 

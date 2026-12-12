@@ -5,6 +5,8 @@
 //! as a camera they can pick. The capture offers its newest colour frame to a [`tap::Tap`],
 //! and a publisher on a thread of its own hands it to the system.
 
+#[cfg(windows)]
+mod image_digest;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod share;

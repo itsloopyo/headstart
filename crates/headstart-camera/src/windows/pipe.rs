@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
 use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
@@ -165,8 +165,16 @@ impl Server {
         let mut frame = Vec::new();
         while !self.stop.is_set() {
             // SAFETY: the pipe is this server's.
-            if !matches!(self.run(None, |o| unsafe { ConnectNamedPipe(self.pipe.0, Some(o)) })?, Done::Ok(_)) {
-                break;
+            match self.run(None, |o| unsafe { ConnectNamedPipe(self.pipe.0, Some(o)) }) {
+                Ok(Done::Ok(_)) => {}
+                // A reader that came and went before this got here.
+                Err(e) if e.code() == ERROR_NO_DATA.to_hresult() => {
+                    // SAFETY: the pipe is this server's.
+                    unsafe { DisconnectNamedPipe(self.pipe.0)? };
+                    continue;
+                }
+                Ok(_) => break,
+                Err(e) => return Err(e),
             }
             tap.clear();
             tap.set_wanted(true);

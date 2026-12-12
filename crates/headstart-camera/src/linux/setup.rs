@@ -20,9 +20,10 @@ const OPTIONS: &str = "modprobe.d/zz-headstart-camera.conf";
 const LOAD: &str = "modules-load.d/headstart-camera.conf";
 
 /// OBS writes its virtual camera to the first device it finds, whatever its label, so it gets one
-/// of its own ahead of HeadStart's, with the label it would have made it with.
+/// of its own ahead of HeadStart's, with the label it would have made it with. Their numbers leave
+/// /dev/video0, which some apps take unasked, to a real webcam: the module can load before its driver.
 const OPTIONS_TEXT: &str = "# HeadStart Camera (https://github.com/itsloopyo/headstart). Uninstalling HeadStart deletes this file.\n\
-options v4l2loopback devices=2 exclusive_caps=1,1 card_label=\"OBS Virtual Camera,HeadStart Camera\"\n";
+options v4l2loopback devices=2 video_nr=40,41 exclusive_caps=1,1 card_label=\"OBS Virtual Camera,HeadStart Camera\"\n";
 const LOAD_TEXT: &str = "# HeadStart Camera (https://github.com/itsloopyo/headstart). Uninstalling HeadStart deletes this file.\nv4l2loopback\n";
 
 /// Where a person's own module options go, and where a package's do.
@@ -188,7 +189,7 @@ pub fn install() -> Result<Installed, String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Removed {
     Now,
-    /// An app has the camera open.
+    /// An app has the camera open. The files that make it at a start are gone.
     AtRestart,
 }
 
@@ -212,13 +213,15 @@ pub fn remove() -> Result<Removed, String> {
     if !others && loaded_with_our_options() && modprobe(&["-r", "v4l2loopback"]).is_ok() {
         return Ok(Removed::Now);
     }
+    let mut gone = Removed::Now;
     for node in &nodes {
-        if let Err(e) = remove_device(node) {
-            // Its own refusal of a device an app has open, whose files are gone by now.
-            return if e.raw_os_error() == Some(libc::EBUSY) { Ok(Removed::AtRestart) } else { Err(format!("removing {}: {e}", node.display())) };
+        match remove_device(node) {
+            Ok(()) => {}
+            Err(e) if e.raw_os_error() == Some(libc::EBUSY) => gone = Removed::AtRestart,
+            Err(e) => return Err(format!("removing {}: {e}", node.display())),
         }
     }
-    Ok(Removed::Now)
+    Ok(gone)
 }
 
 /// The module shows no labels it was loaded with, so: two exclusive devices, which OBS does not ask

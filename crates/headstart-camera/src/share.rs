@@ -6,6 +6,7 @@
 
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use crate::tap::Tap;
 use crate::wire::Shape;
@@ -76,6 +77,9 @@ struct Running {
     thread: JoinHandle<()>,
 }
 
+/// How long a session that ends waits for its camera to go.
+const GOING: Duration = Duration::from_secs(5);
+
 pub struct Share {
     tap: Arc<Tap<Frame>>,
     report: Report,
@@ -96,10 +100,6 @@ impl Share {
 
     pub fn state(&self) -> State {
         self.report.state.lock().expect("the shared camera's state").clone()
-    }
-
-    pub fn is_on(&self) -> bool {
-        self.running.is_some()
     }
 
     /// Lists the camera, with pictures of `width` x `height` at `fps`. It returns at once, and
@@ -144,7 +144,15 @@ impl Drop for Share {
     /// Waits for the camera to be gone: it goes with the session that fed it.
     fn drop(&mut self) {
         self.stop();
+        let deadline = Instant::now() + GOING;
         for thread in self.stopping.drain(..) {
+            while !thread.is_finished() {
+                if Instant::now() > deadline {
+                    // The system has the thread: the webcam's stop must not hang with it.
+                    return self.report.say(&format!("HeadStart Camera was not gone after {} seconds", GOING.as_secs()));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
             thread.join().expect("the shared camera's thread panicked");
         }
     }

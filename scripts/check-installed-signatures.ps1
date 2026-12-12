@@ -42,4 +42,10 @@ foreach ($file in $files) {
     }
 }
 if ($bad.Count -gt 0) { throw "$($bad.Count) of $($files.Count) installed exes and DLLs are not signed as the installer is:`n$($bad -join "`n")" }
+# headstart-cli sets HeadStart Camera up only from the DLL it was built with, which signing must not change.
+$cli = Join-Path $Into 'headstart-cli.exe'
+foreach ($command in 'camera-install', 'camera-remove') {
+    & $cli $command
+    if ($LASTEXITCODE -ne 0) { throw "The installed headstart-cli.exe $command exited $LASTEXITCODE" }
+}
 Write-Host "All $($files.Count) installed exes and DLLs, uninstall.exe included, are signed by $($own.SignerCertificate.Subject)"

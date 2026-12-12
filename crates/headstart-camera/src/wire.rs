@@ -6,6 +6,8 @@
 //! program of the user's can write, so everything here is checked before it is used. A frame
 //! carries no stride or offset: its length follows from the shape alone, and any other is refused.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+
 /// The pictures of one camera: NV12, its rows tightly packed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shape {
@@ -62,7 +64,7 @@ impl Shape {
     /// A black picture.
     pub fn black(&self) -> Vec<u8> {
         let mut frame = vec![16; self.frame_len()];
-        frame[self.luma_len()..].fill(128);
+        frame.iter_mut().skip(self.luma_len()).for_each(|b| *b = 128);
         frame
     }
 }
@@ -73,23 +75,23 @@ const MAGIC: [u8; 4] = *b"HSCF";
 /// do not find each other.
 pub const VERSION: u32 = 1;
 
-/// What goes ahead of each frame.
+/// What goes ahead of each frame: the magic, then four numbers, little-endian.
 pub fn header(shape: &Shape) -> [u8; HEADER_LEN] {
     let mut out = [0; HEADER_LEN];
-    out[..4].copy_from_slice(&MAGIC);
-    for (at, v) in [VERSION, shape.width, shape.height, shape.frame_len() as u32].into_iter().enumerate() {
-        out[4 + at * 4..8 + at * 4].copy_from_slice(&v.to_le_bytes());
-    }
+    let words = [MAGIC, VERSION.to_le_bytes(), shape.width.to_le_bytes(), shape.height.to_le_bytes(), (shape.frame_len() as u32).to_le_bytes()];
+    out.iter_mut().zip(words.as_flattened()).for_each(|(o, b)| *o = *b);
     out
 }
 
 /// Whether a header is that of a frame of `shape`.
 pub fn check_header(bytes: &[u8; HEADER_LEN], shape: &Shape) -> Result<(), Refused> {
-    let field = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-    if bytes[..4] != MAGIC || field(4) != VERSION {
+    let (magic, numbers) = bytes.split_at(MAGIC.len());
+    let mut numbers = numbers.chunks_exact(4).map(|n| n.iter().rev().fold(0, |v, b| v << 8 | u32::from(*b)));
+    let mut next = || numbers.next().ok_or(Refused::Header);
+    if magic != MAGIC || next()? != VERSION {
         return Err(Refused::Header);
     }
-    let (got_width, got_height, got) = (field(8), field(12), field(16));
+    let (got_width, got_height, got) = (next()?, next()?, next()?);
     if (got_width, got_height) != (shape.width, shape.height) {
         return Err(Refused::OtherSize { got_width, got_height, width: shape.width, height: shape.height });
     }

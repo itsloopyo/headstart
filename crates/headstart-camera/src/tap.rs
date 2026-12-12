@@ -42,9 +42,9 @@ impl<T: Default> Tap<T> {
         self.wanted.store(wanted, Ordering::Release);
     }
 
-    /// Frames a newer one took the place of.
+    /// Frames a newer one took the place of, since this was last asked.
     pub fn dropped(&self) -> u64 {
-        self.dropped.load(Ordering::Relaxed)
+        self.dropped.swap(0, Ordering::Relaxed)
     }
 
     /// Has `fill` write the newest frame over one done with, or over an empty one,
@@ -134,6 +134,7 @@ mod tests {
         assert_eq!(tap.take(Vec::new(), Duration::ZERO), Some(vec![100]));
         assert_eq!(tap.take(Vec::new(), Duration::ZERO), None, "a frame is taken once");
         assert_eq!(tap.dropped(), 99);
+        assert_eq!(tap.dropped(), 0, "each session counts its own");
     }
 
     #[test]

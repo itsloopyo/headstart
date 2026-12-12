@@ -107,7 +107,10 @@ struct Sender {
 
 impl Sender {
     fn start(shape: Shape) -> Sender {
-        let server = Server::new(shape, FOR_ANYONE).unwrap();
+        Sender::serve(Server::new(shape, FOR_ANYONE).unwrap())
+    }
+
+    fn serve(server: Server) -> Sender {
         let tap = Arc::new(Tap::default());
         let (stop, name, its_tap) = (server.stop(), server.name.clone(), tap.clone());
         let thread = std::thread::spawn(move || server.serve(&its_tap, |_| {}).unwrap());
@@ -199,6 +202,19 @@ fn the_viewer_leaving_lets_the_capture_stop_copying_and_another_may_come() {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
+}
+
+#[test]
+fn a_viewer_that_leaves_before_headstart_sees_it_does_not_end_the_sharing() {
+    media_foundation();
+    let server = Server::new(shape(), FOR_ANYONE).unwrap();
+    drop(std::fs::File::open(&server.name).unwrap());
+    let sender = Sender::serve(server);
+    let viewer = Viewer::of(&sender.name);
+    viewer.read();
+    sender.wait_for_viewer();
+    sender.offer(&picture(1));
+    viewer.read_until(|p| p == picture(1));
 }
 
 #[test]
@@ -303,10 +319,16 @@ fn the_objects_answer_for_the_interfaces_under_theirs() {
     }
 }
 
-/// On its own (`--ignored --test-threads=1`): other tests' objects keep the DLL loaded too.
+/// In a process of its own: other tests' objects keep the DLL loaded too.
 #[test]
-#[ignore = "counts every object in the process"]
 fn the_dll_may_go_once_its_last_viewer_has() {
+    let test = std::process::Command::new(std::env::current_exe().unwrap()).args(["--ignored", "--exact", "the_dll_may_go"]).output().unwrap();
+    assert!(test.status.success() && String::from_utf8_lossy(&test.stdout).contains("1 passed"), "{test:?}");
+}
+
+#[test]
+#[ignore = "run by the test above"]
+fn the_dll_may_go() {
     media_foundation();
     assert_eq!(DllCanUnloadNow(), S_OK);
     let sender = Sender::start(shape());

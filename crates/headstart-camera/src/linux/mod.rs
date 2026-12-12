@@ -24,10 +24,13 @@ use device::Device;
 /// The oldest v4l2loopback HeadStart uses. A viewer of 0.12.7 can map memory past its buffers.
 pub const OLDEST: (u32, u32) = (0, 15);
 
-/// How long a stalled webcam's last picture stands before it is sent again: apps take a camera
-/// that sends nothing for longer as gone.
-const REPEAT: Duration = Duration::from_millis(200);
 const WAIT: Duration = Duration::from_millis(100);
+
+/// How long the last picture stands, with no other from the webcam, before it is sent again. OBS
+/// reports a fault after five frames without one.
+fn repeat_after(fps: (u32, u32)) -> Duration {
+    (Duration::from_secs(3) * fps.1 / fps.0).min(WAIT)
+}
 
 #[derive(Clone, Default)]
 pub struct Stopper(Arc<AtomicBool>);
@@ -59,6 +62,7 @@ pub fn publish(shape: Shape, tap: &Tap<Frame>, stop: &Stopper, report: &Report) 
     if !new_enough(&version) {
         return Err(Why::OldModule(version));
     }
+    let repeat = repeat_after(shape.fps);
     let mut device = Device::open(shape)?;
     device.write(&picture::black(device.size))?;
     report.is(State::Ready);
@@ -91,7 +95,7 @@ pub fn publish(shape: Shape, tap: &Tap<Frame>, stop: &Stopper, report: &Report) 
             device.write(&out)?;
             continue;
         }
-        if let Some(next) = tap.take(std::mem::take(&mut frame), WAIT) {
+        if let Some(next) = tap.take(std::mem::take(&mut frame), repeat.saturating_sub(written.elapsed())) {
             frame = next;
             match frame.nv12(&mut nv12) {
                 Ok(()) => picture::yuyv(&nv12, frame.size(), &mut out, device.size),
@@ -100,11 +104,11 @@ pub fn publish(shape: Shape, tap: &Tap<Frame>, stop: &Stopper, report: &Report) 
                         report.say(&format!("a frame could not be read in colour: {why}"));
                     }
                     unreadable += 1;
-                    continue;
+                    if written.elapsed() < repeat {
+                        continue;
+                    }
                 }
             }
-        } else if written.elapsed() < REPEAT {
-            continue;
         }
         device.write(&out)?;
         written = Instant::now();
@@ -121,6 +125,14 @@ pub fn publish(shape: Shape, tap: &Tap<Frame>, stop: &Stopper, report: &Report) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_still_picture_comes_again_before_obs_takes_the_camera_as_stuck() {
+        for (fps, frame_ms) in [((30_000, 1000), 33.3), ((60_000, 1000), 16.6), ((15, 1), 66.6), ((5, 1), 200.0)] {
+            let repeat = repeat_after(fps).as_secs_f64() * 1000.0;
+            assert!((40.0..=frame_ms * 4.0).contains(&repeat), "{fps:?}: {repeat} ms");
+        }
+    }
 
     #[test]
     fn only_a_v4l2loopback_with_the_memory_faults_fixed_is_used() {

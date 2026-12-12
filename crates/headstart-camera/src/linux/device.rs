@@ -57,47 +57,54 @@ fn failed(what: &str, e: io::Error) -> Why {
     }
 }
 
+fn find() -> Result<(File, OwnedFd), Why> {
+    let nodes = nodes().map_err(|e| failed("listing the video devices", e))?;
+    for node in nodes {
+        let what = format!("opening {}", node.display());
+        let file = OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(&node).map_err(|e| failed(&what, e))?;
+        let fd = OwnedFd::from(file.try_clone().map_err(|e| failed(&what, e))?);
+        let mut cap = v4l2::Capability::zeroed();
+        ioctl(&fd, v4l2::QUERYCAP, &mut cap).map_err(|e| failed(&what, e))?;
+        // A webcam could be called anything.
+        if cap.driver.starts_with(DRIVER) {
+            return Ok((file, fd));
+        }
+    }
+    Err(Why::NotSetUp)
+}
+
+/// Makes this the device's producer, and returns the size its pictures are to have.
+fn set_format(fd: &OwnedFd, shape: Shape) -> Result<(u32, u32), Why> {
+    let mut format = v4l2::PixFormat {
+        kind: OUTPUT.into(),
+        width: shape.width,
+        height: shape.height,
+        pixelformat: YUYV,
+        field: FIELD_NONE,
+        bytesperline: shape.width * 2,
+        sizeimage: shape.width * 2 * shape.height,
+        ..Plain::zeroed()
+    };
+    format.rest[0] = COLORSPACE_SMPTE170M;
+    // A second producer is refused here.
+    ioctl(fd, v4l2::S_FMT, &mut format).map_err(|e| match e.raw_os_error() {
+        Some(libc::EBUSY | libc::EINVAL) => Why::InUse,
+        _ => failed("setting the camera's format", e),
+    })?;
+    // An app that holds the device keeps it at the format it had.
+    if format.pixelformat != YUYV || Shape::new(format.width, format.height, shape.fps).is_err() || format.bytesperline != format.width * 2 {
+        return Err(Why::InUse);
+    }
+    let mut rate = v4l2::StreamParm { kind: OUTPUT, numerator: shape.fps.1, denominator: shape.fps.0, ..Plain::zeroed() };
+    ioctl(fd, v4l2::S_PARM, &mut rate).map_err(|e| failed("setting the camera's frame rate", e))?;
+    Ok((format.width, format.height))
+}
+
 impl Device {
     pub fn open(shape: Shape) -> Result<Device, Why> {
-        let nodes = nodes().map_err(|e| failed("listing the video devices", e))?;
-        for node in nodes {
-            let what = format!("opening {}", node.display());
-            let file = OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(&node).map_err(|e| failed(&what, e))?;
-            let fd = OwnedFd::from(file.try_clone().map_err(|e| failed(&what, e))?);
-            let mut cap = v4l2::Capability::zeroed();
-            ioctl(&fd, v4l2::QUERYCAP, &mut cap).map_err(|e| failed(&what, e))?;
-            // A webcam could be called anything.
-            if cap.driver.starts_with(DRIVER) {
-                return Device::start(file, fd, shape);
-            }
-        }
-        Err(Why::NotSetUp)
-    }
-
-    fn start(file: File, fd: OwnedFd, shape: Shape) -> Result<Device, Why> {
-        let mut format = v4l2::PixFormat {
-            kind: OUTPUT.into(),
-            width: shape.width,
-            height: shape.height,
-            pixelformat: YUYV,
-            field: FIELD_NONE,
-            bytesperline: shape.width * 2,
-            sizeimage: shape.width * 2 * shape.height,
-            ..Plain::zeroed()
-        };
-        format.rest[0] = COLORSPACE_SMPTE170M;
-        // A second producer is refused here.
-        ioctl(&fd, v4l2::S_FMT, &mut format).map_err(|e| match e.raw_os_error() {
-            Some(libc::EBUSY | libc::EINVAL) => Why::InUse,
-            _ => failed("setting the camera's format", e),
-        })?;
-        // An app that holds the device keeps it at the format it had.
-        if format.pixelformat != YUYV || Shape::new(format.width, format.height, shape.fps).is_err() || format.bytesperline != format.width * 2 {
-            return Err(Why::InUse);
-        }
-        let mut rate = v4l2::StreamParm { kind: OUTPUT, numerator: shape.fps.1, denominator: shape.fps.0, ..Plain::zeroed() };
-        ioctl(&fd, v4l2::S_PARM, &mut rate).map_err(|e| failed("setting the camera's frame rate", e))?;
-        Ok(Device { file, fd, size: (format.width, format.height) })
+        let (file, fd) = find()?;
+        let size = set_format(&fd, shape)?;
+        Ok(Device { file, fd, size })
     }
 
     /// One whole picture.

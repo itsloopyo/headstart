@@ -75,7 +75,7 @@ fn measure_sharing() {
         let on = turn > 0 && turn % 2 == 0;
         if on {
             share.start(w as u32, h as u32, camera.format.fps);
-        } else if share.is_on() {
+        } else {
             share.stop();
         }
         // Two seconds for the camera to be listed and its viewer to come back.
