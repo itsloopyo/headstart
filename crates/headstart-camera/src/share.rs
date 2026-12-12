@@ -10,6 +10,8 @@ use std::thread::JoinHandle;
 use crate::tap::Tap;
 use crate::wire::Shape;
 
+#[cfg(target_os = "linux")]
+use crate::linux as system;
 #[cfg(windows)]
 use crate::windows as system;
 
@@ -22,6 +24,11 @@ pub enum Why {
     OldWindows,
     #[error("the camera is not set up on this computer")]
     NotSetUp,
+    /// The version that is loaded.
+    #[error("v4l2loopback {0} is too old to use safely")]
+    OldModule(String),
+    #[error("another program is sending pictures to HeadStart Camera")]
+    InUse,
     #[error("the system does not let HeadStart make a camera: {0}")]
     Denied(String),
     #[error("{0}")]

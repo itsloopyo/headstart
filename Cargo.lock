@@ -1644,6 +1644,8 @@ dependencies = [
 name = "headstart-camera"
 version = "0.1.3"
 dependencies = [
+ "headshot-v4l2",
+ "libc",
  "thiserror 2.0.21",
  "windows",
  "windows-core",
