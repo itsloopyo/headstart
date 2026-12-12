@@ -224,7 +224,7 @@ export type SmoothingEngine = "off" | "accela" | "one_euro" | "steady" | "headlo
 
 export interface WebcamSettings {
   camera: string | null;
-  /** The field of view the player set, or else the chosen camera's listed one, or else headshot's default. */
+  /** The field of view the player set, or else the chosen camera's listed one, or else headshot's default. A running session may have measured another (its `fov_deg`). */
   fov_deg: number;
   /** The chosen camera's listed field of view, if it is one Headstart knows. */
   fov_listed: { product: string; fov_deg: number } | null;
@@ -476,6 +476,9 @@ export interface WebcamSession {
   /** When the last press that found no tracked frame in time was made, ms since the session started. */
   recenter_missed: number | null;
   no_picture_s: number | null;
+  /** The camera's diagonal field of view the session runs at, and whether it was measured from the picture. */
+  fov_deg: number;
+  fov_measured: boolean;
   /** The camera's tilt, while the setting is on. Degrees; pitch is positive for a camera looking up. */
   camera_tilt:
     | { state: "measuring" }

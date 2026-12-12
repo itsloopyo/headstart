@@ -1044,6 +1044,7 @@
   "webcam.fov.help": "Il campo visivo diagonale della tua webcam, dalle sue specifiche. Se è sbagliato, quando ti sporgi la visuale si sposta troppo o troppo poco.",
   "webcam.fov.label": "Campo visivo",
   "webcam.fov.listed": "Per {product} è indicato {fov}°.",
+  "webcam.fov.measured": "HeadStart ha misurato circa {fov}° dall'immagine.",
   "webcam.list_failed": "HeadStart non è riuscito a elencare le webcam.",
   "webcam.listing": "Ricerca delle webcam",
   "webcam.look_again": "Cerca di nuovo",

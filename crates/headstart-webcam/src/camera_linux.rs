@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn a_camera_s_id_names_its_listed_field_of_view() {
         let id = "v4l2#vid_045e&pid_0772&mi_00#usb-0000:02:00.0-11#0";
-        assert_eq!(crate::listed_fov::listed_fov(id).map(|l| l.fov_deg), Some(75.0));
+        assert_eq!(headshot::camera_fov::listed_fov(id).map(|l| l.fov_deg), Some(75.0));
     }
 
     #[test]

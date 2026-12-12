@@ -1073,6 +1073,7 @@
   "webcam.fov.help": "Pole widzenia kamery po przekątnej, ze specyfikacji. Jeśli jest złe, wychylanie przesuwa widok za mocno albo za słabo.",
   "webcam.fov.label": "Pole widzenia",
   "webcam.fov.listed": "Według specyfikacji {product} ma {fov}°.",
+  "webcam.fov.measured": "HeadStart zmierzył z obrazu około {fov}°.",
   "webcam.list_failed": "Nie udało się pobrać listy kamer.",
   "webcam.listing": "Szukanie kamer",
   "webcam.look_again": "Szukaj ponownie",

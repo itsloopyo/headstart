@@ -9,7 +9,6 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use headshot::calibration::Centre;
 use headshot::give_way::{self, GiveWay};
 use headshot_ort::Files;
 use headstart_core::locale::Msg;
@@ -432,23 +431,20 @@ pub fn auto_step(app: &AppHandle) {
     }
 }
 
-/// The webcam's centre, kept with the camera and field of view it was taken with, so a new
-/// session on that camera (a port change, a stop and start) starts from it. Another camera,
-/// or another field of view, which scales the position, starts with none.
+/// What the webcam's last session found (its centre, and the field of view it measured), kept
+/// with the camera, so a new session on that camera (a port change, a stop and start) starts
+/// from it.
 pub struct Kept {
     camera: String,
-    fov_deg: f64,
-    centre: Centre,
+    session: headstart_webcam::session::Kept,
 }
 
-/// Keeps the centre of a session about to end.
+/// Keeps what a session about to end found.
 fn keep(state: &App, ending: &Running) {
-    if let Some((centre, fov_deg)) = ending.session.centre() {
-        *state.webcam_centre.lock() = Some(Kept { camera: ending.camera.clone(), fov_deg, centre });
-    }
+    *state.webcam_kept.lock() = Some(Kept { camera: ending.camera.clone(), session: ending.session.kept() });
 }
 
-/// Ends the webcam's session, keeping its centre.
+/// Ends the webcam's session, keeping what it found.
 pub fn end(state: &App) {
     let old = state.webcam.lock().take();
     if let Some(old) = old {
@@ -540,7 +536,7 @@ pub(crate) fn view(state: &App) -> Result<WebcamView, String> {
 }
 
 fn tuning(w: &WebcamValues) -> Tuning {
-    Tuning { fov_deg: w.fov_deg, knob: w.smoothing, engine: w.engine, moves: w.moves, move_filter: w.move_filter, move_amount: w.move_amount, camera_tilt: w.camera_tilt, share: w.share }
+    Tuning { fov_deg: w.set.fov_deg.then_some(w.fov_deg), knob: w.smoothing, engine: w.engine, moves: w.moves, move_filter: w.move_filter, move_amount: w.move_amount, camera_tilt: w.camera_tilt, share: w.share }
 }
 
 /// Has a running session that could not share its picture try again.
@@ -586,14 +582,8 @@ fn start_held(app: &AppHandle, camera: String) -> Result<(), Msg> {
     end(&state);
     #[cfg(target_os = "linux")]
     idle::stop();
-    let centre = {
-        let mut kept = state.webcam_centre.lock();
-        // Another camera has another angle, so its centre goes for good.
-        if kept.as_ref().is_some_and(|k| k.camera != camera) {
-            *kept = None;
-        }
-        kept.as_ref().filter(|k| k.fov_deg == tuning.fov_deg).map(|k| k.centre.clone())
-    };
+    // Another camera has another angle and field of view, so what was kept goes for good.
+    let kept = state.webcam_kept.lock().take().filter(|k| k.camera == camera).map(|k| k.session).unwrap_or_default();
     // A session that ends by itself changes which players the games smooth (player one is
     // left out only while the webcam runs). Its own thread must not wait on App's locks: a
     // stop that drops the session joins that thread.
@@ -604,7 +594,7 @@ fn start_held(app: &AppHandle, camera: String) -> Result<(), Msg> {
         drop(priority);
         std::thread::spawn(move || handle.state::<App>().reconcile());
     });
-    let session = Session::start(files, state_dir, camera.clone(), target(send_port.unwrap_or(port)), tuning, centre, ended, log);
+    let session = Session::start(files, state_dir, camera.clone(), target(send_port.unwrap_or(port)), tuning, kept, ended, log);
     *state.webcam.lock() = Some(Running { session, camera, started: Instant::now(), send_port });
     Ok(())
 }

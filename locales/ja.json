@@ -1015,6 +1015,7 @@
   "webcam.fov.help": "カメラの仕様にある対角視野角です。間違っていると、体を傾けたときに視点が動きすぎたり、動き足りなかったりします。",
   "webcam.fov.label": "視野角",
   "webcam.fov.listed": "{product}の仕様値は{fov}°です。",
+  "webcam.fov.measured": "HeadStartが映像から測定した値は約{fov}°です。",
   "webcam.list_failed": "カメラの一覧を取得できませんでした。",
   "webcam.listing": "カメラを検索中",
   "webcam.look_again": "再検索",

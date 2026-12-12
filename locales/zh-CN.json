@@ -1015,6 +1015,7 @@
   "webcam.fov.help": "摄像头的对角线视野，可在产品规格里查到。如果不对，探身时视角会移动过多或过少。",
   "webcam.fov.label": "视野（FOV）",
   "webcam.fov.listed": "{product} 的标称值是 {fov}°。",
+  "webcam.fov.measured": "HeadStart 根据画面测得约 {fov}°。",
   "webcam.list_failed": "无法列出摄像头。",
   "webcam.listing": "正在查找摄像头",
   "webcam.look_again": "重新查找",

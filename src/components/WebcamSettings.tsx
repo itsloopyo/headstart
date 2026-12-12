@@ -56,6 +56,7 @@ export const WebcamSettings = memo(function WebcamSettings({
       return ipc.webcamState();
     });
   const set = webcam.settings.set;
+  const measured = !set.fov_deg && !!session?.running && session.fov_measured;
 
   return (
     <Card icon={<WebcamIcon className="h-4 w-4" aria-hidden />} title={t("webcam.settings.title")}>
@@ -66,7 +67,8 @@ export const WebcamSettings = memo(function WebcamSettings({
           <p className="text-xs text-muted">{t("webcam.settings.steady", { headlock: webcam.settings.headlock_label })}</p>
         )}
         <Fov
-          value={webcam.settings.fov_deg}
+          value={measured ? Math.round(session.fov_deg) : webcam.settings.fov_deg}
+          measured={measured}
           listed={webcam.settings.fov_listed}
           onSet={(value) => tuneLive({ key: "webcam_fov", value })}
           onReset={set.fov_deg ? () => reset({ key: "webcam_fov" }) : undefined}
@@ -217,16 +219,23 @@ function Share({
 
 function Fov({
   value,
+  measured,
   listed,
   onSet,
   onReset,
 }: {
   value: number;
+  measured: boolean;
   listed: WebcamView["settings"]["fov_listed"];
   onSet: (v: number) => unknown;
   onReset?: () => void;
 }) {
   const help = t("webcam.fov.help");
+  const from = listed
+    ? t("webcam.fov.listed", { product: listed.product, fov: listed.fov_deg })
+    : measured
+      ? t("webcam.fov.measured", { fov: value })
+      : null;
   return (
     <LabelledSlider
       setting="fov"
@@ -235,7 +244,7 @@ function Fov({
       step={1}
       value={value}
       text={(v) => `${num(v, Number.isInteger(v) ? 0 : 1)}°`}
-      help={listed ? t("text.sentences", { first: help, second: t("webcam.fov.listed", { product: listed.product, fov: listed.fov_deg }) }) : help}
+      help={from ? t("text.sentences", { first: help, second: from }) : help}
       onSet={onSet}
       onReset={onReset}
     />

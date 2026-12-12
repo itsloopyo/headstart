@@ -24,7 +24,7 @@ use headshot::smoothing::{Engine, EXTERNAL_TRACKER_KNOB};
 use headshot::tracker::DEFAULT_FOV_DEG;
 use headstart_core::freelook::Tuning;
 use headstart_core::opentrack::DEFAULT_PORT;
-use headstart_webcam::listed_fov::listed_fov;
+use headshot::camera_fov::listed_fov;
 use headstart_webcam::session::MoveFilter;
 use serde::{Deserialize, Serialize};
 

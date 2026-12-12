@@ -1015,6 +1015,7 @@
   "webcam.fov.help": "카메라 사양에 나온 대각선 시야각입니다. 값이 틀리면 몸을 기울일 때 시점이 너무 많이 또는 너무 적게 움직입니다.",
   "webcam.fov.label": "시야각",
   "webcam.fov.listed": "{product}의 사양상 시야각은 {fov}°입니다.",
+  "webcam.fov.measured": "HeadStart가 영상에서 측정한 값은 약 {fov}°입니다.",
   "webcam.list_failed": "카메라 목록을 가져오지 못했습니다.",
   "webcam.listing": "카메라 찾는 중",
   "webcam.look_again": "다시 찾기",

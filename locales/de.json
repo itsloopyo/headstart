@@ -1044,6 +1044,7 @@
   "webcam.fov.help": "Das diagonale Sichtfeld deiner Kamera laut Datenblatt. Stimmt es nicht, bewegt sich die Sicht beim Lehnen zu stark oder zu wenig.",
   "webcam.fov.label": "Sichtfeld",
   "webcam.fov.listed": "Für {product} sind {fov}° angegeben.",
+  "webcam.fov.measured": "HeadStart hat aus dem Kamerabild etwa {fov}° gemessen.",
   "webcam.list_failed": "HeadStart konnte die Kameras nicht auflisten.",
   "webcam.listing": "Kameras werden gesucht",
   "webcam.look_again": "Erneut suchen",

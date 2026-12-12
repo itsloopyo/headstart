@@ -11,7 +11,8 @@ in a game you play through the Output port. On a Linux Wayland desktop, HeadStar
 key while an X or XWayland window is in front.
 
 You can pick the camera, its field of view and how much smoothing you want. HeadStart remembers all
-three.
+three. Until you set a field of view, HeadStart uses the one the camera's maker lists, if it knows the
+camera, or works one out from the picture a few seconds after the webcam starts.
 
 ### Auto webcam
 
@@ -41,7 +42,7 @@ it.
 If your camera looks down at you, turning your head also looks like a tilt. HeadStart measures the
 camera's angle when the webcam starts and corrects for it. The measured angle is in the webcam
 settings, where you can also turn off **Level by camera tilt** (`camera_tilt` under `[webcam]` in
-`settings.toml`).
+`settings.toml`). With it off, the field of view isn't worked out from the picture either.
 
 It takes one reading a second until it has three. Until then, or if the measuring fails, your centre
 is used as it is. A failure is written to `webcam.log`.

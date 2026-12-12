@@ -6,13 +6,15 @@
 use std::collections::BTreeMap;
 
 use headshot::smoothing::{Engine, DEFAULT_KNOB};
-use headshot::tracker::DEFAULT_FOV_DEG;
 use headstart_core::freelook::Tuning;
 use headstart_core::opentrack::DEFAULT_PORT;
 use serde::Deserialize;
 
 use super::checked::{Amount, CountsPerDegree, Fov, Port};
 use super::{File, MouseLookTable, TrackerTable, WebcamSmoothing, WebcamTable, VERSION};
+
+/// The field of view that file was written with by default.
+const OLD_DEFAULT_FOV_DEG: f64 = 56.0;
 
 /// settings.json as an earlier Headstart wrote it: every value, defaults included.
 #[derive(Debug, Deserialize)]
@@ -40,7 +42,7 @@ impl Default for Legacy {
 
 impl Default for LegacyWebcam {
     fn default() -> Self {
-        LegacyWebcam { camera: None, fov_deg: DEFAULT_FOV_DEG, smoothing: DEFAULT_KNOB, engine: Engine::default() }
+        LegacyWebcam { camera: None, fov_deg: OLD_DEFAULT_FOV_DEG, smoothing: DEFAULT_KNOB, engine: Engine::default() }
     }
 }
 
@@ -64,7 +66,7 @@ pub(super) fn carry_over(text: &str) -> Result<File, String> {
     };
     file.webcam = Some(WebcamTable {
         camera: w.camera.clone(),
-        fov_deg: if w.fov_deg != DEFAULT_FOV_DEG { Some(Fov::new(w.fov_deg)?) } else { None },
+        fov_deg: if w.fov_deg != OLD_DEFAULT_FOV_DEG { Some(Fov::new(w.fov_deg)?) } else { None },
         smoothing: Some(smoothing),
         ask_camera: None,
         auto_start: None,

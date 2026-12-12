@@ -1044,6 +1044,7 @@
   "webcam.fov.help": "Your camera's diagonal field of view, from its specs. If it's wrong, leaning moves the view too much or too little.",
   "webcam.fov.label": "Field of view",
   "webcam.fov.listed": "The {product} is listed at {fov}°.",
+  "webcam.fov.measured": "HeadStart measured about {fov}° from the picture.",
   "webcam.list_failed": "HeadStart could not list the cameras.",
   "webcam.listing": "Looking for cameras",
   "webcam.look_again": "Look again",

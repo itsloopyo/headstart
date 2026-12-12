@@ -62,6 +62,8 @@ describe("sessionLabel", () => {
     last_recenter: null,
     recenter_missed: null,
     no_picture_s: null,
+    fov_deg: 72,
+    fov_measured: false,
     camera_tilt: null,
     error: null,
     ...s,

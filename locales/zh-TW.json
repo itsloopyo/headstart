@@ -1015,6 +1015,7 @@
   "webcam.fov.help": "鏡頭的對角線視野，請看產品規格。設錯的話，傾身時視角會移動太多或太少。",
   "webcam.fov.label": "視野 (FOV)",
   "webcam.fov.listed": "{product} 的標示規格是 {fov}°。",
+  "webcam.fov.measured": "HeadStart 依畫面測得約 {fov}°。",
   "webcam.list_failed": "HeadStart 無法列出鏡頭。",
   "webcam.listing": "正在尋找鏡頭",
   "webcam.look_again": "重新尋找",

@@ -12,7 +12,6 @@ pub mod camera;
 pub mod camera;
 pub mod exposure;
 pub mod focus;
-pub mod listed_fov;
 pub mod live;
 pub mod log;
 pub mod priority;

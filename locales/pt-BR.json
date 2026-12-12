@@ -1044,6 +1044,7 @@
   "webcam.fov.help": "O campo de visão diagonal da sua câmera, que está nas especificações dela. Se estiver errado, a visão se move demais ou de menos quando você se inclina.",
   "webcam.fov.label": "Campo de visão",
   "webcam.fov.listed": "Nas especificações de {product}: {fov}°.",
+  "webcam.fov.measured": "O HeadStart mediu cerca de {fov}° pela imagem.",
   "webcam.list_failed": "O HeadStart não conseguiu listar as câmeras.",
   "webcam.listing": "Procurando câmeras",
   "webcam.look_again": "Procurar de novo",

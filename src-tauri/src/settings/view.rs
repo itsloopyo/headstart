@@ -5,7 +5,7 @@
 
 use headshot::smoothing::Engine;
 use headstart_core::freelook::Tuning;
-use headstart_webcam::listed_fov::ListedFov;
+use headshot::camera_fov::ListedFov;
 use headstart_webcam::session::MoveFilter;
 use serde::Serialize;
 
@@ -78,7 +78,7 @@ pub struct TrackerSmoothingSet {
 pub struct WebcamValues {
     pub camera: Option<String>,
     /// The field of view the player set, or else the camera's listed one, or else headshot's
-    /// default.
+    /// default. A running session may have measured another (its `fov_deg`).
     pub fov_deg: f64,
     /// The camera's listed field of view, if it is one Headstart knows.
     pub fov_listed: Option<ListedFov>,

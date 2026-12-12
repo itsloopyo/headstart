@@ -1073,6 +1073,7 @@
   "webcam.fov.help": "Diagonální zorné pole tvojí kamery, najdeš ho v jejích parametrech. Když nesedí, vyklánění hýbe pohledem moc nebo málo.",
   "webcam.fov.label": "Zorné pole (FOV)",
   "webcam.fov.listed": "U kamery {product} se uvádí {fov}°.",
+  "webcam.fov.measured": "HeadStart z obrazu změřil asi {fov}°.",
   "webcam.list_failed": "HeadStartu se nepodařilo zjistit kamery.",
   "webcam.listing": "Hledání kamer",
   "webcam.look_again": "Hledat znovu",

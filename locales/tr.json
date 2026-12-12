@@ -1044,6 +1044,7 @@
   "webcam.fov.help": "Kameranın teknik özelliklerinde yazan çapraz görüş alanı. Yanlışsa eğilmek görüşü fazla ya da az kaydırır.",
   "webcam.fov.label": "Görüş alanı",
   "webcam.fov.listed": "{product} için listede yazan değer {fov}°.",
+  "webcam.fov.measured": "HeadStart görüntüden yaklaşık {fov}° ölçtü.",
   "webcam.list_failed": "HeadStart kameraları listeleyemedi.",
   "webcam.listing": "Kameralar aranıyor",
   "webcam.look_again": "Yeniden ara",

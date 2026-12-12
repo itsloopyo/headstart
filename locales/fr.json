@@ -1044,6 +1044,7 @@
   "webcam.fov.help": "Le champ de vision diagonal de votre caméra, d'après sa fiche technique. S'il est faux, la vue se déplace trop ou pas assez quand vous vous penchez.",
   "webcam.fov.label": "Champ de vision",
   "webcam.fov.listed": "{product} : {fov}° annoncés.",
+  "webcam.fov.measured": "HeadStart a mesuré environ {fov}° d'après l'image.",
   "webcam.list_failed": "HeadStart n'a pas pu lister les caméras.",
   "webcam.listing": "Recherche de caméras",
   "webcam.look_again": "Chercher à nouveau",

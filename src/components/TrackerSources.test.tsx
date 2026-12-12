@@ -311,6 +311,16 @@ describe("the Tracker page", () => {
     expect(container.textContent).not.toContain("is listed at");
   });
 
+  it("shows the field of view a running session measured, until the player sets one", async () => {
+    const session = { running: true, fov_deg: 81.4, fov_measured: true, share: "off" } as unknown as WebcamView["session"];
+    await show(tracker(0), { ...idle, session } as WebcamView);
+    expect(container.textContent).toContain("HeadStart measured about 81° from the picture.");
+    const own = { ...idle.settings, fov_deg: 60, set: { ...idle.settings.set, fov_deg: true } };
+    await show(tracker(0), { ...idle, settings: own, session } as WebcamView);
+    expect(container.textContent).toContain("60°");
+    expect(container.textContent).not.toContain("measured about");
+  });
+
   it("says what Auto webcam did with the webcam, or why it stopped", async () => {
     await show(tracker(0), { ...idle, auto: "The webcam stopped: another tracker was sending to HeadStart" });
     expect(container.textContent).toContain("The webcam stopped: another tracker was sending to HeadStart");

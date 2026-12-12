@@ -1015,6 +1015,7 @@
   "webcam.fov.help": "FOV แนวทแยงของกล้อง ดูได้จากสเปกกล้อง ถ้าค่าผิด การโยกตัวจะขยับมุมมองมากไปหรือน้อยไป",
   "webcam.fov.label": "FOV",
   "webcam.fov.listed": "สเปกของ {product} ระบุไว้ที่ {fov}°",
+  "webcam.fov.measured": "HeadStart วัดจากภาพได้ประมาณ {fov}°",
   "webcam.list_failed": "HeadStart ดึงรายชื่อกล้องไม่สำเร็จ",
   "webcam.listing": "กำลังหากล้อง",
   "webcam.look_again": "ค้นหาอีกครั้ง",

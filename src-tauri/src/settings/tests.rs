@@ -696,6 +696,9 @@ fn an_earlier_settings_json_carries_over_its_choices_once_and_stays() {
     assert_eq!(std::fs::read_to_string(&legacy).unwrap(), OWNER_JSON);
     let text = written(&store);
     assert!(!text.contains("port") && !text.contains("auto_mode") && !text.contains("mouse_look"), "{text}");
+    // (The field of view that file had by default was never a choice.)
+    std::fs::write(&legacy, OWNER_JSON.replace("57.0", "56.0")).unwrap();
+    assert!(!Store::load_carrying(path_in(&temp_dir()), &legacy).unwrap().view().webcam.set.fov_deg);
     std::fs::write(&legacy, r#"{"tracker_port": 5000}"#).unwrap();
     let again = Store::load_carrying(path_in(&dir), &legacy).unwrap();
     assert_eq!(again.file().tracker_port(), DEFAULT_PORT);

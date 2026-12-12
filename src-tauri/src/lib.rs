@@ -77,7 +77,7 @@ struct App {
     /// The built-in webcam tracker's session, running or stopped with its reason.
     webcam: Mutex<Option<webcam::Running>>,
     /// The webcam's centre, kept for the next session on the same camera.
-    webcam_centre: Mutex<Option<webcam::Kept>>,
+    webcam_kept: Mutex<Option<webcam::Kept>>,
     /// Auto webcam's part in the webcam.
     webcam_auto: Mutex<webcam::Auto>,
     /// Games Play started without their anti-cheat launcher, by process id. The child's
@@ -126,7 +126,7 @@ impl App {
             auto_ignored: Mutex::new(BTreeMap::new()),
             mouse_look: Mutex::new(None),
             webcam: Mutex::new(None),
-            webcam_centre: Mutex::new(None),
+            webcam_kept: Mutex::new(None),
             webcam_auto: Mutex::new(webcam::Auto::default()),
             launched: Mutex::new(BTreeMap::new()),
             window_focused: AtomicBool::new(false),

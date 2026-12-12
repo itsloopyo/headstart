@@ -18,6 +18,7 @@ use headstart_camera::tap::Tap;
 use serde::{Deserialize, Serialize};
 
 use headshot::calibration::{Calibration, Centre, Tick};
+use headshot::camera_fov::{fov_from_measured, listed_fov, DEFAULT_FOV_DEG};
 use headshot::camera_tilt::CameraTilt;
 use headshot::headlock::Signals;
 use headshot::output::{Smoothing, WEBCAM_SMOOTHING};
@@ -70,8 +71,9 @@ impl MoveFilter {
 /// The settings that can change while a session runs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tuning {
-    /// The camera's diagonal field of view, degrees.
-    pub fov_deg: f64,
+    /// The camera's diagonal field of view the player set, degrees; None finds it: the one its
+    /// maker lists, or else the one measured with its tilt.
+    pub fov_deg: Option<f64>,
     /// Smoothing, 0 lightest to 1 heaviest.
     pub knob: f64,
     /// The filter that smooths the pose; off, the sender gets it as tracked.
@@ -134,6 +136,10 @@ pub struct SessionState {
     pub recenter_missed: Option<u64>,
     /// Seconds since the camera last sent a picture (or opened), once that passes two.
     pub no_picture_s: Option<f64>,
+    /// The camera's diagonal field of view the poses are read at, degrees.
+    pub fov_deg: f64,
+    /// `fov_deg` was measured from the camera's picture.
+    pub fov_measured: bool,
     /// The camera's tilt, with [`Tuning::camera_tilt`].
     pub camera_tilt: Option<TiltState>,
     /// The camera other apps can pick, with [`Tuning::share`]. The app says it in the player's
@@ -192,7 +198,7 @@ impl From<crate::camera::Error> for Failure {
 pub enum TiltState {
     Measuring,
     /// The centre is levelled by it. Degrees; pitch is positive for a camera looking up, and
-    /// the field of view is the diagonal's, reported but not used.
+    /// the field of view is the diagonal's, as measured.
     Measured { roll_deg: f64, pitch_deg: f64, fov_deg: f64 },
     /// Tracking goes on with the centre not levelled.
     Failed { reason: String },
@@ -220,13 +226,47 @@ struct Shared {
     press: Option<i64>,
     /// Sharing that failed is to be tried again.
     share_again: bool,
+    /// At `state.fov_deg`.
     centre: Option<Centre>,
-    /// The field of view `centre` was taken at, which scales its position.
-    centre_fov_deg: f64,
+    fov: CameraFov,
+}
+
+/// What a session hands the next one on its camera.
+#[derive(Debug, Clone, Default)]
+pub struct Kept {
+    /// The centre in use and the field of view it is on.
+    centre: Option<(Centre, f64)>,
+    measured_fov_deg: Option<f64>,
+}
+
+/// What is known of the camera's field of view, beside what the player set.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CameraFov {
+    listed: Option<f64>,
+    measured: Option<f64>,
+}
+
+impl CameraFov {
+    fn at(&self, tuning: &Tuning) -> f64 {
+        tuning.fov_deg.or(self.listed).or(self.measured).unwrap_or(DEFAULT_FOV_DEG)
+    }
+
+    fn is_measured(&self, tuning: &Tuning) -> bool {
+        tuning.fov_deg.or(self.listed).is_none() && self.measured.is_some()
+    }
 }
 
 impl Shared {
-    fn new(tuning: Tuning, centre: Option<Centre>) -> Shared {
+    /// On a camera whose maker lists `listed`, degrees, with what an earlier session on it kept. A
+    /// centre of another field of view is moved to this session's, unless the player set it.
+    fn new(tuning: Tuning, listed: Option<f64>, kept: Kept) -> Shared {
+        let fov = CameraFov { listed, measured: kept.measured_fov_deg };
+        let fov_deg = fov.at(&tuning);
+        let centre = match kept.centre {
+            Some((centre, at)) if at == fov_deg => Some(centre),
+            Some((centre, at)) if tuning.fov_deg.is_none() => Some(centre.at_fov(at, fov_deg)),
+            _ => None,
+        };
         Shared {
             state: SessionState {
                 running: true,
@@ -240,6 +280,8 @@ impl Shared {
                 last_recenter: None,
                 recenter_missed: None,
                 no_picture_s: None,
+                fov_deg,
+                fov_measured: fov.is_measured(&tuning),
                 camera_tilt: None,
                 share: share::State::Off,
                 error: None,
@@ -250,14 +292,20 @@ impl Shared {
             press: None,
             share_again: false,
             centre,
-            centre_fov_deg: tuning.fov_deg,
+            fov,
         }
     }
 
-    /// A new field of view scales the position, so the centre taken at the old one goes.
-    fn drop_centre(&mut self) {
-        self.centre = None;
-        self.state.centred = false;
+    fn kept(&self) -> Kept {
+        Kept { centre: self.centre.clone().map(|c| (c, self.state.fov_deg)), measured_fov_deg: self.fov.measured }
+    }
+
+    /// The poses are read at `fov_deg` from now on, with the centre now `centre`, under `tuning`.
+    fn at_fov(&mut self, fov_deg: f64, centre: Option<Centre>, tuning: &Tuning) {
+        self.state.fov_deg = fov_deg;
+        self.state.fov_measured = self.fov.is_measured(tuning);
+        self.state.centred = centre.is_some();
+        self.centre = centre;
     }
 
     /// The centre `calibration` holds now that the camera's up changed under it, at the same
@@ -267,8 +315,8 @@ impl Shared {
     }
 
     /// Puts what a pass of the loop did to the centre into the state, with `pressed_ns` the
-    /// latest press handed to `calibration` and `fov_deg` the field of view the loop runs at.
-    fn note(&mut self, tick: Tick, calibration: &Calibration, pressed_ns: i64, now_ns: i64, fov_deg: f64) {
+    /// latest press handed to `calibration`.
+    fn note(&mut self, tick: Tick, calibration: &Calibration, pressed_ns: i64, now_ns: i64) {
         let ms = |ns: i64| ((ns - self.started_ns) / 1_000_000) as u64;
         match tick {
             Tick::Nothing => {
@@ -281,7 +329,6 @@ impl Shared {
                 self.state.recenter_missed = None;
                 self.state.centred = true;
                 self.centre = calibration.centre().cloned();
-                self.centre_fov_deg = fov_deg;
             }
             Tick::Missed => self.state.recenter_missed = Some(ms(pressed_ns)),
         }
@@ -296,7 +343,7 @@ pub struct Session {
 
 impl Session {
     /// `state_dir` holds the camera's own settings while the session has changed them.
-    /// `centre` is a centre an earlier session took on the same camera, if any. `ended` runs
+    /// `kept` is what an earlier session on the same camera kept, if any. `ended` runs
     /// on the session's thread when the session ends without being dropped, as when its
     /// camera fails, after `state` reports it stopped. `log` gets what the camera reports
     /// besides pictures and how the session went.
@@ -307,11 +354,11 @@ impl Session {
         camera_id: String,
         target: SocketAddr,
         tuning: Tuning,
-        centre: Option<Centre>,
+        kept: Kept,
         ended: Box<dyn FnOnce() + Send>,
         log: Log,
     ) -> Session {
-        let shared = Arc::new(Mutex::new(Shared::new(tuning, centre)));
+        let shared = Arc::new(Mutex::new(Shared::new(tuning, listed_fov(&camera_id).map(|l| l.fov_deg), kept)));
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
             let (shared, stop) = (shared.clone(), stop.clone());
@@ -381,11 +428,10 @@ impl Session {
         self.shared.lock().unwrap().share_again = true;
     }
 
-    /// The centre in use and the field of view it was taken at, which stay readable after the
-    /// session has stopped.
-    pub fn centre(&self) -> Option<(Centre, f64)> {
-        let s = self.shared.lock().unwrap();
-        s.centre.clone().map(|c| (c, s.centre_fov_deg))
+    /// What the next session on this camera starts from, which stays readable after the session
+    /// has stopped.
+    pub fn kept(&self) -> Kept {
+        self.shared.lock().unwrap().kept()
     }
 }
 
@@ -601,11 +647,12 @@ impl Sharing {
 /// The session's loop over the `w` x `h` frames `source` hands it.
 #[allow(clippy::too_many_arguments)]
 fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<Shared>, stop: &AtomicBool, source: &mut impl Source, sharing: &mut Sharing, log: &Log) -> Result<(), Failure> {
-    let (mut tuning, centre) = {
+    // The field of view `centre` is on, and not the tuning's, which may have changed since the start.
+    let (mut tuning, centre, mut fov, fov_deg) = {
         let s = shared.lock().unwrap();
-        (s.tuning, s.centre.clone())
+        (s.tuning, s.centre.clone(), s.fov, s.state.fov_deg)
     };
-    let mut live = LiveTracker::new(files, tuning.fov_deg).map_err(|e| e.to_string())?;
+    let mut live = LiveTracker::new(files, fov_deg).map_err(|e| e.to_string())?;
     let sender = Sender::start(target).map_err(|e| format!("opening the UDP sender to {target}: {e}"))?;
     // Published before the first pose goes out, so a reader can always tell this session's
     // poses from another tracker's.
@@ -624,10 +671,6 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
         let new_tuning = shared.lock().unwrap().tuning;
         if new_tuning != tuning {
             output.retune(&new_tuning);
-            if new_tuning.fov_deg != tuning.fov_deg {
-                output.pose.restart();
-                shared.lock().unwrap().drop_centre();
-            }
             if new_tuning.camera_tilt != tuning.camera_tilt {
                 if new_tuning.camera_tilt {
                     tilt = watch_tilt(files, shared, log);
@@ -637,8 +680,14 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
                     shared.lock().unwrap().state.camera_tilt = None;
                 }
             }
-            live.tracker.set_fov(new_tuning.fov_deg);
             tuning = new_tuning;
+            let mut s = shared.lock().unwrap();
+            s.state.fov_measured = fov.is_measured(&tuning);
+        }
+        if fov.at(&tuning) != live.tracker.fov_deg() {
+            live.tracker.set_fov(fov.at(&tuning));
+            output.pose.restart();
+            shared.lock().unwrap().at_fov(fov.at(&tuning), None, &tuning);
         }
 
         sharing.step(tuning.share, w, h, shared);
@@ -650,12 +699,16 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
         let mut preview = None;
         let mut tracked = None;
         if let Some(capture_ns) = picture {
-            let frame = Frame { luma: &luma, width: w, height: h, capture_ns };
-            tracked = live.process(&frame).map_err(|e| e.to_string())?;
+            // Before the frame is read, so its pose is at the field of view found, as the centre is.
             if let Some(result) = tilt.as_mut().and_then(|t| t.frame(&luma, w, h, now_ns())) {
                 tilt = None;
+                fov.measured = result.as_ref().ok().map(fov_from_measured).or(fov.measured);
                 output.tilt_measured(result, shared, log);
+                output.fov_found(live.tracker.fov_deg(), fov, &tuning, shared, log);
+                live.tracker.set_fov(fov.at(&tuning));
             }
+            let frame = Frame { luma: &luma, width: w, height: h, capture_ns };
+            tracked = live.process(&frame).map_err(|e| e.to_string())?;
             let now = Instant::now();
             if last_preview.is_none_or(|t| now - t >= PREVIEW_INTERVAL) {
                 last_preview = Some(now);
@@ -685,7 +738,7 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
             s.state.tracker = Some(live.tracker.status());
             output.sender.refresh(s.state.sender.as_mut().expect("the sender's state is published before the loop"));
         }
-        s.note(tick, &output.pose.calibration, pressed_ns, now, tuning.fov_deg);
+        s.note(tick, &output.pose.calibration, pressed_ns, now);
         if preview.is_some() {
             s.preview = preview;
         }
@@ -736,6 +789,20 @@ impl Output {
             self.pose.restart_filters();
             shared.lock().unwrap().relevelled(&self.pose.calibration);
         }
+    }
+
+    /// What is known of the camera's field of view is now `fov`: the centre is moved to it, and the
+    /// filters start again, where it is another than the poses are read at.
+    fn fov_found(&mut self, from_deg: f64, fov: CameraFov, tuning: &Tuning, shared: &Mutex<Shared>, log: &Log) {
+        let to_deg = fov.at(tuning);
+        if to_deg != from_deg {
+            self.pose.calibration.move_to_fov(from_deg, to_deg);
+            self.pose.restart_filters();
+            log.line(format_args!("the camera's diagonal field of view is taken as {to_deg:.0} degrees, from its picture"));
+        }
+        let mut s = shared.lock().unwrap();
+        s.fov = fov;
+        s.at_fov(to_deg, self.pose.calibration.centre().cloned(), tuning);
     }
 
     /// What came of measuring the camera's tilt: the centre levelled by it, or why not.
@@ -806,7 +873,7 @@ mod tests {
             failed.fetch_add(1, Ordering::Relaxed);
         }));
         let mut sharing = Sharing { share, fps: 30.0, asked: false };
-        let shared = Mutex::new(Shared::new(tuning(), None));
+        let shared = Mutex::new(Shared::new(tuning(), None, Kept::default()));
         // No camera has pictures of an odd size, so each try fails at once.
         let mut steps = |on: bool| (0..5).for_each(|_| sharing.step(on, 3, 3, &shared));
         steps(true);
@@ -999,7 +1066,7 @@ mod tests {
 
     fn tuning() -> Tuning {
         Tuning {
-            fov_deg: headshot::tracker::DEFAULT_FOV_DEG,
+            fov_deg: None,
             knob: headshot::smoothing::DEFAULT_KNOB,
             engine: Engine::default(),
             moves: 0.0,
@@ -1008,6 +1075,10 @@ mod tests {
             camera_tilt: false,
             share: false,
         }
+    }
+
+    fn kept_at(centre: Option<Centre>, fov_deg: f64) -> Kept {
+        Kept { centre: centre.map(|c| (c, fov_deg)), measured_fov_deg: None }
     }
 
     /// A head seen by a camera turned 40 degrees and pitched 30, captured at `capture_ns`.
@@ -1171,7 +1242,7 @@ mod tests {
 
     #[test]
     fn the_state_shows_the_centre_a_missed_press_and_the_last_recenter() {
-        let mut s = Shared::new(tuning(), None);
+        let mut s = Shared::new(tuning(), None, Kept::default());
         assert!(!s.state.centred);
         let t0 = s.started_ns;
         let mut c = Calibration::new(None);
@@ -1181,7 +1252,7 @@ mod tests {
         c.press(t0 + 1000 * MS);
         let tick = c.tick(None, missed_at);
         assert_eq!(tick, Tick::Missed);
-        s.note(tick, &c, t0 + 1000 * MS, missed_at, 56.0);
+        s.note(tick, &c, t0 + 1000 * MS, missed_at);
         assert_eq!(s.state.recenter_missed, Some(1000));
         assert!(s.state.last_recenter.is_none());
         assert!(!s.state.centred);
@@ -1190,7 +1261,7 @@ mod tests {
         c.press(t0 + 4000 * MS);
         let tick = c.tick(Some(&seen(t0 + 4010 * MS)), t0 + 4020 * MS);
         assert_eq!(tick, Tick::Recentered);
-        s.note(tick, &c, t0 + 4000 * MS, t0 + 4020 * MS, 70.0);
+        s.note(tick, &c, t0 + 4000 * MS, t0 + 4020 * MS);
         assert_eq!(s.state.recenter_missed, None, "a recenter clears the missed press");
         assert_eq!(s.state.last_recenter.as_ref().map(|r| r.at_ms), Some(4020));
         assert!(s.state.centred);
@@ -1200,23 +1271,22 @@ mod tests {
         let missed_at = t0 + 5000 * MS + PRESS_GIVE_UP_NS + MS;
         c.press(t0 + 5000 * MS);
         let tick = c.tick(None, missed_at);
-        s.note(tick, &c, t0 + 5000 * MS, missed_at, 70.0);
+        s.note(tick, &c, t0 + 5000 * MS, missed_at);
         assert_eq!(s.state.recenter_missed, Some(5000));
         assert_eq!(s.state.last_recenter.as_ref().map(|r| r.at_ms), Some(4020), "a miss leaves the last recenter");
         assert!(s.state.centred, "a miss keeps the centre");
-        assert_eq!(s.centre_fov_deg, 70.0, "the centre keeps the field of view it was taken at");
-        s.note(Tick::Nothing, &c, t0 + 5000 * MS, t0 + 9900 * MS, 70.0);
+        s.note(Tick::Nothing, &c, t0 + 5000 * MS, t0 + 9900 * MS);
         assert_eq!(s.state.recenter_missed, Some(5000));
-        s.note(Tick::Nothing, &c, t0 + 5000 * MS, t0 + 10000 * MS, 70.0);
+        s.note(Tick::Nothing, &c, t0 + 5000 * MS, t0 + 10000 * MS);
         assert_eq!(s.state.recenter_missed, None, "a missed press shows for five seconds");
 
-        let next = Shared::new(tuning(), s.centre.clone());
+        let next = Shared::new(tuning(), None, s.kept());
         assert!(next.state.centred, "a session started from a kept centre has one");
         assert_eq!(next.centre, s.centre);
-        assert!(!Shared::new(tuning(), None).state.centred);
+        assert!(!Shared::new(tuning(), None, Kept::default()).state.centred);
 
-        let mut changed = Shared::new(tuning(), s.centre.clone());
-        changed.drop_centre();
+        let mut changed = Shared::new(tuning(), None, s.kept());
+        changed.at_fov(60.0, None, &tuning());
         assert!(!changed.state.centred);
         assert_eq!(changed.centre, None);
     }
@@ -1234,7 +1304,7 @@ mod tests {
         assert_eq!(c.tick(Some(&seen(1000 * MS)), 1010 * MS), Tick::Recentered);
         let centre = c.centre().cloned();
         let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
-        (Output::new(centre.clone(), &tuning(), sender), Mutex::new(Shared::new(tuning(), centre)))
+        (Output::new(centre.clone(), &tuning(), sender), Mutex::new(Shared::new(tuning(), None, kept_at(centre, DEFAULT_FOV_DEG))))
     }
 
     #[test]
@@ -1257,6 +1327,52 @@ mod tests {
     }
 
     #[test]
+    fn a_field_of_view_found_moves_the_centre_and_one_the_player_set_stands() {
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (mut output, shared) = centred(&receiver);
+        let (_dir, path, log) = temp_log();
+        let before = shared.lock().unwrap().centre.clone().unwrap();
+        let found = CameraFov { listed: None, measured: Some(85.0) };
+        output.fov_found(DEFAULT_FOV_DEG, found, &tuning(), &shared, &log);
+        let at_85 = before.at_fov(DEFAULT_FOV_DEG, 85.0);
+        {
+            let s = shared.lock().unwrap();
+            assert_eq!(s.centre, Some(at_85.clone()));
+            assert_eq!((s.state.fov_deg, s.state.fov_measured, s.state.centred), (85.0, true, true));
+            let next = Shared::new(tuning(), None, s.kept());
+            assert_eq!((next.centre, next.state.fov_deg), (Some(at_85.clone()), 85.0), "the next session starts from what this one measured");
+        }
+        assert_eq!(logged(&path), ["the camera's diagonal field of view is taken as 85 degrees, from its picture"]);
+        // Measured the same again, nothing moves.
+        output.fov_found(85.0, found, &tuning(), &shared, &log);
+        assert_eq!((shared.lock().unwrap().centre.clone(), logged(&path).len()), (Some(at_85), 1));
+
+        let asked = Tuning { fov_deg: Some(60.0), ..tuning() };
+        for (tuning, listed, measured, at, shown_measured) in [
+            (tuning(), None, None, DEFAULT_FOV_DEG, false),
+            (tuning(), None, Some(85.0), 85.0, true),
+            (tuning(), Some(75.0), Some(85.0), 75.0, false),
+            (asked, Some(75.0), Some(85.0), 60.0, false),
+        ] {
+            let fov = CameraFov { listed, measured };
+            assert_eq!((fov.at(&tuning), fov.is_measured(&tuning)), (at, shown_measured));
+        }
+    }
+
+    #[test]
+    fn a_kept_centre_is_moved_to_the_sessions_field_of_view_and_dropped_for_one_the_player_set() {
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (_, shared) = centred(&receiver);
+        let centre = shared.lock().unwrap().centre.clone().unwrap();
+        let kept = || kept_at(Some(centre.clone()), 85.0);
+        assert_eq!(Shared::new(tuning(), None, kept()).centre, Some(centre.at_fov(85.0, DEFAULT_FOV_DEG)));
+        assert_eq!(Shared::new(tuning(), Some(85.0), kept()).centre, Some(centre.clone()));
+        let asked = |fov_deg| Tuning { fov_deg: Some(fov_deg), ..tuning() };
+        assert_eq!(Shared::new(asked(85.0), None, kept()).centre, Some(centre.clone()));
+        assert!(!Shared::new(asked(60.0), None, kept()).state.centred);
+    }
+
+    #[test]
     fn a_kept_levelled_centre_reads_as_taken_until_this_session_measures_the_tilt() {
         let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
         let (mut output, shared) = centred(&receiver);
@@ -1268,7 +1384,7 @@ mod tests {
         // The next session on the camera starts from the kept, levelled centre.
         let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
         let mut next = Output::new(Some(levelled.clone()), &tuning(), sender);
-        let next_shared = Mutex::new(Shared::new(tuning(), Some(levelled)));
+        let next_shared = Mutex::new(Shared::new(tuning(), None, kept_at(Some(levelled), DEFAULT_FOV_DEG)));
         next.set_camera_up(None, &next_shared);
         assert_eq!(next_shared.lock().unwrap().centre.as_ref(), Some(&taken), "unlevelled, the centre is the one taken");
         assert_eq!(next.pose.calibration.centre(), Some(&taken));
@@ -1291,6 +1407,78 @@ mod tests {
         assert_eq!(logged(&path), ["the camera's tilt was not measured, so the centre is not levelled by it: the fit did not settle"]);
     }
 
+    fn runtime_files() -> Files {
+        let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        Files { onnxruntime: crate_dir.join("../../vendor/onnxruntime").join(if cfg!(windows) { "win32-x64/onnxruntime.dll" } else { "linux-x64/libonnxruntime.so" }), models: crate_dir.join("../../headshot-runtime/models") }
+    }
+
+    fn no_share() -> Sharing {
+        Sharing { share: Share::new(Arc::new(|_: &str| {})), fps: 30.0, asked: false }
+    }
+
+    #[test]
+    fn a_field_of_view_set_while_the_camera_opens_drops_a_centre_of_another() {
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (_, shared) = centred(&receiver);
+        let (_dir, _path, log) = temp_log();
+        shared.lock().unwrap().tuning.fov_deg = Some(60.0);
+        let stop = AtomicBool::new(false);
+        let mut source = Recording(|_: &mut Vec<u8>| {
+            stop.store(true, Ordering::Release);
+            Ok(None)
+        });
+        track(&runtime_files(), 64, 48, receiver.local_addr().unwrap(), &shared, &stop, &mut source, &mut no_share(), &log).unwrap();
+        let s = shared.lock().unwrap();
+        assert_eq!((s.centre.clone(), s.state.centred, s.state.fov_deg), (None, false, 60.0));
+    }
+
+    /// A recording played into the session with nothing set, centred on its first second, and its
+    /// camera's field of view measured meanwhile: the view stays where it is as that lands.
+    #[test]
+    #[ignore = "needs a recording of a head in view throughout: set HEADSTART_REPLAY_HCR, and build in release"]
+    fn the_view_stays_put_as_the_field_of_view_is_found() {
+        let clip = std::env::var("HEADSTART_REPLAY_HCR").expect("HEADSTART_REPLAY_HCR names a .hcr clip");
+        let mut input = BufReader::with_capacity(1 << 20, std::fs::File::open(&clip).unwrap());
+        let [_, count, w, h] = std::array::from_fn(|_| i32::from_be_bytes(read_be(&mut input)) as usize);
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        receiver.set_nonblocking(true).unwrap();
+        // (Far from any webcam's, so that finding the clip's moves the depth by tens of centimetres.)
+        let kept = Kept { centre: None, measured_fov_deg: Some(100.0) };
+        let shared = Mutex::new(Shared::new(Tuning { camera_tilt: true, engine: Engine::Off, ..tuning() }, None, kept));
+        let stop = AtomicBool::new(false);
+        let (_dir, path, log) = temp_log();
+        let started = Instant::now();
+        let (mut index, mut first_ts, mut depths) = (0, None, Vec::new());
+        let mut source = Recording(|luma: &mut Vec<u8>| {
+            let mut buf = [0u8; 256];
+            while receiver.recv(&mut buf).is_ok() {
+                depths.push((shared.lock().unwrap().state.fov_deg, f64::from_le_bytes(buf[16..24].try_into().unwrap())));
+            }
+            let ts = i64::from_be_bytes(read_be(&mut input));
+            let _focal: [u8; 8] = read_be(&mut input);
+            luma.resize(w * h, 0);
+            input.read_exact(luma).unwrap();
+            index += 1;
+            if index == 15 {
+                shared.lock().unwrap().press = Some(now_ns());
+            }
+            if index == count {
+                stop.store(true, Ordering::Release);
+            }
+            let since = Duration::from_nanos((ts - *first_ts.get_or_insert(ts)) as u64);
+            if let Some(wait) = since.checked_sub(started.elapsed()) {
+                std::thread::sleep(wait);
+            }
+            Ok(Some(now_ns()))
+        });
+        track(&runtime_files(), w, h, receiver.local_addr().unwrap(), &shared, &stop, &mut source, &mut no_share(), &log).unwrap();
+        println!("{:?}", logged(&path));
+        let lands = depths.windows(2).position(|d| d[0].0 != d[1].0).expect("poses came before the measurement and after");
+        let around = &depths[lands - 3..(lands + 6).min(depths.len())];
+        println!("depth sent as it landed, cm: {around:?}");
+        assert!(around.windows(2).all(|d| (d[0].1 - d[1].1).abs() < 3.0), "{around:?}");
+    }
+
     /// A headcam-android recording played into the session loop at the pace it was
     /// captured, as a camera would hand it frames, with the sender aimed at a socket here.
     /// Runs the first 20 seconds (or the whole clip if shorter), with a recenter press three
@@ -1299,8 +1487,7 @@ mod tests {
     #[ignore = "needs a recording: set HEADSTART_REPLAY_HCR"]
     fn a_recording_through_the_session_reaches_udp() {
         let clip = std::env::var("HEADSTART_REPLAY_HCR").expect("HEADSTART_REPLAY_HCR names a .hcr clip");
-        let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let files = Files { onnxruntime: crate_dir.join("../../vendor/onnxruntime").join(if cfg!(windows) { "win32-x64/onnxruntime.dll" } else { "linux-x64/libonnxruntime.so" }), models: crate_dir.join("../../headshot-runtime/models") };
+        let files = runtime_files();
 
         let mut input = BufReader::with_capacity(1 << 20, std::fs::File::open(&clip).unwrap());
         assert_eq!(i32::from_be_bytes(read_be(&mut input)), 0x48435231, "not an .hcr recording");
@@ -1326,7 +1513,7 @@ mod tests {
             })
         };
 
-        let shared = Mutex::new(Shared::new(tuning(), None));
+        let shared = Mutex::new(Shared::new(tuning(), None, Kept::default()));
         let stop = AtomicBool::new(false);
         let (_log_dir, _, log) = temp_log();
         let started = Instant::now();
@@ -1346,7 +1533,7 @@ mod tests {
             }
             // The phone's diagonal field of view, as the replay harness sets it.
             let diag = ((w * w + h * h) as f64).sqrt();
-            shared.lock().unwrap().tuning.fov_deg = (2.0 * (diag / (2.0 * focal)).atan()).to_degrees();
+            shared.lock().unwrap().tuning.fov_deg = Some((2.0 * (diag / (2.0 * focal)).atan()).to_degrees());
             if let Some(wait) = since.checked_sub(started.elapsed()) {
                 std::thread::sleep(wait);
             }
@@ -1356,7 +1543,7 @@ mod tests {
             }
             frames_read += 1;
             Ok(Some(now_ns()))
-        }), &mut Sharing { share: Share::new(Arc::new(|_: &str| {})), fps: 30.0, asked: false }, &log)
+        }), &mut no_share(), &log)
         .unwrap();
         // Let the last sends out before the listener stops.
         std::thread::sleep(Duration::from_millis(300));
