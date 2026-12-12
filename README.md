@@ -239,6 +239,8 @@ HeadStart tells you what to install:
 
 Some things to know:
 
+- It's the picture only, with no sound. Pick your microphone separately. In OBS, add an **Audio Input
+  Capture** source for it.
 - The picture is only there while HeadStart's webcam is running. On Linux, other apps see black while
   HeadStart is open with its webcam stopped. On Windows, the camera is only on their lists while the
   webcam is running, so start the webcam before you pick it.
