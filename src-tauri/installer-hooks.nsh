@@ -53,6 +53,14 @@
   !define HEADSTART_CONTENT "$LOCALAPPDATA\com.cameraunlock.desktop\content"
 !endif
 
+; Where headstart-cli puts HeadStart Camera's DLL (crates/headstart-camera/src/windows/setup.rs).
+!ifndef HEADSTART_CAMERA
+  !define HEADSTART_CAMERA "$PROGRAMFILES64\HeadStart Camera"
+!endif
+!ifndef HEADSTART_AS_ADMIN
+  !define HEADSTART_AS_ADMIN "runas"
+!endif
+
 ; Where Tauri's installer registers what it installed, which PageReinstall reads too.
 !ifndef HEADSTART_UNINSTALL
   !define HEADSTART_UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\HeadStart"
@@ -341,12 +349,29 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; HeadStart Camera's DLL and its registration are under Program Files and HKLM, so taking them
+; out asks for an administrator. Only a player who turned sharing on has them. It runs here, as
+; headstart-cli.exe is gone by POSTUNINSTALL. With the prompt refused they stay: the DLL is then
+; registered and never loaded, as only Headstart asks Windows for the camera.
+!macro HEADSTART_REMOVE_CAMERA
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "${HEADSTART_CAMERA}\*.*"
+    DetailPrint "Removing HeadStart Camera"
+    ClearErrors
+    ExecShellWait "${HEADSTART_AS_ADMIN}" "$INSTDIR\headstart-cli.exe" "camera-remove" SW_HIDE
+    ${If} ${Errors}
+      DetailPrint "HeadStart Camera was not removed"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro HEADSTART_RESTORE_CHECKED
   ${If} ${FileExists} "$INSTDIR\backend\*.*"
     !insertmacro HEADSTART_MOVE "backend" "backend.uninstall-check"
     !insertmacro HEADSTART_MOVE "backend.uninstall-check" "backend"
   ${EndIf}
+  !insertmacro HEADSTART_REMOVE_CAMERA
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

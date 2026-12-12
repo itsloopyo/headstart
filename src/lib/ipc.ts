@@ -244,6 +244,8 @@ export interface WebcamSettings {
   send_port: number | null;
   /** Whether the camera's tilt is measured as the webcam starts and the centre levelled by it. */
   camera_tilt: boolean;
+  /** Whether other apps can pick the running webcam's picture as HeadStart Camera. */
+  share: boolean;
   set: { fov_deg: boolean; smoothing: boolean; moves: boolean; move_filter: boolean; move_amount: boolean; engine: boolean; ask_camera: boolean };
 }
 
@@ -376,6 +378,7 @@ export type Setting =
   | { key: "webcam_auto_start"; value: boolean }
   | { key: "webcam_send_port"; value: number }
   | { key: "webcam_camera_tilt"; value: boolean }
+  | { key: "webcam_share"; value: boolean }
   | { key: "keep_old_mod"; value: string }
   | { key: "box_art_ask"; value: boolean }
   | { key: "box_art_offered"; value: ArtId[] }
@@ -412,6 +415,7 @@ export type SettingKey =
   | { key: "webcam_auto_start" }
   | { key: "webcam_send_port" }
   | { key: "webcam_camera_tilt" }
+  | { key: "webcam_share" }
   | { key: "mouse_look"; exe: string; field: MouseLookKey }
   | { key: "keep_old_mod"; game: string }
   | { key: "box_art_ask" }
@@ -481,6 +485,11 @@ export interface WebcamSession {
   error: Told | null;
 }
 
+/** What other apps can see of HeadStart Camera. `waiting` is on with no webcam running. */
+export type SharedCamera =
+  | { state: "off" | "waiting" | "starting" | "ready" | "viewing" }
+  | { state: "failed"; reason: Told };
+
 export interface WebcamView {
   settings: WebcamSettings;
   session: WebcamSession | null;
@@ -490,6 +499,7 @@ export interface WebcamView {
   feeds_headstart: boolean;
   /** The id of the camera a running session is on. */
   camera: string | null;
+  share: SharedCamera;
 }
 
 /** The Start with Windows switch, as the registry has it. */
@@ -667,6 +677,8 @@ export const ipc = {
   /** Moves a running webcam to `camera`, and does nothing while none runs. */
   moveWebcam: (camera: string) => invoke<WebcamView>("move_webcam", { camera }),
   stopWebcam: () => invoke<WebcamView>("stop_webcam"),
+  /** Sets HeadStart Camera up if it is not, with the system's permission prompt, and has a running webcam that could not be shared try again. */
+  setUpSharedCamera: () => invoke<WebcamView>("set_up_shared_camera"),
   /** See parsePreview in webcam.ts for the layout. */
   webcamPreview: () => invoke<ArrayBuffer>("webcam_preview"),
   openHeadcamSite: () => invoke<void>("open_headcam_site"),

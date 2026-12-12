@@ -39,7 +39,7 @@ use view::{MouseLookSet, TrackerSmoothingSet, TrackerSmoothingValues, WebcamSet}
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 15;
+pub const VERSION: i64 = 16;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# HeadStart's settings. HeadStart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -200,6 +200,9 @@ pub struct WebcamTable {
     /// it; missing is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub camera_tilt: Option<bool>,
+    /// Whether other apps can pick the running webcam's picture as HeadStart Camera; missing is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -335,6 +338,7 @@ impl File {
             auto_start: w.auto_start.unwrap_or(true),
             send_port: w.send_port.map(SendPort::get),
             camera_tilt: w.camera_tilt.unwrap_or(true),
+            share: w.share.unwrap_or(false),
             set: WebcamSet {
                 fov_deg: w.fov_deg.is_some(),
                 smoothing: s.amount.is_some(),
@@ -381,7 +385,7 @@ impl File {
             if w.smoothing.as_ref().is_some_and(|s| *s == WebcamSmoothing::default()) {
                 w.smoothing = None;
             }
-            if w.camera.is_none() && w.fov_deg.is_none() && w.smoothing.is_none() && w.ask_camera.is_none() && w.auto_start.is_none() && w.send_port.is_none() && w.camera_tilt.is_none() {
+            if w.camera.is_none() && w.fov_deg.is_none() && w.smoothing.is_none() && w.ask_camera.is_none() && w.auto_start.is_none() && w.send_port.is_none() && w.camera_tilt.is_none() && w.share.is_none() {
                 self.webcam = None;
             }
         }
@@ -449,7 +453,7 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
         // newest_first, version 8 favourite_games, version 9 the webcam's camera_tilt,
         // version 10 language, version 11 the webcam's move_filter and move_amount, version
         // 12 quiet_games, version 13 told_about_minimize, version 14 the name headlock for the webcam
-        // engine hold, which is still read, and version 15 test_updates, so a version 2 to 14 file reads as it stands.
+        // engine hold, which is still read, version 15 test_updates, and version 16 the webcam's share, so a version 2 to 15 file reads as it stands.
         Some(toml::Value::Integer(v)) if (2..=VERSION).contains(v) => {}
         Some(toml::Value::Integer(1)) => {
             if let Some(without) = without_v1_webcam_tracker(table).map_err(unreadable)? {

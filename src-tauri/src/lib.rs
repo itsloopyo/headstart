@@ -32,6 +32,7 @@ mod recenter;
 mod relays;
 mod report;
 mod settings;
+mod share;
 mod smoothing;
 mod startup;
 mod tracker;
@@ -149,6 +150,8 @@ impl App {
     fn stop_before_exit(&self) -> StoppedForExit {
         let webcam = self.webcam.lock().as_ref().is_some_and(|w| w.running());
         webcam::end(self);
+        #[cfg(target_os = "linux")]
+        share::idle::stop();
         // Taken before it is dropped: the drop joins mouse look's thread, which must not wait
         // under the mouse_look lock.
         let runner = self.mouse_look.lock().take();
@@ -260,6 +263,7 @@ pub fn run() {
             webcam::move_webcam,
             webcam::stop_webcam,
             webcam::webcam_preview,
+            share::set_up_shared_camera,
             webcam::open_headcam_site,
             webcam::lan_address,
             oldmods::oldmod_uninstall,
@@ -367,6 +371,8 @@ fn start_background_threads(app: &tauri::AppHandle) -> std::io::Result<()> {
             launch::play_step(&handle, own);
             auto::step(&handle, own);
             webcam::auto_step(&handle);
+            #[cfg(target_os = "linux")]
+            webcam::share_step(&handle);
             #[cfg(windows)]
             games::centre_windows(&handle, &mut placer);
             tray::refresh(&handle);

@@ -46,6 +46,33 @@ settings, where you can also turn off **Level by camera tilt** (`camera_tilt` un
 It takes one reading a second until it has three. Until then, or if the measuring fails, your centre
 is used as it is. A failure is written to `webcam.log`.
 
+### Sharing the camera
+
+**Share my camera** in the webcam settings lets other apps show your webcam while HeadStart uses it,
+as a camera called HeadStart Camera. The [README](../README.md#use-your-webcam-in-obs-too) says how to
+use it and what it needs. In `settings.toml` it's `share` under `[webcam]`, and it's off unless you set
+it to `true`.
+
+The first time you turn it on, HeadStart sets the camera up as administrator or root:
+
+- On Windows, it puts `HeadstartCamera.dll` in `C:\Program Files\HeadStart Camera` and registers it under
+  `HKEY_LOCAL_MACHINE\SOFTWARE\Classes\CLSID`. Windows' own camera service loads it. The camera itself
+  is only there while HeadStart's webcam runs.
+- On Linux, it writes `/etc/modprobe.d/zz-headstart-camera.conf` and
+  `/etc/modules-load.d/headstart-camera.conf`, loads `v4l2loopback` and makes a device of its own. It
+  makes one for OBS's virtual camera too, ahead of its own, as OBS uses the first one it finds. A
+  device that's already there is left as it is. If you have options of your own for `v4l2loopback`
+  under `/etc/modprobe.d`, HeadStart doesn't write its files, and you set the camera up again after
+  each restart.
+
+Frames go straight from HeadStart to the camera in memory, and only while another app is showing it.
+Nothing is written to disk. If the other app is slower than the camera, it misses frames, and the
+tracking goes on as before. On Linux, HeadStart sends a black picture while its webcam is stopped, in the
+size of the webcam last shared, so an app that was open first has your picture once the webcam starts.
+That size is in `shared-camera.json`, beside `settings.toml`. `webcam.log` says when the camera
+is ready, when another app shows it and why sharing failed. On Linux, `headstart.log` has that for the
+black picture.
+
 ### If the camera stops sending pictures
 
 After five seconds without a picture, HeadStart closes the camera and opens it again. It tries three

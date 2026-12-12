@@ -16,6 +16,7 @@ const ipcMock = vi.hoisted(() => ({
   retryTracker: vi.fn(),
   webcamState: vi.fn(),
   openHeadcamSite: vi.fn(),
+  setUpSharedCamera: vi.fn(),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
 const windowState = vi.hoisted(() => ({ shown: true, error: null as string | null }));
@@ -277,8 +278,9 @@ describe("the Tracker page", () => {
 
   it("asks for the webcam's picture only while the window is on screen", async () => {
     const webcam = {
-      settings: { camera: "cam1", fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
+      settings: { camera: "cam1", fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, share: false, set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
       session: { running: true, camera: "Cam", format: null, tracker: null, exposure: null, focus: null, sender: null, error: null, no_picture_s: null },
+      share: { state: "off" },
     } as unknown as WebcamView;
     await show(tracker(0), webcam);
     await wait(660);
@@ -293,11 +295,12 @@ describe("the Tracker page", () => {
   const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text);
   const advanced = () => container.querySelector("details")!;
   const idle = {
-    settings: { camera: null, fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
+    settings: { camera: null, fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, share: false, set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
     session: null,
     auto: null,
     feeds_headstart: false,
     camera: null,
+    share: { state: "off" },
   } as unknown as WebcamView;
 
   it("names the camera's listed field of view under the field, and shows a half degree as one", async () => {
@@ -339,6 +342,58 @@ describe("the Tracker page", () => {
     expect(container.textContent).toContain("The webcam sends to port 5000, so it only starts when you press Start.");
     await show(tracker(0), { ...idle, settings: { ...idle.settings, send_port: 4242 } } as WebcamView);
     expect(container.textContent).not.toContain("only starts when you press Start");
+  });
+
+  const shareSwitch = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="webcam-share-label"]')!;
+  const sharing = (share: WebcamView["share"]) => ({ ...idle, settings: { ...idle.settings, share: true }, share }) as WebcamView;
+
+  it("sets HeadStart Camera up before it saves that the webcam is shared", async () => {
+    const order: string[] = [];
+    ipcMock.setUpSharedCamera.mockImplementation(async () => void order.push("set up"));
+    vi.mocked(changeSetting).mockImplementation(async () => {
+      order.push("saved");
+      return null as never;
+    });
+    const on = sharing({ state: "waiting" });
+    ipcMock.webcamState.mockResolvedValue(on);
+    await show(tracker(0), idle);
+    expect(shareSwitch().getAttribute("aria-checked")).toBe("false");
+    expect(container.textContent).toContain("The first time you turn this on, your system asks for permission");
+    expect(ipcMock.setUpSharedCamera).not.toHaveBeenCalled();
+    await act(async () => shareSwitch().click());
+    expect(order).toEqual(["set up", "saved"]);
+    expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "webcam_share", value: true } });
+    expect(onWebcam).toHaveBeenLastCalledWith(on);
+    await show(tracker(0), on);
+    expect(shareSwitch().getAttribute("aria-checked")).toBe("true");
+    expect(container.textContent).toContain("Other apps can show it once the webcam is running.");
+    ipcMock.setUpSharedCamera.mockClear();
+    await act(async () => shareSwitch().click());
+    expect(changeSetting).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "webcam_share" } });
+    expect(ipcMock.setUpSharedCamera).not.toHaveBeenCalled();
+    vi.mocked(changeSetting).mockReset();
+  });
+
+  it("leaves the webcam unshared and says why when HeadStart Camera cannot be set up", async () => {
+    vi.mocked(changeSetting).mockClear();
+    ipcMock.setUpSharedCamera.mockRejectedValue({ key: "webcam.share.error.old_windows" });
+    await show(tracker(0), idle);
+    await act(async () => shareSwitch().click());
+    expect(changeSetting).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe(
+      "HeadStart could not share the camera.Sharing the camera needs Windows 11, and this PC has an older Windows.",
+    );
+  });
+
+  it("says why other apps stopped getting the webcam, with a button that tries again", async () => {
+    await show(tracker(0), sharing({ state: "viewing" }));
+    expect(container.textContent).toContain("Another app is showing HeadStart Camera.");
+    await show(tracker(0), sharing({ state: "failed", reason: { key: "webcam.share.error.not_set_up" } as never }));
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("HeadStart Camera isn't set up on this computer.");
+    const ready = sharing({ state: "ready" });
+    ipcMock.setUpSharedCamera.mockResolvedValue(ready);
+    await act(async () => button("Try again")!.click());
+    expect(onWebcam).toHaveBeenLastCalledWith(ready);
   });
 
   it("offers Steady and Headlock among the smoothing filters and saves the one picked", async () => {

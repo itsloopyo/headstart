@@ -62,6 +62,7 @@ pub enum Setting {
     WebcamSendPort(i64),
     /// Whether the camera's tilt is measured as the webcam starts and the centre levelled by it.
     WebcamCameraTilt(bool),
+    WebcamShare(bool),
     MouseLook { exe: String, field: MouseLookField },
     /// Keeps this game's old standalone head tracking mod beside Headstart, by the catalog's
     /// game key.
@@ -110,6 +111,7 @@ pub enum Key {
     WebcamAutoStart,
     WebcamSendPort,
     WebcamCameraTilt,
+    WebcamShare,
     MouseLook { exe: String, field: MouseLookKey },
     /// Offers again to uninstall this game's old standalone mod.
     KeepOldMod { game: String },
@@ -146,7 +148,7 @@ impl Edit {
         )
     }
 
-    /// The field of view, the smoothing or the camera tilt, which a running webcam session takes as they change.
+    /// The field of view, the smoothing, the camera tilt or the sharing, which a running webcam session takes as they change.
     pub fn touches_webcam_tuning(&self) -> bool {
         matches!(
             self,
@@ -158,6 +160,7 @@ impl Edit {
                     | Setting::WebcamSmoothingMoveFilter(_)
                     | Setting::WebcamSmoothingMoveAmount(_)
                     | Setting::WebcamCameraTilt(_)
+                    | Setting::WebcamShare(_)
             } | Edit::Reset {
                 key: Key::WebcamFov
                     | Key::WebcamSmoothingEngine
@@ -166,6 +169,7 @@ impl Edit {
                     | Key::WebcamSmoothingMoveFilter
                     | Key::WebcamSmoothingMoveAmount
                     | Key::WebcamCameraTilt
+                    | Key::WebcamShare
             }
         )
     }
@@ -221,6 +225,7 @@ impl File {
             Setting::WebcamAutoStart(on) => self.webcam_mut().auto_start = Some(*on),
             Setting::WebcamSendPort(port) => self.webcam_mut().send_port = Some(SendPort::new(*port)?),
             Setting::WebcamCameraTilt(on) => self.webcam_mut().camera_tilt = Some(*on),
+            Setting::WebcamShare(on) => self.webcam_mut().share = Some(*on),
             Setting::KeepOldMod(game) => {
                 let table = self.old_mods.get_or_insert_with(Default::default);
                 table.keep = table.keep.with(GameKey::new(game)?)?;
@@ -275,6 +280,7 @@ impl File {
             Key::WebcamAutoStart => self.webcam_mut().auto_start = None,
             Key::WebcamSendPort => self.webcam_mut().send_port = None,
             Key::WebcamCameraTilt => self.webcam_mut().camera_tilt = None,
+            Key::WebcamShare => self.webcam_mut().share = None,
             Key::KeepOldMod { game } => {
                 let key = GameKey::new(game)?;
                 let table = self.old_mods.get_or_insert_with(Default::default);

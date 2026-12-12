@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<!-- What the password prompt says when Headstart installs its own update. Only the .deb and the .rpm have this. -->
+<!-- What the password prompt says when Headstart installs its own update or sets HeadStart Camera up. Only the .deb and the .rpm have this. -->
 <policyconfig>
   <vendor>itsloopyo</vendor>
   <action id="com.cameraunlock.desktop.install-update">
@@ -14,5 +14,17 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/Headstart/bin/headstart-cli</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">install-update</annotate>
+  </action>
+  <action id="com.cameraunlock.desktop.camera-install">
+    <description>Set up HeadStart Camera</description>
+    <message>Enter your password to add HeadStart Camera, which lets other apps show your webcam while HeadStart tracks with it</message>
+    <icon_name>headstart</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/Headstart/bin/headstart-cli</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">camera-install</annotate>
   </action>
 </policyconfig>

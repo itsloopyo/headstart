@@ -66,7 +66,7 @@ const WINDOWS_X86 = "i686-pc-windows-msvc";
 const SHIPPED =
   process.platform === "linux"
     ? [["x86_64-unknown-linux-gnu", ["headstart", "headstart-cli"]], [WINDOWS, ["headstart-cli"]], [WINDOWS_X86, ["headstart-cli"]]]
-    : [[WINDOWS, ["headstart", "headstart-cli"]]];
+    : [[WINDOWS, ["headstart", "headstart-cli", "headstart-camera-source"]]];
 
 function linkedCrates() {
   const all = SHIPPED.flatMap(([platform, programs]) => cratesIn(platform, programs));

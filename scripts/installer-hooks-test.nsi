@@ -44,6 +44,8 @@ Var PassiveMode
 
 !define HEADSTART_CONTENT "$INSTDIR\data\content"
 !define HEADSTART_UNINSTALL "Software\headstart-hooks-test"
+!define HEADSTART_CAMERA "$INSTDIR\camera"
+!define HEADSTART_AS_ADMIN "open"
 !include "${HOOKS}"
 
 Function .onGUIInit

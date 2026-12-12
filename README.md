@@ -212,6 +212,47 @@ Want one that isn't here? Ask on [Discord](https://discord.gg/8H97rteh3b). In th
 **Mouse look** works in some other games. It moves the mouse when you move your head, so your aim
 moves too.
 
+## Use your webcam in OBS too
+
+HeadStart can share your webcam's picture while it tracks with it, so you can stream or call with the
+same camera. Other apps see it as a second camera, called **HeadStart Camera**.
+
+1. On the **Tracker** page, open **Advanced settings** and, under **Webcam settings**, turn on
+   **Share my camera**. The first time, your system asks for permission to add the camera.
+2. Start the webcam.
+3. In OBS, add a **Video Capture Device** source and pick **HeadStart Camera** as the device. In Discord
+   and other apps, pick it as your camera in their settings. Don't pick your webcam itself: HeadStart
+   is using it.
+
+**On Windows** you need Windows 11. Windows 10 can't add a camera like this.
+
+**On Linux** you need the `v4l2loopback` kernel module, version 0.15 or newer. If you don't have it,
+HeadStart tells you what to install:
+
+- **Ubuntu 24.04 and Mint 22:** `sudo apt install linux-generic-hwe-24.04 linux-modules-v4l2loopback-generic-hwe-24.04`,
+  then restart. The kernel Ubuntu 24.04 first came with has an older `v4l2loopback`, which HeadStart won't
+  use because of its security holes.
+- **Debian 13:** `sudo apt install v4l2loopback-dkms`. Debian 12's is too old.
+- **Fedora:** `sudo dnf install akmod-v4l2loopback`, from [RPM Fusion](https://rpmfusion.org/Configuration).
+  On image-based Fedoras, `rpm-ostree install akmod-v4l2loopback`.
+- **Arch:** `sudo pacman -S v4l2loopback-dkms`, with the headers for your kernel.
+
+Some things to know:
+
+- The picture is only there while HeadStart's webcam is running. On Linux, other apps see black while
+  HeadStart is open with its webcam stopped. On Windows, the camera is only on their lists while the
+  webcam is running, so start the webcam before you pick it.
+- It's the picture HeadStart tracks with. HeadStart keeps the exposure short so a moving head stays
+  sharp, so it can be darker and grainier than your webcam usually looks.
+- On Linux, only one app can show it at a time.
+- On Linux, open HeadStart before OBS. If OBS was open first and its source stays black, restart OBS.
+- On Linux, close OBS before you turn sharing on for the first time. The OBS in Ubuntu 24.04 can
+  crash when any camera is plugged in or added.
+
+Uninstalling HeadStart takes the camera out again. If you use the `.tar.gz` or `rpm-ostree`, run
+`sudo <HeadStart's folder>/lib/Headstart/bin/headstart-cli camera-remove` first (for `rpm-ostree` the folder
+is `/usr`).
+
 ## Linux
 
 Pick the download for your distribution:

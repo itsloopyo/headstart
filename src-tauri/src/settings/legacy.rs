@@ -70,6 +70,7 @@ pub(super) fn carry_over(text: &str) -> Result<File, String> {
         auto_start: None,
         send_port: None,
         camera_tilt: None,
+        share: None,
     });
     let d = Tuning::default();
     let mut games = BTreeMap::new();

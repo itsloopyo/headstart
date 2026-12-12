@@ -416,6 +416,27 @@ public static class UpdatingHeadstart {
     Check (@(Get-ChildItem "$d\data").Count -eq 0) 'the uninstaller deletes what Headstart downloaded'
     Check (@(Leftovers $d).Count -eq 0) 'the uninstaller deletes backend.old and backend.remove.<n>'
     Check ((Text "$d\backend\unreal\UniversalHeadTracking.FSD-Win64-Shipping.ini") -eq 'settings') 'the uninstaller leaves the settings files'
+
+    Write-Host 'an uninstall with HeadStart Camera set up'
+    $d = Join-Path $work 'camera'
+    New-Item -ItemType Directory $d | Out-Null
+    # A headstart-cli.exe that notes what it was run with. Built with a plain name: the compiler Add-Type runs takes no letters outside its code page.
+    $noter = Join-Path ([IO.Path]::GetTempPath()) "headstart-hooks-test-$([Guid]::NewGuid().ToString('N')).exe"
+    Add-Type -OutputType ConsoleApplication -OutputAssembly $noter -TypeDefinition @'
+public static class Noter {
+    public static void Main(string[] args) {
+        System.IO.File.AppendAllText(System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "cli-ran-with"), string.Join(" ", args));
+    }
+}
+'@
+    try { Copy-Item -LiteralPath $noter "$d\headstart-cli.exe" } finally { Remove-Item -LiteralPath $noter }
+    Check ((Install $d 'PREUNINSTALL') -eq 0) 'with no camera the uninstaller exits 0'
+    Check ((Text "$d\cli-ran-with") -eq $null) 'and asks for no administrator'
+    Put "$d\camera\1-1\HeadstartCamera.dll" 'dll'
+    Check ((Install $d 'PREUNINSTALL' -update) -eq 0) 'the uninstaller an update runs exits 0'
+    Check ((Text "$d\cli-ran-with") -eq $null) 'and leaves the camera'
+    Check ((Install $d 'PREUNINSTALL') -eq 0) 'the uninstaller exits 0'
+    Check ((Text "$d\cli-ran-with") -eq 'camera-remove') 'and has headstart-cli take the camera out'
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath 'HKCU:\Software\headstart-hooks-test' -ErrorAction SilentlyContinue

@@ -100,6 +100,8 @@ pub struct WebcamValues {
     pub send_port: Option<u16>,
     /// Whether the camera's tilt is measured and the centre levelled by it.
     pub camera_tilt: bool,
+    /// Whether other apps can pick the running webcam's picture as HeadStart Camera.
+    pub share: bool,
     pub set: WebcamSet,
 }
 

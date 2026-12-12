@@ -20,6 +20,7 @@ tauri-build = { version = "2", features = [] }
 serde_json = "1"
 
 [dependencies]
+headstart-camera = { path = "../crates/headstart-camera" }
 headstart-core = { path = "../crates/headstart-core" }
 headstart-webcam = { path = "../crates/headstart-webcam" }
 headshot = { path = "../headshot-runtime/crates/headshot" }

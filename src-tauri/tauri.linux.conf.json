@@ -10,6 +10,7 @@
     ],
     "resources": {
       "../target/release/headstart-cli.exe": null,
+      "../target/release/headstart_camera_source.dll": null,
       "../target/release/headstart-cli": "bin/headstart-cli",
       "../target/x86_64-pc-windows-msvc/release/headstart-cli.exe": "wine/headstart-cli.exe",
       "../target/x86_64-pc-windows-msvc/release/headstart-cli-x86.exe": "wine/headstart-cli-x86.exe",
@@ -34,7 +35,8 @@
         "files": {
           "/usr/share/polkit-1/actions/com.cameraunlock.desktop.policy": "linux/com.cameraunlock.desktop.policy"
         },
-        "desktopTemplate": "linux/headstart.desktop"
+        "desktopTemplate": "linux/headstart.desktop",
+        "preRemoveScript": "linux/before-removal.sh"
       },
       "rpm": {
         "depends": [
@@ -48,7 +50,8 @@
         "files": {
           "/usr/share/polkit-1/actions/com.cameraunlock.desktop.policy": "linux/com.cameraunlock.desktop.policy"
         },
-        "desktopTemplate": "linux/headstart.desktop"
+        "desktopTemplate": "linux/headstart.desktop",
+        "preRemoveScript": "linux/before-removal.sh"
       }
     }
   }

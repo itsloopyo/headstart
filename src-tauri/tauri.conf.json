@@ -183,6 +183,7 @@
       "../native/build/x86/renderware/Release/UniversalHeadTracking.RenderWare.x86.dll": "backend/renderware/UniversalHeadTracking.RenderWare.x86.dll",
       "../native/renderware/profiles/": "backend/renderware/profiles/",
       "../target/release/headstart-cli.exe": "headstart-cli.exe",
+      "../target/release/headstart_camera_source.dll": "HeadstartCamera.dll",
       "../vendor/onnxruntime/win32-x64/onnxruntime.dll": "webcam/onnxruntime.dll",
       "../vendor/onnxruntime/win32-x64/onnxruntime.LICENSE": "webcam/onnxruntime-LICENSE.txt",
       "../vendor/onnxruntime/win32-x64/onnxruntime.ThirdPartyNotices.txt": "webcam/onnxruntime-ThirdPartyNotices.txt",

@@ -23,6 +23,9 @@ use tauri::{AppHandle, Manager, State};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, PROCESS_CREATION_FLAGS};
 
 use crate::settings::{self, WebcamValues};
+#[cfg(target_os = "linux")]
+use crate::share::idle;
+use crate::share::ShareView;
 use crate::{webcam_pack, App};
 
 pub struct Running {
@@ -315,6 +318,26 @@ fn watched_player(running: bool, own: Option<SocketAddr>, sent: Option<u16>, tra
     }
 }
 
+/// Has HeadStart Camera there, black, while it is shared and no webcam runs: from the auto thread.
+#[cfg(target_os = "linux")]
+pub fn share_step(app: &AppHandle) {
+    // No session starts or ends meanwhile.
+    let _one = STARTING.lock();
+    let state = app.state::<App>();
+    let Ok(wanted) = state.settings_with(|f| f.webcam().share) else { return };
+    let session = state.webcam.lock().as_ref().filter(|r| r.running()).map(|r| r.session.state());
+    match session {
+        None if wanted => idle::start(),
+        None => idle::stop(),
+        Some(s) if wanted => {
+            if let Some(f) = s.format {
+                idle::remember(idle::Format { width: f.width, height: f.height, fps: f.fps });
+            }
+        }
+        Some(_) => {}
+    }
+}
+
 /// One look by Auto webcam at the webcam, from the auto thread.
 pub fn auto_step(app: &AppHandle) {
     let _one = STARTING.lock();
@@ -446,6 +469,8 @@ pub struct WebcamView {
     feeds_headstart: bool,
     /// The id of the camera a running session is on.
     camera: Option<String>,
+    /// What other apps can see of HeadStart Camera.
+    share: ShareView,
 }
 
 #[derive(Serialize)]
@@ -503,14 +528,26 @@ pub(crate) fn view(state: &App) -> Result<WebcamView, String> {
     // itself. webcam_state calls this on the main thread.
     let (session, feeds_headstart) = {
         let running = state.webcam.lock();
-        (running.as_ref().map(|r| SessionView::of(r.session.state())), running.as_ref().is_some_and(|r| r.feeds_headstart(tracker_port)))
+        (running.as_ref().map(|r| r.session.state()), running.as_ref().is_some_and(|r| r.feeds_headstart(tracker_port)))
     };
+    let share = session.as_ref().filter(|s| s.running).map(|s| s.share.clone());
+    #[cfg(target_os = "linux")]
+    let share = share.or_else(|| idle::failure().map(headstart_camera::share::State::Failed));
+    let share = ShareView::of(settings.share, share.as_ref());
+    let session = session.map(SessionView::of);
     let auto = state.webcam_auto.lock().note.clone();
-    Ok(WebcamView { settings, session, auto, feeds_headstart, camera })
+    Ok(WebcamView { settings, session, auto, feeds_headstart, camera, share })
 }
 
 fn tuning(w: &WebcamValues) -> Tuning {
-    Tuning { fov_deg: w.fov_deg, knob: w.smoothing, engine: w.engine, moves: w.moves, move_filter: w.move_filter, move_amount: w.move_amount, camera_tilt: w.camera_tilt }
+    Tuning { fov_deg: w.fov_deg, knob: w.smoothing, engine: w.engine, moves: w.moves, move_filter: w.move_filter, move_amount: w.move_amount, camera_tilt: w.camera_tilt, share: w.share }
+}
+
+/// Has a running session that could not share its picture try again.
+pub fn share_again(state: &App) {
+    if let Some(r) = state.webcam.lock().as_ref() {
+        r.session.share_again();
+    }
 }
 
 /// Gives a running session the field of view and smoothing in `file`.
@@ -547,6 +584,8 @@ fn start_held(app: &AppHandle, camera: String) -> Result<(), Msg> {
     let state_dir = settings::dir()?;
     let log = Log::open(&headstart_core::game_files::Known::from_os().map_err(|e| e.to_string())?.logs().join("webcam.log"))?;
     end(&state);
+    #[cfg(target_os = "linux")]
+    idle::stop();
     let centre = {
         let mut kept = state.webcam_centre.lock();
         // Another camera has another angle, so its centre goes for good.
