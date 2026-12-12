@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/headstart-core", "crates/headstart-cli", "crates/headstart-webcam", "src-tauri"]
+members = ["crates/headstart-camera", "crates/headstart-camera-source", "crates/headstart-core", "crates/headstart-cli", "crates/headstart-webcam", "src-tauri"]
 
 [workspace.package]
 version = "0.1.3"
