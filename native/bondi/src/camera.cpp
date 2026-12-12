@@ -248,12 +248,16 @@ void SetDrawn(std::uint8_t* camera, std::uint8_t* manager) {
     std::memcpy(g->drawnProjection, manager + g_found.c.projection, sizeof g->drawnProjection);
 }
 
+// A camera mode's own camera can hold 4:3 for its aspect (1.3333 in
+// PlayerCamera's on a 32:9 screen): the game writes the screen's into the
+// engine's copy as it builds the projection. So the game sets the camera
+// first, and the engine's copy is the one read.
 void __fastcall HookSetCamera(std::uint8_t* camera, void* edx, std::uint8_t* manager) {
-    if (!g->inRenderFrame || manager != *g_found.engineCameraManager) return g_setCamera(camera, edx, manager);
-    alignas(16) std::uint8_t clean[kCameraCapacity];
-    std::memcpy(clean, camera, g_found.c.size);
-    if (!Posed(clean, g->head, false, 0)) return g_setCamera(camera, edx, manager);
-    SetDrawn(clean, manager);
+    g_setCamera(camera, edx, manager);
+    if (!g->inRenderFrame || manager != *g_found.engineCameraManager) return;
+    alignas(16) std::uint8_t current[kCameraCapacity];
+    std::memcpy(current, manager, g_found.c.size);
+    if (Posed(current, g->head, false, 0)) SetDrawn(current, manager);
 }
 
 // The frame is drawn from the engine's camera inside this call, and the game
@@ -282,15 +286,6 @@ void __stdcall HookRenderFrame(void* app, float dt) {
     if (g->tracked) {
         g->tracked = false;
         g_setCamera(g->clean, nullptr, *g_found.engineCameraManager);
-    }
-}
-
-// The point `p` (w = 1) through the 4x4 `m`: as a row vector times m, or m
-// times a column vector.
-void Through(const float* m, const double p[4], bool rows, double out[4]) {
-    for (int j = 0; j < 4; ++j) {
-        out[j] = 0;
-        for (int i = 0; i < 4; ++i) out[j] += p[i] * (rows ? m[i * 4 + j] : m[j * 4 + i]);
     }
 }
 
@@ -344,16 +339,11 @@ void __cdecl ReticleBefore(std::uint8_t* reticle) {
     // Behind or beside the drawn eye: no point on the screen to put it on.
     if (Dot(rel, drawn.forward) < 0.01) return;
     const bool rows = g->layout == State::Layout::Rows;
-    const double point[4] = {aim.x, aim.y, aim.z, 1};
-    double view[4], clip[4];
-    Through(g->drawnView, point, rows, view);
-    Through(g->drawnProjection, view, rows, clip);
-    if (clip[3] <= 1e-6) return;
     UiSize size{};
     void* ui = *g_found.r.ui;
     reinterpret_cast<UiGetSizeFn>((*reinterpret_cast<void***>(ui))[g_found.r.getSize / 4])(ui, &size);
-    const double dx = clip[0] / clip[3] * 0.5 * size.width;
-    const double dy = -clip[1] / clip[3] * 0.5 * size.height;
+    double dx, dy;
+    if (!ScreenOffset(g->drawnView, g->drawnProjection, aim, rows, size.width, size.height, dx, dy)) return;
     const layout::Reticle& r = g_found.r;
     g->savedSway[0] = F(reticle, r.swayX);
     g->savedSway[1] = F(reticle, r.swayY);

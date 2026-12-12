@@ -164,4 +164,26 @@ inline bool FacingBody(const V3& forward, Transform& body) {
 inline double VerticalDeg(double horizontalRad, double aspect) { return horizontalRad / aspect * kRadToDeg; }
 inline double HorizontalRad(double verticalDeg, double aspect) { return verticalDeg * kDegToRad * aspect; }
 
+// The point `p` (w = 1) through the 4x4 `m`: as a row vector times m, or m
+// times a column vector.
+inline void Through(const float* m, const double p[4], bool rows, double out[4]) {
+    for (int j = 0; j < 4; ++j) {
+        out[j] = 0;
+        for (int i = 0; i < 4; ++i) out[j] += p[i] * (rows ? m[i * 4 + j] : m[j * 4 + i]);
+    }
+}
+
+// How far `point` is drawn from the middle of a width x height screen, right
+// and down. False when it is not ahead of the drawn eye.
+inline bool ScreenOffset(const float* view, const float* projection, const V3& at, bool rows, int width, int height, double& dx, double& dy) {
+    const double point[4] = {at.x, at.y, at.z, 1};
+    double seen[4], clip[4];
+    Through(view, point, rows, seen);
+    Through(projection, seen, rows, clip);
+    if (clip[3] <= 1e-6) return false;
+    dx = clip[0] / clip[3] * 0.5 * width;
+    dy = -clip[1] / clip[3] * 0.5 * height;
+    return true;
+}
+
 }  // namespace uht::bondi

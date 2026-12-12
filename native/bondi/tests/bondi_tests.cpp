@@ -300,6 +300,24 @@ void AnImageWithoutTheGamesCodeIsRefused() {
     CHECK(uht::test::Throws([&] { layout::FindClock(image); }));
     CHECK(uht::test::Throws([&] { layout::FindReticle(image); }));
 }
+
+// The walking camera is 1.25 rad across at 16:9. Widened, a shot 10 degrees off
+// the drawn view is as many pixels from the middle at every shape of one height.
+void TheCrosshairLandsOnTheShotAtEveryShape() {
+    const double vertical = bondi::VerticalDeg(1.25, 16.0 / 9.0);
+    const double half = std::tan(vertical * bondi::kDegToRad / 2), off = std::tan(10 * bondi::kDegToRad);
+    const float view[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    for (const int width : {2560, 3440, 5120}) {
+        const double aspect = width / 1440.0;
+        // As the game builds it: [1][1] from its horizontal over the aspect, [0][0] from that.
+        const float p11 = float(1 / std::tan(bondi::HorizontalRad(vertical, aspect) / (2 * aspect)));
+        const float projection[16] = {float(p11 / aspect), 0, 0, 0, 0, p11, 0, 0, 0, 0, 1, 1, 0, 0, -0.1f, 0};
+        double dx = 0, dy = 0;
+        CHECK(bondi::ScreenOffset(view, projection, {off * 20, off * 20, 20}, true, width, 1440, dx, dy));
+        CHECK(std::fabs(dx - off / half * 720) < 0.01 && std::fabs(dy + off / half * 720) < 0.01);
+        CHECK(!bondi::ScreenOffset(view, projection, {0, 0, -1}, true, width, 1440, dx, dy));
+    }
+}
 }  // namespace
 
 int main() {
@@ -317,5 +335,6 @@ int main() {
     uht::test::Run("TheShippedProfileLoadsForTheGame", [] { TheShippedProfileLoadsForTheGame(); });
     uht::test::Run("AnAddressNearTheTopIsNotInTheImage", [] { AnAddressNearTheTopIsNotInTheImage(); });
     uht::test::Run("AnImageWithoutTheGamesCodeIsRefused", [] { AnImageWithoutTheGamesCodeIsRefused(); });
+    uht::test::Run("TheCrosshairLandsOnTheShotAtEveryShape", [] { TheCrosshairLandsOnTheShotAtEveryShape(); });
     return uht::test::Tally();
 }
