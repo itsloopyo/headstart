@@ -4,9 +4,11 @@
 //! The source reader's callback: what Media Foundation's threads do with each of the
 //! reader's answers, and how the unusual ones are logged.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use headstart_camera::{share::Frame, tap::Tap};
 use windows::core::{implement, Interface, Ref, HRESULT};
 use windows::Win32::Media::MediaFoundation::*;
 
@@ -48,10 +50,14 @@ struct Callback {
     /// The last answer that was not a plain picture, as flags and whether it had a picture,
     /// and how many more like it came after it was logged.
     unusual: Mutex<Option<((u32, bool), u64)>>,
+    /// Where whole pictures go for other apps to see, while one is looking.
+    shared: Arc<Tap<Frame>>,
+    /// Set once a picture could not be shared, which is logged the first time.
+    unshared: AtomicBool,
 }
 
 /// The callback for a reader that is put in `reader` once it is made, sending its answers
-/// to `events`.
+/// to `events` and its pictures, where another app looks at them, to `shared`.
 pub(super) fn reader_callback(
     events: Sender<Event>,
     geometry: Arc<OnceLock<Geometry>>,
@@ -59,8 +65,9 @@ pub(super) fn reader_callback(
     name: String,
     log: Log,
     spare: Arc<Mutex<Vec<Vec<u8>>>>,
+    shared: Arc<Tap<Frame>>,
 ) -> IMFSourceReaderCallback {
-    Callback { events, geometry, reader, name, log, spare, unusual: Mutex::new(None) }.into()
+    Callback { events, geometry, reader, name, log, spare, unusual: Mutex::new(None), shared, unshared: AtomicBool::new(false) }.into()
 }
 
 impl Callback {
@@ -99,6 +106,18 @@ impl Callback {
         // The receiver goes with the Camera; an answer that arrives after it has nobody
         // left to read it.
         let _ = self.events.send(e);
+    }
+
+    /// Leaves a whole picture for other apps, after the tracker has its own and the next is
+    /// asked for.
+    fn share(&self, sample: &IMFSample) {
+        let g = *self.geometry.get().expect("the geometry is set before the first read");
+        // SAFETY: copy_whole writes within the frame it is given.
+        if let Err(e) = self.shared.offer(|frame| unsafe { copy_whole(sample, g, frame) }) {
+            if !self.unshared.swap(true, Ordering::Relaxed) {
+                self.log.line(format_args!("{}: copying a picture out for other apps failed: {e}", self.name));
+            }
+        }
     }
 
     fn ask(&self) {
@@ -142,6 +161,9 @@ impl IMFSourceReaderCallback_Impl for Callback_Impl {
         self.send(event);
         if more {
             self.ask();
+            if let Some(sample) = sample.as_ref() {
+                self.share(sample);
+            }
         }
         Ok(())
     }
@@ -259,6 +281,35 @@ unsafe fn copy_luma(sample: &IMFSample, g: Geometry, mut luma: Vec<u8>) -> windo
     Ok(luma)
 }
 
+/// The whole NV12 sample, tightly packed, written over `frame`.
+unsafe fn copy_whole(sample: &IMFSample, g: Geometry, frame: &mut Vec<u8>) -> windows::core::Result<()> {
+    let (w, h) = (g.width, g.height);
+    let rows = h + h / 2;
+    frame.resize(w * rows, 0);
+    unsafe {
+        let buffer = sample.GetBufferByIndex(0)?;
+        if let Ok(b2) = buffer.cast::<IMF2DBuffer>() {
+            // Its own packing finds the colour, which an aligned buffer keeps further down than
+            // the picture's height.
+            if b2.GetContiguousLength()? as usize != frame.len() {
+                return Err(MF_E_BUFFERTOOSMALL.into());
+            }
+            return b2.ContiguousCopyTo(frame);
+        }
+        let mut p = std::ptr::null_mut();
+        let mut len = 0u32;
+        buffer.Lock(&mut p, None, Some(&mut len))?;
+        let whole = len as usize >= g.stride * (rows - 1) + w;
+        if whole {
+            for row in 0..rows {
+                std::ptr::copy_nonoverlapping(p.add(row * g.stride), frame.as_mut_ptr().add(row * w), w);
+            }
+        }
+        buffer.Unlock()?;
+        if whole { Ok(()) } else { Err(MF_E_BUFFERTOOSMALL.into()) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +329,33 @@ mod tests {
             let wide = MFCreateSample().unwrap();
             wide.AddBuffer(&MFCreate2DMediaBuffer(256, 48, MFVideoFormat_NV12.data1, false).unwrap()).unwrap();
             assert_eq!(copy_luma(&wide, opened_as, Vec::new()).unwrap_err().code(), MF_E_BUFFERTOOSMALL);
+        }
+    }
+
+    #[test]
+    fn a_shared_picture_has_its_colour_whichever_buffer_it_comes_in() {
+        let _mf = crate::camera::MfThread::init().unwrap();
+        let g = Geometry { width: 64, height: 48, stride: 64 };
+        let want: Vec<u8> = (0..64 * 72).map(|n| (n % 251) as u8).collect();
+        unsafe {
+            let (two_d, plain) = (MFCreateSample().unwrap(), MFCreateSample().unwrap());
+            let buffer = MFCreate2DMediaBuffer(64, 48, MFVideoFormat_NV12.data1, false).unwrap();
+            buffer.cast::<IMF2DBuffer2>().unwrap().ContiguousCopyFrom(&want).unwrap();
+            two_d.AddBuffer(&buffer).unwrap();
+            let buffer = MFCreateMemoryBuffer(want.len() as u32).unwrap();
+            let mut p = std::ptr::null_mut();
+            buffer.Lock(&mut p, None, None).unwrap();
+            std::ptr::copy_nonoverlapping(want.as_ptr(), p, want.len());
+            buffer.Unlock().unwrap();
+            buffer.SetCurrentLength(want.len() as u32).unwrap();
+            plain.AddBuffer(&buffer).unwrap();
+            for sample in [two_d, plain] {
+                let mut frame = vec![7; 3];
+                copy_whole(&sample, g, &mut frame).unwrap();
+                assert!(frame == want);
+                let larger = Geometry { width: 128, height: 96, stride: 128 };
+                assert_eq!(copy_whole(&sample, larger, &mut frame).unwrap_err().code(), MF_E_BUFFERTOOSMALL);
+            }
         }
     }
 }

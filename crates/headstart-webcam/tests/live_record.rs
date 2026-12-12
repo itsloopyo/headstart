@@ -33,7 +33,7 @@ fn record_a_webcam() {
 
     let _mf = MfThread::init().unwrap();
     let log = Log::open(&out.with_extension("log")).unwrap();
-    let mut camera = Camera::open(&id, &state_dir, &log).unwrap();
+    let mut camera = Camera::open(&id, &state_dir, &log, Default::default()).unwrap();
     let (w, h) = (camera.format.width as usize, camera.format.height as usize);
     let diag = ((w * w + h * h) as f64).sqrt();
     let focal = diag / (2.0 * (fov.to_radians() / 2.0).tan());

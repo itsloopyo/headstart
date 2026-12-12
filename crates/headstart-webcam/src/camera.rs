@@ -11,6 +11,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use headstart_camera::{share::Frame, tap::Tap};
 use headshot::camera::{choose_format, Camera as CameraKind};
 pub use headshot::camera::Format;
 use serde::Serialize;
@@ -136,6 +137,14 @@ fn string_attr(a: &IMFActivate, key: &GUID, what: &'static str) -> Result<String
     }
 }
 
+fn info(a: &IMFActivate) -> Result<CameraInfo, Error> {
+    Ok(CameraInfo {
+        id: string_attr(a, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, "reading a camera's id")?,
+        name: string_attr(a, &MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, "reading a camera's name")?,
+    })
+}
+
+/// Every camera but HeadStart's own, which shows what this one tracks with.
 fn devices() -> Result<Vec<IMFActivate>, Error> {
     unsafe {
         let mut attrs = None;
@@ -154,7 +163,14 @@ fn devices() -> Result<Vec<IMFActivate>, Error> {
         if !list.is_null() {
             CoTaskMemFree(Some(list as *const _));
         }
-        Ok(out)
+        let mut others = Vec::with_capacity(out.len());
+        for a in out {
+            let i = info(&a)?;
+            if !headstart_camera::is_own(&i.id, &i.name) {
+                others.push(a);
+            }
+        }
+        Ok(others)
     }
 }
 
@@ -168,17 +184,9 @@ fn device(id: &str) -> Result<IMFActivate, Error> {
     Err(Error::NotFound(id.to_string()))
 }
 
-/// The video capture devices, in the order Windows lists them. Call inside an [`MfThread`].
+/// The video capture devices, in the order Windows lists them, without HeadStart's own. Call inside an [`MfThread`].
 pub fn list() -> Result<Vec<CameraInfo>, Error> {
-    devices()?
-        .iter()
-        .map(|a| {
-            Ok(CameraInfo {
-                id: string_attr(a, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, "reading a camera's id")?,
-                name: string_attr(a, &MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, "reading a camera's name")?,
-            })
-        })
-        .collect()
+    devices()?.iter().map(info).collect()
 }
 
 /// Who runs the camera's exposure.
@@ -266,8 +274,9 @@ fn unpack(v: u64) -> (u32, u32) {
 
 impl Camera {
     /// Opens the camera with the symbolic link `id`. Call inside an [`MfThread`]. The
-    /// settings the session changes are recorded in `state_dir` until it puts them back.
-    pub fn open(id: &str, state_dir: &Path, log: &Log) -> Result<Camera, Error> {
+    /// settings the session changes are recorded in `state_dir` until it puts them back. Its
+    /// pictures go to `shared` too, in colour, while another app looks at them.
+    pub fn open(id: &str, state_dir: &Path, log: &Log, shared: Arc<Tap<Frame>>) -> Result<Camera, Error> {
         let activate = device(id)?;
         let name = string_attr(&activate, &MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, "reading the camera's name")?;
         let (tx, events) = mpsc::channel();
@@ -277,7 +286,7 @@ impl Camera {
         #[allow(clippy::arc_with_non_send_sync)]
         let slot = Arc::new(Mutex::new(None));
         let spare = Arc::new(Mutex::new(Vec::new()));
-        let callback = reader_callback(tx, geometry.clone(), slot.clone(), name.clone(), log.clone(), spare.clone());
+        let callback = reader_callback(tx, geometry.clone(), slot.clone(), name.clone(), log.clone(), spare.clone(), shared);
         unsafe {
             let source: IMFMediaSource = activate.ActivateObject().context("opening the camera")?;
             let opened = Self::configure(&source, &name, callback, &geometry, log).and_then(|(reader, format)| {

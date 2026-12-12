@@ -1694,6 +1694,7 @@ dependencies = [
  "headshot",
  "headshot-ort",
  "headshot-v4l2",
+ "headstart-camera",
  "libc",
  "serde",
  "serde_json",

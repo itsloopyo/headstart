@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use headstart_camera::share::{self, Share};
+use headstart_camera::tap::Tap;
 use serde::{Deserialize, Serialize};
 
 use headshot::calibration::{Calibration, Centre, Tick};
@@ -82,6 +84,8 @@ pub struct Tuning {
     pub move_amount: f64,
     /// The camera's tilt is measured from its first frames and the centre levelled by it.
     pub camera_tilt: bool,
+    /// Other apps can pick the camera's picture, as HeadStart Camera.
+    pub share: bool,
 }
 
 impl Tuning {
@@ -132,6 +136,10 @@ pub struct SessionState {
     pub no_picture_s: Option<f64>,
     /// The camera's tilt, with [`Tuning::camera_tilt`].
     pub camera_tilt: Option<TiltState>,
+    /// The camera other apps can pick, with [`Tuning::share`]. The app says it in the player's
+    /// language (src-tauri/src/webcam.rs).
+    #[serde(skip)]
+    pub share: share::State,
     /// Why the session stopped, if it stopped on its own. The app says it in the player's
     /// language (src-tauri/src/webcam.rs).
     #[serde(skip)]
@@ -210,6 +218,8 @@ struct Shared {
     /// When the session started, on [`now_ns`]'s clock.
     started_ns: i64,
     press: Option<i64>,
+    /// Sharing that failed is to be tried again.
+    share_again: bool,
     centre: Option<Centre>,
     /// The field of view `centre` was taken at, which scales its position.
     centre_fov_deg: f64,
@@ -231,12 +241,14 @@ impl Shared {
                 recenter_missed: None,
                 no_picture_s: None,
                 camera_tilt: None,
+                share: share::State::Off,
                 error: None,
             },
             preview: None,
             tuning,
             started_ns: now_ns(),
             press: None,
+            share_again: false,
             centre,
             centre_fov_deg: tuning.fov_deg,
         }
@@ -364,6 +376,11 @@ impl Session {
         self.shared.lock().unwrap().press = Some(now_ns());
     }
 
+    /// Tries sharing the camera again, if it failed: what it lacked may be there now.
+    pub fn share_again(&self) {
+        self.shared.lock().unwrap().share_again = true;
+    }
+
     /// The centre in use and the field of view it was taken at, which stay readable after the
     /// session has stopped.
     pub fn centre(&self) -> Option<(Centre, f64)> {
@@ -383,7 +400,11 @@ impl Drop for Session {
 
 fn run(files: &Files, state_dir: &Path, camera_id: &str, target: SocketAddr, shared: &Mutex<Shared>, stop: &AtomicBool, log: &Log) -> Result<(), Failure> {
     let _mf = MfThread::init()?;
-    let camera = Camera::open(camera_id, state_dir, log)?;
+    let share = {
+        let log = log.clone();
+        Share::new(Arc::new(move |line: &str| log.line(line)))
+    };
+    let camera = Camera::open(camera_id, state_dir, log, share.tap())?;
     log.line(format_args!("opened {}", described(&camera)));
     {
         let mut s = shared.lock().unwrap();
@@ -394,8 +415,9 @@ fn run(files: &Files, state_dir: &Path, camera_id: &str, target: SocketAddr, sha
     }
     let (w, h) = (camera.format.width as usize, camera.format.height as usize);
     let shown = (camera.exposure.clone(), camera.focus.clone());
-    let mut webcam = Webcam { camera: Some(camera), id: camera_id.to_string(), state_dir: state_dir.to_path_buf(), log: log.clone(), shown };
-    let tracked = track(files, w, h, target, shared, stop, &mut webcam, log);
+    let mut sharing = Sharing { share, fps: camera.format.fps };
+    let mut webcam = Webcam { camera: Some(camera), id: camera_id.to_string(), state_dir: state_dir.to_path_buf(), log: log.clone(), shared: sharing.share.tap(), shown };
+    let tracked = track(files, w, h, target, shared, stop, &mut webcam, &mut sharing, log);
     // Closed rather than dropped: a camera that stalled may not close cleanly, which is an
     // error for the session to report, not a panic.
     let closed = webcam.close();
@@ -433,6 +455,7 @@ struct Webcam {
     id: String,
     state_dir: PathBuf,
     log: Log,
+    shared: Arc<Tap<share::Frame>>,
     /// The exposure and focus the session's state shows.
     shown: (Exposure, Focus),
 }
@@ -474,7 +497,7 @@ impl Source for Webcam {
         let size = (old.format.width, old.format.height);
         // Closed first: it puts the session's settings back, and the camera opens once.
         old.close().map_err(|e| Failure::from(e).after("closing it: "))?;
-        let camera = Camera::open(&self.id, &self.state_dir, &self.log).map_err(|e| Failure::from(e).after("opening it: "))?;
+        let camera = Camera::open(&self.id, &self.state_dir, &self.log, self.shared.clone()).map_err(|e| Failure::from(e).after("opening it: "))?;
         let (w, h) = (camera.format.width, camera.format.height);
         if (w, h) != size {
             let wrong = format!("it opened at {w}x{h}, not the {}x{} the session runs at", size.0, size.1);
@@ -552,9 +575,29 @@ impl Gap {
     }
 }
 
+/// The camera other apps see, at the rate the session's camera opened with.
+struct Sharing {
+    share: Share,
+    fps: f64,
+}
+
+impl Sharing {
+    /// Follows the settings, and puts how it goes in the session's state.
+    fn step(&mut self, on: bool, w: usize, h: usize, shared: &Mutex<Shared>) {
+        let again = std::mem::take(&mut shared.lock().unwrap().share_again);
+        let failed = matches!(self.share.state(), share::State::Failed(_));
+        if on && (!self.share.is_on() || again && failed) {
+            self.share.start(w as u32, h as u32, self.fps);
+        } else if !on && self.share.is_on() {
+            self.share.stop();
+        }
+        shared.lock().unwrap().state.share = self.share.state();
+    }
+}
+
 /// The session's loop over the `w` x `h` frames `source` hands it.
 #[allow(clippy::too_many_arguments)]
-fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<Shared>, stop: &AtomicBool, source: &mut impl Source, log: &Log) -> Result<(), Failure> {
+fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<Shared>, stop: &AtomicBool, source: &mut impl Source, sharing: &mut Sharing, log: &Log) -> Result<(), Failure> {
     let (mut tuning, centre) = {
         let s = shared.lock().unwrap();
         (s.tuning, s.centre.clone())
@@ -595,6 +638,7 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
             tuning = new_tuning;
         }
 
+        sharing.step(tuning.share, w, h, shared);
         live.tracker.set_registering(tuning.engine == Engine::Headlock);
         live.tracker.set_steadying(tuning.engine.steadies());
         let picture = source.read(&mut luma)?;
@@ -937,6 +981,7 @@ mod tests {
             move_filter: MoveFilter::webcam_default(),
             move_amount: WEBCAM_SMOOTHING.after_headlock,
             camera_tilt: false,
+            share: false,
         }
     }
 
@@ -1286,7 +1331,7 @@ mod tests {
             }
             frames_read += 1;
             Ok(Some(now_ns()))
-        }), &log)
+        }), &mut Sharing { share: Share::new(Arc::new(|_: &str| {})), fps: 30.0 }, &log)
         .unwrap();
         // Let the last sends out before the listener stops.
         std::thread::sleep(Duration::from_millis(300));

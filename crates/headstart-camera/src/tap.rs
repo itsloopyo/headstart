@@ -9,25 +9,30 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-#[derive(Default)]
-struct Slot {
-    frame: Option<Vec<u8>>,
-    /// Buffers done with, for the next frames.
-    spare: Vec<Vec<u8>>,
+struct Slot<T> {
+    frame: Option<T>,
+    /// Frames done with, whose memory the next ones take.
+    spare: Vec<T>,
 }
 
 /// One being filled, one waiting and one being published.
 const SPARE: usize = 2;
 
-#[derive(Default)]
-pub struct Tap {
+pub struct Tap<T = Vec<u8>> {
     wanted: AtomicBool,
     dropped: AtomicU64,
-    slot: Mutex<Slot>,
+    slot: Mutex<Slot<T>>,
     fresh: Condvar,
 }
 
-impl Tap {
+impl<T> Default for Tap<T> {
+    fn default() -> Tap<T> {
+        let slot = Slot { frame: None, spare: Vec::new() };
+        Tap { wanted: AtomicBool::new(false), dropped: AtomicU64::new(0), slot: Mutex::new(slot), fresh: Condvar::new() }
+    }
+}
+
+impl<T: Default> Tap<T> {
     /// Whether a viewer is there to see a frame: without one the capture copies nothing.
     pub fn wanted(&self) -> bool {
         self.wanted.load(Ordering::Acquire)
@@ -42,9 +47,9 @@ impl Tap {
         self.dropped.load(Ordering::Relaxed)
     }
 
-    /// Has `fill` write the newest frame into a buffer an earlier one may have left its bytes in,
+    /// Has `fill` write the newest frame over one done with, or over an empty one,
     /// where a viewer wants one. No lock is held meanwhile. An error leaves the waiting frame.
-    pub fn offer<E>(&self, fill: impl FnOnce(&mut Vec<u8>) -> Result<(), E>) -> Result<(), E> {
+    pub fn offer<E>(&self, fill: impl FnOnce(&mut T) -> Result<(), E>) -> Result<(), E> {
         if !self.wanted() {
             return Ok(());
         }
@@ -68,12 +73,10 @@ impl Tap {
 
     /// Waits up to `timeout` for a frame and takes it, leaving `done`, the last one taken, for
     /// the capture to fill again.
-    pub fn take(&self, done: Vec<u8>, timeout: Duration) -> Option<Vec<u8>> {
+    pub fn take(&self, done: T, timeout: Duration) -> Option<T> {
         let deadline = Instant::now() + timeout;
         let mut slot = self.slot.lock().expect("the shared camera's slot");
-        if done.capacity() > 0 {
-            slot.keep(done);
-        }
+        slot.keep(done);
         loop {
             if let Some(frame) = slot.frame.take() {
                 return Some(frame);
@@ -92,8 +95,8 @@ impl Tap {
     }
 }
 
-impl Slot {
-    fn keep(&mut self, buffer: Vec<u8>) {
+impl<T> Slot<T> {
+    fn keep(&mut self, buffer: T) {
         if self.spare.len() < SPARE {
             self.spare.push(buffer);
         }
@@ -116,14 +119,14 @@ mod tests {
 
     #[test]
     fn with_no_viewer_nothing_is_copied() {
-        let tap = Tap::default();
+        let tap: Tap = Tap::default();
         tap.offer(|_| -> Result<(), Infallible> { panic!("filled with nobody looking") }).unwrap();
         assert_eq!(tap.take(Vec::new(), Duration::ZERO), None);
     }
 
     #[test]
     fn a_slow_viewer_gets_the_newest_frame_and_loses_the_rest() {
-        let tap = Tap::default();
+        let tap: Tap = Tap::default();
         tap.set_wanted(true);
         for n in 1..=100 {
             offer(&tap, n);
@@ -135,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_viewer_that_never_takes_holds_up_neither_the_capture_nor_memory() {
-        let tap = Tap::default();
+        let tap: Tap = Tap::default();
         tap.set_wanted(true);
         let mut buffers = std::collections::HashSet::new();
         let started = Instant::now();
@@ -153,7 +156,7 @@ mod tests {
 
     #[test]
     fn a_frame_that_could_not_be_filled_leaves_the_one_waiting() {
-        let tap = Tap::default();
+        let tap: Tap = Tap::default();
         tap.set_wanted(true);
         offer(&tap, 1);
         assert_eq!(tap.offer(|_| Err("torn")), Err("torn"));
@@ -162,7 +165,7 @@ mod tests {
 
     #[test]
     fn a_waiting_publisher_is_woken_by_a_frame() {
-        let tap = std::sync::Arc::new(Tap::default());
+        let tap = std::sync::Arc::new(Tap::<Vec<u8>>::default());
         tap.set_wanted(true);
         let waiting = {
             let tap = tap.clone();

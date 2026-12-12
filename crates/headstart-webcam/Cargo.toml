@@ -12,6 +12,7 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+headstart-camera = { path = "../headstart-camera" }
 headshot = { path = "../../headshot-runtime/crates/headshot" }
 headshot-ort = { path = "../../headshot-runtime/crates/headshot-ort" }
 serde.workspace = true

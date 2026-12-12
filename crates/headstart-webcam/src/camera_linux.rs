@@ -5,10 +5,12 @@
 //! rules camera.rs has on Windows, and the same record of the settings to put back.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use headshot::camera::Format;
 use headshot_v4l2::{v4l2, Camera as Device, Read};
+use headstart_camera::{share::Frame, tap::Tap};
 use serde::Serialize;
 
 use crate::exposure::{self, Controller, Setting};
@@ -59,9 +61,10 @@ pub struct CameraInfo {
     pub name: String,
 }
 
-/// The cameras there are, in the order headshot-v4l2 gives them.
+/// The cameras there are, in the order headshot-v4l2 gives them, without HeadStart's own, which
+/// shows what this one tracks with.
 pub fn list() -> Result<Vec<CameraInfo>, Error> {
-    Ok(headshot_v4l2::list()?.into_iter().map(|c| CameraInfo { id: c.id, name: c.name }).collect())
+    Ok(headshot_v4l2::list()?.into_iter().filter(|c| !headstart_camera::is_own(&c.id, &c.name)).map(|c| CameraInfo { id: c.id, name: c.name }).collect())
 }
 
 /// Who runs the camera's exposure.
@@ -114,14 +117,20 @@ pub struct Camera {
     focus_hold: Option<focus::Hold>,
     /// Frames in a row with no whole picture in them.
     unreadable: u64,
+    /// Where the camera's frames go for other apps to see, while one is looking.
+    shared: Arc<Tap<Frame>>,
     log: Log,
 }
 
 impl Camera {
     /// Opens the camera with the id `id`. The settings the session changes are recorded in
-    /// `state_dir` until it puts them back.
-    pub fn open(id: &str, state_dir: &Path, log: &Log) -> Result<Camera, Error> {
+    /// `state_dir` until it puts them back. Its frames go to `shared` too while another app looks
+    /// at them, as the camera sent them: their colour is decoded off this thread.
+    pub fn open(id: &str, state_dir: &Path, log: &Log, shared: Arc<Tap<Frame>>) -> Result<Camera, Error> {
         let device = Device::open(Some(id))?;
+        if headstart_camera::is_own(&device.info.id, &device.info.name) {
+            return Err(headshot_v4l2::Error::NotFound(id.to_string()).into());
+        }
         log.line(format_args!("{}", device.about));
         let mut camera = Camera {
             name: device.info.name.clone(),
@@ -139,6 +148,7 @@ impl Camera {
             frames: 0,
             focus_hold: None,
             unreadable: 0,
+            shared,
             log: log.clone(),
         };
         // A failure here closes the camera, which puts back what was changed.
@@ -159,7 +169,14 @@ impl Camera {
         if !std::mem::replace(&mut self.reading, true) {
             self.device.discard()?;
         }
-        let stamp = match self.device.read(luma, timeout)? {
+        let shared = &self.shared;
+        let share = |raw: headshot_v4l2::Raw<'_>| {
+            let Ok(()) = shared.offer(|frame| {
+                raw.copy_to(frame);
+                Ok::<(), std::convert::Infallible>(())
+            });
+        };
+        let stamp = match self.device.read_with(luma, timeout, share)? {
             Read::Frame(stamp) => stamp,
             Read::Nothing => return Ok(None),
             Read::Damaged(why) => {

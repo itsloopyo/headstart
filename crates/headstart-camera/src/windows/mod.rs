@@ -6,12 +6,17 @@
 //! service loads, and the pipe the frames go to that source by.
 
 mod pipe;
+mod publish;
 mod virtual_camera;
 
 use windows_core::GUID;
 
 pub use pipe::{Server, Stop, FOR_THE_CAMERA_SERVICE};
+pub use publish::{publish, Stopper};
 pub use virtual_camera::VirtualCamera;
+
+/// A whole picture: NV12, its rows tightly packed.
+pub type Frame = Vec<u8>;
 
 /// The media source's CLSID, which setup registers for every user.
 pub const SOURCE: GUID = GUID::from_u128(0x5d991f2d_99f7_4a13_878f_1b0c1e57a13c);
