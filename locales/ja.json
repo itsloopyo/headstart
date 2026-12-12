@@ -380,6 +380,7 @@
   "hotkey.press_for": "「{label}」の新しいキーを押してください。Escapeでキャンセルします",
   "hotkey.remove": "「{label}」から{key}を削除",
   "hotkey.unnamed": "このキーには対応していないため、ここでは設定できません。別のキーを選んでください。",
+  "installer.camera_at_restart": "HeadStart Cameraの削除を完了するには、PCを再起動してください。{where}のファイルをWindowsがまだ開いているため、このフォルダーはPCの再起動時に削除されます。",
   "installer.cli_in_use": "{what}を置き換えられません。実行中のため、Windowsが書き込みを許可していない可能性があります。headstart-cliをすべて閉じてから、もう一度お試しください。",
   "installer.cli_in_use_failed": "{what}を開けず、置き換えられませんでした。実行中のheadstart-cliをすべて閉じてから、インストーラーをもう一度実行してください。",
   "installer.files_in_use": "{what}を置き換えられません。中のファイルが使用中です。HeadStartでヘッドトラッキングをオンにしたゲームが起動していると起こります。ゲームを閉じてから、もう一度お試しください。",

@@ -398,6 +398,7 @@
   "hotkey.press_for": "Drücke die neue Taste für „{label}“ oder Escape zum Abbrechen",
   "hotkey.remove": "{key} aus „{label}“ entfernen",
   "hotkey.unnamed": "HeadStart kennt keinen Namen für diese Taste, deshalb geht sie hier nicht. Nimm eine andere.",
+  "installer.camera_at_restart": "Starte deinen PC neu, um HeadStart Camera vollständig zu entfernen. Windows hat noch eine Datei in {where} geöffnet und löscht den Ordner beim Neustart.",
   "installer.cli_in_use": "HeadStart kann {what} nicht ersetzen: Windows öffnet die Datei nicht zum Schreiben. Das passiert, solange sie läuft. Beende alle headstart-cli-Prozesse und versuche es dann noch einmal.",
   "installer.cli_in_use_failed": "HeadStart konnte {what} nicht öffnen, um es zu ersetzen. Beende alle laufenden headstart-cli-Prozesse und starte das Installationsprogramm noch mal.",
   "installer.files_in_use": "HeadStart kann {what} nicht ersetzen: Eine Datei darin wird gerade verwendet. Das passiert, solange ein Spiel läuft, in dem HeadStart Headtracking eingeschaltet hat. Beende das Spiel und versuche es dann noch einmal.",

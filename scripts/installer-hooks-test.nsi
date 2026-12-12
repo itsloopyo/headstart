@@ -8,6 +8,7 @@
 ;   no /HOOK=      PREINSTALL, a "new build" of backend\ (unreal: manifest and one profile;
 ;                  unity: manifest), POSTINSTALL
 ;   /HOOK=PREUNINSTALL, /HOOK=POSTUNINSTALL   that hook alone, as the uninstaller runs it
+;   /HOOK=UNINSTALL                           both, closing the window after them
 
 Unicode true
 !include LogicLib.nsh
@@ -45,11 +46,21 @@ Var PassiveMode
 !define HEADSTART_CONTENT "$INSTDIR\data\content"
 !define HEADSTART_UNINSTALL "Software\headstart-hooks-test"
 !define HEADSTART_CAMERA "$INSTDIR\camera"
+!define HEADSTART_CAMERA_ROOT HKCU
+!define HEADSTART_CAMERA_CLASS "Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}"
 !define HEADSTART_AS_ADMIN "open"
 !include "${HOOKS}"
 
 Function .onGUIInit
   Call "${MUI_CUSTOMFUNCTION_GUIINIT}"
+FunctionEnd
+
+Function RunPreUninstall
+  !insertmacro NSIS_HOOK_PREUNINSTALL
+FunctionEnd
+
+Function RunPostUninstall
+  !insertmacro NSIS_HOOK_POSTUNINSTALL
 FunctionEnd
 
 Section Install
@@ -69,10 +80,15 @@ Section Install
   ClearErrors
   ${GetOptions} $0 "/HOOK=" $1
   ${If} $1 == "PREUNINSTALL"
-    !insertmacro NSIS_HOOK_PREUNINSTALL
+    Call RunPreUninstall
+    Return
+  ${ElseIf} $1 == "UNINSTALL"
+    Call RunPreUninstall
+    Call RunPostUninstall
+    SetAutoClose true
     Return
   ${ElseIf} $1 == "POSTUNINSTALL"
-    !insertmacro NSIS_HOOK_POSTUNINSTALL
+    Call RunPostUninstall
     Return
   ${EndIf}
   SetOutPath $INSTDIR

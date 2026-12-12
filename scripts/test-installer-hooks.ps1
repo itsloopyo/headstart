@@ -75,6 +75,37 @@ public static class HooksTestDesktop {
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     const string Name = "headstart-hooks-test";
     static IntPtr desktop;
+    delegate bool WindowProc(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetThreadDesktop(IntPtr desktop);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowProc proc, IntPtr parameter);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int id);
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr w, StringBuilder text, uint flags, uint ms, out IntPtr result);
+    // What the message boxes of the last run that was ended said.
+    public static string Said = "";
+    static void Read(int process) {
+        var said = new StringBuilder();
+        // Windows on another desktop take messages only from a thread that is on it.
+        var reader = new System.Threading.Thread(() => {
+            if (!SetThreadDesktop(desktop)) return;
+            EnumWindows((window, _) => {
+                int owner;
+                GetWindowThreadProcessId(window, out owner);
+                IntPtr label = owner == process ? GetDlgItem(window, 0xFFFF) : IntPtr.Zero;
+                if (label != IntPtr.Zero) {
+                    var text = new StringBuilder(2048);
+                    IntPtr length;
+                    SendMessageTimeoutW(label, 0x000D, (IntPtr)text.Capacity, text, 2, 5000, out length);
+                    said.AppendLine(text.ToString());
+                }
+                return true;
+            }, IntPtr.Zero);
+        });
+        reader.Start();
+        reader.Join();
+        Said = said.ToString();
+    }
     // The exit code, or -1 when it was still running after `ms` and was ended.
     public static long Run(string exe, string arguments, uint ms) {
         if (desktop == IntPtr.Zero) {
@@ -89,7 +120,9 @@ public static class HooksTestDesktop {
             throw new Win32Exception();
         CloseHandle(info.thread);
         try {
+            Said = "";
             if (WaitForSingleObject(info.process, ms) != 0) {
+                Read(info.id);
                 TerminateProcess(info.process, 1);
                 WaitForSingleObject(info.process, 0xFFFFFFFF);
                 return -1;
@@ -420,12 +453,19 @@ public static class UpdatingHeadstart {
     Write-Host 'an uninstall with HeadStart Camera set up'
     $d = Join-Path $work 'camera'
     New-Item -ItemType Directory $d | Out-Null
-    # A headstart-cli.exe that notes what it was run with. Built with a plain name: the compiler Add-Type runs takes no letters outside its code page.
+    # A headstart-cli.exe that notes what it was run with, then deletes the camera's registration
+    # and its files as the cli-deletes beside it says. Built with a plain name: the compiler Add-Type runs takes no letters outside its code page.
     $noter = Join-Path ([IO.Path]::GetTempPath()) "headstart-hooks-test-$([Guid]::NewGuid().ToString('N')).exe"
     Add-Type -OutputType ConsoleApplication -OutputAssembly $noter -TypeDefinition @'
 public static class Noter {
     public static void Main(string[] args) {
-        System.IO.File.AppendAllText(System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "cli-ran-with"), string.Join(" ", args));
+        string dir = System.AppDomain.CurrentDomain.BaseDirectory;
+        System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "cli-ran-with"), string.Join(" ", args));
+        string deletes = System.IO.Path.Combine(dir, "cli-deletes");
+        if (!System.IO.File.Exists(deletes)) return;
+        string what = System.IO.File.ReadAllText(deletes);
+        if (what.Contains("registration")) Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}");
+        if (what.Contains("files")) System.IO.Directory.Delete(System.IO.Path.Combine(dir, "camera"), true);
     }
 }
 '@
@@ -437,9 +477,33 @@ public static class Noter {
     Check ((Text "$d\cli-ran-with") -eq $null) 'and leaves the camera'
     Check ((Install $d 'PREUNINSTALL') -eq 0) 'the uninstaller exits 0'
     Check ((Text "$d\cli-ran-with") -eq 'camera-remove') 'and has headstart-cli take the camera out'
+
+    # The message box waits for a click, so the run that shows it counts as 'hung'.
+    function Uninstall-Camera([string]$deletes, [string]$options = '/P', [switch]$unregistered) {
+        Put "$d\camera\1-1\HeadstartCamera.dll" 'dll'
+        Put "$d\cli-deletes" $deletes
+        Remove-Item -LiteralPath 'HKCU:\Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}' -Recurse -ErrorAction SilentlyContinue
+        if (-not $unregistered) {
+            New-Item -Force 'HKCU:\Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}\InprocServer32' -Value 'a.dll' | Out-Null
+        }
+        $code = [HooksTestDesktop]::Run($passiveExe, "$options /HOOK=UNINSTALL /D=$d", 15000)
+        if ($code -eq -1) { return 'hung' }
+        return [int]$code
+    }
+    Check ((Uninstall-Camera 'registration') -eq 'hung') 'with the DLL still open in Windows it says to restart'
+    $strings = [IO.File]::ReadAllLines((Join-Path $repo 'src-tauri\installer-strings.nsh')) | Where-Object { $_ -match '^LangString headstart_camera_at_restart \d+ "(.*)"$' } | ForEach-Object { $Matches[1].Replace('$HeadstartWhere', "$d\camera") }
+    Check ($strings -contains [HooksTestDesktop]::Said.Trim()) 'and names the folder'
+    Check (Test-Path "$d\headstart-was-closed") 'having closed Headstart first'
+    Check ((Uninstall-Camera 'registration' '/S') -eq 0) 'and a silent uninstall does not stop to say it'
+    Check ((Uninstall-Camera 'registration files') -eq 0) 'with the camera gone it says nothing'
+    Check ((Uninstall-Camera '') -eq 0) 'nor with the camera left registered, which a restart does not remove'
+    Remove-Item -LiteralPath "$d\headstart-cli.exe"
+    Check ((Uninstall-Camera '') -eq 0) 'nor with the administrator prompt refused'
+    Check ((Uninstall-Camera '' -unregistered) -eq 0) 'nor with it refused over files that were never registered'
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath 'HKCU:\Software\headstart-hooks-test' -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath 'HKCU:\Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}' -Recurse -ErrorAction SilentlyContinue
 }
 
 if ($failures.Count -gt 0) {

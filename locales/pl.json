@@ -416,6 +416,7 @@
   "hotkey.press_for": "Naciśnij nowy klawisz ({label}) albo Escape, żeby anulować",
   "hotkey.remove": "Usuń {key} ({label})",
   "hotkey.unnamed": "HeadStart nie zna nazwy tego klawisza, więc nie można go tu ustawić. Wybierz inny.",
+  "installer.camera_at_restart": "Uruchom ponownie komputer, aby dokończyć usuwanie HeadStart Camera. Windows nadal ma otwarty plik w folderze {where} i usunie ten folder przy ponownym uruchomieniu komputera.",
   "installer.cli_in_use": "Nie można zastąpić {what}: Windows nie pozwala zapisać tego pliku, co zdarza się, gdy jest uruchomiony. Zamknij każdy headstart-cli i spróbuj ponownie.",
   "installer.cli_in_use_failed": "Nie udało się otworzyć {what}, żeby zastąpić ten plik. Zamknij każdy uruchomiony headstart-cli i uruchom instalator ponownie.",
   "installer.files_in_use": "Nie można zastąpić {what}: znajdujący się tam plik jest używany, co zdarza się, gdy działa gra, w której HeadStart włączył śledzenie głowy. Zamknij grę i spróbuj ponownie.",

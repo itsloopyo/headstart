@@ -158,12 +158,12 @@ fn place(home: &Path, ours: &str) -> Result<(), String> {
     let dll = to.join(DLL);
     let placed = fs::write(&dll, &file).map_err(|e| format!("writing {}: {e}", dll.display()));
     if let Err(e) = placed.and_then(|()| register(&dll).map_err(|e| format!("registering {}: {e}", dll.display()))) {
-        delete_folder(&to);
+        let _ = delete_folder(&to);
         return Err(e);
     }
     for old in folders(home).map_err(|e| format!("reading {}: {e}", home.display()))? {
         if old != to {
-            delete_folder(&old);
+            let _ = delete_folder(&old);
         }
     }
     Ok(())
@@ -183,17 +183,21 @@ fn folders(home: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// Deletes one of the media source's folders, or has Windows do it at the next restart where the
 /// camera service still has the DLL. Returns whether it is gone.
-fn delete_folder(dir: &Path) -> bool {
+fn delete_folder(dir: &Path) -> Result<bool, String> {
     let dll = dir.join(DLL);
     let _ = fs::remove_file(&dll);
     if fs::remove_dir(dir).is_ok() {
-        return true;
+        return Ok(true);
     }
-    for path in [&dll, dir] {
-        // SAFETY: the path lives through the call.
-        let _ = unsafe { MoveFileExW(PCWSTR(wide(path).as_ptr()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
+    for path in [&dll, dir].into_iter().filter(|p| p.exists()) {
+        delete_at_restart(path)?;
     }
-    false
+    Ok(false)
+}
+
+fn delete_at_restart(path: &Path) -> Result<(), String> {
+    // SAFETY: the path lives through the call.
+    unsafe { MoveFileExW(PCWSTR(wide(path).as_ptr()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT) }.map_err(|e| format!("deleting {}: {e}", path.display()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,26 +207,32 @@ pub enum Removed {
     AtRestart,
 }
 
-/// Takes out all that [`install`] put in. Run as administrator.
+/// Takes out all that [`install`] put in. Run as administrator. The registration goes last: the
+/// uninstaller cannot see how this ended, and reads a registration still there as a failure.
 pub fn remove() -> Result<Removed, String> {
+    let removed = remove_files(&home().map_err(|e| format!("finding Program Files: {e}"))?)?;
     // SAFETY: the path lives through the call.
     let deleted: WIN32_ERROR = unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, &HSTRING::from(class_key())) };
     if deleted != ERROR_FILE_NOT_FOUND {
         deleted.ok().map_err(|e| format!("deleting the registration: {e}"))?;
     }
-    let home = home().map_err(|e| format!("finding Program Files: {e}"))?;
-    let folders = match folders(&home) {
+    Ok(removed)
+}
+
+fn remove_files(home: &Path) -> Result<Removed, String> {
+    let folders = match folders(home) {
         Ok(folders) => folders,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Removed::Now),
         Err(e) => return Err(format!("reading {}: {e}", home.display())),
     };
     let _ = fs::remove_file(home.join(FAILURE));
-    let gone = folders.iter().filter(|f| !delete_folder(f)).count() == 0;
-    if gone && fs::remove_dir(&home).is_ok() {
+    // Every folder is tried before the first failure is reported.
+    let tried: Vec<_> = folders.iter().map(|f| delete_folder(f)).collect();
+    let gone = tried.into_iter().collect::<Result<Vec<_>, _>>()?.into_iter().all(|gone| gone);
+    if gone && fs::remove_dir(home).is_ok() {
         return Ok(Removed::Now);
     }
-    // SAFETY: as above.
-    unsafe { MoveFileExW(PCWSTR(wide(&home).as_ptr()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT) }.map_err(|e| format!("deleting {}: {e}", home.display()))?;
+    delete_at_restart(home)?;
     Ok(Removed::AtRestart)
 }
 
@@ -236,6 +246,25 @@ mod tests {
         assert_eq!(version_of(&dll("1-1")), Some(1));
         assert_eq!(version_of(&dll("12-3")), Some(12));
         assert_eq!(version_of(&dll("proof")), None);
+    }
+
+    #[test]
+    fn removing_the_files_takes_every_folder_and_the_last_failure() {
+        let home = std::env::temp_dir().join(format!("headstart-camera-remove-{}", std::process::id()));
+        for dir in ["1-1", "1-2"] {
+            fs::create_dir_all(home.join(dir)).unwrap();
+            fs::write(home.join(dir).join(DLL), "dll").unwrap();
+        }
+        fs::write(home.join(FAILURE), "why").unwrap();
+        assert_eq!(remove_files(&home), Ok(Removed::Now));
+        assert!(!home.exists());
+        assert_eq!(remove_files(&home), Ok(Removed::Now));
+    }
+
+    #[test]
+    fn the_uninstaller_looks_for_the_registration_made_here() {
+        let hooks = include_str!("../../../../src-tauri/installer-hooks.nsh");
+        assert!(hooks.contains(&format!("\"{}\"", class_key())));
     }
 
     #[test]

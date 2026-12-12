@@ -380,6 +380,7 @@
   "hotkey.press_for": "‘{label}’에 쓸 새 키를 누르세요. 취소하려면 Esc를 누르세요",
   "hotkey.remove": "‘{label}’에서 {key} 제거",
   "hotkey.unnamed": "HeadStart가 이름을 모르는 키라서 설정할 수 없습니다. 다른 키를 고르세요.",
+  "installer.camera_at_restart": "HeadStart Camera 제거를 마치려면 PC를 다시 시작하세요. Windows가 다음 폴더의 파일을 아직 열어 두고 있으며, PC가 다시 시작될 때 이 폴더를 삭제합니다: {where}",
   "installer.cli_in_use": "{what} 교체 실패: Windows가 쓰기용으로 열지 못했습니다. 실행 중일 때 생기는 문제입니다. headstart-cli를 모두 종료하고 다시 시도하세요.",
   "installer.cli_in_use_failed": "{what} 파일을 교체하려고 열지 못했습니다. 실행 중인 headstart-cli를 모두 종료하고 설치 프로그램을 다시 실행하세요.",
   "installer.files_in_use": "{what} 교체 실패: 안에 있는 파일이 사용 중입니다. HeadStart로 헤드 트래킹을 켠 게임이 실행 중일 때 생기는 문제입니다. 게임을 종료하고 다시 시도하세요.",

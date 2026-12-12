@@ -380,6 +380,7 @@
   "hotkey.press_for": "กดปุ่มใหม่ของ {label} หรือกด Escape เพื่อยกเลิก",
   "hotkey.remove": "เอา {key} ออกจาก {label}",
   "hotkey.unnamed": "HeadStart ไม่รู้จักชื่อปุ่มนั้น จึงตั้งตรงนี้ไม่ได้ ลองใช้ปุ่มอื่น",
+  "installer.camera_at_restart": "รีสตาร์ตพีซีเพื่อลบ HeadStart Camera ให้เสร็จสมบูรณ์ Windows ยังเปิดไฟล์ใน {where} อยู่ และจะลบโฟลเดอร์นี้เมื่อพีซีรีสตาร์ต",
   "installer.cli_in_use": "HeadStart เขียนทับ {what} ไม่ได้: Windows ไม่ให้เปิดไฟล์เพื่อเขียน ซึ่งเกิดขึ้นเมื่อโปรแกรมนั้นรันอยู่ ปิด headstart-cli ทุกตัว แล้วลองอีกครั้ง",
   "installer.cli_in_use_failed": "HeadStart เปิด {what} เพื่อเขียนทับไม่สำเร็จ ปิด headstart-cli ทุกตัวที่รันอยู่ แล้วเปิดตัวติดตั้งอีกครั้ง",
   "installer.files_in_use": "HeadStart เขียนทับ {what} ไม่ได้: มีไฟล์ข้างในกำลังถูกใช้งาน ซึ่งเกิดขึ้นเมื่อเกมที่ HeadStart เปิด Head Tracking ไว้ยังรันอยู่ ปิดเกม แล้วลองอีกครั้ง",

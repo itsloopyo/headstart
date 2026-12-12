@@ -398,6 +398,7 @@
   "hotkey.press_for": "Appuyez sur la nouvelle touche ({label}), ou sur Échap pour annuler",
   "hotkey.remove": "Retirer {key} : {label}",
   "hotkey.unnamed": "HeadStart n'a pas de nom pour cette touche, elle ne peut donc pas être choisie ici. Prenez-en une autre.",
+  "installer.camera_at_restart": "Redémarrez votre PC pour terminer la suppression de HeadStart Camera. Windows a encore un fichier ouvert dans {where} et supprimera ce dossier au redémarrage.",
   "installer.cli_in_use": "HeadStart ne peut pas remplacer {what} : Windows refuse de l'ouvrir en écriture, ce qui arrive quand il est en cours d'exécution. Fermez tous les headstart-cli, puis réessayez.",
   "installer.cli_in_use_failed": "HeadStart n'a pas pu ouvrir {what} pour le remplacer. Fermez tous les headstart-cli en cours d'exécution, puis relancez l'installation.",
   "installer.files_in_use": "HeadStart ne peut pas remplacer {what} : un de ses fichiers est utilisé, ce qui arrive quand un jeu où HeadStart a activé le head tracking est en cours. Fermez le jeu, puis réessayez.",

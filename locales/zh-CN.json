@@ -380,6 +380,7 @@
   "hotkey.press_for": "按下“{label}”的新按键，或按 Esc 取消",
   "hotkey.remove": "从“{label}”中移除 {key}",
   "hotkey.unnamed": "HeadStart 认不出这个键，无法在这里设置。请换一个键。",
+  "installer.camera_at_restart": "请重启电脑，以完成 HeadStart Camera 的移除。Windows 仍打开着 {where} 中的文件，会在电脑重启时删除该文件夹。",
   "installer.cli_in_use": "HeadStart 无法替换 {what}：Windows 不允许写入，这个文件正在运行时就会这样。请关闭所有 headstart-cli，然后再试一次。",
   "installer.cli_in_use_failed": "HeadStart 无法打开 {what} 进行替换。请关闭所有正在运行的 headstart-cli，然后重新运行安装程序。",
   "installer.files_in_use": "HeadStart 无法替换 {what}：其中有文件正被占用。开启了 HeadStart 头部追踪的游戏还在运行时，就会这样。请关闭游戏，然后再试一次。",

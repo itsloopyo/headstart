@@ -57,6 +57,11 @@
 !ifndef HEADSTART_CAMERA
   !define HEADSTART_CAMERA "$PROGRAMFILES64\HeadStart Camera"
 !endif
+; Its registration, which camera-remove deletes last.
+!ifndef HEADSTART_CAMERA_CLASS
+  !define HEADSTART_CAMERA_ROOT HKLM
+  !define HEADSTART_CAMERA_CLASS "SOFTWARE\Classes\CLSID\{5D991F2D-99F7-4A13-878F-1B0C1E57A13C}"
+!endif
 !ifndef HEADSTART_AS_ADMIN
   !define HEADSTART_AS_ADMIN "runas"
 !endif
@@ -74,6 +79,8 @@ Var HeadstartWhere
 Var HeadstartClosed
 ; 1 in an update someone started by running the installer.
 Var HeadstartByHand
+; 1 in an uninstall that left HeadStart Camera's DLL for Windows to delete at the next restart.
+Var HeadstartCameraAtRestart
 !include "${__FILEDIR__}\installer-strings.nsh"
 
 ; Jumps to <label> when no one is to be asked: a silent install, or a Headstart updating itself
@@ -356,11 +363,25 @@ FunctionEnd
 !macro HEADSTART_REMOVE_CAMERA
   ${If} $UpdateMode <> 1
   ${AndIf} ${FileExists} "${HEADSTART_CAMERA}\*.*"
+    ; Tauri's uninstaller closes Headstart after PREUNINSTALL, and a Headstart that is sharing has
+    ; Windows hold the DLL. Cancel here leaves all of Headstart in place, the camera with it.
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
     DetailPrint "Removing HeadStart Camera"
     ClearErrors
     ExecShellWait "${HEADSTART_AS_ADMIN}" "$INSTDIR\headstart-cli.exe" "camera-remove" SW_HIDE
     ${If} ${Errors}
       DetailPrint "HeadStart Camera was not removed"
+    ${ElseIf} ${FileExists} "${HEADSTART_CAMERA}\*.*"
+      ; An elevated program's exit code does not come back here. camera-remove deletes the
+      ; registration once the files are gone or Windows has them to delete at the next restart.
+      SetRegView 64
+      ReadRegStr $HeadstartWhere ${HEADSTART_CAMERA_ROOT} "${HEADSTART_CAMERA_CLASS}\InprocServer32" ""
+      SetRegView lastused
+      ${If} $HeadstartWhere == ""
+        StrCpy $HeadstartCameraAtRestart 1
+      ${Else}
+        DetailPrint "HeadStart Camera was not removed"
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 !macroend
@@ -386,5 +407,10 @@ FunctionEnd
     ${IfNot} ${Errors}
       RMDir /r "${HEADSTART_CONTENT}.remove"
     ${EndIf}
+  ${EndIf}
+  ${If} $HeadstartCameraAtRestart = 1
+    StrCpy $HeadstartWhere "${HEADSTART_CAMERA}"
+    DetailPrint "$(headstart_camera_at_restart)"
+    MessageBox MB_ICONINFORMATION|MB_OK "$(headstart_camera_at_restart)" /SD IDOK
   ${EndIf}
 !macroend

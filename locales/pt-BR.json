@@ -398,6 +398,7 @@
   "hotkey.press_for": "Aperte a nova tecla de {label} ou Escape para cancelar",
   "hotkey.remove": "Remover {key} de {label}",
   "hotkey.unnamed": "O HeadStart não tem um nome para essa tecla, então ela não pode ser usada aqui. Escolha outra.",
+  "installer.camera_at_restart": "Reinicie o PC para terminar de remover a HeadStart Camera. O Windows ainda está com um arquivo aberto em {where} e vai excluir essa pasta quando o PC reiniciar.",
   "installer.cli_in_use": "O HeadStart não consegue substituir {what}: o Windows não deixa gravar nele, o que acontece enquanto está rodando. Feche todos os headstart-cli e tente de novo.",
   "installer.cli_in_use_failed": "O HeadStart não conseguiu abrir {what} para substituí-lo. Feche todos os headstart-cli que estiverem rodando e execute o instalador de novo.",
   "installer.files_in_use": "O HeadStart não consegue substituir {what}: um arquivo dessa pasta está em uso, o que acontece enquanto um jogo em que o HeadStart ativou o head tracking está aberto. Feche o jogo e tente de novo.",

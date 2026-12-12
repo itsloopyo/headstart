@@ -398,6 +398,7 @@
   "hotkey.press_for": "Yeni tuşa bas ({label}) ya da iptal için Escape'e bas",
   "hotkey.remove": "{key} tuşunu kaldır: {label}",
   "hotkey.unnamed": "HeadStart bu tuşun adını bilmiyor, o yüzden burada atanamaz. Başka bir tuş seç.",
+  "installer.camera_at_restart": "HeadStart Camera'nın kaldırılmasını tamamlamak için bilgisayarını yeniden başlat. Windows'ta şu klasördeki bir dosya hâlâ açık ve klasör, bilgisayarın yeniden başlatıldığında silinecek: {where}",
   "installer.cli_in_use": "HeadStart {what} dosyasını değiştiremiyor: Windows dosyayı yazmak için açmıyor. Bu, dosya çalışırken olur. Tüm headstart-cli programlarını kapat, sonra yeniden dene.",
   "installer.cli_in_use_failed": "HeadStart {what} dosyasını değiştirmek için açamadı. Çalışan tüm headstart-cli programlarını kapat, sonra yükleyiciyi yeniden çalıştır.",
   "installer.files_in_use": "HeadStart {what} klasörünü değiştiremiyor: içindeki bir dosya kullanımda. Bu, HeadStart'ın kafa takibini açtığı bir oyun çalışırken olur. Oyunu kapat, sonra yeniden dene.",

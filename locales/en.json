@@ -398,6 +398,7 @@
   "hotkey.press_for": "Press the new key for {label}, or Escape to cancel",
   "hotkey.remove": "Remove {key} from {label}",
   "hotkey.unnamed": "HeadStart has no name for that key, so it can't be set here. Pick another key.",
+  "installer.camera_at_restart": "Restart your PC to finish removing HeadStart Camera. Windows still has a file open in {where}, and deletes that folder when your PC restarts.",
   "installer.cli_in_use": "HeadStart cannot replace {what}: Windows will not open it for writing, which happens while it is running. Close every headstart-cli, then try again.",
   "installer.cli_in_use_failed": "HeadStart could not open {what} to replace it. Close every headstart-cli that is running, then run the installer again.",
   "installer.files_in_use": "HeadStart cannot replace {what}: a file in it is in use, which happens while a game HeadStart turned head tracking on in is running. Close the game, then try again.",

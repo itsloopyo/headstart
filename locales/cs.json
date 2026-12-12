@@ -416,6 +416,7 @@
   "hotkey.press_for": "Stiskni novou klávesu ({label}), nebo to zruš klávesou Escape",
   "hotkey.remove": "Odebrat {key}: {label}",
   "hotkey.unnamed": "HeadStart pro tuto klávesu nemá název, takže se tu nedá nastavit. Vyber jinou.",
+  "installer.camera_at_restart": "Restartujte počítač, aby se odebrání HeadStart Camera dokončilo. Windows má ve složce {where} stále otevřený soubor a smaže ji při restartu počítače.",
   "installer.cli_in_use": "HeadStart nemůže nahradit {what}: Windows ten soubor nechce otevřít pro zápis, což se stává, když program běží. Zavřete všechny spuštěné programy headstart-cli a pak to zkuste znovu.",
   "installer.cli_in_use_failed": "HeadStartu se nepodařilo otevřít {what}, aby ho nahradil. Zavřete všechny spuštěné programy headstart-cli a pak spusťte instalátor znovu.",
   "installer.files_in_use": "HeadStart nemůže nahradit {what}: některý soubor uvnitř se používá, což se stává, když běží hra, ve které HeadStart zapnul head tracking. Zavřete hru a pak to zkuste znovu.",

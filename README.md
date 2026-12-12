@@ -251,7 +251,9 @@ Some things to know:
 - On Linux, close OBS before you turn sharing on for the first time. The OBS in Ubuntu 24.04 can
   crash when any camera is plugged in or added.
 
-Uninstalling HeadStart takes the camera out again. If you use the `.tar.gz` or `rpm-ostree`, run
+Uninstalling HeadStart takes the camera out again. On Windows, it tells you if your PC
+needs a restart to finish that. If it does, `C:\Program Files\HeadStart Camera` stays until you restart.
+If you use the `.tar.gz` or `rpm-ostree`, run
 `sudo <HeadStart's folder>/lib/Headstart/bin/headstart-cli camera-remove` first (for `rpm-ostree` the folder
 is `/usr`).
 
