@@ -1664,6 +1664,7 @@ dependencies = [
 name = "headstart-cli"
 version = "0.1.3"
 dependencies = [
+ "headstart-camera",
  "headstart-core",
  "serde",
  "serde_json",

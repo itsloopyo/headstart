@@ -11,6 +11,8 @@ pub struct Usage(pub String);
 pub enum Failure {
     Usage(String),
     Core(Error),
+    /// HeadStart Camera could not be set up or taken out.
+    Camera(String),
 }
 
 impl From<Error> for Failure {

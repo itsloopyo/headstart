@@ -25,7 +25,7 @@ const DRIVER: &[u8] = b"v4l2 loopback\0";
 const TRY_FMT: u64 = 3 << 30 | 208 << 16 | (b'V' as u64) << 8 | 64;
 
 /// The device nodes with HeadStart's label, whoever made them.
-fn nodes() -> io::Result<Vec<PathBuf>> {
+pub fn nodes() -> io::Result<Vec<PathBuf>> {
     let dir = match std::fs::read_dir("/sys/class/video4linux") {
         Ok(dir) => dir,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),

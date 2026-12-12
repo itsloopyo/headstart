@@ -511,6 +511,28 @@ fn run(args: Args) -> Result<(), Failure> {
             println!("HeadStart {version} is installed.");
             Ok(())
         }
+        // Not in the help: Headstart runs these as administrator or root to set HeadStart Camera
+        // up, and its uninstallers to take it out again.
+        #[cfg(target_os = "linux")]
+        "camera-install" => {
+            reject_unknown(&args.rest, 0, &[])?;
+            match headstart_camera::linux::setup::install().map_err(Failure::Camera)? {
+                headstart_camera::linux::setup::Installed::ForGood => println!("HeadStart Camera is set up."),
+                headstart_camera::linux::setup::Installed::UntilRestart => {
+                    println!("HeadStart Camera is set up until this computer restarts, as v4l2loopback has options of your own under /etc/modprobe.d.");
+                }
+            }
+            Ok(())
+        }
+        #[cfg(target_os = "linux")]
+        "camera-remove" => {
+            reject_unknown(&args.rest, 0, &[])?;
+            match headstart_camera::linux::setup::remove().map_err(Failure::Camera)? {
+                headstart_camera::linux::setup::Removed::Now => println!("HeadStart Camera is gone."),
+                headstart_camera::linux::setup::Removed::AtRestart => println!("An app has HeadStart Camera open, so it goes when this computer restarts."),
+            }
+            Ok(())
+        }
         "version" => {
             let v = env!("CARGO_PKG_VERSION");
             if args.json {
@@ -567,6 +589,7 @@ fn main() -> ExitCode {
         Ok(()) => return ExitCode::SUCCESS,
         Err(Failure::Usage(m)) => ("usage", m, 2),
         Err(Failure::Core(e)) => (error_kind(&e), e.to_string(), 1),
+        Err(Failure::Camera(m)) => ("camera", m, 1),
     };
     if json {
         println!("{}", json!({ "error": { "kind": kind, "message": message } }));
