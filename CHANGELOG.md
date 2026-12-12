@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.4] - 2026-12-12
+
+### Added
+
+- a virtual camera's media source and the pipe its frames come down, for HeadStart Camera on Windows 11
+- the webcam session can share its colour picture with other apps, and never lists its own camera
+- HeadStart Camera on Linux, over a v4l2loopback device of its own
+- headstart-cli sets HeadStart Camera up on Linux and takes it out again
+- headstart-cli puts HeadStart Camera's DLL under Program Files and registers it, and takes both out again
+- headstart-cli sets up only the HeadStart Camera DLL it was built with, and loads no DLL put beside it
+- Share my camera lets OBS, Discord and other apps show the webcam HeadStart tracks with
+- L.A. Noire offers an ultrawide monitor's own resolutions however late HeadStart comes in, and keeps the one chosen
+
+### Fixed
+
+- a self-update no longer sits for 35 seconds while Windows tries to close HeadStart
+- L.A. Noire shows more at the sides on an ultrawide screen instead of cutting off the top and bottom
+
 ## [0.1.3] - 2026-12-11
 
 ### Added
