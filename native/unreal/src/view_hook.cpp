@@ -133,9 +133,10 @@ struct State {
     // LocalPlayer.AspectRatioAxisConstraint, which says what MinimalViewInfo.FOV measures
     // (MeasuredFov); -1 where it is not reflected, and GameFov is then not drawn.
     std::int32_t aspectConstraint = -1;
-    // The game's values of AspectRatio_MaintainYFOV, MaintainXFOV and MajorAxisFOV,
-    // in the order of kMaintainYFov, kMaintainXFov and kMajorAxisFov.
-    std::array<std::int64_t, 3> aspectAxes{};
+    // The game's values of AspectRatio_MaintainYFOV, MaintainXFOV, MajorAxisFOV and
+    // BestAxisFOV, in the order of kMaintainYFov, kMaintainXFov, kMajorAxisFov and
+    // kBestAxisFov. Only The Ascent's engine is known to have the last; -1 without it.
+    std::array<std::int64_t, 4> aspectAxes{-1, -1, -1, -1};
     // MinimalViewInfo.AspectRatio from Location; 0 where it is not reflected.
     std::ptrdiff_t aspectRatioAfterLocation = 0;
     // MinimalViewInfo.bConstrainAspectRatio's byte from Location and its bit; no bit where it
@@ -431,7 +432,8 @@ bool MaintainYFovSwitchOn() {
 }
 
 // What MinimalViewInfo.FOV measures for `controller`'s view (MeasuredFov). The viewport is
-// the game window's client area: a split screen's half is not told apart. Nothing when the
+// the game window's client area, or the player's own part of it where the first-person camera
+// knows the split (The Ascent): another game's split screen half is not told apart. Nothing when the
 // constraint or the window does not read.
 std::optional<FovMeasure> FovMeasureOf(std::uintptr_t controller, int player, std::uintptr_t viewInfo) {
     if (g.aspectConstraint < 0 || g_scene->PlayerField() < 0) return std::nullopt;
@@ -451,7 +453,8 @@ std::optional<FovMeasure> FovMeasureOf(std::uintptr_t controller, int player, st
         static const bool switchOn = MaintainYFovSwitchOn();
         atViewAspect = !switchOn;
     }
-    return MeasuredFov(constraint, constrained, viewAspect, window->cx, window->cy, atViewAspect);
+    const cu::split::Part part = g_firstPerson ? g_firstPerson->PartOf(player, controller) : cu::split::Part{};
+    return MeasuredFov(constraint, constrained, viewAspect, std::lround(window->cx * part.w), std::lround(window->cy * part.h), atViewAspect);
 }
 
 // The FOV the game thread drew `player`'s view at this frame onto a repeat call's view info.
@@ -1229,11 +1232,14 @@ void LogProfile() {
 // g.aspectAxes off the enum; false, with `why`, when an entry is not found.
 bool ReadAspectAxes(const cu::Objects& objects, std::string& why) {
     const char* entries[] = {"AspectRatio_MaintainYFOV", "AspectRatio_MaintainXFOV", "AspectRatio_MajorAxisFOV"};
-    for (std::size_t i = 0; i < g.aspectAxes.size(); ++i) {
+    for (std::size_t i = 0; i < std::size(entries); ++i) {
         const auto v = cu::EnumValue(objects, "/Script/Engine.EAspectRatioAxisConstraint", entries[i], why);
         if (!v) return false;
         g.aspectAxes[i] = *v;
     }
+    std::string absent;
+    g.aspectAxes[kBestAxisFov] =
+        cu::EnumValue(objects, "/Script/Engine.EAspectRatioAxisConstraint", "AspectRatio_BestAxisFOV", absent).value_or(-1);
     return true;
 }
 

@@ -23,6 +23,8 @@ namespace uht::view {
 constexpr std::uint8_t kMaintainYFov = 0;
 constexpr std::uint8_t kMaintainXFov = 1;
 constexpr std::uint8_t kMajorAxisFov = 2;
+// AspectRatio_BestAxisFOV, which The Ascent adds to the engine's three.
+constexpr std::uint8_t kBestAxisFov = 3;
 
 struct FovMeasure {
     ::cameraunlock::camera::FovAxis axis = ::cameraunlock::camera::FovAxis::Horizontal;
@@ -41,13 +43,16 @@ inline constexpr char kMaintainYFovSwitch[] = "r.UseLegacyMaintainYFOVViewMatrix
 // viewport for MaintainXFOV, and for MajorAxisFOV on a view wider than tall; for MaintainYFOV
 // horizontal at the view info's AspectRatio on UE5 and on a UE4 build with
 // kMaintainYFovSwitch (`atViewAspect`), where the ratio is set and the switch is off, its
-// default; vertical otherwise. `constraint` is the local
+// default; vertical otherwise. BestAxisFOV keeps the FOV horizontal across a viewport no wider
+// than the view info's AspectRatio, and on a wider one takes it as horizontal at that ratio and
+// shows more at the sides (The Ascent's own function, RVA 0x2a639c0, where entry 3 compares the
+// viewport's ratio with MinimalViewInfo.AspectRatio). `constraint` is the local
 // player's AspectRatioAxisConstraint, `constrained` and `viewAspect` the view info's
 // bConstrainAspectRatio and AspectRatio (0 where it is not reflected), `width` and `height`
 // the viewport's. Nothing for a constraint the engine does not have.
 inline std::optional<FovMeasure> MeasuredFov(std::uint8_t constraint, bool constrained, float viewAspect, long width,
                                              long height, bool atViewAspect) {
-    if (constraint > kMajorAxisFov) return std::nullopt;
+    if (constraint > kBestAxisFov) return std::nullopt;
     const double window = width > 0 && height > 0 ? static_cast<double>(width) / height : 0.0;
     // A view that constrains its aspect ratio (a letterboxed cutscene, a game locked to 16:9)
     // is projected horizontally at its own AspectRatio whatever the player's constraint says.
@@ -57,6 +62,10 @@ inline std::optional<FovMeasure> MeasuredFov(std::uint8_t constraint, bool const
     }
     if (constraint == kMaintainXFov || (constraint == kMajorAxisFov && width > height))
         return FovMeasure{::cameraunlock::camera::FovAxis::Horizontal, window, 1.0};
+    if (constraint == kBestAxisFov) {
+        if (window <= viewAspect) return FovMeasure{::cameraunlock::camera::FovAxis::Horizontal, window, 1.0};
+        atViewAspect = true;
+    }
     if (atViewAspect && viewAspect > 0 && std::isfinite(viewAspect))
         return FovMeasure{::cameraunlock::camera::FovAxis::Horizontal, viewAspect, window / viewAspect};
     return FovMeasure{::cameraunlock::camera::FovAxis::Vertical, 1.0, window};
@@ -81,6 +90,7 @@ inline std::string ViewShapeLine(std::uint8_t constraint, bool constrained, floa
     line += constraint == kMaintainYFov   ? "; the local player keeps the vertical FOV (MaintainYFOV), so a wider window shows more at the sides"
             : constraint == kMaintainXFov ? "; the local player keeps the horizontal FOV (MaintainXFOV), so a wider window shows less above and below"
             : constraint == kMajorAxisFov ? "; the local player keeps the FOV across the window's longer side (MajorAxisFOV)"
+            : constraint == kBestAxisFov  ? "; the local player keeps the FOV the view has at its own aspect ratio (BestAxisFOV), so a wider window shows more at the sides"
                                           : "; the local player's AspectRatioAxisConstraint is not one this backend knows";
     if (constrained && !(std::isfinite(viewAspect) && viewAspect > 0)) {
         line += "; the view holds its own aspect ratio, but its AspectRatio does not read as one";

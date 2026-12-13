@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include <cameraunlock/unreal/split_layout.h>
 #include <cameraunlock/unreal/ue_math.h>
 
 #include "body_turn.h"
@@ -111,6 +112,10 @@ public:
     // game's. `measure` is what the view info's FOV measures, where it reads.
     bool Place(std::uintptr_t controller, int player, cu::FVector& location, cu::FRotator& rotation,
                std::uintptr_t viewInfo, const std::optional<FovMeasure>& measure, std::optional<std::string>& held);
+
+    // Game thread: the part of the window `player`'s view is drawn in, where the steering module
+    // knows the split (The Ascent's couch co-op); the whole window otherwise.
+    cu::split::Part PartOf(int player, std::uintptr_t controller) const;
 
     // Any thread.
     View Last(int player) const;

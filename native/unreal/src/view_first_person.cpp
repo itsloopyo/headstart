@@ -117,15 +117,13 @@ void FirstPersonCamera::HoldNearClip() {
 }
 
 // The profile's vertical FOV as the view info's FOV: unchanged where the engine
-// measures it vertically, else across the player's view; 0 keeps the game's, as
-// does a window with no area (minimised). The view is the game window, or in The
-// Ascent's couch co-op split screen the player's own part of it.
+// measures it vertically, else horizontal at the aspect ratio it is measured at; 0 keeps the game's, as
+// does a window with no area (minimised).
 float FirstPersonCamera::OwnFov(int player, std::uintptr_t controller, const std::optional<FovMeasure>& measure) const {
     const double vertical = section_.fov;
     if (vertical <= 0) return 0;
     if (measure && measure->axis == ::cameraunlock::camera::FovAxis::Vertical) return static_cast<float>(vertical);
-    // A split screen's part is the viewport the engine projects across.
-    if (measure && steering_ != Steering::Ascent) return static_cast<float>(::cameraunlock::camera::fov::FromVertical(vertical, ::cameraunlock::camera::FovAxis::Horizontal, measure->aspect));
+    if (measure) return static_cast<float>(::cameraunlock::camera::fov::FromVertical(vertical, ::cameraunlock::camera::FovAxis::Horizontal, measure->aspect));
     if (!measure) {
         static bool said = false;
         if (!said)
@@ -136,10 +134,14 @@ float FirstPersonCamera::OwnFov(int player, std::uintptr_t controller, const std
     RECT rc{};
     const HWND window = window_.load();
     if (!window || !GetClientRect(window, &rc) || rc.right <= 0 || rc.bottom <= 0) return 0;
-    double width = rc.right, height = rc.bottom;
-    if (steering_ == Steering::Ascent)
-        if (const auto part = ascent::coop::PartOf(player, controller)) width *= part->w, height *= part->h;
+    const cu::split::Part part = PartOf(player, controller);
+    const double width = rc.right * part.w, height = rc.bottom * part.h;
     return static_cast<float>(::cameraunlock::camera::fov::FromVertical(vertical, ::cameraunlock::camera::FovAxis::Horizontal, width / height));
+}
+
+cu::split::Part FirstPersonCamera::PartOf(int player, std::uintptr_t controller) const {
+    if (steering_ != Steering::Ascent) return {};
+    return ascent::coop::PartOf(player, controller).value_or(cu::split::Part{});
 }
 
 std::uintptr_t FirstPersonCamera::BodyOf(std::uintptr_t controller, std::uintptr_t pawn, std::string& why) {

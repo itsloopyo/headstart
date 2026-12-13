@@ -17,6 +17,7 @@
 #include "first_person_hold.h"
 #include "view_flight.h"
 #include "view_fov.h"
+#include "steering_view.h"
 #include "view_scene.h"
 #include "weapon_view_fov.h"
 
@@ -34,7 +35,7 @@ void TestMeasuredFov() {
     const float none = 0.0f;
     const double wide = 1920.0 / 1080.0;
 
-    CHECK(!MeasuredFov(3, false, none, 1920, 1080, false));
+    CHECK(!MeasuredFov(4, false, none, 1920, 1080, false));
     CHECK(!MeasuredFov(255, true, 2.35f, 1920, 1080, true));
 
     // A constrained view is horizontal at its own aspect ratio, whatever the player's constraint.
@@ -52,6 +53,17 @@ void TestMeasuredFov() {
     CHECK(is(MeasuredFov(kMajorAxisFov, false, none, 1080, 1920, false), FovAxis::Vertical, 1.0));
     CHECK(is(MeasuredFov(kMajorAxisFov, false, none, 1000, 1000, false), FovAxis::Vertical, 1.0));
     CHECK(is(MeasuredFov(kMajorAxisFov, false, 1.5f, 1080, 1920, true), FovAxis::Horizontal, 1.5));
+
+    // BestAxisFOV (The Ascent): horizontal across a picture no wider than the view's own ratio,
+    // horizontal at that ratio on a wider one, switch or no switch.
+    const float own = 16.0f / 9.0f;
+    for (const bool atViewAspect : {false, true}) {
+        CHECK(is(MeasuredFov(kBestAxisFov, false, own, 1280, 1440, atViewAspect), FovAxis::Horizontal, 1280.0 / 1440.0));
+        CHECK(is(MeasuredFov(kBestAxisFov, false, own, 3440, 1440, atViewAspect), FovAxis::Horizontal, own));
+        CHECK(is(MeasuredFov(kBestAxisFov, false, own, 5120, 1440, atViewAspect), FovAxis::Horizontal, own));
+        CHECK(is(MeasuredFov(kBestAxisFov, false, none, 5120, 1440, atViewAspect), FovAxis::Vertical, 1.0));
+        CHECK(is(MeasuredFov(kBestAxisFov, true, own, 5120, 1440, atViewAspect), FovAxis::Horizontal, own));
+    }
 
     // MaintainYFOV: vertical on a build without the switch whatever the view's aspect ratio,
     // horizontal at it on one with it where the ratio is set.
@@ -72,6 +84,7 @@ void TestViewShapeLine() {
           "the game window is 5120x1440 (3.56:1); the local player keeps the horizontal FOV (MaintainXFOV), so a wider "
           "window shows less above and below; the view holds its own aspect ratio, 1.78:1, and the engine bars the window to it");
     CHECK(ViewShapeLine(kMajorAxisFov, false, 0.0f, 100, 100, 100, 100).find("(MajorAxisFOV)") != std::string::npos);
+    CHECK(ViewShapeLine(kBestAxisFov, false, 0.0f, 100, 100, 100, 100).find("(BestAxisFOV)") != std::string::npos);
     CHECK(ViewShapeLine(255, false, 0.0f, 100, 100, 100, 100).find("not one this backend knows") != std::string::npos);
     CHECK(ViewShapeLine(kMaintainYFov, false, 0.0f, 0, 0, 0, 0).find("0x0 (0.00:1);") != std::string::npos);
     CHECK(ViewShapeLine(kMaintainYFov, true, std::numeric_limits<float>::quiet_NaN(), 100, 100, 0, 0)
@@ -100,6 +113,35 @@ void TestHorizontalTan() {
     CHECK(Near(AcrossDeg(90.0, MeasuredFov(kMaintainYFov, false, 2.0f, 2000, 1000, true)), 90.0));
     CHECK(Near(half(AcrossDeg(90.0, MeasuredFov(kMaintainYFov, false, 2.0f, 4000, 1000, true))), 2.0));
     CHECK(Near(tanAt(85.0, kMaintainYFov, false, 2.0f, 1000, 1000, true), half(85.0) / 2));
+}
+
+// The Ascent's first person is 59 degrees up and down at every screen shape, and a mark `turn`
+// degrees off the view's middle lands where the engine's own matrix draws it: x by
+// aspect-at-16:9 over window aspect, y by the ratio alone (CalculateProjectionMatrixGivenView,
+// RVA 0x2a639c0). Read as horizontal across the window, as it was, the crosshair at 32:9 went
+// twice as far as the picture.
+void TestBestAxisCrosshair() {
+    constexpr double kVertical = 59.0, kTurn = 10.0;
+    constexpr double kRad = 3.14159265358979323846 / 180.0;
+    const float own = 16.0f / 9.0f;
+    const double up = std::tan(kVertical / 2 * kRad);
+    for (const auto& [w, h] : {std::pair{1920L, 1080L}, {3440L, 1440L}, {5120L, 1440L}, {2560L, 1440L}, {1280L, 1440L}}) {
+        const auto measure = MeasuredFov(kBestAxisFov, false, own, w, h, false);
+        CHECK(measure.has_value());
+        const double aspect = static_cast<double>(w) / h;
+        const double fov = cameraunlock::camera::fov::FromVertical(kVertical, measure->axis, measure->aspect);
+        CHECK(Near(HorizontalTan(fov, measure), up * aspect));
+        // The matrix: below the view's own ratio X is 1 / tan(FOV / 2), above it the FOV is made
+        // vertical at that ratio and X is that by height over width.
+        const double tanFov = std::tan(fov / 2 * kRad);
+        const double engineX = aspect <= own ? 1 / tanFov : own / tanFov / aspect;
+        double x = 0, y = 0;
+        const cameraunlock::unreal::FVector ahead{1000, 0, 0};
+        CHECK(uht::steering::Project(ahead, {0, 0, 0}, {0, kTurn, 0}, AcrossDeg(fov, measure), FovAxis::Horizontal,
+                                     static_cast<double>(w), static_cast<double>(h), x, y));
+        CHECK(Near(x, -std::tan(kTurn * kRad) * engineX));
+        CHECK(Near(y, 0.0));
+    }
 }
 
 void TestWeaponFovOverwrite() {
@@ -344,6 +386,7 @@ void TestLookDue() {
 
 int main() {
     uht::test::Run("TestMeasuredFov", [] { TestMeasuredFov(); });
+    uht::test::Run("TestBestAxisCrosshair", [] { TestBestAxisCrosshair(); });
     uht::test::Run("TestViewShapeLine", [] { TestViewShapeLine(); });
     uht::test::Run("TestHorizontalTan", [] { TestHorizontalTan(); });
     uht::test::Run("TestWeaponFovOverwrite", [] { TestWeaponFovOverwrite(); });

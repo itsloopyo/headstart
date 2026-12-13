@@ -673,8 +673,8 @@ std::uintptr_t CarriedGun(std::uintptr_t pawn) {
 }
 
 // Where the shot lands in the drawn picture, -1..1 across the whole window, x
-// right and y up: projected through the player's own part of a split screen,
-// which keeps the horizontal field of view. Nothing when the window has no
+// right and y up: projected through the player's own part of a split screen.
+// Nothing when the window has no
 // size or the game's split layout is not one the engine has; `valid` false
 // when the point is behind the view.
 struct Mark {
