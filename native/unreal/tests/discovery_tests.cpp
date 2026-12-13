@@ -26,6 +26,7 @@
 
 #include <cameraunlock/camera/head_bones.h>
 
+#include "ascent_pointer.h"
 #include "ascent_scan.h"
 #include "ascent_stick.h"
 #include "discovery.h"
@@ -2405,6 +2406,11 @@ void TestAscentModule() {
     std::vector<std::string> hidden;
     for (const ue::Path& path : shipped.firstPerson->hideComponents) hidden.push_back(path.text);
     CHECK((hidden == std::vector<std::string>{"pawn.Head_Armor_Mesh", "pawn.Hair_Mesh"}));
+    // Without it a safe area bends the walk round to the pushed key.
+    std::vector<std::pair<std::string, double>> held;
+    for (const auto& h : shipped.firstPerson->hold) held.emplace_back(h.path.text, h.value);
+    CHECK((held == std::vector<std::pair<std::string, double>>{
+                       {"pawn.PlayerInputHandlerComponent.MoodsToAllowMouseLooking", 0}}));
     CHECK(profile::Parse("schema = 1\n", "none").modules.empty());
     CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\n[[module]]\nname = \"unreal.nope\"\n", "unknown"); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\n[[module]]\n", "unnamed"); }));
@@ -2420,6 +2426,24 @@ void TestWeirdWestModule() {
                        "two steerings");
     }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[[module]]\nname = \"unreal.weird_west.steering\"\n", "no first person"); }));
+}
+
+void TestAscentPointer() {
+    std::printf("-- the ascent pointer\n");
+    using ascent::pointer::Step;
+    ascent::pointer::Hidden h;
+    CHECK(!Step(h, false, 1.0f));  // never hidden: the game's value is left alone
+    CHECK(Step(h, true, 0.8f) == std::optional<float>(0.0f));
+    CHECK(!Step(h, true, 0.0f));  // left at 0, ours or the game's
+    CHECK(Step(h, false, 0.0f) == std::optional<float>(0.8f));  // something to use, or the game's camera
+    CHECK(!Step(h, false, 0.8f));
+    // The game wrote its own value while the arrow was hidden: hidden again, and that value is given back.
+    CHECK(Step(h, true, 1.0f) == std::optional<float>(0.0f));
+    CHECK(Step(h, true, 0.5f) == std::optional<float>(0.0f));
+    CHECK(Step(h, false, 0.0f) == std::optional<float>(0.5f));
+    CHECK(Step(h, true, 1.0f) == std::optional<float>(0.0f));
+    CHECK(!Step(h, false, 0.6f));
+    CHECK(!h.hidden);
 }
 
 void TestAscentStick() {
@@ -3746,6 +3770,7 @@ int main() {
     Run("TestWeirdWestModule", [] { TestWeirdWestModule(); });
     Run("TestGtaTrilogyCamera", [] { TestGtaTrilogyCamera(); });
     Run("TestAscentScan", [] { TestAscentScan(); });
+    Run("TestAscentPointer", [] { TestAscentPointer(); });
     Run("TestAscentStick", [] { TestAscentStick(); });
     Run("TestHudAimMove", [] { TestHudAimMove(); });
     Run("TestScreenPositionLens", [] { TestScreenPositionLens(); });

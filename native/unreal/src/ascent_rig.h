@@ -15,7 +15,8 @@
 // eyes, put back when the view is the game's again: the name tag drawn under it
 // for an overhead camera is hidden; its reach for things to use is wider and
 // favours what the view is turned to; its bounds are wider, so a body the
-// engine thinks off screen is not skipped while its arms are out; and it holds
+// engine thinks off screen is not skipped while its arms are out; standing, it
+// faces the aim rather than up to 45 degrees off it; and it holds
 // its gun the way a first-person shooter does, at the hip and on the line out
 // of the eye with the aim button held, both hands on it.
 namespace uht::ascent::rig {

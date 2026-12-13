@@ -87,6 +87,17 @@ Fields g_f;
 cu::ScriptFunction g_setVisibility, g_setSphereRadius, g_setBoundsScale, g_componentLocation, g_componentRotation, g_aimingHigh;
 cu::ScriptFunction g_firePointLocation, g_firePointRotation;
 
+// The input handler's aim twist arc: how far, standing, the game lets the body
+// stay off the aim. It turns the body by a copy of the property, taken when
+// the handler is set up and whenever OnBlockTagsChanged runs (RVA 0x11efcb0),
+// so a write to the property is followed by a call of that.
+struct TwistArc {
+    std::int32_t handler = 0, arc = 0;
+    std::int32_t abilities = 0;  // GASComponent, which the refresh reads without asking whether it is set yet
+    std::uintptr_t refresh = 0;  // 0 where the build lacks any of it
+};
+TwistArc g_twist;
+
 template <class T>
 T Read(std::uintptr_t at) {
     return *reinterpret_cast<const T*>(at);
@@ -114,6 +125,9 @@ struct Dressed {
     std::uintptr_t mesh = 0;
     std::int32_t meshIndex = -1;
     float bounds = 1;
+    std::uintptr_t handler = 0;
+    std::int32_t handlerIndex = -1;
+    float twistArc = 0;
     cameraunlock::ads::AdsFade sights;
 };
 std::array<Dressed, kPlayers> g_dressed{};
@@ -159,6 +173,21 @@ void RestoreBounds(int player, Dressed& d) {
         log::Line("rig: player %d's body bounds scale is the game's %.2f again", player + 1, d.bounds);
     }
     d.mesh = 0;
+}
+
+void SetTwistArc(std::uintptr_t handler, float degrees) {
+    using ProcessEvent = void(__fastcall*)(std::uintptr_t, std::uintptr_t, void*);
+    Write(handler + g_twist.arc, degrees);
+    // It takes no parameters, so there is no block to pass.
+    reinterpret_cast<ProcessEvent>(g_d->processEvent)(handler, g_twist.refresh, nullptr);
+}
+
+void RestoreTwistArc(int player, Dressed& d) {
+    if (d.handler && Live(d.handler, d.handlerIndex) && Read<std::uintptr_t>(d.handler + g_twist.abilities)) {
+        SetTwistArc(d.handler, d.twistArc);
+        log::Line("rig: player %d's body stands up to %.0f degrees off the aim again, the game's", player + 1, d.twistArc);
+    }
+    d.handler = 0;
 }
 
 // The character blueprint's name tag widget, looked up on the pawn's class.
@@ -458,6 +487,38 @@ void WidenBounds(int player, Dressed& d, std::uintptr_t mesh) {
     log::Line("rig: player %d's body bounds scale %.1f (the game had %.2f)", player + 1, kBoundsScale, d.bounds);
 }
 
+void FaceTheAim(int player, Dressed& d, std::uintptr_t pawn) {
+    if (!g_twist.refresh) return;
+    const std::uintptr_t handler = Read<std::uintptr_t>(pawn + g_twist.handler);
+    if (!handler || (handler == d.handler && IndexOf(handler) == d.handlerIndex)) return;
+    if (!Read<std::uintptr_t>(handler + g_twist.abilities)) return;
+    RestoreTwistArc(player, d);
+    d.handler = handler;
+    d.handlerIndex = IndexOf(handler);
+    d.twistArc = Read<float>(handler + g_twist.arc);
+    SetTwistArc(handler, 0);
+    log::Line("rig: player %d's body stands facing the aim (the game let it %.0f degrees off)", player + 1, d.twistArc);
+}
+
+void FindTwistArc(const cu::Objects& objects) {
+    const char* paths[] = {
+        "/Script/TheAscent.TheAscentPlayerCharacter",
+        "/Script/TheAscent.TheAscentPlayerInputHandlerComponent",
+        "/Script/TheAscent.TheAscentPlayerInputHandlerComponent:OnBlockTagsChanged",
+    };
+    const auto t = objects.FindPaths({paths[0], paths[1], paths[2]});
+    try {
+        g_twist.handler = Offset(t[0], paths[0], "PlayerInputHandlerComponent", "ObjectProperty");
+        g_twist.arc = Offset(t[1], paths[1], "mDefaultAimTwistArc", "FloatProperty");
+        g_twist.abilities = Offset(t[1], paths[1], "GASComponent", "ObjectProperty");
+        if (!t[2]) throw std::runtime_error(std::string(paths[2]) + " is not loaded");
+        if (!g_refl->Properties(t[2]).empty()) throw std::runtime_error(std::string(paths[2]) + " takes parameters");
+        g_twist.refresh = t[2];
+    } catch (const std::exception& e) {
+        log::Line("rig: standing, the body stays off the aim as far as the game lets it: %s", e.what());
+    }
+}
+
 }  // namespace
 
 void Install(const ue::Discovery& discovery, const cu::Reflection& refl, skeleton::Animator& animator) {
@@ -490,6 +551,7 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, skeleto
     g_f.attachSocket = Offset(t[8], paths[8], "AttachSocketName", "NameProperty");
     g_f.relativeLocation = Offset(t[8], paths[8], "RelativeLocation", "StructProperty");
     g_f.relativeRotation = Offset(t[8], paths[8], "RelativeRotation", "StructProperty");
+    FindTwistArc(discovery.objects);
     g_setVisibility = cu::ScriptFunction(refl, pe, "/Script/UMG.Widget:SetVisibility");
     g_setSphereRadius = cu::ScriptFunction(refl, pe, "/Script/Engine.SphereComponent:SetSphereRadius");
     g_setBoundsScale = cu::ScriptFunction(refl, pe, "/Script/Engine.PrimitiveComponent:SetBoundsScale");
@@ -533,6 +595,7 @@ void Dress(const Frame& frame) {
     WeighFacing(frame.player, d, evaluator);
     const std::uintptr_t mesh = Read<std::uintptr_t>(frame.pawn + g_f.mesh);
     WidenBounds(frame.player, d, mesh);
+    FaceTheAim(frame.player, d, frame.pawn);
     cu::ScriptFunction::Frame high(g_aimingHigh);
     high.Call(frame.pawn);
     const bool aiming = (high.Get<std::uint8_t>("ReturnValue") & 1u) != 0;
@@ -552,6 +615,7 @@ void Undress(int player) {
     RestoreReach(player, d);
     RestoreFacing(player, d);
     RestoreBounds(player, d);
+    RestoreTwistArc(player, d);
     g_holder->Want(player, {});
     d = Dressed{};
 }

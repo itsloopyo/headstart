@@ -94,6 +94,15 @@ bone = "Head"
 hide_components = ["pawn.Head_Armor_Mesh", "pawn.Hair_Mesh"]
 eye_offset_m = [0, 0.06, 0.14]
 fov = 59
+# In a safe area the game takes a mouse left still for three seconds
+# (MouseIsLookingTimeThreshold) as the player walking without looking: it bends
+# the walk round to the pushed key (A to D went round through straight back in
+# 0.35 s) and turns the character at 400 degrees a second, where it turns at
+# once elsewhere (RVA 0x11f9ee0, asked by 0x11fd070 and 0x11e4620). The cursor
+# rests on the aim in first person, so that was always so. The field is a bit
+# for each mood it does this in, 8 in play, the safe areas' mood alone (rig run
+# 2026-12-13).
+hold = ["pawn.PlayerInputHandlerComponent.MoodsToAllowMouseLooking = 0"]
 
 # The game moves by its follow camera's yaw and aims at the world point under
 # the mouse cursor, so the first-person view is steered and aimed through the

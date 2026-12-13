@@ -20,6 +20,7 @@
 
 #include "ascent_coop.h"
 #include "ascent_pad_crosshair.h"
+#include "ascent_pointer.h"
 #include "ascent_scan.h"
 #include "ascent_stick.h"
 #include "ascent_rig.h"
@@ -650,6 +651,7 @@ void Released(const Frame& frame, Seat& seat) {
     seat.active = false;
     seat.controller = frame.controller;
     ReleaseSRWLockExclusive(&g_lock);
+    if (frame.player == 0) pointer::Release();
     rig::Undress(frame.player);
 }
 
@@ -818,6 +820,7 @@ void Settled(const Frame& frame, const Trace& trace) {
     const bool gamepad = seat.gamepad;
     const bool mouse = !gamepad && frame.player == 0;
     ReleaseSRWLockExclusive(&g_lock);
+    if (frame.player == 0) pointer::Update(frame.pawn);
     rig::Dress({frame.player, frame.pawn, weapon, eye, frame.facing, aim});
 #ifdef UHT_DEV_INPUT
     Probe(frame, aim);
@@ -847,6 +850,7 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, const c
     rig::Install(discovery, refl, animator);
     coop::Install(discovery, refl);
     pad_crosshair::Install(discovery, refl);
+    pointer::Install(discovery, refl);
     // The Ascent registers no raw mouse input of its own, so this takes nothing from it.
     raw_mouse::Start();
 #ifdef UHT_DEV_INPUT
