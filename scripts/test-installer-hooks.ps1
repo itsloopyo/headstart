@@ -460,6 +460,10 @@ public static class UpdatingHeadstart {
 public static class Noter {
     public static void Main(string[] args) {
         string dir = System.AppDomain.CurrentDomain.BaseDirectory;
+        if (args[0] == "firewall-check") {
+            System.Console.WriteLine(System.IO.File.Exists(System.IO.Path.Combine(dir, "firewall-rule")) ? "rule" : "no rule");
+            return;
+        }
         System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "cli-ran-with"), string.Join(" ", args));
         string deletes = System.IO.Path.Combine(dir, "cli-deletes");
         if (!System.IO.File.Exists(deletes)) return;
@@ -477,6 +481,20 @@ public static class Noter {
     Check ((Text "$d\cli-ran-with") -eq $null) 'and leaves the camera'
     Check ((Install $d 'PREUNINSTALL') -eq 0) 'the uninstaller exits 0'
     Check ((Text "$d\cli-ran-with") -eq 'camera-remove') 'and has headstart-cli take the camera out'
+
+    Remove-Item -LiteralPath "$d\cli-ran-with"
+    Put "$d\firewall-rule" 'there'
+    Check ((Install $d 'PREUNINSTALL' -update) -eq 0) 'with a firewall rule the uninstaller an update runs exits 0'
+    Check ((Text "$d\cli-ran-with") -eq $null) 'and leaves the rule'
+    Check ((Install $d 'PREUNINSTALL') -eq 0) 'with a firewall rule and the camera the uninstaller exits 0'
+    Check ((Text "$d\cli-ran-with") -eq 'camera-remove --firewall') 'and asks for an administrator once for both'
+    Remove-Item -LiteralPath "$d\cli-ran-with"
+    Remove-Item -LiteralPath "$d\camera" -Recurse
+    Remove-Item -LiteralPath "$d\headstart-was-closed" -ErrorAction SilentlyContinue
+    Check ((Install $d 'PREUNINSTALL') -eq 0) 'with a firewall rule alone the uninstaller exits 0'
+    Check ((Text "$d\cli-ran-with") -eq 'firewall-remove') 'and has headstart-cli take the rule out'
+    Check (Test-Path "$d\headstart-was-closed") 'having closed Headstart first'
+    Remove-Item -LiteralPath "$d\firewall-rule"
 
     # The message box waits for a click, so the run that shows it counts as 'hung'.
     function Uninstall-Camera([string]$deletes, [string]$options = '/P', [switch]$unregistered, [string]$class = '{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}') {

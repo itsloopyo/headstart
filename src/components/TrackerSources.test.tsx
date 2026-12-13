@@ -10,6 +10,8 @@ import type { TrackerView, WebcamView } from "@/lib/ipc";
 const ipcMock = vi.hoisted(() => ({
   holdTrackerPort: vi.fn(),
   lanAddress: vi.fn(),
+  firewallState: vi.fn(),
+  allowThroughFirewall: vi.fn(),
   webcamCameras: vi.fn(),
   startWebcam: vi.fn(),
   webcamPreview: vi.fn(),
@@ -42,6 +44,7 @@ beforeEach(() => {
   onWebcam.mockReset();
   ipcMock.holdTrackerPort.mockResolvedValue(undefined);
   ipcMock.lanAddress.mockResolvedValue("192.168.1.2");
+  ipcMock.firewallState.mockResolvedValue({ state: "open" });
   ipcMock.webcamCameras.mockResolvedValue([{ id: "cam1", name: "Cam" }]);
   // No frame yet: the preview asks and draws nothing.
   ipcMock.webcamPreview.mockResolvedValue(new ArrayBuffer(0));

@@ -21,6 +21,7 @@ serde_json = "1"
 
 [dependencies]
 headstart-camera = { path = "../crates/headstart-camera" }
+headstart-firewall = { path = "../crates/headstart-firewall" }
 headstart-core = { path = "../crates/headstart-core" }
 headstart-webcam = { path = "../crates/headstart-webcam" }
 headshot = { path = "../headshot-runtime/crates/headshot" }

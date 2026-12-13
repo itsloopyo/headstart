@@ -31,6 +31,7 @@ const ipcMock = vi.hoisted(() => ({
   webcamState: vi.fn(),
   webcamPreview: vi.fn(),
   lanAddress: vi.fn(),
+  firewallState: vi.fn(async () => ({ state: "open" })),
   holdTrackerPort: vi.fn(),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));

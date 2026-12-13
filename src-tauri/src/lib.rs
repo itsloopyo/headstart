@@ -13,7 +13,10 @@ mod clock;
 mod auto;
 mod boxart;
 mod content;
+#[cfg(windows)]
+mod elevate;
 mod enable;
+mod firewall;
 mod games;
 mod language;
 mod launch;
@@ -266,6 +269,8 @@ pub fn run() {
             share::set_up_shared_camera,
             webcam::open_headcam_site,
             webcam::lan_address,
+            firewall::firewall_state,
+            firewall::allow_through_firewall,
             oldmods::oldmod_uninstall,
             oldmods::oldmod_keep,
             oldmods::oldmod_check,

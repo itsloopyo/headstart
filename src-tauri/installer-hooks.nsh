@@ -85,6 +85,8 @@ Var HeadstartClosed
 Var HeadstartByHand
 ; 1 in an uninstall that left HeadStart Camera's DLL for Windows to delete at the next restart.
 Var HeadstartCameraAtRestart
+; " --firewall" in an uninstall that has HeadStart's Windows Firewall rule to take out.
+Var HeadstartFirewall
 !include "${__FILEDIR__}\installer-strings.nsh"
 
 ; Jumps to <label> when no one is to be asked: a silent install, or a Headstart updating itself
@@ -360,6 +362,39 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; Only a player who let HeadStart through Windows Firewall has a rule to take out, and reading the
+; rules asks for nothing.
+!macro HEADSTART_FIND_FIREWALL_RULE
+  StrCpy $HeadstartFirewall ""
+  ${If} $UpdateMode <> 1
+    nsExec::ExecToStack '"$INSTDIR\headstart-cli.exe" firewall-check'
+    Pop $HeadstartWhat
+    Pop $HeadstartWhere
+    StrCpy $HeadstartWhere $HeadstartWhere 4
+    ${If} $HeadstartWhat == 0
+    ${AndIf} $HeadstartWhere == "rule"
+      StrCpy $HeadstartFirewall " --firewall"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; With the camera set up as well, camera-remove takes the rule out (HEADSTART_REMOVE_CAMERA), so
+; Windows asks for an administrator once. With the prompt refused the rule stays, and lets
+; nothing in: it names a program that is gone.
+!macro HEADSTART_REMOVE_FIREWALL_RULE
+  ${If} $HeadstartFirewall != ""
+  ${AndIfNot} ${FileExists} "${HEADSTART_CAMERA}\*.*"
+    ; As for the camera below: Cancel here leaves HeadStart with its rule.
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+    DetailPrint "Removing HeadStart's Windows Firewall rule"
+    ClearErrors
+    ExecShellWait "${HEADSTART_AS_ADMIN}" "$INSTDIR\headstart-cli.exe" "firewall-remove" SW_HIDE
+    ${If} ${Errors}
+      DetailPrint "HeadStart's Windows Firewall rule was not removed"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 ; HeadStart Camera's DLL and its registration are under Program Files and HKLM, so taking them
 ; out asks for an administrator. Only a player who turned sharing on has them. It runs here, as
 ; headstart-cli.exe is gone by POSTUNINSTALL. With the prompt refused they stay: the DLL is then
@@ -372,7 +407,7 @@ FunctionEnd
     !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
     DetailPrint "Removing HeadStart Camera"
     ClearErrors
-    ExecShellWait "${HEADSTART_AS_ADMIN}" "$INSTDIR\headstart-cli.exe" "camera-remove" SW_HIDE
+    ExecShellWait "${HEADSTART_AS_ADMIN}" "$INSTDIR\headstart-cli.exe" "camera-remove$HeadstartFirewall" SW_HIDE
     ${If} ${Errors}
       DetailPrint "HeadStart Camera was not removed"
     ${ElseIf} ${FileExists} "${HEADSTART_CAMERA}\*.*"
@@ -399,6 +434,8 @@ FunctionEnd
     !insertmacro HEADSTART_MOVE "backend" "backend.uninstall-check"
     !insertmacro HEADSTART_MOVE "backend.uninstall-check" "backend"
   ${EndIf}
+  !insertmacro HEADSTART_FIND_FIREWALL_RULE
+  !insertmacro HEADSTART_REMOVE_FIREWALL_RULE
   !insertmacro HEADSTART_REMOVE_CAMERA
 !macroend
 

@@ -493,6 +493,9 @@ export type SharedCamera =
   | { state: "off" | "waiting" | "starting" | "ready" | "viewing" }
   | { state: "failed"; reason: Told };
 
+/** What Windows Firewall does to a tracker on another device. `closed` is what allowThroughFirewall puts right. */
+export type FirewallState = { state: "open" | "closed" | "all_blocked" | "managed" } | { state: "rule"; name: string };
+
 export interface WebcamView {
   settings: WebcamSettings;
   session: WebcamSession | null;
@@ -690,6 +693,9 @@ export const ipc = {
   storeOffers: (key: string) => invoke<StoreOffers>("store_offers", { key }),
   openStoreOffer: (key: string, store: StoreName, link: "install" | "page") => invoke<void>("open_store_offer", { key, store, link }),
   lanAddress: () => invoke<string>("lan_address"),
+  firewallState: () => invoke<FirewallState>("firewall_state"),
+  /** Windows asks for an administrator's permission first. Says how the firewall stands after. */
+  allowThroughFirewall: () => invoke<FirewallState>("allow_through_firewall"),
   defaultsState: () => invoke<DefaultsState>("defaults_state"),
   /** `expected` is the identity of the file the view read, null when there was none. */
   defaultsSetRows: (expected: string | null, edits: DefaultsEdit[]) =>

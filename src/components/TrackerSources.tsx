@@ -10,6 +10,7 @@ import { Problem } from "./OptionControls";
 import { primaryButton, smallButton } from "./buttons";
 import { Connection, PortField } from "./Connection";
 import { Failed } from "./Failed";
+import { Firewall } from "./Firewall";
 import { Card } from "./SourceCard";
 import { WebcamCard } from "./WebcamCard";
 import { WebcamSettings } from "./WebcamSettings";
@@ -134,6 +135,7 @@ export function TrackerSources({
         <p className="max-w-3xl text-sm text-muted">{t("tracker.opentrack.about", { port: String(port) })}</p>
         <Target address={address} addressError={addressError} port={port} />
         {tracker && <PortField id="opentrack-port" port={port} portSet={portSet} onPort={onPort} onResetPort={onResetPort} />}
+        {tracker && <Firewall tracker={tracker} />}
         <p className="max-w-3xl text-xs text-muted">
           {t("tracker.opentrack.players", { first: String(port + 1), last: String(port + 7), port: String(port) })}
         </p>

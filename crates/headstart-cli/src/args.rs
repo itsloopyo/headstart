@@ -13,6 +13,9 @@ pub enum Failure {
     Core(Error),
     /// HeadStart Camera could not be set up or taken out.
     Camera(String),
+    /// Windows Firewall could not be read or changed.
+    #[cfg(windows)]
+    Firewall(headstart_firewall::Error),
 }
 
 impl From<Error> for Failure {

@@ -27,6 +27,8 @@ use serde::Serialize;
 use serde_json::json;
 
 use args::{option, parse_args, pid, port, reject_unknown, Args, Failure};
+#[cfg(windows)]
+use args::take_flag;
 
 const HELP: &str = "\
 HeadStart command line
@@ -541,13 +543,38 @@ fn run(args: Args) -> Result<(), Failure> {
             println!("HeadStart Camera is set up.");
             Ok(())
         }
+        // `--firewall` takes the firewall's rule out too, so the uninstaller asks for an
+        // administrator once.
         #[cfg(windows)]
         "camera-remove" => {
-            reject_unknown(&args.rest, 0, &[])?;
+            let (firewall, rest) = take_flag(&args.rest, "--firewall");
+            reject_unknown(&rest, 0, &[])?;
+            let rule = if firewall { remove_firewall_rule() } else { Ok(()) };
             match headstart_camera::windows::setup::remove().map_err(Failure::Camera)? {
                 headstart_camera::windows::setup::Removed::Now => println!("HeadStart Camera is gone."),
                 headstart_camera::windows::setup::Removed::AtRestart => println!("Windows has HeadStart Camera's DLL open, and deletes it when this PC restarts."),
             }
+            rule
+        }
+        // Not in the help: Headstart runs the first as administrator to let trackers on other
+        // devices through Windows Firewall, and its uninstaller the others.
+        #[cfg(windows)]
+        "firewall-allow" => {
+            reject_unknown(&args.rest, 0, &[])?;
+            headstart_firewall::allow(&headstart_exe()?).map_err(Failure::Firewall)?;
+            println!("Windows Firewall lets HeadStart receive.");
+            Ok(())
+        }
+        #[cfg(windows)]
+        "firewall-remove" => {
+            reject_unknown(&args.rest, 0, &[])?;
+            remove_firewall_rule()
+        }
+        #[cfg(windows)]
+        "firewall-check" => {
+            reject_unknown(&args.rest, 0, &[])?;
+            let there = headstart_firewall::has_rule(&headstart_exe()?).map_err(Failure::Firewall)?;
+            println!("{}", if there { "rule" } else { "no rule" });
             Ok(())
         }
         "version" => {
@@ -565,6 +592,20 @@ fn run(args: Args) -> Result<(), Failure> {
         }
         other => Err(Failure::Usage(format!("unknown command '{other}'; run 'headstart-cli help'"))),
     }
+}
+
+/// The Headstart this headstart-cli came with. Never an argument: this runs as administrator.
+#[cfg(windows)]
+fn headstart_exe() -> Result<PathBuf, Failure> {
+    let cli = std::env::current_exe().map_err(|e| Error::Io { what: "locating headstart-cli".into(), source: e })?;
+    Ok(cli.with_file_name("headstart.exe"))
+}
+
+#[cfg(windows)]
+fn remove_firewall_rule() -> Result<(), Failure> {
+    headstart_firewall::remove(&headstart_exe()?).map_err(Failure::Firewall)?;
+    println!("Windows Firewall's rule for HeadStart is gone.");
+    Ok(())
 }
 
 /// `wine-load --exe <unix path> --started <ticks> --dll <unix path> --load-as <windows path>`:
@@ -607,13 +648,16 @@ fn main() -> ExitCode {
         Err(Failure::Usage(m)) => ("usage", m, 2),
         Err(Failure::Core(e)) => (error_kind(&e), e.to_string(), 1),
         Err(Failure::Camera(m)) => ("camera", m, 1),
+        #[cfg(windows)]
+        // The code is all that crosses back to the Headstart that had this run as administrator.
+        Err(Failure::Firewall(e)) => ("firewall", e.to_string(), e.code().0),
     };
     if json {
         println!("{}", json!({ "error": { "kind": kind, "message": message } }));
     } else {
         eprintln!("error: {message}");
     }
-    ExitCode::from(code)
+    std::process::exit(code)
 }
 
 #[cfg(test)]

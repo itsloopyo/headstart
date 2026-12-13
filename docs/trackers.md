@@ -99,6 +99,31 @@ left of the window.
 [Headcam](https://headcam.app) is my free app that turns your phone into a tracker. Point it at the
 same address and port.
 
+### Nothing arrives from my phone
+
+Check that the phone is on the same network as your PC, and that it sends to the address and port on the
+Tracker page. If it is, look at the firewall. Only other devices go through it: a tracker on the same
+PC isn't affected.
+
+**On Windows**, HeadStart checks this for you. When nothing has arrived for a few seconds and Windows
+Firewall could be the reason, the Tracker page says so. **Allow through firewall** asks for an administrator's
+permission, then adds a rule called **HeadStart head tracking**. It lets HeadStart receive UDP on any port, so you
+can change the port later without doing this again. If you once said no when Windows asked about
+HeadStart, the UDP blocks Windows made then are taken out. A rule someone made by hand stays, and the page
+tells you its name. Uninstalling HeadStart removes its own rule.
+
+HeadStart only looks at Windows Firewall. If you use another firewall, let HeadStart through there.
+
+**On Linux**, HeadStart doesn't check or change the firewall. If you have one on, open the ports yourself.
+These commands open player 1's port and the seven after it, for split screen:
+
+```sh
+sudo ufw allow 4242:4249/udp                                                             # ufw
+sudo firewall-cmd --permanent --add-port=4242-4249/udp && sudo firewall-cmd --reload     # firewalld
+```
+
+If you change the port in HeadStart, open the new one the same way.
+
 ## Split screen
 
 In local split screen, each player can have their own tracker. Player 1 uses the normal port (4242),

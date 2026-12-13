@@ -288,6 +288,9 @@ The `.deb` and the `.rpm` install those for you. All three update themselves, bu
 If HeadStart doesn't open, run `Headstart/bin/headstart` (or `headstart`, for the `.deb` and `.rpm`) in
 a terminal, and paste the output into [Discord](https://discord.gg/8H97rteh3b).
 
+If your phone's tracking doesn't reach HeadStart, your firewall may be blocking it.
+[Here's how to open the port](docs/trackers.md#nothing-arrives-from-my-phone).
+
 If a game has its own Linux version, pick a Proton version for it in Steam, under Properties >
 Compatibility. You don't need to do this for Project Zomboid. HeadStart tells you when a game
 is running its Linux version, and marks it on the Games page.

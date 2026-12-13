@@ -441,6 +441,7 @@ apply from the next frame.
 | `crates/headstart-cli/` | The command line |
 | `crates/headstart-webcam/` | The webcam tracker's camera, session and sender |
 | `crates/headstart-camera/` | HeadStart Camera: the frames for other apps, and setting the camera up on Windows and Linux |
+| `crates/headstart-firewall/` | Whether Windows Firewall lets a tracker on another device reach HeadStart, and the rule that does |
 | `crates/headstart-camera-source/` | The DLL Windows' camera service loads for HeadStart Camera |
 | `headshot-runtime/` | Submodule: the Headshot tracker and its models |
 | `native/<engine>/` | One backend each: source, tests, manifest and profiles |

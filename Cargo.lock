@@ -1624,6 +1624,7 @@ dependencies = [
  "headshot-ort",
  "headstart-camera",
  "headstart-core",
+ "headstart-firewall",
  "headstart-webcam",
  "libc",
  "parking_lot",
@@ -1668,6 +1669,7 @@ version = "0.1.6"
 dependencies = [
  "headstart-camera",
  "headstart-core",
+ "headstart-firewall",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1691,6 +1693,14 @@ dependencies = [
  "ureq",
  "windows-sys 0.61.2",
  "x11rb",
+]
+
+[[package]]
+name = "headstart-firewall"
+version = "0.1.6"
+dependencies = [
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

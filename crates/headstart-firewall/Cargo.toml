@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: LicenseRef-Headstart
+# Copyright (c) 2026 itsloopyo
+
+[package]
+name = "headstart-firewall"
+description = "Whether Windows Firewall lets trackers on other devices reach HeadStart, and the rule that does"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "=0.62.2"
+windows = { version = "=0.62.2", features = [
+  "Win32_Foundation",
+  "Win32_NetworkManagement_WindowsFirewall",
+  "Win32_System_Com",
+  "Win32_System_Environment",
+  "Win32_System_Ole",
+  "Win32_System_Variant",
+] }
