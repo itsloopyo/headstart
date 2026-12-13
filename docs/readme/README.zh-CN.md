@@ -4,6 +4,16 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
+<p align="center"><b>下载 HeadStart</b></p>
+
+<p align="center"><a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="72" alt="下载 Windows 版 HeadStart"></a></p>
+
+<p align="center">
+<a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="48" alt="下载 Ubuntu, Mint (.deb) 版 HeadStart"></a>
+<a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="48" alt="下载 Fedora (.rpm) 版 HeadStart"></a>
+<a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="48" alt="下载 Linux (.tar.gz) 版 HeadStart"></a>
+</p>
+
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="带头部追踪的 Portal 2"></p>
 
 给 PC 游戏加上头部追踪（也叫头瞄、头追）。用头看四周，用鼠标或手柄瞄准。

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="48" viewBox="0 0 220 48" role="img" aria-label="Ubuntu, Mint .deb">
+  <rect x="1" y="1" width="218" height="46" rx="10" fill="#32383f" stroke="#8b949e" stroke-opacity=".5"/>
+  <g transform="translate(17.5 13.5) scale(0.75)" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2v17M7 12.5l7 7 7-7M3 26h22"/></g>
+  <text x="49.5" y="30.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#fff">Ubuntu, Mint <tspan font-weight="400" font-size="14" fill-opacity=".9">.deb</tspan></text>
+</svg>

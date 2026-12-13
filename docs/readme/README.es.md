@@ -4,6 +4,16 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
+<p align="center"><b>Descargar HeadStart</b></p>
+
+<p align="center"><a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="72" alt="Descargar HeadStart para Windows"></a></p>
+
+<p align="center">
+<a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="48" alt="Descargar HeadStart para Ubuntu, Mint (.deb)"></a>
+<a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="48" alt="Descargar HeadStart para Fedora (.rpm)"></a>
+<a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="48" alt="Descargar HeadStart para Linux (.tar.gz)"></a>
+</p>
+
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 con head tracking"></p>
 
 Head tracking para juegos de PC. Mira a tu alrededor con la cabeza, apunta con el mouse o el gamepad.

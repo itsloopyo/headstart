@@ -2,6 +2,16 @@
 
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 
+<p align="center"><b>HeadStart 다운로드</b></p>
+
+<p align="center"><a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="72" alt="Windows용 HeadStart 다운로드"></a></p>
+
+<p align="center">
+<a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="48" alt="Ubuntu, Mint (.deb)용 HeadStart 다운로드"></a>
+<a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="48" alt="Fedora (.rpm)용 HeadStart 다운로드"></a>
+<a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="48" alt="Linux (.tar.gz)용 HeadStart 다운로드"></a>
+</p>
+
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="헤드 트래킹을 켠 Portal 2"></p>
 
 PC 게임용 헤드 트래킹입니다. 머리로 둘러보고, 조준은 마우스나 컨트롤러로 하세요.

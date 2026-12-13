@@ -4,6 +4,16 @@
 [English](README.md) | [简体中文](docs/readme/README.zh-CN.md) | [Русский](docs/readme/README.ru.md) | [Українська](docs/readme/README.uk.md) | [Español](docs/readme/README.es.md) | [Português (Brasil)](docs/readme/README.pt-BR.md) | [Deutsch](docs/readme/README.de.md) | [Français](docs/readme/README.fr.md) | [日本語](docs/readme/README.ja.md) | [Polski](docs/readme/README.pl.md) | [한국어](docs/readme/README.ko.md) | [Türkçe](docs/readme/README.tr.md) | [繁體中文](docs/readme/README.zh-TW.md) | [ไทย](docs/readme/README.th.md) | [Italiano](docs/readme/README.it.md) | [Čeština](docs/readme/README.cs.md)
 <!-- /languages -->
 
+<p align="center"><b>Download HeadStart</b></p>
+
+<p align="center"><a href="https://headstart.decoupled.cam/download/windows"><img src="assets/download-windows.svg" height="72" alt="Download HeadStart for Windows"></a></p>
+
+<p align="center">
+<a href="https://headstart.decoupled.cam/download/deb"><img src="assets/download-deb.svg" height="48" alt="Download HeadStart for Ubuntu, Mint (.deb)"></a>
+<a href="https://headstart.decoupled.cam/download/rpm"><img src="assets/download-rpm.svg" height="48" alt="Download HeadStart for Fedora (.rpm)"></a>
+<a href="https://headstart.decoupled.cam/download/tar"><img src="assets/download-tar.svg" height="48" alt="Download HeadStart for Linux (.tar.gz)"></a>
+</p>
+
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 with head tracking"></p>
 
 Head tracking for PC games. Look around with your head, aim with your mouse or controller.
@@ -262,7 +272,7 @@ is `/usr`).
 Pick the download for your distribution:
 
 - **Ubuntu 24.04, Mint 22, Pop!_OS and later:** the [`.deb`](https://headstart.decoupled.cam/download/deb).
-- **Fedora 40 and later, and Nobara:** the [`.x86_64.rpm`](https://github.com/itsloopyo/headstart/releases/latest). On Bazzite, Silverblue and other
+- **Fedora 40 and later, and Nobara:** the [`.x86_64.rpm`](https://headstart.decoupled.cam/download/rpm). On Bazzite, Silverblue and other
   image-based Fedoras, install it with `rpm-ostree install`. It doesn't update itself there:
   install each new version the same way.
 - **Anything else:** the [`.tar.gz`](https://headstart.decoupled.cam/download/tar). Unpack it somewhere in your home folder and run

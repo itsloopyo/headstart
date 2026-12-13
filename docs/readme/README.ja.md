@@ -4,6 +4,16 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
+<p align="center"><b>HeadStartをダウンロード</b></p>
+
+<p align="center"><a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="72" alt="Windows版HeadStartをダウンロード"></a></p>
+
+<p align="center">
+<a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="48" alt="Ubuntu, Mint (.deb)版HeadStartをダウンロード"></a>
+<a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="48" alt="Fedora (.rpm)版HeadStartをダウンロード"></a>
+<a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="48" alt="Linux (.tar.gz)版HeadStartをダウンロード"></a>
+</p>
+
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="ヘッドトラッキングを使ったPortal 2"></p>
 
 PCゲーム用のヘッドトラッキングです。頭で見回し、マウスやコントローラーで狙えます。
