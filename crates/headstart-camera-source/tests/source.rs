@@ -204,6 +204,99 @@ fn the_viewer_leaving_lets_the_capture_stop_copying_and_another_may_come() {
     }
 }
 
+/// Asks `stream` for a picture, as the camera service does, and waits for it.
+fn request(stream: &IMFMediaStream2) -> Vec<u8> {
+    unsafe {
+        stream.RequestSample(None).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let Ok(event) = stream.GetEvent(MF_EVENT_FLAG_NO_WAIT) else {
+                assert!(Instant::now() < deadline, "no picture came");
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            if event.GetType().unwrap() != MEMediaSample.0 as u32 {
+                continue;
+            }
+            let sample: IMFSample = IUnknown::try_from(&event.GetValue().unwrap()).unwrap().cast().unwrap();
+            let buffer = sample.ConvertToContiguousBuffer().unwrap();
+            let (mut data, mut len) = (std::ptr::null_mut(), 0);
+            buffer.Lock(&mut data, None, Some(&mut len)).unwrap();
+            let picture = std::slice::from_raw_parts(data, len as usize).to_vec();
+            buffer.Unlock().unwrap();
+            return picture;
+        }
+    }
+}
+
+fn wait_for_no_viewer(sender: &Sender) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while sender.tap.wanted() {
+        assert!(Instant::now() < deadline, "frames are still copied for a viewer that left");
+        sender.offer(&picture(0));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The camera service keeps one source for every viewer, and stops and starts its stream as they
+/// come and go or change its size or rate. OpenTrack had a black picture from its first moment, and
+/// every app after the first one had.
+#[test]
+fn a_stream_stopped_through_its_state_lets_the_capture_rest_and_starts_again() {
+    media_foundation();
+    let sender = Sender::start(shape());
+    let source: IMFMediaSourceEx = unsafe { activator(&sender.name, shape()).ActivateObject().unwrap() };
+    let start = || unsafe { source.Start(&source.CreatePresentationDescriptor().unwrap(), &GUID::zeroed(), &Default::default()) };
+    start().unwrap();
+    let stream: IMFMediaStream2 = unsafe {
+        let event = source.GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS(0)).unwrap();
+        assert_eq!(event.GetType().unwrap(), MENewStream.0 as u32);
+        IUnknown::try_from(&event.GetValue().unwrap()).unwrap().cast().unwrap()
+    };
+    // (Both ways on again, and both one after the other.)
+    let ways: [&dyn Fn(); 4] = [
+        &|| start().unwrap(),
+        &|| unsafe { stream.SetStreamState(MF_STREAM_STATE_RUNNING).unwrap() },
+        &|| {
+            start().unwrap();
+            unsafe { stream.SetStreamState(MF_STREAM_STATE_RUNNING).unwrap() }
+        },
+        &|| {
+            unsafe { stream.SetStreamState(MF_STREAM_STATE_RUNNING).unwrap() };
+            start().unwrap()
+        },
+    ];
+    let shows = |n| {
+        sender.wait_for_viewer();
+        sender.offer(&picture(n));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while request(&stream) != picture(n) {
+            assert!(Instant::now() < deadline, "the picture never came");
+        }
+    };
+    shows(0);
+    for (n, on) in (1..).zip(ways) {
+        unsafe {
+            stream.SetStreamState(MF_STREAM_STATE_STOPPED).unwrap();
+            assert_eq!(stream.GetStreamState().unwrap(), MF_STREAM_STATE_STOPPED);
+            assert_eq!(stream.RequestSample(None).unwrap_err().code(), MF_E_INVALIDREQUEST);
+        }
+        wait_for_no_viewer(&sender);
+        on();
+        assert_eq!(unsafe { stream.GetStreamState().unwrap() }, MF_STREAM_STATE_RUNNING);
+        shows(n);
+    }
+    unsafe {
+        stream.SetStreamState(MF_STREAM_STATE_PAUSED).unwrap();
+        assert_eq!(stream.RequestSample(None).unwrap_err().code(), MF_E_INVALIDREQUEST);
+        start().unwrap();
+        request(&stream);
+        source.Shutdown().unwrap();
+        assert_eq!(stream.SetStreamState(MF_STREAM_STATE_RUNNING).unwrap_err().code(), MF_E_SHUTDOWN);
+    }
+    wait_for_no_viewer(&sender);
+}
+
 #[test]
 fn a_viewer_that_leaves_before_headstart_sees_it_does_not_end_the_sharing() {
     media_foundation();

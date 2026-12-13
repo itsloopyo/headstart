@@ -60,7 +60,11 @@
 ; Its registration, which camera-remove deletes last.
 !ifndef HEADSTART_CAMERA_CLASS
   !define HEADSTART_CAMERA_ROOT HKLM
-  !define HEADSTART_CAMERA_CLASS "SOFTWARE\Classes\CLSID\{5D991F2D-99F7-4A13-878F-1B0C1E57A13C}"
+  !define HEADSTART_CAMERA_CLASS "SOFTWARE\Classes\CLSID\{0485C20D-41F2-421A-BAB2-43C6DEB8C420}"
+!endif
+; v0.1.4 to v0.1.6 registered this one, which stays until sharing is set up again.
+!ifndef HEADSTART_CAMERA_CLASS_1
+  !define HEADSTART_CAMERA_CLASS_1 "SOFTWARE\Classes\CLSID\{5D991F2D-99F7-4A13-878F-1B0C1E57A13C}"
 !endif
 !ifndef HEADSTART_AS_ADMIN
   !define HEADSTART_AS_ADMIN "runas"
@@ -376,6 +380,9 @@ FunctionEnd
       ; registration once the files are gone or Windows has them to delete at the next restart.
       SetRegView 64
       ReadRegStr $HeadstartWhere ${HEADSTART_CAMERA_ROOT} "${HEADSTART_CAMERA_CLASS}\InprocServer32" ""
+      ${If} $HeadstartWhere == ""
+        ReadRegStr $HeadstartWhere ${HEADSTART_CAMERA_ROOT} "${HEADSTART_CAMERA_CLASS_1}\InprocServer32" ""
+      ${EndIf}
       SetRegView lastused
       ${If} $HeadstartWhere == ""
         StrCpy $HeadstartCameraAtRestart 1

@@ -479,12 +479,13 @@ public static class Noter {
     Check ((Text "$d\cli-ran-with") -eq 'camera-remove') 'and has headstart-cli take the camera out'
 
     # The message box waits for a click, so the run that shows it counts as 'hung'.
-    function Uninstall-Camera([string]$deletes, [string]$options = '/P', [switch]$unregistered) {
+    function Uninstall-Camera([string]$deletes, [string]$options = '/P', [switch]$unregistered, [string]$class = '{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}') {
         Put "$d\camera\1-1\HeadstartCamera.dll" 'dll'
         Put "$d\cli-deletes" $deletes
         Remove-Item -LiteralPath 'HKCU:\Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}' -Recurse -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath 'HKCU:\Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C12}' -Recurse -ErrorAction SilentlyContinue
         if (-not $unregistered) {
-            New-Item -Force 'HKCU:\Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}\InprocServer32' -Value 'a.dll' | Out-Null
+            New-Item -Force "HKCU:\Software\Classes\CLSID\$class\InprocServer32" -Value 'a.dll' | Out-Null
         }
         $code = [HooksTestDesktop]::Run($passiveExe, "$options /HOOK=UNINSTALL /D=$d", 15000)
         if ($code -eq -1) { return 'hung' }
@@ -497,6 +498,7 @@ public static class Noter {
     Check ((Uninstall-Camera 'registration' '/S') -eq 0) 'and a silent uninstall does not stop to say it'
     Check ((Uninstall-Camera 'registration files') -eq 0) 'with the camera gone it says nothing'
     Check ((Uninstall-Camera '') -eq 0) 'nor with the camera left registered, which a restart does not remove'
+    Check ((Uninstall-Camera '' -class '{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C12}') -eq 0) 'nor with the one an earlier HeadStart registered left'
     Remove-Item -LiteralPath "$d\headstart-cli.exe"
     Check ((Uninstall-Camera '') -eq 0) 'nor with the administrator prompt refused'
     Check ((Uninstall-Camera '' -unregistered) -eq 0) 'nor with it refused over files that were never registered'
@@ -504,6 +506,7 @@ public static class Noter {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath 'HKCU:\Software\headstart-hooks-test' -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath 'HKCU:\Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}' -Recurse -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath 'HKCU:\Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C12}' -Recurse -ErrorAction SilentlyContinue
 }
 
 if ($failures.Count -gt 0) {

@@ -110,7 +110,6 @@ pub(crate) fn create(shape: Shape, pipe: String) -> windows_core::Result<IMFMedi
 #[derive(Default)]
 struct State {
     stream: Option<(IMFMediaStream2, Arc<Feed>)>,
-    running: Option<Running>,
     shut: bool,
 }
 
@@ -200,9 +199,6 @@ impl IMFMediaSource_Impl for Source_Impl {
             return Err(MF_E_UNSUPPORTED_TIME_FORMAT.into());
         }
         let mut state = self.state()?;
-        if state.running.is_some() {
-            return Err(MF_E_INVALID_STATE_TRANSITION.into());
-        }
         let mut selected = false.into();
         let mut stream = None;
         // SAFETY: calls on the caller's interface, which writes the two values.
@@ -218,25 +214,23 @@ impl IMFMediaSource_Impl for Source_Impl {
         let met = if state.stream.is_some() { MEUpdatedStream } else { MENewStream };
         if state.stream.is_none() {
             // SAFETY: makes a queue.
-            let feed = Arc::new(Feed { events: unsafe { MFCreateEventQueue()? }, shape: self.shape, inner: Mutex::default() });
+            let feed = Arc::new(Feed { events: unsafe { MFCreateEventQueue()? }, shape: self.shape, pipe: self.pipe.clone(), inner: Mutex::default(), reader: Mutex::default() });
             let made = Stream { feed: feed.clone(), source: self.to_interface::<IMFMediaSourceEx>().into(), descriptor: self.descriptor.clone(), _live: Live::new() };
             state.stream = Some((made.into(), feed));
         }
         let (stream, feed) = state.stream.as_ref().ok_or_else(missing)?;
         // SAFETY: a call on an interface this holds.
         unsafe { self.events.QueueEventParamUnk(met.0 as u32, &GUID::zeroed(), S_OK, stream)? };
-        let running = Running::start(feed.clone(), self.pipe.clone())?;
+        feed.start()?;
         post(&self.events, MESourceStarted)?;
-        post(&feed.events, MEStreamStarted)?;
-        state.running = Some(running);
-        Ok(())
+        post(&feed.events, MEStreamStarted)
     }
 
     fn Stop(&self) -> windows_core::Result<()> {
-        let mut state = self.state()?;
-        // Its thread has ended once it is dropped, so no sample follows the events below.
-        drop(state.running.take());
+        let state = self.state()?;
         if let Some((_, feed)) = &state.stream {
+            // No sample follows the events below.
+            feed.stop();
             post(&feed.events, MEStreamStopped)?;
         }
         post(&self.events, MESourceStopped)
@@ -247,15 +241,15 @@ impl IMFMediaSource_Impl for Source_Impl {
     }
 
     fn Shutdown(&self) -> windows_core::Result<()> {
-        let (running, stream) = {
+        let stream = {
             let mut state = self.state()?;
             state.shut = true;
-            (state.running.take(), state.stream.take())
+            state.stream.take()
         };
-        drop(running);
         // SAFETY: calls on interfaces this holds.
         unsafe {
             if let Some((_, feed)) = &stream {
+                feed.shut();
                 feed.events.Shutdown()?;
             }
             self.events.Shutdown()
@@ -345,7 +339,18 @@ no_ks_control!(Stream_Impl);
 struct Feed {
     events: IMFMediaEventQueue,
     shape: Shape,
+    pipe: String,
     inner: Mutex<Inner>,
+    /// Locked before `inner`, and never by the reader's own thread, which its end waits for.
+    reader: Mutex<Reader>,
+}
+
+#[derive(Default)]
+enum Reader {
+    #[default]
+    Stopped,
+    Running(Running),
+    Shut,
 }
 
 // SAFETY: Media Foundation's event queue and the requests' tokens are free-threaded.
@@ -368,6 +373,43 @@ struct Inner {
 }
 
 impl Feed {
+    /// The camera service starts a stream through the source or through the stream's own state,
+    /// and may do both.
+    fn start(self: &Arc<Self>) -> windows_core::Result<()> {
+        let mut reader = lock(&self.reader);
+        match *reader {
+            Reader::Shut => return Err(MF_E_SHUTDOWN.into()),
+            Reader::Running(ref running) if running.reading() => lock(&self.inner).paused = false,
+            Reader::Running(_) | Reader::Stopped => {
+                // One that failed goes first: its drop resets what the next one starts with.
+                *reader = Reader::Stopped;
+                *reader = Reader::Running(Running::start(self.clone())?);
+            }
+        }
+        Ok(())
+    }
+
+    /// The reading thread has ended once this returns.
+    fn stop(&self) {
+        let mut reader = lock(&self.reader);
+        if matches!(*reader, Reader::Running(_)) {
+            *reader = Reader::Stopped;
+        }
+    }
+
+    fn shut(&self) {
+        *lock(&self.reader) = Reader::Shut;
+    }
+
+    fn pause(&self) -> windows_core::Result<()> {
+        match *lock(&self.reader) {
+            Reader::Shut => return Err(MF_E_SHUTDOWN.into()),
+            Reader::Running(_) => lock(&self.inner).paused = true,
+            Reader::Stopped => return Err(MF_E_INVALID_STATE_TRANSITION.into()),
+        }
+        Ok(())
+    }
+
     fn sample(&self, frame: &[u8], token: Option<IUnknown>) -> windows_core::Result<IMFSample> {
         let width = self.shape.width as usize;
         let rows = self.shape.height as usize / 2 * 3;
@@ -442,11 +484,11 @@ impl Feed {
     }
 
     /// Passes frames on until `stop` is set.
-    fn run(&self, name: &str, stop: &Handle) -> windows_core::Result<()> {
+    fn run(&self, stop: &Handle) -> windows_core::Result<()> {
         let mut frame = Vec::new();
         while !stop.wait(Duration::ZERO) {
             // HeadStart may not serve the pipe yet, or any more.
-            if let Ok(mut pipe) = Pipe::open(name, self.shape) {
+            if let Ok(mut pipe) = Pipe::open(&self.pipe, self.shape) {
                 while !stop.wait(Duration::ZERO) {
                     match pipe.read(&mut frame, stop, CONNECT_AGAIN) {
                         Ok(Got::Frame) => self.frame(&mut frame)?,
@@ -471,18 +513,24 @@ struct Running {
 }
 
 impl Running {
-    fn start(feed: Arc<Feed>, pipe: String) -> windows_core::Result<Running> {
-        let stop = Arc::new(Handle::event()?);
-        *lock(&feed.inner) = Inner { running: true, sent: Some(Instant::now()), ..Inner::default() };
-        let (its_feed, its_stop) = (feed.clone(), stop.clone());
+    fn start(feed: Arc<Feed>) -> windows_core::Result<Running> {
+        let mut running = Running { feed, stop: Arc::new(Handle::event()?), thread: None };
+        *lock(&running.feed.inner) = Inner { running: true, sent: Some(Instant::now()), ..Inner::default() };
+        let (its_feed, its_stop) = (running.feed.clone(), running.stop.clone());
         let thread = std::thread::Builder::new().name("headstart-camera".into()).spawn(move || {
-            if let Err(e) = its_feed.run(&pipe, &its_stop) {
+            if let Err(e) = its_feed.run(&its_stop) {
                 // Ends the viewers' reads. The queue refuses it only once it is shut down.
                 // SAFETY: a call on an interface the feed holds.
                 let _ = unsafe { its_feed.events.QueueEventParamVar(MEError.0 as u32, &GUID::zeroed(), e.code(), &PROPVARIANT::default()) };
             }
         });
-        Ok(Running { feed, stop, thread: Some(thread.map_err(|_| missing())?) })
+        running.thread = Some(thread.map_err(|_| missing())?);
+        Ok(running)
+    }
+
+    /// False once its thread has failed.
+    fn reading(&self) -> bool {
+        self.thread.as_ref().is_some_and(|t| !t.is_finished())
     }
 }
 
@@ -529,17 +577,15 @@ impl IMFMediaStream_Impl for Stream_Impl {
 
 impl IMFMediaStream2_Impl for Stream_Impl {
     fn SetStreamState(&self, value: MF_STREAM_STATE) -> windows_core::Result<()> {
-        let mut inner = lock(&self.feed.inner);
         match value {
-            MF_STREAM_STATE_RUNNING => inner.paused = false,
-            MF_STREAM_STATE_PAUSED => inner.paused = true,
+            MF_STREAM_STATE_RUNNING => self.feed.start(),
+            MF_STREAM_STATE_PAUSED => self.feed.pause(),
             MF_STREAM_STATE_STOPPED => {
-                inner.paused = true;
-                inner.requests.clear();
+                self.feed.stop();
+                Ok(())
             }
-            _ => return Err(MF_E_INVALID_STATE_TRANSITION.into()),
+            _ => Err(MF_E_INVALID_STATE_TRANSITION.into()),
         }
-        Ok(())
     }
 
     fn GetStreamState(&self) -> windows_core::Result<MF_STREAM_STATE> {

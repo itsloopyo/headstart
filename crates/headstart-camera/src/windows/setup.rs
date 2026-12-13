@@ -22,15 +22,15 @@ use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
 };
 use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
-use windows_core::{w, HSTRING, PCWSTR, PWSTR};
+use windows_core::{w, GUID, HSTRING, PCWSTR, PWSTR};
 
-use super::SOURCE;
+use super::{EARLIER_SOURCES, SOURCE};
 use crate::image_digest::image_digest;
 use crate::NAME;
 
 /// Goes up when HeadStart needs a newer media source than the one set up, which asks the player
-/// to set it up again. (A build of HeadStart alone does not.)
-const VERSION: u32 = 1;
+/// to set it up again. (A build of HeadStart alone does not.) `SOURCE` changes with it.
+const VERSION: u32 = 2;
 
 /// The media source, in the folder of HeadStart's own programs and where setup puts it.
 pub const DLL: &str = "HeadstartCamera.dll";
@@ -57,12 +57,21 @@ fn home() -> windows_core::Result<PathBuf> {
     Ok(program_files()?.join(NAME))
 }
 
-fn class_key() -> String {
-    format!(r"SOFTWARE\Classes\CLSID\{{{SOURCE:?}}}")
+fn class_key(source: GUID) -> String {
+    format!(r"SOFTWARE\Classes\CLSID\{{{source:?}}}")
+}
+
+fn unregister(source: GUID) -> windows_core::Result<()> {
+    // SAFETY: the path lives through the call.
+    let deleted: WIN32_ERROR = unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, &HSTRING::from(class_key(source))) };
+    if deleted == ERROR_FILE_NOT_FOUND {
+        return Ok(());
+    }
+    deleted.ok()
 }
 
 fn registered() -> windows_core::Result<Option<PathBuf>> {
-    let key = HSTRING::from(format!(r"{}\InprocServer32", class_key()));
+    let key = HSTRING::from(format!(r"{}\InprocServer32", class_key(SOURCE)));
     let mut text = [0u16; 1024];
     let mut bytes = size_of_val(&text) as u32;
     // SAFETY: writes at most `bytes` into `text`.
@@ -161,6 +170,9 @@ fn place(home: &Path, ours: &str) -> Result<(), String> {
         let _ = delete_folder(&to);
         return Err(e);
     }
+    for earlier in EARLIER_SOURCES {
+        unregister(earlier).map_err(|e| format!("deleting an earlier registration: {e}"))?;
+    }
     for old in folders(home).map_err(|e| format!("reading {}: {e}", home.display()))? {
         if old != to {
             let _ = delete_folder(&old);
@@ -170,7 +182,7 @@ fn place(home: &Path, ours: &str) -> Result<(), String> {
 }
 
 fn register(dll: &Path) -> windows_core::Result<()> {
-    let class = class_key();
+    let class = class_key(SOURCE);
     Key::create(&class)?.set(PCWSTR::null(), NAME)?;
     let server = Key::create(&format!(r"{class}\InprocServer32"))?;
     server.set(w!("ThreadingModel"), "Both")?;
@@ -211,10 +223,8 @@ pub enum Removed {
 /// uninstaller cannot see how this ended, and reads a registration still there as a failure.
 pub fn remove() -> Result<Removed, String> {
     let removed = remove_files(&home().map_err(|e| format!("finding Program Files: {e}"))?)?;
-    // SAFETY: the path lives through the call.
-    let deleted: WIN32_ERROR = unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, &HSTRING::from(class_key())) };
-    if deleted != ERROR_FILE_NOT_FOUND {
-        deleted.ok().map_err(|e| format!("deleting the registration: {e}"))?;
+    for source in EARLIER_SOURCES.into_iter().chain([SOURCE]) {
+        unregister(source).map_err(|e| format!("deleting the registration: {e}"))?;
     }
     Ok(removed)
 }
@@ -264,7 +274,9 @@ mod tests {
     #[test]
     fn the_uninstaller_looks_for_the_registration_made_here() {
         let hooks = include_str!("../../../../src-tauri/installer-hooks.nsh");
-        assert!(hooks.contains(&format!("\"{}\"", class_key())));
+        for source in EARLIER_SOURCES.into_iter().chain([SOURCE]) {
+            assert!(hooks.contains(&format!("\"{}\"", class_key(source))), "{source:?}");
+        }
     }
 
     #[test]

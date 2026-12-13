@@ -24,8 +24,12 @@ pub fn supported() -> bool {
 /// A whole picture: NV12, its rows tightly packed.
 pub type Frame = Vec<u8>;
 
-/// The media source's CLSID, which setup registers for every user.
-pub const SOURCE: GUID = GUID::from_u128(0x5d991f2d_99f7_4a13_878f_1b0c1e57a13c);
+/// The media source's CLSID, which setup registers for every user. A new media source takes a new
+/// one, and the last goes to `EARLIER_SOURCES`: the camera service keeps the DLL it has loaded for a
+/// CLSID, whatever is registered for it later, and can run for as long as the computer does.
+pub const SOURCE: GUID = GUID::from_u128(0x0485c20d_41f2_421a_bab2_43c6deb8c420);
+/// v0.1.4 to v0.1.6 had the first. Its picture was black after the stream first stopped.
+pub const EARLIER_SOURCES: [GUID; 1] = [GUID::from_u128(0x5d991f2d_99f7_4a13_878f_1b0c1e57a13c)];
 /// The attributes of the virtual camera that tell the source what to serve: the pipe's name, and
 /// the pictures' size and rate, each packed in 64 bits as Media Foundation packs them.
 pub const SOURCE_PIPE: GUID = GUID::from_u128(0x2c30b2b8_23e5_4789_a4e3_fbbd4e897e7e);
