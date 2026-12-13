@@ -95,6 +95,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/ascent_coop.cpp
         src/ascent_pad_crosshair.cpp
         src/ascent_pointer.cpp
+        src/ascent_markers.cpp
         src/weird_west_steering.cpp
         src/gta_trilogy_steering.cpp
     )

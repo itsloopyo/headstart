@@ -281,4 +281,44 @@ std::set<std::uintptr_t> FindFireStartPoint(const cameraunlock::memory::Memory& 
     return out;
 }
 
+std::set<std::uintptr_t> FindWidgetPlacement(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
+                                             std::uintptr_t setPositionThunk) {
+    // The placement is two calls below the thunk in Steam build 26652125.
+    constexpr int kCallsDeep = 3;
+    // How far into the function its four arguments are kept.
+    constexpr std::size_t kPrologue = 0x40;
+    const auto dropsDepthSign = [&](std::uintptr_t function) {
+        for (const cameraunlock::memory::Range& part : code.Parts(function))
+            // movaps depth', depth; andps depth', mask; comiss depth', [rip+disp32]; ja +3; movaps depth, one
+            if (!Find(mem, part, {0x0f, 0x28, -1, 0x0f, 0x54, -1, 0x0f, 0x2f, -1, -1, -1, -1, -1, 0x77, 0x03, 0x0f, 0x28, -1}).empty())
+                return true;
+        return false;
+    };
+    // mov r64, r64 out of rcx, rdx, r8 and r9, either encoding, for a function of four arguments. The
+    // detour writes through the fourth, so a function of fewer must not be taken.
+    const auto keepsFour = [&](std::uintptr_t function) {
+        // PartAt gives only the first unwind part, and the opening may run on into the next.
+        const auto b = Bytes(mem, {function, function + kPrologue});
+        std::set<int> kept;
+        for (std::size_t i = 0; i + 3 <= b.size(); ++i) {
+            if ((b[i] & 0xf8) != 0x48 || (b[i + 2] & 0xc0) != 0xc0) continue;
+            const int reg = ((b[i] >> 2) & 1) << 3 | ((b[i + 2] >> 3) & 7), rm = (b[i] & 1) << 3 | (b[i + 2] & 7);
+            if (b[i + 1] == 0x8b) kept.insert(rm);
+            else if (b[i + 1] == 0x89) kept.insert(reg);
+        }
+        return kept.count(1) && kept.count(2) && kept.count(8) && kept.count(9);
+    };
+    std::set<std::uintptr_t> seen{setPositionThunk}, level{setPositionThunk}, out;
+    for (int depth = 0; depth < kCallsDeep; ++depth) {
+        std::set<std::uintptr_t> next;
+        for (const std::uintptr_t function : level)
+            for (const std::uintptr_t callee : DirectCallees(mem, code, module, function)) {
+                if (dropsDepthSign(callee) && function != setPositionThunk && keepsFour(function)) out.insert(function);
+                if (seen.insert(callee).second) next.insert(callee);
+            }
+        level = std::move(next);
+    }
+    return out;
+}
+
 }  // namespace uht::ascent

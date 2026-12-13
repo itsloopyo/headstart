@@ -26,6 +26,7 @@
 
 #include <cameraunlock/camera/head_bones.h>
 
+#include "ascent_markers.h"
 #include "ascent_pointer.h"
 #include "ascent_scan.h"
 #include "ascent_stick.h"
@@ -2651,6 +2652,57 @@ void TestAscentScan() {
                                                    0xc3},             // ret
                                                   {{0, other}, {5, fireStart}});
     CHECK(ascent::FindFireStartPoint(a, a, a.module, fireStartThunk, query) == std::set<std::uintptr_t>{fireStart});
+
+    // The game's projection, which drops the sign of the depth, and one that tests it as it is.
+    const auto projection = [&](std::uint8_t andps) {
+        return a.Function({0x0f, 0x28, 0xc1,                    // movaps xmm0, xmm1
+                           0x0f, andps, 0xc2,                   // andps xmm0, xmm2
+                           0x0f, 0x2f, 0x05, 0, 0, 0, 0,        // comiss xmm0, [rip]
+                           0x77, 0x03,                          // ja +3
+                           0x0f, 0x28, 0xcd,                    // movaps xmm1, xmm5
+                           0xc3});                              // ret
+    };
+    const auto calls = [&](std::uintptr_t callee) { return Calling(a, {0xe8, 0, 0, 0, 0, 0xc3}, {{0, callee}}); };
+    const std::uintptr_t dropsSign = projection(0x54);
+    const auto placement = [&](std::uintptr_t callee, std::uint8_t keepsR9) {
+        return Calling(a,
+                       {0x4d, 0x8b, keepsR9,  // mov r14, r9 (0xf1), or mov r14, r14
+                        0x4d, 0x8b, 0xf8,     // mov r15, r8
+                        0x4c, 0x8b, 0xe2,     // mov r12, rdx
+                        0x48, 0x8b, 0xf9,     // mov rdi, rcx
+                        0xe8, 0, 0, 0, 0,     // call callee
+                        0xc3},                // ret
+                       {{12, callee}});
+    };
+    const std::uintptr_t places = placement(dropsSign, 0xf1);
+    CHECK(ascent::FindWidgetPlacement(a, a, a.module, calls(calls(places))) == std::set<std::uintptr_t>{places});
+    CHECK(ascent::FindWidgetPlacement(a, a, a.module, calls(calls(placement(projection(0x58), 0xf1)))).empty());
+    // A build with the placement folded into its callers has nothing of its shape to detour.
+    CHECK(ascent::FindWidgetPlacement(a, a, a.module, placement(dropsSign, 0xf1)).empty());
+    CHECK(ascent::FindWidgetPlacement(a, a, a.module, calls(placement(dropsSign, 0xf6))).empty());
+    // The objective's marker calls the projection too, from elsewhere, and is left alone.
+    calls(dropsSign);
+    CHECK(ascent::FindWidgetPlacement(a, a, a.module, calls(places)) == std::set<std::uintptr_t>{places});
+}
+
+// A marker for something behind the view the engine projected through is kept out of the picture:
+// The Ascent's projection mirrors it in front, sliding the wrong way as the view turns.
+void TestAscentMarkers() {
+    std::printf("-- the ascent markers\n");
+    using ascent::markers::OutOfPicture;
+    const view::GivenView ahead{true, {100, 200, 50}, {0, 0, 0}};
+    CHECK(!OutOfPicture(ahead, {600, 200, 50}));
+    CHECK(!OutOfPicture(ahead, {110, 5200, 50}));  // far to the side, still ahead
+    CHECK(OutOfPicture(ahead, {-400, 200, 50}));
+    CHECK(OutOfPicture(ahead, {90, 5200, 50}));
+    CHECK(OutOfPicture(ahead, {100, 200, 50}));
+    // The head's turn decides, not the body's: 60 degrees to the right brings this one in and that one out.
+    const view::GivenView turned{true, {100, 200, 50}, {0, 60, 0}};
+    CHECK(!OutOfPicture(turned, {90, 5200, 50}));
+    CHECK(OutOfPicture(turned, {110, -4800, 50}));
+    const view::GivenView up{true, {0, 0, 0}, {80, 0, 0}};
+    CHECK(!OutOfPicture(up, {-10, 0, 500}));
+    CHECK(OutOfPicture(up, {10, 0, -500}));
 }
 
 // [reticle] movie: the Scaleform movie players whose viewport is the crosshair.
@@ -3770,6 +3822,7 @@ int main() {
     Run("TestWeirdWestModule", [] { TestWeirdWestModule(); });
     Run("TestGtaTrilogyCamera", [] { TestGtaTrilogyCamera(); });
     Run("TestAscentScan", [] { TestAscentScan(); });
+    Run("TestAscentMarkers", [] { TestAscentMarkers(); });
     Run("TestAscentPointer", [] { TestAscentPointer(); });
     Run("TestAscentStick", [] { TestAscentStick(); });
     Run("TestHudAimMove", [] { TestHudAimMove(); });

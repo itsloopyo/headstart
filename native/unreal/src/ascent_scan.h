@@ -55,4 +55,11 @@ std::set<std::uintptr_t> FindAimPointQuery(const cameraunlock::memory::Memory& m
 std::set<std::uintptr_t> FindFireStartPoint(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
                                             std::uintptr_t fireStartPointThunk, std::uintptr_t aimPointQuery);
 
+// Where a widget pinned to the world goes on screen, bool f(widget, const
+// FVector* point, const FVector2D* offset, FVector2D* out): within a few calls
+// of SetPositionOfWidget3D's native thunk, keeping four arguments in its
+// opening and itself calling the game's own projection, which drops the sign of the depth before it tests it for zero.
+std::set<std::uintptr_t> FindWidgetPlacement(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
+                                             std::uintptr_t setPositionThunk);
+
 }  // namespace uht::ascent

@@ -19,6 +19,7 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "ascent_coop.h"
+#include "ascent_markers.h"
 #include "ascent_pad_crosshair.h"
 #include "ascent_pointer.h"
 #include "ascent_scan.h"
@@ -858,6 +859,7 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, const c
     dev::LetGameMoveScriptedCursor();
 #endif
     Detour(targets, code.Map());
+    markers::Install(discovery, refl, code);
 }
 
 }  // namespace uht::ascent

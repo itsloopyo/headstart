@@ -52,6 +52,7 @@
 #include "ue_marker.h"
 #include "lean_trace.h"
 #include "gfx_movie.h"
+#include "given_view.h"
 #include "hud_texture.h"
 #include "im2d_quads.h"
 #include "ue_dev_console.h"
@@ -1155,6 +1156,7 @@ void ApplyTo(std::uintptr_t controller, void* outLocation, void* outRotation, st
     }
     l[0] = static_cast<R>(location.X), l[1] = static_cast<R>(location.Y), l[2] = static_cast<R>(location.Z);
     r[0] = static_cast<R>(rotation.Pitch), r[1] = static_cast<R>(rotation.Yaw), r[2] = static_cast<R>(rotation.Roll);
+    t_givenView = {true, location, rotation};
 }
 
 // Gameplay's calls for the view point of a player drawn in first person get the
