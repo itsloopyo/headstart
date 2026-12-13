@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5] - 2026-12-13
+
+### Added
+
+- the uninstaller says when a PC restart finishes removing HeadStart Camera
+- HeadStart finds the webcam's field of view by itself, so leaning moves the view the right distance
+
 ## [0.1.4] - 2026-12-12
 
 ### Added
