@@ -6,12 +6,9 @@
 
 <p align="center"><b>HeadStartをダウンロード</b></p>
 
-<p align="center"><a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="72" alt="Windows版HeadStartをダウンロード"></a></p>
-
 <p align="center">
-<a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="48" alt="Ubuntu, Mint (.deb)版HeadStartをダウンロード"></a>
-<a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="48" alt="Fedora (.rpm)版HeadStartをダウンロード"></a>
-<a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="48" alt="Linux (.tar.gz)版HeadStartをダウンロード"></a>
+<a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="36" alt="Windows版HeadStartをダウンロード"></a>
+<a href="../../README.md#linux"><img src="../../assets/download-linux.svg" height="36" alt="Linux"></a><a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="36" alt="Ubuntu, Mint (.deb)版HeadStartをダウンロード"></a><a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="36" alt="Fedora (.rpm)版HeadStartをダウンロード"></a><a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="36" alt="Linux (.tar.gz)版HeadStartをダウンロード"></a>
 </p>
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="ヘッドトラッキングを使ったPortal 2"></p>

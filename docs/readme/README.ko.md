@@ -4,12 +4,9 @@
 
 <p align="center"><b>HeadStart 다운로드</b></p>
 
-<p align="center"><a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="72" alt="Windows용 HeadStart 다운로드"></a></p>
-
 <p align="center">
-<a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="48" alt="Ubuntu, Mint (.deb)용 HeadStart 다운로드"></a>
-<a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="48" alt="Fedora (.rpm)용 HeadStart 다운로드"></a>
-<a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="48" alt="Linux (.tar.gz)용 HeadStart 다운로드"></a>
+<a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="36" alt="Windows용 HeadStart 다운로드"></a>
+<a href="../../README.md#linux"><img src="../../assets/download-linux.svg" height="36" alt="Linux"></a><a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="36" alt="Ubuntu, Mint (.deb)용 HeadStart 다운로드"></a><a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="36" alt="Fedora (.rpm)용 HeadStart 다운로드"></a><a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="36" alt="Linux (.tar.gz)용 HeadStart 다운로드"></a>
 </p>
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="헤드 트래킹을 켠 Portal 2"></p>

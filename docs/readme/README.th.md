@@ -6,12 +6,9 @@
 
 <p align="center"><b>ดาวน์โหลด HeadStart</b></p>
 
-<p align="center"><a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="72" alt="ดาวน์โหลด HeadStart สำหรับ Windows"></a></p>
-
 <p align="center">
-<a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="48" alt="ดาวน์โหลด HeadStart สำหรับ Ubuntu, Mint (.deb)"></a>
-<a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="48" alt="ดาวน์โหลด HeadStart สำหรับ Fedora (.rpm)"></a>
-<a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="48" alt="ดาวน์โหลด HeadStart สำหรับ Linux (.tar.gz)"></a>
+<a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="36" alt="ดาวน์โหลด HeadStart สำหรับ Windows"></a>
+<a href="../../README.md#linux"><img src="../../assets/download-linux.svg" height="36" alt="Linux"></a><a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="36" alt="ดาวน์โหลด HeadStart สำหรับ Ubuntu, Mint (.deb)"></a><a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="36" alt="ดาวน์โหลด HeadStart สำหรับ Fedora (.rpm)"></a><a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="36" alt="ดาวน์โหลด HeadStart สำหรับ Linux (.tar.gz)"></a>
 </p>
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 กับ Head Tracking"></p>

@@ -6,12 +6,9 @@
 
 <p align="center"><b>下载 HeadStart</b></p>
 
-<p align="center"><a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="72" alt="下载 Windows 版 HeadStart"></a></p>
-
 <p align="center">
-<a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="48" alt="下载 Ubuntu, Mint (.deb) 版 HeadStart"></a>
-<a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="48" alt="下载 Fedora (.rpm) 版 HeadStart"></a>
-<a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="48" alt="下载 Linux (.tar.gz) 版 HeadStart"></a>
+<a href="https://headstart.decoupled.cam/download/windows"><img src="../../assets/download-windows.svg" height="36" alt="下载 Windows 版 HeadStart"></a>
+<a href="../../README.md#linux"><img src="../../assets/download-linux.svg" height="36" alt="Linux"></a><a href="https://headstart.decoupled.cam/download/deb"><img src="../../assets/download-deb.svg" height="36" alt="下载 Ubuntu, Mint (.deb) 版 HeadStart"></a><a href="https://headstart.decoupled.cam/download/rpm"><img src="../../assets/download-rpm.svg" height="36" alt="下载 Fedora (.rpm) 版 HeadStart"></a><a href="https://headstart.decoupled.cam/download/tar"><img src="../../assets/download-tar.svg" height="36" alt="下载 Linux (.tar.gz) 版 HeadStart"></a>
 </p>
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="带头部追踪的 Portal 2"></p>
