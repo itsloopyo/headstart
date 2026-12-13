@@ -26,6 +26,7 @@
 
 #include <cameraunlock/camera/head_bones.h>
 
+#include "ascent_ammo.h"
 #include "ascent_markers.h"
 #include "ascent_pointer.h"
 #include "ascent_scan.h"
@@ -2685,6 +2686,40 @@ void TestAscentScan() {
     CHECK(ascent::FindWidgetPlacement(a, a, a.module, calls(places)) == std::set<std::uintptr_t>{places});
 }
 
+// Player one's ammo panel in couch co-op, as the game lays it out at 1280x720: the two panels
+// are 334 wide in a grid 39 from the right edge, player one's first.
+void TestAscentAmmo() {
+    std::printf("-- the ascent ammo panel\n");
+    using ascent::ammo::Layout;
+    using ascent::ammo::MoveTo;
+    Layout l{{-1215, -71}, {1922, 1081}, {668, 1010}, {334, 170}, 0};
+    const auto left = MoveTo(l, {0, 0, 0.5, 1});
+    CHECK(left && Near(left->x, 39 - 1215) && Near(left->y, 0));
+    const auto top = MoveTo(l, {0, 0, 1, 0.5});
+    CHECK(top && Near(top->x, 39 - 1215) && Near(top->y, -540.5));
+    l.column = 1;
+    const auto second = MoveTo(l, {0, 0, 0.5, 1});
+    CHECK(second && Near(second->x, 39 - 1215 - 334));
+    l.panelSize = {0, 0};
+    CHECK(!MoveTo(l, {0, 0, 0.5, 1}));  // folded away, so not laid out
+
+    using ascent::ammo::Point;
+    using ascent::ammo::Step;
+    const auto at = [](const std::optional<Point>& p, float x, float y) { return p && p->x == x && p->y == y; };
+    ascent::ammo::Held h;
+    CHECK(!Step(h, std::nullopt, {5, 0}));  // never moved, so the game's
+    CHECK(at(Step(h, Point{-100, 0}, {5, 0}), -95, 0));
+    CHECK(!Step(h, Point{-100, 0}, {-95, 0}));
+    CHECK(at(Step(h, Point{-200, 10}, {-95, 0}), -195, 10));  // the window changed size
+    CHECK(at(Step(h, std::nullopt, {-195, 10}), 5, 0));
+    CHECK(!Step(h, std::nullopt, {5, 0}));
+    Step(h, Point{-100, 0}, {5, 0});
+    CHECK(at(Step(h, Point{-100, 0}, {20, 0}), -80, 0));  // the game moved it meanwhile
+    CHECK(at(Step(h, std::nullopt, {-80, 0}), 20, 0));
+    Step(h, Point{-100, 0}, {5, 0});
+    CHECK(!Step(h, std::nullopt, {30, 0}));  // the game moved it as the split ended
+}
+
 // A marker for something behind the view the engine projected through is kept out of the picture:
 // The Ascent's projection mirrors it in front, sliding the wrong way as the view turns.
 void TestAscentMarkers() {
@@ -3822,6 +3857,7 @@ int main() {
     Run("TestWeirdWestModule", [] { TestWeirdWestModule(); });
     Run("TestGtaTrilogyCamera", [] { TestGtaTrilogyCamera(); });
     Run("TestAscentScan", [] { TestAscentScan(); });
+    Run("TestAscentAmmo", [] { TestAscentAmmo(); });
     Run("TestAscentMarkers", [] { TestAscentMarkers(); });
     Run("TestAscentPointer", [] { TestAscentPointer(); });
     Run("TestAscentStick", [] { TestAscentStick(); });

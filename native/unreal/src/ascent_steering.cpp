@@ -18,6 +18,7 @@
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
 
+#include "ascent_ammo.h"
 #include "ascent_coop.h"
 #include "ascent_markers.h"
 #include "ascent_pad_crosshair.h"
@@ -787,6 +788,7 @@ void ReleaseGone() {
 
 void Settled(const Frame& frame, const Trace& trace) {
     coop::Settled(frame.player, frame.controller, frame.drawn);
+    if (frame.player == 0) ammo::Update(frame.controller, coop::PartOf(0, frame.controller));
     Seat& seat = g_seats[static_cast<std::size_t>(frame.player)];
     if (frame.player == 0) ReleaseGone();
     seat.settledFrame = coop::PlayerOneFrames();
@@ -850,6 +852,7 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, const c
 
     rig::Install(discovery, refl, animator);
     coop::Install(discovery, refl);
+    ammo::Install(discovery, refl);
     pad_crosshair::Install(discovery, refl);
     pointer::Install(discovery, refl);
     // The Ascent registers no raw mouse input of its own, so this takes nothing from it.
