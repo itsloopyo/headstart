@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6] - 2026-12-13
+
+### Fixed
+
+- The Ascent's crosshair stays on the shot when the head turns on an ultrawide screen
+- Cyberpunk's AIM LOCK box stays on the enemy when the head turns on a bike or in a car
+
 ## [0.1.5] - 2026-12-13
 
 ### Added

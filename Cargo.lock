@@ -1589,7 +1589,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "headshot"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -1598,7 +1598,7 @@ dependencies = [
 
 [[package]]
 name = "headshot-ort"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "headshot",
  "ort",
@@ -1607,7 +1607,7 @@ dependencies = [
 
 [[package]]
 name = "headshot-v4l2"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "headshot",
  "libc",
@@ -1617,7 +1617,7 @@ dependencies = [
 
 [[package]]
 name = "headstart"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "dirs 6.0.0",
  "headshot",
@@ -1643,7 +1643,7 @@ dependencies = [
 
 [[package]]
 name = "headstart-camera"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "headshot-v4l2",
  "libc",
@@ -1655,7 +1655,7 @@ dependencies = [
 
 [[package]]
 name = "headstart-camera-source"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "headstart-camera",
  "windows",
@@ -1664,7 +1664,7 @@ dependencies = [
 
 [[package]]
 name = "headstart-cli"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "headstart-camera",
  "headstart-core",
@@ -1676,7 +1676,7 @@ dependencies = [
 
 [[package]]
 name = "headstart-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "brotli-decompressor",
  "dirs 6.0.0",
@@ -1695,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "headstart-webcam"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "headshot",
  "headshot-ort",
