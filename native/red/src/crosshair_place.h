@@ -62,6 +62,18 @@ inline bool OffScreen(const float last[2], float reach, float& left, float& top)
 // modules/builtin_crosshair.lua:317-322, tuned in game to 2.0).
 inline constexpr float kBracketScale = 2.0f;
 
+// A bracket canvas's margin for the crosshair's (`left`, `top`). On an aim lock
+// the game puts the canvas on its target, through the drawn view, by the
+// canvas's translation, and a margin on top of that carries it off the target
+// the other way from the head. With nothing locked the translation is exactly
+// zero, in first person and the chase camera alike (read off
+// crosshair_brackets_v2 on a bike, game 2.51).
+inline void BracketMargin(const float translation[2], float left, float top, float out[2]) {
+    const bool locked = translation[0] != 0 || translation[1] != 0;
+    out[0] = locked ? 0 : left * kBracketScale;
+    out[1] = locked ? 0 : top * kBracketScale;
+}
+
 // The on-hit and on-kill markers are placed in screen pixels, not in the
 // crosshair's HUD units: the kill marker's root takes the pixels as its margin,
 // and the hit indicator's root stays at rest while each of its children takes

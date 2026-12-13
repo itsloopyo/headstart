@@ -348,6 +348,36 @@ void TheMarkersAreInPixelsAndTheCarBracketsInDoubleUnits() {
     CHECK(place::kBracketScale == 2.0f);
 }
 
+void ACarBracketOnALockedTargetTakesNoneOfTheCrosshairsMove() {
+    namespace place = crosshair_place;
+    float m[2];
+    // Nothing locked: on the aim point, at twice the crosshair's margin.
+    const float unlocked[2] = {0, 0};
+    place::BracketMargin(unlocked, -168.1f, -12.4f, m);
+    CHECK(uht::test::Near(m[0], -336.2, 1e-3) && uht::test::Near(m[1], -24.8, 1e-3));
+    // Locked: the game has it on the target already, wherever the head is.
+    const float locked[2] = {1016.9f, 148.0f};
+    place::BracketMargin(locked, 237.6f, -0.8f, m);
+    CHECK(m[0] == 0 && m[1] == 0);
+    // A target level with the view, or straight ahead, is still locked.
+    const float level[2] = {451.8f, 0}, ahead[2] = {0, 145.3f};
+    place::BracketMargin(level, 237.6f, -0.8f, m);
+    CHECK(m[0] == 0 && m[1] == 0);
+    place::BracketMargin(ahead, 237.6f, -0.8f, m);
+    CHECK(m[0] == 0 && m[1] == 0);
+    // The gate lets a lock, and its end, through on the frame each comes.
+    place::MarginGate gate;
+    float held[2] = {0, 0};
+    std::uint64_t now = 1000;
+    for (const float* t : {unlocked, locked, unlocked, locked}) {
+        place::BracketMargin(t, -211.4f, -10.5f, m);
+        CHECK(gate.Admits(held, m[0], m[1], now));
+        gate.Wrote(m[0], m[1]);
+        held[0] = m[0], held[1] = m[1];
+        now += 10;
+    }
+}
+
 void TheSmartBracketsChannelIsTheOneTheEngineDoesNotMove() {
     namespace place = crosshair_place;
     const float rest[2] = {0, 0};
@@ -991,6 +1021,7 @@ int main() {
     uht::test::Run("TheMarginGateLeavesTheEnginesMovesAlone", [] { TheMarginGateLeavesTheEnginesMovesAlone(); });
     uht::test::Run("AnAimPointBehindTheViewSendsTheCrosshairOffScreen", [] { AnAimPointBehindTheViewSendsTheCrosshairOffScreen(); });
     uht::test::Run("TheMarkersAreInPixelsAndTheCarBracketsInDoubleUnits", [] { TheMarkersAreInPixelsAndTheCarBracketsInDoubleUnits(); });
+    uht::test::Run("ACarBracketOnALockedTargetTakesNoneOfTheCrosshairsMove", [] { ACarBracketOnALockedTargetTakesNoneOfTheCrosshairsMove(); });
     uht::test::Run("TheSmartBracketsChannelIsTheOneTheEngineDoesNotMove", [] { TheSmartBracketsChannelIsTheOneTheEngineDoesNotMove(); });
     uht::test::Run("TheKindSwitchSaysWhichKindEachNameIs", [] { TheKindSwitchSaysWhichKindEachNameIs(); });
     uht::test::Run("TheKindSwitchReadsAJumpTable", [] { TheKindSwitchReadsAJumpTable(); });

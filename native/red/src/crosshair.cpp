@@ -356,8 +356,8 @@ void ResolveMargin() {
 }
 
 // What the car's brackets, the hit markers and the smart brackets need: the
-// widget tree's names, children, parents and translations. Throws into the
-// part that needs it, which then stays off.
+// widget tree's names and children. Throws into the part that needs it, which
+// then stays off.
 void ResolveTree() {
     if (g_fns.byIndex) return;
     void* widget = rtti::Class("inkWidget");
@@ -374,13 +374,20 @@ void ResolveTree() {
     g_fns = f;
 }
 
-// What only the smart brackets need on top of the tree.
+// What the car's brackets and the smart brackets need on top of the tree.
+void ResolveTranslation() {
+    if (g_fns.getTranslation) return;
+    void* get = Need(rtti::Class("inkWidget"), "GetTranslation", 0, "inkWidget");
+    if (rtti::TypeSize(rtti::ReturnType(get)) != 8) throw std::runtime_error("a widget's translation is not two floats");
+    g_fns.getTranslation = get;
+}
+
+// What only the smart brackets need on top of that.
 void ResolveSmart() {
     if (g_fns.controller) return;
+    ResolveTranslation();
     void* widget = rtti::Class("inkWidget");
     Fns f = g_fns;
-    f.getTranslation = Need(widget, "GetTranslation", 0, "inkWidget");
-    if (rtti::TypeSize(rtti::ReturnType(f.getTranslation)) != 8) throw std::runtime_error("a widget's translation is not two floats");
     f.setTranslation = Need(widget, "SetTranslation", 1, "inkWidget");
     if (rtti::TypeSize(rtti::ParamType(f.setTranslation, 0)) != 8) throw std::runtime_error("SetTranslation does not take two floats");
     f.parent = Need(widget, "GetParentWidget", 0, "inkWidget");
@@ -569,9 +576,10 @@ void BracketsBack() {
     g_bracketsMoved = false;
 }
 
-// Seated in a car's first person the brackets take the crosshair's margin,
-// scaled; out of it they go back to rest. Left alone on foot, where they
-// outlive the drive (the same file, 2356-2358, 2433-2439).
+// In a vehicle the brackets take the crosshair's margin, scaled, unless the
+// game has them on a locked target; out of the vehicle they go back to rest.
+// Left alone on foot, where they outlive the drive (the same file, 2356-2358,
+// 2433-2439).
 void Brackets(bool move, float left, float top, std::uint64_t now) {
     const std::vector<rtti::Handle> huds = Live(Kind::DriverCombat);
     if (huds.empty()) {
@@ -597,9 +605,14 @@ void Brackets(bool move, float left, float top, std::uint64_t now) {
         if (g_bracketsMoved) BracketsBack();
         return;
     }
+    ResolveTranslation();
     for (Bracket& b : g_brackets) {
         const rtti::Handle w = b.widget.Lock();
-        if (w) Gated(w.get(), b.gate, left * place::kBracketScale, top * place::kBracketScale, now);
+        if (!w) continue;
+        float t[2], m[2];
+        Translation(w.get(), t);
+        place::BracketMargin(t, left, top, m);
+        Gated(w.get(), b.gate, m[0], m[1], now);
     }
     g_bracketsMoved = true;
 }
