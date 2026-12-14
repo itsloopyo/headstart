@@ -380,7 +380,7 @@ describe("a game's settings", () => {
 
   it("says a game whose backend cannot change it keeps its own field of view", async () => {
     render(<GameOptions game={{ pid: 1 }} options={options([fov({ state: "set", text: "80.0" })], true, false, "This engine draws at a fixed FOV.")} onOptions={() => {}} />);
-    expect(line("GameFov").textContent).toContain("FOV: this game's own only.This engine draws at a fixed FOV.");
+    expect(line("GameFov").textContent).toContain("HeadStart leaves this game's field of view as the game sets it.This engine draws at a fixed FOV.");
     expect(line("GameFov").querySelector("input")).toBeNull();
   });
 });

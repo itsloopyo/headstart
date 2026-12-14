@@ -508,9 +508,9 @@ describe("the downloaded head tracking", () => {
     root = createRoot(container);
     await act(async () => root.render(<Settings catalog={null} />));
     expect(row().textContent).toContain("The downloads take 3.0 GB.");
-    ipcMock.deletePackages.mockRejectedValue("Head tracking is downloading. Try again once it is in");
+    ipcMock.deletePackages.mockRejectedValue("Head tracking is downloading. Try again once it has finished");
     await act(async () => del().click());
-    expect(container.textContent).toContain("Head tracking is downloading. Try again once it is in");
+    expect(container.textContent).toContain("Head tracking is downloading. Try again once it has finished");
     expect(row().textContent).toContain("The downloads take 3.0 GB.");
     expect(del().disabled).toBe(false);
   });

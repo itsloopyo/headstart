@@ -15,8 +15,8 @@ The rest of this page is the detail, including the profile keys behind each rule
 ## Easy Anti-Cheat and BattlEye
 
 If a game has either one's files, HeadStart leaves it alone. The same goes for a game whose profile
-says `[game] anticheat = ["eac"]` or `["battleye"]`. Auto inject skips it and you can't turn it on by
-hand. If a backend gets into a game like that some other way, it stops before it hooks anything.
+says `[game] anticheat = ["eac"]` or `["battleye"]`. Auto inject skips it and you can't turn head
+tracking on in it by hand. If a backend gets into a game like that some other way, it stops before it hooks anything.
 
 ### Starting a game without its anti-cheat
 

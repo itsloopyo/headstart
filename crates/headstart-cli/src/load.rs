@@ -467,7 +467,7 @@ mod tests {
     #[test]
     fn a_game_no_profile_names_takes_the_backend_only_when_asked_for() {
         let e = untested_consent(&Some(Profiled::Untested), false).unwrap_err().to_string();
-        assert_eq!(e, "No profile names this game yet, so HeadStart does not turn it on. Pass --untested to try it on the engine's defaults");
+        assert_eq!(e, "No profile names this game yet, so HeadStart does not turn head tracking on in it. Pass --untested to try it on the engine's defaults");
         assert!(untested_consent(&Some(Profiled::Untested), true).is_ok());
         assert!(untested_consent(&None, false).is_ok());
     }

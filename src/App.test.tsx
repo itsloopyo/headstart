@@ -144,7 +144,7 @@ describe("a game picked from the tray's Attach menu", () => {
     await pick({ pid: 4321, name: "F.E.A.R.", warn: null, error: "FEAR.exe refused HeadStart" });
     expect(ipcMock.listGames).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain("The page of game 4321");
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not turn it on from the tray.FEAR.exe refused HeadStart");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not turn head tracking on from the tray.FEAR.exe refused HeadStart");
   });
 
   it("says why a game that has since closed could not be turned on, over the Games page", async () => {
@@ -152,7 +152,7 @@ describe("a game picked from the tray's Attach menu", () => {
     await show();
     await pick({ pid: 4321, name: "F.E.A.R.", warn: null, error: "FEAR.exe is no longer running" });
     expect(container.textContent).toContain("The Games page");
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not turn F.E.A.R. on from the tray.FEAR.exe is no longer running");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not turn head tracking on in F.E.A.R. from the tray.FEAR.exe is no longer running");
   });
 
   it("names a game that has since closed on the page of the game shown in its place", async () => {
@@ -160,14 +160,14 @@ describe("a game picked from the tray's Attach menu", () => {
     await show();
     await pick({ pid: 999, name: "Prey", warn: null, error: "Prey.exe is no longer running" });
     expect(container.textContent).toContain("The page of game 4321");
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not turn Prey on from the tray.Prey.exe is no longer running");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not turn head tracking on in Prey from the tray.Prey.exe is no longer running");
   });
 
   it("says the game when the pick failed before HeadStart could name it", async () => {
     ipcMock.listGames.mockResolvedValue([]);
     await show();
     await pick({ pid: 999, name: "", warn: null, error: "process 999 is not running" });
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not turn the game on from the tray.process 999 is not running");
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not turn head tracking on in the game from the tray.process 999 is not running");
   });
 
   it("stops saying why once the player picks a game themselves", async () => {

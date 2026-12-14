@@ -877,7 +877,7 @@ mod tests {
         );
         assert_eq!(
             attach_lines(&Lines::Games(Vec::new()), english),
-            vec![("attach-none".to_string(), "No running game HeadStart can turn on".to_string(), false, false)]
+            vec![("attach-none".to_string(), "No running game to attach to".to_string(), false, false)]
         );
         assert_eq!(attach_lines(&Lines::Empty("why".into()), english), vec![("attach-none".to_string(), "why".to_string(), false, false)]);
         let ampersand = vec![Item { pid: 9, label: "Black & White".into(), on: false }];

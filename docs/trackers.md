@@ -105,8 +105,8 @@ Only one program can have the port. HeadStart looks when it opens, and if someth
 shows at the top of every page. On Windows it names the program. Close it and the warning goes by itself. If
 you need it open, change **Input port** at the left of the window, then set your tracker to the same port.
 
-A game with its own head tracking mod can have the port too. There's no warning for that unless a game HeadStart
-turned on needs it.
+A game with its own head tracking mod can have the port too. There's no warning for that unless a game with
+HeadStart's head tracking on needs the port.
 
 ### Nothing arrives from my phone
 

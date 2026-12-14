@@ -54,7 +54,7 @@ const status = () => container.querySelector('[role="status"]')!.textContent;
 describe("the words for each place an update can stand", () => {
   it("names the version and offers the one thing to do", () => {
     const of = (phase: UpdatePhase, automatic = true) => updateWords(view(phase), automatic);
-    expect(of({ state: "up_to_date" })).toEqual({ text: "This is HeadStart 0.1.0. HeadStart's catalog names nothing newer.", why: null, action: null, label: "" });
+    expect(of({ state: "up_to_date" })).toEqual({ text: "This is HeadStart 0.1.0. HeadStart knows of no newer version.", why: null, action: null, label: "" });
     expect(of({ state: "unchecked" }).text).toContain("has not looked for a newer version yet");
     expect(of({ state: "available", version: "0.2.0" })).toMatchObject({ action: "download", label: "Download" });
     expect(of({ state: "downloading", version: "0.2.0", done: 50, total: 200 }).text).toBe("Downloading HeadStart 0.2.0: 25%.");
@@ -77,7 +77,7 @@ describe("the update row", () => {
   it("says a copy the installer did not put there does not update itself, and still has the switch but no button", async () => {
     await show({ state: "not_installed" });
     expect(status()).toContain("does not update itself");
-    expect(status()).toContain("The switch takes effect in a copy that does");
+    expect(status()).toContain("The switch still applies to an installed copy");
     expect(toggle()!.getAttribute("aria-checked")).toBe("true");
     expect(button()).toBeNull();
   });

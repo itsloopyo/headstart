@@ -219,7 +219,7 @@ describe("the Tracker page's Connection section", () => {
     render({ ...base, stopped: true, players });
     expect(container.textContent).toContain("Player 2UDP 4243Stopped");
     render({ ...base, idle: true, players });
-    expect(container.textContent).toContain("Player 2UDP 4243Opens when a game is on");
+    expect(container.textContent).toContain("Player 2UDP 4243Opens when a game has head tracking on");
   });
 
   it("turns smoothing on per player, with one amount for all of them shown beside player one's, and says to leave it off for a smoothed tracker", async () => {

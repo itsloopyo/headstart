@@ -107,12 +107,12 @@ describe("a game's page", () => {
   });
 
   it("offers a game no profile names only a profile request, and a try in a development build", async () => {
-    const why = "No profile names this game yet, so HeadStart does not turn it on";
+    const why = "No profile names this game yet, so HeadStart does not turn head tracking on in it";
     const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "untested" as const } };
     const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text);
     const tryIt = "Try it. If it doesn't work, I'll ask for a profile";
     await render(game(null, { info, parked: why, auto_note: why }));
-    expect(container.querySelector('[role="note"]')!.textContent).toContain("HeadStart only turns on games it has a profile for");
+    expect(container.querySelector('[role="note"]')!.textContent).toContain("HeadStart only turns head tracking on in games it has a profile for");
     expect(button("Copy the details for a profile request")).toBeDefined();
     expect(button(tryIt)).toBeUndefined();
     expect(turnOn()).toBeUndefined();
