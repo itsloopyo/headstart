@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.9] - 2026-12-14
+
+### Changed
+
+- Performance and stability improvements
+
 ## [0.1.8] - 2026-12-14
 
 ### Added
