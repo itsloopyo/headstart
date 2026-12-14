@@ -94,6 +94,8 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/ascent_rig.cpp
         src/ascent_coop.cpp
         src/ascent_ammo.cpp
+        src/ascent_split_hud.cpp
+        src/ascent_radar.cpp
         src/ascent_pad_crosshair.cpp
         src/ascent_pointer.cpp
         src/ascent_markers.cpp

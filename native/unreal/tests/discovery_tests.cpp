@@ -27,6 +27,7 @@
 #include <cameraunlock/camera/head_bones.h>
 
 #include "ascent_ammo.h"
+#include "ascent_radar.h"
 #include "ascent_facing.h"
 #include "ascent_markers.h"
 #include "ascent_pointer.h"
@@ -2628,7 +2629,35 @@ void TestAscentScan() {
                                                 0xe8, 0, 0, 0, 0,  // call rotation
                                                 0xc3},             // ret
                                                {{1, other}, {6, rotation}});
-    CHECK(ascent::FindCameraRotation(a, a, a.module, cameraThunk, 0x2a0) == std::set<std::uintptr_t>{rotation});
+    CHECK(ascent::FindCameraQuery(a, a, a.module, cameraThunk, 0x2a0) == std::set<std::uintptr_t>{rotation});
+
+    // The radar: a marker's function asks for the players' point and calls the one that asks for the
+    // rotation; a damage indicator's resolves the camera it keeps at 0x318. Others ask for both too.
+    const std::uintptr_t point = a.Function({0x48, 0x8b, 0x81, 0x40, 0x08, 0, 0, 0xc3});
+    const std::uintptr_t turns = Calling(a, {0x90, 0xe8, 0, 0, 0, 0, 0xc3}, {{1, rotation}});
+    const std::uintptr_t setOut = a.Function({0x88, 0x91, 0xc8, 0x01, 0, 0, 0xc3});  // mov [rcx+0x1c8], dl; ret
+    const std::uintptr_t takeIcon = a.Function({0xc3});
+    const std::uintptr_t marker = Calling(a,
+                                          {0xe8, 0, 0, 0, 0,  // call point
+                                           0xe8, 0, 0, 0, 0,  // call setOut
+                                           0x48, 0x8b, 0xcf,  // mov rcx, rdi
+                                           0xe8, 0, 0, 0, 0,  // call takeIcon
+                                           0xe8, 0, 0, 0, 0,  // call turns
+                                           0xc3},
+                                          {{0, point}, {5, setOut}, {13, takeIcon}, {18, turns}});
+    const std::uintptr_t damage = Calling(a,
+                                          {0x48, 0x8d, 0x8f, 0x18, 0x03, 0, 0,  // lea rcx, [rdi+0x318]
+                                           0xe8, 0, 0, 0, 0,                    // call rotation
+                                           0xc3},
+                                          {{7, rotation}});
+    Calling(a, {0xe8, 0, 0, 0, 0, 0xc3}, {{0, rotation}});
+    Calling(a, {0xe8, 0, 0, 0, 0, 0xc3}, {{0, point}});
+    const ascent::RadarCalls asks = ascent::FindRadarCalls(a, a, a.module, rotation, point, 0x318);
+    CHECK(asks.point == std::set<std::uintptr_t>{marker + 5});
+    CHECK((asks.rotation == std::set<std::uintptr_t>{turns + 6, damage + 12}));
+    CHECK(asks.place == std::set<std::uintptr_t>{turns} && asks.takeIcon == std::set<std::uintptr_t>{takeIcon} &&
+          asks.outOfRange == std::set<std::uint32_t>{0x1c8});
+    CHECK(ascent::FindRadarCalls(a, a, a.module, other, point, 0x318).point.empty());
 
     const std::uintptr_t fireStart = a.Function({0xc3});
     const std::uintptr_t assist = a.Function({0xc3});
@@ -2728,35 +2757,95 @@ void TestAscentFacing() {
 // Player one's ammo panel in couch co-op, as the game lays it out at 1280x720: the two panels
 // are 334 wide in a grid 39 from the right edge, player one's first.
 void TestAscentAmmo() {
-    std::printf("-- the ascent ammo panel\n");
-    using ascent::ammo::Layout;
-    using ascent::ammo::MoveTo;
-    Layout l{{-1215, -71}, {1922, 1081}, {668, 1010}, {334, 170}, 0};
-    const auto left = MoveTo(l, {0, 0, 0.5, 1});
-    CHECK(left && Near(left->x, 39 - 1215) && Near(left->y, 0));
-    const auto top = MoveTo(l, {0, 0, 1, 0.5});
-    CHECK(top && Near(top->x, 39 - 1215) && Near(top->y, -540.5));
-    l.column = 1;
-    const auto second = MoveTo(l, {0, 0, 0.5, 1});
-    CHECK(second && Near(second->x, 39 - 1215 - 334));
-    l.panelSize = {0, 0};
-    CHECK(!MoveTo(l, {0, 0, 0.5, 1}));  // folded away, so not laid out
+    std::printf("-- the ascent ammo panels\n");
+    using cameraunlock::unreal::split::PartOf;
+    using Two = cameraunlock::unreal::split::Two;
+    using Three = cameraunlock::unreal::split::Three;
+    using Four = cameraunlock::unreal::split::Four;
+    // Measured at 1280x720 with four players: the grid is four panels wide, 39 from the window's right edge.
+    const auto where = [](int player, int players, Two two, Three three, Four four) {
+        const float grid = 334.0f * static_cast<float>(players);
+        const ascent::ammo::Layout l{{{grid + 39 - 1922, -71}, {1922, 1081}}, {grid, 1010}, {334, 170}, player, players};
+        const auto part = PartOf(player, players, two, three, four);
+        const auto to = part ? ascent::ammo::MoveTo(l, *part) : std::nullopt;
+        CHECK(to && to->scale == 1);
+        // The panel's left and bottom edges, from the window's top left corner.
+        return std::array<float, 2>{334.0f * static_cast<float>(player) + to->by.x - l.window.at.x, 1010 + to->by.y - l.window.at.y};
+    };
+    const auto at = [](const std::array<float, 2>& p, double left, double bottom) { return Near(p[0], left) && Near(p[1], bottom); };
+    const double right = 1922 - 39 - 334, middle = 961 - 39 - 334, half = 540.5;
+    const auto two = [&](int p, Two l) { return where(p, 2, l, Three::FavorTop, Four::Grid); };
+    CHECK(at(two(0, Two::Vertical), 39, 1081) && at(two(1, Two::Vertical), right, 1081));
+    CHECK(at(two(0, Two::Horizontal), right, half) && at(two(1, Two::Horizontal), right, 1081));
+    const auto three = [&](int p, Three l) { return where(p, 3, Two::Vertical, l, Four::Grid); };
+    CHECK(at(three(0, Three::FavorTop), right, half) && at(three(1, Three::FavorTop), 39, 1081) && at(three(2, Three::FavorTop), right, 1081));
+    CHECK(at(three(0, Three::FavorBottom), 39, half) && at(three(1, Three::FavorBottom), right, half) &&
+          at(three(2, Three::FavorBottom), right, 1081));
+    const auto four = [&](int p, Four l) { return where(p, 4, Two::Vertical, Three::FavorTop, l); };
+    CHECK(at(four(0, Four::Grid), 39, half) && at(four(1, Four::Grid), right, half) && at(four(2, Four::Grid), 39, 1081) &&
+          at(four(3, Four::Grid), right, 1081));
+    CHECK(at(four(1, Four::Vertical), 480.5 + 39, 1081) && at(four(2, Four::Vertical), middle + 480.5, 1081));
+    // Folded away, so not laid out.
+    CHECK(!ascent::ammo::MoveTo({{{-1215, -71}, {1922, 1081}}, {0, 0}, {0, 0}, 0, 2}, {0, 0, 0.5, 1}));
+    // Player two downed: their panel is 290 wide, at the right of a column still 334 wide.
+    const ascent::ammo::Layout downed{{{-1215, -71}, {1922, 1081}}, {668, 1010}, {290, 170}, 1, 2};
+    const auto stays = ascent::ammo::MoveTo(downed, {0.5, 0, 0.5, 1});
+    CHECK(stays && Near(stays->by.x, 0) && Near(stays->by.y, 0));
+    const auto left = ascent::ammo::MoveTo(downed, {0, 0, 0.5, 1});
+    CHECK(left && Near(668 - 290 + left->by.x + 1215, 39));
+}
 
-    using ascent::ammo::Point;
-    using ascent::ammo::Step;
-    const auto at = [](const std::optional<Point>& p, float x, float y) { return p && p->x == x && p->y == y; };
-    ascent::ammo::Held h;
-    CHECK(!Step(h, std::nullopt, {5, 0}));  // never moved, so the game's
-    CHECK(at(Step(h, Point{-100, 0}, {5, 0}), -95, 0));
-    CHECK(!Step(h, Point{-100, 0}, {-95, 0}));
-    CHECK(at(Step(h, Point{-200, 10}, {-95, 0}), -195, 10));  // the window changed size
-    CHECK(at(Step(h, std::nullopt, {-195, 10}), 5, 0));
-    CHECK(!Step(h, std::nullopt, {5, 0}));
-    Step(h, Point{-100, 0}, {5, 0});
-    CHECK(at(Step(h, Point{-100, 0}, {20, 0}), -80, 0));  // the game moved it meanwhile
-    CHECK(at(Step(h, std::nullopt, {-80, 0}), 20, 0));
-    Step(h, Point{-100, 0}, {5, 0});
-    CHECK(!Step(h, std::nullopt, {30, 0}));  // the game moved it as the split ended
+void TestAscentSplitHud() {
+    std::printf("-- the ascent split hud\n");
+    namespace hud = ascent::split_hud;
+    // The radar covers the window, so what is in its top right corner goes to the part's.
+    const hud::Rect window{{0, 0}, {1920, 1080}};
+    const auto corner = [&](const cameraunlock::unreal::split::Part& part) {
+        const float s = ascent::radar::ScaleFor(part);
+        const auto c = hud::PlaceIn(window, window, part, hud::Across::Right, hud::Down::Top, {0, 0}, s);
+        CHECK(c && Near(c->scale, s));
+        return std::array<float, 2>{960 + 960 * s + c->by.x, 540 - 540 * s + c->by.y};
+    };
+    const auto at = [](const std::array<float, 2>& p, double x, double y) { return Near(p[0], x) && Near(p[1], y); };
+    CHECK(at(corner({0, 0, 0.5, 1}), 960, 0) && at(corner({0.5, 0, 0.5, 1}), 1920, 0));
+    CHECK(at(corner({0, 0, 1, 0.5}), 1920, 0) && at(corner({0, 0.5, 0.5, 0.5}), 960, 540) && at(corner({0.5, 0.5, 0.5, 0.5}), 1920, 540));
+    // Smaller in a smaller part, but less than the part is.
+    CHECK(ascent::radar::ScaleFor({0, 0, 1, 1}) == 1);
+    CHECK(ascent::radar::ScaleFor({0, 0, 0.5, 1}) < 1 && ascent::radar::ScaleFor({0, 0, 0.5, 0.5}) < ascent::radar::ScaleFor({0, 0, 0.5, 1}));
+    CHECK(ascent::radar::ScaleFor({0, 0, 0.5, 0.5}) > 0.5f);
+
+    using hud::Change;
+    using hud::Step;
+    using hud::Transform;
+    const auto moved = [](float x, float y, float s = 1) { return Transform{{x, y}, {s, s}, {}, 0}; };
+    const auto is = [](const std::optional<Transform>& t, float x, float y, float s = 1) {
+        return t && t->translation.x == x && t->translation.y == y && t->scale.x == s && t->scale.y == s;
+    };
+    hud::Held h;
+    CHECK(!Step(h, std::nullopt, moved(5, 0)));  // never moved, so the game's
+    CHECK(is(Step(h, Change{{-100, 0}, 0.5f}, moved(5, 0)), -95, 0, 0.5f));
+    CHECK(!Step(h, Change{{-100, 0}, 0.5f}, moved(-95, 0, 0.5f)));
+    CHECK(is(Step(h, Change{{-200, 10}, 0.5f}, moved(-95, 0, 0.5f)), -195, 10, 0.5f));  // the window changed size
+    CHECK(is(Step(h, Change{{-200, 10}, 0.75f}, moved(-195, 10, 0.5f)), -195, 10, 0.75f));  // another player joined
+    CHECK(is(Step(h, std::nullopt, moved(-195, 10, 0.75f)), 5, 0));
+    CHECK(!Step(h, std::nullopt, moved(5, 0)));
+    Step(h, Change{{-100, 0}}, moved(5, 0));
+    CHECK(is(Step(h, Change{{-100, 0}}, moved(20, 0)), -80, 0));  // the game moved it meanwhile
+    CHECK(is(Step(h, std::nullopt, moved(-80, 0)), 20, 0));
+    Step(h, Change{{-100, 0}}, moved(5, 0));
+    CHECK(!Step(h, std::nullopt, moved(30, 0)));  // the game moved it as the split ended
+    // The game changes only the scale, or only the angle: its place is still the one it had.
+    Step(h, Change{{-100, 0}, 0.5f}, moved(5, 0));
+    CHECK(is(Step(h, Change{{-100, 0}, 0.5f}, moved(-95, 0, 2)), -95, 0, 1));
+    CHECK(is(Step(h, std::nullopt, moved(-95, 0, 1)), 5, 0, 2));
+    Step(h, Change{{-100, 0}}, moved(5, 0));
+    Transform turned = moved(-95, 0);
+    turned.angle = 30;
+    const auto back = Step(h, std::nullopt, turned);
+    CHECK(is(back, 5, 0) && back->angle == 30);
+    // A margin shrinks with the widget: 20 by 10 at half scale in the bottom left of the right half.
+    const auto corner2 = hud::PlaceIn({{100, 100}, {20, 10}}, {{0, 0}, {200, 100}}, {0.5, 0, 0.5, 1}, hud::Across::Left, hud::Down::Bottom, {8, 4}, 0.5f);
+    CHECK(corner2 && Near(110 + corner2->by.x - 5, 104) && Near(105 + corner2->by.y + 2.5, 98));
 }
 
 // A marker for something behind the view the engine projected through is kept out of the picture:
@@ -3898,6 +3987,7 @@ int main() {
     Run("TestAscentScan", [] { TestAscentScan(); });
     Run("TestAscentFacing", [] { TestAscentFacing(); });
     Run("TestAscentAmmo", [] { TestAscentAmmo(); });
+    Run("TestAscentSplitHud", [] { TestAscentSplitHud(); });
     Run("TestAscentMarkers", [] { TestAscentMarkers(); });
     Run("TestAscentPointer", [] { TestAscentPointer(); });
     Run("TestAscentStick", [] { TestAscentStick(); });

@@ -1505,7 +1505,7 @@ void StartSteeringModules(const ue::Discovery& discovery, const cameraunlock::me
         StartSteering("The Ascent", Steering::Ascent, [&] {
             skeleton::Animator& animator = AnimatorWith(discovery, g.profile.firstPerson->bone);
             WaitForDefaults(discovery, {"/Script/UMG.Default__WidgetLayoutLibrary", "/Script/UMG.Default__SlateBlueprintLibrary",
-                                        "/Script/Engine.Default__KismetStringLibrary"});
+                                        "/Script/UMG.Default__WidgetBlueprintLibrary", "/Script/Engine.Default__KismetStringLibrary"});
             ascent::Install(discovery, *g.refl, code, animator);
         });
     if (HasModule(weird_west::kModuleName))

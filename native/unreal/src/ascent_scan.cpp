@@ -86,6 +86,19 @@ cameraunlock::memory::Range Opening(const cameraunlock::memory::CodeMap& code, s
     return {root, root + std::min<std::uintptr_t>(part.end - part.begin, size)};
 }
 
+// Every relative call to `target` in the module's code.
+std::vector<std::uintptr_t> CallsTo(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module, std::uintptr_t target) {
+    std::vector<std::uintptr_t> calls;
+    constexpr std::size_t kChunk = 0x100000, kCallLength = 5;
+    for (const cameraunlock::memory::Range& r : module.code)
+        for (std::uintptr_t at = r.begin; at + kCallLength <= r.end; at += kChunk) {
+            const auto b = Bytes(mem, {at, std::min<std::uintptr_t>(r.end, at + kChunk + kCallLength - 1)});
+            for (std::size_t i = 0; i + kCallLength <= b.size() && i < kChunk; ++i)
+                if (b[i] == 0xe8 && at + i + kCallLength + static_cast<std::intptr_t>(I32(&b[i + 1])) == target) calls.push_back(at + i);
+        }
+    return calls;
+}
+
 // The functions `function` calls with a relative call, in any of its parts.
 std::set<std::uintptr_t> DirectCallees(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
                                        std::uintptr_t function) {
@@ -239,21 +252,70 @@ std::optional<std::size_t> FindAimStick(const cameraunlock::memory::Memory& mem,
 }
 #endif
 
-std::set<std::uintptr_t> FindCameraRotation(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
-                                            std::uintptr_t thunk, std::uint32_t cameraComponent) {
+std::set<std::uintptr_t> FindCameraQuery(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
+                                         std::uintptr_t thunk, std::uint32_t field) {
     // How far into the thunk its call is looked for, and how far into what it
-    // calls the load of the camera component, which is seven bytes long.
+    // calls the load of the field, which is seven bytes long.
     constexpr std::size_t kThunkOpening = 0x40, kCalleeOpening = 0x20, kLoadLength = 7;
     std::set<std::uintptr_t> out;
     for (const std::uintptr_t at : Find(mem, {thunk, thunk + kThunkOpening}, {0xe8, -1, -1, -1, -1})) {
         const std::uintptr_t target = RelativeTarget(mem, at + 1);
         if (!IsFunctionStart(code, module, target)) continue;
-        // mov r64, [rcx+CameraComponent] within its first instructions.
+        // mov r64, [rcx+field] within its first instructions.
         const auto head = Bytes(mem, {target, target + kCalleeOpening + kLoadLength - 1});
         for (std::size_t i = 0; i + kLoadLength <= head.size(); ++i)
             if ((head[i] == 0x48 || head[i] == 0x4c) && head[i + 1] == 0x8b && (head[i + 2] & 0xc7) == 0x81 &&
-                U32(&head[i + 3]) == cameraComponent)
+                U32(&head[i + 3]) == field)
                 out.insert(target);
+    }
+    return out;
+}
+
+namespace {
+
+// In the function that updates a marker: the call of `mov [rcx+disp32], dl; ret`,
+// and the call after it, with nothing between them but its argument.
+void FindTakeIcon(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
+                  std::uintptr_t update, RadarCalls& out) {
+    for (const cameraunlock::memory::Range& part : code.Parts(update))
+        // call set; mov rcx, r64; call takeIcon
+        for (const std::uintptr_t at : Find(mem, part, {0xe8, -1, -1, -1, -1, -1, 0x8b, -1, 0xe8, -1, -1, -1, -1})) {
+            const std::uintptr_t set = RelativeTarget(mem, at + 1), take = RelativeTarget(mem, at + 9);
+            const auto b = Bytes(mem, {set, set + 7});
+            if (b.size() != 7 || !Matches(b.data(), {0x88, 0x91, -1, -1, -1, -1, 0xc3}) || !IsFunctionStart(code, module, take)) continue;
+            out.outOfRange.insert(U32(&b[2]));
+            out.takeIcon.insert(take);
+        }
+}
+
+}  // namespace
+
+RadarCalls FindRadarCalls(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
+                          std::uintptr_t rotation, std::uintptr_t point, std::uint32_t indicatorCamera) {
+    constexpr std::size_t kCallLength = 5;
+    const std::vector<std::uintptr_t> rotationCalls = CallsTo(mem, module, rotation), pointCalls = CallsTo(mem, module, point);
+    RadarCalls out;
+    for (const std::uintptr_t at : rotationCalls) {
+        const std::uintptr_t asks = code.RootOf(at);
+        if (!asks) continue;
+        std::set<std::uintptr_t> placers;
+        for (const std::uintptr_t call : CallsTo(mem, module, asks)) placers.insert(code.RootOf(call));
+        placers.erase(0);
+        for (const std::uintptr_t ask : pointCalls)
+            if (placers.count(code.RootOf(ask))) {
+                out.point.insert(ask + kCallLength);
+                out.rotation.insert(at + kCallLength);
+                out.place.insert(asks);
+                FindTakeIcon(mem, code, module, code.RootOf(ask), out);
+            }
+        for (const cameraunlock::memory::Range& part : code.Parts(asks)) {
+            const auto b = Bytes(mem, part);
+            // lea rcx, [reg+CoopCamera], the weak pointer it resolves the camera from
+            for (std::size_t i = 0; i + 7 <= b.size(); ++i)
+                if ((b[i] & 0xfe) == 0x48 && b[i + 1] == 0x8d && BaseDisplacement(b[i + 2]) && (b[i + 2] & 0x38) == 0x08 &&
+                    U32(&b[i + 3]) == indicatorCamera)
+                    out.rotation.insert(at + kCallLength);
+        }
     }
     return out;
 }

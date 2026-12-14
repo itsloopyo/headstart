@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <intrin.h>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -24,6 +25,7 @@
 #include "ascent_markers.h"
 #include "ascent_pad_crosshair.h"
 #include "ascent_pointer.h"
+#include "ascent_radar.h"
 #include "ascent_scan.h"
 #include "ascent_stick.h"
 #include "ascent_rig.h"
@@ -271,6 +273,10 @@ float __fastcall AimYawDetour(void* handler, const float* input, void* pawnLocat
 
 Rot3f* __fastcall CameraRotationDetour(void* camera, Rot3f* out) {
     Rot3f* const result = g_cameraRotation(camera, out);
+    if (const radar::Asked asked = radar::Rotation(reinterpret_cast<std::uintptr_t>(_ReturnAddress())); asked.byRadar) {
+        if (asked.facing) *result = *asked.facing;
+        return result;
+    }
     if (WithActiveSeat([](const Seat&) { return true; }, [&](const Seat& s) { *result = s.facing; }))
         FirstAnswer(kRadar, "steering: the follow camera's rotation query (the radar) answers the view's yaw %.1f", result->Yaw);
     return result;
@@ -610,8 +616,8 @@ Targets FindTargets(const std::vector<std::uintptr_t>& t, const ScanOffsets& sca
     const auto rotation = g_refl->Find(t[kGetCameraRotation], "ReturnValue");
     if (!rotation || rotation->size != static_cast<std::int32_t>(sizeof(Rot3f)))
         throw std::runtime_error("TheAscentCoopCamera:GetCameraRotation does not return one rotator");
-    found.camera = One(FindCameraRotation(mem, code, module, g_refl->NativeFunc(t[kGetCameraRotation]),
-                                          static_cast<std::uint32_t>(scan.cameraComponent)),
+    found.camera = One(FindCameraQuery(mem, code, module, g_refl->NativeFunc(t[kGetCameraRotation]),
+                                       static_cast<std::uint32_t>(scan.cameraComponent)),
                        "the follow camera's rotation query");
     found.aimEnd = thunk(kCalculateAimEndPoint);
     const std::uintptr_t fireEnd = thunk(kGetFireEndPoint);
@@ -643,6 +649,21 @@ void Detour(const Targets& at, const cameraunlock::memory::ModuleMap& module) {
               rva(at.aimEnd), rva(at.query), rva(at.fireStart));
     log::Line("steering: detoured the laser sight's aim at RVA 0x%llx and NiagaraComponent:SetVariableVec3 at 0x%llx",
               rva(at.laserAim), rva(at.setVariableVec3));
+}
+
+void InstallSplitHud(const ue::Discovery& discovery, const cameraunlock::memory::LoadedModule& code, std::uintptr_t cameraRotation) {
+    try {
+        split_hud::Install(discovery, *g_refl);
+        ammo::Install(discovery, *g_refl);
+    } catch (const std::exception& e) {
+        log::Line("ammo: the panels and the radar stay where the game has them in split screen: %s", e.what());
+        return;
+    }
+    try {
+        radar::Install(discovery, *g_refl, code, cameraRotation);
+    } catch (const std::exception& e) {
+        log::Line("radar: the game's one radar stays as it is in split screen: %s", e.what());
+    }
 }
 
 // The point ahead of the clean eye along the clean view, for the weapon to aim at.
@@ -818,7 +839,10 @@ namespace {
 void ReleaseGone() {
     for (std::size_t p = 1; p < g_seats.size(); ++p) {
         Seat& s = g_seats[p];
-        if ((!s.active && !s.kept.yaw) || s.settledFrame + coop::kGoneFrames >= coop::PlayerOneFrames()) continue;
+        if (s.settledFrame + coop::kGoneFrames >= coop::PlayerOneFrames()) continue;
+        ammo::Release(static_cast<int>(p));
+        radar::Release(static_cast<int>(p));
+        if (!s.active && !s.kept.yaw) continue;
         const bool wasActive = s.active;
         AcquireSRWLockExclusive(&g_lock);
         s.active = false;
@@ -832,11 +856,24 @@ void ReleaseGone() {
     }
 }
 
+// Every player's ammo panel and radar, in their own part of the split screen.
+void PlaceHud(const Frame& frame) {
+    const std::optional<cu::split::Part> part = coop::PartOf(frame.player, frame.controller);
+    ammo::Update(frame.player, frame.controller, part);
+    std::optional<radar::View> view;
+    if (frame.drawn) {
+        cu::ScriptFunction::Frame at(g_actorLocation);
+        at.Call(frame.pawn);
+        view = {at.Get<Vec3f>("ReturnValue"), {0.0f, static_cast<float>(frame.facing.Yaw), 0.0f}};
+    }
+    radar::Update(frame.player, frame.controller, frame.pawn, part, view);
+}
+
 }  // namespace
 
 void Settled(const Frame& frame, const Trace& trace, const std::function<bool()>& playing) {
     coop::Settled(frame.player, frame.controller, frame.drawn);
-    if (frame.player == 0) ammo::Update(frame.controller, coop::PartOf(0, frame.controller));
+    PlaceHud(frame);
     Seat& seat = g_seats[static_cast<std::size_t>(frame.player)];
     if (frame.player == 0) ReleaseGone();
     seat.settledFrame = coop::PlayerOneFrames();
@@ -900,7 +937,6 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, const c
 
     rig::Install(discovery, refl, animator);
     coop::Install(discovery, refl);
-    ammo::Install(discovery, refl);
     pad_crosshair::Install(discovery, refl);
     pointer::Install(discovery, refl);
     // The Ascent registers no raw mouse input of its own, so this takes nothing from it.
@@ -909,6 +945,8 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, const c
     // The crosshair is the cursor, so a scripted session has to see it land.
     dev::LetGameMoveScriptedCursor();
 #endif
+    // Before the rotation query is detoured, which asks the radar.
+    InstallSplitHud(discovery, code, targets.camera);
     Detour(targets, code.Map());
     markers::Install(discovery, refl, code);
 }

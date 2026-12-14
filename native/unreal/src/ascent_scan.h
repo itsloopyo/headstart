@@ -38,11 +38,30 @@ std::map<std::uintptr_t, std::uintptr_t> FindAimYaw(const cameraunlock::memory::
 // it in rbp and reads [rbp+0xC] and [rbp+8].
 std::optional<std::size_t> FindAimStick(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, std::uintptr_t gamepadAim);
 
-// ATheAscentCoopCamera::GetCameraRotation, which the radar turns by: the
-// function the reflected function's native thunk calls that opens by loading
-// this->CameraComponent.
-std::set<std::uintptr_t> FindCameraRotation(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
-                                            std::uintptr_t thunk, std::uint32_t cameraComponent);
+// What the radar asks the follow camera, ATheAscentCoopCamera::GetCameraRotation
+// and GetAveragePlayerPoint: the function the reflected function's native thunk
+// calls that opens by loading this->`field`, CameraComponent for the first and
+// AveragePlayerPoint for the second.
+std::set<std::uintptr_t> FindCameraQuery(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
+                                         std::uintptr_t thunk, std::uint32_t field);
+
+// Where the radar asks those two, as the addresses its calls return to.
+struct RadarCalls {
+    std::set<std::uintptr_t> point, rotation;
+    // The function that puts a marker in its place, f(marker, component, const
+    // FVector* fromThePoint), and the one that takes the marker's icon from its
+    // component again, f(marker). The component keeps whether it is out of the
+    // radar's range in one byte, at `outOfRange`, which the game writes just
+    // before it has the icon taken again. Every match, of which one is wanted.
+    std::set<std::uintptr_t> place, takeIcon;
+    std::set<std::uint32_t> outOfRange;
+};
+// A marker is placed by a function that asks for the point and calls the one
+// that asks for the rotation. The damage indicators ask for the rotation in a
+// function that keeps the camera in their own field, at `indicatorCamera`. The
+// game asks both queries from elsewhere too, and those are left out.
+RadarCalls FindRadarCalls(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
+                          std::uintptr_t rotation, std::uintptr_t point, std::uint32_t indicatorCamera);
 
 // The gun's aim point query, actor* f(weapon, FVector* out, assist): reached
 // from GetFireEndPoint's native thunk, through a function that opens its work
