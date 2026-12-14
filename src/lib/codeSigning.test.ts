@@ -24,4 +24,16 @@ describe("code signing", () => {
       expect(ran.stderr).toContain("Signing is off");
     }
   }, 60_000);
+
+  it.runIf(process.platform === "win32")("takes no webcam pack signed up to v0.1.6, and keeps signed and unsigned ones apart", () => {
+    const tag = (value: string) => {
+      const ran = spawnSync("node", ["scripts/webcam-pack.mjs", "tag"], { encoding: "utf8", env: { ...process.env, CODE_SIGNING: value } });
+      expect(ran.stderr).toBe("");
+      return ran.stdout.trim();
+    };
+    const signedUpToV016 = ["webcam-windows-81a5ec898163f95f", "webcam-windows-94f9673fa1ec2aeb"];
+    expect(tag("off")).toMatch(/^webcam-windows-[0-9a-f]{16}$/);
+    expect(signedUpToV016).not.toContain(tag("off"));
+    expect(tag("on")).not.toBe(tag("off"));
+  });
 });

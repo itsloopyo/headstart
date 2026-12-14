@@ -4,6 +4,7 @@
 // The webcam tracker's pack, which a release's full installer carries and its updates download
 // (src-tauri/src/webcam_pack.rs). Its GitHub release webcam-<system>-<key> is named by a hash of
 // what it is made from, so HeadStart releases share one until that changes.
+//   pixi run webcam-pack tag        the name of that release for this tree
 //   pixi run webcam-pack find       whether that release is out: if it is, fetches the pack into target/webcam
 //   pixi run webcam-pack make       makes the pack, for one that is not
 //   pixi run webcam-pack publish <folder>   publishes the pack in <folder>, or checks the one that is out
@@ -40,8 +41,9 @@ function key() {
   // ONNX Runtime is known by what builds it: the key is wanted before the hour that takes.
   const held = files().map(({ path, from }) => [path, from.startsWith(built) ? "built" : sha256(readFileSync(from))]);
   const made = [MAGIC, system, held, fetched[0], BUILT_BY.map(text)];
-  // A pack made with signing off is not the one a signed release takes.
-  if (signing && system === "windows") made.push("signed");
+  // A signed pack and an unsigned one are never taken for each other. Both are named here because
+  // the packs published up to v0.1.6 are signed and their names do not say so.
+  if (system === "windows") made.push(signing ? "signed" : "unsigned");
   return sha256(JSON.stringify(made)).slice(0, 16);
 }
 
@@ -109,10 +111,11 @@ async function publish(folder) {
 }
 
 const [command, folder] = process.argv.slice(2);
-if (command === "find") await find();
+if (command === "tag") console.log(`webcam-${system}-${key()}`);
+else if (command === "find") await find();
 else if (command === "make") make();
 else if (command === "publish" && folder) await publish(resolve(root, folder));
 else {
-  console.error("usage: node scripts/webcam-pack.mjs find|make|publish <folder>");
+  console.error("usage: node scripts/webcam-pack.mjs tag|find|make|publish <folder>");
   process.exit(2);
 }
