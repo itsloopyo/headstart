@@ -175,10 +175,20 @@ Every file of a release comes twice. The full one, for people to download, carri
 The `-updater-only` one doesn't, and it's the one the catalog names for updates. The tracker is a pack
 on a pre-release of its own, `webcam-<system>-<key>`, which the Release workflow publishes first if
 what it's made from has changed. To make a release's files here: `pixi run webcam-pack make`,
-`pixi run package slim`, `pixi run release-bundles --unsigned`. Every other build carries the
+`pixi run package slim`, `pixi run release-bundles`. Every other build carries the
 tracker's files. Never delete a `webcam-...` release: installed copies of HeadStart download from it.
 
 headstart.decoupled.cam serves the full files, which the catalog names under `downloads`.
+
+### Code signing
+
+Signing is off. SSL.com bills for every signature, and a release makes about 75, most of them on files
+that haven't changed. To turn it on, set the repository variable: `gh variable set CODE_SIGNING --body on`.
+`gh variable delete CODE_SIGNING` turns it off again. Any other value, or none, is off. A tag built while
+it's off comes out unsigned, and Windows may warn about an unknown publisher when the installer is run.
+
+GitHub runs the workflow that's in the tagged commit, and v0.1.6 and earlier sign whatever the variable says.
+A `content-X.Y.Z` branch made from one of those needs the commit that added this section cherry-picked first.
 
 ### Releasing games without a new version
 

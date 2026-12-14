@@ -4,11 +4,12 @@
 // Makes the files of a release in target/release-files, from what `pixi run package slim` built.
 // Each comes twice: the full one, which people download, carries the webcam tracker's pack
 // (target/webcam, scripts/webcam-pack.mjs), and the -updater-only one, which HeadStart takes to
-// update itself, does not. On Windows they are code signed (scripts/sign-windows.ps1) unless
-// --unsigned is given, which is for trying this out.
+// update itself, does not. On Windows they are code signed (scripts/sign-windows.ps1) if
+// CODE_SIGNING is on.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { signing } from "./signed.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const windows = process.platform === "win32";
@@ -25,8 +26,8 @@ function run(command) {
 }
 
 function bundle(config, rename) {
-  const signing = windows && !process.argv.includes("--unsigned") ? " --config src-tauri/tauri.windows-signing.conf.json" : "";
-  run(`pnpm tauri bundle${signing} --config src-tauri/tauri.slim.conf.json${config}`);
+  const signed = windows && signing ? " --config src-tauri/tauri.windows-signing.conf.json" : "";
+  run(`pnpm tauri bundle${signed} --config src-tauri/tauri.slim.conf.json${config}`);
   if (!windows) run("bash scripts/linux-tarball.sh");
   for (const [folder, end, updaterOnly] of KINDS) {
     const found = readdirSync(join(made, folder)).filter((f) => f.endsWith(end) && f.includes(version));

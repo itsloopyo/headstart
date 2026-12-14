@@ -5,7 +5,7 @@
 # installer carries that is not signed already, for the uninstaller and for the installer
 # (bundle.windows.signCommand in src-tauri/tauri.windows-signing.conf.json, which only
 # `pixi run release-bundles` merges in). The credentials come from the environment, where the
-# release workflow puts them.
+# release workflow puts them. Nothing is signed unless CODE_SIGNING is on.
 param([Parameter(Mandatory)][string]$File)
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +13,8 @@ $ErrorActionPreference = 'Stop'
 # Started under PowerShell 7, as a workflow's pwsh step is, Windows PowerShell inherits its module
 # path and fails to load PowerShell 7's copy of the module that has Get-AuthenticodeSignature.
 $env:PSModulePath = Join-Path $PSHOME 'Modules'
+
+if ($env:CODE_SIGNING -ne 'on') { throw "Signing is off, as SSL.com bills for every signature. $File was not signed. The repository variable CODE_SIGNING turns it on." }
 
 foreach ($name in 'ESIGNER_USERNAME', 'ESIGNER_PASSWORD', 'ESIGNER_CREDENTIAL_ID', 'ESIGNER_TOTP_SECRET') {
     if (-not [Environment]::GetEnvironmentVariable($name)) { throw "$name is not set, so $File cannot be signed" }

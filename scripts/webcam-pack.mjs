@@ -13,7 +13,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFil
 import { join, resolve } from "node:path";
 import { resources } from "./content-release.mjs";
 import { MAGIC, writePack } from "./pack.mjs";
-import { requireSigned } from "./signed.mjs";
+import { requireSigned, signing } from "./signed.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const repo = "itsloopyo/headstart";
@@ -39,7 +39,10 @@ function key() {
   if (!fetched) throw new Error("pixi.toml has no fetch-onnxruntime task");
   // ONNX Runtime is known by what builds it: the key is wanted before the hour that takes.
   const held = files().map(({ path, from }) => [path, from.startsWith(built) ? "built" : sha256(readFileSync(from))]);
-  return sha256(JSON.stringify([MAGIC, system, held, fetched[0], BUILT_BY.map(text)])).slice(0, 16);
+  const made = [MAGIC, system, held, fetched[0], BUILT_BY.map(text)];
+  // A pack made with signing off is not the one a signed release takes.
+  if (signing && system === "windows") made.push("signed");
+  return sha256(JSON.stringify(made)).slice(0, 16);
 }
 
 /** The asset `file` of the release `tag`, or null when there is no such release. */

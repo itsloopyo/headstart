@@ -106,13 +106,14 @@ sign-engines = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scri
 
 # SSL.com's CodeSignTool for scripts/sign-windows.ps1, checked against its pinned SHA-256.
 fetch-codesigntool = "node scripts/fetch-codesigntool.mjs"
-# The installers of a release, code signed, from what `pixi run package slim` built: the full one
-# people download and the one updates install (scripts/release-bundles.mjs). Every exe and DLL they
+# The installers of a release, from what `pixi run package slim` built: the full one
+# people download and the one updates install (scripts/release-bundles.mjs). They are code signed
+# only if CODE_SIGNING is on, after `pixi run fetch-codesigntool`. Every exe and DLL they then
 # carry that is not signed already, the uninstaller and the installer go through
 # scripts/sign-windows.ps1, which needs the ESIGNER_* credentials in the environment. `tauri
 # bundle` runs neither the web build nor cargo, so the release workflow holds the credentials for
 # this task alone, after the tests and the build ran without them.
-release-bundles = { cmd = "node scripts/release-bundles.mjs", depends-on = ["fetch-codesigntool"] }
+release-bundles = "node scripts/release-bundles.mjs"
 
 # Every native backend, in one CMake tree per architecture (native/CMakeLists.txt), so
 # cameraunlock-core and native/common compile once. MSVC and CMake come from the host, Ninja,

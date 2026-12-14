@@ -155,7 +155,7 @@ HeadStart starts, it's moved to `headstart.prev.log`.
 ## Releasing
 
 `release.yml` builds the tag for Windows and Linux. Once both have built, and the new Windows installer
-has updated the latest release on a clean machine, it publishes the signed installer, the `.deb`, the
+has updated the latest release on a clean machine, it publishes the installer, the `.deb`, the
 `.rpm` and the `.tar.gz` as one GitHub pre-release. Only a copy with Test updates on is offered a pre-release.
 `pixi run promote vX.Y.Z` (`promote.yml`) makes it the latest release, then starts the catalog repo's
 Pin workflow and waits for the live catalog to name the new version. The steps are in

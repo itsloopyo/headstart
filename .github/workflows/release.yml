@@ -12,10 +12,12 @@
 # `pixi run promote vX.Y.Z` (the Promote workflow) makes it the latest release, has the
 # catalog name it so installed copies update, and announces it on Discord.
 #
-# Every exe and DLL in the Windows installer, the uninstaller and the installer are code
-# signed with SSL.com's eSigner, and the run stops before building when the ESIGNER_*
-# secrets are missing. The installer is installed on the runner and the run stops unless
-# every installed exe and DLL carries the installer's signature. The Upgrade job installs
+# Nothing is code signed unless the repository variable CODE_SIGNING is on: SSL.com bills for
+# every signature, and a release makes about 75 (docs/development.md). With it on, every exe and
+# DLL in the Windows installer, the uninstaller and the installer are signed with SSL.com's
+# eSigner, the run stops before building when the ESIGNER_* secrets are missing, and it stops
+# unless every installed exe and DLL carries the installer's signature. Either way the installer
+# is installed on the runner and checked. The Upgrade job installs
 # the latest release and installs this one over it as HeadStart's self-update does, and
 # nothing is published unless the result matches a fresh install.
 #
@@ -33,6 +35,7 @@ on:
 
 env:
   GH_TELEMETRY: "false"
+  CODE_SIGNING: ${{ vars.CODE_SIGNING == 'on' && 'on' || 'off' }}
 
 permissions:
   contents: read
@@ -66,8 +69,8 @@ jobs:
           HAVE_SIGNING_SECRETS: ${{ secrets.ESIGNER_USERNAME != '' && secrets.ESIGNER_PASSWORD != '' && secrets.ESIGNER_CREDENTIAL_ID != '' && secrets.ESIGNER_TOTP_SECRET != '' }}
           HAVE_CATALOG_TOKEN: ${{ secrets.CAMERAUNLOCK_CATALOG_TOKEN != '' }}
         run: |
-          if ($env:HAVE_SIGNING_SECRETS -ne 'true') {
-            Write-Host "::error::ESIGNER_USERNAME, ESIGNER_PASSWORD, ESIGNER_CREDENTIAL_ID and ESIGNER_TOTP_SECRET must all be set: a release is never published unsigned"
+          if ($env:CODE_SIGNING -eq 'on' -and $env:HAVE_SIGNING_SECRETS -ne 'true') {
+            Write-Host "::error::ESIGNER_USERNAME, ESIGNER_PASSWORD, ESIGNER_CREDENTIAL_ID and ESIGNER_TOTP_SECRET must all be set while CODE_SIGNING is on"
             exit 1
           }
           if ($env:HAVE_CATALOG_TOKEN -ne 'true') {
@@ -161,6 +164,7 @@ jobs:
         run: pixi run fetch-onnxruntime
 
       - name: Fetch CodeSignTool
+        if: ${{ env.CODE_SIGNING == 'on' }}
         shell: pwsh
         run: |
           pixi run fetch-codesigntool
@@ -171,12 +175,12 @@ jobs:
 
       # This step and the installer's are the only ones that hold the signing credentials.
       - name: Sign the webcam tracker's library
-        if: ${{ steps.webcam.outputs.found != 'true' }}
+        if: ${{ env.CODE_SIGNING == 'on' && steps.webcam.outputs.found != 'true' }}
         env:
-          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
-          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
-          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
-          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          ESIGNER_USERNAME: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_USERNAME || '' }}
+          ESIGNER_PASSWORD: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_PASSWORD || '' }}
+          ESIGNER_CREDENTIAL_ID: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_CREDENTIAL_ID || '' }}
+          ESIGNER_TOTP_SECRET: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_TOTP_SECRET || '' }}
         run: pixi run sign-onnxruntime
 
       - name: Pack the webcam tracker
@@ -195,13 +199,13 @@ jobs:
       # `tauri bundle` packs what the step above built: it runs no install, no web
       # build, no cargo and no test, so none of those has the credentials in its
       # environment.
-      - name: Sign and make the installers
+      - name: Make the installers
         shell: pwsh
         env:
-          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
-          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
-          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
-          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          ESIGNER_USERNAME: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_USERNAME || '' }}
+          ESIGNER_PASSWORD: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_PASSWORD || '' }}
+          ESIGNER_CREDENTIAL_ID: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_CREDENTIAL_ID || '' }}
+          ESIGNER_TOTP_SECRET: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_TOTP_SECRET || '' }}
         run: |
           pixi run release-bundles
           if ($LASTEXITCODE -ne 0) {
@@ -221,7 +225,7 @@ jobs:
               exit 1
             }
             $signature = Get-AuthenticodeSignature -LiteralPath $installer[0].FullName
-            if ($signature.Status -ne 'Valid') {
+            if ($env:CODE_SIGNING -eq 'on' -and $signature.Status -ne 'Valid') {
               Write-Host "::error::$($installer[0].Name) is not signed: $($signature.Status) $($signature.StatusMessage)"
               exit 1
             }
@@ -233,13 +237,13 @@ jobs:
             Write-Host "Installer: $($installer[0].Name)"
           }
 
-      - name: Check that everything the installers install is signed
+      - name: Check what the installers install
         shell: pwsh
         timeout-minutes: 10
         run: |
           try {
             foreach ($installer in Get-ChildItem target/release-files -Filter *.exe) {
-              ./scripts/check-installed-signatures.ps1 -Installer $installer.FullName -Into (Join-Path $env:RUNNER_TEMP $installer.BaseName)
+              ./scripts/check-installed.ps1 -Installer $installer.FullName -Into (Join-Path $env:RUNNER_TEMP $installer.BaseName)
             }
           } catch {
             Write-Host "::error::$($_.Exception.Message)"

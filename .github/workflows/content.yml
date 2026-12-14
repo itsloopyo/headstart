@@ -3,7 +3,7 @@
 # `pixi run release-content` (scripts/release-content.ps1) tests it and pushes the tag, and
 # `pixi run promote content-X.Y.Z-rN` sends it out.
 #
-# The engines are built, tested and, for Windows, signed only when something they are built from
+# The engines are built and tested (and, for Windows, signed if CODE_SIGNING is on) only when something they are built from
 # has changed since the ones players have. Otherwise the profiles are packed and nothing compiles.
 # Nothing is published unless HeadStart X.Y.Z, as released, takes the packs on both systems.
 
@@ -17,6 +17,8 @@ on:
 
 env:
   GH_TELEMETRY: "false"
+  # Signing, which SSL.com bills for by the file, is off unless this repository variable is on.
+  CODE_SIGNING: ${{ vars.CODE_SIGNING == 'on' && 'on' || 'off' }}
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
 
 permissions:
@@ -55,12 +57,12 @@ jobs:
         run: pixi run content-release plan
 
       - name: Require the signing secrets
-        if: ${{ steps.plan.outputs.rebuild == 'true' }}
+        if: ${{ env.CODE_SIGNING == 'on' && steps.plan.outputs.rebuild == 'true' }}
         env:
           HAVE_SIGNING_SECRETS: ${{ secrets.ESIGNER_USERNAME != '' && secrets.ESIGNER_PASSWORD != '' && secrets.ESIGNER_CREDENTIAL_ID != '' && secrets.ESIGNER_TOTP_SECRET != '' }}
         run: |
           if [ "$HAVE_SIGNING_SECRETS" != true ]; then
-            echo "::error::ESIGNER_USERNAME, ESIGNER_PASSWORD, ESIGNER_CREDENTIAL_ID and ESIGNER_TOTP_SECRET must all be set: engines are never published unsigned"
+            echo "::error::ESIGNER_USERNAME, ESIGNER_PASSWORD, ESIGNER_CREDENTIAL_ID and ESIGNER_TOTP_SECRET must all be set while CODE_SIGNING is on"
             exit 1
           fi
 
@@ -100,17 +102,17 @@ jobs:
         run: pixi run content-engines
 
       - name: Fetch CodeSignTool
-        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        if: ${{ env.CODE_SIGNING == 'on' && needs.plan.outputs.rebuild == 'true' }}
         run: pixi run fetch-codesigntool
 
       # The only step that holds the signing credentials.
       - name: Sign the engines
-        if: ${{ needs.plan.outputs.rebuild == 'true' }}
+        if: ${{ env.CODE_SIGNING == 'on' && needs.plan.outputs.rebuild == 'true' }}
         env:
-          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
-          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
-          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
-          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          ESIGNER_USERNAME: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_USERNAME || '' }}
+          ESIGNER_PASSWORD: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_PASSWORD || '' }}
+          ESIGNER_CREDENTIAL_ID: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_CREDENTIAL_ID || '' }}
+          ESIGNER_TOTP_SECRET: ${{ vars.CODE_SIGNING == 'on' && secrets.ESIGNER_TOTP_SECRET || '' }}
         run: pixi run sign-engines
 
       - name: Pack
