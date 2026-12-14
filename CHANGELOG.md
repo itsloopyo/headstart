@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.7] - 2026-12-14
+
+### Added
+
+- the Tracker page finds and fixes a Windows Firewall block on a phone's tracking
+- player one's ammo panel in The Ascent moves to the bottom left while the couch co-op screen is split for first person
+- every player in The Ascent's couch co-op first person has their own radar and ammo panel in their part of the screen
+- HeadStart warns on every page as it opens when another program has the tracking port or Windows Firewall may block it
+
+### Fixed
+
+- HeadStart Camera keeps sending pictures after an app closes it or changes its size, so OpenTrack no longer shows black
+- The Ascent's first person keeps the body facing the view in safe areas, and hides the mouse pointer until there is something to use
+- The Ascent's enemy markers no longer show in front of you for enemies that are behind you
+- zooming into The Ascent's first person looks where the character's gun and torso point, and the character holds that direction while the camera moves
+- an unsigned HeadStart release builds its own webcam pack instead of reusing the signed one from v0.1.6
+
 ## [0.1.6] - 2026-12-13
 
 ### Fixed
