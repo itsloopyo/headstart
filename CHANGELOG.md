@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.8] - 2026-12-14
+
+### Added
+
+- the switch that shows your webcam in OBS or Discord is now called Webcam passthrough, and sits on the Tracker page's Webcam card
+
 ## [0.1.7] - 2026-12-14
 
 ### Added
