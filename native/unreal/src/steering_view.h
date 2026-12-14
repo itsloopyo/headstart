@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
@@ -31,6 +32,12 @@ inline constexpr double kNearestAhead = 1.0;
 
 inline Vec3f ToFloats(const cu::FVector& v) {
     return {static_cast<float>(v.X), static_cast<float>(v.Y), static_cast<float>(v.Z)};
+}
+
+// The yaw a character's torso points along, standing with its legs at `legs`
+// and aiming at `aim` with the torso turning at most `most` degrees off them.
+inline double TorsoYaw(double legs, double aim, double most) {
+    return std::remainder(legs + std::clamp(std::remainder(aim - legs, 360.0), -most, most), 360.0);
 }
 
 inline cu::FVector Ahead(double pitch, double yaw) {

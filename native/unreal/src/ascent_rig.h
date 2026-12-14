@@ -39,6 +39,10 @@ struct Frame {
 // Game thread, every frame `frame.player` is drawn from the eye.
 void Dress(const Frame& frame);
 
+// Game thread: how many degrees off its legs the game lets `pawn`'s gun and
+// torso aim while it stands. 0 where the build does not say.
+float AimTwistArc(std::uintptr_t pawn);
+
 // Game thread, a frame `player`'s view is the game's: what Dress changed is put
 // back, if the character it changed is still there.
 void Undress(int player);

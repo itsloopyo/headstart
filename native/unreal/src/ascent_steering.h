@@ -49,9 +49,16 @@ bool Rejected();
 // Back from a gate that held it, the same character faces where it last did.
 cu::FRotator Facing(int player, std::uintptr_t controller, std::uintptr_t pawn);
 
-// Game thread: the way the character faces, level; where the view starts when
-// first person comes on, so what the camera flies in to.
-cu::FRotator CharacterFacing(std::uintptr_t pawn);
+// Game thread: the way `player`'s character points, level: where the gun and
+// torso aim, which while it stands can be well off its legs. The view starts
+// there when first person comes on, so the camera flies in to it.
+cu::FRotator CharacterFacing(int player, std::uintptr_t controller, std::uintptr_t pawn);
+
+// Game thread, every frame of `player`: the yaw the character keeps while the
+// camera flies between the game's and the eye, or nothing. The game aims at
+// the world point under the mouse cursor, which sweeps round the character as
+// the camera flies.
+void KeepFacing(int player, std::uintptr_t controller, std::optional<double> yaw);
 
 // Where a line first meets the world; nothing when it meets nothing. Game thread.
 using Trace = std::function<std::optional<cu::FVector>(const cu::FVector& from, const cu::FVector& to)>;
@@ -73,7 +80,8 @@ struct Frame {
 };
 
 // Game thread, every new frame of every player: the aim point, and the cursor
-// on where the shot lands in the drawn picture.
-void Settled(const Frame& frame, const Trace& trace);
+// on where the shot lands in the drawn picture. `playing` answers whether no
+// gate (a menu, a pause) holds the game now.
+void Settled(const Frame& frame, const Trace& trace, const std::function<bool()>& playing);
 
 }  // namespace uht::ascent

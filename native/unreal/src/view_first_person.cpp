@@ -236,7 +236,7 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
                 }
                 break;
             case Steering::Ascent:
-                view.facing = flyingIn ? ascent::CharacterFacing(pawn) : ascent::Facing(player, controller, pawn);
+                view.facing = flyingIn ? ascent::CharacterFacing(player, controller, pawn) : ascent::Facing(player, controller, pawn);
                 break;
             case Steering::WeirdWest:
                 view.facing = flyingIn ? weird_west::CharacterFacing(pawn) : weird_west::Facing(player, controller, pawn);
@@ -308,6 +308,10 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
     eye_.Hide(player, mesh, atEye && hideBone);
     if (view.drawn || view.flying) DrawFrom(view, location, rotation, viewInfo);
     const bool settled = view.settled = view.drawn && !view.flying && !flyingIn;
+    if (steering_ == Steering::Ascent)
+        ascent::KeepFacing(player, controller,
+                           view.flying ? std::optional(flight.eye.rotation.Yaw)
+                                       : view.drawn && !settled ? std::optional(view.facing.Yaw) : std::nullopt);
     AcquireSRWLockExclusive(&viewsLock_);
     views_[p] = view;
     ReleaseSRWLockExclusive(&viewsLock_);
@@ -548,7 +552,7 @@ void FirstPersonCamera::Settled(const Settling& f, const Trace& trace) const {
     if (steering_ == Steering::Ascent)
         ascent::Settled({f.player, f.controller, f.pawn, f.drawn, switchedOff, f.eye, f.facing, f.view, f.viewRotation, f.fov,
                          axis, window},
-                        trace);
+                        trace, [&] { return gates_.HeldBy(f.controller, f.eye, f.facing).empty(); });
 }
 
 }  // namespace uht::view

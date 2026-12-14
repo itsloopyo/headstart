@@ -604,6 +604,12 @@ void Dress(const Frame& frame) {
                                   frame.aim, frame.aimPoint, sightsUp, GetTickCount64()});
 }
 
+float AimTwistArc(std::uintptr_t pawn) {
+    if (!g_twist.refresh) return 0;
+    const std::uintptr_t handler = Read<std::uintptr_t>(pawn + g_twist.handler);
+    return handler ? Read<float>(handler + g_twist.arc) : 0;
+}
+
 void Undress(int player) {
     Dressed& d = g_dressed[static_cast<std::size_t>(player)];
     if (!d.pawn) return;

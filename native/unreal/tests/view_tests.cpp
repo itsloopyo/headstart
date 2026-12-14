@@ -384,11 +384,24 @@ void TestLookDue() {
     CHECK(looks == 3);
 }
 
+// The way a character's torso points with the game letting it aim 45 degrees off the legs, as The
+// Ascent does: the view starts there, and not along the legs.
+void TestTorsoYaw() {
+    using uht::steering::TorsoYaw;
+    CHECK(Near(TorsoYaw(85.8, 130.8, 45), 130.8));
+    CHECK(Near(TorsoYaw(0, -30, 45), -30));
+    CHECK(Near(TorsoYaw(0, 120, 45), 45));  // still turning to the aim
+    CHECK(Near(TorsoYaw(170, -160, 45), -160));
+    CHECK(Near(TorsoYaw(-170, 100, 45), 145));
+    CHECK(Near(TorsoYaw(90, 130, 0), 90));
+}
+
 int main() {
     uht::test::Run("TestMeasuredFov", [] { TestMeasuredFov(); });
     uht::test::Run("TestBestAxisCrosshair", [] { TestBestAxisCrosshair(); });
     uht::test::Run("TestViewShapeLine", [] { TestViewShapeLine(); });
     uht::test::Run("TestHorizontalTan", [] { TestHorizontalTan(); });
+    uht::test::Run("TestTorsoYaw", [] { TestTorsoYaw(); });
     uht::test::Run("TestWeaponFovOverwrite", [] { TestWeaponFovOverwrite(); });
     uht::test::Run("TestTurnedToSide", [] { TestTurnedToSide(); });
     uht::test::Run("TestFlight", [] { TestFlight(); });

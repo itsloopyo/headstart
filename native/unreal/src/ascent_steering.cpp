@@ -20,6 +20,7 @@
 
 #include "ascent_ammo.h"
 #include "ascent_coop.h"
+#include "ascent_facing.h"
 #include "ascent_markers.h"
 #include "ascent_pad_crosshair.h"
 #include "ascent_pointer.h"
@@ -67,6 +68,11 @@ constexpr double kLongestFrameSeconds = 0.1;
 // before player one on a pad is taken to have picked it up again.
 constexpr long kMouseBackCounts = 4;
 
+// How far ahead of the character the cursor is put when the camera has flown out, the first that is
+// inside this share of the half picture.
+constexpr double kCursorAheadCm[] = {600, 400, 250, 150};
+constexpr double kCursorInside = 0.9;
+
 constexpr int kSeats = 4;
 
 // One local player's view, as the game's input handling is told it.
@@ -75,6 +81,7 @@ struct Seat {
     bool active = false;   // the view is drawn from the eye
     bool gamepad = false;  // ControlMode is the gamepad's, so the mouse is not this player's
     Stick stick;
+    KeptFacing kept;
 #ifdef UHT_DEV_INPUT
     std::uint8_t controlMode = 0;
     std::array<float, 4> input{};
@@ -99,6 +106,7 @@ struct Seat {
 
 SRWLOCK g_lock = SRWLOCK_INIT;
 std::array<Seat, kSeats> g_seats{};
+GameAims g_aims;  // under g_lock
 
 struct Fields {
     std::int32_t controller = 0, controlMode = 0, aimOverride = 0;  // the input handler's
@@ -114,6 +122,7 @@ std::uintptr_t g_sceneComponent = 0;
 std::uintptr_t g_gunClass = 0;
 cu::ScriptFunction g_componentRotation;
 cu::ScriptFunction g_actorRotation;
+cu::ScriptFunction g_actorLocation;
 cu::ScriptFunction g_viewportScale;
 std::uintptr_t g_layoutLibrary = 0;
 std::uintptr_t g_playerController = 0;
@@ -240,6 +249,8 @@ float __fastcall AimYawDetour(void* handler, const float* input, void* pawnLocat
     bool active = false;
     float yaw = 0;
     AcquireSRWLockExclusive(&g_lock);
+    if (aimOverride) g_aims.Forget(controller);
+    else g_aims.Note(controller, stock, gamepad, GetTickCount64());
     if (const std::optional<std::size_t> seat = SeatOf(g_seats, controller)) {
         Seat& s = g_seats[*seat];
         s.gamepad = gamepad;
@@ -248,8 +259,8 @@ float __fastcall AimYawDetour(void* handler, const float* input, void* pawnLocat
         s.controlMode = Read<std::uint8_t>(self + g_fields.controlMode);
         std::memcpy(s.input.data(), input, sizeof(s.input));
 #endif
-        active = s.active;
-        yaw = s.facing.Yaw;
+        active = s.active || s.kept.yaw;
+        yaw = s.kept.yaw ? static_cast<float>(*s.kept.yaw) : s.facing.Yaw;
     }
     ReleaseSRWLockExclusive(&g_lock);
     // The game aims at an actor of its own choosing while it has one.
@@ -527,8 +538,6 @@ ScanOffsets ReadFields(const std::vector<std::uintptr_t>& t) {
 }
 
 #ifdef UHT_DEV_INPUT
-cu::ScriptFunction g_actorLocation;
-
 // Dev builds: once a second for each player, where the view faces, where the
 // character stands and faces, and where the shot is aimed, so a scripted run
 // reads the steering off the log.
@@ -570,10 +579,8 @@ void FindScriptFunctions(std::uintptr_t pe) {
     g_laserPoint.Param("ReturnValue", sizeof(Vec3f));
     g_setVec3.Param("InVariableName", static_cast<std::size_t>(g_stringToName.Param("ReturnValue").size));
     g_setVec3.Param("InValue", sizeof(Vec3f));
-#ifdef UHT_DEV_INPUT
     g_actorLocation = cu::ScriptFunction(*g_refl, pe, "/Script/Engine.Actor:K2_GetActorLocation");
     g_actorLocation.Param("ReturnValue", sizeof(Vec3f));
-#endif
 }
 
 struct Targets {
@@ -638,25 +645,6 @@ void Detour(const Targets& at, const cameraunlock::memory::ModuleMap& module) {
               rva(at.laserAim), rva(at.setVariableVec3));
 }
 
-// The view went back to the game's camera: the mouse and the aim are the
-// game's again, and the character is as the game had it.
-void Released(const Frame& frame, Seat& seat) {
-    if (seat.active) {
-        if (frame.player == 0) mouse_look::Take(false);
-        pad_crosshair::Release(frame.controller);
-        log::Line("steering: player %d is back on the game's camera, steering and aim", frame.player + 1);
-    }
-    AcquireSRWLockExclusive(&g_lock);
-    // Switched off, even while a gate held it: switched on again it starts from the character.
-    if (frame.switchedOff) seat.held = false;
-    else if (seat.active) seat.held = true;
-    seat.active = false;
-    seat.controller = frame.controller;
-    ReleaseSRWLockExclusive(&g_lock);
-    if (frame.player == 0) pointer::Release();
-    rig::Undress(frame.player);
-}
-
 // The point ahead of the clean eye along the clean view, for the weapon to aim at.
 cu::FVector AimPoint(const Frame& frame, const Trace& trace) {
     const cu::FVector along = steering::Ahead(frame.facing.Pitch, frame.facing.Yaw);
@@ -716,14 +704,71 @@ void RestCursorOn(const Frame& frame, const Mark& mark) {
     mouse_look::Rest(frame.window, mark.valid, mark.x, mark.y, kCrosshairLeadUnits * scale.Get<float>("ReturnValue"));
 }
 
+// The camera has flown out to the game's, and the cursor is where the crosshair
+// was at the eye. It goes ahead of the character, or the game would turn them
+// to wherever it happened to be.
+void PutCursorAhead(Frame frame, double yaw) {
+    // The game reads its cursor through its own camera, without the head pose.
+    frame.view = frame.eye;
+    frame.viewRotation = frame.facing;
+    cu::ScriptFunction::Frame at(g_actorLocation);
+    at.Call(frame.pawn);
+    const Vec3f p = at.Get<Vec3f>("ReturnValue");
+    for (const double distance : kCursorAheadCm) {
+        const std::optional<Mark> mark = MarkOf(frame, steering::PointAlong({p.X, p.Y, p.Z}, steering::Ahead(0, yaw), distance));
+        if (!mark) return;
+        if (!mark->valid || std::fabs(mark->x) > kCursorInside || std::fabs(mark->y) > kCursorInside) continue;
+        mouse_look::Rest(frame.window, true, mark->x, mark->y, 0);
+        mouse_look::LetGo();
+        return;
+    }
+}
+
+// The view went back to the game's camera: the mouse and the aim are the
+// game's again, and the character is as the game had it.
+void Released(const Frame& frame, Seat& seat, const std::function<bool()>& playing) {
+    if (seat.active) {
+        if (frame.player == 0) mouse_look::Take(false);
+        pad_crosshair::Release(frame.controller);
+        log::Line("steering: player %d is back on the game's camera, steering and aim", frame.player + 1);
+    }
+    AcquireSRWLockExclusive(&g_lock);
+    // Switched off, even while a gate held it: switched on again it starts from the character.
+    if (frame.switchedOff) seat.held = false;
+    else if (seat.active) seat.held = true;
+    seat.active = false;
+    seat.controller = frame.controller;
+    ReleaseSRWLockExclusive(&g_lock);
+    if (seat.kept.Landed(frame.switchedOff) && frame.player == 0 && frame.pawn && !seat.gamepad && raw_mouse::GameHasForeground() &&
+        playing())
+        PutCursorAhead(frame, seat.kept.last);
+    if (frame.player == 0) pointer::Release();
+    rig::Undress(frame.player);
+}
+
 }  // namespace
 
 bool Rejected() { return g_cameraArgument.load(std::memory_order_relaxed) == CameraArgument::Other; }
 
-cu::FRotator CharacterFacing(std::uintptr_t pawn) {
+cu::FRotator CharacterFacing(int player, std::uintptr_t controller, std::uintptr_t pawn) {
     cu::ScriptFunction::Frame f(g_actorRotation);
     f.Call(pawn);
-    return {0.0, f.Get<Rot3f>("ReturnValue").Yaw, 0.0};
+    const float legs = f.Get<Rot3f>("ReturnValue").Yaw;
+    const float arc = rig::AimTwistArc(pawn);
+    AcquireSRWLockShared(&g_lock);
+    const Seat& s = g_seats[static_cast<std::size_t>(player)];
+    const double yaw = s.kept.yaw && s.controller == controller ? *s.kept.yaw : g_aims.Pointed(controller, legs, arc, GetTickCount64());
+    ReleaseSRWLockShared(&g_lock);
+    return {0.0, yaw, 0.0};
+}
+
+void KeepFacing(int player, std::uintptr_t controller, std::optional<double> yaw) {
+    Seat& s = g_seats[static_cast<std::size_t>(player)];
+    if (!yaw && !s.kept.yaw) return;
+    AcquireSRWLockExclusive(&g_lock);
+    s.controller = controller;
+    s.kept.Keep(yaw);
+    ReleaseSRWLockExclusive(&g_lock);
 }
 
 cu::FRotator Facing(int player, std::uintptr_t controller, std::uintptr_t pawn) {
@@ -739,7 +784,7 @@ cu::FRotator Facing(int player, std::uintptr_t controller, std::uintptr_t pawn) 
         // the character does, level. What the mouse did while the game's
         // camera was up is not a turn.
         if (!resuming) {
-            yaw = CharacterFacing(pawn).Yaw;
+            yaw = CharacterFacing(player, controller, pawn).Yaw;
             pitch = 0;
         }
         if (player == 0) mouse_look::Take(false);
@@ -773,12 +818,15 @@ namespace {
 void ReleaseGone() {
     for (std::size_t p = 1; p < g_seats.size(); ++p) {
         Seat& s = g_seats[p];
-        if (!s.active || s.settledFrame + coop::kGoneFrames >= coop::PlayerOneFrames()) continue;
-        pad_crosshair::Release(s.controller);
+        if ((!s.active && !s.kept.yaw) || s.settledFrame + coop::kGoneFrames >= coop::PlayerOneFrames()) continue;
+        const bool wasActive = s.active;
         AcquireSRWLockExclusive(&g_lock);
         s.active = false;
         s.held = false;
+        s.kept = {};
         ReleaseSRWLockExclusive(&g_lock);
+        if (!wasActive) continue;
+        pad_crosshair::Release(s.controller);
         rig::Undress(static_cast<int>(p));
         log::Line("steering: player %zu's view is no longer drawn, so the game has their character back", p + 1);
     }
@@ -786,14 +834,14 @@ void ReleaseGone() {
 
 }  // namespace
 
-void Settled(const Frame& frame, const Trace& trace) {
+void Settled(const Frame& frame, const Trace& trace, const std::function<bool()>& playing) {
     coop::Settled(frame.player, frame.controller, frame.drawn);
     if (frame.player == 0) ammo::Update(frame.controller, coop::PartOf(0, frame.controller));
     Seat& seat = g_seats[static_cast<std::size_t>(frame.player)];
     if (frame.player == 0) ReleaseGone();
     seat.settledFrame = coop::PlayerOneFrames();
     if (!frame.drawn) {
-        Released(frame, seat);
+        Released(frame, seat, playing);
         return;
     }
     const cu::FVector& eye = frame.eye;

@@ -27,6 +27,7 @@
 #include <cameraunlock/camera/head_bones.h>
 
 #include "ascent_ammo.h"
+#include "ascent_facing.h"
 #include "ascent_markers.h"
 #include "ascent_pointer.h"
 #include "ascent_scan.h"
@@ -2686,6 +2687,44 @@ void TestAscentScan() {
     CHECK(ascent::FindWidgetPlacement(a, a, a.module, calls(places)) == std::set<std::uintptr_t>{places});
 }
 
+// Where the first-person view starts, and how long the character is held to it.
+void TestAscentFacing() {
+    std::printf("-- the ascent facing\n");
+    constexpr std::uintptr_t kOne = 0x1000, kTwo = 0x2000;
+    ascent::GameAims aims;
+    CHECK(Near(aims.Pointed(kOne, 85, 45, 1000), 85));  // never aimed
+    aims.Note(kOne, 130, false, 1000);
+    aims.Note(kTwo, -20, false, 1000);
+    CHECK(Near(aims.Pointed(kOne, 85, 45, 1100), 130));
+    CHECK(Near(aims.Pointed(kTwo, 0, 45, 1100), -20));
+    CHECK(Near(aims.Pointed(kOne, 85, 45, 1000 + ascent::kAimFreshMs), 85));  // the game stopped aiming
+    aims.Note(kOne, 90, true, 2000);
+    aims.Note(kOne, -159, false, 2016);  // a key took the game off the pad
+    CHECK(Near(aims.Pointed(kOne, -140, 45, 2020), 90));
+    aims.Note(kOne, -159, false, 2000 + ascent::kPadJustLeftMs);
+    CHECK(Near(aims.Pointed(kOne, -140, 45, 2000 + ascent::kPadJustLeftMs), -159));
+    aims.Forget(kOne);
+    CHECK(Near(aims.Pointed(kOne, 10, 45, 2501), 10));
+    for (std::uintptr_t c = 0x3000; c <= 0x6000; c += 0x1000) aims.Note(c, 7, false, 3000);
+    CHECK(Near(aims.Pointed(0x6000, 0, 45, 3001), 7));  // a controller made by a later level takes the oldest place
+
+    ascent::KeptFacing k;
+    CHECK(!k.Landed(true));  // nothing flew
+    k.Keep(30);
+    CHECK(!k.Landed(false));  // flying in
+    k.Keep(std::nullopt);
+    CHECK(!k.Landed(false));
+    k.Keep(40);
+    CHECK(!k.Landed(true));  // flying out
+    k.Keep(std::nullopt);
+    CHECK(k.Landed(true) && Near(k.last, 40));
+    CHECK(!k.Landed(true));  // once
+    k.Keep(40);
+    k.Landed(true);
+    k.Keep(std::nullopt);
+    CHECK(!k.Landed(false));  // switched on again as it landed
+}
+
 // Player one's ammo panel in couch co-op, as the game lays it out at 1280x720: the two panels
 // are 334 wide in a grid 39 from the right edge, player one's first.
 void TestAscentAmmo() {
@@ -3857,6 +3896,7 @@ int main() {
     Run("TestWeirdWestModule", [] { TestWeirdWestModule(); });
     Run("TestGtaTrilogyCamera", [] { TestGtaTrilogyCamera(); });
     Run("TestAscentScan", [] { TestAscentScan(); });
+    Run("TestAscentFacing", [] { TestAscentFacing(); });
     Run("TestAscentAmmo", [] { TestAscentAmmo(); });
     Run("TestAscentMarkers", [] { TestAscentMarkers(); });
     Run("TestAscentPointer", [] { TestAscentPointer(); });
