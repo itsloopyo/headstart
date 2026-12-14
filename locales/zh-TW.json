@@ -1108,7 +1108,7 @@
   "webcam.share.failed": "HeadStart 無法分享鏡頭。",
   "webcam.share.first": "第一次開啟時，系統會請你允許新增這個鏡頭。",
   "webcam.share.help": "HeadStart 用視訊鏡頭追蹤時，OBS、Discord 等其他程式也能顯示鏡頭畫面。在那些程式裡請選 HeadStart Camera，不要選你的視訊鏡頭。",
-  "webcam.share.label": "分享我的鏡頭",
+  "webcam.share.label": "視訊鏡頭直通",
   "webcam.share.ready": "其他程式現在可以選擇 HeadStart Camera。",
   "webcam.share.retry": "再試一次",
   "webcam.share.viewing": "有其他程式正在顯示 HeadStart Camera。",

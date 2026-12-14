@@ -10,7 +10,6 @@ import { Problem, ResetButton, Segmented, Slider, Switch } from "./OptionControl
 import { percent } from "./Connection";
 import { Failed } from "./Failed";
 import { Card } from "./SourceCard";
-import { smallButton } from "./buttons";
 import { useWebcamAct } from "./WebcamCard";
 
 const ENGINES: SmoothingEngine[] = ["steady", "headlock", "accela", "one_euro", "off"];
@@ -153,20 +152,6 @@ export const WebcamSettings = memo(function WebcamSettings({
             {t("webcam.tilt.help")}
           </p>
         </div>
-        <Share
-          on={webcam.settings.share}
-          share={webcam.share}
-          onChange={(on) =>
-            on
-              ? void act("webcam.share.failed", async () => {
-                  await ipc.setUpSharedCamera();
-                  await changeSetting({ kind: "set", setting: { key: "webcam_share", value: true } });
-                  return ipc.webcamState();
-                })
-              : reset({ key: "webcam_share" })
-          }
-          onRetry={() => void act("webcam.share.failed", () => ipc.setUpSharedCamera())}
-        />
       </fieldset>
       {error && (
         <Problem>
@@ -176,46 +161,6 @@ export const WebcamSettings = memo(function WebcamSettings({
     </Card>
   );
 });
-
-/** The switch for HeadStart Camera, and how it is doing while on. */
-function Share({
-  on,
-  share,
-  onChange,
-  onRetry,
-}: {
-  on: boolean;
-  share: WebcamView["share"];
-  onChange: (on: boolean) => void;
-  onRetry: () => void;
-}) {
-  return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span id="webcam-share-label" className="min-w-36 max-w-56 text-sm text-ink">
-          {t("webcam.share.label")}
-        </span>
-        <Switch on={on} labelledBy="webcam-share-label" describedBy="webcam-share-help" onChange={onChange} />
-      </div>
-      <p id="webcam-share-help" className="max-w-3xl text-xs text-muted">
-        {on ? t("webcam.share.help") : t("text.sentences", { first: t("webcam.share.help"), second: t("webcam.share.first") })}
-      </p>
-      {(share.state === "waiting" || share.state === "ready" || share.state === "viewing") && (
-        <p role="status" className="text-sm text-muted">
-          {t(`webcam.share.${share.state}`)}
-        </p>
-      )}
-      {share.state === "failed" && (
-        <Problem>
-          <Failed lead="webcam.share.failed" why={share.reason} />
-          <button type="button" className={`${smallButton} mt-2`} onClick={onRetry}>
-            {t("webcam.share.retry")}
-          </button>
-        </Problem>
-      )}
-    </div>
-  );
-}
 
 function Fov({
   value,

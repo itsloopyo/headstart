@@ -1174,7 +1174,7 @@
   "webcam.share.failed": "HeadStart не зміг поділитися камерою.",
   "webcam.share.first": "Під час першого ввімкнення система запитає дозвіл додати камеру.",
   "webcam.share.help": "Показує зображення з вашої вебкамери в інших програмах, як-от OBS чи Discord, поки HeadStart відстежує по ній голову. У тих програмах виберіть HeadStart Camera замість своєї вебкамери.",
-  "webcam.share.label": "Ділитися камерою",
+  "webcam.share.label": "Вебкамера для інших програм",
   "webcam.share.ready": "Тепер в інших програмах можна вибрати HeadStart Camera.",
   "webcam.share.retry": "Спробувати ще раз",
   "webcam.share.viewing": "Інша програма показує HeadStart Camera.",

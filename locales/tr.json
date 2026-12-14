@@ -1141,7 +1141,7 @@
   "webcam.share.failed": "HeadStart kamerayı paylaşamadı.",
   "webcam.share.first": "Bunu ilk açtığında sistemin kamerayı eklemek için izin ister.",
   "webcam.share.help": "HeadStart webcam'inle takip yaparken görüntüsünü OBS veya Discord gibi başka uygulamalarda da gösterir. O uygulamalarda kendi webcam'in yerine HeadStart Camera'yı seç.",
-  "webcam.share.label": "Kameramı paylaş",
+  "webcam.share.label": "Webcam'i başka uygulamalara aktar",
   "webcam.share.ready": "Artık başka uygulamalarda HeadStart Camera seçilebilir.",
   "webcam.share.retry": "Tekrar dene",
   "webcam.share.viewing": "Başka bir uygulama HeadStart Camera'yı gösteriyor.",

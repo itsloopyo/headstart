@@ -506,6 +506,13 @@ describe("the Tracker page", () => {
     expect(advanced().contains(container.querySelector("#webcam-send-port"))).toBe(false);
   });
 
+  it("shows Webcam passthrough on the webcam's card, outside Advanced settings", async () => {
+    await show(tracker(0), idle);
+    expect(container.querySelector("#webcam-share-label")!.textContent).toBe("Webcam passthrough");
+    expect(container.querySelectorAll('[aria-labelledby="webcam-share-label"]')).toHaveLength(1);
+    expect(advanced().contains(shareSwitch())).toBe(false);
+  });
+
   it("shows one camera by name and a picker only for more than one", async () => {
     await show(tracker(0), idle);
     expect(container.querySelector("#webcam-camera")).toBeNull();

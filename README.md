@@ -224,8 +224,8 @@ moves too.
 HeadStart can share your webcam's picture while it tracks with it, so you can stream or call with the
 same camera. Other apps see it as a second camera, called **HeadStart Camera**.
 
-1. On the **Tracker** page, open **Advanced settings** and, under **Webcam settings**, turn on
-   **Share my camera**. The first time, your system asks for permission to add the camera.
+1. On the **Tracker** page, under **Webcam**, turn on **Webcam passthrough**. The first time, your
+   system asks for permission to add the camera.
 2. Start the webcam.
 3. In OBS, add a **Video Capture Device** source and pick **HeadStart Camera** as the device. In Discord
    and other apps, pick it as your camera in their settings. Don't pick your webcam itself: HeadStart

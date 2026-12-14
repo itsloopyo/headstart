@@ -1141,7 +1141,7 @@
   "webcam.share.failed": "HeadStart konnte die Kamera nicht teilen.",
   "webcam.share.first": "Wenn du das zum ersten Mal einschaltest, fragt dein System um Erlaubnis, die Kamera hinzuzufügen.",
   "webcam.share.help": "Zeigt das Bild deiner Webcam in anderen Apps wie OBS oder Discord, während HeadStart damit trackt. Wähle in diesen Apps HeadStart Camera statt deiner Webcam.",
-  "webcam.share.label": "Meine Kamera teilen",
+  "webcam.share.label": "Webcam durchreichen",
   "webcam.share.ready": "Andere Apps können jetzt HeadStart Camera auswählen.",
   "webcam.share.retry": "Erneut versuchen",
   "webcam.share.viewing": "Eine andere App zeigt gerade HeadStart Camera.",

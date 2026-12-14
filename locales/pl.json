@@ -1174,7 +1174,7 @@
   "webcam.share.failed": "Nie udało się udostępnić kamery.",
   "webcam.share.first": "Przy pierwszym włączeniu system poprosi o zgodę na dodanie kamery.",
   "webcam.share.help": "Pokazuje obraz z twojej kamerki w innych aplikacjach, np. w OBS lub Discordzie, gdy HeadStart śledzi nią głowę. W tych aplikacjach wybierz HeadStart Camera zamiast swojej kamerki.",
-  "webcam.share.label": "Udostępniaj moją kamerę",
+  "webcam.share.label": "Kamerka dla innych aplikacji",
   "webcam.share.ready": "W innych aplikacjach można już wybrać HeadStart Camera.",
   "webcam.share.retry": "Spróbuj ponownie",
   "webcam.share.viewing": "Inna aplikacja pokazuje HeadStart Camera.",

@@ -1174,7 +1174,7 @@
   "webcam.share.failed": "HeadStartu se nepodařilo sdílet kameru.",
   "webcam.share.first": "Při prvním zapnutí se systém zeptá na povolení přidat kameru.",
   "webcam.share.help": "Ukazuje obraz z tvé webkamery v jiných aplikacích, třeba v OBS nebo Discordu, zatímco s ní HeadStart sleduje hlavu. V těch aplikacích vyber HeadStart Camera místo své webkamery.",
-  "webcam.share.label": "Sdílet moji kameru",
+  "webcam.share.label": "Webkamera pro jiné aplikace",
   "webcam.share.ready": "Jiné aplikace teď můžou vybrat HeadStart Camera.",
   "webcam.share.retry": "Zkusit znovu",
   "webcam.share.viewing": "HeadStart Camera právě ukazuje jiná aplikace.",

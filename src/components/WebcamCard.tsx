@@ -83,6 +83,25 @@ export const WebcamCard = memo(function WebcamCard({
         }
       />
 
+      <Passthrough
+        on={webcam.settings.share}
+        share={webcam.share}
+        busy={busy}
+        onChange={(on) =>
+          on
+            ? void act("webcam.share.failed", async () => {
+                await ipc.setUpSharedCamera();
+                await changeSetting({ kind: "set", setting: { key: "webcam_share", value: true } });
+                return ipc.webcamState();
+              })
+            : void act("control.not_saved.setting", async () => {
+                await changeSetting({ kind: "reset", key: { key: "webcam_share" } });
+                return ipc.webcamState();
+              })
+        }
+        onRetry={() => void act("webcam.share.failed", () => ipc.setUpSharedCamera())}
+      />
+
       {listError && (
         <Problem>
           <Failed lead="webcam.list_failed" why={listError} />
@@ -244,6 +263,50 @@ function AutoStart({
         <p id="webcam-auto-start-held" role="status" className="mt-2 text-sm text-caution">
           {held}
         </p>
+      )}
+    </div>
+  );
+}
+
+/** The switch that lets other apps show the webcam, as HeadStart Camera, and how that is doing while on. */
+function Passthrough({
+  on,
+  share,
+  busy,
+  onChange,
+  onRetry,
+}: {
+  on: boolean;
+  share: WebcamView["share"];
+  busy: boolean;
+  onChange: (on: boolean) => void;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="max-w-3xl space-y-2 rounded-xl border border-line/80 bg-panel/60 px-4 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div id="webcam-share-label" className="text-sm font-medium text-ink">
+            {t("webcam.share.label")}
+          </div>
+          <p id="webcam-share-help" className="text-xs text-muted">
+            {on ? t("webcam.share.help") : t("text.sentences", { first: t("webcam.share.help"), second: t("webcam.share.first") })}
+          </p>
+        </div>
+        <Switch on={on} disabled={busy} labelledBy="webcam-share-label" describedBy="webcam-share-help" onChange={onChange} />
+      </div>
+      {(share.state === "waiting" || share.state === "ready" || share.state === "viewing") && (
+        <p role="status" className="text-sm text-muted">
+          {t(`webcam.share.${share.state}`)}
+        </p>
+      )}
+      {share.state === "failed" && (
+        <Problem>
+          <Failed lead="webcam.share.failed" why={share.reason} />
+          <button type="button" disabled={busy} className={`${smallButton} mt-2`} onClick={onRetry}>
+            {t("webcam.share.retry")}
+          </button>
+        </Problem>
       )}
     </div>
   );

@@ -1108,7 +1108,7 @@
   "webcam.share.failed": "카메라를 공유하지 못했습니다.",
   "webcam.share.first": "처음 켤 때 시스템이 카메라를 추가할 권한을 요청합니다.",
   "webcam.share.help": "HeadStart가 웹캠으로 트래킹하는 동안 OBS나 Discord 같은 다른 앱에서도 웹캠 화면을 보여 줍니다. 그 앱에서는 웹캠 대신 HeadStart Camera를 선택하세요.",
-  "webcam.share.label": "내 카메라 공유",
+  "webcam.share.label": "웹캠 패스스루",
   "webcam.share.ready": "이제 다른 앱에서 HeadStart Camera를 선택할 수 있습니다.",
   "webcam.share.retry": "다시 시도",
   "webcam.share.viewing": "다른 앱이 HeadStart Camera를 표시하고 있습니다.",

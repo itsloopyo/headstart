@@ -1108,7 +1108,7 @@
   "webcam.share.failed": "无法共享摄像头。",
   "webcam.share.first": "第一次开启时，系统会请求你允许添加这个摄像头。",
   "webcam.share.help": "HeadStart 用摄像头追踪时，OBS、Discord 等其他程序也能显示摄像头画面。在那些程序里选择 HeadStart Camera，不要选你的摄像头。",
-  "webcam.share.label": "共享我的摄像头",
+  "webcam.share.label": "摄像头直通",
   "webcam.share.ready": "其他程序现在可以选择 HeadStart Camera。",
   "webcam.share.retry": "重试",
   "webcam.share.viewing": "有其他程序正在显示 HeadStart Camera。",

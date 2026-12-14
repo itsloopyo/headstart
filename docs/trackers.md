@@ -47,9 +47,9 @@ settings, where you can also turn off **Level by camera tilt** (`camera_tilt` un
 It takes one reading a second until it has three. Until then, or if the measuring fails, your centre
 is used as it is. A failure is written to `webcam.log`.
 
-### Sharing the camera
+### Webcam passthrough
 
-**Share my camera** in the webcam settings lets other apps show your webcam while HeadStart uses it,
+**Webcam passthrough** on the Tracker page lets other apps show your webcam while HeadStart uses it,
 as a camera called HeadStart Camera. The [README](../README.md#use-your-webcam-in-obs-too) says how to
 use it and what it needs. In `settings.toml` it's `share` under `[webcam]`, and it's off unless you set
 it to `true`.

@@ -1108,7 +1108,7 @@
   "webcam.share.failed": "HeadStart แชร์กล้องไม่สำเร็จ",
   "webcam.share.first": "ครั้งแรกที่เปิด ระบบจะขออนุญาตเพิ่มกล้อง",
   "webcam.share.help": "แสดงภาพจากเว็บแคมของคุณในแอปอื่น เช่น OBS หรือ Discord ขณะที่ HeadStart ใช้เว็บแคมติดตามศีรษะ ในแอปเหล่านั้นให้เลือก HeadStart Camera แทนเว็บแคมของคุณ",
-  "webcam.share.label": "แชร์กล้องของฉัน",
+  "webcam.share.label": "ส่งต่อภาพเว็บแคม",
   "webcam.share.ready": "ตอนนี้แอปอื่นเลือก HeadStart Camera ได้แล้ว",
   "webcam.share.retry": "ลองใหม่",
   "webcam.share.viewing": "มีแอปอื่นกำลังแสดง HeadStart Camera",
