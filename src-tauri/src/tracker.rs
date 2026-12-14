@@ -26,8 +26,9 @@ pub struct Tracker {
     pub port: u16,
     /// One per player, from `port`.
     pub receivers: [Option<Receiver>; PLAYERS],
-    /// Why a player's port could not be opened. Kept, not retried, until the user
-    /// changes something.
+    /// Why a player's port could not be opened. `recheck_ports` tries again every few seconds.
+    /// Player one's is also looked for, and kept, while Auto inject leaves the port closed
+    /// (`look_at_port`), so the player hears of it before a game needs the port.
     pub errors: [Option<ports::PortError>; PLAYERS],
     pub stopped: bool,
     /// Auto inject opened the ports only for the Tracker page's lease.
@@ -144,6 +145,11 @@ fn port_wanted(stopped: bool, auto: bool, games: bool, looking: bool, webcam: bo
     !stopped && (!auto || games || looking || webcam || leased)
 }
 
+/// Why `port` cannot be opened now, None when it can.
+fn port_error(port: u16) -> Option<ports::PortError> {
+    std::net::UdpSocket::bind(("0.0.0.0", port)).err().map(|e| ports::explain(port, &e))
+}
+
 impl App {
     /// The Tracker page asked for the port in the last `LEASE`, and Headstart's window has the
     /// focus: in the tray, minimised or behind a game, the page holds nothing. A lease
@@ -163,12 +169,48 @@ impl App {
         self.reconcile_held();
     }
 
-    /// Binds again each port that could not be opened. Clearing the errors makes reconcile
-    /// bind those ports again; receivers that are open stay open, so a live player keeps
-    /// tracking.
+    /// Looks again at each port that could not be opened, then opens the free ones that are
+    /// wanted. An error stays until its port is free, so the page never sees it come and go.
+    /// Receivers that are open stay open, so a live player keeps tracking.
     pub fn retry_ports(&self) {
-        self.tracker.lock().errors = Default::default();
-        self.reconcile();
+        let _one = self.reconciling.lock();
+        {
+            let mut t = self.tracker.lock();
+            for n in 0..PLAYERS {
+                if t.errors[n].is_some() {
+                    t.errors[n] = port_error(t.port + n as u16);
+                }
+            }
+        }
+        self.reconcile_held();
+    }
+
+    /// Says what keeps player one's port from opening while nothing has it open, by binding it
+    /// for a moment. The caller holds `reconciling`.
+    fn look_at_port(&self) {
+        if self.ready().is_err() {
+            return;
+        }
+        let mut t = self.tracker.lock();
+        if !t.stopped && t.receivers[0].is_none() {
+            t.errors[0] = port_error(t.port);
+        }
+    }
+
+    /// `reconcile`, and a look at the port where that leaves it closed: as Headstart starts.
+    pub fn open_or_look(&self) {
+        let _one = self.reconciling.lock();
+        self.reconcile_held();
+        self.look_at_port();
+    }
+
+    /// `retry_ports` while a port could not be opened, so tracking starts, and the warning
+    /// goes, once the program in the way has closed.
+    pub fn recheck_ports(&self) {
+        let failed = self.tracker.lock().errors.iter().any(Option::is_some);
+        if failed {
+            self.retry_ports();
+        }
     }
 
     /// Closes the tracker's port with `change` made to it under the tracker lock, joins the old
@@ -182,6 +224,7 @@ impl App {
         };
         drop(old);
         self.reconcile_held();
+        self.look_at_port();
     }
 
     /// `reconcile` for a caller holding `reconciling`.
@@ -204,7 +247,11 @@ impl App {
         let leased = self.leased();
         let mut t = self.tracker.lock();
         if !port_wanted(t.stopped, auto, !relays.is_empty(), looking, webcam, leased) {
+            let taken = t.errors[0].take();
             let old = t.close();
+            if !t.stopped {
+                t.errors[0] = taken;
+            }
             drop(t);
             drop(old);
             return;
@@ -334,6 +381,65 @@ mod tests {
         app.reconcile();
         assert!(app.tracker.lock().receivers.iter().all(Option::is_none));
         assert!(app.tracker_lease.lock().is_none(), "an expired lease is kept");
+    }
+
+    #[test]
+    fn a_port_taken_before_anything_needs_it_is_said_until_it_is_free() {
+        let app = auto_app();
+        let port = app.tracker.lock().port;
+        let failed = || app.tracker.lock().view().error.map(|e| e.port);
+        app.open_or_look();
+        assert_eq!(failed(), None);
+        assert!(app.tracker.lock().view().idle, "the look left the port open");
+
+        let holder = std::net::UdpSocket::bind(("0.0.0.0", port)).unwrap();
+        app.open_or_look();
+        assert_eq!(failed(), Some(port));
+        assert!(!app.tracker.lock().view().idle && app.tracker.lock().glance().error.is_some());
+        for look in [App::reconcile, App::retry_ports, App::recheck_ports] {
+            look(&app);
+            assert_eq!(failed(), Some(port), "the port is still taken");
+        }
+        // The Tracker page asks for the port, and is left again.
+        lease(&app, Duration::ZERO);
+        app.reconcile();
+        lease(&app, LEASE + Duration::from_millis(1));
+        app.reconcile();
+        assert_eq!(failed(), Some(port));
+
+        app.reopen(|t| t.stopped = true);
+        assert_eq!(failed(), None, "tracking is stopped");
+        app.reopen(|t| t.stopped = false);
+        assert_eq!(failed(), Some(port));
+
+        drop(holder);
+        app.recheck_ports();
+        assert_eq!(failed(), None);
+        assert!(app.tracker.lock().view().idle);
+    }
+
+    #[test]
+    fn tracking_starts_by_itself_once_the_program_holding_a_wanted_port_closes() {
+        let app = auto_app();
+        let port = app.tracker.lock().port;
+        let holders = [0, 2].map(|n| std::net::UdpSocket::bind(("0.0.0.0", port + n)).unwrap());
+        lease(&app, Duration::ZERO);
+        app.reconcile();
+        assert_eq!([0, 1, 2].map(|n| app.tracker.lock().errors[n].is_some()), [true, false, true]);
+        drop(holders);
+        app.recheck_ports();
+        assert!(open(&app));
+    }
+
+    #[test]
+    fn a_changed_port_is_looked_at_as_it_changes() {
+        let app = auto_app();
+        let port = app.tracker.lock().port;
+        let _holder = std::net::UdpSocket::bind(("0.0.0.0", port + 1)).unwrap();
+        app.reopen(|t| t.port = port + 1);
+        assert_eq!(app.tracker.lock().view().error.map(|e| e.port), Some(port + 1));
+        app.reopen(|t| t.port = port);
+        assert!(app.tracker.lock().view().error.is_none());
     }
 
     #[test]

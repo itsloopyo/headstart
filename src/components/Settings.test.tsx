@@ -260,6 +260,7 @@ describe("the box art offer", () => {
     close_to_tray: true,
     update_automatically: true,
     test_updates: false,
+    firewall_warning: true,
     tracker_port: 4242,
     tracker_port_set: false,
     tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },
@@ -530,6 +531,7 @@ describe("the webcam question", () => {
     close_to_tray: true,
     update_automatically: true,
     test_updates: false,
+    firewall_warning: true,
     tracker_port: 4242,
     tracker_port_set: false,
     tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },
@@ -569,6 +571,21 @@ describe("the webcam question", () => {
     expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "webcam_ask_camera" } });
     expect(toggle().getAttribute("aria-checked")).toBe("true");
   });
+
+  it("has a switch that brings the firewall warning back once the player turned it off, and none before", async () => {
+    const firewall = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="firewall-label"]');
+    ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(true) });
+    await act(() => loadSettings());
+    await show(absent());
+    expect(firewall()).toBeNull();
+    ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { ...view(true), firewall_warning: false } });
+    await act(() => loadSettings());
+    expect(firewall()!.getAttribute("aria-checked")).toBe("false");
+    ipcMock.changeSettings.mockResolvedValue(view(true));
+    await act(async () => firewall()!.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "firewall_warning" } });
+    expect(firewall()!.getAttribute("aria-checked")).toBe("true");
+  });
 });
 
 describe("the games HeadStart does not warn about", () => {
@@ -586,6 +603,7 @@ describe("the games HeadStart does not warn about", () => {
     close_to_tray: true,
     update_automatically: true,
     test_updates: false,
+    firewall_warning: true,
     tracker_port: 4242,
     tracker_port_set: false,
     tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },
@@ -654,6 +672,7 @@ describe("the close button", () => {
     close_to_tray: toTray,
     update_automatically: true,
     test_updates: false,
+    firewall_warning: true,
     tracker_port: 4242,
     tracker_port_set: false,
     tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },

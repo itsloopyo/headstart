@@ -8,14 +8,23 @@ import { useWindowShown } from "@/lib/windowShown";
 import { primaryButton } from "./buttons";
 import { Failed } from "./Failed";
 
-/** How long nothing has to arrive before Windows Firewall is looked at, and how often it is again:
- * the player may have just opened the page, or be changing the firewall themselves. */
+/** How often Windows Firewall is looked at again: the player may be changing it themselves. */
 const LOOK_EVERY_MS = 6000;
 
-/** What Windows Firewall has against a tracker on another device, while nothing arrives. */
-export function Firewall({ tracker }: { tracker: TrackerView }) {
-  const { shown } = useWindowShown();
-  const silent = tracker.state !== null && !tracker.state.live;
+type InTheWay = Exclude<FirewallState, { state: "open" }>;
+
+export interface FirewallWatch {
+  /** What is in a tracker's way; null when nothing is, or before the first look. */
+  firewall: InTheWay | null;
+  busy: boolean;
+  error: Told | null;
+  allow: () => Promise<void>;
+}
+
+/** What Windows Firewall has against a tracker on another device, while `watch`. `atOnce` looks
+ * straight away and stops once nothing is in the way; without it the first look waits, so a
+ * tracker has time to arrive, and the looks go on. */
+export function useFirewall(watch: boolean, port: number, atOnce: boolean): FirewallWatch {
   const [firewall, setFirewall] = useState<FirewallState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Told | null>(null);
@@ -26,10 +35,11 @@ export function Firewall({ tracker }: { tracker: TrackerView }) {
   useEffect(() => {
     setFirewall(null);
     setError(null);
-  }, [silent, tracker.port]);
+  }, [watch, port]);
 
+  const settled = atOnce && firewall?.state === "open";
   useEffect(() => {
-    if (!shown || !silent || busy) return;
+    if (!watch || busy || settled) return;
     const look = () => {
       const mine = ++asked.current;
       ipc.firewallState().then(
@@ -38,12 +48,13 @@ export function Firewall({ tracker }: { tracker: TrackerView }) {
         () => mine === asked.current && setFirewall(null),
       );
     };
+    if (atOnce) look();
     const id = setInterval(look, LOOK_EVERY_MS);
     return () => {
       clearInterval(id);
       asked.current++;
     };
-  }, [shown, silent, busy, tracker.port]);
+  }, [watch, busy, settled, atOnce, port]);
 
   const allow = async () => {
     setBusy(true);
@@ -57,10 +68,20 @@ export function Firewall({ tracker }: { tracker: TrackerView }) {
     }
   };
 
-  if (!silent || firewall === null || firewall.state === "open") return null;
+  return { firewall: !watch || firewall?.state === "open" ? null : firewall, busy, error, allow };
+}
+
+export const firewallText = (firewall: InTheWay): string =>
+  firewall.state === "rule" ? t("tracker.firewall.rule", { rule: firewall.name }) : t(`tracker.firewall.${firewall.state}`);
+
+/** The Tracker page's firewall notice, while nothing arrives. */
+export function Firewall({ tracker }: { tracker: TrackerView }) {
+  const { shown } = useWindowShown();
+  const { firewall, busy, error, allow } = useFirewall(shown && tracker.state !== null && !tracker.state.live, tracker.port, false);
+  if (firewall === null) return null;
   return (
     <div role="status" className="max-w-3xl space-y-2 rounded-xl border border-caution/40 bg-caution/10 px-4 py-3 text-sm text-ink">
-      <p className="selectable">{firewall.state === "rule" ? t("tracker.firewall.rule", { rule: firewall.name }) : t(`tracker.firewall.${firewall.state}`)}</p>
+      <p className="selectable">{firewallText(firewall)}</p>
       {firewall.state === "closed" && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <button type="button" disabled={busy} onClick={() => void allow()} className={primaryButton}>

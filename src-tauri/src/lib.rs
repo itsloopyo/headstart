@@ -313,7 +313,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     headstart_core::inject::set_bundled_helper(app.path().resolve("wine/headstart-cli.exe", tauri::path::BaseDirectory::Resource)?);
     app.manage(Loaded(Mutex::new(content::start(app.handle(), &dir))));
-    app.state::<App>().reconcile();
+    app.state::<App>().open_or_look();
     // Before anything that looks at the games: what claims a game depends on the catalog.
     packages::start(app.handle())?;
     update::watch(app.handle())?;
@@ -381,6 +381,9 @@ fn start_background_threads(app: &tauri::AppHandle) -> std::io::Result<()> {
             #[cfg(windows)]
             games::centre_windows(&handle, &mut placer);
             tray::refresh(&handle);
+            if tick % 3 == 0 {
+                handle.state::<App>().recheck_ports();
+            }
             if tick % 2 == 0 {
                 tray::refresh_attach(&handle, &mut lister);
             }

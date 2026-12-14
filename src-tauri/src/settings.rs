@@ -39,7 +39,7 @@ use view::{MouseLookSet, TrackerSmoothingSet, TrackerSmoothingValues, WebcamSet}
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 16;
+pub const VERSION: i64 = 17;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# HeadStart's settings. HeadStart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -123,6 +123,10 @@ pub struct File {
     /// a pre-release too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub test_updates: Option<bool>,
+    /// False once the player has turned off the warning on every page that Windows Firewall may
+    /// block a tracker; missing is on. The Tracker page says it either way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub firewall_warning: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tracker: Option<TrackerTable>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -253,6 +257,10 @@ impl File {
     /// Headstart downloads its own newer version and installs it at its next start.
     pub fn update_automatically(&self) -> bool {
         self.update_automatically != Some(false)
+    }
+
+    pub fn firewall_warning(&self) -> bool {
+        self.firewall_warning != Some(false)
     }
 
     pub fn test_updates(&self) -> bool {
@@ -453,7 +461,7 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
         // newest_first, version 8 favourite_games, version 9 the webcam's camera_tilt,
         // version 10 language, version 11 the webcam's move_filter and move_amount, version
         // 12 quiet_games, version 13 told_about_minimize, version 14 the name headlock for the webcam
-        // engine hold, which is still read, version 15 test_updates, and version 16 the webcam's share, so a version 2 to 15 file reads as it stands.
+        // engine hold, which is still read, version 15 test_updates, version 16 the webcam's share, and version 17 firewall_warning, so a version 2 to 16 file reads as it stands.
         Some(toml::Value::Integer(v)) if (2..=VERSION).contains(v) => {}
         Some(toml::Value::Integer(1)) => {
             if let Some(without) = without_v1_webcam_tracker(table).map_err(unreadable)? {

@@ -99,7 +99,7 @@ export function Connection({
           {tracker.error && (
             <>
               <p role="alert" className="selectable text-sm text-fault">
-                {portErrorText(tracker.error, true)}
+                {portErrorText(tracker.error, "here")}
               </p>
               <p className="selectable text-xs text-muted">
                 <T k="port.windows_said" args={{ detail: <span lang="en">{tracker.error.detail}</span> }} />
@@ -145,7 +145,7 @@ export function Connection({
                   className={p.error ? "selectable text-fault" : p.live ? "text-good" : "text-muted"}
                   title={p.error ? t("port.windows_said", { detail: p.error.detail }) : undefined}
                 >
-                  <span className="block">{p.error ? portErrorText(p.error, true) : p.live ? t("connection.players.live") : playerIdle(tracker)}</span>
+                  <span className="block">{p.error ? portErrorText(p.error, "here") : p.live ? t("connection.players.live") : playerIdle(tracker)}</span>
                   {p.short_datagrams > 0 && <span className="block text-muted">{t("connection.player_short", { count: p.short_datagrams })}</span>}
                 </span>
               </li>

@@ -161,8 +161,7 @@ fn follow_settings(app: &AppHandle, port: bool, auto: bool, tuning: bool) -> Res
         }
     }
     if auto {
-        state.tracker.lock().errors = Default::default();
-        state.reconcile();
+        state.retry_ports();
     }
     if tuning {
         webcam::retune(&state, &file);

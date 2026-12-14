@@ -324,6 +324,8 @@ export interface SettingsView {
   /** Headstart downloads its own newer version and installs it at its next start. */
   update_automatically: boolean;
   test_updates: boolean;
+  /** Every page warns that Windows Firewall may block a tracker. The Tracker page always does. */
+  firewall_warning: boolean;
   tracker_port: number;
   tracker_port_set: boolean;
   tracker_smoothing: TrackerSmoothing;
@@ -364,6 +366,7 @@ export type Setting =
   | { key: "close_to_tray"; value: boolean }
   | { key: "update_automatically"; value: boolean }
   | { key: "test_updates"; value: boolean }
+  | { key: "firewall_warning"; value: boolean }
   | { key: "tracker_port"; value: number }
   | { key: "tracker_smoothing_player"; value: { player: number; on: boolean } }
   | { key: "tracker_smoothing_amount"; value: number }
@@ -402,6 +405,7 @@ export type SettingKey =
   | { key: "close_to_tray" }
   | { key: "update_automatically" }
   | { key: "test_updates" }
+  | { key: "firewall_warning" }
   | { key: "tracker_port" }
   | { key: "tracker_smoothing_players" }
   | { key: "tracker_smoothing_amount" }
@@ -494,7 +498,7 @@ export type SharedCamera =
   | { state: "failed"; reason: Told };
 
 /** What Windows Firewall does to a tracker on another device. `closed` is what allowThroughFirewall puts right. */
-export type FirewallState = { state: "open" | "closed" | "all_blocked" | "managed" } | { state: "rule"; name: string };
+export type FirewallState = { state: "open" } | { state: "closed" | "all_blocked" | "managed" } | { state: "rule"; name: string };
 
 export interface WebcamView {
   settings: WebcamSettings;

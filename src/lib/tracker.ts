@@ -2,7 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 import { t } from "./i18n";
-import type { PortError, ReceiverState, TrackerView } from "./ipc";
+import type { GameRow, PortError, ReceiverState, TrackerView } from "./ipc";
 
 const PORT_STATE = { in_use: "port_in_use", refused: "port_refused", other: "port_failed" } as const;
 
@@ -23,13 +23,21 @@ function portProblem({ kind, who, owner, port }: PortError): string {
 }
 
 /**
- * A port error in a sentence or two. `here` is true on the Tracker page, where the port is
- * changed and Try again is; elsewhere the advice points there.
+ * A port error in a sentence or two. The advice is for where it shows: "here" is the Tracker
+ * page, where the port is changed and Try again is, "warning" is the one across the other pages,
+ * which has Try again and points at the rail's port, and "elsewhere" points to the Tracker page.
  */
-export function portErrorText(error: PortError, here: boolean): string {
+export function portErrorText(error: PortError, where: "here" | "warning" | "elsewhere"): string {
   const first = portProblem(error);
   if (error.advice === "none") return first;
-  return t("text.sentences", { first, second: t(`port.advice.${error.advice}.${here ? "here" : "elsewhere"}`) });
+  return t("text.sentences", { first, second: t(`port.advice.${error.advice}.${where}`, where === "warning" ? { input: t("railctl.input.label") } : {}) });
+}
+
+/** A game with a head tracking mod of its own has the port, and no game of HeadStart's needs it:
+ * that game tracks as it should, so the player has nothing to put right. */
+export function heldByAnotherMod(error: PortError, games: GameRow[]): boolean {
+  const holder = games.find((g) => g.pid === error.owner?.pid);
+  return holder !== undefined && (holder.installed_mod !== null || holder.info !== null) && !games.some((g) => g.backend_loaded);
 }
 
 /** A sender's address without its port, which changes from run to run; this PC's own is named. */

@@ -21,7 +21,7 @@ export function TrackerChip({
   const live = tracker.state?.live ?? false;
   const label = trackerLabel(tracker, webcam);
   const source = tracker.state?.source;
-  const detail = tracker.error ? portErrorText(tracker.error, false) : live && source ? t("chip.sending", { source }) : null;
+  const detail = tracker.error ? portErrorText(tracker.error, "elsewhere") : live && source ? t("chip.sending", { source }) : null;
   const title = detail ? t("text.sentences", { first: detail, second: t("chip.open") }) : t("chip.open");
 
   return (
@@ -43,7 +43,7 @@ export function TrackerChip({
           <span
             key={p.player}
             className={`tabular rounded-full px-1.5 py-px font-medium ${p.error ? "bg-fault/15 text-fault" : "bg-good/15 text-good"}`}
-            title={p.error ? portErrorText(p.error, false) : t("chip.player_live", { player: String(p.player), port: String(p.port) })}
+            title={p.error ? portErrorText(p.error, "elsewhere") : t("chip.player_live", { player: String(p.player), port: String(p.port) })}
           >
             {t("chip.player", { player: String(p.player) })}
           </span>

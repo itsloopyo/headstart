@@ -58,6 +58,7 @@ export function HeadstartGroup({ catalog }: { catalog: CatalogBackend[] | null }
       <UpdateRow />
       <BoxArtRow catalog={catalog} />
       <AskCameraRow />
+      <FirewallWarningRow />
       <PackagesRow />
     </div>
   );
@@ -399,6 +400,28 @@ function AskCameraRow() {
       problem={problem}
       onChange={(v) => void change(v)}
     />
+  );
+}
+
+/** Turns the Windows Firewall warning back on. Shown once the player has turned it off, where it
+ * showed, and then until they leave the page. */
+function FirewallWarningRow() {
+  const settings = useSettings().state;
+  const [problem, setProblem] = useState<Told | null>(null);
+  const on = settings?.state !== "ready" || settings.view.firewall_warning;
+  const [wasOff, setWasOff] = useState(!on);
+  if (!on && !wasOff) setWasOff(true);
+  if (!wasOff) return null;
+  const change = async (warn: boolean) => {
+    setProblem(null);
+    try {
+      await changeSetting(warn ? { kind: "reset", key: { key: "firewall_warning" } } : { kind: "set", setting: { key: "firewall_warning", value: false } });
+    } catch (e) {
+      setProblem(problemOf(e));
+    }
+  };
+  return (
+    <SwitchRow id="firewall" title={t("settings.firewall.label")} help={t("settings.firewall.help")} on={on} problem={problem} onChange={(v) => void change(v)} />
   );
 }
 

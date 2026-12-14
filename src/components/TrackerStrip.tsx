@@ -5,7 +5,7 @@ import { HeadView } from "@/components/HeadView";
 import { num, Said, t } from "@/lib/i18n";
 import type { TrackerView, WebcamSession } from "@/lib/ipc";
 import type { PoseFeed } from "@/lib/pose";
-import { portErrorText } from "@/lib/tracker";
+import { portErrorText, trackerLabel } from "@/lib/tracker";
 import { centreLine } from "@/lib/webcam";
 
 const GLOW = "radial-gradient(55% 65% at 50% 50%, rgba(61,139,234,0.10), transparent 70%)";
@@ -18,17 +18,19 @@ export function TrackerStatus({
 }: {
   tracker: TrackerView | null;
   session: WebcamSession | null;
-  /** Shown as a link while nothing arrives, to the page where a tracker is set up. */
+  /** Shown as a link while nothing arrives, to the page where a tracker is set up. Left out on that page. */
   onTracker?: () => void;
 }) {
   if (!tracker) return null;
   const webcamRunning = session?.running ?? false;
   const centre = centreLine(session);
   const port = String(tracker.port);
+  // Off the Tracker page, TrackerWarning above the page says the rest, with a button to try again.
+  if (tracker.error && onTracker) return <p className="text-sm text-fault">{trackerLabel(tracker, webcamRunning)}</p>;
   if (tracker.error)
     return (
       <p role="alert" className="selectable pointer-events-auto text-sm text-fault">
-        {portErrorText(tracker.error, false)}
+        {portErrorText(tracker.error, "here")}
         {tracker.error.kind === "other" && (
           <span lang="en" className="mt-0.5 block text-xs opacity-80">
             {tracker.error.detail}

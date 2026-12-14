@@ -40,6 +40,8 @@ pub struct View {
     pub update_automatically: bool,
     /// Whether Headstart updates to a pre-release too.
     pub test_updates: bool,
+    /// Whether every page warns that Windows Firewall may block a tracker.
+    pub firewall_warning: bool,
     pub tracker_port: u16,
     pub tracker_port_set: bool,
     pub tracker_smoothing: TrackerSmoothingValues,
@@ -147,6 +149,7 @@ impl Store {
             close_to_tray: f.close_to_tray(),
             update_automatically: f.update_automatically(),
             test_updates: f.test_updates(),
+            firewall_warning: f.firewall_warning(),
             tracker_port: f.tracker_port(),
             tracker_port_set: f.tracker.as_ref().is_some_and(|t| t.port.is_some()),
             tracker_smoothing: f.tracker_smoothing(),

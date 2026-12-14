@@ -99,14 +99,24 @@ left of the window.
 [Headcam](https://headcam.app) is my free app that turns your phone into a tracker. Point it at the
 same address and port.
 
+### Another program is using the port
+
+Only one program can have the port. HeadStart looks when it opens, and if something else has it, a warning
+shows at the top of every page. On Windows it names the program. Close it and the warning goes by itself. If
+you need it open, change **Input port** at the left of the window, then set your tracker to the same port.
+
+A game with its own head tracking mod can have the port too. There's no warning for that unless a game HeadStart
+turned on needs it.
+
 ### Nothing arrives from my phone
 
 Check that the phone is on the same network as your PC, and that it sends to the address and port on the
 Tracker page. If it is, look at the firewall. Only other devices go through it: a tracker on the same
 PC isn't affected.
 
-**On Windows**, HeadStart checks this for you. When nothing has arrived for a few seconds and Windows
-Firewall could be the reason, the Tracker page says so. **Allow through firewall** asks for an administrator's
+**On Windows**, HeadStart checks this for you when it opens. If Windows Firewall could keep your phone out, a
+warning shows at the top of every page. **Don't show this again** turns that off, and a
+switch in Settings turns it back on. The Tracker page still says so when nothing has arrived for a few seconds. **Allow through firewall** asks for an administrator's
 permission, then adds a rule called **HeadStart head tracking**. It lets HeadStart receive UDP on any port, so you
 can change the port later without doing this again. If you once said no when Windows asked about
 HeadStart, the UDP blocks Windows made then are taken out. A rule someone made by hand stays, and the page

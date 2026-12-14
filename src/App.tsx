@@ -13,6 +13,7 @@ import { ResizeEdges, TitleBar } from "@/components/TitleBar";
 import { TrackerChip } from "@/components/TrackerChip";
 import { TrackerSources } from "@/components/TrackerSources";
 import { TrackerStrip } from "@/components/TrackerStrip";
+import { TrackerWarning } from "@/components/TrackerWarning";
 import { SettingsChangedOutside, SettingsError } from "@/components/SettingsError";
 import { OldModDialog } from "@/components/OldModDialog";
 import { AnticheatWarning, type WarnFor } from "@/components/AnticheatWarning";
@@ -27,6 +28,7 @@ import { useOldMods } from "@/lib/useOldMods";
 import { useTracker } from "@/lib/useTracker";
 import { useWebcam } from "@/lib/useWebcam";
 import { useWindowShown } from "@/lib/windowShown";
+import { heldByAnotherMod } from "@/lib/tracker";
 
 /** Headstart's settings decide what the window shows: nothing runs, and only the error screen
  * shows, while settings.toml does not read. */
@@ -103,6 +105,8 @@ function Main({
   // after Auto webcam stops it for another tracker would be noise.
   const [webcamRan, setWebcamRan] = useState(false);
   if (webcam?.session?.running && !webcamRan) setWebcamRan(true);
+  const [trackerRan, setTrackerRan] = useState(false);
+  if (tracker?.state?.live && !trackerRan) setTrackerRan(true);
   const oldMods = useOldMods(games);
   // The PunkBuster warning, for the game whose page or tray line asked to turn it on.
   const [warning, setWarning] = useState<WarnFor | null>(null);
@@ -255,96 +259,108 @@ function Main({
       <TitleBar>
         <TrackerChip tracker={tracker} webcam={webcamRunning} onOpen={openTracker} />
       </TitleBar>
-      <div ref={body} className="flex min-h-0 flex-1 bg-base/[0.97]">
-        <aside className="scroll-quiet flex w-[300px] flex-none flex-col overflow-y-auto scroll-pb-80 [@media(max-height:740px)]:scroll-pb-52 border-r border-line/70 pt-3">
-          <AutoSwitches settings={settings} port={port} webcam={webcam} onWebcam={setWebcam} askCamera={askCamera} sendOffNow={sendOffNow} />
-          <GameRail
-            games={games}
-            selected={game ? game.pid : null}
-            onSelect={selectGame}
-            loading={loading}
-            catalogShown={!game && page !== "settings" && page !== "tracker" && page !== "support"}
-            catalogNote={catalogNote}
-            onCatalog={openCatalog}
-            settingsShown={page === "settings"}
-            onSettings={openSettings}
-            trackerShown={page === "tracker"}
-            trackerNote={trackerNote}
-            onTracker={openTracker}
-            trackerAction={webcam && <RailWebcamStart webcam={webcam} onWebcam={setWebcam} />}
-            supportShown={page === "support"}
-            onSupport={openSupport}
-            port={tracker?.port ?? null}
-            errors={
-              error || windowState.error || trayError || settingsError || oldMods.error ? (
-                <>
-                  {error && <RailError lead="app.error.games" why={error} />}
-                  {windowState.error && <RailError lead="app.error.window" why={windowState.error} />}
-                  {trayError && <RailError lead="app.error.tray" why={trayError} />}
-                  {settingsError && <RailError {...settingsError} />}
-                  {oldMods.error && <RailError lead="app.error.oldmods" why={oldMods.error} />}
-                </>
-              ) : null
-            }
+      <div ref={body} className="flex min-h-0 flex-1 flex-col bg-base/[0.97]">
+        {tracker && page !== "tracker" && (
+          <TrackerWarning
+            tracker={tracker}
+            shown={windowState.shown}
+            fed={webcamRan || trackerRan}
+            // Until the games are listed, a game with a mod of its own could be the one holding it.
+            quietPort={loading || (tracker.error !== null && heldByAnotherMod(tracker.error, games))}
+            warnFirewall={settings.firewall_warning}
           />
-        </aside>
-        <main className="flex min-w-0 flex-1 flex-col">
-          {changedOutside && <SettingsChangedOutside message={changedOutside} path={settings.path} />}
-          <TrackerStrip tracker={tracker} session={webcamRunning ? session : null} pose={pose} onTracker={page === "tracker" ? undefined : openTracker} />
-          <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-8 py-6">
-            {page === "settings" ? (
-              <Settings catalog={catalog} />
-            ) : page === "support" ? (
-              <Support />
-            ) : page === "tracker" ? (
-              <>
-                {trayTracker && (
-                  <p role="alert" className="selectable mb-4 rounded-xl border border-fault/40 bg-fault/10 px-4 py-3 text-sm text-ink">
-                    <Said msg={trayTracker} />
-                  </p>
-                )}
-                {webcamError && (
-                  <p className="pb-3 text-sm text-fault">
-                    <Failed lead="app.error.webcam" why={webcamError} />
-                  </p>
-                )}
-                <TrackerSources
-                  tracker={tracker}
-                  portSet={settings.tracker_port_set}
-                  smoothing={settings.tracker_smoothing}
-                  onPort={setPort}
-                  onResetPort={resetPort}
-                  onTracking={setTracking}
-                  webcam={webcam}
-                  onWebcam={setWebcam}
-                />
-              </>
-            ) : game ? (
-              <>
-                {trayProblem}
-                <GamePanel key={game.pid} game={game} shown={windowState.shown} trackerLive={live} port={port} onOldMod={oldMods.ask} onWarn={setWarning} />
-              </>
-            ) : (
-              <>
-                {page === "game" && trayProblem}
-                <Games
-                  catalog={catalog}
-                  error={catalogError}
-                  packages={packages}
-                  packagesError={packagesError}
-                  onPackageAsked={duringPackageAsk}
-                  games={games}
-                  onSelect={selectGame}
-                  trackerLive={live}
-                  onTracker={openTracker}
-                  oneList={settings.one_game_list}
-                  newestFirst={settings.newest_first}
-                  favourites={settings.favourite_games}
-                />
-              </>
-            )}
-          </div>
-        </main>
+        )}
+        <div className="flex min-h-0 flex-1">
+          <aside className="scroll-quiet flex w-[300px] flex-none flex-col overflow-y-auto scroll-pb-80 [@media(max-height:740px)]:scroll-pb-52 border-r border-line/70 pt-3">
+            <AutoSwitches settings={settings} port={port} webcam={webcam} onWebcam={setWebcam} askCamera={askCamera} sendOffNow={sendOffNow} />
+            <GameRail
+              games={games}
+              selected={game ? game.pid : null}
+              onSelect={selectGame}
+              loading={loading}
+              catalogShown={!game && page !== "settings" && page !== "tracker" && page !== "support"}
+              catalogNote={catalogNote}
+              onCatalog={openCatalog}
+              settingsShown={page === "settings"}
+              onSettings={openSettings}
+              trackerShown={page === "tracker"}
+              trackerNote={trackerNote}
+              onTracker={openTracker}
+              trackerAction={webcam && <RailWebcamStart webcam={webcam} onWebcam={setWebcam} />}
+              supportShown={page === "support"}
+              onSupport={openSupport}
+              port={tracker?.port ?? null}
+              errors={
+                error || windowState.error || trayError || settingsError || oldMods.error ? (
+                  <>
+                    {error && <RailError lead="app.error.games" why={error} />}
+                    {windowState.error && <RailError lead="app.error.window" why={windowState.error} />}
+                    {trayError && <RailError lead="app.error.tray" why={trayError} />}
+                    {settingsError && <RailError {...settingsError} />}
+                    {oldMods.error && <RailError lead="app.error.oldmods" why={oldMods.error} />}
+                  </>
+                ) : null
+              }
+            />
+          </aside>
+          <main className="flex min-w-0 flex-1 flex-col">
+            {changedOutside && <SettingsChangedOutside message={changedOutside} path={settings.path} />}
+            <TrackerStrip tracker={tracker} session={webcamRunning ? session : null} pose={pose} onTracker={page === "tracker" ? undefined : openTracker} />
+            <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-8 py-6">
+              {page === "settings" ? (
+                <Settings catalog={catalog} />
+              ) : page === "support" ? (
+                <Support />
+              ) : page === "tracker" ? (
+                <>
+                  {trayTracker && (
+                    <p role="alert" className="selectable mb-4 rounded-xl border border-fault/40 bg-fault/10 px-4 py-3 text-sm text-ink">
+                      <Said msg={trayTracker} />
+                    </p>
+                  )}
+                  {webcamError && (
+                    <p className="pb-3 text-sm text-fault">
+                      <Failed lead="app.error.webcam" why={webcamError} />
+                    </p>
+                  )}
+                  <TrackerSources
+                    tracker={tracker}
+                    portSet={settings.tracker_port_set}
+                    smoothing={settings.tracker_smoothing}
+                    onPort={setPort}
+                    onResetPort={resetPort}
+                    onTracking={setTracking}
+                    webcam={webcam}
+                    onWebcam={setWebcam}
+                  />
+                </>
+              ) : game ? (
+                <>
+                  {trayProblem}
+                  <GamePanel key={game.pid} game={game} shown={windowState.shown} trackerLive={live} port={port} onOldMod={oldMods.ask} onWarn={setWarning} />
+                </>
+              ) : (
+                <>
+                  {page === "game" && trayProblem}
+                  <Games
+                    catalog={catalog}
+                    error={catalogError}
+                    packages={packages}
+                    packagesError={packagesError}
+                    onPackageAsked={duringPackageAsk}
+                    games={games}
+                    onSelect={selectGame}
+                    trackerLive={live}
+                    onTracker={openTracker}
+                    oneList={settings.one_game_list}
+                    newestFirst={settings.newest_first}
+                    favourites={settings.favourite_games}
+                  />
+                </>
+              )}
+            </div>
+          </main>
+        </div>
       </div>
     </div>
   );

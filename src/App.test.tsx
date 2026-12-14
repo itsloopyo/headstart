@@ -65,6 +65,13 @@ vi.mock("@/components/TitleBar", () => ({ TitleBar: () => null, ResizeEdges: () 
 vi.mock("@/components/TrackerChip", () => ({ TrackerChip: () => null }));
 vi.mock("@/components/TrackerSources", () => ({ TrackerSources: () => "The Tracker page" }));
 vi.mock("@/components/TrackerStrip", () => ({ TrackerStrip: () => null }));
+const warning = vi.hoisted(() => ({ props: null as { fed: boolean; quietPort: boolean } | null }));
+vi.mock("@/components/TrackerWarning", () => ({
+  TrackerWarning: (props: { fed: boolean; quietPort: boolean }) => {
+    warning.props = props;
+    return "What is in a tracker's way";
+  },
+}));
 vi.mock("@/components/SettingsError", () => ({ SettingsError: () => null, SettingsChangedOutside: () => null }));
 vi.mock("@/components/OldModDialog", () => ({ OldModDialog: () => null }));
 vi.mock("@/components/AnticheatWarning", () => ({ AnticheatWarning: () => null }));
@@ -199,6 +206,51 @@ describe("a tray item that opens the Tracker page", () => {
     await tell({ error: null });
     expect(container.textContent).toContain("The Tracker page");
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+describe("what would keep a tracker from reaching HeadStart", () => {
+  it("is said on the page HeadStart opens on, and left to the Tracker page on its own", async () => {
+    ipcMock.listGames.mockResolvedValue([fear]);
+    heard.tracker = { port: 4242, error: null, stopped: false, idle: true, state: null, players: [] };
+    await show();
+    expect(container.textContent).toContain("The Games page");
+    expect(container.textContent).toContain("What is in a tracker's way");
+    await act(async () => rail.select!(4321));
+    expect(container.textContent).toContain("What is in a tracker's way");
+    await act(async () => void trayTracker({ error: null }));
+    expect(container.textContent).not.toContain("What is in a tracker's way");
+  });
+
+  const view = { port: 4242, error: null, stopped: false, idle: true, state: null, players: [] };
+
+  it("is not the firewall once a tracker got through, even while it is quiet again", async () => {
+    ipcMock.listGames.mockResolvedValue([]);
+    heard.tracker = view;
+    await show();
+    expect(warning.props!.fed).toBe(false);
+    heard.tracker = { ...view, idle: false, state: { live: true } };
+    await show();
+    heard.tracker = view;
+    await show();
+    expect(warning.props!.fed).toBe(true);
+  });
+
+  it("is not a game whose own mod has the port, unless a game of HeadStart's needs it", async () => {
+    const taken = (pid: number) => ({ ...view, idle: false, error: { port: 4242, kind: "in_use", who: "program", owner: { pid, exe: "x.exe" }, advice: "close_or_change", detail: "" } });
+    const quiet = async (pid: number, games: GameRow[]) => {
+      act(() => root.unmount());
+      root = createRoot(container);
+      ipcMock.listGames.mockResolvedValue(games);
+      heard.tracker = taken(pid);
+      await show();
+      return warning.props!.quietPort;
+    };
+    expect(await quiet(4321, [fear])).toBe(true);
+    expect(await quiet(4321, [{ ...fear, info: null, installed_mod: "HeadTracking.dll" }])).toBe(true);
+    expect(await quiet(4321, [fear, { ...fear, pid: 5, backend_loaded: true }])).toBe(false);
+    expect(await quiet(812, [fear])).toBe(false);
+    expect(await quiet(812, [fear, { ...fear, pid: 812, info: null }])).toBe(false);
   });
 });
 
