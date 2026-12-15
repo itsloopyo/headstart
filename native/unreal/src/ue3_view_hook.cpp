@@ -46,6 +46,7 @@
 #include "ue3_path.h"
 #include "ue3_holds.h"
 #include "ue3_reticle.h"
+#include "ue3_wide_view.h"
 #include "ue_path.h"
 #include "live_light.h"
 
@@ -2765,11 +2766,141 @@ void NoteCaller(std::uintptr_t returnAddress, bool drawing) {
                   drawing ? "for the frame's draw, tracked" : "not for the frame's draw (Project, DeProject or streaming), left clean");
 }
 
+// Whether a CalcSceneView is running. Game thread.
+bool g_inCalcSceneView = false;
+struct InCalcSceneView {
+    bool previous = g_inCalcSceneView;
+    InCalcSceneView() { g_inCalcSceneView = true; }
+    ~InCalcSceneView() { g_inCalcSceneView = previous; }
+    InCalcSceneView(const InCalcSceneView&) = delete;
+    InCalcSceneView& operator=(const InCalcSceneView&) = delete;
+};
+
+// [view] fov_aspect: where the local player keeps its constraint and its
+// controller, and the camera the FOV its GetFOVAngle answers with.
+struct WideView {
+    std::uintptr_t playerClass = 0, cameraClass = 0;
+    std::int32_t constraint = 0, actor = 0;
+    std::uint8_t maintainX = 0;
+    std::int32_t fov = 0, defaultFov = 0, lockedFov = 0, locked = 0;
+    std::uint32_t lockedMask = 0;
+    ue3wide::Added added;
+    bool off = false, drawnLogged = false;
+};
+WideView g_wide;
+
+// Empty with the fields of `player`, a LocalPlayer, found; otherwise why not.
+std::string WidePlayerLayout(std::uintptr_t player) {
+    WideView& w = g_wide;
+    const std::uintptr_t cls = g.refl->Class(player);
+    if (cls == w.playerClass) return {};
+    const auto constraint = g.refl->FindProperty(cls, "AspectRatioAxisConstraint");
+    if (!constraint || constraint->type != "ByteProperty") return "the local player has no AspectRatioAxisConstraint byte";
+    const auto actor = g.refl->FindProperty(cls, "Actor");
+    if (!actor || actor->type != "ObjectProperty") return "the local player has no Actor";
+    std::string why;
+    const auto x = g.refl->EnumValue(*constraint, "AspectRatio_MaintainXFOV", why);
+    if (!x) return why;
+    w.constraint = constraint->offset;
+    w.actor = actor->offset;
+    w.maintainX = *x;
+    w.playerClass = cls;
+    return {};
+}
+
+// Empty with the FOV fields of `camera` found; otherwise why not. The engine's
+// ACamera::GetFOVAngle answers LockedFOV while bLockedFOV is set and
+// CameraCache.POV.FOV otherwise (Colonial Marines' is RVA 0x2d0020).
+std::string WideCameraLayout(std::uintptr_t camera) {
+    WideView& w = g_wide;
+    const std::uintptr_t cls = g.refl->Class(camera);
+    if (cls == w.cameraClass) return {};
+    const std::string name = g.refl->ClassName(camera);
+    const auto cache = g.refl->FindProperty(cls, "CameraCache");
+    if (!cache || cache->type != "StructProperty") return name + " has no CameraCache struct";
+    const auto pov = g.refl->FindProperty(g.refl->Extra(*cache), "POV");
+    if (!pov || pov->type != "StructProperty") return name + "'s CameraCache has no POV struct";
+    const auto fov = g.refl->FindProperty(g.refl->Extra(*pov), "FOV");
+    const auto defaultFov = g.refl->FindProperty(cls, "DefaultFOV");
+    const auto lockedFov = g.refl->FindProperty(cls, "LockedFOV");
+    const auto locked = g.refl->FindProperty(cls, "bLockedFOV");
+    if (!fov || fov->type != "FloatProperty") return name + "'s CameraCache.POV has no FOV";
+    if (!defaultFov || defaultFov->type != "FloatProperty") return name + " has no DefaultFOV";
+    if (!lockedFov || lockedFov->type != "FloatProperty" || !locked || locked->type != "BoolProperty")
+        return name + " has no LockedFOV and bLockedFOV";
+    const auto mask = g.refl->BoolMask(*locked);
+    if (!mask) return name + ".bLockedFOV has no single bit";
+    w.fov = cache->offset + pov->offset + fov->offset;
+    w.defaultFov = defaultFov->offset;
+    w.lockedFov = lockedFov->offset;
+    w.locked = locked->offset;
+    w.lockedMask = *mask;
+    w.cameraClass = cls;
+    return {};
+}
+
+// The view keeps the game's own shape from here on.
+void WideViewOff(const std::string& why) {
+    g_wide.off = true;
+    log::Line("view: a picture wider than the profile's fov_aspect stays cropped top and bottom, as the game draws it: %s",
+              why.c_str());
+}
+
+// The scope one CalcSceneView of `player` runs in: every caller's, so Project,
+// DeProject and streaming work from the view on screen. The picture's shape is
+// the last drawn frame's, so the first frame after a change of resolution has
+// the width of the one before. `nested`: script run inside a CalcSceneView can
+// enter it again (Project from GetPlayerViewPoint), with the fields held already.
+ue3wide::Scope WideScope(std::uintptr_t player, bool nested) {
+    WideView& w = g_wide;
+    if (!(g.profile.viewFovAspect > 0) || nested || w.off || !player || !g_picture) return {};
+    const double picture = g_picture->picture.width / g_picture->picture.height;
+    if (!ue3wide::Crops(picture, g.profile.viewFovAspect)) return {};
+    if (const std::string why = WidePlayerLayout(player); !why.empty()) {
+        WideViewOff(why);
+        return {};
+    }
+    const auto& mem = g.refl->Mem();
+    const auto constraint = mem.Or0<std::uint8_t>(player + static_cast<std::uintptr_t>(w.constraint));
+    if (constraint != w.maintainX) return {};
+    const std::uintptr_t controller = mem.Ptr(player + static_cast<std::uintptr_t>(w.actor));
+    const auto cameraAt = controller ? g.refl->FindProperty(g.refl->Class(controller), "PlayerCamera") : std::nullopt;
+    const std::uintptr_t camera = cameraAt ? mem.Ptr(controller + static_cast<std::uintptr_t>(cameraAt->offset)) : 0;
+    if (!camera) return {};
+    if (const std::string why = WideCameraLayout(camera); !why.empty()) {
+        WideViewOff(why);
+        return {};
+    }
+    const bool locked = (mem.Or0<std::uint32_t>(camera + static_cast<std::uintptr_t>(w.locked)) & w.lockedMask) != 0;
+    auto* fov = reinterpret_cast<float*>(camera + static_cast<std::uintptr_t>(locked ? w.lockedFov : w.fov));
+    if (!(*fov + w.added.Deg() > 1.0 && *fov + w.added.Deg() < 170.0)) return {};
+    return ue3wide::Scope(fov, reinterpret_cast<float*>(camera + static_cast<std::uintptr_t>(w.defaultFov)), picture,
+                          g.profile.viewFovAspect, w.added.Deg());
+}
+
+// The frame just drawn, checked against the width asked for.
+void CheckWideView(const ue3wide::Asked& asked) {
+    if (!g_wide.added.Drew(asked, g_tanH)) {
+        char why[160];
+        std::snprintf(why, sizeof why, "asked for %.1f degrees wide and drawn %.1f", asked.widthDeg,
+                      std::atan(g_tanH) / ue3wide::kHalfRad);
+        WideViewOff(why);
+        return;
+    }
+    if (!g_wide.added.Right() || g_wide.drawnLogged) return;
+    g_wide.drawnLogged = true;
+    log::Line("view: drawn %.1f by %.1f degrees where the game's %.1f across would crop the top and bottom, so the "
+              "picture has the height it has at %.2f:1 and shows more at the sides",
+              std::atan(g_tanH) / ue3wide::kHalfRad, std::atan(g_tanV) / ue3wide::kHalfRad, asked.gameDeg,
+              g.profile.viewFovAspect);
+}
+
 // The projection of the frame CalcSceneView built, from the FSceneView it
-// returns; found once by its shape and read again every drawn frame.
-void ReadProjection(std::uintptr_t view) {
+// returns; found once by its shape and read again every drawn frame. Whether
+// this frame's was read.
+bool ReadProjection(std::uintptr_t view) {
     alignas(16) std::uint8_t bytes[kSceneViewSearch];
-    if (!view || !g.refl->Mem().Read(view, bytes, sizeof(bytes))) return;
+    if (!view || !g.refl->Mem().Read(view, bytes, sizeof(bytes))) return false;
     const auto at = [&](std::size_t offset) { return reinterpret_cast<const float*>(bytes + offset); };
     if (!g_projectionAt) {
         for (std::size_t offset = 0; offset + 16 * sizeof(float) <= sizeof(bytes) && !g_projectionAt; offset += 4)
@@ -2780,7 +2911,7 @@ void ReadProjection(std::uintptr_t view) {
                 log::Line("view: no projection matrix in the first 0x%zx bytes of the FSceneView after %d drawn frames, "
                           "so zoom is not compensated and the crosshair stays where the game draws it",
                           kSceneViewSearch, g_projectionMisses);
-            return;
+            return false;
         }
         const float* m = at(*g_projectionAt);
         log::Line("view: the FSceneView keeps its projection at +0x%zx, drawn at %.1f by %.1f degrees",
@@ -2794,12 +2925,12 @@ void ReadProjection(std::uintptr_t view) {
             log::Line("view: a frame's FSceneView holds no projection at +0x%zx, so zoom and the crosshair keep the "
                       "last frame's field of view while that lasts", *g_projectionAt);
         }
-        return;
+        return false;
     }
     g_tanH = 1.0 / m[0];
     g_tanV = 1.0 / m[5];
     // The crosshair is player one's, placed on player one's picture.
-    if (g_viewPlayer != 0) return;
+    if (g_viewPlayer != 0) return true;
     // Looked for again whenever the place found last does not hold one.
     if (!g_viewRectAt || !ue3reticle::LooksLikeViewRect(at(*g_viewRectAt), g_tanH, g_tanV)) {
         if (g_viewRectAt && !g_viewRectLost) {
@@ -2817,7 +2948,7 @@ void ReadProjection(std::uintptr_t view) {
                           "after %d drawn frames, so a crosshair on a HUD that spans the whole screen stays where the game "
                           "puts it until one reads",
                           kSceneViewSearch, g_viewRectMisses);
-            return;
+            return true;
         }
         if (g_viewRectAt != g_viewRectLogged) {
             g_viewRectLogged = g_viewRectAt;
@@ -2835,6 +2966,7 @@ void ReadProjection(std::uintptr_t view) {
                   picture.picture.height, picture.picture.x, picture.picture.y, picture.backBufferWidth,
                   picture.backBufferHeight);
     g_picture = picture;
+    return true;
 }
 
 // Where the clean aim lands in the frame just drawn, for a crosshair: the
@@ -4231,8 +4363,8 @@ std::uintptr_t __fastcall DrawTileDetour(std::uintptr_t canvas, void* edx, std::
     return r;
 }
 
-void AfterDraw(std::uintptr_t view) {
-    ReadProjection(view);
+void AfterDraw(std::uintptr_t view, const std::optional<ue3wide::Asked>& wide) {
+    if (ReadProjection(view) && wide) CheckWideView(*wide);
     NoteSceneView(view);
     if (g_viewPlayer == 0) {
         // These crosshairs lie on a HUD over the whole screen, so they are
@@ -4262,11 +4394,15 @@ void* __fastcall CalcSceneViewDetour(std::uintptr_t player, void* family, void* 
     const bool drawing = drawer != nullptr;
     NoteCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), drawing);
     void* view;
+    std::optional<ue3wide::Asked> wide;
     {
+        const ue3wide::Scope held = WideScope(player, g_inCalcSceneView);
+        const InCalcSceneView in;
+        wide = held.View();
         const ue3::DrawScope scope(drawing);
         view = g_calcSceneViewOriginal(player, family, outLocation, outRotation, viewport, drawer, extra1, extra2);
     }
-    if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view));
+    if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view), wide);
     return view;
 }
 #else
@@ -4275,11 +4411,15 @@ void* __fastcall CalcSceneViewDetour(std::uintptr_t player, void* edx, void* fam
     const bool drawing = drawer != nullptr;
     NoteCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), drawing);
     void* view;
+    std::optional<ue3wide::Asked> wide;
     {
+        const ue3wide::Scope held = WideScope(player, g_inCalcSceneView);
+        const InCalcSceneView in;
+        wide = held.View();
         const ue3::DrawScope scope(drawing);
         view = g_calcSceneViewOriginal(player, edx, family, outLocation, outRotation, viewport, drawer);
     }
-    if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view));
+    if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view), wide);
     return view;
 }
 
@@ -4288,11 +4428,15 @@ void* __fastcall CalcSceneViewStereoDetour(std::uintptr_t player, void* edx, voi
     const bool drawing = drawer != nullptr;
     NoteCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), drawing);
     void* view;
+    std::optional<ue3wide::Asked> wide;
     {
+        const ue3wide::Scope held = WideScope(player, g_inCalcSceneView);
+        const InCalcSceneView in;
+        wide = held.View();
         const ue3::DrawScope scope(drawing);
         view = g_calcSceneViewStereoOriginal(player, edx, family, outLocation, outRotation, viewport, drawer, stereoPass);
     }
-    if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view));
+    if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view), wide);
     return view;
 }
 
@@ -4302,11 +4446,15 @@ void* __fastcall CalcSceneViewNoDrawerDetour(std::uintptr_t player, void* edx, v
     const bool drawing = returnAddress == g_drawReturn;
     NoteCaller(returnAddress, drawing);
     void* view;
+    std::optional<ue3wide::Asked> wide;
     {
+        const ue3wide::Scope held = WideScope(player, g_inCalcSceneView);
+        const InCalcSceneView in;
+        wide = held.View();
         const ue3::DrawScope scope(drawing);
         view = g_calcSceneViewNoDrawerOriginal(player, edx, family, outLocation, outRotation, viewport);
     }
-    if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view));
+    if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view), wide);
     return view;
 }
 #endif

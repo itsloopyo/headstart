@@ -36,6 +36,7 @@
 #include "ue3_hud_matrix.h"
 #include "ue3_holds.h"
 #include "ue3_reticle.h"
+#include "ue3_wide_view.h"
 #include "weapon_fov.h"
 #include "../../common/tests/profile_dirs.h"
 
@@ -1736,7 +1737,8 @@ const AcmFrame kAcmFrames[] = {
 
 // How far off the world's clean aim, in pixels at worst, `w` leaves the gun
 // in those frames at each shape and head turn.
-double AcmGunOffPx(const profile::Weapon& w, const ::cameraunlock::rendering::DrawnPicture& picture) {
+// `viewAspect` is [view] fov_aspect, 0 for the game's own view.
+double AcmGunOffPx(const profile::Weapon& w, const ::cameraunlock::rendering::DrawnPicture& picture, double viewAspect = 0) {
     namespace cu = ::cameraunlock::unreal;
     constexpr double kDeg = 3.14159265358979323846 / 180.0;
     const double shape = picture.picture.width / picture.picture.height;
@@ -1750,7 +1752,9 @@ double AcmGunOffPx(const profile::Weapon& w, const ::cameraunlock::rendering::Dr
             if (path.text == "pawn.Weapon.WeaponDefinition.MeshFOV") return 50.0;
             throw std::runtime_error("Colonial Marines has no " + path.text);
         };
-        const double tanH = std::tan(f.worldFov / 2 * kDeg), tanV = tanH / shape;
+        const double gameTanH = std::tan(f.worldFov / 2 * kDeg);
+        const double tanV = ue3wide::Crops(shape, viewAspect) && viewAspect > 0 ? gameTanH / viewAspect : gameTanH / shape;
+        const double tanH = tanV * shape;
         const double wTanH = std::tan(f.foregroundFov * f.scalar / 2 * kDeg) * 9 / 16 * shape, wTanV = wTanH / shape;
         const double ratio = ue3carry::WeaponRatio(w, read(*w.fov) * (w.fovScale ? read(*w.fovScale) : 1.0), tanH, tanV,
                                                    std::tan(36 * kDeg));
@@ -1781,6 +1785,64 @@ void TestForegroundWeaponAtEveryShape() {
         CHECK(AcmGunOffPx(now, s.picture) < 0.5);
         if (s.picture.picture.width > 2 * s.picture.picture.height) CHECK(AcmGunOffPx(was, s.picture) > 100);
     }
+}
+
+// Colonial Marines at 5120x1440 drew 72 by 23 degrees, twice the size 16:9 shows
+// (its log, 2026-12-15). [view] fov_aspect gives it the height 16:9 has.
+void TestWideView() {
+    std::printf("-- UE3 view that keeps its 16:9 height on a wider picture\n");
+    constexpr double kAspect = 16.0 / 9.0, kUltra = 32.0 / 9.0;
+    const auto tan = [](double deg) { return std::tan(deg * ue3wide::kHalfRad); };
+    CHECK(Near(ue3wide::WidthDeg(72, kUltra, kAspect), 110.92, 0.02));
+    CHECK(Near(ue3wide::WidthDeg(72, kAspect, kAspect), 72, 1e-9));
+    for (const double picture : {3440.0 / 1440, kUltra})
+        CHECK(Near(tan(ue3wide::WidthDeg(72, picture, kAspect)) / picture, tan(72) / kAspect, 1e-9));
+    CHECK(!ue3wide::Crops(1280.0 / 720, kAspect) && !ue3wide::Crops(1366.0 / 768, kAspect) && !ue3wide::Crops(1920.0 / 1200, kAspect));
+    CHECK(ue3wide::Crops(3440.0 / 1440, kAspect) && ue3wide::Crops(5120.0 / 1440, kAspect));
+
+    // Held for the call and put back, with the levels of detail 16:9 has.
+    float fov = 50, defaultFov = 90;
+    {
+        const ue3wide::Scope scope(&fov, &defaultFov, kUltra, kAspect, 0);
+        CHECK(Near(tan(fov), 2 * tan(50), 1e-5) && Near(fov / defaultFov, 50.0 / 90, 1e-6));
+        CHECK(scope.View() && scope.View()->gameDeg == 50 && Near(scope.View()->widthDeg, fov, 1e-4));
+    }
+    CHECK(fov == 50 && defaultFov == 90 && !ue3wide::Scope().View());
+    {
+        const ue3wide::Scope scope(&fov, &defaultFov, kUltra, kAspect, 0);
+        fov = 60;
+    }
+    CHECK(fov == 60 && defaultFov == 90);
+
+    // The game's FOVOffset goes on after the camera's FOV: from the second frame
+    // the picture has the height 16:9 has with it, zoomed or not, and after it changes.
+    const auto draw = [&](ue3wide::Added& added, float camera, double offset) {
+        float base = 90;
+        const ue3wide::Scope scope(&camera, &base, kUltra, kAspect, added.Deg());
+        const double tanH = tan(camera + offset);
+        return std::make_pair(added.Drew(*scope.View(), tanH), tanH);
+    };
+    ue3wide::Added added;
+    for (const double offset : {0.0, 20.0, -10.0}) {
+        CHECK(draw(added, 72, offset).first);
+        for (const float camera : {72.0f, 50.0f}) {
+            const auto [fits, tanH] = draw(added, camera, offset);
+            CHECK(fits && added.Right() && Near(tanH, 2 * tan(camera + offset), 1e-4));
+        }
+    }
+    // A game whose FOV is not the camera's is left to itself.
+    ue3wide::Added elsewhere;
+    int frames = 0;
+    while (frames < 10 && elsewhere.Drew({72, 110.0 + 5 * frames}, tan(72))) ++frames;
+    CHECK(frames == 2);
+}
+
+// The gun in that wider view, which the game still draws at its own height.
+void TestForegroundWeaponInWideView() {
+    const profile::Weapon w = *profile::Parse("schema = 1\n[weapon]\nparts = [\"pawn.ArmsMesh\"]\nfov = \"controller.ForegroundFOV\"\n"
+                                              "fov_scale = \"controller.ForegroundFovAspectRatioScalar\"\nfov_aspect = [16, 9]\n"
+                                              "narrows_with_zoom = false\n", "acm").weapon;
+    for (const Shape& s : ScreenShapes()) CHECK(AcmGunOffPx(w, s.picture, 16.0 / 9.0) < 0.5);
 }
 
 void TestRelativeWeaponPart() {
@@ -4398,6 +4460,18 @@ void TestWeaponTurn() {
     for (const char* bad : {"fov_aspect = 1.78\n", "fov_aspect = [16]\n", "fov_aspect = [16, 0]\n", "fov_aspect = [9, 16]\n"})
         CHECK(refused("schema = 1\n" + shaped + bad));
     CHECK(refused("schema = 1\n" + ue3 + aspect));
+    const profile::Profile wide = profile::Parse("schema = 1\n[view]\n" + aspect, "wide");
+    CHECK(within(wide.viewFovAspect, 16.0 / 9.0, 1e-12) && profile::Parse("schema = 1\n", "none").viewFovAspect == 0);
+    CHECK(!Refused("[view]\n" + aspect, true) && refused("schema = 1\n[view]\nfov_aspect = [9, 16]\n"));
+    const auto ue4Takes = [](const profile::Profile& p) {
+        try {
+            profile::RefuseUe3Only(p);
+        } catch (const std::runtime_error&) {
+            return false;
+        }
+        return true;
+    };
+    CHECK(!ue4Takes(wide));
     const std::string material = "schema = 1\n[weapon]\nparts = [\"pawn.FPVMesh\"]\nfov_parameter = \"FOV\"\nnarrows_with_zoom = false\n";
     CHECK(refused(material + aspect) && refused(material + scaled));
     // The weapon's materials given the view's FOV: two keys, nothing else, and not on UE3.
@@ -5244,6 +5318,8 @@ int main() {
     Run("TestViewRect", [] { TestViewRect(); });
     Run("TestFoundWeaponAtEveryShape", [] { TestFoundWeaponAtEveryShape(); });
     Run("TestForegroundWeaponAtEveryShape", [] { TestForegroundWeaponAtEveryShape(); });
+    Run("TestWideView", [] { TestWideView(); });
+    Run("TestForegroundWeaponInWideView", [] { TestForegroundWeaponInWideView(); });
     Run("TestRelativeWeaponPart", [] { TestRelativeWeaponPart(); });
     Run("TestLandedOff", [] { TestLandedOff(); });
     Run("TestFovPartsTurnInOrder", [] { TestFovPartsTurnInOrder(); });

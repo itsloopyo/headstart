@@ -25,6 +25,18 @@ bool EndsInOneProperty(const ue::Path& path) {
            path.segments.back().names.size() == 1;
 }
 
+// A picture shape written [16, 9], as width over height; 0 without the key.
+double ReadAspect(Reader& r, const toml::table& t, const char* section) {
+    const toml::node* aspect = r.Node(t, "fov_aspect");
+    if (!aspect) return 0;
+    const toml::array* a = aspect->as_array();
+    const auto width = a && a->size() == 2 ? (*a)[0].value<double>() : std::nullopt;
+    const auto height = a && a->size() == 2 ? (*a)[1].value<double>() : std::nullopt;
+    if (!width || !height || !(*width >= *height && *height > 0 && *width <= 4 * *height))
+        r.Fail(std::string(section) + " fov_aspect must be the picture shape the FOV is horizontal at, as [16, 9]");
+    return *width / *height;
+}
+
 const PathRules<ue::Path> kRules{
     [](const std::string& text) { return Rooted(ue::ParsePath(text)); },
     [](const std::string& text) { return Rooted(ue::Path{text, text, false, {}}); },
@@ -48,6 +60,7 @@ Profile Parse(const std::string& text, const std::string& source) {
                 r.Fail("[[follow]] framed is for something worn on the face, which turns with the view: give it light = false too");
         }
     }
+    if (const toml::table* t = r.Section("view")) p.viewFovAspect = ReadAspect(r, *t, "[view]");
     if (const toml::table* t = r.Section("gates")) {
         p.cursorUnless = detail::Paths(r, kRules, *t, "cursor_unless");
         p.cursorGate = r.Bool(*t, "cursor").value_or(true);
@@ -444,16 +457,9 @@ Profile Parse(const std::string& text, const std::string& source) {
             if (!fov) r.Fail("[weapon] fov_scale multiplies the FOV fov names");
             w.fovScale = detail::ParseWith(r, kRules.path, *scale);
         }
-        if (const toml::node* aspect = r.Node(*t, "fov_aspect")) {
-            const toml::array* a = aspect->as_array();
-            const auto width = a && a->size() == 2 ? (*a)[0].value<double>() : std::nullopt;
-            const auto height = a && a->size() == 2 ? (*a)[1].value<double>() : std::nullopt;
-            if (!width || !height || !(*width >= *height && *height > 0 && *width <= 4 * *height))
-                r.Fail("[weapon] fov_aspect must be the picture shape the FOV is horizontal at, as [16, 9]");
-            if (!fov || w.narrowsWithZoom)
-                r.Fail("[weapon] fov_aspect goes with a fov path read as the game draws with it: narrows_with_zoom = false");
-            w.fovAspect = *width / *height;
-        }
+        w.fovAspect = ReadAspect(r, *t, "[weapon]");
+        if (w.fovAspect > 0 && (!fov || w.narrowsWithZoom))
+            r.Fail("[weapon] fov_aspect goes with a fov path read as the game draws with it: narrows_with_zoom = false");
         if (const auto bone = r.String(*t, "view_bone")) {
             if (bone->empty()) r.Fail("[weapon] view_bone must name a bone");
             w.viewBone = *bone;
@@ -708,6 +714,8 @@ void RefuseUe3Only(const Profile& p) {
                                  ": [head] skel_control is UE3's; UE4 and UE5 turn the head bone themselves");
     if (p.hudProjection)
         throw std::runtime_error("profile " + p.source + ": [hud_projection] is UE3's");
+    if (p.viewFovAspect > 0)
+        throw std::runtime_error("profile " + p.source + ": [view] fov_aspect is UE3's");
     if (p.firstPerson && !p.firstPerson->faceView.empty())
         throw std::runtime_error("profile " + p.source + ": [first_person] face_view is UE3's");
     const auto check = [&](const ue::Path& path) {

@@ -458,6 +458,11 @@ struct Profile : Shared<ue::Path> {
     // only while it does not read. GTA Trilogy Definitive Edition: the player
     // is a GTAPlayerActor, an Actor the original game's code moves.
     std::optional<ue::Path> playerActor;
+    // [view] fov_aspect (UE3): the picture shape, width over height, the game's
+    // horizontal FOV is meant for. A wider picture keeps the height the view has
+    // at this shape and shows more at the sides, where the game would crop the
+    // top and bottom (ue3_wide_view.h). 0 to leave the game's own view.
+    double viewFovAspect = 0;
     std::optional<Reticle> reticle;
     // [ads] forward_stop_m: the eye relief measured for this game. With the
     // sights up a lean in takes the eye no further forward than this, so it
