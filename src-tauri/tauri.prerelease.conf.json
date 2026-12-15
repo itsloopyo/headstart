@@ -24,8 +24,6 @@
       "../native/build/x64/decima/Release/UniversalHeadTracking.Decima.dll": "backend/decima/UniversalHeadTracking.Decima.dll",
       "../native/evolution/manifest.toml": "backend/evolution/manifest.toml",
       "../native/build/x86/evolution/Release/UniversalHeadTracking.Evolution.x86.dll": "backend/evolution/UniversalHeadTracking.Evolution.x86.dll",
-      "../native/frostbite/manifest.toml": "backend/frostbite/manifest.toml",
-      "../native/build/x64/frostbite/Release/UniversalHeadTracking.Frostbite.dll": "backend/frostbite/UniversalHeadTracking.Frostbite.dll",
       "../native/iw/manifest.toml": "backend/iw/manifest.toml",
       "../native/build/x64/iw/Release/UniversalHeadTracking.IW.dll": "backend/iw/UniversalHeadTracking.IW.dll",
       "../native/build/x86/iw/Release/UniversalHeadTracking.IW.x86.dll": "backend/iw/UniversalHeadTracking.IW.x86.dll",

@@ -1290,9 +1290,12 @@ void ALeanBackStopsAtTheEye() {
 
 }  // namespace
 
-#ifdef UHT_PRERELEASE_PROFILES_DIR
-#include "fb_tests.prerelease.inc"
-#endif
+void TheShippedProfileLoads() {
+    const std::wstring dir = L"" UHT_FB_PROFILES;
+    const std::string source = profile::Load(dir, L"Dead Space.exe").source;
+    CHECK(source.rfind("engine defaults", 0) != 0 && source.find("Dead Space.toml") != std::string::npos);
+    CHECK(profile::Load(dir, L"Unknown.exe").source.rfind("engine defaults", 0) == 0);
+}
 
 // The flat matrix the game draws a `width` by `height` layout through, as read in rig run h2: w is 100 everywhere.
 void Flat(float (&m)[16], double width, double height) {
@@ -1467,9 +1470,7 @@ int main() {
     Run("AHeadIsNotTurnedTwice", AHeadIsNotTurnedTwice);
     Run("OnlyACutsceneIsLiftedByItsSetting", OnlyACutsceneIsLiftedByItsSetting);
     Run("AnInputActionsNumberIsItsNamesHash", AnInputActionsNumberIsItsNamesHash);
+    Run("TheShippedProfileLoads", TheShippedProfileLoads);
     Run("InstalledBuilds", InstalledBuilds);
-#ifdef UHT_PRERELEASE_PROFILES_DIR
-    uht::test::Run("PrereleaseTests", [] { PrereleaseTests(); });
-#endif
     return uht::test::Tally();
 }

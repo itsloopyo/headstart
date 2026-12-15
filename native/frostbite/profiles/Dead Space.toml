@@ -1,0 +1,50 @@
+schema = 1
+
+# Dead Space (2023), Steam build 10602756. The owner played it and said it works on 2026-12-15, and asked for the dot,
+# the sights, walls, Isaac's head, death and cutscenes to be done before it left pre-release.
+#
+# The weapon aims by its laser in the world, which the drawn view shows where the shot goes. The HUD's centre dot ("Show
+# Persistent Dot (HUD)", off by default:
+# https://www.familygamingdatabase.com/accessibility/Dead+Space) is drawn on what the shot hits. Rig run i2
+# (2026-12-15): with the head yawed 15 and 25 and pitched 12 and 15 it sat on the middle dot of the plasma cutter's laser,
+# at 1280x720, 1280x548 and 1280x360, and at the hip it stayed on its point of the wall through leans.
+# The Kinesis symbol ("Show Kinesis Symbol (HUD)", on by default:
+# https://ea.com/able/resources/dead-space/dead-space/pc/accessibility) is moved by the same rule, as a small mark in the
+# middle of the screen. It has not been seen: none of the saves at hand has Kinesis.
+#
+# Isaac's torch turns 1.5 times as far as the head (LightMultiplier) and the gun stays on the aim: in i2 the beam turned
+# 22.5 degrees for a head turn of 15 and 37.5 for one of 25, at all three screen shapes.
+#
+# Tracking is held off while Isaac is dead, and while the game takes both turning and tilting the camera from the player,
+# which CutsceneTracking lifts. Rig run i3 (2026-12-15) saw the first with his health written to 0 and the second as the
+# save station took the camera. A scene that leaves the look to the player, as the Kellion's approach does, keeps
+# tracking.
+#
+# Not checked: a story cutscene that takes the camera, zero gravity, lifts, and the torch on weapons other than the
+# plasma cutter.
+
+[game]
+name = "Dead Space"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1693980, read 2026-12-03)"
+engine = "frostbite"
+# The 2023 remake. Steam's copy starts Dead Space.exe, which hands the start to the EA app
+# (rig runs, 2026-11-12).
+exe = "Dead Space.exe"
+steam = 1693980
+# None found. The Steam install holds no EasyAntiCheat, EA AntiCheat, BattlEye or PunkBuster
+# file (listed 2026-11-17, build 10602756, linked 63EC479A); Dead Space.exe holds none of their
+# names (read 2026-11-12); the running game loaded no anti-cheat module at the main menu (rig
+# run r1, 2026-11-12). The Steam store page lists Single-player only.
+anticheat = []
+culling = "backend: native/frostbite/src/view.cpp: the view setup is handed copies of the cull and view blocks with the head pose on them, and the render view slot builds its view, projection and frustum from those copies"
+crosshair = "backend: native/frostbite/src/hud.cpp: the HUD draws its blocks through one function, which the backend hooks, and a small block in the middle of the screen is drawn where the clean aim, cast through the game's own line cast, meets the world in the drawn view"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# The eye sits ahead of and above Isaac's head bone along the bone's own axes (the backend finds the bone in the
+# game's code, discover.h Player). Rig run f3 drew the view from 12 cm ahead with no helmet in sight at a level look,
+# but the owner saw the inside of Isaac's head on a lean back from there (2026-12-05) and the inside of his helmet
+# flicker in and out while walking (2026-12-06), so it went 4 cm further ahead. Part of that may have been the eye sliding
+# against the head drawn, by up to 9 cm at 60 frames a second, until the eye was placed between the head's ticks as the
+# game draws the body (rig runs fpH to fpK, 2026-12-15); whether 12 cm would now do is not tried.
+[first_person]
+eye_offset_m = [0.0, 0.08, 0.16]

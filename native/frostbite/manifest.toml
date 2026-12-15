@@ -4,3 +4,7 @@ about = "EA's Frostbite engine: the head pose on the render's copy of each view 
 dll = "UniversalHeadTracking.Frostbite.dll"
 # It is offered only where a profile names the game.
 needs_profile = true
+
+[[game]]
+label = "Dead Space"
+exe = ["Dead Space.exe"]
