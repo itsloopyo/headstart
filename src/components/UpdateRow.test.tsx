@@ -49,6 +49,7 @@ const show = async (phase: UpdatePhase, automatic = true) => {
 };
 const button = () => container.querySelector<HTMLButtonElement>("button:not([role])");
 const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="update-label"]');
+const warned = () => container.querySelector('[role="status"] svg') !== null;
 const status = () => container.querySelector('[role="status"]')!.textContent;
 
 describe("the words for each place an update can stand", () => {
@@ -88,7 +89,25 @@ describe("the update row", () => {
     ipcMock.installUpdate.mockResolvedValue(view({ state: "waiting", version: "0.2.0", game: "Subnautica" }));
     await act(async () => button()!.click());
     expect(ipcMock.installUpdate).toHaveBeenCalledTimes(1);
-    expect(status()).toContain("while Subnautica is running");
+    expect(status()).toContain("while Subnautica is running: close the game first");
+    expect(warned()).toBe(true);
+    expect(button()!.disabled).toBe(true);
+  });
+
+  it("holds its button while a game is in the way, and gives it back once the game has closed", async () => {
+    vi.useFakeTimers();
+    try {
+      await show({ state: "waiting", version: "0.2.0", game: "Subnautica" });
+      expect(button()!.textContent).toBe("Restart to update");
+      expect(button()!.disabled).toBe(true);
+      expect(warned()).toBe(true);
+      ipcMock.updateState.mockResolvedValue(view({ state: "ready", version: "0.2.0" }));
+      await act(async () => vi.advanceTimersByTime(2000));
+      expect(button()!.disabled).toBe(false);
+      expect(warned()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says nothing of game support that is settled, and downloads what is newer when asked", async () => {

@@ -17,6 +17,7 @@ use headstart_core::locale::Msg;
 use headstart_core::msg;
 use headstart_core::package::store::Web;
 use headstart_core::package::{self, sign, AppRelease, Catalog};
+use headstart_core::process;
 use headstart_core::update::{self, Offer};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -39,6 +40,8 @@ use platform::Installed;
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 /// Until there is a catalog to look at, so that what it says is known as Headstart opens.
 const LOOK_FOR_CATALOG_EVERY: Duration = Duration::from_secs(1);
+/// While a game holds the update up, so its button comes back soon after the game closes.
+const LOOK_FOR_GAME_EVERY: Duration = Duration::from_secs(2);
 const DOWNLOAD_AGAIN_AFTER: Duration = Duration::from_secs(10 * 60);
 
 /// Where Headstart's own update stands, for the Settings page.
@@ -59,7 +62,12 @@ pub enum Phase {
     /// Downloaded and checked. It installs at the next start, or now when asked.
     Ready { version: String },
     /// Asked to install, and a game with a Headstart backend loaded is still running.
-    Waiting { version: String, game: String },
+    Waiting {
+        version: String,
+        game: String,
+        #[serde(skip)]
+        pid: u32,
+    },
     Installing { version: String },
     DownloadFailed { version: String, why: Msg },
     InstallFailed { version: String, why: Msg },
@@ -155,9 +163,21 @@ fn update_dir() -> Result<PathBuf, String> {
     Ok(Known::from_os().map_err(|e| e.to_string())?.update())
 }
 
+/// A running game with one of Headstart's backends loaded.
+pub struct Game {
+    pub pid: u32,
+    pub name: String,
+}
+
+impl Game {
+    fn holds_up(self, version: String) -> Phase {
+        Phase::Waiting { version, game: self.name, pid: self.pid }
+    }
+}
+
 /// Why an install did not happen.
 enum Stopped {
-    Game(String),
+    Game(Game),
     Failed(Msg),
 }
 
@@ -167,7 +187,10 @@ fn install(app: &AppHandle, copy: &Installed, dir: &Path, app_release: &AppRelea
     let _held_off = relays::hold_off_loads();
     match game_with_backend() {
         Ok(None) => copy.install(app, dir, &update::installer_path(dir, &app_release.version), app_release, hidden, before),
-        Ok(Some(game)) => Stopped::Game(game),
+        Ok(Some(game)) => {
+            applog::line(&format!("update: HeadStart {} was not installed: {} is running with a backend loaded", app_release.version, game.name));
+            Stopped::Game(game)
+        }
         Err(e) => Stopped::Failed(e.into()),
     }
 }
@@ -213,7 +236,7 @@ fn at_start(app: &AppHandle, copy: &Installed) -> Result<(), Msg> {
     }
     let hidden = !startup::shows_window(&std::env::args().collect::<Vec<_>>());
     updates.set(match install(app, copy, &dir, &app_release, hidden, || {}) {
-        Stopped::Game(game) => Phase::Waiting { version: app_release.version, game },
+        Stopped::Game(game) => game.holds_up(app_release.version),
         Stopped::Failed(why) => Phase::InstallFailed { version: app_release.version, why },
     });
     Ok(())
@@ -339,10 +362,17 @@ fn step(app: &AppHandle) -> Result<(), String> {
             }
         }
         Next::CheckStaged => check_staged(&updates, &installer, &app_release)?,
-        Next::LookForGame => updates.set(match game_with_backend()? {
-            Some(game) => Phase::Waiting { version, game },
-            None => Phase::Ready { version },
-        }),
+        Next::LookForGame => {
+            // By its process first: a game that is closing loses its window, which is how
+            // Windows games are found, before it lets go of the backend.
+            if matches!(now, Phase::Waiting { pid, .. } if matches!(process::backend_module(pid), Ok(Some(_)))) {
+                return Ok(());
+            }
+            updates.set(match game_with_backend()? {
+                Some(game) => game.holds_up(version),
+                None => Phase::Ready { version },
+            });
+        }
     }
     Ok(())
 }
@@ -395,6 +425,24 @@ pub fn start(app: &AppHandle) {
     }
 }
 
+/// How long after one look at the catalog the next is due, from where things stand now.
+fn look_every(now: &Phase) -> Duration {
+    match now {
+        Phase::Unchecked => LOOK_FOR_CATALOG_EVERY,
+        Phase::Waiting { .. } => LOOK_FOR_GAME_EVERY,
+        _ => LOOK_EVERY,
+    }
+}
+
+/// Waits until the next look is due. Where things stand is read again each second: the player's
+/// Restart to update can find a game in its way part way through the wait.
+fn wait_for_next_look(phase: &Mutex<Phase>) {
+    let looked = Instant::now();
+    while looked.elapsed() < look_every(&phase.lock()) {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
 /// Keeps the phase in line with the catalog from a thread of its own, in a copy that updates
 /// itself. Called once the catalog's own state is there.
 pub fn watch(app: &AppHandle) -> Result<(), String> {
@@ -406,8 +454,7 @@ pub fn watch(app: &AppHandle) -> Result<(), String> {
         .name("app-update".into())
         .spawn(move || loop {
             *handle.state::<Updates>().step_problem.lock() = step(&handle).err().map(Msg::from);
-            let unchecked = *handle.state::<Updates>().phase.lock() == Phase::Unchecked;
-            std::thread::sleep(if unchecked { LOOK_FOR_CATALOG_EVERY } else { LOOK_EVERY });
+            wait_for_next_look(&handle.state::<Updates>().phase);
         })
         .map_err(|e| format!("starting the update thread: {e}"))?;
     Ok(())
@@ -503,7 +550,7 @@ fn install_now(app: &AppHandle, copy: &Installed, dir: &Path, app_release: &AppR
         keep_window_place(app);
     });
     updates.set(match stopped {
-        Stopped::Game(game) => Phase::Waiting { version, game },
+        Stopped::Game(game) => game.holds_up(version),
         Stopped::Failed(why) => {
             let why = match stopped_for_it {
                 StoppedForExit { webcam: false, mouse_look: false } => why,
@@ -565,7 +612,7 @@ mod tests {
             Phase::Unreadable { why: "x".into() },
             Phase::Available { version: v() },
             Phase::Ready { version: v() },
-            Phase::Waiting { version: v(), game: "g".into() },
+            Phase::Waiting { version: v(), game: "g".into(), pid: 7 },
             Phase::DownloadFailed { version: v(), why: "x".into() },
             Phase::InstallFailed { version: v(), why: "x".into() },
         ]
@@ -577,7 +624,26 @@ mod tests {
             assert_eq!(next(&now, &FACTS), Next::Download, "{now:?}");
         }
         assert_eq!(next(&Phase::Ready { version: "0.2.0".into() }, &Facts { staged: true, ..FACTS }), Next::Keep);
-        assert_eq!(next(&Phase::Waiting { version: "0.2.0".into(), game: "g".into() }, &Facts { staged: true, ..FACTS }), Next::LookForGame);
+        assert_eq!(next(&Phase::Waiting { version: "0.2.0".into(), game: "g".into(), pid: 7 }, &Facts { staged: true, ..FACTS }), Next::LookForGame);
+    }
+
+    #[test]
+    fn a_game_in_the_way_of_an_update_is_looked_for_every_two_seconds() {
+        assert_eq!(look_every(&Phase::Waiting { version: "0.2.0".into(), game: "g".into(), pid: 7 }), Duration::from_secs(2));
+        assert_eq!(look_every(&Phase::Unchecked), LOOK_FOR_CATALOG_EVERY);
+        assert_eq!(look_every(&Phase::Ready { version: "0.2.0".into() }), LOOK_EVERY);
+    }
+
+    #[test]
+    fn a_game_found_in_the_way_part_way_through_a_wait_cuts_it_short() {
+        let phase = Mutex::new(Phase::Ready { version: "0.2.0".into() });
+        let started = Instant::now();
+        std::thread::scope(|s| {
+            s.spawn(|| wait_for_next_look(&phase));
+            std::thread::sleep(Duration::from_millis(200));
+            *phase.lock() = Phase::Waiting { version: "0.2.0".into(), game: "g".into(), pid: 7 };
+        });
+        assert!(started.elapsed() < LOOK_EVERY / 2, "{:?}", started.elapsed());
     }
 
     #[test]

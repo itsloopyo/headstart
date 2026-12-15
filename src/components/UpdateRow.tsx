@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Said, problemOf, t, type Told } from "@/lib/i18n";
 import { ipc, type ContentPhase, type UpdateView } from "@/lib/ipc";
@@ -135,6 +136,7 @@ export function UpdateRow() {
     }
   };
   const words = updateWords(view, automatic);
+  const blocked = view.phase.state === "waiting";
   const content = contentWords(view.content);
   const act = async (action: Action) => {
     setProblem(null);
@@ -158,7 +160,13 @@ export function UpdateRow() {
           <p id="update-help" className="text-xs text-muted">
             {t("update.help")}
           </p>
-          <p className="selectable text-xs text-muted" role="status" onClick={() => setClicks((n) => n + 1)}>
+          <p
+            id="update-status"
+            className={blocked ? "selectable mt-2 rounded-lg border border-fault/40 bg-fault/10 px-3 py-2 text-sm text-ink" : "selectable text-xs text-muted"}
+            role="status"
+            onClick={() => setClicks((n) => n + 1)}
+          >
+            {blocked && <TriangleAlert className="mr-2 inline h-4 w-4 text-fault" aria-hidden />}
             {words.text}
             {words.why && (
               <span className="mt-0.5 block">
@@ -169,7 +177,7 @@ export function UpdateRow() {
         </div>
         <div className="flex flex-none items-center gap-3">
           {words.action && (
-            <button type="button" disabled={busy} onClick={() => void act(words.action!)} className={smallButton}>
+            <button type="button" disabled={busy || blocked} aria-describedby="update-status" onClick={() => void act(words.action!)} className={smallButton}>
               {words.label}
             </button>
           )}

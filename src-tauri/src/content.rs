@@ -114,7 +114,7 @@ pub fn start(app: &AppHandle, installed: &Path) -> Result<Arc<Backends>, String>
 /// Deletes the sets no longer in use, unless a running game has a backend loaded.
 fn tidy(app: &AppHandle) -> Result<(), String> {
     if let Some(game) = update::game_with_backend()? {
-        applog::line(&format!("content: {game} has a backend loaded, so what was downloaded before is kept until the next start"));
+        applog::line(&format!("content: {} has a backend loaded, so what was downloaded before is kept until the next start", game.name));
         return Ok(());
     }
     let state = app.state::<ContentState>();

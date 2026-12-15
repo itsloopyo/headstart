@@ -12,7 +12,7 @@ use headstart_core::package::{AppEntries, AppEntry, AppRelease};
 use headstart_core::{msg, process, update};
 use tauri::AppHandle;
 
-use super::Stopped;
+use super::{Game, Stopped};
 use crate::{applog, startup};
 
 /// Where Tauri's installer records the folder it installed into, in its default value.
@@ -150,12 +150,12 @@ fn put_backend_back() -> Result<(), String> {
 }
 
 /// A running game with one of Headstart's backends loaded, by its window's title or its name.
-pub fn game_with_backend() -> Result<Option<String>, String> {
+pub fn game_with_backend() -> Result<Option<Game>, String> {
     for w in process::list_windowed().map_err(|e| e.to_string())? {
         // A process that cannot be read (one running elevated, one that just closed) is passed
         // over: Headstart loads a backend into no process it cannot open.
         if let Ok(Some(_)) = process::backend_module(w.pid) {
-            return Ok(Some(if w.title.is_empty() { w.name } else { w.title }));
+            return Ok(Some(Game { pid: w.pid, name: if w.title.is_empty() { w.name } else { w.title } }));
         }
     }
     Ok(None)

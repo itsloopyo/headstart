@@ -16,7 +16,7 @@ use headstart_core::update_linux::System;
 use headstart_core::{msg, process, update, update_linux};
 use tauri::AppHandle;
 
-use super::Stopped;
+use super::{Game, Stopped};
 use crate::{applog, startup};
 
 /// Where the .deb and the .rpm put Headstart.
@@ -127,8 +127,8 @@ fn install_system(package: &Path) -> Result<(), Msg> {
 
 /// A running game with one of Headstart's backends loaded. Every process is looked at, not only
 /// those with an X11 window: a game can draw straight to Wayland.
-pub fn game_with_backend() -> Result<Option<String>, String> {
+pub fn game_with_backend() -> Result<Option<Game>, String> {
     // A process that cannot be read, or is no game, is passed over.
     let all = process::list_all().map_err(|e| e.to_string())?;
-    Ok(all.into_iter().find(|(pid, _)| matches!(process::backend_module(*pid), Ok(Some(_)))).map(|(_, name)| name.trim_end_matches(".exe").to_string()))
+    Ok(all.into_iter().find(|(pid, _)| matches!(process::backend_module(*pid), Ok(Some(_)))).map(|(pid, name)| Game { pid, name: name.trim_end_matches(".exe").to_string() }))
 }
