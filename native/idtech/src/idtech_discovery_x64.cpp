@@ -281,6 +281,94 @@ LogicUiMarkers FindLogicUiMarkers(const cameraunlock::memory::Memory& mem, const
     return out;
 }
 
+namespace {
+
+// The matrix `fn` projects a point with, when it is a HudProjection; else 0.
+std::uintptr_t ProjectionMatrixOf(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map, const cameraunlock::memory::CodeMap& code, std::uintptr_t fn) {
+    const cameraunlock::memory::Range part = code.PartAt(fn);
+    constexpr std::size_t kMaxProjection = 0x400;
+    if (part.begin != fn || part.end - part.begin > kMaxProjection) return 0;
+    // Padded with int3 so the decoder never reads past the copy.
+    const std::size_t size = part.end - part.begin;
+    std::vector<std::uint8_t> b(size + 16, 0xCC);
+    if (!mem.Read(fn, b.data(), size)) return 0;
+    // The registers the point and the result are kept in, as 0 rax ... 15 r15.
+    int point = 1, out = 8;
+    std::set<std::uintptr_t> floats;
+    std::set<std::int32_t> loaded, stored;
+    for (std::size_t at = 0; at < size;) {
+        hde64s h{};
+        const unsigned len = hde64_disasm(&b[at], &h);
+        if (!len || (h.flags & F_ERROR)) return 0;
+        at += len;
+        if (!(h.flags & F_MODRM)) continue;
+        const int reg = h.modrm_reg | (h.rex_r ? 8 : 0), rm = h.modrm_rm | (h.rex_b ? 8 : 0);
+        // mov r64, rcx and mov r64, r8, in either encoding.
+        if (h.modrm_mod == 3 && h.rex_w && (h.opcode == 0x8B || h.opcode == 0x89)) {
+            const int from = h.opcode == 0x8B ? rm : reg, to = h.opcode == 0x8B ? reg : rm;
+            if (from == 1 && point == 1) point = to;
+            if (from == 8 && out == 8) out = to;
+            continue;
+        }
+        if (h.p_rep != 0xF3 || h.opcode != 0x0F || h.modrm_mod == 3) continue;
+        if (h.modrm_mod == 0 && h.modrm_rm == 5) {
+            const std::uintptr_t from = fn + at + static_cast<std::intptr_t>(static_cast<std::int32_t>(h.disp.disp32));
+            const bool writable = std::any_of(map.writable.begin(), map.writable.end(), [&](const cameraunlock::memory::Range& r) { return r.Contains(from); });
+            if ((h.opcode2 == 0x59 || h.opcode2 == 0x58) && writable) floats.insert(from);
+            continue;
+        }
+        if (h.modrm_rm == 4 || h.modrm_mod == 2) continue;
+        const std::int32_t disp = h.modrm_mod == 1 ? static_cast<std::int8_t>(h.disp.disp8) : 0;
+        if (h.opcode2 == 0x10 && rm == point) loaded.insert(disp);
+        if (h.opcode2 == 0x11 && rm == out) stored.insert(disp);
+    }
+    if (floats.size() != 12 || loaded != std::set<std::int32_t>{0, 4, 8} || stored != std::set<std::int32_t>{0, 4}) return 0;
+    const std::uintptr_t matrix = *floats.begin();
+    for (const std::uintptr_t row : {0x00, 0x10, 0x30})
+        for (std::uintptr_t i = 0; i < 4; ++i)
+            if (!floats.count(matrix + row + 4 * i)) return 0;
+    return matrix;
+}
+
+// The functions `fn` calls directly, its separated parts included.
+void CalledBy(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, std::uintptr_t fn, std::set<std::uintptr_t>& out) {
+    for (const cameraunlock::memory::Range& part : code.Parts(code.RootOf(fn))) {
+        std::vector<std::uint8_t> b(part.end - part.begin);
+        if (!mem.Read(part.begin, b.data(), b.size())) continue;
+        for (std::size_t i = 0; i + 5 <= b.size(); ++i) {
+            if (b[i] != 0xE8) continue;
+            const std::uintptr_t target = part.begin + i + 5 + static_cast<std::intptr_t>(Disp(b, i + 1));
+            // An E8 inside another instruction seldom names a function's start.
+            if (code.RootOf(target) == target) out.insert(target);
+        }
+    }
+}
+
+}  // namespace
+
+HudProjection FindHudProjection(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map, const cameraunlock::memory::CodeMap& code, const std::string& cls) {
+    HudProjection out;
+    const std::uintptr_t vtable = idt::VtableOf(mem, map, cls);
+    if (!vtable) {
+        out.why = cls + " has no RTTI vtable";
+        return out;
+    }
+    std::set<std::uintptr_t> called, all;
+    for (std::uintptr_t fn : SlotFunctions(mem, map, vtable)) CalledBy(mem, code, fn, called);
+    all = called;
+    for (std::uintptr_t fn : called) CalledBy(mem, code, fn, all);
+    std::map<std::uintptr_t, std::uintptr_t> found;
+    for (std::uintptr_t fn : all)
+        if (const std::uintptr_t matrix = ProjectionMatrixOf(mem, map, code, fn)) found.emplace(fn, matrix);
+    if (found.size() != 1) {
+        out.why = std::to_string(found.size()) + " functions within two calls of " + cls + "'s slots project a point with a static matrix, not one";
+        return out;
+    }
+    out.project = found.begin()->first;
+    out.matrix = found.begin()->second;
+    return out;
+}
+
 FrameParms FindFrameParms(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map) {
     FrameParms out;
     const std::uintptr_t vtable = idt::VtableOf(mem, map, "idCommonLocal");

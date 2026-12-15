@@ -163,6 +163,54 @@ inline void CarryPose(const FrameView& v, idt::Vec3& eye, idt::Mat3& axis) {
     axis = out;
 }
 
+inline bool SameView(const idt::Vec3& eyeA, const idt::Mat3& axisA, const idt::Vec3& eyeB, const idt::Mat3& axisB) {
+    constexpr float kClose = 1e-4f;
+    for (int i = 0; i < 9; ++i)
+        if (std::fabs(axisA.m[i] - axisB.m[i]) > kClose) return false;
+    return std::fabs(eyeA.x - eyeB.x) <= kClose && std::fabs(eyeA.y - eyeB.y) <= kClose && std::fabs(eyeA.z - eyeB.z) <= kClose;
+}
+
+// Where a point of the world has to be for the clean view to show it where the
+// drawn view shows `point`: its place in the drawn view's own frame, put in
+// the clean view's. Handed to a projection through the clean view, it comes
+// out where the drawn picture has the point, behind the eye included. Both
+// views are drawn at the one field of view.
+inline idt::Vec3 AsCleanViewSees(const FrameView& v, const idt::Vec3& point) {
+    const float d[3] = {point.x - v.drawnEye.x, point.y - v.drawnEye.y, point.z - v.drawnEye.z};
+    idt::Vec3 out = v.cleanEye;
+    for (int i = 0; i < 3; ++i) {
+        const float* drawn = v.drawnAxis.Row(i);
+        const float* clean = v.cleanAxis.Row(i);
+        const float along = d[0] * drawn[0] + d[1] * drawn[1] + d[2] * drawn[2];
+        out.x += along * clean[0];
+        out.y += along * clean[1];
+        out.z += along * clean[2];
+    }
+    return out;
+}
+
+// The eye and axis a view projection matrix was built from, row-major with the
+// point as a column: across, up and depth are rows 0, 1 and 3. False when
+// those rows are no view's.
+inline bool ViewOfProjection(const float* m, idt::Vec3& eye, idt::Mat3& axis) {
+    // The axis's rows point ahead, left and up.
+    constexpr int kRows[3] = {12, 0, 4};
+    constexpr float kSigns[3] = {1, -1, 1};
+    eye = {0, 0, 0};
+    for (int i = 0; i < 3; ++i) {
+        const float* r = m + kRows[i];
+        const float length = std::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+        if (!(length > 0)) return false;
+        // The row is zero at the eye.
+        const float along = -r[3] / length;
+        eye.x += along * r[0] / length;
+        eye.y += along * r[1] / length;
+        eye.z += along * r[2] / length;
+        for (int k = 0; k < 3; ++k) axis.m[i * 3 + k] = kSigns[i] * r[k] / length;
+    }
+    return idt::Finite(eye) && idt::Orthonormal(axis);
+}
+
 // How far to move a model the game placed from the clean eye, when the view
 // is drawn from `lean` away from it. Moved by this, the line from the drawn
 // eye through the model meets the line from the clean eye through it at
@@ -284,6 +332,14 @@ void InstallLogicUi(const Discovery& d, const LogicUiShape& shape, const LogicUi
 // copy of the view it is handed carried by the head pose (CarryPose), so it
 // stays on what it marks. `viewSize` is sizeof(renderView_t), what is copied.
 void InstallLogicUiMarkers(const LogicUiMarkers& found, std::int32_t viewSize);
+
+// The Flash HUD's world markers (HudProjection): each point is handed to the
+// game's projection as AsCleanViewSees puts it, so a marker stays on what it
+// marks and the game's own edge of screen and behind the eye cases are judged
+// by the drawn view. The clean view is the one the projection's matrix holds:
+// the last view noted may be a frame older, which would shift a near marker
+// as the player moves with the head turned.
+void InstallHudProjection(const HudProjection& found);
 
 // Where the fitted view keeps its eyes and axis, for the markers' copies:
 // the render function's view and the markers' are both a renderView_t.

@@ -1158,6 +1158,13 @@ void TestProfile() {
     CHECK(Refused("schema = 1\n[reticle]\nelement_update = \"c\"\n", "only a logic UI crosshair"));
     CHECK(Refused("schema = 1\n[reticle]\nsprites = [\"a\"]\nelement = \"A.b\"\nelement_update = \"c\"\n", "give one or the other"));
     CHECK(Refused("schema = 1\n[markers]\nelement = \"\"\n", "[markers] element"));
+    {
+        const auto d = Parsed("schema = 1\n[markers]\nhud = \"idHUD_POI\"\n");
+        CHECK(d && d->markerHud == "idHUD_POI" && d->markerElement.empty());
+    }
+    CHECK(Refused("schema = 1\n[markers]\nhud = \"\"\n", "[markers] hud"));
+    CHECK(Refused("schema = 1\n[markers]\nhud = \"A\"\nelement = \"B\"\n", "one of the two"));
+    CHECK(Refused("schema = 1\n[markers]\n", "one of the two"));
     CHECK(Refused("schema = 1\n[reticle]\nplaced_in_world = true\ndistance_m = 50\n", "distance_m has no meaning"));
     CHECK(Refused("schema = 1\n[reticle]\nplaced_in_world = true\nguis = [\"guis/cursor.gui\"]\n", "give one or the other"));
     CHECK(Refused("schema = 1\n[reticle]\nguis = [\"\"]\n", "path the game loads it by"));
@@ -1701,6 +1708,84 @@ void TestCarryPose() {
     idt::Mat3 axis3{{0, 1, 0, -1, 0, 0, 0, 0, 1}};
     world::CarryPose(v, eye3, axis3);
     CHECK(sameAxis(axis3, idt::Mat3{{0, 1, 0, -1, 0, 0, 0, 0, 1}}) && sameEye(eye3, idt::Vec3{1, 2, 3}));
+}
+
+// A world marker the game projects through its clean view lands, under any head
+// turn and lean, where the drawn view shows its point: DOOM Eternal's
+// objective marker stayed put on the screen while the world turned under it.
+void TestMarkerPoint() {
+    const auto axisOf = [](double yawDeg, double pitchDeg, double rollDeg) {
+        const double k = 3.14159265358979323846 / 180.0;
+        const double cy = std::cos(yawDeg * k), sy = std::sin(yawDeg * k), cp = std::cos(pitchDeg * k), sp = std::sin(pitchDeg * k);
+        const double cr = std::cos(rollDeg * k), sr = std::sin(rollDeg * k);
+        const double f[3] = {cp * cy, cp * sy, sp}, l[3] = {-sy, cy, 0}, u[3] = {-sp * cy, -sp * sy, cp};
+        idt::Mat3 m;
+        for (int i = 0; i < 3; ++i) {
+            m.m[i] = static_cast<float>(f[i]);
+            m.m[3 + i] = static_cast<float>(cr * l[i] + sr * u[i]);
+            m.m[6 + i] = static_cast<float>(-sr * l[i] + cr * u[i]);
+        }
+        return m;
+    };
+    // The game's projection: through the clean view, at the frame's field of view.
+    const auto throughClean = [](world::FrameView v, const idt::Vec3& p, float& x, float& y) {
+        v.drawnEye = v.cleanEye;
+        v.drawnAxis = v.cleanAxis;
+        return world::AimOnScreen(v, p, x, y);
+    };
+    const float fovs[3][2] = {{89.98f, 58.72f}, {105.48f, 58.72f}, {126.87f, 58.72f}};  // 16:9, 21:9, 32:9
+    const double turns[5][3] = {{20, 0, 0}, {-25, 0, 0}, {0, 12, 0}, {30, -15, 10}, {0, 0, 0}};
+    for (const auto& fov : fovs)
+        for (const auto& t : turns) {
+            world::FrameView v;
+            v.fovX = fov[0];
+            v.fovY = fov[1];
+            v.cleanEye = {350, -120, 14};
+            v.cleanAxis = axisOf(-90, 5, 0);
+            v.drawnEye = {350.2f, -119.9f, 14.1f};
+            v.drawnAxis = axisOf(-90 + t[0], 5 + t[1], t[2]);
+            const idt::Vec3 marker{351, -132.4f, 18};
+            float wantX = 0, wantY = 0, x = 0, y = 0, stuckX = 0, stuckY = 0;
+            CHECK(world::AimOnScreen(v, marker, wantX, wantY));
+            CHECK(throughClean(v, world::AsCleanViewSees(v, marker), x, y));
+            CHECK(std::fabs(x - wantX) < 1e-3f && std::fabs(y - wantY) < 1e-3f);
+            CHECK(throughClean(v, marker, stuckX, stuckY));
+            if (t[0] != 0) CHECK(std::fabs(stuckX - wantX) > 0.1f);
+        }
+    // The view is read back from the matrix the game projects with, at each
+    // shape.
+    for (const auto& fov : fovs) {
+        const idt::Vec3 eye{350, -120, 14};
+        const idt::Mat3 axis = axisOf(-70, 8, 0);
+        const float tanX = std::tan(fov[0] * 3.14159265f / 360), tanY = std::tan(fov[1] * 3.14159265f / 360);
+        float m[16] = {};
+        const float scale[4] = {-1 / tanX, 1 / tanY, 0, 1};  // across, up, unread, depth
+        const int from[4] = {1, 2, 0, 0};
+        for (int r = 0; r < 4; ++r) {
+            const float* a = axis.Row(from[r]);
+            for (int k = 0; k < 3; ++k) m[r * 4 + k] = scale[r] * a[k];
+            m[r * 4 + 3] = -scale[r] * (a[0] * eye.x + a[1] * eye.y + a[2] * eye.z);
+        }
+        idt::Vec3 readEye;
+        idt::Mat3 readAxis;
+        CHECK(world::ViewOfProjection(m, readEye, readAxis));
+        CHECK(std::fabs(readEye.x - eye.x) < 1e-3f && std::fabs(readEye.y - eye.y) < 1e-3f && std::fabs(readEye.z - eye.z) < 1e-3f);
+        for (int i = 0; i < 9; ++i) CHECK(std::fabs(readAxis.m[i] - axis.m[i]) < 1e-5f);
+        const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};  // the matrix before any view is drawn
+        CHECK(!world::ViewOfProjection(identity, readEye, readAxis));
+    }
+    // Ahead of the clean view and behind the drawn one, the game is handed a
+    // point behind it, which it keeps at the edge of the screen.
+    world::FrameView v;
+    v.fovX = 90;
+    v.fovY = 59;
+    v.cleanAxis = axisOf(0, 0, 0);
+    v.drawnAxis = axisOf(120, 0, 0);
+    CHECK(world::AsCleanViewSees(v, {10, 0, 0}).x < 0);
+    // With no pose the point is the game's own.
+    v.drawnAxis = v.cleanAxis;
+    const idt::Vec3 same = world::AsCleanViewSees(v, {10, 3, -2});
+    CHECK(std::fabs(same.x - 10) < 1e-5f && std::fabs(same.y - 3) < 1e-5f && std::fabs(same.z + 2) < 1e-5f);
 }
 
 void TestNearModels() {
@@ -2421,6 +2506,67 @@ void TestLogicUi() {
 #endif
 
 #if defined(_WIN64)
+// A function that projects the point in rcx with rows 0, 1 and 3 of `matrix`
+// and stores two floats through r8, in the shape FindHudProjection knows it
+// by. `resultReg` is the argument the result goes through (8 r8, 9 r9),
+// `rows` the matrix rows it reads.
+std::uintptr_t PlantProjection(Arena& a, std::uintptr_t matrix, int resultReg = 8, const std::vector<int>& rows = {0, 1, 3}) {
+    std::vector<std::uint8_t> b{0x48, 0x8B, 0xF9,                                                           // mov rdi, rcx
+                                0x49, 0x8B, static_cast<std::uint8_t>(0xF0 | (resultReg - 8)),             // mov rsi, r8 or r9
+                                0xF3, 0x0F, 0x10, 0x07,                                                     // movss xmm0, [rdi]
+                                0xF3, 0x0F, 0x10, 0x4F, 0x04,                                               // movss xmm1, [rdi + 4]
+                                0xF3, 0x0F, 0x10, 0x57, 0x08};                                              // movss xmm2, [rdi + 8]
+    const std::uintptr_t at = a.NextFunction();
+    for (const int row : rows)
+        for (int i = 0; i < 4; ++i) {
+            // mulss, or for the translation addss, xmm0, [rip + matrix float]
+            b.insert(b.end(), {0xF3, 0x0F, static_cast<std::uint8_t>(i == 3 ? 0x58 : 0x59), 0x05});
+            Imm32(b, static_cast<std::uint32_t>(matrix + row * 16 + i * 4 - (at + b.size() + 4)));
+        }
+    b.insert(b.end(), {0xF3, 0x0F, 0x11, 0x06,         // movss [rsi], xmm0
+                       0xF3, 0x0F, 0x11, 0x46, 0x04,  // movss [rsi + 4], xmm0
+                       0xC3});                        // ret
+    return a.Function(b);
+}
+
+std::uintptr_t PlantCaller(Arena& a, const std::vector<std::uintptr_t>& targets) {
+    std::vector<std::uint8_t> b;
+    const std::uintptr_t at = a.NextFunction();
+    for (const std::uintptr_t t : targets) Rel32(b, at, 0xE8, t);
+    b.push_back(0xC3);
+    return a.Function(b);
+}
+
+void TestHudProjection() {
+    {
+        Arena a;
+        const std::uintptr_t matrix = a.Data(64);
+        const std::uintptr_t project = PlantProjection(a, matrix);
+        // The same matrix read by a function that hands its result out
+        // another way, and one that reads another row: neither is taken.
+        const std::uintptr_t pixels = PlantProjection(a, matrix, 9);
+        const std::uintptr_t depth = PlantProjection(a, matrix, 8, {0, 1, 2});
+        const std::uintptr_t place = PlantCaller(a, {pixels, project, project, depth});
+        const std::uintptr_t draw = PlantCaller(a, {place});
+        const std::uintptr_t stub = a.Function({0xC2, 0x00, 0x00});  // ret 0
+        PlantRtti(a, "idHUD_POI", {stub, draw});
+        PlantRtti(a, "idHUD_Dash", {stub});
+        const HudProjection found = FindHudProjection(a, a.map, a, "idHUD_POI");
+        CHECK(found.why.empty() && found.project == project && found.matrix == matrix);
+        CHECK(FindHudProjection(a, a.map, a, "idHUD_Nothing").why.find("no RTTI vtable") != std::string::npos);
+        const HudProjection none = FindHudProjection(a, a.map, a, "idHUD_Dash");
+        CHECK(none.project == 0 && none.why.find("0 functions") != std::string::npos);
+    }
+    {
+        // Two projections: which one draws the markers is not known.
+        Arena a;
+        const std::uintptr_t one = PlantProjection(a, a.Data(64)), two = PlantProjection(a, a.Data(64));
+        PlantRtti(a, "idHUD_POI", {PlantCaller(a, {one, two})});
+        const HudProjection found = FindHudProjection(a, a.map, a, "idHUD_POI");
+        CHECK(found.project == 0 && found.why.find("2 functions") != std::string::npos);
+    }
+}
+
 // idCommonLocal in the shape FindFrameParms knows it by, with the Game Pass
 // build's getter (TheGreatCircle.exe 0xea0230) written out byte for byte, a
 // getter of another member that fills nothing, and the static object holding
@@ -2883,6 +3029,8 @@ int main() {
     uht::test::Run("TestCentredHudAtEveryShape", [] { TestCentredHudAtEveryShape(); });
     std::printf("near models\n");
     uht::test::Run("TestNearModels", [] { TestNearModels(); });
+    std::printf("marker point\n");
+    uht::test::Run("TestMarkerPoint", [] { TestMarkerPoint(); });
     std::printf("kept views\n");
     uht::test::Run("TestKeptViews", [] { TestKeptViews(); });
     std::printf("model fov\n");
@@ -2894,6 +3042,8 @@ int main() {
     uht::test::Run("TestModelMatrixBuilder", [] { TestModelMatrixBuilder(); });
     std::printf("logic ui\n");
     uht::test::Run("TestLogicUi", [] { TestLogicUi(); });
+    std::printf("hud projection\n");
+    uht::test::Run("TestHudProjection", [] { TestHudProjection(); });
     std::printf("frame parameters\n");
     uht::test::Run("TestFrameParms", [] { TestFrameParms(); });
     std::printf("pool release\n");

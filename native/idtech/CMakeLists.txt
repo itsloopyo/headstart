@@ -69,6 +69,7 @@ else()
     set(IDTECH_ARCH_HUD
         src/idtech_hud_canvas_x64.cpp
         src/idtech_hud_logic_ui_x64.cpp
+        src/idtech_hud_projection_x64.cpp
         src/idtech_hud_swf_x64.cpp
         src/idtech_near_models_x64.cpp)
 endif()

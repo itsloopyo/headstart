@@ -104,6 +104,12 @@ struct Profile : uht::profile::Shared<Path> {
     // its view carried by the head pose, so a marker stays on what it marks
     // under a head turn.
     std::string markerElement;
+    // [markers] hud: a class of the Flash HUD that draws markers on points of
+    // the world (DOOM Eternal's "idHUD_POI"). The function it projects those
+    // points with, which every such HUD element shares, is handed the point
+    // as the turned head sees it (idtech_discovery.h, HudProjection). Not
+    // with element.
+    std::string markerHud;
     // [lacks] light and head: what the game itself lacks, for a feature it
     // cannot have whatever the backend does (no torch, no head drawn). The
     // feature log gives this as the reason in place of the backend's own.

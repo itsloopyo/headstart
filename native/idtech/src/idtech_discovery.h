@@ -218,6 +218,29 @@ struct LogicUiMarkers {
 };
 LogicUiMarkers FindLogicUiMarkers(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map, const std::string& cls);
 
+// DOOM Eternal's Flash HUD draws its markers where one function puts them:
+// bool project(const idVec3* world, const draw context*, idVec2* screen),
+// which multiplies the point by rows 0, 1 and 3 of a static view projection
+// matrix and scales the result to the context's size; it returns whether the
+// point is ahead of the eye. The matrix is the game's own view's, so a marker
+// stays where the unturned view would show it. In DOOMEternalx64vk.exe
+// 1.0.56.0 it is 0xf366b0 and the matrix 0x46fa740. Its callers are all HUD
+// elements: the objective markers (idHUD_POI, and idHUD_Nameplate, which
+// inherits its drawing), idHUD_DamageNumber, idHUD_CharacterStatusText and
+// the two diagnostics screens.
+//
+// It is the one function within two calls of the slots of the HUD class's
+// vtable whose mulss and addss from writable data read exactly those twelve
+// floats of one matrix, and which loads a point through rcx and stores two
+// floats through r8 (idHUD_POI slot 9 0xefb7b0 calls 0xefa460, which calls
+// it).
+struct HudProjection {
+    std::uintptr_t project = 0;
+    std::uintptr_t matrix = 0;
+    std::string why;  // what stopped it, when project is 0
+};
+HudProjection FindHudProjection(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map, const cameraunlock::memory::CodeMap& code, const std::string& cls);
+
 // The engine's frame parameters, gameFrameParms_t in the type tables, whose
 // isLoading and advanceTime say whether a level is loading and whether game
 // time runs (it stops in the pause menu, an inventory screen and an alt-tab:

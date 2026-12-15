@@ -281,6 +281,17 @@ std::string InstallLogicMarkers(const cameraunlock::memory::ModuleMap& map, cons
     return {};
 }
 
+// The Flash HUD's world markers the profile names ([markers] hud), found and
+// hooked; what stopped it otherwise.
+std::string InstallHudMarkers(const Context& c) {
+    const HudProjection found = FindHudProjection(g_mem, c.map, c.code, c.p.markerHud);
+    if (!found.project) return found.why;
+    world::hud::InstallHudProjection(found);
+    log::Line("hud: %s's markers are projected at +0x%llx through the matrix at +0x%llx, and carried by the head pose", c.p.markerHud.c_str(),
+              static_cast<unsigned long long>(found.project - c.map.base), static_cast<unsigned long long>(found.matrix - c.map.base));
+    return {};
+}
+
 #endif
 
 }  // namespace
@@ -392,6 +403,14 @@ bool Install(const Context& c) {
         else log::Line("hud: the world markers stay where the game draws them: %s", why.c_str());
 #else
         throw std::runtime_error("the profile's [markers] element is a logic UI marker, which the id Tech backend moves only in a 64-bit game");
+#endif
+    }
+    if (!p.markerHud.empty()) {
+#if defined(_WIN64)
+        if (const std::string why = InstallHudMarkers(c); why.empty()) drawsFromView = true;
+        else log::Line("hud: the world markers stay where the game draws them: %s", why.c_str());
+#else
+        throw std::runtime_error("the profile's [markers] hud is a Flash HUD class, whose markers the id Tech backend moves only in a 64-bit game");
 #endif
     }
     return drawsFromView;

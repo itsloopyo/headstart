@@ -36,13 +36,6 @@ using idt::Vec3;
 
 const cameraunlock::memory::ProcessMemory g_mem;
 
-bool SameView(const Vec3& eyeA, const Mat3& axisA, const Vec3& eyeB, const Mat3& axisB) {
-    constexpr float kClose = 1e-4f;
-    for (int i = 0; i < 9; ++i)
-        if (std::fabs(axisA.m[i] - axisB.m[i]) > kClose) return false;
-    return std::fabs(eyeA.x - eyeB.x) <= kClose && std::fabs(eyeA.y - eyeB.y) <= kClose && std::fabs(eyeA.z - eyeB.z) <= kClose;
-}
-
 // The logic UI crosshair (hud::InstallLogicUi).
 struct LogicUi {
     LogicUiShape shape;

@@ -143,8 +143,12 @@ Profile Parse(const std::string& text, const std::string& source) {
         }
     }
     if (const toml::table* t = r.Section("markers")) {
-        p.markerElement = r.String(*t, "element").value_or(std::string{});
-        if (p.markerElement.empty()) r.Fail("[markers] element: name the logic UI's world marker element class");
+        const std::optional<std::string> element = r.String(*t, "element"), hud = r.String(*t, "hud");
+        if (element.has_value() == hud.has_value()) r.Fail("[markers]: give element, the logic UI's world marker element class, or hud, the Flash HUD class that draws markers, one of the two");
+        if (element && element->empty()) r.Fail("[markers] element: name the logic UI's world marker element class");
+        if (hud && hud->empty()) r.Fail("[markers] hud: name the Flash HUD class that draws markers");
+        p.markerElement = element.value_or(std::string{});
+        p.markerHud = hud.value_or(std::string{});
     }
     if (const toml::table* t = r.Section("lacks")) {
         p.lacksLight = r.String(*t, "light");
