@@ -8,3 +8,8 @@ dll_x86 = "UniversalHeadTracking.Dunia.x86.dll"
 [[game]]
 label = "Dunia (Far Cry)"
 modules = ["FC_m64d3d12.dll"]
+
+# Far Cry 5 by its executable: its engine DLL's name, FC_m64.dll, is not its alone.
+[[game]]
+label = "Dunia (Far Cry 5)"
+exe = ["FarCry5.exe"]

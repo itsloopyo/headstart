@@ -1,0 +1,36 @@
+# Known gap (2026-12-15): there is no [[gate]], so nothing in this profile holds the pose
+# in menus, the map, photo mode or a load, nor in co-op or Arcade matches.
+#
+# Anti-cheat: the Steam install has no anti-cheat files beside the game, but its engine DLL
+# (FC_m64.dll ts 0x67ed5c34) holds 'AntiCheatKillSwitch', 'AntiCheatRegisterTimeout' and
+# 'Anti-cheat client integrity failure'. Which anti-cheat they belong to, and whether it is
+# active, is not known, so [game] anticheat is left out, which counts as having one.
+schema = 1
+
+[game]
+name = "Far Cry 5"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 552520, read 2026-12-03)"
+exe = "FarCry5.exe"
+engine = "dunia"
+steam = 552520
+online_warning = "Its engine DLL holds an anti-cheat client integrity check (FC_m64.dll's 'Anti-cheat client integrity failure', cited above). HeadStart stays loaded, and tracks, in co-op and Arcade."
+culling = "backend: native/dunia/src/dunia_view_hook.cpp: the render camera builder is detoured and fed a head-posed copy of its source camera (BuildDetour via SourceFor), so the frustum planes it builds are the head's view"
+weapon = "backend: native/dunia/src/dunia_view_hook.cpp: BuildDetour sets the held weapon's FOV to the world's in the render camera (dunia::weapon::AfterBuild) on every view the head pose is laid on, centred or turned, so the gun keeps one size across the centre"
+
+# The crosshair: the weapon's reticle update 0x1dc09f0 keeps it at +0x4e4 and
+# hands a copy to the HUD property at +0x9b0 (FC_m64.dll ts 0x67ed5c34), found
+# by discovery (src/dunia_reticle_discovery.cpp, the copy form). The publish is
+# hooked and the place moved only inside a publish the update makes, since the
+# update returns early for a weapon with no HUD (NOTES "Far Cry 5 crosshair in
+# game"). It is moved to where the shot, traced down the clean aim, lands on the
+# head-turned picture.
+[reticle]
+distance_m = 500
+
+# The byte the camera update reads while the sights are up, +0x2a79 of the
+# camera's owner (FC_m64.dll 0xf3ea6d: `movzx esi, byte [r14+0x2a79]`, kept on
+# the stack and tested after a call, where Far Cry 6 reads +0x2afa), found by
+# discovery (src/dunia_ray_discovery.cpp Sights). Measured in the game: right
+# mouse with the rifle raised and lowered it, logged "ads: the sights are up".
+[ads]
+aiming = "sights"

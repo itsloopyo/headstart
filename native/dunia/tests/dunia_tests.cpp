@@ -752,7 +752,10 @@ void Profiles() {
         // Each file is named for its first executable, as Load looks it up.
         CHECK(!p.exes.empty() && std::filesystem::path(p.exes[0]).stem() == e.path().stem());
     }
-    CHECK(std::distance(std::filesystem::directory_iterator(UHT_PROFILES_DIR), {}) == 1);
+    CHECK(std::distance(std::filesystem::directory_iterator(UHT_PROFILES_DIR), {}) == 2);
+    const pr::Profile fc5 = pr::Load(kProfiles, L"FarCry5.exe");
+    CHECK(fc5.ads && fc5.ads->aiming[0] == pr::Path::Sights);
+    CHECK(fc5.reticle && Near(fc5.reticle->distanceCm, 50000.0, 1e-6));
     const pr::Profile fc6 = pr::Load(kProfiles, L"FarCry6.exe");
     CHECK(fc6.name == "Far Cry 6" && fc6.hotkeys.toggle == "End, Ctrl+Shift+T" && fc6.hotkeys.yawMode == "PageDown, Ctrl+Shift+N");
     CHECK(pr::Load(kProfiles, L"SomethingElse.exe").source == "engine defaults");
