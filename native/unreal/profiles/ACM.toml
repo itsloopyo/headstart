@@ -1,0 +1,144 @@
+schema = 1
+
+# Aliens: Colonial Marines, Steam, Binaries\Win32\ACM.exe (32-bit UE3, Gearbox
+# and TimeGate's build). Seen in the campaign's first mission at 1280x720
+# windowed (n2-ue runs s6 to s20, 2026-11-04 and -05). The owner played it with the
+# ultrawide fix below and said it looks good (2026-12-15).
+[game]
+name = "Aliens: Colonial Marines"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 49540, read 2026-12-03)"
+exe = "ACM.exe"
+steam = 49540
+# The exe carries no VAC, PunkBuster, Easy Anti-Cheat or BattlEye strings
+# (only steam_api's "VAC banned" result text) and the store page lists none
+# (read 2026-11-04). EasyHook32.dll beside it ships in the Steam depot.
+anticheat = []
+culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer that ULocalPlayer::CalcSceneView asks for while drawing the frame (CalcSceneViewStereoDetour, non-null drawer), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
+
+# The front end is a menu level; the mission's first seconds are a cinematic
+# with bCinematicMode set and bIgnoreLookInput 2 for about 2 s (run s6). Pause
+# is the engine's gate: the pause menu sets WorldInfo.Pauser (run s6).
+[[gate]]
+kind = "while_true"
+path = "world_info.bIsMenuLevel"
+reason = "menu level"
+
+[[gate]]
+kind = "while_false"
+path = "controller.Pawn"
+reason = "no pawn"
+
+[[gate]]
+kind = "while_true"
+path = "pawn.bIsDead"
+reason = "dead"
+
+# Marked cutscene: the controller's cinematic mode. Death and pause keep gates of
+# their own.
+[[gate]]
+kind = "while_true"
+path = "controller.bCinematicMode"
+reason = "cinematic"
+cutscene = true
+
+# Set beside cinematic mode through a cinematic, so it stands aside while that is on
+# and the setting can lift the cinematic; outside one it holds as before.
+[[gate]]
+kind = "while_above"
+path = "controller.bIgnoreLookInput"
+value = 0
+reason = "the game ignores look input"
+unless = ["controller.bCinematicMode"]
+
+# Versus (Team Deathmatch, Extermination, Escape, Survivor) runs on
+# PecanGameInfoVersus and its subclasses; the campaign and its co-op on
+# PecanGameInfoCampaign. A client is told the mode through
+# WorldInfo.GRI.GameClass (run s15). With no anti-cheat this gate is lifted.
+[[gate]]
+kind = "class"
+path = "world_info.GRI.GameClass"
+forbid = ["PecanGameInfoVersus"]
+reason = "a versus match"
+pvp = true
+
+# The game keeps its 72 degrees of width at every shape (LocalPlayer's
+# AspectRatioAxisConstraint is AspectRatio_MaintainXFOV in PecanEngine.ini), so
+# at 5120x1440 the view was 23 degrees high against 44.5 at 16:9, everything
+# twice the size (the owner's log, 2026-12-15 18:12). A wider picture keeps the
+# 16:9 height and shows more at the sides: 111 by 44.5 degrees at 1920x540. The
+# HUD keeps its size there, and the crosshair stays within 3 px of the aim at
+# head yaw 0, 12, -12 and 25 and pitch 5, at 1920x540, 1260x540 and 1280x720
+# (rig runs w33, w21 and w16, 2026-12-15).
+[view]
+fov_aspect = [16, 9]
+
+# Aiming (the left trigger) sets the pawn's bInAimMode, and the camera narrows
+# from 44.5 to 29.8 degrees (run s6).
+[ads]
+aiming = ["pawn.bInAimMode"]
+
+# The shoulder lamp is a DeferredSpotLightComponent, TimeGate's own light,
+# hung from b_Root of the first-person arms (pawn.ArmsMesh's Attachments,
+# run s18); it is turned there, with the lamp, about the bone.
+[[follow]]
+component = "pawn.ShoulderLampList[0]"
+
+# The crosshair is PecanHUDReticleManager, a GFxValue of the HUD's Flash
+# (TGGFxShell's PecanGFxShell), placed by its script SetPosition from home
+# (0, 0) at the centre. Its ancestors scale it 0.95 (shellView 133.33 across,
+# centerPanel 71.25 by 95), on a 1280 by 720 stage. The movie is drawn into a
+# texture that reaches the screen through a lens: measured on a dark ceiling
+# at 27 places of the screen, the fit below puts the crosshair within 3 px of
+# where it showed (run s19, dk_* captures). The world is drawn without it (a
+# monitor ahead lands within 2 px of the flat projection at 25 degrees). With
+# the head yawed 25 degrees it stays on the world point (17 px from a door
+# frame's edge at yaw 0, 18 px at 25, run s20 step38 and step40), and two taps
+# there flash inside it (s20 step65 and step67; s22 step20 and step22, with the
+# arms turned by [weapon]). The lens was fitted at 1280x720 and nothing in the
+# game holds it, so it stays here; the backend applies it to the aim's place
+# on the whole screen, worked out from the 3D picture's rectangle it reads
+# from the FSceneView (ue3_reticle.h StageShift).
+[reticle]
+widget = "PecanHUDReticleManager"
+script = true
+lens = [[0.9175, 0.1382, 0.0653], [0.9201, 0.1868, 0.0946]]
+
+# The first-person arms (pawn.ArmsMesh, a ViewModelSkeletalMeshComponent
+# placed absolutely, its facing in QuatRotation) carry the gun on sockets and
+# are drawn through a projection of their own. ULocalPlayer::CalcSceneView ends
+# by handing the view PecanPlayerController's ForegroundFOV times its
+# ForegroundFovAspectRatioScalar (1 on a screen the game counts as wide, else
+# 0.8333), and the view makes that the gun's projection: horizontal on a 16:9
+# picture, with the same height at every other shape (ACM.exe RVA 0xda2975 and
+# 0x476c80, read 2026-12-06). The world keeps its height too, by [view]
+# fov_aspect above, so the gun's projection is the same part of the world's
+# at every shape from 16:9 up (0.64 at the hip). The game eases ForegroundFOV between the
+# weapon's MeshFOV (50 for the pulse rifle) and, down the sights, the fitted
+# sight's MeshZoomFOV (35 for the pulse rifle's own; seen as tan 0.316, run
+# s20), so it is read as it stands each frame.
+# At 1280x720, turned for 50 degrees narrowed with the view, the front sight sat
+# on the aim at x=323 of 1280 with the view 13.1 degrees off it, and two taps
+# flashed on the post (s22 step12, step13 and step15). At 5120x1440 the same
+# turn puts the gun half as far from the middle as the aim, and the owner saw
+# the gun swing with the head (2026-12-06). With the projection worked out as
+# above the pulse rifle slid with the world at head yaw 12 and -12, at the hip
+# and down its sights, at 1920x540, 1260x540 and 1280x720 (runs f32, f21 and
+# f16, 2026-12-15, with the world still 72 degrees wide at each).
+[weapon]
+parts = ["pawn.ArmsMesh"]
+fov = "controller.ForegroundFOV"
+fov_scale = "controller.ForegroundFovAspectRatioScalar"
+fov_aspect = [16, 9]
+narrows_with_zoom = false
+
+# The marine's body (pawn.Mesh, PecanSkeletalMeshComponent) is seen in his
+# shadow and by co-op players. Its anim tree's controls on Bip01-Head are
+# ShrinkHead (a scale at strength 0) and then HeadLookAt, a SkelControlLookAt
+# at full strength, which the head is turned through (runs s19 and s21).
+[head]
+mesh = "pawn.Mesh"
+bone = "Bip01-Head"
+skel_control = true
+
+[absent]
+first-person = "played in first person"

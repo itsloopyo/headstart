@@ -22,6 +22,7 @@ struct Ue3Profile {
 };
 
 inline constexpr Ue3Profile kUe3Profiles[] = {
+    {"ACM.toml", false, true, true},
     {"BEGame.toml", true, false, true},
     {"BioShockInfinite.toml", false, true, false},
     {"Dishonored.toml", true, true, false},

@@ -1845,6 +1845,21 @@ void TestForegroundWeaponInWideView() {
     for (const Shape& s : ScreenShapes()) CHECK(AcmGunOffPx(w, s.picture, 16.0 / 9.0) < 0.5);
 }
 
+// The arms and gun as ACM.toml has them turned stay on the clean aim at every screen shape.
+void TestColonialMarinesGun() {
+    std::ifstream in(std::filesystem::path(UHT_PROFILES_DIR) / "ACM.toml", std::ios::binary);
+    CHECK(in.is_open());
+    if (!in) return;
+    std::stringstream text;
+    text << in.rdbuf();
+    const profile::Profile shipped = profile::Parse(text.str(), "ACM.toml");
+    CHECK(shipped.weapon && shipped.weapon->fov);
+    if (!shipped.weapon || !shipped.weapon->fov) return;
+    // [view] fov_aspect is what keeps the picture's 16:9 height on a wider screen.
+    CHECK(shipped.viewFovAspect == 16.0 / 9.0);
+    for (const Shape& s : ScreenShapes()) CHECK(AcmGunOffPx(*shipped.weapon, s.picture, shipped.viewFovAspect) < 0.5);
+}
+
 void TestRelativeWeaponPart() {
     std::printf("-- UE3 weapon part placed relative to its parent, Blue Estate's arms\n");
     namespace cu = ::cameraunlock::unreal;
@@ -5320,6 +5335,7 @@ int main() {
     Run("TestForegroundWeaponAtEveryShape", [] { TestForegroundWeaponAtEveryShape(); });
     Run("TestWideView", [] { TestWideView(); });
     Run("TestForegroundWeaponInWideView", [] { TestForegroundWeaponInWideView(); });
+    Run("TestColonialMarinesGun", [] { TestColonialMarinesGun(); });
     Run("TestRelativeWeaponPart", [] { TestRelativeWeaponPart(); });
     Run("TestLandedOff", [] { TestLandedOff(); });
     Run("TestFovPartsTurnInOrder", [] { TestFovPartsTurnInOrder(); });
