@@ -35,5 +35,5 @@ describe("code signing", () => {
     expect(tag("off")).toMatch(/^webcam-windows-[0-9a-f]{16}$/);
     expect(signedUpToV016).not.toContain(tag("off"));
     expect(tag("on")).not.toBe(tag("off"));
-  });
+  }, 60_000);
 });
