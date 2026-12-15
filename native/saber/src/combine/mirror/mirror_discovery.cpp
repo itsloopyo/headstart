@@ -196,6 +196,13 @@ public:
         return true;
     }
 
+    bool Has(Range in, std::initializer_list<int> bytes) const {
+        for (std::uint32_t at = in.begin; in.Contains(at, bytes.size()); ++at) {
+            if (Matches(at, bytes)) return true;
+        }
+        return false;
+    }
+
     // A 32-bit displacement `disp` after a ModRM byte of mod 10 (register plus
     // disp32), somewhere in `in`.
     bool ReadsField(Range in, std::uint32_t disp) const {
@@ -326,6 +333,34 @@ MirrorAddresses Resolve(const Image& image, const D3dxImports& imports, const Ca
     a.draw_pass = image.CallTarget(window_passes[0]);
     a.window_pass_return = window_passes[0] + 5;
     Require(a.window_pass_return < a.tonemap_target_return, "the window pass is drawn after the tonemap");
+
+    // The glow update: IDirect3DDevice9::SetFVF(XYZ | DIFFUSE | TEX1) is method
+    // 89, DrawPrimitiveUP 83, and IDirect3DQuery9::Issue 6.
+    const std::initializer_list<int> set_glow_format = {0xBA, 0x42, 0x01, 0x00, 0x00, 0xFF,
+                                                        0x90, 0xC8, 0x02, 0x00, 0x00};
+    const std::initializer_list<int> draw_up = {0xFF, 0x90, 0x98, 0x02, 0x00, 0x00};
+    // mov edx, D3DISSUE_BEGIN; mov rax, [rcx]; call [rax + 0x30]
+    const std::initializer_list<int> begin_query = {0xBA, 0x02, 0x00, 0x00, 0x00, 0x48,
+                                                    0x8B, 0x01, 0xFF, 0x50, 0x30};
+    const auto draws_in_query = [&](std::uint32_t root) {
+        const Range f = image.WholeFunction(root);
+        if (!image.Has(f, draw_up)) return false;
+        for (std::uint32_t site : image.DirectCalls(f)) {
+            if (image.Has(image.WholeFunction(image.CallTarget(site)), begin_query)) return true;
+        }
+        return false;
+    };
+    std::set<std::uint32_t> glow_updates;
+    for (std::uint32_t site : scene_calls) {
+        const std::uint32_t callee = image.CallTarget(site);
+        const Range f = image.WholeFunction(callee);
+        if (!image.Has(f, set_glow_format)) continue;
+        for (std::uint32_t inner : image.DirectCalls(f)) {
+            if (draws_in_query(image.CallTarget(inner))) glow_updates.insert(callee);
+        }
+    }
+    Require(glow_updates.size() == 1, "the scene render does not call exactly one sun glow update");
+    a.glow_update = *glow_updates.begin();
 
     // The plane builder and the test, called with the same planes.
     const std::uint32_t normalize =

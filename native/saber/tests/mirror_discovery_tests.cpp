@@ -48,6 +48,9 @@ struct Faults {
     bool second_window_pass = false;
     bool windows_never_distort = false;
     bool windows_after_tonemap = false;
+    bool glow_without_query = false;
+    bool glow_other_format = false;
+    bool second_glow = false;
     bool builder_not_normalizing = false;
     bool test_only_with_other_planes = false;
     bool second_bounds = false;
@@ -66,7 +69,9 @@ struct Fixture {
 
     // Function entries, each given its extent in the exception directory.
     std::uint32_t S, P, T, B, W, X, Y, Z, D;
-    std::uint32_t M;  // the mesh pass
+    // The mesh pass, the glow update and its record's, the query's begin, and
+    // another caller of the query.
+    std::uint32_t M, G, R, Q, V;
     std::uint32_t tonemap_return = 0;
     std::uint32_t window_return = 0;
     std::uint32_t terrain_return = 0;
@@ -105,6 +110,9 @@ struct Fixture {
         Emit({0x4D, 0x8B, 0xC6});                                // mov r8, r14
         Call(M);
     }
+    void SetFormat(std::uint8_t format) {
+        Emit({0xBA, format, 0x01, 0x00, 0x00, 0xFF, 0x90, 0xC8, 0x02, 0x00, 0x00});  // SetFVF(0x100 | format)
+    }
     void SetRenderTarget(std::uint32_t slot, bool target_zero) {
         Emit({0x48, 0x8B, 0x0D});  // mov rcx, [rip + rel32]
         Rel32(slot, at + 4);
@@ -123,7 +131,7 @@ struct Fixture {
         const std::uint32_t o = f.code_shift;
         S = 0x1000 + o; P = 0x2000 + o; T = 0x2100 + o; B = 0x2200 + o; W = 0x2400 + o;
         X = 0x2500 + o; Y = 0x2600 + o; Z = 0x2700 + o; D = 0x2800 + o;
-        M = 0x2A00 + o;
+        M = 0x2A00 + o; G = 0x2A80 + o; R = 0x2B00 + o; Q = 0x2B80 + o; V = 0x2C00 + o;
 
         // Headers: DOS, PE, optional header, four sections.
         Put<std::uint16_t>(0, 0x5A4D);
@@ -194,6 +202,10 @@ struct Fixture {
             SetRenderTarget(kDeviceSlot, true);
             bytes[at - 9] = 0xE0;  // mov r8, [rbp - 0x20]
         }
+        at = S + 0x1F0;
+        Call(G);
+        Call(V);
+        if (f.second_glow) Call(D);
         at = S + 0x200;
         SetRenderTarget(kDeviceSlot, !f.no_tonemap_target);
         tonemap_return = at;
@@ -270,12 +282,33 @@ struct Fixture {
             CallImport(kInverseSlot);
             CallImport(kTransformSlot);
         }
+        if (f.second_glow) {
+            SetFormat(0x42);
+            Call(R);
+        }
         Emit({0xC3});  // ret
         Function(D, 0x80);
 
+        // The mesh pass, and the glow update: the format, then each record's
+        // draw inside its query. Something else uses the query without drawing.
         at = M;
         Emit({0xC3});  // ret
         Function(M, 0x40);
+        at = G;
+        SetFormat(f.glow_other_format ? 0x12 : 0x42);
+        Call(R);
+        Function(G, 0x40);
+        at = R;
+        if (!f.glow_without_query) Call(Q);
+        Emit({0xFF, 0x90, 0x98, 0x02, 0x00, 0x00});  // DrawPrimitiveUP
+        Function(R, 0x40);
+        at = Q;
+        Emit({0xBA, 0x02, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x30});  // Issue(D3DISSUE_BEGIN)
+        Function(Q, 0x40);
+        at = V;
+        SetFormat(0x42);
+        Call(Q);
+        Function(V, 0x40);
 
         std::uint32_t record = 0xA000;
         for (const auto& fn : functions) {
@@ -310,6 +343,7 @@ void Finds(std::uint32_t shift) {
     Check(a.tonemap_target_return == fx.tonemap_return, "the tonemap's target is the first for target 0");
     Check(a.draw_pass == fx.M, "the mesh pass is what the windows are drawn by");
     Check(a.window_pass_return == fx.window_return, "the window pass is the call that asks for pass 0x40");
+    Check(a.glow_update == fx.G, "the glow update is the callee that draws each glow inside a query");
     Check(a.frustum_planes == fx.P, "the plane builder is the callee that normalises planes");
     Check(a.frustum_test == fx.T, "the test is the callee handed the same planes");
     Check(a.frustum_bounds == fx.B, "the bounds function reads all four frustum fields");
@@ -360,6 +394,12 @@ int main() {
         saber_test::Run("Rejects", [&] { Rejects("the window pass's function draws no distortion", f, "window pass"); });
         f = {}; f.windows_after_tonemap = true;
         saber_test::Run("Rejects", [&] { Rejects("the windows are drawn after the tonemap", f, "after the tonemap"); });
+        f = {}; f.glow_without_query = true;
+        saber_test::Run("Rejects", [&] { Rejects("the glow is drawn outside a query", f, "glow update"); });
+        f = {}; f.glow_other_format = true;
+        saber_test::Run("Rejects", [&] { Rejects("the glow's vertex format is another", f, "glow update"); });
+        f = {}; f.second_glow = true;
+        saber_test::Run("Rejects", [&] { Rejects("two functions could be the glow update", f, "glow update"); });
         f = {}; f.builder_not_normalizing = true;
         saber_test::Run("Rejects", [&] { Rejects("no callee normalises planes", f, "plane builder"); });
         f = {}; f.test_only_with_other_planes = true;

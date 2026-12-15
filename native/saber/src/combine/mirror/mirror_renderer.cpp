@@ -73,7 +73,7 @@ using Reset_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAME
 using QueryIssue_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DQuery9*, DWORD);
 using DrawPass_t = void(__fastcall*)(void* meshes, std::uint32_t pass, void* camera, void* unused,
                                      std::uint8_t first, std::uint8_t last);
-
+using GlowUpdate_t = void(__fastcall*)(void* glows, void* camera);
 
 SceneRender_t g_scene_render = nullptr;
 FrustumBounds_t g_frustum_bounds = nullptr;
@@ -83,6 +83,7 @@ SetRenderTarget_t g_set_render_target = nullptr;
 Reset_t g_reset = nullptr;
 QueryIssue_t g_query_issue = nullptr;
 DrawPass_t g_draw_pass = nullptr;
+GlowUpdate_t g_glow_update = nullptr;
 
 std::uintptr_t g_exe = 0;
 std::uint32_t g_player_slot = 0;
@@ -555,6 +556,17 @@ void __fastcall DrawPassDetour(void* meshes, std::uint32_t pass, void* camera, v
     g_draw_pass(meshes, pass, camera, unused, first, last);
 }
 
+// Each glow keeps how many pixels its query should count when nothing hides the
+// sun, worked out from the camera of the pass that asked, and shows as strongly
+// as the share of them the GPU counted. Asked again through a mirror's camera,
+// the eye's count is divided by the mirror's, or thrown away when the sun is
+// behind the mirror, depending on when the GPU answers, and the glow flickers
+// over the whole frame. Only the eye's pass asks.
+void __fastcall GlowUpdateDetour(void* glows, void* camera) {
+    if (g_in_mirror_pass) return;
+    g_glow_update(glows, camera);
+}
+
 // The engine's other GPU queries are answered frames later, to whichever pass
 // asks next. Issued again from the mirror pass, the answer the eye's frame
 // reads would sometimes be the mirror's. The mirror pass reads the eye's
@@ -687,10 +699,10 @@ bool Discover() {
     }
     QueryPerformanceCounter(&t1);
     log::Line("mirrors: found in %.1f ms: scene render +0x%X, device slot +0x%X, tonemap target "
-              "return +0x%X, mesh pass +0x%X, window pass return +0x%X, frustum planes "
+              "return +0x%X, mesh pass +0x%X, window pass return +0x%X, glow update +0x%X, frustum planes "
               "+0x%X, test +0x%X, bounds +0x%X, terrain test return +0x%X",
               Ms(t0, t1), g_at.scene_render, g_at.device_slot, g_at.tonemap_target_return, g_at.draw_pass,
-              g_at.window_pass_return, g_at.frustum_planes, g_at.frustum_test, g_at.frustum_bounds, g_at.terrain_test_return);
+              g_at.window_pass_return, g_at.glow_update, g_at.frustum_planes, g_at.frustum_test, g_at.frustum_bounds, g_at.terrain_test_return);
     return true;
 }
 
@@ -732,7 +744,7 @@ bool InstallMirrorRenderer(const Discovery& found) {
     void* const boundsAt = reinterpret_cast<void*>(g_exe + g_at.frustum_bounds);
     void* const testAt = reinterpret_cast<void*>(g_exe + g_at.frustum_test);
     void* const passAt = reinterpret_cast<void*>(g_exe + g_at.draw_pass);
-
+    void* const glowAt = reinterpret_cast<void*>(g_exe + g_at.glow_update);
     auto& hooks = cameraunlock::hooks::HookManager::Instance();
     if (!Hook(boundsAt, bounds, reinterpret_cast<void**>(&g_frustum_bounds), "the frustum bounds")) return false;
     if (!Hook(testAt, test, reinterpret_cast<void**>(&g_frustum_test), "the frustum test")) {
@@ -745,10 +757,18 @@ bool InstallMirrorRenderer(const Discovery& found) {
         hooks.RemoveHook(boundsAt);
         return false;
     }
+    if (!Hook(glowAt, reinterpret_cast<void*>(&GlowUpdateDetour), reinterpret_cast<void**>(&g_glow_update),
+              "the sun glow update")) {
+        hooks.RemoveHook(passAt);
+        hooks.RemoveHook(testAt);
+        hooks.RemoveHook(boundsAt);
+        return false;
+    }
     // Logged before the scene render hook goes in, so an off line from the render thread comes after it.
     feature::On("mirrors");
     if (!Hook(reinterpret_cast<void*>(g_exe + g_at.scene_render), reinterpret_cast<void*>(&SceneRenderDetour),
               reinterpret_cast<void**>(&g_scene_render), "the scene render")) {
+        hooks.RemoveHook(glowAt);
         hooks.RemoveHook(passAt);
         hooks.RemoveHook(testAt);
         hooks.RemoveHook(boundsAt);

@@ -44,6 +44,9 @@ struct MirrorAddresses {
     // the scene render's call that lays the window glass over the scene.
     std::uint32_t draw_pass;
     std::uint32_t window_pass_return;
+    // Reads how much of each sun glow the last frame showed and asks the GPU
+    // again, through the camera it is given.
+    std::uint32_t glow_update;
     // Builds six frustum planes from a view * projection.
     std::uint32_t frustum_planes;
     // Tests a box against those planes.
@@ -60,7 +63,8 @@ struct MirrorAddresses {
 // its first for target 0, and sets the same surface as its last before that
 // name, the HUD's. The window pass is its one call that asks for mesh
 // pass 0x40, of a function it also asks for pass 0x20 (the window's
-// distortion). The plane builder is the scene render's callee that
+// distortion). The glow update is its one callee that sets the glow's vertex
+// format and calls a function that draws inside a GPU query. The plane builder is the scene render's callee that
 // normalises planes through D3DX, and the test is the callee it next hands the
 // same planes to. The bounds function reads all four frustum fields and inverts
 // a matrix and transforms points through D3DX; its one caller reaches the
