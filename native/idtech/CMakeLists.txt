@@ -50,6 +50,7 @@ add_library(uht_idtech_discovery STATIC
     src/idtech_cvar.cpp
     src/idtech_canvas.cpp
     src/idtech_kept_views.cpp
+    src/idtech_model_fov.cpp
     src/idtech_swf_flat.cpp
     src/idtech_swf_layout.cpp
     ${IDTECH5_SRC}/image_scan.cpp

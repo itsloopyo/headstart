@@ -28,6 +28,7 @@
 #include "idtech_crosshair.h"
 #include "idtech_gates.h"
 #include "idtech_kept_views.h"
+#include "idtech_model_fov.h"
 #include "idtech_types.h"
 #include "idtech_view_fit.h"
 #include "idtech_world.h"
@@ -81,6 +82,7 @@ struct Written {
     Mat3 axis;
     bool inhibit = false;
     std::uint8_t inhibitWas = 0;
+    model_fov::Saved modelFovs{};  // handed views only
     // What was written, so a view the game refilled during the call is left
     // as the game made it (handed views only).
     Vec3 wroteEye;
@@ -187,6 +189,9 @@ std::atomic<bool> g_copySeen{false};
 // rendering must not let the hands use an inconsistent FOV, and a head pose
 // is the same case.
 std::optional<std::int32_t> g_inhibitModelFovScale;
+// The first-person models' own FOVs in a handed view, set to the world's while
+// the pose moves it, for the same reason.
+model_fov::Layout g_modelFovs;
 
 // DOOM: The Dark Ages hands the render function the idRenderView itself, and
 // the function copies its g into its r as its first call and draws from r
@@ -283,7 +288,7 @@ void FindRendererCopy(const Discovery& d, const cameraunlock::memory::ModuleMap&
     const idt::Field* inhibit = types->FindField("renderView_t", "inhibitModelFovScale");
     if (inhibit && inhibit->size == 1) {
         g_inhibitModelFovScale = inhibit->offset;
-        log::Line("view: the hands and gun are drawn with the world's FOV while the head pose moves the view (renderView_t.inhibitModelFovScale +0x%x)", inhibit->offset);
+        log::Line("view: renderView_t.inhibitModelFovScale (+0x%x) is set while the head pose moves the view, so a model's own FOV scale is not used", inhibit->offset);
     } else {
         log::Line("view: the type tables name no one-byte renderView_t.inhibitModelFovScale, so the hands and gun keep their own FOV and may turn further than the head");
     }
@@ -294,6 +299,10 @@ void FindRendererCopy(const Discovery& d, const cameraunlock::memory::ModuleMap&
         if (!fovX || !fovY || fovX->type != "float" || fovY->type != "float" || fovY->offset != fovX->offset + 4)
             throw std::runtime_error("the render function is handed the idRenderView and copies its g into r, and the type tables name no float renderView_t fov_x with fov_y after it");
         g_handed = HandedView{r->offset, ViewLayout{fovX->offset, {origin->offset}, axis->offset}};
+        g_modelFovs = model_fov::Find(*types);
+        if (g_modelFovs.count)
+            log::Line("view: the FOVs the hands, the gun and the equipment launcher are drawn at (renderView_t %s) are set to the world's while the head pose moves the view",
+                      g_modelFovs.Describe().c_str());
 #ifdef UHT_DEV_INPUT
         for (const char* name : {"viewID", "cameraCut", "fov_x", "deathCamVision", "prowlerVision", "wallhackVision", "isDragon",
                                  "renderCinematicsFraming", "screenLetterboxTargetEnabled", "renderingAutomap", "slowMotionScale"}) {
@@ -546,6 +555,7 @@ void Pre(std::span<const std::uintptr_t> args) {
             saved.inhibitWas = inhibit;
             inhibit = 1;
         }
+        saved.modelFovs = model_fov::DrawAtWorlds(view, g_modelFovs);
         Write(view, l, saved, newEye, newAxis);
         // A call still drawing from the earlier pose leaves it to the last one
         // out to put back the newest clean view.
@@ -567,6 +577,7 @@ void Restore(std::uintptr_t view, const Written& w) {
     for (std::size_t i = 0; i < l.origins.size(); ++i) At<Vec3>(view, l.origins[i]) = w.eyes[i];
     At<Mat3>(view, l.axis) = w.axis;
     if (w.inhibit) At<std::uint8_t>(view, *g_inhibitModelFovScale) = w.inhibitWas;
+    model_fov::PutBack(view, g_modelFovs, w.modelFovs);
 }
 
 // The game's own view goes back, so a frame drawn again from the same view

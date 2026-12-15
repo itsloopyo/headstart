@@ -26,6 +26,7 @@
 #include "idtech_cvar.h"
 #include "idtech_discovery.h"
 #include "idtech_kept_views.h"
+#include "idtech_model_fov.h"
 #include "idtech_profile.h"
 #include "idtech_swf_flat.h"
 #include "idtech_view_fit.h"
@@ -2815,6 +2816,52 @@ void TestCanvas() {
 
 }  // namespace
 
+// DOOM Eternal draws the gun at FOVs of its own, renderView_t's weaponFOVX and
+// customFOV2X pairs: at the world's, a head turn moves the gun's aim as far
+// across the picture as the world's.
+void TestModelFov() {
+    using uht::idt::ClassInfo;
+    using uht::idt::TypeInfo;
+    namespace mf = uht::idtech::model_fov;
+    const std::vector<ClassInfo> eternal = {{"renderView_t", "", 0x970, {
+        {"float", "", "fov_x", 0x28, 4}, {"float", "", "fov_y", 0x2c, 4},
+        {"float", "", "weaponFOVX", 0x30, 4}, {"float", "", "weaponFOVY", 0x34, 4},
+        {"float", "", "customFOV2X", 0x38, 4}, {"float", "", "customFOV2Y", 0x3c, 4},
+        {"float", "", "nominalFOVX", 0x40, 4}, {"float", "", "nominalFOVY", 0x44, 4}}}};
+    const mf::Layout l = mf::Find(TypeInfo::Of(eternal));
+    CHECK(l.count == 2 && l.world == 0x28 && l.pairs[0] == 0x30 && l.pairs[1] == 0x38);
+
+    // fov_x on, as read in play at 16:9, then the same view at 32:9.
+    const float shapes[2][8] = {{89.98f, 58.72f, 73.78f, 45.79f, 71.98f, 44.46f, 89.98f, 58.72f},
+                                {126.87f, 58.72f, 112.72f, 45.79f, 110.97f, 44.46f, 126.87f, 58.72f}};
+    for (const auto& shape : shapes) {
+        std::vector<float> view(0x970 / 4);
+        std::copy(std::begin(shape), std::end(shape), view.begin() + 0x28 / 4);
+        const std::vector<float> was = view;
+        const auto at = reinterpret_cast<std::uintptr_t>(view.data());
+        const auto shift = [&](std::int32_t fov, float yaw) {
+            constexpr float kRad = 3.14159265f / 180;
+            return std::tan(yaw * kRad) / std::tan(view[fov / 4] * kRad / 2);
+        };
+        CHECK(shift(0x30, 20) > 1.3f * shift(0x28, 20));
+        const mf::Saved saved = mf::DrawAtWorlds(at, l);
+        for (const std::int32_t fov : {0x30, 0x38, 0x34, 0x3c})
+            CHECK(std::fabs(shift(fov, 20) - shift(fov == 0x30 || fov == 0x38 ? 0x28 : 0x2c, 20)) < 1e-6f);
+        CHECK(view[0x28 / 4] == shape[0] && view[0x2c / 4] == shape[1] && view[0x40 / 4] == shape[6]);
+        mf::PutBack(at, l, saved);
+        CHECK(view == was);
+    }
+
+    // DOOM and Wolfenstein II name no such pair, and nothing is written.
+    const std::vector<ClassInfo> doom = {{"renderView_t", "", 0x400, {{"float", "", "fov_x", 0x28, 4}, {"float", "", "fov_y", 0x2c, 4}}}};
+    CHECK(mf::Find(TypeInfo::Of(doom)).count == 0);
+    // A pair that is not two floats side by side is left alone.
+    std::vector<ClassInfo> moved = eternal;
+    moved[0].fields[3].offset = 0x50;
+    const mf::Layout one = mf::Find(TypeInfo::Of(moved));
+    CHECK(one.count == 1 && one.pairs[0] == 0x38);
+}
+
 #ifdef UHT_PRERELEASE_PROFILES_DIR
 #include "idtech_tests.prerelease.inc"
 #endif
@@ -2838,6 +2885,8 @@ int main() {
     uht::test::Run("TestNearModels", [] { TestNearModels(); });
     std::printf("kept views\n");
     uht::test::Run("TestKeptViews", [] { TestKeptViews(); });
+    std::printf("model fov\n");
+    uht::test::Run("TestModelFov", [] { TestModelFov(); });
     std::printf("bitfields\n");
     uht::test::Run("TestBitfields", [] { TestBitfields(); });
 #if defined(_WIN64)
