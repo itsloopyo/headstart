@@ -1,0 +1,149 @@
+schema = 1
+
+# Hogwarts Legacy, Steam, Phoenix\Binaries\Win64\HogwartsLegacy.exe (the 0.3 MB
+# HogwartsLegacy.exe in the install root is a launcher of the same name). A rig
+# run on 2026-11-09 stopped at the WB Games EULA screen, which a rig never
+# accepts, so the gates come from the owner's Headstart log and the rest was read
+# offline, from the exe's strings and the IoStore table of contents
+# (pakchunk*.utoc). The paks are WindowsNoEditor and the exe is a
+# UE4 build. No <slug>-headtracking repo exists for it.
+# The owner played it on 2026-12-15, with spells aimed from the eyes in first
+# person, and said it looks fine; it left pre-release that day. Known gap: the
+# wand light of Lumos does not follow the head (see the end of this file). Not
+# reported on or seen in a run: first person with a mirror or the player's
+# shadow in view, and a spell cast at a wall within 1.1 m of the eye, which the
+# game's aiming trace starts beyond.
+[game]
+name = "Hogwarts Legacy"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 990080, read 2026-12-03)"
+exe = "HogwartsLegacy.exe"
+steam = 990080
+# Single player only. No EasyAntiCheat or BattlEye folder beside the game, and
+# the exe names no anti-cheat (searched in ASCII and UTF-16; its "VAC banned"
+# and bVACEnabled are the engine's OnlineSubsystemSteam strings). The store
+# page lists Single-player and no anti-cheat
+# (read 2026-11-09).
+anticheat = []
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the wand and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# The game's camera is never the pawn: in the owner's play (Headstart log,
+# 2026-11-09 21:14) the view target was a BP_ThirdPersonCameraStackActor_C,
+# the owner's report of the normal camera, and a BP_SceneRigCameraStackActor_C
+# for about 70 s after the load, with the pawn a BP_Biped_Player_C throughout, so the engine's view target gate held the pose
+# off all through play. The paks hold one camera stack actor a mode:
+# ThirdPerson, Mount, MineCart, SceneRig, UI, Nurturing, PotionAndHerbology and
+# SpellMinigame. The gates below take the engine gate's place.
+[gates]
+view_target = false
+
+# The pose is on for the cameras the player steers: the third-person camera
+# (in the owner's log) and, by their names alone, the mount and mine cart
+# cameras. The UI, crafting, nurturing and spell minigame cameras, and anything
+# else, hold it off; none of those was seen in a run.
+[[gate]]
+kind = "class"
+path = "view_target"
+require = ["BP_ThirdPersonCameraStackActor_C", "BP_MountCameraStackActor_C", "BP_MineCartCameraStackActor_C", "BP_SceneRigCameraStackActor_C"]
+reason = "not a camera the player steers"
+
+# Cutscenes and conversations, taken to be the scene rig camera from its name
+# and the exe's Conversation_SceneRig. It is let through by the gate above and
+# held here, so the CutsceneTracking setting can turn it on.
+[[gate]]
+kind = "class"
+path = "view_target"
+forbid = ["BP_SceneRigCameraStackActor_C"]
+reason = "cutscene or conversation"
+cutscene = true
+
+# The crosshair: the UMG widget UI_BP_Reticule (Phoenix pakchunk utoc); the exe
+# also names GetReticuleWidget and m_ReticuleWidgetClass, likely what hands it
+# out. The lock-on marks (UI_BP_AimLock_Reticule, BP_AimModeReticle) are by
+# their names likely drawn on the target in the world, not on the aim, so they
+# are not moved. In a rig run (2026-12-15) the reticle stayed on the aim with
+# the head turned at 16:9, 21:9 and 32:9, and leaned and rolled at 32:9, and a
+# spell cast in first person hit within 1 cm of its aim point.
+[reticle]
+widget = "UI_BP_Reticule_C"
+# The game aims through this share of the screen's height, 0.4167, not the
+# middle: the controller's tick deprojects (width / 2, height * this) through
+# the camera manager's kept view and traces 30 m from 1.1 m down that ray
+# (RVA 0x2b3f1c0, 2026-12-15); the hit is what GetTargetDestination hands an
+# untargeted spell.
+height = "controller.ReticuleVerticalScreenPosition"
+
+# What the game lacks: the wand's aim mode is a lock-on targeting state (the
+# exe's ELockOnReticleType::AimMode and EGameplayMechanics::AimMode, the
+# UI_AimModeReticle assets), with no gun and no sights to raise.
+[absent]
+ads = "Hogwarts Legacy has no gun or sights; its aim mode locks the wand onto targets"
+
+# The player's Character.Mesh is the head mesh (SK_YM_Head_HunkyBritish_Master
+# for the created student), the master pose component the 12 body, hair and
+# robe meshes follow (their AttachChildren). Its 147 bones include head (61),
+# under Neck1, Neck and Spine3 (rig run h2, 2026-11-24).
+[head]
+mesh = "pawn.Mesh"
+bone = "head"
+
+# First person draws from the head bone (run h4: "found head, bone 61 of 147",
+# a look down shows the waistcoat and bow tie). The game turns the body to the
+# walk itself and moves the character the way its actor faces: with the mouse
+# still and the view at yaw 115 the actor faced 25 on A, -155 on D and -65 on S
+# (h4, h9), and turning the actor to the view walked it forward on A (h7). Holds
+# on bUseControllerDesiredRotation with RotationRate 1440 (h4) or bInCombatMode
+# (h5) changed nothing. So the body is drawn turned: turn_body_yaw turns the
+# animated pose to the view and leaves the actor's heading to the game (h9: on
+# A, D and S the shirt and bow tie face the view and the view yaw stays 115;
+# the legs play the forward walk). The actor faces its yaw, so the offset is 0.
+# The robe is cloth, simulated from the bones before they are turned, so it
+# would hang the way the actor faces across the view (h9); it is hidden from
+# the player's own view with the hair. Both are SkeletalMeshComponents owned by
+# pawn.Customization beside others of their class, so they are named by class
+# and name (h7: "hid Hair", a look down at pitch -85 shows no hair).
+# Glasses, hats and masks are pieces of their own too, and hiding the head bone
+# on pawn.Mesh leaves them drawn at the eye: the owner saw glasses floating in
+# front of the view (2026-12-04, with "hid head on CharacterMesh0" in the log).
+# Each piece component is named for its piece type, not its asset prefix: h4
+# saw Hair, Arms, Upper, Lower, Socks, Shoes and Robe, where the assets are
+# Hair_, Body_Arms, Upp_, Low_ and so on. The names here are the exe's
+# ERemovableCharacterPieceSlots (Hair, Beard, Hat, Upper, Lower, Socks, Shoes,
+# Robe, Scarf, Ring, Gloves, Mask, Glasses), unseen in a run, since no rig run
+# wore any. The utoc's glasses, hats and masks are skeletal meshes with a data
+# asset each, as the hair is (SK_HUM_M_Acc_Glasses08_Master,
+# DA_HUM_M_Acc_Glasses08, SK_HUM_M_Hat_WitchHat02_Master,
+# DA_HUM_M_Mask_TendrilMask01_Master). There is no player beard mesh (no
+# SK_HUM_*_Beard; facial hair is textures), so Beard is not listed. Scarf is
+# kept as part of the body a look down shows, though the paks hold scarves made
+# to sit round a raised hood (SK_HUM_F_Acc_StuScarf01CHoodUp_Master), which may
+# rise nearer the face.
+# The controller's ControlRotation turns with the mouse in yaw alone: its pitch
+# read 0.0 through all of the owner's first person play (HeadStart log,
+# 2026-12-09 13:23), so the view could not look up or down, while the game's
+# camera was at pitch -59.2 as first person was switched off. The camera stack
+# keeps the pitch, so the view faces the way the game's camera does. Seen in
+# run p1: the mouse looks up and down, and walking on W left the yaw at 115.
+[first_person]
+body = "pawn.Mesh"
+bone = "head"
+facing = "camera"
+# The [reticle] ray starts at the camera manager's GetCameraCacheView, which no
+# GetPlayerViewPoint caller sees, so spells flew down the shoulder camera's
+# line: 81 cm right of the character, 7.5 m out (two casts, 2026-12-15).
+aim_by_camera_view = true
+turn_body_yaw = 0
+hide_components = [
+    "pawn.Customization.<SkeletalMeshComponent@Hair>",
+    "pawn.Customization.<SkeletalMeshComponent@Robe>",
+    "pawn.Customization.<SkeletalMeshComponent@Glasses>",
+    "pawn.Customization.<SkeletalMeshComponent@Hat>",
+    "pawn.Customization.<SkeletalMeshComponent@Mask>",
+]
+
+# Not set:
+# - [[follow]] for Lumos: the light is BP_LumosSpell / ALumosSpellTool, and
+#   companions cast Lumos too (ULumosScalabilitySettingsRuleIsCompanion), so the
+#   player's own light is not told apart offline (the utoc does list a
+#   BP_LumosSpellNpc beside BP_LumosSpell, which suggests the NPCs' light is a
+#   class of its own).

@@ -1496,6 +1496,32 @@ void TestReticleHeight() {
     }
 }
 
+// Glasses, hats and masks, which hiding the head bone leaves drawn at the eye, join the
+// hair and robe on the list kept out of the player's own view in first person.
+void TestHogwartsLegacyProfile() {
+    std::ifstream in(std::filesystem::path(UHT_PROFILES_DIR) / "HogwartsLegacy.toml", std::ios::binary);
+    CHECK(in.is_open());
+    if (!in) return;
+    std::stringstream text;
+    text << in.rdbuf();
+    const profile::Profile shipped = profile::Parse(text.str(), "HogwartsLegacy.toml");
+    CHECK(shipped.firstPerson.has_value());
+    if (!shipped.firstPerson) return;
+    CHECK(shipped.firstPerson->body.text == "pawn.Mesh" && shipped.firstPerson->bone == "head");
+    // ControlRotation has no pitch in this game, so facing it the view could not look up or down.
+    CHECK(shipped.firstPerson->facing == profile::FirstPerson::Facing::Camera);
+    // Without either of these a spell in first person lands beside the reticle.
+    CHECK(shipped.firstPerson->aimByCameraView);
+    CHECK(shipped.reticle && shipped.reticle->height && shipped.reticle->height->text == "controller.ReticuleVerticalScreenPosition");
+    std::vector<std::string> hidden;
+    for (const ue::Path& path : shipped.firstPerson->hideComponents) hidden.push_back(path.text);
+    CHECK((hidden == std::vector<std::string>{"pawn.Customization.<SkeletalMeshComponent@Hair>",
+                                              "pawn.Customization.<SkeletalMeshComponent@Robe>",
+                                              "pawn.Customization.<SkeletalMeshComponent@Glasses>",
+                                              "pawn.Customization.<SkeletalMeshComponent@Hat>",
+                                              "pawn.Customization.<SkeletalMeshComponent@Mask>"}));
+}
+
 // The getter of a Vector2D field with an override, which Wonderlands' AOakPlayerController
 // has one of, is told from the setter of the same field and from a getter of one field only.
 // The three functions and their field offsets are made up for the test.
@@ -4067,6 +4093,7 @@ int main() {
     Run("TestStructGetter", [] { TestStructGetter(); });
     Run("TestCameraView", [] { TestCameraView(); });
     Run("TestReticleHeight", [] { TestReticleHeight(); });
+    Run("TestHogwartsLegacyProfile", [] { TestHogwartsLegacyProfile(); });
     Run("TestAscentModule", [] { TestAscentModule(); });
     Run("TestWeirdWestModule", [] { TestWeirdWestModule(); });
     Run("TestGtaTrilogyCamera", [] { TestGtaTrilogyCamera(); });
