@@ -26,4 +26,8 @@ namespace uht::frostbite::view {
 void Install(std::uintptr_t module, const found::Found& f, const std::optional<found::Planes>& planes, uht::view::Trackers& trackers,
              const Config& config, const profile::Profile& profile);
 
+// Notes the frame's times (discover.h QueueLoop) around each run of the queue loop, for first person. Throws when the
+// call to the loop cannot be redirected.
+void WatchTimes(std::uintptr_t module, const found::QueueLoop& loop);
+
 }  // namespace uht::frostbite::view

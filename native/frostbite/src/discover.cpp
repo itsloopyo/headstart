@@ -936,6 +936,46 @@ Planes DiscoverPlanes(const Image& image, std::uint32_t setupView) {
     return {handed[0].descOffset, handed[1].descOffset};
 }
 
+QueueLoop DiscoverQueueLoop(const Image& image, std::uint32_t queueCall) {
+    // The compiler splits the loop into parts, so the part holding the call need not be the one the function starts with.
+    for (auto part = image.PartOf(queueCall); part; part = image.PartOf(part->first - 1)) {
+        const auto whole = image.FunctionAt(part->first);
+        if (!whole) continue;
+        if (queueCall >= whole->second) break;
+        const std::vector<std::uint32_t> calls = image.CallsTo(whole->first);
+        if (calls.size() != 1)
+            throw std::runtime_error("expected one call to the loop that queues the views, found " + std::to_string(calls.size()));
+        return {whole->first, calls[0]};
+    }
+    throw std::runtime_error("the start of the loop that queues the views was not found");
+}
+
+std::uint32_t DiscoverTickCount(const Image& image) {
+    std::vector<std::uint32_t> counts;
+    for (const std::uint32_t ref : RefsToString(image, "MessageManagerQueue")) {
+        const auto part = image.PartOf(ref);
+        if (!part || !image.FunctionAt(part->first)) continue;
+        std::optional<std::uint32_t> field;
+        for (const Insn& i : image.DecodeRange(ref, part->second)) {
+            if (i.opcode == 0x89 && !i.rex_w && i.HasMemory() && i.index == Insn::kNone && i.base != Insn::kRip && i.base != kRsp) {
+                field = static_cast<std::uint32_t>(i.disp);
+                break;
+            }
+        }
+        if (!field) continue;
+        for (const std::uint32_t call : image.CallsTo(part->first)) {
+            // lea rcx, [rip + object] is 7 bytes.
+            const auto object = image.Decode(call - 7);
+            if (!object || object->opcode != 0x8D || !object->IsRipRelative() || object->reg != kRcx || object->rva + object->len != call) continue;
+            const std::uint32_t count = object->RipTarget() + *field;
+            if (image.InWritableData(count)) counts.push_back(count);
+        }
+    }
+    if (counts.size() != 1)
+        throw std::runtime_error("expected one static message manager counting the simulation's ticks, found " + std::to_string(counts.size()));
+    return counts[0];
+}
+
 Found Discover(const Image& image) {
     Found f;
     FindViewSetup(image, f);

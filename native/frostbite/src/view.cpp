@@ -88,6 +88,28 @@ struct State {
 };
 State* g = nullptr;
 
+using QueueViewsFn = std::uintptr_t(__fastcall*)(void* views, const std::uint8_t* times);
+QueueViewsFn g_queueViews = nullptr;
+// The times of the frame whose views this thread is queueing. The view setup runs inside the queue loop, on its thread.
+thread_local const std::uint8_t* t_times = nullptr;
+
+std::uintptr_t __fastcall QueueViews(void* views, const std::uint8_t* times) {
+    const std::uint8_t* const outer = t_times;
+    t_times = times;
+    const std::uintptr_t result = g_queueViews(views, times);
+    t_times = outer;
+    return result;
+}
+
+// Nothing when the view is set up outside the queue loop.
+std::optional<FrameTimes> Times() {
+    if (!t_times) return std::nullopt;
+    FrameTimes t;
+    std::memcpy(&t.tick, t_times + found::kTimesTick, sizeof(t.tick));
+    std::memcpy(&t.fraction, t_times + found::kTimesFraction, sizeof(t.fraction));
+    return t;
+}
+
 std::string Held() {
     switch (g->clockState) {
         case gating::ClockState::Stopped: return "the game clock is stopped (a menu, paused or loading)";
@@ -177,7 +199,7 @@ bool Pose(std::uint16_t id, const std::uint8_t* desc, float* cull, float* view, 
     if (g->clockState != gating::ClockState::Stopped) g->stoppedSinceMs = 0;
     else if (!g->stoppedSinceMs) g->stoppedSinceMs = now;
     const bool stopped = g->stoppedSinceMs && now - g->stoppedSinceMs >= kFirstPersonStoppedMs;
-    const bool moved = fp::Installed() && fp::Frame(clean, g->fovDeg, stopped ? Held() : std::string(), location, rotation);
+    const bool moved = fp::Installed() && fp::Frame(clean, Times(), g->fovDeg, stopped ? Held() : std::string(), location, rotation);
     const Vec3 unleaned = location;
     g->applier->Compute(id, location, rotation, g->fovDeg, HeldAndNoted, uht::view::LeanQuery{}, nullptr);
     if (moved) fp::KeepOutOfHead(unleaned, location);
@@ -303,6 +325,13 @@ std::uintptr_t __fastcall Setup(void* slot, std::uintptr_t viewId, void* context
 constexpr char kSetupName[] = "the view setup";
 
 }  // namespace
+
+void WatchTimes(std::uintptr_t module, const found::QueueLoop& loop) {
+    constexpr char kLoopName[] = "the loop that queues the views";
+    const auto redirect = code_patch::PrepareRedirect(module + loop.call, reinterpret_cast<void*>(&QueueViews), module + loop.start, kLoopName);
+    g_queueViews = reinterpret_cast<QueueViewsFn>(module + loop.start);
+    code_patch::ApplyRedirect(redirect, kLoopName);
+}
 
 void Install(std::uintptr_t module, const found::Found& f, const std::optional<found::Planes>& planes, uht::view::Trackers& trackers,
              const Config& config, const profile::Profile& profile) {

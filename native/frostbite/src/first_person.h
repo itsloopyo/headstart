@@ -18,18 +18,18 @@
 // with stays its own.
 namespace uht::frostbite::fp {
 
-// `module` is the exe's load address, `size` its image size.
+// `module` is the exe's load address, `size` its image size, `tickCount` where the game counts its simulation's ticks.
 // `fades` is where the game's camera-distance fades branch to opaque, or nothing when they were not found: the
 // player may then fade from the eye's view while the game's camera is close behind.
-void Install(std::uintptr_t module, std::size_t size, const found::Player& player, const std::optional<found::Fades>& fades,
+void Install(std::uintptr_t module, std::size_t size, const found::Player& player, std::uint32_t tickCount, const std::optional<found::Fades>& fades,
              const profile::FirstPerson& firstPerson);
 bool Installed();
 
-// For the view the head pose is computed for, before the pose: moves `location` and `rotation` (the shared frame)
+// For the view the head pose is computed for, before the pose, in the frame `times` describes: moves `location` and `rotation` (the shared frame)
 // to the eye, or along the swoop, and returns true when the frame is not drawn from the game's camera. `held` is
 // why the pose is held off, "" when it is not; a hold hands the view back to the game's camera at once. Called
 // under the view's lock only.
-bool Frame(const Camera& clean, double fovDeg, const std::string& held, Vec3& location, Rot& rotation);
+bool Frame(const Camera& clean, const std::optional<FrameTimes>& times, double fovDeg, const std::string& held, Vec3& location, Rot& rotation);
 
 // After the head pose is on `location`, which was `unleaned` before it: on a frame drawn from the eye, the lean's
 // part back along the way the head bone faces is taken off, so a lean back stops at the eye instead of going into

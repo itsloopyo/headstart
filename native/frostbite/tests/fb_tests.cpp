@@ -219,7 +219,9 @@ private:
     std::vector<RUNTIME_FUNCTION> functions_;
 };
 
-std::vector<std::uint8_t> ShapedLikeDeadSpace(bool secondQueue, bool seventhArg = false) {
+enum class Manager { One, None, Two };
+
+std::vector<std::uint8_t> ShapedLikeDeadSpace(bool secondQueue, bool seventhArg = false, Manager managers = Manager::One) {
     Assembler a;
     const std::uint32_t viewName = a.String(Assembler::kRdata + 0x11, "UnknownView");
     const std::uint32_t statName = a.String(Assembler::kRdata + 0x41, "impossibleCompletionTime");
@@ -281,6 +283,12 @@ std::vector<std::uint8_t> ShapedLikeDeadSpace(bool secondQueue, bool seventhArg 
         a.Function(0x1100, a.Here());
     }
 
+    // The one caller of the queue loop.
+    a.Org(0x1180);
+    a.Call(0x1000);                                    // call the queue loop
+    a.Op({0xC3});                                      // ret
+    a.Function(0x1180, a.Here());
+
     // The view setup: slot and description kept, the FOV setter on the slot and on its second view.
     a.Org(setup);
     a.Op({0x48, 0x8B, 0xF9});                          // mov rdi, rcx
@@ -323,6 +331,33 @@ std::vector<std::uint8_t> ShapedLikeDeadSpace(bool secondQueue, bool seventhArg 
     a.Op({0xF3, 0x0F, 0x10, 0x0D}); a.Rip(constant);   // movss xmm1, [rip+constant]
     a.Op({0xC3});                                      // ret
     a.Function(0x1400, a.Here());
+
+    // The message manager's constructor, and its callers: one that hands it an object it allocated, and the one that
+    // hands it the static object.
+    const std::uint32_t queueName = a.String(Assembler::kRdata + 0x120, "MessageManagerQueue");
+    a.Org(0x1480);
+    a.Op({0x4C, 0x8B, 0xF1});                          // mov r14, rcx
+    a.Op({0x48, 0x8D, 0x15}); a.Rip(queueName);        // lea rdx, [rip+"MessageManagerQueue"]
+    a.Op({0x48, 0x89, 0x6C, 0x24, 0x50});              // mov [rsp+0x50], rbp
+    a.Op({0x44, 0x89, 0x7C, 0x24, 0x58});              // mov [rsp+0x58], r15d
+    a.Op({0x45, 0x89, 0x7E, 0x70});                    // mov [r14+0x70], r15d
+    a.Op({0x4D, 0x89, 0x7E, 0x78});                    // mov [r14+0x78], r15
+    a.Op({0xC3});                                      // ret
+    a.Function(0x1480, a.Here());
+    a.Org(0x14C0);
+    a.Op({0x48, 0x8B, 0xC8});                          // mov rcx, rax
+    a.Call(0x1480);
+    a.Op({0xC3});                                      // ret
+    a.Function(0x14C0, a.Here());
+    const int statics = managers == Manager::One ? 1 : managers == Manager::Two ? 2 : 0;
+    for (int k = 0; k < statics; ++k) {
+        const std::uint32_t at = 0x14E0 + 0x20 * k;
+        a.Org(at);
+        a.Op({0x48, 0x8D, 0x0D}); a.Rip(Assembler::kData + 0x20 + 0x10 * k);  // lea rcx, [rip+object]
+        a.Call(0x1480);
+        a.Op({0xC3});                                  // ret
+        a.Function(at, a.Here());
+    }
     return a.Finish();
 }
 
@@ -337,6 +372,27 @@ void DiscoveryReadsTheShapes() {
     CHECK(f.descFovY == 0xA8 && f.fovSetter == 0x1300);
     CHECK(f.clock == Assembler::kData + 0x10);
     CHECK(f.setupCallers == 1);
+    const found::QueueLoop loop = found::DiscoverQueueLoop(image, f.queueCall);
+    CHECK(loop.start == 0x1000 && loop.call == 0x1180);
+    CHECK(found::DiscoverTickCount(image) == Assembler::kData + 0x90);
+    for (const auto& [managers, found] : {std::pair{Manager::None, "found 0"}, std::pair{Manager::Two, "found 2"}}) {
+        const std::vector<std::uint8_t> other = ShapedLikeDeadSpace(false, false, managers);
+        bool refusedCount = false;
+        try {
+            found::DiscoverTickCount(found::Image(other.data(), other.size(), 0));
+        } catch (const std::runtime_error& e) {
+            refusedCount = std::string(e.what()).find(found) != std::string::npos;
+        }
+        CHECK(refusedCount);
+    }
+    // A function nothing calls is not taken for the queue loop.
+    bool uncalled = false;
+    try {
+        found::DiscoverQueueLoop(image, 0x1182);
+    } catch (const std::runtime_error& e) {
+        uncalled = std::string(e.what()).find("found 0") != std::string::npos;
+    }
+    CHECK(uncalled);
     // Two calls that hand over two blocks after the name: ambiguous, refused.
     const std::vector<std::uint8_t> two = ShapedLikeDeadSpace(true);
     const found::Image twice(two.data(), two.size(), 0);
@@ -849,6 +905,8 @@ struct Build {
     std::uint32_t managerTable;
     found::LightStore lightStore;
     found::Planes planes;
+    found::QueueLoop queueLoop;
+    std::uint32_t tickCount;
 };
 
 // What discovery found in each build, by the exe's link time. The Steam build 10602756 (linked 63EC479A): the view
@@ -876,7 +934,12 @@ const Build kBuilds[] = {
      // The near and far planes were read off the exe file by hand (2026-12-06): the view setup loads +C0 into xmm7 and
      // +D8 into xmm6, hands them to +2298710 and +22985D0, which store slot +110 and +114, and on its fallback path
      // adds xmm7 into xmm6.
-     {0xC0, 0xD8}},
+     {0xC0, 0xD8},
+     // The queue loop was read by hand off the running game's code (2026-12-15): it starts at +2225130 and keeps its second
+     // argument, the frame's times, in r12; +2248004 is the one call to it.
+     {0x2225130, 0x2248004},
+     // The message manager's object and count were read by hand off the running game's code (2026-12-15).
+     0x53831A0},
 };
 
 void InstalledBuilds() {
@@ -938,6 +1001,24 @@ void InstalledBuilds() {
         }
         std::printf("  planes: near +%X, far +%X of the description\n", planes.descNear, planes.descFar);
         CHECK(((f.queueCall + 1) & 7) <= 4);
+        found::QueueLoop loop;
+        try {
+            loop = found::DiscoverQueueLoop(found::Image(bytes.data(), bytes.size(), nt->OptionalHeader.ImageBase), f.queueCall);
+        } catch (const std::exception& e) {
+            std::printf("FAIL %s: the queue loop: %s\n", path.c_str(), e.what());
+            CHECK(false);
+        }
+        std::printf("  queue loop: %X, called at %X\n", loop.start, loop.call);
+        std::uint32_t tickCount = 0;
+        try {
+            tickCount = found::DiscoverTickCount(found::Image(bytes.data(), bytes.size(), nt->OptionalHeader.ImageBase));
+        } catch (const std::exception& e) {
+            std::printf("FAIL %s: the tick count: %s\n", path.c_str(), e.what());
+            CHECK(false);
+        }
+        std::printf("  simulation's ticks counted at %X\n", tickCount);
+        // The redirect is one store within an aligned 16-byte block.
+        CHECK(((loop.call + 1) & 15) <= 12);
         bool known = false;
         for (const Build& b : kBuilds) {
             if (b.timeDateStamp != nt->FileHeader.TimeDateStamp) continue;
@@ -945,6 +1026,8 @@ void InstalledBuilds() {
             const found::Found& e = b.expected;
             CHECK(f.queueCall == e.queueCall && f.setupView == e.setupView && f.blockBytes == e.blockBytes && f.secondTransform == e.secondTransform);
             CHECK(f.descFovY == e.descFovY && f.fovSetter == e.fovSetter && f.clock == e.clock && f.setupCallers == e.setupCallers);
+            CHECK(loop.start == b.queueLoop.start && loop.call == b.queueLoop.call);
+            CHECK(tickCount == b.tickCount);
             const found::Player& q = b.player;
             CHECK(p.context == q.context && p.players == q.players && p.findPlayer == q.findPlayer && p.shiftAdd == q.shiftAdd &&
                   p.shiftSub == q.shiftSub && p.character == q.character);
@@ -975,93 +1058,158 @@ void Run(const char* name, void (*step)()) {
     }
 }
 
-// The eye is followed through head readings that are of the frame drawn or of the one after, by turns.
-void TheEyeWalksEvenlyThroughReadingsAFrameAhead() {
-    constexpr double frameMs = 1000.0 / 60, walk = 1.5 / 1000;  // metres a millisecond
-    Followed f{};
-    double lastAt = 0, leastStep = 1, mostStep = 0, leastLead = 1, mostLead = -1;
-    for (int i = 0; i < 600; ++i) {
-        const double drawn = walk * frameMs * i;
-        const double reading = drawn + (i % 2 ? walk * frameMs : 0);
-        f = Follow(f, {0, 0, reading}, i ? frameMs : 0, 30);
-        if (i >= 300) {
-            leastStep = std::fmin(leastStep, f.at.z - lastAt);
-            mostStep = std::fmax(mostStep, f.at.z - lastAt);
-            leastLead = std::fmin(leastLead, f.at.z - drawn);
-            mostLead = std::fmax(mostLead, f.at.z - drawn);
+// A walk of 8 cm a tick with a step that changes, as a rig walk read it (2026-12-15).
+V3 WalkAt(int tick) { return {0.08 * tick + 0.01 * (tick % 3), 0.02 * (tick % 2), -0.05 * tick}; }
+HeadPose HeadAt(int tick) { return {WalkAt(tick), {0, 0, -1}}; }
+V3 DrawnAt(int tick, double fraction) { return WalkAt(tick - 1) + (WalkAt(tick) - WalkAt(tick - 1)) * fraction; }
+
+// The head bone jumps once a tick and the body is drawn between the ticks, so an eye on the bone slid against the gun by
+// up to a tick's walk (2026-12-15). The eye is where the body is drawn at 240, 60, 45, 30 and 24 frames a second, the
+// simulation having run the next tick whenever the next frame needs it, and having counted it but not yet posed the head
+// in the first reading of some.
+void TheEyeIsWhereTheBodyIsDrawn() {
+    for (const double step : {30.0 / 240, 30.0 / 60, 30.0 / 45, 1.0, 30.0 / 24}) {
+        HeadTicks ticks;
+        double worst = 0, worstRaw = 0;
+        int lastCount = 0;
+        for (double time = 100.28; time < 160; time += step) {
+            const int tick = static_cast<int>(time), count = static_cast<int>(time + step);
+            const FrameTimes t{static_cast<std::uint32_t>(tick), static_cast<float>(time - tick)};
+            // At a high rate the new tick reads again before it is drawn from.
+            const int posed = count != lastCount && step < 0.2 ? count - 1 : count;
+            lastCount = count;
+            ticks.Take(static_cast<std::uint32_t>(count), HeadAt(posed));
+            if (time < 105) continue;
+            worst = std::fmax(worst, nd::Length(ticks.Drawn(t).at - DrawnAt(tick, t.fraction)));
+            worstRaw = std::fmax(worstRaw, nd::Length(WalkAt(posed) - DrawnAt(tick, t.fraction)));
         }
-        lastAt = f.at.z;
+        // At 24 frames a second one frame in four runs two ticks, and the first of them is never read: its pose is taken
+        // from the line about it.
+        CHECK(worst < (step > 1 ? 0.03 : 1e-6));
+        CHECK(worstRaw > 0.04);
     }
-    // Read straight, the eye would step 0 and 5 cm by turns; followed, it steps 1.9 to 3.1 cm, about half a frame's
-    // walk ahead of the frame drawn, with no lag behind it.
-    CHECK(leastStep > 0.018 && mostStep < 0.032);
-    CHECK(leastLead > 0.009 && mostLead < 0.016);
-    // A steady walk read evenly is followed onto it, and a still head stays where it is.
-    Followed even{};
-    for (int i = 0; i < 600; ++i) even = Follow(even, {walk * frameMs * i, 0, 0}, i ? frameMs : 0, 30);
-    CHECK(Near(even.at.x, walk * frameMs * 599, 1e-6));
-    Followed still{{1, 2, 3}, {}};
-    for (int i = 0; i < 10; ++i) still = Follow(still, {1, 2, 3}, frameMs, 30);
-    CHECK(NearV(still.at, {1, 2, 3}, 1e-12) && NearV(still.velocity, {0, 0, 0}, 1e-12));
-    // A second reading in the same instant changes nothing.
-    const Followed again = Follow(still, {5, 5, 5}, 0, 30);
-    CHECK(NearV(again.at, still.at, 1e-15) && NearV(again.velocity, still.velocity, 1e-15));
 }
 
-// The eye steps by the smoothed time between readings, so a head walking a frame's step each reading is followed evenly
-// however unevenly the job threads' calls come.
-void TheEyeStepsByTheFrameNotTheCallsClock() {
-    constexpr double frameMs = 1000.0 / 60, walk = 1.5 / 1000;
-    Followed byGap{}, byFrame{};
-    double smoothed = 0, lastGap = 0, lastFrame = 0, gapSpread = 0, frameSpread = 0;
-    for (int i = 0; i < 600; ++i) {
-        const double gap = frameMs + ((i * 7919) % 9 - 4);  // the call lands up to 4 ms either side of the frame
-        const V3 reading{0, 0, walk * frameMs * i};
-        if (i) smoothed = NextFrameMs(smoothed, gap);
-        byGap = Follow(byGap, reading, i ? gap : 0, 30);
-        byFrame = Follow(byFrame, reading, i ? StepMs(smoothed, gap) : 0, 30);
-        if (i >= 300) {
-            gapSpread = std::fmax(gapSpread, std::fabs(byGap.at.z - lastGap - walk * frameMs));
-            frameSpread = std::fmax(frameSpread, std::fabs(byFrame.at.z - lastFrame - walk * frameMs));
-        }
-        lastGap = byGap.at.z;
-        lastFrame = byFrame.at.z;
-    }
-    // Followed over each call's own gap, the eye's step strays from the walk's by millimetres; by the smoothed frame,
-    // by a fraction of one.
-    CHECK(gapSpread > 0.005);
-    CHECK(frameSpread < 0.001 && frameSpread < gapSpread / 5);
-    CHECK(Near(smoothed, frameMs, 0.5));
-    // The first gap is taken within 20 to 250 frames a second; later ones move the smoothed time a tenth of the way,
-    // and no more than to half or twice it.
-    CHECK(Near(NextFrameMs(0, 1), kFirstFrameMs, 1e-12) && Near(NextFrameMs(0, 500), kLastFrameMs, 1e-12));
-    CHECK(Near(NextFrameMs(16, 20), 16.4, 1e-12));
-    CHECK(Near(NextFrameMs(16, 200), 17.6, 1e-12) && Near(NextFrameMs(16, 0), 15.2, 1e-12));
-    // A gap steps the whole number of frames nearest it.
-    CHECK(Near(StepMs(16, 20), 16, 1e-12) && Near(StepMs(16, 11), 16, 1e-12) && Near(StepMs(16, 33), 32, 1e-12));
-    CHECK(Near(StepMs(16, 100), 96, 1e-12) && StepMs(16, 2) == 0);
+// The first pose is held until there are two; a tick with no pose is carried through on the line about it, and past the
+// last one the head goes on as it was going; the simulation some ticks ahead leaves the frame's own ticks to be found; an
+// earlier tick starts afresh; the count may wrap.
+void TheHeadsTicksStartMissAndRunAhead() {
+    const V3 ahead{0, 0, -1};
+    HeadTicks ticks;
+    CHECK(ticks.Empty());
+    ticks.Take(7, {{1, 2, 3}, ahead});
+    CHECK(NearV(ticks.Drawn({7, 0.75f}).at, {1, 2, 3}, 1e-12));
+    ticks.Take(8, {{2, 2, 3}, ahead});
+    CHECK(NearV(ticks.Drawn({8, 0.25f}).at, {1.25, 2, 3}, 1e-9));
+    CHECK(NearV(ticks.Drawn({7, 0.5f}).at, {1, 2, 3}, 1e-9));
+    CHECK(Near(ticks.Missed(9, {3, 2, 3}), 0, 1e-9) && Near(ticks.Missed(9, {2, 2, 3}), 0, 1e-9) && Near(ticks.Missed(10, {7, 2, 3}), 1, 1e-9));
+    CHECK(NearV(ticks.Drawn({9, 0.25f}).at, {2.25, 2, 3}, 1e-9));
+    // Read half posed, then whole.
+    ticks.Take(9, {{2.1, 2, 3}, ahead});
+    ticks.Take(9, {{4, 2, 3}, ahead});
+    CHECK(NearV(ticks.Drawn({9, 0.5f}).at, {3, 2, 3}, 1e-9));
+    // Tick 10 never read; three ticks ahead of the frame.
+    ticks.Take(11, {{8, 2, 3}, {-1, 0, 0}});
+    ticks.Take(12, {{20, 2, 3}, {-1, 0, 0}});
+    CHECK(NearV(ticks.Drawn({9, 0.5f}).at, {3, 2, 3}, 1e-9));
+    CHECK(NearV(ticks.Drawn({10, 0.5f}).at, {5, 2, 3}, 1e-9));
+    CHECK(Near(nd::Length(ticks.Drawn({10, 0.5f}).ahead), 1, 1e-9));
+    CHECK(NearV(ticks.Drawn({12, 0.5f}).at, {14, 2, 3}, 1e-9));
+    // More ticks than are kept.
+    for (std::uint32_t k = 13; k < 40; ++k) ticks.Take(k, {{static_cast<double>(k), 0, 0}, ahead});
+    CHECK(NearV(ticks.Drawn({36, 0.5f}).at, {35.5, 0, 0}, 1e-9));
+    ticks.Take(3, {{9, 9, 9}, ahead});
+    CHECK(NearV(ticks.Drawn({3, 0.5f}).at, {9, 9, 9}, 1e-12));
+    ticks.Forget();
+    CHECK(ticks.Empty());
+    ticks.Take(0xFFFFFFFF, {{1, 0, 0}, ahead});
+    ticks.Take(0, {{2, 0, 0}, ahead});
+    CHECK(NearV(ticks.Drawn({0, 0.5f}).at, {1.5, 0, 0}, 1e-9));
 }
 
-// A frame the game takes three frames' time over moves the head three frames' walk, and the eye stays on the walk
-// through it, where stepping one smoothed frame would leave it centimetres behind.
-void TheEyeKeepsUpThroughAHitch() {
-    constexpr double frameMs = 1000.0 / 60, walk = 1.5 / 1000;
-    Followed byStep{}, byOne{};
-    double smoothed = 0, gameMs = 0, worstStep = 0, worstOne = 0;
-    for (int i = 0; i < 300; ++i) {
-        const double gap = i == 200 ? frameMs * 3 : frameMs;
-        gameMs += i ? gap : 0;
-        const V3 reading{0, 0, walk * gameMs};
-        if (i) smoothed = NextFrameMs(smoothed, gap);
-        byStep = Follow(byStep, reading, i ? StepMs(smoothed, gap) : 0, 30);
-        byOne = Follow(byOne, reading, i ? smoothed : 0, 30);
-        if (i >= 200) {
-            worstStep = std::fmax(worstStep, std::fabs(byStep.at.z - reading.z));
-            worstOne = std::fmax(worstOne, std::fabs(byOne.at.z - reading.z));
-        }
+// A tick read once, before its pose: at 30 frames a second the next reading comes a tick later and nothing reads the first
+// again, yet the frames drawn stay on the body. A head that really stopped is left stopped.
+void APoseReadBeforeItsTickIsDropped() {
+    HeadTicks ticks;
+    double worst = 0;
+    for (int count = 100; count < 160; ++count) {
+        ticks.Take(static_cast<std::uint32_t>(count), HeadAt(count % 10 == 5 ? count - 1 : count));
+        if (count > 102) worst = std::fmax(worst, nd::Length(ticks.Drawn({static_cast<std::uint32_t>(count - 1), 0.4f}).at - DrawnAt(count - 1, 0.4)));
     }
-    CHECK(worstStep < 0.002);
-    CHECK(worstOne > 0.01);
+    // The dropped tick's place is taken from the line about it, off by the walk's unevenness and not by a tick's walk (9 cm).
+    CHECK(worst < 0.03);
+    HeadTicks stopping;
+    const HeadPose still = HeadAt(3);
+    stopping.Take(1, HeadAt(1));
+    stopping.Take(2, HeadAt(2));
+    for (std::uint32_t k = 3; k < 7; ++k) stopping.Take(k, still);
+    stopping.Take(7, HeadAt(7));
+    CHECK(NearV(stopping.Drawn({6, 0.5f}).at, still.at, 1e-12));
+}
+
+// However fast the player goes, from the first frame, no reading is passed over (2026-12-15: an eye started at a sprint was
+// held for 250 ms, let go and held again, 2 m off), also where a tick was read before its pose.
+void AFastPlayerIsFollowedFromTheStart() {
+    using Reading = HeadWatch::Reading;
+    const V3 ahead{0, 0, -1};
+    for (const double speed : {1.5, 5.0, 9.5, 15.0})
+        for (const double frame : {1000.0 / 240, 1000.0 / 60, 1000.0 / 30, 1000.0 / 24, 50.0}) {
+            HeadWatch watch;
+            int carried = 0;
+            double worst = 0;
+            for (double now = 10000; now < 12000; now += frame) {
+                const double drawn = now * 0.03;
+                const auto tick = static_cast<std::uint32_t>(drawn), count = static_cast<std::uint32_t>((now + frame) * 0.03);
+                const FrameTimes t{tick, static_cast<float>(drawn - tick)};
+                const double posed = count % 11 == 0 ? count - 1.0 : count;
+                const double a = speed / 30;
+                if (watch.Read(t, count, {{a * posed, 0, 0}, ahead}, false, now) != Reading::Followed) ++carried;
+                if (now > 10200 && frame > 1000.0 / 31) worst = std::fmax(worst, std::fabs(watch.Drawn(t).at.x - a * (drawn - 1)));
+            }
+            CHECK(carried == 0);
+            CHECK(worst < speed / 30 * 1.01);
+        }
+    // Started in a lift or a fall at 45 m/s.
+    HeadWatch lift;
+    for (std::uint32_t k = 0; k < 10; ++k) CHECK(lift.Read({k, 0.5f}, k, {{0, 1.5 * k, 0}, ahead}, false, 1000 + 33.0 * k) == Reading::Followed);
+}
+
+// Readings that cannot be the head are carried over for 250 ms on the walk the head was on, and then say why; the next good
+// one is followed at once. A jump that lasts is where the head now is.
+void BadHeadReadingsAreCarriedThenGivenUp() {
+    using Reading = HeadWatch::Reading;
+    const V3 ahead{0, 0, -1};
+    const auto walked = [&](HeadWatch& watch) {
+        for (std::uint32_t k = 0; k < 6; ++k) CHECK(watch.Read({100 + k, 0.5f}, 100 + k, {{0.05 * k, 0, 0}, ahead}, false, 5000 + 33.0 * k) == Reading::Followed);
+    };
+    struct Bad {
+        FrameTimes t;
+        std::uint32_t tick;
+        HeadPose pose;
+        bool distant;
+        Reading after;
+    };
+    const float nan = std::nanf("");
+    for (const Bad& bad : {Bad{{106, 0.5f}, 106, {{70, 0, 0}, ahead}, true, Reading::Distant}, Bad{{106, 0.5f}, 106, {{0.3, 0, 0}, {0, 0, -0.5}}, false, Reading::Torn},
+                           Bad{{106, 0.5f}, 105, {{0.3, 0, 0}, ahead}, false, Reading::Apart}, Bad{{106, 0.5f}, 113, {{0.3, 0, 0}, ahead}, false, Reading::Apart},
+                           Bad{{106, 1.5f}, 106, {{0.3, 0, 0}, ahead}, false, Reading::Apart}, Bad{{106, nan}, 106, {{0.3, 0, 0}, ahead}, false, Reading::Apart},
+                           Bad{{106, 0.5f}, 106, {{2, 0, 0}, ahead}, false, Reading::Followed}}) {
+        HeadWatch watch;
+        walked(watch);
+        CHECK(watch.Read(bad.t, bad.tick, bad.pose, bad.distant, 5198) == Reading::Carried);
+        CHECK(std::fabs(watch.Drawn(bad.t).at.x - 0.275) < 0.03);
+        CHECK(watch.Read(bad.t, bad.tick, bad.pose, bad.distant, 5440) == Reading::Carried);
+        CHECK(watch.Read(bad.t, bad.tick, bad.pose, bad.distant, 5450) == bad.after);
+        HeadWatch once;
+        walked(once);
+        CHECK(once.Read(bad.t, bad.tick, bad.pose, bad.distant, 5198) == Reading::Carried);
+        CHECK(once.Read({107, 0.5f}, 107, {{0.35, 0, 0}, ahead}, false, 5231) == Reading::Followed);
+        CHECK(NearV(once.Drawn({107, 0.5f}).at, {0.325, 0, 0}, 1e-6));
+    }
+    // With nothing kept there is nothing to carry on from.
+    HeadWatch fresh;
+    CHECK(fresh.Read({1, 0.5f}, 1, {{70, 0, 0}, ahead}, true, 9000) == Reading::Distant);
+    CHECK(fresh.Read({2, 0.5f}, 2, {{1, 0, 0}, ahead}, false, 9033) == Reading::Followed);
 }
 
 // In first person a lean back stops at the eye; a lean forward or across the way the head faces is left alone, and
@@ -1100,9 +1248,11 @@ int main() {
     Run("ABeamHungFromAnotherTransformTurnsWithIt", ABeamHungFromAnotherTransformTurnsWithIt);
     Run("ProfilesNameNoPaths", ProfilesNameNoPaths);
     Run("FirstPersonTakesAnEyeOffsetAndAKey", FirstPersonTakesAnEyeOffsetAndAKey);
-    Run("TheEyeWalksEvenlyThroughReadingsAFrameAhead", TheEyeWalksEvenlyThroughReadingsAFrameAhead);
-    Run("TheEyeStepsByTheFrameNotTheCallsClock", TheEyeStepsByTheFrameNotTheCallsClock);
-    Run("TheEyeKeepsUpThroughAHitch", TheEyeKeepsUpThroughAHitch);
+    Run("TheEyeIsWhereTheBodyIsDrawn", TheEyeIsWhereTheBodyIsDrawn);
+    Run("TheHeadsTicksStartMissAndRunAhead", TheHeadsTicksStartMissAndRunAhead);
+    Run("APoseReadBeforeItsTickIsDropped", APoseReadBeforeItsTickIsDropped);
+    Run("AFastPlayerIsFollowedFromTheStart", AFastPlayerIsFollowedFromTheStart);
+    Run("BadHeadReadingsAreCarriedThenGivenUp", BadHeadReadingsAreCarriedThenGivenUp);
     Run("ALeanBackStopsAtTheEye", ALeanBackStopsAtTheEye);
     Run("InstalledBuilds", InstalledBuilds);
 #ifdef UHT_PRERELEASE_PROFILES_DIR

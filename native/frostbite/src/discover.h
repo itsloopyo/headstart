@@ -96,6 +96,29 @@ struct Found {
 // Throws, saying which step failed and why, when anything is missing or ambiguous.
 Found Discover(const Image& image);
 
+// The loop that queues the views, (views, the frame's times), and the one place that calls it. The times are the
+// frame's clock: in Dead Space (Steam build 10602756) the frame's lengths and clocks as doubles from +0, the frame's
+// number at +30, the simulation's tick at +40 and the fraction from the tick before to it at +50, read in the running
+// game (2026-12-15), where the fraction climbs from 0 to 1 thirty times a second and the tick steps as it starts over.
+struct QueueLoop {
+    std::uint32_t start = 0;
+    std::uint32_t call = 0;
+};
+inline constexpr std::uint32_t kTimesTick = 0x40;
+inline constexpr std::uint32_t kTimesFraction = 0x50;
+
+// `queueCall` is the loop's call to the view setup. Throws when the loop's start or its one caller is not found.
+QueueLoop DiscoverQueueLoop(const Image& image, std::uint32_t queueCall);
+
+// The global counting the simulation's ticks: the client's message manager is one static object, which counts its updates,
+// one a tick. Its constructor names its queue "MessageManagerQueue" and then zeroes the count, its first 32-bit store to
+// the object; the static object is the one a caller hands it by lea rcx, [rip + object] right before the call. In Dead
+// Space (Steam build 10602756) the constructor is +11974D0, the object +5383130 and the count at +70 of it, and its
+// update (+119AD00) adds one. Read in the running game (2026-12-15) it is the frame's own tick (QueueLoop), or up to three
+// more where the simulation has run ahead of the frame drawn, and the head bone's pose is the one of the tick counted.
+// Throws, saying which step failed, when the code does not read as above.
+std::uint32_t DiscoverTickCount(const Image& image);
+
 // Where the description holds the view's near and far planes, in metres. The view setup loads each from the
 // description into a register and hands it, from that register, to a setter on the slot that only stores xmm1 to one
 // field (ucomiss xmm1, [rcx + field]; a branch; an or of the slot's flags; movss [rcx + field], xmm1; ret). The near

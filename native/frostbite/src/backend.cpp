@@ -104,10 +104,16 @@ void RunBackend(HMODULE self) {
             } catch (const std::exception& e) {
                 log::Line("first person: the game's camera fades were not found, so the player may fade from the eye's view: %s", e.what());
             }
-            fp::Install(module, nt->OptionalHeader.SizeOfImage, player, fades, *gameProfile.firstPerson);
+            const found::QueueLoop loop = found::DiscoverQueueLoop(image, f.queueCall);
+            log::Line("game: found the loop that queues the views (+%s, called at +%s), which is handed the frame's times",
+                      found::Hex(loop.start).c_str(), found::Hex(loop.call).c_str());
+            const std::uint32_t tickCount = found::DiscoverTickCount(image);
+            log::Line("game: found the count of the simulation's ticks at +%s", found::Hex(tickCount).c_str());
+            view::WatchTimes(module, loop);
+            fp::Install(module, nt->OptionalHeader.SizeOfImage, player, tickCount, fades, *gameProfile.firstPerson);
         } catch (const std::exception& e) {
             log::Line("first person: off, the game's code does not read as the backend expects: %s", e.what());
-            feature::Off("first-person", std::string("the player's head bone was not found in the game's code: ") + e.what());
+            feature::Off("first-person", std::string("what first person reads was not found in the game's code: ") + e.what());
         }
     }
     if (!gameProfile.absent.count("light-follow")) {

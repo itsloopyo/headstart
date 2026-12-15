@@ -4,7 +4,11 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 
 #include "nd_math.h"
 
@@ -45,41 +49,146 @@ inline Camera Carry(const Camera& c, const Camera& clean, const Camera& drawn) {
     return {world(local(c.left)), world(local(c.up)), world(local(c.dir)), drawn.pos + world(local(c.pos - clean.pos))};
 }
 
-// A point followed through readings that are each of one frame or of the frame after it, as a place and a velocity
-// (an alpha-beta tracker, beta from alpha after Benedict and Bordner): a reading one frame ahead every other frame
-// is smoothed to an even walk, and a steady walk is followed with no lag.
-struct Followed {
-    V3 at{}, velocity{};  // metres, metres a millisecond
+// Where the frame being drawn stands in the game's simulation, which steps 30 times a second in Dead Space: the tick it
+// is on, and how far from the tick before to this one the game draws everything that moves, 0 to 1.
+struct FrameTimes {
+    std::uint32_t tick = 0;
+    float fraction = 0;
 };
 
-// `f` carried on `dtMs` and moved toward `reading`, with `tauMs` the time constant of the place's pull toward the
-// readings. A step of no time leaves it as it was.
-inline Followed Follow(const Followed& f, const V3& reading, double dtMs, double tauMs) {
-    if (dtMs <= 0) return f;
-    const double alpha = 1.0 - std::exp(-dtMs / tauMs);
-    const double beta = alpha * alpha / (2.0 - alpha);
-    const V3 predicted = f.at + f.velocity * dtMs;
-    const V3 miss = reading - predicted;
-    return {predicted + miss * alpha, f.velocity + miss * (beta / dtMs)};
-}
+// The eye's place, and the way the head faces, at the head bone's pose of a tick.
+struct HeadPose {
+    V3 at{}, ahead{};
+};
 
-// The time from one head reading to the next, smoothed. The readings come one a frame from whichever of the game's
-// job threads runs the view setup, so the clock between two of them jitters by the scheduler's milliseconds while the
-// head has moved by one of the game's frames; a reading followed over its own gap would step the eye on by that
-// jitter's share of the walk, against the body and gun drawn. A gap is kept within half and twice the smoothed time
-// before it is averaged in, so a hitch moves it little. With nothing smoothed yet, the gap is taken as it is, kept
-// between kFirstFrameMs (250 frames a second) and kLastFrameMs (20).
-inline constexpr double kFrameSmoothing = 0.1;
-inline constexpr double kFirstFrameMs = 4, kLastFrameMs = 50;
-inline double NextFrameMs(double smoothedMs, double gapMs) {
-    if (smoothedMs <= 0) return std::clamp(gapMs, kFirstFrameMs, kLastFrameMs);
-    return smoothedMs + (std::clamp(gapMs, smoothedMs * 0.5, smoothedMs * 2.0) - smoothedMs) * kFrameSmoothing;
-}
+// The head between ticks as the game draws it. The head bone reads as the simulation left it and jumps once a tick,
+// while the body and the gun are drawn on the straight line from one tick's pose to the next, by the frame's fraction.
+// The simulation runs ahead of the frame drawn, by a tick in every frame at 30 frames a second and now and then at any
+// rate, so each reading is kept under the tick the simulation had reached, and the frame's own two are looked up.
+class HeadTicks {
+public:
+    // Keeps `pose` as the head at `tick`. A later reading of the same tick replaces it: the simulation counts a tick
+    // before it has posed the head for it. At a low rate a tick is read only once, so a head that was moving, read just the
+    // same at one tick and elsewhere at the next, is taken to have been read before it was posed, and that one is dropped.
+    // A tick before the last one kept starts afresh.
+    void Take(std::uint32_t tick, const HeadPose& pose) {
+        if (count_ && Between(tick, Last().tick) > 0) count_ = 0;
+        if (count_ && tick == Last().tick) {
+            Last().pose = pose;
+            return;
+        }
+        if (count_ >= 3 && Same(kept_[count_ - 2].pose, Last().pose) && !Same(kept_[count_ - 3].pose, Last().pose) && !Same(pose, Last().pose))
+            --count_;
+        if (count_ == kKept) {
+            std::copy(kept_.begin() + 1, kept_.end(), kept_.begin());
+            --count_;
+        }
+        kept_[count_++] = {tick, pose};
+    }
 
-// How long the eye steps for a reading `gapMs` after the last: the whole number of smoothed frames nearest the gap. A
-// gap within a scheduler's jitter of one frame steps one frame; a hitch steps the frames the game took, so the walk
-// over them is followed in full; a second reading in the same frame steps none.
-inline double StepMs(double smoothedMs, double gapMs) { return std::floor(gapMs / smoothedMs + 0.5) * smoothedMs; }
+    bool Empty() const { return count_ == 0; }
+    void Forget() { count_ = 0; }
+
+    // The head as the frame draws it. Past the last tick kept it goes on as it was going; before the first it waits there.
+    HeadPose Drawn(const FrameTimes& t) const { return At(Between(Last().tick, t.tick) - 1.0 + t.fraction); }
+    // How far `at` is from where the head was at the last tick kept, or from where it was going to be at `tick`, whichever is
+    // nearer, in metres for each tick of moving there may be in it: those since, and one more where the last was read before
+    // it was posed. Zero until two ticks say how the head is moving.
+    double Missed(std::uint32_t tick, const V3& at) const {
+        if (count_ < 2) return 0;
+        const double since = Between(Last().tick, tick);
+        return std::fmin(nd::Length(at - Last().pose.at), nd::Length(at - At(since).at)) / (std::fmax(1.0, since) + 1.0);
+    }
+
+private:
+    struct Kept {
+        std::uint32_t tick = 0;
+        HeadPose pose;
+    };
+    // The simulation was at most three ticks ahead in the rig's slowest frames.
+    static constexpr std::size_t kKept = 8;
+
+    static bool Same(const HeadPose& a, const HeadPose& b) {
+        return a.at.x == b.at.x && a.at.y == b.at.y && a.at.z == b.at.z && a.ahead.x == b.ahead.x && a.ahead.y == b.ahead.y && a.ahead.z == b.ahead.z;
+    }
+    static double Between(std::uint32_t from, std::uint32_t to) { return static_cast<std::int32_t>(to - from); }
+    Kept& Last() { return kept_[count_ - 1]; }
+    const Kept& Last() const { return kept_[count_ - 1]; }
+
+    // `sinceLast` in ticks from the last one kept.
+    HeadPose At(double sinceLast) const {
+        if (count_ == 1) return Last().pose;
+        std::size_t to = count_ - 1;
+        while (to > 1 && Between(Last().tick, kept_[to - 1].tick) >= sinceLast) --to;
+        const Kept& a = kept_[to - 1];
+        const Kept& b = kept_[to];
+        const double along = std::fmax(0.0, (sinceLast - Between(Last().tick, a.tick)) / Between(a.tick, b.tick));
+        const auto line = [&](const V3& from, const V3& end) { return from + (end - from) * along; };
+        const V3 ahead = line(a.pose.ahead, b.pose.ahead);
+        const double length = nd::Length(ahead);
+        return {line(a.pose.at, b.pose.at), length > 0 ? ahead * (1.0 / length) : b.pose.ahead};
+    }
+
+    std::array<Kept, kKept> kept_{};
+    std::size_t count_ = 0;
+};
+
+// Which of the head's readings the eye follows. One that cannot be the player's head is passed over, and the eye carries on
+// as it was moving, for up to kHeldMs.
+class HeadWatch {
+public:
+    // Distant, Torn and Apart are readings nothing can be drawn from any more: the view goes back to the game.
+    enum class Reading { Followed, Carried, Distant, Torn, Apart };
+
+    static constexpr double kHeldMs = 250;
+    // A reading that misses by more than this for each tick is not a walk, a sprint or a fall: 18 m/s.
+    static constexpr double kJumpM = 0.6;
+    // The head's facing is a rotation's row, so one that is not one long to within this was read half written.
+    static constexpr double kUnitSlack = 1e-3;
+    // How many ticks the simulation may be ahead of the frame drawn. The rig saw three at most; outside this the two
+    // counts are not of the same thing.
+    static constexpr double kMostTicksAhead = 6;
+
+    // The head read as `pose` with the simulation at `tick`, for the frame at `t`; `distant` when it is too far from the
+    // game's camera to be the head that camera follows.
+    Reading Read(const FrameTimes& t, std::uint32_t tick, const HeadPose& pose, bool distant, double now) {
+        if (now - drawnMs_ >= kHeldMs) ticks_.Forget();
+        const bool torn = !(std::fabs(nd::Length(pose.ahead) - 1.0) <= kUnitSlack);
+        const double ahead = static_cast<std::int32_t>(tick - t.tick);
+        const bool apart = !Whole(t) || ahead < 0 || ahead > kMostTicksAhead;
+        if (distant || torn || apart || ticks_.Missed(tick, pose.at) > kJumpM) {
+            if (!passedOverMs_) passedOverMs_ = now;
+            if (!ticks_.Empty() && now - *passedOverMs_ < kHeldMs) {
+                drawnMs_ = now;
+                return Reading::Carried;
+            }
+            if (distant) return Reading::Distant;
+            if (torn) return Reading::Torn;
+            if (apart) return Reading::Apart;
+            // A jump that lasted is where the head now is (a teleport, a cut): the ticks start afresh there.
+            ticks_.Forget();
+        }
+        passedOverMs_.reset();
+        drawnMs_ = now;
+        ticks_.Take(tick, pose);
+        return Reading::Followed;
+    }
+
+    // The head as the frame draws it, after a reading followed or carried.
+    HeadPose Drawn(const FrameTimes& t) const { return ticks_.Drawn(Whole(t) ? t : FrameTimes{t.tick, 1.0f}); }
+
+    void Forget() {
+        ticks_.Forget();
+        passedOverMs_.reset();
+    }
+
+private:
+    static bool Whole(const FrameTimes& t) { return t.fraction >= 0 && t.fraction <= 1; }
+
+    HeadTicks ticks_;
+    double drawnMs_ = 0;
+    std::optional<double> passedOverMs_;
+};
 
 // The `lean` with `share` (0 to 1) of its part back along the unit `ahead` taken off; a lean ahead or across is left
 // as it is.
