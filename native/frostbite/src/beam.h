@@ -10,11 +10,11 @@
 
 // Telling the player's weapon light from the renderer's other lights, with no game in it.
 //
-// Dead Space's exe names a TransformProvider_GunlightTransform with fields Source and AimTargetPosition, which reads as
-// the gun's light aimed at where the aim lands; the backend takes that to be so, unseen in game: a light a little way
-// from the game's camera whose beam crosses the camera's line of sight further out. Whether it holds while the gun is
-// lowered is not known; the log says which light came nearest when none is taken. The renderer is handed a light's transform as four rows of four floats, the fourth row its place in
-// the world (discover.h LightSetter); which row the beam runs along is not known, so each axis either way is tried.
+// Dead Space aims the gun's flashlight at where the aim lands: in rig run r7 (2026-12-15) the beam started 1.4 m from the
+// game's camera and met the camera's line of sight 4.8 m ahead, at the wall the gun was aimed at. The log says which
+// light came nearest when none is taken. A transform comes as four rows of four floats, the fourth row its place in the
+// world (discover.h LightSetter); the beam runs along a light's -Z but along its parent's +Z, so each axis either way is
+// tried.
 namespace uht::frostbite::beam {
 
 // A light this far from the game's camera, or further, is not one the player carries.

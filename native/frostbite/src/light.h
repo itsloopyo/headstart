@@ -10,14 +10,16 @@
 #include "fb_math.h"
 
 // The weapon's light turned with the head, LightMultiplier times as far. The renderer's light manager is handed each
-// light's transform (discover.h LightSetter); the backend hooks that function, tells the weapon's light by where it
-// sits and aims against the game's camera (beam.h), and hands the renderer that light turned. The light the game
-// keeps, and everything the game reads from it, stays as the game made it.
+// light's transform (discover.h LightSetter), and a light made with a parent takes its place from that parent's
+// transform instead (discover.h LightStore), as Dead Space's flashlight beam does. The backend hooks the functions both
+// go through, tells the weapon's light by where it sits and aims against the game's camera (beam.h), and hands the
+// renderer that light, or what it hangs from, turned. Everything the game reads of its own stays as the game made it.
 namespace uht::frostbite::light {
 
-// `module` is the exe's load address, `size` its image size. The hook goes in at the first view noted once the game
-// has made its light manager; when the manager's function in `setter.slot` does not split a handle as discover.h
-// says, or the hook cannot go in, the light is left to the game and the log says why.
+// `module` is the exe's load address, `size` its image size. The hooks go in at the first view noted once the game
+// has made its light manager; when the code behind it does not read as discover.h says, or a hook cannot go in, the
+// lights are left to the game and the log says why. A light made before then with a parent is not followed; Dead Space
+// makes its flashlight beam each time the gun is raised.
 void Install(std::uintptr_t module, std::size_t size, const found::LightSetter& setter);
 bool Installed();
 

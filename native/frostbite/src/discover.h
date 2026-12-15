@@ -182,10 +182,40 @@ struct LightSetter {
 LightSetter DiscoverLightSetter(const Image& image);
 
 // Whether the function at `rva` opens by splitting a light handle as the light manager's transform setter does:
-// within its first instructions, shr eax, n and and edx, 2^n - 1: the handle's top 32 - n bits are its kind and the rest
+// within its first instructions, shr eax, n and and edx, 2^n - 1, in either order: the handle's top 32 - n bits are its kind and the rest
 // its index. A function in the manager's slot that does not is not hooked: a renderer with no lights fills its table
 // with an empty return shared by thousands of slots.
 bool SplitsLightHandle(const Image& image, std::uint32_t rva);
+
+// How a light hangs from another transform. Lights keep their transforms in a store, an object the pointer global
+// `store` holds, and a light hung from a parent keeps a transform relative to it: the game then moves the parent and
+// never sets the light again. Dead Space's flashlight beam is such a light, made when the gun is raised (rig run r7,
+// 2026-12-15: turning its parent turned the beam on the wall, and turning the light at the muzzle did not).
+// The light manager's transform setter ends by jumping to a thunk of the shape LightSetter describes, which loads the
+// store and jumps through its transform setter at byte `set`: (store, transform handle, transform).
+// The manager's function in slot `create`, (manager, description) returning the light's handle, makes a light. Unless
+// the description brings a transform, as an effect's light does, it makes one through a function that calls the store's slot `createTransform` and keeps the handle
+// that returns: mov rcx, [rip + store]; ...; call [rax + createTransform]; ...; mov [reg], eax. It then hangs the light
+// from the parent its description names, when there is one, by a thunk to the store's slot `setParent`, (store,
+// transform handle, parent's handle by pointer), which is also how the game hangs any other transform:
+//   cmp dword [desc + n], 0; lea rdx, [desc + n]; je; lea rcx, [light's transform]; call thunk
+// The manager's slot `transformOf`, (manager, light handle), returns where the light's transform handle is kept: it
+// splits the light's handle as the transform setter does and returns the light plus the offset that setter takes the
+// transform handle from: add rax, n; add rsp, m; ret.
+// In Dead Space (Steam build 10602756) the store is at +56B5B20, set +38, create +10, transformOf +60, setParent +58
+// and createTransform +20.
+struct LightStore {
+    std::uint32_t store = 0;
+    std::uint32_t set = 0;
+    std::uint32_t create = 0;
+    std::uint32_t transformOf = 0;
+    std::uint32_t setParent = 0;
+    std::uint32_t createTransform = 0;
+};
+
+// `managerTable` is the light manager's table of virtual functions and `setter` its transform setter, both read in the
+// running game. Throws, saying which step failed, when the code does not read as above.
+LightStore DiscoverLightStore(const Image& image, std::uint32_t managerTable, std::uint32_t setter);
 
 std::string Hex(std::uint64_t v);
 

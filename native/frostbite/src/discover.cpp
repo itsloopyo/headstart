@@ -725,16 +725,137 @@ LightSetter DiscoverLightSetter(const Image& image) {
 bool SplitsLightHandle(const Image& image, std::uint32_t rva) {
     const std::vector<Insn> code = image.DecodeRange(rva, rva + 64);
     int shift = -1;
+    std::uint32_t mask = 0;
     for (std::size_t k = 0; k < code.size() && k < kSplitReach; ++k) {
         const Insn& i = code[k];
         if (IsRet(i) || IsJmp(i) || IsCall(i)) return false;
         if (i.opcode == 0xC1 && !i.rex_w && i.mod == 3 && i.reg == 5 && i.rm == kRax && i.has_imm && i.imm > 0 && i.imm < 32)
             shift = static_cast<int>(i.imm);
-        if (shift > 0 && i.opcode == 0x81 && !i.rex_w && i.mod == 3 && i.reg == 4 && i.rm == kRdx &&
-            static_cast<std::uint32_t>(i.imm) == (1u << shift) - 1)
-            return true;
+        if (i.opcode == 0x81 && !i.rex_w && i.mod == 3 && i.reg == 4 && i.rm == kRdx) mask = static_cast<std::uint32_t>(i.imm);
+        if (shift > 0 && mask == (1u << shift) - 1) return true;
     }
     return false;
+}
+
+namespace {
+
+// How many of the light manager's virtual functions are looked through for the one that makes a light.
+constexpr std::uint32_t kManagerSlotReach = 32;
+// How many instructions past a call to the store the handle it returned is kept within.
+constexpr std::size_t kKeepReach = 10;
+
+std::vector<Insn> FunctionCode(const Image& image, std::uint32_t rva) {
+    const auto function = image.FunctionAt(rva);
+    return function ? image.DecodeRange(function->first, function->second) : std::vector<Insn>{};
+}
+
+// The store's slot `code` hangs a light from its description's parent through; 0 when it does not.
+std::uint32_t ParentSlot(const Image& image, const std::vector<Insn>& code, std::uint32_t store) {
+    for (std::size_t k = 0; k + 4 < code.size(); ++k) {
+        const Insn& test = code[k];
+        if (!(test.opcode == 0x83 && !test.rex_w && test.reg == 7 && test.HasMemory() && test.imm == 0 && test.disp > 0)) continue;
+        const Insn& lea = code[k + 1];
+        if (!(IsLea(lea) && lea.reg == kRdx && lea.base == test.base && lea.disp == test.disp)) continue;
+        if (code[k + 2].opcode != 0x74) continue;
+        if (!(IsLea(code[k + 3]) && code[k + 3].reg == kRcx) || !IsCall(code[k + 4])) continue;
+        LightSetter thunk;
+        if (ReadsAsManagerThunk(image, code[k + 4].target, thunk) && thunk.manager == store) return thunk.slot;
+    }
+    return 0;
+}
+
+// The offset from a light that the transform setter `code` hands the store's thunk: lea rcx, [rax + n] before each jump
+// to it. 0 when they differ or there is none.
+std::int64_t TransformOffset(const std::vector<Insn>& code) {
+    std::set<std::int64_t> offsets;
+    for (const Insn& i : code)
+        if (IsLea(i) && i.reg == kRcx && i.base == kRax) offsets.insert(i.disp);
+    return offsets.size() == 1 ? *offsets.begin() : 0;
+}
+
+// Whether `code` returns rax plus `offset`: add rax, offset; add rsp, n; ret.
+bool ReturnsPast(const std::vector<Insn>& code, std::int64_t offset) {
+    const auto adds = [](const Insn& i, int reg) { return i.opcode == 0x83 && i.rex_w && i.mod == 3 && i.reg == 0 && i.rm == reg; };
+    for (std::size_t k = 0; k + 2 < code.size(); ++k)
+        if (adds(code[k], kRax) && code[k].imm == offset && adds(code[k + 1], kRsp) && IsRet(code[k + 2])) return true;
+    return false;
+}
+
+// The store's slots `code` calls and keeps the returned handle of.
+void KeptHandles(const std::vector<Insn>& code, std::uint32_t store, std::set<std::uint32_t>& slots) {
+    bool loaded = false;
+    for (std::size_t k = 0; k < code.size(); ++k) {
+        const Insn& i = code[k];
+        if (i.opcode == 0x8B && i.rex_w && i.reg == kRcx && i.IsRipRelative()) loaded = i.RipTarget() == store;
+        const bool call = i.opcode == 0xFF && i.reg == 2;
+        if (call && loaded && i.IsMem(kRax) && i.disp > 0 && i.disp % 8 == 0) {
+            for (std::size_t j = k + 1; j < code.size() && j <= k + kKeepReach; ++j) {
+                const Insn& keep = code[j];
+                if (IsCall(keep) || IsRet(keep) || keep.opcode == 0xFF) break;
+                if (keep.opcode == 0x89 && !keep.rex_w && keep.reg == kRax && keep.HasMemory()) {
+                    slots.insert(static_cast<std::uint32_t>(i.disp));
+                    break;
+                }
+            }
+        }
+        if (call || IsCall(i)) loaded = false;
+    }
+}
+
+}  // namespace
+
+LightStore DiscoverLightStore(const Image& image, std::uint32_t managerTable, std::uint32_t setter) {
+    std::set<std::pair<std::uint32_t, std::uint32_t>> stores;
+    const std::vector<Insn> setterCode = FunctionCode(image, setter);
+    for (const Insn& i : setterCode) {
+        LightSetter thunk;
+        if (i.opcode == 0xE9 && i.relative && ReadsAsManagerThunk(image, i.target, thunk)) stores.insert({thunk.manager, thunk.slot});
+    }
+    if (stores.size() != 1)
+        throw std::runtime_error("the light manager's transform setter hands transforms on to " + std::to_string(stores.size()) +
+                                 " stores; one was expected");
+    LightStore s;
+    s.store = stores.begin()->first;
+    s.set = stores.begin()->second;
+
+    const std::int64_t offset = TransformOffset(setterCode);
+    if (!offset) throw std::runtime_error("the light manager's transform setter does not take every light's transform from one offset");
+
+    std::size_t makers = 0, getters = 0;
+    std::vector<Insn> maker;
+    for (std::uint32_t slot = 0; slot < kManagerSlotReach && image.Has(managerTable + slot * 8ull, 8); ++slot) {
+        std::uint64_t pointer;
+        std::memcpy(&pointer, image.At(managerTable + slot * 8), 8);
+        const std::uint64_t fn = pointer - image.PointersAt();
+        if (pointer < image.PointersAt() || fn > 0xFFFFFFFFull || !image.Decode(static_cast<std::uint32_t>(fn))) break;
+        std::vector<Insn> code = FunctionCode(image, static_cast<std::uint32_t>(fn));
+        if (SplitsLightHandle(image, static_cast<std::uint32_t>(fn)) && ReturnsPast(code, offset)) {
+            ++getters;
+            s.transformOf = slot * 8;
+        }
+        const std::uint32_t setParent = ParentSlot(image, code, s.store);
+        if (!setParent) continue;
+        ++makers;
+        s.create = slot * 8;
+        s.setParent = setParent;
+        maker = std::move(code);
+    }
+    if (makers != 1)
+        throw std::runtime_error(std::to_string(makers) + " of the light manager's functions hang a light from the transform its description "
+                                 "names; one was expected");
+
+    if (getters != 1)
+        throw std::runtime_error(std::to_string(getters) + " of the light manager's functions return where a light's transform handle is kept; "
+                                 "one was expected");
+
+    std::set<std::uint32_t> creates;
+    for (const Insn& i : maker)
+        if (IsCall(i)) KeptHandles(FunctionCode(image, i.target), s.store, creates);
+    if (creates.size() != 1)
+        throw std::runtime_error("making a light keeps a handle from " + std::to_string(creates.size()) +
+                                 " of the transform store's functions; one was expected");
+    s.createTransform = *creates.begin();
+    return s;
 }
 
 Fades DiscoverFades(const Image& image) {

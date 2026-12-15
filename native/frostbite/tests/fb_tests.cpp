@@ -11,6 +11,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -23,6 +24,7 @@
 #include "check.h"
 #include "discover.h"
 #include "fb_math.h"
+#include "light_parents.h"
 #include "profile.h"
 
 using namespace uht::frostbite;
@@ -506,6 +508,173 @@ void DiscoveryFindsTheLightManager() {
     CHECK(!found::SplitsLightHandle(image, 0x1080));
 }
 
+// The light manager's table, its transform setter handing on to the transform store, and its maker of lights, which
+// hangs a light from its description's parent and makes the light's transform, as Dead Space lays them out.
+enum class StoreFault { kNone, kTwoStores, kNoParent, kNoGetter, kHandleDropped };
+constexpr std::uint32_t kManagerTable = Assembler::kRdata + 0x500, kStoreSetter = 0x1700;
+
+std::vector<std::uint8_t> LightStoreShapedLikeDeadSpace(StoreFault fault) {
+    Assembler a;
+    const std::uint32_t store = Assembler::kData + 0x400, other = Assembler::kData + 0x408;
+    const std::uint32_t setThunk = 0x1780, parentThunk = 0x17A0, otherThunk = 0x17C0, maker = 0x1800, makeTransform = 0x1880, keep = 0x18C0,
+                        leaf = 0x1900, getter = 0x1940;
+    const auto thunk = [&](std::uint32_t at, std::uint32_t global, std::uint8_t slot) {
+        a.Org(at);
+        a.Op({0x4C, 0x8B, 0xC9});                      // mov r9, rcx
+        a.Op({0x4C, 0x8B, 0xC2});                      // mov r8, rdx
+        a.Op({0x48, 0x8B, 0x0D}); a.Rip(global);       // mov rcx, [rip+global]
+        a.Op({0x41, 0x8B, 0x11});                      // mov edx, [r9]
+        a.Op({0x48, 0x8B, 0x01});                      // mov rax, [rcx]
+        a.Op({0xFF, 0x60, slot});                      // jmp [rax+slot]
+    };
+    thunk(setThunk, store, 0x38);
+    thunk(parentThunk, store, 0x58);
+    thunk(otherThunk, other, 0x38);
+
+    a.Org(kStoreSetter);
+    for (const std::uint32_t to : {setThunk, fault == StoreFault::kTwoStores ? otherThunk : setThunk}) {
+        a.Op({0x48, 0x8B, 0xD3});                      // mov rdx, rbx
+        a.Op({0x48, 0x8D, 0x48, 0x14});                // lea rcx, [rax+0x14]
+        a.Op({0xE9}); a.Rip(to);                       // jmp thunk
+    }
+    a.Op({0xC3});                                      // ret
+    a.Function(kStoreSetter, a.Here());
+
+    a.Org(maker);
+    a.Call(makeTransform);
+    a.Call(keep);
+    a.Op({0x83, 0x7F, 0x54, 0x00});                    // cmp dword [rdi+0x54], 0
+    a.Op({0x48, 0x8D, 0x57, static_cast<std::uint8_t>(fault == StoreFault::kNoParent ? 0x58 : 0x54)});  // lea rdx, [rdi+0x54]
+    a.Op({0x74, 0x09});                                // je past the call
+    a.Op({0x48, 0x8D, 0x4E, 0x14});                    // lea rcx, [rsi+0x14]
+    a.Call(parentThunk);
+    a.Op({0xC3});                                      // ret
+    a.Function(maker, a.Here());
+
+    a.Org(makeTransform);
+    a.Op({0x48, 0x8B, 0x0D}); a.Rip(store);            // mov rcx, [rip+store]
+    a.Op({0x48, 0x8B, 0x01});                          // mov rax, [rcx]
+    a.Op({0xFF, 0x50, 0x20});                          // call [rax+0x20]
+    if (fault != StoreFault::kHandleDropped) a.Op({0x89, 0x07});  // mov [rdi], eax
+    a.Op({0x48, 0x8B, 0x0D}); a.Rip(store);            // mov rcx, [rip+store]
+    a.Op({0x4C, 0x8B, 0x01});                          // mov r8, [rcx]
+    a.Op({0x41, 0xFF, 0x50, 0x18});                    // call [r8+0x18]
+    a.Op({0xC3});                                      // ret
+    a.Function(makeTransform, a.Here());
+
+    // Takes a share in a transform, and keeps a handle of its own after the call, not the one returned.
+    a.Org(keep);
+    a.Op({0x48, 0x8B, 0x0D}); a.Rip(store);            // mov rcx, [rip+store]
+    a.Op({0x48, 0x8B, 0x01});                          // mov rax, [rcx]
+    a.Op({0xFF, 0x50, 0x10});                          // call [rax+0x10]
+    a.Op({0x89, 0x3B});                                // mov [rbx], edi
+    a.Op({0xC3});                                      // ret
+    a.Function(keep, a.Here());
+    a.Org(leaf);
+    a.Op({0xC3});                                      // ret
+
+    a.Org(getter);
+    a.Op({0x48, 0x83, 0xEC, 0x28});                    // sub rsp, 0x28
+    a.Op({0x8B, 0xC2});                                // mov eax, edx
+    a.Op({0x81, 0xE2}); a.Dword(0x1FFFFFFF);           // and edx, 0x1fffffff
+    a.Op({0xC1, 0xE8, 0x1D});                          // shr eax, 0x1d
+    a.Op({0x48, 0x83, 0xC0, static_cast<std::uint8_t>(fault == StoreFault::kNoGetter ? 0x18 : 0x14)});  // add rax, 0x14
+    a.Op({0x48, 0x83, 0xC4, 0x28});                    // add rsp, 0x28
+    a.Op({0xC3});                                      // ret
+    a.Function(getter, a.Here());
+
+    std::uint32_t at = kManagerTable;
+    for (const std::uint32_t fn : {leaf, leaf, maker, leaf, kStoreSetter, getter}) {
+        a.Org(at);
+        a.Dword(static_cast<std::int32_t>(fn));
+        a.Dword(0);
+        at += 8;
+    }
+    return a.Finish();
+}
+
+void DiscoveryFindsWhatLightsHangFrom() {
+    const auto read = [](StoreFault fault) {
+        const std::vector<std::uint8_t> img = LightStoreShapedLikeDeadSpace(fault);
+        return found::DiscoverLightStore(found::Image(img.data(), img.size(), 0), kManagerTable, kStoreSetter);
+    };
+    const found::LightStore s = read(StoreFault::kNone);
+    CHECK(s.store == Assembler::kData + 0x400 && s.set == 0x38 && s.create == 0x10 && s.transformOf == 0x28 && s.setParent == 0x58 && s.createTransform == 0x20);
+    const auto refuses = [&](StoreFault fault, const char* needle) {
+        try {
+            read(fault);
+        } catch (const std::runtime_error& e) {
+            return std::string(e.what()).find(needle) != std::string::npos;
+        }
+        return false;
+    };
+    CHECK(refuses(StoreFault::kTwoStores, "2 stores"));
+    CHECK(refuses(StoreFault::kNoParent, "0 of the light manager's functions"));
+    CHECK(refuses(StoreFault::kNoGetter, "0 of the light manager's functions return"));
+    CHECK(refuses(StoreFault::kHandleDropped, "0 of the transform store's functions"));
+}
+
+void ATransformIsALightsParentWhicheverIsMadeFirst() {
+    const auto parents = std::make_unique<LightParents>();
+    // Dead Space's flashlight beam: its transform is made, then hung, and the light made last (rig run r10).
+    parents->Made(0x32F);
+    parents->Made(0x1EF5);
+    parents->Hung(0x1EF5, 0x32F);
+    CHECK(!parents->Has(0x32F));
+    parents->LightMade(0x1EF5);
+    CHECK(parents->Has(0x32F) && !parents->Has(0x1EF5));
+    // Hung once the light is made.
+    parents->Made(0x200);
+    parents->LightMade(0x200);
+    CHECK(!parents->Has(0x201));
+    parents->Hung(0x200, 0x201);
+    CHECK(parents->Has(0x201));
+    // A transform that is no light's, and a light with no parent.
+    parents->Made(0x300);
+    parents->Hung(0x300, 0x301);
+    parents->Made(0x400);
+    parents->LightMade(0x400);
+    parents->Hung(0x400, 0);
+    parents->LightMade(0);
+    CHECK(!parents->Has(0x301) && !parents->Has(0));
+}
+
+void AParentIsForgottenWhenItsHandleIsGivenOutAgain() {
+    const auto parents = std::make_unique<LightParents>();
+    parents->Made(0x1D8E);
+    parents->Hung(0x1D8E, 0x1E33);
+    parents->LightMade(0x1D8E);
+    CHECK(parents->Has(0x1E33) && !parents->Has(0x11E33));
+    parents->Made(0x11E33);
+    CHECK(parents->Has(0x1E33));
+    parents->Made(0x1E33);
+    CHECK(!parents->Has(0x1E33));
+    // The light's own handle given out again: what it hung from, and that it was a light's, are gone with it.
+    parents->Made(0x1D8E);
+    parents->LightMade(0x1D8E);
+    CHECK(!parents->Has(0x1E33));
+    parents->Made(0x1D8E);
+    parents->Hung(0x1D8E, 0x1E33);
+    CHECK(!parents->Has(0x1E33));
+}
+
+void AParentStaysOneWhileAnyLightHangsFromIt() {
+    const auto parents = std::make_unique<LightParents>();
+    for (const std::uint32_t light : {0x10u, 0x11u}) {
+        parents->Made(light);
+        parents->Hung(light, 0x20);
+        parents->LightMade(light);
+        parents->LightMade(light);
+    }
+    parents->Hung(0x10, 0x21);
+    CHECK(parents->Has(0x20) && parents->Has(0x21));
+    parents->Hung(0x10, 0);
+    CHECK(parents->Has(0x20) && !parents->Has(0x21));
+    // The last light's handle given out again: nothing hangs from the parent, though its own handle is still in use.
+    parents->Made(0x11);
+    CHECK(!parents->Has(0x20));
+}
+
 // A camera looking along unit `dir` from `at`, its up as near `toward` as `dir` lets it be.
 nd::Camera Looking(const V3& dir, const V3& at, const V3& toward = {0, 1, 0}) {
     const V3 left = nd::Cross(toward, dir);
@@ -594,6 +763,28 @@ void TheWeaponLightTurnsOneAndAHalfTimesTheHead() {
     CHECK(NearV(V3{rows[3][0], rows[3][1], rows[3][2]}, gun, 1e-6));
 }
 
+// Dead Space's flashlight beam (rig run r7): the light hangs from a transform 1.4 m from the camera, half a turn about
+// up from it, and never moves in it. The parent is told as the weapon's and turned, and the beam, read through it,
+// leads a head turn of 20 degrees by 30 from the same place.
+void ABeamHungFromAnotherTransformTurnsWithIt() {
+    const nd::Camera clean = Looking({0, 0, -1}, {0, 1.6, 0});
+    const double yaw = 20 / nd::kDegPerRad, lead = 30 / nd::kDegPerRad;
+    const nd::Camera drawn = Looking({std::sin(yaw), 0, -std::cos(yaw)}, {0, 1.6, 0});
+    const V3 at{0, 1.6, -1.4};
+    float parent[4][4], c[4][4], d[4][4];
+    LightRows(parent, {0, 0, 1}, at);
+    const float hung[4][4] = {{-1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, -1, 0}, {0, 0, 0, 1}};
+    const beam::Fit f = beam::Measure(parent, clean);
+    CHECK(beam::Takes(f) && f.axis == 2 && !f.negative);
+    WriteTransform(clean, &c[0][0]);
+    WriteTransform(drawn, &d[0][0]);
+    cameraunlock::effects::CarryTurn(parent, c, d, 1.5);
+    V3 beam{0, 0, 0};
+    for (int i = 0; i < 3; ++i) beam = beam + V3{parent[i][0], parent[i][1], parent[i][2]} * -static_cast<double>(hung[2][i]);
+    CHECK(NearV(beam, {std::sin(lead), 0, -std::cos(lead)}, 1e-5));
+    CHECK(NearV(V3{parent[3][0], parent[3][1], parent[3][2]}, at, 1e-6));
+}
+
 bool ThrowsWith(const std::string& text, const char* needle) {
     try {
         profile::Parse(text, "test.toml");
@@ -654,6 +845,9 @@ struct Build {
     // slots of tables with nothing behind them.
     std::uint32_t lightSetterFn;
     std::uint32_t emptyReturn;
+    // The light manager's table, which is read only in a running game too, and what lights hang from.
+    std::uint32_t managerTable;
+    found::LightStore lightStore;
     found::Planes planes;
 };
 
@@ -674,6 +868,11 @@ const Build kBuilds[] = {
      // +2D970A0 (add rcx, 0x60; jmp +299C830), the thunk's global +56F2C08 and slot +20; the manager made at +2A87F90 with
      // its table at +4634B78, whose slot 4 is +2AC91E0, and the empty return +32C900.
      {0x56F2C08, 0x20}, 0x2AC91E0, 0x32C900,
+     // The transform store was read by hand off the running game's code (2026-12-15): the setter at +2AC91E0 jumps to the
+     // thunk +2677CC0 (global +56B5B20, slot +38), the manager's slot 2 is +2A955C0, which hangs a light from its
+     // description's parent by the thunk +2677A40 (slot +58), slot 12 is
+     // +2AA60A0, which returns a light plus 14, and +26658F0 keeps the handle the store's slot +20 returns.
+     0x4634B78, {0x56B5B20, 0x38, 0x10, 0x60, 0x58, 0x20},
      // The near and far planes were read off the exe file by hand (2026-12-06): the view setup loads +C0 into xmm7 and
      // +D8 into xmm6, hands them to +2298710 and +22985D0, which store slot +110 and +114, and on its fallback path
      // adds xmm7 into xmm6.
@@ -755,6 +954,11 @@ void InstalledBuilds() {
             CHECK(planes.descNear == b.planes.descNear && planes.descFar == b.planes.descFar);
             const found::Image image(bytes.data(), bytes.size(), nt->OptionalHeader.ImageBase);
             CHECK(found::SplitsLightHandle(image, b.lightSetterFn) && !found::SplitsLightHandle(image, b.emptyReturn));
+            const found::LightStore s = found::DiscoverLightStore(image, b.managerTable, b.lightSetterFn);
+            std::printf("  lights' transforms: store %X, setter in slot +%X, lights made in slot +%X and their transforms read in +%X, transforms hung in slot +%X and made in slot +%X\n",
+                        s.store, s.set, s.create, s.transformOf, s.setParent, s.createTransform);
+            CHECK(s.store == b.lightStore.store && s.set == b.lightStore.set && s.create == b.lightStore.create &&
+                  s.transformOf == b.lightStore.transformOf && s.setParent == b.lightStore.setParent && s.createTransform == b.lightStore.createTransform);
         }
         if (!known) std::printf("  (no values are recorded for this build; discovery ran without a check against them)\n");
     }
@@ -886,9 +1090,14 @@ int main() {
     Run("TheClockGateHoldsMenusAndLoads", TheClockGateHoldsMenusAndLoads);
     Run("DiscoveryReadsTheShapes", DiscoveryReadsTheShapes);
     Run("DiscoveryFindsTheLightManager", DiscoveryFindsTheLightManager);
+    Run("DiscoveryFindsWhatLightsHangFrom", DiscoveryFindsWhatLightsHangFrom);
+    Run("ATransformIsALightsParentWhicheverIsMadeFirst", ATransformIsALightsParentWhicheverIsMadeFirst);
+    Run("AParentStaysOneWhileAnyLightHangsFromIt", AParentStaysOneWhileAnyLightHangsFromIt);
+    Run("AParentIsForgottenWhenItsHandleIsGivenOutAgain", AParentIsForgottenWhenItsHandleIsGivenOutAgain);
     Run("DiscoveryFindsTheNearAndFarPlanes", DiscoveryFindsTheNearAndFarPlanes);
     Run("TheWeaponLightIsToldFromTheWorldsLamps", TheWeaponLightIsToldFromTheWorldsLamps);
     Run("TheWeaponLightTurnsOneAndAHalfTimesTheHead", TheWeaponLightTurnsOneAndAHalfTimesTheHead);
+    Run("ABeamHungFromAnotherTransformTurnsWithIt", ABeamHungFromAnotherTransformTurnsWithIt);
     Run("ProfilesNameNoPaths", ProfilesNameNoPaths);
     Run("FirstPersonTakesAnEyeOffsetAndAKey", FirstPersonTakesAnEyeOffsetAndAKey);
     Run("TheEyeWalksEvenlyThroughReadingsAFrameAhead", TheEyeWalksEvenlyThroughReadingsAFrameAhead);
