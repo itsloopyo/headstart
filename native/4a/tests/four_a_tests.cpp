@@ -198,14 +198,17 @@ void Frame() {
     Check(same, "and carried back it is the record the game's own camera made");
 }
 
-// The Redux crosshair, moved by CrosshairShift in a 1024 by 768 UI stretched
-// over the screen, lands on the pixel where the drawn view's view-projection,
-// built as the camera block keeps it (row vectors times view times
-// projection), puts a point 10 km along the clean aim, on 16:9, 21:9 and 32:9
-// screens, at the game's own FOV and a wider one, through turns and a roll.
+// The Redux crosshair, its viewport moved by CrosshairShift and Moved, lands on
+// the pixel where the drawn view's view-projection, built as the camera block
+// keeps it (row vectors times view times projection), puts a point 10 km along
+// the clean aim, on 4:3, 16:9, 21:9 and 32:9 screens, at the game's own FOV and a wider one, through turns and a roll.
 // The shift is the clean aim's direction, so a lean's parallax on a near
 // target is not covered. Unmoved, as before (2026-12-06), it sat in the
-// middle, hundreds of pixels off.
+// middle, hundreds of pixels off. Moved within the
+// UI's viewport, as before 2026-12-15, it went a third of the way across at
+// 32:9, where that viewport is the middle third of the screen. Held for a UI
+// over the whole screen and in the middle third, and for a fullscreen mode the
+// display stretches, whose pixels are not square.
 void CrosshairOnAim() {
     std::printf("Crosshair on the aim\n");
     const float f[3] = {0, 0, 1}, u[3] = {0, 1, 0}, r[3] = {1, 0, 0}, p[3] = {2, 3, 4};
@@ -214,7 +217,12 @@ void CrosshairOnAim() {
         double pitch, yaw, roll;
     };
     const Head heads[] = {{8, 25, 0}, {-12, -40, 0}, {5, 30, 12}, {20, -10, -8}, {0, 60, 0}};
-    const std::pair<int, int> screens[] = {{1920, 1080}, {2560, 1080}, {3440, 1440}, {5120, 1440}};
+    struct Screen {
+        int w, h;
+        double aspect;  // of the projection: the display's
+    };
+    const Screen screens[] = {{1024, 768, 4.0 / 3}, {1920, 1080, 16.0 / 9}, {2560, 1080, 64.0 / 27}, {3440, 1440, 43.0 / 18},
+                              {5120, 1440, 32.0 / 9}, {1920, 1080, 32.0 / 9}, {1024, 768, 16.0 / 9}};
     const auto multiply = [](const double (&a)[16], const double (&b)[16], double (&out)[16]) {
         for (int row = 0; row < 4; ++row)
             for (int col = 0; col < 4; ++col) {
@@ -222,19 +230,19 @@ void CrosshairOnAim() {
                 for (int k = 0; k < 4; ++k) out[row * 4 + col] += a[row * 4 + k] * b[k * 4 + col];
             }
     };
-    for (const auto& [w, h] : screens)
+    for (const auto& [w, h, aspect] : screens)
         for (const double vfov : {50.625, 65.0})
             for (const Head& head : heads) {
                 const float m11 = static_cast<float>(1.0 / std::tan(vfov * 3.14159265358979323846 / 360.0));
-                const float m00 = m11 * h / w;
+                const float m00 = static_cast<float>(m11 / aspect);
                 SharedView posed = ToShared(clean);
                 posed.rotation = {posed.rotation.pitch + head.pitch, posed.rotation.yaw + head.yaw, head.roll};
                 const Camera drawn = ToEngine(posed, clean);
-                UiShift shift{};
+                ScreenShift shift{};
                 char what[200];
-                std::snprintf(what, sizeof(what), "%dx%d at %.1f degrees, head pitch %.0f yaw %.0f roll %.0f", w, h, vfov, head.pitch, head.yaw,
+                std::snprintf(what, sizeof(what), "%dx%d on a %.2f display at %.1f degrees, head pitch %.0f yaw %.0f roll %.0f", w, h, aspect, vfov, head.pitch, head.yaw,
                               head.roll);
-                if (!Check(CrosshairShift(clean, drawn, m00, m11, 512, 384, shift), std::string("the aim is ahead of the view at ") + what))
+                if (!Check(CrosshairShift(clean, drawn, m00, m11, shift), std::string("the aim is ahead of the view at ") + what))
                     continue;
                 // The view: the drawn axes as columns, the eye's offset along each below them.
                 double view[16] = {}, projection[16] = {}, viewProjection[16];
@@ -252,16 +260,24 @@ void CrosshairOnAim() {
                 for (int col = 0; col < 4; ++col)
                     for (int k = 0; k < 4; ++k) clip[col] += point[k] * viewProjection[k * 4 + col];
                 const double aimX = (clip[0] / clip[3] + 1) / 2 * w, aimY = (1 - clip[1] / clip[3]) / 2 * h;
-                const double crossX = (512 + shift.x) / 1024 * w, crossY = (384 + shift.y) / 768 * h;
-                Check(std::fabs(crossX - aimX) < 0.5 && std::fabs(crossY - aimY) < 0.5, std::string("the crosshair is on the aim's pixel at ") + what);
+                // A third cut to whole pixels is up to a pixel off the middle already.
+                for (const Viewport ui : {Viewport{0, 0, w, h}, Viewport{w / 3, 0, w / 3, h}}) {
+                    const Viewport moved = Moved(ui, shift);
+                    Check(moved.width == ui.width && moved.height == ui.height && std::fabs(moved.x + moved.width / 2.0 - aimX) <= (ui.x ? 2 : 1) &&
+                              std::fabs(moved.y + moved.height / 2.0 - aimY) <= 1,
+                          std::string(ui.x ? "the middle of a UI in the middle third" : "the middle of a UI over the screen") +
+                              " is on the aim's pixel at " + what);
+                }
                 Check(std::hypot(w / 2.0 - aimX, h / 2.0 - aimY) > 40, std::string("where the middle of the screen is not, at ") + what);
             }
-    UiShift none{};
-    Check(CrosshairShift(clean, clean, 1.2f, 2.1f, 512, 384, none) && std::fabs(none.x) < 1e-4 && std::fabs(none.y) < 1e-4,
+    ScreenShift none{};
+    Check(CrosshairShift(clean, clean, 1.2f, 2.1f, none) && std::fabs(none.x) < 1e-4 && std::fabs(none.y) < 1e-4,
           "with no head pose the crosshair stays in the middle");
     SharedView back = ToShared(clean);
     back.rotation.yaw += 120;
-    Check(!CrosshairShift(clean, ToEngine(back, clean), 1.2f, 2.1f, 512, 384, none), "an aim behind the drawn view has no place on it");
+    Check(!CrosshairShift(clean, ToEngine(back, clean), 1.2f, 2.1f, none), "an aim behind the drawn view has no place on it");
+    back.rotation.yaw -= 31;
+    Check(!CrosshairShift(clean, ToEngine(back, clean), 1.2f, 2.1f, none), "nor has one at 89 degrees, screens away from the view");
 }
 
 void Carry() {
@@ -912,17 +928,40 @@ struct RenderSynthetic {
     // The crosshair in the shape FindCrosshair matches: the function naming
     // "ui.ui_crosshair" hands the hud manager's widget at +0x180 to its
     // loader; the widget's draw reads 512 and 384, stores each tick's place at
-    // +0x44 and +0x48 and hands each tick to one element draw; the hud
-    // manager's update hands the draw the widget at +`handed`.
+    // +0x44 and +0x48, hands each tick to one element draw; the hud
+    // manager's update hands the draw the widget at +`handed`. The viewport's
+    // setter writes `command` and is handed `contexts` static objects.
     std::uint32_t elementDraw = 0, crosshairDraw = 0;
+    std::uint32_t setViewport = 0;
+    static constexpr std::uint32_t viewportContext = kData + 0x300;
     std::vector<std::uint32_t> tickReturns;
-    void AddCrosshair(std::vector<std::uint32_t> ticks, std::uint32_t handed) {
+    void AddCrosshair(std::vector<std::uint32_t> ticks, std::uint32_t handed, std::uint32_t command = 0x7000000A, int contexts = 1) {
         const std::uint32_t name = kRdata + 0x200, wide = kRdata + 0x220, high = kRdata + 0x224;
         std::memcpy(&image[name], "ui.ui_crosshair", 16);
         const float half[2] = {512.0f, 384.0f};
         std::memcpy(&image[wide], half, 8);
-        elementDraw = Function([&] { Bytes({0xC3}); });       // ret
+        elementDraw = Function([&] {
+            Bytes({0xC3});  // ret
+        });
         const std::uint32_t load = Function([&] { Bytes({0xC3}); });  // ret
+        const auto writesCommand = [&] {
+            Bytes({0xC7, 0x00}), U32(at, command), at += 4;  // mov dword [rax], command
+            Bytes({0xC3});                                   // ret
+        };
+        setViewport = Function([&] {
+            Bytes({0x89, 0x91, 0xA0, 0x01, 0x00, 0x00});        // mov [rcx + 0x1A0], edx
+            Bytes({0x44, 0x89, 0x81, 0xA4, 0x01, 0x00, 0x00});  // mov [rcx + 0x1A4], r8d
+            Bytes({0x44, 0x89, 0x89, 0xA8, 0x01, 0x00, 0x00});  // mov [rcx + 0x1A8], r9d
+            writesCommand();
+        });
+        Function(writesCommand);  // a setter the compiler put in line
+        for (int i = 0; i < contexts; ++i)
+            Function([&] {
+                Rip({0x48, 0x8D, 0x0D}, viewportContext + 0x10 * i);  // lea rcx, [rip + context]
+                Bytes({0x45, 0x33, 0xC0});                            // xor r8d, r8d
+                Rip({0xE8}, setViewport);                             // call setViewport
+                Bytes({0xC3});                                        // ret
+            });
         Function([&] {
             Rip({0x48, 0x8D, 0x05}, name);                    // lea rax, [rip + "ui.ui_crosshair"]
             Bytes({0x48, 0x8B, 0x8B, 0x80, 0x01, 0x00, 0x00});  // mov rcx, [rbx + 0x180]
@@ -990,14 +1029,14 @@ void RenderCameraImages() {
         Crosshair expected;
         expected.elementDraw = s.elementDraw;
         expected.returns = s.tickReturns;
-        expected.position = 0x44;
-        expected.halfWidth = 512;
-        expected.halfHeight = 384;
+        expected.setViewport = s.setViewport;
+        expected.context = RenderSynthetic::viewportContext;
+        expected.viewport = 0x1A0;
         if (r.found && !(r.found->crosshair == expected))
             for (const std::string& n : r.found->notes) std::printf("    %s\n", n.c_str());
         Check(r.found && r.found->crosshair == expected && expected.returns.size() == 4,
               "the crosshair's draw is the one handed the widget the hud manager loads \"ui.ui_crosshair\" into, its ticks the elements it "
-              "hands one element draw, and their place the two floats it stores in each");
+              "hands one element draw, and the viewport's setter the one that keeps what it is handed");
     }
     {
         RenderSynthetic s;
@@ -1012,6 +1051,20 @@ void RenderCameraImages() {
         s.AddCrosshair({0x80}, 0x180);
         const Resolution r = Resolve(s.View(), profile::Profile{});
         Check(r.found && r.found->crosshair == Crosshair{}, "nor is one that draws a single element");
+    }
+    {
+        RenderSynthetic s;
+        s.AddCrosshair({0x80, 0x100, 0x180, 0x200}, 0x180, 0x7000000B);
+        const Resolution r = Resolve(s.View(), profile::Profile{});
+        Check(r.found && r.found->crosshair == Crosshair{} &&
+                  HasNote(*r.found, "discovery: no crosshair, so it stays in the middle of the screen: 0 of the 0 functions that write the viewport command"),
+              "with no viewport setter the crosshair is not taken as found");
+    }
+    {
+        RenderSynthetic s;
+        s.AddCrosshair({0x80, 0x100, 0x180, 0x200}, 0x180, 0x7000000A, 2);
+        const Resolution r = Resolve(s.View(), profile::Profile{});
+        Check(r.found && r.found->crosshair == Crosshair{}, "nor with a setter handed two objects");
     }
     {
         const RenderSynthetic s({0x60, 0x78, 0x6C}, false, true, 1, RenderSynthetic::kMovRdiR8, true, 1, 1);
@@ -1778,8 +1831,8 @@ void InstalledGame(const std::string& path) {
         // tick's place at +0x44 and +0x48 of the elements at +0x80, +0x100,
         // +0x180 and +0x200 and hands each to 0x67DBE0; the hud manager's
         // update hands the draw [r15 + 0x180] at 0x285006.
-        Check(r.found->crosshair == Crosshair{0x67DBE0, {0x52114C, 0x521172, 0x521198, 0x5211BE}, 0x44, 512, 384},
-              "the crosshair's four ticks are handed to the element draw at 0x67DBE0, their place at +0x44");
+        Check(r.found->crosshair == Crosshair{0x67DBE0, {0x52114C, 0x521172, 0x521198, 0x5211BE}, 0xEDA90, 0xF54EE0, 0x1A0},
+              "the crosshair's four ticks are handed to the element draw at 0x67DBE0, and 0xEDA90 sets the viewport 0xF54EE0 keeps at +0x1A0");
     }
 
     // The Enhanced Edition, Steam, 2026-08-27 (TimeDateStamp 0x6A9046B0,

@@ -39,7 +39,8 @@ bool ResolveRenderCamera(const Image& img, const Analysis& an, Resolved& r, Fail
     else
         r.notes.push_back("discovery: the crosshair's draw hands its " + std::to_string(r.crosshair.returns.size()) + " ticks to " +
                           Hex(r.crosshair.elementDraw) + " (returning to" + shape::HexList(r.crosshair.returns) +
-                          "), each tick's place at +" + Hex(r.crosshair.position));
+                          "), and the viewport is set by " + Hex(r.crosshair.setViewport) + " on " + Hex(r.crosshair.context) +
+                          ", which keeps it at +" + Hex(r.crosshair.viewport));
     Optional hudStep;
     HudPlacement hud;
     HudFov hudFov;

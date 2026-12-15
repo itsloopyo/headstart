@@ -181,15 +181,15 @@ inline void HudOnAim(const Camera& clean, const Camera& drawn, double tanRatio, 
     OntoClean(drawn, hud, matrix + 12, scratch);
 }
 
-// How far the crosshair moves, in the units of a UI `halfWidth` * 2 by
-// `halfHeight` * 2 stretched over the screen with y down, to sit where the
-// drawn view's projection (`m00`, `m11`) puts the clean aim: the clean forward
-// as a direction, which a lean does not move. False when that direction is not
-// ahead of the drawn view.
-struct UiShift {
+// How far the crosshair moves, in halves of the screen's width and height with
+// y down, to sit where the drawn view's projection (`m00`, `m11`) puts the
+// clean aim: the clean forward as a direction, which a lean does not move.
+// False when that is behind the drawn view or far off the screen.
+struct ScreenShift {
     float x, y;
 };
-inline bool CrosshairShift(const Camera& clean, const Camera& drawn, float m00, float m11, float halfWidth, float halfHeight, UiShift& out) {
+inline bool CrosshairShift(const Camera& clean, const Camera& drawn, float m00, float m11, ScreenShift& out) {
+    constexpr float kFarOff = 4;
     double along = 0, across = 0, up = 0;
     for (int i = 0; i < 3; ++i) {
         along += double(clean.forward[i]) * drawn.forward[i];
@@ -197,8 +197,23 @@ inline bool CrosshairShift(const Camera& clean, const Camera& drawn, float m00, 
         up += double(clean.forward[i]) * drawn.up[i];
     }
     if (!(along > 1e-6)) return false;
-    out = {static_cast<float>(halfWidth * m00 * across / along), static_cast<float>(-halfHeight * m11 * up / along)};
-    return true;
+    out = {static_cast<float>(m00 * across / along), static_cast<float>(-m11 * up / along)};
+    return std::fabs(out.x) < kFarOff && std::fabs(out.y) < kFarOff;
+}
+
+// A viewport's left, top, width and height in pixels, as the engine keeps the
+// current one.
+struct Viewport {
+    std::int32_t x, y, width, height;
+};
+// `ui`, the viewport the UI is drawn in, moved by `shift`. The UI's viewport is
+// in the middle of the screen but need not cover it: at 32:9 it is the middle
+// third, so the screen is the viewport and as much again as is left of it.
+inline Viewport Moved(const Viewport& ui, const ScreenShift& shift) {
+    const auto moved = [](std::int32_t at, std::int32_t size, float halves) {
+        return at + static_cast<std::int32_t>(std::lround(halves * (2 * at + size) / 2));
+    };
+    return {moved(ui.x, ui.width, shift.x), moved(ui.y, ui.height, shift.y), ui.width, ui.height};
 }
 
 // The vertical FOV, in degrees, a projection's m11 gives; 0 for one that is not a projection.

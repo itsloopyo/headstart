@@ -333,21 +333,27 @@ std::uintptr_t __fastcall PlaceDetour(void* item, float* matrix, float sway) {
 }
 
 // The crosshair (discovery.h, FindCrosshair). Its draw puts the ticks round
-// the middle of the UI whatever the view, so each tick is moved, for its own
-// call of the element draw, by where the drawn view puts the clean aim, and put
-// back after. The update works the move out on each frame it poses; a frame it
-// leaves clean leaves the ticks where the game puts them.
+// the middle of the UI whatever the view, so for each tick's own call of the
+// element draw the viewport is moved by where the drawn view puts the clean
+// aim, and put back after. Moving the tick instead would lose it at 32:9 once
+// it left the middle third the UI's viewport covers there. The update works the
+// move out on each frame it poses; a frame it leaves clean leaves the ticks
+// where the game puts them.
 using ElementDrawFn = std::uintptr_t(__fastcall*)(void* element, float alpha, std::uintptr_t a3, float a4, std::uintptr_t a5,
                                                   std::uintptr_t a6, std::uintptr_t a7);
+using SetViewportFn = void(__fastcall*)(void* context, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height, float minDepth,
+                                        float maxDepth);
 ElementDrawFn g_originalElementDraw = nullptr;
+SetViewportFn g_setViewport = nullptr;
+std::uint8_t* g_viewportContext = nullptr;
 Crosshair g_crosshair;
 enum class Aim { Middle, Shifted, Behind };
 SRWLOCK g_shiftLock = SRWLOCK_INIT;
 Aim g_aim = Aim::Middle;
-UiShift g_shift{};
+ScreenShift g_shift{};
 std::atomic<bool> g_loggedShifted{false}, g_loggedBehind{false};
 
-void PublishCrosshair(Aim aim, UiShift shift) {
+void PublishCrosshair(Aim aim, ScreenShift shift) {
     AcquireSRWLockExclusive(&g_shiftLock);
     g_aim = aim;
     g_shift = shift;
@@ -365,23 +371,21 @@ std::uintptr_t __fastcall ElementDrawDetour(void* element, float alpha, std::uin
     if (!IsCrosshairTick(reinterpret_cast<std::uintptr_t>(_ReturnAddress()))) return g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7);
     AcquireSRWLockShared(&g_shiftLock);
     const Aim aim = g_aim;
-    const UiShift shift = g_shift;
+    const ScreenShift shift = g_shift;
     ReleaseSRWLockShared(&g_shiftLock);
     if (aim == Aim::Middle) return g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7);
     if (aim == Aim::Behind) {
-        if (!g_loggedBehind.exchange(true)) log::Line("crosshair: the clean aim is behind the drawn view, so the crosshair is not drawn");
+        if (!g_loggedBehind.exchange(true)) log::Line("crosshair: the clean aim is behind the drawn view or far off the screen, so the crosshair is not drawn");
         return 0;
     }
-    auto* const place = reinterpret_cast<float*>(static_cast<std::uint8_t*>(element) + g_crosshair.position);
-    const float x = place[0], y = place[1];
-    place[0] = x + shift.x;
-    place[1] = y + shift.y;
+    const Viewport ui = *reinterpret_cast<const Viewport*>(g_viewportContext + g_crosshair.viewport);
+    const Viewport moved = Moved(ui, shift);
+    g_setViewport(g_viewportContext, moved.x, moved.y, moved.width, moved.height, 0.0f, 1.0f);
     const std::uintptr_t result = g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7);
-    place[0] = x;
-    place[1] = y;
-    if (!g_loggedShifted.load(std::memory_order_relaxed) && (std::fabs(shift.x) >= 1 || std::fabs(shift.y) >= 1) && !g_loggedShifted.exchange(true))
-        log::Line("crosshair: the crosshair was drawn on the clean aim, %.1f across and %.1f down from the middle of the %.0f by %.0f UI", shift.x,
-                  shift.y, 2 * g_crosshair.halfWidth, 2 * g_crosshair.halfHeight);
+    g_setViewport(g_viewportContext, ui.x, ui.y, ui.width, ui.height, 0.0f, 1.0f);
+    if (!g_loggedShifted.load(std::memory_order_relaxed) && (moved.x != ui.x || moved.y != ui.y) && !g_loggedShifted.exchange(true))
+        log::Line("crosshair: the crosshair was drawn on the clean aim, %d across and %d down in pixels, in a UI %d by %d at %d %d", moved.x - ui.x,
+                  moved.y - ui.y, ui.width, ui.height, ui.x, ui.y);
     return result;
 }
 
@@ -510,9 +514,9 @@ std::uintptr_t __fastcall UpdateDetour(void* camera, std::uintptr_t flag) {
         g_frustumFinish(block + g_pipeline.frustum);
     }
     PublishEye(moved, clean, drawn, m11, projection[kM11Index]);
-    UiShift shift{};
+    ScreenShift shift{};
     if (!moved) PublishCrosshair(Aim::Middle, {});
-    else if (CrosshairShift(clean, drawn, projection[0], projection[kM11Index], g_crosshair.halfWidth, g_crosshair.halfHeight, shift))
+    else if (CrosshairShift(clean, drawn, projection[0], projection[kM11Index], shift))
         PublishCrosshair(Aim::Shifted, shift);
     else PublishCrosshair(Aim::Behind, {});
     g_updating.store(0, std::memory_order_release);
@@ -550,6 +554,8 @@ void InstallRenderCamera(const Resolved& resolved, std::uintptr_t moduleBase) {
     }
     if (!resolved.crosshair.returns.empty()) {
         g_crosshair = resolved.crosshair;
+        g_setViewport = reinterpret_cast<SetViewportFn>(moduleBase + resolved.crosshair.setViewport);
+        g_viewportContext = reinterpret_cast<std::uint8_t*>(moduleBase + resolved.crosshair.context);
         Hook(moduleBase + resolved.crosshair.elementDraw, reinterpret_cast<void*>(&ElementDrawDetour),
              reinterpret_cast<void**>(&g_originalElementDraw), "the UI's element draw");
         log::Line("view: made the hook on the UI's element draw at RVA 0x%X; the crosshair's ticks are drawn on the game's aim",

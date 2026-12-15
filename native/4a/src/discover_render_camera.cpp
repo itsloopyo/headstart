@@ -537,6 +537,65 @@ bool CalledWithWidget(const Analysis& an, std::uint32_t site, std::int64_t widge
     return false;
 }
 
+// Whether `fn` stores edx, r8d and r9d side by side off rcx as it was handed
+// them, and where.
+std::optional<std::uint32_t> StoresThreeArguments(const Analysis& an, std::uint32_t fn) {
+    constexpr int kRdx = 2;
+    std::map<int, std::set<std::int64_t>> stored;
+    std::set<int> held{kRdx, shape::kR8, shape::kR9};
+    for (const Insn& in : an.Function(fn)) {
+        if (shape::IsGprStore(in) && !in.rex_w && in.IsMem(insn::kRcx) && held.count(in.reg)) stored[in.reg].insert(in.disp);
+        if (insn::Clobbers(in, insn::kRcx)) break;
+        for (auto r = held.begin(); r != held.end();) r = insn::Clobbers(in, *r) ? held.erase(r) : std::next(r);
+    }
+    std::optional<std::uint32_t> at;
+    for (const std::int64_t d : stored[kRdx]) {
+        if (d <= 0 || d > 0xFFFF || !stored[shape::kR8].count(d + 4) || !stored[shape::kR9].count(d + 8)) continue;
+        if (at) return std::nullopt;
+        at = static_cast<std::uint32_t>(d);
+    }
+    return at;
+}
+
+bool FindViewportSetter(const Image& img, const Analysis& an, Crosshair& out, Fail& fail) {
+    constexpr std::uint32_t kViewportCommand = 0x7000000A;
+    const cameraunlock::memory::pe::Section& text = img.Text();
+    std::set<std::uint32_t> writers;
+    for (std::uint32_t at = text.rva; at + 4 <= text.rva + text.size; ++at) {
+        std::uint32_t v;
+        std::memcpy(&v, img.At(at), 4);
+        if (v != kViewportCommand) continue;
+        if (const std::uint32_t fn = an.PrimaryOf(at)) writers.insert(fn);
+    }
+    std::set<std::uint32_t> setters;
+    for (const std::uint32_t fn : writers)
+        if (const std::optional<std::uint32_t> field = StoresThreeArguments(an, fn)) {
+            setters.insert(fn);
+            out.setViewport = fn;
+            out.viewport = *field;
+        }
+    if (setters.size() != 1)
+        return fail("%zu of the %zu functions that write the viewport command store its x, y and width in the object they are handed, not one",
+                    setters.size(), writers.size());
+    std::set<std::uint32_t> contexts;
+    for (const cameraunlock::memory::x64::Ref& r : an.RelTo(out.setViewport)) {
+        const cameraunlock::memory::x64::Chunk* chunk = an.ChunkAt(r.site);
+        if (!chunk) continue;
+        const Insns& code = an.Function(chunk->primary);
+        const std::size_t idx = Analysis::IndexOf(code, r.site);
+        if (idx == SIZE_MAX) continue;
+        for (std::size_t i = idx; i-- > 0 && code[i].rva >= chunk->begin;) {
+            if (!insn::Clobbers(code[i], insn::kRcx)) continue;
+            if (insn::IsLea(code[i], insn::kRcx) && code[i].IsRipRelative()) contexts.insert(code[i].RipTarget());
+            break;
+        }
+    }
+    if (contexts.size() != 1)
+        return fail("the viewport's setter at %s is handed %zu static objects, not one", Hex(out.setViewport).c_str(), contexts.size());
+    out.context = *contexts.begin();
+    return true;
+}
+
 // The draw's ticks in `fn`: one callee handed rcx = lea [base + element] for
 // two or more elements, and the one place in each element both of whose
 // floats the function stores off the same base.
@@ -582,7 +641,6 @@ std::optional<Crosshair> CrosshairDraw(const Analysis& an, std::uint32_t fn) {
             if (places.size() != 1) continue;
             Crosshair x;
             x.elementDraw = callee;
-            x.position = static_cast<std::uint32_t>(*places.begin());
             for (const Call& c : list)
                 if (c.base == base) x.returns.push_back(c.ret);
             found.push_back(std::move(x));
@@ -609,13 +667,12 @@ bool FindCrosshair(const Image& img, const Analysis& an, Crosshair& out, Fail& f
         bool reached = false;
         for (const cameraunlock::memory::x64::Ref& r : an.RelTo(fn)) reached = reached || CalledWithWidget(an, r.site, widget);
         if (!reached) continue;
-        draw->halfWidth = kHalfWidth;
-        draw->halfHeight = kHalfHeight;
         found.push_back(std::move(*draw));
     }
     if (found.size() != 1)
         return fail("%zu functions read 512 and 384, draw two or more elements through one call each and are handed the widget at +%s, not one",
                     found.size(), Hex(static_cast<std::uint32_t>(widget)).c_str());
+    if (!FindViewportSetter(img, an, found[0], fail)) return false;
     out = std::move(found[0]);
     return true;
 }

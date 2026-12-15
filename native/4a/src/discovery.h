@@ -109,16 +109,19 @@ struct HudSway {
 
 // The Redux games' crosshair (FindCrosshair). The hud manager keeps a
 // ui_crosshair widget, and its draw places the widget's ticks round the middle
-// of a `halfWidth` * 2 by `halfHeight` * 2 UI stretched over the screen (1024
-// by 768: the ticks' widths are scaled by 4/3 over the screen's aspect so they
-// stay square) and hands each tick element to the UI's element draw in turn.
-// An element keeps its top left x and y as two floats at +`position`.
+// of a 1024 by 768 UI stretched over the viewport and hands each tick element
+// to the UI's element draw in turn, which issues that tick's own draw call.
 // `returns` are where those calls of the element draw return to.
+// `setViewport`(`context`, x, y, width, height, min depth, max depth) sets the
+// viewport, and the context, a static object, keeps the last one set at
+// +`viewport` as four ints. On a screen three times as wide as it is high the
+// engine draws the UI in the middle third (metro.exe 0x863155).
 struct Crosshair {
     std::uint32_t elementDraw = 0;
     std::vector<std::uint32_t> returns;
-    std::uint32_t position = 0;
-    float halfWidth = 0, halfHeight = 0;
+    std::uint32_t setViewport = 0;
+    std::uint32_t context = 0;
+    std::uint32_t viewport = 0;
 
     bool operator==(const Crosshair&) const = default;
 };
@@ -262,9 +265,12 @@ bool FindHudSway(const Analysis& an, std::uint32_t block, const BlockRows& rows,
 // element draw (0x67DBE0), each with rcx = lea [base + element] for at least
 // two elements, and stores two floats at the same place of each element; one
 // of its callers loads rcx with [reg + widget] for that call (0x285006, in the
-// hud manager's update, when the crosshair option is on). The owner reported
-// the Redux crosshair following the head, with g_show_crosshair on in both
-// games' user.cfg (2026-12-06).
+// hud manager's update, when the crosshair option is on). The viewport's
+// setter (0xEDA90) is the function that writes the render command 0x7000000A
+// and first stores its x, y and width side by side in the object it is handed;
+// its callers hand it one static object (0xF54EE0). The owner reported the
+// Redux crosshair following the head, with g_show_crosshair on in both games'
+// user.cfg (2026-12-06).
 bool FindCrosshair(const Image& img, const Analysis& an, Crosshair& out, Fail& fail);
 
 // The function that reads the console variable "hud_sync_with_camera" (the
