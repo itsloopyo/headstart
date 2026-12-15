@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.11] - 2026-12-15
+
+### Fixed
+
+- on Linux, a webcam whose own auto exposure leaves the picture dark gets HeadStart's shutter instead
+
 ## [0.1.10] - 2026-12-15
 
 ### Fixed
