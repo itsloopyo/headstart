@@ -31,9 +31,7 @@ namespace {
 
 namespace log = ::cameraunlock::logging;
 
-// Found in the running image at install; see mirror_discovery.h. The HUD
-// target's back buffer holds the finished, tonemapped world and nothing else
-// yet.
+// Found in the running image at install; see mirror_discovery.h.
 MirrorAddresses g_at{};
 
 // combine::CAMERA's layout, as discovery found it. The mirror pass saves and
@@ -73,8 +71,9 @@ using SetRenderTarget_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD,
                                                       IDirect3DSurface9*);
 using Reset_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 using QueryIssue_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DQuery9*, DWORD);
-using Clear_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR,
-                                            float, DWORD);
+using DrawPass_t = void(__fastcall*)(void* meshes, std::uint32_t pass, void* camera, void* unused,
+                                     std::uint8_t first, std::uint8_t last);
+
 
 SceneRender_t g_scene_render = nullptr;
 FrustumBounds_t g_frustum_bounds = nullptr;
@@ -83,7 +82,7 @@ FrustumPlanes_t g_frustum_planes = nullptr;
 SetRenderTarget_t g_set_render_target = nullptr;
 Reset_t g_reset = nullptr;
 QueryIssue_t g_query_issue = nullptr;
-Clear_t g_clear = nullptr;
+DrawPass_t g_draw_pass = nullptr;
 
 std::uintptr_t g_exe = 0;
 std::uint32_t g_player_slot = 0;
@@ -97,23 +96,16 @@ struct Target {
     IDirect3DSurface9* surface = nullptr;
 };
 Target g_targets[kMaxMirrors];
-// Where the glass was in front of the scene, drawn against the scene's depth
-// before the engine clears it for the passes that end the frame. By the time
-// the glass itself is drawn, the depth holds none of the cab.
-Target g_mask;
-bool g_mask_valid = false;
-// The scene's depth clears this frame: the first readies it for the scene, and
-// the glass is masked before each one after that.
-int g_scene_depth_clears = 0;
-bool g_logged_mask = false;
-bool g_logged_no_mask = false;
 UINT g_target_width = 0;
 UINT g_target_height = 0;
 
 bool g_in_scene = false;
 bool g_in_mirror_pass = false;
 IDirect3DSurface9* g_capture_into = nullptr;
-bool g_captured = false;
+enum class Capture { NotReached, Failed, Done };
+Capture g_capture = Capture::NotReached;
+// Whether each drawn mirror's target holds this frame's reflection.
+bool g_reflected[kMaxMirrors] = {};
 
 // What the main pass draws onto the glass this frame.
 std::vector<WorldGlass> g_drawn;
@@ -151,7 +143,6 @@ void SteadyFacings(std::vector<WorldGlass>& mirrors, float dt) {
 
 IDirect3DVertexShader9* g_glass_vs = nullptr;
 IDirect3DPixelShader9* g_glass_ps = nullptr;
-IDirect3DPixelShader9* g_mask_ps = nullptr;
 bool g_shaders_failed = false;
 bool g_state_block_failed = false;
 IDirect3DStateBlock9* g_saved_state = nullptr;
@@ -166,12 +157,11 @@ IDirect3DDevice9* Device() {
 }
 
 void ReleaseDeviceObjects() {
-    for (Target* t : {&g_targets[0], &g_targets[1], &g_mask}) {
-        if (t->surface) t->surface->lpVtbl->Release(t->surface);
-        if (t->texture) t->texture->lpVtbl->Release(t->texture);
-        *t = Target{};
+    for (Target& t : g_targets) {
+        if (t.surface) t.surface->lpVtbl->Release(t.surface);
+        if (t.texture) t.texture->lpVtbl->Release(t.texture);
+        t = Target{};
     }
-    g_mask_valid = false;
     g_target_width = g_target_height = 0;
     if (g_saved_state) g_saved_state->lpVtbl->Release(g_saved_state);
     g_saved_state = nullptr;
@@ -209,15 +199,6 @@ bool EnsureTargets(IDirect3DDevice9* dev) {
         }
         t.texture->lpVtbl->GetSurfaceLevel(t.texture, 0, &t.surface);
     }
-    const HRESULT hr = dev->lpVtbl->CreateTexture(dev, d.Width, d.Height, 1, D3DUSAGE_RENDERTARGET,
-                                                  D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &g_mask.texture, nullptr);
-    if (FAILED(hr)) {
-        log::Line("mirrors: could not create the %ux%u glass mask (0x%08lx)", d.Width, d.Height,
-                  static_cast<unsigned long>(hr));
-        ReleaseDeviceObjects();
-        return false;
-    }
-    g_mask.texture->lpVtbl->GetSurfaceLevel(g_mask.texture, 0, &g_mask.surface);
     g_target_width = d.Width;
     g_target_height = d.Height;
     log::Line("mirrors: created the %ux%u mirror targets", d.Width, d.Height);
@@ -244,10 +225,8 @@ using CompileShader_t = HRESULT(WINAPI*)(LPCSTR, UINT, const void*, void*, LPCST
 const char kGlassShader[] = R"(
 row_major float4x4 view_projection : register(c0);
 row_major float4x4 mirror_view_projection : register(c4);
-float4 tint : register(c0);  // x the reflectance, z 1 when the glass is masked
-float4 screen : register(c1);
+float4 tint : register(c0);  // x the reflectance
 sampler2D reflection : register(s0);
-sampler2D mask : register(s1);
 
 struct Glass {
     float4 position : POSITION;
@@ -261,14 +240,9 @@ Glass glass_vs(float3 p : POSITION) {
     return g;
 }
 
-float4 glass_ps(float4 mirror : TEXCOORD0, float2 pixel : VPOS) : COLOR {
-    if (tint.z > 0.5) clip(tex2D(mask, (pixel + 0.5) * screen.xy).r - 0.5);
+float4 glass_ps(float4 mirror : TEXCOORD0) : COLOR {
     float2 uv = mirror.xy / mirror.w * float2(0.5, -0.5) + 0.5;
     return float4(tex2D(reflection, uv).rgb * tint.x, 1.0);
-}
-
-float4 mask_ps() : COLOR {
-    return float4(1.0, 1.0, 1.0, 1.0);
 }
 )";
 
@@ -286,7 +260,7 @@ bool Compile(CompileShader_t compile, const char* entry, const char* profile, XB
 }
 
 bool EnsureShaders(IDirect3DDevice9* dev) {
-    if (g_glass_vs && g_glass_ps && g_mask_ps) return true;
+    if (g_glass_vs && g_glass_ps) return true;
     if (g_shaders_failed) return false;
     g_shaders_failed = true;
     HMODULE d3dx = GetModuleHandleW(L"d3dx9_43.dll");
@@ -298,21 +272,16 @@ bool EnsureShaders(IDirect3DDevice9* dev) {
     }
     XBuffer* vs = nullptr;
     XBuffer* ps = nullptr;
-    XBuffer* mps = nullptr;
-    bool ok = Compile(compile, "glass_vs", "vs_3_0", &vs) && Compile(compile, "glass_ps", "ps_3_0", &ps)
-              && Compile(compile, "mask_ps", "ps_3_0", &mps);
+    bool ok = Compile(compile, "glass_vs", "vs_3_0", &vs) && Compile(compile, "glass_ps", "ps_3_0", &ps);
     if (ok) {
         ok = SUCCEEDED(dev->lpVtbl->CreateVertexShader(
                  dev, static_cast<const DWORD*>(vs->lpVtbl->GetBufferPointer(vs)), &g_glass_vs))
              && SUCCEEDED(dev->lpVtbl->CreatePixelShader(
-                 dev, static_cast<const DWORD*>(ps->lpVtbl->GetBufferPointer(ps)), &g_glass_ps))
-             && SUCCEEDED(dev->lpVtbl->CreatePixelShader(
-                 dev, static_cast<const DWORD*>(mps->lpVtbl->GetBufferPointer(mps)), &g_mask_ps));
+                 dev, static_cast<const DWORD*>(ps->lpVtbl->GetBufferPointer(ps)), &g_glass_ps));
         if (!ok) log::Line("mirrors: the device refused the glass shaders");
     }
     if (vs) vs->lpVtbl->Release(vs);
     if (ps) ps->lpVtbl->Release(ps);
-    if (mps) mps->lpVtbl->Release(mps);
     g_shaders_failed = !ok;
     if (!ok) feature::Off("mirrors", "the glass shaders could not be made; the log above says why");
     return ok;
@@ -380,9 +349,10 @@ void WriteMirrorCamera(std::uint8_t* camera, const MirrorCamera& c) {
     WriteFloat(camera + g_cam.near_clip, c.near_clip);
 }
 
-// The world drawn again through the mirror's camera, captured into `into` once
-// it is tonemapped.
-void RenderMirrorPass(void* scene, std::uint8_t* camera, const MirrorCamera& mirror,
+// The world drawn again through the mirror's camera, captured into `into` before
+// it is tonemapped: the glass goes into the eye's scene, which the tonemap then
+// grades once. False when nothing was captured.
+bool RenderMirrorPass(void* scene, std::uint8_t* camera, const MirrorCamera& mirror,
                       const Target& into) {
     std::uint8_t saved[kMaxCameraBytes];
     std::memcpy(saved, camera, g_cam.bytes);
@@ -391,20 +361,21 @@ void RenderMirrorPass(void* scene, std::uint8_t* camera, const MirrorCamera& mir
     g_in_scene = true;
     g_in_mirror_pass = true;
     g_capture_into = into.surface;
-    g_captured = false;
+    g_capture = Capture::NotReached;
     g_scene_render(scene, 0.0f);
     g_in_mirror_pass = false;
     g_in_scene = false;
     g_capture_into = nullptr;
 
     std::memcpy(camera, saved, g_cam.bytes);
-    if (!g_captured) {
+    if (g_capture == Capture::NotReached) {
         static bool logged = false;
-        if (!logged) log::Line("mirrors: the mirror pass never reached the HUD target");
+        if (!logged) log::Line("mirrors: the mirror pass never reached the tonemap");
         logged = true;
-        return;
     }
+    if (g_capture != Capture::Done) return false;
     into.texture->lpVtbl->GenerateMipSubLevels(into.texture);
+    return true;
 }
 
 bool EnsureStateBlock(IDirect3DDevice9* dev) {
@@ -419,15 +390,17 @@ bool EnsureStateBlock(IDirect3DDevice9* dev) {
     return true;
 }
 
-// The glass's vertex shader and every state its draws depend on, the depth test
-// on or off.
-void SetGlassStates(IDirect3DDevice9* dev, bool depth_test) {
+// The glass's vertex shader and every state its draws depend on. The viewport
+// is the one the engine draws the scene through.
+void SetGlassStates(IDirect3DDevice9* dev) {
     dev->lpVtbl->SetVertexShader(dev, g_glass_vs);
     dev->lpVtbl->SetFVF(dev, D3DFVF_XYZ);
     dev->lpVtbl->SetVertexShaderConstantF(dev, 0, &g_view_projection.m[0][0], 4);
-    dev->lpVtbl->SetRenderState(dev, D3DRS_ZENABLE, depth_test ? D3DZB_TRUE : D3DZB_FALSE);
+    dev->lpVtbl->SetRenderState(dev, D3DRS_ZENABLE, D3DZB_TRUE);
     dev->lpVtbl->SetRenderState(dev, D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
     dev->lpVtbl->SetRenderState(dev, D3DRS_ZWRITEENABLE, FALSE);
+    dev->lpVtbl->SetRenderState(dev, D3DRS_DEPTHBIAS, 0);
+    dev->lpVtbl->SetRenderState(dev, D3DRS_SLOPESCALEDEPTHBIAS, 0);
     dev->lpVtbl->SetRenderState(dev, D3DRS_ALPHABLENDENABLE, FALSE);
     dev->lpVtbl->SetRenderState(dev, D3DRS_ALPHATESTENABLE, FALSE);
     dev->lpVtbl->SetRenderState(dev, D3DRS_STENCILENABLE, FALSE);
@@ -435,14 +408,15 @@ void SetGlassStates(IDirect3DDevice9* dev, bool depth_test) {
     dev->lpVtbl->SetRenderState(dev, D3DRS_CLIPPLANEENABLE, 0);
     dev->lpVtbl->SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
     dev->lpVtbl->SetRenderState(dev, D3DRS_FILLMODE, D3DFILL_SOLID);
-    dev->lpVtbl->SetRenderState(dev, D3DRS_COLORWRITEENABLE, 0xF);
+    // The scene's translucent passes leave its alpha alone, and so does this.
+    dev->lpVtbl->SetRenderState(dev, D3DRS_COLORWRITEENABLE,
+                                D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
     dev->lpVtbl->SetRenderState(dev, D3DRS_SRGBWRITEENABLE, FALSE);
-    const D3DVIEWPORT9 vp = {0, 0, g_target_width, g_target_height, 0.0f, 1.0f};
-    dev->lpVtbl->SetViewport(dev, &vp);
 }
 
 void DrawGlassTriangles(IDirect3DDevice9* dev) {
     for (size_t i = 0; i < g_drawn.size(); ++i) {
+        if (!g_reflected[i]) continue;
         const WorldGlass& g = g_drawn[i];
         const Mat4 mirror_vp = Multiply(g_cameras[i].view, Projection(g_cameras[i], g_far_clip));
         dev->lpVtbl->SetVertexShaderConstantF(dev, 4, &mirror_vp.m[0][0], 4);
@@ -452,63 +426,19 @@ void DrawGlassTriangles(IDirect3DDevice9* dev) {
     }
 }
 
-// Whether the depth bound now is the scene's: the engine's INTZ depth texture,
-// the size of the frame.
-bool SceneDepthBound(IDirect3DDevice9* dev) {
-    IDirect3DSurface9* ds = nullptr;
-    if (FAILED(dev->lpVtbl->GetDepthStencilSurface(dev, &ds)) || ds == nullptr) return false;
-    D3DSURFACE_DESC d = {};
-    ds->lpVtbl->GetDesc(ds, &d);
-    ds->lpVtbl->Release(ds);
-    return d.Format == static_cast<D3DFORMAT>(MAKEFOURCC('I', 'N', 'T', 'Z')) && d.Width == g_target_width
-           && d.Height == g_target_height;
-}
-
-// Draws the glass into the mask, depth tested against the scene's depth, which
-// is bound.
-void DrawMask(IDirect3DDevice9* dev) {
-    if (!EnsureShaders(dev) || !EnsureStateBlock(dev)) return;
-    constexpr DWORD kTargets = 4;
-    IDirect3DSurface9* bound[kTargets] = {};
-    for (DWORD i = 0; i < kTargets; ++i) {
-        if (FAILED(dev->lpVtbl->GetRenderTarget(dev, i, &bound[i]))) bound[i] = nullptr;
-    }
-    g_saved_state->lpVtbl->Capture(g_saved_state);
-    g_set_render_target(dev, 0, g_mask.surface);
-    for (DWORD i = 1; i < kTargets; ++i) {
-        if (bound[i]) g_set_render_target(dev, i, nullptr);
-    }
-    g_clear(dev, 0, nullptr, D3DCLEAR_TARGET, 0, 1.0f, 0);
-    SetGlassStates(dev, true);
-    dev->lpVtbl->SetPixelShader(dev, g_mask_ps);
-    DrawGlassTriangles(dev);
-    for (DWORD i = 0; i < kTargets; ++i) {
-        if (i == 0 || bound[i]) g_set_render_target(dev, i, bound[i]);
-        if (bound[i]) bound[i]->lpVtbl->Release(bound[i]);
-    }
-    g_saved_state->lpVtbl->Apply(g_saved_state);
-    g_mask_valid = true;
-}
-
+// Draws the glass into the scene, depth tested against it. The scene's depth is
+// bound, and its second target, which the glass's shader does not write, is
+// taken off while the glass is drawn.
 void DrawGlass(IDirect3DDevice9* dev) {
     if (g_drawn.empty() || !EnsureShaders(dev) || !EnsureStateBlock(dev)) return;
-    const bool masked = g_mask_valid;
-    if (masked && !g_logged_mask) {
-        log::Line("mirrors: the glass is masked by the scene's depth from before the engine clears it");
-        g_logged_mask = true;
-    } else if (!g_mask_valid && !g_logged_no_mask) {
-        log::Line("mirrors: the scene's depth was cleared %d time(s) this frame, so the glass is not "
-                  "masked by it",
-                  g_scene_depth_clears);
-        g_logged_no_mask = true;
-    }
+    IDirect3DSurface9* second = nullptr;
+    if (FAILED(dev->lpVtbl->GetRenderTarget(dev, 1, &second))) second = nullptr;
+    if (second) g_set_render_target(dev, 1, nullptr);
     g_saved_state->lpVtbl->Capture(g_saved_state);
-    SetGlassStates(dev, true);
+    SetGlassStates(dev);
     dev->lpVtbl->SetPixelShader(dev, g_glass_ps);
-    const float constants[8] = {kGlassReflectance, 0.0f, masked ? 1.0f : 0.0f, 0.0f,
-                                1.0f / static_cast<float>(g_target_width),
-                                1.0f / static_cast<float>(g_target_height), 0.0f, 0.0f};
-    dev->lpVtbl->SetPixelShaderConstantF(dev, 0, constants, 2);
+    const float tint[4] = {kGlassReflectance, 0.0f, 0.0f, 0.0f};
+    dev->lpVtbl->SetPixelShaderConstantF(dev, 0, tint, 1);
     // The frame is squeezed onto the glass by different amounts across and
     // down, so it is filtered anisotropically.
     dev->lpVtbl->SetSamplerState(dev, 0, D3DSAMP_MINFILTER, D3DTEXF_ANISOTROPIC);
@@ -520,15 +450,12 @@ void DrawGlass(IDirect3DDevice9* dev) {
     dev->lpVtbl->SetSamplerState(dev, 0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     dev->lpVtbl->SetSamplerState(dev, 0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
     dev->lpVtbl->SetSamplerState(dev, 0, D3DSAMP_SRGBTEXTURE, FALSE);
-    dev->lpVtbl->SetTexture(dev, 1, reinterpret_cast<IDirect3DBaseTexture9*>(g_mask.texture));
-    dev->lpVtbl->SetSamplerState(dev, 1, D3DSAMP_MINFILTER, D3DTEXF_POINT);
-    dev->lpVtbl->SetSamplerState(dev, 1, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
-    dev->lpVtbl->SetSamplerState(dev, 1, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
-    dev->lpVtbl->SetSamplerState(dev, 1, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-    dev->lpVtbl->SetSamplerState(dev, 1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    dev->lpVtbl->SetSamplerState(dev, 1, D3DSAMP_SRGBTEXTURE, FALSE);
     DrawGlassTriangles(dev);
     g_saved_state->lpVtbl->Apply(g_saved_state);
+    if (second) {
+        g_set_render_target(dev, 1, second);
+        second->lpVtbl->Release(second);
+    }
 }
 
 bool HookDevice(IDirect3DDevice9* dev);
@@ -571,7 +498,7 @@ void __fastcall SceneRenderDetour(void* scene, float dt) {
                                                          static_cast<int>(g.vertices.size()),
                                                          kFrustumMargin);
             g_cameras.push_back(mirror);
-            RenderMirrorPass(scene, camera, mirror, g_targets[i]);
+            g_reflected[i] = RenderMirrorPass(scene, camera, mirror, g_targets[i]);
             TerrainView t;
             t.camera = mirror;
             const Mat4 vp = Multiply(mirror.view, Projection(mirror, g_far_clip));
@@ -581,8 +508,6 @@ void __fastcall SceneRenderDetour(void* scene, float dt) {
         RestoreMirrorBones(hidden);
     }
     QueryPerformanceCounter(&t1);
-    g_mask_valid = false;
-    g_scene_depth_clears = 0;
     g_in_scene = true;
     g_scene_render(scene, dt);
     g_in_scene = false;
@@ -601,37 +526,42 @@ void __fastcall SceneRenderDetour(void* scene, float dt) {
 
 HRESULT STDMETHODCALLTYPE SetRenderTargetDetour(IDirect3DDevice9* dev, DWORD index,
                                                 IDirect3DSurface9* surface) {
-    const bool hud = index == 0 && g_in_scene
-                     && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_exe + g_at.hud_target_return;
-    if (hud && g_in_mirror_pass) {
-        IDirect3DSurface9* bb = BackBuffer(dev);
-        if (bb) {
-            dev->lpVtbl->StretchRect(dev, bb, nullptr, g_capture_into, nullptr, D3DTEXF_NONE);
-            bb->lpVtbl->Release(bb);
-            g_captured = true;
+    if (index == 0 && g_in_mirror_pass
+        && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_exe + g_at.tonemap_target_return) {
+        IDirect3DSurface9* finished = nullptr;
+        HRESULT hr = dev->lpVtbl->GetRenderTarget(dev, 0, &finished);
+        if (SUCCEEDED(hr)) {
+            hr = dev->lpVtbl->StretchRect(dev, finished, nullptr, g_capture_into, nullptr, D3DTEXF_NONE);
+            finished->lpVtbl->Release(finished);
+        }
+        g_capture = SUCCEEDED(hr) ? Capture::Done : Capture::Failed;
+        static bool logged = false;
+        if (FAILED(hr) && !logged) {
+            log::Line("mirrors: the mirror's scene could not be captured (0x%08lx)", static_cast<unsigned long>(hr));
+            logged = true;
         }
     }
-    const HRESULT hr = g_set_render_target(dev, index, surface);
-    if (hud && !g_in_mirror_pass && SUCCEEDED(hr)) DrawGlass(dev);
-    return hr;
+    return g_set_render_target(dev, index, surface);
 }
 
-// The engine's GPU queries are answered frames later, to whichever pass asks
-// next. Issued again from the mirror pass, the answer the eye's frame reads
-// (how much of the sun shows, for the lens flare) is sometimes the mirror's,
-// and the top of the frame flickers. The mirror pass reads the eye's answers.
+// The mirrors outside are seen through the cab's windows, whose dirt the engine
+// lays over the finished scene, so the glass goes in just before them.
+void __fastcall DrawPassDetour(void* meshes, std::uint32_t pass, void* camera, void* unused, std::uint8_t first,
+                               std::uint8_t last) {
+    if (g_in_scene && !g_in_mirror_pass
+        && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_exe + g_at.window_pass_return) {
+        DrawGlass(Device());
+    }
+    g_draw_pass(meshes, pass, camera, unused, first, last);
+}
+
+// The engine's other GPU queries are answered frames later, to whichever pass
+// asks next. Issued again from the mirror pass, the answer the eye's frame
+// reads would sometimes be the mirror's. The mirror pass reads the eye's
+// answers.
 HRESULT STDMETHODCALLTYPE QueryIssueDetour(IDirect3DQuery9* query, DWORD flags) {
     if (g_in_mirror_pass) return D3D_OK;
     return g_query_issue(query, flags);
-}
-
-HRESULT STDMETHODCALLTYPE ClearDetour(IDirect3DDevice9* dev, DWORD count, const D3DRECT* rects, DWORD flags,
-                                      D3DCOLOR color, float z, DWORD stencil) {
-    if (g_in_scene && !g_in_mirror_pass && (flags & D3DCLEAR_ZBUFFER) != 0 && !g_drawn.empty()
-        && SceneDepthBound(dev) && ++g_scene_depth_clears > 1) {
-        DrawMask(dev);
-    }
-    return g_clear(dev, count, rects, flags, color, z, stencil);
 }
 
 HRESULT STDMETHODCALLTYPE ResetDetour(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp) {
@@ -696,8 +626,6 @@ bool HookDevice(IDirect3DDevice9* dev) {
                    reinterpret_cast<void**>(&g_set_render_target), "SetRenderTarget");
     ok = ok && Hook(reinterpret_cast<void*>(m->Reset), reinterpret_cast<void*>(&ResetDetour),
                     reinterpret_cast<void**>(&g_reset), "Reset");
-    ok = ok && Hook(reinterpret_cast<void*>(m->Clear), reinterpret_cast<void*>(&ClearDetour),
-                    reinterpret_cast<void**>(&g_clear), "Clear");
     IDirect3DQuery9* query = nullptr;
     if (ok && FAILED(m->CreateQuery(dev, D3DQUERYTYPE_OCCLUSION, &query))) {
         log::Line("mirrors: the device made no occlusion query to find IDirect3DQuery9::Issue by");
@@ -758,10 +686,11 @@ bool Discover() {
         return false;
     }
     QueryPerformanceCounter(&t1);
-    log::Line("mirrors: found in %.1f ms: scene render +0x%X, device slot +0x%X, HUD target return "
-              "+0x%X, frustum planes +0x%X, test +0x%X, bounds +0x%X, terrain test return +0x%X",
-              Ms(t0, t1), g_at.scene_render, g_at.device_slot, g_at.hud_target_return,
-              g_at.frustum_planes, g_at.frustum_test, g_at.frustum_bounds, g_at.terrain_test_return);
+    log::Line("mirrors: found in %.1f ms: scene render +0x%X, device slot +0x%X, tonemap target "
+              "return +0x%X, mesh pass +0x%X, window pass return +0x%X, frustum planes "
+              "+0x%X, test +0x%X, bounds +0x%X, terrain test return +0x%X",
+              Ms(t0, t1), g_at.scene_render, g_at.device_slot, g_at.tonemap_target_return, g_at.draw_pass,
+              g_at.window_pass_return, g_at.frustum_planes, g_at.frustum_test, g_at.frustum_bounds, g_at.terrain_test_return);
     return true;
 }
 
@@ -802,9 +731,17 @@ bool InstallMirrorRenderer(const Discovery& found) {
     }
     void* const boundsAt = reinterpret_cast<void*>(g_exe + g_at.frustum_bounds);
     void* const testAt = reinterpret_cast<void*>(g_exe + g_at.frustum_test);
+    void* const passAt = reinterpret_cast<void*>(g_exe + g_at.draw_pass);
+
     auto& hooks = cameraunlock::hooks::HookManager::Instance();
     if (!Hook(boundsAt, bounds, reinterpret_cast<void**>(&g_frustum_bounds), "the frustum bounds")) return false;
     if (!Hook(testAt, test, reinterpret_cast<void**>(&g_frustum_test), "the frustum test")) {
+        hooks.RemoveHook(boundsAt);
+        return false;
+    }
+    if (!Hook(passAt, reinterpret_cast<void*>(&DrawPassDetour), reinterpret_cast<void**>(&g_draw_pass),
+              "the mesh pass")) {
+        hooks.RemoveHook(testAt);
         hooks.RemoveHook(boundsAt);
         return false;
     }
@@ -812,6 +749,7 @@ bool InstallMirrorRenderer(const Discovery& found) {
     feature::On("mirrors");
     if (!Hook(reinterpret_cast<void*>(g_exe + g_at.scene_render), reinterpret_cast<void*>(&SceneRenderDetour),
               reinterpret_cast<void**>(&g_scene_render), "the scene render")) {
+        hooks.RemoveHook(passAt);
         hooks.RemoveHook(testAt);
         hooks.RemoveHook(boundsAt);
         return false;

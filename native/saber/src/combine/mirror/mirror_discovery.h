@@ -36,9 +36,14 @@ struct MirrorAddresses {
     std::uint32_t scene_render;
     // The module-static slot holding the IDirect3DDevice9.
     std::uint32_t device_slot;
-    // The return address of the scene render's SetRenderTarget(0, ...) after
-    // which the HUD is drawn.
-    std::uint32_t hud_target_return;
+    // The return address of the scene render's SetRenderTarget(0, ...) to the
+    // back buffer for the tonemap. Until then target 0 is the finished scene,
+    // not yet tonemapped.
+    std::uint32_t tonemap_target_return;
+    // Draws one pass of a list of the scene's meshes, and the return address of
+    // the scene render's call that lays the window glass over the scene.
+    std::uint32_t draw_pass;
+    std::uint32_t window_pass_return;
     // Builds six frustum planes from a view * projection.
     std::uint32_t frustum_planes;
     // Tests a box against those planes.
@@ -50,9 +55,12 @@ struct MirrorAddresses {
 };
 
 // Finds the mirror renderer's addresses in `image`. The scene render is the
-// function that names "PrintGUIBlur"; the HUD's SetRenderTarget is its last
-// before that name, and the device slot is what its SetRenderTarget calls load
-// the device from. The plane builder is the scene render's callee that
+// function that names "PrintGUIBlur", and the device slot is what its
+// SetRenderTarget calls load the device from. The tonemap's SetRenderTarget is
+// its first for target 0, and sets the same surface as its last before that
+// name, the HUD's. The window pass is its one call that asks for mesh
+// pass 0x40, of a function it also asks for pass 0x20 (the window's
+// distortion). The plane builder is the scene render's callee that
 // normalises planes through D3DX, and the test is the callee it next hands the
 // same planes to. The bounds function reads all four frustum fields and inverts
 // a matrix and transforms points through D3DX; its one caller reaches the

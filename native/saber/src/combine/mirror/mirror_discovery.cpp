@@ -260,7 +260,7 @@ bool SameBytes(const Image& image, std::uint32_t at, const std::vector<std::uint
 MirrorAddresses Resolve(const Image& image, const D3dxImports& imports, const CameraFields& fields) {
     MirrorAddresses a{};
 
-    // The scene render and its HUD target.
+    // The scene render and the tonemap's target.
     const std::uint32_t blur = image.UniqueString("PrintGUIBlur", "\"PrintGUIBlur\" is missing or not unique");
     const auto blur_sites = image.LeaSites(image.text(), blur);
     Require(blur_sites.size() == 1, "\"PrintGUIBlur\" is not named by exactly one instruction");
@@ -270,8 +270,9 @@ MirrorAddresses Resolve(const Image& image, const D3dxImports& imports, const Ca
     // SetRenderTarget is IDirect3DDevice9 method 37: call [rax+0x128], with the
     // device loaded from its slot into rcx and then its vtable into rax.
     std::set<std::uint32_t> slots;
+    std::uint32_t tonemap = 0;
+    std::uint32_t tonemap_slot = 0;
     std::uint32_t hud = 0;
-    std::uint32_t hud_slot = 0;
     for (std::uint32_t at = scene.begin; at < blur_sites[0]; ++at) {
         if (!image.Matches(at, {0xFF, 0x90, 0x28, 0x01, 0x00, 0x00})) continue;
         std::uint32_t slot = 0;
@@ -283,22 +284,54 @@ MirrorAddresses Resolve(const Image& image, const D3dxImports& imports, const Ca
             }
         }
         if (slot != 0) slots.insert(slot);
+        if (!image.Matches(at - 2, {0x33, 0xD2})) continue;  // xor edx, edx
+        if (tonemap == 0) {
+            tonemap = at;
+            tonemap_slot = slot;
+        }
         hud = at;
-        hud_slot = slot;
     }
-    Require(hud != 0, "the scene render calls no SetRenderTarget before the HUD");
+    Require(tonemap != 0, "the scene render calls no SetRenderTarget for target 0 before the HUD");
     Require(slots.size() == 1, "the scene render's SetRenderTarget calls do not agree on one device slot");
-    Require(hud_slot != 0 && image.Matches(hud - 2, {0x33, 0xD2}),
-            "the HUD's SetRenderTarget is not a call for target 0 on the device slot");
-    Require(image.IsData(hud_slot, 8), "the device slot is not in the image's data");
-    a.device_slot = hud_slot;
-    a.hud_target_return = hud + 6;
+    // Both set the back buffer, kept in one local: mov r8, [rbp + disp8].
+    Require(image.Matches(tonemap - 6, {0x4C, 0x8B, 0x45}) && image.Matches(hud - 6, {0x4C, 0x8B, 0x45})
+                && image.Byte(tonemap - 3) == image.Byte(hud - 3),
+            "the tonemap's SetRenderTarget does not set the same surface as the HUD's");
+    Require(tonemap_slot != 0, "the tonemap's SetRenderTarget is not on the device slot");
+    Require(image.IsData(tonemap_slot, 8), "the device slot is not in the image's data");
+    a.device_slot = tonemap_slot;
+    a.tonemap_target_return = tonemap + 6;
+
+    const std::vector<std::uint32_t> scene_calls = image.DirectCalls(scene);
+
+    // The window pass. The pass is the call's second argument, loaded within
+    // the few instructions that set up its arguments.
+    const auto asks_for_pass = [&](std::uint32_t site, std::uint8_t pass) {
+        for (std::uint32_t back = 5; back <= 32 && back <= site - scene.begin; ++back) {
+            if (image.Matches(site - back, {0xBA, pass, 0x00, 0x00, 0x00})) return true;  // mov edx, pass
+        }
+        return false;
+    };
+    std::vector<std::uint32_t> window_passes;
+    for (std::uint32_t site : scene_calls) {
+        if (!asks_for_pass(site, 0x40)) continue;
+        const std::uint32_t callee = image.CallTarget(site);
+        if (std::any_of(scene_calls.begin(), scene_calls.end(), [&](std::uint32_t other) {
+                return image.CallTarget(other) == callee && asks_for_pass(other, 0x20);
+            })) {
+            window_passes.push_back(site);
+        }
+    }
+    Require(window_passes.size() == 1, "the scene render does not draw exactly one window pass");
+    a.draw_pass = image.CallTarget(window_passes[0]);
+    a.window_pass_return = window_passes[0] + 5;
+    Require(a.window_pass_return < a.tonemap_target_return, "the window pass is drawn after the tonemap");
 
     // The plane builder and the test, called with the same planes.
     const std::uint32_t normalize =
         image.UniqueSlot(imports.plane_normalize, "D3DXPlaneNormalize is not imported exactly once");
     std::vector<std::uint32_t> builder_calls;
-    for (std::uint32_t site : image.DirectCalls(scene)) {
+    for (std::uint32_t site : scene_calls) {
         const std::uint32_t callee = image.CallTarget(site);
         if (!image.ImportCalls(image.WholeFunction(callee), normalize).empty()) builder_calls.push_back(site);
     }

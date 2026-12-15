@@ -42,7 +42,12 @@ struct Faults {
     bool second_blur_string = false;
     bool second_blur_reference = false;
     bool device_slots_disagree = false;
-    bool hud_not_target_zero = false;
+    bool no_tonemap_target = false;
+    bool effect_target_first = false;
+    bool no_window_pass = false;
+    bool second_window_pass = false;
+    bool windows_never_distort = false;
+    bool windows_after_tonemap = false;
     bool builder_not_normalizing = false;
     bool test_only_with_other_planes = false;
     bool second_bounds = false;
@@ -61,7 +66,9 @@ struct Fixture {
 
     // Function entries, each given its extent in the exception directory.
     std::uint32_t S, P, T, B, W, X, Y, Z, D;
-    std::uint32_t hud_return = 0;
+    std::uint32_t M;  // the mesh pass
+    std::uint32_t tonemap_return = 0;
+    std::uint32_t window_return = 0;
     std::uint32_t terrain_return = 0;
 
     template <class T>
@@ -90,6 +97,14 @@ struct Fixture {
         Put(at, disp);
         at += 4;
     }
+    void DrawPass(std::uint8_t pass) {
+        Emit({0xBA, pass, 0x00, 0x00, 0x00});                    // mov edx, pass
+        Emit({0x48, 0x8D, 0x8F, 0x98, 0x02, 0x00, 0x00});        // lea rcx, [rdi + 0x298]
+        Emit({0xC6, 0x44, 0x24, 0x28, 0x7F});                    // mov byte ptr [rsp + 0x28], 0x7f
+        Emit({0xC6, 0x44, 0x24, 0x20, 0x82});                    // mov byte ptr [rsp + 0x20], 0x82
+        Emit({0x4D, 0x8B, 0xC6});                                // mov r8, r14
+        Call(M);
+    }
     void SetRenderTarget(std::uint32_t slot, bool target_zero) {
         Emit({0x48, 0x8B, 0x0D});  // mov rcx, [rip + rel32]
         Rel32(slot, at + 4);
@@ -108,6 +123,7 @@ struct Fixture {
         const std::uint32_t o = f.code_shift;
         S = 0x1000 + o; P = 0x2000 + o; T = 0x2100 + o; B = 0x2200 + o; W = 0x2400 + o;
         X = 0x2500 + o; Y = 0x2600 + o; Z = 0x2700 + o; D = 0x2800 + o;
+        M = 0x2A00 + o;
 
         // Headers: DOS, PE, optional header, four sections.
         Put<std::uint16_t>(0, 0x5A4D);
@@ -159,10 +175,35 @@ struct Fixture {
             Call(T);
         }
         at = S + 0x100;
-        SetRenderTarget(f.device_slots_disagree ? kOtherSlot : kDeviceSlot, true);
+        SetRenderTarget(f.device_slots_disagree ? kOtherSlot : kDeviceSlot, false);
+        at = S + 0x130;
+        DrawPass(0x08);
+        if (!f.windows_after_tonemap) {
+            at = S + 0x160;
+            DrawPass(f.no_window_pass ? 0x10 : 0x40);
+            window_return = at;
+        }
+        at = S + 0x190;
+        DrawPass(f.windows_never_distort ? 0x10 : 0x20);
+        if (f.second_window_pass) {
+            at = S + 0x1C0;
+            DrawPass(0x40);
+        }
+        if (f.effect_target_first) {
+            at = S + 0x1C0;
+            SetRenderTarget(kDeviceSlot, true);
+            bytes[at - 9] = 0xE0;  // mov r8, [rbp - 0x20]
+        }
         at = S + 0x200;
-        SetRenderTarget(kDeviceSlot, !f.hud_not_target_zero);
-        hud_return = at;
+        SetRenderTarget(kDeviceSlot, !f.no_tonemap_target);
+        tonemap_return = at;
+        // The HUD's, for target 0 as well.
+        at = S + 0x230;
+        SetRenderTarget(kDeviceSlot, !f.no_tonemap_target);
+        if (f.windows_after_tonemap) {
+            at = S + 0x260;
+            DrawPass(0x40);
+        }
         at = S + 0x300;
         Emit({0x48, 0x8D, 0x15});  // lea rdx, [rip + rel32]
         Rel32(kBlurString, at + 4);
@@ -232,6 +273,10 @@ struct Fixture {
         Emit({0xC3});  // ret
         Function(D, 0x80);
 
+        at = M;
+        Emit({0xC3});  // ret
+        Function(M, 0x40);
+
         std::uint32_t record = 0xA000;
         for (const auto& fn : functions) {
             Put(record, fn.first);
@@ -262,7 +307,9 @@ void Finds(std::uint32_t shift) {
     }
     Check(a.scene_render == fx.S, "the scene render is the function naming PrintGUIBlur");
     Check(a.device_slot == kDeviceSlot, "the device slot is the one SetRenderTarget is called through");
-    Check(a.hud_target_return == fx.hud_return, "the HUD target is the last SetRenderTarget before it");
+    Check(a.tonemap_target_return == fx.tonemap_return, "the tonemap's target is the first for target 0");
+    Check(a.draw_pass == fx.M, "the mesh pass is what the windows are drawn by");
+    Check(a.window_pass_return == fx.window_return, "the window pass is the call that asks for pass 0x40");
     Check(a.frustum_planes == fx.P, "the plane builder is the callee that normalises planes");
     Check(a.frustum_test == fx.T, "the test is the callee handed the same planes");
     Check(a.frustum_bounds == fx.B, "the bounds function reads all four frustum fields");
@@ -301,8 +348,18 @@ int main() {
         saber_test::Run("Rejects", [&] { Rejects("PrintGUIBlur named twice", f, "exactly one instruction"); });
         f = {}; f.device_slots_disagree = true;
         saber_test::Run("Rejects", [&] { Rejects("SetRenderTarget calls through two device slots", f, "one device slot"); });
-        f = {}; f.hud_not_target_zero = true;
-        saber_test::Run("Rejects", [&] { Rejects("the HUD's SetRenderTarget is not for target 0", f, "target 0"); });
+        f = {}; f.no_tonemap_target = true;
+        saber_test::Run("Rejects", [&] { Rejects("no SetRenderTarget is for target 0", f, "target 0"); });
+        f = {}; f.effect_target_first = true;
+        saber_test::Run("Rejects", [&] { Rejects("an effect sets target 0 before the tonemap", f, "same surface"); });
+        f = {}; f.no_window_pass = true;
+        saber_test::Run("Rejects", [&] { Rejects("no window pass", f, "window pass"); });
+        f = {}; f.second_window_pass = true;
+        saber_test::Run("Rejects", [&] { Rejects("two window passes", f, "window pass"); });
+        f = {}; f.windows_never_distort = true;
+        saber_test::Run("Rejects", [&] { Rejects("the window pass's function draws no distortion", f, "window pass"); });
+        f = {}; f.windows_after_tonemap = true;
+        saber_test::Run("Rejects", [&] { Rejects("the windows are drawn after the tonemap", f, "after the tonemap"); });
         f = {}; f.builder_not_normalizing = true;
         saber_test::Run("Rejects", [&] { Rejects("no callee normalises planes", f, "plane builder"); });
         f = {}; f.test_only_with_other_planes = true;
