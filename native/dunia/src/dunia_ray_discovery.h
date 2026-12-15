@@ -35,6 +35,14 @@ struct Setter {
     std::size_t calls = 0;
 };
 
+// The game's own eye tracker: the global that points at it, and its byte that
+// is set while a tracker is found and the player has eye tracking on
+// (dunia_eye_tracker.h).
+struct EyeTracker {
+    std::uintptr_t global = 0;
+    std::uint32_t active = 0;
+};
+
 struct Query {
     std::uintptr_t query = 0;
     std::uintptr_t filterConstruct = 0;  // (filter*, mask, flags)
@@ -70,6 +78,10 @@ struct Query {
     // the game sets with a byte of one of the owner's components (`setter`).
     std::optional<std::uint32_t> sights;
     std::optional<Setter> setter;
+    // What turns the player to their gaze as the sights come up, tested beside
+    // the sights byte the update reads (Far Cry 5 FC_m64.dll 0xf3ea93, +0x18;
+    // Far Cry 6 FC_m64d3d12.dll 0x12d9724, +0x41).
+    std::optional<EyeTracker> eyeTracker;
 };
 
 struct Result {

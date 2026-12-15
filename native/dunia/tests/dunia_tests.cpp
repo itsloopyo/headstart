@@ -18,6 +18,7 @@
 
 #include "check.h"
 #include "dunia_discovery.h"
+#include "dunia_eye_tracker.h"
 #include "dunia_frame.h"
 #include "dunia_lean_answer.h"
 #include "dunia_magma_discovery.h"
@@ -1006,6 +1007,36 @@ void Ray() {
                                0x40,
                                {0x0F, 0x84, 0, 0, 0, 0})));  // je rel32
     CHECK(sights() == 0x2a79u);
+    // The game's own eye tracker, tested beside the sights: read from a global
+    // into rbx, its active byte, then whether the sights aim at the gaze.
+    const std::uintptr_t tracker = Image::kBase + Image::kCode + 0x180;
+    const Bytes loadTracker = Cat({{0x48, 0x8B, 0x1D}, Rel32(sightsAt + 7, tracker)});  // mov rbx, [rip+tracker]
+    const Bytes testTracker = {0x80, 0x7B, 0x18, 0x00,  // cmp byte [rbx+0x18], 0
+                               0x74, 0x06,              // je
+                               0x80, 0x7B, 0x31, 0x00,  // cmp byte [rbx+0x31], 0
+                               0x74, 0x00};             // je
+    const auto eyeTracker = [&](const Bytes& load, const Bytes& between, const Bytes& test) {
+        img.Put(sightsAt, room(Cat({load, between, fc5(6, {}, 0x40, {0x74, 0x0C}), test})));  // je past the tracker's tests
+        const dunia::ray::Result r = dunia::ray::Discover(img, img.module, img);
+        CHECK(r.found && r.found->sights == 0x2a79u);
+        return r.found ? r.found->eyeTracker : std::nullopt;
+    };
+    const auto seen = eyeTracker(loadTracker, {}, testTracker);
+    CHECK(seen && seen->global == tracker && seen->active == 0x18);
+    // A jump and an SSE load between leave rbx alone.
+    CHECK(eyeTracker(loadTracker, {0x75, 0x00, 0xF3, 0x0F, 0x10, 0x43, 0x50}, testTracker));  // jne; movss xmm0, [rbx+0x50]
+    // Nor does a call, which rbx outlives and rax does not.
+    const Bytes callOther = Cat({{0xE8}, Rel32(sightsAt + 7 + 5, other)});  // call other
+    CHECK(eyeTracker(loadTracker, callOther, testTracker));
+    CHECK(!eyeTracker(Cat({{0x48, 0x8B, 0x05}, Rel32(sightsAt + 7, tracker)}), callOther,                           // mov rax, [rip+tracker]
+                      {0x80, 0x78, 0x18, 0x00, 0x74, 0x06, 0x80, 0x78, 0x31, 0x00, 0x74, 0x00}));                   // the tests of [rax]
+    CHECK(!eyeTracker(loadTracker, {0x48, 0x8B, 0xD8}, testTracker));                         // mov rbx, rax
+    CHECK(!eyeTracker({}, {}, testTracker));
+    CHECK(!eyeTracker(loadTracker, {}, {}));
+    CHECK(!eyeTracker(loadTracker, {}, {0x80, 0x7B, 0x18, 0x00, 0x74, 0x06, 0x80, 0x7E, 0x31, 0x00, 0x74, 0x00}));  // the second of [rsi]
+    CHECK(!eyeTracker(loadTracker, {}, {0x80, 0x7B, 0x18, 0x01, 0x74, 0x06, 0x80, 0x7B, 0x31, 0x00, 0x74, 0x00}));  // the first against 1
+    CHECK(!eyeTracker(loadTracker, {}, {0x80, 0x7B, 0x18, 0x00, 0x75, 0x06, 0x80, 0x7B, 0x31, 0x00, 0x74, 0x00}));  // jne after the first
+    CHECK(!eyeTracker(loadTracker, {}, {0x80, 0x7B, 0x18, 0x00, 0x74, 0x05, 0x80, 0x7B, 0x31, 0x00, 0x74, 0x00}));  // the first je elsewhere
     img.Put(sightsAt, fc6Site);
     img.Put(keptAt, Cat({{0x4C, 0x8B, 0xF0},     // mov r14, rax
                          Bytes(7, 0x90)}));      // nop x7
@@ -1206,6 +1237,48 @@ void LeanAnswer() {
     CHECK(o.blocked && Near(o.distance, 20.0, 1e-4));
     o = dl::Reuse(clear, V(0, 0, 0), V(0, 1, 0), 30.0f);
     CHECK(o.queried && o.blocked && o.distance == 0.0f);
+}
+
+// The game's own eye tracking is off while head tracking is on: in Far Cry 5 it
+// turned the aim 13 degrees up to the gaze each time the sights came up. After,
+// the game sets it from its options.
+void EyeTrackerHold() {
+    using dunia::eyetracker::Change;
+    dunia::eyetracker::Hold hold;
+    std::uint8_t tracker[2] = {0, 0};  // active, found
+    // The game's own update with a tracker answering.
+    const auto game = [&](bool option) {
+        if (tracker[1]) return;
+        tracker[1] = 1;
+        tracker[0] = option;
+    };
+    CHECK(hold.Update(tracker, false) == Change::None);
+    CHECK(hold.Update(tracker, true) == Change::None);
+    // Never active: nothing is given back.
+    CHECK(hold.Update(tracker, false) == Change::None && tracker[0] == 0);
+    // Head tracking off leaves an active one alone.
+    tracker[0] = tracker[1] = 1;
+    CHECK(hold.Update(tracker, false) == Change::None && tracker[0] == 1);
+    CHECK(hold.Update(tracker, true) == Change::Off && tracker[0] == 0 && tracker[1] == 1);
+    CHECK(hold.Update(tracker, true) == Change::None && tracker[0] == 0);
+    // Found again, the game sets it again: cleared each time, said once.
+    tracker[0] = 1;
+    CHECK(hold.Update(tracker, true) == Change::None && tracker[0] == 0);
+    CHECK(hold.Update(tracker, false) == Change::Back && tracker[0] == 0);
+    game(true);
+    CHECK(hold.Update(tracker, false) == Change::None && tracker[0] == 1 && tracker[1] == 1);
+    // Turned off in the game's options while held: it stays off after.
+    CHECK(hold.Update(tracker, true) == Change::Off);
+    CHECK(hold.Update(tracker, false) == Change::Back);
+    game(false);
+    CHECK(hold.Update(tracker, false) == Change::None && tracker[0] == 0 && tracker[1] == 1);
+    tracker[0] = 1;
+    // Unplugged while held: the game finds it when it is back.
+    CHECK(hold.Update(tracker, true) == Change::Off);
+    tracker[1] = 0;
+    CHECK(hold.Update(tracker, false) == Change::None && tracker[0] == 0);
+    game(true);
+    CHECK(hold.Update(tracker, false) == Change::None && tracker[0] == 1);
 }
 
 }  // namespace
@@ -3259,6 +3332,7 @@ void ReticleStackX86() {
 
 int main() {
     uht::test::Run("Discovery", [] { Discovery(); });
+    uht::test::Run("EyeTrackerHold", [] { EyeTrackerHold(); });
     uht::test::Run("DiscoveryX86", [] { DiscoveryX86(); });
     uht::test::Run("ReticleX86", [] { ReticleX86(); });
     uht::test::Run("PawnCameraX86", [] { PawnCameraX86(); });

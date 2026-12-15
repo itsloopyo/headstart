@@ -19,6 +19,7 @@
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/logging/log_limit.h>
 
+#include "dunia_eye_tracker.h"
 #include "dunia_frame.h"
 #include "dunia_lean_answer.h"
 
@@ -81,6 +82,7 @@ struct State {
     UpdateFn update = nullptr;
     bool lean = false, sights = false, aim = false;
     cam::LineSweep sweep;
+    dunia::eyetracker::Hold eyeTracker;  // the camera update's thread
 
     std::atomic<ULONGLONG> playerAt{0};
     std::atomic<bool> sightsUp{false};
@@ -99,7 +101,7 @@ struct State {
     ULONGLONG aimAt = 0;                 // under lock
     std::atomic<void*> lastCamera{nullptr};
     std::atomic<int> cameraLogs{0};
-    log::LogLimit sightsLogs{16}, stateLogs{16}, blockedLogs{10};
+    log::LogLimit sightsLogs{16}, stateLogs{16}, blockedLogs{10}, eyeTrackerLogs{8};
     // The builder's thread.
     ULONGLONG lastBlockedLog = 0;
     ULONGLONG firstUnanswered = 0;
@@ -231,7 +233,21 @@ void TraceAim(void* owner) {
     g.aimAt = GetTickCount64();
 }
 
+void HoldEyeTracker() {
+    auto* tracker = *reinterpret_cast<std::uint8_t* const*>(g.q.eyeTracker->global);
+    if (!tracker) return;
+    const auto change = g.eyeTracker.Update(tracker + g.q.eyeTracker->active, view::TrackingEnabled());
+    if (change == dunia::eyetracker::Change::None) return;
+    const char* tail = g.eyeTrackerLogs.Take();
+    if (!tail) return;
+    if (change == dunia::eyetracker::Change::Off)
+        log::Line("eye tracker: the game's own eye tracking is off while head tracking is on, as it can aim at your gaze%s", tail);
+    else
+        log::Line("eye tracker: head tracking is off, so the game's own eye tracking is back as its options have it%s", tail);
+}
+
 void __fastcall UpdateDetour(void* camera, float dt, std::uint32_t flags, void* r9) {
+    if (g.q.eyeTracker) HoldEyeTracker();
     g.update(camera, dt, flags, r9);
     // The update skips a camera whose live byte is clear before it asks for the owner.
     if (static_cast<const std::uint8_t*>(camera)[g.q.live] == 0) return;

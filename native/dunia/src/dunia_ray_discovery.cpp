@@ -281,6 +281,54 @@ std::vector<std::vector<Instruction>> PartsOf(const cameraunlock::memory::Memory
     return parts;
 }
 
+// Where a `je` goes; nothing for any other instruction.
+std::optional<std::uintptr_t> JumpsIfZero(const Instruction& i) {
+    if (i.hs.opcode == 0x74) return i.at + i.hs.len + static_cast<std::int8_t>(i.hs.imm.imm8);
+    if (i.hs.opcode == 0x0F && i.hs.opcode2 == 0x84) return i.at + i.hs.len + static_cast<std::int32_t>(i.hs.imm.imm32);
+    return std::nullopt;
+}
+
+// MayChange without its stop at what only leaves the straight line or works on
+// the xmm registers: jumps, and the SSE moves, arithmetic and compares.
+bool Changes(const Instruction& i, unsigned reg) {
+    const unsigned op = i.hs.opcode, op2 = i.hs.opcode2;
+    if ((op >= 0x70 && op <= 0x7F) || op == 0xE9 || op == 0xEB) return false;
+    if (op == 0x0F && ((op2 >= 0x10 && op2 <= 0x17) || op2 == 0x28 || op2 == 0x29 || op2 == 0x2E || op2 == 0x2F ||
+                       (op2 >= 0x51 && op2 <= 0x5F) || (op2 >= 0x80 && op2 <= 0x8F) || op2 == 0xC6))
+        return false;
+    return MayChange(i, reg);
+}
+
+// The game's eye tracker, tested at `run[k]`, right after the sights byte and
+// its `je` to `skip`:
+//   cmp byte [r+active], 0; je skip; cmp byte [r+aim at gaze], 0; je skip
+// with r last loaded from a global, `mov r, [rip+x]`.
+std::optional<EyeTracker> EyeTrackerTested(const std::vector<Instruction>& run, std::size_t k, std::uintptr_t skip) {
+    if (k + 3 >= run.size()) return std::nullopt;
+    const auto flag = [](const hde64s& hs) -> std::optional<Place> {
+        if (hs.opcode != 0x80 || hs.modrm_reg != 7 || hs.imm.imm8 != 0) return std::nullopt;
+        const std::optional<Place> at = Operand(hs);
+        return at && std::get<1>(*at) == 0 && std::get<2>(*at) > 0 ? at : std::nullopt;
+    };
+    const std::optional<Place> active = flag(run[k].hs), aim = flag(run[k + 2].hs);
+    if (!active || !aim || std::get<0>(*active) != std::get<0>(*aim) || active == aim || JumpsIfZero(run[k + 1]) != skip ||
+        JumpsIfZero(run[k + 3]) != skip)
+        return std::nullopt;
+    const unsigned reg = std::get<0>(*active);
+    for (std::size_t j = k; j-- > 0;) {
+        const hde64s& hs = run[j].hs;
+        if (hs.opcode == 0x8B && hs.rex_w && Reg(hs) == reg && RipRelative(hs))
+            return EyeTracker{RipTarget(run[j]), static_cast<std::uint32_t>(std::get<2>(*active))};
+        if (Changes(run[j], reg)) return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+struct SightsRead {
+    std::uint32_t at = 0;
+    std::optional<EyeTracker> eyeTracker;
+};
+
 // The owner's sights byte, read in the camera update at `root`: an owner
 // call's result kept in a register other than rcx (`call owner; mov r, rax`,
 // with a store of rax to memory between them in Far Cry 5), then the byte
@@ -291,11 +339,11 @@ std::vector<std::vector<Instruction>> PartsOf(const cameraunlock::memory::Memory
 // tests it after a call:
 //   movzx esi, byte [r+0x2a79]; mov edx, 0x1c; mov rcx, [r+0x70];
 //   mov [rsp+0x60], sil; call; mov [rbp+0x328], al; test sil, sil; je
-std::optional<std::uint32_t> Sights(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, std::uintptr_t root, std::uintptr_t owner) {
+std::optional<SightsRead> Sights(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, std::uintptr_t root, std::uintptr_t owner) {
     const std::vector<std::vector<Instruction>> parts = PartsOf(mem, code, root);
     const std::vector<unsigned> kept = KeptOwner(mem, parts, owner);
     if (kept.empty()) return std::nullopt;
-    std::optional<std::uint32_t> found;
+    std::optional<SightsRead> found;
     for (const auto& run : parts) {
         for (std::size_t k = 0; k + 3 < run.size(); ++k) {
             const hde64s& load = run[k].hs;
@@ -303,7 +351,8 @@ std::optional<std::uint32_t> Sights(const cameraunlock::memory::Memory& mem, con
                 std::find(kept.begin(), kept.end(), Rm(load)) == kept.end())
                 continue;
             const unsigned reg = Reg(load);
-            bool stored = false, tested = false;
+            bool stored = false;
+            std::size_t tested = 0;
             for (std::size_t j = k + 1; j + 1 < run.size() && j <= k + kSightsReach; ++j) {
                 const hde64s& hs = run[j].hs;
                 const std::optional<Place> to = Operand(hs);
@@ -312,15 +361,14 @@ std::optional<std::uint32_t> Sights(const cameraunlock::memory::Memory& mem, con
                     continue;
                 }
                 if (stored && hs.opcode == 0x84 && hs.modrm_mod == 3 && LowByte(hs, reg, Reg(hs)) && Rm(hs) == reg) {
-                    const hde64s& je = run[j + 1].hs;
-                    tested = je.opcode == 0x74 || (je.opcode == 0x0F && je.opcode2 == 0x84);
+                    if (JumpsIfZero(run[j + 1])) tested = j;
                     break;
                 }
                 if (MayChange(run[j], reg)) break;
             }
             if (!tested) continue;
             if (found) return std::nullopt;
-            found = load.disp.disp32;
+            found = SightsRead{load.disp.disp32, EyeTrackerTested(run, tested + 2, *JumpsIfZero(run[tested + 1]))};
         }
     }
     return found;
@@ -618,8 +666,10 @@ Result Discover(const cameraunlock::memory::Memory& mem, const cameraunlock::mem
                       agreed->filterSize, agreed->hitsSize, kMaxLocal);
         agreed->uncastable = why;
     }
-    agreed->sights = Sights(mem, code, agreed->update, agreed->owner);
-    if (!agreed->sights) {
+    if (const std::optional<SightsRead> read = Sights(mem, code, agreed->update, agreed->owner)) {
+        agreed->sights = read->at;
+        agreed->eyeTracker = read->eyeTracker;
+    } else {
         agreed->setter = SightsSet(mem, module, code, agreed->update, agreed->owner);
         if (agreed->setter) agreed->sights = agreed->setter->sights;
     }
@@ -660,6 +710,13 @@ std::vector<std::string> Describe(const Query& q, std::uintptr_t base) {
         out.push_back(update);
     } else {
         out.push_back("ray: the update reads no sights byte from the owner");
+    }
+    if (q.eyeTracker) {
+        std::snprintf(update, sizeof(update), "ray: the update reads the game's own eye tracker from global 0x%llx, active byte +0x%x",
+                      static_cast<unsigned long long>(q.eyeTracker->global - base), q.eyeTracker->active);
+        out.push_back(update);
+    } else {
+        out.push_back("ray: the update tests no eye tracker beside a sights byte, so the game's own eye tracking, if it has any, is left on");
     }
     return out;
 }
