@@ -87,6 +87,8 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
         throw std::runtime_error("profile " + p.source + ": [player] actor is UE4's and UE5's; a UE3 player is its Pawn");
     if (p.reticle) {
         const profile::Reticle& r = *p.reticle;
+        if (r.height)
+            throw std::runtime_error("profile " + p.source + ": [reticle] height is UE4's and UE5's");
         if (!r.movies.empty())
             throw std::runtime_error("profile " + p.source +
                                      ": [reticle] movie moves a UE4 ScaleformUI movie's viewport; UE3's Scaleform "
@@ -217,6 +219,8 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
     if (p.firstPerson) {
         if (!canCall)
             throw std::runtime_error("profile " + p.source + ": [first_person] places the eye through ProcessEvent, and this build's was not found");
+        if (p.firstPerson->aimByCameraView)
+            throw std::runtime_error("profile " + p.source + ": [first_person] aim_by_camera_view is UE4's and UE5's");
         if (p.firstPerson->fov > 0)
             throw std::runtime_error("profile " + p.source + ": [first_person] fov is not taken on UE3, where the eye keeps the game's FOV");
         if (p.firstPerson->facing != profile::FirstPerson::Facing::Control)

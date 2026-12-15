@@ -95,6 +95,9 @@ public:
     // Any thread.
     void Toggle();
 
+    // Game thread: the view stays the game's from here on, for `why`.
+    void Refuse(std::string why) { refused_ = std::move(why); }
+
     void SteerWith(Steering steering) { steering_ = steering; }
 
     // [first_person] turn_body_yaw with no steering module: the body is drawn
@@ -168,6 +171,7 @@ private:
     const std::atomic<HWND>& window_;
     std::atomic<bool> on_{false};
     Steering steering_ = Steering::None;
+    std::string refused_;
     // MinimalViewInfo.PerspectiveNearClipPlane from Location; 0 where the build has none.
     std::ptrdiff_t nearClipAfterLocation_ = 0;
     // GNearClippingPlane, for builds without PerspectiveNearClipPlane; 0 where neither is found.

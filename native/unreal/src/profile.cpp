@@ -85,6 +85,11 @@ Profile Parse(const std::string& text, const std::string& source) {
         ret.widgets = r.Strings(*t, "widget", true);
         ret.names = r.Strings(*t, "name", true);
         ret.within = r.String(*t, "within").value_or(std::string{});
+        if (const auto height = r.String(*t, "height")) {
+            ret.height = detail::ParseWith(r, kRules.path, *height);
+            if (ret.widgets.empty()) r.Fail("[reticle] height goes with widget: " + *height);
+            if (ret.height->segments.empty()) r.Fail("[reticle] height must name a number: " + *height);
+        }
         if (const auto h = r.String(*t, "hud")) {
             if (h->empty()) r.Fail("[reticle] hud must name the HUD class");
             ret.hud = *h;
@@ -481,6 +486,7 @@ Profile Parse(const std::string& text, const std::string& source) {
         f.nearClipM = r.Number(*t, "near_clip_m").value_or(f.nearClipM);
         if (!(f.nearClipM > 0)) r.Fail("[first_person] near_clip_m must be above 0");
         f.startOn = r.Bool(*t, "start_on").value_or(f.startOn);
+        f.aimByCameraView = r.Bool(*t, "aim_by_camera_view").value_or(f.aimByCameraView);
         if (const auto facing = r.String(*t, "facing")) {
             if (*facing == "control") f.facing = FirstPerson::Facing::Control;
             else if (*facing == "camera") f.facing = FirstPerson::Facing::Camera;
@@ -731,6 +737,7 @@ void RefuseUe3Only(const Profile& p) {
     for (const ue::Path& path : p.cursorUnless) check(path);
     if (p.playerActor) check(*p.playerActor);
     if (p.collision.line) check(p.collision.line->on);
+    if (p.reticle && p.reticle->height) check(*p.reticle->height);
     for (const Follow& f : p.follows) check(f.component);
     if (p.ads)
         for (const ue::Path& path : p.ads->aiming) check(path);

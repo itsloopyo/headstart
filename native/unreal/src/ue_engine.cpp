@@ -18,7 +18,6 @@
 namespace uht::ue {
 namespace {
 
-constexpr std::size_t kMaxVtable = 0x400;
 constexpr std::size_t kVtableSlot = 8;
 // The vtable byte offsets a call of GetPlayerViewPoint is looked for at.
 constexpr std::uint32_t kLowestViewSlot = 0x80, kHighestViewSlot = 0x2000;
@@ -40,18 +39,6 @@ bool InAny(const std::vector<cameraunlock::memory::Range>& ranges, std::uintptr_
     for (const cameraunlock::memory::Range& r : ranges)
         if (r.Contains(at)) return true;
     return false;
-}
-
-std::vector<std::uintptr_t> VtableEntries(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module, std::uintptr_t vt,
-                                          std::size_t max = kMaxVtable) {
-    std::vector<std::uintptr_t> out;
-    if (!module.InModule(vt)) return out;
-    for (std::size_t i = 0; i < max; ++i) {
-        const std::uintptr_t fn = mem.Ptr(vt + i * kVtableSlot);
-        if (!module.InCode(fn)) break;
-        out.push_back(fn);
-    }
-    return out;
 }
 
 std::vector<std::uint8_t> Bytes(const cameraunlock::memory::Memory& mem, cameraunlock::memory::Range r) {
@@ -229,6 +216,18 @@ std::size_t ViewPointByThunk(const cameraunlock::memory::Memory& mem, const came
 }
 
 }  // namespace
+
+std::vector<std::uintptr_t> VtableEntries(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module, std::uintptr_t vt,
+                                          std::size_t max) {
+    std::vector<std::uintptr_t> out;
+    if (!module.InModule(vt)) return out;
+    for (std::size_t i = 0; i < max; ++i) {
+        const std::uintptr_t fn = mem.Ptr(vt + i * kVtableSlot);
+        if (!module.InCode(fn)) break;
+        out.push_back(fn);
+    }
+    return out;
+}
 
 std::size_t FindGetPlayerViewPointSlot(const cu::Reflection& refl, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
                                        const std::vector<ViewCall>& viewCalls, std::string& why, bool& notLoaded) {

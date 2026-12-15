@@ -222,6 +222,8 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
             flyOut("third person while " + thirdPersonFor->text);
         } else if (!asked.held.empty()) {
             why = asked.held;
+        } else if (!refused_.empty()) {
+            why = refused_;
         } else if (steering_ == Steering::Ascent && ascent::Rejected()) {
             why = "The Ascent's movement function takes other than the camera here, so the steering cannot follow the view";
         } else if (steering_ == Steering::WeirdWest && !weird_west::Rejected().empty()) {

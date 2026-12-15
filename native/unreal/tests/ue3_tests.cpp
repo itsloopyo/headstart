@@ -5190,6 +5190,8 @@ void TestProfileChecks() {
     CHECK(Refused("[first_person]\nbone = \"b_Head\"\nfov = 70", true));
     CHECK(Refused("[first_person]\nbone = \"b_Head\"\nnear_clip_m = 0.03", true));
     CHECK(Refused("[first_person]\nbone = \"b_Head\"\nfacing = \"camera\"", true));
+    CHECK(RefusedFor("[first_person]\nbone = \"b_Head\"\naim_by_camera_view = true", "aim_by_camera_view is UE4's and UE5's"));
+    CHECK(RefusedFor("[reticle]\nwidget = \"W\"\nheight = \"controller.H\"", "[reticle] height is UE4's and UE5's"));
     CHECK(Refused("[first_person]\nbody = \"view_target.Mesh\"", true));
     CHECK(Refused("[first_person]\nbone = \"b_Head\"\nhide = [\"b_Cape\"]", true));
     CHECK(!Refused("[first_person]\nface_view_before = \"E\"\nface_view = [\"pawn.A.B = aim_x\"]\nface_view_unless = [\"pawn.C\"]", true));

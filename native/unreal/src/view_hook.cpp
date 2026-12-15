@@ -37,6 +37,7 @@
 #include "gta_trilogy_steering.h"
 #include "weird_west_steering.h"
 #include "aim_hold.h"
+#include "camera_view.h"
 #include "feature_log.h"
 #include "eye_follow.h"
 #include "follow.h"
@@ -185,6 +186,16 @@ SRWLOCK g_carriedLock = SRWLOCK_INIT;
 std::array<cu::FRotator, Trackers::kMaxPlayers> g_carried{};
 std::optional<FirstPersonCamera> g_firstPerson;
 std::optional<first_person::BodyTurner> g_bodyTurner;
+// [first_person] aim_by_camera_view: the getter, the camera managers' vtables looked at for it,
+// each player's manager on the last drawn frame, and the view each was last given. Game thread.
+std::optional<camera_view::Getter> g_cameraView;
+std::vector<std::uintptr_t> g_cameraVtables;
+// Whether each return address into a caller of the getter is of one that gets the eye.
+std::unordered_map<std::uintptr_t, bool> g_cameraCallers;
+std::array<std::uintptr_t, Trackers::kMaxPlayers> g_cameraManagers{};
+std::array<std::vector<std::uint8_t>, Trackers::kMaxPlayers> g_eyeViews;
+// [reticle] height: why the crosshair was last left to the game, so it is said once.
+std::string g_heightWhy;
 // [[hide_while_turned]], one a section.
 std::vector<hide_while_turned::Hider> g_hideWhileTurned;
 // MinimalViewInfo.ForegroundFOV is reflected and the weapon's projection is turned (foreground_hook.h).
@@ -842,11 +853,42 @@ void LeaveCrosshairToGame(int player) {
     if (g_movie) g_movie->Clear();
 }
 
+// With [reticle] height, the rays through the crosshair's place on the screen:
+// the shot's, in the clean view at `shotTan`, and that of the point the drawn
+// view shows there. The views' own axes otherwise; nothing where it does not read.
+struct CrosshairRays {
+    cu::FVector shot, drawn;
+};
+std::optional<CrosshairRays> RaysOf(std::uintptr_t controller, const cu::FRotator& cleanRotation, double shotTan,
+                                    const cu::FRotator& rotation, double drawnTan) {
+    if (!g.profile.reticle || !g.profile.reticle->height) return CrosshairRays{Forward(cleanRotation), Forward(rotation)};
+    std::string why;
+    const auto height = g_scene->Read(*g.profile.reticle->height, g_scene->RootsOf(controller), why);
+    const std::optional<SIZE> window = GameWindowSize();
+    if (height && window) {
+        const double w = window->cx, h = window->cy;
+        const std::array<double, 2> at{w / 2, Number(*height) * h};
+        const reticle::CleanRay shot = reticle::RayThrough({{}, cleanRotation, shotTan}, at, w, h);
+        const reticle::CleanRay drawn = reticle::RayThrough({{}, rotation, drawnTan}, at, w, h);
+        if (shot.valid && drawn.valid) {
+            g_heightWhy.clear();
+            return CrosshairRays{shot.dir, drawn.dir};
+        }
+        why = "what the view's FOV measures does not read";
+    } else if (height) {
+        why = "the game window is not found";
+    }
+    if (why != g_heightWhy) log::Line("reticle: the crosshair is the game's: %s: %s", g.profile.reticle->height->text.c_str(), why.c_str());
+    g_heightWhy = why;
+    return std::nullopt;
+}
+
 // `player`'s crosshair widgets, and player one's other crosshairs and aim
-// marker, put where the clean view's shot lands in the drawn picture.
+// marker, put where the clean view's shot lands in the drawn picture. `shotTan`
+// and `drawnTan` are the horizontal FOVs the game aims through and the frame is drawn at.
 void PlaceCrosshair(int player, std::uintptr_t controller, const PoseApplier& applier, const cu::FVector& cleanLocation,
                     const cu::FRotator& cleanRotation, const reticle::Clean& gameView, const cu::FVector& location,
-                    const cu::FRotator& rotation) {
+                    const cu::FRotator& rotation, double shotTan, double drawnTan) {
     const PlacingCrosshair placing;
     const bool first = player == 0;
     if (g_screen && first) g_screen->Update(controller, cleanLocation, cleanRotation, location, rotation, &LeanLine);
@@ -861,7 +903,13 @@ void PlaceCrosshair(int player, std::uintptr_t controller, const PoseApplier& ap
                      : g_im2d       ? g_im2d->DistanceCm()
                      : g_movie      ? g_movie->DistanceCm()
                                     : profile::Reticle{}.distanceCm;
-    const cu::FVector f = Forward(cleanRotation);
+    const std::optional<CrosshairRays> rays = RaysOf(controller, cleanRotation, shotTan, rotation, drawnTan);
+    if (!rays) {
+        LeaveCrosshairToGame(player);
+        if (g_marker && first) g_marker->Hide();
+        return;
+    }
+    const cu::FVector& f = rays->shot;
     const cu::FVector end{cleanLocation.X + f.X * d, cleanLocation.Y + f.Y * d, cleanLocation.Z + f.Z * d};
     std::optional<cu::FVector> hit;
     if (g_lean) hit = g_lean->Line(cleanLocation, end);
@@ -871,7 +919,7 @@ void PlaceCrosshair(int player, std::uintptr_t controller, const PoseApplier& ap
     // the mouse, and holding it at the aim would fight that every frame.
     pose::HeadPose posed;
     if (g_reticle && applier.Last(posed)) {
-        const cu::FVector a = Forward(rotation);
+        const cu::FVector& a = rays->drawn;
         g_reticle->Update(player, controller, aim, {location.X + a.X * d, location.Y + a.Y * d, location.Z + a.Z * d});
     } else if (g_reticle) {
         g_reticle->Release(player);
@@ -884,6 +932,66 @@ void PlaceCrosshair(int player, std::uintptr_t controller, const PoseApplier& ap
     }
     if (g_movie) g_movie->Update(controller, aim);
     if (markerOpacity > 0.0f) g_marker->Show(controller, aim, markerOpacity);
+}
+
+bool OnGameThread();
+
+// Whether a caller of GetCameraCacheView gets the clean eye: gameplay code that goes through the
+// player controller. The render view reaches the getter through the manager's own methods too, and
+// given the eye there it would be made from its own last frame, so it would never turn again.
+bool CallerAims(std::uintptr_t returnAddress) {
+    if (const auto it = g_cameraCallers.find(returnAddress); it != g_cameraCallers.end()) return it->second;
+    const std::uintptr_t root = g.code->RootOf(returnAddress);
+    const bool aims = root && !g.d->renderFunctions.count(root) &&
+                      camera_view::TakesManagerOffController(*g.refl->Objs().mem, root, returnAddress, g_cameraView->controllerManager);
+    g_cameraCallers.emplace(returnAddress, aims);
+    if (aims) log::Line("first person: GetCameraCacheView gives the function at RVA 0x%llx the clean eye",
+                        static_cast<unsigned long long>(root - g.code->Map().base));
+    return aims;
+}
+
+// APlayerCameraManager::GetCameraCacheView, for [first_person] aim_by_camera_view.
+std::uintptr_t __fastcall KeptViewDetour(std::uintptr_t manager) {
+    const auto returnAddress = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    const std::uintptr_t kept = manager + g_cameraView->view;
+    if (!OnGameThread()) return kept;
+    const auto at = std::find(g_cameraManagers.begin(), g_cameraManagers.end(), manager);
+    if (at == g_cameraManagers.end()) return kept;
+    const auto player = static_cast<std::size_t>(at - g_cameraManagers.begin());
+    const FirstPersonCamera::View v = g_firstPerson->Last(static_cast<int>(player));
+    if (!v.drawn || v.flying || !CallerAims(returnAddress)) return kept;
+    const float drawnFov = g_drawnFov[player].load(std::memory_order_relaxed);
+    std::vector<std::uint8_t>& view = g_eyeViews[player];
+    camera_view::FromEye(reinterpret_cast<const void*>(kept), g_cameraView->viewSize, g.d->viewInfo, DoubleReals(), v.eye, v.facing,
+                         drawnFov > 0 ? drawnFov : v.fov, view);
+    return reinterpret_cast<std::uintptr_t>(view.data());
+}
+
+// Game thread, each new frame: `player`'s camera manager, and the detour in its class's vtable
+// the first time one of the class draws a view.
+void DetourKeptView(int player, std::uintptr_t manager) {
+    g_cameraManagers[static_cast<std::size_t>(player)] = manager;
+    if (!manager) return;
+    const std::uintptr_t vtable = ReadAt<std::uintptr_t>(manager);
+    if (std::find(g_cameraVtables.begin(), g_cameraVtables.end(), vtable) != g_cameraVtables.end()) return;
+    g_cameraVtables.push_back(vtable);
+    const auto refuse = [](const std::string& why) {
+        g_firstPerson->Refuse(why);
+        feature::Off("first-person", why);
+    };
+    const std::uintptr_t entry = vtable + g_cameraView->slot;
+    if (ReadAt<std::uintptr_t>(entry) != g_cameraView->function) {
+        refuse("this camera manager's class has a GetCameraCacheView of its own, so shots would keep to the game camera's line");
+        return;
+    }
+    try {
+        hooks::SwapSlot(reinterpret_cast<void**>(entry), reinterpret_cast<void*>(&KeptViewDetour), "GetCameraCacheView");
+    } catch (const std::exception& e) {
+        refuse(std::string("shots would keep to the game camera's line: ") + e.what());
+        return;
+    }
+    log::Line("first person: the camera manager's GetCameraCacheView (slot 0x%zx, its view at +0x%llx) is detoured",
+              g_cameraView->slot, static_cast<unsigned long long>(g_cameraView->view));
 }
 
 // Game thread: one render call of `player`'s view. A new frame's pose is
@@ -902,6 +1010,7 @@ void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu:
     FirstPersonCamera::View drawnFrom;
     if (g_firstPerson) {
         if (!sameFrame) {
+            if (g_cameraView) DetourKeptView(player, g_scene->RootsOf(controller).manager);
             firstPerson = g_firstPerson->Place(controller, player, location, rotation, viewInfo, FovMeasureOf(controller, player, viewInfo), held);
             drawnFrom = g_firstPerson->Last(player);
         } else if (const FirstPersonCamera::View v = g_firstPerson->Last(player); v.drawn || v.flying) {
@@ -1046,9 +1155,11 @@ void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu:
         LeaveCrosshairToGame(player);
         return;
     }
-    PlaceCrosshair(player, controller, applier, cleanLocation, cleanRotation,
-                   {gameLocation, gameViewRotation, HorizontalTan(gameFov, drawnGameFov.measure)},
-                   location, rotation);
+    const double gameTan = HorizontalTan(gameFov, drawnGameFov.measure);
+    const double drawnTan = HorizontalTan(drawnDeg, drawnGameFov.measure);
+    const bool aimsFromEye = g_cameraView && drawnFrom.drawn && !drawnFrom.flying;
+    PlaceCrosshair(player, controller, applier, cleanLocation, cleanRotation, {gameLocation, gameViewRotation, gameTan},
+                   location, rotation, aimsFromEye ? drawnTan : gameTan, drawnTan);
 }
 
 struct WindowSearch {
@@ -1461,6 +1572,7 @@ void StartFirstPerson(const ue::Discovery& discovery, const cameraunlock::memory
     }
     // First person is an extra on top of tracking, like the head turn.
     try {
+        if (g.profile.firstPerson->aimByCameraView) g_cameraView = camera_view::FindGetter(*g.refl, code.Map());
         g_firstPerson.emplace(*g_scene, *g_gates, discovery, *g.refl, code, *g.profile.firstPerson, g.fovAfterLocation,
                               g_gameWindow);
         if (g_head && !g.profile.head->leanFrom.empty()) g_firstPerson->LeanHeadWith(*g_head);
@@ -1472,6 +1584,7 @@ void StartFirstPerson(const ue::Discovery& discovery, const cameraunlock::memory
         feature::On("first-person");
     } catch (const std::exception& e) {
         g_firstPerson.reset();
+        g_cameraView.reset();
         log::Line("first person: off, the view is the game's: %s", e.what());
         feature::Off("first-person", e.what());
     }
@@ -1491,6 +1604,7 @@ void StartSteering(const char* game, Steering steering, InstallModule install) {
         g_firstPerson->SteerWith(steering);
     } catch (const std::exception& e) {
         g_firstPerson.reset();
+        g_cameraView.reset();
         log::Line("first person: off, the view is the game's: %s's steering: %s", game, e.what());
         feature::Off("first-person", std::string(game) + "'s steering: " + e.what());
     }

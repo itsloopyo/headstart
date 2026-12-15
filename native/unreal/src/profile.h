@@ -39,6 +39,11 @@ using Zoom = BasicZoom<ue::Path>;
 // crosshair goes on screen (`screenPosition`), and the HUD's asks are answered
 // with where the shot lands in the drawn view.
 struct Reticle : ReticleShared {
+    // UE4 and UE5, with `widget`: the path to a number, how far down the
+    // screen the game draws its crosshair and shoots through, as a share of the
+    // height, for a game whose crosshair is not in the middle (Hogwarts
+    // Legacy's ReticuleVerticalScreenPosition, 0.417).
+    std::optional<ue::Path> height;
     // UE3: the event the crosshair is drawn in, "controller.myHUD.PostRender()":
     // the object it runs on and the function's name, as ProcessEvent sees it.
     std::optional<ue::Path> draw;
@@ -272,6 +277,13 @@ struct FirstPerson {
     double fov = 0;
     double nearClipM = 0.05;
     bool startOn = true;
+    // aim_by_camera_view (UE4 and UE5): the game aims along the view its camera
+    // manager keeps (GetCameraCacheView) and not GetPlayerViewPoint's, so while
+    // the view is at the eye, code that takes the manager off the player
+    // controller is given the clean eye there too (Hogwarts Legacy's spells).
+    // First person stays off where the getter is not found or not detoured,
+    // since shots would go down the game camera's line.
+    bool aimByCameraView = false;
     // The way the view at the eye faces: the controller's ControlRotation, or
     // the game's own camera's pitch and yaw, rolled level, for a game whose
     // controller is never turned (a racer whose chase camera follows the car).

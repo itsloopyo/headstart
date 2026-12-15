@@ -33,6 +33,7 @@ endif()
 # Discovery: reads engine structures through the Memory interface only, so the
 # tests drive it against a synthetic heap with no game and no Windows hooks.
 add_library(uht_unreal_discovery STATIC
+    src/camera_view.cpp
     src/ue_engine.cpp
     src/discovery.cpp
     src/ue_path.cpp

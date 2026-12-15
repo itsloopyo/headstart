@@ -24,6 +24,13 @@ struct ViewInfoLayout {
 };
 std::optional<ViewInfoLayout> FindViewInfoLayout(const cu::Reflection& refl);
 
+constexpr std::size_t kMaxVtable = 0x400;
+
+// The functions a vtable in the module holds, up to the first entry that is not
+// code of the module or `max` of them.
+std::vector<std::uintptr_t> VtableEntries(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module, std::uintptr_t vt,
+                                          std::size_t max = kMaxVtable);
+
 // A virtual call on a LocalPlayer's PlayerController with a view's Location in
 // RDX and Rotation in R8: mov rcx,[reg+PlayerController]; lea r8,[reg+Rotation];
 // call [rax+slot]. ULocalPlayer::GetViewPoint makes one through GetPlayerViewPoint,

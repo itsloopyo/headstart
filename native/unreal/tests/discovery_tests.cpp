@@ -33,6 +33,7 @@
 #include "ascent_pointer.h"
 #include "ascent_scan.h"
 #include "ascent_stick.h"
+#include "camera_view.h"
 #include "discovery.h"
 #include "first_person.h"
 #include "gun_hold.h"
@@ -1410,6 +1411,89 @@ asked_by = "OakHUDProvider"
     CHECK(Throws([] {
         profile::Parse("schema = 1\n[reticle]\nscreen_position = \"A.B\"\nasked_by = \"H\"\nwidget = \"W\"\n", "and widget");
     }));
+}
+
+// A game that aims by the camera manager's kept view (Hogwarts Legacy): the getter is the
+// one virtual that returns the field's address, and the view it is given in first person is
+// the game's own with the eye's place, way and FOV. The offsets are made up for the test.
+void TestCameraView() {
+    std::printf("-- camera view\n");
+    Arena a;
+    const std::uintptr_t kept = a.Function({0x48, 0x8D, 0x81, 0x60, 0x1D, 0x00, 0x00, 0xC3});        // lea rax, [rcx+1D60h]; ret
+    const std::uintptr_t last = a.Function({0x48, 0x8D, 0x81, 0xF0, 0x23, 0x00, 0x00, 0xC3});        // last frame's
+    const std::uintptr_t adds = a.Function({0x48, 0x8D, 0x81, 0x60, 0x1D, 0x00, 0x00, 0x90, 0xC3});  // goes on past it
+    const std::uintptr_t vt = a.Data(40);
+    a.Put(vt, adds), a.Put(vt + 8, last), a.Put(vt + 16, kept);
+    CHECK_EQ(camera_view::FieldAddressSlot(a, a.module, vt, 0x1D60), std::size_t{16});
+    CHECK(Throws([&] { camera_view::FieldAddressSlot(a, a.module, vt, 0x1D70); }));
+    a.Put(vt + 24, kept);
+    CHECK(Throws([&] { camera_view::FieldAddressSlot(a, a.module, vt, 0x1D60); }));
+
+    // Who gets the eye: code that takes the manager off the controller (+2E0h), never the
+    // manager's own methods, which the render view is made through.
+    const std::uintptr_t aims = a.Function({0x48, 0x8B, 0x8B, 0xE0, 0x02, 0x00, 0x00,   // mov rcx, [rbx+2E0h]
+                                            0x48, 0x8B, 0x01,                           // mov rax, [rcx]
+                                            0xFF, 0x90, 0x90, 0x06, 0x00, 0x00, 0xC3});  // call [rax+690h]; ret
+    CHECK(camera_view::TakesManagerOffController(a, aims, aims + 16, 0x2E0));
+    CHECK(!camera_view::TakesManagerOffController(a, aims, aims + 16, 0x2E8));
+    const std::uintptr_t r12 = a.Function({0x49, 0x8B, 0x8C, 0x24, 0xE0, 0x02, 0x00, 0x00,  // mov rcx, [r12+2E0h]
+                                           0xFF, 0x90, 0x90, 0x06, 0x00, 0x00, 0xC3});
+    CHECK(camera_view::TakesManagerOffController(a, r12, r12 + 14, 0x2E0));
+    const std::uintptr_t own = a.Function({0x48, 0x8B, 0x01, 0xFF, 0x90, 0x90, 0x06, 0x00, 0x00,  // the call on itself,
+                                           0x48, 0x8B, 0x8B, 0xE0, 0x02, 0x00, 0x00, 0xC3});      // and a load after it
+    CHECK(!camera_view::TakesManagerOffController(a, own, own + 9, 0x2E0));
+    CHECK(!camera_view::TakesManagerOffController(a, own, own - 9, 0x2E0));
+
+    const float game[9]{16213, -6377, 9404, -5.5f, 62, 0.5f, 111, 7, 8};
+    ViewInfoLayout layout;
+    layout.location = 0, layout.rotation = 12, layout.fov = 24;
+    std::vector<std::uint8_t> out;
+    const auto at = [&](std::size_t i) {
+        float f;
+        std::memcpy(&f, out.data() + i * 4, 4);
+        return f;
+    };
+    camera_view::FromEye(game, sizeof game, layout, false, {16424, -6173, 9424}, {-5.5, 62, 0}, 0, out);
+    CHECK(out.size() == sizeof game && at(0) == 16424 && at(1) == -6173 && at(2) == 9424);
+    CHECK(at(3) == -5.5f && at(4) == 62 && at(5) == 0 && at(6) == 111 && at(7) == 7 && at(8) == 8);
+    camera_view::FromEye(game, sizeof game, layout, false, {1, 2, 3}, {4, 5, 6}, 90, out);
+    CHECK(at(6) == 90 && at(7) == 7);
+    const double wide[8]{1, 2, 3, 4, 5, 6, 7, 8};
+    layout.rotation = 24, layout.fov = 48;
+    camera_view::FromEye(wide, sizeof wide, layout, true, {10, 20, 30}, {40, 50, 60}, 0, out);
+    double d[8];
+    std::memcpy(d, out.data(), sizeof d);
+    CHECK(d[0] == 10 && d[2] == 30 && d[3] == 40 && d[5] == 60 && d[6] == 7 && d[7] == 8);
+
+    const profile::Profile p = profile::Parse(
+        "schema = 1\n[reticle]\nwidget = \"W_C\"\nheight = \"controller.Height\"\n[first_person]\naim_by_camera_view = true\n", "camera view");
+    CHECK(p.firstPerson->aimByCameraView && p.reticle->height && p.reticle->height->text == "controller.Height");
+    const profile::Profile plain = profile::Parse("schema = 1\n[reticle]\nwidget = \"W_C\"\n[first_person]\n", "neither");
+    CHECK(!plain.firstPerson->aimByCameraView && !plain.reticle->height);
+    CHECK(Throws([] { profile::Parse("schema = 1\n[reticle]\nhud = \"H_C\"\nheight = \"controller.Height\"\n", "no widget"); }));
+    CHECK(Throws([] {
+        profile::RefuseUe3Only(profile::Parse("schema = 1\n[reticle]\nwidget = \"W_C\"\nheight = \"world_info.Height\"\n", "UE3's root"));
+    }));
+}
+
+// [reticle] height: the shot of a crosshair drawn above the middle. Hogwarts Legacy draws its own
+// 0.41667 of the way down, and its GetTargetDestination gave this point from this eye, facing and
+// FOV at 5120x1440; a narrower window has a taller view at the same horizontal FOV.
+void TestReticleHeight() {
+    std::printf("-- reticle height\n");
+    const cu::FRotator facing{-6.5, 155.24, 0};
+    const cu::FVector eye{16384.87, -6176.14, 9424.21}, shot{15556.93, -5794.40, 9382.81};
+    const cu::FVector to{shot.X - eye.X, shot.Y - eye.Y, shot.Z - eye.Z};
+    const double length = std::sqrt(to.X * to.X + to.Y * to.Y + to.Z * to.Z);
+    const reticle::CleanRay ray = reticle::RayThrough({{}, facing, 1.454}, {2560, 1440 * 0.41667}, 5120, 1440);
+    CHECK(ray.valid && !ray.straight);
+    CHECK(std::fabs(ray.dir.X - to.X / length) < 1e-3 && std::fabs(ray.dir.Y - to.Y / length) < 1e-3 &&
+          std::fabs(ray.dir.Z - to.Z / length) < 1e-3);
+    for (const auto& [w, h] : {std::pair{2560.0, 1440.0}, {3440.0, 1440.0}, {5120.0, 1440.0}}) {
+        const reticle::CleanRay level = reticle::RayThrough({{}, {0, 0, 0}, 1.0}, {w / 2, h * 0.41667}, w, h);
+        CHECK(level.valid && std::fabs(level.dir.Y) < 1e-9);
+        CHECK(std::fabs(level.dir.Z / level.dir.X - (0.5 - 0.41667) * 2 * h / w) < 1e-9);
+    }
 }
 
 // The getter of a Vector2D field with an override, which Wonderlands' AOakPlayerController
@@ -3981,6 +4065,8 @@ int main() {
     Run("TestNearClippingPlane", [] { TestNearClippingPlane(); });
     Run("TestObjectHeaderRefusals", [] { TestObjectHeaderRefusals(); });
     Run("TestStructGetter", [] { TestStructGetter(); });
+    Run("TestCameraView", [] { TestCameraView(); });
+    Run("TestReticleHeight", [] { TestReticleHeight(); });
     Run("TestAscentModule", [] { TestAscentModule(); });
     Run("TestWeirdWestModule", [] { TestWeirdWestModule(); });
     Run("TestGtaTrilogyCamera", [] { TestGtaTrilogyCamera(); });
