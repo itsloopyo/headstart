@@ -93,4 +93,8 @@ inline bool Takes(const Fit& f) {
 // Whether a light taken up still is, measured along the axis it was taken up by (MeasureAlong).
 inline bool Keeps(const Fit& f) { return f.axis >= 0 && f.fromCameraM < kNearM && f.degrees <= kKeepDeg; }
 
+// The same for a light set just now. One the game has not set every frame, as through a slow frame, may be another light
+// given its handle, so it has to point where the aim does again.
+inline bool StillHeld(const Fit& f, bool everyFrame) { return everyFrame ? Keeps(f) : Takes(f); }
+
 }  // namespace uht::frostbite::beam

@@ -41,6 +41,13 @@ target_link_libraries(uht_fb_discovery PUBLIC uht_common cameraunlock_hooks)
 add_library(UniversalHeadTracking.Frostbite SHARED
     src/backend.cpp
     src/view.cpp
+    src/player.cpp
+    src/aim.cpp
+    src/game_state.cpp
+    src/ray.cpp
+    src/lean.cpp
+    src/hud.cpp
+    src/character_head.cpp
     src/first_person.cpp
     src/light.cpp
     src/profile.cpp

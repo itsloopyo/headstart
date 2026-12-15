@@ -39,8 +39,8 @@ using SetParentFn = std::uintptr_t(__fastcall*)(void* store, std::uint32_t handl
 // game sets them.
 constexpr std::uint64_t kViewFreshMs = 200;
 // A light set again within this of its last setting is one the game moves every frame, so a lamp set once near the
-// camera is not taken up. A taken light not set again within it is let go: the game has stopped moving it, or it is
-// gone and its handle may come back as another light's.
+// camera is not taken up. A taken light not set again within it may give its place to another light, and is let
+// go when it is set again and no longer points where the aim does (beam.h StillHeld).
 constexpr std::uint32_t kEveryFrameMs = 100;
 // The table of when each light was last set, by its handle; a slot two handles share is taken by the latest, and two
 // lights set every frame that share one are never seen as set every frame. 65536 slots keep that to under 1 in 100
@@ -168,11 +168,12 @@ bool Turns(CarriedSet& of, std::uint32_t handle, const float* rows, float (&turn
     if (beamAt >= 0) {
         const int axis = static_cast<int>(held >> kAxisShift);
         fit = beam::MeasureAlong(given, clean, axis % 3, axis >= 3);
-        if (!everyFrame || !beam::Keeps(fit)) {
+        if (!beam::StillHeld(fit, everyFrame)) {
             of.beams[beamAt].compare_exchange_strong(held, 0);
             if (const char* tail = of.dropped.Take()) {
                 if (!everyFrame)
-                    log::Line("light: %s %08X no longer turns with the head: the game had not set it for over %u ms%s", of.what, handle, kEveryFrameMs, tail);
+                    log::Line("light: %s %08X no longer turns with the head: the game had not set it for over %u ms, and it no longer points where the aim does%s",
+                              of.what, handle, kEveryFrameMs, tail);
                 else if (fit.axis < 0)
                     log::Line("light: %s %08X no longer turns with the head: the axis its beam ran along has no length%s", of.what, handle, tail);
                 else if (fit.fromCameraM >= beam::kNearM)

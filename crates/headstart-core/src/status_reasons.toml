@@ -141,7 +141,7 @@ loading = [
 ]
 cutscene = [
   "a cinematic is playing", "a cinematic plays", "a cut scene is playing", "a cutscene is playing",
-  "a cutscene or a dialogue is playing", "a cutscene plays", "a cutscene's camera is drawn (SequenceCameraEntity)",
+  "a cutscene has the camera", "a cutscene or a dialogue is playing", "a cutscene plays", "a cutscene's camera is drawn (SequenceCameraEntity)",
   "a movie is playing", "a script holds the player (a cutscene)", "an in-engine cinematic (the NIS state) is running",
   "the camera drawn is not the one the game is played from (a dialogue, a cutscene or another scripted camera)",
   "the camera drawn is not the one the game is played from (a scene, a cutscene or another scripted camera)",

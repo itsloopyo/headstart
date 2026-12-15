@@ -22,10 +22,15 @@
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/logging/log_limit.h>
 
+#include "aim.h"
+#include "character_head.h"
 #include "fb_math.h"
 #include "first_person.h"
+#include "game_state.h"
+#include "hud.h"
 #include "light.h"
 #include "pose_applier.h"
+#include "ray.h"
 
 namespace uht::frostbite::view {
 namespace {
@@ -57,6 +62,7 @@ constexpr std::size_t kThreadsLogged = 8;
 struct State {
     SRWLOCK lock = SRWLOCK_INIT;
     std::unique_ptr<uht::view::PoseApplier> applier;
+    uht::view::LeanQuery lean;
     SetupFn setup = nullptr;
     std::uint32_t blockBytes = 0;
     // Each block keeps its transform twice; the second starts this many floats in.
@@ -69,6 +75,8 @@ struct State {
     const float* clock = nullptr;
     gating::ClockGate gate;
     gating::ClockState clockState = gating::ClockState::Stopped;
+    // Asked once for each primary view.
+    game_state::Playing playing = game_state::Playing::Yes;
     std::uint64_t stoppedSinceMs = 0;
     std::set<DWORD> threads;
     std::string lastHeld;
@@ -114,7 +122,8 @@ std::string Held() {
     switch (g->clockState) {
         case gating::ClockState::Stopped: return "the game clock is stopped (a menu, paused or loading)";
         case gating::ClockState::Warming: return "the game clock has only just started again";
-        case gating::ClockState::Running: return {};
+        case gating::ClockState::Running:
+            return game_state::Holds(g->playing, config::CutscenesTracked());
     }
     throw std::logic_error("the clock gate returned a state the backend does not know");
 }
@@ -193,23 +202,31 @@ bool Pose(std::uint16_t id, const std::uint8_t* desc, float* cull, float* view, 
     Rot rotation{};
     nd::ToShared(clean, location, rotation);
     LogFirst(clean, rotation);
-    // No aiming test: the FOV narrows from about 55 to between 45 and 50 degrees as the camera settles after
-    // every load, with no weapon up (rig run r4, 2026-11-12), so a narrower view does not mean the sights are up.
+    // The gun's own state says when it is raised (aim.h). The FOV does not: it narrows from about 55 to between 45 and
+    // 50 degrees as the camera settles after every load, with no weapon up (rig run r4, 2026-11-12).
     // Warming holds the head pose while the camera settles; it is not a menu, so first person stays at the eye.
     if (g->clockState != gating::ClockState::Stopped) g->stoppedSinceMs = 0;
     else if (!g->stoppedSinceMs) g->stoppedSinceMs = now;
     const bool stopped = g->stoppedSinceMs && now - g->stoppedSinceMs >= kFirstPersonStoppedMs;
-    const bool moved = fp::Installed() && fp::Frame(clean, Times(), g->fovDeg, stopped ? Held() : std::string(), location, rotation);
+    g->playing = game_state::Now();
+    ray::Rest(g->clockState == gating::ClockState::Stopped);
+    // First person waits until a cutscene ends, whatever CutsceneTracking says.
+    const bool moved = fp::Installed() && fp::Frame(clean, Times(), g->fovDeg, stopped ? Held() : game_state::Holds(g->playing, false), location, rotation);
     const Vec3 unleaned = location;
-    g->applier->Compute(id, location, rotation, g->fovDeg, HeldAndNoted, uht::view::LeanQuery{}, nullptr);
+    g->applier->Compute(id, location, rotation, g->fovDeg, HeldAndNoted, g->lean,
+                        aim::Installed() ? std::function<bool()>(&aim::Raised) : std::function<bool()>());
     if (moved) fp::KeepOutOfHead(unleaned, location);
     pose::HeadPose head;
-    if (!g->applier->Last(head) && !moved) {
+    const bool applied = g->applier->Last(head);
+    character_head::Frame(applied ? &head : nullptr, fp::EyeShare());
+    if (!applied && !moved) {
         light::NoteView(clean, clean);
+        hud::Still();
         return false;
     }
     const Camera drawn = nd::FromShared(location, rotation);
     light::NoteView(clean, drawn);
+    hud::Frame(desc, fovY, clean, drawn);
     CarryBlocks(cull, view, clean, drawn);
     g->primaryClean = clean;
     g->primaryDrawn = drawn;
@@ -316,6 +333,8 @@ std::uintptr_t __fastcall Setup(void* slot, std::uintptr_t viewId, void* context
                 posed = false;
                 log::Line("FATAL: view: posing a view threw, so the head pose is off from here: %s", e.what());
                 if (fp::Installed()) fp::Release();
+                hud::Still();
+                character_head::Still();
             }
         }
     }
@@ -334,7 +353,7 @@ void WatchTimes(std::uintptr_t module, const found::QueueLoop& loop) {
 }
 
 void Install(std::uintptr_t module, const found::Found& f, const std::optional<found::Planes>& planes, uht::view::Trackers& trackers,
-             const Config& config, const profile::Profile& profile) {
+             const Config& config, const profile::Profile& profile, const uht::view::LeanQuery& lean) {
     if (f.blockBytes > kMaxBlockBytes || f.blockBytes % 16 != 0)
         throw std::runtime_error("a view block of " + found::Hex(f.blockBytes) + " bytes is not one the backend copies");
     g = new State();
@@ -348,6 +367,7 @@ void Install(std::uintptr_t module, const found::Found& f, const std::optional<f
     g->applier->SetZoomCompensation(profile.zoom.enabled);
     g->applier->SetHorizonLean(profile.position.horizon);
     g->applier->SetTurnOnAxes(true);
+    g->lean = lean;
     uht::view::SetWorldSpaceYaw(config.world_space_yaw);
     if (profile.worldSpaceYaw) uht::view::PinWorldSpaceYaw(*profile.worldSpaceYaw);
     code_patch::ApplyRedirect(code_patch::PrepareRedirect(module + f.queueCall, reinterpret_cast<void*>(&Setup), module + f.setupView, kSetupName),

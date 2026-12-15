@@ -26,6 +26,8 @@ struct FirstPerson {
 };
 
 struct Profile : uht::profile::Shared<uht::profile::NoPath> {
+    // [collision]: how far a lean keeps the eye from walls (lean.h).
+    uht::profile::CollisionShared collision;
     std::optional<FirstPerson> firstPerson;
     // [absent] <feature> = "<what the game does not have>", by feature
     // (kAbsent in profile.cpp).

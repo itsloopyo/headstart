@@ -47,8 +47,9 @@ pub struct GameDefaults {
     /// The HPL backend holds the pose itself while a script holds the player, its cutscenes, and
     /// lets them through by CutsceneTracking (native/hpl/src/game.cpp EngineHolds), so every HPL
     /// game has it too, and so does every Titanium game, whose backend holds it for in-engine
-    /// cinematics and cutscene cameras (native/titanium/src/view.cpp HeldBy). CutsceneTracking
-    /// means something only then.
+    /// cinematics and cutscene cameras (native/titanium/src/view.cpp HeldBy), and every Frostbite
+    /// game, whose backend holds it while the game lets the player neither turn nor tilt the camera
+    /// (native/frostbite/src/game_state.cpp LookTaken). CutsceneTracking means something only then.
     pub cutscenes: bool,
     pub light_multiplier: Option<f64>,
     /// The Unity backends' `[position]` lean limits in metres, in the order of the five
@@ -239,9 +240,10 @@ impl Profile<'_> {
 /// evolution's (native/evolution/src/player.cpp Zoomed, the bit of the player avatar's
 /// posture modifiers The Darkness II's HUD script reads as the weapon zoomed) and
 /// decima's (native/decima/src/view.cpp Pose, the game's own Humanoid_ExportedIsAiming of the
-/// player's character). Their Settings page shows the aim mode row, so each one's backend.cpp
+/// player's character) and frostbite's (native/frostbite/src/aim.cpp Raised, the state the gun
+/// writes into the player's character). Their Settings page shows the aim mode row, so each one's backend.cpp
 /// must hand hotkeys::Register an aiming test that can be true, or TrueFreeLookKey is unbound.
-pub const BACKENDS_THAT_READ_THE_SIGHTS: &[&str] = &["asobo", "avalanche2", "cdc", "dawn", "decima", "evolution", "iw", "naughtydog", "obscure", "titanium", "volition"];
+pub const BACKENDS_THAT_READ_THE_SIGHTS: &[&str] = &["asobo", "avalanche2", "cdc", "dawn", "decima", "evolution", "frostbite", "iw", "naughtydog", "obscure", "titanium", "volition"];
 
 /// The defaults the profile text gives the game. `backend` is the backend's name: only the
 /// Source backend reads `[flashlight] multiplier` and only the RE Engine and Cry backends read
@@ -262,7 +264,7 @@ pub fn game_defaults(backend: &str, source: &str, text: &str) -> Result<GameDefa
     d.fxaa = backend == "renderware" && profile.table("fxaa")?.is_some();
     d.mirrors = profile.mirrors(backend)?;
     d.widescreen = ["unity", "unity-il2cpp", "renderware"].contains(&backend) && profile.table("widescreen")?.is_some();
-    d.cutscenes = profile.cutscenes()? || backend == "hpl" || backend == "titanium";
+    d.cutscenes = profile.cutscenes()? || ["frostbite", "hpl", "titanium"].contains(&backend);
     d.light_multiplier = profile.light_multiplier(backend)?;
     d.position_limits = profile.position_limits(backend)?;
     Ok(d)
@@ -355,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn cutscenes_is_a_gate_marked_cutscene_or_any_hpl_or_titanium_game() {
+    fn cutscenes_is_a_gate_marked_cutscene_or_any_game_of_a_backend_that_tells_them_itself() {
         let gate = |extra: &str| format!("[[gate]]\nkind = \"while_true\"\npath = \"a\"\n{extra}[[gate]]\nkind = \"while_true\"\npath = \"b\"\n");
         assert!(defaults("unreal", &gate("cutscene = true\n")).cutscenes);
         assert!(!defaults("unreal", &gate("cutscene = false\n")).cutscenes);
@@ -367,8 +369,9 @@ mod tests {
         assert!(defaults("unreal", &gate("cutscene = true\nconversation = true\n")).cutscenes);
         assert!(game_defaults("unreal", "p.toml", &gate("conversation = true\n")).is_err());
         assert!(game_defaults("unreal", "p.toml", &gate("cutscene = true\nconversation = \"yes\"\n")).is_err());
-        assert!(defaults("hpl", "").cutscenes);
-        assert!(defaults("titanium", "").cutscenes);
+        for backend in ["frostbite", "hpl", "titanium"] {
+            assert!(defaults(backend, "").cutscenes, "{backend}");
+        }
     }
 
     #[test]

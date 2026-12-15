@@ -14,46 +14,25 @@
 #include <vector>
 
 #include <cameraunlock/logging/file_log.h>
-#include <cameraunlock/memory/safe_memory.h>
 
+#include "bone_math.h"
+#include "character_head.h"
 #include "eye_view.h"
+#include "player.h"
 
 namespace uht::frostbite::fp {
 namespace {
 
 namespace log = ::cameraunlock::logging;
 
-using FindPlayerFn = std::uintptr_t(__fastcall*)(std::uintptr_t manager, std::uint32_t index);
-using CharacterFn = std::uintptr_t(__fastcall*)(std::uintptr_t player);
-using BoneFn = bool(__fastcall*)(std::uintptr_t bones, std::uint32_t hash, float* out, bool flag);
-
-// How far into the character an animatable is looked for, as a pointer or held in place.
-constexpr std::uint32_t kAnimatableReach = 0x1000;
-// How often a character whose animatable was not found is looked through again: it may be attached after the
-// character is made.
-constexpr double kRescanMs = 1000;
-// How many supers a ClassInfo chain is followed through before it is taken to be no animatable.
-constexpr int kSuperReach = 32;
 // Lean stops shorter than this are not logged.
 constexpr double kStopLoggedCm = 0.1;
 
-enum class Read { Ok, NoContext, NoManager, NoPlayer, NoCharacter, NoAnimatable, NoBone, Fault };
-
 struct State {
-    std::uintptr_t module = 0, end = 0;
-    found::Player player;
     const std::uint32_t* tickCount = nullptr;
     profile::FirstPerson firstPerson;
     std::atomic<bool> on{false};
     uht::eye::EyeView eye;
-    // The character the animatable was last looked for in, and where it was found: its offset, and whether the
-    // character holds a pointer to it there or holds it in place.
-    std::uintptr_t character = 0;
-    bool haveAnimatable = false;
-    std::uint32_t animatableOffset = 0;
-    bool animatablePointed = false;
-    double scannedMs = 0;
-    bool saidMissing = false;
     bool loggedBone = false;
     // The fades' branches, each with the byte it holds in the game's code; empty when none were found or one could
     // not be written.
@@ -69,104 +48,6 @@ struct State {
 };
 State* g = nullptr;
 
-bool InImage(std::uintptr_t p) { return p >= g->module && p < g->end; }
-
-// Whether `object` is a ClientAntAnimatableEntity or of a class made from one: its vtable's slot 0 is the stub
-// that returns its ClassInfo (lea rax, [ClassInfo]; ret), and that class or one of its supers is the animatable's.
-// Every read is of the game's image or guarded by the caller.
-bool IsAnimatable(std::uintptr_t object) {
-    const std::uintptr_t vtable = *reinterpret_cast<const std::uintptr_t*>(object);
-    if (!InImage(vtable) || !InImage(vtable + 8)) return false;
-    const std::uintptr_t getType = *reinterpret_cast<const std::uintptr_t*>(vtable);
-    if (!InImage(getType) || !InImage(getType + 8)) return false;
-    const auto* stub = reinterpret_cast<const std::uint8_t*>(getType);
-    if (stub[0] != 0x48 || stub[1] != 0x8D || stub[2] != 0x05 || stub[7] != 0xC3) return false;
-    std::int32_t rel;
-    std::memcpy(&rel, stub + 3, 4);
-    std::uintptr_t ci = getType + 7 + rel;
-    const std::uintptr_t want = g->module + g->player.animatable;
-    for (int i = 0; i < kSuperReach && InImage(ci); ++i) {
-        if (ci == want) return true;
-        const std::uintptr_t super = *reinterpret_cast<const std::uintptr_t*>(ci + g->player.super);
-        if (super == ci) break;
-        ci = super;
-    }
-    return false;
-}
-
-// Looks for the character's animatable; true with where it is. A fault reading the character ends the look.
-bool FindAnimatable(std::uintptr_t character, std::uint32_t& offset, bool& pointed) {
-    for (std::uint32_t off = 0; off < kAnimatableReach; off += 8) {
-        __try {
-            if (IsAnimatable(character + off)) {
-                offset = off;
-                pointed = false;
-                return true;
-            }
-        } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
-            return false;
-        }
-        __try {
-            const std::uintptr_t p = CU_SEH_LOAD(reinterpret_cast<const std::uintptr_t*>(character + off));
-            if (p && (p & 7) == 0 && IsAnimatable(p)) {
-                offset = off;
-                pointed = true;
-                return true;
-            }
-        } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
-        }
-    }
-    return false;
-}
-
-// The local player's character, by the game's own lookups (discover.h Player). The reads are guarded and the
-// game's two lookups are not: each is called only on an object that reads (the player manager, the moved
-// player), so a pointer the game is letting go of reads as a fault here instead of inside its code.
-Read Character(std::uintptr_t& character) {
-    using cameraunlock::memory::SafeRead;
-    std::uintptr_t context = 0, manager = 0;
-    if (!SafeRead(g->module + g->player.context, context)) return Read::Fault;
-    if (!context) return Read::NoContext;
-    if (!SafeRead(context + g->player.players, manager)) return Read::Fault;
-    if (!manager) return Read::NoManager;
-    if (!cameraunlock::memory::RangeReadable(manager, sizeof(std::uintptr_t))) return Read::Fault;
-    const std::uintptr_t player = reinterpret_cast<FindPlayerFn>(g->module + g->player.findPlayer)(manager, 0);
-    if (!player) return Read::NoPlayer;
-    std::uint32_t add = 0, sub = 0;
-    if (!SafeRead(g->module + g->player.shiftAdd, add) || !SafeRead(g->module + g->player.shiftSub, sub)) return Read::Fault;
-    const std::uintptr_t moved = player + std::uint64_t{add} - std::uint64_t{sub};
-    if (!cameraunlock::memory::RangeReadable(moved, sizeof(std::uintptr_t))) return Read::Fault;
-    character = reinterpret_cast<CharacterFn>(g->module + g->player.character)(moved);
-    return character ? Read::Ok : Read::NoCharacter;
-}
-
-// IsAnimatable with its reads guarded: false in `faulted` when one faulted.
-bool AnimatableGuarded(std::uintptr_t object, bool& faulted) {
-    faulted = false;
-    __try {
-        return IsAnimatable(object);
-    } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {
-        faulted = true;
-        return false;
-    }
-}
-
-// The head bone's transform from the game's getter, 16 floats into `out`. The getter is called only on an
-// animatable whose class reads as one and whose bones read.
-Read Bone(std::uintptr_t animatable, float* out) {
-    bool faulted = false;
-    if (!AnimatableGuarded(animatable, faulted)) return faulted ? Read::Fault : Read::NoAnimatable;
-    if (!cameraunlock::memory::RangeReadable(animatable + g->player.boneBase, sizeof(std::uintptr_t))) return Read::Fault;
-    return reinterpret_cast<BoneFn>(g->module + g->player.bone)(animatable + g->player.boneBase, found::kHeadBoneHash, out, false) ? Read::Ok
-                                                                                                                                   : Read::NoBone;
-}
-
-std::uintptr_t AnimatableOf(std::uintptr_t character) {
-    if (!g->animatablePointed) return character + g->animatableOffset;
-    std::uintptr_t p = 0;
-    return cameraunlock::memory::SafeRead(character + g->animatableOffset, p) ? p : 0;
-}
-
 // The head bone in the world: where it is, and its axes, the way the face looks and the way the top of the head
 // points (rows 1 and 0 of the getter's matrix; row 2 is the head's left). Run f1 (2026-11-24) read row 1 within 2
 // degrees of the game camera's heading and row 0 within 6 degrees of straight up, with Isaac standing, and the
@@ -177,54 +58,21 @@ struct Head {
 
 // Where the head bone is in the world, or why it is not read.
 const char* ReadHead(Head& head) {
-    std::uintptr_t character = 0;
-    switch (Character(character)) {
-        case Read::Ok: break;
-        case Read::NoContext: return "the game has no client context";
-        case Read::NoManager: return "the game has no player manager";
-        case Read::NoPlayer: return "there is no first player";
-        case Read::NoCharacter: return "the first player has no character";
-        case Read::Fault: return "reading the first player's character faulted";
-        default: return "the character lookup answered in a way the backend does not know";
-    }
-    const double now = uht::NowMs();
-    if (character != g->character) {
-        g->character = character;
-        g->haveAnimatable = false;
-        g->saidMissing = false;
-        g->scannedMs = now - kRescanMs;
-    }
-    if (!g->haveAnimatable && now - g->scannedMs >= kRescanMs) {
-        g->scannedMs = now;
-        g->haveAnimatable = FindAnimatable(character, g->animatableOffset, g->animatablePointed);
-        if (g->haveAnimatable)
-            log::Line("first person: the player's character %p holds its animatable %s +0x%X", reinterpret_cast<void*>(character),
-                      g->animatablePointed ? "by a pointer at" : "at", g->animatableOffset);
-        else if (!g->saidMissing) {
-            g->saidMissing = true;
-            log::Line("first person: no animatable within 0x%X bytes of the player's character %p yet; looked for again each second", kAnimatableReach,
-                      reinterpret_cast<void*>(character));
-        }
-    }
-    if (!g->haveAnimatable) return "the player's character holds no animatable the backend can find";
-    const std::uintptr_t animatable = AnimatableOf(character);
-    if (!animatable) return "the player's character has no animatable";
+    std::uintptr_t bones = 0;
+    if (const char* why = player::Bones(bones)) return why;
     alignas(16) float m[32] = {};
-    switch (Bone(animatable, m)) {
-        case Read::Ok: break;
-        case Read::NoAnimatable: return "the player's animatable is not one";
-        case Read::NoBone: return "the player's animatable has no head bone";
-        case Read::Fault: return "reading the player's head bone faulted";
-        default: return "the head bone getter answered in a way the backend does not know";
-    }
+    if (const char* why = player::HeadBone(bones, m)) return why;
     if (!g->loggedBone) {
         g->loggedBone = true;
         log::Line("first person: the head bone reads %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f", m[0], m[1], m[2],
                   m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
     }
-    head.up = {m[0], m[1], m[2]};
-    head.ahead = {m[4], m[5], m[6]};
-    head.left = {m[8], m[9], m[10]};
+    // The character's own head may be turned by the tracked one (character_head.h). The eye is placed by the head as the
+    // game posed it: the tracker's turn and lean go on the view after.
+    const cu::FQuat4d back = character_head::Unturned();
+    head.up = InGame(back, {m[0], m[1], m[2]});
+    head.ahead = InGame(back, {m[4], m[5], m[6]});
+    head.left = InGame(back, {m[8], m[9], m[10]});
     head.at = {m[12], m[13], m[14]};
     return nullptr;
 }
@@ -347,12 +195,9 @@ View EyeView(const Camera& clean, const std::optional<FrameTimes>& times, const 
 
 }  // namespace
 
-void Install(std::uintptr_t module, std::size_t size, const found::Player& player, std::uint32_t tickCount, const std::optional<found::Fades>& fades,
+void Install(std::uintptr_t module, std::uint32_t tickCount, const std::optional<found::Fades>& fades,
              const profile::FirstPerson& firstPerson) {
     g = new State();
-    g->module = module;
-    g->end = module + size;
-    g->player = player;
     g->tickCount = reinterpret_cast<const std::uint32_t*>(module + tickCount);
     if (fades)
         for (const std::uint32_t rva : {fades->chimera, fades->decorator}) {
@@ -373,9 +218,7 @@ bool Frame(const Camera& clean, const std::optional<FrameTimes>& times, double f
 }
 
 void KeepOutOfHead(const Vec3& unleaned, Vec3& location) {
-    using Way = uht::flight::Flight::Way;
-    const auto& flight = g->eye.Flight();
-    const double share = flight.Going() != Way::None ? flight.Share() : g->eye.FromEye() ? 1.0 : 0.0;
+    const double share = EyeShare();
     if (share <= 0) return;
     const V3 lean = nd::FromSharedDir({location.x - unleaned.x, location.y - unleaned.y, location.z - unleaned.z});
     const V3 kept = NoLeanBack(lean, g->ahead, share);
@@ -388,6 +231,12 @@ void KeepOutOfHead(const Vec3& unleaned, Vec3& location) {
     }
     const nd::cu::FVector e = nd::ToSharedDir(kept);
     location = {unleaned.x + e.X, unleaned.y + e.Y, unleaned.z + e.Z};
+}
+
+double EyeShare() {
+    if (!g) return 0;
+    const auto& flight = g->eye.Flight();
+    return flight.Going() != uht::flight::Flight::Way::None ? flight.Share() : g->eye.FromEye() ? 1.0 : 0.0;
 }
 
 void Release() {

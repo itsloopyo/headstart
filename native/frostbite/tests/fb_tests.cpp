@@ -21,9 +21,12 @@
 #include <cameraunlock/gating/clock_gate.h>
 
 #include "beam.h"
+#include "bone_math.h"
 #include "check.h"
 #include "discover.h"
 #include "fb_math.h"
+#include "game_state.h"
+#include "hud_math.h"
 #include "light_parents.h"
 #include "profile.h"
 
@@ -800,6 +803,11 @@ void TheWeaponLightIsToldFromTheWorldsLamps() {
     f = beam::MeasureAlong(rows, at55, taken.axis, taken.negative);
     CHECK(f.axis == taken.axis && f.negative == taken.negative && !beam::Keeps(f));
     CHECK(beam::Keeps(beam::Measure(rows, at55)));
+
+    // After a slow frame it is held while it points where the aim does, and let go where one set every frame is kept.
+    CHECK(beam::StillHeld(taken, false) && beam::StillHeld(taken, true));
+    f = beam::MeasureAlong(rows, at40, taken.axis, taken.negative);
+    CHECK(beam::StillHeld(f, true) && !beam::StillHeld(f, false));
 }
 
 // The weapon light turned through the backend's own rows for the clean and the drawn view (light.cpp): a head turn of
@@ -854,12 +862,19 @@ const std::string kGame = "schema = 1\n[game]\nname = \"X\"\nexe = \"x.exe\"\nen
 
 void ProfilesNameNoPaths() {
     CHECK(ThrowsWith(kGame + "[[follow]]\ncomponent = \"Torch\"\n", "is a path into the game"));
-    CHECK(ThrowsWith(kGame + "[collision]\nradius_cm = 12\n", "has none"));
     CHECK(ThrowsWith(kGame + "[[gate]]\nkind = \"while_true\"\npath = \"pawn.dead\"\nreason = \"dead\"\n", "reads nothing by name"));
     CHECK(ThrowsWith(kGame + "[ads]\naiming = \"pawn.aiming\"\n", "reads nothing by name"));
     CHECK(ThrowsWith(kGame + "[absent]\nswoop = \"x\"\n", "is not a feature [absent] can name here"));
     CHECK(ThrowsWith(kGame + "[first_person]\n[absent]\nfirst-person = \"none\"\n", "give one or the other"));
     CHECK(ThrowsWith("schema = 1\n[game]\nname = \"X\"\nexe = \"x.exe\"\nengine = \"unreal\"\n", "this is the frostbite backend"));
+}
+
+void ALeansWallDistanceIsTheProfiles() {
+    CHECK(profile::Parse(kGame, "x").collision.enabled && Near(profile::Parse(kGame, "x").collision.radiusCm, 15, 1e-12));
+    CHECK(Near(profile::Parse(kGame + "[collision]\nradius_cm = 12\n", "x").collision.radiusCm, 12, 1e-12));
+    CHECK(!profile::Parse(kGame + "[collision]\nenabled = false\n", "x").collision.enabled);
+    CHECK(ThrowsWith(kGame + "[collision]\nradius_cm = -1\n", "radius_cm"));
+    CHECK(ThrowsWith(kGame + "[collision]\nradius = 12\n", "radius"));
 }
 
 void FirstPersonTakesAnEyeOffsetAndAKey() {
@@ -907,6 +922,13 @@ struct Build {
     found::Planes planes;
     found::QueueLoop queueLoop;
     std::uint32_t tickCount;
+    found::Caster caster;
+    found::Aim aim;
+    found::Bones bones;
+    found::Alive alive;
+    found::Inputs inputs;
+    found::BlockDraw blockDraw;
+    std::uint32_t shape;
 };
 
 // What discovery found in each build, by the exe's link time. The Steam build 10602756 (linked 63EC479A): the view
@@ -939,7 +961,16 @@ const Build kBuilds[] = {
      // argument, the frame's times, in r12; +2248004 is the one call to it.
      {0x2225130, 0x2248004},
      // The message manager's object and count were read by hand off the running game's code (2026-12-15).
-     0x53831A0},
+     0x53831A0,
+     // The rest were read by hand off the running game (2026-12-15): the line cast, which kept a lean off the walls in rig
+     // run h1; the gun's state, 1 with the aim button held in runs g0 and g1; the bones, whose neck and head turned in run
+     // h1; and the interface's draw, which moved the persistent dot in run h2. The slot's shape is at +118.
+     {0x44A7C50, 0x557C4A0, 0x48, 0x20FA410, 0x18},
+     {0x690, 0x6F0},
+     {0x1DF1000, 0x448, 0x60, 0x38, 0x462, 0x450, 0xE8, 0x3A0, 0x1B230B0, 0x148, 0xE0, 0x8, 0xA8, 0x68, 0x50},
+     {0x172A3B0, 0x546B220, 0x228, 0x68},
+     {0x1AF2940},
+     {0x247BD90, 0x60}, 0xBC},
 };
 
 void InstalledBuilds() {
@@ -1017,6 +1048,33 @@ void InstalledBuilds() {
             CHECK(false);
         }
         std::printf("  simulation's ticks counted at %X\n", tickCount);
+        const found::Image mapped(bytes.data(), bytes.size(), nt->OptionalHeader.ImageBase);
+        const auto found = [&](const char* what, auto discover) {
+            decltype(discover()) out{};
+            try {
+                out = discover();
+            } catch (const std::exception& e) {
+                std::printf("FAIL %s: %s: %s\n", path.c_str(), what, e.what());
+                CHECK(false);
+            }
+            return out;
+        };
+        const found::Caster caster = found("the ray caster", [&] { return found::DiscoverCaster(mapped); });
+        std::printf("  ray caster: table %X, worlds %X, manager +%X\n", caster.table, caster.worlds, caster.manager);
+        const found::Aim aim = found("the aim state", [&] { return found::DiscoverAim(mapped); });
+        std::printf("  aim: held +%X, state +%X\n", aim.held, aim.state);
+        const found::Bones bones = found("the bones", [&] { return found::DiscoverBones(mapped, p.bone); });
+        std::printf("  bones: find %X, maps +%X (+%X full, +%X level; byte +%X, int +%X), pose +%X, published +%X by %X, skeleton +%X, locals +%X, "
+                    "bones +%X, remap +%X, parents +%X or +%X\n",
+                    bones.findBone, bones.maps, bones.mapFull, bones.mapLevel, bones.useFull, bones.level, bones.pose, bones.published, bones.publish,
+                    bones.skeleton, bones.locals, bones.bones, bones.remap, bones.parentsLevel, bones.parentsFull);
+        const found::Alive alive = found("whether the player is alive", [&] { return found::DiscoverAlive(mapped); });
+        std::printf("  alive: find %X, health %X, slot +%X\n", alive.find, alive.health, alive.slot);
+        const found::Inputs inputs = found("which inputs the player has", [&] { return found::DiscoverInputs(mapped); });
+        std::printf("  inputs: checked by %X\n", inputs.restricted);
+        const found::BlockDraw draw = found("what draws the interface", [&] { return found::DiscoverBlockDraw(mapped); });
+        const std::uint32_t shape = found("the picture's shape", [&] { return found::DiscoverShape(mapped, f); });
+        std::printf("  interface: blocks drawn by %X, place +%X; picture's shape +%X of the description\n", draw.draw, draw.position, shape);
         // The redirect is one store within an aligned 16-byte block.
         CHECK(((loop.call + 1) & 15) <= 12);
         bool known = false;
@@ -1028,6 +1086,12 @@ void InstalledBuilds() {
             CHECK(f.descFovY == e.descFovY && f.fovSetter == e.fovSetter && f.clock == e.clock && f.setupCallers == e.setupCallers);
             CHECK(loop.start == b.queueLoop.start && loop.call == b.queueLoop.call);
             CHECK(tickCount == b.tickCount);
+            CHECK(std::memcmp(&caster, &b.caster, sizeof caster) == 0);
+            CHECK(std::memcmp(&aim, &b.aim, sizeof aim) == 0);
+            CHECK(std::memcmp(&bones, &b.bones, sizeof bones) == 0);
+            CHECK(std::memcmp(&alive, &b.alive, sizeof alive) == 0);
+            CHECK(inputs.restricted == b.inputs.restricted);
+            CHECK(std::memcmp(&draw, &b.blockDraw, sizeof draw) == 0 && shape == b.shape);
             const found::Player& q = b.player;
             CHECK(p.context == q.context && p.players == q.players && p.findPlayer == q.findPlayer && p.shiftAdd == q.shiftAdd &&
                   p.shiftSub == q.shiftSub && p.character == q.character);
@@ -1230,6 +1294,148 @@ void ALeanBackStopsAtTheEye() {
 #include "fb_tests.prerelease.inc"
 #endif
 
+// The flat matrix the game draws a `width` by `height` layout through, as read in rig run h2: w is 100 everywhere.
+void Flat(float (&m)[16], double width, double height) {
+    std::memset(m, 0, sizeof m);
+    m[0] = static_cast<float>(200 / width);
+    m[5] = static_cast<float>(-200 / height);
+    m[12] = -100;
+    m[13] = 100;
+    m[14] = 0.994f;
+    m[15] = 100;
+}
+
+void TheCentreDotIsToldFromTheRestOfTheHud() {
+    float m[16];
+    Flat(m, 1920, 1080);
+    // The persistent dot's block: position (954, 538), pivot (6, 2.5).
+    const float dot[3] = {954, 538, 0}, half[3] = {6, 2.5f, 0};
+    CHECK(hud::IsCentreMark(m, dot, half));
+    const float aside[3] = {950, 538, 0}, above[3] = {954, 530, 0};
+    CHECK(!hud::IsCentreMark(m, aside, half) && !hud::IsCentreMark(m, above, half));
+    // A whole screen's root, whose pivot is its middle; a banner laid out near the middle; a block with no size.
+    const float corner[3] = {0, 0, 0}, whole[3] = {960, 540, 0}, banner[3] = {410, 426, 0}, bannerHalf[3] = {550, 114, 0}, centre[3] = {960, 540, 0};
+    CHECK(!hud::IsCentreMark(m, corner, whole) && !hud::IsCentreMark(m, banner, bannerHalf) && !hud::IsCentreMark(m, centre, corner));
+    // The same numbers on a screen set in the world, whose depth changes across it.
+    m[3] = 0.01f;
+    CHECK(!hud::IsCentreMark(m, dot, half));
+}
+
+// Where a point in the world is in the picture drawn from `c`, worked out apart from the backend's projection.
+hud::Place Seen(const V3& point, const Camera& c, const hud::Picture& picture) {
+    const V3 to = point - c.pos;
+    const double ahead = nd::Dot(to, c.dir), tanY = std::tan(picture.fovY / 2);
+    return {-nd::Dot(to, c.left) / ahead / (tanY * picture.shape), nd::Dot(to, c.up) / ahead / tanY};
+}
+
+void TheCentreDotStaysOnTheShotAtEveryShape() {
+    float m[16];
+    Transform(m, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {2, 3, 4});
+    const Camera clean = ReadTransform(m);
+    const double fovY = 0.9;
+    for (const double shape : {16.0 / 9, 1280.0 / 548, 32.0 / 9})
+        for (const auto& [yaw, pitch, roll, across, up] : std::initializer_list<std::array<double, 5>>{
+                 {25, 0, 0, 0, 0}, {-25, 0, 0, 0, 0}, {0, 15, 0, 0, 0}, {0, 0, 30, 0, 0}, {20, -10, 15, 0.3, -0.1}, {0, 0, 0, 0.3, 0}})
+            for (const double distance : {1.5, 20.0}) {
+                Vec3 l;
+                Rot r;
+                nd::ToShared(clean, l, r);
+                r.yaw += yaw;
+                r.pitch += pitch;
+                r.roll += roll;
+                Camera drawn = nd::FromShared(l, r);
+                drawn.pos = drawn.pos - clean.left * across + clean.up * up;
+                const hud::Place at = hud::MarkShift(clean, drawn, {fovY, shape}, distance);
+                const hud::Place seen = Seen(clean.pos + clean.dir * distance, drawn, {fovY, shape});
+                CHECK(Near(at.x, seen.x, 1e-9) && Near(at.y, seen.y, 1e-9));
+                // Whatever layout the HUD has, the dot's middle lands there.
+                for (const double width : {1920.0, 2560.0, 3840.0}) {
+                    float flat[16], moved[16];
+                    Flat(flat, width, 1080);
+                    hud::Moved(flat, at, moved);
+                    const double x = width / 2, y = 540, w = x * moved[3] + y * moved[7] + moved[15];
+                    CHECK(Near((x * moved[0] + y * moved[4] + moved[12]) / w, at.x, 1e-5) && Near((x * moved[1] + y * moved[5] + moved[13]) / w, at.y, 1e-5));
+                }
+            }
+    // Turned right, the dot goes left; turned up, it goes down.
+    Vec3 l;
+    Rot r;
+    nd::ToShared(clean, l, r);
+    r.yaw += 20;
+    r.pitch += 10;
+    const hud::Place p = hud::MarkShift(clean, nd::FromShared(l, r), {fovY, 16.0 / 9}, 10);
+    CHECK(p.x < -0.1 && p.y < -0.1);
+    // A lean with nothing hit moves no dot, and an aim behind the view is off the screen.
+    Camera leant = clean;
+    leant.pos = clean.pos - clean.left * 0.3;
+    const hud::Place open = hud::MarkShift(clean, leant, {fovY, 16.0 / 9}, std::numeric_limits<double>::infinity());
+    CHECK(Near(open.x, 0, 1e-12) && Near(open.y, 0, 1e-12));
+    nd::ToShared(clean, l, r);
+    r.yaw += 150;
+    CHECK(hud::MarkShift(clean, nd::FromShared(l, r), {fovY, 16.0 / 9}, 10).x > 1);
+}
+
+void TheCharactersHeadTurnsAsThePlayersDoes() {
+    const V3 ahead{0, 0, -1};
+    const auto turned = [&](double yaw, double pitch, double roll, double share) {
+        const auto t = HeadTurn(ahead, yaw, pitch, roll, share);
+        CHECK(t.has_value());
+        return *t;
+    };
+    // Looking down -Z, the right is +X.
+    CHECK(InGame(turned(30, 0, 0, 1), ahead).x > 0.49 && InGame(turned(0, 30, 0, 1), ahead).y > 0.49);
+    CHECK(Near(InGame(turned(30, 0, 0, 0.5), ahead).x, std::sin(15 / nd::kDegPerRad), 1e-6));
+    // Rolled, the head tilts as the view does for the same pose: the view takes the tracked roll negated
+    // (PoseApplier::Compute).
+    float m[16];
+    Transform(m, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0});
+    for (const double roll : {20.0, -20.0}) {
+        Vec3 l;
+        Rot r;
+        nd::ToShared(ReadTransform(m), l, r);
+        r.roll -= roll;
+        CHECK(NearV(InGame(turned(0, 0, roll, 1), {0, 1, 0}), nd::FromShared(l, r).up, 1e-6) && NearV(InGame(turned(0, 0, roll, 1), ahead), ahead, 1e-6));
+    }
+    // The neck takes some of it, and the head ends turned by all of it, whatever the bones above were doing.
+    const cu::FQuat4d above = cu::QuatNormalized({0.1, 0.7, -0.2, 0.6});
+    const NeckAndHead posed{cu::QuatNormalized({0.2, 0.1, 0, 1}), cu::QuatNormalized({0, -0.3, 0.1, 1})};
+    const cu::FQuat4d turn = turned(40, -20, 10, 1);
+    const NeckAndHead left = TurnNeckAndHead(above, posed, turn);
+    for (const V3& axis : {V3{1, 0, 0}, V3{0, 1, 0}, V3{0, 0, 1}}) {
+        const V3 was = InGame(cu::QuatMul(cu::QuatMul(above, posed.neck), posed.head), axis);
+        const V3 is = InGame(cu::QuatMul(cu::QuatMul(above, left.neck), left.head), axis);
+        CHECK(NearV(is, InGame(turn, was), 1e-6));
+    }
+    // A face straight up has no heading to turn from.
+    CHECK(!HeadTurn({0, 1, 0}, 30, 0, 0, 1));
+}
+
+// A pose the game hands over again without posing it anew is turned from the game's own turn, and one it did pose, or
+// one kept elsewhere, is taken as it is.
+void AHeadIsNotTurnedTwice() {
+    const Quat posed{0, 0, 0, 1}, left{0, 0.5f, 0, 0.8660254f}, anew{0.5f, 0, 0, 0.8660254f};
+    const Written kept{0x1000, posed, left};
+    CHECK(Same(PosedTurn(kept, 0x1000, left), posed));
+    CHECK(Same(PosedTurn(kept, 0x1000, anew), anew));
+    CHECK(Same(PosedTurn(kept, 0x2000, left), left));
+    CHECK(Same(PosedTurn(Written{}, 0x1000, left), left));
+}
+
+void OnlyACutsceneIsLiftedByItsSetting() {
+    using game_state::Holds;
+    using game_state::Playing;
+    const auto held = [](Playing playing, bool cutscenes) { return *Holds(playing, cutscenes) != 0; };
+    CHECK(!held(Playing::Yes, false) && !held(Playing::Yes, true));
+    CHECK(held(Playing::Cutscene, false) && !held(Playing::Cutscene, true));
+    CHECK(held(Playing::Dead, false) && held(Playing::Dead, true));
+    CHECK(held(Playing::NoCharacter, false) && held(Playing::NoCharacter, true));
+}
+
+void AnInputActionsNumberIsItsNamesHash() {
+    // As the running game's own table has them (rig run i2, 2026-12-15).
+    CHECK(found::InputAction("EIAYaw") == -1921408025 && found::InputAction("EIAPitch") == -754024050);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     Run("ATransformIsReadAsTheCameraItDescribes", ATransformIsReadAsTheCameraItDescribes);
@@ -1254,6 +1460,13 @@ int main() {
     Run("AFastPlayerIsFollowedFromTheStart", AFastPlayerIsFollowedFromTheStart);
     Run("BadHeadReadingsAreCarriedThenGivenUp", BadHeadReadingsAreCarriedThenGivenUp);
     Run("ALeanBackStopsAtTheEye", ALeanBackStopsAtTheEye);
+    Run("ALeansWallDistanceIsTheProfiles", ALeansWallDistanceIsTheProfiles);
+    Run("TheCentreDotIsToldFromTheRestOfTheHud", TheCentreDotIsToldFromTheRestOfTheHud);
+    Run("TheCentreDotStaysOnTheShotAtEveryShape", TheCentreDotStaysOnTheShotAtEveryShape);
+    Run("TheCharactersHeadTurnsAsThePlayersDoes", TheCharactersHeadTurnsAsThePlayersDoes);
+    Run("AHeadIsNotTurnedTwice", AHeadIsNotTurnedTwice);
+    Run("OnlyACutsceneIsLiftedByItsSetting", OnlyACutsceneIsLiftedByItsSetting);
+    Run("AnInputActionsNumberIsItsNamesHash", AnInputActionsNumberIsItsNamesHash);
     Run("InstalledBuilds", InstalledBuilds);
 #ifdef UHT_PRERELEASE_PROFILES_DIR
     uht::test::Run("PrereleaseTests", [] { PrereleaseTests(); });

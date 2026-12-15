@@ -8,6 +8,7 @@
 
 #include "config.h"
 #include "discover.h"
+#include "pose_applier.h"
 #include "profile.h"
 #include "trackers.h"
 
@@ -24,7 +25,7 @@ namespace uht::frostbite::view {
 // when they were not found: the planes the view is drawn with are then not logged. Throws when the call cannot be
 // redirected.
 void Install(std::uintptr_t module, const found::Found& f, const std::optional<found::Planes>& planes, uht::view::Trackers& trackers,
-             const Config& config, const profile::Profile& profile);
+             const Config& config, const profile::Profile& profile, const uht::view::LeanQuery& lean);
 
 // Notes the frame's times (discover.h QueueLoop) around each run of the queue loop, for first person. Throws when the
 // call to the loop cannot be redirected.

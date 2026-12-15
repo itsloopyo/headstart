@@ -134,17 +134,40 @@ std::vector<std::uint32_t> Image::PointersTo(std::uint32_t rva) const {
     return out;
 }
 
-std::vector<std::uint32_t> Image::StubsReturning(std::uint32_t rva) const {
+std::vector<std::uint32_t> Image::LeasOfRax(std::uint32_t rva) const {
     std::vector<std::uint32_t> out;
     for (const auto& [b, e] : code_) {
-        for (std::uint32_t at = b; at + 8 <= e; ++at) {
+        for (std::uint32_t at = b; at + 7 <= e; ++at) {
             const std::uint8_t* p = base_ + at;
-            if (p[0] != 0x48 || p[1] != 0x8D || p[2] != 0x05 || p[7] != 0xC3) continue;
+            if (p[0] != 0x48 || p[1] != 0x8D || p[2] != 0x05) continue;
             std::int32_t rel;
             std::memcpy(&rel, p + 3, 4);
             if (static_cast<std::int64_t>(at) + 7 + rel == rva) out.push_back(at);
         }
     }
+    return out;
+}
+
+std::vector<std::uint32_t> Image::LeasFrom(std::uint32_t disp, int reg) const {
+    std::vector<std::uint32_t> out;
+    for (const auto& [b, e] : code_) {
+        for (std::uint32_t at = b; at + 7 <= e; ++at) {
+            const std::uint8_t* p = base_ + at;
+            if ((p[0] & 0xF8) != 0x48 || p[1] != 0x8D) continue;
+            std::uint32_t d;
+            std::memcpy(&d, p + 3, 4);
+            if (d != disp) continue;
+            const std::optional<Insn> i = Decode(at);
+            if (i && IsLea(*i) && i->reg == reg && i->disp == disp) out.push_back(at);
+        }
+    }
+    return out;
+}
+
+std::vector<std::uint32_t> Image::StubsReturning(std::uint32_t rva) const {
+    std::vector<std::uint32_t> out;
+    for (const std::uint32_t at : LeasOfRax(rva))
+        if (Has(at, 8) && base_[at + 7] == 0xC3) out.push_back(at);
     return out;
 }
 
@@ -974,6 +997,361 @@ std::uint32_t DiscoverTickCount(const Image& image) {
     if (counts.size() != 1)
         throw std::runtime_error("expected one static message manager counting the simulation's ticks, found " + std::to_string(counts.size()));
     return counts[0];
+}
+
+namespace {
+
+// mov r64, [base + disp], nothing else in the operand.
+bool IsLoad(const Insn& i, int reg, int base) { return i.opcode == 0x8B && i.map == 0 && i.rex_w && i.reg == reg && i.IsMem(base); }
+bool IsStore(const Insn& i, int base, int reg) { return i.opcode == 0x89 && i.map == 0 && i.rex_w && i.reg == reg && i.IsMem(base); }
+bool IsLeaOf(const Insn& i, int reg) { return IsLea(i) && i.reg == reg; }
+
+// How far from the getter's call the world's constructor keeps its answer, and then writes itself into the worlds.
+constexpr std::size_t kKeepManagerReach = 6;
+constexpr std::size_t kWorldsReach = 24;
+
+std::uint32_t One(const std::set<std::uint32_t>& found, const std::string& what) {
+    if (found.size() != 1) throw std::runtime_error(std::to_string(found.size()) + " " + what + "; one was expected");
+    return *found.begin();
+}
+
+// The caster's constructor: the one lea of its table followed by writes of just the 0 and the manager.
+std::uint32_t CasterConstructor(const Image& image, std::uint32_t table) {
+    std::set<std::uint32_t> found;
+    for (const std::uint32_t at : image.LeasOfRax(table)) {
+        bool zero = false, manager = false, returns = false;
+        for (const Insn& i : image.DecodeRange(at, at + 0x20)) {
+            if (IsRet(i)) {
+                returns = true;
+                break;
+            }
+            if (i.opcode == 0xC7 && !i.rex_w && i.IsMem(kRcx) && i.disp == 8 && i.imm == 0) zero = true;
+            if (IsStore(i, kRcx, kRdx) && i.disp == 0x10) manager = true;
+        }
+        if (returns && zero && manager) found.insert(at);
+    }
+    return One(found, "functions make a GameWorldRayCaster from a query manager");
+}
+
+}  // namespace
+
+// The check of the physics scene the cast looks in (discover.h Caster).
+void FindScene(const Image& image, Caster& c) {
+    std::uint64_t cast = 0;
+    if (!image.Has(c.table + kCastSlot * 8ull, 8)) throw std::runtime_error("GameWorldRayCaster's table has no line cast");
+    std::memcpy(&cast, image.At(c.table + kCastSlot * 8), 8);
+    const std::vector<Insn> code = FunctionCode(image, static_cast<std::uint32_t>(cast - image.PointersAt()));
+    std::uint32_t query = 0;
+    bool manager = false;
+    for (const Insn& i : code) {
+        if (i.opcode == 0x8B && i.rex_w && i.reg == kRcx && i.HasMemory() && i.disp == 0x10) manager = true;
+        if (manager && IsCall(i)) {
+            query = i.target;
+            break;
+        }
+    }
+    if (query)
+        for (const Insn& i : FunctionCode(image, query)) {
+            if (i.opcode == 0x8B && !i.rex_w && i.reg == kRcx && i.IsMem(kRcx) && i.disp > 0) c.sceneIndex = static_cast<std::uint32_t>(i.disp);
+            if (!IsCall(i)) continue;
+            if (c.sceneIndex) c.scene = i.target;
+            break;
+        }
+    if (!c.scene) throw std::runtime_error("the line cast does not ask for a physics scene first");
+}
+
+Caster DiscoverCaster(const Image& image) {
+    constexpr char kName[] = "GameWorldRayCaster";
+    Caster c;
+    c.table = TableOf(image, ClassNamed(image, kName), kName);
+    const std::uint32_t make = CasterConstructor(image, c.table);
+    // The getter: call getter; mov rdx, rax; mov rcx, caster; call constructor.
+    std::set<std::uint32_t> getters;
+    for (const std::uint32_t call : image.CallsTo(make)) {
+        std::vector<Insn> code;
+        std::size_t k = 0;
+        if (!CodeAround(image, call, code, k) || k < 3) continue;
+        for (std::size_t j = k; j-- > 0 && k - j <= 3;) {
+            if (!IsCall(code[j])) continue;
+            if (IsMovRegReg(code[j + 1], kRdx, kRax)) getters.insert(code[j].target);
+            break;
+        }
+    }
+    const std::uint32_t getter = One(getters, "functions are asked for the query manager a GameWorldRayCaster is made from");
+    std::set<std::pair<std::uint32_t, std::uint32_t>> worlds;
+    for (const std::uint32_t call : image.CallsTo(getter)) {
+        std::vector<Insn> code;
+        std::size_t k = 0;
+        if (!CodeAround(image, call, code, k)) continue;
+        const Insn* keep = nullptr;
+        for (std::size_t j = k + 1; j < code.size() && j <= k + kKeepManagerReach && !IsCall(code[j]); ++j)
+            if (code[j].opcode == 0x89 && code[j].rex_w && code[j].reg == kRax && code[j].HasMemory() && code[j].index == Insn::kNone && code[j].disp > 0) {
+                keep = &code[j];
+                break;
+            }
+        if (!keep) continue;
+        std::uint32_t table = 0;
+        int tableReg = Insn::kNone;
+        for (std::size_t j = k + 1; j < code.size() && j <= k + kWorldsReach; ++j) {
+            const Insn& i = code[j];
+            if (i.opcode == 0x8D && i.rex_w && i.IsRipRelative() && image.InWritableData(i.RipTarget())) {
+                table = i.RipTarget();
+                tableReg = i.reg;
+            }
+            if (table && i.opcode == 0x89 && i.rex_w && i.HasMemory() && i.base == tableReg && i.index != Insn::kNone && i.scale == 8 && i.reg == keep->base) {
+                worlds.insert({table, static_cast<std::uint32_t>(keep->disp)});
+                break;
+            }
+        }
+    }
+    if (worlds.size() != 1)
+        throw std::runtime_error(std::to_string(worlds.size()) + " constructors keep the query manager and write themselves into a table of worlds; "
+                                                                 "one was expected");
+    c.worlds = worlds.begin()->first;
+    c.manager = worlds.begin()->second;
+    FindScene(image, c);
+    return c;
+}
+
+Aim DiscoverAim(const Image& image) {
+    constexpr char kName[] = "ClientBeyondCharacter";
+    const std::uint32_t table = TableOf(image, ClassNamed(image, kName), kName);
+    std::set<std::pair<std::uint32_t, std::uint32_t>> found;
+    for (std::uint32_t slot = 1; slot < kSlotReach && image.Has(table + slot * 8ull, 8); ++slot) {
+        std::uint64_t pointer;
+        std::memcpy(&pointer, image.At(table + slot * 8), 8);
+        const std::uint64_t fn = pointer - image.PointersAt();
+        if (pointer < image.PointersAt() || fn > 0xFFFFFFFFull || !image.Decode(static_cast<std::uint32_t>(fn))) break;
+        const std::vector<Insn> code = FunctionCode(image, static_cast<std::uint32_t>(fn));
+        for (std::size_t k = 0; k + 5 < code.size(); ++k) {
+            const Insn& held = code[k];
+            if (!(held.opcode == 0x8B && held.rex_w && held.reg == kRcx && held.HasMemory() && held.index == Insn::kNone && held.disp > 0)) continue;
+            if (!IsTestSelf(code[k + 1], kRcx) || !IsJe(code[k + 2])) continue;
+            if (!(IsLoad(code[k + 3], kRax, kRcx) && code[k + 3].disp == 0)) continue;
+            const Insn& state = code[k + 4];
+            const Insn& call = code[k + 5];
+            // The character itself is in one register: the one it was read from, or rcx before the load.
+            if (!(IsLeaOf(state, kRdx) && state.disp > held.disp)) continue;
+            if (!(call.opcode == 0xFF && call.reg == 2 && call.IsMem(kRax) && call.disp > 0)) continue;
+            if (held.base != state.base && !(held.base == kRcx && k > 0)) continue;
+            found.insert({static_cast<std::uint32_t>(held.disp), static_cast<std::uint32_t>(state.disp)});
+        }
+    }
+    if (found.size() != 1)
+        throw std::runtime_error(std::to_string(found.size()) + " places in " + kName + "'s table have what the character holds write its state into the "
+                                                                "character; one was expected");
+    return {found.begin()->first, found.begin()->second};
+}
+
+Alive DiscoverAlive(const Image& image) {
+    const std::uint32_t client = ClassNamed(image, "ClientCharacterHealthComponent"), server = ClassNamed(image, "ServerCharacterHealthComponent");
+    const auto functionsThatName = [&](std::uint32_t classInfo) {
+        std::set<std::uint32_t> functions;
+        for (const std::uint32_t ref : image.RipRefs(classInfo))
+            if (const auto part = image.PartOf(ref); part && image.FunctionAt(part->first)) functions.insert(part->first);
+        return functions;
+    };
+    // The lookup handed the ClassInfo `rva` in rdx, or 0.
+    const auto lookup = [](const std::vector<Insn>& code, std::uint32_t rva) {
+        for (std::size_t k = 0; k < code.size(); ++k) {
+            const Insn& i = code[k];
+            if (!(i.opcode == 0x8D && i.rex_w && i.reg == kRdx && i.IsRipRelative() && i.RipTarget() == rva)) continue;
+            for (std::size_t j = k + 1; j < code.size() && j <= k + 2; ++j)
+                if (IsCall(code[j])) return code[j].target;
+        }
+        return 0u;
+    };
+    const std::set<std::uint32_t> asksServer = functionsThatName(server);
+    std::vector<Alive> found;
+    for (const std::uint32_t fn : functionsThatName(client)) {
+        if (!asksServer.count(fn)) continue;
+        const std::vector<Insn> code = FunctionCode(image, fn);
+        Alive a{lookup(code, client), client, 0};
+        if (!a.find || a.find != lookup(code, server)) continue;
+        for (const Insn& i : code)
+            if (i.opcode == 0xFF && i.reg == 4 && i.IsMem(kRdx) && i.disp > 0) a.slot = static_cast<std::uint32_t>(i.disp);
+        const std::vector<Insn> find = image.DecodeRange(a.find, a.find + 0x10);
+        if (!find.empty() && IsLoad(find.front(), kRcx, kRcx) && find.front().disp > 0) a.parts = static_cast<std::uint32_t>(find.front().disp);
+        if (a.slot && a.parts) found.push_back(a);
+    }
+    if (found.size() != 1) throw std::runtime_error(std::to_string(found.size()) + " functions ask an entity's health component whether it is alive; one was expected");
+    return found.front();
+}
+
+Inputs DiscoverInputs(const Image& image) {
+    const std::uint32_t character = ClassNamed(image, "CharacterEntity");
+    std::set<std::uint32_t> found;
+    for (const std::uint32_t ref : image.RipRefs(character)) {
+        const auto part = image.PartOf(ref);
+        if (!part || !image.FunctionAt(part->first)) continue;
+        const std::vector<Insn> code = FunctionCode(image, part->first);
+        bool action = false;
+        for (const Insn& i : code) {
+            if (i.opcode == 0x8B && !i.rex_w && i.reg == kRdx && i.HasMemory() && i.disp > 0) action = true;
+            if (IsCall(i)) action = false;
+            if (!action || !IsJmp(i) || image.PartOf(i.target) == part) continue;
+            for (const Insn& c : image.DecodeRange(i.target, i.target + 0xA0)) {
+                if (IsRet(c)) break;
+                if (c.opcode == 0x3D && c.imm == kInputActions) found.insert(i.target);
+            }
+        }
+    }
+    return {One(found, "checks of a player's inputs are handed a CharacterEntity's player")};
+}
+
+Bones DiscoverBones(const Image& image, std::uint32_t getter) {
+    const auto missing = [](const char* what) { return std::runtime_error(std::string("the head bone getter does not read as expected: ") + what); };
+    Bones b;
+    const std::vector<Insn> code = FunctionCode(image, getter);
+    std::vector<std::size_t> calls;
+    for (std::size_t k = 0; k < code.size(); ++k)
+        if (IsCall(code[k])) calls.push_back(k);
+    if (calls.size() != 3) throw missing("it makes other than three calls");
+    b.findBone = code[calls[0]].target;
+    std::set<std::uint32_t> adds;
+    for (std::size_t k = 0; k < calls[0]; ++k) {
+        const Insn& i = code[k];
+        if (IsLoad(i, kRax, kRcx) && !b.maps) b.maps = static_cast<std::uint32_t>(i.disp);
+        if (i.opcode == 0x80 && i.reg == 7 && i.IsMem(kRcx) && i.imm == 0) b.useFull = static_cast<std::uint32_t>(i.disp);
+        if (i.opcode == 0x83 && !i.rex_w && i.reg == 7 && i.IsMem(kRcx) && i.imm == 1) b.level = static_cast<std::uint32_t>(i.disp);
+        if (i.opcode == 0x83 && i.rex_w && i.mod == 3 && i.reg == 0 && i.rm == kRax) {
+            // The jump past the second add comes right after the first: the full map's.
+            if (k + 1 < calls[0] && IsJmp(code[k + 1])) b.mapFull = static_cast<std::uint32_t>(i.imm);
+            else b.mapLevel = static_cast<std::uint32_t>(i.imm);
+        }
+    }
+    if (!b.maps || !b.useFull || !b.level || !b.mapFull || !b.mapLevel) throw missing("where it finds a bone's index by name");
+    for (std::size_t k = calls[0] + 1; k < calls[1] && !b.pose; ++k)
+        if (code[k].opcode == 0x8B && code[k].rex_w && code[k].reg == kRcx && code[k].HasMemory() && code[k].base != kRsp && code[k].disp > 0)
+            b.pose = static_cast<std::uint32_t>(code[k].disp);
+    for (std::size_t k = calls[1] + 1; k < calls[2]; ++k)
+        if (IsLeaOf(code[k], kRcx) && code[k].base != kRsp) b.published = static_cast<std::uint32_t>(code[k].disp);
+    if (!b.pose || !b.published) throw missing("which pose it reads");
+
+    const std::vector<Insn> world = FunctionCode(image, code[calls[1]].target);
+    std::uint32_t compose = 0;
+    for (std::size_t k = 0; k < world.size() && !compose; ++k) {
+        if (IsLoad(world[k], kRdx, kRcx)) b.skeleton = static_cast<std::uint32_t>(world[k].disp);
+        if (IsLoad(world[k], kRcx, kRcx)) b.locals = static_cast<std::uint32_t>(world[k].disp);
+        if (b.skeleton && b.locals && IsCall(world[k])) compose = world[k].target;
+    }
+    if (!compose) throw missing("where a pose keeps its skeleton and its local transforms");
+
+    // mov rcx, [rdx]; mov P, [rcx + parentsLevel]; ...; cmp [rdx + bones], eax; je; mov P, [rcx + parentsFull];
+    // mov rax, [rdx + remap]; ...; mov r, [rax + bone * 4]; cmp r, -1
+    const std::vector<Insn> walk = FunctionCode(image, compose);
+    bool definition = false;
+    for (std::size_t k = 0; k + 1 < walk.size() && !b.remap; ++k) {
+        const Insn& i = walk[k];
+        if (IsLoad(i, kRcx, kRdx) && i.disp == 0) definition = true;
+        else if (definition && i.opcode == 0x8B && i.rex_w && i.IsMem(kRcx) && i.disp > 0) (b.parentsLevel ? b.parentsFull : b.parentsLevel) = static_cast<std::uint32_t>(i.disp);
+        else if (i.opcode == 0x39 && !i.rex_w && i.reg == kRax && i.IsMem(kRdx) && i.disp > 0) b.bones = static_cast<std::uint32_t>(i.disp);
+        else if (b.parentsFull && IsLoad(i, kRax, kRdx) && i.disp > 0) b.remap = static_cast<std::uint32_t>(i.disp);
+    }
+    if (!b.bones || !b.parentsLevel || !b.parentsFull || !b.remap) throw missing("how a skeleton keeps its parents and its places");
+
+    std::set<std::uint32_t> publishers;
+    for (const std::uint32_t at : image.LeasFrom(b.published, kRcx)) {
+        std::vector<Insn> around;
+        std::size_t k = 0;
+        if (!CodeAround(image, at, around, k)) continue;
+        const int bones = around[k].base;
+        bool pose = false;
+        const auto loadsPose = [&](const Insn& i) { return IsLoad(i, kRdx, bones) && i.disp == b.pose; };
+        for (std::size_t j = k; j-- > 0 && k - j <= 4 && !IsCall(around[j]) && !around[j].relative;) pose = pose || loadsPose(around[j]);
+        for (std::size_t j = k + 1; j < around.size() && j <= k + 6; ++j) {
+            if (loadsPose(around[j])) pose = true;
+            if (IsCall(around[j])) {
+                if (pose) publishers.insert(around[j].target);
+                break;
+            }
+            if (around[j].relative || IsRet(around[j])) break;
+        }
+    }
+    b.publish = One(publishers, "functions are handed a finished pose and where its copy is kept");
+    return b;
+}
+
+std::uint32_t DiscoverShape(const Image& image, const Found& f) {
+    std::set<std::uint32_t> fields;
+    for (const Insn& i : FunctionCode(image, f.fovSetter))
+        if (!i.vex && i.map == 1 && i.opcode2 == 0x59 && i.rep == 0xF3 && i.HasMemory() && !i.IsRipRelative() && i.index == Insn::kNone && i.disp > 0)
+            fields.insert(static_cast<std::uint32_t>(i.disp));
+    const std::uint32_t field = One(fields, "fields of the slot are multiplied by in its FOV setter");
+    const std::vector<Insn> code = FunctionCode(image, f.setupView);
+    int desc = -1;
+    for (const Insn& i : code) {
+        if (IsCall(i)) break;
+        if (desc < 0) desc = MovedFrom(i, kR9);
+    }
+    std::set<std::uint32_t> shapes;
+    for (std::size_t k = 0; k < code.size(); ++k) {
+        if (!IsCall(code[k])) continue;
+        bool compares = false;
+        for (const Insn& i : image.DecodeRange(code[k].target, code[k].target + 0x20))
+            compares = compares || (!i.vex && i.map == 1 && i.opcode2 == 0x2E && i.rep == 0 && i.IsMem(kRcx) && i.disp == field);
+        if (!compares) continue;
+        for (std::size_t j = k; j-- > 0 && k - j <= kArgReach && !IsCall(code[j]);)
+            if (IsMovssLoad(code[j]) && code[j].reg == 1 && code[j].IsMem(desc)) {
+                shapes.insert(static_cast<std::uint32_t>(code[j].disp));
+                break;
+            }
+    }
+    return One(shapes, "description floats are handed to the setter of the slot's shape");
+}
+
+namespace {
+
+bool IsPacked(const Insn& i, std::uint8_t opcode) { return !i.vex && i.map == 1 && i.opcode2 == opcode && i.rep == 0 && !i.opsize16; }
+
+// Whether the function at `rva`, (matrix out, block), builds a block's matrix from its fields at `position`.
+bool BuildsBlockMatrix(const Image& image, std::uint32_t rva, std::uint32_t position) {
+    std::set<std::uint32_t> loads;
+    std::vector<std::uint32_t> adds;
+    for (const Insn& i : image.DecodeRange(rva, rva + 0x100)) {
+        if (IsRet(i)) break;
+        if (IsCall(i)) return false;
+        if (!i.IsMem(kRdx)) continue;
+        if (IsPacked(i, 0x10)) loads.insert(static_cast<std::uint32_t>(i.disp));
+        if (IsPacked(i, 0x58)) adds.push_back(static_cast<std::uint32_t>(i.disp));
+    }
+    return loads == std::set<std::uint32_t>{position + 0x10, position + 0x20, position + 0x30, position + kBlockPivot} &&
+           adds == std::vector<std::uint32_t>{position + 0x40, position};
+}
+
+}  // namespace
+
+BlockDraw DiscoverBlockDraw(const Image& image) {
+    // movups xmm0, [rax]; mulps xmm0, [block + colour]
+    constexpr std::uint8_t kTint[] = {0x0F, 0x10, 0x00, 0x0F, 0x59};
+    constexpr std::uint32_t kColour = 0x70;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> found;
+    for (const std::uint32_t at : image.FindInCode(kTint, sizeof kTint)) {
+        const auto mul = image.Decode(at + 3);
+        if (!mul || !IsPacked(*mul, 0x59) || !mul->HasMemory() || mul->IsRipRelative() || mul->index != Insn::kNone || mul->disp <= static_cast<int>(kColour)) continue;
+        const int block = mul->base;
+        const auto position = static_cast<std::uint32_t>(mul->disp) - kColour;
+        const auto part = image.PartOf(at);
+        if (!part || !image.FunctionAt(part->first)) continue;
+        const std::vector<Insn> code = FunctionCode(image, part->first);
+        int place = -1;
+        bool isBlock = false, tested = false, placed = false, screen = false, parent = false, built = false;
+        for (const Insn& i : code) {
+            if (place < 0) place = MovedFrom(i, kR9);
+            if (MovedFrom(i, kRdx) == block) isBlock = true;
+            if (i.opcode == 0x80 && i.reg == 7 && i.IsMem(block) && i.disp == position + kColour + 0x10 && i.imm == 0) tested = true;
+            if (i.opcode == 0x83 && i.reg == 7 && i.IsMem(block) && i.disp == position + kBlockPlacedAlone && i.imm == 0) placed = true;
+            if (place >= 0 && i.opcode == 0x8B && i.rex_w && i.IsMem(place)) {
+                screen = screen || i.disp == kPlaceScreen;
+                parent = parent || i.disp == kPlaceParent;
+            }
+            if (IsCall(i) && !built) built = BuildsBlockMatrix(image, i.target, position);
+        }
+        if (isBlock && tested && placed && screen && parent && built) found.insert({part->first, position});
+    }
+    if (found.size() != 1)
+        throw std::runtime_error(std::to_string(found.size()) + " functions draw a block of the interface; one was expected");
+    return {found.begin()->first, found.begin()->second};
 }
 
 Found Discover(const Image& image) {

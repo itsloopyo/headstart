@@ -61,6 +61,11 @@ public:
     std::vector<std::uint32_t> PointersTo(std::uint32_t rva) const;
     // Every stub in the code that returns `rva`, `lea rax, [rva]; ret`, as a class's type getter does.
     std::vector<std::uint32_t> StubsReturning(std::uint32_t rva) const;
+    // Every `lea rax, [rva]` in the code, a function the exception directory does not list (one that keeps no stack)
+    // among them.
+    std::vector<std::uint32_t> LeasOfRax(std::uint32_t rva) const;
+    // Every `lea reg, [any register + disp]` in the code, with a four-byte displacement.
+    std::vector<std::uint32_t> LeasFrom(std::uint32_t disp, int reg) const;
     // [begin, end) of the exception directory's entry holding `rva`.
     std::optional<std::pair<std::uint32_t, std::uint32_t>> PartOf(std::uint32_t rva) const;
     // [begin, end) of the function that starts at `rva`: its own entry and the entries right after it that chain back
@@ -239,6 +244,145 @@ struct LightStore {
 // `managerTable` is the light manager's table of virtual functions and `setter` its transform setter, both read in the
 // running game. Throws, saying which step failed, when the code does not read as above.
 LightStore DiscoverLightStore(const Image& image, std::uint32_t managerTable, std::uint32_t setter);
+
+// The game's own line cast through its world, as its code casts one: the class GameWorldRayCaster, an object of three
+// words, its table of virtual functions, a 0 and the world's query manager, whose slot `kCastSlot` is
+// (caster, name, 1, from, to, hit out, flags, exclusions) returning whether it met anything.
+// Its constructor, (caster, manager), writes just those three words:
+//   lea rax, [rip + table]; mov dword [rcx + 8], 0; mov [rcx], rax; mov rax, rcx; mov [rcx + 10], rdx; ret
+// and where the game makes one it takes the manager from a getter called right before. The game world's own constructor
+// asks the same getter, keeps the answer at `manager` of itself and writes itself into the table of worlds at `worlds`,
+// the client's first:
+//   call getter; ...; mov [world + manager], rax; ...; lea rcx, [rip + worlds]; ...; mov [rcx + rax * 8], world
+// In Dead Space (Steam build 10602756) the table is +44A7C50, the worlds +557C4A0 and the manager at +48.
+// Flag 1 has the cast pass the player's own body by, and without it the cast stops at it: rig run g1 (2026-12-15) cast
+// both ways from Isaac's head and from the camera through him.
+// The cast does not check that the manager has a physics scene to look in, so the backend asks first, the way the cast
+// itself does: its query, called after it loads the manager, starts with `mov ecx, [manager + sceneIndex]; call scene`,
+// and `scene` answers 0 for an index with none. Here those are +18 and +20FA410.
+struct Caster {
+    std::uint32_t table = 0;
+    std::uint32_t worlds = 0;
+    std::uint32_t manager = 0;
+    std::uint32_t scene = 0;
+    std::uint32_t sceneIndex = 0;
+};
+inline constexpr std::uint32_t kCastSlot = 3;
+inline constexpr std::uint32_t kCastPassesPlayer = 1;
+// Where the hit keeps what was met: the surface's normal, three floats, and how far along the line it is, 0 to 1.
+inline constexpr std::uint32_t kHitNormal = 0x10;
+inline constexpr std::uint32_t kHitFraction = 0x54;
+
+// Throws, saying which step failed, when the code does not read as above.
+Caster DiscoverCaster(const Image& image);
+
+// Whether a character is alive, the way the game's own "is alive" condition asks it (BoolProvider_IsAlive): the one
+// function that looks an entity up for both its client and its server health component, and answers with one of that
+// component's virtual functions:
+//   lea rdx, [ClientCharacterHealthComponent's ClassInfo]; mov rcx, entity; call find; test rax, rax; ...;
+//   lea rdx, [ServerCharacterHealthComponent's ClassInfo]; mov rcx, entity; call find; ...; jmp [rdx + slot]
+// In Dead Space (Steam build 10602756) the function is +1240910, find +172A3B0 and the slot +228.
+// `find` starts by loading the entity's list of components, at `parts`, and checks nothing: the list holds its length in
+// a byte at kPartCount and its entries, kPartBytes each, from kParts.
+struct Alive {
+    std::uint32_t find = 0;
+    std::uint32_t health = 0;  // ClientCharacterHealthComponent's ClassInfo
+    std::uint32_t slot = 0;
+    std::uint32_t parts = 0;
+};
+inline constexpr std::uint32_t kPartCount = 8;
+inline constexpr std::uint32_t kParts = 0x10;
+inline constexpr std::uint32_t kPartBytes = 0x20;
+
+// Throws, saying which step failed, when the code does not read as above.
+Alive DiscoverAlive(const Image& image);
+
+// The name's hash, the number the game knows an input action by: h = h * 33 ^ c from 5381.
+constexpr std::int32_t InputAction(const char* name) {
+    std::uint32_t h = 5381;
+    for (; *name; ++name) h = (h * 33) ^ static_cast<std::uint8_t>(*name);
+    return static_cast<std::int32_t>(h);
+}
+
+// Which of the player's inputs the game has taken away, asked the way the game's own condition asks it
+// (BoolProvider_IsInputRestricted): the one function that looks an entity up as a CharacterEntity and hands the player it
+// gets from it, with an action's number, to the player's own check, by a jump:
+//   lea r8, [CharacterEntity's ClassInfo]; ...; mov edx, [condition + action]; mov rcx, player; ...; jmp restricted
+// and that check tests a bit for the action in the player, of at most kInputActions. In Dead Space (Steam build
+// 10602756) the function is +1240B00 and the check +1AF2940.
+struct Inputs {
+    std::uint32_t restricted = 0;
+};
+inline constexpr std::uint32_t kInputActions = 0xA0;
+
+// Throws, saying which step failed, when the code does not read as above.
+Inputs DiscoverInputs(const Image& image);
+
+// Whether the player's gun is raised. Each tick a function of ClientBeyondCharacter's table asks the thing the character
+// holds, through one of its virtual functions, to write its state into the character:
+//   mov rcx, [character + held]; test rcx, rcx; je; mov rax, [rcx]; lea rdx, [character + state]; call [rax + n]
+// The state's byte at kStateRaised is 1 while the gun is up. In Dead Space (Steam build 10602756) the function is
+// +BDAF20, held is +690 and state +6F0; in rig runs g0 and g1 (2026-12-15) the byte was 1 whenever the aim button was
+// held and 0 standing, walking, reloading, hitting and in the inventory.
+struct Aim {
+    std::uint32_t held = 0;
+    std::uint32_t state = 0;
+};
+inline constexpr std::uint32_t kStateRaised = 0x10;
+
+// Throws, saying which step failed, when the code does not read as above.
+Aim DiscoverAim(const Image& image);
+
+// An animatable's bones, as the head bone getter (Player::bone) reads them. With B the animatable's bones (its
+// Player::boneBase):
+//   the getter finds a bone's index by its name hash with `findBone`(hash, where the map's pointer is): the map is at
+//   [B + maps], plus `mapFull` when the byte at `useFull` is set and the int at `level` is not 1, else plus `mapLevel`;
+//   it reads the pose [B + pose], or where there is none the published copy at B + `published`;
+//   the pose's local transforms are at [pose + locals], 0x30 bytes a bone (scale, turn, place, four floats each), and
+//   its skeleton at [pose + skeleton];
+//   with S the skeleton, the int at S + bones counts its bones, the ints at [S + remap] say where in the local transforms
+//   each bone is, -1 for one left as the skeleton has it, and the ints at [[S] + parentsLevel], or at [[S] + parentsFull]
+//   where the first do not number `bones`, give each bone's parent.
+// `publish`(published copy, pose) is what copies a finished pose for the rest of the game, once a tick: the one function
+// called with rcx at B + published and rdx [B + pose].
+struct Bones {
+    std::uint32_t findBone = 0;
+    std::uint32_t maps = 0, mapFull = 0, mapLevel = 0, useFull = 0, level = 0;
+    std::uint32_t pose = 0, published = 0, publish = 0;
+    std::uint32_t skeleton = 0, locals = 0;
+    std::uint32_t bones = 0, remap = 0, parentsLevel = 0, parentsFull = 0;
+};
+
+// `getter` is Player::bone. Throws, saying which step failed, when the code does not read as above.
+Bones DiscoverBones(const Image& image, std::uint32_t getter);
+
+// Where the description holds the picture's shape, its width over its height. The FOV setter multiplies the tangent of
+// half the FOV by the slot's shape to get the angle across (mulss xmm0, [slot + shape]), and the view setup hands a
+// description float to the setter that opens by comparing xmm1 with that same field. In Dead Space (Steam build 10602756)
+// it is +BC, handed to +2298500, which keeps it at +118 of the slot.
+// Throws, saying which step failed, when the code does not read as above.
+std::uint32_t DiscoverShape(const Image& image, const Found& f);
+
+// The function every piece of the 2D interface is drawn by: (renderer, block, batch, place). A block (RimeRenderBlock)
+// keeps, from `position` on, its position, three rows of turn and scale, the point it scales about, its pivot, whether it
+// is placed by itself and its colour, 10h bytes each. `place` holds pointers to the 4x4 matrices it is drawn through, row
+// vectors times rows: kPlaceScreen for the block's screen, and kPlaceParent for the block it sits in, the screen's
+// already in it, which a block not placed by itself is multiplied by.
+// It is the one function that multiplies a colour by the block's after a test of the byte past it, and that has a block's
+// matrix built by a call whose callee reads just the fields above. In Dead Space (Steam build 10602756) it is +247BD90,
+// position +60, and the function that builds the matrix +24663B0. Rig run h2 (2026-12-15) moved one block through it: 0.2
+// of half a screen right and 0.1 up, and it landed on that pixel.
+struct BlockDraw {
+    std::uint32_t draw = 0;
+    std::uint32_t position = 0;
+};
+inline constexpr std::uint32_t kBlockPivot = 0x50;
+inline constexpr std::uint32_t kBlockPlacedAlone = 0x60;
+inline constexpr std::uint32_t kPlaceScreen = 0x00;
+inline constexpr std::uint32_t kPlaceParent = 0x10;
+
+// Throws, saying which step failed, when the code does not read as above.
+BlockDraw DiscoverBlockDraw(const Image& image);
 
 std::string Hex(std::uint64_t v);
 

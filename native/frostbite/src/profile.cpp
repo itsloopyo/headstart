@@ -28,7 +28,7 @@ Profile Parse(const std::string& text, const std::string& source) {
     Reader r(text, source);
     Profile p;
     uht::profile::ReadSharedNoPath(r, "frostbite", "the Frostbite backend reads nothing by name", p);
-    if (r.Section("collision")) r.Fail("[collision] tunes the lean's wall check, and the Frostbite backend has none");
+    if (const toml::table* t = r.Section("collision")) uht::profile::ReadCollision(r, *t, p.collision);
     if (const toml::table* t = r.Section("first_person")) p.firstPerson = ReadFirstPerson(r, *t);
     // Read here rather than with the shared hotkeys: only a game with first person takes the key.
     if (const toml::table* t = r.Section("hotkeys")) {
