@@ -44,8 +44,11 @@ inline double Dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y +
 //   [ 0       1/tanV 0  0 ]
 //   [ j       k      c  1 ]
 //   [ 0       0      d  0 ]
-// j and k are left free for a temporal jitter. Tangents from a 20 degree
-// field to a display three 16:9 panels wide at the widest setting.
+// j and k are left free for a temporal jitter. Tangents from a scope's field,
+// half a degree high, to a display three 16:9 panels wide at the widest
+// setting. The floor is far under any hip view, because a view that keeps its
+// width loses height on a wider screen: Colonial Marines' pulse rifle sights
+// are 50 degrees wide and only 15 high at 32:9.
 // After bioshock-infinite-headtracking src/scene_view.cpp:57-89.
 inline bool LooksLikeProjection(const float* m) {
     for (int i = 0; i < 16; ++i)
@@ -54,7 +57,7 @@ inline bool LooksLikeProjection(const float* m) {
     if (m[11] != 1.0f || m[12] != 0 || m[13] != 0 || m[15] != 0) return false;
     if (!(m[0] > 0) || !(m[5] > 0)) return false;
     const float tanH = 1.0f / m[0], tanV = 1.0f / m[5];
-    constexpr float kMinTan = 0.176f, kMaxTan = 12.0f;
+    constexpr float kMinTan = 0.004f, kMaxTan = 12.0f;
     return tanH >= kMinTan && tanH <= kMaxTan && tanV >= kMinTan && tanV <= kMaxTan;
 }
 

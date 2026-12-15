@@ -4592,6 +4592,19 @@ void TestReticleMath() {
     CHECK(ue3reticle::LooksLikeProjection(proj));
     proj[15] = 1.0f;
     CHECK(!ue3reticle::LooksLikeProjection(proj));
+    proj[15] = 0;
+    // A frame refused here leaves the gun and the crosshair on an older
+    // frame's field of view. Colonial Marines' sights are 50 degrees wide at
+    // every shape, and a 10x scope on its 72 degree view is 8.3.
+    for (const Shape& s : ScreenShapes())
+        for (const double fovH : {72.0, 50.0, 8.3}) {
+            const double halfWidth = std::tan(fovH / 2 * 3.14159265358979323846 / 180.0);
+            proj[0] = static_cast<float>(1.0 / halfWidth);
+            proj[5] = static_cast<float>(s.picture.picture.width / s.picture.picture.height / halfWidth);
+            CHECK(ue3reticle::LooksLikeProjection(proj));
+        }
+    proj[5] = 1000.0f;
+    CHECK(!ue3reticle::LooksLikeProjection(proj));
 
     // A Scaleform display object 1000 twips deep in a perspective HUD: the
     // move found puts its origin where it was asked to go.
