@@ -11,10 +11,16 @@
 //! Wine refuses the module snapshot of a 32-bit one (ERROR_PARTIAL_COPY).
 //!
 //! A Proton game runs in the Steam Linux Runtime's container, which sees the home folder where
-//! the host does and the host's /usr under /run/host: the game is handed the DLL by the path it
-//! sees it at.
+//! the host does and the host's /usr under /run/host. The helper is started inside that
+//! container, and it and the game are handed every file by the path the container shows it at.
+//! Started outside, Wine looks for the helper's own file on the host and then has the game's
+//! wineserver open it in the container, so a HeadStart installed under /usr, which the two see
+//! at different paths, loads into no game.
 
+use std::fs::File;
 use std::io::Read;
+use std::os::fd::AsRawFd;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -58,9 +64,12 @@ pub fn check(pid: u32, dll: &Path) -> Result<(), Error> {
         return crate::inject_java::check(pid, dll);
     }
     let (full, x86) = resolve(pid, dll)?;
-    Session::of(pid)?;
+    let session = Session::of(pid)?;
     load_path(pid, &full)?;
-    helper(x86)?;
+    let helper = helper(x86)?;
+    if session.container.is_some() {
+        seen_at(pid, &helper)?;
+    }
     Ok(())
 }
 
@@ -86,8 +95,10 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), Error> {
     }
     let (full, x86) = resolve(pid, dll)?;
     let session = Session::of(pid)?;
-    let load_as = load_path(pid, &full)?;
+    let (dll_inside, load_as) = load_path(pid, &full)?;
     let helper = helper(x86)?;
+    // The helper reads both where it runs.
+    let (helper, dll_read) = if session.container.is_some() { (seen_at(pid, &helper)?, dll_inside) } else { (helper, full.clone()) };
     let exe = process::exe_path(pid)?;
     let started = process::started(pid)?;
 
@@ -97,7 +108,7 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), Error> {
         .args(["--json", "wine-load", "--exe"])
         .arg(&exe)
         .args(["--started", &started.to_string(), "--dll"])
-        .arg(&full)
+        .arg(&dll_read)
         .args(["--load-as", &load_as]);
     // Headstart's own Wine settings, if it has any, are not the game's.
     for (k, _) in std::env::vars_os() {
@@ -106,14 +117,19 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), Error> {
         }
     }
     command.envs(session.env.iter().map(|(k, v)| (k, v))).env("WINEDEBUG", "-all");
-    // Its working folder is somewhere Wine can show it as a drive path.
+    // Its working folder is somewhere Wine can show it as a drive path. (In a container it is
+    // the container's root, which entering one makes it.)
     command.current_dir(std::env::temp_dir());
+    let place = if session.container.is_some() { "inside the game's container" } else { "in the game's Wine session" };
+    if let Some(container) = session.container {
+        container.enter(&mut command);
+    }
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| Error::Io { what: format!("starting {} in the game's Wine session", session.wine.display()), source: e })?;
+        .map_err(|e| Error::Io { what: format!("starting {} {place}", session.wine.display()), source: e })?;
 
     let deadline = Instant::now() + HELPER_TIMEOUT;
     let status = loop {
@@ -148,20 +164,65 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), Error> {
             })
         }
         _ => {
-            let err = err.lines().filter(|l| !l.trim().is_empty() && !l.contains("Fontconfig")).collect::<Vec<_>>().join("; ");
+            // Wine says on stdout why it started no program.
+            let said = out.lines().chain(err.lines()).map(str::trim).filter(|l| !l.is_empty() && !l.contains("Fontconfig")).collect::<Vec<_>>().join("; ");
             Err(Error::Invalid(format!(
                 "the Wine helper {} ended with {status} and no answer{}",
                 helper.display(),
-                if err.is_empty() { String::new() } else { format!(": {err}") }
+                if said.is_empty() { String::new() } else { format!(": {said}") }
             )))
         }
     }
 }
 
-/// The game's Wine and the environment that joins its session.
+/// The game's Wine, the environment that joins its session and the container the helper
+/// starts in, if the game runs in one. `wine` is the path where the helper starts.
 struct Session {
     wine: PathBuf,
     env: Vec<(String, String)>,
+    container: Option<Container>,
+}
+
+/// The namespaces of a game that does not see this process's files: the Steam Linux Runtime
+/// starts a Proton game in a user and a mount namespace of its own.
+struct Container {
+    user: File,
+    mount: File,
+}
+
+impl Container {
+    /// None for a game in this process's user namespace. It sees this process's files, or has
+    /// mounts of its own that only an administrator may enter: the helper then starts here.
+    fn of(pid: u32) -> Result<Option<Container>, Error> {
+        let game = pid.to_string();
+        let name = |of: &str, kind: &str| format!("/proc/{of}/ns/{kind}");
+        let read = |of: &str, kind: &str| {
+            std::fs::read_link(name(of, kind)).map_err(|e| Error::Io { what: format!("reading {}", name(of, kind)), source: e })
+        };
+        let open = |kind: &str| File::open(name(&game, kind)).map_err(|e| Error::Io { what: format!("opening {}", name(&game, kind)), source: e });
+        if read(&game, "user")? == read("self", "user")? || read(&game, "mnt")? == read("self", "mnt")? {
+            return Ok(None);
+        }
+        Ok(Some(Container { user: open("user")?, mount: open("mnt")? }))
+    }
+
+    /// Has `command` start inside the container. One that may not be entered fails the start
+    /// with the system's refusal.
+    fn enter(self, command: &mut Command) {
+        let join = move || {
+            // The user namespace first: it is what allows the other.
+            for (ns, kind) in [(&self.user, libc::CLONE_NEWUSER), (&self.mount, libc::CLONE_NEWNS)] {
+                // SAFETY: setns is a system call on a descriptor this closure owns.
+                if unsafe { libc::setns(ns.as_raw_fd(), kind) } != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        };
+        // SAFETY: between fork and exec the closure makes system calls only: it takes no lock
+        // and allocates nothing.
+        unsafe { command.pre_exec(join) };
+    }
 }
 
 impl Session {
@@ -186,7 +247,9 @@ impl Session {
         }
         // Should anything in Wine start a prefix update, it installs no Mono or Gecko.
         env.push(("WINEDLLOVERRIDES".into(), "mscoree,mshtml=".into()));
-        Ok(Session { wine, env })
+        let container = Container::of(pid)?;
+        let wine = if container.is_some() { wine } else { host_path(pid, &wine) };
+        Ok(Session { wine, env, container })
     }
 }
 
@@ -199,33 +262,39 @@ fn server_socket(prefix: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(format!("/tmp/.wine-{uid}/server-{:x}-{:x}/socket", m.dev(), m.ino())))
 }
 
-/// The wine launcher of the Wine that runs the game: the bin/wine above the loader it runs
-/// through (Proton's files/bin/wine, or /usr/bin/wine).
+/// The wine launcher of the Wine that runs the game, as the game sees it: the bin/wine above
+/// the loader it runs through (Proton's files/bin/wine, or /usr/bin/wine).
 fn wine_of(pid: u32) -> Result<PathBuf, Error> {
     let loader = std::fs::read_link(format!("/proc/{pid}/exe"))
         .map_err(|e| Error::Io { what: format!("reading the program process {pid} runs"), source: e })?;
     for dir in loader.ancestors().skip(1) {
-        let wine = host_path(pid, &dir.join("bin/wine"));
-        if wine.is_file() {
+        let wine = dir.join("bin/wine");
+        if host_path(pid, &wine).is_file() {
             return Ok(wine);
         }
     }
     Err(Error::Invalid(format!("no bin/wine above {}, the Wine loader process {pid} runs", loader.display())))
 }
 
-/// The Windows path the game opens `dll` by: its path in the game's mount namespace, through
-/// the drive the game's prefix maps the Unix root to.
-fn load_path(pid: u32, dll: &Path) -> Result<String, Error> {
-    let inside = path_inside(pid, dll).ok_or_else(|| {
+/// The path the game's mount namespace shows a file of HeadStart's at.
+fn seen_at(pid: u32, file: &Path) -> Result<PathBuf, Error> {
+    path_inside(pid, file).ok_or_else(|| {
         Error::Invalid(format!(
             "process {pid} cannot see {}: its container shows neither that folder nor the host's /usr. Install HeadStart in your home folder",
-            dll.display()
+            file.display()
         ))
-    })?;
+    })
+}
+
+/// The paths the game knows `dll` by: its path in the game's mount namespace, and the Windows
+/// path the game opens it by, through the drive the game's prefix maps the Unix root to.
+fn load_path(pid: u32, dll: &Path) -> Result<(PathBuf, String), Error> {
+    let inside = seen_at(pid, dll)?;
     let prefix = wine_prefix(pid)?;
     let drive = root_drive(&prefix)
         .ok_or_else(|| Error::Invalid(format!("no drive in the Wine prefix {} maps the Unix root /", prefix.display())))?;
-    Ok(format!("{drive}{}", inside.to_string_lossy().replace('/', "\\")))
+    let windows = format!("{drive}{}", inside.to_string_lossy().replace('/', "\\"));
+    Ok((inside, windows))
 }
 
 static BUNDLED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -338,6 +407,59 @@ mod tests {
         assert_eq!(first(HELPER_X86), Some(windows.join(HELPER_X86)));
         let bundled = dir.path().join("res").join("wine").join(HELPER_X64);
         assert_eq!(helper_places(Some(&bundled), &release, HELPER_X86)[0], bundled.with_file_name(HELPER_X86));
+    }
+
+    #[test]
+    fn a_game_that_sees_this_process_s_files_has_no_container() {
+        assert!(Container::of(std::process::id()).unwrap().is_none());
+    }
+
+    /// A stand-in for the Steam Linux Runtime: bwrap puts `sleep` in a user and a mount
+    /// namespace of its own, where a folder of this test's is empty.
+    #[test]
+    #[ignore = "needs bwrap and leave to make user namespaces, which a CI runner may not give"]
+    fn a_command_entered_into_a_game_s_container_sees_the_container_s_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("marker");
+        std::fs::write(&marker, b"").unwrap();
+        struct Held(std::process::Child);
+        impl Drop for Held {
+            fn drop(&mut self) {
+                self.0.kill().unwrap();
+                self.0.wait().unwrap();
+            }
+        }
+        let bwrap = Held(
+            Command::new("bwrap")
+                .args(["--unshare-user", "--die-with-parent", "--bind", "/", "/", "--tmpfs"])
+                .arg(dir.path())
+                .args(["sleep", "60"])
+                .spawn()
+                .unwrap(),
+        );
+        let sees_marker = |enter: Option<Container>| {
+            let mut test = Command::new("test");
+            test.arg("-e").arg(&marker);
+            if let Some(container) = enter {
+                container.enter(&mut test);
+            }
+            test.status().unwrap().success()
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let inside = loop {
+            let children = std::fs::read_to_string(format!("/proc/{0}/task/{0}/children", bwrap.0.id())).unwrap();
+            let sleeping = children.split_whitespace().map(|p| p.parse::<u32>().unwrap()).find(|p| {
+                std::fs::read(format!("/proc/{p}/cmdline")).is_ok_and(|c| c.starts_with(b"sleep\0"))
+            });
+            match sleeping {
+                Some(pid) => break pid,
+                None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+                None => panic!("bwrap started no sleep: {children:?}"),
+            }
+        };
+        let container = Container::of(inside).unwrap().expect("bwrap's namespaces are its own");
+        let (entered, outside) = (sees_marker(Some(container)), sees_marker(None));
+        assert!(outside && !entered, "outside {outside}, entered {entered}");
     }
 
     #[test]
