@@ -13,7 +13,7 @@ use headshot_v4l2::{v4l2, Camera as Device, Read};
 use headstart_camera::{share::Frame, tap::Tap};
 use serde::Serialize;
 
-use crate::exposure::{self, Controller, Setting};
+use crate::exposure::{self, Controller, DarkAuto, Setting, Step};
 use crate::focus::{self, Act};
 use crate::log::Log;
 use crate::restore::{self, Control, Journal, Saved};
@@ -92,6 +92,8 @@ pub enum Focus {
 /// As camera.rs samples them.
 const LUMA_SAMPLES_PER_S: f64 = 2.0;
 const FOCUS_READS_PER_S: f64 = 6.0;
+/// V4L2_CID_BRIGHTNESS.
+const CID_BRIGHTNESS: u32 = 0x0098_0900;
 /// An exposure time's unit, in seconds.
 const EXPOSURE_UNIT_S: f64 = 1e-4;
 
@@ -106,6 +108,10 @@ pub struct Camera {
     pub focus: Focus,
     capture_offset_ns: Option<i64>,
     exposure_control: Option<Controller>,
+    /// Watches an auto exposure the session could take over.
+    dark_auto: Option<DarkAuto>,
+    /// The control a setting's gain goes to: the camera's gain, or its brightness in place of one.
+    light: Option<u32>,
     /// The controls' values as the session found them, put back when it closes: a camera keeps
     /// its settings for every other app. Kept in `journal` too, for the next open to put back
     /// if this session never closes.
@@ -142,6 +148,8 @@ impl Camera {
             focus: Focus::NotAuto,
             capture_offset_ns: None,
             exposure_control: None,
+            dark_auto: None,
+            light: None,
             restore: Vec::new(),
             journal: Journal::new(state_dir, id),
             recorded: false,
@@ -220,12 +228,16 @@ impl Camera {
     }
 
     /// Every setting is tried whatever the one before did. Those that would not go back
-    /// are handed back with the failures.
+    /// are handed back with the failures. One the camera refuses but already has was refused
+    /// when the session set it too, and is as it was found.
     fn set_each(&self, settings: Vec<Saved>, what: &'static str) -> (Vec<Saved>, Result<(), Error>) {
         let mut kept = Vec::new();
         let mut result = Ok(());
         for s in settings {
             if let Err(e) = self.set(s.prop as u32, s.value, what) {
+                if self.get(s.prop as u32, what).is_ok_and(|v| v == s.value) {
+                    continue;
+                }
                 kept.push(s);
                 result = both(result, Err(e));
             }
@@ -260,20 +272,17 @@ impl Camera {
         let reason = match (self.control(v4l2::CID_EXPOSURE_ABSOLUTE), self.control(v4l2::CID_GAIN)) {
             (None, _) => "the camera offers no exposure control".to_string(),
             _ if !takes_manual => "the camera does not take a manual exposure".to_string(),
-            (_, None) => "the camera takes no manual gain, so a short shutter would leave the picture dark".to_string(),
+            (Some(time), None) => {
+                self.watch_auto(log2_range(time.min, time.max));
+                "the camera takes no manual gain, so a short shutter would leave the picture dark".to_string()
+            }
             (Some(time), Some(gain_range)) => {
                 let gain = self.get(v4l2::CID_GAIN, "reading the camera's gain")?;
                 match Controller::new(log2_range(time.min, time.max), (gain_range, gain), 1.0 / self.format.fps) {
                     Ok(ctl) => {
-                        let auto = self.get(v4l2::CID_EXPOSURE_AUTO, "reading the camera's exposure")?;
-                        // The mode first: a camera on auto refuses an exposure time, and puts
-                        // its own in place of one.
-                        self.remember(v4l2::CID_EXPOSURE_AUTO, auto)?;
-                        if auto == v4l2::EXPOSURE_MANUAL {
-                            let time = self.get(v4l2::CID_EXPOSURE_ABSOLUTE, "reading the camera's exposure")?;
-                            self.remember(v4l2::CID_EXPOSURE_ABSOLUTE, time)?;
-                        }
+                        self.remember_exposure()?;
                         self.remember(v4l2::CID_GAIN, gain)?;
+                        self.light = Some(v4l2::CID_GAIN);
                         self.set(v4l2::CID_EXPOSURE_AUTO, v4l2::EXPOSURE_MANUAL, "taking over the camera's exposure")?;
                         let setting = ctl.setting();
                         self.exposure_control = Some(ctl);
@@ -291,6 +300,84 @@ impl Camera {
         Ok(())
     }
 
+    fn remember_exposure(&mut self) -> Result<(), Error> {
+        let auto = self.get(v4l2::CID_EXPOSURE_AUTO, "reading the camera's exposure")?;
+        // The mode first: a camera on auto refuses an exposure time, and puts its own in place
+        // of one.
+        self.remember(v4l2::CID_EXPOSURE_AUTO, auto)?;
+        if auto == v4l2::EXPOSURE_MANUAL {
+            let time = self.get(v4l2::CID_EXPOSURE_ABSOLUTE, "reading the camera's exposure")?;
+            self.remember(v4l2::CID_EXPOSURE_ABSOLUTE, time)?;
+        }
+        Ok(())
+    }
+
+    fn watch_auto(&mut self, exposure: exposure::Range) {
+        let brightness = self.control(CID_BRIGHTNESS).and_then(|range| {
+            // Set to what it is: a camera may list a control and refuse it.
+            let value = self.get(CID_BRIGHTNESS, "reading the camera's brightness");
+            match value.and_then(|v| self.set(CID_BRIGHTNESS, v, "setting the camera's brightness").map(|()| v)) {
+                Ok(value) => Some((range, value)),
+                Err(e) => {
+                    self.log.line(format_args!("{}: its brightness control is not used: {e}", self.name));
+                    None
+                }
+            }
+        });
+        match DarkAuto::new(exposure, brightness, 1.0 / self.format.fps) {
+            Ok(watch) => {
+                self.light = brightness.map(|_| CID_BRIGHTNESS);
+                self.dark_auto = Some(watch);
+            }
+            Err(why) => self.log.line(format_args!("{}: its auto exposure stays on even where it leaves the picture dark: {why}", self.name)),
+        }
+    }
+
+    /// Takes the exposure over to try `setting`, with what it was kept to put back.
+    fn try_setting(&mut self, setting: Setting) -> Result<(), Error> {
+        if !self.restore.iter().any(|s| s.prop as u32 == v4l2::CID_EXPOSURE_AUTO) {
+            self.remember_exposure()?;
+            if let Some(id) = self.light {
+                let value = self.get(id, "reading the camera's brightness")?;
+                self.remember(id, value)?;
+            }
+        }
+        self.set(v4l2::CID_EXPOSURE_AUTO, v4l2::EXPOSURE_MANUAL, "taking over the camera's exposure")?;
+        self.send(setting)
+    }
+
+    fn give_exposure_back(&mut self) -> Result<(), Error> {
+        let ours = [Some(v4l2::CID_EXPOSURE_AUTO), Some(v4l2::CID_EXPOSURE_ABSOLUTE), self.light];
+        let found = self.restore.iter().copied().filter(|s| ours.contains(&Some(s.prop as u32))).collect();
+        self.set_each(found, "giving the camera's exposure back").1
+    }
+
+    fn mind_auto(&mut self, look: exposure::Look) -> Result<(), Error> {
+        let Some(step) = self.dark_auto.as_mut().and_then(|d| d.on_look(look)) else { return Ok(()) };
+        match step {
+            Step::Try(setting) => {
+                // A camera that refuses what it said it takes is still one to track with.
+                if let Err(e) = self.try_setting(setting) {
+                    self.log.line(format_args!("{}: its auto exposure leaves the picture dark, and it did not let the session try its own: {e}", self.name));
+                    self.dark_auto = None;
+                    self.give_exposure_back()?;
+                }
+            }
+            Step::Keep(controller) => {
+                let setting = controller.setting();
+                self.dark_auto = None;
+                self.exposure_control = Some(controller);
+                self.apply(setting)?;
+                self.log.line(format_args!("{}: its auto exposure left the picture dark, so the session runs its exposure: {:?}", self.name, self.exposure));
+            }
+            Step::GiveBack => {
+                self.give_exposure_back()?;
+                self.log.line(format_args!("{}: the picture is dark, and the session's own exposure made it no better than the camera's", self.name));
+            }
+        }
+        Ok(())
+    }
+
     /// Tells the camera it may not drop its frame rate to expose longer. Many cameras do not
     /// offer the control; that is the inner error, reported and not a failure.
     fn hold_frame_rate(&mut self) -> Result<Result<(), String>, Error> {
@@ -304,11 +391,18 @@ impl Camera {
     }
 
     fn apply(&mut self, setting: Setting) -> Result<(), Error> {
+        self.send(setting)?;
+        self.exposure = Exposure::Manual { shutter_ms: 1000.0 * 2f64.powi(setting.exposure_log2), gain: setting.gain };
+        Ok(())
+    }
+
+    fn send(&self, setting: Setting) -> Result<(), Error> {
         let shutter_s = 2f64.powi(setting.exposure_log2);
         self.set(v4l2::CID_EXPOSURE_ABSOLUTE, (shutter_s / EXPOSURE_UNIT_S).round() as i32, "setting the camera's exposure")?;
-        self.set(v4l2::CID_GAIN, setting.gain, "setting the camera's gain")?;
-        self.exposure = Exposure::Manual { shutter_ms: 1000.0 * shutter_s, gain: setting.gain };
-        Ok(())
+        match self.light {
+            Some(id) => self.set(id, setting.gain, "setting the camera's gain"),
+            None => Ok(()),
+        }
     }
 
     fn find_focus(&mut self) -> Result<(), Error> {
@@ -327,10 +421,11 @@ impl Camera {
         let fps = self.format.fps;
         let every = move |per_s: f64| ((fps / per_s).round() as u32).max(1);
         if self.frames % every(LUMA_SAMPLES_PER_S) == 0 {
-            let sample = exposure::centre_luma(luma, self.format.width as usize, self.format.height as usize);
-            if let Some(setting) = self.exposure_control.as_mut().and_then(|c| c.on_luma(sample)) {
+            let look = exposure::centre_look(luma, self.format.width as usize, self.format.height as usize);
+            if let Some(setting) = self.exposure_control.as_mut().and_then(|c| c.on_luma(look.mean)) {
                 self.apply(setting)?;
             }
+            self.mind_auto(look)?;
         }
         let lens = match self.focus {
             Focus::Auto if self.frames % every(FOCUS_READS_PER_S) == 0 => Some(self.get(v4l2::CID_FOCUS_ABSOLUTE, "reading the camera's focus")?),
