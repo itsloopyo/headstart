@@ -41,6 +41,9 @@ add_library(uht_dunia_discovery STATIC
     src/dunia_profile.cpp
     src/dunia_ray_discovery.cpp
     src/dunia_sights_discovery.cpp
+    src/dunia_state_discovery.cpp
+    src/dunia_type_discovery.cpp
+    src/dunia_vehicle_camera_discovery.cpp
     src/dunia_reticle_discovery.cpp
     src/dunia_reticle_discovery_x86.cpp
     src/dunia_pawn_camera_discovery_x86.cpp

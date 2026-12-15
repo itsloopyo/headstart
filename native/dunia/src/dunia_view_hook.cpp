@@ -139,6 +139,8 @@ struct State {
     // player's weapon update; and what each read last, for the log.
     bool gateOnWeapon = false;
     int gateSeen = -1;
+    // Why the pose is held in a PvP round ("pvp_round"), when the profile asks.
+    std::optional<std::string> pvp;
     // Why the pose is held outside a story game ("single_player"), when the
     // profile asks.
     std::optional<std::string> single;
@@ -251,10 +253,14 @@ bool MainView(const std::uint8_t* src, const dunia::CameraLayout& layout, const 
 
 // The 64-bit builds' gate is on the player's camera update; the 32-bit
 // builds' on the player's camera update or a player's weapon update, as the
-// profile names. The 32-bit builds log each change of both.
+// profile names. Each change is logged.
 std::string HeldBy() {
 #if defined(_WIN64)
     const bool playing = duniaupdate::PlayerCameraUpdating();
+    if (g.gate && static_cast<int>(playing) != g.gateSeen) {
+        g.gateSeen = playing;
+        if (const char* tail = g.gateLogs.Take()) log::Line("gate: the player's camera is %supdating: %s%s", playing ? "" : "not ", playing ? "in play" : "held", tail);
+    }
 #else
     // The camera's update is only watched when the gate reads it.
     const bool camera = !g.gateOnWeapon && duniapawn::PlayerCameraUpdating();
@@ -284,8 +290,11 @@ std::string HeldBy() {
         if (!story) return *g.single;
     }
 #endif
-    if (!g.gate || playing) return {};
-    return *g.gate;
+    if (g.gate && !playing) return *g.gate;
+#if defined(_WIN64)
+    if (g.pvp && duniaupdate::PvpRound()) return *g.pvp;
+#endif
+    return {};
 }
 
 // Whether this thread's builder call is the player's view NoteView was told
@@ -693,6 +702,8 @@ void Install(const std::vector<dunia::Discovery>& builders, const cameraunlock::
     for (const auto& gate : profile.gates) {
         if (gate.path == dunia::profile::Path::SinglePlayer) {
             g.single = gate.reason;
+        } else if (gate.path == dunia::profile::Path::PvpRound) {
+            g.pvp = gate.reason;
         } else {
             g.gate = gate.reason;
             g.gateOnWeapon = gate.path == dunia::profile::Path::PlayerWeapon;

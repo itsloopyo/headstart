@@ -18,6 +18,7 @@
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/logging/log_limit.h>
+#include <cameraunlock/memory/process_memory.h>
 
 #include "dunia_eye_tracker.h"
 #include "dunia_frame.h"
@@ -38,6 +39,7 @@ using ColliderFn = void*(__fastcall*)(void* body);
 using QueryFn = std::uintptr_t(__fastcall*)(void* world, const V3* start, const V3* segment, void* hits, const void* filter,
                                             void* ignored, std::uint32_t flags, bool b);
 using FilterConstructFn = void(__fastcall*)(void* filter, std::uint32_t mask, std::uint32_t flags);
+using CameraUpdateFn = void*(__fastcall*)(void* camera, float dt, std::uint32_t flags, void* r9);
 using DestroyFn = void(__fastcall*)(void* object);
 
 // An ask or an answer older than this belongs to a view no longer being built
@@ -81,11 +83,14 @@ struct State {
     dunia::ray::Query q;
     UpdateFn update = nullptr;
     bool lean = false, sights = false, aim = false;
+    std::optional<dunia::state::PvpRound> pvp;
+    std::optional<dunia::vehicle::Cameras> vehicles;
     cam::LineSweep sweep;
     dunia::eyetracker::Hold eyeTracker;  // the camera update's thread
 
     std::atomic<ULONGLONG> playerAt{0};
     std::atomic<bool> sightsUp{false};
+    std::atomic<dunia::state::Round> round{dunia::state::Round::Unknown};
     std::atomic<ULONGLONG> sightsAt{0};
 
     std::mutex lock;  // ask, answer, seq
@@ -101,7 +106,9 @@ struct State {
     ULONGLONG aimAt = 0;                 // under lock
     std::atomic<void*> lastCamera{nullptr};
     std::atomic<int> cameraLogs{0};
-    log::LogLimit sightsLogs{16}, stateLogs{16}, blockedLogs{10}, eyeTrackerLogs{8};
+    log::LogLimit sightsLogs{16}, stateLogs{16}, blockedLogs{10}, eyeTrackerLogs{8}, roundLogs{16}, otherLogs{16};
+    CameraUpdateFn cameraUpdate = nullptr;
+    std::atomic<std::uintptr_t> otherCamera{0};  // the last one logged; 0 for the player's own
     // The builder's thread.
     ULONGLONG lastBlockedLog = 0;
     ULONGLONG firstUnanswered = 0;
@@ -183,6 +190,19 @@ void ReadSights(void* owner) {
     g.sightsAt.store(GetTickCount64(), std::memory_order_relaxed);
 }
 
+void ReadRound() {
+    using dunia::state::Round;
+    static const cameraunlock::memory::ProcessMemory mem;
+    const Round round = dunia::state::Read(mem, *g.pvp);
+    if (g.round.exchange(round, std::memory_order_relaxed) == round) return;
+    if (const char* tail = g.roundLogs.Take())
+        log::Line("gate: %s%s",
+                  round == Round::Yes  ? "the game is in a PvP round"
+                  : round == Round::No ? "the game is not in a PvP round"
+                                       : "the game's state does not read, so it counts as a PvP round",
+                  tail);
+}
+
 void CheckLean(void* camera, void* owner) {
     Ask ask;
     {
@@ -246,6 +266,26 @@ void HoldEyeTracker() {
         log::Line("eye tracker: head tracking is off, so the game's own eye tracking is back as its options have it%s", tail);
 }
 
+// Every camera's update runs this one, the player's own included, which
+// UpdateDetour answers for.
+void* __fastcall CameraUpdateDetour(void* camera, float dt, std::uint32_t flags, void* r9) {
+    void* result = g.cameraUpdate(camera, dt, flags, r9);
+    const auto vtable = *static_cast<const std::uintptr_t*>(camera);
+    const auto kind = dunia::vehicle::KindOf(*g.vehicles, vtable, static_cast<const std::uint8_t*>(camera)[g.vehicles->active]);
+    if (kind == dunia::vehicle::Kind::Idle || kind == dunia::vehicle::Kind::Pawn) return result;
+    const bool vehicle = kind == dunia::vehicle::Kind::Vehicle;
+    if (vehicle) {
+        if (g.pvp) ReadRound();
+        g.playerAt.store(GetTickCount64(), std::memory_order_relaxed);
+    }
+    if (g.otherCamera.exchange(vtable, std::memory_order_relaxed) != vtable)
+        if (const char* tail = g.otherLogs.Take())
+            log::Line("gate: a camera other than the player's own is in use, %s (vtable %lld bytes from the cameras' update)%s",
+                      vehicle ? "a vehicle's, which counts as play" : "which does not count as play",
+                      static_cast<long long>(vtable - g.vehicles->update), tail);
+    return result;
+}
+
 void __fastcall UpdateDetour(void* camera, float dt, std::uint32_t flags, void* r9) {
     if (g.q.eyeTracker) HoldEyeTracker();
     g.update(camera, dt, flags, r9);
@@ -253,6 +293,8 @@ void __fastcall UpdateDetour(void* camera, float dt, std::uint32_t flags, void* 
     if (static_cast<const std::uint8_t*>(camera)[g.q.live] == 0) return;
     void* owner = reinterpret_cast<OwnerFn>(g.q.owner)(camera);
     if (!owner) return;
+    g.otherCamera.store(0, std::memory_order_relaxed);
+    if (g.pvp) ReadRound();
     g.playerAt.store(GetTickCount64(), std::memory_order_relaxed);
     if (g.sights) ReadSights(owner);
     if (g.lean) CheckLean(camera, owner);
@@ -306,7 +348,12 @@ void Install(const dunia::ray::Query& query, const Options& options) {
     g.lean = options.leanRadiusCm.has_value();
     g.sights = options.sights;
     g.aim = options.aim;
+    g.pvp = options.pvp;
     cameraunlock::hooks::InstallHookOrThrow(query.update, &UpdateDetour, &g.update, "the camera update");
+    if (options.vehicles) {
+        g.vehicles = options.vehicles;
+        cameraunlock::hooks::InstallHookOrThrow(options.vehicles->update, &CameraUpdateDetour, &g.cameraUpdate, "the cameras' own update");
+    }
     if (g.lean) log::Line("lean: the camera update casts the wall check the view asks for, swept %.0f cm wide", *options.leanRadiusCm);
     if (g.sights) log::Line("ads: the sights byte at +0x%x of the camera's owner is read after each camera update", *query.sights);
     if (g.aim) log::Line("reticle: the camera update traces the shot's line for the crosshair");
@@ -320,6 +367,8 @@ view::LeanQuery Lean() {
 bool PlayerCameraUpdating() {
     return GetTickCount64() - g.playerAt.load(std::memory_order_relaxed) <= kPlayerCameraMs;
 }
+
+bool PvpRound() { return g.pvp && g.round.load(std::memory_order_relaxed) != dunia::state::Round::No; }
 
 bool SightsUp() {
     return g.sightsUp.load(std::memory_order_relaxed) && GetTickCount64() - g.sightsAt.load(std::memory_order_relaxed) <= kFreshMs;

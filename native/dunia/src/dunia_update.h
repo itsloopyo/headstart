@@ -7,6 +7,8 @@
 
 #include "dunia_frame.h"
 #include "dunia_ray_discovery.h"
+#include "dunia_state_discovery.h"
+#include "dunia_vehicle_camera_discovery.h"
 #include "pose_applier.h"
 
 // The camera update (dunia_ray_discovery.h), detoured for what is read or done
@@ -27,6 +29,10 @@ struct Options {
     bool sights = false;
     // Whether the shot's line is traced for the crosshair (AskAim).
     bool aim = false;
+    // Where the game's state is read, to tell a PvP round.
+    std::optional<dunia::state::PvpRound> pvp;
+    // The vehicle cameras whose update counts as the player's camera's.
+    std::optional<dunia::vehicle::Cameras> vehicles;
 };
 
 void Install(const dunia::ray::Query& query, const Options& options);
@@ -35,8 +41,12 @@ void Install(const dunia::ray::Query& query, const Options& options);
 view::LeanQuery Lean();
 
 // Whether the camera update has run in the last second on a live camera with
-// an owner, the player's camera.
+// an owner, the player's camera, or on one of Options::vehicles.
 bool PlayerCameraUpdating();
+
+// Whether the player's camera last updated in a PvP round, or where the state
+// did not read; false when Options::pvp is not given.
+bool PvpRound();
 
 // Whether the sights were up at the camera's last update; false when the
 // update has not run lately (a menu, a load).

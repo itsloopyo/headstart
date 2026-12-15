@@ -1,6 +1,3 @@
-# Known gap (2026-12-15): there is no [[gate]], so nothing in this profile holds the pose
-# in menus, the map, photo mode or a load, nor in co-op or Arcade matches.
-#
 # Anti-cheat: the Steam install has no anti-cheat files beside the game, but its engine DLL
 # (FC_m64.dll ts 0x67ed5c34) holds 'AntiCheatKillSwitch', 'AntiCheatRegisterTimeout' and
 # 'Anti-cheat client integrity failure'. Which anti-cheat they belong to, and whether it is
@@ -13,9 +10,29 @@ local_players = "one: the Steam store page lists no Shared/Split Screen (app 552
 exe = "FarCry5.exe"
 engine = "dunia"
 steam = 552520
-online_warning = "Its engine DLL holds an anti-cheat client integrity check (FC_m64.dll's 'Anti-cheat client integrity failure', cited above). HeadStart stays loaded, and tracks, in co-op and Arcade."
+online_warning = "Its engine DLL holds an anti-cheat client integrity check (FC_m64.dll's 'Anti-cheat client integrity failure', cited above). The pvp gate holds the view in Arcade PvP, but HeadStart stays loaded in the game, and tracks in co-op."
 culling = "backend: native/dunia/src/dunia_view_hook.cpp: the render camera builder is detoured and fed a head-posed copy of its source camera (BuildDetour via SourceFor), so the frustum planes it builds are the head's view"
 weapon = "backend: native/dunia/src/dunia_view_hook.cpp: BuildDetour sets the held weapon's FOV to the world's in the render camera (dunia::weapon::AfterBuild) on every view the head pose is laid on, centred or turned, so the gun keeps one size across the centre"
+
+# The player's camera stops updating in menus and loads, while the view behind
+# them is still built, as in Far Cry 6. CCameraPawnComponent is that camera on
+# foot, riding in a truck and leaning out of its window (seen 2026-12-15). The
+# third-person vehicle view, the passenger's, the helicopter's and the mortar's
+# are classes of their own and count as play too (read in FC_m64.dll, not yet
+# seen in the game; src/dunia_vehicle_camera_discovery.cpp).
+[[gate]]
+kind = "while_false"
+path = "player_or_vehicle_camera"
+reason = "the player's camera is not updating (a menu, photo mode or a load)"
+
+# An Arcade PvP round, read from the game's own state (FC_m64.dll 0xad9ca15 asks
+# the same; src/dunia_state_discovery.cpp). Co-op and solo Arcade maps are other
+# states and are tracked.
+[[gate]]
+kind = "while_true"
+path = "pvp_round"
+pvp = true
+reason = "in an Arcade PvP round"
 
 # The crosshair: the weapon's reticle update 0x1dc09f0 keeps it at +0x4e4 and
 # hands a copy to the HUD property at +0x9b0 (FC_m64.dll ts 0x67ed5c34), found

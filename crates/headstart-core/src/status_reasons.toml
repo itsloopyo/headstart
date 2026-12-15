@@ -59,7 +59,8 @@ dialogue = ["a conversation", "dialog", "dialogue camera", "idle or persuasion c
 multiplayer = [
   "a competitive match", "a duel is on", "a versus match", "Agent Hunt: other players are fought",
   "another explorer is in the session, who might be able to fight", "another player is in the session",
-  "another player is in the world", "co-op session", "coop or deathmatch", "friendly fire on", "multiplayer",
+  "another player is in the world", "co-op session", "coop or deathmatch", "friendly fire on",
+  "in an Arcade PvP round", "multiplayer",
   "on a multiplayer server", "on a multiplayer server, where other players can be fought", "online match",
   "playing the infected, so other players can be fought", "PvP on",
   "the game mode lets people play the infected, so other players can be fought", "the world has a net driver",

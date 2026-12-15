@@ -32,6 +32,8 @@
 #include "dunia_reticle_discovery.h"
 #include "dunia_sights.h"
 #include "dunia_sights_discovery.h"
+#include "dunia_state_discovery.h"
+#include "dunia_vehicle_camera_discovery.h"
 #include "dunia_update.h"
 #include "dunia_view_hook.h"
 #include "feature_log.h"
@@ -175,16 +177,19 @@ auto Find(const char* name, const char* what, Discover discover, Describe descri
 
 // A gate names what tells play from a menu: the camera update in the 64-bit
 // builds; the player's camera component's update or a player's weapon update
-// in the 32-bit ones. A second gate may ask for a single-player game.
+// in the 32-bit ones. A second gate may ask for a single-player game (32-bit)
+// or for no PvP round (64-bit).
 struct Gates {
     std::optional<Path> play;
     bool single = false;
+    bool pvp = false;
 };
 
 Gates GatesOf(const Profile& profile) {
     Gates g;
     for (const auto& gate : profile.gates) {
         if (gate.path == Path::SinglePlayer) g.single = true;
+        else if (gate.path == Path::PvpRound) g.pvp = true;
         else g.play = gate.path;
     }
     return g;
@@ -204,6 +209,8 @@ struct Parts {
     // not read (Far Cry 4, Primal).
     std::optional<dunia::sights::Pick> pick;
     std::optional<dunia::light::Headlight> light;
+    std::optional<dunia::state::PvpRound> pvp;
+    std::optional<dunia::vehicle::Cameras> vehicles;
 #if !defined(_WIN64)
     std::optional<dunia::reticle::SiteX86> weapon;
     // Far Cry 2's crosshair, and why it is not found when it is not.
@@ -301,7 +308,18 @@ Parts FindParts(const Profile& profile, const Gates& gates) {
                          .found;
 #if defined(_WIN64)
     RefuseX86OnlyGates(profile, gates);
+    if (gates.play == Path::PlayerOrVehicleCamera && parts.update)
+        parts.vehicles = Find("vehicle", "the vehicle cameras", [&] { return dunia::vehicle::Discover(g_mem, map, parts.update->update); },
+                              [&](const auto& f) { return dunia::vehicle::Describe(f, base); })
+                             .found;
+    if (gates.pvp)
+        parts.pvp = Find("pvp", "the game's PvP round", [&] { return dunia::state::Discover(g_mem, map); },
+                         [&](const auto& f) { return dunia::state::Describe(f, base); })
+                        .found;
 #else
+    if (gates.pvp) throw std::runtime_error(profile.source + ": [[gate]] \"pvp_round\" is read in the 64-bit Dunia builds only");
+    if (gates.play == Path::PlayerOrVehicleCamera)
+        throw std::runtime_error(profile.source + ": [[gate]] \"player_or_vehicle_camera\" is read in the 64-bit Dunia builds only");
     FindX86Parts(profile, gates, parts);
 #endif
     if (kReadsCameraUpdate && !profile.follows.empty())
@@ -325,6 +343,7 @@ void RefuseBeforeHooking(const Engine& engine, const Parts& parts, const Profile
     const std::string& game = profile.name;
     for (const dunia::Discovery& d : engine.builders) RefuseIfHooked(map, d.builder, "render camera", game);
     if (parts.update) RefuseIfHooked(map, parts.update->update, "camera update", game);
+    if (parts.vehicles) RefuseIfHooked(map, parts.vehicles->update, "cameras' own update", game);
     if (parts.pick) RefuseIfHooked(map, parts.pick->function, "eye offset's pick", game);
     if (parts.reticle) RefuseIfHooked(map, parts.reticle->update, "crosshair update", game);
     if (parts.reticle && parts.reticle->insidePublish) {
@@ -352,7 +371,10 @@ void RefuseBeforeHooking(const Engine& engine, const Parts& parts, const Profile
     if (gates.play == Path::PlayerCamera && !parts.pawnCamera)
         RefuseUngated(game, "The player's camera update was not found, see the pawn camera: line above");
 #else
-    (void)gates;
+    if (gates.pvp && !parts.pvp)
+        throw std::runtime_error("HeadStart could not find the part of " + game +
+                                 "'s code that tells it you are in a PvP match, so head tracking is off and the game is unchanged. (See the "
+                                 "pvp: line above; another mod hooking that code would also hide it.)");
 #endif
     if (parts.light) {
         RefuseIfHooked(map, parts.light->spawn, "headlight spawn", game);
@@ -459,6 +481,8 @@ bool Install(HMODULE self, const Engine& engine, const Parts& parts, const Profi
         if (!castable && parts.reticle && !parts.reticle->event)
             log::Line("reticle: %s, so with the eye moved the crosshair is placed for a shot at the profile's distance, not traced",
                       parts.update->uncastable.c_str());
+        options.pvp = parts.pvp;
+        options.vehicles = parts.vehicles;
         duniaupdate::Install(*parts.update, options);
     }
     std::string noSights;
@@ -497,8 +521,8 @@ void RunBackend(HMODULE self) {
     exe = exe.substr(exe.find_last_of(L"\\/") + 1);
     const Profile profile = dunia::profile::Load(dir + L"\\profiles", exe);
     uht::GameDefaults defaults = uht::profile::Defaults(profile);
-    defaults.cutscenesOff = "the Dunia gates read whether the player's camera or weapon updates and whether the game is single player, "
-                            "and none of that is a test for a cutscene";
+    defaults.cutscenesOff = "the Dunia gates read whether the player's camera or weapon updates, whether the game is single player and "
+                            "whether it is in a PvP round, and none of that is a test for a cutscene";
     const Config config = config::Load(dir, defaults);
     log::Line("profile: %s %s", profile.source.c_str(), profile.name.c_str());
 

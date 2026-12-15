@@ -15,17 +15,21 @@
 // camera tests to place the eye at the ironsight in Far Cry 2, 4 and Primal),
 // for [ads]; "player_camera", true while the camera update has run on the
 // player's camera lately (in the 32-bit builds the player's first-person
-// camera component's update), and "player_weapon"
+// camera component's update), "player_or_vehicle_camera" (64-bit builds only),
+// true for that or while the third-person vehicle, passenger, helicopter or
+// mortar camera runs (dunia_vehicle_camera_discovery.h), and "player_weapon"
 // (32-bit builds only), true while a player's weapon has run its update
 // lately, each for a while_false [[gate]]; and "single_player" (32-bit builds
 // only), true while the game's single-player in-game state has run lately,
 // for a second while_false [[gate]] that keeps multiplayer, the editor and
-// anything not read held.
+// anything not read held; and "pvp_round" (64-bit builds only), true while the
+// game is in a round of Arcade PvP, for a second while_true [[gate]] marked pvp,
+// which holds too while the state does not read (dunia_state_discovery.h).
 // [zoom] base is refused at load with the file named. [collision] and
 // [reticle] are read.
 namespace uht::dunia::profile {
 
-enum class Path { Headlight, Sights, PlayerCamera, PlayerWeapon, SinglePlayer };
+enum class Path { Headlight, Sights, PlayerCamera, PlayerWeapon, SinglePlayer, PvpRound, PlayerOrVehicleCamera };
 
 struct Profile : uht::profile::Shared<Path> {
     // [collision]: the lean kept out of walls by the camera's own world ray

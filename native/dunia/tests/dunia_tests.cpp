@@ -29,6 +29,8 @@
 #include "dunia_reticle_discovery.h"
 #include "dunia_reticle_math.h"
 #include "dunia_sights_discovery.h"
+#include "dunia_state_discovery.h"
+#include "dunia_vehicle_camera_discovery.h"
 #include "dunia_view_frame.h"
 #include "dunia_weapon_view.h"
 #include "pose.h"
@@ -756,6 +758,9 @@ void Profiles() {
     const pr::Profile fc5 = pr::Load(kProfiles, L"FarCry5.exe");
     CHECK(fc5.ads && fc5.ads->aiming[0] == pr::Path::Sights);
     CHECK(fc5.reticle && Near(fc5.reticle->distanceCm, 50000.0, 1e-6));
+    // Head tracking is off in menus and loads and in Arcade PvP, and the PvP gate
+    // holds because no anti-cheat list lifts it.
+    CHECK(fc5.gates.size() == 2 && fc5.gates[0].path == pr::Path::PlayerOrVehicleCamera && fc5.gates[1].path == pr::Path::PvpRound && fc5.gates[1].pvp);
     const pr::Profile fc6 = pr::Load(kProfiles, L"FarCry6.exe");
     CHECK(fc6.name == "Far Cry 6" && fc6.hotkeys.toggle == "End, Ctrl+Shift+T" && fc6.hotkeys.yawMode == "PageDown, Ctrl+Shift+N");
     CHECK(pr::Load(kProfiles, L"SomethingElse.exe").source == "engine defaults");
@@ -798,6 +803,19 @@ void Profiles() {
     CHECK(Throws([&] { pr::Parse(head + gate + single + single, "t"); }));
     CHECK(Throws([&] { pr::Parse(head + "[[gate]]\nkind = \"while_true\"\npath = \"single_player\"\n" + gate, "t"); }));
     CHECK(Throws([&] { pr::Parse(head + gate + "unreadable = \"pass\"\n", "t"); }));
+    // "pvp_round" goes beside the gate on play, marked pvp, once.
+    CHECK(pr::Parse(head + "[[gate]]\nkind = \"while_false\"\npath = \"player_or_vehicle_camera\"\n", "t").gates[0].path == pr::Path::PlayerOrVehicleCamera);
+    CHECK(Throws([&] { pr::Parse(head + gate + "[[gate]]\nkind = \"while_false\"\npath = \"player_or_vehicle_camera\"\n", "t"); }));
+    const std::string pvp = "[[gate]]\nkind = \"while_true\"\npath = \"pvp_round\"\n";
+    CHECK(pr::Parse(head + gate + pvp + "pvp = true\n", "t").gates.size() == 2);
+    CHECK(Throws([&] { pr::Parse(head + gate + pvp, "t"); }));
+    // A game known to have no anti-cheat is tracked in PvP; the gate on play stays.
+    const pr::Profile lifted = pr::Parse(head + "anticheat = []\n" + gate + pvp + "pvp = true\n", "t");
+    CHECK(lifted.gates.size() == 1 && lifted.gates[0].path == pr::Path::PlayerCamera);
+    CHECK(Throws([&] { pr::Parse(head + pvp + "pvp = true\n", "t"); }));
+    CHECK(Throws([&] { pr::Parse(head + gate + pvp + "pvp = true\n" + pvp + "pvp = true\n", "t"); }));
+    CHECK(Throws([&] { pr::Parse(head + gate + pvp + "pvp = true\nunreadable = \"pass\"\n", "t"); }));
+    CHECK(Throws([&] { pr::Parse(head + gate + "[[gate]]\nkind = \"while_false\"\npath = \"pvp_round\"\npvp = true\n", "t"); }));
     CHECK(Throws([&] { pr::Parse(head + "[[follow]]\ncomponent = \"a.b\"\n", "t"); }));
     CHECK(Throws([&] { pr::Parse("schema = 1\n[game]\nengine = \"cryengine\"\n", "t"); }));
     CHECK(Throws([&] { pr::Parse(head + "[zoom]\nenable = false\n", "t"); }));
@@ -3329,6 +3347,154 @@ void ReticleStackX86() {
     }
 }
 
+// The question Far Cry 5 asks, laid out by hand, and the objects it reads:
+// game + 0x60 -> holder + 0x18 -> rules + 0x90 -> state, whose vtable's slot 1
+// is its type getter.
+struct PvpImage {
+    static constexpr std::uintptr_t kName = Image::kBase + Image::kCode + 0x101;
+    static constexpr std::uintptr_t kInfo = Image::kBase + Image::kCode + 0x200;
+    static constexpr std::uintptr_t kGame = Image::kBase + Image::kCode + 0x300;
+    static constexpr std::uintptr_t kObjects = Image::kBase + Image::kCode + 0x400;
+    Image img;
+    bool stores;
+    std::uintptr_t getter = 0, thunk = 0, other = 0, ask = 0;
+
+    static Bytes Rel(std::uintptr_t to, std::uintptr_t next) { return Disp32(static_cast<std::uint32_t>(to - next)); }
+    static Bytes Ptr(std::uintptr_t v) {
+        Bytes b(8);
+        std::memcpy(b.data(), &v, 8);
+        return b;
+    }
+    // `stores`: the register moves encoded as stores (0x89), as Far Cry 5 has them.
+    Bytes Getter(std::uintptr_t at, std::uintptr_t name) const { return TypeGetter(at, name, stores); }
+    static Bytes TypeGetter(std::uintptr_t at, std::uintptr_t name, bool stores) {
+        return Cat({{0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x83, 0x3D}, Rel(kInfo, at + 13), {0x00, 0x75, 0x24, 0xE8, 0, 0, 0, 0},
+                    {0x48, 0x8D, 0x1D}, Rel(kInfo, at + 27), stores ? Bytes{0x49, 0x89, 0xC0, 0x48, 0x89, 0xD9} : Bytes{0x4C, 0x8B, 0xC0, 0x48, 0x8B, 0xCB},
+                    {0x48, 0x8D, 0x15}, Rel(name, at + 40), {0xE8, 0, 0, 0, 0, 0x48, 0x8B, 0xC3, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3}});
+    }
+
+    // `compared`: the register the state's type is compared with; r8d asks the question.
+    explicit PvpImage(const char* name = "CFCXGRStateEditorPvPInRound", std::uint8_t compared = 0x00, bool storeMoves = true) : stores(storeMoves) {
+        Bytes text(1, 0);
+        text.insert(text.end(), name, name + std::strlen(name) + 1);
+        img.Put(kName - 1, text);
+        getter = img.Function(Getter(img.Next(), kName));
+        // Two jumps from the vtable to the getter, as the game has.
+        const std::uintptr_t inner = img.Function(Cat({{0xE9}, Rel(getter, img.Next() + 5)}));
+        thunk = img.Function(Cat({{0xE9}, Rel(inner, img.Next() + 5)}));
+        other = img.Function(Getter(img.Next(), kName + 0x40));
+        const std::uintptr_t rules = img.Function({0x48, 0x8B, 0x41, 0x60, 0x48, 0x85, 0xC0, 0x74, 0x05, 0x48, 0x8B, 0x40, 0x18, 0xC3, 0xC3});
+        const std::uintptr_t state = img.Function({0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x89, 0x90, 0, 0, 0, 0x48, 0x8B, 0xDA, 0xC3});
+        ask = img.Next();
+        img.Function(Cat({{0xE8}, Rel(thunk, ask + 5), {0x48, 0x8B, 0x0D}, Rel(kGame, ask + 12), stores ? Bytes{0x48, 0x89, 0xC3, 0xE8} : Bytes{0x48, 0x8B, 0xD8, 0xE8}, Rel(rules, ask + 20),
+                          stores ? Bytes{0x48, 0x89, 0xC1} : Bytes{0x48, 0x8B, 0xC8}, {0x48, 0x8D, 0x54, 0x24, 0x40, 0xE8}, Rel(state, ask + 33),
+                          {0x44, 0x8B, 0x43, 0x18, 0x44, 0x39, compared, 0xC3}}));
+        img.Put(kGame, Ptr(0));
+    }
+    // The game in a state whose type getter is `type`.
+    void InState(std::uintptr_t type) {
+        const std::uintptr_t holder = kObjects + 0x100, rules = kObjects + 0x200, state = kObjects + 0x300, vtable = kObjects + 0x380;
+        img.Put(kGame, Ptr(kObjects));
+        img.Put(kObjects + 0x60, Ptr(holder));
+        img.Put(holder + 0x18, Ptr(rules));
+        img.Put(rules + 0x90, Ptr(state));
+        img.Put(state, Ptr(vtable));
+        img.Put(vtable, Cat({Ptr(ask), Ptr(type)}));
+    }
+};
+
+// Six camera classes: the pawn's and the base, then the four the player plays
+// through, each with its type getter behind a jump in slot 1 and its update in
+// slot 5. `thirdOwnUpdate`: the third-person vehicle's update is not the base's.
+struct CameraImage {
+    Image img;
+    std::uintptr_t base = 0, pawn = 0;
+    std::array<std::uintptr_t, 6> vtables{};
+
+    explicit CameraImage(bool thirdOwnUpdate = false, const char* mortar = "CCameraMortarComponent", std::uint8_t cleared = 0x19) {
+        const char* names[6] = {"CCameraPawnComponent", "CCameraComponent", "CCameraThirdVehicleComponent", "CCameraPassengerComponent",
+                                "CCameraHelicopterComponent", mortar};
+        const std::uintptr_t begin = img.Function({0x48, 0x89, 0xCB, 0xC6, 0x41, 0x19, 0x01, 0xC3});
+        const std::uintptr_t end = img.Function({0x48, 0x89, 0xCB, 0xC6, 0x41, cleared, 0x00, 0xC3});
+        base = img.Function({0x90, 0xC3});
+        pawn = img.Function({0x90, 0x90, 0xC3});
+        const std::uintptr_t own = img.Function({0x90, 0x90, 0x90, 0xC3});
+        for (std::size_t i = 0; i < 6; ++i) {
+            const std::uintptr_t name = Image::kBase + Image::kCode + 0x201 + i * 0x40;
+            Bytes text(1, 0);
+            text.insert(text.end(), names[i], names[i] + std::strlen(names[i]) + 1);
+            img.Put(name - 1, text);
+            const std::uintptr_t getter = img.Function(PvpImage::TypeGetter(img.Next(), name, true));
+            const std::uintptr_t jump = img.Function(Cat({{0xE9}, PvpImage::Rel(getter, img.Next() + 5)}));
+            vtables[i] = Image::kBase + Image::kCode + 0x800 + i * 0x80;
+            const std::uintptr_t update = i == 0 ? pawn : i == 1 || (i == 2 && !thirdOwnUpdate) ? base : own;
+            img.Put(vtables[i], Cat({PvpImage::Ptr(own), PvpImage::Ptr(jump), PvpImage::Ptr(own), PvpImage::Ptr(own), PvpImage::Ptr(own), PvpImage::Ptr(update),
+                                     PvpImage::Ptr(own), PvpImage::Ptr(own), PvpImage::Ptr(begin), PvpImage::Ptr(end)}));
+        }
+    }
+};
+
+void VehicleCameras() {
+    namespace ve = dunia::vehicle;
+    const CameraImage c;
+    const ve::Result r = ve::Discover(c.img, c.img.module, c.pawn);
+    if (!r.found) std::printf("  vehicle cameras: %s\n", r.why.c_str());
+    CHECK(r.found && r.found->update == c.base);
+    CHECK(r.found && std::equal(r.found->vtables.begin(), r.found->vtables.end(), c.vtables.begin() + 2));
+    if (r.found) {
+        CHECK(r.found->active == 0x19 && r.found->pawn == c.vtables[0]);
+        // A vehicle camera counts as play only while it is in use: a parked
+        // helicopter's must not let the pose through over a death or a menu.
+        CHECK(ve::KindOf(*r.found, c.vtables[2], 1) == ve::Kind::Vehicle && ve::KindOf(*r.found, c.vtables[5], 1) == ve::Kind::Vehicle);
+        CHECK(ve::KindOf(*r.found, c.vtables[4], 0) == ve::Kind::Idle);
+        CHECK(ve::KindOf(*r.found, c.vtables[0], 1) == ve::Kind::Pawn);
+        CHECK(ve::KindOf(*r.found, c.vtables[1], 1) == ve::Kind::Other);
+    }
+    const CameraImage split(false, "CCameraMortarComponent", 0x1A);
+    CHECK(!ve::Discover(split.img, split.img.module, split.pawn).found);
+    // Not the pawn's update; a vehicle camera that is not updated by the base; a class missing.
+    CHECK(!ve::Discover(c.img, c.img.module, c.base + 1).found);
+    const CameraImage own(true);
+    CHECK(!ve::Discover(own.img, own.img.module, own.pawn).found);
+    const CameraImage missing(false, "CCameraMortar");
+    CHECK(!ve::Discover(missing.img, missing.img.module, missing.pawn).found);
+}
+
+void PvpRoundState() {
+    namespace st = dunia::state;
+    PvpImage p;
+    const st::Result r = st::Discover(p.img, p.img.module);
+    if (!r.found) std::printf("  pvp round: %s\n", r.why.c_str());
+    CHECK(r.found.has_value());
+    if (!r.found) return;
+    CHECK(r.found->getter == p.getter && r.found->game == PvpImage::kGame);
+    CHECK(r.found->holder == 0x60 && r.found->rules == 0x18 && r.found->state == 0x90);
+    // Before the game is up the state does not read, which is not a "no".
+    CHECK(st::Read(p.img, *r.found) == st::Round::Unknown);
+    // A PvP round's own getter, straight or through the jump its vtable holds.
+    p.InState(p.getter);
+    CHECK(st::Read(p.img, *r.found) == st::Round::Yes);
+    p.InState(p.thunk);
+    CHECK(st::Read(p.img, *r.found) == st::Round::Yes);
+    // Any other state (the story, co-op, solo Arcade, a menu).
+    p.InState(p.other);
+    CHECK(st::Read(p.img, *r.found) == st::Round::No);
+    // Between states there is none.
+    p.img.Put(PvpImage::kObjects + 0x200 + 0x90, PvpImage::Ptr(0));
+    CHECK(st::Read(p.img, *r.found) == st::Round::Unknown);
+
+    const PvpImage loads("CFCXGRStateEditorPvPInRound", 0x00, false);
+    CHECK(st::Discover(loads.img, loads.img.module).found.has_value());
+    PvpImage twice;
+    twice.img.Put(PvpImage::kObjects + 0x400, Cat({{0}, {'C', 'F', 'C', 'X', 'G', 'R', 'S', 't', 'a', 't', 'e', 'E', 'd', 'i', 't', 'o', 'r', 'P', 'v', 'P', 'I', 'n', 'R', 'o', 'u', 'n', 'd', 0}}));
+    CHECK(!st::Discover(twice.img, twice.img.module).found);
+    const PvpImage unnamed("CFCXGRStateEditorMapInGame");
+    CHECK(!st::Discover(unnamed.img, unnamed.img.module).found);
+    // The type compared with something else (r9d): not the question.
+    const PvpImage unasked("CFCXGRStateEditorPvPInRound", 0x08);
+    CHECK(!st::Discover(unasked.img, unasked.img.module).found);
+}
+
 #ifdef UHT_PRERELEASE_PROFILES_DIR
 #include "dunia_tests.prerelease.inc"
 #endif
@@ -3336,6 +3502,8 @@ void ReticleStackX86() {
 int main() {
     uht::test::Run("Discovery", [] { Discovery(); });
     uht::test::Run("EyeTrackerHold", [] { EyeTrackerHold(); });
+    uht::test::Run("VehicleCameras", [] { VehicleCameras(); });
+    uht::test::Run("PvpRoundState", [] { PvpRoundState(); });
     uht::test::Run("DiscoveryX86", [] { DiscoveryX86(); });
     uht::test::Run("ReticleX86", [] { ReticleX86(); });
     uht::test::Run("PawnCameraX86", [] { PawnCameraX86(); });

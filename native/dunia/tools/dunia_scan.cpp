@@ -31,6 +31,8 @@
 #include "dunia_ray_discovery.h"
 #include "dunia_reticle_discovery.h"
 #include "dunia_sights_discovery.h"
+#include "dunia_state_discovery.h"
+#include "dunia_vehicle_camera_discovery.h"
 #include <cameraunlock/memory/process_memory.h>
 
 namespace {
@@ -62,24 +64,26 @@ std::uintptr_t MapImageAs(const std::vector<char>& file, const Nt* nt) {
             throw std::runtime_error("a section runs past the file or the image");
         std::memcpy(image + s->VirtualAddress, file.data() + s->PointerToRawData, n);
     }
-    // A 32-bit image's absolute addresses (a vtable an instruction stores, a
-    // global it reads) are moved to where it now lies, as the loader does.
-    if constexpr (std::is_same_v<Nt, IMAGE_NT_HEADERS32>) {
+    // Absolute addresses (a vtable an instruction stores, the slots of one) are
+    // moved to where the image now lies, as the loader does.
+    {
+        using Address = std::conditional_t<std::is_same_v<Nt, IMAGE_NT_HEADERS32>, std::uint32_t, std::uint64_t>;
+        constexpr int kMoved = sizeof(Address) == 4 ? IMAGE_REL_BASED_HIGHLOW : IMAGE_REL_BASED_DIR64;
         const IMAGE_DATA_DIRECTORY& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
-        const std::uint32_t delta = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(image) - nt->OptionalHeader.ImageBase);
+        const Address delta = static_cast<Address>(reinterpret_cast<std::uintptr_t>(image) - nt->OptionalHeader.ImageBase);
         for (std::uint32_t at = dir.VirtualAddress; dir.Size && at + sizeof(IMAGE_BASE_RELOCATION) <= dir.VirtualAddress + dir.Size;) {
             const auto* block = reinterpret_cast<const IMAGE_BASE_RELOCATION*>(image + at);
             if (block->SizeOfBlock < sizeof(IMAGE_BASE_RELOCATION)) break;
             const auto* entries = reinterpret_cast<const std::uint16_t*>(block + 1);
             const std::size_t count = (block->SizeOfBlock - sizeof(IMAGE_BASE_RELOCATION)) / 2;
             for (std::size_t i = 0; i < count; ++i) {
-                if ((entries[i] >> 12) != IMAGE_REL_BASED_HIGHLOW) continue;
+                if ((entries[i] >> 12) != kMoved) continue;
                 const std::uint32_t rva = block->VirtualAddress + (entries[i] & 0xFFF);
-                if (rva + 4 > size) throw std::runtime_error("a relocation runs past the image");
-                std::uint32_t v = 0;
-                std::memcpy(&v, image + rva, 4);
+                if (rva + sizeof(Address) > size) throw std::runtime_error("a relocation runs past the image");
+                Address v = 0;
+                std::memcpy(&v, image + rva, sizeof(v));
                 v += delta;
-                std::memcpy(image + rva, &v, 4);
+                std::memcpy(image + rva, &v, sizeof(v));
             }
             at += block->SizeOfBlock;
         }
@@ -210,6 +214,15 @@ int wmain(int argc, wchar_t** argv) {
         const uht::dunia::sights::Result sights = uht::dunia::sights::Discover(mem, module.Map(), module);
         if (!sights.found) std::printf("sights: not found: %s\n", sights.why.c_str());
         else for (const std::string& line : uht::dunia::sights::Describe(*sights.found, base)) std::printf("%s\n", line.c_str());
+        if (ray.found) {
+            const uht::dunia::vehicle::Result vehicles = uht::dunia::vehicle::Discover(mem, module.Map(), ray.found->update);
+            if (!vehicles.found) std::printf("vehicle: not found: %s\n", vehicles.why.c_str());
+            else for (const std::string& line : uht::dunia::vehicle::Describe(*vehicles.found, base)) std::printf("%s\n", line.c_str());
+        }
+        // Far Cry 5 alone has Arcade PvP.
+        const uht::dunia::state::Result pvp = uht::dunia::state::Discover(mem, module.Map());
+        if (!pvp.found) std::printf("pvp: not found: %s\n", pvp.why.c_str());
+        else for (const std::string& line : uht::dunia::state::Describe(*pvp.found, base)) std::printf("%s\n", line.c_str());
         const uht::dunia::light::Result light = uht::dunia::light::Discover(mem, module.Map());
         if (!light.found) std::printf("light: not found: %s\n", light.why.c_str());
         else for (const std::string& line : uht::dunia::light::Describe(*light.found, base)) std::printf("%s\n", line.c_str());
