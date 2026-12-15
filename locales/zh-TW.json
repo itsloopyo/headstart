@@ -483,6 +483,8 @@
   "online.declined": "你在 {game} 的線上遊玩警告中按了「{cancel}」，所以在遊戲重新啟動之前，HeadStart 都不會動它。重新啟動遊戲就會再問一次",
   "online.failed": "你在線上遊玩警告中按了「{ok}」，但 HeadStart 無法開啟頭部追蹤：{why}",
   "online.failed_unsaid": "你在線上遊玩警告中按了「{ok}」，但 HeadStart 無法開啟頭部追蹤",
+  "online.mode": "{mode} 是在線上與其他玩家對戰的模式。玩這個模式時，請不要開啟頭部追蹤。",
+  "online.mode_to_cancel": "如果你打算玩 {mode}，請按「{cancel}」，在遊戲重新啟動之前，HeadStart 都不會動這款遊戲。",
   "online.not_shown": "HeadStart 無法顯示 {game} 的線上遊玩警告，所以在遊戲重新啟動之前都不會動它",
   "online.on": "你在線上遊玩警告中按了「{ok}」，已開啟頭部追蹤",
   "online.risk": "{game} 可能會將在線上使用外部工具的玩家停權 (ban)。使用頭部追蹤時，只能離線玩或在私人伺服器玩。",

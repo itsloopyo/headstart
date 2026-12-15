@@ -531,6 +531,8 @@
   "online.declined": "W ostrzeżeniu o graniu online w {game} wybrano „{cancel}”, więc HeadStart nie załaduje się do gry, dopóki nie uruchomisz jej ponownie. Wtedy znów zobaczysz ostrzeżenie",
   "online.failed": "Nie udało się włączyć śledzenia po kliknięciu „{ok}” w ostrzeżeniu o graniu online: {why}",
   "online.failed_unsaid": "Nie udało się włączyć śledzenia po kliknięciu „{ok}” w ostrzeżeniu o graniu online",
+  "online.mode": "W trybie {mode} gra się online przeciwko innym ludziom. Nie włączaj w nim śledzenia głowy.",
+  "online.mode_to_cancel": "Jeśli zamierzasz grać w trybie {mode}, kliknij „{cancel}”, a HeadStart nie załaduje się do gry, dopóki nie uruchomisz jej ponownie.",
   "online.not_shown": "Nie udało się pokazać ostrzeżenia o graniu online w {game}, więc HeadStart nie załaduje się do gry, dopóki nie uruchomisz jej ponownie",
   "online.on": "Włączono po kliknięciu „{ok}” w ostrzeżeniu o graniu online",
   "online.risk": "{game} może banować graczy, którzy używają online zewnętrznych narzędzi. Ze śledzeniem głowy graj wyłącznie offline lub na prywatnych serwerach.",

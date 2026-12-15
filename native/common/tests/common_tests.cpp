@@ -2487,6 +2487,7 @@ void TestPvpGates() {
         CHECK(Throws([&] { Read("schema = 1\n[game]\nweapon = \"" + std::string(bad) + "\"\n"); }));
     CHECK(Throws([] { Read("schema = 1\n[game]\nweapon = 1\n"); }));
 
+    Read("schema = 1\n[game]\nonline_mode = \"Versus\"\n");
     // [game] prerelease, what is still wrong with a profile Headstart parks; never blank.
     Read("schema = 1\n[game]\nprerelease = \"the gun swings\"\n");
     CHECK(Throws([] { Read("schema = 1\n[game]\nprerelease = \"\"\n"); }));

@@ -507,6 +507,8 @@
   "online.declined": "Você clicou em {cancel} no aviso sobre jogar {game} online, então o HeadStart não será carregado no jogo até você fechar e abrir o jogo de novo. Quando reabrir, o aviso aparece outra vez",
   "online.failed": "O HeadStart não conseguiu ativar o head tracking depois que você clicou em {ok} no aviso sobre jogar online: {why}",
   "online.failed_unsaid": "O HeadStart não conseguiu ativar o head tracking depois que você clicou em {ok} no aviso sobre jogar online",
+  "online.mode": "{mode} é jogado online contra outras pessoas. Deixe o head tracking desativado nesse modo.",
+  "online.mode_to_cancel": "Se você vai jogar {mode}, clique em {cancel}, e o HeadStart não será carregado no jogo até você fechar e abrir o jogo de novo.",
   "online.not_shown": "O HeadStart não conseguiu mostrar o aviso sobre jogar {game} online, então não será carregado no jogo até você fechar e abrir o jogo de novo",
   "online.on": "Ativado depois que você clicou em {ok} no aviso sobre jogar online",
   "online.risk": "{game} pode banir jogadores que usam ferramentas externas online. Com head tracking, jogue somente offline ou em servidores privados.",

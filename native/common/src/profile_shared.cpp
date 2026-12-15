@@ -300,10 +300,10 @@ void ReadGame(Reader& r, const char* engine, std::string& name, std::vector<std:
         r.Fail("[game] prerelease must say what is still wrong with the profile");
     // The store ids, gamesdb and [game.direct_start] are Headstart's, for starting the game and
     // finding its box art, local_players is Headstart's account of the players on one PC
-    // (crates/headstart-core/src/catalog/declaration.rs), and online_warning and online_advice are the warning
+    // (crates/headstart-core/src/catalog/declaration.rs), and online_warning, online_advice and online_mode are the warning
     // Headstart shows before it loads (src-tauri/src/online.rs); no backend has a use for them,
     // and Headstart checks the table's keys.
-    for (const char* key : {"steam", "epic", "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "online_warning", "online_advice"})
+    for (const char* key : {"steam", "epic", "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "online_warning", "online_advice", "online_mode"})
         r.Node(*game, key);
     if (const auto e = r.String(*game, "engine"); e && *e != engine)
         r.Fail("[game] engine is " + *e + ", and this is the " + engine + " backend");

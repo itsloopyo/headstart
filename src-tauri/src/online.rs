@@ -2,7 +2,8 @@
 // Copyright (c) 2026 itsloopyo
 
 //! The warning before Headstart first loads into a game that may ban players online
-//! (`[game] online_warning`). Owner, 2026-12-04: "pop up a foregrounded 'hey don't play online
+//! (`[game] online_warning`), or that has an online mode to leave head tracking off for
+//! (`[game] online_mode`; owner, 2026-12-15, of DOOM Eternal's Battlemode). Owner, 2026-12-04: "pop up a foregrounded 'hey don't play online
 //! with this, if you're going to play online click CANCEL' type thing so they have to actively
 //! choose to enable it ... this should show up however they launch". Every load goes through
 //! `relays::load_backend`, which asks here after the anti-cheat checks have let the game
@@ -257,7 +258,7 @@ mod tests {
     use headstart_core::locale;
 
     fn warning(advice: Option<&str>) -> OnlineWarning {
-        OnlineWarning { why: String::new(), advice: advice.map(str::to_string) }
+        OnlineWarning::MayBan { why: String::new(), advice: advice.map(str::to_string) }
     }
 
     #[test]

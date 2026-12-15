@@ -507,6 +507,8 @@
   "online.declined": "You clicked {cancel} on the warning about playing {game} online, so HeadStart leaves this run of it alone. Restart the game to be asked again",
   "online.failed": "HeadStart could not turn it on after you clicked {ok} on the warning about online play: {why}",
   "online.failed_unsaid": "HeadStart could not turn it on after you clicked {ok} on the warning about online play",
+  "online.mode": "{mode} is online play against other people. Leave head tracking off for it.",
+  "online.mode_to_cancel": "If you are going to play {mode}, click {cancel}, and HeadStart leaves this run of the game alone.",
   "online.not_shown": "HeadStart could not show its warning about playing {game} online, so it leaves this run of it alone",
   "online.on": "Turned on after you clicked {ok} on the warning about online play",
   "online.risk": "{game} may ban players who use outside tools online. Only play offline or on private servers with head tracking.",

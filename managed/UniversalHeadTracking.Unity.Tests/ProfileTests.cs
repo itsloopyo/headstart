@@ -108,6 +108,12 @@ else_main = true
             Assert.Null(p.Ads);
             Assert.Null(Profile.Parse("schema = 1\n", "a.toml").AdsAbsent);
             Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[absent]\nads = \" \"\n", "a.toml"));
+        }
+
+        [Fact]
+        public void Game_OnlineMode_IsLeftToHeadstart()
+        {
+            Profile.Parse("schema = 1\n[game]\nname = \"G\"\nexe = \"g.exe\"\nonline_mode = \"Versus\"\n", "g.toml");
             Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[ads]\naiming = \"a.b\"\n[absent]\nads = \"no gun\"\n", "a.toml"));
             Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[absent]\ncrosshair = \"none\"\n", "a.toml"));
         }

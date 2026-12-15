@@ -741,7 +741,7 @@ mod tests {
     #[test]
     fn a_game_that_may_ban_online_is_asked_about_before_play_and_the_answer_stands_for_the_run() {
         let t = Instant::now();
-        let online = CatalogGame { online_warning: Some(OnlineWarning { why: "e".into(), advice: None }), ..game(None) };
+        let online = CatalogGame { online_warning: Some(OnlineWarning::MayBan { why: "e".into(), advice: None }), ..game(None) };
         assert_eq!(
             watch_for(&online, true, (false, false), false, t).unwrap_err().to_string(),
             "HeadStart starts Far Cry 3 with head tracking only once you accept the warning about playing it online"

@@ -248,7 +248,7 @@ Some games need an extra flag:
 |---|---|
 | Pre-release games (`inject` and `play`) | `--prerelease` |
 | PunkBuster games (`inject`) | `--accept-warning` |
-| Games that might ban you online (`inject` and `play`) | `--accept-online-warning` |
+| Games with a warning about online play (`inject` and `play`) | `--accept-online-warning` |
 | Games with no profile (`inject`) | `--untested` |
 
 If the catalog has a package for a game, `inject` loads the package, not a profile. It fails if the

@@ -78,11 +78,11 @@ namespace UniversalHeadTracking.Unity.Profiles
             if (t == null) return;
             // The store ids, gamesdb and [game.direct_start] are Headstart's, for starting the game and
             // finding its box art, local_players is Headstart's account of the players on one PC
-            // (crates/headstart-core/src/catalog/declaration.rs), and online_warning and online_advice are the warning
+            // (crates/headstart-core/src/catalog/declaration.rs), and online_warning, online_advice and online_mode are the warning
             // Headstart shows before it loads (src-tauri/src/online.rs); the backend has no use for
             // them, and Headstart checks the table's keys.
             r.OnlyKeys(t, "[game]", "name", "exe", "also_exe", "product", "files", "engine", "anticheat", "no_anticheat", "crosshair", "culling", "weapon", "prerelease", "steam", "epic",
-                "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "online_warning", "online_advice");
+                "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "online_warning", "online_advice", "online_mode");
             string prerelease = r.String(t, "prerelease", null);
             if (prerelease != null && prerelease.Trim().Length == 0)
                 r.Fail("[game] prerelease must say what is still wrong with the profile");

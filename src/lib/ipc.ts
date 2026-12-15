@@ -624,8 +624,8 @@ export const ipc = {
     return result;
   },
   /** With `attach`, Headstart turns head tracking on in the game once it comes up: a game with
-   * PunkBuster only with `acceptedWarning`, the player's yes to its warning, and one that may ban
-   * players online only with `acceptedOnline`, the player's yes to that warning (`playOnlineWarning`). */
+   * PunkBuster only with `acceptedWarning`, the player's yes to its warning, and one whose
+   * profile warns about online play only with `acceptedOnline`, the player's yes to that warning (`playOnlineWarning`). */
   startGame: (key: string, attach: boolean, acceptedWarning = false, acceptedOnline = false) =>
     invoke<void>("start_game", { key, attach, acceptedWarning, acceptedOnline }),
   /** The warning about playing the game online, a paragraph each, for Play to ask before it starts

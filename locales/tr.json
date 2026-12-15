@@ -507,6 +507,8 @@
   "online.declined": "{game} oyununu online oynamayla ilgili uyarıda “{cancel}” düğmesine tıkladın, o yüzden oyunu yeniden başlatana kadar HeadStart oyuna yüklenmez. Tekrar sorulması için oyunu yeniden başlat",
   "online.failed": "Online oynama uyarısında “{ok}” düğmesine tıkladın ama HeadStart kafa takibini açamadı: {why}",
   "online.failed_unsaid": "Online oynama uyarısında “{ok}” düğmesine tıkladın ama HeadStart kafa takibini açamadı",
+  "online.mode": "{mode}, online olarak başka insanlara karşı oynanır. Bu modda kafa takibini kapalı tut.",
+  "online.mode_to_cancel": "{mode} oynayacaksan “{cancel}” düğmesine tıkla; oyunu yeniden başlatana kadar HeadStart oyuna yüklenmez.",
   "online.not_shown": "HeadStart, {game} oyununu online oynamayla ilgili uyarısını gösteremedi, o yüzden oyunu yeniden başlatana kadar oyuna yüklenmez",
   "online.on": "Online oynama uyarısında “{ok}” düğmesine tıklayınca kafa takibi açıldı",
   "online.risk": "{game}, online oynarken harici araç kullanan oyuncuları banlayabilir. Kafa takibiyle yalnızca çevrimdışı modda veya özel sunucularda oyna.",

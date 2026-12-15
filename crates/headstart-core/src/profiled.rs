@@ -36,7 +36,7 @@ pub enum Profiled {
         starts_without_anticheat: bool,
         /// What is still wrong with a pre-release profile (`[game] prerelease`).
         prerelease: Option<String>,
-        /// Why the game may ban a player online with Headstart in it (`[game] online_warning`):
+        /// What the player is told about playing online (`[game] online_warning`, `online_mode`):
         /// the player is asked first, once per process of it.
         #[serde(skip)]
         online_warning: Option<OnlineWarning>,
@@ -80,17 +80,23 @@ pub fn manual_consent(profile: &Profiled, accepted: bool) -> Result<(), Msg> {
 }
 
 /// The warning Headstart shows before it first loads into a process of `game`, whose profile
-/// has `[game] online_warning`, a paragraph each; `ok` and `cancel` are the words on its buttons.
+/// has `[game] online_warning` or `online_mode`, a paragraph each; `ok` and `cancel` are the words on its buttons.
 /// OK loads; Cancel leaves that process alone.
 pub fn online_warning(game: &str, warning: &OnlineWarning, ok: &str, cancel: &str) -> [Msg; 3] {
-    [online_risk(game, warning), msg!("online.to_cancel", cancel = cancel), msg!("online.to_accept", ok = ok)]
+    let to_cancel = match warning {
+        OnlineWarning::MayBan { .. } => msg!("online.to_cancel", cancel = cancel),
+        OnlineWarning::LeaveOff { mode } => msg!("online.mode_to_cancel", mode = mode, cancel = cancel),
+    };
+    [online_risk(game, warning), to_cancel, msg!("online.to_accept", ok = ok)]
 }
 
-/// The risk the online warning names, and the profile's own advice after it.
+/// What the online warning opens with: the risk of a ban and the profile's own advice after it,
+/// or the mode to leave head tracking off for.
 pub fn online_risk(game: &str, warning: &OnlineWarning) -> Msg {
-    match &warning.advice {
-        Some(advice) => msg!("online.risk_advised", game = game, advice = online_advice(advice)),
-        None => msg!("online.risk", game = game),
+    match warning {
+        OnlineWarning::MayBan { advice: Some(advice), .. } => msg!("online.risk_advised", game = game, advice = online_advice(advice)),
+        OnlineWarning::MayBan { advice: None, .. } => msg!("online.risk", game = game),
+        OnlineWarning::LeaveOff { mode } => msg!("online.mode", mode = mode),
     }
 }
 
@@ -357,7 +363,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_game_whose_profile_warns_about_online_play_carries_the_warning_to_its_answer() {
-        let sega = OnlineWarning { why: "SEGA may ban".into(), advice: None };
+        let sega = OnlineWarning::MayBan { why: "SEGA may ban".into(), advice: None };
         let p = CatalogGame { exes: vec!["s.exe".into()], online_warning: Some(sega.clone()), ..game("Sonic") };
         let Profiled::Named { online_warning, .. } = find(&[p], &probe("s.exe"), &no_files, &NoProcess).unwrap() else { panic!("named") };
         assert_eq!(online_warning.as_ref(), Some(&sega));
@@ -365,8 +371,19 @@ pub(crate) mod tests {
         assert!(text.starts_with("Sonic may ban players who use outside tools online. Only play offline or on private servers"), "{text}");
         assert!(text.contains("If you are going to play online, click Cancel"), "{text}");
         assert!(!text.contains('\u{2014}'), "no em-dashes");
-        let advised = said(super::online_warning("G", &OnlineWarning { advice: Some("Never Ranked.".into()), ..sega }, "OK", "Cancel"));
+        let advised = said(super::online_warning("G", &OnlineWarning::MayBan { why: "SEGA may ban".into(), advice: Some("Never Ranked.".into()) }, "OK", "Cancel"));
         assert!(advised.contains("private servers with head tracking. Never Ranked.\n\nIf you are going to play online"), "{advised}");
+    }
+
+    #[test]
+    fn a_game_with_one_mode_to_stay_out_of_names_it_and_speaks_of_no_ban() {
+        let text = said(super::online_warning("G", &OnlineWarning::LeaveOff { mode: "Versus".into() }, "OK", "Cancel"));
+        assert_eq!(
+            text,
+            "Versus is online play against other people. Leave head tracking off for it.\n\n\
+             If you are going to play Versus, click Cancel, and HeadStart leaves this run of the game alone.\n\n\
+             Click OK to turn head tracking on."
+        );
     }
 
     fn said(paragraphs: [Msg; 3]) -> String {
@@ -376,9 +393,13 @@ pub(crate) mod tests {
     #[test]
     fn every_profile_s_online_advice_is_said_in_every_language() {
         let mut seen = 0;
-        for advice in shipped_games().filter_map(|g| g.online_warning?.advice) {
+        let advices = shipped_games().filter_map(|g| match g.online_warning? {
+            OnlineWarning::MayBan { advice, .. } => advice,
+            OnlineWarning::LeaveOff { .. } => None,
+        });
+        for advice in advices {
             assert!(matches!(online_advice(&advice), Arg::Said(_)), "online_advice has no key for {advice:?}");
-            assert_eq!(online_risk("G", &OnlineWarning { why: String::new(), advice: Some(advice.clone()) }).to_string(), format!("{} {advice}", msg!("online.risk", game = "G")));
+            assert_eq!(online_risk("G", &OnlineWarning::MayBan { why: String::new(), advice: Some(advice.clone()) }).to_string(), format!("{} {advice}", msg!("online.risk", game = "G")));
             seen += 1;
         }
         assert!(seen > 0);

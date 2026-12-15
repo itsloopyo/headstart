@@ -147,12 +147,12 @@ std::vector<std::vector<std::string>> FieldPaths(const toml::table& t, const cha
 void ReadGame(const toml::table& game, const std::string& source, Profile& p) {
     // The store ids, gamesdb and [game.direct_start] are Headstart's, for starting the game and
     // finding its box art, local_players is Headstart's account of the players on one PC
-    // (crates/headstart-core/src/catalog/declaration.rs), and online_warning and online_advice are the warning
+    // (crates/headstart-core/src/catalog/declaration.rs), and online_warning, online_advice and online_mode are the warning
     // Headstart shows before it loads (src-tauri/src/online.rs); the backend has no use for them,
     // and Headstart checks the table's keys.
     OnlyKeys(game,
              {"name", "exe", "also_exe", "product", "files", "engine", "anticheat", "no_anticheat", "crosshair", "culling", "weapon", "prerelease", "steam",
-              "epic", "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "online_warning", "online_advice"},
+              "epic", "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "online_warning", "online_advice", "online_mode"},
              source, "[game]");
     p.name = Text(game, "name", source, "[game]");
     p.exes.push_back(Text(game, "exe", source, "[game]"));

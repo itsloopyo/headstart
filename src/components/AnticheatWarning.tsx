@@ -81,7 +81,7 @@ export function PlayWarning({
 }
 
 /**
- * The warning before Play starts a game whose profile says it may ban players online, every time.
+ * The warning before Play starts a game whose profile warns about online play, every time.
  * Start with head tracking starts it and turns Headstart on in it once it comes up, without
  * asking again in front of the game; Start without head tracking starts it with Headstart kept
  * out of that run; Escape starts nothing.

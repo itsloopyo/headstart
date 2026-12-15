@@ -88,6 +88,12 @@ on. **OK** turns head tracking on. **Cancel** leaves the game alone until you re
 The warning never replaces the anti-cheat checks above. A game they refuse stays refused, and you
 don't get an OK button for it.
 
+## Games with a mode to leave head tracking off for
+
+A game with no known ban risk can still have an online player versus player mode. Its profile names
+the mode with `[game] online_mode`. HeadStart then asks you to leave head tracking off for that mode,
+at the same point and with the same buttons as the warning above.
+
 ## PvP
 
 HeadStart can only turn head tracking off in PvP if the game's profile or backend has a check for it.

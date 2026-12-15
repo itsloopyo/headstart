@@ -51,6 +51,8 @@
     "online.risk",
     "online.risk_advised",
     "online.advice.never_ranked",
+    "online.mode",
+    "online.mode_to_cancel",
     "online.to_cancel",
     "online.to_accept",
     "online.button.ok",

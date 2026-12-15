@@ -45,7 +45,8 @@ Commands:
                              prints for this load. A game whose profile says it may ban
                              players online ([game] online_warning) is loaded into only with
                              --accept-online-warning: play it offline or on private servers
-                             only. A pre-release game (its profile says what
+                             only. So is one whose profile names an online mode to leave head
+                             tracking off for ([game] online_mode). A pre-release game (its profile says what
                              is still wrong in [game] prerelease) is loaded into only with
                              --prerelease. A game no profile names is loaded into only with
                              --untested, which tries it on the engine's defaults. Refused
@@ -64,8 +65,8 @@ Commands:
                              anti-cheat ([game.no_anticheat]) that way, load the backend once
                              its window is up, and wait for it to close. <game> is the
                              profile's [game] name. Prints the game's process id first. A
-                             pre-release game needs --prerelease, a game whose profile says
-                             it may ban players online needs --accept-online-warning, and
+                             pre-release game needs --prerelease, a game whose profile
+                             warns about online play needs --accept-online-warning, and
                              --dll, --data-dir and --port are as for inject. Refused before the game starts when the
                              catalog HeadStart kept lists it: a package is never loaded into a
                              game whose profile names eac or battleye

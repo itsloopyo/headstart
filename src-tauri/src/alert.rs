@@ -32,7 +32,7 @@ const FIRST_HEIGHT: f64 = 380.0;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Said {
-    /// `[game] online_warning`, a paragraph each. OK turns the game on; Cancel leaves this run alone.
+    /// `[game] online_warning` or `online_mode`, a paragraph each. OK turns the game on; Cancel leaves this run alone.
     Online { paragraphs: Vec<Msg> },
     /// Auto inject left a game with `anticheat` (PunkBuster) alone. The window's Turn on loads
     /// Headstart into process `pid`, once the player has read the warning.

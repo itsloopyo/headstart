@@ -153,7 +153,7 @@ fn manual_consent(manual: Option<&'static str>, accepted: bool) -> Result<(), Er
     Ok(())
 }
 
-/// Refuses a load into a game whose profile warns about online play (`[game] online_warning`)
+/// Refuses a load into a game whose profile warns about online play (`[game] online_warning`, `online_mode`)
 /// unless `--accept-online-warning` accepted it; prints the warning when it did. The app asks
 /// in a window instead (src-tauri/src/online.rs).
 fn online_consent(profile: &Option<Profiled>, accepted: bool) -> Result<(), Error> {
@@ -445,7 +445,7 @@ mod tests {
             manual_anticheat: None,
             starts_without_anticheat: false,
             prerelease: None,
-            online_warning: Some(headstart_core::catalog::OnlineWarning { why: "SEGA may ban".into(), advice: None }),
+            online_warning: Some(headstart_core::catalog::OnlineWarning::MayBan { why: "SEGA may ban".into(), advice: None }),
         });
         let e = online_consent(&warned, false).unwrap_err().to_string();
         assert!(e.starts_with("Sonic Racing: CrossWorlds may ban players who use outside tools online."), "{e}");

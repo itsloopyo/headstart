@@ -531,6 +531,8 @@
   "online.declined": "Ve varování před online hraním hry {game} bylo zvoleno {cancel}, takže se do ní HeadStart nenačte, dokud ji nerestartuješ. Pak se zeptá znovu",
   "online.failed": "Ve varování před online hraním bylo zvoleno {ok}, ale HeadStartu se pak nepodařilo head tracking zapnout: {why}",
   "online.failed_unsaid": "Ve varování před online hraním bylo zvoleno {ok}, ale HeadStartu se pak nepodařilo head tracking zapnout",
+  "online.mode": "Režim {mode} se hraje online proti jiným lidem. Nech v něm head tracking vypnutý.",
+  "online.mode_to_cancel": "Jestli se chystáš hrát režim {mode}, klikni na {cancel}. HeadStart se pak do hry nenačte, dokud ji nerestartuješ, a potom se zeptá znovu.",
   "online.not_shown": "HeadStartu se nepodařilo zobrazit varování před online hraním hry {game}, takže se do ní nenačte, dokud ji nerestartuješ",
   "online.on": "Zapnuto po kliknutí na {ok} ve varování před online hraním",
   "online.risk": "Hra {game} může dát ban hráčům, kteří online používají nástroje třetích stran. S head trackingem hraj jen offline nebo na soukromých serverech.",

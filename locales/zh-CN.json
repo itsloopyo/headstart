@@ -483,6 +483,8 @@
   "online.declined": "你在 {game} 的在线游玩警告中点了“{cancel}”，所以这次运行游戏期间，HeadStart 不会开启头部追踪。重启游戏后会再次询问",
   "online.failed": "你在在线游玩警告中点了“{ok}”，但 HeadStart 没能开启头部追踪：{why}",
   "online.failed_unsaid": "你在在线游玩警告中点了“{ok}”，但 HeadStart 没能开启头部追踪",
+  "online.mode": "{mode} 是与其他玩家在线对战的模式。玩这个模式时，请不要开启头部追踪。",
+  "online.mode_to_cancel": "如果你打算玩 {mode}，请点“{cancel}”，这次运行游戏期间，HeadStart 就不会开启头部追踪。",
   "online.not_shown": "HeadStart 无法显示 {game} 的在线游玩警告，所以这次运行游戏期间不会开启头部追踪",
   "online.on": "你在在线游玩警告中点了“{ok}”，已开启头部追踪",
   "online.risk": "{game} 可能会封禁在线游玩时使用第三方工具的玩家。使用头部追踪时，只能离线玩，或在私人服务器上玩。",

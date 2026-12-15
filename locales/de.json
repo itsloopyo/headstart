@@ -507,6 +507,8 @@
   "online.declined": "Du hast bei der Warnung zum Onlinespielen von {game} auf „{cancel}“ geklickt, deshalb lässt HeadStart das Spiel in Ruhe, bis du es neu startest. Starte es neu, um wieder gefragt zu werden",
   "online.failed": "Du hast bei der Warnung zum Onlinespielen auf „{ok}“ geklickt, aber HeadStart konnte Headtracking nicht einschalten: {why}",
   "online.failed_unsaid": "Du hast bei der Warnung zum Onlinespielen auf „{ok}“ geklickt, aber HeadStart konnte Headtracking nicht einschalten",
+  "online.mode": "{mode} wird online gegen andere Spieler gespielt. Lass Headtracking dafür ausgeschaltet.",
+  "online.mode_to_cancel": "Wenn du {mode} spielen willst, klicke auf „{cancel}“. HeadStart lässt das Spiel dann in Ruhe, bis du es neu startest.",
   "online.not_shown": "HeadStart konnte die Warnung zum Onlinespielen von {game} nicht anzeigen und lässt das Spiel deshalb in Ruhe, bis du es neu startest",
   "online.on": "Eingeschaltet, nachdem du bei der Warnung zum Onlinespielen auf „{ok}“ geklickt hast",
   "online.risk": "{game} kann Spieler bannen, die online externe Tools nutzen. Spiele mit Headtracking nur offline oder auf privaten Servern.",

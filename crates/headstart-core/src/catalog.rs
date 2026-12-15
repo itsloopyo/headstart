@@ -82,6 +82,8 @@ struct ProfileGame {
     online_warning: Option<String>,
     /// `[game] online_advice`: see [`OnlineWarning::advice`].
     online_advice: Option<String>,
+    /// `[game] online_mode`: see [`OnlineWarning::LeaveOff`].
+    online_mode: Option<String>,
     /// `[game] local_players`: how the game draws the players on one PC (see
     /// [`LocalPlayersDeclaration`]).
     local_players: Option<String>,
@@ -157,10 +159,10 @@ pub struct CatalogGame {
     /// `[game] prerelease`: what is still wrong with the profile. A release build of Headstart
     /// parks such a game (`profiled::parked`); a development build shows it as any other.
     pub prerelease: Option<String>,
-    /// `[game] online_warning`: why the game may ban a player who plays it online with Headstart
-    /// in it. Before Headstart first loads into a process of the game it asks the player, in a
-    /// window in front of the game, to play offline or on private servers only, and loads only on
-    /// OK. It is asked only once the anti-cheat checks have let the game through.
+    /// `[game] online_warning` or `online_mode`: what the player is told about playing the game
+    /// online with Headstart in it. Before Headstart first loads into a process of the game it
+    /// tells the player, in a window in front of the game, and loads only on OK. It is asked only
+    /// once the anti-cheat checks have let the game through.
     #[serde(skip)]
     pub online_warning: Option<OnlineWarning>,
     /// The id of the catalog package that is this game's head tracking, for a game Headstart's
@@ -188,12 +190,19 @@ pub struct CatalogBackend {
 
 /// A profile's warning about playing its game online.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OnlineWarning {
-    /// `[game] online_warning`: the evidence, which the player is not shown.
-    pub why: String,
-    /// `[game] online_advice`: what the player is told after the warning's own text, for a game
-    /// where playing offline or on private servers is not all there is to it.
-    pub advice: Option<String>,
+pub enum OnlineWarning {
+    /// The game may ban the player: they are told to play offline or on private servers only.
+    MayBan {
+        /// `[game] online_warning`: the evidence, which the player is not shown.
+        why: String,
+        /// `[game] online_advice`: what the player is told after the warning's own text, for a
+        /// game where playing offline or on private servers is not all there is to it.
+        advice: Option<String>,
+    },
+    /// `[game] online_mode`: the name of the game's one online player versus player mode, which
+    /// the player is asked to leave head tracking off for. No ban is known of, and none is
+    /// spoken of.
+    LeaveOff { mode: String },
 }
 
 /// Reads one profile's `[game]` name and executables, and `[java] main`. `source` names
@@ -244,6 +253,12 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
     if game.online_advice.is_some() && game.online_warning.is_none() {
         return Err(format!("{source}: [game] online_advice is shown in the warning [game] online_warning turns on, and there is none"));
     }
+    if game.online_mode.as_deref().is_some_and(|m| m.trim().is_empty()) {
+        return Err(format!("{source}: [game] online_mode must name the mode the player leaves head tracking off for"));
+    }
+    if game.online_mode.is_some() && game.online_warning.is_some() {
+        return Err(format!("{source}: [game] online_mode is for a game with no known ban risk, and online_warning says there is one; keep one"));
+    }
     if let Some(local) = game.local_players.as_deref() {
         parse_local_players(local).map_err(|e| format!("{source}: {e}"))?;
     }
@@ -252,9 +267,14 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
     let refused = refused_anticheat(&anticheat);
     let exes: Vec<String> = game.exe.into_iter().chain(game.also_exe).collect();
     check_starts(source, game.no_anticheat.as_ref(), game.direct_start.as_ref(), refused, &exes)?;
-    if game.online_warning.is_some() && refused.is_some() && game.no_anticheat.is_none() {
+    let online_key = if game.online_mode.is_some() { "online_mode" } else { "online_warning" };
+    let online_warning = match (game.online_warning, game.online_mode) {
+        (Some(why), _) => Some(OnlineWarning::MayBan { why, advice: game.online_advice }),
+        (None, mode) => mode.map(|mode| OnlineWarning::LeaveOff { mode }),
+    };
+    if online_warning.is_some() && refused.is_some() && game.no_anticheat.is_none() {
         return Err(format!(
-            "{source}: [game] online_warning is for a game HeadStart loads into, and this one's anticheat keeps it out with no [game.no_anticheat]"
+            "{source}: [game] {online_key} is for a game HeadStart loads into, and this one's anticheat keeps it out with no [game.no_anticheat]"
         ));
     }
     if !java_mains.is_empty() && (game.product.is_some() || !game.files.is_empty()) {
@@ -276,7 +296,7 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
         no_anticheat: game.no_anticheat,
         direct_start: game.direct_start,
         prerelease: game.prerelease,
-        online_warning: game.online_warning.map(|why| OnlineWarning { why, advice: game.online_advice }),
+        online_warning,
         ..CatalogGame::default()
     })
 }
@@ -645,7 +665,7 @@ online = "servers refuse it"
     fn reads_the_online_warning_only_for_a_game_headstart_loads_into() {
         let warned = |game: &str, start: &str| parse_profile("x.toml", &format!("{game}online_warning = \"SEGA may ban\"\n{start}"));
         let plain = "[game]\nname = \"G\"\nexe = \"g.exe\"\n";
-        let sega = Some(OnlineWarning { why: "SEGA may ban".into(), advice: None });
+        let sega = Some(OnlineWarning::MayBan { why: "SEGA may ban".into(), advice: None });
         assert_eq!(warned(plain, "").unwrap().online_warning, sega);
         assert_eq!(parse_profile("x.toml", plain).unwrap().online_warning, None);
         assert_eq!(warned(RON, RON_START).unwrap().online_warning, sega);
@@ -658,9 +678,41 @@ online = "servers refuse it"
             assert!(e.contains("x.toml: [game] online_advice must say what"), "{e}");
         }
         let advised = warned(plain, "online_advice = \"Never Ranked.\"\n").unwrap().online_warning.unwrap();
-        assert_eq!(advised.advice.as_deref(), Some("Never Ranked."));
+        assert_eq!(advised, OnlineWarning::MayBan { why: "SEGA may ban".into(), advice: Some("Never Ranked.".into()) });
         let e = parse_profile("x.toml", &format!("{plain}online_advice = \"Never Ranked.\"\n")).unwrap_err();
         assert!(e.contains("x.toml: [game] online_advice is shown in the warning"), "{e}");
+    }
+
+    /// Each parser refuses a `[game]` key it does not know, so one that misses a warning key
+    /// fails to load the game after the player clicked OK.
+    #[test]
+    fn every_backend_s_parser_knows_the_online_keys() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for parser in [
+            "native/common/src/profile_shared.cpp",
+            "native/re/src/profile.cpp",
+            "managed/UniversalHeadTracking.Unity/Profiles/Profile.Parse.cs",
+        ] {
+            let text = std::fs::read_to_string(root.join(parser)).unwrap();
+            for key in ["online_warning", "online_advice", "online_mode"] {
+                assert!(text.contains(&format!("\"{key}\"")), "{parser} does not take [game] {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn reads_the_online_mode_to_leave_head_tracking_off_for() {
+        let plain = "[game]\nname = \"G\"\nexe = \"g.exe\"\n";
+        let moded = |game: &str, mode: &str, rest: &str| parse_profile("x.toml", &format!("{game}online_mode = \"{mode}\"\n{rest}"));
+        assert_eq!(moded(plain, "Versus", "").unwrap().online_warning, Some(OnlineWarning::LeaveOff { mode: "Versus".into() }));
+        let e = moded(plain, " ", "").unwrap_err();
+        assert!(e.contains("x.toml: [game] online_mode must name the mode"), "{e}");
+        let e = moded(plain, "Versus", "online_warning = \"VAC\"\n").unwrap_err();
+        assert!(e.contains("x.toml: [game] online_mode is for a game with no known ban risk"), "{e}");
+        let e = moded(plain, "Versus", "online_advice = \"Never Ranked.\"\n").unwrap_err();
+        assert!(e.contains("x.toml: [game] online_advice is shown in the warning"), "{e}");
+        let e = moded(RON, "Versus", "").unwrap_err();
+        assert!(e.contains("x.toml: [game] online_mode is for a game HeadStart loads into"), "{e}");
     }
 
     #[test]
