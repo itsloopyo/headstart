@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn the_menu_names_a_game_by_its_profile_and_says_when_it_asks_first() {
-        let w = WindowedProcess { pid: 7, name: "FEAR.exe".into(), title: " F.E.A.R. v1.08 ".into(), exe_path: None };
+        let w = WindowedProcess { pid: 7, name: "FEAR.exe".into(), title: " F.E.A.R. v1.08 ".into(), exe_path: None, window_unseen: false };
         assert_eq!(name_of(&w, Some(&named(None, None, false))), "F.E.A.R.");
         assert_eq!(name_of(&w, Some(&Profiled::Untested)), "F.E.A.R. v1.08");
         let untitled = WindowedProcess { title: "  ".into(), ..w };

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! Auto inject: the game in the foreground gets head tracking without a click. Each
+//! Auto inject: the game in the foreground gets head tracking without a click, and on Linux so
+//! does a game whose window is not on the X display, which cannot be seen to be in front. Each
 //! process is looked at once; what came of it is kept so a failure is shown, not retried.
 
 use std::path::PathBuf;
@@ -12,7 +13,7 @@ use headstart_core::locale::Msg;
 use headstart_core::manifest::Backends;
 use headstart_core::msg;
 use headstart_core::package::Catalog;
-use headstart_core::process;
+use headstart_core::process::{self, WindowedProcess};
 use headstart_core::profiled::{manual_by_profile, parked, refused_by_profile, ProcessFacts, Profiled};
 use tauri::{AppHandle, Manager};
 
@@ -159,7 +160,9 @@ fn has_closed(modules: Result<Vec<String>, headstart_core::Error>, backends: &Ba
     }
 }
 
-pub fn step(app: &AppHandle, own: u32) {
+/// `look_unseen`: whether to look at the games with no window on this display too, which reads
+/// every running Wine program.
+pub fn step(app: &AppHandle, own: u32, #[cfg_attr(windows, allow(unused_variables))] look_unseen: bool) {
     forget_closed_games(app);
     alert::forget_closed(app);
     let state = app.state::<App>();
@@ -174,8 +177,32 @@ pub fn step(app: &AppHandle, own: u32) {
     }
     // The games list shows why the backends could not be read.
     let Ok(backends) = backends(app) else { return };
-    let Some(pid) = process::foreground_pid() else { return };
-    if pid == own || state.auto_done.lock().contains_key(&pid) {
+    #[cfg(windows)]
+    let listed = Vec::new();
+    #[cfg(target_os = "linux")]
+    let listed = match if look_unseen { process::list_windowed() } else { Ok(Vec::new()) } {
+        Ok(listed) => listed,
+        Err(e) => {
+            crate::applog::line_when_changed("auto unseen", &format!("auto: the running games could not be listed, so one whose window is not on this display goes unnoticed: {e}"));
+            Vec::new()
+        }
+    };
+    for pid in to_look_at(process::foreground_pid(), own, &listed) {
+        look_at(app, &backends, pid);
+    }
+}
+
+/// The processes Auto inject looks at: the one in front, unless it is HeadStart, and each in
+/// `listed` whose window is not on this display.
+fn to_look_at(front: Option<u32>, own: u32, listed: &[WindowedProcess]) -> Vec<u32> {
+    let unseen = listed.iter().filter(|w| w.window_unseen).map(|w| w.pid);
+    front.filter(|pid| *pid != own).into_iter().chain(unseen).collect()
+}
+
+/// Turns head tracking on in `pid` if it is a game Auto inject may, once.
+fn look_at(app: &AppHandle, backends: &Backends, pid: u32) {
+    let state = app.state::<App>();
+    if state.auto_done.lock().contains_key(&pid) {
         return;
     }
     if state.auto_ignored.lock().get(&pid).is_some_and(|at| at.elapsed() < AUTO_RECHECK) {
@@ -195,7 +222,7 @@ pub fn step(app: &AppHandle, own: u32) {
     }
     let started = state.started_without_anticheat(pid);
     let catalog = app.state::<Packages>().catalog();
-    let note = match decide(&backends, catalog.as_deref(), &probe, &process::Live(pid), started, PRERELEASE_SHOWN) {
+    let note = match decide(backends, catalog.as_deref(), &probe, &process::Live(pid), started, PRERELEASE_SHOWN) {
         Decision::Ignore => {
             state.auto_ignored.lock().insert(pid, Instant::now());
             return;
@@ -263,6 +290,16 @@ mod tests {
         let mut p = ue_game();
         p.module_names.push("UniversalHeadTracking.Pulled.dll".into());
         assert_eq!(decide(&backends(), &p), Decision::AlreadyLoaded);
+    }
+
+    #[test]
+    fn looks_at_the_game_in_front_and_at_those_whose_window_is_not_on_this_display() {
+        let w = |pid, window_unseen| WindowedProcess { pid, name: "Game".into(), title: "Game".into(), exe_path: None, window_unseen };
+        let listed = [w(3, false), w(4, true)];
+        assert_eq!(to_look_at(Some(3), 1, &listed), [3, 4]);
+        assert_eq!(to_look_at(None, 1, &listed), [4], "a Wayland game in front leaves X11 with none");
+        assert_eq!(to_look_at(Some(1), 1, &listed), [4]);
+        assert!(to_look_at(None, 1, &listed[..1]).is_empty());
     }
 
     struct NoProcess;

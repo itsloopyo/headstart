@@ -170,9 +170,9 @@ fn cmd_list(json: bool, rest: &[String]) -> Result<(), Failure> {
             (None, Some(_)) => "(unreadable)".to_string(),
             (None, None) => unreachable!("a row has an engine or a probe error"),
         };
-        println!("{:>7}  {:<28}  {:<18}  {}", r.process.pid, truncate(&r.process.name, 28), engine, truncate(&r.process.title, 40));
+        println!("{:>7}  {:<28}  {:<18}  {}", r.process.pid, truncate(&r.process.name, 28), engine, if r.process.window_unseen { "(not on this display)".to_string() } else { truncate(&r.process.title, 40) });
     }
-    println!("\n{} windowed processes. 'headstart-cli scan <pid>' shows the evidence.", rows.len());
+    println!("\n{} processes. 'headstart-cli scan <pid>' shows the evidence.", rows.len());
     Ok(())
 }
 

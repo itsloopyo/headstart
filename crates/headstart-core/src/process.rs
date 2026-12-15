@@ -32,6 +32,8 @@ pub struct WindowedProcess {
     /// `None` when the process does not let this one read its image path (usually
     /// one running elevated).
     pub exe_path: Option<String>,
+    /// No window of it was found on this display, only that it runs. Never so on Windows.
+    pub window_unseen: bool,
 }
 
 /// Whether a module's file name is a Headstart backend's: every one's DLL is named

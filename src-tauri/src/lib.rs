@@ -374,7 +374,7 @@ fn start_background_threads(app: &tauri::AppHandle) -> std::io::Result<()> {
         for tick in 0u64.. {
             std::thread::sleep(Duration::from_secs(1));
             launch::play_step(&handle, own);
-            auto::step(&handle, own);
+            auto::step(&handle, own, tick % 3 == 0);
             webcam::auto_step(&handle);
             #[cfg(target_os = "linux")]
             webcam::share_step(&handle);

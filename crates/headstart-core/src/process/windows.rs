@@ -119,7 +119,7 @@ pub fn list_windowed() -> Result<Vec<WindowedProcess>, Error> {
                 .and_then(|p| p.file_stem())
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| format!("pid {pid}"));
-            WindowedProcess { pid, name, title, exe_path: path.map(|p| p.display().to_string()) }
+            WindowedProcess { pid, name, title, exe_path: path.map(|p| p.display().to_string()), window_unseen: false }
         })
         .collect();
     out.sort_by_cached_key(|p| p.name.to_ascii_lowercase());

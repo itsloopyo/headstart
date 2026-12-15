@@ -121,9 +121,9 @@ fn windows_file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
-/// Every PE file the process has mapped, by the path inside its own mount namespace, in the
-/// order the mappings run, each once.
-fn mapped_images(pid: u32) -> Result<Vec<String>, Error> {
+/// Every file the process has mapped, by the path inside its own mount namespace, in the order
+/// the mappings run, each once.
+fn mapped_files(pid: u32) -> Result<Vec<String>, Error> {
     let maps = read_proc(pid, "maps")?;
     let mut out: Vec<String> = Vec::new();
     for line in String::from_utf8_lossy(&maps).lines() {
@@ -138,13 +138,21 @@ fn mapped_images(pid: u32) -> Result<Vec<String>, Error> {
         if !path.starts_with('/') {
             continue;
         }
-        let lower = path.to_ascii_lowercase();
-        let image = [".exe", ".dll", ".drv", ".asi", ".ocx"].iter().any(|e| lower.ends_with(e));
-        if image && !out.iter().any(|p| p == path) {
+        if !out.iter().any(|p| p == path) {
             out.push(path.to_string());
         }
     }
     Ok(out)
+}
+
+/// The PE files among them.
+fn mapped_images(pid: u32) -> Result<Vec<String>, Error> {
+    let mut files = mapped_files(pid)?;
+    files.retain(|path| {
+        let lower = path.to_ascii_lowercase();
+        [".exe", ".dll", ".drv", ".asi", ".ocx"].iter().any(|e| lower.ends_with(e))
+    });
+    Ok(files)
 }
 
 /// A path inside the process's mount namespace, as this process can open it: the same path
@@ -327,13 +335,34 @@ fn stat_fields(pid: u32) -> Result<Vec<String>, Error> {
 /// start time /proc gives. The backend under Wine reads the same two (native/common/src/wine_host.cpp),
 /// so an order Headstart leaves names the process the backend finds itself in.
 pub fn started(pid: u32) -> Result<u64, Error> {
+    Ok(UNIX_EPOCH_TICKS + boot_time()? * 10_000_000 + started_after_boot(pid)?)
+}
+
+/// How long after boot the process started, in ticks of 100 ns.
+fn started_after_boot(pid: u32) -> Result<u64, Error> {
     // starttime, in clock ticks since boot, is stat's 22nd field: the 20th after the name.
     let ticks: u64 = stat_fields(pid)?
         .get(19)
         .and_then(|t| t.parse().ok())
         .ok_or_else(|| Error::Invalid(format!("/proc/{pid}/stat gives no start time")))?;
     let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok().filter(|h| *h > 0).unwrap_or(100);
-    Ok(UNIX_EPOCH_TICKS + boot_time()? * 10_000_000 + ticks * (10_000_000 / hz))
+    Ok(ticks * (10_000_000 / hz))
+}
+
+/// The kernel's clock since boot, which setting the time does not move, in ticks of 100 ns.
+fn since_boot() -> Result<u64, Error> {
+    let uptime = std::fs::read_to_string("/proc/uptime").map_err(|e| Error::Io { what: "reading /proc/uptime".into(), source: e })?;
+    let seconds: f64 = uptime
+        .split_whitespace()
+        .next()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| Error::Invalid("/proc/uptime gives no time".into()))?;
+    Ok((seconds * 1e7) as u64)
+}
+
+/// How long the process had run at `now`, as `since_boot` gives it.
+fn ran_for(pid: u32, now: u64) -> Result<Duration, Error> {
+    Ok(Duration::from_nanos(now.saturating_sub(started_after_boot(pid)?) * 100))
 }
 
 /// Whether the process runs a 32-bit Windows program, from its executable's PE header: Wine's
@@ -407,30 +436,118 @@ pub fn titled_windows() -> Option<std::collections::BTreeSet<u32>> {
     x11::titles().map(|t| t.into_keys().collect())
 }
 
-/// Wine programs with a visible, titled top-level window: the ones a person could be playing.
-/// Without an X display to ask, every Wine program outside the prefix's Windows folder.
-/// Sorted by name.
-pub fn list_windowed() -> Result<Vec<WindowedProcess>, Error> {
-    let titles = x11::titles();
-    let mut out: Vec<WindowedProcess> = games()
-        .into_iter()
-        .filter_map(|(pid, windows)| {
-            let path = exe_path(pid).ok();
-            let title = match &titles {
-                Some(t) => t.get(&pid)?.clone(),
-                None => {
-                    if path.as_deref().and_then(Path::parent).is_some_and(super::probe::in_windows_directory) {
-                        return None;
-                    }
-                    windows_file_name(&windows).to_string()
-                }
-            };
-            let name = Path::new(windows_file_name(&windows)).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| format!("pid {pid}"));
-            Some(WindowedProcess { pid, name, title, exe_path: path.map(|p| p.display().to_string()) })
+/// How long a program drawing through Wine's Wayland driver, whose window is never on an X
+/// display, runs before it is listed: a load before the game's engine is up could fail.
+const WAYLAND_WAIT: Duration = Duration::from_secs(20);
+/// The same for any other program with no window here, which may only be slow to open one.
+const WINDOW_WAIT: Duration = Duration::from_secs(60);
+
+/// A running game or other Wine program, as `list_windowed` weighs it.
+struct Program {
+    pid: u32,
+    /// The path it was started as.
+    started_as: String,
+    /// Its executable, where that could be found.
+    exe: Option<PathBuf>,
+    /// Its Wine prefix; `None` for a Java game's Linux build.
+    prefix: Option<PathBuf>,
+    ran: Duration,
+    /// Vulkan or OpenGL is loaded, as Wine loads one for Direct3D too.
+    draws: bool,
+    wayland: bool,
+    /// A HeadStart backend is loaded.
+    loaded: bool,
+}
+
+impl Program {
+    /// `now` is `since_boot`'s. An error for a process that has closed. One whose files under
+    /// /proc may not be read (its loader was given capabilities) is kept as one that shows
+    /// nothing, so that it is listed by its window, and its row says why it cannot be read.
+    fn of(pid: u32, started_as: String, now: u64) -> Result<Program, Error> {
+        let ran = ran_for(pid, now)?;
+        let java = is_native_java(pid);
+        let files = mapped_files(pid).unwrap_or_default();
+        Ok(Program {
+            pid,
+            started_as,
+            exe: exe_path(pid).ok(),
+            prefix: if java { None } else { wine_prefix(pid).ok() },
+            ran,
+            draws: draws(&files, java),
+            wayland: draws_through_wayland(&files),
+            loaded: if java { native::backend(pid).is_some() } else { files.iter().any(|f| super::is_backend(windows_file_name(f))) },
+        })
+    }
+}
+
+fn any_named(files: &[String], starts: &[&str]) -> bool {
+    files.iter().any(|f| starts.iter().any(|s| windows_file_name(f).starts_with(s)))
+}
+
+/// Whether a process with `files` mapped has Vulkan or OpenGL loaded: the Unix half of Wine's
+/// own libraries for them, or the system's in a Java game's Linux build. (Wine's halves ended
+/// in .dll.so before they were split from the Windows ones.)
+fn draws(files: &[String], java: bool) -> bool {
+    any_named(files, if java { &["libGL.so", "libEGL.so", "libvulkan.so"] } else { &["winevulkan.so", "winevulkan.dll.so", "opengl32.so", "opengl32.dll.so"] })
+}
+
+fn draws_through_wayland(files: &[String]) -> bool {
+    any_named(files, &["winewayland."])
+}
+
+/// Whether a program started as `path` is one of Wine's own, from the prefix's Windows folder.
+fn is_wine_s_own(path: &str) -> bool {
+    let path = path.strip_prefix("\\??\\").unwrap_or(path).replace('/', "\\").to_ascii_lowercase();
+    path.get(1..).is_some_and(|p| p.starts_with(":\\windows\\"))
+}
+
+/// The windowed processes among `programs`: each with a title in `titles`, and the games with
+/// none. A game with none has run its wait and draws, which its launcher and crash reporter do
+/// not, and no program of its prefix has a window here, unless it draws through Wayland. Of
+/// several run from one executable, one with a title stands for the others, else the one that
+/// has run longest: the rest are its helpers. A program HeadStart is on in is always listed.
+fn windowed(programs: Vec<Program>, titles: &std::collections::BTreeMap<u32, String>) -> Vec<WindowedProcess> {
+    let (titled, untitled): (Vec<Program>, Vec<Program>) = programs.into_iter().partition(|p| titles.contains_key(&p.pid));
+    let one_prefix = |a: &Program, b: &Program| a.prefix.is_some() && a.prefix == b.prefix;
+    let one_exe = |a: &Program, b: &Program| one_prefix(a, b) && a.exe.is_some() && a.exe == b.exe;
+    let may_be_game = |p: &Program| p.draws && p.ran >= if p.wayland { WAYLAND_WAIT } else { WINDOW_WAIT } && !is_wine_s_own(&p.started_as);
+    let listed = untitled.iter().filter(|p| {
+        p.loaded
+            || may_be_game(p)
+                && !titled.iter().any(|t| one_exe(t, p) || (one_prefix(t, p) && !p.wayland))
+                && !untitled.iter().any(|o| one_exe(o, p) && may_be_game(o) && (o.ran, p.pid) > (p.ran, o.pid))
+    });
+    let mut out: Vec<WindowedProcess> = titled
+        .iter()
+        .chain(listed)
+        .map(|p| {
+            let file = windows_file_name(&p.started_as);
+            let name = Path::new(file).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| format!("pid {}", p.pid));
+            let title = titles.get(&p.pid);
+            WindowedProcess {
+                pid: p.pid,
+                name,
+                title: title.cloned().unwrap_or_else(|| file.to_string()),
+                exe_path: p.exe.as_ref().map(|e| e.display().to_string()),
+                window_unseen: title.is_none(),
+            }
         })
         .collect();
     out.sort_by_cached_key(|p| p.name.to_ascii_lowercase());
-    Ok(out)
+    out
+}
+
+/// Wine programs a person could be playing: those with a visible, titled top-level window on
+/// this X display, and games with none, marked `window_unseen` (`windowed`). A game's window
+/// is not found here when it draws through Wine's Wayland driver or inside gamescope, or when
+/// Steam runs in a sandbox with process ids of its own. Sorted by name.
+pub fn list_windowed() -> Result<Vec<WindowedProcess>, Error> {
+    let titles = x11::titles().unwrap_or_default();
+    // One reading for all, so that which of two programs has run longer does not change.
+    let now = since_boot()?;
+    // A program that closed since /proc was listed is left out.
+    let programs = games().into_iter().filter_map(|(pid, started_as)| Program::of(pid, started_as, now).ok()).collect();
+    Ok(windowed(programs, &titles))
 }
 
 /// The process that owns the window the user is in, or `None` when no window has focus or
@@ -656,6 +773,107 @@ mod tests {
             let _ = self.0.kill();
             let _ = self.0.wait();
         }
+    }
+
+    /// A program that draws, through Wayland.
+    fn program(pid: u32, started_as: &str, exe: &str, secs: u64) -> Program {
+        Program {
+            pid,
+            started_as: started_as.into(),
+            exe: Some(exe.into()),
+            prefix: Some("/pfx".into()),
+            ran: Duration::from_secs(secs),
+            draws: true,
+            wayland: true,
+            loaded: false,
+        }
+    }
+
+    /// The process ids listed, and whether each is listed without a window.
+    fn listed(programs: Vec<Program>, titled: &[u32]) -> Vec<(u32, bool)> {
+        let titles = titled.iter().map(|p| (*p, "A title".to_string())).collect();
+        let mut out: Vec<_> = windowed(programs, &titles).into_iter().map(|w| (w.pid, w.window_unseen)).collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn a_game_whose_window_is_not_on_this_display_is_listed_once_it_has_run_a_while() {
+        let evo = |secs| program(7, r"S:\common\Assetto Corsa EVO\AssettoCorsaEVO.exe", "/g/AssettoCorsaEVO.exe", secs);
+        assert_eq!(listed(vec![evo(19)], &[]), []);
+        assert_eq!(listed(vec![evo(20)], &[]), [(7, true)]);
+        assert_eq!(listed(vec![evo(1)], &[7]), [(7, false)], "a window is listed at once");
+        let row = windowed(vec![evo(20)], &Default::default()).remove(0);
+        assert_eq!((row.name.as_str(), row.title.as_str()), ("AssettoCorsaEVO", "AssettoCorsaEVO.exe"));
+        let x11 = |secs| Program { wayland: false, ..evo(secs) };
+        assert_eq!(listed(vec![x11(59)], &[]), [], "its window may be on its way");
+        assert_eq!(listed(vec![x11(60)], &[]), [(7, true)], "inside gamescope, say");
+        assert_eq!(listed(vec![Program { loaded: true, draws: false, ..x11(1) }], &[]), [(7, true)], "HeadStart is on in it");
+    }
+
+    #[test]
+    fn wine_s_own_programs_are_not_listed_without_a_window() {
+        for own in [r"C:\windows\system32\services.exe", r"c:\Windows\explorer.exe", r"\??\C:\windows\system32\steam.exe", "C:/windows/system32/winedevice.exe"] {
+            assert_eq!(listed(vec![program(1, own, "/p/own.exe", 900)], &[]), [], "{own}");
+            assert_eq!(listed(vec![program(1, own, "/p/own.exe", 900)], &[1]), [(1, false)], "{own}");
+        }
+        assert_eq!(listed(vec![program(1, r"C:\windows games\a.exe", "/p/a.exe", 900)], &[]), [(1, true)]);
+        assert_eq!(listed(vec![program(1, "é.exe", "/p/é.exe", 900)], &[]), [(1, true)]);
+    }
+
+    /// Still Wakes the Deep's launcher has the game's own file name, a folder up, and Unity's
+    /// crash handler sits beside the game: a backend claims either as it does the game.
+    #[test]
+    fn a_launcher_or_crash_handler_is_not_listed_for_its_game() {
+        let stub = || Program { draws: false, ..program(1, r"C:\g\Game.exe", "/g/Game.exe", 900) };
+        let game = |wayland| Program { wayland, ..program(2, r"C:\g\Win64\Game.exe", "/g/Win64/Game.exe", 890) };
+        assert_eq!(listed(vec![stub(), game(true)], &[]), [(2, true)]);
+        assert_eq!(listed(vec![stub(), game(false)], &[2]), [(2, false)]);
+        let helper = |wayland| Program { wayland, ..program(3, r"C:\g\Helper.exe", "/g/Helper.exe", 890) };
+        assert_eq!(listed(vec![game(false), helper(false)], &[2]), [(2, false)], "the game's window is here, so a helper's would be");
+        assert_eq!(listed(vec![helper(false), game(true)], &[3]), [(2, true), (3, false)], "a launcher on X11 and its game on Wayland");
+    }
+
+    #[test]
+    fn one_process_stands_for_the_others_run_from_its_executable() {
+        let of = |pid, secs| program(pid, r"C:\g\Game.exe", "/g/Game.exe", secs);
+        assert_eq!(listed(vec![of(1, 900), of(2, 800)], &[2]), [(2, false)], "the one with the window");
+        assert_eq!(listed(vec![of(5, 800), of(9, 900), of(6, 800)], &[]), [(9, true)], "else the one that has run longest");
+        assert_eq!(listed(vec![of(6, 800), of(5, 800)], &[]), [(5, true)], "or one of those started together");
+        assert_eq!(listed(vec![Program { draws: false, ..of(1, 900) }, of(2, 800)], &[]), [(2, true)], "a copy that only watches over the game is not it");
+        assert_eq!(listed(vec![Program { loaded: true, ..of(1, 900) }, of(2, 800)], &[2]), [(1, true), (2, false)], "HeadStart is on in the first");
+        let java = |pid| Program { prefix: None, ..program(pid, "/usr/bin/java", "/usr/bin/java", 900) };
+        assert_eq!(listed(vec![java(1), java(2)], &[1]), [(1, false), (2, true)], "a launcher and its game share a Java");
+    }
+
+    /// The paths are those of programs run under Debian's Wine 10.0.
+    #[test]
+    fn a_program_s_mapped_files_say_whether_and_through_what_it_draws() {
+        let files = |names: &[&str]| names.iter().map(|n| format!("/usr/lib/x86_64-linux-gnu/wine/{n}")).collect::<Vec<_>>();
+        let window = files(&["x86_64-windows/user32.dll", "x86_64-windows/winewayland.drv", "x86_64-unix/winewayland.so"]);
+        assert!(!draws(&window, false) && draws_through_wayland(&window));
+        assert!(draws(&files(&["x86_64-unix/opengl32.so"]), false));
+        assert!(draws(&files(&["x86_64-unix/winevulkan.so"]), false));
+        let x11 = files(&["x86_64-unix/winex11.so", "x86_64-unix/opengl32.so"]);
+        assert!(draws(&x11, false) && !draws_through_wayland(&x11));
+        let java = ["/usr/lib/x86_64-linux-gnu/libGL.so.1.7.0".to_string()];
+        assert!(draws(&java, true) && !draws(&java, false));
+    }
+
+    #[test]
+    fn a_program_that_shows_nothing_of_itself_is_listed_by_its_window() {
+        let hidden = || Program { exe: None, prefix: None, draws: false, wayland: false, ..program(1, r"C:\g\Game.exe", "", 900) };
+        assert_eq!(listed(vec![hidden()], &[1]), [(1, false)]);
+        assert_eq!(listed(vec![hidden()], &[]), []);
+        assert!(Program::of(u32::MAX - 1, "Game.exe".into(), 0).is_err(), "one that has closed");
+    }
+
+    #[test]
+    fn a_process_just_started_has_run_no_time_to_speak_of() {
+        let dir = tempfile::tempdir().unwrap();
+        let wine = Fake::start(&dir.path().join("bin"), "wine64-preloader", r"C:\g\Game.exe", dir.path());
+        assert!(ran_for(wine.pid(), since_boot().unwrap()).unwrap() < WAYLAND_WAIT);
+        assert!(ran_for(u32::MAX - 1, 0).is_err());
     }
 
     #[test]

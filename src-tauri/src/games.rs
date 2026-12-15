@@ -165,6 +165,12 @@ fn game_row(backends: &Backends, catalog: Option<&Catalog>, steam_ids: &SteamIds
     }
 }
 
+/// Whether the games list shows a row. A program with no window that HeadStart has seen is shown
+/// only when it is a game HeadStart supports, or could not be read and so may be one.
+fn is_shown(r: &GameRow) -> bool {
+    !r.process.window_unseen || r.backend_loaded || r.probe_error.is_some() || r.info.as_ref().is_some_and(|i| i.supported)
+}
+
 /// A program that is open and is no game Headstart handles, kept so each listing does not read
 /// its modules and folder again.
 pub struct Other {
@@ -318,6 +324,8 @@ pub async fn list_games(app: AppHandle, state: State<'_, App>) -> Result<Vec<Gam
     state.steam_ids.lock().retain(|pid, _| rows.iter().any(|r| r.process.pid == *pid));
     state.others.lock().retain(|pid, _| rows.iter().any(|r| r.process.pid == *pid));
     state.reconcile();
+    // Last, so that what is kept about a program left out here is not forgotten.
+    rows.retain(is_shown);
     Ok(rows)
 }
 
@@ -437,7 +445,7 @@ mod tests {
 
     fn row(pid: u32, backend_loaded: bool) -> GameRow {
         GameRow {
-            process: process::WindowedProcess { pid, name: "Game.exe".into(), title: "Game".into(), exe_path: None },
+            process: process::WindowedProcess { pid, name: "Game.exe".into(), title: "Game".into(), exe_path: None, window_unseen: false },
             engine: None,
             info: None,
             probe_error: None,
@@ -461,7 +469,7 @@ mod tests {
         let start = Instant::now();
         let looked = |secs: u64, exe: &str, title: &str, found: GameRow| {
             let mut looked = false;
-            let p = process::WindowedProcess { pid: 1, name: "a".into(), title: title.into(), exe_path: Some(exe.into()) };
+            let p = process::WindowedProcess { pid: 1, name: "a".into(), title: title.into(), exe_path: Some(exe.into()), window_unseen: false };
             let got = row_for(&others, p, start + Duration::from_secs(secs), |p| {
                 looked = true;
                 GameRow { process: p, ..found }
@@ -481,6 +489,22 @@ mod tests {
         let unread = || GameRow { probe_error: Some("locked".into()), ..row(1, false) };
         assert!(looked(102, "b.exe", "B", unread()));
         assert!(looked(103, "b.exe", "B", unread()), "so is one that did not read");
+    }
+
+    #[test]
+    fn a_program_with_no_window_is_shown_only_when_it_is_or_may_be_a_supported_game() {
+        let info = |supported| EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported, backend: String::new(), profile: None };
+        let unseen = |supported| {
+            let mut r = row(1, false);
+            r.process.window_unseen = true;
+            r.info = Some(info(supported));
+            r
+        };
+        assert!(is_shown(&unseen(true)));
+        assert!(!is_shown(&unseen(false)));
+        assert!(is_shown(&GameRow { backend_loaded: true, ..unseen(false) }));
+        assert!(is_shown(&GameRow { probe_error: Some("denied".into()), ..unseen(false) }));
+        assert!(is_shown(&GameRow { info: Some(info(false)), ..row(1, false) }), "a program with a window");
     }
 
     #[test]
