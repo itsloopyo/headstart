@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.10] - 2026-12-15
+
+### Fixed
+
+- head tracking turns on in Proton games when HeadStart is installed from the .deb or .rpm
+
 ## [0.1.9] - 2026-12-14
 
 ### Changed
