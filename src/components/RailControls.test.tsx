@@ -166,10 +166,11 @@ describe("the webcam in the rail", () => {
     ipc.moveWebcam.mockResolvedValue(view(null));
   });
 
-  it("shows only while there is more than one camera to choose from", async () => {
+  it("has a picker only while there is more than one camera to choose from, and names the only one", async () => {
     ipc.webcamCameras.mockResolvedValue([brio]);
     await show("brio");
-    expect(container.textContent).toBe("");
+    expect(select()).toBeNull();
+    expect(container.textContent).toBe("WebcamLogitech BRIO");
     ipc.webcamCameras.mockResolvedValue([brio, builtIn]);
     await focusWindow();
     expect(select()!.value).toBe("brio");
@@ -177,6 +178,53 @@ describe("the webcam in the rail", () => {
     ipc.webcamCameras.mockResolvedValue([brio]);
     await focusWindow();
     expect(select()).toBeNull();
+  });
+
+  it("shows a webcam plugged in while the window is in front once its button is pressed", async () => {
+    const again = () => container.querySelector<HTMLButtonElement>('button[aria-label="Look again"]')!;
+    ipc.webcamCameras.mockResolvedValue([]);
+    await show(null);
+    expect(container.textContent).toBe("WebcamNo webcam found");
+    ipc.webcamCameras.mockResolvedValue([brio]);
+    await act(async () => again().click());
+    expect(container.textContent).toBe("WebcamLogitech BRIO");
+    ipc.webcamCameras.mockResolvedValue([brio, builtIn]);
+    await act(async () => again().click());
+    expect([...select()!.options].map((o) => o.textContent)).toContain("Integrated Camera");
+    expect(again()).not.toBeNull();
+  });
+
+  it("offers to look again after a first listing that failed", async () => {
+    ipc.webcamCameras.mockRejectedValue("Media Foundation said no");
+    await show(null);
+    const again = container.querySelector<HTMLButtonElement>('button[aria-label="Look again"]')!;
+    const slow = held<CameraInfo[]>();
+    ipc.webcamCameras.mockReturnValue(slow.promise);
+    await act(async () => again.click());
+    expect(container.textContent).toBe("WebcamLooking for cameras");
+    expect(again.isConnected).toBe(true);
+    await act(async () => slow.resolve([brio]));
+    expect(container.textContent).toBe("WebcamLogitech BRIO");
+  });
+
+  it("lists the cameras once more when a webcam it has not listed starts", async () => {
+    ipc.webcamCameras.mockResolvedValue([]);
+    await show(null);
+    const asked = ipc.webcamCameras.mock.calls.length;
+    ipc.webcamCameras.mockResolvedValue([brio]);
+    await show(null, view("brio", { running: true, error: null }));
+    expect(container.textContent).toBe("WebcamLogitech BRIO");
+    await show(null, view("gone", { running: true, error: null }));
+    await show(null, view("gone", { running: true, error: null }));
+    expect(ipc.webcamCameras.mock.calls.length).toBe(asked + 2);
+  });
+
+  it("does not say there is no webcam when the cameras could not be listed", async () => {
+    ipc.webcamCameras.mockResolvedValue([]);
+    await show(null);
+    ipc.webcamCameras.mockRejectedValue("Media Foundation said no");
+    await focusWindow();
+    expect(container.textContent).toBe("WebcamHeadStart could not list the cameras.Media Foundation said no");
   });
 
   it("drops a listing that answers after a newer one", async () => {
@@ -232,7 +280,7 @@ describe("the webcam in the rail", () => {
   it("says when the cameras could not be listed, and keeps the ones it had", async () => {
     ipc.webcamCameras.mockRejectedValue("Media Foundation said no");
     await show("brio");
-    expect(container.textContent).toBe("HeadStart could not list the cameras.Media Foundation said no");
+    expect(container.textContent).toBe("WebcamHeadStart could not list the cameras.Media Foundation said no");
     ipc.webcamCameras.mockResolvedValue([brio, builtIn]);
     await focusWindow();
     expect(container.textContent).not.toContain("could not list");
@@ -311,7 +359,8 @@ describe("the question beside the webcam in the rail", () => {
   it("does not ask about the only webcam, which needs no pick", async () => {
     ipc.webcamCameras.mockResolvedValue([brio]);
     await show(null);
-    expect(container.textContent).toBe("");
+    expect(bubble()).toBeNull();
+    expect(select()).toBeNull();
   });
 
   it("goes once a webcam is picked", async () => {
@@ -348,7 +397,8 @@ describe("the question beside the webcam in the rail", () => {
     await show("brio");
     expect(select()).not.toBeNull();
     await show("built-in");
-    expect(container.textContent).toBe("");
+    expect(bubble()).toBeNull();
+    expect(select()).toBeNull();
   });
 
   it("turns the question off in the settings with Don't ask again, and says why when that fails", async () => {
@@ -459,7 +509,7 @@ describe("the send-off beside the webcam in the rail", () => {
     });
     await show("built-in");
     expect(lines()).toEqual([GOOD]);
-    expect(select()!.closest("div")!.contains(bubbles()[0])).toBe(true);
+    expect(select()!.closest("div.relative")!.contains(bubbles()[0])).toBe(true);
     expect(select()!.hasAttribute("aria-describedby")).toBe(false);
   });
 

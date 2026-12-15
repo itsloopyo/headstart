@@ -701,6 +701,7 @@
   "railctl.webcam.label": "Webカメラ",
   "railctl.webcam.list_failed": "カメラの一覧を取得できませんでした。",
   "railctl.webcam.never": "今後は確認しない",
+  "railctl.webcam.none": "Webカメラが見つかりません",
   "railctl.webcam.not_now": "今はしない",
   "railctl.webcam.start": "Webカメラを開始",
   "railctl.webcam.stop": "Webカメラを停止",

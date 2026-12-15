@@ -35,7 +35,7 @@ const ipcMock = vi.hoisted(() => ({
   holdTrackerPort: vi.fn(),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
-vi.mock("@/lib/cameras", () => ({ useCameras: () => ({ cameras: [], error: null }), relistCameras: () => undefined }));
+vi.mock("@/lib/cameras", () => ({ useCameras: () => ({ cameras: [], error: null }), listCameras: () => undefined, relistCameras: () => undefined }));
 vi.mock("@/components/HeadView", () => ({ HeadView: () => null }));
 vi.mock("@/lib/windowShown", () => ({ useWindowShown: () => ({ shown: true, error: null }) }));
 

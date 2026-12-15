@@ -9,7 +9,7 @@ import type { SettingsView } from "@/lib/ipc";
 
 vi.mock("@/lib/settings", () => ({ changeSetting: vi.fn() }));
 vi.mock("@/lib/defaults", () => ({ useDefaults: () => ({ state: null, error: null }), loadDefaults: () => undefined }));
-vi.mock("@/lib/cameras", () => ({ useCameras: () => ({ cameras: [{ id: "cam1", name: "Cam" }], error: null }), relistCameras: () => undefined }));
+vi.mock("@/lib/cameras", () => ({ useCameras: () => ({ cameras: [{ id: "cam1", name: "Cam" }], error: null }), listCameras: () => undefined, relistCameras: () => undefined }));
 vi.mock("./Discord", () => ({ DiscordRow: () => null }));
 
 import { AutoSwitches, recenterTip } from "./AutoSwitch";

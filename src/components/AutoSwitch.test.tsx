@@ -11,7 +11,7 @@ const changeSetting = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/settings", () => ({ changeSetting }));
 vi.mock("@/lib/defaults", () => ({ useDefaults: () => ({ state: null, error: null }), loadDefaults: () => undefined }));
 const listed = vi.hoisted(() => ({ cameras: [] as CameraInfo[] }));
-vi.mock("@/lib/cameras", () => ({ useCameras: () => ({ cameras: listed.cameras, error: null }), relistCameras: () => undefined }));
+vi.mock("@/lib/cameras", () => ({ useCameras: () => ({ cameras: listed.cameras, error: null }), listCameras: () => undefined, relistCameras: () => undefined }));
 
 import { AutoSwitches, recenterTip } from "./AutoSwitch";
 import { t } from "@/lib/i18n";
@@ -99,7 +99,7 @@ describe("the Auto inject and Auto webcam switches", () => {
     await asking("cam2");
     expect(container.querySelectorAll('[role="note"]').length).toBe(1);
     expect(bubble()!.querySelector("p")!.textContent).toBe("You're good to go. Start a supported game and have fun!");
-    expect(container.querySelector("#rail-webcam")!.closest("div")!.contains(bubble())).toBe(true);
+    expect(container.querySelector("#rail-webcam")!.closest("div.relative")!.contains(bubble())).toBe(true);
     await click(button("Got it"));
     expect(bubble()).toBeNull();
     expect(localStorage.getItem(SEND_OFF_READ)).toBe("1");
@@ -121,14 +121,14 @@ describe("the Auto inject and Auto webcam switches", () => {
     expect(bubble()!.querySelector("p")!.textContent).toBe("Auto webcam will use Cam unless you pick another here. Start a supported game and have fun!");
   });
 
-  it("sends the player off in words for the switches as they stand, beside the top of the box when there is no webcam to pick", async () => {
+  it("sends the player off in words for the switches as they stand, beside the webcam row when there is no webcam to pick", async () => {
     listed.cameras = [{ id: "cam1", name: "Cam" }];
     read(false);
     const line = () => bubble()!.querySelector("p")!.textContent;
     const byHand = "Before you play, start the webcam on the Tracker page or your own tracker. Then start a supported game and have fun!";
     await show(settings());
     expect(line()).toBe("You're good to go. Start a supported game and have fun!");
-    expect(bubble()!.parentElement).toBe(sw("rail-auto").closest(".border"));
+    expect(bubble()!.parentElement).toBe(container.querySelector('button[aria-label="Look again"]')!.closest(".relative"));
     expect(bubble()!.parentElement!.className).toContain("relative");
     await show({ ...settings(), auto_mode: false });
     expect(line()).toBe("You're good to go. Start a game from the Games page and have fun!");

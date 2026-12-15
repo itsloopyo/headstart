@@ -701,6 +701,7 @@
   "railctl.webcam.label": "เว็บแคม",
   "railctl.webcam.list_failed": "HeadStart ดึงรายชื่อกล้องไม่สำเร็จ",
   "railctl.webcam.never": "ไม่ต้องถามอีก",
+  "railctl.webcam.none": "ไม่พบเว็บแคม",
   "railctl.webcam.not_now": "ไว้ทีหลัง",
   "railctl.webcam.start": "เริ่มเว็บแคม",
   "railctl.webcam.stop": "หยุดเว็บแคม",

@@ -753,6 +753,7 @@
   "railctl.webcam.label": "Webkamera",
   "railctl.webcam.list_failed": "HeadStartu se nepodařilo zjistit kamery.",
   "railctl.webcam.never": "Už se neptat",
+  "railctl.webcam.none": "Nenalezena žádná webkamera",
   "railctl.webcam.not_now": "Teď ne",
   "railctl.webcam.start": "Spustit webkameru",
   "railctl.webcam.stop": "Zastavit webkameru",

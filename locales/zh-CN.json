@@ -701,6 +701,7 @@
   "railctl.webcam.label": "摄像头",
   "railctl.webcam.list_failed": "无法列出摄像头。",
   "railctl.webcam.never": "不再询问",
+  "railctl.webcam.none": "未找到摄像头",
   "railctl.webcam.not_now": "以后再说",
   "railctl.webcam.start": "启动摄像头",
   "railctl.webcam.stop": "停止摄像头",

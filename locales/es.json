@@ -727,6 +727,7 @@
   "railctl.webcam.label": "Webcam",
   "railctl.webcam.list_failed": "HeadStart no pudo listar las cámaras.",
   "railctl.webcam.never": "No volver a preguntar",
+  "railctl.webcam.none": "No se encontró ninguna webcam",
   "railctl.webcam.not_now": "Ahora no",
   "railctl.webcam.start": "Iniciar la webcam",
   "railctl.webcam.stop": "Detener la webcam",

@@ -701,6 +701,7 @@
   "railctl.webcam.label": "視訊鏡頭",
   "railctl.webcam.list_failed": "HeadStart 無法列出鏡頭。",
   "railctl.webcam.never": "不再詢問",
+  "railctl.webcam.none": "找不到視訊鏡頭",
   "railctl.webcam.not_now": "先不要",
   "railctl.webcam.start": "啟動視訊鏡頭",
   "railctl.webcam.stop": "停止視訊鏡頭",

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-import { LoaderCircle, Play, Square } from "lucide-react";
+import { LoaderCircle, Play, RefreshCw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { relistCameras, useCameras } from "@/lib/cameras";
+import { listCameras, relistCameras, useCameras } from "@/lib/cameras";
 import { problemOf, t, type Told } from "@/lib/i18n";
 import { ipc, type SettingsView, type WebcamView } from "@/lib/ipc";
 import { changeSetting } from "@/lib/settings";
@@ -68,12 +68,13 @@ export function RailWebcamStart({ webcam, onWebcam }: { webcam: WebcamView; onWe
 /** How often the cameras are listed again while the question waits on one being plugged in. */
 export const RELIST_MS = 3000;
 
-/** The webcam to track with, in the rail only while there is one to pick: more than one is
- * plugged in, or the one chosen is not. It shows the camera a running webcam is on, which Auto
- * webcam may have picked, and choosing another moves the tracking to it. When `ask` is now, a
- * bubble beside it asks for the pick until one is made or the player puts it off. The send-off,
- * while one is owed, shows once no question is left to ask: beside the picker, or with no picker
- * beside the top of the box the rail's controls are in. */
+/** The webcam to track with, and a button that looks for webcams again, for one plugged in while
+ * the window is in front. There is a picker only while there is one to pick: more than one is
+ * plugged in, or the one chosen is not. Otherwise the row names the only webcam, or says there is
+ * none. The picker shows the camera a running webcam is on, which Auto webcam may have picked, and
+ * choosing another moves the tracking to it. When `ask` is now, a bubble beside it asks for the
+ * pick until one is made or the player puts it off. The send-off, while one is owed, shows beside
+ * the row once no question is left to ask. */
 export function RailWebcam({
   saved,
   webcam,
@@ -112,6 +113,15 @@ export function RailWebcam({
     const timer = setInterval(relistCameras, RELIST_MS);
     return () => clearInterval(timer);
   }, [waiting]);
+  // Auto webcam lists the cameras itself, and can start one plugged in since this list was made.
+  const tracking = webcam?.camera ?? null;
+  const unlisted = tracking !== null && cameras !== null && !cameras.some((c) => c.id === tracking);
+  useEffect(() => {
+    if (unlisted) relistCameras();
+  }, [unlisted, tracking]);
+  // Each press turns the button's icon once: a listing is over too soon to see, and may find
+  // nothing new.
+  const [presses, setPresses] = useState(0);
   const choose = async (id: string) => {
     setWebcamBusy(true);
     setProblem(null);
@@ -135,7 +145,6 @@ export function RailWebcam({
       setProblem({ lead: "control.not_saved.setting", why: problemOf(e) });
     }
   };
-  if (!pick && !error) return bye && <SendOff {...bye} />;
   const on = webcam?.camera ?? saved;
   const known = pick && cameras.some((c) => c.id === on);
   // A camera that will not open stops the session after the move has answered. A session that
@@ -154,18 +163,22 @@ export function RailWebcam({
         }}
         className={`relative space-y-1.5 rounded-xl px-3 py-2.5 ${line ? "ring-2 ring-action/70" : ""}`}
       >
-        {pick && (
-          <>
-            <label htmlFor="rail-webcam" className="block text-sm text-ink">
-              {t("railctl.webcam.label")}
-            </label>
+        {pick ? (
+          <label htmlFor="rail-webcam" className="block text-sm text-ink">
+            {t("railctl.webcam.label")}
+          </label>
+        ) : (
+          <p className="text-sm text-ink">{t("railctl.webcam.label")}</p>
+        )}
+        <div className="flex items-center gap-2">
+          {pick ? (
             <Select
               id="rail-webcam"
               value={known && on !== null ? on : ""}
               disabled={busy}
               aria-describedby={line ? "rail-webcam-tip" : undefined}
               onChange={(e) => void choose(e.target.value)}
-              className="w-full"
+              className="min-w-0 flex-1"
             >
               {!known && (
                 <option value="" disabled>
@@ -178,8 +191,25 @@ export function RailWebcam({
                 </option>
               ))}
             </Select>
-          </>
-        )}
+          ) : (
+            <p role="status" className="min-w-0 flex-1 truncate text-sm text-muted" title={cameras?.[0]?.name}>
+              {cameras?.[0]?.name ?? (error ? "" : t(cameras ? "railctl.webcam.none" : "webcam.listing"))}
+            </p>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setPresses((n) => n + 1);
+              listCameras();
+            }}
+            aria-label={t("webcam.look_again")}
+            title={t("webcam.look_again")}
+            className="flex-none rounded-lg border border-line p-2 text-ink transition-colors hover:bg-raised disabled:opacity-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5 transition-transform duration-500 motion-reduce:transition-none" style={{ transform: `rotate(${presses * 360}deg)` }} aria-hidden />
+          </button>
+        </div>
         {error && (
           <p className="selectable text-xs text-fault">
             <Failed lead="railctl.webcam.list_failed" why={error} />

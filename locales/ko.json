@@ -701,6 +701,7 @@
   "railctl.webcam.label": "웹캠",
   "railctl.webcam.list_failed": "카메라 목록을 가져오지 못했습니다.",
   "railctl.webcam.never": "다시 묻지 않기",
+  "railctl.webcam.none": "웹캠을 찾을 수 없습니다",
   "railctl.webcam.not_now": "나중에",
   "railctl.webcam.start": "웹캠 시작",
   "railctl.webcam.stop": "웹캠 중지",

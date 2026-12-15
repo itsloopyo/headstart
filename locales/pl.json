@@ -753,6 +753,7 @@
   "railctl.webcam.label": "Kamerka",
   "railctl.webcam.list_failed": "Nie udało się pobrać listy kamer.",
   "railctl.webcam.never": "Nie pytaj więcej",
+  "railctl.webcam.none": "Nie znaleziono kamerki",
   "railctl.webcam.not_now": "Nie teraz",
   "railctl.webcam.start": "Uruchom kamerkę",
   "railctl.webcam.stop": "Zatrzymaj kamerkę",

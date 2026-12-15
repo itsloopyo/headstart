@@ -753,6 +753,7 @@
   "railctl.webcam.label": "Вебкамера",
   "railctl.webcam.list_failed": "Не вдалося отримати список камер.",
   "railctl.webcam.never": "Більше не питати",
+  "railctl.webcam.none": "Вебкамеру не знайдено",
   "railctl.webcam.not_now": "Не зараз",
   "railctl.webcam.start": "Запустити вебкамеру",
   "railctl.webcam.stop": "Зупинити вебкамеру",
