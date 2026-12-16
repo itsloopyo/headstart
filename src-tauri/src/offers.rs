@@ -78,7 +78,8 @@ pub async fn open_store_offer(app: AppHandle, key: String, store: Store, link: L
             Target::GogProduct(id) => stores::gog_page(id)?,
         };
         #[cfg(target_os = "linux")]
-        if address.starts_with("steam://") && stores::steam_is_picked()? {
+        // The desktop's own handler for steam:// may be another Steam than the one Play uses.
+        if address.starts_with("steam://") {
             let launch = stores::Launch { store: Store::Steam, file: address, args: None, root: None };
             return stores::launch(&launch).map_err(|e| e.to_string());
         }

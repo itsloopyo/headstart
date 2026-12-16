@@ -60,12 +60,6 @@ fn picked() -> Result<Option<Package>, String> {
     std::env::var_os(STEAM_VARIABLE).map(|name| Package::named(&name.to_string_lossy())).transpose()
 }
 
-/// Whether `STEAM_VARIABLE` picks a Steam, so every steam:// address has to go through `launch`
-/// and not the desktop's own handler.
-pub fn steam_is_picked() -> Result<bool, String> {
-    Ok(picked()?.is_some())
-}
-
 /// Where the Steam client is installed: the first of the places Steam's packages put it that
 /// holds its library list. None without Steam.
 pub fn steam_root() -> Result<Option<PathBuf>, String> {
@@ -228,32 +222,53 @@ fn elf_runs_on_its_own(head: &[u8]) -> bool {
     (0..usize::from(count)).any(|i| i.checked_mul(usize::from(size)).and_then(|at| phoff.checked_add(at)).and_then(u32_at) == Some(PT_INTERP))
 }
 
-/// The command that hands an address to Steam, and the arguments before the address: the steam
-/// on PATH, else the client's own launcher script, or the picked package's own command.
-fn steam_command() -> Result<Option<(PathBuf, Vec<String>)>, String> {
-    let pick = picked()?;
-    if pick.is_some() {
-        // snap and flatpak are there without their Steam.
-        steam_root()?;
+/// The package whose Steam `root` is, its links already followed.
+fn package_of(root: &Path, home: &Path) -> Package {
+    let real = |p: PathBuf| std::fs::canonicalize(&p).unwrap_or(p);
+    for (package, folder) in [(Package::Flatpak, home.join(".var/app").join(FLATPAK_APP)), (Package::Snap, home.join("snap/steam"))] {
+        // The Steam folder itself may be a link out of the package's own.
+        let linked = package.roots(home, home).into_iter().any(|r| real(r) == root);
+        if linked || root.starts_with(real(folder)) {
+            return package;
+        }
     }
-    if let Some(command) = std::env::var_os("PATH").and_then(|path| steam_command_on(&path, pick)) {
-        return Ok(Some(command));
-    }
-    if matches!(pick, Some(Package::Snap | Package::Flatpak)) {
-        return Ok(None);
-    }
-    Ok(steam_root()?.map(|r| r.join("steam.sh")).filter(|p| p.is_file()).map(|p| (p, Vec::new())))
+    Package::Deb
 }
 
-fn steam_command_on(path: &std::ffi::OsStr, pick: Option<Package>) -> Option<(PathBuf, Vec<String>)> {
-    let (program, args): (&str, &[&str]) = match pick {
+/// The command that hands an address to the Steam whose library Headstart reads, and the
+/// arguments before the address.
+fn steam_command() -> Result<Option<(PathBuf, Vec<String>)>, String> {
+    let pick = picked()?;
+    let root = steam_root()?;
+    let package = match (&root, dirs::home_dir()) {
+        (Some(root), Some(home)) => pick.or_else(|| Some(package_of(root, &home))),
+        _ => None,
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    Ok(steam_command_for(&path, root.as_deref(), package, pick.is_some()))
+}
+
+/// `steam_command` for the Steam at `root`: its package's own command, else the client's launcher
+/// script for one outside a sandbox. A Steam with no library yet is the steam on PATH.
+fn steam_command_for(path: &std::ffi::OsStr, root: Option<&Path>, package: Option<Package>, is_picked: bool) -> Option<(PathBuf, Vec<String>)> {
+    let own = steam_command_on(path, package);
+    if own.is_some() || matches!(package, Some(Package::Snap | Package::Flatpak)) {
+        return own;
+    }
+    // A removed .deb leaves its library behind, and the Snap's steam is then the one installed.
+    let other = if is_picked { None } else { steam_command_on(path, None) };
+    other.or_else(|| root.map(|r| r.join("steam.sh")).filter(|p| p.is_file()).map(|p| (p, Vec::new())))
+}
+
+fn steam_command_on(path: &std::ffi::OsStr, package: Option<Package>) -> Option<(PathBuf, Vec<String>)> {
+    let (program, args): (&str, &[&str]) = match package {
         None | Some(Package::Deb) => ("steam", &[]),
         Some(Package::Snap) => ("snap", &["run", "steam"]),
         Some(Package::Flatpak) => ("flatpak", &["run", FLATPAK_APP]),
     };
     std::env::split_paths(path)
         // Snap puts a steam of its own on PATH.
-        .filter(|d| pick != Some(Package::Deb) || !d.ends_with("snap/bin"))
+        .filter(|d| package != Some(Package::Deb) || !d.ends_with("snap/bin"))
         .map(|d| d.join(program))
         .find(|p| p.is_file())
         .map(|p| (p, args.iter().map(|a| a.to_string()).collect()))
@@ -414,7 +429,60 @@ mod tests {
     }
 
     #[test]
-    fn a_picked_steam_is_started_by_its_own_command() {
+    fn a_steam_is_known_by_the_folder_it_is_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(dir.path()).unwrap();
+        let data = home.join(".local/share");
+        let add = |root: &Path| {
+            std::fs::create_dir_all(root.join("steamapps")).unwrap();
+            std::fs::write(root.join("steamapps/libraryfolders.vdf"), b"").unwrap();
+        };
+        let found = || package_of(&steam_root_in(&home, &data, None).unwrap().unwrap(), &home);
+        let snap = home.join("snap/steam/common/.local/share/Steam");
+        add(&snap);
+        assert_eq!(found(), Package::Snap);
+        add(&home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"));
+        assert_eq!(found(), Package::Flatpak);
+        add(&data.join("Steam"));
+        assert_eq!(found(), Package::Deb);
+        std::fs::create_dir(home.join(".steam")).unwrap();
+        std::os::unix::fs::symlink(&snap, home.join(".steam/steam")).unwrap();
+        assert_eq!(found(), Package::Snap, "the link leads to the Snap's Steam");
+    }
+
+    #[test]
+    fn a_steam_folder_linked_to_another_place_keeps_its_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(dir.path()).unwrap();
+        let games = home.join("games/Steam");
+        std::fs::create_dir_all(&games).unwrap();
+        let data = home.join(".var/app/com.valvesoftware.Steam/.local/share");
+        std::fs::create_dir_all(&data).unwrap();
+        std::os::unix::fs::symlink(&games, data.join("Steam")).unwrap();
+        assert_eq!(package_of(&games, &home), Package::Flatpak);
+    }
+
+    #[test]
+    fn a_library_is_opened_by_the_steam_that_is_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (snap, usr, root) = (dir.path().join("snap/bin"), dir.path().join("usr/bin"), dir.path().join("Steam"));
+        for file in [snap.join("steam"), usr.join("steam"), root.join("steam.sh")] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"").unwrap();
+        }
+        let command = |folders: &[&PathBuf], package, is_picked| {
+            let path = std::env::join_paths(folders).unwrap();
+            steam_command_for(&path, Some(&root), Some(package), is_picked).map(|(program, _)| program)
+        };
+        assert_eq!(command(&[&snap, &usr], Package::Deb, false), Some(usr.join("steam")));
+        assert_eq!(command(&[&snap], Package::Deb, false), Some(snap.join("steam")), "the .deb is gone");
+        assert_eq!(command(&[&snap], Package::Deb, true), Some(root.join("steam.sh")));
+        assert_eq!(command(&[], Package::Deb, false), Some(root.join("steam.sh")));
+        assert_eq!(command(&[&usr], Package::Flatpak, false), None, "never its script outside the sandbox");
+    }
+
+    #[test]
+    fn each_steam_is_started_by_its_own_command() {
         let dir = tempfile::tempdir().unwrap();
         let (snap, usr) = (dir.path().join("snap/bin"), dir.path().join("usr/bin"));
         for (folder, programs) in [(&snap, &["steam"][..]), (&usr, &["steam", "snap", "flatpak"][..])] {
