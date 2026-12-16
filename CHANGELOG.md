@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.1.12] - 2026-12-16
+
+### Added
+
+- a button beside the sidebar's webcam picker looks for webcams again
+- Dead Space's head tracking covers the crosshair dot, aiming, walls, Isaac's head, death and cutscenes
+- Dead Space leaves pre-release
+- Aliens: Colonial Marines leaves pre-release
+- Far Cry 5 leaves pre-release
+- a game can ask players to leave head tracking off for its online versus mode
+- Hogwarts Legacy leaves pre-release
+- Far Cry 5 stops head tracking in menus, loads and Arcade PvP
+- DOOM Eternal leaves pre-release
+- the Getting started card can be dismissed and sits above the new games
+
+### Fixed
+
+- Restart to update shows a warning and holds its button while a game blocks the update
+- Dead Space's flashlight beam follows the head instead of staying on the gun
+- on Linux, HeadStart finds a Proton game whose window is not on the X display
+- Dead Space's gun no longer shimmers in first person while walking
+- MudRunner's side mirrors are seen through the cab's dirty windows
+- MudRunner's sun glow no longer flickers when the truck's mirrors are on screen
+- Colonial Marines' gun no longer drags with the head when aiming on an ultrawide screen
+- DOOM Eternal's gun no longer swings further than the world when the head turns
+- Far Cry 5 and 6 no longer pull the aim to your gaze when the sights come up
+- Metro Redux's crosshair stays where the shot lands at 32:9 when the head turns
+- DOOM Eternal's objective markers stay on what they mark when the head turns
+- Colonial Marines shows more at the sides on an ultrawide screen instead of zooming in
+- spells in first person fly from the eyes to the reticle in Hogwarts Legacy
+
 ## [0.1.11] - 2026-12-15
 
 ### Fixed
