@@ -11,11 +11,13 @@ declare -A packages=(
     [0.1.10]=28f0af11e8e3387135c809ce94ea7076bc9d6040cec4cc93c7e33d7cadfc2d60
     [0.1.12]=20c3f27b6646563cd42d9f798d5d51bc369ac945d3864369267472df23a972ac
 )
-proton=GE-Proton11-19
+proton=GE-Proton11-16
+proton_sha256=1e775fa903e002382917c9a05ca6d396b6d32770a5c2bb5b4457883063f3b032
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 out=$root/target/arm
+wine=$out/$proton
 runtime=${XDG_RUNTIME_DIR:?}
 wayland=${WAYLAND_DISPLAY:?this needs a Wayland desktop}
 # Without an X display 0.1.10 lists every Windows program, which hides what is tested here.
@@ -30,13 +32,12 @@ prepare_game() {
     podman image exists "$image" || podman build --build-arg "FEDORA=$fedora" -t "$image" -f "$here/Containerfile" "$here"
     # The _Data folder is what tells HeadStart the game is a Unity one, as Obra Dinn is.
     mkdir -p "$out/game/ObraDinn_Data/Managed" "$out/cargo-home"
-    if [[ ! -d $out/wine/files ]]; then
-        local from=https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$proton/$proton-aarch64
-        curl -fL --retry 3 -o "$out/proton.tar.gz" "$from.tar.gz"
-        [[ $(curl -fsSL "$from.sha512sum" | cut -d' ' -f1) == "$(sha512sum "$out/proton.tar.gz" | cut -d' ' -f1)" ]]
-        rm -rf "$out/wine.part" && mkdir "$out/wine.part"
-        tar -xzf "$out/proton.tar.gz" -C "$out/wine.part" --strip-components=1
-        rm -rf "$out/wine" "$out/proton.tar.gz" && mv "$out/wine.part" "$out/wine"
+    if [[ ! -d $wine ]]; then
+        curl -fL --retry 3 -o "$out/proton.tar.gz" "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$proton/$proton-aarch64.tar.gz"
+        echo "$proton_sha256  $out/proton.tar.gz" | sha256sum --check --quiet
+        rm -rf "$wine.part" && mkdir "$wine.part"
+        tar -xzf "$out/proton.tar.gz" -C "$wine.part" --strip-components=1
+        rm "$out/proton.tar.gz" && mv "$wine.part" "$wine"
     fi
     # It goes by a supported game's name, as Running games shows no others.
     "${run[@]}" -v "$root:/src" -w /src "$image" x86_64-w64-mingw32-gcc -O2 -mwindows -o target/arm/game/ObraDinn.exe dev/arm/game.c
@@ -105,7 +106,7 @@ beside_game() {
     local what=$1 version=$2 driver=$3 start=${4:-windows} at=$out/$2
     "${run[@]}" --network host --device /dev/dri \
         -v "$here/inside.sh:/inside.sh:ro" -v "$at/data:/usr/lib/Headstart:ro" -v "$at/headstart:/usr/bin/headstart:ro" \
-        -v "$out/wine:/wine:ro" -v "$out/game:/game:ro" -v "$at/home:/home/player" \
+        -v "$wine:/wine:ro" -v "$out/game:/game:ro" -v "$at/home:/home/player" \
         --tmpfs "$runtime:mode=0777" -v "$runtime/$wayland:$runtime/$wayland" -v "$runtime/bus:$runtime/bus" \
         -v /tmp/.X11-unix:/tmp/.X11-unix:ro -v "$XAUTHORITY:/xauthority:ro" \
         -e HOME=/home/player -e "XDG_RUNTIME_DIR=$runtime" -e "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" \
