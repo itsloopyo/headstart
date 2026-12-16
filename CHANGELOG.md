@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.14] - 2026-12-16
+
+### Added
+
+- System Shock 2: 25th Anniversary Remaster leaves pre-release
+
+### Fixed
+
+- on Linux, Install and Play open the Steam whose library HeadStart reads
+- on Linux, HeadStart reports a sandboxed game's files it cannot read instead of guessing
+
 ## [0.1.13] - 2026-12-16
 
 ### Added
