@@ -115,6 +115,12 @@ beside_game() {
         "$image" bash /inside.sh "$what" "$driver" "$start"
 }
 
+# Whether `version` is to find the game: 0.1.10 only through X11, and neither release by its Linux path.
+expected() {
+    local version=$1 driver=$2 start=$3
+    if [[ $version == tree || $start == windows && ($version != 0.1.10 || $driver == x11) ]]; then echo FOUND; else echo "NOT FOUND"; fi
+}
+
 case ${1:-} in
 open)
     prepare_game
@@ -125,14 +131,24 @@ check)
     prepare_game
     for version in 0.1.10 0.1.12 tree; do prepare "$version"; done
     echo
+    checks=0 wrong=0
     for start in windows linux; do
         for driver in x11 wayland; do
             for version in 0.1.10 0.1.12 tree; do
                 printf '%-7s %-8s started by its %-7s path: ' "$version" "$driver" "$start"
-                beside_game check "$version" "$driver" "$start"
+                want=$(expected "$version" "$driver" "$start")
+                checks=$((checks + 1))
+                if ! got=$(beside_game check "$version" "$driver" "$start") || [[ $got != "$want"* ]]; then
+                    wrong=$((wrong + 1))
+                    got+="   <- WRONG, expected $want"
+                fi
+                echo "$got"
             done
         done
     done
+    echo
+    echo "$checks checks, $wrong wrong"
+    [[ $wrong == 0 ]]
     ;;
 *)
     echo "usage: run.sh open <version> wayland|x11, or run.sh check" >&2

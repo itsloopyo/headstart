@@ -28,7 +28,9 @@ fi
 sleep 30
 kill -0 "$game" || { echo "the game did not stay open:"; tail -5 /tmp/wine.log; exit 1; }
 # The driver it was told to use is the one it has.
-pid=$(grep -l '^ObraDinn' /proc/[0-9]*/comm | head -1 | cut -d/ -f3)
+# A process that ends while /proc is read fails the grep, whether or not the game was found.
+pid=$(grep -ls '^ObraDinn' /proc/[0-9]*/comm | head -1 | cut -d/ -f3) || true
+[[ -n $pid ]] || { echo "the game is not among the running processes"; exit 1; }
 grep -q "wine$2" "/proc/$pid/maps" || { echo "the game does not draw through $2"; exit 1; }
 found=$(/usr/lib/Headstart/bin/headstart-cli list)
 if grep -q ObraDinn <<<"$found"; then echo "FOUND      $(grep ObraDinn <<<"$found" | tr -s ' ')"; else echo "NOT FOUND"; fi
