@@ -87,15 +87,22 @@ fn is_relative_windows_exe(arg: &str) -> bool {
     !rooted && arg.len() > 4 && arg.to_ascii_lowercase().ends_with(".exe")
 }
 
-/// The Windows path a Wine program was started as, or `None` for a process Wine does not run.
-/// Wine puts it first in the process's arguments, and runs every program through its loader
-/// (wine, wine64, wine64-preloader and the like). The path is relative where the program's
-/// parent started it so (Blue Estate's launcher starts ..\Win64\BEGame.exe); such a path says
-/// too little on its own, so it stands only where the loader is seen to be Wine's.
+/// Whether `arg` reads as the full Unix path of a Windows executable, which Wine also takes:
+/// `wine /games/Game.exe`, as a script or a launcher other than Steam may start a game.
+fn is_unix_exe(arg: &str) -> bool {
+    arg.starts_with('/') && arg.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// The path a Wine program was started as, or `None` for a process Wine does not run. Wine
+/// puts it first in the process's arguments, and runs every program through its loader (wine,
+/// wine64, wine64-preloader and the like). It is mostly a full Windows path. It is relative
+/// where the program's parent started it so (Blue Estate's launcher starts
+/// ..\Win64\BEGame.exe), and a Unix path where Wine was given one. Either of those says too
+/// little on its own, so it stands only where the loader is seen to be Wine's.
 fn windows_exe(pid: u32) -> Result<Option<String>, Error> {
     let Some(first) = arguments(pid)?.into_iter().next() else { return Ok(None) };
     let absolute = is_windows_exe(&first);
-    if !absolute && !is_relative_windows_exe(&first) {
+    if !absolute && !is_relative_windows_exe(&first) && !is_unix_exe(&first) {
         return Ok(None);
     }
     let loader = std::fs::read_link(proc_file(pid, "exe")).ok();
@@ -290,6 +297,9 @@ pub fn exe_path(pid: u32) -> Result<PathBuf, Error> {
     let name = windows_file_name(&windows);
     if let Some(mapped) = mapped_images(pid)?.into_iter().find(|p| windows_file_name(p).eq_ignore_ascii_case(name)) {
         return Ok(PathBuf::from(mapped));
+    }
+    if is_unix_exe(&windows) {
+        return Ok(PathBuf::from(windows));
     }
     let see = |inside: &Path| host_path(pid, inside);
     if is_relative_windows_exe(&windows) {
@@ -497,6 +507,9 @@ fn draws_through_wayland(files: &[String]) -> bool {
 
 /// Whether a program started as `path` is one of Wine's own, from the prefix's Windows folder.
 fn is_wine_s_own(path: &str) -> bool {
+    if is_unix_exe(path) {
+        return path.to_ascii_lowercase().contains("/drive_c/windows/");
+    }
     let path = path.strip_prefix("\\??\\").unwrap_or(path).replace('/', "\\").to_ascii_lowercase();
     path.get(1..).is_some_and(|p| p.starts_with(":\\windows\\"))
 }
@@ -667,6 +680,8 @@ mod tests {
         assert!(!is_relative_windows_exe(r"\\server\Game.exe"));
         assert!(!is_relative_windows_exe("/usr/bin/tool.exe"));
         assert!(!is_relative_windows_exe("bash"));
+        assert!(is_unix_exe("/games/Game.EXE"));
+        assert!(!is_unix_exe("/usr/bin/bash") && !is_unix_exe("Game.exe") && !is_unix_exe(r"Z:\games\Game.exe"));
         assert_eq!(windows_file_name(r"S:\steamapps\common\Subnautica\Subnautica.exe"), "Subnautica.exe");
     }
 
@@ -817,7 +832,9 @@ mod tests {
             assert_eq!(listed(vec![program(1, own, "/p/own.exe", 900)], &[]), [], "{own}");
             assert_eq!(listed(vec![program(1, own, "/p/own.exe", 900)], &[1]), [(1, false)], "{own}");
         }
+        assert_eq!(listed(vec![program(1, "/home/me/pfx/drive_c/windows/system32/winecfg.exe", "/p/own.exe", 900)], &[]), []);
         assert_eq!(listed(vec![program(1, r"C:\windows games\a.exe", "/p/a.exe", 900)], &[]), [(1, true)]);
+        assert_eq!(listed(vec![program(1, "/home/me/pfx/drive_c/Games/a.exe", "/p/a.exe", 900)], &[]), [(1, true)]);
         assert_eq!(listed(vec![program(1, "é.exe", "/p/é.exe", 900)], &[]), [(1, true)]);
     }
 
@@ -874,6 +891,28 @@ mod tests {
         let wine = Fake::start(&dir.path().join("bin"), "wine64-preloader", r"C:\g\Game.exe", dir.path());
         assert!(ran_for(wine.pid(), since_boot().unwrap()).unwrap() < WAYLAND_WAIT);
         assert!(ran_for(u32::MAX - 1, 0).is_err());
+    }
+
+    #[test]
+    fn finds_a_program_wine_started_by_its_unix_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("wine/bin");
+        let game = dir.path().join("My Games/Dinn");
+        std::fs::create_dir_all(&game).unwrap();
+        let exe = game.join("ObraDinn.exe");
+        std::fs::write(&exe, b"MZ").unwrap();
+        let path = exe.to_str().unwrap();
+
+        let wine = Fake::start(&bin, "wine64-preloader", path, dir.path());
+        assert_eq!(windows_exe(wine.pid()).unwrap().as_deref(), Some(path));
+        assert_eq!(exe_path(wine.pid()).unwrap(), exe);
+        assert!(games().iter().any(|(p, _)| *p == wine.pid()));
+        assert!(list_all().unwrap().contains(&(wine.pid(), "ObraDinn.exe".into())));
+        assert_eq!(running_in(&game).unwrap(), vec![(wine.pid(), exe.clone())]);
+
+        // A Linux program may be called anything: one not run by Wine is no game.
+        let native = Fake::start(&bin, "mono", path, dir.path());
+        assert_eq!(windows_exe(native.pid()).unwrap(), None);
     }
 
     #[test]
