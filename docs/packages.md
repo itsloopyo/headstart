@@ -171,7 +171,8 @@ standard error.
 Interface 1 fills in these placeholders:
 
 - `{package}`: the package's folder.
-- `{data}`: the game's own folder, `%AppData%\com.cameraunlock.desktop\games\<exe name without .exe>\`,
+- `{data}`: the game's own folder, `%AppData%\com.cameraunlock.desktop\games\<exe name without .exe>\`, or on
+  Linux `~/.local/share/com.cameraunlock.desktop/package-data/<exe name without .exe>/`,
   for the agent's settings and log. HeadStart creates it first.
 - `{port}`: the UDP port for player 1's tracking. Player 2 is the next port up, and so on. The app picks
   free ports. `headstart-cli inject` uses `--port`, or 4242.

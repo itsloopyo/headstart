@@ -27,7 +27,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::process::{self, host_path, is_x86, module_names, path_inside, root_drive, wine_prefix};
-use crate::Error;
+use crate::{sandbox, Error};
 
 /// How long the helper may take: Wine's start in the session, then the 30 s it gives the
 /// game's LoadLibraryW, as `inject` on Windows does.
@@ -66,8 +66,16 @@ pub fn check(pid: u32, dll: &Path) -> Result<(), Error> {
     }
     let (full, x86) = resolve(pid, dll)?;
     let session = Session::of(pid)?;
-    load_path(pid, &full)?;
     let helper = helper(x86)?;
+    if let Some(sandbox) = session.sandbox(pid)? {
+        // `inject` copies what this one hides.
+        sandbox::check(pid, &sandbox)?;
+        if !sandbox::is_ours(&full) {
+            seen_at(pid, &full)?;
+        }
+        return game_root(pid).map(|_| ());
+    }
+    load_path(pid, &full)?;
     if session.container.is_some() {
         seen_at(pid, &helper)?;
     }
@@ -96,8 +104,15 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), Error> {
     }
     let (full, x86) = resolve(pid, dll)?;
     let session = Session::of(pid)?;
-    let (dll_inside, load_as) = load_path(pid, &full)?;
-    let helper = helper(x86)?;
+    let mut helper = helper(x86)?;
+    let mut visible = full.clone();
+    if let Some(sandbox) = session.sandbox(pid)? {
+        sandbox::check(pid, &sandbox)?;
+        sandbox::link(pid, &sandbox)?;
+        visible = sandbox::backend(pid, &full)?;
+        helper = sandbox::helper(pid, &helper)?;
+    }
+    let (dll_inside, load_as) = load_path(pid, &visible)?;
     // The helper reads both where it runs.
     let (helper, dll_read) = if session.container.is_some() { (seen_at(pid, &helper)?, dll_inside) } else { (helper, full.clone()) };
     let exe = process::exe_path(pid)?;
@@ -303,6 +318,14 @@ fn owner(namespace: &File, name: &str) -> Result<File, Error> {
 }
 
 impl Session {
+    /// The Flatpak or Snap sandbox the game's container is of.
+    fn sandbox(&self, pid: u32) -> Result<Option<sandbox::Sandbox>, Error> {
+        if self.container.is_none() {
+            return Ok(None);
+        }
+        sandbox::of(pid)
+    }
+
     fn of(pid: u32) -> Result<Session, Error> {
         let prefix = wine_prefix(pid)?;
         let container = Container::of(pid)?;
@@ -374,11 +397,15 @@ fn seen_at(pid: u32, file: &Path) -> Result<PathBuf, Error> {
 /// path the game opens it by, through the drive the game's prefix maps the Unix root to.
 fn load_path(pid: u32, dll: &Path) -> Result<(PathBuf, String), Error> {
     let inside = seen_at(pid, dll)?;
-    let prefix = wine_prefix(pid)?;
-    let drive = root_drive(&host_path(pid, &prefix))
-        .ok_or_else(|| Error::Invalid(format!("no drive in the Wine prefix {} maps the Unix root /", prefix.display())))?;
-    let windows = format!("{drive}{}", inside.to_string_lossy().replace('/', "\\"));
+    let windows = format!("{}{}", game_root(pid)?, inside.to_string_lossy().replace('/', "\\"));
     Ok((inside, windows))
+}
+
+/// The drive the game's prefix maps the Unix root to.
+fn game_root(pid: u32) -> Result<String, Error> {
+    let prefix = wine_prefix(pid)?;
+    root_drive(&host_path(pid, &prefix))
+        .ok_or_else(|| Error::Invalid(format!("no drive in the Wine prefix {} maps the Unix root /", prefix.display())))
 }
 
 static BUNDLED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();

@@ -310,7 +310,18 @@ impl From<&str> for Msg {
 
 impl From<crate::Error> for Msg {
     fn from(e: crate::Error) -> Msg {
-        Msg::new(OTHER).because(e)
+        match e {
+            crate::Error::FlatpakClosed { app, .. } => crate::msg!("enable.flatpak_closed", app = app_name(&app)),
+            e => Msg::new(OTHER).because(e),
+        }
+    }
+}
+
+/// A Flatpak app by the name players know it by, where that is known, else by its id.
+pub fn app_name(id: &str) -> &str {
+    match id {
+        "com.valvesoftware.Steam" => "Steam",
+        id => id,
     }
 }
 

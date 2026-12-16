@@ -96,6 +96,26 @@ pub struct Enabled {
     waiting: Option<Msg>,
 }
 
+/// Lets the Flatpak app the game in `pid` runs in see HeadStart's folders, from its next start.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn allow_flatpak(app: AppHandle, pid: u32) -> Result<(), Msg> {
+    app.state::<App>().ready()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let allowed = headstart_core::sandbox::allow(pid)?;
+        crate::applog::line(&format!("the Flatpak app {allowed} may see HeadStart's folders from its next start"));
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+pub async fn allow_flatpak(pid: u32) -> Result<(), Msg> {
+    Err(format!("process {pid} runs in no Flatpak app").into())
+}
+
 /// Turns head tracking on by hand. `accepted_warning`: the player accepted the warning
 /// Headstart shows before it loads into a game with PunkBuster, for this load.
 #[tauri::command]

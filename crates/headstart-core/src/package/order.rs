@@ -8,6 +8,7 @@
 //! told apart and not loaded.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -66,16 +67,25 @@ impl Order {
     }
 }
 
+/// A new file at `path` in place of any there. A sandboxed game can write where its order and log
+/// go, and a link it left there would be followed to a file of the player's.
+pub(crate) fn write_new(path: &Path) -> std::io::Result<std::fs::File> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => std::fs::OpenOptions::new().write(true).create_new(true).open(path),
+    }
+}
+
 /// Leaves `order` for the backend about to be injected into `pid`, or, with None, makes sure
 /// no order is there: one left by an earlier process with the same id would be read as this one's.
 pub fn prepare(place: &Place, pid: u32, order: Option<&Order>) -> Result<(), Error> {
-    let path = place.order(pid);
+    let path = place.order(crate::process::file_pid(pid));
     match order {
         Some(order) => {
             let dir = path.parent().expect("an order is inside a folder");
             std::fs::create_dir_all(dir).map_err(|e| Error::Io { what: format!("making {}", dir.display()), source: e })?;
             let text = toml::to_string(order).map_err(|e| Error::Invalid(format!("writing the order for process {pid}: {e}")))?;
-            std::fs::write(&path, text).map_err(|e| Error::Io { what: format!("writing {}", path.display()), source: e })
+            write_new(&path).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| Error::Io { what: format!("writing {}", path.display()), source: e })
         }
         None => match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
@@ -136,6 +146,18 @@ mod tests {
         };
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/order/order.toml");
         assert_eq!(toml::to_string(&order).unwrap(), std::fs::read_to_string(fixture).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_left_where_a_file_goes_is_not_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (file, link) = (tmp.path().join("player's"), tmp.path().join("7.toml"));
+        std::fs::write(&file, "kept").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        write_new(&link).unwrap().write_all(b"order").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "kept");
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "order");
     }
 
     #[test]

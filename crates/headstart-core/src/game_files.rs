@@ -35,6 +35,17 @@ impl Known {
         Ok(Known { roaming, local })
     }
 
+    /// The folders of the game in `pid`: a Flatpak app's games log, and find their orders, in
+    /// the app's own data folder.
+    pub fn for_game(pid: u32) -> Result<Known, Error> {
+        #[cfg(target_os = "linux")]
+        if let Some(local) = crate::sandbox::flatpak_data(pid)? {
+            return Ok(Known { local, ..Known::from_os()? });
+        }
+        let _ = pid;
+        Known::from_os()
+    }
+
     /// Where Headstart keeps every game's settings file.
     pub fn games(&self) -> PathBuf {
         self.roaming.join(BUNDLE_ID).join("games")
@@ -198,12 +209,22 @@ impl Place {
     }
 
     /// The folder a package loaded into the game whose exe is `exe` keeps its own settings
-    /// and log in: a package's `{data}`.
+    /// and log in: a package's `{data}`. On Linux it is not in the games' settings folder, which a
+    /// Flatpak app may write (`sandbox`): a link left there would have a game that runs outside
+    /// the sandbox write its log over a file of the player's. One from a build that kept it there
+    /// is copied here first.
     pub fn package_data(&self, exe: &Path) -> Result<PathBuf, Error> {
         let stem = stem(exe)?;
         Ok(match self {
             Place::DataDir { folder, .. } => folder.join(format!("UniversalHeadTracking.{stem}")),
+            #[cfg(not(target_os = "linux"))]
             Place::Central(known) => known.games().join(stem),
+            #[cfg(target_os = "linux")]
+            Place::Central(known) => {
+                let data = known.local.join(BUNDLE_ID).join("package-data").join(&stem);
+                take_package_data(&known.games().join(&stem), &data)?;
+                data
+            }
         })
     }
 
@@ -223,6 +244,40 @@ fn stem(exe: &Path) -> Result<String, Error> {
         return Err(Error::Invalid(format!("{} has no name before its extension to make a folder of", exe.display())));
     }
     Ok(stem.into_owned())
+}
+
+/// Copies the files of `old` to `new`, where there is an old folder and no new one. A link in
+/// the old one is passed over.
+#[cfg(target_os = "linux")]
+fn take_package_data(old: &Path, new: &Path) -> Result<(), Error> {
+    let there = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    if new.exists() || !there(old) {
+        return Ok(());
+    }
+    let taking = new.with_extension("taking");
+    if there(&taking) {
+        std::fs::remove_dir_all(&taking).map_err(|e| Error::Io { what: format!("deleting {}", taking.display()), source: e })?;
+    }
+    copy_files(old, &taking)
+        .and_then(|()| std::fs::rename(&taking, new))
+        .map_err(|e| Error::Io { what: format!("copying {} to {}", old.display(), new.display()), source: e })
+}
+
+#[cfg(target_os = "linux")]
+fn copy_files(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (kind, to) = (entry.file_type()?, to.join(entry.file_name()));
+        if kind.is_dir() {
+            copy_files(&entry.path(), &to)?;
+        } else if kind.is_file() {
+            let mut file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(entry.path())?;
+            std::io::copy(&mut file, &mut std::fs::File::create(&to)?)?;
+        }
+    }
+    Ok(())
 }
 
 /// The game's settings file, after moving one from where builds before the central folders
@@ -273,6 +328,10 @@ pub fn take_old_settings(place: &Place, dll: &Path, exe: &Path) -> Result<PathBu
             Err(e) => format!("{step}; and the partial copy {} could not be deleted ({e})", taking.display()),
         }
     };
+    // Copying would follow one to the file it leads to.
+    if std::fs::symlink_metadata(&taking).is_ok_and(|m| m.is_symlink()) {
+        std::fs::remove_file(&taking).map_err(|e| Error::Io { what: format!("deleting the link {}", taking.display()), source: e })?;
+    }
     if let Err(e) = std::fs::copy(&old, &taking) {
         return Err(Error::Io { what: drop_taking(format!("copying {} to {}", old.display(), taking.display())), source: e });
     }
@@ -443,6 +502,25 @@ mod tests {
             assert!(matches!(central.package_data(Path::new(exe)), Err(Error::Invalid(_))), "{exe}");
             assert!(matches!(central.settings(Path::new(exe)), Err(Error::Invalid(_))), "{exe}");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_package_s_data_is_copied_once_out_of_the_games_folder_and_no_link_is_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let known = Known { roaming: tmp.path().join("config"), local: tmp.path().join("share") };
+        let old = known.games().join("PZ");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("CameraUnlock.ini"), "mine").unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", old.join("PZ.log")).unwrap();
+        let place = Place::Central(known.clone());
+        let data = place.package_data(Path::new("PZ.exe")).unwrap();
+        assert!(data.starts_with(&known.local));
+        assert_eq!(std::fs::read_to_string(data.join("CameraUnlock.ini")).unwrap(), "mine");
+        assert!(std::fs::symlink_metadata(data.join("PZ.log")).is_err());
+        std::fs::write(old.join("CameraUnlock.ini"), "changed").unwrap();
+        place.package_data(Path::new("PZ.exe")).unwrap();
+        assert_eq!(std::fs::read_to_string(data.join("CameraUnlock.ini")).unwrap(), "mine");
     }
 
     #[cfg(windows)]

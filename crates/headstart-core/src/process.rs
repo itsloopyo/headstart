@@ -13,7 +13,7 @@ use crate::Error;
 
 mod eos;
 #[cfg(target_os = "linux")]
-mod linux;
+pub(crate) mod linux;
 mod probe;
 #[cfg(windows)]
 mod windows;

@@ -34,7 +34,7 @@ windows-sys.workspace = true
 # their windows (titles, focus, closing) through X11, which XWayland gives them too.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
-x11rb = { version = "0.13", features = ["xtest", "xfixes"] }
+x11rb = { version = "0.13", features = ["res", "xtest", "xfixes"] }
 # The catalog's signature and Headstart's downloads, which Windows' CNG and WinHTTP do there.
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }

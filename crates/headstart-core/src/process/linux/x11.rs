@@ -2,7 +2,8 @@
 // Copyright (c) 2026 itsloopyo
 
 //! The windows of Wine programs, through X11: the window manager's client list, each window's
-//! _NET_WM_PID (Wine sets it to the Unix process id) and title, the active window, and closing
+//! _NET_WM_PID (Wine sets it to the Unix process id, which in a sandbox can be the sandbox's
+//! own) and title, the active window, and closing
 //! one; and the input the hotkeys and mouse look need: the keyboard's state, the pointer's
 //! buttons and cursor, and relative mouse moves through XTEST. Wine draws through X11 unless its
 //! Wayland driver is chosen, so under a Wayland desktop the games' windows are XWayland's. One
@@ -12,6 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use x11rb::connection::Connection;
+use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
 use x11rb::protocol::xfixes::ConnectionExt as _;
 use x11rb::protocol::xproto::{Atom, AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, KeyButMask, Keycode, Window, MOTION_NOTIFY_EVENT};
 use x11rb::protocol::xtest::ConnectionExt as _;
@@ -81,7 +83,20 @@ impl Display {
         Some(windows)
     }
 
+    /// The process a window is of, by its id here.
     fn pid(&self, w: Window) -> Option<u32> {
+        let named = self.named_pid(w)?;
+        Some(self.connected_pid(w).filter(|c| *c != named && super::file_pid(*c) == named).unwrap_or(named))
+    }
+
+    /// The process whose connection made the window, as the X server sees it.
+    fn connected_pid(&self, w: Window) -> Option<u32> {
+        let spec = ClientIdSpec { client: w, mask: ClientIdMask::LOCAL_CLIENT_PID };
+        let reply = self.conn.res_query_client_ids(&[spec]).ok()?.reply().ok()?;
+        reply.ids.iter().find(|id| id.spec.mask == ClientIdMask::LOCAL_CLIENT_PID)?.value.first().copied()
+    }
+
+    fn named_pid(&self, w: Window) -> Option<u32> {
         let reply = self.conn.get_property(false, w, self.atoms.wm_pid, AtomEnum::CARDINAL, 0, 1).ok()?.reply().ok()?;
         let pid = reply.value32()?.next();
         pid

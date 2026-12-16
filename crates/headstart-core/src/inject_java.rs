@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::game_files::{Known, Place};
-use crate::package::order::{JavaAgentOrder, Order};
+use crate::package::order::{write_new, JavaAgentOrder, Order};
 use crate::process;
-use crate::Error;
+use crate::{sandbox, Error};
 
 /// How long the JVM may take to open its attach socket.
 const SOCKET_TIMEOUT: Duration = Duration::from_secs(10);
@@ -43,14 +43,24 @@ pub fn check(pid: u32, dll: &Path) -> Result<(), Error> {
     if dll.file_name().is_none_or(|n| n != process::JAVA_BACKEND) {
         return Err(Error::Invalid(format!("process {pid} is a Linux Java game, which takes a package's Java agent and no {}", dll.display())));
     }
+    if let Some(sandbox) = sandbox::of(pid)? {
+        sandbox::check(pid, &sandbox)?;
+    }
     properties_jar(dll).map(|_| ())
 }
 
 /// Loads the package the order left for `pid` names.
 pub fn inject(pid: u32, dll: &Path) -> Result<(), Error> {
     check(pid, dll)?;
-    let place = Place::for_dll(dll, Known::from_os()?)?;
-    let path = place.order(pid);
+    let visible = match sandbox::of(pid)? {
+        Some(sandbox) => {
+            sandbox::link(pid, &sandbox)?;
+            sandbox::backend(pid, dll)?
+        }
+        None => dll.to_path_buf(),
+    };
+    let place = Place::for_dll(dll, Known::for_game(pid)?)?;
+    let path = place.order(process::file_pid(pid));
     let text = std::fs::read_to_string(&path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => Error::Invalid("this is the game's Linux version, and HeadStart has no package for it".into()),
         _ => io(format!("reading {}", path.display()))(e),
@@ -63,13 +73,13 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), Error> {
 
     let exe = process::exe_path(pid)?;
     let log = place.log(&exe, None)?;
-    let mut log = std::fs::File::create(&log).map_err(io(format!("writing {}", log.display())))?;
+    let mut log = write_new(&log).map_err(io(format!("writing {}", log.display())))?;
     let mut say = |line: String| writeln!(log, "[{}] {line}", clock()).map_err(io("writing the game's log"));
     say(format!("backend: Java, {} on Linux", exe.display()))?;
     say(format!("agent: {} {} from {}", order.id, order.version, order.package.display()))?;
     let properties = path.with_extension("properties");
     let began = Instant::now();
-    let result = load(pid, dll, agent, &properties);
+    let result = load(pid, &visible, agent, &properties);
     let _ = std::fs::remove_file(&properties);
     match result {
         Ok(()) => {
@@ -90,7 +100,7 @@ fn load(pid: u32, dll: &Path, agent: &JavaAgentOrder, properties: &Path) -> Resu
     let setter = seen(&properties_jar(dll)?)?;
     let jar = seen(&agent.jar)?;
     let text: String = agent.properties.iter().map(|(k, v)| format!("{}={}\n", escaped(k), escaped(v))).collect();
-    std::fs::write(properties, text).map_err(io(format!("writing {}", properties.display())))?;
+    write_new(properties).and_then(|mut f| f.write_all(text.as_bytes())).map_err(io(format!("writing {}", properties.display())))?;
     let socket = socket(pid)?;
     load_agent(pid, &socket, &format!("{}={}", setter.display(), seen(properties)?.display()))?;
     load_agent(pid, &socket, &jar.display().to_string())

@@ -271,6 +271,7 @@ pub fn run() {
             webcam::lan_address,
             firewall::firewall_state,
             firewall::allow_through_firewall,
+            enable::allow_flatpak,
             oldmods::oldmod_uninstall,
             oldmods::oldmod_keep,
             oldmods::oldmod_check,

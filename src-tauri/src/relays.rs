@@ -203,7 +203,7 @@ pub fn load_backend(app: &AppHandle, dll: &Path, pid: u32, by_hand: Option<(bool
     };
     let state = app.state::<App>();
     // A backend that can't open its log would leave the game showing as loading.
-    let place = game_files::Place::for_dll(dll, game_files::Known::from_os().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let place = game_files::Place::for_dll(dll, game_files::Known::for_game(pid).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     game_files::make_folders(&place).map_err(|e| e.to_string())?;
     let exe = process::exe_path(pid).map_err(|e| e.to_string())?;
     let file = game_files::take_old_settings(&place, dll, &exe).map_err(|e| e.to_string())?;

@@ -37,6 +37,8 @@ pub mod ports;
 pub mod prefs;
 pub mod process;
 pub mod profiled;
+#[cfg(target_os = "linux")]
+pub mod sandbox;
 #[cfg(test)]
 mod shipped;
 pub mod stores;
@@ -64,6 +66,9 @@ pub enum Error {
     /// The load thread is still running in the game and may yet load the DLL.
     #[error("LoadLibraryW in process {pid} did not return within {secs} s")]
     LoadTimedOut { pid: u32, secs: u32 },
+    /// The game runs in a Flatpak app that does not see HeadStart's folders (`sandbox::allow`).
+    #[error("{app} runs this game in a Flatpak sandbox that hides HeadStart's folders from it. Run headstart-cli flatpak-allow {pid}, then close the game and {app} and start them again")]
+    FlatpakClosed { app: String, pid: u32 },
     #[error("{0}")]
     Invalid(String),
 }

@@ -567,6 +567,8 @@ export const ipc = {
   /** `acceptedWarning`: the player accepted the warning for a game with PunkBuster, for this load. */
   enableGame: (pid: number, tryUntested: boolean, acceptedWarning = false) =>
     invoke<{ pid: number; relay_port: number | null; log: string | null; waiting: Told | null }>("enable_game", { pid, tryUntested, acceptedWarning }),
+  /** Lets the Flatpak app a game runs in see HeadStart's folders. It holds from the app's next start. */
+  allowFlatpak: (pid: number) => invoke<void>("allow_flatpak", { pid }),
   /** Null once the game has ended: the games list drops it a moment later. */
   gameStatus: (pid: number) => invoke<GameStatus | null>("game_status", { pid }),
   reportFiles: (pid: number) => invoke<ReportFiles>("report_files", { pid }),

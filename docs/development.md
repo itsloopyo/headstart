@@ -124,6 +124,17 @@ How it works there:
   session (`headstart-cli-x86.exe` for a 32-bit game, which a 64-bit program cannot list the modules of there),
   and that loads the DLL into the game (`inject_linux.rs`, `wine_load.rs`). If the game's
   wineserver has gone, it refuses, and doesn't start a new one.
+- **Snap and Flatpak.** Their games run in a sandbox, so the helper joins its namespaces, process ids
+  included, and looks for the wineserver in the sandbox's `/tmp`. HeadStart copies the backend
+  and the helper to `~/.local/share/com.cameraunlock.desktop/sandbox` when the game can't see them
+  (`sandbox.rs`). Nothing is written to the game's folder. A Snap game finds HeadStart's settings and
+  logs through links in the Snap's own config and data folders. Flatpak hides the home folder, so the
+  player lets the app see HeadStart's folders first: the button on the game's page, or
+  `headstart-cli flatpak-allow <pid>`, which both run `flatpak override --user`. The app may then write
+  the settings and only read the rest. Its games log to
+  `~/.var/app/<app>/data/com.cameraunlock.desktop/logs`.
+  `flatpak override --user --reset com.valvesoftware.Steam` takes that back, and with it every other
+  override you have set for Steam.
 - **Linux Java games.** Project Zomboid's own Linux version works without Wine. HeadStart attaches the
   package's agent through the JVM (`inject_java.rs`). The game still goes by its Windows exe name
   (`process/linux/native.rs`).

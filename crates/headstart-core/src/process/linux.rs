@@ -284,6 +284,18 @@ pub(crate) fn root_drive(prefix: &Path) -> Option<String> {
     drives.pop()
 }
 
+/// The id the process has where it runs, by which its backend names its files: a sandbox can
+/// have process ids of its own. One that is not running keeps the id it is asked by.
+pub fn file_pid(pid: u32) -> u32 {
+    let status = std::fs::read_to_string(proc_file(pid, "status")).unwrap_or_default();
+    own_id(&status).unwrap_or(pid)
+}
+
+/// NSpid lists a process's ids from the reader's namespace in to its own.
+fn own_id(status: &str) -> Option<u32> {
+    status.lines().find_map(|l| l.strip_prefix("NSpid:"))?.split_whitespace().last()?.parse().ok()
+}
+
 /// The full path of a process's executable, as the process's mount namespace names it: the
 /// image Wine mapped for the program it was started as, else that program's Windows path
 /// through the prefix's drives, or a relative one from its current folder.
@@ -663,7 +675,7 @@ pub fn backend_module(pid: u32) -> Result<Option<String>, Error> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -744,9 +756,28 @@ mod tests {
     }
 
     #[test]
+    fn a_process_s_files_go_by_its_innermost_id() {
+        assert_eq!(own_id("Name:\tGame.exe\nNSpid:\t43088\t65\n"), Some(65));
+        assert_eq!(own_id("NSpid:\t43088\n"), Some(43088));
+        assert_eq!(file_pid(std::process::id()), std::process::id());
+    }
+
+    #[test]
     fn plain_paths_lose_dots_without_following_links() {
         assert_eq!(lexically_plain(Path::new("/p/dosdevices/../drive_c/./x")), PathBuf::from("/p/drive_c/x"));
         assert_eq!(lexically_plain(Path::new("/../a")), PathBuf::from("/a"));
+    }
+
+    /// Starts a program this test has just copied. While another test's child is between fork and
+    /// exec it holds the copy open for writing, and Linux will not run it.
+    pub(crate) fn start_copy(command: &mut std::process::Command) -> std::process::Child {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match command.spawn() {
+                Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                started => return started.unwrap(),
+            }
+        }
     }
 
     /// A stand-in for a Wine program: a copy of bash under `loader`'s name, started as `arg0`
@@ -762,13 +793,9 @@ mod tests {
                 std::fs::create_dir_all(bin).unwrap();
                 std::fs::copy("/bin/bash", &exe).unwrap();
             }
-            let child = std::process::Command::new(&exe)
-                .arg0(arg0)
-                .args(["-c", "read -r _"])
-                .stdin(std::process::Stdio::piped())
-                .current_dir(cwd)
-                .spawn()
-                .unwrap();
+            let mut command = std::process::Command::new(&exe);
+            command.arg0(arg0).args(["-c", "read -r _"]).stdin(std::process::Stdio::piped()).current_dir(cwd);
+            let child = start_copy(&mut command);
             // The kernel shows the new name and folder once exec is done.
             let deadline = Instant::now() + Duration::from_secs(5);
             while arguments(child.id()).ok().and_then(|a| a.into_iter().next()).as_deref() != Some(arg0) {

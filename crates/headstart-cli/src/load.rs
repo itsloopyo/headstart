@@ -276,7 +276,7 @@ fn inject_into(json: bool, rest: &[String], pid: u32, consents: Consents) -> Res
     let port = port(rest)?;
     inject::check(pid, &dll)?;
     let own = place_files(&dll, option(rest, "--data-dir")?, &backend_folder()?)?;
-    let place = Place::for_dll(&dll, Known::from_os()?)?;
+    let place = Place::for_dll(&dll, Known::for_game(pid)?)?;
     // A backend that can't open its log would leave the game showing as loading.
     game_files::make_folders(&place)?;
     // Only Headstart's own backends kept their games' settings beside them in earlier builds.

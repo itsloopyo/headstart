@@ -55,6 +55,11 @@ pub(crate) fn image_of(process: &Handle, pid: u32) -> Result<PathBuf, Error> {
     Ok(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
 }
 
+/// The id the process's backend names its files by. On Linux a sandbox can have ids of its own.
+pub fn file_pid(pid: u32) -> u32 {
+    pid
+}
+
 /// When the process started, as a FILETIME in 100 ns ticks: with the id, it names one process,
 /// where the id alone can be reused once the process exits.
 pub fn started(pid: u32) -> Result<u64, Error> {

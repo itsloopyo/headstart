@@ -16,6 +16,7 @@ import { manualAnticheat, warnName } from "@/lib/manual";
 import type { WarnFor } from "./AnticheatWarning";
 import { DiscordLink } from "./Discord";
 import { Failed, type Failure } from "./Failed";
+import { closedFlatpak, FlatpakAccess } from "./FlatpakAccess";
 import { GameOptions } from "./GameOptions";
 import { MouseLook } from "./MouseLook";
 
@@ -138,6 +139,7 @@ export const GamePanel = memo(function GamePanel({
   // Auto inject's note for such a game says what the page already shows.
   const autoNote = manual && typeof game.auto_note === "object" && game.auto_note?.key === "auto.manual" ? null : game.auto_note;
   const failed: Failure | null = error ?? (pollError === null ? null : { lead: "game.error.status", why: pollError });
+  const flatpak = closedFlatpak(error?.why) ?? closedFlatpak(game.auto_note);
   const pending = game.info?.supported && game.info.profile?.state === "pending" ? game.info.profile.reason : null;
   const prerelease = game.info?.profile?.state === "named" ? (game.info.profile.prerelease ?? null) : null;
 
@@ -167,7 +169,9 @@ export const GamePanel = memo(function GamePanel({
         )}
       </header>
 
-      {failed && (
+      {flatpak && !loaded && <FlatpakAccess pid={game.pid} closed={flatpak} />}
+
+      {failed && !closedFlatpak(failed.why) && (
         <div role="alert" className="selectable flex gap-3 rounded-xl border border-fault/40 bg-fault/10 px-4 py-3 text-sm text-ink">
           <TriangleAlert className="mt-0.5 h-4 w-4 flex-none text-fault" aria-hidden />
           <span>
@@ -176,7 +180,7 @@ export const GamePanel = memo(function GamePanel({
         </div>
       )}
 
-      {autoNote && !(untested && !loaded) && !game.parked && (
+      {autoNote && !closedFlatpak(autoNote) && !(untested && !loaded) && !game.parked && (
         <p className="selectable text-sm text-muted">
           <Said msg={autoNote} />
         </p>

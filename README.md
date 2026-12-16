@@ -296,6 +296,9 @@ a terminal, and paste the output into [Discord](https://discord.gg/8H97rteh3b).
 If your phone's tracking doesn't reach HeadStart, your firewall may be blocking it.
 [Here's how to open the port](docs/trackers.md#nothing-arrives-from-my-phone).
 
+HeadStart also loads into games from the Snap and Flatpak versions of Steam. With Flatpak, HeadStart asks for access
+to its own folders the first time you turn on head tracking: press **Allow access**, then restart Steam.
+
 If a game has its own Linux version, pick a Proton version for it in Steam, under Properties >
 Compatibility. You don't need to do this for Project Zomboid. HeadStart tells you when a game
 is running its Linux version, and marks it on the Games page.

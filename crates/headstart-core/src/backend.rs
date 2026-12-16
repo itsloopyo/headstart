@@ -19,17 +19,31 @@ use crate::Error;
 /// then logs to the same name with its process id before `.log`, and that log, when there is
 /// one, is this process's.
 pub fn log_path(dll: &Path, game_exe: &Path, pid: u32) -> Result<PathBuf, Error> {
-    log_path_in(&Place::for_dll(dll, Known::from_os()?)?, game_exe, pid)
+    let log = log_path_in(&Place::for_dll(dll, Known::for_game(pid)?)?, game_exe, pid)?;
+    #[cfg(target_os = "linux")]
+    crate::sandbox::check_log(pid, &log)?;
+    Ok(log)
 }
 
 /// The same, in `place`.
 pub fn log_path_in(place: &Place, game_exe: &Path, pid: u32) -> Result<PathBuf, Error> {
-    let own = place.log(game_exe, Some(pid))?;
+    let named = crate::process::file_pid(pid);
+    let own = place.log(game_exe, Some(named))?;
     match std::fs::metadata(&own) {
+        // A sandbox gives each run of a game the same few ids, so an earlier run's can be there.
+        Ok(m) if named != pid && m.modified().is_ok_and(|written| written < started_at(pid)) => place.log(game_exe, None),
         Ok(_) => Ok(own),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => place.log(game_exe, None),
         Err(e) => Err(Error::Io { what: format!("looking for {}", own.display()), source: e }),
     }
+}
+
+/// When the process started, a second early for the clock ticks Linux counts it in, or the start
+/// of time for one that has ended.
+fn started_at(pid: u32) -> std::time::SystemTime {
+    const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
+    let ticks = crate::process::started(pid).unwrap_or(0).saturating_sub(UNIX_EPOCH_TICKS);
+    std::time::UNIX_EPOCH + std::time::Duration::from_secs((ticks / 10_000_000).saturating_sub(1))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

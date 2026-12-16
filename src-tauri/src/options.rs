@@ -75,7 +75,7 @@ fn game_files(app: &AppHandle, pid: u32) -> Result<GameFiles, String> {
     let backend = backend_of(&backends, &dll);
     let exe = process::exe_path(pid).map_err(|e| e.to_string())?;
     if let Some(entry) = package {
-        let place = game_files::Place::for_dll(&dll, game_files::Known::from_os().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let place = game_files::Place::for_dll(&dll, game_files::Known::for_game(pid).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         let folder = place.package_data(&exe).map_err(|e| e.to_string())?;
         return Err(format!("{} keeps its own settings, in {}", entry.name, folder.display()));
     }

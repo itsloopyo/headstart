@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameRow } from "@/lib/ipc";
 
 const ipcMock = vi.hoisted(() => ({
+  allowFlatpak: vi.fn(),
   enableGame: vi.fn(),
   gameStatus: vi.fn(),
   gameOptions: vi.fn(),
@@ -88,6 +89,31 @@ describe("a game's page", () => {
     await act(async () => turnOn().click());
     expect(ipcMock.enableGame).toHaveBeenCalledWith(4321, false);
     expect(onWarn).not.toHaveBeenCalled();
+  });
+
+  it("lets a Flatpak app see HeadStart's folders when asked to, then says to restart it", async () => {
+    const closed = { key: "enable.flatpak_closed", args: { app: "Steam" } };
+    const allowButton = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Allow access");
+    ipcMock.enableGame.mockRejectedValue(closed);
+    await render(game(null));
+    expect(allowButton()).toBeUndefined();
+    await act(async () => turnOn().click());
+    expect(container.querySelector('[role="status"]')!.textContent).toContain("Flatpak");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    ipcMock.allowFlatpak.mockRejectedValueOnce("no flatpak here");
+    await act(async () => allowButton()!.click());
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("no flatpak here");
+    ipcMock.allowFlatpak.mockResolvedValue(undefined);
+    await act(async () => allowButton()!.click());
+    expect(ipcMock.allowFlatpak).toHaveBeenLastCalledWith(4321);
+    expect(allowButton()).toBeUndefined();
+    expect(container.querySelector('[role="status"]')!.textContent).toContain("start them again");
+  });
+
+  it("offers the same when Auto inject met it, and says it once", async () => {
+    await render(game(null, { auto_note: { key: "enable.flatpak_closed", args: { app: "Steam" } } }));
+    expect(container.textContent!.split("Flatpak")).toHaveLength(2);
+    expect(container.textContent).toContain("Allow access");
   });
 
   it("says a pre-release game is parked, with what is still wrong, and offers no way to turn it on", async () => {

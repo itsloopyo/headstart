@@ -60,6 +60,9 @@ Commands:
                              written beside it. --port writes the tracker port into the game's
                              settings first; a game the catalog has a package for is given it
                              as the package's {port}, 4242 without --port
+  flatpak-allow <pid>        On Linux: let the Flatpak app a game runs in, such as Steam, see
+                             HeadStart's settings and backends, which its sandbox hides.
+                             inject says when a game needs it. It holds from the app's next start
   play <game> [--dll <path>] [--data-dir <folder>] [--port <n>] [--accept-online-warning] [--prerelease]
                              Start a game whose profile names how it starts without its
                              anti-cheat ([game.no_anticheat]) that way, load the backend once
@@ -493,6 +496,17 @@ fn run(args: Args) -> Result<(), Failure> {
         "play" => load::cmd_play(args.json, &args.rest),
         "status" => cmd_status(args.json, &args.rest),
         "centre" => cmd_centre(args.json, &args.rest),
+        #[cfg(target_os = "linux")]
+        "flatpak-allow" => {
+            reject_unknown(&args.rest, 1, &[])?;
+            let app = headstart_core::sandbox::allow(pid(&args.rest, "flatpak-allow")?)?;
+            if args.json {
+                println!("{}", json!({ "app": app }));
+            } else {
+                println!("{app} may see HeadStart's folders from its next start. Close it, and start it again.");
+            }
+            Ok(())
+        }
         "oldmods" => cmd_oldmods(args.json, &args.rest),
         "survey" => cmd_survey(args.json, &args.rest),
         // Not in the help: the content release workflow's check of what it built, run by the
@@ -636,6 +650,7 @@ fn error_kind(e: &Error) -> &'static str {
         Error::Io { .. } => "io",
         Error::AlreadyLoaded { .. } => "already-loaded",
         Error::LoadTimedOut { .. } => "timed-out",
+        Error::FlatpakClosed { .. } => "flatpak-closed",
         Error::Invalid(_) => "invalid",
     }
 }
