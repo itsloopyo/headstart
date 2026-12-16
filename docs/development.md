@@ -133,9 +133,9 @@ How it works there:
   and the helper to `~/.local/share/com.cameraunlock.desktop/sandbox` when the game can't see them
   (`sandbox.rs`). Nothing is written to the game's folder. A Snap game finds HeadStart's settings and
   logs through links in the Snap's own config and data folders. Flatpak hides the home folder, so the
-  player lets the app see HeadStart's folders first: the button on the game's page, or
-  `headstart-cli flatpak-allow <pid>`, which both run `flatpak override --user`. The app may then write
-  the settings and only read the rest. Its games log to
+  player lets the app see HeadStart's folders first: **Allow access** in the message across the top of
+  the window, or `headstart-cli flatpak-allow <pid>`, which both run `flatpak override --user`. The app
+  may then write the settings and only read the rest. Its games log to
   `~/.var/app/<app>/data/com.cameraunlock.desktop/logs`.
   `flatpak override --user --reset com.valvesoftware.Steam` takes that back, and with it every other
   override you have set for Steam.

@@ -4,7 +4,6 @@
 
 ### Added
 
-- HEADSTART_STEAM picks the deb, Snap or Flatpak Steam a development build on Linux uses
 - on Linux, the loader can enter a game's sandbox when it has process ids and a /tmp of its own
 - on Linux, head tracking loads into games from Snap and Flatpak Steam
 - the Flatpak access message shows across the top of every page
