@@ -77,6 +77,11 @@ pub async fn open_store_offer(app: AppHandle, key: String, store: Store, link: L
             Target::Open(address) => address,
             Target::GogProduct(id) => stores::gog_page(id)?,
         };
+        #[cfg(target_os = "linux")]
+        if address.starts_with("steam://") && stores::steam_is_picked()? {
+            let launch = stores::Launch { store: Store::Steam, file: address, args: None, root: None };
+            return stores::launch(&launch).map_err(|e| e.to_string());
+        }
         tauri_plugin_opener::open_url(&address, None::<&str>).map_err(|e| format!("Opening {address}: {e}"))
     })
     .await

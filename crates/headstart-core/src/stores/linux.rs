@@ -13,25 +13,88 @@ use super::steam::{steam_apps_in, steam_installs_in, SteamApp};
 use super::{Clients, Installs, Launch, Store};
 use crate::Error;
 
+/// Names the Steam a debug build uses on a PC with several: deb, snap or flatpak.
+const STEAM_VARIABLE: &str = "HEADSTART_STEAM";
+const FLATPAK_APP: &str = "com.valvesoftware.Steam";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Package {
+    /// The distribution's own package, or Valve's .deb.
+    Deb,
+    Snap,
+    Flatpak,
+}
+
+impl Package {
+    fn named(name: &str) -> Result<Package, String> {
+        match name {
+            "deb" => Ok(Package::Deb),
+            "snap" => Ok(Package::Snap),
+            "flatpak" => Ok(Package::Flatpak),
+            _ => Err(format!("{STEAM_VARIABLE} is deb, snap or flatpak, not {name}")),
+        }
+    }
+
+    /// Where this package puts the Steam client.
+    fn roots(self, home: &Path, data: &Path) -> Vec<PathBuf> {
+        match self {
+            Package::Deb => vec![
+                // A link Steam keeps to wherever it is installed.
+                home.join(".steam/steam"),
+                home.join(".steam/root"),
+                data.join("Steam"),
+                home.join(".steam/debian-installation"),
+            ],
+            // Their games' Wine sessions are in sandboxes of their own.
+            Package::Flatpak => vec![home.join(".var/app").join(FLATPAK_APP).join(".local/share/Steam")],
+            Package::Snap => vec![home.join("snap/steam/common/.local/share/Steam")],
+        }
+    }
+}
+
+/// The Steam `STEAM_VARIABLE` picks. Always None in a release build.
+fn picked() -> Result<Option<Package>, String> {
+    if !cfg!(debug_assertions) {
+        return Ok(None);
+    }
+    std::env::var_os(STEAM_VARIABLE).map(|name| Package::named(&name.to_string_lossy())).transpose()
+}
+
+/// Whether `STEAM_VARIABLE` picks a Steam, so every steam:// address has to go through `launch`
+/// and not the desktop's own handler.
+pub fn steam_is_picked() -> Result<bool, String> {
+    Ok(picked()?.is_some())
+}
+
 /// Where the Steam client is installed: the first of the places Steam's packages put it that
 /// holds its library list. None without Steam.
 pub fn steam_root() -> Result<Option<PathBuf>, String> {
     let Some(home) = dirs::home_dir() else { return Ok(None) };
     let data = dirs::data_dir().unwrap_or_else(|| home.join(".local/share"));
-    let candidates = [
-        // A link Steam keeps to wherever it is installed.
-        home.join(".steam/steam"),
-        home.join(".steam/root"),
-        data.join("Steam"),
-        home.join(".steam/debian-installation"),
-        // Flatpak and Snap; their games' Wine sessions are in sandboxes of their own.
-        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
-        home.join("snap/steam/common/.local/share/Steam"),
-    ];
-    Ok(candidates
+    steam_root_in(&home, &data, picked()?)
+}
+
+/// `steam_root` for a home folder, held to `pick`'s places when there is one: a picked Steam
+/// that is not there is an error, never another Steam.
+fn steam_root_in(home: &Path, data: &Path, pick: Option<Package>) -> Result<Option<PathBuf>, String> {
+    let packages = pick.map_or_else(|| vec![Package::Deb, Package::Flatpak, Package::Snap], |p| vec![p]);
+    let candidates: Vec<PathBuf> = packages.into_iter().flat_map(|p| p.roots(home, data)).collect();
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    // ~/.steam's links may lead into another package's Steam.
+    let others: Vec<PathBuf> = match pick {
+        Some(Package::Deb) => vec![real(&home.join(".var/app").join(FLATPAK_APP)), real(&home.join("snap/steam"))],
+        _ => Vec::new(),
+    };
+    let found = candidates
         .iter()
-        .find(|c| c.join("steamapps/libraryfolders.vdf").is_file())
-        .map(|c| std::fs::canonicalize(c).unwrap_or_else(|_| c.clone())))
+        .filter(|c| c.join("steamapps/libraryfolders.vdf").is_file())
+        .map(|c| real(c))
+        .find(|c| !others.iter().any(|o| c.starts_with(o)));
+    if found.is_none() && pick.is_some() {
+        let places = candidates.iter().map(|c| c.display().to_string()).collect::<Vec<_>>().join(", ");
+        return Err(format!("the Steam {STEAM_VARIABLE} picks has no library list; looked in {places}. Start that Steam once and sign in"));
+    }
+    Ok(found)
 }
 
 /// Every game Steam has fully installed, in every library on an attached drive. Steam's own
@@ -52,7 +115,7 @@ pub fn scan() -> Installs {
 
 /// Which stores Headstart can hand a launch to: Steam, when its client is installed.
 pub fn clients() -> Result<Clients, String> {
-    Ok(Clients { steam: steam_command().is_some(), epic: false, gog: false, microsoft: false, ubisoft: false })
+    Ok(Clients { steam: steam_command()?.is_some(), epic: false, gog: false, microsoft: false, ubisoft: false })
 }
 
 /// GOG Galaxy does not run on Linux, so nothing is owned through it.
@@ -165,10 +228,35 @@ fn elf_runs_on_its_own(head: &[u8]) -> bool {
     (0..usize::from(count)).any(|i| i.checked_mul(usize::from(size)).and_then(|at| phoff.checked_add(at)).and_then(u32_at) == Some(PT_INTERP))
 }
 
-/// The steam command: the one on PATH, else the client's own launcher script.
-fn steam_command() -> Option<PathBuf> {
-    let on_path = std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join("steam")).find(|p| p.is_file()));
-    on_path.or_else(|| steam_root().ok().flatten().map(|r| r.join("steam.sh")).filter(|p| p.is_file()))
+/// The command that hands an address to Steam, and the arguments before the address: the steam
+/// on PATH, else the client's own launcher script, or the picked package's own command.
+fn steam_command() -> Result<Option<(PathBuf, Vec<String>)>, String> {
+    let pick = picked()?;
+    if pick.is_some() {
+        // snap and flatpak are there without their Steam.
+        steam_root()?;
+    }
+    if let Some(command) = std::env::var_os("PATH").and_then(|path| steam_command_on(&path, pick)) {
+        return Ok(Some(command));
+    }
+    if matches!(pick, Some(Package::Snap | Package::Flatpak)) {
+        return Ok(None);
+    }
+    Ok(steam_root()?.map(|r| r.join("steam.sh")).filter(|p| p.is_file()).map(|p| (p, Vec::new())))
+}
+
+fn steam_command_on(path: &std::ffi::OsStr, pick: Option<Package>) -> Option<(PathBuf, Vec<String>)> {
+    let (program, args): (&str, &[&str]) = match pick {
+        None | Some(Package::Deb) => ("steam", &[]),
+        Some(Package::Snap) => ("snap", &["run", "steam"]),
+        Some(Package::Flatpak) => ("flatpak", &["run", FLATPAK_APP]),
+    };
+    std::env::split_paths(path)
+        // Snap puts a steam of its own on PATH.
+        .filter(|d| pick != Some(Package::Deb) || !d.ends_with("snap/bin"))
+        .map(|d| d.join(program))
+        .find(|p| p.is_file())
+        .map(|p| (p, args.iter().map(|a| a.to_string()).collect()))
 }
 
 /// Hands the launch to its store, the way the store's own shortcut does: a steam:// address to
@@ -177,8 +265,11 @@ fn steam_command() -> Option<PathBuf> {
 pub fn launch(l: &Launch) -> Result<(), Error> {
     let (program, args): (PathBuf, Vec<String>) = match l.store {
         Store::Steam => {
-            let steam = steam_command().ok_or_else(|| Error::Invalid("Steam is not installed, so HeadStart cannot start a Steam game".into()))?;
-            (steam, vec![l.file.clone()])
+            let (steam, mut args) = steam_command()
+                .map_err(Error::Invalid)?
+                .ok_or_else(|| Error::Invalid("Steam is not installed, so HeadStart cannot start a Steam game".into()))?;
+            args.push(l.file.clone());
+            (steam, args)
         }
         other => return Err(Error::Invalid(format!("HeadStart on Linux starts games through Steam only, and this one is installed from {}", other.label()))),
     };
@@ -300,8 +391,50 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_steam_is_the_only_one_looked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(dir.path()).unwrap();
+        let data = home.join(".local/share");
+        let deb = data.join("Steam");
+        let snap = home.join("snap/steam/common/.local/share/Steam");
+        for root in [&deb, &snap] {
+            std::fs::create_dir_all(root.join("steamapps")).unwrap();
+            std::fs::write(root.join("steamapps/libraryfolders.vdf"), b"").unwrap();
+        }
+        let root = |pick| steam_root_in(&home, &data, pick);
+        assert_eq!(root(None), Ok(Some(deb.clone())));
+        assert_eq!(root(Some(Package::Deb)), Ok(Some(deb)));
+        assert_eq!(root(Some(Package::Snap)), Ok(Some(snap)));
+        assert!(root(Some(Package::Flatpak)).unwrap_err().contains(".var/app/com.valvesoftware.Steam"));
+        std::fs::remove_dir_all(data.join("Steam")).unwrap();
+        std::fs::create_dir(home.join(".steam")).unwrap();
+        std::os::unix::fs::symlink(home.join("snap/steam/common/.local/share/Steam"), home.join(".steam/steam")).unwrap();
+        assert!(root(Some(Package::Deb)).is_err(), "the link leads to the Snap's Steam");
+        assert!(Package::named("apt").unwrap_err().contains("deb, snap or flatpak"));
+    }
+
+    #[test]
+    fn a_picked_steam_is_started_by_its_own_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let (snap, usr) = (dir.path().join("snap/bin"), dir.path().join("usr/bin"));
+        for (folder, programs) in [(&snap, &["steam"][..]), (&usr, &["steam", "snap", "flatpak"][..])] {
+            std::fs::create_dir_all(folder).unwrap();
+            for p in programs {
+                std::fs::write(folder.join(p), b"").unwrap();
+            }
+        }
+        let path = std::env::join_paths([&snap, &usr]).unwrap();
+        let command = |pick| steam_command_on(&path, pick).unwrap();
+        assert_eq!(command(None), (snap.join("steam"), vec![]));
+        assert_eq!(command(Some(Package::Deb)), (usr.join("steam"), vec![]));
+        assert_eq!(command(Some(Package::Snap)), (usr.join("snap"), vec!["run".to_string(), "steam".to_string()]));
+        assert_eq!(command(Some(Package::Flatpak)), (usr.join("flatpak"), vec!["run".to_string(), FLATPAK_APP.to_string()]));
+    }
+
+    #[test]
     fn the_steam_root_found_holds_its_library_list() {
-        if let Some(root) = steam_root().unwrap() {
+        let home = dirs::home_dir().unwrap();
+        if let Some(root) = steam_root_in(&home, &dirs::data_dir().unwrap(), None).unwrap() {
             assert!(root.join("steamapps/libraryfolders.vdf").is_file());
         }
     }

@@ -95,6 +95,14 @@ pixi run dev release     # the same with the release build
 pixi run package         # the tests, then target/release/bundle/deb, rpm and tar
 ```
 
+If you have more than one Steam, `HEADSTART_STEAM` picks the one a debug build lists games from, and
+installs and starts them through: `deb` (your distribution's own package counts too), `snap` or
+`flatpak`. Release builds ignore it. It doesn't change how HeadStart looks for running games.
+
+```sh
+HEADSTART_STEAM=snap pixi run dev
+```
+
 `pixi run test` runs the backends' tests under Wine. `scripts/wine-run.sh` picks the Wine: `HEADSTART_WINE`
 if you set it, then `wine` on your PATH, then the newest numbered Proton in your Steam libraries. The
 32-bit tests need a Wine that runs 32-bit programs (on Ubuntu, `wine32:i386` beside `wine64`). The tests
