@@ -137,13 +137,21 @@ function NewGamesSection({
   );
 }
 
-/** Shown until the tracker is live or a game is on: where to begin. */
-function SetupCard({ onTracker }: { onTracker: () => void }) {
+/** Marks the setup card dismissed, kept in the window's own storage as the tips are (lib/tips.ts). */
+const SETUP_DISMISSED = "setup-card-dismissed";
+
+/** Shown until the tracker is live or a game is on, or for good once dismissed: where to begin. */
+function SetupCard({ onTracker, onDismiss }: { onTracker: () => void; onDismiss: () => void }) {
   return (
     <section aria-labelledby="setup-title" className="rounded-xl border border-line/80 bg-panel/60 px-4 py-4">
-      <h2 id="setup-title" className="text-sm font-medium text-ink">
-        {t("games.setup.title")}
-      </h2>
+      <div className="flex items-start justify-between gap-4">
+        <h2 id="setup-title" className="text-sm font-medium text-ink">
+          {t("games.setup.title")}
+        </h2>
+        <button type="button" onClick={onDismiss} aria-describedby="setup-title" className={`${smallButton} flex-none`}>
+          {t("games.dismiss")}
+        </button>
+      </div>
       <ol className="mt-3 grid gap-3 sm:grid-cols-2">
         <li className="flex items-start gap-3">
           <Radar className="mt-0.5 h-4 w-4 flex-none text-muted" aria-hidden />
@@ -315,6 +323,11 @@ export const Games = memo(function Games({
     setDismissError(null);
     ipc.playDismiss(key).then(readPlays, (e) => setDismissError({ lead: "games.error.dismiss", why: problemOf(e) }));
   };
+  const [setupDismissed, setSetupDismissed] = useState(() => Boolean(localStorage.getItem(SETUP_DISMISSED)));
+  const dismissSetup = () => {
+    localStorage.setItem(SETUP_DISMISSED, "1");
+    setSetupDismissed(true);
+  };
   // What the last heart press changed, for a screen reader: the keyboard does not follow the tile.
   const [favouriteSaid, setFavouriteSaid] = useState("");
   // Where in which list a heart was pressed, until the page shows the change.
@@ -378,10 +391,10 @@ export const Games = memo(function Games({
         {favouriteSaid}
       </p>
       {finding && <Finder query={query} onQuery={setQuery} matches={matching.length} input={findInput} onClose={closeFinder} />}
+      {!trackerLive && !gameOn && !setupDismissed && <SetupCard onTracker={onTracker} onDismiss={dismissSetup} />}
       {fresh.length > 0 && !query.trim() && newView && (
         <NewGamesSection rows={fresh} installed={installed ? isInstalled : null} tile={tile} onDismiss={() => void dismissNew(newView.unshown)} />
       )}
-      {!trackerLive && !gameOn && <SetupCard onTracker={onTracker} />}
       {!catalog && !error && <p className="text-sm text-muted">{t("games.loading")}</p>}
 
       {[

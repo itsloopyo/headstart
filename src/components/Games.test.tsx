@@ -49,6 +49,9 @@ let root: Root;
 let newGamesListed!: () => void;
 
 beforeEach(() => {
+  // The test environment's localStorage keeps nothing; the window's WebView2 one does.
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -73,6 +76,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -1040,6 +1044,21 @@ describe("the Games page", () => {
       const on = { pid: 9, backend_loaded: true } as GameRow;
       await render({ trackerLive: false, games: [off, on] });
       expect(container.textContent).not.toContain("Set up your tracker");
+    });
+
+    it("puts the setup card over the new games, and keeps it away once dismissed", async () => {
+      ipc.newGames.mockResolvedValue({ unshown: ["Thief"], first_listed: { Thief: "2026-11-25" } });
+      const cards = () => [...container.querySelectorAll("section[aria-labelledby$='-title'] section")].map((s) => s.getAttribute("aria-labelledby"));
+      await render({ trackerLive: false });
+      expect(cards()).toEqual(["setup-title", "new-games-title"]);
+      const dismiss = [...container.querySelectorAll<HTMLButtonElement>('[aria-labelledby="setup-title"] button')].find((b) => b.textContent === "Dismiss")!;
+      await act(async () => dismiss.click());
+      expect(cards()).toEqual(["new-games-title"]);
+      expect(ipc.dismissNewGames).not.toHaveBeenCalled();
+      act(() => root.unmount());
+      root = createRoot(container);
+      await render({ trackerLive: false });
+      expect(cards()).toEqual(["new-games-title"]);
     });
   });
 });
