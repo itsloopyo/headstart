@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameRow } from "@/lib/ipc";
 
 const ipcMock = vi.hoisted(() => ({
-  allowFlatpak: vi.fn(),
   enableGame: vi.fn(),
   gameStatus: vi.fn(),
   gameOptions: vi.fn(),
@@ -63,8 +62,8 @@ const game = (manual: string | null, extra: Partial<GameRow> = {}): GameRow => (
   ...extra,
 });
 
-const render = (g: GameRow, onWarn = vi.fn()) =>
-  act(async () => root.render(<GamePanel game={g} shown trackerLive port={4242} onOldMod={vi.fn()} onWarn={onWarn} />));
+const render = (g: GameRow, onWarn = vi.fn(), onFlatpak = vi.fn()) =>
+  act(async () => root.render(<GamePanel game={g} shown trackerLive port={4242} onOldMod={vi.fn()} onWarn={onWarn} onFlatpak={onFlatpak} />));
 const turnOn = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Turn on head tracking")!;
 
 describe("a game's page", () => {
@@ -91,29 +90,15 @@ describe("a game's page", () => {
     expect(onWarn).not.toHaveBeenCalled();
   });
 
-  it("lets a Flatpak app see HeadStart's folders when asked to, then says to restart it", async () => {
+  it("leaves a Flatpak app that hides HeadStart's folders to the window to ask about", async () => {
     const closed = { key: "enable.flatpak_closed", args: { app: "Steam" } };
-    const allowButton = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Allow access");
     ipcMock.enableGame.mockRejectedValue(closed);
-    await render(game(null));
-    expect(allowButton()).toBeUndefined();
+    const onFlatpak = vi.fn();
+    await render(game(null, { auto_note: closed as GameRow["auto_note"] }), vi.fn(), onFlatpak);
     await act(async () => turnOn().click());
-    expect(container.querySelector('[role="status"]')!.textContent).toContain("Flatpak");
+    expect(onFlatpak).toHaveBeenCalledWith({ pid: 4321, closed });
+    expect(container.textContent).not.toContain("Flatpak");
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    ipcMock.allowFlatpak.mockRejectedValueOnce("no flatpak here");
-    await act(async () => allowButton()!.click());
-    expect(container.querySelector('[role="alert"]')!.textContent).toContain("no flatpak here");
-    ipcMock.allowFlatpak.mockResolvedValue(undefined);
-    await act(async () => allowButton()!.click());
-    expect(ipcMock.allowFlatpak).toHaveBeenLastCalledWith(4321);
-    expect(allowButton()).toBeUndefined();
-    expect(container.querySelector('[role="status"]')!.textContent).toContain("start them again");
-  });
-
-  it("offers the same when Auto inject met it, and says it once", async () => {
-    await render(game(null, { auto_note: { key: "enable.flatpak_closed", args: { app: "Steam" } } }));
-    expect(container.textContent!.split("Flatpak")).toHaveLength(2);
-    expect(container.textContent).toContain("Allow access");
   });
 
   it("says a pre-release game is parked, with what is still wrong, and offers no way to turn it on", async () => {
@@ -143,7 +128,7 @@ describe("a game's page", () => {
     expect(button(tryIt)).toBeUndefined();
     expect(turnOn()).toBeUndefined();
     await act(async () =>
-      root.render(<GamePanel game={game(null, { info, parked: why })} shown trackerLive={false} port={4242} onOldMod={vi.fn()} onWarn={vi.fn()} />),
+      root.render(<GamePanel game={game(null, { info, parked: why })} shown trackerLive={false} port={4242} onOldMod={vi.fn()} onWarn={vi.fn()} onFlatpak={vi.fn()} />),
     );
     expect(container.textContent).not.toContain("You can turn it on now");
     await render(game(null, { info }));
@@ -281,7 +266,7 @@ describe("a game's page", () => {
       ipcMock.gameStatus.mockResolvedValue({ loaded: true, status: null, log: "l" });
       const g = game("PunkBuster");
       const show = (shown: boolean) =>
-        act(async () => root.render(<GamePanel game={g} shown={shown} trackerLive port={4242} onOldMod={vi.fn()} onWarn={vi.fn()} />));
+        act(async () => root.render(<GamePanel game={g} shown={shown} trackerLive port={4242} onOldMod={vi.fn()} onWarn={vi.fn()} onFlatpak={vi.fn()} />));
       await show(true);
       expect(ipcMock.gameStatus).toHaveBeenCalledTimes(1);
       expect(ipcMock.oldmodCheck).toHaveBeenCalledTimes(1);

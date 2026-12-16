@@ -271,7 +271,7 @@ fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix }: Fixable)
 }
 
 fn could_not(why: Msg) -> Msg {
-    // The game's page puts this one right with a button, by its key.
+    // The window puts this one right with a button, and needs no more said around it.
     if why.key == "enable.flatpak_closed" {
         return why;
     }

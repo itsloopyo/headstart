@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { problemOf, t } from "@/lib/i18n";
 import { ipc, type PortError, type TrackerView } from "@/lib/ipc";
 import { changeSetting } from "@/lib/settings";
 import { portErrorText } from "@/lib/tracker";
+import { Band } from "./Band";
 import { primaryButton, secondaryButton } from "./buttons";
-import { Failed, type Failure } from "./Failed";
+import type { Failure } from "./Failed";
 import { firewallText, useFirewall } from "./Firewall";
 
 /** Across the top of every page but the Tracker page, which says the same in its own place, from
@@ -33,23 +34,6 @@ export function TrackerWarning({
   if (tracker.stopped) return null;
   if (tracker.error) return quietPort ? null : <PortWarning error={tracker.error} />;
   return <FirewallWarning watch={shown && warnFirewall && !fed} port={tracker.port} />;
-}
-
-function Band({ tone, text, children, error }: { tone: "fault" | "caution"; text: ReactNode; children?: ReactNode; error: Failure | null }) {
-  return (
-    <div
-      role="alert"
-      className={`flex flex-none flex-wrap items-center gap-x-6 gap-y-3 border-b px-8 py-3 text-sm ${tone === "fault" ? "border-fault/50 bg-fault/15" : "border-caution/40 bg-caution/10"}`}
-    >
-      <div className="selectable min-w-[280px] flex-1 text-ink">{text}</div>
-      {children && <div className="flex flex-none flex-wrap items-center gap-2">{children}</div>}
-      {error && (
-        <p className="selectable w-full text-fault">
-          <Failed {...error} />
-        </p>
-      )}
-    </div>
-  );
 }
 
 function PortWarning({ error }: { error: PortError }) {

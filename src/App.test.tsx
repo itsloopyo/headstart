@@ -13,6 +13,7 @@ const ipcMock = vi.hoisted(() => ({
   onTrayTracker: vi.fn(),
   onShowNewGames: vi.fn(),
   onSettingsChanged: vi.fn(),
+  allowFlatpak: vi.fn(),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
 const settings = vi.hoisted(() => ({
@@ -308,5 +309,121 @@ describe("what the window tells the rail's switches", () => {
     expect((await drawn({ shown: true, tracker: tracker({ stopped: true }) })).sendOffNow).toBe(false);
     expect((await drawn({ tracker: tracker({ error: { message: "port 4242 is in use" } }) })).sendOffNow).toBe(false);
     expect((await drawn({ tracker: tracker() })).sendOffNow).toBe(true);
+  });
+});
+
+describe("a game whose Flatpak app hides HeadStart's folders", () => {
+  const closed = { key: "enable.flatpak_closed", args: { app: "Steam" } } as unknown as GameRow["auto_note"];
+  const button = (label: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === label);
+  /** The list as it is after the next look at what runs. */
+  const running = async (...games: GameRow[]) => {
+    ipcMock.listGames.mockResolvedValue(games);
+    await pick({ pid: games[0]?.pid ?? 1, name: "F.E.A.R.", warn: null, error: null } as TrayAttach);
+    await act(async () => showNewGames());
+  };
+
+  it("is asked about on every page, and after Allow access the app's restart is asked for until a game loads", async () => {
+    ipcMock.allowFlatpak.mockResolvedValue(undefined);
+    ipcMock.listGames.mockResolvedValue([{ ...fear, auto_note: closed }]);
+    await show();
+    expect(container.textContent).toContain("The Games page");
+    expect(container.textContent).toContain("Flatpak");
+    expect(container.textContent).toContain("F.E.A.R.");
+    await act(async () => trayTracker({ error: null } as unknown as TrayTracker));
+    expect(container.textContent).toContain("The Tracker page");
+    await act(async () => button("Allow access")!.click());
+    expect(ipcMock.allowFlatpak).toHaveBeenCalledWith(4321);
+    expect(container.textContent).toContain("start them again");
+    // The game closed, then started again before its app was restarted.
+    await running();
+    expect(container.textContent).toContain("start them again");
+    await running({ ...fear, pid: 5, auto_note: closed });
+    expect(container.textContent).toContain("start them again");
+    expect(button("Allow access")).toBeUndefined();
+    await running({ ...fear, pid: 6, backend_loaded: true });
+    expect(container.textContent).not.toContain("start them again");
+    await running();
+    expect(container.textContent).not.toContain("start them again");
+  });
+
+  it("says why access could not be allowed, and goes when dismissed until another game meets it", async () => {
+    ipcMock.allowFlatpak.mockRejectedValue("no flatpak here");
+    ipcMock.listGames.mockResolvedValue([{ ...fear, auto_note: closed }]);
+    await show();
+    await act(async () => button("Allow access")!.click());
+    expect(container.textContent).toContain("no flatpak here");
+    await act(async () => button("Dismiss")!.click());
+    expect(container.textContent).not.toContain("Flatpak");
+    await running({ ...fear, pid: 5, auto_note: closed });
+    expect(container.textContent).toContain("Flatpak");
+    expect(container.textContent).not.toContain("no flatpak here");
+  });
+
+  it("keeps the restart message away once dismissed, after the game closes too", async () => {
+    ipcMock.allowFlatpak.mockResolvedValue(undefined);
+    ipcMock.listGames.mockResolvedValue([{ ...fear, auto_note: closed }]);
+    await show();
+    await act(async () => button("Allow access")!.click());
+    await act(async () => button("Dismiss")!.click());
+    await running();
+    expect(container.textContent).not.toContain("start them again");
+  });
+
+  it("is asked about when what turned the game on says more around the reason", async () => {
+    ipcMock.listGames.mockResolvedValue([{ ...fear, auto_note: { key: "play.note_failed", args: { why: closed } } as unknown as GameRow["auto_note"] }]);
+    await show();
+    expect(button("Allow access")).toBeDefined();
+  });
+
+  it("asks about the next game when one is dismissed, and again when Turn on fails for a dismissed one", async () => {
+    ipcMock.listGames.mockResolvedValue([
+      { ...fear, auto_note: closed },
+      { ...fear, pid: 5, auto_note: closed },
+    ]);
+    ipcMock.allowFlatpak.mockRejectedValue("no flatpak here");
+    await show();
+    await act(async () => button("Dismiss")!.click());
+    await act(async () => button("Allow access")!.click());
+    expect(ipcMock.allowFlatpak).toHaveBeenCalledWith(5);
+    await act(async () => button("Dismiss")!.click());
+    expect(button("Allow access")).toBeUndefined();
+    const again = { pid: 4321, name: "F.E.A.R.", warn: null, error: closed } as TrayAttach;
+    await pick(again);
+    expect(button("Allow access")).toBeDefined();
+    await act(async () => button("Dismiss")!.click());
+    expect(button("Allow access")).toBeUndefined();
+    await pick(again);
+    expect(button("Allow access")).toBeDefined();
+  });
+
+  it("does not carry a failure over to the next game", async () => {
+    ipcMock.allowFlatpak.mockRejectedValue("no flatpak here");
+    ipcMock.listGames.mockResolvedValue([{ ...fear, auto_note: closed }]);
+    await show();
+    await act(async () => button("Allow access")!.click());
+    expect(container.textContent).toContain("no flatpak here");
+    await running({ ...fear, pid: 5, auto_note: closed });
+    expect(button("Allow access")).toBeDefined();
+    expect(container.textContent).not.toContain("no flatpak here");
+  });
+
+  it("does not ask for another restart while a game started since waits to be turned on", async () => {
+    ipcMock.allowFlatpak.mockResolvedValue(undefined);
+    ipcMock.listGames.mockResolvedValue([{ ...fear, auto_note: closed }]);
+    await show();
+    await act(async () => button("Allow access")!.click());
+    await running({ ...fear, pid: 5 });
+    expect(container.textContent).not.toContain("start them again");
+    await running({ ...fear, pid: 5, auto_note: closed });
+    expect(container.textContent).toContain("start them again");
+  });
+
+  it("is asked about when the tray could not turn a game on", async () => {
+    ipcMock.listGames.mockResolvedValue([fear]);
+    await show();
+    expect(container.textContent).not.toContain("Flatpak");
+    await pick({ pid: 4321, name: "F.E.A.R.", warn: null, error: closed } as TrayAttach);
+    expect(container.textContent!.split("Flatpak")).toHaveLength(2);
+    expect(button("Allow access")).toBeDefined();
   });
 });

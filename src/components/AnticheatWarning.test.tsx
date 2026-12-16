@@ -30,7 +30,8 @@ afterEach(() => {
 
 const fear = { pid: 4321, name: "F.E.A.R.", anticheat: "PunkBuster" };
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text)!;
-const show = (onClose: () => void) => act(async () => root.render(<AnticheatWarning game={fear} onClose={onClose} />));
+const show = (onClose: () => void, onFlatpak = vi.fn()) =>
+  act(async () => root.render(<AnticheatWarning game={fear} onClose={onClose} onFlatpak={onFlatpak} />));
 
 describe("the PunkBuster warning", () => {
   it("says what turning it on means, in plain words, and starts on Cancel", async () => {
@@ -62,6 +63,17 @@ describe("the PunkBuster warning", () => {
     await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(ipcMock.enableGame).not.toHaveBeenCalled();
+  });
+
+  it("makes way for the window to ask about a Flatpak app that hides HeadStart's folders", async () => {
+    const closed = { key: "enable.flatpak_closed", args: { app: "Steam" } };
+    ipcMock.enableGame.mockRejectedValue(closed);
+    const onClose = vi.fn();
+    const onFlatpak = vi.fn();
+    await show(onClose, onFlatpak);
+    await act(async () => button("Turn it on").click());
+    expect(onFlatpak).toHaveBeenCalledWith({ pid: 4321, closed });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("stays open and says why when the game could not be turned on", async () => {

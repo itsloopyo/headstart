@@ -16,7 +16,7 @@ import { manualAnticheat, warnName } from "@/lib/manual";
 import type { WarnFor } from "./AnticheatWarning";
 import { DiscordLink } from "./Discord";
 import { Failed, type Failure } from "./Failed";
-import { closedFlatpak, FlatpakAccess } from "./FlatpakAccess";
+import { closedFlatpak, type ClosedGame } from "./FlatpakAccess";
 import { GameOptions } from "./GameOptions";
 import { MouseLook } from "./MouseLook";
 
@@ -32,6 +32,7 @@ export const GamePanel = memo(function GamePanel({
   port,
   onOldMod,
   onWarn,
+  onFlatpak,
 }: {
   game: GameRow;
   /** Headstart's window is on screen. Off screen the page asks the game nothing and keeps what it had. */
@@ -42,6 +43,8 @@ export const GamePanel = memo(function GamePanel({
   onOldMod: (offer: OldModOffer) => void;
   /** Opens the warning a game with PunkBuster needs accepted before Headstart turns it on. */
   onWarn: (game: WarnFor) => void;
+  /** Has the window ask to let this game's Flatpak app see HeadStart's folders. */
+  onFlatpak: (game: ClosedGame) => void;
 }) {
   const oldMod = useOldMod(game, shown);
   const [status, setStatus] = useState<GameStatus | null>(null);
@@ -127,7 +130,10 @@ export const GamePanel = memo(function GamePanel({
         if (o !== null) setOptions(o);
       }
     } catch (e) {
-      setError({ lead: "game.error.turn_on", why: problemOf(e) });
+      const why = problemOf(e);
+      const closed = closedFlatpak(why);
+      if (closed) onFlatpak({ pid: game.pid, closed });
+      else setError({ lead: "game.error.turn_on", why });
     } finally {
       setEnabling(false);
     }
@@ -139,7 +145,6 @@ export const GamePanel = memo(function GamePanel({
   // Auto inject's note for such a game says what the page already shows.
   const autoNote = manual && typeof game.auto_note === "object" && game.auto_note?.key === "auto.manual" ? null : game.auto_note;
   const failed: Failure | null = error ?? (pollError === null ? null : { lead: "game.error.status", why: pollError });
-  const flatpak = closedFlatpak(error?.why) ?? closedFlatpak(game.auto_note);
   const pending = game.info?.supported && game.info.profile?.state === "pending" ? game.info.profile.reason : null;
   const prerelease = game.info?.profile?.state === "named" ? (game.info.profile.prerelease ?? null) : null;
 
@@ -169,9 +174,7 @@ export const GamePanel = memo(function GamePanel({
         )}
       </header>
 
-      {flatpak && !loaded && <FlatpakAccess pid={game.pid} closed={flatpak} />}
-
-      {failed && !closedFlatpak(failed.why) && (
+      {failed && (
         <div role="alert" className="selectable flex gap-3 rounded-xl border border-fault/40 bg-fault/10 px-4 py-3 text-sm text-ink">
           <TriangleAlert className="mt-0.5 h-4 w-4 flex-none text-fault" aria-hidden />
           <span>

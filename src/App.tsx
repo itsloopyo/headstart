@@ -18,6 +18,7 @@ import { SettingsChangedOutside, SettingsError } from "@/components/SettingsErro
 import { OldModDialog } from "@/components/OldModDialog";
 import { AnticheatWarning, type WarnFor } from "@/components/AnticheatWarning";
 import { Failed, type Failure } from "@/components/Failed";
+import { closedFlatpak, FlatpakAccess, type ClosedGame } from "@/components/FlatpakAccess";
 import { ipc, type SettingsView } from "@/lib/ipc";
 import { problemOf, Said, setLanguage, t, type Told } from "@/lib/i18n";
 import { loadSettings, useSettings } from "@/lib/settings";
@@ -114,6 +115,8 @@ function Main({
   const [settingsError, setSettingsError] = useState<Failure | null>(null);
   // Why the tray's Attach menu could not turn a game on, shown until the player picks a game.
   const [trayFailed, setTrayFailed] = useState<{ pid: number; name: string; error: Told } | null>(null);
+  // The game a Turn on, on its page or in the tray, could not reach through its Flatpak app.
+  const [flatpak, setFlatpak] = useState<ClosedGame | null>(null);
   // Behind a dialog the page takes no clicks or focus.
   const body = useRef<HTMLDivElement>(null);
   const dialogShown = !!oldMods.shown || !!warning;
@@ -132,7 +135,9 @@ function Main({
       if (!live) return;
       setSelected(pick.pid);
       setPage("game");
-      setTrayFailed(pick.error ? { pid: pick.pid, name: pick.name, error: pick.error } : null);
+      const closed = closedFlatpak(pick.error);
+      if (closed) setFlatpak({ pid: pick.pid, closed });
+      setTrayFailed(pick.error && !closed ? { pid: pick.pid, name: pick.name, error: pick.error } : null);
       if (pick.warn) setWarning({ pid: pick.pid, name: pick.name, anticheat: pick.warn });
     });
     unlisten.catch((e) => live && setTrayError(problemOf(e)));
@@ -253,6 +258,7 @@ function Main({
           game={warning}
           // A load still running for a warning another replaced must not close the new one.
           onClose={() => setWarning((w) => (w?.pid === warning.pid ? null : w))}
+          onFlatpak={setFlatpak}
         />
       )}
       <ResizeEdges />
@@ -260,6 +266,7 @@ function Main({
         <TrackerChip tracker={tracker} webcam={webcamRunning} onOpen={openTracker} />
       </TitleBar>
       <div ref={body} className="flex min-h-0 flex-1 flex-col bg-base/[0.97]">
+        <FlatpakAccess games={games} reported={flatpak} />
         {tracker && page !== "tracker" && (
           <TrackerWarning
             tracker={tracker}
@@ -337,7 +344,7 @@ function Main({
               ) : game ? (
                 <>
                   {trayProblem}
-                  <GamePanel key={game.pid} game={game} shown={windowState.shown} trackerLive={live} port={port} onOldMod={oldMods.ask} onWarn={setWarning} />
+                  <GamePanel key={game.pid} game={game} shown={windowState.shown} trackerLive={live} port={port} onOldMod={oldMods.ask} onWarn={setWarning} onFlatpak={setFlatpak} />
                 </>
               ) : (
                 <>

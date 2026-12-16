@@ -6,6 +6,7 @@ import { LoaderCircle, TriangleAlert } from "lucide-react";
 import { problemOf, Safety, Said, t, type Key, type Msg } from "@/lib/i18n";
 import { ipc } from "@/lib/ipc";
 import { Failed, type Failure } from "./Failed";
+import { closedFlatpak, type ClosedGame } from "./FlatpakAccess";
 import { primaryButton, secondaryButton } from "./buttons";
 import { useDialogFocus } from "./useDialogFocus";
 
@@ -21,7 +22,16 @@ export interface WarnFor {
  * from its page or the tray's Attach menu. Turn on loads Headstart into the game; Cancel does
  * nothing. Nothing remembers the answer.
  */
-export function AnticheatWarning({ game, onClose }: { game: WarnFor; onClose: () => void }) {
+export function AnticheatWarning({
+  game,
+  onClose,
+  onFlatpak,
+}: {
+  game: WarnFor;
+  onClose: () => void;
+  /** Has the window ask to let this game's Flatpak app see HeadStart's folders. */
+  onFlatpak: (game: ClosedGame) => void;
+}) {
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState<Failure | null>(null);
 
@@ -32,7 +42,14 @@ export function AnticheatWarning({ game, onClose }: { game: WarnFor; onClose: ()
       await ipc.enableGame(game.pid, false, true);
       onClose();
     } catch (e) {
-      setProblem({ lead: "anticheat.warning.failed", why: problemOf(e) });
+      const why = problemOf(e);
+      const closed = closedFlatpak(why);
+      if (closed) {
+        onFlatpak({ pid: game.pid, closed });
+        onClose();
+        return;
+      }
+      setProblem({ lead: "anticheat.warning.failed", why });
       setWorking(false);
     }
   };
