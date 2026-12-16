@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs bwrap and leave to make user namespaces, which a CI runner may not give"]
+    #[ignore = "needs bwrap and leave to make user namespaces: pixi run test-sandbox"]
     fn a_flatpak_sandbox_is_refused_until_headstart_s_folders_show_in_the_app_s_own() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();

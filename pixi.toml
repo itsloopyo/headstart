@@ -277,6 +277,8 @@ native-wine-prefix = "bash scripts/wine-run.sh --init"
 native-test = { cmd = "ctest --test-dir native/build/x64 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-build", "native-wine-prefix"] }
 native-x86-test = { cmd = "ctest --test-dir native/build/x86 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-x86-build", "native-wine-prefix"] }
 test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-seh-check"] }
+# The Rust tests that start sandboxes with bwrap. Apart from `test`, since a system may refuse them.
+test-sandbox = "bash scripts/test-sandbox.sh"
 content-engines = { depends-on = ["native-test", "native-x86-test"] }
 # umask 022: as package's below.
 release-bundles = "bash -c 'umask 022 && node scripts/release-bundles.mjs'"

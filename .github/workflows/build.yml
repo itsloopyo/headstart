@@ -1,8 +1,8 @@
 # The push build. From `on:` to `jobs:` it is the fleet's
 # cameraunlock-core/scripts/templates/build-workflow.yml as it stands. Each job
 # (the Linux one is in linux.yml) runs the same `pixi run package` a developer
-# runs, which runs the tests and then builds the packages, so there is no test
-# step and no build logic here.
+# runs, which runs the tests and then builds the packages, so there is no build
+# logic here. Only the Linux sandbox tests, which `package` leaves out, have a step.
 
 name: Build
 

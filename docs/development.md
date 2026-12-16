@@ -103,6 +103,10 @@ installs and starts them through: `deb` (your distribution's own package counts 
 HEADSTART_STEAM=snap pixi run dev
 ```
 
+`pixi run test-sandbox` runs the tests that start programs in sandboxes like Flatpak's, and CI runs it on every
+build. It is apart from `pixi run test` because it needs `bwrap` and leave to make user namespaces, which
+Ubuntu 24.04 and later give only after `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+
 `pixi run test` runs the backends' tests under Wine. `scripts/wine-run.sh` picks the Wine: `HEADSTART_WINE`
 if you set it, then `wine` on your PATH, then the newest numbered Proton in your Steam libraries. The
 32-bit tests need a Wine that runs 32-bit programs (on Ubuntu, `wine32:i386` beside `wine64`). The tests

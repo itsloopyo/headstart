@@ -568,7 +568,7 @@ mod tests {
 
     /// A stand-in for the Steam Linux Runtime, where a folder of this test's is empty.
     #[test]
-    #[ignore = "needs bwrap and leave to make user namespaces, which a CI runner may not give"]
+    #[ignore = "needs bwrap and leave to make user namespaces: pixi run test-sandbox"]
     fn a_command_entered_into_a_game_s_container_sees_the_container_s_files() {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("marker");
@@ -581,10 +581,9 @@ mod tests {
     }
 
     /// A stand-in for Flatpak's sandbox, and for the Steam Linux Runtime's inside it.
-    /// Ubuntu's AppArmor profile for /usr/bin/bwrap refuses the inner one: there, run this in a
-    /// privileged container with a copy of bwrap at another path first on PATH.
+    /// Ubuntu's AppArmor profile for /usr/bin/bwrap refuses the inner one, so the task runs a copy.
     #[test]
-    #[ignore = "needs bwrap and leave to make user namespaces, which a CI runner may not give"]
+    #[ignore = "needs bwrap and leave to make user namespaces: pixi run test-sandbox"]
     fn a_command_entered_into_a_sandbox_has_the_sandbox_s_process_ids() {
         let flatpak = ["--unshare-user", "--unshare-pid", "--die-with-parent", "--bind", "/", "/", "--proc", "/proc", "--tmpfs", "/tmp"];
         let runtime = ["bwrap", "--unshare-user", "--bind", "/", "/", "--tmpfs", "/mnt"];
@@ -603,7 +602,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs bwrap and leave to make user namespaces, which a CI runner may not give"]
+    #[ignore = "needs bwrap and leave to make user namespaces: pixi run test-sandbox"]
     fn a_wineserver_in_a_sandbox_is_found_through_the_sandbox_s_root() {
         let prefix = format!("/tmp/headstart-sandboxed-prefix-{}", std::process::id());
         let script = format!(
@@ -617,7 +616,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs bwrap and leave to make user namespaces, which a CI runner may not give"]
+    #[ignore = "needs bwrap and leave to make user namespaces: pixi run test-sandbox"]
     fn a_command_killed_from_outside_a_sandbox_ends_inside_it() {
         let boxed = Boxed::start(&["--unshare-user", "--unshare-pid", "--die-with-parent", "--bind", "/", "/", "--proc", "/proc"]);
         let mut command = Command::new("sleep");
