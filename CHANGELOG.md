@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.13] - 2026-12-16
+
+### Added
+
+- HEADSTART_STEAM picks the deb, Snap or Flatpak Steam a development build on Linux uses
+- on Linux, the loader can enter a game's sandbox when it has process ids and a /tmp of its own
+- on Linux, head tracking loads into games from Snap and Flatpak Steam
+- the Flatpak access message shows across the top of every page
+
+### Fixed
+
+- on Linux, HeadStart finds a game started by its Linux path
+- DOOM Eternal's ability icons stay beside the crosshair when the head turns
+
 ## [0.1.12] - 2026-12-16
 
 ### Added
