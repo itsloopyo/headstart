@@ -21,3 +21,9 @@ exe = ["DOOMx64.exe", "DOOMx64vk.exe", "NewColossus_x64vk.exe"]
 [[game]]
 label = "id Tech 7"
 exe = ["TheGreatCircle.exe"]
+
+# id Tech 7: the bad FOVs check is inlined into two functions in DOOM Eternal; Render is the one
+# that also names the projection matrix's failed inverse.
+[[game]]
+label = "id Tech 7"
+exe = ["DOOMEternalx64vk.exe", "DOOMSandBox64vk.exe"]

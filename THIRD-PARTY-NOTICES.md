@@ -73,6 +73,8 @@ recorded in a profile or a comment was learnt from them.
 - NewDark's documentation as System Shock 2 installs it (`doc/material-format.txt`,
   `doc/new_config_vars.txt`): the Dark Engine's world unit and the screen shape its FOV
   setting is given for, in `native/dark/src/dark_math.h`.
+- PCGamingWiki: the history of Denuvo Anti-Cheat in DOOM Eternal, in
+  `native/idtech/profiles/DOOMEternalx64vk.toml`.
 - FXAA 3.11 by Timothy Lottes (NVIDIA): the algorithm, its default tuning numbers and
   the step sizes of quality preset 39 in `native/renderware/src/rw_fxaa_shader.cpp`.
   The shader itself is written here.

@@ -1,0 +1,149 @@
+schema = 1
+
+# Written 2026-11-11 from the Game Pass build 1.0.56.0 (candidate.cfg
+# 20260319-160805-nasty-zebra): its type tables, its code as read in the running game's memory, and
+# background rig runs in the campaign's first level (Hell on Earth).
+#
+# Not done: lean collision and the character's head are off, as in every
+# id Tech 5 and later game (the backend has neither yet).
+#
+# The owner played it and said it looks good (2026-12-16). Not seen in a run: the
+# third-person sequence and photo mode gates, Battlemode and the Steam build. The
+# orange icon to the right of the crosshair stays still on a head turn.
+
+[game]
+name = "DOOM Eternal"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 782330, read 2026-12-03)"
+engine = "idtech"
+exe = "DOOMEternalx64vk.exe"
+# The launcher's "Play with mods" starts doomSandBox\DOOMSandBox64vk.exe, the
+# modding build, instead (ipcAddonLog.txt, 2026-12-15). It has the same classes
+# and fields, its own saves, no anti-cheat strings, and starts offline with
+# Battlemode greyed out in its menu. Rig run 2026-12-15 19:34 in Hell on Earth
+# at 1280x720: at head yaw +20 the crosshair stayed on the door it was on, the
+# gun went with it and the shotgun's impacts landed there; the pose came off in
+# the opening cinematic and at the player's death, and back at the checkpoint.
+also_exe = ["DOOMSandBox64vk.exe"]
+# The Game Pass package (AppxManifest.xml Identity Name). Its one Application,
+# "Game", runs GameLaunchHelper.exe; MicrosoftGame.Config names
+# launcher\idTechLauncher.exe, which starts Content\DOOMEternalx64vk.exe.
+# "DOOM Eternal- Campaign" (BethesdaSoftworks.DOOMEternalCampaignPC) is a
+# licence package with this one as its MainPackageDependency and no exe.
+microsoft = "BethesdaSoftworks.DOOMEternal-PC"
+# Steam app 782330 is DOOM Eternal (store.steampowered.com/api/appdetails).
+# The Steam build was not on the machine and was never run.
+steam = 782330
+# No anti-cheat: nothing in the package's Content folder is one, the running
+# process (1.0.56.0) loaded no anti-cheat module, and the exe's strings hold no
+# VAC policy lines. The Steam exe was never on this machine, so its files and
+# strings were not read; Steam's appdetails carry no anti-cheat notice. PCGamingWiki records Denuvo Anti-Cheat added in
+# Update 1 (2020-05-14) and removed in Update 1.1 (2020-05-27). Battlemode is
+# online PvP (Steam category "Online PvP"), and the backend does not tell a match
+# from the campaign, so the player is asked before each run to leave head
+# tracking off for it (owner, 2026-12-15).
+anticheat = []
+online_mode = "Battlemode"
+# Render (RVA 0x1d6d960 in 1.0.56.0, the function that names both the bad
+# FOVs and the failed projection inverse) copies the view it is handed into
+# idRenderView.r (+0x289d0) and builds projection, view and viewProjection
+# and the frustum vectors from r; the pose goes into the handed view before
+# the call. Rig run 2026-11-11 12:37 in Hell on Earth: head yaw +60 and -60
+# and pitch +45 each beside the same view reached with the mouse (909 counts
+# for 60 degrees, 682 for pitch 45), the world identical with nothing missing
+# in screenshots of each pair.
+culling = "proven: rig run 2026-11-11 12:37, Hell on Earth: head yaw +60 and -60 and pitch +45 each beside the same view reached by the mouse, nothing missing"
+# Read live in play: world 89.98 by 58.72 degrees, hands and gun 73.78 by 45.79,
+# the second pair 71.98 by 44.46. Rig runs 2026-12-15 with the combat shotgun, head
+# yaw +20 and -20, hip and sights up, at 1280x720, 1280x548 and 1280x360: the
+# muzzle moved with the crosshair and the wall beside it, where before the fix it
+# moved 245 pixels against the crosshair's 172. Only that gun has been checked.
+weapon = "backend: native/idtech/src/idtech_model_fov.cpp: renderView_t.weaponFOVX/Y and customFOV2X/Y, which the gun's own projections are built from, are set to the world's fov_x/fov_y for the render call while the pose moves the view"
+
+# The game measures in metres: base\gameresources.resources gives particle
+# gravity 9.80000019, the Battlemode demons' maxStepHeight 0.076 and
+# maxJumpHeight 3 to 3.5.
+[view]
+units_per_metre = 1.0
+
+# The crosshair is the sprite "reticle" of swf/hud/hud_reticle.swf (the
+# sprite hook logged it drawn every frame, 2026-11-11). Eternal draws a
+# sprite's shapes from its flattened global transforms, which the backend
+# shifts for the sprite's draw (idtech_swf_flat.h). Rig run 2026-11-11 12:55:
+# the crosshair sat at x 343 of 1280 at head yaw +25 and at x 940 at yaw
+# -25, and the shotgun's impacts fired at yaw +25 landed around it, and around
+# the centre once the head came back to 0; at yaw +20 pitch +15 and with the sights up it stayed on them.
+# "hitFlash", beside it in the same file, holds the ticks drawn on a hit, which
+# stood at the middle of the screen while the head was turned. Rig run 2026-12-15
+# 19:55 (DOOMSandBox64vk.exe, 1280x360, head yaw +20): they sat in the crosshair.
+[reticle]
+sprites = ["reticle", "hitFlash"]
+aim_point = "<idPlayer>.focusTracker.focusTrace.tr.endpos"
+
+# The objective markers (idHUD_POI) are placed every frame by one projection,
+# which nameplates, damage numbers and status text share (idtech_discovery.h,
+# HudProjection: 0xf366b0 in 1.0.56.0). Rig run 2026-12-15 18:34 in Hell on
+# Earth at 1280x720: the "12.4m" marker stayed in the gateway it marks at head
+# yaw +20 and -20, pitch +12, yaw 15 with roll 20, and a 30 cm lean, and went
+# to the edge of the screen on the gateway's side at yaw +60 and -100 and
+# pitch -25. With the clean view read from the projection's own matrix, rig run
+# 19:57 (DOOMSandBox64vk.exe, 1280x360): the "164.3m" marker stayed at the edge
+# of the grate at head yaw +20 and -20, and yaw 15 pitch 8 roll 15. Nameplates, damage numbers and status text were not seen.
+[markers]
+hud = "idHUD_POI"
+
+# The sights: idPlayer.zoomedIn (one-bit bool, +0x736e in 1.0.56.0's type
+# tables). default.cfg binds MOUSE2 to "_zoom _altfire". Seen in the rig run
+# of 2026-11-11 12:55: MOUSE2 held read true, the view drew at 53.7 degrees
+# against 58.8, and the crosshair stayed on the impacts.
+[ads]
+aiming = "<idPlayer>.zoomedIn"
+
+# The player carries no light: the resource names hold no player
+# flashlight, only prop and cinematic torches.
+[lacks]
+light = "DOOM Eternal gives the player no flashlight"
+
+# Read 1 in the pause menu, which draws no world (rig run 2026-11-11 12:37).
+[[gate]]
+kind = "while_true"
+path = "<idPlayer>.playerHud.gameWasPaused"
+reason = "the pause menu"
+unreadable = "pass"
+
+# Read 66.69 in play (rig run 2026-11-11 12:37). The main menu has no player,
+# and its 3D camera turned with the head until this gate and the eye gate
+# below blocked when they do not read; with both blocking it stayed still at
+# head yaw 30 (rig run 2026-11-11 12:55, shots t3-menu, t3-menu-yaw30).
+[[gate]]
+kind = "while_below"
+value = 1
+path = "<idPlayer>.previousHealth"
+reason = "the player is dead"
+unreadable = "block"
+
+[[gate]]
+kind = "while_true"
+path = "<idPlayer>.hideHudForCinematic"
+reason = "a cinematic"
+cutscene = true
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "<idPlayer>.playingThirdPersonSequence"
+reason = "a third-person sequence"
+cutscene = true
+unreadable = "pass"
+
+[[gate]]
+kind = "while_true"
+path = "<idPlayer>.photoMode"
+reason = "photo mode"
+unreadable = "pass"
+
+# 0 units from the drawn eye in play (rig run 2026-11-11 12:37).
+[[gate]]
+kind = "view_near"
+path = "<idPlayer>.firstPersonViewOrigin"
+reason = "a camera that is not the player's eye"
+unreadable = "block"

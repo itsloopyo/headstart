@@ -45,7 +45,7 @@ cutscene = [
   "a scripted camera", "a scripted camera has the view", "a scripted camera (the intro or the rescue)",
   "a scripted scene that plays the player's body (LIMITVIEW_NARROW)",
   "a scripted scene that plays the player's body (LIMITVIEW_WIDE)",
-  "a screen, cutscene, dialogue or ragdoll has the camera", "cinematic", "cinematic view", "cutscene",
+  "a screen, cutscene, dialogue or ragdoll has the camera", "a cinematic", "a third-person sequence", "cinematic", "cinematic view", "cutscene",
   "cutscene (view target is a cine camera)", "cutscene head move", "cutscene or conversation", "cutscene without the game camera",
   "fly-by and countdown", "head locked (cutscene, mounted camera, photo lined up)",
   "in_play_b reads 0, as it does in the arrival cutscene", "matinee camera", "movie",
@@ -73,7 +73,7 @@ not_playing = [
   "the game is not being played",
 ]
 camera = [
-  "a camera other than the gameplay camera is drawn", "camera animation (ePlayerState_InteractiveCameraAnimation)",
+  "a camera other than the gameplay camera is drawn", "a camera that is not the player's eye", "camera animation (ePlayerState_InteractiveCameraAnimation)",
   "camera is not following a car", "camera path", "camera turned by the game", "free-fly camera",
   "Kamera camera mode", "looking through a placed or scripted camera", "main camera disabled",
   "not a camera the player steers", "not in the first-person view", "not the player's first-person camera",
