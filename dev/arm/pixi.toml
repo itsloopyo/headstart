@@ -1,0 +1,18 @@
+# Confirms on an ARM Linux machine (Fedora Asahi Remix) that HeadStart finds a game drawing through
+# Wine's Wayland driver: not in 0.1.10, and in 0.1.12. Nothing here is shipped, and no release
+# reads it. It is apart from the root manifest because a change to the root pixi.lock has the next
+# content release rebuild the engines (scripts/content-release.mjs).
+#
+#   pixi run -m dev/arm wayland 0.1.10    the stand-in game never comes up under Running games
+#   pixi run -m dev/arm wayland 0.1.12    it does, some 20 seconds after it starts
+#   pixi run -m dev/arm wayland tree      the source as it stands in this working copy
+#   pixi run -m dev/arm check             all three, in the terminal, with X11 to compare
+[workspace]
+name = "headstart-arm"
+channels = ["conda-forge"]
+platforms = ["linux-aarch64"]
+
+[tasks]
+wayland = { args = [{ arg = "version", default = "0.1.12" }], cmd = "bash run.sh open {{ version }} wayland", description = "Open a HeadStart release beside a stand-in game that draws through Wayland" }
+x11 = { args = [{ arg = "version", default = "0.1.12" }], cmd = "bash run.sh open {{ version }} x11", description = "The same, with the game drawing through X11, which every version finds" }
+check = { cmd = "bash run.sh check", description = "Whether 0.1.10, 0.1.12 and this working copy each find the game, on Wayland and on X11" }

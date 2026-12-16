@@ -1,0 +1,10 @@
+# What HeadStart builds with and what its window needs, so that none of it goes on the machine.
+ARG FEDORA
+FROM registry.fedoraproject.org/fedora:${FEDORA}
+RUN dnf -y install gcc gcc-c++ rust cargo git nodejs npm pkgconf-pkg-config \
+        openssl-devel dbus-devel gtk3-devel webkit2gtk4.1-devel libsoup3-devel librsvg2-devel \
+        libayatana-appindicator-gtk3-devel libxcb-devel \
+        mesa-dri-drivers mesa-libEGL mesa-libGL mesa-vulkan-drivers vulkan-loader zenity libnotify default-fonts glibc-langpack-en \
+        mingw64-gcc freetype fontconfig libwayland-client libwayland-egl libxkbcommon libX11 libXext libXrandr libXcursor libXi libXfixes libXrender libXcomposite gnutls \
+    && npm install --global --no-fund --no-audit pnpm@10.17.0 \
+    && dnf clean all
