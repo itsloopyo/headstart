@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <cameraunlock/memory/memory_view.h>
@@ -20,6 +21,16 @@
 // RenderSprite again. A sprite is moved by shifting the global translation of
 // every entry under it for the length of its draw.
 namespace uht::idtech::swf {
+
+// Whether a [reticle] sprites entry is the sprite named `sprite`. "file.swf:name" is that sprite
+// of that SWF only, for a name several HUD files use; `file` gives the SWF's name, asked for
+// only once the sprite's own name fits.
+template <typename File>
+bool EntryNames(std::string_view entry, std::string_view sprite, const File& file) {
+    const std::size_t colon = entry.rfind(':');
+    if (colon == std::string_view::npos) return entry == sprite;
+    return entry.substr(colon + 1) == sprite && entry.substr(0, colon) == file();
+}
 
 // Where it is all read, from the type tables.
 struct FlatLayout {

@@ -99,6 +99,9 @@ Profile Parse(const std::string& text, const std::string& source) {
     if (const toml::table* t = r.Section("reticle")) {
         uht::profile::ReadReticle(r, *t, p.reticle);
         p.reticleSprites = r.Strings(*t, "sprites");
+        for (const std::string& s : p.reticleSprites)
+            if (s.empty() || s.front() == ':' || s.back() == ':')
+                r.Fail("[reticle] sprites: a sprite is given by its name, or as \"file.swf:name\" with both");
         p.reticleGuis = r.Strings(*t, "guis");
         for (const std::string& g : p.reticleGuis)
             if (g.empty()) r.Fail("[reticle] guis: a GUI is named by the path the game loads it by");

@@ -385,6 +385,8 @@ bool Install(const Context& c) {
     } else if (p.reticleSprites.empty() && p.reticleGuis.empty()) {
         log::Line("hud: the crosshair stays where the game puts it: the profile names no [reticle] sprites, guis or windows");
         feature::Off("crosshair", "no profile names the crosshair sprites, GUIs or windows");
+    } else if (std::any_of(p.reticleSprites.begin(), p.reticleSprites.end(), [](const std::string& s) { return s.find(':') != std::string::npos; })) {
+        throw std::runtime_error("the profile's [reticle] sprites name a sprite's SWF file, which the id Tech backend tells apart only in a 64-bit game");
     } else if (!p.reticleSprites.empty() && !d.renderSprite) {
         Stays(d.renderSpriteWhy);
     } else if (!p.reticleGuis.empty() && !d.guiRedraw) {

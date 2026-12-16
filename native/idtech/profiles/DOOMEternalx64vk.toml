@@ -8,8 +8,7 @@ schema = 1
 # id Tech 5 and later game (the backend has neither yet).
 #
 # The owner played it and said it looks good (2026-12-16). Not seen in a run: the
-# third-person sequence and photo mode gates, Battlemode and the Steam build. The
-# orange icon to the right of the crosshair stays still on a head turn.
+# third-person sequence and photo mode gates, Battlemode and the Steam build.
 
 [game]
 name = "DOOM Eternal"
@@ -75,8 +74,13 @@ units_per_metre = 1.0
 # "hitFlash", beside it in the same file, holds the ticks drawn on a hit, which
 # stood at the middle of the screen while the head was turned. Rig run 2026-12-15
 # 19:55 (DOOMSandBox64vk.exe, 1280x360, head yaw +20): they sat in the crosshair.
+# The flame belch, chainsaw fuel and grenade icons beside the crosshair are
+# "hudElement" of their own file, a name seven other HUD files use too. Rig run
+# 2026-12-16 00:37 (DOOMSandBox64vk.exe, Horde, 1280x720): they kept their places
+# around the crosshair at head yaw +20 and -20, and yaw 10 pitch 12 roll 15, and
+# the rest of the HUD stayed where it was.
 [reticle]
-sprites = ["reticle", "hitFlash"]
+sprites = ["reticle", "hitFlash", "swf/hud/hud_abilityindicators_singlestack.swf:hudElement"]
 aim_point = "<idPlayer>.focusTracker.focusTrace.tr.endpos"
 
 # The objective markers (idHUD_POI) are placed every frame by one projection,

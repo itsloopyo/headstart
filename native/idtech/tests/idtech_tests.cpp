@@ -1142,6 +1142,9 @@ void TestProfile() {
         CHECK(none && !none->reticleInWorld);
     }
     CHECK(Refused("schema = 1\n[reticle]\nplaced_in_world = true\nsprites = [\"a\"]\n", "give one or the other"));
+    CHECK(Parsed("schema = 1\n[reticle]\nsprites = [\"a.swf:b\"]\n"));
+    for (const char* bad : {"", ":b", "a.swf:"})
+        CHECK(Refused(std::string{"schema = 1\n[reticle]\nsprites = [\""} + bad + "\"]\n", "with both"));
     {
         const auto d = Parsed("schema = 1\n[reticle]\nelement = \"idLogicUISystemController_CrosshairRelic.spriteParent\"\n"
                               "element_update = \"crosshairUpdateIndex\"\n[markers]\nelement = \"idLogicUIInworldMarkerElement\"\n");
@@ -2275,6 +2278,16 @@ void TestSwfLayout() {
 
 // Flat transforms in the FlatLayout the swf finders take.
 void TestSwfFlat() {
+    {
+        int asked = 0;
+        const auto file = [&asked] { ++asked; return std::string{"swf/hud/a.swf"}; };
+        CHECK(swf::EntryNames("reticle", "reticle", file));
+        CHECK(!swf::EntryNames("reticle", "hitFlash", file));
+        CHECK(!swf::EntryNames("swf/hud/a.swf:hudElement", "reticle", file));
+        CHECK_EQ(asked, 0);
+        CHECK(swf::EntryNames("swf/hud/a.swf:hudElement", "hudElement", file));
+        CHECK(!swf::EntryNames("swf/hud/b.swf:hudElement", "hudElement", file));
+    }
     using namespace uht::idtech::swf;
     const FlatLayout l{0x18, 0x10, 0x80, 0x40, 0x2c, 0x30, 0x70, 0x40, 0x8, 0x30, 0, 8};
     struct Tree {

@@ -55,7 +55,8 @@ struct Profile : uht::profile::Shared<Path> {
     // [collision]: the lean kept out of walls by the render world's Trace.
     uht::profile::CollisionShared collision;
     // [reticle] sprites: the Flash HUD sprites that are the crosshair, drawn
-    // on the clean aim; none leaves the crosshair where the game puts it.
+    // on the clean aim; none leaves the crosshair where the game puts it. In a
+    // 64-bit game "file.swf:name" is that sprite of that SWF only.
     uht::profile::ReticleShared reticle;
     std::vector<std::string> reticleSprites;
     // [reticle] guis: Doom 3's GUIs that are the crosshair, by the name the

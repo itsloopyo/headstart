@@ -54,12 +54,19 @@ bool FirstSaid(const std::string& name, std::uint8_t what) {
     return (g_swfSaid[static_cast<std::size_t>(&name - g_sprites.data())].fetch_or(what, std::memory_order_relaxed) & what) == 0;
 }
 
-// The profile's name of `sprite`, or nothing when it is not one of them.
-const std::string* SwfName(std::uintptr_t sprite) {
+// The SWF's name.
+std::string SwfFile(std::uintptr_t swf) {
+    const std::uintptr_t named = g_swf.swfResource >= 0 ? g_mem.Ptr(swf + static_cast<std::uintptr_t>(g_swf.swfResource)) : swf;
+    if (!named) return "an SWF with no resource";
+    return g_mem.Ascii(g_mem.Ptr(named + static_cast<std::uintptr_t>(g_swf.swfName)), 256);
+}
+
+// The profile's entry for `sprite` of `swf`, or nothing when it is not one of them.
+const std::string* SwfName(std::uintptr_t swf, std::uintptr_t sprite) {
     const std::string name = g_mem.Ascii(g_mem.Ptr(sprite + static_cast<std::uintptr_t>(g_swf.spriteName)), kNameMax);
     if (name.empty()) return nullptr;
     for (const std::string& s : g_sprites)
-        if (s == name) return &s;
+        if (swf::EntryNames(s, name, [swf] { return SwfFile(swf); })) return &s;
     return nullptr;
 }
 
@@ -91,13 +98,6 @@ bool SwfGui(std::uintptr_t gui, float& width, float& height) {
                   static_cast<unsigned long long>(gui), read ? "read" : "not readable", viewport[0], viewport[1], viewport[2], viewport[3], flags,
                   virtualWidth, virtualHeight, scale[0], scale[1]);
     return false;
-}
-
-// The SWF's name, for the log.
-std::string SwfFile(std::uintptr_t swf) {
-    const std::uintptr_t named = g_swf.swfResource >= 0 ? g_mem.Ptr(swf + static_cast<std::uintptr_t>(g_swf.swfResource)) : swf;
-    if (!named) return "an SWF with no resource";
-    return g_mem.Ascii(g_mem.Ptr(named + static_cast<std::uintptr_t>(g_swf.swfName)), 256);
 }
 
 // Where the clean aim lands less the centre, in the draw context's units;
@@ -202,7 +202,7 @@ void __fastcall Sprite64Detour(void* swf, std::uintptr_t gui, std::uintptr_t spr
     const auto original = reinterpret_cast<RenderSprite64Fn>(g_original);
     if (!AimArmed() || t_inMovedSprite || !sprite || !gui || !state)
         return original(swf, gui, sprite, state, a5, a6, a7, a8);
-    const std::string* name = SwfName(sprite);
+    const std::string* name = SwfName(reinterpret_cast<std::uintptr_t>(swf), sprite);
     if (!name) {
         // Said once when the named sprites have not been drawn in a long
         // while, so a wrong name in the profile shows in the log.
