@@ -15,7 +15,8 @@
 //! container, and it and the game are handed every file by the path the container shows it at.
 //! Started outside, Wine looks for the helper's own file on the host and then has the game's
 //! wineserver open it in the container, so a HeadStart installed under /usr, which the two see
-//! at different paths, loads into no game.
+//! at different paths, loads into no game. Steam from Flatpak runs its games in a sandbox with
+//! process ids and a /tmp of its own as well, and Wine starts there only with both.
 
 use std::fs::File;
 use std::io::Read;
@@ -184,10 +185,12 @@ struct Session {
 }
 
 /// The namespaces of a game that does not see this process's files: the Steam Linux Runtime
-/// starts a Proton game in a user and a mount namespace of its own.
+/// starts a Proton game in a user and a mount namespace of its own, and Flatpak in a process
+/// id namespace too.
 struct Container {
-    user: File,
-    mount: File,
+    /// Each namespace with its setns flag, in the order they are joined.
+    joins: Vec<(File, libc::c_int)>,
+    own_pids: bool,
 }
 
 impl Container {
@@ -196,41 +199,116 @@ impl Container {
     fn of(pid: u32) -> Result<Option<Container>, Error> {
         let game = pid.to_string();
         let name = |of: &str, kind: &str| format!("/proc/{of}/ns/{kind}");
-        let read = |of: &str, kind: &str| {
-            std::fs::read_link(name(of, kind)).map_err(|e| Error::Io { what: format!("reading {}", name(of, kind)), source: e })
-        };
-        let open = |kind: &str| File::open(name(&game, kind)).map_err(|e| Error::Io { what: format!("opening {}", name(&game, kind)), source: e });
-        if read(&game, "user")? == read("self", "user")? || read(&game, "mnt")? == read("self", "mnt")? {
+        let open = |of: &str, kind: &str| File::open(name(of, kind)).map_err(|e| Error::Io { what: format!("opening {}", name(of, kind)), source: e });
+        let own_user = open("self", "user")?;
+        let user = open(&game, "user")?;
+        if same_namespace(&user, &own_user)? || same_namespace(&open(&game, "mnt")?, &open("self", "mnt")?)? {
             return Ok(None);
         }
-        Ok(Some(Container { user: open("user")?, mount: open("mnt")? }))
+        let own_pids = !same_namespace(&open(&game, "pid")?, &open("self", "pid")?)?;
+        let kinds: &[(&str, libc::c_int)] = if own_pids { &[("pid", libc::CLONE_NEWPID), ("mnt", libc::CLONE_NEWNS)] } else { &[("mnt", libc::CLONE_NEWNS)] };
+        let mut joins = Vec::new();
+        let mut in_user = own_user;
+        // A namespace is joined from the user namespace it was made in, which in a container
+        // within a container is not the game's own. A user namespace cannot be joined twice.
+        for (kind, flag) in kinds {
+            let namespace = open(&game, kind)?;
+            let owner = owner(&namespace, &name(&game, kind))?;
+            if !same_namespace(&owner, &in_user)? {
+                in_user = owner.try_clone().map_err(|e| Error::Io { what: "keeping a namespace open".into(), source: e })?;
+                joins.push((owner, libc::CLONE_NEWUSER));
+            }
+            joins.push((namespace, *flag));
+        }
+        if !same_namespace(&user, &in_user)? {
+            joins.push((user, libc::CLONE_NEWUSER));
+        }
+        Ok(Some(Container { joins, own_pids }))
     }
 
     /// Has `command` start inside the container. One that may not be entered fails the start
     /// with the system's refusal.
     fn enter(self, command: &mut Command) {
         let join = move || {
-            // The user namespace first: it is what allows the other.
-            for (ns, kind) in [(&self.user, libc::CLONE_NEWUSER), (&self.mount, libc::CLONE_NEWNS)] {
+            for (namespace, flag) in &self.joins {
                 // SAFETY: setns is a system call on a descriptor this closure owns.
-                if unsafe { libc::setns(ns.as_raw_fd(), kind) } != 0 {
+                if unsafe { libc::setns(namespace.as_raw_fd(), *flag) } != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
             }
+            if self.own_pids {
+                // SAFETY: this is the child of a fork, with one thread.
+                unsafe { continue_in_a_child()? };
+            }
             Ok(())
         };
-        // SAFETY: between fork and exec the closure makes system calls only: it takes no lock
-        // and allocates nothing.
+        // SAFETY: between fork and exec the closure allocates nothing and takes no lock of this
+        // program's. Its own fork takes libc's, which the first fork left free in the child.
         unsafe { command.pre_exec(join) };
+    }
+}
+
+/// A joined process id namespace holds the children of the process that joined it, never that
+/// process. Returns in a child; the caller stays behind, and ends as the child does.
+///
+/// # Safety
+/// Only between fork and exec.
+unsafe fn continue_in_a_child() -> std::io::Result<()> {
+    // The process that stays behind needs it, where a refusal could no longer be reported: one
+    // that kept spawn's pipe would hold spawn until the helper ended. This range is empty.
+    if libc::syscall(libc::SYS_close_range, libc::c_uint::MAX, libc::c_uint::MAX, 0) != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    match libc::fork() {
+        -1 => Err(std::io::Error::last_os_error()),
+        0 => {
+            // `inject` kills the process that stays behind when the helper takes too long.
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        }
+        child => {
+            // Command::spawn waits until every copy of a pipe of its own is closed.
+            libc::syscall(libc::SYS_close_range, 0, libc::c_uint::MAX, 0);
+            let mut status = 0;
+            while libc::waitpid(child, &mut status, 0) == -1 {
+                if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                    libc::_exit(127);
+                }
+            }
+            libc::_exit(if libc::WIFEXITED(status) { libc::WEXITSTATUS(status) } else { 128 + libc::WTERMSIG(status) })
+        }
+    }
+}
+
+fn same_namespace(a: &File, b: &File) -> Result<bool, Error> {
+    use std::os::unix::fs::MetadataExt;
+    let id = |f: &File| f.metadata().map(|m| (m.dev(), m.ino())).map_err(|e| Error::Io { what: "reading a namespace".into(), source: e });
+    Ok(id(a)? == id(b)?)
+}
+
+/// The user namespace that `namespace`, opened from `name`, was made in.
+fn owner(namespace: &File, name: &str) -> Result<File, Error> {
+    use std::os::fd::FromRawFd;
+    const NS_GET_USERNS: libc::c_ulong = 0xb701;
+    // SAFETY: the ioctl takes no argument and returns a new descriptor, which the File then owns.
+    unsafe {
+        let fd = libc::ioctl(namespace.as_raw_fd(), NS_GET_USERNS as _);
+        if fd < 0 {
+            return Err(Error::Io { what: format!("finding what {name} belongs to"), source: std::io::Error::last_os_error() });
+        }
+        Ok(File::from_raw_fd(fd))
     }
 }
 
 impl Session {
     fn of(pid: u32) -> Result<Session, Error> {
         let prefix = wine_prefix(pid)?;
-        if !server_socket(&prefix).is_some_and(|s| s.exists()) {
+        let container = Container::of(pid)?;
+        if !server_runs(pid, &prefix, container.is_some()) {
             return Err(Error::Invalid(format!(
-                "the wineserver of process {pid}'s prefix {} cannot be reached from here (Steam from Flatpak or Snap keeps it in a sandbox of its own), so HeadStart cannot load into it",
+                "the wineserver of process {pid}'s prefix {} cannot be reached from here, so HeadStart cannot load into it",
                 prefix.display()
             )));
         }
@@ -247,19 +325,25 @@ impl Session {
         }
         // Should anything in Wine start a prefix update, it installs no Mono or Gecko.
         env.push(("WINEDLLOVERRIDES".into(), "mscoree,mshtml=".into()));
-        let container = Container::of(pid)?;
         let wine = if container.is_some() { wine } else { host_path(pid, &wine) };
         Ok(Session { wine, env, container })
     }
 }
 
+/// Whether the wineserver of `prefix`, as the game in `pid` sees it, has its socket where the
+/// helper will look: in the game's container, or here.
+fn server_runs(pid: u32, prefix: &Path, contained: bool) -> bool {
+    let root = if contained { PathBuf::from(format!("/proc/{pid}/root")) } else { PathBuf::from("/") };
+    server_socket(&root, &host_path(pid, prefix)).is_some_and(|s| s.exists())
+}
+
 /// The socket a prefix's running wineserver listens on: Wine names its folder by the prefix
-/// folder's device and inode, under /tmp/.wine-<uid>.
-fn server_socket(prefix: &Path) -> Option<PathBuf> {
+/// folder's device and inode, under /tmp/.wine-<uid> of the `root` the game sees.
+fn server_socket(root: &Path, prefix: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let m = std::fs::metadata(prefix).ok()?;
     let uid = unsafe { libc::getuid() };
-    Some(PathBuf::from(format!("/tmp/.wine-{uid}/server-{:x}-{:x}/socket", m.dev(), m.ino())))
+    Some(root.join(format!("tmp/.wine-{uid}/server-{:x}-{:x}/socket", m.dev(), m.ino())))
 }
 
 /// The wine launcher of the Wine that runs the game, as the game sees it: the bin/wine above
@@ -291,7 +375,7 @@ fn seen_at(pid: u32, file: &Path) -> Result<PathBuf, Error> {
 fn load_path(pid: u32, dll: &Path) -> Result<(PathBuf, String), Error> {
     let inside = seen_at(pid, dll)?;
     let prefix = wine_prefix(pid)?;
-    let drive = root_drive(&prefix)
+    let drive = root_drive(&host_path(pid, &prefix))
         .ok_or_else(|| Error::Invalid(format!("no drive in the Wine prefix {} maps the Unix root /", prefix.display())))?;
     let windows = format!("{drive}{}", inside.to_string_lossy().replace('/', "\\"));
     Ok((inside, windows))
@@ -385,7 +469,7 @@ mod tests {
     #[test]
     fn a_prefix_s_server_socket_is_named_by_its_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let socket = server_socket(dir.path()).unwrap().display().to_string();
+        let socket = server_socket(Path::new("/"), dir.path()).unwrap().display().to_string();
         assert!(socket.starts_with(&format!("/tmp/.wine-{}/server-", unsafe { libc::getuid() })), "{socket}");
         assert!(socket.ends_with("/socket"));
     }
@@ -414,52 +498,111 @@ mod tests {
         assert!(Container::of(std::process::id()).unwrap().is_none());
     }
 
-    /// A stand-in for the Steam Linux Runtime: bwrap puts `sleep` in a user and a mount
-    /// namespace of its own, where a folder of this test's is empty.
+    /// `sleep` started by bwrap in namespaces of its own. Killed when dropped.
+    struct Boxed {
+        bwrap: std::process::Child,
+        sleep: u32,
+    }
+
+    impl Boxed {
+        /// `args` are bwrap's, up to the command it runs.
+        fn start(args: &[&str]) -> Boxed {
+            let bwrap = Command::new("bwrap").args(args).args(["sleep", "60"]).spawn().unwrap();
+            let mut boxed = Boxed { bwrap, sleep: 0 };
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while boxed.sleep == 0 {
+                assert!(Instant::now() < deadline, "bwrap started no sleep");
+                std::thread::sleep(Duration::from_millis(20));
+                boxed.sleep = sleep_under(boxed.bwrap.id()).unwrap_or(0);
+            }
+            boxed
+        }
+    }
+
+    impl Drop for Boxed {
+        fn drop(&mut self) {
+            self.bwrap.kill().unwrap();
+            self.bwrap.wait().unwrap();
+        }
+    }
+
+    fn sleep_under(pid: u32) -> Option<u32> {
+        let children = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).ok()?;
+        children.split_whitespace().map(|p| p.parse().unwrap()).find_map(|p| {
+            let sleeps = std::fs::read(format!("/proc/{p}/cmdline")).is_ok_and(|c| c.starts_with(b"sleep\0"));
+            if sleeps { Some(p) } else { sleep_under(p) }
+        })
+    }
+
+    fn run_in(pid: u32, command: &mut Command) -> std::process::Output {
+        Container::of(pid).unwrap().expect("bwrap's namespaces are its own").enter(command);
+        command.output().unwrap()
+    }
+
+    /// A stand-in for the Steam Linux Runtime, where a folder of this test's is empty.
     #[test]
     #[ignore = "needs bwrap and leave to make user namespaces, which a CI runner may not give"]
     fn a_command_entered_into_a_game_s_container_sees_the_container_s_files() {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("marker");
         std::fs::write(&marker, b"").unwrap();
-        struct Held(std::process::Child);
-        impl Drop for Held {
-            fn drop(&mut self) {
-                self.0.kill().unwrap();
-                self.0.wait().unwrap();
+        let boxed = Boxed::start(&["--unshare-user", "--die-with-parent", "--bind", "/", "/", "--tmpfs", dir.path().to_str().unwrap()]);
+        let mut test = Command::new("test");
+        test.arg("-e").arg(&marker);
+        assert!(test.status().unwrap().success(), "outside");
+        assert_eq!(run_in(boxed.sleep, &mut test).status.code(), Some(1), "inside");
+    }
+
+    /// A stand-in for Flatpak's sandbox, and for the Steam Linux Runtime's inside it.
+    /// Ubuntu's AppArmor profile for /usr/bin/bwrap refuses the inner one: there, run this in a
+    /// privileged container with a copy of bwrap at another path first on PATH.
+    #[test]
+    #[ignore = "needs bwrap and leave to make user namespaces, which a CI runner may not give"]
+    fn a_command_entered_into_a_sandbox_has_the_sandbox_s_process_ids() {
+        let flatpak = ["--unshare-user", "--unshare-pid", "--die-with-parent", "--bind", "/", "/", "--proc", "/proc", "--tmpfs", "/tmp"];
+        let runtime = ["bwrap", "--unshare-user", "--bind", "/", "/", "--tmpfs", "/mnt"];
+        for args in [flatpak.to_vec(), [&flatpak[..], &runtime[..]].concat()] {
+            let boxed = Boxed::start(&args);
+            // /proc/self is only there for a process /proc's own namespace holds.
+            let out = run_in(boxed.sleep, Command::new("sh").args(["-c", "readlink /proc/self && readlink /proc/self/ns/user /proc/self/ns/mnt /proc/self/ns/pid; exit 7"]));
+            let said = String::from_utf8(out.stdout).unwrap();
+            let lines: Vec<&str> = said.lines().collect();
+            assert_eq!(out.status.code(), Some(7), "{said}{}", String::from_utf8_lossy(&out.stderr));
+            for (line, kind) in lines[1..].iter().zip(["user", "mnt", "pid"]) {
+                assert_eq!(Path::new(line), std::fs::read_link(format!("/proc/{}/ns/{kind}", boxed.sleep)).unwrap());
             }
+            assert_eq!(lines.len(), 4, "{said}");
         }
-        let bwrap = Held(
-            Command::new("bwrap")
-                .args(["--unshare-user", "--die-with-parent", "--bind", "/", "/", "--tmpfs"])
-                .arg(dir.path())
-                .args(["sleep", "60"])
-                .spawn()
-                .unwrap(),
+    }
+
+    #[test]
+    #[ignore = "needs bwrap and leave to make user namespaces, which a CI runner may not give"]
+    fn a_wineserver_in_a_sandbox_is_found_through_the_sandbox_s_root() {
+        let prefix = format!("/tmp/headstart-sandboxed-prefix-{}", std::process::id());
+        let script = format!(
+            "mkdir {prefix} && d=/tmp/.wine-$(id -u)/server-$(stat -c %D {prefix})-$(printf %x $(stat -c %i {prefix})) && mkdir -p $d && touch $d/socket && exec \"$@\""
         );
-        let sees_marker = |enter: Option<Container>| {
-            let mut test = Command::new("test");
-            test.arg("-e").arg(&marker);
-            if let Some(container) = enter {
-                container.enter(&mut test);
-            }
-            test.status().unwrap().success()
-        };
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let inside = loop {
-            let children = std::fs::read_to_string(format!("/proc/{0}/task/{0}/children", bwrap.0.id())).unwrap();
-            let sleeping = children.split_whitespace().map(|p| p.parse::<u32>().unwrap()).find(|p| {
-                std::fs::read(format!("/proc/{p}/cmdline")).is_ok_and(|c| c.starts_with(b"sleep\0"))
-            });
-            match sleeping {
-                Some(pid) => break pid,
-                None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
-                None => panic!("bwrap started no sleep: {children:?}"),
-            }
-        };
-        let container = Container::of(inside).unwrap().expect("bwrap's namespaces are its own");
-        let (entered, outside) = (sees_marker(Some(container)), sees_marker(None));
-        assert!(outside && !entered, "outside {outside}, entered {entered}");
+        let boxed = Boxed::start(&[
+            "--unshare-user", "--unshare-pid", "--die-with-parent", "--bind", "/", "/", "--proc", "/proc", "--tmpfs", "/tmp", "sh", "-c", &script, "sh",
+        ]);
+        assert!(server_runs(boxed.sleep, Path::new(&prefix), true));
+        assert!(!server_runs(boxed.sleep, Path::new(&prefix), false), "this process's /tmp has none");
+    }
+
+    #[test]
+    #[ignore = "needs bwrap and leave to make user namespaces, which a CI runner may not give"]
+    fn a_command_killed_from_outside_a_sandbox_ends_inside_it() {
+        let boxed = Boxed::start(&["--unshare-user", "--unshare-pid", "--die-with-parent", "--bind", "/", "/", "--proc", "/proc"]);
+        let mut command = Command::new("sleep");
+        command.arg("50").stdout(Stdio::piped());
+        Container::of(boxed.sleep).unwrap().unwrap().enter(&mut command);
+        let began = Instant::now();
+        let mut child = command.spawn().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        // The sleep holds the pipe's other end until it ends.
+        child.stdout.take().unwrap().read_to_end(&mut Vec::new()).unwrap();
+        assert!(began.elapsed() < Duration::from_secs(10));
     }
 
     #[test]
