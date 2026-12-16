@@ -15,7 +15,7 @@
 
 Head tracking for PC games. Look around with your head, aim with your mouse or controller.
 
-All you need is a webcam. Open HeadStart, pick one of the [128 supported games](#supported-games) and
+All you need is a webcam. Open HeadStart, pick one of the [129 supported games](#supported-games) and
 start playing. It doesn't change any of your game files.
 
 Already have a head tracker? You can use that instead, as long as it's
@@ -87,7 +87,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 [Discord](https://discord.gg/8H97rteh3b).
 
 <details>
-<summary>All 128 games</summary>
+<summary>All 129 games</summary>
 
 - ABZU
 - Alien: Isolation
@@ -192,6 +192,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 - Subnautica: Below Zero
 - Superliminal
 - System Shock
+- System Shock 2: 25th Anniversary Remaster
 - Tacoma
 - Tesla Effect: A Tex Murphy Adventure
 - The Ascent

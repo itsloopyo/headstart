@@ -1,0 +1,74 @@
+schema = 1
+
+# Written from the game's code alone (2026-11-11). Rig runs ss2r-r1 to ss2r-r5
+# (2026-11-24, the Steam build, a new game in the opening lift and the hall past
+# it) saw the turn and lean signs right, and a lean forward stop short of a wall.
+# The owner, asked about the crosshair on the shot, the held gun, the screen's
+# edges and the menus with the head turned, said "it's fine" (2026-12-16).
+#
+# Rig runs on 2026-12-16 (the Steam build, at 16:9, 21:9 and 32:9, the mouse
+# still): with the head yawed 25 degrees either way, and yawed 15 and pitched 12,
+# each of nine pistol shots left its hole within about 2 px of where the
+# crosshair had been, the recoil taken out. The laser pistol kept to the world.
+# At 16:9, yaw 60 and pitch 45 either way showed no hole in the level; looking 45
+# down, the left sleeve ends in the open, where the gun's model stops. The wrench
+# and the other guns were not held. A 1280x360 window crashed once in the game's
+# own code (a divide by a zero bitmap width) and was not tried without HeadStart;
+# 2560x720 ran clean.
+#
+# Known gaps: the crosshair's aim and the lean's collision are traced against the
+# level only, so the crosshair sits on what is behind a door or a crate, and a
+# lean does not stop at one. Co-op players' models do not turn their heads with
+# the player's. Not recorded as seen: the frob highlight and pick, the death gate,
+# remote cameras, text the HUD puts by the crosshair, co-op and the Epic build.
+#
+# Nightdive's remaster runs the Dark Engine's own code, built for x64 under KEX
+# (system-shock-2-25th-anniversary-remaster-headtracking's notes, "What
+# the game actually is"), so the camera's layout, angles and units are the
+# Dark Engine's; that repo's mod checked the turn and lean signs, the feet and
+# culling at an extreme pose in this game (its notes, "Verified in
+# game, 2026-09-20"). This backend poses the camera differently from that mod.
+#
+# Steam (buildid 22428753) and Epic (1.3) ship different exes: Steam's
+# SystemShock2Remastered.exe is 16,670,792 bytes (the Steam build),
+# Epic's 16,383,488 bytes with EOS, stamped 15 minutes apart. Discovery finds
+# every part in both, each at its own address
+# (native/kex-dark/tests/kex_dark_tests.cpp InstalledBuilds).
+[game]
+name = "System Shock 2: 25th Anniversary Remaster"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 866570, read 2026-12-03)"
+engine = "kex-dark"
+exe = "SystemShock2Remastered.exe"
+steam = 866570
+epic = "2feb2f328922458e9f698f620fbddc13"
+# None. The Steam store page lists Single-player, Online Co-op, LAN Co-op and
+# cross-platform co-op, and no PvP and no anti-cheat; neither install has an
+# anti-cheat file (no EasyAntiCheat or BattlEye folder, no anti-cheat DLL) and
+# no anti-cheat name is among either exe's strings, checked 2026-11-11. Its
+# multiplayer is co-op, where the pose stays on.
+anticheat = []
+culling = "backend: native/kex-dark/src/view.cpp: the player's camera holds the head-posed eye and angles for the whole of the render client's world render, which hands them to r_set_view_position, the view setup whose frustum the portal cull is built from"
+crosshair = "backend: native/kex-dark/src/view.cpp: the crosshair overlay's draw is given, for that draw, a centre where the clean aim meets the level (traced through the engine's PortalRaycast), put on the drawn screen with the 3D library's own zoom and ratio"
+weapon = "world: the gun and arms are drawn through the world's own perspective and stay on the clean aim, so they slide across the screen with the world: with the head yawed 25 degrees either way the laser pistol's label landed within 1 px across and 10 px down of where the world's drawn zoom puts it, at 16:9, 21:9 and 32:9, the door sign beside it within 1 px both ways (rig, 2026-12-16)"
+
+# Gates are the backend's own, found in the game's code (native/kex-dark/src/view.cpp
+# HeldBy): the pose is held off while the view is a camera other than the
+# player's (the camera's mode is not 0 or it rides another object), while the
+# player's mode is 7, which the backend takes as dead, and while the interface
+# cursor is up (the Dark Engine's "toggle_mouse" command's flag), since a
+# click there picks through the clean view. There is no menu gate: opening
+# the pause menu stops the view setup being called at all (the mod's notes,
+# above), and whether the map is drawn over the world's render is unseen.
+
+[absent]
+light-follow = "the player carries no light"
+ads = "the weapons have no sights or scopes to aim down"
+
+# Page Up and Page Down look up and down and most letters are bound in the
+# user.bnd the game wrote on this machine; End, Insert, J and K are bound to
+# nothing there. Ctrl and Alt are held modes (Ctrl +crouchhold, Alt +split),
+# held only for the length of the chord.
+[hotkeys]
+toggle = "End, Ctrl+Alt+J"
+cycle_tracking_mode = "Ctrl+Alt+K"
+yaw_mode = "Insert"

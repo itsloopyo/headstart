@@ -41,18 +41,20 @@ void PathsAndOtherEnginesAreRefused() {
     CHECK(ThrowsWith("schema = 1\n[game]\nname = \"X\"\nexe = \"x.exe\"\nengine = \"unreal\"\n", "this is the kex-dark backend"));
 }
 
-}  // namespace
+void TheShippedProfileLoadsForTheGame() {
+    const std::wstring dir = L"" UHT_KEX_DARK_PROFILES;
+    const profile::Profile p = profile::Load(dir, L"SystemShock2Remastered.exe");
+    CHECK(p.name == "System Shock 2: 25th Anniversary Remaster" && p.anticheat && p.anticheat->empty());
+    CHECK(p.collision.enabled && p.absent.count("light-follow") && !p.absent.count("head"));
+    CHECK(profile::Load(dir, L"Unknown.exe").source.rfind("engine defaults", 0) == 0);
+}
 
-#ifdef UHT_PRERELEASE_PROFILES_DIR
-#include "profile_tests.prerelease.inc"
-#endif
+}  // namespace
 
 int main() {
     uht::test::Run("TheLeansStandoffIsTheProfiles", [] { TheLeansStandoffIsTheProfiles(); });
     uht::test::Run("AbsentNamesOnlyWhatTheBackendReports", [] { AbsentNamesOnlyWhatTheBackendReports(); });
     uht::test::Run("PathsAndOtherEnginesAreRefused", [] { PathsAndOtherEnginesAreRefused(); });
-#ifdef UHT_PRERELEASE_PROFILES_DIR
-    uht::test::Run("PrereleaseTests", [] { PrereleaseTests(); });
-#endif
+    uht::test::Run("TheShippedProfileLoadsForTheGame", [] { TheShippedProfileLoadsForTheGame(); });
     return uht::test::Tally();
 }

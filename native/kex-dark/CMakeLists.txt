@@ -75,7 +75,6 @@ add_executable(uht_kex_dark_profile_tests tests/profile_tests.cpp src/profile.cp
 target_include_directories(uht_kex_dark_profile_tests PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_link_libraries(uht_kex_dark_profile_tests PRIVATE uht_common)
 target_compile_definitions(uht_kex_dark_profile_tests PRIVATE UHT_KEX_DARK_PROFILES="${CMAKE_CURRENT_SOURCE_DIR}/profiles")
-uht_prerelease_profiles(uht_kex_dark_profile_tests)
 add_test(NAME kex_dark_profile COMMAND uht_kex_dark_profile_tests)
 # kex_dark_scan <exe> prints what the backend's discovery finds in an exe.
 add_executable(kex_dark_scan tools/kex_dark_scan.cpp)

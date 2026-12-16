@@ -27,8 +27,6 @@
       "../native/iw/manifest.toml": "backend/iw/manifest.toml",
       "../native/build/x64/iw/Release/UniversalHeadTracking.IW.dll": "backend/iw/UniversalHeadTracking.IW.dll",
       "../native/build/x86/iw/Release/UniversalHeadTracking.IW.x86.dll": "backend/iw/UniversalHeadTracking.IW.x86.dll",
-      "../native/kex-dark/manifest.toml": "backend/kex-dark/manifest.toml",
-      "../native/build/x64/kex-dark/Release/UniversalHeadTracking.KexDark.dll": "backend/kex-dark/UniversalHeadTracking.KexDark.dll",
       "../native/maxfx/manifest.toml": "backend/maxfx/manifest.toml",
       "../native/build/x86/maxfx/Release/UniversalHeadTracking.MaxFx.x86.dll": "backend/maxfx/UniversalHeadTracking.MaxFx.x86.dll",
       "../native/odyssey/manifest.toml": "backend/odyssey/manifest.toml",
