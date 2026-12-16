@@ -35,9 +35,9 @@ prepare_game() {
     if [[ ! -d $wine ]]; then
         curl -fL --retry 3 -o "$out/proton.tar.gz" "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$proton/$proton-aarch64.tar.gz"
         echo "$proton_sha256  $out/proton.tar.gz" | sha256sum --check --quiet
-        rm -rf "$wine.part" && mkdir "$wine.part"
+        rm -rf "${out:?}/${proton:?}.part" && mkdir "$wine.part"
         tar -xzf "$out/proton.tar.gz" -C "$wine.part" --strip-components=1
-        rm "$out/proton.tar.gz" && mv "$wine.part" "$wine"
+        rm "${out:?}/proton.tar.gz" && mv "$wine.part" "$wine"
     fi
     # It goes by a supported game's name, as Running games shows no others.
     "${run[@]}" -v "$root:/src" -w /src "$image" x86_64-w64-mingw32-gcc -O2 -mwindows -o target/arm/game/ObraDinn.exe dev/arm/game.c
@@ -63,21 +63,21 @@ prepare() {
         prepare "$latest"
         mkdir -p "$at"
         [[ -d $at/data ]] || cp -r "$out/$latest/data" "$at/data"
-        rm -f "$at/built"
+        rm -f "${out:?}/${version:?}/built"
     fi
     [[ $version == tree || -v packages[$version] ]] || { echo "run.sh: no package is named for $version; it has ${!packages[*]}" >&2; exit 1; }
     if [[ ! -d $at/data ]]; then
         mkdir -p "$at"
         curl -fL --retry 3 -o "$at/package.tar.gz" "https://headstart.decoupled.cam/download/v$version/Headstart_${version}_amd64.tar.gz"
         echo "${packages[$version]}  $at/package.tar.gz" | sha256sum --check --quiet
-        rm -rf "$at/data.part" && mkdir "$at/data.part"
+        rm -rf "${out:?}/${version:?}/data.part" && mkdir "$at/data.part"
         # Not its list of files, by which a copy that updates itself is known, nor the x86 webcam tracker.
         tar -xzf "$at/package.tar.gz" -C "$at/data.part" --strip-components=3 --exclude=files.txt --exclude=webcam.pack Headstart/lib/Headstart
-        rm "$at/package.tar.gz" && mv "$at/data.part" "$at/data"
+        rm "${out:?}/${version:?}/package.tar.gz" && mv "$at/data.part" "$at/data"
     fi
     [[ ! -f $at/built ]] || return 0
     echo "run.sh: building $version" >&2
-    rm -rf "$at/src" && mkdir -p "$at/src" "$at/home"
+    rm -rf "${out:?}/${version:?}/src" && mkdir -p "$at/src" "$at/home"
     [[ -e $root/headshot-runtime/.git ]] || git -C "$root" submodule update --init headshot-runtime
     source_of "$version" "$at/src"
     # The build is given none of the installer's files. It has to be told of a webcam pack
