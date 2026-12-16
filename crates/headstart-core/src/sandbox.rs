@@ -104,10 +104,12 @@ pub(crate) fn check_log(pid: u32, log: &Path) -> Result<(), Error> {
 }
 
 fn no_link(path: &Path) -> Result<(), Error> {
-    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
-        return Err(Error::Invalid(format!("{} is a link, and HeadStart follows none in a Flatpak app's folder. Delete it", path.display())));
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_symlink() => Err(Error::Invalid(format!("{} is a link, and HeadStart follows none in a Flatpak app's folder. Delete it", path.display()))),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(io("looking for", path, e)),
     }
-    Ok(())
 }
 
 /// The Flatpak app the game in `pid` runs in.
@@ -443,6 +445,19 @@ mod tests {
         std::fs::create_dir_all(taken.join(BUNDLE_ID)).unwrap();
         assert!(link_named(BUNDLE_ID, &taken, &real).unwrap_err().to_string().contains("Move it away"));
         assert!(taken.join(BUNDLE_ID).is_dir());
+    }
+
+    #[test]
+    fn only_a_path_that_is_there_and_no_link_or_not_there_at_all_is_taken_for_no_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, link) = (dir.path().join("file"), dir.path().join("link"));
+        std::fs::write(&file, "").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        no_link(&file).unwrap();
+        no_link(&dir.path().join("gone")).unwrap();
+        assert!(no_link(&link).unwrap_err().to_string().contains("is a link"));
+        // Looking for a path under a file fails, and not with NotFound.
+        assert!(matches!(no_link(&file.join("log")), Err(Error::Io { .. })));
     }
 
     fn program_with(vars: &[(&str, &Path)]) -> std::process::Child {

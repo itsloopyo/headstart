@@ -79,7 +79,7 @@ pub(crate) fn write_new(path: &Path) -> std::io::Result<std::fs::File> {
 /// Leaves `order` for the backend about to be injected into `pid`, or, with None, makes sure
 /// no order is there: one left by an earlier process with the same id would be read as this one's.
 pub fn prepare(place: &Place, pid: u32, order: Option<&Order>) -> Result<(), Error> {
-    let path = place.order(crate::process::file_pid(pid));
+    let path = place.order(crate::process::file_pid(pid)?);
     match order {
         Some(order) => {
             let dir = path.parent().expect("an order is inside a folder");

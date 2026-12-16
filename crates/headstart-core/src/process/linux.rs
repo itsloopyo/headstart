@@ -286,9 +286,17 @@ pub(crate) fn root_drive(prefix: &Path) -> Option<String> {
 
 /// The id the process has where it runs, by which its backend names its files: a sandbox can
 /// have process ids of its own. One that is not running keeps the id it is asked by.
-pub fn file_pid(pid: u32) -> u32 {
-    let status = std::fs::read_to_string(proc_file(pid, "status")).unwrap_or_default();
-    own_id(&status).unwrap_or(pid)
+pub fn file_pid(pid: u32) -> Result<u32, Error> {
+    file_pid_in(pid, std::fs::read_to_string(proc_file(pid, "status")))
+}
+
+fn file_pid_in(pid: u32, status: io::Result<String>) -> Result<u32, Error> {
+    match status {
+        Ok(status) => own_id(&status).ok_or_else(|| Error::Invalid(format!("/proc/{pid}/status gives no NSpid"))),
+        // ESRCH: it ended between the open and the read.
+        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH) => Ok(pid),
+        Err(e) => Err(Error::Io { what: format!("reading /proc/{pid}/status"), source: e }),
+    }
 }
 
 /// NSpid lists a process's ids from the reader's namespace in to its own.
@@ -759,7 +767,12 @@ pub(crate) mod tests {
     fn a_process_s_files_go_by_its_innermost_id() {
         assert_eq!(own_id("Name:\tGame.exe\nNSpid:\t43088\t65\n"), Some(65));
         assert_eq!(own_id("NSpid:\t43088\n"), Some(43088));
-        assert_eq!(file_pid(std::process::id()), std::process::id());
+        assert_eq!(own_id("Name:\tGame.exe\n"), None);
+        assert_eq!(file_pid(std::process::id()).unwrap(), std::process::id());
+        assert_eq!(file_pid(u32::MAX).unwrap(), u32::MAX, "no process has this id");
+        assert_eq!(file_pid_in(7, Err(io::Error::from_raw_os_error(libc::ESRCH))).unwrap(), 7, "it ended meanwhile");
+        assert!(matches!(file_pid_in(7, Err(io::Error::from_raw_os_error(libc::EACCES))), Err(Error::Io { .. })));
+        assert!(file_pid_in(7, Ok("Name:\tGame.exe\n".into())).unwrap_err().to_string().contains("NSpid"));
     }
 
     #[test]

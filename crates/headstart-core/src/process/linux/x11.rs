@@ -83,10 +83,12 @@ impl Display {
         Some(windows)
     }
 
-    /// The process a window is of, by its id here.
+    /// The process a window is of, by its id here. None for one whose ids cannot be read: the id
+    /// the window names may be another process's here.
     fn pid(&self, w: Window) -> Option<u32> {
         let named = self.named_pid(w)?;
-        Some(self.connected_pid(w).filter(|c| *c != named && super::file_pid(*c) == named).unwrap_or(named))
+        let Some(connected) = self.connected_pid(w).filter(|c| *c != named) else { return Some(named) };
+        Some(if super::file_pid(connected).ok()? == named { connected } else { named })
     }
 
     /// The process whose connection made the window, as the X server sees it.

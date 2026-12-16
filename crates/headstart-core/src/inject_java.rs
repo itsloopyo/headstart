@@ -60,7 +60,7 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), Error> {
         None => dll.to_path_buf(),
     };
     let place = Place::for_dll(dll, Known::for_game(pid)?)?;
-    let path = place.order(process::file_pid(pid));
+    let path = place.order(process::file_pid(pid)?);
     let text = std::fs::read_to_string(&path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => Error::Invalid("this is the game's Linux version, and HeadStart has no package for it".into()),
         _ => io(format!("reading {}", path.display()))(e),
