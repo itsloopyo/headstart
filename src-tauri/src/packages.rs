@@ -3,15 +3,16 @@
 
 //! Headstart's catalog of packages (docs/packages.md) and the packages it downloads. The
 //! catalog kept on disk is read at startup and a new one fetched then, every six hours, and
-//! each time Play starts a game that has a package. A package is downloaded before Play starts
-//! its game, or the first time its game is turned on when it was started another way, and a
-//! newer version of one already here as soon as a catalog names it. A development build also
+//! each time Play starts a game that has a package or one is turned on another way, at most
+//! once in `FETCH_FOR_A_GAME_EVERY`. Before its game starts or is turned on, a package is
+//! downloaded when this PC has no version of it or an older one than the catalog names, and a
+//! newer version of one already here is downloaded as soon as a catalog names it. A development build also
 //! keeps each package's dev build, beside the released one and never in its place.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use headstart_core::catalog::{CatalogBackend, CatalogGame};
 use headstart_core::game_files::{Known, Place};
@@ -29,6 +30,17 @@ use tauri::{AppHandle, Manager, State};
 use crate::App;
 
 const REFRESH_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// How long a fetch of the catalog, whatever started it, stands for a game turned on outside
+/// Play: the fetch runs on Auto inject's thread, which also drives the webcam, the tray and
+/// window placement, and a game Play has just started was fetched for already.
+const FETCH_FOR_A_GAME_EVERY: Duration = Duration::from_secs(5 * 60);
+
+/// Whether a game turned on outside Play fetches the catalog first, with the last fetch begun
+/// at `last` (none yet: `None`).
+fn fetch_due(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|last| now.saturating_duration_since(last) >= FETCH_FOR_A_GAME_EVERY)
+}
 
 /// The release of `entry` that `line` holds: its stable release, or its dev release. A package
 /// with no dev release has no dev build, and its stable release never stands in for one.
@@ -107,6 +119,8 @@ pub struct Packages {
     /// Held through each fetch of the catalog, so the six-hourly one and Play's never both
     /// update from the same catalog before it.
     one_refresh: Mutex<()>,
+    /// When the last fetch of the catalog began, for `fetch_due`.
+    last_fetch: Mutex<Option<Instant>>,
 }
 
 impl Packages {
@@ -165,6 +179,7 @@ pub fn fetch_catalog(app: &AppHandle) -> Result<(), String> {
 fn refresh(app: &AppHandle, dir: &Path) -> Result<(), Msg> {
     let packages = app.state::<Packages>();
     let _one = packages.one_refresh.lock();
+    *packages.last_fetch.lock() = Some(Instant::now());
     let before = packages.catalog();
     match package::update_catalog(dir) {
         Ok(taken) => {
@@ -243,6 +258,7 @@ fn download(app: &AppHandle, entry: &Entry, line: Line) {
         }
         downloads.insert(key.clone(), Download::Running(Progress { done: 0, total: 0 }));
     }
+    let listed = entry;
     let name = entry.name.clone();
     let (handle, entry, running) = (app.clone(), entry.clone(), key.clone());
     let spawned = std::thread::Builder::new().name(format!("package-{}", entry.id)).spawn(move || {
@@ -284,8 +300,10 @@ fn download(app: &AppHandle, entry: &Entry, line: Line) {
         }
     });
     if let Err(e) = spawned {
-        packages.downloads.lock().insert(key, Download::Failed(msg!("package.error.download", name = name).because(e)));
+        let why = msg!("package.error.download", name = name).because(e);
+        packages.downloads.lock().insert(key, Download::Failed(why.clone()));
         packages.download_ended.notify_all();
+        failed(app, listed, line, &why);
     }
 }
 
@@ -408,13 +426,34 @@ fn note_while_waiting(app: &AppHandle, pid: u32, note: Msg) {
     }
 }
 
-/// Tells the games waiting for `entry`'s download on `line` why it did not come in. They stay
-/// waiting: a download asked for again from the game's tile that comes in turns them on.
+/// Tells the games waiting for `entry`'s download on `line` why it did not come in. Where a
+/// version of the package is here, they are turned on with it (`ready_for`), as Play starts a
+/// game with it. With none, they stay waiting: a download asked for again from the game's tile
+/// that comes in turns them on.
 fn failed(app: &AppHandle, entry: &Entry, line: Line, why: &Msg) {
+    let packages = app.state::<Packages>();
     let note = msg!("package.error.this_game", why = why.clone());
-    let waiting: Vec<u32> = app.state::<Packages>().waiting.lock().iter().filter(|(_, w)| w.line == line).map(|(&pid, _)| pid).collect();
-    for pid in waiting.into_iter().filter(|&pid| is_game(pid, entry)) {
+    let waiting: Vec<(u32, Waiting)> = packages.waiting.lock().iter().filter(|(_, w)| w.line == line).map(|(&pid, &w)| (pid, w)).collect();
+    // A store that cannot be read leaves the games waiting, with why the download failed.
+    let here = packages.store().is_ok_and(|store| matches!(store.current(entry, line), Ok(Some(_))));
+    for (pid, w) in waiting.into_iter().filter(|&(pid, _)| is_game(pid, entry)) {
         note_while_waiting(app, pid, note.clone());
+        if !here {
+            continue;
+        }
+        match w.by_hand {
+            None => {
+                app.state::<App>().auto_done.lock().remove(&pid);
+            }
+            Some((try_untested, accepted_warning)) => {
+                // On, it keeps the note: the player is told the version they asked for did not come.
+                let note = match crate::enable::enable_by_hand(app, pid, try_untested, accepted_warning) {
+                    Ok(_) => note.clone(),
+                    Err(e) => e,
+                };
+                app.state::<App>().auto_done.lock().insert(pid, Some(note));
+            }
+        }
     }
 }
 
@@ -470,24 +509,57 @@ pub enum Ready {
     /// The catalog has no package for it: its backend runs from its profiles.
     NoPackage,
     Package(Installed),
-    /// Its package is not here yet, and now downloads; the message, already on the game's page,
-    /// says so.
+    /// Its package, or the newer version of it the catalog names, is not here yet, and now
+    /// downloads; the message, already on the game's page, says so.
     Downloading(Msg),
 }
 
-/// What the game in `pid` loads: its package when the catalog has one and it is downloaded,
-/// else nothing yet, with the download started and the game waiting for it. Once it is in, a
-/// game turned on by hand (`by_hand`) is turned on with those choices, and one Auto inject turned
-/// on is looked at again. The package is the released one, or its dev build for a game Play
-/// started from the dev build's tile (`line_for`).
+/// Whether a game turned on outside Play loads the version here (`here`) rather than wait for
+/// the one the catalog names (`named`, with whether it is on this PC): as Play would start it
+/// (`play_downloads`), and whatever the catalog names once its download has failed
+/// (`download_failed`), as Play starts with the version here then too. A failed download is
+/// tried again by Play, and by the next catalog that names a newer version. With none here,
+/// there is nothing to load.
+fn loads_here(here: Option<&str>, named: Option<(&str, bool)>, download_failed: bool) -> bool {
+    here.is_some_and(|here| download_failed || named.is_none_or(|(named, on_disk)| !play_downloads(Some(here), named, on_disk)))
+}
+
+/// What the game in `pid` loads: its package when the catalog has one, in the version Play
+/// would start it with (`loads_here`), or nothing yet, with the download started and the game
+/// waiting for it. The catalog is fetched first unless a fetch began in the last
+/// `FETCH_FOR_A_GAME_EVERY`, so a game started from its store's launcher takes a release
+/// within minutes of its listing and not at the next six-hourly fetch. A package first listed
+/// after the last fetch is not seen here. Once the download is in, a game turned on by hand
+/// (`by_hand`) is turned on with those choices, and one Auto inject turned on is looked at
+/// again; one that failed turns them on with the version here, where there is one (`failed`).
+/// The package is the released one, or its dev build for a game Play started from the dev
+/// build's tile (`line_for`).
 pub fn ready_for(app: &AppHandle, pid: u32, by_hand: Option<(bool, bool)>) -> Result<Ready, Msg> {
     let packages = app.state::<Packages>();
-    let Some(catalog) = packages.catalog() else { return Ok(Ready::NoPackage) };
+    let Some(kept) = packages.catalog() else { return Ok(Ready::NoPackage) };
     let exe = process::exe_path(pid).map_err(|e| e.to_string())?;
+    if kept.for_exe(&exe).map_err(|e| e.to_string())?.is_none() {
+        return Ok(Ready::NoPackage);
+    }
+    // Offline, or with the fetch refused, the catalog kept is used, and the Games page says why.
+    if fetch_due(*packages.last_fetch.lock(), Instant::now()) {
+        let _ = refresh(app, &Known::from_os().map_err(|e| e.to_string())?.catalog());
+    }
+    let catalog = packages.catalog().ok_or_else(|| msg!("package.error.no_catalog"))?;
     let Some(entry) = catalog.for_exe(&exe).map_err(|e| e.to_string())? else { return Ok(Ready::NoPackage) };
     let started = process::started(pid).map_err(|e| e.to_string())?;
     let line = line_for(&packages.dev_started.lock(), pid, started, crate::PRERELEASE_SHOWN);
-    if let Some(here) = packages.store()?.current(entry, line).map_err(|e| e.to_string())? {
+    let store = packages.store()?;
+    let here = store.current(entry, line).map_err(|e| e.to_string())?;
+    let named = release_on(entry, line)
+        .map(|r| (r.version.as_str(), package::version_dir(store.root(), &entry.id, &r.version).join(package::MANIFEST_FILE).is_file()));
+    let download_failed = matches!(packages.downloads.lock().get(&(entry.id.clone(), line)), Some(Download::Failed(_)));
+    if loads_here(here.as_ref().map(|i| i.manifest.version.as_str()), named, download_failed) {
+        packages.waiting.lock().remove(&pid);
+        let here = here.expect("loads_here is false with no version here");
+        if download_failed && named.is_some_and(|(named, _)| named != here.manifest.version) {
+            crate::applog::line(&format!("{} is turned on with {} {}, the version here: the newer one did not download", entry.game.name, entry.name, here.manifest.version));
+        }
         return Ok(Ready::Package(here));
     }
     packages.waiting.lock().insert(pid, Waiting { started, by_hand, line });
@@ -819,6 +891,26 @@ mod tests {
         assert!(play_downloads(Some("0.3.0"), "0.4.0", false), "an update missed or failed before");
         assert!(!play_downloads(Some("0.3.0"), "0.4.0", true), "a rollback stays");
         assert!(play_downloads(Some("0.3.0"), "0.5.0", false), "until a version the player has not had is out");
+    }
+
+    #[test]
+    fn a_game_turned_on_outside_play_fetches_the_catalog_only_once_the_last_fetch_is_old() {
+        let now = Instant::now();
+        assert!(fetch_due(None, now), "never fetched");
+        assert!(!fetch_due(Some(now), now), "Play's fetch a moment ago stands");
+        assert!(!fetch_due(Some(now - FETCH_FOR_A_GAME_EVERY + Duration::from_secs(1)), now));
+        assert!(fetch_due(Some(now - FETCH_FOR_A_GAME_EVERY), now));
+    }
+
+    #[test]
+    fn a_game_started_outside_play_loads_what_play_would_start_it_with() {
+        assert!(!loads_here(None, Some(("0.4.0", false)), false), "nothing here: it waits for the download");
+        assert!(!loads_here(None, Some(("0.4.0", false)), true), "nothing here, even after a failed download");
+        assert!(loads_here(Some("0.4.0"), Some(("0.4.0", true)), false), "the named version is here");
+        assert!(!loads_here(Some("0.3.0"), Some(("0.4.0", false)), false), "a newer version is listed: it waits for it");
+        assert!(loads_here(Some("0.3.0"), Some(("0.4.0", false)), true), "and takes the version here once that download failed");
+        assert!(loads_here(Some("0.3.0"), Some(("0.4.0", true)), false), "a rollback stays");
+        assert!(loads_here(Some("0.3.0"), None, false), "the catalog took the release down");
     }
 
     #[test]

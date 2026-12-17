@@ -189,8 +189,9 @@ pub enum Load {
 /// Tells the backend a port of its own, loads it into the game and starts passing the
 /// tracker on to it. A game whose profile warns about online play is loaded into only once the
 /// player clicks OK on the warning (`online::consent`), and is refused once they click Cancel.
-/// A game Headstart's catalog has a package for loads it, once it is downloaded. `by_hand` (try
-/// untested, accepted warning) turns it on when the player clicks OK or the download is in.
+/// A game Headstart's catalog has a package for loads it, in the version Play would start it
+/// with, once that is downloaded (`packages::ready_for`). `by_hand` (try untested, accepted
+/// warning) turns it on when the player clicks OK or the download is in or has failed.
 /// Blocks for as long as the load takes, never for the warning.
 pub fn load_backend(app: &AppHandle, dll: &Path, pid: u32, by_hand: Option<(bool, bool)>) -> Result<Load, Msg> {
     if let online::Consent::Waiting(why) = online::consent(app, pid, dll, by_hand)? {

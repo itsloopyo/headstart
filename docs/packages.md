@@ -16,8 +16,11 @@ into the running game.
   it first and then starts the game. The game's tile shows the progress.
 - **Offline?** The game starts with the version you have. If you don't have one, HeadStart tells you
   and doesn't start the game.
-- **Starting the game another way.** The package is downloaded the first time head tracking is turned
-  on in that game, and turns on once the download is finished.
+- **Starting the game another way.** When head tracking is turned on in that game, by Auto inject or
+  by hand, HeadStart checks for a newer version first, the same as Play. If it already checked in the
+  last five minutes, it uses that answer. If you don't have the newest version, it downloads it and
+  turns head tracking on once the download is finished. If the download fails, head tracking turns
+  on with the version you have.
 - **Updates.** Once you have a package, HeadStart downloads new versions in the background. A running
   game keeps the version it started with.
 - **Settings.** Use the cog on the game's tile, or right-click it.
@@ -80,8 +83,10 @@ loads.
 
 HeadStart keeps the last good catalog in `%LocalAppData%\com.cameraunlock.desktop\catalog\catalog.signed`
 and checks it again every time it reads it, so it works offline. It fetches a new one when it starts,
-every six hours, and when you press Play on a game with a package. `headstart-cli catalog update` does
-it by hand. If a fetch fails, the Games page says so and the old one stays in use.
+every six hours, and when you press Play on a game with a package. When Auto inject or you turn on
+a game with a package that you started another way, it fetches one first unless it fetched one in
+the last five minutes. `headstart-cli catalog update` does it by hand. If a fetch fails, the Games
+page says so and the old one stays in use.
 
 If the kept catalog no longer passes, for example because the signing key changed, injecting stops and
 tells you to run `headstart-cli catalog update`. The next catalog fetched replaces it, without the

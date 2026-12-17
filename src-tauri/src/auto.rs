@@ -238,8 +238,9 @@ fn look_at(app: &AppHandle, backends: &Backends, pid: u32) {
             Ok(Some(why)) => Some(msg!("auto.leaves_alone", why = why)),
             Ok(None) => match load_backend(app, &dll, pid, None) {
                 Ok(Load::On(_)) => Some(msg!("auto.on")),
-                // The note is on the game's page, and Auto inject looks again once the package is in
-                // or the player clicks OK on the online warning.
+                // The note is on the game's page, and Auto inject looks again once the package is in,
+                // once its download fails where a version of it is here, or once the player clicks
+                // OK on the online warning.
                 Ok(Load::Waiting(_)) => return,
                 Err(e) => Some(could_not(e)),
             },

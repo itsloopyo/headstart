@@ -62,8 +62,10 @@ SHA-256. It names the `-updater-only` files, which don't carry the webcam tracke
 an installer that matches. The steps below are for Windows.
 [Linux is further down](#how-it-installs-on-linux).
 
-1. HeadStart fetches the catalog when it starts, every six hours, and when you press Play on a game
-   with a package. Every 30 seconds it compares its own version with the catalog it has.
+1. HeadStart fetches the catalog when it starts, every six hours, when you press Play on a game with
+   a package, and when a game with a package that was started another way is turned on, unless it
+   fetched one in the last five minutes. Every 30 seconds it compares its own version with the
+   catalog it has.
 2. If there's a newer one, it downloads the installer to
    `%LocalAppData%\com.cameraunlock.desktop\update\Headstart-<version>-setup.exe` and checks it. If
    the download fails, it tries again after ten minutes.
