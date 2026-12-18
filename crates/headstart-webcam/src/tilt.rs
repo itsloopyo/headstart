@@ -21,10 +21,6 @@ pub struct TiltWatch {
     jobs: Sender<Grey>,
     answers: Receiver<Result<CameraTilt, String>>,
     schedule: Schedule,
-    /// The thread has a frame it has not answered.
-    waiting: bool,
-    /// The frame the thread has was sent before a restart, so its answer is let go.
-    stale: bool,
 }
 
 impl TiltWatch {
@@ -39,14 +35,13 @@ impl TiltWatch {
                 move || measure_each(&files, jobs_rx, &answers_tx)
             })
             .map_err(|e| format!("starting the camera tilt thread: {e}"))?;
-        Ok(TiltWatch { files, jobs, answers, schedule: Schedule::default(), waiting: false, stale: false })
+        Ok(TiltWatch { files, jobs, answers, schedule: Schedule::default() })
     }
 
     /// Measures from the start, on frames from now on. The thread and its net go on, unless the
     /// frame it has now fails.
     pub fn restart(&mut self) {
-        self.stale |= self.waiting;
-        self.schedule = Schedule::default();
+        self.schedule.restart();
     }
 
     /// Takes the thread's answer, if one came, and sends it this `width` x `height` frame when
@@ -55,25 +50,24 @@ impl TiltWatch {
     pub fn frame(&mut self, luma: &[u8], width: usize, height: usize, now_ns: i64) -> Option<Result<CameraTilt, String>> {
         match self.answers.try_recv() {
             Ok(Ok(read)) => {
-                self.waiting = false;
-                if std::mem::take(&mut self.stale) {
-                    // Read before the restart.
-                } else if let Some(tilt) = self.schedule.answered(read) {
+                if let Some(tilt) = self.schedule.answered(read) {
                     return Some(Ok(tilt));
                 }
             }
-            Ok(Err(_)) if self.stale => {
-                // The camera may have been moving then. The thread ended with the error, so a new one measures.
+            Ok(Err(why)) => {
+                if self.schedule.failed() {
+                    return Some(Err(why));
+                }
+                // The thread ended with the error, so a new one measures.
                 match TiltWatch::start(self.files.clone()) {
                     Ok(watch) => *self = watch,
                     Err(why) => return Some(Err(why)),
                 }
             }
-            Ok(Err(why)) => return Some(Err(why)),
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => return Some(Err("the camera tilt thread ended".into())),
         }
-        if !self.waiting && self.schedule.send_now(now_ns) {
+        if self.schedule.send_now(now_ns) {
             if self.jobs.send(Grey { luma: luma.to_vec(), width, height }).is_err() {
                 // The thread ends with its error as its answer, which may be waiting.
                 return Some(Err(match self.answers.try_recv() {
@@ -81,7 +75,6 @@ impl TiltWatch {
                     _ => "the camera tilt thread ended".into(),
                 }));
             }
-            self.waiting = true;
         }
         None
     }
@@ -116,7 +109,7 @@ mod tests {
     fn restarted_it_measures_on_frames_from_then_on_and_lets_go_of_the_answer_still_to_come() {
         let (jobs, sent) = mpsc::channel();
         let (answer, answers) = mpsc::channel();
-        let mut watch = TiltWatch { files: shipped(), jobs, answers, schedule: Schedule::default(), waiting: false, stale: false };
+        let mut watch = TiltWatch { files: shipped(), jobs, answers, schedule: Schedule::default() };
         let read = |pitch_deg: f64| {
             let p = pitch_deg.to_radians();
             Ok(CameraTilt { up: [0.0, -p.cos(), p.sin()], roll_deg: 0.0, pitch_deg, fov_deg: 75.0, roll_sd_deg: 1.0, pitch_sd_deg: 1.0, log_focal_sd: 0.1 })
@@ -147,15 +140,17 @@ mod tests {
 
     #[test]
     fn a_frame_from_before_a_restart_that_fails_does_not_end_the_measuring() {
-        let (jobs, _sent) = mpsc::channel();
+        let (jobs, sent) = mpsc::channel();
         let (answer, answers) = mpsc::channel();
-        let mut watch = TiltWatch { files: shipped(), jobs, answers, schedule: Schedule::default(), waiting: false, stale: false };
+        let mut watch = TiltWatch { files: shipped(), jobs, answers, schedule: Schedule::default() };
         let luma = vec![128u8; 640 * 480];
         assert!(watch.frame(&luma, 640, 480, 0).is_none());
         watch.restart();
         answer.send(Err("the fit did not settle".into())).unwrap();
         assert!(watch.frame(&luma, 640, 480, 1).is_none());
-        assert!(watch.waiting && !watch.stale, "a frame since is with a new thread");
+        assert_eq!(sent.try_iter().count(), 1, "only the frame from before the restart went to the old thread");
+        assert!(!watch.schedule.send_now(i64::MAX), "a frame since is with the new one");
+        assert!(watch.schedule.failed(), "its failure would end the measuring");
     }
 
     #[test]
