@@ -1505,7 +1505,8 @@ mod tests {
     }
 
     /// A recording played into the session with nothing set, centred on its first second, and its
-    /// camera's field of view measured meanwhile: the view stays where it is as that lands.
+    /// camera's field of view measured meanwhile: as that lands, the centre stays the centre, and
+    /// the head's depth from it, wherever the head is by then, is put on the new scale.
     #[test]
     #[ignore = "needs a recording of a head in view throughout: set HEADSTART_REPLAY_HCR, and build in release"]
     fn the_view_stays_put_as_the_field_of_view_is_found() {
@@ -1548,7 +1549,9 @@ mod tests {
         let lands = depths.windows(2).position(|d| d[0].0 != d[1].0).expect("poses came before the measurement and after");
         let around = &depths[lands - 3..(lands + 6).min(depths.len())];
         println!("depth sent as it landed, cm: {around:?}");
-        assert!(around.windows(2).all(|d| (d[0].1 - d[1].1).abs() < 3.0), "{around:?}");
+        let half_tan = |deg: f64| (deg.to_radians() / 2.0).tan();
+        let rescaled = |(at, depth): (f64, f64), to: f64| depth * half_tan(at) / half_tan(to);
+        assert!(around.windows(2).all(|d| (rescaled(d[0], d[1].0) - d[1].1).abs() < 5.0), "{around:?}");
     }
 
     /// A headcam-android recording played into the session loop at the pace it was
