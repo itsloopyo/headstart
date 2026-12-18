@@ -4,6 +4,7 @@
 // @vitest-environment jsdom
 import { StrictMode, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import jsQR from "jsqr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TrackerView, WebcamView } from "@/lib/ipc";
 
@@ -69,7 +70,7 @@ const tracker = (packets: number, port = 4242): TrackerView => ({
 });
 
 async function show(
-  t: TrackerView,
+  t: TrackerView | null,
   webcam: WebcamView | null = null,
   onTracking: (on: boolean) => Promise<void> = async () => undefined,
   onPort: (port: number) => Promise<void> = async () => undefined,
@@ -259,12 +260,64 @@ describe("the Tracker page", () => {
     expect(container.querySelector<HTMLInputElement>("#opentrack-port")!.value).toBe("5000");
   });
 
+  const code = () => container.querySelector('svg[role="img"]');
+  const codeSize = () => Number(code()!.getAttribute("viewBox")!.split(" ")[2]);
+  const darkModules = () => [...code()!.querySelector("path")!.getAttribute("d")!.matchAll(/M(\d+),(\d+)h1v1h-1z/g)].map(([, x, y]) => [Number(x), Number(y)]);
+
+  /** What a scanner reads from the QR code as the page draws it, each module 4 pixels wide:
+   * the path's modules in its fill, over the rect's fill where the rect covers. */
+  const scanned = () => {
+    const scale = 4;
+    const side = codeSize() * scale;
+    const shade = (fill: string | null) => ({ "#fff": 255, "#000": 0 })[fill!]!;
+    const rect = code()!.querySelector("rect")!;
+    const ink = shade(code()!.querySelector("path")!.getAttribute("fill"));
+    // Where nothing is drawn the window's dark panel shows through.
+    const pixels = new Uint8ClampedArray(side * side * 4).fill(30);
+    const paint = (x: number, y: number, w: number, h: number, value: number) => {
+      for (let py = y * scale; py < (y + h) * scale; py++) pixels.fill(value, (py * side + x * scale) * 4, (py * side + (x + w) * scale) * 4);
+    };
+    paint(0, 0, Number(rect.getAttribute("width")), Number(rect.getAttribute("height")), shade(rect.getAttribute("fill")));
+    for (const [x, y] of darkModules()) paint(x, y, 1, 1, ink);
+    return jsQR(pixels, side, side)?.data;
+  };
+
+  it("shows a QR code that scans as the headcam:// link Headcam takes, and follows the port", async () => {
+    await show(tracker(0));
+    expect(code()!.getAttribute("aria-label")).toBe("QR code for headcam://192.168.1.2?tracking=4242");
+    expect(scanned()).toBe("headcam://192.168.1.2?tracking=4242");
+    expect(container.textContent).toContain("tap Scan QR Code in its Connection settings");
+    await show(tracker(0, 65528));
+    expect(scanned()).toBe("headcam://192.168.1.2?tracking=65528");
+    expect(container.querySelectorAll('svg[role="img"]').length).toBe(1);
+  });
+
+  it("shows no QR code until the port is known, as scanning one sets the phone's port", async () => {
+    await show(null);
+    expect(container.textContent).toContain("192.168.1.2");
+    expect(code()).toBeNull();
+    expect(container.textContent).not.toContain("Scan QR Code");
+    await show(tracker(0, 5000));
+    expect(scanned()).toBe("headcam://192.168.1.2?tracking=5000");
+  });
+
+  it("leaves four modules of white on every side of the QR code", async () => {
+    await show(tracker(0));
+    const size = codeSize();
+    const at = darkModules().flat();
+    expect(Math.min(...at)).toBe(4);
+    expect(Math.max(...at)).toBe(size - 5);
+    const rect = code()!.querySelector("rect")!;
+    expect([rect.getAttribute("width"), rect.getAttribute("height"), rect.getAttribute("fill")]).toEqual([String(size), String(size), "#fff"]);
+  });
+
   it("says why this PC's address could not be found, and still names 127.0.0.1 and the port", async () => {
     ipcMock.lanAddress.mockRejectedValue("this PC has no route to a network: os error 10051");
     await show(tracker(0));
     expect(container.textContent).toContain("HeadStart could not find this PC's network address.this PC has no route to a network: os error 10051");
     expect(container.textContent).toContain("send to 127.0.0.1 on port 4242");
-    expect(container.querySelector('svg[role="img"]')).toBeNull();
+    expect(code()).toBeNull();
+    expect(container.textContent).not.toContain("Scan QR Code");
   });
 
   it("opens headcam.app, or says why it could not", async () => {

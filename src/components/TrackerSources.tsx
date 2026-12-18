@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, ExternalLink, Radio } from "lucide-react";
+import { encode } from "uqr";
 import { problemOf, T, t, type Told } from "@/lib/i18n";
 import { ipc, type TrackerSmoothing, type TrackerView, type WebcamView } from "@/lib/ipc";
 import { useWindowShown } from "@/lib/windowShown";
@@ -139,12 +140,16 @@ export function TrackerSources({
         <p className="max-w-3xl text-xs text-muted">
           {t("tracker.opentrack.players", { first: String(port + 1), last: String(port + 7), port: String(port) })}
         </p>
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm text-muted">{t("tracker.headcam.about")}</p>
-          <button type="button" onClick={openHeadcam} className={`${smallButton} inline-flex items-center gap-1.5`}>
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-            {t("tracker.headcam.open")}
-          </button>
+        <div className="flex flex-wrap items-center gap-4">
+          {address && tracker && <HeadcamCode address={address} port={tracker.port} />}
+          <div className="min-w-60 max-w-xl flex-1 space-y-3">
+            <p className="text-sm text-muted">{t("tracker.headcam.about")}</p>
+            {address && tracker && <p className="text-sm text-muted">{t("tracker.headcam.scan")}</p>}
+            <button type="button" onClick={openHeadcam} className={`${smallButton} inline-flex items-center gap-1.5`}>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+              {t("tracker.headcam.open")}
+            </button>
+          </div>
         </div>
         {headcamError && (
           <p role="alert" className="selectable text-sm text-fault">
@@ -211,6 +216,37 @@ function Blocked({ tracker, onTracking }: { tracker: TrackerView; onTracking: (o
         </p>
       )}
     </div>
+  );
+}
+
+/** Modules of white around the code, the quiet zone the QR standard asks a scanner be given. */
+const QR_QUIET_ZONE = 4;
+/** Each module's width on screen, a whole number so every module is drawn the same size. */
+const QR_MODULE_PX = 5;
+
+/** The headcam:// link Headcam reads this PC's address and port from, as a QR code. Headcam refuses
+ * a link with the port after the address, as in headcam://192.168.1.2:4242. The code is black on
+ * white whatever the window's colours, as scanners expect. */
+function HeadcamCode({ address, port }: { address: string; port: number }) {
+  const link = `headcam://${address}?tracking=${port}`;
+  // The page draws again 30 times a second with the tracker's state; the code changes only with the link.
+  const { size, dark } = useMemo(() => {
+    const { size, data } = encode(link, { ecc: "M", border: QR_QUIET_ZONE });
+    return { size, dark: data.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x},${y}h1v1h-1z`] : []))).join("") };
+  }, [link]);
+  return (
+    <svg
+      role="img"
+      aria-label={t("tracker.headcam.code", { link })}
+      viewBox={`0 0 ${size} ${size}`}
+      width={size * QR_MODULE_PX}
+      height={size * QR_MODULE_PX}
+      shapeRendering="crispEdges"
+      className="shrink-0 rounded-lg"
+    >
+      <rect width={size} height={size} fill="#fff" />
+      <path d={dark} fill="#000" />
+    </svg>
   );
 }
 

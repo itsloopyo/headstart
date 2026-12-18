@@ -96,8 +96,11 @@ The Tracker page shows this PC's address and port. From another device, send to 
 this PC, send to 127.0.0.1. You can change the port on that page, or with **Input port** at the top
 left of the window.
 
-[Headcam](https://headcam.app) is my free app that turns your phone into a tracker. Point it at the
-same address and port.
+[Headcam](https://headcam.app) is my free app that turns your phone into a tracker. The Tracker page
+shows a QR code for it: in Headcam, open the **Connection** settings, tap **Scan QR Code** and point the
+phone at the code. That fills in this PC's address and port. You can also type them in yourself.
+
+The code holds a link, `headcam://<address>?tracking=<port>`.
 
 ### Another program is using the port
 
