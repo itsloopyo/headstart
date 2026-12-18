@@ -70,7 +70,8 @@ vibrance = 0.0
 contrast = 0.0
 
 # A 16:9 picture shown whole on a 21:9 or 32:9 monitor, with a blurred copy of
-# the frame at the sides and cutscene letterbox bars cropped away.
+# the frame at the sides and cutscene letterbox bars cropped away. Only with
+# the game in full screen: in a window it keeps its window.
 [screen_fit]
 enabled = true
 

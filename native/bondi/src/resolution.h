@@ -65,4 +65,10 @@ inline std::string ToRestore(const std::string& chosen, const std::string& activ
     return sameSize;
 }
 
+// Whether a window with a picture of this resolution, and its frame, can be
+// smaller than a monitor of `width` by `height`.
+inline bool FitsInAWindow(const std::string& text, long width, long height) {
+    return std::atol(text.c_str()) < width && std::atol(text.c_str() + text.find('x') + 1) < height;
+}
+
 }  // namespace uht::bondi::resolution

@@ -19,6 +19,7 @@
 #include "profile.h"
 #include "resolution.h"
 #include "scan.h"
+#include "window_style.h"
 
 namespace profile = uht::bondi::profile;
 namespace bondi = uht::bondi;
@@ -345,6 +346,26 @@ void TheCrosshairLandsOnTheShotAtEveryShape() {
         CHECK(!bondi::ScreenOffset(view, projection, {0, 0, -1}, true, width, 1440, dx, dy));
     }
 }
+
+void AResolutionTheMonitorsSizeDoesNotFitInAWindow() {
+    namespace res = uht::bondi::resolution;
+    CHECK(res::FitsInAWindow("1920x1080x120", 5120, 1440));
+    CHECK(res::FitsInAWindow("3840x1080x240", 5120, 1440));
+    CHECK(!res::FitsInAWindow("5120x1440x240", 5120, 1440));
+    CHECK(!res::FitsInAWindow("2560x1440x60", 5120, 1440));
+    CHECK(!res::FitsInAWindow("5120x1080x60", 5120, 1440));
+    CHECK(!res::FitsInAWindow("5120x1440x240", 2560, 1440));
+}
+
+// The two styles L.A. Noire makes its window with, and what Windows adds to
+// them once it is shown.
+void OnlyTheGamesWindowedStyleIsAWindow() {
+    CHECK(bondi::RunsInAWindow(0x00CA0000));
+    CHECK(bondi::RunsInAWindow(0x00CA0000 | WS_VISIBLE | WS_CLIPSIBLINGS));
+    CHECK(!bondi::RunsInAWindow(LONG(WS_POPUP)));
+    CHECK(!bondi::RunsInAWindow(LONG(WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS)));
+    CHECK(!bondi::RunsInAWindow(LONG(WS_POPUP | WS_BORDER)));
+}
 }  // namespace
 
 int main() {
@@ -365,5 +386,7 @@ int main() {
     uht::test::Run("AWideMonitorsModesAreListedOnceEach", [] { AWideMonitorsModesAreListedOnceEach(); });
     uht::test::Run("AChosenResolutionComesBackOnlyOverTheGamesFallback", [] { AChosenResolutionComesBackOnlyOverTheGamesFallback(); });
     uht::test::Run("TheCrosshairLandsOnTheShotAtEveryShape", [] { TheCrosshairLandsOnTheShotAtEveryShape(); });
+    uht::test::Run("OnlyTheGamesWindowedStyleIsAWindow", [] { OnlyTheGamesWindowedStyleIsAWindow(); });
+    uht::test::Run("AResolutionTheMonitorsSizeDoesNotFitInAWindow", [] { AResolutionTheMonitorsSizeDoesNotFitInAWindow(); });
     return uht::test::Tally();
 }

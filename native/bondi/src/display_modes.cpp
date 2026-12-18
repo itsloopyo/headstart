@@ -16,8 +16,10 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "feature_log.h"
+#include "game_window.h"
 #include "layout.h"
 #include "resolution.h"
+#include "window_style.h"
 
 namespace uht::bondi::display_modes {
 namespace {
@@ -158,6 +160,18 @@ void AddModes() {
     log::Line("display: added to the game's display options: %s", all.c_str());
 }
 
+// Whether the game runs in a window that a picture of this resolution would
+// make as large as its monitor.
+bool TooLargeForTheWindow(const std::string& text) {
+    const HWND window = GameWindow();
+    if (!window || !RunsInAWindow(GetWindowLongW(window, GWL_STYLE))) return false;
+    MONITORINFO info = {sizeof(info)};
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info))
+        throw std::runtime_error("the game window's monitor could not be read (error " + std::to_string(GetLastError()) + ")");
+    const RECT& m = info.rcMonitor;
+    return !resolution::FitsInAWindow(text, m.right - m.left, m.bottom - m.top);
+}
+
 void Begin() {
     auto* settings = *reinterpret_cast<std::uint8_t**>(g_r.settings);
     if (!settings) throw std::runtime_error("the game has no settings yet");
@@ -180,6 +194,12 @@ void Begin() {
         if (g_chosen.empty()) return;
         if (resolution::IsFallback(g_active)) log::Line("display: %s, chosen before, is not a mode of this monitor now, and is kept for when it is", g_chosen.c_str());
         else KeepChosen({});
+        return;
+    }
+    if (TooLargeForTheWindow(restore)) {
+        log::Line("display: %s, chosen before, is as large as the monitor and the game is set to run in a window, so the game stays at %s and the choice "
+                  "is kept for full screen",
+                  restore.c_str(), g_active.c_str());
         return;
     }
     const auto setPending = *reinterpret_cast<SetPendingFn*>(At<std::uint8_t*>(g_setting, 0) + g_r.setPending);

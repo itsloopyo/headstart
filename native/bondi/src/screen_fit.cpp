@@ -22,6 +22,7 @@
 
 #include "d3d.h"
 #include "feature_log.h"
+#include "window_style.h"
 
 // Carried over from la-noire-headtracking (src/screen_fit.cpp), which showed a
 // 16:9 game between blurred sides on a 32:9 monitor and followed the monitor
@@ -160,6 +161,9 @@ Fit g_fit;
 // not. A new one (the game may make one when its resolution changes) is
 // decided again; swap chains of other windows (overlays) are left alone.
 IDXGISwapChain* g_decidedFor = nullptr;
+// The game's window when it runs in one and was left so. While it is there no
+// other window's swap chain is taken for the game's.
+HWND g_leftWindow = nullptr;
 // The window hooks read the monitor on the game's window thread while the
 // render thread follows a change of it.
 std::mutex g_monitorLock;
@@ -468,6 +472,7 @@ bool IsNewGameSwapChain(IDXGISwapChain* sc, DXGI_SWAP_CHAIN_DESC& desc) {
         return false;
     }
     if (g_fit.swapChain && desc.OutputWindow != g_fit.window) return false;
+    if (IsWindow(g_leftWindow) && desc.OutputWindow != g_leftWindow) return false;
     g_decidedFor = sc;
     return true;
 }
@@ -484,6 +489,14 @@ bool Take(IDXGISwapChain* sc, const DXGI_SWAP_CHAIN_DESC& desc, RECT& m) {
     g_fit.flags = desc.Flags;
     g_fit.monitorHandle = handle;
     SetMonitor(m);
+    return true;
+}
+
+// The fit covers the monitor, so a game set to run in a window is not fitted.
+bool LeftInItsWindow(const DXGI_SWAP_CHAIN_DESC& desc) {
+    if (!RunsInAWindow(GetWindowLongW(desc.OutputWindow, GWL_STYLE))) return false;
+    g_leftWindow = desc.OutputWindow;
+    ::uht::feature::Off("screen-fit", "the game is set to run in a window, so its window and picture are left as the game has them");
     return true;
 }
 
@@ -508,6 +521,7 @@ void Decide(IDXGISwapChain* sc) {
         log::Line("fit: the game made a new swap chain");
         TearDown();
     }
+    if (LeftInItsWindow(desc)) return;
     RECT m;
     if (!Take(sc, desc, m)) return;
     if (!CreatePipeline() || !Resize(0)) {
@@ -535,6 +549,7 @@ void DecideLate(IDXGISwapChain* sc, const DXGI_SWAP_CHAIN_DESC& desc) {
     GetWindowThreadProcessId(desc.OutputWindow, &pid);
     // Another window's swap chain (an overlay's, a splash screen's) is left alone.
     if (pid != GetCurrentProcessId() || GetWindow(desc.OutputWindow, GW_OWNER) || GetParent(desc.OutputWindow)) return;
+    if (LeftInItsWindow(desc)) return;
     bool leftFullscreen = false;
     const auto off = [&](const std::string& why) {
         ::uht::feature::Off("screen-fit", "HeadStart came in after the game had made its swap chain, and " + why +

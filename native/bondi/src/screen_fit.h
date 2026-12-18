@@ -15,6 +15,8 @@ struct IDXGISwapChain;
 // as the game runs, so a switch between 16:9 and 32:9 is followed without the
 // game changing its resolution.
 //
+// A game set to run in a window is left in it, as the game draws it.
+//
 // The fit hands the game that texture when it first asks for its swap chain's
 // buffer. A swap chain first seen at Present was made before the hooks were
 // in (Headstart attached once the game's window was up), and its buffer is
