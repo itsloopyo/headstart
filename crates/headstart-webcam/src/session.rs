@@ -84,7 +84,8 @@ pub struct Tuning {
     /// The filter run on what Headlock gives, and its amount, 0 for none to 1 heaviest.
     pub move_filter: MoveFilter,
     pub move_amount: f64,
-    /// The camera's tilt is measured from its first frames and the centre levelled by it.
+    /// The camera's tilt is measured from its first frames, and again at each press, and the
+    /// centre levelled by it.
     pub camera_tilt: bool,
     /// Other apps can pick the camera's picture, as HeadStart Camera.
     pub share: bool,
@@ -662,6 +663,7 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
     // have moved since: it reads as taken until this session has measured the tilt again.
     output.set_camera_up(None, shared);
     let mut tilt = if tuning.camera_tilt { watch_tilt(files, shared, log) } else { None };
+    let mut fov_found = false;
     let mut pressed_ns = 0;
     let mut luma = Vec::new();
     let mut last_preview: Option<Instant> = None;
@@ -702,10 +704,13 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
             // Before the frame is read, so its pose is at the field of view found, as the centre is.
             if let Some(result) = tilt.as_mut().and_then(|t| t.frame(&luma, w, h, now_ns())) {
                 tilt = None;
-                fov.measured = result.as_ref().ok().map(fov_from_measured).or(fov.measured);
+                let found = first_fov(&mut fov_found, &result);
                 output.tilt_measured(result, shared, log);
-                output.fov_found(live.tracker.fov_deg(), fov, &tuning, shared, log);
-                live.tracker.set_fov(fov.at(&tuning));
+                if found.is_some() {
+                    fov.measured = found;
+                    output.fov_found(live.tracker.fov_deg(), fov, &tuning, shared, log);
+                    live.tracker.set_fov(fov.at(&tuning));
+                }
             }
             let frame = Frame { luma: &luma, width: w, height: h, capture_ns };
             tracked = live.process(&frame).map_err(|e| e.to_string())?;
@@ -716,9 +721,13 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
             }
         }
         // Taken after the tracker, so a press made while it worked can take this frame.
-        if let Some(at) = shared.lock().unwrap().press.take() {
+        let press = shared.lock().unwrap().press.take();
+        if let Some(at) = press {
             pressed_ns = at;
             output.pose.calibration.press(at);
+            if tuning.camera_tilt {
+                tilt = measure_tilt_again(tilt, files, shared, log);
+            }
         }
         let now = now_ns();
         let signals = tracked.map(|_| live.tracker.signals());
@@ -747,7 +756,7 @@ fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<S
 }
 
 /// Starts measuring the camera's tilt. A failure is logged and shown, and tracking goes on with
-/// the centre not levelled.
+/// the centre as it was.
 fn watch_tilt(files: &Files, shared: &Mutex<Shared>, log: &Log) -> Option<TiltWatch> {
     let (watch, state) = match TiltWatch::start(files.clone()) {
         Ok(watch) => (Some(watch), TiltState::Measuring),
@@ -757,8 +766,29 @@ fn watch_tilt(files: &Files, shared: &Mutex<Shared>, log: &Log) -> Option<TiltWa
     watch
 }
 
+/// At a press: the camera may have been moved since its tilt was measured. The centre stays
+/// levelled as it is until the new measurement is in.
+fn measure_tilt_again(tilt: Option<TiltWatch>, files: &Files, shared: &Mutex<Shared>, log: &Log) -> Option<TiltWatch> {
+    match tilt {
+        Some(mut measuring) => {
+            measuring.restart();
+            Some(measuring)
+        }
+        None => watch_tilt(files, shared, log),
+    }
+}
+
+/// The field of view from the session's first measurement that worked, else None. Moving the camera
+/// does not change its field of view, and each measurement differs a little, which would shift the
+/// depth at every press.
+fn first_fov(found: &mut bool, result: &Result<CameraTilt, String>) -> Option<f64> {
+    let tilt = result.as_ref().ok().filter(|_| !*found)?;
+    *found = true;
+    Some(fov_from_measured(tilt))
+}
+
 fn tilt_failed(reason: String, log: &Log) -> TiltState {
-    log.line(format_args!("the camera's tilt was not measured, so the centre is not levelled by it: {reason}"));
+    log.line(format_args!("the camera's tilt was not measured, so the centre stays as it was: {reason}"));
     TiltState::Failed { reason }
 }
 
@@ -1404,7 +1434,49 @@ mod tests {
         assert!(!s.centre.as_ref().unwrap().is_level());
         assert_eq!(output.pose.calibration.camera_up(), None);
         assert_eq!(s.state.camera_tilt, Some(TiltState::Failed { reason: "the fit did not settle".into() }));
-        assert_eq!(logged(&path), ["the camera's tilt was not measured, so the centre is not levelled by it: the fit did not settle"]);
+        assert_eq!(logged(&path), ["the camera's tilt was not measured, so the centre stays as it was: the fit did not settle"]);
+    }
+
+    #[test]
+    fn only_the_first_tilt_measured_gives_the_field_of_view() {
+        let mut found = false;
+        assert_eq!(first_fov(&mut found, &Err("the fit did not settle".into())), None);
+        assert_eq!(first_fov(&mut found, &Ok(pitched(-20.0))), Some(fov_from_measured(&pitched(-20.0))));
+        assert_eq!(first_fov(&mut found, &Ok(CameraTilt { fov_deg: 60.0, ..pitched(5.0) })), None);
+    }
+
+    #[test]
+    fn a_press_measures_the_tilt_again_unless_that_is_turned_off() {
+        for camera_tilt in [true, false] {
+            let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+            let shared = Mutex::new(Shared::new(Tuning { camera_tilt, ..tuning() }, None, kept_at(None, DEFAULT_FOV_DEG)));
+            let stop = AtomicBool::new(false);
+            let (_dir, _path, log) = temp_log();
+            let started = Instant::now();
+            let mut pressed = false;
+            let mut again = false;
+            // (No net gets a tilt from a flat grey picture's fit, so each measuring ends in a result of some kind.)
+            let mut source = Recording(|luma: &mut Vec<u8>| {
+                luma.clear();
+                luma.resize(640 * 480, 128);
+                let tilt = shared.lock().unwrap().state.camera_tilt.clone();
+                let ended = matches!(tilt, Some(TiltState::Measured { .. } | TiltState::Failed { .. }));
+                if !pressed && (ended || !camera_tilt) {
+                    shared.lock().unwrap().press = Some(now_ns());
+                    pressed = true;
+                } else if pressed {
+                    again |= matches!(tilt, Some(TiltState::Measuring));
+                    if again || (!camera_tilt && shared.lock().unwrap().press.is_none()) {
+                        stop.store(true, Ordering::Release);
+                    }
+                }
+                assert!(started.elapsed() < Duration::from_secs(60), "the tilt was not measured again: {tilt:?}");
+                std::thread::sleep(Duration::from_millis(5));
+                Ok(Some(now_ns()))
+            });
+            track(&runtime_files(), 640, 480, receiver.local_addr().unwrap(), &shared, &stop, &mut source, &mut no_share(), &log).unwrap();
+            assert_eq!(again, camera_tilt);
+        }
     }
 
     fn runtime_files() -> Files {

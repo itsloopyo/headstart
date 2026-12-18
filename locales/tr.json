@@ -1161,7 +1161,7 @@
   "webcam.stop": "Durdur",
   "webcam.stop_failed": "HeadStart webcam'i durduramadı.",
   "webcam.stopped": "Webcam takibi durdu.",
-  "webcam.tilt.help": "Webcam başlarken kameranın eğimini ölçer; böylece kamera sana yukarıdan ya da aşağıdan baksa da, yamuk dursa da kafanı çevirmen dönüş olarak algılanır.",
+  "webcam.tilt.help": "Webcam başlarken ve sen webcam takibini her ortaladığında kameranın eğimini ölçer; böylece kamera sana yukarıdan ya da aşağıdan baksa da, yamuk dursa da sen ekrana doğru eğildiğinde görüş dümdüz ileri gider.",
   "webcam.tilt.label": "Kamera eğimini düzelt",
   "webcam.title": "Webcam"
 }

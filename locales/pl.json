@@ -1194,7 +1194,7 @@
   "webcam.stop": "Stop",
   "webcam.stop_failed": "Nie udało się zatrzymać kamerki.",
   "webcam.stopped": "Śledzenie z kamerki zatrzymało się.",
-  "webcam.tilt.help": "Przy uruchamianiu kamerki mierzy pochylenie kamery, dzięki czemu obrót głowy jest odczytywany jako obrót, gdy kamera patrzy na ciebie z góry lub z dołu albo stoi krzywo.",
+  "webcam.tilt.help": "Mierzy pochylenie kamery przy uruchamianiu kamerki i przy każdym wycentrowaniu, dzięki czemu wychylenie się w stronę ekranu przesuwa widok prosto do przodu, nawet gdy kamera patrzy na ciebie z góry lub z dołu albo stoi krzywo.",
   "webcam.tilt.label": "Uwzględniaj pochylenie kamery",
   "webcam.title": "Kamerka"
 }

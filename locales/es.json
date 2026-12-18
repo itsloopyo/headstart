@@ -1161,7 +1161,7 @@
   "webcam.stop": "Detener",
   "webcam.stop_failed": "HeadStart no pudo detener la webcam.",
   "webcam.stopped": "El tracker de la webcam se detuvo.",
-  "webcam.tilt.help": "Mide la inclinación de la cámara al iniciar la webcam, para que girar la cabeza se lea como un giro cuando la cámara te enfoca desde arriba o desde abajo, o está torcida.",
+  "webcam.tilt.help": "Mide la inclinación de la cámara al iniciar la webcam y cada vez que recentras, para que al inclinarte hacia la pantalla la vista avance en línea recta aunque la cámara te enfoque desde arriba o desde abajo, o esté torcida.",
   "webcam.tilt.label": "Compensar la inclinación de la cámara",
   "webcam.title": "Webcam"
 }

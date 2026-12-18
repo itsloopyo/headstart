@@ -1128,7 +1128,7 @@
   "webcam.stop": "停止",
   "webcam.stop_failed": "HeadStart 無法停止視訊鏡頭。",
   "webcam.stopped": "視訊鏡頭追蹤已停止。",
-  "webcam.tilt.help": "啟動視訊鏡頭時測量鏡頭的傾斜角度，這樣就算鏡頭由下往上或由上往下對著你，或是擺歪了，轉頭也會判讀成轉頭。",
+  "webcam.tilt.help": "啟動視訊鏡頭時和每次重新置中時測量鏡頭的傾斜角度，這樣就算鏡頭由下往上或由上往下對著你，或是擺歪了，你朝螢幕傾身時視角也會筆直往前移動。",
   "webcam.tilt.label": "依鏡頭傾斜校正",
   "webcam.title": "視訊鏡頭"
 }

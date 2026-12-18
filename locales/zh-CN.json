@@ -1128,7 +1128,7 @@
   "webcam.stop": "停止",
   "webcam.stop_failed": "无法停止摄像头。",
   "webcam.stopped": "摄像头追踪已停止。",
-  "webcam.tilt.help": "摄像头启动时测量它的倾斜角度，这样即使摄像头是仰视或俯视你，或者摆歪了，转头也能识别为转头。",
+  "webcam.tilt.help": "摄像头启动时和每次回中时测量它的倾斜角度，这样即使摄像头是仰视或俯视你，或者摆歪了，你向屏幕前倾时视角也会笔直向前移动。",
   "webcam.tilt.label": "校正摄像头倾角",
   "webcam.title": "摄像头"
 }

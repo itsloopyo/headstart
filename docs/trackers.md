@@ -39,13 +39,14 @@ it.
 
 ### Camera tilt
 
-If your camera looks down at you, turning your head also looks like a tilt. HeadStart measures the
-camera's angle when the webcam starts and corrects for it. The measured angle is in the webcam
-settings, where you can also turn off **Level by camera tilt** (`camera_tilt` under `[webcam]` in
+If your camera looks down at you, leaning toward the screen also looks like moving down. HeadStart
+measures the camera's angle and corrects for it, when the webcam starts and again each time you
+recenter, in case you've moved the camera. The measured angle is in the webcam settings, where you can also turn off **Level by camera tilt** (`camera_tilt` under `[webcam]` in
 `settings.toml`). With it off, the field of view isn't worked out from the picture either.
 
-It takes one reading a second until it has three. Until then, or if the measuring fails, your centre
-is used as it is. A failure is written to `webcam.log`.
+It takes one reading a second until it has three. After a recenter, your centre keeps its last
+correction until then, or if the measuring fails. When the webcam starts, it's used uncorrected until
+then. A failure is written to `webcam.log`.
 
 ### Webcam passthrough
 

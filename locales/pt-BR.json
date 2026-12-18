@@ -1161,7 +1161,7 @@
   "webcam.stop": "Parar",
   "webcam.stop_failed": "O HeadStart não conseguiu parar a webcam.",
   "webcam.stopped": "O tracker da webcam parou.",
-  "webcam.tilt.help": "Mede a inclinação da câmera quando a webcam inicia, para que virar a cabeça conte como virar quando a câmera olha para você de cima ou de baixo ou está torta.",
+  "webcam.tilt.help": "Mede a inclinação da câmera quando a webcam inicia e cada vez que você recentraliza, para que inclinar o corpo em direção à tela mova a visão direto para a frente mesmo que a câmera olhe para você de cima ou de baixo ou esteja torta.",
   "webcam.tilt.label": "Nivelar pela inclinação da câmera",
   "webcam.title": "Webcam"
 }

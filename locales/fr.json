@@ -1161,7 +1161,7 @@
   "webcam.stop": "Arrêter",
   "webcam.stop_failed": "HeadStart n'a pas pu arrêter la webcam.",
   "webcam.stopped": "Le tracker webcam s'est arrêté.",
-  "webcam.tilt.help": "Mesure l'inclinaison de la caméra au démarrage de la webcam, pour que tourner la tête soit bien lu comme une rotation quand la caméra vous filme d'en haut ou d'en bas, ou qu'elle est de travers.",
+  "webcam.tilt.help": "Mesure l'inclinaison de la caméra au démarrage de la webcam et à chaque recentrage, pour que la vue avance tout droit quand vous vous penchez vers l'écran, même si la caméra vous filme d'en haut ou d'en bas, ou si elle est de travers.",
   "webcam.tilt.label": "Corriger l'inclinaison de la caméra",
   "webcam.title": "Webcam"
 }

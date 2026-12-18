@@ -17,9 +17,14 @@ struct Grey {
 }
 
 pub struct TiltWatch {
+    files: Files,
     jobs: Sender<Grey>,
     answers: Receiver<Result<CameraTilt, String>>,
     schedule: Schedule,
+    /// The thread has a frame it has not answered.
+    waiting: bool,
+    /// The frame the thread has was sent before a restart, so its answer is let go.
+    stale: bool,
 }
 
 impl TiltWatch {
@@ -29,9 +34,19 @@ impl TiltWatch {
         let (answers_tx, answers) = mpsc::channel();
         std::thread::Builder::new()
             .name("webcam-tilt".into())
-            .spawn(move || measure_each(&files, jobs_rx, &answers_tx))
+            .spawn({
+                let files = files.clone();
+                move || measure_each(&files, jobs_rx, &answers_tx)
+            })
             .map_err(|e| format!("starting the camera tilt thread: {e}"))?;
-        Ok(TiltWatch { jobs, answers, schedule: Schedule::default() })
+        Ok(TiltWatch { files, jobs, answers, schedule: Schedule::default(), waiting: false, stale: false })
+    }
+
+    /// Measures from the start, on frames from now on. The thread and its net go on, unless the
+    /// frame it has now fails.
+    pub fn restart(&mut self) {
+        self.stale |= self.waiting;
+        self.schedule = Schedule::default();
     }
 
     /// Takes the thread's answer, if one came, and sends it this `width` x `height` frame when
@@ -40,20 +55,33 @@ impl TiltWatch {
     pub fn frame(&mut self, luma: &[u8], width: usize, height: usize, now_ns: i64) -> Option<Result<CameraTilt, String>> {
         match self.answers.try_recv() {
             Ok(Ok(read)) => {
-                if let Some(tilt) = self.schedule.answered(read) {
+                self.waiting = false;
+                if std::mem::take(&mut self.stale) {
+                    // Read before the restart.
+                } else if let Some(tilt) = self.schedule.answered(read) {
                     return Some(Ok(tilt));
+                }
+            }
+            Ok(Err(_)) if self.stale => {
+                // The camera may have been moving then. The thread ended with the error, so a new one measures.
+                match TiltWatch::start(self.files.clone()) {
+                    Ok(watch) => *self = watch,
+                    Err(why) => return Some(Err(why)),
                 }
             }
             Ok(Err(why)) => return Some(Err(why)),
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => return Some(Err("the camera tilt thread ended".into())),
         }
-        if self.schedule.send_now(now_ns) && self.jobs.send(Grey { luma: luma.to_vec(), width, height }).is_err() {
-            // The thread ends with its error as its answer, which may be waiting.
-            return Some(Err(match self.answers.try_recv() {
-                Ok(Err(why)) => why,
-                _ => "the camera tilt thread ended".into(),
-            }));
+        if !self.waiting && self.schedule.send_now(now_ns) {
+            if self.jobs.send(Grey { luma: luma.to_vec(), width, height }).is_err() {
+                // The thread ends with its error as its answer, which may be waiting.
+                return Some(Err(match self.answers.try_recv() {
+                    Ok(Err(why)) => why,
+                    _ => "the camera tilt thread ended".into(),
+                }));
+            }
+            self.waiting = true;
         }
         None
     }
@@ -82,9 +110,52 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
+    use headshot::camera_tilt::TILT_EVERY_NS;
+
+    #[test]
+    fn restarted_it_measures_on_frames_from_then_on_and_lets_go_of_the_answer_still_to_come() {
+        let (jobs, sent) = mpsc::channel();
+        let (answer, answers) = mpsc::channel();
+        let mut watch = TiltWatch { files: shipped(), jobs, answers, schedule: Schedule::default(), waiting: false, stale: false };
+        let read = |pitch_deg: f64| {
+            let p = pitch_deg.to_radians();
+            Ok(CameraTilt { up: [0.0, -p.cos(), p.sin()], roll_deg: 0.0, pitch_deg, fov_deg: 75.0, roll_sd_deg: 1.0, pitch_sd_deg: 1.0, log_focal_sd: 0.1 })
+        };
+        let frame = |watch: &mut TiltWatch, second: i64| watch.frame(&[0; 4], 2, 2, second * TILT_EVERY_NS);
+        assert!(frame(&mut watch, 0).is_none());
+        answer.send(read(-20.0)).unwrap();
+        assert!(frame(&mut watch, 1).is_none());
+        assert_eq!(sent.try_iter().count(), 2);
+        watch.restart();
+        watch.restart();
+        assert!(frame(&mut watch, 2).is_none());
+        assert_eq!(sent.try_iter().count(), 0, "one frame at a time goes to the thread");
+        answer.send(read(-20.0)).unwrap();
+        for second in 3..6 {
+            assert!(frame(&mut watch, second).is_none(), "second {second}");
+            assert_eq!(sent.try_iter().count(), 1);
+            answer.send(read(10.0)).unwrap();
+        }
+        let tilt = frame(&mut watch, 6).expect("three reads since the restart").unwrap();
+        assert!((tilt.pitch_deg - 10.0).abs() < 1e-9, "{tilt:?}");
+    }
+
     fn shipped() -> Files {
         let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         Files { onnxruntime: crate_dir.join("../../vendor/onnxruntime").join(if cfg!(windows) { "win32-x64/onnxruntime.dll" } else { "linux-x64/libonnxruntime.so" }), models: crate_dir.join("../../headshot-runtime/models") }
+    }
+
+    #[test]
+    fn a_frame_from_before_a_restart_that_fails_does_not_end_the_measuring() {
+        let (jobs, _sent) = mpsc::channel();
+        let (answer, answers) = mpsc::channel();
+        let mut watch = TiltWatch { files: shipped(), jobs, answers, schedule: Schedule::default(), waiting: false, stale: false };
+        let luma = vec![128u8; 640 * 480];
+        assert!(watch.frame(&luma, 640, 480, 0).is_none());
+        watch.restart();
+        answer.send(Err("the fit did not settle".into())).unwrap();
+        assert!(watch.frame(&luma, 640, 480, 1).is_none());
+        assert!(watch.waiting && !watch.stale, "a frame since is with a new thread");
     }
 
     #[test]

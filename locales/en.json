@@ -1161,7 +1161,7 @@
   "webcam.stop": "Stop",
   "webcam.stop_failed": "HeadStart could not stop the webcam.",
   "webcam.stopped": "The webcam tracker stopped.",
-  "webcam.tilt.help": "Measures the camera's tilt when the webcam starts, so a head turn reads as a turn when the camera looks up or down at you or isn't sitting straight.",
+  "webcam.tilt.help": "Measures the camera's tilt when the webcam starts and each time you recenter, so leaning toward the screen moves the view straight forward even if the camera looks up or down at you or isn't sitting straight.",
   "webcam.tilt.label": "Level by camera tilt",
   "webcam.title": "Webcam"
 }

@@ -242,7 +242,7 @@ export interface WebcamSettings {
   auto_start: boolean;
   /** A port on this PC the webcam's poses go to instead of Headstart's tracker port, or null. */
   send_port: number | null;
-  /** Whether the camera's tilt is measured as the webcam starts and the centre levelled by it. */
+  /** Whether the camera's tilt is measured as the webcam starts and at each recenter, and the centre levelled by it. */
   camera_tilt: boolean;
   /** Whether other apps can pick the running webcam's picture as HeadStart Camera. */
   share: boolean;

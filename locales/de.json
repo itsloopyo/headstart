@@ -1161,7 +1161,7 @@
   "webcam.stop": "Stoppen",
   "webcam.stop_failed": "HeadStart konnte die Webcam nicht stoppen.",
   "webcam.stopped": "Der Webcam-Tracker läuft nicht mehr.",
-  "webcam.tilt.help": "Misst beim Start der Webcam die Neigung der Kamera, damit eine Kopfdrehung auch dann als Drehung ankommt, wenn die Kamera von oben oder unten auf dich schaut oder schief steht.",
+  "webcam.tilt.help": "Misst die Neigung der Kamera beim Start der Webcam und bei jedem neuen Zentrieren, damit sich die Sicht gerade nach vorn bewegt, wenn du dich zum Bildschirm lehnst, auch wenn die Kamera von oben oder unten auf dich schaut oder schief steht.",
   "webcam.tilt.label": "Kameraneigung ausgleichen",
   "webcam.title": "Webcam"
 }

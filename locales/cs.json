@@ -1194,7 +1194,7 @@
   "webcam.stop": "Zastavit",
   "webcam.stop_failed": "HeadStartu se nepodařilo zastavit webkameru.",
   "webcam.stopped": "Sledování webkamerou se zastavilo.",
-  "webcam.tilt.help": "Při spuštění webkamery změří její náklon, aby se otočení hlavy bralo jako otočení, i když na tebe kamera kouká shora nebo zdola nebo stojí nakřivo.",
+  "webcam.tilt.help": "Měří náklon kamery při spuštění webkamery a při každém vycentrování, aby se pohled při vyklonění k obrazovce posunul rovně dopředu, i když na tebe kamera kouká shora nebo zdola nebo stojí nakřivo.",
   "webcam.tilt.label": "Vyrovnat náklon kamery",
   "webcam.title": "Webkamera"
 }
