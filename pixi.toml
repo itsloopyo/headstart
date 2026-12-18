@@ -14,23 +14,19 @@ deps = "pnpm install --frozen-lockfile --ignore-scripts"
 # What the installer carries beside Headstart.exe, which Tauri copies in as resources, so it
 # is built before Tauri starts: every backend, headstart-cli, the webcam tracker's ONNX Runtime,
 # and the third-party licence files.
-bundle-inputs = { depends-on = ["native-build", "native-x86-build", "build-cli", "fetch-onnxruntime", "third-party-licenses", "prune-resources"] }
+bundle-inputs = { depends-on = ["headshot-runtime", "native-build", "native-x86-build", "build-cli", "fetch-onnxruntime", "third-party-licenses", "prune-resources"] }
 # Tauri copies resource folders into target/ but never removes a file the source dropped.
 prune-resources = "node scripts/prune-stale-resources.mjs"
 # The window with hot reload. A debug build, so it carries the pre-release games
 # (scripts/prerelease.mjs).
 # `pixi run dev release` runs the release build the same way: optimized, the released games only.
-dev = { args = [{ arg = "mode", default = "debug" }], depends-on = ["headshot-runtime", { task = "app-dev", args = ["{{ mode }}"] }] }
-app-dev = { args = [{ arg = "mode", default = "debug" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:dev --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:dev --release{% else %}echo 'dev: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
+dev = { args = [{ arg = "mode", default = "debug" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:dev --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:dev --release{% else %}echo 'dev: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
 # `pixi run build` is the release build, target/release/headstart.exe, without the tests `package`
 # runs first. `pixi run build debug` is a debug build, target/debug/headstart.exe (its installer
 # under target/debug/bundle/nsis): it carries the pre-release games from the private
 # headstart-prerelease repository beside the main checkout (scripts/prerelease.mjs) and lists
 # them (PRERELEASE_SHOWN in src-tauri/src/lib.rs). The backends are the Release ones either way.
-build = { args = [{ arg = "mode", default = "release" }], depends-on = ["headshot-runtime", { task = "app-build", args = ["{{ mode }}"] }] }
-# The same build with the headshot-runtime submodule left as it is, for release.ps1, which has
-# set it already.
-app-build = { args = [{ arg = "mode", default = "release" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:build --debug --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:build{% else %}echo 'build: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
+build = { args = [{ arg = "mode", default = "release" }], cmd = "{% if mode == 'debug' %}node scripts/prerelease.mjs config && pnpm tauri:build --debug --config target/prerelease.tauri.conf.json{% elif mode == 'release' %}pnpm tauri:build{% else %}echo 'build: the mode is debug or release, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "bundle-inputs"] }
 # `pixi run package slim` is a release's build, which takes the webcam tracker from a pack
 # (scripts/slim-build.mjs). Every other build carries the tracker's files.
 package = { args = [{ arg = "mode", default = "full" }], cmd = "{% if mode == 'slim' %}node scripts/slim-build.mjs{% elif mode == 'full' %}pnpm tauri:build{% else %}echo 'package: the mode is full or slim, not {{ mode }}' && exit 1{% endif %}", depends-on = ["deps", "test"] }
@@ -41,10 +37,10 @@ test-web = { cmd = "pnpm test", depends-on = ["deps"] }
 # that DLL and no other. Both are checked for what Windows would load beside them.
 build-camera = "cargo build --release -p headstart-camera-source"
 build-cli = { cmd = "cargo build --release -p headstart-cli && node scripts/check-loads-system-dlls.mjs", env = { HEADSTART_CAMERA_DLL = "target/release/headstart_camera_source.dll" }, depends-on = ["build-camera"] }
-# Before a local build: the headshot-runtime submodule moves to that project's tip, the furthest along
-# of ../headshot-runtime's main and GitHub's. A submodule with changes of its own is left alone and
-# built as it is. Not in package: CI checks out the pinned commit itself, and release.ps1 moves the
-# pin to the latest published release.
+# Before every local build, test and package: the headshot-runtime submodule moves to that project's
+# tip, the furthest along of ../headshot-runtime's main and GitHub's. A submodule with changes of its
+# own is left alone and built as it is. It does nothing in CI, which builds the pinned commit, or
+# under release.ps1, which moves the pin to the latest published release.
 headshot-runtime = "node scripts/headshot-runtime.mjs tip"
 # For release.ps1 and the release workflow: fails unless the pinned commit is a published headshot-runtime release.
 headshot-runtime-released = "node scripts/headshot-runtime.mjs released"
@@ -267,7 +263,7 @@ backend = { args = ["name"], cmd = "bash scripts/native.sh x64 build backend_{{ 
 backend-x86 = { args = ["name"], cmd = "bash scripts/native.sh x86 build backend_{{ name }}", depends-on = ["native-x86-setup"] }
 build-cli = "cargo build --release -p headstart-cli"
 wine-helper = { cmd = "bash scripts/wine-helper.sh", depends-on = ["linux-check"] }
-bundle-inputs = { depends-on = ["native-build", "native-x86-build", "build-cli", "wine-helper", "fetch-onnxruntime", "third-party-licenses", "prune-resources"] }
+bundle-inputs = { depends-on = ["headshot-runtime", "native-build", "native-x86-build", "build-cli", "wine-helper", "fetch-onnxruntime", "third-party-licenses", "prune-resources"] }
 # Accepts Microsoft's licence for the C runtime and SDK it downloads (scripts/fetch-xwin.sh).
 fetch-xwin = "bash scripts/fetch-xwin.sh"
 # The native tests run under Wine (scripts/wine-run.sh), which ctest starts them through. The

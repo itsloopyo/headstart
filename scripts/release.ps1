@@ -13,7 +13,7 @@
     2. pixi run test, before any file is edited, then commit the headshot-runtime pin if it moved
     3. Write the CHANGELOG entry
     4. Set the version in Cargo.toml, src-tauri/tauri.conf.json, package.json and pixi.toml
-    5. pixi run app-build, which also brings Cargo.lock up to the new version
+    5. pixi run build, which also brings Cargo.lock up to the new version
     6. Commit "Release v<version>", tag v<version>, push main and the tag together
 
     .github/workflows/release.yml builds the tag on Windows and Linux and publishes both as a
@@ -103,6 +103,8 @@ if ($LASTEXITCODE -ne 0) { Fail "origin/main has commits this main does not: reb
 if ($LASTEXITCODE -ne 0) { Fail ".lab/ is not in .gitignore" }
 if (& git ls-files .lab) { Fail "files under .lab are tracked, so nothing is pushed" }
 
+# Keeps the tests and the build below on that release, where they would move to the tip.
+$env:HEADSTART_RUNTIME = "pinned"
 & node scripts/headshot-runtime.mjs latest
 if ($LASTEXITCODE -ne 0) { Fail "a release carries only a released headshot-runtime." }
 
@@ -143,8 +145,8 @@ foreach ($file in $versionFiles.Keys) {
 }
 
 Write-Host "Building $Version..." -ForegroundColor Cyan
-& pixi run app-build
-if ($LASTEXITCODE -ne 0) { Fail "pixi run app-build failed with the version files and CHANGELOG.md edited; fix it or put them back" }
+& pixi run build
+if ($LASTEXITCODE -ne 0) { Fail "pixi run build failed with the version files and CHANGELOG.md edited; fix it or put them back" }
 
 $released = @("CHANGELOG.md", "Cargo.lock") + @($versionFiles.Keys)
 Invoke-Git add '--' @released

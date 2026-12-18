@@ -75,6 +75,11 @@ function mains() {
 const contains = (commit, other) => succeeds(submodule, "merge-base", "--is-ancestor", other, commit);
 
 function tip() {
+  // GitHub builds the commit it was pushed, and release.ps1 the published release it has moved to.
+  if (process.env.CI || process.env.HEADSTART_RUNTIME === "pinned") {
+    console.log(`headshot-runtime: this build is of ${short(checkedOut())}, as checked out`);
+    return;
+  }
   const dirty = changes();
   if (dirty) {
     console.log(`headshot-runtime: the submodule has changes of its own, so this build is of them, on ${short(checkedOut())}:\n${dirty}`);
@@ -131,7 +136,7 @@ async function released() {
 
 // What HeadStart takes from headshot-runtime (scripts/webcam-pack.mjs and the crates' Cargo.toml).
 const CARRIED = [
-  "crates/headshot", "crates/headshot-ort", "crates/headshot-v4l2", "models",
+  "crates/headshot", "crates/headshot-host", "crates/headshot-ort", "crates/headshot-v4l2", "models",
   "tools/fetch_onnxruntime.py", "tools/build_onnxruntime.py", "tools/native_bundle.py",
 ];
 
