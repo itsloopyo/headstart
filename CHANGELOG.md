@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.15] - 2026-12-18
+
+### Added
+
+- the Tracker page shows a QR code that connects Headcam to this PC
+
+### Fixed
+
+- a game started outside Play gets the newest version of its head tracking, as Play does
+
 ## [0.1.14] - 2026-12-16
 
 ### Added
