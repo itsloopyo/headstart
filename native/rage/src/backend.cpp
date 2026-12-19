@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -181,10 +182,13 @@ std::function<void()> FirstPerson(const profile::Profile& p, const Handler& hand
 // Whether the game draws its first-person camera, or empty for a profile that leaves the eye where it is.
 std::function<bool()> FirstPersonDrawn(const profile::Profile& p, const Handler& handler) {
     if (!p.firstPerson || p.firstPerson->active.empty()) return {};
-    const std::uintptr_t active = handler(p.firstPerson->active);
-    log::Line("first person: drawn from %.0f cm behind the game's eye while %s reads true", p.firstPerson->backCm,
-              p.firstPerson->active.c_str());
-    return [active] { return ReadNativeLow(active) != 0; };
+    std::vector<std::uintptr_t> active;
+    for (const std::string& name : p.firstPerson->active) active.push_back(handler(name));
+    log::Line("first person: drawn from %.0f cm behind the game's eye", p.firstPerson->backCm);
+    return [active] {
+        return !uht::view::StoppedForAntiCheat() &&
+               std::all_of(active.begin(), active.end(), [](std::uintptr_t h) { return ReadNativeLow(h) != 0; });
+    };
 }
 
 void HeadLook(const profile::Profile& p, const Handler& handler) {

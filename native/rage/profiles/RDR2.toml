@@ -19,6 +19,7 @@ IS_LOADING_SCREEN_VISIBLE = "0xB54ADBE65D528FCB"
 IS_GAMEPLAY_CAM_RENDERING = "0x8660EA714834E412"
 IS_AIM_CAM_ACTIVE = "0x698F456FB909E077"
 _FORCE_FIRST_PERSON_CAM_THIS_FRAME = "0x90DA5BA5C2635416"
+_IS_IN_FULL_FIRST_PERSON_MODE = "0xD1BA66940E94C547"
 WAIT = "0x4EDE34FBADD967A6"
 TASK_LOOK_AT_COORD = "0x6FA46612594F7973"
 TASK_CLEAR_LOOK_AT = "0x0F804F1DB19B9689"
@@ -58,8 +59,16 @@ aiming = "IS_AIM_CAM_ACTIVE"
 # again. Seen to switch the camera only once the game's camera button had put
 # it in first person once that session (2026-11-03); before that the game took
 # the mode but kept drawing the third-person camera.
+#
+# The game's eye felt too far forward (owner, 2026-12-19), so the view is drawn
+# back_cm behind it while active reads true: _IS_IN_FULL_FIRST_PERSON_MODE is
+# "true if player is in first person" in rdr3-nativedb-data, and the second
+# keeps the step out of scripted cameras. 8 cm is a starting value, not measured
+# in game. Whether the game hides Arthur's head is not known: HeadStart does not.
 [first_person]
 force = "_FORCE_FIRST_PERSON_CAM_THIS_FRAME"
+active = ["_IS_IN_FULL_FIRST_PERSON_MODE", "IS_GAMEPLAY_CAM_RENDERING"]
+back_cm = 8
 
 # Arthur's head turns toward the point (seen 2026-11-03 in third person, turns
 # of 60 degrees either way). Flags and priority as seen to work.

@@ -14,6 +14,8 @@
 #include <tuple>
 #include <vector>
 
+#include <cameraunlock/hooks/hook_manager.h>
+
 #include "camera_matrix.h"
 #include "camera_setter.h"
 #include "check.h"
@@ -26,6 +28,7 @@
 #include "rage_profile.h"
 #include "reticle.h"
 #include "screen_aim.h"
+#include "view_hook.h"
 
 using namespace uht::rage;
 
@@ -62,6 +65,8 @@ void ShippedProfilesParse() {
           p.lineProbe->flags == 17 && p.lineProbe->options == 4);
     CHECK(p.firstPerson && p.firstPerson->force == "_FORCE_FIRST_PERSON_CAM_THIS_FRAME" && p.firstPerson->key.empty() &&
           !p.firstPerson->startOn);
+    CHECK((p.firstPerson->active == std::vector<std::string>{"_IS_IN_FULL_FIRST_PERSON_MODE", "IS_GAMEPLAY_CAM_RENDERING"}));
+    CHECK(p.firstPerson->backCm == 8.0);
     CHECK(p.scriptTick == "WAIT");
     CHECK(p.headLook && p.headLook->look == "TASK_LOOK_AT_COORD" && p.headLook->clear == "TASK_CLEAR_LOOK_AT" &&
           p.headLook->player == "PLAYER_PED_ID" && p.headLook->flags == 2048 && p.headLook->priority == 3);
@@ -90,31 +95,54 @@ void FirstPersonSections() {
     CHECK(off.firstPerson->active.empty() && off.firstPerson->backCm == 0.0);
     const std::string section = std::string(kMinimal) + tick + "[first_person]\nforce = \"NET\"\n";
     const profile::Profile back = profile::Parse(section + "active = \"NET\"\nback_cm = 8\n", "step back");
-    CHECK(back.firstPerson->active == "NET" && back.firstPerson->backCm == 8.0);
+    CHECK(back.firstPerson->active == std::vector<std::string>{"NET"} && back.firstPerson->backCm == 8.0);
     for (const char* bad : {"active = \"NET\"\n", "back_cm = 8\n", "active = \"NET\"\nback_cm = 0\n",
-                            "active = \"NET\"\nback_cm = 31\n", "active = \"NOPE\"\nback_cm = 8\n"})
+                            "active = \"NET\"\nback_cm = 31\n", "active = []\nback_cm = 8\n", "active = \"NOPE\"\nback_cm = 8\n"})
         CHECK(uht::test::Throws([&] { profile::Parse(section + bad, "bad step back"); }));
 }
 
+// A wall `g_wallCm` along any lean asked for, or none.
+float g_wallCm = 0;
+cameraunlock::camera::LeanObstruction Wall(void*, const cameraunlock::math::Vec3&, const cameraunlock::math::Vec3&, float length) {
+    return {true, g_wallCm > 0 && g_wallCm < length, g_wallCm};
+}
+
 void TheEyeStepsBackAlongTheLook() {
+    g_wallCm = 0;
+    StepBack step(10, {&Wall, nullptr});
     SharedView v{{100, 200, 300}, {0, 90, 0}};
-    StepBack(v, 10);
-    CHECK(uht::test::Near(v.location.x, 100, 1e-6) && uht::test::Near(v.location.y, 190, 1e-6) && uht::test::Near(v.location.z, 300, 1e-6));
+    step.Apply(v, true, true, true, 1000);
+    CHECK(uht::test::Near(v.location.x, 100, 1e-4) && uht::test::Near(v.location.y, 190, 1e-4) && uht::test::Near(v.location.z, 300, 1e-4));
     // Looking 30 degrees down: the eye comes back and up.
     SharedView down{{0, 0, 0}, {-30, 0, 0}};
-    StepBack(down, 10);
-    CHECK(uht::test::Near(down.location.x, -8.660254, 1e-5) && uht::test::Near(down.location.z, 5, 1e-5));
+    step.Apply(down, true, true, true, 1010);
+    CHECK(uht::test::Near(down.location.x, -8.660254, 1e-4) && uht::test::Near(down.location.z, 5, 1e-4));
     CHECK(down.rotation.pitch == -30);
+    // A wall 4 cm behind the eye stops it there, unless the player turned collision off.
+    g_wallCm = 4;
+    SharedView walled{{0, 0, 0}, {0, 0, 0}};
+    step.Apply(walled, true, false, true, 1020);
+    CHECK(uht::test::Near(walled.location.x, -4, 1e-4));
+    SharedView through{{0, 0, 0}, {0, 0, 0}};
+    step.Apply(through, true, false, false, 1030);
+    CHECK(uht::test::Near(through.location.x, -10, 1e-4));
+    g_wallCm = 0;
 }
 
 void TheStepBackEases() {
-    StepBackEase e;
-    CHECK(e.Share(true, false, 1000) == 0.0);
-    CHECK(uht::test::Near(e.Share(true, false, 1125), 0.5, 1e-9));
-    CHECK(e.Share(true, false, 1300) == 1.0);
-    CHECK(uht::test::Near(e.Share(false, false, 1425), 0.5, 1e-9));
-    CHECK(e.Share(true, true, 1450) == 0.0);
-    CHECK(e.Share(false, false, 1500) == 0.0);
+    StepBack step(10, {});
+    const auto back = [&](bool on, bool cut, double ms) {
+        SharedView v{};
+        step.Apply(v, on, cut, true, ms);
+        return -v.location.x;
+    };
+    CHECK(back(true, false, 1000) == 0.0);
+    CHECK(uht::test::Near(back(true, false, 1125), 5, 1e-4));
+    CHECK(uht::test::Near(back(true, false, 1300), 10, 1e-4));
+    CHECK(uht::test::Near(back(false, false, 1425), 5, 1e-4));
+    // A cut takes or gives the whole step at once.
+    CHECK(back(false, true, 1430) == 0.0);
+    CHECK(uht::test::Near(back(true, true, 1440), 10, 1e-4));
 }
 
 void HeadSection() {
@@ -540,6 +568,61 @@ void ReticlePointMoves() {
     CHECK(!reticle::Moved(c, {around, 1.0, 0.5625}, {0.5, 0.5}, 100).has_value());
 }
 
+// What the hooked setter was handed last.
+float g_set[16], g_setPrevious[16];
+__declspec(noinline) void __fastcall FakeSetter(void*, const float* current, const float* previous) {
+    std::memcpy(g_set, current, sizeof(g_set));
+    std::memcpy(g_setPrevious, previous, sizeof(g_setPrevious));
+}
+
+// The whole way through the hook: the game's camera in, the drawn one out, and
+// the crosshair between them.
+void TheHookDrawsFirstPersonFurtherBack() {
+    namespace hooks = cameraunlock::hooks;
+    CHECK(hooks::HookManager::Instance().Initialize() == hooks::HookStatus::Ok);
+    uht::view::SetTrackingEnabled(false);
+    static cameraunlock::UdpReceiver receiver;
+    static uht::view::Session session(receiver);
+    static bool firstPerson = false;
+    static std::string held, online;
+    CameraSetter setter{};
+    setter.withPrevious = reinterpret_cast<std::uintptr_t>(&FakeSetter);
+    view::Install(setter, {0x80}, session, [] { return held; }, [] { return online; }, {}, {}, true,
+                  [] { return firstPerson; }, 10);
+    static std::uint8_t viewport[0x100] = {};
+    const float across = 1.0f, up = 1.7777f;
+    std::memcpy(viewport + 0x80, &across, 4);
+    std::memcpy(viewport + 0x80 + kProjectionScaleUp, &up, 4);
+    void(__fastcall * volatile set)(void*, const float*, const float*) = &FakeSetter;
+    const auto draw = [&](const double (&eye)[3]) {
+        float m[16];
+        Camera(m, 0, eye);
+        set(viewport, m, m);
+        return m[13] - g_set[13];  // how far back along +y, the look, it was drawn
+    };
+    const double outside[3] = {0, -3, 1}, eyes[3] = {0, 0, 1.7};
+    CHECK(draw(outside) == 0.0f);
+    firstPerson = true;
+    CHECK(uht::test::Near(draw(eyes), 0.1, 1e-5));
+    // A gate takes the head pose away, not the place the eye is drawn from.
+    held = "the pause menu is up";
+    CHECK(uht::test::Near(draw(eyes), 0.1, 1e-5));
+    held.clear();
+    // The shot still lands under the crosshair: the eye moved along the look, near or far.
+    const auto f = view::LastFrame();
+    CHECK(f && Posed(*f));
+    for (const double m : {1.0, 100.0}) {
+        const auto p = reticle::Moved({f->clean, f->tanX, f->tanY}, {f->drawn, f->tanX, f->tanY}, {0.5, 0.5}, m);
+        CHECK(p && std::fabs(p->x - 0.5) < 1e-6 && std::fabs(p->y - 0.5) < 1e-6);
+    }
+    online = "NET";
+    CHECK(draw(eyes) == 0.0f);
+    online.clear();
+    firstPerson = false;
+    CHECK(draw(outside) == 0.0f);
+    CHECK(hooks::HookManager::Instance().DisableAllHooks() == hooks::HookStatus::Ok);
+}
+
 // Natives that read what the test sets, by handler.
 std::map<std::uintptr_t, std::uint32_t> g_reads;
 std::uint32_t FakeRead(std::uintptr_t handler) { return g_reads.at(handler); }
@@ -664,6 +747,7 @@ int main() {
     uht::test::Run("CameraSetterIsFound", [] { CameraSetterIsFound(); });
     uht::test::Run("ReticleIsFound", [] { ReticleIsFound(); });
     uht::test::Run("ReticlePointMoves", [] { ReticlePointMoves(); });
+    uht::test::Run("TheHookDrawsFirstPersonFurtherBack", [] { TheHookDrawsFirstPersonFurtherBack(); });
     uht::test::Run("GatesHoldAsTheirKindSays", [] { GatesHoldAsTheirKindSays(); });
     uht::test::Run("OnlineReadsTheLowByte", [] { OnlineReadsTheLowByte(); });
     uht::test::Run("FrameAgeAndPose", [] { FrameAgeAndPose(); });

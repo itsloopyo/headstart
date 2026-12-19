@@ -21,7 +21,7 @@
 // [first_person] names a no-argument native that, called each frame, keeps the
 // game's own first-person camera up; [hotkeys] first_person toggles it. active and
 // back_cm, given together, draw that camera from further back (first_person_eye.h)
-// while the no-argument native active names reads true, whoever switched it on.
+// while every no-argument native active names reads true, whoever switched it on.
 // [script] tick names a native the game's scripts call, several times a frame:
 // natives that act only for a running script are called from inside it.
 // [head] names the natives that turn the player's head toward a point and let
@@ -43,7 +43,7 @@ struct FirstPerson {
     std::string force;
     std::string key;  // [hotkeys] first_person: this game's FirstPersonKey default where the fleet's clashes; empty follows Defaults.ini
     bool startOn = false;
-    std::string active;  // () -> BOOL; empty with backCm 0
+    std::vector<std::string> active;  // () -> BOOL; empty with backCm 0
     double backCm = 0;
 };
 

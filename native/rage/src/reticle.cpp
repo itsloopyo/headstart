@@ -123,7 +123,8 @@ std::uint64_t __fastcall Detour(void* data, float* offset, void* a3, void* a4) {
     g->refused = -1;
     offset[0] += shiftX;
     offset[1] += shiftY;
-    if (!g->told.exchange(true))
+    // Under a pixel says nothing about the reticle: wait for a turn that moves it.
+    if (std::hypot(shiftX, shiftY) >= 1.0f && !g->told.exchange(true))
         log::Line("reticle: the game's reticle moved %.1f, %.1f of a %u by %u UI to where the clean aim lands (%.2f m out)",
                   shiftX, shiftY, width, height, g->distanceM);
     return result;

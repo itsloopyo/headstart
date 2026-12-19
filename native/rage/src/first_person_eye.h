@@ -4,40 +4,53 @@
 #pragma once
 
 #include <algorithm>
-#include <cstdint>
+
+#include <cameraunlock/camera/lean_clamp.h>
 
 #include "camera_matrix.h"
+#include "pose_applier.h"
 
 // The game's own first-person camera, drawn from further back than the game
 // puts it. The eye moves along the line of sight, so the sights of a raised gun
-// stay lined up and a look down still turns about the head.
+// stay lined up, and stops short of a wall behind it.
 namespace uht::rage {
 
-inline void StepBack(SharedView& view, double cm) {
-    const cu::FVector ahead =
-        cu::QuatRotateVec(cu::QuatFromEulerDeg(view.rotation.pitch, view.rotation.yaw, view.rotation.roll), {1, 0, 0});
-    view.location.x -= ahead.X * cm;
-    view.location.y -= ahead.Y * cm;
-    view.location.z -= ahead.Z * cm;
-}
-
-// How much of the step back is on: eased over kEaseMs as first person comes and
-// goes, so the eye does not jump, and off at once while a gate holds the view.
-class StepBackEase {
+class StepBack {
 public:
+    // How long the step takes to come and go as first person does.
     static constexpr double kEaseMs = 250.0;
 
-    double Share(bool firstPerson, bool held, std::uint64_t nowMs) {
-        const double step = last_ && nowMs > last_ ? static_cast<double>(nowMs - last_) / kEaseMs : 0.0;
+    StepBack(double cm, uht::view::LeanQuery walls) : cm_(cm), walls_(walls) { clamp_.SetSettings({0.0f, 0.9f}); }
+
+    // Moves `view` back. `cut`: the game cut to another camera, so the step is
+    // whole or gone at once. `nowMs` is uht::NowMs.
+    void Apply(SharedView& view, bool firstPerson, bool cut, bool collision, double nowMs) {
+        const double gapMs = last_ > 0.0 ? std::max(0.0, nowMs - last_) : 0.0;
         last_ = nowMs;
-        if (held) share_ = 0.0;
-        else share_ = std::clamp(share_ + (firstPerson ? step : -step), 0.0, 1.0);
-        return share_;
+        if (cut) share_ = firstPerson ? 1.0 : 0.0;
+        else share_ = std::clamp(share_ + (firstPerson ? gapMs : -gapMs) / kEaseMs, 0.0, 1.0);
+        if (cut) clamp_.Reset();
+        if (share_ <= 0.0) return;
+        const cu::FVector ahead =
+            cu::QuatRotateVec(cu::QuatFromEulerDeg(view.rotation.pitch, view.rotation.yaw, view.rotation.roll), {1, 0, 0});
+        const double cm = -cm_ * share_;
+        cameraunlock::math::Vec3 step{static_cast<float>(ahead.X * cm), static_cast<float>(ahead.Y * cm),
+                                      static_cast<float>(ahead.Z * cm)};
+        if (collision)
+            step = clamp_.Apply({static_cast<float>(view.location.x), static_cast<float>(view.location.y),
+                                 static_cast<float>(view.location.z)},
+                                step, static_cast<float>(gapMs / 1000.0), walls_.query, walls_.context);
+        view.location.x += step.x;
+        view.location.y += step.y;
+        view.location.z += step.z;
     }
 
 private:
+    double cm_;
+    uht::view::LeanQuery walls_;
+    cameraunlock::camera::LeanClamp clamp_;
     double share_ = 0.0;
-    std::uint64_t last_ = 0;
+    double last_ = 0.0;
 };
 
 }  // namespace uht::rage

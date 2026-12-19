@@ -5,6 +5,7 @@
 
 #include <Windows.h>
 
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -15,6 +16,7 @@
 
 #include "camera_matrix.h"
 #include "first_person_eye.h"
+#include "steady_clock.h"
 
 namespace uht::rage::view {
 namespace {
@@ -36,8 +38,7 @@ struct State {
     std::function<bool()> aiming;
     uht::view::LeanQuery lean;
     std::function<bool()> firstPerson;
-    double stepBackCm = 0;
-    StepBackEase stepBack;
+    std::optional<StepBack> stepBack;
     SetWithPrevious original = nullptr;
     std::unordered_set<void*> viewports;
     // The game viewport's last frame: the camera it was handed and the one it drew.
@@ -52,6 +53,11 @@ struct State {
 };
 #pragma warning(pop)
 State* g = nullptr;
+
+// The eye moving further than this in a frame is the game cutting to another camera.
+constexpr float kCameraCutM = 0.5f;
+
+float EyeMovedM(const float* a, const float* b) { return std::hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]); }
 
 bool OnThisStack(const void* p) {
     ULONG_PTR low = 0, high = 0;
@@ -85,14 +91,16 @@ void __fastcall Detour(void* viewport, const float* current, const float* previo
     std::memcpy(drawn, current, sizeof(drawn));
     SharedView v = FromMatrix(drawn);
     const SharedView before = v;
-    if (g->firstPerson) {
-        const double share = g->stepBack.Share(g->firstPerson(), !g->heldBy().empty(), GetTickCount64());
-        if (share > 0.0) StepBack(v, g->stepBackCm * share);
+    // Where the eye sits is the view's, not the head pose's, so neither the
+    // tracking toggle nor a gate takes the step away.
+    if (g->stepBack) {
+        const bool cut = g->lastViewport == viewport && EyeMovedM(current, g->lastClean) > kCameraCutM;
+        g->stepBack->Apply(v, g->firstPerson(), cut, uht::view::CollisionEnabled(), NowMs());
     }
     g->applier->Compute(reinterpret_cast<std::uintptr_t>(viewport), v.location, v.rotation, VerticalFovDeg(scaleUp),
                         g->heldBy, g->lean, g->aiming);
-    // An unposed view is handed on exactly as the game made it, so a frame's
-    // clean and drawn cameras are the same bytes whenever no pose is on it.
+    // A view nothing moved is handed on exactly as the game made it, so its
+    // clean and drawn cameras are the same bytes.
     if (std::memcmp(&before, &v, sizeof(v)) != 0) ToMatrix(v, drawn);
     if (!g->publishedViewport) g->publishedViewport = viewport;
     if (viewport == g->publishedViewport) {
@@ -152,7 +160,7 @@ void Install(const CameraSetter& setter, const ViewportLayout& layout, uht::view
     g->aiming = std::move(aiming);
     g->lean = lean;
     g->firstPerson = std::move(firstPerson);
-    g->stepBackCm = stepBackCm;
+    if (g->firstPerson) g->stepBack.emplace(stepBackCm, lean);
     cameraunlock::hooks::InstallHookOrThrow(setter.withPrevious, reinterpret_cast<void*>(&Detour), reinterpret_cast<void**>(&g->original), "the camera setter");
 }
 
