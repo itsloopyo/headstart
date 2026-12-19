@@ -55,7 +55,8 @@ Never ship anything from the `-build-dev` tasks. They let the test rig send inpu
 
 Every local build and test uses headshot-runtime's tip: whichever is further along of `main` in
 `../headshot-runtime` and `main` on GitHub. That's `pixi run dev`, `build`, `test` and `package`, on
-Windows and Linux. GitHub's own builds use the commit this repo pins.
+Windows and Linux. GitHub's own builds use the commit this repo pins. Looking for the tip needs the
+network: set `HEADSTART_RUNTIME=pinned` to build whatever the submodule is on.
 
 `pixi run release` uses headshot-runtime's latest published release, and commits the new pin itself. If
 the tip has newer tracker code than that release, it stops and lists it: run `pixi run release patch` in

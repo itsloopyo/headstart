@@ -14,11 +14,12 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use headshot::tracker::{Frame, DEFAULT_FOV_DEG};
-use headshot_ort::{now_ns, Files};
+use headshot::tracker::DEFAULT_FOV_DEG;
+use headshot_ort::now_ns;
 use headstart_webcam::camera::{Camera, MfThread};
-use headstart_webcam::live::LiveTracker;
 use headstart_webcam::log::Log;
+
+mod tracking;
 
 #[test]
 #[ignore = "needs a webcam: set HEADSTART_LIVE_CAMERA and HEADSTART_LIVE_OUT"]
@@ -27,8 +28,6 @@ fn record_a_webcam() {
     let out = PathBuf::from(std::env::var("HEADSTART_LIVE_OUT").expect("HEADSTART_LIVE_OUT names the .hcr to write"));
     let seconds: u64 = std::env::var("HEADSTART_LIVE_SECONDS").map_or(60, |s| s.parse().expect("HEADSTART_LIVE_SECONDS is whole seconds"));
     let fov: f64 = std::env::var("HEADSTART_LIVE_FOV").map_or(DEFAULT_FOV_DEG, |s| s.parse().expect("HEADSTART_LIVE_FOV is degrees"));
-    let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let files = Files { onnxruntime: crate_dir.join("../../vendor/onnxruntime").join(if cfg!(windows) { "win32-x64/onnxruntime.dll" } else { "linux-x64/libonnxruntime.so" }), models: crate_dir.join("../../headshot-runtime/models") };
     let state_dir = out.parent().expect("HEADSTART_LIVE_OUT has a folder").to_path_buf();
 
     let _mf = MfThread::init().unwrap();
@@ -37,7 +36,7 @@ fn record_a_webcam() {
     let (w, h) = (camera.format.width as usize, camera.format.height as usize);
     let diag = ((w * w + h * h) as f64).sqrt();
     let focal = diag / (2.0 * (fov.to_radians() / 2.0).tan());
-    let mut live = LiveTracker::new(&files, fov).unwrap();
+    let live = tracking::Tracking::start(fov);
 
     let mut file = BufWriter::new(File::create(&out).unwrap());
     for v in [0x48435231i32, 0, w as i32, h as i32] {
@@ -78,14 +77,12 @@ fn record_a_webcam() {
         file.write_all(&focal.to_bits().to_be_bytes()).unwrap();
         file.write_all(&luma).unwrap();
         count += 1;
-        live.process(&Frame { luma: &luma, width: w, height: h, capture_ns }).unwrap();
-        let tracker = &live.tracker;
-        camera.after_frame(&luma, tracker.tracking()).unwrap();
-        if tracker.tracking() != tracking {
-            tracking = tracker.tracking();
+        live.session.push_frame(&luma, w, w, h, capture_ns).unwrap();
+        let s = live.seen.lock().unwrap().status.clone();
+        camera.after_frame(&luma, s.tracking).unwrap();
+        if s.tracking != tracking {
+            tracking = s.tracking;
             let t = started.elapsed().as_secs_f64();
-            let s = tracker.status();
-            let d = tracker.diagnostics();
             if tracking {
                 let gap = lost_at.map_or(String::new(), |l: f64| format!(" after {:.2} s", t - l));
                 println!("{t:7.2} s frame {count}: tracking{gap}");
@@ -93,12 +90,13 @@ fn record_a_webcam() {
                 losses += 1;
                 lost_at = Some(t);
                 println!(
-                    "{t:7.2} s frame {count}: LOST, localizer {:.3} {:?}, landmark vis {:.3}, track vis {:.3}, exposure {:?}",
-                    s.localizer_score, s.localizer, d.landmark_visibility, d.track_visibility, camera.exposure
+                    "{t:7.2} s frame {count}: LOST, localizer {:.3} {:?}, exposure {:?}",
+                    s.localizer_score, s.localizer, camera.exposure
                 );
             }
         }
     }
+    live.stop();
     file.flush().unwrap();
     let mut file = file.into_inner().unwrap();
     file.seek(SeekFrom::Start(4)).unwrap();

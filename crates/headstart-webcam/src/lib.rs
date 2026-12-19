@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! Webcam head tracking with headshot-runtime's tracker, sending OpenTrack UDP: the camera,
-//! the session that runs the tracker on it, and the sender.
+//! Webcam head tracking on headshot-runtime's session, sending OpenTrack UDP: the camera, the
+//! session that gives the runtime its frames, and the sender.
 
 pub mod broadcast;
 #[cfg(windows)]
@@ -12,9 +12,7 @@ pub mod camera;
 pub mod camera;
 pub mod exposure;
 pub mod focus;
-pub mod live;
 pub mod log;
 pub mod priority;
 pub mod restore;
 pub mod session;
-pub mod tilt;

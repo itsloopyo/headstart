@@ -14,12 +14,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use headshot::tracker::{Frame, DEFAULT_FOV_DEG};
-use headshot_ort::{now_ns, Files};
+use headshot::tracker::DEFAULT_FOV_DEG;
+use headshot_ort::now_ns;
 use headstart_camera::share::{Share, State};
 use headstart_webcam::camera::{self, Camera, MfThread};
-use headstart_webcam::live::LiveTracker;
 use headstart_webcam::log::Log;
+
+mod tracking;
 
 /// Processor seconds this process has used.
 #[cfg(windows)]
@@ -54,11 +55,6 @@ fn measure_sharing() {
     let number = |name: &str, or: u64| std::env::var(name).map_or(or, |s| s.parse().unwrap());
     let (turns, seconds) = (number("HEADSTART_MEASURE_TURNS", 6), number("HEADSTART_MEASURE_SECONDS", 20));
     let out = PathBuf::from(std::env::var("HEADSTART_LIVE_OUT").expect("HEADSTART_LIVE_OUT names a folder for the log"));
-    let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let files = Files {
-        onnxruntime: crate_dir.join("../../vendor/onnxruntime").join(if cfg!(windows) { "win32-x64/onnxruntime.dll" } else { "linux-x64/libonnxruntime.so" }),
-        models: crate_dir.join("../../headshot-runtime/models"),
-    };
     let _mf = MfThread::init().unwrap();
     headstart_webcam::priority::raise_current_thread();
     let log = Log::open(&out.join("measure.log")).unwrap();
@@ -66,7 +62,7 @@ fn measure_sharing() {
     let id = camera::list().unwrap().into_iter().find(|c| c.name.contains(&wanted)).expect("no camera of that name").id;
     let mut share = Share::new(Arc::new(|line: &str| println!("  {line}")));
     let mut camera = Camera::open(&id, &out, &log, share.tap()).unwrap();
-    let mut live = LiveTracker::new(&files, DEFAULT_FOV_DEG).unwrap();
+    let live = tracking::Tracking::start(DEFAULT_FOV_DEG);
     let (w, h) = (camera.format.width as usize, camera.format.height as usize);
     println!("{} {w}x{h} at {:.1} fps, {:?}", camera.name, camera.format.fps, camera.exposure);
     let mut luma = Vec::new();
@@ -89,15 +85,16 @@ fn measure_sharing() {
             }
             let Some(capture_ns) = camera.read(&mut luma, Duration::from_millis(500)).unwrap() else { continue };
             let read_at = now_ns();
-            let pose = live.process(&Frame { luma: &luma, width: w, height: h, capture_ns }).unwrap();
-            let done_at = now_ns();
-            camera.after_frame(&luma, live.tracker.status().tracking).unwrap();
+            live.session.push_frame(&luma, w, w, h, capture_ns).unwrap();
+            let (tracking, posed) = {
+                let mut seen = live.seen.lock().unwrap();
+                (seen.status.tracking, std::mem::take(&mut seen.pose_ms))
+            };
+            camera.after_frame(&luma, tracking).unwrap();
             if counted {
                 frames += 1;
                 read_ms.push((read_at - capture_ns) as f64 / 1e6);
-                if pose.is_some() {
-                    pose_ms.push((done_at - capture_ns) as f64 / 1e6);
-                }
+                pose_ms.extend(posed);
             }
         }
         let took = started.elapsed().as_secs_f64();
@@ -117,6 +114,7 @@ fn measure_sharing() {
             100.0 * (cpu_seconds() - cpu.unwrap()) / took
         );
     }
+    live.stop();
     drop(share);
     camera.close().unwrap();
 }

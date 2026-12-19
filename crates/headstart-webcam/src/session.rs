@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! One webcam tracking session on a thread of its own: camera, tracker, recenter,
-//! smoothing and the sender, in headcam-android's order (its ViewModel's
-//! processTrackingData). The sender aims at a local UDP port, so a webcam pose goes
-//! wherever an OpenTrack pose from any other tracker goes.
+//! One webcam tracking session: the camera on a thread of its own, its frames given to
+//! headshot-runtime's session ([`headshot_host`]) on another, which tracks the head, keeps the
+//! centre and measures the camera. Each pose goes out over UDP the moment it is made, and what
+//! there is to show is kept for the window.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -17,21 +17,19 @@ use headstart_camera::share::{self, Share};
 use headstart_camera::tap::Tap;
 use serde::{Deserialize, Serialize};
 
-use headshot::calibration::{Calibration, Centre, Tick};
-use headshot::camera_fov::{fov_from_measured, listed_fov, DEFAULT_FOV_DEG};
+use headshot::calibration::Tick;
+use headshot::camera_fov::{listed_fov, DEFAULT_FOV_DEG};
 use headshot::camera_tilt::CameraTilt;
-use headshot::headlock::Signals;
-use headshot::output::{Smoothing, WEBCAM_SMOOTHING};
-use headshot::pose::Pose;
+use headshot::output::WEBCAM_SMOOTHING;
 use headshot::smoothing::Engine;
-use headshot::tracker::{Frame, Status};
+use headshot::tracker::{PoseReads, Status};
+use headshot_host::camera::{CameraInfo, Opened};
+use headshot_host::{Backend, Command, Config, FovSource, FovState, FrameReport, Inbox, Out, Ready};
 use headshot_ort::{now_ns, Files};
 
 use crate::broadcast::{Sender, SenderState};
 use crate::camera::{Camera, Exposure, Focus, Format, MfThread};
-use crate::live::LiveTracker;
 use crate::log::Log;
-use crate::tilt::TiltWatch;
 
 const PREVIEW_INTERVAL: Duration = Duration::from_millis(66);
 /// How long a read waits before the loop looks at the stop flag again.
@@ -92,14 +90,50 @@ pub struct Tuning {
 }
 
 impl Tuning {
-    fn smoothing(&self) -> Smoothing {
-        // headshot runs no filter after Headlock at 0.
-        let (after_engine, after_headlock) = match self.move_filter {
-            MoveFilter::OneEuro => (Engine::OneEuro, self.move_amount),
-            MoveFilter::Accela => (Engine::Accela, self.move_amount),
-            MoveFilter::Off => (Engine::OneEuro, 0.0),
+    /// What puts the runtime's session, set as `from` (or as it starts, for None), at this tuning.
+    fn commands(&self, from: Option<&Tuning>) -> Vec<Command> {
+        let mut commands = Vec::new();
+        if from.is_none_or(|f| f.smoothing() != self.smoothing()) {
+            let (filter, amount, headlock_moves, after_headlock_filter, after_headlock) = self.smoothing();
+            commands.push(Command::Smoothing {
+                filter: filter.into(),
+                amount,
+                headlock_moves,
+                after_headlock,
+                after_headlock_filter: Some(after_headlock_filter.into()),
+            });
+        }
+        let fov_before = from.and_then(|f| f.fov_deg);
+        match self.fov_deg {
+            Some(fov_deg) if fov_before != Some(fov_deg) => commands.push(Command::Fov(fov_deg)),
+            None if fov_before.is_some() => commands.push(Command::FindFov),
+            _ => {}
+        }
+        match (from.is_none_or(|f| f.camera_tilt), self.camera_tilt) {
+            (true, false) => commands.push(Command::CameraTilt(false)),
+            (false, true) => commands.extend([Command::CameraTilt(true), Command::MeasureTilt]),
+            _ => {}
+        }
+        commands
+    }
+
+    /// The smoothing as the runtime takes it: the filter and its amount, how firmly Headlock holds,
+    /// and the filter after Headlock and its amount.
+    fn smoothing(&self) -> (&'static str, f64, f64, &'static str, f64) {
+        let filter = match self.engine {
+            Engine::Off => "off",
+            Engine::Accela => "accela",
+            Engine::OneEuro => "one-euro",
+            Engine::Steady => "steady",
+            Engine::Headlock => "headlock",
         };
-        Smoothing { engine: self.engine, knob: self.knob, moves: self.moves, after_engine, after_headlock }
+        // The runtime runs no filter after Headlock at 0.
+        let (after, amount) = match self.move_filter {
+            MoveFilter::OneEuro => ("one-euro", self.move_amount),
+            MoveFilter::Accela => ("accela", self.move_amount),
+            MoveFilter::Off => ("one-euro", 0.0),
+        };
+        (filter, self.knob, self.moves, after, amount)
     }
 }
 
@@ -224,50 +258,26 @@ struct Shared {
     tuning: Tuning,
     /// When the session started, on [`now_ns`]'s clock.
     started_ns: i64,
-    press: Option<i64>,
+    /// When the recenter key was last pressed.
+    pressed_ns: i64,
     /// Sharing that failed is to be tried again.
     share_again: bool,
-    /// At `state.fov_deg`.
-    centre: Option<Centre>,
-    fov: CameraFov,
+    kept: Kept,
 }
 
 /// What a session hands the next one on its camera.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Kept {
-    /// The centre in use and the field of view it is on.
-    centre: Option<(Centre, f64)>,
+    /// The centre in use, as the runtime writes it.
+    centre: Option<String>,
     measured_fov_deg: Option<f64>,
 }
 
-/// What is known of the camera's field of view, beside what the player set.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct CameraFov {
-    listed: Option<f64>,
-    measured: Option<f64>,
-}
-
-impl CameraFov {
-    fn at(&self, tuning: &Tuning) -> f64 {
-        tuning.fov_deg.or(self.listed).or(self.measured).unwrap_or(DEFAULT_FOV_DEG)
-    }
-
-    fn is_measured(&self, tuning: &Tuning) -> bool {
-        tuning.fov_deg.or(self.listed).is_none() && self.measured.is_some()
-    }
-}
-
 impl Shared {
-    /// On a camera whose maker lists `listed`, degrees, with what an earlier session on it kept. A
-    /// centre of another field of view is moved to this session's, unless the player set it.
-    fn new(tuning: Tuning, listed: Option<f64>, kept: Kept) -> Shared {
-        let fov = CameraFov { listed, measured: kept.measured_fov_deg };
-        let fov_deg = fov.at(&tuning);
-        let centre = match kept.centre {
-            Some((centre, at)) if at == fov_deg => Some(centre),
-            Some((centre, at)) if tuning.fov_deg.is_none() => Some(centre.at_fov(at, fov_deg)),
-            _ => None,
-        };
+    /// On a camera whose maker lists `listed_fov_deg`.
+    fn new(tuning: Tuning, listed_fov_deg: Option<f64>, kept: Kept) -> Shared {
+        // What the runtime will say once its models have loaded.
+        let known = tuning.fov_deg.or(listed_fov_deg);
         Shared {
             state: SessionState {
                 running: true,
@@ -277,12 +287,12 @@ impl Shared {
                 focus: None,
                 tracker: None,
                 sender: None,
-                centred: centre.is_some(),
+                centred: kept.centre.is_some(),
                 last_recenter: None,
                 recenter_missed: None,
                 no_picture_s: None,
-                fov_deg,
-                fov_measured: fov.is_measured(&tuning),
+                fov_deg: known.or(kept.measured_fov_deg).unwrap_or(DEFAULT_FOV_DEG),
+                fov_measured: known.is_none() && kept.measured_fov_deg.is_some(),
                 camera_tilt: None,
                 share: share::State::Off,
                 error: None,
@@ -290,54 +300,159 @@ impl Shared {
             preview: None,
             tuning,
             started_ns: now_ns(),
-            press: None,
+            pressed_ns: 0,
             share_again: false,
-            centre,
-            fov,
+            kept,
         }
     }
 
-    fn kept(&self) -> Kept {
-        Kept { centre: self.centre.clone().map(|c| (c, self.state.fov_deg)), measured_fov_deg: self.fov.measured }
+    /// `at_ns` in milliseconds since the session started.
+    fn ms(&self, at_ns: i64) -> u64 {
+        ((at_ns - self.started_ns) / 1_000_000) as u64
     }
 
-    /// The poses are read at `fov_deg` from now on, with the centre now `centre`, under `tuning`.
-    fn at_fov(&mut self, fov_deg: f64, centre: Option<Centre>, tuning: &Tuning) {
-        self.state.fov_deg = fov_deg;
-        self.state.fov_measured = self.fov.is_measured(tuning);
-        self.state.centred = centre.is_some();
-        self.centre = centre;
+    fn lose_centre(&mut self) {
+        self.state.centred = false;
+        self.kept.centre = None;
     }
 
-    /// The centre `calibration` holds now that the camera's up changed under it, at the same
-    /// field of view.
-    fn relevelled(&mut self, calibration: &Calibration) {
-        self.centre = calibration.centre().cloned();
+    fn press(&mut self, tracker: &headshot_host::Session) {
+        self.pressed_ns = now_ns();
+        tracker.send(Command::Recenter);
     }
 
-    /// Puts what a pass of the loop did to the centre into the state, with `pressed_ns` the
-    /// latest press handed to `calibration`.
-    fn note(&mut self, tick: Tick, calibration: &Calibration, pressed_ns: i64, now_ns: i64) {
-        let ms = |ns: i64| ((ns - self.started_ns) / 1_000_000) as u64;
-        match tick {
-            Tick::Nothing => {
-                if self.state.recenter_missed.is_some_and(|at| ms(now_ns) >= at + MISSED_SHOWN_MS) {
-                    self.state.recenter_missed = None;
-                }
-            }
-            Tick::Recentered => {
-                self.state.last_recenter = Some(Recentered { at_ms: ms(now_ns) });
-                self.state.recenter_missed = None;
-                self.state.centred = true;
-                self.centre = calibration.centre().cloned();
-            }
-            Tick::Missed => self.state.recenter_missed = Some(ms(pressed_ns)),
+    /// Takes a missed press down once it has shown for [`MISSED_SHOWN_MS`].
+    fn expire_missed(&mut self, now_ns: i64) {
+        let now = self.ms(now_ns);
+        if self.state.recenter_missed.is_some_and(|at| now >= at + MISSED_SHOWN_MS) {
+            self.state.recenter_missed = None;
         }
     }
 }
 
+/// What the runtime's session says, on its own thread: each pose goes out, and the rest goes into
+/// the state.
+struct Tracked<'a> {
+    shared: &'a Mutex<Shared>,
+    sender: Sender,
+    log: &'a Log,
+    /// Frames and poses the runtime let go as too old.
+    late: (u64, u64),
+}
+
+impl Tracked<'_> {
+    fn log_late(&self) {
+        let (frames, poses) = self.late;
+        if frames + poses > 0 {
+            self.log.line(format_args!("{frames} frames came too late to use, and {poses} poses were read too late to send"));
+        }
+    }
+}
+
+impl Out for Tracked<'_> {
+    fn ready(&mut self, _ready: &Ready) {}
+
+    fn frame(&mut self, frame: &FrameReport) {
+        let published = frame.published;
+        self.late = (frame.late_frames, frame.late_poses);
+        if published.tick == Tick::Recentered {
+            self.sender.signal_recenter(frame.now_ns);
+        }
+        if let Some(pose) = &published.pose {
+            self.sender.send(pose, frame.now_ns);
+        }
+        let mut s = self.shared.lock().unwrap();
+        s.state.tracker = Some(frame.status.clone());
+        self.sender.refresh(s.state.sender.as_mut().expect("the sender's state is published before the first frame"));
+        match published.tick {
+            Tick::Nothing => {}
+            Tick::Recentered => {
+                s.state.last_recenter = Some(Recentered { at_ms: s.ms(frame.now_ns) });
+                s.state.recenter_missed = None;
+            }
+            Tick::Missed => s.state.recenter_missed = Some(s.ms(s.pressed_ns)),
+        }
+        if let Some(centre) = &published.kept {
+            s.kept.centre = Some(centre.clone());
+        }
+        if published.lock_on < 1.0 {
+            s.lose_centre();
+        } else {
+            s.state.centred = true;
+        }
+    }
+
+    fn recenter_missed(&mut self, pressed_ns: i64) {
+        let mut s = self.shared.lock().unwrap();
+        s.state.recenter_missed = Some(s.ms(pressed_ns));
+    }
+
+    fn fov(&mut self, fov: &FovState) {
+        let mut s = self.shared.lock().unwrap();
+        let measured = fov.source == FovSource::Measured;
+        if measured && fov.measured_fov_deg != s.kept.measured_fov_deg {
+            self.log.line(format_args!("the camera's diagonal field of view is taken as {:.0} degrees, from its picture", fov.fov_deg));
+        }
+        s.state.fov_deg = fov.fov_deg;
+        s.state.fov_measured = measured;
+        s.kept.measured_fov_deg = fov.measured_fov_deg;
+    }
+
+    fn camera_tilt_measuring(&mut self) {
+        self.shared.lock().unwrap().state.camera_tilt = Some(TiltState::Measuring);
+    }
+
+    fn camera_tilt(&mut self, tilt: &CameraTilt) {
+        self.log.line(format_args!(
+            "the camera's tilt: roll {:.1}, pitch {:.1} (up is positive), diagonal field of view {:.0} degrees; the centre is levelled by it",
+            tilt.roll_deg, tilt.pitch_deg, tilt.fov_deg
+        ));
+        self.shared.lock().unwrap().state.camera_tilt = Some(TiltState::Measured { roll_deg: tilt.roll_deg, pitch_deg: tilt.pitch_deg, fov_deg: tilt.fov_deg });
+    }
+
+    fn camera_tilt_failed(&mut self, why: String) {
+        self.log.line(format_args!("the camera's tilt was not measured, so the centre stays as it was: {why}"));
+        self.shared.lock().unwrap().state.camera_tilt = Some(TiltState::Failed { reason: why });
+    }
+
+    fn camera_up(&mut self, up: Option<[f64; 3]>) {
+        assert!(up.is_none(), "a webcam's tilt is measured, not read from gravity");
+        self.shared.lock().unwrap().state.camera_tilt = None;
+    }
+
+    fn centre_set(&mut self) {}
+
+    fn centre_refused(&mut self, why: String) {
+        self.log.line(format_args!("the centre kept from the last session was dropped: {why}"));
+        self.shared.lock().unwrap().lose_centre();
+    }
+
+    fn error(&mut self, why: String) {
+        self.log.line(format_args!("the tracker: {why}"));
+    }
+
+    fn cameras(&mut self, _cameras: Result<Vec<CameraInfo>, String>) {
+        unreachable!("{NO_CAMERA}");
+    }
+
+    fn started(&mut self, _opened: &Opened) {
+        unreachable!("{NO_CAMERA}");
+    }
+
+    fn start_failed(&mut self, _why: String) {
+        unreachable!("{NO_CAMERA}");
+    }
+
+    fn ended(&mut self, _why: String) {
+        unreachable!("{NO_CAMERA}");
+    }
+}
+
+const NO_CAMERA: &str = "the runtime's session is given frames and never asked for a camera of its own";
+
 pub struct Session {
     shared: Arc<Mutex<Shared>>,
+    tracker: headshot_host::Session,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -361,13 +476,14 @@ impl Session {
     ) -> Session {
         let shared = Arc::new(Mutex::new(Shared::new(tuning, listed_fov(&camera_id).map(|l| l.fov_deg), kept)));
         let stop = Arc::new(AtomicBool::new(false));
+        let (tracker, inbox) = headshot_host::session();
         let thread = {
-            let (shared, stop) = (shared.clone(), stop.clone());
+            let (shared, stop, tracker) = (shared.clone(), stop.clone(), tracker.clone());
             std::thread::Builder::new()
                 .name("webcam-session".into())
                 .spawn(move || {
                     crate::priority::raise_current_thread();
-                    let result = run(&files, &state_dir, &camera_id, target, &shared, &stop, &log);
+                    let result = run(&files, &state_dir, &camera_id, target, &shared, &stop, (tracker, inbox), &log);
                     match &result {
                         Ok(()) => log.line("the webcam session was stopped"),
                         Err(e) => log.line(format_args!("the webcam session stopped: {e}")),
@@ -390,7 +506,7 @@ impl Session {
                 })
                 .expect("spawning the webcam session thread")
         };
-        Session { shared, stop, thread: Some(thread) }
+        Session { shared, tracker, stop, thread: Some(thread) }
     }
 
     pub fn state(&self) -> SessionState {
@@ -421,7 +537,7 @@ impl Session {
     /// Makes the next tracked frame the centre, if one comes within
     /// [`headshot::calibration::PRESS_WINDOW_NS`]; otherwise the press is reported missed.
     pub fn recenter(&self) {
-        self.shared.lock().unwrap().press = Some(now_ns());
+        self.shared.lock().unwrap().press(&self.tracker);
     }
 
     /// Tries sharing the camera again, if it failed: what it lacked may be there now.
@@ -432,7 +548,7 @@ impl Session {
     /// What the next session on this camera starts from, which stays readable after the session
     /// has stopped.
     pub fn kept(&self) -> Kept {
-        self.shared.lock().unwrap().kept()
+        self.shared.lock().unwrap().kept.clone()
     }
 }
 
@@ -445,7 +561,8 @@ impl Drop for Session {
     }
 }
 
-fn run(files: &Files, state_dir: &Path, camera_id: &str, target: SocketAddr, shared: &Mutex<Shared>, stop: &AtomicBool, log: &Log) -> Result<(), Failure> {
+#[allow(clippy::too_many_arguments)]
+fn run(files: &Files, state_dir: &Path, camera_id: &str, target: SocketAddr, shared: &Mutex<Shared>, stop: &AtomicBool, tracker: (headshot_host::Session, Inbox), log: &Log) -> Result<(), Failure> {
     let _mf = MfThread::init()?;
     let share = {
         let log = log.clone();
@@ -464,7 +581,7 @@ fn run(files: &Files, state_dir: &Path, camera_id: &str, target: SocketAddr, sha
     let shown = (camera.exposure.clone(), camera.focus.clone());
     let mut sharing = Sharing { share, fps: camera.format.fps, asked: false };
     let mut webcam = Webcam { camera: Some(camera), id: camera_id.to_string(), state_dir: state_dir.to_path_buf(), log: log.clone(), shared: sharing.share.tap(), shown };
-    let tracked = track(files, w, h, target, shared, stop, &mut webcam, &mut sharing, log);
+    let tracked = track(files, w, h, camera_id, target, shared, stop, tracker, &mut webcam, &mut sharing, log);
     // Closed rather than dropped: a camera that stalled may not close cleanly, which is an
     // error for the session to report, not a panic.
     let closed = webcam.close();
@@ -645,224 +762,120 @@ impl Sharing {
     }
 }
 
-/// The session's loop over the `w` x `h` frames `source` hands it.
+/// Runs the runtime's session on a thread of its own, and gives it the `w` x `h` frames `source`
+/// hands this one until `stop`.
 #[allow(clippy::too_many_arguments)]
-fn track(files: &Files, w: usize, h: usize, target: SocketAddr, shared: &Mutex<Shared>, stop: &AtomicBool, source: &mut impl Source, sharing: &mut Sharing, log: &Log) -> Result<(), Failure> {
-    // The field of view `centre` is on, and not the tuning's, which may have changed since the start.
-    let (mut tuning, centre, mut fov, fov_deg) = {
-        let s = shared.lock().unwrap();
-        (s.tuning, s.centre.clone(), s.fov, s.state.fov_deg)
-    };
-    let mut live = LiveTracker::new(files, fov_deg).map_err(|e| e.to_string())?;
+fn track(
+    files: &Files,
+    w: usize,
+    h: usize,
+    camera_id: &str,
+    target: SocketAddr,
+    shared: &Mutex<Shared>,
+    stop: &AtomicBool,
+    (tracker, inbox): (headshot_host::Session, Inbox),
+    source: &mut impl Source,
+    sharing: &mut Sharing,
+    log: &Log,
+) -> Result<(), Failure> {
     let sender = Sender::start(target).map_err(|e| format!("opening the UDP sender to {target}: {e}"))?;
-    // Published before the first pose goes out, so a reader can always tell this session's
-    // poses from another tracker's.
-    shared.lock().unwrap().state.sender = Some(sender.state());
-    let mut output = Output::new(centre, &tuning, sender);
-    // A kept centre may be levelled by an earlier session's measurement, and the camera may
-    // have moved since: it reads as taken until this session has measured the tilt again.
-    output.set_camera_up(None, shared);
-    let mut tilt = if tuning.camera_tilt { watch_tilt(files, shared, log) } else { None };
-    let mut fov_found = false;
-    let mut pressed_ns = 0;
+    let (tuning, kept) = {
+        let mut s = shared.lock().unwrap();
+        // Published before the first pose goes out, so a reader can always tell this session's
+        // poses from another tracker's.
+        s.state.sender = Some(sender.state());
+        (s.tuning, s.kept.clone())
+    };
+    tracker.send(Command::PushedCamera { id: camera_id.to_string() });
+    kept.measured_fov_deg.into_iter().for_each(|fov_deg| tracker.send(Command::MeasuredFov(fov_deg)));
+    tuning.commands(None).into_iter().for_each(|c| tracker.send(c));
+    // After the field of view the player set, which a centre of another is refused for.
+    kept.centre.into_iter().for_each(|centre| tracker.send(Command::Centre(centre)));
+    let config = Config {
+        files: files.clone(),
+        coreml: PathBuf::new(),
+        backend: Backend::OnnxRuntime,
+        priority: true,
+        fov_deg: None,
+        pose_reads: PoseReads::default(),
+        camera_tilt: true,
+    };
+    std::thread::scope(|scope| {
+        let tracking = std::thread::Builder::new()
+            .name("webcam-tracker".into())
+            .spawn_scoped(scope, || {
+                let mut tracked = Tracked { shared, sender, log, late: (0, 0) };
+                let ran = headshot_host::run(&config, inbox, &mut tracked);
+                tracked.log_late();
+                ran
+            })
+            .map_err(|e| format!("starting the tracker's thread: {e}"))?;
+        // Dropped after a panic too, or the scope would wait on the tracker's thread for ever.
+        let stopping = StopTracker(&tracker);
+        let read = read_camera(w, h, &tracker, tuning, shared, || stop.load(Ordering::Acquire) || tracking.is_finished(), source, sharing, log);
+        drop(stopping);
+        let tracked = tracking.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        read?;
+        Ok(tracked?)
+    })
+}
+
+struct StopTracker<'a>(&'a headshot_host::Session);
+
+impl Drop for StopTracker<'_> {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
+/// The camera's loop, on the session's thread.
+#[allow(clippy::too_many_arguments)]
+fn read_camera(
+    w: usize,
+    h: usize,
+    tracker: &headshot_host::Session,
+    mut tuning: Tuning,
+    shared: &Mutex<Shared>,
+    ended: impl Fn() -> bool,
+    source: &mut impl Source,
+    sharing: &mut Sharing,
+    log: &Log,
+) -> Result<(), Failure> {
     let mut luma = Vec::new();
     let mut last_preview: Option<Instant> = None;
     let mut gap = Gap::new(Instant::now());
-
-    while !stop.load(Ordering::Acquire) {
-        let new_tuning = shared.lock().unwrap().tuning;
-        if new_tuning != tuning {
-            output.retune(&new_tuning);
-            if new_tuning.camera_tilt != tuning.camera_tilt {
-                if new_tuning.camera_tilt {
-                    tilt = watch_tilt(files, shared, log);
-                } else {
-                    tilt = None;
-                    output.set_camera_up(None, shared);
-                    shared.lock().unwrap().state.camera_tilt = None;
-                }
-            }
-            tuning = new_tuning;
-            let mut s = shared.lock().unwrap();
-            s.state.fov_measured = fov.is_measured(&tuning);
-        }
-        if fov.at(&tuning) != live.tracker.fov_deg() {
-            live.tracker.set_fov(fov.at(&tuning));
-            output.pose.restart();
-            shared.lock().unwrap().at_fov(fov.at(&tuning), None, &tuning);
-        }
-
+    while !ended() {
+        let wanted = shared.lock().unwrap().tuning;
+        wanted.commands(Some(&tuning)).into_iter().for_each(|c| tracker.send(c));
+        tuning = wanted;
         sharing.step(tuning.share, w, h, shared);
-        live.tracker.set_registering(tuning.engine == Engine::Headlock);
-        live.tracker.set_steadying(tuning.engine.steadies());
         let picture = source.read(&mut luma)?;
         let no_picture = gap.after_read(picture.is_some(), Instant::now, source, log)?;
         log.check()?;
         let mut preview = None;
-        let mut tracked = None;
+        let mut controls = None;
         if let Some(capture_ns) = picture {
-            // Before the frame is read, so its pose is at the field of view found, as the centre is.
-            if let Some(result) = tilt.as_mut().and_then(|t| t.frame(&luma, w, h, now_ns())) {
-                tilt = None;
-                let found = first_fov(&mut fov_found, &result);
-                output.tilt_measured(result, shared, log);
-                if found.is_some() {
-                    fov.measured = found;
-                    output.fov_found(live.tracker.fov_deg(), fov, &tuning, shared, log);
-                    live.tracker.set_fov(fov.at(&tuning));
-                }
-            }
-            let frame = Frame { luma: &luma, width: w, height: h, capture_ns };
-            tracked = live.process(&frame).map_err(|e| e.to_string())?;
+            tracker.push_frame(&luma, w, w, h, capture_ns)?;
             let now = Instant::now();
             if last_preview.is_none_or(|t| now - t >= PREVIEW_INTERVAL) {
                 last_preview = Some(now);
                 preview = Some(Arc::new(downscale(&luma, w, h)));
             }
+            let tracking = shared.lock().unwrap().state.tracker.as_ref().is_some_and(|t| t.tracking);
+            controls = source.after_frame(&luma, tracking)?;
         }
-        // Taken after the tracker, so a press made while it worked can take this frame.
-        let press = shared.lock().unwrap().press.take();
-        if let Some(at) = press {
-            pressed_ns = at;
-            output.pose.calibration.press(at);
-            if tuning.camera_tilt {
-                tilt = measure_tilt_again(tilt, files, shared, log);
-            }
-        }
-        let now = now_ns();
-        let signals = tracked.map(|_| live.tracker.signals());
-        let tick = output.step(tracked.as_ref(), signals.as_ref(), now);
-        let mut controls = None;
-        if picture.is_some() {
-            controls = source.after_frame(&luma, live.tracker.tracking())?;
-        }
-
         let mut s = shared.lock().unwrap();
         s.state.no_picture_s = no_picture.map(|d| d.as_secs_f64());
-        if picture.is_some() {
-            if let Some((exposure, focus)) = controls {
-                s.state.exposure = Some(exposure);
-                s.state.focus = Some(focus);
-            }
-            s.state.tracker = Some(live.tracker.status());
-            output.sender.refresh(s.state.sender.as_mut().expect("the sender's state is published before the loop"));
+        if let Some((exposure, focus)) = controls {
+            s.state.exposure = Some(exposure);
+            s.state.focus = Some(focus);
         }
-        s.note(tick, &output.pose.calibration, pressed_ns, now);
         if preview.is_some() {
             s.preview = preview;
         }
+        s.expire_missed(now_ns());
     }
     Ok(())
-}
-
-/// Starts measuring the camera's tilt. A failure is logged and shown, and tracking goes on with
-/// the centre as it was.
-fn watch_tilt(files: &Files, shared: &Mutex<Shared>, log: &Log) -> Option<TiltWatch> {
-    let (watch, state) = match TiltWatch::start(files.clone()) {
-        Ok(watch) => (Some(watch), TiltState::Measuring),
-        Err(reason) => (None, tilt_failed(reason, log)),
-    };
-    shared.lock().unwrap().state.camera_tilt = Some(state);
-    watch
-}
-
-/// At a press: the camera may have been moved since its tilt was measured. The centre stays
-/// levelled as it is until the new measurement is in.
-fn measure_tilt_again(tilt: Option<TiltWatch>, files: &Files, shared: &Mutex<Shared>, log: &Log) -> Option<TiltWatch> {
-    match tilt {
-        Some(mut measuring) => {
-            measuring.restart();
-            Some(measuring)
-        }
-        None => watch_tilt(files, shared, log),
-    }
-}
-
-/// The field of view from the session's first measurement that worked, else None. Moving the camera
-/// does not change its field of view, and each measurement differs a little, which would shift the
-/// depth at every press.
-fn first_fov(found: &mut bool, result: &Result<CameraTilt, String>) -> Option<f64> {
-    let tilt = result.as_ref().ok().filter(|_| !*found)?;
-    *found = true;
-    Some(fov_from_measured(tilt))
-}
-
-fn tilt_failed(reason: String, log: &Log) -> TiltState {
-    log.line(format_args!("the camera's tilt was not measured, so the centre stays as it was: {reason}"));
-    TiltState::Failed { reason }
-}
-
-/// The tracked pose made ready to send ([`headshot::output::Output`]) and the sender it goes
-/// out on.
-struct Output {
-    pose: headshot::output::Output,
-    sender: Sender,
-}
-
-impl Output {
-    fn new(centre: Option<Centre>, tuning: &Tuning, sender: Sender) -> Output {
-        let pose = headshot::output::Output::with(centre, &tuning.smoothing()).expect("a move filter is one Headlock can run");
-        Output { pose, sender }
-    }
-
-    /// Takes up `tuning`'s smoothing.
-    fn retune(&mut self, tuning: &Tuning) {
-        let s = tuning.smoothing();
-        self.pose.set_smoothing(s.engine, s.after_engine, s.knob, s.moves, s.after_headlock).expect("a move filter is one Headlock can run");
-    }
-
-    /// The camera's up in the tracker's raw frame, or None for a camera taken as level. A
-    /// centre it changes is the one the session keeps, and the filters start again from it, as
-    /// at a centre taken.
-    fn set_camera_up(&mut self, up: Option<[f64; 3]>, shared: &Mutex<Shared>) {
-        if self.pose.calibration.set_camera_up(up) {
-            self.pose.restart_filters();
-            shared.lock().unwrap().relevelled(&self.pose.calibration);
-        }
-    }
-
-    /// What is known of the camera's field of view is now `fov`: the centre is moved to it, and the
-    /// filters start again, where it is another than the poses are read at.
-    fn fov_found(&mut self, from_deg: f64, fov: CameraFov, tuning: &Tuning, shared: &Mutex<Shared>, log: &Log) {
-        let to_deg = fov.at(tuning);
-        if to_deg != from_deg {
-            self.pose.calibration.move_to_fov(from_deg, to_deg);
-            self.pose.restart_filters();
-            log.line(format_args!("the camera's diagonal field of view is taken as {to_deg:.0} degrees, from its picture"));
-        }
-        let mut s = shared.lock().unwrap();
-        s.fov = fov;
-        s.at_fov(to_deg, self.pose.calibration.centre().cloned(), tuning);
-    }
-
-    /// What came of measuring the camera's tilt: the centre levelled by it, or why not.
-    fn tilt_measured(&mut self, result: Result<CameraTilt, String>, shared: &Mutex<Shared>, log: &Log) {
-        let state = match result {
-            Ok(tilt) => {
-                self.set_camera_up(Some(tilt.up_in_tracker()), shared);
-                log.line(format_args!(
-                    "the camera's tilt: roll {:.1}, pitch {:.1} (up is positive), diagonal field of view {:.0} degrees; the centre is levelled by it",
-                    tilt.roll_deg, tilt.pitch_deg, tilt.fov_deg
-                ));
-                TiltState::Measured { roll_deg: tilt.roll_deg, pitch_deg: tilt.pitch_deg, fov_deg: tilt.fov_deg }
-            }
-            Err(reason) => tilt_failed(reason, log),
-        };
-        shared.lock().unwrap().state.camera_tilt = Some(state);
-    }
-
-    /// One pass of the loop at `now_ns`, with the tracker's pose if the frame was tracked and
-    /// what the tracker saw of the face's motion on it.
-    fn step(&mut self, tracked: Option<&Pose>, signals: Option<&Signals>, now_ns: i64) -> Tick {
-        let (tick, pose) = self.pose.step(tracked, signals, now_ns);
-        if tick == Tick::Recentered {
-            self.sender.signal_recenter(now_ns);
-        }
-        if let Some(pose) = pose {
-            self.sender.send(&pose, now_ns);
-        }
-        tick
-    }
 }
 
 /// An area-averaged copy at most [`PREVIEW_MAX_WIDTH`] wide.
@@ -887,6 +900,9 @@ mod tests {
     use super::*;
     use crate::broadcast::{PACKET_SIZE, PACKET_SIZE_WITH_TRAILER};
     use headshot::calibration::PRESS_GIVE_UP_NS;
+    use headshot::headlock::Signals;
+    use headshot::pose::Pose;
+    use headshot::publisher::Publisher;
     use std::io::{BufReader, Read};
     use std::net::UdpSocket;
     use std::path::PathBuf;
@@ -1098,7 +1114,7 @@ mod tests {
         Tuning {
             fov_deg: None,
             knob: headshot::smoothing::DEFAULT_KNOB,
-            engine: Engine::default(),
+            engine: Engine::Accela,
             moves: 0.0,
             move_filter: MoveFilter::webcam_default(),
             move_amount: WEBCAM_SMOOTHING.after_headlock,
@@ -1107,32 +1123,66 @@ mod tests {
         }
     }
 
-    fn kept_at(centre: Option<Centre>, fov_deg: f64) -> Kept {
-        Kept { centre: centre.map(|c| (c, fov_deg)), measured_fov_deg: None }
-    }
-
     /// A head seen by a camera turned 40 degrees and pitched 30, captured at `capture_ns`.
     fn seen(capture_ns: i64) -> Pose {
         let quat = headshot::quat::from_euler_yxz(40.0, 30.0, 0.0).inverse();
         Pose { x: 4.0, y: -9.0, z: 55.0, quat, capture_ns, ..Pose::ZERO }.with_euler_from_quat()
     }
 
-    #[test]
-    fn each_pose_goes_out_once_as_it_was_made() {
+    /// A session with its sender aimed at a socket here.
+    fn sending(tuning: Tuning, kept: Kept) -> (UdpSocket, Sender, Mutex<Shared>) {
         let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
         receiver.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
         let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
-        let mut output = Output::new(None, &Tuning { engine: Engine::Off, ..tuning() }, sender);
+        let shared = Mutex::new(Shared::new(tuning, None, kept));
+        shared.lock().unwrap().state.sender = Some(sender.state());
+        (receiver, sender, shared)
+    }
+
+    /// Gives `out` what the runtime makes of one frame, at `now_ns`.
+    fn frame(out: &mut Tracked, publisher: &mut Publisher, seen: Option<&Pose>, now_ns: i64) {
+        let published = publisher.publish(seen, seen.map(|_| &UNSEEN), DEFAULT_FOV_DEG, now_ns);
+        let status = Status { tracking: seen.is_some(), ..Status::default() };
+        out.frame(&FrameReport {
+            published: &published,
+            read: true,
+            tracking: seen.is_some(),
+            status: &status,
+            camera_hz: None,
+            behind: false,
+            late_frames: 0,
+            late_poses: 0,
+            camera_age_ms: 0.0,
+            now_ns,
+        });
+    }
+
+    /// `publisher` smoothing as `tuning` asks the runtime to.
+    fn smooth(publisher: &mut Publisher, tuning: &Tuning) {
+        for command in tuning.commands(None) {
+            if let Command::Smoothing { filter, amount, headlock_moves, after_headlock, after_headlock_filter } = command {
+                publisher.set_line_smoothing(&filter, amount, headlock_moves, after_headlock, after_headlock_filter.as_deref()).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn each_pose_goes_out_once_as_it_was_made() {
+        let (receiver, sender, shared) = sending(tuning(), Kept::default());
+        let (_dir, _path, log) = temp_log();
+        let mut out = Tracked { shared: &shared, sender, log: &log, late: (0, 0) };
+        let mut publisher = Publisher::finding_fov();
+        smooth(&mut publisher, &Tuning { engine: Engine::Off, ..tuning() });
         let mut buf = [0u8; 256];
-        for (frame, yaw) in [0.0, 0.0, 30.0, -15.0, -15.0].into_iter().enumerate() {
-            let t = (1000 + frame as i64 * 33) * MS;
+        for (i, yaw) in [0.0, 0.0, 30.0, -15.0, -15.0].into_iter().enumerate() {
+            let t = (1000 + i as i64 * 33) * MS;
             let raw = Pose { quat: headshot::quat::from_euler_yxz(yaw, 0.0, 0.0), capture_ns: t, ..Pose::ZERO }.with_euler_from_quat();
-            output.step(Some(&raw), Some(&UNSEEN), t);
+            frame(&mut out, &mut publisher, Some(&raw), t);
             assert_eq!(receiver.recv(&mut buf).unwrap(), PACKET_SIZE);
             let sent_yaw = f64::from_le_bytes(buf[24..32].try_into().unwrap());
-            assert!((sent_yaw - yaw).abs() < 1e-4, "frame {frame}: requested {yaw}, UDP carried {sent_yaw}");
+            assert!((sent_yaw - yaw).abs() < 1e-4, "frame {i}: requested {yaw}, UDP carried {sent_yaw}");
         }
-        output.step(None, None, 1200 * MS);
+        frame(&mut out, &mut publisher, None, 1200 * MS);
         receiver.set_nonblocking(true).unwrap();
         let after = receiver.recv(&mut buf);
         assert!(
@@ -1141,48 +1191,10 @@ mod tests {
         );
     }
 
-    fn sent_yaw(receiver: &UdpSocket) -> f64 {
-        let mut buf = [0u8; 256];
-        assert_eq!(receiver.recv(&mut buf).unwrap(), PACKET_SIZE);
-        f64::from_le_bytes(buf[24..32].try_into().unwrap())
-    }
-
-    #[test]
-    fn headlock_sends_a_turn_the_picture_shows_smoothed_and_never_past_the_head() {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        receiver.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
-        let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
-        let mut output = Output::new(None, &Tuning { engine: Engine::Headlock, ..tuning() }, sender);
-        let moving = Signals { motion: 0.03, flow: None, distance_cm: None };
-        let mut last = 0.0;
-        for (frame, yaw) in [0.0, 6.0, 12.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0].into_iter().enumerate() {
-            let t = (1000 + frame as i64 * 33) * MS;
-            let raw = Pose { quat: headshot::quat::from_euler_yxz(yaw, 0.0, 0.0), capture_ns: t, ..Pose::ZERO }.with_euler_from_quat();
-            output.step(Some(&raw), Some(&moving), t);
-            let sent = sent_yaw(&receiver);
-            if frame == 0 {
-                assert!((sent - yaw).abs() < 1e-4, "the first pose went out as {sent}, not as read ({yaw})");
-            } else if frame == 3 {
-                // Headlock alone sends 18 here; the filter after it is still on its way.
-                assert!(sent < 17.0 && sent > last, "frame 3: the head at {yaw} was sent as {sent} after {last}, not smoothed");
-            } else {
-                assert!(sent >= last - 1e-9 && sent <= yaw + 1e-4, "frame {frame}: the head turned to {yaw}, UDP carried {sent} after {last}");
-            }
-            last = sent;
-        }
-        // The filter after Headlock (WEBCAM_SMOOTHING's) is still a little short of a stopped turn six
-        // frames on.
-        assert!(last > 15.5, "a turn that stopped at 18 degrees was sent as {last} six frames on");
-    }
-
-    /// What goes out for a turn to 18 degrees, with `before` the tuning a session opened with and
-    /// `after` the one it was given before the first frame.
-    fn turn_sent(before: &Tuning, after: &Tuning) -> Vec<f64> {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        receiver.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
-        let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
-        let mut output = Output::new(None, before, sender);
-        output.retune(after);
+    /// What the runtime makes of a turn to 18 degrees, smoothed as `tuning` asks.
+    fn turn(tuning: &Tuning) -> Vec<f64> {
+        let mut publisher = Publisher::finding_fov();
+        smooth(&mut publisher, tuning);
         let moving = Signals { motion: 0.03, flow: None, distance_cm: None };
         [0.0, 6.0, 12.0, 18.0, 18.0]
             .into_iter()
@@ -1190,53 +1202,55 @@ mod tests {
             .map(|(frame, yaw)| {
                 let t = (1000 + frame as i64 * 33) * MS;
                 let raw = Pose { quat: headshot::quat::from_euler_yxz(yaw, 0.0, 0.0), capture_ns: t, ..Pose::ZERO }.with_euler_from_quat();
-                output.step(Some(&raw), Some(&moving), t);
-                sent_yaw(&receiver)
+                publisher.publish(Some(&raw), Some(&moving), DEFAULT_FOV_DEG, t).pose.unwrap().yaw
             })
             .collect()
     }
 
     #[test]
-    fn headlock_smooths_a_turn_with_the_move_filter_and_amount_picked() {
-        let with = |move_filter, move_amount| Tuning { engine: Engine::Headlock, move_filter, move_amount, ..tuning() };
-        let one_euro = with(MoveFilter::OneEuro, 0.35);
-        let off = with(MoveFilter::Off, 0.35);
-        for (tuning, name) in [(&one_euro, "One Euro"), (&with(MoveFilter::Accela, 0.35), "Accela")] {
-            let sent = turn_sent(&off, tuning);
-            assert!(sent[3] < 17.0, "{name} sent a turn to 18 degrees as {sent:?}, not smoothed");
-            assert_eq!(sent, turn_sent(tuning, tuning), "{name} picked while a session runs is not {name} from its start");
+    fn each_smoothing_setting_changes_what_the_runtime_sends() {
+        for engine in [Engine::Off, Engine::Accela, Engine::OneEuro, Engine::Steady, Engine::Headlock] {
+            turn(&Tuning { engine, ..tuning() });
         }
-        assert_ne!(turn_sent(&one_euro, &one_euro), turn_sent(&one_euro, &with(MoveFilter::Accela, 0.35)));
-        let (light, heavy) = (turn_sent(&one_euro, &with(MoveFilter::OneEuro, 0.1)), turn_sent(&one_euro, &with(MoveFilter::OneEuro, 0.9)));
+        assert!((turn(&Tuning { engine: Engine::Off, ..tuning() })[3] - 18.0).abs() < 1e-4);
+        let knob = |knob| turn(&Tuning { engine: Engine::Accela, knob, ..tuning() });
+        assert!(knob(1.0)[2] < knob(0.0)[2]);
+
+        let with = |move_filter, move_amount| turn(&Tuning { engine: Engine::Headlock, move_filter, move_amount, ..tuning() });
+        for move_filter in [MoveFilter::OneEuro, MoveFilter::Accela] {
+            let sent = with(move_filter, 0.35);
+            assert!(sent[3] < 17.0, "{move_filter:?} sent a turn to 18 degrees as {sent:?}, not smoothed");
+        }
+        assert_ne!(with(MoveFilter::OneEuro, 0.35), with(MoveFilter::Accela, 0.35));
+        let (light, heavy) = (with(MoveFilter::OneEuro, 0.1), with(MoveFilter::OneEuro, 0.9));
         assert!(heavy[3] < light[3], "One Euro at 0.9 sent {heavy:?}, no further behind than at 0.1, {light:?}");
-        let sent = turn_sent(&one_euro, &off);
-        assert!((sent[3] - 18.0).abs() < 1e-4, "with no move filter a turn to 18 degrees was sent as {sent:?}, not as read");
+        let off = with(MoveFilter::Off, 0.35);
+        assert!((off[3] - 18.0).abs() < 1e-4, "with no move filter a turn to 18 degrees was sent as {off:?}, not as read");
     }
 
     #[test]
-    fn headlock_sends_a_head_found_again_where_it_is() {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        receiver.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
-        let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
-        let mut output = Output::new(None, &Tuning { engine: Engine::Headlock, ..tuning() }, sender);
-        let moving = Signals { motion: 0.03, flow: None, distance_cm: None };
-        for (frame, yaw) in [(0, 0.0), (1, 2.0), (2, 4.0), (3, 6.0), (33, 36.0)] {
-            let t = (1000 + frame * 33) * MS;
-            let raw = Pose { quat: headshot::quat::from_euler_yxz(yaw, 0.0, 0.0), capture_ns: t, ..Pose::ZERO }.with_euler_from_quat();
-            output.step(Some(&raw), Some(&moving), t);
-            let sent = sent_yaw(&receiver);
-            if frame == 33 {
-                assert!((sent - yaw).abs() < 1e-4, "a head found again a second on at {yaw} was sent as {sent}, glided to rather than shown");
-            }
-        }
+    fn only_the_settings_that_changed_are_sent_to_a_running_session() {
+        let sent = |from: &Tuning, to: &Tuning| -> Vec<String> { to.commands(Some(from)).iter().map(|c| format!("{c:?}")).collect() };
+        let old = tuning();
+        assert!(sent(&old, &Tuning { share: true, ..old }).is_empty());
+        let asked = Tuning { fov_deg: Some(60.0), ..old };
+        assert_eq!(sent(&old, &asked), ["Fov(60.0)"]);
+        assert!(sent(&asked, &asked).is_empty());
+        assert_eq!(sent(&asked, &old), ["FindFov"]);
+        let tilt = Tuning { camera_tilt: true, ..old };
+        assert_eq!(sent(&old, &tilt), ["CameraTilt(true)", "MeasureTilt"]);
+        assert_eq!(sent(&tilt, &old), ["CameraTilt(false)"]);
+        let smoother = sent(&old, &Tuning { knob: 1.0, ..old });
+        assert!(smoother.len() == 1 && smoother[0].starts_with("Smoothing"), "{smoother:?}");
     }
 
     #[test]
     fn a_press_makes_the_next_pose_the_centre_and_tells_the_game() {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        receiver.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
-        let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
-        let mut output = Output::new(None, &Tuning { engine: Engine::Accela, ..tuning() }, sender);
+        let (receiver, sender, shared) = sending(tuning(), Kept::default());
+        let (_dir, _path, log) = temp_log();
+        let mut out = Tracked { shared: &shared, sender, log: &log, late: (0, 0) };
+        let mut publisher = Publisher::finding_fov();
+        smooth(&mut publisher, &tuning());
         let mut buf = [0u8; 256];
         let mut t = 1000 * MS;
         for i in 0..6 {
@@ -1244,19 +1258,17 @@ mod tests {
                 // The face found again after twelve seconds away.
                 t += 12_000 * MS;
             }
-            assert_eq!(output.step(Some(&seen(t)), Some(&UNSEEN), t), Tick::Nothing, "frame {i} recentered with no press and no still hold");
+            frame(&mut out, &mut publisher, Some(&seen(t)), t);
             assert_eq!(receiver.recv(&mut buf).unwrap(), PACKET_SIZE, "frame {i} went out before the press, with no trailer");
             t += 33 * MS;
         }
-        let burst = crate::broadcast::recenter_burst_packets(output.sender.pose_rate_hz().round() as u32);
+        let burst = crate::broadcast::recenter_burst_packets(out.sender.pose_rate_hz().round() as u32);
         assert!(burst >= 10, "poses 33 ms apart sized the burst at {burst} packets, under the half second");
-        output.pose.calibration.press(t);
-        assert_eq!(output.step(Some(&seen(t + 10 * MS)), Some(&UNSEEN), t + 20 * MS), Tick::Recentered);
+        publisher.recenter(t);
+        t += 10 * MS;
         for i in 0..burst {
-            if i > 0 {
-                t += 33 * MS;
-                assert_eq!(output.step(Some(&seen(t)), Some(&UNSEEN), t), Tick::Nothing);
-            }
+            frame(&mut out, &mut publisher, Some(&seen(t)), t);
+            t += 33 * MS;
             assert_eq!(receiver.recv(&mut buf).unwrap(), PACKET_SIZE_WITH_TRAILER, "pose {i} of the burst carries the trailer");
             assert_eq!(&buf[48..52], b"HCAM");
             assert_eq!(buf[53], 1, "the recenter counter moved once");
@@ -1265,218 +1277,240 @@ mod tests {
                 assert!(v.abs() < 1e-3, "the centre's pose reads {v}, not zero");
             }
         }
-        t += 33 * MS;
-        output.step(Some(&seen(t)), Some(&UNSEEN), t);
+        frame(&mut out, &mut publisher, Some(&seen(t)), t);
         assert_eq!(receiver.recv(&mut buf).unwrap(), PACKET_SIZE, "the burst ended");
     }
 
     #[test]
     fn the_state_shows_the_centre_a_missed_press_and_the_last_recenter() {
-        let mut s = Shared::new(tuning(), None, Kept::default());
-        assert!(!s.state.centred);
-        let t0 = s.started_ns;
-        let mut c = Calibration::new(None);
-
-        // A press with no tracked frame counts as missed once the tracker gives up on it.
-        let missed_at = t0 + 1000 * MS + PRESS_GIVE_UP_NS + MS;
-        c.press(t0 + 1000 * MS);
-        let tick = c.tick(None, missed_at);
-        assert_eq!(tick, Tick::Missed);
-        s.note(tick, &c, t0 + 1000 * MS, missed_at);
-        assert_eq!(s.state.recenter_missed, Some(1000));
-        assert!(s.state.last_recenter.is_none());
-        assert!(!s.state.centred);
-        assert_eq!(s.centre, None);
-
-        c.press(t0 + 4000 * MS);
-        let tick = c.tick(Some(&seen(t0 + 4010 * MS)), t0 + 4020 * MS);
-        assert_eq!(tick, Tick::Recentered);
-        s.note(tick, &c, t0 + 4000 * MS, t0 + 4020 * MS);
-        assert_eq!(s.state.recenter_missed, None, "a recenter clears the missed press");
-        assert_eq!(s.state.last_recenter.as_ref().map(|r| r.at_ms), Some(4020));
-        assert!(s.state.centred);
-        assert!(s.centre.is_some());
-        assert_eq!(s.centre.as_ref(), c.centre());
-
-        let missed_at = t0 + 5000 * MS + PRESS_GIVE_UP_NS + MS;
-        c.press(t0 + 5000 * MS);
-        let tick = c.tick(None, missed_at);
-        s.note(tick, &c, t0 + 5000 * MS, missed_at);
-        assert_eq!(s.state.recenter_missed, Some(5000));
-        assert_eq!(s.state.last_recenter.as_ref().map(|r| r.at_ms), Some(4020), "a miss leaves the last recenter");
-        assert!(s.state.centred, "a miss keeps the centre");
-        s.note(Tick::Nothing, &c, t0 + 5000 * MS, t0 + 9900 * MS);
-        assert_eq!(s.state.recenter_missed, Some(5000));
-        s.note(Tick::Nothing, &c, t0 + 5000 * MS, t0 + 10000 * MS);
-        assert_eq!(s.state.recenter_missed, None, "a missed press shows for five seconds");
-
-        let next = Shared::new(tuning(), None, s.kept());
-        assert!(next.state.centred, "a session started from a kept centre has one");
-        assert_eq!(next.centre, s.centre);
-        assert!(!Shared::new(tuning(), None, Kept::default()).state.centred);
-
-        let mut changed = Shared::new(tuning(), None, s.kept());
-        changed.at_fov(60.0, None, &tuning());
-        assert!(!changed.state.centred);
-        assert_eq!(changed.centre, None);
-    }
-
-    /// A camera pitched `pitch_deg` (down is negative) with no roll, as the tilt net reads it.
-    fn pitched(pitch_deg: f64) -> CameraTilt {
-        let p = pitch_deg.to_radians();
-        CameraTilt { up: [0.0, -p.cos(), p.sin()], roll_deg: 0.0, pitch_deg, fov_deg: 75.0, roll_sd_deg: 1.0, pitch_sd_deg: 1.0, log_focal_sd: 0.1 }
-    }
-
-    /// An output and the session's state, both with the centre taken on [`seen`].
-    fn centred(receiver: &UdpSocket) -> (Output, Mutex<Shared>) {
-        let mut c = Calibration::new(None);
-        c.press(1000 * MS);
-        assert_eq!(c.tick(Some(&seen(1000 * MS)), 1010 * MS), Tick::Recentered);
-        let centre = c.centre().cloned();
-        let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
-        (Output::new(centre.clone(), &tuning(), sender), Mutex::new(Shared::new(tuning(), None, kept_at(centre, DEFAULT_FOV_DEG))))
-    }
-
-    #[test]
-    fn a_measured_tilt_levels_the_centre_the_session_keeps_and_shows_it() {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let (mut output, shared) = centred(&receiver);
-        let (_dir, path, log) = temp_log();
-        let tilt = pitched(-20.0);
-        output.tilt_measured(Ok(tilt), &shared, &log);
-        let s = shared.lock().unwrap();
-        let kept = s.centre.as_ref().expect("the session keeps its centre");
-        assert!(kept.is_level(), "the centre the session keeps is levelled");
-        assert_eq!(Some(kept), output.pose.calibration.centre());
-        assert_eq!(output.pose.calibration.camera_up(), Some(tilt.up_in_tracker()));
-        assert_eq!(s.state.camera_tilt, Some(TiltState::Measured { roll_deg: 0.0, pitch_deg: -20.0, fov_deg: 75.0 }));
-        assert_eq!(
-            logged(&path),
-            ["the camera's tilt: roll 0.0, pitch -20.0 (up is positive), diagonal field of view 75 degrees; the centre is levelled by it"]
-        );
-    }
-
-    #[test]
-    fn a_field_of_view_found_moves_the_centre_and_one_the_player_set_stands() {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let (mut output, shared) = centred(&receiver);
-        let (_dir, path, log) = temp_log();
-        let before = shared.lock().unwrap().centre.clone().unwrap();
-        let found = CameraFov { listed: None, measured: Some(85.0) };
-        output.fov_found(DEFAULT_FOV_DEG, found, &tuning(), &shared, &log);
-        let at_85 = before.at_fov(DEFAULT_FOV_DEG, 85.0);
-        {
-            let s = shared.lock().unwrap();
-            assert_eq!(s.centre, Some(at_85.clone()));
-            assert_eq!((s.state.fov_deg, s.state.fov_measured, s.state.centred), (85.0, true, true));
-            let next = Shared::new(tuning(), None, s.kept());
-            assert_eq!((next.centre, next.state.fov_deg), (Some(at_85.clone()), 85.0), "the next session starts from what this one measured");
-        }
-        assert_eq!(logged(&path), ["the camera's diagonal field of view is taken as 85 degrees, from its picture"]);
-        // Measured the same again, nothing moves.
-        output.fov_found(85.0, found, &tuning(), &shared, &log);
-        assert_eq!((shared.lock().unwrap().centre.clone(), logged(&path).len()), (Some(at_85), 1));
-
-        let asked = Tuning { fov_deg: Some(60.0), ..tuning() };
-        for (tuning, listed, measured, at, shown_measured) in [
-            (tuning(), None, None, DEFAULT_FOV_DEG, false),
-            (tuning(), None, Some(85.0), 85.0, true),
-            (tuning(), Some(75.0), Some(85.0), 75.0, false),
-            (asked, Some(75.0), Some(85.0), 60.0, false),
-        ] {
-            let fov = CameraFov { listed, measured };
-            assert_eq!((fov.at(&tuning), fov.is_measured(&tuning)), (at, shown_measured));
-        }
-    }
-
-    #[test]
-    fn a_kept_centre_is_moved_to_the_sessions_field_of_view_and_dropped_for_one_the_player_set() {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let (_, shared) = centred(&receiver);
-        let centre = shared.lock().unwrap().centre.clone().unwrap();
-        let kept = || kept_at(Some(centre.clone()), 85.0);
-        assert_eq!(Shared::new(tuning(), None, kept()).centre, Some(centre.at_fov(85.0, DEFAULT_FOV_DEG)));
-        assert_eq!(Shared::new(tuning(), Some(85.0), kept()).centre, Some(centre.clone()));
-        let asked = |fov_deg| Tuning { fov_deg: Some(fov_deg), ..tuning() };
-        assert_eq!(Shared::new(asked(85.0), None, kept()).centre, Some(centre.clone()));
-        assert!(!Shared::new(asked(60.0), None, kept()).state.centred);
-    }
-
-    #[test]
-    fn a_kept_levelled_centre_reads_as_taken_until_this_session_measures_the_tilt() {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let (mut output, shared) = centred(&receiver);
+        let (_receiver, sender, shared) = sending(tuning(), Kept::default());
         let (_dir, _path, log) = temp_log();
-        let taken = shared.lock().unwrap().centre.clone().unwrap();
-        output.tilt_measured(Ok(pitched(-20.0)), &shared, &log);
-        let levelled = shared.lock().unwrap().centre.clone().unwrap();
+        let mut out = Tracked { shared: &shared, sender, log: &log, late: (0, 0) };
+        let mut publisher = Publisher::finding_fov();
+        let t0 = shared.lock().unwrap().started_ns;
+        let state = || shared.lock().unwrap().state.clone();
+        let press = |publisher: &mut Publisher, at: i64| {
+            shared.lock().unwrap().pressed_ns = at;
+            publisher.recenter(at);
+        };
 
-        // The next session on the camera starts from the kept, levelled centre.
-        let sender = Sender::start(receiver.local_addr().unwrap()).unwrap();
-        let mut next = Output::new(Some(levelled.clone()), &tuning(), sender);
-        let next_shared = Mutex::new(Shared::new(tuning(), None, kept_at(Some(levelled), DEFAULT_FOV_DEG)));
-        next.set_camera_up(None, &next_shared);
-        assert_eq!(next_shared.lock().unwrap().centre.as_ref(), Some(&taken), "unlevelled, the centre is the one taken");
-        assert_eq!(next.pose.calibration.centre(), Some(&taken));
-        next.tilt_measured(Ok(pitched(-20.0)), &next_shared, &log);
-        assert!(next_shared.lock().unwrap().centre.as_ref().unwrap().is_level(), "measured again, it is levelled again");
+        press(&mut publisher, t0 + 1000 * MS);
+        frame(&mut out, &mut publisher, None, t0 + 1000 * MS + PRESS_GIVE_UP_NS + MS);
+        assert_eq!(state().recenter_missed, Some(1000));
+        assert!(state().last_recenter.is_none() && !state().centred);
+        assert_eq!(shared.lock().unwrap().kept.centre, None);
+
+        press(&mut publisher, t0 + 4000 * MS);
+        frame(&mut out, &mut publisher, Some(&seen(t0 + 4010 * MS)), t0 + 4020 * MS);
+        assert_eq!(state().recenter_missed, None, "a recenter clears the missed press");
+        assert_eq!(state().last_recenter.map(|r| r.at_ms), Some(4020));
+        assert!(state().centred);
+        let kept = shared.lock().unwrap().kept.clone();
+        assert!(kept.centre.is_some());
+
+        // The camera sends nothing, so the runtime says so without a frame.
+        out.recenter_missed(t0 + 8000 * MS);
+        assert_eq!(state().recenter_missed, Some(8000));
+        assert_eq!(state().last_recenter.map(|r| r.at_ms), Some(4020), "a miss leaves the last recenter");
+        assert!(state().centred, "a miss keeps the centre");
+        shared.lock().unwrap().expire_missed(t0 + 12_900 * MS);
+        assert_eq!(state().recenter_missed, Some(8000));
+        shared.lock().unwrap().expire_missed(t0 + 13_000 * MS);
+        assert_eq!(state().recenter_missed, None, "a missed press shows for five seconds");
+
+        assert!(Shared::new(tuning(), None, kept).state.centred, "a session started from a kept centre has one");
+        publisher.ask_fov(60.0);
+        publisher.begin_frame();
+        frame(&mut out, &mut publisher, None, t0 + 14_000 * MS);
+        assert!(!state().centred, "a centre the runtime dropped is gone");
+        assert_eq!(shared.lock().unwrap().kept.centre, None);
+    }
+
+    #[test]
+    fn a_field_of_view_measured_is_shown_logged_once_and_kept() {
+        let (_receiver, sender, shared) = sending(tuning(), Kept::default());
+        let (_dir, path, log) = temp_log();
+        let mut out = Tracked { shared: &shared, sender, log: &log, late: (0, 0) };
+        let mut shown = |fov_deg, source, measured_fov_deg| {
+            out.fov(&FovState { fov_deg, source, measured_fov_deg });
+            let s = shared.lock().unwrap();
+            (s.state.fov_deg, s.state.fov_measured, s.kept.measured_fov_deg)
+        };
+        assert_eq!(shown(DEFAULT_FOV_DEG, FovSource::Default, None), (DEFAULT_FOV_DEG, false, None));
+        assert_eq!(shown(85.0, FovSource::Measured, Some(85.0)), (85.0, true, Some(85.0)));
+        assert_eq!(shown(60.0, FovSource::Asked, Some(85.0)), (60.0, false, Some(85.0)));
+        assert_eq!(shown(85.0, FovSource::Measured, Some(85.0)), (85.0, true, Some(85.0)));
+        assert_eq!(logged(&path), ["the camera's diagonal field of view is taken as 85 degrees, from its picture"]);
+    }
+
+    #[test]
+    fn the_field_of_view_is_shown_before_the_models_have_loaded() {
+        let kept = || Kept { centre: None, measured_fov_deg: Some(85.0) };
+        let shown = |fov_deg, listed, kept| {
+            let s = Shared::new(Tuning { fov_deg, ..tuning() }, listed, kept);
+            (s.state.fov_deg, s.state.fov_measured)
+        };
+        assert_eq!(shown(Some(60.0), Some(75.0), kept()), (60.0, false));
+        assert_eq!(shown(None, Some(75.0), kept()), (75.0, false));
+        assert_eq!(shown(None, None, kept()), (85.0, true));
+        assert_eq!(shown(None, None, Kept::default()), (DEFAULT_FOV_DEG, false));
+    }
+
+    /// A camera pitched 20 degrees down, as the tilt net reads it.
+    fn pitched_down() -> CameraTilt {
+        let p = 20f64.to_radians();
+        CameraTilt { up: [0.0, -p.cos(), -p.sin()], roll_deg: 0.0, pitch_deg: -20.0, fov_deg: 75.0, roll_sd_deg: 1.0, pitch_sd_deg: 1.0, log_focal_sd: 0.1 }
+    }
+
+    #[test]
+    fn a_measured_tilt_is_shown_and_logged_and_the_centre_levelled_by_it_is_kept() {
+        let (_receiver, sender, shared) = sending(tuning(), Kept::default());
+        let (_dir, path, log) = temp_log();
+        let mut out = Tracked { shared: &shared, sender, log: &log, late: (0, 0) };
+        let mut publisher = Publisher::new(DEFAULT_FOV_DEG);
+        publisher.recenter(1000 * MS);
+        frame(&mut out, &mut publisher, Some(&seen(1010 * MS)), 1020 * MS);
+        let taken = shared.lock().unwrap().kept.centre.clone();
+        assert!(taken.is_some());
+
+        out.camera_tilt_measuring();
+        assert_eq!(shared.lock().unwrap().state.camera_tilt, Some(TiltState::Measuring));
+        publisher.set_camera_tilt(Some(&pitched_down()));
+        out.camera_tilt(&pitched_down());
+        frame(&mut out, &mut publisher, Some(&seen(1040 * MS)), 1050 * MS);
+        let s = shared.lock().unwrap();
+        assert_eq!(s.state.camera_tilt, Some(TiltState::Measured { roll_deg: 0.0, pitch_deg: -20.0, fov_deg: 75.0 }));
+        assert!(s.kept.centre.is_some() && s.kept.centre != taken, "the next session starts from the levelled centre");
+        assert!(s.state.centred);
+        assert_eq!(logged(&path), ["the camera's tilt: roll 0.0, pitch -20.0 (up is positive), diagonal field of view 75 degrees; the centre is levelled by it"]);
     }
 
     #[test]
     fn a_tilt_that_was_not_measured_leaves_the_centre_and_is_shown_and_logged() {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let (mut output, shared) = centred(&receiver);
+        let kept = Kept { centre: Some("a centre".into()), measured_fov_deg: None };
+        let (_receiver, sender, shared) = sending(tuning(), kept.clone());
         let (_dir, path, log) = temp_log();
-        let before = shared.lock().unwrap().centre.clone();
-        output.tilt_measured(Err("the fit did not settle".into()), &shared, &log);
+        let mut out = Tracked { shared: &shared, sender, log: &log, late: (0, 0) };
+        out.camera_tilt_failed("the fit did not settle".into());
         let s = shared.lock().unwrap();
-        assert_eq!(s.centre, before);
-        assert!(!s.centre.as_ref().unwrap().is_level());
-        assert_eq!(output.pose.calibration.camera_up(), None);
         assert_eq!(s.state.camera_tilt, Some(TiltState::Failed { reason: "the fit did not settle".into() }));
+        assert!(s.state.centred);
+        assert_eq!(s.kept, kept);
         assert_eq!(logged(&path), ["the camera's tilt was not measured, so the centre stays as it was: the fit did not settle"]);
     }
 
     #[test]
-    fn only_the_first_tilt_measured_gives_the_field_of_view() {
-        let mut found = false;
-        assert_eq!(first_fov(&mut found, &Err("the fit did not settle".into())), None);
-        assert_eq!(first_fov(&mut found, &Ok(pitched(-20.0))), Some(fov_from_measured(&pitched(-20.0))));
-        assert_eq!(first_fov(&mut found, &Ok(CameraTilt { fov_deg: 60.0, ..pitched(5.0) })), None);
+    fn a_camera_loop_that_panics_ends_the_session() {
+        let (_dir, _path, log) = temp_log();
+        let shared = Mutex::new(Shared::new(tuning(), None, Kept::default()));
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_grey(&shared, &log, |_| panic!("the camera's loop"))));
+        assert!(panicked.is_err());
+    }
+
+    /// Runs a session on flat grey pictures until `step`, called before each, says to stop.
+    fn on_grey(shared: &Mutex<Shared>, log: &Log, mut step: impl FnMut(&headshot_host::Session) -> bool) {
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (tracker, inbox) = headshot_host::session();
+        let handle = tracker.clone();
+        let stop = AtomicBool::new(false);
+        let started = Instant::now();
+        let mut source = Recording(|luma: &mut Vec<u8>| {
+            luma.clear();
+            luma.resize(640 * 480, 128);
+            stop.store(step(&handle), Ordering::Release);
+            assert!(started.elapsed() < Duration::from_secs(180), "the session did not get there: {:?}", shared.lock().unwrap().state);
+            std::thread::sleep(Duration::from_millis(5));
+            Ok(Some(now_ns()))
+        });
+        track(&runtime_files(), 640, 480, "a camera", receiver.local_addr().unwrap(), shared, &stop, (tracker, inbox), &mut source, &mut no_share(), log).unwrap();
+    }
+
+    /// Measured or not: a flat grey picture has no tilt to find, so which it is says nothing.
+    fn ended(tilt: &Option<TiltState>) -> bool {
+        matches!(tilt, Some(TiltState::Measured { .. } | TiltState::Failed { .. }))
     }
 
     #[test]
-    fn a_press_measures_the_tilt_again_unless_that_is_turned_off() {
-        for camera_tilt in [true, false] {
-            let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-            let shared = Mutex::new(Shared::new(Tuning { camera_tilt, ..tuning() }, None, kept_at(None, DEFAULT_FOV_DEG)));
-            let stop = AtomicBool::new(false);
-            let (_dir, _path, log) = temp_log();
-            let started = Instant::now();
-            let mut pressed = false;
-            let mut again = false;
-            // (No net gets a tilt from a flat grey picture's fit, so each measuring ends in a result of some kind.)
-            let mut source = Recording(|luma: &mut Vec<u8>| {
-                luma.clear();
-                luma.resize(640 * 480, 128);
-                let tilt = shared.lock().unwrap().state.camera_tilt.clone();
-                let ended = matches!(tilt, Some(TiltState::Measured { .. } | TiltState::Failed { .. }));
-                if !pressed && (ended || !camera_tilt) {
-                    shared.lock().unwrap().press = Some(now_ns());
-                    pressed = true;
-                } else if pressed {
-                    again |= matches!(tilt, Some(TiltState::Measuring));
-                    if again || (!camera_tilt && shared.lock().unwrap().press.is_none()) {
-                        stop.store(true, Ordering::Release);
-                    }
-                }
-                assert!(started.elapsed() < Duration::from_secs(60), "the tilt was not measured again: {tilt:?}");
-                std::thread::sleep(Duration::from_millis(5));
-                Ok(Some(now_ns()))
-            });
-            track(&runtime_files(), 640, 480, receiver.local_addr().unwrap(), &shared, &stop, &mut source, &mut no_share(), &log).unwrap();
-            assert_eq!(again, camera_tilt);
-        }
+    fn a_press_measures_the_tilt_again_and_so_does_turning_it_on() {
+        let (_dir, _path, log) = temp_log();
+        let shared = Mutex::new(Shared::new(Tuning { camera_tilt: true, ..tuning() }, None, Kept::default()));
+        let mut stage = 0;
+        on_grey(&shared, &log, |tracker| {
+            let mut s = shared.lock().unwrap();
+            let tilt = s.state.camera_tilt.clone();
+            match stage {
+                0 if ended(&tilt) => s.press(tracker),
+                1 if tilt == Some(TiltState::Measuring) => {}
+                2 if ended(&tilt) => s.tuning.camera_tilt = false,
+                3 if tilt.is_none() => s.tuning.camera_tilt = true,
+                4 if tilt == Some(TiltState::Measuring) => {}
+                _ => return false,
+            }
+            stage += 1;
+            stage == 5
+        });
+        assert_eq!(stage, 5);
+    }
+
+    #[test]
+    fn turned_off_the_tilt_is_not_measured_by_a_press() {
+        let (_dir, _path, log) = temp_log();
+        let shared = Mutex::new(Shared::new(tuning(), None, Kept::default()));
+        let mut pressed_at = None;
+        on_grey(&shared, &log, |tracker| {
+            let mut s = shared.lock().unwrap();
+            assert_eq!(s.state.camera_tilt, None);
+            if s.state.tracker.is_some() && pressed_at.is_none() {
+                s.press(tracker);
+                pressed_at = Some(Instant::now());
+            }
+            pressed_at.is_some_and(|at| at.elapsed() > Duration::from_secs(1))
+        });
+    }
+
+    /// What a session on one frame of grey says of its field of view and centre, and keeps.
+    fn first_frame(tuning: Tuning, kept: &Kept) -> (f64, bool, bool, Kept) {
+        let (_dir, _path, log) = temp_log();
+        let shared = Mutex::new(Shared::new(tuning, None, kept.clone()));
+        on_grey(&shared, &log, |_| shared.lock().unwrap().state.tracker.is_some());
+        let s = shared.into_inner().unwrap();
+        (s.state.fov_deg, s.state.fov_measured, s.state.centred, s.kept)
+    }
+
+    #[test]
+    fn a_session_starts_from_what_the_last_one_kept_unless_the_player_set_another_field_of_view() {
+        let mut publisher = Publisher::new(85.0);
+        publisher.recenter(1000 * MS);
+        let centre = publisher.publish(Some(&seen(1010 * MS)), Some(&UNSEEN), 85.0, 1020 * MS).kept;
+        assert!(centre.is_some());
+        let kept = Kept { centre, measured_fov_deg: Some(85.0) };
+
+        let (fov_deg, measured, centred, next) = first_frame(tuning(), &kept);
+        assert_eq!((fov_deg, measured, centred, next.measured_fov_deg), (85.0, true, true, Some(85.0)));
+
+        let (fov_deg, measured, centred, _) = first_frame(Tuning { fov_deg: Some(85.0), ..tuning() }, &kept);
+        assert_eq!((fov_deg, measured, centred), (85.0, false, true));
+
+        let (fov_deg, measured, centred, next) = first_frame(Tuning { fov_deg: Some(60.0), ..tuning() }, &kept);
+        assert_eq!((fov_deg, measured, centred), (60.0, false, false));
+        assert_eq!(next, Kept { centre: None, measured_fov_deg: Some(85.0) }, "what was measured outlasts the player's own");
+    }
+
+    #[test]
+    fn a_tracker_that_cannot_start_ends_the_session_with_why() {
+        let (_dir, _path, log) = temp_log();
+        let models = tempfile::tempdir().unwrap();
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let shared = Mutex::new(Shared::new(tuning(), None, Kept::default()));
+        let stop = AtomicBool::new(false);
+        let mut source = Recording(|luma: &mut Vec<u8>| {
+            luma.resize(640 * 480, 128);
+            std::thread::sleep(Duration::from_millis(5));
+            Ok(Some(now_ns()))
+        });
+        let files = Files { models: models.path().to_path_buf(), ..runtime_files() };
+        let why = track(&files, 640, 480, "a camera", receiver.local_addr().unwrap(), &shared, &stop, headshot_host::session(), &mut source, &mut no_share(), &log).unwrap_err();
+        assert!(why.text.contains(".onnx"), "{why}");
     }
 
     fn runtime_files() -> Files {
@@ -1486,22 +1520,6 @@ mod tests {
 
     fn no_share() -> Sharing {
         Sharing { share: Share::new(Arc::new(|_: &str| {})), fps: 30.0, asked: false }
-    }
-
-    #[test]
-    fn a_field_of_view_set_while_the_camera_opens_drops_a_centre_of_another() {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let (_, shared) = centred(&receiver);
-        let (_dir, _path, log) = temp_log();
-        shared.lock().unwrap().tuning.fov_deg = Some(60.0);
-        let stop = AtomicBool::new(false);
-        let mut source = Recording(|_: &mut Vec<u8>| {
-            stop.store(true, Ordering::Release);
-            Ok(None)
-        });
-        track(&runtime_files(), 64, 48, receiver.local_addr().unwrap(), &shared, &stop, &mut source, &mut no_share(), &log).unwrap();
-        let s = shared.lock().unwrap();
-        assert_eq!((s.centre.clone(), s.state.centred, s.state.fov_deg), (None, false, 60.0));
     }
 
     /// A recording played into the session with nothing set, centred on its first second, and its
@@ -1518,6 +1536,8 @@ mod tests {
         // (Far from any webcam's, so that finding the clip's moves the depth by tens of centimetres.)
         let kept = Kept { centre: None, measured_fov_deg: Some(100.0) };
         let shared = Mutex::new(Shared::new(Tuning { camera_tilt: true, engine: Engine::Off, ..tuning() }, None, kept));
+        let (tracker, inbox) = headshot_host::session();
+        let handle = tracker.clone();
         let stop = AtomicBool::new(false);
         let (_dir, path, log) = temp_log();
         let started = Instant::now();
@@ -1533,7 +1553,7 @@ mod tests {
             input.read_exact(luma).unwrap();
             index += 1;
             if index == 15 {
-                shared.lock().unwrap().press = Some(now_ns());
+                shared.lock().unwrap().press(&handle);
             }
             if index == count {
                 stop.store(true, Ordering::Release);
@@ -1544,7 +1564,7 @@ mod tests {
             }
             Ok(Some(now_ns()))
         });
-        track(&runtime_files(), w, h, receiver.local_addr().unwrap(), &shared, &stop, &mut source, &mut no_share(), &log).unwrap();
+        track(&runtime_files(), w, h, "a camera", receiver.local_addr().unwrap(), &shared, &stop, (tracker, inbox), &mut source, &mut no_share(), &log).unwrap();
         println!("{:?}", logged(&path));
         let lands = depths.windows(2).position(|d| d[0].0 != d[1].0).expect("poses came before the measurement and after");
         let around = &depths[lands - 3..(lands + 6).min(depths.len())];
@@ -1589,6 +1609,8 @@ mod tests {
         };
 
         let shared = Mutex::new(Shared::new(tuning(), None, Kept::default()));
+        let (tracker, inbox) = headshot_host::session();
+        let handle = tracker.clone();
         let stop = AtomicBool::new(false);
         let (_log_dir, _, log) = temp_log();
         let started = Instant::now();
@@ -1596,7 +1618,7 @@ mod tests {
         let mut index = 0;
         let mut frames_read = 0;
         let mut pressed = None;
-        track(&files, w, h, target, &shared, &stop, &mut Recording(|luma: &mut Vec<u8>| {
+        track(&files, w, h, "a camera", target, &shared, &stop, (tracker, inbox), &mut Recording(|luma: &mut Vec<u8>| {
             let ts = i64::from_be_bytes(read_be(&mut input));
             let focal = f64::from_bits(u64::from_be_bytes(read_be(&mut input)));
             luma.resize(w * h, 0);
@@ -1614,7 +1636,7 @@ mod tests {
             }
             if pressed.is_none() && since >= Duration::from_secs(3) {
                 pressed = Some(Instant::now());
-                shared.lock().unwrap().press = Some(now_ns());
+                shared.lock().unwrap().press(&handle);
             }
             frames_read += 1;
             Ok(Some(now_ns()))

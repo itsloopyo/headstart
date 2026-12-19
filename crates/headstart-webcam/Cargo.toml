@@ -14,6 +14,8 @@ rust-version.workspace = true
 [dependencies]
 headstart-camera = { path = "../headstart-camera" }
 headshot = { path = "../../headshot-runtime/crates/headshot" }
+# (Without its own camera: crate::camera opens ours.)
+headshot-host = { path = "../../headshot-runtime/crates/headshot-host", default-features = false }
 headshot-ort = { path = "../../headshot-runtime/crates/headshot-ort" }
 serde.workspace = true
 serde_json.workspace = true

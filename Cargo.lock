@@ -449,9 +449,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.11.3"
+version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02f0e023adb368345ce0ca6cdfc0f24a06554468d0e8503e14a0841de79bfa69"
+checksum = "86e055fa6e3e40ad6187ba25b6855eeb635d5271f8e0f0e1e9a5826b8d75bea0"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -1597,6 +1597,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "headshot-host"
+version = "0.1.15"
+dependencies = [
+ "cc",
+ "headshot",
+ "headshot-ort",
+ "headshot-v4l2",
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "headshot-ort"
 version = "0.1.15"
 dependencies = [
@@ -1708,6 +1721,7 @@ name = "headstart-webcam"
 version = "0.1.15"
 dependencies = [
  "headshot",
+ "headshot-host",
  "headshot-ort",
  "headshot-v4l2",
  "headstart-camera",
