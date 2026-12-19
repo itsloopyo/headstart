@@ -38,7 +38,7 @@ También puedes iniciar los juegos como siempre. Activa **Inyección automática
 izquierda de la ventana, deja HeadStart en la bandeja, y activará el head tracking cuando cambies a
 un juego compatible.
 
-¿No tienes webcam? [Headcam](https://headcam.app) es mi app gratuita que convierte tu teléfono en un
+¿No tienes webcam? [Headcam](https://headcam.app) es mi app gratuita que convierte tu teléfono o tableta en un
 head tracker.
 
 ## Teclas

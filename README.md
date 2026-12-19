@@ -38,7 +38,7 @@ You can also start games the way you normally do. Turn on **Auto inject** at the
 window and leave HeadStart in the tray. When you switch to a supported game, it turns head tracking on
 for you.
 
-No webcam? My free app, [Headcam](https://headcam.app), turns your phone into a head tracker.
+No webcam? My free app, [Headcam](https://headcam.app), turns your phone or tablet into a head tracker.
 
 ## What you get
 

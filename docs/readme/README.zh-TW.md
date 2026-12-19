@@ -30,7 +30,7 @@ HeadStart 支援 Windows。用 Proton 玩的遊戲，[在 Linux 上](../../READM
 
 你也可以照平常的方式啟動遊戲。開啟視窗左上角的**自動注入**，讓 HeadStart 留在系統匣，當你切換到支援的遊戲時，它就會開啟頭部追蹤。
 
-沒有視訊鏡頭？[Headcam](https://headcam.app) 是我做的免費 App，能把手機變成頭部追蹤器。
+沒有視訊鏡頭？[Headcam](https://headcam.app) 是我做的免費 App，能把手機或平板變成頭部追蹤器。
 
 ## 按鍵
 

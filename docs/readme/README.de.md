@@ -40,7 +40,7 @@ Du kannst Spiele auch wie gewohnt starten. Schalte oben links im Fenster **Auto-
 lass HeadStart im Tray laufen. Es schaltet Headtracking ein, sobald du zu einem unterstützten Spiel
 wechselst.
 
-Keine Webcam? [Headcam](https://headcam.app) ist meine kostenlose App, die dein Handy zum
+Keine Webcam? [Headcam](https://headcam.app) ist meine kostenlose App, die dein Handy oder Tablet zum
 Headtracker macht.
 
 ## Tasten

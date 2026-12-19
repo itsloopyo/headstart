@@ -35,7 +35,7 @@ Działa na Windows, a [na Linuksie](../../README.md#linux) z grami uruchamianymi
 Możesz też uruchamiać gry tak jak zwykle. Włącz **Autowłączanie** w lewym górnym rogu okna, zostaw
 HeadStarta w zasobniku, a on włączy śledzenie głowy, gdy przełączysz się do obsługiwanej gry.
 
-Nie masz kamerki? [Headcam](https://headcam.app) to moja darmowa aplikacja, która zmienia telefon
+Nie masz kamerki? [Headcam](https://headcam.app) to moja darmowa aplikacja, która zmienia telefon lub tablet
 w tracker głowy.
 
 ## Klawisze
