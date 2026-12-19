@@ -64,6 +64,15 @@ Profile Parse(const std::string& text, const std::string& source) {
         if (!force) r.Fail("[first_person] needs force, the native that keeps the first-person camera up this frame");
         f.force = uht::profile::detail::ParseWith(r, rules.path, *force);
         f.startOn = r.Bool(*t, "start_on").value_or(false);
+        const auto active = r.String(*t, "active");
+        const auto back = r.Number(*t, "back_cm");
+        if (active.has_value() != back.has_value())
+            r.Fail("[first_person] needs active and back_cm together: the native that reads true in first person, and how far back the eye goes");
+        if (back) {
+            if (!(*back > 0.0 && *back <= 30.0)) r.Fail("[first_person] back_cm must be above 0 and at most 30");
+            f.active = uht::profile::detail::ParseWith(r, rules.path, *active);
+            f.backCm = *back;
+        }
         p.firstPerson = std::move(f);
     }
     // Read here rather than with the shared hotkeys: only a game with

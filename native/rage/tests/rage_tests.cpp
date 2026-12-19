@@ -18,6 +18,7 @@
 #include "camera_setter.h"
 #include "check.h"
 #include "drawn_frame.h"
+#include "first_person_eye.h"
 #include "head_turn.h"
 #include "native_gates.h"
 #include "natives.h"
@@ -86,6 +87,34 @@ void FirstPersonSections() {
     }));
     const profile::Profile off = profile::Parse(std::string(kMinimal) + "[first_person]\nforce = \"NET\"\n" + tick, "start_on left out");
     CHECK(off.firstPerson && !off.firstPerson->startOn && off.firstPerson->key.empty());
+    CHECK(off.firstPerson->active.empty() && off.firstPerson->backCm == 0.0);
+    const std::string section = std::string(kMinimal) + tick + "[first_person]\nforce = \"NET\"\n";
+    const profile::Profile back = profile::Parse(section + "active = \"NET\"\nback_cm = 8\n", "step back");
+    CHECK(back.firstPerson->active == "NET" && back.firstPerson->backCm == 8.0);
+    for (const char* bad : {"active = \"NET\"\n", "back_cm = 8\n", "active = \"NET\"\nback_cm = 0\n",
+                            "active = \"NET\"\nback_cm = 31\n", "active = \"NOPE\"\nback_cm = 8\n"})
+        CHECK(uht::test::Throws([&] { profile::Parse(section + bad, "bad step back"); }));
+}
+
+void TheEyeStepsBackAlongTheLook() {
+    SharedView v{{100, 200, 300}, {0, 90, 0}};
+    StepBack(v, 10);
+    CHECK(uht::test::Near(v.location.x, 100, 1e-6) && uht::test::Near(v.location.y, 190, 1e-6) && uht::test::Near(v.location.z, 300, 1e-6));
+    // Looking 30 degrees down: the eye comes back and up.
+    SharedView down{{0, 0, 0}, {-30, 0, 0}};
+    StepBack(down, 10);
+    CHECK(uht::test::Near(down.location.x, -8.660254, 1e-5) && uht::test::Near(down.location.z, 5, 1e-5));
+    CHECK(down.rotation.pitch == -30);
+}
+
+void TheStepBackEases() {
+    StepBackEase e;
+    CHECK(e.Share(true, false, 1000) == 0.0);
+    CHECK(uht::test::Near(e.Share(true, false, 1125), 0.5, 1e-9));
+    CHECK(e.Share(true, false, 1300) == 1.0);
+    CHECK(uht::test::Near(e.Share(false, false, 1425), 0.5, 1e-9));
+    CHECK(e.Share(true, true, 1450) == 0.0);
+    CHECK(e.Share(false, false, 1500) == 0.0);
 }
 
 void HeadSection() {
@@ -625,6 +654,8 @@ int main() {
     uht::test::Run("ShippedProfilesParse", [] { ShippedProfilesParse(); });
     uht::test::Run("ProfileRefusals", [] { ProfileRefusals(); });
     uht::test::Run("FirstPersonSections", [] { FirstPersonSections(); });
+    uht::test::Run("TheEyeStepsBackAlongTheLook", [] { TheEyeStepsBackAlongTheLook(); });
+    uht::test::Run("TheStepBackEases", [] { TheStepBackEases(); });
     uht::test::Run("HeadSection", [] { HeadSection(); });
     uht::test::Run("NativeShapeIsFound", [] { NativeShapeIsFound(); });
     uht::test::Run("NativeShapeStopsAtTheRangesEnd", [] { NativeShapeStopsAtTheRangesEnd(); });

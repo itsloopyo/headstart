@@ -29,11 +29,13 @@ struct ViewportLayout {
 // empty, and while it is not empty the game's own camera is handed on untouched
 // and LastFrame has nothing; `aiming` whether the sights are up (empty for a game
 // with no aiming test); `lean` keeps a lean out of walls (empty leaves it as
-// asked). All run on the thread that sets the camera. `zoomCompensation` is the
+// asked); `firstPerson` whether the game draws its first-person camera, which
+// is then drawn `stepBackCm` further back (empty leaves it where it is). All run
+// on the thread that sets the camera. `zoomCompensation` is the
 // profile's [zoom] enabled.
 void Install(const CameraSetter& setter, const ViewportLayout& layout, uht::view::Session& session,
              std::function<std::string()> heldBy, std::function<std::string()> online, std::function<bool()> aiming,
-             uht::view::LeanQuery lean, bool zoomCompensation);
+             uht::view::LeanQuery lean, bool zoomCompensation, std::function<bool()> firstPerson, double stepBackCm);
 
 // The first game viewport's last frame. Nothing before the first frame or in
 // an online session. Safe from any thread.

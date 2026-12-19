@@ -14,6 +14,7 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "camera_matrix.h"
+#include "first_person_eye.h"
 
 namespace uht::rage::view {
 namespace {
@@ -25,6 +26,8 @@ using SetWithPrevious = void(__fastcall*)(void* viewport, const float* current, 
 // What a frame's previous camera was, for the log.
 enum PreviousKind { kNone = -1, kCut, kDrawnLastFrame, kGameOwn };
 
+#pragma warning(push)
+#pragma warning(disable : 4324)  // padded: the matrices below are aligned to 16
 struct State {
     ViewportLayout layout;
     std::unique_ptr<uht::view::PoseApplier> applier;
@@ -32,6 +35,9 @@ struct State {
     std::function<std::string()> online;
     std::function<bool()> aiming;
     uht::view::LeanQuery lean;
+    std::function<bool()> firstPerson;
+    double stepBackCm = 0;
+    StepBackEase stepBack;
     SetWithPrevious original = nullptr;
     std::unordered_set<void*> viewports;
     // The game viewport's last frame: the camera it was handed and the one it drew.
@@ -44,6 +50,7 @@ struct State {
     std::mutex frameLock;
     std::optional<Frame> frame;
 };
+#pragma warning(pop)
 State* g = nullptr;
 
 bool OnThisStack(const void* p) {
@@ -78,6 +85,10 @@ void __fastcall Detour(void* viewport, const float* current, const float* previo
     std::memcpy(drawn, current, sizeof(drawn));
     SharedView v = FromMatrix(drawn);
     const SharedView before = v;
+    if (g->firstPerson) {
+        const double share = g->stepBack.Share(g->firstPerson(), !g->heldBy().empty(), GetTickCount64());
+        if (share > 0.0) StepBack(v, g->stepBackCm * share);
+    }
     g->applier->Compute(reinterpret_cast<std::uintptr_t>(viewport), v.location, v.rotation, VerticalFovDeg(scaleUp),
                         g->heldBy, g->lean, g->aiming);
     // An unposed view is handed on exactly as the game made it, so a frame's
@@ -131,7 +142,7 @@ std::optional<Frame> LastFrame() {
 
 void Install(const CameraSetter& setter, const ViewportLayout& layout, uht::view::Session& session,
              std::function<std::string()> heldBy, std::function<std::string()> online, std::function<bool()> aiming,
-             uht::view::LeanQuery lean, bool zoomCompensation) {
+             uht::view::LeanQuery lean, bool zoomCompensation, std::function<bool()> firstPerson, double stepBackCm) {
     g = new State();
     g->layout = layout;
     g->applier = std::make_unique<uht::view::PoseApplier>(session);
@@ -140,6 +151,8 @@ void Install(const CameraSetter& setter, const ViewportLayout& layout, uht::view
     g->online = std::move(online);
     g->aiming = std::move(aiming);
     g->lean = lean;
+    g->firstPerson = std::move(firstPerson);
+    g->stepBackCm = stepBackCm;
     cameraunlock::hooks::InstallHookOrThrow(setter.withPrevious, reinterpret_cast<void*>(&Detour), reinterpret_cast<void**>(&g->original), "the camera setter");
 }
 

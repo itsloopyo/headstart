@@ -178,6 +178,15 @@ std::function<void()> FirstPerson(const profile::Profile& p, const Handler& hand
     };
 }
 
+// Whether the game draws its first-person camera, or empty for a profile that leaves the eye where it is.
+std::function<bool()> FirstPersonDrawn(const profile::Profile& p, const Handler& handler) {
+    if (!p.firstPerson || p.firstPerson->active.empty()) return {};
+    const std::uintptr_t active = handler(p.firstPerson->active);
+    log::Line("first person: drawn from %.0f cm behind the game's eye while %s reads true", p.firstPerson->backCm,
+              p.firstPerson->active.c_str());
+    return [active] { return ReadNativeLow(active) != 0; };
+}
+
 void HeadLook(const profile::Profile& p, const Handler& handler) {
     if (!p.headLook) {
         feature::Off("head", "no profile names a native that turns the player's head, so the head moves as the game animates it");
@@ -258,7 +267,8 @@ void RunBackend(HMODULE self) {
     HeadLook(p, handler);
     g_trackers = std::make_unique<uht::view::Trackers>(config);
     view::Install(setter, {projection}, g_trackers->Of(0), [] { return g_run.gates->Held(); }, &InSession,
-                  std::move(aiming), leanQuery, p.zoom.enabled);
+                  std::move(aiming), leanQuery, p.zoom.enabled, FirstPersonDrawn(p, handler),
+                  p.firstPerson ? p.firstPerson->backCm : 0.0);
     Reticle(p, image, functions);
     if (!p.scriptTick.empty()) script::Install(handler(p.scriptTick), &ScriptTick);
 #ifdef UHT_DEV_INPUT
