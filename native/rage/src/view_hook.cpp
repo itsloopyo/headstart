@@ -54,8 +54,9 @@ struct State {
 #pragma warning(pop)
 State* g = nullptr;
 
-// The eye moving further than this in a frame is the game cutting to another camera.
-constexpr float kCameraCutM = 0.5f;
+// The eye moving further than this in a frame is taken as the game cutting to
+// another camera: a train or a galloping horse covers a metre in a slow one.
+constexpr float kCameraCutM = 5.0f;
 
 float EyeMovedM(const float* a, const float* b) { return std::hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]); }
 

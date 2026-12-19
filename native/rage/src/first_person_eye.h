@@ -20,7 +20,7 @@ public:
     // How long the step takes to come and go as first person does.
     static constexpr double kEaseMs = 250.0;
 
-    StepBack(double cm, uht::view::LeanQuery walls) : cm_(cm), walls_(walls) { clamp_.SetSettings({0.0f, 0.9f}); }
+    StepBack(double cm, uht::view::LeanQuery walls) : cm_(cm), walls_(walls) {}
 
     // Moves `view` back. `cut`: the game cut to another camera, so the step is
     // whole or gone at once. `nowMs` is uht::NowMs.
@@ -36,10 +36,12 @@ public:
         const double cm = -cm_ * share_;
         cameraunlock::math::Vec3 step{static_cast<float>(ahead.X * cm), static_cast<float>(ahead.Y * cm),
                                       static_cast<float>(ahead.Z * cm)};
-        if (collision)
+        if (collision) {
+            clamp_.SetSettings({0.0f, uht::view::CollisionReleaseSmoothing()});
             step = clamp_.Apply({static_cast<float>(view.location.x), static_cast<float>(view.location.y),
                                  static_cast<float>(view.location.z)},
                                 step, static_cast<float>(gapMs / 1000.0), walls_.query, walls_.context);
+        }
         view.location.x += step.x;
         view.location.y += step.y;
         view.location.z += step.z;

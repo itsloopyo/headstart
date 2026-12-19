@@ -587,7 +587,7 @@ void TheHookDrawsFirstPersonFurtherBack() {
     static std::string held, online;
     CameraSetter setter{};
     setter.withPrevious = reinterpret_cast<std::uintptr_t>(&FakeSetter);
-    view::Install(setter, {0x80}, session, [] { return held; }, [] { return online; }, {}, {}, true,
+    view::Install(setter, {0x80}, session, [] { return held; }, [] { return online; }, {}, {&Wall, nullptr}, true,
                   [] { return firstPerson; }, 10);
     static std::uint8_t viewport[0x100] = {};
     const float across = 1.0f, up = 1.7777f;
@@ -600,10 +600,29 @@ void TheHookDrawsFirstPersonFurtherBack() {
         set(viewport, m, m);
         return m[13] - g_set[13];  // how far back along +y, the look, it was drawn
     };
-    const double outside[3] = {0, -3, 1}, eyes[3] = {0, 0, 1.7};
+    const double outside[3] = {0, -8, 1}, eyes[3] = {0, 0, 1.7};
+    g_wallCm = 0;
     CHECK(draw(outside) == 0.0f);
     firstPerson = true;
     CHECK(uht::test::Near(draw(eyes), 0.1, 1e-5));
+    // The previous camera is the one drawn last frame, the step included.
+    float now[16], was[16];
+    Camera(now, 0, eyes);
+    std::memcpy(was, now, sizeof(was));
+    set(viewport, now, was);
+    CHECK(uht::test::Near(eyes[1] - g_setPrevious[13], 0.1, 1e-5));
+    // Two metres in a frame is fast travel, not a cut: first person goes by easing.
+    const double riding[3] = {0, 2, 1.7};
+    firstPerson = false;
+    CHECK(draw(riding) > 0.0f);
+    firstPerson = true;
+    draw(outside);
+    draw(eyes);
+    // The wall test reaches the step through the hook.
+    g_wallCm = 4;
+    CHECK(uht::test::Near(draw(eyes), 0.04, 1e-5));
+    g_wallCm = 0;
+    draw(outside);
     // A gate takes the head pose away, not the place the eye is drawn from.
     held = "the pause menu is up";
     CHECK(uht::test::Near(draw(eyes), 0.1, 1e-5));
