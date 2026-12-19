@@ -217,6 +217,8 @@ impl Receiver {
         ended: Option<std::sync::mpsc::Sender<()>>,
     ) -> io::Result<Self> {
         let socket = UdpSocket::bind(("0.0.0.0", port))?;
+        // Port 0 is whichever the system gives.
+        let port = socket.local_addr()?.port();
         socket.set_read_timeout(Some(read_timeout))?;
         let relay = UdpSocket::bind(("127.0.0.1", 0))?;
         let shared = Arc::new(Mutex::new(Shared { forward, ..Shared::default() }));
@@ -369,11 +371,8 @@ mod tests {
         let target = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         target.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let forward = target.local_addr().unwrap().port();
-        let port = {
-            let probe = UdpSocket::bind(("0.0.0.0", 0)).unwrap();
-            probe.local_addr().unwrap().port()
-        };
-        let rx = Receiver::start(port, vec![forward]).unwrap();
+        let rx = Receiver::start(0, vec![forward]).unwrap();
+        let port = rx.port;
         let sender = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         let sent = packet([0.5, 0.0, 0.0, 12.0, -3.0, 1.0]);
         sender.send_to(&sent, ("127.0.0.1", port)).unwrap();
@@ -390,11 +389,8 @@ mod tests {
     fn a_pose_that_is_not_a_number_is_passed_on_but_never_becomes_the_trackers_pose() {
         let target = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         target.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        let port = {
-            let probe = UdpSocket::bind(("0.0.0.0", 0)).unwrap();
-            probe.local_addr().unwrap().port()
-        };
-        let rx = Receiver::start(port, vec![target.local_addr().unwrap().port()]).unwrap();
+        let rx = Receiver::start(0, vec![target.local_addr().unwrap().port()]).unwrap();
+        let port = rx.port;
         let sender = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         let bad = packet([0.0, 0.0, 0.0, f64::INFINITY, f64::NAN, 0.0]);
         sender.send_to(&bad, ("127.0.0.1", port)).unwrap();
@@ -412,11 +408,8 @@ mod tests {
     fn a_pose_past_core_s_bounds_is_passed_on_but_never_becomes_the_trackers_pose() {
         let target = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         target.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        let port = {
-            let probe = UdpSocket::bind(("0.0.0.0", 0)).unwrap();
-            probe.local_addr().unwrap().port()
-        };
-        let rx = Receiver::start(port, vec![target.local_addr().unwrap().port()]).unwrap();
+        let rx = Receiver::start(0, vec![target.local_addr().unwrap().port()]).unwrap();
+        let port = rx.port;
         let sender = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         let huge = packet([0.0, 0.0, 0.0, 1e300, 0.0, 0.0]);
         sender.send_to(&huge, ("127.0.0.1", port)).unwrap();
@@ -447,11 +440,8 @@ mod tests {
 
     #[test]
     fn tells_one_sender_from_the_others() {
-        let port = {
-            let probe = UdpSocket::bind(("0.0.0.0", 0)).unwrap();
-            probe.local_addr().unwrap().port()
-        };
-        let rx = Receiver::start(port, Vec::new()).unwrap();
+        let rx = Receiver::start(0, Vec::new()).unwrap();
+        let port = rx.port;
         let ours = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         let theirs = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         let wait_for = |packets: u64| {
@@ -519,11 +509,8 @@ mod tests {
         let target = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         target.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let forward = target.local_addr().unwrap().port();
-        let port = {
-            let probe = UdpSocket::bind(("0.0.0.0", 0)).unwrap();
-            probe.local_addr().unwrap().port()
-        };
-        let rx = Receiver::start(port, vec![forward]).unwrap();
+        let rx = Receiver::start(0, vec![forward]).unwrap();
+        let port = rx.port;
         let sender = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         let mut buf = [0u8; 128];
         let mut long = packet([0.0, 0.0, 0.0, 1.0, 2.0, 3.0]);
@@ -549,11 +536,8 @@ mod tests {
     fn a_datagram_of_the_largest_size_udp_carries_is_relayed_and_the_receiver_keeps_going() {
         let target = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         target.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        let port = {
-            let probe = UdpSocket::bind(("0.0.0.0", 0)).unwrap();
-            probe.local_addr().unwrap().port()
-        };
-        let rx = Receiver::start(port, vec![target.local_addr().unwrap().port()]).unwrap();
+        let rx = Receiver::start(0, vec![target.local_addr().unwrap().port()]).unwrap();
+        let port = rx.port;
         let sender = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
         let mut huge = packet([0.0, 0.0, 0.0, 3.0, 0.0, 0.0]);
         huge.resize(65_507, 0xAB);
