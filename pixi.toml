@@ -71,7 +71,7 @@ fetch-nsis = "node scripts/fetch-nsis.mjs"
 # The NSIS installer's hooks (src-tauri/installer-hooks.nsh) on scratch folders.
 test-installer = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-installer-hooks.ps1", depends-on = ["fetch-nsis"] }
 
-test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-seh-check", "unity-test", "test-installer"] }
+test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-seh-check", "native-link-check", "unity-test", "test-installer"] }
 
 # For trying a first start: moves Headstart's settings, each game's settings, the first-start
 # bubbles' marks, the downloaded box art and Defaults.ini into a dated folder it names, and turns
@@ -97,7 +97,7 @@ webcam-pack = "node scripts/webcam-pack.mjs"
 sign-onnxruntime = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sign-windows.ps1 vendor/onnxruntime/win32-x64/onnxruntime.dll", depends-on = ["fetch-codesigntool"] }
 # The steps of that workflow (scripts/content-release.mjs), and the engines it packs, tested.
 content-release = "node scripts/content-release.mjs"
-content-engines = { depends-on = ["native-test", "native-x86-test", "unity-test"] }
+content-engines = { depends-on = ["native-test", "native-x86-test", "native-link-check", "unity-test"] }
 sign-engines = { cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sign-engines.ps1", depends-on = ["fetch-codesigntool"] }
 
 # SSL.com's CodeSignTool for scripts/sign-windows.ps1, checked against its pinned SHA-256.
@@ -131,6 +131,10 @@ native-x86-test = { cmd = "ctest --test-dir native/build/x86 -C Release --output
 # A load, store or copy in a __try that the Linux (clang-cl) build would not guard, in the
 # sources and headers the two trees compile, after a self-test (scripts/seh-guard-check.mjs).
 native-seh-check = { cmd = "node scripts/seh-guard-check.mjs", depends-on = ["native-setup", "native-x86-setup"] }
+# Nothing in the two trees compiled with /GL or -flto or linked with /LTCG, which would have every
+# link generate code that ccache cannot keep (scripts/native-link-check.mjs). It reads the ninja
+# files a build writes, which the setup tasks leave alone in a tree that exists, so it follows the builds.
+native-link-check = { cmd = "node scripts/native-link-check.mjs", depends-on = ["native-build", "native-x86-build"] }
 # How many compiles came from ccache since the counts were last zeroed.
 native-cache-stats = "ccache --show-stats"
 native-cache-zero = "ccache --zero-stats"
@@ -272,10 +276,10 @@ fetch-xwin = "bash scripts/fetch-xwin.sh"
 native-wine-prefix = "bash scripts/wine-run.sh --init"
 native-test = { cmd = "ctest --test-dir native/build/x64 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-build", "native-wine-prefix"] }
 native-x86-test = { cmd = "ctest --test-dir native/build/x86 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-x86-build", "native-wine-prefix"] }
-test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-seh-check"] }
+test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-seh-check", "native-link-check"] }
 # The Rust tests that start sandboxes with bwrap. Apart from `test`, since a system may refuse them.
 test-sandbox = "bash scripts/test-sandbox.sh"
-content-engines = { depends-on = ["native-test", "native-x86-test"] }
+content-engines = { depends-on = ["native-test", "native-x86-test", "native-link-check"] }
 # umask 022: as package's below.
 release-bundles = "bash -c 'umask 022 && node scripts/release-bundles.mjs'"
 # The tests, then the .deb, the .rpm and the .tar.gz, under target/release/bundle. Tauri leaves

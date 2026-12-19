@@ -11,6 +11,11 @@ set(CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../cameraunlock-core/cpp)
 set(CAMERAUNLOCK_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(CAMERAUNLOCK_BUILD_HOOKS ON CACHE BOOL "" FORCE)
 set(CAMERAUNLOCK_BUILD_UNREAL ON CACHE BOOL "" FORCE)
+# Core's /GL and /LTCG make every link that takes core in generate its code again, which ccache
+# cannot keep: with every compile cached, the two trees rebuild in 174 s on four jobs with them
+# and in 33 s without. scripts/native-link-check.mjs fails if they return. A backend configured
+# by itself (the -build-dev trees) adds core in its own CMakeLists.txt and keeps them.
+set(CAMERAUNLOCK_LTCG OFF CACHE BOOL "" FORCE)
 set(core_targets cameraunlock cameraunlock_hooks cameraunlock_unreal minhook)
 # RE Engine games are 64-bit only.
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
