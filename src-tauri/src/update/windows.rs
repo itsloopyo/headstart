@@ -111,8 +111,8 @@ impl Installed {
         applog::line(&format!("update: the installer of HeadStart {version} was started"));
         let why = match child.wait() {
             // The codes installer-hooks.nsh exits with when it stops before closing Headstart.
-            Ok(status) if status.code() == Some(3) => msg!("update.error.backend_in_use", version = version),
-            Ok(status) if status.code() == Some(4) => msg!("update.error.cli_in_use", version = version),
+            Ok(status) if status.code() == Some(3) => msg!("update.error.backend_in_use"),
+            Ok(status) if status.code() == Some(4) => msg!("update.error.cli_in_use"),
             Ok(status) => msg!("update.error.installer_stopped", version = version).because(status),
             Err(e) => msg!("update.error.installer_stopped", version = version).because(e),
         };

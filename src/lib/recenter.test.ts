@@ -39,8 +39,8 @@ describe("the recenter key", () => {
       { id: "ToggleKey", bindings: parseKeyText("Ctrl+Shift+Y, End") },
     ]);
     expect(clash).toEqual({ id: "ToggleKey", binding: b("End") });
-    expect(clashText(clash!, "defaults")).toBe("End is also the key that turns head tracking on and off, so in a game a press of it recenters the webcam too.");
-    expect(clashText(clash!, "game")).toBe("End is also the key that turns head tracking on and off, set for this game, so in this game a press of it recenters the webcam too.");
+    expect(clashText(clash!, "defaults")).toBe("In games, End also turns head tracking on and off, so pressing it there recenters the webcam too.");
+    expect(clashText(clash!, "game")).toBe("In this game, End also turns head tracking on and off, so pressing it recenters the webcam too.");
     expect(findClash(parseKeyText("Home"), [{ id: "ToggleKey", bindings: parseKeyText("End") }])).toBeNull();
   });
 
