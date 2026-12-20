@@ -222,6 +222,85 @@ export type MoveFilter = "one_euro" | "accela" | "off";
 
 export type SmoothingEngine = "off" | "accela" | "one_euro" | "steady" | "headlock";
 
+export type Axis = "yaw" | "pitch" | "roll" | "x" | "y" | "z";
+
+/** A point of a response curve: `x` of head, and `y` for it. Degrees for yaw, pitch and roll,
+ * centimetres for x, y and z. */
+export interface CurvePoint {
+  x: number;
+  y: number;
+}
+
+/** One axis's response as the settings hold it. The curve is headshot-runtime's, and only it
+ * reads or changes one: the page draws a `ResponseView` and sends a `ResponseEdit`. */
+export interface AxisResponse {
+  /** What the curve gives is multiplied by this. */
+  sensitivity: number;
+  sensitivity_set: boolean;
+  curve: { linked: boolean; pos: CurvePoint[]; neg: CurvePoint[] };
+}
+
+/** A direction of an axis: `neg` is the side of its values below zero. */
+export type ResponseSide = "neg" | "pos";
+
+/** One direction of an axis, as the Webcam response card shows it. */
+export interface ResponseSideView {
+  /** The side has no points: what goes out is what came in, and `handles` is the one handle drawn on the straight line. */
+  even: boolean;
+  /** `x` of head, `y` what is sent for it at the axis's sensitivity. */
+  handles: CurvePoint[];
+  points: number;
+  can_add: boolean;
+  can_remove: boolean;
+}
+
+/** What the Webcam response card draws for one axis. */
+export interface ResponseView {
+  sensitivity: number;
+  sensitivity_set: boolean;
+  /** Both directions use one side. */
+  linked: boolean;
+  limits: {
+    /** How far the graph goes each way, of head, and how high, of what is sent. */
+    input: number;
+    output: number;
+    /** The least "How far you turn your head" goes to for a side with one point. */
+    single_point_min: number;
+    /** How far the head goes each way before a measurement can be used. */
+    measure_min: number;
+  };
+  neg: ResponseSideView;
+  pos: ResponseSideView;
+  /** The curve from `-limits.input` to `limits.input` of head: `y` is the size of what is sent, held to `limits.output`. */
+  samples: CurvePoint[];
+}
+
+/** One edit to an axis's curve. What is sent (`shown_y`, `shown`, `look`) is as the player sees it, at the axis's sensitivity. */
+export type ResponseEdit =
+  | { kind: "move_point"; side: ResponseSide; index: number; x: number; shown_y: number }
+  | { kind: "set_reach"; side: ResponseSide; x: number }
+  | { kind: "set_look"; side: ResponseSide; shown: number }
+  | { kind: "set_linked"; linked: boolean }
+  | { kind: "even"; side: ResponseSide }
+  | { kind: "look_preset"; side: ResponseSide; look: number }
+  | { kind: "add_point"; side: ResponseSide }
+  | { kind: "remove_point"; side: ResponseSide; index: number }
+  | { kind: "measure_both"; neg: number; pos: number }
+  | { kind: "measure_each"; neg: number; pos: number };
+
+export interface ResponseEdited {
+  settings: SettingsView;
+  response: ResponseView;
+  /** The point to select, after an edit that names one. */
+  select: number | null;
+}
+
+/** A running webcam's last tracked frame: the head after the smoothing, and what was sent for it. */
+export interface WebcamPoses {
+  head: Record<Axis, number>;
+  sent: Record<Axis, number>;
+}
+
 export interface WebcamSettings {
   camera: string | null;
   /** The field of view the player set, or else the chosen camera's listed one, or else headshot's default. A running session may have measured another (its `fov_deg`). */
@@ -246,6 +325,8 @@ export interface WebcamSettings {
   camera_tilt: boolean;
   /** Whether other apps can pick the running webcam's picture as HeadStart Camera. */
   share: boolean;
+  /** How far each axis of the webcam's pose goes for how far the head went. */
+  response: Record<Axis, AxisResponse>;
   set: { fov_deg: boolean; smoothing: boolean; moves: boolean; move_filter: boolean; move_amount: boolean; engine: boolean; ask_camera: boolean };
 }
 
@@ -382,6 +463,7 @@ export type Setting =
   | { key: "webcam_send_port"; value: number }
   | { key: "webcam_camera_tilt"; value: boolean }
   | { key: "webcam_share"; value: boolean }
+  | { key: "webcam_response_sensitivity"; value: { axis: Axis; value: number } }
   | { key: "keep_old_mod"; value: string }
   | { key: "box_art_ask"; value: boolean }
   | { key: "box_art_offered"; value: ArtId[] }
@@ -420,6 +502,7 @@ export type SettingKey =
   | { key: "webcam_send_port" }
   | { key: "webcam_camera_tilt" }
   | { key: "webcam_share" }
+  | { key: "webcam_response_sensitivity"; axis: Axis }
   | { key: "mouse_look"; exe: string; field: MouseLookKey }
   | { key: "keep_old_mod"; game: string }
   | { key: "box_art_ask" }
@@ -693,6 +776,11 @@ export const ipc = {
   setUpSharedCamera: () => invoke<WebcamView>("set_up_shared_camera"),
   /** See parsePreview in webcam.ts for the layout. */
   webcamPreview: () => invoke<ArrayBuffer>("webcam_preview"),
+  /** Null while no webcam runs or no head is tracked. */
+  webcamPoses: () => invoke<WebcamPoses | null>("webcam_poses"),
+  webcamResponse: (axis: Axis) => invoke<ResponseView>("webcam_response", { axis }),
+  /** Rejects with a SettingsFailure. */
+  editWebcamResponse: (axis: Axis, edit: ResponseEdit) => invoke<ResponseEdited>("edit_webcam_response", { axis, edit }),
   openHeadcamSite: () => invoke<void>("open_headcam_site"),
   openSupportPage: (site: "patreon" | "kofi" | "sponsors" | "discord") => invoke<void>("open_support_page", { site }),
   /** `key` is "<backend>/<game name>". */

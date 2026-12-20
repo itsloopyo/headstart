@@ -3,6 +3,7 @@
 
 // @vitest-environment jsdom
 import { act } from "react";
+import { evenResponse, evenView } from "@/lib/testResponse";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -30,6 +31,8 @@ const ipcMock = vi.hoisted(() => ({
   webcamCameras: vi.fn(),
   webcamState: vi.fn(),
   webcamPreview: vi.fn(),
+  webcamResponse: vi.fn(),
+  webcamPoses: vi.fn(),
   lanAddress: vi.fn(),
   firewallState: vi.fn(async () => ({ state: "open" })),
   holdTrackerPort: vi.fn(),
@@ -72,7 +75,7 @@ const view = (recenter_key: string, recenter_key_set = false): SettingsView => (
   tracker_port: 4242,
   tracker_port_set: false,
   tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },
-  webcam: { camera: "cam1", fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, camera_tilt: true, share: false, set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
+  webcam: { camera: "cam1", fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, camera_tilt: true, share: false, response: evenResponse(), set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
   kept_old_mods: [],
   box_art: { ask: true, ask_set: false, offered: [] },
   path: "settings.toml",
@@ -101,6 +104,8 @@ beforeEach(() => {
   ipcMock.lanAddress.mockResolvedValue("192.168.1.2");
   ipcMock.holdTrackerPort.mockResolvedValue(undefined);
   ipcMock.webcamPreview.mockReturnValue(new Promise(() => undefined));
+  ipcMock.webcamResponse.mockResolvedValue(evenView());
+  ipcMock.webcamPoses.mockResolvedValue(null);
 });
 
 afterEach(() => {

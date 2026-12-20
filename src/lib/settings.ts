@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from "react";
 import { problemOf, type Told } from "./i18n";
-import { ipc, type SettingsEdit, type SettingsFailure, type SettingsState, type SettingsView } from "./ipc";
+import { ipc, type Axis, type ResponseEdit, type ResponseEdited, type SettingsEdit, type SettingsFailure, type SettingsState, type SettingsView } from "./ipc";
 
 /** Headstart's settings as the page last heard them, shared by every component that shows one. */
 interface Store {
@@ -41,15 +41,16 @@ function isFailure(e: unknown): e is SettingsFailure {
  * edit is on its way lands after it. */
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Makes one change. Rejects with the reason, a Told; a refusal because the file was
- * edited by hand also raises the page's notice. After any failure the settings are asked
- * for again, since part of a change (the write) may have gone through. */
-export function changeSetting(edit: SettingsEdit): Promise<SettingsView> {
+/** Makes one change with `change`, which answers with the settings as they then are. Rejects
+ * with the reason, a Told; a refusal because the file was edited by hand also raises the page's
+ * notice. After any failure the settings are asked for again, since part of a change (the
+ * write) may have gone through. */
+function queued<T>(change: () => Promise<T>, settings: (answer: T) => SettingsView): Promise<T> {
   const run = queue.then(async () => {
     try {
-      const view = await ipc.changeSettings(edit);
-      publish({ state: { state: "ready", view } });
-      return view;
+      const answer = await change();
+      publish({ state: { state: "ready", view: settings(answer) } });
+      return answer;
     } catch (e) {
       if (isFailure(e) && e.changed_outside) publish({ changedOutside: e.message });
       await ipc.settingsState().then(
@@ -61,6 +62,22 @@ export function changeSetting(edit: SettingsEdit): Promise<SettingsView> {
   });
   queue = run.catch(() => undefined);
   return run;
+}
+
+/** Makes one change to one setting. */
+export function changeSetting(edit: SettingsEdit): Promise<SettingsView> {
+  return queued(
+    () => ipc.changeSettings(edit),
+    (view) => view,
+  );
+}
+
+/** Makes one edit to the curve of one axis of the webcam's response. */
+export function editResponse(axis: Axis, edit: ResponseEdit): Promise<ResponseEdited> {
+  return queued(
+    () => ipc.editWebcamResponse(axis, edit),
+    (edited) => edited.settings,
+  );
 }
 
 /** Loads settings.toml again: Try again on the error screen, and Load it after a hand edit. */

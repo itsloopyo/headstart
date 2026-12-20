@@ -3,6 +3,7 @@
 
 // @vitest-environment jsdom
 import { StrictMode, act } from "react";
+import { evenResponse, evenView } from "@/lib/testResponse";
 import { createRoot, type Root } from "react-dom/client";
 import jsQR from "jsqr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,8 @@ const ipcMock = vi.hoisted(() => ({
   webcamState: vi.fn(),
   openHeadcamSite: vi.fn(),
   setUpSharedCamera: vi.fn(),
+  webcamResponse: vi.fn(),
+  webcamPoses: vi.fn(),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
 const windowState = vi.hoisted(() => ({ shown: true, error: null as string | null }));
@@ -49,6 +52,8 @@ beforeEach(() => {
   ipcMock.webcamCameras.mockResolvedValue([{ id: "cam1", name: "Cam" }]);
   // No frame yet: the preview asks and draws nothing.
   ipcMock.webcamPreview.mockResolvedValue(new ArrayBuffer(0));
+  ipcMock.webcamResponse.mockResolvedValue(evenView());
+  ipcMock.webcamPoses.mockResolvedValue(null);
   windowState.shown = true;
 });
 
@@ -334,7 +339,7 @@ describe("the Tracker page", () => {
 
   it("asks for the webcam's picture only while the window is on screen", async () => {
     const webcam = {
-      settings: { camera: "cam1", fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, share: false, set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
+      settings: { camera: "cam1", fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, share: false, response: evenResponse(), set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
       session: { running: true, camera: "Cam", format: null, tracker: null, exposure: null, focus: null, sender: null, error: null, no_picture_s: null },
       share: { state: "off" },
     } as unknown as WebcamView;
@@ -351,7 +356,7 @@ describe("the Tracker page", () => {
   const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text);
   const advanced = () => container.querySelector("details")!;
   const idle = {
-    settings: { camera: null, fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, share: false, set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
+    settings: { camera: null, fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, share: false, response: evenResponse(), set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
     session: null,
     auto: null,
     feeds_headstart: false,

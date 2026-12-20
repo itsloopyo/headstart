@@ -3,6 +3,7 @@
 
 // @vitest-environment jsdom
 import { act } from "react";
+import { evenResponse } from "@/lib/testResponse";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalogBackend, DefaultsRow, DefaultsState } from "@/lib/ipc";
@@ -264,7 +265,7 @@ describe("the box art offer", () => {
     tracker_port: 4242,
     tracker_port_set: false,
     tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },
-    webcam: { camera: null, fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, camera_tilt: true, share: false, set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
+    webcam: { camera: null, fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, camera_tilt: true, share: false, response: evenResponse(), set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
     kept_old_mods: [],
     box_art: { ask, ask_set: !ask, offered: [620] },
     path: "settings.toml",
@@ -549,6 +550,7 @@ describe("the webcam question", () => {
       send_port: null,
       camera_tilt: true,
       share: false,
+      response: evenResponse(),
       set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: !ask },
     },
     kept_old_mods: [],
@@ -621,6 +623,7 @@ describe("the games HeadStart does not warn about", () => {
       send_port: null,
       camera_tilt: true,
       share: false,
+      response: evenResponse(),
       set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false },
     },
     kept_old_mods: [],
@@ -690,6 +693,7 @@ describe("the close button", () => {
       send_port: null,
       camera_tilt: true,
       share: false,
+      response: evenResponse(),
       set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false },
     },
     kept_old_mods: [],

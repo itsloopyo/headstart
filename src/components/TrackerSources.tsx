@@ -14,6 +14,7 @@ import { Failed } from "./Failed";
 import { Firewall } from "./Firewall";
 import { Card } from "./SourceCard";
 import { WebcamCard } from "./WebcamCard";
+import { WebcamResponse } from "./WebcamResponse";
 import { WebcamSettings } from "./WebcamSettings";
 import { setWebcamBusy, useWebcamBusy } from "@/lib/webcamBusy";
 
@@ -162,6 +163,7 @@ export function TrackerSources({
         <summary className="cursor-pointer text-sm text-muted hover:text-ink">{t("tracker.advanced")}</summary>
         <div className="mt-3 space-y-5">
           {webcam && <WebcamSettings webcam={webcam} onWebcam={onWebcam} busy={webcamBusy} setBusy={setWebcamBusy} />}
+          {webcam && <WebcamResponse webcam={webcam} onWebcam={onWebcam} busy={webcamBusy} open={advanced} />}
           {tracker && (
             <Connection
               tracker={tracker}
