@@ -35,8 +35,6 @@
       "../native/build/x86/red2/Release/UniversalHeadTracking.Red2.x86.dll": "backend/red2/UniversalHeadTracking.Red2.x86.dll",
       "../native/red3/manifest.toml": "backend/red3/manifest.toml",
       "../native/build/x64/red3/Release/UniversalHeadTracking.Red3.dll": "backend/red3/UniversalHeadTracking.Red3.dll",
-      "../native/respawn/manifest.toml": "backend/respawn/manifest.toml",
-      "../native/build/x64/respawn/Release/UniversalHeadTracking.Respawn.dll": "backend/respawn/UniversalHeadTracking.Respawn.dll",
       "../native/stormworks/manifest.toml": "backend/stormworks/manifest.toml",
       "../native/build/x64/stormworks/Release/UniversalHeadTracking.Stormworks.dll": "backend/stormworks/UniversalHeadTracking.Stormworks.dll",
       "../native/titanium/manifest.toml": "backend/titanium/manifest.toml",

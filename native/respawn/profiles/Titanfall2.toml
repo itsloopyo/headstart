@@ -1,0 +1,70 @@
+schema = 1
+
+# The owner played it through HeadStart on 2026-12-19 and 2026-12-20 and asked for
+# its release on 2026-12-20. Those logs (the Steam build, under a minute of tracked
+# play in sp_hub_timeshift and sp_sewers1, at 1920x1080) have the head pose
+# applied, the crosshair moved onto the traced aim point with the head turned 33
+# degrees, the sights and the zoom scaling the pose, the pause gate, and the Titan
+# cockpit's placement turned with the view.
+#
+# Known gaps: tracking stays on through death, a checkpoint reload and scripted
+# scenes, the pilot's head does not turn with the player's, a lean is not stopped
+# by walls, the hit indicator stays where the game puts it, and GameFov is not
+# supported. Not recorded as seen: the world markers on the drawn view, the picture
+# from inside the Titan's cockpit, and the crosshair and the gun at 21:9 and 32:9.
+
+[game]
+name = "Titanfall 2"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1237970, read 2026-12-03)"
+engine = "respawn"
+exe = "Titanfall2.exe"
+steam = 1237970
+# FairFight is in the game: server.dll holds "Enable FairFight weapon cheat
+# detect", "FairFight: Ban player %s", "FairFight: Kick player %s" and
+# "FairFight: RequestScreenshot player %s", and server.dll and engine.dll both
+# hold "#KICKED_BY_FAIRFIGHT". No Easy Anti-Cheat, BattlEye or PunkBuster file
+# or string is in the game folder, Titanfall2.exe, bin/x64_retail/client.dll,
+# engine.dll, launcher.dll or tier0.dll, __Installer or Support (read
+# 2026-11-09, build Titanfall2_v2_0_11_0). The Steam store page names no
+# anti-cheat; it lists Online PvP and EA's online activation. So the
+# multiplayer gate below holds.
+anticheat = ["fairfight"]
+online_warning = "The game carries FairFight: server.dll holds 'FairFight: Ban player %s' and 'FairFight: RequestScreenshot player %s' (cited above)."
+crosshair = "backend: native/respawn/src/view_hook.cpp: the crosshair filler is detoured, and the transform block every crosshair element shares is moved onto the point the clean aim hits (the game's own ray trace along it, at 15 Hz and smoothed) as the posed view draws it"
+culling = "backend: native/respawn/src/view_hook.cpp: the pose goes into the CViewSetup BuildRenderView builds the main view from, and the world view and its frustum are copied from that view (client.dll 0x374e30 in build Titanfall2_v2_0_11_0)"
+# The game's view setup has a tan(fov/2) for the gun (+0xD8) beside the world's
+# (+0xD4), and FormatViewModelAttachment (client.dll 0x10e490) corrects by their
+# ratio, so a patch or a weapon that sets them apart would make the gun drift.
+weapon = "world: the owner, asked to turn the head 25 degrees each way facing a wall with the mouse still, at the hip and with the sights up, and say whether the gun slides exactly as far as the wall and keeps pointing at the crosshair, answered 'gun good' (2026-12-20)"
+
+# Every campaign map is sp_* and everything multiplayer (playlists, Frontier
+# Defense, the lobby mp_lobby) is mp_*; once an mp_ map has loaded nothing
+# tracks until the game restarts. The name settles for 1.5 s after it changes.
+# Northstar, the community multiplayer client, runs the retail client.dll and
+# its servers can host sp_ maps, so the game is refused while it is loaded.
+# titanfall-2-headtracking src/game_state.cpp and Headstart's notes "Multiplayer gate".
+[session]
+tracked = ["sp_"]
+multiplayer = ["mp_"]
+warmup_ms = 1500
+refuse_modules = ["Northstar.dll", "r2ds.dll"]
+
+# C_Player's m_bZooming is the byte the game's own zoom fraction branches on:
+# non-zero with the sights up, on weapons whose sights do not magnify too
+# (titanfall-2-headtracking src/build_profile.cpp, player+0x1698 in the pinned
+# build). The lean stops 8 cm forward of the eye with the sights up: measured
+# with the sights up, the Mastiff's rear sight ring was whole at 8 cm and
+# clipped at 10 cm (Headstart's notes, 3.1 units).
+[ads]
+aiming = "player.m_bZooming"
+forward_stop_m = 0.08
+
+# LCtrl is +toggle_duck in this game (settings.cfg), so the aim mode key is
+# Insert or Shift+Alt+U, which do nothing in the game (titanfall-2-headtracking
+# Headstart's notes "Keys", measured 2026-10-04).
+[hotkeys]
+aim_mode = "Insert, Shift+Alt+U"
+
+[absent]
+light-follow = "client.dll names no flashlight, so the player carries no light to follow"
+first-person = "the campaign is played in first person, on foot and in the Titan's cockpit"

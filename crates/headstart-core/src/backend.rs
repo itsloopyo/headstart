@@ -503,6 +503,8 @@ mod tests {
         assert_eq!(Why::of("dead (Health gave no number)"), Why::Dead);
         assert_eq!(Why::of("on a multiplayer server (engine.max_clients (an int) 4)"), Why::Multiplayer);
         assert_eq!(Why::of("the tracker has sent nothing for 500 ms (DataFreshnessMs)"), Why::Tracker);
+        assert_eq!(Why::of("a level is loading (sp_sewers1)"), Why::Loading);
+        assert_eq!(Why::of("the multiplayer level mp_lobby loaded, so the pose stays off until the game restarts"), Why::Multiplayer);
         assert_eq!(Why::of("dead tired"), Why::Other);
     }
 }

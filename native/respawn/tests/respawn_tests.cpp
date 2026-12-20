@@ -15,7 +15,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -85,7 +87,7 @@ void Gate() {
     {
         SessionGate g(rules);
         CHECK(g.Held("", 0, isPaused) == "no level is loaded");
-        CHECK(g.Held("sp_training", 100, isPaused).find("is loading") != std::string::npos);
+        CHECK(g.Held("sp_training", 100, isPaused) == "a level is loading (sp_training)");
         CHECK(g.Held("sp_training", 1599, isPaused).find("is loading") != std::string::npos);
         CHECK(g.Held("sp_training", 1600, isPaused).empty());
         paused = true;
@@ -389,14 +391,33 @@ void InstalledGame(const std::string& dir) {
     }
 }
 
-}  // namespace
+std::string ReadText(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::stringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
 
-#ifdef UHT_PRERELEASE_PROFILES_DIR
-#include "respawn_tests.prerelease.inc"
-#endif
+void ShippedProfile() {
+    const profile::Profile p = profile::Parse(ReadText(UHT_RESPAWN_PROFILES_DIR "/Titanfall2.toml"), "Titanfall2.toml");
+    CHECK(p.exes.size() == 1 && p.exes[0] == "Titanfall2.exe");
+    CHECK(p.anticheat && p.anticheat->size() == 1 && p.anticheat->front() == "fairfight");
+    CHECK(uht::profile::PvpGatesHold(p.anticheat));
+    CHECK(p.session.tracked == std::vector<std::string>{"sp_"});
+    CHECK(p.session.multiplayer == std::vector<std::string>{"mp_"});
+    CHECK(p.session.warmupMs == 1500);
+    CHECK((p.refuseModules == std::vector<std::string>{"Northstar.dll", "r2ds.dll"}));
+    CHECK(p.ads && p.ads->aiming.size() == 1 && p.ads->aiming.front() == "m_bZooming");
+    CHECK(p.forwardStopM == 0.08);
+    CHECK(p.hotkeys.aimMode == "Insert, Shift+Alt+U");
+    CHECK(!p.lightAbsent.empty() && !p.firstPersonAbsent.empty());
+}
+
+}  // namespace
 
 int main() {
     uht::test::Run("ProfileRefusals", [] { ProfileRefusals(); });
+    uht::test::Run("ShippedProfile", [] { ShippedProfile(); });
     uht::test::Run("Levels", [] { Levels(); });
     uht::test::Run("Gate", [] { Gate(); });
     uht::test::Run("Crosshair", [] { Crosshair(); });
@@ -412,8 +433,5 @@ int main() {
     } else {
         std::printf("TITANFALL2_GAME_DIR is not set; discovery on the installed game is not run\n");
     }
-#ifdef UHT_PRERELEASE_PROFILES_DIR
-    uht::test::Run("PrereleaseTests", [] { PrereleaseTests(); });
-#endif
     return uht::test::Tally();
 }

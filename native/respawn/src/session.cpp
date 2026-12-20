@@ -48,7 +48,7 @@ const std::string& SessionGate::Held(const std::string& level, double nowMs, con
         case Hold::Latched: held_ = latched_; break;
         case Hold::NoLevel: held_ = "no level is loaded"; break;
         case Hold::Untracked: held_ = "the level " + level + " is not one the profile tracks"; break;
-        case Hold::Loading: held_ = "the level " + level + " is loading"; break;
+        case Hold::Loading: held_ = "a level is loading (" + level + ")"; break;
         case Hold::Paused: held_ = "the game is paused"; break;
         case Hold::None:
         case Hold::Unset: held_.clear(); break;

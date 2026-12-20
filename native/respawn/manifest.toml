@@ -4,3 +4,7 @@ about = "Titanfall 2's camera, crosshair and campaign gate, found by CViewRender
 dll = "UniversalHeadTracking.Respawn.dll"
 # It refuses a game no profile names, so Headstart offers it nothing else.
 needs_profile = true
+
+[[game]]
+label = "Titanfall 2"
+exe = ["Titanfall2.exe"]
