@@ -49,6 +49,7 @@ constexpr std::size_t kInstanceReach = 39;
 // three instructions, and jumps on within three more.
 constexpr std::size_t kClientStateCallBy = 3;
 constexpr std::size_t kTailJumpReach = 3;
+constexpr std::uint32_t kVectorBytes = 3 * sizeof(float);
 
 std::string Hex(std::uint32_t v) {
     char buf[16];
@@ -493,7 +494,106 @@ std::optional<TraceLineShape> AsTraceLine(const Image& client, Va f, Va wrapper)
     return TraceLineShape{*mask, static_cast<std::uint32_t>(stored[0] - *trace), static_cast<std::uint32_t>(*fraction - *trace)};
 }
 
+// The dwords BuildRenderView copies from the setup into the render view through
+// a general register: the render view's offset to the setup's. Any instruction
+// but a mov or an SSE move between the load and the store drops the copy, since
+// it may change the register.
+std::map<std::uint32_t, std::uint32_t> DwordCopies(const Image& client, Va buildRenderView) {
+    std::set<int> setup{kRcx}, out{kRdx};
+    std::map<int, std::uint32_t> loaded;
+    std::map<std::uint32_t, std::uint32_t> copies;
+    for (const Insn& i : Linear(client, buildRenderView, kBuildRenderViewBytes)) {
+        if (Call(i)) {
+            for (int v : kCallClobbered) setup.erase(v), out.erase(v), loaded.erase(v);
+            continue;
+        }
+        const bool field = i.Memory() && i.index == Insn::kNone && !i.rexW && !i.prefix66 && i.disp >= 0;
+        if (field && i.opcode == 0x89 && out.count(i.base) && loaded.count(i.reg))
+            copies[static_cast<std::uint32_t>(i.disp)] = loaded[i.reg];
+        const bool fromSetup = field && i.opcode == 0x8B && setup.count(i.base);
+        FollowRegisters(i, setup, out);
+        if (fromSetup) loaded[i.reg] = static_cast<std::uint32_t>(i.disp);
+        else if (i.opcode != 0x8B && i.opcode != 0x89 && !XmmLoad(i) && !XmmStore(i)) loaded.clear();
+        else if (const int w = Written(i); w >= 0) loaded.erase(w);
+    }
+    return copies;
+}
+
+// Where the setup holds the three floats the render view has at `at`, when all
+// three are copied from one run of it.
+std::optional<std::uint32_t> CopiedVector(const std::map<std::uint32_t, std::uint32_t>& copies, std::uint32_t at) {
+    const auto first = copies.find(at);
+    if (first == copies.end()) return std::nullopt;
+    for (std::uint32_t d = sizeof(float); d < kVectorBytes; d += sizeof(float)) {
+        const auto next = copies.find(at + d);
+        if (next == copies.end() || next->second != first->second + d) return std::nullopt;
+    }
+    return first->second;
+}
+
+// The render view's origin and angles handed to a matrix maker as
+// AngleMatrix(angles, origin, out), by a run whose third direct call is one of `drawers`.
+struct PlacedPair {
+    std::uint32_t origin = 0;
+    std::uint32_t angles = 0;
+    auto operator<=>(const PlacedPair&) const = default;
+};
+
+std::set<PlacedPair> PairsPlacedFor(const Image& client, Va renderView, const std::set<Va>& drawers) {
+    std::set<PlacedPair> pairs;
+    const std::vector<Insn> code = Linear(client, renderView, kRenderViewWalkBytes);
+    // The last pair handed to a direct call, and the direct calls since.
+    std::optional<PlacedPair> placed;
+    int calls = 0;
+    std::optional<Insn> origin, angles;
+    for (const Insn& i : code) {
+        if (LeaOff(i, kRdx)) origin = i;
+        else if (LeaOff(i, kRcx)) angles = i;
+        if (!Call(i)) continue;
+        if (!DirectCall(i)) {
+            placed.reset();
+        } else if (placed && ++calls == 2 && drawers.count(Target(i))) {
+            pairs.insert(*placed);
+            placed.reset();
+        } else if (origin && angles && origin->base == angles->base && origin->disp > 0 && angles->disp > 0) {
+            placed = PlacedPair{static_cast<std::uint32_t>(origin->disp), static_cast<std::uint32_t>(angles->disp)};
+            calls = 0;
+        }
+        origin.reset();
+        angles.reset();
+    }
+    return pairs;
+}
+
 }  // namespace
+
+CockpitFound FindCockpit(const Image& client, const RenderFound& render) {
+    // client.dll holds the name more than once, and more than one function asks
+    // a model for the attachment; the cockpit's is the one RenderView's callees call.
+    constexpr char kName[] = "CAMERA_BASE";
+    std::set<Va> getters;
+    for (Va name : client.FindAll(kName, sizeof(kName)))
+        for (Va f : client.FunctionsReferring(name))
+            for (const Insn& i : Linear(client, f, kMethodBytes))
+                if (LeaRip(i, name)) getters.insert(f);
+    if (getters.empty()) throw std::runtime_error("no function of client.dll asks for the cockpit's CAMERA_BASE attachment");
+    std::set<Va> drawers;
+    for (Va callee : source::WalkFunction(client, render.renderView, kRenderViewWalkBytes).calls) {
+        if (!client.InCode(callee)) continue;
+        for (const Insn& i : Linear(client, callee, kMethodBytes))
+            if (DirectCall(i) && getters.count(Target(i))) drawers.insert(callee);
+    }
+    const std::map<std::uint32_t, std::uint32_t> copies = DwordCopies(client, render.buildRenderView);
+    std::set<std::pair<std::uint32_t, std::uint32_t>> found;
+    for (const PlacedPair& p : PairsPlacedFor(client, render.renderView, drawers)) {
+        const auto origin = CopiedVector(copies, p.origin), angles = CopiedVector(copies, p.angles);
+        if (origin && angles) found.insert({*origin, *angles});
+    }
+    if (found.size() != 1)
+        throw std::runtime_error("RenderView at " + Rva(client, render.renderView) + " places the cockpit by " + std::to_string(found.size()) +
+                                 " pairs of vectors BuildRenderView copies from the setup, not one");
+    return {found.begin()->first, found.begin()->second};
+}
 
 WorldToScreenFound FindWorldToScreen(const Image& client, Va viewRenderVtable) {
     const std::vector<Va> methods = client.Methods(viewRenderVtable, kViewRenderSlots);

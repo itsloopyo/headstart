@@ -13,9 +13,12 @@
 // the BuildRenderView call that builds the frame's main view, and comes
 // straight back out. Everything the frame draws and culls is built from that
 // view; aim, projectiles and traces read the setup outside that span and stay
-// on the clean view. The crosshair's transform block is then moved onto where
-// the clean aim lands in the posed picture. After titanfall-2-headtracking
-// src/view_angles_hook.cpp and src/crosshair_hook.cpp.
+// on the clean view. The Titan cockpit's placement in the same setup is turned
+// with the view and left turned for the frame (cockpit.h), so the player looks
+// out of the cockpit wherever the head points instead of round the inside of
+// it. The crosshair's transform block is then moved onto where the clean aim
+// lands in the posed picture. After titanfall-2-headtracking
+// src/view_angles_hook.cpp, src/cockpit_hook.cpp and src/crosshair_hook.cpp.
 namespace uht::respawn::view {
 
 using GetLevelNameFn = const char*(__fastcall*)(void*);
@@ -23,6 +26,7 @@ using IsPausedFn = bool(__fastcall*)(void*);
 
 struct Setup {
     RenderFound render;
+    std::optional<CockpitFound> cockpit;
     std::optional<CrosshairFound> crosshair;
     std::optional<std::uint32_t> aimingField;  // C_Player: non-zero while the sights are up
     std::optional<AimTraceFound> aimTrace;

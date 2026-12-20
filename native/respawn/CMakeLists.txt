@@ -37,6 +37,7 @@ add_library(uht_respawn_discovery STATIC
     ${SOURCE_SRC}/image.cpp
     ${SOURCE_SRC}/walk_x64.cpp
     ${SOURCE_SRC}/view_setup.cpp
+    src/cockpit.cpp
     src/crosshair_offset.cpp
     src/discovery.cpp
     src/profile.cpp

@@ -20,6 +20,7 @@
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/math/angle_utils.h>
 
+#include "cockpit.h"
 #include "crosshair_offset.h"
 #include "session.h"
 #include "steady_clock.h"
@@ -41,6 +42,7 @@ struct State {
     profile::Profile profile;
     std::optional<uht::view::PoseApplier> applier;
     std::optional<SessionGate> gate;
+    std::optional<CockpitPlacement> cockpit;
     DWORD thread = 0;
     bool loggedOtherThread = false;
     bool loggedNoFov = false;
@@ -57,6 +59,7 @@ struct State {
     std::uint64_t playerLevel = 0;
     bool loggedAiming = false;
     bool loggedCrosshair = false;
+    bool loggedCockpit = false;
     // The main view BuildRenderView last built, while it was posed.
     std::optional<FramePose> frame;
     // How far along the clean aim the crosshair goes for that view, in inches,
@@ -215,14 +218,23 @@ bool Apply(std::uint8_t* setup) {
     return true;
 }
 
+// A view other than the frame's main one, drawn clean, its cockpit too.
+std::uintptr_t BuildOther(std::uint8_t* setup, std::uint8_t* out) {
+    const bool unturned = g.cockpit && g.thread == GetCurrentThreadId() && g.cockpit->Unturn(setup);
+    const std::uintptr_t result = g_build(setup, out);
+    if (unturned) g.cockpit->Return(setup);
+    return result;
+}
+
 std::uintptr_t __fastcall BuildDetour(std::uint8_t* setup, std::uint8_t* out) {
-    if (reinterpret_cast<Va>(_ReturnAddress()) != g.setup.render.mainBuildReturn) return g_build(setup, out);
+    if (reinterpret_cast<Va>(_ReturnAddress()) != g.setup.render.mainBuildReturn) return BuildOther(setup, out);
     const RenderFound& r = g.setup.render;
     std::uint8_t origin[12], angles[12];
     std::memcpy(origin, setup + r.origin, sizeof(origin));
     std::memcpy(angles, setup + r.angles, sizeof(angles));
     const bool applied = Apply(setup);
     if (g.thread == GetCurrentThreadId()) {
+        if (g.cockpit) g.cockpit->Place(setup, g.frame);
         const std::lock_guard<std::mutex> lock(g_markerLock);
         g_marker = g.frame;
         g_markerAtMs = NowMs();
@@ -231,6 +243,10 @@ std::uintptr_t __fastcall BuildDetour(std::uint8_t* setup, std::uint8_t* out) {
     if (applied) {
         std::memcpy(setup + r.origin, origin, sizeof(origin));
         std::memcpy(setup + r.angles, angles, sizeof(angles));
+        if (g.cockpit && !g.loggedCockpit) {
+            g.loggedCockpit = true;
+            log::Line("cockpit: the first posed view was built with the Titan cockpit's placement turned to match");
+        }
     }
     return result;
 }
@@ -342,6 +358,7 @@ void Install(const Setup& setup, const profile::Profile& profile, uht::view::Ses
     g.setup = setup;
     g.profile = profile;
     g.gate.emplace(profile.session);
+    if (setup.cockpit) g.cockpit.emplace(*setup.cockpit);
     g.applier.emplace(session);
     g.applier->SetZoomCompensation(profile.zoom.enabled);
     g.applier->SetHorizonLean(profile.position.horizon);

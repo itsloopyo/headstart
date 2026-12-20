@@ -83,6 +83,17 @@ RenderFound DiscoverCamera(const Image& client) {
     return r;
 }
 
+// Fills setup.cockpit.
+void DiscoverCockpit(const Image& client, view::Setup& setup) {
+    try {
+        setup.cockpit = FindCockpit(client, setup.render);
+        log::Line("discovery: the Titan cockpit's placement is the setup's origin +0x%X and angles +0x%X; it turns with the head",
+                  setup.cockpit->origin, setup.cockpit->angles);
+    } catch (const std::exception& e) {
+        log::Line("discovery: no cockpit placement, so a turned head looks round the inside of the Titan's cockpit: %s", e.what());
+    }
+}
+
 // Fills setup.crosshair, or returns why there is none.
 std::string DiscoverCrosshair(const Image& client, view::Setup& setup) {
     try {
@@ -180,6 +191,7 @@ void RunBackend(HMODULE self) {
     const auto started = std::chrono::steady_clock::now();
     view::Setup setup;
     setup.render = DiscoverCamera(client);
+    DiscoverCockpit(client, setup);
     const std::string noCrosshair = DiscoverCrosshair(client, setup);
     DiscoverAimTrace(client, prof, setup);
     DiscoverMarkers(client, setup);

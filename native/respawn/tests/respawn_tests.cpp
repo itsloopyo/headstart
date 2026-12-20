@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-// The Respawn backend without a game: what a profile may not say, the session gate, where the crosshair is moved to, and, when TITANFALL2_GAME_DIR names the game's
+// The Respawn backend without a game: what a profile may not say, the session gate, where the crosshair is moved to, how the Titan cockpit turns, and, when TITANFALL2_GAME_DIR names the game's
 // folder, discovery on its client.dll and engine.dll mapped without running
 // them. On the build titanfall-2-headtracking pinned (client.dll TimeDateStamp
 // 0x5A271254, src/build_profile.cpp) discovery must land on what that mod
@@ -9,22 +9,30 @@
 
 #include <Windows.h>
 
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
 #include "check.h"
+#include "cockpit.h"
 #include "crosshair_offset.h"
 #include "discovery.h"
 #include "image.h"
 #include "profile.h"
 #include "session.h"
+#include "view_setup.h"
 
 namespace {
 
 using namespace uht::respawn;
+using uht::Rot;
+using uht::Vec3;
 
 const char kMinimal[] = R"(schema = 1
 [game]
@@ -153,6 +161,141 @@ void Crosshair() {
     }
 }
 
+// Where a point fixed to the cockpit is drawn by a view, in a 1920x1080 picture.
+struct Pixel {
+    double x = 0, y = 0;
+};
+
+Pixel Drawn(const Vec3& inCockpit, const Vec3& cockpitOrigin, const Rot& cockpitAngles, const Vec3& eye, const Rot& view) {
+    Vec3 point = inCockpit;
+    Rot unused{};
+    uht::source::CarryPose({}, {}, cockpitOrigin, cockpitAngles, point, unused);
+    Pixel p;
+    CHECK(uht::source::Project(point, eye, view, 90, 1920, 1080, p.x, p.y));
+    return p;
+}
+
+void Cockpit() {
+    using uht::test::Near;
+    const Vec3 edges[] = {{40, 25, 15}, {40, -25, 15}, {40, 0, -20}};
+    FramePose f;
+    f.cleanOrigin = f.posedOrigin = {100, -200, 64};
+    f.cleanAngles = {40, 170, 0};
+    f.posedAngles = {15, -160, 12};
+    // The game holds the cockpit at a fraction of the player's pitch and sways
+    // it off the eye.
+    const Vec3 origin{101.5, -201, 63};
+    const Rot angles{16, 171, 1};
+    {
+        // It stays where it was in the picture.
+        Vec3 o = origin;
+        Rot a = angles;
+        TurnCockpit(f, o, a);
+        for (const Vec3& e : edges) {
+            const Pixel before = Drawn(e, origin, angles, f.cleanOrigin, f.cleanAngles);
+            const Pixel after = Drawn(e, o, a, f.posedOrigin, f.posedAngles);
+            CHECK(Near(after.x, before.x, 1e-6) && Near(after.y, before.y, 1e-6));
+        }
+    }
+    {
+        // Left where the game put it, it slides across the picture.
+        const Pixel before = Drawn(edges[0], origin, angles, f.cleanOrigin, f.cleanAngles);
+        const Pixel left = Drawn(edges[0], origin, angles, f.posedOrigin, f.posedAngles);
+        CHECK(std::abs(left.x - before.x) > 100);
+    }
+    {
+        // A lean moves the eye and not the cockpit: the same turn, and the
+        // cockpit placed the same, whatever the lean.
+        Vec3 o = origin, leanedO = origin;
+        Rot a = angles, leanedA = angles;
+        TurnCockpit(f, o, a);
+        FramePose leaned = f;
+        leaned.posedOrigin = {108, -195, 66};
+        TurnCockpit(leaned, leanedO, leanedA);
+        CHECK(Near(leanedO.x, o.x, 1e-9) && Near(leanedO.y, o.y, 1e-9) && Near(leanedO.z, o.z, 1e-9));
+        CHECK(Near(leanedA.pitch, a.pitch, 1e-9) && Near(leanedA.yaw, a.yaw, 1e-9) && Near(leanedA.roll, a.roll, 1e-9));
+    }
+    {
+        // A head yaw on level ground turns the cockpit's yaw by as much.
+        FramePose yawed;
+        yawed.cleanAngles = {40, 30, 0};
+        yawed.posedAngles = {40, 55, 0};
+        Vec3 o{};
+        Rot a{16, 30, 0};
+        TurnCockpit(yawed, o, a);
+        CHECK(Near(a.pitch, 16, 1e-6) && Near(a.yaw, 55, 1e-6) && Near(a.roll, 0, 1e-6));
+    }
+}
+
+// The placement in a setup's bytes, as the main view's build finds it and as
+// the game reads it afterwards.
+void CockpitInTheSetup() {
+    using uht::test::Near;
+    using Six = std::array<float, 6>;
+    const CockpitFound at{0x174, 0x180};
+    std::array<std::uint8_t, 0x190> setup;
+    setup.fill(0xCD);
+    const auto write = [&](const Six& v) { std::memcpy(setup.data() + 0x174, v.data(), sizeof(v)); };
+    const auto read = [&] {
+        Six v;
+        std::memcpy(v.data(), setup.data() + 0x174, sizeof(v));
+        return v;
+    };
+    // The head turned 90 degrees left on level ground: what sits 2 inches ahead
+    // of the eye and 1 to its left goes 2 to its left and 1 behind it.
+    FramePose frame;
+    frame.cleanOrigin = frame.posedOrigin = {10, 20, 30};
+    frame.posedAngles = {0, 90, 0};
+    const Six game{12, 21, 33, 5, 10, 0};
+    const Six turned{9, 22, 33, 5, 100, 0};
+    const auto matches = [&](const Six& want) {
+        const Six got = read();
+        bool same = true;
+        for (std::size_t n = 0; n < got.size(); ++n) same = same && Near(got[n], want[n], 1e-4);
+        return same;
+    };
+    CockpitPlacement cockpit(at);
+
+    write(game);
+    cockpit.Place(setup.data(), frame);
+    CHECK(matches(turned));
+    {
+        // A picture built from a copy of the setup is clean, and the copy and
+        // the frame's own setup hold the turn again after it.
+        auto copy = setup;
+        CHECK(cockpit.Unturn(copy.data()));
+        Six inCopy;
+        std::memcpy(inCopy.data(), copy.data() + 0x174, sizeof(inCopy));
+        CHECK(inCopy == game);
+        CHECK(matches(turned));
+        cockpit.Return(copy.data());
+        CHECK(copy == setup);
+        // Another view's setup, with a placement of its own, is left alone.
+        copy.fill(0x11);
+        const auto other = copy;
+        CHECK(!cockpit.Unturn(copy.data()));
+        CHECK(copy == other);
+    }
+    // The main view built again before the game writes the placement again.
+    cockpit.Place(setup.data(), frame);
+    CHECK(matches(turned));
+    // One drawn clean.
+    cockpit.Place(setup.data(), std::nullopt);
+    CHECK(read() == game);
+    CHECK(!cockpit.Unturn(setup.data()));
+    cockpit.Place(setup.data(), std::nullopt);
+    CHECK(read() == game);
+    // The game's next placement is its own, never taken for the last turn.
+    cockpit.Place(setup.data(), frame);
+    const Six next{12, 21, 34, 5, 10, 0};
+    write(next);
+    cockpit.Place(setup.data(), std::nullopt);
+    CHECK(read() == next);
+
+    for (std::size_t n = 0; n < setup.size(); ++n)
+        if (n < 0x174 || n >= 0x18C) CHECK(setup[n] == 0xCD);
+}
+
 struct Mapped {
     HMODULE module = nullptr;
     explicit Mapped(const std::string& path) {
@@ -187,6 +330,13 @@ void InstalledGame(const std::string& dir) {
             CHECK(r.origin == 0xE4);
             CHECK(r.angles == 0xF0);
             CHECK(r.tanFov == 0xD4);
+        }
+        const CockpitFound k = FindCockpit(client, r);
+        // SetUpView hands C_Titan_Cockpit's transform CViewRender +0x17C and
+        // +0x188 to write (client.dll 0x35B126); the setup is at CViewRender +8.
+        if (pinned) {
+            CHECK(k.origin == 0x174);
+            CHECK(k.angles == 0x180);
         }
         const CrosshairFound c = FindCrosshair(client, r.renderView);
         if (pinned) {
@@ -250,6 +400,8 @@ int main() {
     uht::test::Run("Levels", [] { Levels(); });
     uht::test::Run("Gate", [] { Gate(); });
     uht::test::Run("Crosshair", [] { Crosshair(); });
+    uht::test::Run("Cockpit", [] { Cockpit(); });
+    uht::test::Run("CockpitInTheSetup", [] { CockpitInTheSetup(); });
     if (const char* dir = std::getenv("TITANFALL2_GAME_DIR")) {
         try {
             InstalledGame(dir);

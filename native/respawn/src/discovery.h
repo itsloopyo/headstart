@@ -61,6 +61,22 @@ struct CrosshairFound {
 
 CrosshairFound FindCrosshair(const Image& client, Va renderView);
 
+// Where the CViewSetup keeps the Titan cockpit's placement. The cockpit is a
+// viewmodel: C_Titan_Cockpit places it from the player's clean view, turned by
+// a fraction of the pitch and by the cockpit's own sway, into an origin and
+// angles of the setup. BuildRenderView copies them into the main render view,
+// and RenderView draws the cockpit with its CAMERA_BASE attachment at that
+// place in the world, seen through the main view. Found from there: the pair of
+// the main view's fields RenderView makes a matrix of for the callee that asks
+// the cockpit for CAMERA_BASE, taken back through BuildRenderView's copy. On
+// foot the two follow the eye, and nothing draws from them.
+struct CockpitFound {
+    std::uint32_t origin = 0;  // Vector, inches
+    std::uint32_t angles = 0;  // QAngle, degrees
+};
+
+CockpitFound FindCockpit(const Image& client, const RenderFound& render);
+
 // The client's world-to-screen, WorldToScreen(int* x, int* y, const Vector&
 // world, int width, int height, int offsetX, int offsetY), through which every
 // world-pinned HUD mark is placed (titanfall-2-headtracking
