@@ -3,6 +3,8 @@
     "resources": {
       "../native/arx/manifest.toml": "backend/arx/manifest.toml",
       "../native/build/x86/arx/Release/UniversalHeadTracking.Arx.x86.dll": "backend/arx/UniversalHeadTracking.Arx.x86.dll",
+      "../native/anvil/manifest.toml": "backend/anvil/manifest.toml",
+      "../native/build/x64/anvil/Release/UniversalHeadTracking.Anvil.dll": "backend/anvil/UniversalHeadTracking.Anvil.dll",
       "../native/asobo/manifest.toml": "backend/asobo/manifest.toml",
       "../native/build/x64/asobo/Release/UniversalHeadTracking.Asobo.dll": "backend/asobo/UniversalHeadTracking.Asobo.dll",
       "../native/asura/manifest.toml": "backend/asura/manifest.toml",

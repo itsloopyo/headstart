@@ -30,7 +30,7 @@ enable_testing()
 add_subdirectory(shared)
 
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-    set(UHT_BACKENDS 4a asobo asura bedrock bugbear creation cry ctg dawn decima dunia exported frostbite hpl3 idtech idtech5 iw java kex-dark kunos mtf naughtydog nms pdb rage re red red3
+    set(UHT_BACKENDS 4a anvil asobo asura bedrock bugbear creation cry ctg dawn decima dunia exported frostbite hpl3 idtech idtech5 iw java kex-dark kunos mtf naughtydog nms pdb rage re red red3
         respawn saber source stormworks thekla unity unity-il2cpp unreal volition)
 else()
     set(UHT_BACKENDS arx asura aurora avalanche1 avalanche2 bondi cathode cdc criterion cry dark dunia evolution exported gamebryo hpl idtech iw lionhead lithtech maxfx mtf obscure odyssey rage red2 renderware source titanium unity unreal unreal2 volition)

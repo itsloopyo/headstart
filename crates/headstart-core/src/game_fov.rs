@@ -29,6 +29,7 @@ pub enum Support {
 /// `Draws` to a backend whose source steps a `FovOverride`.
 const BACKENDS: &[(&str, Support)] = &[
     ("4a", Support::Draws),
+    ("anvil", Support::OwnOnly(NOT_YET)),
     ("arx", Support::OwnOnly(NOT_YET)),
     ("asobo", Support::Draws),
     ("asura", Support::OwnOnly(NOT_YET)),

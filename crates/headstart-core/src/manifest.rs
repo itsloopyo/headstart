@@ -27,7 +27,7 @@ pub(crate) const PRERELEASE_GAMES_NAME: &str = "manifest.prerelease.toml";
 /// (native/common/src/anticheat_guard.h), and so may be offered a game started without
 /// its anti-cheat: every native backend, not the Unity Mono one, whose C# reader refuses it.
 const GUARDED_BACKENDS: &[&str] = &[
-    "4a", "arx", "asobo", "asura", "aurora", "avalanche1", "avalanche2", "bedrock", "bondi", "bugbear", "cathode", "cdc", "creation", "criterion", "cry", "ctg", "dark", "dawn", "decima", "dunia", "evolution", "exported", "frostbite", "gamebryo", "hpl", "hpl3", "idtech", "idtech5", "iw", "java",
+    "4a", "anvil", "arx", "asobo", "asura", "aurora", "avalanche1", "avalanche2", "bedrock", "bondi", "bugbear", "cathode", "cdc", "creation", "criterion", "cry", "ctg", "dark", "dawn", "decima", "dunia", "evolution", "exported", "frostbite", "gamebryo", "hpl", "hpl3", "idtech", "idtech5", "iw", "java",
     "kex-dark", "kunos", "lionhead", "lithtech", "maxfx", "mtf", "naughtydog", "nms", "obscure", "odyssey", "pdb", "rage", "re-engine", "red", "red2", "red3", "renderware", "respawn", "saber", "source", "stormworks", "thekla", "titanium", "unity-il2cpp", "unreal", "unreal2", "volition",
 ];
 

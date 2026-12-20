@@ -1,0 +1,4 @@
+name = "anvil"
+label = "AnvilNext engine backend"
+about = "Ubisoft's AnvilNext engine, for Assassin's Creed Unity: finds the camera manager in the game's code and poses only the copy of the camera the game hands to its render views, the camera the game plays by left clean; writes nothing into the game's code (64-bit only)"
+dll = "UniversalHeadTracking.Anvil.dll"
