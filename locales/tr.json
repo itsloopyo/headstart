@@ -472,9 +472,9 @@
     "other": "{mod}, {game} oyunundan kaldırıldı. HeadStart modun {count} dosyasını şurada sakladı: {path}."
   },
   "oldmod.retry": "Tekrar dene",
-  "oldmod.rust.both_loaded": "İkisi birden oyunda olursa aynı kamerayı iki mod oynatır. Eski mod tracker portunu da dinler. Oyun, HeadStart portu açmadan başlarsa portu eski mod alır, HeadStart portu açamaz ve hiçbir oyun HeadStart'tan kafa takibi alamaz. Portu önce HeadStart alırsa eski moda hiçbir şey ulaşmaz ve mod kamerayı olduğu yerde tutar. Eski mod kurulu olduğu sürece HeadStart bu oyunda kafa takibini açmaz. Modu sonra bu oyunun sayfasından kaldırabilirsin.",
+  "oldmod.rust.both_loaded": "HeadStart bu modla birlikte çalışamaz, bu yüzden mod kaldırılana kadar bu oyunda kafa takibini açmaz.",
   "oldmod.rust.busy": "HeadStart zaten eski bir modu kaldırıyor.",
-  "oldmod.rust.installed": "Bu oyunda {mod} kurulu. {both}",
+  "oldmod.rust.installed": "Bu oyunda {mod} hâlâ kurulu ve HeadStart bu modla birlikte çalışamaz. Modu kaldırmak için HeadStart'ta oyunun sayfasını aç.",
   "oldmod.rust.left_alone": "HeadStart bu oyuna dokunmaz: {why}",
   "oldmod.rust.no_start": "HeadStart {game} oyununu yeniden nasıl başlatacağını bilemeyeceği için çalışır durumda bıraktı: {why}",
   "oldmod.rust.no_start_unsaid": "HeadStart {game} oyununu yeniden nasıl başlatacağını bilemeyeceği için çalışır durumda bıraktı.",

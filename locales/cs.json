@@ -496,9 +496,9 @@
     "other": "Mod {mod} je ze hry {game} pryč. HeadStart uložil jeho {count} souborů do {path}."
   },
   "oldmod.retry": "Zkusit znovu",
-  "oldmod.rust.both_loaded": "S oběma ve hře by jednou kamerou hýbaly dva mody. Starý mod navíc poslouchá na portu trackeru. Pokud hra naběhne dřív, než HeadStart port otevře, zabere ho starý mod, HeadStart ho neotevře a žádná hra od HeadStartu head tracking nedostane. Pokud má port jako první HeadStart, starý mod nic nedostává a drží kameru na místě. Dokud je starý mod nainstalovaný, HeadStart v této hře head tracking nezapne. Odstranit ho můžeš i později na stránce této hry.",
+  "oldmod.rust.both_loaded": "HeadStart vedle tohoto modu fungovat nemůže, takže v této hře head tracking nezapne, dokud mod neodstraníš.",
   "oldmod.rust.busy": "HeadStart už jeden starý mod odstraňuje.",
-  "oldmod.rust.installed": "V této hře je nainstalovaný mod {mod}. {both}",
+  "oldmod.rust.installed": "V této hře je pořád nainstalovaný mod {mod} a HeadStart vedle něj fungovat nemůže. Odstranit ho můžeš v HeadStartu na stránce této hry.",
   "oldmod.rust.left_alone": "HeadStart tuto hru vynechává: {why}",
   "oldmod.rust.no_start": "HeadStart by hru {game} neuměl znovu spustit, takže ji nechal běžet: {why}",
   "oldmod.rust.no_start_unsaid": "HeadStart by hru {game} neuměl znovu spustit, takže ji nechal běžet.",

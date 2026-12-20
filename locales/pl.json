@@ -496,9 +496,9 @@
     "many": "Usunięto {mod} z gry {game}. HeadStart zachował {count} plików moda w {path}."
   },
   "oldmod.retry": "Spróbuj ponownie",
-  "oldmod.rust.both_loaded": "Gdyby w grze były oba, jedną kamerą ruszałyby dwa mody. Stary mod nasłuchuje też na porcie trackera. Jeśli gra wystartuje, zanim HeadStart otworzy ten port, stary mod go zajmie, HeadStart nie będzie mógł go otworzyć i żadna gra nie dostanie śledzenia głowy z HeadStarta. Jeśli HeadStart zajmie port pierwszy, stary mod nic nie odbierze i będzie trzymał kamerę w miejscu. Dopóki stary mod jest zainstalowany, HeadStart nie włączy śledzenia głowy w tej grze. Możesz go usunąć później na stronie tej gry.",
+  "oldmod.rust.both_loaded": "HeadStart nie może działać razem z tym modem, więc nie włączy śledzenia głowy w tej grze, dopóki go nie usuniesz.",
   "oldmod.rust.busy": "HeadStart już usuwa starego moda.",
-  "oldmod.rust.installed": "W tej grze jest zainstalowany {mod}. {both}",
+  "oldmod.rust.installed": "W tej grze wciąż jest zainstalowany mod {mod}, a HeadStart nie może działać razem z nim. Otwórz stronę tej gry w HeadStarcie, żeby go usunąć.",
   "oldmod.rust.left_alone": "HeadStart pomija tę grę: {why}",
   "oldmod.rust.no_start": "HeadStart nie wie, jak ponownie uruchomić grę {game}, więc jej nie zamknął: {why}",
   "oldmod.rust.no_start_unsaid": "HeadStart nie wie, jak ponownie uruchomić grę {game}, więc jej nie zamknął.",

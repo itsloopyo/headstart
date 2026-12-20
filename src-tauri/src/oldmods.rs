@@ -145,7 +145,7 @@ pub fn refusal(exe: &Path) -> Option<Msg> {
     };
     match oldmods::find(exe, &receipts) {
         Ok(None) => None,
-        Ok(Some(found)) => Some(msg!("oldmod.rust.installed", mod = found.names.join(", "), both = both_loaded())),
+        Ok(Some(found)) => Some(msg!("oldmod.rust.installed", mod = found.names.join(", "))),
         Err(e) => Some(msg!("oldmod.rust.unchecked").because(e)),
     }
 }

@@ -448,9 +448,9 @@
     "other": "{game}から{mod}を取り外しました。ファイル{count}個を{path}に保管しています。"
   },
   "oldmod.retry": "再試行",
-  "oldmod.rust.both_loaded": "両方がゲームに入っていると、2つのMODが1つのカメラを動かすことになります。旧MODはトラッカーのポートでも受信します。HeadStartがポートを開く前にゲームが起動すると、旧MODがポートを取ってHeadStartは開けなくなり、どのゲームにもHeadStartからヘッドトラッキングが届きません。HeadStartが先にポートを開いた場合は、旧MODには何も届かず、カメラはその位置のままになります。旧MODがインストールされている間、HeadStartはこのゲームでヘッドトラッキングをオンにしません。旧MODは、後からこのゲームのページで取り外せます。",
+  "oldmod.rust.both_loaded": "HeadStartはこのMODと同時には使えないため、MODを取り外すまで、このゲームではヘッドトラッキングをオンにしません。",
   "oldmod.rust.busy": "すでに旧MODを取り外しています。",
-  "oldmod.rust.installed": "このゲームに{mod}がインストールされています。{both}",
+  "oldmod.rust.installed": "このゲームにはまだ{mod}がインストールされています。HeadStartはこのMODと同時には使えません。HeadStartでこのゲームのページを開いて、MODを取り外してください。",
   "oldmod.rust.left_alone": "HeadStartはこのゲームに何もしません：{why}",
   "oldmod.rust.no_start": "{game}を起動し直す方法がわからないため、閉じずにそのままにしました：{why}",
   "oldmod.rust.no_start_unsaid": "{game}を起動し直す方法がわからないため、閉じずにそのままにしました。",

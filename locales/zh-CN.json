@@ -448,9 +448,9 @@
     "other": "已从 {game} 移除 {mod}。它的 {count} 个文件已保存到 {path}。"
   },
   "oldmod.retry": "重试",
-  "oldmod.rust.both_loaded": "如果两者同时在游戏里，就会有两个模组控制一个镜头。旧模组还会监听追踪器的端口。如果游戏启动时 HeadStart 还没打开端口，端口就会被旧模组占用，HeadStart 打不开它，所有游戏都得不到 HeadStart 的头部追踪。如果 HeadStart 先占用端口，旧模组就收不到数据，镜头会停在原处。只要旧模组还装着，HeadStart 就不会为这款游戏开启头部追踪。你可以之后在这款游戏的页面上移除它。",
+  "oldmod.rust.both_loaded": "HeadStart 无法和这个模组同时使用，所以在移除它之前，HeadStart 不会为这款游戏开启头部追踪。",
   "oldmod.rust.busy": "HeadStart 已经在移除一个旧模组了。",
-  "oldmod.rust.installed": "这款游戏装有 {mod}。{both}",
+  "oldmod.rust.installed": "这款游戏里还装着 {mod}，HeadStart 无法和它同时使用。请在 HeadStart 中打开这款游戏的页面，把它移除。",
   "oldmod.rust.left_alone": "HeadStart 不会在这款游戏里开启：{why}",
   "oldmod.rust.no_start": "HeadStart 不知道怎么重新启动 {game}，所以没有关闭它：{why}",
   "oldmod.rust.no_start_unsaid": "HeadStart 不知道怎么重新启动 {game}，所以没有关闭它。",

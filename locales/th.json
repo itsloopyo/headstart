@@ -448,9 +448,9 @@
     "other": "ถอด {mod} ออกจาก {game} แล้ว HeadStart เก็บไฟล์ทั้ง {count} ไฟล์ไว้ที่ {path}"
   },
   "oldmod.retry": "ลองใหม่",
-  "oldmod.rust.both_loaded": "ถ้ามีทั้งคู่ในเกม จะเป็นสองม็⁠อ⁠ดขยับกล้องตัวเดียวกัน ม็⁠อ⁠ดเก่ายังรอรับข้อมูลที่พอร์ตของแทร็กเกอร์ด้วย ถ้าเกมเปิดก่อนที่ HeadStart จะเปิดพอร์ต ม็⁠อ⁠ดเก่าจะยึดพอร์ตไป HeadStart จะเปิดพอร์ตไม่ได้ และจะไม่มีเกมไหนได้ Head Tracking จาก HeadStart ถ้า HeadStart ได้พอร์ตก่อน ม็⁠อ⁠ดเก่าจะไม่ได้รับข้อมูลอะไรเลยและตรึงกล้องไว้ที่เดิม HeadStart จะไม่เปิด Head Tracking ในเกมนี้ตราบใดที่ยังมีม็⁠อ⁠ดเก่าติดตั้งอยู่ คุณถอดออกทีหลังได้จากหน้าของเกมนี้",
+  "oldmod.rust.both_loaded": "HeadStart ทำงานร่วมกับม็⁠อ⁠ดนี้ไม่ได้ จึงจะไม่เปิด Head Tracking ในเกมนี้จนกว่าจะถอดม็⁠อ⁠ดออก",
   "oldmod.rust.busy": "HeadStart กำลังถอดม็⁠อ⁠ดเก่าอยู่แล้ว",
-  "oldmod.rust.installed": "เกมนี้มี {mod} ติดตั้งอยู่ {both}",
+  "oldmod.rust.installed": "เกมนี้ยังมี {mod} ติดตั้งอยู่ และ HeadStart ทำงานร่วมกับม็⁠อ⁠ดนี้ไม่ได้ เปิดหน้าของเกมนี้ใน HeadStart เพื่อถอดม็⁠อ⁠ดออก",
   "oldmod.rust.left_alone": "HeadStart ไม่ยุ่งกับเกมนี้: {why}",
   "oldmod.rust.no_start": "HeadStart ไม่รู้ว่าจะเปิด {game} ใหม่ยังไง เลยปล่อยให้เกมรันต่อ: {why}",
   "oldmod.rust.no_start_unsaid": "HeadStart ไม่รู้ว่าจะเปิด {game} ใหม่ยังไง เลยปล่อยให้เกมรันต่อ",

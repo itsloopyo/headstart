@@ -22,6 +22,14 @@ it("checks placeholders in each plural form, allowing a count implied by the wor
   expect(locales.problems("fr", texts)).toContain("oldmod.files has a form missing {count}");
 });
 
+it("says an old mod is in the way in two sentences at most, with nothing about ports", () => {
+  const en = locales.english();
+  for (const key of ["oldmod.rust.installed", "oldmod.rust.both_loaded"]) {
+    expect(en[key]).not.toMatch(/\bport\b/i);
+    expect(en[key].match(/\.(\s|$)/g).length).toBeLessThanOrEqual(2);
+  }
+});
+
 describe.each(locales.languages() as string[])("%s", (lang) => {
   it("has every key, placeholder and plural form, of the English as it is now", () => {
     expect(locales.problems(lang)).toEqual([]);

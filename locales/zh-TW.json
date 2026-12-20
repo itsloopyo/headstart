@@ -448,9 +448,9 @@
     "other": "已從 {game} 移除 {mod}。HeadStart 把它的 {count} 個檔案留在 {path}。"
   },
   "oldmod.retry": "再試一次",
-  "oldmod.rust.both_loaded": "兩個同時在遊戲裡的話，就會有兩個模組移動同一個鏡頭。舊版模組也會監聽追蹤器的連接埠。如果遊戲在 HeadStart 開啟連接埠之前啟動，連接埠就會被舊版模組占用，HeadStart 打不開，所有遊戲都無法從 HeadStart 取得頭部追蹤。如果 HeadStart 先取得連接埠，舊版模組就收不到任何資料，鏡頭會停在原處不動。只要舊版模組還裝著，HeadStart 就不會在這款遊戲開啟頭部追蹤。你之後可以從這款遊戲的頁面移除它。",
+  "oldmod.rust.both_loaded": "HeadStart 無法和這個模組同時使用，所以在移除它之前，HeadStart 不會在這款遊戲開啟頭部追蹤。",
   "oldmod.rust.busy": "HeadStart 已經在移除一個舊版模組了。",
-  "oldmod.rust.installed": "這款遊戲裝了 {mod}。{both}",
+  "oldmod.rust.installed": "這款遊戲還裝著 {mod}，HeadStart 無法和它同時使用。請在 HeadStart 開啟這款遊戲的頁面，把它移除。",
   "oldmod.rust.left_alone": "HeadStart 不會動這款遊戲：{why}",
   "oldmod.rust.no_start": "HeadStart 不知道之後怎麼重新啟動 {game}，所以讓它繼續執行：{why}",
   "oldmod.rust.no_start_unsaid": "HeadStart 不知道之後怎麼重新啟動 {game}，所以讓它繼續執行。",

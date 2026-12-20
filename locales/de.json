@@ -472,9 +472,9 @@
     "other": "{mod} ist aus {game} entfernt. HeadStart hat {count} Dateien der Mod in {path} aufgehoben."
   },
   "oldmod.retry": "Erneut versuchen",
-  "oldmod.rust.both_loaded": "Sind beide im Spiel, würden zwei Mods dieselbe Kamera bewegen. Außerdem lauscht die alte Mod auf dem Port des Trackers. Startet das Spiel, bevor HeadStart den Port offen hat, schnappt ihn sich die alte Mod, HeadStart kann ihn nicht öffnen, und kein Spiel bekommt Headtracking von HeadStart. Hat HeadStart den Port zuerst, empfängt die alte Mod nichts und lässt die Kamera, wo sie ist. Solange die alte Mod installiert ist, schaltet HeadStart in diesem Spiel kein Headtracking ein. Du kannst sie später auf der Seite des Spiels entfernen.",
+  "oldmod.rust.both_loaded": "HeadStart funktioniert nicht zusammen mit dieser Mod und schaltet in diesem Spiel kein Headtracking ein, bis sie entfernt ist.",
   "oldmod.rust.busy": "HeadStart entfernt gerade schon eine alte Mod.",
-  "oldmod.rust.installed": "{mod} ist in diesem Spiel installiert. {both}",
+  "oldmod.rust.installed": "{mod} ist noch in diesem Spiel installiert, und HeadStart funktioniert nicht zusammen mit dieser Mod. Öffne in HeadStart die Seite des Spiels, um sie zu entfernen.",
   "oldmod.rust.left_alone": "HeadStart lässt dieses Spiel in Ruhe: {why}",
   "oldmod.rust.no_start": "HeadStart wüsste nicht, wie es {game} wieder starten soll, und hat es deshalb weiterlaufen lassen: {why}",
   "oldmod.rust.no_start_unsaid": "HeadStart wüsste nicht, wie es {game} wieder starten soll, und hat es deshalb weiterlaufen lassen.",

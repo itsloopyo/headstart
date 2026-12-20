@@ -472,9 +472,9 @@
     "other": "{mod} is out of {game}. HeadStart kept its {count} files in {path}."
   },
   "oldmod.retry": "Try again",
-  "oldmod.rust.both_loaded": "With both in the game, two mods would move one camera. The old mod also listens on the tracker's port. If the game starts before HeadStart has the port open, the old mod takes it, HeadStart cannot open it, and no game gets head tracking from HeadStart. If HeadStart has the port first, the old mod receives nothing and keeps the camera where it is. HeadStart will not turn head tracking on in this game while the old mod is installed. You can take it out later from this game's page.",
+  "oldmod.rust.both_loaded": "HeadStart cannot work alongside this mod, so it will not turn head tracking on in this game until the mod is out.",
   "oldmod.rust.busy": "HeadStart is already taking an old mod out.",
-  "oldmod.rust.installed": "{mod} is installed in this game. {both}",
+  "oldmod.rust.installed": "{mod} is still installed in this game, and HeadStart cannot work alongside it. Open the game's page in HeadStart to take it out.",
   "oldmod.rust.left_alone": "HeadStart leaves this game alone: {why}",
   "oldmod.rust.no_start": "HeadStart would not know how to start {game} again, so it left it running: {why}",
   "oldmod.rust.no_start_unsaid": "HeadStart would not know how to start {game} again, so it left it running.",
