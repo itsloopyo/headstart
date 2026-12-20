@@ -5,11 +5,13 @@
 //! file.
 
 use headshot::smoothing::Engine;
+use headshot::response::Curve;
+use headstart_webcam::response::Axis;
 use headstart_webcam::session::MoveFilter;
 use serde::Deserialize;
 
-use super::checked::{Amount, CountsPerDegree, Fov, GameKey, LanguageCode, Players, Port, RecenterKey, SendPort};
-use super::{BoxArtTable, File, MouseLookTable, TrackerSmoothing, TrackerTable, WebcamSmoothing, WebcamTable};
+use super::checked::{Amount, CountsPerDegree, CurveSide, Fov, GameKey, LanguageCode, Players, Port, RecenterKey, SendPort, Sensitivity};
+use super::{BoxArtTable, File, MouseLookTable, TrackerSmoothing, TrackerTable, WebcamAxisResponse, WebcamSmoothing, WebcamTable};
 use crate::boxart::RawArtId;
 
 /// One change to one setting, as the page sends it.
@@ -64,6 +66,10 @@ pub enum Setting {
     /// Whether the camera's tilt is measured as the webcam starts and the centre levelled by it.
     WebcamCameraTilt(bool),
     WebcamShare(bool),
+    /// What one axis of the webcam's pose is multiplied by after its curve.
+    WebcamResponseSensitivity { axis: Axis, value: f64 },
+    /// One axis's curve, whole, as headshot-runtime's rules left it (`crate::response`).
+    WebcamResponseCurve { axis: Axis, curve: Curve },
     MouseLook { exe: String, field: MouseLookField },
     /// Keeps this game's old standalone head tracking mod beside Headstart, by the catalog's
     /// game key.
@@ -114,6 +120,7 @@ pub enum Key {
     WebcamSendPort,
     WebcamCameraTilt,
     WebcamShare,
+    WebcamResponseSensitivity { axis: Axis },
     MouseLook { exe: String, field: MouseLookKey },
     /// Offers again to uninstall this game's old standalone mod.
     KeepOldMod { game: String },
@@ -150,7 +157,7 @@ impl Edit {
         )
     }
 
-    /// The field of view, the smoothing, the camera tilt or the sharing, which a running webcam session takes as they change.
+    /// The field of view, the smoothing, the camera tilt, the sharing or the response, which a running webcam session takes as they change.
     pub fn touches_webcam_tuning(&self) -> bool {
         matches!(
             self,
@@ -163,6 +170,8 @@ impl Edit {
                     | Setting::WebcamSmoothingMoveAmount(_)
                     | Setting::WebcamCameraTilt(_)
                     | Setting::WebcamShare(_)
+                    | Setting::WebcamResponseSensitivity { .. }
+                    | Setting::WebcamResponseCurve { .. }
             } | Edit::Reset {
                 key: Key::WebcamFov
                     | Key::WebcamSmoothingEngine
@@ -172,6 +181,7 @@ impl Edit {
                     | Key::WebcamSmoothingMoveAmount
                     | Key::WebcamCameraTilt
                     | Key::WebcamShare
+                    | Key::WebcamResponseSensitivity { .. }
             }
         )
     }
@@ -229,6 +239,13 @@ impl File {
             Setting::WebcamSendPort(port) => self.webcam_mut().send_port = Some(SendPort::new(*port)?),
             Setting::WebcamCameraTilt(on) => self.webcam_mut().camera_tilt = Some(*on),
             Setting::WebcamShare(on) => self.webcam_mut().share = Some(*on),
+            Setting::WebcamResponseSensitivity { axis, value } => self.webcam_response_mut(*axis).sensitivity = Some(Sensitivity::new(*value)?),
+            Setting::WebcamResponseCurve { axis, curve } => {
+                let a = self.webcam_response_mut(*axis);
+                a.linked = (!curve.linked).then_some(false);
+                a.pos = (!curve.pos.is_empty()).then(|| CurveSide::of(&curve.pos));
+                a.neg = (!curve.neg.is_empty()).then(|| CurveSide::of(&curve.neg));
+            }
             Setting::KeepOldMod(game) => {
                 let table = self.old_mods.get_or_insert_with(Default::default);
                 table.keep = table.keep.with(GameKey::new(game)?)?;
@@ -285,6 +302,7 @@ impl File {
             Key::WebcamSendPort => self.webcam_mut().send_port = None,
             Key::WebcamCameraTilt => self.webcam_mut().camera_tilt = None,
             Key::WebcamShare => self.webcam_mut().share = None,
+            Key::WebcamResponseSensitivity { axis } => self.webcam_response_mut(*axis).sensitivity = None,
             Key::KeepOldMod { game } => {
                 let key = GameKey::new(game)?;
                 let table = self.old_mods.get_or_insert_with(Default::default);
@@ -323,6 +341,10 @@ impl File {
 
     fn webcam_mut(&mut self) -> &mut WebcamTable {
         self.webcam.get_or_insert_with(Default::default)
+    }
+
+    fn webcam_response_mut(&mut self, axis: Axis) -> &mut WebcamAxisResponse {
+        self.webcam_mut().response.get_or_insert_with(Default::default).axis_mut(axis)
     }
 
     fn webcam_smoothing_mut(&mut self) -> &mut WebcamSmoothing {

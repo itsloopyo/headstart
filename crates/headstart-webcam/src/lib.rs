@@ -14,5 +14,6 @@ pub mod exposure;
 pub mod focus;
 pub mod log;
 pub mod priority;
+pub mod response;
 pub mod restore;
 pub mod session;

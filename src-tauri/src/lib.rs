@@ -43,6 +43,7 @@ mod tray;
 mod update;
 mod webcam;
 mod webcam_pack;
+mod webcam_response;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -266,6 +267,9 @@ pub fn run() {
             webcam::move_webcam,
             webcam::stop_webcam,
             webcam::webcam_preview,
+            webcam::webcam_poses,
+            webcam_response::webcam_response,
+            webcam_response::edit_webcam_response,
             share::set_up_shared_camera,
             webcam::open_headcam_site,
             webcam::lan_address,

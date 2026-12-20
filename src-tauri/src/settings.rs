@@ -25,21 +25,23 @@ use headshot::tracker::DEFAULT_FOV_DEG;
 use headstart_core::freelook::Tuning;
 use headstart_core::opentrack::DEFAULT_PORT;
 use headshot::camera_fov::listed_fov;
+use headshot::response::{Curve, Points};
+use headstart_webcam::response::{Axes, Axis};
 use headstart_webcam::session::MoveFilter;
 use serde::{Deserialize, Serialize};
 
-use checked::{Amount, ArtIds, CountsPerDegree, Fov, GameKeys, LanguageCode, Port, RecenterKey, SendPort};
+use checked::{Amount, ArtIds, CountsPerDegree, CurveSide, Fov, GameKeys, LanguageCode, Port, RecenterKey, SendPort, Sensitivity};
 pub use checked::Players;
 pub use edit::{Edit, Key, Setting};
 use legacy::carry_over;
-pub use view::{MouseLookValues, View, WebcamValues};
+pub use view::{AxisResponseValues, MouseLookValues, View, WebcamValues};
 use view::{MouseLookSet, TrackerSmoothingSet, TrackerSmoothingValues, WebcamSet};
 
 /// Tauri's bundle identifier, which names the app data folders (tauri.conf.json).
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 17;
+pub const VERSION: i64 = 18;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# HeadStart's settings. HeadStart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -207,6 +209,75 @@ pub struct WebcamTable {
     /// Whether other apps can pick the running webcam's picture as HeadStart Camera; missing is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub share: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub response: Option<WebcamResponse>,
+}
+
+/// How far each axis of the webcam's pose goes for how far the head went, applied after the
+/// smoothing. A missing axis goes out as tracked.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebcamResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub yaw: Option<WebcamAxisResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<WebcamAxisResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roll: Option<WebcamAxisResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub x: Option<WebcamAxisResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub y: Option<WebcamAxisResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub z: Option<WebcamAxisResponse>,
+}
+
+impl WebcamResponse {
+    fn axis(&self, axis: Axis) -> Option<&WebcamAxisResponse> {
+        match axis {
+            Axis::Yaw => &self.yaw,
+            Axis::Pitch => &self.pitch,
+            Axis::Roll => &self.roll,
+            Axis::X => &self.x,
+            Axis::Y => &self.y,
+            Axis::Z => &self.z,
+        }
+        .as_ref()
+    }
+
+    fn axis_mut(&mut self, axis: Axis) -> &mut WebcamAxisResponse {
+        match axis {
+            Axis::Yaw => &mut self.yaw,
+            Axis::Pitch => &mut self.pitch,
+            Axis::Roll => &mut self.roll,
+            Axis::X => &mut self.x,
+            Axis::Y => &mut self.y,
+            Axis::Z => &mut self.z,
+        }
+        .get_or_insert_with(Default::default)
+    }
+
+    fn axes_mut(&mut self) -> [&mut Option<WebcamAxisResponse>; 6] {
+        [&mut self.yaw, &mut self.pitch, &mut self.roll, &mut self.x, &mut self.y, &mut self.z]
+    }
+}
+
+/// One axis of the webcam's response: rotation in degrees, position in centimetres.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebcamAxisResponse {
+    /// What the curve gives is multiplied by this; missing is 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sensitivity: Option<Sensitivity>,
+    /// False once each direction has its own side of the curve; missing is true, and both use `pos`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub linked: Option<bool>,
+    /// The curve as `[head, out]` pairs from the centre outward; a missing side goes out as it came in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pos: Option<CurveSide>,
+    /// The side for values below zero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub neg: Option<CurveSide>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -347,6 +418,18 @@ impl File {
             send_port: w.send_port.map(SendPort::get),
             camera_tilt: w.camera_tilt.unwrap_or(true),
             share: w.share.unwrap_or(false),
+            response: Axes::from_fn(|axis| {
+                let a = w.response.as_ref().and_then(|r| r.axis(axis));
+                AxisResponseValues {
+                    sensitivity: a.and_then(|a| a.sensitivity).map_or(1.0, Sensitivity::get),
+                    sensitivity_set: a.is_some_and(|a| a.sensitivity.is_some()),
+                    curve: Curve {
+                        linked: a.and_then(|a| a.linked).unwrap_or(true),
+                        pos: a.and_then(|a| a.pos.as_ref()).map_or_else(Points::default, CurveSide::points),
+                        neg: a.and_then(|a| a.neg.as_ref()).map_or_else(Points::default, CurveSide::points),
+                    },
+                }
+            }),
             set: WebcamSet {
                 fov_deg: w.fov_deg.is_some(),
                 smoothing: s.amount.is_some(),
@@ -393,7 +476,18 @@ impl File {
             if w.smoothing.as_ref().is_some_and(|s| *s == WebcamSmoothing::default()) {
                 w.smoothing = None;
             }
-            if w.camera.is_none() && w.fov_deg.is_none() && w.smoothing.is_none() && w.ask_camera.is_none() && w.auto_start.is_none() && w.send_port.is_none() && w.camera_tilt.is_none() && w.share.is_none() {
+            if let Some(r) = &mut w.response {
+                let mut axes = r.axes_mut();
+                for axis in &mut axes {
+                    if axis.as_ref().is_some_and(|a| *a == WebcamAxisResponse::default()) {
+                        **axis = None;
+                    }
+                }
+                if axes.iter().all(|a| a.is_none()) {
+                    w.response = None;
+                }
+            }
+            if *w == WebcamTable::default() {
                 self.webcam = None;
             }
         }
@@ -461,7 +555,8 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
         // newest_first, version 8 favourite_games, version 9 the webcam's camera_tilt,
         // version 10 language, version 11 the webcam's move_filter and move_amount, version
         // 12 quiet_games, version 13 told_about_minimize, version 14 the name headlock for the webcam
-        // engine hold, which is still read, version 15 test_updates, version 16 the webcam's share, and version 17 firewall_warning, so a version 2 to 16 file reads as it stands.
+        // engine hold, which is still read, version 15 test_updates, version 16 the webcam's share, version 17 firewall_warning, and
+        // version 18 the webcam's response, so a version 2 to 17 file reads as it stands.
         Some(toml::Value::Integer(v)) if (2..=VERSION).contains(v) => {}
         Some(toml::Value::Integer(1)) => {
             if let Some(without) = without_v1_webcam_tracker(table).map_err(unreadable)? {

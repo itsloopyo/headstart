@@ -15,7 +15,8 @@ use headstart_core::locale::Msg;
 use headstart_core::msg;
 use headstart_webcam::camera::{self, CameraInfo, MfThread};
 use headstart_webcam::log::Log;
-use headstart_webcam::session::{Failure, Preview, Problem, Session, SessionState, Tuning};
+use headstart_webcam::response::{Axes, AxisResponse, Response};
+use headstart_webcam::session::{Failure, Poses, Preview, Problem, Session, SessionState, Tuning};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 #[cfg(windows)]
@@ -539,6 +540,13 @@ fn tuning(w: &WebcamValues) -> Tuning {
     Tuning { fov_deg: w.set.fov_deg.then_some(w.fov_deg), knob: w.smoothing, engine: w.engine, moves: w.moves, move_filter: w.move_filter, move_amount: w.move_amount, camera_tilt: w.camera_tilt, share: w.share }
 }
 
+fn response(w: &WebcamValues) -> Response {
+    Axes::from_fn(|axis| {
+        let a = w.response.get(axis);
+        AxisResponse { sensitivity: a.sensitivity, curve: a.curve }
+    })
+}
+
 /// Has a running session that could not share its picture try again.
 pub fn share_again(state: &App) {
     if let Some(r) = state.webcam.lock().as_ref() {
@@ -546,10 +554,12 @@ pub fn share_again(state: &App) {
     }
 }
 
-/// Gives a running session the field of view and smoothing in `file`.
+/// Gives a running session the field of view, smoothing and response in `file`.
 pub fn retune(state: &App, file: &settings::File) {
     if let Some(r) = state.webcam.lock().as_ref() {
-        r.session.set_tuning(tuning(&file.webcam_on(Some(&r.camera))));
+        let w = file.webcam_on(Some(&r.camera));
+        r.session.set_tuning(tuning(&w));
+        r.session.set_response(response(&w));
     }
 }
 
@@ -575,7 +585,10 @@ static STARTING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 fn start_held(app: &AppHandle, camera: String) -> Result<(), Msg> {
     let state = app.state::<App>();
     let files = files(app)?;
-    let (port, send_port, tuning) = state.settings_with(|f| (f.tracker_port(), f.webcam().send_port, tuning(&f.webcam_on(Some(&camera)))))?;
+    let (port, send_port, tuning, response) = state.settings_with(|f| {
+        let w = f.webcam_on(Some(&camera));
+        (f.tracker_port(), f.webcam().send_port, tuning(&w), response(&w))
+    })?;
     // Everything that can fail is read before the old session goes.
     let state_dir = settings::dir()?;
     let log = Log::open(&headstart_core::game_files::Known::from_os().map_err(|e| e.to_string())?.logs().join("webcam.log"))?;
@@ -594,7 +607,7 @@ fn start_held(app: &AppHandle, camera: String) -> Result<(), Msg> {
         drop(priority);
         std::thread::spawn(move || handle.state::<App>().reconcile());
     });
-    let session = Session::start(files, state_dir, camera.clone(), target(send_port.unwrap_or(port)), tuning, kept, ended, log);
+    let session = Session::start(files, state_dir, camera.clone(), target(send_port.unwrap_or(port)), tuning, response, kept, ended, log);
     *state.webcam.lock() = Some(Running { session, camera, started: Instant::now(), send_port });
     Ok(())
 }
@@ -745,6 +758,14 @@ pub fn webcam_preview(state: State<'_, App>) -> Result<tauri::ipc::Response, Str
     out.extend_from_slice(&p.scale.to_le_bytes());
     out.extend_from_slice(&p.luma);
     Ok(tauri::ipc::Response::new(out))
+}
+
+/// The running webcam's last tracked frame: the head after the smoothing, and what was sent
+/// for it after the response. None while no head is tracked.
+#[tauri::command]
+pub fn webcam_poses(state: State<'_, App>) -> Result<Option<Poses>, String> {
+    state.ready()?;
+    Ok(state.webcam.lock().as_ref().filter(|r| r.running()).and_then(|r| r.session.poses()))
 }
 
 /// headcam.app, where the free Headcam phone tracker is.

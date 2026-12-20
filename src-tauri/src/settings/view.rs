@@ -6,6 +6,8 @@
 use headshot::smoothing::Engine;
 use headstart_core::freelook::Tuning;
 use headshot::camera_fov::ListedFov;
+use headshot::response::Curve;
+use headstart_webcam::response::Axes;
 use headstart_webcam::session::MoveFilter;
 use serde::Serialize;
 
@@ -104,7 +106,16 @@ pub struct WebcamValues {
     pub camera_tilt: bool,
     /// Whether other apps can pick the running webcam's picture as HeadStart Camera.
     pub share: bool,
+    /// How far each axis of the webcam's pose goes for how far the head went.
+    pub response: Axes<AxisResponseValues>,
     pub set: WebcamSet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct AxisResponseValues {
+    pub sensitivity: f64,
+    pub sensitivity_set: bool,
+    pub curve: Curve,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]

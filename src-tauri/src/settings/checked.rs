@@ -5,6 +5,8 @@
 //! range fails with its line.
 
 use headstart_core::locale;
+use headshot::response::{Point, Points};
+use headstart_webcam::response::SENSITIVITY_RANGE;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -64,6 +66,42 @@ checked!(Amount, f64, f64, |v| {
         Err(format!("a smoothing amount is {v}; it is from 0 to 1"))
     }
 });
+checked!(Sensitivity, f64, f64, |v| {
+    if SENSITIVITY_RANGE.contains(&v) {
+        Ok(v)
+    } else {
+        Err(format!("a webcam response sensitivity is {v}; it is from {} to {}", SENSITIVITY_RANGE.start(), SENSITIVITY_RANGE.end()))
+    }
+});
+
+/// One side of a webcam response curve, as the file holds it: `[head, out]` pairs from the
+/// centre outward, which headshot-runtime takes as a side.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct CurveSide(Vec<[f64; 2]>);
+
+impl CurveSide {
+    pub fn of(points: &Points) -> CurveSide {
+        CurveSide(points.iter().map(|p| [p.x, p.y]).collect())
+    }
+
+    pub fn points(&self) -> Points {
+        Points::trusted(&self.pairs())
+    }
+
+    fn pairs(&self) -> Vec<Point> {
+        self.0.iter().map(|&[x, y]| Point { x, y }).collect()
+    }
+}
+
+impl<'de> Deserialize<'de> for CurveSide {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let side = CurveSide(Vec::<[f64; 2]>::deserialize(d)?);
+        Points::from_stored(&side.pairs()).map_err(|fault| D::Error::custom(format!("a side of a webcam response curve has {fault}")))?;
+        Ok(side)
+    }
+}
+
 /// The players whose tracker a game's backend smooths: numbers 1 to 8, each once, in order.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(transparent)]

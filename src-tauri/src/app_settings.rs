@@ -108,25 +108,26 @@ pub fn settings_state(state: State<'_, App>) -> SettingsState {
 /// port to send to.
 #[tauri::command]
 pub async fn change_settings(app: AppHandle, edit: Edit) -> Result<settings::View, SettingsFailure> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<App>();
-        state.change_settings(&edit)?;
-        let auto = matches!(edit, Edit::Set { setting: Setting::AutoMode(_) });
-        follow_settings(&app, edit.touches_tracker_port(), auto, edit.touches_webcam_tuning())?;
-        if edit.touches_webcam_send_port() {
-            webcam::retarget(&app).map_err(String::from)?;
-            webcam::open_port_for_webcam(&state);
-        }
-        if edit.touches_tracker_smoothing() {
-            state.reconcile();
-        }
-        match state.settings_state() {
-            SettingsState::Ready { view } => Ok(*view),
-            SettingsState::Unreadable { message, .. } => Err(message.into()),
-        }
-    })
-    .await
-    .map_err(|e| SettingsFailure::from(e.to_string()))?
+    tauri::async_runtime::spawn_blocking(move || changed(&app, &edit)).await.map_err(|e| SettingsFailure::from(e.to_string()))?
+}
+
+/// Makes one change and does what it asks for. Returns the settings as they then are.
+pub fn changed(app: &AppHandle, edit: &Edit) -> Result<settings::View, SettingsFailure> {
+    let state = app.state::<App>();
+    state.change_settings(edit)?;
+    let auto = matches!(edit, Edit::Set { setting: Setting::AutoMode(_) });
+    follow_settings(app, edit.touches_tracker_port(), auto, edit.touches_webcam_tuning())?;
+    if edit.touches_webcam_send_port() {
+        webcam::retarget(app).map_err(String::from)?;
+        webcam::open_port_for_webcam(&state);
+    }
+    if edit.touches_tracker_smoothing() {
+        state.reconcile();
+    }
+    match state.settings_state() {
+        SettingsState::Ready { view } => Ok(*view),
+        SettingsState::Unreadable { message, .. } => Err(message.into()),
+    }
 }
 
 /// Brings the tracker, Auto inject and the webcam in line with the settings as they are now.

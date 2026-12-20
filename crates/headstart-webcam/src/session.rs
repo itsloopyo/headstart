@@ -30,6 +30,7 @@ use headshot_ort::{now_ns, Files};
 use crate::broadcast::{Sender, SenderState};
 use crate::camera::{Camera, Exposure, Focus, Format, MfThread};
 use crate::log::Log;
+use crate::response::{Axes, Response};
 
 const PREVIEW_INTERVAL: Duration = Duration::from_millis(66);
 /// How long a read waits before the loop looks at the stop flag again.
@@ -147,6 +148,15 @@ pub struct Preview {
     pub luma: Vec<u8>,
 }
 
+/// One tracked frame's pose either side of the response.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Poses {
+    /// The head, after the smoothing.
+    pub head: Axes<f64>,
+    /// What went out.
+    pub sent: Axes<f64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Recentered {
     /// Milliseconds since the session started.
@@ -256,6 +266,9 @@ struct Shared {
     state: SessionState,
     preview: Option<Arc<Preview>>,
     tuning: Tuning,
+    response: Response,
+    /// The last frame's poses, None for a frame with no head.
+    poses: Option<Poses>,
     /// When the session started, on [`now_ns`]'s clock.
     started_ns: i64,
     /// When the recenter key was last pressed.
@@ -299,6 +312,8 @@ impl Shared {
             },
             preview: None,
             tuning,
+            response: Response::default(),
+            poses: None,
             started_ns: now_ns(),
             pressed_ns: 0,
             share_again: false,
@@ -358,10 +373,13 @@ impl Out for Tracked<'_> {
         if published.tick == Tick::Recentered {
             self.sender.signal_recenter(frame.now_ns);
         }
-        if let Some(pose) = &published.pose {
-            self.sender.send(pose, frame.now_ns);
-        }
+        let poses = published.pose.as_ref().map(|head| {
+            let sent = self.shared.lock().unwrap().response.apply(head);
+            self.sender.send(&sent, frame.now_ns);
+            Poses { head: Axes::of(head), sent: Axes::of(&sent) }
+        });
         let mut s = self.shared.lock().unwrap();
+        s.poses = poses;
         s.state.tracker = Some(frame.status.clone());
         self.sender.refresh(s.state.sender.as_mut().expect("the sender's state is published before the first frame"));
         match published.tick {
@@ -459,8 +477,8 @@ pub struct Session {
 
 impl Session {
     /// `state_dir` holds the camera's own settings while the session has changed them.
-    /// `kept` is what an earlier session on the same camera kept, if any. `ended` runs
-    /// on the session's thread when the session ends without being dropped, as when its
+    /// `response` shapes each pose after the runtime has smoothed it. `kept` is what an
+    /// earlier session on the same camera kept, if any. `ended` runs on the session's thread when the session ends without being dropped, as when its
     /// camera fails, after `state` reports it stopped. `log` gets what the camera reports
     /// besides pictures and how the session went.
     #[allow(clippy::too_many_arguments)]
@@ -470,11 +488,12 @@ impl Session {
         camera_id: String,
         target: SocketAddr,
         tuning: Tuning,
+        response: Response,
         kept: Kept,
         ended: Box<dyn FnOnce() + Send>,
         log: Log,
     ) -> Session {
-        let shared = Arc::new(Mutex::new(Shared::new(tuning, listed_fov(&camera_id).map(|l| l.fov_deg), kept)));
+        let shared = Arc::new(Mutex::new(Shared { response, ..Shared::new(tuning, listed_fov(&camera_id).map(|l| l.fov_deg), kept) }));
         let stop = Arc::new(AtomicBool::new(false));
         let (tracker, inbox) = headshot_host::session();
         let thread = {
@@ -532,6 +551,16 @@ impl Session {
 
     pub fn set_tuning(&self, tuning: Tuning) {
         self.shared.lock().unwrap().tuning = tuning;
+    }
+
+    /// The next pose is shaped by `response`.
+    pub fn set_response(&self, response: Response) {
+        self.shared.lock().unwrap().response = response;
+    }
+
+    /// The last frame's head and what was sent for it, None while no head is tracked.
+    pub fn poses(&self) -> Option<Poses> {
+        self.shared.lock().unwrap().poses
     }
 
     /// Makes the next tracked frame the centre, if one comes within
@@ -1140,7 +1169,7 @@ mod tests {
     }
 
     /// Gives `out` what the runtime makes of one frame, at `now_ns`.
-    fn frame(out: &mut Tracked, publisher: &mut Publisher, seen: Option<&Pose>, now_ns: i64) {
+    fn frame(out: &mut Tracked, publisher: &mut Publisher, seen: Option<&Pose>, now_ns: i64) -> Option<Pose> {
         let published = publisher.publish(seen, seen.map(|_| &UNSEEN), DEFAULT_FOV_DEG, now_ns);
         let status = Status { tracking: seen.is_some(), ..Status::default() };
         out.frame(&FrameReport {
@@ -1155,6 +1184,7 @@ mod tests {
             camera_age_ms: 0.0,
             now_ns,
         });
+        published.pose
     }
 
     /// `publisher` smoothing as `tuning` asks the runtime to.
@@ -1189,6 +1219,67 @@ mod tests {
             after.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock),
             "a frame with no head sent {after:?}; each pose goes out once and a lost head sends nothing"
         );
+    }
+
+    /// A head off the centre on every axis, both ways across the two.
+    fn off_centre(sign: f64, capture_ns: i64) -> Pose {
+        let quat = headshot::quat::from_euler_yxz(sign * 21.3, sign * -7.9, sign * 3.1);
+        Pose { x: sign * 1.7, y: sign * -2.9, z: sign * 6.3, quat, capture_ns, ..Pose::ZERO }.with_euler_from_quat()
+    }
+
+    #[test]
+    fn with_no_response_set_each_pose_goes_out_bit_for_bit_as_the_runtime_made_it() {
+        let (receiver, sender, shared) = sending(tuning(), Kept::default());
+        let (_dir, _path, log) = temp_log();
+        let mut out = Tracked { shared: &shared, sender, log: &log, late: (0, 0) };
+        let mut publisher = Publisher::finding_fov();
+        smooth(&mut publisher, &tuning());
+        let mut buf = [0u8; 256];
+        for (i, sign) in [0.0, 1.0, -1.0, 0.4, -0.0, -2.5].into_iter().enumerate() {
+            let t = (1000 + i as i64 * 33) * MS;
+            let made = frame(&mut out, &mut publisher, Some(&off_centre(sign, t)), t).expect("a seen head is published");
+            assert_eq!(receiver.recv(&mut buf).unwrap(), PACKET_SIZE);
+            let as_made: Vec<u8> = [made.x, made.y, made.z, made.yaw, made.pitch, made.roll].iter().flat_map(|v| v.to_le_bytes()).collect();
+            assert_eq!(&buf[..PACKET_SIZE], &as_made[..], "frame {i}: the packet is not the runtime's pose to the bit");
+            let poses = shared.lock().unwrap().poses.expect("a sent pose is kept for the page");
+            assert_eq!(poses.head, poses.sent);
+        }
+    }
+
+    #[test]
+    fn a_response_shapes_each_axis_of_what_is_sent_after_the_smoothing() {
+        use crate::response::AxisResponse;
+        use headshot::response::{Curve, Point};
+        let (receiver, sender, shared) = sending(tuning(), Kept::default());
+        let (_dir, _path, log) = temp_log();
+        let mut out = Tracked { shared: &shared, sender, log: &log, late: (0, 0) };
+        let mut publisher = Publisher::finding_fov();
+        smooth(&mut publisher, &Tuning { engine: Engine::Off, ..tuning() });
+        let quicker = Curve::from_stored(false, &[Point { x: 30.0, y: 120.0 }], &[]).unwrap();
+        let response = Response {
+            yaw: AxisResponse { sensitivity: 1.5, curve: quicker },
+            z: AxisResponse { sensitivity: 0.5, curve: Curve::default() },
+            ..Response::default()
+        };
+        shared.lock().unwrap().response = response;
+        let mut buf = [0u8; 256];
+        for (i, sign) in [1.0, -1.0].into_iter().enumerate() {
+            let t = (1000 + i as i64 * 33) * MS;
+            let made = frame(&mut out, &mut publisher, Some(&off_centre(sign, t)), t).expect("a seen head is published");
+            assert_eq!(receiver.recv(&mut buf).unwrap(), PACKET_SIZE);
+            let sent: [f64; 6] = std::array::from_fn(|i| f64::from_le_bytes(buf[i * 8..i * 8 + 8].try_into().unwrap()));
+            let yaw = quicker.respond(made.yaw) * 1.5;
+            assert_eq!(sent, [made.x, made.y, made.z * 0.5, yaw, made.pitch, made.roll], "frame {i}");
+            if sign > 0.0 {
+                assert!(yaw > made.yaw * 1.5 + 10.0, "a turn of {} to the side with a point went out as {yaw}, not sped up", made.yaw);
+            } else {
+                assert_eq!(yaw, made.yaw * 1.5, "the even side only takes the sensitivity");
+            }
+            let poses = shared.lock().unwrap().poses.expect("a sent pose is kept for the page");
+            assert_eq!((poses.head, poses.sent), (Axes::of(&made), Axes::of(&response.apply(&made))));
+        }
+        frame(&mut out, &mut publisher, None, 1200 * MS);
+        assert_eq!(shared.lock().unwrap().poses, None, "a frame with no head leaves no pose to show");
     }
 
     /// What the runtime makes of a turn to 18 degrees, smoothed as `tuning` asks.
