@@ -1007,3 +1007,47 @@ fn a_response_the_runtime_does_not_take_as_a_curve_or_a_sensitivity_out_of_range
         assert_eq!(store.view().webcam.response.x.sensitivity, value);
     }
 }
+
+#[test]
+fn a_preset_sets_the_curves_of_all_six_axes_and_leaves_their_sensitivities() {
+    use headshot::response::Preset;
+    use headstart_webcam::response::Axis;
+    let dir = temp_dir();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    store.change(&set(Setting::WebcamResponseSensitivity { axis: Axis::Yaw, value: 1.5 })).unwrap();
+    store.change(&set(Setting::WebcamResponseSensitivity { axis: Axis::Z, value: 0.5 })).unwrap();
+    store.change(&set(Setting::WebcamResponseCurve { axis: Axis::Roll, curve: curve_of(false, &[(30.0, 90.0)], &[(20.0, 20.0)]) })).unwrap();
+    for preset in [Preset::LookBehind, Preset::Cockpit, Preset::Even] {
+        let edit = set(Setting::WebcamResponseCurves(preset.curves()));
+        assert!(edit.touches_webcam_tuning(), "a running session takes it at once");
+        store.change(&edit).unwrap();
+        let read = Store::load(path_in(&dir)).unwrap().view().webcam.response;
+        for axis in Axis::ALL {
+            assert_eq!(read.get(axis).curve, preset.curve(axis.runtime()), "{axis:?} under {}", preset.id());
+        }
+        assert_eq!((read.yaw.sensitivity, read.z.sensitivity, read.pitch.sensitivity), (1.5, 0.5, 1.0));
+    }
+    assert_eq!(written(&store), format!("{HEADER}version = 18\n\n[webcam.response.yaw]\nsensitivity = 1.5\n\n[webcam.response.z]\nsensitivity = 0.5\n"));
+}
+
+#[test]
+fn resetting_an_axis_takes_its_curve_and_sensitivity_out_and_resetting_all_takes_every_axis_out() {
+    use headstart_webcam::response::Axis;
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    for axis in [Axis::Yaw, Axis::Pitch] {
+        store.change(&set(Setting::WebcamResponseSensitivity { axis, value: 2.0 })).unwrap();
+        store.change(&set(Setting::WebcamResponseCurve { axis, curve: curve_of(true, &[(30.0, 90.0)], &[]) })).unwrap();
+    }
+    store.change(&set(Setting::WebcamShare(true))).unwrap();
+    let one: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"webcam_response","axis":"yaw"}}"#).unwrap();
+    assert!(one.touches_webcam_tuning(), "a running session takes it at once");
+    store.change(&one).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 18\n\n[webcam]\nshare = true\n\n[webcam.response.pitch]\nsensitivity = 2.0\npos = [[30.0, 90.0]]\n"));
+    store.change(&one).unwrap();
+    let all: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"webcam_response_all"}}"#).unwrap();
+    assert!(all.touches_webcam_tuning());
+    store.change(&all).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = 18\n\n[webcam]\nshare = true\n"));
+    store.change(&all).unwrap();
+    assert!(store.view().webcam.share);
+}

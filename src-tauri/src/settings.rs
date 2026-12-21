@@ -245,7 +245,8 @@ impl WebcamResponse {
         .as_ref()
     }
 
-    fn axis_mut(&mut self, axis: Axis) -> &mut WebcamAxisResponse {
+    /// The axis as the file holds it, None for one that goes out as tracked.
+    fn slot_mut(&mut self, axis: Axis) -> &mut Option<WebcamAxisResponse> {
         match axis {
             Axis::Yaw => &mut self.yaw,
             Axis::Pitch => &mut self.pitch,
@@ -254,7 +255,10 @@ impl WebcamResponse {
             Axis::Y => &mut self.y,
             Axis::Z => &mut self.z,
         }
-        .get_or_insert_with(Default::default)
+    }
+
+    fn axis_mut(&mut self, axis: Axis) -> &mut WebcamAxisResponse {
+        self.slot_mut(axis).get_or_insert_with(Default::default)
     }
 
     fn axes_mut(&mut self) -> [&mut Option<WebcamAxisResponse>; 6] {

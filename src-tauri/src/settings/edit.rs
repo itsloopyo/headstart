@@ -70,6 +70,9 @@ pub enum Setting {
     WebcamResponseSensitivity { axis: Axis, value: f64 },
     /// One axis's curve, whole, as headshot-runtime's rules left it (`crate::response`).
     WebcamResponseCurve { axis: Axis, curve: Curve },
+    /// The curves of all six axes at once, in `Axis::ALL`'s order, as one of headshot-runtime's
+    /// presets gives them. The sensitivities stay.
+    WebcamResponseCurves([Curve; 6]),
     MouseLook { exe: String, field: MouseLookField },
     /// Keeps this game's old standalone head tracking mod beside Headstart, by the catalog's
     /// game key.
@@ -121,6 +124,10 @@ pub enum Key {
     WebcamCameraTilt,
     WebcamShare,
     WebcamResponseSensitivity { axis: Axis },
+    /// One axis goes out as tracked again: no curve, and a sensitivity of 1.
+    WebcamResponse { axis: Axis },
+    /// Every axis goes out as tracked again.
+    WebcamResponseAll,
     MouseLook { exe: String, field: MouseLookKey },
     /// Offers again to uninstall this game's old standalone mod.
     KeepOldMod { game: String },
@@ -172,6 +179,7 @@ impl Edit {
                     | Setting::WebcamShare(_)
                     | Setting::WebcamResponseSensitivity { .. }
                     | Setting::WebcamResponseCurve { .. }
+                    | Setting::WebcamResponseCurves(_)
             } | Edit::Reset {
                 key: Key::WebcamFov
                     | Key::WebcamSmoothingEngine
@@ -182,6 +190,8 @@ impl Edit {
                     | Key::WebcamCameraTilt
                     | Key::WebcamShare
                     | Key::WebcamResponseSensitivity { .. }
+                    | Key::WebcamResponse { .. }
+                    | Key::WebcamResponseAll
             }
         )
     }
@@ -240,12 +250,8 @@ impl File {
             Setting::WebcamCameraTilt(on) => self.webcam_mut().camera_tilt = Some(*on),
             Setting::WebcamShare(on) => self.webcam_mut().share = Some(*on),
             Setting::WebcamResponseSensitivity { axis, value } => self.webcam_response_mut(*axis).sensitivity = Some(Sensitivity::new(*value)?),
-            Setting::WebcamResponseCurve { axis, curve } => {
-                let a = self.webcam_response_mut(*axis);
-                a.linked = (!curve.linked).then_some(false);
-                a.pos = (!curve.pos.is_empty()).then(|| CurveSide::of(&curve.pos));
-                a.neg = (!curve.neg.is_empty()).then(|| CurveSide::of(&curve.neg));
-            }
+            Setting::WebcamResponseCurve { axis, curve } => self.set_webcam_curve(*axis, curve),
+            Setting::WebcamResponseCurves(curves) => Axis::ALL.iter().zip(curves).for_each(|(axis, curve)| self.set_webcam_curve(*axis, curve)),
             Setting::KeepOldMod(game) => {
                 let table = self.old_mods.get_or_insert_with(Default::default);
                 table.keep = table.keep.with(GameKey::new(game)?)?;
@@ -303,6 +309,8 @@ impl File {
             Key::WebcamCameraTilt => self.webcam_mut().camera_tilt = None,
             Key::WebcamShare => self.webcam_mut().share = None,
             Key::WebcamResponseSensitivity { axis } => self.webcam_response_mut(*axis).sensitivity = None,
+            Key::WebcamResponse { axis } => *self.webcam_mut().response.get_or_insert_with(Default::default).slot_mut(*axis) = None,
+            Key::WebcamResponseAll => self.webcam_mut().response = None,
             Key::KeepOldMod { game } => {
                 let key = GameKey::new(game)?;
                 let table = self.old_mods.get_or_insert_with(Default::default);
@@ -341,6 +349,13 @@ impl File {
 
     fn webcam_mut(&mut self) -> &mut WebcamTable {
         self.webcam.get_or_insert_with(Default::default)
+    }
+
+    fn set_webcam_curve(&mut self, axis: Axis, curve: &Curve) {
+        let a = self.webcam_response_mut(axis);
+        a.linked = (!curve.linked).then_some(false);
+        a.pos = (!curve.pos.is_empty()).then(|| CurveSide::of(&curve.pos));
+        a.neg = (!curve.neg.is_empty()).then(|| CurveSide::of(&curve.neg));
     }
 
     fn webcam_response_mut(&mut self, axis: Axis) -> &mut WebcamAxisResponse {

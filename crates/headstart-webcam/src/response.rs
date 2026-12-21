@@ -45,12 +45,22 @@ pub enum Axis {
 impl Axis {
     pub const ALL: [Axis; 6] = [Axis::Yaw, Axis::Pitch, Axis::Roll, Axis::X, Axis::Y, Axis::Z];
 
+    /// The axis as headshot-runtime names it.
+    pub fn runtime(self) -> headshot::response::Axis {
+        use headshot::response::Axis as Runtime;
+        match self {
+            Axis::Yaw => Runtime::Yaw,
+            Axis::Pitch => Runtime::Pitch,
+            Axis::Roll => Runtime::Roll,
+            Axis::X => Runtime::X,
+            Axis::Y => Runtime::Y,
+            Axis::Z => Runtime::Z,
+        }
+    }
+
     /// Yaw, pitch and roll turn, in degrees; x, y and z move, in centimetres.
     pub fn kind(self) -> Kind {
-        match self {
-            Axis::Yaw | Axis::Pitch | Axis::Roll => Kind::Rotation,
-            Axis::X | Axis::Y | Axis::Z => Kind::Position,
-        }
+        self.runtime().kind()
     }
 }
 
