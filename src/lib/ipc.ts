@@ -174,6 +174,8 @@ export interface GameStatus {
   loaded: boolean;
   status: BackendStatus | null;
   log: string;
+  /** Why HeadStart leaves a game alone whose anti-cheat does not let it be read. */
+  closed: Told | null;
 }
 
 /** What a problem report for a game needs from disk. */

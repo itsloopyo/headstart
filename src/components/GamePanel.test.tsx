@@ -67,6 +67,38 @@ const render = (g: GameRow, onWarn = vi.fn(), onFlatpak = vi.fn()) =>
 const turnOn = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Turn on head tracking")!;
 
 describe("a game's page", () => {
+  it("says anti-cheat keeps HeadStart out of a game it cannot read, and stops asking", async () => {
+    vi.useFakeTimers();
+    try {
+      const why = { key: "guard.ships", args: { anticheat: "Easy Anti-Cheat" } };
+      ipcMock.gameStatus.mockResolvedValue({ loaded: false, status: null, log: "l", closed: why });
+      await render(game(null, { probe_error: "CreateToolhelp32Snapshot(4321) failed: Access is denied. (os error 5)" }));
+      expect(container.querySelector('[role="note"]')!.textContent).toContain("The game ships Easy Anti-Cheat");
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      expect(container.textContent).not.toContain("CreateToolhelp32Snapshot");
+      expect(turnOn()).toBeUndefined();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+      expect(ipcMock.gameStatus).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes on asking after a game reads as closed to HeadStart for a moment", async () => {
+    vi.useFakeTimers();
+    try {
+      const why = { key: "guard.ships", args: { anticheat: "Easy Anti-Cheat" } };
+      ipcMock.gameStatus.mockResolvedValue({ loaded: false, status: null, log: "l", closed: null });
+      ipcMock.gameStatus.mockResolvedValueOnce({ loaded: false, status: null, log: "l", closed: why });
+      await render(game(null));
+      expect(container.textContent).toContain("The game ships Easy Anti-Cheat");
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
+      expect(container.textContent).not.toContain("The game ships Easy Anti-Cheat");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks for the warning before turning on a game with PunkBuster, and never turns it on itself", async () => {
     const onWarn = vi.fn();
     await render(game("PunkBuster", { auto_note: { key: "auto.manual", args: { anticheat: "PunkBuster" } } }), onWarn);

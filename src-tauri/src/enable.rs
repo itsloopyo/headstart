@@ -39,6 +39,24 @@ fn anticheat_refusal(probe: &engine::Probe, profile: &Profiled, started: Option<
     }
 }
 
+/// What to say of a game Windows does not let HeadStart look into: why its anti-cheat keeps
+/// HeadStart out, or `None` for a game with no Easy Anti-Cheat or BattlEye in its files or profile.
+pub(crate) fn closed_by(probe: &engine::Probe, profile: Option<&Profiled>, started: Option<Result<(), Msg>>) -> Option<Msg> {
+    let named = matches!(profile, Some(Profiled::Named { refused_anticheat: Some(_), .. }));
+    if !named && engine::anticheat(probe).is_none() {
+        return None;
+    }
+    anticheat_refusal(probe, profile.unwrap_or(&Profiled::Untested), started)
+}
+
+/// `closed_by` of the game running in `pid`.
+pub fn closed_by_anticheat(app: &AppHandle, pid: u32) -> Result<Option<Msg>, String> {
+    let probe = process::probe(pid).map_err(|e| e.to_string())?;
+    let catalog = app.state::<Packages>().catalog();
+    let (id, _) = backends(app)?.identify_packaged(&probe, &process::Live(pid), catalog.as_deref()).map_err(|e| e.to_string())?;
+    Ok(closed_by(&probe, id.info.profile.as_ref(), app.state::<App>().started_without_anticheat(pid)))
+}
+
 /// The DLL to load into the game in `pid`. A game `engine::refused_game` names is never
 /// loaded into, whatever claims it. A pre-release game, and a game no profile names, is
 /// loaded into only by a development build (`profiled::parked`); a game no profile names
@@ -155,4 +173,38 @@ pub fn enable_by_hand(app: &AppHandle, pid: u32, try_untested: bool, accepted_wa
     };
     app.state::<App>().auto_done.lock().insert(pid, None);
     Ok(Turned::On { dll, port })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(refused: Option<&'static str>, starts_without_anticheat: bool) -> Profiled {
+        Profiled::Named {
+            game: "Halo".into(),
+            path: PathBuf::new(),
+            refused_anticheat: refused,
+            manual_anticheat: None,
+            starts_without_anticheat,
+            prerelease: None,
+            online_warning: None,
+        }
+    }
+
+    #[test]
+    fn a_game_closed_to_headstart_is_told_apart_by_its_anticheat() {
+        let plain = engine::Probe { access_denied: true, module_read_error: Some("Access is denied.".into()), ..Default::default() };
+        let eac = engine::Probe { sibling_names: vec!["EasyAntiCheat".into()], ..plain.clone() };
+        let key = |m: Option<Msg>| m.map(|m| m.to_string());
+        // One that runs as administrator, with no anti-cheat of its own, keeps its error.
+        assert_eq!(closed_by(&plain, Some(&named(None, false)), None), None);
+        assert_eq!(closed_by(&plain, None, None), None);
+        assert_eq!(key(closed_by(&eac, Some(&named(None, false)), None)), Some(msg!("guard.ships", anticheat = "Easy Anti-Cheat").to_string()));
+        assert_eq!(key(closed_by(&eac, None, None)), Some(msg!("guard.ships", anticheat = "Easy Anti-Cheat").to_string()));
+        assert_eq!(
+            key(closed_by(&plain, Some(&named(Some("BattlEye"), false)), None)),
+            Some(headstart_core::profiled::refused_by_profile("BattlEye").to_string())
+        );
+        assert_eq!(key(closed_by(&eac, Some(&named(Some("Easy Anti-Cheat"), true)), None)), Some(msg!("enable.start_with_play").to_string()));
+    }
 }

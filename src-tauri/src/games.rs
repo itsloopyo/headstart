@@ -89,7 +89,7 @@ pub struct GameRow {
 
 /// The games list's row for one windowed process. One that cannot be probed or identified
 /// keeps its row, with why.
-fn game_row(backends: &Backends, catalog: Option<&Catalog>, steam_ids: &SteamIds, p: process::WindowedProcess) -> GameRow {
+fn game_row(backends: &Backends, catalog: Option<&Catalog>, steam_ids: &SteamIds, started: &dyn Fn(u32) -> Option<Result<(), Msg>>, p: process::WindowedProcess) -> GameRow {
     let unreadable = |p, error: headstart_core::Error| GameRow {
         process: p,
         engine: None,
@@ -122,7 +122,10 @@ fn game_row(backends: &Backends, catalog: Option<&Catalog>, steam_ids: &SteamIds
         .or_else(|| probe.anticheat_read_error.clone())
         .or_else(|| probe.version_read_error.clone())
         .map(Msg::from);
-    if probe.access_denied && id.dll.is_some() {
+    let closed = probe.access_denied.then(|| crate::enable::closed_by(&probe, id.info.profile.as_ref(), started(p.pid))).flatten();
+    if closed.is_some() {
+        probe_error = closed;
+    } else if probe.access_denied && id.dll.is_some() {
         probe_error = probe_error.map(|e| msg!("guard.unchecked_admin").because(e));
     }
     let mut java_main = None;
@@ -314,7 +317,7 @@ pub async fn list_games(app: AppHandle, state: State<'_, App>) -> Result<Vec<Gam
         let processes = process::list_windowed().map_err(|e| e.to_string())?;
         let state = app.state::<App>();
         let now = Instant::now();
-        Ok(processes.into_iter().map(|p| row_for(&state.others, p, now, |p| game_row(&backends, catalog.as_deref(), &state.steam_ids, p))).collect())
+        Ok(processes.into_iter().map(|p| row_for(&state.others, p, now, |p| game_row(&backends, catalog.as_deref(), &state.steam_ids, &|pid| state.started_without_anticheat(pid), p))).collect())
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -334,6 +337,9 @@ pub struct GameStatus {
     loaded: bool,
     status: Option<Status>,
     log: PathBuf,
+    /// Why HeadStart leaves a game alone whose anti-cheat does not let it be read. It holds until
+    /// the game closes.
+    closed: Option<Msg>,
 }
 
 /// What `game_status` found for a game whose backend is loaded: the DLL loaded, the game's
@@ -379,14 +385,23 @@ async fn read_status(app: &AppHandle, pid: u32) -> Result<GameStatus, String> {
     let kept = app.state::<App>().status_tails.lock().remove(&pid);
     tauri::async_runtime::spawn_blocking(move || -> Result<GameStatus, String> {
         // Whichever backend is in the game: the backends in use may no longer have it.
-        let Some(found) = process::loaded_backend(pid).map_err(|e| e.to_string())? else {
+        let (found, closed) = match process::loaded_backend(pid) {
+            Ok(found) => (found, None),
+            // A game part way through closing refuses too, which `unless_ended` tells from the error.
+            Err(e) if e.access_denied() => match crate::enable::closed_by_anticheat(&app, pid)? {
+                Some(why) if !process::wait_exit(pid, ENDING).map_err(|w| w.to_string())? => (None, Some(why)),
+                _ => return Err(e.to_string()),
+            },
+            Err(e) => return Err(e.to_string()),
+        };
+        let Some(found) = found else {
             let dll = match &kept {
                 Some(k) => k.dll.clone(),
                 None => backend_dll_for(&app, pid)?,
             };
             // A log left by an earlier run of the game says nothing about this one.
             let log = backend::log_path(&dll, &process::exe_path(pid).map_err(|e| e.to_string())?, pid).map_err(|e| e.to_string())?;
-            return Ok(GameStatus { loaded: false, status: None, log });
+            return Ok(GameStatus { loaded: false, status: None, log, closed });
         };
         let mut kept = match kept {
             Some(k) if k.dll == found => k,
@@ -395,7 +410,7 @@ async fn read_status(app: &AppHandle, pid: u32) -> Result<GameStatus, String> {
         let log = backend::log_path(&kept.dll, &kept.exe, pid).map_err(|e| e.to_string())?;
         let status = kept.tail.read(&log).map_err(|e| e.to_string())?;
         app.state::<App>().status_tails.lock().insert(pid, kept);
-        Ok(GameStatus { loaded: true, status, log })
+        Ok(GameStatus { loaded: true, status, log, closed: None })
     })
     .await
     .map_err(|e| e.to_string())?

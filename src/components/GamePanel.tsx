@@ -22,6 +22,8 @@ import { MouseLook } from "./MouseLook";
 
 /** How often the page asks for the backend's progress in the game. */
 const STATUS_EVERY_MS = 1000;
+// Reads in a row that find a game closed to HeadStart before the page stops asking.
+const CLOSED_READS = 3;
 /** How often the page looks for an old head tracking mod in the game. */
 const OLD_MOD_EVERY_MS = 5000;
 
@@ -92,6 +94,7 @@ export const GamePanel = memo(function GamePanel({
   useEffect(() => {
     if (!shown || !game.info?.supported) return;
     let stopped = false;
+    let closedReads = 0;
     const poll = async () => {
       try {
         const s = await ipc.gameStatus(game.pid);
@@ -106,6 +109,12 @@ export const GamePanel = memo(function GamePanel({
         }
         setStatus(unlessSame<GameStatus | null>(s));
         setPollError(null);
+        // A game part way through closing can read as closed to HeadStart for a moment.
+        closedReads = s.closed ? closedReads + 1 : 0;
+        if (closedReads === CLOSED_READS) {
+          stopped = true;
+          clearInterval(id);
+        }
       } catch (e) {
         if (!stopped) setPollError(problemOf(e));
       }
@@ -141,6 +150,7 @@ export const GamePanel = memo(function GamePanel({
 
   const exe = `${game.name}.exe`;
   const loaded = status?.loaded ?? game.backend_loaded;
+  const closed = status?.closed ?? null;
   const untested = isUntested(game);
   const manual = manualAnticheat(game);
   // Auto inject's note for such a game says what the page already shows.
@@ -164,7 +174,7 @@ export const GamePanel = memo(function GamePanel({
                 : t("game.exe_engine_unknown", { exe })}
           </p>
         </div>
-        {game.info?.supported && !loaded && !untested && !pending && !game.parked && (
+        {game.info?.supported && !loaded && !untested && !pending && !game.parked && !closed && (
           <button
             type="button"
             onClick={() => (manual ? onWarn({ pid: game.pid, name: warnName(game), anticheat: manual }) : void enable(false))}
@@ -186,10 +196,19 @@ export const GamePanel = memo(function GamePanel({
         </div>
       )}
 
-      {autoNote && !closedFlatpak(autoNote) && !(untested && !loaded) && !game.parked && (
+      {autoNote && !closed && !closedFlatpak(autoNote) && !(untested && !loaded) && !game.parked && (
         <p className="selectable text-sm text-muted">
           <Said msg={autoNote} />
         </p>
+      )}
+
+      {closed && (
+        <div role="note" className="selectable flex gap-3 rounded-xl border border-line px-4 py-3 text-sm text-ink">
+          <TriangleAlert className="mt-0.5 h-4 w-4 flex-none text-caution" aria-hidden />
+          <span>
+            <Said msg={closed} />
+          </span>
+        </div>
       )}
 
       {prerelease && (
@@ -231,7 +250,7 @@ export const GamePanel = memo(function GamePanel({
         </p>
       )}
 
-      {untested && !loaded && game.parked && (
+      {untested && !loaded && !closed && game.parked && (
         <div role="note" className="flex flex-col gap-3 rounded-xl border border-caution/40 bg-caution/10 px-4 py-4 text-sm text-ink">
           <div className="flex gap-3">
             <FlaskConical className="mt-0.5 h-4 w-4 flex-none text-caution" aria-hidden />
@@ -247,7 +266,7 @@ export const GamePanel = memo(function GamePanel({
         </div>
       )}
 
-      {untested && !loaded && !game.parked && (
+      {untested && !loaded && !closed && !game.parked && (
         <div role="note" className="flex flex-col gap-3 rounded-xl border border-caution/40 bg-caution/10 px-4 py-4 text-sm text-ink">
           <div className="flex gap-3">
             <FlaskConical className="mt-0.5 h-4 w-4 flex-none text-caution" aria-hidden />
@@ -299,7 +318,7 @@ export const GamePanel = memo(function GamePanel({
         </div>
       )}
 
-      {game.probe_error && (
+      {game.probe_error && !closed && (
         <p className="rounded-xl border border-line px-4 py-3 text-sm text-muted">
           <Failed lead="game.error.read" why={game.probe_error} />
         </p>
@@ -315,7 +334,7 @@ export const GamePanel = memo(function GamePanel({
 
       {game.info && !game.info.supported && !game.probe_error && <MouseLook game={game} shown={shown} />}
 
-      {game.info?.supported && !loaded && !trackerLive && !game.parked && (
+      {game.info?.supported && !loaded && !trackerLive && !game.parked && !closed && (
         <p className="text-sm text-muted">{t("game.no_tracker", { port: String(port) })}</p>
       )}
 
