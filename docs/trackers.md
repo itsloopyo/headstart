@@ -96,6 +96,8 @@ sent once, as soon as it's ready, so games get them at the camera's frame rate.
 head went, one axis at a time: a sensitivity, and a curve that can speed up or slow down away from the
 centre, the same both ways or each way its own. It is the last thing done to a pose before it is sent,
 after the smoothing, so games, the head at the top of the window and mouse look all get the shaped pose.
+The presets (Even, Cockpit, Look behind) set the curves of all six axes at once and leave the
+sensitivities, and the two reset buttons put one axis or all of them back to as tracked.
 It shapes the webcam only: Headcam, OpenTrack and other trackers shape their own poses before they
 arrive. The curve and the rules for editing it are headshot-runtime's (`headshot::response`).
 

@@ -21,5 +21,9 @@ export function evenView(): ResponseView {
     neg: side(),
     pos: side(),
     samples: Array.from({ length: 97 }, (_, i) => ({ x: -45 + (90 * i) / 96, y: Math.abs(-45 + (90 * i) / 96) })),
+    presets: ["even", "cockpit", "look-behind"],
+    preset: "even",
+    can_reset_axis: false,
+    can_reset_all: false,
   };
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-import { num, t } from "./i18n";
+import { num, t, type Key } from "./i18n";
 import type { Axis, ResponseSide, ResponseView } from "./ipc";
 
 /** The Webcam response card's wording. The curves and every rule for changing one are
@@ -11,6 +11,24 @@ export const AXES: Axis[] = ["yaw", "pitch", "roll", "x", "y", "z"];
 
 /** The sensitivity slider, over the range the settings take. */
 export const SENSITIVITY = { min: 0.1, max: 5, step: 0.05 };
+
+/** What the card calls each of headshot-runtime's presets, by the preset's id, and says of it. */
+const PRESETS: Record<string, { label: Key; help: Key }> = {
+  even: { label: "webcam.response.even", help: "webcam.response.preset.help.even" },
+  cockpit: { label: "webcam.response.preset.cockpit", help: "webcam.response.preset.help.cockpit" },
+  "look-behind": { label: "webcam.response.preset.look_behind", help: "webcam.response.preset.help.look_behind" },
+};
+
+function presetText(id: string) {
+  const text = PRESETS[id];
+  if (!text) throw new Error(`the response preset ${id} has no name on the card`);
+  return text;
+}
+
+export const presetLabel = (id: string): string => t(presetText(id).label);
+
+/** The line under the presets: what the one set does, or that the curves are the player's own. */
+export const presetHelp = (id: string | null): string => t(id === null ? "webcam.response.preset.help.custom" : presetText(id).help);
 
 export type SideName = "left" | "right" | "down" | "up" | "back" | "forward";
 

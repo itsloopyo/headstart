@@ -273,9 +273,16 @@ export interface ResponseView {
   pos: ResponseSideView;
   /** The curve from `-limits.input` to `limits.input` of head: `y` is the size of what is sent, held to `limits.output`. */
   samples: CurvePoint[];
+  /** headshot-runtime's presets by id, in its order, and the one the six axes' curves are, or null for curves of the player's own. */
+  presets: string[];
+  preset: string | null;
+  /** This axis has a curve, or a sensitivity other than 1. */
+  can_reset_axis: boolean;
+  /** Some axis has. */
+  can_reset_all: boolean;
 }
 
-/** One edit to an axis's curve. What is sent (`shown_y`, `shown`, `look`) is as the player sees it, at the axis's sensitivity. */
+/** One edit to an axis's curve, or to the whole response. What is sent (`shown_y`, `shown`, `look`) is as the player sees it, at the axis's sensitivity. */
 export type ResponseEdit =
   | { kind: "move_point"; side: ResponseSide; index: number; x: number; shown_y: number }
   | { kind: "set_reach"; side: ResponseSide; x: number }
@@ -286,7 +293,12 @@ export type ResponseEdit =
   | { kind: "add_point"; side: ResponseSide }
   | { kind: "remove_point"; side: ResponseSide; index: number }
   | { kind: "measure_both"; neg: number; pos: number }
-  | { kind: "measure_each"; neg: number; pos: number };
+  | { kind: "measure_each"; neg: number; pos: number }
+  /** The curves of all six axes become the preset's. The sensitivities stay. */
+  | { kind: "apply_preset"; preset: string }
+  /** The axis has no curve and a sensitivity of 1 again. */
+  | { kind: "reset_axis" }
+  | { kind: "reset_all" };
 
 export interface ResponseEdited {
   settings: SettingsView;

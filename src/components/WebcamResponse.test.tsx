@@ -187,7 +187,8 @@ describe("the Webcam response card", () => {
     views.yaw = { ...evenView(), neg: side([[30, 90]]), pos: side([[30, 90]]) };
     await show();
     answers(evenView());
-    await press("Even");
+    // The side's own Even, not the preset of that name.
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>("button:not([role])")].find((b) => b.textContent === "Even")!.click());
     expect(edits()).toEqual([["yaw", { kind: "even", side: "neg" }]]);
     expect(text()).toContain("Even: the game turns 1x as far as your head at every angle.");
     expect(text()).toContain("0 points");
@@ -292,6 +293,78 @@ describe("the Webcam response card", () => {
     await press("Cancel");
     expect(dialog()).toBeNull();
     expect(edits()).toHaveLength(2);
+  });
+
+  it("lists the runtime's presets with the one that is set selected, and sets all six axes with a press", async () => {
+    views.yaw = { ...evenView(), neg: side([[15, 15], [30, 30]]), pos: side([[15, 15], [30, 30]]) };
+    await show();
+    await act(async () => void container.querySelector('[data-handle="neg 0"]')!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
+    expect(handles()).toEqual(["neg 0 chosen", "neg 1", "pos 0 chosen", "pos 1"]);
+    const presets = () => [...container.querySelectorAll('[aria-label="Preset"] [role="radio"]')].map((r) => `${r.textContent}${r.getAttribute("aria-checked") === "true" ? " set" : ""}`);
+    expect(presets()).toEqual(["Even set", "Cockpit", "Look behind"]);
+    expect(text()).toContain("Every axis turns and moves the game as far as your head.");
+    expect(text()).not.toContain("Custom");
+    const cockpit = { ...evenView(), preset: "cockpit", neg: side([[14, 20], [28, 100]]), pos: side([[14, 20], [28, 100]]), can_reset_axis: true, can_reset_all: true };
+    answers(cockpit);
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('[aria-label="Preset"] [role="radio"]')[1].click());
+    expect(edits()).toEqual([["yaw", { kind: "apply_preset", preset: "cockpit" }]]);
+    expect(changeSetting).not.toHaveBeenCalled();
+    expect(presets()).toEqual(["Even", "Cockpit set", "Look behind"]);
+    expect(text()).toContain("For flying and driving from a seat: a comfortable head turn looks out of the side window.");
+    expect(handles()).toEqual(["neg 0", "neg 1 chosen", "pos 0", "pos 1 chosen"]);
+    views.pitch = { ...evenView(), preset: "look-behind" };
+    await press("Pitch");
+    expect(presets()).toEqual(["Even", "Cockpit", "Look behind set"]);
+    expect(text()).toContain("For combat flying: a comfortable head turn looks straight behind you.");
+  });
+
+  it("says Custom, with no preset selected, for curves that are no preset", async () => {
+    views.yaw = { ...evenView(), preset: null, neg: side([[30, 75]]), pos: side([[30, 75]]) };
+    await show();
+    expect([...container.querySelectorAll('[aria-label="Preset"] [aria-checked="true"]')]).toEqual([]);
+    expect(text()).toContain("Custom");
+    expect(text()).toContain("Your own curves.");
+    expect(button("Custom")).toBeUndefined();
+  });
+
+  it("resets this axis or all of them, and offers neither where nothing is set", async () => {
+    await show();
+    expect(button("Reset this axis").disabled).toBe(true);
+    expect(button("Reset all axes").disabled).toBe(true);
+    views.pitch = { ...evenView(), can_reset_all: true };
+    await press("Pitch");
+    expect(button("Reset this axis").disabled).toBe(true);
+    expect(button("Reset all axes").disabled).toBe(false);
+    views.roll = { ...evenView(), sensitivity: 2, sensitivity_set: true, neg: side([[30, 180]]), pos: side([[30, 180]]), preset: null, can_reset_axis: true, can_reset_all: true };
+    await press("Roll");
+    answers({ ...evenView(), can_reset_all: true });
+    await press("Reset this axis");
+    expect(edits()).toEqual([["roll", { kind: "reset_axis" }]]);
+    expect(text()).toContain("Even: the game turns 1x as far as your head at every angle.");
+    expect(button("Reset this axis").disabled).toBe(true);
+    answers(evenView());
+    await press("Reset all axes");
+    expect(edits()[1]).toEqual(["roll", { kind: "reset_all" }]);
+    expect(button("Reset all axes").disabled).toBe(true);
+  });
+
+  it("draws the axis again when another axis of the response changes, as the preset is said of all six", async () => {
+    await show();
+    expect(ipcMock.webcamResponse).toHaveBeenCalledTimes(1);
+    views.yaw = { ...evenView(), preset: null, can_reset_all: true };
+    const response = { ...evenResponse(), z: { sensitivity: 2, sensitivity_set: true, curve: { linked: true, pos: [], neg: [] } } };
+    await show({ ...idle, settings: { response } } as unknown as WebcamView);
+    expect(ipcMock.webcamResponse).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("Custom");
+    expect(button("Reset all axes").disabled).toBe(false);
+  });
+
+  it("says why a preset was not saved and leaves the one that was set", async () => {
+    await show();
+    vi.mocked(editResponse).mockRejectedValueOnce("settings.toml could not be written");
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('[aria-label="Preset"] [role="radio"]')[1].click());
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("settings.toml could not be written");
+    expect(container.querySelector('[aria-label="Preset"] [aria-checked="true"]')!.textContent).toBe("Even");
   });
 
   it("says why an edit was not saved and leaves the axis as it was drawn", async () => {

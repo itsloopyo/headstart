@@ -8,7 +8,7 @@ import { num, problemOf, Said, t, type Told } from "@/lib/i18n";
 import { ipc, type Axis, type ResponseEdit, type ResponseSide, type ResponseView, type WebcamPoses, type WebcamView } from "@/lib/ipc";
 import { LiveWriter } from "@/lib/liveWrite";
 import { palette } from "@/lib/palette";
-import { amount, amountAt, AXES, sentence, SENSITIVITY, SIDES, sidesInOrder, turns } from "@/lib/response";
+import { amount, amountAt, AXES, presetHelp, presetLabel, sentence, SENSITIVITY, SIDES, sidesInOrder, turns } from "@/lib/response";
 import { unlessSame } from "@/lib/same";
 import { changeSetting, editResponse } from "@/lib/settings";
 import { useWindowShown } from "@/lib/windowShown";
@@ -81,7 +81,8 @@ export const WebcamResponse = memo(function WebcamResponse({
 
   // Counts the edits, so an answer from before a later edit is not drawn over that edit's.
   const asked = useRef(0);
-  const stored = JSON.stringify(webcam.settings.response[axis]);
+  // All six: the preset and what a reset would change are said of the whole response.
+  const stored = JSON.stringify(webcam.settings.response);
   useEffect(() => {
     let stale = false;
     const mine = asked.current;
@@ -133,6 +134,10 @@ export const WebcamResponse = memo(function WebcamResponse({
     setSide(sidesInOrder(to)[0]);
     setPicked(null);
   };
+  const whole = (change: ResponseEdit) => {
+    setPicked(null);
+    void edit(axis, change);
+  };
   const view = drawn?.axis === axis ? drawn.view : null;
   const how = turns(axis) ? "turn" : "move";
   const step = turns(axis) ? 1 : 0.5;
@@ -141,6 +146,21 @@ export const WebcamResponse = memo(function WebcamResponse({
     <Card icon={<Spline className="h-4 w-4" aria-hidden />} title={t("webcam.response.title")}>
       <fieldset disabled={busy} className="space-y-3">
         <legend className="sr-only">{t("webcam.response.legend")}</legend>
+        {view && (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <span className="min-w-36 max-w-56 text-sm text-ink">{t("webcam.response.preset.label")}</span>
+              <Segmented
+                label={t("webcam.response.preset.label")}
+                options={view.presets.map((mode) => ({ mode, label: presetLabel(mode) }))}
+                current={view.preset}
+                onPick={(preset) => whole({ kind: "apply_preset", preset })}
+              />
+              {view.preset === null && <span className="rounded-md bg-raised px-2.5 py-1 text-sm text-ink">{t("webcam.response.preset.custom")}</span>}
+            </div>
+            <p className="max-w-3xl text-xs text-muted">{presetHelp(view.preset)}</p>
+          </div>
+        )}
         <Segmented label={t("webcam.response.axis")} options={AXES.map((mode) => ({ mode, label: t(`strip.${mode}`) }))} current={axis} onPick={pick} />
         {view && (
           <AxisControls
@@ -163,6 +183,16 @@ export const WebcamResponse = memo(function WebcamResponse({
             onDrag={(change) => writer.current!.push({ axis, change })}
             onMeasure={() => setMeasuring(true)}
           />
+        )}
+        {view && (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={!view.can_reset_axis} className={smallButton} onClick={() => whole({ kind: "reset_axis" })}>
+              {t("webcam.response.reset.axis")}
+            </button>
+            <button type="button" disabled={!view.can_reset_all} className={smallButton} onClick={() => whole({ kind: "reset_all" })}>
+              {t("webcam.response.reset.all")}
+            </button>
+          </div>
         )}
       </fieldset>
       {view && <p className="max-w-3xl text-sm text-ink">{sentence(axis, view)}</p>}
