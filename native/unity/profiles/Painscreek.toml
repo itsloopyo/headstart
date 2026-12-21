@@ -1,0 +1,65 @@
+schema = 1
+
+# Out of pre-release on the owner's word (2026-12-21), after they tried the fix that keeps the dot
+# on the desk when leaning over it. Known gaps: no [[gate]] tells a cutscene apart, so tracking
+# stays on through one; no Head bone was found for the player, so the body's head stays as the game
+# poses it; an action prompt has not been captured with the head turned.
+[game]
+name = "The Painscreek Killings"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 624270, read 2026-12-03)"
+exe = "Painscreek.exe"
+engine = "unity"
+steam = 624270
+gog = 1128731640
+culling = "backend: managed/UniversalHeadTracking.Unity/Runtime/CameraRig.cs: [apply] hold tick puts the transform pose on in CameraRig.PoseForRender from Canvas.willRenderCanvases, ahead of HxVolumetricCamera.OnPreCull and of Unity's cull, so both read the drawn view"
+weapon = "none: an investigation game with no weapon ([absent] ads)"
+
+[gates]
+scenes = ["menu", "title", "intro", "credit", "load", "splash"]
+
+# HxVolumetricCamera and TOD_Camera read the camera transform before they draw.
+# HxVolumetricCamera.OnPreCull builds its volumetric light (the sun shafts through the trees) from
+# the camera's transform and matrices (ConstructPlanes, BuildBuffer in Assembly-CSharp-firstpass),
+# and a camera's own OnPreCull runs before the backend's onPreCull. Posed there, the shafts were
+# drawn from the clean view over the tracked one: a copy of the hut's roofline in light at the top
+# of the screen with the head turned (seen in game 2026-11-06). Posed at the frame tick, they line up.
+[apply]
+mode = "transform"
+hold = "tick"
+
+# PlayerControl.Update picks with Camera.main.ScreenPointToRay on Unity's default layers, from the
+# near clip plane. The clean eye sits just above the player's own capsule, which is on layer 0:
+# looking down 62 degrees at the sheriff's desk, a ray from the eye hit Janet_player at 0.017 m and
+# the desk at 0.703 m, and a 15 cm lean put the dot 8.5 half-screens to the side (measured in the
+# game 2026-12-21). At that pitch the near plane is past the capsule's
+# surface, so the game's own ray does not hit it.
+[aim]
+min_distance_m = 0
+skip = "$camera.GetComponentInParent(typeof(FirstPersonPlayerController))"
+
+# The dot and the prompt under it. The owner's log of 2026-12-05 22:48 has cursor put 467.5 53.3
+# from the game's place at head yaw -28, and no line saying it stood anywhere else at the end of
+# the frame, while the owner saw the dot stay at the centre (Unity 5.3.4). Why the move was not
+# drawn is not measured. With keep_between_frames the dot is drawn where the aim puts it: captures of
+# 2026-12-21 hold it on one spot of a desk through a 15 cm lean and a 20 cm one. The per-game
+# repo the-painscreek-killings-headtracking moved both elements at the end of
+# FirstPersonPlayerController.LateUpdate (GameCursorManager.cs:72-85, from the call that
+# BootstrapPatcher.cs:329-368 adds there) and put them back only when tracking stopped
+# (StaticTracker.cs:113 and :547), never after each frame; keep_between_frames does the same.
+# Game code sets cursor active and cursorText's enabled and text (PlayerControl.Update and many
+# other classes), but nothing in Assembly-CSharp reads or writes either element's position.
+[reticle]
+elements = ["PlayerControl.instance.cursor", "PlayerControl.instance.cursorText"]
+keep_between_frames = true
+
+[position]
+limit_x_m = 0.15
+limit_up_m = 0.04
+limit_down_m = 0.04
+limit_forward_m = 0.20
+limit_back_m = 0.05
+
+# FirstPersonPlayerController eases Camera.main to 35 degrees while Zoom is held; "weapon" in
+# Assembly-CSharp is only an answer in the ending's quiz.
+[absent]
+ads = "an investigation game with no weapon or sights; holding Zoom narrows the view to 35 degrees, which zoom compensation handles"
