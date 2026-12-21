@@ -52,11 +52,23 @@ void ViewFov::Set(std::uintptr_t context, std::uintptr_t collection, float degre
     f.Call(library_);
 }
 
+bool ViewFov::IsCollection(std::uintptr_t collection, std::string& why) const {
+    if (refl_.IsA(d_.objects.Class(collection), collectionClass_)) return true;
+    why = d_.objects.Name(collection) + " is a " + d_.objects.ClassName(collection) + ", not a MaterialParameterCollection";
+    return false;
+}
+
+std::optional<double> ViewFov::Read(std::uintptr_t context, std::uintptr_t collection, std::string& why) {
+    if (!IsCollection(collection, why)) return std::nullopt;
+    const float now = Get(context, collection);
+    if (now != 0) return now;
+    // The engine answers 0 for a parameter the collection does not have.
+    why = d_.objects.Name(collection) + "'s " + parameter_ + " reads 0, so it is not there or the game has not set it";
+    return std::nullopt;
+}
+
 bool ViewFov::Write(std::uintptr_t context, std::uintptr_t collection, float degrees, std::string& why) {
-    if (!refl_.IsA(d_.objects.Class(collection), collectionClass_)) {
-        why = d_.objects.Name(collection) + " is a " + d_.objects.ClassName(collection) + ", not a MaterialParameterCollection";
-        return false;
-    }
+    if (!IsCollection(collection, why)) return false;
     const float now = Get(context, collection);
     // The engine answers 0 for a parameter the collection does not have.
     if (!(now > 1 && now < 179)) {

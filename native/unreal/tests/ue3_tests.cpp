@@ -4534,6 +4534,12 @@ void TestWeaponTurn() {
     CHECK(!ue4Takes(wide));
     const std::string material = "schema = 1\n[weapon]\nparts = [\"pawn.FPVMesh\"]\nfov_parameter = \"FOV\"\nnarrows_with_zoom = false\n";
     CHECK(refused(material + aspect) && refused(material + scaled));
+    // The parameter on a material parameter collection, named by its asset path.
+    const std::string onCollection = "fov_collection = \"/Game/M/MPC.MPC\"\n";
+    const profile::Profile held = profile::Parse(material + onCollection, "fov collection");
+    CHECK(held.weapon && held.weapon->fovParameter == "FOV" && held.weapon->fovCollection == "/Game/M/MPC.MPC");
+    CHECK(refused(material + "fov_collection = \"pawn.Params\"\n"));
+    CHECK(refused("schema = 1\n[weapon]\nparts = [\"pawn.FPVMesh\"]\nfov = \"pawn.Fov\"\nnarrows_with_zoom = false\n" + onCollection));
     // The weapon's materials given the view's FOV: two keys, nothing else, and not on UE3.
     const std::string viewFov = "[weapon]\nview_fov_collection = \"pawn.Params\"\nview_fov_parameter = \"WeaponFov\"\n";
     const profile::Profile vf = profile::Parse("schema = 1\n" + viewFov, "view fov");

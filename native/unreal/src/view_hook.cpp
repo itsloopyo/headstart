@@ -167,6 +167,8 @@ std::optional<lean::Trace> g_lean;
 std::optional<follow::Carrier> g_follow;
 std::optional<weapon::Poser> g_weapon;
 std::optional<weapon::ViewFov> g_weaponViewFov;
+// [weapon] fov_collection: read, never written.
+std::optional<weapon::ViewFov> g_weaponCollection;
 std::optional<eye::Followers> g_eyeFollowers;
 // Game thread: why each [[eye_parameter]] material last did not read, and whether the lean
 // is held off for what follows the eye, so each is said as it changes.
@@ -485,6 +487,8 @@ constexpr double kLeastWeaponFov = 1;
 constexpr double kMostWeaponFov = 170;
 // The weapon's FOV is said again once it has moved this far.
 constexpr double kWeaponFovSaidAgainDeg = 0.5;
+// cos of half a degree: a turn of a degree or more.
+constexpr double kWeaponTurnSaidW = 0.99996;
 
 // [weapon]: the first part as a skeletal mesh; 0 with `why` when its path reads none.
 std::uintptr_t WeaponPart(const Roots& roots, std::string& why) {
@@ -496,6 +500,31 @@ std::uintptr_t WeaponPart(const Roots& roots, std::string& why) {
     why = path.text + (object ? " is a " + g.d->objects.ClassName(v->object) + ", not a skeletal mesh"
                               : " does not read" + (pathWhy.empty() ? std::string() : ": " + pathWhy));
     return 0;
+}
+
+// [weapon] fov_collection: its fov_parameter. While the collection is not loaded it is looked for
+// again after 1 s, then 2, 4 and so on to 32: a look goes through every object the game has.
+constexpr ULONGLONG kCollectionFirstWaitMs = 1000, kCollectionMostWaitMs = 32000;
+std::optional<double> CollectionFov(const profile::Weapon& w, const Roots& roots, std::string& why) {
+    static std::uintptr_t found = 0;
+    static std::int32_t index = -1;
+    static ULONGLONG nextMs = 0, waitMs = kCollectionFirstWaitMs;
+    const cu::Objects& objects = g.refl->Objs();
+    if (!found || !cu::Live(objects, found, index)) {
+        found = 0;
+        const ULONGLONG now = GetTickCount64();
+        if (now >= nextMs) {
+            found = objects.FindPath(w.fovCollection);
+            if (found) index = objects.mem->Or0<std::int32_t>(found + cu::kUObjectIndex);
+            nextMs = now + waitMs;
+            waitMs = found ? kCollectionFirstWaitMs : (std::min)(waitMs * 2, kCollectionMostWaitMs);
+        }
+    }
+    if (!found) {
+        why = w.fovCollection + " is not loaded";
+        return std::nullopt;
+    }
+    return g_weaponCollection->Read(roots.pawn, found, why);
 }
 
 // [weapon]: the held weapon turned about the drawn eye so the clean aim lands
@@ -521,10 +550,13 @@ void TurnWeapon(const Roots& roots, bool posed, const cu::FVector& cleanEye, con
             else if (v) fovWhy = w.fov->text + " reads " + v->ToString() + ", not a number";
             else fovWhy = w.fov->text + " does not read" + (fovWhy.empty() ? std::string() : ": " + fovWhy);
         } else {
-            fov = g_weapon->MaterialScalar(part, w.fovParameter, fovWhy);
+            fov = w.fovCollection.empty() ? g_weapon->MaterialScalar(part, w.fovParameter, fovWhy) : CollectionFov(w, roots, fovWhy);
             if (!fov) fovWhy = "the weapon's FOV parameter " + w.fovParameter + " does not read: " + fovWhy;
         }
-        const auto fovName = [&] { return w.fov ? w.fov->text : "the material parameter " + w.fovParameter; };
+        const auto fovName = [&] {
+            if (w.fov) return w.fov->text;
+            return (w.fovCollection.empty() ? "the material parameter " : w.fovCollection + "'s ") + w.fovParameter;
+        };
         if (fov && !(*fov > kLeastWeaponFov && *fov < kMostWeaponFov)) fovWhy = fovName() + " reads outside 1 to 170, not a FOV in degrees";
         else if (fov && !(tanH > 0))
             fovWhy = "the drawn view's horizontal FOV is not known (LocalPlayer.AspectRatioAxisConstraint or the game window "
@@ -538,7 +570,10 @@ void TurnWeapon(const Roots& roots, bool posed, const cu::FVector& cleanEye, con
             turn = viewmodel::WeaponTurn(drawnQ, cu::QuatFromEulerDeg(clean.Pitch, clean.Yaw, clean.Roll), ratio);
             if (turn) shift = viewmodel::WeaponLeanShift(drawnQ, *turn, cleanEye, drawnEye, ratio);
             static double saidFov = 0;
-            if (std::fabs(*fov - saidFov) > kWeaponFovSaidAgainDeg) {
+            // A collection's FOV eases with every raise of the sights, so it is said once, on the
+            // first frame the head turns the weapon and not on a menu's.
+            const bool say = w.fovCollection.empty() || (saidFov == 0 && turn && std::fabs(turn->W) < kWeaponTurnSaidW);
+            if (say && std::fabs(*fov - saidFov) > kWeaponFovSaidAgainDeg) {
                 saidFov = *fov;
                 log::Line("weapon: drawn through %s %.1f; at the view's %.1f horizontal it is %.3f times as wide, so it is "
                           "to be turned about the drawn eye for the aim to land under the crosshair",
@@ -1515,11 +1550,14 @@ void StartWeapon(const ue::Discovery& discovery) {
     const std::string& part = g.profile.weapon->parts.front().text;
     try {
         WaitForDefaults(discovery, {"/Script/Engine.Default__KismetStringLibrary"});
+        if (!g.profile.weapon->fovCollection.empty()) WaitForDefaults(discovery, {"/Script/Engine.Default__KismetMaterialLibrary"});
+        if (!g.profile.weapon->fovCollection.empty()) g_weaponCollection.emplace(discovery, *g.refl, g.profile.weapon->fovParameter);
         g_weapon.emplace(discovery, *g.refl, AnimatorWith(discovery, g.profile.weapon->viewBone), *g.profile.weapon);
         log::Line("weapon: %s drawn through %s, to be turned with the head so the aim lands under the crosshair",
                   part.c_str(),
                   g.profile.weapon->fov ? g.profile.weapon->fov->text.c_str()
-                                        : ("its material's FOV parameter " + g.profile.weapon->fovParameter).c_str());
+                                        : ((g.profile.weapon->fovCollection.empty() ? "its material's FOV parameter " : g.profile.weapon->fovCollection + "'s ") +
+                                           g.profile.weapon->fovParameter).c_str());
     } catch (const std::exception& e) {
         hold::Missing("weapon-view", part + " cannot be turned with the head: " + e.what());
     }

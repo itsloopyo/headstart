@@ -55,6 +55,11 @@ public:
     // when it does not read as a FOV.
     bool Write(std::uintptr_t context, std::uintptr_t collection, float degrees, std::string& why);
 
+    // Game thread: the parameter as it stands in the world of `context`, for a weapon turned by its
+    // FOV and not redrawn at another ([weapon] fov_collection). Nothing with `why` set when
+    // `collection` is no collection or the parameter reads 0.
+    std::optional<double> Read(std::uintptr_t context, std::uintptr_t collection, std::string& why);
+
     // The game's own value again, in `context`'s world, after a Write.
     void PutBack(std::uintptr_t context, std::uintptr_t collection);
 
@@ -68,6 +73,7 @@ private:
     std::uintptr_t library_ = 0;
     std::uintptr_t strings_ = 0;
     std::uintptr_t collectionClass_ = 0;
+    bool IsCollection(std::uintptr_t collection, std::string& why) const;
     std::string parameter_;
     // `parameter_` as an FName, made on the game thread at the first Get.
     std::vector<std::uint8_t> name_;

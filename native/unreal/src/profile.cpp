@@ -459,6 +459,12 @@ Profile Parse(const std::string& text, const std::string& source) {
         if (fov) w.fov = detail::ParseWith(r, kRules.path, *fov);
         if (parameter && parameter->empty()) r.Fail("[weapon] fov_parameter must name a scalar parameter");
         if (parameter) w.fovParameter = *parameter;
+        if (const auto collection = r.String(*t, "fov_collection")) {
+            if (!parameter) r.Fail("[weapon] fov_collection is the collection fov_parameter is a scalar of");
+            if (collection->empty() || collection->front() != '/' || collection->find('.') == std::string::npos)
+                r.Fail("[weapon] fov_collection must be the collection's asset path, as \"/Game/Materials/MPC_Name.MPC_Name\"");
+            w.fovCollection = *collection;
+        }
         const auto narrows = r.Bool(*t, "narrows_with_zoom");
         if (!narrows) r.Fail("[weapon] narrows_with_zoom must say whether the weapon's FOV narrows with the view's");
         w.narrowsWithZoom = *narrows;

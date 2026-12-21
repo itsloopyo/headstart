@@ -387,6 +387,10 @@ struct Weapon {
     // material, a MaterialInstanceDynamic. Exactly one is set.
     std::optional<ue::Path> fov;
     std::string fovParameter;
+    // UE4 and UE5, optional: the asset path of the MaterialParameterCollection
+    // fovParameter is a scalar of, for a game that keeps the FOV there and not
+    // on the weapon's material.
+    std::string fovCollection;
     // UE3, optional: a number the game multiplies that FOV by.
     std::optional<ue::Path> fovScale;
     // UE3, optional: the picture shape (width over height) the FOV is
