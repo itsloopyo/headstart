@@ -1,0 +1,173 @@
+schema = 1
+
+# Dying Light (Steam, 1.55.0). Chrome Engine 6 keeps its classes in
+# engine_x64_rwdi.dll, which exports them. Read from dying-light-headtracking
+# (its notes, "Symbols used" and "Camera layout", src/flashlight.cpp) and
+# bound with exported_scan against that build's engine DLL.
+#
+# The owner played it and said melee swings land on the right target and leaning
+# is fine (2026-12-21). They had no gun, so the pistol was checked in the rig.
+#
+# Known gaps: the character's head does not turn with the player's (the backend
+# has no route to it), and GameFov is not supported. Not recorded as seen: a shot
+# fired with the head turned (the rig's pistol was empty), any other gun, and
+# what the HUD pins to the world, which the backend has no code to move.
+[game]
+name = "Dying Light"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 239140, read 2026-12-03)"
+exe = "DyingLightGame.exe"
+steam = 239140
+engine = "exported"
+weapon = "world: the pistol and the arms are drawn through the world's own projection and stay on the clean aim: at 16:9, 21:9 and 32:9, with the view turned 21 to 25 degrees at the hip and about 16 down the sights, the pistol's body moved across the screen with the houses behind it, mostly within 3 px of the turn the houses showed; a pipe did the same across at 16:9 and 15 degrees, 11 to 13 px higher than the turn alone puts it (rig, 2026-12-21)"
+culling = "backend: native/exported/src/view_hook.cpp: ViewHook hands IBaseCamera::FromForwardUpPos the posed forward, up and position, so the camera's own view matrix is built from the drawn view"
+
+# For [reticle]: the crosshair element's two per-frame UI callbacks.
+# HudCrosshair overrides neither, so its vtable holds gamedll's import thunks
+# (jmp [import]) to the engine's base versions, found by the import each one
+# jumps through. The engine functions themselves are empty and folded onto
+# one shared ret with unrelated ones, so their address says nothing; the
+# thunk is what the vtable points at. Read from dying-light-headtracking
+# src/hud_crosshair.cpp.
+[[symbol]]
+name = "HudCrosshair::OnPostUpdate"
+import_thunk = "?OnPostUpdate@IUIElementTimeLine@@UEAAXXZ"
+module = "gamedll_x64_rwdi.dll"
+member = true
+returns = "void"
+params = ["ptr"]
+
+[[symbol]]
+name = "HudCrosshair::OnPostUpdateHierarchy"
+import_thunk = "?OnPostUpdateHierarchy@IUIElement@@UEAAXXZ"
+module = "gamedll_x64_rwdi.dll"
+member = true
+returns = "void"
+params = ["ptr"]
+
+# IBaseCamera::FromForwardUpPos(forward, up, position) builds every camera's
+# matrix. The vector it calls forward is the one the camera looks against.
+[view]
+hook = "IBaseCamera::FromForwardUpPos"
+# Right-handed, Y up, metres: looking along +z, the screen's right is -x.
+axes = ["z", "-x", "y"]
+backward = "arg1"
+up = "arg2"
+position = "arg3"
+# Degrees.
+fov = "arg0.IBaseCamera::GetFOV()"
+# The camera's projection element 5 matches it (dying-light-headtracking
+# src/camera_hook.cpp ZoomFactor).
+fov_axis = "vertical"
+# The player's camera only. IGame is a two-word handle on the engine object,
+# which the global ILevel::IsLoading reads first holds.
+camera = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::GetActiveCamera()"
+
+[[gate]]
+kind = "while_false"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel()"
+reason = "no level"
+
+[[gate]]
+kind = "while_true"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::IsLoading()"
+reason = "loading"
+
+# The main menu and its option screens run in a level of their own, and the
+# other gates all pass there. Their menus are boards in that 3D scene, and a
+# head pose taken while the camera moves between screens stays on: a head
+# pitched 13 degrees up left the options menu pushed down and cut off at the
+# bottom of a 32:9 window. The level's name holds "menu": menu_lvl_new, the
+# only front-end name seen (dying-light-headtracking's notes); the old
+# mod's IsFrontEndLevel also took "frontend", a guess never seen in game.
+[[gate]]
+kind = "while_true"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::GetLevelName()~menu"
+reason = "the main menu"
+
+[[gate]]
+kind = "while_true"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::IsTimerFrozen()"
+reason = "paused"
+
+[[gate]]
+kind = "while_false"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::InputsEnabled()"
+reason = "a cutscene or dialogue has the controls"
+
+[[gate]]
+kind = "while_false"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::IsAnyViewActive()"
+reason = "no view is active"
+
+# Co-op: a view that looks behind while the aim stays forward is an edge over
+# other players.
+[[gate]]
+kind = "while_true"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::GetActiveLevel().ILevel::ReplIsReplicationEnabled()"
+reason = "multiplayer"
+pvp = true
+
+[[gate]]
+kind = "while_above"
+path = "wrap(global(ILevel::IsLoading):ptr).IGame::ReplGetConnectedTargetsCount()"
+value = 0
+reason = "multiplayer"
+pvp = true
+
+[ads]
+aiming = ["view.zoomed"]
+
+# The torch: the game aims it through SetWorldDir each frame, handing it the
+# way it shines negated, and places it with SetWorldPosition.
+[[follow]]
+component = "arg0"
+hook = "IControlObject::SetWorldDir"
+direction = "arg1"
+backward = true
+position_hook = "IControlObject::SetWorldPosition"
+position = "arg1"
+position_of = "IControlObject::GetWorldPosition"
+classes = ["LightObject"]
+
+# IGSObject::Raytrace, the overload with a ray cache that the plain one hands
+# a null cache to, so every trace the game makes passes through it. It is
+# called on a live object of the game's, and its mode and filter arguments are
+# unnamed integers, so they are taken from the game's own aim trace along the
+# view, which already skips the player's body: `game` below (the mode was 0x37,
+# read in the game). It fills an SCollision of 0x3C bytes and moves the end
+# point back to the hit (dying-light-headtracking src/world_query.cpp,
+# src/engine_api.cpp). The standoff is the larger of 15 cm and the near
+# plane's corner reach times 1.1 (the same mod's src/camera_hook.cpp
+# LeanRadius). A frame the walls cannot be asked about gets no lean, as in
+# the same mod.
+[collision]
+call = "?Raytrace@IGSObject@@QEAAEPEBVIRayCache@@EPEAUSCollision@@AEBVvec3@@AEAV4@GPEAVIControlObject@@IIH@Z"
+args = ["game", "null", "game", "scratch", "from", "to", "game", "game", "game", "game", "game"]
+near_clip = "arg0.IBaseCamera::GetClipNear()"
+
+# The crosshair is gamedll's HudCrosshair UI element. After each of its two
+# per-frame callbacks (only the slots of HudCrosshair's own vtable are
+# repointed; every other UI class keeps the same thunks) it is moved in its
+# parent by where the clean aim lands: the window pixel taken into the
+# parent's space by MouseToUILocalSpace, against the screen's middle, signed
+# by a nudge read once. Hidden while the aim is behind the eye. Ported from
+# dying-light-headtracking src/hud_crosshair.cpp.
+#
+# The depth is where [collision]'s cast along the clean aim meets something,
+# so a lean keeps the mark on the shot at any range (dying-light-headtracking
+# src/camera_hook.cpp PublishReticle). distance_m is used only on a frame no
+# cast can be made on: the game has made no aim trace along the view in the
+# last quarter second, as before its first one in a level.
+[reticle]
+element = "HudCrosshair"
+hooks = ["HudCrosshair::OnPostUpdate", "HudCrosshair::OnPostUpdateHierarchy"]
+get_position = "?GetRelativePos@IUIElement@@QEBA?AVvec3@@XZ"
+get_top_left = "?GetRelativePosTopLeft@IUIElement@@QEBA?AVvec3@@XZ"
+set_position = "?SetRelativePos@IUIElement@@QEAAXAEBVvec3@@@Z"
+parent = "?GetParent@IUIElement@@QEAAPEAV1@XZ"
+to_local = "?MouseToUILocalSpace@IUIElement@@QEAAXMMAEAM0@Z"
+set_visible = "?SetVisible@IUIElement@@QEAAX_N@Z"
+is_visible = "?IsVisible@IUIElement@@QEBA_NXZ"
+width = "wrap(global(ILevel::IsLoading):ptr).IGame::GetScreenWidth()"
+height = "wrap(global(ILevel::IsLoading):ptr).IGame::GetScreenHeight()"
+distance_m = 10

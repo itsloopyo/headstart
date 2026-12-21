@@ -41,7 +41,7 @@ loading = [
 ]
 cutscene = [
   "a braindance", "a cut scene", "a cut scene or menu situation", "a cutscene", "a cutscene is playing",
-  "a cutscene is running", "a cutscene's camera has the view", "a letterboxed cutscene", "a scene has the camera",
+  "a cutscene is running", "a cutscene or dialogue has the controls", "a cutscene's camera has the view", "a letterboxed cutscene", "a scene has the camera",
   "a scripted camera", "a scripted camera has the view", "a scripted camera (the intro or the rescue)",
   "a scripted scene that plays the player's body (LIMITVIEW_NARROW)",
   "a scripted scene that plays the player's body (LIMITVIEW_WIDE)",
@@ -76,7 +76,7 @@ not_playing = [
 camera = [
   "a camera other than the gameplay camera is drawn", "a camera that is not the player's eye", "camera animation (ePlayerState_InteractiveCameraAnimation)",
   "camera is not following a car", "camera path", "camera turned by the game", "free-fly camera",
-  "Kamera camera mode", "looking through a placed or scripted camera", "main camera disabled",
+  "Kamera camera mode", "looking through a placed or scripted camera", "main camera disabled", "no view is active",
   "not a camera the player steers", "not in the first-person view", "not the player's first-person camera",
   "pawn is not in its first-person camera mode", "player camera not active", "player camera not in control",
   "player camera off", "signalscope zoomed", "spectating",

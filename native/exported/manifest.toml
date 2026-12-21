@@ -21,3 +21,7 @@ files = ["fsgame_soc.ltx"]
 label = "S.T.A.L.K.E.R.: Call of Prypiat Enhanced Edition"
 exe = ["xrEngine.exe"]
 files = ["fsgame_cop.ltx"]
+
+[[game]]
+label = "Dying Light"
+exe = ["DyingLightGame.exe"]
