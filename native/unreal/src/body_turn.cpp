@@ -4,6 +4,7 @@
 #include "body_turn.h"
 
 #include <array>
+#include <utility>
 
 #include <cameraunlock/logging/file_log.h>
 
@@ -18,11 +19,13 @@ namespace log = ::cameraunlock::logging;
 
 }  // namespace
 
-BodyTurner::BodyTurner(skeleton::Animator& animator, const ue::Discovery& discovery, const cu::Reflection& refl)
-    : animator_(animator), d_(discovery), actorRotation_(refl, discovery.processEvent, "/Script/Engine.Actor:K2_GetActorRotation") {
+BodyTurner::BodyTurner(skeleton::Animator& animator, const ue::Discovery& discovery, const cu::Reflection& refl,
+                       std::vector<std::string> except)
+    : animator_(animator), d_(discovery),
+      actorRotation_(refl, discovery.processEvent, "/Script/Engine.Actor:K2_GetActorRotation"), except_(std::move(except)) {
     real_ = cu::RealOf(actorRotation_, "ReturnValue", 3);
     animator.Add(*this);
-    log::Line("first person: the body is drawn turned to the view, its animation turned about the mesh's origin");
+    log::Line("first person: the body will be turned to the view on its bones, about the mesh's origin");
 }
 
 void BodyTurner::Want(std::uintptr_t mesh, std::uintptr_t pawn, double yaw) {
@@ -74,9 +77,10 @@ void BodyTurner::Pose(const skeleton::Skeleton& s, std::uintptr_t, const Xf& mes
     const double actorYaw = real_ == 8 ? facing.Get<std::array<double, 3>>("ReturnValue")[1]
                                        : facing.Get<std::array<float, 3>>("ReturnValue")[1];
     const cu::FQuat4d turn = head_bones::InComponent(cu::QuatFromEulerDeg(0, want.yaw - actorYaw, 0), meshToWorld.q);
-    for (std::size_t i = 0; i < pose.size(); ++i) {
-        pose[i] = head_bones::Compose({turn, {0, 0, 0}}, pose[i]);
-        moved[i] = true;
+    if (!TurnBones(s, turn, except_, pose, moved) && missingLoggedFor_ != s.mesh) {
+        missingLoggedFor_ = s.mesh;
+        log::Line("first person: %s lacks a bone turn_body_except names, so its body is not turned to the view",
+                  d_.objects.Name(s.mesh).c_str());
     }
 }
 

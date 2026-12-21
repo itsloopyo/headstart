@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -66,6 +67,18 @@ struct Skeleton {
     // Whether `bone` is `ancestor` or below it.
     bool Under(int bone, int ancestor) const;
 };
+
+inline int Skeleton::Find(const std::string& name) const {
+    for (int i = 0; i < bones; ++i)
+        if (_stricmp(names[static_cast<std::size_t>(i)].c_str(), name.c_str()) == 0) return i;
+    return -1;
+}
+
+inline bool Skeleton::Under(int bone, int ancestor) const {
+    for (int at = bone; at >= 0; at = parent[static_cast<std::size_t>(at)])
+        if (at == ancestor) return true;
+    return false;
+}
 
 class Job {
 public:

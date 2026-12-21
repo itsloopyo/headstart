@@ -39,6 +39,7 @@
 #include "gun_hold.h"
 #include "follow.h"
 #include "foreground.h"
+#include "body_turn.h"
 #include "head_bones.h"
 #include "head_online.h"
 #include "lean_body.h"
@@ -1979,6 +1980,49 @@ void TestThirdPersonWhile(const Generation& g) {
              std::size_t{1});
     CHECK(Throws([&] { profile::Parse(dead + whilePawn + "third_person_until = [\"gone\"]\n", "no such gate"); }));
     CHECK(Throws([&] { profile::Parse(dead + "third_person_until = [\"dead\"]\n", "nothing to end"); }));
+}
+
+// [first_person] turn_body_except: the bone the game's camera hangs from keeps
+// its place while the body turns, so the view does not feed itself.
+void TestTurnBodyExcept() {
+    std::printf("-- turn_body_except\n");
+    namespace cu = ::cameraunlock::unreal;
+    const char* yaw = "schema = 1\n[first_person]\nturn_body_yaw = 0\n";
+    const profile::Profile p = profile::Parse((std::string(yaw) + "turn_body_except = [\"camera_game\"]\n").c_str(), "except");
+    CHECK(p.firstPerson->turnBodyExcept == std::vector<std::string>{"camera_game"});
+    CHECK(profile::Parse(yaw, "none").firstPerson->turnBodyExcept.empty());
+    CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nturn_body_except = [\"camera_game\"]\n", "no turn"); }));
+    CHECK(Throws([&] { profile::Parse((std::string(yaw) + "turn_body_except = [\"\"]\n").c_str(), "no name"); }));
+
+    // origin(0) hip(1) head(2) camera_game(3) and a bone below it(4).
+    skeleton::Skeleton s;
+    s.names = {"origin", "hip", "head", "camera_game", "camera_tip"};
+    s.parent = {-1, 0, 1, 0, 3};
+    s.bones = 5;
+    const std::vector<head_bones::Xf> rest = {
+        {{0, 0, 0, 1}, {0, 0, 0}},   {{0, 0, 0, 1}, {0, 0, 104}}, {{0, 0, 0, 1}, {5, 0, 170}},
+        {{0, 0, 0, 1}, {3, 0, 176}}, {{0, 0, 0, 1}, {9, 0, 176}},
+    };
+    const cu::FQuat4d turn = cu::QuatFromEulerDeg(0, 90, 0);
+    std::vector<head_bones::Xf> pose = rest;
+    std::vector<bool> moved(5, false);
+    CHECK(first_person::TurnBones(s, turn, p.firstPerson->turnBodyExcept, pose, moved));
+    CHECK((moved == std::vector<bool>{true, true, true, false, false}));
+    CHECK(Near(pose[2].t.X, 0) && Near(pose[2].t.Y, 5) && Near(cu::QuatToRotator(pose[2].q).Yaw, 90));
+    for (const std::size_t kept : {std::size_t{3}, std::size_t{4}})
+        CHECK(Near(pose[kept].t.X, rest[kept].t.X) && Near(pose[kept].t.Y, 0) && Near(cu::QuatToRotator(pose[kept].q).Yaw, 0));
+
+    // With none named the whole body turns.
+    pose = rest;
+    moved.assign(5, false);
+    CHECK(first_person::TurnBones(s, turn, {}, pose, moved));
+    CHECK(moved == std::vector<bool>(5, true) && Near(pose[3].t.Y, 3));
+
+    // A skeleton without the bone is not turned at all.
+    pose = rest;
+    moved.assign(5, false);
+    CHECK(!first_person::TurnBones(s, turn, {"hip", "gone"}, pose, moved));
+    CHECK(moved == std::vector<bool>(5, false) && Near(pose[2].t.X, 5));
 }
 
 // [head] lean_from: the body leans with a first-person lean, the head moved as
@@ -4094,6 +4138,7 @@ int main() {
     Run("TestIm2dQuadIdiom", [] { TestIm2dQuadIdiom(); });
     Run("TestFollow", [] { TestFollow(); });
     Run("TestHead", [] { TestHead(); });
+    Run("TestTurnBodyExcept", [] { TestTurnBodyExcept(); });
     Run("TestHeadLean", [] { TestHeadLean(); });
     Run("TestForeground", [] { TestForeground(); });
     Run("TestFirstPerson", [] { TestFirstPerson(); });

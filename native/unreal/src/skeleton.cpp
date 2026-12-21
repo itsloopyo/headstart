@@ -62,18 +62,6 @@ bool ZeroAndOne(std::int32_t a, std::int32_t b) { return (a == 0 && b == 1) || (
 
 }  // namespace
 
-int Skeleton::Find(const std::string& name) const {
-    for (int i = 0; i < bones; ++i)
-        if (_stricmp(names[static_cast<std::size_t>(i)].c_str(), name.c_str()) == 0) return i;
-    return -1;
-}
-
-bool Skeleton::Under(int bone, int ancestor) const {
-    for (int at = bone; at >= 0; at = parent[static_cast<std::size_t>(at)])
-        if (at == ancestor) return true;
-    return false;
-}
-
 Animator::Animator(const ue::Discovery& discovery, const cu::Reflection& refl, const std::string& probeBone)
     : d_(discovery), probes_{probeBone} {
     const std::uintptr_t pe = discovery.processEvent;

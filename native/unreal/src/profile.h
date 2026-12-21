@@ -304,6 +304,12 @@ struct FirstPerson {
     // forward walk whichever way the character moves. Unset leaves the body to
     // the game.
     std::optional<double> turnBodyYaw;
+    // turn_body_except, with turn_body_yaw and no module: bones left, with all
+    // below them, where the animation put them. For a bone the game hangs its
+    // own camera from: turned to the view it turns that camera, which turns
+    // ControlRotation, which is the view, and the view spins (Jedi: Fallen
+    // Order's camera_game).
+    std::vector<std::string> turnBodyExcept;
     // follow_camera, with [[module]] unreal.gta_trilogy.steering, which needs
     // it: how the game's own on-foot camera follows the character, which is
     // what the module holds still. "trailing" keeps its place and is pulled

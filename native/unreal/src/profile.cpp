@@ -506,6 +506,11 @@ Profile Parse(const std::string& text, const std::string& source) {
             if (!(*yaw >= -180 && *yaw <= 180)) r.Fail("[first_person] turn_body_yaw must be from -180 to 180 degrees");
             f.turnBodyYaw = *yaw;
         }
+        f.turnBodyExcept = r.Strings(*t, "turn_body_except", true);
+        for (const std::string& bone : f.turnBodyExcept)
+            if (bone.empty()) r.Fail("[first_person] turn_body_except must name bones");
+        if (!f.turnBodyExcept.empty() && !f.turnBodyYaw)
+            r.Fail("[first_person] turn_body_except needs turn_body_yaw");
         if (const auto follow = r.String(*t, "follow_camera")) {
             if (*follow == "trailing") f.followCamera = FirstPerson::FollowCamera::Trailing;
             else if (*follow == "turning") f.followCamera = FirstPerson::FollowCamera::Turning;
@@ -677,6 +682,8 @@ Profile Parse(const std::string& text, const std::string& source) {
     if (p.firstPerson && p.firstPerson->turnBodyYaw && steerings && !turnsBody)
         r.Fail("[first_person] turn_body_yaw cannot go with [[module]] " + p.modules.front() +
                ", which turns the body its own way");
+    if (p.firstPerson && !p.firstPerson->turnBodyExcept.empty() && !p.modules.empty())
+        r.Fail("[first_person] turn_body_except cannot go with a [[module]]: only the body turn made on the bones reads it");
     if (p.firstPerson && p.firstPerson->followCamera && !turnsBody)
         r.Fail("[first_person] follow_camera goes with [[module]] unreal.gta_trilogy.steering, which holds that camera");
     // The body turn runs after the lean and would turn the lean with the body,

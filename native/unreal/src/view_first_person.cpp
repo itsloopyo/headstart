@@ -478,7 +478,7 @@ void FirstPersonCamera::TurnBody(std::uintptr_t pawn, std::uintptr_t mesh, doubl
     bodyTurner_->DrawNow(mesh);
     if (!bodyTurnLogged_ || !*bodyTurnLogged_) {
         bodyTurnLogged_ = true;
-        log::Line("first person: the body is drawn turned to the view's yaw%+.0f", *section_.turnBodyYaw);
+        log::Line("first person: the body is asked to turn to the view's yaw%+.0f", *section_.turnBodyYaw);
     }
 }
 

@@ -1624,7 +1624,8 @@ void StartFirstPerson(const ue::Discovery& discovery, const cameraunlock::memory
         if (g_head && !g.profile.head->leanFrom.empty()) g_firstPerson->LeanHeadWith(*g_head);
         // The GTA Trilogy's steering turns the actor itself.
         if (g.profile.firstPerson->turnBodyYaw && g.profile.modules.empty()) {
-            g_bodyTurner.emplace(AnimatorWith(discovery, g.profile.firstPerson->bone), discovery, *g.refl);
+            g_bodyTurner.emplace(AnimatorWith(discovery, g.profile.firstPerson->bone), discovery, *g.refl,
+                                 g.profile.firstPerson->turnBodyExcept);
             g_firstPerson->TurnBodyWith(*g_bodyTurner);
         }
         feature::On("first-person");

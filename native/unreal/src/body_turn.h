@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include <Windows.h>
@@ -25,10 +26,32 @@ namespace uht::first_person {
 namespace cu = ::cameraunlock::unreal;
 using ::cameraunlock::camera::head_bones::Xf;
 
+// Turns every bone of `pose` about the mesh's origin and marks it moved, but
+// for the bones of `except` and all below them, which keep the animation's
+// place. False, with nothing turned, when the skeleton lacks one of `except`.
+inline bool TurnBones(const skeleton::Skeleton& s, const cu::FQuat4d& turn, const std::vector<std::string>& except,
+                      std::vector<Xf>& pose, std::vector<bool>& moved) {
+    std::vector<int> kept;
+    for (const std::string& name : except) {
+        const int bone = s.Find(name);
+        if (bone < 0) return false;
+        kept.push_back(bone);
+    }
+    for (std::size_t i = 0; i < pose.size(); ++i) {
+        bool keep = false;
+        for (const int bone : kept) keep = keep || s.Under(static_cast<int>(i), bone);
+        if (keep) continue;
+        pose[i] = ::cameraunlock::camera::head_bones::Compose({turn, {0, 0, 0}}, pose[i]);
+        moved[i] = true;
+    }
+    return true;
+}
+
 class BodyTurner : public skeleton::Job {
 public:
     // Throws when the build lacks Actor:K2_GetActorRotation.
-    BodyTurner(skeleton::Animator& animator, const ue::Discovery& discovery, const cu::Reflection& refl);
+    BodyTurner(skeleton::Animator& animator, const ue::Discovery& discovery, const cu::Reflection& refl,
+               std::vector<std::string> except);
 
     // Game thread, every frame the view is at the eye: `mesh`, the body of
     // `pawn`, is drawn with the actor facing `yaw` from the next pose on. A
@@ -61,6 +84,8 @@ private:
     const ue::Discovery& d_;
     cu::ScriptFunction actorRotation_;
     std::size_t real_ = 4;
+    std::vector<std::string> except_;
+    std::uintptr_t missingLoggedFor_ = 0;  // the mesh last logged as lacking one of except_
     SRWLOCK lock_ = SRWLOCK_INIT;
     std::vector<Wanted> wanted_;
 };
