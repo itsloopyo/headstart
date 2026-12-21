@@ -3,9 +3,12 @@
 
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "red_frame.h"
@@ -112,6 +115,126 @@ private:
         float translation[2] = {};
     };
     std::vector<Seen> first_;
+};
+
+// The crosshairs of a car's mounted weapons, each with the widgets its script
+// puts on a target with ProjectWorldToScreen and SetTranslation: the missiles'
+// lock and, in the chase camera, the guns' two reticles (final.redscripts,
+// UpdateLockingAnimationWidgetTranslation and UpdateTranslation). Both derive
+// from gameuiCrosshairBaseGameController, whose watched functions find them. Not
+// yet seen in the game.
+struct MountedCrosshair {
+    const char* controller;
+    std::array<const char*, 2> markers;  // null for none
+};
+inline constexpr MountedCrosshair kMounted[] = {
+    {"gameuiDriverCombatMountedMissileLauncherCrosshairGameController", {"lockingAnimationWidget", nullptr}},
+    {"gameuiDriverCombatMountedPowerWeaponCrosshairGameController", {"reticleLeft", "reticleRight"}},
+};
+
+// What a widget's place in its parent follows from beside its margin. How far
+// a unit of margin moves a widget is not the same for every one (kBracketScale),
+// and what decides it is not known. Two widgets placed alike move alike, which
+// is all that is taken from this.
+struct Placement {
+    const void* parentClass = nullptr;
+    std::int64_t anchor = 0, hAlign = 0, vAlign = 0;  // inkEAnchor, inkEHorizontalAlign, inkEVerticalAlign
+    bool operator==(const Placement&) const = default;
+};
+// inkEAnchor's last value that anchors to a point, BottomRight. The rest
+// stretch the widget, whose margin then sizes it as well as moving it.
+inline constexpr std::int64_t kLastPointAnchor = 8;
+
+// A widget above a marker that holds the crosshair's margin: what landed, not
+// what was asked for, which the layout can bound (MarginGate).
+struct MovedRoot {
+    float margin[2];
+    Placement placement;
+};
+
+// What a marker's margin takes back off it for the `roots` above it. The script
+// puts it on its target by `translation`, in units of the whole 3840x2160
+// layout, so nothing between them scales it. Until then the translation is
+// exactly zero, and a marker on screen is part of the crosshair and goes with it:
+// the guns' reticles in the chase camera with no target in range yet. The script
+// hides the missiles' lock without a target, and the guns' reticles in first
+// person. None when a root does not move the marker as the marker's own margin
+// does, as far as is known.
+struct Shove {
+    float left = 0, top = 0;
+};
+inline std::optional<Shove> MarkerShove(const Placement& marker, const std::vector<MovedRoot>& roots, const float translation[2]) {
+    Shove out;
+    if (translation[0] == 0 && translation[1] == 0) return out;
+    for (const MovedRoot& r : roots) {
+        if (marker.anchor > kLastPointAnchor || !(r.placement == marker)) return std::nullopt;
+        out.left += r.margin[0];
+        out.top += r.margin[1];
+    }
+    return out;
+}
+
+// Whether the script still puts a marker on a target. The guns' script writes a
+// reticle's translation only for a weapon in its list of targets, and neither
+// hides nor resets one that has dropped off the list, so in the chase camera it
+// can stay on screen where it was last put. A marker on a target moves across the
+// picture as the drawn view turns; one that has not for kStaleTurns ticks that
+// turned the view is stale. It keeps the shove it was last put there under, and
+// so goes with the crosshair from there on.
+class TargetHold {
+public:
+    // The shove to take off, `now` while the marker is on a target. `forward`:
+    // the drawn view's.
+    Shove See(const float translation[2], const float forward[3], const Shove& now) {
+        const bool put = !seen_ || translation[0] != at_[0] || translation[1] != at_[1];
+        const float dx = forward[0] - forward_[0], dy = forward[1] - forward_[1], dz = forward[2] - forward_[2];
+        if (put) {
+            seen_ = true;
+            turns_ = 0;
+            at_[0] = translation[0], at_[1] = translation[1];
+            last_ = now;
+        } else if (dx * dx + dy * dy + dz * dz > kTurned * kTurned) {
+            turns_ = std::min(turns_ + 1, kStaleTurns);
+        }
+        // Slow turning adds up to a tick that counts.
+        if (put || dx * dx + dy * dy + dz * dz > kTurned * kTurned)
+            forward_[0] = forward[0], forward_[1] = forward[1], forward_[2] = forward[2];
+        return turns_ >= kStaleTurns ? last_ : now;
+    }
+
+    static constexpr int kStaleTurns = 10;
+
+private:
+    static constexpr float kTurned = 1e-3f;  // radians, about 0.06 degrees
+    bool seen_ = false;
+    int turns_ = 0;
+    float at_[2] = {}, forward_[3] = {};
+    Shove last_;
+};
+
+// A marker's margin with the shove taken off it. What it held before, which the
+// script leaves alone, is kept under ours.
+class MarkerMargin {
+public:
+    // The margin to write (left, top) over `current`.
+    void For(const float current[2], const Shove& shove, float out[2]) {
+        if (!HoldsOurs(current)) rest_[0] = current[0], rest_[1] = current[1];
+        out[0] = rest_[0] - shove.left;
+        out[1] = rest_[1] - shove.top;
+    }
+    void Wrote(const float landed[2]) {
+        wrote_ = true;
+        last_[0] = landed[0], last_[1] = landed[1];
+    }
+    bool HoldsOurs(const float current[2]) const {
+        return wrote_ && std::fabs(last_[0] - current[0]) < 1e-3f && std::fabs(last_[1] - current[1]) < 1e-3f;
+    }
+    const float* Rest() const { return rest_; }
+    bool EverWrote() const { return wrote_; }
+
+private:
+    bool wrote_ = false;
+    float last_[2] = {}, rest_[2] = {};
 };
 
 // The engine positions some crosshair roots itself (a smart weapon's lock-on).

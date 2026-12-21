@@ -378,6 +378,125 @@ void ACarBracketOnALockedTargetTakesNoneOfTheCrosshairsMove() {
     }
 }
 
+void AMountedWeaponsLockMarkerStaysOnItsTarget() {
+    namespace place = crosshair_place;
+    // 1920x1080 at an inverse UI scale of 2. The script puts the marker at the
+    // target's place on the drawn picture, in units of the 3840x2160 layout, and
+    // two nested roots each hold the crosshair's margin. `unit`: how far a unit
+    // of margin moves a widget placed as these are.
+    const double eye[3] = {0, 0, 0};
+    const float target[3] = {6, 40, 2}, aim[3] = {0, 100, 0};
+    const int canvas = 0;
+    const place::Placement centred{&canvas, 4, 0, 0};
+    for (const float unit : {1.0f, 2.0f}) {
+        place::MarkerMargin marker;
+        float held[2] = {12, -5};  // what the layout gives it
+        for (const double yawDeg : {0.0, 25.0, -25.0, 10.0}) {
+            const double half = yawDeg * 0.5 * 3.14159265358979 / 180.0;
+            const float drawn[4] = {0, 0, static_cast<float>(std::sin(half)), static_cast<float>(std::cos(half))};
+            float left, top, x, y, out[2];
+            CHECK(place::MarginFor(drawn, eye, aim, 60, 1920, 1080, 2, left, top));
+            CHECK(place::MarginFor(drawn, eye, target, 60, 1920, 1080, 2, x, y));
+            const float translation[2] = {x * 2, y * 2};
+            // The second root's margin was bounded by its layout.
+            const float landed = left * 0.75f;
+            const std::optional<place::Shove> shove =
+                place::MarkerShove(centred, {{{left, top}, centred}, {{landed, top}, centred}}, translation);
+            CHECK(shove.has_value());
+            if (!shove) return;
+            marker.For(held, *shove, out);
+            // Roots, margin and translation together: the target, off by the layout's own margin.
+            CHECK(uht::test::Near(unit * (left + landed + out[0]) + translation[0], translation[0] + unit * 12, 1e-2));
+            CHECK(uht::test::Near(unit * (2 * top + out[1]) + translation[1], translation[1] - unit * 5, 1e-2));
+            held[0] = out[0], held[1] = out[1];
+            marker.Wrote(held);
+            CHECK(marker.HoldsOurs(held) && marker.Rest()[0] == 12 && marker.Rest()[1] == -5);
+        }
+    }
+    // Under no moved root there is nothing to take off it.
+    const float on[2] = {40, 0}, off[2] = {0, 0};
+    const std::optional<place::Shove> none = place::MarkerShove(centred, {}, on);
+    CHECK(none && none->left == 0 && none->top == 0);
+    // A margin the game wrote since is the one kept, and comes back.
+    place::MarkerMargin marker;
+    const float games[2] = {90, 30};
+    float out[2];
+    marker.For(games, {300, 40}, out);
+    CHECK(out[0] == -210 && out[1] == -10);
+    marker.Wrote(out);
+    marker.For(out, {}, out);
+    CHECK(out[0] == 90 && out[1] == 30);
+    // Not put on a target yet, it is part of the crosshair and goes with it.
+    const std::optional<place::Shove> rides = place::MarkerShove(centred, {{{300, 40}, centred}}, off);
+    CHECK(rides && rides->left == 0 && rides->top == 0);
+}
+
+void AMarkerPlacedUnlikeTheCrosshairsRootIsLeftAlone() {
+    namespace place = crosshair_place;
+    const int canvas = 0, panel = 0;
+    const place::Placement centred{&canvas, 4, 0, 0};
+    const float on[2] = {40, 0};
+    const auto known = [&](const place::Placement& marker, const place::Placement& root) {
+        return place::MarkerShove(marker, {{{300, 40}, centred}, {{300, 40}, root}}, on).has_value();
+    };
+    CHECK(known(centred, centred));
+    CHECK(!known(centred, {&canvas, 0, 0, 0}));
+    CHECK(!known(centred, {&panel, 4, 0, 0}));
+    CHECK(!known(centred, {&canvas, 4, 1, 0}));
+    CHECK(!known(centred, {&canvas, 4, 0, 1}));
+    // Stretched alike, the margin sizes both.
+    const place::Placement fill{&canvas, 15, 0, 0};
+    CHECK(!place::MarkerShove(fill, {{{300, 40}, fill}}, on));
+}
+
+void AReticleItsGunHasNoTargetForGoesWithTheCrosshair() {
+    namespace place = crosshair_place;
+    place::TargetHold hold;
+    const auto forward = [](double deg, float out[3]) {
+        out[0] = static_cast<float>(std::sin(deg * 3.14159265358979 / 180.0));
+        out[1] = static_cast<float>(std::cos(deg * 3.14159265358979 / 180.0));
+        out[2] = 0;
+    };
+    float f[3];
+    // On a target it moves with the drawn view, and the whole shove comes off.
+    for (int i = 0; i <= 20; ++i) {
+        forward(i, f);
+        const float t[2] = {100.0f + 20 * i, 10};
+        CHECK(hold.See(t, f, {10.0f * i, 1}).left == 10.0f * i);
+    }
+    // Held still, however long, it is still on it.
+    const float t[2] = {500, 10};
+    for (int i = 0; i < 1000; ++i) CHECK(hold.See(t, f, {200, 1}).left == 200);
+    // Left where it was while the view turns back, it keeps the shove it had
+    // there: from then on it goes as far as the crosshair does.
+    place::Shove s;
+    for (int i = 0; i <= place::TargetHold::kStaleTurns; ++i) {
+        forward(20 - i, f);
+        s = hold.See(t, f, {200 - 10.0f * i, 0});
+    }
+    CHECK(s.left == 200 && s.top == 1);
+    // A slow turn counts as well.
+    place::TargetHold slow;
+    for (int i = 0; i < 2000; ++i) {
+        forward(i * 0.01, f);
+        s = slow.See(t, f, {static_cast<float>(i), 0});
+    }
+    CHECK(s.left == 0);
+    // On a target again at once.
+    const float next[2] = {-300, 10};
+    CHECK(hold.See(next, f, {90, 2}).left == 90);
+}
+
+// As final.redscripts has them, less the m_ of the scripts' own fields.
+void TheMountedWeaponsMarkersAreTheScriptsOwn() {
+    namespace place = crosshair_place;
+    CHECK(std::size(place::kMounted) == 2);
+    CHECK(place::kMounted[0].controller == std::string("gameuiDriverCombatMountedMissileLauncherCrosshairGameController"));
+    CHECK(place::kMounted[0].markers[0] == std::string("lockingAnimationWidget") && !place::kMounted[0].markers[1]);
+    CHECK(place::kMounted[1].controller == std::string("gameuiDriverCombatMountedPowerWeaponCrosshairGameController"));
+    CHECK(place::kMounted[1].markers[0] == std::string("reticleLeft") && place::kMounted[1].markers[1] == std::string("reticleRight"));
+}
+
 void TheSmartBracketsChannelIsTheOneTheEngineDoesNotMove() {
     namespace place = crosshair_place;
     const float rest[2] = {0, 0};
@@ -1022,6 +1141,10 @@ int main() {
     uht::test::Run("AnAimPointBehindTheViewSendsTheCrosshairOffScreen", [] { AnAimPointBehindTheViewSendsTheCrosshairOffScreen(); });
     uht::test::Run("TheMarkersAreInPixelsAndTheCarBracketsInDoubleUnits", [] { TheMarkersAreInPixelsAndTheCarBracketsInDoubleUnits(); });
     uht::test::Run("ACarBracketOnALockedTargetTakesNoneOfTheCrosshairsMove", [] { ACarBracketOnALockedTargetTakesNoneOfTheCrosshairsMove(); });
+    uht::test::Run("AMountedWeaponsLockMarkerStaysOnItsTarget", [] { AMountedWeaponsLockMarkerStaysOnItsTarget(); });
+    uht::test::Run("AMarkerPlacedUnlikeTheCrosshairsRootIsLeftAlone", [] { AMarkerPlacedUnlikeTheCrosshairsRootIsLeftAlone(); });
+    uht::test::Run("AReticleItsGunHasNoTargetForGoesWithTheCrosshair", [] { AReticleItsGunHasNoTargetForGoesWithTheCrosshair(); });
+    uht::test::Run("TheMountedWeaponsMarkersAreTheScriptsOwn", [] { TheMountedWeaponsMarkersAreTheScriptsOwn(); });
     uht::test::Run("TheSmartBracketsChannelIsTheOneTheEngineDoesNotMove", [] { TheSmartBracketsChannelIsTheOneTheEngineDoesNotMove(); });
     uht::test::Run("TheKindSwitchSaysWhichKindEachNameIs", [] { TheKindSwitchSaysWhichKindEachNameIs(); });
     uht::test::Run("TheKindSwitchReadsAJumpTable", [] { TheKindSwitchReadsAJumpTable(); });

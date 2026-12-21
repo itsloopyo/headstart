@@ -12,6 +12,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <cameraunlock/hooks/hook_manager.h>
@@ -89,8 +90,6 @@ constexpr float kReachM = 200.0f;
 // How far off screen a crosshair goes when the aim point is behind the view,
 // in screen sizes (OFFSCREEN_REACH).
 constexpr float kOffScreenReach = 4.0f;
-// A margin this close to another is the same one (GATE_MATCH_EPS).
-constexpr float kMatchUnits = 1.0f;
 
 enum Flag : std::uint8_t { kSeen = 1, kGone = 2, kRewrite = 4 };
 struct Watched {
@@ -131,7 +130,7 @@ void* g_bucketControllerClass = nullptr;
 
 // The parts beyond the weapon's own crosshair. One that fails is logged and
 // left to the game for the run; the crosshair goes on.
-std::atomic<bool> g_bracketsOn{false}, g_hitOn{false}, g_smartOn{false};
+std::atomic<bool> g_bracketsOn{false}, g_hitOn{false}, g_smartOn{false}, g_mountedOn{false};
 
 bool KindOf(void* cls, Kind& kind) {
     if (rtti::IsA(cls, g_bases[0]) || rtti::IsA(cls, g_bases[1])) return kind = Kind::Crosshair, true;
@@ -245,6 +244,12 @@ void Resolve() {
 
     g_bucketControllerClass = rtti::Class(kSmartBucketController);
     g_smartOn = true;
+    bool mounted = false;
+    for (const place::MountedCrosshair& m : place::kMounted) {
+        if (rtti::Class(m.controller)) mounted = true;
+        else note(m.controller);
+    }
+    g_mountedOn = mounted;
 
     // One entry a function, its flags together: a function the classes share
     // through a parent is one function.
@@ -335,6 +340,9 @@ struct Fns {
     void* getTranslation = nullptr;
     void* setTranslation = nullptr;
     void* controller = nullptr;
+    void* anchor = nullptr;
+    void* hAlign = nullptr;
+    void* vAlign = nullptr;
 };
 Fns g_fns;
 
@@ -382,15 +390,37 @@ void ResolveTranslation() {
     g_fns.getTranslation = get;
 }
 
+// What the smart brackets and the mounted weapons' markers need: the way up.
+void ResolveParent() {
+    if (!g_fns.parent) g_fns.parent = Need(rtti::Class("inkWidget"), "GetParentWidget", 0, "inkWidget");
+}
+
+// What only the mounted weapons' markers need on top of that.
+void ResolvePlacement() {
+    ResolveTranslation();
+    ResolveParent();
+    if (g_fns.vAlign) return;
+    void* widget = rtti::Class("inkWidget");
+    const auto need = [&](const char* name) {
+        void* f = Need(widget, name, 0, "inkWidget");
+        const std::uint32_t size = rtti::TypeSize(rtti::ReturnType(f));
+        if (size == 0 || size > sizeof(std::int64_t)) throw std::runtime_error(std::string("a widget's ") + name + " is not an enum");
+        return f;
+    };
+    g_fns.anchor = need("GetAnchor");
+    g_fns.hAlign = need("GetHAlign");
+    g_fns.vAlign = need("GetVAlign");
+}
+
 // What only the smart brackets need on top of that.
 void ResolveSmart() {
     if (g_fns.controller) return;
     ResolveTranslation();
+    ResolveParent();
     void* widget = rtti::Class("inkWidget");
     Fns f = g_fns;
     f.setTranslation = Need(widget, "SetTranslation", 1, "inkWidget");
     if (rtti::TypeSize(rtti::ParamType(f.setTranslation, 0)) != 8) throw std::runtime_error("SetTranslation does not take two floats");
-    f.parent = Need(widget, "GetParentWidget", 0, "inkWidget");
     f.controller = Need(widget, "GetController", 0, "inkWidget");
     g_fns = f;
 }
@@ -721,18 +751,20 @@ void ScanBuckets(const std::vector<rtti::Handle>& roots) {
     g_smart.list = std::move(out);
 }
 
-// How many of the roots this moved a bracket sits under: an ancestor counts
-// when its margin is what this frame wrote (the same file, 2088-2111).
-int Inherited(void* w, float left, float top) {
-    int n = 0;
+// The roots above `w` that hold a margin this wrote, each with what landed
+// (cyberpunk-2077-headtracking modules/builtin_crosshair.lua:2088-2111).
+template <class F>
+void MovedAbove(void* w, F&& each) {
     rtti::Handle node = rtti::CallForHandle(w, g_fns.parent, {});
     for (int i = 0; i < kSmartDepth && node; ++i) {
-        float m[4];
-        Margin(node.get(), m);
-        if (std::fabs(m[0] - left) < kMatchUnits && std::fabs(m[1] - top) < kMatchUnits) ++n;
+        const auto root = g_roots.find(node.Block());
+        if (root != g_roots.end()) {
+            float m[4];
+            Margin(node.get(), m);
+            if (root->second.gate.HoldsOurs(m)) each(node.get(), m);
+        }
         node = rtti::CallForHandle(node.get(), g_fns.parent, {});
     }
-    return n;
 }
 
 void WriteBuckets(float x, float y) {
@@ -747,7 +779,7 @@ void WriteBuckets(float x, float y) {
 // Each bracket is projected onto its target by the engine and then carried
 // off it by the root it sits under; this takes that root's move back off it
 // (the same file, 2113-2199).
-void SmartBrackets(const std::vector<rtti::Handle>& roots, float left, float top, std::uint64_t now) {
+void SmartBrackets(const std::vector<rtti::Handle>& roots, std::uint64_t now) {
     if (!g_smart.scanned || now - g_smart.scannedAt >= kSmartRescanMs) {
         g_smart.scanned = true;
         g_smart.scannedAt = now;
@@ -768,15 +800,10 @@ void SmartBrackets(const std::vector<rtti::Handle>& roots, float left, float top
         log::Line("crosshair: a smart weapon's target brackets are kept on their targets through their %s",
                   g_smart.channel == place::Channel::Translation ? "translation" : "margin");
     }
-    // A move under the match tolerance cannot be told from an ancestor nobody
-    // moved, so below it there is nothing to take back.
-    int inherited = 0;
-    if (std::fabs(left) >= kMatchUnits || std::fabs(top) >= kMatchUnits) {
-        const rtti::Handle first = g_smart.list.front().Lock();
-        if (first) inherited = Inherited(first.get(), left, top);
-    }
-    const float x = -left * inherited, y = -top * inherited;
-    if (inherited == 0 && g_smart.cancel[0] == 0 && g_smart.cancel[1] == 0) return;
+    const rtti::Handle first = g_smart.list.front().Lock();
+    float x = 0, y = 0;
+    if (first) MovedAbove(first.get(), [&](void*, const float m[4]) { x -= m[0], y -= m[1]; });
+    if (x == 0 && y == 0 && g_smart.cancel[0] == 0 && g_smart.cancel[1] == 0) return;
     g_smart.cancel[0] = x, g_smart.cancel[1] = y;
     WriteBuckets(x, y);
 }
@@ -786,11 +813,116 @@ void SmartBack() {
     g_smart.cancel[0] = g_smart.cancel[1] = 0;
 }
 
+// --- A mounted weapon's lock markers -----------------------------------------
+
+struct Marker {
+    rtti::Weak widget;
+    place::TargetHold target;
+    place::MarkerMargin margin;
+};
+std::unordered_map<const void*, Marker> g_markers;  // by the widget's count block
+
+// The widget an inkWidgetRef field of a controller holds, empty for none.
+rtti::Handle FieldWidget(void* ctrl, const char* field) {
+    void* cls = rtti::ClassOf(ctrl);
+    rtti::Property p = rtti::FindProperty(cls, field);
+    // Whether the reflection keeps the scripts' m_ is not known.
+    if (!p.type) p = rtti::FindProperty(cls, std::string("m_") + field);
+    if (!p.type) throw std::runtime_error(std::string("the controller has no ") + field);
+    const rtti::Property widget = rtti::FindProperty(p.type, "widget");
+    if (!widget.type || widget.inHolder || rtti::TypeSize(widget.type) != 16 || widget.offset + 16 > rtti::TypeSize(p.type))
+        throw std::runtime_error(std::string(field) + " is not a reference to a widget");
+    // The words are the game's own weak handle: read, and never released here.
+    rtti::Weak held;
+    std::memcpy(held.Storage(), static_cast<const std::uint8_t*>(rtti::At(ctrl, p)) + widget.offset, 16);
+    rtti::Handle strong = held.Lock();
+    std::memset(held.Storage(), 0, 16);
+    return strong;
+}
+
+void MarkersBack() {
+    for (auto& [block, m] : g_markers) {
+        const rtti::Handle w = m.widget.Lock();
+        if (!w) continue;
+        float cur[4];
+        Margin(w.get(), cur);
+        if (!m.margin.HoldsOurs(cur)) continue;
+        const float back[4] = {m.margin.Rest()[0], m.margin.Rest()[1], cur[2], cur[3]};
+        SetMargin(w.get(), back);
+    }
+    g_markers.clear();
+}
+
+std::int64_t EnumOf(void* w, void* get) {
+    alignas(8) std::int64_t v = 0;
+    rtti::Call(w, get, &v, {});
+    return v;
+}
+
+place::Placement PlacementOf(void* w) {
+    const rtti::Handle parent = rtti::CallForHandle(w, g_fns.parent, {});
+    return {parent ? rtti::ClassOf(parent.get()) : nullptr, EnumOf(w, g_fns.anchor), EnumOf(w, g_fns.hAlign), EnumOf(w, g_fns.vAlign)};
+}
+
+std::string Describe(const place::Placement& p) {
+    return "anchor " + std::to_string(p.anchor) + ", alignment " + std::to_string(p.hAlign) + " and " + std::to_string(p.vAlign);
+}
+
+void KeepMarker(const rtti::Handle& w, const char* field, const float forward[3]) {
+    const place::Placement placement = PlacementOf(w.get());
+    std::vector<place::MovedRoot> above;
+    MovedAbove(w.get(), [&](void* root, const float m[4]) { above.push_back({{m[0], m[1]}, PlacementOf(root)}); });
+    float translation[2];
+    Translation(w.get(), translation);
+    const std::optional<place::Shove> known = place::MarkerShove(placement, above, translation);
+    static bool kept = false, left = false;
+    if (!known && !std::exchange(left, true)) {
+        std::string roots;
+        for (const place::MovedRoot& r : above) roots += "; a root above it has " + Describe(r.placement);
+        log::Line("crosshair: %s of a car's mounted weapon is left where the game puts it, and moves with the crosshair: whether its margin moves it as "
+                  "far as the crosshair's is not known (it has %s%s)",
+                  field, Describe(placement).c_str(), roots.c_str());
+    } else if (known && (known->left != 0 || known->top != 0) && !std::exchange(kept, true)) {
+        log::Line("crosshair: a car's mounted weapon keeps its lock markers on their targets, under %zu roots of the crosshair's", above.size());
+    }
+    Marker& m = g_markers[w.Block()];
+    if (!m.widget.Of()) m.widget = rtti::Weak::Of(w.get());
+    const place::Shove shove = known ? m.target.See(translation, forward, *known) : place::Shove{};
+    if (shove.left == 0 && shove.top == 0 && !m.margin.EverWrote()) return;
+    float cur[4], out[2];
+    Margin(w.get(), cur);
+    m.margin.For(cur, shove, out);
+    const float to[4] = {out[0], out[1], cur[2], cur[3]};
+    SetMargin(w.get(), to);
+    float landed[4];
+    Margin(w.get(), landed);
+    m.margin.Wrote(landed);
+}
+
+void MountedMarkers(const std::vector<rtti::Handle>& live, const std::vector<rtti::Handle>& roots, const float forward[3]) {
+    for (auto it = g_markers.begin(); it != g_markers.end();) it = it->second.widget.Lock() ? std::next(it) : g_markers.erase(it);
+    for (const place::MountedCrosshair& mounted : place::kMounted) {
+        void* cls = rtti::Class(mounted.controller);
+        if (!cls) continue;  // named by Resolve
+        for (const rtti::Handle& ctrl : live) {
+            if (!rtti::IsA(rtti::ClassOf(ctrl.get()), cls)) continue;
+            for (const char* field : mounted.markers) {
+                const rtti::Handle w = field ? FieldWidget(ctrl.get(), field) : rtti::Handle{};
+                if (!w) continue;
+                if (std::any_of(roots.begin(), roots.end(), [&](const rtti::Handle& r) { return r.Block() == w.Block(); }))
+                    throw std::runtime_error(std::string(field) + " is the crosshair's own root");
+                KeepMarker(w, field, forward);
+            }
+        }
+    }
+}
+
 // --- Together ----------------------------------------------------------------
 
 constexpr const char* kBracketsPart = "the car's bracket reticle";
 constexpr const char* kSmartPart = "a smart weapon's target brackets";
 constexpr const char* kHitPart = "the hit and kill markers";
+constexpr const char* kMountedPart = "a mounted weapon's lock markers";
 void Nothing() {}
 
 // The parts first: a weapon crosshair root that cannot be put back throws,
@@ -799,6 +931,7 @@ void ResetAll() {
     Part(g_bracketsOn, kBracketsPart, BracketsBack, Nothing);
     Part(g_smartOn, kSmartPart, SmartBack, Nothing);
     Part(g_hitOn, kHitPart, HitMarkersBack, Nothing);
+    Part(g_mountedOn, kMountedPart, MarkersBack, Nothing);
     ResetRoots();
 }
 
@@ -829,7 +962,8 @@ void Tick() {
     ResolveMargin();
     view::Last v;
     const view::Snapshot snap = view::TickView(v);
-    const std::vector<rtti::Handle> roots = Roots(Live(Kind::Crosshair));
+    const std::vector<rtti::Handle> live = Live(Kind::Crosshair);
+    const std::vector<rtti::Handle> roots = Roots(live);
     Prune(roots);
     if (snap == view::Snapshot::Clean) {
         ResetAll();
@@ -886,9 +1020,18 @@ void Tick() {
         g_smartOn, kSmartPart,
         [&] {
             ResolveSmart();
-            SmartBrackets(roots, left, top, now);
+            SmartBrackets(roots, now);
         },
         SmartBack);
+    Part(
+        g_mountedOn, kMountedPart,
+        [&] {
+            ResolvePlacement();
+            float forward[3];
+            frame::Forward(v.drawn, forward);
+            MountedMarkers(live, roots, forward);
+        },
+        MarkersBack);
     Part(g_hitOn, kHitPart, [&] { HitMarkers(aim); }, HitMarkersBack);
 }
 
@@ -897,6 +1040,7 @@ void Off() {
     Part(g_bracketsOn, kBracketsPart, BracketsBack, Nothing);
     Part(g_smartOn, kSmartPart, SmartBack, Nothing);
     Part(g_hitOn, kHitPart, HitMarkersBack, Nothing);
+    Part(g_mountedOn, kMountedPart, MarkersBack, Nothing);
     g_brackets.clear();
     g_bracketsOf = nullptr;
     g_smart = {};
