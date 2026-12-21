@@ -69,8 +69,15 @@ add_custom_command(TARGET UniversalHeadTracking.4A POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.4A>/manifest.toml)
 
 enable_testing()
-add_executable(uht_4a_tests tests/four_a_tests.cpp)
-target_link_libraries(uht_4a_tests PRIVATE uht_4a_discovery cameraunlock)
+add_executable(uht_4a_tests
+    tests/four_a_tests.cpp
+    tests/render_camera_hook_tests.cpp
+    src/block_view.cpp
+    src/render_camera_view.cpp
+    src/view_hook.cpp
+    src/view_shared.cpp
+)
+target_link_libraries(uht_4a_tests PRIVATE uht_4a_discovery uht_common_marker cameraunlock cameraunlock_hooks minhook ws2_32)
 target_compile_definitions(uht_4a_tests PRIVATE UHT_4A_PROFILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/profiles")
 uht_prerelease_profiles(uht_4a_tests)
 add_test(NAME four_a COMMAND uht_4a_tests)

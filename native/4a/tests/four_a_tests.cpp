@@ -33,6 +33,9 @@
 #include "../../common/tests/profile_dirs.h"
 #include "view_shared.h"
 
+// render_camera_hook_tests.cpp
+void RenderCameraHooks(bool (*check)(bool, const std::string&));
+
 namespace {
 
 using namespace uht::four_a;
@@ -160,6 +163,52 @@ void Frame() {
     same = true;
     for (int i = 0; i < 16; ++i) same = same && Near(item[i], expected[i], 1e-5);
     Check(same, "a lean with no turn leaves the hud item where the drawn camera put it");
+
+    // The use pick's view-projection, built off a leaned and turned camera
+    // with an effect's bob on it, made the clean camera's: every point lands
+    // where the clean camera with the same bob would put it.
+    SharedView posedFar = ToShared(clean);
+    posedFar.location = {posedFar.location.x + 48000, posedFar.location.y - 31000, posedFar.location.z + 900};
+    const Camera pickClean = ToEngine(posedFar, clean);
+    posedFar.rotation = {posedFar.rotation.pitch - 14, posedFar.rotation.yaw + 35, 9};
+    posedFar.location = {posedFar.location.x + 6, posedFar.location.y + 15, posedFar.location.z - 4};
+    const Camera pickDrawn = ToEngine(posedFar, clean);
+    const auto viewProjection = [](const Camera& c, float (&out)[16]) {
+        const double e[3] = {c.position[0] + 0.02 * c.right[0] + 0.03 * c.up[0], c.position[1] + 0.02 * c.right[1] + 0.03 * c.up[1],
+                             c.position[2] + 0.02 * c.right[2] + 0.03 * c.up[2]};
+        const double f[4][4] = {{1.6, 0, 0, 0}, {0, 2.1, 0, 0}, {0, 0, 1.04, 1}, {0, 0, -0.1, 0}};
+        const float* const axes[3] = {c.right, c.up, c.forward};
+        double view[4][4] = {};
+        view[3][3] = 1;
+        for (int a = 0; a < 3; ++a)
+            for (int i = 0; i < 3; ++i) view[i][a] = axes[a][i], view[3][a] -= e[i] * axes[a][i];
+        for (int row = 0; row < 4; ++row)
+            for (int col = 0; col < 4; ++col) {
+                double sum = 0;
+                for (int k = 0; k < 4; ++k) sum += view[row][k] * f[k][col];
+                out[4 * row + col] = static_cast<float>(sum);
+            }
+    };
+    float made[16], wanted[16];
+    viewProjection(pickDrawn, made);
+    viewProjection(pickClean, wanted);
+    const auto apart = [&] {
+        double worst = 0;
+        for (const double ahead : {1.0, 3.0})
+            for (const double side : {-1.0, 0.0, 1.0})
+                for (int col = 0; col < 4; ++col) {
+                    double a = made[12 + col], b = wanted[12 + col];
+                    for (int i = 0; i < 3; ++i) {
+                        const double at = pickClean.position[i] + ahead * pickClean.forward[i] + side * pickClean.right[i];
+                        a += at * made[4 * i + col], b += at * wanted[4 * i + col];
+                    }
+                    worst = std::max(worst, std::fabs(a - b));
+                }
+        return worst;
+    };
+    Check(apart() > 0.5, "the head-posed camera's frustum is not the clean one's");
+    ViewProjectionOntoClean(pickDrawn, pickClean, made);
+    Check(apart() < 1e-3, "and carried onto the clean camera it is, effects and all");
 
     // The hud manager's sway, as FindHudSway reads it: the sine of the
     // turn is this frame's right dotted with the forward it kept, the step is
@@ -865,7 +914,7 @@ struct RenderSynthetic {
         U32(0x98 + 0x38, kSize);
         U32(0x98 + 0x6C, 16);  // NumberOfRvaAndSizes
         U32(0x98 + 0x70 + 3 * 8, kPdata);
-        U32(0x98 + 0x70 + 3 * 8 + 4, 12 * 20);
+        U32(0x98 + 0x70 + 3 * 8 + 4, 12 * 40);
         const char* names[] = {".text", ".rdata", ".data", ".pdata"};
         const std::uint32_t rvas[] = {kText, kRdata, kData, kPdata};
         for (int i = 0; i < 4; ++i) {
@@ -990,6 +1039,30 @@ struct RenderSynthetic {
             Bytes({0xC3});                            // ret
         });
     }
+    // The use pick's camera in the shape FindPickCamera matches: the block's
+    // position copied whole through r8, its forward through r9, the rows of
+    // its view read up to `viewRows`, and a frustum built in the second
+    // argument, or in the first when `ownPlanes` is false.
+    std::uint32_t AddPickCamera(std::uint32_t viewRows = 4, bool ownPlanes = true) {
+        return Function([&] {
+            Bytes({0x53});                                        // push rbx
+            if (ownPlanes) Bytes({0x48, 0x8B, 0xDA});             // mov rbx, rdx
+            else Bytes({0x48, 0x8B, 0xD9});                       // mov rbx, rcx
+            Bytes({0x48, 0x8D, 0x54, 0x24, 0x20});                // lea rdx, [rsp + 0x20]
+            Bytes({0x48, 0x8B, 0xCB});                            // mov rcx, rbx
+            Rip({0x0F, 0x28, 0x05}, block);                       // movaps xmm0, [rip + block]
+            Bytes({0x41, 0x0F, 0x11, 0x00});                      // movups [r8], xmm0
+            Rip({0x0F, 0x28, 0x0D}, block + 0x10);                // movaps xmm1, [rip + block + 0x10]
+            Bytes({0x41, 0x0F, 0x11, 0x09});                      // movups [r9], xmm1
+            for (std::uint32_t row = 0; row < viewRows; ++row)
+                Rip({0x0F, 0x28, 0x1D}, block + 0x40 + 0x10 * row);  // movaps xmm3, [rip + block + 0x40 + row]
+            Rip({0xE8}, build);                                   // call build
+            Bytes({0x48, 0x8B, 0xCB});                            // mov rcx, rbx
+            Rip({0xE8}, finish);                                  // call finish
+            Bytes({0x5B});                                        // pop rbx
+            Bytes({0xC3});                                        // ret
+        });
+    }
 
     Image View() const { return {image.data(), image.size(), 0x140000000ull}; }
 };
@@ -1076,6 +1149,25 @@ void RenderCameraImages() {
         Check(r.found && r.found->hudSway == HudSway{} &&
                   HasNote(*r.found, "discovery: no hud sway, so a head turn or lean still swings the hands and weapon: 0 fields"),
               "a manager that keeps no record of the camera has no sway to keep off the head, and the log says so");
+    }
+    {
+        RenderSynthetic s;
+        const std::uint32_t pick = s.AddPickCamera();
+        const Resolution r = Resolve(s.View(), profile::Profile{});
+        Check(r.found && r.found->pick == PickCamera{pick},
+              "the use pick's camera is the function that hands out the block's position and forward with a frustum made of its view");
+    }
+    {
+        const auto noPick = [](std::vector<std::pair<std::uint32_t, bool>> picks, const std::string& what) {
+            RenderSynthetic s;
+            for (const auto& [rows, ownPlanes] : picks) s.AddPickCamera(rows, ownPlanes);
+            const Resolution r = Resolve(s.View(), profile::Profile{});
+            Check(r.found && r.found->pick == PickCamera{} && HasNote(*r.found, "discovery: no use pick, so what the use key takes follows the head: "), what);
+        };
+        noPick({}, "with none the pick follows the head, and the log says so");
+        noPick({{3, true}}, "one that leaves out a row of the view is not it");
+        noPick({{4, false}}, "nor one that builds the frustum in its first argument");
+        noPick({{4, true}, {4, true}}, "and two are not told apart");
     }
     const auto sway = [](int shape) {
         return Resolve(RenderSynthetic({0x60, 0x78, 0x6C}, false, true, 1, RenderSynthetic::kMovRdiR8, true, 1, 1, shape).View(), profile::Profile{});
@@ -1833,6 +1925,9 @@ void InstalledGame(const std::string& path) {
         // update hands the draw [r15 + 0x180] at 0x285006.
         Check(r.found->crosshair == Crosshair{0x67DBE0, {0x52114C, 0x521172, 0x521198, 0x5211BE}, 0xEDA90, 0xF54EE0, 0x1A0},
               "the crosshair's four ticks are handed to the element draw at 0x67DBE0, and 0xEDA90 sets the viewport 0xF54EE0 keeps at +0x1A0");
+        // Read off this build's code: the pick 0x397F60 gets its frustum,
+        // position and forward from 0x399220.
+        Check(r.found->pick == PickCamera{0x399220}, "what the use key takes is picked off the block by 0x399220");
     }
 
     // The Enhanced Edition, Steam, 2026-08-27 (TimeDateStamp 0x6A9046B0,
@@ -2035,6 +2130,7 @@ int main() {
     Run("HudItems", HudItems);
     Run("RegisterWrites", RegisterWrites);
     Run("KeepRegisters", KeepRegisters);
+    Run("RenderCameraHooks", [] { RenderCameraHooks(Check); });
 #ifdef UHT_PRERELEASE_PROFILES_DIR
     Run("PrereleaseTests", PrereleaseTests);
 #endif

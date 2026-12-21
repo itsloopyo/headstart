@@ -677,4 +677,55 @@ bool FindCrosshair(const Image& img, const Analysis& an, Crosshair& out, Fail& f
     return true;
 }
 
+namespace {
+
+// Whether `fn` is the pick's camera, as FindPickCamera says.
+bool IsPickCamera(const Image& img, const Analysis& an, std::uint32_t fn, const Pipeline& pipeline, const BlockRows& rows) {
+    constexpr int kPlanes = 0, kPosition = 1, kForward = 2;
+    int argument[16], loaded[16];
+    for (int r = 0; r < 16; ++r) argument[r] = loaded[r] = -1;
+    argument[insn::kRdx] = kPlanes, argument[kR8] = kPosition, argument[kR9] = kForward;
+    bool position = false, forward = false, built = false;
+    std::set<std::uint32_t> view;
+    for (const Insn& in : an.Function(fn)) {
+        if (in.vex) return false;
+        const bool row = IsMovapsRip(in) && in.RipTarget() >= pipeline.cameraBlock && in.RipTarget() < pipeline.cameraBlock + kBlockProjection;
+        const std::uint32_t at = row ? in.RipTarget() - pipeline.cameraBlock : 0;
+        if (row && at >= kBlockView) view.insert(at);
+        if (IsXmmStore(in) && in.rep == 0 && in.index == Insn::kNone && in.disp == 0 && in.base >= 0 && in.base < 16) {
+            position = position || (argument[in.base] == kPosition && loaded[in.reg] == static_cast<int>(rows.position));
+            forward = forward || (argument[in.base] == kForward && loaded[in.reg] == static_cast<int>(rows.forward));
+        }
+        if (insn::IsCall(in) && in.relative && in.target == pipeline.frustumBuild) built = built || argument[insn::kRcx] == kPlanes;
+        int moved = -1;
+        const int dst = insn::RegRegDst(in);
+        if (dst != Insn::kNone && in.rex_w)
+            for (int src = 0; src < 16; ++src)
+                if (argument[src] >= 0 && insn::IsMovRegReg(in, dst, src)) moved = argument[src];
+        for (int r = 0; r < 16; ++r) {
+            if (MayWrite(img.At(in.rva), in, r)) argument[r] = -1;
+            if (MayWriteXmm(in, r) || (IsAnyCall(in) && r < 6)) loaded[r] = -1;
+        }
+        if (moved >= 0) argument[dst] = moved;
+        if (row) loaded[in.reg] = static_cast<int>(at);
+    }
+    return position && forward && built && view == std::set<std::uint32_t>{kBlockView, kBlockView + 0x10, kBlockView + 0x20, kBlockView + 0x30};
+}
+
+}  // namespace
+
+bool FindPickCamera(const Image& img, const Analysis& an, const Pipeline& pipeline, const BlockRows& rows, PickCamera& out, Fail& fail) {
+    std::set<std::uint32_t> builders;
+    for (const cameraunlock::memory::x64::Ref& r : an.RelTo(pipeline.frustumBuild))
+        if (const std::uint32_t fn = an.PrimaryOf(r.site)) builders.insert(fn);
+    std::vector<std::uint32_t> found;
+    for (const std::uint32_t fn : builders)
+        if (IsPickCamera(img, an, fn, pipeline, rows)) found.push_back(fn);
+    if (found.size() != 1)
+        return fail("%zu of the %zu functions that build a frustum hand out the block's position and forward with one made of its view, not one",
+                    found.size(), builders.size());
+    out = {found[0]};
+    return true;
+}
+
 }  // namespace uht::four_a

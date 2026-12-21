@@ -126,6 +126,16 @@ struct Crosshair {
     bool operator==(const Crosshair&) const = default;
 };
 
+// The Redux games' pick of what the use key takes (FindPickCamera):
+// camera(player, planes, position, forward) hands the pick the block's position
+// and forward and a frustum made of the block's view and the player's own
+// use distance and angle, and answers whether it did.
+struct PickCamera {
+    std::uint32_t camera = 0;
+
+    bool operator==(const PickCamera&) const = default;
+};
+
 // Metro Exodus's first-person items (FindHudSync). Every attached item's
 // world matrix comes out of one function, place(component, out, flag), as
 // doubles in `out`; the player's hands, weapon and lighter are placed there off
@@ -159,6 +169,9 @@ struct Resolved {
     // RenderCamera only: the crosshair's ticks and their draw, all zero when
     // it was not found and the crosshair stays in the middle of the screen.
     Crosshair crosshair;
+    // RenderCamera only: what the use key takes, zero when not found, and it
+    // then follows the head.
+    PickCamera pick;
     // Block only: where the first-person items are placed, all zero when it
     // was not found and a lean still shows the sides of the gun.
     HudSync hudSync;
@@ -272,6 +285,18 @@ bool FindHudSway(const Analysis& an, std::uint32_t block, const BlockRows& rows,
 // Redux crosshair following the head, with g_show_crosshair on in both games'
 // user.cfg (2026-12-06).
 bool FindCrosshair(const Image& img, const Analysis& an, Crosshair& out, Fail& fail);
+
+// What the use key takes (metro.exe 0x399220, 2026 Steam build). Of the
+// functions that hand a view-projection to the routine that builds the
+// block's own frustum, the one that
+//   - copies the block's position row whole through its third argument and its
+//     forward row through its fourth (movaps xmm0, [rip + block] ; movups [rbp], xmm0),
+//   - reads all four rows of the block's view, and
+//   - has the frustum built in its second argument.
+// The player's pick (0x397F60) and the query that gathers what is near it
+// (0x398CF0) are its callers. The block is head-posed and this goes past the
+// player's eye, so what the use key took followed the head.
+bool FindPickCamera(const Image& img, const Analysis& an, const Pipeline& pipeline, const BlockRows& rows, PickCamera& out, Fail& fail);
 
 // The function that reads the console variable "hud_sync_with_camera" (the
 // variable's record keeps its value inside itself, and the one slot that

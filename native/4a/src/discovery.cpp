@@ -41,6 +41,11 @@ bool ResolveRenderCamera(const Image& img, const Analysis& an, Resolved& r, Fail
                           Hex(r.crosshair.elementDraw) + " (returning to" + shape::HexList(r.crosshair.returns) +
                           "), and the viewport is set by " + Hex(r.crosshair.setViewport) + " on " + Hex(r.crosshair.context) +
                           ", which keeps it at +" + Hex(r.crosshair.viewport));
+    Optional pickStep;
+    if (!FindPickCamera(img, an, r.pipeline, r.rows, r.pick, pickStep.fail))
+        r.notes.push_back("discovery: no use pick, so what the use key takes follows the head: " + pickStep.why);
+    else
+        r.notes.push_back("discovery: what the use key takes is picked off the camera block by " + Hex(r.pick.camera));
     Optional hudStep;
     HudPlacement hud;
     HudFov hudFov;

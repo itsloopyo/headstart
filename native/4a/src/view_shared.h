@@ -121,4 +121,7 @@ void InstallRenderCamera(const Resolved& resolved, std::uintptr_t moduleBase);
 // correction, which is then reported out of place while it is off.
 void SayOnLayoutCheck(bool zoom, bool weaponView, bool weaponDeclared, bool crosshair, bool crosshairDeclared);
 
+// What the player gets on this build, said once the hooks are in.
+void SayFeatures(const Resolved& resolved, const profile::Profile& prof, bool follows);
+
 }  // namespace uht::four_a::view

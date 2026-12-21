@@ -14,11 +14,9 @@
 #include "view_shared.h"
 
 namespace uht::four_a::view {
-namespace {
 
 namespace log = ::cameraunlock::logging;
 
-// What the player gets on this build, said once the hooks are in.
 void SayFeatures(const Resolved& resolved, const profile::Profile& prof, bool follows) {
     const bool renderCamera = resolved.pipeline.kind == BuilderKind::RenderCamera;
     const bool projection = g_context.projectionM11 != 0;
@@ -66,13 +64,15 @@ void SayFeatures(const Resolved& resolved, const profile::Profile& prof, bool fo
     else feature::On("zoom");
     if (weaponViewOn && weaponDeclared) uht::hold::Require("weapon-view");
     if (crosshairOn && crosshairDeclared) uht::hold::Require("crosshair");
-    if (renderCamera) SayOnLayoutCheck(zoomOn, weaponViewOn, weaponDeclared, crosshairOn, crosshairDeclared);
+    if (renderCamera) {
+        if (resolved.pick.camera) uht::hold::Installed("pick");
+        else uht::hold::Missing("pick", "discovery did not find what the use key is aimed with, so what it takes follows the head");
+        SayOnLayoutCheck(zoomOn, weaponViewOn, weaponDeclared, crosshairOn, crosshairDeclared);
+    }
     if (!g_context.aiming.empty()) feature::On("ads");
     else if (!prof.ads) feature::Off("ads", uht::profile::AdsOff(prof, "no profile says when the sights are up"));
     else feature::Off("ads", "discovery found none of the profile's aiming values on this build");
 }
-
-}  // namespace
 
 void Install(const Resolved& resolved, std::uintptr_t moduleBase, uht::view::Session& session, const profile::Profile& prof,
              double lightMultiplier) {

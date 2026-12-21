@@ -103,6 +103,16 @@ bool EyeTurnFor(EyeRow row, const float* value, EyeTurn& out) {
     return match;
 }
 
+// Whether the last update left the head pose on the block. An answer that
+// matches no turn while it did may have been read just before an update that
+// has published since, or in the middle of one's write, and is asked for once more.
+bool PoseOn() {
+    AcquireSRWLockShared(&g_eyeLock);
+    const bool on = g_eyeTurn.on;
+    ReleaseSRWLockShared(&g_eyeLock);
+    return on;
+}
+
 // Whether an update on another thread was waited out, for an eye that read the
 // block's rows as they stand now: that update may have written them and not
 // yet published them, and the eye is asked again. The wait is bounded in case
@@ -177,6 +187,64 @@ void PublishEye(bool moved, const Camera& clean, const Camera& drawn, float ownM
         g_eyeTurn.drawnM11 = drawnM11;
     }
     ReleaseSRWLockExclusive(&g_eyeLock);
+}
+
+// What the use key takes (discovery.h, FindPickCamera). The pick's camera
+// copies the block's position and forward and builds its frustum from the
+// block's view, all head-posed, so the frustum's build is given the
+// view-projection the clean camera would have made while the pick's camera is
+// on this thread, and the position and forward are put back on the clean
+// camera once it returns. It writes the forward before it builds, so the turn
+// is matched there, by the forward it read.
+using PickCameraFn = std::uintptr_t(__fastcall*)(void* player, void* planes, float* position, float* forward);
+PickCameraFn g_originalPickCamera = nullptr;
+FrustumBuildFn g_originalFrustumBuild = nullptr;
+struct Pick {
+    const float* forward = nullptr;
+    bool turned = false;
+    EyeTurn turn;
+};
+thread_local Pick* t_pick = nullptr;
+Asker g_pickAsker{"pick: what the use key takes was looked for"};
+std::atomic<bool> g_loggedPick{false};
+
+void __fastcall FrustumBuildDetour(void* planes, const void* viewProjection, std::uint32_t mask) {
+    Pick* const pick = t_pick;
+    if (!pick || !EyeTurnFor(EyeRow::Forward, pick->forward, pick->turn)) {
+        g_originalFrustumBuild(planes, viewProjection, mask);
+        return;
+    }
+    alignas(16) float own[16];
+    std::memcpy(own, viewProjection, sizeof(own));
+    ViewProjectionOntoClean(pick->turn.drawn, pick->turn.clean, own);
+    g_originalFrustumBuild(planes, own, mask);
+    pick->turned = true;
+}
+
+std::uintptr_t PickOnce(Pick& pick, void* player, void* planes, float* position, float* forward) {
+    pick.forward = forward;
+    t_pick = &pick;
+    __try {
+        return g_originalPickCamera(player, planes, position, forward);
+    } __finally {
+        t_pick = nullptr;
+    }
+}
+
+std::uintptr_t __fastcall PickCameraDetour(void* player, void* planes, float* position, float* forward) {
+    Pick pick;
+    std::uintptr_t result = PickOnce(pick, player, planes, position, forward);
+    if (static_cast<std::uint32_t>(result) == 0) return result;
+    if (!pick.turned && (AwaitUpdate(EyeRow::Forward, forward, g_pickAsker) || PoseOn()))
+        result = PickOnce(pick, player, planes, position, forward);
+    if (!pick.turned) return result;
+    OntoClean(pick.turn.drawn, pick.turn.clean, position, forward);
+    if (!g_loggedPick.load(std::memory_order_relaxed)) {
+        const double degrees = TurnDegrees(pick.turn.drawn, pick.turn.clean);
+        if (degrees >= 1.0 && !g_loggedPick.exchange(true))
+            log::Line("pick: what the use key takes was looked for from the game's own camera, %.1f degrees from the drawn one", degrees);
+    }
+    return result;
 }
 
 // The hands and weapon (discovery.h, FindHudPlacement). The hud manager puts
@@ -538,6 +606,14 @@ void InstallRenderCamera(const Resolved& resolved, std::uintptr_t moduleBase) {
     Hook(moduleBase + resolved.eye.frame, reinterpret_cast<void*>(&EyeFrameDetour), reinterpret_cast<void**>(&g_originalEyeFrame),
          "the player's eye and its right");
     log::Line("view: made the hook on the player's eye at RVA 0x%X and RVA 0x%X; they hand out the game's own camera", resolved.eye.eye, resolved.eye.frame);
+    if (resolved.pick.camera) {
+        Hook(moduleBase + resolved.pipeline.frustumBuild, reinterpret_cast<void*>(&FrustumBuildDetour),
+             reinterpret_cast<void**>(&g_originalFrustumBuild), "the frustum's build");
+        Hook(moduleBase + resolved.pick.camera, reinterpret_cast<void*>(&PickCameraDetour), reinterpret_cast<void**>(&g_originalPickCamera),
+             "the use pick's camera");
+        log::Line("view: made the hook on the use pick's camera at RVA 0x%X; what the use key takes is looked for from the game's own camera",
+                  resolved.pick.camera);
+    }
     if (resolved.hud.manager) {
         g_placeReturn = moduleBase + resolved.hud.placeReturn;
         g_hudCamera = reinterpret_cast<const float*>(moduleBase + resolved.hudFov.camera);

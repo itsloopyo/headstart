@@ -145,6 +145,32 @@ inline void OntoClean(const Camera& drawn, const Camera& clean, float* position,
     }
 }
 
+// A view-projection the engine built off the drawn camera (row vectors times
+// view times projection), its effects included, made the one the clean camera
+// would have given: a point is first moved as the clean camera is moved onto
+// the drawn one.
+inline void ViewProjectionOntoClean(const Camera& drawn, const Camera& clean, float (&viewProjection)[16]) {
+    const float* const from[3] = {clean.right, clean.up, clean.forward};
+    const float* const to[3] = {drawn.right, drawn.up, drawn.forward};
+    double move[4][4] = {};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            for (int a = 0; a < 3; ++a) move[i][j] += double(from[a][i]) * to[a][j];
+    for (int j = 0; j < 3; ++j) {
+        move[3][j] = drawn.position[j];
+        for (int i = 0; i < 3; ++i) move[3][j] -= double(clean.position[i]) * move[i][j];
+    }
+    move[3][3] = 1;
+    float out[16];
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) {
+            double sum = 0;
+            for (int k = 0; k < 4; ++k) sum += move[r][k] * viewProjection[4 * k + c];
+            out[4 * r + c] = static_cast<float>(sum);
+        }
+    for (int i = 0; i < 16; ++i) viewProjection[i] = out[i];
+}
+
 // The hud manager's record of the camera (discovery.h, HudSway: a lagged
 // forward, the last forward and the last position, three floats each), kept
 // relative to camera `from`, put in the same place relative to `to`.
