@@ -161,6 +161,8 @@ export interface Feature {
   name: string;
   /** Null when the feature is on; why not when it is off. */
   off: string | null;
+  /** Off because something the game's profile counts on was not found or stopped working. */
+  failed: boolean;
 }
 
 interface BackendStatus {

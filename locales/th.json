@@ -189,6 +189,12 @@
     "other": "{count} เกม"
   },
   "finder.placeholder": "ค้นหาเกม",
+  "game.aim_failed.aim": "กระสุนอาจไปตามที่หันมอง ไม่ใช่ตามที่เล็งในเกม",
+  "game.aim_failed.crosshair": "เป้าเล็งอาจไม่ตรงกับจุดที่กระสุนโดน",
+  "game.aim_failed.next": "อาจเกิดจากการอัปเดตเกม คัดลอกรายละเอียดไว้แจ้งปัญหาด้านล่าง แล้วโพสต์ใน Discord",
+  "game.aim_failed.pick": "ของที่ใช้หรือหยิบอาจเป็นไปตามหัว ไม่ใช่ตามจุดที่เล็ง",
+  "game.aim_failed.title": "Head Tracking บางส่วนใช้ไม่ได้ในเกมนี้",
+  "game.aim_failed.weapon-view": "ปืนในมืออาจหลุดจากจุดที่เล็งเมื่อหันหัว",
   "game.copied": "คัดลอกแล้ว",
   "game.copy_report": "คัดลอกรายละเอียดไว้แจ้งปัญหา",
   "game.copy_request": "คัดลอกรายละเอียดไว้ขอโปรไฟล์",

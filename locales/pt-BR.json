@@ -198,6 +198,12 @@
     "other": "Jogos: {count}"
   },
   "finder.placeholder": "Buscar jogo",
+  "game.aim_failed.aim": "Os tiros podem ir para onde você olha, não para onde o jogo mira.",
+  "game.aim_failed.crosshair": "A mira na tela pode não mostrar onde os tiros acertam.",
+  "game.aim_failed.next": "Uma atualização do jogo pode ter causado isso. Copie abaixo os detalhes para relatar um problema e poste no Discord.",
+  "game.aim_failed.pick": "O que você usa ou pega pode seguir sua cabeça, não a mira.",
+  "game.aim_failed.title": "Parte do head tracking não está funcionando neste jogo",
+  "game.aim_failed.weapon-view": "A arma na mão pode se afastar da mira quando você vira a cabeça.",
   "game.copied": "Copiado",
   "game.copy_report": "Copiar os detalhes para relatar um problema",
   "game.copy_request": "Copiar os detalhes para pedir um perfil",

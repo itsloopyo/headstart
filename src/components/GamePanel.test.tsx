@@ -99,6 +99,24 @@ describe("a game's page", () => {
     }
   });
 
+  it("warns what an aim part that failed does to the game, and not about one the game lacks", async () => {
+    const features = [
+      { name: "crosshair", off: "the HUD was not found", failed: true },
+      { name: "aim", off: "the fire routine was not found", failed: true },
+      { name: "pick", off: "the game has none", failed: false },
+    ];
+    const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features };
+    ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
+    await render(game(null, { backend_loaded: true }));
+    const alert = container.querySelector('[role="alert"]')!;
+    expect([...alert.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
+      "Part of head tracking is not working in this game",
+      "Shots may go where you look, not where the game aims.",
+      "The crosshair may not show where your shots land.",
+      "A game update may have caused this. Copy the details for a problem report below and post them on Discord.",
+    ]);
+  });
+
   it("asks for the warning before turning on a game with PunkBuster, and never turns it on itself", async () => {
     const onWarn = vi.fn();
     await render(game("PunkBuster", { auto_note: { key: "auto.manual", args: { anticheat: "PunkBuster" } } }), onWarn);

@@ -6,7 +6,7 @@ import { Check, ClipboardCopy, FlaskConical, FolderOpen, Hand, LoaderCircle, Min
 import { problemOf, Safety, Said, t, type Told } from "@/lib/i18n";
 import { ipc, type GameOptions as Options, type GameRow, type GameStatus, type OldModOffer } from "@/lib/ipc";
 import { hotkeySummary } from "@/lib/options";
-import { featureTitle } from "@/lib/features";
+import { aimFailures, featureTitle } from "@/lib/features";
 import { gameTitle } from "@/lib/game";
 import { backendSteps, type Step } from "@/lib/steps";
 import { isUntested, profileRequest } from "@/lib/untested";
@@ -151,6 +151,7 @@ export const GamePanel = memo(function GamePanel({
   const exe = `${game.name}.exe`;
   const loaded = status?.loaded ?? game.backend_loaded;
   const closed = status?.closed ?? null;
+  const aimFailed = loaded && status?.status ? aimFailures(status.status.features) : [];
   const untested = isUntested(game);
   const manual = manualAnticheat(game);
   // Auto inject's note for such a game says what the page already shows.
@@ -208,6 +209,19 @@ export const GamePanel = memo(function GamePanel({
           <span>
             <Said msg={closed} />
           </span>
+        </div>
+      )}
+
+      {aimFailed.length > 0 && (
+        <div role="alert" className="selectable flex gap-3 rounded-xl border border-caution/40 bg-caution/10 px-4 py-3 text-sm text-ink">
+          <TriangleAlert className="mt-0.5 h-4 w-4 flex-none text-caution" aria-hidden />
+          <div className="space-y-1">
+            <p className="font-semibold">{t("game.aim_failed.title")}</p>
+            {aimFailed.map((what) => (
+              <p key={what}>{what}</p>
+            ))}
+            <p className="text-muted">{t("game.aim_failed.next")}</p>
+          </div>
         </div>
       )}
 

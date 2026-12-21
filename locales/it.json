@@ -198,6 +198,12 @@
     "other": "{count} giochi"
   },
   "finder.placeholder": "Cerca un gioco",
+  "game.aim_failed.aim": "I colpi potrebbero andare dove guardi, non dove mira il gioco.",
+  "game.aim_failed.crosshair": "Il mirino potrebbe non mostrare dove arrivano i colpi.",
+  "game.aim_failed.next": "Può dipendere da un aggiornamento del gioco. Copia qui sotto i dettagli per segnalare un problema e pubblicali su Discord.",
+  "game.aim_failed.pick": "Ciò che usi o raccogli potrebbe seguire la tua testa, non la mira.",
+  "game.aim_failed.title": "Una parte dell'head tracking non funziona in questo gioco",
+  "game.aim_failed.weapon-view": "L'arma in mano potrebbe spostarsi dalla mira quando giri la testa.",
   "game.copied": "Copiato",
   "game.copy_report": "Copia i dettagli per segnalare un problema",
   "game.copy_request": "Copia i dettagli per chiedere un profilo",

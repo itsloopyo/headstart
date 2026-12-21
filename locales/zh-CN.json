@@ -189,6 +189,12 @@
     "other": "{count} 款游戏"
   },
   "finder.placeholder": "搜索游戏",
+  "game.aim_failed.aim": "子弹可能会打向你看的方向，而不是游戏瞄准的地方。",
+  "game.aim_failed.crosshair": "准星可能不会显示子弹的落点。",
+  "game.aim_failed.next": "这可能是游戏更新造成的。请在下方复制问题反馈信息，并发到 Discord。",
+  "game.aim_failed.pick": "你使用或拾取的东西可能会跟着头部走，而不是瞄准点。",
+  "game.aim_failed.title": "头部追踪的部分功能在这款游戏中不起作用",
+  "game.aim_failed.weapon-view": "转头时，手中的枪可能会偏离瞄准点。",
   "game.copied": "已复制",
   "game.copy_report": "复制问题反馈信息",
   "game.copy_request": "复制适配申请信息",

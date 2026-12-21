@@ -207,6 +207,12 @@
     "other": "{count} her"
   },
   "finder.placeholder": "Najít hru",
+  "game.aim_failed.aim": "Střely můžou letět tam, kam se díváš, ne tam, kam hra míří.",
+  "game.aim_failed.crosshair": "Zaměřovač nemusí ukazovat, kam střely dopadnou.",
+  "game.aim_failed.next": "Může za to aktualizace hry. Zkopíruj níže údaje pro nahlášení problému a pošli je na Discord.",
+  "game.aim_failed.pick": "To, co používáš nebo sbíráš, se může řídit hlavou, ne mířením.",
+  "game.aim_failed.title": "Část head trackingu v této hře nefunguje",
+  "game.aim_failed.weapon-view": "Zbraň v ruce se může při otočení hlavy odchýlit od směru míření.",
   "game.copied": "Zkopírováno",
   "game.copy_report": "Zkopírovat údaje pro nahlášení problému",
   "game.copy_request": "Zkopírovat údaje pro žádost o profil",

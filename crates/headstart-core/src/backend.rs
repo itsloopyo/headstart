@@ -4,7 +4,7 @@
 //! A backend as seen from outside the game: where it logs and what its log says about how
 //! far it got. Its options file is `prefs::game`'s.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -141,6 +141,9 @@ pub struct Status {
     /// What the game got of each feature, in the order the backend first logged them,
     /// from its `feature: <name> on` and `feature: <name> off: <reason>` lines.
     pub features: Vec<Feature>,
+    /// The aim parts the log last said were not in place, by their feature names.
+    #[serde(skip)]
+    out: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -148,6 +151,9 @@ pub struct Feature {
     pub name: String,
     /// `None` when the feature is on; why not when it is off.
     pub off: Option<String>,
+    /// It is off because something the profile counts on was not found or stopped working, not
+    /// because the game or its profile does without it (native/common/src/aim_hold.h).
+    pub failed: bool,
 }
 
 fn message(line: &str) -> &str {
@@ -160,15 +166,15 @@ fn message(line: &str) -> &str {
 /// What follows `feature: ` in a log line: `<name> on` or `<name> off: <reason>`.
 fn parse_feature(rest: &str) -> Option<Feature> {
     match rest.split_once(' ') {
-        Some((name, "on")) => Some(Feature { name: name.to_string(), off: None }),
-        Some((name, state)) => state.strip_prefix("off: ").map(|why| Feature { name: name.to_string(), off: Some(why.to_string()) }),
+        Some((name, "on")) => Some(Feature { name: name.to_string(), off: None, failed: false }),
+        Some((name, state)) => state.strip_prefix("off: ").map(|why| Feature { name: name.to_string(), off: Some(why.to_string()), failed: false }),
         None => None,
     }
 }
 
 impl Default for Status {
     fn default() -> Status {
-        Status { phase: Phase::Discovering, view: None, last_line: None, features: Vec::new() }
+        Status { phase: Phase::Discovering, view: None, last_line: None, features: Vec::new(), out: BTreeSet::new() }
     }
 }
 
@@ -191,9 +197,23 @@ impl Status {
             self.view = Some(View::Applied);
         } else if let Some(reason) = m.strip_prefix("view: clean view, ") {
             self.view = Some(View::Clean { reason: reason.to_string(), why: Why::of(reason) });
+        } else if let Some((part, state)) = m.strip_prefix("aim part: ").and_then(|rest| rest.split_once(' ')) {
+            // A part out for a few frames says so, and never says it is back.
+            if state.starts_with("not in place (") && !state.contains("; out again on each frame it is missing") {
+                self.out.insert(part.to_string());
+            } else {
+                self.out.remove(part);
+                if let Some(f) = self.features.iter_mut().find(|f| f.name == part) {
+                    f.failed = false;
+                }
+            }
         } else if let Some(rest) = m.strip_prefix("feature: ") {
             // A later attempt at discovery logs a feature again; its last word stands.
-            if let Some(f) = parse_feature(rest) {
+            if let Some(mut f) = parse_feature(rest) {
+                if f.off.is_none() {
+                    self.out.remove(&f.name);
+                }
+                f.failed = self.out.contains(&f.name);
                 match self.features.iter_mut().find(|e| e.name == f.name) {
                     Some(e) => *e = f,
                     None => self.features.push(f),
@@ -364,7 +384,7 @@ mod tests {
 
     #[test]
     fn an_empty_log_is_still_discovering() {
-        assert_eq!(parse_status(""), Status { phase: Phase::Discovering, view: None, last_line: None, features: Vec::new() });
+        assert_eq!(parse_status(""), Status::default());
     }
 
     #[test]
@@ -379,11 +399,28 @@ mod tests {
         assert_eq!(
             s.features,
             vec![
-                Feature { name: "crosshair".into(), off: Some("no profile names the game's crosshair".into()) },
-                Feature { name: "lean-collision".into(), off: Some("LineTraceSingle was not found".into()) },
-                Feature { name: "head".into(), off: Some("no profile names the character's head bones".into()) },
+                Feature { name: "crosshair".into(), off: Some("no profile names the game's crosshair".into()), failed: false },
+                Feature { name: "lean-collision".into(), off: Some("LineTraceSingle was not found".into()), failed: false },
+                Feature { name: "head".into(), off: Some("no profile names the character's head bones".into()), failed: false },
             ]
         );
+    }
+
+    #[test]
+    fn an_aim_part_that_missed_is_a_failure_until_it_is_in_place() {
+        // As aim_hold.cpp writes them. A part held for a few frames, or waiting for the game, is no failure.
+        let missed = "[1] aim part: aim not in place (the fire routine was not found); head tracking goes on without it\n\
+                      [2] feature: aim off: the fire routine was not found\n\
+                      [3] feature: head off: no profile names the head\n\
+                      [4] aim part: crosshair not in place (the aim could not be traced; out again on each frame it is missing, which is not logged); head tracking goes on without it\n\
+                      [4] feature: crosshair off: the aim could not be traced\n\
+                      [4] aim part: weapon-view waits (the asset is not loaded); head tracking goes on without it\n\
+                      [5] feature: pick on\n";
+        let failed = |log: &str| parse_status(log).features.into_iter().filter(|f| f.failed).map(|f| f.name).collect::<Vec<_>>();
+        assert_eq!(failed(missed), ["aim"]);
+        assert!(failed(&format!("{missed}[6] aim part: aim in place\n[7] feature: aim on\n")).is_empty());
+        assert!(failed(&format!("{missed}[6] aim part: aim waits (the world is not built); head tracking goes on without it\n")).is_empty());
+        assert_eq!(failed(&format!("{missed}[6] feature: aim on\n[7] feature: aim off: a second reason\n")), Vec::<String>::new());
     }
 
     #[test]

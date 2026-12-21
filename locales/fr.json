@@ -198,6 +198,12 @@
     "other": "{count} jeux"
   },
   "finder.placeholder": "Chercher un jeu",
+  "game.aim_failed.aim": "Les tirs peuvent aller là où vous regardez, pas là où le jeu vise.",
+  "game.aim_failed.crosshair": "Le réticule peut ne pas montrer où vos tirs arrivent.",
+  "game.aim_failed.next": "Une mise à jour du jeu peut en être la cause. Copiez ci-dessous les infos pour signaler un problème et postez-les sur Discord.",
+  "game.aim_failed.pick": "Ce que vous utilisez ou ramassez peut suivre votre tête, pas la visée.",
+  "game.aim_failed.title": "Une partie du head tracking ne fonctionne pas dans ce jeu",
+  "game.aim_failed.weapon-view": "L'arme en main peut s'écarter de la visée quand vous tournez la tête.",
   "game.copied": "Copié",
   "game.copy_report": "Copier les infos pour signaler un problème",
   "game.copy_request": "Copier les infos pour demander un profil",

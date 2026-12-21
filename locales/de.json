@@ -198,6 +198,12 @@
     "other": "{count} Spiele"
   },
   "finder.placeholder": "Spiel suchen",
+  "game.aim_failed.aim": "Schüsse landen vielleicht da, wo du hinschaust, nicht wo das Spiel zielt.",
+  "game.aim_failed.crosshair": "Das Fadenkreuz zeigt vielleicht nicht, wo deine Schüsse landen.",
+  "game.aim_failed.next": "Ein Spielupdate kann der Grund sein. Kopiere unten die Infos für eine Fehlermeldung und poste sie auf Discord.",
+  "game.aim_failed.pick": "Was du benutzt oder aufhebst, folgt vielleicht deinem Kopf, nicht dem Ziel.",
+  "game.aim_failed.title": "Ein Teil des Headtrackings funktioniert in diesem Spiel nicht",
+  "game.aim_failed.weapon-view": "Die Waffe kann vom Ziel wegwandern, wenn du den Kopf drehst.",
   "game.copied": "Kopiert",
   "game.copy_report": "Infos für eine Fehlermeldung kopieren",
   "game.copy_request": "Infos für eine Profil-Anfrage kopieren",

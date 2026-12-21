@@ -198,6 +198,12 @@
     "other": "{count} oyun"
   },
   "finder.placeholder": "Oyun ara",
+  "game.aim_failed.aim": "Mermiler oyunun nişan aldığı yere değil, baktığın yere gidebilir.",
+  "game.aim_failed.crosshair": "Nişangâh, mermilerin nereye isabet ettiğini göstermeyebilir.",
+  "game.aim_failed.next": "Bunun nedeni bir oyun güncellemesi olabilir. Aşağıdan sorun bildirimi için bilgileri kopyala ve Discord'da paylaş.",
+  "game.aim_failed.pick": "Kullandığın veya aldığın şey nişanını değil, kafanı takip edebilir.",
+  "game.aim_failed.title": "Kafa takibinin bir kısmı bu oyunda çalışmıyor",
+  "game.aim_failed.weapon-view": "Kafanı çevirdiğinde elindeki silah nişan aldığın yerden kayabilir.",
   "game.copied": "Kopyalandı",
   "game.copy_report": "Sorun bildirimi için bilgileri kopyala",
   "game.copy_request": "Profil isteği için bilgileri kopyala",

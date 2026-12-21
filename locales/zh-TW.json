@@ -189,6 +189,12 @@
     "other": "{count} 款遊戲"
   },
   "finder.placeholder": "尋找遊戲",
+  "game.aim_failed.aim": "子彈可能會打向你看的地方，而不是遊戲瞄準的地方。",
+  "game.aim_failed.crosshair": "準星可能不會顯示子彈命中的位置。",
+  "game.aim_failed.next": "這可能是遊戲更新造成的。請在下方複製問題回報所需資訊，並貼到 Discord。",
+  "game.aim_failed.pick": "你使用或撿起的東西可能會跟著頭部，而不是瞄準位置。",
+  "game.aim_failed.title": "頭部追蹤的部分功能在這款遊戲中無法運作",
+  "game.aim_failed.weapon-view": "轉頭時，手上的槍可能會偏離瞄準位置。",
   "game.copied": "已複製",
   "game.copy_report": "複製問題回報所需資訊",
   "game.copy_request": "複製申請設定檔所需資訊",

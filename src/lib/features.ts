@@ -24,6 +24,13 @@ const KNOWN = [
   "widescreen",
 ] as const;
 
+const AIM_PARTS = ["aim", "crosshair", "weapon-view", "pick"] as const;
+
+/** What goes wrong in the game with each aim part that failed, the shots first. */
+export function aimFailures(features: Feature[]): string[] {
+  return AIM_PARTS.filter((part) => features.some((f) => f.name === part && f.failed)).map((part) => t(`game.aim_failed.${part}`));
+}
+
 /**
  * A feature line as the player reads it. A name no title is known for shows as the
  * backend wrote it, so a new feature is never hidden.

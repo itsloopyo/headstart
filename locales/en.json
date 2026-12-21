@@ -198,6 +198,12 @@
     "other": "{count} games"
   },
   "finder.placeholder": "Find a game",
+  "game.aim_failed.aim": "Shots may go where you look, not where the game aims.",
+  "game.aim_failed.crosshair": "The crosshair may not show where your shots land.",
+  "game.aim_failed.next": "A game update may have caused this. Copy the details for a problem report below and post them on Discord.",
+  "game.aim_failed.pick": "What you use or pick up may follow your head, not the aim.",
+  "game.aim_failed.title": "Part of head tracking is not working in this game",
+  "game.aim_failed.weapon-view": "The held gun may drift off the aim when you turn your head.",
   "game.copied": "Copied",
   "game.copy_report": "Copy the details for a problem report",
   "game.copy_request": "Copy the details for a profile request",

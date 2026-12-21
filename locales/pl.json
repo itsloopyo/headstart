@@ -207,6 +207,12 @@
     "many": "{count} gier"
   },
   "finder.placeholder": "Znajdź grę",
+  "game.aim_failed.aim": "Strzały mogą lecieć tam, gdzie patrzysz, a nie tam, gdzie celuje gra.",
+  "game.aim_failed.crosshair": "Celownik może nie pokazywać, gdzie trafiają strzały.",
+  "game.aim_failed.next": "Przyczyną może być aktualizacja gry. Skopiuj poniżej dane do zgłoszenia problemu i wrzuć je na Discorda.",
+  "game.aim_failed.pick": "To, czego używasz lub co podnosisz, może zależeć od ruchu głowy, a nie od celowania.",
+  "game.aim_failed.title": "Część śledzenia głowy nie działa w tej grze",
+  "game.aim_failed.weapon-view": "Broń w rękach może odchylać się od celu, gdy obracasz głowę.",
   "game.copied": "Skopiowano",
   "game.copy_report": "Skopiuj dane do zgłoszenia problemu",
   "game.copy_request": "Skopiuj dane do prośby o profil",

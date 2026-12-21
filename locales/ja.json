@@ -189,6 +189,12 @@
     "other": "{count}本"
   },
   "finder.placeholder": "ゲームを探す",
+  "game.aim_failed.aim": "弾がゲームのエイムの方向ではなく、顔の向きに飛ぶことがあります。",
+  "game.aim_failed.crosshair": "クロスヘアが着弾する場所を示していないことがあります。",
+  "game.aim_failed.next": "ゲームのアップデートが原因かもしれません。下の「不具合報告用の詳細をコピー」でコピーして、Discordに投稿してください。",
+  "game.aim_failed.pick": "使う物や拾う物が、エイムではなく頭の向きで決まることがあります。",
+  "game.aim_failed.title": "このゲームではヘッドトラッキングの一部が動作していません",
+  "game.aim_failed.weapon-view": "頭を動かすと、構えた銃がエイムの方向からずれることがあります。",
   "game.copied": "コピーしました",
   "game.copy_report": "不具合報告用の詳細をコピー",
   "game.copy_request": "プロファイル依頼用の詳細をコピー",
