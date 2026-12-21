@@ -44,7 +44,8 @@ void BeginClean(CleanSwap& s);
 void EndClean(const CleanSwap& s);
 
 // `bytes` of the player's NiCamera at `camera`, as a copy standing at the
-// clean camera with its worldToCam rebased to match; false when `camera` is not
+// clean camera with its worldToCam rebased to match, inside a clean swap or out
+// of one; false when `camera` is not
 // the player's NiCamera or the layout has no worldToCam.
 bool CleanCopy(std::uintptr_t camera, std::uint8_t* out, std::size_t bytes);
 

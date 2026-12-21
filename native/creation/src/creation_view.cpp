@@ -98,6 +98,9 @@ Shot g_shot;
 // Held over the frame's write and over a clean swap; a swap may run inside
 // the game's update on the same thread.
 std::recursive_mutex g_cameraLock;
+// The outermost clean swap in place, whose saved world is the one the
+// NiCamera's worldToCam was built for; under g_cameraLock.
+const CleanSwap* g_swap = nullptr;
 
 // The last frames' views beside their clean cameras, kept under g_shotLock.
 ship::FramePairs<32> g_pairs;
@@ -523,11 +526,14 @@ void BeginClean(CleanSwap& s) {
     if (!shot.valid || !g->node) return;
     const Layout& L = g->d.layout;
     if (!g_mem.Read(g->node + L.world, s.saved, L.transformSize)) return;
-    if (WriteTransform(g->node + L.world, shot.clean, L.storage)) s.node = g->node;
-    else cameraunlock::memory::SafeWriteBytes(g->node + L.world, s.saved, L.transformSize);
+    if (WriteTransform(g->node + L.world, shot.clean, L.storage)) {
+        s.node = g->node;
+        if (!g_swap) g_swap = &s;
+    } else cameraunlock::memory::SafeWriteBytes(g->node + L.world, s.saved, L.transformSize);
 }
 
 void EndClean(const CleanSwap& s) {
+    if (g_swap == &s) g_swap = nullptr;
     if (s.node) cameraunlock::memory::SafeWriteBytes(s.node + g->d.layout.world, s.saved, g->d.layout.transformSize);
     g_cameraLock.unlock();
 }
@@ -539,8 +545,9 @@ bool CleanCopy(std::uintptr_t camera, std::uint8_t* out, std::size_t bytes) {
         return false;
     const Shot shot = LastShot();
     if (!shot.valid || !g_mem.Read(camera, out, bytes)) return false;
+    const std::uint8_t* builtFor = g_swap && g_swap->node == camera ? g_swap->saved : out + L.world;
     Transform from{};
-    if (!ReadTransform(g_mem, reinterpret_cast<std::uintptr_t>(out) + L.world, L.storage, from)) return false;
+    if (!ReadTransform(g_mem, reinterpret_cast<std::uintptr_t>(builtFor), L.storage, from)) return false;
     float in[4][4], rebased[4][4];
     std::memcpy(in, out + L.worldToCam, sizeof(in));
     RebaseWorldToCam(in, from, shot.clean, shot.orientation, rebased);

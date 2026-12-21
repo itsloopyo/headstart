@@ -72,11 +72,18 @@ std::atomic<ULONGLONG> g_shotLoggedAt{0};
 
 bool IsPlayer(void* actor) { return actor && g_mem.Ptr(reinterpret_cast<std::uintptr_t>(actor)) == g_playerVtable; }
 
+void* AutoAimDetour(void* actor, float distance, char sighted);
+
 std::uintptr_t LaunchClean(void* launch, void* shooter) {
     view::CleanSwap s;
     view::BeginClean(s);
     __try {
-        if (g_aimSeen.load()) g_autoAim(shooter, g_aimDistance.load(), g_aimSighted.load());
+        // As the frame's own solve runs, so BoundDetour hands the projection the
+        // clean camera here too: the swap leaves the NiCamera's worldToCam on
+        // the drawn view. It stays inside the swap, since the solver also reads
+        // the NiCamera itself: solved before the swap, shots flew along the view
+        // (the owner's log, 2026-11-30).
+        if (g_aimSeen.load()) AutoAimDetour(shooter, g_aimDistance.load(), g_aimSighted.load());
         return g_launch(launch);
     } __finally {
         view::EndClean(s);
@@ -128,9 +135,11 @@ void* AutoAimDetour(void* actor, float distance, char sighted) {
     }
     const bool outer = t_solvingForPlayer;
     t_solvingForPlayer = player;
-    void* r = g_autoAim(actor, distance, sighted);
-    t_solvingForPlayer = outer;
-    return r;
+    __try {
+        return g_autoAim(actor, distance, sighted);
+    } __finally {
+        t_solvingForPlayer = outer;
+    }
 }
 
 // The solver picks the actor nearest the screen centre, which the HUD names
