@@ -179,10 +179,10 @@ impl NewGames {
     }
 }
 
-/// The released games a catalog lists, by name: no pre-release profile and no package's dev
-/// build. A game two backends list (its 32 and 64 bit builds) is one game.
-fn released(catalog: &[CatalogBackend]) -> BTreeSet<String> {
-    catalog.iter().flat_map(|b| &b.games).filter(|g| g.prerelease.is_none() && !g.dev_build).map(|g| g.name.clone()).collect()
+/// The released games the Games page lists from a catalog, by name: no pre-release profile and no
+/// package's dev build. A game two backends list (its 32 and 64 bit builds) is one game.
+fn released(catalog: Vec<CatalogBackend>, windows: bool) -> BTreeSet<String> {
+    launch::shown_catalog(catalog, false, windows).into_iter().flat_map(|b| b.games).filter(|g| !g.dev_build).map(|g| g.name).collect()
 }
 
 /// This PC's local date as YYYY-MM-DD.
@@ -252,7 +252,7 @@ fn look(app: &AppHandle) -> Result<(), String> {
     if state.ready().is_err() || app.state::<packages::Packages>().catalog().is_none() {
         return Ok(());
     }
-    let names = released(&launch::listed(app)?);
+    let names = released(launch::listed(app)?, cfg!(windows));
     let day = today();
     let new_games = app.state::<NewGames>();
     let seen = new_games.change(|known| {
@@ -407,7 +407,16 @@ mod tests {
             ),
             backend("unreal-x86", vec![game("Prey")]),
         ];
-        assert_eq!(released(&catalog), names(&["Prey"]));
+        assert_eq!(released(catalog, true), names(&["Prey"]));
+    }
+
+    #[test]
+    fn a_game_that_takes_the_plugin_is_new_only_on_windows() {
+        use headstart_core::catalog::CatalogGame;
+        let game = CatalogGame { name: "Truck".into(), ..CatalogGame::default() };
+        let catalog = vec![CatalogBackend { name: headstart_core::scs::BACKEND.into(), label: "P".into(), games: vec![game], others: Vec::new() }];
+        assert_eq!(released(catalog.clone(), true), names(&["Truck"]));
+        assert!(released(catalog, false).is_empty());
     }
 
     #[test]
