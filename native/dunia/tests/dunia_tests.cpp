@@ -786,6 +786,8 @@ void Profiles() {
     CHECK(Throws([&] {
         pr::Parse(head + "[[gate]]\nkind = \"while_false\"\npath = \"player_camera\"\nunless = [\"sights\"]\n", "t");
     }));
+    // Far Cry 6 stops the player's camera while a vehicle's is in use.
+    CHECK(fc6.gates.size() == 1 && fc6.gates[0].path == pr::Path::PlayerOrVehicleCamera);
     const pr::Profile armed = pr::Parse(head + "[[gate]]\nkind = \"while_false\"\npath = \"player_weapon\"\nreason = \"r\"\n", "t");
     CHECK(armed.gates.size() == 1 && armed.gates[0].path == pr::Path::PlayerWeapon);
     CHECK(Throws([&] { pr::Parse(head + "[[gate]]\nkind = \"while_true\"\npath = \"player_weapon\"\n", "t"); }));

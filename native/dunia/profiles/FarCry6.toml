@@ -19,10 +19,18 @@ cycle_tracking_mode = "PageUp, Ctrl+Shift+K"
 yaw_mode = "PageDown, Ctrl+Shift+N"
 
 # The camera update stops running on the player's camera in the pause menu,
-# the map, photo mode and a load, while the view behind them is still built.
+# the map, photo mode and a load, while the view behind them is still built. Read
+# in the code, not seen in the game: the game takes the camera in use off its
+# update list before it brings in the next (Ubisoft FC_m64d3d12.dll ts 0x6824d119
+# 0x11d95c0), so the player's camera stops for a vehicle's too, and the
+# third-person vehicle view, the passenger's, the helicopter's and the mortar's
+# are counted as play as well (src/dunia_vehicle_camera_discovery.cpp, the Ubisoft
+# and Steam builds). That a vehicle's camera stops updating in the menus as the
+# player's does has not been seen. The lean is held at zero in one: its walls are
+# not checked (src/dunia_vehicle_lean.h).
 [[gate]]
 kind = "while_false"
-path = "player_camera"
+path = "player_or_vehicle_camera"
 reason = "the player's camera is not updating (a menu, photo mode or a load)"
 
 # The player's headlight, which the game turns on in dark places (the sewers),
