@@ -338,7 +338,7 @@ cam::LeanObstruction Asked(void*, const math::Vec3& start, const math::Vec3& dir
 
 }  // namespace
 
-void Install(const dunia::ray::Query& query, const Options& options) {
+std::string Install(const dunia::ray::Query& query, const Options& options) {
     if (options.sights && !query.sights) throw std::runtime_error("the sights are to be read, and the camera update reads no sights byte");
     if ((options.leanRadiusCm || options.aim) && !query.uncastable.empty())
         throw std::runtime_error("the camera update is to cast, and " + query.uncastable);
@@ -350,13 +350,19 @@ void Install(const dunia::ray::Query& query, const Options& options) {
     g.aim = options.aim;
     g.pvp = options.pvp;
     cameraunlock::hooks::InstallHookOrThrow(query.update, &UpdateDetour, &g.update, "the camera update");
+    std::string noVehicles;
     if (options.vehicles) {
         g.vehicles = options.vehicles;
-        cameraunlock::hooks::InstallHookOrThrow(options.vehicles->update, &CameraUpdateDetour, &g.cameraUpdate, "the cameras' own update");
+        try {
+            cameraunlock::hooks::InstallHookOrThrow(options.vehicles->update, &CameraUpdateDetour, &g.cameraUpdate, "the cameras' own update");
+        } catch (const std::runtime_error& e) {
+            noVehicles = e.what();
+        }
     }
     if (g.lean) log::Line("lean: the camera update casts the wall check the view asks for, swept %.0f cm wide", *options.leanRadiusCm);
     if (g.sights) log::Line("ads: the sights byte at +0x%x of the camera's owner is read after each camera update", *query.sights);
     if (g.aim) log::Line("reticle: the camera update traces the shot's line for the crosshair");
+    return noVehicles;
 }
 
 view::LeanQuery Lean() {

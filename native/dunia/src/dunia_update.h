@@ -4,6 +4,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 
 #include "dunia_frame.h"
 #include "dunia_ray_discovery.h"
@@ -35,7 +36,9 @@ struct Options {
     std::optional<dunia::vehicle::Cameras> vehicles;
 };
 
-void Install(const dunia::ray::Query& query, const Options& options);
+// Why the vehicle cameras asked for do not count as play, or empty: the hook on
+// their update did not take, and the player's camera is read without them.
+std::string Install(const dunia::ray::Query& query, const Options& options);
 
 // The wall check for the view being built: none when not installed.
 view::LeanQuery Lean();

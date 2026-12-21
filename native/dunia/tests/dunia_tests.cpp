@@ -30,6 +30,7 @@
 #include "dunia_reticle_math.h"
 #include "dunia_sights_discovery.h"
 #include "dunia_state_discovery.h"
+#include "dunia_update.h"
 #include "dunia_vehicle_camera_discovery.h"
 #include "dunia_view_frame.h"
 #include "dunia_weapon_view.h"
@@ -3538,6 +3539,8 @@ void PvpRoundState() {
     CHECK(!st::Discover(unasked.img, unasked.img.module).found);
 }
 
+#include "dunia_update_tests.inc"
+
 #ifdef UHT_PRERELEASE_PROFILES_DIR
 #include "dunia_tests.prerelease.inc"
 #endif
@@ -3546,6 +3549,7 @@ int main() {
     uht::test::Run("Discovery", [] { Discovery(); });
     uht::test::Run("EyeTrackerHold", [] { EyeTrackerHold(); });
     uht::test::Run("VehicleCameras", [] { VehicleCameras(); });
+    uht::test::Run("CameraInUse", [] { CameraInUse(); });
     uht::test::Run("PvpRoundState", [] { PvpRoundState(); });
     uht::test::Run("DiscoveryX86", [] { DiscoveryX86(); });
     uht::test::Run("ReticleX86", [] { ReticleX86(); });

@@ -210,7 +210,10 @@ struct Parts {
     std::optional<dunia::sights::Pick> pick;
     std::optional<dunia::light::Headlight> light;
     std::optional<dunia::state::PvpRound> pvp;
+    // The vehicle cameras counted as play, and why there are none when the gate
+    // asks for them.
     std::optional<dunia::vehicle::Cameras> vehicles;
+    std::string noVehicles;
 #if !defined(_WIN64)
     std::optional<dunia::reticle::SiteX86> weapon;
     // Far Cry 2's crosshair, and why it is not found when it is not.
@@ -308,10 +311,15 @@ Parts FindParts(const Profile& profile, const Gates& gates) {
                          .found;
 #if defined(_WIN64)
     RefuseX86OnlyGates(profile, gates);
-    if (gates.play == Path::PlayerOrVehicleCamera && parts.update)
-        parts.vehicles = Find("vehicle", "the vehicle cameras", [&] { return dunia::vehicle::Discover(g_mem, map, parts.update->update); },
-                              [&](const auto& f) { return dunia::vehicle::Describe(f, base); })
-                             .found;
+    if (gates.play == Path::PlayerOrVehicleCamera && parts.update) {
+        const auto cameras = Find("vehicle", "the vehicle cameras", [&] { return dunia::vehicle::Discover(g_mem, map, parts.update->update); },
+                                  [&](const auto& f) { return dunia::vehicle::Describe(f, base); });
+        const std::optional<std::string> hooked =
+            cameras.found ? duniarefusal::HookedInto(map, cameras.found->update) : std::nullopt;
+        if (!cameras.found) parts.noVehicles = "the vehicle cameras were not found in the game's code (" + cameras.why + ")";
+        else if (hooked) parts.noVehicles = "another mod has already hooked the cameras' own update, with a hook that leads into " + *hooked;
+        else parts.vehicles = cameras.found;
+    }
     if (gates.pvp)
         parts.pvp = Find("pvp", "the game's PvP round", [&] { return dunia::state::Discover(g_mem, map); },
                          [&](const auto& f) { return dunia::state::Describe(f, base); })
@@ -343,7 +351,6 @@ void RefuseBeforeHooking(const Engine& engine, const Parts& parts, const Profile
     const std::string& game = profile.name;
     for (const dunia::Discovery& d : engine.builders) RefuseIfHooked(map, d.builder, "render camera", game);
     if (parts.update) RefuseIfHooked(map, parts.update->update, "camera update", game);
-    if (parts.vehicles) RefuseIfHooked(map, parts.vehicles->update, "cameras' own update", game);
     if (parts.pick) RefuseIfHooked(map, parts.pick->function, "eye offset's pick", game);
     if (parts.reticle) RefuseIfHooked(map, parts.reticle->update, "crosshair update", game);
     if (parts.reticle && parts.reticle->insidePublish) {
@@ -483,7 +490,10 @@ bool Install(HMODULE self, const Engine& engine, const Parts& parts, const Profi
                       parts.update->uncastable.c_str());
         options.pvp = parts.pvp;
         options.vehicles = parts.vehicles;
-        duniaupdate::Install(*parts.update, options);
+        const std::string notHooked = duniaupdate::Install(*parts.update, options);
+        const std::string& noVehicles = parts.vehicles ? notHooked : parts.noVehicles;
+        if (!noVehicles.empty()) feature::Off("vehicle-cameras", noVehicles + ", so head tracking stops while a vehicle's own camera is in use");
+        else if (parts.vehicles) feature::On("vehicle-cameras");
     }
     std::string noSights;
     std::function<bool()> sightsUp = InstallSights(profile, parts, updateSights, noSights);

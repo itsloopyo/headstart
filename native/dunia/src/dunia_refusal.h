@@ -6,6 +6,7 @@
 #include <Windows.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,6 +24,10 @@ namespace uht::duniarefusal {
 // FC3_d3d11.dll in Far Cry 3 Blood Dragon) or in the executable
 // (FCPrimal.exe).
 std::vector<std::pair<std::wstring, HMODULE>> GameModules();
+
+// Where another mod's hook on `function` in the engine module `map` leads: its
+// DLL's path; none when the function is not hooked.
+std::optional<std::string> HookedInto(const cameraunlock::memory::ModuleMap& map, std::uintptr_t function);
 
 // Another mod already hooked `function` in the engine module `map`: two mods
 // on one function fight over it. `what` names the function for the player.

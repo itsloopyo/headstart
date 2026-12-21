@@ -96,9 +96,9 @@ add_custom_command(TARGET UniversalHeadTracking.Dunia POST_BUILD
 # The tests and dunia_scan run as 64-bit programs; they read the 32-bit
 # builds' code as data, so a 32-bit build has no tests of its own.
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-add_executable(uht_dunia_tests tests/dunia_tests.cpp)
+add_executable(uht_dunia_tests tests/dunia_tests.cpp src/dunia_update.cpp)
 target_include_directories(uht_dunia_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
-target_link_libraries(uht_dunia_tests PRIVATE uht_dunia_discovery)
+target_link_libraries(uht_dunia_tests PRIVATE uht_dunia_discovery cameraunlock_hooks minhook)
 target_compile_definitions(uht_dunia_tests PRIVATE UHT_PROFILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/profiles")
 uht_prerelease_profiles(uht_dunia_tests)
 add_test(NAME dunia COMMAND uht_dunia_tests)

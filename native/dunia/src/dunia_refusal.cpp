@@ -44,9 +44,9 @@ std::string OwnerOf(std::uintptr_t at) {
     return where;
 }
 
-[[noreturn]] void RefuseHook(std::uintptr_t to, const char* what, const std::string& game) {
+[[noreturn]] void RefuseHook(const std::string& owner, const char* what, const std::string& game) {
     throw std::runtime_error("Another mod has already hooked " + game + "'s " + what + ", so HeadStart's head tracking is off and has changed nothing. " +
-                             "The hook leads into " + OwnerOf(to) + ". Remove that mod to use HeadStart here, or play with that mod alone.");
+                             "The hook leads into " + owner + ". Remove that mod to use HeadStart here, or play with that mod alone.");
 }
 
 bool CarriesCameraUnlockMark(const std::wstring& path) {
@@ -80,14 +80,19 @@ std::vector<std::pair<std::wstring, HMODULE>> GameModules() {
     return out;
 }
 
-void RefuseIfHooked(const cameraunlock::memory::ModuleMap& map, std::uintptr_t function, const char* what, const std::string& game) {
+std::optional<std::string> HookedInto(const cameraunlock::memory::ModuleMap& map, std::uintptr_t function) {
     const auto read = [](std::uintptr_t at, void* out, std::size_t n) { return g_mem.Read(at, out, n); };
     const std::optional<std::uintptr_t> to = cameraunlock::hooks::planted::PlantedHook(read, function, map.base, map.end);
-    if (to) RefuseHook(*to, what, game);
+    if (!to) return std::nullopt;
+    return OwnerOf(*to);
+}
+
+void RefuseIfHooked(const cameraunlock::memory::ModuleMap& map, std::uintptr_t function, const char* what, const std::string& game) {
+    if (const std::optional<std::string> owner = HookedInto(map, function)) RefuseHook(*owner, what, game);
 }
 
 void RefuseIfOutside(const cameraunlock::memory::ModuleMap& map, std::uintptr_t at, const char* what, const std::string& game) {
-    if (at < map.base || at >= map.end) RefuseHook(at, what, game);
+    if (at < map.base || at >= map.end) RefuseHook(OwnerOf(at), what, game);
 }
 
 void RefuseIfAModIsLoaded(HMODULE self, const std::string& game) {
