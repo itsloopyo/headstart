@@ -34,8 +34,10 @@ inline HideBy HideComponent(bool ownListTakesIt, std::int32_t localPlayers) {
 // players drawn it stays shown once the player's own list holds a part of
 // the head (hide_components); a profile with none, or a list that takes none,
 // keeps the bone hide, as a face in the player's own view is the worse fault.
-inline bool HideBoneOnBody(std::int32_t localPlayers, bool ownListHidesAny) {
-    return AloneOnScreen(localPlayers) || !ownListHidesAny;
+// Where the player sees a copy of the body without its head (spare_bone), the
+// body keeps the bone whoever is drawn, for its shadow.
+inline bool HideBoneOnBody(std::int32_t localPlayers, bool ownListHidesAny, bool ownCopy) {
+    return !ownCopy && (AloneOnScreen(localPlayers) || !ownListHidesAny);
 }
 
 }  // namespace uht::first_person

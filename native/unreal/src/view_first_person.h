@@ -19,6 +19,7 @@
 #include <cameraunlock/unreal/ue_math.h>
 
 #include "body_turn.h"
+#include "body_copy.h"
 #include "player_hidden.h"
 #include "discovery.h"
 #include "first_person.h"
@@ -219,6 +220,8 @@ private:
     std::vector<const cu::Field*> holdWalk_;
     // Game thread: hide_components kept out of each player's own view through its controller's list.
     std::optional<first_person::PlayerHidden> playerHidden_;
+    // Game thread: [first_person] spare_bone's copies of the players' bodies.
+    std::optional<first_person::BodyCopy> bodyCopy_;
     struct Listed {
         std::uintptr_t controller = 0;
         std::int32_t controllerIndex = -1;

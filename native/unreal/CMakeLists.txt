@@ -85,6 +85,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/weapon_view_fov.cpp
         src/head_bones.cpp
         src/first_person.cpp
+        src/body_copy.cpp
         src/body_turn.cpp
         src/player_hidden.cpp
         src/hide_while_turned.cpp

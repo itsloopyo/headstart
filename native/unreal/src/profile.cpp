@@ -520,6 +520,11 @@ Profile Parse(const std::string& text, const std::string& source) {
                     r.Fail("[first_person] hide_components must read components, not call functions: " + c);
             f.hideComponents.push_back(std::move(path));
         }
+        if (const auto spare = r.String(*t, "spare_bone")) {
+            if (spare->empty()) r.Fail("[first_person] spare_bone must name a bone");
+            if (!f.hideComponents.empty()) r.Fail("[first_person] spare_bone is for a body with no hide_components");
+            f.spareBone = *spare;
+        }
         f.faceViewBefore = r.String(*t, "face_view_before").value_or("");
         for (const std::string& w : r.Strings(*t, "face_view", true)) {
             // "pawn.A.B = aim_x": a path, then a number or aim_x / aim_y.

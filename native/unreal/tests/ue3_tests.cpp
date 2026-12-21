@@ -5243,6 +5243,7 @@ void TestProfileChecks() {
     CHECK(Refused("[first_person]\nbone = \"b_Head\"\nnear_clip_m = 0.03", true));
     CHECK(Refused("[first_person]\nbone = \"b_Head\"\nfacing = \"camera\"", true));
     CHECK(RefusedFor("[first_person]\nbone = \"b_Head\"\naim_by_camera_view = true", "aim_by_camera_view is UE4's and UE5's"));
+    CHECK(RefusedFor("[first_person]\nbone = \"b_Head\"\nspare_bone = \"b_Spare\"", "spare_bone is UE4's"));
     CHECK(RefusedFor("[reticle]\nwidget = \"W\"\nheight = \"controller.H\"", "[reticle] height is UE4's and UE5's"));
     CHECK(Refused("[first_person]\nbody = \"view_target.Mesh\"", true));
     CHECK(Refused("[first_person]\nbone = \"b_Head\"\nhide = [\"b_Cape\"]", true));

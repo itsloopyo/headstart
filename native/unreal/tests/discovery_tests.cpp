@@ -2157,6 +2157,12 @@ void TestFirstPerson() {
     CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nhide_components = [\"pawn\"]\n", "a root"); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nhide_components = [\"pawn.GetMesh()\"]\n", "a call"); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nhide_components = [\"nowhere.Mesh\"]\n", "no root"); }));
+    CHECK(d.firstPerson->spareBone.empty());
+    CHECK(profile::Parse("schema = 1\n[first_person]\nspare_bone = \"Align\"\n", "spare").firstPerson->spareBone == "Align");
+    CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nspare_bone = \"\"\n", "no spare"); }));
+    CHECK(Throws([] {
+        profile::Parse("schema = 1\n[first_person]\nspare_bone = \"Align\"\nhide_components = [\"pawn.Hair\"]\n", "both");
+    }));
     CHECK(d.firstPerson->faceView.empty() && d.firstPerson->faceViewBefore.empty() && d.firstPerson->faceViewUnless.empty());
     const profile::Profile fv = profile::Parse(
         "schema = 1\n[first_person]\nface_view_before = \"AdjustMovementDirection\"\n"

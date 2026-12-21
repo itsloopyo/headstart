@@ -13,6 +13,8 @@
 #include <utility>
 
 #include "check.h"
+#include "body_copy_map.h"
+#include "body_copy_tries.h"
 #include "first_person_hide.h"
 #include "first_person_hold.h"
 #include "view_flight.h"
@@ -306,11 +308,82 @@ void TestHideByPlayers() {
     // The head bone: hidden on the body for one player, left shown in couch co-op once the
     // player's own list holds a part of the head, and hidden as before where it holds none
     // (a profile with no hide_components, or a list that took nothing).
-    CHECK(first_person::HideBoneOnBody(1, false));
-    CHECK(first_person::HideBoneOnBody(1, true));
-    CHECK(first_person::HideBoneOnBody(0, true));
-    CHECK(!first_person::HideBoneOnBody(2, true));
-    CHECK(first_person::HideBoneOnBody(2, false));
+    CHECK(first_person::HideBoneOnBody(1, false, false));
+    CHECK(first_person::HideBoneOnBody(1, true, false));
+    CHECK(first_person::HideBoneOnBody(0, true, false));
+    CHECK(!first_person::HideBoneOnBody(2, true, false));
+    CHECK(first_person::HideBoneOnBody(2, false, false));
+    // The player sees a copy of the body without its head: the body keeps it, alone or not, for its shadow.
+    CHECK(!first_person::HideBoneOnBody(0, false, true));
+    CHECK(!first_person::HideBoneOnBody(1, false, true));
+    CHECK(!first_person::HideBoneOnBody(2, false, true));
+}
+
+// Memory over this test's own buffers.
+struct OwnMemory : cameraunlock::memory::Memory {
+    bool Read(std::uintptr_t addr, void* out, std::size_t size) const override {
+        std::memcpy(out, reinterpret_cast<const void*>(addr), size);
+        return true;
+    }
+};
+
+void TestHeadlessMap() {
+    using Map = std::vector<std::int32_t>;
+    // root 0, spine 1, neck 2, head 3, jaw 4, arm 5 (off the spine), tongue 6 (off the jaw), spare 7 (off the root).
+    const std::vector<int> parents{-1, 0, 1, 2, 3, 1, 4, 0};
+    std::string why;
+    // The head and all under it follow the spare bone, and everything else itself.
+    CHECK((first_person::HeadlessMap(parents, 3, 7, why) == Map{0, 1, 2, 7, 7, 5, 7, 7}));
+    // A spare bone with bones of its own would take them with it, and one of the head's is no spare.
+    CHECK(first_person::HeadlessMap(parents, 3, 1, why).empty() && !why.empty());
+    CHECK(first_person::HeadlessMap(parents, 3, 6, why).empty());
+    CHECK(first_person::HeadlessMap({-1, 0}, 1, 1, why).empty());
+}
+
+void TestCopyTries() {
+    using first_person::CopyTries;
+    const CopyTries::Body body{0x1000, 7, 0x2000};
+    CopyTries tries;
+    CHECK(tries.May(body, 0));
+    // One failure is not the last word, and is not tried again every frame either.
+    tries.Failed(body, 100);
+    CHECK(!tries.May(body, 116));
+    CHECK(!tries.May(body, 100 + CopyTries::kWaitMs - 1));
+    CHECK(tries.May(body, 100 + CopyTries::kWaitMs));
+    // Another mesh, a new mesh at the same address and a new outfit are each a new body.
+    CHECK(tries.May({0x3000, 7, 0x2000}, 116));
+    CHECK(tries.May({0x1000, 8, 0x2000}, 116));
+    CHECK(tries.May({0x1000, 7, 0x4000}, 116));
+    // One that never lasts is given up, until the player leaves the eye.
+    std::uint64_t now = 100;
+    for (int i = 1; i < CopyTries::kMost; ++i) {
+        now += CopyTries::kWaitMs;
+        CHECK(tries.May(body, now));
+        tries.Failed(body, now);
+    }
+    CHECK(!tries.May(body, now + 100 * CopyTries::kWaitMs));
+    tries.Clear();
+    CHECK(tries.May(body, now));
+}
+
+void TestFindBoneMap() {
+    const OwnMemory mem;
+    alignas(8) std::int32_t own[4] = {0, 1, 2, 3}, other[4] = {0, 1, 3, 3}, again[4] = {0, 1, 2, 3};
+    const auto array = [](const std::int32_t* data, std::int32_t num) {
+        return first_person::BoneMapArray{reinterpret_cast<std::uintptr_t>(data), num, 4};
+    };
+    std::string why;
+    // The one array whose entries are their own indices, by where it is in the component.
+    first_person::BoneMapArray component[4] = {array(other, 4), array(own, 3), array(own, 4), {}};
+    const auto find = [&](std::size_t bones) {
+        return first_person::FindBoneMap(mem, reinterpret_cast<std::uintptr_t>(component), sizeof component, bones, why);
+    };
+    CHECK(find(4) == 2 * sizeof(first_person::BoneMapArray));
+    // Two that fit cannot be told apart, and none is written to.
+    component[3] = array(again, 4);
+    CHECK(!find(4).has_value() && !why.empty());
+    component[2] = component[3] = {};
+    CHECK(!find(4).has_value());
 }
 
 void TestHeldField() {
@@ -407,6 +480,9 @@ int main() {
     uht::test::Run("TestFlight", [] { TestFlight(); });
     uht::test::Run("TestPlayerAmong", [] { TestPlayerAmong(); });
     uht::test::Run("TestHideByPlayers", [] { TestHideByPlayers(); });
+    uht::test::Run("TestHeadlessMap", [] { TestHeadlessMap(); });
+    uht::test::Run("TestCopyTries", [] { TestCopyTries(); });
+    uht::test::Run("TestFindBoneMap", [] { TestFindBoneMap(); });
     uht::test::Run("TestHeldField", [] { TestHeldField(); });
     uht::test::Run("TestHeldMemory", [] { TestHeldMemory(); });
     uht::test::Run("TestLookDue", [] { TestLookDue(); });

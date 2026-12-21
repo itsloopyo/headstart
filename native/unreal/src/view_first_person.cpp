@@ -49,6 +49,14 @@ FirstPersonCamera::FirstPersonCamera(Scene& scene, Gates& gates, const ue::Disco
             log::Line("first person: hide_components hide from every view, mirrors included: %s", e.what());
         }
     }
+    if (!section.spareBone.empty()) {
+        try {
+            bodyCopy_.emplace(discovery, refl, section.bone, section.spareBone);
+        } catch (const std::exception& e) {
+            log::Line("first person: %s is hidden on the body, in its shadow and every view, as the player cannot be shown a "
+                      "copy without it: %s", section.bone.c_str(), e.what());
+        }
+    }
     for (auto& why : holdWhy_) why.assign(section.hold.size(), std::string{});
     for (const profile::FirstPerson::HoldWrite& h : section.hold)
         log::Line("first person: holds %s at %g while the view is at the eye", h.path.text.c_str(), h.value);
@@ -287,8 +295,9 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
     const bool atEye = view.drawn && !view.flying;
     const std::int32_t localPlayers = scene_.LocalPlayerCount(controller);
     const bool ownListHides = !section_.hideComponents.empty() && HideComponents(controller, player, atEye, localPlayers);
-    const bool hideBone = first_person::HideBoneOnBody(localPlayers, ownListHides);
-    if (atEye) {
+    const bool ownCopy = bodyCopy_ && bodyCopy_->Update(player, controller, pawn, mesh, atEye);
+    const bool hideBone = first_person::HideBoneOnBody(localPlayers, ownListHides, ownCopy);
+    if (atEye && !ownCopy) {
         const std::int32_t by = (first_person::AloneOnScreen(localPlayers) ? 1 : localPlayers) * (hideBone ? 1 : -1);
         if (by != headHiddenBy_[p]) {
             headHiddenBy_[p] = by;
