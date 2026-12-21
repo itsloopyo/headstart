@@ -71,6 +71,7 @@ const BACKENDS: &[(&str, Support)] = &[
     ("obscure", Support::OwnOnly(NOT_YET)),
     ("odyssey", Support::OwnOnly(NOT_YET)),
     ("pdb", Support::OwnOnly(NOT_YET)),
+    ("prism3d", Support::OwnOnly(NOT_YET)),
     ("rage", Support::OwnOnly(NOT_YET)),
     ("re-engine", Support::OwnOnly(NOT_YET)),
     ("red", Support::OwnOnly(NOT_YET)),

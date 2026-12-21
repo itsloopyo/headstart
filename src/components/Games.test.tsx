@@ -26,6 +26,7 @@ const ipc = vi.hoisted(() => ({
   downloadPackage: vi.fn(),
   deletePackage: vi.fn(),
   packageSettings: vi.fn(),
+  pluginState: vi.fn(),
   newGames: vi.fn(),
   dismissNewGames: vi.fn(),
   onNewGames: vi.fn(),
@@ -49,6 +50,7 @@ let root: Root;
 let newGamesListed!: () => void;
 
 beforeEach(() => {
+  ipc.pluginState.mockResolvedValue(null);
   // The test environment's localStorage keeps nothing; the window's WebView2 one does.
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });

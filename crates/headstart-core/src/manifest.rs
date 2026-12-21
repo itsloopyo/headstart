@@ -334,6 +334,9 @@ pub struct EngineInfo {
     /// Whether one of the claiming backend's profiles names the game; `None` when no
     /// backend claims it.
     pub profile: Option<Profiled>,
+    /// The game loads the backend itself, as a plugin the player sets up (`scs`): HeadStart loads
+    /// nothing into it.
+    pub plugin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -456,7 +459,7 @@ impl Backends {
             prerelease,
             online_warning,
         };
-        let info = EngineInfo { engine: engine.engine, label: entry.name.clone(), supported: dll.is_some(), backend, profile: Some(profile) };
+        let info = EngineInfo { engine: engine.engine, label: entry.name.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: false };
         Ok((Identity { engine, info, dll }, Some(entry.clone())))
     }
 
@@ -491,6 +494,7 @@ impl Backends {
                 supported: false,
                 backend: "none".to_string(),
                 profile: None,
+                plugin: false,
             };
             return Ok(Identity { engine, info, dll: None });
         };
@@ -512,7 +516,7 @@ impl Backends {
         } else {
             backend
         };
-        let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile) };
+        let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: b.name == crate::scs::BACKEND };
         Ok(Identity { engine, info, dll })
     }
 }
@@ -658,13 +662,14 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn every_native_backend_but_unity_is_guarded() {
+    fn every_native_backend_headstart_loads_but_unity_is_guarded() {
         let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native");
         let mut names = Vec::new();
         for e in std::fs::read_dir(&native).unwrap() {
             let Ok(text) = std::fs::read_to_string(e.unwrap().path().join(MANIFEST_NAME)) else { continue };
             let name = toml::from_str::<toml::Table>(&text).unwrap()["name"].as_str().unwrap().to_string();
-            if name != "unity" {
+            // A plugin the game loads itself has no start for HeadStart to guard.
+            if name != "unity" && name != crate::scs::BACKEND {
                 names.push(name);
             }
         }

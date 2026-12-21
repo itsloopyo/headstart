@@ -299,8 +299,12 @@ fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
 }
 
 /// The relay for a game that has a backend loaded, from the port its options file holds. The
-/// backend is the one in the game, which the backends in use may no longer have.
-fn relay_of(pid: u32, exe: &Path) -> Result<Option<Relay>, String> {
+/// backend is the one in the game, which the backends in use may no longer have. None beside
+/// TruckersMP, which bans for tools.
+pub(crate) fn relay_of(pid: u32, exe: &Path) -> Result<Option<Relay>, String> {
+    if matches!(headstart_core::scs::plugin_in(pid).map_err(|e| e.to_string())?, headstart_core::scs::Plugin::Refused(_)) {
+        return Ok(None);
+    }
     let Some(dll) = process::loaded_backend(pid).map_err(|e| e.to_string())? else { return Ok(None) };
     let file = game::path(&dll, exe).map_err(|e| e.to_string())?;
     let port = game::read_udp_port(&file).map_err(|e| e.to_string())?;
@@ -508,7 +512,7 @@ mod tests {
 
     #[test]
     fn a_program_with_no_window_is_shown_only_when_it_is_or_may_be_a_supported_game() {
-        let info = |supported| EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported, backend: String::new(), profile: None };
+        let info = |supported| EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported, backend: String::new(), profile: None, plugin: false };
         let unseen = |supported| {
             let mut r = row(1, false);
             r.process.window_unseen = true;

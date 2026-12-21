@@ -1,0 +1,6 @@
+name = "prism3d"
+label = "Prism3D backend"
+about = "SCS Software's Prism3D engine: a plugin on SCS's own SDK that the game loads and reads as an input device, feeding the game's own head tracking; it does nothing beside TruckersMP (64-bit only)"
+dll = "UniversalHeadTracking.Prism3D.dll"
+# The two games with a profile are the only ones HeadStart sets up (crates/headstart-core/src/scs.rs).
+needs_profile = true

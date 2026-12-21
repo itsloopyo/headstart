@@ -25,6 +25,7 @@ projects credited below.
 | headshot-runtime (the Headshot tracker) | the commit the submodule pins (`fa1fc99a948bf62068f5667277504e9563f4438b` when this was written) | MIT, copyright itsloopyo | Its `headshot`, `headshot-host` and `headshot-ort` crates are compiled into `headstart.exe` |
 | MinHook, with the Hacker Disassembler Engine (hde32, hde64) it carries | v1.3.4 (`c3fcafdc10146beb5919319d0683e44e3c30d537`) with the one change recorded in `cameraunlock-core/vendor/minhook/LOCAL-CHANGES.md`, via cameraunlock-core | BSD-2-Clause | Statically linked into every native backend DLL except the Java and Kunos ones; the backends' discovery code also calls the disassembler directly |
 | toml++ | v3.4.0 (`30172438cee64926dc41fdd9c11fb3ba5b2ba9de`) | MIT | Header vendored at `native/common/vendor/tomlplusplus/`, compiled into every native backend DLL |
+| SCS SDK headers | 1.14 | MIT | Five headers vendored at `native/prism3d/scs-sdk/include/`, compiled into the Prism3D backend DLL |
 | Harmony (Lib.Harmony), with MonoMod and Mono.Cecil merged into it | 2.2.2 | MIT | `0Harmony.dll` ships in `backend/unity/host/net35`, `backend/unity/host/net472` and `backend/unity/host/legacy` |
 | ONNX Runtime | 1.32.0 | MIT | `onnxruntime.dll`, built from the source of the commit the NuGet package `Microsoft.ML.OnnxRuntime` 1.32.0 names, with the C runtime and the libraries it builds with (listed in its ThirdPartyNotices) linked in, ships in the installer's `webcam` folder, with that source's `LICENSE` and `ThirdPartyNotices.txt` beside it as `onnxruntime-LICENSE.txt` and `onnxruntime-ThirdPartyNotices.txt`; the Linux packages carry `libonnxruntime.so` and the same two files |
 | Headshot models | see below | Headshot Model Licence, copyright itsloopyo | `head-localizer.onnx`, `head-landmarks.onnx` and `pose-c5-int8conv.onnx` ship in the installer's `webcam/models/headshot` folder, from `headshot-runtime/models/headshot`, with the licence beside them as `LICENSE.txt` |
@@ -253,6 +254,32 @@ toml++ includes a UTF-8 decoder based on Bjoern Hoehrmann's
 (https://bjoern.hoehrmann.de/utf-8/decoder/dfa/), which is under the MIT licence:
 
 Copyright (c) 2008-2009 Bjoern Hoehrmann <bjoern@hoehrmann.de>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+## SCS SDK
+
+MIT License
+
+Copyright (C) 2016 SCS Software
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -342,9 +342,23 @@ pub fn refused_exe(exe_name: &str) -> Option<Msg> {
     REFUSED_GAMES.iter().find(|(exe, _)| eq_ci(exe_name, exe)).map(|(_, why)| why())
 }
 
-/// `refused_exe` of the game in `probe`.
+/// TruckersMP's modules in Euro Truck Simulator 2 and American Truck Simulator. Its launcher
+/// loads them into the game before the game's own code runs (update.ets2mp.com/files.json and
+/// truckersmp-cli's truckersmp-cli.c, both read 2026-12-21). Its rule 2.1 bans players for
+/// "any kind of tool to change gameplay", for six months or for good. The plugin those games load
+/// keeps the same names (native/prism3d/src/truckersmp.h).
+const TRUCKERSMP_MODULES: &[&str] = &["core_ets2mp.dll", "core_atsmp.dll"];
+
+/// Whether TruckersMP is among a game's loaded modules.
+pub fn truckersmp_in(module_names: &[String]) -> bool {
+    TRUCKERSMP_MODULES.iter().any(|m| in_list(module_names, m))
+}
+
+/// Why Headstart never loads into the game in `probe`: `refused_exe` of it, or TruckersMP
+/// running in it.
 pub fn refused_game(probe: &Probe) -> Option<Msg> {
     refused_exe(&probe.executable_name)
+        .or_else(|| truckersmp_in(&probe.module_names).then(|| msg!("guard.refused.truckersmp")))
 }
 
 /// Why Headstart will not load into the game in `probe` even by hand: a game it refuses
@@ -661,6 +675,17 @@ mod tests {
     fn sonic_racing_crossworlds_is_refused() {
         let why = refused_game(&probe("SonicRacingCrossWorldsSteam.exe")).expect("Sonic Racing is not refused").to_string();
         assert!(why.contains("SEGA can ban"), "{why}");
+    }
+
+    #[test]
+    fn the_truck_simulators_are_refused_only_while_truckersmp_is_in_them() {
+        for (exe, module) in [("eurotrucks2.exe", "core_ets2mp.dll"), ("amtrucks.exe", "CORE_ATSMP.DLL")] {
+            let p = Probe { module_names: strings(&["kernel32.dll", module]), ..probe(exe) };
+            let why = refused_game(&p).unwrap_or_else(|| panic!("{exe} with {module} is not refused"));
+            assert!(why.to_string().contains("TruckersMP can ban"), "{why}");
+            assert_eq!(anticheat_refusal(&p), Some(why));
+            assert_eq!(refused_game(&Probe { module_names: strings(&["kernel32.dll", "steam_api64.dll"]), ..probe(exe) }), None);
+        }
     }
 
     #[test]

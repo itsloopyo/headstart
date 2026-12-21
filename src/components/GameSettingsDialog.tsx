@@ -8,6 +8,7 @@ import { ipc, type GameOptions as Options } from "@/lib/ipc";
 import type { CatalogRow } from "@/lib/catalog";
 import { GameOptions } from "./GameOptions";
 import { Problem } from "./OptionControls";
+import { PluginSetup } from "./PluginSetup";
 import { useDialogFocus } from "./useDialogFocus";
 
 /** A game's own settings from its tile, whether or not it runs: what it starts with next time,
@@ -52,6 +53,7 @@ export function GameSettingsDialog({ row, onClose }: { row: CatalogRow; onClose:
           </button>
         </div>
         <div className="min-h-0 overflow-y-auto px-5 py-4">
+          <PluginSetup gameKey={row.key} />
           {error ? (
             <Problem>
               <p>{t("games.settings.error")}</p>

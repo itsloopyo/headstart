@@ -31,6 +31,7 @@ mod online;
 mod options;
 mod packages;
 mod play;
+mod plugin_games;
 mod recenter;
 mod relays;
 mod shaping;
@@ -285,6 +286,9 @@ pub fn run() {
             oldmods::oldmod_keep,
             oldmods::oldmod_check,
             oldmods::oldmod_offers,
+            plugin_games::plugin_state,
+            plugin_games::plugin_set_up,
+            plugin_games::plugin_take_out,
             packages::package_state,
             packages::download_package,
             packages::delete_package,
@@ -331,6 +335,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     webcam_pack::start(app.handle())?;
     tray::install(app.handle())?;
     oldmods::start(app.handle())?;
+    plugin_games::start(app.handle())?;
     new_games::start(app.handle())?;
     recenter::poll_recenter_key(app.handle().clone());
     let window = app.get_webview_window("main").expect("the main window exists");

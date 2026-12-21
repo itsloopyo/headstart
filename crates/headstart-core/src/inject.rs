@@ -48,6 +48,7 @@ pub fn check(pid: u32, dll: &Path) -> Result<(), Error> {
 
 /// The DLL's absolute path and whether the process is 32-bit, once `check` passes.
 fn resolve(pid: u32, dll: &Path) -> Result<(std::path::PathBuf, bool), Error> {
+    crate::scs::check_not_plugin(dll)?;
     let full = std::path::absolute(dll).map_err(|e| Error::Io { what: format!("resolving {}", dll.display()), source: e })?;
     if !full.is_file() {
         return Err(Error::Invalid(format!("backend DLL not found: {}", full.display())));

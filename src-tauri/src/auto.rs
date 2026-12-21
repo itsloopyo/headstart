@@ -21,7 +21,7 @@ use crate::alert::{self, Said};
 use crate::games::{backend_of, backends};
 use crate::packages::Packages;
 use crate::relays::{load_backend, Load};
-use crate::{oldmods, settings, App, PRERELEASE_SHOWN};
+use crate::{oldmods, plugin_games, settings, App, PRERELEASE_SHOWN};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
@@ -164,6 +164,7 @@ fn has_closed(modules: Result<Vec<String>, headstart_core::Error>, backends: &Ba
 /// every running Wine program.
 pub fn step(app: &AppHandle, own: u32, #[cfg_attr(windows, allow(unused_variables))] look_unseen: bool) {
     forget_closed_games(app);
+    plugin_games::join_running(app);
     alert::forget_closed(app);
     let state = app.state::<App>();
     // An expired lease, or Headstart's window losing the focus, closes the port with no command.

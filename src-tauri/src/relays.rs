@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::packages::{self, Ready};
 use crate::tracker::PLAYERS;
-use crate::{online, smoothing, App};
+use crate::{online, plugin_games, smoothing, App};
 
 /// A game Headstart has on: the local port its backend listens on, its settings file, and the
 /// tracker smoothing last written into that file.
@@ -31,7 +31,7 @@ pub struct Relay {
 /// Held from writing a game's UdpPort to the end of the load: two copies of one game share
 /// one options file, so a second load must not change the port before the first backend has
 /// read it. Also held while the tracker smoothing is written into the games' files.
-static ENABLING: Mutex<()> = Mutex::new(());
+pub(crate) static ENABLING: Mutex<()> = Mutex::new(());
 /// Set while an update is going in, when nothing is loaded into a game. Set and read holding ENABLING.
 static UPDATING: AtomicBool = AtomicBool::new(false);
 
@@ -136,8 +136,9 @@ impl App {
 /// 127.0.0.1, and passes the datagrams sent to 127.0.0.1 to that socket, so the player's tracker
 /// never reaches the game (Horizon Chase Turbo, 2026-12-03: player one's relay socket held player
 /// two's port).
+/// The last of them are the plugin games' own (`plugin_games::port`).
 #[cfg(windows)]
-const GAME_PORTS: std::ops::Range<u16> = 40000..49152;
+const GAME_PORTS: std::ops::Range<u16> = 40000..49136;
 /// On Linux below 32768, where its dynamic range (net.ipv4.ip_local_port_range) starts by
 /// default and runs to 60999, over the whole of Windows' stretch. A game under Wine is given its
 /// port-0 sockets from the host's range.
@@ -192,8 +193,12 @@ pub enum Load {
 /// A game Headstart's catalog has a package for loads it, in the version Play would start it
 /// with, once that is downloaded (`packages::ready_for`). `by_hand` (try untested, accepted
 /// warning) turns it on when the player clicks OK or the download is in or has failed.
-/// Blocks for as long as the load takes, never for the warning.
+/// Blocks for as long as the load takes, never for the warning. Nothing is loaded into a game
+/// that loads the backend itself (`plugin_games`).
 pub fn load_backend(app: &AppHandle, dll: &Path, pid: u32, by_hand: Option<(bool, bool)>) -> Result<Load, Msg> {
+    if let Some(joined) = plugin_games::join(app, dll, pid)? {
+        return Ok(joined);
+    }
     if let online::Consent::Waiting(why) = online::consent(app, pid, dll, by_hand)? {
         return Ok(Load::Waiting(why));
     }

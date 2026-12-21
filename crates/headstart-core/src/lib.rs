@@ -39,6 +39,7 @@ pub mod process;
 pub mod profiled;
 #[cfg(target_os = "linux")]
 pub mod sandbox;
+pub mod scs;
 #[cfg(test)]
 mod shipped;
 pub mod stores;

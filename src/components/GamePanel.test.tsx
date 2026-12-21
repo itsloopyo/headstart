@@ -167,6 +167,13 @@ describe("a game's page", () => {
     expect(turnOn()).toBeDefined();
   });
 
+  it("never offers to turn on a game that loads the plugin itself, and says where it stands", async () => {
+    const info = { engine: "unknown", label: "Euro Truck Simulator 2", supported: true, backend: "Prism3D backend", profile: { state: "named" as const, game: "Euro Truck Simulator 2" }, plugin: true };
+    await render(game(null, { info, auto_note: { key: "plugin.needed", args: { game: "Euro Truck Simulator 2" } } }));
+    expect(turnOn()).toBeUndefined();
+    expect(container.textContent).toContain("Euro Truck Simulator 2 needs HeadStart's plugin");
+  });
+
   it("does not say the engine is unknown in a game its backend knows by its exe", async () => {
     const info = { engine: "unknown", label: "Assassin's Creed Unity", supported: true, backend: "AnvilNext engine backend", profile: { state: "named" as const, game: "Assassin's Creed Unity" } };
     await render(game(null, { name: "ACU", info }));

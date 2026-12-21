@@ -20,7 +20,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::enable::enable_by_hand;
 use crate::games::backends;
-use crate::{packages, play, App, PRERELEASE_SHOWN};
+use crate::{packages, play, plugin_games, App, PRERELEASE_SHOWN};
 
 #[tauri::command]
 pub async fn supported_games(app: AppHandle) -> Result<Vec<CatalogBackend>, String> {
@@ -248,6 +248,9 @@ pub async fn start_game(app: AppHandle, key: String, attach: bool, accepted_warn
         let launch = launches.remove(&key).ok_or_else(|| msg!("play.not_installed", game = &game.name))?;
         if let (true, Some(id)) = (attach, &game.package) {
             packages::bring_in(&app, id, game.dev_build)?;
+        }
+        if attach {
+            plugin_games::before_play(&app, &key)?;
         }
         // The wait for the game counts from its start, not from the click a download followed.
         let watch = watch.since(Instant::now());

@@ -99,6 +99,17 @@ interface EngineInfo {
   backend: string;
   /** Null when no backend claims the game. */
   profile: Profiled | null;
+  /** The game loads HeadStart's plugin itself, once the player has set it up. */
+  plugin?: boolean;
+}
+
+/** HeadStart's plugin in a game that loads it itself. */
+export interface PluginState {
+  set_up: boolean;
+  /** How many of the player's game profiles have HeadStart's controls, right after Set up. */
+  profiles: number | null;
+  /** The controls files HeadStart could not add itself to. */
+  skipped: string[];
 }
 
 export interface GameRow {
@@ -752,6 +763,10 @@ export const ipc = {
   /** Whether a text field or a key recorder has focus, where the recenter key is only typed. */
   setTyping: (typing: boolean) => invoke<void>("set_typing", { typing }),
   openPath: (path: string) => invoke<void>("open_path", { path }),
+  /** Null for a game that takes no plugin, or that no store has installed. */
+  pluginState: (key: string) => invoke<PluginState | null>("plugin_state", { key }),
+  pluginSetUp: (key: string) => invoke<PluginState>("plugin_set_up", { key }),
+  pluginTakeOut: (key: string) => invoke<PluginState>("plugin_take_out", { key }),
   /** The old mod offers still open, for when the window was not listening as they were made. */
   oldmodOffers: () => invoke<OldModOffer[]>("oldmod_offers"),
   /** The old mod installed in the game in `pid`, kept or not. */

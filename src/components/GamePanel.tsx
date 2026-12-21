@@ -175,7 +175,7 @@ export const GamePanel = memo(function GamePanel({
                 : t("game.exe_engine_unknown", { exe })}
           </p>
         </div>
-        {game.info?.supported && !loaded && !untested && !pending && !game.parked && !closed && (
+        {game.info?.supported && !game.info.plugin && !loaded && !untested && !pending && !game.parked && !closed && (
           <button
             type="button"
             onClick={() => (manual ? onWarn({ pid: game.pid, name: warnName(game), anticheat: manual }) : void enable(false))}
