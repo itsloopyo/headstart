@@ -50,6 +50,7 @@
 #include "im2d_quads.h"
 #include "pose.h"
 #include "profile.h"
+#include "weapon_fov.h"
 #include "steering_view.h"
 #include "third_person_while.h"
 #include "ue_path.h"
@@ -1494,6 +1495,30 @@ void TestReticleHeight() {
         CHECK(level.valid && std::fabs(level.dir.Y) < 1e-9);
         CHECK(std::fabs(level.dir.Z / level.dir.X - (0.5 - 0.41667) * 2 * h / w) < 1e-9);
     }
+}
+
+// The hit marker is an Image of the HUD, outside the crosshair's widget: moving
+// Reticle widgets alone left it at the middle of the screen.
+void TestRoboCopProfile() {
+    std::printf("-- RoboCop: Rogue City profile\n");
+    std::ifstream f(std::filesystem::path(UHT_PROFILES_DIR) / "RoboCop-Win64-Shipping.toml", std::ios::binary);
+    CHECK(f.good());
+    std::stringstream text;
+    text << f.rdbuf();
+    const profile::Profile shipped = profile::Parse(text.str(), "RoboCop-Win64-Shipping.toml");
+    CHECK(shipped.reticle.has_value());
+    if (!shipped.reticle) return;
+    CHECK(shipped.reticle->widgets == (std::vector<std::string>{"Reticle", "Image"}));
+    CHECK(shipped.reticle->names == (std::vector<std::string>{"WB_*", "Image_DamageDealedIndicator"}));
+    // The gun and arms are drawn at a FOV of their own, kept in a parameter collection: without it
+    // the gun slid 2.1 times as far as the world at 32:9.
+    CHECK(shipped.weapon.has_value());
+    if (!shipped.weapon) return;
+    CHECK(shipped.weapon->parts.size() == 1 && shipped.weapon->parts.front().text == "pawn.Mesh");
+    CHECK(shipped.weapon->fovCollection == "/Game/Materials/_finalMaterials/Collection/MPC_PaniniFOV.MPC_PaniniFOV");
+    CHECK(shipped.weapon->fovParameter == "Scale");
+    CHECK(shipped.weapon->viewBone == "Camera" && shipped.weapon->turnBone == "spine_03");
+    weapon::CheckUe4(*shipped.weapon, shipped.source);
 }
 
 // Glasses, hats and masks, which hiding the head bone leaves drawn at the eye, join the
@@ -4094,6 +4119,7 @@ int main() {
     Run("TestCameraView", [] { TestCameraView(); });
     Run("TestReticleHeight", [] { TestReticleHeight(); });
     Run("TestHogwartsLegacyProfile", [] { TestHogwartsLegacyProfile(); });
+    Run("TestRoboCopProfile", [] { TestRoboCopProfile(); });
     Run("TestAscentModule", [] { TestAscentModule(); });
     Run("TestWeirdWestModule", [] { TestWeirdWestModule(); });
     Run("TestGtaTrilogyCamera", [] { TestGtaTrilogyCamera(); });

@@ -1,0 +1,79 @@
+schema = 1
+
+# RoboCop.exe is the launcher stub; this is the game. The fleet mod has no
+# source yet, so there is nothing of its to carry over.
+# robocop-rogue-city-headtracking's notes:4-5
+[game]
+name = "RoboCop: Rogue City"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 1681430, read 2026-12-03)"
+exe = "RoboCop-Win64-Shipping.exe"
+steam = 1681430
+# Single player only, with no anti-cheat: RoboCop-Win64-Shipping.exe holds no
+# anti-cheat strings (none of "AntiCheat", "EasyAntiCheat", "BattlEye", ASCII
+# or UTF-16), and no anti-cheat folder or file lies beside it (read 2026-11-04,
+# Steam build 22996396).
+anticheat = []
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+
+# The crosshair is a widget of the game's native UReticle class; the weapons'
+# blueprints derive from it. Seen in play 2026-11-02 as one live widget that
+# follows the gun at yaw 30 and pitch 20. The main menu runs the same
+# BP_MyGameMode_C and CH_FPPCharacter_C as play, so no class gate tells them
+# apart; the cursor gate holds it.
+# The green X that flashes on a hit is not in it: it is the Image named
+# Image_DamageDealedIndicator in WB_HUD_C, anchored at the middle of the screen,
+# shown by WB_HUD_C.OnDamageDealedToEnemy. The X a kill draws is inside the
+# crosshair's own widget. The game makes each crosshair under its class's name
+# (WB_ReticleLaser_C_0), so WB_* keeps every weapon's.
+# Seen 2026-12-21 by calling that event: before, the X stayed at the middle with
+# the head at yaw 15; now it sits on the crosshair at yaw -20 pitch -6.
+[reticle]
+widget = ["Reticle", "Image"]
+name = ["WB_*", "Image_DamageDealedIndicator"]
+
+# Death. The player's FPPHealthComponent Health reads 0 from the death fade
+# (MaxHealth 3000); before this gate the pose stayed on through the fade until
+# the SYSTEM FAILURE menu's cursor took over. Unreadable blocks.
+# Read off the running game's reflection 2026-11-04.
+[[gate]]
+kind = "while_below"
+path = "pawn.HealthComponent.Health"
+value = 1
+reason = "dead"
+
+# CH_FPPCharacter_C.IsAiming is true while the Auto-9 is aimed down the sights
+# (right mouse) and false at the hip and in the visor scan, which is right
+# mouse with the gun holstered. Seen 2026-11-04: aimed, the view drew at 57.8
+# degrees against 80 (the game's FieldOfView setting), the pose scaled by 0.66.
+[ads]
+aiming = "pawn.IsAiming"
+
+# The flashlight (FlashlightComponent, and the night vision spot light beside
+# it) hangs off FlashlightSpringArmComponent, which rides CharacterMesh0's
+# BE_Camera_01 bone; the camera rides the same mesh's Animated_cam_socket.
+# Read off the running game's attachments 2026-11-04.
+[[follow]]
+component = "pawn.FlashlightSpringArmComponent"
+
+# The character's head bone turns with the tracked head, all of it in the head
+# and none in the neck. The camera rides CharacterMesh0's Animated_cam_socket on
+# its Camera bone, which hangs below the neck: with the default 40% in the neck,
+# a pose of yaw 29.6 pitch -14.8 moved the game's own view from 0, -10 to -5.9,
+# 1.7, so the view turned a second time. With none in the neck the game's view
+# stays 0, -10 at yaw 29.6 pitch -14.8 and at yaw -34.2 pitch 19.6.
+# Seen in play 2026-11-04.
+[head]
+neck_share = 0
+
+# The gun and arms' materials (MF_PaniniProjection) draw them at MPC_PaniniFOV's Scale, which is
+# a horizontal FOV in degrees: 77 at the hip and 60 down the sights, the pawn's NoADSWeaponFOV and
+# ADSWeaponFOV, easing between the two while the view's own FOV narrows. At 32:9 the view is 118
+# across, so an uncorrected gun slid 2.1 times as far as the world. The view hangs from the Camera
+# bone, and both arms and the gun from spine_03 (measured in the game, 2026-12-21).
+[weapon]
+parts = ["pawn.Mesh"]
+fov_collection = "/Game/Materials/_finalMaterials/Collection/MPC_PaniniFOV.MPC_PaniniFOV"
+fov_parameter = "Scale"
+narrows_with_zoom = false
+view_bone = "Camera"
+turn_bone = "spine_03"

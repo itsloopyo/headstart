@@ -15,7 +15,7 @@
 
 Head tracking for PC games. Look around with your head, aim with your mouse or controller.
 
-All you need is a webcam. Open HeadStart, pick one of the [133 supported games](#supported-games) and
+All you need is a webcam. Open HeadStart, pick one of the [134 supported games](#supported-games) and
 start playing. It doesn't change any of your game files.
 
 Already have a head tracker? You can use that instead, as long as it's
@@ -87,7 +87,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 [Discord](https://discord.gg/8H97rteh3b).
 
 <details>
-<summary>All 133 games</summary>
+<summary>All 134 games</summary>
 
 - ABZU
 - Alien: Isolation
@@ -177,6 +177,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 - Risk of Rain 2
 - RoadCraft
 - Roadside Research
+- RoboCop: Rogue City
 - RV There Yet?
 - S.T.A.L.K.E.R.: Call of Prypiat Enhanced Edition
 - S.T.A.L.K.E.R.: Shadow of Chornobyl Enhanced Edition
