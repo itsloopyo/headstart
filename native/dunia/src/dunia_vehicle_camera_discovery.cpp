@@ -37,26 +37,35 @@ std::optional<std::uint32_t> ByteSet(const Memory& mem, std::uintptr_t fn, std::
 }  // namespace
 
 Result Discover(const Memory& mem, const cameraunlock::memory::ModuleMap& module, std::uintptr_t pawnUpdate) {
-    const types::Vtable pawn = types::VtableOf(mem, module, "CCameraPawnComponent");
-    if (!pawn.at) return {std::nullopt, pawn.why};
-    const types::Vtable base = types::VtableOf(mem, module, "CCameraComponent");
-    if (!base.at) return {std::nullopt, base.why};
-    std::size_t slot = 0;
-    while (slot < kMaxSlots && Slot(mem, *pawn.at, slot) != pawnUpdate) ++slot;
-    if (slot == kMaxSlots) return {std::nullopt, "CCameraPawnComponent's vtable does not hold the camera update"};
-    Cameras out;
-    for (std::size_t i = 0; i < kPlayed.size(); ++i) {
-        const types::Vtable played = types::VtableOf(mem, module, kPlayed[i]);
-        if (!played.at) return {std::nullopt, played.why};
-        out.vtables[i] = *played.at;
+    // The pawn's and the base first, then kPlayed's.
+    std::vector<std::string> names = {"CCameraPawnComponent", "CCameraComponent"};
+    names.insert(names.end(), kPlayed.begin(), kPlayed.end());
+    const std::vector<types::Vtables> tables = types::VtablesOf(mem, module, names);
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        if (tables[i].at.empty()) return {std::nullopt, tables[i].why};
+        if (i != 1 && tables[i].at.size() != 1)
+            return {std::nullopt, std::to_string(tables[i].at.size()) + " vtables hold the type getter of " + names[i] + ", not one"};
     }
-    out.update = Slot(mem, *base.at, slot);
+    const std::uintptr_t pawn = tables[0].at.front();
+    // Far Cry 6 has a second vtable with this type, of a class that changes
+    // none of the slots read here.
+    const std::vector<std::uintptr_t>& bases = tables[1].at;
+    const std::uintptr_t base = bases.front();
+    std::size_t slot = 0;
+    while (slot < kMaxSlots && Slot(mem, pawn, slot) != pawnUpdate) ++slot;
+    if (slot == kMaxSlots) return {std::nullopt, "CCameraPawnComponent's vtable does not hold the camera update"};
+    for (const std::uintptr_t other : bases)
+        for (const std::size_t s : {slot, slot + 3, slot + 4})
+            if (Slot(mem, other, s) != Slot(mem, base, s)) return {std::nullopt, "the vtables of CCameraComponent do not agree on the camera update"};
+    Cameras out;
+    for (std::size_t i = 0; i < kPlayed.size(); ++i) out.vtables[i] = tables[i + 2].at.front();
+    out.update = Slot(mem, base, slot);
     if (!module.InCode(out.update) || Slot(mem, out.vtables[0], slot) != out.update)
         return {std::nullopt, std::string(kPlayed[0]) + " does not run CCameraComponent's update"};
-    const auto set = ByteSet(mem, Slot(mem, *base.at, slot + 3), 1), cleared = ByteSet(mem, Slot(mem, *base.at, slot + 4), 0);
+    const auto set = ByteSet(mem, Slot(mem, base, slot + 3), 1), cleared = ByteSet(mem, Slot(mem, base, slot + 4), 0);
     if (!set || set != cleared) return {std::nullopt, "no byte is set and cleared as a camera comes into use and goes out of it"};
     out.active = *set;
-    out.pawn = *pawn.at;
+    out.pawn = pawn;
     return {out, {}};
 }
 

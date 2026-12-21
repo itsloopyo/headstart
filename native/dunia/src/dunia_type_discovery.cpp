@@ -19,7 +19,7 @@ using cameraunlock::memory::Memory;
 using cameraunlock::memory::ModuleMap;
 
 // The type getter from its start to where it loads the name.
-constexpr std::size_t kNameLea = 0x21;
+constexpr std::size_t kNameLea = 0x21, kLockedNameLea = 0x8B;
 
 void Scan(const Memory& mem, const std::vector<cameraunlock::memory::Range>& ranges, std::size_t overlap,
           const std::function<void(std::uintptr_t at, const std::uint8_t* b, std::size_t n)>& visit) {
@@ -60,10 +60,69 @@ bool GetterAt(const Memory& mem, std::uintptr_t at) {
            b[33] == 0x48 && b[34] == 0x8D && b[35] == 0x15;                                 // lea rdx, [rip + name]
 }
 
+// Far Cry 6's: mov [rsp + 8], rbx; push rdi; sub rsp, 0x20; mov rbx, [record]
+// ... cmp qword [rbx], 0; jne done; call parent's getter; mov r8, rax; lea rdx,
+// name; mov rcx, rbx; call.
+bool LockedGetterAt(const Memory& mem, std::uintptr_t at) {
+    constexpr std::array<std::uint8_t, 13> kStart = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x1D};
+    constexpr std::array<std::uint8_t, 7> kUnset = {0x48, 0x83, 0x3B, 0x00, 0x75, 0x17, 0xE8};
+    constexpr std::array<std::uint8_t, 6> kParent = {0x4C, 0x8B, 0xC0, 0x48, 0x8D, 0x15};
+    constexpr std::array<std::uint8_t, 4> kRegister = {0x48, 0x8B, 0xCB, 0xE8};
+    std::array<std::uint8_t, kLockedNameLea + 11> b{};
+    if (!mem.Read(at, b.data(), b.size())) return false;
+    const auto is = [&](std::size_t i, const auto& bytes) { return std::equal(bytes.begin(), bytes.end(), b.begin() + i); };
+    return is(0, kStart) && is(kLockedNameLea - 14, kUnset) && is(kLockedNameLea - 3, kParent) && is(kLockedNameLea + 7, kRegister);
+}
+
 std::vector<cameraunlock::memory::Range> Data(const ModuleMap& module) {
     std::vector<cameraunlock::memory::Range> data = module.readonly;
     data.insert(data.end(), module.writable.begin(), module.writable.end());
     return data;
+}
+
+// Where each name sits with a NUL before and after it.
+std::vector<std::set<std::uintptr_t>> NamesAt(const Memory& mem, const ModuleMap& module, const std::vector<std::string>& names) {
+    std::size_t longest = 0;
+    std::array<bool, 256> first{};
+    for (const std::string& name : names) {
+        longest = std::max(longest, name.size());
+        first[static_cast<std::uint8_t>(name.front())] = true;
+    }
+    std::vector<std::set<std::uintptr_t>> at(names.size());
+    Scan(mem, Data(module), longest + 2, [&](std::uintptr_t start, const std::uint8_t* b, std::size_t n) {
+        for (std::size_t i = 0; i + 1 < n; ++i) {
+            if (b[i] != 0 || !first[b[i + 1]]) continue;
+            for (std::size_t k = 0; k < names.size(); ++k)
+                // The name's own NUL is compared with it.
+                if (i + 2 + names[k].size() <= n && std::memcmp(b + i + 1, names[k].c_str(), names[k].size() + 1) == 0) at[k].insert(start + i + 1);
+        }
+    });
+    return at;
+}
+
+std::vector<Getter> FindAll(const Memory& mem, const ModuleMap& module, const std::vector<std::string>& names) {
+    const std::vector<std::set<std::uintptr_t>> at = NamesAt(mem, module, names);
+    std::vector<std::set<std::uintptr_t>> getters(names.size());
+    Scan(mem, module.code, 7, [&](std::uintptr_t start, const std::uint8_t* b, std::size_t n) {
+        for (std::size_t i = 0; i + 7 <= n; ++i) {
+            if (b[i] != 0x48 || b[i + 1] != 0x8D || b[i + 2] != 0x15) continue;
+            std::int32_t rel = 0;
+            std::memcpy(&rel, b + i + 3, 4);
+            const std::uintptr_t lea = start + i;
+            for (std::size_t k = 0; k < names.size(); ++k) {
+                if (at[k].size() != 1 || lea + 7 + rel != *at[k].begin()) continue;
+                if (GetterAt(mem, lea - kNameLea)) getters[k].insert(lea - kNameLea);
+                else if (LockedGetterAt(mem, lea - kLockedNameLea)) getters[k].insert(lea - kLockedNameLea);
+            }
+        }
+    });
+    std::vector<Getter> out(names.size());
+    for (std::size_t k = 0; k < names.size(); ++k) {
+        if (at[k].size() != 1) out[k].why = "the name " + names[k] + " is in the module " + std::to_string(at[k].size()) + " times, not once";
+        else if (getters[k].size() != 1) out[k].why = std::to_string(getters[k].size()) + " type getters register " + names[k] + ", not one";
+        else out[k].at = *getters[k].begin();
+    }
+    return out;
 }
 
 }  // namespace
@@ -73,37 +132,29 @@ void ScanCode(const Memory& mem, const ModuleMap& module, std::size_t overlap,
     Scan(mem, module.code, overlap, visit);
 }
 
-Getter Find(const Memory& mem, const ModuleMap& module, const std::string& name) {
-    const auto names = cameraunlock::memory::FindCString(mem, Data(module), name);
-    if (names.size() != 1) return {std::nullopt, "the name " + name + " is in the module " + std::to_string(names.size()) + " times, not once"};
+Getter Find(const Memory& mem, const ModuleMap& module, const std::string& name) { return FindAll(mem, module, {name}).front(); }
 
-    std::set<std::uintptr_t> getters;
-    Scan(mem, module.code, 7, [&](std::uintptr_t at, const std::uint8_t* b, std::size_t n) {
-        for (std::size_t i = 0; i + 7 <= n; ++i) {
-            if (b[i] != 0x48 || b[i + 1] != 0x8D || b[i + 2] != 0x15) continue;
-            std::int32_t rel = 0;
-            std::memcpy(&rel, b + i + 3, 4);
-            if (at + i + 7 + rel == names.front() && GetterAt(mem, at + i - kNameLea)) getters.insert(at + i - kNameLea);
-        }
-    });
-    if (getters.size() != 1) return {std::nullopt, std::to_string(getters.size()) + " type getters register " + name + ", not one"};
-    return {*getters.begin(), {}};
-}
-
-Vtable VtableOf(const Memory& mem, const ModuleMap& module, const std::string& name) {
-    const Getter getter = Find(mem, module, name);
-    if (!getter.at) return {std::nullopt, getter.why};
-    std::set<std::uintptr_t> tables;
+std::vector<Vtables> VtablesOf(const Memory& mem, const ModuleMap& module, const std::vector<std::string>& names) {
+    const std::vector<Getter> getters = FindAll(mem, module, names);
+    std::vector<std::set<std::uintptr_t>> tables(names.size());
     Scan(mem, Data(module), 7, [&](std::uintptr_t at, const std::uint8_t* b, std::size_t n) {
         for (std::size_t i = (8 - at % 8) % 8; i + 8 <= n; i += 8) {
             std::uint64_t v = 0;
             std::memcpy(&v, b + i, 8);
             const auto slot = static_cast<std::uintptr_t>(v);
-            if (module.InCode(slot) && Follow(mem, slot) == *getter.at) tables.insert(at + i - 8);
+            if (!module.InCode(slot)) continue;
+            const std::uintptr_t fn = Follow(mem, slot);
+            for (std::size_t k = 0; k < names.size(); ++k)
+                if (getters[k].at == fn) tables[k].insert(at + i - 8);
         }
     });
-    if (tables.size() != 1) return {std::nullopt, std::to_string(tables.size()) + " vtables hold the type getter of " + name + ", not one"};
-    return {*tables.begin(), {}};
+    std::vector<Vtables> out(names.size());
+    for (std::size_t k = 0; k < names.size(); ++k) {
+        out[k].at.assign(tables[k].begin(), tables[k].end());
+        if (!getters[k].at) out[k].why = getters[k].why;
+        else if (out[k].at.empty()) out[k].why = "no vtable holds the type getter of " + names[k];
+    }
+    return out;
 }
 
 }  // namespace uht::dunia::types

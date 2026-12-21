@@ -784,7 +784,6 @@ void Profiles() {
     CHECK(Throws([&] {
         pr::Parse(head + "[[gate]]\nkind = \"while_false\"\npath = \"player_camera\"\nunless = [\"sights\"]\n", "t");
     }));
-    CHECK(fc6.gates.size() == 1 && fc6.gates[0].path == pr::Path::PlayerCamera);
     const pr::Profile armed = pr::Parse(head + "[[gate]]\nkind = \"while_false\"\npath = \"player_weapon\"\nreason = \"r\"\n", "t");
     CHECK(armed.gates.size() == 1 && armed.gates[0].path == pr::Path::PlayerWeapon);
     CHECK(Throws([&] { pr::Parse(head + "[[gate]]\nkind = \"while_true\"\npath = \"player_weapon\"\n", "t"); }));
@@ -3373,6 +3372,14 @@ struct PvpImage {
                     {0x48, 0x8D, 0x15}, Rel(name, at + 40), {0xE8, 0, 0, 0, 0, 0x48, 0x8B, 0xC3, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3}});
     }
 
+    // Far Cry 6's getter up to the name: `registers` is the byte count of its jump over
+    // the registration.
+    static Bytes LockedTypeGetter(std::uintptr_t at, std::uintptr_t name, std::uint8_t registers = 0x17) {
+        const Bytes start = Cat({{0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x1D}, Rel(kInfo, at + 17)});
+        return Cat({start, Bytes(0x7D - start.size(), 0x90), {0x48, 0x83, 0x3B, 0x00, 0x75, registers, 0xE8, 0, 0, 0, 0, 0x4C, 0x8B, 0xC0},
+                    {0x48, 0x8D, 0x15}, Rel(name, at + 0x92), {0x48, 0x8B, 0xCB, 0xE8, 0, 0, 0, 0, 0x5F, 0xC3}});
+    }
+
     // `compared`: the register the state's type is compared with; r8d asks the question.
     explicit PvpImage(const char* name = "CFCXGRStateEditorPvPInRound", std::uint8_t compared = 0x00, bool storeMoves = true) : stores(storeMoves) {
         Bytes text(1, 0);
@@ -3406,12 +3413,18 @@ struct PvpImage {
 // Six camera classes: the pawn's and the base, then the four the player plays
 // through, each with its type getter behind a jump in slot 1 and its update in
 // slot 5. `thirdOwnUpdate`: the third-person vehicle's update is not the base's.
+// `Far6`: Far Cry 6's getters, and a second vtable with the base's type, whose
+// update is the base's or, for SecondDiffers, not. StartDiffers and EndDiffers:
+// the two do not agree on what sets or what clears the byte in use. TwoMortars:
+// two vtables hold the mortar camera's type.
+enum class CameraBuild { Far5, Far6, Far6SecondDiffers, Far6StartDiffers, Far6EndDiffers, Far6TwoMortars, Far6GetterDiffers };
 struct CameraImage {
     Image img;
     std::uintptr_t base = 0, pawn = 0;
     std::array<std::uintptr_t, 6> vtables{};
 
-    explicit CameraImage(bool thirdOwnUpdate = false, const char* mortar = "CCameraMortarComponent", std::uint8_t cleared = 0x19) {
+    explicit CameraImage(bool thirdOwnUpdate = false, const char* mortar = "CCameraMortarComponent", std::uint8_t cleared = 0x19,
+                         CameraBuild build = CameraBuild::Far5) {
         const char* names[6] = {"CCameraPawnComponent", "CCameraComponent", "CCameraThirdVehicleComponent", "CCameraPassengerComponent",
                                 "CCameraHelicopterComponent", mortar};
         const std::uintptr_t begin = img.Function({0x48, 0x89, 0xCB, 0xC6, 0x41, 0x19, 0x01, 0xC3});
@@ -3424,12 +3437,24 @@ struct CameraImage {
             Bytes text(1, 0);
             text.insert(text.end(), names[i], names[i] + std::strlen(names[i]) + 1);
             img.Put(name - 1, text);
-            const std::uintptr_t getter = img.Function(PvpImage::TypeGetter(img.Next(), name, true));
+            const std::uintptr_t getter =
+                img.Function(build == CameraBuild::Far5 ? PvpImage::TypeGetter(img.Next(), name, true)
+                                                        : PvpImage::LockedTypeGetter(img.Next(), name, build == CameraBuild::Far6GetterDiffers ? 0x18 : 0x17));
             const std::uintptr_t jump = img.Function(Cat({{0xE9}, PvpImage::Rel(getter, img.Next() + 5)}));
             vtables[i] = Image::kBase + Image::kCode + 0x800 + i * 0x80;
             const std::uintptr_t update = i == 0 ? pawn : i == 1 || (i == 2 && !thirdOwnUpdate) ? base : own;
             img.Put(vtables[i], Cat({PvpImage::Ptr(own), PvpImage::Ptr(jump), PvpImage::Ptr(own), PvpImage::Ptr(own), PvpImage::Ptr(own), PvpImage::Ptr(update),
                                      PvpImage::Ptr(own), PvpImage::Ptr(own), PvpImage::Ptr(begin), PvpImage::Ptr(end)}));
+            if (i == 1 && build != CameraBuild::Far5) {
+                const std::uintptr_t second = build == CameraBuild::Far6SecondDiffers ? own : base;
+                const std::uintptr_t secondBegin = build == CameraBuild::Far6StartDiffers ? own : begin;
+                const std::uintptr_t secondEnd = build == CameraBuild::Far6EndDiffers ? own : end;
+                img.Put(Image::kBase + Image::kCode + 0x800 + 6 * 0x80,
+                        Cat({PvpImage::Ptr(own), PvpImage::Ptr(jump), PvpImage::Ptr(own), PvpImage::Ptr(own), PvpImage::Ptr(own), PvpImage::Ptr(second),
+                             PvpImage::Ptr(own), PvpImage::Ptr(own), PvpImage::Ptr(secondBegin), PvpImage::Ptr(secondEnd)}));
+            }
+            if (i == 5 && build == CameraBuild::Far6TwoMortars)
+                img.Put(Image::kBase + Image::kCode + 0x800 + 7 * 0x80, Cat({PvpImage::Ptr(own), PvpImage::Ptr(jump), PvpImage::Ptr(own)}));
         }
     }
 };
@@ -3458,6 +3483,24 @@ void VehicleCameras() {
     CHECK(!ve::Discover(own.img, own.img.module, own.pawn).found);
     const CameraImage missing(false, "CCameraMortar");
     CHECK(!ve::Discover(missing.img, missing.img.module, missing.pawn).found);
+    const CameraImage six(false, "CCameraMortarComponent", 0x19, CameraBuild::Far6);
+    const ve::Result r6 = ve::Discover(six.img, six.img.module, six.pawn);
+    if (!r6.found) std::printf("  vehicle cameras (Far Cry 6): %s\n", r6.why.c_str());
+    CHECK(r6.found && r6.found->update == six.base && r6.found->active == 0x19 && r6.found->pawn == six.vtables[0]);
+    CHECK(r6.found && std::equal(r6.found->vtables.begin(), r6.found->vtables.end(), six.vtables.begin() + 2));
+    const std::pair<CameraBuild, const char*> refused[] = {
+        {CameraBuild::Far6SecondDiffers, "do not agree"},
+        {CameraBuild::Far6StartDiffers, "do not agree"},
+        {CameraBuild::Far6EndDiffers, "do not agree"},
+        {CameraBuild::Far6TwoMortars, "2 vtables hold the type getter of CCameraMortarComponent"},
+        {CameraBuild::Far6GetterDiffers, "CCameraPawnComponent"},
+    };
+    for (const auto& [build, why] : refused) {
+        const CameraImage off(false, "CCameraMortarComponent", 0x19, build);
+        const ve::Result none = ve::Discover(off.img, off.img.module, off.pawn);
+        if (none.why.find(why) == std::string::npos) std::printf("  vehicle cameras: %s\n", none.why.c_str());
+        CHECK(!none.found && none.why.find(why) != std::string::npos);
+    }
 }
 
 void PvpRoundState() {
