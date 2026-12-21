@@ -2776,6 +2776,34 @@ void TestAimPartIsLoggedAndTrackingGoesOn() {
         CHECK(!retry.Held() && hold::NotInPlace().empty());
     }
 
+    // An install that finds nothing or throws leaves the part out with tracking on, and never
+    // throws on: a backend that let it through stopped tracking for the whole run.
+    {
+        bool ran = false;
+        CHECK(!hold::InstallOrMissing("aim", "the fire routine was not found", [&] { ran = true; }));
+        CHECK(!ran && hold::NotInPlace() == "the aim is not in place (the fire routine was not found)");
+        CHECK(!settle());
+        CHECK(hold::InstallOrMissing("aim", "", [&] { ran = true; }));
+        CHECK(ran && hold::NotInPlace().empty());
+        CHECK(!hold::InstallOrMissing("aim", "", [] { throw std::runtime_error("the hook did not go in"); }));
+        CHECK(hold::NotInPlace() == "the aim is not in place (the hook did not go in)");
+        CHECK(!settle());
+        hold::Ready("aim");
+    }
+
+    // One that waits is out with no feature line, the line the player's warning comes from,
+    // until it has waited too long for the same thing.
+    hold::Waiting("light-follow", "the world is not built");
+    hold::Waiting("light-follow", "the world is not built");
+    CHECK(hold::NotInPlace() == "the light-follow is not in place (the world is not built)");
+    CHECK(!settle());
+    hold::Ready("light-follow");
+    CHECK(hold::NotInPlace().empty());
+    hold::Waiting("light-follow", "the asset is not loaded");
+    hold::Waiting("light-follow", "the asset is not loaded", 0);
+    hold::Waiting("light-follow", "the asset is not loaded", 0);
+    hold::Ready("light-follow");
+
     // A part out of place leaves the game's own gate to decide the view, and its reason is the one logged.
     hold::Missing("aim", "the shot hook was not found");
     {
@@ -2795,6 +2823,11 @@ void TestAimPartIsLoggedAndTrackingGoesOn() {
         return n;
     };
     CHECK(count("aim part: pick") == 0);
+    CHECK(count("aim part: light-follow waits (the world is not built); head tracking goes on without it") == 1);
+    CHECK(count("feature: light-follow off: the world is not built") == 0);
+    CHECK(count("aim part: light-follow waits (the asset is not loaded); head tracking goes on without it") == 1);
+    CHECK(count("feature: light-follow off: the asset is not loaded") == 1);
+    CHECK(count("feature: light-follow on") == 2);
     CHECK(count("aim part: crosshair not in place (the HUD was not found); head tracking goes on without it") == 2);
     CHECK(count("feature: crosshair off: the HUD was not found") == 2);
     CHECK(count("aim part: crosshair in place") == 3);
@@ -2803,9 +2836,9 @@ void TestAimPartIsLoggedAndTrackingGoesOn() {
     CHECK(count("aim part: crosshair not in place (a call threw; tried again after 2000 ms)") == 1);
     CHECK(count("aim part: crosshair not in place (the movie was unloaded); head tracking goes on without it") == 1);
     CHECK(count("aim part: aim not in place (not installed yet); head tracking goes on without it") == 1);
-    CHECK(count("aim part: aim in place") == 2);
+    CHECK(count("aim part: aim in place") == 4);
     CHECK(count("feature: crosshair on") == 4);
-    CHECK(count("feature: aim on") == 2);
+    CHECK(count("feature: aim on") == 4);
     CHECK(count("aim part: aim-trace not in place (the line check did not answer; out again on each frame it is missing, which is not logged)") == 1);
     CHECK(count("aim part: aim-trace in place") == 0);
     CHECK(count("view: clean view, the ") == 0);

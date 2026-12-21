@@ -54,11 +54,13 @@ struct Context {
     std::atomic<bool> loggedBadFraction{false};
     // Casts in a row whose answer lay before the line's start.
     std::atomic<int> badFractions{0};
-    // The profile names the crosshair, so a stop holds the pose; set before closestHit is.
+    // The profile names the crosshair, so a stop is reported as failed; set before closestHit is.
     bool crosshairHolds = false;
 };
 
 Context g_context;
+// The game has yet to build the collision manager (AwaitManager).
+std::atomic<bool> g_awaitingManager{false};
 
 // Casts one line, the output left in `output`; whether it met something. The manager is the module's own global and
 // closestHit the slot of its vtable discovery read, so the call is made as the game makes it.
@@ -116,6 +118,7 @@ void Stop(Context& c, const std::string& why) {
     if (c.sweep.cast) feature::Off("lean-collision", why);
     if (c.crosshairHolds) uht::hold::Missing("crosshair", "the engine's ray query, which traces the aim, stopped: " + why);
     else feature::Off("crosshair", why + ": the crosshair stays where the game put it");
+    uht::hold::Missing("weapon-view", "the engine's ray query, which finds what the gun is held on, stopped: " + why);
 }
 
 // Casts one line through the collision manager. Something: it met something
@@ -210,9 +213,14 @@ void Found(std::uintptr_t moduleBase, const found::Rays& rays, bool crosshair, b
     feature::On("lean-collision");
 }
 
+void AwaitManager(bool awaiting) { g_awaitingManager.store(awaiting, std::memory_order_release); }
+
 Met Aim(const V3& eye, const V3& forward, double rangeM, std::uint32_t layers, double& distanceM) {
     Context& c = g_context;
-    if (!Ready() || view::Loading()) return Met::Failed;
+    if (view::Loading()) return Met::Failed;
+    if (g_awaitingManager.load(std::memory_order_acquire))
+        uht::hold::Waiting("crosshair", "the game has not built its collision manager yet, which traces the aim");
+    if (!Ready()) return Met::Failed;
     const float from[3] = {static_cast<float>(eye.x), static_cast<float>(eye.y), static_cast<float>(eye.z)};
     const float to[3] = {static_cast<float>(eye.x + forward.x * rangeM), static_cast<float>(eye.y + forward.y * rangeM),
                          static_cast<float>(eye.z + forward.z * rangeM)};

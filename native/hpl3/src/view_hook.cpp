@@ -195,8 +195,8 @@ void ReportFeatures(const Profile& p) {
     };
     if (p.head) feature::On("head");
     else off("head", "no profile names the body whose head turns");
-    if (p.reticle) feature::On("crosshair");
-    else off("crosshair", "the profile has no [reticle] saying how the crosshair is drawn");
+    // reticle::Install writes the line of a crosshair the profile has.
+    if (!p.reticle) off("crosshair", "the profile has no [reticle] saying how the crosshair is drawn");
     if (!p.follows.empty()) feature::On("light-follow");
     else off("light-follow", "no profile names a light that turns with the head");
     if (p.collision.enabled) feature::On("lean-collision");
@@ -234,8 +234,6 @@ void Install(const Game& game, const Registry& registry, std::uintptr_t moduleBa
     if (p.head) head::Install(game.Found(), *p.head);
 
     cameraunlock::hooks::InitializeHooksOrThrow();
-    // The reticle too, which refuses a build that lacks its half: once the view
-    // is detoured a refusal would leave it posed with no hotkeys to stop it.
     if (p.reticle) reticle::Install(game.Found(), *p.reticle, moduleBase);
     else log::Line("reticle: the profile has no [reticle]; the game's crosshair stays where it draws it");
     cameraunlock::hooks::InstallHookOrThrow(reinterpret_cast<void*>(game.Found().renderViewport), reinterpret_cast<void*>(&RenderViewportDetour),

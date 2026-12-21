@@ -79,7 +79,7 @@ struct State {
     double frameM11 = 0, frameAspect = 0;
     std::optional<double> frameAimM;
     std::uint32_t aimLayers = 0;
-    // The profile's [game] crosshair names the backend's, so a failed trace holds the pose.
+    // The profile's [game] crosshair names the backend's, so a failed trace is reported.
     bool crosshairHolds = false;
     unsigned long long aimLoggedAt = 0;
     ScreenPoint aimLogged;
@@ -175,8 +175,9 @@ std::string GameHeld() {
     // The main menu sets the same state bits as play (run d7: 054200 in both),
     // and so do the scripted scenes and conversations drawn in the engine
     // with the HUD gone (run f1: Prague's station); the HUD's crosshair
-    // update runs in play and not there (runs d6, d8, f1).
-    if (GetTickCount64() - reticle::LastUpdateMs() > kHudGoneMs)
+    // update runs in play and not there (runs d6, d8, f1). With that update
+    // not found they are tracked too, rather than nothing at all.
+    if (reticle::Hooked() && GetTickCount64() - reticle::LastUpdateMs() > kHudGoneMs)
         return "the HUD's crosshair update has not run in the last 250 ms (the main menu, or a scripted scene or conversation with the HUD gone)";
     return {};
 }
@@ -306,8 +307,8 @@ void FitFirstPersonPass(std::uintptr_t node, const Transform& clean, const Trans
 
 // The crosshair goes on what the clean aim meets, seen from the drawn eye
 // (dawn_math.h AimOnScreen), traced this frame. A failed trace leaves it
-// where the game put it this frame and, for a crosshair the profile names, holds
-// the pose until traces answer again. Gives where it goes, in NDC.
+// where the game put it this frame, which a crosshair the profile names reports.
+// Gives where it goes, in NDC.
 std::optional<ScreenPoint> TraceAim(std::uintptr_t node, const Transform& clean, const Transform& drawn, float m11) {
     double aimM = 0;
     const lean::Met met = lean::Aim(clean.position, clean.Forward(), kAimRangeM, g->aimLayers, aimM);

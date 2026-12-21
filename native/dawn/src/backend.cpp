@@ -36,7 +36,7 @@ std::unique_ptr<uht::view::Trackers> g_trackers;
 // collision manager may turn the crosshair on.
 bool g_reticle = false;
 // The profile's [game] crosshair names the backend's, so a part it needs that is not in
-// place holds the pose; otherwise it is only said off.
+// place is reported as failed; otherwise it is only said off.
 bool g_crosshairWanted = false;
 
 // Where the profile does not name the crosshair it stays where the game put it; where
@@ -49,6 +49,13 @@ void LogNoRays(const std::string& why, bool collision) {
 void CrosshairMissing(const std::string& why) {
     if (g_crosshairWanted) uht::hold::Missing("crosshair", why);
     else feature::Off("crosshair", why);
+}
+
+// Without the trace neither the crosshair nor the gun is put on what the aim meets.
+void TraceMissing(const std::string& why) {
+    lean::AwaitManager(false);
+    CrosshairMissing(why);
+    uht::hold::Missing("weapon-view", "what the gun is held on cannot be traced: " + why);
 }
 
 found::Image LoadedImage(std::uintptr_t base) {
@@ -65,7 +72,7 @@ void UseCollisionManager(std::uintptr_t base, found::Rays rays, bool collision) 
     if (!found::FindQueryLayout(LoadedImage(base), rays, why)) {
         LogNoRays(why, collision);
         if (collision) feature::Off("lean-collision", why);
-        CrosshairMissing(why);
+        TraceMissing(why);
         return;
     }
     const found::QueryLayout& q = rays.layout;
@@ -105,9 +112,10 @@ DWORD WINAPI WaitForTheGame(LPVOID arg) {
             if (!found::FindCollisionManager(LoadedImage(p->base), *p->rays, why)) {
                 LogNoRays(why, p->collision);
                 if (p->collision) feature::Off("lean-collision", why);
-                CrosshairMissing(why);
+                TraceMissing(why);
                 p->rays.reset();
             } else if (p->rays->manager != 0) {
+                lean::AwaitManager(false);
                 log::Line("game: the collision manager is built (+%X, closest hit slot %d)", p->rays->manager, p->rays->closestHit);
                 UseCollisionManager(p->base, *p->rays, p->collision);
                 p->rays.reset();
@@ -142,6 +150,7 @@ constexpr std::uint32_t kAimLayers = kLeanLayers;
 
 void ReportFeatures(const profile::Profile& p, const found::Found& f) {
     if (!p.collision.enabled) feature::Off("lean-collision", "the profile turns collision off");
+    else if (!f.rays) feature::Off("lean-collision", "the engine's ray query was not found: " + f.raysWhy);
     else if (f.rays->manager == 0) feature::Off("lean-collision", "the game has not built its collision manager yet");
     // The crosshair is on once the collision manager, which traces the aim, is found (lean::Found).
     if (p.zoom.enabled) feature::On("zoom");
@@ -165,8 +174,6 @@ void RunBackend(HMODULE self) {
     const found::Found f = found::Discover(LoadedImage(base));
     if (!f.cameraNode) throw std::runtime_error("the render graph's camera node was not found: " + f.cameraNodeWhy);
     if (!f.states) throw std::runtime_error("the game's state bits were not found: " + f.statesWhy);
-    if (!f.reticle) throw std::runtime_error("the HUD's crosshair was not found: " + f.reticleWhy);
-    if (!f.rays) throw std::runtime_error("the engine's ray query, which places the crosshair, was not found: " + f.raysWhy);
     log::Line("game: found the camera node's render call (vtable +%X slot %d, camera rows at +%X, projection at +%X) and the game state "
               "bits (context +%X, array at +%X) in %llu ms",
               f.cameraNode->vtable, f.cameraNode->slot, f.cameraNode->matrix, f.cameraNode->projection, f.states->context, f.states->array,
@@ -186,17 +193,23 @@ void RunBackend(HMODULE self) {
     pending->base = base;
     pending->collision = gameProfile.collision.enabled;
     if (gameProfile.collision.enabled) leanQuery = lean::Query(kLeanLayers, gameProfile.collision.radiusCm);
-    g_reticle = f.reticle->infoKnown;
+    g_reticle = f.reticle && f.reticle->infoKnown;
     g_crosshairWanted = gameProfile.crosshair.rfind("backend:", 0) == 0;
-    if (!f.reticle->infoKnown) CrosshairMissing( "the crosshair clip's DisplayInfo layout was not found: " + f.reticle->infoWhy);
-    if (f.rays->manager != 0) UseCollisionManager(base, *f.rays, gameProfile.collision.enabled);
+    if (!f.reticle) CrosshairMissing("the HUD's crosshair was not found: " + f.reticleWhy);
+    else if (!f.reticle->infoKnown) CrosshairMissing("the crosshair clip's DisplayInfo layout was not found: " + f.reticle->infoWhy);
+    if (!f.rays) {
+        LogNoRays("the engine's ray query was not found: " + f.raysWhy, gameProfile.collision.enabled);
+        TraceMissing("the engine's ray query was not found: " + f.raysWhy);
+    } else if (f.rays->manager != 0) UseCollisionManager(base, *f.rays, gameProfile.collision.enabled);
     else {
         if (g_crosshairWanted)
             log::Line("game: the collision manager is not built yet%s", gameProfile.collision.enabled ? "; the lean is not kept out of walls until it is" : "");
         else
             log::Line("game: the collision manager is not built yet; the crosshair stays where the game put it%s until it is",
                       gameProfile.collision.enabled ? ", and the lean is not kept out of walls," : "");
-        if (f.reticle->infoKnown) CrosshairMissing("the game has not built its collision manager yet, which traces the aim");
+        lean::AwaitManager(g_reticle && g_crosshairWanted);
+        if (g_reticle && g_crosshairWanted) uht::hold::Waiting("crosshair", "the game has not built its collision manager yet, which traces the aim");
+        else if (g_reticle) feature::Off("crosshair", "the game has not built its collision manager yet, which traces the aim");
         pending->rays = f.rays;
     }
     if (f.sights) {
@@ -207,13 +220,22 @@ void RunBackend(HMODULE self) {
                   f.sights->context, f.sights->data, f.sights->character);
     }
     if (!f.firstPersonProjection)
-        log::Line("game: the first-person pass's projection was not found: %s; the weapon is drawn as the game sets it", f.firstPersonProjectionWhy.c_str());
+        uht::hold::Missing("weapon-view", "the first-person pass's projection was not found: " + f.firstPersonProjectionWhy);
     view::Install(*g_trackers, config, gameProfile, base, *f.cameraNode, f.firstPersonProjection, *f.states, leanQuery, kAimLayers,
                   f.sights.has_value());
-    reticle::Install(LoadedImage(base), *f.reticle);
-    log::Line("game: the crosshair's update is ZUIElement_Reticle slot %d, its clip at +%X, localToGlobal at +%X, the movie at +%X in the clip's object interface",
-              f.reticle->update, f.reticle->container, f.reticle->localToGlobal, f.reticle->movieRoot);
-    if (!f.reticle->infoKnown && !g_crosshairWanted)
+    if (f.reticle) {
+        try {
+            reticle::Install(LoadedImage(base), *f.reticle);
+        } catch (const std::exception& e) {
+            g_reticle = false;
+            CrosshairMissing(std::string("the crosshair's update could not be hooked: ") + e.what());
+        }
+    }
+    if (reticle::Hooked()) {
+        log::Line("game: the crosshair's update is ZUIElement_Reticle slot %d, its clip at +%X, localToGlobal at +%X, the movie at +%X in the clip's object interface",
+                  f.reticle->update, f.reticle->container, f.reticle->localToGlobal, f.reticle->movieRoot);
+    }
+    if (f.reticle && !f.reticle->infoKnown && !g_crosshairWanted)
         log::Line("game: the crosshair clip's DisplayInfo layout was not found: %s; the crosshair stays where the game put it", f.reticle->infoWhy.c_str());
     ReportFeatures(gameProfile, f);
     if (f.states->context == 0) {

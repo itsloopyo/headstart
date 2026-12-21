@@ -205,7 +205,7 @@ Crosshairs FindCrosshairs(bool wanted) {
 }
 
 // Reported on only once its hooks are in. One the profile names ([game] crosshair =
-// "backend: ...") that does not go in holds the head pose at the clean view.
+// "backend: ...") that does not go in is reported as failed.
 void InstallCrosshairs(const Crosshairs& c, bool wanted, bool marker, double reticleCm) {
     const auto missing = [wanted](const std::string& why) {
         if (wanted) hold::Missing("crosshair", why);
@@ -325,7 +325,7 @@ source::RendererPush FindWeaponPush(std::string& why) {
 }
 
 // Whether the weapon pass's detour went in. One the profile names ([game] weapon =
-// "backend: ...") that does not go in holds the head pose at the clean view.
+// "backend: ...") that does not go in is reported as failed.
 bool HookWeaponView(const source::RendererPush& push, const std::string& noWeaponView, bool declared) {
     const auto missing = [declared](const std::string& why) {
         if (declared) hold::Missing("weapon-view", why);
@@ -336,7 +336,7 @@ bool HookWeaponView(const source::RendererPush& push, const std::string& noWeapo
         return false;
     }
     try {
-        source::InstallWeaponView(push, *g_engine);
+        source::InstallWeaponView(push, *g_engine, declared);
         hold::Installed("weapon-view");
         return true;
     } catch (const std::exception& e) {

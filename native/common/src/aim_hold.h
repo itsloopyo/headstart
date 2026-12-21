@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <exception>
 #include <string>
 #include <utility>
 
@@ -26,6 +27,34 @@ void Ready(const std::string& part);
 void Installed(const std::string& part);
 // `part` was not found, or stood down: out of place until Ready, and feature::Off says why.
 void Missing(const std::string& part, const std::string& why);
+// `part` waits for something the game has yet to make or load (its world, a manager): out of
+// place until Ready, with no feature line, so the player is not warned of a failure. Ask on
+// every frame or poll of play that needs it: once those add up to `patienceMs` for the same
+// reason it is Missing. A gap of over kWaitGapMs between two calls (a menu) is not counted.
+inline constexpr std::uint64_t kWaitGapMs = 5000;
+inline constexpr std::uint64_t kPatienceMs = 60000;
+void Waiting(const std::string& part, const std::string& why, std::uint64_t patienceMs = kPatienceMs);
+// Runs `install` unless `missing` says what it needs was not found, then Installed, or Missing
+// for `missing` or for what `install` threw. Never throws a std::exception on, so a part that
+// misses cannot stop tracking. `install` leaves nothing in place when it throws. Whether
+// the part is in.
+template <class Install>
+bool InstallOrMissing(const std::string& part, const std::string& missing, Install&& install) {
+    std::string why = missing;
+    if (why.empty()) {
+        try {
+            install();
+        } catch (const std::exception& e) {
+            why = e.what();
+        }
+    }
+    if (!why.empty()) {
+        Missing(part, why);
+        return false;
+    }
+    Installed(part);
+    return true;
+}
 // `part` failed for this frame only: out of place, and back by itself `ms` after the
 // last call. A part out of place by Missing stays so. No feature line is written
 // either way, and the line is logged the first time `part` fails briefly for each

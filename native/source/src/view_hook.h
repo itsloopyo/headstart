@@ -52,8 +52,9 @@ void SetCursorGate(const Surface& surface);
 
 // After Install: the held weapon's pass, drawn with a FOV of its own, is drawn
 // from angles that put the aim where the world's projection puts it. Throws
-// when the renderer's Push3DView cannot be detoured.
-void InstallWeaponView(const RendererPush& push, const Image& engine);
+// when the renderer's Push3DView cannot be detoured. `declared`: the profile names the weapon
+// view, so a pass that is never found is a failure to tell the player of.
+void InstallWeaponView(const RendererPush& push, const Image& engine, bool declared);
 
 // After Install: the view model CalcViewModelView poses is moved, before the
 // view is drawn, to where the weapon pass's own view would draw it with the

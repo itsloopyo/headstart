@@ -18,9 +18,9 @@
 // NPC's), is left as it is.
 namespace uht::red::aim {
 
-// Hooks the two. Returns what is off and why, empty when both are in.
-// With either off a round can follow the drawn view, so the caller holds the
-// pose off for the run.
+// Hooks the two, or neither: rounds put on the clean view at one of the two places alone
+// would land in two places. Returns why neither is in, empty when both are. With them out
+// the rounds follow the drawn view, to where the game draws its crosshair.
 std::string Install(std::uintptr_t base, const discover::Found& found);
 
 // Counts since the last call, for the log: rounds checked, turned back, and

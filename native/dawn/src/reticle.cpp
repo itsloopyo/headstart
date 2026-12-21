@@ -59,6 +59,7 @@ struct State {
 };
 State* g = nullptr;
 std::atomic<unsigned long long> g_lastUpdate{0};
+std::atomic<bool> g_hooked{false};
 
 std::uintptr_t At(std::uintptr_t p) { return *reinterpret_cast<const std::uintptr_t*>(p); }
 
@@ -226,7 +227,10 @@ void Install(const found::Image& image, const found::Reticle& reticle) {
     g->set = reinterpret_cast<InfoFn>(g->moduleBase + reticle.setInfo);
     g->localToGlobal = reinterpret_cast<LocalToGlobalFn>(g->moduleBase + reticle.localToGlobal);
     vtable::Patch(g->moduleBase, reticle.vtable, reticle.update, &Update, g->original, "the crosshair's update");
+    g_hooked.store(true, std::memory_order_release);
 }
+
+bool Hooked() { return g_hooked.load(std::memory_order_acquire); }
 
 unsigned long long LastUpdateMs() { return g_lastUpdate.load(std::memory_order_relaxed); }
 

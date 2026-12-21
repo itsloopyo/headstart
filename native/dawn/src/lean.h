@@ -20,13 +20,17 @@ namespace uht::dawn::lean {
 uht::view::LeanQuery Query(std::uint32_t layers, double radiusCm);
 
 // Casts through the game's collision manager from now on (`rays.manager` set).
-// `crosshairHolds`: the profile names the crosshair, so a stop of the query holds the pose.
+// `crosshairHolds`: the profile names the crosshair, so a stop of the query is reported as failed.
 void Found(std::uintptr_t moduleBase, const found::Rays& rays, bool crosshair, bool crosshairHolds);
 
 // Whether the query can run: Found has run and no cast has failed since.
 bool Ready();
 
 enum class Met { Something, Nothing, Failed };
+
+// Whether the game has yet to build the collision manager the casts go through. While it
+// has, a cast for the aim says the crosshair waits.
+void AwaitManager(bool awaiting);
 
 // Casts a line `rangeM` long from `eye` along the unit `forward` (world
 // metres) against the layers in `layers`. Something: `distanceM` is how far

@@ -20,9 +20,10 @@
 // After amnesia-rebirth-headtracking src/crosshair_hook.cpp.
 namespace uht::hpl3::reticle {
 
-// Throws when the game does not register what the crosshair is drawn with, or
-// the detour cannot be placed.
-void Install(const Discovery& found, const Reticle& reticle, std::uintptr_t moduleBase);
+// Detours what the game draws its crosshair with. When the game does not register it, or a
+// detour cannot be placed, the crosshair stays where the game draws it and
+// uht::hold::Missing says why. Whether it is in.
+bool Install(const Discovery& found, const Reticle& reticle, std::uintptr_t moduleBase);
 
 // From the view hook, each frame the head pose is drawn: where the aim lands, in
 // the drawn frame's -1 to 1 coordinates (x right, y up).

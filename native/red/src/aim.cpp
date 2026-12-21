@@ -9,10 +9,12 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "aim_stub.h"
 
+#include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
 
 #include "red_frame.h"
@@ -71,22 +73,27 @@ void PeelSpilled(float* v) noexcept { Peel(v); }
 }  // namespace
 
 std::string Install(std::uintptr_t base, const discover::Found& found) {
+    const std::pair<const discover::Found::Direction*, const char*> parts[] = {
+        {&found.fireDirection, "the fire routine's direction"}, {&found.hitscanDirection, "each hitscan round's direction"}};
     std::string off;
-    for (const auto& [part, what] : {std::pair{&found.fireDirection, "the fire routine's direction"},
-                                     std::pair{&found.hitscanDirection, "each hitscan round's direction"}}) {
-        if (!*part) {
-            off += std::string(off.empty() ? "" : "; ") + what + " is not checked: " + part->why;
-            continue;
-        }
+    for (const auto& [part, what] : parts)
+        if (!*part) off += std::string(off.empty() ? "" : "; ") + what + " was not found: " + part->why;
+    if (!off.empty()) return off;
+    void* in = nullptr;
+    for (const auto& [part, what] : parts) {
+        void* const site = reinterpret_cast<void*>(base + part->rva);
         try {
-            aim_stub::Install(reinterpret_cast<void*>(base + part->rva), part->xmm, &PeelSpilled, what);
+            aim_stub::Install(site, part->xmm, &PeelSpilled, what);
         } catch (const std::exception& e) {
-            off += std::string(off.empty() ? "" : "; ") + what + " is not checked: " + e.what();
-            continue;
+            // Disabled, not removed: a round may be in its stub, on the way to the trampoline.
+            if (in) cameraunlock::hooks::HookManager::Instance().DisableHook(in);
+            return std::string(what) + " could not be hooked: " + e.what();
         }
-        log::Line("aim: %s is checked against the clean view (+0x%X, xmm%d)", what, part->rva, part->xmm);
+        in = site;
     }
-    return off;
+    for (const auto& [part, what] : parts)
+        log::Line("aim: %s is checked against the clean view (+0x%X, xmm%d)", what, part->rva, part->xmm);
+    return {};
 }
 
 Counts Take() {

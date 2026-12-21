@@ -18,6 +18,9 @@ namespace uht::dawn::reticle {
 // `image` is the game's loaded image.
 void Install(const found::Image& image, const found::Reticle& reticle);
 
+// Whether Install put the update's hook in. Any thread.
+bool Hooked();
+
 // GetTickCount64 at the crosshair update's last run, 0 before the first. The
 // update runs each frame the HUD is up and not in the main menu. Any thread.
 unsigned long long LastUpdateMs();

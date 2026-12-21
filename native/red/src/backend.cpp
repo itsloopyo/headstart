@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include <atomic>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -39,12 +40,15 @@ rtti::Engine g_engine;
 // tick only computes the pose, so the stop's gate eases it out.
 bool g_readsStopped = false;
 bool g_crosshairOn = false;
-// A crosshair call that threw holds the pose; it is let go after a wait and the crosshair
-// is tried again on the next posed frame.
-uht::hold::Retry g_crosshairRetry("crosshair");
-// The profile's [game] crosshair names the backend's, so a failure holds the pose.
+// A crosshair call that threw leaves the crosshair to the game, which draws it at the centre
+// while the head pose stays on, so it is tried again soon: after 1 s, and no more than 30 s.
+uht::hold::Retry g_crosshairRetry("crosshair", 1000);
+// The profile's [game] crosshair names the backend's, so a failure is tried again.
 bool g_crosshairWanted = false;
 bool g_weaponOn = true;
+// The rounds are kept on the clean view. When they are not the gun is not either: it points
+// along the drawn view, where they go.
+std::atomic<bool> g_shotsOnAim{true};
 
 using TickFn = std::uintptr_t (*)(void* self, void* app);
 TickFn g_tick = nullptr;
@@ -108,11 +112,11 @@ void Work() {
     // crosshair, which is placed for this pose.
     view::Tick();
     lean::Cast();
-    if (g_weaponOn) {
+    if (g_weaponOn && g_shotsOnAim.load(std::memory_order_relaxed)) {
         try {
             weapon::Tick();
         } catch (const std::exception& e) {
-            log::Line("weapon: a call failed, and the weapon is not kept on the aim with the head turned for this run: %s", e.what());
+            uht::hold::Missing("weapon-view", std::string("a call failed, and the weapon is not kept on the aim for this run: ") + e.what());
             WeaponOff();
         }
     }
@@ -248,9 +252,10 @@ void RunBackend(HMODULE self) {
 
     // Before the view's hook, so no frame is posed with a round free to follow the drawn view.
     const std::string aimOff = aim::Install(base, found);
-    if (!aimOff.empty()) {
-        game::Stop("the shot would follow the head: " + aimOff);
-        log::Line("aim: %s; the head pose is held off for this run so the shot never follows the head", aimOff.c_str());
+    if (aimOff.empty()) uht::hold::Installed("aim");
+    else {
+        g_shotsOnAim.store(false, std::memory_order_relaxed);
+        uht::hold::Missing("aim", aimOff);
     }
     g_crosshairWanted = gameProfile.crosshair.rfind("backend:", 0) == 0;
     if (aimOff.empty() && g_crosshairWanted) uht::hold::Require("crosshair");
@@ -263,7 +268,7 @@ void RunBackend(HMODULE self) {
 
     LogProfileFeatures(gameProfile);
     if (aimOff.empty()) InstallCrosshair(base, found, g_crosshairWanted);
-    else feature::Off("crosshair", "the head pose is held off for this run: " + aimOff);
+    else feature::Off("crosshair", "the shots go to the middle of the screen, where the game draws it: " + aimOff);
     LogFeaturesNotBuilt();
     log::Line("backend: running, tracking %s", config.enable_on_startup ? "on" : "off until the toggle key");
 }

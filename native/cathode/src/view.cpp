@@ -314,10 +314,17 @@ void LogReticle(const lean::Ray& ray, const std::optional<Ndc>& ndc, const TanHa
 // view, or puts them back when that is not known this frame.
 void Reticle() {
     if (!g->setup.hud) return;
-    const std::string heldFor = !lean::WorldUp(*g->setup.raycast) ? "the game has no world to trace the shot in"
+    const bool world = lean::WorldUp(*g->setup.raycast);
+    const std::string heldFor = !world ? "the game has no world to trace the shot in"
                                 : !FrameHalves()                   ? "the drawn view's FOV or aspect does not read"
                                                                    : "";
-    if (heldFor != g->reticleHeldFor) {
+    if (!world) {
+        // The main menu has no world and no shot to trace.
+        if (g->posed) {
+            g->reticleHeldFor = heldFor;
+            uht::hold::Waiting("crosshair", heldFor);
+        }
+    } else if (heldFor != g->reticleHeldFor) {
         g->reticleHeldFor = heldFor;
         if (heldFor.empty()) uht::hold::Ready("crosshair");
         else uht::hold::Missing("crosshair", heldFor);

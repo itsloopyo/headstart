@@ -16,6 +16,7 @@
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/os/module_paths.h>
 
+#include "aim_hold.h"
 #include "backend_setup.h"
 #include "camera_setter.h"
 #include "config.h"
@@ -211,14 +212,12 @@ void Reticle(const profile::Profile& p, const setup::Image& image, const std::ve
     const auto t0 = std::chrono::steady_clock::now();
     std::string why;
     const auto place = reticle::Find(image.base, image.size, functions, why);
-    if (!place) throw std::runtime_error("reticle: " + why);
     const double distanceM = p.reticle->distanceCm / 100.0;
-    reticle::Install(*place, distanceM);
+    if (!uht::hold::InstallOrMissing("crosshair", place ? "" : why, [&] { reticle::Install(*place, distanceM); })) return;
     log::Line("reticle: placed by RVA 0x%llx (its point at +0x%x, the UI's size through vtable +0x%x), found in %lld ms; "
               "the aim taken to land %.0f m out",
               static_cast<unsigned long long>(place->function - image.base), place->point, place->sizeSlot, MsSince(t0),
               distanceM);
-    feature::On("crosshair");
 }
 
 void ScriptTick() {
@@ -256,8 +255,7 @@ void RunBackend(HMODULE self) {
     const std::uint32_t projection = FindViewProjection(image, functions, setter);
 
     setup::StartHooks();
-    // On once every hook is in, so a reticle that is not found leaves the view clean rather than
-    // posed with the reticle off the shot.
+    // On once every hook is in, so no frame is posed before the reticle's hook had its try.
     uht::view::SetTrackingEnabled(false);
     setup::SetYaw(config.world_space_yaw, p.worldSpaceYaw);
     std::function<bool()> aiming = Aiming(p, handler);

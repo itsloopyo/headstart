@@ -19,6 +19,7 @@
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
 
+#include "aim_hold.h"
 #include "feature_log.h"
 #include "game_fov.h"
 #include "method.h"
@@ -165,6 +166,7 @@ void SetZoomBase(Player& p, const char* who, const ReadPath& read, int width, in
 // drawn from the posed view at the view model's FOV (TurnWeaponPass), so it
 // only runs where the pass it stands in for was found.
 bool g_weaponSeen = false;
+bool g_weaponDeclared = false;
 ViewModelCarry g_carry;
 using CalcViewModelView = void(__fastcall*)(UHT_THIS_TYPES, void*, const float*, const float*);
 using SetVector = void(__fastcall*)(UHT_THIS_TYPES, const float*);
@@ -390,8 +392,10 @@ bool TurnWeaponPass(std::uint8_t* view, SavedAngles& saved) {
         // thousand of those with none matched, the weapon pass is not where looked.
         if (!g_weaponSeen && g_unmatchedPushes >= 0 && ++g_unmatchedPushes > kUnmatchedPushes) {
             g_unmatchedPushes = -1;
-            feature::Off("weapon-view", std::to_string(kUnmatchedPushes) + " views pushed at the weapon's FOV were none of them this "
-                                        "frame's posed view, so the held weapon swings further than the aim when the head turns");
+            const std::string why = std::to_string(kUnmatchedPushes) + " views pushed at the weapon's FOV were none of them this "
+                                    "frame's posed view, so the held weapon swings further than the aim when the head turns";
+            if (g_weaponDeclared) hold::Missing("weapon-view", why);
+            else feature::Off("weapon-view", why);
         }
         return false;
     }
@@ -407,6 +411,7 @@ bool TurnWeaponPass(std::uint8_t* view, SavedAngles& saved) {
     }
     if (!g_weaponSeen) {
         g_weaponSeen = true;
+        if (g_unmatchedPushes < 0) hold::Installed("weapon-view");
         log::Line("weapon: the held weapon's pass is drawn at %.1f degrees against the world's %.1f; it is turned so the aim lands "
                   "where the world puts it", v.fov, f->fov);
     }
@@ -513,7 +518,8 @@ void InstallViewModelCarry(const ViewModelCarry& carry, const Image& client) {
               carry.anglesField);
 }
 
-void InstallWeaponView(const RendererPush& push, const Image& engine) {
+void InstallWeaponView(const RendererPush& push, const Image& engine, bool declared) {
+    g_weaponDeclared = declared;
     void* const renderer = engine.Read<void*>(push.holder);
     if (!renderer) throw std::runtime_error("the renderer IVRenderView::Push3DView hands its views to is not made yet");
     if (push.offset % sizeof(Va) != 0 || push.offset >= 0x100 * sizeof(Va))

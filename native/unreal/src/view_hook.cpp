@@ -481,6 +481,8 @@ void DrawnFovOnto(int player, std::uintptr_t viewInfo) {
 std::string g_weaponWhy;
 // [weapon]: the pose is held because the weapon's FOV did not read.
 bool g_weaponFovHeld = false;
+// Whether the held weapon's part has been said in place or not.
+bool g_weaponJudged = false;
 
 // A weapon FOV outside these is not one in degrees.
 constexpr double kLeastWeaponFov = 1;
@@ -505,7 +507,7 @@ std::uintptr_t WeaponPart(const Roots& roots, std::string& why) {
 // [weapon] fov_collection: its fov_parameter. While the collection is not loaded it is looked for
 // again after 1 s, then 2, 4 and so on to 32: a look goes through every object the game has.
 constexpr ULONGLONG kCollectionFirstWaitMs = 1000, kCollectionMostWaitMs = 32000;
-std::optional<double> CollectionFov(const profile::Weapon& w, const Roots& roots, std::string& why) {
+std::optional<double> CollectionFov(const profile::Weapon& w, const Roots& roots, std::string& why, bool& waits) {
     static std::uintptr_t found = 0;
     static std::int32_t index = -1;
     static ULONGLONG nextMs = 0, waitMs = kCollectionFirstWaitMs;
@@ -521,6 +523,7 @@ std::optional<double> CollectionFov(const profile::Weapon& w, const Roots& roots
         }
     }
     if (!found) {
+        waits = true;
         why = w.fovCollection + " is not loaded";
         return std::nullopt;
     }
@@ -543,6 +546,7 @@ void TurnWeapon(const Roots& roots, bool posed, const cu::FVector& cleanEye, con
     if (part && (posed || g_weaponFovHeld)) {
         std::optional<double> fov;
         std::string fovWhy;
+        bool waits = false;
         if (w.fov) {
             const auto v = g_scene->Read(*w.fov, roots, fovWhy);
             if (v && v->kind == ue::Value::Kind::Real) fov = v->real;
@@ -550,7 +554,7 @@ void TurnWeapon(const Roots& roots, bool posed, const cu::FVector& cleanEye, con
             else if (v) fovWhy = w.fov->text + " reads " + v->ToString() + ", not a number";
             else fovWhy = w.fov->text + " does not read" + (fovWhy.empty() ? std::string() : ": " + fovWhy);
         } else {
-            fov = w.fovCollection.empty() ? g_weapon->MaterialScalar(part, w.fovParameter, fovWhy) : CollectionFov(w, roots, fovWhy);
+            fov = w.fovCollection.empty() ? g_weapon->MaterialScalar(part, w.fovParameter, fovWhy) : CollectionFov(w, roots, fovWhy, waits);
             if (!fov) fovWhy = "the weapon's FOV parameter " + w.fovParameter + " does not read: " + fovWhy;
         }
         const auto fovName = [&] {
@@ -562,7 +566,9 @@ void TurnWeapon(const Roots& roots, bool posed, const cu::FVector& cleanEye, con
             fovWhy = "the drawn view's horizontal FOV is not known (LocalPlayer.AspectRatioAxisConstraint or the game window "
                      "does not read)";
         g_weaponFovHeld = !fovWhy.empty();
+        g_weaponJudged = true;
         if (fovWhy.empty()) hold::Ready("weapon-view");
+        else if (waits) hold::Waiting("weapon-view", fovWhy);
         else hold::Missing("weapon-view", "the held weapon's FOV is not known, so it would turn with the head: " + fovWhy);
         if (fovWhy.empty() && posed) {
             const double ratio = viewmodel::WeaponFovRatio(*fov, tanH, 0, false);
@@ -583,8 +589,10 @@ void TurnWeapon(const Roots& roots, bool posed, const cu::FVector& cleanEye, con
             why = fovWhy;
         }
     } else if (!part) {
+        // No weapon to judge the part by: what was last said of it stands.
         g_weaponFovHeld = false;
-        hold::Ready("weapon-view");
+        if (!g_weaponJudged) hold::Ready("weapon-view");
+        g_weaponJudged = true;
     }
     std::string wantWhy;
     const bool asked = g_weapon->Want(posed ? part : 0, turn, drawnEye, shift, wantWhy);

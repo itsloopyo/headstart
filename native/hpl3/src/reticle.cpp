@@ -16,6 +16,7 @@
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
 
+#include "aim_hold.h"
 #include "game.h"
 
 namespace uht::hpl3::reticle {
@@ -127,15 +128,7 @@ void __fastcall GuiDrawGfxDetour(void* gfx, const Vec3f* pos, void* set) {
     g_guiOriginal(gfx, &moved, set);
 }
 
-}  // namespace
-
-void Install(const Discovery& found, const Reticle& reticle, std::uintptr_t moduleBase) {
-    // Sprites need all of cImGui's, the older GUI's element the HUD's size from
-    // it; discovery finds that set whole or not at all.
-    if (!found.hudMissing.empty())
-        throw std::runtime_error("the profile has a [reticle], but " + found.hudMissing);
-    if (reticle.centredGui && !found.guiMissing.empty())
-        throw std::runtime_error("the profile's [reticle] has centred_gui, but " + found.guiMissing);
+void Detour(const Discovery& found, const Reticle& reticle, std::uintptr_t moduleBase) {
     g_getFile = reinterpret_cast<GetFileFn>(found.gfxFile);
     g_hudSize = reinterpret_cast<HudSizeFn>(found.hudVirtualSize);
     g_sprites = reticle.sprites;
@@ -164,6 +157,16 @@ void Install(const Discovery& found, const Reticle& reticle, std::uintptr_t modu
                   "aim, traced up to %.0f m",
                   static_cast<unsigned long long>(found.guiDrawGfx - moduleBase), reticle.distanceCm / 100.0);
     }
+}
+
+}  // namespace
+
+bool Install(const Discovery& found, const Reticle& reticle, std::uintptr_t moduleBase) {
+    // Sprites need all of cImGui's, the older GUI's element the HUD's size from
+    // it; discovery finds that set whole or not at all.
+    std::string missing = found.hudMissing;
+    if (missing.empty() && reticle.centredGui) missing = found.guiMissing;
+    return uht::hold::InstallOrMissing("crosshair", missing, [&] { Detour(found, reticle, moduleBase); });
 }
 
 void Place(double x, double y) {
