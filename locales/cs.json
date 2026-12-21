@@ -196,6 +196,7 @@
   "feature.light-follow": "Světlo se otáčí s hlavou",
   "feature.mirrors": "Zpětná zrcátka ukazují, co je za tebou, podle polohy tvojí hlavy",
   "feature.pick": "Používáš a sbíráš to, na co míříš",
+  "feature.use-prompt": "Výzva k použití je u věci, které se týká",
   "feature.vehicle-cameras": "Head tracking zůstává zapnutý i ve vozidlech",
   "feature.weapon-view": "Zbraň v ruce drží směr míření",
   "feature.widescreen": "Na širokém monitoru vidíš víc do stran, bez černých pruhů a roztaženého obrazu",

@@ -180,6 +180,7 @@
   "feature.light-follow": "조명이 내 머리를 따라 움직임",
   "feature.mirrors": "사이드미러에 내 머리 위치에서 본 뒤쪽이 비침",
   "feature.pick": "조준한 대상을 사용하거나 주움",
+  "feature.use-prompt": "사용 안내가 실제로 사용할 대상 위에 표시됨",
   "feature.vehicle-cameras": "차량에서도 헤드 트래킹이 계속 켜져 있음",
   "feature.weapon-view": "들고 있는 총이 조준 방향을 유지함",
   "feature.widescreen": "와이드 화면에서 검은 띠나 늘어난 화면 대신 양옆을 더 보여 줌",

@@ -9,6 +9,7 @@ const KNOWN = [
   "crosshair",
   "aim",
   "pick",
+  "use-prompt",
   "weapon-view",
   "aim-trace",
   "light-follow",

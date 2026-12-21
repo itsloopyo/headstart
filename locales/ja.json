@@ -180,6 +180,7 @@
   "feature.light-follow": "ライトが頭の向きに追従",
   "feature.mirrors": "頭の位置に合わせて、サイドミラーに後方が映る",
   "feature.pick": "使う物や拾う物は、エイムを合わせた物になる",
+  "feature.use-prompt": "「使う」の表示が、実際に使う物の上に出る",
   "feature.vehicle-cameras": "乗り物に乗ってもヘッドトラッキングが続く",
   "feature.weapon-view": "構えた銃がエイムの方向を保つ",
   "feature.widescreen": "ワイド画面で黒帯や引き伸ばしがなく、左右が広く見える",

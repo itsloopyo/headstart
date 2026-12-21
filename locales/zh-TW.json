@@ -180,6 +180,7 @@
   "feature.light-follow": "燈光會跟著你的頭轉",
   "feature.mirrors": "兩側後照鏡會依你頭部的位置顯示後方畫面",
   "feature.pick": "你使用或撿起的是瞄準位置上的東西",
+  "feature.use-prompt": "使用提示顯示在你會使用的東西上",
   "feature.vehicle-cameras": "駕乘載具時頭部追蹤保持開啟",
   "feature.weapon-view": "手上的槍保持對準瞄準位置",
   "feature.widescreen": "寬螢幕兩側看得更多，沒有黑邊，畫面也不會被拉寬",
