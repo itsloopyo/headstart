@@ -16,8 +16,13 @@
 Le head tracking pour les jeux PC. Regardez autour de vous avec la tête, visez à la souris ou à la
 manette.
 
-Une webcam suffit. Choisissez l'un des [134 jeux pris en charge](../../README.md#supported-games)
-dans HeadStart, lancez-le et regardez autour de vous. HeadStart ne modifie aucun fichier de jeu. Vous
+Une webcam suffit. Choisissez l'un des [138 jeux pris en charge](../../README.md#supported-games)
+dans HeadStart, lancez-le et regardez autour de vous. HeadStart ne modifie aucun fichier de jeu.
+Les exceptions sont Euro Truck Simulator 2 et American Truck Simulator : quand vous cliquez sur
+Jouer, HeadStart place un petit plugin dans le dossier du jeu et modifie les lignes de head tracking
+de ses fichiers de commandes pour qu'elles l'utilisent. Il annule les deux une fois le jeu fermé.
+HeadStart ne prend en charge ces deux jeux que sous Windows.
+Vous
 avez déjà un tracker ? Vous pouvez l'utiliser à la place, s'il est compatible
 [OpenTrack](https://github.com/opentrack/opentrack).
 
@@ -70,6 +75,9 @@ téléphone ou un autre tracker, recentrez dans sa propre appli.
   hors ligne ou sur des serveurs privés.
 - **PunkBuster :** un avertissement s'affiche avant l'activation du head tracking. Ne rejoignez aucun
   serveur en ligne avec le head tracking injecté.
+- **Euro Truck Simulator 2 et American Truck Simulator :** TruckersMP peut bannir les joueurs qui
+  utilisent des outils modifiant le jeu. Ne jouez jamais sur TruckersMP avec le plugin de HeadStart
+  dans le jeu.
 - **PvP :** HeadStart essaie de se désactiver quand il détecte que vous êtes dans un match PvP, mais
   il ne peut pas le détecter dans tous les jeux, et il ne retire pas le mod injecté.
 
@@ -84,6 +92,8 @@ translation has not yet been checked by a native speaker.*
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
+> - **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+>   that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 > - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 

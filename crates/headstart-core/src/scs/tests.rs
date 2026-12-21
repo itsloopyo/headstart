@@ -320,3 +320,14 @@ fn the_plugin_is_looked_for_beside_the_executable() {
     pc.place.set_up(&pc.dll).unwrap();
     assert!(is_beside(&exe, &pc.dll).unwrap());
 }
+
+/// The set-up is kept under `Game::name`, and Play looks it up under the profile's name.
+#[test]
+fn the_shipped_profiles_are_the_games_that_take_the_plugin() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/prism3d/profiles");
+    let mut profiles: Vec<_> = crate::catalog::read_profiles(&dir).unwrap().into_iter().map(|p| (p.name, p.exes)).collect();
+    let mut games: Vec<_> = GAMES.iter().map(|g| (g.name().to_string(), vec![g.exe.to_string()])).collect();
+    profiles.sort();
+    games.sort();
+    assert_eq!(profiles, games);
+}

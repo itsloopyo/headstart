@@ -15,8 +15,13 @@
 
 Head tracking per i giochi PC. Guardati intorno con la testa, mira con il mouse o il controller.
 
-Ti basta una webcam. Scegli uno dei [134 giochi supportati](../../README.md#supported-games) in
-HeadStart, avvialo e guardati intorno. HeadStart non modifica nessun file dei giochi. Hai già un head
+Ti basta una webcam. Scegli uno dei [138 giochi supportati](../../README.md#supported-games) in
+HeadStart, avvialo e guardati intorno. HeadStart non modifica nessun file dei giochi.
+Le eccezioni sono Euro Truck Simulator 2 e American Truck Simulator: quando premi Gioca, HeadStart
+mette un piccolo plugin nella cartella del gioco e modifica le righe dell'head tracking nei suoi
+file dei comandi perché lo usino. Dopo che hai chiuso il gioco, annulla entrambe le cose. HeadStart
+supporta questi due giochi solo su Windows.
+Hai già un head
 tracker? Puoi usare quello, purché sia compatibile con
 [OpenTrack](https://github.com/opentrack/opentrack).
 
@@ -65,6 +70,8 @@ tracker, ricentra dalla sua app.
   server privati.
 - **PunkBuster:** ricevi un avviso prima che l'head tracking si attivi. Non entrare in server online
   con l'head tracking iniettato.
+- **Euro Truck Simulator 2 e American Truck Simulator:** TruckersMP può bannare chi usa strumenti
+  che modificano il gioco. Non giocare mai su TruckersMP con il plugin di HeadStart nel gioco.
 - **PvP:** HeadStart cerca di disattivarsi quando riesce a capire che sei in una partita PvP, ma non
   ci riesce in tutti i giochi, e non rimuove la mod iniettata.
 
@@ -79,6 +86,8 @@ Questa traduzione non è ancora stata controllata da un madrelingua. Ecco il tes
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
+> - **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+>   that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 > - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 

@@ -16,8 +16,13 @@
 Трекинг головы для игр на ПК. Осматривайтесь головой, цельтесь мышью или геймпадом.
 
 Нужна только веб-камера. Выберите в HeadStart одну из
-[134 поддерживаемых игр](../../README.md#supported-games), запустите её и осматривайтесь. Файлы игр
-HeadStart не меняет. Если у вас уже есть трекер головы, подойдёт любой, совместимый с
+[138 поддерживаемых игр](../../README.md#supported-games), запустите её и осматривайтесь. Файлы игр
+HeadStart не меняет.
+Исключения - Euro Truck Simulator 2 и American Truck Simulator: когда вы нажимаете «Играть»,
+HeadStart кладёт в папку игры небольшой плагин и меняет строки трекинга головы в её файлах
+управления, чтобы они его использовали. После закрытия игры он отменяет и то и другое. Обе игры
+работают с HeadStart только на Windows.
+Если у вас уже есть трекер головы, подойдёт любой, совместимый с
 [OpenTrack](https://github.com/opentrack/opentrack).
 
 Работает на Windows, а также [на Linux](../../README.md#linux) с играми, которые запускаются через
@@ -64,6 +69,9 @@ Proton.
   офлайн или на приватных серверах.
 - **PunkBuster:** перед включением трекинга головы вы увидите предупреждение. Не заходите на
   онлайн-серверы, если трекинг головы загружен в игру.
+- **Euro Truck Simulator 2 и American Truck Simulator:** TruckersMP может забанить игроков, которые
+  используют инструменты, изменяющие игру. Никогда не играйте на TruckersMP, пока плагин HeadStart
+  находится в игре.
 - **PvP:** HeadStart старается отключиться, когда может определить, что вы в PvP-матче, но определить
   это он может не в каждой игре, и загруженный в игру мод он при этом не убирает.
 
@@ -78,6 +86,8 @@ Proton.
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
+> - **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+>   that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 > - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 

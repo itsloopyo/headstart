@@ -15,8 +15,12 @@
 
 Head tracking pro PC hry. Rozhlížej se hlavou, miř myší nebo ovladačem.
 
-Stačí ti webkamera. Vyber si v HeadStartu jednu ze [134 podporovaných her](../../README.md#supported-games),
-spusť ji a rozhlížej se. HeadStart nemění žádné soubory her. Už máš head tracker?
+Stačí ti webkamera. Vyber si v HeadStartu jednu ze [138 podporovaných her](../../README.md#supported-games),
+spusť ji a rozhlížej se. HeadStart nemění žádné soubory her.
+Výjimkou jsou Euro Truck Simulator 2 a American Truck Simulator: když stiskneš Hrát, HeadStart vloží
+do složky hry malý plugin a napojí na něj řádky head trackingu v jejích souborech s ovládáním. Po
+zavření hry obojí zase vrátí zpět. Tyto dvě hry HeadStart podporuje jen na Windows.
+Už máš head tracker?
 Můžeš použít ten, pokud je kompatibilní s [OpenTrackem](https://github.com/opentrack/opentrack).
 
 Běží na Windows a [na Linuxu](../../README.md#linux) u her, které hraješ přes Proton.
@@ -61,6 +65,8 @@ jiný tracker, centruj v jeho vlastní aplikaci.
   soukromých serverech.
 - **PunkBuster:** Než se head tracking zapne, dostaneš varování. S head trackingem načteným ve hře se
   nepřipojuj na online servery.
+- **Euro Truck Simulator 2 a American Truck Simulator:** TruckersMP může dát ban hráčům, kteří
+  používají nástroje měnící hru. Nikdy nehraj na TruckersMP, když je plugin HeadStartu ve hře.
 - **PvP:** HeadStart se snaží vypnout, když pozná, že jsi v PvP zápase, ale nepozná to v každé hře
   a načtený mod ze hry neodstraní.
 
@@ -75,6 +81,8 @@ native speaker.*
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
+> - **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+>   that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 > - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 

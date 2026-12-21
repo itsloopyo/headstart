@@ -66,7 +66,7 @@ multiplayer = [
   "other players have joined this game over the network",
   "playing the infected, so other players can be fought", "PvP on",
   "the game mode lets people play the infected, so other players can be fought", "the world has a net driver",
-  "versus: other players are fought",
+  "versus: other players are fought", "Versus: other players are fought",
 ]
 not_playing = [
   "between rounds", "game mode is not a BaseGameMode_C", "intermission", "no game running", "no game started",

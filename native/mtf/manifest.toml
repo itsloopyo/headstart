@@ -9,3 +9,7 @@ needs_profile = true
 [[game]]
 label = "Resident Evil 6"
 exe = ["BH6.exe"]
+
+[[game]]
+label = "Resident Evil 5"
+exe = ["re5dx9.exe"]

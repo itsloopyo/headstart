@@ -33,8 +33,6 @@
       "../native/build/x86/maxfx/Release/UniversalHeadTracking.MaxFx.x86.dll": "backend/maxfx/UniversalHeadTracking.MaxFx.x86.dll",
       "../native/odyssey/manifest.toml": "backend/odyssey/manifest.toml",
       "../native/build/x86/odyssey/Release/UniversalHeadTracking.Odyssey.x86.dll": "backend/odyssey/UniversalHeadTracking.Odyssey.x86.dll",
-      "../native/prism3d/manifest.toml": "backend/prism3d/manifest.toml",
-      "../native/build/x64/prism3d/Release/UniversalHeadTracking.Prism3D.dll": "backend/prism3d/UniversalHeadTracking.Prism3D.dll",
       "../native/red2/manifest.toml": "backend/red2/manifest.toml",
       "../native/build/x86/red2/Release/UniversalHeadTracking.Red2.x86.dll": "backend/red2/UniversalHeadTracking.Red2.x86.dll",
       "../native/red3/manifest.toml": "backend/red3/manifest.toml",

@@ -15,8 +15,12 @@
 
 Head tracking for PC games. Look around with your head, aim with your mouse or controller.
 
-All you need is a webcam. Open HeadStart, pick one of the [134 supported games](#supported-games) and
+All you need is a webcam. Open HeadStart, pick one of the [138 supported games](#supported-games) and
 start playing. It doesn't change any of your game files.
+The exceptions are Euro Truck Simulator 2 and American Truck Simulator: when you press Play,
+HeadStart puts a small plugin in the game's folder and points the head tracking lines in its
+controls files at it. It undoes both after you close the game. HeadStart supports these two games on
+Windows only.
 
 Already have a head tracker? You can use that instead, as long as it's
 [OpenTrack](https://github.com/opentrack/opentrack) compatible.
@@ -76,6 +80,8 @@ tracker, recenter it in its own app.
   private servers.
 - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
   head tracking injected.
+- **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+  that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
   can't tell in every game, and it does not remove the injected mod.
 
@@ -87,11 +93,12 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 [Discord](https://discord.gg/8H97rteh3b).
 
 <details>
-<summary>All 134 games</summary>
+<summary>All 138 games</summary>
 
 - ABZU
 - Alien: Isolation
 - Aliens: Colonial Marines
+- American Truck Simulator
 - Amnesia: The Dark Descent
 - Assetto Corsa EVO
 - Assetto Corsa Rally
@@ -121,6 +128,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 - Dying Light 2
 - Easy Delivery Co
 - Eternal Afternoon
+- Euro Truck Simulator 2
 - F.E.A.R.
 - Fallout 3
 - Fallout 4
@@ -171,6 +179,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 - Red Eclipse (single player only)
 - Resident Evil 2
 - Resident Evil 3
+- Resident Evil 5
 - Resident Evil 6
 - Resident Evil 7 biohazard
 - Resident Evil Requiem
@@ -307,7 +316,8 @@ HeadStart also loads into games from the Snap and Flatpak versions of Steam. Wit
 to its own folders the first time you turn on head tracking: press **Allow access**, then restart Steam.
 
 If a game has its own Linux version, pick a Proton version for it in Steam, under Properties >
-Compatibility. You don't need to do this for Project Zomboid. HeadStart tells you when a game
+Compatibility. You don't need to do this for Project Zomboid, and it doesn't help in Euro Truck Simulator 2 or
+American Truck Simulator, which HeadStart supports only on Windows. HeadStart tells you when a game
 is running its Linux version, and marks it on the Games page.
 
 ## Help

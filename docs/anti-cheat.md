@@ -88,6 +88,21 @@ on. **OK** turns head tracking on. **Cancel** leaves the game alone until you re
 The warning never replaces the anti-cheat checks above. A game they refuse stays refused, and you
 don't get an OK button for it.
 
+## TruckersMP
+
+Euro Truck Simulator 2 and American Truck Simulator have no anti-cheat of their own, and HeadStart
+injects nothing into them. It supports both on Windows only. The game loads a small plugin that
+HeadStart puts in its folder. TruckersMP, a separate multiplayer client, can ban players who use
+tools that change the game, and it loads the same folder. Never play on TruckersMP with HeadStart's
+plugin in the game.
+
+- You see that warning and accept it before HeadStart sets either game up.
+- The plugin goes in when you press Play. HeadStart moves it out of the way once the game has loaded
+  it, and removes it after the game closes.
+- The plugin does nothing when TruckersMP is running, and stops tracking if it turns up later.
+- If HeadStart or your PC stops before the plugin is out, the game's settings on the Games page say
+  so. Click Remove there before you start TruckersMP.
+
 ## Games with a mode to leave head tracking off for
 
 A game with no known ban risk can still have an online player versus player mode. Its profile names

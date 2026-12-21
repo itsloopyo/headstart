@@ -15,8 +15,13 @@
 
 Śledzenie głowy (head tracking) w grach na PC. Rozglądasz się głową, celujesz myszą lub padem.
 
-Wystarczy kamerka. Wybierz w HeadStarcie jedną ze [134 obsługiwanych gier](../../README.md#supported-games),
-uruchom ją i rozejrzyj się. HeadStart nie zmienia żadnych plików gier. Masz już tracker? Możesz
+Wystarczy kamerka. Wybierz w HeadStarcie jedną ze [138 obsługiwanych gier](../../README.md#supported-games),
+uruchom ją i rozejrzyj się. HeadStart nie zmienia żadnych plików gier.
+Wyjątkami są Euro Truck Simulator 2 i American Truck Simulator: gdy klikniesz Graj, HeadStart
+umieszcza w folderze gry małą wtyczkę i zmienia wiersze śledzenia głowy w jej plikach sterowania
+tak, by z niej korzystały. Po zamknięciu gry cofa jedno i drugie. Te dwie gry HeadStart obsługuje
+tylko na Windows.
+Masz już tracker? Możesz
 z niego korzystać, jeśli jest zgodny z [OpenTrack](https://github.com/opentrack/opentrack).
 
 Działa na Windows, a [na Linuksie](../../README.md#linux) z grami uruchamianymi przez Protona.
@@ -62,6 +67,9 @@ lub innego trackera, wycentruj go w jego własnej aplikacji.
   offline lub na prywatnych serwerach.
 - **PunkBuster:** zanim śledzenie głowy się włączy, zobaczysz ostrzeżenie. Nie wchodź na serwery
   online ze wstrzykniętym śledzeniem głowy.
+- **Euro Truck Simulator 2 i American Truck Simulator:** TruckersMP może banować graczy, którzy
+  używają narzędzi zmieniających grę. Nigdy nie graj na TruckersMP, gdy wtyczka HeadStarta jest w
+  grze.
 - **PvP:** HeadStart próbuje się wyłączyć, gdy wykryje, że jesteś w meczu PvP, ale nie w każdej grze
   potrafi to wykryć i nie usuwa wstrzykniętego moda.
 
@@ -76,6 +84,8 @@ not yet been checked by a native speaker.*
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
+> - **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+>   that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 > - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 

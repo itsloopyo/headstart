@@ -1,0 +1,212 @@
+schema = 1
+
+# The owner has played it and says it looks good (2026-12-21). Still open: the flashlights in the
+# later caves do not turn with the head; the sniper rifle's scope and the crosshair at 21:9 and 32:9
+# were not checked; in split screen player two has no first person, and their sights are not seen.
+[game]
+name = "Resident Evil 5"
+local_players = "split: the owner played split screen co-op on one PC (2026-12-09), though the Steam store page lists no Shared/Split Screen (app 21690, read 2026-12-03); a second controller's Start joins player two in play, and the game draws one viewport over the top half of the screen and one over the bottom, each from its player's own camera (seen in a rig run at 1920x1080, 2026-12-09; [players] below)"
+engine = "mtf"
+exe = "re5dx9.exe"
+steam = 21690
+# Counted as VAC. Nothing beside the game but its own files (Launcher.exe,
+# nativePC_MT), the Steam store page lists no anti-cheat, and the running
+# game's image holds none of RE6's "VacKickMember" or "VAC Secured"; but it
+# does hold a debug flag named "DBF_VAC_KICK_TEST" (read 2026-11-08, Steam
+# build 1.2.0, Gold Edition), so its online play may kick through VAC as
+# RE6's does. The Versus gate below therefore holds. Co-op (the story and The
+# Mercenaries, online or with Sheva) is not fought against anyone and stays
+# tracked.
+anticheat = ["vac"]
+online_warning = "The game holds DBF_VAC_KICK_TEST (cited above), so its online play may kick through VAC as Resident Evil 6's does. HeadStart stays loaded, and tracks, in online co-op."
+culling = "proven: run re5-1109-015312, Chapter 1-1 at its start: Update in native/mtf/src/view.cpp puts the posed eye, target and up on the first viewport's uCamera around sBioCamera's slot-6 update, which first runs sCamera's (re5dx9.exe 0x43FDA0 in the running game's image); for the play camera that reads the view and projection through the camera's vtable and builds the first viewport's six frustum planes (viewport +0x30 to +0x8C) while the pose is on. Captures at head yaw +60, yaw -60 and pitch +45, from two body facings 102 degrees apart, draw every wall and prop on screen, the sandbags, door, windows and chair outside the body's view included, with nothing missing at the edges"
+weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
+
+# Only the player's camera takes the pose: the first viewport draws from a
+# uCameraCtrl in play, a uMotionCamera in the cutscenes and the menus, and
+# from none on the screen before a chapter (seen 2026-11-06).
+[[gate]]
+kind = "class"
+path = "camera"
+require = ["uCameraCtrl"]
+reason = "the camera is not the player's"
+unreadable = "block"
+
+# The pause menu: its screen, uIdPause00, is alive the whole game, its mRno 1
+# while the menu is up and 0 in play (sMain.mPause does not move for it; seen
+# 2026-11-06).
+[[gate]]
+kind = "while_true"
+path = "uIdPause00.mRno"
+reason = "paused"
+
+# The game over screen: its unit, uIdGameover00, is made when the screen comes
+# up, flagged to outlive a load, and killed by the same game over sequence
+# once the player has chosen and the screen has faded (re5dx9.exe, read
+# 2026-11-08). No other code makes or kills one, so one alive is the screen.
+# The dying itself, before the screen, is not gated: no state of it was read.
+[[gate]]
+kind = "class"
+path = "uIdGameover00"
+forbid = ["uIdGameover00"]
+reason = "game over"
+unreadable = "pass"
+
+# Versus (online, player against player). The game sets its type in cGameSys,
+# which registers no fields; on each change of type sLoadMan's archive mask is
+# reset and then marked for the archives that type loads, and the bit the
+# loader tests before it loads "Image\Archive\VersusResource" is set for the
+# two Versus types alone (re5dx9.exe, read 2026-11-06). The backend finds that
+# test in the game's code. Co-op (the story, The Mercenaries) stays tracked.
+[[gate]]
+kind = "while_true"
+path = "sLoadMan.archive(Image\\Archive\\VersusResource)"
+reason = "Versus: other players are fought"
+pvp = true
+unreadable = "block"
+
+# The crosshair (Control Type MOUSE LOOK, the default) is a green 2D reticle
+# the cockpit HUD lays out at the centre of its 1280x720 canvas each frame:
+# cSprites named "aim" (the centre) and "aim<n>". The shot is traced from the
+# clean camera, and the player object keeps the trace (seen 2026-11-06: a wall
+# 3.58 m out, still there with the head turned 25 degrees): the eye it is cast
+# from, then the hit on the level, the ray's 50 m ends and the hit on the level
+# or a character (read in re5dx9.exe's trace code 2026-11-07). The backend
+# moves the sprites onto the point that far out along the aim, as the
+# head-posed view draws it.
+# The cockpit's crosshair update picks the sprites' anchor by a mode byte each
+# frame: the canvas's centre in modes 0 and 2, and in modes 1 and 3 the
+# laser's end or the aim's end 50 m out projected through the head-posed view
+# and eased (re5dx9.exe 0x9F2280, read 2026-11-15). Moved on top of that, the
+# crosshair would go twice as far and lag behind the head, so eased_anchor takes
+# the cockpit's anchor back out.
+# That projection also says how the 1280x720 canvas lies on a screen of any
+# shape: while the cockpit's dword at +0xE0 is 0, a byte of a settings object
+# picks the canvas fitted by height (its sides widened) or by width
+# (re5dx9.exe 0x9F24DB to 0x9F2651, read 2026-12-01 off an image of the
+# running game taken 2026-11-06). That the crosshair sprites lie on the canvas
+# that way is inferred from the cockpit's own projection onto it, not read
+# from how the sprites are drawn. The backend reads the byte each frame and
+# moves the crosshair through that fit. Which way the byte is set at 21:9 or
+# 32:9 was never seen in a running game; the log says it ("the cockpit's
+# canvas is fitted to the screen by its height" or "width"). While the
+# picture does not fill the window, the crosshair is left where the game draws
+# it and tracking goes on, and the log says why.
+# In split screen each player has a cockpit of their own, which keeps its
+# player at +0x1A0 (re5dx9.exe 0x9F2291) and sets its +0xE0 dword; it then
+# projects the aim through that player's viewport (0x9F23BC to 0x9F23E5) and
+# maps the viewport's pixels onto its canvas against the whole screen
+# (0x9F24C4 to 0x9F2651). The cockpit stores its eased anchor (0x9F2716)
+# before it sets each sprite's position from it (0x9F2A30) and builds the
+# sprite (0x9F2AB5, the sprite transform). The backend moves a crosshair
+# sprite by the view of the player whose cockpit built it, laid out by that
+# cockpit's split dword, side byte and anchor; with one view drawn and no
+# builder in the last 250 ms, by the one cockpit run in that time. A sprite
+# with neither, as in a split screen with no builder, is left where the game
+# draws it. Seen in rig runs at 1920x1080 only (2026-12-09): two cockpits,
+# each holding at +0x1A0 the player whose view the viewport of that player
+# draws, +0xE0 set to 1 in both and +0x1AA 0 for player one and 1 for player
+# two. Only one crosshair was built, player one's (keyboard and mouse):
+# player two on a controller aims with a laser sight and builds no crosshair
+# sprite, so two crosshairs on screen at once were never seen, and player
+# two's sights are not seen by [ads]. Player one's cockpit laid its crosshair
+# out in mode 2, from the canvas's centre, in all three split screen runs, and
+# its crosshair sat over a 1920x540 panel with K 1, the head turned, on the
+# enemy aimed at. A shot under the crosshair in split screen was not seen: an
+# enemy reached the players before one could be fired cleanly.
+[reticle]
+sprites = "aim"
+shooter = "uPlayer"
+eased_anchor = true
+
+# The sights are up while the crosshair shows; in split screen, while that
+# player's cockpit's crosshair shows. Each frame the cockpit sets
+# every crosshair sprite's mIsDisp from a flag the player's code asks for that
+# frame, cleared after each frame; the asks come from the player's
+# weapon_ready_loop and weapon_fire actions (cPlAction_pl_act_*) and four
+# callers not tied to a class (re5dx9.exe, read 2026-11-08). The game shoots
+# only while aiming (seen 2026-11-06). Aiming keeps the camera over the
+# shoulder with a narrower view (33 degrees high aiming, 45 at rest, seen
+# 2026-11-06). The sniper rifle's scope was not read: whether its view asks
+# for the crosshair too is not known.
+[ads]
+aiming = "crosshair.mIsDisp"
+
+#
+# No [[follow]]: no carried light in reach. Chapter 1 has none; the
+# flashlights come in the later caves, which no save the rig has reaches.
+
+# First person from the head of the player the camera belongs to (its
+# mpTarget is empty in play; its mpParent, uCameraBase +0x140, is Chris, seen
+# 2026-11-09, or Sheva when she is the one played). Joint number 4 is the
+# head at the base of the skull, 3 the neck (Chris's skeleton, read
+# 2026-11-06); his eyes are about 12 cm above it. The head joint, and with it
+# the face, eyes and hair under it, is shrunk while the view is from the eye.
+# The shrink is on the joints' world matrices, not on the main view's pass;
+# whether the shadow keeps the head was not checked.
+[first_person]
+bone = 4
+# The play camera's mpTarget is empty; the player its mpParent points to is the one.
+follow = "uPlayer"
+eye_offset_m = [0, 0.12, 0.10]
+hide = [4]
+fov = 65
+
+# First person played like a first-person shooter. The play camera is the
+# player's uCameraCtrl (its mpParent, +0x140, is Chris), which keeps a
+# uCameraQFPS at +0xE00. The mouse moves that sub-camera's mCameraAim and
+# mTargetAim in the frame it moves, in yaw and in pitch, while the camera the
+# game draws eases there over about 150 ms (rig run, 2026-11-09). The
+# uCameraCtrl's vtable slot 7 (re5dx9.exe 0x841C50, no arguments) is its
+# move; the backend finds it as the one slot uCameraCtrl overrides that calls,
+# with ECX = the camera, a function storing mCameraPos
+# (native/mtf/src/fps_find.h; no slot stores it itself; image of re5dx9.exe
+# 0x63E9CE00, 2026-11-24). The shot is traced from the gun toward where the
+# camera last kept at the end of a frame looks: with the camera kept 20
+# degrees off the game's, the trace's yaw was -86.8 against the kept
+# camera's -87 and the game's -67 (rig run, 2026-11-09). Chris turns to the camera by himself over about
+# 300 ms, standing too, settling about 5 degrees off it as he looks over his
+# shoulder, so the body is left to the game. How far up and down the view
+# goes is the game's: about 29 degrees at the hip and 65 aiming.
+[first_person.controls]
+camera = "uCameraCtrl"
+move_args = 0
+angles = "uCameraQFPS"
+look_from = "mCameraAim"
+look_at = "mTargetAim"
+
+# Viewport i of the camera system is local player i + 1's in split screen:
+# re5dx9.exe 0x76B710 hands viewport i the camera of the player that
+# 0xC42DD0 names for i (0x76B72F to 0x76B754) and turns it on (mAttr 0x80017,
+# 0x76B760), and 0x76C4E0 lays the two out (0x76C55F). Each player's cockpit
+# finds its viewport by that player's slot in the camera system (0x76A1E0).
+# RE5's sCamera::Viewport registers no mVisible, so a viewport counts as drawn
+# while bit 0 of its mAttr is set, which the camera system's draw loop tests
+# (0x442039). The cockpit maps mRegion against the screen size at +0x50,
+# +0x54 of the object at 0x12345D4, and the two were seen in the same units
+# at 1920x1080 only; at any other size, or with a render scale, whether they
+# are is not known. Seen in rig runs at 1920x1080 (2026-12-09): that size
+# read 1920x1080 throughout; in single
+# player viewport 0's mRegion was 0,0,1920,1080, and 0,132,1920,948 in a
+# letterboxed cutscene, while viewport 1's mAttr read 0, so player two is not
+# drawn; in split screen viewport 0's mRegion was 0,0,1920,540 and viewport
+# 1's 0,540,1920,1080, both mAttr 0x80017, each drawing its player's camera.
+# Player two's tracker, on the next port, turned player two's half alone
+# ("player 2: view: head pose applied"). First person and its key are player
+# one's.
+[players]
+viewports = 2
+
+# The neck (joint number 3) and the head (4) of the player first person
+# follows turn with the head pose, the neck taking its share, and the face,
+# eyes and hair under them with them (Chris's skeleton, read 2026-11-06).
+[head]
+neck = 3
+head = 4
+
+# A lean is kept out of walls by the camera's own wall check, with the filter
+# the camera gives it: the geometry the game keeps its camera out of (seen
+# 2026-11-06: the room's back wall stops a lean back, a lean sideways along it
+# goes on). The camera's own sphere is 18 cm; the lean's is the default 15.
+[collision]
+radius_cm = 15

@@ -15,7 +15,7 @@
 
 PC 遊戲的頭部追蹤。用頭看四周，用滑鼠或手把瞄準。
 
-你只需要一個視訊鏡頭。在 HeadStart 挑一款[支援的遊戲（共 134 款）](../../README.md#supported-games)，啟動它，然後轉頭看看四周。HeadStart 不會更改任何遊戲檔案。已經有頭部追蹤器了嗎？只要相容 [OpenTrack](https://github.com/opentrack/opentrack)，就能直接拿來用。
+你只需要一個視訊鏡頭。在 HeadStart 挑一款[支援的遊戲（共 138 款）](../../README.md#supported-games)，啟動它，然後轉頭看看四周。HeadStart 不會更改任何遊戲檔案。例外是 Euro Truck Simulator 2 和 American Truck Simulator：你按下「開始遊戲」時，HeadStart 會在遊戲資料夾裡放入一個小外掛程式，並修改遊戲操作設定檔裡的頭部追蹤行，讓它們使用這個外掛程式。你關閉遊戲後，它會把兩者都還原。這兩款遊戲只支援 Windows。已經有頭部追蹤器了嗎？只要相容 [OpenTrack](https://github.com/opentrack/opentrack)，就能直接拿來用。
 
 HeadStart 支援 Windows。用 Proton 玩的遊戲，[在 Linux 上](../../README.md#linux)也能用。
 
@@ -52,6 +52,7 @@ HeadStart 支援 Windows。用 Proton 玩的遊戲，[在 Linux 上](../../READM
 - **Easy Anti-Cheat 和 BattlEye：** HeadStart 絕不會和它們同時執行。有些遊戲可以在不執行反作弊的情況下啟動，HeadStart 會幫你這麼做。
 - **上線可能會被停權 (ban) 的遊戲：** HeadStart 會先警告你。這些遊戲只能離線玩，或在私人伺服器玩。
 - **PunkBuster：** 開啟頭部追蹤前，你會看到警告。注入頭部追蹤後，不要加入線上伺服器。
+- **Euro Truck Simulator 2 和 American Truck Simulator：** TruckersMP 可能封鎖使用會更動遊戲的工具的玩家。HeadStart 的外掛程式在遊戲裡時，絕對不要在 TruckersMP 上玩。
 - **PvP：** HeadStart 如果能判斷你在 PvP 對戰中，會試著關閉自己，但不是每款遊戲都判斷得出來，而且它不會移除已注入的模組。
 
 完整規則在 [docs/anti-cheat.md](../../docs/anti-cheat.md)（英文）。
@@ -65,6 +66,8 @@ This translation has not yet been checked by a native speaker.
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
+> - **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+>   that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 > - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 

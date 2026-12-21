@@ -1,0 +1,33 @@
+schema = 1
+
+# Written 2026-12-21 from amtrucks.exe itself (Steam build 27377655). The owner has
+# played it and says it works (2026-12-21). The walking view was not checked on its own, and the
+# background runs were at 16:9 only.
+[game]
+name = "American Truck Simulator"
+local_players = "one: the Steam store page lists Online Co-op and no Shared/Split Screen (app 270880, read 2026-12-21)"
+exe = "amtrucks.exe"
+engine = "prism3d"
+steam = 270880
+# None. The Steam store API gives app 270880 no "Valve Anti-Cheat enabled" category, which it does
+# give Counter-Strike 2. The game's folder holds no Easy Anti-Cheat, BattlEye, PunkBuster or other
+# anti-cheat file or driver, and amtrucks.exe names none. Its strings mp_invite_vac_banned and
+# mp_locked_tooltip_vac_ban are about players Valve has already banned in other games. Convoy, the
+# game's own multiplayer, is co-op driving, and its bans are the host's own list
+# (blog.scssoft.com/2021/08/convoy-faq.html). SCS Software documents a plugin interface that loads
+# other people's DLLs into the game, and the game reads head trackers itself (its headtron and
+# headtryaw inputs). All read 2026-12-21.
+# TruckersMP, a separate multiplayer client made by other people, does ban for tools that change
+# the game (truckersmp.com/rules, 2.1). The plugin does not start
+# beside it, and stops tracking if it turns up (native/prism3d/src/truckersmp.h).
+anticheat = []
+crosshair = "none: a driving game; nothing is aimed"
+culling = "backend: native/prism3d/src/plugin.cpp: the pose is an input of the game's own head tracking (its headtryaw and the inputs beside it), so the game turns and moves its own camera and draws what that camera sees"
+weapon = "none: a driving game; nothing is held"
+
+# The view rides in a cab that banks and climbs with the road.
+[position]
+basis = "view"
+
+[absent]
+ads = "a driving game; nothing is aimed"

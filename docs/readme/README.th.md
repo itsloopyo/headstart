@@ -15,8 +15,8 @@
 
 Head Tracking สำหรับเกม PC หันหัวเพื่อมองรอบๆ แล้วเล็งด้วยเมาส์หรือจอยเหมือนเดิม
 
-มีแค่เว็บแคมก็พอ เลือกหนึ่งใน [134 เกมที่รองรับ](../../README.md#supported-games) ใน HeadStart
-เปิดเกม แล้วหันมองได้เลย HeadStart ไม่แก้ไฟล์เกมใดๆ ถ้ามีแทร็กเกอร์อยู่แล้วก็ใช้ตัวนั้นแทนได้ ขอแค่รองรับ
+มีแค่เว็บแคมก็พอ เลือกหนึ่งใน [138 เกมที่รองรับ](../../README.md#supported-games) ใน HeadStart
+เปิดเกม แล้วหันมองได้เลย HeadStart ไม่แก้ไฟล์เกมใดๆ ยกเว้น Euro Truck Simulator 2 และ American Truck Simulator ซึ่งเมื่อคุณกดเล่น HeadStart จะใส่ปลั๊กอินเล็กๆ ไว้ในโฟลเดอร์เกมและแก้บรรทัด Head Tracking ในไฟล์การควบคุมของเกมให้ใช้ปลั๊กอินนั้น แล้วคืนทั้งสองอย่างกลับเป็นเหมือนเดิมหลังจากคุณปิดเกม ทั้งสองเกมใช้ได้เฉพาะบน Windows ถ้ามีแทร็กเกอร์อยู่แล้วก็ใช้ตัวนั้นแทนได้ ขอแค่รองรับ
 [OpenTrack](https://github.com/opentrack/opentrack)
 
 ใช้ได้บน Windows และ[บน Linux](../../README.md#linux) สำหรับเกมที่เล่นผ่าน Proton
@@ -56,6 +56,7 @@ Head Tracking สำหรับเกม PC หันหัวเพื่อ�
 - **Easy Anti-Cheat และ BattlEye:** HeadStart จะไม่ทำงานร่วมกับสองตัวนี้เด็ดขาด บางเกมเปิดโดยไม่มีระบบกันโกงได้ และ HeadStart จะเปิดแบบนั้นให้คุณ
 - **เกมที่อาจแบนคุณเมื่อเล่นออนไลน์:** HeadStart จะเตือนคุณก่อน ให้เล่นเกมเหล่านี้แบบออฟไลน์หรือในเซิร์ฟเวอร์ส่วนตัวเท่านั้น
 - **PunkBuster:** คุณจะเห็นคำเตือนก่อนที่ Head Tracking จะเปิด ห้ามเข้าเซิร์ฟเวอร์ออนไลน์ขณะที่มี Head Tracking โหลดอยู่ในเกม
+- **Euro Truck Simulator 2 และ American Truck Simulator:** TruckersMP แบนผู้เล่นที่ใช้เครื่องมือที่เปลี่ยนแปลงเกมได้ ห้ามเล่นบน TruckersMP ขณะที่ปลั๊กอินของ HeadStart อยู่ในเกมโดยเด็ดขาด
 - **PvP:** HeadStart จะพยายามปิดตัวเองเมื่อรู้ว่าคุณอยู่ในแมตช์ PvP แต่ไม่ใช่ทุกเกมที่ HeadStart จะรู้ได้ และไม่ได้เอาม็อดที่โหลดเข้าไปแล้วออกจากเกม
 
 กฎทั้งหมดอยู่ใน [docs/anti-cheat.md](../../docs/anti-cheat.md) (ภาษาอังกฤษ)
@@ -68,6 +69,8 @@ Head Tracking สำหรับเกม PC หันหัวเพื่อ�
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
+> - **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+>   that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 > - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 

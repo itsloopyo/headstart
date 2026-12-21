@@ -30,6 +30,13 @@ it("says an old mod is in the way in two sentences at most, with nothing about p
   }
 });
 
+const supported = () => locales.readme().split("## Supported games")[1].split("</details>")[0].match(/^- .+$/gm).length;
+
+it("says in the README how many games it lists", () => {
+  expect(locales.readme()).toContain(`[${supported()} supported games]`);
+  expect(locales.readme()).toContain(`All ${supported()} games`);
+});
+
 describe.each(locales.languages() as string[])("%s", (lang) => {
   it("has every key, placeholder and plural form, of the English as it is now", () => {
     expect(locales.problems(lang)).toEqual([]);
@@ -37,6 +44,8 @@ describe.each(locales.languages() as string[])("%s", (lang) => {
 
   it("has a README, of the English as it is now, linked from it", () => {
     expect(existsSync(`docs/readme/README.${lang}.md`)).toBe(true);
+    const link = readFileSync(`docs/readme/README.${lang}.md`, "utf8").match(/\[[^\]]*\d[^\]]*\]\(\.\.\/\.\.\/README\.md#supported-games\)/)?.[0];
+    expect(link?.match(/\d+/)?.[0]).toBe(String(supported()));
     expect(locales.readme()).toContain(`](docs/readme/README.${lang}.md)`);
     expect(locales.stamps(lang)[locales.README], `README.md changed since docs/readme/README.${lang}.md was translated (then node scripts/locales.mjs stamp ${lang} README.md)`).toBe(
       locales.hash(locales.readmeSource()),

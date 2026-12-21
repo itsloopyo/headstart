@@ -13,8 +13,8 @@
 
 PC 게임용 헤드 트래킹입니다. 머리로 둘러보고, 조준은 마우스나 컨트롤러로 하세요.
 
-웹캠만 있으면 됩니다. HeadStart에서 [지원 게임 134개](../../README.md#supported-games) 중 하나를 골라 시작하고
-둘러보세요. HeadStart는 게임 파일을 전혀 변경하지 않습니다. 이미 헤드 트래커가 있다면
+웹캠만 있으면 됩니다. HeadStart에서 [지원 게임 138개](../../README.md#supported-games) 중 하나를 골라 시작하고
+둘러보세요. HeadStart는 게임 파일을 전혀 변경하지 않습니다. Euro Truck Simulator 2와 American Truck Simulator는 예외입니다. 플레이를 누르면 HeadStart가 게임 폴더에 작은 플러그인을 넣고 게임의 조작 설정 파일에 있는 헤드 트래킹 줄이 그 플러그인을 쓰도록 바꿉니다. 게임을 닫은 뒤에는 둘 다 원래대로 되돌립니다. 두 게임 모두 Windows에서만 작동합니다. 이미 헤드 트래커가 있다면
 [OpenTrack](https://github.com/opentrack/opentrack) 호환 트래커는 무엇이든 쓸 수 있습니다.
 
 Windows에서 작동하며, Proton으로 플레이하는 게임이라면 [Linux에서도](../../README.md#linux) 쓸 수 있습니다.
@@ -59,6 +59,7 @@ Windows에서 작동하며, Proton으로 플레이하는 게임이라면 [Linux�
   플레이하세요.
 - **PunkBuster:** 헤드 트래킹이 켜지기 전에 경고가 나옵니다. 헤드 트래킹이 게임에 로드된 상태로 온라인 서버에
   접속하지 마세요.
+- **Euro Truck Simulator 2 및 American Truck Simulator:** TruckersMP는 게임을 변경하는 도구를 쓰는 플레이어를 차단할 수 있습니다. HeadStart 플러그인이 게임에 들어 있는 상태로 절대 TruckersMP에서 플레이하지 마세요.
 - **PvP:** HeadStart는 PvP 매치 중이라는 것을 알 수 있으면 작동을 멈추려고 시도합니다. 하지만 모든 게임에서 알 수 있는
   것은 아니며, 멈추더라도 게임에 로드된 모드가 제거되지는 않습니다.
 
@@ -73,6 +74,8 @@ Windows에서 작동하며, Proton으로 플레이하는 게임이라면 [Linux�
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
+> - **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+>   that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 > - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 

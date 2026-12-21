@@ -3585,6 +3585,11 @@ void TheShippedProfilesRead() {
     CHECK(p.name == "Resident Evil 6");
     CHECK(p.players.viewports == 2);
     CHECK(p.ads && p.ads->aiming.size() == 1 && profile::StatusActions::Is(p.ads->aiming[0].text));
+
+    const profile::Profile five = profile::Load(L"" UHT_PROFILES_DIR, L"re5dx9.exe");
+    CHECK(five.name == "Resident Evil 5");
+    CHECK(five.players.viewports == 2);
+    CHECK(five.ads && five.ads->aiming.size() == 1 && five.ads->aiming[0].text == "crosshair.mIsDisp");
 }
 
 const std::string kTestHead = "schema = 1\n[game]\nname = \"T\"\nengine = \"mtf\"\nexe = \"t.exe\"\n";

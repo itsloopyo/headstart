@@ -15,7 +15,7 @@
 
 PCゲーム用のヘッドトラッキングです。頭で見回し、マウスやコントローラーで狙えます。
 
-必要なのはWebカメラだけ。HeadStartで[対応ゲーム134本](../../README.md#supported-games)から選んで起動し、見回してみてください。ゲームのファイルは一切変更しません。すでにヘッドトラッカーをお持ちなら、[OpenTrack](https://github.com/opentrack/opentrack)対応のトラッカーが使えます。
+必要なのはWebカメラだけ。HeadStartで[対応ゲーム138本](../../README.md#supported-games)から選んで起動し、見回してみてください。ゲームのファイルは一切変更しません。例外はEuro Truck Simulator 2とAmerican Truck Simulatorです。「プレイ」を押すと、HeadStartがゲームのフォルダーに小さなプラグインを入れ、操作設定ファイルのヘッドトラッキングの行をそのプラグインを使うように変更します。ゲームを閉じたあと、どちらも元に戻します。この2本のゲームはWindowsでのみ対応しています。すでにヘッドトラッカーをお持ちなら、[OpenTrack](https://github.com/opentrack/opentrack)対応のトラッカーが使えます。
 
 Windowsで動作します。Protonで遊ぶゲームなら、[Linuxでも](../../README.md#linux)使えます。
 
@@ -52,6 +52,7 @@ Webカメラがない場合は、スマホやタブレットがヘッドトラ�
 - **Easy Anti-CheatとBattlEye：** HeadStartがこれらと同時に動作することは決してありません。アンチチートなしで起動できるゲームもあり、その場合はHeadStartがアンチチートなしで起動します。
 - **オンラインでBANされる可能性のあるゲーム：** HeadStartが事前に警告します。これらのゲームは、オフラインかプライベートサーバーでのみプレイしてください。
 - **PunkBuster：** ヘッドトラッキングがオンになる前に警告が表示されます。ヘッドトラッキングがゲームの中に読み込まれた状態で、オンラインサーバーに参加しないでください。
+- **Euro Truck Simulator 2 と American Truck Simulator：** TruckersMPは、ゲームを変更するツールを使うプレイヤーをBANすることがあります。HeadStartのプラグインがゲームに入っている状態で、絶対にTruckersMPをプレイしないでください。
 - **PvP：** PvPの試合中だと判別できたとき、HeadStartは自動でオフになるよう試みます。ただし、すべてのゲームで判別できるわけではなく、ゲームの中に読み込まれたMODが取り除かれるわけでもありません。
 
 詳しいルールは[docs/anti-cheat.md](../../docs/anti-cheat.md)（英語）にあります。
@@ -67,6 +68,8 @@ Webカメラがない場合は、スマホやタブレットがヘッドトラ�
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
+> - **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+>   that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 > - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 

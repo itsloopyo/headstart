@@ -15,8 +15,13 @@
 
 PC oyunları için kafa takibi. Kafanla etrafa bak, fare veya gamepad ile nişan al.
 
-Tek ihtiyacın bir webcam. HeadStart'ta [desteklenen 134 oyundan](../../README.md#supported-games)
-birini seç, başlat ve etrafa bak. HeadStart hiçbir oyun dosyasını değiştirmez. Zaten bir kafa takip
+Tek ihtiyacın bir webcam. HeadStart'ta [desteklenen 138 oyundan](../../README.md#supported-games)
+birini seç, başlat ve etrafa bak. HeadStart hiçbir oyun dosyasını değiştirmez.
+Euro Truck Simulator 2 ve American Truck Simulator bunun dışındadır: Oyna'ya bastığında HeadStart
+oyunun klasörüne küçük bir eklenti koyar ve kontrol dosyalarındaki kafa takibi satırlarını onu
+kullanacak şekilde değiştirir. Oyunu kapattıktan sonra ikisini de geri alır. HeadStart bu iki oyunu
+yalnızca Windows'ta destekler.
+Zaten bir kafa takip
 cihazın mı var? [OpenTrack](https://github.com/opentrack/opentrack) uyumluysa onu da
 kullanabilirsin.
 
@@ -62,6 +67,8 @@ bir tracker kullanıyorsan onu kendi uygulamasından ortala.
   modda veya özel sunucularda oyna.
 - **PunkBuster:** Kafa takibi açılmadan önce bir uyarı görürsün. Kafa takibi oyuna yüklenmişken
   online sunuculara girme.
+- **Euro Truck Simulator 2 ve American Truck Simulator:** TruckersMP, oyunu değiştiren araçlar
+  kullanan oyuncuları banlayabilir. HeadStart eklentisi oyundayken asla TruckersMP'de oynama.
 - **PvP:** HeadStart, senin PvP maçında olduğunu anlayabildiğinde kafa takibini kapatmaya çalışır ama
   bunu her oyunda anlayamaz ve oyuna yüklenmiş modu kaldırmaz.
 
@@ -76,6 +83,8 @@ been checked by a native speaker.*
 >   private servers.
 > - **PunkBuster:** You get a warning before head tracking turns on. Don't join online servers with
 >   head tracking injected.
+> - **Euro Truck Simulator 2 and American Truck Simulator:** TruckersMP can ban players who use tools
+>   that change the game. Never play on TruckersMP with HeadStart's plugin in the game.
 > - **PvP:** HeadStart tries to turn itself off when it can tell you're in a PvP match, but it
 >   can't tell in every game, and it does not remove the injected mod.
 
