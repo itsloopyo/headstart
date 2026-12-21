@@ -72,6 +72,10 @@ void Redirect(int slot, std::uintptr_t function, const std::vector<code::CallSit
 void Repoint(int slot, std::uintptr_t function, const std::vector<std::uintptr_t>& pointers, std::size_t shape, Handler handler,
              const std::string& name);
 
+// Where the call a handler stands in for returns to, in the game's code. Read before the handler
+// calls anything: a hooked call inside it takes its place. Not for DetourWide.
+std::uintptr_t ReturnsTo();
+
 // The hooked function itself, with `args`; its integer return, or a float
 // return's bits.
 std::uint64_t CallOriginal(int slot, const std::uint64_t* args);

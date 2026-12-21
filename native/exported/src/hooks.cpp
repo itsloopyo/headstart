@@ -6,6 +6,7 @@
 #include <Windows.h>
 
 #include <TlHelp32.h>
+#include <intrin.h>
 
 #include <algorithm>
 #include <array>
@@ -36,6 +37,7 @@ struct Slot {
     Handler handler = nullptr;
 };
 std::array<Slot, kSlots> g_slots;
+thread_local std::uintptr_t t_returnsTo = 0;
 
 #if defined(_WIN64)
 
@@ -86,6 +88,7 @@ std::uint64_t CallWide(void* function, const std::uint64_t* a) {
 template <int N, unsigned F, bool R>
 Ret<R> Stand(RegArg<F, 0> a, RegArg<F, 1> b, RegArg<F, 2> c, RegArg<F, 3> d, std::uint64_t e, std::uint64_t f, std::uint64_t g,
              std::uint64_t h) {
+    t_returnsTo = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
     std::uint64_t args[kArgs] = {Bits(a), Bits(b), Bits(c), Bits(d), e, f, g, h};
     return FromBits<Ret<R>>(g_slots[N].handler(N, args));
 }
@@ -172,11 +175,13 @@ constexpr std::size_t kCallShapes = ShapeIndex(kCallArgs + 1, 0, false);
 
 template <int N, int R, std::size_t... I>
 Ret<R> __fastcall ThisStand(std::uint32_t ecx, std::uint32_t, Dword<I>... d) {
+    t_returnsTo = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
     std::uint64_t args[kArgs] = {ecx, d...};
     return FromBits<R>(g_slots[N].handler(N, args));
 }
 template <int N, int R, std::size_t... I>
 Ret<R> __cdecl CdeclStand(Dword<I>... d) {
+    t_returnsTo = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
     std::uint64_t args[kArgs] = {static_cast<std::uint64_t>(d)...};
     return FromBits<R>(g_slots[N].handler(N, args));
 }
@@ -421,6 +426,8 @@ void DetourWide(int slot, std::uintptr_t address, std::size_t shape, Handler han
     cuhooks::InstallHookOrThrow(address, kWideStands[slot][shape], &g_slots[slot].original, name.c_str());
 }
 #endif
+
+std::uintptr_t ReturnsTo() { return t_returnsTo; }
 
 std::uintptr_t Original(int slot) { return reinterpret_cast<std::uintptr_t>(g_slots[slot].original); }
 

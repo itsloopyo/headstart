@@ -50,7 +50,8 @@ const BACKENDS: &[(&str, Support)] = &[
     ("decima", Support::OwnOnly(NOT_YET)),
     ("dunia", Support::OwnOnly(NOT_YET)),
     ("evolution", Support::OwnOnly(NOT_YET)),
-    ("exported", Support::OwnOnly(NOT_YET)),
+    // Dying Light's camera takes an FOV through [view] set_fov; the other profiles (the STALKER games, Dying Light 2) name no such function.
+    ("exported", Support::Games(&["DyingLight"], NOT_YET)),
     ("frostbite", Support::OwnOnly(NOT_YET)),
     ("gamebryo", Support::OwnOnly(NOT_YET)),
     ("hpl", Support::OwnOnly(NOT_YET)),
@@ -145,6 +146,24 @@ mod tests {
         }
         out.sort();
         out
+    }
+
+    /// The setting shows for exactly the exported games whose profile names the function that draws it.
+    #[test]
+    fn exported_games_are_the_ones_with_set_fov() {
+        let mut with: Vec<String> = Vec::new();
+        for entry in std::fs::read_dir(native().join("exported/profiles")).unwrap() {
+            let path = entry.unwrap().path();
+            let doc: toml::Table = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            if doc["view"].get("set_fov").is_some() {
+                with.push(path.file_stem().unwrap().to_string_lossy().into_owned());
+            }
+        }
+        with.sort();
+        let Some(Support::Games(games, _)) = BACKENDS.iter().find(|(b, _)| *b == "exported").map(|(_, s)| s) else {
+            panic!("exported is not listed by game");
+        };
+        assert_eq!(with, *games);
     }
 
     fn sources_mention(dir: &Path, needle: &str) -> bool {

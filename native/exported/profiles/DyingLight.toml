@@ -55,6 +55,10 @@ up = "arg2"
 position = "arg3"
 # Degrees.
 fov = "arg0.IBaseCamera::GetFOV()"
+# The first person camera's update places the camera and then sets its FOV, each
+# frame (gamedll+0x3431d0, read 2026-12-21), so GameFov is applied to what it sets.
+get_fov = "IBaseCamera::GetFOV"
+set_fov = "IBaseCamera::SetFOV"
 # The camera's projection element 5 matches it (dying-light-headtracking
 # src/camera_hook.cpp ZoomFactor).
 fov_axis = "vertical"

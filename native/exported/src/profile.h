@@ -120,6 +120,11 @@ struct View {
     // (`fov_axis` = "vertical") or its width ("horizontal"), as the game keeps it.
     std::optional<Path> fov;
     bool verticalFov = false;
+    // Member functions of the hooked camera (arg0) that give and set that FOV in degrees, which
+    // draw the player's GameFov: both or neither. Both are detoured: what the game sets is scaled on
+    // its way to the camera, and `get_fov` gives the drawn FOV, except to a function that then calls
+    // `set_fov` on the same camera, which gets the one the game set itself.
+    std::string getFov, setFov;
     // The hook moves only this camera: arg0 must equal what the path reads.
     std::optional<Path> camera;
     // Where the hooked function copies the drawn basis to, each put back to

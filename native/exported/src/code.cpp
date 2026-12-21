@@ -1044,6 +1044,70 @@ bool Calls(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::
     return false;
 }
 
+std::vector<std::uintptr_t> EasingReads(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map,
+                                        const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t read, std::uintptr_t write) {
+    std::set<std::uintptr_t> functions;
+    // Another module reaches them through its import table, and may be one whose code does not read.
+    if (map.InModule(read))
+        for (const CallSite& site : CallSites(mem, map, codeMap, read))
+            if (site.function) functions.insert(site.function);
+    std::map<std::uintptr_t, std::uintptr_t> imports;  // import table entry, target
+    for (const cameraunlock::memory::Range& r : map.readonly) {
+        std::vector<std::uintptr_t> words((r.end - r.begin) / kPointerSize);
+        if (words.empty() || !mem.Read(r.begin, words.data(), words.size() * kPointerSize)) continue;
+        for (std::size_t i = 0; i < words.size(); ++i)
+            if (words[i] == read || words[i] == write) imports[r.begin + i * kPointerSize] = words[i];
+    }
+    if (!imports.empty())
+        for (const cameraunlock::memory::Range& r : map.code) {
+            std::vector<std::uint8_t> bytes(r.end - r.begin);
+            if (!mem.Read(r.begin, bytes.data(), bytes.size())) throw std::runtime_error("the code section at " + Hex(r.begin) + " does not read");
+            for (std::size_t i = 0; i + 6 <= bytes.size(); ++i) {
+                if (bytes[i] != 0xFF || bytes[i + 1] != 0x15) continue;
+                std::int32_t operand;
+                std::memcpy(&operand, &bytes[i + 2], 4);
+                const auto entry = imports.find(kPointerSize == 8 ? r.begin + i + 6 + operand : static_cast<std::uint32_t>(operand));
+                if (entry == imports.end() || entry->second != read) continue;
+                const cameraunlock::memory::Range part = codeMap.PartAt(r.begin + i);
+                if (part.begin != part.end) functions.insert(codeMap.RootOf(r.begin + i));
+            }
+        }
+
+    const auto target = [&](const Insn& in) -> std::uintptr_t {
+        if (in.branchTarget) return in.branchTarget;
+        const auto entry = in.ripRelative ? imports.find(in.ripTarget) : imports.end();
+        return entry == imports.end() ? 0 : entry->second;
+    };
+    std::vector<std::uintptr_t> out;
+    for (const std::uintptr_t function : functions) {
+        struct Call {
+            std::uintptr_t returnsTo;
+            bool writes;
+            int object;
+        };
+        std::vector<Call> calls;
+        for (const cameraunlock::memory::Range& part : codeMap.Parts(function)) {
+            constexpr int kThis = 1;  // rcx
+            int object = -1;          // the register that holds what rcx does
+            Walk(mem, part.begin, part.end, [&](std::uintptr_t at, const Insn& in) {
+                const bool move = !in.vex && in.map == 0 && in.word && in.modrm && in.mod == 3 && (in.opcode == 0x8B || in.opcode == 0x89);
+                if (move && (in.reg == kThis || in.rm == kThis)) object = in.reg == kThis ? in.rm : in.reg;
+                else if (!in.vex && in.map == 0 && in.modrm && in.reg == kThis && (in.opcode == 0x8B || in.opcode == 0x8D)) object = -1;
+                if ((in.call || in.jump) && !in.conditional) {
+                    const std::uintptr_t to = target(in);
+                    if (object >= 0 && (to == write || (to == read && in.call))) calls.push_back({at + in.len, to == write, object});
+                    object = -1;
+                }
+                return true;
+            });
+        }
+        for (auto it = calls.begin(); it != calls.end(); ++it)
+            if (!it->writes && std::any_of(it, calls.end(), [&](const Call& c) { return c.writes && c.object == it->object; }))
+                out.push_back(it->returnsTo);
+    }
+    return out;
+}
+
 std::vector<std::uintptr_t> DirectCalls(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t function) {
     const Listing l = Read(mem, codeMap, function);
     std::vector<std::uintptr_t> out;

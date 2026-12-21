@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include <WinSock2.h>
+#include <WS2tcpip.h>
 #include <Windows.h>
 
 #include <algorithm>
@@ -27,6 +29,8 @@
 #include "reticle.h"
 #include "reticle_slots.h"
 #include "screen_beam.h"
+#include "view_hook.h"
+#include "game_fov.h"
 #include "weapon.h"
 #include "../../common/tests/profile_dirs.h"
 
@@ -63,6 +67,32 @@ TestCamera* TestCamera::Self() { return this; }
 void TestCamera::Look(const float* back, const float* up, const float* position) {
     fov_ = back[0] + up[0] + position[0];
 }
+
+// A camera drawn through its own function, for the view hook run whole: it keeps the eye it was handed.
+class __declspec(dllexport) TestView {
+public:
+    __declspec(noinline) void Draw(const float* back, const float* up, const float* position);
+    __declspec(noinline) float Fov() const;
+    __declspec(noinline) void SetFov(float deg);
+
+    volatile float rad_ = 1;
+    float eye_[3] = {};
+};
+void TestView::Draw(const float* back, const float* up, const float* position) {
+    for (int i = 0; i < 3; ++i) eye_[i] = position[i] + 0 * (back[i] + up[i]);
+}
+// Kept in radians, as Chrome keeps it, so the getter rounds what was set.
+constexpr float kTestDeg = 57.29578f;
+float TestView::Fov() const { return rad_ * kTestDeg; }
+void TestView::SetFov(float deg) { rad_ = deg / kTestDeg; }
+__declspec(dllexport) int g_testInMenu = 0;
+__declspec(dllexport) int g_testCoop = 0;
+// The ways a game uses the getter: to project onto the picture, to ease the camera from where it is
+// (Chrome's car camera, which ends in a jump to the setter), and to hand the FOV to another camera
+// (Chrome's interface one).
+__declspec(noinline) float ProjectedFov(const TestView& view) { return view.Fov(); }
+__declspec(noinline) void EaseFov(TestView& view, float step) { view.SetFov(view.Fov() + step); }
+__declspec(noinline) void CopyFov(TestView& to, const TestView& from) { to.SetFov(from.Fov()); }
 
 // A handle that holds the camera in its second pointer, the way Chrome's
 // IGame holds the game object it forwards to.
@@ -2918,6 +2948,8 @@ void ProfileErrors() {
         {"view units 0", with("units_per_metre = 0\n", ""), "profile p.toml: [view] units_per_metre must be above 0"},
         {"view forward and backward", with("backward = \"arg1\"\n", ""), "profile p.toml: [view] needs forward or backward, one of them"},
         {"view without position", head + "[view]\nhook = \"C::Place\"\naxes = [\"z\", \"x\", \"y\"]\n" + off, "profile p.toml: [view] needs position"},
+        {"view set_fov alone", with("fov = \"arg4:f32\"\nfov_axis = \"vertical\"\nset_fov = \"C::S\"\n", ""),
+         "profile p.toml: [view] get_fov and set_fov draw GameFov together: give both or neither"},
         {"view fov without axis", with("fov = \"arg4:f32\"\n", ""), "profile p.toml: [view] fov_axis must be vertical or horizontal, the way fov spans the screen"},
         {"view bad path", with("camera = \"arg0+\"\n", ""), "profile p.toml: path 'arg0+': a number is missing"},
         {"follow without hook", with("", "[[follow]]\ncomponent = \"arg0\"\ndirection = \"arg1\"\n"), "profile p.toml: [[follow]] needs hook, the function that sets the light's direction"},
@@ -3553,6 +3585,127 @@ void StalkerPick() {
     std::filesystem::remove_all(install);
 }
 
+// GameFov on the camera MenuFovIsNoZoomReference hooked: the picture is drawn at it, the sights keep
+// their ratio, and only what eases the camera reads back what the game set itself.
+void GameFovIsDrawnAndHidden(TestView& view, const float* back, const float* up, const float* eye) {
+    const auto close = [](double a, double b) { return std::fabs(a - b) < 0.05; };
+    const auto drawn = [&] { return static_cast<double>(view.rad_ * kTestDeg); };
+    const auto tangent = [](double deg) { return std::tan(deg / 2 / kTestDeg); };
+    uht::view::SetGameFov(70);
+    view.SetFov(45);
+    view.Draw(back, up, eye);
+    CHECK(close(drawn(), 70));
+    CHECK(close(ProjectedFov(view), 70));
+    // A camera the game leaves alone is not widened again each frame.
+    for (int i = 0; i < 5; ++i) view.Draw(back, up, eye);
+    CHECK(close(drawn(), 70));
+    // Chrome sets the FOV after it has placed the camera, so with no view hook in between.
+    view.SetFov(45);
+    CHECK(close(drawn(), 70));
+    TestView copy;
+    CopyFov(copy, view);
+    CHECK(close(copy.rad_ * kTestDeg, 70));
+    // One it eases moves by the game's own step, and stays put on a step of nothing.
+    for (int i = 0; i < 5; ++i) EaseFov(view, 0);
+    CHECK(close(drawn(), 70));
+    EaseFov(view, -15);
+    view.Draw(back, up, eye);
+    CHECK(close(tangent(drawn()) / tangent(70), tangent(30) / tangent(45)));
+    // Off again, the camera goes back to the game's own.
+    uht::view::SetGameFov(0);
+    view.Draw(back, up, eye);
+    CHECK(close(drawn(), 30));
+    CHECK(close(ProjectedFov(view), 30));
+}
+
+// The view hook run whole, on real time and a tracker on the loopback: a main menu drawn wider
+// than the game (Dying Light's) is not what [ads] view.zoomed measures the game against. Counted, it read
+// as sights up from the first frame of play and took the lean away. Installs the one view hook this
+// process can have, so it runs once and last.
+void MenuFovIsNoZoomReference() {
+    WSADATA wsa;
+    CHECK(WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
+    const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    sockaddr_in to{};
+    to.sin_family = AF_INET;
+    to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    {
+        // A port nothing holds.
+        const SOCKET probe = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        CHECK(bind(probe, reinterpret_cast<const sockaddr*>(&to), sizeof(to)) == 0);
+        int size = sizeof(to);
+        CHECK(getsockname(probe, reinterpret_cast<sockaddr*>(&to), &size) == 0);
+        closesocket(probe);
+    }
+
+    Game game;
+    game.Add("exported_tests.exe", reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)));
+    const cameraunlock::memory::ProcessMemory mem;
+    const xp::Profile profile = xp::Parse(R"T(schema = 1
+[game]
+name = "T"
+exe = "exported_tests.exe"
+[view]
+hook = "TestView::Draw"
+axes = ["z", "-x", "y"]
+backward = "arg1"
+up = "arg2"
+position = "arg3"
+fov = "arg0.TestView::Fov()"
+fov_axis = "vertical"
+get_fov = "TestView::Fov"
+set_fov = "TestView::SetFov"
+[[gate]]
+kind = "while_true"
+path = "g_testInMenu"
+reason = "the main menu"
+[[gate]]
+kind = "while_true"
+path = "g_testCoop"
+reason = "multiplayer"
+pvp = true
+[ads]
+aiming = ["view.zoomed"]
+[collision]
+enabled = false
+)T", "menu fov");
+    const Bound bound = Bind(profile, game, mem);
+    uht::Config config;
+    config.udp_port = ntohs(to.sin_port);
+    uht::view::Trackers trackers(config);
+    exported::view::Install(bound, profile, trackers, config);
+
+    TestView view;
+    const float back[3] = {0, 0, -1}, up[3] = {0, 1, 0}, eye[3] = {0, 0, 0};
+    const double leaning[6] = {20.0, 0.0, 0.0, 0.0, 0.0, 0.0};  // x cm
+    // Draws at `fov` for `ms` and gives how far the last frame's eye was moved, in cm.
+    const auto play = [&](float fov, bool menu, ULONGLONG ms) {
+        g_testInMenu = menu;
+        view.SetFov(fov);
+        for (const ULONGLONG until = GetTickCount64() + ms; GetTickCount64() < until; Sleep(5)) {
+            sendto(s, reinterpret_cast<const char*>(leaning), sizeof(leaning), 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to));
+            view.Draw(back, up, eye);
+        }
+        return 100.0 * std::hypot(view.eye_[0], view.eye_[1], view.eye_[2]);
+    };
+    CHECK(play(60, true, 2000) == 0);
+    // Co-op holds the pose, not GameFov, and what is drawn there is play.
+    g_testCoop = 1;
+    uht::view::SetGameFov(70);
+    CHECK(play(45, false, 50) == 0);
+    CHECK(std::fabs(ProjectedFov(view) - 70) < 0.05);
+    uht::view::SetGameFov(0);
+    g_testCoop = 0;
+    // A sprint's FOV, wider than play, drawn first.
+    play(50, false, 300);
+    CHECK(play(45, false, 1000) > 15);
+    // The sights, narrower than play, still take it.
+    CHECK(play(30, false, 600) < 1);
+    CHECK(play(45, false, 600) > 15);
+    GameFovIsDrawnAndHidden(view, back, up, eye);
+    closesocket(s);
+}
+
 int main() {
     Group("HeadersWithoutWriteFlag", HeadersWithoutWriteFlag);
 #if !defined(_WIN64)
@@ -3584,5 +3737,6 @@ int main() {
     Group("ProfileErrors", ProfileErrors);
     Group("RedirectedCalls", RedirectedCalls);
     Group("StalkerPick", StalkerPick);
+    Group("MenuFovIsNoZoomReference", MenuFovIsNoZoomReference);
     return uht::test::Tally();
 }

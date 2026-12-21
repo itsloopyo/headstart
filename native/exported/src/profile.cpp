@@ -189,6 +189,10 @@ void ReadView(Reader& r, View& view) {
         if (axis != "vertical" && axis != "horizontal") r.Fail("[view] fov_axis must be vertical or horizontal, the way fov spans the screen");
         view.verticalFov = axis == "vertical";
     }
+    view.getFov = Text(r, *v, "get_fov");
+    view.setFov = Text(r, *v, "set_fov");
+    if (view.getFov.empty() != view.setFov.empty()) r.Fail("[view] get_fov and set_fov draw GameFov together: give both or neither");
+    if (!view.setFov.empty() && !view.fov) r.Fail("[view] set_fov needs fov, the FOV the view is drawn at");
     view.camera = Optional(r, *v, "camera");
     for (const toml::table* t : r.List("copy")) {
         View::Copy c{Required(r, *t, "position", "[[copy]]"), Required(r, *t, "forward", "[[copy]]"), Required(r, *t, "up", "[[copy]]"),
@@ -384,7 +388,10 @@ std::optional<Weapon> ReadWeapon(Reader& r, const View& view) {
 Profile Parse(const std::string& text, const std::string& source) {
     Reader r(text, source);
     Profile p;
-    uht::profile::ReadShared(r, "exported", kRules, p);
+    // Only a game whose camera takes an FOV draws GameFov.
+    const toml::table* view = r.Section("view");
+    uht::profile::ReadShared(r, "exported", kRules, p,
+                             view && view->contains("set_fov") ? uht::profile::DrawsGameFov::Yes : uht::profile::DrawsGameFov::No);
     for (const Gate& g : p.gates) {
         if (g.kind == Gate::Kind::ViewNear) r.Fail("the exported backend has no view_near gate (" + g.reason + ")");
         if (g.unreadable == Gate::Unreadable::PassIfMissing)

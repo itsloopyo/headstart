@@ -110,6 +110,26 @@ BoundView BindView(const profile::Profile& p, Discovery& d, const Game& game, co
         bv.fov = BindNumber(*v.fov, b, "[view] fov");
         Describe(out, "fov", *bv.fov);
     }
+    if (!v.setFov.empty()) try {
+        const Symbol get = d.Function(v.getFov), set = d.Function(v.setFov);
+        if (!MemberShaped(get, Kind::Float, {}))
+            throw std::runtime_error("[view] get_fov " + v.getFov + " (" + get.undecorated + ") is not a member function that takes nothing and returns a float");
+        if (!MemberShaped(set, Kind::Void, {Kind::Float}))
+            throw std::runtime_error("[view] set_fov " + v.setFov + " (" + set.undecorated + ") is not a member function that takes a float and returns nothing");
+        std::vector<std::uintptr_t> eases = Analyse("the callers of get_fov", [&] {
+            std::vector<std::uintptr_t> at;
+            for (const std::unique_ptr<code::ModuleCode>& code : game.Code())
+                for (const std::uintptr_t from : code::EasingReads(mem, code->Map(), *code, get.address, set.address)) at.push_back(from);
+            return at;
+        });
+        std::sort(eases.begin(), eases.end());
+        out.notes.push_back("fov set by " + set.undecorated + ", " + Where(game, set.address) + ", read by " + get.undecorated + ", " +
+                            Where(game, get.address));
+        for (const std::uintptr_t at : eases) out.notes.push_back("  eased from what it reads, back at " + Where(game, at));
+        bv.getFov = get, bv.setFov = set, bv.fovEases = std::move(eases);
+    } catch (const Undiscovered& e) {
+        out.notes.push_back(std::string("GameFov off: ") + e.what());
+    }
     if (v.camera) {
         bv.camera = BindPointer(*v.camera, b, "[view] camera");
         Describe(out, "only the camera", *bv.camera);

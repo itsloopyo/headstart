@@ -167,6 +167,12 @@ std::vector<CallSite> CallSites(const cameraunlock::memory::Memory& mem, const c
 // Whether the function starting at `function` calls `target` directly.
 bool Calls(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t function, std::uintptr_t target);
 
+// Where the module's calls to the member function `read`, direct or through its import table, return
+// to, for the calls after which the same function calls `write` on the same object: `this` came from
+// one register for both.
+std::vector<std::uintptr_t> EasingReads(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map,
+                                        const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t read, std::uintptr_t write);
+
 // The functions the function starting at `function` calls directly (E8), each
 // once, in the order its parts' code first calls them. Throws when its code
 // does not decode.

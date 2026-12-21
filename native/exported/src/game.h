@@ -30,6 +30,7 @@ public:
     const Exports& Names() const { return exports_; }
     // The module code at `at` is in; throws when none is.
     const code::ModuleCode& CodeOf(std::uintptr_t at) const;
+    const std::vector<std::unique_ptr<code::ModuleCode>>& Code() const { return code_; }
     // A module by file name, the executable for an empty one; throws when it
     // is not loaded.
     const code::ModuleCode& Module(const std::string& name) const;
@@ -48,6 +49,8 @@ struct BoundView {
     hooks::Route route;
     BoundPath position, forward, up;
     std::optional<BoundPath> right, fov, camera;
+    std::optional<Symbol> getFov, setFov;  // both or neither
+    std::vector<std::uintptr_t> fovEases;  // where getFov returns to in what then calls setFov on the camera, in order
     struct Copy {
         BoundPath position, forward, up;
         std::optional<BoundPath> right;

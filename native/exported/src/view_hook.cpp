@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -22,6 +23,7 @@
 #include "aim_marker_overlay.h"
 #include "feature_log.h"
 #include "follow.h"
+#include "game_fov.h"
 #include "game_screen.h"
 #include "hooks.h"
 #include "lean.h"
@@ -78,7 +80,10 @@ struct State {
     std::optional<Lean> lean;
     ::cameraunlock::camera::ZoomReference zoomReference;
     LARGE_INTEGER lastFrame{};
-    double fov = 0;  // this call's
+    double fov = 0;       // this call's, the game's own
+    double drawnFov = 0;  // this call's, GameFov applied
+    std::optional<uht::view::FovOverride> fovOverride;
+    int getFovSlot = -1, setFovSlot = -1;
     bool verticalFov = false;
     bool broken = false;
     bool checkedAxes = false;
@@ -101,6 +106,66 @@ void SetDrawn(const std::optional<Drawn>& d) {
     AcquireSRWLockExclusive(&g_drawnLock);
     g.drawn = d;
     ReleaseSRWLockExclusive(&g_drawnLock);
+}
+
+// A camera GameFov is drawn on: the FOV its getter gives while ours is set, and the game's own.
+struct FovSet {
+    std::uint64_t camera;
+    float drawn;
+    float own;
+};
+// The game asks its cameras for their FOV from whatever thread.
+SRWLOCK g_fovLock = SRWLOCK_INIT;
+std::vector<FovSet> g_fovSets;
+// The camera last placed by the view hook, and its drawn FOV's tangent over the game's own.
+std::atomic<std::uint64_t> g_fovCamera{0};
+std::atomic<double> g_fovRatio{1};
+
+float RawFov(std::uint64_t camera) {
+    const std::uint64_t args[hooks::kArgs] = {camera};
+    return std::bit_cast<float>(static_cast<std::uint32_t>(hooks::CallOriginal(g.getFovSlot, args)));
+}
+
+// The game's own FOV for a camera whose getter gives `raw`, which is `raw` once the game has set another.
+float OwnFov(std::uint64_t camera, float raw) {
+    AcquireSRWLockShared(&g_fovLock);
+    float own = raw;
+    for (const FovSet& s : g_fovSets)
+        if (s.camera == camera && s.drawn == raw) own = s.own;
+    ReleaseSRWLockShared(&g_fovLock);
+    return own;
+}
+
+// What the game projects onto the picture takes the FOV it is drawn at. A camera eased from the FOV
+// it reads back (`SetFOV(GetFOV() + step)`) takes the game's own, or each step would widen it again.
+std::uint64_t GetFovHook(int slot, std::uint64_t* args) {
+    const std::uintptr_t returnsTo = hooks::ReturnsTo();
+    const std::uint64_t raw = hooks::CallOriginal(slot, args);
+    const std::vector<std::uintptr_t>& eases = g.bound->view.fovEases;
+    if (!std::binary_search(eases.begin(), eases.end(), returnsTo)) return raw;
+    return std::bit_cast<std::uint32_t>(OwnFov(args[0], std::bit_cast<float>(static_cast<std::uint32_t>(raw))));
+}
+
+// Draws `camera` at `deg`, for the game's own `own`.
+void SetFov(std::uint64_t camera, float own, float deg) {
+    const std::uint64_t args[hooks::kArgs] = {camera, std::bit_cast<std::uint32_t>(deg)};
+    hooks::CallOriginal(g.setFovSlot, args);
+    // The getter may round what was set, so what it gives back is what the game's readers are matched on.
+    const float drawn = RawFov(camera);
+    AcquireSRWLockExclusive(&g_fovLock);
+    std::erase_if(g_fovSets, [camera](const FovSet& s) { return s.camera == camera; });
+    if (deg != own) g_fovSets.push_back({camera, drawn, own});
+    ReleaseSRWLockExclusive(&g_fovLock);
+}
+
+// The game may set the FOV after it has placed the camera, when the view hook has run, so what it
+// sets is scaled on its way in by the last view's ratio.
+std::uint64_t SetFovHook(int slot, std::uint64_t* args) {
+    const float own = std::bit_cast<float>(static_cast<std::uint32_t>(args[1]));
+    if (args[0] != g_fovCamera.load(std::memory_order_relaxed) || !(own > 0) || !(own < 180)) return hooks::CallOriginal(slot, args);
+    const double ratio = g_fovRatio.load(std::memory_order_relaxed);
+    SetFov(args[0], own, ratio == 1 ? own : static_cast<float>(std::atan(std::tan(own * frame::kHalfDegToRad) * ratio) / frame::kHalfDegToRad));
+    return 0;
 }
 
 // See Drawn::aimCm.
@@ -138,12 +203,17 @@ std::optional<std::uint64_t> CallPath(const Callee& c, std::span<const std::uint
 // A field of view read from the game, or 0 where it is not a usable one.
 double Fov(const std::optional<double>& deg) { return deg && *deg > 0 && *deg < 180 ? *deg : 0; }
 
-double Zoom() {
-    if (!(g.fov > 0)) return 1;
+// The game's FOV setting where the profile reads it, else the FOV play was drawn at for longest; 0
+// before either is known.
+double UnzoomedFov() {
     double base = 0;
     if (g.bound->zoomBase) base = Fov(g.bound->zoomBase->Number(RuntimeFor(nullptr, 0)));
-    if (!(base > 0)) base = g.zoomReference.Base();
-    if (!(base > 0)) return 1;
+    return base > 0 ? base : g.zoomReference.Base();
+}
+
+double Zoom() {
+    const double base = UnzoomedFov();
+    if (!(g.fov > 0) || !(base > 0)) return 1;
     return std::tan(g.fov * frame::kHalfDegToRad) / std::tan(base * frame::kHalfDegToRad);
 }
 
@@ -179,7 +249,19 @@ bool Truthy(const BoundPath& p, const Runtime& rt) {
     return v && *v != 0;
 }
 
-std::string HeldBy(const Runtime& rt) {
+struct GateHold {
+    std::string by;    // the first gate that holds, "" for none
+    bool play = true;  // no gate holds, or only ones there for the other players
+};
+
+GateHold HeldBy(const Runtime& rt) {
+    GateHold held;
+    // Whether the rest of the gates can change nothing.
+    const auto hold = [&held](const profile::Gate& gate, const char* why) {
+        if (held.by.empty()) held.by = gate.reason + why;
+        if (!gate.pvp) held.play = false;
+        return !held.play;
+    };
     for (const BoundGate& gate : g.bound->gates) {
         if (!gate.unless.empty()) {
             bool all = true;
@@ -193,12 +275,16 @@ std::string HeldBy(const Runtime& rt) {
         const bool missing = !v || (gate.spec.kind == GateKind::Class && v->bits == 0);
         if (missing) {
             if (gate.spec.unreadable != profile::Gate::Unreadable::Block) continue;
-            return gate.spec.reason + " (unreadable)";
+            if (hold(gate.spec, " (unreadable)")) return held;
+            continue;
         }
         bool blocks = false;
         if (gate.spec.kind == GateKind::Class) {
             const std::vector<std::string>& chain = g_chains.Of(g_mem, static_cast<std::uintptr_t>(v->bits));
-            if (chain.empty()) return gate.spec.reason + " (no class)";
+            if (chain.empty()) {
+                if (hold(gate.spec, " (no class)")) return held;
+                continue;
+            }
             blocks = code::ChainHasAny(chain, gate.spec.forbid) || (!gate.spec.require.empty() && !code::ChainHasAny(chain, gate.spec.require));
         } else {
             const double x = AsNumber(*v), want = gate.spec.value;
@@ -213,9 +299,9 @@ std::string HeldBy(const Runtime& rt) {
                 case GateKind::ViewNear: break;  // refused at load
             }
         }
-        if (blocks && !::uht::profile::CutsceneLifted(gate.spec)) return gate.spec.reason;
+        if (blocks && !::uht::profile::CutsceneLifted(gate.spec) && hold(gate.spec, "")) return held;
     }
-    return {};
+    return held;
 }
 
 // The profile's axes against the game's own right vector, on the first view
@@ -401,6 +487,7 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
         // No player's camera (a level unloading): the last drawn view is no longer anyone's.
         if (!camera || !camera->bits) {
             SetDrawn(std::nullopt);
+            g_fovCamera.store(0, std::memory_order_relaxed);
             return hooks::CallOriginal(slot, args);
         }
         if (camera->bits != args[0]) return hooks::CallOriginal(slot, args);
@@ -443,8 +530,12 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
     QueryPerformanceCounter(&now);
     g.fov = 0;
     if (bv.fov) g.fov = Fov(bv.fov->Number(rt));
-    if (g.lastFrame.QuadPart && g.fov > 0)
-        g.zoomReference.Add(g.fov, static_cast<double>(now.QuadPart - g.lastFrame.QuadPart) / ticksPerSecond);
+    if (g.fovOverride) g.fov = OwnFov(args[0], static_cast<float>(g.fov));
+    const GateHold held = HeldBy(rt);
+    // A menu's camera is no part of the player's setting: Dying Light's main menu is drawn wider than
+    // play, which counted against it read as aiming. A load's length counts as one frame.
+    if (held.play && g.lastFrame.QuadPart)
+        g.zoomReference.Add(g.fov, std::min(static_cast<double>(now.QuadPart - g.lastFrame.QuadPart) / ticksPerSecond, 0.1));
     g.lastFrame = now;
 
     Vec3 location;
@@ -453,14 +544,6 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
     const Vec3 cleanLocation = location;
     const Rot cleanRotation = rotation;
     if (g.bound->zoomBase) g.applier->SetZoomBase(Fov(g.bound->zoomBase->Number(rt)));
-    uht::view::LeanQuery query;
-    if (g.lean) {
-        Frustum frustum{g.fov, g.verticalFov, 0};
-        double width = 0, height = 0;
-        if (g.bound->collision->nearClip && uht::screen::GameWindowSize(width, height)) frustum.aspect = width / height;
-        g.lean->Begin(rt, frustum);
-        query = g.lean->Query();
-    }
     std::function<bool()> aiming;
     if (!g.bound->aiming.empty())
         aiming = [&rt] {
@@ -468,13 +551,37 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
                 if (Truthy(a, rt)) return true;
             return false;
         };
-    g.applier->Compute(static_cast<std::uintptr_t>(args[0]), location, rotation, g.fov, [&rt] { return HeldBy(rt); }, query, aiming);
+    double width = 0, height = 0;
+    const bool sized = uht::screen::GameWindowSize(width, height) && height > 0;
+    g.drawnFov = g.fov;
+    if (g.fovOverride && g.fov > 0) {
+        // The applier takes the game's own FOV, so zoom compensation is the same at any GameFov;
+        // everything projected onto the picture takes the drawn one. A vertical FOV needs no aspect.
+        using ::cameraunlock::camera::FovAxis;
+        g.fovOverride->SetBase(UnzoomedFov());
+        g.drawnFov = g.fovOverride->Draw(g.fov, !held.play, g.verticalFov ? FovAxis::Vertical : FovAxis::Horizontal,
+                                         g.verticalFov ? 1.0 : sized ? width / height : 0);
+        g_fovRatio.store(g.drawnFov == g.fov ? 1 : std::tan(g.drawnFov * frame::kHalfDegToRad) / std::tan(g.fov * frame::kHalfDegToRad),
+                         std::memory_order_relaxed);
+        g_fovCamera.store(args[0], std::memory_order_relaxed);
+        // For a camera whose FOV the game set before this view, or once for all.
+        const auto own = static_cast<float>(g.fov), drawn = static_cast<float>(g.drawnFov);
+        if (drawn != own || RawFov(args[0]) != own) SetFov(args[0], own, drawn);
+    }
+    uht::view::LeanQuery query;
+    if (g.lean) {
+        Frustum frustum{g.drawnFov, g.verticalFov, 0};
+        if (g.bound->collision->nearClip && sized) frustum.aspect = width / height;
+        g.lean->Begin(rt, frustum);
+        query = g.lean->Query();
+    }
+    g.applier->Compute(static_cast<std::uintptr_t>(args[0]), location, rotation, g.fov, [&held] { return held.by; }, query, aiming);
     const float markerOpacity = g.applier->MarkerOpacity();
     std::optional<Vec3> aimPoint;
     if (markerOpacity > 0 && g.lean && uht::view::AimMarkerDraws())
         aimPoint = uht::view::CastAim(g.lean->Aim(), cleanLocation, cleanRotation);
     uht::view::PublishAimMarker(markerOpacity, cleanRotation, rotation,
-                                {g.fov > 0 ? std::tan(g.fov * frame::kHalfDegToRad) : 0, g.verticalFov}, location, aimPoint);
+                                {g.drawnFov > 0 ? std::tan(g.drawnFov * frame::kHalfDegToRad) : 0, g.verticalFov}, location, aimPoint);
     if (location.x == cleanLocation.x && location.y == cleanLocation.y && location.z == cleanLocation.z &&
         rotation.pitch == cleanRotation.pitch && rotation.yaw == cleanRotation.yaw && rotation.roll == cleanRotation.roll) {
         if (g.bound->weapon && !g.bound->weapon->hook &&
@@ -494,11 +601,11 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
     if (g.hasRight) Put(g.right, args, trackedRight);
     std::optional<double> aimCm;
     if (g.lean && g.bound->reticle && !g.bound->reticle->gui && !g.bound->reticle->distance) aimCm = CrosshairAimCm(cleanLocation, cleanRotation);
-    SetDrawn(Drawn{cleanLocation, location, cleanRotation, rotation, g.fov, g.verticalFov, aimCm});
+    SetDrawn(Drawn{cleanLocation, location, cleanRotation, rotation, g.drawnFov, g.verticalFov, aimCm});
     if (!g.loggedFirst) {
         g.loggedFirst = true;
         log::Line("view: first tracked view: pitch/yaw/roll (%.2f, %.2f, %.2f) -> (%.2f, %.2f, %.2f), fov %.1f",
-                  cleanRotation.pitch, cleanRotation.yaw, cleanRotation.roll, rotation.pitch, rotation.yaw, rotation.roll, g.fov);
+                  cleanRotation.pitch, cleanRotation.yaw, cleanRotation.roll, rotation.pitch, rotation.yaw, rotation.roll, g.drawnFov);
     }
 
     const std::uint64_t result = hooks::CallOriginal(slot, args);
@@ -520,12 +627,12 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
         double drawnLook[3] = {tracked.forward[0], tracked.forward[1], tracked.forward[2]};
         if (g.backward)
             for (double& c : drawnLook) c = -c;
-        TurnWeapon(rt, basis.forward, tracked, trackedRight, drawnLook, g.fov);
+        TurnWeapon(rt, basis.forward, tracked, trackedRight, drawnLook, g.drawnFov);
     }
     if (g.bound->reticle && g.bound->reticle->gui) {
         const bool cast = g.lean.has_value();
         if (cast && !aimPoint) aimPoint = uht::view::CastAim(g.lean->Aim(), cleanLocation, cleanRotation);
-        reticle::PlaceGui(rt, Drawn{cleanLocation, location, cleanRotation, rotation, g.fov, g.verticalFov}, cast, aimPoint);
+        reticle::PlaceGui(rt, Drawn{cleanLocation, location, cleanRotation, rotation, g.drawnFov, g.verticalFov}, cast, aimPoint);
     }
     return result;
 }
@@ -594,6 +701,16 @@ void Install(const Bound& bound, const profile::Profile& p, uht::view::Trackers&
         hooks::Reserve(next, 1);
         hooks::Hook(next++, fn.address, bound.weapon->route, hooks::ShapeOf(bound.weapon->params, fn.sig.type, fn.undecorated),
                     &WeaponHook, fn.undecorated);
+    }
+    if (bv.setFov) {
+        hooks::Reserve(next, 2);
+        g.fovOverride.emplace("the view", p.keepGameFov);
+        g.getFovSlot = next;
+        hooks::Detour(next++, bv.getFov->address, hooks::ShapeOf(CallParams(*bv.getFov), bv.getFov->sig.type, bv.getFov->undecorated),
+                      &GetFovHook, bv.getFov->undecorated);
+        g.setFovSlot = next;
+        hooks::Detour(next++, bv.setFov->address, hooks::ShapeOf(CallParams(*bv.setFov), bv.setFov->sig.type, bv.setFov->undecorated),
+                      &SetFovHook, bv.setFov->undecorated);
     }
     if (g.lean) next = g.lean->Install(next);
     // Bind keeps a feature that needs what this build's code does not give
