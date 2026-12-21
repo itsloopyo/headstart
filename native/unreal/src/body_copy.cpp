@@ -63,6 +63,7 @@ BodyCopy::BodyCopy(const ue::Discovery& discovery, const cu::Reflection& refl, s
                  {{"Parent", kObject}, {"LocationRule", kByte}, {"RotationRule", kByte}, {"ScaleRule", kByte}});
     castShadow_ = fn("/Script/Engine.PrimitiveComponent:SetCastShadow", {{"NewCastShadow", kBool}});
     onlyOwnerSee_ = fn("/Script/Engine.PrimitiveComponent:SetOnlyOwnerSee", {{"bNewOnlyOwnerSee", kBool}});
+    ownerNoSee_ = fn("/Script/Engine.PrimitiveComponent:SetOwnerNoSee", {{"bNewOwnerNoSee", kBool}});
     setMaterial_ = fn("/Script/Engine.PrimitiveComponent:SetMaterial", {{"ElementIndex", kInt}, {"Material", kObject}});
     isVisible_ = fn("/Script/Engine.SceneComponent:IsVisible", {{"ReturnValue", kBool}});
     hiddenInGame_ = fn("/Script/Engine.SceneComponent:SetHiddenInGame", {{"NewHidden", kBool}});
@@ -103,30 +104,29 @@ BodyCopy::BodyCopy(const ue::Discovery& discovery, const cu::Reflection& refl, s
     };
     casts_ = flag("/Script/Engine.PrimitiveComponent", "CastShadow");
     castsHidden_ = flag("/Script/Engine.PrimitiveComponent", "bCastHiddenShadow");
+    groups_ = flag("/Script/Engine.PrimitiveComponent", "bLightAttachmentsAsGroup");
     actorHidden_ = flag("/Script/Engine.Actor", "bHidden");
     log::Line("first person: the body stays whole, and its own player sees a copy of it with %s and the bones under it "
-              "following %s, hidden on the body", head_.c_str(), spare_.c_str());
+              "following %s, hidden on the body; an unseen copy casts its shadow there", head_.c_str(), spare_.c_str());
 }
 
 BodyCopy::Ref BodyCopy::RefTo(std::uintptr_t object) {
     return {object, *reinterpret_cast<const std::int32_t*>(object + cu::kUObjectIndex)};
 }
 
-bool BodyCopy::Flag::In(std::uintptr_t object) const {
-    return (*reinterpret_cast<const std::uint8_t*>(object + static_cast<std::uintptr_t>(byte)) & mask) != 0;
-}
-
-void BodyCopy::CastHidden(std::uintptr_t mesh, bool on) const {
-    if (castsHidden_.In(mesh) == on) return;
-    *reinterpret_cast<std::uint8_t*>(mesh + static_cast<std::uintptr_t>(castsHidden_.byte)) ^= castsHidden_.mask;
+void BodyCopy::Group(std::uintptr_t mesh, bool on) const {
+    if (groups_.In(mesh) == on) return;
+    groups_.Set(mesh, on);
     // The renderer reads the flag when the mesh is next made anew for it, which
     // SetCastShadow asks for when it changes something.
     const bool casts = casts_.In(mesh);
-    for (const bool to : {!casts, casts}) {
-        cu::ScriptFunction::Frame f(castShadow_);
-        f.Set("NewCastShadow", to);
-        f.Call(mesh);
-    }
+    for (const bool to : {!casts, casts}) Switch(castShadow_, "NewCastShadow", mesh, to);
+}
+
+void BodyCopy::Switch(const cu::ScriptFunction& fn, const char* param, std::uintptr_t object, bool on) {
+    cu::ScriptFunction::Frame f(fn);
+    f.Set(param, on);
+    f.Call(object);
 }
 
 void BodyCopy::ForceLod(std::uintptr_t mesh, std::int32_t lod) const {
@@ -137,6 +137,10 @@ void BodyCopy::ForceLod(std::uintptr_t mesh, std::int32_t lod) const {
 
 std::int32_t BodyCopy::ForcedLod(std::uintptr_t mesh) const {
     return *reinterpret_cast<const std::int32_t*>(mesh + forcedLod_);
+}
+
+bool BodyCopy::Stands(const Double& d, std::uintptr_t asset) const {
+    return Live(d.actor) && Live(d.component) && PointerAt(d.component.object + asset_) == asset;
 }
 
 bool BodyCopy::Live(const Ref& r) const { return r.object && cu::Live(d_.objects, r.object, r.index); }
@@ -200,7 +204,7 @@ bool BodyCopy::MapHead(Copy& c, std::string& why) {
     }
     c.map = HeadlessMap(parents, head, spare, why);
     if (c.map.empty()) return false;
-    const auto at = FindBoneMap(*d_.objects.mem, c.component.object, static_cast<std::size_t>(refl_.StructSize(componentClass_)),
+    const auto at = FindBoneMap(*d_.objects.mem, c.seen.component.object, static_cast<std::size_t>(refl_.StructSize(componentClass_)),
                                 c.map.size(), why);
     if (!at) return false;
     c.mapAt = *at;
@@ -213,7 +217,7 @@ bool BodyCopy::MapHead(Copy& c, std::string& why) {
 }
 
 bool BodyCopy::KeepMap(const Copy& c) const {
-    const auto& map = *reinterpret_cast<const BoneMapArray*>(c.component.object + c.mapAt);
+    const auto& map = *reinterpret_cast<const BoneMapArray*>(c.seen.component.object + c.mapAt);
     if (!map.data || map.num != static_cast<std::int32_t>(c.map.size())) return false;
     const std::size_t bytes = c.map.size() * sizeof(std::int32_t);
     auto* const at = reinterpret_cast<void*>(map.data);
@@ -221,16 +225,7 @@ bool BodyCopy::KeepMap(const Copy& c) const {
     return true;
 }
 
-bool BodyCopy::Make(Copy& c, std::uintptr_t controller, std::uintptr_t pawn, std::uintptr_t mesh, std::string& why) {
-    c.controller = RefTo(controller);
-    c.pawn = RefTo(pawn);
-    c.mesh = RefTo(mesh);
-    c.asset = PointerAt(mesh + asset_);
-    c.castHidden = castsHidden_.In(mesh);
-    if (!c.asset) {
-        why = "it has no skeletal mesh";
-        return false;
-    }
+bool BodyCopy::Spawn(Double& out, std::uintptr_t pawn, std::uintptr_t mesh, std::uintptr_t asset, std::string& why) {
     // The transform is the identity: the copy is attached to the body below.
     std::vector<std::uint8_t> place(static_cast<std::size_t>(beginSpawn_.Param("SpawnTransform").size));
     const bool doubles = place.size() == 96;
@@ -252,15 +247,10 @@ bool BodyCopy::Make(Copy& c, std::uintptr_t controller, std::uintptr_t pawn, std
         why = "the game made no actor for it";
         return false;
     }
-    c.actor = RefTo(actor);
-    const auto flag = [](const cu::ScriptFunction& fn, const char* param, std::uintptr_t object, bool value) {
-        cu::ScriptFunction::Frame f(fn);
-        f.Set(param, value);
-        f.Call(object);
-    };
+    out.actor = RefTo(actor);
     // An online game's host would send the copy to the other player.
-    flag(setReplicates_, "bInReplicates", actor, false);
-    flag(enableCollision_, "bNewActorEnableCollision", actor, false);
+    Switch(setReplicates_, "bInReplicates", actor, false);
+    Switch(enableCollision_, "bNewActorEnableCollision", actor, false);
     cu::ScriptFunction::Frame finish(finishSpawn_);
     finish.Set("Actor", actor);
     finish.SetBytes("SpawnTransform", place.data(), place.size());
@@ -270,14 +260,13 @@ bool BodyCopy::Make(Copy& c, std::uintptr_t controller, std::uintptr_t pawn, std
         why = "the actor made for it has no mesh component";
         return false;
     }
-    c.component = RefTo(component);
-    flag(castShadow_, "NewCastShadow", component, false);
-    flag(onlyOwnerSee_, "bNewOnlyOwnerSee", component, true);
+    out.component = RefTo(component);
+    Switch(castShadow_, "NewCastShadow", component, false);
     cu::ScriptFunction::Frame dress(setMesh_);
-    dress.Set("NewMesh", c.asset);
+    dress.Set("NewMesh", asset);
     dress.Set("bReinitPose", true);
     dress.Call(component);
-    if (PointerAt(component + asset_) != c.asset) {
+    if (PointerAt(component + asset_) != asset) {
         why = "the copy did not take its skeletal mesh";
         return false;
     }
@@ -290,6 +279,26 @@ bool BodyCopy::Make(Copy& c, std::uintptr_t controller, std::uintptr_t pawn, std
     cu::ScriptFunction::Frame master(setMaster_);
     master.Set("NewMasterBoneComponent", mesh);
     master.Call(component);
+    return true;
+}
+
+bool BodyCopy::Make(Copy& c, std::uintptr_t controller, std::uintptr_t pawn, std::uintptr_t mesh, std::string& why) {
+    c.controller = RefTo(controller);
+    c.pawn = RefTo(pawn);
+    c.mesh = RefTo(mesh);
+    c.asset = PointerAt(mesh + asset_);
+    if (!c.asset) {
+        why = "it has no skeletal mesh";
+        return false;
+    }
+    if (!Spawn(c.seen, pawn, mesh, c.asset, why) || !Spawn(c.shadow, pawn, mesh, c.asset, why)) return false;
+    Switch(onlyOwnerSee_, "bNewOnlyOwnerSee", c.seen.component.object, true);
+    // Kept from its owner and from everyone else.
+    Switch(onlyOwnerSee_, "bNewOnlyOwnerSee", c.shadow.component.object, true);
+    Switch(ownerNoSee_, "bNewOwnerNoSee", c.shadow.component.object, true);
+    castsHidden_.Set(c.shadow.component.object, true);
+    c.group = groups_.In(mesh);
+    Group(mesh, false);
     if (!MapHead(c, why)) return false;
     Follow(c);
     c.listed = playerHidden_.Hide(controller, mesh, why);
@@ -308,45 +317,42 @@ void BodyCopy::Follow(Copy& c) {
     now.resize((std::max)(now.size(), c.materials.size()));
     for (std::size_t i = 0; i < now.size(); ++i) {
         if ((i < c.materials.size() ? c.materials[i] : 0) == now[i]) continue;
-        cu::ScriptFunction::Frame f(setMaterial_);
-        f.Set("ElementIndex", static_cast<std::int32_t>(i));
-        f.Set("Material", now[i]);
-        f.Call(c.component.object);
+        for (const Double* d : {&c.seen, &c.shadow}) {
+            cu::ScriptFunction::Frame f(setMaterial_);
+            f.Set("ElementIndex", static_cast<std::int32_t>(i));
+            f.Set("Material", now[i]);
+            f.Call(d->component.object);
+        }
     }
     c.materials = std::move(now);
     cu::ScriptFunction::Frame shows(isVisible_);
     shows.Call(c.mesh.object);
     const bool hidden = !shows.Get<bool>("ReturnValue") || actorHidden_.In(c.pawn.object);
-    // In a view whose list hides it, a mesh casts its shadow only by
-    // bCastHiddenShadow. The flag also makes a mesh the game hides cast one,
-    // so it goes back while the game hides this one.
-    if (hidden == c.shadowKept) {
-        CastHidden(c.mesh.object, !hidden || c.castHidden);
-        c.shadowKept = !hidden;
+    // The renderer reads the shadow copy's bCastHiddenShadow as it takes this on.
+    if (const bool casts = !hidden && casts_.In(c.mesh.object); casts != c.casts) {
+        Switch(castShadow_, "NewCastShadow", c.shadow.component.object, casts);
+        c.casts = casts;
     }
     if (hidden == c.hidden) return;
-    cu::ScriptFunction::Frame f(hiddenInGame_);
-    f.Set("NewHidden", hidden);
-    f.Call(c.component.object);
+    Switch(hiddenInGame_, "NewHidden", c.seen.component.object, hidden);
     c.hidden = hidden;
 }
 
 void BodyCopy::Remove(Copy& c) {
     if (Live(c.mesh)) {
         if (c.listed && Live(c.controller)) playerHidden_.Show(c.controller.object, c.mesh.object);
+        if (c.group) Group(c.mesh.object, true);
         // A level no longer as it was set here is the game's own since, and stays.
         if (c.lod && ForcedLod(c.mesh.object) == kFullDetail) ForceLod(c.mesh.object, *c.lod);
-        if (c.shadowKept) CastHidden(c.mesh.object, c.castHidden);
         if (!c.spare.empty()) {
             cu::ScriptFunction::Frame f(unhideBone_);
             f.SetBytes("BoneName", c.spare.data(), c.spare.size());
             f.Call(c.mesh.object);
         }
     }
-    if (Live(c.actor)) {
-        using ProcessEvent = void(__fastcall*)(std::uintptr_t, std::uintptr_t, void*);
-        reinterpret_cast<ProcessEvent>(d_.processEvent)(c.actor.object, destroy_, nullptr);
-    }
+    using ProcessEvent = void(__fastcall*)(std::uintptr_t, std::uintptr_t, void*);
+    for (const Double* d : {&c.seen, &c.shadow})
+        if (Live(d->actor)) reinterpret_cast<ProcessEvent>(d_.processEvent)(d->actor.object, destroy_, nullptr);
 }
 
 bool BodyCopy::Update(int player, std::uintptr_t controller, std::uintptr_t pawn, std::uintptr_t mesh, bool atEye) {
@@ -358,8 +364,8 @@ bool BodyCopy::Update(int player, std::uintptr_t controller, std::uintptr_t pawn
     if (held) {
         const bool same = atEye && controller == held->controller.object && pawn == held->pawn.object &&
                           body == CopyTries::Body{held->mesh.object, held->mesh.index, held->asset};
-        const bool stands = same && Live(held->mesh) && Live(held->pawn) && Live(held->controller) && Live(held->actor) &&
-                            Live(held->component) && PointerAt(held->component.object + asset_) == held->asset;
+        const bool stands = same && Live(held->mesh) && Live(held->pawn) && Live(held->controller) && Stands(held->seen, held->asset) &&
+                            Stands(held->shadow, held->asset);
         if (stands && KeepMap(*held) && playerHidden_.Hide(controller, mesh, why)) {
             Follow(*held);
             return true;
@@ -378,8 +384,8 @@ bool BodyCopy::Update(int player, std::uintptr_t controller, std::uintptr_t pawn
         log::Line("first person: no copy of player %d's body, %s: %s", player + 1, d_.objects.Name(mesh).c_str(), why.c_str());
         return false;
     }
-    log::Line("first person: player %d sees a copy of %s (%s) without its head; the body keeps it for shadows, mirrors and "
-              "the other players", player + 1, d_.objects.Name(mesh).c_str(), d_.objects.Name(made.asset).c_str());
+    log::Line("first person: player %d sees a copy of %s (%s) without its head, and a whole copy nobody sees casts "
+              "the shadow there; the body keeps its head for mirrors and the other players", player + 1, d_.objects.Name(mesh).c_str(), d_.objects.Name(made.asset).c_str());
     held = std::move(made);
     return true;
 }

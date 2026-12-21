@@ -332,9 +332,9 @@ struct FirstPerson {
     // UE4: a leaf bone of the body that moves none of its skin, best the last
     // one: the engine drops a hidden bone from the pose, and A Way Out's
     // animation goes wrong for the bones after it. With it the
-    // head is not hidden on the body, whose shadow and place in mirrors and in
-    // another split-screen player's view keep it; the player's own view gets a
-    // copy of the body without it (body_copy.h). For a character that is one
+    // head is not hidden on the body, whose place in mirrors and in another
+    // split-screen player's view keeps it; the player's own view gets a copy of
+    // the body without it, and a shadow with it (body_copy.h). For a character that is one
     // mesh, with no head component for hide_components to name.
     std::string spareBone;
     // For a game that turns the character to where it moves (Arkham City),

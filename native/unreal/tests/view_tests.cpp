@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "check.h"
+#include "body_copy_flag.h"
 #include "body_copy_map.h"
 #include "body_copy_tries.h"
 #include "first_person_hide.h"
@@ -340,6 +341,21 @@ void TestHeadlessMap() {
     CHECK(first_person::HeadlessMap({-1, 0}, 1, 1, why).empty());
 }
 
+void TestFlag() {
+    // Setting one of a mesh's shadow flags leaves the others in its byte alone.
+    std::uint8_t object[2] = {0xff, 0xa1};
+    const auto at = reinterpret_cast<std::uintptr_t>(object);
+    const first_person::Flag flag{1, 0x04};
+    CHECK(!flag.In(at));
+    for (int twice = 0; twice < 2; ++twice) flag.Set(at, true);
+    CHECK(flag.In(at));
+    CHECK(object[1] == 0xa5);
+    for (int twice = 0; twice < 2; ++twice) flag.Set(at, false);
+    CHECK(!flag.In(at));
+    CHECK(object[1] == 0xa1);
+    CHECK(object[0] == 0xff);
+}
+
 void TestCopyTries() {
     using first_person::CopyTries;
     const CopyTries::Body body{0x1000, 7, 0x2000};
@@ -481,6 +497,7 @@ int main() {
     uht::test::Run("TestPlayerAmong", [] { TestPlayerAmong(); });
     uht::test::Run("TestHideByPlayers", [] { TestHideByPlayers(); });
     uht::test::Run("TestHeadlessMap", [] { TestHeadlessMap(); });
+    uht::test::Run("TestFlag", [] { TestFlag(); });
     uht::test::Run("TestCopyTries", [] { TestCopyTries(); });
     uht::test::Run("TestFindBoneMap", [] { TestFindBoneMap(); });
     uht::test::Run("TestHeldField", [] { TestHeldField(); });
