@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include <array>
 #include <WinSock2.h>
 #include <WS2tcpip.h>
 #include <Windows.h>
@@ -74,13 +75,25 @@ public:
     __declspec(noinline) void Draw(const float* back, const float* up, const float* position);
     __declspec(noinline) float Fov() const;
     __declspec(noinline) void SetFov(float deg);
+    __declspec(noinline) const float* World() const;  // its axes and position, as rows
+    __declspec(noinline) const float* Projection() const;
 
     volatile float rad_ = 1;
     float eye_[3] = {};
+    float apart_[173] = {};  // so the linker does not fold World and Projection with other getters
+    float world_[12] = {};
+    float projection_ = 1;
 };
 void TestView::Draw(const float* back, const float* up, const float* position) {
-    for (int i = 0; i < 3; ++i) eye_[i] = position[i] + 0 * (back[i] + up[i]);
+    const float right[3] = {up[1] * back[2] - up[2] * back[1], up[2] * back[0] - up[0] * back[2], up[0] * back[1] - up[1] * back[0]};
+    for (int i = 0; i < 3; ++i) {
+        eye_[i] = position[i];
+        const float row[4] = {right[i], up[i], back[i], position[i]};
+        std::copy(row, row + 4, world_ + 4 * i);
+    }
 }
+const float* TestView::World() const { return world_; }
+const float* TestView::Projection() const { return &projection_; }
 // Kept in radians, as Chrome keeps it, so the getter rounds what was set.
 constexpr float kTestDeg = 57.29578f;
 float TestView::Fov() const { return rad_ * kTestDeg; }
@@ -92,6 +105,19 @@ __declspec(dllexport) int g_testCoop = 0;
 // (Chrome's interface one).
 __declspec(noinline) float ProjectedFov(const TestView& view) { return view.Fov(); }
 __declspec(noinline) void EaseFov(TestView& view, float step) { view.SetFov(view.Fov() + step); }
+// Fits a gun to its own FOV, and reads where the camera is for anything else.
+__declspec(noinline) std::array<float, 12> GunCamera(const TestView& view) {
+    std::array<float, 12> out;
+    const float scale = *view.Projection();
+    std::copy_n(view.World(), 12, out.begin());
+    for (float& f : out) f *= scale;
+    return out;
+}
+__declspec(noinline) std::array<float, 12> WorldCamera(const TestView& view) {
+    std::array<float, 12> out;
+    std::copy_n(view.World(), 12, out.begin());
+    return out;
+}
 __declspec(noinline) void CopyFov(TestView& to, const TestView& from) { to.SetFov(from.Fov()); }
 
 // A handle that holds the camera in its second pointer, the way Chrome's
@@ -2950,6 +2976,8 @@ void ProfileErrors() {
         {"view without position", head + "[view]\nhook = \"C::Place\"\naxes = [\"z\", \"x\", \"y\"]\n" + off, "profile p.toml: [view] needs position"},
         {"view set_fov alone", with("fov = \"arg4:f32\"\nfov_axis = \"vertical\"\nset_fov = \"C::S\"\n", ""),
          "profile p.toml: [view] get_fov and set_fov draw GameFov together: give both or neither"},
+        {"view weapon_matrix alone", with("weapon_matrix = \"C::M\"\n", ""),
+         "profile p.toml: [view] weapon_matrix and weapon_projection find what fits the weapon to its own FOV together: give both or neither"},
         {"view fov without axis", with("fov = \"arg4:f32\"\n", ""), "profile p.toml: [view] fov_axis must be vertical or horizontal, the way fov spans the screen"},
         {"view bad path", with("camera = \"arg0+\"\n", ""), "profile p.toml: path 'arg0+': a number is missing"},
         {"follow without hook", with("", "[[follow]]\ncomponent = \"arg0\"\ndirection = \"arg1\"\n"), "profile p.toml: [[follow]] needs hook, the function that sets the light's direction"},
@@ -3585,6 +3613,37 @@ void StalkerPick() {
     std::filesystem::remove_all(install);
 }
 
+#if defined(_WIN64)
+// Through the import table, as Dying Light's game DLL calls its engine: two Windows functions stand in
+// for the getter and the setter, their handle for the camera.
+__declspec(noinline) void SameHandle(HANDLE h) {
+    ResetEvent(h);
+    SetEvent(h);
+}
+__declspec(noinline) void OtherHandle(HANDLE from, HANDLE to) {
+    ResetEvent(from);
+    SetEvent(to);
+}
+
+void EasingReadsThroughImports() {
+    const HANDLE a = CreateEventW(nullptr, TRUE, FALSE, nullptr), b = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    SameHandle(a);
+    OtherHandle(a, b);
+    CloseHandle(a);
+    CloseHandle(b);
+    Game game;
+    game.Add("exported_tests.exe", reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)));
+    const cameraunlock::memory::ProcessMemory mem;
+    const auto same = reinterpret_cast<std::uintptr_t>(&SameHandle);
+    const code::ModuleCode& code = game.CodeOf(same);
+    const auto kernel = GetModuleHandleW(L"kernel32.dll");
+    const std::vector<std::uintptr_t> at = code::EasingReads(mem, code.Map(), code, reinterpret_cast<std::uintptr_t>(GetProcAddress(kernel, "ResetEvent")),
+                                                             reinterpret_cast<std::uintptr_t>(GetProcAddress(kernel, "SetEvent")));
+    CHECK(at.size() == 1 && code.RootOf(at.front()) == same);
+}
+#endif
+
+#if defined(_WIN64)
 // GameFov on the camera MenuFovIsNoZoomReference hooked: the picture is drawn at it, the sights keep
 // their ratio, and only what eases the camera reads back what the game set itself.
 void GameFovIsDrawnAndHidden(TestView& view, const float* back, const float* up, const float* eye) {
@@ -3605,6 +3664,12 @@ void GameFovIsDrawnAndHidden(TestView& view, const float* back, const float* up,
     TestView copy;
     CopyFov(copy, view);
     CHECK(close(copy.rad_ * kTestDeg, 70));
+    // Drawn through, the copy is not widened again.
+    copy.Draw(back, up, eye);
+    CopyFov(copy, view);
+    copy.Draw(back, up, eye);
+    CHECK(close(copy.rad_ * kTestDeg, 70));
+    view.Draw(back, up, eye);
     // One it eases moves by the game's own step, and stays put on a step of nothing.
     for (int i = 0; i < 5; ++i) EaseFov(view, 0);
     CHECK(close(drawn(), 70));
@@ -3617,6 +3682,7 @@ void GameFovIsDrawnAndHidden(TestView& view, const float* back, const float* up,
     CHECK(close(drawn(), 30));
     CHECK(close(ProjectedFov(view), 30));
 }
+#endif
 
 // The view hook run whole, on real time and a tracker on the loopback: a main menu drawn wider
 // than the game (Dying Light's) is not what [ads] view.zoomed measures the game against. Counted, it read
@@ -3655,6 +3721,9 @@ fov = "arg0.TestView::Fov()"
 fov_axis = "vertical"
 get_fov = "TestView::Fov"
 set_fov = "TestView::SetFov"
+weapon_matrix = "TestView::World"
+weapon_projection = "TestView::Projection"
+weapon_scale = 0.4
 [[gate]]
 kind = "while_true"
 path = "g_testInMenu"
@@ -3670,6 +3739,25 @@ aiming = ["view.zoomed"]
 enabled = false
 )T", "menu fov");
     const Bound bound = Bind(profile, game, mem);
+    const auto noted = [](const Bound& b, const char* start) {
+        return std::any_of(b.notes.begin(), b.notes.end(), [&](const std::string& n) { return n.rfind(start, 0) == 0; });
+    };
+#if defined(_WIN64)
+    CHECK(bound.view.fovEases.size() == 1);
+    CHECK(bound.view.weaponReads.size() == 1);
+#else
+    CHECK(!bound.view.setFov && !bound.view.getFov && noted(bound, "GameFov off: "));
+    CHECK(!bound.view.weaponMatrix && noted(bound, "weapon matrix off: "));
+#endif
+    {
+        // An update that drops the setter costs GameFov, not the head pose.
+        xp::Profile gone = profile;
+        gone.view.setFov = "TestView::Gone";
+        gone.view.weaponProjection = "TestView::Gone";
+        const Bound without = Bind(gone, game, mem);
+        CHECK(!without.view.setFov && !without.view.getFov && !without.view.weaponMatrix);
+        CHECK(noted(without, "GameFov off: "));
+    }
     uht::Config config;
     config.udp_port = ntohs(to.sin_port);
     uht::view::Trackers trackers(config);
@@ -3677,18 +3765,20 @@ enabled = false
 
     TestView view;
     const float back[3] = {0, 0, -1}, up[3] = {0, 1, 0}, eye[3] = {0, 0, 0};
-    const double leaning[6] = {20.0, 0.0, 0.0, 0.0, 0.0, 0.0};  // x cm
+    double leaning[6] = {20.0, 0.0, 0.0, 0.0, 0.0, 0.0};  // x cm, yaw fourth
     // Draws at `fov` for `ms` and gives how far the last frame's eye was moved, in cm.
     const auto play = [&](float fov, bool menu, ULONGLONG ms) {
         g_testInMenu = menu;
         view.SetFov(fov);
         for (const ULONGLONG until = GetTickCount64() + ms; GetTickCount64() < until; Sleep(5)) {
+            leaning[3] += leaning[3] > 25 ? -0.01 : 0.01;  // a pose that repeats exactly is taken for a lost tracker
             sendto(s, reinterpret_cast<const char*>(leaning), sizeof(leaning), 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to));
             view.Draw(back, up, eye);
         }
         return 100.0 * std::hypot(view.eye_[0], view.eye_[1], view.eye_[2]);
     };
     CHECK(play(60, true, 2000) == 0);
+#if defined(_WIN64)
     // Co-op holds the pose, not GameFov, and what is drawn there is play.
     g_testCoop = 1;
     uht::view::SetGameFov(70);
@@ -3696,13 +3786,47 @@ enabled = false
     CHECK(std::fabs(ProjectedFov(view) - 70) < 0.05);
     uht::view::SetGameFov(0);
     g_testCoop = 0;
+#endif
     // A sprint's FOV, wider than play, drawn first.
     play(50, false, 300);
     CHECK(play(45, false, 1000) > 15);
     // The sights, narrower than play, still take it.
     CHECK(play(30, false, 600) < 1);
     CHECK(play(45, false, 600) > 15);
+#if defined(_WIN64)
     GameFovIsDrawnAndHidden(view, back, up, eye);
+    // With the head turned and leaned the gun is fitted about the aim, and only the gun.
+    leaning[3] = 25;
+    CHECK(play(45, false, 1500) > 5);
+    const std::array<float, 12> gun = GunCamera(view), world = WorldCamera(view);
+    // What Dying Light does with it (gamedll+0xc24432): the gun, 0.5 m ahead of the clean eye at the
+    // origin, hangs on the drawn eye, is widened by the projections' ratio about the axes it was given,
+    // and is drawn at 0.4 of its size. Seen from the drawn eye it lies where a gun widened about the
+    // clean axes and left in place would.
+    for (const double f : {1.0, 1.5, 2.0}) {
+        const double at[3] = {0.1, -0.15, 0.5}, eye3[3] = {world[3], world[7], world[11]};
+        const auto widen = [&](const double* from, double* out) {
+            for (int i = 0; i < 3; ++i) out[i] = 0;
+            for (int axis = 0; axis < 3; ++axis) {
+                double along = 0;
+                for (int i = 0; i < 3; ++i) along += from[i] * gun[4 * i + axis];
+                for (int i = 0; i < 3; ++i) out[i] += along * (axis == 2 ? 1 : f) * gun[4 * i + axis];
+            }
+        };
+        double root[3], hung[3], movedRoot[3], movedGun[3], seen[3], wanted[3];
+        for (int i = 0; i < 3; ++i) root[i] = eye3[i] - gun[4 * i + 3], hung[i] = at[i] - eye3[i];
+        widen(root, movedRoot);
+        widen(hung, movedGun);
+        for (int i = 0; i < 3; ++i) {
+            seen[i] = gun[4 * i + 3] + movedRoot[i] + 0.4 * movedGun[i] - eye3[i];
+            wanted[i] = at[i] * (i == 2 ? 1 : f) - eye3[i];
+        }
+        for (int i = 0; i < 3; ++i) CHECK(std::fabs(seen[i] / seen[2] - wanted[i] / wanted[2]) < 0.002);
+    }
+    CHECK(std::fabs(std::fabs(world[2]) - std::sin(25 / kTestDeg)) < 0.02);
+    CHECK(play(45, true, 600) == 0);
+    CHECK(GunCamera(view) == WorldCamera(view));
+#endif
     closesocket(s);
 }
 
@@ -3737,6 +3861,9 @@ int main() {
     Group("ProfileErrors", ProfileErrors);
     Group("RedirectedCalls", RedirectedCalls);
     Group("StalkerPick", StalkerPick);
+#if defined(_WIN64)
+    Group("EasingReadsThroughImports", EasingReadsThroughImports);
+#endif
     Group("MenuFovIsNoZoomReference", MenuFovIsNoZoomReference);
     return uht::test::Tally();
 }

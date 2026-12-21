@@ -169,9 +169,14 @@ bool Calls(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::
 
 // Where the module's calls to the member function `read`, direct or through its import table, return
 // to, for the calls after which the same function calls `write` on the same object: `this` came from
-// one register for both.
+// one register for both. Throws in 32-bit code, whose calls it does not follow.
 std::vector<std::uintptr_t> EasingReads(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map,
                                         const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t read, std::uintptr_t write);
+
+// Where the module's calls to the member function `fn` return to, for the calls in functions that also
+// call the member function `beside`. Throws in 32-bit code, as EasingReads does.
+std::vector<std::uintptr_t> CallsBeside(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map,
+                                        const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t fn, std::uintptr_t beside);
 
 // The functions the function starting at `function` calls directly (E8), each
 // once, in the order its parts' code first calls them. Throws when its code

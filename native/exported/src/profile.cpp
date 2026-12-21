@@ -191,6 +191,14 @@ void ReadView(Reader& r, View& view) {
     }
     view.getFov = Text(r, *v, "get_fov");
     view.setFov = Text(r, *v, "set_fov");
+    view.weaponMatrix = Text(r, *v, "weapon_matrix");
+    view.weaponProjection = Text(r, *v, "weapon_projection");
+    if (view.weaponMatrix.empty() != view.weaponProjection.empty())
+        r.Fail("[view] weapon_matrix and weapon_projection find what fits the weapon to its own FOV together: give both or neither");
+    if (!view.weaponMatrix.empty()) {
+        view.weaponScale = r.Number(*v, "weapon_scale").value_or(1.0);
+        if (!(view.weaponScale > 0) || !(view.weaponScale <= 1)) r.Fail("[view] weapon_scale is the share of its size the weapon is drawn at, above 0 and up to 1");
+    }
     if (view.getFov.empty() != view.setFov.empty()) r.Fail("[view] get_fov and set_fov draw GameFov together: give both or neither");
     if (!view.setFov.empty() && !view.fov) r.Fail("[view] set_fov needs fov, the FOV the view is drawn at");
     view.camera = Optional(r, *v, "camera");

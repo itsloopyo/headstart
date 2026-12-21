@@ -1044,8 +1044,19 @@ bool Calls(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::
     return false;
 }
 
-std::vector<std::uintptr_t> EasingReads(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map,
-                                        const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t read, std::uintptr_t write) {
+namespace {
+
+struct PairCall {
+    std::uintptr_t returnsTo;
+    bool second;
+    int object;  // the register a call keeps that `this` came from, or -1
+};
+
+// The calls to `read` and `write` in each function of the module that calls `read`, direct or through
+// its import table.
+std::vector<std::vector<PairCall>> PairCalls(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map,
+                                                 const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t read, std::uintptr_t write) {
+    if (kPointerSize != 8) throw std::runtime_error("the calls are only found in 64-bit code");
     std::set<std::uintptr_t> functions;
     // Another module reaches them through its import table, and may be one whose code does not read.
     if (map.InModule(read))
@@ -1078,32 +1089,49 @@ std::vector<std::uintptr_t> EasingReads(const cameraunlock::memory::Memory& mem,
         const auto entry = in.ripRelative ? imports.find(in.ripTarget) : imports.end();
         return entry == imports.end() ? 0 : entry->second;
     };
-    std::vector<std::uintptr_t> out;
+    std::vector<std::vector<PairCall>> out;
     for (const std::uintptr_t function : functions) {
-        struct Call {
-            std::uintptr_t returnsTo;
-            bool writes;
-            int object;
-        };
-        std::vector<Call> calls;
+        std::vector<PairCall>& calls = out.emplace_back();
         for (const cameraunlock::memory::Range& part : codeMap.Parts(function)) {
             constexpr int kThis = 1;  // rcx
             int object = -1;          // the register that holds what rcx does
-            Walk(mem, part.begin, part.end, [&](std::uintptr_t at, const Insn& in) {
+            const std::uintptr_t stopped = Walk(mem, part.begin, part.end, [&](std::uintptr_t at, const Insn& in) {
                 const bool move = !in.vex && in.map == 0 && in.word && in.modrm && in.mod == 3 && (in.opcode == 0x8B || in.opcode == 0x89);
                 if (move && (in.reg == kThis || in.rm == kThis)) object = in.reg == kThis ? in.rm : in.reg;
                 else if (!in.vex && in.map == 0 && in.modrm && in.reg == kThis && (in.opcode == 0x8B || in.opcode == 0x8D)) object = -1;
                 if ((in.call || in.jump) && !in.conditional) {
                     const std::uintptr_t to = target(in);
-                    if (object >= 0 && (to == write || (to == read && in.call))) calls.push_back({at + in.len, to == write, object});
+                    if (to == write || (to == read && in.call)) calls.push_back({at + in.len, to == write, NonVolatile(object) ? object : -1});
                     object = -1;
                 }
                 return true;
             });
+            if (stopped < part.end) throw std::runtime_error("the instruction at " + Hex(stopped) + " does not decode");
         }
+    }
+    return out;
+}
+
+}  // namespace
+
+std::vector<std::uintptr_t> EasingReads(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map,
+                                        const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t read, std::uintptr_t write) {
+    std::vector<std::uintptr_t> out;
+    for (const std::vector<PairCall>& calls : PairCalls(mem, map, codeMap, read, write))
         for (auto it = calls.begin(); it != calls.end(); ++it)
-            if (!it->writes && std::any_of(it, calls.end(), [&](const Call& c) { return c.writes && c.object == it->object; }))
+            if (!it->second && it->object >= 0 &&
+                std::any_of(it, calls.end(), [&](const PairCall& c) { return c.second && c.object == it->object; }))
                 out.push_back(it->returnsTo);
+    return out;
+}
+
+std::vector<std::uintptr_t> CallsBeside(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& map,
+                                        const cameraunlock::memory::CodeMap& codeMap, std::uintptr_t fn, std::uintptr_t beside) {
+    std::vector<std::uintptr_t> out;
+    for (const std::vector<PairCall>& calls : PairCalls(mem, map, codeMap, fn, beside)) {
+        if (std::none_of(calls.begin(), calls.end(), [](const PairCall& c) { return c.second; })) continue;
+        for (const PairCall& c : calls)
+            if (!c.second) out.push_back(c.returnsTo);
     }
     return out;
 }

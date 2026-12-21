@@ -52,6 +52,18 @@ bool MemberShaped(const Symbol& s, Kind returns, const std::vector<Kind>& params
     return ok;
 }
 
+// What `find` gives for the two functions in every module of the game, in order.
+std::vector<std::uintptr_t> Reads(const Game& game, const cameraunlock::memory::Memory& mem, const std::string& what, decltype(&code::EasingReads) find,
+                                  std::uintptr_t first, std::uintptr_t second) {
+    return Analyse(what, [&] {
+        std::vector<std::uintptr_t> out;
+        for (const std::unique_ptr<code::ModuleCode>& code : game.Code())
+            for (const std::uintptr_t at : find(mem, code->Map(), *code, first, second)) out.push_back(at);
+        std::sort(out.begin(), out.end());
+        return out;
+    });
+}
+
 // Callers: the direct calls to `fn` from functions that also call each of
 // `calling`. Pointers: every pointer to `fn` in its module's constant data,
 // never a word that only equals its address where the module loaded.
@@ -116,19 +128,27 @@ BoundView BindView(const profile::Profile& p, Discovery& d, const Game& game, co
             throw std::runtime_error("[view] get_fov " + v.getFov + " (" + get.undecorated + ") is not a member function that takes nothing and returns a float");
         if (!MemberShaped(set, Kind::Void, {Kind::Float}))
             throw std::runtime_error("[view] set_fov " + v.setFov + " (" + set.undecorated + ") is not a member function that takes a float and returns nothing");
-        std::vector<std::uintptr_t> eases = Analyse("the callers of get_fov", [&] {
-            std::vector<std::uintptr_t> at;
-            for (const std::unique_ptr<code::ModuleCode>& code : game.Code())
-                for (const std::uintptr_t from : code::EasingReads(mem, code->Map(), *code, get.address, set.address)) at.push_back(from);
-            return at;
-        });
-        std::sort(eases.begin(), eases.end());
+        std::vector<std::uintptr_t> eases = Reads(game, mem, "the callers of get_fov", code::EasingReads, get.address, set.address);
         out.notes.push_back("fov set by " + set.undecorated + ", " + Where(game, set.address) + ", read by " + get.undecorated + ", " +
                             Where(game, get.address));
         for (const std::uintptr_t at : eases) out.notes.push_back("  eased from what it reads, back at " + Where(game, at));
         bv.getFov = get, bv.setFov = set, bv.fovEases = std::move(eases);
-    } catch (const Undiscovered& e) {
+    } catch (const std::runtime_error& e) {
+        // A game's update may drop or change them, and the head pose does not need them.
         out.notes.push_back(std::string("GameFov off: ") + e.what());
+    }
+    if (!v.weaponMatrix.empty()) try {
+        const Symbol matrix = d.Function(v.weaponMatrix), projection = d.Function(v.weaponProjection);
+        for (const auto& [key, fn] : {std::pair("weapon_matrix", &matrix), std::pair("weapon_projection", &projection)})
+            if (!MemberShaped(*fn, Kind::Pointer, {}))
+                throw std::runtime_error(std::string("[view] ") + key + " " + fn->undecorated + " is not a member function that takes nothing and returns a matrix");
+        std::vector<std::uintptr_t> reads = Reads(game, mem, "the callers of weapon_matrix", code::CallsBeside, matrix.address, projection.address);
+        if (reads.empty()) throw std::runtime_error("no function calls both " + matrix.undecorated + " and " + projection.undecorated);
+        out.notes.push_back("weapon matrix " + matrix.undecorated + ", " + Where(game, matrix.address));
+        for (const std::uintptr_t at : reads) out.notes.push_back("  read clean, back at " + Where(game, at));
+        bv.weaponMatrix = matrix, bv.weaponReads = std::move(reads);
+    } catch (const std::runtime_error& e) {
+        out.notes.push_back(std::string("weapon matrix off: ") + e.what());
     }
     if (v.camera) {
         bv.camera = BindPointer(*v.camera, b, "[view] camera");

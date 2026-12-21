@@ -6,19 +6,22 @@ schema = 1
 # bound with exported_scan against that build's engine DLL.
 #
 # The owner played it and said melee swings land on the right target and leaning
-# is fine (2026-12-21). They had no gun, so the pistol was checked in the rig.
+# is fine (2026-12-21). They had no gun, so the guns were checked in the rig.
 #
-# Known gaps: the character's head does not turn with the player's (the backend
-# has no route to it), and GameFov is not supported. Not recorded as seen: a shot
-# fired with the head turned (the rig's pistol was empty), any other gun, and
-# what the HUD pins to the world, which the backend has no code to move.
+# Seen in the rig (2026-12-21): with the head turned 20 degrees a pistol shot's hole
+# is under the crosshair; the pistol and a submachine gun stay on it; the objective
+# markers survivor sense shows stay on the same spot of wall at head yaw 0, 25 and -20.
+#
+# The character's head does not turn with the player's. In single player there is
+# nothing to see it on: standing in the sun with it behind, the character casts no
+# shadow (rig, 2026-12-21). Co-op, where others see it, holds head tracking off.
 [game]
 name = "Dying Light"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 239140, read 2026-12-03)"
 exe = "DyingLightGame.exe"
 steam = 239140
 engine = "exported"
-weapon = "world: the pistol and the arms are drawn through the world's own projection and stay on the clean aim: at 16:9, 21:9 and 32:9, with the view turned 21 to 25 degrees at the hip and about 16 down the sights, the pistol's body moved across the screen with the houses behind it, mostly within 3 px of the turn the houses showed; a pipe did the same across at 16:9 and 15 degrees, 11 to 13 px higher than the turn alone puts it (rig, 2026-12-21)"
+weapon = "world: the game keeps the hands at a FOV of their own, by moving them about the camera's axes in the world; [view] weapon_matrix hands it the clean ones, so they stay on the clean aim. At the game's own FOV, 16:9, 21:9 and 32:9, with the view turned 21 to 25 degrees at the hip and about 16 down the sights, the pistol moved across the screen with the houses behind it, mostly within 3 px; a pipe did the same across at 16:9 and 15 degrees, 11 to 13 px higher than the turn alone puts it. At GameFov 75, at the same three shapes, with the head turned 20 degrees, the front sight stayed on the same spot of wall within a few px. A 10 cm lean at 16:9 moved the front sight 161 px at the game's own FOV and 114 px at GameFov 75, where 102 would match the world; the slide was locked back in the second (rig, 2026-12-21)"
 culling = "backend: native/exported/src/view_hook.cpp: ViewHook hands IBaseCamera::FromForwardUpPos the posed forward, up and position, so the camera's own view matrix is built from the drawn view"
 
 # For [reticle]: the crosshair element's two per-frame UI callbacks.
@@ -59,6 +62,15 @@ fov = "arg0.IBaseCamera::GetFOV()"
 # frame (gamedll+0x3431d0, read 2026-12-21), so GameFov is applied to what it sets.
 get_fov = "IBaseCamera::GetFOV"
 set_fov = "IBaseCamera::SetFOV"
+# The hands and what they hold are kept at a FOV of their own: gamedll+0xc24432 moves each of
+# their elements by inverse view * their projection * inverse(camera projection) * view, every frame
+# (read 2026-12-21). About the drawn axes that carried the gun 1.5 times as far as the
+# world at GameFov 75 with the head turned.
+weapon_matrix = "IBaseCamera::GetInvCameraMatrix"
+weapon_projection = "IBaseCamera::GetProjectionMatrix"
+# gamedll+0xc24841 loads 0.4. In one state of the player's, not identified, it takes 0.5
+# instead, where the gun follows a lean 1.1 times as far as the world at GameFov 75.
+weapon_scale = 0.4
 # The camera's projection element 5 matches it (dying-light-headtracking
 # src/camera_hook.cpp ZoomFactor).
 fov_axis = "vertical"

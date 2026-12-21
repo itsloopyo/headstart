@@ -84,6 +84,7 @@ struct State {
     double drawnFov = 0;  // this call's, GameFov applied
     std::optional<uht::view::FovOverride> fovOverride;
     int getFovSlot = -1, setFovSlot = -1;
+    double weaponScale = 1;
     bool verticalFov = false;
     bool broken = false;
     bool checkedAxes = false;
@@ -117,8 +118,8 @@ struct FovSet {
 // The game asks its cameras for their FOV from whatever thread.
 SRWLOCK g_fovLock = SRWLOCK_INIT;
 std::vector<FovSet> g_fovSets;
-// The camera last placed by the view hook, and its drawn FOV's tangent over the game's own.
-std::atomic<std::uint64_t> g_fovCamera{0};
+// The camera the view hook last placed, and its drawn FOV's tangent over the game's own.
+std::atomic<std::uint64_t> g_viewCamera{0};
 std::atomic<double> g_fovRatio{1};
 
 float RawFov(std::uint64_t camera) {
@@ -127,11 +128,13 @@ float RawFov(std::uint64_t camera) {
 }
 
 // The game's own FOV for a camera whose getter gives `raw`, which is `raw` once the game has set another.
+// A camera the game copied the drawn FOV to (Chrome's FreeCamera takes the active one's) has that one's own.
 float OwnFov(std::uint64_t camera, float raw) {
     AcquireSRWLockShared(&g_fovLock);
-    float own = raw;
+    const FovSet* set = nullptr;
     for (const FovSet& s : g_fovSets)
-        if (s.camera == camera && s.drawn == raw) own = s.own;
+        if (s.drawn == raw && (!set || s.camera == camera)) set = &s;
+    const float own = set ? set->own : raw;
     ReleaseSRWLockShared(&g_fovLock);
     return own;
 }
@@ -161,8 +164,9 @@ void SetFov(std::uint64_t camera, float own, float deg) {
 // The game may set the FOV after it has placed the camera, when the view hook has run, so what it
 // sets is scaled on its way in by the last view's ratio.
 std::uint64_t SetFovHook(int slot, std::uint64_t* args) {
-    const float own = std::bit_cast<float>(static_cast<std::uint32_t>(args[1]));
-    if (args[0] != g_fovCamera.load(std::memory_order_relaxed) || !(own > 0) || !(own < 180)) return hooks::CallOriginal(slot, args);
+    const float set = std::bit_cast<float>(static_cast<std::uint32_t>(args[1]));
+    if (args[0] != g_viewCamera.load(std::memory_order_relaxed) || !(set > 0) || !(set < 180)) return hooks::CallOriginal(slot, args);
+    const float own = OwnFov(args[0], set);
     const double ratio = g_fovRatio.load(std::memory_order_relaxed);
     SetFov(args[0], own, ratio == 1 ? own : static_cast<float>(std::atan(std::tan(own * frame::kHalfDegToRad) * ratio) / frame::kHalfDegToRad));
     return 0;
@@ -472,6 +476,34 @@ std::uint64_t WeaponHook(int slot, std::uint64_t* args) {
     return hooks::CallOriginal(slot, args);
 }
 
+// [view] weapon_matrix: see profile.h. The game hangs the weapon on the drawn eye, a lean L from the
+// clean one, and with the projections' ratio f moves it from X, the position given here, by
+// f * (eye - X), then draws it at `weapon_scale` s. The eye less s * L puts it s * (f - 1) * L off the
+// eye, which is where a weapon of that size stays put in the world as the head leans.
+std::uint64_t WeaponMatrixHook(int slot, std::uint64_t* args) {
+    const std::uintptr_t returnsTo = hooks::ReturnsTo();
+    const std::uint64_t at = hooks::CallOriginal(slot, args);
+    const std::vector<std::uintptr_t>& reads = g.bound->view.weaponReads;
+    if (!std::binary_search(reads.begin(), reads.end(), returnsTo) || args[0] != g_viewCamera.load(std::memory_order_relaxed)) return at;
+    const std::optional<Drawn> d = LastDrawn();
+    if (!d) return at;
+    frame::Basis clean, drawn;
+    double cleanRight[3], drawnRight[3];
+    frame::FromView(g.map, d->cleanLocation, d->cleanRotation, clean, cleanRight);
+    frame::FromView(g.map, d->location, d->rotation, drawn, drawnRight);
+    float m[3][4];
+    std::memcpy(m, reinterpret_cast<const void*>(at), sizeof(m));
+    for (int i = 0; i < 3; ++i) m[i][3] -= static_cast<float>(drawn.position[i]);
+    alignas(16) thread_local float out[3][4];
+    for (int col = 0; col < 4; ++col) {
+        double right = 0, up = 0, forward = 0;
+        for (int i = 0; i < 3; ++i) right += m[i][col] * drawnRight[i], up += m[i][col] * drawn.up[i], forward += m[i][col] * drawn.forward[i];
+        for (int i = 0; i < 3; ++i)
+            out[i][col] = static_cast<float>(right * cleanRight[i] + up * clean.up[i] + forward * clean.forward[i] + (col == 3 ? drawn.position[i] - g.weaponScale * (drawn.position[i] - clean.position[i]) : 0));
+    }
+    return reinterpret_cast<std::uint64_t>(out);
+}
+
 std::uint64_t ViewHook(int slot, std::uint64_t* args) {
     g_viewThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     for (CopyState& cs : g.copies) cs.held.clear();
@@ -487,7 +519,7 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
         // No player's camera (a level unloading): the last drawn view is no longer anyone's.
         if (!camera || !camera->bits) {
             SetDrawn(std::nullopt);
-            g_fovCamera.store(0, std::memory_order_relaxed);
+            g_viewCamera.store(0, std::memory_order_relaxed);
             return hooks::CallOriginal(slot, args);
         }
         if (camera->bits != args[0]) return hooks::CallOriginal(slot, args);
@@ -530,6 +562,7 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
     QueryPerformanceCounter(&now);
     g.fov = 0;
     if (bv.fov) g.fov = Fov(bv.fov->Number(rt));
+    g_viewCamera.store(args[0], std::memory_order_relaxed);
     if (g.fovOverride) g.fov = OwnFov(args[0], static_cast<float>(g.fov));
     const GateHold held = HeldBy(rt);
     // A menu's camera is no part of the player's setting: Dying Light's main menu is drawn wider than
@@ -563,7 +596,6 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
                                          g.verticalFov ? 1.0 : sized ? width / height : 0);
         g_fovRatio.store(g.drawnFov == g.fov ? 1 : std::tan(g.drawnFov * frame::kHalfDegToRad) / std::tan(g.fov * frame::kHalfDegToRad),
                          std::memory_order_relaxed);
-        g_fovCamera.store(args[0], std::memory_order_relaxed);
         // For a camera whose FOV the game set before this view, or once for all.
         const auto own = static_cast<float>(g.fov), drawn = static_cast<float>(g.drawnFov);
         if (drawn != own || RawFov(args[0]) != own) SetFov(args[0], own, drawn);
@@ -669,6 +701,7 @@ void Install(const Bound& bound, const profile::Profile& p, uht::view::Trackers&
     g.map.unitsPerMetre = p.view.unitsPerMetre;
     g.backward = p.view.backward;
     g.verticalFov = p.view.verticalFov;
+    g.weaponScale = p.view.weaponScale;
     Bind(g.position, bv.position);
     Bind(g.forward, bv.forward);
     Bind(g.up, bv.up);
@@ -712,6 +745,11 @@ void Install(const Bound& bound, const profile::Profile& p, uht::view::Trackers&
         hooks::Detour(next++, bv.setFov->address, hooks::ShapeOf(CallParams(*bv.setFov), bv.setFov->sig.type, bv.setFov->undecorated),
                       &SetFovHook, bv.setFov->undecorated);
     }
+    if (bv.weaponMatrix) {
+        const Symbol& fn = *bv.weaponMatrix;
+        hooks::Reserve(next, 1);
+        hooks::Detour(next++, fn.address, hooks::ShapeOf(CallParams(fn), fn.sig.type, fn.undecorated), &WeaponMatrixHook, fn.undecorated);
+    }
     if (g.lean) next = g.lean->Install(next);
     // Bind keeps a feature that needs what this build's code does not give
     // one answer for (Undiscovered) as a note, "<what> off: <why>".
@@ -722,6 +760,7 @@ void Install(const Bound& bound, const profile::Profile& p, uht::view::Trackers&
     };
     if (p.reticle && !bound.reticle) uht::hold::Missing("crosshair", offNote("reticle"));
     if (p.weapon && !bound.weapon) uht::hold::Missing("weapon-view", "[weapon] " + offNote("weapon"));
+    if (!p.view.weaponMatrix.empty() && !bv.weaponMatrix) uht::hold::Missing("weapon-view", "[view] weapon_matrix " + offNote("weapon matrix"));
     // Last, as the view hook reads the reticle and the screen follows from the
     // first frame the game draws after it goes in.
     hooks::Hook(kViewSlot, bv.hook.address, bv.route, shape, &ViewHook, p.view.hook);

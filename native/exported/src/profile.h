@@ -125,6 +125,14 @@ struct View {
     // its way to the camera, and `get_fov` gives the drawn FOV, except to a function that then calls
     // `set_fov` on the same camera, which gets the one the game set itself.
     std::string getFov, setFov;
+    // A game that draws the weapon at a FOV of its own by moving it in the world: about the camera's
+    // axes, by the camera's projection against that FOV. `weapon_matrix` is the member function that
+    // gives the camera's axes and position as the columns of a 3x4 matrix kept row by row, and
+    // `weapon_projection` the one that gives its projection. A function that calls both gets the clean
+    // camera's axes from the first, so the weapon is moved about the aim and not about where the head
+    // looks. `weapon_scale` is the size the game then draws the weapon at, about the eye.
+    std::string weaponMatrix, weaponProjection;
+    double weaponScale = 1;
     // The hook moves only this camera: arg0 must equal what the path reads.
     std::optional<Path> camera;
     // Where the hooked function copies the drawn basis to, each put back to

@@ -50,6 +50,8 @@ struct BoundView {
     BoundPath position, forward, up;
     std::optional<BoundPath> right, fov, camera;
     std::optional<Symbol> getFov, setFov;  // both or neither
+    std::optional<Symbol> weaponMatrix;
+    std::vector<std::uintptr_t> weaponReads;  // where weaponMatrix returns to in what fits the weapon to its own FOV, in order
     std::vector<std::uintptr_t> fovEases;  // where getFov returns to in what then calls setFov on the camera, in order
     struct Copy {
         BoundPath position, forward, up;
