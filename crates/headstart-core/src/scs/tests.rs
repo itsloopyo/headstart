@@ -116,9 +116,9 @@ fn a_game_is_set_up_kept_up_to_date_and_put_back() {
     let local = pc.profile("profiles/41", &before);
     let cloud = pc.profile("steam_profiles/42", &before);
     let old = pc.profile("steam_profiles(1.58.1.4s).bak/42", &before);
-    assert!(!pc.place.is_set_up(&pc.dll).unwrap());
+    assert!(!pc.place.is_in(&pc.dll).unwrap());
     assert_eq!(pc.place.set_up(&pc.dll).unwrap(), Done { profiles: 2, skipped: vec![] });
-    assert!(pc.place.is_set_up(&pc.dll).unwrap());
+    assert!(pc.place.is_in(&pc.dll).unwrap());
     for f in [&local, &cloud] {
         assert!(std::fs::read_to_string(f).unwrap().contains("sdk.headstart"));
         assert_eq!(std::fs::read_to_string(f.with_file_name(BACKUP)).unwrap(), before);
@@ -156,11 +156,13 @@ fn a_controls_file_that_cannot_be_changed_is_named_and_left_alone() {
     let before = stock("\n", &[]);
     let good = pc.profile("profiles/41", &before);
     let old = pc.profile("profiles/42", "ScsC");
+    assert_eq!(pc.place.look().unwrap().profiles, 1);
+    assert_eq!(std::fs::read_to_string(&good).unwrap(), before, "a look changes nothing");
     let done = pc.place.set_up(&pc.dll).unwrap();
     assert_eq!((done.profiles, done.skipped.len()), (1, 1));
     assert_eq!(done.skipped[0].0, old);
     assert_eq!(std::fs::read_to_string(&old).unwrap(), "ScsC");
-    assert_eq!(pc.place.not_understood().unwrap(), std::slice::from_ref(&old));
+    assert_eq!(pc.place.look().unwrap(), done);
     // It holds nothing of HeadStart's, so it does not keep the plugin in the game.
     pc.place.take_out(&pc.dll).unwrap();
     assert_eq!(std::fs::read_to_string(&good).unwrap(), before);
@@ -178,7 +180,81 @@ fn lines_changed_by_something_else_are_neither_doubled_nor_forgotten() {
     assert_eq!(pc.place.set_up(&pc.dll).unwrap().skipped.len(), 1);
     assert_eq!(pc.place.take_out(&pc.dll).unwrap_err().key, "plugin.controls_left");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), changed);
-    assert!(file.with_file_name(BACKUP).exists() && pc.place.is_set_up(&pc.dll).unwrap(), "Remove can be tried again");
+    assert!(!pc.plugins.exists(), "the plugin is out, whatever became of the lines");
+    assert!(file.with_file_name(BACKUP).exists() && pc.place.holds_any(&pc.dll).unwrap(), "the lines can be tried again");
+}
+
+/// Holds a DLL as a game that loaded it does: it can be renamed and not deleted.
+#[cfg(windows)]
+#[test]
+fn a_loaded_plugin_is_moved_to_where_nothing_loads_it() {
+    use std::os::windows::ffi::OsStrExt;
+    extern "system" {
+        fn LoadLibraryW(name: *const u16) -> *mut std::ffi::c_void;
+        fn FreeLibrary(module: *mut std::ffi::c_void) -> i32;
+    }
+    let pc = pc();
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32/version.dll");
+    std::fs::copy(system, &pc.dll).unwrap();
+    pc.place.set_up(&pc.dll).unwrap();
+    let plugin = pc.plugins.join(DLL);
+    let wide: Vec<u16> = plugin.as_os_str().encode_wide().chain([0]).collect();
+    let module = unsafe { LoadLibraryW(wide.as_ptr()) };
+    assert!(!module.is_null());
+
+    assert!(pc.place.take_out(&pc.dll).is_err(), "a loaded DLL cannot be deleted");
+    pc.place.set_aside(&pc.dll).unwrap();
+    assert!(!pc.place.is_in(&pc.dll).unwrap() && pc.place.holds_any(&pc.dll).unwrap());
+    let left: Vec<_> = std::fs::read_dir(&pc.plugins).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, [ASIDE]);
+    assert!(!Path::new(ASIDE).extension().is_some_and(|e| e.eq_ignore_ascii_case("dll")));
+    assert!(process::module_names(std::process::id()).unwrap().iter().any(|m| m.eq_ignore_ascii_case(DLL)), "the game still shows it by its name");
+
+    unsafe { FreeLibrary(module) };
+    pc.place.take_out(&pc.dll).unwrap();
+    assert!(!pc.plugins.exists() && !pc.place.holds_any(&pc.dll).unwrap());
+}
+
+#[test]
+fn the_plugin_is_withdrawn_from_a_closed_game_and_from_a_running_one() {
+    let pc = pc();
+    let before = stock("\n", &[]);
+    let file = pc.profile("profiles/41", &before);
+    pc.place.set_up(&pc.dll).unwrap();
+    let set_up = std::fs::read_to_string(&file).unwrap();
+    for _ in 0..2 {
+        pc.place.withdraw(&pc.dll, true).unwrap();
+        assert!(!pc.place.is_in(&pc.dll).unwrap() && pc.plugins.join(ASIDE).is_file());
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), set_up, "a running game writes its controls itself");
+    pc.place.withdraw(&pc.dll, false).unwrap();
+    assert!(!pc.plugins.exists());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+}
+
+#[test]
+fn lines_left_without_the_plugin_are_found_and_taken_out() {
+    let pc = pc();
+    let before = stock("\n", &[]);
+    let file = pc.profile("profiles/41", &before);
+    assert!(!pc.place.holds_any(&pc.dll).unwrap());
+    pc.place.set_up(&pc.dll).unwrap();
+    std::fs::remove_file(pc.plugins.join(DLL)).unwrap();
+    assert!(pc.place.holds_any(&pc.dll).unwrap());
+    pc.place.take_out(&pc.dll).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    assert!(!pc.place.holds_any(&pc.dll).unwrap());
+}
+
+#[test]
+fn the_backup_stays_beside_controls_that_were_cut_short() {
+    let pc = pc();
+    let before = stock("\n", &[]);
+    let file = pc.profile("profiles/41", &before);
+    pc.place.set_up(&pc.dll).unwrap();
+    std::fs::write(&file, "").unwrap();
+    pc.place.take_out(&pc.dll).unwrap();
+    assert_eq!(std::fs::read_to_string(file.with_file_name(BACKUP)).unwrap(), before);
 }
 
 #[test]

@@ -99,16 +99,18 @@ interface EngineInfo {
   backend: string;
   /** Null when no backend claims the game. */
   profile: Profiled | null;
-  /** The game loads HeadStart's plugin itself, once the player has set it up. */
+  /** The game loads HeadStart's plugin itself, which Play puts in it once the player has set it up. */
   plugin?: boolean;
 }
 
 /** HeadStart's plugin in a game that loads it itself. */
 export interface PluginState {
   set_up: boolean;
-  /** How many of the player's game profiles have HeadStart's controls, right after Set up. */
-  profiles: number | null;
-  /** The controls files HeadStart could not add itself to. */
+  /** The plugin is where the game, TruckersMP's included, would load it. */
+  in_game: boolean;
+  /** How many of the player's game profiles Play adds HeadStart's controls to. */
+  profiles: number;
+  /** The controls files HeadStart cannot add itself to. */
   skipped: string[];
 }
 

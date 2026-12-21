@@ -267,7 +267,9 @@ impl Plays {
             w.late = true;
             // A game picked by its folder or main class is known only once a backend claims it.
             let unseen = w.own_exes.is_empty();
-            let message = match (unseen, w.attach) {
+            // The plugin comes out of its game sooner than Play stops waiting.
+            let waiting = w.attach && !crate::plugin_games::is_plugin(key);
+            let message = match (unseen, waiting) {
                 (true, true) => msg!("play.late.unseen_waiting", game = &w.name, seconds = &seconds, minutes = &minutes),
                 (true, false) => msg!("play.late.unseen", game = &w.name, seconds = &seconds),
                 (false, true) => msg!("play.late.not_started_waiting", game = &w.name, seconds = &seconds, minutes = &minutes),
@@ -565,6 +567,19 @@ mod tests {
         let mut plays = Plays::default();
         plays.watch("dunia/Far Cry 3".into(), watch_for(&game(manual), true, (accepted, false), false, at).unwrap());
         Mutex::new(plays)
+    }
+
+    #[test]
+    fn a_late_plugin_game_is_not_said_to_be_waited_for() {
+        let t = Instant::now();
+        let mut plays = Plays::default();
+        for key in ["prism3d/Euro Truck Simulator 2", "dunia/Far Cry 3"] {
+            plays.watch(key.into(), watch_for(&game(None), true, (false, false), false, t).unwrap());
+        }
+        plays.say_late(t + START_WAIT);
+        let said = |key: &str| plays.failed[key].message.key;
+        assert_eq!(said("prism3d/Euro Truck Simulator 2"), "play.late.not_started");
+        assert_eq!(said("dunia/Far Cry 3"), "play.late.not_started_waiting");
     }
 
     #[test]

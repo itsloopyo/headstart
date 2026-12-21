@@ -45,6 +45,11 @@ pub fn hold_off_loads() -> LoadsHeldOff {
     LoadsHeldOff
 }
 
+/// Whether an update is going in. Asked holding ENABLING.
+pub fn updating() -> bool {
+    UPDATING.load(Ordering::Relaxed)
+}
+
 impl Drop for LoadsHeldOff {
     fn drop(&mut self) {
         UPDATING.store(false, Ordering::Relaxed);

@@ -2,12 +2,16 @@
 // Copyright (c) 2026 itsloopyo
 
 //! The games that load HeadStart's plugin themselves (`headstart_core::scs`). HeadStart loads
-//! nothing into them: the player sets the game up once while it is closed, and from then on the
-//! tracker is passed on to the plugin in every run of it.
+//! nothing into them. The player sets the game up once, after a warning about TruckersMP, which
+//! can ban for tools and has a launcher of its own that HeadStart has no part in. So the plugin is
+//! where a game would load it only from Play until the game has: then it is moved aside, and once
+//! the game has closed it comes out with HeadStart's controls. What a HeadStart that stopped left
+//! in is taken out by the next one, or by its uninstaller (`headstart-cli plugin-remove`).
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use headstart_core::locale::Msg;
 use headstart_core::prefs::game;
@@ -19,7 +23,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::games::backends;
 use crate::launch::catalog_game;
-use crate::relays::{Load, ENABLING};
+use crate::relays::{updating, Load, ENABLING};
+use crate::settings::{Edit, Key, Setting};
 use crate::tracker::PLAYERS;
 use crate::{applog, App, PRERELEASE_SHOWN};
 
@@ -32,7 +37,49 @@ fn port(game: &scs::Game) -> u16 {
     FIRST + (at * PLAYERS) as u16
 }
 
+/// How long Play's game has to come up before the plugin comes out again: Steam can ask how to
+/// start it first.
+const START_WAIT: Duration = Duration::from_secs(5 * 60);
+/// How long the game stays closed before the plugin comes out. One that starts itself again
+/// before it has loaded the plugin is gone for a moment.
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
+
+/// The plugin's time in a game, from Play until it is out again.
+#[derive(Debug, Clone, Copy)]
+struct Visit {
+    /// Since when the game has not been running.
+    idle: Option<Instant>,
+    wait: Duration,
+}
+
+impl Visit {
+    fn played(now: Instant) -> Visit {
+        Visit { idle: Some(now), wait: START_WAIT }
+    }
+
+    /// A plugin nothing is about to start the game for: a HeadStart that stopped left it in.
+    fn left() -> Visit {
+        Visit { idle: None, wait: Duration::ZERO }
+    }
+
+    /// Whether the plugin is to come out now.
+    fn is_over(&mut self, running: bool, now: Instant) -> bool {
+        if running {
+            *self = Visit { idle: None, wait: CLOSE_WAIT };
+            return false;
+        }
+        now.duration_since(*self.idle.get_or_insert(now)) >= self.wait
+    }
+}
+
+/// The games the plugin is in, by game key.
+static VISITS: Mutex<BTreeMap<String, (Installed, Visit)>> = Mutex::new(BTreeMap::new());
+
+/// Set as HeadStart quits, when Play puts no plugin in any more.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
 /// One installed game that takes the plugin.
+#[derive(Clone)]
 struct Installed {
     name: String,
     game: &'static scs::Game,
@@ -45,7 +92,7 @@ fn plugin_dll(app: &AppHandle) -> Result<Option<PathBuf>, String> {
     Ok(backends(app)?.list.iter().find(|b| b.name == scs::BACKEND).and_then(|b| b.dll.clone()))
 }
 
-fn is_plugin(key: &str) -> bool {
+pub fn is_plugin(key: &str) -> bool {
     key.split_once('/').is_some_and(|(backend, _)| backend == scs::BACKEND)
 }
 
@@ -69,20 +116,38 @@ fn is_running(game: &scs::Game) -> Result<bool, Msg> {
     Ok(scs::running().map_err(|e| e.to_string())?.iter().any(|(_, g)| *g == game))
 }
 
-/// Sets the game up. The game must be closed.
-fn set_up(app: &AppHandle, i: &Installed) -> Result<scs::Done, Msg> {
-    while_closed(app, i, || put_in(app, i))
+/// Whether the player set the game up.
+fn is_set_up(app: &AppHandle, key: &str) -> Result<bool, Msg> {
+    Ok(app.state::<App>().settings_with(|f| f.plugin_game(key))?)
 }
 
-/// Brings a game that is set up in line with this HeadStart. Whether it is set up is asked with
-/// the lock held, so a Remove just before is not undone.
-fn bring_up_to_date(app: &AppHandle, i: &Installed) -> Result<(), Msg> {
-    while_closed(app, i, || {
-        if i.place.is_set_up(&i.dll)? {
-            put_in(app, i)?;
+/// Takes the plugin out of the game, which must be closed. With `over`, only if its visit still
+/// is: Play may have begun another since.
+fn take_out(app: &AppHandle, key: &str, i: &Installed, over: bool) -> Result<(), Msg> {
+    let out = while_closed(app, i, || {
+        if over && !VISITS.lock().get_mut(key).is_some_and(|(_, v)| v.is_over(false, Instant::now())) {
+            return Ok(false);
         }
-        Ok(())
-    })
+        let any = i.place.holds_any(&i.dll);
+        i.place.take_out(&i.dll)?;
+        VISITS.lock().remove(key);
+        any
+    })?;
+    if out {
+        applog::line(&format!("plugin: taken out of {}", i.name));
+    }
+    Ok(())
+}
+
+/// Gets the plugin to where nothing loads it, whether or not the game is running. The watch takes
+/// what a running game keeps out once it closes.
+fn withdraw(app: &AppHandle, key: &str, i: &Installed) -> Result<(), Msg> {
+    if !is_running(i.game)? {
+        return take_out(app, key, i, false);
+    }
+    let _held = ENABLING.lock();
+    VISITS.lock().entry(key.to_string()).or_insert_with(|| (i.clone(), Visit::left()));
+    i.place.withdraw(&i.dll, true)
 }
 
 fn put_in(app: &AppHandle, i: &Installed) -> Result<scs::Done, Msg> {
@@ -115,10 +180,17 @@ fn while_closed<T>(app: &AppHandle, i: &Installed, change: impl FnOnce() -> Resu
 #[derive(Debug, Serialize)]
 pub struct State {
     set_up: bool,
-    /// The game profiles set up just now, after Set up.
-    profiles: Option<usize>,
-    /// The controls files HeadStart could not add itself to.
+    /// The plugin is where the game, TruckersMP's included, would load it.
+    in_game: bool,
+    /// The game profiles Play adds HeadStart to.
+    profiles: usize,
+    /// The controls files HeadStart cannot add itself to.
     skipped: Vec<String>,
+}
+
+fn state_of(app: &AppHandle, key: &str, i: &Installed) -> Result<State, Msg> {
+    let seen = i.place.look()?;
+    Ok(State { set_up: is_set_up(app, key)?, in_game: i.place.is_in(&i.dll)?, profiles: seen.profiles, skipped: seen.skipped.iter().map(|(f, _)| f.display().to_string()).collect() })
 }
 
 /// None for a game that takes no plugin, or that no store has installed.
@@ -126,10 +198,7 @@ fn state(app: &AppHandle, key: &str) -> Result<Option<State>, Msg> {
     if !is_plugin(key) {
         return Ok(None);
     }
-    let Some(i) = installed(app, key)? else { return Ok(None) };
-    let set_up = i.place.is_set_up(&i.dll)?;
-    let skipped = if set_up { i.place.not_understood()?.iter().map(|f| f.display().to_string()).collect() } else { Vec::new() };
-    Ok(Some(State { set_up, profiles: None, skipped }))
+    installed(app, key)?.map(|i| state_of(app, key, &i)).transpose()
 }
 
 fn required(app: &AppHandle, key: &str) -> Result<Installed, Msg> {
@@ -147,14 +216,16 @@ pub async fn plugin_state(app: AppHandle, key: String) -> Result<Option<State>, 
     blocking(app, move |app| state(app, &key)).await
 }
 
+/// Has Play put the plugin in the game from now on. Nothing in the game changes until then.
 #[tauri::command]
 pub async fn plugin_set_up(app: AppHandle, key: String) -> Result<State, Msg> {
     blocking(app, move |app| {
         let i = required(app, &key)?;
-        let done = set_up(app, &i)?;
-        applog::line(&format!("plugin: {} is set up, with {} game profiles", i.name, done.profiles));
-        let skipped = done.skipped.iter().map(|(f, _)| f.display().to_string()).collect();
-        Ok(State { set_up: true, profiles: Some(done.profiles), skipped })
+        app.state::<App>().change_settings(&Edit::Set { setting: Setting::PluginGame(key.clone()) }).map_err(|e| e.message)?;
+        applog::line(&format!("plugin: the player set {} up", i.name));
+        // A running copy is told anew that it wants a start with Play.
+        app.state::<App>().auto_done.lock().retain(|_, n| !n.as_ref().is_some_and(|n| n.key == "plugin.needed"));
+        state_of(app, &key, &i)
     })
     .await
 }
@@ -163,70 +234,159 @@ pub async fn plugin_set_up(app: AppHandle, key: String) -> Result<State, Msg> {
 pub async fn plugin_take_out(app: AppHandle, key: String) -> Result<State, Msg> {
     blocking(app, move |app| {
         let i = required(app, &key)?;
-        while_closed(app, &i, || i.place.take_out(&i.dll))?;
-        applog::line(&format!("plugin: taken out of {}", i.name));
-        Ok(State { set_up: false, profiles: None, skipped: Vec::new() })
+        // First, so that a removal that fails still keeps Play from putting it in again.
+        app.state::<App>().change_settings(&Edit::Reset { key: Key::PluginGame { game: key.clone() } }).map_err(|e| e.message)?;
+        applog::line(&format!("plugin: the player removed it from {}", i.name));
+        withdraw(app, &key, &i)?;
+        state_of(app, &key, &i)
     })
     .await
 }
 
-/// Play's start of a game that takes the plugin: refused until the game is set up, and with the
-/// plugin and the game profiles brought up to date first.
+/// Play's start of a game that takes the plugin: refused until the player has set the game up,
+/// and with the plugin put in first.
 pub fn before_play(app: &AppHandle, key: &str) -> Result<(), Msg> {
     if !is_plugin(key) {
         return Ok(());
     }
     let i = required(app, key)?;
-    if !i.place.is_set_up(&i.dll)? {
-        return Err(msg!("plugin.needed", game = &i.name));
-    }
+    let allowed = || if is_set_up(app, key)? { Ok(()) } else { Err(msg!("plugin.needed", game = &i.name)) };
+    allowed()?;
     // Play of a game already running brings its window up.
-    if !is_running(i.game)? {
-        bring_up_to_date(app, &i)?;
+    if is_running(i.game)? {
+        return Ok(());
     }
+    let put = while_closed(app, &i, || {
+        allowed()?;
+        if updating() {
+            return Err(msg!("enable.updating"));
+        }
+        // Before the plugin goes in and before the look at QUITTING, so that `stop` finds it.
+        VISITS.lock().insert(key.to_string(), (i.clone(), Visit::played(Instant::now())));
+        if QUITTING.load(Ordering::SeqCst) {
+            return Err("HeadStart is quitting".into());
+        }
+        put_in(app, &i).inspect_err(|_| not_started(key))
+    })?;
+    applog::line(&format!("plugin: put in {} for Play, with {} game profiles", i.name, put.profiles));
     Ok(())
 }
 
-/// Brings each game the player set up in line with this HeadStart while it is closed: a newer
-/// plugin, and a game profile made, or controls reset, since. What fails is in HeadStart's log,
-/// and Play says it.
-pub fn keep_up(app: &AppHandle) {
-    if !cfg!(windows) {
-        return;
+/// Play's start of the game failed, so the watch takes the plugin out at once.
+pub fn not_started(key: &str) {
+    if let Some((_, visit)) = VISITS.lock().get_mut(key) {
+        *visit = Visit::left();
     }
+}
+
+/// Every game has been looked at for a plugin left in it.
+static FOUND_LEFT: AtomicBool = AtomicBool::new(false);
+
+/// Finds what a HeadStart that stopped left in the games, for the watch to take out. A game that
+/// could not be looked at is looked at again next time, as is one the player set up that no store
+/// has now, while `wait_for_drives`: its drive may not be there yet.
+fn find_left(app: &AppHandle, wait_for_drives: bool) {
     let listed = match backends(app) {
         Ok(b) => b,
-        Err(e) => return applog::line_when_changed("plugin keep up", &format!("plugin: the backends could not be read: {e}")),
+        Err(e) => return applog::line_when_changed("plugin left", &format!("plugin: the backends could not be read, so no game was looked at: {e}")),
     };
+    FOUND_LEFT.store(true, Ordering::Relaxed);
     let Some(backend) = listed.list.iter().find(|b| b.name == scs::BACKEND) else { return };
     for g in backend.profiles.iter().filter(|g| g.prerelease.is_none() || PRERELEASE_SHOWN) {
         let key = format!("{}/{}", scs::BACKEND, g.name);
-        let kept = installed(app, &key).and_then(|i| {
-            let Some(i) = i else { return Ok(()) };
-            if i.place.is_set_up(&i.dll)? && !is_running(i.game)? {
-                bring_up_to_date(app, &i)?;
+        let found = installed(app, &key).and_then(|i| {
+            let Some(i) = i else {
+                if wait_for_drives && is_set_up(app, &key)? {
+                    FOUND_LEFT.store(false, Ordering::Relaxed);
+                }
+                return Ok(());
+            };
+            // Under the lock Play puts the plugin in with, so what it has just put in is not taken for left.
+            let _held = ENABLING.lock();
+            if i.place.holds_any(&i.dll)? {
+                VISITS.lock().entry(key.clone()).or_insert((i, Visit::left()));
             }
             Ok(())
         });
-        if let Err(e) = kept {
-            applog::line_when_changed(&format!("plugin keep up {key}"), &format!("plugin: {} could not be brought up to date: {e}", g.name));
+        if let Err(e) = found {
+            FOUND_LEFT.store(false, Ordering::Relaxed);
+            applog::line_when_changed(&format!("plugin left {key}"), &format!("plugin: {} could not be looked at: {e}", g.name));
         }
     }
 }
 
-/// Brings the games up to date as HeadStart starts, off its start. The stores' records are read
-/// behind the window coming up.
-pub fn start(app: &AppHandle) -> std::io::Result<()> {
-    keep_up_soon(app, Duration::from_secs(5))
+/// Moves the plugin aside in each game that has loaded it, and takes it out of each that is done
+/// with it. What fails is tried again.
+fn look(app: &AppHandle) {
+    if VISITS.lock().is_empty() {
+        return;
+    }
+    let running = match scs::running() {
+        Ok(r) => r,
+        Err(e) => return applog::line_when_changed("plugin watch", &format!("plugin: the running games could not be read: {e}")),
+    };
+    let held: Vec<Installed> = VISITS.lock().values().map(|(i, _)| i.clone()).collect();
+    for (pid, i) in running.iter().filter_map(|(pid, g)| Some((*pid, held.iter().find(|i| i.game == *g)?))) {
+        let aside = || -> Result<(), Msg> {
+            if i.place.is_in(&i.dll)? && scs::plugin_in(pid).map_err(|e| e.to_string())? != scs::Plugin::Out {
+                i.place.set_aside(&i.dll)?;
+                applog::line(&format!("plugin: {} is running, so the plugin was moved to where nothing else loads it", i.name));
+            }
+            Ok(())
+        };
+        if let Err(e) = aside() {
+            applog::line_when_changed(&format!("plugin aside in {pid}"), &format!("plugin: it could not be moved aside in {}: {e}", i.name));
+        }
+    }
+    let now = Instant::now();
+    let over: Vec<(String, Installed)> = VISITS
+        .lock()
+        .iter_mut()
+        .filter_map(|(key, (i, visit))| visit.is_over(running.iter().any(|(_, g)| *g == i.game), now).then(|| (key.clone(), i.clone())))
+        .collect();
+    for (key, i) in over {
+        if let Err(e) = take_out(app, &key, &i, true) {
+            applog::line_when_changed(&format!("plugin out of {key}"), &format!("plugin: it could not be taken out of {}: {e}", i.name));
+        }
+    }
 }
 
-fn keep_up_soon(app: &AppHandle, after: Duration) -> std::io::Result<()> {
+/// Starts the watch that takes the plugin out of the games. The stores' records are read behind
+/// the window coming up.
+pub fn start(app: &AppHandle) -> std::io::Result<()> {
+    if !cfg!(windows) {
+        return Ok(());
+    }
     let app = app.clone();
     std::thread::Builder::new().name("plugin-games".into()).spawn(move || {
-        std::thread::sleep(after);
-        keep_up(&app);
+        std::thread::sleep(Duration::from_secs(5));
+        for minute in 0u64.. {
+            if !FOUND_LEFT.load(Ordering::Relaxed) {
+                find_left(&app, minute < 10);
+            }
+            for _ in 0..30 {
+                look(&app);
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        }
     })?;
     Ok(())
+}
+
+/// As HeadStart quits. What stays in a running game, the next HeadStart takes out.
+pub fn stop(app: &AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
+    clear(app);
+}
+
+/// Gets the plugin out of every game, or aside in one that is running.
+pub fn clear(app: &AppHandle) {
+    let left: Vec<(String, Installed)> = VISITS.lock().iter().map(|(k, (i, _))| (k.clone(), i.clone())).collect();
+    for (key, i) in left {
+        if let Err(e) = withdraw(app, &key, &i) {
+            applog::line(&format!("plugin: it stays in {} as HeadStart quits: {e}", i.name));
+        }
+    }
 }
 
 /// For a game that loads the backend at `dll` itself: On once the plugin is in it, Waiting while
@@ -280,29 +440,31 @@ fn stand(app: &AppHandle, dll: &Path, pid: u32) -> Result<Load, Msg> {
     if scs::is_beside(&exe, dll)? {
         return Ok(Load::Waiting(msg!("plugin.waiting")));
     }
-    let game = exe.file_name().and_then(|n| scs::game_of(&n.to_string_lossy())).map_or_else(|| exe.display().to_string(), |g| g.name().to_string());
-    Err(msg!("plugin.needed", game = game))
+    let Some(game) = exe.file_name().and_then(|n| scs::game_of(&n.to_string_lossy())) else {
+        return Err(format!("{} is not a game that takes the plugin", exe.display()).into());
+    };
+    if is_set_up(app, &format!("{}/{}", scs::BACKEND, game.name()))? {
+        // The game may have loaded the plugin, and the watch moved it, since the modules were read.
+        if scs::plugin_in(pid).map_err(|e| e.to_string())? != scs::Plugin::Out {
+            return Ok(Load::Waiting(msg!("plugin.waiting")));
+        }
+        return Err(msg!("plugin.not_played", game = game.name()));
+    }
+    Err(msg!("plugin.needed", game = game.name()))
 }
 
 /// Joins each running game that has loaded the plugin, and puts on the page of one that has not
-/// where it stands, whether or not Auto inject is on: setting the game up is what turned head
-/// tracking on in it. Once one of them has closed, brings the games up to date.
+/// where it stands, whether or not Auto inject is on: Play is what turned head tracking on in it.
 pub fn join_running(app: &AppHandle) {
     if !cfg!(windows) {
         return;
     }
-    static RUNNING: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
     let joined = || -> Result<(), Msg> {
         let Some(dll) = plugin_dll(app)? else { return Ok(()) };
-        let now: BTreeSet<u32> = scs::running().map_err(|e| e.to_string())?.into_iter().map(|(pid, _)| pid).collect();
-        let before = std::mem::replace(&mut *RUNNING.lock(), now.clone());
-        if !before.is_subset(&now) {
-            keep_up_soon(app, Duration::ZERO).map_err(|e| format!("no thread to bring the games up to date on: {e}"))?;
-        }
-        for pid in now {
-            // These two hold until the game closes: it reads its plugins only as it starts.
+        for (pid, _) in scs::running().map_err(|e| e.to_string())? {
+            // These hold until the game closes: it reads its plugins only as it starts.
             let settled = app.state::<App>().auto_done.lock().get(&pid).is_some_and(|n| {
-                n.as_ref().is_some_and(|n| matches!(n.key, "plugin.needed" | "guard.refused.truckersmp"))
+                n.as_ref().is_some_and(|n| matches!(n.key, "plugin.needed" | "plugin.not_played" | "guard.refused.truckersmp"))
             });
             if !settled {
                 // Why it did not go on is on the game's page.
@@ -328,6 +490,38 @@ mod tests {
             next += PLAYERS as u16;
         }
         assert!(next <= 49152, "Windows gives ports from 49152 to any program that asks");
+    }
+
+    #[test]
+    fn the_plugin_comes_out_once_the_game_has_closed() {
+        let t = Instant::now();
+        let mut v = Visit::played(t);
+        assert!(!v.is_over(false, t + START_WAIT - Duration::from_secs(1)), "the game is still to come up");
+        assert!(!v.is_over(true, t + START_WAIT));
+        // It starts itself again.
+        assert!(!v.is_over(false, t + START_WAIT + Duration::from_secs(1)));
+        assert!(!v.is_over(true, t + START_WAIT + Duration::from_secs(3)));
+        let closed = t + START_WAIT + Duration::from_secs(3600);
+        assert!(!v.is_over(false, closed));
+        assert!(!v.is_over(false, closed + CLOSE_WAIT - Duration::from_millis(1)));
+        assert!(v.is_over(false, closed + CLOSE_WAIT));
+        assert!(v.is_over(false, closed + CLOSE_WAIT + Duration::from_secs(2)), "one that failed to come out is tried again");
+    }
+
+    #[test]
+    fn the_plugin_comes_out_when_the_game_never_starts() {
+        let t = Instant::now();
+        assert!(Visit::played(t).is_over(false, t + START_WAIT));
+    }
+
+    #[test]
+    fn a_plugin_left_in_comes_out_at_once_or_when_the_game_closes() {
+        let t = Instant::now();
+        assert!(Visit::left().is_over(false, t));
+        let mut v = Visit::left();
+        assert!(!v.is_over(true, t));
+        assert!(!v.is_over(false, t + Duration::from_secs(2)));
+        assert!(v.is_over(false, t + Duration::from_secs(2) + CLOSE_WAIT));
     }
 
     #[test]

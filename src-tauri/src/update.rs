@@ -547,6 +547,7 @@ fn install_now(app: &AppHandle, copy: &Installed, dir: &Path, app_release: &AppR
     let stopped = install(app, copy, dir, app_release, false, || {
         updates.set(Phase::Installing { version: version.clone() });
         stopped_for_it = app.state::<App>().stop_before_exit();
+        crate::plugin_games::clear(app);
         keep_window_place(app);
     });
     updates.set(match stopped {

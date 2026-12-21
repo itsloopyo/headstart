@@ -23,6 +23,8 @@ use headstart_core::opentrack::{self, Receiver};
 use headstart_core::profiled::Profiled;
 use headstart_core::survey::{self, Surveyed, Verdict};
 use headstart_core::{inject, process, Error};
+#[cfg(windows)]
+use headstart_core::{catalog, scs, stores};
 use serde::Serialize;
 use serde_json::json;
 
@@ -108,6 +110,41 @@ fn backend_folder() -> Result<PathBuf, Error> {
         return Ok(dir.with_file_name("backend"));
     }
     Ok(beside)
+}
+
+/// Takes Headstart's plugin out of every installed game that loads it itself. A game that is
+/// running keeps the file, moved to where nothing loads it again.
+#[cfg(windows)]
+fn remove_plugins() -> Result<(), Failure> {
+    let failed = |e: String| Failure::Core(Error::Invalid(e));
+    let backends = backends()?;
+    let Some(dll) = backends.list.iter().find(|b| b.name == scs::BACKEND).and_then(|b| b.dll.clone()) else { return Ok(()) };
+    let documents = dirs::document_dir().ok_or_else(|| failed("Windows gave no Documents folder".into()))?;
+    let installs = stores::scan();
+    let running = scs::running()?;
+    let mut kept = Vec::new();
+    for game in catalog::catalog(&backends).into_iter().filter(|b| b.name == scs::BACKEND).flat_map(|b| b.games) {
+        let Some(takes) = game.exes.iter().find_map(|e| scs::game_of(e)) else { continue };
+        let out = || -> Result<(), String> {
+            let Some(root) = installs.find(&game.stores)?.and_then(|l| l.root) else { return Ok(()) };
+            let place = scs::Place::new(&root, takes, &documents);
+            let out = place.withdraw(&dll, running.iter().any(|(_, g)| *g == takes)).map_err(|e| e.to_string());
+            if place.is_in(&dll).map_err(|e| e.to_string())? {
+                // The uninstaller reads this line, and tells the player.
+                println!("kept {}", place.plugin(&dll).display());
+            }
+            out
+        };
+        // The other game's plugin comes out all the same.
+        if let Err(e) = out() {
+            kept.push(format!("{}: {e}", game.name));
+        }
+    }
+    if kept.is_empty() {
+        Ok(())
+    } else {
+        Err(failed(kept.join("; ")))
+    }
 }
 
 /// The backends Headstart uses: the content it downloaded for the copy this executable is in, or
@@ -591,6 +628,13 @@ fn run(args: Args) -> Result<(), Failure> {
             let there = headstart_firewall::has_rule(&headstart_exe()?).map_err(Failure::Firewall)?;
             println!("{}", if there { "rule" } else { "no rule" });
             Ok(())
+        }
+        // Not in the help: Headstart's uninstaller runs it, as the plugin these games load is
+        // otherwise taken out only by a running Headstart.
+        #[cfg(windows)]
+        "plugin-remove" => {
+            reject_unknown(&args.rest, 0, &[])?;
+            remove_plugins()
         }
         "version" => {
             let v = env!("CARGO_PKG_VERSION");

@@ -313,6 +313,7 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<App>().stop_before_exit();
+                plugin_games::stop(app);
             }
         });
 }

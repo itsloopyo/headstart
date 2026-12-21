@@ -254,9 +254,13 @@ pub async fn start_game(app: AppHandle, key: String, attach: bool, accepted_warn
         }
         // The wait for the game counts from its start, not from the click a download followed.
         let watch = watch.since(Instant::now());
-        match launch {
-            Start::Store(l) => stores::launch(&l).map_err(|e| e.to_string())?,
-            Start::Direct { start, .. } => start_direct(&app, start)?,
+        let started = match launch {
+            Start::Store(l) => stores::launch(&l).map_err(|e| e.to_string().into()),
+            Start::Direct { start, .. } => start_direct(&app, start),
+        };
+        if let Err(e) = started {
+            plugin_games::not_started(&key);
+            return Err(e);
         }
         let state = app.state::<App>();
         state.plays.lock().watch(key, watch);

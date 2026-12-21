@@ -137,7 +137,7 @@ export function PlayOnlineWarning({
   );
 }
 
-function Warning({
+export function Warning({
   title,
   body,
   working,

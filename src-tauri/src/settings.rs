@@ -41,7 +41,7 @@ use view::{MouseLookSet, TrackerSmoothingSet, TrackerSmoothingValues, WebcamSet}
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 19;
+pub const VERSION: i64 = 20;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# HeadStart's settings. HeadStart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -108,6 +108,10 @@ pub struct File {
     /// its game key after `linux:` (`linux_build::quiet_key`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quiet_games: Option<GameKeys>,
+    /// The games Play puts HeadStart's plugin in, which the player set up after the warning about
+    /// TruckersMP (`plugin_games`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin_games: Option<GameKeys>,
     /// False once the player has the window's close button quit Headstart; missing keeps it in the tray.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub close_to_tray: Option<bool>,
@@ -364,6 +368,11 @@ impl File {
         self.recenter_key.as_ref().map_or(crate::recenter::DEFAULT_KEY, |k| k.get())
     }
 
+    /// The player set this game up for HeadStart's plugin (`plugin_games`).
+    pub fn plugin_game(&self, game: &str) -> bool {
+        self.plugin_games.as_ref().is_some_and(|g| g.get().iter().any(|k| k.get() == game))
+    }
+
     /// The player turned off the message in front of a game under this key (`quiet_games`).
     pub fn quiet_game(&self, game: &str) -> bool {
         self.quiet_games.as_ref().is_some_and(|g| g.get().iter().any(|k| k.get() == game))
@@ -516,6 +525,9 @@ impl File {
         if self.quiet_games.as_ref().is_some_and(|g| g.get().is_empty()) {
             self.quiet_games = None;
         }
+        if self.plugin_games.as_ref().is_some_and(|g| g.get().is_empty()) {
+            self.plugin_games = None;
+        }
         if self.old_mods.as_ref().is_some_and(|t| t.keep.get().is_empty()) {
             self.old_mods = None;
         }
@@ -569,8 +581,8 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
         // version 10 language, version 11 the webcam's move_filter and move_amount, version
         // 12 quiet_games, version 13 told_about_minimize, version 14 the name headlock for the webcam
         // engine hold, which is still read, version 15 test_updates, version 16 the webcam's share, version 17 firewall_warning,
-        // version 18 the webcam's response, and version 19 the tracker's response, so a version 2
-        // to 18 file reads as it stands.
+        // version 18 the webcam's response, version 19 the tracker's response, and version 20
+        // plugin_games, so a version 2 to 19 file reads as it stands.
         Some(toml::Value::Integer(v)) if (2..=VERSION).contains(v) => {}
         Some(toml::Value::Integer(1)) => {
             if let Some(without) = without_v1_webcam_tracker(table).map_err(unreadable)? {

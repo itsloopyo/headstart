@@ -428,6 +428,22 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; The plugin Euro Truck Simulator 2 and American Truck Simulator load themselves, which only a
+; running HeadStart takes out otherwise. TruckersMP bans for it, so none is left behind.
+!macro HEADSTART_REMOVE_PLUGINS
+  ${If} $UpdateMode <> 1
+    nsExec::ExecToStack '"$INSTDIR\headstart-cli.exe" plugin-remove'
+    Pop $HeadstartWhat
+    Pop $HeadstartWhere
+    StrCpy $HeadstartWhat $HeadstartWhere 5
+    ${If} $HeadstartWhat == "kept "
+      StrCpy $HeadstartWhere $HeadstartWhere "" 5
+      DetailPrint "$(headstart_plugin_left)"
+      MessageBox MB_ICONEXCLAMATION|MB_OK "$(headstart_plugin_left)" /SD IDOK
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro HEADSTART_RESTORE_CHECKED
   ${If} ${FileExists} "$INSTDIR\backend\*.*"
@@ -437,6 +453,7 @@ FunctionEnd
   !insertmacro HEADSTART_FIND_FIREWALL_RULE
   !insertmacro HEADSTART_REMOVE_FIREWALL_RULE
   !insertmacro HEADSTART_REMOVE_CAMERA
+  !insertmacro HEADSTART_REMOVE_PLUGINS
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

@@ -464,6 +464,12 @@ public static class Noter {
             System.Console.WriteLine(System.IO.File.Exists(System.IO.Path.Combine(dir, "firewall-rule")) ? "rule" : "no rule");
             return;
         }
+        if (args[0] == "plugin-remove") {
+            System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "plugins-removed"), "x");
+            string kept = System.IO.Path.Combine(dir, "cli-kept");
+            if (System.IO.File.Exists(kept)) System.Console.WriteLine("kept " + System.IO.File.ReadAllText(kept));
+            return;
+        }
         System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "cli-ran-with"), string.Join(" ", args));
         string deletes = System.IO.Path.Combine(dir, "cli-deletes");
         if (!System.IO.File.Exists(deletes)) return;
@@ -476,9 +482,11 @@ public static class Noter {
     try { Copy-Item -LiteralPath $noter "$d\headstart-cli.exe" } finally { Remove-Item -LiteralPath $noter }
     Check ((Install $d 'PREUNINSTALL') -eq 0) 'with no camera the uninstaller exits 0'
     Check ((Text "$d\cli-ran-with") -eq $null) 'and asks for no administrator'
+    Check ((Text "$d\plugins-removed") -eq 'x') 'and has headstart-cli take the plugin out of the games'
     Put "$d\camera\1-1\HeadstartCamera.dll" 'dll'
     Check ((Install $d 'PREUNINSTALL' -update) -eq 0) 'the uninstaller an update runs exits 0'
     Check ((Text "$d\cli-ran-with") -eq $null) 'and leaves the camera'
+    Check ((Text "$d\plugins-removed") -eq 'x') 'and leaves the plugins to the new HeadStart'
     Check ((Install $d 'PREUNINSTALL') -eq 0) 'the uninstaller exits 0'
     Check ((Text "$d\cli-ran-with") -eq 'camera-remove') 'and has headstart-cli take the camera out'
 
@@ -517,6 +525,12 @@ public static class Noter {
     Check ((Uninstall-Camera 'registration files') -eq 0) 'with the camera gone it says nothing'
     Check ((Uninstall-Camera '') -eq 0) 'nor with the camera left registered, which a restart does not remove'
     Check ((Uninstall-Camera '' -class '{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C12}') -eq 0) 'nor with the one an earlier HeadStart registered left'
+    Put "$d\cli-kept" 'C:\Games\ETS2\plugins\p.dll'
+    Check ((Uninstall-Camera 'registration files') -eq 'hung') 'with the plugin still in a game it says so'
+    $strings = [IO.File]::ReadAllLines((Join-Path $repo 'src-tauri\installer-strings.nsh')) | Where-Object { $_ -match '^LangString headstart_plugin_left \d+ "(.*)"$' } | ForEach-Object { $Matches[1].Replace('$HeadstartWhere', 'C:\Games\ETS2\plugins\p.dll') }
+    Check ($strings -contains [HooksTestDesktop]::Said.Trim()) 'and names the file'
+    Check ((Uninstall-Camera 'registration files' '/S') -eq 0) 'and a silent uninstall does not stop to say it'
+    Remove-Item -LiteralPath "$d\cli-kept"
     Remove-Item -LiteralPath "$d\headstart-cli.exe"
     Check ((Uninstall-Camera '') -eq 0) 'nor with the administrator prompt refused'
     Check ((Uninstall-Camera '' -unregistered) -eq 0) 'nor with it refused over files that were never registered'

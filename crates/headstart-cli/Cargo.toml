@@ -21,6 +21,7 @@ headstart-firewall = { path = "../headstart-firewall" }
 headstart-core = { path = "../headstart-core" }
 serde.workspace = true
 serde_json.workspace = true
+dirs = "6"
 
 [build-dependencies]
 sha2 = "0.10"

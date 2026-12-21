@@ -93,7 +93,7 @@ mod tests {
     const TURNED: Pose = Pose { x: 1.0, y: 2.0, z: 3.0, yaw: 10.0, pitch: 20.0, roll: 30.0 };
 
     fn quick(on: bool) -> settings::File {
-        let text = format!("version = 19\n[tracker]\nresponse = {on}\n[webcam.response.yaw]\nsensitivity = 2.0\n");
+        let text = format!("version = 20\n[tracker]\nresponse = {on}\n[webcam.response.yaw]\nsensitivity = 2.0\n");
         toml::from_str(&text).unwrap()
     }
 

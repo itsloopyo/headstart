@@ -6,6 +6,10 @@
 //! the plugin's DLL in the game's `plugins` folder and adds the plugin's inputs to the head
 //! tracking lines of each of the player's game profiles, in its `controls.sii`. Both are done
 //! only while the game is closed: it holds the DLL open, and writes the controls files itself.
+//!
+//! TruckersMP starts the same game, loads the same folder and can ban for tools, so the DLL is
+//! what has to be gone: it is moved aside once the game has it, and taken out before the lines,
+//! which do nothing without it.
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +22,9 @@ mod controls;
 /// The one backend whose games load it themselves. HeadStart never loads it into anything.
 pub const BACKEND: &str = "prism3d";
 const DLL: &str = "UniversalHeadTracking.Prism3D.dll";
+/// What the DLL is called once the game has loaded it. The game loads only `*.dll`, and Windows
+/// lets a loaded DLL be renamed but not deleted.
+const ASIDE: &str = "UniversalHeadTracking.Prism3D.loaded";
 
 /// Refuses to load the plugin into a game: only the game itself does that.
 pub fn check_not_plugin(dll: &Path) -> Result<(), crate::Error> {
@@ -82,13 +89,44 @@ impl Place {
         Place { plugins: root.join("bin").join("win_x64").join("plugins"), documents: documents.join(game.documents) }
     }
 
-    fn plugin(&self, dll: &Path) -> PathBuf {
+    /// The plugin where the game loads it.
+    pub fn plugin(&self, dll: &Path) -> PathBuf {
         self.plugins.join(dll.file_name().expect("a backend's DLL path names a file"))
     }
 
-    /// Whether the player set the game up: the plugin is in the game's folder.
-    pub fn is_set_up(&self, dll: &Path) -> Result<bool, Msg> {
+    /// Whether the plugin is where the game would load it.
+    pub fn is_in(&self, dll: &Path) -> Result<bool, Msg> {
         self.plugin(dll).try_exists().map_err(|e| format!("looking for {}: {e}", self.plugin(dll).display()).into())
+    }
+
+    /// Whether anything of HeadStart's is in the game or its controls.
+    pub fn holds_any(&self, dll: &Path) -> Result<bool, Msg> {
+        if self.is_in(dll)? || self.plugins.join(ASIDE).is_file() {
+            return Ok(true);
+        }
+        for file in self.controls()? {
+            let bytes = std::fs::read(&file).map_err(|e| format!("reading {}: {e}", file.display()))?;
+            if controls::names_headstart(&bytes) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Moves the plugin to where nothing loads it, once the running game has.
+    pub fn set_aside(&self, dll: &Path) -> Result<(), Msg> {
+        let (from, to) = (self.plugin(dll), self.plugins.join(ASIDE));
+        std::fs::rename(&from, &to).map_err(|e| format!("renaming {} to {ASIDE}: {e}", from.display()).into())
+    }
+
+    /// Gets the plugin to where nothing loads it: out of a closed game, aside in a running one.
+    /// Moved aside before the game has loaded it, it costs that run its head tracking.
+    pub fn withdraw(&self, dll: &Path, running: bool) -> Result<(), Msg> {
+        match running {
+            false => self.take_out(dll),
+            true if self.is_in(dll)? => self.set_aside(dll),
+            true => Ok(()),
+        }
     }
 
     /// Every game profile's controls file.
@@ -112,10 +150,16 @@ impl Place {
         Ok(found)
     }
 
-    /// The controls files HeadStart's lines cannot be put in.
-    pub fn not_understood(&self) -> Result<Vec<PathBuf>, Msg> {
-        let bad = |f: &PathBuf| !std::fs::read_to_string(f).is_ok_and(|t| controls::with_headstart(&t).is_ok());
-        Ok(self.controls()?.into_iter().filter(bad).collect())
+    /// What setting the game up would come to now. Changes nothing.
+    pub fn look(&self) -> Result<Done, Msg> {
+        let mut done = Done::default();
+        for file in self.controls()? {
+            match std::fs::read_to_string(&file).map_err(|e| e.to_string()).and_then(|t| controls::with_headstart(&t)) {
+                Ok(_) => done.profiles += 1,
+                Err(why) => done.skipped.push((file, why)),
+            }
+        }
+        Ok(done)
     }
 
     /// Puts the plugin at `dll` in the game and HeadStart's lines in every game profile's
@@ -140,10 +184,20 @@ impl Place {
         Ok(done)
     }
 
-    /// Takes HeadStart's lines out of every controls file, which leaves whatever else the player
-    /// changed since, then the plugin out of the game. The plugin stays, and with it the way to
-    /// try again, while a file still holds HeadStart's lines.
+    /// Takes the plugin out of the game, then HeadStart's lines out of every controls file, which
+    /// leaves whatever else the player changed since. A file that cannot be changed is named once
+    /// the rest is done.
     pub fn take_out(&self, dll: &Path) -> Result<(), Msg> {
+        for plugin in [self.plugin(dll), self.plugins.join(ASIDE)] {
+            if plugin.is_file() {
+                std::fs::remove_file(&plugin).map_err(|e| format!("deleting {}: {e}", plugin.display()))?;
+            }
+        }
+        // Only an empty folder goes: another plugin keeps it.
+        let empty = std::fs::read_dir(&self.plugins).is_ok_and(|mut l| l.next().is_none());
+        if empty {
+            std::fs::remove_dir(&self.plugins).map_err(|e| format!("deleting {}: {e}", self.plugins.display()))?;
+        }
         let mut kept = None;
         for file in self.controls()? {
             if let Err(why) = take_from(&file) {
@@ -152,15 +206,6 @@ impl Place {
         }
         if let Some((file, why)) = kept {
             return Err(msg!("plugin.controls_left", file = file.display().to_string()).because(why));
-        }
-        let plugin = self.plugin(dll);
-        if plugin.is_file() {
-            std::fs::remove_file(&plugin).map_err(|e| format!("deleting {}: {e}", plugin.display()))?;
-        }
-        // Only an empty folder goes: another plugin keeps it.
-        let empty = std::fs::read_dir(&self.plugins).is_ok_and(|mut l| l.next().is_none());
-        if empty {
-            std::fs::remove_dir(&self.plugins).map_err(|e| format!("deleting {}: {e}", self.plugins.display()))?;
         }
         Ok(())
     }
@@ -187,7 +232,10 @@ fn take_from(file: &Path) -> Result<(), String> {
         store::write_checked(file, Some(&bytes), after.as_bytes()).map_err(|e| e.to_string())?;
     }
     let backup = file.with_file_name(BACKUP);
-    if backup.is_file() {
+    // Beside controls the game could not read (cut short by a power cut), the backup is the
+    // player's only good copy.
+    let reads = || std::fs::read_to_string(file).is_ok_and(|t| controls::without_headstart(&t).is_ok());
+    if backup.is_file() && reads() {
         std::fs::remove_file(&backup).map_err(|e| format!("deleting {}: {e}", backup.display()))?;
     }
     Ok(())
