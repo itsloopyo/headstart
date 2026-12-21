@@ -374,10 +374,10 @@ function AxisControls({
         />
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="min-w-36 max-w-56 text-sm text-ink">{t("webcam.response.presets")}</span>
+        <span className="min-w-36 max-w-56 text-sm text-ink">{t("webcam.response.this_side")}</span>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={smallButton} onClick={() => clear({ kind: "even", side })}>
-            {t("webcam.response.even")}
+            {t("webcam.response.one_to_one")}
           </button>
           {turns(axis) &&
             LOOKS.map((look) => (

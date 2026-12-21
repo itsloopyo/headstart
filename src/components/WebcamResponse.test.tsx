@@ -188,8 +188,9 @@ describe("the Tracking response card", () => {
     views.yaw = { ...evenView(), neg: side([[30, 90]]), pos: side([[30, 90]]) };
     await show();
     answers(evenView());
-    // The side's own Even, not the preset of that name.
-    await act(async () => [...container.querySelectorAll<HTMLButtonElement>("button:not([role])")].find((b) => b.textContent === "Even")!.click());
+    expect([...container.querySelectorAll("button")].filter((b) => b.textContent === "Even")).toHaveLength(1);
+    expect(text()).toContain("This side");
+    await press("1:1");
     expect(edits()).toEqual([["yaw", { kind: "even", side: "neg" }]]);
     expect(text()).toContain("Even: the game turns 1x as far as your head at every angle.");
     expect(text()).toContain("0 points");
@@ -197,7 +198,7 @@ describe("the Tracking response card", () => {
     await press("Look 90°");
     expect(edits()[1]).toEqual(["yaw", { kind: "look_preset", side: "neg", look: 90 }]);
     await press("Y");
-    expect(button("Even")).toBeDefined();
+    expect(button("1:1")).toBeDefined();
     expect(button("Look 90°")).toBeUndefined();
     expect(text()).toContain("How far you move your head");
     expect(text()).toContain("How far you move in game");
