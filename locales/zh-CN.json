@@ -661,6 +661,7 @@
   "rail.game.loaded": "头部追踪已加载",
   "rail.game.loaded_untested": "头部追踪已加载，未测试",
   "rail.game.no_profile": "{engine}，尚未适配",
+  "rail.game.off": "头部追踪已关闭",
   "rail.game.prerelease": "预发布",
   "rail.game.unread": "无法读取",
   "rail.game.untested": "{engine}，未测试",

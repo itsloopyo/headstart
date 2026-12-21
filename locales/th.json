@@ -661,6 +661,7 @@
   "rail.game.loaded": "โหลด Head Tracking แล้ว",
   "rail.game.loaded_untested": "โหลดแล้ว ยังไม่ได้ทดสอบ",
   "rail.game.no_profile": "{engine} ยังไม่มีโปรไฟล์",
+  "rail.game.off": "Head Tracking ปิดอยู่",
   "rail.game.prerelease": "รุ่นทดสอบ",
   "rail.game.unread": "อ่านข้อมูลไม่ได้",
   "rail.game.untested": "{engine} ยังไม่ได้ทดสอบ",

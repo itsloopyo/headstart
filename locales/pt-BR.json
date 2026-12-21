@@ -685,6 +685,7 @@
   "rail.game.loaded": "Head tracking carregado",
   "rail.game.loaded_untested": "Head tracking carregado, não testado",
   "rail.game.no_profile": "{engine}, ainda sem perfil",
+  "rail.game.off": "Head tracking desligado",
   "rail.game.prerelease": "Pré-lançamento",
   "rail.game.unread": "Não deu para ler",
   "rail.game.untested": "{engine}, não testado",

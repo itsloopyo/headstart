@@ -117,6 +117,14 @@ describe("a game's page", () => {
     expect(turnOn()).toBeDefined();
   });
 
+  it("does not say the engine is unknown in a game its backend knows by its exe", async () => {
+    const info = { engine: "unknown", label: "Assassin's Creed Unity", supported: true, backend: "AnvilNext engine backend", profile: { state: "named" as const, game: "Assassin's Creed Unity" } };
+    await render(game(null, { name: "ACU", info }));
+    expect(container.querySelector("header p")!.textContent).toBe("ACU.exe");
+    await render(game(null, { name: "ACU", info: { ...info, supported: false, backend: "none", profile: null } }));
+    expect(container.querySelector("header p")!.textContent).toBe("ACU.exe, engine unknown");
+  });
+
   it("offers a game no profile names only a profile request, and a try in a development build", async () => {
     const why = "No profile names this game yet, so HeadStart does not turn head tracking on in it";
     const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "untested" as const } };

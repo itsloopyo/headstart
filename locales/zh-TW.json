@@ -661,6 +661,7 @@
   "rail.game.loaded": "頭部追蹤已載入",
   "rail.game.loaded_untested": "頭部追蹤已載入，未測試",
   "rail.game.no_profile": "{engine}，還沒有設定檔",
+  "rail.game.off": "頭部追蹤已關閉",
   "rail.game.prerelease": "預覽版",
   "rail.game.unread": "無法讀取",
   "rail.game.untested": "{engine}，未測試",

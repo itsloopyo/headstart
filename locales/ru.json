@@ -709,6 +709,7 @@
   "rail.game.loaded": "Трекинг головы загружен",
   "rail.game.loaded_untested": "Трекинг загружен, не проверено",
   "rail.game.no_profile": "{engine}, пока нет профиля",
+  "rail.game.off": "Трекинг головы выключен",
   "rail.game.prerelease": "Предрелиз",
   "rail.game.unread": "Не удалось прочитать",
   "rail.game.untested": "{engine}, не проверено",

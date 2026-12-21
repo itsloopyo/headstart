@@ -203,7 +203,12 @@ function rowNote(game: GameRow): string {
   if (game.parked) return t("rail.game.prerelease");
   if (game.auto_note) return toldText(game.auto_note);
   if (!game.info) return t("rail.game.unread");
-  return game.info.engine === "unknown" ? t("rail.game.engine_unknown") : game.info.label;
+  if (game.info.engine !== "unknown") return game.info.label;
+  // A backend that claims the game by its exe runs in it whether or not the engine was recognised.
+  if (!game.info.supported) return t("rail.game.engine_unknown");
+  // With its modules unread, a backend already in the game does not show; with another mod in it, tracking may be on.
+  if (game.probe_error) return t("rail.game.unread");
+  return game.installed_mod ? game.info.label : t("rail.game.off");
 }
 
 /** The note, cut at two lines. A warning is whole, with the English below it. */

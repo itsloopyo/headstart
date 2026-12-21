@@ -709,6 +709,7 @@
   "rail.game.loaded": "Head tracking načtený",
   "rail.game.loaded_untested": "Head tracking načtený, neotestováno",
   "rail.game.no_profile": "{engine}, zatím bez profilu",
+  "rail.game.off": "Head tracking je vypnutý",
   "rail.game.prerelease": "Předběžná verze",
   "rail.game.unread": "Nepodařilo se načíst",
   "rail.game.untested": "{engine}, neotestováno",

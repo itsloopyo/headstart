@@ -709,6 +709,7 @@
   "rail.game.loaded": "Śledzenie załadowane",
   "rail.game.loaded_untested": "Śledzenie załadowane, nietestowane",
   "rail.game.no_profile": "{engine}, jeszcze bez profilu",
+  "rail.game.off": "Śledzenie głowy jest wyłączone",
   "rail.game.prerelease": "Wersja wstępna",
   "rail.game.unread": "Nie udało się odczytać",
   "rail.game.untested": "{engine}, nietestowane",

@@ -661,6 +661,7 @@
   "rail.game.loaded": "헤드 트래킹 로드됨",
   "rail.game.loaded_untested": "헤드 트래킹 로드됨, 미검증",
   "rail.game.no_profile": "{engine}, 아직 프로필 없음",
+  "rail.game.off": "헤드 트래킹 꺼짐",
   "rail.game.prerelease": "사전 공개",
   "rail.game.unread": "읽지 못함",
   "rail.game.untested": "{engine}, 미검증",

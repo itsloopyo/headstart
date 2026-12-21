@@ -131,6 +131,17 @@ describe("GameRail", () => {
     expect(subtitle()).toBe("Head tracking loaded, untested");
     await render(game());
     expect(subtitle()).toBe("LithTech");
+    const byExe = { engine: "unknown", label: "Assassin's Creed Unity", supported: true, backend: "AnvilNext engine backend", profile: { state: "named" as const, game: "Assassin's Creed Unity" } };
+    await render(game({ info: byExe }));
+    expect(subtitle()).toBe("Head tracking is off");
+    await render(game({ info: byExe, probe_error: "access denied" }));
+    expect(subtitle()).toBe("Could not be read");
+    await render(game({ info: byExe, installed_mod: "ACUHeadTracking.asi" }));
+    expect(subtitle()).toBe("Assassin's Creed Unity");
+    await render(game({ info: { ...byExe, supported: false, backend: "none", profile: null } }));
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Show 1 other window")!.click());
+    expect(subtitle()).toBe("Unknown engine");
+    await act(async () => [...container.querySelectorAll("button")].find((b) => /^Hide/.test(b.textContent ?? ""))?.click());
     await render(game({ info: null }));
     await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Show 1 other window")!.click());
     expect(subtitle()).toBe("Could not be read");

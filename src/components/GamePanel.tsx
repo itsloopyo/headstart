@@ -139,6 +139,7 @@ export const GamePanel = memo(function GamePanel({
     }
   };
 
+  const exe = `${game.name}.exe`;
   const loaded = status?.loaded ?? game.backend_loaded;
   const untested = isUntested(game);
   const manual = manualAnticheat(game);
@@ -157,8 +158,10 @@ export const GamePanel = memo(function GamePanel({
           </h1>
           <p className="mt-1 truncate text-sm text-muted">
             {game.info && game.info.engine !== "unknown"
-              ? t("game.exe_engine", { exe: `${game.name}.exe`, engine: game.info.label })
-              : t("game.exe_engine_unknown", { exe: `${game.name}.exe` })}
+              ? t("game.exe_engine", { exe, engine: game.info.label })
+              : game.info?.supported
+                ? exe
+                : t("game.exe_engine_unknown", { exe })}
           </p>
         </div>
         {game.info?.supported && !loaded && !untested && !pending && !game.parked && (

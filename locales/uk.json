@@ -709,6 +709,7 @@
   "rail.game.loaded": "Трекінг підключено",
   "rail.game.loaded_untested": "Трекінг підключено, не перевірено",
   "rail.game.no_profile": "{engine}, ще без профілю",
+  "rail.game.off": "Трекінг голови вимкнено",
   "rail.game.prerelease": "Передреліз",
   "rail.game.unread": "Не вдалося прочитати",
   "rail.game.untested": "{engine}, не перевірено",

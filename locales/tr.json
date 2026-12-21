@@ -685,6 +685,7 @@
   "rail.game.loaded": "Kafa takibi yüklü",
   "rail.game.loaded_untested": "Kafa takibi yüklü, denenmedi",
   "rail.game.no_profile": "{engine}, henüz profil yok",
+  "rail.game.off": "Kafa takibi kapalı",
   "rail.game.prerelease": "Ön sürüm",
   "rail.game.unread": "Okunamadı",
   "rail.game.untested": "{engine}, denenmedi",

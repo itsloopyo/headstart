@@ -661,6 +661,7 @@
   "rail.game.loaded": "ヘッドトラッキング読み込み済み",
   "rail.game.loaded_untested": "読み込み済み（動作未確認）",
   "rail.game.no_profile": "{engine}、プロファイルなし",
+  "rail.game.off": "ヘッドトラッキングはオフです",
   "rail.game.prerelease": "プレリリース",
   "rail.game.unread": "読み取れませんでした",
   "rail.game.untested": "{engine}、動作未確認",
