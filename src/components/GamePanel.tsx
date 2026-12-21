@@ -18,6 +18,7 @@ import { DiscordLink } from "./Discord";
 import { Failed, type Failure } from "./Failed";
 import { closedFlatpak, type ClosedGame } from "./FlatpakAccess";
 import { GameOptions } from "./GameOptions";
+import { PluginSetup } from "@/components/PluginSetup";
 import { MouseLook } from "./MouseLook";
 
 /** How often the page asks for the backend's progress in the game. */
@@ -156,6 +157,10 @@ export const GamePanel = memo(function GamePanel({
   const manual = manualAnticheat(game);
   // Auto inject's note for such a game says what the page already shows.
   const autoNote = manual && typeof game.auto_note === "object" && game.auto_note?.key === "auto.manual" ? null : game.auto_note;
+  const noteKey = typeof game.auto_note === "object" ? game.auto_note?.key : undefined;
+  // Set up here, in place of a note sending the player elsewhere for it. It stays up once done,
+  // with the note that the game wants a start with Play.
+  const plugin = noteKey === "plugin.needed" || noteKey === "plugin.not_played" ? game.info?.plugin : null;
   const failed: Failure | null = error ?? (pollError === null ? null : { lead: "game.error.status", why: pollError });
   const pending = game.info?.supported && game.info.profile?.state === "pending" ? game.info.profile.reason : null;
   const prerelease = game.info?.profile?.state === "named" ? (game.info.profile.prerelease ?? null) : null;
@@ -197,7 +202,9 @@ export const GamePanel = memo(function GamePanel({
         </div>
       )}
 
-      {autoNote && !closed && !closedFlatpak(autoNote) && !(untested && !loaded) && !game.parked && (
+      {plugin && <PluginSetup gameKey={plugin} reload={noteKey} />}
+
+      {autoNote && !(plugin && noteKey === "plugin.needed") && !closed && !closedFlatpak(autoNote) && !(untested && !loaded) && !game.parked && (
         <p className="selectable text-sm text-muted">
           <Said msg={autoNote} />
         </p>

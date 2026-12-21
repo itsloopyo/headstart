@@ -336,7 +336,7 @@ pub struct EngineInfo {
     pub profile: Option<Profiled>,
     /// The game loads the backend itself, as a plugin the player sets up (`scs`): HeadStart loads
     /// nothing into it.
-    pub plugin: bool,
+    pub plugin: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -459,7 +459,7 @@ impl Backends {
             prerelease,
             online_warning,
         };
-        let info = EngineInfo { engine: engine.engine, label: entry.name.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: false };
+        let info = EngineInfo { engine: engine.engine, label: entry.name.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: None };
         Ok((Identity { engine, info, dll }, Some(entry.clone())))
     }
 
@@ -494,7 +494,7 @@ impl Backends {
                 supported: false,
                 backend: "none".to_string(),
                 profile: None,
-                plugin: false,
+                plugin: None,
             };
             return Ok(Identity { engine, info, dll: None });
         };
@@ -516,7 +516,11 @@ impl Backends {
         } else {
             backend
         };
-        let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: b.name == crate::scs::BACKEND };
+        let plugin = match &profile {
+            Profiled::Named { game, .. } if b.name == crate::scs::BACKEND => Some(format!("{}/{game}", b.name)),
+            _ => None,
+        };
+        let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin };
         Ok(Identity { engine, info, dll })
     }
 }
@@ -1056,6 +1060,18 @@ files = ["../Data/*.pak"]
         assert_eq!(abzu.info.profile, Some(Profiled::Untested));
         let none = set.identify_with(&probe("notepad.exe"), &fake_fs(&[]), &NoProcess).unwrap();
         assert_eq!(none.info.profile, None);
+    }
+
+    #[test]
+    fn a_game_that_loads_the_plugin_itself_carries_its_key() {
+        let game = &crate::scs::GAMES[0];
+        let text = |name: &str| format!("name = \"{name}\"\nlabel = \"P\"\ndll = \"p.dll\"\nneeds_profile = true\n[[game]]\nlabel = \"P\"\nexe = [\"{}\"]\n", game.exe);
+        for (backend, key) in [(crate::scs::BACKEND, Some(format!("prism3d/{}", game.name()))), ("unreal", None)] {
+            let mut set = backends(&[(backend, &text(backend))]);
+            set.list[0].profiles.push(profile(game.name(), game.exe));
+            let found = set.identify_with(&probe(game.exe), &fake_fs(&[]), &NoProcess).unwrap();
+            assert_eq!(found.info.plugin, key);
+        }
     }
 
     #[test]

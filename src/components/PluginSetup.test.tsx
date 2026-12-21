@@ -114,7 +114,7 @@ describe("PluginSetup", () => {
     ipc.pluginSetUp.mockResolvedValue({ set_up: true, in_game: false, profiles: 0, skipped: ["C:\\old\\controls.sii"] });
     await show();
     await setUp();
-    expect(container.textContent).toContain("HeadStart could not add itself to the game's controls in C:\\old\\controls.sii");
+    expect(container.textContent).toContain("HeadStart cannot add itself to the game's controls in C:\\old\\controls.sii");
     expect(container.textContent).not.toContain("no profile in the game yet");
   });
 

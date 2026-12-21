@@ -99,8 +99,8 @@ interface EngineInfo {
   backend: string;
   /** Null when no backend claims the game. */
   profile: Profiled | null;
-  /** The game loads HeadStart's plugin itself, which Play puts in it once the player has set it up. */
-  plugin?: boolean;
+  /** The game's key, where it loads HeadStart's plugin itself, which Play puts in it once the player has set it up. */
+  plugin?: string | null;
 }
 
 /** HeadStart's plugin in a game that loads it itself. */
@@ -657,6 +657,8 @@ export type AlertSaid =
   | { kind: "manual"; pid: number; anticheat: string }
   /** Auto inject left alone a game it turns on only when Headstart's Play started it. */
   | { kind: "only_play" }
+  /** The game `key` loads HeadStart's plugin itself, and the player has not set it up. */
+  | { kind: "set_up"; key: string }
   /** The game runs its own Linux build, which Headstart cannot load into (src-tauri/src/linux_build.rs). */
   | { kind: "linux_build" };
 

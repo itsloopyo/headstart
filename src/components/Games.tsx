@@ -4,7 +4,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gamepad2, Radar, Sparkles } from "lucide-react";
 import { num, problemOf, Said, t, type Msg, type Told } from "@/lib/i18n";
-import { ipc, type BoxArtDownloaded, type CatalogBackend, type GameRow, type PackagesView, type PackageView } from "@/lib/ipc";
+import { ipc, type BoxArtDownloaded, type CatalogBackend, type GameRow, type PackagesView, type PackageView, type PluginState } from "@/lib/ipc";
 import { smallButton } from "@/components/buttons";
 import { BoxArtDialog } from "@/components/BoxArtDialog";
 import { useArtOffer, useBoxArt } from "@/lib/useBoxArt";
@@ -14,6 +14,7 @@ import { GetGameDialog } from "@/components/GetGameDialog";
 import { GameTile } from "@/components/GameTile";
 import { Finder, useFinder } from "@/components/Finder";
 import { PlayOnlineWarning, PlayWarning } from "@/components/AnticheatWarning";
+import { PlayPluginOffer } from "@/components/PluginWarning";
 import { Switch } from "@/components/OptionControls";
 import { changeSetting } from "@/lib/settings";
 import { useInstalled } from "@/lib/useInstalled";
@@ -257,6 +258,8 @@ export const Games = memo(function Games({
   // The games Play is reading the warnings of, so a second press meanwhile starts nothing.
   const asking = useRef(new Set<string>());
   const [warnPlay, setWarnPlay] = useState<{ row: CatalogRow; online: Msg[] | null; step: "punkbuster" | "online" } | null>(null);
+  // The game Play offers to set up for HeadStart's plugin before it starts.
+  const [offerPlugin, setOfferPlugin] = useState<{ row: CatalogRow; state: PluginState } | null>(null);
   // The game whose settings are open from its tile.
   const [configuring, setConfiguring] = useState<CatalogRow | null>(null);
   // The game whose stores are open from its tile.
@@ -308,10 +311,11 @@ export const Games = memo(function Games({
     if (asking.current.has(r.key)) return;
     asking.current.add(r.key);
     setStartError(null);
-    ipc.playOnlineWarning(r.key)
+    Promise.all([ipc.playOnlineWarning(r.key), ipc.pluginState(r.key)])
       .then(
-        (online) => {
-          if (r.manualAnticheat) setWarnPlay({ row: r, online, step: "punkbuster" });
+        ([online, plugin]) => {
+          if (plugin && !plugin.set_up) setOfferPlugin({ row: r, state: plugin });
+          else if (r.manualAnticheat) setWarnPlay({ row: r, online, step: "punkbuster" });
           else if (online) setWarnPlay({ row: r, online, step: "online" });
           else start(r, true);
         },
@@ -319,6 +323,11 @@ export const Games = memo(function Games({
       )
       .finally(() => asking.current.delete(r.key));
   };
+  const setUpAndStart = (r: CatalogRow) =>
+    ipc.pluginSetUp(r.key).then(
+      () => start(r, true),
+      (e) => setStartError({ lead: "games.error.start", args: { game: r.name }, why: problemOf(e) }),
+    );
   const dismiss = (key: string) => {
     setDismissError(null);
     ipc.playDismiss(key).then(readPlays, (e) => setDismissError({ lead: "games.error.dismiss", why: problemOf(e) }));
@@ -452,6 +461,19 @@ export const Games = memo(function Games({
           onStart={(tracking) => {
             setWarnPlay(null);
             start(warnPlay.row, tracking, tracking);
+          }}
+        />
+      )}
+
+      {offerPlugin && (
+        <PlayPluginOffer
+          name={offerPlugin.row.name}
+          state={offerPlugin.state}
+          onClose={() => setOfferPlugin(null)}
+          onStart={(setUp) => {
+            setOfferPlugin(null);
+            if (setUp) void setUpAndStart(offerPlugin.row);
+            else start(offerPlugin.row, false);
           }}
         />
       )}

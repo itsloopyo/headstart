@@ -512,7 +512,7 @@ mod tests {
 
     #[test]
     fn a_program_with_no_window_is_shown_only_when_it_is_or_may_be_a_supported_game() {
-        let info = |supported| EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported, backend: String::new(), profile: None, plugin: false };
+        let info = |supported| EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported, backend: String::new(), profile: None, plugin: None };
         let unseen = |supported| {
             let mut r = row(1, false);
             r.process.window_unseen = true;

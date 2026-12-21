@@ -14,6 +14,7 @@ const ipcMock = vi.hoisted(() => ({
   alertFit: vi.fn(),
   onAlertChanged: vi.fn(),
   enableGame: vi.fn(),
+  pluginSetUp: vi.fn(),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
 
@@ -109,6 +110,31 @@ describe("HeadStart's window in front of a game", () => {
     expect(text()).toContain("This run of Thief was started some other way.");
     expect(text()).toContain("close Thief and start it with Play in HeadStart. It starts with head tracking on.");
     expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["OK"]);
+  });
+
+  it("offers to set up a game that loads the plugin itself, and sets up nothing until accepted", async () => {
+    const said = { kind: "set_up" as const, key: "prism3d/Euro Truck Simulator 2" };
+    await open(shown({ game: "Euro Truck Simulator 2", said }));
+    expect(text()).toContain("Set up head tracking in Euro Truck Simulator 2?");
+    expect(text()).toContain("Never play on TruckersMP with HeadStart's plugin in the game");
+    expect(text()).toContain("TruckersMP can ban you for using this");
+    expect(text()).toContain("Click OK there");
+    expect(text()).toContain("close Euro Truck Simulator 2 and start it with Play in HeadStart");
+    expect(document.activeElement).toBe(button("Not now"));
+    await act(async () => button("Not now").click());
+    expect(ipcMock.pluginSetUp).not.toHaveBeenCalled();
+    expect(ipcMock.alertAnswer).toHaveBeenCalledWith(3, false, false);
+  });
+
+  it("sets the game up on the player's yes, and stays up with why when it could not", async () => {
+    await open(shown({ said: { kind: "set_up", key: "prism3d/Euro Truck Simulator 2" } }));
+    ipcMock.pluginSetUp.mockRejectedValueOnce("settings.toml was changed outside HeadStart");
+    await act(async () => button("I understand, set it up").click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("HeadStart could not set the game up.");
+    expect(ipcMock.alertAnswer).not.toHaveBeenCalled();
+    await act(async () => button("I understand, set it up").click());
+    expect(ipcMock.pluginSetUp).toHaveBeenLastCalledWith("prism3d/Euro Truck Simulator 2");
+    expect(ipcMock.alertAnswer).toHaveBeenCalledWith(3, true, false);
   });
 
   it("tells the player of a game running its Linux build how to have Steam run its Windows build instead", async () => {

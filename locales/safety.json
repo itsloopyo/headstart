@@ -43,6 +43,7 @@
     "plugin.warning.stays",
     "plugin.warning.remove",
     "plugin.warning.accept",
+    "plugin.offer.start",
     "guard.refused_by_profile",
     "guard.service",
     "guard.ships",

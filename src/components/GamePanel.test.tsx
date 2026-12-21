@@ -10,6 +10,7 @@ import type { GameRow } from "@/lib/ipc";
 const ipcMock = vi.hoisted(() => ({
   enableGame: vi.fn(),
   gameStatus: vi.fn(),
+  pluginState: vi.fn(),
   gameOptions: vi.fn(),
   oldmodCheck: vi.fn(),
   openPath: vi.fn(),
@@ -167,11 +168,17 @@ describe("a game's page", () => {
     expect(turnOn()).toBeDefined();
   });
 
-  it("never offers to turn on a game that loads the plugin itself, and says where it stands", async () => {
-    const info = { engine: "unknown", label: "Euro Truck Simulator 2", supported: true, backend: "Prism3D backend", profile: { state: "named" as const, game: "Euro Truck Simulator 2" }, plugin: true };
+  it("never offers to turn on a game that loads the plugin itself, and offers to set it up there", async () => {
+    ipcMock.pluginState.mockResolvedValue({ set_up: false, in_game: false, profiles: 1, skipped: [] });
+    const info = { engine: "unknown", label: "Euro Truck Simulator 2", supported: true, backend: "Prism3D backend", profile: { state: "named" as const, game: "Euro Truck Simulator 2" }, plugin: "prism3d/Euro Truck Simulator 2" };
     await render(game(null, { info, auto_note: { key: "plugin.needed", args: { game: "Euro Truck Simulator 2" } } }));
     expect(turnOn()).toBeUndefined();
-    expect(container.textContent).toContain("Euro Truck Simulator 2 needs HeadStart's plugin");
+    expect(ipcMock.pluginState).toHaveBeenCalledWith("prism3d/Euro Truck Simulator 2");
+    const setUp = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Set up");
+    expect(setUp()).toBeDefined();
+    expect(container.textContent).not.toContain("needs HeadStart's plugin");
+    await render(game(null, { info, auto_note: { key: "plugin.not_played", args: { game: "Euro Truck Simulator 2" } } }));
+    expect(container.textContent).toContain("Close it, then start it with Play");
   });
 
   it("does not say the engine is unknown in a game its backend knows by its exe", async () => {

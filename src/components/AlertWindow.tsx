@@ -7,6 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ipc, type AlertShown, type AlertView } from "@/lib/ipc";
 import { problemOf, Safety, Said, setLanguage, t, type Key, type Told } from "@/lib/i18n";
 import { WarningPoints } from "./AnticheatWarning";
+import { PluginOffer } from "./PluginWarning";
 import { Failed, type Failure } from "./Failed";
 import { primaryButton, secondaryButton } from "./buttons";
 
@@ -135,6 +136,19 @@ function Alert({ shown, onAnswered }: { shown: AlertShown; onAnswered: () => voi
     await answer(true);
   };
 
+  const setUp = async (key: string) => {
+    setBusy("answering");
+    setProblem(null);
+    try {
+      await ipc.pluginSetUp(key);
+    } catch (e) {
+      setProblem({ lead: "plugin.offer.failed", why: problemOf(e) });
+      setBusy(null);
+      return;
+    }
+    await answer(true);
+  };
+
   // The button that does not go ahead has the focus, so a key pressed for the game does nothing.
   useEffect(() => decline.current?.focus(), []);
   useEffect(() => {
@@ -186,6 +200,16 @@ function Alert({ shown, onAnswered }: { shown: AlertShown; onAnswered: () => voi
         </>
       );
       buttons = { decline: "alert.ok", accept: null };
+      break;
+    case "set_up":
+      title = t("plugin.offer.title", { game });
+      body = (
+        <>
+          <PluginOffer id="alert-what" />
+          <p className="text-sm text-ink">{t("plugin.offer.then", { game })}</p>
+        </>
+      );
+      buttons = { decline: "plugin.offer.not_now", accept: { label: "plugin.warning.accept", act: () => void setUp(said.key) } };
       break;
     case "linux_build":
       title = t("alert.linux_build.title", { game });

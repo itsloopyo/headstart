@@ -55,6 +55,8 @@ pub enum Fix {
     ByHand { anticheat: &'static str },
     /// Close it and start it with Headstart's Play, which starts it without its anti-cheat.
     Play,
+    /// Set it up for HeadStart's plugin, then start it with Play.
+    SetUp,
 }
 
 /// `started` is what `App::started_without_anticheat` says of the process: a game whose
@@ -253,7 +255,7 @@ fn look_at(app: &AppHandle, backends: &Backends, pid: u32) {
 /// Says in front of the game in `pid` why Auto inject left it alone and what the player can do,
 /// unless the player turned that off for the game, or started it with Play and so answered in
 /// Headstart already. Once per process, as Auto inject looks at each once.
-fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix }: Fixable) {
+pub(crate) fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix }: Fixable) {
     let state = app.state::<App>();
     if state.plays.lock().started(&profile, Instant::now()) {
         return;
@@ -266,6 +268,7 @@ fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix }: Fixable)
     let said = match fix {
         Fix::ByHand { anticheat } => Said::Manual { pid, anticheat: anticheat.to_string() },
         Fix::Play => Said::OnlyPlay,
+        Fix::SetUp => Said::SetUp { key: key.clone() },
     };
     if let Err(e) = alert::tell(app, &game, said, pid, key) {
         crate::applog::line(&format!("auto: could not say in front of {game} (process {pid}) why Auto inject left it alone: {e}"));

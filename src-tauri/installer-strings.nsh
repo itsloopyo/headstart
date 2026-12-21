@@ -63,7 +63,7 @@ LangString headstart_cli_in_use_failed 1036 "HeadStart n'a pas pu ouvrir $Headst
 LangString headstart_files_in_use 1036 "HeadStart ne peut pas remplacer $HeadstartWhat : un de ses fichiers est utilisé, ce qui arrive quand tourne un jeu où le head tracking de HeadStart est chargé. Fermez le jeu, puis réessayez."
 LangString headstart_files_in_use_failed 1036 "HeadStart n'a pas pu déplacer $HeadstartWhat : un de ses fichiers est utilisé. Fermez tous les jeux où le head tracking de HeadStart est chargé, puis relancez l'installation."
 LangString headstart_no_folder 1036 "Le programme d'installation de HeadStart n'a pas de dossier d'installation."
-LangString headstart_plugin_left 1036 "HeadStart n'a pas pu retirer son plugin d'un jeu. Avant de lancer TruckersMP, supprimez ce fichier : $HeadstartWhere"
+LangString headstart_plugin_left 1036 "HeadStart n'a pas pu retirer son plugin d'un jeu. Avant de lancer TruckersMP, supprimez ce fichier : $HeadstartWhere"
 LangString headstart_settings_not_copied 1036 "HeadStart n'a pas pu copier les paramètres de jeu $HeadstartWhat vers $HeadstartWhere. Les originaux sont toujours à leur place."
 LangString headstart_camera_at_restart 1041 "HeadStart Cameraの削除を完了するには、PCを再起動してください。$HeadstartWhereのファイルをWindowsがまだ開いているため、このフォルダーはPCの再起動時に削除されます。"
 LangString headstart_cli_in_use 1041 "$HeadstartWhatを置き換えられません。実行中のため、Windowsが書き込みを許可していない可能性があります。headstart-cliをすべて閉じてから、もう一度お試しください。"

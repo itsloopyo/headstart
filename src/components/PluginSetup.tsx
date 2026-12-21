@@ -6,13 +6,14 @@ import { LoaderCircle } from "lucide-react";
 import { problemOf, Safety, Said, t, type Told } from "@/lib/i18n";
 import { ipc, type PluginState } from "@/lib/ipc";
 import { Warning } from "./AnticheatWarning";
+import { PluginPoints, PluginProfiles } from "./PluginWarning";
 import { smallButton } from "./buttons";
 import { Problem } from "./OptionControls";
 
 /** Setting a game that loads HeadStart's plugin itself up for Play, once the player has accepted the
  * warning about TruckersMP, or removing it again. Nothing for the other games, or one no store has
  * installed. */
-export function PluginSetup({ gameKey }: { gameKey: string }) {
+export function PluginSetup({ gameKey, reload }: { gameKey: string; /** Reads where the game stands again when this changes. */ reload?: string }) {
   const [state, setState] = useState<PluginState | null>(null);
   const [error, setError] = useState<Told | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,7 +28,7 @@ export function PluginSetup({ gameKey }: { gameKey: string }) {
     return () => {
       live = false;
     };
-  }, [gameKey]);
+  }, [gameKey, reload]);
 
   const change = async (to: (key: string) => Promise<PluginState>) => {
     setBusy(true);
@@ -68,12 +69,7 @@ export function PluginSetup({ gameKey }: { gameKey: string }) {
               <Safety k="plugin.in_game" />
             </p>
           )}
-          {state.set_up && state.profiles === 0 && state.skipped.length === 0 && <p className="text-caution">{t("plugin.no_profile")}</p>}
-          {state.skipped.map((file) => (
-            <p key={file} className="selectable text-caution">
-              {t("plugin.controls_unread", { file })}
-            </p>
-          ))}
+          {state.set_up && <PluginProfiles state={state} />}
           <p className="text-muted">{t("plugin.what")}</p>
           <p className="text-muted">{t("plugin.prompt")}</p>
           <p className="text-muted">
@@ -89,19 +85,7 @@ export function PluginSetup({ gameKey }: { gameKey: string }) {
       {asking && (
         <Warning
           title={<Safety k="plugin.warning.title" />}
-          body={
-            <ul id="acwarn-what" className="list-disc space-y-2 pl-5 text-sm text-ink">
-              <li>
-                <Safety k="plugin.warning.never" />
-              </li>
-              <li>
-                <Safety k="plugin.warning.stays" />
-              </li>
-              <li>
-                <Safety k="plugin.warning.remove" />
-              </li>
-            </ul>
-          }
+          body={<PluginPoints id="acwarn-what" />}
           working={false}
           problem={null}
           onEscape={() => setAsking(false)}

@@ -355,6 +355,7 @@ impl play::World for PlayWorld<'_> {
     fn started_without(&self, pid: u32, name: &str) {
         // Auto inject looks at a process once; this one it leaves alone, saying nothing in front of it.
         self.app.state::<App>().auto_done.lock().entry(pid).or_insert(None);
+        plugin_games::settle_offer(pid);
         if let Err(e) = crate::online::started_without(self.app, pid, name) {
             crate::applog::line(&format!("online warning: {name} (process {pid}) started without head tracking, but that could not be kept: {e}"));
         }

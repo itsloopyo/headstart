@@ -27,6 +27,7 @@ const ipc = vi.hoisted(() => ({
   deletePackage: vi.fn(),
   packageSettings: vi.fn(),
   pluginState: vi.fn(),
+  pluginSetUp: vi.fn(),
   newGames: vi.fn(),
   dismissNewGames: vi.fn(),
   onNewGames: vi.fn(),
@@ -62,6 +63,7 @@ beforeEach(() => {
   ipc.boxArt.mockResolvedValue({ found: [239160], unavailable: [], problems: [] });
   ipc.startGame.mockResolvedValue(undefined);
   ipc.playOnlineWarning.mockResolvedValue(null);
+  ipc.pluginState.mockResolvedValue(null);
   ipc.playState.mockResolvedValue({ starting: [], failed: [] });
   ipc.playDismiss.mockResolvedValue(undefined);
   ipc.newGames.mockResolvedValue({ unshown: [], first_listed: {} });
@@ -1640,5 +1642,62 @@ describe("a game that may ban players online on the Games page", () => {
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!.click());
     expect(ipc.startGame).not.toHaveBeenCalled();
     expect(container.textContent).toContain("the catalog is not read yet");
+  });
+});
+
+describe("Play of a game that loads HeadStart's plugin itself", () => {
+  const dialog = () => document.body.querySelector('[role="alertdialog"]');
+  const dialogButton = (text: string) => [...dialog()!.querySelectorAll("button")].find((b) => b.textContent === text)!;
+  const state = { set_up: false, in_game: false, profiles: 1, skipped: [] as string[] };
+  const pressPlay = async (over: Partial<typeof state> = {}) => {
+    ipc.pluginState.mockResolvedValue({ ...state, ...over });
+    ipc.pluginSetUp.mockResolvedValue({ ...state, set_up: true });
+    await render();
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!.click());
+  };
+
+  it("offers to set it up, then sets it up and starts it", async () => {
+    await pressPlay();
+    expect(ipc.startGame).not.toHaveBeenCalled();
+    expect(dialog()!.textContent).toContain("Set up head tracking in Thief?");
+    expect(dialog()!.textContent).toContain("TruckersMP can ban players");
+    expect(dialog()!.textContent).toContain("TruckersMP can ban you for using this");
+    expect(dialog()!.textContent).toContain("Click OK there");
+    expect(document.activeElement).toBe(dialogButton("Start without head tracking"));
+    await act(async () => dialogButton("I understand, set it up and start").click());
+    expect(ipc.pluginSetUp).toHaveBeenCalledWith("unreal/Thief");
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false, false);
+    expect(ipc.pluginSetUp.mock.invocationCallOrder[0]).toBeLessThan(ipc.startGame.mock.invocationCallOrder[0]);
+    expect(dialog()).toBeNull();
+  });
+
+  it("starts it as it is, set up in no way, or not at all", async () => {
+    await pressPlay();
+    await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(dialog()).toBeNull();
+    expect(ipc.startGame).not.toHaveBeenCalled();
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!.click());
+    await act(async () => dialogButton("Start without head tracking").click());
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", false, false, false);
+    expect(ipc.pluginSetUp).not.toHaveBeenCalled();
+  });
+
+  it("does not start a game it could not set up, and says why", async () => {
+    await pressPlay();
+    ipc.pluginSetUp.mockRejectedValue("settings.toml was changed outside HeadStart");
+    await act(async () => dialogButton("I understand, set it up and start").click());
+    expect(ipc.startGame).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("settings.toml was changed outside HeadStart");
+  });
+
+  it("says in the offer when the player has no profile in the game yet", async () => {
+    await pressPlay({ profiles: 0 });
+    expect(dialog()!.textContent).toContain("You have no profile in the game yet");
+  });
+
+  it("starts a game that is set up without asking", async () => {
+    await pressPlay({ set_up: true });
+    expect(dialog()).toBeNull();
+    expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false, false);
   });
 });

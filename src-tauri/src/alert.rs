@@ -3,7 +3,8 @@
 
 //! Headstart's window in front of a game, for what the player must read before playing on: the
 //! warning before a load into a game that may ban players online (`online`), and why Auto inject
-//! left a game alone where the player can do something about it (`auto`), and that a game runs
+//! left a game alone where the player can do something about it (`auto`), the offer to set up a
+//! game that loads HeadStart's plugin itself (`plugin_games`), and that a game runs
 //! its Linux build, which Headstart cannot load into (`linux_build`). Owner, 2026-12-09: a
 //! player with a full-screen game in front has to understand what is happening. The window is
 //! Headstart's own page, so it looks like the rest of Headstart. It stands above other windows and
@@ -39,6 +40,9 @@ pub enum Said {
     Manual { pid: u32, anticheat: String },
     /// Auto inject left alone a game it turns on only when Headstart's Play started it.
     OnlyPlay,
+    /// The game loads HeadStart's plugin itself, and the player has not set it up (`plugin_games`).
+    /// The window sets up the game `key`.
+    SetUp { key: String },
     /// The game runs its own Linux build, which Headstart cannot load into (`linux_build`).
     #[cfg(not(windows))]
     LinuxBuild,

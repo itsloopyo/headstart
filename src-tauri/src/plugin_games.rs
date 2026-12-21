@@ -21,6 +21,7 @@ use parking_lot::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+use crate::auto::{self, Fix, Fixable};
 use crate::games::backends;
 use crate::launch::catalog_game;
 use crate::relays::{updating, Load, ENABLING};
@@ -223,8 +224,16 @@ pub async fn plugin_set_up(app: AppHandle, key: String) -> Result<State, Msg> {
         let i = required(app, &key)?;
         app.state::<App>().change_settings(&Edit::Set { setting: Setting::PluginGame(key.clone()) }).map_err(|e| e.message)?;
         applog::line(&format!("plugin: the player set {} up", i.name));
-        // A running copy is told anew that it wants a start with Play.
-        app.state::<App>().auto_done.lock().retain(|_, n| !n.as_ref().is_some_and(|n| n.key == "plugin.needed"));
+        // A running copy wants a start with Play now.
+        let running = scs::running().map_err(|e| e.to_string())?;
+        let state = app.state::<App>();
+        let mut notes = state.auto_done.lock();
+        for (pid, _) in running.iter().filter(|(_, g)| *g == i.game) {
+            if let Some(Some(note)) = notes.get_mut(pid).filter(|n| n.as_ref().is_some_and(|n| n.key == "plugin.needed")) {
+                *note = msg!("plugin.not_played", game = i.game.name());
+            }
+        }
+        drop(notes);
         state_of(app, &key, &i)
     })
     .await
@@ -453,6 +462,86 @@ fn stand(app: &AppHandle, dll: &Path, pid: u32) -> Result<Load, Msg> {
     Err(msg!("plugin.needed", game = game.name()))
 }
 
+/// How long a game started some other way is played before HeadStart offers to set it up, so that
+/// TruckersMP is in it by then where TruckersMP started it.
+const OFFER_WAIT: Duration = Duration::from_secs(20);
+
+/// Where a running game stands with the offer to set it up.
+#[derive(Default)]
+struct Offer {
+    /// Since when the game has been in front.
+    front: Option<Instant>,
+    /// The offer was made in this run, or the player has answered it some other way.
+    settled: bool,
+}
+
+/// What to do about a game the offer is due in.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    /// HeadStart turns nothing on by itself now, which the player can change.
+    Wait,
+    Settle,
+    Show,
+}
+
+impl Offer {
+    fn is_due(&mut self, in_front: bool, now: Instant) -> bool {
+        self.front = if in_front { self.front.or(Some(now)) } else { None };
+        !self.settled && self.front.is_some_and(|since| now.duration_since(since) >= OFFER_WAIT)
+    }
+}
+
+fn next(auto_runs: bool, set_up: bool, stands: &scs::Plugin) -> Next {
+    match (set_up, stands) {
+        // One with TruckersMP in it has that on its page.
+        (true, _) | (_, scs::Plugin::In | scs::Plugin::Refused(_)) => Next::Settle,
+        (false, scs::Plugin::Out) if auto_runs => Next::Show,
+        (false, scs::Plugin::Out) => Next::Wait,
+    }
+}
+
+/// The running games that take the plugin, by process.
+static OFFERS: Mutex<BTreeMap<u32, Offer>> = Mutex::new(BTreeMap::new());
+
+/// Makes no offer in this run of the game: the player has answered.
+pub fn settle_offer(pid: u32) {
+    OFFERS.lock().entry(pid).or_default().settled = true;
+}
+
+/// Offers in front of a game the player has not set up to do so, once per run, as Auto inject
+/// says why it left a game alone.
+fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> Result<(), Msg> {
+    let due: Vec<_> = {
+        let mut offers = OFFERS.lock();
+        offers.retain(|pid, _| running.iter().any(|(r, _)| r == pid));
+        let (front, now) = (process::foreground_pid(), Instant::now());
+        running.iter().filter(|(pid, _)| offers.entry(*pid).or_default().is_due(front == Some(*pid), now)).collect()
+    };
+    let state = app.state::<App>();
+    for &&(pid, game) in &due {
+        let key = format!("{}/{}", scs::BACKEND, game.name());
+        let auto_runs = state.settings_with(|f| f.auto_on())? && !state.tracker.lock().stopped;
+        let stands = scs::plugin_in(pid).map_err(|e| e.to_string())?;
+        let next = next(auto_runs, is_set_up(app, &key)?, &stands);
+        if next == Next::Wait {
+            continue;
+        }
+        settle_offer(pid);
+        if stands != scs::Plugin::Out {
+            // The game's page says so in place of asking for the plugin.
+            let _ = join(app, dll, pid);
+        }
+        if next == Next::Settle {
+            continue;
+        }
+        let profile = backends(app)?.list.iter().find(|b| b.name == scs::BACKEND).and_then(|b| b.profiles.iter().find(|p| p.name == game.name()).map(|p| p.path.clone()));
+        if let Some(profile) = profile {
+            auto::tell(app, pid, Fixable { game: game.name().to_string(), profile, key, fix: Fix::SetUp });
+        }
+    }
+    Ok(())
+}
+
 /// Joins each running game that has loaded the plugin, and puts on the page of one that has not
 /// where it stands, whether or not Auto inject is on: Play is what turned head tracking on in it.
 pub fn join_running(app: &AppHandle) {
@@ -461,7 +550,9 @@ pub fn join_running(app: &AppHandle) {
     }
     let joined = || -> Result<(), Msg> {
         let Some(dll) = plugin_dll(app)? else { return Ok(()) };
-        for (pid, _) in scs::running().map_err(|e| e.to_string())? {
+        let running = scs::running().map_err(|e| e.to_string())?;
+        for (pid, _) in &running {
+            let pid = *pid;
             // These hold until the game closes: it reads its plugins only as it starts.
             let settled = app.state::<App>().auto_done.lock().get(&pid).is_some_and(|n| {
                 n.as_ref().is_some_and(|n| matches!(n.key, "plugin.needed" | "plugin.not_played" | "guard.refused.truckersmp"))
@@ -471,6 +562,7 @@ pub fn join_running(app: &AppHandle) {
                 let _ = join(app, &dll, pid);
             }
         }
+        offer(app, &dll, &running)?;
         Ok(())
     };
     if let Err(e) = joined() {
@@ -522,6 +614,44 @@ mod tests {
         assert!(!v.is_over(true, t));
         assert!(!v.is_over(false, t + Duration::from_secs(2)));
         assert!(v.is_over(false, t + Duration::from_secs(2) + CLOSE_WAIT));
+    }
+
+    #[test]
+    fn the_offer_is_due_once_the_game_has_been_in_front_a_while() {
+        let t = Instant::now();
+        let mut o = Offer::default();
+        assert!(!o.is_due(true, t) && !o.is_due(true, t + OFFER_WAIT - Duration::from_secs(1)));
+        assert!(!o.is_due(false, t + OFFER_WAIT), "it is in the background");
+        assert!(!o.is_due(true, t + OFFER_WAIT * 2), "the wait starts over");
+        assert!(o.is_due(true, t + OFFER_WAIT * 3));
+        o.settled = true;
+        assert!(!o.is_due(true, t + OFFER_WAIT * 9), "once per run");
+    }
+
+    #[test]
+    fn the_offer_is_never_made_beside_truckersmp_or_in_a_game_that_is_set_up() {
+        use scs::Plugin::{In, Out, Refused};
+        for auto_runs in [true, false] {
+            for set_up in [true, false] {
+                assert_eq!(next(auto_runs, set_up, &Refused(msg!("guard.refused.truckersmp"))), Next::Settle);
+                assert_eq!(next(auto_runs, set_up, &In), Next::Settle);
+            }
+            // Settled too, so that removing it in this run does not bring the offer up.
+            assert_eq!(next(auto_runs, true, &Out), Next::Settle);
+        }
+        assert_eq!(next(true, false, &Out), Next::Show);
+        assert_eq!(next(false, false, &Out), Next::Wait, "Auto inject is off, or tracking stopped");
+    }
+
+    #[test]
+    fn a_start_without_head_tracking_is_offered_nothing_however_long_it_runs() {
+        let pid = u32::MAX;
+        settle_offer(pid);
+        let t = Instant::now();
+        let mut offers = OFFERS.lock();
+        let o = offers.get_mut(&pid).unwrap();
+        o.is_due(true, t);
+        assert!(!o.is_due(true, t + Duration::from_secs(3600)));
     }
 
     #[test]
