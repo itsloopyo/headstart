@@ -42,6 +42,7 @@
 | turn a game on | 게임의 헤드 트래킹을 켜다 (게임을 켜다 means launching it) |
 | Attach (tray) | 게임에 적용 |
 | Auto webcam | 웹캠 자동 시작 |
+| Auto update | 자동 업데이트 |
 | mouse look | 마우스 시점 |
 | Play | 플레이 |
 | tray | 트레이 |

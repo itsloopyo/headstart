@@ -20,6 +20,7 @@ ordenador, computadora), "teléfono" (not móvil, celular), "presiona" (not puls
 | view | vista |
 | first person, third person | primera persona, tercera persona |
 | Auto inject, Auto webcam | Inyección automática, Webcam automática |
+| Auto update | Actualización automática |
 | load into a game | cargarse en un juego; "inyectado" only in the README's anti-cheat text |
 | leaves a game alone | no toca el juego |
 | leaves this run of the game alone | no toca el juego mientras siga abierto |

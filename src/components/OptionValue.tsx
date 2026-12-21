@@ -174,14 +174,11 @@ export function HotkeyRecorder({
   label,
   bindings,
   keys,
-  align = "end",
   onSet,
 }: {
   label: string;
   bindings: Binding[];
   keys: KeyInfo[];
-  /** Which side the keys and the button line up on: the end beside a row's text, the start under it. */
-  align?: "start" | "end";
   onSet: (value: Value) => void;
 }) {
   const [recording, setRecording] = useState(false);
@@ -230,20 +227,20 @@ export function HotkeyRecorder({
   };
 
   return (
-    <div className={`flex flex-col gap-2 ${align === "start" ? "items-start" : "items-end"}`}>
-      <ul aria-label={t("hotkey.list", { label })} className={`flex flex-wrap gap-1.5 ${align === "start" ? "justify-start" : "justify-end"}`}>
+    <div className="flex flex-col items-end gap-2">
+      <ul aria-label={t("hotkey.list", { label })} className="flex flex-wrap justify-end gap-1.5">
         {bindings.length === 0 && <li className="text-xs text-muted">{t("hotkey.none")}</li>}
         {bindings.map((binding) => (
           <li
             key={bindingText(binding)}
             className="inline-flex items-center gap-1 rounded-lg border border-line bg-raised/60 py-0.5 pl-2 pr-1 text-xs text-ink"
           >
-            {bindingText(binding)}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{bindingText(binding)}</span>
             <button
               type="button"
               aria-label={t("hotkey.remove", { key: bindingText(binding), label })}
               onClick={() => setList(bindings.filter((b) => b !== binding))}
-              className="rounded p-0.5 text-muted hover:bg-raised hover:text-ink"
+              className="flex-none rounded p-0.5 text-muted hover:bg-raised hover:text-ink"
             >
               <X className="h-3 w-3" aria-hidden />
             </button>

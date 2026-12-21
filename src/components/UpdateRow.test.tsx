@@ -48,7 +48,6 @@ const show = async (phase: UpdatePhase, automatic = true) => {
   await act(async () => root.render(<UpdateRow />));
 };
 const button = () => container.querySelector<HTMLButtonElement>("button:not([role])");
-const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="update-label"]');
 const warned = () => container.querySelector('[role="status"] svg') !== null;
 const status = () => container.querySelector('[role="status"]')!.textContent;
 
@@ -75,11 +74,10 @@ describe("the words for each place an update can stand", () => {
 });
 
 describe("the update row", () => {
-  it("says a copy the installer did not put there does not update itself, and still has the switch but no button", async () => {
+  it("says a copy the installer did not put there does not update itself, and has no button", async () => {
     await show({ state: "not_installed" });
     expect(status()).toContain("does not update itself");
-    expect(status()).toContain("The switch still applies to an installed copy");
-    expect(toggle()!.getAttribute("aria-checked")).toBe("true");
+    expect(status()).toContain("Auto update still applies to an installed copy");
     expect(button()).toBeNull();
   });
 
@@ -138,18 +136,6 @@ describe("the update row", () => {
     await act(async () => button()!.click());
     expect(ipcMock.downloadUpdate).toHaveBeenCalledTimes(2);
     expect(button()!.textContent).toBe("Restart to update");
-  });
-
-  it("turns updating automatically off with one setting and back on by resetting it", async () => {
-    await show({ state: "up_to_date" });
-    expect(toggle()!.getAttribute("aria-checked")).toBe("true");
-    ipcMock.changeSettings.mockResolvedValue({ update_automatically: false });
-    await act(async () => toggle()!.click());
-    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "update_automatically", value: false } });
-    expect(toggle()!.getAttribute("aria-checked")).toBe("false");
-    ipcMock.changeSettings.mockResolvedValue({ update_automatically: true });
-    await act(async () => toggle()!.click());
-    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "update_automatically" } });
   });
 
   it("shows Test updates after seven clicks, and looks at once when it is turned on", async () => {

@@ -30,6 +30,7 @@ Latin words, numbers and placeholders. Quotation marks are “ ”. Hyphens only
 | first person, third person | มุมมองบุคคลที่หนึ่ง, มุมมองบุคคลที่สาม | |
 | field of view | FOV | |
 | Auto inject, Auto webcam | Auto Inject, Auto Webcam | Names of switches |
+| Auto update | Auto Update | Name of a switch |
 | turn head tracking on in a game | เปิด Head Tracking ในเกม | Never เปิดเกม, which is starting the game |
 | load into a game | โหลดเข้าเกม | |
 | turn on, turn off | เปิด, ปิด | |

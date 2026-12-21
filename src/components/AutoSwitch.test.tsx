@@ -5,9 +5,11 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CameraInfo, SettingsView, WebcamView } from "@/lib/ipc";
+import type { CameraInfo, SettingsView, StartupView, WebcamView } from "@/lib/ipc";
 
 const changeSetting = vi.hoisted(() => vi.fn());
+const ipcMock = vi.hoisted(() => ({ startWithWindows: vi.fn(), setStartWithWindows: vi.fn() }));
+vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
 vi.mock("@/lib/settings", () => ({ changeSetting }));
 vi.mock("@/lib/defaults", () => ({ useDefaults: () => ({ state: null, error: null }), loadDefaults: () => undefined }));
 const listed = vi.hoisted(() => ({ cameras: [] as CameraInfo[] }));
@@ -28,6 +30,8 @@ beforeEach(() => {
   root = createRoot(container);
   changeSetting.mockReset();
   changeSetting.mockResolvedValue(undefined);
+  ipcMock.startWithWindows.mockReset().mockResolvedValue({ on: false, other: null });
+  ipcMock.setStartWithWindows.mockReset();
   listed.cameras = [];
   // The test environment's localStorage keeps nothing; the window's WebView2 one does.
   const kept = new Map<string, string>();
@@ -47,6 +51,7 @@ const settings = (webcam: Partial<SettingsView["webcam"]> = {}) =>
     language_set: false,
     system_language: "en",
     auto_mode: true,
+    update_automatically: true,
     recenter_key: "Delete",
     tracker_port: 4242,
     tracker_port_set: false,
@@ -180,6 +185,33 @@ describe("the Auto inject and Auto webcam switches", () => {
     expect(changeSetting).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "webcam_auto_start" } });
   });
 
+  it("turns Auto update off with one setting and back on by resetting it", async () => {
+    read();
+    await show(settings());
+    expect(sw("rail-auto-update").getAttribute("aria-checked")).toBe("true");
+    await click(sw("rail-auto-update"));
+    expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "update_automatically", value: false } });
+    await show({ ...settings(), update_automatically: false });
+    expect(sw("rail-auto-update").getAttribute("aria-checked")).toBe("false");
+    await click(sw("rail-auto-update"));
+    expect(changeSetting).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "update_automatically" } });
+  });
+
+  it("says what each switch does on hover and to a screen reader", async () => {
+    read();
+    await show(settings());
+    for (const [id, key] of [
+      ["rail-auto", "auto.switch.inject.help"],
+      ["rail-auto-webcam", "auto.switch.webcam.help"],
+      ["rail-auto-update", "update.help"],
+      ["rail-startup", "settings.startup.help"],
+    ] as const) {
+      expect(sw(id).closest("[title]")!.getAttribute("title")).toBe(t(key));
+      expect(sw(id).getAttribute("aria-describedby")).toContain(`${id}-desc`);
+      expect(container.querySelector(`#${id}-desc`)!.textContent).toBe(t(key));
+    }
+  });
+
   it("says the webcam waits for Start while it sends to another port", async () => {
     read();
     await show(settings({ send_port: 5000 }));
@@ -193,6 +225,7 @@ describe("the Auto inject and Auto webcam switches", () => {
     expect(bubble()!.textContent).toContain(t("tip.inject"));
     expect(bubble()!.textContent).toContain("1 of 5");
     expect(sw("rail-auto").parentElement!.parentElement!.contains(bubble())).toBe(true);
+    expect(bubble()!.closest("[title]")).toBeNull();
     await click(button("Next"));
     expect(bubble()!.textContent).toContain(t("tip.webcam"));
     expect(bubble()!.textContent).toContain("2 of 5");
@@ -238,5 +271,100 @@ describe("the Auto inject and Auto webcam switches", () => {
     await show(settings());
     await click(sw("rail-auto"));
     expect(container.textContent).toContain("settings.toml is read-only");
+  });
+});
+
+describe("the start with the system switch", () => {
+  const label = () => container.querySelector("#rail-startup-label")!.textContent;
+  const on = () => sw("rail-startup").getAttribute("aria-checked") === "true";
+  const focus = () => act(async () => void window.dispatchEvent(new Event("focus")));
+
+  it("names the system Headstart runs on", async () => {
+    read();
+    const agent = vi.spyOn(navigator, "userAgent", "get");
+    agent.mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    await show(settings());
+    expect(label()).toBe("Start with Windows");
+    agent.mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await show(settings());
+    expect(label()).toBe("Start with Linux");
+    agent.mockRestore();
+  });
+
+  it("takes no click until the system's own setting is read, then changes it", async () => {
+    read();
+    let answer: (v: StartupView) => void = () => {};
+    ipcMock.startWithWindows.mockReturnValue(new Promise<StartupView>((r) => (answer = r)));
+    await show(settings());
+    expect(sw("rail-startup").disabled).toBe(true);
+    await act(async () => answer({ on: false, other: null }));
+    expect(sw("rail-startup").disabled).toBe(false);
+    ipcMock.setStartWithWindows.mockResolvedValue({ on: true, other: null });
+    await click(sw("rail-startup"));
+    expect(ipcMock.setStartWithWindows).toHaveBeenCalledWith(true);
+    expect(on()).toBe(true);
+    expect(changeSetting).not.toHaveBeenCalled();
+  });
+
+  it("reads it again when the window comes to the front, as Task Manager changes it too", async () => {
+    read();
+    await show(settings());
+    expect(on()).toBe(false);
+    ipcMock.startWithWindows.mockResolvedValue({ on: true, other: null });
+    await focus();
+    expect(on()).toBe(true);
+  });
+
+  it("keeps a click's answer over a read asked before it that answers after it", async () => {
+    read();
+    await show(settings());
+    let late: (v: StartupView) => void = () => {};
+    ipcMock.startWithWindows.mockReturnValue(new Promise<StartupView>((r) => (late = r)));
+    await focus();
+    ipcMock.setStartWithWindows.mockResolvedValue({ on: true, other: null });
+    await click(sw("rail-startup"));
+    await act(async () => late({ on: false, other: null }));
+    expect(on()).toBe(true);
+  });
+
+  it("names another copy that starts instead, and says why a change failed", async () => {
+    read();
+    ipcMock.startWithWindows.mockResolvedValue({ on: false, other: "C:/old/headstart.exe" });
+    await show(settings());
+    expect(container.querySelector("#rail-startup-note")!.textContent).toBe("Signing in starts another copy of it: C:/old/headstart.exe.");
+    ipcMock.setStartWithWindows.mockRejectedValue("access denied");
+    await click(sw("rail-startup"));
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("HeadStart could not change whether it starts when you sign in.");
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("access denied");
+    expect(on()).toBe(false);
+    await focus();
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("access denied");
+    ipcMock.setStartWithWindows.mockResolvedValue({ on: true, other: null });
+    await click(sw("rail-startup"));
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("says why a change failed when the window came to the front before it did", async () => {
+    read();
+    await show(settings());
+    let fail: (why: string) => void = () => {};
+    ipcMock.setStartWithWindows.mockReturnValue(new Promise<StartupView>((_, no) => (fail = no)));
+    await click(sw("rail-startup"));
+    await focus();
+    await act(async () => fail("access denied"));
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("access denied");
+  });
+
+  it("says why it could not be read until a read works", async () => {
+    read();
+    ipcMock.startWithWindows.mockRejectedValue("the registry did not answer");
+    await show(settings());
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("the registry did not answer");
+    ipcMock.startWithWindows.mockResolvedValue({ on: true, other: null });
+    await focus();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(on()).toBe(true);
   });
 });

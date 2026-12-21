@@ -21,6 +21,7 @@ zostają nieodmienione: "gra {game}", "w grze {game}", "mod {mod}", "pakiet {nam
 | first / third person | widok z pierwszej / trzeciej osoby |
 | cutscene | przerywnik (filmowy) |
 | Auto inject / Auto webcam | Autowłączanie / Autokamerka |
+| Auto update | Autoaktualizacja |
 | "leaves this game alone" | pomija tę grę; o jednym uruchomieniu: nie załaduje się do gry, dopóki nie uruchomisz jej ponownie |
 | load into a game | załadować się do gry |
 | inject | wstrzyknąć (tylko README; w programie "włączyć") |

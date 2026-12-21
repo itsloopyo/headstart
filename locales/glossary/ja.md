@@ -18,6 +18,7 @@ Punctuation: full-width 、。：（）？！, ～ for ranges, 「」 for names 
 | inject, load into | 読み込む (in safety text: HeadStartがゲームの中に読み込まれる) |
 | Auto inject | 自動オン (leaves a game alone: 自動オンの対象外) |
 | Auto webcam | Webカメラ自動起動 |
+| Auto update | 自動更新 |
 | tracker | トラッカー |
 | tray | タスクトレイ |
 | Attach (tray menu) | ゲームでオンにする |

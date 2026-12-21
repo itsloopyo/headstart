@@ -15,6 +15,7 @@ or a colon. Sentences with {game} as the subject say «Игра {game} ...», so
 | inject / load into a game | загрузить(ся) в игру; never «инжект», which players read as a cheat |
 | Auto inject | Автовключение |
 | Auto webcam | Автозапуск веб-камеры |
+| Auto update | Автообновление |
 | leaves the game alone | не трогает игру |
 | turn on by hand | включать вручную |
 | tracker | трекер |

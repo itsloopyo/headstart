@@ -22,6 +22,7 @@ Tom: simpático, direto e curto, como um jogador explicando para outro. Tratamen
 | load into (a game) | ser carregado no jogo (nunca "entrar") |
 | leave this run of the game alone | não ser carregado no jogo até você fechar e abrir o jogo de novo |
 | Auto webcam | Webcam automática |
+| Auto update | Atualização automática |
 | tray | bandeja (do sistema) |
 | Attach (tray menu) | Ativar em |
 | Play (button) | Jogar (o mesmo do Steam) |

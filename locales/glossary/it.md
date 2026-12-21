@@ -11,6 +11,7 @@ Tone: friendly, plain, short. Address the player as **tu**, buttons in the imper
 | load into a game | caricarsi nel gioco |
 | inject, Auto inject | iniettare (README only), Attivazione automatica |
 | Auto webcam | Webcam automatica |
+| Auto update | Aggiornamento automatico |
 | leaves this game alone | non interviene in questo gioco |
 | by hand | a mano; always name head tracking next to an anti-cheat: "head tracking da attivare a mano" |
 | this run of the game | finché non lo chiudi e lo riavvii (never "sessione", which can be one match) |

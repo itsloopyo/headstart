@@ -8,7 +8,7 @@ import { ipc, type ContentPhase, type UpdateView } from "@/lib/ipc";
 import { changeSetting, useSettings } from "@/lib/settings";
 import { smallButton } from "./buttons";
 import { Failed, type Failure } from "./Failed";
-import { Problem, Switch } from "./OptionControls";
+import { Problem } from "./OptionControls";
 import { TestUpdates } from "./TestUpdates";
 
 const RELEASES = "github.com/itsloopyo/headstart/releases";
@@ -70,7 +70,7 @@ export function contentWords(p: ContentPhase): { text: string; why: Told | null;
   }
 }
 
-/** Headstart's own updates: the switch that has it update itself, where the update stands, and its button. */
+/** Headstart's own updates: where the update stands, and its button. Auto update is on the rail. */
 export function UpdateRow() {
   const settings = useSettings().state;
   const [view, setView] = useState<UpdateView | null>(null);
@@ -127,14 +127,6 @@ export function UpdateRow() {
     }
     await act("check");
   };
-  const change = async (on: boolean) => {
-    setProblem(null);
-    try {
-      await changeSetting(on ? { kind: "reset", key: { key: "update_automatically" } } : { kind: "set", setting: { key: "update_automatically", value: false } });
-    } catch (e) {
-      setProblem({ lead: "control.not_saved.setting", why: problemOf(e) });
-    }
-  };
   const words = updateWords(view, automatic);
   const blocked = view.phase.state === "waiting";
   const content = contentWords(view.content);
@@ -154,12 +146,7 @@ export function UpdateRow() {
     <div className="space-y-2 rounded-xl border border-line/80 bg-panel/60 px-4 py-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div id="update-label" className="text-sm font-medium text-ink">
-            {t("update.label")}
-          </div>
-          <p id="update-help" className="text-xs text-muted">
-            {t("update.help")}
-          </p>
+          <div className="text-sm font-medium text-ink">{t("update.title")}</div>
           <p
             id="update-status"
             className={blocked ? "selectable mt-2 rounded-lg border border-fault/40 bg-fault/10 px-3 py-2 text-sm text-ink" : "selectable text-xs text-muted"}
@@ -175,14 +162,11 @@ export function UpdateRow() {
             )}
           </p>
         </div>
-        <div className="flex flex-none items-center gap-3">
-          {words.action && (
-            <button type="button" disabled={busy || blocked} aria-describedby="update-status" onClick={() => void act(words.action!)} className={smallButton}>
-              {words.label}
-            </button>
-          )}
-          <Switch on={automatic} labelledBy="update-label" describedBy="update-help" onChange={(v) => void change(v)} />
-        </div>
+        {words.action && (
+          <button type="button" disabled={busy || blocked} aria-describedby="update-status" onClick={() => void act(words.action!)} className={`flex-none ${smallButton}`}>
+            {words.label}
+          </button>
+        )}
       </div>
       {content && (
         <div className="flex items-start justify-between gap-3">

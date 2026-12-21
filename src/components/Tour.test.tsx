@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SettingsView } from "@/lib/ipc";
 
+vi.mock("@/lib/ipc", () => ({ ipc: { startWithWindows: async () => ({ on: false, other: null }) } }));
 vi.mock("@/lib/settings", () => ({ changeSetting: vi.fn() }));
 vi.mock("@/lib/defaults", () => ({ useDefaults: () => ({ state: null, error: null }), loadDefaults: () => undefined }));
 vi.mock("@/lib/cameras", () => ({ useCameras: () => ({ cameras: [{ id: "cam1", name: "Cam" }], error: null }), listCameras: () => undefined, relistCameras: () => undefined }));

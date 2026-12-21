@@ -29,6 +29,7 @@
 | turn on in a game, attach (buttons, status) | підключити, трекінг підключено |
 | Auto inject | Автопідключення |
 | Auto webcam | Автозапуск вебкамери |
+| Auto update | Автооновлення |
 | tray | трей |
 | Play (button) | «Грати» |
 | profile | профіль |

@@ -27,6 +27,7 @@ tracker'ı, backend'i.
 | yaw, pitch, roll | Yaw, Pitch, Roll (readouts) |
 | first / third person | birinci / üçüncü şahıs |
 | Auto inject, Auto webcam | Otomatik inject, Otomatik webcam |
+| Auto update | Otomatik güncelleme |
 | inject, load into a game | oyuna yüklenmek |
 | leaves a game alone | oyuna dokunmaz; this run: oyunu yeniden başlatana kadar oyuna yüklenmez |
 | turn on / off | kafa takibini açmak / kapatmak (never "oyunu açmak", that launches it); state: açık / kapalı |

@@ -21,6 +21,7 @@ Typography: full-width punctuation ，。：；（）, quotes “ ” around nam
 | Auto inject leaves it alone | 自动注入会跳过 |
 | Attach (tray) | 注入游戏 |
 | Auto webcam | 自动启动摄像头 |
+| Auto update | 自动更新 |
 | webcam | 摄像头 |
 | in-game camera | 镜头 |
 | tray | 托盘, 系统托盘 |

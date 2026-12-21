@@ -11,9 +11,7 @@ import type { CatalogBackend, DefaultsRow, DefaultsState } from "@/lib/ipc";
 const ipcMock = vi.hoisted(() => ({
   defaultsState: vi.fn(),
   defaultsSetRows: vi.fn(),
-  startWithWindows: vi.fn(),
   updateState: vi.fn(),
-  setStartWithWindows: vi.fn(),
   packagesSize: vi.fn(),
   deletePackages: vi.fn(),
   openPath: vi.fn(),
@@ -49,7 +47,6 @@ beforeEach(() => {
   resetArtVersion();
   resetDownloadNow();
   resetSettingsStore();
-  ipcMock.startWithWindows.mockResolvedValue({ on: false, other: null });
   ipcMock.updateState.mockResolvedValue({ running: "0.1.0", phase: { state: "not_installed" }, content: { state: "settled" }, asks_password: false, problem: null });
   ipcMock.packagesSize.mockResolvedValue(0);
 });

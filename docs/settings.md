@@ -7,15 +7,16 @@ those win.
 Right-click the tray icon for quick controls, or pick Exit to quit. If you'd rather the close button
 quit, turn off **Keep running in the tray when I close the window**.
 
-**Starting with Windows** is a switch in Settings too.
-
-**Updates** install by themselves the next time HeadStart starts. You can turn that off. See
-[updates.md](updates.md).
+**Updates** install by themselves the next time HeadStart starts. You can turn that off with
+**Auto update**, at the top left of the window. See [updates.md](updates.md).
 
 **The box at the top left of the window** has a few things you can change without opening Settings:
 
 - **Auto inject** turns head tracking on when you switch to a supported game, however you started it.
 - **Auto webcam** starts the webcam when a game needs it. See [trackers.md](trackers.md).
+- **Auto update** installs new versions of HeadStart by itself. See [updates.md](updates.md).
+- **Start with Windows** (on Linux, **Start with Linux**) starts HeadStart in the system tray when you
+  sign in.
 - **Recenter key** is the key that recenters the webcam. It works whichever app is in front, except on a
   Linux Wayland desktop, where it works only while an X or XWayland window is in front.
 - **Input port** is the port your tracker sends to.

@@ -26,6 +26,7 @@ Names such as {game}, {mod}, {exe} and {store} come in undeclined, behind a noun
 | inject, load into a game | načíst se do hry |
 | Auto inject | Automatické zapínání |
 | Auto webcam | Automatická webkamera |
+| Auto update | Automatické aktualizace |
 | webcam | webkamera; kamera on the webcam's own page |
 | smoothing | vyhlazování |
 | tray | oznamovací oblast |

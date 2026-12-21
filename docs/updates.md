@@ -3,7 +3,7 @@
 HeadStart downloads new versions by itself and installs them the next time it starts. It never
 installs one while you're playing. To get one straight away, press **Restart to update** in Settings.
 
-To decide for yourself, turn off **Update HeadStart automatically** in Settings
+To decide for yourself, turn off **Auto update** at the top left of the window
 (`update_automatically = false` in `settings.toml`). HeadStart then tells you when there's a new
 version, and you press **Download** and **Restart to update**.
 
@@ -12,7 +12,7 @@ doesn't. Settings says if yours doesn't.
 
 ### Testing an update before it's out
 
-In Settings, click the line under **Update HeadStart automatically** that says where the update stands seven times, and
+In Settings, click the line under **Updates** that says where the update stands seven times, and
 turn on **Test updates**. HeadStart then updates to pre-releases too, the same way as to any release, and
 **Check now** looks for one straight away. It stays on until you turn it off, which doesn't
 put back the version before: the copy stays on the pre-release until there's something newer. The catalog names the
@@ -22,7 +22,7 @@ pre-release in `preview`, which every other copy ignores.
 
 HeadStart can also take new and changed games without a full update. It downloads them in the
 background and uses them straight away, with no restart. A game you're already playing keeps what it
-started with. With **Update HeadStart automatically** off, Settings shows a **Download** button
+started with. With **Auto update** off, Settings shows a **Download** button
 instead.
 
 A full update takes the place of anything downloaded this way.

@@ -16,6 +16,7 @@ Typography: full-width ，。：；（）, quotation marks 「」, a half-width 
 | first person / third person | 第一人稱 / 第三人稱 |
 | inject / Auto inject | 注入 / 自動注入 |
 | Auto webcam | 自動啟動鏡頭 |
+| Auto update | 自動更新 |
 | tracker | 追蹤器 |
 | tray / Attach (tray) | 系統匣 / 附加到遊戲 |
 | Play (button) | 開始遊戲 |

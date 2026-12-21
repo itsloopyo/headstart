@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { artMissing, catalogRows } from "@/lib/catalog";
 import { Said, num, problemOf, t, toldText, type Told } from "@/lib/i18n";
-import { ipc, type BoxArtDownloaded, type CatalogBackend, type StartupView } from "@/lib/ipc";
+import { ipc, type BoxArtDownloaded, type CatalogBackend } from "@/lib/ipc";
 import { LanguageRow } from "./LanguageRow";
 import { changeSetting, useSettings } from "@/lib/settings";
 import { smallButton } from "./buttons";
@@ -17,42 +17,10 @@ import { ArtProgress } from "./BoxArtDialog";
 /** Headstart's own settings, which are not a game's. `catalog` is every backend's games, null
  * until read. */
 export function HeadstartGroup({ catalog }: { catalog: CatalogBackend[] | null }) {
-  const [startup, setStartup] = useState<StartupView | null>(null);
-  const [problem, setProblem] = useState<Failure | null>(null);
-  useEffect(() => {
-    ipc.startWithWindows().then(setStartup, (e) => setProblem({ lead: "settings.startup.read_failed", why: problemOf(e) }));
-  }, []);
-  const change = async (on: boolean) => {
-    setProblem(null);
-    try {
-      setStartup(await ipc.setStartWithWindows(on));
-    } catch (e) {
-      setProblem({ lead: "settings.startup.change_failed", why: problemOf(e) });
-    }
-  };
   return (
     <div className="space-y-2">
       <h2 className="text-xs font-medium uppercase tracking-wide text-muted">HeadStart</h2>
       <LanguageRow />
-      <div className="flex items-start justify-between gap-3 rounded-xl border border-line/80 bg-panel/60 px-4 py-3">
-        <div className="min-w-0">
-          <div id="startup-label" className="text-sm font-medium text-ink">
-            {t("settings.startup.label")}
-          </div>
-          <p id="startup-help" className="text-xs text-muted">
-            {t("settings.startup.help")}
-          </p>
-          {startup?.other && <p className="selectable text-xs text-muted">{t("settings.startup.other", { path: startup.other })}</p>}
-        </div>
-        {startup && (
-          <Switch on={startup.on} labelledBy="startup-label" describedBy="startup-help" onChange={(on) => void change(on)} />
-        )}
-      </div>
-      {problem && (
-        <Problem>
-          <Failed {...problem} />
-        </Problem>
-      )}
       <CloseToTrayRow />
       <QuietGamesRow />
       <UpdateRow />

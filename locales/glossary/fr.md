@@ -19,6 +19,7 @@
 | start, stop | démarrer, arrêter (webcam, tracking); lancer (a game) |
 | load into a game | se charger dans un jeu |
 | Auto inject / Auto webcam | Injection auto (in a sentence: l'injection auto) / Webcam auto |
+| Auto update | Mise à jour auto |
 | leaves this game alone | ne touche pas à ce jeu |
 | leaves this run of the game alone | ne se chargera pas dans le jeu cette fois-ci |
 | recenter | recentrer, recentrage |

@@ -20,6 +20,7 @@ sentence after a colon starts with a capital.
 | third person | Third-Person |
 | inject, load into a game | sich in ein Spiel laden; "injiziert" only in the README's anti-cheat text |
 | Auto inject, Auto webcam | Auto-Inject, Auto-Webcam |
+| Auto update | Auto-Update |
 | leaves a game alone | lässt ein Spiel in Ruhe |
 | this run of the game | bis zum nächsten Start |
 | ban | bannen |
