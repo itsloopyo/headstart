@@ -4,7 +4,7 @@
 import { num, t, type Key } from "./i18n";
 import type { Axis, ResponseSide, ResponseView } from "./ipc";
 
-/** The Webcam response card's wording. The curves and every rule for changing one are
+/** The Tracking response card's wording. The curves and every rule for changing one are
  * headshot-runtime's, reached through `ipc.webcamResponse` and `editResponse`. */
 
 export const AXES: Axis[] = ["yaw", "pitch", "roll", "x", "y", "z"];

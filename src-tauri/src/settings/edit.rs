@@ -50,6 +50,8 @@ pub enum Setting {
     /// Turns smoothing on or off for one player's tracker.
     TrackerSmoothingPlayer { player: i64, on: bool },
     TrackerSmoothingAmount(f64),
+    /// Whether the webcam's response shapes other trackers' poses too.
+    TrackerResponse(bool),
     WebcamCamera(String),
     WebcamFov(f64),
     WebcamSmoothingEngine(Engine),
@@ -112,6 +114,7 @@ pub enum Key {
     TrackerPort,
     TrackerSmoothingPlayers,
     TrackerSmoothingAmount,
+    TrackerResponse,
     WebcamFov,
     WebcamSmoothingEngine,
     WebcamSmoothingAmount,
@@ -164,7 +167,8 @@ impl Edit {
         )
     }
 
-    /// The field of view, the smoothing, the camera tilt, the sharing or the response, which a running webcam session takes as they change.
+    /// The field of view, the smoothing, the camera tilt, the sharing or the response, which a running webcam session takes as they change,
+    /// and whether the response shapes other trackers' poses, which the tracker port takes.
     pub fn touches_webcam_tuning(&self) -> bool {
         matches!(
             self,
@@ -180,6 +184,7 @@ impl Edit {
                     | Setting::WebcamResponseSensitivity { .. }
                     | Setting::WebcamResponseCurve { .. }
                     | Setting::WebcamResponseCurves(_)
+                    | Setting::TrackerResponse(_)
             } | Edit::Reset {
                 key: Key::WebcamFov
                     | Key::WebcamSmoothingEngine
@@ -192,6 +197,7 @@ impl Edit {
                     | Key::WebcamResponseSensitivity { .. }
                     | Key::WebcamResponse { .. }
                     | Key::WebcamResponseAll
+                    | Key::TrackerResponse
             }
         )
     }
@@ -237,6 +243,7 @@ impl File {
                 s.players = Some(Players::new(list)?);
             }
             Setting::TrackerSmoothingAmount(amount) => self.tracker_smoothing_mut().amount = Some(Amount::new(*amount)?),
+            Setting::TrackerResponse(on) => self.tracker_mut().response = Some(*on),
             Setting::WebcamCamera(camera) => self.webcam_mut().camera = Some(camera.clone()),
             Setting::WebcamFov(fov) => self.webcam_mut().fov_deg = Some(Fov::new(*fov)?),
             Setting::WebcamSmoothingEngine(engine) => self.webcam_smoothing_mut().engine = Some(*engine),
@@ -297,6 +304,7 @@ impl File {
             Key::TrackerPort => self.tracker_mut().port = None,
             Key::TrackerSmoothingPlayers => self.tracker_smoothing_mut().players = None,
             Key::TrackerSmoothingAmount => self.tracker_smoothing_mut().amount = None,
+            Key::TrackerResponse => self.tracker_mut().response = None,
             Key::WebcamFov => self.webcam_mut().fov_deg = None,
             Key::WebcamSmoothingEngine => self.webcam_smoothing_mut().engine = None,
             Key::WebcamSmoothingAmount => self.webcam_smoothing_mut().amount = None,

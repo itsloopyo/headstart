@@ -243,7 +243,7 @@ export interface AxisResponse {
 /** A direction of an axis: `neg` is the side of its values below zero. */
 export type ResponseSide = "neg" | "pos";
 
-/** One direction of an axis, as the Webcam response card shows it. */
+/** One direction of an axis, as the Tracking response card shows it. */
 export interface ResponseSideView {
   /** The side has no points: what goes out is what came in, and `handles` is the one handle drawn on the straight line. */
   even: boolean;
@@ -254,7 +254,7 @@ export interface ResponseSideView {
   can_remove: boolean;
 }
 
-/** What the Webcam response card draws for one axis. */
+/** What the Tracking response card draws for one axis. */
 export interface ResponseView {
   sensitivity: number;
   sensitivity_set: boolean;
@@ -307,8 +307,8 @@ export interface ResponseEdited {
   select: number | null;
 }
 
-/** A running webcam's last tracked frame: the head after the smoothing, and what was sent for it. */
-export interface WebcamPoses {
+/** Player 1's head as tracked, and what the games get for it: a running webcam's last frame, or else the last pose of another tracker the response shaped. */
+export interface ResponsePoses {
   head: Record<Axis, number>;
   sent: Record<Axis, number>;
 }
@@ -422,6 +422,8 @@ export interface SettingsView {
   tracker_port: number;
   tracker_port_set: boolean;
   tracker_smoothing: TrackerSmoothing;
+  /** The webcam's response shapes player 1's other trackers too. */
+  tracker_response: boolean;
   webcam: WebcamSettings;
   /** The games whose old standalone mod the player keeps beside Headstart, by "<backend>/<game name>". */
   kept_old_mods: string[];
@@ -463,6 +465,7 @@ export type Setting =
   | { key: "tracker_port"; value: number }
   | { key: "tracker_smoothing_player"; value: { player: number; on: boolean } }
   | { key: "tracker_smoothing_amount"; value: number }
+  | { key: "tracker_response"; value: boolean }
   | { key: "webcam_camera"; value: string }
   | { key: "webcam_fov"; value: number }
   | { key: "webcam_smoothing_engine"; value: SmoothingEngine }
@@ -788,8 +791,8 @@ export const ipc = {
   setUpSharedCamera: () => invoke<WebcamView>("set_up_shared_camera"),
   /** See parsePreview in webcam.ts for the layout. */
   webcamPreview: () => invoke<ArrayBuffer>("webcam_preview"),
-  /** Null while no webcam runs or no head is tracked. */
-  webcamPoses: () => invoke<WebcamPoses | null>("webcam_poses"),
+  /** Null while no webcam tracks a head and no other tracker's pose is shaped. */
+  responsePoses: () => invoke<ResponsePoses | null>("response_poses"),
   webcamResponse: (axis: Axis) => invoke<ResponseView>("webcam_response", { axis }),
   /** Rejects with a SettingsFailure. */
   editWebcamResponse: (axis: Axis, edit: ResponseEdit) => invoke<ResponseEdited>("edit_webcam_response", { axis, edit }),

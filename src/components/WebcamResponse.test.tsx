@@ -5,10 +5,10 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Axis, ResponseEdit, ResponseView, WebcamPoses, WebcamView } from "@/lib/ipc";
+import type { Axis, ResponseEdit, ResponseView, ResponsePoses, WebcamView } from "@/lib/ipc";
 import { evenResponse, evenView } from "@/lib/testResponse";
 
-const ipcMock = vi.hoisted(() => ({ webcamResponse: vi.fn(), webcamPoses: vi.fn(), webcamState: vi.fn() }));
+const ipcMock = vi.hoisted(() => ({ webcamResponse: vi.fn(), responsePoses: vi.fn(), webcamState: vi.fn() }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
 vi.mock("@/lib/windowShown", () => ({ useWindowShown: () => ({ shown: true, error: null }) }));
 vi.mock("@/lib/settings", () => ({ changeSetting: vi.fn(), editResponse: vi.fn() }));
@@ -33,7 +33,7 @@ function side(handles: [number, number][], even = false): ResponseView["pos"] {
   return { even, handles: handles.map(([x, y]) => ({ x, y })), points: even ? 0 : handles.length, can_add: handles.length < 5, can_remove: !even && handles.length > 1 };
 }
 
-function poses(axis: Axis, head: number, sent: number): WebcamPoses {
+function poses(axis: Axis, head: number, sent: number): ResponsePoses {
   const none = { yaw: 0, pitch: 0, roll: 0, x: 0, y: 0, z: 0 };
   return { head: { ...none, [axis]: head }, sent: { ...none, [axis]: sent } };
 }
@@ -45,7 +45,7 @@ beforeEach(() => {
   views = {};
   onWebcam.mockReset();
   ipcMock.webcamResponse.mockReset().mockImplementation(async (axis: Axis) => views[axis] ?? (axis === "x" || axis === "y" || axis === "z" ? moving() : evenView()));
-  ipcMock.webcamPoses.mockReset().mockResolvedValue(null);
+  ipcMock.responsePoses.mockReset().mockResolvedValue(null);
   ipcMock.webcamState.mockReset().mockResolvedValue(idle);
   vi.mocked(changeSetting).mockReset().mockResolvedValue({} as never);
   vi.mocked(editResponse).mockReset();
@@ -62,7 +62,8 @@ function answers(response: ResponseView, select: number | null = null) {
   vi.mocked(editResponse).mockResolvedValueOnce({ settings: {} as never, response, select });
 }
 
-const show = (webcam: WebcamView = idle, open = true) => act(async () => root.render(<WebcamResponse webcam={webcam} onWebcam={onWebcam} busy={false} open={open} />));
+const show = (webcam: WebcamView = idle, open = true, others = false, otherLive = false) =>
+  act(async () => root.render(<WebcamResponse webcam={webcam} onWebcam={onWebcam} busy={false} open={open} others={others} otherLive={otherLive} />));
 const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
 const press = (text: string) => act(async () => button(text).click());
 const edits = () => vi.mocked(editResponse).mock.calls.map(([axis, edit]) => [axis, edit] as [Axis, ResponseEdit]);
@@ -77,14 +78,14 @@ async function slide(id: string, value: number) {
   });
 }
 
-describe("the Webcam response card", () => {
-  it("draws the axis as the runtime gives it, with the note that it shapes the webcam only", async () => {
+describe("the Tracking response card", () => {
+  it("draws the axis as the runtime gives it, with other trackers left alone", async () => {
     await show();
     expect(ipcMock.webcamResponse).toHaveBeenLastCalledWith("yaw");
     expect(container.querySelector("[data-curve]")!.getAttribute("d")!.split("L")).toHaveLength(97);
     expect(handles()).toEqual(["neg 0 chosen", "pos 0 chosen"]);
     expect(container.querySelector("[data-live]")).toBeNull();
-    expect(text()).toContain("This shapes the webcam only. A tracker that sends to HeadStart, such as Headcam or OpenTrack, shapes its own pose before it arrives.");
+    expect(text()).toContain("Also shapes what player 1's tracker sends to HeadStart, such as Headcam or OpenTrack.");
     expect(container.querySelector('svg[role="img"]')!.getAttribute("aria-label")).toBe("Even: the game turns 1x as far as your head at every angle.");
     expect(text()).toContain("0 points");
   });
@@ -226,9 +227,9 @@ describe("the Webcam response card", () => {
     await show();
     expect(text()).toContain("Start tracking to see your head on the curve.");
     expect(button("Measure").disabled).toBe(true);
-    expect(ipcMock.webcamPoses).not.toHaveBeenCalled();
+    expect(ipcMock.responsePoses).not.toHaveBeenCalled();
     views.pitch = { ...evenView(), neg: side([[30, 90]]), pos: side([[30, 90]]) };
-    ipcMock.webcamPoses.mockResolvedValue(poses("pitch", -12, -31.2));
+    ipcMock.responsePoses.mockResolvedValue(poses("pitch", -12, -31.2));
     await show(running);
     await press("Pitch");
     expect(text()).toContain("Your head12° down");
@@ -238,7 +239,7 @@ describe("the Webcam response card", () => {
     const dot = container.querySelector("[data-live]")!;
     expect(Number(dot.getAttribute("cx"))).toBeLessThan(292);
     expect(button("Measure").disabled).toBe(false);
-    ipcMock.webcamPoses.mockResolvedValue(poses("pitch", 0.4, 0.4));
+    ipcMock.responsePoses.mockResolvedValue(poses("pitch", 0.4, 0.4));
     await act(async () => new Promise((done) => setTimeout(done, 100)));
     expect(text()).toContain("Looking straight ahead");
   });
@@ -253,11 +254,29 @@ describe("the Webcam response card", () => {
     expect(text()).toContain("Even: the game turns 1x as far as your head at every angle.");
     expect(handles()).toEqual(["neg 0 chosen", "pos 0 chosen"]);
     await show(running, false);
-    expect(ipcMock.webcamPoses).not.toHaveBeenCalled();
+    expect(ipcMock.responsePoses).not.toHaveBeenCalled();
+  });
+
+  it("turns the response on for other trackers, and then shows and measures the head of one with no webcam running", async () => {
+    await show();
+    const onOthers = () => container.querySelector<HTMLButtonElement>('[aria-labelledby="webcam-response-others"]')!;
+    expect(text()).toContain("Use on other trackers too");
+    expect(onOthers().getAttribute("aria-checked")).toBe("false");
+    await show(idle, true, false, true);
+    expect(text()).toContain('Turn on "Use on other trackers too" below to see your tracker on the curve.');
+    await act(async () => onOthers().click());
+    expect(vi.mocked(changeSetting).mock.calls).toEqual([[{ kind: "set", setting: { key: "tracker_response", value: true } }]]);
+    expect(ipcMock.responsePoses).not.toHaveBeenCalled();
+    ipcMock.responsePoses.mockResolvedValue(poses("yaw", 20, 60));
+    await show(idle, true, true);
+    expect(onOthers().getAttribute("aria-checked")).toBe("true");
+    expect(text()).not.toContain("Start tracking");
+    expect(container.querySelector("[data-live]")).not.toBeNull();
+    expect(button("Measure").disabled).toBe(false);
   });
 
   it("measures how far the head goes each way and uses it both ways or each way", async () => {
-    ipcMock.webcamPoses.mockResolvedValue(poses("pitch", -3, -3));
+    ipcMock.responsePoses.mockResolvedValue(poses("pitch", -3, -3));
     await show(running);
     await press("Pitch");
     await press("Measure");
@@ -265,7 +284,7 @@ describe("the Webcam response card", () => {
     expect(dialog()!.textContent).toContain("Look down, then up");
     expect(dialog()!.textContent).toContain("Go as far as is comfortable while you can still read your screen. The furthest point on each side is kept.");
     const head = async (at: number) => {
-      ipcMock.webcamPoses.mockResolvedValue(poses("pitch", at, at));
+      ipcMock.responsePoses.mockResolvedValue(poses("pitch", at, at));
       await act(async () => new Promise((done) => setTimeout(done, 100)));
     };
     await head(-18.4);

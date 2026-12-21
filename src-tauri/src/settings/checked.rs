@@ -5,8 +5,7 @@
 //! range fails with its line.
 
 use headstart_core::locale;
-use headshot::response::{Point, Points};
-use headstart_webcam::response::SENSITIVITY_RANGE;
+use headshot::response::{Point, Points, SENSITIVITY_RANGE};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 

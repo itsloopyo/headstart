@@ -334,6 +334,7 @@ function Main({
                     tracker={tracker}
                     portSet={settings.tracker_port_set}
                     smoothing={settings.tracker_smoothing}
+                    trackerResponse={settings.tracker_response}
                     onPort={setPort}
                     onResetPort={resetPort}
                     onTracking={setTracking}

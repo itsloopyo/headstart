@@ -79,6 +79,7 @@ export function TrackerSources({
   tracker,
   portSet,
   smoothing,
+  trackerResponse,
   onPort,
   onResetPort,
   onTracking,
@@ -88,6 +89,7 @@ export function TrackerSources({
   tracker: TrackerView | null;
   portSet: boolean;
   smoothing: TrackerSmoothing;
+  trackerResponse: boolean;
   onPort: (port: number) => Promise<void>;
   onResetPort: () => Promise<void>;
   onTracking: (on: boolean) => Promise<void>;
@@ -163,7 +165,7 @@ export function TrackerSources({
         <summary className="cursor-pointer text-sm text-muted hover:text-ink">{t("tracker.advanced")}</summary>
         <div className="mt-3 space-y-5">
           {webcam && <WebcamSettings webcam={webcam} onWebcam={onWebcam} busy={webcamBusy} setBusy={setWebcamBusy} />}
-          {webcam && <WebcamResponse webcam={webcam} onWebcam={onWebcam} busy={webcamBusy} open={advanced} />}
+          {webcam && <WebcamResponse webcam={webcam} onWebcam={onWebcam} busy={webcamBusy} open={advanced} others={trackerResponse} otherLive={tracker?.state?.live ?? false} />}
           {tracker && (
             <Connection
               tracker={tracker}

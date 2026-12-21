@@ -81,6 +81,17 @@ pub fn parse_packet(buf: &[u8]) -> Option<Pose> {
     Some(Pose { x: f(0), y: f(1), z: f(2), yaw: f(3), pitch: f(4), roll: f(5) })
 }
 
+/// Puts `pose` in place of the one a datagram holds, and leaves what trails it.
+fn write_pose(buf: &mut [u8], p: &Pose) {
+    for (i, v) in [p.x, p.y, p.z, p.yaw, p.pitch, p.roll].into_iter().enumerate() {
+        buf[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// Changes a pose from a sender before Headstart and the games get it, or None to leave the
+/// datagram as it came.
+pub type Shape = Arc<dyn Fn(&Pose, SocketAddr) -> Option<Pose> + Send + Sync>;
+
 /// The bounds cameraunlock-core's `OpenTrackPacket` holds every backend's pose to, checked like
 /// it on each value narrowed to f32: one full turn, and 100 m of position.
 const MAX_ROTATION_DEGREES: f32 = 360.0;
@@ -139,6 +150,8 @@ struct Shared {
     recenters: RecenterCount,
     short_datagrams: u64,
     source: Option<SocketAddr>,
+    /// The last pose [`Shape`] changed: as it came, and as it went on.
+    shaped: Option<(Pose, Pose, Instant)>,
     /// The two senders heard from last and when, so one sender can be told from the others.
     heard: Vec<(SocketAddr, Instant)>,
     forward: Vec<u16>,
@@ -194,7 +207,12 @@ impl Receiver {
 
     /// Binds now, so a port another program holds is an error here, not silence later.
     pub fn start(port: u16, forward: Vec<u16>) -> io::Result<Self> {
-        Self::start_reading_for(port, forward, READ_TIMEOUT, None)
+        Self::start_reading_for(port, forward, None, READ_TIMEOUT, None)
+    }
+
+    /// `start` with each pose going through `shape`, which runs on the receive thread.
+    pub fn start_shaped(port: u16, forward: Vec<u16>, shape: Shape) -> io::Result<Self> {
+        Self::start_reading_for(port, forward, Some(shape), READ_TIMEOUT, None)
     }
 
     /// `start` with the receive thread looking at its stop flag on each datagram and after
@@ -207,12 +225,13 @@ impl Receiver {
         read_timeout: Duration,
     ) -> io::Result<(Self, std::sync::mpsc::Receiver<()>)> {
         let (ended, ending) = std::sync::mpsc::channel();
-        Ok((Self::start_reading_for(port, forward, read_timeout, Some(ended))?, ending))
+        Ok((Self::start_reading_for(port, forward, None, read_timeout, Some(ended))?, ending))
     }
 
     fn start_reading_for(
         port: u16,
         forward: Vec<u16>,
+        shape: Option<Shape>,
         read_timeout: Duration,
         ended: Option<std::sync::mpsc::Sender<()>>,
     ) -> io::Result<Self> {
@@ -229,7 +248,7 @@ impl Receiver {
             std::thread::Builder::new()
                 .name(format!("opentrack-{port}"))
                 .spawn(move || {
-                    receive(port, &socket, &relay, &shared, &stop);
+                    receive(port, &socket, &relay, &shared, shape.as_ref(), &stop);
                     drop(ended);
                 })?
         };
@@ -250,6 +269,12 @@ impl Receiver {
     pub fn latest(&self) -> Option<(Pose, Instant, u64)> {
         let s = self.shared.lock().unwrap();
         Some((s.pose?, s.at?, s.packets))
+    }
+
+    /// The last pose [`Shape`] changed, as it came and as it went on, while the tracker is live.
+    pub fn shaped(&self) -> Option<(Pose, Pose)> {
+        let s = self.shared.lock().unwrap();
+        s.shaped.filter(|(_, _, at)| at.elapsed() < LIVE_WINDOW).map(|(came, went, _)| (came, went))
     }
 
     /// The packets after packet number `after`, oldest first: at most the last 64, so a reader
@@ -287,8 +312,8 @@ impl Receiver {
 }
 
 /// The receive thread: takes each datagram on `socket` into `shared` and passes it on through
-/// `relay`, until `stop` is set.
-fn receive(port: u16, socket: &UdpSocket, relay: &UdpSocket, shared: &Mutex<Shared>, stop: &AtomicBool) {
+/// `relay`, its pose changed by `shape`, until `stop` is set.
+fn receive(port: u16, socket: &UdpSocket, relay: &UdpSocket, shared: &Mutex<Shared>, shape: Option<&Shape>, stop: &AtomicBool) {
     // Room for the largest datagram UDP carries: Windows fails a read into a smaller buffer with
     // WSAEMSGSIZE, which anyone on the network could send to stop the receiver.
     let mut buf = vec![0u8; 1 << 16];
@@ -313,12 +338,18 @@ fn receive(port: u16, socket: &UdpSocket, relay: &UdpSocket, shared: &Mutex<Shar
             continue;
         };
         let recenter = recenter_counter(&buf[..n]);
+        // A tracker can put anything in its six doubles. Headstart takes no pose the backends
+        // would refuse; the games still get the datagram and judge it themselves.
+        let usable = within_bounds(&pose);
+        let shaped = shape.filter(|_| usable).and_then(|shape| shape(&pose, from));
+        if let Some(shaped) = &shaped {
+            write_pose(&mut buf[..n], shaped);
+        }
         {
             let mut shared = shared.lock().unwrap();
-            // A tracker can put anything in its six doubles. Headstart takes no pose the backends
-            // would refuse; the games still get the datagram and judge it themselves.
-            if within_bounds(&pose) {
-                shared.take(pose, recenter, from);
+            if usable {
+                shared.take(shaped.unwrap_or(pose), recenter, from);
+                shared.shaped = shaped.map(|went| (pose, went, Instant::now()));
             }
             forward.clear();
             forward.extend_from_slice(&shared.forward);
@@ -351,6 +382,51 @@ mod tests {
     fn parses_all_six_axes_in_opentrack_order() {
         let p = parse_packet(&packet([1.0, 2.0, 3.0, 10.0, 20.0, 30.0])).unwrap();
         assert_eq!(p, Pose { x: 1.0, y: 2.0, z: 3.0, yaw: 10.0, pitch: 20.0, roll: 30.0 });
+    }
+
+    /// A shaped receiver, the socket its datagrams go on to, and one that sends to it.
+    fn shaped_by(shape: Shape) -> (Receiver, UdpSocket, UdpSocket) {
+        let target = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
+        target.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let rx = Receiver::start_shaped(0, vec![target.local_addr().unwrap().port()], shape).unwrap();
+        let sender = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
+        sender.connect(("127.0.0.1", rx.port)).unwrap();
+        (rx, target, sender)
+    }
+
+    #[test]
+    fn a_shaped_pose_goes_to_headstart_and_the_games_with_the_recenter_trailer_kept() {
+        let (rx, target, sender) = shaped_by(Arc::new(|p, _| Some(Pose { yaw: p.yaw * 2.0, ..*p })));
+        let mut sent = packet([1.0, 2.0, 3.0, 10.0, 20.0, 30.0]);
+        sent.extend_from_slice(b"HCAM\x01\x07");
+        sender.send(&sent).unwrap();
+        let mut buf = [0u8; 128];
+        let n = target.recv(&mut buf).unwrap();
+        let mut wanted = packet([1.0, 2.0, 3.0, 20.0, 20.0, 30.0]);
+        wanted.extend_from_slice(b"HCAM\x01\x07");
+        assert_eq!(&buf[..n], &wanted[..]);
+        assert_eq!(rx.latest().unwrap().0.yaw, 20.0);
+        assert_eq!(rx.recenters(), 1);
+        let (came, went) = rx.shaped().unwrap();
+        assert_eq!((came.yaw, went.yaw), (10.0, 20.0));
+        std::thread::sleep(LIVE_WINDOW);
+        assert_eq!(rx.shaped(), None, "a tracker gone quiet is still shown");
+    }
+
+    #[test]
+    fn a_pose_left_alone_or_out_of_bounds_goes_on_byte_for_byte() {
+        let (rx, target, sender) = shaped_by(Arc::new(|p, _| (p.yaw > 100.0).then(|| Pose { yaw: 0.0, ..*p })));
+        // (A sixth value whose bits a copy through a Pose must not change, and a byte that trails it.)
+        let mut alone = packet([1.0, 2.0, 3.0, 10.0, 20.0, -0.0]);
+        alone.push(9);
+        let past = packet([1.0, 2.0, 3.0, 400.0, 20.0, f64::NAN]);
+        let mut buf = [0u8; 128];
+        for sent in [alone, past] {
+            sender.send(&sent).unwrap();
+            let n = target.recv(&mut buf).unwrap();
+            assert_eq!(&buf[..n], &sent[..]);
+        }
+        assert_eq!(rx.shaped(), None);
     }
 
     #[test]

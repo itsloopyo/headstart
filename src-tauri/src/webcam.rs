@@ -10,12 +10,13 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use headshot::give_way::{self, GiveWay};
+use headshot::response::{AxisResponse, Response};
 use headshot_ort::Files;
 use headstart_core::locale::Msg;
 use headstart_core::msg;
 use headstart_webcam::camera::{self, CameraInfo, MfThread};
 use headstart_webcam::log::Log;
-use headstart_webcam::response::{Axes, AxisResponse, Response};
+use headstart_webcam::response::{Axes, Axis};
 use headstart_webcam::session::{Failure, Poses, Preview, Problem, Session, SessionState, Tuning};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -451,6 +452,7 @@ pub fn end(state: &App) {
     if let Some(old) = old {
         keep(state, &old);
         drop(old);
+        state.shaping.webcam_ended();
     }
 }
 
@@ -540,11 +542,13 @@ fn tuning(w: &WebcamValues) -> Tuning {
     Tuning { fov_deg: w.set.fov_deg.then_some(w.fov_deg), knob: w.smoothing, engine: w.engine, moves: w.moves, move_filter: w.move_filter, move_amount: w.move_amount, camera_tilt: w.camera_tilt, share: w.share }
 }
 
-fn response(w: &WebcamValues) -> Response {
-    Axes::from_fn(|axis| {
+pub fn response(w: &WebcamValues) -> Response {
+    let mut response = Response::default();
+    for axis in Axis::ALL {
         let a = w.response.get(axis);
-        AxisResponse { sensitivity: a.sensitivity, curve: a.curve }
-    })
+        *response.axis_mut(axis.runtime()) = AxisResponse { sensitivity: a.sensitivity, curve: a.curve };
+    }
+    response
 }
 
 /// Has a running session that could not share its picture try again.
@@ -607,7 +611,7 @@ fn start_held(app: &AppHandle, camera: String) -> Result<(), Msg> {
         drop(priority);
         std::thread::spawn(move || handle.state::<App>().reconcile());
     });
-    let session = Session::start(files, state_dir, camera.clone(), target(send_port.unwrap_or(port)), tuning, response, kept, ended, log);
+    let session = state.shaping.starting_webcam(|| Session::start(files, state_dir, camera.clone(), target(send_port.unwrap_or(port)), tuning, response, kept, ended, log));
     *state.webcam.lock() = Some(Running { session, camera, started: Instant::now(), send_port });
     Ok(())
 }
@@ -760,12 +764,29 @@ pub fn webcam_preview(state: State<'_, App>) -> Result<tauri::ipc::Response, Str
     Ok(tauri::ipc::Response::new(out))
 }
 
-/// The running webcam's last tracked frame: the head after the smoothing, and what was sent
-/// for it after the response. None while no head is tracked.
+/// The head before the response, and what goes to the games for it: player one's, from the running
+/// webcam's last tracked frame or the last pose of another tracker the response shaped. A webcam
+/// that sends elsewhere is shown only while there is no such pose. None while there is neither.
 #[tauri::command]
-pub fn webcam_poses(state: State<'_, App>) -> Result<Option<Poses>, String> {
-    state.ready()?;
-    Ok(state.webcam.lock().as_ref().filter(|r| r.running()).and_then(|r| r.session.poses()))
+pub fn response_poses(state: State<'_, App>) -> Result<Option<Poses>, String> {
+    poses(&state)
+}
+
+pub fn poses(state: &App) -> Result<Option<Poses>, String> {
+    let port = state.settings_with(settings::File::tracker_port)?;
+    let (webcam, plays_first) = match state.webcam.lock().as_ref().filter(|r| r.running()) {
+        Some(r) => (r.session.poses(), r.player(port) == Some(1)),
+        None => (None, false),
+    };
+    if plays_first {
+        return Ok(webcam);
+    }
+    let shaped = state.tracker.lock().receivers[0].as_ref().and_then(|r| r.shaped());
+    Ok(shaped.map(|(head, sent)| Poses { head: axes(&head), sent: axes(&sent) }).or(webcam))
+}
+
+fn axes(p: &headstart_core::opentrack::Pose) -> Axes<f64> {
+    Axes { yaw: p.yaw, pitch: p.pitch, roll: p.roll, x: p.x, y: p.y, z: p.z }
 }
 
 /// headcam.app, where the free Headcam phone tracker is.

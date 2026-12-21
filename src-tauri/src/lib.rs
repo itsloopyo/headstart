@@ -33,6 +33,7 @@ mod packages;
 mod play;
 mod recenter;
 mod relays;
+mod shaping;
 mod report;
 mod settings;
 mod share;
@@ -47,6 +48,7 @@ mod webcam_response;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use headstart_core::locale::Msg;
@@ -65,6 +67,8 @@ use tracker::Tracker;
 struct App {
     settings: Mutex<SettingsSlot>,
     tracker: Mutex<Tracker>,
+    /// What is done to other trackers' poses as they arrive.
+    shaping: Arc<shaping::Shaping>,
     /// Each enabled game, by process id.
     relays: Mutex<BTreeMap<u32, Relay>>,
     /// Headstart's own view of each player's pose (`smoothing::PlayerFilter`).
@@ -123,6 +127,7 @@ impl App {
         App {
             settings: Mutex::new(settings),
             tracker: Mutex::new(tracker),
+            shaping: Arc::default(),
             relays: Mutex::new(BTreeMap::new()),
             views: Mutex::new(smoothing::Views::default()),
             smoothing_error: Mutex::new(None),
@@ -267,7 +272,7 @@ pub fn run() {
             webcam::move_webcam,
             webcam::stop_webcam,
             webcam::webcam_preview,
-            webcam::webcam_poses,
+            webcam::response_poses,
             webcam_response::webcam_response,
             webcam_response::edit_webcam_response,
             share::set_up_shared_camera,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! The Webcam response card's side of the settings: what it draws for an axis, and its edits.
+//! The Tracking response card's side of the settings: what it draws for an axis, and its edits.
 //! Every rule is headshot-runtime's ([`headshot::response`]); here an edit from the page is
 //! checked, handed to the rule, and what the rule gives is stored.
 

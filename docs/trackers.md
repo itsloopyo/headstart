@@ -92,14 +92,23 @@ On Windows, frames come from Media Foundation as NV12, and only the brightness i
 steadies a still head by itself. HeadStart's smoothing setting is an extra filter on top. Each pose is
 sent once, as soon as it's ready, so games get them at the camera's frame rate.
 
-**Webcam response**, under Advanced on the Tracker page, sets how far the game goes for how far your
+**Tracking response**, under Advanced on the Tracker page, sets how far the game goes for how far your
 head went, one axis at a time: a sensitivity, and a curve that can speed up or slow down away from the
-centre, the same both ways or each way its own. It is the last thing done to a pose before it is sent,
-after the smoothing, so games, the head at the top of the window and mouse look all get the shaped pose.
+centre, the same both ways or each way its own. For the webcam
+it is the last thing done to a pose before it is sent, after the smoothing, so games, the head at the
+top of the window and mouse look all get the shaped pose.
 The presets (Even, Cockpit, Look behind) set the curves of all six axes at once and leave the
 sensitivities, and the two reset buttons put one axis or all of them back to as tracked.
-It shapes the webcam only: Headcam, OpenTrack and other trackers shape their own poses before they
-arrive. The curve and the rules for editing it are headshot-runtime's (`headshot::response`).
+Shaped yaw and roll stop at 180 degrees, and pitch at straight up or down.
+
+**Use on other trackers too**, on the same card, shapes what player 1's tracker sends to HeadStart as
+well: Headcam, OpenTrack or any other OpenTrack compatible tracker. It is off until you turn it on
+(`response = true` under `[tracker]` in settings.toml). A tracker that has curves of its own applies
+them before HeadStart gets the pose, so leave those even, or the two add up. The same goes for the
+webcam's own poses if you send them to another app that sends them back to HeadStart: they come back
+shaped, so leave this off. Tracker smoothing comes after the response here. While this is off,
+HeadStart passes the tracker's poses to the games as they arrive. The curve and the rules for editing
+it are headshot-runtime's (`headshot::response`).
 
 ## OpenTrack compatible trackers
 

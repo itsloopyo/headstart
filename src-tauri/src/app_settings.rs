@@ -166,6 +166,8 @@ fn follow_settings(app: &AppHandle, port: bool, auto: bool, tuning: bool) -> Res
     }
     if tuning {
         webcam::retune(&state, &file);
+        // Read again: the port and the webcam took a while, and a later change may have been made.
+        state.settings_with(|now| state.shaping.follow(now))?;
     }
     tray::refresh(app);
     Ok(())

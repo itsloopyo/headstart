@@ -22,7 +22,7 @@ const ipcMock = vi.hoisted(() => ({
   openHeadcamSite: vi.fn(),
   setUpSharedCamera: vi.fn(),
   webcamResponse: vi.fn(),
-  webcamPoses: vi.fn(),
+  responsePoses: vi.fn(),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
 const windowState = vi.hoisted(() => ({ shown: true, error: null as string | null }));
@@ -53,7 +53,7 @@ beforeEach(() => {
   // No frame yet: the preview asks and draws nothing.
   ipcMock.webcamPreview.mockResolvedValue(new ArrayBuffer(0));
   ipcMock.webcamResponse.mockResolvedValue(evenView());
-  ipcMock.webcamPoses.mockResolvedValue(null);
+  ipcMock.responsePoses.mockResolvedValue(null);
   windowState.shown = true;
 });
 
@@ -88,6 +88,7 @@ async function show(
           tracker={t}
           portSet={false}
           smoothing={{ players: [], amount: 0.15, set: { players: false, amount: false } }}
+          trackerResponse={false}
           onPort={onPort}
           onResetPort={async () => undefined}
           onTracking={onTracking}
@@ -552,6 +553,14 @@ describe("the Tracker page", () => {
     await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(container.textContent).toContain("settings.toml is read-only");
     expect(input.value).toBe("5000");
+  });
+
+  it("tells the player whose tracker is sending to turn the response on for it, and says to start tracking while none is", async () => {
+    const card = () => container.querySelector("#webcam-response-others")!.closest("section")!.textContent;
+    await show(tracker(0), idle);
+    expect(card()).toContain("Start tracking to see your head on the curve.");
+    await show(tracker(5), idle);
+    expect(card()).toContain('Turn on "Use on other trackers too" below to see your tracker on the curve.');
   });
 
   it("keeps the port, players and webcam settings under a closed Advanced settings", async () => {

@@ -47,6 +47,8 @@ pub struct View {
     pub tracker_port: u16,
     pub tracker_port_set: bool,
     pub tracker_smoothing: TrackerSmoothingValues,
+    /// Whether the webcam's response shapes other trackers' poses too.
+    pub tracker_response: bool,
     pub webcam: WebcamValues,
     /// The games whose old standalone mod the player keeps beside Headstart, by game key.
     pub kept_old_mods: Vec<String>,
@@ -164,6 +166,7 @@ impl Store {
             tracker_port: f.tracker_port(),
             tracker_port_set: f.tracker.as_ref().is_some_and(|t| t.port.is_some()),
             tracker_smoothing: f.tracker_smoothing(),
+            tracker_response: f.tracker_response(),
             webcam: f.webcam(),
             kept_old_mods: f.old_mods.as_ref().map_or_else(Vec::new, |t| t.keep.get().iter().map(|k| k.get().to_string()).collect()),
             box_art: BoxArtValues {

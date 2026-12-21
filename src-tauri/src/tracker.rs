@@ -234,7 +234,11 @@ impl App {
         // A webcam waiting to come back after another tracker hears it go quiet through the port.
         let waiting = self.webcam_auto.lock().waiting();
         let webcam = waiting || self.webcam.lock().as_ref().is_some_and(|r| r.feeds_headstart(tracker_port));
-        let auto = match self.settings_with(settings::File::auto_on) {
+        let read = self.settings_with(|file| {
+            self.shaping.follow(file);
+            file.auto_on()
+        });
+        let auto = match read {
             Ok(auto) => auto,
             Err(_) => {
                 let old = self.tracker.lock().close();
@@ -264,7 +268,9 @@ impl App {
                 r.set_forward(forward);
             } else if t.errors[n].is_none() {
                 let port = t.port + n as u16;
-                match Receiver::start(port, forward) {
+                // The response is player one's own.
+                let opened = if n == 0 { Receiver::start_shaped(port, forward, self.shaping.shape()) } else { Receiver::start(port, forward) };
+                match opened {
                     Ok(r) => t.receivers[n] = Some(r),
                     Err(e) => t.errors[n] = Some(ports::explain(port, &e)),
                 }
@@ -452,6 +458,37 @@ mod tests {
         let t = app.tracker.lock();
         let forwards: Vec<Vec<u16>> = t.receivers.iter().map(|r| r.as_ref().unwrap().state().forward_ports).collect();
         assert_eq!(forwards[..3], [vec![65534], vec![65535], vec![]]);
+    }
+
+    #[test]
+    fn the_response_shapes_player_ones_tracker_and_no_other_players_and_the_card_shows_it() {
+        let app = auto_app();
+        let change = |json: &str| {
+            app.change_settings(&serde_json::from_str(json).unwrap()).map_err(|e| e.message).unwrap();
+        };
+        change(r#"{"kind":"set","setting":{"key":"webcam_response_sensitivity","value":{"axis":"yaw","value":2.0}}}"#);
+        change(r#"{"kind":"set","setting":{"key":"tracker_response","value":true}}"#);
+        lease(&app, Duration::ZERO);
+        app.reconcile();
+        assert!(open(&app));
+        assert_eq!(crate::webcam::poses(&app).unwrap(), None);
+        let port = app.tracker.lock().port;
+        let sender = std::net::UdpSocket::bind(("127.0.0.1", 0)).unwrap();
+        let sent: Vec<u8> = [1.0f64, 2.0, 3.0, 10.0, 20.0, 30.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let yaw = |player: u16| {
+            sender.send_to(&sent, ("127.0.0.1", port + player - 1)).unwrap();
+            let start = Instant::now();
+            loop {
+                if let Some((pose, ..)) = app.tracker.lock().receivers[usize::from(player) - 1].as_ref().unwrap().latest() {
+                    return pose.yaw;
+                }
+                assert!(start.elapsed() < Duration::from_secs(5), "player {player}'s pose never arrived");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        assert_eq!((yaw(1), yaw(2)), (20.0, 10.0));
+        let shown = crate::webcam::poses(&app).unwrap().unwrap();
+        assert_eq!((shown.head.yaw, shown.sent.yaw), (10.0, 20.0));
     }
 
     #[test]

@@ -26,6 +26,7 @@ const settings = vi.hoisted(() => ({
       auto_mode: true,
       tracker_port_set: false,
       tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },
+      tracker_response: false,
       webcam: { ask_camera: false, camera: null },
       path: "C:\\R\\settings.toml",
     },

@@ -240,6 +240,7 @@ mod tests {
                 players: Some(crate::settings::Players::new(vec![1, 3]).unwrap()),
                 amount: None,
             }),
+            ..Default::default()
         });
         let amount = headshot::smoothing::EXTERNAL_TRACKER_KNOB as f32;
         assert_eq!(for_backends(&file, None), BackendSmoothing { amount, players: vec![1, 3] });

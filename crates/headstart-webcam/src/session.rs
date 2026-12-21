@@ -21,6 +21,7 @@ use headshot::calibration::Tick;
 use headshot::camera_fov::{listed_fov, DEFAULT_FOV_DEG};
 use headshot::camera_tilt::CameraTilt;
 use headshot::output::WEBCAM_SMOOTHING;
+use headshot::response::Response;
 use headshot::smoothing::Engine;
 use headshot::tracker::{PoseReads, Status};
 use headshot_host::camera::{CameraInfo, Opened};
@@ -30,7 +31,7 @@ use headshot_ort::{now_ns, Files};
 use crate::broadcast::{Sender, SenderState};
 use crate::camera::{Camera, Exposure, Focus, Format, MfThread};
 use crate::log::Log;
-use crate::response::{Axes, Response};
+use crate::response::Axes;
 
 const PREVIEW_INTERVAL: Duration = Duration::from_millis(66);
 /// How long a read waits before the loop looks at the stop flag again.
@@ -542,7 +543,13 @@ impl Session {
 
     /// The address the session's poses leave from, once its sender is open.
     pub fn source(&self) -> Option<SocketAddr> {
-        self.shared.lock().unwrap().state.sender.as_ref().map(|s| s.local)
+        self.source_reader()()
+    }
+
+    /// Reads [`Session::source`] for as long as it is kept, from any thread.
+    pub fn source_reader(&self) -> impl Fn() -> Option<SocketAddr> + Send + Sync + 'static {
+        let shared = self.shared.clone();
+        move || shared.lock().unwrap().state.sender.as_ref().map(|s| s.local)
     }
 
     pub fn preview(&self) -> Option<Arc<Preview>> {
@@ -1248,19 +1255,16 @@ mod tests {
 
     #[test]
     fn a_response_shapes_each_axis_of_what_is_sent_after_the_smoothing() {
-        use crate::response::AxisResponse;
-        use headshot::response::{Curve, Point};
+        use headshot::response::{Axis, AxisResponse, Curve, Point};
         let (receiver, sender, shared) = sending(tuning(), Kept::default());
         let (_dir, _path, log) = temp_log();
         let mut out = Tracked { shared: &shared, sender, log: &log, late: (0, 0) };
         let mut publisher = Publisher::finding_fov();
         smooth(&mut publisher, &Tuning { engine: Engine::Off, ..tuning() });
         let quicker = Curve::from_stored(false, &[Point { x: 30.0, y: 120.0 }], &[]).unwrap();
-        let response = Response {
-            yaw: AxisResponse { sensitivity: 1.5, curve: quicker },
-            z: AxisResponse { sensitivity: 0.5, curve: Curve::default() },
-            ..Response::default()
-        };
+        let mut response = Response::default();
+        *response.axis_mut(Axis::Yaw) = AxisResponse { sensitivity: 1.5, curve: quicker };
+        *response.axis_mut(Axis::Z) = AxisResponse { sensitivity: 0.5, curve: Curve::default() };
         shared.lock().unwrap().response = response;
         let mut buf = [0u8; 256];
         for (i, sign) in [1.0, -1.0].into_iter().enumerate() {

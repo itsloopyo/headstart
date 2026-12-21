@@ -5,7 +5,7 @@ import { memo, useEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Spline } from "lucide-react";
 import { num, problemOf, Said, t, type Told } from "@/lib/i18n";
-import { ipc, type Axis, type ResponseEdit, type ResponseSide, type ResponseView, type WebcamPoses, type WebcamView } from "@/lib/ipc";
+import { ipc, type Axis, type ResponseEdit, type ResponseSide, type ResponseView, type ResponsePoses, type WebcamView } from "@/lib/ipc";
 import { LiveWriter } from "@/lib/liveWrite";
 import { palette } from "@/lib/palette";
 import { amount, amountAt, AXES, presetHelp, presetLabel, sentence, SENSITIVITY, SIDES, sidesInOrder, turns } from "@/lib/response";
@@ -21,9 +21,9 @@ import { useDialogFocus } from "./useDialogFocus";
 const POSES_EVERY_MS = 66;
 const LOOKS = [90, 150];
 
-/** A running webcam's head and what is sent for it, about 15 times a second while `on`. */
+/** Player 1's head before the response and what the games get for it, about 15 times a second while `on`. */
 function usePoses(on: boolean) {
-  const [poses, setPoses] = useState<WebcamPoses | null>(null);
+  const [poses, setPoses] = useState<ResponsePoses | null>(null);
   const [error, setError] = useState<Told | null>(null);
   useEffect(() => {
     if (!on) {
@@ -32,7 +32,7 @@ function usePoses(on: boolean) {
     }
     let stopped = false;
     const tick = () =>
-      ipc.webcamPoses().then(
+      ipc.responsePoses().then(
         (p) => {
           if (stopped) return;
           setPoses(unlessSame(p));
@@ -51,22 +51,28 @@ function usePoses(on: boolean) {
 }
 
 /**
- * How far each axis of the webcam's pose goes for how far the head went: a sensitivity, and a
- * curve drawn out from the centre each way, which the player shapes by its points. The card
+ * How far each axis of the webcam's pose, and of player 1's other trackers when the player asks,
+ * goes for how far the head went: a sensitivity, and a curve drawn out from the centre each way, which the player shapes by its points. The card
  * draws what headshot-runtime says of the axis and sends it each edit, which is written as it
- * is made and taken by a running webcam at once.
+ * is made and taken at once.
  */
 export const WebcamResponse = memo(function WebcamResponse({
   webcam,
   onWebcam,
   busy,
   open,
+  others,
+  otherLive,
 }: {
   webcam: WebcamView;
   onWebcam: (view: WebcamView) => void;
   busy: boolean;
   /** The card is on screen, not folded away. */
   open: boolean;
+  /** The response shapes player 1's other trackers too. */
+  others: boolean;
+  /** Player 1's tracker is sending. */
+  otherLive: boolean;
 }) {
   const { shown } = useWindowShown();
   const [axis, setAxis] = useState<Axis>("yaw");
@@ -77,7 +83,7 @@ export const WebcamResponse = memo(function WebcamResponse({
   const [error, setError] = useState<Failure | null>(null);
   const [readError, setReadError] = useState<Told | null>(null);
   const running = webcam.session?.running ?? false;
-  const { poses, error: posesError } = usePoses(shown && open && running);
+  const { poses, error: posesError } = usePoses(shown && open && (running || others));
 
   // Counts the edits, so an answer from before a later edit is not drawn over that edit's.
   const asked = useRef(0);
@@ -111,7 +117,7 @@ export const WebcamResponse = memo(function WebcamResponse({
       setError({ lead: "control.not_saved.setting", why: problemOf(e) });
     }
   };
-  const sensitivity = async (change: Parameters<typeof changeSetting>[0]) => {
+  const setting = async (change: Parameters<typeof changeSetting>[0]) => {
     setError(null);
     try {
       await changeSetting(change);
@@ -170,6 +176,7 @@ export const WebcamResponse = memo(function WebcamResponse({
             side={side}
             chosen={picked !== null && picked < view[side].handles.length ? picked : view[side].handles.length - 1}
             poses={poses}
+            leftAlone={otherLive && !running && !others}
             busy={busy}
             how={how}
             step={step}
@@ -178,7 +185,7 @@ export const WebcamResponse = memo(function WebcamResponse({
               setPicked(null);
             }}
             onPicked={setPicked}
-            onSensitivity={sensitivity}
+            onSensitivity={setting}
             onEdit={(change) => edit(axis, change)}
             onDrag={(change) => writer.current!.push({ axis, change })}
             onMeasure={() => setMeasuring(true)}
@@ -196,7 +203,22 @@ export const WebcamResponse = memo(function WebcamResponse({
         )}
       </fieldset>
       {view && <p className="max-w-3xl text-sm text-ink">{sentence(axis, view)}</p>}
-      <p className="max-w-3xl text-xs text-muted">{t("webcam.response.note")}</p>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span id="webcam-response-others" className="min-w-36 max-w-56 text-sm text-ink">
+            {t("webcam.response.others.label")}
+          </span>
+          <Switch
+            on={others}
+            labelledBy="webcam-response-others"
+            describedBy="webcam-response-others-about"
+            onChange={(value) => setting({ kind: "set", setting: { key: "tracker_response", value } })}
+          />
+        </div>
+        <p id="webcam-response-others-about" className="max-w-3xl text-xs text-muted">
+          {t("webcam.response.others.about")}
+        </p>
+      </div>
       {error && (
         <Problem>
           <Failed {...error} />
@@ -231,6 +253,7 @@ function AxisControls({
   side,
   chosen,
   poses,
+  leftAlone,
   busy,
   how,
   step,
@@ -247,7 +270,9 @@ function AxisControls({
   side: ResponseSide;
   /** The selected handle of that side. */
   chosen: number;
-  poses: WebcamPoses | null;
+  poses: ResponsePoses | null;
+  /** Another tracker is sending, which the response is not used on. */
+  leftAlone: boolean;
   busy: boolean;
   how: "turn" | "move";
   step: number;
@@ -284,7 +309,7 @@ function AxisControls({
           <ResetButton label={t("webcam.response.sensitivity")} onReset={() => void onSensitivity({ kind: "reset", key: { key: "webcam_response_sensitivity", axis } })} />
         )}
       </div>
-      <Live axis={axis} poses={poses} />
+      <Live axis={axis} poses={poses} leftAlone={leftAlone} />
       <Graph
         axis={axis}
         view={view}
@@ -387,8 +412,14 @@ function AxisControls({
 const CENTRE = 1;
 
 /** Where the head is and what the game gets for it, or how to see that. */
-function Live({ axis, poses }: { axis: Axis; poses: WebcamPoses | null }) {
-  if (!poses) return <p className="text-sm text-muted">{t("webcam.response.live.none")}</p>;
+function Live({ axis, poses, leftAlone }: { axis: Axis; poses: ResponsePoses | null; leftAlone: boolean }) {
+  if (!poses) {
+    return (
+      <p className="text-sm text-muted">
+        {leftAlone ? t("webcam.response.live.others", { label: t("webcam.response.others.label") }) : t("webcam.response.live.none")}
+      </p>
+    );
+  }
   const [head, game] = [poses.head[axis], poses.sent[axis]];
   return (
     <dl className="grid max-w-md grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -431,7 +462,7 @@ function Graph({
   view: ResponseView;
   side: ResponseSide;
   chosen: number;
-  poses: WebcamPoses | null;
+  poses: ResponsePoses | null;
   /** The webcam is starting or stopping, and nothing is changed meanwhile. */
   busy: boolean;
   label: string;
