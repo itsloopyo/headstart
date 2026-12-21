@@ -1137,6 +1137,9 @@ void WidescreenProfile() {
     SetLive(ph.values, {{"svw", 0x401000}, {"eng", 0x404000}, {"df", 0x10}, {"mm", 0x405000}});
     o.clear();
     CHECK(!live::Usable(ph, o).widescreen && o.at("widescreen").find("hd") != std::string::npos);
+    const profile::Profile pt = ParseT(Replace(withHud, "hud = \"hd\"", "hud = \"hd\"\nhud_text = \"svw\""), "w");
+    CHECK(pt.widescreen->hudText == "svw" && ph.widescreen->hudText.empty());
+    CHECK(ThrowsWith([&] { ParseT(Replace(withHud, "hud = \"hd\"", "hud_text = \"hd\""), "w"); }, "[widescreen] hud_text needs hud"));
     SetLive(ph.values, {{"svw", 0x401000}, {"eng", 0x404000}, {"df", 0x10}, {"hd", 0x402000}});
     o.clear();
     CHECK(!live::Usable(ph, o).widescreen && o.count("widescreen"));

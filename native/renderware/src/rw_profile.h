@@ -308,9 +308,11 @@ struct VideoModes {
 // when they are packed (the GTA games, the default), 16 when each is padded to
 // four floats (Bully). `hud` is a function the game draws its HUD in, where
 // some parts are drawn at a depth of their own (San Andreas's scope and weapon
-// icon): what it draws is pulled in with the HUD whatever its depth. While
-// any of `black_sides_while` reads true (a scope's view, the pause menu), the
-// screen past the middle 4:3 is drawn black. It is one path or a list.
+// icon): what it draws is pulled in with the HUD whatever its depth. `hud_text`
+// is a second such function, for a game that draws its messages apart from its
+// HUD (Manhunt). While any of `black_sides_while` reads true (a scope's view,
+// the pause menu), the screen past the middle 4:3 is drawn black. It is one
+// path or a list.
 //
 // A game drawn from a [camera] frame of its own (Bully) has no scene camera
 // update to widen in. There `camera` names the ptr value holding the RwCamera
@@ -324,7 +326,7 @@ struct VideoModes {
 // drawn as the game draws it, so engine, device, hud and black_sides_while
 // belong to the scene camera path only.
 struct Widescreen {
-    std::string setViewWindow, engine, device, frustum, hud;
+    std::string setViewWindow, engine, device, frustum, hud, hudText;
     std::vector<Path> blackSidesWhile;
     std::string camera, screenWidth, screenHeight, frustumAfter;
     int frustumStride = 12;

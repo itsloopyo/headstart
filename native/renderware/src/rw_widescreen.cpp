@@ -66,7 +66,7 @@ struct State {
     std::atomic<double> hudScale{-1.0};
     // The Widescreen setting as last read, set on the config watcher's thread.
     std::atomic<bool> on{true};
-    // How deep the render thread is in the profile's hud function.
+    // How deep the render thread is in the profile's hud functions.
     int inHud = 0;
     std::vector<profile::Path> blackSidesWhile;
     const profile::Path* toldBlackSidesFor = nullptr;
@@ -94,14 +94,22 @@ State* g = nullptr;
 
 std::uint8_t RasterType(std::uintptr_t raster) { return *reinterpret_cast<const std::uint8_t*>(raster + raster::kType) & kRasterTypeMask; }
 
-using HudFn = void(__cdecl*)();
-HudFn g_hudOriginal = nullptr;
+// Manhunt's HUD draw takes the camera and a flag (0x5EF962), the GTAs' takes nothing: the caller clears a cdecl's
+// arguments, so two passed on do for both.
+using HudFn = void(__cdecl*)(std::uint32_t, std::uint32_t);
+HudFn g_hudOriginal = nullptr, g_hudTextOriginal = nullptr;
 using FrustumFn = void(__thiscall*)(void* self);
 FrustumFn g_frustumOriginal = nullptr;
 
-void __cdecl HudDetour() {
+void __cdecl HudDetour(std::uint32_t a, std::uint32_t b) {
     ++g->inHud;
-    g_hudOriginal();
+    g_hudOriginal(a, b);
+    --g->inHud;
+}
+
+void __cdecl HudTextDetour(std::uint32_t a, std::uint32_t b) {
+    ++g->inHud;
+    g_hudTextOriginal(a, b);
     --g->inHud;
 }
 
@@ -405,6 +413,7 @@ void Start(const profile::Widescreen& w, bool on) {
     g->device = w.device;
     g->blackSidesWhile = w.blackSidesWhile;
     if (!w.hud.empty()) HookFunction(w.hud, reinterpret_cast<void*>(&HudDetour), reinterpret_cast<void*&>(g_hudOriginal));
+    if (!w.hudText.empty()) HookFunction(w.hudText, reinterpret_cast<void*>(&HudTextDetour), reinterpret_cast<void*&>(g_hudTextOriginal));
     log::Line("widescreen: views are widened through %s (%p)%s%s; the 2D draws wait for RenderWare's device", w.setViewWindow.c_str(),
               reinterpret_cast<void*>(g->setViewWindow), g->frustum ? ", with the frustum the game culls against" : "",
               w.hud.empty() ? "" : (", with what " + w.hud + " draws kept with the HUD").c_str());

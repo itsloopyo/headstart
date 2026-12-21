@@ -515,7 +515,7 @@ void ReadWidescreen(Reader& r, Profile& p) {
             r.Fail("[widescreen] camera is for a game drawn from a [camera] frame; a scene camera is widened as it begins its update");
         w.screenWidth = need("screen_width", "the i32 value the game keeps the screen's width in");
         w.screenHeight = need("screen_height", "the i32 value the game keeps the screen's height in");
-        for (const char* key : {"engine", "device", "hud", "black_sides_while"})
+        for (const char* key : {"engine", "device", "hud", "hud_text", "black_sides_while"})
             if (t->contains(key)) r.Fail(std::string("[widescreen] with camera draws the 2D as the game draws it, so it takes no ") + key);
     }
     w.frustum = optionalName("frustum", "a value");
@@ -534,6 +534,8 @@ void ReadWidescreen(Reader& r, Profile& p) {
         w.hud = optionalName("hud", "a function");
         for (const std::string& black : r.Strings(*t, "black_sides_while", true))
             w.blackSidesWhile.push_back(PathIn(r, black, "[widescreen] black_sides_while"));
+        w.hudText = optionalName("hud_text", "a function");
+        if (!w.hudText.empty() && w.hud.empty()) r.Fail("[widescreen] hud_text needs hud, the function the rest of the HUD is drawn in");
         if (t->contains("black_sides_while") && w.blackSidesWhile.empty()) r.Fail("[widescreen] black_sides_while names no value");
     }
     p.widescreen = std::move(w);
@@ -946,6 +948,7 @@ std::vector<std::string> FunctionsUsed(const Profile& p) {
     if (p.widescreen) {
         out.push_back(p.widescreen->setViewWindow);
         if (!p.widescreen->hud.empty()) out.push_back(p.widescreen->hud);
+        if (!p.widescreen->hudText.empty()) out.push_back(p.widescreen->hudText);
         if (!p.widescreen->frustumAfter.empty()) out.push_back(p.widescreen->frustumAfter);
     }
     if (p.head && !p.head->hierarchyOfClump.empty()) out.push_back(p.head->hierarchyOfClump);

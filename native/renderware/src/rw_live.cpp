@@ -555,7 +555,7 @@ profile::Profile Usable(const profile::Profile& p, std::map<std::string, std::st
         std::vector<std::string> values = {p.widescreen->engine,     p.widescreen->device,      p.widescreen->frustum,
                                            p.widescreen->camera,     p.widescreen->screenWidth, p.widescreen->screenHeight};
         for (const profile::Path& b : p.widescreen->blackSidesWhile) values.push_back(b.value);
-        std::string why = WhyNot(values, {p.widescreen->setViewWindow, p.widescreen->hud, p.widescreen->frustumAfter});
+        std::string why = WhyNot(values, {p.widescreen->setViewWindow, p.widescreen->hud, p.widescreen->hudText, p.widescreen->frustumAfter});
         if (why.empty() && !whyNoWindow.empty()) why = "the scene camera's view window: " + whyNoWindow;
         if (!why.empty()) {
             off["widescreen"] = why;
