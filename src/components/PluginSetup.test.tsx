@@ -58,7 +58,7 @@ describe("PluginSetup", () => {
     await setUp();
     expect(ipc.pluginSetUp).toHaveBeenCalledWith(KEY);
     expect(container.textContent).toContain("The plugin is set up.");
-    expect(container.textContent).not.toContain("no profile in the game yet");
+    expect(container.textContent).not.toContain("no saved controls in this game yet");
     expect(button().textContent).toBe("Remove");
     await press();
     expect(ipc.pluginTakeOut).toHaveBeenCalledWith(KEY);
@@ -106,7 +106,7 @@ describe("PluginSetup", () => {
     ipc.pluginSetUp.mockResolvedValue({ set_up: true, in_game: false, profiles: 0, skipped: [] });
     await show();
     await setUp();
-    expect(container.textContent).toContain("You have no profile in the game yet");
+    expect(container.textContent).toContain("HeadStart found no saved controls in this game yet");
   });
 
   it("names the controls it could not add HeadStart to", async () => {
@@ -115,7 +115,7 @@ describe("PluginSetup", () => {
     await show();
     await setUp();
     expect(container.textContent).toContain("HeadStart cannot add itself to the game's controls in C:\\old\\controls.sii");
-    expect(container.textContent).not.toContain("no profile in the game yet");
+    expect(container.textContent).not.toContain("no saved controls in this game yet");
   });
 
   it("says why the game was not set up and keeps the button", async () => {

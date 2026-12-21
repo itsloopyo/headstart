@@ -181,6 +181,18 @@ describe("a game's page", () => {
     expect(container.textContent).toContain("Close it, then start it with Play");
   });
 
+  it("says why a truck sim reads no head pose, until it reads one", async () => {
+    const auto_note = { key: "plugin.no_controls" as const, args: { game: "American Truck Simulator" } };
+    await render(game(null, { auto_note }));
+    expect(container.querySelector('[role="note"]')!.textContent).toContain("press Play in HeadStart again");
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [] };
+    ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
+    await render(game(null, { auto_note, backend_loaded: true }));
+    expect(container.textContent).not.toContain("press Play in HeadStart again");
+  });
+
   it("does not say the engine is unknown in a game its backend knows by its exe", async () => {
     const info = { engine: "unknown", label: "Assassin's Creed Unity", supported: true, backend: "AnvilNext engine backend", profile: { state: "named" as const, game: "Assassin's Creed Unity" } };
     await render(game(null, { name: "ACU", info }));

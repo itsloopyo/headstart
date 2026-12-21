@@ -32,18 +32,19 @@ const MIXES: &[(&str, &str)] = &[
     ("headtrwmz", "z"),
 ];
 
-/// The game's own trackers (TrackIR, a headset, Tobii): while one is on, HeadStart's pose adds
-/// nothing, or a tracker that feeds both would turn the head twice as far.
-const OWN_TRACKERS: &[&str] = &["trackiron", "hmdon", "eyeposon"];
+/// The game's own trackers. While a headset or a Tobii is on, HeadStart's pose adds nothing, or a
+/// tracker that feeds both would turn the head twice as far.
+const OWN_TRACKERS: &[&str] = &[TRACKIR, "hmdon", "eyeposon"];
+/// Whether a TrackIR is on, which the game's word cannot settle: opentrack's stand-in for one,
+/// once installed, says yes with nothing tracking. So it counts as off while HeadStart tracks.
+const TRACKIR: &str = "trackiron";
 
-/// What HeadStart adds after the expression of one of MIXES. `?0` is the value while the device
-/// is not there, so the line is harmless in a game without the plugin.
-fn addition(input: &str) -> String {
-    if input == "on" {
-        format!(" | {ALIAS}.on?0")
-    } else {
-        format!(" + sel({}, 0, {ALIAS}.{input}?0)", OWN_TRACKERS.join(" | "))
-    }
+/// Every line HeadStart adds to, and what it adds after the line's expression. `?0` is the value
+/// while the device is not there, so the lines are harmless in a game without the plugin.
+fn additions() -> impl Iterator<Item = (&'static str, String)> {
+    let axis = |input: &str| format!(" + sel({}, 0, {ALIAS}.{input}?0)", OWN_TRACKERS.join(" | "));
+    let mixes = MIXES.iter().map(move |(name, input)| (*name, if *input == "on" { format!(" | {ALIAS}.on?0") } else { axis(input) }));
+    std::iter::once((TRACKIR, format!(" & (! {ALIAS}.on?0)"))).chain(mixes)
 }
 
 /// Whether a controls file names the plugin's device anywhere.
@@ -58,16 +59,13 @@ pub fn with_headstart(text: &str) -> Result<String, String> {
     for name in OWN_TRACKERS {
         file.mix(name)?;
     }
-    for (name, input) in MIXES {
+    for (name, added) in additions() {
         let at = file.mix(name)?;
         let expression = expression(&file.entries[at]).expect("mix() finds only lines with an expression");
         if expression.trim().is_empty() {
             return Err(format!("the game's {name} line is empty"));
         }
-        let line = &mut file.entries[at];
-        line.truncate(line.len() - 1);
-        *line += &addition(input);
-        line.push('`');
+        file.entries[at] = format!("mix {name} `{expression}{added}`");
     }
     file.entries.push(device_line());
     Ok(file.text())
@@ -148,8 +146,8 @@ impl<'a> File<'a> {
     fn take_out(&mut self) -> Result<(), String> {
         let device = format!("device {ALIAS} ");
         self.entries.retain(|e| !e.starts_with(&device));
-        for (name, input) in MIXES {
-            let (start, added) = (format!("mix {name} `"), format!("{}`", addition(input)));
+        for (name, added) in additions() {
+            let (start, added) = (format!("mix {name} `"), format!("{added}`"));
             for e in self.entries.iter_mut().filter(|e| e.starts_with(&start)) {
                 if let Some(own) = e.strip_suffix(&added) {
                     *e = format!("{own}`");

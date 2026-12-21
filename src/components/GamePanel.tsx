@@ -160,6 +160,9 @@ export const GamePanel = memo(function GamePanel({
   const noteKey = typeof game.auto_note === "object" ? game.auto_note?.key : undefined;
   // Set up here, in place of a note sending the player elsewhere for it. It stays up once done,
   // with the note that the game wants a start with Play.
+  // Which profile the player loaded is not known, so this stands only until the game reads one.
+  const aboutControls = noteKey === "plugin.no_controls" || noteKey === "plugin.controls_unread";
+  const unread = autoNote && aboutControls && !status?.status?.view;
   const plugin = noteKey === "plugin.needed" || noteKey === "plugin.not_played" ? game.info?.plugin : null;
   const failed: Failure | null = error ?? (pollError === null ? null : { lead: "game.error.status", why: pollError });
   const pending = game.info?.supported && game.info.profile?.state === "pending" ? game.info.profile.reason : null;
@@ -204,7 +207,16 @@ export const GamePanel = memo(function GamePanel({
 
       {plugin && <PluginSetup gameKey={plugin} reload={noteKey} />}
 
-      {autoNote && !(plugin && noteKey === "plugin.needed") && !closed && !closedFlatpak(autoNote) && !(untested && !loaded) && !game.parked && (
+      {unread && (
+        <div role="note" className="selectable flex gap-3 rounded-xl border border-caution/40 bg-caution/10 px-4 py-3 text-sm text-ink">
+          <TriangleAlert className="mt-0.5 h-4 w-4 flex-none text-caution" aria-hidden />
+          <span>
+            <Said msg={autoNote} />
+          </span>
+        </div>
+      )}
+
+      {autoNote && !aboutControls && !(plugin && noteKey === "plugin.needed") && !closed && !closedFlatpak(autoNote) && !(untested && !loaded) && !game.parked && (
         <p className="selectable text-sm text-muted">
           <Said msg={autoNote} />
         </p>

@@ -38,8 +38,10 @@ fn the_head_tracking_lines_read_the_plugin_and_come_back_as_they_were() {
             line(&with, "mix headtrwmpitc "),
             "mix headtrwmpitc `sel(trackiron, own_wmpitc, 0) + sel(trackiron | hmdon | eyeposon, 0, hstrack.pitch?0)`"
         );
+        // An installed opentrack has the game say a TrackIR is on, which kept HeadStart's pose out.
+        assert_eq!(line(&with, "mix trackiron "), "mix trackiron `trackir.device.active?0 & (! hstrack.on?0)`");
         assert_eq!(line(&with, "device hstrack"), "device hstrack `sdk.headstart`");
-        assert_eq!(with.matches("hstrack.").count(), NAMES.len());
+        assert_eq!(with.matches("hstrack.").count(), NAMES.len() + 1);
         assert!(with.contains(&format!(" config_lines: 21{end}")), "{with}");
         assert_eq!(with.matches(end).count(), with.matches('\n').count());
         assert_eq!(with_headstart(&with).unwrap(), with, "a second time changes nothing");
@@ -137,6 +139,27 @@ fn a_game_is_set_up_kept_up_to_date_and_put_back() {
         assert_eq!(std::fs::read_to_string(f).unwrap(), before);
         assert!(!f.with_file_name(BACKUP).exists());
     }
+}
+
+#[test]
+fn a_profile_that_does_not_read_the_plugin_is_found_while_the_game_runs() {
+    let pc = pc();
+    assert_eq!(pc.place.unread().unwrap(), Some(Unread::NoControls), "no profile yet");
+    let before = stock("\n", &[]);
+    pc.profile("steam_profiles/41", &before);
+    pc.place.set_up(&pc.dll).unwrap();
+    assert_eq!(pc.place.unread().unwrap(), None);
+
+    // A profile made since: American Truck Simulator had a folder for it and no controls.
+    std::fs::create_dir_all(pc.profiles.join("steam_profiles/42")).unwrap();
+    assert_eq!(pc.place.unread().unwrap(), Some(Unread::NoControls));
+    let made = pc.profile("steam_profiles/42", &before);
+    assert_eq!(pc.place.unread().unwrap(), Some(Unread::NoControls), "written in this run, after the game read them");
+    pc.place.set_up(&pc.dll).unwrap();
+    assert_eq!(pc.place.unread().unwrap(), None, "the next Play joins it");
+
+    std::fs::write(&made, "ScsC").unwrap();
+    assert_eq!(pc.place.unread().unwrap(), Some(Unread::NotUnderstood(made)));
 }
 
 #[test]
@@ -273,7 +296,7 @@ fn a_real_controls_file_goes_there_and_back() {
     for f in files.split(';') {
         let before = std::fs::read_to_string(f).unwrap();
         let with = with_headstart(&before).unwrap();
-        assert_eq!(with.matches("hstrack.").count(), NAMES.len(), "{f}");
+        assert_eq!(with.matches("hstrack.").count(), NAMES.len() + 1, "{f}");
         assert_eq!(without_headstart(&with).unwrap(), before, "{f}");
     }
 }

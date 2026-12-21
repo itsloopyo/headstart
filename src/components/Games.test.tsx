@@ -1690,9 +1690,9 @@ describe("Play of a game that loads HeadStart's plugin itself", () => {
     expect(container.textContent).toContain("settings.toml was changed outside HeadStart");
   });
 
-  it("says in the offer when the player has no profile in the game yet", async () => {
+  it("says in the offer when the game has no saved controls yet", async () => {
     await pressPlay({ profiles: 0 });
-    expect(dialog()!.textContent).toContain("You have no profile in the game yet");
+    expect(dialog()!.textContent).toContain("HeadStart found no saved controls in this game yet");
   });
 
   it("starts a game that is set up without asking", async () => {

@@ -83,6 +83,17 @@ pub struct Done {
     pub skipped: Vec<(PathBuf, String)>,
 }
 
+/// Why a running game may not read the plugin: it reads a profile's controls as it loads the
+/// profile, and HeadStart's lines were not in them.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// A game profile had no controls before this run. The game writes a new profile's later than
+    /// it reads them.
+    NoControls,
+    /// The controls file HeadStart cannot add itself to.
+    NotUnderstood(PathBuf),
+}
+
 impl Place {
     /// `root` is the folder the store installed the game in, `documents` the player's Documents.
     pub fn new(root: &Path, game: &Game, documents: &Path) -> Place {
@@ -129,8 +140,8 @@ impl Place {
         }
     }
 
-    /// Every game profile's controls file.
-    fn controls(&self) -> Result<Vec<PathBuf>, Msg> {
+    /// Every game profile's folder.
+    fn profiles(&self) -> Result<Vec<PathBuf>, Msg> {
         let mut found = Vec::new();
         for folder in PROFILE_FOLDERS {
             let dir = self.documents.join(folder);
@@ -140,14 +151,44 @@ impl Place {
                 Err(e) => return Err(format!("listing {}: {e}", dir.display()).into()),
             };
             for profile in listed {
-                let file = profile.map_err(|e| format!("listing {}: {e}", dir.display()))?.path().join(CONTROLS);
-                if file.is_file() {
-                    found.push(file);
+                let profile = profile.map_err(|e| format!("listing {}: {e}", dir.display()))?.path();
+                if profile.is_dir() {
+                    found.push(profile);
                 }
             }
         }
         found.sort();
         Ok(found)
+    }
+
+    /// Every game profile's controls file.
+    fn controls(&self) -> Result<Vec<PathBuf>, Msg> {
+        Ok(self.profiles()?.into_iter().map(|p| p.join(CONTROLS)).filter(|f| f.is_file()).collect())
+    }
+
+    /// Looks, with the game running from Play, for a profile that does not read the plugin. Which
+    /// profile the player chose is not known here.
+    pub fn unread(&self) -> Result<Option<Unread>, Msg> {
+        let profiles = self.profiles()?;
+        let mut none = profiles.is_empty();
+        for file in profiles.iter().map(|p| p.join(CONTROLS)) {
+            let bytes = match std::fs::read(&file) {
+                Ok(b) => b,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    none = true;
+                    continue;
+                }
+                Err(e) => return Err(format!("reading {}: {e}", file.display()).into()),
+            };
+            if controls::names_headstart(&bytes) {
+                continue;
+            }
+            if std::str::from_utf8(&bytes).map_or(true, |t| controls::with_headstart(t).is_err()) {
+                return Ok(Some(Unread::NotUnderstood(file)));
+            }
+            none = true;
+        }
+        Ok(none.then_some(Unread::NoControls))
     }
 
     /// What setting the game up would come to now. Changes nothing.

@@ -407,11 +407,22 @@ pub fn join(app: &AppHandle, dll: &Path, pid: u32) -> Result<Option<Load>, Msg> 
     }
     let stands = stand(app, dll, pid);
     let note = match &stands {
-        Ok(Load::On(_)) => msg!("auto.on"),
+        Ok(Load::On(_)) => unread(pid)?.unwrap_or_else(|| msg!("auto.on")),
         Ok(Load::Waiting(why)) | Err(why) => why.clone(),
     };
     app.state::<App>().auto_done.lock().insert(pid, Some(note));
     stands.map(Some)
+}
+
+/// Why the game in `pid` may not read the plugin it has loaded.
+fn unread(pid: u32) -> Result<Option<Msg>, Msg> {
+    let game = scs::running().map_err(|e| e.to_string())?.into_iter().find(|(p, _)| *p == pid).map(|(_, g)| g);
+    let place = VISITS.lock().values().find(|(i, _)| Some(i.game) == game).map(|(i, _)| i.place.clone());
+    let (Some(game), Some(place)) = (game, place) else { return Ok(None) };
+    Ok(place.unread()?.map(|why| match why {
+        scs::Unread::NoControls => msg!("plugin.no_controls", game = game.name()),
+        scs::Unread::NotUnderstood(file) => msg!("plugin.controls_unread", file = file.display().to_string()),
+    }))
 }
 
 fn stand(app: &AppHandle, dll: &Path, pid: u32) -> Result<Load, Msg> {
