@@ -32,6 +32,7 @@
 #include "dunia_state_discovery.h"
 #include "dunia_update.h"
 #include "dunia_vehicle_camera_discovery.h"
+#include "dunia_vehicle_lean.h"
 #include "dunia_view_frame.h"
 #include "dunia_weapon_view.h"
 #include "pose.h"
@@ -3549,7 +3550,9 @@ int main() {
     uht::test::Run("Discovery", [] { Discovery(); });
     uht::test::Run("EyeTrackerHold", [] { EyeTrackerHold(); });
     uht::test::Run("VehicleCameras", [] { VehicleCameras(); });
+    uht::test::Run("VehicleLeanHold", [] { VehicleLeanHold(); });
     uht::test::Run("CameraInUse", [] { CameraInUse(); });
+    uht::test::Run("ALeanAtAWallDoesNotGrowInAVehicle", [] { ALeanAtAWallDoesNotGrowInAVehicle(); });
     uht::test::Run("PvpRoundState", [] { PvpRoundState(); });
     uht::test::Run("DiscoveryX86", [] { DiscoveryX86(); });
     uht::test::Run("ReticleX86", [] { ReticleX86(); });

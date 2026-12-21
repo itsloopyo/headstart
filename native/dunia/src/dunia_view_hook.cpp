@@ -425,6 +425,8 @@ std::optional<Camera> DecideLocked(const std::uint8_t* src, const dunia::CameraL
             std::isfinite(fovRad) && fovRad > kMinFovRad && fovRad < kMaxFovRad ? fovRad * ::cameraunlock::math::kRadToDeg : 0.0;
         g.applier->Compute(reinterpret_cast<std::uintptr_t>(src), location, rotation, fovDeg, HeldBy, duniaupdate::Lean(),
                            g.sights);
+        duniaupdate::NoteLean(static_cast<float>(
+            std::hypot(location.x - cleanLocation.x, location.y - cleanLocation.y, location.z - cleanLocation.z)));
         Camera tracked = clean;
         dunia::frame::ToCamera(cleanLocation, cleanRotation, location, rotation, tracked.eye, tracked.forward, tracked.up);
         float cleanRows[3][4], drawnRows[3][4];

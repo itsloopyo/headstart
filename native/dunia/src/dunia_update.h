@@ -21,6 +21,8 @@
 // made the game exit), so the builder only asks: the camera update casts what
 // the builder last asked for after it has run, and the builder takes that
 // answer a frame later, moved by how far the eye has come along the lean since.
+// While a vehicle's camera is in use nothing is cast and the lean is held at zero
+// (dunia_vehicle_lean.h).
 namespace uht::duniaupdate {
 
 struct Options {
@@ -42,6 +44,10 @@ std::string Install(const dunia::ray::Query& query, const Options& options);
 
 // The wall check for the view being built: none when not installed.
 view::LeanQuery Lean();
+
+// How far the view just built leans, cm: what a vehicle's camera coming into use
+// eases down from.
+void NoteLean(float cm);
 
 // Whether the camera update has run in the last second on a live camera with
 // an owner, the player's camera, or on one of Options::vehicles.

@@ -23,6 +23,7 @@
 #include "dunia_eye_tracker.h"
 #include "dunia_frame.h"
 #include "dunia_lean_answer.h"
+#include "dunia_vehicle_lean.h"
 
 namespace uht::duniaupdate {
 namespace {
@@ -93,7 +94,8 @@ struct State {
     std::atomic<dunia::state::Round> round{dunia::state::Round::Unknown};
     std::atomic<ULONGLONG> sightsAt{0};
 
-    std::mutex lock;  // ask, answer, seq
+    std::mutex lock;  // ask, answer, seq, hold
+    dunia::vehicle::LeanHold hold;
     Ask ask;
     Answer answer;
     std::uint64_t seq = 0;
@@ -229,6 +231,7 @@ void CheckLean(void* camera, void* owner) {
     {
         std::lock_guard<std::mutex> hold(g.lock);
         g.answer = a;
+        g.hold.Answered();
     }
     g.answered.store(ask.seq, std::memory_order_relaxed);
 }
@@ -266,6 +269,16 @@ void HoldEyeTracker() {
         log::Line("eye tracker: head tracking is off, so the game's own eye tracking is back as its options have it%s", tail);
 }
 
+// What was asked and answered from the camera before is of another eye.
+void UseCamera(bool vehicle) {
+    std::lock_guard<std::mutex> hold(g.lock);
+    if (!g.hold.Use(vehicle, GetTickCount64())) return;
+    g.ask = {};
+    g.answer = {};
+    g.aimAsk = {};
+    g.aimDistance.reset();
+}
+
 // Every camera's update runs this one, the player's own included, which
 // UpdateDetour answers for.
 void* __fastcall CameraUpdateDetour(void* camera, float dt, std::uint32_t flags, void* r9) {
@@ -275,6 +288,8 @@ void* __fastcall CameraUpdateDetour(void* camera, float dt, std::uint32_t flags,
     if (kind == dunia::vehicle::Kind::Idle || kind == dunia::vehicle::Kind::Pawn) return result;
     const bool vehicle = kind == dunia::vehicle::Kind::Vehicle;
     if (vehicle) {
+        if (g.q.eyeTracker) HoldEyeTracker();
+        UseCamera(true);
         if (g.pvp) ReadRound();
         g.playerAt.store(GetTickCount64(), std::memory_order_relaxed);
     }
@@ -294,6 +309,7 @@ void __fastcall UpdateDetour(void* camera, float dt, std::uint32_t flags, void* 
     void* owner = reinterpret_cast<OwnerFn>(g.q.owner)(camera);
     if (!owner) return;
     g.otherCamera.store(0, std::memory_order_relaxed);
+    UseCamera(false);
     if (g.pvp) ReadRound();
     g.playerAt.store(GetTickCount64(), std::memory_order_relaxed);
     if (g.sights) ReadSights(owner);
@@ -306,6 +322,7 @@ void Note(int state) {
     const char* tail = g.stateLogs.Take();
     if (!tail) return;
     if (state == 1) log::Line("lean: the camera update answers the wall check; the lean is kept out of walls%s", tail);
+    else if (state == 2) log::Line("lean: a vehicle's camera is in use, whose walls are not checked; the lean is brought to zero and held there%s", tail);
     else log::Line("lean: the camera update has not answered the wall check for %llu ms; the lean is not kept out of walls%s", kFreshMs, tail);
 }
 
@@ -314,10 +331,17 @@ void Note(int state) {
 cam::LeanObstruction Asked(void*, const math::Vec3& start, const math::Vec3& direction, float maxDistance) {
     const ULONGLONG now = GetTickCount64();
     Answer a;
+    std::optional<float> held;
     {
         std::lock_guard<std::mutex> hold(g.lock);
         g.ask = {start, direction, maxDistance, ++g.seq, now};
         a = g.answer;
+        held = g.hold.Allowed(start, maxDistance, now);
+    }
+    if (held) {
+        g.firstUnanswered = 0;
+        Note(2);
+        return {true, true, *held};
     }
     if (!a.seq || now - a.at > kFreshMs) {
         // A lean that starts is answered from the next update; only asks
@@ -368,6 +392,11 @@ std::string Install(const dunia::ray::Query& query, const Options& options) {
 view::LeanQuery Lean() {
     if (!g.lean) return {};
     return {&Asked, nullptr};
+}
+
+void NoteLean(float cm) {
+    std::lock_guard<std::mutex> hold(g.lock);
+    g.hold.Leaned(cm, GetTickCount64());
 }
 
 bool PlayerCameraUpdating() {

@@ -19,7 +19,8 @@ weapon = "backend: native/dunia/src/dunia_view_hook.cpp: BuildDetour sets the he
 # foot, riding in a truck and leaning out of its window (seen 2026-12-15). The
 # third-person vehicle view, the passenger's, the helicopter's and the mortar's
 # are classes of their own and count as play too (read in FC_m64.dll, not yet
-# seen in the game; src/dunia_vehicle_camera_discovery.cpp).
+# seen in the game; src/dunia_vehicle_camera_discovery.cpp). The lean is held at
+# zero in one of those: its walls are not checked (src/dunia_vehicle_lean.h).
 [[gate]]
 kind = "while_false"
 path = "player_or_vehicle_camera"
