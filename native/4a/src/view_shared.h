@@ -114,12 +114,17 @@ bool InstallBlock(const Resolved& resolved, std::uintptr_t moduleBase, const pro
 // placement, and the crosshair's ticks (where discovery found them), then the
 // render camera's update.
 void InstallRenderCamera(const Resolved& resolved, std::uintptr_t moduleBase);
-// Zoom, the weapon view and the crosshair are said on or off once the block's
-// layout is checked on the first projection the update writes, and again
-// whenever the check changes its answer; these say which are asked for, and
-// whether the profile's [game] weapon and crosshair name the backend's
-// correction, which is then reported out of place while it is off.
-void SayOnLayoutCheck(bool zoom, bool weaponView, bool weaponDeclared, bool crosshair, bool crosshairDeclared);
+// What is said on or off once the block's layout is checked on the first
+// projection the update writes, and again whenever the check changes its answer.
+// A part whose `Declared` is set is one the profile's [game] weapon or crosshair
+// names the backend's correction for, and is reported out of place while it is off.
+struct LayoutFeatures {
+    bool zoom = false;
+    bool weaponView = false, weaponDeclared = false;
+    bool crosshair = false, crosshairDeclared = false;
+    bool prompt = false;
+};
+void SayOnLayoutCheck(const LayoutFeatures& features);
 
 // What the player gets on this build, said once the hooks are in.
 void SayFeatures(const Resolved& resolved, const profile::Profile& prof, bool follows);

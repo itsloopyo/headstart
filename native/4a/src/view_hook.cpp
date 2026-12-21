@@ -67,7 +67,11 @@ void SayFeatures(const Resolved& resolved, const profile::Profile& prof, bool fo
     if (renderCamera) {
         if (resolved.pick.camera) uht::hold::Installed("pick");
         else uht::hold::Missing("pick", "discovery did not find what the use key is aimed with, so what it takes follows the head");
-        SayOnLayoutCheck(zoomOn, weaponViewOn, weaponDeclared, crosshairOn, crosshairDeclared);
+        const bool promptOn = resolved.prompt.draw && projection;
+        if (!promptOn)
+            feature::Off("use-prompt", std::string("discovery ") + (resolved.prompt.draw ? "found no projection" : "did not find the use prompt's draw") +
+                                           ", so it stays in the middle of the screen");
+        SayOnLayoutCheck({zoomOn, weaponViewOn, weaponDeclared, crosshairOn, crosshairDeclared, promptOn});
     }
     if (!g_context.aiming.empty()) feature::On("ads");
     else if (!prof.ads) feature::Off("ads", uht::profile::AdsOff(prof, "no profile says when the sights are up"));

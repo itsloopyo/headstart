@@ -499,7 +499,7 @@ std::set<std::uint32_t> FunctionsReadingFloat(const Image& img, const Analysis& 
 
 // The widget field and its loader: the first direct call after the section's
 // name that is made with rcx loaded off a register plus a field.
-bool CrosshairWidget(const Analysis& an, std::uint32_t loader, std::uint32_t name, std::int64_t& widget, Fail& fail) {
+bool WidgetField(const Analysis& an, const char* section, std::uint32_t loader, std::uint32_t name, std::int64_t& widget, Fail& fail) {
     const Insns& code = an.Function(loader);
     std::size_t i = 0;
     while (i < code.size() && !(code[i].IsRipRelative() && code[i].RipTarget() == name)) ++i;
@@ -519,7 +519,7 @@ bool CrosshairWidget(const Analysis& an, std::uint32_t loader, std::uint32_t nam
         }
         if (field && insn::Clobbers(in, insn::kRcx)) field.reset();
     }
-    return fail("the function naming \"ui.ui_crosshair\" at %s makes no call with rcx loaded off a field after it", Hex(loader).c_str());
+    return fail("the function naming \"%s\" at %s makes no call with rcx loaded off a field after it", section, Hex(loader).c_str());
 }
 
 // Whether a call at `site` is made with rcx = [reg + widget].
@@ -657,16 +657,19 @@ bool FindCrosshair(const Image& img, const Analysis& an, Crosshair& out, Fail& f
     std::uint32_t loader = 0, name = 0;
     if (!FunctionReferencing(img, an, "ui.ui_crosshair", loader, name, fail)) return false;
     std::int64_t widget = 0;
-    if (!CrosshairWidget(an, loader, name, widget, fail)) return false;
+    if (!WidgetField(an, "ui.ui_crosshair", loader, name, widget, fail)) return false;
     const std::set<std::uint32_t> wide = FunctionsReadingFloat(img, an, kHalfWidth);
     std::vector<Crosshair> found;
     for (const std::uint32_t fn : FunctionsReadingFloat(img, an, kHalfHeight)) {
         if (!wide.count(fn)) continue;
         std::optional<Crosshair> draw = CrosshairDraw(an, fn);
         if (!draw) continue;
-        bool reached = false;
-        for (const cameraunlock::memory::x64::Ref& r : an.RelTo(fn)) reached = reached || CalledWithWidget(an, r.site, widget);
-        if (!reached) continue;
+        std::set<std::uint32_t> callers;
+        for (const cameraunlock::memory::x64::Ref& r : an.RelTo(fn))
+            if (CalledWithWidget(an, r.site, widget)) callers.insert(an.PrimaryOf(r.site));
+        if (callers.empty()) continue;
+        // More than one leaves the prompt without the function it is drawn in.
+        if (callers.size() == 1) draw->drawnIn = *callers.begin();
         found.push_back(std::move(*draw));
     }
     if (found.size() != 1)
@@ -674,6 +677,23 @@ bool FindCrosshair(const Image& img, const Analysis& an, Crosshair& out, Fail& f
                     found.size(), Hex(static_cast<std::uint32_t>(widget)).c_str());
     if (!FindViewportSetter(img, an, found[0], fail)) return false;
     out = std::move(found[0]);
+    return true;
+}
+
+bool FindUsePrompt(const Image& img, const Analysis& an, const Crosshair& crosshair, UsePrompt& out, Fail& fail) {
+    constexpr const char* kSection = "ui.ui_use_objects_icons";
+    if (!crosshair.drawnIn) return fail("no one function draws the hud's crosshair, so its other widgets' draws are unknown");
+    std::uint32_t loader = 0, name = 0;
+    if (!FunctionReferencing(img, an, kSection, loader, name, fail)) return false;
+    std::int64_t widget = 0;
+    if (!WidgetField(an, kSection, loader, name, widget, fail)) return false;
+    std::set<std::uint32_t> draws;
+    for (const Insn& in : an.Function(crosshair.drawnIn))
+        if (insn::IsCall(in) && CalledWithWidget(an, in.rva, widget)) draws.insert(in.target);
+    if (draws.size() != 1)
+        return fail("the hud's draw at %s hands the widget at +%s to %zu functions, not one", Hex(crosshair.drawnIn).c_str(),
+                    Hex(static_cast<std::uint32_t>(widget)).c_str(), draws.size());
+    out = {*draws.begin()};
     return true;
 }
 

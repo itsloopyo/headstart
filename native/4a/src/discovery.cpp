@@ -46,6 +46,13 @@ bool ResolveRenderCamera(const Image& img, const Analysis& an, Resolved& r, Fail
         r.notes.push_back("discovery: no use pick, so what the use key takes follows the head: " + pickStep.why);
     else
         r.notes.push_back("discovery: what the use key takes is picked off the camera block by " + Hex(r.pick.camera));
+    if (!r.crosshair.returns.empty()) {
+        Optional promptStep;
+        if (!FindUsePrompt(img, an, r.crosshair, r.prompt, promptStep.fail))
+            r.notes.push_back("discovery: no use prompt, so it stays in the middle of the screen: " + promptStep.why);
+        else
+            r.notes.push_back("discovery: the use prompt is drawn by " + Hex(r.prompt.draw));
+    }
     Optional hudStep;
     HudPlacement hud;
     HudFov hudFov;

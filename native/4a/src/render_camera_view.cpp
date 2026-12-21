@@ -39,16 +39,11 @@ Pipeline g_pipeline;
 // straight through, so the pose is stepped once a frame.
 std::atomic<void*> g_camera{nullptr};
 bool g_loggedOtherCamera = false;
-// Whether the profile keeps zoom compensation, the weapon view and the
-// crosshair on: their feature lines wait for the layout check. The check runs on the render thread
+// What waits for the layout check to be said on or off. The check runs on the render thread
 // and may settle before the install hands these over, so both sides take the
 // lock and whichever comes second says the lines.
 std::mutex g_sayLock;
-bool g_zoomOn = false;
-bool g_weaponViewOn = false;
-bool g_weaponDeclared = false;
-bool g_crosshairOn = false;
-bool g_crosshairDeclared = false;
+LayoutFeatures g_layoutFeatures;
 enum class Layout { Unseen, Holds, Fails };
 std::atomic<Layout> g_layout{Layout::Unseen};
 
@@ -434,26 +429,52 @@ bool IsCrosshairTick(std::uintptr_t ret) {
     return false;
 }
 
-std::uintptr_t __fastcall ElementDrawDetour(void* element, float alpha, std::uintptr_t a3, float a4, std::uintptr_t a5, std::uintptr_t a6,
-                                            std::uintptr_t a7) {
-    if (!IsCrosshairTick(reinterpret_cast<std::uintptr_t>(_ReturnAddress()))) return g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7);
+// Runs `draw`, a draw of the UI's, with the viewport moved onto the clean aim,
+// or not at all when that is not on the screen.
+template <class Draw>
+void DrawOnAim(const char* what, std::atomic<bool>& loggedShifted, std::atomic<bool>& loggedBehind, Draw draw) {
     AcquireSRWLockShared(&g_shiftLock);
     const Aim aim = g_aim;
     const ScreenShift shift = g_shift;
     ReleaseSRWLockShared(&g_shiftLock);
-    if (aim == Aim::Middle) return g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7);
+    if (aim == Aim::Middle) {
+        draw();
+        return;
+    }
     if (aim == Aim::Behind) {
-        if (!g_loggedBehind.exchange(true)) log::Line("crosshair: the clean aim is behind the drawn view or far off the screen, so the crosshair is not drawn");
-        return 0;
+        if (!loggedBehind.exchange(true)) log::Line("%s: the clean aim is behind the drawn view or far off the screen, so it is not drawn", what);
+        return;
     }
     const Viewport ui = *reinterpret_cast<const Viewport*>(g_viewportContext + g_crosshair.viewport);
     const Viewport moved = Moved(ui, shift);
-    g_setViewport(g_viewportContext, moved.x, moved.y, moved.width, moved.height, 0.0f, 1.0f);
-    const std::uintptr_t result = g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7);
-    g_setViewport(g_viewportContext, ui.x, ui.y, ui.width, ui.height, 0.0f, 1.0f);
-    if (!g_loggedShifted.load(std::memory_order_relaxed) && (moved.x != ui.x || moved.y != ui.y) && !g_loggedShifted.exchange(true))
-        log::Line("crosshair: the crosshair was drawn on the clean aim, %d across and %d down in pixels, in a UI %d by %d at %d %d", moved.x - ui.x,
-                  moved.y - ui.y, ui.width, ui.height, ui.x, ui.y);
+    __try {
+        g_setViewport(g_viewportContext, moved.x, moved.y, moved.width, moved.height, 0.0f, 1.0f);
+        draw();
+    } __finally {
+        g_setViewport(g_viewportContext, ui.x, ui.y, ui.width, ui.height, 0.0f, 1.0f);
+    }
+    if (!loggedShifted.load(std::memory_order_relaxed) && (moved.x != ui.x || moved.y != ui.y) && !loggedShifted.exchange(true))
+        log::Line("%s: drawn on the clean aim, %d across and %d down in pixels, in a UI %d by %d at %d %d", what, moved.x - ui.x, moved.y - ui.y,
+                  ui.width, ui.height, ui.x, ui.y);
+}
+
+std::uintptr_t __fastcall ElementDrawDetour(void* element, float alpha, std::uintptr_t a3, float a4, std::uintptr_t a5, std::uintptr_t a6,
+                                            std::uintptr_t a7) {
+    if (!IsCrosshairTick(reinterpret_cast<std::uintptr_t>(_ReturnAddress()))) return g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7);
+    std::uintptr_t result = 0;
+    DrawOnAim("crosshair", g_loggedShifted, g_loggedBehind, [&] { result = g_originalElementDraw(element, alpha, a3, a4, a5, a6, a7); });
+    return result;
+}
+
+// The use prompt (discovery.h, FindUsePrompt), which the game draws in the
+// crosshair's place, moved with it.
+using PromptDrawFn = std::uintptr_t(__fastcall*)(void* widget, float alpha, std::uintptr_t held, std::uintptr_t a4);
+PromptDrawFn g_originalPromptDraw = nullptr;
+std::atomic<bool> g_loggedPromptShifted{false}, g_loggedPromptBehind{false};
+
+std::uintptr_t __fastcall PromptDrawDetour(void* widget, float alpha, std::uintptr_t held, std::uintptr_t a4) {
+    std::uintptr_t result = 0;
+    DrawOnAim("use prompt", g_loggedPromptShifted, g_loggedPromptBehind, [&] { result = g_originalPromptDraw(widget, alpha, held, a4); });
     return result;
 }
 
@@ -466,24 +487,27 @@ void Multiply(const float (&a)[16], const float (&b)[16], float (&out)[16]) {
 // checked on the first perspective projection the update writes: discovery
 // takes the layout from Metro Exodus's, and a block that is laid out otherwise
 // keeps its FOV unread rather than scaled in the wrong place.
-void SayLayout(bool zoom, bool weaponView, bool weaponDeclared, bool crosshair, bool crosshairDeclared, bool holds) {
-    constexpr const char* kWeaponWhy =
-        "the camera block's view-projection is not its view times the projection read, so the hud's FOV is unknown";
-    constexpr const char* kCrosshairWhy =
-        "the camera block's view-projection is not its view times the projection read, so the crosshair stays in the middle of the screen";
-    if (holds) {
-        if (zoom) feature::On("zoom");
-        if (weaponView && weaponDeclared) uht::hold::Installed("weapon-view");
-        else if (weaponView) feature::On("weapon-view");
-        if (crosshair && crosshairDeclared) uht::hold::Installed("crosshair");
-        else if (crosshair) feature::On("crosshair");
-    } else {
-        if (zoom) feature::Off("zoom", "the camera block's view-projection is not its view times the projection read, so the FOV goes unread");
-        if (weaponView && weaponDeclared) uht::hold::Missing("weapon-view", kWeaponWhy);
-        else if (weaponView) feature::Off("weapon-view", std::string(kWeaponWhy) + " and the hands and weapon turn with the head");
-        if (crosshair && crosshairDeclared) uht::hold::Missing("crosshair", kCrosshairWhy);
-        else if (crosshair) feature::Off("crosshair", kCrosshairWhy);
-    }
+void SayPart(const char* part, bool declared, const std::string& why) {
+    if (declared && why.empty()) uht::hold::Installed(part);
+    else if (declared) uht::hold::Missing(part, why);
+    else if (why.empty()) feature::On(part);
+    else feature::Off(part, why);
+}
+
+void SayLayout(const LayoutFeatures& f, bool holds) {
+    const std::string layout = "the camera block's view-projection is not its view times the projection read, so ";
+    if (f.zoom && holds) feature::On("zoom");
+    else if (f.zoom) feature::Off("zoom", layout + "the FOV goes unread");
+    if (f.weaponView)
+        SayPart("weapon-view", f.weaponDeclared,
+                !holds ? layout + "the hud's FOV is unknown" + (f.weaponDeclared ? "" : " and the hands and weapon turn with the head")
+                       : "");
+    if (f.crosshair)
+        SayPart("crosshair", f.crosshairDeclared,
+                !holds ? layout + "the crosshair stays in the middle of the screen"
+                       : "");
+    if (f.prompt && holds) feature::On("use-prompt");
+    else if (f.prompt) feature::Off("use-prompt", layout + "the use prompt stays in the middle of the screen");
 }
 
 // Checked again on every update until it holds, so a layout that fails on one
@@ -504,7 +528,7 @@ bool LayoutHolds(std::uint8_t* block) {
     else log::Line("view: the camera block's +0xC0 is not its +0x40 times its +0x80, so the FOV goes unread and GameFov is not drawn");
     std::lock_guard<std::mutex> lock(g_sayLock);
     g_layout = same ? Layout::Holds : Layout::Fails;
-    SayLayout(g_zoomOn, g_weaponViewOn, g_weaponDeclared, g_crosshairOn, g_crosshairDeclared, same);
+    SayLayout(g_layoutFeatures, same);
     return same;
 }
 
@@ -637,21 +661,21 @@ void InstallRenderCamera(const Resolved& resolved, std::uintptr_t moduleBase) {
         log::Line("view: made the hook on the UI's element draw at RVA 0x%X; the crosshair's ticks are drawn on the game's aim",
                   resolved.crosshair.elementDraw);
     }
+    if (resolved.prompt.draw) {
+        Hook(moduleBase + resolved.prompt.draw, reinterpret_cast<void*>(&PromptDrawDetour), reinterpret_cast<void**>(&g_originalPromptDraw),
+             "the use prompt's draw");
+        log::Line("view: made the hook on the use prompt's draw at RVA 0x%X; it is drawn on the game's aim", resolved.prompt.draw);
+    }
     Hook(moduleBase + resolved.pipeline.viewBuilder, reinterpret_cast<void*>(&UpdateDetour), reinterpret_cast<void**>(&g_originalUpdate),
          "the render camera's update");
     log::Line("view: made the hook on the render camera's update at RVA 0x%X for the camera block at RVA 0x%X", resolved.pipeline.viewBuilder,
               resolved.pipeline.cameraBlock);
 }
 
-void SayOnLayoutCheck(bool zoom, bool weaponView, bool weaponDeclared, bool crosshair, bool crosshairDeclared) {
+void SayOnLayoutCheck(const LayoutFeatures& features) {
     std::lock_guard<std::mutex> lock(g_sayLock);
-    if (zoom) g_zoomOn = true;
-    if (weaponView) g_weaponViewOn = true;
-    g_weaponDeclared = weaponDeclared;
-    if (crosshair) g_crosshairOn = true;
-    g_crosshairDeclared = crosshairDeclared;
-    if (const Layout layout = g_layout.load(); layout != Layout::Unseen)
-        SayLayout(zoom, weaponView, weaponDeclared, crosshair, crosshairDeclared, layout == Layout::Holds);
+    g_layoutFeatures = features;
+    if (const Layout layout = g_layout.load(); layout != Layout::Unseen) SayLayout(features, layout == Layout::Holds);
 }
 
 }  // namespace uht::four_a::view

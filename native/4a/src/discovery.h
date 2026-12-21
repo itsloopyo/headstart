@@ -122,6 +122,8 @@ struct Crosshair {
     std::uint32_t setViewport = 0;
     std::uint32_t context = 0;
     std::uint32_t viewport = 0;
+    // The function that draws the hud's widgets, the crosshair's among them.
+    std::uint32_t drawnIn = 0;
 
     bool operator==(const Crosshair&) const = default;
 };
@@ -134,6 +136,14 @@ struct PickCamera {
     std::uint32_t camera = 0;
 
     bool operator==(const PickCamera&) const = default;
+};
+
+// The Redux games' use prompt (FindUsePrompt): draw(widget, alpha, held) draws
+// the icons and the text of what the use key would take.
+struct UsePrompt {
+    std::uint32_t draw = 0;
+
+    bool operator==(const UsePrompt&) const = default;
 };
 
 // Metro Exodus's first-person items (FindHudSync). Every attached item's
@@ -169,9 +179,10 @@ struct Resolved {
     // RenderCamera only: the crosshair's ticks and their draw, all zero when
     // it was not found and the crosshair stays in the middle of the screen.
     Crosshair crosshair;
-    // RenderCamera only: what the use key takes, zero when not found, and it
-    // then follows the head.
+    // RenderCamera only: what the use key takes and its prompt, zero when not
+    // found: the pick then follows the head, or the prompt stays in the middle.
     PickCamera pick;
+    UsePrompt prompt;
     // Block only: where the first-person items are placed, all zero when it
     // was not found and a lean still shows the sides of the gun.
     HudSync hudSync;
@@ -297,6 +308,12 @@ bool FindCrosshair(const Image& img, const Analysis& an, Crosshair& out, Fail& f
 // (0x398CF0) are its callers. The block is head-posed and this goes past the
 // player's eye, so what the use key took followed the head.
 bool FindPickCamera(const Image& img, const Analysis& an, const Pipeline& pipeline, const BlockRows& rows, PickCamera& out, Fail& fail);
+
+// The use prompt's draw (metro.exe 0x533EC0, 2026 Steam build). The hud keeps
+// its widget at the field it loads "ui.ui_use_objects_icons" into, as it does
+// the crosshair's, and the function that draws the crosshair's widget
+// (`crosshair.drawnIn`) hands this one to one callee, its draw.
+bool FindUsePrompt(const Image& img, const Analysis& an, const Crosshair& crosshair, UsePrompt& out, Fail& fail);
 
 // The function that reads the console variable "hud_sync_with_camera" (the
 // variable's record keeps its value inside itself, and the one slot that

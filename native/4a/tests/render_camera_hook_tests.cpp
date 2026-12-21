@@ -12,11 +12,15 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <cameraunlock/logging/file_log.h>
 
 #include "aim_hold.h"
 #include "frame.h"
@@ -44,13 +48,14 @@ UiContext g_ui{{}, {0, 0, 1280, 720}};
 float g_hudCameraFov = 1.0f, g_hudScaleFov = kHudScale, g_hudItemFov = 1.0f;
 
 // What the stand-ins do on their next call, and what they saw.
-bool g_throwInBuild = false;
+bool g_throwInBuild = false, g_throwInDraw = false;
 const float* g_pickReads = nullptr;
 std::function<void()> g_inPickBuild, g_afterPickRead, g_afterEyeRead, g_afterRightRead;
 std::uintptr_t g_placeReturn = 0;
 float g_placed[16];
 std::vector<std::uintptr_t> g_drawReturns;
 std::vector<Viewport> g_drawnIn;
+Viewport g_promptIn{};
 
 void Multiply4(const float* a, const float* b, float* out) {
     for (int r = 0; r < 4; ++r)
@@ -142,7 +147,12 @@ __declspec(noinline) void StandInSetViewport(void* context, std::int32_t x, std:
 __declspec(noinline) std::uintptr_t StandInElementDraw(void*, float, std::uintptr_t, float, std::uintptr_t, std::uintptr_t, std::uintptr_t) {
     g_drawReturns.push_back(reinterpret_cast<std::uintptr_t>(_ReturnAddress()));
     g_drawnIn.push_back(g_ui.viewport);
+    if (g_throwInDraw) throw std::runtime_error("draw");
     return 7;
+}
+__declspec(noinline) std::uintptr_t StandInPromptDraw(void*, float alpha, std::uintptr_t held, std::uintptr_t) {
+    g_promptIn = g_ui.viewport;
+    return held + static_cast<std::uintptr_t>(alpha);
 }
 // Two ticks of the crosshair, then an element that is not one.
 __declspec(noinline) std::uintptr_t StandInHudDraw() {
@@ -159,6 +169,11 @@ Fn* Entry(Fn* fn) {
     return held;
 }
 
+std::string ReadFile(const std::wstring& path) {
+    std::ifstream in(path.c_str());
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
 }  // namespace
 
 void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
@@ -170,6 +185,11 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
             if (!(std::fabs(double(a[i]) - b[i]) <= tolerance)) return false;
         return true;
     };
+
+    wchar_t temp[MAX_PATH];
+    GetTempPathW(MAX_PATH, temp);
+    const std::wstring logFile = std::wstring(temp) + L"uht-4a-hooks-" + std::to_wstring(GetCurrentProcessId()) + L".log";
+    cameraunlock::logging::Open(logFile);
 
     // The game's own camera: pitched and yawed, away from the world's middle.
     const float level[3] = {0, 0, 1}, up[3] = {0, 1, 0}, at[3] = {2, 3, 4};
@@ -201,7 +221,8 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
     found.hudFov = {rva(&g_hudCameraFov), rva(&g_hudScaleFov), rva(&g_hudItemFov)};
     found.crosshair = {rva(&StandInElementDraw),
                        {static_cast<std::uint32_t>(g_drawReturns[0] - base), static_cast<std::uint32_t>(g_drawReturns[1] - base)},
-                       rva(&StandInSetViewport), rva(&g_ui), offsetof(UiContext, viewport)};
+                       rva(&StandInSetViewport), rva(&g_ui), offsetof(UiContext, viewport), rva(&StandInHudDraw)};
+    found.prompt = {rva(&StandInPromptDraw)};
     profile::Profile prof;
     prof.crosshair = prof.weapon = "backend: the stand-ins";
 
@@ -305,7 +326,7 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
     Entry(StandInFrustumBuild)(direct, g_block + 48, 0);
     check(threw && same(direct, g_block + 48, 16, 0), "a pick that throws leaves no turn behind for the next frustum");
 
-    // The crosshair and the gun, on the clean aim.
+    // The crosshair, the prompt and the gun, on the clean aim.
     double along = 0, across = 0, above = 0;
     for (int i = 0; i < 3; ++i) {
         along += double(g_cam.forward[i]) * g_block[4 + i];
@@ -322,6 +343,17 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
     const std::uintptr_t drew = Entry(StandInHudDraw)();
     check(drew == 21 && g_drawnIn.size() == 3 && onTarget(g_drawnIn[0]) && onTarget(g_drawnIn[1]), "the crosshair's ticks are drawn on the clean aim");
     check(g_drawnIn.size() == 3 && isUi(g_drawnIn[2]) && isUi(g_ui.viewport), "another element is not, and the viewport is put back");
+    check(Entry(StandInPromptDraw)(&g_ui, 1.0f, 4, 0) == 5 && onTarget(g_promptIn) && isUi(g_ui.viewport), "the use prompt is drawn there too");
+    g_throwInDraw = true;
+    threw = false;
+    try {
+        Entry(StandInHudDraw)();
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    g_throwInDraw = false;
+    check(threw && isUi(g_ui.viewport), "a draw that throws leaves the viewport where it was");
+
     const auto gunAt = [&](double& gx, double& gy) {
         Entry(StandInHudManager)(&g_hud, 0, 0, 0);
         const double hudM11 = 1.0 / std::tan(kHudScale * std::atan(1.0 / kM11));
@@ -345,5 +377,15 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
     without.pick = {};
     std::string missing = says(without);
     check(has(missing, "the pick is not in place") && !has(missing, "crosshair") && !has(missing, "weapon-view"), "a pick not found is out of place alone: " + missing);
+    without = found;
+    without.prompt = {};
+    missing = says(without);
+    check(missing.empty(), "a prompt not found is no part of the aim: " + missing);
     check(says(found).empty(), "and with everything found again nothing is");
+    cameraunlock::logging::Close();
+    const std::string log = ReadFile(logFile);
+    const std::size_t off = log.rfind("feature: use-prompt off: discovery did not find the use prompt's draw");
+    check(off != std::string::npos && log.find("feature: use-prompt on") < off && log.rfind("feature: use-prompt on") > off,
+          "the prompt has a feature line of its own, on and off");
+    DeleteFileW(logFile.c_str());
 }

@@ -1033,12 +1033,35 @@ struct RenderSynthetic {
             Bytes({0x5B});  // pop rbx
             Bytes({0xC3});  // ret
         });
-        Function([&] {
+        hudDraw = Function([&] {
             Bytes({0x49, 0x8B, 0x8F}), disp(handed);  // mov rcx, [r15 + handed]
             Rip({0xE8}, crosshairDraw);               // call draw
+            for (const std::uint32_t draw : promptDraws) {
+                Bytes({0x49, 0x8B, 0x8F}), disp(0x1A0);  // mov rcx, [r15 + 0x1A0]
+                Rip({0xE8}, draw);                       // call draw
+            }
             Bytes({0xC3});                            // ret
         });
     }
+    std::uint32_t hudDraw = 0;
+
+    // The use prompt in the shape FindUsePrompt matches: its section is loaded
+    // into the hud's widget at +0x1A0, which the hud's draw then hands to each
+    // of `draws` functions. Goes before AddCrosshair, which writes that draw.
+    std::vector<std::uint32_t> promptDraws;
+    void AddUsePrompt(int draws) {
+        const std::uint32_t name = kRdata + 0x240;
+        std::memcpy(&image[name], "ui.ui_use_objects_icons", 24);
+        const std::uint32_t load = Function([&] { Bytes({0xC3}); });  // ret
+        Function([&] {
+            Rip({0x48, 0x8D, 0x05}, name);                      // lea rax, [rip + "ui.ui_use_objects_icons"]
+            Bytes({0x48, 0x8B, 0x8B, 0xA0, 0x01, 0x00, 0x00});  // mov rcx, [rbx + 0x1A0]
+            Rip({0xE8}, load);                                  // call load
+            Bytes({0xC3});                                      // ret
+        });
+        for (int i = 0; i < draws; ++i) promptDraws.push_back(Function([&] { Bytes({0xC3}); }));  // ret
+    }
+
     // The use pick's camera in the shape FindPickCamera matches: the block's
     // position copied whole through r8, its forward through r9, the rows of
     // its view read up to `viewRows`, and a frustum built in the second
@@ -1105,6 +1128,7 @@ void RenderCameraImages() {
         expected.setViewport = s.setViewport;
         expected.context = RenderSynthetic::viewportContext;
         expected.viewport = 0x1A0;
+        expected.drawnIn = s.hudDraw;
         if (r.found && !(r.found->crosshair == expected))
             for (const std::string& n : r.found->notes) std::printf("    %s\n", n.c_str());
         Check(r.found && r.found->crosshair == expected && expected.returns.size() == 4,
@@ -1168,6 +1192,23 @@ void RenderCameraImages() {
         noPick({{3, true}}, "one that leaves out a row of the view is not it");
         noPick({{4, false}}, "nor one that builds the frustum in its first argument");
         noPick({{4, true}, {4, true}}, "and two are not told apart");
+    }
+    {
+        RenderSynthetic s;
+        s.AddUsePrompt(1);
+        s.AddCrosshair({0x80, 0x100, 0x180, 0x200}, 0x180);
+        const Resolution r = Resolve(s.View(), profile::Profile{});
+        Check(r.found && r.found->prompt == UsePrompt{s.promptDraws[0]},
+              "the use prompt's draw is what the hud's draw hands the widget it loads \"ui.ui_use_objects_icons\" into");
+    }
+    {
+        RenderSynthetic s;
+        s.AddUsePrompt(2);
+        s.AddCrosshair({0x80, 0x100, 0x180, 0x200}, 0x180);
+        const Resolution r = Resolve(s.View(), profile::Profile{});
+        Check(r.found && !r.found->crosshair.returns.empty() && r.found->prompt == UsePrompt{} &&
+                  HasNote(*r.found, "discovery: no use prompt, so it stays in the middle of the screen: the hud's draw at"),
+              "a widget handed to two functions leaves the prompt in the middle, and the crosshair as it was");
     }
     const auto sway = [](int shape) {
         return Resolve(RenderSynthetic({0x60, 0x78, 0x6C}, false, true, 1, RenderSynthetic::kMovRdiR8, true, 1, 1, shape).View(), profile::Profile{});
@@ -1923,11 +1964,13 @@ void InstalledGame(const std::string& path) {
         // tick's place at +0x44 and +0x48 of the elements at +0x80, +0x100,
         // +0x180 and +0x200 and hands each to 0x67DBE0; the hud manager's
         // update hands the draw [r15 + 0x180] at 0x285006.
-        Check(r.found->crosshair == Crosshair{0x67DBE0, {0x52114C, 0x521172, 0x521198, 0x5211BE}, 0xEDA90, 0xF54EE0, 0x1A0},
+        Check(r.found->crosshair == Crosshair{0x67DBE0, {0x52114C, 0x521172, 0x521198, 0x5211BE}, 0xEDA90, 0xF54EE0, 0x1A0, 0x284710},
               "the crosshair's four ticks are handed to the element draw at 0x67DBE0, and 0xEDA90 sets the viewport 0xF54EE0 keeps at +0x1A0");
         // Read off this build's code: the pick 0x397F60 gets its frustum,
-        // position and forward from 0x399220.
+        // position and forward from 0x399220, and 0x284710 hands the widget
+        // at +0x1A0 to 0x533EC0 at 0x284F79 and 0x285039.
         Check(r.found->pick == PickCamera{0x399220}, "what the use key takes is picked off the block by 0x399220");
+        Check(r.found->prompt == UsePrompt{0x533EC0}, "and its prompt is drawn by 0x533EC0");
     }
 
     // The Enhanced Edition, Steam, 2026-08-27 (TimeDateStamp 0x6A9046B0,
