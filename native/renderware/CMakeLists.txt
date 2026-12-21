@@ -35,7 +35,8 @@ endif()
 # The profile reader, the code shapes, camera discovery and memory checks: no
 # hooks, so the tests and rw_scan run them outside a game.
 add_library(uht_rw_core STATIC src/rw_profile.cpp src/rw_layout.cpp src/rw_find.cpp src/rw_camera.cpp src/memory.cpp src/rw_live.cpp src/rw_head.cpp
-    src/rw_first_person.cpp src/rw_first_person_skeletons.cpp src/rw_skeleton.cpp src/rw_fxaa_shader.cpp src/rw_copies.cpp src/rw_clip2d.cpp src/rw_lean.cpp src/rw_reticle.cpp)
+    src/rw_first_person.cpp src/rw_first_person_skeletons.cpp src/rw_skeleton.cpp src/rw_fxaa_shader.cpp src/rw_copies.cpp src/rw_clip2d.cpp src/rw_lean.cpp src/rw_reticle.cpp
+    src/rw_entity_cull_verdicts.cpp src/rw_glow_math.cpp)
 target_include_directories(uht_rw_core PUBLIC src)
 target_link_libraries(uht_rw_core PUBLIC uht_common cameraunlock d3dcompiler)
 
@@ -51,6 +52,8 @@ add_library(UniversalHeadTracking.RenderWare SHARED
     src/rw_d3d9_reset.cpp
     src/rw_video_modes.cpp
     src/rw_widescreen.cpp
+    src/rw_entity_cull.cpp
+    src/rw_glow.cpp
 )
 uht_backend_entry(UniversalHeadTracking.RenderWare uht::rw)
 set_target_properties(UniversalHeadTracking.RenderWare PROPERTIES OUTPUT_NAME UniversalHeadTracking.RenderWare.x86)

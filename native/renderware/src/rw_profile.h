@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "profile_shared.h"
@@ -332,6 +334,42 @@ struct Widescreen {
     int frustumStride = 12;
 };
 
+// [entity_cull]: a game that picks the objects it draws against a frustum of
+// its own, worked out from the clean camera before the pose goes on
+// (rw_entity_cull.h). Every name is a [[find]] capture. `render` is the world
+// render, `sphere_test` and `box_test` the tests of an object against the
+// frustum's bounding sphere and against its planes. `set_angles`,
+// `set_corners`, `set_planes` and `set_sphere` work a frustum out from its
+// angles, its reach and the camera's matrix. `volume` and `sphere` are the
+// game's own, `matrix` where the volume keeps its pointer to that matrix, and
+// `far` the reach. The `entity_` names are offsets in an object: its bounding
+// sphere, the plane it last failed against, its flags and the frame it was
+// last drawn in.
+struct EntityCull {
+    std::string render, sphereTest, boxTest, setAngles, setCorners, setPlanes, setSphere;
+    std::string volume, sphere, matrix, farDistance;
+    std::string entitySphere, entityFirstPlane, entityFlags, entityLastDrawn;
+};
+// The room the backend gives a frustum of its own; Manhunt's takes 0x88 bytes.
+inline constexpr std::size_t kCullVolumeRoom = 0x100;
+
+// [glow]: a light's glow the game draws as a 2D sprite sized as a fraction of
+// the screen (rw_glow.h). Every name is a [[find]] capture. `draw` draws one
+// glow, called with the camera and the glow; `sprite` is the 2D sprite it
+// calls, and `sprite_return` where that call returns to. `position` and
+// `flags` are offsets in a glow, `distance` the global it leaves the glow's
+// distance from the eye in, `depth_scale` and `depth_shift` the RwCamera's
+// fields a 2D depth is worked out from. It draws through [widescreen] device.
+struct Glow {
+    std::string draw, sprite, spriteReturn, position, flags, distance, depthScale, depthShift;
+};
+// How much of an RwCamera a glow is drawn from: all of RenderWare 3.6's own.
+inline constexpr std::size_t kGlowCameraRoom = 0x184;
+
+// The [entity_cull] and [glow] keys, each with the capture it names.
+std::vector<std::pair<const char*, std::string EntityCull::*>> EntityCullKeys();
+std::vector<std::pair<const char*, std::string Glow::*>> GlowKeys();
+
 struct Profile : uht::profile::Shared<Path> {
     double unitsPerMetre = 1.0;
     // [world] up = "y": the world has Y up, not Z.
@@ -359,6 +397,11 @@ struct Profile : uht::profile::Shared<Path> {
     // the posed view. Without it the pose goes on as the camera begins its
     // update, after the game has culled with the clean view.
     std::string poseAt;
+    // [render] world_into_texture: the game may draw its world with the scene
+    // camera on a texture in place of the screen (Manhunt's screen filter),
+    // set after pose_at and taken off before the HUD. The pose, the widened
+    // window and the crosshair put on at pose_at stay on through those draws.
+    bool worldIntoTexture = false;
     std::vector<CameraCopy> copies;
     std::optional<Reticle> reticle;
     std::optional<Collision> collision;
@@ -371,6 +414,8 @@ struct Profile : uht::profile::Shared<Path> {
     std::optional<Fxaa> fxaa;
     std::optional<VideoModes> videoModes;
     std::optional<Widescreen> widescreen;
+    std::optional<EntityCull> entityCull;
+    std::optional<Glow> glow;
     std::map<std::string, std::map<std::string, std::int64_t>> names;
     std::vector<find::Shape> finds;
     std::map<std::string, ValueSpec> values;

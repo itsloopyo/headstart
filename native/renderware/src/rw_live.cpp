@@ -301,6 +301,28 @@ std::string WhyNotNearPlane(const profile::Profile& p) {
     return why;
 }
 
+// Why a part made of captures cannot run: the first of them the shapes did not find, or empty.
+template <typename Part>
+std::string WhyNotCaptures(const Part& part, const std::vector<std::pair<const char*, std::string Part::*>>& keys) {
+    for (const auto& [key, field] : keys)
+        if (!Found(part.*field)) return "no [[find]] turned up " + part.*field;
+    return {};
+}
+
+std::string WhyNotEntityCull(const profile::EntityCull& c) {
+    if (std::string why = WhyNotCaptures(c, profile::EntityCullKeys()); !why.empty()) return why;
+    const std::uint32_t volume = *Found(c.volume), matrix = *Found(c.matrix);
+    if (matrix < volume || matrix - volume > profile::kCullVolumeRoom - sizeof(std::uint32_t)) return c.matrix + " does not lie in " + c.volume;
+    return {};
+}
+
+std::string WhyNotGlow(const profile::Glow& g) {
+    if (std::string why = WhyNotCaptures(g, profile::GlowKeys()); !why.empty()) return why;
+    for (const std::string& field : {g.depthScale, g.depthShift})
+        if (*Found(field) > profile::kGlowCameraRoom - sizeof(float)) return field + " is not a field of an RwCamera";
+    return {};
+}
+
 std::string WhyNotColPoint(const profile::Profile& p) {
     std::string why;
     Within(p, profile::LayoutColPoint(p), 3 * sizeof(float), 3 * sizeof(float), kColPointRoom, why);
@@ -368,7 +390,7 @@ void UsableFirstPerson(const profile::Profile& p, profile::Profile& out, std::ma
         log::Line("find: in first person the game's near plane stays: %s", whyNear.c_str());
         out.firstPerson->setNearClip.clear();
         out.firstPerson->nearClipM = 0;
-        out.layout.erase("camera_near_plane");
+        if (!p.glow) out.layout.erase("camera_near_plane");
     }
     if (out.firstPerson && !fp.turnBodyWhile.empty()) {
         std::vector<std::string> turnValues = PathValues(fp.turnBodyWhile);
@@ -561,6 +583,20 @@ profile::Profile Usable(const profile::Profile& p, std::map<std::string, std::st
             off["widescreen"] = why;
             log::Line("find: a screen wider than the game's 3D is drawn stretched, as the game draws it: %s", why.c_str());
             out.widescreen.reset();
+        }
+    }
+    if (p.entityCull)
+        if (const std::string why = WhyNotEntityCull(*p.entityCull); !why.empty()) {
+            log::Line("find: objects past the game's own 4:3 view, or towards a head turn, may be missing: %s", why.c_str());
+            out.entityCull.reset();
+        }
+    if (p.glow) {
+        std::string why = WhyNotGlow(*p.glow);
+        if (why.empty()) why = WhyNotNearPlane(p);
+        if (why.empty() && !out.widescreen) why = "it draws through [widescreen], which was not found";
+        if (!why.empty()) {
+            log::Line("find: light glows turn with the view, as the game draws them: %s", why.c_str());
+            out.glow.reset();
         }
     }
     if (p.ads) {

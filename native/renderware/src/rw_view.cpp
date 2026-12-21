@@ -21,7 +21,9 @@
 #include "pose_applier.h"
 #include "profile_shared.h"
 #include "rw_copies.h"
+#include "rw_entity_cull.h"
 #include "rw_first_person.h"
+#include "rw_glow.h"
 #include "rw_head.h"
 #include "rw_hook.h"
 #include "rw_lean.h"
@@ -293,22 +295,50 @@ void Dress(std::uintptr_t camera) {
     TurnHead();
 }
 
+Pass PassNow(std::uintptr_t camera) {
+    const bool scene = camera == g->camera.load(std::memory_order_relaxed) && Held(camera);
+    return PassOf(scene, scene && OnScreen(camera), g->profile.worldIntoTexture);
+}
+
+// After the game has animated and before it draws, whether the pose went on here or at pose_at. A world drawn into a
+// texture is dressed at its first draw and stays so to the screen's.
+void DressPosed(std::uintptr_t camera) {
+    if (g->mainPass && g->profile.worldIntoTexture) return;
+    g->mainPass = g->posed;
+    if (g->posed) Dress(camera);
+}
+
+// What the game works out from its clean 4:3 view and draws with this one is given the view as it is drawn.
+void FollowView(std::uintptr_t camera) {
+    if (!CurrentLayout().cameraViewWindow) return;
+    const V2 window = *reinterpret_cast<const V2*>(camera + CurrentLayout().cameraViewWindow);
+    const V2 game = widescreen::GameWindow(camera, window);
+    const bool changed = g->posed || game.x != window.x || game.y != window.y;
+    if (changed) entity_cull::Fit(*frame::Ltm(U32(camera + camera::kFrame)), window);
+    else entity_cull::Idle();
+    glow::Frame(changed, game);
+}
+
 void* __cdecl Begin(void* camera) {
     const auto c = reinterpret_cast<std::uintptr_t>(camera);
-    if (c == g->camera.load(std::memory_order_relaxed) && Held(c) && OnScreen(c)) {
+    const Pass pass = PassNow(c);
+    if (pass == Pass::Screen) {
         if (widescreen::Widen(c)) Sync(c);
         if (!g->posed && !live::Failed()) TryPose(c);
         // Moved() is the last Frame's: a draw that reached none moved nothing.
         if (g->fp && (live::Failed() || !g->fp->Moved())) g->fp->LetGo();
-        g->mainPass = g->posed;
-        // After the game has animated and before it draws, whether the pose went on here or at pose_at.
-        if (g->posed) Dress(c);
+        DressPosed(c);
+        FollowView(c);
+    } else if (pass == Pass::WorldTexture) {
+        DressPosed(c);
     }
     return g->begin(camera);
 }
 
 void* __cdecl End(void* camera) {
     const auto c = reinterpret_cast<std::uintptr_t>(camera);
+    // What pose_at put on is still wanted by the passes that follow, up to the one on the screen.
+    if (PassNow(c) == Pass::WorldTexture) return g->end(camera);
     widescreen::CoverSides(c);
     void* result = g->end(camera);
     const bool narrowed = widescreen::Narrow(c);
@@ -325,6 +355,7 @@ extern "C" void __cdecl PoseAtEntry() {
     if (!camera || !Held(camera) || !OnScreen(camera)) return;
     if (widescreen::Widen(camera)) Sync(camera);
     if (!live::Failed()) TryPose(camera);
+    FollowView(camera);
 }
 
 __declspec(naked) void PoseAtStub() {

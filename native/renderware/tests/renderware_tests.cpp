@@ -20,9 +20,11 @@
 #include "rw_camera.h"
 #include "rw_clip2d.h"
 #include "rw_copies.h"
+#include "rw_entity_cull.h"
 #include "rw_first_person.h"
 #include "rw_frame_rate.h"
 #include "rw_fxaa_shader.h"
+#include "rw_glow_math.h"
 #include "rw_head.h"
 #include "rw_live.h"
 #include "rw_math.h"
@@ -30,6 +32,7 @@
 #include "rw_profile.h"
 #include "rw_reticle.h"
 #include "rw_types.h"
+#include "rw_view.h"
 #include "rw_walk.h"
 #include "rw_widescreen.h"
 #include "../../common/tests/profile_dirs.h"
@@ -1134,12 +1137,12 @@ void WidescreenProfile() {
     CHECK(ThrowsWith([&] { ParseT(Replace(withHud, "hud = \"hd\"", "hud = \"h d\""), "w"); }, "[widescreen] hud"));
     CHECK(Throws([&] { ParseT(Replace(withHud, "m=SNIPER|ROCKET", "m=SNIPER|SCOPE"), "w"); }));
     CHECK(pf.widescreen->blackSidesWhile.empty() && pf.widescreen->hud.empty());
-    SetLive(ph.values, {{"svw", 0x401000}, {"eng", 0x404000}, {"df", 0x10}, {"mm", 0x405000}});
-    o.clear();
-    CHECK(!live::Usable(ph, o).widescreen && o.at("widescreen").find("hd") != std::string::npos);
     const profile::Profile pt = ParseT(Replace(withHud, "hud = \"hd\"", "hud = \"hd\"\nhud_text = \"svw\""), "w");
     CHECK(pt.widescreen->hudText == "svw" && ph.widescreen->hudText.empty());
     CHECK(ThrowsWith([&] { ParseT(Replace(withHud, "hud = \"hd\"", "hud_text = \"hd\""), "w"); }, "[widescreen] hud_text needs hud"));
+    SetLive(ph.values, {{"svw", 0x401000}, {"eng", 0x404000}, {"df", 0x10}, {"mm", 0x405000}});
+    o.clear();
+    CHECK(!live::Usable(ph, o).widescreen && o.at("widescreen").find("hd") != std::string::npos);
     SetLive(ph.values, {{"svw", 0x401000}, {"eng", 0x404000}, {"df", 0x10}, {"hd", 0x402000}});
     o.clear();
     CHECK(!live::Usable(ph, o).widescreen && o.count("widescreen"));
@@ -3433,6 +3436,191 @@ void BullyMovesItsCrosshairAndReadsItsSights() {
           b.firstPerson->onlyWhile[0].oneOf == std::vector<std::int64_t>({1}));
 }
 
+// An object either view lets in is drawn, and one only the drawn view lets in is kept to be put back.
+void EntityCullVerdicts() {
+    namespace ec = uht::rw::entity_cull;
+    ec::Verdicts v;
+    CHECK(v.Sphere(1, true, false));
+    CHECK(v.Left(1).testClean && !v.Left(1).testDrawn);
+    CHECK(v.BoxResult(1, true, false) && v.OnlyDrawn().empty());
+    // Past the clean view's sides, in the drawn view: drawn, and put back after.
+    CHECK(v.Sphere(2, false, true));
+    CHECK(!v.Left(2).testClean && v.Left(2).testDrawn);
+    CHECK(v.BoxResult(2, false, true) && v.OnlyDrawn() == std::vector<std::uintptr_t>{2});
+    CHECK(!v.Sphere(3, false, false));
+    CHECK(v.Sphere(4, true, true) && !v.BoxResult(4, false, false) && v.OnlyDrawn().size() == 1);
+    // One the game tests no sphere for keeps its own box test alone.
+    CHECK(v.Left(5).testClean && !v.Left(5).testDrawn);
+    v.Clear();
+    CHECK(v.OnlyDrawn().empty());
+
+    // The drawn bit goes and the others stay; the frame it was drawn in goes back one, so in the next frame (8) the
+    // game's test for one seen in the last frame (stamp >= 7) finds it new to the view.
+    std::uint32_t flags = 0x8000001Au;
+    std::int32_t lastDrawn = 7;
+    ec::MarkNotDrawn(flags, lastDrawn);
+    CHECK(flags == 0x8000000Au && lastDrawn < 7);
+
+    CHECK(Near(ec::FullAngleDeg(0.7), 69.984, 1e-3) && Near(ec::FullAngleDeg(0.546875), 57.350, 1e-2));
+    CHECK(Near(ec::FullAngleDeg(1.0), 90.0, 1e-9));
+}
+
+// Where a glow's 2D vertex lies in the world: along its pixel's ray, at the distance its depth says.
+V3 VertexInWorld(const clip2d::Vertex& v, const CameraAxes& c, const V2& window, int w, int h, const glow::Depth& depth) {
+    const double ahead = depth.scale / (v.z - depth.shift);
+    return c.eye + c.forward * ahead + c.screenRight * ((v.x / w * 2 - 1) * window.x * ahead) + c.up * ((1 - v.y / h * 2) * window.y * ahead);
+}
+
+// Turning the head neither moves nor tilts a glow: every corner drawn, whatever the yaw, pitch and roll, lies on the
+// same sheet in the world.
+void GlowStandsInTheWorld() {
+    const V3 eye{334.9, 1.6, -23.2}, light{342, 5.3, -10};
+    const V3 worldUp{0, 1, 0};
+    const glow::Sheet sheet = glow::SheetAt(eye, light, 9, 10, worldUp);
+    const V3 facing = Normalized(light - eye);
+    CHECK(Near(Dot(sheet.right, worldUp), 0, 1e-9) && Near(Dot(sheet.right, facing), 0, 1e-9) && Near(Dot(sheet.up, facing), 0, 1e-9));
+    CHECK(sheet.up.y > 0 && Near(Length(sheet.right), 1, 1e-9) && Near(Length(sheet.up), 1, 1e-9));
+
+    const V2 window{0.9722f, 0.546875f};
+    const glow::Depth depth{-0.1001, 1.001};
+    std::vector<clip2d::Vertex> fan;
+    int drawn = 0;
+    for (const double yaw : {-60.0, 0.0, 28.0, 60.0})
+        for (const double pitch : {-30.0, 0.0, 45.0})
+            for (const double roll : {-20.0, 0.0, 20.0}) {
+                const double y = yaw * kPi / 180, p = pitch * kPi / 180, r = roll * kPi / 180;
+                const V3 forward{std::sin(y) * std::cos(p), std::sin(p), std::cos(y) * std::cos(p)};
+                const V3 level = Normalized(Cross(forward, worldUp)), above = Cross(level, forward);
+                const V3 up = above * std::cos(r) + level * std::sin(r);
+                const CameraAxes camera = Axes(Frame(forward, up, eye), 1);
+                glow::Project(sheet, camera, window, 0.05, 1280, 720, depth, 0x40FFEEDDu, fan);
+                if (fan.empty()) continue;
+                ++drawn;
+                for (const clip2d::Vertex& v : fan) {
+                    CHECK(v.x >= -0.01f && v.x <= 1280.01f && v.y >= -0.01f && v.y <= 720.01f && (v.colour >> 24) == 0x40u);
+                    const V3 rel = VertexInWorld(v, camera, window, 1280, 720, depth) - light;
+                    CHECK(Near(Dot(rel, facing), 0, 0.02));
+                    CHECK(Near(Dot(rel, sheet.right), (v.u * 2 - 1) * 9, 0.02) && Near(Dot(rel, sheet.up), (1 - v.v * 2) * 10, 0.02));
+                }
+            }
+    CHECK(drawn > 12);
+}
+
+void GlowProjects() {
+    const V3 eye{0, 1, 0};
+    const CameraAxes ahead = Axes(Frame({0, 0, 1}, {0, 1, 0}, eye), 1);
+    const glow::Depth depth{-0.1, 1};
+    const V2 window{1.0f, 0.5f};
+    std::vector<clip2d::Vertex> fan;
+    // Straight ahead it is the rectangle the game's sprite is, corner for corner from the top left.
+    const glow::Sheet small = glow::SheetAt(eye, {0, 1, 10}, 1, 1, {0, 1, 0});
+    glow::Project(small, ahead, window, 0.05, 1000, 500, depth, 0xFFFFFFFFu, fan);
+    CHECK(fan.size() == 5 * 6);
+    int corners = 0, full = 0;
+    for (const clip2d::Vertex& v : fan) {
+        CHECK(Near(v.x, 450 + v.u * 100, 0.01) && Near(v.y, 200 + v.v * 100, 0.01) && Near(v.z, 0.99, 1e-5) && Near(v.rhw, 0.1, 1e-6));
+        // Black at the sheet's sides, the glow's own colour from kFull of the way out inwards.
+        const double out = std::max(std::fabs(v.u - 0.5), std::fabs(v.v - 0.5)) * 2;
+        CHECK(Near(out, 1, 1e-6) ? v.colour == 0xFF000000u : Near(out, glow::kFull, 1e-6) && v.colour == 0xFFFFFFFFu);
+        ++(Near(out, 1, 1e-6) ? corners : full);
+    }
+    CHECK(corners == 12 && full == 18);
+    // Behind the eye there is nothing to draw, and a glow bigger than the view is cut to it.
+    glow::Project(glow::SheetAt(eye, {0, 1, -10}, 1, 1, {0, 1, 0}), ahead, window, 0.05, 1000, 500, depth, 0, fan);
+    CHECK(fan.empty());
+    glow::Project(glow::SheetAt(eye, {0, 1, 5}, 50, 50, {0, 1, 0}), ahead, window, 0.05, 1000, 500, depth, 0, fan);
+    CHECK(fan.size() == 6);
+    for (const clip2d::Vertex& v : fan) {
+        CHECK((Near(v.x, 0, 0.01) || Near(v.x, 1000, 0.01)) && (Near(v.y, 0, 0.01) || Near(v.y, 500, 0.01)));
+        CHECK(Near(v.u, 0.45 + v.x / 10000, 1e-4) && Near(v.v, 0.475 + v.y / 10000, 1e-4));
+    }
+    // A light straight overhead still has a sheet.
+    const glow::Sheet over = glow::SheetAt(eye, {0, 9, 0}, 1, 1, {0, 1, 0});
+    CHECK(Near(Length(over.right), 1, 1e-9) && Near(Length(over.up), 1, 1e-9) && Near(Dot(over.right, over.up), 0, 1e-9));
+
+    // The camera the game's own glow code runs with puts the light in the middle of the screen at its distance.
+    const V3 light{-3, 6, -8};
+    const V3 seen = FromMatrix(glow::LookingAt(eye, light)).Point(light);
+    const double off = Length(light - eye);
+    CHECK(Near(seen.z, off, 1e-4) && Near(seen.x / seen.z, 0.5, 1e-6) && Near(seen.y / seen.z, 0.5, 1e-6));
+}
+
+// A world drawn into a texture is the picture's for the game that says so, and a texture is a mirror or a shadow for
+// the others.
+void ScenePasses() {
+    using view::Pass;
+    using view::PassOf;
+    for (const bool intoTexture : {false, true}) {
+        CHECK(PassOf(true, true, intoTexture) == Pass::Screen);
+        CHECK(PassOf(false, true, intoTexture) == Pass::Other && PassOf(false, false, intoTexture) == Pass::Other);
+    }
+    CHECK(PassOf(true, false, true) == Pass::WorldTexture && PassOf(true, false, false) == Pass::Other);
+
+    const std::string text = "schema = 1\n[game]\nname = \"W\"\nexe = \"w.exe\"\nengine = \"renderware\"\n[collision]\nenabled = false\n"
+                             "[render]\npose_at = \"cull\"\nworld_into_texture = true\n[[find]]\ncode = \"E8 <cull:rel> 90 90\"\n";
+    CHECK(ParseT(text, "w").worldIntoTexture && !ParseT(Replace(text, "world_into_texture = true\n", ""), "w").worldIntoTexture);
+    CHECK(ThrowsWith([&] { ParseT(Replace(text, "pose_at = \"cull\"\n", ""), "w"); }, "world_into_texture needs pose_at"));
+    CHECK(!BullyProfile().worldIntoTexture);
+}
+
+// [entity_cull] and [glow] are captures, every one of them needed, and each part goes alone when one is not found.
+void EntityCullAndGlowProfiles() {
+    std::string cull = "[entity_cull]\n", glowText = "[glow]\n";
+    std::vector<std::string> captures;
+    for (const auto& [key, field] : profile::EntityCullKeys()) cull += std::string(key) + " = \"c_" + key + "\"\n", captures.push_back(std::string("c_") + key);
+    for (const auto& [key, field] : profile::GlowKeys()) glowText += std::string(key) + " = \"g_" + key + "\"\n", captures.push_back(std::string("g_") + key);
+    std::string code = "0F 0C 0F 0C";
+    for (const std::string& c : captures) code += " <" + c + ":u32>";
+    const std::string shape = "[[find]]\ncode = \"" + code + "\"\n";
+    const std::string text = "schema = 1\n[game]\nname = \"W\"\nexe = \"w.exe\"\nengine = \"renderware\"\n[collision]\nenabled = false\n"
+                             "[widescreen]\nset_view_window = \"svw\"\nengine = \"e\"\ndevice = \"d\"\n" +
+                             cull + glowText + shape +
+                             "[[find]]\ncode = \"E8 <svw:rel> 8B 0D <eng:abs> 83 C1 <df:u8>\"\n"
+                             "[values]\ne = { at = \"eng\", width = \"ptr\" }\nd = { at = \"eng\", hops = [\"df\"], width = \"ptr\" }\n";
+    const profile::Profile p = ParseT(text, "w");
+    CHECK(p.entityCull && p.entityCull->boxTest == "c_box_test" && p.entityCull->entityLastDrawn == "c_entity_last_drawn");
+    CHECK(p.glow && p.glow->spriteReturn == "g_sprite_return");
+    // The glow is cut at the near plane, so the layout must name it.
+    CHECK(p.layout.count("camera_near_plane"));
+    CHECK(ThrowsWith([&] { ParseT(Replace(text, "volume = \"c_volume\"\n", ""), "w"); }, "[entity_cull] needs volume"));
+    CHECK(ThrowsWith([&] { ParseT(Replace(text, "sprite = \"g_sprite\"\n", ""), "w"); }, "[glow] needs sprite"));
+    CHECK(ThrowsWith([&] { ParseT(Replace(text, "position = \"g_position\"", "position = \"nowhere\""), "w"); }, "which no [[find]] captures"));
+
+    find::Names all{{"svw", 0x401000}, {"eng", 0x404000}, {"df", 0x10}};
+    for (const std::string& c : captures) all[c] = 0x405000;
+    all["c_matrix"] = 0x40503C;
+    all["g_depth_scale"] = 0x8C, all["g_depth_shift"] = 0x90;
+    std::map<std::string, std::string> o;
+    const auto usable = [&](const find::Names& names) {
+        SetLive(p.values, names);
+        o.clear();
+        return live::Usable(p, o);
+    };
+    profile::Profile u = usable(all);
+    CHECK(u.entityCull && u.glow && u.widescreen);
+    find::Names less = all;
+    less.erase("c_set_planes");
+    u = usable(less);
+    CHECK(!u.entityCull && u.glow && u.widescreen);
+    less = all;
+    less.erase("g_flags");
+    u = usable(less);
+    CHECK(u.entityCull && !u.glow && u.widescreen);
+    // A matrix pointer that is not in the frustum, and a depth that is not in the camera, were found wrong.
+    less = all;
+    less["c_matrix"] = 0x406000;
+    CHECK(!usable(less).entityCull);
+    less = all;
+    less["g_depth_scale"] = 0x1000;
+    CHECK(!usable(less).glow);
+    // The glow draws through the widescreen's device, and goes with it.
+    less = all;
+    less.erase("svw");
+    u = usable(less);
+    CHECK(!u.widescreen && !u.glow && u.entityCull);
+    SetLive({}, {});
+}
+
 #ifdef UHT_PRERELEASE_PROFILES_DIR
 #include "renderware_tests.prerelease.inc"
 #endif
@@ -3454,6 +3642,11 @@ int main() {
     uht::test::Run("FrameRateProfile", [] { FrameRateProfile(); });
     uht::test::Run("FxaaProfile", [] { FxaaProfile(); });
     uht::test::Run("VideoModesProfile", [] { VideoModesProfile(); });
+    uht::test::Run("EntityCullVerdicts", [] { EntityCullVerdicts(); });
+    uht::test::Run("GlowStandsInTheWorld", [] { GlowStandsInTheWorld(); });
+    uht::test::Run("GlowProjects", [] { GlowProjects(); });
+    uht::test::Run("ScenePasses", [] { ScenePasses(); });
+    uht::test::Run("EntityCullAndGlowProfiles", [] { EntityCullAndGlowProfiles(); });
     uht::test::Run("WidescreenProfile", [] { WidescreenProfile(); });
     uht::test::Run("WidescreenAtTheSetterProfile", [] { WidescreenAtTheSetterProfile(); });
     uht::test::Run("WidescreenPaddedFrustum", [] { WidescreenPaddedFrustum(); });

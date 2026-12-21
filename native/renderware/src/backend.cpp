@@ -20,10 +20,12 @@
 #include "feature_log.h"
 #include "memory.h"
 #include "rw_camera.h"
+#include "rw_entity_cull.h"
 #include "rw_find.h"
 #include "rw_frame_rate.h"
 #include "rw_frame_view.h"
 #include "rw_fxaa.h"
+#include "rw_glow.h"
 #include "rw_live.h"
 #include "rw_profile.h"
 #include "rw_types.h"
@@ -344,6 +346,8 @@ void RunBackend(HMODULE self) {
     if (gameProfile.videoModes) video_modes::Start(*gameProfile.videoModes);
     if (gameProfile.widescreen) widescreen::Start(*gameProfile.widescreen, config.widescreen);
     else if (off.count("widescreen")) feature::Off("widescreen", off.at("widescreen"));
+    if (gameProfile.entityCull) entity_cull::Start(*gameProfile.entityCull);
+    if (gameProfile.glow) glow::Start(*gameProfile.glow, gameProfile.widescreen->device);
 #ifdef UHT_DEV_INPUT
     // Manhunt's mode dialog crashes in USER32 with isolated input in, so it goes in once the game has its mode.
     if (gameProfile.videoModes)

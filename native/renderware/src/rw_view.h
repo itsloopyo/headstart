@@ -11,6 +11,16 @@
 
 namespace uht::rw::view {
 
+// What one update of the scene camera draws: the picture on the screen, the
+// world into a texture that stands in for the screen ([render]
+// world_into_texture), or something of the game's own (a mirror, a shadow).
+enum class Pass { Screen, WorldTexture, Other };
+constexpr Pass PassOf(bool sceneCamera, bool onScreen, bool worldIntoTexture) {
+    if (!sceneCamera) return Pass::Other;
+    if (onScreen) return Pass::Screen;
+    return worldIntoTexture ? Pass::WorldTexture : Pass::Other;
+}
+
 // Takes over the scene camera's begin and end update callbacks (and the
 // profile's pose_at function, if it names one). The head pose goes on the
 // camera's frame, and on the copies the game keeps of it, before the frame is

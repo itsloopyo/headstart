@@ -152,6 +152,8 @@ void ReadCamera(Reader& r, Profile& p) {
     }
     if (const toml::table* t = r.Section("render")) {
         p.poseAt = r.String(*t, "pose_at").value_or("");
+        p.worldIntoTexture = r.Bool(*t, "world_into_texture").value_or(false);
+        if (p.worldIntoTexture && p.poseAt.empty()) r.Fail("[render] world_into_texture needs pose_at, where the pose goes on before the texture does");
         p.poseAfter = r.String(*t, "pose_after").value_or("");
         p.putBackAfter = r.String(*t, "put_back_after").value_or("");
     }
@@ -532,13 +534,45 @@ void ReadWidescreen(Reader& r, Profile& p) {
     }
     if (w.camera.empty()) {
         w.hud = optionalName("hud", "a function");
-        for (const std::string& black : r.Strings(*t, "black_sides_while", true))
-            w.blackSidesWhile.push_back(PathIn(r, black, "[widescreen] black_sides_while"));
         w.hudText = optionalName("hud_text", "a function");
         if (!w.hudText.empty() && w.hud.empty()) r.Fail("[widescreen] hud_text needs hud, the function the rest of the HUD is drawn in");
+        for (const std::string& black : r.Strings(*t, "black_sides_while", true))
+            w.blackSidesWhile.push_back(PathIn(r, black, "[widescreen] black_sides_while"));
         if (t->contains("black_sides_while") && w.blackSidesWhile.empty()) r.Fail("[widescreen] black_sides_while names no value");
     }
     p.widescreen = std::move(w);
+}
+
+// A section that is a capture for each of its keys, all of them needed.
+template <typename Part>
+std::optional<Part> ReadCaptures(Reader& r, const std::string& section, const std::vector<std::pair<const char*, std::string Part::*>>& keys) {
+    const toml::table* t = r.Section(section.c_str());
+    if (!t) return std::nullopt;
+    Part part;
+    for (const auto& [key, field] : keys) {
+        const auto s = r.String(*t, key);
+        if (!s) r.Fail("[" + section + "] needs " + key + ", a capture");
+        part.*field = CaptureName(r, *s, "[" + section + "] " + key);
+    }
+    return part;
+}
+
+template <typename Part>
+void CheckCaptures(Reader& r, const std::string& section, const std::optional<Part>& part,
+                   const std::vector<std::pair<const char*, std::string Part::*>>& keys, const std::set<std::string>& captured) {
+    if (!part) return;
+    for (const auto& [key, field] : keys)
+        if (!captured.count(*part.*field)) r.Fail("[" + section + "] " + key + " names " + *part.*field + ", which no [[find]] captures");
+}
+
+void ReadEntityCull(Reader& r, Profile& p) {
+    p.entityCull = ReadCaptures(r, "entity_cull", EntityCullKeys());
+    if (p.entityCull && !p.cameraFrame.empty()) r.Fail("[entity_cull] follows the scene camera's update, which a game drawn from a [camera] frame has none of");
+}
+
+void ReadGlow(Reader& r, Profile& p) {
+    p.glow = ReadCaptures(r, "glow", GlowKeys());
+    if (p.glow && (!p.widescreen || p.widescreen->device.empty())) r.Fail("[glow] draws through [widescreen] device, which the profile does not name");
 }
 
 // [names], [[find]] and [values]: what the game's code is searched for, and
@@ -823,12 +857,16 @@ Profile Parse(const std::string& text, const std::string& source) {
     ReadFxaa(r, p);
     ReadVideoModes(r, p);
     ReadWidescreen(r, p);
+    ReadEntityCull(r, p);
+    ReadGlow(r, p);
     ReadPlaces(r, p);
     ReadLayout(r, p);
     ResolvePaths(r, p);
     ReadZoom(r, p);
     const std::set<std::string> captured = CheckFinds(r, p);
     CheckLayout(r, p, captured);
+    CheckCaptures(r, "entity_cull", p.entityCull, EntityCullKeys(), captured);
+    CheckCaptures(r, "glow", p.glow, GlowKeys(), captured);
     const std::vector<std::string> used = ValuesUsed(p);
     CheckValues(r, p, captured, used);
     CheckWidths(r, p, captured);
@@ -913,7 +951,7 @@ std::vector<std::string> LayoutViewWindow(const Profile& p) {
 }
 
 std::vector<std::string> LayoutNearPlane(const Profile& p) {
-    if (!p.firstPerson || p.firstPerson->setNearClip.empty()) return {};
+    if (!p.glow && (!p.firstPerson || p.firstPerson->setNearClip.empty())) return {};
     return {"camera_near_plane"};
 }
 
@@ -938,6 +976,35 @@ std::vector<std::string> LayoutHAnim(const Profile& p) {
     return {"hanim_flags", "hanim_count", "hanim_matrices", "hanim_nodes", "hanim_parent_frame", "hanim_node_size", "hanim_node_flags"};
 }
 
+std::vector<std::pair<const char*, std::string EntityCull::*>> EntityCullKeys() {
+    return {{"render", &EntityCull::render},
+            {"sphere_test", &EntityCull::sphereTest},
+            {"box_test", &EntityCull::boxTest},
+            {"set_angles", &EntityCull::setAngles},
+            {"set_corners", &EntityCull::setCorners},
+            {"set_planes", &EntityCull::setPlanes},
+            {"set_sphere", &EntityCull::setSphere},
+            {"volume", &EntityCull::volume},
+            {"sphere", &EntityCull::sphere},
+            {"matrix", &EntityCull::matrix},
+            {"far", &EntityCull::farDistance},
+            {"entity_sphere", &EntityCull::entitySphere},
+            {"entity_first_plane", &EntityCull::entityFirstPlane},
+            {"entity_flags", &EntityCull::entityFlags},
+            {"entity_last_drawn", &EntityCull::entityLastDrawn}};
+}
+
+std::vector<std::pair<const char*, std::string Glow::*>> GlowKeys() {
+    return {{"draw", &Glow::draw},
+            {"sprite", &Glow::sprite},
+            {"sprite_return", &Glow::spriteReturn},
+            {"position", &Glow::position},
+            {"flags", &Glow::flags},
+            {"distance", &Glow::distance},
+            {"depth_scale", &Glow::depthScale},
+            {"depth_shift", &Glow::depthShift}};
+}
+
 std::vector<std::string> FunctionsUsed(const Profile& p) {
     std::vector<std::string> out;
     if (!p.poseAt.empty()) out.push_back(p.poseAt);
@@ -951,6 +1018,11 @@ std::vector<std::string> FunctionsUsed(const Profile& p) {
         if (!p.widescreen->hudText.empty()) out.push_back(p.widescreen->hudText);
         if (!p.widescreen->frustumAfter.empty()) out.push_back(p.widescreen->frustumAfter);
     }
+    if (p.entityCull)
+        for (const std::string EntityCull::*f : {&EntityCull::render, &EntityCull::sphereTest, &EntityCull::boxTest, &EntityCull::setAngles,
+                                                 &EntityCull::setCorners, &EntityCull::setPlanes, &EntityCull::setSphere})
+            out.push_back(*p.entityCull.*f);
+    if (p.glow) out.push_back(p.glow->draw), out.push_back(p.glow->sprite);
     if (p.head && !p.head->hierarchyOfClump.empty()) out.push_back(p.head->hierarchyOfClump);
     if (p.firstPerson)
         for (const std::string* f : {&p.firstPerson->hideAfter, &p.firstPerson->face, &p.firstPerson->hierarchyOfClump, &p.firstPerson->hierarchyOfFrame,
