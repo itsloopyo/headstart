@@ -154,7 +154,7 @@ std::uintptr_t __fastcall EyeDetour(void* entity, float* position, float* forwar
     EyeTurn t;
     bool found = EyeTurnFor(EyeRow::Forward, forward, t);
     // An update that published between the two looks is matched by the second.
-    if (!found && AwaitUpdate(EyeRow::Forward, forward, g_eyeAsker)) result = g_originalEye(entity, position, forward);
+    if (!found && (AwaitUpdate(EyeRow::Forward, forward, g_eyeAsker) || PoseOn())) result = g_originalEye(entity, position, forward);
     if (!found) found = EyeTurnFor(EyeRow::Forward, forward, t);
     if (!found) return result;
     const bool posedPosition = Same3(position, t.position) || Same3(BlockRow(g_rows.position), t.position);
@@ -168,7 +168,7 @@ std::uintptr_t __fastcall EyeFrameDetour(void* entity, float* position, float* f
     std::uintptr_t result = g_originalEyeFrame(entity, position, forward, right);
     EyeTurn t;
     bool found = EyeTurnFor(EyeRow::Right, right, t);
-    if (!found && AwaitUpdate(EyeRow::Right, right, g_eyeAsker)) result = g_originalEyeFrame(entity, position, forward, right);
+    if (!found && (AwaitUpdate(EyeRow::Right, right, g_eyeAsker) || PoseOn())) result = g_originalEyeFrame(entity, position, forward, right);
     if (!found) found = EyeTurnFor(EyeRow::Right, right, t);
     if (found) OntoClean(t.drawn, t.clean, nullptr, right);
     return result;

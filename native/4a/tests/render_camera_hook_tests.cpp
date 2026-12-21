@@ -46,7 +46,7 @@ float g_hudCameraFov = 1.0f, g_hudScaleFov = kHudScale, g_hudItemFov = 1.0f;
 // What the stand-ins do on their next call, and what they saw.
 bool g_throwInBuild = false;
 const float* g_pickReads = nullptr;
-std::function<void()> g_inPickBuild, g_afterPickRead;
+std::function<void()> g_inPickBuild, g_afterPickRead, g_afterEyeRead, g_afterRightRead;
 std::uintptr_t g_placeReturn = 0;
 float g_placed[16];
 std::vector<std::uintptr_t> g_drawReturns;
@@ -102,11 +102,13 @@ __declspec(noinline) std::uintptr_t StandInUpdate(void* camera, std::uintptr_t f
 __declspec(noinline) std::uintptr_t StandInEye(void*, float* position, float* forward) {
     std::memcpy(position, g_block, 16);
     std::memcpy(forward, g_block + 4, 16);
+    Happen(g_afterEyeRead);
     return 1;
 }
 __declspec(noinline) std::uintptr_t StandInEyeFrame(void* entity, float* position, float* forward, float* right) {
     StandInEye(entity, position, forward);
     std::memcpy(right, g_block + 12, 16);
+    Happen(g_afterRightRead);
     return 2;
 }
 
@@ -268,6 +270,27 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
     };
     Entry(StandInPick)(&g_player, planes, position, forward);
     check(pickIsClean(nextClean), "and so is one whose rows were a frame old by the time its frustum was built");
+    put(40);
+    update();
+
+    // The eye the shot is fired from, off the clean camera whichever side of its read an update publishes.
+    float right[4];
+    const auto next43 = [&] {
+        put(43);
+        std::thread(update).join();
+    };
+    check(Entry(StandInEye)(&g_player, position, forward) == 1 && same(position, clean, 3, 1e-4) && same(forward, clean + 4, 3, 1e-4),
+          "the player's eye is the clean camera's");
+    g_afterEyeRead = next43;
+    Entry(StandInEye)(&g_player, position, forward);
+    check(same(position, nextClean, 3, 1e-4) && same(forward, nextClean + 4, 3, 1e-4), "and so is one read just before the next frame was published");
+    put(40);
+    update();
+    check(Entry(StandInEyeFrame)(&g_player, position, forward, right) == 2 && same(right, clean + 12, 3, 1e-4), "its right is the clean camera's too");
+    g_afterRightRead = next43;
+    Entry(StandInEyeFrame)(&g_player, position, forward, right);
+    check(same(position, nextClean, 3, 1e-4) && same(forward, nextClean + 4, 3, 1e-4) && same(right, nextClean + 12, 3, 1e-4),
+          "and one read just before the next frame was published is that frame's, all of it");
     put(40);
     update();
 
