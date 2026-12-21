@@ -629,9 +629,14 @@ void Command(const std::string& line, const view::Roots& r) {
             std::int32_t parent = 0;
             std::memcpy(&parent, p.Bytes("ReturnValue"), sizeof(parent));
             names += (names.empty() ? "" : ", ") + std::to_string(i) + " " + NameAt(index) + " < " + NameAt(parent);
-            ++n;
+            // A log line holds 2,047 characters, about 80 bones.
+            if (++n % 40 == 0) {
+                log::Line("bones: %s: %s", Brief(object).c_str(), names.c_str());
+                names.clear();
+            }
         }
-        log::Line("bones: %s has %d: %s", Brief(object).c_str(), n, names.c_str());
+        log::Line("bones: %s: %s", Brief(object).c_str(), names.c_str());
+        log::Line("bones: %s has %d", Brief(object).c_str(), n);
         return;
     }
     log::Line("show: %s is %s, outer %s", rest.c_str(), Brief(object).c_str(),
