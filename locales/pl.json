@@ -196,6 +196,7 @@
   "feature.light-follow": "Światło obraca się razem z głową",
   "feature.mirrors": "Lusterka boczne pokazują to, co z tyłu, z perspektywy twojej głowy",
   "feature.pick": "Używasz i podnosisz to, w co celujesz",
+  "feature.vehicle-cameras": "Śledzenie głowy działa też w pojazdach",
   "feature.weapon-view": "Broń w rękach jest skierowana tam, gdzie celujesz",
   "feature.widescreen": "Szeroki ekran pokazuje więcej po bokach zamiast czarnych pasów lub rozciągniętego obrazu",
   "feature.zoom": "Po przybliżeniu obrót głowy przesuwa obraz tak samo daleko",

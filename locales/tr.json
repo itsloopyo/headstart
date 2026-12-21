@@ -188,6 +188,7 @@
   "feature.light-follow": "Işık kafanla birlikte döner",
   "feature.mirrors": "Yan aynalar arkayı, kafanın olduğu yerden göründüğü gibi gösterir",
   "feature.pick": "Nişan aldığın şeyi kullanır veya alırsın",
+  "feature.vehicle-cameras": "Kafa takibi araçlarda da açık kalır",
   "feature.weapon-view": "Elindeki silah nişan aldığın yerde kalır",
   "feature.widescreen": "Geniş ekran, siyah bant veya esnetilmiş görüntü yerine yanlarda daha fazlasını gösterir",
   "feature.zoom": "Yakınlaştırınca da kafanı çevirmek görüntüyü aynı miktarda kaydırır",

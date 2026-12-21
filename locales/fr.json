@@ -188,6 +188,7 @@
   "feature.light-follow": "La lampe suit votre tête",
   "feature.mirrors": "Les rétroviseurs montrent ce qu'il y a derrière, vu depuis votre tête",
   "feature.pick": "Vous utilisez ou ramassez ce que vous visez",
+  "feature.vehicle-cameras": "Le head tracking reste actif dans les véhicules",
   "feature.weapon-view": "L'arme en main reste pointée là où vous visez",
   "feature.widescreen": "Un écran large montre plus sur les côtés, sans bandes noires ni image étirée",
   "feature.zoom": "Tourner la tête déplace l'image tout autant quand vous zoomez",

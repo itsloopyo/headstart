@@ -188,6 +188,7 @@
   "feature.light-follow": "The light turns with your head",
   "feature.mirrors": "The side mirrors show what is behind, from where your head is",
   "feature.pick": "You use or pick up what the aim is on",
+  "feature.vehicle-cameras": "Head tracking stays on in vehicles",
   "feature.weapon-view": "The held gun stays on the aim",
   "feature.widescreen": "A wide screen shows more at the sides, not black bars or a stretched picture",
   "feature.zoom": "A head turn moves the picture just as far when you zoom in",

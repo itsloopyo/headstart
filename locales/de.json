@@ -188,6 +188,7 @@
   "feature.light-follow": "Das Licht dreht sich mit deinem Kopf",
   "feature.mirrors": "Die Außenspiegel zeigen passend zu deiner Kopfposition, was hinter dir ist",
   "feature.pick": "Du benutzt und hebst auf, worauf du zielst",
+  "feature.vehicle-cameras": "Headtracking bleibt in Fahrzeugen an",
   "feature.weapon-view": "Die Waffe zeigt weiter dahin, wo du zielst",
   "feature.widescreen": "Breite Monitore zeigen seitlich mehr statt schwarzer Balken oder verzerrtem Bild",
   "feature.zoom": "Eine Kopfdrehung bewegt das Bild auch beim Zoomen genauso weit",

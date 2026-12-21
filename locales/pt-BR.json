@@ -188,6 +188,7 @@
   "feature.light-follow": "A luz acompanha sua cabeça",
   "feature.mirrors": "Os retrovisores mostram o que está atrás, conforme a posição da sua cabeça",
   "feature.pick": "Você usa ou pega aquilo que está na mira",
+  "feature.vehicle-cameras": "O head tracking continua ligado nos veículos",
   "feature.weapon-view": "A arma na mão continua apontada para a mira",
   "feature.widescreen": "Telas largas mostram mais nas laterais, sem barras pretas nem imagem esticada",
   "feature.zoom": "Virar a cabeça move a imagem o mesmo tanto quando você dá zoom",

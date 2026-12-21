@@ -180,6 +180,7 @@
   "feature.light-follow": "灯光跟着你的头转",
   "feature.mirrors": "后视镜按你头部的位置显示后方画面",
   "feature.pick": "使用和拾取的是瞄准点对着的东西",
+  "feature.vehicle-cameras": "驾乘载具时头部追踪保持开启",
   "feature.weapon-view": "手中的枪始终指向瞄准点",
   "feature.widescreen": "宽屏两侧显示更多画面，没有黑边，也不拉伸",
   "feature.zoom": "拉近画面后，转头时画面移动的幅度不变",

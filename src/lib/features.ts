@@ -17,6 +17,7 @@ const KNOWN = [
   "ads",
   "first-person",
   "gates",
+  "vehicle-cameras",
   "frame-rate",
   "fxaa",
   "mirrors",
