@@ -56,5 +56,21 @@ namespace UniversalHeadTracking.Unity.Tests
             }
             Assert.True(clashes.Count == 0, string.Join(Environment.NewLine, clashes));
         }
+
+        // The eye sits against the player's own collider, and a trace that starts at the eye stops on
+        // it: Painscreek's dot left the screen on any lean with the view down at a desk (2026-12-21).
+        [Fact]
+        public void An_aim_traced_from_the_eye_says_how_it_passes_the_players_own_body()
+        {
+            var bad = new List<string>();
+            foreach (string path in Files())
+            {
+                AimSection a = Profile.Parse(File.ReadAllText(path), path).Aim;
+                if (a.MinDistanceM == 0 && a.Skip == null && a.Target == null && a.Mask.Count == 0 &&
+                    a.Layers.Count == 0 && a.ExcludeLayers.Count == 0)
+                    bad.Add(path + ": [aim] min_distance_m = 0 on Unity's default layers needs skip, the game's own pick as target, or a mask or layers without the player");
+            }
+            Assert.True(bad.Count == 0, string.Join(Environment.NewLine, bad));
+        }
     }
 }
