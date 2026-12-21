@@ -172,6 +172,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 - Resident Evil 2
 - Resident Evil 3
 - Resident Evil 6
+- Resident Evil 7 biohazard
 - Resident Evil Requiem
 - Return of the Obra Dinn
 - Risk of Rain 2

@@ -1,0 +1,187 @@
+schema = 2
+
+# Resident Evil 7 biohazard. resident-evil-7-headtracking hooks
+# app.PlayerCamera.lateUpdate (src/plugin_main.cpp:18-28) and gates by probing
+# managers by shape (src/camera/game_state_detector.cpp:11-17), so it names no
+# gate, aim or light to port. What it does carry over is GUI names seen in a
+# running game (src/camera/gui_compensation.cpp:25-48): the title and loading
+# GUIs, and the world markers InteractPointGuide_FarIcon, InteractPointGuide and
+# GuideIcon. Every name below is read off the Steam build's type database
+# (version 70, the header inside re7.exe) and the GUI, scene and prefab files in
+# its paks (2026-11-07). Sections that were later checked in a running RE7
+# (the culling, the hand light, the shadow head, the markers) say so.
+#
+# The DLC chapters have their own app.CH8/CH9 PlayerCamera, PlayerStatus and
+# PlayerHandLight, derived from the main game's (type database). Whether the
+# scene search below finds a derived type is not checked, so the DLC may hold
+# the pose; this is set up for the main game.
+#
+# Released on the owner's word after playing it (2026-12-21). Known gaps: the cast
+# down the aim met nothing in 30 s of play in that run, as in the run of
+# 2026-11-15 ("aim: every cast down the aim for 30 s met no collider at all"), so
+# the crosshair has no depth and a lean puts it off a near target. That the held
+# gun is drawn with the world's projection was read in the game's files, not
+# measured on a head turn.
+[game]
+name = "Resident Evil 7 biohazard"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 418370, read 2026-12-03)"
+exe = "re7.exe"
+engine = "re-engine"
+steam = 418370
+# Single player. No anti-cheat files beside the game and no EasyAntiCheat,
+# BattlEye, PunkBuster or "VAC Secured" in re7.exe.
+anticheat = []
+weapon = "world: read in re7.exe and its paks (2026-12-21), not measured in a running game: no weapon camera and no weapon or hand FOV in the type database; app.PlayerMeshController draws the arms and gun through the main camera with IgnoreDepth, and Mesh.ViewSpaceScaling, which could scale a mesh apart from the world, is set only by app.InteractDetailSearch, the item inspection (re7.exe+23d6563)"
+culling = "proven: run 2026-11-09 03:01 (Steam, the owner's Continue save in a dim room, drawn at 80.0 degrees horizontal and 50.5 vertical): BeforeRendering in native/re/src/camera.cpp puts the pose on the primary camera's world matrix for the BeginRendering stage; captures at head yaw +60, yaw -60 and pitch +45 (applied as +59.1, -58.4 and +44.4) from a body facing a wall draw the chair 54 to 69 degrees off the body's axis (yaw -60), the metal bed frame from about 96 degrees off (yaw +60) and the ceiling (pitch +45), with no hole seen; from a second facing 153.6 degrees round, the same captures (yaw -58.3) draw that bed frame near the centre of yaw -60. One room only, so distance LODs and streaming were not exercised"
+
+# No player: loading, and the title if no player is loaded there.
+# app.GameManager.getPlayer is static. The mod found that the title renders over
+# a live 3D backdrop that passed all its manager probes
+# (src/camera/game_state_detector.cpp:14-16), so a player may exist at the title
+# and this gate may not hold there.
+[[gate]]
+singleton = "app.GameManager"
+method = "getPlayer"
+holds_when = "null"
+reason = "no player (a menu or loading)"
+
+[[gate]]
+singleton = "app.GameManager"
+method = "get_IsPause"
+holds_when = "true"
+reason = "the game is paused"
+
+[[gate]]
+singleton = "app.GameManager"
+method = "get_IsSceneLoading"
+holds_when = "true"
+reason = "loading"
+
+[[gate]]
+singleton = "app.MenuManager"
+method = "isOpenInventoryMenu"
+holds_when = "true"
+reason = "the inventory"
+
+# Game over.
+[[gate]]
+singleton = "app.GameManager"
+method = "isGameOver"
+holds_when = "true"
+reason = "game over"
+
+# Death, before the game over screen. app.PlayerStatus has no static
+# get_Instance, so the first one in the scene is read. GameManager can swap the
+# player (PlayerChangeRequestType), so with two player bodies loaded this may
+# read the wrong one.
+[[gate]]
+singleton = "app.PlayerStatus"
+method = "get_IsDead"
+holds_when = "true"
+reason = "the player is dead"
+
+# A camera other than the player's (CameraManager.startOverrideCamera).
+[[gate]]
+singleton = "app.CameraManager"
+method = "get_IsOverrideCamera"
+holds_when = "true"
+reason = "a camera that is not the player's"
+
+# Cut scenes and scripted moves: an animation drives the player camera. If the
+# game sets this for doors, ladders or pickups too, tracking drops out there.
+[[gate]]
+singleton = "app.CameraManager"
+method = "get_playerCamera"
+then = ["get_IsControlledByAnimation"]
+holds_when = "true"
+reason = "an animation drives the camera"
+
+# The player GameObject is the game's own: the static app.GameManager.getPlayer
+# returns a via.GameObject. app.MovementController moves a character's body (it
+# keeps the main and sub via.physics.CharacterController and the root matrix,
+# type database); enemies carry it too, so the one on that GameObject is taken.
+# Not app.PlayerCamera: a scene keeps a GameObject named PlayerCamera
+# beside "Main Camera" (pak), so that component may not be on Ethan's body.
+[player]
+component = "app.MovementController"
+singleton = "app.GameManager"
+method = "getPlayer"
+
+# Sights up: the player camera's own isGunAim (type database).
+[ads]
+singleton = "app.CameraManager"
+method = "get_playerCamera"
+then = ["get_isGunAim"]
+
+# The player's MovementController keeps a main and a sub
+# via.physics.CharacterController (type database). Whether they sit on the
+# player GameObject itself is not checked.
+[collision]
+filter_component = "via.physics.CharacterController"
+
+# ReticleGUI (Prefab/GUI/ReticleGUI.pfb, the one GameObject in it) draws
+# UI/ui2000/gui/ui2091.gui, which names the nodes main, c_reticle, w_reticle,
+# ec_reticle and c_type (pak), and app.PlayerReticleController keeps a
+# ReticleGUI (type database). The mod says RE7 has no reticle to place
+# (src/plugin_main.cpp:30-32), and its log of GUIs seen in a session holds no
+# ReticleGUI, so whether one shows at the hip or only with the gun raised is
+# open. Layer names as Resident Evil 2's and Village's; RE7's
+# app.Collision.CollisionSystem.Layer names Terrain, Press and Effect too.
+[reticle]
+gui = "ReticleGUI"
+node = "main"
+block_layers = ["Terrain", "Press", "Effect"]
+
+# World markers: the interact chevron (app.InteractPointGuideFarIcon) and the
+# close prompt with its button (app.InteractPointGuide) are placed by their
+# app.UIWorldPosAttach, whose updateTargetPos calls getUiPos, which projects
+# the point from app.CameraManager.get_mainCamera through via.Camera's view
+# and projection matrices and via.math.worldPos2ScreenPos onto a 1920x1080
+# canvas (dev console calls, 2026-11-15). That camera is the one the view is
+# drawn from: points swept in front of it came back from getUiPos on a
+# pinhole centred at 960,540 with no offset from the camera, to 0.000 px, so
+# no [markers.camera]. Rig run on the owner's chapter 1 save (2026-11-15):
+# at head yaw 25 the tape recorder's chevron stayed 351 px (of 1280) from the
+# recorder without this, and with it sat where the drawn view puts its point
+# to 1 px; a 15 cm sideways lean left the close prompt 88 px off the tape on
+# the dresser without this, and on the tape with it. app.GuideIcon, which the
+# old mod also moved, only writes guide text (its setGuide and onOpenUpdate
+# call no projection), and the item's name label keeps a fixed place on
+# screen.
+[markers]
+through = ["app.UIWorldPosAttach.getUiPos"]
+
+# The hand light's beam is the via.render.IESLight on the GameObject HandLight, a
+# child of "Main Camera", which app.PlayerHandLight reaches through its
+# HandLightPowerController's _Light (read in the game, chapter 1 save,
+# 2026-11-07). PlayerHandLight's own HandLight field holds wp0030_Light_Event, the
+# flashlight model on the left hand's L_Wep joint; the scene's IES lights were
+# recorder_ies, EventLight and HandLight. The IES light's Direction is (0, 0, -1),
+# local to its transform, so turning the transform turns the beam. One
+# PlayerHandLight was in that scene; the first one in the scene is taken.
+#
+# No [light.arm]. With the light on, wp0030_Light_Event is not drawn
+# (GameObject get_Draw false), and no hand shows in view looking ahead or 30 and
+# 50 degrees down. Turning L_UpperArm, L_Forearm and L_Hand with the beam only
+# shifted the left shoulder's sleeve at the bottom of the view (rig runs
+# 2026-11-12, the owner's chapter 1 save).
+[light]
+component = "PlayerHandLight"
+field = "HandLightPowerController"
+then = ["_Light"]
+
+# Ethan's shadow parts are ShadowBody (pl0001.mesh), a child of the player
+# root, and under it ShadowLowerBody (pl0002), ShadowHead (pl0050, the head
+# mesh), ShadowHandR and ShadowHandL (seen in rig runs 2026-11-12 on the
+# chapter 1 save, Pl0000_Chapter1); the player skeletons name the joints Neck
+# and Head (pak).
+# app.PlayerShadow has a ParentTransform and joint-copy lists and a lateUpdate
+# (type database), from which it is inferred that it copies the parent's joints
+# onto each shadow part in LateUpdateBehavior; so ShadowHead's are turned after
+# that stage.
+[head]
+neck = "Neck"
+head = "Head"
+after = "LateUpdateBehavior"
+shadow_child = "ShadowBody/ShadowHead"
+shadow_after = "LateUpdateBehavior"

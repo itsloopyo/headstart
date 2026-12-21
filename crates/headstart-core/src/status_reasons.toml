@@ -8,6 +8,7 @@
 # The reasons the profiles in native/*/profiles give.
 [profiles]
 dead = [
+  "game over",
   "a camera other than the player's (death, spawn, emote, a station)",
   "dead", "death (ePlayerState_Dead)", "death screen", "knocked out", "no living character",
   "player dead", "respawning", "rider dead", "the player is dead",
@@ -74,7 +75,8 @@ not_playing = [
   "the game is not being played",
 ]
 camera = [
-  "a camera other than the gameplay camera is drawn", "a camera that is not the player's eye", "camera animation (ePlayerState_InteractiveCameraAnimation)",
+  "a camera other than the gameplay camera is drawn", "a camera that is not the player's", "a camera that is not the player's eye",
+  "an animation drives the camera", "camera animation (ePlayerState_InteractiveCameraAnimation)",
   "camera is not following a car", "camera path", "camera turned by the game", "free-fly camera",
   "Kamera camera mode", "looking through a placed or scripted camera", "main camera disabled", "no view is active",
   "not a camera the player steers", "not in the first-person view", "not the player's first-person camera",
@@ -105,6 +107,7 @@ screen = [
   "barber open", "build piece selection open", "character creation", "cursor not locked", "desktop mode",
   "HUD not up", "inventory open", "map open", "panel open (bIsInUI)", "panel open (CanInput false)", "PDA open",
   "pointer not captured", "popup open", "puzzle", "reading", "results screen", "text input open",
+  "the inventory",
   "the console is open", "the game does not have the mouse", "the game's cursor is up", "the Pip-Boy is up",
   "the Pip-Boy is up (data)", "the Pip-Boy is up (items)", "the Pip-Boy is up (stats)", "tool wheel open",
   "trader open", "typing", "UI changing windows", "VATS", "VATS is up",

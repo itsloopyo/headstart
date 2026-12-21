@@ -779,6 +779,35 @@ void TestResidentEvil3() {
     }
 }
 
+void TestResidentEvil7() {
+    const auto p = uht::re::profile::Load(UHT_RE_PROFILES, L"re7.exe");
+    using When = uht::re::profile::GateCheck::HoldsWhen;
+    Check(p.name == "Resident Evil 7 biohazard" && p.exes == std::vector<std::string>{"re7.exe"}, "re7: [game]");
+    Check(p.gate.size() == 8 && p.gate[0].singleton == "app.GameManager" && p.gate[0].method == "getPlayer" &&
+              p.gate[0].holdsWhen == When::Null && p.gate[5].singleton == "app.PlayerStatus" && p.gate[5].method == "get_IsDead" &&
+              p.gate[7].method == "get_playerCamera" && p.gate[7].then == std::vector<std::string>{"get_IsControlledByAnimation"} &&
+              p.gate[7].holdsWhen == When::True,
+          "re7: [[gate]]");
+    Check(p.player && p.player->component == "app.MovementController" && p.player->object &&
+              p.player->object->singleton == "app.GameManager" && p.player->object->method == "getPlayer" &&
+              p.player->object->then.empty(),
+          "re7: [player]");
+    Check(p.ads && p.ads->check && p.ads->check->singleton == "app.CameraManager" && p.ads->check->method == "get_playerCamera" &&
+              p.ads->check->then == std::vector<std::string>{"get_isGunAim"},
+          "re7: [ads]");
+    Check(p.reticle && p.reticle->gui == "ReticleGUI" && p.reticle->node == "main", "re7: [reticle]");
+    Check(p.light && p.light->component == "PlayerHandLight" && p.light->field == "HandLightPowerController" &&
+              p.light->then == std::vector<std::string>{"_Light"},
+          "re7: [light]");
+    Check(p.head && p.head->neck == "Neck" && p.head->head == "Head" && p.head->shadowChild == "ShadowBody/ShadowHead" &&
+              p.head->shadowAfter == "LateUpdateBehavior",
+          "re7: [head]");
+    Check(p.markers && p.markers->gui.empty() && p.markers->through == std::vector<std::string>{"app.UIWorldPosAttach.getUiPos"} &&
+              !p.markers->camera && p.markers->drawnViewFor.empty(),
+          "re7: [markers] hands the interact markers' projection the point the drawn view sees");
+    Check(!p.firstPerson, "re7: first person by the game itself, no [first_person]");
+}
+
 }  // namespace
 
 #ifdef UHT_PRERELEASE_PROFILES_DIR
@@ -812,6 +841,7 @@ void RunProfileTests() {
     TestRefusals();
     TestResidentEvil2();
     TestResidentEvil3();
+    TestResidentEvil7();
 #ifdef UHT_PRERELEASE_PROFILES_DIR
     PrereleaseTests();
 #endif
