@@ -1,0 +1,211 @@
+schema = 1
+
+# The owner played it through HeadStart on 2026-12-21 and asked for its release. The
+# logs of that run (Steam build 27544296, 12 seconds of tracked play) and of the one
+# on 2026-12-04 (half a minute, the head turned up to 34 degrees) have the head pose
+# applied, the crosshair moved with the aim, the weapon drawn from its own view, the
+# torch turned at 1.5x, and the pose held in menus. The 2026-12-21 log has the centre radar
+# moved with the crosshair too.
+#
+# The src/ line numbers below were read in earlier builds and have moved in 27544296;
+# the names still bind there.
+#
+# Known gaps: the character's head does not turn with the player's, and GameFov is not
+# supported. Not recorded as seen: the pose let go on a server and when others join,
+# the crosshair and the gun at 21:9 and 32:9, and the gun with the head turned while
+# zoomed.
+
+# Cube 2 / Tesseract. Every name below is in redeclipse_windows_amd64.pdb, which
+# the game ships, and in the source it ships under src/.
+[game]
+name = "Red Eclipse"
+local_players = "one: the Steam store page lists no Shared/Split Screen (app 967460, read 2026-12-03)"
+exe = "redeclipse.exe"
+# A server can be VAC secured: the steamserver setting runs up to
+# eServerModeAuthenticationAndSecure (src/engine/cdpi.cpp:163), and cdpi.cpp:262
+# logs a server as "VAC" or "Non-VAC" by SteamAPI_ISteamGameServer_BSecure;
+# redeclipse.exe holds both strings (read 2026-11-26, Steam build 26890584).
+# VAC leaves no files beside the game. So the pvp gates below hold.
+anticheat = ["vac"]
+engine = "pdb"
+# The exe runs from bin\amd64; the PDB sits in the game root.
+pdb_dirs = ['..\..']
+steam = 967460
+culling = "backend: native/pdb/src/view_hook.cpp: RebuildHook reruns setcammatrix with the pose and leaves cammatrix posed, and gl_drawview builds camprojmatrix from it before visiblecubes culls through setvfcP"
+
+# setcammatrix (engine/rendergl.cpp) builds cammatrix and its axes from
+# camera1's o, yaw, pitch and roll, and nothing else. Off-screen passes
+# (minimap, envmap, model preview, UI viewports) point camera1 at their own
+# physent and are left alone; the halo pass keeps camera1 on the real camera
+# and takes the pose with the view it composites into.
+# red-eclipse-headtracking's notes, "Auxiliary render passes"
+[view]
+hook = "setcammatrix"
+mode = "rebuild"
+convention = "cube"
+# The engine's own distance readout divides by 8 for metres.
+# red-eclipse-headtracking src/engine_pose.h:24-26
+units_per_metre = 8
+position = "camera.o"
+yaw = "camera.yaw"
+pitch = "camera.pitch"
+roll = "camera.roll"
+# Horizontal degrees; fixview eases it towards the weapon's zoom FOV.
+fov = "curfov"
+# engine/main.cpp's main loop counter: setcammatrix runs again in the same
+# frame for the halo pass, which takes the frame's pose.
+frame = "frameloops"
+active_when = "camera1 == &camera"
+derived = ["cammatrix", "camdir", "camright", "camup"]
+
+# The aim: recomputecamera works worldpos out from cammatrix through
+# vecfromcursor, and weapons::shoot fires at worldpos. Handing it the clean
+# matrix keeps aim on the mouse while the view follows the head.
+# red-eclipse-headtracking src/camera_hook.cpp HookedRecomputeCamera
+[[scope]]
+function = "game::recomputecamera"
+view = "clean"
+
+# A menu, the console or an overlay owns input (game/hud.cpp hasinput).
+# red-eclipse-headtracking src/camera_hook.cpp HasGameplayInput
+[[gate]]
+kind = "while_true"
+path = "hud::hasinput(false, true)"
+reason = "a menu, the console or an overlay has input"
+
+# The pose is drawn only in a game nobody else is in, whatever its mode.
+# connected() is curpeer, set while the game is
+# a client of a server (src/engine/client.cpp:6, 38); a game started from the
+# menu runs on the game's own server through localclients instead. Players who
+# join that server over the network count in nonlocalclients
+# (src/engine/server.cpp:455, 502).
+[[gate]]
+kind = "while_true"
+path = "curpeer"
+reason = "connected to a server, where other players may be fought"
+pvp = true
+
+[[gate]]
+kind = "while_true"
+path = "nonlocalclients"
+reason = "other players have joined this game over the network"
+pvp = true
+
+# The first-person model (arms, body and gun) is drawn by
+# game::renderavatar(int flags) in passes of its own (game/game.cpp:5630), called
+# once a frame with MDL_NORENDER from game::rendertags to bring the tags up to
+# date and once from game::renderavatar() to draw; its overload with no
+# arguments only calls it with 0 (game.cpp:5660). Each pass is started by
+# setavatarscale(fov, zscale) with fov the pass's vertical FOV (the weapon at
+# firstpersondepthfov, the body at firstpersonbodydepthfov or curfov, against
+# the world's fovy).
+# game::calcfirstpersontags then reads the muzzle back off the model through
+# cammatrix and invcamprojmatrix (engine/rendergl.cpp calcavatarpos), as the
+# eye plus avatarposfactor * sqrt(aspect) along the ray through the muzzle's
+# pixel at firstpersondepthfov, and rounds leave from there (the muzzle tag,
+# game/weapons.cpp). The index is TAG_MUZZLE1 (game/player.h TAG_ENUM), its
+# value read off the PDB. With the head pose on, that read-back moved about
+# 0.67 m for a 10 cm lean (measured, run 2026-11-08), so
+# it is read through the clean view, and the weapon pass draws the gun so its
+# muzzle sits on the point the rounds leave from (not while zoomed, when the
+# pass narrows its FOV and the read-back does not).
+# red-eclipse-headtracking src/camera_hook.cpp HookedRenderAvatar,
+# HookedSetAvatarScale; its notes, "The first-person passes have their own
+# field of view"
+[weapon]
+matrix = "cammatrix"
+inverse = "invcamprojmatrix"
+world_fov = "fovy"
+draw = "game::renderavatar(int)"
+pass = "setavatarscale"
+pass_fov = "arg0"
+tags = "game::calcfirstpersontags"
+muzzle = "arg0.tag[TAG_MUZZLE1]"
+
+# game::fov() is the unzoomed horizontal FOV for the current view mode.
+[zoom]
+base = "game::fov()"
+
+# The sights are up while zoomed; what that does is the player's aim mode.
+# red-eclipse-headtracking's notes, "ADS cycle removed"
+[ads]
+aiming = "game::zooming"
+
+# The crosshair is the UI window "pointer" (config/ui/pointers/package.cfg),
+# styled WINSTYLE_CROSSHAIR. UI::Surface::draw places such a window centred on
+# the UI cursor (cursorx, cursory, which stay at the middle of the screen in
+# first person) and then calls UI::Window::draw(sx, sy) with its top left
+# corner, in a screen pw by ph across (engine/ui.cpp:2203, 1278, 1331).
+# Moving sx and sy by as far as the aim moved on screen moves the crosshair
+# and the rings drawn around it, and no other window. The same window is the
+# mouse pointer in menus, where the input gate eases the pose out. worldpos is
+# where recomputecamera worked the shot out to land.
+[reticle]
+hook = "UI::Window::draw"
+when = "arg0.winstyle == WINSTYLE_CROSSHAIR"
+x = "arg1"
+y = "arg2"
+relative = true
+width = "arg0.pw"
+height = "arg0.ph"
+aim = "worldpos"
+
+# The centre radar ("radar", showradar) rings the crosshair with blips for
+# players, objectives and items. It is the "hud" window's UI::Radar built by
+# ui_hud_midradar (config/ui/hud/radar.cfg:359), laid out round the middle of
+# the screen, so it is moved by as far as the crosshair is. UI::Radar::draw
+# draws the radar and its blips from sx and sy (src/engine/ui.cpp:7735, and
+# RadarBlip::draw adds its own sx, ui.cpp:7900), in the window's pw by ph
+# (UI::window, set by Window::draw, ui.cpp:1283). The same element draws:
+# - the bearing strip along the top, shape BEARING (radar.cfg:19,
+#   ui.cpp:7711), left alone;
+# - the minimap's blips (radar.cfg:400), drawn by UI::MiniMap::draw
+#   (ui.cpp:7627), left alone;
+# - the world's dynamic UIs (config/ui/dyn/capture.cfg:63, bomber.cfg:70) and
+#   the pie menus (config/ui/game/hud/pie.cfg:134, hud_piemenu on
+#   SURFACE_FOREGROUND), left alone: the HUD is the only one drawn on
+#   SURFACE_VISOR (config/ui/hud/package.cfg:486), and UI::render sets
+#   surfacetype to the surface it draws (ui.cpp:2304).
+# The visor is drawn onto the screen through a pincushion of visorcurve while
+# rendervisor is VisorSurface::VISOR, 1 (src/engine/renderfx.cpp:1295, 1362,
+# 1213), so the shift is taken through the same warp, as VisorSurface::coords
+# does for windows placed on the screen (ui.cpp:1192).
+# Its blips are placed by bearing from camera1's yaw and position
+# (src/game/client.cpp:5429, 1138), which the view hook leaves clean outside
+# setcammatrix, so they point where they did before the head turned.
+[[reticle_follow]]
+hook = "UI::Radar::draw"
+x = "arg1"
+y = "arg2"
+width = "UI::window.pw"
+height = "UI::window.ph"
+when = ["UI::surfacetype == SURFACE_VISOR", "arg0.shape != BEARING"]
+unless_inside = "UI::MiniMap::draw"
+pincushion = "visorcurve"
+pincushion_when = "rendervisor == 1"
+
+# raycube (engine/physics.cpp) casts a line through the world and returns how
+# far it went, or the distance asked when it hit nothing; it leaves the face it
+# hit in hitsurface. The mode is RAY_CLIPMAT | RAY_POLY (shared/iengine.h), the
+# values read off the PDB: level geometry, clip material and map models, and no
+# players, so the line starts clear of the player's own body. The player's
+# collision radius already keeps the eye 4.8 units (0.6 m) off a wall.
+# red-eclipse-headtracking src/camera_hook.cpp CastLeanRay
+[collision]
+radius_cm = 10
+trace = "raycube(from, direction, distance, RAY_CLIPMAT | RAY_POLY, 0, 0)"
+normal = "hitsurface"
+
+# The torch is FX_PLAYER_FLASHLIGHT_EMIT on the focus player's flashlightfx
+# emitter (game::flashlighteffect), lit in the dark mutator or where the map
+# sets a flashlight. fx::instance::emitfx queues each instance's light, which
+# shines from its from towards its to (fxtrack ENT_POS_DIR, the player's aim).
+# fx::update runs before the frame is drawn, so the light takes the pose of
+# the frame before.
+# red-eclipse-headtracking src/camera_hook.cpp HookedEmitFx
+[[follow]]
+component = "game::focus.flashlightfx"
+hook = "fx::instance::emitfx"
+owner = "arg0.e"
+from = "arg0.from"
+to = "arg0.to"

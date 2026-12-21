@@ -1008,7 +1008,9 @@ void TestProfiles() {
     };
     claim(manifest);
 #ifdef UHT_PRERELEASE_PROFILES_DIR
-    claim(toml::parse_file((std::filesystem::path(UHT_PRERELEASE_PROFILES_DIR).parent_path() / "manifest.prerelease.toml").string()));
+    // The private repository has this file only while the backend has a pre-release game.
+    const auto prerelease = std::filesystem::path(UHT_PRERELEASE_PROFILES_DIR).parent_path() / "manifest.prerelease.toml";
+    if (std::filesystem::exists(prerelease)) claim(toml::parse_file(prerelease.string()));
 #endif
     CHECK(!claimedExes.empty());
     CHECK(claimedExes == profileExes);

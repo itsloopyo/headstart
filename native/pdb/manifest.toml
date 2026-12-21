@@ -10,3 +10,8 @@ needs_profile = true
 [[game]]
 label = "Quake II RTX"
 exe = ["q2rtx.exe"]
+
+[[game]]
+label = "Tesseract (Red Eclipse)"
+exe = ["redeclipse.exe"]
+files = ["../../redeclipse_windows_amd64.pdb"]

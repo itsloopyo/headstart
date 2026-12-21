@@ -15,7 +15,7 @@
 
 Head tracking for PC games. Look around with your head, aim with your mouse or controller.
 
-All you need is a webcam. Open HeadStart, pick one of the [130 supported games](#supported-games) and
+All you need is a webcam. Open HeadStart, pick one of the [131 supported games](#supported-games) and
 start playing. It doesn't change any of your game files.
 
 Already have a head tracker? You can use that instead, as long as it's
@@ -87,7 +87,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 [Discord](https://discord.gg/8H97rteh3b).
 
 <details>
-<summary>All 130 games</summary>
+<summary>All 131 games</summary>
 
 - ABZU
 - Alien: Isolation
@@ -167,6 +167,7 @@ A game update can break head tracking until I fix it. If that happens, tell me o
 - Quake II RTX
 - R.E.P.O.
 - Red Dead Redemption 2 (single player only)
+- Red Eclipse (single player only)
 - Resident Evil 2
 - Resident Evil 3
 - Resident Evil 6

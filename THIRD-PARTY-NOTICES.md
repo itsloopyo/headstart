@@ -73,6 +73,8 @@ recorded in a profile or a comment was learnt from them.
 - NewDark's documentation as System Shock 2 installs it (`doc/material-format.txt`,
   `doc/new_config_vars.txt`): the Dark Engine's world unit and the screen shape its FOV
   setting is given for, in `native/dark/src/dark_math.h`.
+- The source of Red Eclipse, which the game ships under `src/`: file and line references and
+  the engine's function and variable names in `native/pdb/profiles/redeclipse.toml`.
 - PCGamingWiki: the history of Denuvo Anti-Cheat in DOOM Eternal, in
   `native/idtech/profiles/DOOMEternalx64vk.toml`.
 - FXAA 3.11 by Timothy Lottes (NVIDIA): the algorithm, its default tuning numbers and
