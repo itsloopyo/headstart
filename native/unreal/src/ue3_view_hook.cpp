@@ -3207,6 +3207,7 @@ struct ScriptCrosshairs {
     std::uint64_t lastSampleMs = 0;
     bool unresolvedLogged = false, lensLogged = false;
     std::optional<ue3reticle::Lens> lens;
+    bool fitted = false;  // [reticle] fitted
     // [reticle] object: the path to the one crosshair, read in place of the
     // class sweep from the roots of the view point taken for the frame now
     // drawn; `fresh` until that read, so roots of a frame gone are never read.
@@ -3884,7 +3885,8 @@ void PlaceScriptCrosshairs(ScriptCrosshairs& c) {
             // The off-screen mark for an aim behind the view stays off screen
             // without the lens: no stage point need show there.
             const std::optional<ue3reticle::Ndc> stage =
-                ue3reticle::StageShift(*aim, *picture, w.stageW, w.stageH, behind ? std::nullopt : c.lens);
+                ue3reticle::StageShift(*aim, *picture, w.stageW, w.stageH, behind ? std::nullopt : c.lens,
+                                       c.fitted ? std::optional(g_tanH / g_tanV) : std::nullopt);
             if (stage) {
                 toX = w.cleanX + static_cast<float>(stage->x / w.scaleX);
                 toY = w.cleanY + static_cast<float>(stage->y / w.scaleY);
@@ -5712,12 +5714,15 @@ void Install(const ue3::Discovery& discovery, const cameraunlock::memory::Loaded
         g_scriptCrosshairs->path = g.profile.reticle->object;
         g_scriptCrosshairs->distance = g.profile.reticle->distanceCm;
         g_scriptCrosshairs->lens = g.profile.reticle->lens;
+        g_scriptCrosshairs->fitted = g.profile.reticle->fitted;
         std::string classes = g.profile.reticle->object ? "the GFxObject " + g.profile.reticle->object->text : "";
         for (const std::string& c : g_scriptCrosshairs->classes) classes += (classes.empty() ? "" : ", ") + c;
         if (const auto& l = g.profile.reticle->lens)
             log::Line("crosshair: the HUD reaches the screen through the profile's lens, x %.4f %+.4f u^2 %+.4f v^2, "
                       "y %.4f %+.4f u^2 %+.4f v^2", (*l)[0][0], (*l)[0][1], (*l)[0][2], (*l)[1][0], (*l)[1][1],
                       (*l)[1][2]);
+        if (g_scriptCrosshairs->fitted)
+            log::Line("crosshair: the HUD's stage is shown whole in a box of its own shape centred on the screen");
         log::Line("crosshair: %s moved onto the clean aim through its script SetPosition, %s", classes.c_str(),
                   g_lean ? "at the point down it where the lean's line check meets the level"
                          : "along its direction, since there is no line check: a lean leaves it off by the lean over "

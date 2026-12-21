@@ -175,6 +175,10 @@ struct Reticle : ReticleShared {
     // screen. The move is solved through its inverse. None: the stage is the
     // screen.
     std::optional<std::array<std::array<double, 3>, 2>> lens;
+    // UE3, with script: the game shows the HUD movie's stage whole, in a box of
+    // the stage's own shape centred on the screen, and the stage it reads back
+    // is that box, not the screen (Thief). False: the stage is the screen.
+    bool fitted = false;
     // UE4/5: "Class.Property", a Vector2D property of a controller class: where
     // the game puts its crosshair, as a fraction of the view across and down.
     // The class's virtual that hands it back (reading `override` too, when one

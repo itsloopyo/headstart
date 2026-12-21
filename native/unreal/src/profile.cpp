@@ -121,6 +121,7 @@ Profile Parse(const std::string& text, const std::string& source) {
             }
             ret.lens = l;
         }
+        ret.fitted = r.Bool(*t, "fitted").value_or(false);
         if (const auto screen = r.String(*t, "screen_position")) {
             const std::size_t dot = screen->find('.');
             if (dot == std::string::npos || dot == 0 || dot + 1 == screen->size() ||
@@ -332,6 +333,9 @@ Profile Parse(const std::string& text, const std::string& source) {
         if (ret.lens && !ret.script) r.Fail("[reticle] lens goes with script = true");
         if (ret.lens && ret.markers)
             r.Fail("[reticle] markers take the stage to be the screen, so they cannot go with a lens");
+        if (ret.fitted && !ret.script) r.Fail("[reticle] fitted goes with script = true");
+        if (ret.fitted && (ret.lens || ret.markers))
+            r.Fail("[reticle] a lens and markers take the stage to be the screen, so neither goes with fitted = true");
         p.reticle = std::move(ret);
     }
     if (const toml::table* t = r.Section("ads")) {

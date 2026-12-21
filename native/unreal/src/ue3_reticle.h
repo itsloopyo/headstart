@@ -308,9 +308,23 @@ inline std::optional<Ndc> LensInverse(const Lens& l, double x, double y) {
 // one: the lens takes stage fractions of the visible half size from its
 // middle to the back buffer's -1 to 1, y down. Empty where the lens has no
 // stage point for it.
+// With `fittedView`, the drawn view's width over its height, the movie covers
+// only a box of the stage's own shape centred on the back buffer. The shape is
+// taken from the view and not from the pixels, as the game's box is worked out
+// from the display's aspect setting, which the view is drawn at too.
 inline std::optional<Ndc> StageShift(const Ndc& aim, const ::cameraunlock::rendering::DrawnPicture& picture,
-                                     double width, double height, const std::optional<Lens>& lens) {
+                                     double width, double height, const std::optional<Lens>& lens,
+                                     const std::optional<double>& fittedView = std::nullopt) {
     namespace rendering = ::cameraunlock::rendering;
+    if (fittedView) {
+        const auto& p = picture.picture;
+        const double screenShape = *fittedView * (picture.backBufferWidth / p.width) / (picture.backBufferHeight / p.height);
+        const Ndc screen = BackBufferNdc(aim, picture);
+        const rendering::HudSpace stage{width, height, -width / 2, -height / 2, false, rendering::HudScaleMode::ShowAll};
+        const rendering::HudPoint at =
+            rendering::NdcToHud({screen.x, screen.y}, rendering::FullPicture(screenShape, 1), stage);
+        return Ndc{at.x, at.y};
+    }
     if (!lens) {
         const rendering::HudSpace stage{width, height, -width / 2, -height / 2, false, rendering::HudScaleMode::Stretch};
         const rendering::HudPoint p = rendering::NdcToHud({aim.x, aim.y}, picture, stage);

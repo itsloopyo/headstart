@@ -1610,6 +1610,17 @@ void TestCrosshairAtEveryShape() {
                     const ue3reticle::Lens flat{{{1, 0, 0}, {1, 0, 0}}};
                     const auto lensed = ue3reticle::StageShift(*aim, s.picture, sw, sh, flat);
                     CHECK(lensed && Near(lensed->x, shift->x, 1e-6) && Near(lensed->y, shift->y, 1e-6));
+                    // Thief's: a 1280x720 stage drawn in a 16:9 box centred on the screen,
+                    // its clip at the stage's middle.
+                    const double box = std::min(sw / 1280, sh / 720);
+                    const auto fitted =
+                        ue3reticle::StageShift(*aim, s.picture, 1280, 720, std::nullopt, s.tanH / s.tanV);
+                    CHECK(fitted && off(sw / 2 + fitted->x * box, sh / 2 + fitted->y * box) < 0.5);
+                    // Taking that stage for the whole screen left the crosshair short of
+                    // the shot on any screen wider than 16:9.
+                    const auto whole720 = ue3reticle::StageShift(*aim, s.picture, 1280, 720, std::nullopt);
+                    if (whole720 && yaw != 0 && sw / sh > 2)
+                        CHECK(off(sw / 2 + whole720->x * box, sh / 2 + whole720->y * box) > 50);
                 }
                 // Mass Effect 1's native reticle: a 1280x720 stage the game fits whole
                 // into the view's shape, resting at its middle. With bars the pose is
@@ -4287,6 +4298,40 @@ void TestHudLens() {
     CHECK(refused("schema = 1\n[reticle]\nwidget = \"W\"\nlens = [[0.9, 0.1, 0.1], [0.9, 0.1, 0.1]]\n"));
 }
 
+void TestFittedStage() {
+    std::printf("-- [reticle] fitted: a HUD stage in a box of its own shape\n");
+    namespace rendering = ::cameraunlock::rendering;
+    // Thief at 5120x1440 with the head 7.4 degrees left, as the game logged it on
+    // 2026-12-09. Its HUD box is 2560x1440 (Shipping-ThiefGame.exe RVA 0x805030), two
+    // pixels a stage unit, so the aim's 168 px off centre are 84 units, not 42.
+    const ue3reticle::Ndc aim{0.0657, -0.0275};
+    const auto wide = ue3reticle::StageShift(aim, rendering::FullPicture(5120, 1440), 1280, 720, std::nullopt, 2.0 / 0.5625);
+    CHECK(wide && Near(wide->x, 84.096, 1e-3) && Near(wide->y, 9.9, 1e-3));
+    // 16:9: the box is the screen, and nothing changes.
+    const auto full = ue3reticle::StageShift(aim, rendering::FullPicture(2560, 1440), 1280, 720, std::nullopt, 16.0 / 9);
+    CHECK(full && Near(full->x, 42.048, 1e-3) && Near(full->y, 9.9, 1e-3));
+    // 16:10: bars above and below the box.
+    const auto tall = ue3reticle::StageShift(aim, rendering::FullPicture(1920, 1200), 1280, 720, std::nullopt, 1.6);
+    CHECK(tall && Near(tall->x, 42.048, 1e-3) && Near(tall->y, 11.0, 1e-3));
+    // The aspect setting at 16:9 on a 32:9 screen: view and box are both stretched over it.
+    const auto set = ue3reticle::StageShift(aim, rendering::FullPicture(5120, 1440), 1280, 720, std::nullopt, 16.0 / 9);
+    CHECK(set && Near(set->x, 42.048, 1e-3) && Near(set->y, 9.9, 1e-3));
+
+    const std::string script = "schema = 1\n[reticle]\nwidget = \"W\"\nscript = true\n";
+    CHECK(profile::Parse(script + "fitted = true\n", "fitted").reticle->fitted);
+    CHECK(!profile::Parse(script, "none").reticle->fitted);
+    const auto refused = [&](const std::string& text) {
+        try {
+            profile::Parse(text, "bad fitted");
+        } catch (const std::runtime_error&) {
+            return true;
+        }
+        return false;
+    };
+    CHECK(refused("schema = 1\n[reticle]\nwidget = \"W\"\nfitted = true\n"));
+    CHECK(refused(script + "fitted = true\nlens = [[0.9, 0.1, 0.1], [0.9, 0.1, 0.1]]\n"));
+}
+
 void TestWeaponTurn() {
     std::printf("-- UE3 weapon drawn through its own FOV\n");
     namespace cu = ::cameraunlock::unreal;
@@ -4876,6 +4921,7 @@ void TestProfileChecks() {
         CHECK(Refused(script + "markers = \"player.H.Reticles()\"\n" + fields, true));
         CHECK(Refused(script + "markers = \"player.Foo().m_aReticles\"\n" + fields, true));
         CHECK(Refused(withMarkers + "lens = [[1, 0, 0], [1, 0, 0]]\n", true));
+        CHECK(Refused(withMarkers + "fitted = true\n", true));
     }
     // Or the one GFxObject that is the crosshair, by its path (Thief).
     const std::string object = "[reticle]\nobject = \"game_mode.Ui.mThiefUIComponents[2].mCrosshairMC\"\n";
@@ -5298,6 +5344,7 @@ int main() {
     Run("TestProfileChecks", [] { TestProfileChecks(); });
     Run("TestReticleMath", [] { TestReticleMath(); });
     Run("TestHudLens", [] { TestHudLens(); });
+    Run("TestFittedStage", [] { TestFittedStage(); });
     Run("TestWeaponTurn", [] { TestWeaponTurn(); });
     Run("TestCarryMath", [] { TestCarryMath(); });
 #if defined(_WIN64)
