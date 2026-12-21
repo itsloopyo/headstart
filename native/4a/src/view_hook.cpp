@@ -71,7 +71,7 @@ void SayFeatures(const Resolved& resolved, const profile::Profile& prof, bool fo
         if (!promptOn)
             feature::Off("use-prompt", std::string("discovery ") + (resolved.prompt.draw ? "found no projection" : "did not find the use prompt's draw") +
                                            ", so it stays in the middle of the screen");
-        SayOnLayoutCheck({zoomOn, weaponViewOn, weaponDeclared, crosshairOn, crosshairDeclared, promptOn});
+        SayOnLayoutCheck({zoomOn, weaponViewOn, weaponDeclared, crosshairOn, crosshairDeclared, promptOn, resolved.look.look != 0});
     }
     if (!g_context.aiming.empty()) feature::On("ads");
     else if (!prof.ads) feature::Off("ads", uht::profile::AdsOff(prof, "no profile says when the sights are up"));

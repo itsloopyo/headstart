@@ -146,6 +146,22 @@ struct UsePrompt {
     bool operator==(const UsePrompt&) const = default;
 };
 
+// The Redux games' look ray (FindLookRay): look(player) casts a ray from the
+// player's eye along the game's own aim once a tick and keeps the point it met
+// in the world at +`point` of the player, or FLT_MAX in each float for nothing.
+// While the player holds some kinds of object the ray starts from the position
+// the hud manager keeps instead, at [[`holder`] + `object`] + `origin`; `holder`
+// is 0 in a build whose ray has no such start.
+struct LookRay {
+    std::uint32_t look = 0;
+    std::uint32_t point = 0;
+    std::uint32_t holder = 0;
+    std::uint32_t object = 0;
+    std::uint32_t origin = 0;
+
+    bool operator==(const LookRay&) const = default;
+};
+
 // Metro Exodus's first-person items (FindHudSync). Every attached item's
 // world matrix comes out of one function, place(component, out, flag), as
 // doubles in `out`; the player's hands, weapon and lighter are placed there off
@@ -183,6 +199,9 @@ struct Resolved {
     // found: the pick then follows the head, or the prompt stays in the middle.
     PickCamera pick;
     UsePrompt prompt;
+    // RenderCamera only: how far away what the aim is on is, zero when not found,
+    // and a lean then carries the crosshair and the gun off a near target.
+    LookRay look;
     // Block only: where the first-person items are placed, all zero when it
     // was not found and a lean still shows the sides of the gun.
     HudSync hudSync;
@@ -314,6 +333,23 @@ bool FindPickCamera(const Image& img, const Analysis& an, const Pipeline& pipeli
 // the crosshair's, and the function that draws the crosshair's widget
 // (`crosshair.drawnIn`) hands this one to one callee, its draw.
 bool FindUsePrompt(const Image& img, const Analysis& an, const Crosshair& crosshair, UsePrompt& out, Fail& fail);
+
+// The look ray (metro.exe 0x399DD0, 2026 Steam build). It turns the player's
+// own yaw and pitch (+0x650) into a direction and casts from the eye of the
+// player's current camera (0x399F40), neither of which the head pose is on.
+// When the object behind [player + 0xB70] is of type 0x16 or 0x18 it casts from
+// the hud manager's +0x20 instead (0x399F2E to 0x399F39), which the manager's
+// update copies off the camera block (0x28268E), head pose and all. It returns
+// at once while a virtual of [0xFBD748] answers true (0x399DF7), and otherwise stores
+//   movups [rdi + 0x1320], xmm6            the point met: eye + direction * distance
+//   movdqa xmm0, [rip + FLT_MAX x 4] ; movups [rdi + 0x1320], xmm0    nothing met
+// then hands the distance to the hud's focus (0x399520), which puts its own
+// point that far along the block's forward from the block's position. It is
+// the one function that stores both a row of FLT_MAX and something else at one
+// field of its first argument and calls a function that reads those two rows.
+// The hud manager's position is the one row it loads whole off two pointers
+// that start at a static.
+bool FindLookRay(const Image& img, const Analysis& an, std::uint32_t block, const BlockRows& rows, LookRay& out, Fail& fail);
 
 // The function that reads the console variable "hud_sync_with_camera" (the
 // variable's record keeps its value inside itself, and the one slot that

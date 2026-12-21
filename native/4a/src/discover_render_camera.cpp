@@ -10,6 +10,7 @@
 #include <compare>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -745,6 +746,84 @@ bool FindPickCamera(const Image& img, const Analysis& an, const Pipeline& pipeli
         return fail("%zu of the %zu functions that build a frustum hand out the block's position and forward with one made of its view, not one",
                     found.size(), builders.size());
     out = {found[0]};
+    return true;
+}
+
+bool FindLookRay(const Image& img, const Analysis& an, std::uint32_t block, const BlockRows& rows, LookRay& out, Fail& fail) {
+    std::set<std::uint32_t> focus;
+    const std::set<std::uint32_t> readsPosition = FunctionsReading(an, block + rows.position);
+    for (const std::uint32_t fn : FunctionsReading(an, block + rows.forward))
+        if (readsPosition.count(fn)) focus.insert(fn);
+    std::set<std::uint32_t> nothings, candidates;
+    const cameraunlock::memory::pe::Section& rdata = img.Rdata();
+    for (std::uint32_t at = (rdata.rva + 15) & ~15u; at + 16 <= rdata.rva + rdata.size; at += 16) {
+        float row[4];
+        std::memcpy(row, img.At(at), sizeof(row));
+        if (std::all_of(std::begin(row), std::end(row), [](float f) { return f == std::numeric_limits<float>::max(); })) nothings.insert(at);
+    }
+    for (const std::uint32_t at : nothings) candidates.merge(FunctionsReading(an, at));
+    std::vector<LookRay> found;
+    std::set<std::size_t> starts;
+    for (const std::uint32_t fn : candidates) {
+        bool self[16] = {}, nothing[16] = {}, focuses = false;
+        self[insn::kRcx] = true;
+        struct Held {
+            std::uint32_t holder = 0;
+            std::uint32_t object = 0;
+            int loads = 0;
+        } held[16];
+        std::set<std::array<std::uint32_t, 3>> origins;
+        std::set<std::int64_t> cleared, set;
+        for (const Insn& in : an.Function(fn)) {
+            if (in.vex) break;
+            if (insn::IsCall(in) && focus.count(in.target)) focuses = true;
+            if (IsXmmStore(in) && in.rep == 0 && OffRegister(in) && in.base < 16 && self[in.base] && in.disp > 0 && in.disp <= 0xFFFF)
+                (nothing[in.reg] ? cleared : set).insert(in.disp);
+            // movups xmm, [object + origin]
+            if (in.map == 1 && in.opcode2 == 0x10 && in.rep == 0 && !in.opsize16 && OffRegister(in) && in.base < 16 && held[in.base].loads == 2 &&
+                in.disp > 0 && in.disp <= 0xFFFF)
+                origins.insert({held[in.base].holder, held[in.base].object, static_cast<std::uint32_t>(in.disp)});
+            Held follows;
+            int loaded = -1;
+            for (int r = 0; r < 16; ++r)
+                if (insn::IsMovRegFromMem(in, r)) loaded = r;
+            if (loaded >= 0 && in.IsRipRelative()) follows = {in.RipTarget(), 0, 1};
+            else if (loaded >= 0 && OffRegister(in) && in.base < 16 && held[in.base].loads == 1 && in.disp > 0 && in.disp <= 0xFFFF)
+                follows = {held[in.base].holder, static_cast<std::uint32_t>(in.disp), 2};
+            // movaps or movdqa xmm, [rip + row]
+            const bool loads = in.map == 1 && in.IsRipRelative() && nothings.count(in.RipTarget()) &&
+                               (in.opcode2 == 0x28 || (in.opcode2 == 0x6F && in.opsize16));
+            int moved = -1;
+            const int dst = insn::RegRegDst(in);
+            if (dst != Insn::kNone && in.rex_w)
+                for (int src = 0; src < 16; ++src)
+                    if (self[src] && insn::IsMovRegReg(in, dst, src)) moved = dst;
+            for (int r = 0; r < 16; ++r) {
+                if (MayWrite(img.At(in.rva), in, r)) self[r] = false, held[r] = {};
+                if (MayWriteXmm(in, r) || (IsAnyCall(in) && r < 6)) nothing[r] = false;
+            }
+            if (moved >= 0) self[moved] = true;
+            if (loads) nothing[in.reg] = true;
+            if (follows.loads) held[loaded] = follows;
+        }
+        if (!focuses) continue;
+        LookRay ray{fn};
+        if (origins.size() == 1) {
+            const auto& [holder, object, origin] = *origins.begin();
+            ray.holder = holder, ray.object = object, ray.origin = origin;
+        }
+        for (const std::int64_t field : cleared)
+            if (set.count(field)) {
+                ray.point = static_cast<std::uint32_t>(field);
+                found.push_back(ray);
+                starts.insert(origins.size());
+            }
+    }
+    if (found.size() != 1)
+        return fail("%zu fields of a function's own object are given both a row of FLT_MAX and a point where it calls the camera's focus, not one",
+                    found.size());
+    if (*starts.begin() > 1) return fail("%s loads %zu rows off two pointers from a static, so where else it starts is not told", Hex(found[0].look).c_str(), *starts.begin());
+    out = found[0];
     return true;
 }
 

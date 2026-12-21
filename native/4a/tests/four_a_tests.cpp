@@ -251,9 +251,8 @@ void Frame() {
 // the pixel where the drawn view's view-projection, built as the camera block
 // keeps it (row vectors times view times projection), puts a point 10 km along
 // the clean aim, on 4:3, 16:9, 21:9 and 32:9 screens, at the game's own FOV and a wider one, through turns and a roll.
-// The shift is the clean aim's direction, so a lean's parallax on a near
-// target is not covered. Unmoved, as before (2026-12-06), it sat in the
-// middle, hundreds of pixels off. Moved within the
+// A lean's parallax on a near target is AimDepths'.
+// Unmoved, as before (2026-12-06), it sat in the middle, hundreds of pixels off. Moved within the
 // UI's viewport, as before 2026-12-15, it went a third of the way across at
 // 32:9, where that viewport is the middle third of the screen. Held for a UI
 // over the whole screen and in the middle third, and for a fullscreen mode the
@@ -327,6 +326,133 @@ void CrosshairOnAim() {
     Check(!CrosshairShift(clean, ToEngine(back, clean), 1.2f, 2.1f, none), "an aim behind the drawn view has no place on it");
     back.rotation.yaw -= 31;
     Check(!CrosshairShift(clean, ToEngine(back, clean), 1.2f, 2.1f, none), "nor has one at 89 degrees, screens away from the view");
+}
+
+// A near target with the head leaned as well as turned: the crosshair and the
+// held gun's forward, drawn at the hud's own FOV, both land where the drawn view
+// draws the point the shot goes to, at 16:9 and 32:9. Pointed at the clean
+// aim's direction, as before 2026-12-21, they missed it by the lean over the
+// distance: 4.3 degrees for 15 cm at 2 m.
+void AimDepths() {
+    std::printf("The aim's depth\n");
+    const float f[3] = {0, 0, 1}, u[3] = {0, 1, 0}, r[3] = {1, 0, 0}, p[3] = {2, 3, 4};
+    const Camera clean = ToEngine({{350, -120, 160}, {-6, 40, 0}}, Basis(f, u, r, p));
+    struct Head {
+        double x, y, z, pitch, yaw, roll;
+    };
+    const Head heads[] = {{0, 15, 0, 0, 0, 0}, {-3, 9, 1, 0, 20, 0}, {5, -12, -4, 6, -25, 8}, {10, 0, 6, -10, 12, 0}};
+    const auto seen = [](const Camera& drawn, const double (&to)[3], double m00, double m11, double& x, double& y) {
+        double along = 0, across = 0, up = 0;
+        for (int i = 0; i < 3; ++i) along += to[i] * drawn.forward[i], across += to[i] * drawn.right[i], up += to[i] * drawn.up[i];
+        x = m00 * across / along, y = m11 * up / along;
+    };
+    const double m11 = 2.1143, hudM11 = 3.2534;
+    for (const double aspect : {16.0 / 9, 32.0 / 9})
+        for (const double distance : {1.0, 2.0, 6.0})
+            for (const Head& head : heads) {
+                SharedView v = ToShared(clean);
+                v.location = {v.location.x + head.x, v.location.y + head.y, v.location.z + head.z};
+                v.rotation = {v.rotation.pitch + head.pitch, v.rotation.yaw + head.yaw, head.roll};
+                const Camera drawn = ToEngine(v, clean);
+                float point[3];
+                double to[3], x, y;
+                for (int i = 0; i < 3; ++i)
+                    point[i] = static_cast<float>(clean.position[i] + distance * clean.forward[i]), to[i] = double(point[i]) - drawn.position[i];
+                seen(drawn, to, m11 / aspect, m11, x, y);
+                char where[120];
+                std::snprintf(where, sizeof(where), " at %.0f m, leaned %.0f %.0f %.0f cm at yaw %.0f on %.2f", distance, head.x, head.y, head.z, head.yaw, aspect);
+                const Camera aim = OnTarget(clean, drawn, AimReciprocal(clean, point));
+                ScreenShift shift{};
+                Check(CrosshairShift(aim, drawn, static_cast<float>(m11 / aspect), static_cast<float>(m11), shift) && Near(shift.x, x, 1e-3) &&
+                          Near(-shift.y, y, 1e-3),
+                      std::string("the crosshair is on the target") + where);
+                float item[16] = {};
+                const float* const rows[4] = {drawn.right, drawn.up, drawn.forward, drawn.position};
+                for (int row = 0; row < 4; ++row)
+                    for (int i = 0; i < 3; ++i) item[4 * row + i] = rows[row][i];
+                HudOnAim(aim, drawn, hudM11 / m11, item);
+                const double barrel[3] = {item[8], item[9], item[10]};
+                double gx, gy;
+                seen(drawn, barrel, hudM11 / aspect, hudM11, gx, gy);
+                Check(Near(gx, x, 1e-3) && Near(gy, y, 1e-3), std::string("and the gun points at it") + where);
+                Check(Near(item[12], drawn.position[0], 1e-5) && Near(item[13], drawn.position[1], 1e-5) && Near(item[14], drawn.position[2], 1e-5),
+                      std::string("from the drawn eye") + where);
+            }
+    SharedView v = ToShared(clean);
+    v.location.y += 15;
+    const Camera leaned = ToEngine(v, clean);
+    const auto same = [](const Camera& a, const Camera& b) {
+        bool eq = true;
+        for (int i = 0; i < 3; ++i) eq = eq && Near(a.forward[i], b.forward[i], 1e-6) && Near(a.up[i], b.up[i], 1e-6) && Near(a.right[i], b.right[i], 1e-6);
+        return eq;
+    };
+    Check(same(OnTarget(clean, leaned, 0), clean), "with no depth the aim is the clean camera's own direction");
+    Check(same(OnTarget(clean, clean, 0.5), clean), "and so it is with no lean, whatever the depth");
+    float at[3];
+    const auto put = [&](const float* direction, double distance) {
+        for (int i = 0; i < 3; ++i) at[i] = static_cast<float>(clean.position[i] + distance * direction[i]);
+    };
+    put(clean.forward, 4);
+    Check(Near(AimReciprocal(clean, at), 0.25, 1e-5), "a point 4 m along the aim is 4 m away");
+    put(clean.forward, 0.1);
+    Check(Near(AimReciprocal(clean, at), 4, 1e-5), "one at the face counts as a quarter of a metre away");
+    for (int i = 0; i < 3; ++i) at[i] = static_cast<float>(clean.position[i] + 0.1 * clean.forward[i] + 0.12 * clean.right[i]);
+    Check(Near(AimReciprocal(clean, at), 4, 1e-5), "and so does one a small step has left beside the aim");
+    put(clean.forward, -4);
+    Check(AimReciprocal(clean, at) == 0, "one behind the eye is no depth");
+    put(clean.right, 4);
+    Check(AimReciprocal(clean, at) == 0, "nor is one off to the side, left from before a turn");
+    const float nothing[3] = {3.40282347e38f, 3.40282347e38f, 3.40282347e38f};
+    Check(AimReciprocal(clean, nothing) == 0, "nor the FLT_MAX the ray leaves when it meets nothing");
+    Check(Near(EaseReciprocal(0.5, 0.1, 0), 0.5, 1e-9) && Near(EaseReciprocal(0.5, 0.1, 0.25), 0.1, 3e-3) && EaseReciprocal(0.5, 0.1, 0.02) < 0.5 &&
+              EaseReciprocal(0.5, 0.1, 0.02) > 0.1,
+          "the depth eases to a new one within a quarter of a second");
+}
+
+// A wall coming up to the face with the head at the lean limits and past them:
+// the turn the crosshair and the gun are given never jumps, never passes what
+// the lean across the view makes of half a metre, and is the target's own while
+// that is half a metre or more ahead of the eye.
+void AimAtTheFace() {
+    std::printf("The aim at a wall in the face\n");
+    const float f[3] = {0, 0, 1}, u[3] = {0, 1, 0}, r[3] = {1, 0, 0}, p[3] = {2, 3, 4};
+    const Camera clean = ToEngine({{350, -120, 160}, {-6, 40, 0}}, Basis(f, u, r, p));
+    constexpr double kDeg = 57.29577951308232, kStep = 0.001;
+    // Metres right, up and forward.
+    const double leans[][3] = {{0.3, 0, 0}, {-0.3, 0.2, 0.4}, {0.3, -0.2, 0.4}, {0.3, 0.2, -0.1}, {0.02, 0, 0.4}, {0.5, 0.5, 0.5}};
+    for (const auto& lean : leans) {
+        Camera drawn = clean;
+        for (int i = 0; i < 3; ++i)
+            drawn.position[i] += static_cast<float>(lean[0] * clean.right[i] + lean[1] * clean.up[i] + lean[2] * clean.forward[i]);
+        const double across = std::hypot(lean[0], lean[1]);
+        double jump = 0, most = 0, off = 0, noise = 0, last = -1;
+        for (int n = 0; n <= 3900; ++n) {
+            const double distance = 0.1 + n * kStep;
+            const auto turned = [&](double at) {
+                float point[3];
+                for (int i = 0; i < 3; ++i) point[i] = static_cast<float>(clean.position[i] + at * clean.forward[i]);
+                const Camera aim = OnTarget(clean, drawn, AimReciprocal(clean, point));
+                double ahead = 0, side = 0;
+                for (int i = 0; i < 3; ++i) {
+                    ahead += double(aim.forward[i]) * clean.forward[i];
+                    side -= aim.forward[i] * (lean[0] * clean.right[i] + lean[1] * clean.up[i]) / across;
+                }
+                return std::atan2(side, ahead) * kDeg;
+            };
+            const double angle = turned(distance);
+            if (last >= 0) jump = std::fmax(jump, std::fabs(angle - last));
+            last = angle;
+            most = std::fmax(most, std::fabs(angle));
+            noise = std::fmax(noise, std::fabs(turned(distance + 0.005) - turned(distance - 0.005)));
+            if (distance - lean[2] >= 0.5) off = std::fmax(off, std::fabs(angle - std::atan2(across, distance - lean[2]) * kDeg));
+        }
+        char where[120];
+        std::snprintf(where, sizeof(where), " leaned %.2f %.2f %.2f m (%.3f, %.1f, %.4f, %.2f degrees)", lean[0], lean[1], lean[2], jump, most, off, noise);
+        Check(jump < 0.06, std::string("a millimetre moves the aim a sixteenth of a degree at most") + where);
+        Check(noise < 0.6, std::string("and a centimetre's noise half a degree or so") + where);
+        Check(most <= std::atan2(across, 0.5) * kDeg + 0.01, std::string("the turn stops at the lean across half a metre") + where);
+        Check(off < 0.02, std::string("and it is the target's own from half a metre ahead of the eye on") + where);
+    }
 }
 
 void Carry() {
@@ -1045,6 +1171,38 @@ struct RenderSynthetic {
     }
     std::uint32_t hudDraw = 0;
 
+    // The look ray in the shape FindLookRay matches: it stores a point at
+    // +0x320 of its object, or a row of FLT_MAX there, and calls the focus,
+    // which reads the block's position and forward. `clears` false leaves out
+    // the FLT_MAX, `focuses` false the call.
+    // It also starts from the hud manager's position, [[+0x500] + 8] + 0x20 of
+    // .data, once for each of `origins`, 0x10 apart.
+    std::uint32_t AddLookRay(bool clears = true, bool focuses = true, int origins = 1) {
+        const std::uint32_t nothing = kRdata + 0x260;
+        for (int i = 0; i < 4; ++i) U32(nothing + 4 * i, 0x7F7FFFFF);
+        const std::uint32_t focus = Function([&] {
+            Rip({0x0F, 0x59, 0x05}, block + 0x10);  // mulps xmm0, [rip + block + 0x10]
+            Rip({0x0F, 0x58, 0x05}, block);         // addps xmm0, [rip + block]
+            Bytes({0xC3});                          // ret
+        });
+        return Function([&] {
+            Bytes({0x57});                                           // push rdi
+            Bytes({0x48, 0x8B, 0xF9});                               // mov rdi, rcx
+            for (int i = 0; i < origins; ++i) {
+                Rip({0x48, 0x8B, 0x0D}, kData + 0x500);                                      // mov rcx, [rip + holder]
+                Bytes({0x48, 0x8B, 0x41, 0x08});                                             // mov rax, [rcx + 8]
+                Bytes({0x44, 0x0F, 0x10, 0x50, static_cast<std::uint8_t>(0x20 + 0x10 * i)});  // movups xmm10, [rax + 0x20]
+            }
+            Bytes({0x0F, 0x11, 0xB7, 0x20, 0x03, 0x00, 0x00});       // movups [rdi + 0x320], xmm6
+            Rip({0x66, 0x0F, 0x6F, 0x05}, nothing);                  // movdqa xmm0, [rip + FLT_MAX x 4]
+            if (!clears) Bytes({0x0F, 0x57, 0xC0});                  // xorps xmm0, xmm0
+            Bytes({0x0F, 0x11, 0x87, 0x20, 0x03, 0x00, 0x00});       // movups [rdi + 0x320], xmm0
+            if (focuses) Rip({0xE8}, focus);                         // call focus
+            Bytes({0x5F});                                           // pop rdi
+            Bytes({0xC3});                                           // ret
+        });
+    }
+
     // The use prompt in the shape FindUsePrompt matches: its section is loaded
     // into the hud's widget at +0x1A0, which the hud's draw then hands to each
     // of `draws` functions. Goes before AddCrosshair, which writes that draw.
@@ -1192,6 +1350,34 @@ void RenderCameraImages() {
         noPick({{3, true}}, "one that leaves out a row of the view is not it");
         noPick({{4, false}}, "nor one that builds the frustum in its first argument");
         noPick({{4, true}, {4, true}}, "and two are not told apart");
+    }
+    {
+        RenderSynthetic s;
+        const std::uint32_t look = s.AddLookRay();
+        const Resolution r = Resolve(s.View(), profile::Profile{});
+        Check(r.found && r.found->look == LookRay{look, 0x320, RenderSynthetic::kData + 0x500, 8, 0x20},
+              "the look ray is the function that keeps the point it met, or FLT_MAX for none, in its object and hands the distance to the focus");
+    }
+    {
+        const auto noLook = [](const std::function<void(RenderSynthetic&)>& add, const std::string& what) {
+            RenderSynthetic s;
+            add(s);
+            const Resolution r = Resolve(s.View(), profile::Profile{});
+            Check(r.found && r.found->look == LookRay{} &&
+                      HasNote(*r.found, "discovery: no look ray, so a lean carries the crosshair and the gun off a near target: "),
+                  what);
+        };
+        noLook([](RenderSynthetic&) {}, "with none the aim has no depth, and the log says so");
+        noLook([](RenderSynthetic& s) { s.AddLookRay(false); }, "a function that never writes FLT_MAX there is not it");
+        noLook([](RenderSynthetic& s) { s.AddLookRay(true, false); }, "nor one that does not call the focus");
+        noLook([](RenderSynthetic& s) { s.AddLookRay(), s.AddLookRay(); }, "and two are not told apart");
+        noLook([](RenderSynthetic& s) { s.AddLookRay(true, true, 2); }, "nor is one that starts from two other places");
+    }
+    {
+        RenderSynthetic s;
+        const std::uint32_t look = s.AddLookRay(true, true, 0);
+        const Resolution r = Resolve(s.View(), profile::Profile{});
+        Check(r.found && r.found->look == LookRay{look, 0x320}, "one that only ever starts from the player's eye has no holder");
     }
     {
         RenderSynthetic s;
@@ -1971,6 +2157,10 @@ void InstalledGame(const std::string& path) {
         // at +0x1A0 to 0x533EC0 at 0x284F79 and 0x285039.
         Check(r.found->pick == PickCamera{0x399220}, "what the use key takes is picked off the block by 0x399220");
         Check(r.found->prompt == UsePrompt{0x533EC0}, "and its prompt is drawn by 0x533EC0");
+        // Read off this build's code: 0x399DD0 stores eye + direction *
+        // distance, or FLT_MAX, at +0x1320 of the player at 0x39A34A and 0x39A35B.
+        Check(r.found->look == LookRay{0x399DD0, 0x1320, 0xFBD7A8, 8, 0x20},
+              "the look ray is cast by 0x399DD0, keeps the point it met at +0x1320 of the player, and starts at times from the hud manager's +0x20");
     }
 
     // The Enhanced Edition, Steam, 2026-08-27 (TimeDateStamp 0x6A9046B0,
@@ -2161,6 +2351,8 @@ int main() {
     Run("Frame", Frame);
     Run("Carry", Carry);
     Run("CrosshairOnAim", CrosshairOnAim);
+    Run("AimDepths", AimDepths);
+    Run("AimAtTheFace", AimAtTheFace);
     Run("ProjectionKept", ProjectionKept);
     Run("Values", Values);
     Run("Casts", Casts);

@@ -53,6 +53,15 @@ bool ResolveRenderCamera(const Image& img, const Analysis& an, Resolved& r, Fail
         else
             r.notes.push_back("discovery: the use prompt is drawn by " + Hex(r.prompt.draw));
     }
+    Optional lookStep;
+    if (!FindLookRay(img, an, r.pipeline.cameraBlock, r.rows, r.look, lookStep.fail))
+        r.notes.push_back("discovery: no look ray, so a lean carries the crosshair and the gun off a near target: " + lookStep.why);
+    else
+        r.notes.push_back("discovery: the look ray is cast by " + Hex(r.look.look) + ", which keeps the point it met at +" + Hex(r.look.point) +
+                          " of the player" +
+                          (r.look.holder ? ", and starts at times from the hud manager's position, [[" + Hex(r.look.holder) + "] + " + Hex(r.look.object) +
+                                               "] + " + Hex(r.look.origin)
+                                         : ""));
     Optional hudStep;
     HudPlacement hud;
     HudFov hudFov;

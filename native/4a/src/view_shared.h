@@ -123,6 +123,9 @@ struct LayoutFeatures {
     bool weaponView = false, weaponDeclared = false;
     bool crosshair = false, crosshairDeclared = false;
     bool prompt = false;
+    // Whether the look ray was found: without it a lean puts the crosshair and
+    // the gun off a near target, and neither is said to be on.
+    bool depth = false;
 };
 void SayOnLayoutCheck(const LayoutFeatures& features);
 

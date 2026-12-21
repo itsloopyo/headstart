@@ -28,10 +28,11 @@ anticheat = []
 # section the hud manager loads (discover_render_camera.cpp, FindCrosshair) and
 # moves each, as it is drawn, to where the drawn view puts the clean aim
 # (render_camera_view.cpp, ElementDrawDetour; four_a_tests.cpp, CrosshairOnAim,
-# at 4:3, 16:9, 21:9 and 32:9). It is moved along the clean aim's direction, so a
-# lean puts it off the shot by the lean's parallax on a near target. Seen on
-# the shot's hole in Last Light Redux, which runs the same code (2026-12-15);
-# not yet seen in this game. The shot follows the
+# at 4:3, 16:9, 21:9 and 32:9). With a lean, it and the gun point from the leaned
+# eye at what the game's own look ray meets (discover_render_camera.cpp,
+# FindLookRay; four_a_tests.cpp, AimDepths). Seen on the shot's hole in Last
+# Light Redux, which runs the same code, with the head turned (2026-12-15) and
+# leaned 14 cm two metres from the wall (2026-12-21); not yet seen in this game. The shot follows the
 # clean aim: the backend hands the player's eye the game's own camera
 # (render_camera_view.cpp, EyeDetour), and a hip shot fired at head yaw 25 marked the
 # wall where a shot at yaw 0 had, with no mark at the drawn view's centre

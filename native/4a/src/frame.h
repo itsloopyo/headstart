@@ -181,6 +181,64 @@ inline void CarryHudRecord(const Camera& from, const Camera& to, float (&record)
     OntoClean(from, to, record + 6, unused);
 }
 
+// One over how far from the clean eye the game's look ray met the world, 0 when
+// it met nothing or `point` is not on this camera's aim (a point left from
+// before a cut or a turn). The aim is a cone with a rounded start, since a point
+// at the face is off to the side after a small step.
+inline double AimReciprocal(const Camera& clean, const float* point) {
+    constexpr double kNearest = 0.25, kFurthest = 1e4, kAround = 0.3, kSpread = 0.577;  // tan 30 degrees
+    double along = 0, square = 0;
+    for (int i = 0; i < 3; ++i) {
+        const double d = double(point[i]) - clean.position[i];
+        along += d * clean.forward[i], square += d * d;
+    }
+    const double distance = std::sqrt(square);
+    if (!(distance < kFurthest)) return 0;
+    const double ahead = along > 0 ? along : 0;
+    const double off = std::sqrt(std::fmax(0.0, square - ahead * ahead));
+    if (off > kAround + kSpread * ahead) return 0;
+    return 1.0 / (distance > kNearest ? distance : kNearest);
+}
+
+// The reciprocal eased over a tenth of a second or so, so an edge crossing the
+// aim during a lean slides the crosshair and the gun instead of snapping them.
+inline double EaseReciprocal(double now, double target, double seconds) {
+    constexpr double kTime = 0.05;
+    return target + (now - target) * std::exp(-seconds / kTime);
+}
+
+// The clean camera turned, about itself, to face from the drawn eye the point
+// `reciprocal` places along its aim: what the crosshair and the gun, drawn from
+// the drawn eye, have to point at. With no reciprocal, or no lean, it is the
+// clean camera's own aim. A point less than half a metre ahead of the drawn eye,
+// or behind it, is taken as half a metre ahead, so the turn has no jump in it and
+// at a wall in the face stays at what the lean across the view makes of that.
+inline Camera OnTarget(const Camera& clean, const Camera& drawn, double reciprocal) {
+    constexpr double kNearestAhead = 0.5;
+    if (!(reciprocal > 0)) return clean;
+    double lean[3], leanAhead = 0;
+    for (int i = 0; i < 3; ++i) lean[i] = double(drawn.position[i]) - clean.position[i], leanAhead += lean[i] * clean.forward[i];
+    const double ahead = std::fmax(1.0 / reciprocal - leanAhead, kNearestAhead);
+    double to[3], length = 0, facing = 0;
+    for (int i = 0; i < 3; ++i) {
+        to[i] = clean.forward[i] - (lean[i] - leanAhead * clean.forward[i]) / ahead;
+        length += to[i] * to[i];
+    }
+    length = std::sqrt(length);
+    for (int i = 0; i < 3; ++i) to[i] /= length, facing += to[i] * clean.forward[i];
+    // The shortest turn from the clean forward f onto `to`: v - (f + to)(v.(f + to)) / (1 + f.to) + 2 to (v.f).
+    Camera out = clean;
+    const float* const from[3] = {clean.forward, clean.up, clean.right};
+    float* const turned[3] = {out.forward, out.up, out.right};
+    for (int a = 0; a < 3; ++a) {
+        double withForward = 0, withTo = 0;
+        for (int i = 0; i < 3; ++i) withForward += double(from[a][i]) * clean.forward[i], withTo += from[a][i] * to[i];
+        for (int i = 0; i < 3; ++i)
+            turned[a][i] = static_cast<float>(from[a][i] - (clean.forward[i] + to[i]) * (withForward + withTo) / (1 + facing) + 2 * to[i] * withForward);
+    }
+    return out;
+}
+
 // A hud item's world matrix (three axis rows and a position row, each a
 // float4), placed off the drawn camera, put back on the clean aim. The hud is
 // drawn through the drawn view at its own projection, `tanRatio` = the hud's
@@ -209,7 +267,8 @@ inline void HudOnAim(const Camera& clean, const Camera& drawn, double tanRatio, 
 
 // How far the crosshair moves, in halves of the screen's width and height with
 // y down, to sit where the drawn view's projection (`m00`, `m11`) puts the
-// clean aim: the clean forward as a direction, which a lean does not move.
+// aim: `clean`'s forward as a direction from the drawn eye, so a lean needs the
+// camera OnTarget gives.
 // False when that is behind the drawn view or far off the screen.
 struct ScreenShift {
     float x, y;

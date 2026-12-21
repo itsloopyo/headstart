@@ -32,9 +32,22 @@ namespace {
 using namespace uht::four_a;
 
 constexpr float kM00 = 1.2f, kM11 = 2.1143f, kHudScale = 0.675f;
+constexpr double kTargetAt = 2.0;
 
 struct CameraObject {
     float position[4], forward[4], up[4];
+};
+struct HudObject {
+    std::uint8_t ahead[0x20];
+    float position[4];
+};
+struct HudHolder {
+    std::uint8_t ahead[8];
+    HudObject* hud;
+};
+struct Player {
+    std::uint8_t ahead[0x320];
+    float point[4];
 };
 struct UiContext {
     std::uint8_t ahead[0x10];
@@ -43,11 +56,16 @@ struct UiContext {
 
 alignas(16) float g_block[80];  // rows, view, projection, view-projection, frustum
 CameraObject g_cam{};
-int g_player = 0, g_hud = 0;
+HudObject g_hud{};
+HudHolder g_holderObject{{}, &g_hud};
+HudHolder* g_holder = &g_holderObject;
+Player g_player{};
 UiContext g_ui{{}, {0, 0, 1280, 720}};
 float g_hudCameraFov = 1.0f, g_hudScaleFov = kHudScale, g_hudItemFov = 1.0f;
 
 // What the stand-ins do on their next call, and what they saw.
+bool g_lookEarly = false, g_lookFromHud = false, g_throwInLook = false;
+std::function<void()> g_inLook;
 bool g_throwInBuild = false, g_throwInDraw = false;
 const float* g_pickReads = nullptr;
 std::function<void()> g_inPickBuild, g_afterPickRead, g_afterEyeRead, g_afterRightRead;
@@ -138,7 +156,9 @@ __declspec(noinline) std::uintptr_t StandInHudManager(void* manager, std::uintpt
     std::memcpy(matrix + 4, g_block + 8, 16);
     std::memcpy(matrix + 8, g_block + 4, 16);
     std::memcpy(matrix + 12, g_block, 16);
-    return StandInPlace(manager, matrix, 0) + 1;
+    const std::uintptr_t result = StandInPlace(manager, matrix, 0);
+    std::memcpy(static_cast<HudObject*>(manager)->position, g_block, 16);
+    return result + 1;
 }
 
 __declspec(noinline) void StandInSetViewport(void* context, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height, float, float) {
@@ -160,6 +180,17 @@ __declspec(noinline) std::uintptr_t StandInHudDraw() {
     sum += StandInElementDraw(&g_ui, 1, 1, 0, 0, 0, 0);
     sum += StandInElementDraw(&g_ui, 1, 2, 0, 0, 0, 0);
     return sum;
+}
+
+__declspec(noinline) std::uintptr_t StandInLook(void* player, std::uintptr_t, std::uintptr_t, std::uintptr_t) {
+    if (g_lookEarly) return 0;
+    const float* const from = g_lookFromHud ? g_holder->hud->position : g_cam.position;
+    float point[4] = {};
+    Happen(g_inLook);
+    if (g_throwInLook) throw std::runtime_error("look");
+    for (int i = 0; i < 3; ++i) point[i] = from[i] + static_cast<float>(kTargetAt) * g_cam.forward[i];
+    std::memcpy(static_cast<Player*>(player)->point, point, 16);
+    return 1;
 }
 
 // Calls that the compiler cannot see through, since each entry is hooked.
@@ -223,6 +254,7 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
                        {static_cast<std::uint32_t>(g_drawReturns[0] - base), static_cast<std::uint32_t>(g_drawReturns[1] - base)},
                        rva(&StandInSetViewport), rva(&g_ui), offsetof(UiContext, viewport), rva(&StandInHudDraw)};
     found.prompt = {rva(&StandInPromptDraw)};
+    found.look = {rva(&StandInLook), offsetof(Player, point), rva(&g_holder), offsetof(HudHolder, hud), offsetof(HudObject, position)};
     profile::Profile prof;
     prof.crosshair = prof.weapon = "backend: the stand-ins";
 
@@ -245,6 +277,17 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
         nowUs += 5000;
         cameraunlock::detail::UdpReceiverTestAccess::Deliver(receiver, packet, sizeof(packet), tracker, nowUs);
         return Entry(StandInUpdate)(&g_cam, 0);
+    };
+    // The aim's depth is eased on the real clock.
+    const auto look = [&] { return Entry(StandInLook)(&g_player, 0, 0, 0); };
+    const auto settleDepth = [&] {
+        for (int i = 0; i < 4; ++i) {
+            look();
+            update();
+            Sleep(150);
+        }
+        look();
+        update();
     };
     for (int i = 0; i < 200; ++i) update();
 
@@ -326,22 +369,25 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
     Entry(StandInFrustumBuild)(direct, g_block + 48, 0);
     check(threw && same(direct, g_block + 48, 16, 0), "a pick that throws leaves no turn behind for the next frustum");
 
-    // The crosshair, the prompt and the gun, on the clean aim.
-    double along = 0, across = 0, above = 0;
-    for (int i = 0; i < 3; ++i) {
-        along += double(g_cam.forward[i]) * g_block[4 + i];
-        across += double(g_cam.forward[i]) * g_block[12 + i];
-        above += double(g_cam.forward[i]) * g_block[8 + i];
-    }
-    const double x = kM00 * across / along, y = kM11 * above / along;
+    // The crosshair, the prompt and the gun, on what the aim meets.
+    settleDepth();
+    float target[4] = {0, 0, 0, 1}, clip[4] = {};
+    for (int i = 0; i < 3; ++i) target[i] = g_cam.position[i] + static_cast<float>(kTargetAt) * g_cam.forward[i];
+    for (int c = 0; c < 4; ++c)
+        for (int k = 0; k < 4; ++k) clip[c] += target[k] * g_block[48 + 4 * k + c];
+    const double x = clip[0] / clip[3], y = clip[1] / clip[3];
     const Viewport ui = g_ui.viewport;
     const auto onTarget = [&](const Viewport& v) {
         return std::fabs(v.x - x * 640) <= 1.5 && std::fabs(v.y + y * 360) <= 1.5 && v.width == 1280 && v.height == 720;
     };
     const auto isUi = [&](const Viewport& v) { return std::memcmp(&v, &ui, sizeof(v)) == 0; };
+    // Where the clean aim is as a direction, which the lean puts it off by.
+    double along = 0, across = 0;
+    for (int i = 0; i < 3; ++i) along += double(g_cam.forward[i]) * g_block[4 + i], across += double(g_cam.forward[i]) * g_block[12 + i];
+    check(std::fabs(kM00 * across / along - x) * 640 > 20, "the lean's parallax on the target is over 20 pixels");
     g_drawnIn.clear();
     const std::uintptr_t drew = Entry(StandInHudDraw)();
-    check(drew == 21 && g_drawnIn.size() == 3 && onTarget(g_drawnIn[0]) && onTarget(g_drawnIn[1]), "the crosshair's ticks are drawn on the clean aim");
+    check(drew == 21 && g_drawnIn.size() == 3 && onTarget(g_drawnIn[0]) && onTarget(g_drawnIn[1]), "the crosshair's ticks are drawn on what the shot hits");
     check(g_drawnIn.size() == 3 && isUi(g_drawnIn[2]) && isUi(g_ui.viewport), "another element is not, and the viewport is put back");
     check(Entry(StandInPromptDraw)(&g_ui, 1.0f, 4, 0) == 5 && onTarget(g_promptIn) && isUi(g_ui.viewport), "the use prompt is drawn there too");
     g_throwInDraw = true;
@@ -364,7 +410,59 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
     };
     double gx = 0, gy = 0;
     gunAt(gx, gy);
-    check(std::fabs(gx - x) < 2e-3 && std::fabs(gy - y) < 2e-3, "the gun points along the clean aim");
+    check(std::fabs(gx - x) < 2e-3 && std::fabs(gy - y) < 2e-3, "the gun points at what the shot hits");
+
+    // A ray that starts from the hud manager's position, which is head-posed.
+    std::memset(g_player.point, 0, sizeof(g_player.point));
+    g_lookFromHud = true;
+    look();
+    g_lookFromHud = false;
+    check(same(g_player.point, target, 3, 1e-4), "a look ray cast from the hud manager's position starts at the clean camera's");
+    check(same(g_hud.position, g_block, 3, 0), "and the hud manager's position is as it left it after");
+
+    // The manager moving on while the ray is out keeps what it wrote.
+    const float movedTo[4] = {5, 6, 7, 0};
+    g_inLook = [&] { std::memcpy(g_hud.position, movedTo, sizeof(movedTo)); };
+    look();
+    check(same(g_hud.position, movedTo, 3, 0), "a position the hud manager writes while the ray is out stays");
+    Entry(StandInHudManager)(&g_hud, 0, 0, 0);
+
+    float before[4];
+    std::memcpy(before, g_player.point, sizeof(before));
+    g_throwInLook = true;
+    threw = false;
+    try {
+        look();
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    g_throwInLook = false;
+    check(threw && same(g_hud.position, g_block, 3, 0), "a look ray that throws leaves the hud manager's position as it was");
+    check(std::memcmp(before, g_player.point, sizeof(before)) == 0, "and the player's point");
+
+    // No hud manager, and nothing that holds one.
+    const auto lookAlone = [&] {
+        std::memset(g_player.point, 0, sizeof(g_player.point));
+        return look() == 1 && same(g_player.point, target, 3, 1e-4);
+    };
+    g_holderObject.hud = nullptr;
+    check(lookAlone(), "a look ray cast with no hud manager is the game's own");
+    g_holderObject.hud = &g_hud;
+    g_holder = nullptr;
+    check(lookAlone(), "and so is one with nothing that holds a hud manager");
+    g_holder = &g_holderObject;
+
+    // A ray that returns early writes nothing, so its old point ages.
+    std::memcpy(before, g_player.point, sizeof(before));
+    g_lookEarly = true;
+    look();
+    check(std::memcmp(before, g_player.point, sizeof(before)) == 0, "a look ray that returns early leaves the player's point as it was");
+    Sleep(300);
+    settleDepth();
+    g_lookEarly = false;
+    g_drawnIn.clear();
+    Entry(StandInHudDraw)();
+    check(std::fabs(g_drawnIn[0].x - kM00 * across / along * 640) <= 1.5, "and with none written for a while the aim has no depth");
 
     // The parts that were not found.
     const auto says = [&](Resolved r) {
@@ -377,6 +475,11 @@ void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
     without.pick = {};
     std::string missing = says(without);
     check(has(missing, "the pick is not in place") && !has(missing, "crosshair") && !has(missing, "weapon-view"), "a pick not found is out of place alone: " + missing);
+    without = found;
+    without.look = {};
+    missing = says(without);
+    check(has(missing, "the crosshair is not in place") && has(missing, "the weapon-view is not in place") && has(missing, "look ray") && !has(missing, "pick"),
+          "with no look ray the crosshair and the gun are out of place: " + missing);
     without = found;
     without.prompt = {};
     missing = says(without);
