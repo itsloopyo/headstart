@@ -191,19 +191,15 @@ mod tests {
         }
     }
 
-    fn free_port() -> u16 {
-        std::net::UdpSocket::bind(("0.0.0.0", 0)).unwrap().local_addr().unwrap().port()
-    }
-
     #[test]
     fn a_receiver_opened_again_starts_the_filter_over_whatever_its_count() {
         let mut f = PlayerFilter::default();
-        let first_port = free_port();
+        let first_port = crate::testing::free_ports();
         let first = Receiver::start(first_port, Vec::new()).unwrap();
         send(first_port, 0.0, 3, &first);
         f.take_from(&first, true, 0.75);
         drop(first);
-        let second_port = free_port();
+        let second_port = crate::testing::free_ports();
         let second = Receiver::start(second_port, Vec::new()).unwrap();
         send(second_port, 10.0, 4, &second);
         let Sample { pose, packet: n, .. } = f.take_from(&second, true, 0.75).unwrap();

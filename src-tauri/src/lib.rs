@@ -424,7 +424,7 @@ mod testing {
     /// Eight free UDP ports in a row, one per player. Outside the ports the system gives sockets
     /// bound to port 0 (from 49152 up on Windows, 32768 to 60999 on Linux), since every receiver
     /// binds one such, and below the 40000 to 49151 the game port tests take (relays.rs GAME_PORTS).
-    fn free_ports() -> u16 {
+    pub fn free_ports() -> u16 {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let first = if cfg!(windows) { 30000 } else { 12000 };
         free_ports_from(first + (std::process::id() % 400) as u16 * 20, &NEXT)
