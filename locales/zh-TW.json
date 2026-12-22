@@ -882,7 +882,7 @@
   "strip.y": "Y",
   "strip.yaw": "偏航",
   "strip.z": "Z",
-  "support.ask": "你的贊助讓我有更多時間支援更多遊戲、做新功能、改進追蹤模型。贊助也會用在 Headshot 上：有了它，任何開發者都能把視訊鏡頭頭部追蹤直接做進自己的遊戲，玩家不必再另外安裝任何東西。我想撼動現況：讓遊戲本身就內建頭部追蹤，誰都不用再靠模組去加。",
+  "support.ask": "你的贊助讓我有更多時間支援更多遊戲、做新功能、改進追蹤模型。贊助也會用在 Headshot 上：有了它，任何開發者都能把視訊鏡頭頭部追蹤直接做進自己的遊戲，玩家不必再另外安裝任何東西。我希望頭部追蹤成為遊戲的標準輸入方式，無論是在開發時內建，還是在執行時加入。",
   "support.error": "HeadStart 無法在瀏覽器開啟 {site}。",
   "support.free": "HeadStart 是免費的，以後也會一直免費。",
   "support.licence": "HeadStart 的著作權屬於 itsloopyo，保留所有權利，可免費使用，不提供任何擔保。授權條款在 HeadStart 安裝資料夾的 LICENSE，原始碼在 github.com/itsloopyo/headstart。",

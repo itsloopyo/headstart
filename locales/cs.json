@@ -938,7 +938,7 @@
   "strip.y": "Y",
   "strip.yaw": "Yaw",
   "strip.z": "Z",
-  "support.ask": "Tvoje podpora mi dává čas na další hry, nové funkce a lepší model trackingu. Jde i na Headshot, se kterým může každý vývojář zabudovat head tracking přes webkameru přímo do své hry, aniž by hráči museli cokoli doinstalovat. Chci to tu pořádně rozčeřit: ať hry vycházejí s head trackingem rovnou a nikdo ho nemusí přidávat modem.",
+  "support.ask": "Tvoje podpora mi dává čas na další hry, nové funkce a lepší model trackingu. Jde i na Headshot, se kterým může každý vývojář zabudovat head tracking přes webkameru přímo do své hry, aniž by hráči museli cokoli doinstalovat. Chci, aby byl head tracking ve hrách standardním ovládáním, ať už se přidá při vývoji, nebo až za běhu.",
   "support.error": "HeadStartu se nepodařilo otevřít {site} v prohlížeči.",
   "support.free": "HeadStart je zdarma a zdarma i zůstane.",
   "support.licence": "HeadStart je copyright itsloopyo, všechna práva vyhrazena, jeho používání je zdarma a je bez záruky. Licence je v souboru LICENSE v instalační složce HeadStartu a zdrojový kód je na github.com/itsloopyo/headstart.",

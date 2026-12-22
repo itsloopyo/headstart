@@ -938,7 +938,7 @@
   "strip.y": "Y",
   "strip.yaw": "Yaw",
   "strip.z": "Z",
-  "support.ask": "Twoje wsparcie daje mi czas na kolejne gry, nowe funkcje i lepszy model śledzenia. Idzie też na Headshot, dzięki któremu każdy twórca może wbudować śledzenie głowy przez kamerkę we własną grę, a gracze nie muszą niczego doinstalowywać. Chcę trochę namieszać: niech gry wychodzą ze śledzeniem głowy od razu, żeby nikt nie musiał dodawać go modem.",
+  "support.ask": "Twoje wsparcie daje mi czas na kolejne gry, nowe funkcje i lepszy model śledzenia. Idzie też na Headshot, dzięki któremu każdy twórca może wbudować śledzenie głowy przez kamerkę we własną grę, a gracze nie muszą niczego doinstalowywać. Chcę, żeby śledzenie głowy było w grach standardowym sposobem sterowania, niezależnie od tego, czy trafia do gry podczas jej tworzenia, czy dopiero w trakcie działania.",
   "support.error": "Nie udało się otworzyć {site} w przeglądarce.",
   "support.free": "HeadStart jest darmowy i taki zostanie.",
   "support.licence": "HeadStart: copyright itsloopyo, wszelkie prawa zastrzeżone. Używanie jest darmowe, bez żadnej gwarancji. Licencja jest w pliku LICENSE w folderze instalacji HeadStarta, a kod źródłowy na github.com/itsloopyo/headstart.",

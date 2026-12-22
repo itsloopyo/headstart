@@ -910,7 +910,7 @@
   "strip.y": "Y",
   "strip.yaw": "Yaw",
   "strip.z": "Z",
-  "support.ask": "Desteğin bana daha fazla oyun, yeni özellikler ve daha iyi bir takip modeli için zaman kazandırıyor. Ayrıca Headshot'a da gidiyor: Headshot ile her geliştirici webcam ile kafa takibini kendi oyununa ekleyebiliyor ve oyuncuların ayrıca bir şey kurmasına gerek kalmıyor. Ortalığı biraz karıştırmak istiyorum: Oyunlar kafa takibiyle birlikte çıksın, kimse onu mod ile eklemek zorunda kalmasın.",
+  "support.ask": "Desteğin bana daha fazla oyun, yeni özellikler ve daha iyi bir takip modeli için zaman kazandırıyor. Ayrıca Headshot'a da gidiyor: Headshot ile her geliştirici webcam ile kafa takibini kendi oyununa ekleyebiliyor ve oyuncuların ayrıca bir şey kurmasına gerek kalmıyor. Kafa takibinin, ister geliştirme sırasında ister oyun çalışırken eklensin, oyunlarda standart bir giriş yöntemi olmasını istiyorum.",
   "support.error": "HeadStart {site} sitesini tarayıcında açamadı.",
   "support.free": "HeadStart ücretsiz ve ücretsiz kalacak.",
   "support.licence": "HeadStart'ın telif hakkı itsloopyo'ya aittir, tüm hakları saklıdır. Kullanımı ücretsizdir ve hiçbir garanti verilmez. Lisans, HeadStart'ın kurulum klasöründeki LICENSE dosyasında; kaynak kodu ise github.com/itsloopyo/headstart adresinde.",

@@ -882,7 +882,7 @@
   "strip.y": "Y",
   "strip.yaw": "偏航",
   "strip.z": "Z",
-  "support.ask": "你的支持能让我有更多时间适配更多游戏、做新功能、改进追踪模型。这些支持也会用在 Headshot 上：有了它，任何开发者都能把摄像头头部追踪直接做进自己的游戏，玩家不用再额外安装任何东西。我想搅动一下现状：让游戏本身就自带头部追踪，谁都不用再靠模组去加。",
+  "support.ask": "你的支持能让我有更多时间适配更多游戏、做新功能、改进追踪模型。这些支持也会用在 Headshot 上：有了它，任何开发者都能把摄像头头部追踪直接做进自己的游戏，玩家不用再额外安装任何东西。我希望头部追踪成为游戏的标准输入方式，无论是在开发时内置，还是在运行时加入。",
   "support.error": "无法在浏览器中打开 {site}。",
   "support.free": "HeadStart 是免费的，以后也会一直免费。",
   "support.licence": "HeadStart 版权归 itsloopyo 所有，保留所有权利，可免费使用，不提供任何担保。许可协议见 HeadStart 安装文件夹中的 LICENSE，源代码在 github.com/itsloopyo/headstart。",

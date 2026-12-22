@@ -910,7 +910,7 @@
   "strip.y": "Y",
   "strip.yaw": "Yaw",
   "strip.z": "Z",
-  "support.ask": "Supporting me buys time for more games, new features and a better tracking model. It also funds Headshot, which lets any developer build webcam head tracking into their own game, with nothing extra for players to install. I'm trying to shake things up: I want games to ship with head tracking, so nobody has to mod it in.",
+  "support.ask": "Supporting me buys time for more games, new features and a better tracking model. It also funds Headshot, which lets any developer build webcam head tracking into their own game, with nothing extra for players to install. I want head tracking to be a default input for games, whether that happens at build time or at runtime.",
   "support.error": "HeadStart could not open {site} in your browser.",
   "support.free": "HeadStart is free, and it's staying free.",
   "support.licence": "HeadStart is copyright itsloopyo, all rights reserved, free to use and comes with no warranty. The licence is in LICENSE in HeadStart's install folder, and the source code is at github.com/itsloopyo/headstart.",

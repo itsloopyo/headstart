@@ -910,7 +910,7 @@
   "strip.y": "Y",
   "strip.yaw": "Yaw",
   "strip.z": "Z",
-  "support.ask": "Il tuo sostegno mi dà tempo per più giochi, nuove funzioni e un modello di tracking migliore. Finanzia anche Headshot, che permette a qualsiasi sviluppatore di integrare l'head tracking via webcam nel proprio gioco, senza niente in più da installare per chi gioca. Voglio smuovere le acque: i giochi dovrebbero uscire con l'head tracking già dentro, così nessuno deve aggiungerlo con una mod.",
+  "support.ask": "Il tuo sostegno mi dà tempo per più giochi, nuove funzioni e un modello di tracking migliore. Finanzia anche Headshot, che permette a qualsiasi sviluppatore di integrare l'head tracking via webcam nel proprio gioco, senza niente in più da installare per chi gioca. Voglio che l'head tracking diventi un metodo di input standard nei giochi, che venga aggiunto in fase di sviluppo o durante l'esecuzione.",
   "support.error": "HeadStart non è riuscito ad aprire {site} nel browser.",
   "support.free": "HeadStart è gratis, e resterà così.",
   "support.licence": "HeadStart è copyright itsloopyo, tutti i diritti riservati; è gratuito e fornito senza alcuna garanzia. La licenza è nel file LICENSE nella cartella di installazione di HeadStart, e il codice sorgente è su github.com/itsloopyo/headstart.",
