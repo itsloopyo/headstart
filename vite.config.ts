@@ -12,6 +12,8 @@ export default defineConfig({
     alias: { "@": path.resolve(__dirname, "./src") },
   },
   clearScreen: false,
+  // Vite otherwise scans every .html in the tree, headshot-runtime's demo pages too.
+  optimizeDeps: { entries: ["index.html"] },
   server: {
     port: 1440,
     strictPort: true,
