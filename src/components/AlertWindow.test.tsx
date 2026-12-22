@@ -139,8 +139,8 @@ describe("HeadStart's window in front of a game", () => {
 
   it("offers to restart a game started without the plugin, and leaves it running unless the player says so", async () => {
     await open(shown({ game: "Euro Truck Simulator 2", said: { kind: "restart" } }));
-    expect(text()).toContain("Restart Euro Truck Simulator 2 with head tracking?");
-    expect(text()).toContain("Save your game first");
+    expect(text()).toContain("Play Euro Truck Simulator 2 with head tracking?");
+    expect(text()).toContain("save first");
     expect(text()).toContain("Don't tell me again for Euro Truck Simulator 2");
     expect(document.activeElement).toBe(button("Play without head tracking"));
     await act(async () => button("Play without head tracking").click());
