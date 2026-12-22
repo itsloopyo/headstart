@@ -20,7 +20,9 @@ decides.
   puts the plugin in as the game starts. If it is too late for that, because HeadStart or Auto inject
   came on after the game, a window offers to restart the game with head tracking or to play on
   without. Restarting closes the game, so save first. If you haven't set the game up, a window offers
-  to after it has been in front for 20 seconds. None of this happens with TruckersMP in the game.
+  to a couple of seconds after the game comes to the front. Say yes before the game has loaded
+  a game profile and head tracking comes on in that run; after that, HeadStart offers to restart it. None of this
+  happens with TruckersMP in the game.
 - **Games that might ban you online** ask you first too, before the game starts: start with head
   tracking or without. Your answer stands for that run, so nothing asks again in front of the game.
 - **Easy Anti-Cheat and BattlEye games** start without head tracking, unless their profile has a way

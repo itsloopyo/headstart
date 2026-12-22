@@ -253,23 +253,21 @@ pub async fn plugin_state(app: AppHandle, key: String) -> Result<Option<State>, 
     blocking(app, move |app| state(app, &key)).await
 }
 
-/// Has Play put the plugin in the game from now on. Nothing in the game changes until then.
+/// Has Play put the plugin in the game from now on, and `slip_in` any other
+/// start, one already under way included.
 #[tauri::command]
 pub async fn plugin_set_up(app: AppHandle, key: String) -> Result<State, Msg> {
     blocking(app, move |app| {
         let i = required(app, &key)?;
+        // A window left up from before the game was set up can ask again.
+        if is_set_up(app, &key)? {
+            return state_of(app, &key, &i);
+        }
         app.state::<App>().change_settings(&Edit::Set { setting: Setting::PluginGame(key.clone()) }).map_err(|e| e.message)?;
         applog::line(&format!("plugin: the player set {} up", i.name));
-        // A running copy wants a start with Play now.
-        let running = scs::running().map_err(|e| e.to_string())?;
-        let state = app.state::<App>();
-        let mut notes = state.auto_done.lock();
-        for (pid, _) in running.iter().filter(|(_, g)| *g == i.game) {
-            if let Some(Some(note)) = notes.get_mut(pid).filter(|n| n.as_ref().is_some_and(|n| n.key == "plugin.needed")) {
-                *note = msg!("plugin.not_played", game = i.game.name());
-            }
+        for (pid, _) in scs::running().map_err(|e| e.to_string())?.iter().filter(|(_, g)| *g == i.game) {
+            look_anew(*pid, &mut app.state::<App>().auto_done.lock());
         }
-        drop(notes);
         state_of(app, &key, &i)
     })
     .await
@@ -529,12 +527,12 @@ fn stand(app: &AppHandle, dll: &Path, pid: u32) -> Result<Load, Msg> {
     Err(msg!("plugin.needed", game = game.name()))
 }
 
-/// How long a game started some other way is played before HeadStart offers to set it up, so that
-/// TruckersMP is in it by then where TruckersMP started it.
-const OFFER_WAIT: Duration = Duration::from_secs(20);
-/// The same before the offer to restart it. Sooner, while there is little played to lose; the
-/// restart looks for TruckersMP again before it closes the game.
-const RESTART_WAIT: Duration = Duration::from_secs(5);
+/// How long a game started some other way is in front before HeadStart offers to set it up or to
+/// restart it. Short, so that the answer can come before the game has loaded, and because a game
+/// that stops answering for 5 s as it loads has Windows' own window in front in its place, which
+/// starts the wait over. TruckersMP is in a game before it has a window (`arrival`), so it is seen
+/// by then where TruckersMP started the game.
+const OFFER_WAIT: Duration = Duration::from_secs(2);
 
 /// How long the player has to answer what the game asks as it closes before HeadStart takes it
 /// that they play on.
@@ -559,9 +557,9 @@ enum Next {
 }
 
 impl Offer {
-    fn is_due(&mut self, in_front: bool, wait: Duration, now: Instant) -> bool {
+    fn is_due(&mut self, in_front: bool, now: Instant) -> bool {
         self.front = if in_front { self.front.or(Some(now)) } else { None };
-        !self.settled && self.front.is_some_and(|since| now.duration_since(since) >= wait)
+        !self.settled && self.front.is_some_and(|since| now.duration_since(since) >= OFFER_WAIT)
     }
 }
 
@@ -625,6 +623,16 @@ fn greet(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) {
             applog::line(&format!("plugin: the thread that puts it in {} as it starts could not be started: {e}", game.name()));
         }
     }
+}
+
+/// Has the game in `pid`, set up while it runs, looked at as one that has just started: the plugin
+/// goes in if the game is still to read its plugins, and a restart is offered if not.
+fn look_anew(pid: u32, notes: &mut BTreeMap<u32, Option<Msg>>) {
+    if notes.get(&pid).is_some_and(|n| n.as_ref().is_some_and(|n| n.key == "plugin.needed")) {
+        notes.remove(&pid);
+    }
+    OFFERS.lock().remove(&pid);
+    ARRIVED.lock().remove(&pid);
 }
 
 /// Whether `slip_in` still holds the game, so nothing else is to say where it stands.
@@ -822,7 +830,7 @@ fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> 
         let (front, now) = (process::foreground_pid(), Instant::now());
         running
             .into_iter()
-            .filter(|(pid, _, _, set_up)| offers.entry(*pid).or_default().is_due(front == Some(*pid), if *set_up { RESTART_WAIT } else { OFFER_WAIT }, now))
+            .filter(|(pid, ..)| offers.entry(*pid).or_default().is_due(front == Some(*pid), now))
             .collect()
     };
     let state = app.state::<App>();
@@ -834,6 +842,9 @@ fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> 
             continue;
         }
         settle_offer(pid);
+        if let Next::Show(fix) = &next {
+            applog::line(&format!("plugin: {} (process {pid}) is in front without the plugin, so the player is due the offer {fix:?}", game.name()));
+        }
         if stands != scs::Plugin::Out {
             // The game's page says so in place of asking for the plugin.
             let _ = join(app, dll, pid);
@@ -991,12 +1002,35 @@ mod tests {
     fn the_offer_is_due_once_the_game_has_been_in_front_a_while() {
         let t = Instant::now();
         let mut o = Offer::default();
-        assert!(!o.is_due(true, OFFER_WAIT, t) && !o.is_due(true, OFFER_WAIT, t + OFFER_WAIT - Duration::from_secs(1)));
-        assert!(!o.is_due(false, OFFER_WAIT, t + OFFER_WAIT), "it is in the background");
-        assert!(!o.is_due(true, OFFER_WAIT, t + OFFER_WAIT * 2), "the wait starts over");
-        assert!(o.is_due(true, OFFER_WAIT, t + OFFER_WAIT * 3));
+        assert!(!o.is_due(true, t) && !o.is_due(true, t + OFFER_WAIT - Duration::from_secs(1)));
+        assert!(!o.is_due(false, t + OFFER_WAIT), "it is in the background");
+        assert!(!o.is_due(true, t + OFFER_WAIT * 2), "the wait starts over");
+        assert!(o.is_due(true, t + OFFER_WAIT * 3));
         o.settled = true;
-        assert!(!o.is_due(true, OFFER_WAIT, t + OFFER_WAIT * 9), "once per run");
+        assert!(!o.is_due(true, t + OFFER_WAIT * 9), "once per run");
+    }
+
+    #[test]
+    fn the_offer_comes_up_before_a_game_that_hangs_as_it_loads_loses_the_front() {
+        // ATS, 2026-12-22: in front from 2.7 s, hung from 2.9 s, so Windows' window took its place
+        // about 5 s later, and it was closed at 26 s with a 20 s wait started over.
+        let t = Instant::now();
+        let mut o = Offer::default();
+        assert!(!o.is_due(true, t));
+        assert!((1..5).any(|s| o.is_due(true, t + Duration::from_secs(s))));
+    }
+
+    #[test]
+    fn a_game_set_up_while_it_runs_is_looked_at_again() {
+        let pid = u32::MAX - 1;
+        let mut notes = BTreeMap::from([(pid, Some(msg!("plugin.needed", game = "ATS")))]);
+        ARRIVED.lock().insert(pid, false);
+        settle_offer(pid);
+        look_anew(pid, &mut notes);
+        assert!(notes.is_empty() && !ARRIVED.lock().contains_key(&pid) && !OFFERS.lock().contains_key(&pid));
+        notes.insert(pid, Some(msg!("guard.refused.truckersmp")));
+        look_anew(pid, &mut notes);
+        assert_eq!(notes[&pid], Some(msg!("guard.refused.truckersmp")), "TruckersMP stays in it until it closes");
     }
 
     #[test]
@@ -1034,8 +1068,8 @@ mod tests {
         let t = Instant::now();
         let mut offers = OFFERS.lock();
         let o = offers.get_mut(&pid).unwrap();
-        o.is_due(true, OFFER_WAIT, t);
-        assert!(!o.is_due(true, OFFER_WAIT, t + Duration::from_secs(3600)));
+        o.is_due(true, t);
+        assert!(!o.is_due(true, t + Duration::from_secs(3600)));
     }
 
     #[test]

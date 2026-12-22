@@ -119,7 +119,7 @@ describe("HeadStart's window in front of a game", () => {
     expect(text()).toContain("Never play on TruckersMP with HeadStart's plugin in the game");
     expect(text()).toContain("TruckersMP can ban you for using this");
     expect(text()).toContain("Click OK there");
-    expect(text()).toContain("close Euro Truck Simulator 2 and start it with Play in HeadStart");
+    expect(text()).toContain("If Euro Truck Simulator 2 has not loaded a game profile yet when you set it up, head tracking comes on without a restart");
     expect(document.activeElement).toBe(button("Not now"));
     await act(async () => button("Not now").click());
     expect(ipcMock.pluginSetUp).not.toHaveBeenCalled();
