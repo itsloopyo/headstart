@@ -115,7 +115,7 @@ pub(crate) fn is_native_java(pid: u32) -> bool {
 }
 
 /// The version of the truck simulator that runs in `pid`.
-pub(crate) fn build(pid: u32) -> crate::scs::Build {
+pub fn build(pid: u32) -> crate::scs::Build {
     if native::exe(pid).is_some() { crate::scs::Build::Linux } else { crate::scs::Build::Windows }
 }
 

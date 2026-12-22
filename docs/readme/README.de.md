@@ -18,7 +18,7 @@ Headtracking für PC-Spiele. Schau dich mit dem Kopf um, ziele mit Maus oder Con
 Du brauchst nur eine Webcam. Such dir in HeadStart eins der
 [138 unterstützten Spiele](../../README.md#supported-games) aus, starte es und schau dich um.
 HeadStart ändert keine Spieldateien.
-Ausnahmen sind Euro Truck Simulator 2 und American Truck Simulator: Wenn du auf „Spielen“ klickst,
+Ausnahmen sind Euro Truck Simulator 2 und American Truck Simulator: Wenn du eines davon startest,
 legt HeadStart ein kleines Plugin in den Spielordner und stellt die Headtracking-Zeilen in den
 Steuerungsdateien des Spiels darauf ein. Nachdem du das Spiel geschlossen hast, macht es beides
 wieder rückgängig.

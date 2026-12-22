@@ -15,7 +15,7 @@
 
 给 PC 游戏加上头部追踪（也叫头瞄、头追）。用头看四周，用鼠标或手柄瞄准。
 
-你只需要一个摄像头。在 HeadStart 里从 [138 款支持的游戏](../../README.md#supported-games)中选一款，启动，然后转头看看四周。HeadStart 不会改动任何游戏文件。例外是 Euro Truck Simulator 2 和 American Truck Simulator：你点击“开始游戏”时，HeadStart 会在游戏文件夹里放入一个小插件，并修改游戏操作设置文件里的头部追踪行，让它们使用这个插件。你关闭游戏后，它会把两者都还原。如果你已经有头部追踪器，只要兼容 [OpenTrack](https://github.com/opentrack/opentrack)，就能配合 HeadStart 使用。
+你只需要一个摄像头。在 HeadStart 里从 [138 款支持的游戏](../../README.md#supported-games)中选一款，启动，然后转头看看四周。HeadStart 不会改动任何游戏文件。例外是 Euro Truck Simulator 2 和 American Truck Simulator：你启动游戏时，HeadStart 会在游戏文件夹里放入一个小插件，并修改游戏操作设置文件里的头部追踪行，让它们使用这个插件。你关闭游戏后，它会把两者都还原。如果你已经有头部追踪器，只要兼容 [OpenTrack](https://github.com/opentrack/opentrack)，就能配合 HeadStart 使用。
 
 支持 Windows，也[支持 Linux](../../README.md#linux)（通过 Proton 运行的游戏）。
 

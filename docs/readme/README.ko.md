@@ -14,7 +14,7 @@
 PC 게임용 헤드 트래킹입니다. 머리로 둘러보고, 조준은 마우스나 컨트롤러로 하세요.
 
 웹캠만 있으면 됩니다. HeadStart에서 [지원 게임 138개](../../README.md#supported-games) 중 하나를 골라 시작하고
-둘러보세요. HeadStart는 게임 파일을 전혀 변경하지 않습니다. Euro Truck Simulator 2와 American Truck Simulator는 예외입니다. 플레이를 누르면 HeadStart가 게임 폴더에 작은 플러그인을 넣고 게임의 조작 설정 파일에 있는 헤드 트래킹 줄이 그 플러그인을 쓰도록 바꿉니다. 게임을 닫은 뒤에는 둘 다 원래대로 되돌립니다. 이미 헤드 트래커가 있다면
+둘러보세요. HeadStart는 게임 파일을 전혀 변경하지 않습니다. Euro Truck Simulator 2와 American Truck Simulator는 예외입니다. 게임을 시작하면 HeadStart가 게임 폴더에 작은 플러그인을 넣고 게임의 조작 설정 파일에 있는 헤드 트래킹 줄이 그 플러그인을 쓰도록 바꿉니다. 게임을 닫은 뒤에는 둘 다 원래대로 되돌립니다. 이미 헤드 트래커가 있다면
 [OpenTrack](https://github.com/opentrack/opentrack) 호환 트래커는 무엇이든 쓸 수 있습니다.
 
 Windows에서 작동하며, Proton으로 플레이하는 게임이라면 [Linux에서도](../../README.md#linux) 쓸 수 있습니다.

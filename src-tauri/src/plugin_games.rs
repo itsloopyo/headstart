@@ -4,9 +4,10 @@
 //! The games that load HeadStart's plugin themselves (`headstart_core::scs`). HeadStart loads
 //! nothing into them. The player sets the game up once, after a warning about TruckersMP, which
 //! can ban for tools and has a launcher of its own that HeadStart has no part in. So the plugin is
-//! where a game would load it only from Play until the game has: then it is moved aside, and once
-//! the game has closed it comes out with HeadStart's controls. What a HeadStart that stopped left
-//! in is taken out by the next one, or by its uninstaller (`headstart-cli plugin-remove`).
+//! where a game would load it only from Play, or from the start of a game started some other way
+//! (`slip_in`), until the game has: then it is moved aside, and once the game has closed it comes
+//! out with HeadStart's controls. What a HeadStart that stopped left in is taken out by the next
+//! one, or by its uninstaller (`headstart-cli plugin-remove`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -318,6 +319,15 @@ pub fn before_play(app: &AppHandle, key: &str) -> Result<(), Msg> {
     Ok(())
 }
 
+/// Play's start of a game without head tracking: a plugin still in it from the last run comes out.
+pub fn before_play_without(app: &AppHandle, key: &str) -> Result<(), Msg> {
+    if !is_plugin(key) {
+        return Ok(());
+    }
+    let i = required(app, key)?;
+    if i.place.is_in(&i.dll)? { withdraw(app, key, &i) } else { Ok(()) }
+}
+
 /// Play's start of the game failed, so the watch takes the plugin out at once.
 pub fn not_started(key: &str) {
     if let Some((_, visit)) = VISITS.lock().get_mut(key) {
@@ -444,6 +454,10 @@ pub fn join(app: &AppHandle, dll: &Path, pid: u32) -> Result<Option<Load>, Msg> 
     if plugin_dll(app)?.as_deref() != Some(dll) {
         return Ok(None);
     }
+    // Its page says where it stands once `slip_in` is done with it.
+    if is_held(pid) {
+        return Ok(Some(Load::Waiting(msg!("plugin.waiting"))));
+    }
     let stands = stand(app, dll, pid);
     let note = match &stands {
         Ok(Load::On(_)) => unread(pid)?.unwrap_or_else(|| msg!("auto.on")),
@@ -560,6 +574,231 @@ fn next(auto_runs: bool, set_up: bool, stands: &scs::Plugin) -> Next {
     }
 }
 
+/// The running games `slip_in` has been started for, by process: true while it still holds the
+/// game, when nothing else says where the game stands or offers anything in front of it.
+static ARRIVED: Mutex<BTreeMap<u32, bool>> = Mutex::new(BTreeMap::new());
+
+/// How often a game that has just started is looked at.
+const LOOK_EVERY: Duration = Duration::from_millis(250);
+/// How long a game has to open its window.
+const WINDOW_WAIT: Duration = Duration::from_secs(60);
+/// How long after it takes up a game profile a game has loaded its plugins: 0.4 to 0.6 s, as its
+/// log had it on one PC, and far longer here for a slower one.
+const PLUGINS_WAIT: Duration = Duration::from_secs(30);
+/// How old a game may be and still count as starting while its log shows no game profile taken up.
+/// Past this the log may be somewhere else, or worded another way, and the game in play.
+const STARTING: Duration = Duration::from_secs(2 * 60);
+/// How long the player has to choose a game profile before HeadStart takes the plugin back.
+const PROFILE_WAIT: Duration = Duration::from_secs(10 * 60);
+/// The youngest a game takes up a game profile, which is 4 s in at the soonest seen: a log that
+/// says so sooner is the last run's, not yet begun anew.
+const LOG_BEGUN: Duration = Duration::from_secs(3);
+
+/// Puts the plugin in each game the player set up that has just started some other way than with
+/// Play, while Auto inject is on. The games load their plugins only once they have taken up a game
+/// profile, seconds in, so one that starts from Steam has head tracking with no restart.
+fn greet(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) {
+    let new: Vec<_> = {
+        let mut arrived = ARRIVED.lock();
+        arrived.retain(|pid, _| running.iter().any(|(r, _)| r == pid));
+        let new: Vec<_> = running.iter().copied().filter(|(pid, _)| !arrived.contains_key(pid)).collect();
+        arrived.extend(new.iter().map(|(pid, _)| (*pid, true)));
+        new
+    };
+    for (pid, game) in new {
+        let (app, dll) = (app.clone(), dll.to_path_buf());
+        let spawned = std::thread::Builder::new().name("plugin-slip-in".into()).spawn(move || {
+            let put = slip_in(&app, &dll, pid, game);
+            let_go(pid);
+            match put {
+                Ok(Some((i, late))) => {
+                    if (late || missed(pid, &i)) && take_back(pid, &i) {
+                        offer_restart(&app, pid, i);
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => applog::line(&format!("plugin: it could not be put in {} (process {pid}) as it started: {e}", game.name())),
+            }
+        });
+        if let Err(e) = spawned {
+            let_go(pid);
+            applog::line(&format!("plugin: the thread that puts it in {} as it starts could not be started: {e}", game.name()));
+        }
+    }
+}
+
+/// Whether `slip_in` still holds the game, so nothing else is to say where it stands.
+pub fn is_held(pid: u32) -> bool {
+    ARRIVED.lock().get(&pid) == Some(&true)
+}
+
+fn let_go(pid: u32) {
+    if let Some(held) = ARRIVED.lock().get_mut(&pid) {
+        *held = false;
+    }
+}
+
+/// What to do about a game that has just started, as its process shows.
+#[derive(Debug, PartialEq, Eq)]
+enum Arrival {
+    /// TruckersMP may be on its way in.
+    Wait,
+    Leave,
+    PutIn,
+}
+
+/// TruckersMP is in a game before the game's own code runs (`engine::truckersmp_in`), so one with
+/// a window has it by then or not at all. The games' Linux version cannot load it.
+fn arrival(stands: &scs::Plugin, takes_truckersmp: bool, has_window: impl FnOnce() -> bool) -> Arrival {
+    match stands {
+        scs::Plugin::In | scs::Plugin::Refused(_) => Arrival::Leave,
+        scs::Plugin::Out if takes_truckersmp && !has_window() => Arrival::Wait,
+        scs::Plugin::Out => Arrival::PutIn,
+    }
+}
+
+fn has_window(pid: u32) -> bool {
+    process::list_windowed().is_ok_and(|l| l.iter().any(|w| w.pid == pid))
+}
+
+/// Puts the plugin in the game in `pid` if it is still to read its plugins, and says whether the
+/// game took up a game profile meanwhile, so may have read its controls without HeadStart's. None
+/// when it was left as it is.
+fn slip_in(app: &AppHandle, dll: &Path, pid: u32, game: &'static scs::Game) -> Result<Option<(Installed, bool)>, Msg> {
+    let state = app.state::<App>();
+    let key = key_of(game);
+    let wanted = || Ok::<_, Msg>(is_set_up(app, &key)? && state.settings_with(|f| f.auto_on())? && !state.tracker.lock().stopped);
+    if !wanted()? {
+        return Ok(None);
+    }
+    #[cfg(windows)]
+    let build = Build::Windows;
+    #[cfg(not(windows))]
+    let build = process::build(pid);
+    let since = Instant::now();
+    loop {
+        // A module list can fail to read while the game loads one.
+        let now = scs::plugin_in(pid).map_or(Arrival::Wait, |stands| arrival(&stands, build == Build::Windows, || has_window(pid)));
+        match now {
+            Arrival::Leave => return Ok(None),
+            Arrival::PutIn => break,
+            Arrival::Wait if since.elapsed() >= WINDOW_WAIT || process::wait_exit(pid, Duration::ZERO).map_err(|e| e.to_string())? => return Ok(None),
+            Arrival::Wait => std::thread::sleep(LOOK_EVERY),
+        }
+    }
+    let Some(profile) = profile_of(app, game)? else { return Ok(None) };
+    let i = required(app, &key)?;
+    // The copy that runs may not be the one Steam has installed now.
+    if i.dll != build.plugin(dll) {
+        return Ok(None);
+    }
+    let age = || process::age(pid).map_err(|e| Msg::from(e.to_string()));
+    while age()? < LOG_BEGUN && i.place.profile_taken_up(age()?)?.is_some() {
+        std::thread::sleep(LOOK_EVERY);
+    }
+    let (put, late) = {
+        let _held = ENABLING.lock();
+        // Play has put it in already, or started the game without it because the player said so. A
+        // game may start itself again, so any start soon after Play's counts as Play's.
+        let by_play = {
+            let (plays, now) = (state.plays.lock(), Instant::now());
+            plays.started(&profile, now) || plays.started_process(&profile, age()?, now)
+        };
+        if by_play || i.place.is_in(&i.dll)? {
+            return Ok(None);
+        }
+        if !wanted()? || updating() || age()? >= STARTING || i.place.profile_taken_up(age()?)?.is_some() {
+            return Ok(None);
+        }
+        // Before the look at QUITTING, so that `stop` finds it.
+        VISITS.lock().insert(key.clone(), (i.clone(), Visit::played(Instant::now())));
+        if QUITTING.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let put = put_in(app, &i)?;
+        if matches!(scs::plugin_in(pid), Ok(scs::Plugin::Refused(_))) {
+            i.place.withdraw(&i.dll, true)?;
+            return Ok(None);
+        }
+        (put, i.place.profile_taken_up(age()?)?.is_some())
+    };
+    // Whatever was said of the game before no longer holds.
+    state.auto_done.lock().remove(&pid);
+    // A smoothing change made meanwhile was left to whoever held ENABLING.
+    state.write_smoothing();
+    applog::line(&format!("plugin: put in {} (process {pid}) as it started, with {} game profiles", i.name, put.profiles));
+    Ok(Some((i, late)))
+}
+
+/// Gets the plugin to where nothing loads it, however often that takes. False when the game closed
+/// first: the watch takes the plugin out then.
+fn take_back(pid: u32, i: &Installed) -> bool {
+    loop {
+        let moved = {
+            let _held = ENABLING.lock();
+            i.place.withdraw(&i.dll, true)
+        };
+        match moved {
+            Ok(()) => return true,
+            Err(e) => applog::line_when_changed(&format!("plugin back from {pid}"), &format!("plugin: it could not be moved aside in {}: {e}", i.name)),
+        }
+        if process::wait_exit(pid, Duration::from_secs(1)).unwrap_or(false) {
+            return false;
+        }
+    }
+}
+
+fn offer_restart(app: &AppHandle, pid: u32, i: Installed) {
+    applog::line(&format!("plugin: {} (process {pid}) took up its game profile without the plugin, so it needs a restart for head tracking", i.name));
+    let profile = match profile_of(app, i.game) {
+        Ok(p) => p,
+        Err(e) => return applog::line(&format!("plugin: the restart of {} was not offered: {e}", i.name)),
+    };
+    settle_offer(pid);
+    app.state::<App>().auto_done.lock().insert(pid, Some(msg!("plugin.not_played", game = &i.name)));
+    if let Some(profile) = profile {
+        auto::tell(app, pid, Fixable { game: i.name, profile, key: key_of(i.game), fix: Fix::Restart });
+    }
+}
+
+/// Waits until the game has loaded the plugin or closed (false), or has gone past where it loads
+/// its plugins without it.
+fn missed(pid: u32, i: &Installed) -> bool {
+    let since = Instant::now();
+    let mut past: Option<Instant> = None;
+    // What cannot be read is read again next time.
+    loop {
+        match process::wait_exit(pid, Duration::from_secs(1)) {
+            Ok(true) => return false,
+            Ok(false) => {}
+            Err(_) => std::thread::sleep(Duration::from_secs(1)),
+        }
+        // The watch moves it aside once the game has it, and a player may remove it.
+        if matches!(i.place.is_in(&i.dll), Ok(false)) || matches!(scs::plugin_in(pid), Ok(scs::Plugin::In | scs::Plugin::Refused(_))) {
+            return false;
+        }
+        let taken_up = process::age(pid).map_err(|e| Msg::from(e.to_string())).and_then(|age| i.place.profile_taken_up(age));
+        match taken_up {
+            Ok(Some(scs::Loaded::Yes)) => return false,
+            Ok(Some(scs::Loaded::NotYet)) if past.get_or_insert_with(Instant::now).elapsed() >= PLUGINS_WAIT => return true,
+            Ok(_) => {}
+            Err(e) => applog::line_when_changed(&format!("plugin log {pid}"), &format!("plugin: how far {} has started could not be read: {e}", i.name)),
+        }
+        if past.is_none() && since.elapsed() >= PROFILE_WAIT {
+            return true;
+        }
+    }
+}
+
+fn key_of(game: &scs::Game) -> String {
+    format!("{}/{}", scs::BACKEND, game.name())
+}
+
+/// The game's HeadStart profile.
+fn profile_of(app: &AppHandle, game: &scs::Game) -> Result<Option<PathBuf>, String> {
+    Ok(backends(app)?.list.iter().find(|b| b.name == scs::BACKEND).and_then(|b| b.profiles.iter().find(|p| p.name == game.name()).map(|p| p.path.clone())))
+}
+
 /// The running games that take the plugin, by process.
 static OFFERS: Mutex<BTreeMap<u32, Offer>> = Mutex::new(BTreeMap::new());
 
@@ -572,7 +811,7 @@ pub fn settle_offer(pid: u32) {
 /// plugin in where it is set up, once per run, as Auto inject says why it left a game alone.
 fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> Result<(), Msg> {
     let running = running.iter().map(|&(pid, game)| {
-        let key = format!("{}/{}", scs::BACKEND, game.name());
+        let key = key_of(game);
         let set_up = is_set_up(app, &key)?;
         Ok((pid, game, key, set_up))
     });
@@ -600,44 +839,11 @@ fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> 
             let _ = join(app, dll, pid);
         }
         let Next::Show(fix) = next else { continue };
-        let profile = backends(app)?.list.iter().find(|b| b.name == scs::BACKEND).and_then(|b| b.profiles.iter().find(|p| p.name == game.name()).map(|p| p.path.clone()));
-        if let Some(profile) = profile {
+        if let Some(profile) = profile_of(app, game)? {
             auto::tell(app, pid, Fixable { game: game.name().to_string(), profile, key, fix });
         }
     }
     Ok(())
-}
-
-/// The key in `quiet_games` under which the player has the game `key` restarted with head tracking
-/// without being asked: one of its own, beside the game's, which only stops the asking.
-pub fn restart_key(key: &str) -> String {
-    format!("restart:{key}")
-}
-
-/// How long after its start a game may be restarted without asking. One that has run longer may
-/// be in play: HeadStart, or Auto inject, came on after it.
-const RESTART_UNASKED: Duration = Duration::from_secs(2 * 60);
-
-/// The last restart made without asking. Another as soon after it is asked about, so that a game
-/// that comes up without the plugin again is not restarted over and over.
-static UNASKED: Mutex<Option<Instant>> = Mutex::new(None);
-const UNASKED_AGAIN: Duration = Duration::from_secs(60);
-
-/// Whether the player chose to have the game `key` restarted every time, and it has run for so
-/// short an `age` that nothing is lost.
-pub fn restarts_by_itself(app: &AppHandle, key: &str, age: Duration) -> bool {
-    age < RESTART_UNASKED && UNASKED.lock().is_none_or(|at| at.elapsed() >= UNASKED_AGAIN) && app.state::<App>().settings_with(|f| f.quiet_game(&restart_key(key))).unwrap_or(false)
-}
-
-/// Restarts the game `key`, which is in `pid`, as the player chose for every time.
-pub fn restart_now(app: &AppHandle, pid: u32, name: String, key: String) {
-    *UNASKED.lock() = Some(Instant::now());
-    let (yes, heard) = mpsc::channel();
-    yes.send(true).expect("the receiver is held here");
-    applog::line(&format!("plugin: {name} was started without head tracking, and the player has it restarted every time"));
-    if let Err(e) = restart_on_yes(app, pid, name.clone(), key, heard) {
-        applog::line(&format!("plugin: {name} was not restarted with head tracking: {e}"));
-    }
 }
 
 /// Restarts the game `key`, which is in `pid`, as Play does, once the player says yes to the window
@@ -709,7 +915,9 @@ fn restart(app: &AppHandle, pid: u32, name: &str, key: &str) -> Result<(), Msg> 
 pub fn join_running(app: &AppHandle) {
     let joined = || -> Result<(), Msg> {
         let Some(dll) = plugin_dll(app)? else { return Ok(()) };
-        let running = scs::running().map_err(|e| e.to_string())?;
+        let mut running = scs::running().map_err(|e| e.to_string())?;
+        greet(app, &dll, &running);
+        running.retain(|(pid, _)| !is_held(*pid));
         for (pid, _) in &running {
             let pid = *pid;
             // These hold until the game closes: it reads its plugins only as it starts.
@@ -805,6 +1013,18 @@ mod tests {
         for set_up in [true, false] {
             assert_eq!(next(false, set_up, &Out), Next::Wait, "Auto inject is off, or tracking stopped");
         }
+    }
+
+    #[test]
+    fn the_plugin_goes_in_a_starting_game_only_once_truckersmp_would_be_in_it() {
+        use scs::Plugin::{In, Out, Refused};
+        for window in [true, false] {
+            assert_eq!(arrival(&Refused(msg!("guard.refused.truckersmp")), true, || window), Arrival::Leave);
+            assert_eq!(arrival(&In, true, || window), Arrival::Leave);
+            assert_eq!(arrival(&Out, false, || window), Arrival::PutIn, "the Linux version");
+        }
+        assert_eq!(arrival(&Out, true, || false), Arrival::Wait);
+        assert_eq!(arrival(&Out, true, || true), Arrival::PutIn);
     }
 
     #[test]

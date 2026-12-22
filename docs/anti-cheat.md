@@ -98,7 +98,8 @@ it loads the same folder. Never play on TruckersMP with HeadStart's
 plugin in the game.
 
 - You see that warning and accept it before HeadStart sets either game up.
-- The plugin goes in when you press Play. HeadStart moves it out of the way once the game has loaded
+- The plugin goes in when you press Play. With Auto inject on, it also goes in when you start a game
+  you've set up any other way, unless TruckersMP is in the game by then. HeadStart moves it out of the way once the game has loaded
   it, and removes it after the game closes.
 - The plugin does nothing when TruckersMP is running, and stops tracking if it turns up later.
 - If HeadStart or your PC stops before the plugin is out, the game's settings on the Games page say

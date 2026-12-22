@@ -17,7 +17,7 @@
 
 Wystarczy kamerka. Wybierz w HeadStarcie jedną ze [138 obsługiwanych gier](../../README.md#supported-games),
 uruchom ją i rozejrzyj się. HeadStart nie zmienia żadnych plików gier.
-Wyjątkami są Euro Truck Simulator 2 i American Truck Simulator: gdy klikniesz Graj, HeadStart
+Wyjątkami są Euro Truck Simulator 2 i American Truck Simulator: gdy uruchomisz grę, HeadStart
 umieszcza w folderze gry małą wtyczkę i zmienia wiersze śledzenia głowy w jej plikach sterowania
 tak, by z niej korzystały. Po zamknięciu gry cofa jedno i drugie.
 Masz już tracker? Możesz

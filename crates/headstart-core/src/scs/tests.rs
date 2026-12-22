@@ -448,3 +448,30 @@ fn the_shipped_profiles_are_the_games_that_take_the_plugin() {
     games.sort();
     assert_eq!(profiles, games);
 }
+
+#[test]
+fn the_game_s_log_says_whether_it_has_taken_up_a_profile_and_loaded_the_plugin() {
+    let start = "00:00:03.980 : loading 'other' 'x'\n00:00:04.030 : Profile type: PC_steam_cloud\n";
+    let chosen = "00:00:04.064 : Set profile finished: 'Someone'\n";
+    let ours = "00:00:04.600 : loading 'UniversalHeadTracking.Prism3D' '/plugins/UniversalHeadTracking.Prism3D.so'\n";
+    assert_eq!(taken_up(start), None);
+    assert_eq!(taken_up(&format!("{start}{chosen}")), Some(Loaded::NotYet));
+    assert_eq!(taken_up(&format!("{start}{chosen}00:00:04.600 : loading 'other' 'y'\n")), Some(Loaded::NotYet));
+    assert_eq!(taken_up(&format!("{start}{chosen}{ours}")), Some(Loaded::Yes));
+}
+
+#[test]
+fn a_log_from_the_run_before_says_nothing_of_this_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let documents = dir.path().join("docs");
+    let game = &GAMES[0];
+    let place = Place::new(dir.path(), game, &documents, Build::Windows);
+    assert_eq!(place.profile_taken_up(Duration::ZERO).unwrap(), None, "no log yet");
+    std::fs::create_dir_all(&place.documents).unwrap();
+    let log = place.documents.join("game.log.txt");
+    std::fs::write(&log, "00:00:04.064 : Set profile finished: 'Someone'\n").unwrap();
+    assert_eq!(place.profile_taken_up(Duration::from_secs(5)).unwrap(), Some(Loaded::NotYet));
+    let before = std::time::SystemTime::now() - Duration::from_secs(60);
+    std::fs::File::options().write(true).open(&log).unwrap().set_modified(before).unwrap();
+    assert_eq!(place.profile_taken_up(Duration::from_secs(5)).unwrap(), None);
+}

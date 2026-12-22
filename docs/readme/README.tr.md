@@ -17,7 +17,7 @@ PC oyunları için kafa takibi. Kafanla etrafa bak, fare veya gamepad ile nişan
 
 Tek ihtiyacın bir webcam. HeadStart'ta [desteklenen 138 oyundan](../../README.md#supported-games)
 birini seç, başlat ve etrafa bak. HeadStart hiçbir oyun dosyasını değiştirmez.
-Euro Truck Simulator 2 ve American Truck Simulator bunun dışındadır: Oyna'ya bastığında HeadStart
+Euro Truck Simulator 2 ve American Truck Simulator bunun dışındadır: oyunu başlattığında HeadStart
 oyunun klasörüne küçük bir eklenti koyar ve kontrol dosyalarındaki kafa takibi satırlarını onu
 kullanacak şekilde değiştirir. Oyunu kapattıktan sonra ikisini de geri alır.
 Zaten bir kafa takip

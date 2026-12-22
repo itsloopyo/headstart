@@ -5,7 +5,9 @@
 //! (native/prism3d/src/plugin.cpp) through the SDK SCS Software publishes. Setting a game up puts
 //! the plugin's DLL in the game's `plugins` folder and adds the plugin's inputs to the head
 //! tracking lines of each of the player's game profiles, in its controls file. Both are done
-//! only while the game is closed: it holds the DLL open, and writes the controls files itself.
+//! while the game is closed, or as it starts, before it has taken up a game profile
+//! (`Place::profile_taken_up`): only then does it read the controls and load its plugins. Later
+//! it holds the DLL open, and writes the controls files itself.
 //!
 //! TruckersMP starts the same game, loads the same folder and can ban for tools, so the DLL is
 //! what has to be gone: it is moved aside once the game has it, and taken out before the lines,
@@ -15,6 +17,7 @@
 //! which loads the same plugin built as a Linux library (native/linux) from a folder of its own.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::locale::Msg;
 use crate::prefs::store;
@@ -216,6 +219,24 @@ impl Place {
         }
     }
 
+    /// How far the running game, which started `age` ago, has come, by the log it writes: whether
+    /// it has taken up a game profile, and whether it then went on to load the plugin.
+    pub fn profile_taken_up(&self, age: Duration) -> Result<Option<Loaded>, Msg> {
+        let log = self.documents.join("game.log.txt");
+        let failed = |e: std::io::Error| Msg::from(format!("reading {}: {e}", log.display()));
+        let written = match std::fs::metadata(&log).and_then(|m| m.modified()) {
+            Ok(at) => at,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(failed(e)),
+        };
+        // The game starts its log anew, so one last written before it started is the last run's.
+        if written.elapsed().is_ok_and(|since| since > age.saturating_add(AGE_SLACK)) {
+            return Ok(None);
+        }
+        let bytes = std::fs::read(&log).map_err(failed)?;
+        Ok(taken_up(&String::from_utf8_lossy(&bytes)))
+    }
+
     /// Every game profile's folder.
     fn profiles(&self) -> Result<Vec<PathBuf>, Msg> {
         let mut found = Vec::new();
@@ -361,6 +382,25 @@ fn take_from(file: &Path) -> Result<(), String> {
 /// The running copies of the games that take the plugin.
 pub fn running() -> Result<Vec<(u32, &'static Game)>, crate::Error> {
     Ok(process::list_all()?.into_iter().filter_map(|(pid, name)| Some((pid, game_of(&name)?))).collect())
+}
+
+/// Whether a game that has taken up a game profile loaded the plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Loaded {
+    Yes,
+    NotYet,
+}
+
+/// How far off `process::age` may be.
+const AGE_SLACK: Duration = Duration::from_secs(1);
+
+/// The games (1.62) log "Set profile finished: '<name>'", then "loading '<plugin>' '<its path>'"
+/// for each plugin.
+fn taken_up(log: &str) -> Option<Loaded> {
+    let (_, after) = log.split_once(" : Set profile finished: ")?;
+    let stem = DLL.trim_end_matches(".dll");
+    let loads = after.lines().any(|l| l.split_once(" : loading '").is_some_and(|(_, rest)| rest.starts_with(stem)));
+    Some(if loads { Loaded::Yes } else { Loaded::NotYet })
 }
 
 /// Where a running game stands with the plugin.

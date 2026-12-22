@@ -15,7 +15,7 @@
 
 PC 遊戲的頭部追蹤。用頭看四周，用滑鼠或手把瞄準。
 
-你只需要一個視訊鏡頭。在 HeadStart 挑一款[支援的遊戲（共 138 款）](../../README.md#supported-games)，啟動它，然後轉頭看看四周。HeadStart 不會更改任何遊戲檔案。例外是 Euro Truck Simulator 2 和 American Truck Simulator：你按下「開始遊戲」時，HeadStart 會在遊戲資料夾裡放入一個小外掛程式，並修改遊戲操作設定檔裡的頭部追蹤行，讓它們使用這個外掛程式。你關閉遊戲後，它會把兩者都還原。已經有頭部追蹤器了嗎？只要相容 [OpenTrack](https://github.com/opentrack/opentrack)，就能直接拿來用。
+你只需要一個視訊鏡頭。在 HeadStart 挑一款[支援的遊戲（共 138 款）](../../README.md#supported-games)，啟動它，然後轉頭看看四周。HeadStart 不會更改任何遊戲檔案。例外是 Euro Truck Simulator 2 和 American Truck Simulator：你啟動遊戲時，HeadStart 會在遊戲資料夾裡放入一個小外掛程式，並修改遊戲操作設定檔裡的頭部追蹤行，讓它們使用這個外掛程式。你關閉遊戲後，它會把兩者都還原。已經有頭部追蹤器了嗎？只要相容 [OpenTrack](https://github.com/opentrack/opentrack)，就能直接拿來用。
 
 HeadStart 支援 Windows。用 Proton 玩的遊戲，[在 Linux 上](../../README.md#linux)也能用。
 

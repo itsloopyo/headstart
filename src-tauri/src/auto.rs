@@ -207,7 +207,7 @@ fn to_look_at(front: Option<u32>, own: u32, listed: &[WindowedProcess]) -> Vec<u
 /// Turns head tracking on in `pid` if it is a game Auto inject may, once.
 fn look_at(app: &AppHandle, backends: &Backends, pid: u32) {
     let state = app.state::<App>();
-    if state.auto_done.lock().contains_key(&pid) {
+    if state.auto_done.lock().contains_key(&pid) || plugin_games::is_held(pid) {
         return;
     }
     if state.auto_ignored.lock().get(&pid).is_some_and(|at| at.elapsed() < AUTO_RECHECK) {
@@ -259,20 +259,20 @@ fn look_at(app: &AppHandle, backends: &Backends, pid: u32) {
 /// Headstart already. Once per process, as Auto inject looks at each once.
 pub(crate) fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix }: Fixable) {
     let state = app.state::<App>();
-    let by_play = match (&fix, process::age(pid)) {
-        // Such a game never hands over to a second process with the plugin out.
-        (Fix::Restart, Ok(age)) => {
-            let by_play = state.plays.lock().started_process(&profile, age, Instant::now());
-            if !by_play && plugin_games::restarts_by_itself(app, &key, age) {
-                return plugin_games::restart_now(app, pid, game, key);
-            }
-            by_play
-        }
+    if fix == Fix::Restart {
         // A process that cannot be read has closed.
-        (Fix::Restart, Err(_)) => return,
-        _ => state.plays.lock().started(&profile, Instant::now()),
-    };
-    if by_play {
+        let Ok(age) = process::age(pid) else { return };
+        if state.plays.lock().started_process(&profile, age, Instant::now()) {
+            return;
+        }
+        // It cannot be turned off: with it off, the game would go without head tracking unsaid.
+        let told = alert::tell_heard(app, &game, Said::Restart, pid, None).and_then(|heard| plugin_games::restart_on_yes(app, pid, game.clone(), key, heard));
+        if let Err(e) = told {
+            crate::applog::line(&format!("auto: could not offer in front of {game} (process {pid}) to restart it: {e}"));
+        }
+        return;
+    }
+    if state.plays.lock().started(&profile, Instant::now()) {
         return;
     }
     match state.settings_with(|f| f.quiet_game(&key)) {
@@ -284,14 +284,9 @@ pub(crate) fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix 
         Fix::ByHand { anticheat } => Said::Manual { pid, anticheat: anticheat.to_string() },
         Fix::Play => Said::OnlyPlay,
         Fix::SetUp => Said::SetUp { key: key.clone() },
-        Fix::Restart => Said::Restart,
+        Fix::Restart => unreachable!("answered above"),
     };
-    let told = if said == Said::Restart {
-        alert::tell_heard(app, &game, said, pid, key.clone()).and_then(|heard| plugin_games::restart_on_yes(app, pid, game.clone(), key, heard))
-    } else {
-        alert::tell(app, &game, said, pid, key)
-    };
-    if let Err(e) = told {
+    if let Err(e) = alert::tell(app, &game, said, pid, key) {
         crate::applog::line(&format!("auto: could not say in front of {game} (process {pid}) why Auto inject left it alone: {e}"));
     }
 }

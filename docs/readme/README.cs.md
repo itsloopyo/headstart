@@ -17,7 +17,7 @@ Head tracking pro PC hry. Rozhlížej se hlavou, miř myší nebo ovladačem.
 
 Stačí ti webkamera. Vyber si v HeadStartu jednu ze [138 podporovaných her](../../README.md#supported-games),
 spusť ji a rozhlížej se. HeadStart nemění žádné soubory her.
-Výjimkou jsou Euro Truck Simulator 2 a American Truck Simulator: když stiskneš Hrát, HeadStart vloží
+Výjimkou jsou Euro Truck Simulator 2 a American Truck Simulator: když hru spustíš, HeadStart vloží
 do složky hry malý plugin a napojí na něj řádky head trackingu v jejích souborech s ovládáním. Po
 zavření hry obojí zase vrátí zpět.
 Už máš head tracker?

@@ -18,8 +18,8 @@ manette.
 
 Une webcam suffit. Choisissez l'un des [138 jeux pris en charge](../../README.md#supported-games)
 dans HeadStart, lancez-le et regardez autour de vous. HeadStart ne modifie aucun fichier de jeu.
-Les exceptions sont Euro Truck Simulator 2 et American Truck Simulator : quand vous cliquez sur
-Jouer, HeadStart place un petit plugin dans le dossier du jeu et modifie les lignes de head tracking
+Les exceptions sont Euro Truck Simulator 2 et American Truck Simulator : quand vous lancez
+l'un d'eux, HeadStart place un petit plugin dans le dossier du jeu et modifie les lignes de head tracking
 de ses fichiers de commandes pour qu'elles l'utilisent. Il annule les deux une fois le jeu fermé.
 Vous
 avez déjà un tracker ? Vous pouvez l'utiliser à la place, s'il est compatible

@@ -17,7 +17,7 @@ Head tracking para jogos de PC. Olhe em volta com a cabeça e mire com o mouse o
 
 Você só precisa de uma webcam. Escolha um dos [138 jogos compatíveis](../../README.md#supported-games)
 no HeadStart, abra e olhe em volta. O HeadStart não altera nenhum arquivo do jogo.
-As exceções são Euro Truck Simulator 2 e American Truck Simulator: quando você clica em Jogar, o
+As exceções são Euro Truck Simulator 2 e American Truck Simulator: quando você inicia um deles, o
 HeadStart coloca um pequeno plugin na pasta do jogo e altera as linhas de head tracking nos arquivos
 de controles dele para que usem o plugin. Depois que você fecha o jogo, ele desfaz as duas coisas.
 Já tem um head

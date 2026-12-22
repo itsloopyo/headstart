@@ -15,7 +15,7 @@
 
 PCゲーム用のヘッドトラッキングです。頭で見回し、マウスやコントローラーで狙えます。
 
-必要なのはWebカメラだけ。HeadStartで[対応ゲーム138本](../../README.md#supported-games)から選んで起動し、見回してみてください。ゲームのファイルは一切変更しません。例外はEuro Truck Simulator 2とAmerican Truck Simulatorです。「プレイ」を押すと、HeadStartがゲームのフォルダーに小さなプラグインを入れ、操作設定ファイルのヘッドトラッキングの行をそのプラグインを使うように変更します。ゲームを閉じたあと、どちらも元に戻します。すでにヘッドトラッカーをお持ちなら、[OpenTrack](https://github.com/opentrack/opentrack)対応のトラッカーが使えます。
+必要なのはWebカメラだけ。HeadStartで[対応ゲーム138本](../../README.md#supported-games)から選んで起動し、見回してみてください。ゲームのファイルは一切変更しません。例外はEuro Truck Simulator 2とAmerican Truck Simulatorです。ゲームを起動すると、HeadStartがゲームのフォルダーに小さなプラグインを入れ、操作設定ファイルのヘッドトラッキングの行をそのプラグインを使うように変更します。ゲームを閉じたあと、どちらも元に戻します。すでにヘッドトラッカーをお持ちなら、[OpenTrack](https://github.com/opentrack/opentrack)対応のトラッカーが使えます。
 
 Windowsで動作します。Protonで遊ぶゲームなら、[Linuxでも](../../README.md#linux)使えます。
 

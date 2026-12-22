@@ -222,7 +222,7 @@ fn tell(app: &AppHandle, pid: u32, game: &Game) -> Told {
         Ok(false) => {}
         Err(e) => applog::line(&format!("linux build: settings.toml could not be read, so the window in front of {} shows whether or not it was turned off: {e}", game.name)),
     }
-    match alert::tell_heard(app, &game.name, Said::LinuxBuild, pid, key) {
+    match alert::tell_heard(app, &game.name, Said::LinuxBuild, pid, Some(key)) {
         Ok(heard) => Told::Waiting { pid, heard },
         Err(e) => {
             applog::line(&format!("linux build: could not say in front of {} (process {pid}) that it runs its Linux build: {e}", game.name));

@@ -255,6 +255,8 @@ pub fn start(app: &AppHandle, key: &str, attach: bool, accepted: (bool, bool)) -
     }
     if attach {
         plugin_games::before_play(app, key)?;
+    } else {
+        plugin_games::before_play_without(app, key)?;
     }
     // The wait for the game counts from its start, not from the click a download followed.
     let watch = watch.since(Instant::now());

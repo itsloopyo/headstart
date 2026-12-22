@@ -141,7 +141,7 @@ describe("HeadStart's window in front of a game", () => {
     await open(shown({ game: "Euro Truck Simulator 2", said: { kind: "restart" } }));
     expect(text()).toContain("Play Euro Truck Simulator 2 with head tracking?");
     expect(text()).toContain("save first");
-    expect(text()).toContain("Remember my choice for Euro Truck Simulator 2");
+    expect(text()).toContain("Don't tell me again for Euro Truck Simulator 2");
     expect(document.activeElement).toBe(button("Play without head tracking"));
     await act(async () => button("Play without head tracking").click());
     expect(ipcMock.alertAnswer).toHaveBeenLastCalledWith(3, false, false);
@@ -149,9 +149,8 @@ describe("HeadStart's window in front of a game", () => {
 
   it("restarts the game on the player's yes", async () => {
     await open(shown({ game: "Euro Truck Simulator 2", said: { kind: "restart" } }));
-    await act(async () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
     await act(async () => button("Restart with head tracking").click());
-    expect(ipcMock.alertAnswer).toHaveBeenCalledWith(3, true, true);
+    expect(ipcMock.alertAnswer).toHaveBeenCalledWith(3, true, false);
   });
 
   it("tells the player of a game running its Linux build how to have Steam run its Windows build instead", async () => {
