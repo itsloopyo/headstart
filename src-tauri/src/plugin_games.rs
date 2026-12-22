@@ -515,9 +515,12 @@ fn stand(app: &AppHandle, dll: &Path, pid: u32) -> Result<Load, Msg> {
     Err(msg!("plugin.needed", game = game.name()))
 }
 
-/// How long a game started some other way is played before HeadStart offers to set it up or to
-/// restart it, so that TruckersMP is in it by then where TruckersMP started it.
+/// How long a game started some other way is played before HeadStart offers to set it up, so that
+/// TruckersMP is in it by then where TruckersMP started it.
 const OFFER_WAIT: Duration = Duration::from_secs(20);
+/// The same before the offer to restart it. Sooner, while there is little played to lose; the
+/// restart looks for TruckersMP again before it closes the game.
+const RESTART_WAIT: Duration = Duration::from_secs(5);
 
 /// How long the player has to answer what the game asks as it closes before HeadStart takes it
 /// that they play on.
@@ -542,9 +545,9 @@ enum Next {
 }
 
 impl Offer {
-    fn is_due(&mut self, in_front: bool, now: Instant) -> bool {
+    fn is_due(&mut self, in_front: bool, wait: Duration, now: Instant) -> bool {
         self.front = if in_front { self.front.or(Some(now)) } else { None };
-        !self.settled && self.front.is_some_and(|since| now.duration_since(since) >= OFFER_WAIT)
+        !self.settled && self.front.is_some_and(|since| now.duration_since(since) >= wait)
     }
 }
 
@@ -568,18 +571,26 @@ pub fn settle_offer(pid: u32) {
 /// Offers in front of a game started without the plugin to set it up, or to restart it with the
 /// plugin in where it is set up, once per run, as Auto inject says why it left a game alone.
 fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> Result<(), Msg> {
+    let running = running.iter().map(|&(pid, game)| {
+        let key = format!("{}/{}", scs::BACKEND, game.name());
+        let set_up = is_set_up(app, &key)?;
+        Ok((pid, game, key, set_up))
+    });
+    let running = running.collect::<Result<Vec<_>, Msg>>()?;
     let due: Vec<_> = {
         let mut offers = OFFERS.lock();
-        offers.retain(|pid, _| running.iter().any(|(r, _)| r == pid));
+        offers.retain(|pid, _| running.iter().any(|(r, ..)| r == pid));
         let (front, now) = (process::foreground_pid(), Instant::now());
-        running.iter().filter(|(pid, _)| offers.entry(*pid).or_default().is_due(front == Some(*pid), now)).collect()
+        running
+            .into_iter()
+            .filter(|(pid, _, _, set_up)| offers.entry(*pid).or_default().is_due(front == Some(*pid), if *set_up { RESTART_WAIT } else { OFFER_WAIT }, now))
+            .collect()
     };
     let state = app.state::<App>();
-    for &&(pid, game) in &due {
-        let key = format!("{}/{}", scs::BACKEND, game.name());
+    for (pid, game, key, set_up) in due {
         let auto_runs = state.settings_with(|f| f.auto_on())? && !state.tracker.lock().stopped;
         let stands = scs::plugin_in(pid).map_err(|e| e.to_string())?;
-        let next = next(auto_runs, is_set_up(app, &key)?, &stands);
+        let next = next(auto_runs, set_up, &stands);
         if next == Next::Wait {
             continue;
         }
@@ -740,12 +751,12 @@ mod tests {
     fn the_offer_is_due_once_the_game_has_been_in_front_a_while() {
         let t = Instant::now();
         let mut o = Offer::default();
-        assert!(!o.is_due(true, t) && !o.is_due(true, t + OFFER_WAIT - Duration::from_secs(1)));
-        assert!(!o.is_due(false, t + OFFER_WAIT), "it is in the background");
-        assert!(!o.is_due(true, t + OFFER_WAIT * 2), "the wait starts over");
-        assert!(o.is_due(true, t + OFFER_WAIT * 3));
+        assert!(!o.is_due(true, OFFER_WAIT, t) && !o.is_due(true, OFFER_WAIT, t + OFFER_WAIT - Duration::from_secs(1)));
+        assert!(!o.is_due(false, OFFER_WAIT, t + OFFER_WAIT), "it is in the background");
+        assert!(!o.is_due(true, OFFER_WAIT, t + OFFER_WAIT * 2), "the wait starts over");
+        assert!(o.is_due(true, OFFER_WAIT, t + OFFER_WAIT * 3));
         o.settled = true;
-        assert!(!o.is_due(true, t + OFFER_WAIT * 9), "once per run");
+        assert!(!o.is_due(true, OFFER_WAIT, t + OFFER_WAIT * 9), "once per run");
     }
 
     #[test]
@@ -771,8 +782,8 @@ mod tests {
         let t = Instant::now();
         let mut offers = OFFERS.lock();
         let o = offers.get_mut(&pid).unwrap();
-        o.is_due(true, t);
-        assert!(!o.is_due(true, t + Duration::from_secs(3600)));
+        o.is_due(true, OFFER_WAIT, t);
+        assert!(!o.is_due(true, OFFER_WAIT, t + Duration::from_secs(3600)));
     }
 
     #[test]
