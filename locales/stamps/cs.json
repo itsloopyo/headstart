@@ -1,5 +1,5 @@
 {
-  "README.md": "b82c1237d3",
+  "README.md": "5427c766d8",
   "alert.answer_failed": "8ccc1a14d3",
   "alert.fit_failed": "4ca1e03336",
   "alert.linux_build.fix": "fecc0f4958",
@@ -634,7 +634,6 @@
   "plugin.warning.stays": "2197c3cf7a",
   "plugin.warning.title": "53e0729d76",
   "plugin.what": "856a9440e2",
-  "plugin.windows_only": "7606d4cce1",
   "port.advice.close_or_change.elsewhere": "e5cda7b186",
   "port.advice.close_or_change.here": "30ecb308ab",
   "port.advice.close_or_change.warning": "b8eded25b0",

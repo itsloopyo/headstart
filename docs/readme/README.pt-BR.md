@@ -19,8 +19,7 @@ Você só precisa de uma webcam. Escolha um dos [138 jogos compatíveis](../../R
 no HeadStart, abra e olhe em volta. O HeadStart não altera nenhum arquivo do jogo.
 As exceções são Euro Truck Simulator 2 e American Truck Simulator: quando você clica em Jogar, o
 HeadStart coloca um pequeno plugin na pasta do jogo e altera as linhas de head tracking nos arquivos
-de controles dele para que usem o plugin. Depois que você fecha o jogo, ele desfaz as duas coisas. O
-HeadStart é compatível com esses dois jogos só no Windows.
+de controles dele para que usem o plugin. Depois que você fecha o jogo, ele desfaz as duas coisas.
 Já tem um head
 tracker? Pode usar ele mesmo, desde que seja compatível com
 [OpenTrack](https://github.com/opentrack/opentrack).

@@ -21,7 +21,7 @@ HeadStart ändert keine Spieldateien.
 Ausnahmen sind Euro Truck Simulator 2 und American Truck Simulator: Wenn du auf „Spielen“ klickst,
 legt HeadStart ein kleines Plugin in den Spielordner und stellt die Headtracking-Zeilen in den
 Steuerungsdateien des Spiels darauf ein. Nachdem du das Spiel geschlossen hast, macht es beides
-wieder rückgängig. Diese beiden Spiele unterstützt HeadStart nur unter Windows.
+wieder rückgängig.
 Du hast schon einen Headtracker? Dann nimm einfach den,
 solange er mit [OpenTrack](https://github.com/opentrack/opentrack) kompatibel ist.
 

@@ -25,7 +25,7 @@ use crate::{packages, play, plugin_games, App, PRERELEASE_SHOWN};
 #[tauri::command]
 pub async fn supported_games(app: AppHandle) -> Result<Vec<CatalogBackend>, String> {
     app.state::<App>().ready()?;
-    tauri::async_runtime::spawn_blocking(move || listed(&app).map(|c| shown_catalog(c, PRERELEASE_SHOWN, cfg!(windows))))
+    tauri::async_runtime::spawn_blocking(move || listed(&app).map(|c| shown_catalog(c, PRERELEASE_SHOWN)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -53,12 +53,8 @@ pub fn catalog_game(app: &AppHandle, key: &str) -> Result<CatalogGame, String> {
 }
 
 /// The catalog the Games page lists: a build that parks pre-release games lists none of them
-/// as supported, and off Windows the games that load HeadStart's plugin themselves are not, since
-/// HeadStart sets them up only on Windows.
-pub fn shown_catalog(mut catalog: Vec<CatalogBackend>, prerelease_shown: bool, windows: bool) -> Vec<CatalogBackend> {
-    if !windows {
-        catalog.retain(|b| b.name != headstart_core::scs::BACKEND);
-    }
+/// as supported.
+pub fn shown_catalog(mut catalog: Vec<CatalogBackend>, prerelease_shown: bool) -> Vec<CatalogBackend> {
     if !prerelease_shown {
         for b in &mut catalog {
             b.games.retain(|g| g.prerelease.is_none());
@@ -104,7 +100,7 @@ pub struct StoreInstalls {
 }
 
 pub fn store_installs(app: &AppHandle) -> Result<StoreInstalls, String> {
-    let catalog = shown_catalog(listed(app)?, PRERELEASE_SHOWN, cfg!(windows));
+    let catalog = shown_catalog(listed(app)?, PRERELEASE_SHOWN);
     let mut found = stores::scan();
     let mut problems = std::mem::take(&mut found.problems);
     let mut launches = BTreeMap::new();
@@ -432,15 +428,7 @@ mod tests {
             others: Vec::new(),
         }];
         let names = |c: Vec<CatalogBackend>| c[0].games.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
-        assert_eq!(names(shown_catalog(both.clone(), false, true)), ["A"]);
-        assert_eq!(names(shown_catalog(both, true, true)), ["A", "B"]);
-    }
-
-    #[test]
-    fn a_game_that_takes_the_plugin_is_listed_only_on_windows() {
-        let backend = |name: &str| CatalogBackend { name: name.into(), label: name.into(), games: Vec::new(), others: Vec::new() };
-        let shown = |windows| shown_catalog(vec![backend(headstart_core::scs::BACKEND), backend("unreal")], false, windows).into_iter().map(|b| b.name).collect::<Vec<_>>();
-        assert_eq!(shown(true), [headstart_core::scs::BACKEND, "unreal"]);
-        assert_eq!(shown(false), ["unreal"]);
+        assert_eq!(names(shown_catalog(both.clone(), false)), ["A"]);
+        assert_eq!(names(shown_catalog(both, true)), ["A", "B"]);
     }
 }

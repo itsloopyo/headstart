@@ -323,6 +323,12 @@ describe("a game whose Flatpak app hides HeadStart's folders", () => {
     await act(async () => showNewGames());
   };
 
+  it("is asked about with HeadStart's plugin already in it, for a game that loads that itself", async () => {
+    ipcMock.listGames.mockResolvedValue([{ ...fear, backend_loaded: true, auto_note: closed }]);
+    await show();
+    expect(button("Allow access")).toBeDefined();
+  });
+
   it("is asked about on every page, and after Allow access the app's restart is asked for until a game loads", async () => {
     ipcMock.allowFlatpak.mockResolvedValue(undefined);
     ipcMock.listGames.mockResolvedValue([{ ...fear, auto_note: closed }]);

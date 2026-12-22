@@ -181,6 +181,13 @@ fn homeless(pid: u32) -> Error {
     Error::Invalid(format!("process {pid} names no home folder"))
 }
 
+/// Has the game in `pid` find HeadStart's folders, before a backend it loads itself reads them.
+pub fn make_reachable(pid: u32) -> Result<(), Error> {
+    let Some(sandbox) = of(pid)? else { return Ok(()) };
+    check(pid, &sandbox)?;
+    link(pid, &sandbox)
+}
+
 /// The settings and data folders a Snap game has of its own, each with HeadStart's.
 fn own_folders(pid: u32, known: &Known) -> Result<[(PathBuf, PathBuf); 2], Error> {
     let config = config_folder(pid)?.ok_or_else(|| homeless(pid))?;

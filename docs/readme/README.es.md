@@ -21,7 +21,6 @@ no modifica ningún archivo de los juegos.
 Las excepciones son Euro Truck Simulator 2 y American Truck Simulator: cuando pulsas Jugar,
 HeadStart pone un pequeño plugin en la carpeta del juego y cambia las líneas de head tracking de sus
 archivos de controles para que lo usen. Después de que cierres el juego, deshace ambas cosas.
-HeadStart es compatible con estos dos juegos solo en Windows.
 ¿Ya tienes un head tracker? Puedes usarlo, siempre que
 sea compatible con [OpenTrack](https://github.com/opentrack/opentrack).
 

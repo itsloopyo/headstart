@@ -238,6 +238,50 @@ fn a_loaded_plugin_is_moved_to_where_nothing_loads_it() {
     assert!(!pc.plugins.exists() && !pc.place.holds_any(&pc.dll).unwrap());
 }
 
+/// Linux shows a mapped file by the name it has now, where Windows keeps the one it was loaded by.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_plugin_moved_aside_is_still_seen_in_the_game() {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let pc = pc();
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+    let library = maps.lines().filter_map(|l| l.split_whitespace().nth(5)).find(|p| p.contains("/libgcc_s")).unwrap();
+    std::fs::copy(library, &pc.dll).unwrap();
+    pc.place.set_up(&pc.dll).unwrap();
+    let plugin = pc.place.plugin(&pc.dll);
+    // A shell stands in for the game: named as Wine's loader, started by the game's Windows path
+    // and with the plugin loaded. Its first line says it is up, and it then waits for its input.
+    let wine = pc.plugins.with_file_name("wine64");
+    std::fs::copy("/bin/sh", &wine).unwrap();
+    let mut game = Command::new(&wine)
+        .arg0(r"Z:\game\bin\win_x64\eurotrucks2.exe")
+        .args(["-c", "echo; read x"])
+        .env("LD_PRELOAD", &plugin)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    game.stdout.as_mut().unwrap().read_exact(&mut [0]).unwrap();
+    let seen = || (plugin_in(game.id()).map_err(|e| e.to_string()), process::module_path(game.id(), DLL).map_err(|e| e.to_string()));
+    let before = seen();
+    pc.place.set_aside(&pc.dll).unwrap();
+    let after = seen();
+    game.kill().unwrap();
+    game.wait().unwrap();
+    assert_eq!(before, (Ok(Plugin::In), Ok(Some(plugin))));
+    assert_eq!(after, (Ok(Plugin::In), Ok(Some(pc.plugins.join(ASIDE)))));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_game_s_documents_are_in_its_proton_prefix() {
+    let root = Path::new("/games/steamapps/common/Euro Truck Simulator 2");
+    assert_eq!(documents(root, Some(227300)).unwrap(), Path::new("/games/steamapps/compatdata/227300/pfx/drive_c/users/steamuser/Documents"));
+    assert!(documents(root, None).is_err());
+}
+
 #[test]
 fn the_plugin_is_withdrawn_from_a_closed_game_and_from_a_running_one() {
     let pc = pc();
@@ -316,9 +360,9 @@ fn a_running_game_is_joined_only_with_the_plugin_in_and_truckersmp_out() {
 fn the_plugin_is_looked_for_beside_the_executable() {
     let pc = pc();
     let exe = pc.plugins.with_file_name("eurotrucks2.exe");
-    assert!(!is_beside(&exe, &pc.dll).unwrap());
+    assert!(!is_beside(std::process::id(), &exe, &pc.dll).unwrap());
     pc.place.set_up(&pc.dll).unwrap();
-    assert!(is_beside(&exe, &pc.dll).unwrap());
+    assert!(is_beside(std::process::id(), &exe, &pc.dll).unwrap());
 }
 
 /// The set-up is kept under `Game::name`, and Play looks it up under the profile's name.

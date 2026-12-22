@@ -29,13 +29,16 @@ use crate::settings::{Edit, Key, Setting};
 use crate::tracker::PLAYERS;
 use crate::{applog, App, PRERELEASE_SHOWN};
 
+/// The plugin games' ports, out of the range a socket bound to port 0 is given (relays.rs's
+/// GAME_PORTS says why that matters).
+const PORTS: std::ops::Range<u16> = if cfg!(windows) { 49136..49152 } else { 22984..23000 };
+
 /// The first of the ports the plugin in `game` listens on, one for each player's relay. The game
-/// starts without HeadStart choosing a port for it, so each has its own, past those the other
-/// games are given (relays.rs's GAME_PORTS).
+/// starts without HeadStart choosing a port for it, so each has its own, clear of those the other
+/// games are given.
 fn port(game: &scs::Game) -> u16 {
-    const FIRST: u16 = 49136;
     let at = scs::GAMES.iter().position(|g| g == game).expect("the game is one of GAMES");
-    FIRST + (at * PLAYERS) as u16
+    PORTS.start + (at * PLAYERS) as u16
 }
 
 /// How long Play's game has to come up before the plugin comes out again: Steam can ask how to
@@ -86,6 +89,7 @@ struct Installed {
     game: &'static scs::Game,
     place: Place,
     dll: PathBuf,
+    linux_build: bool,
 }
 
 /// The plugin backend's DLL, where this HeadStart has it.
@@ -97,20 +101,28 @@ pub fn is_plugin(key: &str) -> bool {
     key.split_once('/').is_some_and(|(backend, _)| backend == scs::BACKEND)
 }
 
-/// The installed game the Games page calls `key`; None when no store has it installed.
+/// The installed game the Games page calls `key`; None when no store has it installed, or Steam
+/// installed its Linux version, which cannot load the plugin.
 fn installed(app: &AppHandle, key: &str) -> Result<Option<Installed>, Msg> {
-    if !cfg!(windows) {
-        return Err(msg!("plugin.windows_only"));
-    }
+    Ok(any_installed(app, key)?.filter(|i| !i.linux_build))
+}
+
+/// The same with the Linux version too: a plugin left from before Steam put it there still has to
+/// come out.
+fn any_installed(app: &AppHandle, key: &str) -> Result<Option<Installed>, Msg> {
     let game = catalog_game(app, key)?;
     if let (Some(why), false) = (&game.prerelease, PRERELEASE_SHOWN) {
         return Err(headstart_core::profiled::parked_note(why));
     }
     let takes = game.exes.iter().find_map(|e| scs::game_of(e)).ok_or_else(|| format!("{} is not a game that takes the plugin", game.name))?;
     let Some(root) = stores::scan().find(&game.stores)?.and_then(|l| l.root) else { return Ok(None) };
-    let documents = dirs::document_dir().ok_or("Windows gave no Documents folder")?;
+    #[cfg(windows)]
+    let linux_build = false;
+    #[cfg(not(windows))]
+    let linux_build = game.stores.steam.is_some_and(|app| crate::linux_build::installed_as_linux_build(&root, app, &game.exes));
+    let documents = scs::documents(&root, game.stores.steam)?;
     let dll = plugin_dll(app)?.ok_or("this HeadStart has no plugin for the game")?;
-    Ok(Some(Installed { name: game.name, game: takes, place: Place::new(&root, takes, &documents), dll }))
+    Ok(Some(Installed { name: game.name, game: takes, place: Place::new(&root, takes, &documents), dll, linux_build }))
 }
 
 fn is_running(game: &scs::Game) -> Result<bool, Msg> {
@@ -258,7 +270,9 @@ pub fn before_play(app: &AppHandle, key: &str) -> Result<(), Msg> {
     if !is_plugin(key) {
         return Ok(());
     }
-    let i = required(app, key)?;
+    // Play has found the game installed, so this is its Linux version. It starts as any other
+    // game's does, and `linux_build` says in front of it why it has no head tracking.
+    let Some(i) = installed(app, key)? else { return Ok(()) };
     let allowed = || if is_set_up(app, key)? { Ok(()) } else { Err(msg!("plugin.needed", game = &i.name)) };
     allowed()?;
     // Play of a game already running brings its window up.
@@ -303,7 +317,7 @@ fn find_left(app: &AppHandle, wait_for_drives: bool) {
     let Some(backend) = listed.list.iter().find(|b| b.name == scs::BACKEND) else { return };
     for g in backend.profiles.iter().filter(|g| g.prerelease.is_none() || PRERELEASE_SHOWN) {
         let key = format!("{}/{}", scs::BACKEND, g.name);
-        let found = installed(app, &key).and_then(|i| {
+        let found = any_installed(app, &key).and_then(|i| {
             let Some(i) = i else {
                 if wait_for_drives && is_set_up(app, &key)? {
                     FOUND_LEFT.store(false, Ordering::Relaxed);
@@ -363,9 +377,6 @@ fn look(app: &AppHandle) {
 /// Starts the watch that takes the plugin out of the games. The stores' records are read behind
 /// the window coming up.
 pub fn start(app: &AppHandle) -> std::io::Result<()> {
-    if !cfg!(windows) {
-        return Ok(());
-    }
     let app = app.clone();
     std::thread::Builder::new().name("plugin-games".into()).spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
@@ -426,9 +437,6 @@ fn unread(pid: u32) -> Result<Option<Msg>, Msg> {
 }
 
 fn stand(app: &AppHandle, dll: &Path, pid: u32) -> Result<Load, Msg> {
-    if !cfg!(windows) {
-        return Err(msg!("plugin.windows_only"));
-    }
     let state = app.state::<App>();
     let known = state.relays.lock().get(&pid).map(|r| r.port);
     let plugin = match (scs::plugin_in(pid), known) {
@@ -449,6 +457,12 @@ fn stand(app: &AppHandle, dll: &Path, pid: u32) -> Result<Load, Msg> {
         return Ok(Load::On(port));
     }
     let exe = process::exe_path(pid).map_err(|e| e.to_string())?;
+    let beside = scs::is_beside(pid, &exe, dll)?;
+    // The plugin reads its settings once the player has answered the game's question about plugins.
+    #[cfg(target_os = "linux")]
+    if beside || plugin == scs::Plugin::In {
+        headstart_core::sandbox::make_reachable(pid)?;
+    }
     if plugin == scs::Plugin::In {
         let relay = crate::games::relay_of(pid, &exe)?.ok_or_else(|| format!("the settings file of {} gives no port", exe.display()))?;
         let port = relay.port;
@@ -457,7 +471,7 @@ fn stand(app: &AppHandle, dll: &Path, pid: u32) -> Result<Load, Msg> {
         applog::line(&format!("plugin: passing the tracker on to process {pid} on port {port}"));
         return Ok(Load::On(port));
     }
-    if scs::is_beside(&exe, dll)? {
+    if beside {
         return Ok(Load::Waiting(msg!("plugin.waiting")));
     }
     let Some(game) = exe.file_name().and_then(|n| scs::game_of(&n.to_string_lossy())) else {
@@ -556,9 +570,6 @@ fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> 
 /// Joins each running game that has loaded the plugin, and puts on the page of one that has not
 /// where it stands, whether or not Auto inject is on: Play is what turned head tracking on in it.
 pub fn join_running(app: &AppHandle) {
-    if !cfg!(windows) {
-        return;
-    }
     let joined = || -> Result<(), Msg> {
         let Some(dll) = plugin_dll(app)? else { return Ok(()) };
         let running = scs::running().map_err(|e| e.to_string())?;
@@ -586,13 +597,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_plugin_game_has_ports_of_its_own_past_the_other_games() {
-        let mut next = 49136;
+    fn each_plugin_game_has_ports_of_its_own() {
+        let mut next = PORTS.start;
         for g in scs::GAMES {
             assert_eq!(port(g), next, "{}", g.exe);
             next += PLAYERS as u16;
         }
-        assert!(next <= 49152, "Windows gives ports from 49152 to any program that asks");
+        assert!(next <= PORTS.end);
     }
 
     #[test]

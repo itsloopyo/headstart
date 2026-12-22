@@ -681,7 +681,6 @@
   "plugin.warning.stays": "「プレイ」を押すと、プラグインがゲームのフォルダーに入ります。ゲームが読み込むとすぐに、HeadStartがプラグインを読み込まれない状態にします。ゲームが起動しない場合は、5分後にHeadStartがプラグインを取り除きます。",
   "plugin.warning.title": "これを使うと、TruckersMPにBANされることがあります",
   "plugin.what": "このゲームでは、HeadStartはゲーム自身が読み込む小さなプラグインで動きます。これは開発元のSCS Softwareが認めている方法です。「プレイ」を押すと、ゲームのフォルダーにプラグインを入れ、ゲーム内プロフィールのヘッドトラッキング操作にHeadStartを追加します。ゲームを閉じると、HeadStartがどちらも取り除きます。",
-  "plugin.windows_only": "HeadStartがこのゲーム用のプラグインをセットアップできるのはWindowsだけです",
   "port.advice.close_or_change.elsewhere": "それを閉じてトラッカーページの「再試行」を押すか、そのページとトラッカーの両方でポートを変更してください。",
   "port.advice.close_or_change.here": "それを閉じて「再試行」を押すか、このページとトラッカーの両方でポートを変更してください。",
   "port.advice.close_or_change.warning": "それを閉じて「再試行」を押してください。開いたままにする必要がある場合は、左側の「{input}」を変更し、トラッカーにも同じポートを設定してください。",

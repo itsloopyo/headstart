@@ -705,7 +705,6 @@
   "plugin.warning.stays": "Jogar coloca o plugin na pasta do jogo. O HeadStart o tira do caminho assim que o jogo o carrega. Se o jogo não iniciar, o HeadStart tira o plugin depois de 5 minutos.",
   "plugin.warning.title": "O TruckersMP pode banir você por usar isto",
   "plugin.what": "O HeadStart funciona neste jogo com um pequeno plugin que o próprio jogo carrega, algo que o estúdio, a SCS Software, permite. Jogar coloca o plugin na pasta do jogo e adiciona o HeadStart aos controles de head tracking dos seus perfis no jogo. O HeadStart tira os dois quando você fecha o jogo.",
-  "plugin.windows_only": "O HeadStart só consegue configurar o plugin deste jogo no Windows",
   "port.advice.close_or_change.elsewhere": "Feche esse programa e aperte Tentar de novo na página Tracker, ou mude a porta lá e no seu tracker.",
   "port.advice.close_or_change.here": "Feche esse programa e aperte Tentar de novo, ou mude a porta aqui e no seu tracker.",
   "port.advice.close_or_change.warning": "Feche esse programa e aperte Tentar de novo. Se precisar dele aberto, mude \"{input}\" à esquerda e coloque a mesma porta no seu tracker.",

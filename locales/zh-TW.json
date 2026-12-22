@@ -681,7 +681,6 @@
   "plugin.warning.stays": "「開始遊戲」會把外掛程式放進遊戲資料夾。遊戲載入外掛程式後，HeadStart 會立刻把它移開，讓它不會再被載入。如果遊戲沒有啟動，HeadStart 會在 5 分鐘後移除外掛程式。",
   "plugin.warning.title": "使用這個外掛程式可能會被 TruckersMP 封鎖",
   "plugin.what": "HeadStart 在這款遊戲中透過一個小型外掛程式運作，由遊戲自己載入，開發商 SCS Software 允許這種方式。「開始遊戲」會把外掛程式放進遊戲資料夾，並把 HeadStart 加入你的遊戲內個人檔案的頭部追蹤控制。你關閉遊戲後，HeadStart 會把兩者都移除。",
-  "plugin.windows_only": "HeadStart 只能在 Windows 上安裝這款遊戲的外掛程式",
   "port.advice.close_or_change.elsewhere": "請關閉它，再到「追蹤器」頁面按「再試一次」，或同時更改那裡和追蹤器的連接埠。",
   "port.advice.close_or_change.here": "請關閉它再按「再試一次」，或同時更改這裡和追蹤器的連接埠。",
   "port.advice.close_or_change.warning": "請關閉它再按「再試一次」。如果需要讓它開著，請更改左側的「{input}」，再把追蹤器設成相同的連接埠。",

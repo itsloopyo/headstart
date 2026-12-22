@@ -681,7 +681,6 @@
   "plugin.warning.stays": "플레이를 누르면 게임 폴더에 플러그인을 넣습니다. 게임이 플러그인을 불러오면 HeadStart가 바로 다시 불러올 수 없게 치워 둡니다. 게임이 시작되지 않으면 5분 뒤에 HeadStart가 플러그인을 제거합니다.",
   "plugin.warning.title": "이 플러그인을 쓰면 TruckersMP에서 차단될 수 있습니다",
   "plugin.what": "이 게임에서 HeadStart는 게임이 직접 불러오는 작은 플러그인으로 작동합니다. 개발사 SCS Software가 허용하는 방식입니다. 플레이를 누르면 게임 폴더에 플러그인을 넣고 게임 내 프로필의 헤드 트래킹 조작에 HeadStart를 추가합니다. 게임을 닫으면 HeadStart가 둘 다 다시 제거합니다.",
-  "plugin.windows_only": "HeadStart는 이 게임용 플러그인을 Windows에서만 설치할 수 있습니다",
   "port.advice.close_or_change.elsewhere": "그 프로그램을 닫고 트래커 페이지에서 ‘다시 시도’를 누르거나, 트래커 페이지와 사용 중인 트래커의 포트를 바꾸세요.",
   "port.advice.close_or_change.here": "그 프로그램을 닫고 ‘다시 시도’를 누르거나, 여기와 사용 중인 트래커의 포트를 바꾸세요.",
   "port.advice.close_or_change.warning": "그 프로그램을 닫고 ‘다시 시도’를 누르세요. 계속 열어 두어야 한다면 왼쪽의 ‘{input}’를 바꾸고 트래커에도 같은 포트를 설정하세요.",

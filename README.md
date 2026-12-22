@@ -19,8 +19,7 @@ All you need is a webcam. Open HeadStart, pick one of the [138 supported games](
 start playing. It doesn't change any of your game files.
 The exceptions are Euro Truck Simulator 2 and American Truck Simulator: when you press Play,
 HeadStart puts a small plugin in the game's folder and points the head tracking lines in its
-controls files at it. It undoes both after you close the game. HeadStart supports these two games on
-Windows only.
+controls files at it. It undoes both after you close the game.
 
 Already have a head tracker? You can use that instead, as long as it's
 [OpenTrack](https://github.com/opentrack/opentrack) compatible.
@@ -316,8 +315,7 @@ HeadStart also loads into games from the Snap and Flatpak versions of Steam. Wit
 to its own folders the first time you turn on head tracking: press **Allow access**, then restart Steam.
 
 If a game has its own Linux version, pick a Proton version for it in Steam, under Properties >
-Compatibility. You don't need to do this for Project Zomboid, and it doesn't help in Euro Truck Simulator 2 or
-American Truck Simulator, which HeadStart supports only on Windows. HeadStart tells you when a game
+Compatibility. You don't need to do this for Project Zomboid. HeadStart tells you when a game
 is running its Linux version, and marks it on the Games page.
 
 ## Help

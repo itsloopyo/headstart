@@ -681,7 +681,6 @@
   "plugin.warning.stays": "“开始游戏”会把插件放进游戏文件夹。游戏加载插件后，HeadStart 会立刻把它移开，使它不会再被加载。如果游戏没有启动，HeadStart 会在 5 分钟后移除插件。",
   "plugin.warning.title": "使用此插件可能会被 TruckersMP 封禁",
   "plugin.what": "HeadStart 在这款游戏中通过一个小插件工作，插件由游戏自己加载，开发商 SCS Software 允许这种方式。“开始游戏”会把插件放进游戏文件夹，并把 HeadStart 加入你的游戏内档案的头部追踪控制。你关闭游戏后，HeadStart 会把两者都移除。",
-  "plugin.windows_only": "HeadStart 只能在 Windows 上设置这款游戏的插件",
   "port.advice.close_or_change.elsewhere": "请关闭它，再到“追踪器”页点“重试”；或者在那里和你的追踪器里都换一个端口。",
   "port.advice.close_or_change.here": "请关闭它，再点“重试”；或者在这里和你的追踪器里都换一个端口。",
   "port.advice.close_or_change.warning": "请关闭它，再点“重试”。如果需要让它开着，请更改左侧的“{input}”，再在你的追踪器里设置相同的端口。",

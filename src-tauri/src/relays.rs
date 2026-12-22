@@ -146,7 +146,7 @@ impl App {
 const GAME_PORTS: std::ops::Range<u16> = 40000..49136;
 /// On Linux below 32768, where its dynamic range (net.ipv4.ip_local_port_range) starts by
 /// default and runs to 60999, over the whole of Windows' stretch. A game under Wine is given its
-/// port-0 sockets from the host's range.
+/// port-0 sockets from the host's range. The plugin games' own are just below.
 #[cfg(not(windows))]
 const GAME_PORTS: std::ops::Range<u16> = 23000..32768;
 

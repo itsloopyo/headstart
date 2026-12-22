@@ -729,7 +729,6 @@
   "plugin.warning.stays": "Tlačítko Hrát vloží plugin do složky hry. HeadStart ho odsune stranou, jakmile ho hra načte. Pokud se hra nespustí, HeadStart plugin po 5 minutách odebere.",
   "plugin.warning.title": "TruckersMP ti za používání tohoto pluginu může dát ban",
   "plugin.what": "HeadStart v této hře funguje přes malý plugin, který si hra načítá sama. Její vývojář SCS Software to umožňuje. Tlačítko Hrát vloží plugin do složky hry a přidá HeadStart do ovládání head trackingu ve tvých herních profilech. Když hru zavřeš, HeadStart obojí zase odebere.",
-  "plugin.windows_only": "HeadStart umí nastavit svůj plugin pro tuto hru jen ve Windows",
   "port.advice.close_or_change.elsewhere": "Zavři ho a na stránce Tracker stiskni Zkusit znovu, nebo port změň tam i ve svém trackeru.",
   "port.advice.close_or_change.here": "Zavři ho a stiskni Zkusit znovu, nebo port změň tady i ve svém trackeru.",
   "port.advice.close_or_change.warning": "Zavři ho a stiskni Zkusit znovu. Pokud ho potřebuješ mít otevřený, změň vlevo „{input}“ a nastav stejný port ve svém trackeru.",

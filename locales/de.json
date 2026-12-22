@@ -705,7 +705,6 @@
   "plugin.warning.stays": "„Spielen“ legt das Plugin in den Ordner des Spiels. HeadStart räumt es aus dem Weg, sobald das Spiel es geladen hat. Startet das Spiel nicht, nimmt HeadStart das Plugin nach 5 Minuten heraus.",
   "plugin.warning.title": "TruckersMP kann dich dafür sperren",
   "plugin.what": "HeadStart funktioniert in diesem Spiel über ein kleines Plugin, das das Spiel selbst lädt. Der Entwickler SCS Software sieht das so vor. „Spielen“ legt das Plugin in den Ordner des Spiels und trägt HeadStart in die Headtracking-Steuerung deiner Spielprofile ein. HeadStart nimmt beides wieder heraus, wenn du das Spiel schließt.",
-  "plugin.windows_only": "HeadStart kann sein Plugin für dieses Spiel nur unter Windows einrichten",
   "port.advice.close_or_change.elsewhere": "Schließe das Programm und drücke auf der Tracker-Seite auf „Erneut versuchen“, oder ändere den Port dort und in deinem Tracker.",
   "port.advice.close_or_change.here": "Schließe das Programm und drücke auf „Erneut versuchen“, oder ändere den Port hier und in deinem Tracker.",
   "port.advice.close_or_change.warning": "Schließe das Programm und drücke auf „Erneut versuchen“. Wenn du es brauchst, ändere links „{input}“ und stelle deinen Tracker auf denselben Port ein.",

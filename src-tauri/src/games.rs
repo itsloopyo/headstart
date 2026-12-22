@@ -300,12 +300,16 @@ fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
 
 /// The relay for a game that has a backend loaded, from the port its options file holds. The
 /// backend is the one in the game, which the backends in use may no longer have. None beside
-/// TruckersMP, which bans for tools.
+/// TruckersMP, which bans for tools, or for a plugin whose sandbox hides that file from it.
 pub(crate) fn relay_of(pid: u32, exe: &Path) -> Result<Option<Relay>, String> {
     if matches!(headstart_core::scs::plugin_in(pid).map_err(|e| e.to_string())?, headstart_core::scs::Plugin::Refused(_)) {
         return Ok(None);
     }
     let Some(dll) = process::loaded_backend(pid).map_err(|e| e.to_string())? else { return Ok(None) };
+    #[cfg(target_os = "linux")]
+    if headstart_core::scs::is_plugin(&dll) && headstart_core::sandbox::make_reachable(pid).is_err() {
+        return Ok(None);
+    }
     let file = game::path(&dll, exe).map_err(|e| e.to_string())?;
     let port = game::read_udp_port(&file).map_err(|e| e.to_string())?;
     Ok(port.map(|port| Relay { port, file, smoothing: None }))

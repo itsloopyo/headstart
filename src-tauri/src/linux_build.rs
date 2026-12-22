@@ -145,7 +145,7 @@ pub fn step(app: &AppHandle, watch: &mut Watch) {
             Ok(Some(id)) => {
                 if catalog.is_none() {
                     match launch::listed(app) {
-                        Ok(c) => catalog = Some(launch::shown_catalog(c, crate::PRERELEASE_SHOWN, cfg!(windows))),
+                        Ok(c) => catalog = Some(launch::shown_catalog(c, crate::PRERELEASE_SHOWN)),
                         Err(e) => {
                             applog::line_when_changed("linux build", &format!("linux build: the supported games could not be listed, so a game's Linux build goes unnoticed: {e}"));
                             return;

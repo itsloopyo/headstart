@@ -19,8 +19,7 @@ Tek ihtiyacın bir webcam. HeadStart'ta [desteklenen 138 oyundan](../../README.m
 birini seç, başlat ve etrafa bak. HeadStart hiçbir oyun dosyasını değiştirmez.
 Euro Truck Simulator 2 ve American Truck Simulator bunun dışındadır: Oyna'ya bastığında HeadStart
 oyunun klasörüne küçük bir eklenti koyar ve kontrol dosyalarındaki kafa takibi satırlarını onu
-kullanacak şekilde değiştirir. Oyunu kapattıktan sonra ikisini de geri alır. HeadStart bu iki oyunu
-yalnızca Windows'ta destekler.
+kullanacak şekilde değiştirir. Oyunu kapattıktan sonra ikisini de geri alır.
 Zaten bir kafa takip
 cihazın mı var? [OpenTrack](https://github.com/opentrack/opentrack) uyumluysa onu da
 kullanabilirsin.

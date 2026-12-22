@@ -705,7 +705,6 @@
   "plugin.warning.stays": "Oyna, eklentiyi oyunun klasörüne koyar. Oyun eklentiyi yükler yüklemez HeadStart onu kenara alır. Oyun başlamazsa HeadStart eklentiyi 5 dakika sonra çıkarır.",
   "plugin.warning.title": "TruckersMP bunu kullandığın için seni banlayabilir",
   "plugin.what": "HeadStart bu oyunda, oyunun kendisinin yüklediği küçük bir eklentiyle çalışır. Oyunun geliştiricisi SCS Software buna izin verir. Oyna, eklentiyi oyunun klasörüne koyar ve HeadStart'ı oyundaki profillerinin kafa takibi kontrollerine ekler. Oyunu kapattığında HeadStart ikisini de geri çıkarır.",
-  "plugin.windows_only": "HeadStart bu oyunun eklentisini yalnızca Windows'ta kurabilir",
   "port.advice.close_or_change.elsewhere": "Onu kapatıp Tracker sayfasında “Tekrar dene”ye bas ya da portu hem orada hem tracker'ında değiştir.",
   "port.advice.close_or_change.here": "Onu kapatıp “Tekrar dene”ye bas ya da portu hem burada hem tracker'ında değiştir.",
   "port.advice.close_or_change.warning": "Onu kapatıp “Tekrar dene”ye bas. Açık kalması gerekiyorsa soldaki “{input}” ayarını değiştir, sonra tracker'ında da aynı portu ayarla.",

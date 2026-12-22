@@ -41,7 +41,8 @@ export function FlatpakAccess({ games, reported }: { games: GameRow[]; reported:
   }
 
   const found = games
-    .filter((g) => !g.backend_loaded && !dismissed.includes(g.pid))
+    // A game that loads HeadStart's plugin itself has it in before HeadStart finds the app closed.
+    .filter((g) => (!g.backend_loaded || closedFlatpak(g.auto_note)) && !dismissed.includes(g.pid))
     .map((game) => ({ game, closed: closedFlatpak(game.auto_note) ?? (reported?.pid === game.pid ? reported.closed : null) }))
     .find((g) => g.closed !== null);
   const app = found ? String(found.closed!.args?.app) : allowed?.app;

@@ -10,6 +10,9 @@
 //! TruckersMP starts the same game, loads the same folder and can ban for tools, so the DLL is
 //! what has to be gone: it is moved aside once the game has it, and taken out before the lines,
 //! which do nothing without it.
+//!
+//! On Linux it is the games' Windows version, run through Proton: their own Linux version cannot
+//! load a Windows DLL.
 
 use std::path::{Path, PathBuf};
 
@@ -21,10 +24,10 @@ mod controls;
 
 /// The one backend whose games load it themselves. HeadStart never loads it into anything.
 pub const BACKEND: &str = "prism3d";
-const DLL: &str = "UniversalHeadTracking.Prism3D.dll";
+pub(crate) const DLL: &str = "UniversalHeadTracking.Prism3D.dll";
 /// What the DLL is called once the game has loaded it. The game loads only `*.dll`, and Windows
 /// lets a loaded DLL be renamed but not deleted.
-const ASIDE: &str = "UniversalHeadTracking.Prism3D.loaded";
+pub(crate) const ASIDE: &str = "UniversalHeadTracking.Prism3D.loaded";
 
 /// Refuses to load the plugin into a game: only the game itself does that.
 pub fn check_not_plugin(dll: &Path) -> Result<(), crate::Error> {
@@ -57,6 +60,22 @@ impl Game {
 /// The game its executable's file name is.
 pub fn game_of(exe_name: &str) -> Option<&'static Game> {
     GAMES.iter().find(|g| g.exe.eq_ignore_ascii_case(exe_name))
+}
+
+/// The player's Documents, as a game installed in `root` has it.
+#[cfg(windows)]
+pub fn documents(_root: &Path, _steam: Option<u32>) -> Result<PathBuf, Msg> {
+    dirs::document_dir().ok_or_else(|| "Windows gave no Documents folder".into())
+}
+
+/// The Documents of the prefix Proton keeps for Steam app `steam`, in the library `root` is in.
+/// Proton makes the prefix the first time the game starts, so it may not be there yet.
+#[cfg(not(windows))]
+pub fn documents(root: &Path, steam: Option<u32>) -> Result<PathBuf, Msg> {
+    let app = steam.ok_or_else(|| format!("the game in {} has no Steam app id", root.display()))?;
+    // steamapps/common/<folder> beside steamapps/compatdata/<app>.
+    let steamapps = root.parent().and_then(Path::parent).ok_or_else(|| format!("{} is not in a Steam library", root.display()))?;
+    Ok(steamapps.join("compatdata").join(app.to_string()).join("pfx/drive_c/users/steamuser/Documents"))
 }
 
 /// The folders of Documents/<game> that hold the player's game profiles, a folder each: those on
@@ -310,8 +329,17 @@ fn plugin_among(modules: &[String]) -> Plugin {
     }
 }
 
-/// Whether the plugin is in the plugins folder beside a game's executable.
-pub fn is_beside(exe: &Path, dll: &Path) -> Result<bool, Msg> {
+/// Whether the module at `path` in a game is the plugin, moved aside since or not.
+pub fn is_plugin(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(DLL) || n.eq_ignore_ascii_case(ASIDE))
+}
+
+/// Whether the plugin is in the plugins folder beside `exe`, the executable of the game in `pid`.
+pub fn is_beside(pid: u32, exe: &Path, dll: &Path) -> Result<bool, Msg> {
+    #[cfg(target_os = "linux")]
+    let exe = &process::host_path(pid, exe);
+    #[cfg(not(target_os = "linux"))]
+    let _ = pid;
     let plugin = exe.with_file_name("plugins").join(dll.file_name().expect("a backend's DLL path names a file"));
     plugin.try_exists().map_err(|e| format!("looking for {}: {e}", plugin.display()).into())
 }

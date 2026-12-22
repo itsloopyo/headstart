@@ -128,6 +128,15 @@ fn windows_file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
+/// The name a mapped image was loaded by. Linux shows a loaded file by the name it has now, and
+/// HeadStart renames the truck simulators' plugin once it is loaded (`scs::Place::set_aside`).
+fn module_name(path: &str) -> &str {
+    match windows_file_name(path) {
+        crate::scs::ASIDE => crate::scs::DLL,
+        name => name,
+    }
+}
+
 /// Every file the process has mapped, by the path inside its own mount namespace, in the order
 /// the mappings run, each once.
 fn mapped_files(pid: u32) -> Result<Vec<String>, Error> {
@@ -156,7 +165,7 @@ fn mapped_files(pid: u32) -> Result<Vec<String>, Error> {
 fn mapped_images(pid: u32) -> Result<Vec<String>, Error> {
     let mut files = mapped_files(pid)?;
     files.retain(|path| {
-        let lower = path.to_ascii_lowercase();
+        let lower = module_name(path).to_ascii_lowercase();
         [".exe", ".dll", ".drv", ".asi", ".ocx"].iter().any(|e| lower.ends_with(e))
     });
     Ok(files)
@@ -666,7 +675,7 @@ pub fn module_names(pid: u32) -> Result<Vec<String>, Error> {
     if windows_exe(pid)?.is_none() {
         return Err(Error::Invalid(format!("process {pid} is not a Windows program running under Wine or Proton")));
     }
-    Ok(mapped_images(pid)?.iter().map(|p| windows_file_name(p).to_string()).collect())
+    Ok(mapped_images(pid)?.iter().map(|p| module_name(p).to_string()).collect())
 }
 
 /// The full path of a module loaded in a process, by its file name, as this process opens it.
@@ -674,7 +683,7 @@ pub fn module_path(pid: u32, name: &str) -> Result<Option<PathBuf>, Error> {
     if is_native_java(pid) {
         return Ok(native::backend(pid).filter(|_| name.eq_ignore_ascii_case(JAVA_BACKEND)));
     }
-    Ok(mapped_images(pid)?.into_iter().find(|p| windows_file_name(p).eq_ignore_ascii_case(name)).map(|p| host_path(pid, Path::new(&p))))
+    Ok(mapped_images(pid)?.into_iter().find(|p| module_name(p).eq_ignore_ascii_case(name)).map(|p| host_path(pid, Path::new(&p))))
 }
 
 /// The file name of the Headstart backend loaded in a process, if one is.

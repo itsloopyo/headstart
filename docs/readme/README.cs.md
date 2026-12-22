@@ -19,7 +19,7 @@ Stačí ti webkamera. Vyber si v HeadStartu jednu ze [138 podporovaných her](..
 spusť ji a rozhlížej se. HeadStart nemění žádné soubory her.
 Výjimkou jsou Euro Truck Simulator 2 a American Truck Simulator: když stiskneš Hrát, HeadStart vloží
 do složky hry malý plugin a napojí na něj řádky head trackingu v jejích souborech s ovládáním. Po
-zavření hry obojí zase vrátí zpět. Tyto dvě hry HeadStart podporuje jen na Windows.
+zavření hry obojí zase vrátí zpět.
 Už máš head tracker?
 Můžeš použít ten, pokud je kompatibilní s [OpenTrackem](https://github.com/opentrack/opentrack).
 

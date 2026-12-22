@@ -705,7 +705,6 @@
   "plugin.warning.stays": "Gioca mette il plugin nella cartella del gioco. HeadStart lo sposta appena il gioco lo ha caricato. Se il gioco non si avvia, HeadStart toglie il plugin dopo 5 minuti.",
   "plugin.warning.title": "TruckersMP può bannarti se usi questo plugin",
   "plugin.what": "HeadStart funziona in questo gioco con un piccolo plugin che il gioco carica da solo, cosa che il suo sviluppatore, SCS Software, permette. Gioca mette il plugin nella cartella del gioco e aggiunge HeadStart ai comandi di head tracking dei tuoi profili di gioco. HeadStart toglie entrambi quando chiudi il gioco.",
-  "plugin.windows_only": "HeadStart può configurare il suo plugin per questo gioco solo su Windows",
   "port.advice.close_or_change.elsewhere": "Chiudilo e premi «Riprova» nella pagina Tracker, oppure cambia la porta lì e nel tuo tracker.",
   "port.advice.close_or_change.here": "Chiudilo e premi «Riprova», oppure cambia la porta qui e nel tuo tracker.",
   "port.advice.close_or_change.warning": "Chiudilo e premi «Riprova». Se ti serve aperto, cambia «{input}» a sinistra e imposta la stessa porta nel tuo tracker.",
