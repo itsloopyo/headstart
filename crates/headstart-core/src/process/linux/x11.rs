@@ -3,7 +3,7 @@
 
 //! The windows of Wine programs, through X11: the window manager's client list, each window's
 //! _NET_WM_PID (Wine sets it to the Unix process id, which in a sandbox can be the sandbox's
-//! own) and title, the active window, and closing
+//! own; a native game may set none) and title, the active window, and closing
 //! one; and the input the hotkeys and mouse look need: the keyboard's state, the pointer's
 //! buttons and cursor, and relative mouse moves through XTEST. Wine draws through X11 unless its
 //! Wayland driver is chosen, so under a Wayland desktop the games' windows are XWayland's. One
@@ -84,9 +84,10 @@ impl Display {
     }
 
     /// The process a window is of, by its id here. None for one whose ids cannot be read: the id
-    /// the window names may be another process's here.
+    /// the window names may be another process's here. The truck simulators' Linux versions name
+    /// none, so theirs is the process that made the window.
     fn pid(&self, w: Window) -> Option<u32> {
-        let named = self.named_pid(w)?;
+        let Some(named) = self.named_pid(w) else { return self.connected_pid(w) };
         let Some(connected) = self.connected_pid(w).filter(|c| *c != named) else { return Some(named) };
         Some(if super::file_pid(connected).ok()? == named { connected } else { named })
     }
