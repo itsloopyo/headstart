@@ -259,7 +259,20 @@ fn look_at(app: &AppHandle, backends: &Backends, pid: u32) {
 /// Headstart already. Once per process, as Auto inject looks at each once.
 pub(crate) fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix }: Fixable) {
     let state = app.state::<App>();
-    if state.plays.lock().started(&profile, Instant::now()) {
+    let by_play = match (&fix, process::age(pid)) {
+        // Such a game never hands over to a second process with the plugin out.
+        (Fix::Restart, Ok(age)) => {
+            let by_play = state.plays.lock().started_process(&profile, age, Instant::now());
+            if !by_play && plugin_games::restarts_by_itself(app, &key, age) {
+                return plugin_games::restart_now(app, pid, game, key);
+            }
+            by_play
+        }
+        // A process that cannot be read has closed.
+        (Fix::Restart, Err(_)) => return,
+        _ => state.plays.lock().started(&profile, Instant::now()),
+    };
+    if by_play {
         return;
     }
     match state.settings_with(|f| f.quiet_game(&key)) {

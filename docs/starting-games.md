@@ -20,7 +20,11 @@ decides.
   set the game up, that is 5 seconds after the game comes to the front, and the window offers to
   restart it with head tracking or to play on without. If you haven't, it is after 20 seconds, and the
   window offers to set the game up. Restarting closes the game, so save first. The window doesn't come
-  up with TruckersMP running in the game, or once you've ticked "Don't tell me again" for that game.
+  up with TruckersMP running in the game.
+  Tick "Remember my choice" and HeadStart does the same every time without asking: it restarts the
+  game with head tracking, or leaves it be. It never restarts a game by itself once it has been
+  running for two minutes, and asks instead. Settings lists the choices it remembers, each with a
+  button to be asked again.
 - **Games that might ban you online** ask you first too, before the game starts: start with head
   tracking or without. Your answer stands for that run, so nothing asks again in front of the game.
 - **Easy Anti-Cheat and BattlEye games** start without head tracking, unless their profile has a way

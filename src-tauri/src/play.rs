@@ -42,6 +42,8 @@ const LOOK_AGAIN: Duration = Duration::from_secs(5);
 /// How long after Play found its game a process of that game still counts as Play's start: a
 /// game may hand over to a second process of itself (a relaunch through its store) as it starts.
 const HANDOVER: Duration = Duration::from_secs(60);
+/// How far off `process::age` may be.
+const AGE_SLACK: Duration = Duration::from_secs(2);
 
 /// One game Play started, waited for.
 #[derive(Debug, Clone)]
@@ -255,6 +257,13 @@ impl Plays {
     pub fn started(&self, profile: &Path, now: Instant) -> bool {
         let profile = &profile_key(profile);
         self.watches.values().any(|w| w.profile == *profile) || self.found.get(profile).is_some_and(|(at, _)| now.duration_since(*at) < HANDOVER)
+    }
+
+    /// As `started`, of one process that has run for `age`: one that began after Play found its
+    /// game is another start, however soon it came.
+    pub fn started_process(&self, profile: &Path, age: Duration, now: Instant) -> bool {
+        let profile = &profile_key(profile);
+        self.watches.values().any(|w| w.profile == *profile) || self.found.get(profile).is_some_and(|(at, _)| age.saturating_add(AGE_SLACK) >= now.duration_since(*at))
     }
 
     pub fn waiting(&self) -> bool {
@@ -787,6 +796,10 @@ mod tests {
         assert!(plays.lock().started(profile, t + Duration::from_secs(30)));
         assert_eq!(plays.lock().online_answer(profile, t + HANDOVER), None);
         assert!(!plays.lock().started(profile, t + HANDOVER));
+        let later = t + Duration::from_secs(30);
+        assert!(plays.lock().started_process(profile, Duration::from_secs(31), later), "the process Play found");
+        assert!(plays.lock().started_process(profile, Duration::from_secs(90), later), "its window was slow to come up");
+        assert!(!plays.lock().started_process(profile, Duration::from_secs(6), later), "one started some other way since");
 
         // A game with no warning has no answer to keep, but Play started it all the same.
         let plays = Mutex::new(Plays::default());

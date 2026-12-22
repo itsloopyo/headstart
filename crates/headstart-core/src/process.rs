@@ -6,6 +6,7 @@
 //! by their Unix process ids (`linux.rs`).
 
 use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 
@@ -23,6 +24,17 @@ pub use linux::*;
 pub use probe::{probe, probe_file};
 #[cfg(windows)]
 pub use windows::*;
+
+/// The Unix epoch as `started` counts, in 100 ns ticks since 1601.
+const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
+
+/// How long ago the process started, to about a second. One that started later than the clock now
+/// says, as after the clock was set back, counts as old.
+pub fn age(pid: u32) -> Result<Duration, Error> {
+    let began = Duration::from_nanos((started(pid)? - UNIX_EPOCH_TICKS) * 100);
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("the clock is past 1970");
+    Ok(now.checked_sub(began).unwrap_or(Duration::MAX))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WindowedProcess {

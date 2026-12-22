@@ -649,11 +649,11 @@ describe("the games HeadStart does not warn about", () => {
     expect(label()).toBeUndefined();
   });
   it("names a game's Linux build message apart from Auto inject's, and turns that one back on", async () => {
-    ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(["hpl/Amnesia", "linux:hpl/Amnesia"]) });
+    ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(["hpl/Amnesia", "linux:hpl/Amnesia", "restart:prism3d/ETS"]) });
     await act(() => loadSettings());
     await show(absent());
     const items = [...container.querySelectorAll('ul[aria-labelledby="quiet-label"] li')].map((li) => li.textContent);
-    expect(items).toEqual(["AmnesiaTell me again", "Amnesia (Linux version)Tell me again"]);
+    expect(items).toEqual(["AmnesiaTell me again", "Amnesia (Linux version)Tell me again", "ETS (always restarts with head tracking)Tell me again"]);
     ipcMock.changeSettings.mockResolvedValue(view(["hpl/Amnesia"]));
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Tell me again about Amnesia (Linux version)"]')!.click());
     expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "quiet_game", game: "linux:hpl/Amnesia" } });

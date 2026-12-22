@@ -245,7 +245,7 @@ function Alert({ shown, onAnswered }: { shown: AlertShown; onAnswered: () => voi
         {shown.quiet && (
           <label className="flex items-center gap-2 text-sm text-muted">
             <input type="checkbox" checked={quiet} disabled={working} onChange={(e) => setQuiet(e.target.checked)} />
-            {t("alert.quiet", { game })}
+            {t(said.kind === "restart" ? "plugin.restart.remember" : "alert.quiet", { game })}
           </label>
         )}
         {busy === "turning" && (

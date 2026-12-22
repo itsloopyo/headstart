@@ -608,6 +608,38 @@ fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> 
     Ok(())
 }
 
+/// The key in `quiet_games` under which the player has the game `key` restarted with head tracking
+/// without being asked: one of its own, beside the game's, which only stops the asking.
+pub fn restart_key(key: &str) -> String {
+    format!("restart:{key}")
+}
+
+/// How long after its start a game may be restarted without asking. One that has run longer may
+/// be in play: HeadStart, or Auto inject, came on after it.
+const RESTART_UNASKED: Duration = Duration::from_secs(2 * 60);
+
+/// The last restart made without asking. Another as soon after it is asked about, so that a game
+/// that comes up without the plugin again is not restarted over and over.
+static UNASKED: Mutex<Option<Instant>> = Mutex::new(None);
+const UNASKED_AGAIN: Duration = Duration::from_secs(60);
+
+/// Whether the player chose to have the game `key` restarted every time, and it has run for so
+/// short an `age` that nothing is lost.
+pub fn restarts_by_itself(app: &AppHandle, key: &str, age: Duration) -> bool {
+    age < RESTART_UNASKED && UNASKED.lock().is_none_or(|at| at.elapsed() >= UNASKED_AGAIN) && app.state::<App>().settings_with(|f| f.quiet_game(&restart_key(key))).unwrap_or(false)
+}
+
+/// Restarts the game `key`, which is in `pid`, as the player chose for every time.
+pub fn restart_now(app: &AppHandle, pid: u32, name: String, key: String) {
+    *UNASKED.lock() = Some(Instant::now());
+    let (yes, heard) = mpsc::channel();
+    yes.send(true).expect("the receiver is held here");
+    applog::line(&format!("plugin: {name} was started without head tracking, and the player has it restarted every time"));
+    if let Err(e) = restart_on_yes(app, pid, name.clone(), key, heard) {
+        applog::line(&format!("plugin: {name} was not restarted with head tracking: {e}"));
+    }
+}
+
 /// Restarts the game `key`, which is in `pid`, as Play does, once the player says yes to the window
 /// in front of it.
 pub fn restart_on_yes(app: &AppHandle, pid: u32, name: String, key: String, heard: mpsc::Receiver<bool>) -> Result<(), String> {

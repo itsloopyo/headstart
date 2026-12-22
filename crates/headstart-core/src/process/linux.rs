@@ -25,9 +25,6 @@ pub(crate) mod x11;
 
 pub use native::JAVA_BACKEND;
 
-/// FILETIME ticks (100 ns) from 1601 to the Unix epoch.
-const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
-
 fn proc_file(pid: u32, name: &str) -> PathBuf {
     PathBuf::from(format!("/proc/{pid}/{name}"))
 }
@@ -379,7 +376,7 @@ fn stat_fields(pid: u32) -> Result<Vec<String>, Error> {
 /// start time /proc gives. The backend under Wine reads the same two (native/common/src/wine_host.cpp),
 /// so an order Headstart leaves names the process the backend finds itself in.
 pub fn started(pid: u32) -> Result<u64, Error> {
-    Ok(UNIX_EPOCH_TICKS + boot_time()? * 10_000_000 + started_after_boot(pid)?)
+    Ok(super::UNIX_EPOCH_TICKS + boot_time()? * 10_000_000 + started_after_boot(pid)?)
 }
 
 /// How long after boot the process started, in ticks of 100 ns.
@@ -730,7 +727,7 @@ pub(crate) mod tests {
         assert_eq!(windows_exe(pid).unwrap(), None);
         assert!(exe_path(pid).unwrap_err().to_string().contains("not a Windows program"));
         assert!(alive(pid));
-        assert!(started(pid).unwrap() > UNIX_EPOCH_TICKS);
+        assert!(started(pid).unwrap() > super::super::UNIX_EPOCH_TICKS);
         assert!(list_all().unwrap().iter().any(|(p, _)| *p == pid));
     }
 

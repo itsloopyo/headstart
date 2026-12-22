@@ -20,8 +20,8 @@ use parking_lot::MutexGuard;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::settings::{Edit, Setting};
-use crate::{applog, language, App};
+use crate::settings::{Edit, Key, Setting};
+use crate::{applog, language, plugin_games, App};
 
 pub const LABEL: &str = "alert";
 const CHANGED: &str = "alert-changed";
@@ -306,15 +306,20 @@ fn front(_app: &AppHandle, window: &WebviewWindow, _id: u64, _game_pid: u32, _ga
 }
 
 /// The player's answer to alert `id`: `accept` for the button that goes ahead, `quiet` for
-/// "Don't tell me again" ticked. The next alert shows, or the window goes.
+/// "Don't tell me again" or "Remember my choice" ticked. The next alert shows, or the window goes.
 fn answer(app: &AppHandle, id: u64, accept: bool, quiet: bool) -> Result<(), String> {
     let state = app.state::<App>();
     let mut alerts = state.alerts.lock();
     let shown = alerts.queue.front().filter(|p| p.id == id).ok_or_else(|| format!("message {id} was already answered"))?;
     if quiet {
         let key = shown.quiet_key.clone().ok_or_else(|| format!("the message about {} cannot be turned off", shown.game))?;
+        // The box on this one keeps the answer, whichever it is.
+        let restarts = accept && shown.said == Said::Restart;
+        let (key, other) = if restarts { (plugin_games::restart_key(&key), key) } else { (key.clone(), plugin_games::restart_key(&key)) };
+        state.change_settings(&Edit::Reset { key: Key::QuietGame { game: other } }).map_err(|e| e.message)?;
         state.change_settings(&Edit::Set { setting: Setting::QuietGame(key) }).map_err(|e| e.message)?;
-        applog::line(&format!("alert: the player turned off the messages about {} in front of the game", shown.game));
+        let kept = if restarts { "has it restarted with head tracking from now on" } else { "turned off the messages about it in front of the game" };
+        applog::line(&format!("alert: about {}, the player {kept}", shown.game));
         app.emit("settings-changed", ()).map_err(|e| format!("telling HeadStart's window the settings changed: {e}"))?;
     }
     let done = alerts.take(id).expect("the shown alert is the one answered");
