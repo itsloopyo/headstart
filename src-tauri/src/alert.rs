@@ -251,7 +251,9 @@ fn build(app: &AppHandle) -> Result<WebviewWindow, String> {
     let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
         .title("HeadStart")
         .inner_size(WIDTH, FIRST_HEIGHT)
-        .resizable(false)
+        // GTK keeps a window the player cannot resize at its first size, so there `alert_fit` holds
+        // it to the size of what it says.
+        .resizable(cfg!(not(windows)))
         .maximizable(false)
         .minimizable(false)
         .decorations(false)
@@ -382,7 +384,13 @@ pub async fn alert_fit(app: AppHandle, id: u64, height: f64) -> Result<(), Strin
     let window = app.get_webview_window(LABEL).ok_or("the window in front of the game is gone")?;
     let monitor = window.current_monitor().map_err(|e| e.to_string())?.ok_or("the window is on no screen")?;
     let room = f64::from(monitor.work_area().size.height) / monitor.scale_factor();
-    window.set_size(tauri::LogicalSize::new(WIDTH, height.min(room))).map_err(|e| e.to_string())?;
+    let size = tauri::LogicalSize::new(WIDTH, height.min(room));
+    #[cfg(not(windows))]
+    {
+        window.set_min_size(Some(size)).map_err(|e| e.to_string())?;
+        window.set_max_size(Some(size)).map_err(|e| e.to_string())?;
+    }
+    window.set_size(size).map_err(|e| e.to_string())?;
     window.center().map_err(|e| e.to_string())
 }
 
