@@ -9,7 +9,9 @@ use headstart_firewall::Verdict;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
-use crate::{applog, App};
+#[cfg(windows)]
+use crate::applog;
+use crate::App;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]

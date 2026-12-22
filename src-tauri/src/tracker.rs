@@ -13,7 +13,7 @@ use headstart_core::ports;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use crate::{mouse_look, settings, App};
+use crate::{mouse_look, App};
 
 /// Local players a game can have, each with a tracker of its own: player n sends to the
 /// tracker port + n - 1, and Headstart passes it on to every game's relay port + n - 1.
