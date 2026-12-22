@@ -210,7 +210,7 @@ std::string ReadFile(const std::wstring& path) {
 void RenderCameraHooks(bool (*check)(bool, const std::string&)) {
     std::printf("The Redux games' hooks\n");
     const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
-    const auto rva = [base](const auto* at) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(at) - base); };
+    const auto rva = [base](auto at) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(at) - base); };
     const auto same = [](const float* a, const float* b, int n, double tolerance) {
         for (int i = 0; i < n; ++i)
             if (!(std::fabs(double(a[i]) - b[i]) <= tolerance)) return false;
