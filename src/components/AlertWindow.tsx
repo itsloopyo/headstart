@@ -211,6 +211,16 @@ function Alert({ shown, onAnswered }: { shown: AlertShown; onAnswered: () => voi
       );
       buttons = { decline: "plugin.offer.not_now", accept: { label: "plugin.warning.accept", act: () => void setUp(said.key) } };
       break;
+    case "restart":
+      title = t("plugin.restart.title", { game });
+      body = (
+        <>
+          <p className="text-sm text-ink">{t("plugin.restart.why", { game })}</p>
+          <p className="text-sm text-ink">{t("plugin.restart.closes", { game })}</p>
+        </>
+      );
+      buttons = { decline: "plugin.restart.without", accept: { label: "plugin.restart.with", act: () => void answer(true) } };
+      break;
     case "linux_build":
       title = t("alert.linux_build.title", { game });
       body = (

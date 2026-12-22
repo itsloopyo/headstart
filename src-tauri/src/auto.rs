@@ -57,6 +57,8 @@ pub enum Fix {
     Play,
     /// Set it up for HeadStart's plugin, then start it with Play.
     SetUp,
+    /// Close it and start it again as Play does, with HeadStart's plugin in.
+    Restart,
 }
 
 /// `started` is what `App::started_without_anticheat` says of the process: a game whose
@@ -269,8 +271,14 @@ pub(crate) fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix 
         Fix::ByHand { anticheat } => Said::Manual { pid, anticheat: anticheat.to_string() },
         Fix::Play => Said::OnlyPlay,
         Fix::SetUp => Said::SetUp { key: key.clone() },
+        Fix::Restart => Said::Restart,
     };
-    if let Err(e) = alert::tell(app, &game, said, pid, key) {
+    let told = if said == Said::Restart {
+        alert::tell_heard(app, &game, said, pid, key.clone()).and_then(|heard| plugin_games::restart_on_yes(app, pid, game.clone(), key, heard))
+    } else {
+        alert::tell(app, &game, said, pid, key)
+    };
+    if let Err(e) = told {
         crate::applog::line(&format!("auto: could not say in front of {game} (process {pid}) why Auto inject left it alone: {e}"));
     }
 }

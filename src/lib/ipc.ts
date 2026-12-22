@@ -659,6 +659,8 @@ export type AlertSaid =
   | { kind: "only_play" }
   /** The game `key` loads HeadStart's plugin itself, and the player has not set it up. */
   | { kind: "set_up"; key: string }
+  /** A game that is set up was started without the plugin; Restart closes it and starts it as Play does. */
+  | { kind: "restart" }
   /** The game runs its own Linux build, which Headstart cannot load into (src-tauri/src/linux_build.rs). */
   | { kind: "linux_build" };
 

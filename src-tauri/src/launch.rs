@@ -241,33 +241,33 @@ pub fn start_direct(app: &AppHandle, start: stores::DirectStart) -> Result<(), M
 #[tauri::command]
 pub async fn start_game(app: AppHandle, key: String, attach: bool, accepted_warning: bool, accepted_online: bool) -> Result<(), Msg> {
     app.state::<App>().ready()?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let game = catalog_game(&app, &key)?;
-        let watch = play::watch_for(&game, attach, (accepted_warning, accepted_online), PRERELEASE_SHOWN, Instant::now())?;
-        let mut launches = store_installs(&app)?.launches;
-        let launch = launches.remove(&key).ok_or_else(|| msg!("play.not_installed", game = &game.name))?;
-        if let (true, Some(id)) = (attach, &game.package) {
-            packages::bring_in(&app, id, game.dev_build)?;
-        }
-        if attach {
-            plugin_games::before_play(&app, &key)?;
-        }
-        // The wait for the game counts from its start, not from the click a download followed.
-        let watch = watch.since(Instant::now());
-        let started = match launch {
-            Start::Store(l) => stores::launch(&l).map_err(|e| e.to_string().into()),
-            Start::Direct { start, .. } => start_direct(&app, start),
-        };
-        if let Err(e) = started {
-            plugin_games::not_started(&key);
-            return Err(e);
-        }
-        let state = app.state::<App>();
-        state.plays.lock().watch(key, watch);
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || start(&app, &key, attach, (accepted_warning, accepted_online))).await.map_err(|e| e.to_string())?
+}
+
+/// `start_game`, on a thread that may block. `accepted` is its two answers.
+pub fn start(app: &AppHandle, key: &str, attach: bool, accepted: (bool, bool)) -> Result<(), Msg> {
+    let game = catalog_game(app, key)?;
+    let watch = play::watch_for(&game, attach, accepted, PRERELEASE_SHOWN, Instant::now())?;
+    let mut launches = store_installs(app)?.launches;
+    let launch = launches.remove(key).ok_or_else(|| msg!("play.not_installed", game = &game.name))?;
+    if let (true, Some(id)) = (attach, &game.package) {
+        packages::bring_in(app, id, game.dev_build)?;
+    }
+    if attach {
+        plugin_games::before_play(app, key)?;
+    }
+    // The wait for the game counts from its start, not from the click a download followed.
+    let watch = watch.since(Instant::now());
+    let started = match launch {
+        Start::Store(l) => stores::launch(&l).map_err(|e| e.to_string().into()),
+        Start::Direct { start, .. } => start_direct(app, start),
+    };
+    if let Err(e) = started {
+        plugin_games::not_started(key);
+        return Err(e);
+    }
+    app.state::<App>().plays.lock().watch(key.to_string(), watch);
+    Ok(())
 }
 
 /// The warning about playing the game `key` online, a paragraph each, for the player to answer

@@ -4,7 +4,7 @@
 //! Headstart's window in front of a game, for what the player must read before playing on: the
 //! warning before a load into a game that may ban players online (`online`), and why Auto inject
 //! left a game alone where the player can do something about it (`auto`), the offer to set up a
-//! game that loads HeadStart's plugin itself (`plugin_games`), and that a game runs
+//! game that loads HeadStart's plugin itself, or to restart it with the plugin in (`plugin_games`), and that a game runs
 //! its Linux build, which Headstart cannot load into (`linux_build`). Owner, 2026-12-09: a
 //! player with a full-screen game in front has to understand what is happening. The window is
 //! Headstart's own page, so it looks like the rest of Headstart. It stands above other windows and
@@ -43,6 +43,9 @@ pub enum Said {
     /// The game loads HeadStart's plugin itself, and the player has not set it up (`plugin_games`).
     /// The window sets up the game `key`.
     SetUp { key: String },
+    /// A game that loads HeadStart's plugin itself, and is set up, was started some other way than
+    /// with Play. The window's Restart closes it and starts it as Play does (`plugin_games`).
+    Restart,
     /// The game runs its own Linux build, which Headstart cannot load into (`linux_build`).
     #[cfg(not(windows))]
     LinuxBuild,
@@ -79,8 +82,7 @@ struct Pending {
 enum Reply {
     /// `ask`'s thread, which waits until it comes.
     Awaited(mpsc::Sender<bool>),
-    /// `tell_heard`'s hearer, which lets go once the game's processes have all closed.
-    #[cfg(not(windows))]
+    /// `tell_heard`'s hearer, which may have let go once the game's processes have all closed.
     Heard(mpsc::Sender<bool>),
 }
 
@@ -153,7 +155,6 @@ pub fn tell(app: &AppHandle, game: &str, said: Said, game_pid: u32, key: String)
 /// As `tell`, and hands back where the answer comes: the player's answer (true for the button
 /// that goes ahead), or a close without one when the alert is dropped, as it is when the game's
 /// process closes first.
-#[cfg(not(windows))]
 pub fn tell_heard(app: &AppHandle, game: &str, said: Said, game_pid: u32, key: String) -> Result<mpsc::Receiver<bool>, String> {
     let (tx, rx) = mpsc::channel();
     add(app, game, said, game_pid, Some(key), Some(Reply::Heard(tx)))?;
@@ -323,7 +324,6 @@ fn answer(app: &AppHandle, id: u64, accept: bool, quiet: bool) -> Result<(), Str
     match done.reply {
         Some(Reply::Awaited(tx)) => tx.send(accept).expect("the thread that asked waits for the answer"),
         // The hearer lets go when its game has closed, and then has no use for the answer.
-        #[cfg(not(windows))]
         Some(Reply::Heard(tx)) => {
             let _ = tx.send(accept);
         }

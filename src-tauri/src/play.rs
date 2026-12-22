@@ -222,6 +222,12 @@ impl Plays {
         self.watches.insert(key, watch);
     }
 
+    /// Says on the Games page why the game `key` was not started, for a start asked for in front
+    /// of the game.
+    pub fn not_started(&mut self, key: String, name: String, message: Msg) {
+        self.failed.insert(key.clone(), Failed { key, name, message });
+    }
+
     pub fn dismiss(&mut self, key: &str) {
         self.failed.remove(key);
     }

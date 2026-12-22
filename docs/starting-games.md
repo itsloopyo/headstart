@@ -15,6 +15,11 @@ decides.
   says so and offers Play again. If the game does come up, head tracking still turns on.
 - **Nothing after 10 minutes?** HeadStart gives up, and says so on the Games page.
 - **PunkBuster games** ask you first.
+- **Euro Truck Simulator 2 and American Truck Simulator** load HeadStart's plugin only as they start.
+  If you start one outside HeadStart with Auto inject on, a window comes up in front of it once it has
+  been in front for 20 seconds. If you've set the game up, the window offers to restart it with head
+  tracking or to play on without. Restarting closes the game, so save first. The window doesn't come
+  up with TruckersMP running in the game, or once you've ticked "Don't tell me again" for that game.
 - **Games that might ban you online** ask you first too, before the game starts: start with head
   tracking or without. Your answer stands for that run, so nothing asks again in front of the game.
 - **Easy Anti-Cheat and BattlEye games** start without head tracking, unless their profile has a way

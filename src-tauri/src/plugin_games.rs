@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use headstart_core::locale::Msg;
@@ -23,11 +24,11 @@ use tauri::{AppHandle, Manager};
 
 use crate::auto::{self, Fix, Fixable};
 use crate::games::backends;
-use crate::launch::catalog_game;
+use crate::launch::{self, catalog_game};
 use crate::relays::{updating, Load, ENABLING};
 use crate::settings::{Edit, Key, Setting};
 use crate::tracker::PLAYERS;
-use crate::{applog, App, PRERELEASE_SHOWN};
+use crate::{applog, new_games, tray, App, PRERELEASE_SHOWN};
 
 /// The plugin games' ports, out of the range a socket bound to port 0 is given (relays.rs's
 /// GAME_PORTS says why that matters).
@@ -514,11 +515,15 @@ fn stand(app: &AppHandle, dll: &Path, pid: u32) -> Result<Load, Msg> {
     Err(msg!("plugin.needed", game = game.name()))
 }
 
-/// How long a game started some other way is played before HeadStart offers to set it up, so that
-/// TruckersMP is in it by then where TruckersMP started it.
+/// How long a game started some other way is played before HeadStart offers to set it up or to
+/// restart it, so that TruckersMP is in it by then where TruckersMP started it.
 const OFFER_WAIT: Duration = Duration::from_secs(20);
 
-/// Where a running game stands with the offer to set it up.
+/// How long the player has to answer what the game asks as it closes before HeadStart takes it
+/// that they play on.
+const QUIT_WAIT: Duration = Duration::from_secs(60);
+
+/// Where a running game stands with the offer.
 #[derive(Default)]
 struct Offer {
     /// Since when the game has been in front.
@@ -533,7 +538,7 @@ enum Next {
     /// HeadStart turns nothing on by itself now, which the player can change.
     Wait,
     Settle,
-    Show,
+    Show(Fix),
 }
 
 impl Offer {
@@ -544,11 +549,11 @@ impl Offer {
 }
 
 fn next(auto_runs: bool, set_up: bool, stands: &scs::Plugin) -> Next {
-    match (set_up, stands) {
+    match stands {
         // One with TruckersMP in it has that on its page.
-        (true, _) | (_, scs::Plugin::In | scs::Plugin::Refused(_)) => Next::Settle,
-        (false, scs::Plugin::Out) if auto_runs => Next::Show,
-        (false, scs::Plugin::Out) => Next::Wait,
+        scs::Plugin::In | scs::Plugin::Refused(_) => Next::Settle,
+        scs::Plugin::Out if !auto_runs => Next::Wait,
+        scs::Plugin::Out => Next::Show(if set_up { Fix::Restart } else { Fix::SetUp }),
     }
 }
 
@@ -560,8 +565,8 @@ pub fn settle_offer(pid: u32) {
     OFFERS.lock().entry(pid).or_default().settled = true;
 }
 
-/// Offers in front of a game the player has not set up to do so, once per run, as Auto inject
-/// says why it left a game alone.
+/// Offers in front of a game started without the plugin to set it up, or to restart it with the
+/// plugin in where it is set up, once per run, as Auto inject says why it left a game alone.
 fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> Result<(), Msg> {
     let due: Vec<_> = {
         let mut offers = OFFERS.lock();
@@ -583,15 +588,77 @@ fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> 
             // The game's page says so in place of asking for the plugin.
             let _ = join(app, dll, pid);
         }
-        if next == Next::Settle {
-            continue;
-        }
+        let Next::Show(fix) = next else { continue };
         let profile = backends(app)?.list.iter().find(|b| b.name == scs::BACKEND).and_then(|b| b.profiles.iter().find(|p| p.name == game.name()).map(|p| p.path.clone()));
         if let Some(profile) = profile {
-            auto::tell(app, pid, Fixable { game: game.name().to_string(), profile, key, fix: Fix::SetUp });
+            auto::tell(app, pid, Fixable { game: game.name().to_string(), profile, key, fix });
         }
     }
     Ok(())
+}
+
+/// Restarts the game `key`, which is in `pid`, as Play does, once the player says yes to the window
+/// in front of it.
+pub fn restart_on_yes(app: &AppHandle, pid: u32, name: String, key: String, heard: mpsc::Receiver<bool>) -> Result<(), String> {
+    let app = app.clone();
+    std::thread::Builder::new()
+        .name("plugin-restart".into())
+        .spawn(move || {
+            // Closed unanswered when the game closed first.
+            if heard.recv() != Ok(true) {
+                return;
+            }
+            if let Err(why) = restart(&app, pid, &name, &key) {
+                applog::line(&format!("plugin: {name} was not restarted with head tracking: {why}"));
+                app.state::<App>().plays.lock().not_started(key, name, why);
+                tray::show(&app);
+                new_games::open_games_page(&app);
+            }
+        })
+        .map(|_| ())
+        .map_err(|e| format!("starting the thread that waits for the answer: {e}"))
+}
+
+/// The game is asked to close, never ended, so it can ask the player about an unsaved game.
+fn restart(app: &AppHandle, pid: u32, name: &str, key: &str) -> Result<(), Msg> {
+    app.state::<App>().ready()?;
+    // What would keep Play from starting it again is found while the game still runs.
+    required(app, key)?;
+    if !is_set_up(app, key)? {
+        return Err(msg!("plugin.needed", game = name));
+    }
+    if updating() {
+        return Err(msg!("enable.updating"));
+    }
+    // TruckersMP can have come up since the window did.
+    if let scs::Plugin::Refused(why) = scs::plugin_in(pid).map_err(|e| e.to_string())? {
+        return Err(why);
+    }
+    let asked = process::request_close(pid).map_err(|e| msg!("oldmod.rust.not_asked", game = name).because(e))?;
+    if asked == 0 {
+        return Err(msg!("oldmod.rust.not_asked", game = name).because("it has no window"));
+    }
+    applog::line(&format!("plugin: asked {name} (process {pid}) to close, to start it again with head tracking"));
+    // Play puts no plugin in while the game is listed, which one that has just exited can be.
+    let until = Instant::now() + QUIT_WAIT;
+    loop {
+        let running = scs::running().map_err(|e| e.to_string())?;
+        if !running.iter().any(|(p, _)| *p == pid) {
+            break;
+        }
+        if Instant::now() >= until {
+            // Said on the Games page only: the player may have told the game to stay open.
+            let seconds = QUIT_WAIT.as_secs().to_string();
+            applog::line(&format!("plugin: {name} was still running {seconds} s later, so it is left as it is"));
+            app.state::<App>().plays.lock().not_started(key.to_string(), name.to_string(), msg!("plugin.restart.still_open", game = name, seconds = seconds));
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    if QUITTING.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    launch::start(app, key, true, (false, false))
 }
 
 /// Joins each running game that has loaded the plugin, and puts on the page of one that has not
@@ -607,8 +674,12 @@ pub fn join_running(app: &AppHandle) {
                 n.as_ref().is_some_and(|n| matches!(n.key, "plugin.needed" | "plugin.not_played" | "guard.refused.truckersmp"))
             });
             if !settled {
-                // Why it did not go on is on the game's page.
-                let _ = join(app, &dll, pid);
+                // Why it did not go on is on the game's page. A game that has the plugin, or is
+                // still to load it, was started with Play, and is offered nothing even if it lets
+                // the plugin go.
+                if let Ok(Some(_)) = join(app, &dll, pid) {
+                    settle_offer(pid);
+                }
             }
         }
         offer(app, &dll, &running)?;
@@ -678,18 +749,19 @@ mod tests {
     }
 
     #[test]
-    fn the_offer_is_never_made_beside_truckersmp_or_in_a_game_that_is_set_up() {
+    fn a_game_started_without_the_plugin_is_offered_it_but_never_beside_truckersmp() {
         use scs::Plugin::{In, Out, Refused};
         for auto_runs in [true, false] {
             for set_up in [true, false] {
                 assert_eq!(next(auto_runs, set_up, &Refused(msg!("guard.refused.truckersmp"))), Next::Settle);
                 assert_eq!(next(auto_runs, set_up, &In), Next::Settle);
             }
-            // Settled too, so that removing it in this run does not bring the offer up.
-            assert_eq!(next(auto_runs, true, &Out), Next::Settle);
         }
-        assert_eq!(next(true, false, &Out), Next::Show);
-        assert_eq!(next(false, false, &Out), Next::Wait, "Auto inject is off, or tracking stopped");
+        assert_eq!(next(true, false, &Out), Next::Show(Fix::SetUp));
+        assert_eq!(next(true, true, &Out), Next::Show(Fix::Restart));
+        for set_up in [true, false] {
+            assert_eq!(next(false, set_up, &Out), Next::Wait, "Auto inject is off, or tracking stopped");
+        }
     }
 
     #[test]
