@@ -6,7 +6,11 @@
 // joystick; the inputs are the head pose, which the game's own head tracking draws. Nothing of
 // the game is hooked or written.
 
+#ifdef _WIN32
 #include <Windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 #include <memory>
 #include <stdexcept>
@@ -132,15 +136,33 @@ scs_result_t RegisterDevice(const scs_input_init_params_v100_t& params) {
     return params.register_device(&device);
 }
 
-HMODULE Self(DWORD flags) {
+// The game unloads its plugins as it closes, on `sdk reinit` and when they fail to start, with the
+// tracker's and the hotkeys' threads still in this library, so it stays for as long as the game.
+paths::Module Pin() {
+#ifdef _WIN32
     HMODULE self = nullptr;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | flags, reinterpret_cast<const wchar_t*>(&Self), &self))
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, reinterpret_cast<const wchar_t*>(&Pin), &self))
         throw std::runtime_error("GetModuleHandleExW failed, error " + std::to_string(GetLastError()));
     return self;
+#else
+    // By the name it was loaded by, which is how the loader knows it.
+    Dl_info self{};
+    if (!dladdr(reinterpret_cast<const void*>(&Pin), &self) || !dlopen(self.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE))
+        throw std::runtime_error("the plugin could not keep itself loaded");
+    return nullptr;
+#endif
 }
 
-void Start(HMODULE self) {
-    const std::wstring dir = cameraunlock::os::SelfModuleDirectory(self);
+std::wstring Folder([[maybe_unused]] paths::Module self) {
+#ifdef _WIN32
+    return cameraunlock::os::SelfModuleDirectory(self);
+#else
+    return cameraunlock::os::SelfModuleDirectory();
+#endif
+}
+
+void Start(paths::Module self) {
+    const std::wstring dir = Folder(self);
     const Config config = config::Load(dir, Defaults());
     view::SetTrackingEnabled(config.enable_on_startup);
     // The view rides in a cab that banks and climbs with the road, so the head turns and
@@ -159,9 +181,7 @@ bool StartOnce() {
     if (g_started) return true;
     if (g_failed) return false;
     try {
-        // The game unloads its plugins as it closes, on `sdk reinit` and when they fail to start,
-        // with the tracker's and the hotkeys' threads still in this DLL.
-        const HMODULE self = Self(GET_MODULE_HANDLE_EX_FLAG_PIN);
+        const paths::Module self = Pin();
         if (!paths::OpenGameLog(self)) return false;
         if (truckersmp::Loaded()) throw std::runtime_error(std::string(kTruckersMp) + ", so head tracking does not run");
         // Start leaves its threads running when it throws part way, so it is never run twice.
@@ -194,11 +214,18 @@ scs_result_t Init(const scs_u32_t version, const scs_input_init_params_t* const 
 }  // namespace
 }  // namespace uht::prism3d
 
-SCSAPI_RESULT scs_input_init(const scs_u32_t version, const scs_input_init_params_t* const params) {
+// The two functions the game looks up by name: plugin.def exports them on Windows.
+#ifdef _WIN32
+#define UHT_SDK_ENTRY
+#else
+#define UHT_SDK_ENTRY __attribute__((visibility("default")))
+#endif
+
+UHT_SDK_ENTRY SCSAPI_RESULT scs_input_init(const scs_u32_t version, const scs_input_init_params_t* const params) {
     return uht::prism3d::Init(version, params);
 }
 
-SCSAPI_VOID scs_input_shutdown(void) {}
+UHT_SDK_ENTRY SCSAPI_VOID scs_input_shutdown(void) {}
 
 #ifdef UHT_DEV_INPUT
 namespace {

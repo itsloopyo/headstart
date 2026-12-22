@@ -4,15 +4,15 @@
 //! Euro Truck Simulator 2 and American Truck Simulator, which load HeadStart's plugin themselves
 //! (native/prism3d/src/plugin.cpp) through the SDK SCS Software publishes. Setting a game up puts
 //! the plugin's DLL in the game's `plugins` folder and adds the plugin's inputs to the head
-//! tracking lines of each of the player's game profiles, in its `controls.sii`. Both are done
+//! tracking lines of each of the player's game profiles, in its controls file. Both are done
 //! only while the game is closed: it holds the DLL open, and writes the controls files itself.
 //!
 //! TruckersMP starts the same game, loads the same folder and can ban for tools, so the DLL is
 //! what has to be gone: it is moved aside once the game has it, and taken out before the lines,
 //! which do nothing without it.
 //!
-//! On Linux it is the games' Windows version, run through Proton: their own Linux version cannot
-//! load a Windows DLL.
+//! On Linux the games run as their Windows version, through Proton, or as their own Linux version,
+//! which loads the same plugin built as a Linux library (native/linux) from a folder of its own.
 
 use std::path::{Path, PathBuf};
 
@@ -25,13 +25,15 @@ mod controls;
 /// The one backend whose games load it themselves. HeadStart never loads it into anything.
 pub const BACKEND: &str = "prism3d";
 pub(crate) const DLL: &str = "UniversalHeadTracking.Prism3D.dll";
-/// What the DLL is called once the game has loaded it. The game loads only `*.dll`, and Windows
-/// lets a loaded DLL be renamed but not deleted.
+/// The plugin the games' own Linux version loads, beside the DLL.
+const LIBRARY: &str = "UniversalHeadTracking.Prism3D.so";
+/// What the plugin is called once the game has loaded it. The game loads only `*.dll`, or `*.so`,
+/// and Windows lets a loaded DLL be renamed but not deleted.
 pub(crate) const ASIDE: &str = "UniversalHeadTracking.Prism3D.loaded";
 
 /// Refuses to load the plugin into a game: only the game itself does that.
 pub fn check_not_plugin(dll: &Path) -> Result<(), crate::Error> {
-    if dll.file_name().is_some_and(|n| n.eq_ignore_ascii_case(DLL)) {
+    if dll.file_name().is_some_and(|n| n.eq_ignore_ascii_case(DLL) || n.eq_ignore_ascii_case(LIBRARY)) {
         return Err(crate::Error::Invalid(format!("{DLL} is a plugin the game loads itself, so HeadStart does not load it into a game")));
     }
     Ok(())
@@ -57,6 +59,48 @@ impl Game {
     }
 }
 
+/// The version of a game that is installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Build {
+    Windows,
+    /// The game's own Linux version.
+    Linux,
+}
+
+impl Build {
+    /// The plugin this version loads, of the two that come as `dll` and beside it.
+    pub fn plugin(self, dll: &Path) -> PathBuf {
+        match self {
+            Build::Windows => dll.to_path_buf(),
+            Build::Linux => dll.with_file_name(LIBRARY),
+        }
+    }
+
+    /// The other version, which Steam may have had installed before.
+    pub fn other(self) -> Build {
+        match self {
+            Build::Windows => Build::Linux,
+            Build::Linux => Build::Windows,
+        }
+    }
+
+    /// The file in a game profile that holds its controls. (The Linux games' executables, 1.62,
+    /// name no controls.sii.)
+    fn controls(self) -> &'static str {
+        match self {
+            Build::Windows => "controls.sii",
+            Build::Linux => "controls_linux.sii",
+        }
+    }
+
+    fn folder(self) -> &'static str {
+        match self {
+            Build::Windows => "win_x64",
+            Build::Linux => "linux_x64",
+        }
+    }
+}
+
 /// The game its executable's file name is.
 pub fn game_of(exe_name: &str) -> Option<&'static Game> {
     GAMES.iter().find(|g| g.exe.eq_ignore_ascii_case(exe_name))
@@ -78,18 +122,31 @@ pub fn documents(root: &Path, steam: Option<u32>) -> Result<PathBuf, Msg> {
     Ok(steamapps.join("compatdata").join(app.to_string()).join("pfx/drive_c/users/steamuser/Documents"))
 }
 
+/// The folder the games' own Linux version has in place of Documents: $XDG_DATA_HOME, or
+/// ~/.local/share, as the Steam that starts them has it.
+#[cfg(target_os = "linux")]
+pub fn linux_documents() -> Result<PathBuf, Msg> {
+    crate::stores::steam_data()?.ok_or_else(|| "there is no home folder".into())
+}
+
 /// The folders of Documents/<game> that hold the player's game profiles, a folder each: those on
 /// this PC, and those in the Steam cloud, whose controls are kept here too.
 const PROFILE_FOLDERS: &[&str] = &["profiles", "steam_profiles"];
-const CONTROLS: &str = "controls.sii";
-/// The controls as they were before HeadStart first changed them.
-const BACKUP: &str = "controls.sii.before-headstart";
+/// What follows a controls file's name in that of its copy from before HeadStart first changed it.
+const BACKUP: &str = ".before-headstart";
+
+fn backup_of(controls: &Path) -> PathBuf {
+    let mut name = controls.as_os_str().to_owned();
+    name.push(BACKUP);
+    name.into()
+}
 
 /// Where one installed game keeps what HeadStart changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
     plugins: PathBuf,
     documents: PathBuf,
+    controls: &'static str,
 }
 
 /// What setting a game up came to.
@@ -115,8 +172,8 @@ pub enum Unread {
 
 impl Place {
     /// `root` is the folder the store installed the game in, `documents` the player's Documents.
-    pub fn new(root: &Path, game: &Game, documents: &Path) -> Place {
-        Place { plugins: root.join("bin").join("win_x64").join("plugins"), documents: documents.join(game.documents) }
+    pub fn new(root: &Path, game: &Game, documents: &Path, build: Build) -> Place {
+        Place { plugins: root.join("bin").join(build.folder()).join("plugins"), documents: documents.join(game.documents), controls: build.controls() }
     }
 
     /// The plugin where the game loads it.
@@ -182,7 +239,7 @@ impl Place {
 
     /// Every game profile's controls file.
     fn controls(&self) -> Result<Vec<PathBuf>, Msg> {
-        Ok(self.profiles()?.into_iter().map(|p| p.join(CONTROLS)).filter(|f| f.is_file()).collect())
+        Ok(self.profiles()?.into_iter().map(|p| p.join(self.controls)).filter(|f| f.is_file()).collect())
     }
 
     /// Looks, with the game running from Play, for a profile that does not read the plugin. Which
@@ -190,7 +247,7 @@ impl Place {
     pub fn unread(&self) -> Result<Option<Unread>, Msg> {
         let profiles = self.profiles()?;
         let mut none = profiles.is_empty();
-        for file in profiles.iter().map(|p| p.join(CONTROLS)) {
+        for file in profiles.iter().map(|p| p.join(self.controls)) {
             let bytes = match std::fs::read(&file) {
                 Ok(b) => b,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -277,7 +334,7 @@ fn add_to(file: &Path) -> Result<(), String> {
     if after == before {
         return Ok(());
     }
-    let backup = file.with_file_name(BACKUP);
+    let backup = backup_of(file);
     if !backup.exists() {
         store::write_checked(&backup, None, before.as_bytes()).map_err(|e| e.to_string())?;
     }
@@ -291,7 +348,7 @@ fn take_from(file: &Path) -> Result<(), String> {
         let after = controls::without_headstart(before)?;
         store::write_checked(file, Some(&bytes), after.as_bytes()).map_err(|e| e.to_string())?;
     }
-    let backup = file.with_file_name(BACKUP);
+    let backup = backup_of(file);
     // Beside controls the game could not read (cut short by a power cut), the backup is the
     // player's only good copy.
     let reads = || std::fs::read_to_string(file).is_ok_and(|t| controls::without_headstart(&t).is_ok());
@@ -331,13 +388,13 @@ fn plugin_among(modules: &[String]) -> Plugin {
 
 /// Whether the module at `path` in a game is the plugin, moved aside since or not.
 pub fn is_plugin(path: &Path) -> bool {
-    path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(DLL) || n.eq_ignore_ascii_case(ASIDE))
+    path.file_name().is_some_and(|n| [DLL, LIBRARY, ASIDE].iter().any(|p| n.eq_ignore_ascii_case(p)))
 }
 
 /// Whether the plugin is in the plugins folder beside `exe`, the executable of the game in `pid`.
 pub fn is_beside(pid: u32, exe: &Path, dll: &Path) -> Result<bool, Msg> {
     #[cfg(target_os = "linux")]
-    let exe = &process::host_path(pid, exe);
+    let (exe, dll) = (&process::host_path(pid, exe), &process::build(pid).plugin(dll));
     #[cfg(not(target_os = "linux"))]
     let _ = pid;
     let plugin = exe.with_file_name("plugins").join(dll.file_name().expect("a backend's DLL path names a file"));

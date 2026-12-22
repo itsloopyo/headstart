@@ -15,6 +15,9 @@
 #include "cameraunlock/input/hotkey_poller_swap.h"
 #include "cameraunlock/input/key_binding_registration.h"
 #include "cameraunlock/input/key_bindings.h"
+#ifndef _WIN32
+#include "cameraunlock/os/win32.h"
+#endif
 
 namespace uht::hotkeys {
 namespace {
@@ -95,6 +98,10 @@ void Register(const Config& config, view::Trackers& trackers, bool aiming, std::
     g_aiming = aiming;
     g_firstPerson = std::move(firstPerson);
     g_keys = config;
+#ifndef _WIN32
+    if (const std::string why = cameraunlock::os::KeyboardProblem(); !why.empty())
+        log::Line("hotkeys: no key works in this game: %s", why.c_str());
+#endif
     g_swap.Start(Build(config));
     config::Watch([](const Config& c) {
         g_trackers->Apply(c);

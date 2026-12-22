@@ -4,6 +4,8 @@
 use super::controls::{with_headstart, without_headstart};
 use super::*;
 
+const CONTROLS: &str = "controls.sii";
+
 const NAMES: &[&str] =
     &["on", "yaw", "pitch", "roll", "x", "y", "z", "wmon", "wmyaw", "wmpitc", "wmroll", "wmx", "wmy", "wmz"];
 
@@ -99,7 +101,7 @@ fn pc() -> Pc {
     std::fs::write(&dll, "plugin 1").unwrap();
     let profiles = documents.join("Euro Truck Simulator 2");
     std::fs::create_dir_all(&profiles).unwrap();
-    Pc { place: Place::new(&root, game, &documents), dll, plugins: root.join("bin/win_x64/plugins"), profiles, _dir: dir }
+    Pc { place: Place::new(&root, game, &documents, Build::Windows), dll, plugins: root.join("bin/win_x64/plugins"), profiles, _dir: dir }
 }
 
 impl Pc {
@@ -123,7 +125,7 @@ fn a_game_is_set_up_kept_up_to_date_and_put_back() {
     assert!(pc.place.is_in(&pc.dll).unwrap());
     for f in [&local, &cloud] {
         assert!(std::fs::read_to_string(f).unwrap().contains("sdk.headstart"));
-        assert_eq!(std::fs::read_to_string(f.with_file_name(BACKUP)).unwrap(), before);
+        assert_eq!(std::fs::read_to_string(backup_of(f)).unwrap(), before);
     }
     assert_eq!(std::fs::read_to_string(&old).unwrap(), before, "the game's own backups are left alone");
 
@@ -137,7 +139,7 @@ fn a_game_is_set_up_kept_up_to_date_and_put_back() {
     assert!(!pc.plugins.exists());
     for f in [&local, &cloud, &made] {
         assert_eq!(std::fs::read_to_string(f).unwrap(), before);
-        assert!(!f.with_file_name(BACKUP).exists());
+        assert!(!backup_of(f).exists());
     }
 }
 
@@ -204,7 +206,7 @@ fn lines_changed_by_something_else_are_neither_doubled_nor_forgotten() {
     assert_eq!(pc.place.take_out(&pc.dll).unwrap_err().key, "plugin.controls_left");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), changed);
     assert!(!pc.plugins.exists(), "the plugin is out, whatever became of the lines");
-    assert!(file.with_file_name(BACKUP).exists() && pc.place.holds_any(&pc.dll).unwrap(), "the lines can be tried again");
+    assert!(backup_of(&file).exists() && pc.place.holds_any(&pc.dll).unwrap(), "the lines can be tried again");
 }
 
 /// Holds a DLL as a game that loaded it does: it can be renamed and not deleted.
@@ -238,6 +240,76 @@ fn a_loaded_plugin_is_moved_to_where_nothing_loads_it() {
     assert!(!pc.plugins.exists() && !pc.place.holds_any(&pc.dll).unwrap());
 }
 
+/// By another process: a program this one had open to write cannot be started while a child another
+/// test is starting still holds it.
+#[cfg(target_os = "linux")]
+fn copy_shell(to: &Path) {
+    assert!(std::process::Command::new("cp").args(["-L", "/bin/sh"]).arg(to).status().unwrap().success());
+}
+
+/// The Linux version as it runs from a Steam library: a shell stands in for the game, with the
+/// plugin loaded.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_game_s_own_linux_version_takes_the_linux_plugin() {
+    use std::process::Command;
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("steamapps/common/Trucks/bin/linux_x64");
+    std::fs::create_dir_all(&bin).unwrap();
+    let game = game_of("amtrucks.exe").unwrap();
+    let place = Place::new(bin.parent().and_then(Path::parent).unwrap(), game, &dir.path().join("share"), Build::Linux);
+    let dll = dir.path().join(DLL);
+    let library = Build::Linux.plugin(&dll);
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+    let any = maps.lines().filter_map(|l| l.split_whitespace().nth(5)).find(|p| p.contains("/libgcc_s")).unwrap();
+    std::fs::copy(any, &library).unwrap();
+    let controls = dir.path().join("share/American Truck Simulator/profiles/41/controls_linux.sii");
+    std::fs::create_dir_all(controls.parent().unwrap()).unwrap();
+    let before = stock("\n", &[]);
+    std::fs::write(&controls, &before).unwrap();
+    // The Windows version's, which the Linux one does not read.
+    let windows = controls.with_file_name(CONTROLS);
+    std::fs::write(&windows, &before).unwrap();
+    assert_eq!(place.set_up(&library).unwrap(), Done { profiles: 1, skipped: vec![] });
+    let plugin = bin.join("plugins").join(LIBRARY);
+    assert!(plugin.is_file());
+    assert!(std::fs::read_to_string(&controls).unwrap().contains("sdk.headstart"));
+    assert_eq!(std::fs::read_to_string(&windows).unwrap(), before);
+
+    let exe = bin.join("amtrucks");
+    copy_shell(&exe);
+    let mut child = Command::new(&exe).args(["-c", "read x"]).env("LD_PRELOAD", &plugin).stdin(std::process::Stdio::piped()).spawn().unwrap();
+    let pid = child.id();
+    let look = || -> Result<_, String> {
+        let s = |e: crate::Error| e.to_string();
+        // It is mapped once the loader has run.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while plugin_in(pid).ok() != Some(Plugin::In) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let windows_name = process::exe_path(pid).map_err(s)?;
+        let beside = is_beside(pid, &windows_name, &dll).map_err(|e| e.to_string())?;
+        let is_running = running().map_err(s)?.contains(&(pid, game));
+        let loaded = || Ok::<_, String>((plugin_in(pid).map_err(s)?, process::loaded_backend(pid).map_err(s)?));
+        let in_place = loaded()?;
+        place.set_aside(&library).map_err(|e| e.to_string())?;
+        let told = process::steam_native_programs(|_, _| false).map_err(s)?.iter().any(|p| p.pid == pid);
+        Ok((windows_name, beside, is_running, in_place, loaded()?, told))
+    };
+    let looked = look();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let (windows_name, beside, is_running, in_place, aside, told) = looked.unwrap();
+    assert_eq!(windows_name, bin.join("amtrucks.exe"));
+    assert!(beside && is_running);
+    assert_eq!(in_place, (Plugin::In, Some(plugin)));
+    assert_eq!(aside, (Plugin::In, Some(bin.join("plugins").join(ASIDE))));
+    assert!(!told, "nobody is told it has no head tracking");
+    place.take_out(&library).unwrap();
+    assert!(!bin.join("plugins").exists());
+    assert_eq!(std::fs::read_to_string(&controls).unwrap(), before);
+}
+
 /// Linux shows a mapped file by the name it has now, where Windows keeps the one it was loaded by.
 #[cfg(target_os = "linux")]
 #[test]
@@ -254,7 +326,7 @@ fn a_plugin_moved_aside_is_still_seen_in_the_game() {
     // A shell stands in for the game: named as Wine's loader, started by the game's Windows path
     // and with the plugin loaded. Its first line says it is up, and it then waits for its input.
     let wine = pc.plugins.with_file_name("wine64");
-    std::fs::copy("/bin/sh", &wine).unwrap();
+    copy_shell(&wine);
     let mut game = Command::new(&wine)
         .arg0(r"Z:\game\bin\win_x64\eurotrucks2.exe")
         .args(["-c", "echo; read x"])
@@ -321,12 +393,13 @@ fn the_backup_stays_beside_controls_that_were_cut_short() {
     pc.place.set_up(&pc.dll).unwrap();
     std::fs::write(&file, "").unwrap();
     pc.place.take_out(&pc.dll).unwrap();
-    assert_eq!(std::fs::read_to_string(file.with_file_name(BACKUP)).unwrap(), before);
+    assert_eq!(std::fs::read_to_string(backup_of(&file)).unwrap(), before);
 }
 
 #[test]
 fn headstart_never_loads_the_plugin_into_a_game_itself() {
     assert!(check_not_plugin(Path::new("C:/x/universalheadtracking.prism3d.dll")).is_err());
+    assert!(check_not_plugin(Path::new("/x/UniversalHeadTracking.Prism3D.so")).is_err());
     assert!(check_not_plugin(Path::new("C:/x/UniversalHeadTracking.Unreal.dll")).is_ok());
     let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../native/prism3d/manifest.toml")).unwrap();
     let manifest: toml::Table = toml::from_str(&manifest).unwrap();

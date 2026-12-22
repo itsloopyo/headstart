@@ -3,7 +3,11 @@
 
 #pragma once
 
+#ifdef _WIN32
 #include <Windows.h>
+#else
+#include <cstddef>
+#endif
 
 #include <string>
 
@@ -12,9 +16,18 @@
 // under the names a rig builds beside its copy. Without one, settings go in
 // %APPDATA%\com.cameraunlock.desktop\games\<exe stem>.ini and logs in
 // %LOCALAPPDATA%\com.cameraunlock.desktop\logs\<exe stem>.log, and under Wine on Linux the
-// host's $XDG_CONFIG_HOME and $XDG_DATA_HOME in their place (wine_host.h). The fixture in
+// host's $XDG_CONFIG_HOME and $XDG_DATA_HOME in their place (wine_host.h). A backend in a game's
+// own Linux version uses those two as well, with / between folders. The fixture in
 // crates/headstart-core/tests/fixtures/game-paths holds both languages to the same reading.
 namespace uht::paths {
+
+// The backend's own library: its handle on Windows. On Linux it is always nullptr, and the library
+// this code is linked into is meant.
+#ifdef _WIN32
+using Module = HMODULE;
+#else
+using Module = std::nullptr_t;
+#endif
 
 // Headstart's bundle id, the name of its app data folders.
 inline constexpr wchar_t kBundleId[] = L"com.cameraunlock.desktop";
@@ -22,8 +35,8 @@ inline constexpr wchar_t kDataDirFile[] = L"UniversalHeadTracking.data-dir";
 
 // The two known folders the central files go under.
 struct Known {
-    std::wstring roaming;  // %APPDATA%
-    std::wstring local;    // %LOCALAPPDATA%
+    std::wstring roaming;  // %APPDATA%, or on Linux the config folder
+    std::wstring local;    // %LOCALAPPDATA%, or on Linux the data folder
 };
 
 // The folders Windows gives this user (SHGetKnownFolderPath), or under Wine on Linux the host's
@@ -39,7 +52,7 @@ const char* RefusedWord(Refused why);
 // Reads a data-dir file's bytes: UTF-8 with no byte order mark, one line holding an absolute
 // folder path with no control character (Unicode Cc: U+0000-U+001F, U+007F-U+009F), and at
 // most one line break after it. Trailing \ or / are dropped unless the folder is a drive
-// root (C:\). Sets `folder` when read.
+// root (C:\), or / on Linux. Sets `folder` when read.
 Refused ReadDataDir(const std::string& bytes, std::wstring& folder);
 
 // Where a game's files are and why.
@@ -71,7 +84,7 @@ Place ForFolder(const std::wstring& dir, const Known& known);
 Place ForDll(const std::wstring& dll, const Known& known);
 
 // For the DLL `self` in this process, with the known folders Windows gives, its folders made.
-Place ForModule(HMODULE self);
+Place ForModule(Module self);
 
 // An exe's file name without its last extension: "Game.v1.2.exe" is "Game.v1.2".
 std::wstring StemOf(const std::wstring& exeName);
@@ -83,15 +96,15 @@ std::wstring ExeStem();
 // and why as its first line. A refused data-dir file is logged as FATAL in the central log
 // instead, and the call returns false: the backend must not run then. A log file that does
 // not open is named in the debugger output, and the call returns false too.
-bool OpenGameLog(HMODULE self);
+bool OpenGameLog(Module self);
 
 // Opens this process's log in the central folder and logs `what` there as FATAL, for a
 // backend that opens its own log and was refused its place by ForModule. Where that log
 // cannot be opened, `what` and why go to the debugger output instead. Never throws.
 void OpenCentralLogFatal(const char* what);
 
-// Writes "UniversalHeadTracking FATAL: <what>" to the debugger output, the one place left
-// when no log opens.
+// Writes "UniversalHeadTracking FATAL: <what>" to the debugger output, or on Linux to standard
+// error, the one place left when no log opens.
 void DebugFatal(const std::string& what);
 
 // `w` as UTF-8, for messages.

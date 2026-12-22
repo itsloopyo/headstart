@@ -3,8 +3,6 @@
 
 #pragma once
 
-#include <Windows.h>
-
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -21,6 +19,7 @@
 
 #include "live_light.h"
 #include "pose.h"
+#include "srw_lock.h"
 
 namespace uht::view {
 

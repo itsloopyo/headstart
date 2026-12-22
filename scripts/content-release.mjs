@@ -24,7 +24,7 @@ const system = process.platform === "win32" ? "windows" : "linux";
 const TAG = /^content-(\d+\.\d+\.\d+)-r([1-9]\d*)$/;
 
 // What the engines are built from. cameraunlock-core is a submodule, so a change to it is one path.
-const ENGINE_SOURCES = ["native", "managed", "cameraunlock-core", "pixi.lock", "scripts/native.ps1", "scripts/native.sh", "scripts/clang-cl-launcher.sh", "scripts/fetch-xwin.sh", "scripts/activate-linux.sh"];
+const ENGINE_SOURCES = ["native", "managed", "cameraunlock-core", "pixi.lock", "scripts/native.ps1", "scripts/native.sh", "scripts/native-linux.sh", "scripts/clang-cl-launcher.sh", "scripts/fetch-xwin.sh", "scripts/activate-linux.sh"];
 
 function run(command, args) {
   return execFileSync(command, args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });

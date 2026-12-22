@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! HeadStart's lines in a game profile's `controls.sii`. The file lists the game's input lines in
+//! HeadStart's lines in a game profile's `controls.sii`, or `controls_linux.sii`. The file lists the game's input lines in
 //! order: a `mix` names an input of the game and the expression it reads. The game's own head
 //! tracking reads fourteen of them, seven in the cab and seven on foot, and each gets HeadStart's
 //! input added at its end; one `device` line names the plugin's device. All of it comes out again

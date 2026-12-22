@@ -11,7 +11,7 @@
 //! folder and the Steam library where the host does, and is read through /proc/<pid>/root
 //! for anything else.
 //!
-//! A Java game's own Linux build is a game here too (native.rs).
+//! A Java game's own Linux build is a game here too, and so is a truck simulator's (native.rs).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -114,7 +114,12 @@ fn windows_exe(pid: u32) -> Result<Option<String>, Error> {
 
 /// Whether the process is a Java game's own Linux build.
 pub(crate) fn is_native_java(pid: u32) -> bool {
-    native::exe(pid).is_some()
+    native::is_java(pid)
+}
+
+/// The version of the truck simulator that runs in `pid`.
+pub(crate) fn build(pid: u32) -> crate::scs::Build {
+    if native::exe(pid).is_some() { crate::scs::Build::Linux } else { crate::scs::Build::Windows }
 }
 
 /// The path the game in `pid` was started as, which ends in its Windows executable's name, or
@@ -405,9 +410,9 @@ fn ran_for(pid: u32, now: u64) -> Result<Duration, Error> {
 }
 
 /// Whether the process runs a 32-bit Windows program, from its executable's PE header: Wine's
-/// WoW64 runs one in a 64-bit Unix process. A Linux Java game is never counted as one.
+/// WoW64 runs one in a 64-bit Unix process. A game's own Linux build is never counted as one.
 pub fn is_x86(pid: u32) -> Result<bool, Error> {
-    if is_native_java(pid) {
+    if native::exe(pid).is_some() {
         return Ok(false);
     }
     let exe = host_path(pid, &exe_path(pid)?);
@@ -419,7 +424,7 @@ fn alive(pid: u32) -> bool {
     stat_fields(pid).is_ok_and(|f| f.first().is_some_and(|s| s != "Z" && s != "X"))
 }
 
-/// Every running Wine program and Linux Java game, and the path it was started as.
+/// Every running Wine program and game of native.rs's, and the path it was started as.
 fn games() -> Vec<(u32, String)> {
     let Ok(entries) = std::fs::read_dir("/proc") else { return Vec::new() };
     let own = std::process::id();
@@ -431,7 +436,7 @@ fn games() -> Vec<(u32, String)> {
         .collect()
 }
 
-/// A running program from a Steam library that Wine does not run and that is no Java game.
+/// A running program from a Steam library that Wine does not run and that is no game of native.rs's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SteamProgram {
     pub pid: u32,
@@ -441,9 +446,8 @@ pub struct SteamProgram {
     pub exe: Option<PathBuf>,
 }
 
-/// Every running program from a Steam library that Wine does not run and that is no Java game:
-/// a game's own Linux build, which Headstart cannot load into (only a Windows game under Proton,
-/// or a Java game), or one of Steam's own tools (the Linux runtime, Proton's loader before Wine
+/// Every running program from a Steam library that Wine does not run and that is no game of
+/// native.rs's: a game's own Linux build, which Headstart cannot load into, or one of Steam's own tools (the Linux runtime, Proton's loader before Wine
 /// names the program). Which game, if any, is the caller's to tell, by the Steam app the
 /// executable's folder belongs to. A program `known` names by its id and executable link is
 /// listed as it is, without its arguments and libraries being read again.
@@ -488,7 +492,7 @@ struct Program {
     started_as: String,
     /// Its executable, where that could be found.
     exe: Option<PathBuf>,
-    /// Its Wine prefix; `None` for a Java game's Linux build.
+    /// Its Wine prefix; `None` for a game's own Linux build.
     prefix: Option<PathBuf>,
     ran: Duration,
     /// Vulkan or OpenGL is loaded, as Wine loads one for Direct3D too.
@@ -504,17 +508,17 @@ impl Program {
     /// nothing, so that it is listed by its window, and its row says why it cannot be read.
     fn of(pid: u32, started_as: String, now: u64) -> Result<Program, Error> {
         let ran = ran_for(pid, now)?;
-        let java = is_native_java(pid);
+        let own_build = native::exe(pid).is_some();
         let files = mapped_files(pid).unwrap_or_default();
         Ok(Program {
             pid,
             started_as,
             exe: exe_path(pid).ok(),
-            prefix: if java { None } else { wine_prefix(pid).ok() },
+            prefix: if own_build { None } else { wine_prefix(pid).ok() },
             ran,
-            draws: draws(&files, java),
+            draws: draws(&files, own_build),
             wayland: draws_through_wayland(&files),
-            loaded: if java { native::backend(pid).is_some() } else { files.iter().any(|f| super::is_backend(windows_file_name(f))) },
+            loaded: if own_build { native::backend(pid).is_some() } else { files.iter().any(|f| super::is_backend(windows_file_name(f))) },
         })
     }
 }
@@ -524,10 +528,10 @@ fn any_named(files: &[String], starts: &[&str]) -> bool {
 }
 
 /// Whether a process with `files` mapped has Vulkan or OpenGL loaded: the Unix half of Wine's
-/// own libraries for them, or the system's in a Java game's Linux build. (Wine's halves ended
+/// own libraries for them, or the system's in a game's own Linux build. (Wine's halves ended
 /// in .dll.so before they were split from the Windows ones.)
-fn draws(files: &[String], java: bool) -> bool {
-    any_named(files, if java { &["libGL.so", "libEGL.so", "libvulkan.so"] } else { &["winevulkan.so", "winevulkan.dll.so", "opengl32.so", "opengl32.dll.so"] })
+fn draws(files: &[String], own_build: bool) -> bool {
+    any_named(files, if own_build { &["libGL.so", "libEGL.so", "libvulkan.so"] } else { &["winevulkan.so", "winevulkan.dll.so", "opengl32.so", "opengl32.dll.so"] })
 }
 
 fn draws_through_wayland(files: &[String]) -> bool {
@@ -669,8 +673,9 @@ pub fn running_in(dir: &Path) -> Result<Vec<(u32, PathBuf)>, Error> {
 pub fn module_names(pid: u32) -> Result<Vec<String>, Error> {
     if let Some(exe) = native::exe(pid) {
         let own = exe.file_name().map(|n| n.to_string_lossy().into_owned());
-        let backend = native::backend(pid).map(|_| JAVA_BACKEND.to_string());
-        return Ok(own.into_iter().chain(native::modules(pid)).chain(backend).collect());
+        let libraries = native::modules(pid).into_iter().filter(|m| !crate::scs::is_plugin(Path::new(m)));
+        let backend = native::backend(pid).map(|b| native_backend_name(&b).to_string());
+        return Ok(own.into_iter().chain(libraries).chain(backend).collect());
     }
     if windows_exe(pid)?.is_none() {
         return Err(Error::Invalid(format!("process {pid} is not a Windows program running under Wine or Proton")));
@@ -678,10 +683,15 @@ pub fn module_names(pid: u32) -> Result<Vec<String>, Error> {
     Ok(mapped_images(pid)?.iter().map(|p| module_name(p).to_string()).collect())
 }
 
+/// The name the backend at `path` in a game's own Linux build goes by: its Windows DLL's.
+fn native_backend_name(path: &Path) -> &'static str {
+    if crate::scs::is_plugin(path) { crate::scs::DLL } else { JAVA_BACKEND }
+}
+
 /// The full path of a module loaded in a process, by its file name, as this process opens it.
 pub fn module_path(pid: u32, name: &str) -> Result<Option<PathBuf>, Error> {
-    if is_native_java(pid) {
-        return Ok(native::backend(pid).filter(|_| name.eq_ignore_ascii_case(JAVA_BACKEND)));
+    if native::exe(pid).is_some() {
+        return Ok(native::backend(pid).filter(|b| name.eq_ignore_ascii_case(native_backend_name(b))));
     }
     Ok(mapped_images(pid)?.into_iter().find(|p| module_name(p).eq_ignore_ascii_case(name)).map(|p| host_path(pid, Path::new(&p))))
 }

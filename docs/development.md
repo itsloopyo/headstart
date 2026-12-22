@@ -75,8 +75,9 @@ earlier run.
 
 ### On Linux
 
-HeadStart runs on Linux for games that use Proton or Wine. The app, the window and `headstart-cli` are
-Linux programs. The backends are still Windows DLLs, cross-compiled.
+HeadStart runs on Linux, mostly for games that use Proton or Wine. The app, the window and
+`headstart-cli` are Linux programs. The backends are still Windows DLLs, cross-compiled, and the truck
+simulators' plugin is built as a Linux library too.
 
 You need Rust (from rustup) and the libraries Tauri uses. Pixi brings the rest. `pixi run linux-check`
 tells you what's missing and how to install it, and every Linux build runs it first. On Debian, Ubuntu
@@ -144,6 +145,9 @@ How it works there:
 - **Linux Java games.** Project Zomboid's own Linux version works without Wine. HeadStart attaches the
   package's agent through the JVM (`inject_java.rs`). The game still goes by its Windows exe name
   (`process/linux/native.rs`).
+- **The truck simulators' own Linux versions.** They load the plugin as a Linux library, which
+  `scripts/native-linux.sh` builds from `native/linux` against glibc 2.28 with libc++ linked in. It
+  reads HeadStart's hotkeys from the X server, so none work in a game that draws straight to Wayland.
 - **Files.** Settings are in `~/.config/com.cameraunlock.desktop` and logs in
   `~/.local/share/com.cameraunlock.desktop`. Backends running under Wine use the same folders, and name
   their files by Unix process id (`native/common/src/wine_host.cpp`). A data-dir file can name a Unix

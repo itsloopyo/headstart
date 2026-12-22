@@ -243,6 +243,12 @@ clang-tools = "==23.1.5"
 lld = "==23.1.5"
 llvm-tools = "==23.1.5"
 cmake = "==4.5.1"
+# The C++ library in the plugin Euro Truck Simulator 2's and American Truck Simulator's own Linux
+# versions load (native/linux), linked into it: clang's sysroot is glibc 2.28, so the plugin loads
+# on any system or Steam runtime with that or later.
+libcxx-devel = "==23.1.5"
+libcxx = "==23.1.5"
+libcxxabi = "==23.1.5"
 # The Unity backend's managed host (managed/), which the host's .NET SDK builds on Windows.
 dotnet-sdk = "==11.0.100"
 
@@ -263,13 +269,16 @@ get-pnpm = "bash scripts/pnpm-linux.sh"
 deps = { cmd = "pnpm install --frozen-lockfile --ignore-scripts", depends-on = ["linux-check", "get-pnpm"] }
 native-setup = { cmd = "bash scripts/native.sh x64 configure", outputs = ["native/build/x64/CMakeCache.txt"], depends-on = ["linux-check"] }
 native-build = { cmd = "bash scripts/native.sh x64 build", depends-on = ["native-setup"] }
+# The plugins games' own Linux versions load, which are Linux libraries (native/linux).
+native-linux-build = { cmd = "bash scripts/native-linux.sh", depends-on = ["linux-check"] }
+native-linux-test = { cmd = "ctest --test-dir native/build/linux --output-on-failure --timeout 60", depends-on = ["native-linux-build"] }
 native-x86-setup = { cmd = "bash scripts/native.sh x86 configure", outputs = ["native/build/x86/CMakeCache.txt"], depends-on = ["linux-check"] }
 native-x86-build = { cmd = "bash scripts/native.sh x86 build", depends-on = ["native-x86-setup"] }
 backend = { args = ["name"], cmd = "bash scripts/native.sh x64 build backend_{{ name }}", depends-on = ["native-setup"] }
 backend-x86 = { args = ["name"], cmd = "bash scripts/native.sh x86 build backend_{{ name }}", depends-on = ["native-x86-setup"] }
 build-cli = "cargo build --release -p headstart-cli"
 wine-helper = { cmd = "bash scripts/wine-helper.sh", depends-on = ["linux-check"] }
-bundle-inputs = { depends-on = ["headshot-runtime", "native-build", "native-x86-build", "build-cli", "wine-helper", "fetch-onnxruntime", "third-party-licenses", "prune-resources"] }
+bundle-inputs = { depends-on = ["headshot-runtime", "native-build", "native-x86-build", "native-linux-build", "build-cli", "wine-helper", "fetch-onnxruntime", "third-party-licenses", "prune-resources"] }
 # Accepts Microsoft's licence for the C runtime and SDK it downloads (scripts/fetch-xwin.sh).
 fetch-xwin = "bash scripts/fetch-xwin.sh"
 # The native tests run under Wine (scripts/wine-run.sh), which ctest starts them through. The
@@ -278,10 +287,10 @@ fetch-xwin = "bash scripts/fetch-xwin.sh"
 native-wine-prefix = "bash scripts/wine-run.sh --init"
 native-test = { cmd = "ctest --test-dir native/build/x64 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-build", "native-wine-prefix"] }
 native-x86-test = { cmd = "ctest --test-dir native/build/x86 -C Release --output-on-failure --timeout 300 -j 8", depends-on = ["native-x86-build", "native-wine-prefix"] }
-test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-seh-check", "native-link-check"] }
+test = { depends-on = ["test-rust", "test-web", "native-test", "native-x86-test", "native-linux-test", "native-seh-check", "native-link-check"] }
 # The Rust tests that start sandboxes with bwrap. Apart from `test`, since a system may refuse them.
 test-sandbox = "bash scripts/test-sandbox.sh"
-content-engines = { depends-on = ["native-test", "native-x86-test", "native-link-check"] }
+content-engines = { depends-on = ["native-test", "native-x86-test", "native-linux-test", "native-link-check"] }
 # umask 022: as package's below.
 release-bundles = "bash -c 'umask 022 && node scripts/release-bundles.mjs'"
 # The tests, then the .deb, the .rpm and the .tar.gz, under target/release/bundle. Tauri leaves

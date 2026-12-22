@@ -3,24 +3,34 @@
 
 #include "paths.h"
 
+#ifdef _WIN32
 #include "wine_host.h"
 
 #include <ShlObj.h>
+#else
+#include <cstdlib>
+#endif
 
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+#include <string_view>
 
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/os/module_paths.h>
+#include <cameraunlock/os/win32.h>
 
 namespace uht::paths {
 
 namespace {
 
 namespace log = cameraunlock::logging;
+
+#ifdef _WIN32
+constexpr wchar_t kSlash[] = L"\\";
+constexpr wchar_t kSlashes[] = L"\\/";
 
 std::wstring KnownFolder(REFKNOWNFOLDERID id, const char* name) {
     PWSTR path = nullptr;
@@ -35,6 +45,30 @@ std::wstring KnownFolder(REFKNOWNFOLDERID id, const char* name) {
     CoTaskMemFree(path);
     return out;
 }
+
+std::wstring DllPath(Module self) { return cameraunlock::os::ModuleFilePath(self); }
+std::wstring ExePath() { return cameraunlock::os::ModuleFilePath(nullptr); }
+#else
+constexpr wchar_t kSlash[] = L"/";
+constexpr wchar_t kSlashes[] = L"/";
+
+// $`variable`, or ~/`fallback` where it is unset or not absolute, as the dirs crate reads them.
+std::wstring XdgFolder(const char* variable, const char* fallback) {
+    std::string folder;
+    if (const char* set = std::getenv(variable); set && *set == '/') {
+        folder = set;
+    } else {
+        const char* home = std::getenv("HOME");
+        if (!home || *home != '/') throw std::runtime_error(std::string("neither ") + variable + " nor HOME names a folder");
+        folder = std::string(home) + "/" + fallback;
+    }
+    while (folder.size() > 1 && folder.back() == '/') folder.pop_back();
+    return cameraunlock::os::WideFromUtf8(folder);
+}
+
+std::wstring DllPath(Module) { return cameraunlock::os::SelfModulePath(); }
+std::wstring ExePath() { return cameraunlock::os::HostExePath(); }
+#endif
 
 std::string Narrow(const std::wstring& w) {
     if (w.empty()) return {};
@@ -56,16 +90,21 @@ bool Widen(const std::string& s, std::wstring& out) {
     return true;
 }
 
-// A drive path (C:\x) or a UNC path (\\server\share).
+// A drive path (C:\x) or a UNC path (\\server\share), or on Linux a path from /.
 bool IsAbsolute(const std::wstring& p) {
+#ifdef _WIN32
     const bool drive = p.size() >= 3 && ((p[0] >= L'A' && p[0] <= L'Z') || (p[0] >= L'a' && p[0] <= L'z')) && p[1] == L':' &&
                        (p[2] == L'\\' || p[2] == L'/');
     return drive || p.rfind(L"\\\\", 0) == 0;
+#else
+    return p[0] == L'/';
+#endif
 }
 
-std::wstring Games(const Known& k) { return k.roaming + L"\\" + kBundleId + L"\\games"; }
-std::wstring Logs(const Known& k) { return k.local + L"\\" + kBundleId + L"\\logs"; }
-std::wstring Orders(const Known& k) { return k.local + L"\\" + kBundleId + L"\\orders"; }
+std::wstring Under(const std::wstring& known, const wchar_t* name) { return known + kSlash + kBundleId + kSlash + name; }
+std::wstring Games(const Known& k) { return Under(k.roaming, L"games"); }
+std::wstring Logs(const Known& k) { return Under(k.local, L"logs"); }
+std::wstring Orders(const Known& k) { return Under(k.local, L"orders"); }
 
 const char* Why(Refused why) {
     switch (why) {
@@ -90,10 +129,14 @@ bool HasControl(const std::wstring& s) {
 }  // namespace
 
 Known FromOs() {
+#ifdef _WIN32
     // Headstart on Linux runs natively and keeps the games' files in the host's folders, not
     // in each game's Wine prefix.
     if (const auto host = wine_host::Folders()) return Known{host->roaming, host->local};
     return Known{KnownFolder(FOLDERID_RoamingAppData, "roaming app data"), KnownFolder(FOLDERID_LocalAppData, "local app data")};
+#else
+    return Known{XdgFolder("XDG_CONFIG_HOME", ".config"), XdgFolder("XDG_DATA_HOME", ".local/share")};
+#endif
 }
 
 const char* RefusedWord(Refused why) {
@@ -122,24 +165,29 @@ Refused ReadDataDir(const std::string& bytes, std::wstring& folder) {
     if (!Widen(line, wide)) return Refused::kNotUtf8;
     if (HasControl(wide)) return Refused::kControl;
     if (!IsAbsolute(wide)) return Refused::kRelative;
-    while (wide.size() > 3 && (wide.back() == L'\\' || wide.back() == L'/')) wide.pop_back();
+#ifdef _WIN32
+    constexpr std::size_t kRoot = 3;
+#else
+    constexpr std::size_t kRoot = 1;
+#endif
+    while (wide.size() > kRoot && std::wstring_view(kSlashes).find(wide.back()) != std::wstring_view::npos) wide.pop_back();
     folder = wide;
     return Refused::kNone;
 }
 
 std::wstring Place::Settings(const std::wstring& exeStem) const {
-    if (dataDir) return folder + L"\\UniversalHeadTracking." + exeStem + L".ini";
-    return Games(known) + L"\\" + exeStem + L".ini";
+    if (dataDir) return folder + kSlash + L"UniversalHeadTracking." + exeStem + L".ini";
+    return Games(known) + kSlash + exeStem + L".ini";
 }
 
 std::wstring Place::Log(const std::wstring& exeStem, const std::wstring& pidSuffix) const {
-    if (dataDir) return folder + L"\\UniversalHeadTracking." + exeStem + pidSuffix + L".log";
-    return Logs(known) + L"\\" + exeStem + pidSuffix + L".log";
+    if (dataDir) return folder + kSlash + L"UniversalHeadTracking." + exeStem + pidSuffix + L".log";
+    return Logs(known) + kSlash + exeStem + pidSuffix + L".log";
 }
 
 std::wstring Place::Order(unsigned long pid) const {
-    if (dataDir) return folder + L"\\UniversalHeadTracking." + std::to_wstring(pid) + L".order.toml";
-    return Orders(known) + L"\\" + std::to_wstring(pid) + L".toml";
+    if (dataDir) return folder + kSlash + L"UniversalHeadTracking." + std::to_wstring(pid) + L".order.toml";
+    return Orders(known) + kSlash + std::to_wstring(pid) + L".toml";
 }
 
 std::string Place::Describe() const {
@@ -161,23 +209,26 @@ void Place::MakeFolders() const {
 }
 
 Place ForDll(const std::wstring& dll, const Known& known) {
-    const std::size_t cut = dll.find_last_of(L"\\/");
+    const std::size_t cut = dll.find_last_of(kSlashes);
     if (cut == std::wstring::npos) throw std::runtime_error("the backend's path " + Narrow(dll) + " has no folder");
     return ForFolder(dll.substr(0, cut), known);
 }
 
 Place ForFolder(const std::wstring& dir, const Known& known) {
-    const std::wstring file = dir + L"\\" + kDataDirFile;
+    const std::wstring file = dir + kSlash + kDataDirFile;
     Place place;
     place.known = known;
-    std::ifstream in(file, std::ios::binary);
+    std::ifstream in(std::filesystem::path(file), std::ios::binary);
     if (!in) {
         const DWORD attributes = GetFileAttributesW(file.c_str());
         if (attributes == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND) return place;
         throw std::runtime_error(Narrow(file) + " could not be read");
     }
+    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+#ifdef _WIN32
     // Headstart on Linux names a Unix folder, which Wine shows under a drive letter.
-    const std::string bytes = wine_host::DataDirLine(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+    bytes = wine_host::DataDirLine(bytes);
+#endif
     std::wstring folder;
     const Refused why = ReadDataDir(bytes, folder);
     if (why != Refused::kNone) throw std::runtime_error(Narrow(file) + " is refused: " + Why(why));
@@ -187,8 +238,8 @@ Place ForFolder(const std::wstring& dir, const Known& known) {
     return place;
 }
 
-Place ForModule(HMODULE self) {
-    const std::wstring dll = cameraunlock::os::ModuleFilePath(self);
+Place ForModule(Module self) {
+    const std::wstring dll = DllPath(self);
     if (dll.empty()) throw std::runtime_error("the backend's own path could not be read");
     Place place = ForDll(dll, FromOs());
     place.MakeFolders();
@@ -196,22 +247,29 @@ Place ForModule(HMODULE self) {
 }
 
 std::wstring StemOf(const std::wstring& exeName) {
-    std::wstring stem = exeName.substr(exeName.find_last_of(L"\\/") + 1);
+    std::wstring stem = exeName.substr(exeName.find_last_of(kSlashes) + 1);
     if (const std::size_t dot = stem.find_last_of(L'.'); dot != std::wstring::npos) stem.resize(dot);
     return stem;
 }
 
 std::wstring ExeStem() {
-    const std::wstring exe = cameraunlock::os::ModuleFilePath(nullptr);
+    const std::wstring exe = ExePath();
     if (exe.empty()) throw std::runtime_error("this process's exe path could not be read");
     return StemOf(exe);
 }
 
 std::string Utf8(const std::wstring& w) { return Narrow(w); }
 
-void DebugFatal(const std::string& what) { OutputDebugStringA(("UniversalHeadTracking FATAL: " + what + "\n").c_str()); }
+void DebugFatal(const std::string& what) {
+    const std::string line = "UniversalHeadTracking FATAL: " + what + "\n";
+#ifdef _WIN32
+    OutputDebugStringA(line.c_str());
+#else
+    std::fputs(line.c_str(), stderr);
+#endif
+}
 
-bool OpenGameLog(HMODULE self) {
+bool OpenGameLog(Module self) {
     try {
         const Place place = ForModule(self);
         const std::wstring path = place.Log(ExeStem(), L"");

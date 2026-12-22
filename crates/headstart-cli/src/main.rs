@@ -127,7 +127,7 @@ fn remove_plugins() -> Result<(), Failure> {
         let Some(takes) = game.exes.iter().find_map(|e| scs::game_of(e)) else { continue };
         let out = || -> Result<(), String> {
             let Some(root) = installs.find(&game.stores)?.and_then(|l| l.root) else { return Ok(()) };
-            let place = scs::Place::new(&root, takes, &documents);
+            let place = scs::Place::new(&root, takes, &documents, scs::Build::Windows);
             let out = place.withdraw(&dll, running.iter().any(|(_, g)| *g == takes)).map_err(|e| e.to_string());
             if place.is_in(&dll).map_err(|e| e.to_string())? {
                 // The uninstaller reads this line, and tells the player.

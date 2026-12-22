@@ -91,6 +91,24 @@ fn steam_root_in(home: &Path, data: &Path, pick: Option<Package>) -> Result<Opti
     Ok(found)
 }
 
+/// $XDG_DATA_HOME, or ~/.local/share, as the Steam client gives it to the games it starts. None
+/// without a home folder.
+pub fn steam_data() -> Result<Option<PathBuf>, String> {
+    let Some(home) = dirs::home_dir() else { return Ok(None) };
+    let data = dirs::data_dir().unwrap_or_else(|| home.join(".local/share"));
+    Ok(Some(steam_data_in(&home, data, steam_root()?.as_deref())))
+}
+
+fn steam_data_in(home: &Path, data: PathBuf, steam: Option<&Path>) -> PathBuf {
+    let real = |p: PathBuf| std::fs::canonicalize(&p).unwrap_or(p);
+    let (flatpak, snap) = (home.join(".var/app").join(FLATPAK_APP), home.join("snap/steam/common"));
+    match steam {
+        Some(root) if root.starts_with(real(flatpak.clone())) => flatpak.join("data"),
+        Some(root) if root.starts_with(real(snap.clone())) => snap.join(".local/share"),
+        _ => data,
+    }
+}
+
 /// Every game Steam has fully installed, in every library on an attached drive. Steam's own
 /// tools (Proton, the runtimes, the redistributables) are installed as apps too, and listed.
 pub fn steam_apps() -> Result<Vec<SteamApp>, String> {
@@ -360,6 +378,20 @@ mod tests {
             }
         }
         dir
+    }
+
+    #[test]
+    fn a_game_s_data_folder_is_its_steam_s() {
+        let (home, data) = (Path::new("/home/none"), PathBuf::from("/home/none/.local/share"));
+        for (steam, folder) in [
+            (None, "/home/none/.local/share"),
+            (Some("/home/none/.local/share/Steam"), "/home/none/.local/share"),
+            (Some("/home/none/.steam/debian-installation"), "/home/none/.local/share"),
+            (Some("/home/none/.var/app/com.valvesoftware.Steam/.local/share/Steam"), "/home/none/.var/app/com.valvesoftware.Steam/data"),
+            (Some("/home/none/snap/steam/common/.local/share/Steam"), "/home/none/snap/steam/common/.local/share"),
+        ] {
+            assert_eq!(steam_data_in(home, data.clone(), steam.map(Path::new)), Path::new(folder), "{steam:?}");
+        }
     }
 
     #[test]

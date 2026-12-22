@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use headstart_core::locale::Msg;
 use headstart_core::prefs::game;
-use headstart_core::scs::{self, Place};
+use headstart_core::scs::{self, Build, Place};
 use headstart_core::{game_files, msg, process, stores};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -88,8 +88,8 @@ struct Installed {
     name: String,
     game: &'static scs::Game,
     place: Place,
+    /// The plugin this version of the game loads.
     dll: PathBuf,
-    linux_build: bool,
 }
 
 /// The plugin backend's DLL, where this HeadStart has it.
@@ -101,15 +101,14 @@ pub fn is_plugin(key: &str) -> bool {
     key.split_once('/').is_some_and(|(backend, _)| backend == scs::BACKEND)
 }
 
-/// The installed game the Games page calls `key`; None when no store has it installed, or Steam
-/// installed its Linux version, which cannot load the plugin.
+/// The installed game the Games page calls `key`; None when no store has it installed.
 fn installed(app: &AppHandle, key: &str) -> Result<Option<Installed>, Msg> {
-    Ok(any_installed(app, key)?.filter(|i| !i.linux_build))
+    installed_as(app, key, false)
 }
 
-/// The same with the Linux version too: a plugin left from before Steam put it there still has to
-/// come out.
-fn any_installed(app: &AppHandle, key: &str) -> Result<Option<Installed>, Msg> {
+/// The same, or with `other` the version of it that is not installed, where Steam may have left what
+/// HeadStart put in.
+fn installed_as(app: &AppHandle, key: &str, #[cfg_attr(windows, allow(unused_variables, reason = "Windows has one version"))] other: bool) -> Result<Option<Installed>, Msg> {
     let game = catalog_game(app, key)?;
     if let (Some(why), false) = (&game.prerelease, PRERELEASE_SHOWN) {
         return Err(headstart_core::profiled::parked_note(why));
@@ -117,12 +116,18 @@ fn any_installed(app: &AppHandle, key: &str) -> Result<Option<Installed>, Msg> {
     let takes = game.exes.iter().find_map(|e| scs::game_of(e)).ok_or_else(|| format!("{} is not a game that takes the plugin", game.name))?;
     let Some(root) = stores::scan().find(&game.stores)?.and_then(|l| l.root) else { return Ok(None) };
     #[cfg(windows)]
-    let linux_build = false;
+    let (build, documents) = (Build::Windows, scs::documents(&root, game.stores.steam)?);
     #[cfg(not(windows))]
-    let linux_build = game.stores.steam.is_some_and(|app| crate::linux_build::installed_as_linux_build(&root, app, &game.exes));
-    let documents = scs::documents(&root, game.stores.steam)?;
-    let dll = plugin_dll(app)?.ok_or("this HeadStart has no plugin for the game")?;
-    Ok(Some(Installed { name: game.name, game: takes, place: Place::new(&root, takes, &documents), dll, linux_build }))
+    let (build, documents) = {
+        let linux = game.stores.steam.is_some_and(|app| crate::linux_build::installed_as_linux_build(&root, app, &game.exes));
+        let build = if linux { Build::Linux } else { Build::Windows };
+        match if other { build.other() } else { build } {
+            Build::Linux => (Build::Linux, scs::linux_documents()?),
+            Build::Windows => (Build::Windows, scs::documents(&root, game.stores.steam)?),
+        }
+    };
+    let dll = build.plugin(&plugin_dll(app)?.ok_or("this HeadStart has no plugin for the game")?);
+    Ok(Some(Installed { name: game.name, game: takes, place: Place::new(&root, takes, &documents, build), dll }))
 }
 
 fn is_running(game: &scs::Game) -> Result<bool, Msg> {
@@ -149,6 +154,23 @@ fn take_out(app: &AppHandle, key: &str, i: &Installed, over: bool) -> Result<(),
     if out {
         applog::line(&format!("plugin: taken out of {}", i.name));
     }
+    Ok(())
+}
+
+/// Takes out what HeadStart left in the version of the game Steam had before the player switched
+/// between its Linux and its Windows one. While the game runs, the watch tries again.
+#[cfg(not(windows))]
+fn clear_other(app: &AppHandle, key: &str) -> Result<(), Msg> {
+    let Some(i) = installed_as(app, key, true)? else { return Ok(()) };
+    if !i.place.holds_any(&i.dll)? {
+        return Ok(());
+    }
+    if is_running(i.game)? {
+        FOUND_LEFT.store(false, Ordering::Relaxed);
+        return Ok(());
+    }
+    while_closed(app, &i, || i.place.take_out(&i.dll))?;
+    applog::line(&format!("plugin: taken out of the version of {} that Steam had before", i.name));
     Ok(())
 }
 
@@ -259,6 +281,8 @@ pub async fn plugin_take_out(app: AppHandle, key: String) -> Result<State, Msg> 
         app.state::<App>().change_settings(&Edit::Reset { key: Key::PluginGame { game: key.clone() } }).map_err(|e| e.message)?;
         applog::line(&format!("plugin: the player removed it from {}", i.name));
         withdraw(app, &key, &i)?;
+        #[cfg(not(windows))]
+        clear_other(app, &key)?;
         state_of(app, &key, &i)
     })
     .await
@@ -270,9 +294,7 @@ pub fn before_play(app: &AppHandle, key: &str) -> Result<(), Msg> {
     if !is_plugin(key) {
         return Ok(());
     }
-    // Play has found the game installed, so this is its Linux version. It starts as any other
-    // game's does, and `linux_build` says in front of it why it has no head tracking.
-    let Some(i) = installed(app, key)? else { return Ok(()) };
+    let i = required(app, key)?;
     let allowed = || if is_set_up(app, key)? { Ok(()) } else { Err(msg!("plugin.needed", game = &i.name)) };
     allowed()?;
     // Play of a game already running brings its window up.
@@ -317,7 +339,7 @@ fn find_left(app: &AppHandle, wait_for_drives: bool) {
     let Some(backend) = listed.list.iter().find(|b| b.name == scs::BACKEND) else { return };
     for g in backend.profiles.iter().filter(|g| g.prerelease.is_none() || PRERELEASE_SHOWN) {
         let key = format!("{}/{}", scs::BACKEND, g.name);
-        let found = any_installed(app, &key).and_then(|i| {
+        let found = installed(app, &key).and_then(|i| {
             let Some(i) = i else {
                 if wait_for_drives && is_set_up(app, &key)? {
                     FOUND_LEFT.store(false, Ordering::Relaxed);
@@ -334,6 +356,11 @@ fn find_left(app: &AppHandle, wait_for_drives: bool) {
         if let Err(e) = found {
             FOUND_LEFT.store(false, Ordering::Relaxed);
             applog::line_when_changed(&format!("plugin left {key}"), &format!("plugin: {} could not be looked at: {e}", g.name));
+        }
+        #[cfg(not(windows))]
+        if let Err(e) = clear_other(app, &key) {
+            FOUND_LEFT.store(false, Ordering::Relaxed);
+            applog::line_when_changed(&format!("plugin left before {key}"), &format!("plugin: the version of {} that Steam had before could not be looked at: {e}", g.name));
         }
     }
 }

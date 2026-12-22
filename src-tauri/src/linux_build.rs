@@ -3,8 +3,8 @@
 
 //! A supported game running its own Linux build, which Headstart cannot load into: Steam runs a
 //! game's Linux build where it has one, unless the player set it to run through Proton, and
-//! Headstart's backends are Windows DLLs, loaded into the Windows build under Proton (a Java game
-//! aside, whose Linux build Headstart does load into). Owner, 2026-12-10: a game must not
+//! Headstart's backends are Windows DLLs, loaded into the Windows build under Proton. The Java
+//! games and the truck simulators are not among them: their Linux builds take head tracking too. Owner, 2026-12-10: a game must not
 //! silently go without head tracking, so Headstart says so in front of it, once while it runs,
 //! and the Games page says so on the game's tile (`launch::store_installs`, `installed_as_linux_build`).
 
@@ -16,16 +16,17 @@ use std::time::{Duration, Instant, SystemTime};
 
 use headstart_core::catalog::CatalogBackend;
 use headstart_core::package::Kind;
-use headstart_core::{process, stores};
+use headstart_core::{process, scs, stores};
 use parking_lot::Mutex;
 use tauri::{AppHandle, Manager};
 
 use crate::alert::{self, Said};
 use crate::{applog, launch, App};
 
-/// Whether Headstart loads `backend`'s games in their own Linux builds: only Java games.
+/// Whether `backend`'s games have head tracking in their own Linux builds: Java games, and those
+/// that load HeadStart's plugin themselves.
 pub fn runs_natively(backend: &str) -> bool {
-    backend == Kind::JavaAgent.backend()
+    backend == Kind::JavaAgent.backend() || backend == scs::BACKEND
 }
 
 /// The key under which the player turns this message off for the game with key `game`: one of

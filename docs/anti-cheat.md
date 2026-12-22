@@ -92,8 +92,9 @@ don't get an OK button for it.
 
 Euro Truck Simulator 2 and American Truck Simulator have no anti-cheat of their own, and HeadStart
 injects nothing into them. The game loads a small plugin that HeadStart puts in its folder. On Linux
-that is the game's Windows version, run through Proton. TruckersMP, a separate multiplayer client, can ban players who use
-tools that change the game, and it loads the same folder. Never play on TruckersMP with HeadStart's
+that works in the game's own Linux version, and in its Windows version run through Proton.
+TruckersMP, a separate multiplayer client, can ban players who use tools that change the game, and
+it loads the same folder. Never play on TruckersMP with HeadStart's
 plugin in the game.
 
 - You see that warning and accept it before HeadStart sets either game up.
