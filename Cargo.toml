@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/headstart-camera", "crates/headstart-camera-source", "crates/headstart-core", "crates/headstart-cli", "crates/headstart-firewall", "crates/headstart-webcam", "src-tauri"]
 
 [workspace.package]
-version = "0.1.15"
+version = "0.2.0"
 edition = "2021"
 authors = ["itsloopyo"]
 license = "LicenseRef-Headstart"

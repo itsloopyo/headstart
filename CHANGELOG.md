@@ -1,5 +1,71 @@
 # Changelog
 
+## [0.2.0] - 2026-12-21
+
+### Added
+
+- recentering the webcam also measures the camera's tilt again, in case it was moved
+- the RAGE backend can draw the game's first-person camera from further back
+- Titanfall 2's Titan cockpit turns with the head, so you look out of it and not round the inside of it
+- Titanfall 2 leaves pre-release
+- add an AnvilNext backend, for Assassin's Creed Unity in pre-release
+- the webcam's pose can be shaped by a sensitivity and a response curve on each axis before it is sent
+- a Webcam response card on the Tracker page sets each axis's sensitivity and curve
+- the webcam's response takes headshot-runtime's presets and can be reset, one axis or all six
+- the Webcam response card has a Preset row and Reset this axis and Reset all axes buttons
+- the webcam's response curves can shape player 1's other trackers too, with a switch on the Tracking response card
+- Red Eclipse leaves pre-release
+- The Painscreek Killings leaves pre-release
+- Dying Light leaves pre-release
+- an Unreal profile can read the held weapon's FOV from a material parameter collection
+- RoboCop: Rogue City leaves pre-release
+- a RenderWare game's object culling and light glows can follow the view as it is drawn
+- a game's page warns when part of its head tracking did not start, and says what goes wrong
+- the Dunia vehicle camera search also finds Far Cry 6's cameras
+- a game's page names the vehicle cameras feature in the player's language
+- a game's page names the use prompt feature in the player's language
+- Resident Evil 7 leaves pre-release
+- the field of view setting works in Dying Light
+- Euro Truck Simulator 2 and American Truck Simulator take head tracking through a plugin the game loads
+- HeadStart offers to set the truck sims' plugin up when the player opens the game
+- Euro Truck Simulator 2, American Truck Simulator and Resident Evil 5 leave pre-release
+- Auto update and Start with Windows are switches at the top of the sidebar
+
+### Changed
+
+- the native backends are built without cameraunlock-core's /GL and /LTCG, so a link no longer generates core's code again
+
+### Fixed
+
+- L.A. Noire stays in its window when it runs windowed, instead of covering the monitor
+- Red Dead Redemption 2's first-person view is drawn 8 cm behind the game's eye, and stops short of a wall
+- the first-person step back eases past walls at the player's collision smoothing, and a fast train is not taken for a camera cut
+- the message about an old head tracking mod says it is in the way and where to take it out, without the paragraph on tracker ports
+- the update, key clash, Defaults.ini and patched game file messages say what is wrong and what to do, without HeadStart's internals
+- Thief's crosshair stays on the aim on screens wider than 16:9
+- a game HeadStart supports by its exe no longer says Unknown engine, it says head tracking is off
+- the Webcam response card's per-side shortcut is called 1:1 and its row This side, so it is not taken for the Even preset
+- a RenderWare game can have its HUD and its messages pulled in to 4:3 when they are drawn by two functions
+- the Unreal dev console's bones command prints every bone instead of stopping at about 80
+- first person can hide the head from its own player only, on a character that is one mesh
+- a game its anti-cheat closes to HeadStart says so on its page, not "Access is denied"
+- head tracking goes on when the crosshair, aim or held gun part of a game is not found
+- Fallout 4's shot picks its auto-aim target under the clean aim with the head turned
+- Far Cry 5 and 6 keep head tracking on foot when the vehicle cameras cannot be hooked
+- the lean is held at zero while a Dunia vehicle camera is in use, instead of passing through walls
+- Far Cry 6 keeps head tracking on while a vehicle's camera is in use
+- Cyberpunk's car weapon lock markers no longer move with the crosshair
+- an Unreal profile can keep named bones out of the first person body turn
+- what the use key takes in the Metro Redux games no longer follows the head
+- a shot in the Metro Redux games keeps to the clean aim when the camera moves on while its eye is read
+- the use prompt in the Metro Redux games is drawn where the game is aiming
+- a lean no longer carries the crosshair and the gun off a near target in the Metro Redux games
+- Dying Light's gun stays on the crosshair at any field of view
+- no pieces of shadow flicker in a first person player's view in A Way Out
+- the truck sims' plugin is in the game only while it is played from HeadStart
+- head tracking works in the truck sims on a PC with opentrack installed
+- on Linux, HeadStart does not offer the truck sims, which it sets up only on Windows
+
 ## [0.1.15] - 2026-12-18
 
 ### Added
