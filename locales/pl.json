@@ -1036,7 +1036,7 @@
   "tip.done": "Jasne",
   "tip.inject": "Gdy to włączysz, obsługiwane gry dostaną śledzenie głowy, nawet jeśli uruchomisz je poza HeadStartem.",
   "tip.next": "Dalej",
-  "tip.recenter": "Jeśli widok ucieka, spójrz na ekran i naciśnij {keys}. To centruje kamerkę i gogle VR, ale żadnego innego trackera.",
+  "tip.recenter": "Jeśli widok ucieka, spójrz na ekran i naciśnij {keys}. To centruje tylko kamerkę.",
   "tip.recenter_none": "Dodaj tu klawisz, żeby wycentrować kamerkę, gdy widok ucieka.",
   "tip.skip": "Pomiń",
   "tip.step": "{step} z {total}",

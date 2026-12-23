@@ -1008,7 +1008,7 @@
   "tip.done": "Compris",
   "tip.inject": "Avec cette option, le head tracking s'active dans les jeux pris en charge même si vous les lancez sans passer par HeadStart.",
   "tip.next": "Suivant",
-  "tip.recenter": "Si la vue dérive, regardez l'écran et appuyez sur {keys}. Ça recentre la webcam et un casque VR, mais aucun autre tracker.",
+  "tip.recenter": "Si la vue dérive, regardez l'écran et appuyez sur {keys}. Ça ne recentre que la webcam.",
   "tip.recenter_none": "Ajoutez ici une touche pour recentrer la webcam quand la vue dérive.",
   "tip.skip": "Passer",
   "tip.step": "{step} sur {total}",

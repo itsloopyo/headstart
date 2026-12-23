@@ -980,7 +980,7 @@
   "tip.done": "알겠어요",
   "tip.inject": "켜 두면 HeadStart 밖에서 시작한 지원 게임에도 헤드 트래킹이 적용돼요.",
   "tip.next": "다음",
-  "tip.recenter": "시점이 틀어지면 화면을 보고 {keys} 키를 누르세요. 웹캠과 VR 헤드셋의 중심이 재설정되고, 다른 트래커는 그대로예요.",
+  "tip.recenter": "시점이 틀어지면 화면을 보고 {keys} 키를 누르세요. 웹캠의 중심만 재설정돼요.",
   "tip.recenter_none": "시점이 틀어질 때 웹캠 중심을 재설정할 키를 여기에 추가하세요.",
   "tip.skip": "건너뛰기",
   "tip.step": "{step}/{total}",

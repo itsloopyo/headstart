@@ -1008,7 +1008,7 @@
   "tip.done": "Ho capito",
   "tip.inject": "Con questa opzione attiva, i giochi supportati hanno l'head tracking anche se li avvii fuori da HeadStart.",
   "tip.next": "Avanti",
-  "tip.recenter": "Se la visuale va fuori centro, guarda lo schermo e premi {keys}. Ricentra la webcam e un visore VR, e nessun altro tracker.",
+  "tip.recenter": "Se la visuale va fuori centro, guarda lo schermo e premi {keys}. Ricentra solo la webcam.",
   "tip.recenter_none": "Aggiungi qui un tasto per ricentrare la webcam quando la visuale va fuori centro.",
   "tip.skip": "Salta",
   "tip.step": "{step} di {total}",

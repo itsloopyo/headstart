@@ -1008,7 +1008,7 @@
   "tip.done": "Alles klar",
   "tip.inject": "Ist das an, bekommen unterstützte Spiele auch dann Headtracking, wenn du sie außerhalb von HeadStart startest.",
   "tip.next": "Weiter",
-  "tip.recenter": "Wenn die Sicht wegdriftet, schau auf den Bildschirm und drücke {keys}. Das zentriert die Webcam und ein VR-Headset neu, aber keinen anderen Tracker.",
+  "tip.recenter": "Wenn die Sicht wegdriftet, schau auf den Bildschirm und drücke {keys}. Das zentriert nur die Webcam neu.",
   "tip.recenter_none": "Leg hier eine Taste fest, um die Webcam neu zu zentrieren, wenn die Sicht wegdriftet.",
   "tip.skip": "Überspringen",
   "tip.step": "{step} von {total}",

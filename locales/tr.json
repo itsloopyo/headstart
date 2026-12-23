@@ -1008,7 +1008,7 @@
   "tip.done": "Anladım",
   "tip.inject": "Bu açıkken, desteklenen oyunlar HeadStart dışından başlatsan bile kafa takibiyle çalışır.",
   "tip.next": "İleri",
-  "tip.recenter": "Görüş kayarsa ekrana bak ve şuna bas: {keys}. Webcam takibini ve VR başlığını ortalar, başka hiçbir tracker'ı ortalamaz.",
+  "tip.recenter": "Görüş kayarsa ekrana bak ve şuna bas: {keys}. Yalnızca webcam takibini ortalar.",
   "tip.recenter_none": "Görüş kayınca webcam takibini ortalamak için buraya bir tuş ekle.",
   "tip.skip": "Geç",
   "tip.step": "{step}/{total}",
