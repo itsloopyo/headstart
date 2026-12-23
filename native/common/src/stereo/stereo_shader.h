@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <cstdint>
+
+// The shader that packs two eyes, the HUD between them and the mouse pointer into the one picture
+// a display takes, for Direct3D 11 and 12 alike.
+namespace uht::stereo {
+
+// The constant buffer, laid out as HLSL packs it.
+struct ShaderConstants {
+    std::int32_t packing = 0;      // Packing
+    std::int32_t swapEyes = 0;
+    std::int32_t hud = 0;          // a HUD layer was taken apart from the scene
+    std::int32_t hudAlphaSquared = 0;
+    std::int32_t linearBlend = 0;  // the game blends its HUD in linear light
+    std::int32_t encode = 0;       // the target converts to sRGB itself, so it is handed linear light
+    float sceneShift[2] = {};      // left, right: shares of the width
+    float hudShift[2] = {};
+    float aimShift[2] = {};
+    float aim[2] = {};             // the crosshair where the game drew it, 0 to 1 from the top left
+    float aimHalf[2] = {};         // half its box, 0 for none
+    float pointer[4] = {};         // the mouse pointer's box, left, top, width, height; width 0 for none
+    float mark[2] = {};            // the free look marker where the left eye's scene has it
+    float markSize = 0;            // its half height as a share of the picture's, 0 for none
+    float aspect = 1;              // the picture's width over its height
+    float markOpacity = 0;
+    float pad[3] = {};
+};
+static_assert(sizeof(ShaderConstants) == 112);
+
+// Dubois, "A projection method to generate anaglyph stereo images", the red/cyan matrices he
+// publishes for an LCD, applied in linear light.
+inline constexpr char kShader[] = R"HLSL(
+cbuffer C : register(b0) {
+    int packing; int swapEyes; int hud; int hudAlphaSquared;
+    int linearBlend; int encode; float2 sceneShift;
+    float2 hudShift; float2 aimShift;
+    float2 aim; float2 aimHalf;
+    float4 pointerBox;
+    float2 mark; float markSize; float aspect;
+    float markOpacity; float3 pad;
+};
+Texture2D leftEye : register(t0);
+Texture2D rightEye : register(t1);
+Texture2D hudLayer : register(t2);
+Texture2D pointerImage : register(t3);
+SamplerState smooth : register(s0);
+
+struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+
+V VSMain(uint id : SV_VertexID) {
+    V o;
+    o.uv = float2((id << 1) & 2, id & 2);
+    o.pos = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
+    return o;
+}
+
+float3 ToLinear(float3 c) { c = saturate(c); return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
+float3 ToSrgb(float3 c) { c = saturate(c); return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055; }
+
+bool Inside(float2 p) { return all(p >= 0) && all(p < 1); }
+
+// The HUD's colour, already times its cover, and how much of the scene shows through it.
+float4 Hud(float2 p) {
+    if (!Inside(p)) return float4(0, 0, 0, 1);
+    float4 h = hudLayer.SampleLevel(smooth, p, 0);
+    float cover = saturate(h.a);
+    if (hudAlphaSquared) cover = sqrt(cover);
+    return float4(h.rgb, 1 - cover);
+}
+
+float3 Over(float3 scene, float4 top) {
+    if (!linearBlend) return top.rgb + scene * top.a;
+    return ToSrgb(ToLinear(top.rgb) + ToLinear(scene) * top.a);
+}
+
+bool AtAim(float2 p) { return aimHalf.x > 0 && all(abs(p - aim) < aimHalf); }
+
+// One eye's whole picture at p.
+float3 Eye(int eye, float2 p) {
+    float2 s = float2(p.x - sceneShift[eye], p.y);
+    float3 c = float3(0, 0, 0);
+    if (Inside(s)) c = eye == 0 ? leftEye.SampleLevel(smooth, s, 0).rgb : rightEye.SampleLevel(smooth, s, 0).rgb;
+    if (hud) {
+        // The crosshair's box is lifted out of the HUD and laid at the depth of what it is on.
+        float2 h = float2(p.x - hudShift[eye], p.y);
+        if (!AtAim(h)) c = Over(c, Hud(h));
+        float2 a = float2(p.x - aimShift[eye], p.y);
+        if (AtAim(a)) c = Over(c, Hud(a));
+    }
+    if (markSize > 0) {
+        // The free look marker: a dot with a dark rim.
+        float2 d = float2((p.x - aimShift[eye] - mark.x) * aspect, p.y - mark.y);
+        float r = length(d) / markSize;
+        float edge = fwidth(r);
+        c = lerp(c, float3(0, 0, 0), markOpacity * 0.6 * (1 - smoothstep(1 - edge, 1 + edge, r)));
+        c = lerp(c, float3(1, 1, 1), markOpacity * (1 - smoothstep(0.6 - edge, 0.6 + edge, r)));
+    }
+    if (pointerBox.z > 0) {
+        float2 q = (p - pointerBox.xy) / pointerBox.zw;
+        if (Inside(q)) {
+            float4 m = pointerImage.SampleLevel(smooth, q, 0);
+            c = c * (1 - m.a) + m.rgb;
+        }
+    }
+    return c;
+}
+
+float4 PSMain(V v) : SV_Target {
+    float2 p = v.uv;
+    int eye = 0;
+    float3 c;
+    if (packing == 4) {
+        float3 l = ToLinear(Eye(swapEyes ? 1 : 0, p));
+        float3 r = ToLinear(Eye(swapEyes ? 0 : 1, p));
+        c.r = dot(l, float3(0.437, 0.449, 0.164)) + dot(r, float3(-0.011, -0.032, -0.007));
+        c.g = dot(l, float3(-0.062, -0.062, -0.024)) + dot(r, float3(0.377, 0.761, 0.009));
+        c.b = dot(l, float3(-0.048, -0.050, -0.017)) + dot(r, float3(-0.026, -0.093, 1.234));
+        c = ToSrgb(c);
+    } else {
+        if (packing == 1 || packing == 5) { eye = p.x >= 0.5; p.x = p.x * 2 - eye; }
+        else if (packing == 2) { eye = p.y >= 0.5; p.y = p.y * 2 - eye; }
+        else if (packing == 3) eye = (int)v.pos.y & 1;
+        if (swapEyes && packing != 0) eye = 1 - eye;
+        c = Eye(eye, p);
+    }
+    return float4(encode ? ToLinear(c) : c, 1);
+}
+)HLSL";
+
+}  // namespace uht::stereo

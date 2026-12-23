@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "stereo_d3d11.h"
+
+#include <d3dcompiler.h>
+
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+
+namespace uht::stereo {
+namespace {
+
+using Microsoft::WRL::ComPtr;
+
+void Check(HRESULT hr, const char* what) {
+    if (SUCCEEDED(hr)) return;
+    char code[16];
+    std::snprintf(code, sizeof code, "0x%08lX", static_cast<unsigned long>(hr));
+    throw std::runtime_error(std::string("3D: ") + what + " failed with " + code);
+}
+
+DXGI_FORMAT Typeless(DXGI_FORMAT f) {
+    switch (f) {
+        case DXGI_FORMAT_R8G8B8A8_UNORM:
+        case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+        case DXGI_FORMAT_R8G8B8A8_TYPELESS: return DXGI_FORMAT_R8G8B8A8_TYPELESS;
+        case DXGI_FORMAT_B8G8R8A8_UNORM:
+        case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+        case DXGI_FORMAT_B8G8R8A8_TYPELESS: return DXGI_FORMAT_B8G8R8A8_TYPELESS;
+        case DXGI_FORMAT_R10G10B10A2_UNORM:
+        case DXGI_FORMAT_R10G10B10A2_TYPELESS: return DXGI_FORMAT_R10G10B10A2_TYPELESS;
+        case DXGI_FORMAT_R16G16B16A16_FLOAT:
+        case DXGI_FORMAT_R16G16B16A16_TYPELESS: return DXGI_FORMAT_R16G16B16A16_TYPELESS;
+        default: throw std::runtime_error("3D: the game draws its picture in DXGI format " + std::to_string(f) + ", which is not handled");
+    }
+}
+
+ComPtr<ID3DBlob> Compile(const char* entry, const char* target) {
+    ComPtr<ID3DBlob> code, errors;
+    const HRESULT hr = D3DCompile(kShader, std::strlen(kShader), nullptr, nullptr, nullptr, entry, target, 0, 0, &code, &errors);
+    if (FAILED(hr) && errors) throw std::runtime_error(std::string("3D: ") + static_cast<const char*>(errors->GetBufferPointer()));
+    Check(hr, "D3DCompile");
+    return code;
+}
+
+// Puts back everything the pass touches.
+class Saved {
+public:
+    explicit Saved(ID3D11DeviceContext* c) : c_(c) {
+        c->IAGetInputLayout(&layout_);
+        c->IAGetPrimitiveTopology(&topology_);
+        c->VSGetShader(&vs_, nullptr, nullptr);
+        c->HSGetShader(&hs_, nullptr, nullptr);
+        c->DSGetShader(&ds_, nullptr, nullptr);
+        c->GSGetShader(&gs_, nullptr, nullptr);
+        c->PSGetShader(&ps_, nullptr, nullptr);
+        c->PSGetConstantBuffers(0, 1, &constants_);
+        c->PSGetShaderResources(0, kViews, views_);
+        c->PSGetSamplers(0, 1, &sampler_);
+        c->RSGetState(&raster_);
+        c->RSGetViewports(&viewports_, nullptr);
+        c->RSGetViewports(&viewports_, viewport_);
+        c->OMGetBlendState(&blend_, factor_, &mask_);
+        c->OMGetDepthStencilState(&depth_, &stencil_);
+        c->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, targets_, &depthView_);
+        c->GetPredication(&predicate_, &predicateValue_);
+    }
+    ~Saved() {
+        c_->IASetInputLayout(layout_.Get());
+        c_->IASetPrimitiveTopology(topology_);
+        c_->VSSetShader(vs_.Get(), nullptr, 0);
+        c_->HSSetShader(hs_.Get(), nullptr, 0);
+        c_->DSSetShader(ds_.Get(), nullptr, 0);
+        c_->GSSetShader(gs_.Get(), nullptr, 0);
+        c_->PSSetShader(ps_.Get(), nullptr, 0);
+        c_->PSSetConstantBuffers(0, 1, constants_.GetAddressOf());
+        // The targets first: a view of a texture still bound as a target would be refused.
+        c_->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, targets_, depthView_.Get());
+        c_->PSSetShaderResources(0, kViews, views_);
+        c_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
+        c_->RSSetState(raster_.Get());
+        c_->RSSetViewports(viewports_, viewport_);
+        c_->OMSetBlendState(blend_.Get(), factor_, mask_);
+        c_->OMSetDepthStencilState(depth_.Get(), stencil_);
+        c_->SetPredication(predicate_.Get(), predicateValue_);
+        for (ID3D11RenderTargetView* t : targets_)
+            if (t) t->Release();
+        for (ID3D11ShaderResourceView* v : views_)
+            if (v) v->Release();
+    }
+    Saved(const Saved&) = delete;
+    Saved& operator=(const Saved&) = delete;
+
+private:
+    static constexpr UINT kViews = 4;
+    ID3D11DeviceContext* c_;
+    ComPtr<ID3D11InputLayout> layout_;
+    D3D11_PRIMITIVE_TOPOLOGY topology_{};
+    ComPtr<ID3D11VertexShader> vs_;
+    ComPtr<ID3D11HullShader> hs_;
+    ComPtr<ID3D11DomainShader> ds_;
+    ComPtr<ID3D11GeometryShader> gs_;
+    ComPtr<ID3D11PixelShader> ps_;
+    ComPtr<ID3D11Buffer> constants_;
+    ID3D11ShaderResourceView* views_[kViews] = {};
+    ComPtr<ID3D11SamplerState> sampler_;
+    ComPtr<ID3D11RasterizerState> raster_;
+    UINT viewports_ = 0;
+    D3D11_VIEWPORT viewport_[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
+    ComPtr<ID3D11BlendState> blend_;
+    FLOAT factor_[4] = {};
+    UINT mask_ = 0;
+    ComPtr<ID3D11DepthStencilState> depth_;
+    UINT stencil_ = 0;
+    ID3D11RenderTargetView* targets_[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+    ComPtr<ID3D11DepthStencilView> depthView_;
+    ComPtr<ID3D11Predicate> predicate_;
+    BOOL predicateValue_ = FALSE;
+};
+
+}  // namespace
+
+DXGI_FORMAT RawFormat(DXGI_FORMAT f) {
+    switch (Typeless(f)) {
+        case DXGI_FORMAT_R8G8B8A8_TYPELESS: return DXGI_FORMAT_R8G8B8A8_UNORM;
+        case DXGI_FORMAT_B8G8R8A8_TYPELESS: return DXGI_FORMAT_B8G8R8A8_UNORM;
+        case DXGI_FORMAT_R10G10B10A2_TYPELESS: return DXGI_FORMAT_R10G10B10A2_UNORM;
+        default: return DXGI_FORMAT_R16G16B16A16_FLOAT;
+    }
+}
+
+bool IsSrgb(DXGI_FORMAT f) { return f == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || f == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB; }
+
+CompositorD3D11::CompositorD3D11(ID3D11Device* device, ID3D11DeviceContext* context) : device_(device), context_(context) {
+    const ComPtr<ID3DBlob> vs = Compile("VSMain", "vs_4_0"), ps = Compile("PSMain", "ps_4_0");
+    Check(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &vs_), "CreateVertexShader");
+    Check(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &ps_), "CreatePixelShader");
+    const CD3D11_BUFFER_DESC constants(sizeof(ShaderConstants), D3D11_BIND_CONSTANT_BUFFER);
+    Check(device->CreateBuffer(&constants, nullptr, &constants_), "CreateBuffer (constants)");
+    CD3D11_SAMPLER_DESC sampler{CD3D11_DEFAULT{}};
+    Check(device->CreateSamplerState(&sampler, &sampler_), "CreateSamplerState");
+    const CD3D11_BLEND_DESC blend{CD3D11_DEFAULT{}};
+    Check(device->CreateBlendState(&blend, &blend_), "CreateBlendState");
+    CD3D11_RASTERIZER_DESC raster{CD3D11_DEFAULT{}};
+    raster.CullMode = D3D11_CULL_NONE;
+    Check(device->CreateRasterizerState(&raster, &raster_), "CreateRasterizerState");
+    CD3D11_DEPTH_STENCIL_DESC depth{CD3D11_DEFAULT{}};
+    depth.DepthEnable = FALSE;
+    Check(device->CreateDepthStencilState(&depth, &depth_), "CreateDepthStencilState");
+}
+
+// A texture the shader can read, of `from`'s size and family of formats.
+void CompositorD3D11::Match(Picture& p, const D3D11_TEXTURE2D_DESC& from) {
+    const DXGI_FORMAT format = Typeless(from.Format);
+    if (p.texture && p.desc.Width == from.Width && p.desc.Height == from.Height && p.desc.Format == format) return;
+    p = {};
+    const CD3D11_TEXTURE2D_DESC desc(format, from.Width, from.Height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
+    Check(device_->CreateTexture2D(&desc, nullptr, &p.texture), "CreateTexture2D (a layer)");
+    const CD3D11_SHADER_RESOURCE_VIEW_DESC view(D3D11_SRV_DIMENSION_TEXTURE2D, RawFormat(format));
+    Check(device_->CreateShaderResourceView(p.texture.Get(), &view, &p.view), "CreateShaderResourceView (a layer)");
+    p.desc = desc;
+}
+
+void CompositorD3D11::Take(Layer layer, ID3D11Texture2D* from) {
+    D3D11_TEXTURE2D_DESC desc;
+    from->GetDesc(&desc);
+    Picture& p = layers_[static_cast<int>(layer)];
+    Match(p, desc);
+    if (desc.SampleDesc.Count > 1) context_->ResolveSubresource(p.texture.Get(), 0, from, 0, RawFormat(desc.Format));
+    else context_->CopySubresourceRegion(p.texture.Get(), 0, 0, 0, 0, from, 0, nullptr);
+}
+
+void CompositorD3D11::SetPointer(const void* bgra, int width, int height) {
+    pointer_ = {};
+    const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_B8G8R8A8_UNORM, static_cast<UINT>(width), static_cast<UINT>(height), 1, 1,
+                                     D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
+    const D3D11_SUBRESOURCE_DATA data{bgra, static_cast<UINT>(width) * 4, 0};
+    Check(device_->CreateTexture2D(&desc, &data, &pointer_.texture), "CreateTexture2D (the pointer)");
+    Check(device_->CreateShaderResourceView(pointer_.texture.Get(), nullptr, &pointer_.view), "CreateShaderResourceView (the pointer)");
+    pointer_.desc = desc;
+}
+
+void CompositorD3D11::Compose(const ShaderConstants& constants, ID3D11Texture2D* to) {
+    D3D11_TEXTURE2D_DESC desc;
+    to->GetDesc(&desc);
+    if (desc.SampleDesc.Count > 1) {
+        // Nothing copies into a multisampled swap chain, so it is drawn into as it is.
+        ComPtr<ID3D11RenderTargetView> view;
+        Check(device_->CreateRenderTargetView(to, nullptr, &view), "CreateRenderTargetView (the multisampled screen)");
+        ShaderConstants c = constants;
+        c.encode = IsSrgb(desc.Format);
+        Draw(c, view.Get(), desc.Width, desc.Height);
+        return;
+    }
+    if (!out_.texture || out_.desc.Width != desc.Width || out_.desc.Height != desc.Height || out_.desc.Format != Typeless(desc.Format)) {
+        Match(out_, desc);
+        const CD3D11_RENDER_TARGET_VIEW_DESC view(D3D11_RTV_DIMENSION_TEXTURE2D, RawFormat(desc.Format));
+        Check(device_->CreateRenderTargetView(out_.texture.Get(), &view, outView_.ReleaseAndGetAddressOf()), "CreateRenderTargetView (the packed picture)");
+    }
+    Draw(constants, outView_.Get(), desc.Width, desc.Height);
+    context_->CopySubresourceRegion(to, 0, 0, 0, 0, out_.texture.Get(), 0, nullptr);
+}
+
+void CompositorD3D11::Draw(const ShaderConstants& constants, ID3D11RenderTargetView* to, UINT width, UINT height) {
+    const Saved saved(context_.Get());
+    ID3D11DeviceContext* c = context_.Get();
+    c->UpdateSubresource(constants_.Get(), 0, nullptr, &constants, 0, 0);
+    c->SetPredication(nullptr, FALSE);
+    c->IASetInputLayout(nullptr);
+    c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    c->VSSetShader(vs_.Get(), nullptr, 0);
+    c->HSSetShader(nullptr, nullptr, 0);
+    c->DSSetShader(nullptr, nullptr, 0);
+    c->GSSetShader(nullptr, nullptr, 0);
+    c->PSSetShader(ps_.Get(), nullptr, 0);
+    c->PSSetConstantBuffers(0, 1, constants_.GetAddressOf());
+    c->OMSetRenderTargets(1, &to, nullptr);
+    ID3D11ShaderResourceView* views[4] = {layers_[0].view.Get(), layers_[1].view.Get(), layers_[2].view.Get(), pointer_.view.Get()};
+    c->PSSetShaderResources(0, 4, views);
+    c->PSSetSamplers(0, 1, sampler_.GetAddressOf());
+    c->RSSetState(raster_.Get());
+    const CD3D11_VIEWPORT viewport(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
+    c->RSSetViewports(1, &viewport);
+    c->OMSetBlendState(blend_.Get(), nullptr, 0xFFFFFFFF);
+    c->OMSetDepthStencilState(depth_.Get(), 0);
+    c->Draw(3, 0);
+}
+
+}  // namespace uht::stereo
