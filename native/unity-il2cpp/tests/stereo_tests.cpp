@@ -234,6 +234,13 @@ void EyesAndPose() {
     CHECK(camera == 1 + kLean + kEye);
 }
 
+void TemporalKinds() {
+    CHECK(IsTemporal("TemporalAntialiasing"));
+    CHECK(IsTemporal("TemporalAntiAliasing"));
+    CHECK(IsTemporal("Taa"));
+    for (const char* kind : {"None", "Fxaa", "FastApproximateAntialiasing", "SubpixelMorphologicalAntiAliasing"}) CHECK(!IsTemporal(kind));
+}
+
 void Paths() {
     constexpr int kForward = 1, kDeferred = 3;
     CHECK(DrawsAside(true, kDeferred));
@@ -292,6 +299,7 @@ void RunStereoTests() {
     EyeMoves();
     FrameStarts();
     EyesAndPose();
+    TemporalKinds();
     Paths();
     SpentTextures();
     Covers();

@@ -7,10 +7,14 @@
 
 #include <algorithm>
 #include <cstring>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include <cameraunlock/logging/file_log.h>
+
+#include "stereo_layers.h"
 
 namespace uht::unity {
 namespace {
@@ -22,7 +26,7 @@ constexpr unsigned long long kLookEveryMs = 5000;
 
 struct Place {
     const char* type;
-    const char* field;
+    const char* path;
 };
 
 // On a camera: a kind of anti-aliasing, or a switch for one that is always temporal.
@@ -34,6 +38,9 @@ constexpr Place kOnCamera[] = {
     // Its upscaler can be the temporal one, which puts TAA back whatever `antialiasing` says.
     {"UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData", "allowDynamicResolution"},
     {"CTAA_PC", "CTAA_Enabled"},
+    // The first post-processing stack; its profile is an asset of the game's, which cameras may share.
+    {"UnityEngine.PostProcessing.PostProcessingBehaviour", "profile.antialiasing.m_Settings.method"},
+    {"UnityEngine.PostProcessing.PostProcessingBehaviour", "profile.motionBlur.m_Enabled"},
 };
 
 // Settings in a volume, left out of the blend of volumes while `active` is false.
@@ -43,12 +50,10 @@ constexpr const char* kInVolumes[] = {
     "UnityEngine.Rendering.HighDefinition.MotionBlur",
 };
 
-bool Starts(const char* name, const char* with) { return std::strncmp(name, with, std::strlen(with)) == 0; }
-
 }  // namespace
 
 TemporalEffects::TemporalEffects(Runtime& rt, const Engine& engine) : rt_(rt), engine_(engine) {
-    for (const Place& p : kOnCamera) Add(cameras_, p.type, p.field);
+    for (const Place& p : kOnCamera) Add(cameras_, p.type, p.path);
     for (const char* type : kInVolumes) Add(volumes_, type, "active");
     if (volumes_.empty()) return;
     findAll_ = rt_.MethodOf(rt_.Require(kCoreModule, "UnityEngine", "Resources"), "FindObjectsOfTypeAll", {"System.Type"}, true);
@@ -57,34 +62,46 @@ TemporalEffects::TemporalEffects(Runtime& rt, const Engine& engine) : rt_(rt), e
     volumes_.clear();
 }
 
-void TemporalEffects::Add(std::vector<Choice>& to, const char* type, const char* field) {
-    il::Class* on = rt_.Find(type);
-    // An older version of a package without the choice has nothing temporal.
-    il::Field* f = on ? rt_.FieldOf(on, field, false) : nullptr;
-    if (!f) return;
+void TemporalEffects::Add(std::vector<Choice>& to, const char* type, const std::string& path) {
     const il::Api& api = rt_.Api();
+    const auto isStruct = [&api](il::Class* c) { return api.class_is_valuetype(c); };
     Choice c;
-    c.on = on;
-    c.type = api.class_from_type(api.field_get_type(f));
-    c.offset = api.field_get_offset(f);
+    c.on = rt_.Find(type);
+    c.type = c.on;
+    std::istringstream names(path);
+    for (std::string name; std::getline(names, name, '.');) {
+        // An older version of a package without the choice has nothing temporal.
+        il::Field* f = c.type ? rt_.FieldOf(c.type, name, false) : nullptr;
+        if (!f) return;
+        const std::size_t offset = api.field_get_offset(f);
+        if (isStruct(c.type)) {
+            // It counts the object header a boxed one carries.
+            c.offset += offset - il::ObjectHeader();
+        } else {
+            if (c.type != c.on) c.through.push_back(c.offset);
+            c.offset = offset;
+        }
+        c.type = api.class_from_type(api.field_get_type(f));
+    }
     std::uint32_t align = 0;
     c.size = static_cast<std::size_t>(api.class_value_size(c.type, &align));
     if (!api.class_is_enum(c.type)) {
-        if (c.size != 1) throw std::runtime_error(std::string(type) + "." + field + " is neither a switch nor a list of choices");
+        if (c.size != 1) throw std::runtime_error(std::string(type) + "." + path + " is neither a switch nor a list of choices");
         c.temporal = {1};
         to.push_back(c);
         return;
     }
-    if (c.size > sizeof(std::int32_t)) throw std::runtime_error(std::string(type) + "." + field + " is wider than 32 bits");
+    if (c.size > sizeof(std::int32_t)) throw std::runtime_error(std::string(type) + "." + path + " is wider than 32 bits");
     void* iter = nullptr;
     while (il::Field* member = api.class_get_fields(c.type, &iter)) {
         if (!(api.field_get_flags(member) & il::kFieldLiteral)) continue;
         std::int32_t value = 0;
         api.field_static_get_value(member, &value);
         const char* name = api.field_get_name(member);
-        if (Starts(name, "Temporal")) c.temporal.push_back(value);
-        // SMAA, which the newer packages have beside their FXAA. "None" is 0 in all of them.
-        else if (Starts(name, "Subpixel")) c.instead = value;
+        if (IsTemporal(name)) c.temporal.push_back(value);
+        // SMAA, which the newer packages have beside their FXAA. 0 is "None" in those that may have neither, and
+        // FXAA in the first stack.
+        else if (std::string_view(name).starts_with("Subpixel")) c.instead = value;
     }
     if (!c.temporal.empty()) to.push_back(c);
 }
@@ -122,6 +139,10 @@ void TemporalEffects::Hold(const std::vector<il::Object*>& cameras) {
 }
 
 void TemporalEffects::Hold(const Choice& choice, il::Object* on) {
+    for (const std::size_t offset : choice.through) {
+        if (!on || rt_.Destroyed(on)) return;
+        on = *reinterpret_cast<il::Object**>(reinterpret_cast<char*>(on) + offset);
+    }
     if (!on || rt_.Destroyed(on)) return;
     const std::int32_t was = Read(choice, on);
     if (std::find(choice.temporal.begin(), choice.temporal.end(), was) == choice.temporal.end()) return;

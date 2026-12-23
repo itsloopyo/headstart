@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string_view>
 #include <vector>
 
 namespace uht::unity {
@@ -65,6 +66,10 @@ bool DrawAgain(Pose&& pose, Remember&& remember, Draw&& draw, PutBack&& putBack)
     putBack();
     return true;
 }
+
+// Whether a kind of anti-aliasing, by the name it has in one of Unity's lists, works from the frame before:
+// TemporalAntiAliasing, TemporalAntialiasing, and Taa in the first post-processing stack.
+bool IsTemporal(std::string_view kind);
 
 // RenderingPath.UsePlayerSettings.
 inline constexpr int kPlayerSettings = -1;

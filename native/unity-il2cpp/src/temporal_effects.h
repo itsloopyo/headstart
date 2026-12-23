@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "runtime.h"
@@ -27,9 +28,11 @@ public:
     void Release();
 
 private:
-    // A bool or an enum in a class of the game's.
+    // A bool or an enum in a class of the game's, or in what one of its fields leads to.
     struct Choice {
         il::Class* on = nullptr;
+        // The fields that hold the next object on the way, by their places.
+        std::vector<std::size_t> through;
         il::Class* type = nullptr;
         std::size_t offset = 0;
         std::size_t size = 0;
@@ -45,7 +48,7 @@ private:
         GcHold hold;
     };
 
-    void Add(std::vector<Choice>& to, const char* type, const char* field);
+    void Add(std::vector<Choice>& to, const char* type, const std::string& path);
     void Hold(const Choice& choice, il::Object* on);
     void FindBlurs();
     static std::int32_t Read(const Choice& choice, il::Object* on);
