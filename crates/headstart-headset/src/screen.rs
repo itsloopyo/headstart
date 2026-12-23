@@ -102,6 +102,8 @@ pub struct Centred {
     centre: Centre,
     /// Taken with the headset off the head, so taken once more when it is put on.
     unworn: bool,
+    /// SteamVR has moved the play area since, so taken once more as soon as the headset is tracked.
+    moved: bool,
 }
 
 /// Outlives a [`Screen`], so that a game whose screen goes and comes back has the centre it had.
@@ -307,7 +309,11 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         while let Some(event) = link.event() {
             match event {
                 Event::Quit => return Err(Refused::NotRunning),
-                Event::Moved => *self.kept.lock().unwrap() = None,
+                Event::Moved => {
+                    if let Some(k) = self.kept.lock().unwrap().as_mut() {
+                        k.moved = true;
+                    }
+                }
             }
         }
         let worn = link.worn();
@@ -383,15 +389,15 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
     }
 
     /// The centre for this game: the one it has, or where the headset is now where it has none,
-    /// the player asks, or the headset it was taken from off the head is now worn. None while it
-    /// has none and the headset is not tracked.
+    /// the player asks, SteamVR moved the play area, or the headset it was taken from off the head
+    /// is now worn. None while it has none and the headset is not tracked.
     fn centre(&mut self, pid: u32, recenter: bool) -> Option<Centre> {
         let mut kept = self.kept.lock().unwrap();
         let game = kept.filter(|k| k.pid == pid);
         let had = game.map(|k| k.centre);
         let on_the_head = self.worn_for >= PUT_ON;
         let put_on = on_the_head && game.is_some_and(|k| k.unworn);
-        if had.is_some() && !recenter && !put_on {
+        if had.is_some() && !recenter && !put_on && !game.is_some_and(|k| k.moved) {
             return had;
         }
         let Some(head) = self.link.as_mut().expect("joined before a centre is wanted").head() else {
@@ -408,7 +414,7 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         }
         let unworn = self.off_at.is_some() && !on_the_head;
         let centre = Centre::of(&head);
-        *kept = Some(Centred { pid, centre, unworn });
+        *kept = Some(Centred { pid, centre, unworn, moved: false });
         self.recentred = true;
         Some(centre)
     }
@@ -1020,6 +1026,20 @@ mod tests {
         b.run(10.0, true);
         assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL)]);
         assert!(!b.kept.lock().unwrap().unwrap().unworn);
+    }
+
+    #[test]
+    fn a_reset_in_steamvr_while_the_headset_is_not_tracked_keeps_the_picture_up_and_centres_once_it_is() {
+        let mut b = Bench::playing();
+        b.head(None);
+        b.world.borrow_mut().events.push_back(Event::Moved);
+        assert_eq!(b.run(5.0, true), State::Showing(GAME));
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL)]);
+        b.head(Some(TURNED));
+        b.run(0.1, true);
+        b.head(Some(LEVEL));
+        b.run(5.0, true);
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL), in_front_of(&TURNED)]);
     }
 
     #[test]
