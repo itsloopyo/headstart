@@ -854,6 +854,7 @@
   "settings.stereo.headset.not_running": "SteamVRが起動していません。起動して、ヘッドセットをかぶってください。",
   "settings.stereo.headset.off": "ヘッドセットを使うには、左側の「3D」スイッチをオンにしてください。",
   "settings.stereo.headset.showing": "ヘッドセットに{game}を表示しています。",
+  "settings.stereo.headset.showing_other_tracker": "ヘッドセットに{game}を表示しています。他のトラッカーが送信しているので、頭の動きはそのトラッカーのものを使っています。",
   "settings.stereo.headset.untracked": "SteamVRがまだヘッドセットを追跡していません。ヘッドセットをかぶってください。",
   "settings.stereo.headset.waiting": "3Dで描画されるゲームを待っています。",
   "settings.stereo.headset.windows_only": "HeadStartがヘッドセットにゲームを表示できるのはWindowsだけです。",

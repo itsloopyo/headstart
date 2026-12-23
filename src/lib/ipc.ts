@@ -476,7 +476,8 @@ export interface StereoSettings {
 /** What the VR headset shows (src-tauri/src/headset.rs). */
 export type HeadsetView =
   | { kind: "windows_only" | "off" | "not_installed" | "not_running" | "waiting" | "untracked" }
-  | { kind: "showing"; pid: number }
+  /** `other_tracker`: the headset is followed, and another tracker sends the head in its place. */
+  | { kind: "showing"; pid: number; other_tracker: boolean }
   /** `reason` is SteamVR's own words, or Windows'. */
   | { kind: "failed"; reason: string };
 

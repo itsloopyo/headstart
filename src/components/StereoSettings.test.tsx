@@ -151,9 +151,12 @@ describe("the 3D settings for a VR headset", () => {
     expect(await says({ kind: "waiting" })).toBe("Waiting for a game that draws in 3D.");
     expect(await says({ kind: "untracked" })).toBe("SteamVR does not track the headset yet. Put it on.");
     expect(await says({ kind: "failed", reason: "Hmd Not Found (108)" })).toBe("The headset shows no game: Hmd Not Found (108)");
-    expect(await says({ kind: "showing", pid: 7 }, [running(6, "Other"), running(7, " F.E.A.R. ")])).toBe("Showing F.E.A.R. in the headset.");
-    expect(await says({ kind: "showing", pid: 7 }, [running(7, "")])).toBe("Showing Fear.exe in the headset.");
-    expect(await says({ kind: "showing", pid: 7 })).toBeUndefined();
+    expect(await says({ kind: "showing", pid: 7, other_tracker: false }, [running(6, "Other"), running(7, " F.E.A.R. ")])).toBe("Showing F.E.A.R. in the headset.");
+    expect(await says({ kind: "showing", pid: 7, other_tracker: false }, [running(7, "")])).toBe("Showing Fear.exe in the headset.");
+    expect(await says({ kind: "showing", pid: 7, other_tracker: false })).toBeUndefined();
+    expect(await says({ kind: "showing", pid: 7, other_tracker: true }, [running(7, "F.E.A.R.")])).toBe(
+      "Showing F.E.A.R. in the headset. Another tracker is sending, so the head movement comes from that one.",
+    );
   });
 
   it("follow the state each second while the window is on screen", async () => {

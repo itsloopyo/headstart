@@ -854,6 +854,7 @@
   "settings.stereo.headset.not_running": "SteamVR 没有运行。请启动它并戴上头显。",
   "settings.stereo.headset.off": "要使用头显，请打开左侧的“3D”开关。",
   "settings.stereo.headset.showing": "正在头显中显示 {game}。",
+  "settings.stereo.headset.showing_other_tracker": "正在头显中显示 {game}。有其他追踪器在发送数据，所以头部动作来自那个追踪器。",
   "settings.stereo.headset.untracked": "SteamVR 还没有追踪到头显。请戴上头显。",
   "settings.stereo.headset.waiting": "正在等待以 3D 绘制的游戏。",
   "settings.stereo.headset.windows_only": "HeadStart 只能在 Windows 上把游戏显示到头显中。",

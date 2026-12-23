@@ -4,11 +4,15 @@
 //! 3D in a VR headset (headstart_headset). While 3D is on for a headset and a game has head
 //! tracking on, HeadStart looks for SteamVR and puts the game's picture on a screen in the
 //! headset. The headset is then player one's tracker: its poses go to HeadStart's own tracker
-//! port, as the webcam's do, and the webcam stops for it as it stops for any other tracker.
+//! port, as the webcam's do, and the webcam stops for it as it stops for any other tracker. The
+//! headset gives way to another tracker by the webcam's own rule: HeadStart cannot stop one, and
+//! with both sending the view would jump between them.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
+use headshot::give_way::{self, GiveWay};
 use headstart_headset::screen::{Kept, State as Screen};
 use headstart_headset::{vrpath, Headset};
 use serde::Serialize;
@@ -22,8 +26,7 @@ pub struct Slot {
     running: Option<Headset>,
     /// Why the last start failed, until one does not.
     failed: Option<String>,
-    /// The headset is player one's tracker, as last decided.
-    tracking: bool,
+    turn: Turn,
     /// The centre of the game last shown.
     centre: Kept,
     /// HeadStart is about to exit, so nothing starts again.
@@ -32,7 +35,7 @@ pub struct Slot {
 
 impl Slot {
     pub fn tracking(&self) -> bool {
-        self.tracking
+        self.turn.sending.is_some()
     }
 
     /// A game's picture is on the screen in the headset.
@@ -44,6 +47,52 @@ impl Slot {
     pub fn recenter(&self) {
         if let Some(h) = &self.running {
             h.recenter();
+        }
+    }
+}
+
+/// How long the tracker port is listened to before the headset sends into it: a port just opened
+/// has heard nobody yet.
+const LISTEN: Duration = Duration::from_nanos(give_way::LIVE_NS as u64);
+
+/// Whether the headset sends player one's head, or leaves it to a webcam or another tracker.
+#[derive(Default)]
+struct Turn {
+    way: GiveWay,
+    /// When another tracker was last heard. Kept here, as a port opened again forgets who sent.
+    heard: Option<Instant>,
+    /// The port's receiver, and since when it has listened.
+    listening: Option<(u64, Instant)>,
+    /// Since when the headset sends, None while it does not.
+    sending: Option<Instant>,
+    /// Another tracker sends the head in its place.
+    other: bool,
+}
+
+/// What a look sees of the headset and player one's port.
+#[derive(Clone, Copy)]
+struct Seen {
+    claims: bool,
+    /// The port's receiver, None while the port is closed.
+    receiver: Option<u64>,
+    /// The player a running webcam feeds.
+    webcam: Option<u8>,
+    /// When the port last heard a sender that is not HeadStart's own.
+    other_heard: Option<Instant>,
+}
+
+impl Turn {
+    fn step(&mut self, now: Instant, seen: Seen) {
+        self.heard = self.heard.max(seen.other_heard);
+        let (at, heard) = (webcam::ns(now), self.heard.map(webcam::ns));
+        if self.way.step(at, self.sending.map(webcam::ns), heard) == give_way::Act::Stop || !seen.claims || seen.webcam == Some(1) {
+            self.sending = None;
+        }
+        self.listening = seen.receiver.map(|id| self.listening.filter(|(before, _)| *before == id).unwrap_or((id, now)));
+        self.other = seen.claims && self.sending.is_none() && (self.way.gave_way() || give_way::other_sending_lately(at, heard));
+        let listened = self.listening.is_some_and(|(_, since)| now.duration_since(since) >= LISTEN);
+        if seen.claims && seen.webcam != Some(1) && !self.other && listened {
+            self.sending.get_or_insert(now);
         }
     }
 }
@@ -66,7 +115,8 @@ fn wanted(state: &App) -> Option<Wanted> {
 }
 
 /// The headset is to be player one's tracker: a game is on its screen, the player has it
-/// followed, and the tracker port is open for its poses.
+/// followed, and the tracker port is open for its poses. The webcam stops for it even while
+/// the headset itself waits for another tracker, which it follows once that one goes quiet.
 pub fn claims(state: &App) -> bool {
     state.settings_with(|f| f.headset_tracking()).unwrap_or(false) && state.headset.lock().shows_a_game() && state.tracker.lock().receivers[0].is_some()
 }
@@ -111,41 +161,51 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted, Kept) -> Result<Headset, S
             },
         }
     }
-    let (tracks, changed) = {
+    let (before, after) = {
         let _one = webcam::STARTING.lock();
-        let tracks = may_track(claims(state), webcam_player(state));
-        (tracks, follow(state, tracks))
+        let seen = seen(state);
+        let mut slot = state.headset.lock();
+        let before = (slot.tracking(), slot.turn.other);
+        slot.turn.step(Instant::now(), seen);
+        slot.follow();
+        (before, (slot.tracking(), slot.turn.other))
     };
-    if changed {
+    if before.0 != after.0 {
         state.reconcile();
-        applog::line(if tracks { "the headset is player one's head tracker" } else { "the headset stopped being player one's head tracker" });
+    }
+    if before != after {
+        applog::line(match after {
+            (true, _) => "the headset is player one's head tracker",
+            (false, true) => "the headset leaves player one's head to another tracker, which is sending to the tracker port",
+            (false, false) => "the headset is not player one's head tracker now",
+        });
     }
 }
 
-/// Whether this changed who tracks player one.
-fn follow(state: &App, tracks: bool) -> bool {
-    let mut slot = state.headset.lock();
-    if let Some(h) = &slot.running {
-        h.follow(tracks);
+impl Slot {
+    fn follow(&self) {
+        if let Some(h) = &self.running {
+            h.follow(self.tracking());
+        }
     }
-    std::mem::replace(&mut slot.tracking, tracks) != tracks
 }
 
 /// Has the headset send nothing until the next look: a webcam is about to feed player one. The
 /// caller holds the webcam's STARTING.
 pub fn make_way(state: &App) {
-    follow(state, false);
+    let mut slot = state.headset.lock();
+    slot.turn.sending = None;
+    slot.follow();
 }
 
-/// Whether the headset may send player one's head, with a webcam running that feeds `webcam`.
-fn may_track(claims: bool, webcam: Option<u8>) -> bool {
-    claims && webcam != Some(1)
-}
-
-/// The player a running webcam feeds.
-fn webcam_player(state: &App) -> Option<u8> {
-    let port = state.tracker.lock().port;
-    state.webcam.lock().as_ref().filter(|r| r.running()).and_then(|r| r.player(port))
+fn seen(state: &App) -> Seen {
+    let claims = claims(state);
+    let (port, receiver, other_heard) = {
+        let t = state.tracker.lock();
+        (t.port, t.receivers[0].as_ref().map(|r| r.id()), webcam::other_heard(&t, Some(1), |from, at| state.shaping.ours(from, at)))
+    };
+    let webcam = state.webcam.lock().as_ref().filter(|r| r.running()).and_then(|r| r.player(port));
+    Seen { claims, receiver, webcam, other_heard }
 }
 
 /// Takes the screen down and leaves SteamVR for good: HeadStart is about to exit, and the auto
@@ -154,7 +214,7 @@ pub fn end(state: &App) {
     let running = {
         let mut slot = state.headset.lock();
         slot.closed = true;
-        slot.tracking = false;
+        slot.turn = Turn::default();
         slot.running.take()
     };
     if let Some(h) = running {
@@ -203,19 +263,20 @@ pub enum HeadsetView {
     Waiting,
     /// A game shows a picture, and SteamVR does not track the headset yet.
     Untracked,
-    Showing { pid: u32 },
+    /// With `other_tracker`, the headset is followed and another tracker sends the head in its place.
+    Showing { pid: u32, other_tracker: bool },
     /// `reason` is SteamVR's own, or Windows'.
     Failed { reason: String },
 }
 
-impl From<Screen> for HeadsetView {
-    fn from(screen: Screen) -> HeadsetView {
+impl HeadsetView {
+    fn of(screen: Screen, other_tracker: bool) -> HeadsetView {
         match screen {
             Screen::NotInstalled => HeadsetView::NotInstalled,
             Screen::NotRunning => HeadsetView::NotRunning,
             Screen::Waiting => HeadsetView::Waiting,
             Screen::Untracked => HeadsetView::Untracked,
-            Screen::Showing(pid) => HeadsetView::Showing { pid },
+            Screen::Showing(pid) => HeadsetView::Showing { pid, other_tracker },
             Screen::Failed(reason) => HeadsetView::Failed { reason },
         }
     }
@@ -231,7 +292,7 @@ fn view(state: &App, registry: impl FnOnce() -> Result<PathBuf, String>) -> Resu
     }
     let slot = state.headset.lock();
     if let Some(h) = &slot.running {
-        return Ok(h.state().into());
+        return Ok(HeadsetView::of(h.state(), slot.turn.other));
     }
     if let Some(reason) = slot.failed.clone() {
         return Ok(HeadsetView::Failed { reason });
@@ -258,9 +319,8 @@ pub async fn headset_state(app: AppHandle) -> Result<HeadsetView, String> {
 mod tests {
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
 
-    use headstart_headset::testing::{Playing, Running, Seen, TURNED};
+    use headstart_headset::testing::{Playing, Running, TURNED};
 
     use super::*;
     use crate::relays::Relay;
@@ -268,6 +328,8 @@ mod tests {
     use crate::testing::{auto_app, free_ports};
 
     const GAME: u32 = 77;
+
+    type Steamvr = headstart_headset::testing::Seen;
 
     fn set(app: &App, setting: Setting) {
         app.change_settings(&Edit::Set { setting }).unwrap();
@@ -298,7 +360,7 @@ mod tests {
     }
 
     /// One look at a SteamVR that runs, which starts at most once.
-    fn look(app: &App, seen: &Arc<Seen>) {
+    fn look(app: &App, seen: &Arc<Steamvr>) {
         step_with(app, |w, centre| Headset::start(Running(seen.clone()), Playing::default(), w.target, w.games.clone(), centre, Box::new(|_| {})).map_err(|e| e.to_string()));
     }
 
@@ -306,7 +368,15 @@ mod tests {
         until("the game is on the screen", || app.headset.lock().shows_a_game());
     }
 
-    fn joined(seen: &Seen) -> bool {
+    /// Looks until the headset has listened to the port and sends.
+    fn until_tracking(app: &App, seen: &Arc<Steamvr>) {
+        until("the headset tracks the head", || {
+            look(app, seen);
+            app.headset.lock().tracking()
+        });
+    }
+
+    fn joined(seen: &Steamvr) -> bool {
         seen.joined.load(Ordering::SeqCst)
     }
 
@@ -328,17 +398,16 @@ mod tests {
     fn a_headset_with_a_game_on_its_screen_is_player_one_s_tracker_until_3d_goes_off() {
         let app = playing();
         set(&app, Setting::TrackerSmoothingPlayer { player: 1, on: true });
-        let seen = Arc::new(Seen::default());
+        let seen = Arc::new(Steamvr::default());
         assert_eq!(app.backend_smoothing().unwrap().players, [1]);
         look(&app, &seen);
         until_shown(&app);
         *seen.head.lock().unwrap() = TURNED;
-        look(&app, &seen);
-        assert!(app.headset.lock().tracking());
+        until_tracking(&app, &seen);
         assert!(app.backend_smoothing().unwrap().players.is_empty(), "the games smooth no headset");
         let yaw = |app: &App| app.tracker.lock().receivers[0].as_ref().unwrap().latest().map(|(p, ..)| p.yaw);
         until("a pose reaches the tracker port", || yaw(&app).is_some_and(|yaw| (yaw - 90.0).abs() < 1e-3));
-        assert_eq!(view(&app, || panic!("a game is on")), Ok(HeadsetView::Showing { pid: GAME }));
+        assert_eq!(view(&app, || panic!("a game is on")), Ok(HeadsetView::Showing { pid: GAME, other_tracker: false }));
 
         app.headset.lock().recenter();
         until("the key recenters the headset", || yaw(&app).is_some_and(|yaw| yaw.abs() < 1e-3));
@@ -354,9 +423,11 @@ mod tests {
     fn a_headset_that_is_not_followed_only_shows_the_game() {
         let app = playing();
         set(&app, Setting::StereoHeadsetTracking(false));
-        let seen = Arc::new(Seen::default());
+        let seen = Arc::new(Steamvr::default());
         look(&app, &seen);
         until_shown(&app);
+        look(&app, &seen);
+        std::thread::sleep(LISTEN);
         look(&app, &seen);
         assert!(!claims(&app) && !app.headset.lock().tracking());
         std::thread::sleep(Duration::from_millis(100));
@@ -369,10 +440,10 @@ mod tests {
     #[test]
     fn the_headset_sends_nothing_while_a_webcam_is_about_to() {
         let app = playing();
-        let seen = Arc::new(Seen::default());
+        let seen = Arc::new(Steamvr::default());
         look(&app, &seen);
         until_shown(&app);
-        look(&app, &seen);
+        until_tracking(&app, &seen);
         make_way(&app);
         assert!(claims(&app) && !app.headset.lock().tracking(), "it asks for the port and does not use it");
         std::thread::sleep(Duration::from_millis(50));
@@ -385,7 +456,7 @@ mod tests {
     #[test]
     fn a_new_tracker_port_and_exit_each_leave_steamvr() {
         let app = playing();
-        let seen = Arc::new(Seen::default());
+        let seen = Arc::new(Steamvr::default());
         look(&app, &seen);
         until_shown(&app);
         let first = app.headset.lock().running.as_ref().unwrap().target();
@@ -407,7 +478,7 @@ mod tests {
     #[test]
     fn an_update_that_waits_for_a_game_leaves_the_game_on_the_screen() {
         let app = playing();
-        let seen = Arc::new(Seen::default());
+        let seen = Arc::new(Steamvr::default());
         look(&app, &seen);
         until_shown(&app);
         let _held_off = crate::relays::hold_off_loads();
@@ -415,12 +486,141 @@ mod tests {
         assert!(app.headset.lock().shows_a_game());
     }
 
+    /// Steps `turn` once a second for `seconds` from `from`, and says when it sends, in seconds.
+    fn run(turn: &mut Turn, from: Instant, seconds: u64, seen: impl Fn(Instant) -> Seen) -> Vec<u64> {
+        let mut sends = Vec::new();
+        for s in 0..seconds {
+            let now = from + Duration::from_secs(s);
+            turn.step(now, seen(now));
+            if turn.sending.is_some() {
+                sends.push(s);
+            }
+        }
+        sends
+    }
+
+    const ALONE: Seen = Seen { claims: true, receiver: Some(1), webcam: None, other_heard: None };
+
+    fn secs(t: Instant, s: f64) -> Instant {
+        t + Duration::from_secs_f64(s)
+    }
+
+    #[test]
+    fn a_headset_alone_sends_once_the_port_has_been_listened_to() {
+        let t0 = Instant::now();
+        assert_eq!(run(&mut Turn::default(), t0, 5, |_| ALONE), [1, 2, 3, 4]);
+        let mut open_already = Turn::default();
+        run(&mut open_already, t0, 5, |_| Seen { claims: false, ..ALONE });
+        assert_eq!(run(&mut open_already, secs(t0, 5.0), 2, |_| ALONE), [0, 1], "listened to before the game was on the screen");
+        run(&mut open_already, secs(t0, 7.0), 1, |_| Seen { claims: false, ..ALONE });
+        assert_eq!(run(&mut open_already, secs(t0, 8.0), 3, |_| Seen { receiver: Some(2), ..ALONE }), [1, 2], "opened again between two looks");
+    }
+
+    /// OpenTrack's SteamVR input running already is the usual one.
+    #[test]
+    fn a_tracker_already_sending_has_the_headset_send_nothing_until_it_is_ten_seconds_quiet() {
+        let t0 = Instant::now();
+        let mut turn = Turn::default();
+        assert!(run(&mut turn, t0, 30, |now| Seen { other_heard: Some(now), ..ALONE }).is_empty());
+        assert!(turn.other);
+        let last = Some(secs(t0, 29.5));
+        assert_eq!(run(&mut turn, secs(t0, 30.0), 12, |_| Seen { other_heard: last, ..ALONE }), [10, 11]);
+        assert!(!turn.other);
+    }
+
+    #[test]
+    fn a_tracker_that_starts_later_takes_the_head_and_the_headset_has_it_back_ten_seconds_after() {
+        let t0 = Instant::now();
+        let mut turn = Turn::default();
+        // Sends from 5.5 s to 20 s.
+        let phone = |now: Instant| Seen { other_heard: (now >= secs(t0, 5.5)).then(|| now.min(secs(t0, 20.0))), ..ALONE };
+        assert_eq!(run(&mut turn, t0, 32, phone), [1, 2, 3, 4, 5, 30, 31]);
+    }
+
+    /// The receiver of a port opened again has forgotten who sent.
+    #[test]
+    fn a_port_opened_again_does_not_end_the_wait_for_the_other_tracker() {
+        let t0 = Instant::now();
+        for sent_before in [true, false] {
+            let mut turn = Turn::default();
+            run(&mut turn, t0, 3, |now| Seen { other_heard: (!sent_before).then_some(now), ..ALONE });
+            assert_eq!(turn.sending.is_some(), sent_before);
+            assert!(run(&mut turn, secs(t0, 3.0), 1, |now| Seen { other_heard: Some(now), ..ALONE }).is_empty());
+            run(&mut turn, secs(t0, 4.0), 1, |_| Seen { claims: false, receiver: None, ..ALONE });
+            assert!(!turn.other, "nothing is on the screen");
+            assert_eq!(run(&mut turn, secs(t0, 5.0), 10, |_| Seen { receiver: Some(2), ..ALONE }), [8, 9], "{sent_before}");
+        }
+    }
+
     #[test]
     fn the_headset_waits_for_a_webcam_that_feeds_player_one() {
-        assert!(may_track(true, None));
-        assert!(may_track(true, Some(2)));
-        assert!(!may_track(true, Some(1)));
-        assert!(!may_track(false, None));
+        let t0 = Instant::now();
+        let mut turn = Turn::default();
+        let webcam = |player| move |_| Seen { webcam: Some(player), ..ALONE };
+        assert_eq!(run(&mut turn, t0, 3, webcam(2)), [1, 2]);
+        assert!(run(&mut turn, secs(t0, 3.0), 3, webcam(1)).is_empty());
+        assert!(!turn.other, "a webcam is no other tracker");
+        assert_eq!(run(&mut turn, secs(t0, 6.0), 2, |_| ALONE), [0, 1], "at once after it");
+        assert!(run(&mut turn, secs(t0, 8.0), 2, |_| Seen { claims: false, ..ALONE }).is_empty());
+    }
+
+    #[test]
+    fn another_tracker_s_packets_have_the_headset_send_nothing_and_the_settings_say_so() {
+        let app = playing();
+        set(&app, Setting::TrackerSmoothingPlayer { player: 1, on: true });
+        let seen = Arc::new(Steamvr::default());
+        look(&app, &seen);
+        until_shown(&app);
+        until_tracking(&app, &seen);
+        look(&app, &seen);
+        assert!(app.headset.lock().tracking(), "its own packets are not another tracker's");
+
+        let port = app.tracker.lock().port;
+        let opentrack = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let from = opentrack.local_addr().unwrap().to_string();
+        until("the headset gives way", || {
+            opentrack.send_to(&[0; 48], ("127.0.0.1", port)).unwrap();
+            look(&app, &seen);
+            !app.headset.lock().tracking()
+        });
+        assert_eq!(view(&app, || panic!("a game is on")), Ok(HeadsetView::Showing { pid: GAME, other_tracker: true }));
+        assert_eq!(app.backend_smoothing().unwrap().players, [1], "the games smooth that tracker");
+        assert!(claims(&app), "the webcam waits too");
+        std::thread::sleep(Duration::from_millis(50));
+        opentrack.send_to(&[0; 48], ("127.0.0.1", port)).unwrap();
+        let state = || app.tracker.lock().receivers[0].as_ref().unwrap().state();
+        until("its packet arrives", || state().source.as_deref() == Some(from.as_str()));
+        let before = state().packets;
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(state().packets, before, "nothing from the headset");
+
+        // Turned off and on again within the ten seconds.
+        set(&app, Setting::StereoEnabled(false));
+        look(&app, &seen);
+        set(&app, Setting::StereoEnabled(true));
+        look(&app, &seen);
+        until_shown(&app);
+        std::thread::sleep(LISTEN);
+        look(&app, &seen);
+        assert!(!app.headset.lock().tracking() && app.headset.lock().turn.other);
+    }
+
+    #[test]
+    fn a_headset_turned_off_and_on_again_does_not_wait_for_its_own_last_packets() {
+        let app = playing();
+        let seen = Arc::new(Steamvr::default());
+        look(&app, &seen);
+        until_shown(&app);
+        until_tracking(&app, &seen);
+        std::thread::sleep(Duration::from_millis(50));
+        set(&app, Setting::StereoEnabled(false));
+        look(&app, &seen);
+        set(&app, Setting::StereoEnabled(true));
+        look(&app, &seen);
+        until_shown(&app);
+        std::thread::sleep(LISTEN);
+        look(&app, &seen);
+        assert!(app.headset.lock().tracking());
     }
 
     #[test]
@@ -431,7 +631,7 @@ mod tests {
         let broken = dir.join("broken.vrpath");
         std::fs::write(&broken, "{").unwrap();
         assert!(matches!(before_a_game(&broken), Ok(HeadsetView::Failed { reason }) if reason.contains("broken.vrpath")));
-        let kinds = [HeadsetView::NotRunning, HeadsetView::Showing { pid: 5 }, HeadsetView::Failed { reason: "why".into() }].map(|v| serde_json::to_string(&v).unwrap());
-        assert_eq!(kinds, [r#"{"kind":"not_running"}"#, r#"{"kind":"showing","pid":5}"#, r#"{"kind":"failed","reason":"why"}"#]);
+        let kinds = [HeadsetView::NotRunning, HeadsetView::Showing { pid: 5, other_tracker: true }, HeadsetView::Failed { reason: "why".into() }].map(|v| serde_json::to_string(&v).unwrap());
+        assert_eq!(kinds, [r#"{"kind":"not_running"}"#, r#"{"kind":"showing","pid":5,"other_tracker":true}"#, r#"{"kind":"failed","reason":"why"}"#]);
     }
 }

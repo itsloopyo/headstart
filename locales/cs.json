@@ -910,6 +910,7 @@
   "settings.stereo.headset.not_running": "SteamVR neběží. Spusť ho a nasaď si headset.",
   "settings.stereo.headset.off": "Chceš-li použít headset, zapni vlevo přepínač 3D.",
   "settings.stereo.headset.showing": "V headsetu běží {game}.",
+  "settings.stereo.headset.showing_other_tracker": "V headsetu běží {game}. Data posílá jiný tracker, takže pohyb hlavy přichází z něj.",
   "settings.stereo.headset.untracked": "SteamVR headset zatím nesleduje. Nasaď si ho.",
   "settings.stereo.headset.waiting": "Čeká se na hru, která se vykresluje ve 3D.",
   "settings.stereo.headset.windows_only": "HeadStart ukazuje hry v headsetu jen ve Windows.",

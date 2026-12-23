@@ -910,6 +910,7 @@
   "settings.stereo.headset.not_running": "SteamVR не запущено. Запустіть його й одягніть шолом.",
   "settings.stereo.headset.off": "Щоб користуватися шоломом, увімкніть ліворуч перемикач «3D».",
   "settings.stereo.headset.showing": "У шоломі показано {game}.",
+  "settings.stereo.headset.showing_other_tracker": "У шоломі показано {game}. Дані надсилає інший трекер, тому рухи голови беруться з нього.",
   "settings.stereo.headset.untracked": "SteamVR ще не відстежує шолом. Одягніть його.",
   "settings.stereo.headset.waiting": "Чекаємо на гру, що виводиться в 3D.",
   "settings.stereo.headset.windows_only": "HeadStart показує ігри в шоломі лише у Windows.",

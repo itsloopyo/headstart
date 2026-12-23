@@ -882,6 +882,7 @@
   "settings.stereo.headset.not_running": "SteamVR çalışmıyor. Başlat ve başlığı tak.",
   "settings.stereo.headset.off": "Başlığını kullanmak için soldaki “3D” düğmesini aç.",
   "settings.stereo.headset.showing": "Başlıkta gösterilen oyun: {game}.",
+  "settings.stereo.headset.showing_other_tracker": "Başlıkta gösterilen oyun: {game}. Başka bir tracker veri gönderiyor, bu yüzden kafa hareketi ondan geliyor.",
   "settings.stereo.headset.untracked": "SteamVR başlığı henüz takip etmiyor. Başlığı tak.",
   "settings.stereo.headset.waiting": "3D çizilen bir oyun bekleniyor.",
   "settings.stereo.headset.windows_only": "HeadStart oyunları başlıkta yalnızca Windows'ta gösterir.",

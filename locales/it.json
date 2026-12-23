@@ -882,6 +882,7 @@
   "settings.stereo.headset.not_running": "SteamVR non è in esecuzione. Avvialo e indossa il visore.",
   "settings.stereo.headset.off": "Attiva l'interruttore «3D» a sinistra per usare il tuo visore.",
   "settings.stereo.headset.showing": "{game} è mostrato nel visore.",
+  "settings.stereo.headset.showing_other_tracker": "{game} è mostrato nel visore. Un altro tracker sta inviando, quindi i movimenti della testa arrivano da quello.",
   "settings.stereo.headset.untracked": "SteamVR non segue ancora il visore. Indossalo.",
   "settings.stereo.headset.waiting": "In attesa di un gioco mostrato in 3D.",
   "settings.stereo.headset.windows_only": "HeadStart mostra i giochi in un visore solo su Windows.",

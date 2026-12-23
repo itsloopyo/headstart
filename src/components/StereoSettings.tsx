@@ -143,7 +143,8 @@ function saidOf(headset: HeadsetView, games: GameRow[]): string | null {
   if (headset.kind !== "showing") return t(`settings.stereo.headset.${headset.kind}`);
   // The list of games is read on a timer of its own, so a game can be on the screen before it.
   const game = games.find((g) => g.pid === headset.pid);
-  return game ? t("settings.stereo.headset.showing", { game: gameTitle(game) }) : null;
+  if (!game) return null;
+  return t(headset.other_tracker ? "settings.stereo.headset.showing_other_tracker" : "settings.stereo.headset.showing", { game: gameTitle(game) });
 }
 
 function Row({

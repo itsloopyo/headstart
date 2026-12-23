@@ -854,6 +854,7 @@
   "settings.stereo.headset.not_running": "SteamVR ไม่ได้ทำงานอยู่ ให้เปิดแล้วสวมแว่น VR",
   "settings.stereo.headset.off": "เปิดสวิตช์ “3D” ทางซ้ายเพื่อใช้แว่น VR ของคุณ",
   "settings.stereo.headset.showing": "กำลังแสดง {game} ในแว่น VR",
+  "settings.stereo.headset.showing_other_tracker": "กำลังแสดง {game} ในแว่น VR มีแทร็กเกอร์อื่นกำลังส่งข้อมูลอยู่ การเคลื่อนไหวของศีรษะจึงมาจากแทร็กเกอร์นั้น",
   "settings.stereo.headset.untracked": "SteamVR ยังไม่ได้ติดตามแว่น VR ให้สวมแว่น",
   "settings.stereo.headset.waiting": "กำลังรอเกมที่แสดงเป็น 3D",
   "settings.stereo.headset.windows_only": "HeadStart แสดงเกมในแว่น VR ได้บน Windows เท่านั้น",

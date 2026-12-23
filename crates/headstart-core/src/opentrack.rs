@@ -283,12 +283,13 @@ impl Receiver {
         self.shared.lock().unwrap().recent.iter().filter(|s| s.packet > after).copied().collect()
     }
 
-    /// When a packet last came from anywhere but `except`. A sender is forgotten once it has
-    /// been quiet for [`HEARD_KEPT`] when the next packet from anyone arrives, or once two
-    /// other senders have been heard since.
-    pub fn last_heard_except(&self, except: Option<SocketAddr>) -> Option<Instant> {
+    /// When a packet last came from a sender that is not one of `ours`, which is asked of each
+    /// sender with when it was last heard. A sender is forgotten once it has been quiet for
+    /// [`HEARD_KEPT`] when the next packet from anyone arrives, or once two other senders have
+    /// been heard since.
+    pub fn last_heard_except(&self, ours: impl Fn(SocketAddr, Instant) -> bool) -> Option<Instant> {
         let s = self.shared.lock().unwrap();
-        s.heard.iter().filter(|(a, _)| Some(*a) != except).map(|(_, at)| *at).max()
+        s.heard.iter().filter(|(from, at)| !ours(*from, *at)).map(|(_, at)| *at).max()
     }
 
     /// The recenters the tracker has announced so far. One that moves starts a filter fresh.
@@ -527,12 +528,14 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
-        let ours_addr = Some(ours.local_addr().unwrap());
-        assert_eq!(rx.last_heard_except(None), None);
+        let addr = ours.local_addr().unwrap();
+        let ours_addr = |from: SocketAddr, _: Instant| from == addr;
+        let nobody = |_: SocketAddr, _: Instant| false;
+        assert_eq!(rx.last_heard_except(nobody), None);
         ours.send_to(&packet([0.0; 6]), ("127.0.0.1", port)).unwrap();
         wait_for(1);
         assert_eq!(rx.last_heard_except(ours_addr), None, "only our own sender has sent");
-        assert!(rx.last_heard_except(None).is_some());
+        assert!(rx.last_heard_except(nobody).is_some());
         theirs.send_to(&packet([0.0; 6]), ("127.0.0.1", port)).unwrap();
         wait_for(2);
         let heard = rx.last_heard_except(ours_addr).expect("another sender was heard");
@@ -540,6 +543,7 @@ mod tests {
         ours.send_to(&packet([0.0; 6]), ("127.0.0.1", port)).unwrap();
         wait_for(3);
         assert_eq!(rx.last_heard_except(ours_addr), Some(heard), "our own packet is not another sender's");
+        assert_eq!(rx.last_heard_except(|_, at| at <= heard), rx.last_heard_except(nobody), "each sender is told with its own time");
     }
 
     fn trailer(counter: u8) -> Vec<u8> {

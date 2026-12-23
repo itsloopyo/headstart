@@ -910,6 +910,7 @@
   "settings.stereo.headset.not_running": "SteamVR не запущен. Запустите его и наденьте шлем.",
   "settings.stereo.headset.off": "Чтобы использовать шлем, включите слева переключатель «3D».",
   "settings.stereo.headset.showing": "В шлеме показывается {game}.",
+  "settings.stereo.headset.showing_other_tracker": "В шлеме показывается {game}. Данные шлёт другой трекер, поэтому движения головы берутся с него.",
   "settings.stereo.headset.untracked": "SteamVR пока не отслеживает шлем. Наденьте его.",
   "settings.stereo.headset.waiting": "Ждём игру, которая выводится в 3D.",
   "settings.stereo.headset.windows_only": "HeadStart показывает игры в шлеме только в Windows.",

@@ -882,6 +882,7 @@
   "settings.stereo.headset.not_running": "SteamVR läuft nicht. Starte es und setz das Headset auf.",
   "settings.stereo.headset.off": "Schalte links den Schalter „3D“ ein, um dein Headset zu nutzen.",
   "settings.stereo.headset.showing": "{game} wird im Headset gezeigt.",
+  "settings.stereo.headset.showing_other_tracker": "{game} wird im Headset gezeigt. Ein anderer Tracker sendet gerade, deshalb kommen die Kopfbewegungen von ihm.",
   "settings.stereo.headset.untracked": "SteamVR verfolgt das Headset noch nicht. Setz es auf.",
   "settings.stereo.headset.waiting": "Warte auf ein Spiel, das in 3D dargestellt wird.",
   "settings.stereo.headset.windows_only": "HeadStart zeigt Spiele nur unter Windows in einem Headset.",

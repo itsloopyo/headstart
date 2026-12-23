@@ -854,6 +854,7 @@
   "settings.stereo.headset.not_running": "SteamVR이 실행되고 있지 않습니다. 실행한 뒤 헤드셋을 쓰세요.",
   "settings.stereo.headset.off": "헤드셋을 사용하려면 왼쪽의 ‘3D’ 스위치를 켜세요.",
   "settings.stereo.headset.showing": "헤드셋에 표시 중: {game}",
+  "settings.stereo.headset.showing_other_tracker": "헤드셋에 {game} 게임을 표시하고 있습니다. 다른 트래커가 신호를 보내고 있어서 머리 움직임은 그 트래커에서 옵니다.",
   "settings.stereo.headset.untracked": "SteamVR이 아직 헤드셋을 추적하지 않습니다. 헤드셋을 쓰세요.",
   "settings.stereo.headset.waiting": "3D로 그려지는 게임을 기다리는 중입니다.",
   "settings.stereo.headset.windows_only": "HeadStart는 Windows에서만 게임을 헤드셋에 표시합니다.",
