@@ -11,8 +11,11 @@ use headstart_webcam::session::MoveFilter;
 use serde::Deserialize;
 
 use super::checked::{Amount, CountsPerDegree, CurveSide, Fov, GameKey, LanguageCode, Players, Port, RecenterKey, SendPort, Sensitivity};
+use super::checked::{StereoDepth, StereoHudDepth, StereoPopOut};
+use super::StereoTable;
 use super::{BoxArtTable, File, MouseLookTable, TrackerSmoothing, TrackerTable, WebcamAxisResponse, WebcamSmoothing, WebcamTable};
 use crate::boxart::RawArtId;
+use crate::stereo::Output;
 
 /// One change to one setting, as the page sends it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -80,6 +83,13 @@ pub enum Setting {
     /// presets gives them. The sensitivities stay.
     WebcamResponseCurves([Curve; 6]),
     MouseLook { exe: String, field: MouseLookField },
+    /// Whether games are drawn in 3D.
+    StereoEnabled(bool),
+    StereoOutput(Output),
+    StereoDepth(f64),
+    StereoPopOut(f64),
+    StereoHudDepth(f64),
+    StereoSwapEyes(bool),
     /// Keeps this game's old standalone head tracking mod beside Headstart, by the catalog's
     /// game key.
     KeepOldMod(String),
@@ -140,6 +150,12 @@ pub enum Key {
     /// Every axis goes out as tracked again.
     WebcamResponseAll,
     MouseLook { exe: String, field: MouseLookKey },
+    StereoEnabled,
+    StereoOutput,
+    StereoDepth,
+    StereoPopOut,
+    StereoHudDepth,
+    StereoSwapEyes,
     /// Offers again to uninstall this game's old standalone mod.
     KeepOldMod { game: String },
     BoxArtAsk,
@@ -172,6 +188,23 @@ impl Edit {
             self,
             Edit::Set { setting: Setting::TrackerSmoothingPlayer { .. } | Setting::TrackerSmoothingAmount(_) }
                 | Edit::Reset { key: Key::TrackerSmoothingPlayers | Key::TrackerSmoothingAmount }
+        )
+    }
+
+    /// The 3D settings, which every game reads from a file of their own (`crate::stereo`).
+    pub fn touches_stereo(&self) -> bool {
+        matches!(
+            self,
+            Edit::Set {
+                setting: Setting::StereoEnabled(_)
+                    | Setting::StereoOutput(_)
+                    | Setting::StereoDepth(_)
+                    | Setting::StereoPopOut(_)
+                    | Setting::StereoHudDepth(_)
+                    | Setting::StereoSwapEyes(_)
+            } | Edit::Reset {
+                key: Key::StereoEnabled | Key::StereoOutput | Key::StereoDepth | Key::StereoPopOut | Key::StereoHudDepth | Key::StereoSwapEyes
+            }
         )
     }
 
@@ -291,6 +324,12 @@ impl File {
                     MouseLookField::PauseOnCursor(v) => t.pause_on_cursor = Some(*v),
                 }
             }
+            Setting::StereoEnabled(on) => self.stereo_mut().enabled = Some(*on),
+            Setting::StereoOutput(output) => self.stereo_mut().output = Some(*output),
+            Setting::StereoDepth(depth) => self.stereo_mut().depth = Some(StereoDepth::new(*depth)?),
+            Setting::StereoPopOut(pop_out) => self.stereo_mut().pop_out = Some(StereoPopOut::new(*pop_out)?),
+            Setting::StereoHudDepth(depth) => self.stereo_mut().hud_depth = Some(StereoHudDepth::new(*depth)?),
+            Setting::StereoSwapEyes(on) => self.stereo_mut().swap_eyes = Some(*on),
         }
         Ok(())
     }
@@ -357,6 +396,12 @@ impl File {
                     MouseLookKey::PauseOnCursor => t.pause_on_cursor = None,
                 }
             }
+            Key::StereoEnabled => self.stereo_mut().enabled = None,
+            Key::StereoOutput => self.stereo_mut().output = None,
+            Key::StereoDepth => self.stereo_mut().depth = None,
+            Key::StereoPopOut => self.stereo_mut().pop_out = None,
+            Key::StereoHudDepth => self.stereo_mut().hud_depth = None,
+            Key::StereoSwapEyes => self.stereo_mut().swap_eyes = None,
         }
         Ok(())
     }
@@ -371,6 +416,10 @@ impl File {
 
     fn mouse_look_mut(&mut self, exe: &str) -> &mut MouseLookTable {
         self.mouse_look.get_or_insert_with(Default::default).entry(exe.to_string()).or_default()
+    }
+
+    fn stereo_mut(&mut self) -> &mut StereoTable {
+        self.stereo.get_or_insert_with(Default::default)
     }
 
     fn tracker_smoothing_mut(&mut self) -> &mut TrackerSmoothing {

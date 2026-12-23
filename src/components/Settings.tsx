@@ -36,6 +36,7 @@ import { Said, T, problemOf, t, type Told } from "@/lib/i18n";
 import { publishDefaults } from "@/lib/defaults";
 import { Failed } from "./Failed";
 import { HeadstartGroup } from "./HeadstartSettings";
+import { StereoGroup } from "./StereoSettings";
 import { NoticeLine, Problem, Segmented, outcomeNotice, type Notice } from "./OptionControls";
 import { OptionValue } from "./OptionValue";
 import { smallButton } from "./buttons";
@@ -134,6 +135,8 @@ export const Settings = memo(function Settings({ catalog }: { catalog: CatalogBa
       )}
 
       <HeadstartGroup catalog={catalog} />
+
+      <StereoGroup />
 
       {error && (
         <Problem>

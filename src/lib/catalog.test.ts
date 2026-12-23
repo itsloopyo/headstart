@@ -46,7 +46,7 @@ function running(name: string, supported = true, javaMain: string | null = null)
     title: "",
     exe_path: null,
     engine: null,
-    info: { engine: "unknown", label: "", supported, backend: "", profile: supported ? { state: "untested" } : null },
+    info: { engine: "unknown", label: "", supported, backend: "", profile: supported ? { state: "untested" } : null, stereo: false },
     probe_error: null,
     backend_loaded: false,
     auto_note: null,

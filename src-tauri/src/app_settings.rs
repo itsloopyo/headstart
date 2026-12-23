@@ -10,7 +10,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::settings::{self, ChangeError, Edit, LoadError, Setting};
-use crate::{language, tray, webcam, App};
+use crate::{applog, language, tray, webcam, App};
 
 /// Headstart's settings, or why settings.toml could not be read. Until it reads, nothing runs:
 /// no tracker port, no Auto inject, no loading into games, and every command but the error
@@ -19,6 +19,17 @@ use crate::{language, tray, webcam, App};
 pub enum SettingsSlot {
     Ready(settings::Store),
     Unreadable(LoadError),
+}
+
+impl SettingsSlot {
+    /// Has the games read these 3D settings: after settings.toml was read, which may have been
+    /// edited by hand. A change made here writes them itself (`settings::Store::change`).
+    pub fn write_stereo(&mut self) {
+        let SettingsSlot::Ready(store) = self else { return };
+        if let Err(e) = store.write_stereo() {
+            applog::line(&format!("games do not have the 3D settings: {e}"));
+        }
+    }
 }
 
 const SETTINGS_UNREAD: &str = "HeadStart could not read its settings, so it does nothing until settings.toml is fixed or moved aside";
@@ -74,6 +85,7 @@ impl App {
     fn reload_with(&self, load: impl FnOnce() -> SettingsSlot) {
         let mut held = self.settings.lock();
         *held = load();
+        held.write_stereo();
         language::follow(&held);
     }
 
@@ -213,6 +225,7 @@ pub async fn settings_start_with_defaults(app: AppHandle) -> Result<SettingsStat
                     slot(settings::load())
                 }
             };
+            held.write_stereo();
             language::follow(&held);
         }
         follow_settings(&app, true, true, true)?;
@@ -257,5 +270,16 @@ mod tests {
         reload.join().unwrap();
         assert!(read.load(Ordering::SeqCst));
         assert!(app.ready().is_err());
+    }
+
+    #[test]
+    fn a_hand_edit_of_the_3d_settings_reaches_the_games_as_it_is_loaded() {
+        let app = auto_app();
+        let SettingsState::Ready { view } = app.settings_state() else { panic!("the settings read") };
+        let path = std::path::PathBuf::from(&view.path);
+        std::fs::write(&path, format!("version = {}\n\n[stereo]\noutput = \"top-bottom\"\n", settings::VERSION)).unwrap();
+        app.reload_with(|| slot(settings::Store::load(path.clone())));
+        let told = std::fs::read_to_string(crate::stereo::file_in(path.parent().unwrap())).unwrap();
+        assert!(told.contains("Output=top-bottom"), "{told}");
     }
 }

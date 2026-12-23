@@ -121,7 +121,7 @@ const fear: GameRow = {
   title: "F.E.A.R. v1.08",
   exe_path: "C:\\G\\FEAR.exe",
   engine: null,
-  info: { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "named", game: "F.E.A.R.", manual_anticheat: null } },
+  info: { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", stereo: false, profile: { state: "named", game: "F.E.A.R.", manual_anticheat: null } },
   probe_error: null,
   backend_loaded: false,
   auto_note: null,

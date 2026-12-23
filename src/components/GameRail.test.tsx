@@ -38,7 +38,7 @@ const game = (extra: Partial<GameRow> = {}): GameRow => ({
   title: "F.E.A.R. v1.08",
   exe_path: "C:\\G\\FEAR.exe",
   engine: null,
-  info: { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "named", game: "F.E.A.R." } },
+  info: { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", stereo: false, profile: { state: "named", game: "F.E.A.R." } },
   probe_error: null,
   backend_loaded: false,
   auto_note: null,
@@ -92,7 +92,7 @@ const subtitle = () => container.querySelector("li button span.min-w-0 span.text
 
 describe("GameRail", () => {
   it("puts a window with no profile under the other windows, whatever engine it seems to have", async () => {
-    const opentrack = game({ name: "opentrack", title: "opentrack 2023.3.0", info: { engine: "openvr", label: "OpenVR", supported: false, backend: "", profile: null } });
+    const opentrack = game({ name: "opentrack", title: "opentrack 2023.3.0", info: { engine: "openvr", label: "OpenVR", supported: false, backend: "", stereo: false, profile: null } });
     await render(opentrack);
     expect(container.textContent).not.toContain("Not supported yet");
     expect(container.textContent).not.toContain("opentrack");
@@ -103,7 +103,7 @@ describe("GameRail", () => {
 
   it("marks a parked pre-release game as Pre-release, without the reason", async () => {
     const why = "Pre-release, parked until its profile is fixed: the gun swings";
-    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "named" as const, game: "F.E.A.R.", prerelease: "the gun swings" } };
+    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", stereo: false, profile: { state: "named" as const, game: "F.E.A.R.", prerelease: "the gun swings" } };
     await render(game({ info, parked: why, auto_note: why }));
     expect(subtitle()).toBe("Pre-release");
     expect(container.innerHTML).not.toContain("the gun swings");
@@ -111,7 +111,7 @@ describe("GameRail", () => {
 
   it("marks a game no profile names as having none yet, or as untested in a development build", async () => {
     const why = "No profile names this game yet, so HeadStart does not turn head tracking on in it";
-    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "untested" as const } };
+    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", stereo: false, profile: { state: "untested" as const } };
     await render(game({ info, parked: why, auto_note: why }));
     expect(subtitle()).toBe("LithTech, no profile yet");
     await render(game({ info }));
@@ -126,12 +126,12 @@ describe("GameRail", () => {
   it("says head tracking is loaded, and untested where no profile names the game, and else names the engine", async () => {
     await render(game({ backend_loaded: true, auto_note: "Auto inject turned it on" }));
     expect(subtitle()).toBe("Head tracking loaded");
-    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "untested" as const } };
+    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", stereo: false, profile: { state: "untested" as const } };
     await render(game({ info, backend_loaded: true }));
     expect(subtitle()).toBe("Head tracking loaded, untested");
     await render(game());
     expect(subtitle()).toBe("LithTech");
-    const byExe = { engine: "unknown", label: "Assassin's Creed Unity", supported: true, backend: "AnvilNext engine backend", profile: { state: "named" as const, game: "Assassin's Creed Unity" } };
+    const byExe = { engine: "unknown", label: "Assassin's Creed Unity", supported: true, backend: "AnvilNext engine backend", stereo: false, profile: { state: "named" as const, game: "Assassin's Creed Unity" } };
     await render(game({ info: byExe }));
     expect(subtitle()).toBe("Head tracking is off");
     await render(game({ info: byExe, probe_error: "access denied" }));

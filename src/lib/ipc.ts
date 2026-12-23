@@ -101,6 +101,8 @@ interface EngineInfo {
   profile: Profiled | null;
   /** The game's key, where it loads HeadStart's plugin itself, which Play puts in it once the player has set it up. */
   plugin?: string | null;
+  /** 3D works in the game: its backend draws it, and its profile does not turn it off. */
+  stereo: boolean;
 }
 
 /** HeadStart's plugin in a game that loads it itself. */
@@ -445,8 +447,28 @@ export interface SettingsView {
   /** The games whose old standalone mod the player keeps beside Headstart, by "<backend>/<game name>". */
   kept_old_mods: string[];
   box_art: BoxArtSettings;
+  stereo: StereoSettings;
   /** settings.toml's path. */
   path: string;
+}
+
+/** How the two eyes' pictures are drawn for the display. */
+export type StereoOutput = "half-side-by-side" | "full-side-by-side" | "top-bottom" | "row-interleaved" | "red-cyan" | "steamvr";
+
+/** Games drawn in 3D, for every game Headstart is in at once. */
+export interface StereoSettings {
+  enabled: boolean;
+  output: StereoOutput;
+  /** How far apart the eyes' pictures of the far distance are, in percent of the picture's width. */
+  depth: number;
+  /** How much stands out in front of the screen, 1 as the game's own distances have it. */
+  pop_out: number;
+  /** Where the HUD sits, in percent of the picture's width: below 0 in front of the screen, above 0 behind it. */
+  hud_depth: number;
+  swap_eyes: boolean;
+  set: { output: boolean; depth: boolean; pop_out: boolean; hud_depth: boolean };
+  /** Why games do not have these settings, or null once they do. */
+  unwritten: string | null;
 }
 
 interface BoxArtSettings {
@@ -499,6 +521,9 @@ export type Setting =
   | { key: "keep_old_mod"; value: string }
   | { key: "box_art_ask"; value: boolean }
   | { key: "box_art_offered"; value: ArtId[] }
+  | { key: "stereo_enabled" | "stereo_swap_eyes"; value: boolean }
+  | { key: "stereo_output"; value: StereoOutput }
+  | { key: "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth"; value: number }
   | {
       key: "mouse_look";
       value: {
@@ -538,7 +563,8 @@ export type SettingKey =
   | { key: "mouse_look"; exe: string; field: MouseLookKey }
   | { key: "keep_old_mod"; game: string }
   | { key: "box_art_ask" }
-  | { key: "box_art_offered" };
+  | { key: "box_art_offered" }
+  | { key: "stereo_enabled" | "stereo_output" | "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth" | "stereo_swap_eyes" };
 
 /** One change to one setting. Reset removes it from the file, so it takes its default. */
 export type SettingsEdit = { kind: "set"; setting: Setting } | { kind: "reset"; key: SettingKey };

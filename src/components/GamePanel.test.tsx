@@ -5,6 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stereoOff } from "@/lib/testStereo";
 import type { GameRow } from "@/lib/ipc";
 
 const ipcMock = vi.hoisted(() => ({
@@ -16,11 +17,13 @@ const ipcMock = vi.hoisted(() => ({
   openPath: vi.fn(),
   reportFiles: vi.fn(),
   shownText: vi.fn(),
+  settingsState: vi.fn(),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
 vi.mock("./GameOptions", () => ({ GameOptions: () => null }));
 vi.mock("./MouseLook", () => ({ MouseLook: () => null }));
 
+import { loadSettings, resetSettingsStore } from "@/lib/settings";
 import { GamePanel } from "./GamePanel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -33,6 +36,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   for (const f of Object.values(ipcMock)) f.mockReset();
+  resetSettingsStore();
   ipcMock.gameStatus.mockResolvedValue({ loaded: false, status: null, log: "l" });
   ipcMock.gameOptions.mockRejectedValue("not read in this test");
   ipcMock.oldmodCheck.mockResolvedValue(null);
@@ -49,7 +53,7 @@ const game = (manual: string | null, extra: Partial<GameRow> = {}): GameRow => (
   title: "F.E.A.R. v1.08",
   exe_path: "C:\\G\\FEAR.exe",
   engine: null,
-  info: { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "named", game: "F.E.A.R.", manual_anticheat: manual } },
+  info: { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", stereo: false, profile: { state: "named", game: "F.E.A.R.", manual_anticheat: manual } },
   probe_error: null,
   backend_loaded: false,
   auto_note: null,
@@ -131,6 +135,45 @@ describe("a game's page", () => {
     expect(ipcMock.enableGame).not.toHaveBeenCalled();
   });
 
+  it("says 3D does not work in the game while 3D is on, where it does not", async () => {
+    const line = "3D does not work in this game yet.";
+    const info = game(null).info!;
+    const turn3d = async (enabled: boolean) => {
+      ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled } } });
+      await act(() => loadSettings());
+    };
+    await turn3d(false);
+    await render(game(null));
+    expect(container.textContent).not.toContain(line);
+    await turn3d(true);
+    expect(container.textContent).toContain(line);
+    await render(game(null, { info: { ...info, stereo: true } }));
+    expect(container.textContent).not.toContain(line);
+    await render(game(null, { info: { ...info, supported: false, backend: "none", profile: null } }));
+    expect(container.textContent).not.toContain(line);
+    await render(game(null, { parked: "a pre-release game" }));
+    expect(container.textContent).not.toContain(line);
+  });
+
+  it("goes by what the backend found of 3D once it is in the game", async () => {
+    const line = "3D does not work in this game yet.";
+    const info = { ...game(null).info!, stereo: true };
+    const found = (off: string | null) => {
+      const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [{ name: "stereo", off, failed: false }] };
+      ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
+    };
+    ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled: true } } });
+    await act(() => loadSettings());
+    found("the game draws with Direct3D12, and 3D needs Direct3D 11");
+    await render(game(null, { info, backend_loaded: true }));
+    expect(container.textContent).toContain(line);
+    expect(container.textContent).toContain("The game can be drawn in 3D: off");
+    found(null);
+    await render(game(null, { pid: 4322, info, backend_loaded: true }));
+    expect(container.textContent).not.toContain(line);
+    expect(container.textContent).toContain("The game can be drawn in 3D");
+  });
+
   it("turns any other game on at once", async () => {
     ipcMock.enableGame.mockResolvedValue({ pid: 4321, relay_port: 5000, log: "l" });
     const onWarn = vi.fn();
@@ -155,7 +198,7 @@ describe("a game's page", () => {
   it("says a pre-release game is parked, with what is still wrong, and offers no way to turn it on", async () => {
     const why = "Pre-release, parked until its profile is fixed: the gun swings";
     const profile = { state: "named" as const, game: "F.E.A.R.", prerelease: "the gun swings" };
-    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile };
+    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", stereo: false, profile };
     await render(game(null, { info, parked: why, auto_note: why }));
     const note = container.querySelector('[role="note"]')!;
     expect(note.textContent).toContain("Pre-release, parked");
@@ -170,7 +213,7 @@ describe("a game's page", () => {
 
   it("never offers to turn on a game that loads the plugin itself, and offers to set it up there", async () => {
     ipcMock.pluginState.mockResolvedValue({ set_up: false, in_game: false, profiles: 1, skipped: [] });
-    const info = { engine: "unknown", label: "Euro Truck Simulator 2", supported: true, backend: "Prism3D backend", profile: { state: "named" as const, game: "Euro Truck Simulator 2" }, plugin: "prism3d/Euro Truck Simulator 2" };
+    const info = { engine: "unknown", label: "Euro Truck Simulator 2", supported: true, backend: "Prism3D backend", stereo: false, profile: { state: "named" as const, game: "Euro Truck Simulator 2" }, plugin: "prism3d/Euro Truck Simulator 2" };
     await render(game(null, { info, auto_note: { key: "plugin.needed", args: { game: "Euro Truck Simulator 2" } } }));
     expect(turnOn()).toBeUndefined();
     expect(ipcMock.pluginState).toHaveBeenCalledWith("prism3d/Euro Truck Simulator 2");
@@ -194,7 +237,7 @@ describe("a game's page", () => {
   });
 
   it("does not say the engine is unknown in a game its backend knows by its exe", async () => {
-    const info = { engine: "unknown", label: "Assassin's Creed Unity", supported: true, backend: "AnvilNext engine backend", profile: { state: "named" as const, game: "Assassin's Creed Unity" } };
+    const info = { engine: "unknown", label: "Assassin's Creed Unity", supported: true, backend: "AnvilNext engine backend", stereo: false, profile: { state: "named" as const, game: "Assassin's Creed Unity" } };
     await render(game(null, { name: "ACU", info }));
     expect(container.querySelector("header p")!.textContent).toBe("ACU.exe");
     await render(game(null, { name: "ACU", info: { ...info, supported: false, backend: "none", profile: null } }));
@@ -203,7 +246,7 @@ describe("a game's page", () => {
 
   it("offers a game no profile names only a profile request, and a try in a development build", async () => {
     const why = "No profile names this game yet, so HeadStart does not turn head tracking on in it";
-    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", profile: { state: "untested" as const } };
+    const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", stereo: false, profile: { state: "untested" as const } };
     const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text);
     const tryIt = "Try it. If it doesn't work, I'll ask for a profile";
     await render(game(null, { info, parked: why, auto_note: why }));

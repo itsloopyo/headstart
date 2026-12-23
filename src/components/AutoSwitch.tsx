@@ -22,7 +22,7 @@ export function recenterTip(key: string): string {
   return t("tip.recenter", { keys: listText(key.split(", "), "disjunction") });
 }
 
-/** The controls at the top of the rail, on every page: Auto inject, Auto webcam, Auto update and
+/** The controls at the top of the rail, on every page: Auto inject, Auto webcam, 3D, Auto update and
  * Start with Windows, then the recenter key, the webcam to use, the ports and whose curves to use.
  * Auto inject, Auto webcam and the recenter key have a speech bubble beside each the first time
  * Headstart opens. Once those bubbles are read and the question about the webcam is settled, the
@@ -96,6 +96,20 @@ export function AutoSwitches({
               )
             }
           />
+          <AutoSwitch
+            id="rail-stereo"
+            label={t("auto.switch.stereo.label")}
+            description={t("auto.switch.stereo.help")}
+            on={settings.stereo.enabled}
+            onChange={(on) =>
+              void change(on ? { kind: "set", setting: { key: "stereo_enabled", value: true } } : { kind: "reset", key: { key: "stereo_enabled" } })
+            }
+          />
+          {settings.stereo.unwritten && (
+            <p role="alert" className="selectable px-3 pb-1 text-xs text-fault">
+              <Failed lead="auto.switch.stereo.unwritten" why={settings.stereo.unwritten} />
+            </p>
+          )}
           <AutoSwitch
             id="rail-auto-update"
             label={t("auto.switch.update.label")}

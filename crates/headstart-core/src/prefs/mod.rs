@@ -18,7 +18,7 @@ pub mod game;
 pub mod ini;
 pub mod keys;
 pub mod profile;
-pub(crate) mod store;
+pub mod store;
 
 #[cfg(test)]
 mod fixtures;

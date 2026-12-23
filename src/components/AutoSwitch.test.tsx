@@ -5,6 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stereoOff } from "@/lib/testStereo";
 import type { CameraInfo, SettingsView, StartupView, WebcamView } from "@/lib/ipc";
 
 const changeSetting = vi.hoisted(() => vi.fn());
@@ -57,6 +58,7 @@ const settings = (webcam: Partial<SettingsView["webcam"]> = {}) =>
     tracker_port_set: false,
     tracker_response: false,
     webcam: { camera: null, auto_start: true, send_port: null, ...webcam },
+    stereo: stereoOff(),
   }) as SettingsView;
 /** The first-start bubbles are read, and with `sentOff` the send-off after them too. */
 const read = (sentOff = true) => {
@@ -183,6 +185,30 @@ describe("the Auto inject and Auto webcam switches", () => {
     resetTips();
     await show(settings());
     expect(bubble()).toBeNull();
+  });
+
+  it("have the 3D switch below them, off until it is turned on and reset when it is turned off", async () => {
+    read();
+    await show(settings());
+    const ids = [...container.querySelectorAll('[role="switch"]')].map((b) => b.getAttribute("aria-labelledby"));
+    expect(ids.slice(0, 3)).toEqual(["rail-auto-label", "rail-auto-webcam-label", "rail-stereo-label"]);
+    expect(container.querySelector("#rail-stereo-label")!.textContent).toBe("3D");
+    expect(container.querySelector("#rail-stereo-desc")!.textContent).toBe("Draws games for a 3D display, 3D glasses or a VR headset.");
+    expect(sw("rail-stereo").getAttribute("aria-checked")).toBe("false");
+    await click(sw("rail-stereo"));
+    expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "stereo_enabled", value: true } });
+    await show({ ...settings(), stereo: { ...stereoOff(), enabled: true } });
+    expect(sw("rail-stereo").getAttribute("aria-checked")).toBe("true");
+    await click(sw("rail-stereo"));
+    expect(changeSetting).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "stereo_enabled" } });
+  });
+
+  it("say when the games were not given the 3D settings, and why", async () => {
+    read();
+    await show(settings());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await show({ ...settings(), stereo: { ...stereoOff(), unwritten: "making C:\\R\\games: Access is denied." } });
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not pass your 3D settings on to your games.making C:\\R\\games: Access is denied.");
   });
 
   it("turn Auto inject off and Auto webcam off and back to its default", async () => {

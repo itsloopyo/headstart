@@ -42,6 +42,8 @@ struct ManifestFile {
     #[serde(default)]
     needs_profile: bool,
     #[serde(default)]
+    stereo: bool,
+    #[serde(default)]
     game: Vec<GameFile>,
 }
 
@@ -111,6 +113,9 @@ pub struct Backend {
     pub dll_x86: Option<PathBuf>,
     /// The backend refuses a game no profile names, so Headstart does not offer it one.
     pub needs_profile: bool,
+    /// The backend draws its games in 3D, but for one whose profile says it does not
+    /// (`CatalogGame::stereo_off`).
+    pub stereo: bool,
     pub games: Vec<Game>,
     /// The profiles in its `profiles` folder, read by `Backends::load`.
     pub profiles: Vec<CatalogGame>,
@@ -261,6 +266,7 @@ pub fn parse(folder: &str, manifest: &Path, text: &str) -> Result<Backend, Strin
         dll,
         dll_x86,
         needs_profile: m.needs_profile,
+        stereo: m.stereo,
         games,
         profiles: Vec::new(),
     })
@@ -337,6 +343,8 @@ pub struct EngineInfo {
     /// The game loads the backend itself, as a plugin the player sets up (`scs`): HeadStart loads
     /// nothing into it.
     pub plugin: Option<String>,
+    /// 3D works in the game: its backend draws it, and its profile does not turn it off.
+    pub stereo: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -459,7 +467,7 @@ impl Backends {
             prerelease,
             online_warning,
         };
-        let info = EngineInfo { engine: engine.engine, label: entry.name.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: None };
+        let info = EngineInfo { engine: engine.engine, label: entry.name.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: None, stereo: false };
         Ok((Identity { engine, info, dll }, Some(entry.clone())))
     }
 
@@ -495,6 +503,7 @@ impl Backends {
                 backend: "none".to_string(),
                 profile: None,
                 plugin: None,
+                stereo: false,
             };
             return Ok(Identity { engine, info, dll: None });
         };
@@ -520,7 +529,9 @@ impl Backends {
             Profiled::Named { game, .. } if b.name == crate::scs::BACKEND => Some(format!("{}/{game}", b.name)),
             _ => None,
         };
-        let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin };
+        let stereo_off = matches!(&profile, Profiled::Named { path, .. } if b.profiles.iter().any(|p| p.path == *path && p.stereo_off));
+        let stereo = b.stereo && dll.is_some() && !stereo_off;
+        let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin, stereo };
         Ok(Identity { engine, info, dll })
     }
 }
@@ -1085,6 +1096,33 @@ files = ["../Data/*.pak"]
         assert!(!other.info.supported && other.dll.is_none());
         assert_eq!(other.info.backend, "Java (it needs a profile, and none names this game)");
         assert_eq!(other.info.profile, Some(Profiled::Untested));
+    }
+
+    #[test]
+    fn says_whether_3d_works_in_a_game() {
+        let works = |manifest: &str, profiles: Vec<CatalogGame>, process: &Probe| {
+            let mut set = backends(&[("g", manifest)]);
+            set.list[0].profiles = profiles;
+            set.identify_with(process, &fake_fs(&[]), &NoProcess).unwrap().info.stereo
+        };
+        let manifest = |keys: &str| format!("name = \"g\"\nlabel = \"G\"\ndll = \"g.dll\"\n{keys}[[game]]\nlabel = \"G\"\nexe = [\"Example*.exe\"]\n");
+        let in_3d = manifest("stereo = true\n");
+        let example = probe("Example.exe");
+        assert!(!works(&manifest(""), vec![], &example), "a backend that does not say so does not draw 3D");
+        assert!(works(&in_3d, vec![], &example));
+        assert!(!works(&in_3d, vec![], &probe("Other.exe")), "no backend claims it");
+        assert!(!works(&in_3d, vec![], &Probe { x86: true, ..probe("Example.exe") }), "no DLL to load into it");
+        let refuses = CatalogGame { stereo_off: true, path: PathBuf::from("Example2.toml"), ..profile("Two", "Example2.exe") };
+        let both = vec![CatalogGame { path: PathBuf::from("Example.toml"), ..profile("One", "Example.exe") }, refuses];
+        assert!(works(&in_3d, both.clone(), &example));
+        assert!(!works(&in_3d, both, &probe("Example2.exe")), "its profile turns 3D off");
+    }
+
+    #[test]
+    fn the_unity_backend_draws_3d() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/unity");
+        let text = std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap();
+        assert!(parse("unity", &folder.join(MANIFEST_NAME), &text).unwrap().stereo);
     }
 
     #[test]

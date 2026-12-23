@@ -31,17 +31,21 @@ use headstart_webcam::session::MoveFilter;
 use serde::{Deserialize, Serialize};
 
 use checked::{Amount, ArtIds, CountsPerDegree, CurveSide, Fov, GameKeys, LanguageCode, Port, RecenterKey, SendPort, Sensitivity};
+use checked::{StereoDepth, StereoHudDepth, StereoPopOut};
 pub use checked::Players;
 pub use edit::{Edit, Key, Setting};
 use legacy::carry_over;
 pub use view::{AxisResponseValues, MouseLookValues, View, WebcamValues};
+use view::StereoSet;
 use view::{MouseLookSet, TrackerSmoothingSet, TrackerSmoothingValues, WebcamSet};
+
+use crate::stereo::{self, Output, Stereo};
 
 /// Tauri's bundle identifier, which names the app data folders (tauri.conf.json).
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 21;
+pub const VERSION: i64 = 22;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# HeadStart's settings. HeadStart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -147,6 +151,27 @@ pub struct File {
     pub old_mods: Option<OldModsTable>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub box_art: Option<BoxArtTable>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stereo: Option<StereoTable>,
+}
+
+/// Games drawn in 3D, for every game HeadStart is in at once.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StereoTable {
+    /// Missing is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<Output>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<StereoDepth>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pop_out: Option<StereoPopOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hud_depth: Option<StereoHudDepth>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swap_eyes: Option<bool>,
 }
 
 /// The Games page's offer to download box art from Steam or the Microsoft Store.
@@ -492,6 +517,31 @@ impl File {
         }
     }
 
+    pub fn stereo(&self) -> Stereo {
+        let (d, unset) = (Stereo::default(), StereoTable::default());
+        let s = self.stereo.as_ref().unwrap_or(&unset);
+        Stereo {
+            enabled: s.enabled.unwrap_or(d.enabled),
+            output: s.output.unwrap_or(d.output),
+            depth: s.depth.map_or(d.depth, StereoDepth::get),
+            pop_out: s.pop_out.map_or(d.pop_out, StereoPopOut::get),
+            hud_depth: s.hud_depth.map_or(d.hud_depth, StereoHudDepth::get),
+            swap_eyes: s.swap_eyes.unwrap_or(d.swap_eyes),
+        }
+    }
+
+    /// Which of the 3D settings with a Reset beside them the player set.
+    fn stereo_set(&self) -> StereoSet {
+        let unset = StereoTable::default();
+        let s = self.stereo.as_ref().unwrap_or(&unset);
+        StereoSet {
+            output: s.output.is_some(),
+            depth: s.depth.is_some(),
+            pop_out: s.pop_out.is_some(),
+            hud_depth: s.hud_depth.is_some(),
+        }
+    }
+
     /// Drops tables left with nothing set, so the writer puts no empty headers in the file.
     fn prune(&mut self) {
         if let Some(t) = &mut self.tracker {
@@ -526,6 +576,9 @@ impl File {
             if m.is_empty() {
                 self.mouse_look = None;
             }
+        }
+        if self.stereo.as_ref().is_some_and(|s| *s == StereoTable::default()) {
+            self.stereo = None;
         }
         if self.favourite_games.as_ref().is_some_and(|g| g.get().is_empty()) {
             self.favourite_games = None;
@@ -593,7 +646,7 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
         // 12 quiet_games, version 13 told_about_minimize, version 14 the name headlock for the webcam
         // engine hold, which is still read, version 15 test_updates, version 16 the webcam's share, version 17 firewall_warning,
         // version 18 the webcam's response, version 19 the tracker's response, version 20
-        // plugin_games, and version 21 prerelease_games, so a version 2 to 20 file reads as it stands.
+        // plugin_games, version 21 prerelease_games, and version 22 stereo, so a version 2 to 21 file reads as it stands.
         Some(toml::Value::Integer(v)) if (2..=VERSION).contains(v) => {}
         Some(toml::Value::Integer(1)) => {
             if let Some(without) = without_v1_webcam_tracker(table).map_err(unreadable)? {
@@ -624,6 +677,8 @@ pub struct Store {
     file: File,
     /// `None` when there is no file.
     bytes: Option<Vec<u8>>,
+    /// Why the games do not have these 3D settings, until they do (`crate::stereo`).
+    stereo_unwritten: Option<String>,
 }
 
 fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
@@ -648,7 +703,7 @@ impl Store {
         if file == (File { version: VERSION, ..File::default() }) {
             return Store::load(path);
         }
-        let mut store = Store { path, file: File { version: VERSION, ..File::default() }, bytes: None };
+        let mut store = Store { path, file: File { version: VERSION, ..File::default() }, bytes: None, stereo_unwritten: None };
         let text = file.text();
         store.write(&text).map_err(|m| unreadable(&store.path, m))?;
         store.file = file;
@@ -668,15 +723,26 @@ impl Store {
                 parse(text, &path)?
             }
         };
-        Ok(Store { path, file, bytes })
+        Ok(Store { path, file, bytes, stereo_unwritten: None })
     }
 
     pub fn file(&self) -> &File {
         &self.file
     }
 
-    /// Applies one edit and writes the file. On any error the file on disk and this copy
-    /// are left as they were.
+    fn stereo_path(&self) -> PathBuf {
+        stereo::file_in(self.path.parent().expect("settings.toml is in a folder"))
+    }
+
+    /// Has the games' file of the 3D settings hold these. Why it could not shows in the view.
+    pub fn write_stereo(&mut self) -> Result<(), String> {
+        let put = stereo::put(&self.stereo_path(), &self.file.stereo());
+        self.stereo_unwritten = put.as_ref().err().cloned();
+        put
+    }
+
+    /// Applies one edit and writes the file, after the games' file of the 3D settings where the
+    /// edit is to one of those. On any error the files on disk and this copy are left as they were.
     pub fn change(&mut self, edit: &Edit) -> Result<(), ChangeError> {
         let failed = |message: String| ChangeError::Failed { message };
         let now = read_bytes(&self.path).map_err(|e| failed(format!("HeadStart could not read {}: {e}", self.path.display())))?;
@@ -689,9 +755,21 @@ impl Store {
         let text = file.text();
         let reread = parse(&text, &self.path).map_err(|e| failed(format!("HeadStart wrote settings it could not read back: {e}")))?;
         assert_eq!(reread, file, "settings.toml reads back as written");
+        if edit.touches_stereo() {
+            stereo::put(&self.stereo_path(), &file.stereo()).map_err(failed)?;
+        }
         // `now` was the file a moment ago, so with the same text there is nothing to write.
         if self.bytes.as_deref() != Some(text.as_bytes()) {
-            self.write(&text).map_err(failed)?;
+            if let Err(e) = self.write(&text) {
+                let back = if edit.touches_stereo() { stereo::put(&self.stereo_path(), &self.file.stereo()) } else { Ok(()) };
+                return Err(failed(match back {
+                    Ok(()) => e,
+                    Err(back) => format!("{e}; and {back}"),
+                }));
+            }
+        }
+        if edit.touches_stereo() {
+            self.stereo_unwritten = None;
         }
         self.file = file;
         self.bytes = Some(text.into_bytes());

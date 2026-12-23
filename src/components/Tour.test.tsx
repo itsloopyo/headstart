@@ -5,6 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stereoOff } from "@/lib/testStereo";
 import type { SettingsView } from "@/lib/ipc";
 
 vi.mock("@/lib/ipc", () => ({ ipc: { startWithWindows: async () => ({ on: false, other: null }) } }));
@@ -50,6 +51,7 @@ const settings = {
   tracker_port_set: false,
   tracker_response: false,
   webcam: { camera: null, auto_start: true, send_port: null },
+  stereo: stereoOff(),
 } as unknown as SettingsView;
 const nothing = () => {};
 

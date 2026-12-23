@@ -12,7 +12,7 @@ function row(profile: NonNullable<GameRow["info"]>["profile"], supported = true)
     title: "ABZU ",
     exe_path: "C:\\Games\\ABZU\\Abzu-Win64-Shipping.exe",
     engine: { engine: "unreal-engine", confidence: "high", evidence: ["executable name 'Abzu-Win64-Shipping.exe' (UE shipping pattern)"] },
-    info: { engine: "unreal-engine", label: "Unreal Engine 4/5", supported, backend: "Unreal backend: reflection", profile },
+    info: { engine: "unreal-engine", label: "Unreal Engine 4/5", supported, backend: "Unreal backend: reflection", profile, stereo: false },
     probe_error: null,
     backend_loaded: false,
     auto_note: null,

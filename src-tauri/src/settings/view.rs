@@ -14,6 +14,7 @@ use serde::Serialize;
 use super::Store;
 use crate::boxart::ArtId;
 use crate::language;
+use crate::stereo::Stereo;
 
 /// What the page shows of Headstart's settings, every value with its default filled in.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -53,7 +54,25 @@ pub struct View {
     /// The games whose old standalone mod the player keeps beside Headstart, by game key.
     pub kept_old_mods: Vec<String>,
     pub box_art: BoxArtValues,
+    pub stereo: StereoValues,
     pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StereoValues {
+    #[serde(flatten)]
+    pub values: Stereo,
+    pub set: StereoSet,
+    /// Why the games do not have these settings, or None once they do.
+    pub unwritten: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct StereoSet {
+    pub output: bool,
+    pub depth: bool,
+    pub pop_out: bool,
+    pub hud_depth: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -174,6 +193,7 @@ impl Store {
                 ask_set: f.box_art.as_ref().is_some_and(|b| b.ask.is_some()),
                 offered: f.box_art.as_ref().and_then(|b| b.offered.as_ref()).map_or_else(Vec::new, |o| o.get().to_vec()),
             },
+            stereo: StereoValues { values: f.stereo(), set: f.stereo_set(), unwritten: self.stereo_unwritten.clone() },
             path: self.path.display().to_string(),
         }
     }

@@ -7,6 +7,7 @@ import { featureTitle } from "./features";
 describe("featureTitle", () => {
   it("names the shared features in the player's words", () => {
     expect(featureTitle({ name: "lean-collision", off: null, failed: false })).toBe("Leaning stops at walls");
+    expect(featureTitle({ name: "stereo", off: null, failed: false })).toBe("The game can be drawn in 3D");
   });
 
   it("shows a feature it has no title for as the backend named it", () => {

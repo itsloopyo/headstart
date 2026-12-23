@@ -24,6 +24,7 @@ const KNOWN = [
   "mirrors",
   "cutscenes",
   "widescreen",
+  "stereo",
 ] as const;
 
 const AIM_PARTS = ["aim", "crosshair", "weapon-view", "pick"] as const;

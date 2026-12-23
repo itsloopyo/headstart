@@ -11,7 +11,7 @@ const game: GameRow = {
   title: "ABZU ",
   exe_path: "C:\\Games\\ABZU\\Abzu-Win64-Shipping.exe",
   engine: null,
-  info: { engine: "unreal-engine", label: "Unreal Engine 4/5", supported: true, backend: "Unreal backend: reflection", profile: { state: "named", game: "ABZU" } },
+  info: { engine: "unreal-engine", label: "Unreal Engine 4/5", supported: true, backend: "Unreal backend: reflection", stereo: false, profile: { state: "named", game: "ABZU" } },
   probe_error: null,
   backend_loaded: true,
   auto_note: null,

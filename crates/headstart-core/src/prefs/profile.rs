@@ -327,6 +327,11 @@ mod tests {
     }
 
     #[test]
+    fn what_a_profile_says_of_3d_sets_no_row() {
+        assert_eq!(defaults("unity", "[stereo]\noff = \"draws its HUD into the scene\"\nscreen_m = 3.5\n"), defaults("unity", ""));
+    }
+
+    #[test]
     fn reads_the_rows_a_profile_defaults() {
         assert_eq!(defaults("unreal", "[game]\nname = \"G\"\n"), GameDefaults::default());
         let d = defaults(

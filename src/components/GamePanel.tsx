@@ -12,6 +12,7 @@ import { backendSteps, type Step } from "@/lib/steps";
 import { isUntested, profileRequest } from "@/lib/untested";
 import { problemReport } from "@/lib/report";
 import { unlessSame } from "@/lib/same";
+import { useSettings } from "@/lib/settings";
 import { manualAnticheat, warnName } from "@/lib/manual";
 import type { WarnFor } from "./AnticheatWarning";
 import { DiscordLink } from "./Discord";
@@ -149,11 +150,16 @@ export const GamePanel = memo(function GamePanel({
     }
   };
 
+  const settings = useSettings().state;
   const exe = `${game.name}.exe`;
   const loaded = status?.loaded ?? game.backend_loaded;
   const closed = status?.closed ?? null;
   const aimFailed = loaded && status?.status ? aimFailures(status.status.features) : [];
   const untested = isUntested(game);
+  // The backend knows only once it is in the game: one game of its engine can draw in a way it has no second eye for.
+  const seen3d = loaded ? status?.status?.features.find((f) => f.name === "stereo") : undefined;
+  const works3d = seen3d ? seen3d.off === null : game.info?.stereo;
+  const no3d = settings?.state === "ready" && settings.view.stereo.enabled && game.info?.supported && !game.parked && !works3d;
   const manual = manualAnticheat(game);
   // Auto inject's note for such a game says what the page already shows.
   const autoNote = manual && typeof game.auto_note === "object" && game.auto_note?.key === "auto.manual" ? null : game.auto_note;
@@ -370,6 +376,8 @@ export const GamePanel = memo(function GamePanel({
       {game.info?.supported && !loaded && !trackerLive && !game.parked && !closed && (
         <p className="text-sm text-muted">{t("game.no_tracker", { port: String(port) })}</p>
       )}
+
+      {no3d && <p className="text-sm text-muted">{t("game.stereo.unsupported")}</p>}
 
       {status && loaded && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">

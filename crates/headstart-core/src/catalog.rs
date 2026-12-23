@@ -41,6 +41,7 @@ struct ProfileFile {
     /// the keys are the backend's.
     weapon: Option<toml::Value>,
     weapon_pass: Option<toml::Value>,
+    stereo: Option<ProfileStereo>,
     /// The Cathode backend's camera modifier, whose `aiming` values are the sights up.
     #[cfg(test)]
     modifier: Option<toml::Table>,
@@ -100,6 +101,16 @@ struct ProfileGame {
 /// profile_shared.cpp ReadGame, native/re/src/profile.cpp ReadGame and the Unity backend's
 /// Profile.Parse.cs ParseGame) and `pdb_dirs` (native/pdb/src/profile.cpp).
 const BACKEND_GAME_KEYS: &[&str] = &["engine", "pdb_dirs"];
+
+/// `[stereo]`: how the backend draws the game in 3D.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileStereo {
+    /// Why the game is not drawn in 3D.
+    off: Option<String>,
+    /// How far from the eye the screen sits, in metres.
+    screen_m: Option<f64>,
+}
 
 #[derive(Debug, Deserialize)]
 struct ProfileJava {
@@ -165,6 +176,9 @@ pub struct CatalogGame {
     /// once the anti-cheat checks have let the game through.
     #[serde(skip)]
     pub online_warning: Option<OnlineWarning>,
+    /// The profile has `[stereo] off`: the backend does not draw this game in 3D.
+    #[serde(skip)]
+    pub stereo_off: bool,
     /// The id of the catalog package that is this game's head tracking, for a game Headstart's
     /// catalog lists rather than a profile. Such a game has no profile file and no settings
     /// Headstart edits: the package keeps its own.
@@ -262,6 +276,7 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
     if let Some(local) = game.local_players.as_deref() {
         parse_local_players(local).map_err(|e| format!("{source}: {e}"))?;
     }
+    let stereo_off = stereo_off(source, p.stereo.as_ref())?;
     let anticheat = game.anticheat.unwrap_or_default();
     check_anticheat_names(source, &anticheat)?;
     let refused = refused_anticheat(&anticheat);
@@ -297,8 +312,21 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
         direct_start: game.direct_start,
         prerelease: game.prerelease,
         online_warning,
+        stereo_off,
         ..CatalogGame::default()
     })
+}
+
+/// Whether the profile's `[stereo]` turns 3D off for the game.
+fn stereo_off(source: &str, stereo: Option<&ProfileStereo>) -> Result<bool, String> {
+    let Some(stereo) = stereo else { return Ok(false) };
+    if stereo.off.as_deref().is_some_and(|why| why.trim().is_empty()) {
+        return Err(format!("{source}: [stereo] off must say why the game is not drawn in 3D"));
+    }
+    if stereo.screen_m.is_some_and(|m| !(m.is_finite() && m > 0.0)) {
+        return Err(format!("{source}: [stereo] screen_m must be a distance in metres, above 0"));
+    }
+    Ok(stereo.off.is_some())
 }
 
 /// Refuses a `[game.no_anticheat]` for a game with no refused anti-cheat, a
@@ -838,6 +866,24 @@ evidence = "the launcher stops with Initialization error"
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nsteam = \"220\"\n").unwrap_err().starts_with("x.toml: "));
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nsteam = 0\n").unwrap_err().contains("steam must be"));
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nubisoft = 0\n").unwrap_err().contains("ubisoft must be"));
+    }
+
+    #[test]
+    fn a_profile_can_turn_3d_off_for_its_game() {
+        let read = |stereo: &str| parse_profile("x.toml", &format!("[game]\nname = \"A\"\n{stereo}")).map(|g| g.stereo_off);
+        assert_eq!(read(""), Ok(false));
+        assert_eq!(read("[stereo]\nscreen_m = 3.5\n"), Ok(false));
+        assert_eq!(read("[stereo]\noff = \"the HUD is drawn into the scene\"\n"), Ok(true));
+        for (stereo, what) in [
+            ("off = \" \"", "[stereo] off must say why"),
+            ("off = true", "invalid type: boolean"),
+            ("screen_m = 0", "[stereo] screen_m must be a distance"),
+            ("screen_m = inf", "[stereo] screen_m must be a distance"),
+            ("screen = 2", "unknown field `screen`"),
+        ] {
+            let e = read(&format!("[stereo]\n{stereo}\n")).unwrap_err();
+            assert!(e.starts_with("x.toml") && e.contains(what), "{stereo}: {e}");
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{FOV_RANGE, MAX_TRACKER_PORT};
 use crate::boxart::{ArtId, RawArtId};
+use crate::stereo::{DEPTH_RANGE, HUD_DEPTH_RANGE, POP_OUT_RANGE};
 
 macro_rules! checked {
     ($name:ident, $inner:ty, $read:ty, $check:expr) => {
@@ -70,6 +71,28 @@ checked!(Sensitivity, f64, f64, |v| {
         Ok(v)
     } else {
         Err(format!("a webcam response sensitivity is {v}; it is from {} to {}", SENSITIVITY_RANGE.start(), SENSITIVITY_RANGE.end()))
+    }
+});
+
+checked!(StereoDepth, f64, f64, |v| {
+    if DEPTH_RANGE.contains(&v) {
+        Ok(v)
+    } else {
+        Err(format!("the 3D depth is {v}; it is from {} to {}", DEPTH_RANGE.start(), DEPTH_RANGE.end()))
+    }
+});
+checked!(StereoPopOut, f64, f64, |v| {
+    if POP_OUT_RANGE.contains(&v) {
+        Ok(v)
+    } else {
+        Err(format!("the 3D pop_out is {v}; it is from {} to {}", POP_OUT_RANGE.start(), POP_OUT_RANGE.end()))
+    }
+});
+checked!(StereoHudDepth, f64, f64, |v| {
+    if HUD_DEPTH_RANGE.contains(&v) {
+        Ok(v)
+    } else {
+        Err(format!("the 3D hud_depth is {v}; it is from {} to {}", HUD_DEPTH_RANGE.start(), HUD_DEPTH_RANGE.end()))
     }
 });
 

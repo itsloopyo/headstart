@@ -4,6 +4,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { evenResponse } from "@/lib/testResponse";
+import { stereoOff } from "@/lib/testStereo";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalogBackend, DefaultsRow, DefaultsState } from "@/lib/ipc";
@@ -266,6 +267,7 @@ describe("the box art offer", () => {
     webcam: { camera: null, fov_deg: 56, fov_listed: null, smoothing: 0.75, moves: 0, move_filter: "one_euro", move_amount: 0.35, engine: "headlock", headlock_label: "Headlock", ask_camera: true, auto_start: true, send_port: null, camera_tilt: true, share: false, response: evenResponse(), set: { fov_deg: false, smoothing: false, moves: false, move_filter: false, move_amount: false, engine: false, ask_camera: false } },
     kept_old_mods: [],
     box_art: { ask, ask_set: !ask, offered: [620] },
+    stereo: stereoOff(),
     path: "settings.toml",
   });
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="boxart-label"]')!;
@@ -554,6 +556,7 @@ describe("the webcam question", () => {
     },
     kept_old_mods: [],
     box_art: { ask: true, ask_set: false, offered: [] },
+    stereo: stereoOff(),
     path: "settings.toml",
   });
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="askcamera-label"]')!;
@@ -628,6 +631,7 @@ describe("the games HeadStart does not warn about", () => {
     },
     kept_old_mods: [],
     box_art: { ask: true, ask_set: false, offered: [] },
+    stereo: stereoOff(),
     path: "settings.toml",
   });
   const label = () => [...container.querySelectorAll("div")].find((d) => d.textContent === "Games HeadStart doesn't warn you about");
@@ -699,6 +703,7 @@ describe("the close button", () => {
     },
     kept_old_mods: [],
     box_art: { ask: true, ask_set: false, offered: [] },
+    stereo: stereoOff(),
     path: "settings.toml",
   });
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="closetotray-label"]')!;

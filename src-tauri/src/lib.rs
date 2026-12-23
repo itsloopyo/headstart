@@ -40,6 +40,7 @@ mod settings;
 mod share;
 mod smoothing;
 mod startup;
+mod stereo;
 mod tracker;
 mod tray;
 mod update;
@@ -324,6 +325,7 @@ pub fn run() {
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // First: an update that is waiting goes in before this Headstart touches a game.
     update::start(app.handle());
+    app.state::<App>().settings.lock().write_stereo();
     let dir = app.path().resolve("backend", tauri::path::BaseDirectory::Resource)?;
     // The Windows headstart-cli.exe that loads a backend into a game under Wine.
     #[cfg(target_os = "linux")]
