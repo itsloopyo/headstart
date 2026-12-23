@@ -734,6 +734,55 @@ void TestSplit() {
 }
 
 // Both eyes in one picture and the HUD in another, handed over just before Present.
+// The eyes have 10 bits a colour. A back buffer with 8, or one of another size than an eye, has the left eye drawn
+// into it for a HUD that blurs what is behind it, as one with 10 has it copied.
+void TestSplitBehind() {
+    std::printf("-- the scene behind the HUD in a back buffer of another kind\n");
+    Game g("Enabled=true\nOutput=half-side-by-side\n");
+    const auto ten = [](Px p) {
+        const auto bits = [](int v) { return static_cast<std::uint32_t>(std::lround(v * 1023 / 255.0)); };
+        const std::uint32_t v = bits(p.r) | bits(p.g) << 10 | bits(p.b) << 20 | 3u << 30;
+        return Px{static_cast<int>(v & 255), static_cast<int>(v >> 8 & 255), static_cast<int>(v >> 16 & 255), static_cast<int>(v >> 24)};
+    };
+    Image both(kW * 2, kH, ten(kBlue));
+    both.Fill(0, 0, kW, kH, ten(kRed));
+    both.Fill(0, 0, kW, 8, ten(kGrey));
+    const auto eyes = g.gpu.Texture(both, DXGI_FORMAT_R10G10B10A2_UNORM);
+    ComPtr<ID3D11RenderTargetView> eyesView;
+    g.gpu.device->CreateRenderTargetView(eyes.Get(), nullptr, &eyesView);
+    ID3D11DeviceContext* const c = g.gpu.context.Get();
+    SplitD3D11 split;
+    const auto present = [&] {
+        const std::optional<SplitD3D11::Pictures> p = split.Presenting(g.gpu.device.Get(), c, g.screen.Get());
+        const auto hud = p ? std::optional<Image>(g.gpu.Read(p->hud)) : std::nullopt;
+        split.Presented();
+        return hud;
+    };
+    split.Watch(eyes.Get());
+    CHECK(!present());
+    for (const int scale : {1, 2}) {
+        g.screen = g.gpu.Texture(Image(kW * scale, kH * scale, kGreen));
+        g.gpu.device->CreateRenderTargetView(g.screen.Get(), nullptr, g.target.ReleaseAndGetAddressOf());
+        present();
+        c->OMSetRenderTargets(1, eyesView.GetAddressOf(), nullptr);
+        c->OMSetRenderTargets(1, g.target.GetAddressOf(), nullptr);
+        // What the game has bound is its own still, and the layer in place of the back buffer.
+        ComPtr<ID3D11RenderTargetView> bound;
+        c->OMGetRenderTargets(1, &bound, nullptr);
+        CHECK(bound && bound != g.target && bound != eyesView);
+        const Image behind = g.gpu.Read(g.screen.Get());
+        CHECK(Same(behind.At(kW * scale / 2, kH * scale / 2), kRed) && Same(behind.At(kW * scale - 3, kH * scale / 2), kRed));
+        CHECK(Same(behind.At(kW * scale / 2, 3 * scale), kGrey));
+        const float half[4] = {1, 0, 0, 0.5f};
+        c->ClearRenderTargetView(g.target.Get(), half);
+        const std::optional<Image> hud = present();
+        CHECK(hud && Same(hud->At(5, 5), {255, 0, 0}) && std::abs(hud->At(5, 5).a - 128) <= 1);
+    }
+    split.Unwatch();
+    for (int i = 0; i < 12; ++i) present();
+    CHECK(g.gpu.Complaints() == 0);
+}
+
 void TestTookAll() {
     std::printf("-- both eyes from one picture\n");
     Game g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
@@ -1755,6 +1804,7 @@ int main() {
     Run("TestPresenter", TestPresenter);
     Run("TestShared", TestShared);
     Run("TestSplit", TestSplit);
+    Run("TestSplitBehind", TestSplitBehind);
     Run("TestTookAll", TestTookAll);
     Run("TestDirect3D12", TestDirect3D12);
     Run("TestCoarseHud", TestCoarseHud);

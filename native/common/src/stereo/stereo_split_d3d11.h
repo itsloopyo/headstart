@@ -7,11 +7,15 @@
 #include <wrl/client.h>
 
 #include <atomic>
+#include <exception>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <vector>
 
 namespace uht::stereo {
+
+class CompositorD3D11;
 
 // The HUD of an engine that draws its scene into a picture of ours and then its HUD into the back
 // buffer, taken by itself. From the first time such a picture is bound in a frame, what the game
@@ -61,7 +65,7 @@ private:
     static void STDMETHODCALLTYPE OnSetTargets(ID3D11DeviceContext* context, UINT count, ID3D11RenderTargetView* const* views, ID3D11DepthStencilView* depth);
     static void STDMETHODCALLTYPE OnClear(ID3D11DeviceContext* context, ID3D11RenderTargetView* view, const FLOAT color[4]);
     ID3D11RenderTargetView* InPlaceOf(ID3D11RenderTargetView* view);
-    void PutBehind(ID3D11Resource* screen);
+    void PutBehind(ID3D11Texture2D* screen);
     void MatchLayer(ID3D11Device* device, ID3D11Texture2D* screen);
     bool Switch(bool on);
     void Hook(ID3D11DeviceContext* context);
@@ -79,7 +83,9 @@ private:
     ID3D11Texture2D* drawn_ = nullptr;  // the one of watched_ this frame has bound
     bool behind_ = false;               // and the back buffer has its left eye
     bool ours_ = false;
-    bool saidFormat_ = false;
+    // Draws the left eye into a back buffer that takes no copy of it, and what went wrong with that.
+    std::unique_ptr<CompositorD3D11> behindBy_;
+    std::exception_ptr failed_;
     bool hooked_ = false;
     void* setTargets_ = nullptr;
     void* clear_ = nullptr;

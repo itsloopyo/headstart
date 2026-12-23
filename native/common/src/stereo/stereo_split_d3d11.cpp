@@ -10,6 +10,7 @@
 #include <array>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "stereo_d3d11.h"
 
@@ -41,6 +42,14 @@ ID3D11Resource* ResourceOf(ID3D11View* view) {
     return r.Get();
 }
 
+// Whether the left half of `eyes` can be copied to `screen` as it is.
+bool Copies(ID3D11Texture2D* eyes, ID3D11Texture2D* screen) {
+    D3D11_TEXTURE2D_DESC from, to;
+    eyes->GetDesc(&from);
+    screen->GetDesc(&to);
+    return RawFormat(from.Format) == RawFormat(to.Format) && from.Width / 2 == to.Width && from.Height == to.Height;
+}
+
 ID3D11Resource* AsResource(ID3D11Texture2D* t) {
     ComPtr<ID3D11Resource> r;
     t->QueryInterface(IID_PPV_ARGS(&r));
@@ -56,6 +65,8 @@ SplitD3D11::SplitD3D11() {
 
 SplitD3D11::~SplitD3D11() {
     Unhook();
+    if (setTargets_) MH_RemoveHook(setTargets_);
+    if (clear_) MH_RemoveHook(clear_);
     g_split = nullptr;
 }
 
@@ -83,26 +94,33 @@ ID3D11RenderTargetView* SplitD3D11::InPlaceOf(ID3D11RenderTargetView* view) {
             return view;
         }
     if (!drawn_ || resource != screen_) return view;
-    if (!behind_) PutBehind(resource);
+    if (!behind_) PutBehind(static_cast<ID3D11Texture2D*>(resource));
     D3D11_RENDER_TARGET_VIEW_DESC desc;
     view->GetDesc(&desc);
     return IsSrgb(desc.Format) ? srgb_.Get() : plain_.Get();
 }
 
 // A HUD that blurs what is behind it reads the back buffer, and finds the scene there as it does without 3D.
-void SplitD3D11::PutBehind(ID3D11Resource* screen) {
+void SplitD3D11::PutBehind(ID3D11Texture2D* screen) {
     behind_ = true;
-    D3D11_TEXTURE2D_DESC eyes, to;
+    D3D11_TEXTURE2D_DESC eyes;
     drawn_->GetDesc(&eyes);
-    static_cast<ID3D11Texture2D*>(screen)->GetDesc(&to);
-    if (RawFormat(eyes.Format) != RawFormat(to.Format) || eyes.Width / 2 != to.Width || eyes.Height != to.Height) {
-        if (!saidFormat_) log::Line("3d: parts of the HUD that blur what is behind them blur an older picture (back buffer %u x %u in format %d, eyes %u x %u in %d)",
-                                    to.Width, to.Height, to.Format, eyes.Width, eyes.Height, eyes.Format);
-        saidFormat_ = true;
+    const D3D11_BOX left{0, 0, 0, eyes.Width / 2, eyes.Height, 1};
+    if (Copies(drawn_, screen)) {
+        context_->CopySubresourceRegion(screen, 0, 0, 0, 0, drawn_, 0, &left);
         return;
     }
-    const D3D11_BOX left{0, 0, 0, to.Width, to.Height, 1};
-    context_->CopySubresourceRegion(screen, 0, 0, 0, 0, drawn_, 0, &left);
+    // A back buffer resized since the last Present, at the address of the one before. The frame will be flat.
+    if (!behindBy_) return;
+    ours_ = true;
+    try {
+        behindBy_->Take(CompositorD3D11::Layer::Left, drawn_, left);
+        behindBy_->DrawBehind(screen, false);
+    } catch (...) {
+        // This is inside a call of the engine's, and Presenting is where it can be thrown.
+        failed_ = std::current_exception();
+    }
+    ours_ = false;
 }
 
 void STDMETHODCALLTYPE SplitD3D11::OnSetTargets(ID3D11DeviceContext* context, UINT count, ID3D11RenderTargetView* const* views,
@@ -177,6 +195,7 @@ void SplitD3D11::MatchLayer(ID3D11Device* device, ID3D11Texture2D* screen) {
 
 std::optional<SplitD3D11::Pictures> SplitD3D11::Presenting(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen) {
     ours_ = true;
+    if (failed_) std::rethrow_exception(std::exchange(failed_, nullptr));
     std::optional<Pictures> frame;
     if (drawn_) frame = Pictures{drawn_, layer_.Get()};
     for (Watched& w : watched_) w.idle = w.texture.Get() == drawn_ ? 0 : w.idle + 1;
@@ -197,6 +216,7 @@ std::optional<SplitD3D11::Pictures> SplitD3D11::Presenting(ID3D11Device* device,
         Unhook();
         // Each view keeps the layer as well.
         plain_.Reset(), srgb_.Reset(), layer_.Reset();
+        behindBy_.reset();
         return frame;
     }
     context_ = context;
@@ -207,6 +227,8 @@ std::optional<SplitD3D11::Pictures> SplitD3D11::Presenting(ID3D11Device* device,
     MatchLayer(device, screen);
     if (now != screen_ || before != layer_) frame.reset();
     screen_ = now;
+    if (!behindBy_ && std::ranges::any_of(watched_, [&](const Watched& w) { return !Copies(w.texture.Get(), screen); }))
+        behindBy_ = std::make_unique<CompositorD3D11>(device, context);
     if (!hooked_) Hook(context);
     const std::lock_guard<std::mutex> hold(lock_);
     if (coming_.empty() && !unwatch_ && watched_.back().wanted) ready_.store(true, std::memory_order_release);
