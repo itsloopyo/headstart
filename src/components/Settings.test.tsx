@@ -93,7 +93,7 @@ const present = (lean?: string): DefaultsState => ({ ...absent(lean), kind: "pre
 async function show(state: DefaultsState) {
   ipcMock.defaultsState.mockResolvedValue(state);
   ipcMock.defaultsSetRows.mockResolvedValue({ outcome: { kind: "written" }, state });
-  await act(async () => root.render(<Settings catalog={null} />));
+  await act(async () => root.render(<Settings catalog={null} games={[]} />));
 }
 
 function radio(group: string, label: string): HTMLButtonElement {
@@ -307,7 +307,7 @@ describe("the box art offer", () => {
     ipcMock.changeSettings.mockResolvedValue(view(true));
     await act(() => loadSettings());
     ipcMock.defaultsState.mockResolvedValue(absent());
-    await act(async () => root.render(<Settings catalog={c} />));
+    await act(async () => root.render(<Settings catalog={c} games={[]} />));
   };
   const settle = async () => {
     for (let i = 0; i < 6; i++) await act(async () => {});
@@ -488,7 +488,7 @@ describe("the downloaded head tracking", () => {
   it("says how much is downloaded and deletes it all", async () => {
     ipcMock.defaultsState.mockResolvedValue(absent());
     ipcMock.packagesSize.mockResolvedValue(482 * 1024 * 1024);
-    await act(async () => root.render(<Settings catalog={null} />));
+    await act(async () => root.render(<Settings catalog={null} games={[]} />));
     expect(row().textContent).toContain("The downloads take 482 MB.");
     ipcMock.deletePackages.mockResolvedValue(undefined);
     ipcMock.packagesSize.mockResolvedValue(0);
@@ -500,14 +500,14 @@ describe("the downloaded head tracking", () => {
 
   it("has nothing to delete when nothing is downloaded, and says why a delete was refused", async () => {
     ipcMock.defaultsState.mockResolvedValue(absent());
-    await act(async () => root.render(<Settings catalog={null} />));
+    await act(async () => root.render(<Settings catalog={null} games={[]} />));
     expect(row().textContent).toContain("Nothing is downloaded.");
     expect(del().disabled).toBe(true);
 
     ipcMock.packagesSize.mockResolvedValue(3 * 1024 * 1024 * 1024);
     act(() => root.unmount());
     root = createRoot(container);
-    await act(async () => root.render(<Settings catalog={null} />));
+    await act(async () => root.render(<Settings catalog={null} games={[]} />));
     expect(row().textContent).toContain("The downloads take 3.0 GB.");
     ipcMock.deletePackages.mockRejectedValue("Head tracking is downloading. Try again once it has finished");
     await act(async () => del().click());

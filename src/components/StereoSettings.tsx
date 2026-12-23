@@ -3,8 +3,11 @@
 
 import { useState, type ReactNode } from "react";
 import { num, problemOf, t, type Told } from "@/lib/i18n";
-import type { SettingKey, SettingsEdit, StereoOutput, StereoSettings } from "@/lib/ipc";
+import { gameTitle } from "@/lib/game";
+import type { GameRow, HeadsetView, SettingKey, SettingsEdit, StereoOutput, StereoSettings } from "@/lib/ipc";
 import { changeSetting, useSettings } from "@/lib/settings";
+import { useHeadset } from "@/lib/useHeadset";
+import { useWindowShown } from "@/lib/windowShown";
 import { Failed } from "./Failed";
 import { Problem, ResetButton, Select, Slider, Switch } from "./OptionControls";
 
@@ -17,12 +20,13 @@ const SLIDERS = {
   hud_depth: { min: -2, max: 2 },
 } as const;
 type SliderName = keyof typeof SLIDERS;
+type SwitchName = "swap_eyes" | "headset_tracking";
 
 const ofWidth = (v: number) => t("tracker.percent", { value: num(v, 1) });
 const ofUsual = (v: number) => t("tracker.percent", { value: Math.round(v * 100) });
 
 /** How games are drawn in 3D. The switch that turns it on is on the rail. */
-export function StereoGroup() {
+export function StereoGroup({ games }: { games: GameRow[] }) {
   const settings = useSettings().state;
   const [problem, setProblem] = useState<Told | null>(null);
   if (settings?.state !== "ready") return null;
@@ -53,6 +57,21 @@ export function StereoGroup() {
       />
     </Row>
   );
+  const toggle = (name: SwitchName) => {
+    const key = `stereo_${name}` as const;
+    // Turned back to the default is not set: a reset, as neither switch has one beside it.
+    const usual = name === "headset_tracking";
+    return (
+      <Row name={name} help={t(`settings.stereo.${name}.help`)}>
+        <Switch
+          on={stereo[name]}
+          labelledBy={`stereo-${name}-label`}
+          describedBy={`stereo-${name}-help`}
+          onChange={(on) => (on === usual ? reset({ key }) : void change({ kind: "set", setting: { key, value: on } }))}
+        />
+      </Row>
+    );
+  };
   return (
     <div className="space-y-2">
       <h2 className="text-xs font-medium uppercase tracking-wide text-muted">{t("settings.stereo.title")}</h2>
@@ -76,17 +95,16 @@ export function StereoGroup() {
             ))}
           </Select>
         </Row>
+        {stereo.output === "steamvr" && (
+          <>
+            <Headset games={games} />
+            {toggle("headset_tracking")}
+          </>
+        )}
         {slider("depth", ofWidth)}
         {slider("pop_out", ofUsual)}
         {slider("hud_depth", ofWidth)}
-        <Row name="swap_eyes" help={t("settings.stereo.swap_eyes.help")}>
-          <Switch
-            on={stereo.swap_eyes}
-            labelledBy="stereo-swap_eyes-label"
-            describedBy="stereo-swap_eyes-help"
-            onChange={(on) => (on ? void change({ kind: "set", setting: { key: "stereo_swap_eyes", value: true } }) : reset({ key: "stereo_swap_eyes" }))}
-          />
-        </Row>
+        {toggle("swap_eyes")}
       </div>
       {problem && (
         <Problem>
@@ -97,13 +115,44 @@ export function StereoGroup() {
   );
 }
 
+/** What the headset shows now, or what stands in the way. */
+function Headset({ games }: { games: GameRow[] }) {
+  const { headset, error } = useHeadset(useWindowShown().shown);
+  if (error) {
+    return (
+      <div className="px-4 py-3">
+        <Problem>
+          <Failed lead="alert.read_failed" why={error} />
+        </Problem>
+      </div>
+    );
+  }
+  const said = headset && saidOf(headset, games);
+  if (!said) return null;
+  return (
+    <div className="px-4 py-3">
+      <p role="status" className={`selectable max-w-3xl text-sm ${headset.kind === "failed" ? "text-fault" : "text-ink"}`}>
+        {said}
+      </p>
+    </div>
+  );
+}
+
+function saidOf(headset: HeadsetView, games: GameRow[]): string | null {
+  if (headset.kind === "failed") return t("settings.stereo.headset.failed", { reason: headset.reason });
+  if (headset.kind !== "showing") return t(`settings.stereo.headset.${headset.kind}`);
+  // The list of games is read on a timer of its own, so a game can be on the screen before it.
+  const game = games.find((g) => g.pid === headset.pid);
+  return game ? t("settings.stereo.headset.showing", { game: gameTitle(game) }) : null;
+}
+
 function Row({
   name,
   help,
   onReset,
   children,
 }: {
-  name: "output" | SliderName | "swap_eyes";
+  name: "output" | SliderName | SwitchName;
   help: string;
   /** Shown while the player has set this one. */
   onReset?: () => void;
@@ -111,11 +160,12 @@ function Row({
 }) {
   const label = t(`settings.stereo.${name}.label`);
   // A switch is a button, which names itself by the label's id.
-  const Label = name === "swap_eyes" ? "div" : "label";
+  const isSwitch = name === "swap_eyes" || name === "headset_tracking";
+  const Label = isSwitch ? "div" : "label";
   return (
     <div className="space-y-1.5 px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Label id={`stereo-${name}-label`} htmlFor={name === "swap_eyes" ? undefined : `stereo-${name}`} className="text-sm font-medium text-ink">
+        <Label id={`stereo-${name}-label`} htmlFor={isSwitch ? undefined : `stereo-${name}`} className="text-sm font-medium text-ink">
           {label}
         </Label>
         <div className="flex flex-wrap items-center justify-end gap-2">

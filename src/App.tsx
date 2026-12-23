@@ -315,7 +315,7 @@ function Main({
             <TrackerStrip tracker={tracker} session={webcamRunning ? session : null} pose={pose} onTracker={page === "tracker" ? undefined : openTracker} />
             <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-8 py-6">
               {page === "settings" ? (
-                <Settings catalog={catalog} />
+                <Settings catalog={catalog} games={games} />
               ) : page === "support" ? (
                 <Support />
               ) : page === "tracker" ? (

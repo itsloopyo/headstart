@@ -5,10 +5,12 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { StereoSettings } from "@/lib/ipc";
+import type { GameRow, HeadsetView, StereoSettings } from "@/lib/ipc";
 
-const ipcMock = vi.hoisted(() => ({ settingsState: vi.fn(), changeSettings: vi.fn() }));
+const ipcMock = vi.hoisted(() => ({ settingsState: vi.fn(), changeSettings: vi.fn(), headsetState: vi.fn() }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
+const windowState = vi.hoisted(() => ({ shown: true, error: null }));
+vi.mock("@/lib/windowShown", () => ({ useWindowShown: () => ({ ...windowState }) }));
 
 import { loadSettings, resetSettingsStore } from "@/lib/settings";
 import { stereoOff } from "@/lib/testStereo";
@@ -24,20 +26,22 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   for (const f of Object.values(ipcMock)) f.mockReset();
+  windowState.shown = true;
   resetSettingsStore();
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   act(() => root.unmount());
   container.remove();
 });
 
 const view = (stereo: Partial<StereoSettings> = {}) => ({ stereo: { ...stereoOff(), ...stereo } });
-const show = async (stereo: Partial<StereoSettings> = {}) => {
+const show = async (stereo: Partial<StereoSettings> = {}, games: GameRow[] = []) => {
   ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(stereo) });
   ipcMock.changeSettings.mockResolvedValue(view(stereo));
   await act(() => loadSettings());
-  await act(async () => root.render(<StereoGroup />));
+  await act(async () => root.render(<StereoGroup games={games} />));
 };
 const select = () => container.querySelector<HTMLSelectElement>("#stereo-output")!;
 const range = (name: string) => container.querySelector<HTMLInputElement>(`#stereo-${name}`)!;
@@ -109,9 +113,79 @@ describe("the 3D settings", () => {
     await show();
     expect(container.textContent).toContain("turn it down if it strains your eyes");
     expect(container.querySelector('[role="alert"]')).toBeNull();
+    ipcMock.headsetState.mockResolvedValue({ kind: "off" });
     ipcMock.changeSettings.mockRejectedValue({ changed_outside: false, message: "making C:\\R\\games: Access is denied." });
     await enter(select(), "steamvr", "change");
     expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not save that setting.making C:\\R\\games: Access is denied.");
     expect(select().value).toBe("half-side-by-side");
+  });
+});
+
+describe("the 3D settings for a VR headset", () => {
+  const status = () => container.querySelector('[role="status"]')?.textContent;
+  const follow = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="stereo-headset_tracking-label"]');
+  const running = (pid: number, title: string) => ({ pid, title, name: "Fear.exe" }) as GameRow;
+  const says = async (headset: HeadsetView, games: GameRow[] = []) => {
+    ipcMock.headsetState.mockResolvedValue(headset);
+    act(() => root.unmount());
+    root = createRoot(container);
+    await show({ enabled: true, output: "steamvr" }, games);
+    return status();
+  };
+
+  it("are there only while the display type is the headset, and nothing asks for its state otherwise", async () => {
+    await show({ enabled: true });
+    expect(status()).toBeUndefined();
+    expect(follow()).toBeNull();
+    expect(ipcMock.headsetState).not.toHaveBeenCalled();
+    ipcMock.headsetState.mockResolvedValue({ kind: "not_running" });
+    await show({ enabled: true, output: "steamvr" });
+    expect(status()).toBe("SteamVR is not running. Start it and put the headset on.");
+    expect(follow()!.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("say what the headset shows, or what stands in the way", async () => {
+    expect(await says({ kind: "off" })).toBe("Turn on the 3D switch on the left to use your headset.");
+    expect(await says({ kind: "windows_only" })).toBe("HeadStart shows games in a headset on Windows only.");
+    expect(await says({ kind: "not_installed" })).toBe("SteamVR is not installed. Install it from Steam.");
+    expect(await says({ kind: "waiting" })).toBe("Waiting for a game that draws in 3D.");
+    expect(await says({ kind: "untracked" })).toBe("SteamVR does not track the headset yet. Put it on.");
+    expect(await says({ kind: "failed", reason: "Hmd Not Found (108)" })).toBe("The headset shows no game: Hmd Not Found (108)");
+    expect(await says({ kind: "showing", pid: 7 }, [running(6, "Other"), running(7, " F.E.A.R. ")])).toBe("Showing F.E.A.R. in the headset.");
+    expect(await says({ kind: "showing", pid: 7 }, [running(7, "")])).toBe("Showing Fear.exe in the headset.");
+    expect(await says({ kind: "showing", pid: 7 })).toBeUndefined();
+  });
+
+  it("follow the state each second while the window is on screen", async () => {
+    vi.useFakeTimers();
+    expect(await says({ kind: "not_running" })).toContain("not running");
+    ipcMock.headsetState.mockResolvedValue({ kind: "waiting" });
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(status()).toBe("Waiting for a game that draws in 3D.");
+    ipcMock.headsetState.mockRejectedValue("why");
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not read what to show here.why");
+    windowState.shown = false;
+    await show({ enabled: true, output: "steamvr" });
+    ipcMock.headsetState.mockClear();
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(ipcMock.headsetState).not.toHaveBeenCalled();
+  });
+
+  it("follow the headset's movement until that is turned off, and reset it when it is turned on again", async () => {
+    ipcMock.headsetState.mockResolvedValue({ kind: "waiting" });
+    await show({ enabled: true, output: "steamvr" });
+    expect(help("headset_tracking")).toContain("a running webcam stops, and it starts again afterwards");
+    ipcMock.changeSettings.mockResolvedValue(view({ output: "steamvr", headset_tracking: false }));
+    await act(async () => follow()!.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "stereo_headset_tracking", value: false } });
+    expect(follow()!.getAttribute("aria-checked")).toBe("false");
+    await act(async () => follow()!.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "stereo_headset_tracking" } });
+  });
+
+  it("say that full width needs the game in a window", async () => {
+    await show({ output: "full-side-by-side" });
+    expect(help("output")).toContain("The game must run in a window or borderless, not in exclusive full screen.");
   });
 });

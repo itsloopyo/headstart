@@ -9,6 +9,7 @@ import {
   type DefaultsReport,
   type DefaultsRow,
   type DefaultsState,
+  type GameRow,
   type KeyInfo,
   type OptionGroup,
   type Value,
@@ -49,8 +50,9 @@ const FOLDED = new Set([POSITION, FREE_LOOK_MARKER, STOCK_SIGHTS]);
 type RowNotice = { at: string; notice: Notice };
 
 /** The Defaults.ini editor: the values every game takes unless its own file or profile says otherwise.
- * `catalog` is every backend's games, for finding the ones with no box art; null until read. */
-export const Settings = memo(function Settings({ catalog }: { catalog: CatalogBackend[] | null }) {
+ * `catalog` is every backend's games, for finding the ones with no box art; null until read.
+ * `games` are the ones running. */
+export const Settings = memo(function Settings({ catalog, games }: { catalog: CatalogBackend[] | null; games: GameRow[] }) {
   const [state, setState] = useState<DefaultsState | null>(null);
   const [error, setError] = useState<Told | null>(null);
   const [revision, setRevision] = useState(0);
@@ -136,7 +138,7 @@ export const Settings = memo(function Settings({ catalog }: { catalog: CatalogBa
 
       <HeadstartGroup catalog={catalog} />
 
-      <StereoGroup />
+      <StereoGroup games={games} />
 
       {error && (
         <Problem>

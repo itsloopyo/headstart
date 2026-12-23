@@ -12,6 +12,7 @@ export function stereoOff(): StereoSettings {
     pop_out: 1,
     hud_depth: 0,
     swap_eyes: false,
+    headset_tracking: true,
     set: { output: false, depth: false, pop_out: false, hud_depth: false },
     unwritten: null,
   };

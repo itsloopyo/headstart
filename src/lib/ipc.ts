@@ -466,10 +466,19 @@ export interface StereoSettings {
   /** Where the HUD sits, in percent of the picture's width: below 0 in front of the screen, above 0 behind it. */
   hud_depth: number;
   swap_eyes: boolean;
+  /** A headset showing a game is player one's head tracker. */
+  headset_tracking: boolean;
   set: { output: boolean; depth: boolean; pop_out: boolean; hud_depth: boolean };
   /** Why games do not have these settings, or null once they do. */
   unwritten: string | null;
 }
+
+/** What the VR headset shows (src-tauri/src/headset.rs). */
+export type HeadsetView =
+  | { kind: "windows_only" | "off" | "not_installed" | "not_running" | "waiting" | "untracked" }
+  | { kind: "showing"; pid: number }
+  /** `reason` is SteamVR's own words, or Windows'. */
+  | { kind: "failed"; reason: string };
 
 interface BoxArtSettings {
   /** Whether the Games page offers to download missing box art. */
@@ -521,7 +530,7 @@ export type Setting =
   | { key: "keep_old_mod"; value: string }
   | { key: "box_art_ask"; value: boolean }
   | { key: "box_art_offered"; value: ArtId[] }
-  | { key: "stereo_enabled" | "stereo_swap_eyes"; value: boolean }
+  | { key: "stereo_enabled" | "stereo_swap_eyes" | "stereo_headset_tracking"; value: boolean }
   | { key: "stereo_output"; value: StereoOutput }
   | { key: "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth"; value: number }
   | {
@@ -564,7 +573,7 @@ export type SettingKey =
   | { key: "keep_old_mod"; game: string }
   | { key: "box_art_ask" }
   | { key: "box_art_offered" }
-  | { key: "stereo_enabled" | "stereo_output" | "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth" | "stereo_swap_eyes" };
+  | { key: "stereo_enabled" | "stereo_output" | "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth" | "stereo_swap_eyes" | "stereo_headset_tracking" };
 
 /** One change to one setting. Reset removes it from the file, so it takes its default. */
 export type SettingsEdit = { kind: "set"; setting: Setting } | { kind: "reset"; key: SettingKey };
@@ -836,6 +845,7 @@ export const ipc = {
   setStartWithWindows: (on: boolean) => invoke<StartupView>("set_start_with_windows", { on }),
   webcamCameras: () => invoke<CameraInfo[]>("webcam_cameras"),
   webcamState: () => invoke<WebcamView>("webcam_state"),
+  headsetState: () => invoke<HeadsetView>("headset_state"),
   startWebcam: (camera: string) => invoke<WebcamView>("start_webcam", { camera }),
   /** Moves a running webcam to `camera`, and does nothing while none runs. */
   moveWebcam: (camera: string) => invoke<WebcamView>("move_webcam", { camera }),

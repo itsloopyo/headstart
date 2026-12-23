@@ -199,7 +199,7 @@ describe("the recenter key in the rail", () => {
     await render(
       <>
         <Rail />
-        <Settings catalog={null} />
+        <Settings catalog={null} games={[]} />
       </>,
     );
     expect(text()).toContain("End also turns head tracking on and off");
@@ -237,7 +237,7 @@ describe("the recenter key in the rail", () => {
   it("is no longer on the Settings page", async () => {
     await withKey("Home");
     ipcMock.defaultsState.mockResolvedValue(defaults("End"));
-    await render(<Settings catalog={null} />);
+    await render(<Settings catalog={null} games={[]} />);
     expect(container.querySelector('[aria-label="Recenter keys"]')).toBeNull();
   });
 });
