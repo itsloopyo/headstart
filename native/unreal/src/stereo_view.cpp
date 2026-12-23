@@ -531,6 +531,12 @@ bool Stereo::Prepare(void* viewport) {
     return target_.Ready() && Splits();
 }
 
+bool Stereo::Splits() {
+    if (!direct3D12_) return split_.Ready();
+    if (const char* const why = split12_.Lost()) NotNow(why);
+    return split12_.Ready();
+}
+
 void Stereo::LetGo() {
     if (!Holds()) return;
     try {

@@ -38,7 +38,7 @@ namespace uht::stereo {
 // only while there is a picture to watch. MinHook must be initialised. One for the process.
 class SplitD3D12 {
 public:
-    // `patience` is how long the game may show pictures that are not followed before 3D is given up: a film may
+    // `patience` is how long the game may show pictures that are not followed before Lost says so: a film may
     // be shown its own way, and a game's menu may switch frame generation on for a moment.
     explicit SplitD3D12(PresenterD3D12& presenter, std::chrono::milliseconds patience = std::chrono::seconds(20));
     ~SplitD3D12();
@@ -51,13 +51,15 @@ public:
     void Unwatch();
     // Whether a frame drawn into the last picture handed to Watch would be split.
     bool Ready() const { return ready_.load(std::memory_order_acquire); }
+    // Any thread: why frames have gone by flat for longer than the patience, or null. It passes with what the
+    // game does: the frames go on being watched, and Ready is true again once they are followed.
+    const char* Lost() const { return lostWhy_.load(std::memory_order_acquire); }
     // The thread that draws: a frame's scene is drawn into the eyes, planned as `slot` (Plan::slot). `wipes` is
     // Pictures12::wipes.
     void Drew(int slot, bool wipes = false);
 
     // In Present, before PresenterD3D12's: this frame's pictures, or nothing for a flat one. They are good
-    // until the next call. Throws std::runtime_error when MinHook or Direct3D refuses a step, or the
-    // back buffer is filled in a way that is not followed.
+    // until the next call. Throws std::runtime_error when MinHook or Direct3D refuses a step.
     std::optional<Pictures12> Presenting(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen);
     // The presenting thread, after that: whether Submitted and Presented have to be called.
     bool Watches() const { return eyes_ != nullptr; }
@@ -84,6 +86,7 @@ private:
     PresenterD3D12& presenter_;
     const std::chrono::milliseconds patience_;
     std::atomic<bool> ready_{false};
+    std::atomic<const char*> lostWhy_{nullptr};
     std::atomic<int> slot_{0};
     std::atomic<bool> wipes_{false};
     std::atomic<unsigned> drew_{0};

@@ -117,7 +117,7 @@ private:
     void LookForTexture();
     bool WatchTexture(std::uintptr_t rhi);
     void Unwatch();
-    bool Splits() const { return direct3D12_ ? split12_.Ready() : split_.Ready(); }
+    bool Splits();
     void* StandIn(int slot, void* viewport);
     void* Calc(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
     void CheckViews(std::uintptr_t left, std::uintptr_t right);

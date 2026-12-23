@@ -25,11 +25,11 @@ constexpr int kOnTheirWay = 3;
 constexpr std::size_t kTurns = 9;
 // Presents in a row that came in the turn foretold before anything of the engine's own is written to.
 constexpr int kAgreed = 3;
-// Presents in a row of pictures that are not followed, at the least, before 3D is given up. A game that loads may
+// Presents in a row of pictures that are not followed, at the least, before Lost says why. A game that loads may
 // stand still for longer than any patience.
 constexpr int kLost = 60;
 constexpr const char* kGenerated =
-    "3D on Direct3D 12: the game shows pictures it did not draw, as with frame generation on; turn that off in the game's settings and start the game again";
+    "3D on Direct3D 12: the game shows pictures it did not draw, as with frame generation on; turn that off in the game's settings";
 
 // Streamline's wrappers answer this interface id with the object they wrap. The queue under them is
 // handed the lists under them, so those are the ones to know a list by.
@@ -191,6 +191,7 @@ void SplitD3D12::Forget() {
     seenWhole_ = false;
     madeUp_ = overwritten_ = copiedUnder_ = false;
     unnamed_ = lost_ = agreed_ = 0;
+    lostWhy_.store(nullptr, std::memory_order_release);
 }
 
 ID3D12Resource* SplitD3D12::Expected(ID3D12Resource* next) const {
@@ -260,7 +261,7 @@ ID3D12Resource* SplitD3D12::Drawn(ID3D12CommandQueue* queue, ID3D12Resource* scr
     madeUp_ &= why != nullptr;
     const auto now = std::chrono::steady_clock::now();
     if (lost_ <= 1) lostSince_ = now;
-    if (lost_ > kLost && now - lostSince_ >= patience_) throw std::runtime_error(why);
+    if (!why || (lost_ > kLost && now - lostSince_ >= patience_)) lostWhy_.store(why, std::memory_order_release);
     if (!seenWhole_) return nullptr;
     return handedOver ? picture.Get() : screen;
 }

@@ -1411,8 +1411,8 @@ void TestListOrder() {
 }
 
 // An engine with one queue that copies its scene into the back buffer and draws its HUD over that.
-// A game whose back buffers come in no turn that can be told gets no 3D, and the player is told why. One that has
-// it so for a while does not lose it.
+// A game whose back buffers come in no turn that can be told gets no 3D, and the player is told why once it has
+// lasted. It is back as soon as they can be told, however long that took.
 void TestNeverForetold() {
     std::printf("-- a Direct3D 12 back buffer that is never the one foretold\n");
     Game12 g("Enabled=true\nOutput=half-side-by-side\n");
@@ -1434,12 +1434,24 @@ void TestNeverForetold() {
     std::this_thread::sleep_for(patience);
     for (int n = 0; n < 15; ++n) present(other.Get());
     for (int n = 0; n < 2; ++n) present(g.back.Get());
-    CHECK(present(g.back.Get()));
-    CHECK(Throws([&] {
+    CHECK(present(g.back.Get()) && !split->Lost());
+    for (int time = 0; time < 2; ++time) {
         for (int n = 0; n < 61; ++n) present(other.Get());
+        CHECK(!split->Lost());
         std::this_thread::sleep_for(patience);
         for (int n = 0; n < 2; ++n) present(other.Get());
-    }));
+        CHECK(!split->Ready() && split->Lost() && std::string(split->Lost()).find("which back buffer the game shows next") != std::string::npos);
+        for (int n = 0; n < 2; ++n) present(g.back.Get());
+        CHECK(present(g.back.Get()) && !split->Lost());
+    }
+    // A picture made anew has nothing said of it yet.
+    for (int n = 0; n < 61; ++n) present(other.Get());
+    std::this_thread::sleep_for(patience);
+    for (int n = 0; n < 2; ++n) present(other.Get());
+    CHECK(split->Lost());
+    split->Watch(eyes.Get());
+    present(g.back.Get());
+    CHECK(!split->Lost());
     CHECK(gpu.Complaints() == 0);
 }
 
@@ -1702,7 +1714,7 @@ void TestCopiedOver(bool named) {
     own = three;
     CHECK(gpu.Complaints() == 0 && g.presenter->Failure().empty());
 
-    // What is never followed to the screen ends in a reason, not in a wrong picture.
+    // What is not followed to the screen gives a reason, not a wrong picture.
     const auto reason = [&]() -> std::string {
         split->Watch(eyes.Get());
         // Hooked in the first Present, and the first frame seen whole is the second.
@@ -1711,20 +1723,20 @@ void TestCopiedOver(bool named) {
         for (int n = 0; n < 2000; ++n) {
             if (drawsOver) scene();
             drawnHud();
-            try {
-                if (split->Presenting(gpu.device.Get(), shows.Get(), back[frame % 2].Get())) return "a frame";
-            } catch (const std::exception& e) {
-                return e.what();
-            }
+            if (split->Presenting(gpu.device.Get(), shows.Get(), back[frame % 2].Get())) return "a frame";
             split->Presented(back[++frame % 2].Get());
             if (split->Ready()) return "ready";
+            if (const char* const why = split->Lost()) return why;
         }
         return "nothing";
     };
     paints = false;
     between = {three[1]};
-    CHECK(reason() == "3D on Direct3D 12: the game shows pictures it did not draw, as with frame generation on; turn that off in the game's settings and start the game again");
+    CHECK(reason() == "3D on Direct3D 12: the game shows pictures it did not draw, as with frame generation on; turn that off in the game's settings");
+    // Turned off, it is all as it was.
     between.clear();
+    for (int n = 0; n < 12; ++n) drawnHud(), present();
+    CHECK(split->Ready() && !split->Lost());
     says = false;
     CHECK(reason() == "3D on Direct3D 12: the queue the game draws its picture on is not known");
     follows = false;
@@ -1923,6 +1935,7 @@ int main() {
     Run("TestShared", TestShared);
     Run("TestSplit", TestSplit);
     Run("TestSplitBehind", TestSplitBehind);
+    Run("TestSplitRead", TestSplitRead);
     Run("TestTookAll", TestTookAll);
     Run("TestDirect3D12", TestDirect3D12);
     Run("TestCoarseHud", TestCoarseHud);
@@ -1935,7 +1948,6 @@ int main() {
     Run("TestNeverForetold", TestNeverForetold);
     Run("TestDrawnInTurn", TestDrawnInTurn);
     Run("TestResized12", TestResized12);
-    Run("TestSplitRead", TestSplitRead);
     Run("TestShared12", TestShared12);
     Run("TestScreens", TestScreens);
     Run("TestSettings", TestSettings);
