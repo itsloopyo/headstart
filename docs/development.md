@@ -472,9 +472,10 @@ apply from the next frame.
   leaves the picture as the game draws it.
 
 **`[stereo]`** is for 3D, which a backend with `stereo = true` in its manifest draws in every game it
-can. Most games need nothing here. `screen_m` is how far away something is when it sits level with the
-screen, 1 metre by default: raise it in a game played from far above. `off = "<why>"` turns 3D off in a
-game where it can't be right, and the player sees your reason.
+can. A `[[game]]` table there with `stereo = false` leaves its games out. Most games need nothing here.
+`screen_m` is how far away something is when it sits level with the screen, 1 metre by default: raise it
+in a game played from far above. `off = "<why>"` turns 3D off in a game where it can't be right, and the
+player sees your reason.
 
 ## Where everything is
 

@@ -11,3 +11,4 @@ about = "reflection, view point hook, per-game profiles"
 [[game]]
 detector = "unreal-engine-3"
 about = "native table discovery, CalcSceneView view point, 64-bit and 32-bit"
+stereo = false

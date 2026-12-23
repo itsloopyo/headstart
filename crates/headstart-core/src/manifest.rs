@@ -71,6 +71,7 @@ struct GameFile {
     company: Vec<String>,
     #[serde(default)]
     description: Vec<String>,
+    stereo: Option<bool>,
 }
 
 /// One `[[game]]` rule: every condition it gives must hold, and a list holds when any
@@ -87,6 +88,8 @@ pub struct Game {
     pub product: Vec<String>,
     pub company: Vec<String>,
     pub description: Vec<String>,
+    /// Whether these games are drawn in 3D, where that is not what the backend says of all of its games.
+    pub stereo: Option<bool>,
 }
 
 impl Game {
@@ -325,6 +328,7 @@ fn parse_game(n: usize, g: GameFile) -> Result<Game, String> {
         product: g.product,
         company: g.company,
         description: g.description,
+        stereo: g.stereo,
     })
 }
 
@@ -530,7 +534,7 @@ impl Backends {
             _ => None,
         };
         let stereo_off = matches!(&profile, Profiled::Named { path, .. } if b.profiles.iter().any(|p| p.path == *path && p.stereo_off));
-        let stereo = b.stereo && dll.is_some() && !stereo_off;
+        let stereo = g.stereo.unwrap_or(b.stereo) && dll.is_some() && !stereo_off;
         let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin, stereo };
         Ok(Identity { engine, info, dll })
     }
@@ -1116,6 +1120,9 @@ files = ["../Data/*.pak"]
         let both = vec![CatalogGame { path: PathBuf::from("Example.toml"), ..profile("One", "Example.exe") }, refuses];
         assert!(works(&in_3d, both.clone(), &example));
         assert!(!works(&in_3d, both, &probe("Example2.exe")), "its profile turns 3D off");
+        let one_not = format!("{in_3d}stereo = false\n[[game]]\nlabel = \"H\"\nexe = [\"Other.exe\"]\n");
+        assert!(!works(&one_not, vec![], &example), "games its [[game]] table says it of");
+        assert!(works(&one_not, vec![], &probe("Other.exe")), "the backend's others");
     }
 
     #[test]
@@ -1123,7 +1130,11 @@ files = ["../Data/*.pak"]
         for name in ["unity", "unreal"] {
             let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native").join(name);
             let text = std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap();
-            assert!(parse(name, &folder.join(MANIFEST_NAME), &text).unwrap().stereo, "{name}");
+            let backend = parse(name, &folder.join(MANIFEST_NAME), &text).unwrap();
+            assert!(backend.stereo, "{name}");
+            for g in &backend.games {
+                assert_eq!(g.stereo, (g.detector == Some(GameEngine::UnrealEngine3)).then_some(false), "{name}: {}", g.label);
+            }
         }
     }
 
