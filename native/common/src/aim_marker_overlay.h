@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <Windows.h>
+
 #include <optional>
 
 #include <cameraunlock/camera/lean_line_sweep.h>
@@ -13,6 +15,7 @@
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct ID3D11Texture2D;
+struct IDXGISwapChain;
 
 // The free look aim marker, core's mark (cameraunlock/rendering/aim_marker.h
 // DrawAimMark), drawn over the frame on core's Direct3D 9, 11 or 12 overlay.
@@ -50,6 +53,10 @@ struct Mark {
 // The overlay goes in now, as for WatchPresents. Once per process.
 using ComposeD3D11 = bool (*)(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const Mark& mark);
 void ComposeD3D11Frames(ComposeD3D11 compose);
+
+// Shows a swap chain that is not the game's from inside `compose`. Every swap chain of a process
+// presents through the hooked Present, which would draw the overlay on this one as well.
+HRESULT PresentOurOwn(IDXGISwapChain* swap);
 
 // Direct3D 9 only: `read` is called with the IDirect3DDevice9 in the overlay's
 // Present after the marker is drawn and before the frame is shown, so a dev

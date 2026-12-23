@@ -304,6 +304,8 @@ void ComposeD3D11Frames(ComposeD3D11 compose) {
     Wanted();
 }
 
+HRESULT PresentOurOwn(IDXGISwapChain* swap) { return cr::detail::State().origPresent(swap, 0, 0); }
+
 void ReadD3D9Frames(void (*read)(void* device)) { d3d9::ReadFrames(read); }
 
 bool AimMarkerDraws() { return g_installed.load(std::memory_order_acquire); }

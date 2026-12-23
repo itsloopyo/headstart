@@ -3,6 +3,8 @@
 
 #include "stereo_presenter.h"
 
+#include <shellapi.h>
+
 #include <stdexcept>
 
 #include <cameraunlock/logging/file_log.h>
@@ -14,6 +16,13 @@ namespace {
 
 namespace log = ::cameraunlock::logging;
 using Microsoft::WRL::ComPtr;
+
+#ifdef UHT_DEV_INPUT
+// A test runs while someone is at the machine, and must not cover what they are doing.
+constexpr bool kWindowBehind = true;
+#else
+constexpr bool kWindowBehind = false;
+#endif
 
 // How far round the crosshair the HUD is as deep as what the aim is on, and where that has worn off.
 constexpr float kAimReach[2] = {0.10f, 0.30f};
@@ -142,6 +151,32 @@ void PresenterD3D11::DrawPointer(ShaderConstants& constants) {
     constants.pointer[3] = static_cast<float>(pointerImage_.height) / h;
 }
 
+void PresenterD3D11::ShowWide(Output output, const ShaderConstants& constants) {
+    ID3D11Texture2D* const picture = compositor_->Wide(constants);
+    const UINT width = static_cast<UINT>(constants.size[0]) * 2, height = static_cast<UINT>(constants.size[1]);
+    if (output == Output::SteamVr) {
+        if (!share_) share_ = std::make_unique<PictureShare>();
+        share_->Shown(compositor_->ShareWide(), width, height);
+        return;
+    }
+    if (window_ && !window_->Is(width, height)) window_.reset();
+    if (!window_) {
+        const ULONGLONG now = GetTickCount64();
+        if (now < lookAgain_) return;
+        lookAgain_ = now + 1000;
+        QUERY_USER_NOTIFICATION_STATE state{};
+        if (SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN) {
+            if (!saidFullScreen_) log::Line("3d: the game has the screen to itself, and the full width picture needs it in a window or borderless");
+            saidFullScreen_ = true;
+            return;
+        }
+        const HWND game = GameWindow();
+        if (!game) return;
+        window_ = std::make_unique<OutputWindow>(game, width, height, present_, kWindowBehind);
+    }
+    window_->Show(compositor_->Device(), context_.Get(), picture);
+}
+
 bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
     const bool whole = taken_ == 3;
     taken_ = 0;
@@ -159,10 +194,15 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         } else {
             frame.settings = settings_.Now();
         }
-        const Packing packing = WindowPacking(frame.settings.output);
-        const bool split = frame.settings.enabled && SplitsPicture(packing);
-        KeepPointerOff(split);
-        if (!whole && !split) return false;
+        const Output output = frame.settings.output;
+        const Packing packing = WindowPacking(output);
+        const bool split = frame.settings.enabled && SplitsPicture(packing), wide = frame.settings.enabled && IsWide(output);
+        const bool window = wide && output == Output::FullSideBySide;
+        if (!window) window_.reset();
+        if (share_ && !(wide && output == Output::SteamVr)) share_->None();
+        KeepPointerOff(split || window);
+        KeepPointerIn(window);
+        if (!whole && !split && !wide) return false;
         D3D11_TEXTURE2D_DESC desc;
         screen->GetDesc(&desc);
         const int width = static_cast<int>(desc.Width);
@@ -173,7 +213,7 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         k.size[0] = static_cast<float>(desc.Width);
         k.size[1] = static_cast<float>(desc.Height);
         Set(k.hudShift, FlatShift(frame.settings.hudDepth / 100), width);
-        if (split) DrawPointer(k);
+        if (split || wide) DrawPointer(k);
         if (whole) {
             k.hud = 1;
             k.hudAlphaSquared = hud_.alphaSquared;
@@ -194,6 +234,14 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
             k.mark[0] = mark.x;
             k.mark[1] = mark.y;
             k.markOpacity = mark.opacity;
+        }
+        if (wide) {
+            ShowWide(output, k);
+            // What the game drew is on its window already, the mark to come.
+            if (!whole) return false;
+            // One eye by itself has nothing to be apart from, and Windows draws the pointer over it.
+            for (float* const shift : {k.sceneShift, k.hudShift, k.aimShift}) shift[0] = shift[1] = 0;
+            k.pointer[2] = 0;
         }
         c.Compose(k, screen);
         if (whole && !saidShown_) {

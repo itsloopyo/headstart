@@ -204,6 +204,38 @@ void CompositorD3D11::Compose(const ShaderConstants& constants, ID3D11Texture2D*
     context_->CopySubresourceRegion(to, 0, 0, 0, 0, out_.texture.Get(), 0, nullptr);
 }
 
+ID3D11Texture2D* CompositorD3D11::Wide(const ShaderConstants& constants) {
+    const UINT width = static_cast<UINT>(constants.size[0]) * 2, height = static_cast<UINT>(constants.size[1]);
+    if (!wide_.texture || wide_.desc.Width != width || wide_.desc.Height != height) {
+        wide_ = {};
+        shared_.Reset();
+        const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1, D3D11_BIND_RENDER_TARGET);
+        Check(device_->CreateTexture2D(&desc, nullptr, &wide_.texture), "CreateTexture2D (the full width picture)");
+        Check(device_->CreateRenderTargetView(wide_.texture.Get(), nullptr, wideView_.ReleaseAndGetAddressOf()), "CreateRenderTargetView (the full width picture)");
+        wide_.desc = desc;
+    }
+    ShaderConstants c = constants;
+    c.packing = static_cast<int>(Packing::FullSideBySide);
+    Draw(c, wideView_.Get(), width, height);
+    return wide_.texture.Get();
+}
+
+HANDLE CompositorD3D11::ShareWide() {
+    if (!shared_) {
+        CD3D11_TEXTURE2D_DESC desc = CD3D11_TEXTURE2D_DESC(wide_.desc);
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+        desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED;
+        Check(device_->CreateTexture2D(&desc, nullptr, &shared_), "CreateTexture2D (the shared picture)");
+        ComPtr<IDXGIResource> resource;
+        Check(shared_.As(&resource), "the shared picture's IDXGIResource");
+        Check(resource->GetSharedHandle(&sharedHandle_), "GetSharedHandle");
+    }
+    // Drawn elsewhere and copied whole, so whoever reads it never sees half a frame drawn.
+    context_->CopyResource(shared_.Get(), wide_.texture.Get());
+    context_->Flush();
+    return sharedHandle_;
+}
+
 void CompositorD3D11::Draw(const ShaderConstants& constants, ID3D11RenderTargetView* to, UINT width, UINT height) {
     const Saved saved(context_.Get());
     ID3D11DeviceContext* c = context_.Get();

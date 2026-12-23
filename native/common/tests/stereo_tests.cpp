@@ -5,6 +5,7 @@
 // the maths and the settings file under it.
 
 #include <Windows.h>
+#include <MinHook.h>
 #include <d3d11.h>
 #include <wrl/client.h>
 
@@ -12,6 +13,8 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -21,6 +24,7 @@
 #include "stereo/stereo_math.h"
 #include "stereo/stereo_packing.h"
 #include "stereo/stereo_pointer.h"
+#include "stereo/stereo_presenter.h"
 #include "stereo/stereo_settings.h"
 
 using namespace uht::stereo;
@@ -377,6 +381,147 @@ void TestPackedPoints() {
     CHECK(SplitsPicture(Packing::TopBottom) && !SplitsPicture(Packing::RowInterleaved) && !SplitsPicture(Packing::RedCyan));
 }
 
+// A game's screen, a settings file of its own and the calls a backend makes each frame.
+struct Game {
+    Gpu gpu;
+    std::filesystem::path dir = std::filesystem::temp_directory_path() / (L"uht-presenter-" + std::to_wstring(GetCurrentProcessId()));
+    std::filesystem::path file = dir / L"stereo.settings";
+    ComPtr<ID3D11Texture2D> screen = gpu.Texture(Image(kW, kH));
+    ComPtr<ID3D11RenderTargetView> target;
+    std::unique_ptr<PresenterD3D11> presenter;
+
+    explicit Game(const char* settings) {
+        std::filesystem::create_directories(dir);
+        gpu.device->CreateRenderTargetView(screen.Get(), nullptr, &target);
+        Set(settings);
+        presenter = std::make_unique<PresenterD3D11>(file.wstring(), HudLayer{}, [](IDXGISwapChain* s) { return s->Present(0, 0); });
+        // The first Present is what tells the presenter which device the game draws with.
+        Show();
+    }
+    ~Game() {
+        presenter.reset();
+        std::filesystem::remove(file);
+        std::filesystem::remove(dir);
+    }
+    void Set(const char* settings) {
+        std::ofstream(file, std::ios::binary | std::ios::trunc) << settings;
+        Sleep(300);
+    }
+    void Paint(Px p) {
+        const Image i(kW, kH, p);
+        gpu.context->UpdateSubresource(screen.Get(), 0, nullptr, i.px.data(), kW * 4, 0);
+        gpu.context->OMSetRenderTargets(1, target.GetAddressOf(), nullptr);
+    }
+    bool Show(const uht::view::Mark& mark = {}) { return presenter->Present(gpu.device.Get(), gpu.context.Get(), screen.Get(), mark); }
+    // Red for the left eye, a white HUD line across the top, blue for the right, as the steps given.
+    void Draw(std::initializer_list<PresenterD3D11::Step> steps, int slot) {
+        for (const PresenterD3D11::Step step : steps) {
+            if (step == PresenterD3D11::Step::Hud) {
+                Image hud = gpu.Read(screen.Get());
+                hud.Fill(0, 0, kW, 4, kWhite);
+                gpu.context->UpdateSubresource(screen.Get(), 0, nullptr, hud.px.data(), kW * 4, 0);
+                gpu.context->OMSetRenderTargets(1, target.GetAddressOf(), nullptr);
+            } else {
+                Paint(step == PresenterD3D11::Step::Left ? kRed : kBlue);
+            }
+            presenter->Took(step, slot);
+        }
+    }
+};
+
+using Step = PresenterD3D11::Step;
+
+void TestPresenter() {
+    std::printf("-- a frame from the game's steps to the screen\n");
+    Game g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    const std::optional<Plan> plan = g.presenter->Begin(1.0);
+    CHECK(plan && Near(plan->depth.horizon, 0.025) && Near(plan->depth.screen, 1));
+    g.Draw({Step::Left, Step::Hud, Step::Right}, plan->slot);
+    g.Show();
+    Image i = g.gpu.Read(g.screen.Get());
+    CHECK(Same(i.At(20, 20), kRed) && Same(i.At(60, 20), kBlue));
+    CHECK(Same(i.At(20, 1), kWhite) && Same(i.At(60, 1), kWhite));
+
+    // A frame that is missing a step, or that mixes two frames', is the flat picture on the screen in both halves.
+    for (const std::initializer_list<Step> steps : {std::initializer_list<Step>{Step::Left, Step::Right}, {Step::Hud, Step::Right}, {Step::Left, Step::Hud}}) {
+        g.Draw(steps, g.presenter->Begin(1.0)->slot);
+        g.Paint({0, 200, 0});
+        g.Show();
+        i = g.gpu.Read(g.screen.Get());
+        CHECK(Same(i.At(20, 20), {0, 200, 0}) && Same(i.At(60, 20), {0, 200, 0}));
+    }
+    const int one = g.presenter->Begin(1.0)->slot, two = g.presenter->Begin(1.0)->slot;
+    CHECK(one != two);
+    g.Draw({Step::Left}, one);
+    g.Draw({Step::Hud, Step::Right}, two);
+    g.Paint(kWhite);
+    g.Show();
+    i = g.gpu.Read(g.screen.Get());
+    CHECK(Same(i.At(20, 20), kWhite) && Same(i.At(60, 20), kWhite));
+
+    // 3D off leaves the game's picture alone.
+    g.Set("Enabled=false\n");
+    CHECK(!g.presenter->Begin(1.0));
+    Image own(kW, kH, kRed);
+    own.Fill(0, 0, kW / 2, kH, kBlue);
+    g.gpu.context->UpdateSubresource(g.screen.Get(), 0, nullptr, own.px.data(), kW * 4, 0);
+    CHECK(!g.Show({true, 0.5f, 0.5f, 1}));
+    CHECK(g.gpu.Read(g.screen.Get()).px == own.px);
+    CHECK(g.presenter->Failure().empty());
+}
+
+// What HeadStart's SteamVR screen reads (src-tauri): the picture by its handle, both eyes at full width.
+void TestShared() {
+    std::printf("-- the picture shared with HeadStart\n");
+    Game g("Enabled=true\nOutput=steamvr\nDepth=2.5\n");
+    const std::optional<Plan> plan = g.presenter->Begin(1.0);
+    g.Draw({Step::Left, Step::Hud, Step::Right}, plan->slot);
+    CHECK(g.Show());
+    // The game's own window has the left eye, right to its edges.
+    const Image i = g.gpu.Read(g.screen.Get());
+    CHECK(Same(i.At(0, 20), kRed) && Same(i.At(kW - 1, 20), kRed) && Same(i.At(40, 1), kWhite));
+
+    const std::wstring name = L"Local\\HeadStart.Stereo." + std::to_wstring(GetCurrentProcessId());
+    const HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, name.c_str());
+    CHECK(mapping != nullptr);
+    const auto* shared = static_cast<const SharedPicture*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedPicture)));
+    CHECK(shared->magic == 0x33545348 && shared->version == 1 && shared->sequence % 2 == 0);
+    CHECK(shared->width == kW * 2 && shared->height == kH && shared->handle != 0);
+    ComPtr<ID3D11Texture2D> picture;
+    CHECK(SUCCEEDED(g.gpu.device->OpenSharedResource(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(shared->handle)), IID_PPV_ARGS(&picture))));
+    const Image both = g.gpu.Read(picture.Get());
+    CHECK(both.w == kW * 2 && Same(both.At(40, 20), kRed) && Same(both.At(kW + 40, 20), kBlue));
+
+    // A menu has no depth and is still in the headset, once for each eye; the game's window is left alone.
+    const std::uint64_t frames = shared->frames, handle = shared->handle;
+    g.Paint({0, 200, 0});
+    CHECK(!g.Show());
+    CHECK(shared->frames == frames + 1 && shared->handle == handle);
+    const Image menu = g.gpu.Read(picture.Get());
+    CHECK(Same(menu.At(40, 20), {0, 200, 0}) && Same(menu.At(kW + 40, 20), {0, 200, 0}));
+
+    g.Set("Enabled=true\nOutput=red-cyan\n");
+    g.Show();
+    CHECK(shared->handle == 0 && shared->frames == frames + 1);
+    UnmapViewOfFile(shared);
+    CloseHandle(mapping);
+    CHECK(g.presenter->Failure().empty());
+}
+
+void TestScreens() {
+    std::printf("-- which screen the full width picture goes on\n");
+    const Screen tv{{0, 0, 3840, 2160}, true}, glasses{{3840, 0, 7680, 1080}, false}, wide{{0, 0, 5120, 1440}, true};
+    constexpr double aspect = 32.0 / 9;
+    CHECK(ScreenFor({tv, glasses}, aspect).area.left == 3840);
+    CHECK(ScreenFor({glasses, tv}, aspect).area.left == 3840);
+    CHECK(ScreenFor({wide, {{5120, 0, 8960, 1080}, false}}, aspect).area.right == 5120);
+    CHECK(ScreenFor({tv, {{3840, 0, 5760, 1080}, false}}, aspect).area.right == 3840);
+    const RECT whole = Fitted(wide.area, aspect), bars = Fitted(tv.area, aspect), tall = Fitted({100, 50, 3940, 1130}, 1);
+    CHECK(whole.left == 0 && whole.right == 5120 && whole.top == 0 && whole.bottom == 1440);
+    CHECK(bars.left == 0 && bars.right == 3840 && bars.top == 540 && bars.bottom == 1620);
+    CHECK(tall.left == 1480 && tall.right == 2560 && tall.top == 50 && tall.bottom == 1130);
+}
+
 void TestSettings() {
     std::printf("-- stereo.settings\n");
     CHECK(Parse("") == Settings{} && !Parse("").enabled);
@@ -417,6 +562,7 @@ void TestSettings() {
 
 int main() {
     using uht::test::Run;
+    if (MH_Initialize() != MH_OK) return 1;
     Run("TestMath", TestMath);
     Run("TestPackings", TestPackings);
     Run("TestRedCyan", TestRedCyan);
@@ -429,6 +575,9 @@ int main() {
     Run("TestTargets", TestTargets);
     Run("TestStateKept", TestStateKept);
     Run("TestPackedPoints", TestPackedPoints);
+    Run("TestPresenter", TestPresenter);
+    Run("TestShared", TestShared);
+    Run("TestScreens", TestScreens);
     Run("TestSettings", TestSettings);
     return uht::test::Tally();
 }

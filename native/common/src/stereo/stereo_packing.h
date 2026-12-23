@@ -54,6 +54,10 @@ inline const char* OutputName(Output o) {
 // (a menu, a loading screen) still has to be drawn once for each eye, the mouse pointer with it.
 inline bool SplitsPicture(Packing p) { return p == Packing::HalfSideBySide || p == Packing::TopBottom || p == Packing::FullSideBySide; }
 
+// Whether the display takes both eyes at full width, which no window of the game's size holds: they go
+// into a picture of our own, and the game's window shows one eye.
+inline bool IsWide(Output o) { return o == Output::FullSideBySide || o == Output::SteamVr; }
+
 // Where the point (x, y) of one eye's picture is in the packed one, both 0 to 1 from the top left.
 struct Point {
     double x;

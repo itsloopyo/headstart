@@ -15,6 +15,8 @@
 #include "stereo_math.h"
 #include "stereo_pointer.h"
 #include "stereo_settings.h"
+#include "stereo_share.h"
+#include "stereo_window.h"
 
 namespace uht::stereo {
 
@@ -46,7 +48,9 @@ public:
     // How many frames may be built before the first of them is shown.
     static constexpr int kSlots = 4;
 
-    PresenterD3D11(std::wstring settingsFile, HudLayer hud) : settings_(std::move(settingsFile)), hud_(hud) {}
+    // `present` shows a window of ours past the hook on Present.
+    PresenterD3D11(std::wstring settingsFile, HudLayer hud, OutputWindow::PresentFn present)
+        : settings_(std::move(settingsFile)), hud_(hud), present_(present) {}
 
     // `screenAt` is the game's own distance to what sits on the screen, before the player's PopOut.
     std::optional<Plan> Begin(double screenAt);
@@ -59,7 +63,8 @@ public:
     // Before the first Present there is nothing to take the picture with, and the call does nothing.
     void Took(Step step, int slot);
 
-    // Packs the frame into `screen`. Answers whether it drew the marker as well.
+    // Packs the frame into `screen`, or into the picture of our own that the display takes and one eye
+    // into `screen`. Answers whether it drew the marker on `screen` as well.
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark);
 
     // Why 3D went off for good in this process, once something Direct3D refused; empty while it has not.
@@ -75,9 +80,11 @@ private:
     };
     void Fail(const std::string& why);
     void DrawPointer(ShaderConstants& constants);
+    void ShowWide(Output output, const ShaderConstants& constants);
 
     SettingsWatch settings_;
     const HudLayer hud_;
+    const OutputWindow::PresentFn present_;
 
     std::mutex lock_;  // guards the two below, which the frame's thread writes and the render thread reads
     Frame frames_[kSlots];
@@ -96,6 +103,10 @@ private:
     bool saidShown_ = false;
     HCURSOR pointer_ = nullptr;
     PointerImage pointerImage_;
+    std::unique_ptr<OutputWindow> window_;
+    ULONGLONG lookAgain_ = 0;
+    bool saidFullScreen_ = false;
+    std::unique_ptr<PictureShare> share_;
 };
 
 // The packing the game's own window gets for a display.

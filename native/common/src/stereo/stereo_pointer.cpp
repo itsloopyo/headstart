@@ -127,4 +127,20 @@ void KeepPointerOff(bool off) {
     if (const HWND window = OurWindowInFront()) PostMessageW(window, WM_SETCURSOR, reinterpret_cast<WPARAM>(window), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
 }
 
+void KeepPointerIn(bool in) {
+    static bool held = false;
+    if (!in) {
+        if (held) ClipCursor(nullptr);
+        held = false;
+        return;
+    }
+    const HWND window = OurWindowInFront();
+    RECT inside{}, now{};
+    // Windows lifts the hold itself as another program comes to the front.
+    if (!window || !GetClientRect(window, &inside) || !GetClipCursor(&now)) return;
+    MapWindowPoints(window, nullptr, reinterpret_cast<POINT*>(&inside), 2);
+    if (now.left >= inside.left && now.top >= inside.top && now.right <= inside.right && now.bottom <= inside.bottom) return;
+    held = ClipCursor(&inside) != FALSE || held;
+}
+
 }  // namespace uht::stereo

@@ -41,4 +41,8 @@ std::optional<PointerNow> PointerOver();
 // for it hooks SetCursor, for which MinHook must be initialised; throws std::runtime_error when that fails.
 void KeepPointerOff(bool off);
 
+// Whether the mouse is kept inside the game's window while it is in front, as it must be under a window
+// that covers the screen and shows only the game.
+void KeepPointerIn(bool in);
+
 }  // namespace uht::stereo

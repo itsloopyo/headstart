@@ -124,7 +124,7 @@ void __stdcall StereoEvent(int id) {
 void StereoStart(std::uint8_t linear) {
     if (g_stereo) return;
     const uht::stereo::HudLayer hud{linear != 0, true};
-    g_stereo = std::make_unique<uht::stereo::PresenterD3D11>(uht::stereo::SettingsFile(uht::paths::ForModule(g_self)), hud);
+    g_stereo = std::make_unique<uht::stereo::PresenterD3D11>(uht::stereo::SettingsFile(uht::paths::ForModule(g_self)), hud, &uht::view::PresentOurOwn);
 }
 
 void* StereoEvents() { return reinterpret_cast<void*>(&StereoEvent); }

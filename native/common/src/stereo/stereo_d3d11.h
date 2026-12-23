@@ -30,6 +30,14 @@ public:
     // same picture to both.
     void Compose(const ShaderConstants& constants, ID3D11Texture2D* to);
 
+    // Packs the layers side by side at full width, into a picture of our own twice `constants.size` wide
+    // that is good until the next call. DXGI_FORMAT_R8G8B8A8_UNORM, holding sRGB values.
+    ID3D11Texture2D* Wide(const ShaderConstants& constants);
+
+    // Puts the last Wide picture where another process can open it. The handle is the same until the
+    // picture's size changes.
+    HANDLE ShareWide();
+
     ID3D11Device* Device() const { return device_.Get(); }
 
 private:
@@ -52,6 +60,10 @@ private:
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth_;
     Picture layers_[3];
     Picture pointer_;
+    Picture wide_;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> wideView_;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> shared_;
+    HANDLE sharedHandle_ = nullptr;
     // What is drawn before it is copied to a target that takes no view of the format wanted.
     Picture out_;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> outView_;

@@ -47,6 +47,7 @@ namespace UniversalHeadTracking.Unity
         private Plan _plan;
         private bool _tookLeft;
         private bool _failed;
+        private int _said = -1;
 
         private Camera _moved;
         private Vector3 _movedFrom, _movedTo;
@@ -121,6 +122,7 @@ namespace UniversalHeadTracking.Unity
             Collect();
             StereoLayers layers = StereoLayers.Of(_depths, _flat);
             _scene = layers.Scene;
+            Say();
             if (_scene == 0)
             {
                 Off();
@@ -136,6 +138,20 @@ namespace UniversalHeadTracking.Unity
         public void AimAt(float x, float y, float distance)
         {
             if (On) Aim(_slot, x, y, distance, out _plan);
+        }
+
+        // Which cameras are drawn for each eye, when that changes: the first thing to know of a picture that is flat.
+        private void Say()
+        {
+            int now = _scene * 1000 + _cameras.Count;
+            if (now == _said) return;
+            _said = now;
+            var names = new List<string>();
+            for (int i = 0; i < _cameras.Count; i++) names.Add(_cameras[i].name + (_flat[i] ? " (flat)" : ""));
+            Log.Line(_scene == 0
+                ? "3d: no camera draws the scene to the screen, so the picture is flat; of " + _cameras.Count + ": " + string.Join(", ", names.ToArray())
+                : "3d: drawn for each eye: " + string.Join(", ", names.GetRange(0, _scene).ToArray()) + "; the HUD's: "
+                  + (_scene == _cameras.Count ? "none" : string.Join(", ", names.GetRange(_scene, names.Count - _scene).ToArray())));
         }
 
         private void Off()
