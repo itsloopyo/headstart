@@ -576,6 +576,8 @@ void TestPresenter() {
     CHECK(held() < before);
     // On again, the first Present is flat and the next frame has its depth.
     g.Set("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    // Nothing could take the pictures of a frame before that Present.
+    CHECK(!g.presenter->Begin(1.0));
     g.Show();
     g.Draw({Step::Left, Step::Hud, Step::Right}, g.presenter->Begin(1.0)->slot);
     g.Show();

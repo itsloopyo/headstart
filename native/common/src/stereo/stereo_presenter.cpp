@@ -186,6 +186,8 @@ bool PresenterD3D11::DrawBehind(ID3D11Texture2D* to) {
 
 void PresenterD3D11::LetGo() {
     taken_ = 0;
+    // A frame planned before the next Present would find nothing to take its pictures.
+    unpresented_.store(kUnpresented);
     window_.reset();
     share_.reset();
     compositor_.reset();
