@@ -4,7 +4,8 @@
 //! A made-up SteamVR and game, for tests.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use crate::head::Matrix;
 use crate::picture::{Block, Picture, Pictures};
@@ -25,11 +26,39 @@ pub struct Seen {
     /// The game took its picture back.
     pub took_back: AtomicBool,
     frames: AtomicU64,
+    /// Whether SteamVR leaves its callers waiting, and how many wait.
+    hung: Mutex<(bool, usize)>,
+    answers: Condvar,
+}
+
+impl Seen {
+    /// Has every call to SteamVR wait until it is let go again. Waits for the first that does.
+    pub fn hang(&self) {
+        let mut hung = self.hung.lock().unwrap();
+        hung.0 = true;
+        let (hung, _) = self.answers.wait_timeout_while(hung, Duration::from_secs(30), |h| h.1 == 0).unwrap();
+        assert!(hung.1 > 0, "nothing calls SteamVR");
+    }
+
+    pub fn answer_again(&self) {
+        self.hung.lock().unwrap().0 = false;
+        self.answers.notify_all();
+    }
+
+    fn answer(&self) {
+        let mut hung = self.hung.lock().unwrap();
+        if hung.0 {
+            hung.1 += 1;
+            self.answers.notify_all();
+            hung = self.answers.wait_while(hung, |h| h.0).unwrap();
+            hung.1 -= 1;
+        }
+    }
 }
 
 impl Default for Seen {
     fn default() -> Seen {
-        Seen { joined: AtomicBool::new(false), head: Mutex::new(LEVEL), placed: Mutex::new(None), stands_still: AtomicBool::new(false), took_back: AtomicBool::new(false), frames: AtomicU64::new(1) }
+        Seen { joined: AtomicBool::new(false), head: Mutex::new(LEVEL), placed: Mutex::new(None), stands_still: AtomicBool::new(false), took_back: AtomicBool::new(false), frames: AtomicU64::new(1), hung: Mutex::default(), answers: Condvar::new() }
     }
 }
 
@@ -47,6 +76,7 @@ impl SteamVr for Running {
 
 impl Link for Up {
     fn event(&mut self) -> Option<Event> {
+        self.0.answer();
         None
     }
     fn show(&mut self, _: &Picture) -> Result<(), String> {
@@ -69,6 +99,7 @@ impl Link for Up {
         unreachable!("the height is right")
     }
     fn head(&mut self) -> Option<Matrix> {
+        self.0.answer();
         Some(*self.0.head.lock().unwrap())
     }
     fn worn(&mut self) -> Worn {

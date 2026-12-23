@@ -29,6 +29,8 @@ use screen::{Kept, Log, Screen, State, SteamVr};
 const POSE_EVERY: Duration = Duration::from_nanos(1_000_000_000 / 120);
 /// How often the games' pictures are looked at while no screen is up.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
+/// How often [`Headset::wait`] looks whether the thread has ended.
+const ENDED_EVERY: Duration = Duration::from_millis(5);
 
 #[derive(Default)]
 struct Asked {
@@ -43,8 +45,10 @@ struct Shared {
     stop: AtomicBool,
 }
 
-/// The thread that holds SteamVR and the screen in the headset. Dropping it takes the screen
-/// down, leaves SteamVR and unloads it.
+/// The thread that holds SteamVR and the screen in the headset. Stopping or dropping it has the
+/// thread take the screen down, leave SteamVR and unload it, and does not wait: SteamVR may not
+/// answer. Two threads at once would be one program joined to SteamVR twice, so another is
+/// started only once [`Headset::ended`] says this one is done.
 pub struct Headset {
     shared: Arc<Shared>,
     target: SocketAddr,
@@ -95,6 +99,37 @@ impl Headset {
         self.shared.state.lock().unwrap().clone()
     }
 
+    /// No pose goes out after this, but for one on its way.
+    pub fn stop(&self) {
+        self.shared.stop.store(true, Ordering::Release);
+        if let Some(t) = &self.thread {
+            t.thread().unpark();
+        }
+    }
+
+    /// The thread is done, and SteamVR left.
+    pub fn ended(&mut self) -> bool {
+        if self.thread.as_ref().is_some_and(|t| !t.is_finished()) {
+            return false;
+        }
+        if let Some(t) = self.thread.take() {
+            t.join().expect("the headset thread panicked");
+        }
+        true
+    }
+
+    /// Waits until it has ended, for as long as `most`. False if it has not by then.
+    pub fn wait(&mut self, most: Duration) -> bool {
+        let until = Instant::now() + most;
+        while !self.ended() {
+            if Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(ENDED_EVERY);
+        }
+        true
+    }
+
     /// Where the poses are sent.
     pub fn target(&self) -> SocketAddr {
         self.target
@@ -108,11 +143,7 @@ impl Headset {
 
 impl Drop for Headset {
     fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::Release);
-        if let Some(t) = self.thread.take() {
-            t.thread().unpark();
-            t.join().expect("the headset thread panicked");
-        }
+        self.stop();
     }
 }
 
@@ -144,7 +175,8 @@ fn run<V: SteamVr, P: Pictures>(shared: &Shared, mut screen: Screen<V, P>, mut s
             if recentred {
                 sender.signal_recenter(ns(now));
             }
-            if let Some(head) = screen.head() {
+            // Told to stop while SteamVR kept it waiting, it sends nothing more.
+            if let Some(head) = screen.head().filter(|_| !shared.stop.load(Ordering::Acquire)) {
                 sender.send(&head::pose(&head), ns(now));
             }
         }
@@ -208,6 +240,27 @@ mod tests {
 
         assert!(seen.joined.load(Ordering::SeqCst));
         drop(headset);
-        assert!(!seen.joined.load(Ordering::SeqCst), "SteamVR is left as the thread ends");
+        until("SteamVR is left", || !seen.joined.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_steamvr_that_does_not_answer_is_not_waited_for_and_no_pose_goes_out_once_it_does() {
+        let game = UdpSocket::bind("127.0.0.1:0").unwrap();
+        game.set_nonblocking(true).unwrap();
+        let seen = Arc::new(Seen::default());
+        let mut headset = Headset::start(Running(seen.clone()), Playing(seen.clone()), game.local_addr().unwrap(), vec![9], Kept::default(), Box::new(|_| {})).unwrap();
+        headset.follow(true);
+        let mut packet = [0u8; 64];
+        until("a pose arrives", || game.recv(&mut packet).is_ok());
+        seen.hang();
+        let asked = Instant::now();
+        headset.stop();
+        assert!(!headset.wait(Duration::from_millis(300)));
+        assert!(asked.elapsed() < Duration::from_secs(2), "{:?}", asked.elapsed());
+        while game.recv(&mut packet).is_ok() {}
+        seen.answer_again();
+        assert!(headset.wait(Duration::from_secs(10)) && headset.ended());
+        assert!(!seen.joined.load(Ordering::SeqCst));
+        assert_eq!(game.recv(&mut packet).unwrap_err().kind(), std::io::ErrorKind::WouldBlock, "the pose it was asked for before it was told to stop");
     }
 }

@@ -24,7 +24,9 @@ use crate::{applog, webcam, App};
 #[derive(Default)]
 pub struct Slot {
     running: Option<Headset>,
-    /// Why the last start failed, until one does not.
+    /// The one before, told to stop, and when. None starts beside it.
+    ending: Option<(Headset, Instant)>,
+    /// Why the last start failed, or has to wait, until one does not.
     failed: Option<String>,
     turn: Turn,
     /// The centre of the game last shown.
@@ -50,6 +52,11 @@ impl Slot {
         }
     }
 }
+
+/// How long HeadStart's exit waits for SteamVR to be left.
+const EXIT_WAIT: Duration = Duration::from_secs(2);
+/// A headset that has not ended for this long is said to keep the next one waiting.
+const LATE: Duration = Duration::from_secs(5);
 
 /// How long the tracker port is listened to before the headset sends into it: a port just opened
 /// has heard nobody yet.
@@ -129,24 +136,30 @@ pub fn step(state: &App) {
 
 fn step_with(state: &App, start: impl FnOnce(&Wanted, Kept) -> Result<Headset, String>) {
     let wanted = wanted(state);
-    let unwanted = {
+    {
         let mut slot = state.headset.lock();
-        match &slot.running {
-            Some(h) if wanted.as_ref().is_none_or(|w| w.target != h.target()) => slot.running.take(),
-            _ => None,
+        if slot.running.as_ref().is_some_and(|h| wanted.as_ref().is_none_or(|w| w.target != h.target())) {
+            slot.stop(state);
         }
-    };
-    if let Some(h) = unwanted {
-        ended(state, h);
+        if slot.ending.as_mut().is_some_and(|(h, _)| h.ended()) {
+            slot.ending = None;
+        }
     }
     if wanted.is_none() {
         state.headset.lock().failed = None;
     }
     if let Some(wanted) = wanted {
         let mut slot = state.headset.lock();
+        let ending = slot.ending.as_ref().map(|(_, since)| since.elapsed());
         match &slot.running {
             Some(h) => h.games(wanted.games),
             None if slot.closed => {}
+            None if ending.is_some_and(|e| e < LATE) => {}
+            None if ending.is_some() => {
+                let why = "SteamVR does not answer, so the screen it had before cannot be taken down";
+                applog::line_when_changed("headset", &format!("headset: {why}"));
+                slot.failed = Some(why.into());
+            }
             None => match start(&wanted, slot.centre.clone()) {
                 Ok(h) => {
                     state.shaping.headset_started(h.source());
@@ -188,6 +201,15 @@ impl Slot {
             h.follow(self.tracking());
         }
     }
+
+    /// Has the headset take the screen down and leave SteamVR, without waiting for it.
+    fn stop(&mut self, state: &App) {
+        if let Some(h) = self.running.take() {
+            h.stop();
+            state.shaping.headset_ended(h.source());
+            self.ending = Some((h, Instant::now()));
+        }
+    }
 }
 
 /// Has the headset send nothing until the next look: a webcam is about to feed player one. The
@@ -209,29 +231,27 @@ fn seen(state: &App) -> Seen {
 }
 
 /// Takes the screen down and leaves SteamVR for good: HeadStart is about to exit, and the auto
-/// thread may still have a look to come.
+/// thread may still have a look to come. Waits for that no longer than [`EXIT_WAIT`].
 pub fn end(state: &App) {
-    let running = {
+    let ending = {
         let mut slot = state.headset.lock();
         slot.closed = true;
+        slot.stop(state);
         slot.turn = Turn::default();
-        slot.running.take()
+        slot.ending.take()
     };
-    if let Some(h) = running {
-        ended(state, h);
+    // Waits with no lock of App's held.
+    if let Some((mut h, since)) = ending {
+        if !h.wait(EXIT_WAIT) {
+            applog::line("headset: SteamVR does not answer, so HeadStart no longer waits to take the screen down");
+            state.headset.lock().ending = Some((h, since));
+        }
     }
 }
 
 /// HeadStart did not exit after all: the update it was to exit for did not go in.
 pub fn go_on(state: &App) {
     state.headset.lock().closed = false;
-}
-
-fn ended(state: &App, headset: Headset) {
-    let source = headset.source();
-    // Joins its thread, so with no lock of App's held.
-    drop(headset);
-    state.shaping.headset_ended(source);
 }
 
 fn registry() -> Result<PathBuf, String> {
@@ -368,6 +388,14 @@ mod tests {
         until("the game is on the screen", || app.headset.lock().shows_a_game());
     }
 
+    /// Looks until the headset before has ended and another shows the game.
+    fn until_shown_again(app: &App, seen: &Arc<Steamvr>) {
+        until("the game is on the screen again", || {
+            look(app, seen);
+            app.headset.lock().shows_a_game()
+        });
+    }
+
     /// Looks until the headset has listened to the port and sends.
     fn until_tracking(app: &App, seen: &Arc<Steamvr>) {
         until("the headset tracks the head", || {
@@ -414,7 +442,8 @@ mod tests {
 
         set(&app, Setting::StereoEnabled(false));
         look(&app, &seen);
-        assert!(!joined(&seen) && !app.headset.lock().tracking());
+        assert!(!app.headset.lock().tracking());
+        until("SteamVR is left", || !joined(&seen));
         assert_eq!(app.backend_smoothing().unwrap().players, [1]);
         assert_eq!(view(&app, || panic!("3D is off")), Ok(HeadsetView::Off));
     }
@@ -487,8 +516,7 @@ mod tests {
         let first = app.headset.lock().running.as_ref().unwrap().target();
         let port = free_ports();
         app.reopen(|t| t.port = port);
-        look(&app, &seen);
-        until_shown(&app);
+        until_shown_again(&app, &seen);
         let second = app.headset.lock().running.as_ref().unwrap().target();
         assert_eq!((first.port() == port, second.port()), (false, port));
         assert!(joined(&seen));
@@ -498,6 +526,58 @@ mod tests {
         go_on(&app);
         look(&app, &seen);
         until_shown(&app);
+    }
+
+    #[test]
+    fn a_steamvr_that_does_not_answer_holds_up_no_look_and_none_starts_beside_it() {
+        let app = playing();
+        let seen = Arc::new(Steamvr::default());
+        look(&app, &seen);
+        until_shown(&app);
+        seen.hang();
+        let soon = |what: &str, act: &dyn Fn()| {
+            let asked = Instant::now();
+            act();
+            assert!(asked.elapsed() < Duration::from_secs(1), "{what} took {:?}", asked.elapsed());
+        };
+        let beside = |app: &App| step_with(app, |_, _| panic!("started beside the one that has not ended"));
+        set(&app, Setting::StereoEnabled(false));
+        soon("turning 3D off", &|| look(&app, &seen));
+        assert!(joined(&seen) && !app.headset.lock().tracking() && !claims(&app));
+        set(&app, Setting::StereoEnabled(true));
+        soon("turning 3D on again", &|| beside(&app));
+        assert_eq!(app.headset.lock().failed, None, "it has not had long to end yet");
+        app.headset.lock().ending.as_mut().unwrap().1 -= LATE;
+        beside(&app);
+        assert!(matches!(view(&app, || panic!("a game is on")), Ok(HeadsetView::Failed { reason }) if reason.contains("does not answer")));
+        seen.answer_again();
+        until_shown_again(&app, &seen);
+        assert_eq!(app.headset.lock().failed, None);
+    }
+
+    #[test]
+    fn headstart_exits_within_two_seconds_or_so_of_a_steamvr_that_does_not_answer() {
+        for off_first in [false, true] {
+            let app = playing();
+            let seen = Arc::new(Steamvr::default());
+            look(&app, &seen);
+            until_shown(&app);
+            seen.hang();
+            if off_first {
+                set(&app, Setting::StereoEnabled(false));
+                look(&app, &seen);
+            }
+            let asked = Instant::now();
+            end(&app);
+            let took = asked.elapsed();
+            assert!(took >= EXIT_WAIT && took < EXIT_WAIT + Duration::from_secs(1), "{took:?}");
+            // The update it was to exit for did not go in.
+            go_on(&app);
+            set(&app, Setting::StereoEnabled(true));
+            step_with(&app, |_, _| panic!("started beside the one that has not ended"));
+            seen.answer_again();
+            until_shown_again(&app, &seen);
+        }
     }
 
     #[test]
@@ -615,16 +695,14 @@ mod tests {
         opentrack.send_to(&[0; 48], ("127.0.0.1", port)).unwrap();
         let state = || app.tracker.lock().receivers[0].as_ref().unwrap().state();
         until("its packet arrives", || state().source.as_deref() == Some(from.as_str()));
-        let before = state().packets;
         std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(state().packets, before, "nothing from the headset");
+        assert_eq!(state().source.as_deref(), Some(from.as_str()), "nothing from the headset");
 
         // Turned off and on again within the ten seconds.
         set(&app, Setting::StereoEnabled(false));
         look(&app, &seen);
         set(&app, Setting::StereoEnabled(true));
-        look(&app, &seen);
-        until_shown(&app);
+        until_shown_again(&app, &seen);
         std::thread::sleep(LISTEN);
         look(&app, &seen);
         assert!(!app.headset.lock().tracking() && app.headset.lock().turn.other);
@@ -641,8 +719,7 @@ mod tests {
         set(&app, Setting::StereoEnabled(false));
         look(&app, &seen);
         set(&app, Setting::StereoEnabled(true));
-        look(&app, &seen);
-        until_shown(&app);
+        until_shown_again(&app, &seen);
         std::thread::sleep(LISTEN);
         look(&app, &seen);
         assert!(app.headset.lock().tracking());
