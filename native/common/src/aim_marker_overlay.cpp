@@ -92,6 +92,43 @@ bool Compose(ComposeD3D12 compose, const Mark& mark) {
     return index < s.frames.size() && compose(s.device, s.queue.load(std::memory_order_acquire), s.frames[index].backBuffer, mark);
 }
 
+// What FollowD3D12 puts under the overlay's hooks, in place of the calls they go on to.
+std::atomic<const Follow12*> g_follow12{nullptr};
+cr::detail12::ExecuteCommandLists_t g_execute = nullptr;
+cr::detail12::Present_t g_present = nullptr;
+cr::detail12::Present1_t g_present1 = nullptr;
+// One Present of DXGI's may be made of the other.
+thread_local bool t_presenting = false;
+
+void __stdcall FollowExecute(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists) {
+    if (const Follow12* const f = g_follow12.load(std::memory_order_acquire)) f->submitted(count, lists);
+    g_execute(queue, count, lists);
+}
+
+template <class Call>
+HRESULT FollowPresent(IDXGISwapChain* swap, const Call& call) {
+    if (t_presenting) return call();
+    t_presenting = true;
+    const HRESULT hr = call();
+    t_presenting = false;
+    const Follow12* const f = g_follow12.load(std::memory_order_acquire);
+    const cr::detail12::OverlayState& s = cr::detail12::State();
+    IDXGISwapChain3* swap3 = nullptr;
+    if (!f || FAILED(hr) || !s.initialized || swap != s.swap || FAILED(swap->QueryInterface(IID_PPV_ARGS(&swap3)))) return hr;
+    const UINT index = swap3->GetCurrentBackBufferIndex();
+    swap3->Release();
+    if (index < s.frames.size()) f->presented(s.frames[index].backBuffer);
+    return hr;
+}
+
+HRESULT __stdcall FollowedPresent(IDXGISwapChain* swap, UINT sync, UINT flags) {
+    return FollowPresent(swap, [&] { return g_present(swap, sync, flags); });
+}
+
+HRESULT __stdcall FollowedPresent1(IDXGISwapChain* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters) {
+    return FollowPresent(swap, [&] { return g_present1(swap, sync, flags, parameters); });
+}
+
 // Whether what is drawn over the game's picture has drawn the marker with it.
 bool Composed(const Mark& mark) {
     const int choice = g_choice.load(std::memory_order_acquire);
@@ -328,6 +365,25 @@ void ComposeD3D11Frames(ComposeD3D11 compose) {
 void ComposeD3D12Frames(ComposeD3D12 compose) {
     if (g_compose12.exchange(compose, std::memory_order_acq_rel)) throw std::logic_error("ComposeD3D12Frames was called twice");
     Wanted();
+}
+
+void FollowD3D12(const Follow12* follow) {
+    cr::detail12::OverlayState& s = cr::detail12::State();
+    if ((g_follow12.exchange(follow, std::memory_order_acq_rel) != nullptr) == (follow != nullptr)) return;
+    // Written while other threads read them, which a pointer's own size allows.
+    const auto put = [](auto& at, auto to) { InterlockedExchangePointer(reinterpret_cast<void* volatile*>(&at), reinterpret_cast<void*>(to)); };
+    if (follow) {
+        g_execute = s.origExecute;
+        g_present = s.origPresent;
+        g_present1 = s.origPresent1;
+        put(s.origExecute, &FollowExecute);
+        put(s.origPresent, &FollowedPresent);
+        put(s.origPresent1, &FollowedPresent1);
+    } else {
+        put(s.origExecute, g_execute);
+        put(s.origPresent, g_present);
+        put(s.origPresent1, g_present1);
+    }
 }
 
 std::optional<Renderer> OverlayRenderer() {

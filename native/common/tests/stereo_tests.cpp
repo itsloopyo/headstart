@@ -34,6 +34,7 @@
 #include "stereo/stereo_presenter.h"
 #include "stereo/stereo_settings.h"
 #include "stereo/stereo_split_d3d11.h"
+#include "stereo/stereo_split_d3d12.h"
 
 using namespace uht::stereo;
 using Microsoft::WRL::ComPtr;
@@ -861,6 +862,29 @@ void Look(const Image& i) {
     CHECK(Same(i.At(20, kH - 2), kWhite) && Same(i.At(60, kH - 2), kWhite));
 }
 
+// A HUD in an engine's back buffer of 10 bits a colour and 2 for its cover.
+void TestCoarseHud() {
+    std::printf("-- a HUD with 2 bits of cover\n");
+    Game g("Enabled=true\nOutput=half-side-by-side\n");
+    const auto eyes = g.gpu.Texture(Image(kW * 2, kH, {100, 100, 100, 255}));
+    const auto shows = [&](double light, int thirds) {
+        const auto bits = static_cast<std::uint32_t>(std::lround(light * 1023));
+        const std::uint32_t v = bits | bits << 10 | bits << 20 | static_cast<std::uint32_t>(thirds) << 30;
+        const auto byte = [&](int n) { return static_cast<int>(v >> (8 * n) & 255); };
+        const auto hud = g.gpu.Texture(Image(kW, kH, {byte(0), byte(1), byte(2), byte(3)}), DXGI_FORMAT_R10G10B10A2_UNORM);
+        g.presenter->TookAll(g.gpu.device.Get(), g.gpu.context.Get(), eyes.Get(), hud.Get(), g.presenter->Begin(1.0)->slot);
+        CHECK(g.Show());
+        return static_cast<int>(g.gpu.Read(g.screen.Get()).At(20, 20).r);
+    };
+    const auto about = [](int a, double b) { return std::abs(a - b) <= 2; };
+    // White text and its soft edges: as much of the scene is left as the text's own light leaves.
+    CHECK(about(shows(1, 3), 255) && about(shows(0.55, 2), 0.55 * 255 + 0.45 * 100) && about(shows(0.4, 1), 0.4 * 255 + 0.6 * 100));
+    CHECK(about(shows(0.1, 0), 0.1 * 255 + 0.9 * 100));
+    // A dark panel has its cover alone, and one that covers all shows nothing of the scene.
+    CHECK(about(shows(0, 2), 100 / 3.0) && about(shows(0, 1), 200 / 3.0) && about(shows(0, 0), 100));
+    CHECK(about(shows(0.8, 3), 0.8 * 255) && about(shows(0, 3), 0));
+}
+
 void TestDirect3D12() {
     std::printf("-- a Direct3D 12 game\n");
     Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
@@ -970,6 +994,101 @@ void TestStoodStill() {
     CHECK(draw());
     Look(gpu.Read(g.back.Get()));
     CHECK(gpu.Complaints() == 0 && g.presenter->Failure().empty());
+}
+
+// An engine that draws its scene into a picture it is given and its HUD into the back buffer.
+void TestSplit12() {
+    std::printf("-- the HUD kept apart in a Direct3D 12 back buffer\n");
+    constexpr D3D12_RESOURCE_STATES kDrawn = D3D12_RESOURCE_STATE_RENDER_TARGET, kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    // The engine leaves its picture ready to be read, or a render target for good.
+    for (const bool named : {true, false}) {
+        Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+        Gpu12& gpu = g.gpu12;
+        const auto split = std::make_unique<SplitD3D12>(g.presenter12);
+        const D3D12_RESOURCE_STATES rest = named ? kRead : kDrawn;
+        const auto eyes = gpu.Texture(Image(kW * 2, kH, kWhite), rest);
+        const auto refs = [&] {
+            eyes.Get()->AddRef();
+            return eyes.Get()->Release();
+        };
+        const ULONG before = refs();
+        ComPtr<ID3D12DescriptorHeap> heap;
+        const D3D12_DESCRIPTOR_HEAP_DESC heapDesc{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};
+        Must(gpu.device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&heap)), "CreateDescriptorHeap");
+        const D3D12_CPU_DESCRIPTOR_HANDLE view = heap->GetCPUDescriptorHandleForHeapStart();
+        gpu.device->CreateRenderTargetView(eyes.Get(), nullptr, view);
+        const auto scene = [&] {
+            ID3D12CommandList* seen = nullptr;
+            gpu.Run([&](ID3D12GraphicsCommandList* list) {
+                Gpu12::Move(list, eyes.Get(), rest, kDrawn);
+                const float red[4] = {kRed.r / 255.f, kRed.g / 255.f, kRed.b / 255.f, 1}, blue[4] = {kBlue.r / 255.f, kBlue.g / 255.f, kBlue.b / 255.f, 1},
+                            grey[4] = {kGrey.r / 255.f, kGrey.g / 255.f, kGrey.b / 255.f, 1};
+                const D3D12_RECT right{kW, 0, kW * 2, kH}, top{0, 0, kW * 2, 8};
+                list->ClearRenderTargetView(view, red, 0, nullptr);
+                list->ClearRenderTargetView(view, blue, 1, &right);
+                list->ClearRenderTargetView(view, grey, 1, &top);
+                Gpu12::Move(list, eyes.Get(), kDrawn, rest);
+                seen = list;
+            });
+            split->Submitted(1, &seen);
+            split->Drew(g.presenter->Begin(1.0)->slot);
+        };
+        const auto present = [&](const Image& hud) {
+            // Over what the last Present left, as the engine draws it.
+            if (hud.px != g.blank.px) gpu.Paint(g.back.Get(), hud);
+            const std::optional<Pictures12> frame = split->Presenting(gpu.device.Get());
+            CHECK(g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, frame));
+            const Image shown = gpu.Read(g.back.Get());
+            split->Presented(g.back.Get());
+            return std::pair(frame.has_value(), shown);
+        };
+        // Nothing to watch yet, and the back buffer is the game's.
+        CHECK(!present(Image(kW, kH, kGreen)).first && !split->Ready() && !split->Watches());
+        CHECK(Same(gpu.Read(g.back.Get()).At(20, 20), kGreen));
+
+        split->Watch(eyes.Get());
+        CHECK(!split->Ready());
+        CHECK(!present(Image(kW, kH, kGreen)).first && split->Ready());
+        CHECK(gpu.Read(g.back.Get()).px == g.blank.px);
+
+        // The first frames of an engine that never names the picture are not yet known to be whole.
+        for (int n = 0; n < (named ? 0 : 3); ++n) {
+            scene();
+            CHECK(!present(Game12::Hud()).first);
+        }
+        for (int n = 0; n < 3; ++n) {
+            scene();
+            const auto [whole, shown] = present(Game12::Hud());
+            CHECK(whole);
+            Look(shown);
+        }
+        // Drawn without its scene, a frame is its back buffer over black, whoever knew of it.
+        const auto [whole, menu] = present(Image(kW, kH, kGreen));
+        CHECK(whole && Same(menu.At(20, 20), kGreen) && Same(menu.At(60, 20), kGreen));
+        CHECK(Same(present(g.blank).second.At(20, 20), kBlack));
+        // And once no scene has come for a while it is a flat one.
+        for (int n = 0; n < 3; ++n) present(Image(kW, kH, kGreen));
+        CHECK(!present(Image(kW, kH, kGreen)).first);
+        scene();
+        CHECK(present(Game12::Hud()).first);
+
+        // Told to stop, the frame on its way still counts, and then the picture is let go.
+        scene();
+        split->Unwatch();
+        CHECK(!split->Ready());
+        const auto [last, lastShown] = present(Game12::Hud());
+        CHECK(last);
+        Look(lastShown);
+        for (int n = 0; n < 4; ++n) present(Image(kW, kH, kGreen));
+        CHECK(!split->Watches() && !split->Ready());
+        g.Set("Enabled=false\n");
+        gpu.Paint(g.back.Get(), Image(kW, kH, kGreen));
+        CHECK(!g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, split->Presenting(gpu.device.Get())));
+        split->Presented(g.back.Get());
+        CHECK(gpu.Read(g.back.Get()).px == Image(kW, kH, kGreen).px);
+        CHECK(refs() == before);
+        CHECK(gpu.Complaints() == 0 && g.presenter->Failure().empty());
+    }
 }
 
 void TestDrawnAhead() {
@@ -1166,6 +1285,8 @@ void TestSettings() {
 
 int main() {
     using uht::test::Run;
+    // A test that brings the process down leaves its name behind.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (MH_Initialize() != MH_OK) return 1;
     Run("TestMath", TestMath);
     Run("TestPackings", TestPackings);
@@ -1186,6 +1307,8 @@ int main() {
     Run("TestSplit", TestSplit);
     Run("TestTookAll", TestTookAll);
     Run("TestDirect3D12", TestDirect3D12);
+    Run("TestCoarseHud", TestCoarseHud);
+    Run("TestSplit12", TestSplit12);
     Run("TestStoodStill", TestStoodStill);
     Run("TestDrawnAhead", TestDrawnAhead);
     Run("TestResized12", TestResized12);

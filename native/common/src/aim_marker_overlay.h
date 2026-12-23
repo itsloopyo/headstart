@@ -18,6 +18,7 @@ struct ID3D11Texture2D;
 struct ID3D12CommandQueue;
 struct ID3D12Device;
 struct ID3D12Resource;
+struct ID3D12CommandList;
 struct IDXGISwapChain;
 
 // The free look aim marker, core's mark (cameraunlock/rendering/aim_marker.h
@@ -62,6 +63,16 @@ void ComposeD3D11Frames(ComposeD3D11 compose);
 // with asks for both.
 using ComposeD3D12 = bool (*)(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const Mark& mark);
 void ComposeD3D12Frames(ComposeD3D12 compose);
+
+// Direct3D 12 only, from inside `compose`: what the overlay's own hooks see besides. `submitted` gets the
+// command lists of every submission before they go to their queue, on the thread that submits, and
+// `presented` the back buffer the next frame is drawn into, in the PRESENT state, after each Present of
+// the game's swap chain. Null for nobody, and then nothing of it is left in a submission or a Present.
+struct Follow12 {
+    void (*submitted)(UINT count, ID3D12CommandList* const* lists);
+    void (*presented)(ID3D12Resource* next);
+};
+void FollowD3D12(const Follow12* follow);
 
 // The renderer the overlay was chosen for; nothing before it is known. Any thread.
 std::optional<Renderer> OverlayRenderer();

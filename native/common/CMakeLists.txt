@@ -61,6 +61,7 @@ target_link_options(uht_common_marker INTERFACE /DELAYLOAD:d3d9.dll /DELAYLOAD:d
 add_library(uht_common_stereo STATIC EXCLUDE_FROM_ALL src/stereo/stereo_settings.cpp src/stereo/stereo_d3d11.cpp
     src/stereo/stereo_d3d12.cpp
     src/stereo/stereo_pointer.cpp src/stereo/stereo_presenter.cpp src/stereo/stereo_share.cpp src/stereo/stereo_split_d3d11.cpp
+    src/stereo/stereo_split_d3d12.cpp
     src/stereo/stereo_window.cpp)
 target_include_directories(uht_common_stereo PUBLIC src ${CORE_DIR}/include)
 target_link_libraries(uht_common_stereo PUBLIC uht_common cameraunlock minhook d3d11 dxgi d3dcompiler delayimp)

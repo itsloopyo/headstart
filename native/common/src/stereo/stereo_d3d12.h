@@ -27,6 +27,9 @@ struct Pictures12 {
     ID3D12Resource* hud = nullptr;
     D3D12_RESOURCE_STATES hudState = D3D12_RESOURCE_STATE_COMMON;
     int slot = 0;  // Plan::slot
+    // The engine draws every frame into these same eyes, and they are made black once they are taken.
+    // They are render targets then.
+    bool clearEyes = false;
 };
 
 // PresenterD3D11 for a game on Direct3D 12. The frame is planned with that one as ever (Begin, AimAt);
@@ -51,6 +54,14 @@ public:
     // in the PRESENT state. Packs the frame into it and answers whether it drew the marker, as
     // PresenterD3D11::Present does. What Direct3D refuses is that one's Failure().
     bool Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
+    // The same for a caller that knows this Present's pictures itself (SplitD3D12), nothing for a flat frame.
+    bool Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark,
+                 const std::optional<Pictures12>& frame);
+    // After a Present, on its thread: makes `next`, the back buffer the game draws into now, transparent
+    // black. It is in the PRESENT state. Answers whether it did, which it does not while 3D shows nothing.
+    bool Clear(ID3D12Resource* next);
+    // The presenting thread: PresenterD3D11::LetGo, and everything held of Direct3D 12.
+    void Release();
 
 private:
     template <class T>
@@ -73,14 +84,14 @@ private:
     };
 
     std::optional<Queued> Next();
-    bool Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark, const std::optional<Queued>& frame);
+    bool Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark, const std::optional<Pictures12>& frame);
     void Use(ID3D12Device* device, ID3D12CommandQueue* queue);
     void Match(Shared& s, ID3D12Resource* from);
     Submission& Open();
     void Copy(ID3D12Resource* from, D3D12_RESOURCE_STATES fromState, ID3D12Resource* to, D3D12_RESOURCE_STATES toState);
+    void Blacken(ID3D12Resource* r, D3D12_RESOURCE_STATES state);
     void Submit(Submission& s);
     bool Reached(UINT64 value);
-    void Release();
 
     PresenterD3D11& presenter_;
     std::mutex lock_;  // guards the three below
@@ -96,12 +107,13 @@ private:
     Com<ID3D11DeviceContext> context_;
     Com<ID3D11On12Device> on12_;
     Com<ID3D12GraphicsCommandList> list_;
+    Com<ID3D12DescriptorHeap> targets_;  // one, written anew for each clear
     Com<ID3D12Fence> fence_;
     HANDLE passed_ = nullptr;
     UINT64 signalled_ = 0;
     bool stuck_ = false;  // the GPU was waited for in vain
-    // Two to a frame, so three frames may be on their way.
-    static constexpr int kSubmissions = 6;
+    // Three to a frame at most, so three frames may be on their way.
+    static constexpr int kSubmissions = 9;
     Submission submissions_[kSubmissions];
     int next_ = 0;
     Shared eyes_, hud_, screen_;

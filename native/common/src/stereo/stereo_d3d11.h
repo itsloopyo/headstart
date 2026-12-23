@@ -48,6 +48,8 @@ public:
 #endif
 
     ID3D11Device* Device() const { return device_.Get(); }
+    // The HUD last taken has 2 bits for its cover.
+    bool HudIsCoarse() const { return layers_[static_cast<int>(Layer::Hud)].desc.Format == DXGI_FORMAT_R10G10B10A2_TYPELESS; }
 
 private:
     struct Picture {

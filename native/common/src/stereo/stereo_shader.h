@@ -27,7 +27,8 @@ struct ShaderConstants {
     float size[2] = {};            // one eye's picture in pixels
     float markOpacity = 0;         // 0 for none
     std::int32_t eyesUpsideDown = 0;  // the scenes' first row is their bottom one; the HUD's never is
-    float pad[2] = {};
+    std::int32_t hudCoarse = 0;       // the HUD's cover came in 2 bits
+    float pad = 0;
 };
 static_assert(sizeof(ShaderConstants) == 112);
 
@@ -41,7 +42,7 @@ cbuffer C : register(b0) {
     float2 aim; float2 aimReach;
     float4 pointerBox;
     float2 mark; float2 size;
-    float markOpacity; int eyesUpsideDown; float2 pad;
+    float markOpacity; int eyesUpsideDown; int hudCoarse; float pad;
 };
 Texture2D leftEye : register(t0);
 Texture2D rightEye : register(t1);
@@ -69,6 +70,12 @@ float4 Hud(float2 p) {
     float4 h = hudLayer.SampleLevel(smooth, p, 0);
     float cover = saturate(h.a);
     if (hudAlphaSquared) cover = sqrt(cover);
+    else if (hudCoarse && cover < 1) {
+        // Nothing shines brighter than it covers, so what is bright tells its cover to a finer step than
+        // the 2 bits, within the sixth they may be off by. What is dark has them alone.
+        float light = max(h.r, max(h.g, h.b));
+        cover = lerp(cover, clamp(light, cover - 1.0 / 6, cover + 1.0 / 6), smoothstep(cover - 1.0 / 3, cover - 1.0 / 6, light));
+    }
     return float4(h.rgb, 1 - cover);
 }
 

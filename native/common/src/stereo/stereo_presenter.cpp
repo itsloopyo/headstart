@@ -271,6 +271,7 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
             k.hud = 1;
             k.hudAlphaSquared = frame.hud.alphaSquared;
             k.linearBlend = frame.hud.linear;
+            k.hudCoarse = c.HudIsCoarse();
             k.eyesUpsideDown = upsideDown_;
             Set(k.sceneShift, SceneShift(frame.depth), width);
             Set(k.aimShift, frame.aimed ? ShiftAt(frame.depth, frame.aimDistance) : FlatShift(frame.settings.hudDepth / 100), width);

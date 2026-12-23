@@ -26,6 +26,14 @@ void Check(HRESULT hr, const char* what) {
     throw std::runtime_error(std::string("3D on Direct3D 12: ") + what + " failed with " + code);
 }
 
+void Move(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+    if (from == to) return;
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition = {r, 0, from, to};
+    list->ResourceBarrier(1, &barrier);
+}
+
 ComPtr<ID3D12Resource> Texture(ID3D12Device* device, UINT64 width, UINT height, DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags, const char* what) {
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -76,7 +84,12 @@ std::optional<PresenterD3D12::Queued> PresenterD3D12::Next() {
 }
 
 bool PresenterD3D12::Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) {
-    const std::optional<Queued> frame = Next();
+    const std::optional<Queued> next = Next();
+    return Present(device, queue, screen, mark, next ? std::optional(next->frame) : std::nullopt);
+}
+
+bool PresenterD3D12::Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark,
+                             const std::optional<Pictures12>& frame) {
     // Switched off, the frames on their way are still in two pictures and are packed as they were planned.
     if (!presenter_.Failure().empty() || (!frame && !presenter_.Wanted())) {
         Release();
@@ -90,21 +103,35 @@ bool PresenterD3D12::Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID
     }
 }
 
+bool PresenterD3D12::Clear(ID3D12Resource* next) {
+    if (!device_ || !presenter_.Failure().empty()) return false;
+    try {
+        Submission& s = Open();
+        Blacken(next, D3D12_RESOURCE_STATE_PRESENT);
+        Submit(s);
+        return true;
+    } catch (const std::exception& e) {
+        presenter_.Fail(e.what());
+        return false;
+    }
+}
+
 bool PresenterD3D12::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark,
-                          const std::optional<Queued>& frame) {
+                          const std::optional<Pictures12>& frame) {
     Use(device, queue);
     Match(screen_, screen);
-    if (frame) Match(eyes_, frame->eyes.Get());
-    if (frame && frame->hud) Match(hud_, frame->hud.Get());
+    if (frame) Match(eyes_, frame->eyes);
+    if (frame && frame->hud) Match(hud_, frame->hud);
     {
         Submission& s = Open();
         Copy(screen, D3D12_RESOURCE_STATE_PRESENT, screen_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
         if (frame) {
-            Copy(frame->eyes.Get(), frame->frame.eyesState, eyes_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+            Copy(frame->eyes, frame->eyesState, eyes_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+            if (frame->clearEyes) Blacken(frame->eyes, frame->eyesState);
             s.eyes = frame->eyes;
         }
         if (frame && frame->hud) {
-            Copy(frame->hud.Get(), frame->frame.hudState, hud_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+            Copy(frame->hud, frame->hudState, hud_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
             s.hud = frame->hud;
         }
         Submit(s);
@@ -115,8 +142,8 @@ bool PresenterD3D12::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D1
     if (frame && frame->hud) wrapped[count++] = hud_.wrapped.Get();
     on12_->AcquireWrappedResources(wrapped, count);
     if (frame)
-        presenter_.TookAll(d3d11_.Get(), context_.Get(), eyes_.wrapped.Get(), frame->hud ? hud_.wrapped.Get() : screen_.wrapped.Get(), frame->frame.slot,
-                           frame->frame.eyesUpsideDown);
+        presenter_.TookAll(d3d11_.Get(), context_.Get(), eyes_.wrapped.Get(), frame->hud ? hud_.wrapped.Get() : screen_.wrapped.Get(), frame->slot,
+                           frame->eyesUpsideDown);
     const bool drew = presenter_.Present(d3d11_.Get(), context_.Get(), screen_.wrapped.Get(), mark);
     on12_->ReleaseWrappedResources(wrapped, count);
     // It is this that puts Direct3D 11's work on the queue, before the copy to the screen.
@@ -141,6 +168,8 @@ void PresenterD3D12::Use(ID3D12Device* device, ID3D12CommandQueue* queue) {
     Check(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, submissions_[0].allocator.Get(), nullptr, IID_PPV_ARGS(&list_)), "CreateCommandList");
     Check(list_->Close(), "Close (a new command list)");
     Check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "CreateFence");
+    const D3D12_DESCRIPTOR_HEAP_DESC targets{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};
+    Check(device->CreateDescriptorHeap(&targets, IID_PPV_ARGS(&targets_)), "CreateDescriptorHeap");
     passed_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!passed_) throw std::runtime_error("3D on Direct3D 12: CreateEvent failed");
     device_ = device;
@@ -179,22 +208,28 @@ PresenterD3D12::Submission& PresenterD3D12::Open() {
 }
 
 void PresenterD3D12::Copy(ID3D12Resource* from, D3D12_RESOURCE_STATES fromState, ID3D12Resource* to, D3D12_RESOURCE_STATES toState) {
-    const auto move = [&](ID3D12Resource* r, D3D12_RESOURCE_STATES a, D3D12_RESOURCE_STATES b) {
-        if (a == b) return;
-        D3D12_RESOURCE_BARRIER barrier{};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition = {r, 0, a, b};
-        list_->ResourceBarrier(1, &barrier);
-    };
     // A state that takes copies already (one of several readable ones at once) is left as it is.
     const D3D12_RESOURCE_STATES source = fromState & D3D12_RESOURCE_STATE_COPY_SOURCE ? fromState : D3D12_RESOURCE_STATE_COPY_SOURCE;
-    move(from, fromState, source);
-    move(to, toState, D3D12_RESOURCE_STATE_COPY_DEST);
+    Move(list_.Get(), from, fromState, source);
+    Move(list_.Get(), to, toState, D3D12_RESOURCE_STATE_COPY_DEST);
     const D3D12_TEXTURE_COPY_LOCATION source0{from, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
     const D3D12_TEXTURE_COPY_LOCATION dest0{to, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
     list_->CopyTextureRegion(&dest0, 0, 0, 0, &source0, nullptr);
-    move(to, D3D12_RESOURCE_STATE_COPY_DEST, toState);
-    move(from, source, fromState);
+    Move(list_.Get(), to, D3D12_RESOURCE_STATE_COPY_DEST, toState);
+    Move(list_.Get(), from, source, fromState);
+}
+
+void PresenterD3D12::Blacken(ID3D12Resource* r, D3D12_RESOURCE_STATES state) {
+    D3D12_RENDER_TARGET_VIEW_DESC view{};
+    view.Format = RawFormat(r->GetDesc().Format);
+    view.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+    // The list takes the view in as it is recorded, so the one place for it serves every clear.
+    const D3D12_CPU_DESCRIPTOR_HANDLE at = targets_->GetCPUDescriptorHandleForHeapStart();
+    device_->CreateRenderTargetView(r, &view, at);
+    Move(list_.Get(), r, state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    constexpr float kNothing[4] = {0, 0, 0, 0};
+    list_->ClearRenderTargetView(at, kNothing, 0, nullptr);
+    Move(list_.Get(), r, D3D12_RESOURCE_STATE_RENDER_TARGET, state);
 }
 
 void PresenterD3D12::Submit(Submission& s) {
@@ -233,13 +268,13 @@ void PresenterD3D12::Release() {
         // without waiting for as long as it takes. So they are left to the process.
         for (Shared* const s : {&eyes_, &hud_, &screen_}) s->texture.Detach(), s->wrapped.Detach();
         for (Submission& s : submissions_) s.allocator.Detach(), s.eyes.Detach(), s.hud.Detach();
-        list_.Detach(), fence_.Detach(), on12_.Detach(), context_.Detach(), d3d11_.Detach(), queue_.Detach(), device_.Detach();
+        list_.Detach(), targets_.Detach(), fence_.Detach(), on12_.Detach(), context_.Detach(), d3d11_.Detach(), queue_.Detach(), device_.Detach();
         passed_ = nullptr;
     }
     eyes_ = {}, hud_ = {}, screen_ = {};
     if (context_) context_->Flush();
     for (Submission& s : submissions_) s = {};
-    list_.Reset(), fence_.Reset(), on12_.Reset(), context_.Reset(), d3d11_.Reset(), queue_.Reset(), device_.Reset();
+    list_.Reset(), targets_.Reset(), fence_.Reset(), on12_.Reset(), context_.Reset(), d3d11_.Reset(), queue_.Reset(), device_.Reset();
     if (passed_) CloseHandle(passed_);
     passed_ = nullptr;
     signalled_ = 0;
