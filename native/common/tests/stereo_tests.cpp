@@ -564,8 +564,22 @@ void TestPresenter() {
     Image own(kW, kH, kRed);
     own.Fill(0, 0, kW / 2, kH, kBlue);
     g.gpu.context->UpdateSubresource(g.screen.Get(), 0, nullptr, own.px.data(), kW * 4, 0);
+    const auto held = [&] {
+        g.gpu.device->AddRef();
+        return g.gpu.device->Release();
+    };
+    const ULONG before = held();
     CHECK(!g.Show({true, 0.5f, 0.5f, 1}));
     CHECK(g.gpu.Read(g.screen.Get()).px == own.px);
+    // Nor does it keep the memory of three.
+    CHECK(held() < before);
+    // On again, the first Present is flat and the next frame has its depth.
+    g.Set("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    g.Show();
+    g.Draw({Step::Left, Step::Hud, Step::Right}, g.presenter->Begin(1.0)->slot);
+    g.Show();
+    i = g.gpu.Read(g.screen.Get());
+    CHECK(Same(i.At(20, 20), kRed) && Same(i.At(60, 20), kBlue));
     CHECK(g.presenter->Failure().empty());
 }
 
@@ -1520,63 +1534,37 @@ void TestCopiedOver(bool named) {
 }
 
 // The thread that draws may be frames ahead of the one that presents.
-void TestDrawnAhead() {
-    std::printf("-- Direct3D 12 frames drawn ahead of their Present\n");
+void TestDrawnInTurn() {
+    std::printf("-- Direct3D 12 frames, each drawn and then presented\n");
     Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
-    const Px colours[3] = {kRed, kBlue, kGrey};
     // A quarter in alpha is half the picture to a HUD whose cover is squared, which the last frame's is.
     const auto hud = g.gpu12.Texture(Image(kW, kH, {40, 40, 40, 64}));
-    std::vector<ComPtr<ID3D12Resource>> eyes;
-    for (const Px& c : colours) eyes.push_back(g.gpu12.Texture(Image(kW * 2, kH, c)));
-    std::thread([&] {
-        for (int n = 0; n < 3; ++n) {
-            Pictures12 p;
-            // The second frame has no depth.
-            if (n != 1) p.eyes = eyes[static_cast<std::size_t>(n)].Get();
-            if (n == 2) p.hud = hud.Get();
-            g.presenter->HudWrites({false, n == 2});
-            p.slot = g.presenter->Begin(1.0)->slot;
-            g.presenter12.Drew(p);
-        }
-    }).join();
-    for (int n = 0; n < 3; ++n) {
-        g.gpu12.Paint(g.back.Get(), n == 1 ? Image(kW, kH, kGreen) : g.blank);
-        CHECK(g.Show12());
-        CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), n == 0 ? kRed : n == 1 ? kGreen : Px{40 + kGrey.r / 2, 40 + kGrey.g / 2, 40 + kGrey.b / 2}, 2));
-    }
-    // An engine that draws on without presenting does not pile them up: only the newest is left.
-    Pictures12 old;
-    old.eyes = eyes[0].Get();
-    old.slot = g.presenter->Begin(1.0)->slot;
-    for (int n = 0; n < 50; ++n) g.presenter12.Drew(old);
-    for (int n = 0; n < 2; ++n) {
-        g.gpu12.Paint(g.back.Get(), n == 1 ? Image(kW, kH, kGreen) : g.blank);
-        CHECK(g.Show12());
-        CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), n == 1 ? kGreen : kRed));
-    }
-    // An engine that stays a frame ahead is still that after it stopped, and shows each frame in its turn.
-    int next = 0;
-    const auto draw = [&] {
+    const auto red = g.gpu12.Texture(Image(kW * 2, kH, kRed)), grey = g.gpu12.Texture(Image(kW * 2, kH, kGrey));
+    const auto draw = [&](ID3D12Resource* eyes, ID3D12Resource* over) {
         Pictures12 p;
-        p.eyes = eyes[static_cast<std::size_t>(next++ % 3)].Get();
+        p.eyes = eyes;
+        p.hud = over;
+        g.presenter->HudWrites({false, over != nullptr});
         p.slot = g.presenter->Begin(1.0)->slot;
         g.presenter12.Drew(p);
     };
-    const auto shows = [&](int frame) {
-        g.gpu12.Paint(g.back.Get(), g.blank);
+    const auto shows = [&](const Px& c) {
+        g.gpu12.Paint(g.back.Get(), Same(c, kGreen) ? Image(kW, kH, kGreen) : g.blank);
         CHECK(g.Show12());
-        CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), colours[frame % 3]));
+        CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), c, 2));
     };
-    draw();
-    for (int n = 0; n < 4; ++n) {
-        draw();
-        shows(n);
-    }
-    for (int n = 0; n < 10; ++n) draw();
-    for (int n = 0; n < 4; ++n) {
-        shows(next - 2);
-        draw();
-    }
+    std::thread([&] { draw(red.Get(), nullptr); }).join();
+    shows(kRed);
+    // One with no depth is shown as the game drew it.
+    draw(nullptr, nullptr);
+    shows(kGreen);
+    draw(grey.Get(), hud.Get());
+    shows({40 + kGrey.r / 2, 40 + kGrey.g / 2, 40 + kGrey.b / 2});
+    // Frames that are never presented do not hold up those that are: the newest is shown, and once.
+    for (int n = 0; n < 5; ++n) draw(grey.Get(), nullptr);
+    draw(red.Get(), nullptr);
+    shows(kRed);
+    shows(kGreen);
     CHECK(g.gpu12.Complaints() == 0 && g.presenter->Failure().empty());
 }
 
@@ -1743,7 +1731,7 @@ int main() {
     Run("TestCopiedOver, never named", [] { TestCopiedOver(false); });
     Run("TestCopiedUnder", TestCopiedUnder);
     Run("TestStoodStill", TestStoodStill);
-    Run("TestDrawnAhead", TestDrawnAhead);
+    Run("TestDrawnInTurn", TestDrawnInTurn);
     Run("TestResized12", TestResized12);
     Run("TestShared12", TestShared12);
     Run("TestScreens", TestScreens);

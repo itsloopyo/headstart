@@ -7,7 +7,6 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
-#include <deque>
 #include <mutex>
 #include <optional>
 
@@ -50,9 +49,9 @@ public:
     PresenterD3D12(const PresenterD3D12&) = delete;
     PresenterD3D12& operator=(const PresenterD3D12&) = delete;
 
-    // The thread that draws the frames, once for each and in their order, whichever thread presents them:
-    // each Present shows the oldest of these. A caller that knows a frame to have no depth hands that over
-    // too, or the Present of it takes the next one's pictures. References are held until they are shown.
+    // The thread that draws the frames, once for each: the next Present shows the newest. For an engine that
+    // draws a frame and presents it before it draws the next (Unity's render thread, measured in 2022.3 and
+    // 6000.3). References are held until it is shown.
     void Drew(const Pictures12& frame);
 
     // In Present, on the queue the swap chain presents on, with `screen` the back buffer about to be shown,
@@ -80,7 +79,7 @@ public:
 private:
     template <class T>
     using Com = Microsoft::WRL::ComPtr<T>;
-    struct Queued {
+    struct Drawn {
         Com<ID3D12Resource> eyes, hud;
         Pictures12 frame;
     };
@@ -97,7 +96,6 @@ private:
         UINT64 done = 0;
     };
 
-    std::optional<Queued> Next();
     bool Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark, const std::optional<Pictures12>& frame);
     void Use(ID3D12Device* device, ID3D12CommandQueue* queue);
     static bool Fits(const Shared& s, ID3D12Resource* other);
@@ -111,11 +109,8 @@ private:
     bool Reached(UINT64 value);
 
     PresenterD3D11& presenter_;
-    std::mutex lock_;  // guards the three below
-    std::deque<Queued> queued_;
-    // How many frames were on their way past the one shown last, and whether the game has stopped presenting since.
-    std::size_t ahead_ = 0;
-    bool stopped_ = false;
+    std::mutex lock_;  // guards the one below
+    std::optional<Drawn> drawn_;
 
     // The presenting thread only.
     Com<ID3D12Device> device_;
