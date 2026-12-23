@@ -28,8 +28,10 @@ if(NOT TARGET uht_common)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../common ${CMAKE_BINARY_DIR}/common)
 endif()
 
-# The profile reader, member path grammar, Unity maths, a scope's calling convention and the MethodInfo reader: no game, so tests can link them.
-add_library(uht_unity_il2cpp_profile STATIC src/profile.cpp src/member_path.cpp src/unity_math.cpp src/scope_abi.cpp src/method_info.cpp)
+# The profile reader, member path grammar, Unity maths, a scope's calling convention, the MethodInfo reader, a place in the player loop
+# and 3D's layers: no game, so tests can link them.
+add_library(uht_unity_il2cpp_profile STATIC src/profile.cpp src/member_path.cpp src/unity_math.cpp src/scope_abi.cpp src/method_info.cpp
+    src/player_loop.cpp src/stereo_layers.cpp)
 target_include_directories(uht_unity_il2cpp_profile PUBLIC src)
 target_link_libraries(uht_unity_il2cpp_profile PUBLIC uht_common)
 
@@ -45,6 +47,11 @@ add_library(UniversalHeadTracking.UnityIl2cpp SHARED
     src/player_seats.cpp
     src/runtime.cpp
     src/scopes.cpp
+    src/stereo.cpp
+    src/stereo_engine.cpp
+    src/stereo_pictures.cpp
+    src/temporal_effects.cpp
+    src/ui_blend.cpp
     src/trailmakers_camera.cpp
     src/unity_engine.cpp
     src/vrising_camera.cpp
@@ -52,7 +59,7 @@ add_library(UniversalHeadTracking.UnityIl2cpp SHARED
     src/weapon_pass.cpp
     src/widescreen.cpp
 )
-target_link_libraries(UniversalHeadTracking.UnityIl2cpp PRIVATE uht_unity_il2cpp_profile uht_common uht_common_marker cameraunlock cameraunlock_hooks minhook ws2_32)
+target_link_libraries(UniversalHeadTracking.UnityIl2cpp PRIVATE uht_unity_il2cpp_profile uht_common uht_common_marker uht_common_stereo cameraunlock cameraunlock_hooks minhook ws2_32 version)
 option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backend (never for release)" OFF)
 if(UHT_DEV_INPUT)
     target_sources(UniversalHeadTracking.UnityIl2cpp PRIVATE src/dev_calls.cpp)
@@ -64,7 +71,7 @@ add_custom_command(TARGET UniversalHeadTracking.UnityIl2cpp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DFROM=${CMAKE_CURRENT_SOURCE_DIR} "-DPRIVATE=${UHT_PRERELEASE_NATIVE}" -DTO=$<TARGET_FILE_DIR:UniversalHeadTracking.UnityIl2cpp> -P ${UHT_COPY_PROFILES}
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.UnityIl2cpp>/manifest.toml)
 
-add_executable(uht_unity_il2cpp_tests tests/main.cpp tests/profile_tests.cpp tests/path_tests.cpp tests/math_tests.cpp tests/hook_tests.cpp tests/scope_tests.cpp tests/method_info_tests.cpp
+add_executable(uht_unity_il2cpp_tests tests/main.cpp tests/profile_tests.cpp tests/path_tests.cpp tests/math_tests.cpp tests/hook_tests.cpp tests/scope_tests.cpp tests/method_info_tests.cpp tests/stereo_tests.cpp
     src/vrising_users.cpp)
 target_include_directories(uht_unity_il2cpp_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_link_libraries(uht_unity_il2cpp_tests PRIVATE uht_unity_il2cpp_profile cameraunlock_hooks minhook)

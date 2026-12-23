@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include "check.h"
+#include "engine_member.h"
+#include "player_loop.h"
+#include "stereo_layers.h"
+
+namespace {
+
+using namespace uht::unity;
+
+int g_types[8];
+
+LoopSystem System(int type, int under) { return {&g_types[type], nullptr, nullptr, nullptr, under}; }
+
+LoopSystem Ours() { return {&g_types[7], &g_types[7], nullptr, nullptr, 5}; }
+
+// The loop as "type:under" in a row, ours as "o".
+std::string Text(const std::vector<LoopSystem>& loop) {
+    std::string out;
+    for (const LoopSystem& s : loop) {
+        const auto type = static_cast<const int*>(s.type) - g_types;
+        out += (out.empty() ? "" : " ") + (type == 7 ? std::string("o") : std::to_string(type)) + ":" + std::to_string(s.under);
+    }
+    return out;
+}
+
+// 0 holds 1 (which holds 2 and 3, and 3 holds 4) and 5 (which holds 6).
+std::vector<LoopSystem> Loop() { return {System(0, 6), System(1, 3), System(2, 0), System(3, 1), System(4, 0), System(5, 1), System(6, 0)}; }
+
+void PlayerLoops() {
+    std::vector<LoopSystem> loop = Loop();
+    CHECK(InsertAfter(loop, &g_types[2], Ours()).empty());
+    CHECK(Text(loop) == "0:7 1:4 2:0 o:0 3:1 4:0 5:1 6:0");
+    CHECK(loop[3].updateDelegate == &g_types[7]);
+
+    // After a system that holds others comes after those too, in the same parent.
+    loop = Loop();
+    CHECK(InsertAfter(loop, &g_types[3], Ours()).empty());
+    CHECK(Text(loop) == "0:7 1:4 2:0 3:1 4:0 o:0 5:1 6:0");
+
+    // The last of the row, and a system right under the root.
+    loop = Loop();
+    CHECK(InsertAfter(loop, &g_types[6], Ours()).empty());
+    CHECK(Text(loop) == "0:7 1:3 2:0 3:1 4:0 5:2 6:0 o:0");
+    loop = Loop();
+    CHECK(InsertAfter(loop, &g_types[1], Ours()).empty());
+    CHECK(Text(loop) == "0:7 1:3 2:0 3:1 4:0 o:0 5:1 6:0");
+
+    // A game may have the same system twice: the first is the one.
+    loop = {System(0, 2), System(2, 0), System(2, 0)};
+    CHECK(InsertAfter(loop, &g_types[2], Ours()).empty());
+    CHECK(Text(loop) == "0:3 2:0 o:0 2:0");
+}
+
+void PlayerLoopRefusals() {
+    const auto refused = [](std::vector<LoopSystem> loop, int after) {
+        const std::string before = Text(loop);
+        return !InsertAfter(loop, &g_types[after], Ours()).empty() && Text(loop) == before;
+    };
+    CHECK(refused({}, 2));
+    CHECK(refused(Loop(), 7));
+    CHECK(refused(Loop(), 0));
+    // Counts of direct children alone, or anything else that does not add up, is a layout nobody knows.
+    CHECK(refused({System(0, 2), System(1, 2), System(2, 0), System(3, 0), System(5, 0)}, 2));
+    CHECK(refused({System(0, 2), System(1, 2), System(2, 0)}, 2));
+    CHECK(refused({System(0, 2), System(1, -1), System(2, 0)}, 2));
+}
+
+void Routes() {
+    // The managed method wherever the build kept it.
+    CHECK(RouteOf(true, true, true, false) == Route::Compiled);
+    CHECK(RouteOf(true, false, true, true) == Route::Compiled);
+    // Sons of the Forest (2022.2): Camera::Render, and Camera::get_rect_Injected on the managed camera.
+    CHECK(RouteOf(false, true, false, false) == Route::Call);
+    CHECK(RouteOf(false, false, true, false) == Route::InjectedObject);
+    // Blue Prince (6000.0): Camera::Render_Injected on the native one.
+    CHECK(RouteOf(false, false, true, true) == Route::InjectedPointer);
+    CHECK(RouteOf(false, false, false, true) == Route::None);
+}
+
+struct Three {
+    float x, y, z;
+};
+
+struct Fake {
+    float depth = 3;
+    Three at{1, 2, 3};
+};
+
+float GetDepth(void* self) { return static_cast<Fake*>(self)->depth; }
+void SetDepth(void* self, float v) { static_cast<Fake*>(self)->depth = v; }
+void GetAt(void* self, Three* out) { *out = static_cast<Fake*>(self)->at; }
+void SetAt(void* self, const Three* v) { static_cast<Fake*>(self)->at = *v; }
+
+template <class F>
+void* Code(F f) {
+    return reinterpret_cast<void*>(f);
+}
+
+int Region(void* from, int x, const Three* at) { return from == at ? x : x + static_cast<int>(at->z); }
+
+// The engine's side of a call takes and gives a struct by pointer, and anything else as it is.
+void EngineCalls() {
+    Fake fake;
+    CHECK(CallEngine<float>(Code(&GetDepth), &fake) == 3);
+    CallEngine<void>(Code(&SetDepth), &fake, 5.0f);
+    CHECK(fake.depth == 5);
+    const Three at = CallEngine<Three>(Code(&GetAt), &fake);
+    CHECK(at.x == 1 && at.y == 2 && at.z == 3);
+    CallEngine<void>(Code(&SetAt), &fake, Three{7, 8, 9});
+    CHECK(fake.at.x == 7 && fake.at.y == 8 && fake.at.z == 9);
+    CHECK(CallEngineStatic<int>(Code(&Region), static_cast<void*>(&fake), 4, Three{1, 2, 3}) == 7);
+}
+
+// The Mono host's StereoLayersTests.
+void Layers() {
+    // The picture is taken after the last camera with depth and before the HUD's.
+    StereoLayers l = StereoLayers::Of({-1, 0, 1, 5}, {false, false, true, true});
+    CHECK(l.scene == 2 && l.splitDepth > 0 && l.splitDepth < 1);
+    // With no HUD camera, after every camera.
+    l = StereoLayers::Of({0, 3}, {false, false});
+    CHECK(l.scene == 2 && l.splitDepth > 3);
+    // A flat camera under one with depth is part of the scene.
+    CHECK(StereoLayers::Of({-5, 0, 1}, {true, false, true}).scene == 2);
+    // A game drawn by flat cameras alone has no scene.
+    CHECK(StereoLayers::Of({0, 1}, {true, true}).scene == 0);
+    CHECK(StereoLayers::Of({}, {}).scene == 0);
+    // A HUD camera level with the scene is drawn with it.
+    l = StereoLayers::Of({0, 0, 2}, {false, true, true});
+    CHECK(l.scene == 2 && l.splitDepth > 0 && l.splitDepth < 2);
+    l = StereoLayers::Of({0, 0}, {false, true});
+    CHECK(l.scene == 2 && l.splitDepth > 0);
+    // No float lies between the two, so no camera of ours can draw between them.
+    CHECK(StereoLayers::Of({1, std::nextafter(1.0f, 2.0f)}, {false, true}).scene == 2);
+}
+
+void HudsUnderTheScene() {
+    float over = 0;
+    // The Forest: the world, the HUD, the prompts that stand in the world.
+    CHECK(HudUnderScene({0, 1, 2}, {false, true, false}, over) == 1 && over > 2);
+    // Under a HUD camera that is over the scene already.
+    CHECK(HudUnderScene({0, 1, 2, 3}, {false, true, false, true}, over) == 1 && over > 2 && over < 3);
+    // The last of two, so that the first goes under it in its turn.
+    CHECK(HudUnderScene({0, 1, 2, 3}, {false, true, true, false}, over) == 2);
+
+    // A background, and a HUD over everything, stay where they are.
+    CHECK(HudUnderScene({-1, 0, 1}, {true, false, false}, over) == -1);
+    CHECK(HudUnderScene({0, 1}, {false, true}, over) == -1);
+    CHECK(HudUnderScene({0, 1}, {true, true}, over) == -1);
+    CHECK(HudUnderScene({}, {}, over) == -1);
+    // Level with a camera with depth, which may draw before it or after.
+    CHECK(HudUnderScene({0, 0, 1}, {false, true, false}, over) == -1);
+    CHECK(HudUnderScene({0, 1, 1}, {false, true, false}, over) == -1);
+}
+
+void Views() {
+    const uht::unity::Rect whole{0, 0, 1, 1}, left{0, 0, 0.5f, 1}, right{0.5f, 0, 0.5f, 1}, top{0, 0.5f, 1, 0.5f}, bottom{0, 0, 1, 0.5f};
+    // Two players' views.
+    CHECK(!OnePicture({left, right}));
+    CHECK(!OnePicture({top, bottom}));
+    CHECK(!OnePicture({whole, left, right}));
+    CHECK(!OnePicture({whole, right}));
+    // Four, and three side by side, of whom one is in the middle.
+    CHECK(!OnePicture({{0, 0, 0.5f, 0.5f}, {0.5f, 0, 0.5f, 0.5f}, {0, 0.5f, 0.5f, 0.5f}, {0.5f, 0.5f, 0.5f, 0.5f}}));
+    CHECK(!OnePicture({{0, 0, 1 / 3.0f, 1}, {1 / 3.0f, 0, 1 / 3.0f, 1}, {2 / 3.0f, 0, 1 / 3.0f, 1}}));
+    CHECK(!OnePicture({}));
+    // Black bars, and mirrors in the corners.
+    const uht::unity::Rect barred{0, 0.1f, 1, 0.8f};
+    CHECK(OnePicture({whole, whole}));
+    CHECK(OnePicture({barred, barred}));
+    CHECK(OnePicture({whole, barred}));
+    CHECK(OnePicture({{0.125f, 0, 0.75f, 1}}));
+    CHECK(OnePicture({whole, {0.05f, 0.7f, 0.2f, 0.2f}, {0.75f, 0.7f, 0.2f, 0.2f}}));
+    CHECK(OnePicture({whole, {0.7f, 0.7f, 0.25f, 0.2f}}));
+}
+
+// The second eye stands so that the screen and the horizon come out where the player set them.
+void EyeMoves() {
+    const auto near = [](double a, double b) { return std::fabs(a - b) < 1e-6; };
+    // What a camera `across` sees at `distance` moves over the whole picture, as a share of its width.
+    const auto seen = [](double move, double across, double width, double distance) { return move * across / distance / 2 * width; };
+    for (const double width : {1.0, 0.25}) {
+        const double move = EyeMove(false, 1.2, width, 0.02, 1.5, 0);
+        CHECK(near(seen(move, 1.2, width, 1.5), 0.02));
+        CHECK(near(seen(move, 1.2, width, 3), 0.01));
+    }
+    // The picture's own shift takes the horizon's share off again, which leaves a flat camera's at the HUD's.
+    CHECK(near(0.02 - seen(EyeMove(true, 0.3, 1, 0.02, 1.5, 0.005), 0.3, 1, 1), 0.005));
+}
+
+// A camera the head's pose moves by `lean`, and a light under it that is put back in the world, as the backend
+// puts a [[follow]] back: before the pose comes off the camera.
+void EyesAndPose() {
+    constexpr float kLean = 0.25f, kEye = 0.06f;
+    float camera = 1, light = 0.5f, before = 0;
+    const auto undo = [&, clean = camera, lit = camera + light] {
+        light = lit + kLean - camera;
+        camera -= kLean;
+        CHECK(camera == clean);
+    };
+    const auto draw = [&](bool through) {
+        CHECK(camera == 1 + kLean);
+        camera += kEye;
+        return through;
+    };
+    CHECK(DrawAgain([&] { camera += kLean; }, [&] { before = camera; }, [&] { return draw(true); }, [&] { camera = before; }));
+    undo();
+    CHECK(light == 0.5f);
+    CHECK(!DrawAgain([&] { camera += kLean; }, [&] { before = camera; }, [&] { return draw(false); }, [&] { camera = before; }));
+    // What stopped it has put the cameras back itself.
+    CHECK(camera == 1 + kLean + kEye);
+}
+
+void Covers() {
+    CHECK(CoverSquared(64 / 255.0f));
+    CHECK(!CoverSquared(128 / 255.0f));
+    CHECK(uht::test::Throws([] { CoverSquared(0); }));
+    CHECK(uht::test::Throws([] { CoverSquared(1); }));
+}
+
+}  // namespace
+
+void RunStereoTests() {
+    PlayerLoops();
+    PlayerLoopRefusals();
+    Routes();
+    EngineCalls();
+    Layers();
+    HudsUnderTheScene();
+    Views();
+    EyeMoves();
+    EyesAndPose();
+    Covers();
+}

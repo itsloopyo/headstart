@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <cstddef>
+#include <vector>
+
+namespace uht::unity {
+
+// A part of the screen, 0 to 1 from its bottom left; UnityEngine.Rect.
+struct Rect {
+    float x, y, width, height;
+};
+
+// Which of the cameras that draw to the screen draw the scene, which is drawn once for each eye,
+// and which draw the HUD over it, which is drawn once; the Mono host's Runtime/StereoLayers.cs. The
+// cameras come in the order they draw. The HUD's are the flat ones after the last that is not.
+struct StereoLayers {
+    // How many of the first cameras draw the scene; 0 when no camera has depth.
+    std::size_t scene = 0;
+    // The camera depth between the scene's last camera and the HUD's first, where the scene is taken.
+    float splitDepth = 0;
+
+    static StereoLayers Of(const std::vector<float>& depths, const std::vector<bool>& flat);
+};
+
+// The last HUD camera that draws between two of the scene's (The Forest's, under the camera of its
+// prompts), with the depth at which it draws over them all instead; -1 when there is none. One that has
+// no camera with depth beneath it is a background and stays where it is.
+std::ptrdiff_t HudUnderScene(const std::vector<float>& depths, const std::vector<bool>& flat, float& over);
+
+// Whether cameras with these views draw one picture, which one distance between the eyes can give depth.
+// Players' views beside or above one another do not, even over a camera that covers the whole screen.
+// Black bars leave a view in the middle, and mirrors and maps take little room.
+bool OnePicture(const std::vector<Rect>& views);
+
+// How far to the right the second eye's camera goes, in the units of its view. `across` is the first entry
+// of its projection and `width` the share of the screen its view takes. The rest is stereo::Plan's.
+double EyeMove(bool flat, double across, double width, double horizon, double screenAt, double hud);
+
+// Whether the UI, drawn at half cover, left the cover times itself in alpha, or the cover itself.
+// Throws on anything else.
+bool CoverSquared(float halfCoverLeft);
+
+// The right eye's pictures, drawn after the frame. The backend takes the head's pose off once this is done,
+// from where the pose left the cameras, so that is how they are put back: `remember` comes after `pose`.
+// `draw` answers whether it went through.
+template <class Pose, class Remember, class Draw, class PutBack>
+bool DrawAgain(Pose&& pose, Remember&& remember, Draw&& draw, PutBack&& putBack) {
+    pose();
+    remember();
+    if (!draw()) return false;
+    putBack();
+    return true;
+}
+
+}  // namespace uht::unity

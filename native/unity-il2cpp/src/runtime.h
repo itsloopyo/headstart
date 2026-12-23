@@ -78,6 +78,8 @@ public:
     bool IsUnityObject(il::Class* c);
     // A UnityEngine.Object whose native object is gone reads as null, as Unity's == does.
     bool Destroyed(il::Object* o);
+    // The engine's own object behind a UnityEngine.Object; null for null and for a destroyed one.
+    void* Native(il::Object* o);
 
     Value Box(il::Class* c, void* data) const;
     // Calls a getter or a method; an exception the game's code throws comes back as

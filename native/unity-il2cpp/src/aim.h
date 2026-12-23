@@ -38,14 +38,17 @@ public:
 
     // Where the clean aim lands in the tracked view, NDC x right and y up; false
     // when it is behind the eye. The crosshair and the free look marker both
-    // take this one projection.
-    bool Project(il::Object* cam, const Vector3& eye, const Quaternion& rotation, const Matrix4x4& trackedView, float& ndcX, float& ndcY);
+    // take this one projection. `ahead` is how far in front of the eye it is.
+    bool Project(il::Object* cam, const Vector3& eye, const Quaternion& rotation, const Matrix4x4& trackedView, float& ndcX, float& ndcY,
+                 float& ahead);
+    // Project in a game whose profile asks for no aim: looks up what it needs. Throws where the build stripped it.
+    void FindProjection();
     // GameFov: the projection is the game's own until the camera renders, so a point is put
     // through it with x and y scaled by tan(game/2)/tan(drawn/2), the view drawn at GameFov.
     // 1 draws at the game's own FOV.
     void SetFovScale(float scale) { fovScale_ = scale; }
     // A world point through the tracked view, to NDC; false behind the eye.
-    bool ProjectPoint(il::Object* cam, const Vector3& point, const Matrix4x4& trackedView, float& ndcX, float& ndcY);
+    bool ProjectPoint(il::Object* cam, const Vector3& point, const Matrix4x4& trackedView, float& ndcX, float& ndcY, float& ahead);
     // The clean aim (eye and facing), and the views a crosshair on a world-space canvas drawn by
     // the player's camera is placed through (worldToCameraMatrix values): the game's own camera,
     // which it lays the crosshair out for, and the tracked view the camera draws.

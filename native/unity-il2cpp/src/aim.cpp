@@ -236,8 +236,15 @@ bool Aim::TargetDistance(const Vector3& eye, const Vector3& forward, float& dist
     return distance > min && distance < reach;
 }
 
+void Aim::FindProjection() {
+    if (raycast_ && projection_) return;
+    FindCasts(true);
+    projection_ = rt_.RequireMethod(engine_.CameraClass(), "get_projectionMatrix", {}, false);
+    ReadMasks();
+}
+
 bool Aim::Project(il::Object* cam, const Vector3& eye, const Quaternion& rotation, const Matrix4x4& trackedView, float& ndcX,
-                  float& ndcY) {
+                  float& ndcY, float& ahead) {
     const profile::Aim& a = profile_.aim;
     const Vector3 forward = Rotate(rotation, {0, 0, 1});
     const float min = static_cast<float>(a.minDistanceM);
@@ -250,7 +257,7 @@ bool Aim::Project(il::Object* cam, const Vector3& eye, const Quaternion& rotatio
         // A miss lands at the reticle's distance, or where the ray gave up.
         distance = hit ? min + hitAt : static_cast<float>(profile_.reticle ? profile_.reticle->distanceM : a.maxDistanceM);
     }
-    return ProjectPoint(cam, Along(eye, forward, distance), trackedView, ndcX, ndcY);
+    return ProjectPoint(cam, Along(eye, forward, distance), trackedView, ndcX, ndcY, ahead);
 }
 
 Matrix4x4 Aim::DrawnProjection(il::Object* cam) {
@@ -263,7 +270,7 @@ Matrix4x4 Aim::DrawnProjection(il::Object* cam) {
     return projection;
 }
 
-bool Aim::ProjectPoint(il::Object* cam, const Vector3& point, const Matrix4x4& trackedView, float& ndcX, float& ndcY) {
+bool Aim::ProjectPoint(il::Object* cam, const Vector3& point, const Matrix4x4& trackedView, float& ndcX, float& ndcY, float& ahead) {
     const float p[4] = {point.x, point.y, point.z, 1};
     const Matrix4x4 vp = Mul(DrawnProjection(cam), trackedView);
     float clip[4];
@@ -271,6 +278,7 @@ bool Aim::ProjectPoint(il::Object* cam, const Vector3& point, const Matrix4x4& t
     if (clip[3] <= 1e-4f) return false;
     ndcX = clip[0] / clip[3];
     ndcY = clip[1] / clip[3];
+    ahead = clip[3];
     return true;
 }
 

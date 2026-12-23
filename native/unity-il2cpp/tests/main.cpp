@@ -9,6 +9,7 @@ void RunMathTests();
 void RunHookTests();
 void RunScopeTests();
 void RunMethodInfoTests();
+void RunStereoTests();
 
 int main() {
     uht::test::Run("RunProfileTests", [] { RunProfileTests(); });
@@ -17,5 +18,6 @@ int main() {
     uht::test::Run("RunHookTests", [] { RunHookTests(); });
     uht::test::Run("RunScopeTests", [] { RunScopeTests(); });
     uht::test::Run("RunMethodInfoTests", [] { RunMethodInfoTests(); });
+    uht::test::Run("RunStereoTests", [] { RunStereoTests(); });
     return uht::test::Tally();
 }

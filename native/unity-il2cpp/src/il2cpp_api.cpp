@@ -98,6 +98,7 @@ const Api& Load(void* gameAssembly) {
     UHT_BIND(format_exception);
 #undef UHT_BIND
     a.type_is_byref = reinterpret_cast<decltype(a.type_is_byref)>(GetProcAddress(m, "il2cpp_type_is_byref"));
+    a.array_new = reinterpret_cast<decltype(a.array_new)>(GetProcAddress(m, "il2cpp_array_new"));
     g_objectHeader = static_cast<std::size_t>(a.object_header_size());
     g_arrayHeader = static_cast<std::size_t>(a.array_object_header_size());
     if (g_objectHeader < sizeof(Object) || g_arrayHeader <= g_objectHeader)

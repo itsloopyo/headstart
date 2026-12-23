@@ -129,6 +129,8 @@ struct Api {
     std::int32_t (*string_length)(String*);
     char16_t* (*string_chars)(String*);
     std::uint32_t (*array_length)(Array*);
+    // Only 3D makes an array; null where a build does not export it.
+    Array* (*array_new)(Class* element, std::uintptr_t length);
     std::int32_t (*object_header_size)();
     std::int32_t (*array_object_header_size)();
     Class* (*class_get_element_class)(Class*);

@@ -94,13 +94,13 @@ public:
     std::string RenderPipeline() const;
 
     il::Object* FindObject(il::Class* type) const;
+    // The System.Type object of a class, as GetComponent and FindObjectOfType take it.
+    il::Object* TypeObject(il::Class* c) const;
 
 private:
     // An instance method looked up the first time it is called; throws where the build stripped it.
     const il::Method* Lazy(const il::Method*& slot, il::Class* c, const char* name, const std::vector<std::string>& params) const;
     void LookUpComponentsInChildren() const;
-    // The System.Type object of a class, as GetComponent and FindObjectOfType take it.
-    il::Object* TypeObject(il::Class* c) const;
     // `o`, or null when Unity has destroyed it.
     il::Object* Live(il::Object* o) const;
 

@@ -37,6 +37,7 @@
 #include "pose_applier.h"
 #include "runtime.h"
 #include "scopes.h"
+#include "stereo.h"
 #include "swoop.h"
 #include "trackers.h"
 #include "unity_engine.h"
@@ -112,10 +113,10 @@ public:
           applier_(trackers_.Of(0)),
           gates_(rt_, engine_, profile_, roots_) {
         rt_.FindObject = [this](il::Class* c) { return engine_.FindObject(c); };
-        const std::string pipeline = engine_.RenderPipeline();
-        ChoosePoseMode(pipeline);
+        pipeline_ = engine_.RenderPipeline();
+        ChoosePoseMode(pipeline_);
         gates_.CheckAtStart();
-        log::Line("view: render pipeline %s, the pose goes on by %s%s", pipeline.empty() ? "built-in" : pipeline.c_str(), ModeName(mode_),
+        log::Line("view: render pipeline %s, the pose goes on by %s%s", pipeline_.empty() ? "built-in" : pipeline_.c_str(), ModeName(mode_),
                   framePose_ ? " for the whole render" : " per camera");
         applier_.SetHorizonLean(profile_.positionOnHorizon);
         applier_.SetZoomCompensation(profile_.zoom.enabled);
@@ -213,6 +214,7 @@ public:
 #endif
             if ((profile_.ads || vrising_ || Dot()) && !markerStarted_) StartMarker();
             if (scopes_) scopes_->Update();
+            BeginStereo();
             Frame();
             if (widescreen_) widescreen_->Frame(camera_, widescreenOn_);
             if (markerStarted_) view::PublishAimMarker(marker_.visible, marker_.x, marker_.y, marker_.opacity);
@@ -236,19 +238,37 @@ public:
                 once_.Line("drawn|" + name, "view: the pose is drawn on camera " + name);
             }
         });
+        InStereo([cam](Stereo& s) { s.BeforeCamera(cam); });
     }
 
     void PostRender(il::Object* cam) override {
+        InStereo([cam](Stereo& s) { s.AfterCamera(cam); });
         if (failed_ || framePose_) return;
         Guarded([this, cam] {
             Undo(cam);
-            if (cam == camera_) body_->DropBody();
+            // In 3D the body faces the view for the right eye too; FrameDrawn drops it.
+            if (cam == camera_ && !(stereo_ && stereo_->On())) body_->DropBody();
         });
     }
 
-    void EndFrame() override {
-        if (failed_) return;
+    void EndFrame(il::Object* cameras) override {
+        InStereo([cameras](Stereo& s) { s.PipelineDrew(cameras); });
+        // Each camera of the right eye's ends a round of its own, with the pose still wanted for the next.
+        if (failed_ || !framePose_ || (stereo_ && stereo_->SecondEye())) return;
         Guarded([this] { UndoAll(); });
+    }
+
+    void FrameDrawn() override {
+        InStereo([this](Stereo& s) {
+            s.FrameDrawn([this] {
+                if (framePose_) ApplyForWholeRender();
+            });
+        });
+        if (failed_) return;
+        Guarded([this] {
+            if (framePose_) UndoAll();
+            body_->DropBody();
+        });
     }
 
 private:
@@ -299,6 +319,52 @@ private:
         } catch (...) {
             Fail(std::runtime_error("a UnityEngine call threw something that is neither a managed nor a C++ exception"));
         }
+    }
+
+    // What 3D throws ends 3D alone.
+    template <class F>
+    void InStereo(F&& body) {
+        if (failed_ || !stereo_) return;
+        try {
+            body(*stereo_);
+        } catch (const std::exception& e) {
+            stereo_->Fail(std::string("drawing the second eye failed: ") + e.what());
+        } catch (const Il2CppExceptionWrapper& w) {
+            stereo_->Fail("a UnityEngine call threw " + il::Describe(static_cast<il::Object*>(w.ex)));
+        } catch (...) {
+            stereo_->Fail("a UnityEngine call threw something that is neither a managed nor a C++ exception");
+        }
+    }
+
+    void BeginStereo() {
+        if (!stereoLooked_) {
+            stereoLooked_ = true;
+            stereo_ = Stereo::Create(rt_, engine_, profile_.stereo, RendererName(), pipeline_);
+        }
+        InStereo([this](Stereo& s) {
+            s.BeginFrame([this] {
+                if (!markerStarted_) StartMarker();
+            });
+        });
+    }
+
+    // The depth 3D gives the crosshair: that of what the clean aim is on, where the drawn view shows it.
+    void AimStereo(Stereo& s) {
+        if (!s.On() || !inPlay_ || !aim_ || !camera_) return;
+        if (!std::exchange(stereoAimLooked_, true)) {
+            try {
+                aim_->FindProjection();
+                stereoAim_ = true;
+            } catch (const std::exception& e) {
+                log::Line("3d: a crosshair is as deep as the rest of the HUD, as %s", e.what());
+            }
+        }
+        if (!stereoAim_) return;
+        const Matrix4x4 clean = s.WorldToCamera(camera_);
+        float x = 0, y = 0, ahead = 0;
+        if (!aim_->Project(camera_, cleanPosition_, cleanRotation_, active_ ? Mul(clean, pose_.viewInverse) : clean, x, y, ahead)) return;
+        const Rect view = s.ViewOf(camera_);
+        s.AimAt(view.x + view.width * (x * 0.5f + 0.5f), 1 - (view.y + view.height * (y * 0.5f + 0.5f)), ahead);
     }
 
     void ChoosePoseMode(const std::string& pipeline) {
@@ -405,6 +471,7 @@ private:
         failed_ = true;
         log::Line("FATAL: %s; the backend stops and leaves the camera to the game", e.what());
         if (markerStarted_) view::PublishAimMarker(false, 0, 0, 0);
+        if (stereo_) stereo_->Stop();
         const std::vector<il::Object*> cams = AppliedCameras();
         // Fail runs inside a game call's handler, so what it throws would reach the game.
         try {
@@ -483,12 +550,16 @@ private:
     }
 
     // On the game thread: Unity names the graphics API it opened the device with.
-    void StartMarker() {
-        markerStarted_ = true;
+    std::string RendererName() {
         const MemberPath path = MemberPath::Parse("UnityEngine.SystemInfo.graphicsDeviceType");
         const PathValue v = rt_.Evaluate(path, roots_);
         rt_.Forget(path);
-        const std::string name = v.Ok() ? rt_.EnumName(v.value) : "a graphics API this build does not name (" + v.detail + ")";
+        return v.Ok() ? rt_.EnumName(v.value) : "a graphics API this build does not name (" + v.detail + ")";
+    }
+
+    void StartMarker() {
+        markerStarted_ = true;
+        const std::string name = RendererName();
         const view::Renderer renderer = name == "Direct3D11"   ? view::Renderer::D3D11
                                         : name == "Direct3D12" ? view::Renderer::D3D12
                                                                : view::Renderer::Other;
@@ -508,6 +579,7 @@ private:
             vrising_->Frame(firstPerson_ && firstPerson_->On() && pvpHeld_.empty(), engine_.FrameCount());
         }
         FramePlayerOne();
+        InStereo([this](Stereo& s) { AimStereo(s); });
         // Players after the first keep the game's own FOV (GameFov is player one's camera's).
         if (aim_) aim_->SetFovScale(1.0f);
         for (Player& p : players_) FramePlayer(p);
@@ -687,6 +759,7 @@ private:
 
     void FramePlayerOne() {
         drawnFov_ = 0;
+        inPlay_ = false;
         if (aim_) aim_->SetFovScale(1.0f);
         il::Object* cam = ResolveCamera();
         if (!cam) {
@@ -717,6 +790,7 @@ private:
             firstPerson_ ? ::uht::profile::AskForFirstPerson(heldBy) : ::uht::profile::FirstPersonAnswer{"", false};
         const std::string held = asked.standsForPose ? asked.held : heldBy();
         const std::string& firstPersonHeld = asked.held;
+        inPlay_ = held.empty();
         const float gameFov = engine_.FieldOfView(cam);
         bool flying = false;
         const bool firstPerson = FirstPersonFrame(cam, firstPersonHeld, gameFov, flying);
@@ -775,10 +849,10 @@ private:
         const bool ownReticle = OwnReticles() && !seats_->Reticle(0).Null();
         if (OwnReticles() && !ownReticle) aim_->RestoreOwn(0);
         if (!profile_.reticle && !(opacity > 0) && !ownReticle) return;
-        float x = 0, y = 0;
+        float x = 0, y = 0, ahead = 0;
         const Matrix4x4 clean = engine_.WorldToCameraMatrix(cam);
         const Aim::View view{cleanPosition_, cleanRotation_, clean, Mul(clean, pose_.viewInverse)};
-        const bool seen = aim_->Project(cam, view.eye, view.rotation, view.tracked, x, y);
+        const bool seen = aim_->Project(cam, view.eye, view.rotation, view.tracked, x, y, ahead);
         if (ownReticle) {
             if (seen) aim_->PlaceOwn(0, cam, view, seats_->Reticle(0), "player 1's " + profile_.players->reticle->text, x, y);
             else aim_->RestoreOwn(0);
@@ -809,8 +883,8 @@ private:
     void MarkVRisingAim(il::Object* cam) {
         Vector3 aimPoint{};
         if (!vrising_->AimPoint(aimPoint)) return;
-        float x = 0, y = 0;
-        const bool seen = aim_->ProjectPoint(cam, aimPoint, Mul(engine_.WorldToCameraMatrix(cam), pose_.viewInverse), x, y);
+        float x = 0, y = 0, ahead = 0;
+        const bool seen = aim_->ProjectPoint(cam, aimPoint, Mul(engine_.WorldToCameraMatrix(cam), pose_.viewInverse), x, y, ahead);
         marker_ = {seen, x, y, 1.0f};
 #ifdef UHT_DEV_INPUT
         if (frame_ % kDevLogEveryFrames == 0)
@@ -864,10 +938,10 @@ private:
         p.pose = PoseBetween(position, rotation, FromShared(location), FromShared(turned));
         if (!OwnReticles()) return;
         const Value& reticle = seats_->Reticle(seat);
-        float x = 0, y = 0;
+        float x = 0, y = 0, ahead = 0;
         const Matrix4x4 clean = engine_.WorldToCameraMatrix(cam);
         const Aim::View view{position, rotation, clean, Mul(clean, p.pose.viewInverse)};
-        const bool seen = !reticle.Null() && aim_->Project(cam, view.eye, view.rotation, view.tracked, x, y);
+        const bool seen = !reticle.Null() && aim_->Project(cam, view.eye, view.rotation, view.tracked, x, y, ahead);
         if (seen) aim_->PlaceOwn(p.index, cam, view, reticle, "player " + std::to_string(p.index + 1) + "'s " + profile_.players->reticle->text, x, y);
         else aim_->RestoreOwn(p.index);
 #ifdef UHT_DEV_INPUT
@@ -1154,7 +1228,14 @@ private:
     std::unordered_set<il::Object*> drawn_;
     std::unordered_set<il::Object*> turned_;
 
+    // 3D, null where the game has none; looked for on the first tick, as Unity answers on the game's thread.
+    std::unique_ptr<Stereo> stereo_;
+    bool stereoLooked_ = false;
+    bool stereoAimLooked_ = false;
+    bool stereoAim_ = false;
+
     // How the pose goes on a camera, fixed at startup.
+    std::string pipeline_;
     ApplyMode mode_ = ApplyMode::ViewMatrix;
     bool srp_ = false;
     bool framePose_ = false;
@@ -1192,6 +1273,8 @@ private:
     // This frame's holds and player one's pose.
     std::string gameHeld_;
     std::string pvpHeld_;
+    // Nothing of the game's holds player one's view: its own camera is in play.
+    bool inPlay_ = false;
     bool active_ = false;
     Vector3 cleanPosition_{};
     Quaternion cleanRotation_{0, 0, 0, 1};

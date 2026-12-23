@@ -212,8 +212,13 @@ bool Runtime::IsUnityObject(il::Class* c) {
 }
 
 bool Runtime::Destroyed(il::Object* o) {
-    if (!o || !IsUnityObject(o->klass)) return false;
-    return *reinterpret_cast<void**>(reinterpret_cast<char*>(o) + api_.field_get_offset(cachedPtr_)) == nullptr;
+    return o && IsUnityObject(o->klass) && !Native(o);
+}
+
+void* Runtime::Native(il::Object* o) {
+    if (!o) return nullptr;
+    if (!IsUnityObject(o->klass)) throw std::logic_error(FullName(o->klass) + " is no UnityEngine.Object, so it has no native one");
+    return *reinterpret_cast<void**>(reinterpret_cast<char*>(o) + api_.field_get_offset(cachedPtr_));
 }
 
 Value Runtime::Box(il::Class* c, void* data) const { return {api_.value_box(c, data), c}; }

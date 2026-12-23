@@ -18,8 +18,11 @@ public:
     virtual void Tick() = 0;
     virtual void PreRender(il::Object* cam) = 0;
     virtual void PostRender(il::Object* cam) = 0;
-    // Every camera has rendered. Raised only on a scriptable pipeline, and only when asked for.
-    virtual void EndFrame() = 0;
+    // A scriptable pipeline has rendered `cameras` (a List<Camera>, or a Camera[] before Unity 2021.1),
+    // which is every camera of the frame or a round of its own. Raised only when asked for.
+    virtual void EndFrame(il::Object* cameras) = 0;
+    // The whole frame is drawn, canvases too, and not yet shown. Raised only when asked for.
+    virtual void FrameDrawn() = 0;
 
 protected:
     ~FrameListener() = default;
@@ -29,5 +32,17 @@ protected:
 // never taken off. `scriptablePipeline` chooses the camera events; `endOfFrame` asks
 // for EndFrame as well. Call once.
 void InstallFrameHooks(Runtime& rt, const Engine& engine, bool scriptablePipeline, bool endOfFrame, FrameListener& listener);
+
+// Throws when this game's build has no way to what the two below ask for. Neither is asked for by it.
+void RequireFrameEnds(Runtime& rt, bool scriptablePipeline);
+
+// Asks for EndFrame on a scriptable pipeline whose hooks are in, if InstallFrameHooks was not asked. Throws
+// when this Unity does not say.
+void WatchPipelineEnd(Runtime& rt);
+
+// Asks for FrameDrawn, by a system of ours in the game's player loop; RequireFrameEnds comes first. Again it puts that system back where the
+// game has set a loop without it, and answers whether it had to. Throws when it cannot be put there. A change to
+// the loop holds from the next frame. Game thread only.
+bool WatchFrameDrawn(Runtime& rt);
 
 }  // namespace uht::unity
