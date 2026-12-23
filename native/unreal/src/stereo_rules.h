@@ -3,12 +3,60 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
+#include <string>
+#include <utility>
 #include <vector>
 
 // What 3D (stereo_view.h) decides without reading the engine, apart from it so that tests reach it.
 namespace uht::eyes {
+
+// 3D is on and is not drawn, for something that may pass: a menu has no scene, and neither has a level
+// that loads. None of it ends 3D. A player who sees none for long is told why, and told again when it is
+// back.
+class Waiting {
+public:
+    // One more frame that could have been drawn in 3D and was not. Whether its reason is to be told.
+    bool Frame() { return ++frames_ > kFrames && Tell(); }
+    // The same for a reason that has been waited out already.
+    bool Tell() { return !std::exchange(told_, true); }
+    // A frame was drawn in 3D. Whether that is to be told.
+    bool Over() {
+        frames_ = 0;
+        return std::exchange(told_, false);
+    }
+
+private:
+    static constexpr int kFrames = 120;
+    int frames_ = 0;
+    bool told_ = false;
+};
+
+// When to walk the call stack for one of the engine's functions, which is too much to do in every view
+// call of a game where it is not to be seen for now.
+class Looks {
+public:
+    // Whether this call looks. After the first kEach only some do, and those only while it `goesOn`.
+    bool Next(bool goesOn) {
+        if (Late() && !goesOn) return false;
+        ++calls_;
+        return !Late() || calls_ % kOneIn == 0;
+    }
+    // The first kEach found nothing.
+    bool Late() const { return calls_ > kEach; }
+    void Again() { calls_ = 0; }
+    // As though they had.
+    void Stop() { calls_ = kEach + 1; }
+
+private:
+    static constexpr unsigned kEach = 600;
+    // A prime, so that it is not the same one of a frame's calls each time.
+    static constexpr unsigned kOneIn = 61;
+    unsigned calls_ = 0;
+};
 
 // The size of the game's picture, once it is one to make a render target for: a window being dragged has
 // another in every frame.
@@ -71,5 +119,11 @@ private:
     const std::span<const HeldSetting> settings_;
     std::vector<Held> held_;
 };
+
+// Puts each of `entries`, vtable entries that were pointed at `ours`, back to `original`, and answers those that
+// still point at `ours`: until there are none, a call may come through them. One that holds something else by now
+// is another program's and is left alone. `say` is told what could not be written.
+std::vector<std::uintptr_t> PutEntriesBack(const std::vector<std::uintptr_t>& entries, std::uintptr_t ours, std::uintptr_t original, const std::string& what,
+                                           const std::function<void(const std::string&)>& say);
 
 }  // namespace uht::eyes

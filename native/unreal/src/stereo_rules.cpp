@@ -4,6 +4,9 @@
 #include "stereo_rules.h"
 
 #include <algorithm>
+#include <exception>
+
+#include <cameraunlock/hooks/vtable_slot.h>
 
 namespace uht::eyes {
 
@@ -42,6 +45,22 @@ bool HeldSettings::GiveBack() {
     }
     held_.clear();
     return true;
+}
+
+std::vector<std::uintptr_t> PutEntriesBack(const std::vector<std::uintptr_t>& entries, std::uintptr_t ours, std::uintptr_t original, const std::string& what,
+                                           const std::function<void(const std::string&)>& say) {
+    std::vector<std::uintptr_t> left;
+    for (const std::uintptr_t entry : entries) {
+        const auto* const holds = reinterpret_cast<const volatile std::uintptr_t*>(entry);
+        if (*holds != ours) continue;
+        try {
+            cameraunlock::hooks::SwapSlot(reinterpret_cast<void**>(entry), reinterpret_cast<void*>(original), what);
+        } catch (const std::exception& e) {
+            say(e.what());
+        }
+        if (*holds == ours) left.push_back(entry);
+    }
+    return left;
 }
 
 }  // namespace uht::eyes

@@ -35,10 +35,9 @@ constexpr std::size_t kViewportSpan = 0x200;
 constexpr std::size_t kResourceSpan = 0x200;
 // The render thread makes the picture's texture within a few frames.
 constexpr int kTextureLooks = 600;
-// Frames drawn with the stand-in whose view was not worked out through it, in a row, before 3D gives up.
-constexpr int kUnseenAllowed = 120;
-constexpr int kCalcLooks = 600;
-constexpr int kSizeLooks = 600;
+// Views of both eyes looked at for where the engine puts them.
+constexpr int kViewChecks = 120;
+constexpr int kStrays = 120;
 // Draws between two looks at the engine's settings, which the game's menu may change while 3D is on.
 constexpr int kSettingsEvery = 60;
 constexpr int kUnanswered = 600;
@@ -217,9 +216,17 @@ void Stereo::Refuse(const std::string& why) {
     feature::Off("stereo", why);
 }
 
+void Stereo::NotNow(const std::string& why) {
+    if (!Refused() && waiting_.Tell()) feature::Off("stereo", why);
+}
+
+void Stereo::MissedFrame(const std::string& why) {
+    if (!Refused() && waiting_.Frame()) feature::Off("stereo", why);
+}
+
 void Stereo::See(std::uintptr_t player) {
-    if (calc_ || !Wanted()) return;
-    if (++calcLooks_ > kCalcLooks) return Refuse("the function that works out the player's view was not found");
+    if (calcEntry_ || !Wanted() || !calcLooks_.Next(true)) return;
+    if (calcLooks_.Late()) NotNow("the function that works out the player's view was not found");
     const cameraunlock::memory::Memory& mem = *d_.objects.mem;
     void* frames[kStackDepth];
     const USHORT n = RtlCaptureStackBackTrace(0, kStackDepth, frames, nullptr);
@@ -242,13 +249,28 @@ void Stereo::See(std::uintptr_t player) {
             calcEntry_ = vtable + i * 8;
             hooks::SwapSlot(reinterpret_cast<void**>(calcEntry_), reinterpret_cast<void*>(&CalcDetour), "LocalPlayer's CalcSceneView");
         } catch (const std::exception& e) {
-            calc_ = nullptr;
+            if (ReadAt<std::uintptr_t>(calcEntry_) != reinterpret_cast<std::uintptr_t>(&CalcDetour)) calcEntry_ = 0;
             return Refuse(e.what());
         }
-        log::Line("3d: LocalPlayer's CalcSceneView at RVA 0x%llx (slot 0x%zx) works out both eyes' views",
-                  static_cast<unsigned long long>(outer - code_.Map().base), i * 8);
+        if (std::exchange(calcSaid_, outer) != outer)
+            log::Line("3d: LocalPlayer's CalcSceneView at RVA 0x%llx (slot 0x%zx) works out both eyes' views",
+                      static_cast<unsigned long long>(outer - code_.Map().base), i * 8);
         return;
     }
+}
+
+bool Stereo::PutCalcBack() {
+    if (!calcEntry_) return true;
+    const std::vector<std::uintptr_t> left =
+        PutEntriesBack({calcEntry_}, reinterpret_cast<std::uintptr_t>(&CalcDetour), reinterpret_cast<std::uintptr_t>(calc_), "LocalPlayer's CalcSceneView",
+                       [&](const std::string& why) {
+                           if (!std::exchange(saidStuck_, true)) log::Line("3d: %s", why.c_str());
+                       });
+    if (!left.empty()) return false;
+    calcEntry_ = 0;
+    calcLooks_.Again();
+    strays_ = 0;
+    return true;
 }
 
 void Stereo::MakeSpare() {
@@ -282,7 +304,7 @@ std::uintptr_t Stereo::NewTarget(std::uintptr_t outer, std::int32_t width, std::
 void Stereo::MakeTarget(int width, int height) {
     if (!spare_) MakeSpare();
     const std::uintptr_t object = NewTarget(spare_, width * 2, height, format_);
-    if (!object) throw std::runtime_error("the engine made no render target for the two eyes");
+    if (!object) return MissedFrame("the engine makes no render target for the two eyes");
     // An object with nothing pointing at it goes with the next garbage collection. The engine object lives as
     // long as the game, and this one is the outer of the spare player, which it so keeps too.
     // DebugEditorMaterial is one the editor alone loads and draws with.
@@ -463,7 +485,7 @@ const void* __fastcall Stereo::TextureDetour(const void* viewport) {
 }
 
 bool Stereo::Prepare(void* viewport) {
-    if (!Wanted() || !calc_) return false;
+    if (!Wanted() || !calcEntry_) return false;
     if (!composes_) {
         composes_ = true;
         view::ComposeD3D11Frames(&ComposeFrame);
@@ -487,8 +509,10 @@ bool Stereo::Prepare(void* viewport) {
         if (!GetClientRect(window_.load(), &rc) || rc.right <= 0 || rc.bottom <= 0) return false;
         sizeAt_ = ue::FindSize(mem, at, kViewportSpan, rc.right, rc.bottom);
         // The window may be on its way to another size.
-        if (!sizeAt_ && ++sizeLooks_ > kSizeLooks) throw std::runtime_error("the size of the game's viewport was not found in it");
-        if (!sizeAt_) return false;
+        if (!sizeAt_) {
+            MissedFrame("the size of the game's viewport was not found in it");
+            return false;
+        }
     }
     const auto size = ReadAt<std::array<std::int32_t, 2>>(at + *sizeAt_);
     if (size[0] < 16 || size[1] < 16) return false;
@@ -509,9 +533,14 @@ bool Stereo::Prepare(void* viewport) {
 
 void Stereo::LetGo() {
     if (!Holds()) return;
-    if (!held_.GiveBack()) {
-        // Between two levels there is no world to ask the engine from, and a later Draw does this.
-        if (++unanswered_ == kUnanswered) log::Line("3d: stays in the game until the engine can be asked to take its settings back");
+    try {
+        if (!held_.GiveBack()) {
+            if (++unanswered_ == kUnanswered) log::Line("3d: stays in the game until the engine can be asked to take its settings back");
+            return;
+        }
+    } catch (const std::exception& e) {
+        // Everything that calls this is called by the engine.
+        if (!std::exchange(saidStuck_, true)) log::Line("3d: the engine's settings are not given back yet: %s", e.what());
         return;
     }
     unanswered_ = 0;
@@ -520,9 +549,7 @@ void Stereo::LetGo() {
     keptAt_ = kept_ = 0;
     target_ = {};
     spare_ = 0;
-    if (calc_) hooks::SwapSlot(reinterpret_cast<void**>(calcEntry_), reinterpret_cast<void*>(calc_), "LocalPlayer's CalcSceneView");
-    calc_ = nullptr;
-    calcLooks_ = 0;
+    if (!PutCalcBack()) return;
     checked_ = replaced_ = false;
     checks_ = 0;
     log::Line("3d: off, and the engine has its own view and viewport back");
@@ -530,7 +557,7 @@ void Stereo::LetGo() {
 
 void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canvas, void* c) {
     try {
-        const bool gone = calc_ && (replaced_ || !cu::Live(d_.objects, player_, playerIndex_));
+        const bool gone = calcEntry_ && (replaced_ || !cu::Live(d_.objects, player_, playerIndex_));
         if (gone || !Wanted()) {
             LetGo();
             if (gone && !Holds()) log::Line("3d: the game has another local player, and it starts again with that one");
@@ -543,13 +570,17 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
         Refuse(e.what());
     }
     if (!plan_) return draw(client, viewport, canvas, c);
-    calculated_ = another_ = false;
+    calculated_ = elsewhere_ = another_ = false;
     draw(client, standIn_, canvas, c);
     replaced_ = another_ && !calculated_;
     plan_.reset();
     standIn_ = nullptr;
-    unseen_ = calculated_ ? 0 : unseen_ + 1;
-    if (unseen_ > kUnseenAllowed) Refuse("the game works out its view without the viewport it draws into");
+    if (calculated_) strays_ = 0;
+    // With no view at all it is a menu's frame, or one of a level that loads.
+    if (!elsewhere_ || calculated_) return;
+    MissedFrame("the game works out its view without the viewport it draws into");
+    // With no scene to be drawn, another of the player's functions may have been taken for CalcSceneView.
+    if (!checked_ && ++strays_ > kStrays) PutCalcBack();
 }
 
 void* __fastcall Stereo::CalcDetour(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
@@ -558,6 +589,7 @@ void* __fastcall Stereo::CalcDetour(std::uintptr_t player, void* family, void* l
 
 void* Stereo::Calc(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
     if (plan_ && viewport == standIn_ && player != player_) another_ = true;
+    if (plan_ && viewport != standIn_ && player == player_) elsewhere_ = true;
     if (!plan_ || player != player_ || viewport != standIn_) return calc_(player, family, location, rotation, viewport, drawer, pass);
     calculated_ = true;
     // The engine puts the flag out as it makes a view of it, and both eyes have cut.
@@ -574,7 +606,6 @@ void* Stereo::Calc(std::uintptr_t player, void* family, void* location, void* ro
     if (left) {
         // A view without perspective, as a map may be drawn by, is the same for both eyes.
         if (scale) {
-            projected_ = true;
             stereo::Depth depth = plan_->depth;
             if (const std::optional<AimedAt> aim = aim_((*scale)[0], (*scale)[1])) depth = presenter_.AimAt(plan_->slot, aim->x, aim->y, aim->distance);
             separation_ = stereo::Separation(depth, (*scale)[0]);
@@ -592,7 +623,8 @@ void* Stereo::Calc(std::uintptr_t player, void* family, void* location, void* ro
         if (cut) *cut = static_cast<std::uint8_t>((*cut & ~cutMask_) | leftWith);
     }
     SetShare({});
-    if (left && !projected_ && ++unprojected_ > kUnseenAllowed) Refuse("the projection was not found in the view the engine works out");
+    if (left && !scale) MissedFrame("the view the engine works out has no perspective that can be found in it");
+    if (scale && right && !Refused() && waiting_.Over()) feature::On("stereo");
     if (left && right) CheckViews(reinterpret_cast<std::uintptr_t>(left), reinterpret_cast<std::uintptr_t>(right));
     return left;
 }
@@ -603,7 +635,7 @@ void Stereo::CheckViews(std::uintptr_t left, std::uintptr_t right) {
     wipes_[static_cast<std::size_t>(plan_->slot)].store(rect && (*rect)[2] - (*rect)[0] < target_.width, std::memory_order_relaxed);
     if (checked_) return;
     if (!rect) {
-        if (++checks_ > kUnseenAllowed) Refuse("the engine does not put the two eyes' views side by side");
+        if (++checks_ > kViewChecks) Refuse("the engine does not put the two eyes' views side by side");
         return;
     }
     checked_ = true;

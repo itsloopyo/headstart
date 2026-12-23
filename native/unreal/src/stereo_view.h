@@ -61,15 +61,18 @@ public:
 
     // Whether the player has 3D on and nothing has stopped it. Any thread.
     bool Wanted();
-    // 3D is off for good, for `why`. Any thread; said once.
+    // 3D is off for good, for `why`, which will not change while the game runs. Any thread; said once.
     void Refuse(const std::string& why);
+    // Game thread: 3D is not drawn for now, for `why`, which has lasted. It comes back by itself.
+    void NotNow(const std::string& why);
 
     // Game thread, in place of the engine's Draw: calls `draw`, in 3D where that is wanted and ready.
     void Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canvas, void* c);
     // Game thread, in a render call for `player` inside Draw: finds CalcSceneView under it once.
     void See(std::uintptr_t player);
-    // Game thread, outside a view call: whether anything of the engine's is held, and giving it all back.
-    bool Holds() const { return target_.object || calc_; }
+    // Game thread, outside a view call with depth: whether anything of the engine's is held, and giving it all
+    // back. What cannot be given back now is still held after, and the call is to be made again.
+    bool Holds() const { return calcEntry_ || kept_; }
     void LetGo();
 
     // Game thread: this render call is the right eye's, and where that is from the left's.
@@ -105,6 +108,8 @@ private:
     };
 
     bool Refused();
+    void MissedFrame(const std::string& why);
+    bool PutCalcBack();
     bool Prepare(void* viewport);
     void MakeSpare();
     std::uintptr_t NewTarget(std::uintptr_t outer, std::int32_t width, std::int32_t height, std::uint8_t format);
@@ -175,14 +180,17 @@ private:
     bool replaced_ = false;       // the game draws another player than that one
     std::uintptr_t client_ = 0;   // its viewport client, which outlives it, for the world the engine's commands ask for
     std::int32_t clientIndex_ = -1;
-    CalcFn calc_ = nullptr;
-    std::uintptr_t calcEntry_ = 0;
-    int calcLooks_ = 0;
+    CalcFn calc_ = nullptr;         // the engine's, which stays known: another program may still call ours
+    std::uintptr_t calcEntry_ = 0;  // the vtable entry that points at ours, or 0
+    std::uintptr_t calcSaid_ = 0;
+    Looks calcLooks_;
+    int strays_ = 0;  // frames whose view, by that function, was for another viewport, since one that was not
     std::optional<std::size_t> sizeAt_;
-    int sizeLooks_ = 0;
     SettledSize size_;
+    Waiting waiting_;
     unsigned sinceSettings_ = 0;
-    int unanswered_ = 0;  // Draws that could not give the settings back
+    int unanswered_ = 0;     // calls to LetGo in a row with no world to ask the engine from
+    bool saidStuck_ = false;
     ue::ViewStateSlot viewState_;
     std::uintptr_t spare_ = 0;
     std::uintptr_t keptAt_ = 0;  // the engine's field that keeps the target from the garbage collector
@@ -193,15 +201,13 @@ private:
     bool direct3D12_ = false;
     bool checked_ = false;     // the two views were seen side by side
     int checks_ = 0;
-    bool projected_ = false;   // a projection was found in a view of this build
-    int unprojected_ = 0;
-    int fresh_ = 0;  // frames for which the right eye's view state is still new
-    int unseen_ = 0;
+    int fresh_ = 0;            // frames for which the right eye's view state is still new
     // The frame being drawn.
     std::optional<stereo::Plan> plan_;
     void* standIn_ = nullptr;
     bool calculated_ = false;
-    bool another_ = false;  // a player other than player_ asked for a view
+    bool elsewhere_ = false;  // the player's view was worked out for another viewport than the stand-in
+    bool another_ = false;    // a player other than player_ asked for a view
     bool rightEye_ = false;
     double separation_ = 0;
 };

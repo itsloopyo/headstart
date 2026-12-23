@@ -8,11 +8,13 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "check.h"
 #include "body_copy_flag.h"
@@ -490,6 +492,53 @@ void TestTorsoYaw() {
 
 namespace {
 
+// 3D that cannot be drawn for now says so once it has lasted, and is back with the first frame that can be.
+void TestWaiting() {
+    eyes::Waiting w;
+    int told = 0;
+    for (int i = 0; i < 120; ++i) told += w.Frame();
+    CHECK(told == 0 && !w.Over());
+    for (int i = 0; i < 100000; ++i) told += w.Frame();
+    CHECK(told == 1 && !w.Tell());
+    CHECK(w.Over() && !w.Over());
+    // A menu that is left before then is not worth a word, however many of them there are.
+    for (int menu = 0; menu < 100; ++menu) {
+        for (int i = 0; i < 120; ++i) CHECK(!w.Frame());
+        CHECK(!w.Over());
+    }
+    CHECK(w.Tell() && !w.Tell() && !w.Frame() && w.Over());
+}
+
+// A function that is not on the stack for an hour, in a menu or a load, is found when it is there again.
+void TestLooks() {
+    eyes::Looks l;
+    int looked = 0;
+    for (int i = 0; i < 600; ++i) looked += l.Next(true);
+    CHECK(looked == 600 && !l.Late());
+    for (int i = 0; i < 60000; ++i) looked += l.Next(true);
+    CHECK(l.Late() && looked > 600 + 900 && looked < 600 + 1000);
+    // Whatever its place among a frame's calls, it is come to.
+    for (int calls = 1; calls <= 20; ++calls) {
+        int until = 0;
+        for (bool found = false; !found && until < 10000; ++until) found = l.Next(true) && until % calls == calls - 1;
+        CHECK(until <= 61 * calls);
+    }
+    // Nobody waits for it: no more is spent on it, until somebody does.
+    for (int i = 0; i < 1000; ++i) CHECK(!l.Next(false));
+    bool again = false;
+    for (int i = 0; i < 61; ++i) again |= l.Next(true);
+    CHECK(again);
+    l.Again();
+    CHECK(!l.Late() && l.Next(false));
+    l.Stop();
+    CHECK(l.Late() && !l.Next(false));
+    // Without 3D it is done with after the first ones, as said by Late.
+    eyes::Looks once;
+    int calls = 0;
+    while (!once.Late()) looked = once.Next(false) ? ++calls : calls;
+    CHECK(looked == 600);
+}
+
 void TestSettledSize() {
     eyes::SettledSize s;
     CHECK(!s.Is(1280, 720, 5000) && !s.Is(1280, 720, 5299) && s.Is(1280, 720, 5300) && s.Is(1280, 720, 9000));
@@ -612,6 +661,27 @@ void TestSettingsBetweenLevels() {
     CHECK(held.GiveBack() && c.Get(L"occlusion") == 1);
 }
 
+// An entry that cannot be written stays known, for as long as the engine may call through it.
+void TestEntriesPutBack() {
+    constexpr std::uintptr_t kOurs = 0x1111, kEngine = 0x2222, kOther = 0x3333;
+    std::vector<std::string> said;
+    const auto put = [&](const std::vector<std::uintptr_t>& entries) {
+        return eyes::PutEntriesBack(entries, kOurs, kEngine, "Draw", [&](const std::string& why) { said.push_back(why); });
+    };
+    std::uintptr_t table[3] = {kOurs, kOther, kOurs};
+    const auto at = [&](int i) { return reinterpret_cast<std::uintptr_t>(&table[i]); };
+    CHECK(put({at(0), at(1), at(2)}).empty() && said.empty());
+    CHECK(table[0] == kEngine && table[1] == kOther && table[2] == kEngine);
+    // SwapSlot refuses an entry that does not lie on a pointer's boundary, as one whose page will not open.
+    alignas(8) std::uint8_t bytes[16] = {};
+    std::memcpy(bytes + 4, &kOurs, sizeof kOurs);
+    const auto odd = reinterpret_cast<std::uintptr_t>(bytes + 4);
+    table[0] = kOurs;
+    CHECK((put({odd, at(0)}) == std::vector<std::uintptr_t>{odd}) && said.size() == 1);
+    CHECK(table[0] == kEngine);
+    CHECK((put({odd}) == std::vector<std::uintptr_t>{odd}));
+}
+
 }  // namespace
 
 int main() {
@@ -632,9 +702,12 @@ int main() {
     uht::test::Run("TestHeldField", [] { TestHeldField(); });
     uht::test::Run("TestHeldMemory", [] { TestHeldMemory(); });
     uht::test::Run("TestLookDue", [] { TestLookDue(); });
+    uht::test::Run("TestWaiting", [] { TestWaiting(); });
+    uht::test::Run("TestLooks", [] { TestLooks(); });
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });
     uht::test::Run("TestSettingsBetweenLevels", [] { TestSettingsBetweenLevels(); });
+    uht::test::Run("TestEntriesPutBack", [] { TestEntriesPutBack(); });
     return uht::test::Tally();
 }

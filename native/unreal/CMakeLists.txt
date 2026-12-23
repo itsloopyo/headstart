@@ -52,7 +52,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     target_sources(uht_unreal_discovery PRIVATE src/ue3_discovery_x86.cpp)
 endif()
 target_include_directories(uht_unreal_discovery PUBLIC src)
-target_link_libraries(uht_unreal_discovery PUBLIC uht_common cameraunlock_unreal)
+target_link_libraries(uht_unreal_discovery PUBLIC uht_common cameraunlock_unreal cameraunlock_hooks)
 target_include_directories(uht_unreal_discovery PRIVATE ${CORE_DIR}/../vendor/minhook/src)
 # hde64 or hde32, the instruction length decoder UE3 discovery walks code with.
 target_link_libraries(uht_unreal_discovery PRIVATE minhook)

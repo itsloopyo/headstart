@@ -770,20 +770,26 @@ std::array<std::vector<Followed>, Trackers::kMaxPlayers> g_followed;
 // where the game put it. Draw is a virtual of the class's FViewportClient
 // base, so it is detoured in that base's vtable.
 using eyes::DrawFn;
+// The engine's, which stays known once it is: a call may come through the detour after its entries were put back,
+// from another program that found it in one of them.
 DrawFn g_draw = nullptr;
+// The vtable entries that point at the detour, and whether what they held is taken for the frame's draw.
+std::vector<std::uintptr_t> g_drawEntries;
+bool g_drawOn = false;
 bool g_inDraw = false;
 // Set from the detour going in, inside an undetoured Draw, until the first Draw
 // through it: that frame carries at its first call.
 bool g_drawFresh = false;
-std::vector<std::uintptr_t> g_drawEntries;
 // A frame whose carry is still due when the next frame's first call comes saw
 // no view call inside Draw; this many in a row say the detoured function is
 // not the frame's draw, and it is let go.
 constexpr int kDrawMissesAllowed = 120;
 int g_drawMisses = 0;
-// Draw is looked for in this many render calls, then given up on.
-constexpr int kDrawLooks = 600;
-int g_drawLooks = 0;
+eyes::Looks g_drawLooks;
+bool g_noDraw = false;  // it cannot be had in this build
+bool g_drawForStereo = false;  // it was last looked for with 3D on
+std::uintptr_t g_drawSaid = 0;
+bool g_followsLateSaid = false, g_drawMissesSaid = false, g_drawStuckSaid = false;
 // How many frames above the outermost LocalPlayer function on the stack Draw may
 // be: UE5's CalcSceneView reaches GetProjectionData through
 // CalcSceneViewInitOptions, which is not virtual, and a game's own client calls
@@ -821,42 +827,48 @@ void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
     if (!g_follow && !g_stereo->Holds() && !g_stereo->Wanted()) LetGoOfDraw();
 }
 
-// Puts `entries` back to `target`, saying each one that cannot be.
-void PutEntriesBack(const std::vector<std::uintptr_t>& entries, std::uintptr_t target) {
-    for (const std::uintptr_t entry : entries) {
-        try {
-            hooks::SwapSlot(reinterpret_cast<void**>(entry), reinterpret_cast<void*>(target), "GameViewportClient's Draw");
-        } catch (const std::exception& e) {
-            log::Line("draw: %s", e.what());
-        }
-    }
+void PutDrawBack() {
+    g_drawEntries = eyes::PutEntriesBack(g_drawEntries, reinterpret_cast<std::uintptr_t>(&DrawDetour), reinterpret_cast<std::uintptr_t>(g_draw),
+                                         "GameViewportClient's Draw", [](const std::string& why) {
+                                             if (!std::exchange(g_drawStuckSaid, true)) log::Line("draw: %s", why.c_str());
+                                         });
+    g_drawOn = false;
+    g_drawMisses = 0;
+    g_carryDue = {};
 }
 
 // Nothing follows the head here, and 3D is off again.
 void LetGoOfDraw() {
-    PutEntriesBack(g_drawEntries, reinterpret_cast<std::uintptr_t>(g_draw));
-    g_draw = nullptr;
-    g_drawLooks = 0;
-    g_carryDue = {};
+    PutDrawBack();
+    g_drawLooks.Again();
 }
 
-void GiveUpOnDraw(const std::string& why) {
-    g_drawLooks = kDrawLooks + 1;
-    if (g_stereo) {
-        g_stereo->Refuse(why);
-        g_stereo->LetGo();
-    }
-    if (g_follow) log::Line("follow: %s; a followed component is turned from the frame's first view call and gets the game's own "
+void FollowWithoutDraw(const std::string& why) {
+    if (!g_follow || std::exchange(g_followsLateSaid, true)) return;
+    log::Line("follow: %s; a followed component is turned from the frame's first view call and gets the game's own "
               "place back only at the next, so game code that reads it between frames sees it turned",
               why.c_str());
 }
 
-// Game thread, in a render call: Draw is the function a few frames above the
-// LocalPlayer's view functions on the stack that a live GameViewportClient's
-// second-base vtable holds.
-void DetourDrawBelow() {
-    if (g_draw || g_drawLooks > kDrawLooks) return;
-    if (++g_drawLooks > kDrawLooks) return GiveUpOnDraw("no GameViewportClient Draw was found under the view calls");
+void GiveUpOnDraw(const std::string& why) {
+    g_noDraw = true;
+    if (g_stereo) g_stereo->Refuse(why);
+    FollowWithoutDraw(why);
+}
+
+// The detoured function draws no views, or draws none for now: a menu may have no scene while its interface asks for
+// a view. 3D finds it again once there is one.
+void MissedDraw(const std::string& why) {
+    PutDrawBack();
+    FollowWithoutDraw(why);
+    if (!g_stereo || !g_stereo->Wanted()) return g_drawLooks.Stop();
+    g_drawLooks.Again();
+    if (!std::exchange(g_drawMissesSaid, true)) log::Line("3d: %s and looked for again", why.c_str());
+}
+
+// Draw is the function a few frames above the LocalPlayer's view functions on
+// the stack that a live GameViewportClient's second-base vtable holds.
+void DetourDrawOnStack() {
     if (g_viewportClients.empty()) {
         const std::uintptr_t cls = g.d->objects.FindPath("/Script/Engine.GameViewportClient");
         if (!cls) return GiveUpOnDraw("the build has no /Script/Engine.GameViewportClient class");
@@ -878,27 +890,42 @@ void DetourDrawBelow() {
             g_notDraw.insert(root);
             continue;
         }
-        // Only the game thread calls Draw, and it is inside the original now,
-        // so g_draw is set once every entry is written.
-        std::vector<std::uintptr_t> written;
+        g_draw = reinterpret_cast<DrawFn>(draw->target);
+        g_drawEntries.assign(draw->entries.begin(), draw->entries.end());
         try {
-            for (const std::uintptr_t entry : draw->entries) {
+            for (const std::uintptr_t entry : draw->entries)
                 hooks::SwapSlot(reinterpret_cast<void**>(entry), reinterpret_cast<void*>(&DrawDetour), "GameViewportClient's Draw");
-                written.push_back(entry);
-            }
         } catch (const std::exception& e) {
-            PutEntriesBack(written, draw->target);
+            PutDrawBack();
             return GiveUpOnDraw(std::string("Draw's vtable entries could not be written (") + e.what() + ")");
         }
-        g_draw = reinterpret_cast<DrawFn>(draw->target);
-        g_drawEntries = std::move(written);
-        g_drawFresh = true;
-        log::Line("draw: GameViewportClient's Draw at RVA 0x%llx (slot 0x%zx of the vtable at +0x%zx) detoured "
-                  "through %zu vtable entries%s",
-                  static_cast<unsigned long long>(root - g.code->Map().base), draw->slot, draw->offset, draw->entries.size(),
-                  g_follow ? "; a followed component is turned while the frame is drawn and gets the game's own place back after" : "");
+        g_drawOn = g_drawFresh = true;
+        if (std::exchange(g_drawSaid, root) != root)
+            log::Line("draw: GameViewportClient's Draw at RVA 0x%llx (slot 0x%zx of the vtable at +0x%zx) detoured "
+                      "through %zu vtable entries%s",
+                      static_cast<unsigned long long>(root - g.code->Map().base), draw->slot, draw->offset, draw->entries.size(),
+                      g_follow ? "; a followed component is turned while the frame is drawn and gets the game's own place back after" : "");
         return;
     }
+}
+
+// Game thread, in a render call.
+void DetourDrawBelow() {
+    if (!g_drawEntries.empty()) return;
+    const bool wanted = g_stereo && g_stereo->Wanted(), holds = g_stereo && !wanted && g_stereo->Holds();
+    if (std::exchange(g_drawForStereo, wanted) != wanted && wanted) g_drawLooks.Again();
+    if (!g_noDraw) {
+        const bool looks = g_drawLooks.Next(wanted || holds);
+        if (g_drawLooks.Late()) {
+            static const std::string why = "no GameViewportClient Draw was found under the view calls";
+            FollowWithoutDraw(why);
+            if (wanted) g_stereo->NotNow(why);
+        }
+        if (!looks) return;
+        DetourDrawOnStack();
+    }
+    // With Draw on the stack the engine is in the middle of a frame, and the detour does this before the next.
+    if (holds && g_drawEntries.empty()) g_stereo->LetGo();
 }
 
 // [[follow]]: each component the profile names is carried with the view.
@@ -1194,23 +1221,19 @@ void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu:
                                 vertical || !drawnGameFov.measure ? drawnDeg : AcrossDeg(drawnDeg, drawnGameFov.measure),
                                 drawnGameFov.measure ? std::optional(drawnGameFov.measure->axis) : std::nullopt},
                                &LeanLine);
-    if (g_draw && !g_inDraw && !g_drawFresh) {
+    if (g_drawOn && !g_inDraw && !g_drawFresh) {
         bool& due = g_carryDue[static_cast<std::size_t>(player)];
         g_drawMisses = due ? g_drawMisses + 1 : 0;
         if (g_drawMisses > kDrawMissesAllowed) {
-            const auto target = reinterpret_cast<std::uintptr_t>(g_draw);
-            PutEntriesBack(g_drawEntries, target);
-            g_draw = nullptr;
-            g_carryDue = {};
             char why[160];
             std::snprintf(why, sizeof why, "the detoured Draw at RVA 0x%llx made no view call in %d frames running, so it is put back",
-                          static_cast<unsigned long long>(target - g.code->Map().base), kDrawMissesAllowed);
-            GiveUpOnDraw(why);
+                          static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(g_draw) - g.code->Map().base), kDrawMissesAllowed);
+            MissedDraw(why);
         } else {
             due = true;
         }
     }
-    if (!g_draw || g_inDraw || g_drawFresh)
+    if (!g_drawOn || g_inDraw || g_drawFresh)
         CarryFollows(player, roots, cleanLocation, cleanRotation, location, rotation, fov, drawnDeg);
     // At the eye the view was the clean eye until the pose went on, so what
     // it moved by is the lean, walls and the sights already taken into account.
@@ -1350,7 +1373,7 @@ void ApplyTo(std::uintptr_t controller, void* outLocation, void* outRotation, st
 #endif
         cu::FRotator clean = rotation;
         const bool stereo = g_stereo && g_stereo->Wanted();
-        if (g_follow || stereo) DetourDrawBelow();
+        if (g_follow || stereo || (g_stereo && g_stereo->Holds())) DetourDrawBelow();
         if (stereo && g_inDraw && g_scene->PlayerField() >= 0) g_stereo->See(ReadAt<std::uintptr_t>(controller + g_scene->PlayerField()));
         {
             const eyes::Stereo::Whole whole(g_stereo);
