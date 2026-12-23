@@ -58,5 +58,14 @@ namespace UniversalHeadTracking.Unity.Tests
             float next = 1.00000011920928955f;
             Assert.Equal(2, Of(new[] { 1f, next }, false, true).Scene);
         }
+
+        [Fact]
+        public void The_uis_alpha_is_told_from_half_cover_and_anything_else_is_refused()
+        {
+            Assert.True(StereoLayers.CoverSquared(64 / 255f));
+            Assert.False(StereoLayers.CoverSquared(128 / 255f));
+            Assert.Throws<System.InvalidOperationException>(() => StereoLayers.CoverSquared(0f));
+            Assert.Throws<System.InvalidOperationException>(() => StereoLayers.CoverSquared(1f));
+        }
     }
 }

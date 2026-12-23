@@ -6,6 +6,8 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
+#include <string>
+
 #include "stereo_packing.h"
 #include "stereo_shader.h"
 
@@ -37,6 +39,11 @@ public:
     // Puts the last Wide picture where another process can open it. The handle is the same until the
     // picture's size changes.
     HANDLE ShareWide();
+
+#ifdef UHT_DEV_INPUT
+    // Writes each layer beside `path` as raw 32-bit pixels, <path>.<layer>.<width>x<height>.
+    void Dump(const std::wstring& path);
+#endif
 
     ID3D11Device* Device() const { return device_.Get(); }
 

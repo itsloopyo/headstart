@@ -459,6 +459,17 @@ void TestPresenter() {
     i = g.gpu.Read(g.screen.Get());
     CHECK(Same(i.At(20, 20), kWhite) && Same(i.At(60, 20), kWhite));
 
+    // How the UI writes its cover may be learnt once the game draws: a quarter in alpha is then half of the picture.
+    g.presenter->HudWrites({false, true});
+    const int slot = g.presenter->Begin(1.0)->slot;
+    g.Draw({Step::Left}, slot);
+    g.Paint({100, 100, 100, 64});
+    g.presenter->Took(Step::Hud, slot);
+    g.Draw({Step::Right}, slot);
+    g.Show();
+    i = g.gpu.Read(g.screen.Get());
+    CHECK(Same(i.At(20, 20), {100 + kRed.r / 2, 100 + kRed.g / 2, 100 + kRed.b / 2}, 2));
+
     // 3D off leaves the game's picture alone.
     g.Set("Enabled=false\n");
     CHECK(!g.presenter->Begin(1.0));

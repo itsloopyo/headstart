@@ -15,8 +15,10 @@ namespace UniversalHeadTracking.Unity
     /// <summary>
     /// 3D. The frame the game draws is the left eye's. A camera of ours that draws nothing sits after
     /// the scene's cameras and before the HUD's: there the picture is taken and cleared, so the HUD
-    /// is drawn over nothing and taken by itself. Once the frame is done, the scene's cameras are
-    /// drawn again from the right eye. native/common's stereo_presenter.h packs the three pictures as
+    /// is drawn over nothing and taken by itself. A scriptable render pipeline draws the HUD's cameras
+    /// into the scene's picture, so there the split is where it has drawn them all, before the canvases
+    /// that lie over the screen. Once the frame is done, the scene's cameras are drawn again from the
+    /// right eye. native/common's stereo_presenter.h packs the three pictures as
     /// the frame is shown.
     /// </summary>
     internal sealed class Stereo
@@ -34,12 +36,19 @@ namespace UniversalHeadTracking.Unity
         private readonly Action<IntPtr, int> _issue;
         private readonly IntPtr _events;
         private Camera _split;
+        // Null on the built-in pipeline.
+        private readonly PipelineLoop _pipeline;
+        // HDRP sets a camera's view up before it says the camera is about to draw, so the eye is moved ahead of that.
+        private readonly bool _moveAhead;
+        // UniversalAdditionalCameraData.renderType, null without a URP that stacks cameras.
+        private readonly PropertyInfo _overlayType;
 
         // The cameras that draw to the screen, in the order they draw.
         private readonly List<Camera> _cameras = new List<Camera>();
         private readonly List<float> _depths = new List<float>();
         private readonly List<bool> _flat = new List<bool>();
         private int _scene;
+        private bool _fullView;
         // HUD cameras whose HDR was on: an HDR buffer has no alpha, so their layer would have no cover.
         private readonly List<Camera> _hdr = new List<Camera>();
 
@@ -47,6 +56,7 @@ namespace UniversalHeadTracking.Unity
         private Plan _plan;
         private bool _tookLeft;
         private bool _failed;
+        private bool _uiSeen;
         private int _said = -1;
 
         private Camera _moved;
@@ -77,6 +87,12 @@ namespace UniversalHeadTracking.Unity
             _under = under;
             _issue = issue;
             _events = Events();
+            if (!RenderPipelineHelper.IsSRP) return;
+            _pipeline = PipelineLoop.Watch(PipelineDrew);
+            // GraphicsSettings.currentRenderPipeline since Unity 2019.3, renderPipelineAsset before it.
+            string pipeline = Property("Rendering.GraphicsSettings", "currentRenderPipeline", "renderPipelineAsset");
+            _moveAhead = pipeline.Contains("HDRenderPipeline");
+            _overlayType = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime")?.GetProperty("renderType");
         }
 
         /// <summary>Null, with the feature line saying why, in a game 3D cannot be drawn in.</summary>
@@ -85,7 +101,7 @@ namespace UniversalHeadTracking.Unity
             string why = Refused(section, out Action<IntPtr, int> issue);
             Log.Feature("stereo", why);
             if (why != null) return null;
-            Start(Property("QualitySettings", "activeColorSpace") == "Linear");
+            Start();
             return new Stereo(section, under, issue);
         }
 
@@ -95,18 +111,23 @@ namespace UniversalHeadTracking.Unity
             if (section.Off != null) return section.Off;
             string renderer = Property("SystemInfo", "graphicsDeviceType");
             if (renderer != "Direct3D11") return "the game draws with " + renderer + ", and 3D needs Direct3D 11";
-            if (RenderPipelineHelper.IsSRP) return "the game draws through a scriptable render pipeline";
+            if (RenderPipelineHelper.IsSRP && !PipelineLoop.Exists) return "this Unity's render pipeline does not say when it has drawn";
             MethodInfo m = typeof(GL).GetMethod("IssuePluginEvent", new[] { typeof(IntPtr), typeof(int) });
             if (m == null) return "this Unity has no GL.IssuePluginEvent that takes a callback";
             issue = (Action<IntPtr, int>)Delegate.CreateDelegate(typeof(Action<IntPtr, int>), m);
             return null;
         }
 
-        private static string Property(string type, string name)
+        // The first of `names` this Unity has.
+        private static string Property(string type, params string[] names)
         {
-            PropertyInfo p = typeof(Application).Assembly.GetType("UnityEngine." + type)?.GetProperty(name, BindingFlags.Public | BindingFlags.Static)
-                ?? throw new MissingMemberException("UnityEngine." + type, name);
-            return p.GetValue(null, null).ToString();
+            Type t = typeof(Application).Assembly.GetType("UnityEngine." + type);
+            foreach (string name in names)
+            {
+                PropertyInfo p = t?.GetProperty(name, BindingFlags.Public | BindingFlags.Static);
+                if (p != null) return p.GetValue(null, null).ToString();
+            }
+            throw new MissingMemberException("UnityEngine." + type, names[0]);
         }
 
         /// <summary>After every LateUpdate and before any camera draws.</summary>
@@ -119,15 +140,23 @@ namespace UniversalHeadTracking.Unity
                 Off();
                 return;
             }
+            if (!_uiSeen)
+            {
+                _uiSeen = true;
+                Ui(Property("QualitySettings", "activeColorSpace") == "Linear", UiBlend.AlphaSquared());
+            }
             Collect();
             StereoLayers layers = StereoLayers.Of(_depths, _flat);
-            _scene = layers.Scene;
+            _scene = layers.Scene == 0 || _pipeline == null ? layers.Scene : _cameras.Count;
+            // Two players' views side by side cannot be apart by one distance.
+            if (!_fullView) _scene = 0;
             Say();
             if (_scene == 0)
             {
                 Off();
                 return;
             }
+            if (_pipeline != null) return;
             for (int i = _scene; i < _cameras.Count; i++) TakeOffHdr(_cameras[i]);
             if (_split == null) _split = MakeSplit();
             _split.depth = layers.SplitDepth;
@@ -149,7 +178,7 @@ namespace UniversalHeadTracking.Unity
             var names = new List<string>();
             for (int i = 0; i < _cameras.Count; i++) names.Add(_cameras[i].name + (_flat[i] ? " (flat)" : ""));
             Log.Line(_scene == 0
-                ? "3d: no camera draws the scene to the screen, so the picture is flat; of " + _cameras.Count + ": " + string.Join(", ", names.ToArray())
+                ? "3d: no camera draws the scene to the whole screen, so the picture is flat; of " + _cameras.Count + ": " + string.Join(", ", names.ToArray())
                 : "3d: drawn for each eye: " + string.Join(", ", names.GetRange(0, _scene).ToArray()) + "; the HUD's: "
                   + (_scene == _cameras.Count ? "none" : string.Join(", ", names.GetRange(_scene, names.Count - _scene).ToArray())));
         }
@@ -170,6 +199,7 @@ namespace UniversalHeadTracking.Unity
             _cameras.Clear();
             _depths.Clear();
             _flat.Clear();
+            _fullView = false;
             foreach (Camera c in Camera.allCameras)
             {
                 if (ReferenceEquals(c, _split) || c.targetTexture != null || c.targetDisplay != 0) continue;
@@ -177,7 +207,10 @@ namespace UniversalHeadTracking.Unity
                 while (at > 0 && _depths[at - 1] > c.depth) at--;
                 _cameras.Insert(at, c);
                 _depths.Insert(at, c.depth);
-                _flat.Insert(at, c.orthographic || c.cullingMask == UiLayerOnly);
+                bool flat = c.orthographic || c.cullingMask == UiLayerOnly;
+                _flat.Insert(at, flat);
+                Rect view = c.rect;
+                _fullView |= !flat && view.width >= 1f && view.height >= 1f;
             }
         }
 
@@ -198,6 +231,10 @@ namespace UniversalHeadTracking.Unity
             c.clearFlags = CameraClearFlags.Nothing;
             c.cullingMask = 0;
             c.orthographic = true;
+            // Cameras in a row with one viewport share a buffer that reaches the screen after the last of
+            // them (seen in Unity 2019.4), so with theirs this one would take the picture before it is there.
+            // What is in its own viewport is written back once more after that, into the HUD's layer: a corner.
+            c.rect = new Rect(0f, 0f, 2f / Screen.width, 2f / Screen.height);
             Hdr.SetValue(c, false, null);
             return c;
         }
@@ -205,14 +242,19 @@ namespace UniversalHeadTracking.Unity
         /// <summary>A camera is about to draw, with the head pose on it already.</summary>
         public void BeforeCamera(Camera cam)
         {
-            if (!SecondEye || _moved != null) return;
+            if (!SecondEye || _moveAhead || _moved != null) return;
+            Move(cam);
+        }
+
+        private void Move(Camera cam)
+        {
             int at = _cameras.IndexOf(cam);
             if (at < 0 || at >= _scene || FarLayer(cam)) return;
             float across = cam.projectionMatrix.m00;
             float move;
             if (!cam.orthographic) move = 2f * _plan.Horizon * _plan.ScreenAt / across;
             // Drawn with the scene but level with the HUD (StereoLayers): held on the screen itself.
-            else if (AfterDepth(at)) move = 2f * _plan.Horizon / across;
+            else if (_pipeline != null || AfterDepth(at)) move = 2f * _plan.Horizon / across;
             else return;
             MoveRight(cam, move);
         }
@@ -230,12 +272,34 @@ namespace UniversalHeadTracking.Unity
         /// <summary>A camera has drawn, and the head pose is still on it.</summary>
         public void AfterCamera(Camera cam)
         {
-            if (ReferenceEquals(cam, _moved)) PutBack();
-            if (!SecondEye && On && ReferenceEquals(cam, _split))
+            if (!_moveAhead && ReferenceEquals(cam, _moved)) PutBack();
+            if (!SecondEye && On && ReferenceEquals(cam, _split)) TakeLeft();
+        }
+
+        // Rounds of other cameras come too: a mirror's, a map's, ours of the second eye.
+        private void PipelineDrew(ICollection<Camera> cameras)
+        {
+            if (SecondEye || !On || _tookLeft) return;
+            foreach (Camera c in cameras)
             {
-                Send(Left);
-                _tookLeft = true;
+                if (!_cameras.Contains(c)) continue;
+                TakeLeft();
+                return;
             }
+        }
+
+        private void TakeLeft()
+        {
+            Send(Left);
+            _tookLeft = true;
+        }
+
+        // A camera of URP's that draws over another's picture, with that one and never by itself.
+        private bool DrawnWithAnother(Camera cam)
+        {
+            if (_overlayType == null) return false;
+            Component data = cam.GetComponent(_overlayType.DeclaringType);
+            return data != null && _overlayType.GetValue(data, null).ToString() == "Overlay";
         }
 
         // The transform is what the engine lights and fogs from, so it is moved, and what hangs under
@@ -299,7 +363,10 @@ namespace UniversalHeadTracking.Unity
                 for (int i = 0; i < _scene; i++)
                 {
                     Camera c = _cameras[i];
-                    if (c != null && c.isActiveAndEnabled) c.Render();
+                    if (c == null || !c.isActiveAndEnabled || (_pipeline != null && DrawnWithAnother(c))) continue;
+                    if (_moveAhead) Move(c);
+                    c.Render();
+                    if (_moveAhead && _moved != null) PutBack();
                 }
             }
             finally
@@ -323,6 +390,7 @@ namespace UniversalHeadTracking.Unity
         public void Dispose()
         {
             Off();
+            _pipeline?.Dispose();
             if (_split != null) UnityEngine.Object.Destroy(_split.gameObject);
         }
 
@@ -334,7 +402,10 @@ namespace UniversalHeadTracking.Unity
         }
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern void Start(bool linear);
+        private static extern void Start();
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void Ui(bool linear, bool alphaSquared);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern IntPtr Events();

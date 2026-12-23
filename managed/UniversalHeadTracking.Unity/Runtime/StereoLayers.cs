@@ -38,5 +38,13 @@ namespace UniversalHeadTracking.Unity.Runtime
             middle = a + (b - a) / 2f;
             return middle > a && middle < b;
         }
+
+        /// <summary>Whether the UI, drawn at half cover, left the cover times itself in alpha (UiBlend).</summary>
+        public static bool CoverSquared(float halfCoverLeft)
+        {
+            if (System.Math.Abs(halfCoverLeft - 0.25f) < 0.05f) return true;
+            if (System.Math.Abs(halfCoverLeft - 0.5f) < 0.05f) return false;
+            throw new System.InvalidOperationException("the UI drawn at half cover left " + halfCoverLeft + " in alpha, so its layer cannot be laid over the picture");
+        }
     }
 }

@@ -121,11 +121,13 @@ void __stdcall StereoEvent(int id) {
     g_stereo->Took(static_cast<uht::stereo::PresenterD3D11::Step>(id % 3), id / 3);
 }
 
-void StereoStart(std::uint8_t linear) {
+void StereoStart() {
     if (g_stereo) return;
-    const uht::stereo::HudLayer hud{linear != 0, true};
-    g_stereo = std::make_unique<uht::stereo::PresenterD3D11>(uht::stereo::SettingsFile(uht::paths::ForModule(g_self)), hud, &uht::view::PresentOurOwn);
+    g_stereo = std::make_unique<uht::stereo::PresenterD3D11>(uht::stereo::SettingsFile(uht::paths::ForModule(g_self)), uht::stereo::HudLayer{},
+                                                             &uht::view::PresentOurOwn);
 }
+
+void StereoUi(std::uint8_t linear, std::uint8_t alphaSquared) { g_stereo->HudWrites({linear != 0, alphaSquared != 0}); }
 
 void* StereoEvents() { return reinterpret_cast<void*>(&StereoEvent); }
 
@@ -263,6 +265,7 @@ void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Publish", reinterpret_cast<const void*>(&MarkerPublish));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Swoop::Step", reinterpret_cast<const void*>(&SwoopStep));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Start", reinterpret_cast<const void*>(&StereoStart));
+    api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Ui", reinterpret_cast<const void*>(&StereoUi));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Events", reinterpret_cast<const void*>(&StereoEvents));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Begin", reinterpret_cast<const void*>(&StereoBegin));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Aim", reinterpret_cast<const void*>(&StereoAim));

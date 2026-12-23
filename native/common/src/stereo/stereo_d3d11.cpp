@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 
@@ -235,6 +236,27 @@ HANDLE CompositorD3D11::ShareWide() {
     context_->Flush();
     return sharedHandle_;
 }
+
+#ifdef UHT_DEV_INPUT
+void CompositorD3D11::Dump(const std::wstring& path) {
+    constexpr const wchar_t* kNames[3] = {L"left", L"right", L"hud"};
+    for (int n = 0; n < 3; ++n) {
+        if (!layers_[n].texture) continue;
+        D3D11_TEXTURE2D_DESC desc = layers_[n].desc;
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.BindFlags = 0;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        ComPtr<ID3D11Texture2D> copy;
+        Check(device_->CreateTexture2D(&desc, nullptr, &copy), "CreateTexture2D (a dump)");
+        context_->CopyResource(copy.Get(), layers_[n].texture.Get());
+        D3D11_MAPPED_SUBRESOURCE at{};
+        Check(context_->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &at), "Map (a dump)");
+        std::ofstream file(path + L"." + kNames[n] + L"." + std::to_wstring(desc.Width) + L"x" + std::to_wstring(desc.Height), std::ios::binary);
+        for (UINT y = 0; y < desc.Height; ++y) file.write(static_cast<const char*>(at.pData) + static_cast<std::size_t>(y) * at.RowPitch, static_cast<std::streamsize>(desc.Width) * 4);
+        context_->Unmap(copy.Get(), 0);
+    }
+}
+#endif
 
 void CompositorD3D11::Draw(const ShaderConstants& constants, ID3D11RenderTargetView* to, UINT width, UINT height) {
     const Saved saved(context_.Get());

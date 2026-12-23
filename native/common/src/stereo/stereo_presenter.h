@@ -50,7 +50,10 @@ public:
 
     // `present` shows a window of ours past the hook on Present.
     PresenterD3D11(std::wstring settingsFile, HudLayer hud, OutputWindow::PresentFn present)
-        : settings_(std::move(settingsFile)), hud_(hud), present_(present) {}
+        : settings_(std::move(settingsFile)), present_(present), hud_(hud) {}
+
+    // From the next frame on. A backend that learns it only once the game draws starts with a guess.
+    void HudWrites(HudLayer hud);
 
     // `screenAt` is the game's own distance to what sits on the screen, before the player's PopOut.
     std::optional<Plan> Begin(double screenAt);
@@ -74,6 +77,7 @@ private:
     struct Frame {
         Settings settings;
         Depth depth;
+        HudLayer hud;
         bool aimed = false;
         float aimX = 0, aimY = 0;
         double aimDistance = 0;
@@ -83,12 +87,12 @@ private:
     void ShowWide(Output output, const ShaderConstants& constants);
 
     SettingsWatch settings_;
-    const HudLayer hud_;
     const OutputWindow::PresentFn present_;
 
-    std::mutex lock_;  // guards the two below, which the frame's thread writes and the render thread reads
+    std::mutex lock_;  // guards the three below, which the frame's thread writes and the render thread reads
     Frame frames_[kSlots];
     std::string failure_;
+    HudLayer hud_;
 
     // The frame's thread only.
     int next_ = 0;

@@ -17,6 +17,11 @@
     <NoWarn>CS1591</NoWarn>
   </PropertyGroup>
 
+  <!-- native/unity's CMakeLists.txt sets it for a dev build (never for release). -->
+  <PropertyGroup Condition="'$(UhtDevInput)' == 'true'">
+    <DefineConstants>$(DefineConstants);UHT_DEV_INPUT</DefineConstants>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(TargetFramework)' == 'net35'">
     <DefineConstants>$(DefineConstants);NET35</DefineConstants>
     <MSBuildWarningsAsMessages>MSB3258</MSBuildWarningsAsMessages>

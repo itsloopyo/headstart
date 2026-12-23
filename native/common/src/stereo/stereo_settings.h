@@ -50,6 +50,7 @@ public:
     // The settings now. The file is looked at no more than four times a second. One that cannot be
     // read leaves the settings as they were and is logged once.
     Settings Now();
+    const std::wstring& File() const { return file_; }
 
 private:
     struct Stamp {

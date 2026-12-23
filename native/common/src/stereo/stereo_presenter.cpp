@@ -75,6 +75,11 @@ std::string PresenterD3D11::Failure() {
     return failure_;
 }
 
+void PresenterD3D11::HudWrites(HudLayer hud) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    hud_ = hud;
+}
+
 std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
     const Settings settings = settings_.Now();
     if (!settings.enabled) return std::nullopt;
@@ -82,7 +87,7 @@ std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
     if (!failure_.empty()) return std::nullopt;
     const Plan plan{{settings.depth / 100, screenAt * settings.popOut}, next_};
     next_ = (next_ + 1) % kSlots;
-    frames_[plan.slot] = {settings, plan.depth};
+    frames_[plan.slot] = {settings, plan.depth, hud_};
     return plan;
 }
 
@@ -216,8 +221,8 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         if (split || wide) DrawPointer(k);
         if (whole) {
             k.hud = 1;
-            k.hudAlphaSquared = hud_.alphaSquared;
-            k.linearBlend = hud_.linear;
+            k.hudAlphaSquared = frame.hud.alphaSquared;
+            k.linearBlend = frame.hud.linear;
             Set(k.sceneShift, SceneShift(frame.depth), width);
             Set(k.aimShift, frame.aimed ? ShiftAt(frame.depth, frame.aimDistance) : FlatShift(frame.settings.hudDepth / 100), width);
             if (frame.aimed) {
@@ -243,6 +248,10 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
             for (float* const shift : {k.sceneShift, k.hudShift, k.aimShift}) shift[0] = shift[1] = 0;
             k.pointer[2] = 0;
         }
+#ifdef UHT_DEV_INPUT
+        // A test asks for the next frame's pictures by making the file.
+        if (whole && DeleteFileW((settings_.File() + L".dump").c_str())) c.Dump(settings_.File());
+#endif
         c.Compose(k, screen);
         if (whole && !saidShown_) {
             saidShown_ = true;

@@ -60,7 +60,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(UNITY_LEGACY_HOST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../managed/UniversalHeadTracking.Unity.Legacy)
     set(UNITY_HOST_OUT $<TARGET_FILE_DIR:UniversalHeadTracking.Unity>/host)
     add_custom_target(UniversalHeadTracking.Unity.Host ALL
-        COMMAND dotnet build ${UNITY_HOST_DIR}/UniversalHeadTracking.Unity.csproj -c Release --nologo -v q
+        COMMAND dotnet build ${UNITY_HOST_DIR}/UniversalHeadTracking.Unity.csproj -c Release --nologo -v q -p:UhtDevInput=$<IF:$<BOOL:${UHT_DEV_INPUT}>,true,false>
         COMMAND dotnet build ${UNITY_LEGACY_HOST_DIR}/UniversalHeadTracking.Unity.Legacy.csproj -c Release --nologo -v q
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${UNITY_HOST_OUT}
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${UNITY_HOST_DIR}/bin/Release/net35 ${UNITY_HOST_OUT}/net35

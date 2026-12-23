@@ -84,6 +84,9 @@ namespace UniversalHeadTracking.Unity
         private FirstPersonControls _controls;
         private FirstPersonHolds _holds;
         private Stereo _stereo;
+#if UHT_DEV_INPUT
+        private DevCalls _devCalls;
+#endif
         private bool _endOfFrame;
         // The game is in play this frame: no gate holds the view, a tracker or none.
         private bool _inPlay;
@@ -159,6 +162,9 @@ namespace UniversalHeadTracking.Unity
 
             LoadProfileAndSettings();
             _types = new TypeIndex();
+#if UHT_DEV_INPUT
+            _devCalls = new DevCalls(System.IO.Path.GetDirectoryName(_settingsPath), this, _types);
+#endif
             BuildPlayers();
             HookRender();
 
@@ -561,6 +567,9 @@ namespace UniversalHeadTracking.Unity
         {
             try
             {
+#if UHT_DEV_INPUT
+                _devCalls.Run();
+#endif
                 foreach (Player p in _players) p.Rig.TakeOffLeftover();
                 Tick();
             }
