@@ -31,6 +31,15 @@ inline double Separation(const Depth& d, double scaleX) { return 2 * d.horizon *
 // picture's width: `horizon` far away, 0 on the screen, below 0 in front of it.
 inline double Disparity(const Depth& d, double distance) { return d.horizon * (1 - d.screen / distance); }
 
+// `d` with the screen brought in for a player whose nose is against a wall `distance` away: what they
+// look at stands out of the screen by no more than half of what the horizon lies behind it, which is
+// about as much as eyes take for more than a moment.
+inline Depth Eased(Depth d, double distance) {
+    constexpr double kMostOut = 0.5;
+    d.screen = std::min(d.screen, distance * (1 + kMostOut));
+    return d;
+}
+
 // Where each eye's picture is drawn, as a share of the picture's width to the right of where
 // the game drew it.
 struct Shift {

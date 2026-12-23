@@ -15,8 +15,8 @@ namespace {
 namespace log = ::cameraunlock::logging;
 using Microsoft::WRL::ComPtr;
 
-// Half the height of the box round the crosshair that is laid at its target's depth.
-constexpr float kAimHalfHeight = 0.045f;
+// How far round the crosshair the HUD is as deep as what the aim is on, and where that has worn off.
+constexpr float kAimReach[2] = {0.10f, 0.30f};
 
 // What the game is drawing into: the picture Present shows, or one that is resolved into it.
 struct Target {
@@ -77,7 +77,7 @@ std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
     return plan;
 }
 
-void PresenterD3D11::AimAt(int slot, float x, float y, double distance) {
+Depth PresenterD3D11::AimAt(int slot, float x, float y, double distance) {
     const ULONGLONG now = GetTickCount64();
     // A crosshair back after a menu starts at its new distance.
     if (now - aimedAt_ > 500) aim_.Reset();
@@ -89,6 +89,8 @@ void PresenterD3D11::AimAt(int slot, float x, float y, double distance) {
     f.aimX = x;
     f.aimY = y;
     f.aimDistance = eased;
+    f.depth = Eased(f.depth, eased);
+    return f.depth;
 }
 
 void PresenterD3D11::Took(Step step, int slot) {
@@ -125,6 +127,21 @@ void PresenterD3D11::Took(Step step, int slot) {
     }
 }
 
+void PresenterD3D11::DrawPointer(ShaderConstants& constants) {
+    const std::optional<PointerNow> now = PointerOver();
+    if (!now) return;
+    if (now->cursor != pointer_) {
+        pointerImage_ = ImageOf(now->cursor);
+        compositor_->SetPointer(pointerImage_.bgra.data(), pointerImage_.width, pointerImage_.height);
+        pointer_ = now->cursor;
+    }
+    const float w = static_cast<float>(now->width), h = static_cast<float>(now->height);
+    constants.pointer[0] = now->x - static_cast<float>(pointerImage_.hotX) / w;
+    constants.pointer[1] = now->y - static_cast<float>(pointerImage_.hotY) / h;
+    constants.pointer[2] = static_cast<float>(pointerImage_.width) / w;
+    constants.pointer[3] = static_cast<float>(pointerImage_.height) / h;
+}
+
 bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
     const bool whole = taken_ == 3;
     taken_ = 0;
@@ -133,6 +150,7 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         if (!compositor_ || compositor_->Device() != device) {
             compositor_ = std::make_unique<CompositorD3D11>(device, context);
             context_ = context;
+            pointer_ = nullptr;
         }
         Frame frame;
         if (whole) {
@@ -140,29 +158,33 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
             frame = frames_[slot_];
         } else {
             frame.settings = settings_.Now();
-            if (!frame.settings.enabled || !SplitsPicture(WindowPacking(frame.settings.output))) return false;
         }
+        const Packing packing = WindowPacking(frame.settings.output);
+        const bool split = frame.settings.enabled && SplitsPicture(packing);
+        KeepPointerOff(split);
+        if (!whole && !split) return false;
         D3D11_TEXTURE2D_DESC desc;
         screen->GetDesc(&desc);
         const int width = static_cast<int>(desc.Width);
         CompositorD3D11& c = *compositor_;
         ShaderConstants k;
-        k.packing = static_cast<int>(WindowPacking(frame.settings.output));
+        k.packing = static_cast<int>(packing);
         k.swapEyes = frame.settings.swapEyes;
         k.size[0] = static_cast<float>(desc.Width);
         k.size[1] = static_cast<float>(desc.Height);
+        Set(k.hudShift, FlatShift(frame.settings.hudDepth / 100), width);
+        if (split) DrawPointer(k);
         if (whole) {
             k.hud = 1;
             k.hudAlphaSquared = hud_.alphaSquared;
             k.linearBlend = hud_.linear;
             Set(k.sceneShift, SceneShift(frame.depth), width);
-            Set(k.hudShift, FlatShift(frame.settings.hudDepth / 100), width);
             Set(k.aimShift, frame.aimed ? ShiftAt(frame.depth, frame.aimDistance) : FlatShift(frame.settings.hudDepth / 100), width);
             if (frame.aimed) {
                 k.aim[0] = frame.aimX;
                 k.aim[1] = frame.aimY;
-                k.aimHalf[0] = kAimHalfHeight * k.size[1] / k.size[0];
-                k.aimHalf[1] = kAimHalfHeight;
+                k.aimReach[0] = kAimReach[0];
+                k.aimReach[1] = kAimReach[1];
             }
         } else {
             c.Take(CompositorD3D11::Layer::Left, screen);

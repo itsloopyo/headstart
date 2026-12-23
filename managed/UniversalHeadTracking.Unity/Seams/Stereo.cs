@@ -135,7 +135,7 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Where the crosshair is in the left eye's picture (0 to 1, from the top left) and how far off what it is on is.</summary>
         public void AimAt(float x, float y, float distance)
         {
-            if (On) Aim(_slot, x, y, distance);
+            if (On) Aim(_slot, x, y, distance, out _plan);
         }
 
         private void Off()
@@ -327,6 +327,6 @@ namespace UniversalHeadTracking.Unity
         private static extern int Begin(float screenM, out Plan plan);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern void Aim(int slot, float x, float y, float distance);
+        private static extern void Aim(int slot, float x, float y, float distance, out Plan plan);
     }
 }

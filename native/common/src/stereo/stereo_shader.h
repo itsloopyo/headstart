@@ -21,8 +21,8 @@ struct ShaderConstants {
     float hudShift[2] = {};
     float aimShift[2] = {};
     float aim[2] = {};             // the crosshair where the game drew it, 0 to 1 from the top left
-    float aimHalf[2] = {};         // half its box, 0 for none
-    float pointer[4] = {};         // the mouse pointer's box, left, top, width, height; width 0 for none
+    float aimReach[2] = {};        // the HUD within the first is as deep as the aim, beyond the second as the HUD; shares of the height, 0 for none
+    float pointer[4] = {};         // the mouse pointer's box, left, top, width, height, as deep as the HUD; width 0 for none
     float mark[2] = {};            // the free look marker where the left eye's scene has it
     float size[2] = {};            // one eye's picture in pixels
     float markOpacity = 0;         // 0 for none
@@ -37,7 +37,7 @@ cbuffer C : register(b0) {
     int packing; int swapEyes; int hud; int hudAlphaSquared;
     int linearBlend; int encode; float2 sceneShift;
     float2 hudShift; float2 aimShift;
-    float2 aim; float2 aimHalf;
+    float2 aim; float2 aimReach;
     float4 pointerBox;
     float2 mark; float2 size;
     float markOpacity; float3 pad;
@@ -76,7 +76,14 @@ float3 Over(float3 scene, float4 top) {
     return ToSrgb(ToLinear(top.rgb) + ToLinear(scene) * top.a);
 }
 
-bool AtAim(float2 p) { return aimHalf.x > 0 && all(abs(p - aim) < aimHalf); }
+// How far right this eye's HUD is moved at the HUD's own point h. Round the crosshair it is as deep
+// as what the aim is on, so there is one crosshair and not two on it, and that wears off with the
+// distance, so nothing drawn near it is torn.
+float HudShift(int eye, float2 h) {
+    if (aimReach.y <= 0) return hudShift[eye];
+    float away = length((h - aim) * size) / size.y;
+    return lerp(aimShift[eye], hudShift[eye], smoothstep(aimReach.x, aimReach.y, away));
+}
 
 // One eye's whole picture at p.
 float3 Eye(int eye, float2 p) {
@@ -84,11 +91,10 @@ float3 Eye(int eye, float2 p) {
     float3 c = float3(0, 0, 0);
     if (Inside(s)) c = eye == 0 ? leftEye.SampleLevel(smooth, s, 0).rgb : rightEye.SampleLevel(smooth, s, 0).rgb;
     if (hud) {
-        // The crosshair's box is lifted out of the HUD and laid at the depth of what it is on.
-        float2 h = float2(p.x - hudShift[eye], p.y);
-        if (!AtAim(h)) c = Over(c, Hud(h));
-        float2 a = float2(p.x - aimShift[eye], p.y);
-        if (AtAim(a)) c = Over(c, Hud(a));
+        // The HUD's point that lands here. The shift changes slowly enough across it to settle in a few steps.
+        float2 h = p;
+        for (int i = 0; i < 5; ++i) h.x = p.x - HudShift(eye, h);
+        c = Over(c, Hud(h));
     }
     if (markOpacity > 0) {
         // The free look marker, the cross core's DrawAimMark draws: arms 9 pixels long and 2 thick
@@ -99,7 +105,7 @@ float3 Eye(int eye, float2 p) {
         if (along >= 3 && along <= 12 && across <= 1) c = lerp(c, float3(1, 1, 1), 0.9 * markOpacity);
     }
     if (pointerBox.z > 0) {
-        float2 q = (p - pointerBox.xy) / pointerBox.zw;
+        float2 q = (float2(p.x - hudShift[eye], p.y) - pointerBox.xy) / pointerBox.zw;
         if (Inside(q)) {
             float4 m = pointerImage.SampleLevel(smooth, q, 0);
             c = c * (1 - m.a) + m.rgb;

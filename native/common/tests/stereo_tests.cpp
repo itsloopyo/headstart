@@ -8,6 +8,7 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +20,7 @@
 #include "stereo/stereo_d3d11.h"
 #include "stereo/stereo_math.h"
 #include "stereo/stereo_packing.h"
+#include "stereo/stereo_pointer.h"
 #include "stereo/stereo_settings.h"
 
 using namespace uht::stereo;
@@ -137,6 +139,10 @@ void TestMath() {
     // A scope twice as narrow halves the distance between the eyes, so the depth on the screen stays.
     CHECK(Near(Separation(d, scaleX * 2), between / 2));
     CHECK(Near(WholePixels(0.0101, 1000), 0.010) && Near(WholePixels(-0.0099, 1000), -0.010));
+
+    // Against a wall the eyes come closer together, until it stands out by half of the depth behind.
+    CHECK(Near(Eased(d, 100).screen, 1.5) && Near(Eased(d, 1.0).screen, 1.5) && Near(Eased(d, 0.3).screen, 0.45));
+    CHECK(Near(Disparity(Eased(d, 0.3), 0.3), -0.01) && Near(Disparity(Eased(d, 0.05), 0.05), -0.01));
 
     AimDistance a;
     CHECK(Near(a.Step(10, 0.016), 10, 1e-9));
@@ -257,7 +263,7 @@ void TestCrosshairDepth() {
     k.hud = 1;
     k.sceneShift[0] = -4.0f / kW, k.sceneShift[1] = 4.0f / kW;
     k.aim[0] = 0.5f, k.aim[1] = 0.5f;
-    k.aimHalf[0] = 3.0f / kW, k.aimHalf[1] = 3.0f / kH;
+    k.aimReach[0] = 4.0f / kH, k.aimReach[1] = 14.0f / kH;
     // On the horizon, where the crosshair moves with the scene.
     k.aimShift[0] = -4.0f / kW, k.aimShift[1] = 4.0f / kW;
     const Image i = s.Pack(k, kW * 2, kH);
@@ -266,6 +272,21 @@ void TestCrosshairDepth() {
     CHECK(Same(i.At(39, 20), kRed) && Same(i.At(40, 20), kRed) && Same(i.At(kW + 39, 20), kBlue) && Same(i.At(kW + 40, 20), kBlue));
     // The rest of the HUD stays on the screen.
     CHECK(Same(i.At(5, 5), kWhite) && Same(i.At(kW + 5, 5), kWhite));
+    // A line of text from the crosshair outwards comes through whole: the first way of doing this cut
+    // the C off "Close" in Painscreek.
+    s.hud = Image(kW, kH, {0, 0, 0, 0});
+    s.hud.Fill(38, 22, 72, 24, {0, 220, 0, 255});
+    const Image line = s.Pack(k, kW * 2, kH);
+    for (const int eye : {0, 1}) {
+        int runs = 0, longest = 0, now = 0;
+        for (int x = 0; x < kW; ++x) {
+            const bool on = line.At(eye * kW + x, 23).g > 110;
+            if (on && !now) ++runs;
+            now = on ? now + 1 : 0;
+            longest = std::max(longest, now);
+        }
+        CHECK(runs == 1 && longest >= 28 && longest <= 40);
+    }
 }
 
 void TestPointer() {
@@ -279,6 +300,21 @@ void TestPointer() {
     // At 20 to 24 of each eye's 80, so 10 to 12 of its 40.
     CHECK(Same(i.At(10, 12), kWhite) && Same(i.At(11, 12), kWhite) && Same(i.At(13, 12), kRed));
     CHECK(Same(i.At(50, 12), kWhite) && Same(i.At(51, 12), kWhite) && Same(i.At(53, 12), kBlue) && Same(i.At(20, 12), kRed));
+}
+
+// Windows' own arrow and text pointers: an alpha or colour one, and one that inverts what is under it.
+void TestPointerImage() {
+    std::printf("-- the mouse pointer's picture\n");
+    for (const LPCWSTR name : {IDC_ARROW, IDC_IBEAM, IDC_HAND}) {
+        const HCURSOR cursor = LoadCursorW(nullptr, name);
+        const PointerImage i = ImageOf(cursor);
+        CHECK(i.width >= 16 && i.height >= 16 && i.bgra.size() == static_cast<std::size_t>(i.width) * static_cast<std::size_t>(i.height));
+        CHECK(i.hotX >= 0 && i.hotX < i.width && i.hotY >= 0 && i.hotY < i.height);
+        const auto solid = std::count_if(i.bgra.begin(), i.bgra.end(), [](std::uint32_t p) { return p >> 24 == 255; });
+        const auto clear = std::count(i.bgra.begin(), i.bgra.end(), 0u);
+        CHECK(solid > 10 && clear > solid);
+    }
+    CHECK(Throws([] { ImageOf(nullptr); }));
 }
 
 void TestMark() {
@@ -388,6 +424,7 @@ int main() {
     Run("TestHud", TestHud);
     Run("TestCrosshairDepth", TestCrosshairDepth);
     Run("TestPointer", TestPointer);
+    Run("TestPointerImage", TestPointerImage);
     Run("TestMark", TestMark);
     Run("TestTargets", TestTargets);
     Run("TestStateKept", TestStateKept);

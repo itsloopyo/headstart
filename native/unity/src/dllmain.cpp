@@ -111,6 +111,8 @@ struct StereoPlan {
     float screenAt;
 };
 
+StereoPlan Of(const uht::stereo::Depth& d) { return {static_cast<float>(d.horizon), static_cast<float>(d.screen)}; }
+
 bool StereoPresent(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark) {
     return g_stereo->Present(device, context, screen, mark);
 }
@@ -135,11 +137,11 @@ int StereoBegin(float screenM, StereoPlan* out) {
         g_stereoShown = true;
         uht::view::ComposeD3D11Frames(&StereoPresent);
     }
-    *out = {static_cast<float>(plan->depth.horizon), static_cast<float>(plan->depth.screen)};
+    *out = Of(plan->depth);
     return plan->slot;
 }
 
-void StereoAim(int slot, float x, float y, float distance) { g_stereo->AimAt(slot, x, y, distance); }
+void StereoAim(int slot, float x, float y, float distance, StereoPlan* out) { *out = Of(g_stereo->AimAt(slot, x, y, distance)); }
 
 // UniversalHeadTracking.Unity.Runtime.Swoop.Step: the shared first-person swoop
 // (native/common swoop.h), one flight per local player, in Unity's frame at the

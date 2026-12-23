@@ -13,6 +13,7 @@
 #include "aim_marker_overlay.h"
 #include "stereo_d3d11.h"
 #include "stereo_math.h"
+#include "stereo_pointer.h"
 #include "stereo_settings.h"
 
 namespace uht::stereo {
@@ -51,8 +52,9 @@ public:
     std::optional<Plan> Begin(double screenAt);
 
     // Where the crosshair is in this frame's left picture, 0 to 1 from the top left, and how far off
-    // what it is on is. Without the call the crosshair is as deep as the rest of the HUD.
-    void AimAt(int slot, float x, float y, double distance);
+    // what it is on is. Answers the frame's depth, which is eased for something close. Without the
+    // call the crosshair is as deep as the rest of the HUD.
+    Depth AimAt(int slot, float x, float y, double distance);
 
     // Before the first Present there is nothing to take the picture with, and the call does nothing.
     void Took(Step step, int slot);
@@ -72,6 +74,7 @@ private:
         double aimDistance = 0;
     };
     void Fail(const std::string& why);
+    void DrawPointer(ShaderConstants& constants);
 
     SettingsWatch settings_;
     const HudLayer hud_;
@@ -91,6 +94,8 @@ private:
     int taken_ = 0;  // how many of a frame's steps have come, in order
     int slot_ = 0;
     bool saidShown_ = false;
+    HCURSOR pointer_ = nullptr;
+    PointerImage pointerImage_;
 };
 
 // The packing the game's own window gets for a display.
