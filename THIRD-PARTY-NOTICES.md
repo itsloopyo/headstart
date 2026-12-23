@@ -22,7 +22,7 @@ projects credited below.
 | Component | Version | Licence | How it ships |
 |-----------|---------|---------|--------------|
 | cameraunlock-core | the commit the submodule pins (`356b65d18c818363094a80e08481794a1f0da907` when this was written) | MIT | Statically linked into every native backend DLL; `CameraUnlock.Core.dll` and `CameraUnlock.Core.Unity.dll` ship in `backend/unity/host/net35` and `backend/unity/host/net472`; `CameraUnlock.Core.dll` ships in `backend/unity/host/legacy`, whose `UniversalHeadTracking.Unity.dll` compiles in two of `CameraUnlock.Core.Unity`'s source files |
-| headshot-runtime (the Headshot tracker) | the commit the submodule pins (`fa1fc99a948bf62068f5667277504e9563f4438b` when this was written) | MIT, copyright itsloopyo | Its `headshot`, `headshot-host` and `headshot-ort` crates are compiled into `headstart.exe` |
+| headshot-runtime (the Headshot tracker) | the commit the submodule pins (`6b86e7158c0c6ccdaa579f93f83234fb11551e17` when this was written) | Headshot Runtime Licence, copyright itsloopyo; its text is below | Its `headshot`, `headshot-host` and `headshot-ort` crates are compiled into `headstart.exe` |
 | MinHook, with the Hacker Disassembler Engine (hde32, hde64) it carries | v1.3.4 (`c3fcafdc10146beb5919319d0683e44e3c30d537`) with the one change recorded in `cameraunlock-core/vendor/minhook/LOCAL-CHANGES.md`, via cameraunlock-core | BSD-2-Clause | Statically linked into every native backend DLL except the Java and Kunos ones; the backends' discovery code also calls the disassembler directly |
 | toml++ | v3.4.0 (`30172438cee64926dc41fdd9c11fb3ba5b2ba9de`) | MIT | Header vendored at `native/common/vendor/tomlplusplus/`, compiled into every native backend DLL |
 | SCS SDK headers | 1.14 | MIT | Five headers vendored at `native/prism3d/scs-sdk/include/`, compiled into the Prism3D backend DLL and its Linux library |
@@ -122,19 +122,105 @@ SOFTWARE.
 
 https://github.com/itsloopyo/headshot-runtime
 
-MIT License
+Headshot Runtime Licence, version 1.0
 
 Copyright (c) 2026 itsloopyo
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+TL;DR
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Free for anything, as long as you keep this notice, except clones, ports and
+remakes of other people's games made without their permission. That is a
+summary, not the licence. The terms below are the licence.
+
+TERMS
+
+"The software" is headshot-runtime's source code and documentation, every build
+made from it, and every copy and changed version of either, in whole or in part,
+including one translated or rewritten from it, by a person or by AI. It does not
+include the Headshot models or the camera tilt net, which have their own
+licences. Other people's work in it stays under its own licence, and nothing
+here limits what that licence allows; itsloopyo's changes to that work are under
+this licence. By using, copying, changing or distributing it you accept these terms. If you do
+not accept them, you have no permission to do any of that.
+
+1. Anyone who has a copy of the software may, free of charge, use, copy, modify,
+   merge, publish, distribute and sell it, and let others do the same, as long
+   as they keep to these terms. This licence is worldwide and perpetual and
+   cannot be withdrawn. Your rights under it end only as clause 5 says.
+
+2. You may not use the software in or with a copycat game or a mod for one, or
+   distribute or offer such a game or mod, free or paid, whether it contains the
+   software, downloads it or has its user fetch it. Playing a game does not break
+   this clause, nor does making a tracker or tool that works with games in
+   general and is not made or offered for copycat games. If you rely on
+   permission, you must show enough to confirm it within 30 days of itsloopyo
+   asking. You may black out confidential terms. Asking is not notice of a
+   breach.
+
+3. A "copycat game" is a game or a mod that is wholly or mainly either
+   of these, made without permission from whoever owns the rights in
+   the original game:
+
+   - a port, remake, recompilation or other version of someone else's
+     game, even if players must supply the original's files;
+
+   - a clone: a game that takes so much of what makes one particular
+     game or series recognisable, such as its design, look,
+     characters, levels, story or name, that players would see it as
+     a version or a copy of it.
+
+   It is one whether or not the copying broke any law, whatever it is
+   called, and however it was made, with AI or without. Permission
+   from someone who copied the original does not count. Each game in a
+   collection is judged on its own. These are not copycat games:
+
+   - a game that shares a genre, ideas or mechanics with others, or
+     was inspired by one, and has enough of its own that players
+     would see it as a different game, not a copy with changed names,
+     art or code;
+
+   - a mod that changes or adds to the game it needs to run, unless
+     it recreates a different game;
+
+   - a parody that is a different game in its own right, not the
+     original with jokes or changed names;
+
+   - a version of a traditional game, such as chess, or of a game
+     whose rights have run out;
+
+   - a version allowed by a public licence, such as an open source
+     licence, from whoever owned the original's rights when they gave
+     it, made and distributed within its terms (combining it with the
+     software does not by itself take it outside them);
+
+   - a copy made only to learn from and not published.
+
+4. The copyright notice above and this licence must go with every copy of the
+   software and every substantial part of it, in the copy or in its
+   documentation or third-party notices. You may put your own changes under your
+   own terms, but the software in them stays under this licence, and nobody can
+   be given it without clause 2. Everyone who receives the software is licensed
+   directly by the copyright holder under this licence.
+
+5. If you break these terms, your rights under this licence end automatically,
+   and taking a new copy does not give you new rights. They are restored from
+   then on if you stop the breach, and fix what can still be fixed, before the
+   copyright holder sends you written notice of it, or within 30 days of the
+   first such notice you are ever sent. The 30 days do not apply to a breach of
+   clause 2: once you are sent notice of one, only the copyright holder's
+   agreement in writing restores your rights. Written notice is an email to an
+   address you publish for your software or, if you publish none, a message
+   through the page it is published on.
+
+   You do not break this licence because someone else misuses what you shared in
+   keeping with it. Your rights ending does not affect anyone else who keeps to
+   it.
+
+6. Anything these terms do not allow needs the copyright holder's agreement in
+   writing. Asking is not enough. Get in touch: itsloopyo at outlook.com
+
+7. This licence is governed by Scots law. Nothing in it excludes or limits a
+   liability or a right that the law does not allow to be excluded or limited.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
