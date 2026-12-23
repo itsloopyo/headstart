@@ -109,7 +109,14 @@ pub struct Centred {
     moved: bool,
 }
 
+impl Centred {
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+}
+
 /// Outlives a [`Screen`], so that a game whose screen goes and comes back has the centre it had.
+/// Whoever holds it clears it once that game is gone, as Windows gives a process id out again.
 pub type Kept = Arc<Mutex<Option<Centred>>>;
 
 /// What the player is told.
@@ -395,8 +402,7 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
     /// the player asks, SteamVR moved the play area, or the headset it was taken from off the head
     /// is now worn. None while it has none and the headset is not tracked.
     fn centre(&mut self, pid: u32, recenter: bool) -> Option<Centre> {
-        let mut kept = self.kept.lock().unwrap();
-        let game = kept.filter(|k| k.pid == pid);
+        let game = self.kept.lock().unwrap().filter(|k| k.pid == pid);
         let had = game.map(|k| k.centre);
         let on_the_head = self.worn_for >= PUT_ON;
         let put_on = on_the_head && game.is_some_and(|k| k.unworn);
@@ -417,7 +423,7 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         }
         let unworn = self.off_at.is_some() && !on_the_head;
         let centre = Centre::of(&head);
-        *kept = Some(Centred { pid, centre, unworn, moved: false });
+        *self.kept.lock().unwrap() = Some(Centred { pid, centre, unworn, moved: false });
         self.recentred = true;
         Some(centre)
     }
@@ -532,6 +538,7 @@ mod tests {
         says_size: Option<Result<Option<(u32, u32)>, String>>,
         ignores_aspect: bool,
         aspect: f32,
+        kept: Kept,
         blocks: BTreeMap<u32, Result<Block, Unread>>,
         log: Vec<String>,
     }
@@ -601,6 +608,8 @@ mod tests {
             Ok(())
         }
         fn head(&mut self) -> Option<Matrix> {
+            // HeadStart's own threads take it too, and SteamVR may not answer.
+            assert!(self.0.borrow().kept.try_lock().is_ok(), "the centre is locked while SteamVR is asked");
             self.0.borrow().head
         }
         fn worn(&mut self) -> Worn {
@@ -636,7 +645,7 @@ mod tests {
     impl Bench {
         fn new() -> Bench {
             let world = Rc::new(RefCell::new(World { takes: 0.5, head: Some(LEVEL), ..World::default() }));
-            let kept = Kept::default();
+            let kept = world.borrow().kept.clone();
             // The log is Send for the real thread; a test's stays on its own.
             let log = {
                 struct Here(Rc<RefCell<World>>);

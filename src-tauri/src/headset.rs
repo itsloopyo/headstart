@@ -185,6 +185,9 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted, Kept) -> Result<Headset, S
         let listed: Vec<u32> = state.relays.lock().keys().copied().collect();
         let mut slot = state.headset.lock();
         slot.windowless = slot.windowless().filter(|pid| !listed.contains(pid));
+        // Each look, as the headset's thread may still have been taking one.
+        let mut centre = slot.centre.lock().unwrap();
+        *centre = centre.filter(|c| listed.contains(&c.pid()) || slot.windowless == Some(c.pid()));
     }
     let wanted = wanted(state);
     {
@@ -577,6 +580,37 @@ mod tests {
             assert!(!app.headset.lock().shows_a_game() && !claims(&app), "way {n}");
             until("SteamVR is left, and the game's process with it", || !joined(&seen));
         }
+    }
+
+    #[test]
+    fn a_game_s_centre_goes_with_it_and_not_with_3d_or_its_window() {
+        let app = playing();
+        let seen = Arc::new(Steamvr::default());
+        let kept = || app.headset.lock().centre.lock().unwrap().map(|c| c.pid());
+        look(&app, &seen);
+        until_shown(&app);
+        let first = *seen.placed.lock().unwrap();
+        *seen.head.lock().unwrap() = TURNED;
+
+        set(&app, Setting::StereoEnabled(false));
+        look(&app, &seen);
+        until("SteamVR is left", || !joined(&seen));
+        set(&app, Setting::StereoEnabled(true));
+        until_shown_again(&app, &seen);
+        follow_relays(&app, &KeptAtListing::of(&app), &mut []);
+        look(&app, &seen);
+        assert_eq!((kept(), *seen.placed.lock().unwrap()), (Some(GAME), first));
+
+        app.stop_game(GAME);
+        until("the centre goes", || {
+            look(&app, &seen);
+            !joined(&seen) && kept().is_none()
+        });
+        // Another game, which Windows gave the same process id.
+        turn_on(&app);
+        until_shown_again(&app, &seen);
+        assert_eq!(kept(), Some(GAME));
+        assert_ne!(*seen.placed.lock().unwrap(), first);
     }
 
     #[test]
