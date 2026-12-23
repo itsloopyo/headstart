@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+using System;
 using System.Collections.Generic;
 
 namespace UniversalHeadTracking.Unity.Runtime
@@ -54,23 +55,35 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         /// <summary>
         /// Whether cameras with these views draw one picture, which one distance between the eyes can
-        /// give depth. Two players' views beside or above one another do not, even over a camera that
-        /// covers the whole screen; black bars, or a mirror in a corner, do no harm.
+        /// give depth. Players' views beside or above one another do not, even over a camera that covers
+        /// the whole screen. Black bars leave a view in the middle, and mirrors and maps take little room.
         /// </summary>
         public static bool OnePicture(IList<ScreenCell> views)
         {
-            bool across = false;
-            int part = -1;
+            int main = -1;
             for (int i = 0; i < views.Count; i++)
             {
-                ScreenCell v = views[i];
-                across |= v.Width >= 1f;
-                if (v.Width >= 1f && v.Height >= 1f) continue;
-                if (part >= 0 && !Same(views[part], v)) return false;
-                part = i;
+                if (main < 0 || Rank(views[i]) > Rank(views[main])) main = i;
             }
-            return across;
+            if (main < 0) return false;
+            float others = 0f;
+            for (int i = 0; i < views.Count; i++)
+            {
+                if (InTheMiddle(views[i]) || Same(views[i], views[main])) continue;
+                bool counted = false;
+                for (int j = 0; j < i && !counted; j++) counted = Same(views[i], views[j]);
+                if (!counted) others += Area(views[i]);
+            }
+            return others < 0.25f * Area(views[main]);
         }
+
+        // The largest in the middle, or the largest of all where none is.
+        private static float Rank(ScreenCell v) => Area(v) + (InTheMiddle(v) ? 1f : 0f);
+
+        private static float Area(ScreenCell v) => v.Width * v.Height;
+
+        private static bool InTheMiddle(ScreenCell v) =>
+            Math.Abs(v.X + v.Width / 2f - 0.5f) < 0.01f && Math.Abs(v.Y + v.Height / 2f - 0.5f) < 0.01f;
 
         private static bool Same(ScreenCell a, ScreenCell b) => a.X == b.X && a.Y == b.Y && a.Width == b.Width && a.Height == b.Height;
 

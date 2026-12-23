@@ -86,6 +86,12 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.False(StereoLayers.OnePicture(new[] { LeftHalf, RightHalf }));
             Assert.False(StereoLayers.OnePicture(new[] { TopHalf, BottomHalf }));
             Assert.False(StereoLayers.OnePicture(new[] { Whole, LeftHalf, RightHalf }));
+            Assert.False(StereoLayers.OnePicture(new[] { Whole, RightHalf }));
+            // Four, and three side by side, of whom one is in the middle.
+            Assert.False(StereoLayers.OnePicture(new[] { new ScreenCell(0f, 0f, 0.5f, 0.5f), new ScreenCell(0.5f, 0f, 0.5f, 0.5f),
+                new ScreenCell(0f, 0.5f, 0.5f, 0.5f), new ScreenCell(0.5f, 0.5f, 0.5f, 0.5f) }));
+            Assert.False(StereoLayers.OnePicture(new[] { new ScreenCell(0f, 0f, 1f / 3f, 1f), new ScreenCell(1f / 3f, 0f, 1f / 3f, 1f),
+                new ScreenCell(2f / 3f, 0f, 1f / 3f, 1f) }));
             Assert.False(StereoLayers.OnePicture(new ScreenCell[0]));
         }
 
@@ -95,6 +101,9 @@ namespace UniversalHeadTracking.Unity.Tests
             var barred = new ScreenCell(0f, 0.1f, 1f, 0.8f);
             Assert.True(StereoLayers.OnePicture(new[] { Whole, Whole }));
             Assert.True(StereoLayers.OnePicture(new[] { barred, barred }));
+            Assert.True(StereoLayers.OnePicture(new[] { Whole, barred }));
+            Assert.True(StereoLayers.OnePicture(new[] { new ScreenCell(0.125f, 0f, 0.75f, 1f) }));
+            Assert.True(StereoLayers.OnePicture(new[] { Whole, new ScreenCell(0.05f, 0.7f, 0.2f, 0.2f), new ScreenCell(0.75f, 0.7f, 0.2f, 0.2f) }));
             Assert.True(StereoLayers.OnePicture(new[] { Whole, new ScreenCell(0.7f, 0.7f, 0.25f, 0.2f) }));
         }
 

@@ -69,7 +69,7 @@ void PresenterD3D11::Fail(const std::string& why) {
     if (!failure_.empty()) return;
     failure_ = why;
     log::Line("%s; 3D stays off until the game is started again", why.c_str());
-    feature::Off("stereo", "Direct3D refused a step of it");
+    feature::Off("stereo", why);
 }
 
 std::string PresenterD3D11::Failure() {

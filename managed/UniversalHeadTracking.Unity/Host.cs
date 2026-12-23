@@ -471,6 +471,8 @@ namespace UniversalHeadTracking.Unity
 
         private void AfterCameraRender(Camera cam)
         {
+            // Put on after the second eye's move, so they come off before it.
+            if (_stereo != null && _stereo.SecondEye && _body != null) DropFollowsAfterCull(cam);
             InStereo((s, c) => s.AfterCamera(c), cam);
             try
             {

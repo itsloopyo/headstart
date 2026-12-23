@@ -62,7 +62,7 @@ namespace UniversalHeadTracking.Unity
         private readonly HashSet<int> _said = new HashSet<int>();
 
         private Camera _moved;
-        private Vector3 _movedFrom, _movedTo;
+        private Vector3 _movedFrom, _movedTo, _along;
         private bool _viewSet;
         private Matrix4x4 _view, _viewTo;
         // Where the scene's cameras were before they drew the second eye.
@@ -107,7 +107,7 @@ namespace UniversalHeadTracking.Unity
             string why;
             try
             {
-                why = Refused(section, out StereoPictures pictures);
+                why = Refused(section, types, out StereoPictures pictures);
                 if (why == null) made = new Stereo(section, under, types, pictures);
             }
             catch (Exception e)
@@ -119,13 +119,14 @@ namespace UniversalHeadTracking.Unity
             return made;
         }
 
-        private static string Refused(StereoSection section, out StereoPictures pictures)
+        private static string Refused(StereoSection section, TypeIndex types, out StereoPictures pictures)
         {
             pictures = null;
             if (section.Off != null) return section.Off;
             if (CameraRig.RenderPipelineName() != null && !PipelineLoop.Exists) return "this Unity's render pipeline does not say when it has drawn";
             MethodInfo m = typeof(GL).GetMethod("IssuePluginEvent", new[] { typeof(IntPtr), typeof(int) });
             if (m == null) return "this Unity has no GL.IssuePluginEvent that takes a callback";
+            if (types.Find("UnityEngine.WaitForEndOfFrame") == null) return "this Unity does not say when a frame is drawn";
             var issue = (Action<IntPtr, int>)Delegate.CreateDelegate(typeof(Action<IntPtr, int>), m);
             Start();
             pictures = StereoPictures.For(Property("SystemInfo", "graphicsDeviceType"), issue, out string why);
@@ -319,7 +320,7 @@ namespace UniversalHeadTracking.Unity
         /// <summary>A camera has drawn, and the head pose is still on it.</summary>
         public void AfterCamera(Camera cam)
         {
-            if (!_moveAhead && ReferenceEquals(cam, _moved)) PutBack();
+            if (ReferenceEquals(cam, _moved)) PutBack();
             if (!SecondEye && On && ReferenceEquals(cam, _split)) TakeLeft();
         }
 
@@ -360,6 +361,7 @@ namespace UniversalHeadTracking.Unity
             _moved = cam;
             _movedFrom = t.localPosition;
             _movedTo = t.position + along;
+            _along = along;
             _children.Clear();
             for (int i = 0; i < t.childCount; i++)
             {
@@ -386,8 +388,9 @@ namespace UniversalHeadTracking.Unity
             _moved = null;
             if (cam == null) return;
             Transform t = cam.transform;
-            // Elsewhere by now, the head's pose or the game has put it back itself.
             if (t.position == _movedTo) t.localPosition = _movedFrom;
+            // The game has either put it back where it stood before the second eye, or taken off only a shake of its own.
+            else if (t.localPosition != _before[_cameras.IndexOf(cam)]) t.position -= _along;
             foreach (KeyValuePair<Transform, Vector3> child in _children)
             {
                 if (child.Key != null) child.Key.localPosition = child.Value;
