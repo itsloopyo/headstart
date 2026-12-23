@@ -228,13 +228,12 @@ ID3D12Resource* SplitD3D12::Drawn(ID3D12CommandQueue* queue, ID3D12Resource* scr
         overwritten_ = handedOver ? overwritten : copiedInto;
         elsewhere = eyesOn_ && eyesOn_.Get() != queue;
     }
-    // Not watched from its start, or made anew since.
-    if (screen_.load(std::memory_order_acquire) != screen) {
-        seenWhole_ = false;
-        return nullptr;
-    }
     const char* why = nullptr;
-    if (handedOver) {
+    // Not watched from its start, or made anew since. The next one is, but for a game that shows them out of turn.
+    const bool other = screen_.load(std::memory_order_acquire) != screen;
+    if (other) {
+        why = "3D on Direct3D 12: which back buffer the game shows next cannot be told";
+    } else if (handedOver) {
         drawnOn_ = drawnOn;
         agreed_ = picture.Get() == foretold_ ? agreed_ + 1 : 0;
         turns_.push_back(picture);
@@ -255,7 +254,7 @@ ID3D12Resource* SplitD3D12::Drawn(ID3D12CommandQueue* queue, ID3D12Resource* scr
             why = "3D on Direct3D 12: the game's picture is drawn to the screen on another queue than its scene";
         }
     }
-    seenWhole_ = handedOver || !why;
+    seenWhole_ = !other && (handedOver || !why);
     copiedUnder_ |= picture && !isNew && !handedOver && !why;
     lost_ = why ? lost_ + 1 : 0;
     madeUp_ &= why != nullptr;

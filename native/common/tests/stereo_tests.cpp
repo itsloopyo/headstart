@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -1325,6 +1326,38 @@ void TestListOrder() {
 }
 
 // An engine with one queue that copies its scene into the back buffer and draws its HUD over that.
+// A game whose back buffers come in no turn that can be told gets no 3D, and the player is told why. One that has
+// it so for a while does not lose it.
+void TestNeverForetold() {
+    std::printf("-- a Direct3D 12 back buffer that is never the one foretold\n");
+    Game12 g("Enabled=true\nOutput=half-side-by-side\n");
+    Gpu12& gpu = g.gpu12;
+    const auto patience = std::chrono::milliseconds(300);
+    const auto split = std::make_unique<SplitD3D12>(g.presenter12, patience);
+    const auto eyes = gpu.Texture(Game12::Eyes(false), D3D12_RESOURCE_STATE_RENDER_TARGET), other = gpu.Texture(g.blank);
+    const auto present = [&](ID3D12Resource* next) {
+        const std::optional<Pictures12> frame = split->Presenting(gpu.device.Get(), gpu.queue.Get(), g.back.Get());
+        CHECK(!frame && g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, frame));
+        split->Presented(next);
+        return split->Ready();
+    };
+    split->Watch(eyes.Get());
+    for (int n = 0; n < 2; ++n) present(g.back.Get());
+    CHECK(split->Ready());
+    // For longer than the patience, and in fewer than 60 frames; and in more frames, and not for as long.
+    for (int n = 0; n < 40; ++n) present(other.Get());
+    std::this_thread::sleep_for(patience);
+    for (int n = 0; n < 15; ++n) present(other.Get());
+    for (int n = 0; n < 2; ++n) present(g.back.Get());
+    CHECK(present(g.back.Get()));
+    CHECK(Throws([&] {
+        for (int n = 0; n < 61; ++n) present(other.Get());
+        std::this_thread::sleep_for(patience);
+        for (int n = 0; n < 2; ++n) present(other.Get());
+    }));
+    CHECK(gpu.Complaints() == 0);
+}
+
 void TestCopiedUnder() {
     std::printf("-- a back buffer copied into and drawn over on one queue\n");
     Game12 g("Enabled=true\nOutput=half-side-by-side\n");
@@ -1814,6 +1847,7 @@ int main() {
     Run("TestCopiedOver, never named", [] { TestCopiedOver(false); });
     Run("TestCopiedUnder", TestCopiedUnder);
     Run("TestStoodStill", TestStoodStill);
+    Run("TestNeverForetold", TestNeverForetold);
     Run("TestDrawnInTurn", TestDrawnInTurn);
     Run("TestResized12", TestResized12);
     Run("TestShared12", TestShared12);
