@@ -20,9 +20,8 @@ use headstart_webcam::response::{Axes, Axis};
 use headstart_webcam::session::{Failure, Poses, Preview, Problem, Session, SessionState, Tuning};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
-#[cfg(windows)]
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, PROCESS_CREATION_FLAGS};
 
+use crate::priority::HighPriority;
 use crate::settings::{self, WebcamValues};
 #[cfg(target_os = "linux")]
 use crate::share::idle;
@@ -36,43 +35,6 @@ pub struct Running {
     started: Instant,
     /// Set when the poses go to a port of the user's choosing, which may still be one of Headstart's.
     send_port: Option<u16>,
-}
-
-/// Headstart runs at high priority class while a webcam session's thread runs, so the
-/// tracker's threads go ahead of a game that fills every core; MMCSS does not suit work
-/// this heavy. Only then, so the app's polling does not go ahead of the game the rest of
-/// the time. Processes Headstart starts get normal class either way.
-struct HighPriority;
-
-#[cfg(windows)]
-impl HighPriority {
-    fn take() -> HighPriority {
-        set_priority_class(HIGH_PRIORITY_CLASS, "raising HeadStart to high priority class for the webcam");
-        HighPriority
-    }
-}
-
-#[cfg(windows)]
-impl Drop for HighPriority {
-    fn drop(&mut self) {
-        set_priority_class(NORMAL_PRIORITY_CLASS, "putting HeadStart back to normal priority class after the webcam");
-    }
-}
-
-/// Linux has no priority class; the session's threads ask for their own nice value
-/// (headstart_webcam::priority).
-#[cfg(not(windows))]
-impl HighPriority {
-    fn take() -> HighPriority {
-        HighPriority
-    }
-}
-
-#[cfg(windows)]
-fn set_priority_class(class: PROCESS_CREATION_FLAGS, what: &str) {
-    if unsafe { SetPriorityClass(GetCurrentProcess(), class) } == 0 {
-        panic!("{what}: {}", std::io::Error::last_os_error());
-    }
 }
 
 impl Running {

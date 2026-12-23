@@ -33,6 +33,7 @@ mod options;
 mod packages;
 mod play;
 mod plugin_games;
+mod priority;
 mod recenter;
 mod relays;
 mod shaping;

@@ -18,6 +18,7 @@ use headstart_headset::{vrpath, Headset};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+use crate::priority::HighPriority;
 use crate::stereo::Output;
 use crate::{applog, webcam, App};
 
@@ -29,6 +30,8 @@ pub struct Slot {
     /// Why the last start failed, or has to wait, until one does not.
     failed: Option<String>,
     turn: Turn,
+    /// Held while the headset is player one's tracker.
+    priority: Option<HighPriority>,
     /// The centre of the game last shown.
     centre: Kept,
     /// HeadStart is about to exit, so nothing starts again.
@@ -196,9 +199,13 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted, Kept) -> Result<Headset, S
 }
 
 impl Slot {
-    fn follow(&self) {
+    fn follow(&mut self) {
+        let tracking = self.tracking();
         if let Some(h) = &self.running {
-            h.follow(self.tracking());
+            h.follow(tracking);
+        }
+        if tracking != self.priority.is_some() {
+            self.priority = tracking.then(HighPriority::take);
         }
     }
 
@@ -238,6 +245,7 @@ pub fn end(state: &App) {
         slot.closed = true;
         slot.stop(state);
         slot.turn = Turn::default();
+        slot.follow();
         slot.ending.take()
     };
     // Waits with no lock of App's held.
@@ -500,11 +508,36 @@ mod tests {
         until_tracking(&app, &seen);
         make_way(&app);
         assert!(claims(&app) && !app.headset.lock().tracking(), "it asks for the port and does not use it");
+        assert!(app.headset.lock().priority.is_none());
         std::thread::sleep(Duration::from_millis(50));
         let sent = || app.tracker.lock().receivers[0].as_ref().unwrap().state().packets;
         let before = sent();
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(sent(), before);
+    }
+
+    #[test]
+    fn headstart_goes_ahead_of_the_game_only_while_the_headset_is_the_tracker() {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetPriorityClass, HIGH_PRIORITY_CLASS};
+        let app = playing();
+        let seen = Arc::new(Steamvr::default());
+        let held = || app.headset.lock().priority.is_some();
+        look(&app, &seen);
+        until_shown(&app);
+        assert!(!held(), "the game is on the screen, and the port is still listened to");
+        until_tracking(&app, &seen);
+        assert!(held());
+        assert_eq!(unsafe { GetPriorityClass(GetCurrentProcess()) }, HIGH_PRIORITY_CLASS);
+        look(&app, &seen);
+        assert!(held());
+        set(&app, Setting::StereoHeadsetTracking(false));
+        look(&app, &seen);
+        assert!(!held(), "the headset only shows the game");
+        app.change_settings(&Edit::Reset { key: Key::StereoHeadsetTracking }).unwrap();
+        until_tracking(&app, &seen);
+        assert!(held());
+        end(&app);
+        assert!(!held());
     }
 
     #[test]
