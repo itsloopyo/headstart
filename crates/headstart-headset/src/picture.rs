@@ -249,6 +249,28 @@ mod mapped {
             assert_eq!(pictures.read(pid), Ok(Block::Empty), "the block goes with the game");
         }
 
+        /// Windows keeps a process that has exited for as long as somebody has it open.
+        #[test]
+        fn a_game_that_is_let_go_of_is_not_held_open() {
+            let mut game = std::process::Command::new("cmd").args(["/d", "/c", "pause"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+            let pid = game.id();
+            let name: Vec<u16> = format!("Local\\HeadStart.Stereo.{pid}\0").encode_utf16().collect();
+            let mapping = unsafe { CreateFileMappingW(INVALID_HANDLE_VALUE, std::ptr::null(), PAGE_READWRITE, 0, BYTES as u32, name.as_ptr()) };
+            let mut pictures = Mapped::default();
+            pictures.read(pid).unwrap();
+            unsafe { CloseHandle(mapping) };
+            game.kill().unwrap();
+            game.wait().unwrap();
+            drop(game);
+            assert!(Game::open(pid).unwrap().is_some(), "held open while it is read");
+            pictures.keep(&[]);
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while Game::open(pid).unwrap().is_some() {
+                assert!(std::time::Instant::now() < end, "still held open");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+
         /// The block outlives a game that is killed or crashes for as long as it is open here.
         #[test]
         fn a_picture_is_gone_with_the_process_that_left_it() {

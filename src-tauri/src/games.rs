@@ -234,14 +234,14 @@ fn steam_id_of(known: &SteamIds, pid: u32, exe: &str) -> Result<Option<stores::S
 
 /// The processes Headstart kept something about when a listing of the games began. What it
 /// came to keep while the listing ran is newer than the rows, and is not forgotten by them.
-struct KeptAtListing {
+pub(crate) struct KeptAtListing {
     relays: Vec<u32>,
     auto_done: Vec<u32>,
     auto_ignored: Vec<u32>,
 }
 
 impl KeptAtListing {
-    fn of(state: &App) -> KeptAtListing {
+    pub(crate) fn of(state: &App) -> KeptAtListing {
         KeptAtListing {
             relays: state.relays.lock().keys().copied().collect(),
             auto_done: state.auto_done.lock().keys().copied().collect(),
@@ -265,7 +265,9 @@ fn note_auto(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
 /// Keeps the relays in step with the rows: none for a game that closed, lost the backend
 /// or is held back for anti-cheat, and one for each game that had the backend loaded
 /// before Headstart held a relay for it. A game whose relay cannot be read keeps its row, with why.
-fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
+/// One with no row may only have no window for a while, so the headset is told that apart from a
+/// game that is to have no relay.
+pub(crate) fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
     // Only Play's own games, not stopped, of those a profile names a start without anti-cheat for.
     let cleared: Vec<u32> = state.launched.lock().iter().filter(|(_, l)| l.stopped.is_none()).map(|(pid, _)| *pid).collect();
     let held = |r: &GameRow| {
@@ -273,12 +275,14 @@ fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
         (guarded || r.unjudged) && !cleared.contains(&r.process.pid)
     };
     let mut relays = state.relays.lock();
-    relays.retain(|pid, _| rows.iter().any(|r| r.process.pid == *pid && r.backend_loaded) || !known.relays.contains(pid));
+    let left_out: Vec<u32> = relays.keys().copied().filter(|pid| !rows.iter().any(|r| r.process.pid == *pid && r.backend_loaded) && known.relays.contains(pid)).collect();
+    relays.retain(|pid, _| !left_out.contains(pid));
     // A game enabled before Headstart last started listens on the port its options file
     // held when it loaded; with one copy of that game running, that is the file's port now.
     // A game with anti-cheat that this Headstart did not start, or stopped for anti-cheat, gets
     // nothing passed on.
-    relays.retain(|pid, _| !rows.iter().any(|r| r.process.pid == *pid && held(r)));
+    let mut stopped: Vec<u32> = rows.iter().filter(|r| held(r)).map(|r| r.process.pid).collect();
+    relays.retain(|pid, _| !stopped.contains(pid));
     let mut unread = Vec::new();
     for (at, r) in rows.iter().enumerate().filter(|(_, r)| r.backend_loaded) {
         if relays.contains_key(&r.process.pid) || held(r) {
@@ -289,8 +293,15 @@ fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
             Ok(Some(relay)) => {
                 relays.insert(r.process.pid, relay);
             }
-            Ok(None) => {}
+            Ok(None) => stopped.push(r.process.pid),
             Err(e) => unread.push((at, e)),
+        }
+    }
+    {
+        let mut headset = state.headset.lock();
+        headset.left_out(&left_out);
+        for pid in stopped {
+            headset.let_go(pid);
         }
     }
     for (at, e) in unread {
@@ -447,7 +458,7 @@ pub fn centre_windows(app: &AppHandle, placer: &mut window_place::Placer) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::testing::auto_app;
 
@@ -464,6 +475,11 @@ mod tests {
         let pid = child.id();
         child.wait().unwrap();
         assert_eq!(read(pid), Ok(None));
+    }
+
+    /// A game with anti-cheat that HeadStart may not load into.
+    pub(crate) fn held_row(pid: u32) -> GameRow {
+        GameRow { unjudged: true, ..row(pid, true) }
     }
 
     fn row(pid: u32, backend_loaded: bool) -> GameRow {

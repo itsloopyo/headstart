@@ -486,8 +486,7 @@ fn stand(app: &AppHandle, dll: &Path, pid: u32) -> Result<Load, Msg> {
         (Err(e), None) => return Err(e.to_string().into()),
     };
     if let scs::Plugin::Refused(why) = plugin {
-        let dropped = state.relays.lock().remove(&pid).is_some();
-        if dropped {
+        if state.stop_game(pid) {
             state.reconcile();
             applog::line(&format!("plugin: TruckersMP is in process {pid}, so the tracker is no longer passed on to it"));
         }

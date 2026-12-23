@@ -407,7 +407,7 @@ pub fn watch_launched(app: &AppHandle) {
         if let Some(l) = state.launched.lock().get_mut(&pid) {
             l.stopped = Some(note.clone());
         }
-        state.relays.lock().remove(&pid);
+        state.stop_game(pid);
         state.auto_done.lock().insert(pid, Some(note));
         state.reconcile();
     }

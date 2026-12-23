@@ -67,6 +67,14 @@ impl App {
         self.settings_with(|f| smoothing::for_backends(f, own))
     }
 
+    /// HeadStart is done with this game while it still runs: nothing more is passed on to it, and
+    /// it leaves the headset at the next look. Whether the tracker was passed on to it until now.
+    pub fn stop_game(&self, pid: u32) -> bool {
+        let mut relays = self.relays.lock();
+        self.headset.lock().let_go(pid);
+        relays.remove(&pid).is_some()
+    }
+
     /// The players whose poses HeadStart sends itself: the running webcam's and the headset's.
     fn own_players(&self) -> [Option<u8>; 2] {
         let tracker_port = self.tracker.lock().port;

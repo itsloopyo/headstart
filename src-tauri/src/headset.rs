@@ -30,6 +30,9 @@ pub struct Slot {
     /// Why the last start failed, or has to wait, until one does not.
     failed: Option<String>,
     turn: Turn,
+    /// The game on the screen, while the list of games leaves it out: one that loads may have no
+    /// window for a while. Never one HeadStart is done with.
+    windowless: Option<u32>,
     /// When the headset last claimed player one ([`claimed_at`]).
     claimed_at: Option<Instant>,
     /// Held while the headset is player one's tracker.
@@ -55,6 +58,24 @@ impl Slot {
             Screen::Showing(pid) => Some(pid),
             _ => None,
         }
+    }
+
+    /// The list of games has none of these any more, and nothing says HeadStart is done with them.
+    pub fn left_out(&mut self, pids: &[u32]) {
+        if let Some(pid) = self.shown().filter(|pid| pids.contains(pid)) {
+            self.windowless = Some(pid);
+        }
+    }
+
+    /// The game on the screen that the list of games leaves out.
+    pub fn windowless(&self) -> Option<u32> {
+        self.windowless.filter(|pid| self.shown() == Some(*pid))
+    }
+
+    /// HeadStart is done with this game, so it leaves the screen at the next look even though it
+    /// still shares its picture.
+    pub fn let_go(&mut self, pid: u32) {
+        self.windowless = self.windowless.filter(|p| *p != pid);
     }
 
     /// Makes where the headset is now the centre (the recenter key).
@@ -129,9 +150,7 @@ fn wanted(state: &App) -> Option<Wanted> {
         return None;
     }
     let mut games: Vec<u32> = state.relays.lock().keys().copied().collect();
-    // HeadStart's list lets go of a game that has no window for a while as it loads. The one on
-    // the screen stays there until it takes its picture back or exits.
-    games.extend(state.headset.lock().shown().filter(|pid| !games.contains(pid)));
+    games.extend(state.headset.lock().windowless().filter(|pid| !games.contains(pid)));
     let port = state.tracker.lock().port;
     (!games.is_empty()).then(|| Wanted { target: (Ipv4Addr::LOCALHOST, port).into(), games })
 }
@@ -162,6 +181,11 @@ pub fn step(state: &App) {
 }
 
 fn step_with(state: &App, start: impl FnOnce(&Wanted, Kept) -> Result<Headset, String>) {
+    {
+        let listed: Vec<u32> = state.relays.lock().keys().copied().collect();
+        let mut slot = state.headset.lock();
+        slot.windowless = slot.windowless().filter(|pid| !listed.contains(pid));
+    }
     let wanted = wanted(state);
     {
         let mut slot = state.headset.lock();
@@ -378,6 +402,7 @@ mod tests {
     use headstart_headset::testing::{Playing, Running, TURNED};
 
     use super::*;
+    use crate::games::{follow_relays, tests::held_row, KeptAtListing};
     use crate::relays::Relay;
     use crate::settings::{Edit, Key, Setting};
     use crate::testing::{auto_app, free_ports};
@@ -509,14 +534,14 @@ mod tests {
         assert_eq!(webcam_does(secs(Instant::now(), 30.0)), Some(webcam::Act::Start), "the headset is done with player one");
     }
 
-    /// The list of games leaves out one that has no window as it loads, and lets go of it.
     #[test]
-    fn a_game_the_list_has_let_go_of_keeps_the_screen_until_it_takes_its_picture_back() {
+    fn a_game_without_a_window_keeps_the_screen_until_it_takes_its_picture_back() {
         let app = playing();
         let seen = Arc::new(Steamvr::default());
         look(&app, &seen);
         until_shown(&app);
-        app.relays.lock().clear();
+        follow_relays(&app, &KeptAtListing::of(&app), &mut []);
+        assert!(app.relays.lock().is_empty(), "the list of games leaves it out");
         for _ in 0..3 {
             step_with(&app, |_, _| panic!("the one that shows the game was stopped"));
             assert!(app.headset.lock().shows_a_game());
@@ -525,6 +550,48 @@ mod tests {
         until("the screen comes down", || !app.headset.lock().shows_a_game());
         step_with(&app, |_, _| panic!("no game is on"));
         until("SteamVR is left", || !joined(&seen));
+    }
+
+    #[test]
+    fn a_game_headstart_has_stopped_leaves_the_headset_at_the_next_look_with_a_window_or_without() {
+        let stop = |app: &App| assert!(app.stop_game(GAME), "anti-cheat was found in it, or TruckersMP");
+        let stop_windowless = |app: &App| {
+            follow_relays(app, &KeptAtListing::of(app), &mut []);
+            step_with(app, |_, _| panic!("the one that shows the game was stopped"));
+            assert!(app.headset.lock().shows_a_game());
+            assert!(!app.stop_game(GAME), "its relay went with its row");
+        };
+        let held = |app: &App| follow_relays(app, &KeptAtListing::of(app), &mut [held_row(GAME)]);
+        let held_after_no_window = |app: &App| {
+            follow_relays(app, &KeptAtListing::of(app), &mut []);
+            held(app);
+        };
+        let ways: [&dyn Fn(&App); 4] = [&stop, &stop_windowless, &held, &held_after_no_window];
+        for (n, stopped) in ways.into_iter().enumerate() {
+            let app = playing();
+            let seen = Arc::new(Steamvr::default());
+            look(&app, &seen);
+            until_shown(&app);
+            stopped(&app);
+            step_with(&app, |_, _| panic!("no game is on"));
+            assert!(!app.headset.lock().shows_a_game() && !claims(&app), "way {n}");
+            until("SteamVR is left, and the game's process with it", || !joined(&seen));
+        }
+    }
+
+    #[test]
+    fn a_game_that_has_its_window_back_is_kept_by_the_list_alone_again() {
+        let app = playing();
+        let seen = Arc::new(Steamvr::default());
+        look(&app, &seen);
+        until_shown(&app);
+        follow_relays(&app, &KeptAtListing::of(&app), &mut []);
+        look(&app, &seen);
+        turn_on(&app);
+        look(&app, &seen);
+        app.relays.lock().clear();
+        step_with(&app, |_, _| panic!("no game is on"));
+        assert!(!app.headset.lock().shows_a_game());
     }
 
     #[test]

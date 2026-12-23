@@ -132,10 +132,11 @@ pub fn decide(
 const AUTO_RECHECK: Duration = Duration::from_secs(15);
 
 /// Lets go of games that have closed, so Auto inject frees the tracker's port once the
-/// last one is gone.
+/// last one is gone. One in the headset that the list of games leaves out is looked at too.
 fn forget_closed_games(app: &AppHandle) {
     let state = app.state::<App>();
-    let pids: Vec<u32> = state.relays.lock().keys().copied().collect();
+    let mut pids: Vec<u32> = state.relays.lock().keys().copied().collect();
+    pids.extend(state.headset.lock().windowless());
     if pids.is_empty() {
         return;
     }
@@ -150,7 +151,9 @@ fn forget_closed_games(app: &AppHandle) {
     if closed.is_empty() {
         return;
     }
-    state.relays.lock().retain(|pid, _| !closed.contains(pid));
+    for pid in closed {
+        state.stop_game(pid);
+    }
     state.reconcile();
 }
 
