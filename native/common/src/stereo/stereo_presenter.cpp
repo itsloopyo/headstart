@@ -254,6 +254,11 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         LetGo();
         return false;
     }
+    if (!whole && !settings_.Now().enabled) {
+        // The layers are three pictures of the screen's size.
+        LetGo();
+        return false;
+    }
     try {
         Use(device, context);
         Frame frame;
