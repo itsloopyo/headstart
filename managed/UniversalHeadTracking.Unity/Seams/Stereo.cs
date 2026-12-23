@@ -43,6 +43,11 @@ namespace UniversalHeadTracking.Unity
         private readonly bool _hdrp;
         // UniversalAdditionalCameraData.renderType, null without a URP that stacks cameras.
         private readonly PropertyInfo _overlayType;
+        // The cameras stacked over one of URP's.
+        private readonly FieldInfo _stack;
+        // Gives a camera the canvases it shows, which Unity does itself for a frame's cameras and for the one that
+        // Camera.Render draws, and not for those stacked over that one. Null without a stack to do it for.
+        private readonly Action<Camera> _emitCanvases;
 
         // The cameras that draw to the screen, in the order they draw.
         private readonly List<Camera> _cameras = new List<Camera>();
@@ -101,7 +106,14 @@ namespace UniversalHeadTracking.Unity
             _pipeline = PipelineLoop.Watch(PipelineDrew);
             _pipelineUi = new PipelineUi();
             _hdrp = pipeline.Contains("HDRenderPipeline");
-            _overlayType = types.Find("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData")?.GetProperty("renderType");
+            Type data = types.Find("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData");
+            _overlayType = data?.GetProperty("renderType");
+            if (_overlayType == null) return;
+            _stack = data.GetField("m_Cameras", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo emit = typeof(Camera).Assembly.GetType("UnityEngine.Rendering.ScriptableRenderContext")
+                ?.GetMethod("EmitGeometryForCamera", new[] { typeof(Camera) });
+            if (_stack != null && emit != null) _emitCanvases = (Action<Camera>)Delegate.CreateDelegate(typeof(Action<Camera>), emit);
+            else Log.Line("3d: this Unity cannot give a stacked camera its canvases again, so what they show is in the left eye alone");
         }
 
         /// <summary>Null, with the feature line saying why, in a game 3D cannot be drawn in.</summary>
@@ -432,6 +444,7 @@ namespace UniversalHeadTracking.Unity
                     Camera c = _cameras[i];
                     if (c == null || !c.isActiveAndEnabled || (_pipeline != null && DrawnWithAnother(c))) continue;
                     if (_hdrp) Move(c);
+                    if (_emitCanvases != null) EmitStackedCanvases(c);
                     c.Render();
                     if (_hdrp && _moved != null) PutBack();
                 }
@@ -452,6 +465,17 @@ namespace UniversalHeadTracking.Unity
                 _paths.Clear();
             }
             _pictures.Take(_slot, StereoPictures.Right);
+        }
+
+        // For a camera that is not drawn after all they would still be there in the next frame, and be drawn twice.
+        private void EmitStackedCanvases(Camera under)
+        {
+            Component data = under.GetComponent(_stack.DeclaringType);
+            if (data == null || !(_stack.GetValue(data) is List<Camera> stack)) return;
+            foreach (Camera c in stack)
+            {
+                if (c != null && c.isActiveAndEnabled && DrawnWithAnother(c)) _emitCanvases(c);
+            }
         }
 
         private void DrawToScreen(Camera c)
