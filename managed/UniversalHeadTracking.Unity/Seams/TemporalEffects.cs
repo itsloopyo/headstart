@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UniversalHeadTracking.Unity.Profiles;
+using UniversalHeadTracking.Unity.Runtime;
 using UnityEngine;
 
 namespace UniversalHeadTracking.Unity
@@ -41,6 +42,9 @@ namespace UniversalHeadTracking.Unity
             "UnityEngine.Rendering.HighDefinition.MotionBlur",
         };
 
+        // On URP's asset: its STP switches temporal anti-aliasing on whatever the camera says.
+        private const string UrpAsset = "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset";
+
         private static readonly string[,] Answers =
         {
             { "UnityEngine.Rendering.PostProcessing.MotionBlur", "IsEnabledAndSupported" },
@@ -55,6 +59,8 @@ namespace UniversalHeadTracking.Unity
             public Type On;
             public FieldInfo Field;
             public PropertyInfo Property;
+            // What the log calls it.
+            public string What;
             // What stands in for a temporal value; false for a switch.
             public object Instead;
 
@@ -66,7 +72,7 @@ namespace UniversalHeadTracking.Unity
                 else Property.SetValue(o, value, null);
             }
 
-            public bool Temporal(object value) => value is bool on ? on : value.ToString().StartsWith("Temporal");
+            public bool Temporal(object value) => value is bool on ? on : StereoLayers.TemporalChoice(value.ToString());
         }
 
         private struct Held
@@ -77,30 +83,32 @@ namespace UniversalHeadTracking.Unity
         }
 
         private readonly List<Member> _cameras = new List<Member>();
+        private readonly List<Member> _assets = new List<Member>();
         private readonly List<Member> _volumes = new List<Member>();
         private readonly List<UnityEngine.Object> _blurs = new List<UnityEngine.Object>();
         private readonly List<Held> _held = new List<Held>();
         private int _lookedAt;
-        private bool _said;
+        private readonly List<string> _said = new List<string>();
 
         public TemporalEffects(TypeIndex types)
         {
-            for (int i = 0; i < OnCamera.GetLength(0); i++) Add(_cameras, types.Find(OnCamera[i, 0]), OnCamera[i, 1]);
-            foreach (string name in InVolumes) Add(_volumes, types.Find(name), "active");
+            for (int i = 0; i < OnCamera.GetLength(0); i++) Add(_cameras, types.Find(OnCamera[i, 0]), OnCamera[i, 1], "anti-aliasing");
+            Add(_assets, types.Find(UrpAsset), "upscalingFilter", "upscaling");
+            foreach (string name in InVolumes) Add(_volumes, types.Find(name), "active", "motion blur");
             var harmony = new Harmony(HarmonyId);
             for (int i = 0; i < Answers.GetLength(0); i++) Patch(harmony, types.Find(Answers[i, 0]), Answers[i, 1], nameof(No));
             Patch(harmony, types.Find("UnityEngine.PostProcessing.FxaaComponent"), "get_active", nameof(ForTaa));
             _lookedAt = Environment.TickCount - LookEveryMs;
         }
 
-        private static void Add(List<Member> to, Type type, string name)
+        private static void Add(List<Member> to, Type type, string name, string what)
         {
             if (type == null) return;
-            var m = new Member { On = type, Field = type.GetField(name), Property = type.GetProperty(name) };
+            var m = new Member { On = type, Field = type.GetField(name), Property = type.GetProperty(name), What = what };
             // An older version of the package without the choice has no temporal anti-aliasing.
             if (m.Field == null && m.Property == null) return;
             Type value = m.Field != null ? m.Field.FieldType : m.Property.PropertyType;
-            m.Instead = value == typeof(bool) ? false : Enum.Parse(value, Array.Find(Enum.GetNames(value), n => n.StartsWith("Subpixel")) ?? "None");
+            m.Instead = value == typeof(bool) ? false : Enum.Parse(value, StereoLayers.InsteadOf(Enum.GetNames(value)));
             to.Add(m);
         }
 
@@ -135,6 +143,7 @@ namespace UniversalHeadTracking.Unity
             {
                 foreach (Camera c in cameras) Hold(m, c.GetComponent(m.On));
             }
+            if (_assets.Count > 0 && CameraRig.RenderPipeline() is UnityEngine.Object asset && _assets[0].On.IsInstanceOfType(asset)) Hold(_assets[0], asset);
             if (_volumes.Count == 0) return;
             if (Environment.TickCount - _lookedAt >= LookEveryMs)
             {
@@ -152,9 +161,9 @@ namespace UniversalHeadTracking.Unity
             if (!m.Temporal(was)) return;
             m.Set(on, m.Instead);
             _held.Add(new Held { Member = m, On = on, Was = was });
-            if (_said || m.Instead is bool) return;
-            _said = true;
-            Log.Line("3d: the game's anti-aliasing is " + m.Instead + " in place of " + was + " while 3D is drawn");
+            if (m.Instead is bool || _said.Contains(m.What)) return;
+            _said.Add(m.What);
+            Log.Line("3d: the game's " + m.What + " is " + m.Instead + " in place of " + was + " while 3D is drawn");
         }
 
         /// <summary>After the frame's last camera has drawn, and wherever 3D stops part-way.</summary>

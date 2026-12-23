@@ -131,6 +131,17 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Equal(2, Of(new[] { 1f, next }, false, true).Scene);
         }
 
+        [Fact]
+        public void A_temporal_choice_is_told_by_name_and_one_that_is_not_stands_in()
+        {
+            Assert.True(StereoLayers.TemporalChoice("TemporalAntiAliasing"));
+            Assert.True(StereoLayers.TemporalChoice("STP"));
+            Assert.False(StereoLayers.TemporalChoice("FSR"));
+            Assert.Equal("SubpixelMorphologicalAntiAliasing", StereoLayers.InsteadOf(new[] { "None", "FastApproximateAntialiasing", "SubpixelMorphologicalAntiAliasing", "TemporalAntiAliasing" }));
+            Assert.Equal("Auto", StereoLayers.InsteadOf(new[] { "Auto", "Linear", "Point", "FSR", "STP" }));
+            Assert.Equal("None", StereoLayers.InsteadOf(new[] { "None", "TemporalAntialiasing" }));
+        }
+
         // UnityEngine.RenderingPath: -1 is UsePlayerSettings, 1 Forward and 3 DeferredShading.
         [Fact]
         public void A_rendering_path_of_the_cameras_own_keeps_HDRPs_second_picture_off_the_screen()

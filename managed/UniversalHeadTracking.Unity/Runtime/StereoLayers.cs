@@ -94,6 +94,13 @@ namespace UniversalHeadTracking.Unity.Runtime
         public static float EyeMove(bool flat, float across, float width, float horizon, float screenAt, float hud) =>
             2f * (flat ? horizon - hud : horizon * screenAt) / (across * width);
 
+        /// <summary>Whether a choice in a game's list of them works from the frame before.</summary>
+        public static bool TemporalChoice(string name) => name.StartsWith("Temporal") || name == "STP";
+
+        /// <summary>What stands in for it, of the list's names.</summary>
+        public static string InsteadOf(string[] names) =>
+            Array.Find(names, n => n.StartsWith("Subpixel")) ?? Array.Find(names, n => n == "Auto") ?? "None";
+
         /// <summary>RenderingPath.UsePlayerSettings.</summary>
         public const int PlayerSettings = -1;
 

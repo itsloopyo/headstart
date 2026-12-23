@@ -184,6 +184,11 @@ void* StereoMake12(int pair, int which, ID3D12Resource* like) {
     }
 }
 
+void StereoFree12(int pair) {
+    const std::lock_guard<std::mutex> hold(g_stereoPairsLock);
+    g_stereoPairs[pair] = {};
+}
+
 void StereoStart() {
     if (g_stereo) return;
     g_stereo = new uht::stereo::PresenterD3D11(uht::stereo::SettingsFile(uht::paths::ForModule(g_self)), uht::stereo::HudLayer{},
@@ -339,6 +344,7 @@ void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D11::Events", reinterpret_cast<const void*>(&StereoEvents));
     api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D12::Events", reinterpret_cast<const void*>(&StereoEvents12));
     api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D12::Make", reinterpret_cast<const void*>(&StereoMake12));
+    api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D12::Free", reinterpret_cast<const void*>(&StereoFree12));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Begin", reinterpret_cast<const void*>(&StereoBegin));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Aim", reinterpret_cast<const void*>(&StereoAim));
 }

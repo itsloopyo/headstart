@@ -56,8 +56,8 @@ namespace UniversalHeadTracking.Unity
         private int _scene;
         private readonly List<ScreenCell> _views = new List<ScreenCell>();
         private bool _onePicture;
-        // HUD cameras that draw over the whole scene for this frame, and the depths the game has them at.
-        private readonly List<KeyValuePair<Camera, float>> _raised = new List<KeyValuePair<Camera, float>>();
+        // HUD cameras that draw over the whole scene for this frame.
+        private readonly List<Raised> _raised = new List<Raised>();
         // HUD cameras whose HDR was on: an HDR buffer has no alpha, so their layer would have no cover.
         private readonly List<Camera> _hdr = new List<Camera>();
 
@@ -77,6 +77,12 @@ namespace UniversalHeadTracking.Unity
         // Those with a rendering path of their own under HDRP.
         private readonly List<KeyValuePair<Camera, object>> _paths = new List<KeyValuePair<Camera, object>>();
         private readonly List<KeyValuePair<Transform, Vector3>> _children = new List<KeyValuePair<Transform, Vector3>>();
+
+        private struct Raised
+        {
+            public Camera Camera;
+            public float Was, To;
+        }
 
         // native/unity dllmain.cpp's StereoPlan.
         private struct Plan
@@ -171,6 +177,7 @@ namespace UniversalHeadTracking.Unity
             if (_slot < 0)
             {
                 Off();
+                _pictures.Rest();
                 return;
             }
             if (!_uiSeen)
@@ -251,7 +258,7 @@ namespace UniversalHeadTracking.Unity
             for (int at; (at = StereoLayers.HudUnderScene(_depths, _flat, out float over)) >= 0;)
             {
                 Camera c = _cameras[at];
-                _raised.Add(new KeyValuePair<Camera, float>(c, c.depth));
+                _raised.Add(new Raised { Camera = c, Was = c.depth, To = over });
                 c.depth = over;
                 _cameras.RemoveAt(at);
                 _depths.RemoveAt(at);
@@ -294,9 +301,9 @@ namespace UniversalHeadTracking.Unity
         {
             _temporal?.Release();
             _pipelineUi?.GiveBack();
-            foreach (KeyValuePair<Camera, float> c in _raised)
+            foreach (Raised r in _raised)
             {
-                if (c.Key != null) c.Key.depth = c.Value;
+                if (r.Camera != null && r.Camera.depth == r.To) r.Camera.depth = r.Was;
             }
             _raised.Clear();
             foreach (Camera c in _hdr)

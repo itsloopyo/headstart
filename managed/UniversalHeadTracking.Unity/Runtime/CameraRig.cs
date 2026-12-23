@@ -311,13 +311,16 @@ namespace UniversalHeadTracking.Unity.Runtime
         public static string ModeName(ApplyMode m) =>
             m == ApplyMode.ViewMatrix ? "view_matrix" : m == ApplyMode.Transform ? "transform" : "transform_relative";
 
-        internal static string RenderPipelineName()
+        internal static string RenderPipelineName() => RenderPipeline()?.GetType().Name;
+
+        /// <summary>The scriptable pipeline's asset, null on the built-in one.</summary>
+        internal static object RenderPipeline()
         {
             Type gs = Type.GetType("UnityEngine.Rendering.GraphicsSettings, UnityEngine.CoreModule") ??
                       Type.GetType("UnityEngine.Rendering.GraphicsSettings, UnityEngine");
             // currentRenderPipeline from 2019.3; before it renderPipelineAsset (2018.1) says the same.
             object asset = (gs?.GetProperty("currentRenderPipeline") ?? gs?.GetProperty("renderPipelineAsset"))?.GetValue(null, null);
-            return asset == null || MemberPath.IsNull(asset) ? null : asset.GetType().Name;
+            return asset == null || MemberPath.IsNull(asset) ? null : asset;
         }
 
         public void Dispose()
