@@ -716,6 +716,8 @@ struct Gpu12 {
     ComPtr<ID3D12Fence> fence;
     UINT64 done = 0;
     ID3D12CommandList* last = nullptr;  // the list submitted last, for its address alone
+    // SplitD3D12 knows a list by its address, and is not told of every one that is submitted here.
+    std::vector<ComPtr<ID3D12GraphicsCommandList>> kept;
 
     Gpu12() {
         ComPtr<ID3D12Debug> debug;
@@ -743,6 +745,7 @@ struct Gpu12 {
         ID3D12CommandList* const lists[1] = {list.Get()};
         queue->ExecuteCommandLists(1, lists);
         last = lists[0];
+        kept.push_back(list);
         Must(queue->Signal(fence.Get(), ++done), "Signal");
         Must(fence->SetEventOnCompletion(done, nullptr), "SetEventOnCompletion");
     }
