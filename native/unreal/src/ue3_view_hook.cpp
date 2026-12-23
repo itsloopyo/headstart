@@ -5574,6 +5574,7 @@ void Install(const ue3::Discovery& discovery, const cameraunlock::memory::Loaded
     g_haveProcessEvent = processEventSlot.has_value();
     if (g.profile.zoom.enabled) feature::On("zoom");
     else feature::Off("zoom", "the profile turns zoom compensation off");
+    feature::Off("stereo", g.profile.stereo.off.empty() ? "3D is made for Unreal Engine 4 and 5, and this game is on Unreal Engine 3" : g.profile.stereo.off);
 #if defined(_WIN64)
     (void)gfx;
 #endif
