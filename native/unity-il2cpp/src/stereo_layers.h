@@ -67,6 +67,18 @@ bool DrawAgain(Pose&& pose, Remember&& remember, Draw&& draw, PutBack&& putBack)
     return true;
 }
 
+// Draws, and puts back what that took of the game's, though a call throws part-way.
+template <class Draw, class PutBack>
+void DrawAndPutBack(Draw&& draw, PutBack&& putBack) {
+    try {
+        draw();
+    } catch (...) {
+        putBack();
+        throw;
+    }
+    putBack();
+}
+
 // Whether a kind of anti-aliasing or of upscaling, by the name it has in one of Unity's lists, works from the frame
 // before: TemporalAntiAliasing, TemporalAntialiasing, Taa in the first post-processing stack, and URP's STP.
 bool IsTemporal(std::string_view kind);

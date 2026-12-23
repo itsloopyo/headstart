@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -234,6 +235,14 @@ void EyesAndPose() {
     CHECK(camera == 1 + kLean + kEye);
 }
 
+void PutsBack() {
+    int back = 0;
+    DrawAndPutBack([&] { CHECK(back == 0); }, [&] { ++back; });
+    CHECK(back == 1);
+    CHECK(uht::test::Throws([&] { DrawAndPutBack([] { throw std::runtime_error("no such texture"); }, [&] { ++back; }); }));
+    CHECK(back == 2);
+}
+
 void TemporalKinds() {
     CHECK(IsTemporal("TemporalAntialiasing"));
     CHECK(IsTemporal("TemporalAntiAliasing"));
@@ -300,6 +309,7 @@ void RunStereoTests() {
     EyeMoves();
     FrameStarts();
     EyesAndPose();
+    PutsBack();
     TemporalKinds();
     Paths();
     SpentTextures();

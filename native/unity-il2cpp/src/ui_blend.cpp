@@ -81,22 +81,30 @@ public:
         Call<void>(newTexture_, read, kSide, kSide, kRgba32, false);
         il::Object* material = Call<il::Object*>(material_);
         il::Object* before = Call<il::Object*>(bound_);
-        Call<void>(bind_, target);
-        Call<void>(clear_, true, true, Color{0, 0, 0, 0});
-        Call<void>(push_);
-        Call<void>(ortho_);
-        Call<bool>(setPass_, material, 0);
-        Call<void>(begin_, kQuads);
-        Call<void>(color_, Color{1, 1, 1, 0.5f});
-        for (const auto& [x, y] : {std::pair{0.f, 0.f}, std::pair{0.f, 1.f}, std::pair{1.f, 1.f}, std::pair{1.f, 0.f}}) Call<void>(vertex_, x, y, 0.f);
-        Call<void>(end_);
-        Call<void>(pop_);
-        Call<void>(readPixels_, read, Rect{0, 0, kSide, kSide}, 0, 0);
-        Call<void>(bind_, before);
-        const auto* bytes = static_cast<const std::uint8_t*>(il::Elements(Call<il::Array*>(bytes_, read)));
-        const float alpha = static_cast<float>(bytes[(kSide + 1) * 4 + 3]) / 255;
-        Call<void>(destroy_, target);
-        Call<void>(destroy_, read);
+        float alpha = 0;
+        bool pushed = false;
+        DrawAndPutBack(
+            [&] {
+                Call<void>(bind_, target);
+                Call<void>(clear_, true, true, Color{0, 0, 0, 0});
+                Call<void>(push_);
+                pushed = true;
+                Call<void>(ortho_);
+                Call<bool>(setPass_, material, 0);
+                Call<void>(begin_, kQuads);
+                Call<void>(color_, Color{1, 1, 1, 0.5f});
+                for (const auto& [x, y] : {std::pair{0.f, 0.f}, std::pair{0.f, 1.f}, std::pair{1.f, 1.f}, std::pair{1.f, 0.f}}) Call<void>(vertex_, x, y, 0.f);
+                Call<void>(end_);
+                Call<void>(readPixels_, read, Rect{0, 0, kSide, kSide}, 0, 0);
+                const auto* bytes = static_cast<const std::uint8_t*>(il::Elements(Call<il::Array*>(bytes_, read)));
+                alpha = static_cast<float>(bytes[(kSide + 1) * 4 + 3]) / 255;
+            },
+            [&] {
+                if (pushed) Call<void>(pop_);
+                Call<void>(bind_, before);
+                Call<void>(destroy_, target);
+                Call<void>(destroy_, read);
+            });
         return alpha;
     }
 
