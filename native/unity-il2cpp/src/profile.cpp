@@ -352,6 +352,15 @@ void ReadWidescreen(Reader& r, Profile& p) {
     p.widescreen = std::move(w);
 }
 
+void ReadStereo(Reader& r, Profile& p) {
+    const toml::table* t = r.Section("stereo");
+    if (!t) return;
+    p.stereo.screenM = r.Number(*t, "screen_m").value_or(p.stereo.screenM);
+    if (!(p.stereo.screenM > 0)) r.Fail("[stereo] screen_m must be above 0");
+    p.stereo.off = r.String(*t, "off");
+    if (p.stereo.off && p.stereo.off->find_first_not_of(" \t\r\n") == std::string::npos) r.Fail("[stereo] off must say why 3D is not drawn in this game");
+}
+
 void ReadEyeOffset(Reader& r, const toml::table& t, std::array<double, 3>& offset) {
     const toml::node* o = r.Node(t, "eye_offset_m");
     if (!o) return;
@@ -497,6 +506,7 @@ Profile Parse(const std::string& text, const std::string& source) {
     ReadScopes(r, p);
     ReadHide(r, p);
     ReadWidescreen(r, p);
+    ReadStereo(r, p);
     ReadFirstPerson(r, p);
     ReadPlayers(r, p);
     if (p.players && p.players->reticle && p.aim.target)

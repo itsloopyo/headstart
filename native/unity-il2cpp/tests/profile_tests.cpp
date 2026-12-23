@@ -318,6 +318,19 @@ std::string Read(const std::wstring& path) {
     return s.str();
 }
 
+void StereoSection() {
+    const p::Profile none = p::Parse(kGame, "test.toml");
+    CHECK(none.stereo.screenM == 1 && !none.stereo.off);
+    const p::Profile set = p::Parse(kGame + "[stereo]\nscreen_m = 2.5\noff = \"a 2D game\"\n", "test.toml");
+    CHECK(set.stereo.screenM == 2.5 && set.stereo.off == "a 2D game");
+    CHECK(p::Unsupported(set).empty());
+    Refuses(kGame + "[stereo]\nscreen_m = 0\n", "[stereo] screen_m must be above 0");
+    Refuses(kGame + "[stereo]\nscreen_m = -1\n", "[stereo] screen_m must be above 0");
+    Refuses(kGame + "[stereo]\nscreen_m = \"far\"\n", "screen_m");
+    Refuses(kGame + "[stereo]\noff = \" \"\n", "[stereo] off must say why 3D is not drawn in this game");
+    Refuses(kGame + "[stereo]\ndepth = 2\n", "has no key 'depth'");
+}
+
 // Every shipped profile parses and is named for an exe its [game] lists.
 void Shipped() {
     int files = 0;
@@ -573,6 +586,7 @@ void RunProfileTests() {
     Players();
     CameraYaw();
     WidescreenSection();
+    StereoSection();
     Shipped();
     ViewfinderScenes();
     JumpSpaceScanner();

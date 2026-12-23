@@ -178,6 +178,14 @@ struct FirstPerson {
     bool startOn = true;
 };
 
+// [stereo]: how the game is drawn in 3D.
+struct Stereo {
+    // How far off, in the game's own metres, what sits on the screen itself is. Nearer stands out of it.
+    double screenM = 1;
+    // Why this game is not drawn in 3D; none lets it be.
+    std::optional<std::string> off;
+};
+
 // [widescreen]: the bars the game draws itself to hold its picture to one aspect. Each path reads
 // a Behaviour (the Canvas they are drawn on, an Image), which is kept turned off so the picture
 // fills a wider screen.
@@ -273,6 +281,7 @@ struct Profile {
     std::optional<FirstPerson> firstPerson;
     std::optional<Players> players;
     std::optional<Widescreen> widescreen;
+    Stereo stereo;
     std::optional<VRisingCamera> vrisingCamera;
     std::optional<TrailmakersCamera> trailmakersCamera;
     std::vector<std::string> modules;
