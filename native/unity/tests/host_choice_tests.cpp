@@ -5,6 +5,7 @@
 
 #include "check.h"
 #include "host_choice.h"
+#include "renderer.h"
 
 namespace {
 
@@ -24,5 +25,12 @@ int main() {
     CHECK(Is(HostFolder(false, false, false), L"legacy"));
     // No Camera in UnityEngine.dll: nothing to tell the version by, so no host is guessed.
     CHECK(uht::test::Throws([] { HostFolder(false, false, std::nullopt); }));
+
+    // The marker went on the Direct3D 9 overlay in every Direct3D 11 game while the host kept numbers of its own for these.
+    using uht::unity::RendererNamed;
+    using uht::view::Renderer;
+    CHECK(RendererNamed("Direct3D11") == Renderer::D3D11);
+    CHECK(RendererNamed("Direct3D12") == Renderer::D3D12);
+    for (const char* other : {"Direct3D9", "OpenGLCore", "Vulkan", ""}) CHECK(RendererNamed(other) == Renderer::Other);
     return uht::test::Tally();
 }

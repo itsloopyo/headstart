@@ -74,7 +74,7 @@ endif()
 enable_testing()
 # Which host folder a game gets, from what its runtime and UnityEngine.dll say.
 add_executable(uht_unity_tests tests/host_choice_tests.cpp src/host_choice.cpp)
-target_include_directories(uht_unity_tests PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
+target_include_directories(uht_unity_tests PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common/src ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests ${CORE_DIR}/include)
 add_test(NAME unity COMMAND uht_unity_tests)
 
 # A game's own Mono runtime stopping its threads with the host's watcher running, as it does on

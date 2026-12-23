@@ -27,6 +27,7 @@
 #include "host_choice.h"
 #include "mono_api.h"
 #include "paths.h"
+#include "renderer.h"
 #include "stereo/stereo_presenter.h"
 #include "swoop.h"
 #include "unity_frame.h"
@@ -91,8 +92,9 @@ int DevBuild() {
 // UniversalHeadTracking.Unity.Runtime.Marker.Start/Publish: the renderer the
 // game draws with (SystemInfo.graphicsDeviceType), then the aim in the drawn
 // view once a frame.
-void MarkerStart(int renderer, uht::mono::MonoString* name) {
-    uht::view::StartAimMarker(static_cast<uht::view::Renderer>(renderer), uht::mono::Text(*g_api, name).c_str());
+void MarkerStart(uht::mono::MonoString* graphicsDeviceType) {
+    const std::string name = uht::mono::Text(*g_api, graphicsDeviceType);
+    uht::view::StartAimMarker(uht::unity::RendererNamed(name), name.c_str());
 }
 
 void MarkerPublish(std::uint8_t visible, float ndcX, float ndcY, float opacity) {

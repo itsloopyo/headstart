@@ -16,9 +16,6 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// </summary>
     internal static class Marker
     {
-        // native/common's uht::view::Renderer.
-        private const int D3D11 = 0, D3D12 = 1, Other = 2;
-
         private static bool _started;
 
         /// <summary>Once a process, from the main thread: tells the native side what the game draws with.</summary>
@@ -29,8 +26,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             // Not in the stubs the host builds against; there since Unity 5.
             PropertyInfo device = typeof(Application).Assembly.GetType("UnityEngine.SystemInfo")?.GetProperty("graphicsDeviceType", BindingFlags.Public | BindingFlags.Static)
                 ?? throw new MissingMemberException("UnityEngine.SystemInfo", "graphicsDeviceType");
-            string name = device.GetValue(null, null).ToString();
-            Start(name == "Direct3D11" ? D3D11 : name == "Direct3D12" ? D3D12 : Other, name);
+            Start(device.GetValue(null, null).ToString());
         }
 
         /// <summary>Once a frame: the aim in NDC (x right, y up) and the marker's opacity, 0 drawing none.</summary>
@@ -40,7 +36,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern void Start(int renderer, string name);
+        private static extern void Start(string graphicsDeviceType);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void Publish(bool visible, float ndcX, float ndcY, float opacity);
