@@ -61,6 +61,7 @@ private:
     static void STDMETHODCALLTYPE OnSetTargets(ID3D11DeviceContext* context, UINT count, ID3D11RenderTargetView* const* views, ID3D11DepthStencilView* depth);
     static void STDMETHODCALLTYPE OnClear(ID3D11DeviceContext* context, ID3D11RenderTargetView* view, const FLOAT color[4]);
     ID3D11RenderTargetView* InPlaceOf(ID3D11RenderTargetView* view);
+    void PutBehind(ID3D11Resource* screen);
     void MatchLayer(ID3D11Device* device, ID3D11Texture2D* screen);
     bool Switch(bool on);
     void Hook(ID3D11DeviceContext* context);
@@ -76,7 +77,9 @@ private:
     ID3D11DeviceContext* context_ = nullptr;
     ID3D11Resource* screen_ = nullptr;  // for its address alone: a reference would stop the game resizing it
     ID3D11Texture2D* drawn_ = nullptr;  // the one of watched_ this frame has bound
+    bool behind_ = false;               // and the back buffer has its left eye
     bool ours_ = false;
+    bool saidFormat_ = false;
     bool hooked_ = false;
     void* setTargets_ = nullptr;
     void* clear_ = nullptr;

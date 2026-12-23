@@ -641,7 +641,12 @@ void TestSplit() {
         // The Present that takes it in is of a frame drawn before.
         CHECK(!present() && split.Ready());
 
-        // A frame with the scene: the back buffer keeps what it had and the HUD is by itself.
+        // A frame with the scene: the HUD is by itself, and the back buffer has the left eye for a HUD
+        // that blurs what is behind it.
+        const D3D11_BOX rightHalf{kW, 0, 0, kW * 2, kH, 1};
+        c->UpdateSubresource(eyes.Get(), 0, &rightHalf, Image(kW, kH, kBlue).px.data(), kW * 4, 0);
+        const D3D11_BOX leftHalf{0, 0, 0, kW, kH, 1};
+        c->UpdateSubresource(eyes.Get(), 0, &leftHalf, Image(kW, kH, kRed).px.data(), kW * 4, 0);
         c->OMSetRenderTargets(1, eyesView.GetAddressOf(), nullptr);
         c->OMSetRenderTargets(1, g.target.GetAddressOf(), nullptr);
         ComPtr<ID3D11RenderTargetView> bound;
@@ -650,7 +655,7 @@ void TestSplit() {
         clear(g.target.Get(), 1, 0, 0, 0.5f);
         const std::optional<Image> hud = present();
         CHECK(hud && Same(hud->At(5, 5), {255, 0, 0}) && std::abs(hud->At(5, 5).a - 128) <= 1);
-        CHECK(Same(g.gpu.Read(g.screen.Get()).At(5, 5), {0, 128, 0}));
+        CHECK(Same(g.gpu.Read(g.screen.Get()).At(5, 5), kRed) && Same(g.gpu.Read(g.screen.Get()).At(kW - 5, 5), kRed));
 
         // The next one starts from nothing, and one without the scene goes to the back buffer.
         clear(eyesView.Get(), 0, 0, 0, 1);
@@ -678,6 +683,7 @@ void TestSplit() {
         CHECK(!present());
     }
     CHECK(held() == before);
+    CHECK(g.gpu.Complaints() == 0);
 }
 
 // Both eyes in one picture and the HUD in another, handed over just before Present.

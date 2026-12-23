@@ -4,6 +4,7 @@
 #include "stereo_split_d3d11.h"
 
 #include <MinHook.h>
+#include <cameraunlock/logging/file_log.h>
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 namespace uht::stereo {
 namespace {
 
+namespace log = cameraunlock::logging;
 using Microsoft::WRL::ComPtr;
 
 // ID3D11DeviceContext's, counted from IUnknown's QueryInterface.
@@ -81,9 +83,26 @@ ID3D11RenderTargetView* SplitD3D11::InPlaceOf(ID3D11RenderTargetView* view) {
             return view;
         }
     if (!drawn_ || resource != screen_) return view;
+    if (!behind_) PutBehind(resource);
     D3D11_RENDER_TARGET_VIEW_DESC desc;
     view->GetDesc(&desc);
     return IsSrgb(desc.Format) ? srgb_.Get() : plain_.Get();
+}
+
+// A HUD that blurs what is behind it reads the back buffer, and finds the scene there as it does without 3D.
+void SplitD3D11::PutBehind(ID3D11Resource* screen) {
+    behind_ = true;
+    D3D11_TEXTURE2D_DESC eyes, to;
+    drawn_->GetDesc(&eyes);
+    static_cast<ID3D11Texture2D*>(screen)->GetDesc(&to);
+    if (RawFormat(eyes.Format) != RawFormat(to.Format) || eyes.Width / 2 != to.Width || eyes.Height != to.Height) {
+        if (!saidFormat_) log::Line("3d: parts of the HUD that blur what is behind them blur an older picture (back buffer %u x %u in format %d, eyes %u x %u in %d)",
+                                    to.Width, to.Height, to.Format, eyes.Width, eyes.Height, eyes.Format);
+        saidFormat_ = true;
+        return;
+    }
+    const D3D11_BOX left{0, 0, 0, to.Width, to.Height, 1};
+    context_->CopySubresourceRegion(screen, 0, 0, 0, 0, drawn_, 0, &left);
 }
 
 void STDMETHODCALLTYPE SplitD3D11::OnSetTargets(ID3D11DeviceContext* context, UINT count, ID3D11RenderTargetView* const* views,
@@ -140,6 +159,8 @@ void SplitD3D11::MatchLayer(ID3D11Device* device, ID3D11Texture2D* screen) {
     D3D11_TEXTURE2D_DESC desc;
     screen->GetDesc(&desc);
     if (desc.SampleDesc.Count > 1) throw std::runtime_error("3D: the game's back buffer is multisampled");
+    // Throws for a format that is not handled, here and not in the hook that copies to the back buffer.
+    RawFormat(desc.Format);
     if (layer_ && layerDesc_.Width == desc.Width && layerDesc_.Height == desc.Height) return;
     layer_.Reset();
     const CD3D11_TEXTURE2D_DESC layer(DXGI_FORMAT_R8G8B8A8_TYPELESS, desc.Width, desc.Height, 1, 1,
@@ -197,6 +218,7 @@ void SplitD3D11::Presented() {
         context_->ClearRenderTargetView(plain_.Get(), kNothing);
     }
     drawn_ = nullptr;
+    behind_ = false;
     ours_ = false;
 }
 
