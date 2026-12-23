@@ -40,6 +40,8 @@ pub enum Setting {
     QuietGame(String),
     /// Has Play put HeadStart's plugin in this game, by the catalog's game key.
     PluginGame(String),
+    /// Has this game's package take its pre-releases too, by the catalog's game key.
+    PrereleaseGame(String),
     CloseToTray(bool),
     UpdateAutomatically(bool),
     TestUpdates(bool),
@@ -111,6 +113,8 @@ pub enum Key {
     QuietGame { game: String },
     /// Keeps HeadStart's plugin out of this game again.
     PluginGame { game: String },
+    /// Keeps this game's package to its releases again.
+    PrereleaseGame { game: String },
     CloseToTray,
     UpdateAutomatically,
     TestUpdates,
@@ -233,6 +237,9 @@ impl File {
             Setting::PluginGame(game) => {
                 self.plugin_games = Some(self.plugin_games.clone().unwrap_or_default().with(GameKey::new(game)?)?);
             }
+            Setting::PrereleaseGame(game) => {
+                self.prerelease_games = Some(self.prerelease_games.clone().unwrap_or_default().with(GameKey::new(game)?)?);
+            }
             Setting::CloseToTray(on) => self.close_to_tray = Some(*on),
             Setting::UpdateAutomatically(on) => self.update_automatically = Some(*on),
             Setting::TestUpdates(on) => self.test_updates = Some(*on),
@@ -307,6 +314,10 @@ impl File {
             Key::PluginGame { game } => {
                 let key = GameKey::new(game)?;
                 self.plugin_games = self.plugin_games.as_ref().map(|g| g.without(&key));
+            }
+            Key::PrereleaseGame { game } => {
+                let key = GameKey::new(game)?;
+                self.prerelease_games = self.prerelease_games.as_ref().map(|g| g.without(&key));
             }
             Key::CloseToTray => self.close_to_tray = None,
             Key::UpdateAutomatically => self.update_automatically = None,

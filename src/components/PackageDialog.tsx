@@ -7,12 +7,12 @@ import { problemOf, Said, t, type Told } from "@/lib/i18n";
 import { ipc, type PackageView } from "@/lib/ipc";
 import type { CatalogRow } from "@/lib/catalog";
 import { secondaryButton } from "./buttons";
-import { Problem } from "./OptionControls";
+import { Problem, Switch } from "./OptionControls";
 import { PackageSettings } from "./PackageSettings";
 import { useDialogFocus } from "./useDialogFocus";
 
 /** A game whose head tracking is a package, from its tile: what of the package is on this PC,
- * a button that deletes it, and the settings it lists for itself. `pkg` is null while Headstart has not read its packages. */
+ * a button that deletes it, whether it takes pre-releases, and the settings it lists for itself. `pkg` is null while Headstart has not read its packages. */
 export function PackageDialog({
   row,
   pkg,
@@ -21,7 +21,7 @@ export function PackageDialog({
 }: {
   row: CatalogRow;
   pkg: PackageView | null;
-  /** The delete was asked of Headstart: the packages are read again once it is answered. */
+  /** Something was asked of Headstart: the packages are read again once it is answered. */
   onAsked: (asked: Promise<unknown>) => void;
   onClose: () => void;
 }) {
@@ -97,10 +97,48 @@ export function PackageDialog({
                 </p>
               </Problem>
             )}
+            {!pkg.dev && <Prereleases pkg={pkg} onAsked={onAsked} />}
             {pkg.here !== null && <PackageSettings pkg={pkg} />}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+/** Whether the package takes its pre-releases, and the one that is out. */
+function Prereleases({ pkg, onAsked }: { pkg: PackageView; onAsked: (asked: Promise<unknown>) => void }) {
+  const [changing, setChanging] = useState(false);
+  const [error, setError] = useState<Told | null>(null);
+  const change = (on: boolean) => {
+    setError(null);
+    setChanging(true);
+    const asked = ipc.followPrereleases(pkg.id, on);
+    onAsked(asked);
+    asked.catch((e) => setError(problemOf(e))).finally(() => setChanging(false));
+  };
+  return (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div id="prereleases-label" className="text-sm font-medium text-ink">
+            {t("package.prerelease.label")}
+          </div>
+          <div id="prereleases-help" className="text-xs text-muted">
+            <p>{t("package.prerelease.help")}</p>
+            <p className="mt-0.5">{pkg.prerelease === null ? t("package.prerelease.none") : t("package.prerelease.out", { version: pkg.prerelease })}</p>
+          </div>
+        </div>
+        <Switch on={pkg.prereleases} disabled={changing || pkg.downloading !== null} labelledBy="prereleases-label" describedBy="prereleases-help" onChange={change} />
+      </div>
+      {error && (
+        <Problem>
+          <p>{t("package.prerelease.error")}</p>
+          <p>
+            <Said msg={error} />
+          </p>
+        </Problem>
+      )}
+    </>
   );
 }

@@ -24,7 +24,7 @@ function Starting({ downloading }: { downloading: boolean }) {
 /** Where a game's head tracking download is: coming in, failed, or behind the catalog. Nothing
  * is said of one not downloaded yet, which Play downloads before it starts the game. A dev
  * build's tile names the build, with its version, and offers it while an earlier dev build is
- * the one here. */
+ * the one here. A pre-release the player chose to get is named too. */
 function PackageLine({ pkg, onDownload }: { pkg: PackageView; onDownload: (pkg: PackageView) => void }) {
   const behind = pkg.dev && pkg.here !== null && pkg.here !== pkg.latest;
   if (pkg.downloading) {
@@ -64,6 +64,9 @@ function PackageLine({ pkg, onDownload }: { pkg: PackageView; onDownload: (pkg: 
   }
   if (pkg.dev) {
     return <p className="-mt-0.5 text-[11px] text-muted">{t("tile.package.dev", { version: pkg.here ?? pkg.latest })}</p>;
+  }
+  if (pkg.here !== null && pkg.here_prerelease) {
+    return <p className="-mt-0.5 text-[11px] text-muted">{t("tile.package.prerelease", { version: pkg.here })}</p>;
   }
   return null;
 }

@@ -365,7 +365,7 @@ describe("the Games page", () => {
       games: [{ name: "Project Zomboid", exes: ["ProjectZomboid64.exe"], java_mains: [], stores: { steam: 108600 }, package: "zomboid" }],
       others: [],
     };
-    const pkg: PackageView = { id: "zomboid", name: "Zomboid Head Tracking", game: "Project Zomboid", latest: "0.7.0", dev: false, here: null, downloading: null, error: null };
+    const pkg: PackageView = { id: "zomboid", name: "Zomboid Head Tracking", game: "Project Zomboid", latest: "0.7.0", dev: false, here: null, here_prerelease: false, prereleases: false, prerelease: null, downloading: null, error: null };
     const show = (p: PackageView, onPackageAsked = vi.fn()) =>
       act(async () =>
         root.render(
@@ -428,7 +428,7 @@ describe("the Games page", () => {
       games: [{ name: "Project Zomboid", exes: ["ProjectZomboid64.exe"], java_mains: [], stores: { steam: 108600 }, package: "zomboid" }],
       others: [],
     };
-    const pkg: PackageView = { id: "zomboid", name: "Zomboid Head Tracking", game: "Project Zomboid", latest: "0.7.0", dev: false, here: "0.7.0", downloading: null, error: null };
+    const pkg: PackageView = { id: "zomboid", name: "Zomboid Head Tracking", game: "Project Zomboid", latest: "0.7.0", dev: false, here: "0.7.0", here_prerelease: false, prereleases: false, prerelease: null, downloading: null, error: null };
     const asked = vi.fn();
     const show = (p: PackageView) =>
       act(async () =>
@@ -507,7 +507,7 @@ describe("the Games page", () => {
     const keys = ["java/Project Zomboid", `java/${DEV}`];
     ipc.installedGames.mockResolvedValue({ games: Object.fromEntries(keys.map((k) => [k, "Steam"])), on_disk: keys, problems: [] });
     ipc.boxArt.mockResolvedValue({ found: [], unavailable: [], problems: [] });
-    const released: PackageView = { id: "zomboid", name: "Zomboid Head Tracking", game: "Project Zomboid", latest: "0.7.0", dev: false, here: "0.7.0", downloading: null, error: null };
+    const released: PackageView = { id: "zomboid", name: "Zomboid Head Tracking", game: "Project Zomboid", latest: "0.7.0", dev: false, here: "0.7.0", here_prerelease: false, prereleases: false, prerelease: null, downloading: null, error: null };
     const dev: PackageView = { ...released, latest: "0.7.1-nightly.5", dev: true, here: null };
     const show = (d: PackageView, games: GameRow[] = []) =>
       act(async () =>
@@ -550,6 +550,11 @@ describe("the Games page", () => {
     expect(ipc.downloadPackage).toHaveBeenCalledWith("zomboid", true);
     await show({ ...dev, here: "0.7.1-nightly.4", error: "the server said 404" });
     expect(lines(DEV)).toContain("Download failed. Try again");
+
+    released.here = "0.7.1-nightly.4";
+    released.here_prerelease = true;
+    await show(dev);
+    expect(lines("Project Zomboid"), "a pre-release the player chose to get is named").toEqual(["Pre-release 0.7.1-nightly.4"]);
 
     // A running Project Zomboid is the released game's, however it was started.
     const running = { pid: 7, name: "ProjectZomboid64", java_main: null, info: { supported: true, profile: { state: "named", game: "Project Zomboid" } } } as unknown as GameRow;

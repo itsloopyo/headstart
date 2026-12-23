@@ -31,7 +31,7 @@ afterEach(() => {
   setLanguage("en");
 });
 
-const pkg: PackageView = { id: "zomboid", name: "Zomboid Head Tracking", game: "Project Zomboid", latest: "0.7.0", dev: false, here: "0.7.0", downloading: null, error: null };
+const pkg: PackageView = { id: "zomboid", name: "Zomboid Head Tracking", game: "Project Zomboid", latest: "0.7.0", dev: false, here: "0.7.0", here_prerelease: false, prereleases: false, prerelease: null, downloading: null, error: null };
 
 const base = { help: "", followsDefaults: false, live: true, held: { state: "missing" } } as const;
 const rows: PackageRow[] = [

@@ -701,6 +701,8 @@ export const ipc = {
   packageState: () => invoke<PackagesView>("package_state"),
   /** Downloads a package, or with `dev` its dev build, which only a development build of Headstart does. */
   downloadPackage: (id: string, dev: boolean) => invoke<void>("download_package", { id, dev }),
+  /** Has a package take its pre-releases too, or only its releases, and brings in the version that then is the one to load. */
+  followPrereleases: (id: string, on: boolean) => invoke<void>("follow_prereleases", { id, on }),
   /** Deletes what was downloaded of a package, or with `dev` of its dev build. Play downloads it again. */
   deletePackage: (id: string, dev: boolean) => invoke<void>("delete_package", { id, dev }),
   /** Deletes every downloaded package. */
@@ -1080,6 +1082,12 @@ export interface PackageView {
   dev: boolean;
   /** The version loaded next, when one is downloaded. */
   here: string | null;
+  /** `here` is a pre-release. */
+  here_prerelease: boolean;
+  /** The player has the package take its pre-releases. */
+  prereleases: boolean;
+  /** The version of the pre-release that is out now and newer than the release, taken or not. */
+  prerelease: string | null;
   /** Bytes in and to come, while it downloads. */
   downloading: [number, number] | null;
   error: Told | null;

@@ -8,6 +8,10 @@
 //! downloaded when this PC has no version of it or an older one than the catalog names, and a
 //! newer version of one already here is downloaded as soon as a catalog names it. A development build also
 //! keeps each package's dev build, beside the released one and never in its place.
+//!
+//! A player can have a game's package take its pre-releases (`follow_prereleases`), in any build
+//! of Headstart. The dev release is then the one the package's released line follows for as long
+//! as it is the later build (`Entry::prerelease`), and the stable release is again once it is out.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -25,8 +29,9 @@ use headstart_core::process;
 use headstart_core::stores::StoreIds;
 use parking_lot::{Condvar, Mutex};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 
+use crate::settings::{Edit, Key, Setting};
 use crate::App;
 
 const REFRESH_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
@@ -42,13 +47,31 @@ fn fetch_due(last: Option<Instant>, now: Instant) -> bool {
     last.is_none_or(|last| now.saturating_duration_since(last) >= FETCH_FOR_A_GAME_EVERY)
 }
 
-/// The release of `entry` that `line` holds: its stable release, or its dev release. A package
-/// with no dev release has no dev build, and its stable release never stands in for one.
-fn release_on(entry: &Entry, line: Line) -> Option<&Release> {
+/// The release of `entry` that `line` holds: its stable release, or its dev release. With
+/// `early`, the player's yes to the package's pre-releases, the released line holds the dev
+/// release while it is the later build. A package with no dev release has no dev build, and its
+/// stable release never stands in for one.
+fn release_on(entry: &Entry, line: Line, early: bool) -> Option<&Release> {
     match line {
-        Line::Released => entry.channels.stable.as_ref(),
+        Line::Released => entry.prerelease().filter(|_| early).or(entry.channels.stable.as_ref()),
         Line::Development => entry.channels.dev.as_ref(),
     }
+}
+
+/// The key of `entry`'s game in the catalog of games, which the settings name it by.
+fn game_key(entry: &Entry) -> String {
+    format!("{}/{}", entry.kind.backend(), entry.game.name)
+}
+
+/// Whether `version` names a pre-release: it has a suffix, as a nightly's does.
+fn is_prerelease(version: &str) -> bool {
+    version.contains('-')
+}
+
+/// Whether the player has `entry`'s package take its pre-releases too.
+fn early(app: &AppHandle, entry: &Entry) -> Result<bool, String> {
+    let key = game_key(entry);
+    app.state::<App>().settings_with(|f| f.prerelease_game(&key))
 }
 
 /// The catalog's name for the channel that holds `line`.
@@ -71,14 +94,27 @@ fn line_of(dev: bool) -> Line {
 /// The releases of `entry` this build of Headstart lists, downloads and updates, each with the
 /// line that holds it: the stable release, and in a build that shows pre-release games
 /// (`prerelease_shown`, `crate::PRERELEASE_SHOWN`) the dev release beside it.
-fn followed(entry: &Entry, prerelease_shown: bool) -> Vec<(Line, &Release)> {
+fn followed(entry: &Entry, prerelease_shown: bool, early: bool) -> Vec<(Line, &Release)> {
     let lines: &[Line] = if prerelease_shown { &[Line::Released, Line::Development] } else { &[Line::Released] };
-    lines.iter().filter_map(|&line| release_on(entry, line).map(|r| (line, r))).collect()
+    lines.iter().filter_map(|&line| release_on(entry, line, early).map(|r| (line, r))).collect()
 }
 
 enum Download {
     Running(Progress),
-    Failed(Msg),
+    /// Why it failed, and the version it was of, where it got as far as having one.
+    Failed(Msg, Option<String>),
+}
+
+/// Whether `download` failed for the version `named`, or for a reason that is no version's own.
+/// A failure says nothing about a version the catalog named after it.
+fn failed_for(download: Option<&Download>, named: Option<&str>) -> bool {
+    matches!(download, Some(Download::Failed(_, of)) if of.is_none() || of.as_deref() == named)
+}
+
+/// Whether the version `named` is downloaded because the one before it failed to: `here` is then
+/// still the version from before both.
+fn follows_a_failure(download: Option<&Download>, here: &str, named: Option<&str>) -> bool {
+    matches!((download, named), (Some(Download::Failed(_, Some(of))), Some(named)) if of != named && here != named)
 }
 
 /// A running game whose package is downloading, turned on once it is in.
@@ -215,16 +251,30 @@ fn update_downloaded(app: &AppHandle, before: &Catalog, now: &Catalog) {
         }
     };
     for entry in &now.packages {
-        for (line, _) in followed(entry, crate::PRERELEASE_SHOWN) {
+        let early = match early(app, entry) {
+            Ok(early) => early,
+            // Headstart's window says what is wrong with settings.toml.
+            Err(e) => {
+                crate::applog::line(&format!("packages: no updates were looked for, as the settings could not be read: {e}"));
+                return;
+            }
+        };
+        for (line, release) in followed(entry, crate::PRERELEASE_SHOWN, early) {
             match store.current(entry, line) {
-                Ok(Some(here)) if updates(before.get(&entry.id), entry, &here.manifest.version, line) => download(app, entry, line),
-                Ok(_) => {}
+                Ok(Some(here)) => {
+                    let here = &here.manifest.version;
+                    let after_failure = follows_a_failure(packages.downloads.lock().get(&(entry.id.clone(), line)), here, Some(&release.version));
+                    if after_failure || updates(before.get(&entry.id), entry, here, line, early) {
+                        download(app, entry, line);
+                    }
+                }
+                Ok(None) => {}
                 // A current version that cannot be read may be downloading again right now.
                 Err(e) => {
                     let mut downloads = packages.downloads.lock();
                     let key = (entry.id.clone(), line);
                     if !matches!(downloads.get(&key), Some(Download::Running(_))) {
-                        downloads.insert(key, Download::Failed(e.into()));
+                        downloads.insert(key, Download::Failed(e.into(), None));
                     }
                 }
             }
@@ -235,8 +285,8 @@ fn update_downloaded(app: &AppHandle, before: &Catalog, now: &Catalog) {
 /// Whether the package at `here` on `line` is updated to the version `now` names for that
 /// line: `here` is the version the catalog before (`before`) named for it, and `now` names
 /// another.
-fn updates(before: Option<&Entry>, now: &Entry, here: &str, line: Line) -> bool {
-    let named = |e: &Entry| release_on(e, line).map(|r| r.version.clone());
+fn updates(before: Option<&Entry>, now: &Entry, here: &str, line: Line, early: bool) -> bool {
+    let named = |e: &Entry| release_on(e, line, early).map(|r| r.version.clone());
     let Some(was) = before.and_then(named) else { return false };
     was == here && named(now).is_some_and(|v| v != was)
 }
@@ -247,24 +297,35 @@ fn updates(before: Option<&Entry>, now: &Entry, here: &str, line: Line) -> bool 
 fn download(app: &AppHandle, entry: &Entry, line: Line) {
     let packages = app.state::<Packages>();
     let key = (entry.id.clone(), line);
-    let Some(release) = release_on(entry, line).cloned() else {
-        packages.downloads.lock().insert(key, Download::Failed(msg!("package.error.not_listed", name = &entry.name).because(format!("no {} release", channel(line)))));
-        return;
-    };
-    {
+    let release = {
+        // The release is picked under the lock `follow_prereleases` changes the choice under, so a
+        // download is never of what the player has just turned away from.
         let mut downloads = packages.downloads.lock();
         if matches!(downloads.get(&key), Some(Download::Running(_))) {
             return;
         }
+        let release = match early(app, entry) {
+            Ok(early) => release_on(entry, line, early).cloned(),
+            Err(e) => {
+                downloads.insert(key, Download::Failed(e.into(), None));
+                return;
+            }
+        };
+        let Some(release) = release else {
+            downloads.insert(key, Download::Failed(msg!("package.error.not_listed", name = &entry.name).because(format!("no {} release", channel(line))), None));
+            return;
+        };
         downloads.insert(key.clone(), Download::Running(Progress { done: 0, total: 0 }));
-    }
+        release
+    };
     let listed = entry;
+    let version = release.version.clone();
     let name = entry.name.clone();
     let (handle, entry, running) = (app.clone(), entry.clone(), key.clone());
     let spawned = std::thread::Builder::new().name(format!("package-{}", entry.id)).spawn(move || {
         let packages = handle.state::<Packages>();
         // Play waits for this download to end, so a panic in it has to end it too.
-        let mut ended = Ended { packages: &packages, key: running.clone(), settled: false };
+        let mut ended = Ended { packages: &packages, key: running.clone(), version: release.version.clone(), settled: false };
         let got = {
             let _one = packages.one_download.lock();
             packages.store().and_then(|store| {
@@ -284,7 +345,10 @@ fn download(app: &AppHandle, entry: &Entry, line: Line) {
         // the same key to start, and its Running is not this one's to mark failed.
         match got {
             Ok(()) => {
-                crate::applog::line(&format!("package {}: {} is now current on {}", entry.id, release.version, channel(line)));
+                crate::applog::line(&match line {
+                    Line::Released => format!("package {}: {} is now current", entry.id, release.version),
+                    Line::Development => format!("package {}: {} is now current for its dev build's tile", entry.id, release.version),
+                });
                 packages.downloads.lock().remove(&running);
                 ended.settled = true;
                 packages.download_ended.notify_all();
@@ -292,7 +356,7 @@ fn download(app: &AppHandle, entry: &Entry, line: Line) {
             }
             Err(e) => {
                 let why = msg!("package.error.download_version", name = &entry.name, version = &release.version).because(e);
-                packages.downloads.lock().insert(running, Download::Failed(why.clone()));
+                packages.downloads.lock().insert(running, Download::Failed(why.clone(), Some(release.version.clone())));
                 ended.settled = true;
                 packages.download_ended.notify_all();
                 failed(&handle, &entry, line, &why);
@@ -301,7 +365,7 @@ fn download(app: &AppHandle, entry: &Entry, line: Line) {
     });
     if let Err(e) = spawned {
         let why = msg!("package.error.download", name = name).because(e);
-        packages.downloads.lock().insert(key, Download::Failed(why.clone()));
+        packages.downloads.lock().insert(key, Download::Failed(why.clone(), Some(version)));
         packages.download_ended.notify_all();
         failed(app, listed, line, &why);
     }
@@ -312,6 +376,7 @@ fn download(app: &AppHandle, entry: &Entry, line: Line) {
 struct Ended<'a> {
     packages: &'a Packages,
     key: (String, Line),
+    version: String,
     settled: bool,
 }
 
@@ -322,7 +387,7 @@ impl Drop for Ended<'_> {
         }
         let mut downloads = self.packages.downloads.lock();
         if matches!(downloads.get(&self.key), Some(Download::Running(_))) {
-            downloads.insert(self.key.clone(), Download::Failed(msg!("package.error.fault")));
+            downloads.insert(self.key.clone(), Download::Failed(msg!("package.error.fault"), Some(self.version.clone())));
         }
         self.packages.download_ended.notify_all();
     }
@@ -352,7 +417,7 @@ pub fn bring_in(app: &AppHandle, id: &str, dev: bool) -> Result<(), Msg> {
     let key = (id.to_string(), line);
     // A current version that cannot be read is put right by downloading it again.
     let current = store.current(entry, line).ok().flatten().map(|i| i.manifest.version);
-    let mut waited = match release_on(entry, line) {
+    let mut waited = match release_on(entry, line, early(app, entry)?) {
         Some(named) => {
             let on_disk = package::version_dir(store.root(), id, &named.version).join(package::MANIFEST_FILE).is_file();
             play_downloads(current.as_deref(), &named.version, on_disk)
@@ -371,7 +436,7 @@ pub fn bring_in(app: &AppHandle, id: &str, dev: bool) -> Result<(), Msg> {
             packages.download_ended.wait(&mut downloads);
         }
         match downloads.get(&key) {
-            Some(Download::Failed(why)) if waited => Some(why.clone()),
+            Some(Download::Failed(why, _)) if waited => Some(why.clone()),
             _ => None,
         }
     };
@@ -551,9 +616,9 @@ pub fn ready_for(app: &AppHandle, pid: u32, by_hand: Option<(bool, bool)>) -> Re
     let line = line_for(&packages.dev_started.lock(), pid, started, crate::PRERELEASE_SHOWN);
     let store = packages.store()?;
     let here = store.current(entry, line).map_err(|e| e.to_string())?;
-    let named = release_on(entry, line)
+    let named = release_on(entry, line, early(app, entry)?)
         .map(|r| (r.version.as_str(), package::version_dir(store.root(), &entry.id, &r.version).join(package::MANIFEST_FILE).is_file()));
-    let download_failed = matches!(packages.downloads.lock().get(&(entry.id.clone(), line)), Some(Download::Failed(_)));
+    let download_failed = failed_for(packages.downloads.lock().get(&(entry.id.clone(), line)), named.map(|(v, _)| v));
     if loads_here(here.as_ref().map(|i| i.manifest.version.as_str()), named, download_failed) {
         packages.waiting.lock().remove(&pid);
         let here = here.expect("loads_here is false with no version here");
@@ -565,7 +630,7 @@ pub fn ready_for(app: &AppHandle, pid: u32, by_hand: Option<(bool, bool)>) -> Re
     packages.waiting.lock().insert(pid, Waiting { started, by_hand, line });
     download(app, entry, line);
     let why = match packages.downloads.lock().get(&(entry.id.clone(), line)) {
-        Some(Download::Failed(why)) => msg!("package.error.this_game", why = why.clone()),
+        Some(Download::Failed(why, _)) => msg!("package.error.this_game", why = why.clone()),
         _ => msg!("enable.downloading", name = &entry.name),
     };
     note_while_waiting(app, pid, why.clone());
@@ -624,6 +689,12 @@ pub struct PackageView {
     dev: bool,
     /// The version loaded next, when one is downloaded.
     here: Option<String>,
+    /// `here` is a pre-release.
+    here_prerelease: bool,
+    /// The player has the package take its pre-releases.
+    prereleases: bool,
+    /// The version of the pre-release the catalog has now, whether or not the player takes it.
+    prerelease: Option<String>,
     /// Bytes in and to come of a download running now.
     downloading: Option<(u64, u64)>,
     error: Option<Msg>,
@@ -631,10 +702,10 @@ pub struct PackageView {
 
 /// The view of `release`, the one of `entry` that `line` holds: `here` is the version current
 /// on that line, and `download` its download when one runs or failed.
-fn view(entry: &Entry, line: Line, release: &Release, here: Option<String>, download: Option<&Download>) -> PackageView {
+fn view(entry: &Entry, line: Line, release: &Release, early: bool, here: Option<String>, download: Option<&Download>) -> PackageView {
     let (downloading, error) = match download {
         Some(Download::Running(progress)) => (Some((progress.done, progress.total)), None),
-        Some(Download::Failed(why)) => (None, Some(why.clone())),
+        Some(Download::Failed(why, _)) => (None, Some(why.clone())),
         None => (None, None),
     };
     PackageView {
@@ -643,7 +714,10 @@ fn view(entry: &Entry, line: Line, release: &Release, here: Option<String>, down
         game: entry.game.name.clone(),
         latest: release.version.clone(),
         dev: line == Line::Development,
+        here_prerelease: here.as_deref().is_some_and(is_prerelease),
         here,
+        prereleases: early,
+        prerelease: entry.prerelease().map(|r| r.version.clone()),
         downloading,
         error,
     }
@@ -668,14 +742,15 @@ pub async fn package_state(app: AppHandle) -> Result<PackagesView, Msg> {
         let store = packages.store()?;
         let mut out = Vec::new();
         for entry in &catalog.packages {
-            for (line, release) in followed(entry, crate::PRERELEASE_SHOWN) {
+            let early = early(&app, entry)?;
+            for (line, release) in followed(entry, crate::PRERELEASE_SHOWN, early) {
                 // A current version that cannot be read is that tile's error, with its Try again
                 // to put it right, and leaves every other tile its line.
                 let (here, unreadable) = match store.current(entry, line) {
                     Ok(installed) => (installed.map(|i| i.manifest.version), None),
                     Err(e) => (None, Some(e.into())),
                 };
-                let mut view = view(entry, line, release, here, packages.downloads.lock().get(&(entry.id.clone(), line)));
+                let mut view = view(entry, line, release, early, here, packages.downloads.lock().get(&(entry.id.clone(), line)));
                 if view.downloading.is_none() && view.error.is_none() {
                     view.error = unreadable;
                 }
@@ -690,16 +765,96 @@ pub async fn package_state(app: AppHandle) -> Result<PackagesView, Msg> {
 
 /// Downloads a package the player asked for on its game's tile, after a download that failed
 /// or for a dev build behind the catalog's: the released package, or with `dev` its dev build,
-/// which only a development build of Headstart downloads.
+/// which only a development build of Headstart downloads. The catalog is fetched first: a dev
+/// release's files are replaced by the next one's, so what an older catalog names may be gone.
 #[tauri::command]
-pub fn download_package(app: AppHandle, packages: State<'_, Packages>, id: String, dev: bool) -> Result<(), Msg> {
+pub async fn download_package(app: AppHandle, id: String, dev: bool) -> Result<(), Msg> {
     if dev && !crate::PRERELEASE_SHOWN {
         return Err("Only a development build of HeadStart downloads a package's dev build".into());
     }
-    let catalog = packages.catalog().ok_or_else(|| msg!("package.error.no_catalog"))?;
-    let entry = catalog.get(&id).ok_or_else(|| msg!("package.error.not_listed", name = &id))?;
-    download(&app, entry, line_of(dev));
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        // Offline, the catalog kept is used, and the Games page says why.
+        let _ = refresh(&app, &Known::from_os().map_err(|e| e.to_string())?.catalog());
+        let catalog = app.state::<Packages>().catalog().ok_or_else(|| msg!("package.error.no_catalog"))?;
+        let entry = catalog.get(&id).ok_or_else(|| msg!("package.error.not_listed", name = &id))?;
+        download(&app, entry, line_of(dev));
+        Ok(())
+    })
+    .await
+    .map_err(|e| Msg::from(e.to_string()))?
+}
+
+/// The release that the player's choice of pre-releases (`on`) puts in place of the version `here`:
+/// turned on, the pre-release that is out; turned off, the release in place of a pre-release. A
+/// version that cannot be read is put right. `None` leaves what is here: nothing, which Play
+/// downloads, the right version already, or a release the player went back to.
+fn put_in_place<'a>(entry: &'a Entry, on: bool, here: Result<Option<&str>, ()>) -> Option<&'a Release> {
+    let named = if on { entry.prerelease() } else { entry.channels.stable.as_ref() }?;
+    let moves = match here {
+        Ok(None) => false,
+        Ok(Some(here)) => here != named.version && (on || is_prerelease(here)),
+        Err(()) => true,
+    };
+    moves.then_some(named)
+}
+
+/// Has the package `id` take its pre-releases too, or with `on` false only its releases, and
+/// brings in the version that then is the one to load (`put_in_place`). One that is on this PC
+/// is made current before this returns: Play takes a named version that is here and not current
+/// for one the player went back from, and would leave it. The catalog is fetched after that,
+/// for a pre-release put out since the last fetch. Refused while the package downloads, whose
+/// version would become current after this.
+#[tauri::command]
+pub async fn follow_prereleases(app: AppHandle, id: String, on: bool) -> Result<(), Msg> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let packages = app.state::<Packages>();
+        let catalog = packages.catalog().ok_or_else(|| msg!("package.error.no_catalog"))?;
+        let entry = catalog.get(&id).ok_or_else(|| msg!("package.error.not_listed", name = &id))?;
+        // Opened first, so a store the command line has open refuses the change whole.
+        let store = packages.store()?;
+        let game = game_key(entry);
+        let edit = if on { Edit::Set { setting: Setting::PrereleaseGame(game) } } else { Edit::Reset { key: Key::PrereleaseGame { game } } };
+        let here = |entry: &Entry| store.current(entry, Line::Released).map(|i| i.map(|i| i.manifest.version)).map_err(|_| ());
+        // The download at the end is made for what was asked for here, whatever the fetch then names:
+        // it checks the files of a version made current here too, and one still here costs nothing.
+        let wanted = {
+            let mut downloads = packages.downloads.lock();
+            let key = (id.clone(), Line::Released);
+            if matches!(downloads.get(&key), Some(Download::Running(_))) {
+                return Err(msg!("package.error.downloading"));
+            }
+            app.state::<App>().change_settings(&edit).map_err(|e| e.message)?;
+            // A download that failed was of the version the choice before this one named.
+            let had_failed = downloads.remove(&key).is_some();
+            let here = here(entry);
+            let release = put_in_place(entry, on, here.as_ref().map(Option::as_deref).map_err(|_| ()));
+            if let Some(release) = release {
+                if package::version_dir(store.root(), &id, &release.version).join(package::MANIFEST_FILE).is_file() {
+                    // The download below tries it again, and its failure shows on the tile.
+                    if let Err(e) = store.make_current(&id, &release.version, Line::Released) {
+                        crate::applog::line(&format!("package {id}: {} could not be made current: {e}", release.version));
+                    }
+                }
+            }
+            // With nothing here, a game that is running may be waiting for the one that failed.
+            release.is_some() || (had_failed && here == Ok(None))
+        };
+        crate::applog::line(&format!("package {id}: pre-releases {}", if on { "on" } else { "off" }));
+        // The choice is made, and a window that does not hear of it reads it with the packages.
+        if let Err(e) = app.emit("settings-changed", ()) {
+            crate::applog::line(&format!("telling HeadStart's window the settings changed: {e}"));
+        }
+        // Offline, the catalog kept is used, and the Games page says why.
+        let _ = refresh(&app, &Known::from_os().map_err(|e| e.to_string())?.catalog());
+        let catalog = packages.catalog().ok_or_else(|| msg!("package.error.no_catalog"))?;
+        let entry = catalog.get(&id).ok_or_else(|| msg!("package.error.not_listed", name = &id))?;
+        if wanted || put_in_place(entry, on, here(entry).as_ref().map(Option::as_deref).map_err(|_| ())).is_some() {
+            download(&app, entry, Line::Released);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| Msg::from(e.to_string()))?
 }
 
 /// Deletes what was downloaded of one package's line (`only`), or of every package. Refused
@@ -820,10 +975,10 @@ mod tests {
         let key = ("zomboid".to_string(), Line::Released);
         let running = |p: &Packages| matches!(p.downloads.lock().get(&key), Some(Download::Running(_)));
         packages.downloads.lock().insert(key.clone(), Download::Running(Progress { done: 0, total: 0 }));
-        drop(Ended { packages: &packages, key: key.clone(), settled: true });
+        drop(Ended { packages: &packages, key: key.clone(), version: "0.3.0".into(), settled: true });
         assert!(running(&packages), "another download's Running was marked failed");
-        drop(Ended { packages: &packages, key: key.clone(), settled: false });
-        assert!(matches!(packages.downloads.lock().get(&key), Some(Download::Failed(_))));
+        drop(Ended { packages: &packages, key: key.clone(), version: "0.3.0".into(), settled: false });
+        assert!(matches!(packages.downloads.lock().get(&key), Some(Download::Failed(..))));
     }
 
     fn catalog() -> Catalog {
@@ -855,12 +1010,12 @@ mod tests {
     #[test]
     fn only_the_version_the_catalog_named_is_updated() {
         let (old, new) = (entry(Some("0.3.0")), entry(Some("0.4.0")));
-        assert!(updates(Some(&old), &new, "0.3.0", Line::Released));
-        assert!(!updates(Some(&new), &new, "0.4.0", Line::Released), "nothing new");
-        assert!(!updates(Some(&old), &new, "0.2.0", Line::Released), "a rollback stays");
-        assert!(!updates(Some(&old), &new, "0.3.1-dev.5", Line::Released), "a dev install stays");
-        assert!(!updates(None, &new, "0.3.0", Line::Released), "no catalog before says what was named");
-        assert!(!updates(Some(&old), &entry(None), "0.3.0", Line::Released), "the catalog names no stable version now");
+        assert!(updates(Some(&old), &new, "0.3.0", Line::Released, false));
+        assert!(!updates(Some(&new), &new, "0.4.0", Line::Released, false), "nothing new");
+        assert!(!updates(Some(&old), &new, "0.2.0", Line::Released, false), "a rollback stays");
+        assert!(!updates(Some(&old), &new, "0.3.1-dev.5", Line::Released, false), "a dev install stays");
+        assert!(!updates(None, &new, "0.3.0", Line::Released, false), "no catalog before says what was named");
+        assert!(!updates(Some(&old), &entry(None), "0.3.0", Line::Released, false), "the catalog names no stable version now");
     }
 
     #[test]
@@ -916,16 +1071,16 @@ mod tests {
     #[test]
     fn each_line_is_updated_only_to_its_own_release() {
         let (first, second) = (on_both(Some("0.3.0"), Some("0.3.1-dev.5")), on_both(Some("0.3.0"), Some("0.3.1-dev.6")));
-        assert!(updates(Some(&first), &second, "0.3.1-dev.5", Line::Development));
-        assert!(!updates(Some(&first), &second, "0.3.0", Line::Released), "the released package never takes a dev release");
-        assert!(!updates(Some(&entry(Some("0.3.0"))), &first, "0.3.0", Line::Development), "a stable version is not a dev build's to update");
-        assert!(!updates(Some(&second), &entry(Some("0.4.0")), "0.3.1-dev.6", Line::Development), "the dev release was taken down, and stable does not stand in");
-        assert!(updates(Some(&second), &on_both(Some("0.4.0"), Some("0.3.1-dev.6")), "0.3.0", Line::Released));
+        assert!(updates(Some(&first), &second, "0.3.1-dev.5", Line::Development, false));
+        assert!(!updates(Some(&first), &second, "0.3.0", Line::Released, false), "the released package never takes a dev release");
+        assert!(!updates(Some(&entry(Some("0.3.0"))), &first, "0.3.0", Line::Development, false), "a stable version is not a dev build's to update");
+        assert!(!updates(Some(&second), &entry(Some("0.4.0")), "0.3.1-dev.6", Line::Development, false), "the dev release was taken down, and stable does not stand in");
+        assert!(updates(Some(&second), &on_both(Some("0.4.0"), Some("0.3.1-dev.6")), "0.3.0", Line::Released, false));
     }
 
     #[test]
     fn a_dev_release_is_followed_beside_the_stable_one_only_where_pre_release_is_shown() {
-        let lines = |e: &Entry, shown: bool| followed(e, shown).into_iter().map(|(l, r)| (l, r.version.clone())).collect::<Vec<_>>();
+        let lines = |e: &Entry, shown: bool| followed(e, shown, false).into_iter().map(|(l, r)| (l, r.version.clone())).collect::<Vec<_>>();
         let both = on_both(Some("0.3.0"), Some("0.3.1-dev.5"));
         assert_eq!(lines(&both, false), [(Line::Released, "0.3.0".to_string())]);
         assert_eq!(lines(&both, true), [(Line::Released, "0.3.0".to_string()), (Line::Development, "0.3.1-dev.5".to_string())]);
@@ -941,13 +1096,71 @@ mod tests {
         let downloads = BTreeMap::from([(("zomboid".to_string(), Line::Development), Download::Running(Progress { done: 1, total: 4 }))]);
         let here = |line: Line| (line == Line::Released).then(|| "0.3.0".to_string());
         let views: Vec<_> =
-            followed(&both, true).into_iter().map(|(line, r)| view(&both, line, r, here(line), downloads.get(&("zomboid".to_string(), line)))).collect();
+            followed(&both, true, false).into_iter().map(|(line, r)| view(&both, line, r, false, here(line), downloads.get(&("zomboid".to_string(), line)))).collect();
         let [released, dev] = views.as_slice() else { panic!("two views") };
         assert_eq!((released.dev, released.latest.as_str(), released.here.as_deref(), released.downloading), (false, "0.3.0", Some("0.3.0"), None));
         assert_eq!((dev.dev, dev.latest.as_str(), dev.here.as_deref(), dev.downloading), (true, "0.3.1-dev.5", None, Some((1, 4))));
         assert_eq!((dev.id.as_str(), released.id.as_str()), ("zomboid", "zomboid"));
-        let failed = Download::Failed("the server said 404".into());
-        assert_eq!(view(&both, Line::Released, both.channels.stable.as_ref().unwrap(), None, Some(&failed)).error, Some("the server said 404".into()));
+        let failed = Download::Failed("the server said 404".into(), None);
+        assert_eq!(view(&both, Line::Released, both.channels.stable.as_ref().unwrap(), false, None, Some(&failed)).error, Some("the server said 404".into()));
+    }
+
+    #[test]
+    fn pre_releases_come_in_place_of_the_release_only_while_they_are_the_later_build() {
+        let named = |e: &Entry, early: bool| release_on(e, Line::Released, early).map(|r| r.version.clone());
+        let nightly = "0.7.0-nightly.20261223.f28bd3d59";
+        let ahead = on_both(Some("0.7.0"), Some(nightly));
+        assert_eq!(named(&ahead, false).as_deref(), Some("0.7.0"), "nobody gets one without asking");
+        assert_eq!(named(&ahead, true).as_deref(), Some(nightly));
+        let overtaken = on_both(Some("0.7.1"), Some(nightly));
+        assert_eq!(named(&overtaken, true).as_deref(), Some("0.7.1"), "the release that followed takes its place");
+        assert_eq!(named(&entry(Some("0.7.0")), true).as_deref(), Some("0.7.0"), "no dev release");
+
+        assert!(updates(Some(&entry(Some("0.7.0"))), &ahead, "0.7.0", Line::Released, true), "the first pre-release after the choice");
+        assert!(!updates(Some(&entry(Some("0.7.0"))), &ahead, "0.7.0", Line::Released, false));
+        assert!(updates(Some(&ahead), &on_both(Some("0.7.0"), Some("0.7.0-nightly.20261224.0000000")), nightly, Line::Released, true), "the next one");
+        assert!(updates(Some(&ahead), &overtaken, nightly, Line::Released, true), "and the release after it");
+        assert_eq!(followed(&ahead, false, true).len(), 1, "a release build lists the game once, pre-releases or not");
+    }
+
+    #[test]
+    fn changing_the_choice_puts_its_version_in_place_and_leaves_a_release_the_player_went_back_to() {
+        let nightly = "0.7.0-nightly.2";
+        let e = on_both(Some("0.7.0"), Some(nightly));
+        let placed = |e: &Entry, on: bool, here: Result<Option<&str>, ()>| put_in_place(e, on, here).map(|r| r.version.clone());
+        assert_eq!(placed(&e, true, Ok(Some("0.7.0"))).as_deref(), Some(nightly));
+        assert_eq!(placed(&e, true, Ok(Some(nightly))), None, "already here");
+        assert_eq!(placed(&e, true, Ok(None)), None, "nothing here: Play downloads it");
+        assert_eq!(placed(&e, false, Ok(Some(nightly))).as_deref(), Some("0.7.0"));
+        assert_eq!(placed(&e, false, Ok(Some("0.7.0-nightly.1"))).as_deref(), Some("0.7.0"), "an earlier pre-release");
+        assert_eq!(placed(&e, false, Err(())).as_deref(), Some("0.7.0"), "what cannot be read is put right");
+        assert_eq!(placed(&e, false, Ok(Some("0.6.6"))), None, "a rollback stays");
+        assert_eq!(placed(&entry(Some("0.7.0")), true, Ok(Some("0.6.6"))), None, "a rollback stays while no pre-release is out");
+    }
+
+    #[test]
+    fn a_failed_download_stands_only_for_the_version_it_was_of() {
+        let failed = Download::Failed("the server said 404".into(), Some("0.7.0-nightly.2".into()));
+        assert!(failed_for(Some(&failed), Some("0.7.0-nightly.2")));
+        assert!(!failed_for(Some(&failed), Some("0.7.0-nightly.3")), "a game turned on now waits for the newer one");
+        assert!(failed_for(Some(&Download::Failed("no thread".into(), None)), Some("0.7.0-nightly.3")));
+        assert!(!failed_for(None, Some("0.7.0-nightly.2")));
+
+        assert!(follows_a_failure(Some(&failed), "0.7.0-nightly.1", Some("0.7.0-nightly.3")), "updates go on after one that failed");
+        assert!(!follows_a_failure(Some(&failed), "0.7.0-nightly.1", Some("0.7.0-nightly.2")), "the same one is not tried at every fetch");
+        assert!(!follows_a_failure(Some(&failed), "0.7.0", Some("0.7.0")));
+        assert!(!follows_a_failure(None, "0.7.0-nightly.1", Some("0.7.0-nightly.3")));
+    }
+
+    #[test]
+    fn a_view_says_when_the_version_here_is_a_pre_release() {
+        let both = on_both(Some("0.7.0"), Some("0.7.0-nightly.1"));
+        let shown = |early: bool, here: &str| {
+            let v = view(&both, Line::Released, release_on(&both, Line::Released, early).unwrap(), early, Some(here.into()), None);
+            (v.dev, v.latest, v.prereleases, v.prerelease, v.here_prerelease)
+        };
+        assert_eq!(shown(true, "0.7.0-nightly.1"), (false, "0.7.0-nightly.1".into(), true, Some("0.7.0-nightly.1".into()), true));
+        assert_eq!(shown(false, "0.7.0"), (false, "0.7.0".into(), false, Some("0.7.0-nightly.1".into()), false));
     }
 
     #[test]

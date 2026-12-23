@@ -780,6 +780,32 @@ mod tests {
     }
 
     #[test]
+    fn a_line_goes_to_pre_releases_and_back_to_the_release() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path().to_path_buf(), &mut || Ok(())).unwrap();
+        let mut files = Files::default();
+        let stable = release(&mut files, "1.0.0", b"code-1", b"art");
+        let take = |store: &Store, catalog: &Catalog, files: &Files| {
+            install(store, files, catalog).unwrap();
+            store.make_current("zomboid", &catalog.packages[0].channels.stable.as_ref().unwrap().version, Line::Released).unwrap();
+            assert!(store.prune().unwrap().is_empty());
+            files.fetched.borrow_mut().clear();
+        };
+        take(&store, &stable, &files);
+        let first = release(&mut files, "1.0.0-nightly.1", b"code-2", b"art");
+        take(&store, &first, &files);
+        install(&store, &files, &stable).unwrap();
+        assert!(files.fetched.borrow().is_empty(), "going back from the first pre-release downloads nothing");
+
+        let second = release(&mut files, "1.0.0-nightly.2", b"code-3", b"art");
+        take(&store, &second, &files);
+        install(&store, &files, &stable).unwrap();
+        assert_eq!(files.fetched.borrow().len(), 2, "after a second, its manifest and code come again, not the art");
+        take(&store, &stable, &files);
+        assert_eq!(store.current(&stable.packages[0], Line::Released).unwrap().unwrap().manifest.version, "1.0.0");
+    }
+
+    #[test]
     fn deleting_one_line_of_a_package_leaves_the_other_and_what_it_uses() {
         let tmp = tempfile::tempdir().unwrap();
         let store = Store::open(tmp.path().to_path_buf(), &mut || Ok(())).unwrap();

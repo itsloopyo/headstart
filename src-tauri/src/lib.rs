@@ -183,8 +183,8 @@ struct StoppedForExit {
 /// (target\debug) does, and lists pre-release games in their own section; a release build parks
 /// both: never turned on, and pre-release games never listed as supported. A development build
 /// also lists each catalog package's dev build as a pre-release game beside the released one,
-/// with a download and a Play of its own; a release build never lists, downloads or loads a
-/// dev build (`packages::followed`, `packages::line_for`).
+/// with a download and a Play of its own; a release build has no such tile, and loads a dev
+/// build only for a player who turned on that package's pre-releases (`packages::follow_prereleases`).
 pub const PRERELEASE_SHOWN: bool = cfg!(debug_assertions);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -291,6 +291,7 @@ pub fn run() {
             plugin_games::plugin_take_out,
             packages::package_state,
             packages::download_package,
+            packages::follow_prereleases,
             packages::delete_package,
             packages::delete_packages,
             packages::packages_size,

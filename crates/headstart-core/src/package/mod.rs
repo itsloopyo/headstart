@@ -403,6 +403,19 @@ pub fn app_version(version: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
+/// Whether a package's `dev` version was built after its `stable` one. A nightly is named after
+/// the release it was built on (`0.7.0-nightly.20261223.f28bd3d59`), so with the same numbers it
+/// is the later one; any other suffix names a build that came before the release. A version that
+/// does not start with `X.Y.Z` has no order, and is never the later one.
+fn later_build(dev: &str, stable: &str) -> bool {
+    let split = |v: &str| {
+        let (numbers, suffix) = v.split_once('-').unwrap_or((v, ""));
+        app_version(numbers).map(|n| (n, suffix.to_string()))
+    };
+    let (Some((dev, suffix)), Some((stable, _))) = (split(dev), split(stable)) else { return false };
+    dev > stable || (dev == stable && suffix.starts_with("nightly."))
+}
+
 impl From<Result<AppRelease, Error>> for AppEntry {
     fn from(read: Result<AppRelease, Error>) -> AppEntry {
         match read {
@@ -518,6 +531,12 @@ impl Entry {
             Channel::Stable => self.channels.stable.as_ref(),
             Channel::Dev => self.channels.dev.as_ref().or(self.channels.stable.as_ref()),
         }
+    }
+
+    /// The dev release, when it is a later build than the stable one or there is no stable one.
+    /// A dev release stays listed after the stable release that follows it.
+    pub fn prerelease(&self) -> Option<&Release> {
+        self.channels.dev.as_ref().filter(|dev| self.channels.stable.as_ref().is_none_or(|stable| later_build(&dev.version, &stable.version)))
     }
 }
 
@@ -959,6 +978,22 @@ jar = "Mod.jar"
         assert!(c.set_aside[0].why.contains("package later") && c.set_aside[0].why.contains("native-dll"), "{:?}", c.set_aside);
         let e = c.for_exe(Path::new(r"C:\g\later.exe")).unwrap_err().to_string();
         assert!(e.contains("cannot read"), "{e}");
+    }
+
+    #[test]
+    fn a_dev_release_is_a_pre_release_only_while_it_is_the_later_build() {
+        assert!(later_build("0.7.0-nightly.20261223.f28bd3d59", "0.7.0"), "a nightly is built on the release it is named after");
+        assert!(later_build("0.7.1-nightly.20261223.f28bd3d59", "0.7.0"));
+        assert!(later_build("0.10.0-dev.1", "0.9.0"), "by number, not by letter");
+        assert!(!later_build("0.6.2-nightly.20261203.74e767179", "0.7.0"), "the release overtook it");
+        assert!(!later_build("0.7.0-dev.5", "0.7.0"));
+        assert!(!later_build("0.7.0", "0.7.0"));
+        assert!(!later_build("nightly", "0.7.0"));
+
+        let mut e = Catalog::parse(&catalog_json(1)).unwrap().packages.remove(0);
+        assert_eq!(e.prerelease(), None, "no dev release");
+        e.channels.dev = e.channels.stable.take();
+        assert_eq!(e.prerelease(), e.channels.dev.as_ref(), "no stable release to be later than");
     }
 
     #[test]

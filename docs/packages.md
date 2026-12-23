@@ -26,6 +26,9 @@ into the running game.
 - **Settings.** Use the cog on the game's tile, or right-click it.
 - **Deleting.** That same dialog deletes one package. **Delete downloads** in Settings deletes them
   all. Close the game first. Play downloads the package again.
+- **Pre-release versions.** Turn on **Pre-release versions** under the cog on the game's tile to get
+  new versions before everyone else. The tile says when you're on one. When the release after it comes
+  out, HeadStart moves you to that. Turn it off to go back to the released version straight away.
 - **Going back a version.** `headstart-cli package rollback <id>`. HeadStart keeps the previous version
   on disk, so there's nothing to download. Your choice sticks until a newer version comes out.
 
@@ -64,7 +67,7 @@ They're in one file so a cache can't serve one catalog with another one's signat
       "kind": "java-agent",
       "channels": {
         "stable": { "version": "0.3.0", "manifest": { "url": "...", "sha256": "...", "size": 0 } },
-        "dev": { "version": "0.3.1-dev.5", "manifest": { "url": "...", "sha256": "...", "size": 0 } }
+        "dev": { "version": "0.3.0-nightly.20261203.74e767179", "manifest": { "url": "...", "sha256": "...", "size": 0 } }
       }
     }
   ]
@@ -122,7 +125,7 @@ repo makes a release, it asks that workflow to pin it. The workflow:
 3. writes the entry
 
 A version can't be reused for a different build. If a version is on both channels, both need the same
-manifest. So every dev build needs its own version, like `0.3.1-dev.5`.
+manifest. So every dev build needs its own version, like `0.3.0-nightly.20261203.74e767179`.
 
 ## The package manifest
 
@@ -278,8 +281,8 @@ from it. Play still checks for itself.
 
 ### Background updates
 
-HeadStart only updates a package in the background if you're on the stable version the last catalog
-named. It leaves a version you chose yourself alone, like a rollback or a `--channel dev` install. It
+HeadStart only updates a package in the background if you're on the version the last catalog named for
+you: the stable one, or the pre-release if you get those. It leaves a version you chose yourself alone, like a rollback or a `--channel dev` install. It
 never downloads a package you haven't used.
 
 ### Old versions
@@ -295,14 +298,35 @@ something still can't be deleted, the app says which version.
 
 `stable` follows a package's release tags. `dev` follows its nightly `dev` release.
 
-**Release builds of HeadStart only use stable.** If a package only has a dev release, its game isn't
-turned on, and its page says there's no stable release.
+**Release builds of HeadStart use stable, unless the player turns on Pre-release versions for that
+game** (`prerelease_games` in `settings.toml`, the `follow_prereleases` command). The game's package
+then takes the dev release for as long as it's the later build, and stable again once that has overtaken it.
+
+- A nightly is named after the release it was built on, so `0.7.0-nightly.20261223.f28bd3d59` is later
+  than `0.7.0` and earlier than `0.7.1`. Any other suffix, like `0.7.0-dev.5`, counts as earlier than
+  `0.7.0`.
+- It uses the same `current` and `previous` as the released package. An update, a failed download and
+  playing offline work the same as they do for a release.
+- Turning it off makes the released version current again. After one pre-release that version is still
+  on disk as `previous`. After more than one it's downloaded again, without the art.
+- Use the switch, not the settings file: going back is done as the switch is turned off.
+- A settings file is shared by both versions.
+
+If a package only has a dev release, its tile has no switch, its game isn't turned on, and its page
+says there's no stable release.
+
+### Putting out a pre-release
+
+In the package's repo, push the commit to try and run `pixi run release-nightly`. It builds and tests
+the package, replaces the repo's `dev` GitHub release, announces it on Discord and has the catalog list
+it. Players with Pre-release versions on get it at their next Play, or within six hours if HeadStart is
+running. Nobody else does. When it's good, release as normal, and they move to the release.
 
 **Development builds** (`pixi run dev`, `pixi run build debug`) use stable as well, but also list each
 dev release as a separate game, `<game> (dev build)`, among the pre-release games.
 
 - Only Play on that tile loads the dev build. It also works on a game that's already running, as long
-  as head tracking isn't on yet. Turned on any other way, the game gets the stable package.
+  as head tracking isn't on yet. Turned on any other way, the game gets the same package as in a release build.
 - Each has its own current and previous version, and deleting one leaves the other.
 - Once you've downloaded a dev build, it updates in the background like a stable one. If it misses an
   update, its tile offers it.
