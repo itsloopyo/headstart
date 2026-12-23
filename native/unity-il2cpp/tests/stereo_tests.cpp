@@ -194,6 +194,21 @@ void EyeMoves() {
     CHECK(near(0.02 - seen(EyeMove(true, 0.3, 1, 0.02, 1.5, 0.005), 0.3, 1, 1), 0.005));
 }
 
+// The frame tick can come from the game's Update as well, by Canvas.ForceUpdateCanvases.
+void FrameStarts() {
+    constexpr int kNever = -2;
+    // Both places in the player loop were passed in frame 9. In 10 the tick comes early, and again in its own time.
+    CHECK(!MayBegin(10, 9, 9) && AwaitsLateUpdate(10, 9, 9));
+    CHECK(MayBegin(10, 10, 9) && !AwaitsLateUpdate(10, 10, 9));
+    // 3D has only now been switched on: the first end is still to come, and the head pose does not wait for it.
+    CHECK(!MayBegin(10, kNever, kNever) && !AwaitsLateUpdate(10, kNever, kNever));
+    CHECK(!MayBegin(10, 10, kNever) && !AwaitsLateUpdate(10, 10, kNever));
+    // The game sets a player loop without them, or without one: a frame is lost, and no more than that.
+    CHECK(AwaitsLateUpdate(10, 9, 9) && !AwaitsLateUpdate(11, 9, 9) && !MayBegin(11, 9, 9));
+    CHECK(!AwaitsLateUpdate(11, 9, 10) && !MayBegin(11, 9, 10));
+    CHECK(!AwaitsLateUpdate(11, 10, 9) && !MayBegin(11, 11, 9));
+}
+
 // A camera the head's pose moves by `lean`, and a light under it that is put back in the world, as the backend
 // puts a [[follow]] back: before the pose comes off the camera.
 void EyesAndPose() {
@@ -244,6 +259,7 @@ void RunStereoTests() {
     HudsUnderTheScene();
     Views();
     EyeMoves();
+    FrameStarts();
     EyesAndPose();
     Paths();
     Covers();

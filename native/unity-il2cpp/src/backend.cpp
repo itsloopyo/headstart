@@ -205,7 +205,7 @@ public:
         if (failed_ || Scopes::Running()) return;
         Guarded([this] {
             const int frame = engine_.FrameCount();
-            if (frame == frame_) return;
+            if (frame == frame_ || (stereo_ && stereo_->Waits(frame))) return;
             frame_ = frame;
             // The last frame's pose stays on if no camera rendered to take it off.
             if (framePose_) UndoAll();
@@ -256,6 +256,10 @@ public:
         // Each camera of the right eye's ends a round of its own, with the pose still wanted for the next.
         if (failed_ || !framePose_ || (stereo_ && stereo_->SecondEye())) return;
         Guarded([this] { UndoAll(); });
+    }
+
+    void LateUpdated() override {
+        InStereo([](Stereo& s) { s.LateUpdated(); });
     }
 
     void FrameDrawn() override {
@@ -1054,6 +1058,8 @@ private:
         const Matrix4x4 world = engine_.ProjectionMatrix(cam);
         const Vector3 aim = Rotate(cleanRotation_, {0, 0, 1});
         for (il::Object* w : weapons_) {
+            // The last frame's, where the game draws the camera itself before this frame's tick.
+            if (rt_.Destroyed(w)) continue;
             engine_.ResetWorldToCameraMatrix(w);
             const Matrix4x4 drawn = engine_.WorldToCameraMatrix(w);
             const Matrix4x4 own = engine_.ProjectionMatrix(w);

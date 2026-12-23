@@ -36,7 +36,11 @@ public:
     // The scene's cameras are drawing from the right eye now.
     bool SecondEye() const { return secondEye_; }
 
-    // After every LateUpdate and before any camera draws. `start` runs once, before the first frame in 3D.
+    // Every script's LateUpdate has run this frame.
+    void LateUpdated();
+    // Whether the frame's tick has come before that and is to wait for the next.
+    bool Waits(int frame);
+    // Once a frame, on a tick that does not wait. `start` runs once, before the first frame in 3D.
     void BeginFrame(const std::function<void()>& start);
     // Where the crosshair is in the left eye's picture, 0 to 1 from the top left, and how far off what it is on is.
     void AimAt(float x, float y, float distance);
@@ -48,7 +52,7 @@ public:
     void AfterCamera(il::Object* cam);
     // A scriptable pipeline has drawn `cameras`.
     void PipelineDrew(il::Object* cameras);
-    // The frame is drawn, HUD and all. `poseAgain` puts back on what the head pose puts on ahead of the
+    // The frame is drawn, HUD and all, and is no longer On. `poseAgain` puts back on what the head pose puts on ahead of the
     // cameras; what it put on stays on after.
     void FrameDrawn(const std::function<void()>& poseAgain);
 
@@ -64,8 +68,8 @@ private:
     void Collect();
     void RaiseHud();
     void Say();
-    // Whether everything a frame in 3D needs is in place; `ended` is whether the last frame's end came.
-    bool Ready(bool ended, const std::function<void()>& start);
+    // Whether everything a frame in 3D needs is in place.
+    bool Ready(const std::function<void()>& start);
     void DrawRight(const std::function<void()>& poseAgain);
     void RememberCameras();
     bool DrawCameras();
@@ -127,8 +131,9 @@ private:
     int slot_ = -1;
     stereo::Plan plan_;
     bool started_ = false;
-    // FrameDrawn came since the last BeginFrame.
-    bool ended_ = false;
+    // The frames LateUpdated and FrameDrawn last came in.
+    int lateUpdatedIn_ = -2;
+    int drawnIn_ = -2;
     unsigned long long watchAgain_ = 0;
     bool watched_ = false;
     bool saidPutBack_ = false;

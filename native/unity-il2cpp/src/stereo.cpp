@@ -91,7 +91,7 @@ Stereo::Stereo(Runtime& rt, Engine& engine, StereoEngine calls, double screenM, 
     if (!emitCanvases_) log::Line("3d: this Unity cannot give a stacked camera its canvases again, so what they show is in the left eye alone");
 }
 
-bool Stereo::Ready(bool ended, const std::function<void()>& start) {
+bool Stereo::Ready(const std::function<void()>& start) {
     if (!started_) {
         started_ = true;
         start();
@@ -99,24 +99,27 @@ bool Stereo::Ready(bool ended, const std::function<void()>& start) {
         if (scriptable_) WatchPipelineEnd(rt_);
         pictures_.Show();
     }
-    if (ended) return true;
+    if (MayBegin(engine_.FrameCount(), lateUpdatedIn_, drawnIn_)) return true;
     // The first frame, or a game that has set a player loop of its own since.
     if (GetTickCount64() < watchAgain_) return false;
     watchAgain_ = GetTickCount64() + kWatchEveryMs;
-    if (!WatchFrameDrawn(rt_)) return false;
-    if (!std::exchange(watched_, true)) log::Line("hook: the player loop, after PostLateUpdate.FinishFrameRendering");
-    else if (!std::exchange(saidPutBack_, true)) log::Line("3d: the game has set a player loop of its own, so 3D's place in it is put back");
+    if (!WatchLoop(rt_)) return false;
+    if (!std::exchange(watched_, true)) log::Line("hook: the player loop, after the scripts' LateUpdate and after PostLateUpdate.FinishFrameRendering");
+    else if (!std::exchange(saidPutBack_, true)) log::Line("3d: the game has set a player loop of its own, so 3D's places in it are put back");
     return false;
 }
+
+void Stereo::LateUpdated() { lateUpdatedIn_ = engine_.FrameCount(); }
+
+bool Stereo::Waits(int frame) { return !stopped_ && AwaitsLateUpdate(frame, lateUpdatedIn_, drawnIn_) && pictures_.Wanted(); }
 
 void Stereo::BeginFrame(const std::function<void()>& start) {
     // The last frame's, where it never came to its end.
     GiveBack();
     tookLeft_ = false;
     slot_ = -1;
-    const bool ended = std::exchange(ended_, false);
     std::optional<stereo::Plan> plan;
-    if (!stopped_ && pictures_.Wanted() && Ready(ended, start)) plan = pictures_.Begin(screenM_);
+    if (!stopped_ && pictures_.Wanted() && Ready(start)) plan = pictures_.Begin(screenM_);
     if (!plan) {
         Off();
         return;
@@ -243,10 +246,11 @@ void Stereo::PipelineDrew(il::Object* cameras) {
 }
 
 void Stereo::FrameDrawn(const std::function<void()>& poseAgain) {
-    ended_ = true;
+    drawnIn_ = engine_.FrameCount();
     if (On() && tookLeft_) DrawRight(poseAgain);
     else if (On()) pictures_.Flat();
     GiveBack();
+    slot_ = -1;
 }
 
 void Stereo::DrawRight(const std::function<void()>& poseAgain) {

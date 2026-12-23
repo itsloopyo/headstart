@@ -3,10 +3,13 @@
 
 #include "frame_hooks.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
@@ -56,6 +59,8 @@ void OnBeginCamera(std::uintptr_t, il::Object* cam, const il::Method*) { g_liste
 void OnEndCamera(std::uintptr_t, il::Object* cam, const il::Method*) { g_listener->PostRender(cam); }
 
 void OnEndContext(std::uintptr_t, il::Object* cameras, const il::Method*) { g_listener->EndFrame(cameras); }
+
+void OnLateUpdated(const il::Method*) { g_listener->LateUpdated(); }
 
 void OnFrameDrawn(const il::Method*) { g_listener->FrameDrawn(); }
 
@@ -135,37 +140,52 @@ const char* PipelineEnd(Runtime& rt) {
     return rt.Api().class_get_field_from_name(g_pipeline.manager, "endContextRendering") ? "endContextRendering" : "endFrameRendering";
 }
 
-// Where our system goes, looked up once.
-struct FrameEnd {
+// A system of ours in the player loop, and the engine's that it comes after.
+struct Watch {
+    const char* name;
+    il::Object* after;
+    LoopSystem ours;
+};
+
+// Looked up once.
+struct Loop {
     il::Array* (*get)() = nullptr;
     void (*set)(il::Array*) = nullptr;
-    il::Object* after = nullptr;  // the type of the system that draws the frame
-    LoopSystem ours{};
-} g_frameEnd;
+    std::vector<Watch> watches;
+} g_loop;
 
-void FindFrameEnd(Runtime& rt) {
+il::Object* TypeKept(const il::Api& api, il::Class* c) {
+    il::Object* type = api.type_get_object(api.class_get_type(c));
+    api.gchandle_new(type, false);
+    return type;
+}
+
+void FindLoop(Runtime& rt) {
     const il::Api& api = rt.Api();
-    FrameEnd end;
-    end.get = reinterpret_cast<decltype(end.get)>(api.resolve_icall("UnityEngine.LowLevel.PlayerLoop::GetCurrentPlayerLoopInternal"));
-    end.set = reinterpret_cast<decltype(end.set)>(api.resolve_icall("UnityEngine.LowLevel.PlayerLoop::SetPlayerLoopInternal"));
-    if (!end.get || !end.set || !api.array_new) throw std::runtime_error("this game's build has no way to its player loop");
-    il::Class* draws = rt.Find("UnityEngine.PlayerLoop.PostLateUpdate.FinishFrameRendering");
+    Loop loop;
+    loop.get = reinterpret_cast<decltype(loop.get)>(api.resolve_icall("UnityEngine.LowLevel.PlayerLoop::GetCurrentPlayerLoopInternal"));
+    loop.set = reinterpret_cast<decltype(loop.set)>(api.resolve_icall("UnityEngine.LowLevel.PlayerLoop::SetPlayerLoopInternal"));
+    if (!loop.get || !loop.set || !api.array_new) throw std::runtime_error("this game's build has no way to its player loop");
     il::Class* callback = rt.Find("UnityEngine.LowLevel.PlayerLoopSystem.UpdateFunction");
-    if (!draws || !callback) throw std::runtime_error("this game's build has no PostLateUpdate.FinishFrameRendering or PlayerLoopSystem.UpdateFunction");
+    if (!callback) throw std::runtime_error("this game's build has no PlayerLoopSystem.UpdateFunction");
     il::Class* system = rt.Require(kCoreModule, "UnityEngine.LowLevel", "PlayerLoopSystemInternal");
     std::uint32_t align = 0;
     if (api.class_value_size(system, &align) != static_cast<std::int32_t>(sizeof(LoopSystem)))
         throw std::runtime_error("this Unity's " + rt.FullName(system) + " is not laid out as the player loop's systems are known to be");
-    end.after = api.type_get_object(api.class_get_type(draws));
-    api.gchandle_new(end.after, false);
     // Static and without parameters, as the callback is.
     const il::Method* shape =
         rt.RequireMethod(rt.Require("UnityEngine.UIModule.dll", "UnityEngine", "Canvas"), "SendWillRenderCanvases", {}, true);
-    // A system is told apart by its type, and a profiler shows its name: no game has one of the callback's own type.
-    end.ours.type = api.type_get_object(api.class_get_type(callback));
-    api.gchandle_new(static_cast<il::Object*>(end.ours.type), false);
-    end.ours.updateDelegate = MakeDelegate(rt, callback, shape, ShapeOf(api, shape), reinterpret_cast<void*>(&OnFrameDrawn));
-    g_frameEnd = end;
+    const il::MethodShape layout = ShapeOf(api, shape);
+    // A system is told apart by its type, and a profiler shows its name: no game has one of either of these.
+    const auto watch = [&](const char* after, il::Class* type, void (*handler)(const il::Method*)) {
+        il::Class* engines = rt.Find(std::string("UnityEngine.PlayerLoop.") + after);
+        if (!engines) throw std::runtime_error(std::string("this game's build has no ") + after);
+        LoopSystem ours{TypeKept(api, type), MakeDelegate(rt, callback, shape, layout, reinterpret_cast<void*>(handler))};
+        loop.watches.push_back({after, TypeKept(api, engines), ours});
+    };
+    watch("PreLateUpdate.ScriptRunBehaviourLateUpdate", system, &OnLateUpdated);
+    watch("PostLateUpdate.FinishFrameRendering", callback, &OnFrameDrawn);
+    g_loop = std::move(loop);
 }
 
 }  // namespace
@@ -193,7 +213,7 @@ void InstallFrameHooks(Runtime& rt, const Engine& engine, bool scriptablePipelin
 void RequireFrameEnds(Runtime& rt, bool scriptablePipeline) {
     if (scriptablePipeline && !g_pipeline.end && !rt.Api().class_get_field_from_name(g_pipeline.manager, PipelineEnd(rt)))
         throw std::runtime_error(std::string("this game's build has no RenderPipelineManager.") + PipelineEnd(rt));
-    if (!g_frameEnd.get) FindFrameEnd(rt);
+    if (!g_loop.get) FindLoop(rt);
 }
 
 void WatchPipelineEnd(Runtime& rt) {
@@ -202,20 +222,23 @@ void WatchPipelineEnd(Runtime& rt) {
     g_pipeline.end = true;
 }
 
-bool WatchFrameDrawn(Runtime& rt) {
+bool WatchLoop(Runtime& rt) {
     const il::Api& api = rt.Api();
-    il::Array* now = g_frameEnd.get();
+    il::Array* now = g_loop.get();
     il::Class* element = api.class_get_element_class(reinterpret_cast<il::Object*>(now)->klass);
     const auto* systems = static_cast<const LoopSystem*>(il::Elements(now));
     std::vector<LoopSystem> loop(systems, systems + il::Length(now));
-    for (const LoopSystem& s : loop)
-        if (s.type == g_frameEnd.ours.type) return false;
-    const std::string why = InsertAfter(loop, g_frameEnd.after, g_frameEnd.ours);
-    if (!why.empty()) throw std::runtime_error("the frame's end cannot be put in the player loop after PostLateUpdate.FinishFrameRendering: " + why);
+    const std::size_t had = loop.size();
+    for (const Watch& w : g_loop.watches) {
+        if (std::any_of(loop.begin(), loop.end(), [&w](const LoopSystem& s) { return s.type == w.ours.type; })) continue;
+        const std::string why = InsertAfter(loop, w.after, w.ours);
+        if (!why.empty()) throw std::runtime_error(std::string("nothing can be put in the player loop after ") + w.name + ": " + why);
+    }
+    if (loop.size() == had) return false;
     il::Array* ours = api.array_new(element, loop.size());
     // The row copied from still holds every object in it, so none is lost to a collection meanwhile.
     std::memcpy(il::Elements(ours), loop.data(), loop.size() * sizeof(LoopSystem));
-    g_frameEnd.set(ours);
+    g_loop.set(ours);
     return true;
 }
 

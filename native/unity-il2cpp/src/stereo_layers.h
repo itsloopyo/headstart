@@ -43,6 +43,17 @@ double EyeMove(bool flat, double across, double width, double horizon, double sc
 // Throws on anything else.
 bool CoverSquared(float halfCoverLeft);
 
+// `lateUpdated` is the last frame in which every script's LateUpdate was seen to have run, and `drawn` the last
+// seen to its end.
+//
+// Whether a frame in 3D may begin. Its end has to come, and the frame's LateUpdate has to be behind it: a game that
+// calls Canvas.ForceUpdateCanvases from its Update raises the frame tick there, before it has moved its camera, and
+// its own code would go on to read what stands in for its settings.
+constexpr bool MayBegin(int frame, int lateUpdated, int drawn) { return lateUpdated == frame && drawn == frame - 1; }
+// Whether a tick that came too early for that is to wait for the next. Not where the last frame lacked either of the
+// two: the game has set a player loop without them, and no later tick would find them.
+constexpr bool AwaitsLateUpdate(int frame, int lateUpdated, int drawn) { return lateUpdated == frame - 1 && drawn == frame - 1; }
+
 // The right eye's pictures, drawn after the frame. The backend takes the head's pose off once this is done,
 // from where the pose left the cameras, so that is how they are put back: `remember` comes after `pose`.
 // `draw` answers whether it went through.
