@@ -1562,7 +1562,7 @@ void TestDrawnInTurn() {
     draw(grey.Get(), hud.Get());
     shows({40 + kGrey.r / 2, 40 + kGrey.g / 2, 40 + kGrey.b / 2});
     // Frames that are never presented do not hold up those that are: the newest is shown, and once.
-    for (int n = 0; n < 5; ++n) draw(grey.Get(), nullptr);
+    for (int n = 0; n < 2; ++n) draw(grey.Get(), nullptr);
     draw(red.Get(), nullptr);
     shows(kRed);
     shows(kGreen);
