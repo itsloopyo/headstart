@@ -624,6 +624,22 @@ void TestShared() {
     CHECK(g.presenter->Failure().empty());
 }
 
+// Says when what it was hung on is destroyed. A texture's own count leaves out what the views of it keep.
+struct Gone : IUnknown {
+    bool gone = false;
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void**) override { return E_NOINTERFACE; }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++count; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        gone = --count == 0;
+        return count;
+    }
+    void HangOn(ID3D11DeviceChild* what) {
+        constexpr GUID kHere{0x5a0e8f31, 0x9f0d, 0x4e55, {0x8c, 0x41, 0x61, 0x7a, 0x2b, 0x90, 0x3d, 0x17}};
+        CHECK(SUCCEEDED(what->SetPrivateDataInterface(kHere, this)));
+    }
+    ULONG count = 0;
+};
+
 // An engine that draws both eyes into a picture of ours and its HUD into the back buffer.
 void TestSplit() {
     std::printf("-- the HUD kept apart from the back buffer\n");
@@ -695,7 +711,21 @@ void TestSplit() {
         CHECK(!split.Ready());
         clear(eyesView.Get(), 0, 0, 0, 1);
         CHECK(present().has_value());
-        for (int i = 0; i < 12; ++i) CHECK(!present());
+        clear(eyesView.Get(), 0, 0, 0, 1);
+        Gone layer;
+        {
+            const std::optional<SplitD3D11::Pictures> last = split.Presenting(g.gpu.device.Get(), c, g.screen.Get());
+            CHECK(last.has_value());
+            if (last) layer.HangOn(last->hud);
+            split.Presented();
+        }
+        // Direct3D destroys what nothing uses once it is flushed.
+        for (int i = 0; i < 8; ++i) CHECK(!present());
+        c->Flush();
+        CHECK(!layer.gone);
+        for (int i = 0; i < 4; ++i) CHECK(!present());
+        c->Flush();
+        CHECK(layer.gone);
         clear(eyesView.Get(), 0, 0, 0, 1);
         CHECK(!present());
     }

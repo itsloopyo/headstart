@@ -195,7 +195,8 @@ std::optional<SplitD3D11::Pictures> SplitD3D11::Presenting(ID3D11Device* device,
     }
     if (watched_.empty()) {
         Unhook();
-        layer_.Reset();
+        // Each view keeps the layer as well.
+        plain_.Reset(), srgb_.Reset(), layer_.Reset();
         return frame;
     }
     context_ = context;
