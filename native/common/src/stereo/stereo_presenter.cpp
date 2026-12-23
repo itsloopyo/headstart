@@ -20,8 +20,10 @@ using Microsoft::WRL::ComPtr;
 #ifdef UHT_DEV_INPUT
 // A test runs while someone is at the machine, and must not cover what they are doing.
 constexpr bool kWindowBehind = true;
+bool InFront() { return true; }
 #else
 constexpr bool kWindowBehind = false;
+bool InFront() { return GameInFront(); }
 #endif
 
 // How far round the crosshair the HUD is as deep as what the aim is on, and where that has worn off.
@@ -84,7 +86,7 @@ bool PresenterD3D11::Wanted() { return settings_.Now().enabled && Failure().empt
 
 std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
     const Settings settings = settings_.Now();
-    if (!settings.enabled) return std::nullopt;
+    if (!settings.enabled || !presented_.load()) return std::nullopt;
     const std::lock_guard<std::mutex> hold(lock_);
     if (!failure_.empty()) return std::nullopt;
     const Plan plan{{settings.depth / 100, screenAt * settings.popOut}, next_, settings.hudDepth / 100};
@@ -187,7 +189,9 @@ void PresenterD3D11::DrawPointer(ShaderConstants& constants) {
     const std::optional<PointerNow> now = PointerOver();
     if (!now) return;
     if (now->cursor != pointer_) {
-        pointerImage_ = ImageOf(now->cursor);
+        std::optional<PointerImage> image = ImageOf(now->cursor);
+        if (!image) return;
+        pointerImage_ = std::move(*image);
         compositor_->SetPointer(pointerImage_.bgra.data(), pointerImage_.width, pointerImage_.height);
         pointer_ = now->cursor;
     }
@@ -219,7 +223,7 @@ void PresenterD3D11::ShowWide(Output output, const ShaderConstants& constants) {
         }
         const HWND game = GameWindow();
         if (!game) return;
-        window_ = std::make_unique<OutputWindow>(game, width, height, present_, kWindowBehind);
+        window_ = std::make_unique<OutputWindow>(game, width, height, present_, &InFront, kWindowBehind);
     }
     window_->Show(compositor_->Device(), context_.Get(), picture);
 }
@@ -227,6 +231,7 @@ void PresenterD3D11::ShowWide(Output output, const ShaderConstants& constants) {
 bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
     const bool whole = taken_ == 3;
     taken_ = 0;
+    presented_.store(true);
     if (!Failure().empty()) {
         // A window of ours would stay over the game's, and the mouse pointer hidden.
         LetGo();

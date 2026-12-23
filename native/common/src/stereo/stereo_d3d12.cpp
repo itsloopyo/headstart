@@ -50,15 +50,22 @@ PresenterD3D12::~PresenterD3D12() { Release(); }
 
 void PresenterD3D12::Drew(const Pictures12& frame) {
     const std::lock_guard<std::mutex> hold(lock_);
-    // More than may be on their way: the game has stopped presenting. What is left over when it starts
-    // again is gone in as many Presents.
-    while (queued_.size() >= PresenterD3D11::kSlots) queued_.pop_front();
+    // More than may be on their way: the game has stopped presenting.
+    if (queued_.size() >= PresenterD3D11::kSlots) {
+        queued_.pop_front();
+        stopped_ = true;
+    }
     queued_.push_back({frame.eyes, frame.hud, frame});
 }
 
 std::optional<PresenterD3D12::Queued> PresenterD3D12::Next() {
     const std::lock_guard<std::mutex> hold(lock_);
     if (queued_.empty()) return std::nullopt;
+    // Each frame would be shown with the plan of one some frames older from here on.
+    if (std::exchange(stopped_, false)) {
+        while (queued_.size() > ahead_ + 1) queued_.pop_front();
+    }
+    ahead_ = queued_.size() - 1;
     Queued q = std::move(queued_.front());
     queued_.pop_front();
     if (!q.eyes) return std::nullopt;

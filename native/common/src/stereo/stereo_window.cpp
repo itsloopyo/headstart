@@ -18,6 +18,7 @@ namespace {
 using Microsoft::WRL::ComPtr;
 
 constexpr wchar_t kClass[] = L"HeadStart3D";
+constexpr UINT kLookEveryMs = 50;
 
 [[noreturn]] void Fail(const char* what, DWORD error) {
     char code[16];
@@ -68,6 +69,12 @@ HWND GameWindow() {
     return found.first;
 }
 
+bool GameInFront() {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId();
+}
+
 const Screen& ScreenFor(const std::vector<Screen>& screens, double aspect) {
     const auto fits = [aspect](const Screen& s) { return std::abs(AspectOf(s.area) / aspect - 1) < 0.1; };
     const Screen* game = &screens.front();
@@ -92,7 +99,7 @@ struct OutputWindow::Shared {
     DWORD thread = 0;
     std::promise<void> made;
 
-    void Run(HWND game, UINT width, UINT height, bool behind) {
+    void Run(HWND game, UINT width, UINT height, FrontFn front, bool behind) {
         try {
             WNDCLASSEXW wc{sizeof(wc)};
             wc.lpfnWndProc = DefWindowProcW;
@@ -112,7 +119,8 @@ struct OutputWindow::Shared {
                                       in.bottom - in.top, back, nullptr, wc.hInstance, nullptr);
             if (!picture) Fail("CreateWindowEx (the picture)", GetLastError());
             if (behind) SetWindowPos(back, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            ShowWindow(back, SW_SHOWNOACTIVATE);
+            if (!SetTimer(back, 1, kLookEveryMs, nullptr)) Fail("SetTimer", GetLastError());
+            if (front()) ShowWindow(back, SW_SHOWNOACTIVATE);
         } catch (...) {
             if (back) DestroyWindow(back);
             made.set_exception(std::current_exception());
@@ -121,17 +129,27 @@ struct OutputWindow::Shared {
         thread = GetCurrentThreadId();
         made.set_value();
         MSG m;
-        while (GetMessageW(&m, nullptr, 0, 0) > 0) DispatchMessageW(&m);
+        while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+            // A game left for another program may stop presenting, so nothing but this thread can take the window away.
+            if (m.message == WM_TIMER && m.hwnd == back) {
+                const bool shown = IsWindowVisible(back) != FALSE;
+                if (front() != shown) ShowWindow(back, shown ? SW_HIDE : SW_SHOWNOACTIVATE);
+            } else {
+                DispatchMessageW(&m);
+            }
+        }
         DestroyWindow(back);
     }
 };
 
-OutputWindow::OutputWindow(HWND game, UINT width, UINT height, PresentFn present, bool behind)
+OutputWindow::OutputWindow(HWND game, UINT width, UINT height, PresentFn present, FrontFn front, bool behind)
     : shared_(std::make_shared<Shared>()), width_(width), height_(height), present_(present) {
     std::future<void> made = shared_->made.get_future();
-    std::thread([s = shared_, game, width, height, behind] { s->Run(game, width, height, behind); }).detach();
+    std::thread([s = shared_, game, width, height, front, behind] { s->Run(game, width, height, front, behind); }).detach();
     made.get();
 }
+
+HWND OutputWindow::Window() const { return shared_->back; }
 
 OutputWindow::~OutputWindow() {
     swap_.Reset();

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 using UniversalHeadTracking.Unity.Runtime;
+using UniversalHeadTracking.Unity.Runtime.Modules;
 using Xunit;
 
 namespace UniversalHeadTracking.Unity.Tests
@@ -74,6 +75,44 @@ namespace UniversalHeadTracking.Unity.Tests
             // Level with a camera with depth, which may draw before it or after.
             Assert.Equal(-1, StereoLayers.HudUnderScene(new[] { 0f, 0f, 1f }, new[] { false, true, false }, out _));
             Assert.Equal(-1, StereoLayers.HudUnderScene(new[] { 0f, 1f, 1f }, new[] { false, true, false }, out _));
+        }
+
+        private static readonly ScreenCell Whole = new ScreenCell(0f, 0f, 1f, 1f);
+        private static readonly ScreenCell LeftHalf = new ScreenCell(0f, 0f, 0.5f, 1f), RightHalf = new ScreenCell(0.5f, 0f, 0.5f, 1f);
+        private static readonly ScreenCell TopHalf = new ScreenCell(0f, 0.5f, 1f, 0.5f), BottomHalf = new ScreenCell(0f, 0f, 1f, 0.5f);
+
+        [Fact]
+        public void Two_players_views_are_not_one_picture()
+        {
+            Assert.False(StereoLayers.OnePicture(new[] { LeftHalf, RightHalf }));
+            Assert.False(StereoLayers.OnePicture(new[] { TopHalf, BottomHalf }));
+            Assert.False(StereoLayers.OnePicture(new[] { Whole, LeftHalf, RightHalf }));
+            Assert.False(StereoLayers.OnePicture(new ScreenCell[0]));
+        }
+
+        [Fact]
+        public void Black_bars_and_a_mirror_in_a_corner_leave_one_picture()
+        {
+            var barred = new ScreenCell(0f, 0.1f, 1f, 0.8f);
+            Assert.True(StereoLayers.OnePicture(new[] { Whole, Whole }));
+            Assert.True(StereoLayers.OnePicture(new[] { barred, barred }));
+            Assert.True(StereoLayers.OnePicture(new[] { Whole, new ScreenCell(0.7f, 0.7f, 0.25f, 0.2f) }));
+        }
+
+        [Fact]
+        public void The_second_eye_stands_so_that_the_screen_and_the_horizon_come_out_where_the_player_set_them()
+        {
+            // What a camera `across` sees at `distance` moves over the whole picture, as a share of its width.
+            float Seen(float move, float across, float width, float distance) => move * across / distance / 2f * width;
+            foreach (float width in new[] { 1f, 0.25f })
+            {
+                float move = StereoLayers.EyeMove(false, 1.2f, width, 0.02f, 1.5f, 0f);
+                Assert.Equal(0.02f, Seen(move, 1.2f, width, 1.5f), 5);
+                Assert.Equal(0.01f, Seen(move, 1.2f, width, 3f), 5);
+            }
+            // The picture's own shift takes the horizon's share off again, which leaves a flat camera's at the HUD's.
+            float flat = StereoLayers.EyeMove(true, 0.3f, 1f, 0.02f, 1.5f, 0.005f);
+            Assert.Equal(0.005f, 0.02f - Seen(flat, 0.3f, 1f, 1f), 5);
         }
 
         // No float lies between the two, so no camera of ours can draw between them.

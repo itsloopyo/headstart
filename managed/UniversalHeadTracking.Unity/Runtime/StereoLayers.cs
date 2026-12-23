@@ -2,6 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 using System.Collections.Generic;
+using UniversalHeadTracking.Unity.Runtime.Modules;
 
 namespace UniversalHeadTracking.Unity.Runtime
 {
@@ -51,6 +52,35 @@ namespace UniversalHeadTracking.Unity.Runtime
             else if (!Between(depths[last], depths[last + 1], out over)) return -1;
             return hud;
         }
+
+        /// <summary>
+        /// Whether cameras with these views draw one picture, which one distance between the eyes can
+        /// give depth. Two players' views beside or above one another do not, even over a camera that
+        /// covers the whole screen; black bars, or a mirror in a corner, do no harm.
+        /// </summary>
+        public static bool OnePicture(IList<ScreenCell> views)
+        {
+            bool across = false;
+            int part = -1;
+            for (int i = 0; i < views.Count; i++)
+            {
+                ScreenCell v = views[i];
+                across |= v.Width >= 1f;
+                if (v.Width >= 1f && v.Height >= 1f) continue;
+                if (part >= 0 && !Same(views[part], v)) return false;
+                part = i;
+            }
+            return across;
+        }
+
+        private static bool Same(ScreenCell a, ScreenCell b) => a.X == b.X && a.Y == b.Y && a.Width == b.Width && a.Height == b.Height;
+
+        /// <summary>
+        /// How far to the right the second eye's camera goes, in the units of its view. `across` is the
+        /// first entry of its projection and `width` the share of the screen its view takes.
+        /// </summary>
+        public static float EyeMove(bool flat, float across, float width, float horizon, float screenAt, float hud) =>
+            2f * (flat ? horizon - hud : horizon * screenAt) / (across * width);
 
         private static bool HasDepthBeneath(IList<float> depths, IList<bool> flat, int at)
         {

@@ -105,8 +105,9 @@ void MarkerPublish(std::uint8_t visible, float ndcX, float ndcY, float opacity) 
 
 // UniversalHeadTracking.Unity.Stereo: 3D (native/common stereo_presenter.h). One for the process,
 // a rebuilt host included.
-std::unique_ptr<uht::stereo::PresenterD3D11> g_stereo;
-std::unique_ptr<uht::stereo::PresenterD3D12> g_stereo12;
+// Leaked, as the overlays are: taking them down at exit would run under the loader lock.
+uht::stereo::PresenterD3D11* g_stereo = nullptr;
+uht::stereo::PresenterD3D12* g_stereo12 = nullptr;
 bool g_stereoShown = false;
 
 // StereoPicturesD3D12's textures. Two pairs: a frame drawn into the one before a change of the
@@ -115,7 +116,7 @@ struct StereoPair {
     Microsoft::WRL::ComPtr<ID3D12Resource> eyes, hud;
 };
 std::mutex g_stereoPairsLock;
-StereoPair g_stereoPairs[2];
+StereoPair* const g_stereoPairs = new StereoPair[2];
 
 struct StereoPlan {
     float horizon;
@@ -161,7 +162,7 @@ void __stdcall StereoEvent12(int id) {
 }
 
 void* StereoEvents12() {
-    if (!g_stereo12) g_stereo12 = std::make_unique<uht::stereo::PresenterD3D12>(*g_stereo);
+    if (!g_stereo12) g_stereo12 = new uht::stereo::PresenterD3D12(*g_stereo);
     return reinterpret_cast<void*>(&StereoEvent12);
 }
 
@@ -185,8 +186,8 @@ void* StereoMake12(int pair, int which, ID3D12Resource* like) {
 
 void StereoStart() {
     if (g_stereo) return;
-    g_stereo = std::make_unique<uht::stereo::PresenterD3D11>(uht::stereo::SettingsFile(uht::paths::ForModule(g_self)), uht::stereo::HudLayer{},
-                                                             &uht::view::PresentOurOwn);
+    g_stereo = new uht::stereo::PresenterD3D11(uht::stereo::SettingsFile(uht::paths::ForModule(g_self)), uht::stereo::HudLayer{},
+                                               &uht::view::PresentOurOwn);
 }
 
 void StereoUi(std::uint8_t linear, std::uint8_t alphaSquared) { g_stereo->HudWrites({linear != 0, alphaSquared != 0}); }
@@ -194,14 +195,19 @@ void StereoUi(std::uint8_t linear, std::uint8_t alphaSquared) { g_stereo->HudWri
 void* StereoEvents() { return reinterpret_cast<void*>(&StereoEvent); }
 
 int StereoBegin(float screenM, StereoPlan* out) {
-    const std::optional<uht::stereo::Plan> plan = g_stereo->Begin(screenM);
-    if (!plan) return -1;
+    if (!g_stereo->Wanted()) return -1;
     // The Present hook goes in with the first frame that wants it, so a game played with 3D off never has it.
     if (!g_stereoShown) {
         g_stereoShown = true;
         if (g_stereo12) uht::view::ComposeD3D12Frames(&StereoPresent12);
         else uht::view::ComposeD3D11Frames(&StereoPresent);
     }
+    if (uht::view::AimMarkerSettled() && !uht::view::AimMarkerDraws()) {
+        g_stereo->Fail("3D: the overlay that shows it did not install");
+        return -1;
+    }
+    const std::optional<uht::stereo::Plan> plan = g_stereo->Begin(screenM);
+    if (!plan) return -1;
     Put(plan->depth, *out);
     out->hud = static_cast<float>(plan->hud);
     return plan->slot;

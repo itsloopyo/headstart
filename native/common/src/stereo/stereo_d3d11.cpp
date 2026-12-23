@@ -170,8 +170,11 @@ void CompositorD3D11::Take(Layer layer, ID3D11Texture2D* from) {
     from->GetDesc(&desc);
     Picture& p = layers_[static_cast<int>(layer)];
     Match(p, desc);
-    if (desc.SampleDesc.Count > 1) context_->ResolveSubresource(p.texture.Get(), 0, from, 0, RawFormat(desc.Format));
-    else context_->CopySubresourceRegion(p.texture.Get(), 0, 0, 0, 0, from, 0, nullptr);
+    if (desc.SampleDesc.Count > 1) {
+        // In the game's own type, so that an sRGB picture's edges are mixed in linear light as the game's are.
+        const DXGI_FORMAT as = desc.Format == p.desc.Format ? RawFormat(desc.Format) : desc.Format;
+        context_->ResolveSubresource(p.texture.Get(), 0, from, 0, as);
+    } else context_->CopySubresourceRegion(p.texture.Get(), 0, 0, 0, 0, from, 0, nullptr);
 }
 
 void CompositorD3D11::Take(Layer layer, ID3D11Texture2D* from, const D3D11_BOX& part) {

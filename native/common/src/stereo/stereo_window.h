@@ -28,21 +28,27 @@ RECT Fitted(const RECT& area, double aspect);
 // The game's own window: the largest this process shows. Null while there is none.
 HWND GameWindow();
 
+// Whether a window of this process has the keyboard.
+bool GameInFront();
+
 // Covers one screen in black with the picture in the middle, over every other window, and takes
-// neither the mouse nor the keyboard from the game.
+// neither the mouse nor the keyboard from the game. It is there only while the game is in front.
 class OutputWindow {
 public:
     // Shows a swap chain of ours without any hook on Present taking it for the game's.
     using PresentFn = HRESULT (*)(IDXGISwapChain* swap);
+    // Whether the game is in front.
+    using FrontFn = bool (*)();
 
     // `behind` puts it under every other window, for a test that runs while someone is at the machine.
     // Throws std::runtime_error naming what Windows or Direct3D refused.
-    OutputWindow(HWND game, UINT width, UINT height, PresentFn present, bool behind);
+    OutputWindow(HWND game, UINT width, UINT height, PresentFn present, FrontFn front, bool behind);
     ~OutputWindow();
     OutputWindow(const OutputWindow&) = delete;
     OutputWindow& operator=(const OutputWindow&) = delete;
 
     bool Is(UINT width, UINT height) const { return width == width_ && height == height_; }
+    HWND Window() const;
     void Show(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* picture);
 
 private:

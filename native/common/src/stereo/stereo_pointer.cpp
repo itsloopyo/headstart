@@ -47,9 +47,9 @@ struct GdiContext {
 
 }  // namespace
 
-PointerImage ImageOf(HCURSOR cursor) {
+std::optional<PointerImage> ImageOf(HCURSOR cursor) {
     ICONINFO info{};
-    if (!GetIconInfo(cursor, &info)) Fail("GetIconInfo");
+    if (!GetIconInfo(cursor, &info)) return std::nullopt;
     const Bitmap colour(info.hbmColor), mask(info.hbmMask);
     BITMAP size{};
     if (!GetObjectW(colour ? colour.get() : mask.get(), sizeof(size), &size)) Fail("GetObject");
@@ -76,15 +76,16 @@ PointerImage ImageOf(HCURSOR cursor) {
     const HGDIOBJ before = SelectObject(dc.get(), canvas.get());
     // Drawn over black and over white: what differs is how much shows through, whichever of the
     // kinds of pointer it is.
+    bool drawn = true;
     const auto over = [&](std::uint32_t ground) {
         std::fill_n(pixels, count, ground);
-        const BOOL drawn = DrawIconEx(dc.get(), 0, 0, cursor, image.width, image.height, 0, nullptr, DI_NORMAL);
+        drawn &= DrawIconEx(dc.get(), 0, 0, cursor, image.width, image.height, 0, nullptr, DI_NORMAL) != FALSE;
         GdiFlush();
-        if (!drawn) Fail("DrawIconEx");
         return std::vector<std::uint32_t>(pixels, pixels + count);
     };
     const std::vector<std::uint32_t> black = over(0), white = over(0x00FFFFFF);
     SelectObject(dc.get(), before);
+    if (!drawn) return std::nullopt;
     image.bgra.resize(count);
     for (std::size_t i = 0; i < count; ++i) {
         const int through = static_cast<int>(white[i] >> 8 & 0xFF) - static_cast<int>(black[i] >> 8 & 0xFF);
@@ -128,19 +129,20 @@ void KeepPointerOff(bool off) {
 }
 
 void KeepPointerIn(bool in) {
-    static bool held = false;
+    static std::optional<RECT> held;
+    RECT inside{}, now{};
     if (!in) {
-        if (held) ClipCursor(nullptr);
-        held = false;
+        // A hold the game has put on since is the game's.
+        if (held && GetClipCursor(&now) && EqualRect(&now, &*held)) ClipCursor(nullptr);
+        held.reset();
         return;
     }
     const HWND window = OurWindowInFront();
-    RECT inside{}, now{};
     // Windows lifts the hold itself as another program comes to the front.
     if (!window || !GetClientRect(window, &inside) || !GetClipCursor(&now)) return;
     MapWindowPoints(window, nullptr, reinterpret_cast<POINT*>(&inside), 2);
     if (now.left >= inside.left && now.top >= inside.top && now.right <= inside.right && now.bottom <= inside.bottom) return;
-    held = ClipCursor(&inside) != FALSE || held;
+    if (ClipCursor(&inside)) held = inside;
 }
 
 }  // namespace uht::stereo

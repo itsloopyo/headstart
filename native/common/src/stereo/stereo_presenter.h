@@ -5,6 +5,7 @@
 
 #include <d3d11.h>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -63,6 +64,7 @@ public:
     bool Wanted();
 
     // `screenAt` is the game's own distance to what sits on the screen, before the player's PopOut.
+    // Nothing is answered before the first Present either, so have that called as soon as 3D is Wanted.
     std::optional<Plan> Begin(double screenAt);
 
     // Where the crosshair is in this frame's left picture, 0 to 1 from the top left, and how far off
@@ -109,6 +111,9 @@ private:
     Frame frames_[kSlots];
     std::string failure_;
     HudLayer hud_;
+
+    // Without a Present there is nobody to pack the pictures, and the game would show its own torn apart.
+    std::atomic<bool> presented_{false};
 
     // The frame's thread only.
     int next_ = 0;

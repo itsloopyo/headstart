@@ -7,6 +7,7 @@
 #include <Windows.h>
 #include <MinHook.h>
 #include <d3d11.h>
+#include <d3d11sdklayers.h>
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
 #include <dxgi1_4.h>
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -67,10 +69,29 @@ struct Image {
 struct Gpu {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
+    ComPtr<ID3D11InfoQueue> said;
     Gpu() {
         const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
-        if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &level, 1, D3D11_SDK_VERSION, &device, nullptr, &context)))
-            throw std::runtime_error("no WARP device");
+        const auto make = [&](UINT flags) {
+            return SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, &level, 1, D3D11_SDK_VERSION, &device, nullptr, &context));
+        };
+        // The debug layer is an optional part of Windows.
+        if (!make(D3D11_CREATE_DEVICE_DEBUG) && !make(0)) throw std::runtime_error("no WARP device");
+        device.As(&said);
+    }
+    // What the debug layer found wrong so far: calls a graphics card's driver is free to drop.
+    UINT64 Complaints() {
+        UINT64 bad = 0;
+        for (UINT64 n = 0; said && n < said->GetNumStoredMessages(); ++n) {
+            SIZE_T size = 0;
+            said->GetMessage(n, nullptr, &size);
+            std::vector<char> room(size);
+            auto* const message = reinterpret_cast<D3D11_MESSAGE*>(room.data());
+            if (FAILED(said->GetMessage(n, message, &size)) || message->Severity > D3D11_MESSAGE_SEVERITY_ERROR) continue;
+            std::printf("%s\n", message->pDescription);
+            ++bad;
+        }
+        return bad;
     }
     ComPtr<ID3D11Texture2D> Texture(const Image& i, DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM, UINT samples = 1) {
         CD3D11_TEXTURE2D_DESC desc(format, static_cast<UINT>(i.w), static_cast<UINT>(i.h), 1, 1, D3D11_BIND_RENDER_TARGET);
@@ -91,6 +112,7 @@ struct Gpu {
             t = single.Get();
         }
         desc.Usage = D3D11_USAGE_STAGING;
+        desc.MiscFlags = 0;
         desc.BindFlags = 0;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         ComPtr<ID3D11Texture2D> copy;
@@ -316,14 +338,65 @@ void TestPointerImage() {
     std::printf("-- the mouse pointer's picture\n");
     for (const LPCWSTR name : {IDC_ARROW, IDC_IBEAM, IDC_HAND}) {
         const HCURSOR cursor = LoadCursorW(nullptr, name);
-        const PointerImage i = ImageOf(cursor);
+        const PointerImage i = *ImageOf(cursor);
         CHECK(i.width >= 16 && i.height >= 16 && i.bgra.size() == static_cast<std::size_t>(i.width) * static_cast<std::size_t>(i.height));
         CHECK(i.hotX >= 0 && i.hotX < i.width && i.hotY >= 0 && i.hotY < i.height);
         const auto solid = std::count_if(i.bgra.begin(), i.bgra.end(), [](std::uint32_t p) { return p >> 24 == 255; });
         const auto clear = std::count(i.bgra.begin(), i.bgra.end(), 0u);
         CHECK(solid > 10 && clear > solid);
     }
-    CHECK(Throws([] { ImageOf(nullptr); }));
+    // One the game destroys while it is still the one shown.
+    const std::vector<BYTE> none(32 * 32 / 8);
+    const HCURSOR gone = CreateCursor(nullptr, 0, 0, 32, 32, none.data(), none.data());
+    CHECK(ImageOf(gone));
+    DestroyCursor(gone);
+    CHECK(!ImageOf(gone));
+}
+
+// A linear game that draws multisampled into a back buffer of an sRGB format.
+void TestMultisampledSource() {
+    std::printf("-- layers taken from a multisampled screen\n");
+    for (const DXGI_FORMAT f : {DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB}) {
+        Scene s;
+        const auto screen = s.gpu.Texture(Image(kW, kH), f, 4);
+        ComPtr<ID3D11RenderTargetView> view;
+        s.gpu.device->CreateRenderTargetView(screen.Get(), nullptr, &view);
+        constexpr float kPureGreen[4] = {0, 1, 0, 1};
+        s.gpu.context->ClearRenderTargetView(view.Get(), kPureGreen);
+        s.c.Take(CompositorD3D11::Layer::Left, screen.Get());
+        s.c.Take(CompositorD3D11::Layer::Right, s.gpu.Texture(s.right, f).Get());
+        const auto to = s.gpu.Texture(Image(kW, kH), f);
+        s.c.Compose(Constants(Packing::HalfSideBySide), to.Get());
+        const Image i = s.gpu.Read(to.Get());
+        CHECK(Same(i.At(20, 20), {0, 255, 0}) && Same(i.At(60, 20), kBlue));
+        CHECK(s.gpu.Complaints() == 0);
+    }
+}
+
+std::atomic<bool> g_inFront{true};
+
+// Under every other window, as someone may be at the machine.
+void TestWindow() {
+    std::printf("-- the full width window is there only with the game in front\n");
+    const HWND game = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, nullptr, nullptr);
+    const auto becomes = [](HWND w, bool shown) {
+        for (int n = 0; n < 100 && (IsWindowVisible(w) != FALSE) != shown; ++n) Sleep(20);
+        return (IsWindowVisible(w) != FALSE) == shown;
+    };
+    g_inFront = false;
+    HWND window = nullptr;
+    {
+        const OutputWindow w(game, 64, 18, [](IDXGISwapChain* s) { return s->Present(0, 0); }, [] { return g_inFront.load(); }, true);
+        window = w.Window();
+        CHECK(IsWindow(window) && !IsWindowVisible(window));
+        g_inFront = true;
+        CHECK(becomes(window, true));
+        g_inFront = false;
+        CHECK(becomes(window, false));
+    }
+    for (int n = 0; n < 100 && IsWindow(window); ++n) Sleep(20);
+    CHECK(!IsWindow(window));
+    DestroyWindow(game);
 }
 
 void TestMark() {
@@ -400,7 +473,8 @@ struct Game {
         gpu.device->CreateRenderTargetView(screen.Get(), nullptr, &target);
         Set(settings);
         presenter = std::make_unique<PresenterD3D11>(file.wstring(), HudLayer{}, [](IDXGISwapChain* s) { return s->Present(0, 0); });
-        // The first Present is what tells the presenter which device the game draws with.
+        // The first Present is what tells the presenter which device the game draws with, and that anyone shows its frames.
+        CHECK(!presenter->Begin(1.0));
         Show();
     }
     ~Game() {
@@ -795,15 +869,38 @@ void TestDrawnAhead() {
         CHECK(g.Show12());
         CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), n == 0 ? kRed : n == 1 ? kGreen : Px{40 + kGrey.r / 2, 40 + kGrey.g / 2, 40 + kGrey.b / 2}, 2));
     }
-    // An engine that draws on without presenting does not pile them up: what is left is soon gone.
+    // An engine that draws on without presenting does not pile them up: only the newest is left.
     Pictures12 old;
     old.eyes = eyes[0].Get();
     old.slot = g.presenter->Begin(1.0)->slot;
     for (int n = 0; n < 50; ++n) g.presenter12.Drew(old);
-    for (int n = 0; n <= PresenterD3D11::kSlots; ++n) {
-        g.gpu12.Paint(g.back.Get(), n == PresenterD3D11::kSlots ? Image(kW, kH, kGreen) : g.blank);
+    for (int n = 0; n < 2; ++n) {
+        g.gpu12.Paint(g.back.Get(), n == 1 ? Image(kW, kH, kGreen) : g.blank);
         CHECK(g.Show12());
-        CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), n == PresenterD3D11::kSlots ? kGreen : kRed));
+        CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), n == 1 ? kGreen : kRed));
+    }
+    // An engine that stays a frame ahead is still that after it stopped, and shows each frame in its turn.
+    int next = 0;
+    const auto draw = [&] {
+        Pictures12 p;
+        p.eyes = eyes[static_cast<std::size_t>(next++ % 3)].Get();
+        p.slot = g.presenter->Begin(1.0)->slot;
+        g.presenter12.Drew(p);
+    };
+    const auto shows = [&](int frame) {
+        g.gpu12.Paint(g.back.Get(), g.blank);
+        CHECK(g.Show12());
+        CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), colours[frame % 3]));
+    };
+    draw();
+    for (int n = 0; n < 4; ++n) {
+        draw();
+        shows(n);
+    }
+    for (int n = 0; n < 10; ++n) draw();
+    for (int n = 0; n < 4; ++n) {
+        shows(next - 2);
+        draw();
     }
     CHECK(g.gpu12.Complaints() == 0 && g.presenter->Failure().empty());
 }
@@ -951,6 +1048,8 @@ int main() {
     Run("TestCrosshairDepth", TestCrosshairDepth);
     Run("TestPointer", TestPointer);
     Run("TestPointerImage", TestPointerImage);
+    Run("TestMultisampledSource", TestMultisampledSource);
+    Run("TestWindow", TestWindow);
     Run("TestMark", TestMark);
     Run("TestTargets", TestTargets);
     Run("TestStateKept", TestStateKept);

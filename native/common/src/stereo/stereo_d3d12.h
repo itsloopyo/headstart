@@ -82,8 +82,11 @@ private:
     void Release();
 
     PresenterD3D11& presenter_;
-    std::mutex lock_;  // guards queued_
+    std::mutex lock_;  // guards the three below
     std::deque<Queued> queued_;
+    // How many frames were on their way past the one shown last, and whether the game has stopped presenting since.
+    std::size_t ahead_ = 0;
+    bool stopped_ = false;
 
     // The presenting thread only.
     Com<ID3D12Device> device_;

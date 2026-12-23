@@ -675,6 +675,8 @@ namespace UniversalHeadTracking.Unity
                 catch (Exception e)
                 {
                     LogFirst("end of frame", e);
+                    // This ends the coroutine, and with it the second eye.
+                    _stereo?.Fail(e);
                     throw;
                 }
             }

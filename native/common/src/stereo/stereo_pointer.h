@@ -21,8 +21,9 @@ struct PointerImage {
     std::vector<std::uint32_t> bgra;
 };
 
-// Throws std::runtime_error naming the call Windows refused.
-PointerImage ImageOf(HCURSOR cursor);
+// Nothing for a pointer the game has destroyed since it was shown. Throws std::runtime_error naming
+// what else Windows refused.
+std::optional<PointerImage> ImageOf(HCURSOR cursor);
 
 // Where the pointer is over the game's window.
 struct PointerNow {

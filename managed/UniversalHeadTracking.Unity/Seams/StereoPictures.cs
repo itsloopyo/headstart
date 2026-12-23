@@ -75,23 +75,26 @@ namespace UniversalHeadTracking.Unity
         private delegate void CopyRegion(RenderTexture from, int fromElement, int fromMip, int x, int y, int width, int height, Texture2D to, int toElement, int toMip, int toX, int toY);
         private delegate Texture2D Wrap(int width, int height, TextureFormat format, bool mips, bool linear, IntPtr native);
         private delegate void ClearBound(bool depth, bool color, Color to);
+        private delegate void SetViewport(Rect to);
 
         private readonly IntPtr _events = Events();
         private readonly CaptureInto _capture;
         private readonly CopyRegion _copy;
         private readonly Wrap _wrap;
         private readonly ClearBound _clear;
+        private readonly SetViewport _viewport;
 
         private int _width, _height, _pair;
         private RenderTexture _screen;
         private Texture2D _eyes, _hud;
 
-        private StereoPicturesD3D12(Action<IntPtr, int> issue, CaptureInto capture, CopyRegion copy, Wrap wrap, ClearBound clear) : base(issue)
+        private StereoPicturesD3D12(Action<IntPtr, int> issue, CaptureInto capture, CopyRegion copy, Wrap wrap, ClearBound clear, SetViewport viewport) : base(issue)
         {
             _capture = capture;
             _copy = copy;
             _wrap = wrap;
             _clear = clear;
+            _viewport = viewport;
         }
 
         public static StereoPicturesD3D12 Create(Action<IntPtr, int> issue, out string why)
@@ -102,8 +105,9 @@ namespace UniversalHeadTracking.Unity
             var copy = Bind<CopyRegion>(typeof(Texture2D).Assembly.GetType("UnityEngine.Graphics"), "CopyTexture");
             var wrap = Bind<Wrap>(typeof(Texture2D), "CreateExternalTexture");
             var clear = Bind<ClearBound>(typeof(GL), "Clear");
-            why = capture == null || copy == null || wrap == null || clear == null ? "this Unity cannot copy its own screen on Direct3D 12" : null;
-            return why == null ? new StereoPicturesD3D12(issue, capture, copy, wrap, clear) : null;
+            var viewport = Bind<SetViewport>(typeof(GL), "Viewport");
+            why = capture == null || copy == null || wrap == null || clear == null || viewport == null ? "this Unity cannot copy its own screen on Direct3D 12" : null;
+            return why == null ? new StereoPicturesD3D12(issue, capture, copy, wrap, clear, viewport) : null;
         }
 
         private static T Bind<T>(Type on, string method) where T : class
@@ -123,8 +127,14 @@ namespace UniversalHeadTracking.Unity
             if (step == Left) Match(Screen.width, Screen.height);
             _capture(_screen);
             _copy(_screen, 0, 0, 0, 0, _width, _height, step == Hud ? _hud : _eyes, 0, 0, step == Right ? _width : 0, 0);
-            if (step == Right) Issue(_events, _pair * SlotsAPair + slot);
-            else _clear(true, true, step == Left ? new Color(0f, 0f, 0f, 0f) : new Color(0f, 0f, 0f, 1f));
+            if (step == Right)
+            {
+                Issue(_events, _pair * SlotsAPair + slot);
+                return;
+            }
+            // It clears no more than the viewport, and the split camera's is a corner.
+            _viewport(new Rect(0f, 0f, _width, _height));
+            _clear(true, true, step == Left ? new Color(0f, 0f, 0f, 0f) : new Color(0f, 0f, 0f, 1f));
         }
 
         public override void Flat() => Issue(_events, FlatFrame);

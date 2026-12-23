@@ -311,7 +311,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         public static string ModeName(ApplyMode m) =>
             m == ApplyMode.ViewMatrix ? "view_matrix" : m == ApplyMode.Transform ? "transform" : "transform_relative";
 
-        private static string RenderPipelineName()
+        internal static string RenderPipelineName()
         {
             Type gs = Type.GetType("UnityEngine.Rendering.GraphicsSettings, UnityEngine.CoreModule") ??
                       Type.GetType("UnityEngine.Rendering.GraphicsSettings, UnityEngine");
