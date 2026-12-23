@@ -69,6 +69,7 @@ private:
     void DrawRight(const std::function<void()>& poseAgain);
     void RememberCameras();
     bool DrawCameras();
+    void EmitStackedCanvases(il::Object* base);
     bool DrawnWithAnother(il::Object* cam);
     void Move(il::Object* cam);
     // Whether the scene's camera `at` draws over one with depth, and is no background.
@@ -98,6 +99,11 @@ private:
     // draws with that one and never by itself.
     il::Class* cameraData_ = nullptr;
     il::Field* cameraKind_ = nullptr;
+    // The cameras stacked over one of URP's.
+    il::Field* cameraStack_ = nullptr;
+    // Gives a camera the canvases it shows, which Unity does itself for a frame's cameras and for the one that
+    // Camera.Render draws, and not for those stacked over that one.
+    StaticMember emitCanvases_;
 
     // The cameras that draw to the screen, in the order they draw.
     std::vector<il::Object*> cameras_;

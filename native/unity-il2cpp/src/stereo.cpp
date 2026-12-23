@@ -83,6 +83,12 @@ Stereo::Stereo(Runtime& rt, Engine& engine, StereoEngine calls, double screenM, 
     }
     cameraData_ = rt.Find("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData");
     if (cameraData_) cameraKind_ = rt.FieldOf(cameraData_, "m_CameraType", false);
+    if (!cameraKind_) return;
+    cameraStack_ = rt.FieldOf(cameraData_, "m_Cameras", false);
+    if (cameraStack_)
+        emitCanvases_ = StaticMember::Find(rt, rt.Find("UnityEngine.Rendering.ScriptableRenderContext"), "EmitGeometryForCamera", {"UnityEngine.Camera"},
+                                           "UnityEngine.Rendering.ScriptableRenderContext::EmitGeometryForCamera");
+    if (!emitCanvases_) log::Line("3d: this Unity cannot give a stacked camera its canvases again, so what they show is in the left eye alone");
 }
 
 bool Stereo::Ready(bool ended, const std::function<void()>& start) {
@@ -272,11 +278,21 @@ bool Stereo::DrawCameras() {
         il::Object* c = cameras_[i];
         if (rt_.Destroyed(c) || !calls_.ActiveAndEnabled(c) || DrawnWithAnother(c)) continue;
         if (hdrp_) Move(c);
+        if (emitCanvases_) EmitStackedCanvases(c);
         calls_.Render(c);
         if (stopped_) return false;
         if (moved_) PutBack();
     }
     return true;
+}
+
+// For a camera that is not drawn after all they would still be there in the next frame, and be drawn twice.
+void Stereo::EmitStackedCanvases(il::Object* base) {
+    il::Object* data = engine_.ComponentOf(base, cameraData_);
+    il::Object* stack = data ? FieldIn<il::Object*>(rt_.Api(), data, cameraStack_) : nullptr;
+    if (!stack) return;
+    for (const Value& c : rt_.Items({stack, stack->klass}))
+        if (calls_.ActiveAndEnabled(c.object) && DrawnWithAnother(c.object)) emitCanvases_.Call<void>(c.object);
 }
 
 // What the game's own callbacks did about this extra picture leaves no trace.
