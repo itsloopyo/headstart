@@ -1042,6 +1042,7 @@
   "tip.recenter_none": "Přidej si sem klávesu, kterou vycentruješ webkameru nebo VR headset, když se pohled rozjede.",
   "tip.skip": "Přeskočit",
   "tip.step": "{step} z {total}",
+  "tip.stereo": "Zapni to, když chceš hrát ve 3D na 3D displeji, s 3D brýlemi nebo ve VR headsetu. Co z toho máš, vyber v Nastavení.",
   "tip.webcam": "Webkamera se spustí, když běží hra s head trackingem. Jinému trackeru uvolní místo.",
   "tracker.advanced": "Pokročilé nastavení",
   "tracker.arrival.none": "Zatím nic nepřišlo.",

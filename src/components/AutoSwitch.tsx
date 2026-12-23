@@ -24,7 +24,7 @@ export function recenterTip(key: string): string {
 
 /** The controls at the top of the rail, on every page: Auto inject, Auto webcam, 3D, Auto update and
  * Start with Windows, then the recenter key, the webcam to use, the ports and whose curves to use.
- * Auto inject, Auto webcam and the recenter key have a speech bubble beside each the first time
+ * Auto inject, Auto webcam, 3D and the recenter key have a speech bubble beside each the first time
  * Headstart opens. Once those bubbles are read and the question about the webcam is settled, the
  * send-off shows, until it is read. */
 export function AutoSwitches({
@@ -103,6 +103,13 @@ export function AutoSwitches({
             on={settings.stereo.enabled}
             onChange={(on) =>
               void change(on ? { kind: "set", setting: { key: "stereo_enabled", value: true } } : { kind: "reset", key: { key: "stereo_enabled" } })
+            }
+            bubble={
+              tour.tip === "stereo" && (
+                <Bubble id="rail-stereo-tip" tour={tour}>
+                  {t("tip.stereo")}
+                </Bubble>
+              )
             }
           />
           {settings.stereo.unwritten && (

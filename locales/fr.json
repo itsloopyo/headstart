@@ -1014,6 +1014,7 @@
   "tip.recenter_none": "Ajoutez ici une touche pour recentrer la webcam ou un casque VR quand la vue dérive.",
   "tip.skip": "Passer",
   "tip.step": "{step} sur {total}",
+  "tip.stereo": "Activez cette option pour jouer en 3D sur un écran 3D, avec des lunettes 3D ou dans un casque VR. Choisissez votre équipement dans Paramètres.",
   "tip.webcam": "Votre webcam démarre quand un jeu avec head tracking est lancé. Elle laisse la place à un autre tracker.",
   "tracker.advanced": "Paramètres avancés",
   "tracker.arrival.none": "Rien reçu pour l'instant.",

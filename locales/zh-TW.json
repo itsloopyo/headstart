@@ -986,6 +986,7 @@
   "tip.recenter_none": "在這裡新增按鍵，視角跑掉時就能把視訊鏡頭或 VR 頭戴裝置重新置中。",
   "tip.skip": "略過",
   "tip.step": "{step} / {total}",
+  "tip.stereo": "開啟後，你可以用 3D 顯示器、3D 眼鏡或 VR 頭戴裝置以 3D 效果玩遊戲。請在「設定」中選擇你的裝置。",
   "tip.webcam": "有頭部追蹤的遊戲執行時，視訊鏡頭會自動啟動。如果有其他追蹤器，它會自動讓位。",
   "tracker.advanced": "進階設定",
   "tracker.arrival.none": "還沒收到任何資料。",

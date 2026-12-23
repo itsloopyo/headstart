@@ -1014,6 +1014,7 @@
   "tip.recenter_none": "Aggiungi qui un tasto per ricentrare la webcam o un visore VR quando la visuale va fuori centro.",
   "tip.skip": "Salta",
   "tip.step": "{step} di {total}",
+  "tip.stereo": "Attiva questa opzione per giocare in 3D su uno schermo 3D, con occhiali 3D o in un visore VR. Scegli nelle Impostazioni quale hai.",
   "tip.webcam": "La webcam parte quando è in esecuzione un gioco con l'head tracking. Se c'è un altro tracker, gli lascia il posto.",
   "tracker.advanced": "Impostazioni avanzate",
   "tracker.arrival.none": "Non è ancora arrivato nulla.",

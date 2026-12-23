@@ -1014,6 +1014,7 @@
   "tip.recenter_none": "Add a key here to recenter the webcam or a VR headset when the view drifts.",
   "tip.skip": "Skip",
   "tip.step": "{step} of {total}",
+  "tip.stereo": "Turn this on to play in 3D on a 3D display, with 3D glasses or in a VR headset. Choose which one you have in Settings.",
   "tip.webcam": "Your webcam starts when a game with head tracking runs. It steps aside for another tracker.",
   "tracker.advanced": "Advanced settings",
   "tracker.arrival.none": "Nothing has arrived yet.",

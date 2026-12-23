@@ -986,6 +986,7 @@
   "tip.recenter_none": "在这里添加一个按键，视角跑偏时按一下让摄像头或 VR 头显回中。",
   "tip.skip": "跳过",
   "tip.step": "{step}/{total}",
+  "tip.stereo": "开启后，你可以用 3D 显示器、3D 眼镜或 VR 头显以 3D 效果玩游戏。请在“设置”里选择你的设备。",
   "tip.webcam": "有头部追踪的游戏运行时，摄像头会自动启动。有其他追踪器时，它会让路。",
   "tracker.advanced": "高级设置",
   "tracker.arrival.none": "还没有收到任何数据。",

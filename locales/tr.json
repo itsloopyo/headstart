@@ -1014,6 +1014,7 @@
   "tip.recenter_none": "Görüş kayınca webcam takibini veya VR başlığı ortalamak için buraya bir tuş ekle.",
   "tip.skip": "Geç",
   "tip.step": "{step}/{total}",
+  "tip.stereo": "Oyunları 3D ekranda, 3D gözlükle veya VR başlığında 3D oynamak için bunu aç. Sende hangisi varsa Ayarlar'dan seç.",
   "tip.webcam": "Kafa takibi olan bir oyun çalışınca webcam'in başlar. Başka bir tracker varsa yerini ona bırakır.",
   "tracker.advanced": "Gelişmiş ayarlar",
   "tracker.arrival.none": "Henüz bir şey gelmedi.",

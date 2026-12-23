@@ -18,7 +18,7 @@ vi.mock("@/lib/cameras", () => ({ useCameras: () => ({ cameras: listed.cameras, 
 
 import { AutoSwitches, recenterTip } from "./AutoSwitch";
 import { t } from "@/lib/i18n";
-import { GAMES_TIP_READ, resetTips, SEND_OFF_READ, TIPS_READ, TRACKER_TIPS_READ } from "@/lib/tips";
+import { GAMES_TIP_READ, resetTips, SEND_OFF_READ, STEREO_TIP_READ, TIPS_READ, TRACKER_TIPS_READ } from "@/lib/tips";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -63,6 +63,7 @@ const settings = (webcam: Partial<SettingsView["webcam"]> = {}) =>
 /** The first-start bubbles are read, and with `sentOff` the send-off after them too. */
 const read = (sentOff = true) => {
   localStorage.setItem(TIPS_READ, "1");
+  localStorage.setItem(STEREO_TIP_READ, "1");
   localStorage.setItem(TRACKER_TIPS_READ, "1");
   localStorage.setItem(GAMES_TIP_READ, "1");
   if (sentOff) localStorage.setItem(SEND_OFF_READ, "1");
@@ -266,18 +267,21 @@ describe("the Auto inject and Auto webcam switches", () => {
   it("shows a bubble beside each switch and then the recenter key, and remembers the switches' once the second is passed", async () => {
     await show(settings());
     expect(bubble()!.textContent).toContain(t("tip.inject"));
-    expect(bubble()!.textContent).toContain("1 of 5");
+    expect(bubble()!.textContent).toContain("1 of 6");
     expect(sw("rail-auto").parentElement!.parentElement!.contains(bubble())).toBe(true);
     expect(bubble()!.closest("[title]")).toBeNull();
     await click(button("Next"));
     expect(bubble()!.textContent).toContain(t("tip.webcam"));
-    expect(bubble()!.textContent).toContain("2 of 5");
+    expect(bubble()!.textContent).toContain("2 of 6");
     expect(sw("rail-auto-webcam").parentElement!.parentElement!.contains(bubble())).toBe(true);
     expect(sw("rail-auto-webcam").getAttribute("aria-describedby")).toContain("rail-auto-webcam-tip");
     expect(localStorage.getItem(TIPS_READ)).toBeNull();
     await click(button("Next"));
+    expect(bubble()!.textContent).toContain(t("tip.stereo"));
+    expect(bubble()!.textContent).toContain("3 of 6");
+    await click(button("Next"));
     expect(bubble()!.textContent).toContain(recenterTip("Delete"));
-    expect(bubble()!.textContent).toContain("3 of 5");
+    expect(bubble()!.textContent).toContain("4 of 6");
     expect(container.querySelector('[role="group"][aria-labelledby="rail-recenter-label"]')!.contains(bubble())).toBe(true);
     expect(container.querySelector('[role="group"]')!.getAttribute("aria-describedby")).toContain("rail-recenter-tip");
     expect(localStorage.getItem(TIPS_READ)).toBe("1");

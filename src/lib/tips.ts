@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 
 /** The bubbles the first time Headstart opens, in the order they show. */
-const TOUR = ["inject", "webcam", "recenter", "udp", "games"] as const;
+const TOUR = ["inject", "webcam", "stereo", "recenter", "udp", "games"] as const;
 export type Tip = (typeof TOUR)[number];
 
 /** Kept in the window's own storage rather than settings.toml: a tip seen again costs nothing,
@@ -12,9 +12,10 @@ export type Tip = (typeof TOUR)[number];
  * Each key marks its own bubbles read, so a player who read the older bubbles still sees the ones
  * added after. */
 export const TIPS_READ = "auto-tips-read";
+export const STEREO_TIP_READ = "stereo-tip-read";
 export const TRACKER_TIPS_READ = "tracker-tips-read";
 export const GAMES_TIP_READ = "games-tip-read";
-const READ_BY: Record<Tip, string> = { inject: TIPS_READ, webcam: TIPS_READ, recenter: TRACKER_TIPS_READ, udp: TRACKER_TIPS_READ, games: GAMES_TIP_READ };
+const READ_BY: Record<Tip, string> = { inject: TIPS_READ, webcam: TIPS_READ, stereo: STEREO_TIP_READ, recenter: TRACKER_TIPS_READ, udp: TRACKER_TIPS_READ, games: GAMES_TIP_READ };
 /** Marks the send-off read: the bubble after the tour and the webcam question that says what is
  * left to do before playing. */
 export const SEND_OFF_READ = "send-off-read";

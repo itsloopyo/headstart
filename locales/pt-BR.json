@@ -1014,6 +1014,7 @@
   "tip.recenter_none": "Adicione uma tecla aqui para recentralizar a webcam ou um headset de VR quando a visão sair do centro.",
   "tip.skip": "Pular",
   "tip.step": "{step} de {total}",
+  "tip.stereo": "Ative isto para jogar em 3D em uma tela 3D, com óculos 3D ou em um headset de VR. Escolha em Configurações qual você tem.",
   "tip.webcam": "Sua webcam inicia quando um jogo com head tracking está rodando. Ela dá lugar a outro tracker.",
   "tracker.advanced": "Configurações avançadas",
   "tracker.arrival.none": "Ainda não chegou nada.",

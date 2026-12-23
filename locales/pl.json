@@ -1042,6 +1042,7 @@
   "tip.recenter_none": "Dodaj tu klawisz, żeby wycentrować kamerkę lub gogle VR, gdy widok ucieka.",
   "tip.skip": "Pomiń",
   "tip.step": "{step} z {total}",
+  "tip.stereo": "Włącz to, żeby grać w 3D na ekranie 3D, w okularach 3D lub w goglach VR. W Ustawieniach wybierz, co z tego masz.",
   "tip.webcam": "Kamerka uruchamia się, gdy działa gra ze śledzeniem głowy. Ustępuje miejsca innemu trackerowi.",
   "tracker.advanced": "Ustawienia zaawansowane",
   "tracker.arrival.none": "Nic jeszcze nie dotarło.",

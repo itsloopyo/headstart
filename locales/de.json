@@ -1014,6 +1014,7 @@
   "tip.recenter_none": "Leg hier eine Taste fest, um die Webcam oder ein VR-Headset neu zu zentrieren, wenn die Sicht wegdriftet.",
   "tip.skip": "Überspringen",
   "tip.step": "{step} von {total}",
+  "tip.stereo": "Schalte das ein, um auf einem 3D-Display, mit einer 3D-Brille oder in einem VR-Headset in 3D zu spielen. Was davon du hast, wählst du in den Einstellungen.",
   "tip.webcam": "Deine Webcam startet, wenn ein Spiel mit Headtracking läuft. Für einen anderen Tracker macht sie Platz.",
   "tracker.advanced": "Erweiterte Einstellungen",
   "tracker.arrival.none": "Bisher ist nichts angekommen.",
