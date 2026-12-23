@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -10,13 +11,15 @@
 #include "runtime.h"
 #include "stereo/stereo_presenter.h"
 #include "stereo_engine.h"
+#include "stereo_screen12.h"
 
 namespace uht::unity {
 
-// Where a frame's three pictures come from: the game's own back buffer, which the presenter copies and clears
-// on the render thread. In the built-in pipeline a camera of ours that draws nothing sits after the scene's
-// cameras and before the HUD's, and there the scene is taken and cleared, so the HUD is drawn over nothing.
-// A scriptable pipeline has no place for it and says itself when its cameras are done.
+// Where a frame's three pictures come from: the game's own back buffer. On Direct3D 11 the presenter copies
+// and clears it on the render thread; on Direct3D 12 StereoScreen12 does. In the built-in pipeline a camera
+// of ours that draws nothing sits after the scene's cameras and before the HUD's, and there the scene is
+// taken and cleared, so the HUD is drawn over nothing. A scriptable pipeline has no place for it and says
+// itself when its cameras are done.
 class StereoPictures {
 public:
     using Step = stereo::PresenterD3D11::Step;
@@ -46,11 +49,15 @@ public:
 
     // What is on the screen where the game thread is now is `step` of `slot`'s frame.
     void Take(Step step, int slot);
+    // A frame Begin has planned gets no pictures.
+    void Flat() const;
 
 private:
     Runtime& rt_;
     const StereoEngine& engine_;
     std::string refused_;
+    // Null on Direct3D 11.
+    std::unique_ptr<StereoScreen12> screen12_;
     il::Object* split_ = nullptr;
     GcHold splitHold_;
     bool splitOn_ = false;

@@ -50,6 +50,7 @@ add_library(UniversalHeadTracking.UnityIl2cpp SHARED
     src/stereo.cpp
     src/stereo_engine.cpp
     src/stereo_pictures.cpp
+    src/stereo_screen12.cpp
     src/temporal_effects.cpp
     src/ui_blend.cpp
     src/trailmakers_camera.cpp

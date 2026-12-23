@@ -29,10 +29,16 @@ void __stdcall Took(int id) { g_presenter->Took(static_cast<StereoPictures::Step
 }  // namespace
 
 StereoPictures::StereoPictures(Runtime& rt, const StereoEngine& engine, const std::string& renderer) : rt_(rt), engine_(engine) {
-    if (renderer != "Direct3D11") refused_ = "the game draws with " + renderer + ", and 3D needs Direct3D 11";
+    if (renderer == "Direct3D12") {
+        screen12_ = std::make_unique<StereoScreen12>(rt, engine);
+        if (!screen12_->Missing().empty()) refused_ = "this game's build cannot copy its own screen on Direct3D 12, for want of " + screen12_->Missing();
+    } else if (renderer != "Direct3D11") {
+        refused_ = "the game draws with " + renderer + ", and 3D needs Direct3D 11 or 12";
+    }
     if (!refused_.empty()) return;
     const auto self = reinterpret_cast<HMODULE>(&__ImageBase);
     if (!g_presenter) g_presenter = new stereo::PresenterD3D11(stereo::SettingsFile(paths::ForModule(self)), stereo::HudLayer{}, &view::PresentOurOwn);
+    if (screen12_) StartPresenter12(*g_presenter);
 }
 
 bool StereoPictures::Wanted() const { return g_presenter->Wanted(); }
@@ -48,7 +54,8 @@ std::optional<stereo::Plan> StereoPictures::Begin(double screenM) {
 void StereoPictures::Show() {
     if (g_shown) return;
     g_shown = true;
-    view::ComposeD3D11Frames(&Present);
+    if (screen12_) ShowPresenter12();
+    else view::ComposeD3D11Frames(&Present);
 }
 
 void StereoPictures::HudWrites(stereo::HudLayer hud) { g_presenter->HudWrites(hud); }
@@ -82,9 +89,14 @@ void StereoPictures::GiveBack() {
     hdr_.clear();
 }
 
+void StereoPictures::Flat() const {
+    if (screen12_) screen12_->Flat();
+}
+
 void StereoPictures::Take(Step step, int slot) {
     engine_.BindScreen();
-    engine_.OnRenderThread(&Took, slot * kSteps + static_cast<int>(step));
+    if (screen12_) screen12_->Take(step, slot);
+    else engine_.OnRenderThread(&Took, slot * kSteps + static_cast<int>(step));
 }
 
 }  // namespace uht::unity

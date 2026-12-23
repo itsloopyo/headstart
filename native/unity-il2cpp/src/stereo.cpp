@@ -125,6 +125,7 @@ void Stereo::BeginFrame(const std::function<void()>& start) {
     if (!onePicture_) scene_ = 0;
     Say();
     if (scene_ == 0) {
+        pictures_.Flat();
         Off();
         return;
     }
@@ -238,6 +239,7 @@ void Stereo::PipelineDrew(il::Object* cameras) {
 void Stereo::FrameDrawn(const std::function<void()>& poseAgain) {
     ended_ = true;
     if (On() && tookLeft_) DrawRight(poseAgain);
+    else if (On()) pictures_.Flat();
     GiveBack();
 }
 
