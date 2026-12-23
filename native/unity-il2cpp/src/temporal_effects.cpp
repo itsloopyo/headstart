@@ -68,7 +68,6 @@ TemporalEffects::TemporalEffects(Runtime& rt, const Engine& engine) : rt_(rt), e
 
 void TemporalEffects::Add(std::vector<Choice>& to, const char* type, const std::string& path) {
     const il::Api& api = rt_.Api();
-    const auto isStruct = [&api](il::Class* c) { return api.class_is_valuetype(c); };
     Choice c;
     c.on = rt_.Find(type);
     c.type = c.on;
@@ -77,14 +76,8 @@ void TemporalEffects::Add(std::vector<Choice>& to, const char* type, const std::
         // An older version of a package without the choice has nothing temporal.
         il::Field* f = c.type ? rt_.FieldOf(c.type, name, false) : nullptr;
         if (!f) return;
-        const std::size_t offset = api.field_get_offset(f);
-        if (isStruct(c.type)) {
-            // It counts the object header a boxed one carries.
-            c.offset += offset - il::ObjectHeader();
-        } else {
-            if (c.type != c.on) c.through.push_back(c.offset);
-            c.offset = offset;
-        }
+        if (api.class_is_valuetype(c.type)) c.way.IntoStruct(api.field_get_offset(f), il::ObjectHeader());
+        else c.way.IntoObject(api.field_get_offset(f));
         c.type = api.class_from_type(api.field_get_type(f));
     }
     std::uint32_t align = 0;
@@ -112,12 +105,12 @@ void TemporalEffects::Add(std::vector<Choice>& to, const char* type, const std::
 
 std::int32_t TemporalEffects::Read(const Choice& choice, il::Object* on) {
     std::int32_t value = 0;
-    std::memcpy(&value, reinterpret_cast<const char*>(on) + choice.offset, choice.size);
+    std::memcpy(&value, reinterpret_cast<const char*>(on) + choice.way.offset, choice.size);
     return value;
 }
 
 void TemporalEffects::Write(const Choice& choice, il::Object* on, std::int32_t value) {
-    std::memcpy(reinterpret_cast<char*>(on) + choice.offset, &value, choice.size);
+    std::memcpy(reinterpret_cast<char*>(on) + choice.way.offset, &value, choice.size);
 }
 
 std::string TemporalEffects::Named(const Choice& choice, std::int32_t value) { return rt_.EnumName(rt_.Box(choice.type, &value)); }
@@ -147,7 +140,7 @@ void TemporalEffects::Hold(const std::vector<il::Object*>& cameras) {
 }
 
 void TemporalEffects::Hold(const Choice& choice, il::Object* on) {
-    for (const std::size_t offset : choice.through) {
+    for (const std::size_t offset : choice.way.through) {
         if (!on || rt_.Destroyed(on)) return;
         on = *reinterpret_cast<il::Object**>(reinterpret_cast<char*>(on) + offset);
     }

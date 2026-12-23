@@ -9,6 +9,7 @@
 
 #include "check.h"
 #include "engine_member.h"
+#include "field_way.h"
 #include "player_loop.h"
 #include "spent.h"
 #include "stereo_layers.h"
@@ -274,6 +275,19 @@ void WhatRides() {
     CHECK(local == before);
 }
 
+// PostProcessingBehaviour.profile.antialiasing.m_Settings.method, where the profile and the anti-aliasing are objects
+// and the settings a struct inside the latter; and a field of the behaviour's own.
+void FieldWays() {
+    constexpr std::size_t kHeader = 16;
+    FieldWay way;
+    way.IntoObject(24);
+    CHECK(way.through.empty() && way.offset == 24);
+    way.IntoObject(32);
+    way.IntoObject(40);
+    way.IntoStruct(kHeader + 4, kHeader);
+    CHECK(way.through == std::vector<std::size_t>({24, 32}) && way.offset == 44);
+}
+
 void PutsBack() {
     int back = 0;
     DrawAndPutBack([&] { CHECK(back == 0); }, [&] { ++back; });
@@ -349,6 +363,7 @@ void RunStereoTests() {
     FrameStarts();
     EyesAndPose();
     WhatRides();
+    FieldWays();
     PutsBack();
     TemporalKinds();
     Paths();

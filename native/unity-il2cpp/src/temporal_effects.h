@@ -8,6 +8,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "field_way.h"
 #include "runtime.h"
 #include "stereo_engine.h"
 #include "unity_engine.h"
@@ -32,10 +33,8 @@ private:
     // A bool or an enum in a class of the game's, or in what one of its fields leads to.
     struct Choice {
         il::Class* on = nullptr;
-        // The fields that hold the next object on the way, by their places.
-        std::vector<std::size_t> through;
+        FieldWay way;
         il::Class* type = nullptr;
-        std::size_t offset = 0;
         std::size_t size = 0;
         // What stands in for a temporal value; 0 for a switch.
         std::int32_t instead = 0;
