@@ -49,6 +49,7 @@ of ours were written from it, and are compiled into the file named.
 | RED4ext.SDK | as of its patch 2.5 support | MIT | The REDengine backend's reflection offsets, call stack layout and four address hashes follow its headers (`native/red/src/rtti.h`, `rtti.cpp`, `discover.cpp`, and offsets cited in `crosshair.cpp`, `game.cpp`, `game_cast.cpp` and `weapon.cpp`) |
 | CommonLibSSE and CommonLibF4 | n/a | MIT | A few `NiAVObject` and `NiTObjectArray` member offsets in the Creation backend (`native/creation/src/creation_discovery.cpp`) were read from their headers |
 | plugin-sdk | n/a | zlib | RenderWare structure layouts and function shapes in the RenderWare backend (`native/renderware/src/rw_types.h`, the video mode fields in `rw_video_modes.cpp`, the 2D vertex and primitive types in `rw_clip2d.h` and the 2D draw functions in `rw_widescreen.cpp`) follow the declarations it ships in `shared/RenderWare.h`, the ped state numbers in the GTA III and Vice City profiles are taken from its `game_III/CPed.h` and `game_vc/enums/ePedStates.h`, and the class, function and member names those two profiles use for the camera, the timer and peds (`CCamera`, `CCam`, `CTimer`, `CPed`) are named as its `game_III` and `game_vc` headers declare them |
+| OpenVR SDK | v2.5.1 | BSD-3-Clause | `crates/headstart-headset/src/steamvr.rs`, compiled into `headstart.exe`: the numbers, structure layouts and function order it calls SteamVR's own client library by are written from `openvr.h`, `openvr_capi.h` and `src/ivrclientcore.h`, and the steps of loading that library follow `openvr_api_public.cpp`. SteamVR and OpenVR's library are not shipped with HeadStart |
 
 ## What was consulted
 
@@ -997,6 +998,40 @@ freely, subject to the following restrictions:
 
    3. This notice may not be removed or altered from any source
    distribution.
+
+---
+
+## OpenVR SDK
+
+https://github.com/ValveSoftware/openvr
+
+Copyright (c) 2015, Valve Corporation
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation and/or
+other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+may be used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
