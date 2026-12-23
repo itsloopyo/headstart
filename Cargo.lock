@@ -1638,6 +1638,7 @@ dependencies = [
  "headstart-camera",
  "headstart-core",
  "headstart-firewall",
+ "headstart-headset",
  "headstart-webcam",
  "libc",
  "parking_lot",
@@ -1722,8 +1723,10 @@ name = "headstart-headset"
 version = "0.2.1"
 dependencies = [
  "headshot",
+ "headstart-core",
  "headstart-webcam",
  "serde_json",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

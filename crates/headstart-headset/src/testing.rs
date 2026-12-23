@@ -3,22 +3,31 @@
 
 //! A made-up SteamVR and game, for tests.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::head::Matrix;
 use crate::picture::{Block, Picture, Pictures};
 use crate::screen::{Event, Link, Refused, SteamVr, WIDTH};
 
-/// What was done to a [`Running`].
-#[derive(Default)]
+pub const LEVEL: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+/// Turned 90 degrees to the right of [`LEVEL`] and 10 cm to its left.
+pub const TURNED: Matrix = [[0.0, 0.0, -1.0, -0.1], [0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]];
+
+/// A [`Running`], where its headset is and where the screen in it was last placed.
 pub struct Seen {
     pub joined: AtomicBool,
-    pub recenters: AtomicUsize,
+    pub head: Mutex<Matrix>,
+    pub placed: Mutex<Option<Matrix>>,
 }
 
-/// A SteamVR that is always running, with a headset turned 90 degrees right and leant 10 cm
-/// left.
+impl Default for Seen {
+    fn default() -> Seen {
+        Seen { joined: AtomicBool::new(false), head: Mutex::new(LEVEL), placed: Mutex::new(None) }
+    }
+}
+
+/// A SteamVR that is always running, with a headset it tracks.
 pub struct Running(pub Arc<Seen>);
 pub struct Up(Arc<Seen>);
 
@@ -40,7 +49,8 @@ impl Link for Up {
     fn hide(&mut self) -> Result<(), String> {
         Ok(())
     }
-    fn place(&mut self) -> Result<(), String> {
+    fn place(&mut self, at: &Matrix) -> Result<(), String> {
+        *self.0.placed.lock().unwrap() = Some(*at);
         Ok(())
     }
     fn height(&mut self) -> Result<f32, String> {
@@ -50,10 +60,7 @@ impl Link for Up {
         unreachable!("the height is right")
     }
     fn head(&mut self) -> Option<Matrix> {
-        Some([[0.0, 0.0, -1.0, -0.1], [0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]])
-    }
-    fn recenter(&mut self) {
-        self.0.recenters.fetch_add(1, Ordering::SeqCst);
+        Some(*self.0.head.lock().unwrap())
     }
 }
 

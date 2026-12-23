@@ -323,6 +323,12 @@ fn watched_player(running: bool, own: Option<SocketAddr>, sent: Option<u16>, tra
     }
 }
 
+/// Whether the headset, which tracks player one alone, takes over from a webcam that sends to
+/// the player `watched`.
+fn headset_takes(claimed: bool, watched: Option<u8>) -> bool {
+    claimed && watched == Some(1)
+}
+
 /// Has HeadStart Camera there, black, while it is shared and no webcam runs: from the auto thread.
 #[cfg(target_os = "linux")]
 pub fn share_step(app: &AppHandle) {
@@ -358,9 +364,9 @@ pub fn auto_step(app: &AppHandle) {
         _ => (false, None, None, None),
     };
     let waiting = state.webcam_auto.lock().waiting();
-    let headset = crate::headset::claims(&state);
+    let claimed = crate::headset::claims(&state);
     let now = Instant::now();
-    let (auto, stopped, port_open, other_heard) = {
+    let (auto, stopped, port_open, headset, other_heard) = {
         let t = state.tracker.lock();
         // Auto webcam stands in for a tracker missing from player one's port, which a webcam
         // sending to another app or to another player does not.
@@ -368,9 +374,10 @@ pub fn auto_step(app: &AppHandle) {
         // A webcam that gave way waits on the port it would send to again.
         let watched = if waiting && !running { player_for(send_port, t.port) } else { watched_player(running, own, sent, t.port) };
         let rx = watched.and_then(|p| t.receivers[usize::from(p) - 1].as_ref());
+        let headset = headset_takes(claimed, watched);
         // A headset that waits for the webcam to let player one go sends nothing meanwhile.
-        let heard = if headset && watched == Some(1) { Some(now) } else { rx.and_then(|r| r.last_heard_except(own)) };
-        (auto, t.stopped, t.receivers[0].is_some(), heard)
+        let heard = if headset { Some(now) } else { rx.and_then(|r| r.last_heard_except(own)) };
+        (auto, t.stopped, t.receivers[0].is_some(), headset, heard)
     };
     let seen = Seen { auto: auto && !stopped, games, port_open, running_since: since, other_heard };
     let act = state.webcam_auto.lock().step(now, seen);
@@ -881,6 +888,14 @@ mod tests {
         // The phone stops at 20 s. A pause is not a tracker gone: the webcam waits 10 s.
         let stopped = secs(t0, 20.0);
         assert_eq!(run(&mut a, stopped, 40, |_| seen(true, false, Some(stopped))), Some((10, Act::Start)));
+    }
+
+    #[test]
+    fn the_headset_takes_player_one_from_a_webcam_and_no_other() {
+        assert!(headset_takes(true, Some(1)));
+        assert!(!headset_takes(true, Some(2)), "a phone that stops player two's webcam is not the headset");
+        assert!(!headset_takes(true, None));
+        assert!(!headset_takes(false, Some(1)));
     }
 
     /// The headset asks for the port with every look for as long as it shows a game.

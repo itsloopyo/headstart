@@ -550,6 +550,7 @@ fn install_now(app: &AppHandle, copy: &Installed, dir: &Path, app_release: &AppR
         crate::plugin_games::clear(app);
         keep_window_place(app);
     });
+    crate::headset::go_on(&app.state::<App>());
     updates.set(match stopped {
         Stopped::Game(game) => game.holds_up(version),
         Stopped::Failed(why) => {

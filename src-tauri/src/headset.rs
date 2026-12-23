@@ -8,17 +8,14 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
 
-use headstart_core::process;
-use headstart_headset::screen::State as Screen;
+use headstart_headset::screen::{Kept, State as Screen};
 use headstart_headset::{vrpath, Headset};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::stereo::Output;
-use crate::{applog, relays, webcam, App};
+use crate::{applog, webcam, App};
 
 #[derive(Default)]
 pub struct Slot {
@@ -27,8 +24,10 @@ pub struct Slot {
     failed: Option<String>,
     /// The headset is player one's tracker, as last decided.
     tracking: bool,
-    /// The headset has been centred by itself since SteamVR started.
-    centred: Arc<AtomicBool>,
+    /// The centre of the game last shown.
+    centre: Kept,
+    /// HeadStart is about to exit, so nothing starts again.
+    closed: bool,
 }
 
 impl Slot {
@@ -58,7 +57,7 @@ struct Wanted {
 /// None while nothing is to be shown in a headset.
 fn wanted(state: &App) -> Option<Wanted> {
     let stereo = state.settings_with(|f| f.stereo()).ok()?;
-    if !cfg!(windows) || !stereo.enabled || stereo.output != Output::Steamvr || relays::updating() {
+    if !cfg!(windows) || !stereo.enabled || stereo.output != Output::Steamvr {
         return None;
     }
     let games: Vec<u32> = state.relays.lock().keys().copied().collect();
@@ -78,7 +77,7 @@ pub fn step(state: &App) {
     step_with(state, start);
 }
 
-fn step_with(state: &App, start: impl FnOnce(&Wanted, Arc<AtomicBool>) -> Result<Headset, String>) {
+fn step_with(state: &App, start: impl FnOnce(&Wanted, Kept) -> Result<Headset, String>) {
     let wanted = wanted(state);
     let unwanted = {
         let mut slot = state.headset.lock();
@@ -90,15 +89,20 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted, Arc<AtomicBool>) -> Result
     if let Some(h) = unwanted {
         ended(state, h);
     }
+    if wanted.is_none() {
+        state.headset.lock().failed = None;
+    }
     if let Some(wanted) = wanted {
         let mut slot = state.headset.lock();
         match &slot.running {
             Some(h) => h.games(wanted.games),
-            None => match start(&wanted, slot.centred.clone()) {
+            None if slot.closed => {}
+            None => match start(&wanted, slot.centre.clone()) {
                 Ok(h) => {
                     state.shaping.headset_started(h.source());
                     slot.running = Some(h);
                     slot.failed = None;
+                    applog::settled("headset");
                 }
                 Err(e) => {
                     applog::line_when_changed("headset", &format!("headset: could not start: {e}"));
@@ -109,7 +113,7 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted, Arc<AtomicBool>) -> Result
     }
     let (tracks, changed) = {
         let _one = webcam::STARTING.lock();
-        let tracks = claims(state) && !webcam_feeds_player_one(state);
+        let tracks = may_track(claims(state), webcam_player(state));
         (tracks, follow(state, tracks))
     };
     if changed {
@@ -133,21 +137,34 @@ pub fn make_way(state: &App) {
     follow(state, false);
 }
 
-fn webcam_feeds_player_one(state: &App) -> bool {
-    let port = state.tracker.lock().port;
-    state.webcam.lock().as_ref().is_some_and(|r| r.running() && r.player(port) == Some(1))
+/// Whether the headset may send player one's head, with a webcam running that feeds `webcam`.
+fn may_track(claims: bool, webcam: Option<u8>) -> bool {
+    claims && webcam != Some(1)
 }
 
-/// Takes the screen down and leaves SteamVR.
+/// The player a running webcam feeds.
+fn webcam_player(state: &App) -> Option<u8> {
+    let port = state.tracker.lock().port;
+    state.webcam.lock().as_ref().filter(|r| r.running()).and_then(|r| r.player(port))
+}
+
+/// Takes the screen down and leaves SteamVR for good: HeadStart is about to exit, and the auto
+/// thread may still have a look to come.
 pub fn end(state: &App) {
     let running = {
         let mut slot = state.headset.lock();
+        slot.closed = true;
         slot.tracking = false;
         slot.running.take()
     };
     if let Some(h) = running {
         ended(state, h);
     }
+}
+
+/// HeadStart did not exit after all: the update it was to exit for did not go in.
+pub fn go_on(state: &App) {
+    state.headset.lock().closed = false;
 }
 
 fn ended(state: &App, headset: Headset) {
@@ -162,14 +179,14 @@ fn registry() -> Result<PathBuf, String> {
 }
 
 #[cfg(windows)]
-fn start(wanted: &Wanted, centred: Arc<AtomicBool>) -> Result<Headset, String> {
+fn start(wanted: &Wanted, centre: Kept) -> Result<Headset, String> {
     use headstart_headset::{picture::Mapped, steamvr::Installed};
-    let steamvr = Installed { registry: registry()? };
-    Headset::start(steamvr, Mapped::default(), wanted.target, wanted.games.clone(), centred, Box::new(applog::line)).map_err(|e| e.to_string())
+    let steamvr = Installed::new(registry()?);
+    Headset::start(steamvr, Mapped::default(), wanted.target, wanted.games.clone(), centre, Box::new(applog::line)).map_err(|e| e.to_string())
 }
 
 #[cfg(not(windows))]
-fn start(_: &Wanted, _: Arc<AtomicBool>) -> Result<Headset, String> {
+fn start(_: &Wanted, _: Kept) -> Result<Headset, String> {
     unreachable!("a headset is wanted on Windows alone")
 }
 
@@ -184,6 +201,8 @@ pub enum HeadsetView {
     NotInstalled,
     NotRunning,
     Waiting,
+    /// A game shows a picture, and SteamVR does not track the headset yet.
+    Untracked,
     Showing { pid: u32 },
     /// `reason` is SteamVR's own, or Windows'.
     Failed { reason: String },
@@ -195,6 +214,7 @@ impl From<Screen> for HeadsetView {
             Screen::NotInstalled => HeadsetView::NotInstalled,
             Screen::NotRunning => HeadsetView::NotRunning,
             Screen::Waiting => HeadsetView::Waiting,
+            Screen::Untracked => HeadsetView::Untracked,
             Screen::Showing(pid) => HeadsetView::Showing { pid },
             Screen::Failed(reason) => HeadsetView::Failed { reason },
         }
@@ -225,11 +245,7 @@ fn before_a_game(registry: &Path) -> Result<HeadsetView, String> {
     match vrpath::runtime(registry) {
         Err(reason) => Ok(HeadsetView::Failed { reason }),
         Ok(None) => Ok(HeadsetView::NotInstalled),
-        Ok(Some(_)) => {
-            let programs = process::list_all().map_err(|e| e.to_string())?;
-            let runs = programs.iter().any(|(_, name)| name.eq_ignore_ascii_case("vrserver.exe"));
-            Ok(if runs { HeadsetView::Waiting } else { HeadsetView::NotRunning })
-        }
+        Ok(Some(_)) => Ok(if vrpath::server_runs()? { HeadsetView::Waiting } else { HeadsetView::NotRunning }),
     }
 }
 
@@ -241,9 +257,10 @@ pub async fn headset_state(app: AppHandle) -> Result<HeadsetView, String> {
 #[cfg(all(test, windows))]
 mod tests {
     use std::sync::atomic::Ordering;
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use headstart_headset::testing::{Playing, Running, Seen};
+    use headstart_headset::testing::{Playing, Running, Seen, TURNED};
 
     use super::*;
     use crate::relays::Relay;
@@ -282,7 +299,7 @@ mod tests {
 
     /// One look at a SteamVR that runs, which starts at most once.
     fn look(app: &App, seen: &Arc<Seen>) {
-        step_with(app, |w, centred| Headset::start(Running(seen.clone()), Playing::default(), w.target, w.games.clone(), centred, Box::new(|_| {})).map_err(|e| e.to_string()));
+        step_with(app, |w, centre| Headset::start(Running(seen.clone()), Playing::default(), w.target, w.games.clone(), centre, Box::new(|_| {})).map_err(|e| e.to_string()));
     }
 
     fn until_shown(app: &App) {
@@ -315,15 +332,16 @@ mod tests {
         assert_eq!(app.backend_smoothing().unwrap().players, [1]);
         look(&app, &seen);
         until_shown(&app);
+        *seen.head.lock().unwrap() = TURNED;
         look(&app, &seen);
         assert!(app.headset.lock().tracking());
         assert!(app.backend_smoothing().unwrap().players.is_empty(), "the games smooth no headset");
-        until("a pose reaches the tracker port", || app.tracker.lock().receivers[0].as_ref().unwrap().latest().is_some_and(|(p, _)| (p.yaw - 90.0).abs() < 1e-3));
+        let yaw = |app: &App| app.tracker.lock().receivers[0].as_ref().unwrap().latest().map(|(p, ..)| p.yaw);
+        until("a pose reaches the tracker port", || yaw(&app).is_some_and(|yaw| (yaw - 90.0).abs() < 1e-3));
         assert_eq!(view(&app, || panic!("a game is on")), Ok(HeadsetView::Showing { pid: GAME }));
 
-        let centred = seen.recenters.load(Ordering::SeqCst);
         app.headset.lock().recenter();
-        until("the key recenters the headset", || seen.recenters.load(Ordering::SeqCst) == centred + 1);
+        until("the key recenters the headset", || yaw(&app).is_some_and(|yaw| yaw.abs() < 1e-3));
 
         set(&app, Setting::StereoEnabled(false));
         look(&app, &seen);
@@ -380,6 +398,29 @@ mod tests {
         assert!(joined(&seen));
         end(&app);
         assert!(!joined(&seen));
+        step_with(&app, |_, _| panic!("joined SteamVR again on the way out"));
+        go_on(&app);
+        look(&app, &seen);
+        until_shown(&app);
+    }
+
+    #[test]
+    fn an_update_that_waits_for_a_game_leaves_the_game_on_the_screen() {
+        let app = playing();
+        let seen = Arc::new(Seen::default());
+        look(&app, &seen);
+        until_shown(&app);
+        let _held_off = crate::relays::hold_off_loads();
+        look(&app, &seen);
+        assert!(app.headset.lock().shows_a_game());
+    }
+
+    #[test]
+    fn the_headset_waits_for_a_webcam_that_feeds_player_one() {
+        assert!(may_track(true, None));
+        assert!(may_track(true, Some(2)));
+        assert!(!may_track(true, Some(1)));
+        assert!(!may_track(false, None));
     }
 
     #[test]

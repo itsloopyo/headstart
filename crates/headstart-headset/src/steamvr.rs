@@ -16,13 +16,12 @@ use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, 
 
 use crate::head::Matrix;
 use crate::picture::Picture;
-use crate::screen::{Event, Link, Refused, SteamVr, DISTANCE, WIDTH};
+use crate::screen::{Event, Link, Refused, SteamVr, WIDTH};
 use crate::vrpath;
 
 const CORE_VERSION: &CStr = c"IVRClientCore_003";
 const OVERLAY_TABLE: &CStr = c"FnTable:IVROverlay_027";
 const SYSTEM_TABLE: &CStr = c"FnTable:IVRSystem_022";
-const CHAPERONE_TABLE: &CStr = c"FnTable:IVRChaperone_004";
 
 /// VRApplication_Background: joins a SteamVR that runs, never starts it, and does not keep it
 /// running.
@@ -38,9 +37,12 @@ const FLAG_IGNORE_TEXTURE_ALPHA: u32 = 1 << 22;
 const TEXTURE_DXGI_SHARED_HANDLE: i32 = 5;
 const COLOR_SPACE_GAMMA: i32 = 1;
 
-const SEATED: i32 = 0;
+/// TrackingUniverseStanding: from the play area, which resetting the seated position leaves alone.
+const STANDING: i32 = 1;
 const EVENT_QUIT: u32 = 700;
+const EVENT_CHAPERONE_UNIVERSE_HAS_CHANGED: u32 = 801;
 const EVENT_SEATED_ZERO_POSE_RESET: u32 = 804;
+const EVENT_STANDING_ZERO_POSE_RESET: u32 = 808;
 
 /// Where each function is in its table, counted from 0.
 mod slot {
@@ -60,9 +62,6 @@ mod slot {
     pub mod system {
         pub const DEVICE_TO_ABSOLUTE_TRACKING_POSE: usize = 11;
         pub const POLL_NEXT_EVENT: usize = 29;
-    }
-    pub mod chaperone {
-        pub const RESET_ZERO_POSE: usize = 8;
     }
 }
 
@@ -139,6 +138,46 @@ impl Drop for Library {
     }
 }
 
+/// The client library of a SteamVR, loaded and not joined.
+struct Loaded {
+    runtime: PathBuf,
+    core: *mut Core,
+    library: Library,
+}
+
+// SAFETY: a library belongs to the process, and what is behind `core` is used by the thread that
+// has this alone.
+unsafe impl Send for Loaded {}
+
+impl Loaded {
+    fn from(runtime: PathBuf) -> Result<Loaded, String> {
+        let dll = runtime.join("bin").join("vrclient_x64.dll");
+        let library = Library::load(&dll).map_err(|e| format!("loading {}: {e}", dll.display()))?;
+        // SAFETY: the export has this signature in every client library (openvr_api_public.cpp).
+        let factory = unsafe { GetProcAddress(library.0, c"VRClientCoreFactory".as_ptr().cast()) }
+            .map(|f| unsafe { std::mem::transmute::<_, unsafe extern "C" fn(*const c_char, *mut i32) -> *mut c_void>(f) })
+            .ok_or_else(|| format!("{} has no VRClientCoreFactory", dll.display()))?;
+        let mut code = 0;
+        // SAFETY: a NUL-terminated name and a place for the answer.
+        let core = unsafe { factory(CORE_VERSION.as_ptr(), &mut code) }.cast::<Core>();
+        if core.is_null() {
+            return Err(format!("{} does not offer {} (code {code})", dll.display(), CORE_VERSION.to_string_lossy()));
+        }
+        Ok(Loaded { runtime, core, library })
+    }
+
+    /// Joins SteamVR if it runs. A library that did not join takes no Cleanup, as in OpenVR's own
+    /// loader, and can be asked again.
+    fn init(&self) -> Result<(), Refused> {
+        // SAFETY: the factory gave an IVRClientCore_003, whose methods these are.
+        match unsafe { ((*(*self.core).methods).init)(self.core, BACKGROUND_APP, std::ptr::null()) } {
+            0 => Ok(()),
+            INIT_NO_SERVER_FOR_BACKGROUND_APP | INIT_SHUTTING_DOWN => Err(Refused::NotRunning),
+            error => Err(Refused::Other(said(self.core, error))),
+        }
+    }
+}
+
 /// The client library, joined to a SteamVR that runs. Dropping it leaves SteamVR, then unloads.
 struct Client {
     core: *mut Core,
@@ -146,29 +185,6 @@ struct Client {
 }
 
 impl Client {
-    fn join(runtime: &Path) -> Result<Client, Refused> {
-        let dll = runtime.join("bin").join("vrclient_x64.dll");
-        let library = Library::load(&dll).map_err(|e| Refused::Other(format!("loading {}: {e}", dll.display())))?;
-        // SAFETY: the export has this signature in every client library (openvr_api_public.cpp).
-        let factory = unsafe { GetProcAddress(library.0, c"VRClientCoreFactory".as_ptr().cast()) }
-            .map(|f| unsafe { std::mem::transmute::<_, unsafe extern "C" fn(*const c_char, *mut i32) -> *mut c_void>(f) })
-            .ok_or_else(|| Refused::Other(format!("{} has no VRClientCoreFactory", dll.display())))?;
-        let mut code = 0;
-        // SAFETY: a NUL-terminated name and a place for the answer.
-        let core = unsafe { factory(CORE_VERSION.as_ptr(), &mut code) }.cast::<Core>();
-        if core.is_null() {
-            return Err(Refused::Other(format!("{} does not offer {} (code {code})", dll.display(), CORE_VERSION.to_string_lossy())));
-        }
-        // SAFETY: the factory gave an IVRClientCore_003, whose methods these are.
-        let error = unsafe { ((*(*core).methods).init)(core, BACKGROUND_APP, std::ptr::null()) };
-        // A client that did not join is unloaded without a Cleanup, as OpenVR's own loader does.
-        match error {
-            0 => Ok(Client { core, _library: library }),
-            INIT_NO_SERVER_FOR_BACKGROUND_APP | INIT_SHUTTING_DOWN => Err(Refused::NotRunning),
-            error => Err(Refused::Other(said(core, error))),
-        }
-    }
-
     fn table(&self, version: &CStr) -> Result<Table, Refused> {
         let mut error = 0;
         // SAFETY: the core is joined, and the name is NUL-terminated.
@@ -208,7 +224,18 @@ impl Table {
 
 /// The SteamVR `registry` (`vrpath::file_in`) records.
 pub struct Installed {
-    pub registry: PathBuf,
+    registry: PathBuf,
+    runs: fn() -> Result<bool, String>,
+    /// Kept while a SteamVR that runs refuses to be joined. SteamVR's library leaves three handles
+    /// and some 40 KB behind each time it is loaded and let go (2.19.7), so it is not loaded for
+    /// every look, and not at all while SteamVR does not run.
+    refused: Option<Loaded>,
+}
+
+impl Installed {
+    pub fn new(registry: PathBuf) -> Installed {
+        Installed { registry, runs: vrpath::server_runs, refused: None }
+    }
 }
 
 impl SteamVr for Installed {
@@ -216,9 +243,21 @@ impl SteamVr for Installed {
 
     fn join(&mut self) -> Result<Joined, Refused> {
         let runtime = vrpath::runtime(&self.registry).map_err(Refused::Other)?.ok_or(Refused::NotInstalled)?;
-        let client = Client::join(&runtime)?;
-        let (overlay, system, chaperone) = (client.table(OVERLAY_TABLE)?, client.table(SYSTEM_TABLE)?, client.table(CHAPERONE_TABLE)?);
-        let mut joined = Joined { overlay, system, chaperone, screen: 0, _client: client };
+        if !(self.runs)().map_err(Refused::Other)? {
+            self.refused = None;
+            return Err(Refused::NotRunning);
+        }
+        let loaded = match self.refused.take().filter(|l| l.runtime == runtime) {
+            Some(loaded) => loaded,
+            None => Loaded::from(runtime).map_err(Refused::Other)?,
+        };
+        if let Err(refused) = loaded.init() {
+            self.refused = Some(loaded);
+            return Err(refused);
+        }
+        let client = Client { core: loaded.core, _library: loaded.library };
+        let (overlay, system) = (client.table(OVERLAY_TABLE)?, client.table(SYSTEM_TABLE)?);
+        let mut joined = Joined { overlay, system, screen: 0, _client: client };
         joined.make_screen().map_err(Refused::Other)?;
         Ok(joined)
     }
@@ -227,7 +266,6 @@ impl SteamVr for Installed {
 pub struct Joined {
     overlay: Table,
     system: Table,
-    chaperone: Table,
     /// The overlay's handle, 0 until it is made.
     screen: u64,
     _client: Client,
@@ -249,8 +287,7 @@ impl Joined {
             };
             self.ok("SetOverlayFlag", set)?;
         }
-        self.set_number("SetOverlayWidthInMeters", slot::overlay::SET_WIDTH, WIDTH)?;
-        self.place()
+        self.set_number("SetOverlayWidthInMeters", slot::overlay::SET_WIDTH, WIDTH)
     }
 
     fn ok(&self, what: &str, error: i32) -> Result<(), String> {
@@ -283,14 +320,14 @@ impl Joined {
         self.ok(what, error)
     }
 
-    /// Where a point of the screen is from the seated centre, (0, 0) its lower left and (1, 1)
+    /// Where a point of the screen is in the play area, (0, 0) its lower left and (1, 1)
     /// its upper right.
     fn point(&self, x: f32, y: f32) -> Result<[f32; 3], String> {
         let mut at: Matrix = [[0.0; 4]; 3];
         // SAFETY: IVROverlay_027's GetTransformForOverlayCoordinates, given a place for the answer.
         let error = unsafe {
             let find: unsafe extern "C" fn(u64, i32, Vector2, *mut Matrix) -> i32 = self.overlay.at(slot::overlay::TRANSFORM_FOR_COORDINATES);
-            find(self.screen, SEATED, Vector2 { x, y }, &mut at)
+            find(self.screen, STANDING, Vector2 { x, y }, &mut at)
         };
         self.ok("GetTransformForOverlayCoordinates", error)?;
         Ok(at.map(|row| row[3]))
@@ -309,7 +346,7 @@ impl Link for Joined {
             match (more, event.kind) {
                 (false, _) => return None,
                 (true, EVENT_QUIT) => return Some(Event::Quit),
-                (true, EVENT_SEATED_ZERO_POSE_RESET) => return Some(Event::Recentred),
+                (true, EVENT_CHAPERONE_UNIVERSE_HAS_CHANGED | EVENT_SEATED_ZERO_POSE_RESET | EVENT_STANDING_ZERO_POSE_RESET) => return Some(Event::Moved),
                 (true, _) => {}
             }
         }
@@ -330,12 +367,11 @@ impl Link for Joined {
         self.on_screen("HideOverlay", slot::overlay::HIDE)
     }
 
-    fn place(&mut self) -> Result<(), String> {
-        let at: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -DISTANCE]];
+    fn place(&mut self, at: &Matrix) -> Result<(), String> {
         // SAFETY: IVROverlay_027's SetOverlayTransformAbsolute, which reads the matrix before it returns.
         let error = unsafe {
             let set: unsafe extern "C" fn(u64, i32, *const Matrix) -> i32 = self.overlay.at(slot::overlay::SET_TRANSFORM_ABSOLUTE);
-            set(self.screen, SEATED, &at)
+            set(self.screen, STANDING, at)
         };
         self.ok("SetOverlayTransformAbsolute", error)
     }
@@ -355,17 +391,9 @@ impl Link for Joined {
         // headset is always device 0.
         unsafe {
             let read: unsafe extern "C" fn(i32, f32, *mut DevicePose, u32) = self.system.at(slot::system::DEVICE_TO_ABSOLUTE_TRACKING_POSE);
-            read(SEATED, 0.0, &mut head, 1);
+            read(STANDING, 0.0, &mut head, 1);
         }
         (head.valid != 0).then_some(head.device_to_absolute)
-    }
-
-    fn recenter(&mut self) {
-        // SAFETY: IVRChaperone_004's ResetZeroPose.
-        unsafe {
-            let reset: unsafe extern "C" fn(i32) = self.chaperone.at(slot::chaperone::RESET_ZERO_POSE);
-            reset(SEATED);
-        }
     }
 }
 
@@ -379,5 +407,61 @@ impl Drop for Joined {
                 destroy(self.screen);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+
+    use super::*;
+
+    /// A registry naming a SteamVR folder with nothing in it, so that loading its library fails.
+    fn empty_steamvr(name: &str) -> PathBuf {
+        let runtime = std::env::temp_dir().join(format!("headstart-steamvr-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&runtime).unwrap();
+        let registry = runtime.join("openvrpaths.vrpath");
+        std::fs::write(&registry, serde_json::json!({ "runtime": [runtime] }).to_string()).unwrap();
+        registry
+    }
+
+    #[test]
+    fn the_library_is_loaded_only_while_steamvr_runs() {
+        let mut installed = Installed { runs: || Ok(false), ..Installed::new(empty_steamvr("stopped")) };
+        assert_eq!(installed.join().err(), Some(Refused::NotRunning));
+        let mut installed = Installed { runs: || Ok(true), ..Installed::new(empty_steamvr("running")) };
+        assert!(matches!(installed.join().err(), Some(Refused::Other(why)) if why.starts_with("loading ") && why.contains("vrclient_x64.dll")));
+        let mut installed = Installed { runs: || Err("Process32FirstW".into()), ..Installed::new(empty_steamvr("unread")) };
+        assert_eq!(installed.join().err(), Some(Refused::Other("Process32FirstW".into())));
+        let mut installed = Installed::new(std::env::temp_dir().join("headstart-no-such.vrpath"));
+        assert_eq!(installed.join().err(), Some(Refused::NotInstalled));
+    }
+
+    fn held() -> (u32, usize) {
+        let mut handles = 0;
+        let mut memory: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+        unsafe {
+            assert_ne!(GetProcessHandleCount(GetCurrentProcess(), &mut handles), 0);
+            assert_ne!(GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut memory).cast::<PROCESS_MEMORY_COUNTERS>(), size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32), 0);
+        }
+        (handles, memory.PrivateUsage)
+    }
+
+    #[test]
+    #[ignore = "counts this process's handles, so it runs alone; needs SteamVR installed and not running"]
+    fn looking_for_a_steamvr_that_does_not_run_leaves_nothing_behind() {
+        let mut installed = Installed::new(vrpath::file_in(&PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())));
+        assert_eq!(installed.join().err(), Some(Refused::NotRunning));
+        let before = held();
+        let at = std::time::Instant::now();
+        for _ in 0..300 {
+            assert_eq!(installed.join().err(), Some(Refused::NotRunning));
+        }
+        let took = at.elapsed() / 300;
+        let after = held();
+        println!("{took:?} a look; handles {} to {}, private bytes {} to {}", before.0, after.0, before.1, after.1);
+        assert_eq!(before.0, after.0);
+        assert!(after.1 < before.1 + (1 << 20));
     }
 }

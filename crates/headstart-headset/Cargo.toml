@@ -17,8 +17,12 @@ test-support = []
 
 [dependencies]
 headshot = { path = "../../headshot-runtime/crates/headshot" }
+headstart-core = { path = "../headstart-core" }
 headstart-webcam = { path = "../headstart-webcam" }
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common"] }

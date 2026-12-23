@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! Where SteamVR is, from the file it records that in.
+//! Where SteamVR is, from the file it records that in, and whether it runs.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use headstart_core::process;
 use serde_json::Value;
 
 /// SteamVR's record of itself in this PC's local app data folder. `VR_PATHREG_OVERRIDE` names
@@ -27,6 +28,12 @@ pub fn runtime(file: &Path) -> Result<Option<PathBuf>, String> {
     };
     let folders = folders(&text).map_err(|e| format!("reading {}: {e}", file.display()))?;
     Ok(folders.into_iter().find(|f| f.is_dir()))
+}
+
+/// Whether SteamVR runs: its server is among this PC's programs. Asks nothing of SteamVR.
+pub fn server_runs() -> Result<bool, String> {
+    let programs = process::list_all().map_err(|e| e.to_string())?;
+    Ok(programs.iter().any(|(_, name)| name.eq_ignore_ascii_case("vrserver.exe")))
 }
 
 fn folders(text: &str) -> Result<Vec<PathBuf>, String> {

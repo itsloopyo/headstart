@@ -5,11 +5,10 @@
 //! [`Link`], and the games' pictures behind [`Pictures`], so the rules run against made-up ones.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::head::Matrix;
+use crate::head::{Centre, Matrix};
 use crate::picture::{Block, Picture, Pictures};
 
 /// How wide the screen is in the headset, in metres.
@@ -17,8 +16,11 @@ pub const WIDTH: f32 = 2.8;
 /// How far in front of the centre it stands, in metres.
 pub const DISTANCE: f32 = 2.4;
 
-/// How long after SteamVR was not there, or refused, it is asked again.
+/// How long after SteamVR was not there it is asked again, and after it first refused.
 const RETRY: Duration = Duration::from_secs(3);
+/// Twice as long after each refusal up to this: each time SteamVR's library is loaded again it
+/// leaves a little behind.
+const RETRY_REFUSED: Duration = Duration::from_secs(60);
 /// A picture whose frame count has stood still this long is not being shown.
 const STILL: Duration = Duration::from_secs(1);
 /// How often the screen's height is checked while it is up: SteamVR may learn the picture's
@@ -49,8 +51,9 @@ pub trait SteamVr {
 pub enum Event {
     /// SteamVR is closing and waits for the apps joined to it.
     Quit,
-    /// The seated centre moved, by whoever moved it.
-    Recentred,
+    /// SteamVR's own centre was reset or its play area changed, so where the headset is counts
+    /// from somewhere else.
+    Moved,
 }
 
 /// SteamVR while it runs, with HeadStart's screen in it. Dropping it takes the screen away and
@@ -60,17 +63,25 @@ pub trait Link {
     /// Gives the screen this picture and has it up.
     fn show(&mut self, picture: &Picture) -> Result<(), String>;
     fn hide(&mut self) -> Result<(), String>;
-    /// Stands the screen in front of the seated centre as it is now.
-    fn place(&mut self) -> Result<(), String>;
+    /// Stands the screen here in the play area.
+    fn place(&mut self, at: &Matrix) -> Result<(), String>;
     /// How high SteamVR draws the screen, in metres.
     fn height(&mut self) -> Result<f32, String>;
     /// How wide a dot of the picture is drawn against its height; 1 until it is set.
     fn set_dot_aspect(&mut self, aspect: f32) -> Result<(), String>;
-    /// Where the headset is from the seated centre, None while it is not tracked.
+    /// Where the headset is in the play area, None while it is not tracked.
     fn head(&mut self) -> Option<Matrix>;
-    /// Makes where the headset is now the seated centre.
-    fn recenter(&mut self);
 }
+
+/// The centre, and the process it was taken for: another game takes one of its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Centred {
+    pid: u32,
+    centre: Centre,
+}
+
+/// Outlives a [`Screen`], so that a game whose screen goes and comes back has the centre it had.
+pub type Kept = Arc<Mutex<Option<Centred>>>;
 
 /// What the player is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +90,8 @@ pub enum State {
     NotRunning,
     /// No game shows a picture for the headset.
     Waiting,
+    /// A game does, and SteamVR has not found where the headset is yet.
+    Untracked,
     /// This process's picture is on the screen.
     Showing(u32),
     /// Why the screen is not up, in English.
@@ -102,6 +115,7 @@ impl State {
             State::NotInstalled => "headset: SteamVR is not installed".into(),
             State::NotRunning => "headset: SteamVR is not running".into(),
             State::Waiting => "headset: joined SteamVR, and no game shows a picture for the headset".into(),
+            State::Untracked => "headset: a game shows a picture, and SteamVR does not track the headset yet".into(),
             State::Showing(pid) => format!("headset: the picture of process {pid} is on the screen in the headset"),
             State::Failed(why) => format!("headset: the screen is not up: {why}"),
         }
@@ -147,10 +161,12 @@ pub struct Screen<V: SteamVr, P> {
     pictures: P,
     link: Option<V::Link>,
     join_at: Option<Instant>,
+    retry: Duration,
     seen: BTreeMap<u32, Seen>,
     up: Option<Up>,
-    /// The headset has been centred by itself since SteamVR started.
-    centred: Arc<AtomicBool>,
+    kept: Kept,
+    /// The centre the screen stands in front of.
+    placed: Option<Centre>,
     recentred: bool,
     /// The screen's height could not be put right, which is said once.
     misshapen: bool,
@@ -160,23 +176,24 @@ pub struct Screen<V: SteamVr, P> {
 }
 
 impl<V: SteamVr, P: Pictures> Screen<V, P> {
-    pub fn new(steamvr: V, pictures: P, centred: Arc<AtomicBool>, log: Log) -> Screen<V, P> {
-        Screen { steamvr, pictures, link: None, join_at: None, seen: BTreeMap::new(), up: None, centred, recentred: false, misshapen: false, state: None, log }
+    pub fn new(steamvr: V, pictures: P, kept: Kept, log: Log) -> Screen<V, P> {
+        Screen { steamvr, pictures, link: None, join_at: None, retry: RETRY, seen: BTreeMap::new(), up: None, kept, placed: None, recentred: false, misshapen: false, state: None, log }
     }
 
     pub fn state(&self) -> &State {
         self.state.as_ref().unwrap_or(&State::Waiting)
     }
 
-    /// Whether the centre has moved since this was last asked.
+    /// Whether a centre was taken since this was last asked.
     pub fn take_recentred(&mut self) -> bool {
         std::mem::take(&mut self.recentred)
     }
 
-    /// Where the headset is while the screen is up.
+    /// Where the headset is from the centre while the screen is up.
     pub fn head(&mut self) -> Option<Matrix> {
         self.up.as_ref()?;
-        self.link.as_mut()?.head()
+        let head = self.link.as_mut()?.head()?;
+        Some(self.placed?.to(&head))
     }
 
     /// One look at the pictures of `games` and at SteamVR. `recenter` is the player's press.
@@ -187,10 +204,15 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         let state = match self.follow(now, live, recenter) {
             Ok(state) => state,
             Err(refused) => {
+                self.leave();
                 if refused == Refused::NotRunning {
-                    self.centred.store(false, Ordering::Relaxed);
+                    *self.kept.lock().unwrap() = None;
                 }
-                self.leave(now);
+                if !matches!(refused, Refused::Other(_)) {
+                    self.retry = RETRY;
+                }
+                self.join_at = Some(now + self.retry);
+                self.retry = (self.retry * 2).min(RETRY_REFUSED);
                 refused.into()
             }
         };
@@ -212,10 +234,7 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         while let Some(event) = link.event() {
             match event {
                 Event::Quit => return Err(Refused::NotRunning),
-                Event::Recentred => {
-                    link.place().map_err(Refused::Other)?;
-                    self.recentred = true;
-                }
+                Event::Moved => *self.kept.lock().unwrap() = None,
             }
         }
         let (pid, picture) = match live {
@@ -223,6 +242,12 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
             Ok(None) => return self.take_down(State::Waiting),
             Err(why) => return self.take_down(State::Failed(why)),
         };
+        let Some(centre) = self.centre(pid, recenter) else { return self.take_down(State::Untracked) };
+        let link = self.link.as_mut().expect("joined above");
+        if self.placed != Some(centre) {
+            link.place(&centre.in_front(DISTANCE)).map_err(Refused::Other)?;
+            self.placed = Some(centre);
+        }
         let same = |up: &Up| up.pid == pid && Picture { frames: 0, ..up.picture } == Picture { frames: 0, ..picture };
         if !self.up.as_ref().is_some_and(same) {
             link.show(&picture).map_err(Refused::Other)?;
@@ -236,14 +261,28 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
                 (self.log)(&why);
             }
         }
-        // The first centre waits for the headset to be tracked.
-        if recenter || (!self.centred.load(Ordering::Relaxed) && link.head().is_some()) {
-            link.recenter();
-            link.place().map_err(Refused::Other)?;
-            self.centred.store(true, Ordering::Relaxed);
-            self.recentred = true;
-        }
+        self.retry = RETRY;
         Ok(State::Showing(pid))
+    }
+
+    /// The centre for this game: the one it has, or where the headset is now where it has none or
+    /// the player asks. None while it has none and the headset is not tracked.
+    fn centre(&mut self, pid: u32, recenter: bool) -> Option<Centre> {
+        let mut kept = self.kept.lock().unwrap();
+        let had = kept.filter(|k| k.pid == pid).map(|k| k.centre);
+        if had.is_some() && !recenter {
+            return had;
+        }
+        let Some(head) = self.link.as_mut().expect("joined before a centre is wanted").head() else {
+            if recenter {
+                (self.log)("headset: not recentered: SteamVR does not track the headset now");
+            }
+            return had;
+        };
+        let centre = Centre::of(&head);
+        *kept = Some(Centred { pid, centre });
+        self.recentred = true;
+        Some(centre)
     }
 
     /// Takes the screen down and leaves SteamVR.
@@ -260,11 +299,11 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         Ok(state)
     }
 
-    fn leave(&mut self, now: Instant) {
+    fn leave(&mut self) {
         self.up = None;
+        self.placed = None;
         self.recentred = false;
         self.link = None;
-        self.join_at = Some(now + RETRY);
     }
 
     /// The picture to show: the one that is up while its game still shows it, else the first
@@ -323,10 +362,10 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::testing::{LEVEL, TURNED};
 
     const GAME: u32 = 40;
     const OTHER: u32 = 50;
-    const LEVEL: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
     /// A SteamVR of the test's own, and what was done to it.
     #[derive(Default)]
@@ -337,10 +376,9 @@ mod tests {
         joined: bool,
         shown: Option<Picture>,
         shows: usize,
-        places: usize,
-        recenters: usize,
+        placed: Vec<Matrix>,
         show_fails: Option<String>,
-        tracked: bool,
+        head: Option<Matrix>,
         /// How much of the picture's width SteamVR takes as the screen's: a half, or all of it.
         takes: f32,
         ignores_aspect: bool,
@@ -386,8 +424,8 @@ mod tests {
             self.0.borrow_mut().shown = None;
             Ok(())
         }
-        fn place(&mut self) -> Result<(), String> {
-            self.0.borrow_mut().places += 1;
+        fn place(&mut self, at: &Matrix) -> Result<(), String> {
+            self.0.borrow_mut().placed.push(*at);
             Ok(())
         }
         fn height(&mut self) -> Result<f32, String> {
@@ -401,10 +439,7 @@ mod tests {
             Ok(())
         }
         fn head(&mut self) -> Option<Matrix> {
-            self.0.borrow().tracked.then_some(LEVEL)
-        }
-        fn recenter(&mut self) {
-            self.0.borrow_mut().recenters += 1;
+            self.0.borrow().head
         }
     }
 
@@ -427,7 +462,7 @@ mod tests {
     struct Bench {
         world: Rc<RefCell<World>>,
         screen: Screen<Fake, Fake>,
-        centred: Arc<AtomicBool>,
+        kept: Kept,
         now: Instant,
     }
 
@@ -435,8 +470,8 @@ mod tests {
 
     impl Bench {
         fn new() -> Bench {
-            let world = Rc::new(RefCell::new(World { takes: 0.5, tracked: true, ..World::default() }));
-            let centred = Arc::new(AtomicBool::new(false));
+            let world = Rc::new(RefCell::new(World { takes: 0.5, head: Some(LEVEL), ..World::default() }));
+            let kept = Kept::default();
             // The log is Send for the real thread; a test's stays on its own.
             let log = {
                 struct Here(Rc<RefCell<World>>);
@@ -448,8 +483,8 @@ mod tests {
                     here.0.borrow_mut().log.push(line.to_string());
                 })
             };
-            let screen = Screen::new(Fake(world.clone()), Fake(world.clone()), centred.clone(), log);
-            Bench { world, screen, centred, now: Instant::now() }
+            let screen = Screen::new(Fake(world.clone()), Fake(world.clone()), kept.clone(), log);
+            Bench { world, screen, kept, now: Instant::now() }
         }
 
         /// Looks every tenth of a second for `seconds`, each game's frames counting up meanwhile
@@ -473,12 +508,20 @@ mod tests {
             self.world.borrow_mut().blocks.insert(pid, Ok(Block::Picture(picture)));
         }
 
+        fn head(&self, head: Option<Matrix>) {
+            self.world.borrow_mut().head = head;
+        }
+
         fn playing() -> Bench {
             let mut b = Bench::new();
             b.shows(GAME, WIDE);
             assert_eq!(b.run(1.0, true), State::Showing(GAME));
             b
         }
+    }
+
+    fn in_front_of(head: &Matrix) -> Matrix {
+        Centre::of(head).in_front(DISTANCE)
     }
 
     #[test]
@@ -541,32 +584,70 @@ mod tests {
         b.world.borrow_mut().refuses = Some(Refused::NotRunning);
         assert_eq!(b.run(0.1, true), State::NotRunning);
         assert!(!b.world.borrow().joined && b.world.borrow().shown.is_none());
-        assert!(!b.centred.load(Ordering::Relaxed), "the next SteamVR has a centre of its own");
+        assert_eq!(*b.kept.lock().unwrap(), None, "the next SteamVR may count from somewhere else");
         let joins = b.world.borrow().joins;
         assert_eq!(b.run(2.8, true), State::NotRunning);
         assert_eq!(b.world.borrow().joins, joins, "left alone while it closes");
         b.world.borrow_mut().refuses = None;
+        b.world.borrow_mut().head = Some(TURNED);
         assert_eq!(b.run(0.3, true), State::Showing(GAME));
-        assert_eq!(b.world.borrow().recenters, 2);
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL), in_front_of(&TURNED)]);
     }
 
     #[test]
-    fn the_headset_is_centred_by_itself_once_and_then_only_as_the_player_asks() {
+    fn the_screen_goes_up_where_the_headset_faces_once_it_is_tracked_and_stays_there() {
         let mut b = Bench::new();
-        b.world.borrow_mut().tracked = false;
+        b.head(None);
         b.shows(GAME, WIDE);
-        b.run(1.0, true);
-        assert_eq!(b.world.borrow().recenters, 0, "not tracked yet");
-        assert!(!b.screen.take_recentred());
-        b.world.borrow_mut().tracked = true;
-        b.run(1.0, true);
-        assert_eq!(b.world.borrow().recenters, 1);
+        assert_eq!(b.run(1.0, true), State::Untracked);
+        assert_eq!(b.world.borrow().shown, None, "there is nowhere to put it yet");
+        b.head(Some(TURNED));
+        assert_eq!(b.run(1.0, true), State::Showing(GAME));
+        assert_eq!(b.world.borrow().placed, [in_front_of(&TURNED)]);
         assert!(b.screen.take_recentred() && !b.screen.take_recentred());
+        let from_centre = b.screen.head().map(|m| crate::head::pose(&m)).unwrap();
+        assert!(from_centre.yaw.abs() < 1e-3 && from_centre.x.abs() < 1e-3, "{from_centre:?}");
+
+        b.head(None);
+        assert_eq!(b.run(1.0, true), State::Showing(GAME), "a headset lost for a moment");
+        b.head(Some(LEVEL));
         b.run(2.0, false);
         assert_eq!(b.run(1.0, true), State::Showing(GAME));
-        assert_eq!(b.world.borrow().recenters, 1, "the screen came down and went up again");
+        assert_eq!(b.world.borrow().placed.len(), 1, "the screen came down and went up again where it was");
+        assert!(!b.screen.take_recentred());
+        let turned_back = b.screen.head().map(|m| crate::head::pose(&m)).unwrap();
+        assert!((turned_back.yaw + 90.0).abs() < 1e-3, "{turned_back:?}");
+    }
+
+    #[test]
+    fn the_player_s_press_takes_a_new_centre_and_moves_the_screen_to_it() {
+        let mut b = Bench::playing();
+        assert!(b.screen.take_recentred());
+        b.head(Some(TURNED));
         b.screen.look(b.now, &[GAME], true);
-        assert_eq!(b.world.borrow().recenters, 2);
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL), in_front_of(&TURNED)]);
+        assert!(b.screen.take_recentred());
+        b.head(None);
+        b.screen.look(b.now, &[GAME], true);
+        assert_eq!((b.world.borrow().placed.len(), b.screen.state()), (2, &State::Showing(GAME)), "it keeps the centre it has");
+        assert!(!b.screen.take_recentred());
+        assert!(b.world.borrow().log.last().unwrap().starts_with("headset: not recentered"));
+    }
+
+    #[test]
+    fn a_game_keeps_its_centre_across_a_restart_and_another_game_takes_its_own() {
+        let mut b = Bench::playing();
+        let kept = b.kept.clone();
+        b.screen.close();
+        b.screen = Screen::new(Fake(b.world.clone()), Fake(b.world.clone()), kept, Box::new(|_| {}));
+        b.head(Some(TURNED));
+        assert_eq!(b.run(1.0, true), State::Showing(GAME));
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL), in_front_of(&LEVEL)]);
+        assert!(!b.screen.take_recentred());
+        b.world.borrow_mut().blocks.remove(&GAME);
+        b.shows(OTHER, WIDE);
+        assert_eq!(b.run(1.0, true), State::Showing(OTHER));
+        assert_eq!(b.world.borrow().placed.last(), Some(&in_front_of(&TURNED)));
         assert!(b.screen.take_recentred());
     }
 
@@ -584,17 +665,17 @@ mod tests {
         let mut b = Bench::new();
         b.run(0.5, true);
         b.screen.look(b.now, &[GAME], true);
-        assert_eq!(b.world.borrow().recenters, 0);
+        assert!(b.world.borrow().placed.is_empty() && b.kept.lock().unwrap().is_none());
     }
 
     #[test]
-    fn a_centre_moved_from_steamvr_s_own_menu_moves_the_screen_and_is_passed_on() {
+    fn a_reset_in_steamvr_s_own_menu_takes_a_new_centre() {
         let mut b = Bench::playing();
         assert!(b.screen.take_recentred());
-        let places = b.world.borrow().places;
-        b.world.borrow_mut().events.push_back(Event::Recentred);
-        b.run(0.1, true);
-        assert_eq!(b.world.borrow().places, places + 1);
+        b.world.borrow_mut().events.push_back(Event::Moved);
+        b.head(Some(TURNED));
+        assert_eq!(b.run(0.1, true), State::Showing(GAME));
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL), in_front_of(&TURNED)]);
         assert!(b.screen.take_recentred());
     }
 
@@ -638,10 +719,14 @@ mod tests {
         b.world.borrow_mut().show_fails = Some("InvalidTexture".into());
         b.shows(GAME, WIDE);
         assert_eq!(b.run(10.0, true), State::Failed("InvalidTexture".into()));
+        assert_eq!(b.world.borrow().joins, 3, "at once and 3 and 9 seconds after");
+        b.run(200.0, true);
+        assert_eq!(b.world.borrow().joins, 7, "then 21, 45, 93 and 153 seconds after, so no more than a minute apart");
         assert!(!b.world.borrow().joined);
         assert_eq!(b.world.borrow().log, ["headset: joined SteamVR, and no game shows a picture for the headset", "headset: the screen is not up: InvalidTexture"]);
         b.world.borrow_mut().show_fails = None;
-        assert_eq!(b.run(3.0, true), State::Showing(GAME));
+        assert_eq!(b.run(60.0, true), State::Showing(GAME));
+        assert_eq!(b.screen.retry, RETRY);
         for (refused, state) in [(Refused::NotInstalled, State::NotInstalled), (Refused::Other("Hmd Not Found (108)".into()), State::Failed("Hmd Not Found (108)".into()))] {
             let mut b = Bench::new();
             b.world.borrow_mut().refuses = Some(refused);
@@ -679,7 +764,7 @@ mod tests {
         b.shows(GAME, WIDE);
         b.run(0.5, true);
         assert_eq!(b.screen.head(), Some(LEVEL));
-        b.world.borrow_mut().tracked = false;
+        b.head(None);
         assert_eq!(b.screen.head(), None);
     }
 }

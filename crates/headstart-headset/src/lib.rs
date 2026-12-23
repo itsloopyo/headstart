@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use headstart_webcam::broadcast::Sender;
 
 use picture::Pictures;
-use screen::{Log, Screen, State, SteamVr};
+use screen::{Kept, Log, Screen, State, SteamVr};
 
 /// How often the headset's pose goes out while its screen is up.
 const POSE_EVERY: Duration = Duration::from_nanos(1_000_000_000 / 120);
@@ -54,9 +54,9 @@ pub struct Headset {
 
 impl Headset {
     /// Looks for SteamVR and for a picture from `games`. Poses go to `target` while
-    /// [`Headset::follow`] says so. `centred` is kept by the caller from one start to the next,
-    /// so that the headset is centred by itself only once while SteamVR runs.
-    pub fn start<V, P>(steamvr: V, pictures: P, target: SocketAddr, games: Vec<u32>, centred: Arc<AtomicBool>, log: Log) -> std::io::Result<Headset>
+    /// [`Headset::follow`] says so. The caller gives the same `kept` to each start, so that a
+    /// game keeps its centre from one to the next.
+    pub fn start<V, P>(steamvr: V, pictures: P, target: SocketAddr, games: Vec<u32>, kept: Kept, log: Log) -> std::io::Result<Headset>
     where
         V: SteamVr + Send + 'static,
         P: Pictures + Send + 'static,
@@ -70,7 +70,7 @@ impl Headset {
         });
         let thread = {
             let shared = shared.clone();
-            std::thread::Builder::new().name("headset".into()).spawn(move || run(&shared, Screen::new(steamvr, pictures, centred, log), sender))?
+            std::thread::Builder::new().name("headset".into()).spawn(move || run(&shared, Screen::new(steamvr, pictures, kept, log), sender))?
         };
         Ok(Headset { shared, target, source, thread: Some(thread) })
     }
@@ -162,7 +162,9 @@ mod tests {
     use std::net::UdpSocket;
 
     use super::*;
-    use crate::testing::{Playing, Running, Seen};
+    use crate::head::Centre;
+    use crate::screen::DISTANCE;
+    use crate::testing::{Playing, Running, Seen, LEVEL, TURNED};
 
     fn until(what: &str, mut done: impl FnMut() -> bool) {
         let end = Instant::now() + Duration::from_secs(10);
@@ -177,13 +179,12 @@ mod tests {
         let game = UdpSocket::bind("127.0.0.1:0").unwrap();
         game.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         let seen = Arc::new(Seen::default());
-        let centred = Arc::new(AtomicBool::new(false));
         let target = game.local_addr().unwrap();
-        let headset = Headset::start(Running(seen.clone()), Playing::default(), target, vec![9], centred.clone(), Box::new(|_| {})).unwrap();
+        let headset = Headset::start(Running(seen.clone()), Playing::default(), target, vec![9], Kept::default(), Box::new(|_| {})).unwrap();
         assert_eq!(headset.target(), target);
         until("the screen is up", || headset.state() == State::Showing(9));
-        until("the headset is centred by itself", || seen.recenters.load(Ordering::SeqCst) == 1);
-        assert!(centred.load(Ordering::SeqCst));
+        assert_eq!(*seen.placed.lock().unwrap(), Some(Centre::of(&LEVEL).in_front(DISTANCE)));
+        *seen.head.lock().unwrap() = TURNED;
         game.set_nonblocking(true).unwrap();
         let mut packet = [0u8; 64];
         assert_eq!(game.recv_from(&mut packet).unwrap_err().kind(), std::io::ErrorKind::WouldBlock, "nothing goes out until the headset is followed");
@@ -201,7 +202,9 @@ mod tests {
         headset.recenter();
         until("a packet tells the game of the new centre", || game.recv(&mut packet).unwrap() == 54);
         assert_eq!(&packet[48..52], b"HCAM");
-        assert_eq!(seen.recenters.load(Ordering::SeqCst), 2);
+        let yaw = f64::from_le_bytes(packet[24..32].try_into().unwrap());
+        assert!(yaw.abs() < 1e-3, "{yaw} from the new centre");
+        assert_eq!(*seen.placed.lock().unwrap(), Some(Centre::of(&TURNED).in_front(DISTANCE)));
 
         assert!(seen.joined.load(Ordering::SeqCst));
         drop(headset);
