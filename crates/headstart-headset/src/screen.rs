@@ -26,6 +26,10 @@ const STILL: Duration = Duration::from_secs(1);
 /// How often the screen's height is checked while it is up: SteamVR may learn the picture's
 /// size only after it was given.
 const SHAPE_EVERY: Duration = Duration::from_secs(1);
+/// SteamVR takes a headset that is moved for a worn one, so a nudge of the desk is enough for a
+/// moment, and so is the way to the head: it is on the head once it has been worn this long
+/// without a break.
+const PUT_ON: Duration = Duration::from_secs(3);
 /// How far from the height asked for the screen's may be, as a share of it.
 const SHAPE_SLACK: f32 = 0.01;
 
@@ -56,6 +60,14 @@ pub enum Event {
     Moved,
 }
 
+/// Whether somebody wears the headset, as far as SteamVR tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Worn {
+    Yes,
+    No,
+    Unsure,
+}
+
 /// SteamVR while it runs, with HeadStart's screen in it. Dropping it takes the screen away and
 /// leaves SteamVR.
 pub trait Link {
@@ -71,6 +83,7 @@ pub trait Link {
     fn set_dot_aspect(&mut self, aspect: f32) -> Result<(), String>;
     /// Where the headset is in the play area, None while it is not tracked.
     fn head(&mut self) -> Option<Matrix>;
+    fn worn(&mut self) -> Worn;
 }
 
 /// The centre, and the process it was taken for: another game takes one of its own.
@@ -78,6 +91,8 @@ pub trait Link {
 pub struct Centred {
     pid: u32,
     centre: Centre,
+    /// Taken with the headset off the head, so taken once more when it is put on.
+    unworn: bool,
 }
 
 /// Outlives a [`Screen`], so that a game whose screen goes and comes back has the centre it had.
@@ -168,6 +183,10 @@ pub struct Screen<V: SteamVr, P> {
     /// The centre the screen stands in front of.
     placed: Option<Centre>,
     recentred: bool,
+    /// Since when the headset has been worn without a break.
+    worn_since: Option<Instant>,
+    /// It was seen off the head, and has not been put on since.
+    off: bool,
     /// The screen's height could not be put right, which is said once.
     misshapen: bool,
     /// None until the first look, so that what that finds is logged whatever it is.
@@ -177,7 +196,7 @@ pub struct Screen<V: SteamVr, P> {
 
 impl<V: SteamVr, P: Pictures> Screen<V, P> {
     pub fn new(steamvr: V, pictures: P, kept: Kept, log: Log) -> Screen<V, P> {
-        Screen { steamvr, pictures, link: None, join_at: None, retry: RETRY, seen: BTreeMap::new(), up: None, kept, placed: None, recentred: false, misshapen: false, state: None, log }
+        Screen { steamvr, pictures, link: None, join_at: None, retry: RETRY, seen: BTreeMap::new(), up: None, kept, placed: None, recentred: false, worn_since: None, off: false, misshapen: false, state: None, log }
     }
 
     pub fn state(&self) -> &State {
@@ -237,12 +256,15 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
                 Event::Moved => *self.kept.lock().unwrap() = None,
             }
         }
+        let worn = link.worn();
+        self.worn_since = (worn == Worn::Yes).then(|| self.worn_since.unwrap_or(now));
+        self.off = worn == Worn::No || self.off && !self.on_the_head(now);
         let (pid, picture) = match live {
             Ok(Some(live)) => live,
             Ok(None) => return self.take_down(State::Waiting),
             Err(why) => return self.take_down(State::Failed(why)),
         };
-        let Some(centre) = self.centre(pid, recenter) else { return self.take_down(State::Untracked) };
+        let Some(centre) = self.centre(now, pid, recenter) else { return self.take_down(State::Untracked) };
         let link = self.link.as_mut().expect("joined above");
         if self.placed != Some(centre) {
             link.place(&centre.in_front(DISTANCE)).map_err(Refused::Other)?;
@@ -265,12 +287,21 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         Ok(State::Showing(pid))
     }
 
-    /// The centre for this game: the one it has, or where the headset is now where it has none or
-    /// the player asks. None while it has none and the headset is not tracked.
-    fn centre(&mut self, pid: u32, recenter: bool) -> Option<Centre> {
+    fn on_the_head(&self, now: Instant) -> bool {
+        self.worn_since.is_some_and(|since| now.duration_since(since) >= PUT_ON)
+    }
+
+    /// The centre for this game: the one it has, or where the headset is now where it has none,
+    /// the player asks, or the headset it was taken from off the head is now worn. None while it
+    /// has none and the headset is not tracked.
+    fn centre(&mut self, now: Instant, pid: u32, recenter: bool) -> Option<Centre> {
         let mut kept = self.kept.lock().unwrap();
-        let had = kept.filter(|k| k.pid == pid).map(|k| k.centre);
-        if had.is_some() && !recenter {
+        let game = kept.filter(|k| k.pid == pid);
+        let had = game.map(|k| k.centre);
+        let on_the_head = self.on_the_head(now);
+        let put_on = on_the_head && game.is_some_and(|k| k.unworn);
+        let unworn = self.off || !on_the_head && game.is_some_and(|k| k.unworn);
+        if had.is_some() && !recenter && !put_on {
             return had;
         }
         let Some(head) = self.link.as_mut().expect("joined before a centre is wanted").head() else {
@@ -279,8 +310,11 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
             }
             return had;
         };
+        if put_on {
+            (self.log)("headset: recentered: it was not worn when it was first centered, and is now");
+        }
         let centre = Centre::of(&head);
-        *kept = Some(Centred { pid, centre });
+        *kept = Some(Centred { pid, centre, unworn });
         self.recentred = true;
         Some(centre)
     }
@@ -303,6 +337,8 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         self.up = None;
         self.placed = None;
         self.recentred = false;
+        self.worn_since = None;
+        self.off = false;
         self.link = None;
     }
 
@@ -379,6 +415,7 @@ mod tests {
         placed: Vec<Matrix>,
         show_fails: Option<String>,
         head: Option<Matrix>,
+        worn: Option<Worn>,
         /// How much of the picture's width SteamVR takes as the screen's: a half, or all of it.
         takes: f32,
         ignores_aspect: bool,
@@ -440,6 +477,9 @@ mod tests {
         }
         fn head(&mut self) -> Option<Matrix> {
             self.0.borrow().head
+        }
+        fn worn(&mut self) -> Worn {
+            self.0.borrow().worn.unwrap_or(Worn::Yes)
         }
     }
 
@@ -649,6 +689,133 @@ mod tests {
         assert_eq!(b.run(1.0, true), State::Showing(OTHER));
         assert_eq!(b.world.borrow().placed.last(), Some(&in_front_of(&TURNED)));
         assert!(b.screen.take_recentred());
+    }
+
+    fn worn(b: &Bench, worn: Worn) {
+        b.world.borrow_mut().worn = Some(worn);
+    }
+
+    /// The headset lies on the desk as the game starts, facing LEVEL.
+    fn on_the_desk() -> Bench {
+        let mut b = Bench::new();
+        worn(&b, Worn::No);
+        b.shows(GAME, WIDE);
+        assert_eq!(b.run(5.0, true), State::Showing(GAME));
+        assert!(b.screen.take_recentred());
+        b
+    }
+
+    #[test]
+    fn a_headset_centred_on_the_desk_is_centred_once_more_when_it_is_put_on() {
+        let mut b = on_the_desk();
+        worn(&b, Worn::Yes);
+        b.run(2.5, true);
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL)], "in the hands on its way to the head");
+        b.head(Some(TURNED));
+        b.run(1.0, true);
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL), in_front_of(&TURNED)]);
+        assert!(b.screen.take_recentred());
+        assert!(b.world.borrow().log.last().unwrap().starts_with("headset: recentered: it was not worn"));
+
+        worn(&b, Worn::No);
+        b.head(Some(LEVEL));
+        b.run(20.0, true);
+        worn(&b, Worn::Yes);
+        b.run(10.0, true);
+        assert_eq!(b.world.borrow().placed.len(), 2, "taken off and put on again");
+        assert!(!b.screen.take_recentred());
+    }
+
+    #[test]
+    fn a_headset_that_is_worn_or_does_not_tell_keeps_its_first_centre() {
+        for first in [Worn::Yes, Worn::Unsure] {
+            let mut b = Bench::new();
+            worn(&b, first);
+            b.shows(GAME, WIDE);
+            b.run(1.0, true);
+            b.head(Some(TURNED));
+            for then in [Worn::Unsure, Worn::No, Worn::Yes, Worn::Unsure] {
+                worn(&b, then);
+                b.run(10.0, true);
+            }
+            assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL)], "{first:?}");
+        }
+    }
+
+    #[test]
+    fn a_nudge_of_the_desk_is_not_a_headset_put_on() {
+        // SteamVR is unsure for some seconds after each before it says the headset is off.
+        let nudge = |b: &mut Bench, unsure: f64| {
+            worn(b, Worn::Yes);
+            b.run(0.5, true);
+            worn(b, Worn::Unsure);
+            b.run(unsure, true);
+        };
+        let put_on = |b: &mut Bench| {
+            worn(b, Worn::Yes);
+            b.head(Some(TURNED));
+            b.run(4.0, true);
+            assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL), in_front_of(&TURNED)]);
+        };
+        let mut b = on_the_desk();
+        nudge(&mut b, 3.5);
+        nudge(&mut b, 10.0);
+        worn(&b, Worn::No);
+        b.run(10.0, true);
+        assert_eq!(b.world.borrow().placed.len(), 1);
+        put_on(&mut b);
+
+        let mut b = Bench::new();
+        worn(&b, Worn::No);
+        b.run(1.0, true);
+        nudge(&mut b, 3.5);
+        b.shows(GAME, WIDE);
+        assert_eq!(b.run(1.0, true), State::Showing(GAME), "nudged just before the game started");
+        put_on(&mut b);
+    }
+
+    #[test]
+    fn a_headset_picked_up_only_as_the_game_starts_is_centred_again_on_the_head() {
+        let mut b = Bench::new();
+        worn(&b, Worn::No);
+        b.head(None);
+        b.shows(GAME, WIDE);
+        assert_eq!(b.run(5.0, true), State::Untracked);
+        worn(&b, Worn::Yes);
+        b.head(Some(LEVEL));
+        assert_eq!(b.run(1.0, true), State::Showing(GAME));
+        b.head(Some(TURNED));
+        b.run(5.0, true);
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL), in_front_of(&TURNED)]);
+    }
+
+    #[test]
+    fn a_headset_put_on_waits_to_be_tracked_and_the_key_counts_as_any_centre() {
+        let mut b = on_the_desk();
+        worn(&b, Worn::Yes);
+        b.head(None);
+        b.run(5.0, true);
+        assert_eq!(b.world.borrow().placed.len(), 1);
+        b.head(Some(TURNED));
+        b.screen.look(b.now, &[GAME], true);
+        b.head(Some(LEVEL));
+        b.run(5.0, true);
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL), in_front_of(&TURNED)], "worn as the key was pressed");
+    }
+
+    #[test]
+    fn a_centre_taken_on_the_desk_is_known_as_one_after_a_restart() {
+        let mut b = on_the_desk();
+        let kept = b.kept.clone();
+        b.screen.close();
+        b.screen = Screen::new(Fake(b.world.clone()), Fake(b.world.clone()), kept, Box::new(|_| {}));
+        worn(&b, Worn::Yes);
+        b.run(2.0, true);
+        assert!(b.kept.lock().unwrap().unwrap().unworn, "in the hands");
+        b.head(Some(TURNED));
+        b.run(2.0, true);
+        assert_eq!(b.world.borrow().placed.last(), Some(&in_front_of(&TURNED)));
+        assert!(!b.kept.lock().unwrap().unwrap().unworn);
     }
 
     #[test]

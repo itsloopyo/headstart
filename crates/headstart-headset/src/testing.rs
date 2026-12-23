@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::head::Matrix;
 use crate::picture::{Block, Picture, Pictures};
-use crate::screen::{Event, Link, Refused, SteamVr, WIDTH};
+use crate::screen::{Event, Link, Refused, SteamVr, Worn, WIDTH};
 
 pub const LEVEL: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 /// Turned 90 degrees to the right of [`LEVEL`] and 10 cm to its left.
@@ -61,6 +61,9 @@ impl Link for Up {
     }
     fn head(&mut self) -> Option<Matrix> {
         Some(*self.0.head.lock().unwrap())
+    }
+    fn worn(&mut self) -> Worn {
+        Worn::Yes
     }
 }
 
