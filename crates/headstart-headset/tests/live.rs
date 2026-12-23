@@ -170,5 +170,5 @@ fn a_test_picture_stands_in_the_headset_and_its_poses_arrive() {
     assert_eq!(state, State::Showing(pid));
     assert!(packets > 1000, "{packets} poses in twenty seconds");
     let lines = lines.lock().unwrap();
-    assert!(lines.iter().all(|l| !l.contains("m high")), "{lines:?}");
+    assert!(lines.iter().all(|l| !l.contains("m high") && !l.contains("its shape is left")), "{lines:?}");
 }

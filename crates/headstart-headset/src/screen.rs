@@ -23,9 +23,11 @@ const RETRY: Duration = Duration::from_secs(3);
 const RETRY_REFUSED: Duration = Duration::from_secs(60);
 /// A picture whose frame count has stood still this long is not being shown.
 const STILL: Duration = Duration::from_secs(1);
-/// How often the screen's height is checked while it is up: SteamVR may learn the picture's
-/// size only after it was given.
+/// How often the screen's height is checked while it is up.
 const SHAPE_EVERY: Duration = Duration::from_secs(1);
+/// SteamVR learns a picture's size some time after it is given. It is looked at with every look
+/// until then, and one not known after this long is said in the log.
+const SIZE_WITHIN: Duration = Duration::from_secs(5);
 /// SteamVR takes a headset that is moved for a worn one, so a nudge of the desk is enough for a
 /// moment, and so is the way to the head: it is on the head once it has been worn for this long
 /// in all since it was last off it.
@@ -81,7 +83,9 @@ pub trait Link {
     fn hide(&mut self) -> Result<(), String>;
     /// Stands the screen here in the play area.
     fn place(&mut self, at: &Matrix) -> Result<(), String>;
-    /// How high SteamVR draws the screen, in metres.
+    /// How big SteamVR has the picture as, in pixels. None, or an error, while it does not know.
+    fn size(&mut self) -> Result<Option<(u32, u32)>, String>;
+    /// How high SteamVR draws the screen, in metres, which means something once it knows the size.
     fn height(&mut self) -> Result<f32, String>;
     /// How wide a dot of the picture is drawn against its height; 1 until it is set.
     fn set_dot_aspect(&mut self, aspect: f32) -> Result<(), String>;
@@ -172,7 +176,9 @@ impl Seen {
 struct Up {
     pid: u32,
     picture: Picture,
-    shape_at: Instant,
+    since: Instant,
+    /// When its shape is looked at next, None until SteamVR knows its size.
+    shape_at: Option<Instant>,
 }
 
 pub struct Screen<V: SteamVr, P> {
@@ -278,12 +284,23 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         let same = |up: &Up| up.pid == pid && Picture { frames: 0, ..up.picture } == Picture { frames: 0, ..picture };
         if !self.up.as_ref().is_some_and(same) {
             link.show(&picture).map_err(Refused::Other)?;
-            self.up = Some(Up { pid, picture, shape_at: now });
+            self.up = Some(Up { pid, picture, since: now, shape_at: None });
         }
         let up = self.up.as_mut().expect("shown just above");
-        if now >= up.shape_at {
-            up.shape_at = now + SHAPE_EVERY;
-            if let Some(why) = keep_shape(link, &picture).map_err(Refused::Other)?.filter(|_| !self.misshapen) {
+        if up.shape_at.is_none_or(|at| now >= at) {
+            let wrong = match link.size() {
+                Ok(Some(size)) if size == (picture.width, picture.height) => {
+                    up.shape_at = Some(now + SHAPE_EVERY);
+                    keep_shape(link, &picture).map_err(Refused::Other)?
+                }
+                Err(e) if up.shape_at.is_some() => return Err(Refused::Other(e)),
+                said if now.duration_since(up.since) >= SIZE_WITHIN => Some(match said {
+                    Err(e) => format!("headset: SteamVR does not say how big the picture is, so its shape is left to SteamVR: {e}"),
+                    Ok(size) => format!("headset: SteamVR says the picture is {size:?} big, not {:?}, so its shape is left to SteamVR", (picture.width, picture.height)),
+                }),
+                _ => None,
+            };
+            if let Some(why) = wrong.filter(|_| !self.misshapen) {
                 self.misshapen = true;
                 (self.log)(&why);
             }
@@ -444,6 +461,8 @@ mod tests {
         worn: Option<Worn>,
         /// How much of the picture's width SteamVR takes as the screen's: a half, or all of it.
         takes: f32,
+        /// What SteamVR says of the picture's size in place of what it is.
+        says_size: Option<Result<Option<(u32, u32)>, String>>,
         ignores_aspect: bool,
         aspect: f32,
         blocks: BTreeMap<u32, Result<Block, String>>,
@@ -491,9 +510,17 @@ mod tests {
             self.0.borrow_mut().placed.push(*at);
             Ok(())
         }
+        fn size(&mut self) -> Result<Option<(u32, u32)>, String> {
+            let w = self.0.borrow();
+            w.says_size.clone().unwrap_or(Ok(w.shown.map(|p| (p.width, p.height))))
+        }
         fn height(&mut self) -> Result<f32, String> {
             let w = self.0.borrow();
             let p = w.shown.expect("a height is asked only of a screen that is up");
+            if w.says_size.is_some() {
+                // As square as an overlay with no picture.
+                return Ok(WIDTH / w.aspect);
+            }
             let aspect = if w.ignores_aspect { 1.0 } else { w.aspect };
             Ok(WIDTH * p.height as f32 / (p.width as f32 * w.takes) / aspect)
         }
@@ -965,11 +992,41 @@ mod tests {
     }
 
     #[test]
-    fn a_shape_steamvr_learns_late_is_put_right_within_a_second() {
-        let mut b = Bench::playing();
-        b.world.borrow_mut().takes = 1.0;
-        b.run(1.0, true);
-        assert_eq!(b.world.borrow().aspect, 0.5);
+    fn a_picture_s_shape_is_set_only_once_steamvr_knows_its_size_and_then_at_the_next_look() {
+        for (takes, aspect) in [(0.5, 1.0), (1.0, 0.5)] {
+            for unknown in [Ok(None), Ok(Some((0, 0))), Err("InvalidTexture".to_string())] {
+                let mut b = Bench::new();
+                b.world.borrow_mut().takes = takes;
+                b.world.borrow_mut().says_size = Some(unknown.clone());
+                b.shows(GAME, WIDE);
+                assert_eq!(b.run(1.5, true), State::Showing(GAME));
+                assert_eq!(b.world.borrow().aspect, 1.0, "{unknown:?}");
+                b.world.borrow_mut().says_size = None;
+                b.run(0.1, true);
+                assert_eq!(b.world.borrow().aspect, aspect, "{unknown:?}");
+
+                // The next picture, while SteamVR still has the size of the one before it.
+                b.world.borrow_mut().says_size = Some(Ok(Some((WIDE.width, WIDE.height))));
+                b.shows(GAME, Picture { handle: 8, width: 7680, height: 1080, frames: 1 });
+                b.run(0.5, true);
+                assert_eq!(b.world.borrow().aspect, aspect, "{unknown:?}");
+                b.world.borrow_mut().says_size = None;
+                b.run(0.1, true);
+                assert_eq!(b.world.borrow().aspect, aspect);
+                assert!(b.world.borrow().log.iter().all(|l| !l.contains("m high") && !l.contains("how big")), "{:?}", b.world.borrow().log);
+            }
+        }
+    }
+
+    #[test]
+    fn a_size_steamvr_never_says_is_told_once_in_the_log_and_the_screen_stays_up() {
+        let mut b = Bench::new();
+        b.world.borrow_mut().says_size = Some(Err("RequestFailed".into()));
+        b.shows(GAME, WIDE);
+        assert_eq!(b.run(20.0, true), State::Showing(GAME));
+        let w = b.world.borrow();
+        assert_eq!(w.aspect, 1.0);
+        assert_eq!(w.log.iter().filter(|l| l.contains("how big")).collect::<Vec<_>>(), ["headset: SteamVR does not say how big the picture is, so its shape is left to SteamVR: RequestFailed"]);
     }
 
     #[test]

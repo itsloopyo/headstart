@@ -60,6 +60,7 @@ mod slot {
         pub const HIDE: usize = 42;
         pub const TRANSFORM_FOR_COORDINATES: usize = 44;
         pub const SET_TEXTURE: usize = 58;
+        pub const TEXTURE_SIZE: usize = 64;
     }
     pub mod system {
         pub const DEVICE_TO_ABSOLUTE_TRACKING_POSE: usize = 11;
@@ -389,6 +390,17 @@ impl Link for Joined {
             set(self.screen, STANDING, at)
         };
         self.ok("SetOverlayTransformAbsolute", error)
+    }
+
+    fn size(&mut self) -> Result<Option<(u32, u32)>, String> {
+        let (mut width, mut height) = (0, 0);
+        // SAFETY: IVROverlay_027's GetOverlayTextureSize, given a place for each number.
+        let error = unsafe {
+            let size: unsafe extern "C" fn(u64, *mut u32, *mut u32) -> i32 = self.overlay.at(slot::overlay::TEXTURE_SIZE);
+            size(self.screen, &mut width, &mut height)
+        };
+        self.ok("GetOverlayTextureSize", error)?;
+        Ok((width > 0 && height > 0).then_some((width, height)))
     }
 
     fn height(&mut self) -> Result<f32, String> {

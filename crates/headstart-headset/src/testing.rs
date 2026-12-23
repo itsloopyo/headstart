@@ -53,6 +53,9 @@ impl Link for Up {
         *self.0.placed.lock().unwrap() = Some(*at);
         Ok(())
     }
+    fn size(&mut self) -> Result<Option<(u32, u32)>, String> {
+        Ok(Some((3840, 1080)))
+    }
     fn height(&mut self) -> Result<f32, String> {
         Ok(WIDTH * 9.0 / 16.0)
     }
