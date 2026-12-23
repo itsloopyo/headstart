@@ -18,7 +18,7 @@ namespace uht::stereo {
 // refuses throws std::runtime_error naming it.
 class CompositorD3D11 {
 public:
-    enum class Layer { Left, Right, Hud };
+    enum class Layer { Left, Right, Hud, Behind };
 
     CompositorD3D11(ID3D11Device* device, ID3D11DeviceContext* context);
 
@@ -48,6 +48,9 @@ public:
 #endif
 
     ID3D11Device* Device() const { return device_.Get(); }
+    // The left eye by itself and covering nothing, into `to`, for a HUD to be drawn over. Taken back as
+    // Layer::Behind, it is what the HUD's own colour is told from.
+    void DrawBehind(ID3D11Texture2D* to, bool marked);
     // The HUD last taken has 2 bits for its cover.
     bool HudIsCoarse() const { return layers_[static_cast<int>(Layer::Hud)].desc.Format == DXGI_FORMAT_R10G10B10A2_TYPELESS; }
 
@@ -69,7 +72,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11BlendState> blend_;
     Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster_;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth_;
-    Picture layers_[3];
+    Picture layers_[4];
     Picture pointer_;
     Picture wide_;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> wideView_;

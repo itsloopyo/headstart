@@ -65,11 +65,11 @@ using ComposeD3D12 = bool (*)(ID3D12Device* device, ID3D12CommandQueue* queue, I
 void ComposeD3D12Frames(ComposeD3D12 compose);
 
 // Direct3D 12 only, from inside `compose`: what the overlay's own hooks see besides. `submitted` gets the
-// command lists of every submission before they go to their queue, on the thread that submits, and
+// command lists of every submission before they go to `queue`, on the thread that submits, and
 // `presented` the back buffer the next frame is drawn into, in the PRESENT state, after each Present of
 // the game's swap chain. Null for nobody, and then nothing of it is left in a submission or a Present.
 struct Follow12 {
-    void (*submitted)(UINT count, ID3D12CommandList* const* lists);
+    void (*submitted)(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists);
     void (*presented)(ID3D12Resource* next);
 };
 void FollowD3D12(const Follow12* follow);

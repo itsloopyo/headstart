@@ -78,7 +78,15 @@ public:
 
     // `eyes` has the left eye's picture on its left half and the right eye's on its right, `hud` the
     // HUD drawn over nothing. Neither is multisampled. `upsideDown` is eyes whose first row is their bottom one.
-    void TookAll(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* eyes, ID3D11Texture2D* hud, int slot, bool upsideDown = false);
+    // `behind` is what the HUD was drawn over where that was not nothing, as DrawBehind made it. `marked` is
+    // eyes that were kNoScene before the game drew: left so, the frame has no scene, and `hud` is all of it.
+    // `wiped` is a game that may have wiped `behind` before it drew its HUD.
+    void TookAll(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* eyes, ID3D11Texture2D* hud, int slot, bool upsideDown = false,
+                 ID3D11Texture2D* behind = nullptr, bool marked = false, bool wiped = false);
+
+    // After Present, for the next frame's HUD to be drawn over: the last frame's left eye, with no cover. A
+    // HUD that blurs what is behind it finds the scene there. Answers whether it is drawn.
+    bool DrawBehind(ID3D11Texture2D* to);
 
     // Packs the frame into `screen`, or into the picture of our own that the display takes and one eye
     // into `screen`. Answers whether it drew the marker on `screen` as well.
@@ -129,6 +137,7 @@ private:
     int taken_ = 0;  // how many of a frame's steps have come, in order
     int slot_ = 0;
     bool upsideDown_ = false;
+    bool behind_ = false, marked_ = false, wiped_ = false;
     bool saidShown_ = false;
     HCURSOR pointer_ = nullptr;
     PointerImage pointerImage_;

@@ -119,6 +119,7 @@ void PresenterD3D11::Took(Step step, int slot) {
         if (step == Step::Left) {
             slot_ = slot;
             upsideDown_ = false;
+            behind_ = marked_ = wiped_ = false;
         } else if (taken_ != at || slot_ != slot) {
             // The frame's earlier steps were for a frame that has been shown since.
             taken_ = 0;
@@ -149,7 +150,7 @@ void PresenterD3D11::Took(Step step, int slot) {
 }
 
 void PresenterD3D11::TookAll(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* eyes, ID3D11Texture2D* hud, int slot,
-                             bool upsideDown) {
+                             bool upsideDown, ID3D11Texture2D* behind, bool marked, bool wiped) {
     if (!Failure().empty()) return;
     try {
         Use(device, context);
@@ -159,12 +160,27 @@ void PresenterD3D11::TookAll(ID3D11Device* device, ID3D11DeviceContext* context,
         compositor_->Take(CompositorD3D11::Layer::Left, eyes, {0, 0, 0, half, desc.Height, 1});
         compositor_->Take(CompositorD3D11::Layer::Right, eyes, {half, 0, 0, half * 2, desc.Height, 1});
         compositor_->Take(CompositorD3D11::Layer::Hud, hud);
+        if (behind) compositor_->Take(CompositorD3D11::Layer::Behind, behind);
+        behind_ = behind != nullptr;
+        marked_ = marked;
+        wiped_ = wiped;
         slot_ = slot;
         upsideDown_ = upsideDown;
         taken_ = 3;
     } catch (const std::exception& e) {
         taken_ = 0;
         Fail(e.what());
+    }
+}
+
+bool PresenterD3D11::DrawBehind(ID3D11Texture2D* to) {
+    if (!compositor_ || !Failure().empty()) return false;
+    try {
+        compositor_->DrawBehind(to, marked_);
+        return true;
+    } catch (const std::exception& e) {
+        Fail(e.what());
+        return false;
     }
 }
 
@@ -272,6 +288,9 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
             k.hudAlphaSquared = frame.hud.alphaSquared;
             k.linearBlend = frame.hud.linear;
             k.hudCoarse = c.HudIsCoarse();
+            k.hudOver = behind_;
+            k.eyesMarked = marked_;
+            k.hudWiped = wiped_;
             k.eyesUpsideDown = upsideDown_;
             Set(k.sceneShift, SceneShift(frame.depth), width);
             Set(k.aimShift, frame.aimed ? ShiftAt(frame.depth, frame.aimDistance) : FlatShift(frame.settings.hudDepth / 100), width);

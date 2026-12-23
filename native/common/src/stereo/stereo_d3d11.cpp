@@ -47,6 +47,9 @@ ComPtr<ID3DBlob> Compile(const char* entry, const char* target) {
     return code;
 }
 
+// Every picture the shader reads.
+constexpr UINT kViews = 5;
+
 // Puts back everything the pass touches.
 class Saved {
 public:
@@ -96,7 +99,6 @@ public:
     Saved& operator=(const Saved&) = delete;
 
 private:
-    static constexpr UINT kViews = 4;
     ID3D11DeviceContext* c_;
     ComPtr<ID3D11InputLayout> layout_;
     D3D11_PRIMITIVE_TOPOLOGY topology_{};
@@ -218,6 +220,13 @@ void CompositorD3D11::Compose(const ShaderConstants& constants, ID3D11Texture2D*
     context_->CopySubresourceRegion(to, 0, 0, 0, 0, out_.texture.Get(), 0, nullptr);
 }
 
+void CompositorD3D11::DrawBehind(ID3D11Texture2D* to, bool marked) {
+    ShaderConstants k;
+    k.packing = kBehind;
+    k.eyesMarked = marked;
+    Compose(k, to);
+}
+
 ID3D11Texture2D* CompositorD3D11::Wide(const ShaderConstants& constants) {
     const UINT width = static_cast<UINT>(constants.size[0]) * 2, height = static_cast<UINT>(constants.size[1]);
     if (!wide_.texture || wide_.desc.Width != width || wide_.desc.Height != height) {
@@ -252,8 +261,8 @@ HANDLE CompositorD3D11::ShareWide() {
 
 #ifdef UHT_DEV_INPUT
 void CompositorD3D11::Dump(const std::wstring& path) {
-    constexpr const wchar_t* kNames[3] = {L"left", L"right", L"hud"};
-    for (int n = 0; n < 3; ++n) {
+    constexpr const wchar_t* kNames[] = {L"left", L"right", L"hud", L"behind"};
+    for (std::size_t n = 0; n < std::size(kNames); ++n) {
         if (!layers_[n].texture) continue;
         D3D11_TEXTURE2D_DESC desc = layers_[n].desc;
         desc.Usage = D3D11_USAGE_STAGING;
@@ -285,8 +294,8 @@ void CompositorD3D11::Draw(const ShaderConstants& constants, ID3D11RenderTargetV
     c->PSSetShader(ps_.Get(), nullptr, 0);
     c->PSSetConstantBuffers(0, 1, constants_.GetAddressOf());
     c->OMSetRenderTargets(1, &to, nullptr);
-    ID3D11ShaderResourceView* views[4] = {layers_[0].view.Get(), layers_[1].view.Get(), layers_[2].view.Get(), pointer_.view.Get()};
-    c->PSSetShaderResources(0, 4, views);
+    ID3D11ShaderResourceView* views[kViews] = {layers_[0].view.Get(), layers_[1].view.Get(), layers_[2].view.Get(), pointer_.view.Get(), layers_[3].view.Get()};
+    c->PSSetShaderResources(0, kViews, views);
     c->PSSetSamplers(0, 1, sampler_.GetAddressOf());
     c->RSSetState(raster_.Get());
     const CD3D11_VIEWPORT viewport(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));

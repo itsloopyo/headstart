@@ -715,6 +715,7 @@ struct Gpu12 {
     ComPtr<ID3D12InfoQueue> complaints;
     ComPtr<ID3D12Fence> fence;
     UINT64 done = 0;
+    ID3D12CommandList* last = nullptr;  // the list submitted last, for its address alone
 
     Gpu12() {
         ComPtr<ID3D12Debug> debug;
@@ -741,6 +742,7 @@ struct Gpu12 {
         Must(list->Close(), "Close");
         ID3D12CommandList* const lists[1] = {list.Get()};
         queue->ExecuteCommandLists(1, lists);
+        last = lists[0];
         Must(queue->Signal(fence.Get(), ++done), "Signal");
         Must(fence->SetEventOnCompletion(done, nullptr), "SetEventOnCompletion");
     }
@@ -766,22 +768,24 @@ struct Gpu12 {
         b.Transition = {r, 0, from, to};
         list->ResourceBarrier(1, &b);
     }
-    D3D12_TEXTURE_COPY_LOCATION Rows(ID3D12Resource* buffer, const Image& i) {
+    // `format` is of four bytes a pixel, which are the image's as they are.
+    D3D12_TEXTURE_COPY_LOCATION Rows(ID3D12Resource* buffer, const Image& i, DXGI_FORMAT format) {
         D3D12_TEXTURE_COPY_LOCATION at{buffer, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, {}};
-        at.PlacedFootprint.Footprint = {DXGI_FORMAT_R8G8B8A8_UNORM, static_cast<UINT>(i.w), static_cast<UINT>(i.h), 1, Pitch(i.w)};
+        at.PlacedFootprint.Footprint = {format, static_cast<UINT>(i.w), static_cast<UINT>(i.h), 1, Pitch(i.w)};
         return at;
     }
     static UINT Pitch(int w) { return (static_cast<UINT>(w) * 4 + 255) & ~255u; }
-    // Draws `i` into `to` as a game does, from `state` and back to it.
-    void Paint(ID3D12Resource* to, const Image& i, D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON) {
+    // Draws `i` into `to` as a game does, from `state` and back to it. Unnamed, no barrier says that it was
+    // copied into: Direct3D takes a common one for that by itself.
+    void Paint(ID3D12Resource* to, const Image& i, D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON, bool named = true) {
         const ComPtr<ID3D12Resource> up = Buffer(static_cast<UINT64>(Pitch(i.w)) * static_cast<UINT64>(i.h), D3D12_HEAP_TYPE_UPLOAD);
         char* at = nullptr;
         Must(up->Map(0, nullptr, reinterpret_cast<void**>(&at)), "Map");
         for (int y = 0; y < i.h; ++y) std::memcpy(at + static_cast<std::size_t>(y) * Pitch(i.w), &i.px[static_cast<std::size_t>(y * i.w)], static_cast<std::size_t>(i.w) * 4);
         up->Unmap(0, nullptr);
         Run([&](ID3D12GraphicsCommandList* list) {
-            const D3D12_TEXTURE_COPY_LOCATION from = Rows(up.Get(), i), dest{to, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
-            Move(list, to, state, D3D12_RESOURCE_STATE_COPY_DEST);
+            const D3D12_TEXTURE_COPY_LOCATION from = Rows(up.Get(), i, to->GetDesc().Format), dest{to, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
+            if (named) Move(list, to, state, D3D12_RESOURCE_STATE_COPY_DEST);
             list->CopyTextureRegion(&dest, 0, 0, 0, &from, nullptr);
             Move(list, to, D3D12_RESOURCE_STATE_COPY_DEST, state);
         });
@@ -802,15 +806,15 @@ struct Gpu12 {
         Paint(t.Get(), i, state);
         return t;
     }
-    Image Read(ID3D12Resource* t) {
+    Image Read(ID3D12Resource* t, D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON) {
         const D3D12_RESOURCE_DESC desc = t->GetDesc();
         Image i(static_cast<int>(desc.Width), static_cast<int>(desc.Height));
         const ComPtr<ID3D12Resource> back = Buffer(static_cast<UINT64>(Pitch(i.w)) * desc.Height, D3D12_HEAP_TYPE_READBACK);
         Run([&](ID3D12GraphicsCommandList* list) {
-            const D3D12_TEXTURE_COPY_LOCATION from{t, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}}, to = Rows(back.Get(), i);
-            Move(list, t, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            const D3D12_TEXTURE_COPY_LOCATION from{t, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}}, to = Rows(back.Get(), i, desc.Format);
+            Move(list, t, state, D3D12_RESOURCE_STATE_COPY_SOURCE);
             list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
-            Move(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
+            Move(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE, state);
         });
         const char* at = nullptr;
         Must(back->Map(0, nullptr, reinterpret_cast<void**>(const_cast<char**>(&at))), "Map");
@@ -873,12 +877,14 @@ void TestCoarseHud() {
     std::printf("-- a HUD with 2 bits of cover\n");
     Game g("Enabled=true\nOutput=half-side-by-side\n");
     const auto eyes = g.gpu.Texture(Image(kW * 2, kH, {100, 100, 100, 255}));
-    const auto shows = [&](double light, int thirds) {
+    const auto behind = g.gpu.Texture(Image(kW, kH, {200, 200, 200, 0}));
+    const auto shows = [&](double light, int thirds, bool over = false) {
         const auto bits = static_cast<std::uint32_t>(std::lround(light * 1023));
         const std::uint32_t v = bits | bits << 10 | bits << 20 | static_cast<std::uint32_t>(thirds) << 30;
         const auto byte = [&](int n) { return static_cast<int>(v >> (8 * n) & 255); };
         const auto hud = g.gpu.Texture(Image(kW, kH, {byte(0), byte(1), byte(2), byte(3)}), DXGI_FORMAT_R10G10B10A2_UNORM);
-        g.presenter->TookAll(g.gpu.device.Get(), g.gpu.context.Get(), eyes.Get(), hud.Get(), g.presenter->Begin(1.0)->slot);
+        g.presenter->TookAll(g.gpu.device.Get(), g.gpu.context.Get(), eyes.Get(), hud.Get(), g.presenter->Begin(1.0)->slot, false,
+                             over ? behind.Get() : nullptr);
         CHECK(g.Show());
         return static_cast<int>(g.gpu.Read(g.screen.Get()).At(20, 20).r);
     };
@@ -889,6 +895,14 @@ void TestCoarseHud() {
     // A dark panel has its cover alone, and one that covers all shows nothing of the scene.
     CHECK(about(shows(0, 2), 100 / 3.0) && about(shows(0, 1), 200 / 3.0) && about(shows(0, 0), 100));
     CHECK(about(shows(0.8, 3), 0.8 * 255) && about(shows(0, 3), 0));
+    // Drawn over a picture, a dark panel tells its cover as well as white text does, whichever way its half
+    // was rounded, and the picture is out of what is shown.
+    const double under = 200 / 255.0;
+    for (const int thirds : {1, 2}) {
+        CHECK(about(shows(0.5 * under, thirds, true), 0.5 * 100));
+        CHECK(about(shows(0.5 + 0.5 * under, thirds, true), 0.5 * 255 + 0.5 * 100));
+    }
+    CHECK(about(shows(under, 0, true), 100) && about(shows(0.3, 3, true), 0.3 * 255) && about(shows(0, 3, true), 0));
 }
 
 void TestDirect3D12() {
@@ -966,7 +980,6 @@ void TestDirect3D12() {
     CHECK(g.presenter->Failure().empty());
 }
 
-// The thread that draws may be frames ahead of the one that presents.
 // The queue waits for something of the game's own, longer than a frame may take, as 3D goes off. What
 // the GPU has still to read must be there when it goes on, and the game must not be kept waiting for it.
 void TestStoodStill() {
@@ -1002,6 +1015,27 @@ void TestStoodStill() {
     CHECK(gpu.Complaints() == 0 && g.presenter->Failure().empty());
 }
 
+// `hud` drawn over what is there already, as an engine blends it.
+Image Over(Image under, const Image& hud) {
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < kW; ++x) {
+            const Px u = under.At(x, y), top = hud.At(x, y);
+            const auto blend = [&](int t, int b) { return t + b * (255 - top.a) / 255; };
+            under.Set(x, y, {blend(top.r, u.r), blend(top.g, u.g), blend(top.b, u.b), blend(top.a, u.a)});
+        }
+    return under;
+}
+
+// Game12::Eyes as an engine draws them, into a render target it may never name.
+void DrawEyes(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE view) {
+    const float red[4] = {kRed.r / 255.f, kRed.g / 255.f, kRed.b / 255.f, 1}, blue[4] = {kBlue.r / 255.f, kBlue.g / 255.f, kBlue.b / 255.f, 1},
+                grey[4] = {kGrey.r / 255.f, kGrey.g / 255.f, kGrey.b / 255.f, 1};
+    const D3D12_RECT right{kW, 0, kW * 2, kH}, top{0, 0, kW * 2, 8};
+    list->ClearRenderTargetView(view, red, 0, nullptr);
+    list->ClearRenderTargetView(view, blue, 1, &right);
+    list->ClearRenderTargetView(view, grey, 1, &top);
+}
+
 // An engine that draws its scene into a picture it is given and its HUD into the back buffer.
 void TestSplit12() {
     std::printf("-- the HUD kept apart in a Direct3D 12 back buffer\n");
@@ -1012,7 +1046,7 @@ void TestSplit12() {
         Gpu12& gpu = g.gpu12;
         const auto split = std::make_unique<SplitD3D12>(g.presenter12);
         const D3D12_RESOURCE_STATES rest = named ? kRead : kDrawn;
-        const auto eyes = gpu.Texture(Image(kW * 2, kH, kWhite), rest);
+        const auto eyes = gpu.Texture(Image(kW * 2, kH, kWhite), rest, named ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R10G10B10A2_UNORM);
         const auto refs = [&] {
             eyes.Get()->AddRef();
             return eyes.Get()->Release();
@@ -1023,26 +1057,18 @@ void TestSplit12() {
         Must(gpu.device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&heap)), "CreateDescriptorHeap");
         const D3D12_CPU_DESCRIPTOR_HANDLE view = heap->GetCPUDescriptorHandleForHeapStart();
         gpu.device->CreateRenderTargetView(eyes.Get(), nullptr, view);
-        const auto scene = [&] {
-            ID3D12CommandList* seen = nullptr;
+        const auto scene = [&](bool wipes = false) {
             gpu.Run([&](ID3D12GraphicsCommandList* list) {
                 Gpu12::Move(list, eyes.Get(), rest, kDrawn);
-                const float red[4] = {kRed.r / 255.f, kRed.g / 255.f, kRed.b / 255.f, 1}, blue[4] = {kBlue.r / 255.f, kBlue.g / 255.f, kBlue.b / 255.f, 1},
-                            grey[4] = {kGrey.r / 255.f, kGrey.g / 255.f, kGrey.b / 255.f, 1};
-                const D3D12_RECT right{kW, 0, kW * 2, kH}, top{0, 0, kW * 2, 8};
-                list->ClearRenderTargetView(view, red, 0, nullptr);
-                list->ClearRenderTargetView(view, blue, 1, &right);
-                list->ClearRenderTargetView(view, grey, 1, &top);
+                DrawEyes(list, view);
                 Gpu12::Move(list, eyes.Get(), kDrawn, rest);
-                seen = list;
             });
-            split->Submitted(1, &seen);
-            split->Drew(g.presenter->Begin(1.0)->slot);
+            split->Submitted(gpu.queue.Get(), 1, &gpu.last);
+            split->Drew(g.presenter->Begin(1.0)->slot, wipes);
         };
         const auto present = [&](const Image& hud) {
-            // Over what the last Present left, as the engine draws it.
-            if (hud.px != g.blank.px) gpu.Paint(g.back.Get(), hud);
-            const std::optional<Pictures12> frame = split->Presenting(gpu.device.Get());
+            gpu.Paint(g.back.Get(), Over(gpu.Read(g.back.Get()), hud), D3D12_RESOURCE_STATE_COMMON, false);
+            const std::optional<Pictures12> frame = split->Presenting(gpu.device.Get(), gpu.queue.Get(), g.back.Get());
             CHECK(g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, frame));
             const Image shown = gpu.Read(g.back.Get());
             split->Presented(g.back.Get());
@@ -1054,6 +1080,8 @@ void TestSplit12() {
 
         split->Watch(eyes.Get());
         CHECK(!split->Ready());
+        // What the engine draws its HUD into shows in the first frame watched from its start.
+        CHECK(!present(Image(kW, kH, kGreen)).first && !split->Ready());
         CHECK(!present(Image(kW, kH, kGreen)).first && split->Ready());
         CHECK(gpu.Read(g.back.Get()).px == g.blank.px);
 
@@ -1067,14 +1095,60 @@ void TestSplit12() {
             const auto [whole, shown] = present(Game12::Hud());
             CHECK(whole);
             Look(shown);
+            // The next HUD is drawn over the left eye, which covers nothing.
+            const Image under = gpu.Read(g.back.Get());
+            CHECK(Same(under.At(20, 30), kRed) && Same(under.At(kW - 5, 30), kRed) && Same(under.At(20, 4), kGrey) && under.At(20, 30).a == 0);
         }
-        // Drawn without its scene, a frame is its back buffer over black, whoever knew of it.
-        const auto [whole, menu] = present(Image(kW, kH, kGreen));
+        // Under a camera with bars beside its picture the engine wipes its back buffer before its HUD. The first
+        // of those frames had the left eye under it, and the next ones start at nothing.
+        const Image panel = [] {
+            Image i = Game12::Hud();
+            i.Fill(0, 26, kW, 32, {0, 0, 0, 128});
+            return i;
+        }();
+        for (int n = 0; n < 3; ++n) {
+            scene(true);
+            gpu.Paint(g.back.Get(), g.blank, D3D12_RESOURCE_STATE_COMMON, false);
+            const auto [barred, shown] = present(n == 0 ? Game12::Hud() : panel);
+            CHECK(barred);
+            Look(shown);
+            if (n > 0) CHECK(Same(shown.At(20, 28), {kRed.r / 2, kRed.g / 2, kRed.b / 2}, 2));
+            CHECK(gpu.Read(g.back.Get()).px == g.blank.px);
+        }
+        scene();
+        Look(present(Game12::Hud()).second);
+        CHECK(Same(gpu.Read(g.back.Get()).At(20, 30), kRed));
+        // A dark panel over the scene, with the left eye under it.
+        scene();
+        CHECK(Same(present(panel).second.At(20, 28), {kRed.r / 2, kRed.g / 2, kRed.b / 2}, 2));
+        // Black that says it covers nothing, as Unreal's canvas draws a text's shadow.
+        scene();
+        Image shadow = gpu.Read(g.back.Get());
+        shadow.Fill(0, 26, kW, 32, {0, 0, 0, 0});
+        gpu.Paint(g.back.Get(), shadow, D3D12_RESOURCE_STATE_COMMON, false);
+        CHECK(Same(present(Game12::Hud()).second.At(20, 28), kBlack));
+
+        // Drawn without its scene, a frame is its back buffer, whoever knew of it. An engine's own scene there
+        // may say that it covers nothing.
+        gpu.Paint(g.back.Get(), Image(kW, kH, {kGreen.r, kGreen.g, kGreen.b, 0}), D3D12_RESOURCE_STATE_COMMON, false);
+        const auto [whole, menu] = present(g.blank);
         CHECK(whole && Same(menu.At(20, 20), kGreen) && Same(menu.At(60, 20), kGreen));
         CHECK(Same(present(g.blank).second.At(20, 20), kBlack));
         // And once no scene has come for a while it is a flat one.
         for (int n = 0; n < 3; ++n) present(Image(kW, kH, kGreen));
         CHECK(!present(Image(kW, kH, kGreen)).first);
+        scene();
+        CHECK(present(Game12::Hud()).first);
+
+        // The swap chain has another back buffer than the one that was started. The frame goes by flat, and its
+        // scene is not taken for the next one's.
+        const auto other = gpu.Texture(Image(kW, kH, kGreen));
+        scene();
+        const std::optional<Pictures12> lost = split->Presenting(gpu.device.Get(), gpu.queue.Get(), other.Get());
+        CHECK(!lost && g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), other.Get(), {}, lost));
+        split->Presented(g.back.Get());
+        CHECK(!present(Image(kW, kH, kGreen)).first);
+        CHECK(Same(present(Game12::Hud()).second.At(20, 20), kBlack));
         scene();
         CHECK(present(Game12::Hud()).first);
 
@@ -1087,9 +1161,20 @@ void TestSplit12() {
         Look(lastShown);
         for (int n = 0; n < 4; ++n) present(Image(kW, kH, kGreen));
         CHECK(!split->Watches() && !split->Ready());
+        // On again, whether the engine names the picture is known, and no frame goes by without its scene.
+        split->Watch(eyes.Get());
+        for (int n = 0; n < 2; ++n) CHECK(!present(Image(kW, kH, kGreen)).first);
+        CHECK(split->Ready());
+        scene();
+        const auto [again, againShown] = present(Game12::Hud());
+        CHECK(again);
+        Look(againShown);
+        split->Unwatch();
+        for (int n = 0; n < 5; ++n) present(Image(kW, kH, kGreen));
+        CHECK(!split->Watches());
         g.Set("Enabled=false\n");
         gpu.Paint(g.back.Get(), Image(kW, kH, kGreen));
-        CHECK(!g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, split->Presenting(gpu.device.Get())));
+        CHECK(!g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, split->Presenting(gpu.device.Get(), gpu.queue.Get(), g.back.Get())));
         split->Presented(g.back.Get());
         CHECK(gpu.Read(g.back.Get()).px == Image(kW, kH, kGreen).px);
         CHECK(refs() == before);
@@ -1097,6 +1182,341 @@ void TestSplit12() {
     }
 }
 
+// Lists are recorded in any order, and some never reach the queue. What counts is the order they are handed to it in.
+void TestListOrder() {
+    std::printf("-- command lists recorded out of order\n");
+    constexpr D3D12_RESOURCE_STATES kDrawn = D3D12_RESOURCE_STATE_RENDER_TARGET, kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    Game12 g("Enabled=true\nOutput=half-side-by-side\n");
+    Gpu12& gpu = g.gpu12;
+    const auto split = std::make_unique<SplitD3D12>(g.presenter12);
+    const auto eyes = gpu.Texture(Image(kW * 2, kH, kWhite), kRead);
+    const auto present = [&] {
+        const std::optional<Pictures12> frame = split->Presenting(gpu.device.Get(), gpu.queue.Get(), g.back.Get());
+        // Only what the split makes of them counts here, so what it hands out is not taken.
+        g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, std::nullopt);
+        split->Presented(g.back.Get());
+        return frame;
+    };
+    split->Watch(eyes.Get());
+    for (int n = 0; n < 2; ++n) CHECK(!present());
+    CHECK(split->Ready());
+    struct Recorded {
+        ComPtr<ID3D12CommandAllocator> allocator;
+        ComPtr<ID3D12GraphicsCommandList> list;
+    };
+    const auto record = [&](D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+        Recorded r;
+        Must(gpu.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&r.allocator)), "CreateCommandAllocator");
+        Must(gpu.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, r.allocator.Get(), nullptr, IID_PPV_ARGS(&r.list)), "CreateCommandList");
+        Gpu12::Move(r.list.Get(), eyes.Get(), from, to);
+        Must(r.list->Close(), "Close");
+        return r;
+    };
+    const Recorded second = record(kDrawn, kRead), first = record(kRead, kDrawn), never = record(kRead, D3D12_RESOURCE_STATE_COPY_DEST);
+    split->Drew(0);
+    CHECK(!present());
+    ID3D12CommandList* const drawn[1] = {first.list.Get()};
+    split->Submitted(gpu.queue.Get(), 1, drawn);
+    std::optional<Pictures12> frame = present();
+    CHECK(frame && frame->eyesState == kDrawn);
+    ID3D12CommandList* const both[2] = {first.list.Get(), second.list.Get()};
+    split->Submitted(gpu.queue.Get(), 2, both);
+    frame = present();
+    CHECK(frame && frame->eyesState == kRead);
+}
+
+// An engine with one queue that copies its scene into the back buffer and draws its HUD over that.
+void TestCopiedUnder() {
+    std::printf("-- a back buffer copied into and drawn over on one queue\n");
+    Game12 g("Enabled=true\nOutput=half-side-by-side\n");
+    Gpu12& gpu = g.gpu12;
+    const auto split = std::make_unique<SplitD3D12>(g.presenter12);
+    const auto eyes = gpu.Texture(Game12::Eyes(false), D3D12_RESOURCE_STATE_RENDER_TARGET);
+    ComPtr<ID3D12Resource> scene = gpu.Texture(g.blank);
+    std::vector<ComPtr<ID3D12Resource>> before;
+    split->Watch(eyes.Get());
+    int shown = 0;
+    // Whole, from a picture that is another each time once it is known what is done with it; whole in a way that
+    // names no picture; and into a corner alone, in every other frame.
+    enum { kWhole, kRegion, kCorner };
+    for (const int way : {kWhole, kRegion, kCorner}) {
+        for (int n = 0; n < 12; ++n) {
+            if (way == kWhole && n > 6) before.push_back(scene), scene = gpu.Texture(g.blank);
+            const bool drawn = split->Ready();
+            if (drawn) {
+                gpu.Paint(eyes.Get(), Game12::Eyes(false), D3D12_RESOURCE_STATE_RENDER_TARGET);
+                split->Submitted(gpu.queue.Get(), 1, &gpu.last);
+                split->Drew(g.presenter->Begin(1.0)->slot);
+            }
+            gpu.Run([&](ID3D12GraphicsCommandList* list) {
+                Gpu12::Move(list, scene.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                Gpu12::Move(list, scene.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
+                D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
+                if (way != kCorner || n % 2) {
+                    Gpu12::Move(list, g.back.Get(), state, D3D12_RESOURCE_STATE_COPY_DEST);
+                    state = D3D12_RESOURCE_STATE_COPY_DEST;
+                    const D3D12_TEXTURE_COPY_LOCATION from{scene.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}},
+                        to{g.back.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
+                    const D3D12_BOX corner{0, 0, 0, 4, 4, 1};
+                    if (way == kWhole) list->CopyResource(g.back.Get(), scene.Get());
+                    else list->CopyTextureRegion(&to, 0, 0, 0, &from, way == kCorner ? &corner : nullptr);
+                }
+                Gpu12::Move(list, g.back.Get(), state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                Gpu12::Move(list, g.back.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
+            });
+            split->Submitted(gpu.queue.Get(), 1, &gpu.last);
+            const std::optional<Pictures12> frame = split->Presenting(gpu.device.Get(), gpu.queue.Get(), g.back.Get());
+            CHECK(!frame || !frame->hud);
+            CHECK(frame.has_value() == drawn);
+            shown += frame.has_value();
+            CHECK(g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, frame));
+            if (frame) {
+                const Image i = gpu.Read(g.back.Get());
+                CHECK(Same(i.At(20, 20), kRed) && Same(i.At(60, 20), kBlue) && Same(i.At(1, 2), kGrey));
+            }
+            split->Presented(g.back.Get());
+        }
+        CHECK(split->Ready());
+        CHECK(gpu.Read(scene.Get()).px == g.blank.px);
+    }
+    CHECK(shown >= 32);
+    CHECK(gpu.Complaints() == 0 && g.presenter->Failure().empty());
+}
+
+// Frame generation gives the engine three pictures of its own for back buffers, and copies each over the real
+// one on a queue of its own. RoboCop: Rogue City does so with it switched off, and never names the state of the eyes.
+void TestCopiedOver(bool named) {
+    std::printf("-- a back buffer that is only ever copied into, on a second queue%s\n", named ? "" : ", from eyes that are never named");
+    constexpr D3D12_RESOURCE_STATES kCommon = D3D12_RESOURCE_STATE_COMMON, kDrawn = D3D12_RESOURCE_STATE_RENDER_TARGET, kFilled = D3D12_RESOURCE_STATE_COPY_DEST;
+    Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    Gpu12& gpu = g.gpu12;
+    ComPtr<ID3D12CommandQueue> shows;
+    const D3D12_COMMAND_QUEUE_DESC desc{};
+    Must(gpu.device->CreateCommandQueue(&desc, IID_PPV_ARGS(&shows)), "CreateCommandQueue");
+    const auto split = std::make_unique<SplitD3D12>(g.presenter12, std::chrono::milliseconds(200));
+    const auto eyes = gpu.Texture(Game12::Eyes(false), kDrawn);
+    const ComPtr<ID3D12Resource> back[2] = {gpu.Texture(g.blank), gpu.Texture(g.blank)};
+    std::vector<ComPtr<ID3D12Resource>> own, between;  // in the order they are shown, and those of them the engine never draws into
+    const auto make = [&] {
+        own.clear();
+        for (int n = 0; n < 3; ++n) own.push_back(gpu.Texture(Image(kW, kH, kGreen)));
+    };
+    make();
+    bool says = true;     // the engine names its picture as it makes it a render target
+    bool follows = true;  // the copy is one that can be followed
+    bool drawsOver = false;  // the queue that copies draws over the copy as well
+    bool paints = true;
+    bool wipes = false;  // the engine copies an empty picture over its own before it draws its HUD
+    const auto empty = gpu.Texture(g.blank);
+    std::size_t frame = 0;
+    const auto run = [&](ID3D12CommandQueue* on, const auto& record) {
+        ComPtr<ID3D12CommandQueue> other = on;
+        gpu.queue.Swap(other);
+        gpu.Run(record);
+        gpu.queue.Swap(other);
+        split->Submitted(on, 1, &gpu.last);
+    };
+    const ComPtr<ID3D12CommandQueue> draws = gpu.queue;
+    const auto drawnHud = [&] {
+        ID3D12Resource* const picture = own[frame % own.size()].Get();
+        const bool drawn = std::ranges::find(between, own[frame % own.size()]) == between.end();
+        if (wipes)
+            run(draws.Get(), [&](ID3D12GraphicsCommandList* list) {
+                Gpu12::Move(list, picture, kCommon, kFilled);
+                list->CopyResource(picture, empty.Get());
+                Gpu12::Move(list, picture, kFilled, kCommon);
+            });
+        if (says && drawn)
+            run(draws.Get(), [&](ID3D12GraphicsCommandList* list) {
+                Gpu12::Move(list, picture, kCommon, kDrawn);
+                Gpu12::Move(list, picture, kDrawn, kCommon);
+            });
+        if (paints && drawn) gpu.Paint(picture, Over(gpu.Read(picture), Game12::Hud()), kCommon, false);
+        run(shows.Get(), [&](ID3D12GraphicsCommandList* list) {
+            ID3D12Resource* const to = back[frame % 2].Get();
+            Gpu12::Move(list, to, kCommon, kFilled);
+            if (follows) list->CopyResource(to, picture);
+            Gpu12::Move(list, to, kFilled, drawsOver ? kDrawn : kCommon);
+            if (drawsOver) Gpu12::Move(list, to, kDrawn, kCommon);
+        });
+    };
+    ComPtr<ID3D12DescriptorHeap> heap;
+    const D3D12_DESCRIPTOR_HEAP_DESC heapDesc{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};
+    Must(gpu.device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&heap)), "CreateDescriptorHeap");
+    const D3D12_CPU_DESCRIPTOR_HANDLE view = heap->GetCPUDescriptorHandleForHeapStart();
+    gpu.device->CreateRenderTargetView(eyes.Get(), nullptr, view);
+    const auto scene = [&] {
+        run(draws.Get(), [&](ID3D12GraphicsCommandList* list) { DrawEyes(list, view); });
+        if (named)
+            run(draws.Get(), [&](ID3D12GraphicsCommandList* list) {
+                Gpu12::Move(list, eyes.Get(), kDrawn, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                Gpu12::Move(list, eyes.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, kDrawn);
+            });
+        split->Drew(g.presenter->Begin(1.0)->slot);
+    };
+    const auto present = [&] {
+        const std::optional<Pictures12> taken = split->Presenting(gpu.device.Get(), shows.Get(), back[frame % 2].Get());
+        CHECK(g.presenter12.Present(gpu.device.Get(), shows.Get(), back[frame % 2].Get(), {}, taken));
+        split->Presented(back[++frame % 2].Get());
+        return taken.has_value();
+    };
+    const auto shown = [&] { return gpu.Read(back[(frame - 1) % 2].Get()); };
+
+    split->Watch(eyes.Get());
+    // Each is known once it has been shown, their turn once the first of them is back again after that, and it
+    // is trusted when it came right three times.
+    const auto starts = [&](int frames) {
+        for (int n = 0; n < frames; ++n) {
+            drawnHud();
+            CHECK(!present());
+            CHECK(split->Ready() == (n + 1 == frames));
+        }
+    };
+    starts(11);
+    // Whether the engine names its eyes is not yet known.
+    for (int n = 0; n < (named ? 0 : 3); ++n) {
+        scene();
+        drawnHud();
+        CHECK(!present() && split->Ready());
+    }
+    for (int n = 0; n < 7; ++n) {
+        scene();
+        drawnHud();
+        CHECK(present() && split->Ready());
+        Look(shown());
+        const Image under = gpu.Read(own[frame % own.size()].Get());
+        CHECK(Same(under.At(20, 30), kRed) && Same(under.At(20, 4), kGrey) && under.At(20, 30).a == 0 && under.At(20, kH - 2).a == 0);
+    }
+
+    // The queue that shows falls behind, and the engine draws its next scene meanwhile.
+    ComPtr<ID3D12Fence> late;
+    Must(gpu.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&late)), "CreateFence");
+    scene();
+    drawnHud();
+    Must(shows->Wait(late.Get(), 1), "Wait");
+    CHECK(present());
+    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12GraphicsCommandList> next;
+    Must(gpu.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)), "CreateCommandAllocator");
+    Must(gpu.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&next)), "CreateCommandList");
+    const float kLater[4] = {kGreen.r / 255.f, kGreen.g / 255.f, kGreen.b / 255.f, 1};
+    next->ClearRenderTargetView(view, kLater, 0, nullptr);
+    Must(next->Close(), "Close");
+    ID3D12CommandList* const lists[1] = {next.Get()};
+    draws->ExecuteCommandLists(1, lists);
+    Must(late->Signal(1), "Signal");
+    run(shows.Get(), [](ID3D12GraphicsCommandList*) {});
+    Look(shown());
+    CHECK(Same(gpu.Read(eyes.Get(), kDrawn).At(20, 30), kGreen));
+
+    // New ones, as after a resize, with another program's overlay over what is copied: what was not cleared is not
+    // taken for a HUD, and none is written to. A scene that so goes by is not left in the eyes.
+    make();
+    frame = frame % 2;
+    drawsOver = true;
+    for (int n = 0; n < 10; ++n) {
+        scene();
+        drawnHud();
+        CHECK(!present());
+        CHECK(split->Ready() == (n == 9));
+        CHECK(Same(gpu.Read(eyes.Get(), kDrawn).At(20, 30), {0, 1, 0}, 0));
+    }
+    drawsOver = false;
+    scene();
+    drawnHud();
+    CHECK(present());
+    Look(shown());
+
+    // Whatever the HUD was going to be drawn over is gone from the first such frame on.
+    wipes = true;
+    for (int n = 0; n < 5; ++n) {
+        scene();
+        drawnHud();
+        CHECK(present());
+        if (n > 0) Look(shown());
+        CHECK(Same(shown().At(20, 20), kRed) && Same(shown().At(60, 20), kBlue));
+    }
+    wipes = false;
+    CHECK(gpu.Complaints() == 0 && g.presenter->Failure().empty());
+    if (!named) return;
+
+    // Switched on, pictures made up in between are shown as well: one after each of the engine's from as many of
+    // them or fewer, or four in a row. Whatever turn they come in, the engine is told to draw its frames whole,
+    // and nothing is written to them.
+    const std::vector<ComPtr<ID3D12Resource>> three = own;
+    struct { std::size_t of, after; } const generations[] = {{2, 1}, {3, 1}, {4, 4}};
+    for (const auto& [of, after] : generations) {
+        between.clear();
+        while (between.size() < of) between.push_back(gpu.Texture(Image(kW, kH, kGreen)));
+        own.clear();
+        for (std::size_t n = 0, made = 0; n < 12; ++n) {
+            for (std::size_t m = 0; m < after; ++m) own.push_back(between[made++ % of]);
+            own.push_back(three[n % 3]);
+        }
+        frame = frame % 2;
+        for (int n = 0; n < 30; ++n) {
+            drawnHud();
+            const bool taken = present();
+            CHECK(n == 0 || (!taken && !split->Ready()));
+        }
+        for (const ComPtr<ID3D12Resource>& r : between) CHECK(gpu.Read(r.Get()).px == Image(kW, kH, kGreen).px);
+        // Off again.
+        between.clear();
+        own = three;
+        frame = frame % 2;
+        for (int n = 0; n < 12; ++n) drawnHud(), present();
+        CHECK(split->Ready());
+        scene();
+        drawnHud();
+        CHECK(present());
+        Look(shown());
+    }
+
+    // Nothing of the engine's is held on to once 3D is off.
+    split->Unwatch();
+    for (int n = 0; n < 5; ++n) drawnHud(), present();
+    CHECK(!split->Watches());
+    g.presenter12.Release();
+    own.clear();
+    for (const ComPtr<ID3D12Resource>& r : three) {
+        r.Get()->AddRef();
+        CHECK(r.Get()->Release() == 1);
+    }
+    own = three;
+    CHECK(gpu.Complaints() == 0 && g.presenter->Failure().empty());
+
+    // What is never followed to the screen ends in a reason, not in a wrong picture.
+    const auto reason = [&]() -> std::string {
+        split->Watch(eyes.Get());
+        // Hooked in the first Present, and the first frame seen whole is the second.
+        if (split->Presenting(gpu.device.Get(), shows.Get(), back[frame % 2].Get())) return "a frame at once";
+        split->Presented(back[++frame % 2].Get());
+        for (int n = 0; n < 2000; ++n) {
+            if (drawsOver) scene();
+            drawnHud();
+            try {
+                if (split->Presenting(gpu.device.Get(), shows.Get(), back[frame % 2].Get())) return "a frame";
+            } catch (const std::exception& e) {
+                return e.what();
+            }
+            split->Presented(back[++frame % 2].Get());
+            if (split->Ready()) return "ready";
+        }
+        return "nothing";
+    };
+    paints = false;
+    between = {three[1]};
+    CHECK(reason() == "3D on Direct3D 12: the game shows pictures it did not draw, as with frame generation on; turn that off in the game's settings and start the game again");
+    between.clear();
+    says = false;
+    CHECK(reason() == "3D on Direct3D 12: the queue the game draws its picture on is not known");
+    follows = false;
+    CHECK(reason() == "3D on Direct3D 12: the game's picture is copied to the screen in a way that is not followed");
+    drawsOver = true;
+    CHECK(reason() == "3D on Direct3D 12: the game's picture is drawn to the screen on another queue than its scene");
+}
+
+// The thread that draws may be frames ahead of the one that presents.
 void TestDrawnAhead() {
     std::printf("-- Direct3D 12 frames drawn ahead of their Present\n");
     Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
@@ -1315,6 +1735,10 @@ int main() {
     Run("TestDirect3D12", TestDirect3D12);
     Run("TestCoarseHud", TestCoarseHud);
     Run("TestSplit12", TestSplit12);
+    Run("TestListOrder", TestListOrder);
+    Run("TestCopiedOver", [] { TestCopiedOver(true); });
+    Run("TestCopiedOver, never named", [] { TestCopiedOver(false); });
+    Run("TestCopiedUnder", TestCopiedUnder);
     Run("TestStoodStill", TestStoodStill);
     Run("TestDrawnAhead", TestDrawnAhead);
     Run("TestResized12", TestResized12);

@@ -11,7 +11,7 @@ namespace uht::stereo {
 
 // The constant buffer, laid out as HLSL packs it.
 struct ShaderConstants {
-    std::int32_t packing = 0;      // Packing
+    std::int32_t packing = 0;      // Packing, or kBehind
     std::int32_t swapEyes = 0;
     std::int32_t hud = 0;          // a HUD layer was taken apart from the scene
     std::int32_t hudAlphaSquared = 0;
@@ -28,9 +28,19 @@ struct ShaderConstants {
     float markOpacity = 0;         // 0 for none
     std::int32_t eyesUpsideDown = 0;  // the scenes' first row is their bottom one; the HUD's never is
     std::int32_t hudCoarse = 0;       // the HUD's cover came in 2 bits
-    float pad = 0;
+    std::int32_t hudOver = 0;         // the HUD was drawn over the picture in t4
+    std::int32_t eyesMarked = 0;      // the eyes were kNoScene before the game drew into them
+    std::int32_t hudWiped = 0;        // the picture in t4 may have been wiped before the HUD was drawn
+    std::int32_t unused[2] = {};
 };
-static_assert(sizeof(ShaderConstants) == 112);
+static_assert(sizeof(ShaderConstants) == 128);
+
+// What the eyes are cleared to where the engine draws every frame into the same ones: as good as black, in
+// 8 bits and in 10, and told from it, so that a frame drawn without its scene is known by its picture.
+inline constexpr float kNoScene[3] = {0, 1.0f / 255, 0};
+
+// The left eye alone, with no cover: what CompositorD3D11::DrawBehind packs.
+inline constexpr std::int32_t kBehind = -1;
 
 // Dubois, "A projection method to generate anaglyph stereo images", the red/cyan matrices he
 // publishes for an LCD, applied in linear light.
@@ -42,13 +52,18 @@ cbuffer C : register(b0) {
     float2 aim; float2 aimReach;
     float4 pointerBox;
     float2 mark; float2 size;
-    float markOpacity; int eyesUpsideDown; int hudCoarse; float pad;
+    float markOpacity; int eyesUpsideDown; int hudCoarse; int hudOver;
+    int eyesMarked; int hudWiped; int2 unused;
 };
 Texture2D leftEye : register(t0);
 Texture2D rightEye : register(t1);
 Texture2D hudLayer : register(t2);
 Texture2D pointerImage : register(t3);
+Texture2D behindHud : register(t4);
 SamplerState smooth : register(s0);
+
+// kNoScene
+bool Unmarked(float3 c) { return any(abs(c - float3(0, 1.0 / 255, 0)) > 0.3 / 255); }
 
 struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 
@@ -64,19 +79,38 @@ float3 ToSrgb(float3 c) { c = saturate(c); return c <= 0.0031308 ? c * 12.92 : 1
 
 bool Inside(float2 p) { return all(p >= 0) && all(p < 1); }
 
+static bool sceneDrawn = true;
+// Where the engine drew no scene, all of its picture is in the HUD's layer, and what that began as is gone or
+// is all there is to show.
+bool SceneDrawn() {
+    if (!eyesMarked) return true;
+    float2 at;
+    leftEye.GetDimensions(at.x, at.y);
+    for (int i = 0; i < 9; ++i)
+        if (Unmarked(leftEye.Load(int3(at * float2(1 + i % 3, 1 + i / 3) / 4, 0)).rgb)) return true;
+    return false;
+}
+
 // The HUD's colour, already times its cover, and how much of the scene shows through it.
 float4 Hud(float2 p) {
     if (!Inside(p)) return float4(0, 0, 0, 1);
     float4 h = hudLayer.SampleLevel(smooth, p, 0);
     float cover = saturate(h.a);
     if (hudAlphaSquared) cover = sqrt(cover);
-    else if (hudCoarse && cover < 1) {
-        // Nothing shines brighter than it covers, so what is bright tells its cover to a finer step than
-        // the 2 bits, within the sixth they may be off by. What is dark has them alone.
-        float light = max(h.r, max(h.g, h.b));
-        cover = lerp(cover, clamp(light, cover - 1.0 / 6, cover + 1.0 / 6), smoothstep(cover - 1.0 / 3, cover - 1.0 / 6, light));
+    float3 behind = hudOver && sceneDrawn ? behindHud.SampleLevel(smooth, p, 0).rgb : float3(0, 0, 0);
+    // Black with no cover is where nothing was drawn over what was wiped. Elsewhere it is black that was drawn
+    // without its cover, as Unreal's canvas draws, and what was behind it comes out of the scene.
+    if (hudWiped && h.a <= 0 && !any(h.rgb)) behind = float3(0, 0, 0);
+    if (hudCoarse && !hudAlphaSquared && cover < 1) {
+        // How far a colour was moved, out of how far black or white would have moved it, is the least that
+        // can cover it, and tells the cover to a finer step than the 2 bits, within the sixth they may be
+        // off by. Where the least is far less than they say, they are all there is.
+        float3 moved = h.rgb - behind;
+        float3 least3 = max(abs(moved) - (hudOver ? 2.0 / 1023 : 0), 0) / max(moved > 0 ? 1 - behind : behind, 0.02);
+        float least = saturate(max(least3.r, max(least3.g, least3.b)));
+        cover = lerp(cover, clamp(least, cover - 1.0 / 6, cover + 1.0 / 6), smoothstep(cover - 1.0 / 3, cover - 1.0 / 6, least));
     }
-    return float4(h.rgb, 1 - cover);
+    return float4(h.rgb - behind * (1 - cover), 1 - cover);
 }
 
 float3 Over(float3 scene, float4 top) {
@@ -99,6 +133,7 @@ float3 Eye(int eye, float2 p) {
     float3 c = float3(0, 0, 0);
     if (eyesUpsideDown) s.y = 1 - s.y;
     if (Inside(s)) c = eye == 0 ? leftEye.SampleLevel(smooth, s, 0).rgb : rightEye.SampleLevel(smooth, s, 0).rgb;
+    if (eyesMarked && !Unmarked(c)) c = float3(0, 0, 0);
     if (hud) {
         // The HUD's point that lands here. The shift changes slowly enough across it to settle in a few steps.
         float2 h = p;
@@ -127,6 +162,8 @@ float4 PSMain(V v) : SV_Target {
     float2 p = v.uv;
     int eye = 0;
     float3 c;
+    sceneDrawn = SceneDrawn();
+    if (packing < 0) return float4(Eye(0, p), 0);
     if (packing == 4) {
         float3 l = ToLinear(Eye(swapEyes ? 1 : 0, p));
         float3 r = ToLinear(Eye(swapEyes ? 0 : 1, p));

@@ -27,9 +27,14 @@ struct Pictures12 {
     ID3D12Resource* hud = nullptr;
     D3D12_RESOURCE_STATES hudState = D3D12_RESOURCE_STATE_COMMON;
     int slot = 0;  // Plan::slot
-    // The engine draws every frame into these same eyes, and they are made black once they are taken.
+    // The engine draws every frame into these same eyes, and they are made kNoScene once they are taken.
     // They are render targets then.
     bool clearEyes = false;
+    // The engine wipes the back buffer by itself before its HUD, or some of it, in this frame or in one that
+    // follows at once.
+    bool wipes = false;
+    // The queue the engine draws these on, where that is not the one the swap chain presents on.
+    ID3D12CommandQueue* drawnOn = nullptr;
 };
 
 // PresenterD3D11 for a game on Direct3D 12. The frame is planned with that one as ever (Begin, AimAt);
@@ -57,9 +62,18 @@ public:
     // The same for a caller that knows this Present's pictures itself (SplitD3D12), nothing for a flat frame.
     bool Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark,
                  const std::optional<Pictures12>& frame);
-    // After a Present, on its thread: makes `next`, the back buffer the game draws into now, transparent
-    // black. It is in the PRESENT state. Answers whether it did, which it does not while 3D shows nothing.
-    bool Clear(ID3D12Resource* next);
+    // After a Present, on its thread: makes `next`, the back buffer the game draws into now, cover nothing,
+    // on `drawnOn` where the game draws on another queue than the swap chain's. Its colours are the last
+    // frame's left eye, for a HUD that blurs what is behind it, or black where the frame had no scene or the
+    // engine wipes them; Present takes them out of the HUD again. `next` is in the PRESENT state. Answers
+    // whether it did, which it does not while 3D shows nothing.
+    bool Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn = nullptr);
+    // The presenting thread: the engine's scene in `eyes` is not to be shown. They are in `state` and are left in
+    // it, and are cleared as Pictures12::clearEyes does on the queue they are drawn on.
+    void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn);
+    // Any thread: whether what it is recording is ours. A list cannot be told by its address, which another
+    // layer over Direct3D (Streamline, the debug layer) may have wrapped.
+    static bool Records();
     // The presenting thread: PresenterD3D11::LetGo, and everything held of Direct3D 12.
     void Release();
 
@@ -86,11 +100,14 @@ private:
     std::optional<Queued> Next();
     bool Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark, const std::optional<Pictures12>& frame);
     void Use(ID3D12Device* device, ID3D12CommandQueue* queue);
+    static bool Fits(const Shared& s, ID3D12Resource* other);
     void Match(Shared& s, ID3D12Resource* from);
     Submission& Open();
     void Copy(ID3D12Resource* from, D3D12_RESOURCE_STATES fromState, ID3D12Resource* to, D3D12_RESOURCE_STATES toState);
-    void Blacken(ID3D12Resource* r, D3D12_RESOURCE_STATES state);
-    void Submit(Submission& s);
+    void Fill(ID3D12Resource* r, D3D12_RESOURCE_STATES state, const float (&colour)[4]);
+    void Submit(Submission& s, ID3D12CommandQueue* on);
+    // What `on` is handed from here on waits for all that the queue used last was handed.
+    HRESULT Follow(ID3D12CommandQueue* on);
     bool Reached(UINT64 value);
 
     PresenterD3D11& presenter_;
@@ -111,12 +128,16 @@ private:
     Com<ID3D12Fence> fence_;
     HANDLE passed_ = nullptr;
     UINT64 signalled_ = 0;
+    Com<ID3D12CommandQueue> last_;  // the queue that comes to signalled_
     bool stuck_ = false;  // the GPU was waited for in vain
-    // Three to a frame at most, so three frames may be on their way.
-    static constexpr int kSubmissions = 9;
+    // Four to a frame at most, so three frames may be on their way.
+    static constexpr int kSubmissions = 12;
     Submission submissions_[kSubmissions];
     int next_ = 0;
     Shared eyes_, hud_, screen_;
+    Shared behind_;             // what Clear puts in the back buffer, of a caller that clears it
+    bool behindDrawn_ = false;  // by the Present before
+    ID3D12Resource* overBehind_ = nullptr;  // what the game draws into now, where it started as that; for its address alone
 };
 
 // A picture of both eyes for the game's own renderer to copy into, `width` being that of the two together.

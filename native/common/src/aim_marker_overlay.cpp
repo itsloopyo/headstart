@@ -101,7 +101,7 @@ cr::detail12::Present1_t g_present1 = nullptr;
 thread_local bool t_presenting = false;
 
 void __stdcall FollowExecute(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists) {
-    if (const Follow12* const f = g_follow12.load(std::memory_order_acquire)) f->submitted(count, lists);
+    if (const Follow12* const f = g_follow12.load(std::memory_order_acquire)) f->submitted(queue, count, lists);
     g_execute(queue, count, lists);
 }
 
