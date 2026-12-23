@@ -62,6 +62,7 @@ private:
     static void STDMETHODCALLTYPE OnClear(ID3D11DeviceContext* context, ID3D11RenderTargetView* view, const FLOAT color[4]);
     ID3D11RenderTargetView* InPlaceOf(ID3D11RenderTargetView* view);
     void MatchLayer(ID3D11Device* device, ID3D11Texture2D* screen);
+    bool Switch(bool on);
     void Hook(ID3D11DeviceContext* context);
     void Unhook();
 

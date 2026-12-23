@@ -13,8 +13,11 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-// The GPU has hung, or the queue is gone, when a frame of ours is not drawn by then.
+// The queue stands still when a frame of ours is not drawn by then. A GPU that has hung is taken from
+// the game by Windows, which ends the wait too: past this one it may still go on, and read what is ours.
 constexpr DWORD kGpuWaitMs = 3000;
+
+constexpr char kStoodStill[] = "3D on Direct3D 12: the GPU did not finish a frame in 3 s";
 
 void Check(HRESULT hr, const char* what) {
     if (SUCCEEDED(hr)) return;
@@ -74,7 +77,8 @@ std::optional<PresenterD3D12::Queued> PresenterD3D12::Next() {
 
 bool PresenterD3D12::Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) {
     const std::optional<Queued> frame = Next();
-    if (!presenter_.Wanted()) {
+    // Switched off, the frames on their way are still in two pictures and are packed as they were planned.
+    if (!presenter_.Failure().empty() || (!frame && !presenter_.Wanted())) {
         Release();
         return false;
     }
@@ -146,15 +150,14 @@ void PresenterD3D12::Use(ID3D12Device* device, ID3D12CommandQueue* queue) {
 // A texture of ours to copy `from` into, of its size and format.
 void PresenterD3D12::Match(Shared& s, ID3D12Resource* from) {
     const D3D12_RESOURCE_DESC desc = from->GetDesc();
-    if (s.texture && s.desc.Width == desc.Width && s.desc.Height == desc.Height && s.desc.Format == desc.Format) return;
     if (desc.SampleDesc.Count > 1) throw std::runtime_error("3D on Direct3D 12: a picture of the game's is multisampled");
+    if (s.texture && s.desc.Width == desc.Width && s.desc.Height == desc.Height && s.desc.Format == desc.Format) return;
     if (s.texture) {
         // The GPU may still be reading the old one, and Direct3D 11 keeps what it wrapped until its next flush.
-        s.wrapped.Reset();
         context_->ClearState();
         context_->Flush();
         Check(queue_->Signal(fence_.Get(), ++signalled_), "Signal");
-        WaitFor(signalled_);
+        if (!Reached(signalled_)) throw std::runtime_error(kStoodStill);
         s = {};
     }
     s.texture = Texture(device_.Get(), desc.Width, desc.Height, desc.Format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, "CreateCommittedResource (a layer)");
@@ -167,7 +170,7 @@ void PresenterD3D12::Match(Shared& s, ID3D12Resource* from) {
 PresenterD3D12::Submission& PresenterD3D12::Open() {
     Submission& s = submissions_[next_];
     next_ = (next_ + 1) % kSubmissions;
-    WaitFor(s.done);
+    if (!Reached(s.done)) throw std::runtime_error(kStoodStill);
     s.eyes.Reset();
     s.hud.Reset();
     Check(s.allocator->Reset(), "Reset (a command allocator)");
@@ -202,35 +205,45 @@ void PresenterD3D12::Submit(Submission& s) {
     s.done = signalled_;
 }
 
-void PresenterD3D12::WaitFor(UINT64 value) {
-    if (fence_->GetCompletedValue() >= value) return;
-    Check(fence_->SetEventOnCompletion(value, passed_), "SetEventOnCompletion");
-    if (WaitForSingleObject(passed_, kGpuWaitMs) != WAIT_OBJECT_0) throw std::runtime_error("3D on Direct3D 12: the GPU did not finish a frame in 3 s");
+bool PresenterD3D12::Reached(UINT64 value) {
+    const ULONGLONG until = GetTickCount64() + (stuck_ ? 0 : kGpuWaitMs);
+    // The event may have been set for an earlier value, by a wait that was given up.
+    while (fence_->GetCompletedValue() < value) {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= until || FAILED(fence_->SetEventOnCompletion(value, passed_))) {
+            stuck_ = true;
+            return false;
+        }
+        WaitForSingleObject(passed_, static_cast<DWORD>(until - now));
+    }
+    return true;
 }
 
 void PresenterD3D12::Release() {
-    if (!device_) {
-        // Made in part and then refused.
-        list_.Reset(), fence_.Reset(), on12_.Reset(), context_.Reset(), d3d11_.Reset();
-        for (Submission& s : submissions_) s = {};
-        if (passed_) CloseHandle(passed_);
-        passed_ = nullptr;
-        return;
-    }
+    if (!device_ && !d3d11_) return;
     presenter_.LetGo();
-    eyes_.wrapped.Reset(), hud_.wrapped.Reset(), screen_.wrapped.Reset();
-    context_->ClearState();
-    context_->Flush();
-    // Past a hung GPU or a removed device there is nothing left to wait for.
-    if (SUCCEEDED(queue_->Signal(fence_.Get(), ++signalled_)) && fence_->GetCompletedValue() < signalled_ &&
-        SUCCEEDED(fence_->SetEventOnCompletion(signalled_, passed_)))
-        WaitForSingleObject(passed_, kGpuWaitMs);
+    bool idle = true;
+    if (device_) {
+        context_->ClearState();
+        context_->Flush();
+        idle = SUCCEEDED(queue_->Signal(fence_.Get(), ++signalled_)) ? Reached(signalled_) : FAILED(device_->GetDeviceRemovedReason());
+    }
+    if (!idle) {
+        // The GPU will read these when it goes on, and Direct3D 11's device cannot be let go of before that
+        // without waiting for as long as it takes. So they are left to the process.
+        for (Shared* const s : {&eyes_, &hud_, &screen_}) s->texture.Detach(), s->wrapped.Detach();
+        for (Submission& s : submissions_) s.allocator.Detach(), s.eyes.Detach(), s.hud.Detach();
+        list_.Detach(), fence_.Detach(), on12_.Detach(), context_.Detach(), d3d11_.Detach(), queue_.Detach(), device_.Detach();
+        passed_ = nullptr;
+    }
     eyes_ = {}, hud_ = {}, screen_ = {};
+    if (context_) context_->Flush();
     for (Submission& s : submissions_) s = {};
     list_.Reset(), fence_.Reset(), on12_.Reset(), context_.Reset(), d3d11_.Reset(), queue_.Reset(), device_.Reset();
-    CloseHandle(passed_);
+    if (passed_) CloseHandle(passed_);
     passed_ = nullptr;
     signalled_ = 0;
+    stuck_ = false;
 }
 
 }  // namespace uht::stereo

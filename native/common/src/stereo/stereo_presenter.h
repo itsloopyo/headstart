@@ -64,7 +64,8 @@ public:
     bool Wanted();
 
     // `screenAt` is the game's own distance to what sits on the screen, before the player's PopOut.
-    // Nothing is answered before the first Present either, so have that called as soon as 3D is Wanted.
+    // Nothing is answered before the first Present either, so have that called as soon as 3D is Wanted,
+    // nor once kUnpresented frames have been planned with no Present after them.
     std::optional<Plan> Begin(double screenAt);
 
     // Where the crosshair is in this frame's left picture, 0 to 1 from the top left, and how far off
@@ -112,8 +113,10 @@ private:
     std::string failure_;
     HudLayer hud_;
 
-    // Without a Present there is nobody to pack the pictures, and the game would show its own torn apart.
-    std::atomic<bool> presented_{false};
+    // Frames planned since the last Present. Without one there is nobody to pack the pictures, and the
+    // game would show its own torn apart: it may have made a swap chain that the overlay does not know.
+    static constexpr int kUnpresented = 30;
+    std::atomic<int> unpresented_{kUnpresented};
 
     // The frame's thread only.
     int next_ = 0;

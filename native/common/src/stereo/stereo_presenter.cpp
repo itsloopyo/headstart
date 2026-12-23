@@ -86,11 +86,12 @@ bool PresenterD3D11::Wanted() { return settings_.Now().enabled && Failure().empt
 
 std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
     const Settings settings = settings_.Now();
-    if (!settings.enabled || !presented_.load()) return std::nullopt;
+    if (!settings.enabled || unpresented_.load() >= kUnpresented) return std::nullopt;
     const std::lock_guard<std::mutex> hold(lock_);
     if (!failure_.empty()) return std::nullopt;
     const Plan plan{{settings.depth / 100, screenAt * settings.popOut}, next_, settings.hudDepth / 100};
     next_ = (next_ + 1) % kSlots;
+    ++unpresented_;
     frames_[plan.slot] = {settings, plan.depth, hud_};
     return plan;
 }
@@ -231,7 +232,7 @@ void PresenterD3D11::ShowWide(Output output, const ShaderConstants& constants) {
 bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
     const bool whole = taken_ == 3;
     taken_ = 0;
-    presented_.store(true);
+    unpresented_.store(0);
     if (!Failure().empty()) {
         // A window of ours would stay over the game's, and the mouse pointer hidden.
         LetGo();

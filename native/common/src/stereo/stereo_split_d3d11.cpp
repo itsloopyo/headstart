@@ -103,6 +103,12 @@ void STDMETHODCALLTYPE SplitD3D11::OnClear(ID3D11DeviceContext* context, ID3D11R
     g_clear(context, s && !s->ours_ && context == s->context_ ? s->InPlaceOf(view) : view, color);
 }
 
+bool SplitD3D11::Switch(bool on) {
+    // Both in one go, as MinHook stops every thread of the game for each.
+    const auto queue = on ? &MH_QueueEnableHook : &MH_QueueDisableHook;
+    return queue(setTargets_) == MH_OK && queue(clear_) == MH_OK && MH_ApplyQueued() == MH_OK;
+}
+
 void SplitD3D11::Hook(ID3D11DeviceContext* context) {
     void** const vtable = *reinterpret_cast<void***>(context);
     if (!setTargets_) {
@@ -117,8 +123,8 @@ void SplitD3D11::Hook(ID3D11DeviceContext* context) {
         setTargets_ = set;
         clear_ = clear;
     }
-    if (MH_EnableHook(setTargets_) != MH_OK || MH_EnableHook(clear_) != MH_OK) {
-        MH_DisableHook(setTargets_);
+    if (!Switch(true)) {
+        Switch(false);
         throw std::runtime_error("3D: the hooks on the immediate context could not be put in");
     }
     hooked_ = true;
@@ -126,8 +132,7 @@ void SplitD3D11::Hook(ID3D11DeviceContext* context) {
 
 void SplitD3D11::Unhook() {
     if (!hooked_) return;
-    MH_DisableHook(setTargets_);
-    MH_DisableHook(clear_);
+    Switch(false);
     hooked_ = false;
 }
 

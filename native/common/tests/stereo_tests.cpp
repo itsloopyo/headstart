@@ -550,6 +550,13 @@ void TestPresenter() {
     i = g.gpu.Read(g.screen.Get());
     CHECK(Same(i.At(20, 20), {100 + kRed.r / 2, 100 + kRed.g / 2, 100 + kRed.b / 2}, 2));
 
+    // With no Present after them, frames are planned for nobody, until the next one.
+    int planned = 0;
+    while (planned < 100 && g.presenter->Begin(1.0)) ++planned;
+    CHECK(planned == 30);
+    g.Show();
+    CHECK(g.presenter->Begin(1.0));
+
     // 3D off leaves the game's picture alone.
     g.Set("Enabled=false\n");
     CHECK(!g.presenter->Begin(1.0));
@@ -905,7 +912,17 @@ void TestDirect3D12() {
     g.presenter12.Drew(p);
     CHECK(refs(fresh.Get()) > before);
     CHECK(g.Show12());
+    // Switched off, a frame on its way still has its scene in the other picture.
+    gpu.Paint(eyes.Get(), Game12::Eyes(false), kDrawn);
+    gpu.Paint(g.back.Get(), Game12::Hud());
+    p = {};
+    p.eyes = eyes.Get();
+    p.eyesState = kDrawn;
+    p.slot = g.presenter->Begin(1.0)->slot;
+    g.presenter12.Drew(p);
     g.Set("Enabled=false\n");
+    CHECK(g.Show12());
+    Look(gpu.Read(g.back.Get()));
     gpu.Paint(g.back.Get(), Image(kW, kH, kGreen));
     CHECK(!g.Show12({true, 0.5f, 0.5f, 1}));
     CHECK(refs(fresh.Get()) == before);
@@ -920,6 +937,41 @@ void TestDirect3D12() {
 }
 
 // The thread that draws may be frames ahead of the one that presents.
+// The queue waits for something of the game's own, longer than a frame may take, as 3D goes off. What
+// the GPU has still to read must be there when it goes on, and the game must not be kept waiting for it.
+void TestStoodStill() {
+    std::printf("-- a Direct3D 12 queue that stands still as 3D goes off\n");
+    Game12 g("Enabled=true\nOutput=half-side-by-side\n");
+    Gpu12& gpu = g.gpu12;
+    const auto eyes = gpu.Texture(Game12::Eyes(false));
+    const auto draw = [&] {
+        Pictures12 p;
+        p.eyes = eyes.Get();
+        p.slot = g.presenter->Begin(1.0)->slot;
+        g.presenter12.Drew(p);
+        return g.Show12();
+    };
+    CHECK(draw());
+    ComPtr<ID3D12Fence> held;
+    Must(gpu.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&held)), "CreateFence");
+    Must(gpu.queue->Wait(held.Get(), 1), "Wait");
+    CHECK(draw());
+    g.Set("Enabled=false\n");
+    const ULONGLONG from = GetTickCount64();
+    CHECK(!g.Show12());
+    CHECK(GetTickCount64() - from < 8000);
+    Must(held->Signal(1), "Signal");
+    gpu.Paint(g.back.Get(), Image(kW, kH, kGreen));
+    CHECK(gpu.Read(g.back.Get()).px == Image(kW, kH, kGreen).px);
+    CHECK(SUCCEEDED(gpu.device->GetDeviceRemovedReason()) && gpu.Complaints() == 0);
+    g.Set("Enabled=true\nOutput=half-side-by-side\n");
+    CHECK(g.Show12());
+    gpu.Paint(g.back.Get(), Game12::Hud());
+    CHECK(draw());
+    Look(gpu.Read(g.back.Get()));
+    CHECK(gpu.Complaints() == 0 && g.presenter->Failure().empty());
+}
+
 void TestDrawnAhead() {
     std::printf("-- Direct3D 12 frames drawn ahead of their Present\n");
     Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
@@ -1134,6 +1186,7 @@ int main() {
     Run("TestSplit", TestSplit);
     Run("TestTookAll", TestTookAll);
     Run("TestDirect3D12", TestDirect3D12);
+    Run("TestStoodStill", TestStoodStill);
     Run("TestDrawnAhead", TestDrawnAhead);
     Run("TestResized12", TestResized12);
     Run("TestShared12", TestShared12);

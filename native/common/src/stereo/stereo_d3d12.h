@@ -35,7 +35,8 @@ struct Pictures12 {
 // Direct3D 11 would hold on to a back buffer, and the game could not resize its swap chain.
 class PresenterD3D12 {
 public:
-    // `presenter` must outlive it, and is handed no pictures by anyone else.
+    // `presenter` must outlive it, and is handed no pictures by anyone else. Never destroy one as the
+    // process ends, as a static would be: Direct3D 11 then waits for a thread that is gone.
     explicit PresenterD3D12(PresenterD3D11& presenter) : presenter_(presenter) {}
     ~PresenterD3D12();
     PresenterD3D12(const PresenterD3D12&) = delete;
@@ -78,7 +79,7 @@ private:
     Submission& Open();
     void Copy(ID3D12Resource* from, D3D12_RESOURCE_STATES fromState, ID3D12Resource* to, D3D12_RESOURCE_STATES toState);
     void Submit(Submission& s);
-    void WaitFor(UINT64 value);
+    bool Reached(UINT64 value);
     void Release();
 
     PresenterD3D11& presenter_;
@@ -98,6 +99,7 @@ private:
     Com<ID3D12Fence> fence_;
     HANDLE passed_ = nullptr;
     UINT64 signalled_ = 0;
+    bool stuck_ = false;  // the GPU was waited for in vain
     // Two to a frame, so three frames may be on their way.
     static constexpr int kSubmissions = 6;
     Submission submissions_[kSubmissions];

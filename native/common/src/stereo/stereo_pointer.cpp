@@ -148,7 +148,8 @@ void KeepPointerIn(bool in) {
     if (!window || !GetClientRect(window, &inside) || !GetClipCursor(&now)) return;
     MapWindowPoints(window, nullptr, reinterpret_cast<POINT*>(&inside), 2);
     if (now.left >= inside.left && now.top >= inside.top && now.right <= inside.right && now.bottom <= inside.bottom) return;
-    if (ClipCursor(&inside)) held = inside;
+    // Windows takes off what lies outside the desktop, and it is what is left that is compared later.
+    if (ClipCursor(&inside) && GetClipCursor(&now)) held = now;
 }
 
 }  // namespace uht::stereo
