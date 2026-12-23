@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.1] - 2026-12-23
+
+### Added
+
+- Euro Truck Simulator 2 and American Truck Simulator take head tracking on Linux, through Proton
+- Euro Truck Simulator 2 and American Truck Simulator take head tracking in their own Linux versions
+- a truck simulator started from Steam offers to restart with head tracking
+
+### Fixed
+
+- on Linux, HeadStart sees a game in front whose window doesn't name its process, like the truck simulators' Linux versions
+- the offer to restart a truck simulator with head tracking comes up 5 seconds after the game is in front, not 20
+- on Linux, HeadStart's window in front of a game fits what it says, with no empty strip under it
+- the offer to restart a truck simulator with head tracking reads like a person wrote it
+- the tick box on the offer to restart a truck simulator remembers the answer, not just the silence
+- quitting while the webcam tracker measures the camera's tilt or looks for a face no longer crashes
+- a truck simulator started from Steam gets head tracking as it starts, with no restart
+- the offer to set up a truck simulator comes up 2 seconds after the game is in front, and a yes while it loads needs no restart
+- the auto aim test works out the shot's direction in double precision, which clears two CodeQL alerts
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
