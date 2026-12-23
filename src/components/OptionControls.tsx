@@ -91,12 +91,14 @@ export function Switch({
 /** One choice of a few, side by side. The arrow keys move the choice, as in a radio group. */
 export function Segmented<T extends string>({
   label,
+  describedBy,
   options,
   current,
   onPick,
   disabled = false,
 }: {
   label: string;
+  describedBy?: string;
   options: { mode: T; label: string }[];
   current: T | null;
   onPick: (mode: T) => void;
@@ -114,6 +116,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
+      aria-describedby={describedBy}
       className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line bg-base p-0.5"
       onKeyDown={(e) => {
         const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[e.key];

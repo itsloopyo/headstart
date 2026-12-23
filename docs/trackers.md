@@ -101,14 +101,18 @@ The presets (Even, Cockpit, Look behind) set the curves of all six axes at once 
 sensitivities, and the two reset buttons put one axis or all of them back to as tracked.
 Shaped yaw and roll stop at 180 degrees, and pitch at straight up or down.
 
-**Use on other trackers too**, on the same card, shapes what player 1's tracker sends to HeadStart as
-well: Headcam, OpenTrack or any other OpenTrack compatible tracker. It is off until you turn it on
-(`response = true` under `[tracker]` in settings.toml). A tracker that has curves of its own applies
-them before HeadStart gets the pose, so leave those even, or the two add up. The same goes for the
-webcam's own poses if you send them to another app that sends them back to HeadStart: they come back
-shaped, so leave this off. Tracker smoothing comes after the response here. While this is off,
-HeadStart passes the tracker's poses to the games as they arrive. The curve and the rules for editing
-it are headshot-runtime's (`headshot::response`).
+**Curves**, at the left of the window, chooses whose curves player 1's other trackers use: Headcam,
+OpenTrack or any other OpenTrack compatible tracker. The webcam always uses HeadStart's.
+
+- **Tracker**, the default, passes the tracker's poses to the games as they arrive.
+- **HeadStart** puts each pose through Tracking response, with the same curves and sensitivities for
+  every tracker. A tracker that has curves of its own applies them before HeadStart gets the pose, so
+  leave those even, or the two add up. The same goes for the webcam's own poses if you send them to
+  another app that sends them back to HeadStart: they come back shaped, so choose **Tracker**. Tracker
+  smoothing comes after the response here.
+
+In `settings.toml`, HeadStart's curves are `response = true` under `[tracker]`. The curve and the rules
+for editing it are headshot-runtime's (`headshot::response`).
 
 ## OpenTrack compatible trackers
 

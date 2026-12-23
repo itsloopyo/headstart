@@ -55,6 +55,7 @@ const settings = (webcam: Partial<SettingsView["webcam"]> = {}) =>
     recenter_key: "Delete",
     tracker_port: 4242,
     tracker_port_set: false,
+    tracker_response: false,
     webcam: { camera: null, auto_start: true, send_port: null, ...webcam },
   }) as SettingsView;
 /** The first-start bubbles are read, and with `sentOff` the send-off after them too. */
@@ -73,6 +74,18 @@ const button = (text: string) => [...container.querySelectorAll("button")].find(
 const click = (b: HTMLElement) => act(async () => b.click());
 
 describe("the Auto inject and Auto webcam switches", () => {
+  it("saves whose curves player 1's tracker uses, and says when that could not be saved", async () => {
+    read();
+    await show(settings());
+    await click(button("HeadStart"));
+    expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "tracker_response", value: true } });
+    await show({ ...settings(), tracker_response: true });
+    changeSetting.mockRejectedValueOnce("the disk is full");
+    await click(button("Tracker"));
+    expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "tracker_response", value: false } });
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("the disk is full");
+  });
+
   it("has the two ports under them, and the webcam picker once there are two cameras", async () => {
     read();
     await show(settings({ send_port: 4300 }));

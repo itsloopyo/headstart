@@ -14,7 +14,7 @@ import { Bubble } from "./Bubble";
 import { Failed } from "./Failed";
 import { Problem, ResetButton, Switch } from "./OptionControls";
 import { HotkeyRecorder } from "./OptionValue";
-import { RailPorts, RailWebcam } from "./RailControls";
+import { RailCurves, RailPorts, RailWebcam } from "./RailControls";
 
 /** The recenter key's first-start bubble, for the key's canonical text ("" is none). */
 export function recenterTip(key: string): string {
@@ -23,8 +23,9 @@ export function recenterTip(key: string): string {
 }
 
 /** The controls at the top of the rail, on every page: Auto inject, Auto webcam, Auto update and
- * Start with Windows, then the recenter key, the webcam to use and the ports. Auto inject, Auto
- * webcam and the recenter key have a speech bubble beside each the first time Headstart opens. Once those bubbles are read and the question about the webcam is settled, the
+ * Start with Windows, then the recenter key, the webcam to use, the ports and whose curves to use.
+ * Auto inject, Auto webcam and the recenter key have a speech bubble beside each the first time
+ * Headstart opens. Once those bubbles are read and the question about the webcam is settled, the
  * send-off shows, until it is read. */
 export function AutoSwitches({
   settings,
@@ -111,9 +112,11 @@ export function AutoSwitches({
         <RailWebcam saved={settings.webcam.camera} webcam={webcam} onWebcam={onWebcam} ask={tour.tip === null ? askCamera : "later"} sendOff={sendOff} />
         <div className="mx-3 border-t border-line/60" />
         <RailPorts settings={settings} />
+        <div className="mx-3 border-t border-line/60" />
+        <RailCurves headstart={settings.tracker_response} onPick={(value) => void change({ kind: "set", setting: { key: "tracker_response", value } })} />
       </div>
       {error && (
-        <p className="selectable px-2 pt-2 text-xs text-fault">
+        <p role="alert" className="selectable px-2 pt-2 text-xs text-fault">
           <Failed lead="control.not_saved.setting" why={error} />
         </p>
       )}

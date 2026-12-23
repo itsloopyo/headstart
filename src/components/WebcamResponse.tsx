@@ -51,10 +51,10 @@ function usePoses(on: boolean) {
 }
 
 /**
- * How far each axis of the webcam's pose, and of player 1's other trackers when the player asks,
- * goes for how far the head went: a sensitivity, and a curve drawn out from the centre each way, which the player shapes by its points. The card
- * draws what headshot-runtime says of the axis and sends it each edit, which is written as it
- * is made and taken at once.
+ * How far each axis of the webcam's pose, and of player 1's other trackers while the rail's Curves
+ * is on HeadStart, goes for how far the head went: a sensitivity, and a curve drawn out from the
+ * centre each way, which the player shapes by its points. The card draws what headshot-runtime says
+ * of the axis and sends it each edit, which is written as it is made and taken at once.
  */
 export const WebcamResponse = memo(function WebcamResponse({
   webcam,
@@ -203,22 +203,7 @@ export const WebcamResponse = memo(function WebcamResponse({
         )}
       </fieldset>
       {view && <p className="max-w-3xl text-sm text-ink">{sentence(axis, view)}</p>}
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span id="webcam-response-others" className="min-w-36 max-w-56 text-sm text-ink">
-            {t("webcam.response.others.label")}
-          </span>
-          <Switch
-            on={others}
-            labelledBy="webcam-response-others"
-            describedBy="webcam-response-others-about"
-            onChange={(value) => setting({ kind: "set", setting: { key: "tracker_response", value } })}
-          />
-        </div>
-        <p id="webcam-response-others-about" className="max-w-3xl text-xs text-muted">
-          {t("webcam.response.others.about")}
-        </p>
-      </div>
+      <p className="max-w-3xl text-xs text-muted">{t("webcam.response.others.about", { label: t("railctl.curves.label") })}</p>
       {error && (
         <Problem>
           <Failed {...error} />
@@ -416,7 +401,7 @@ function Live({ axis, poses, leftAlone }: { axis: Axis; poses: ResponsePoses | n
   if (!poses) {
     return (
       <p className="text-sm text-muted">
-        {leftAlone ? t("webcam.response.live.others", { label: t("webcam.response.others.label") }) : t("webcam.response.live.none")}
+        {leftAlone ? t("webcam.response.live.others", { label: t("railctl.curves.label") }) : t("webcam.response.live.none")}
       </p>
     );
   }

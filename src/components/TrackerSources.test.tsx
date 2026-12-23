@@ -555,12 +555,12 @@ describe("the Tracker page", () => {
     expect(input.value).toBe("5000");
   });
 
-  it("tells the player whose tracker is sending to turn the response on for it, and says to start tracking while none is", async () => {
-    const card = () => container.querySelector("#webcam-response-others")!.closest("section")!.textContent;
+  it("tells the player whose tracker is sending which curves to pick to see it, and says to start tracking while none is", async () => {
+    const card = () => container.querySelector("#webcam-response-sensitivity")!.closest("section")!.textContent;
     await show(tracker(0), idle);
     expect(card()).toContain("Start tracking to see your head on the curve.");
     await show(tracker(5), idle);
-    expect(card()).toContain('Turn on "Use on other trackers too" below to see your tracker on the curve.');
+    expect(card()).toContain('Set "Curves" at the left of the window to HeadStart to see your tracker on the curve.');
   });
 
   it("keeps the port, players and webcam settings under a closed Advanced settings", async () => {

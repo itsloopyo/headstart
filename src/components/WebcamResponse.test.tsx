@@ -85,7 +85,7 @@ describe("the Tracking response card", () => {
     expect(container.querySelector("[data-curve]")!.getAttribute("d")!.split("L")).toHaveLength(97);
     expect(handles()).toEqual(["neg 0 chosen", "pos 0 chosen"]);
     expect(container.querySelector("[data-live]")).toBeNull();
-    expect(text()).toContain("Also shapes what player 1's tracker sends to HeadStart, such as Headcam or OpenTrack.");
+    expect(text()).toContain('Player 1\'s other trackers, such as Headcam or OpenTrack, use them while "Curves" at the left of the window is set to HeadStart.');
     expect(container.querySelector('svg[role="img"]')!.getAttribute("aria-label")).toBe("Even: the game turns 1x as far as your head at every angle.");
     expect(text()).toContain("0 points");
   });
@@ -258,19 +258,12 @@ describe("the Tracking response card", () => {
     expect(ipcMock.responsePoses).not.toHaveBeenCalled();
   });
 
-  it("turns the response on for other trackers, and then shows and measures the head of one with no webcam running", async () => {
-    await show();
-    const onOthers = () => container.querySelector<HTMLButtonElement>('[aria-labelledby="webcam-response-others"]')!;
-    expect(text()).toContain("Use on other trackers too");
-    expect(onOthers().getAttribute("aria-checked")).toBe("false");
+  it("points another tracker on its own curves at the rail's Curves, and shows and measures its head once it is on HeadStart's", async () => {
     await show(idle, true, false, true);
-    expect(text()).toContain('Turn on "Use on other trackers too" below to see your tracker on the curve.');
-    await act(async () => onOthers().click());
-    expect(vi.mocked(changeSetting).mock.calls).toEqual([[{ kind: "set", setting: { key: "tracker_response", value: true } }]]);
+    expect(text()).toContain('Set "Curves" at the left of the window to HeadStart to see your tracker on the curve.');
     expect(ipcMock.responsePoses).not.toHaveBeenCalled();
     ipcMock.responsePoses.mockResolvedValue(poses("yaw", 20, 60));
     await show(idle, true, true);
-    expect(onOthers().getAttribute("aria-checked")).toBe("true");
     expect(text()).not.toContain("Start tracking");
     expect(container.querySelector("[data-live]")).not.toBeNull();
     expect(button("Measure").disabled).toBe(false);

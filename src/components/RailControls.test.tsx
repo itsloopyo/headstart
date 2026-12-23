@@ -14,7 +14,7 @@ const ipc = vi.hoisted(() => ({ webcamCameras: vi.fn(), moveWebcam: vi.fn(), sta
 vi.mock("@/lib/ipc", () => ({ ipc }));
 
 import { setWebcamBusy } from "@/lib/webcamBusy";
-import { RailPorts, RailWebcam, RailWebcamStart, RELIST_MS } from "./RailControls";
+import { RailCurves, RailPorts, RailWebcam, RailWebcamStart, RELIST_MS } from "./RailControls";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -628,6 +628,42 @@ describe("the send-off beside the webcam in the rail", () => {
     await show(null, "no");
     expect(lines()).toEqual([FIRST]);
     expect(document.activeElement).toBe(select());
+  });
+});
+
+describe("whose curves, in the rail", () => {
+  const onPick = vi.fn();
+  const show = (headstart: boolean) => act(async () => root.render(<RailCurves headstart={headstart} onPick={onPick} />));
+  const group = () => container.querySelector('[role="radiogroup"]')!;
+  const choices = () => [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+  const chosen = () => choices().filter((c) => c.getAttribute("aria-checked") === "true").map((c) => c.textContent);
+  const described = () => group().getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
+  const EVEN = "If your tracker has curves of its own, leave them even there, or the two add up.";
+
+  beforeEach(() => onPick.mockReset());
+
+  it("names both choices and which one is on, and asks for even curves in the tracker only under HeadStart's", async () => {
+    await show(false);
+    expect(group().getAttribute("aria-label")).toBe("Curves");
+    expect(choices().map((c) => c.textContent)).toEqual(["Tracker", "HeadStart"]);
+    expect(chosen()).toEqual(["Tracker"]);
+    expect(described()).toEqual([expect.stringContaining("The webcam always uses HeadStart's.")]);
+    expect(container.textContent).not.toContain(EVEN);
+    await show(true);
+    expect(chosen()).toEqual(["HeadStart"]);
+    expect(described()).toEqual([expect.stringContaining("The webcam always uses HeadStart's."), EVEN]);
+  });
+
+  it("picks the other choice, and nothing for the one already on", async () => {
+    await show(false);
+    await act(async () => choices()[0].click());
+    expect(onPick).not.toHaveBeenCalled();
+    await act(async () => choices()[1].click());
+    expect(onPick).toHaveBeenLastCalledWith(true);
+    await show(true);
+    await act(async () => choices()[0].click());
+    expect(onPick).toHaveBeenLastCalledWith(false);
+    expect(onPick).toHaveBeenCalledTimes(2);
   });
 });
 

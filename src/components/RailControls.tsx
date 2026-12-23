@@ -13,7 +13,7 @@ import { BubbleShell, SendOff } from "./Bubble";
 import { primaryButton, smallButton } from "./buttons";
 import { MAX_TRACKER_PORT } from "./Connection";
 import { Failed, type Failure } from "./Failed";
-import { Select } from "./OptionControls";
+import { Segmented, Select } from "./OptionControls";
 import { ownPlayer } from "./WebcamCard";
 
 /** Start and Stop for the webcam on the rail's Tracker row, whose note says what the webcam is
@@ -283,6 +283,38 @@ export function RailPorts({ settings }: { settings: SettingsView }) {
       {player !== null && sendPort !== null && (
         <p role="status" className="text-xs text-caution">
           {t("railctl.port.own", { port: String(sendPort), player })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Whose response curves shape player 1's trackers other than the webcam: each tracker's own, or
+ * the Tracking response card's. A tracker shapes a pose before it sends it, which HeadStart cannot
+ * undo, so its own curves are to be left even under HeadStart's. */
+export function RailCurves({ headstart, onPick }: { headstart: boolean; onPick: (headstart: boolean) => void }) {
+  const label = t("railctl.curves.label");
+  return (
+    <div className="space-y-1.5 px-3 py-2.5">
+      <div title={t("railctl.curves.help")} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <span className="text-sm text-ink">{label}</span>
+        <Segmented
+          label={label}
+          describedBy={headstart ? "rail-curves-desc rail-curves-even" : "rail-curves-desc"}
+          options={[
+            { mode: "tracker", label: t("railctl.curves.tracker") },
+            { mode: "headstart", label: "HeadStart" },
+          ]}
+          current={headstart ? "headstart" : "tracker"}
+          onPick={(mode) => onPick(mode === "headstart")}
+        />
+      </div>
+      <p id="rail-curves-desc" className="sr-only">
+        {t("railctl.curves.help")}
+      </p>
+      {headstart && (
+        <p id="rail-curves-even" className="text-xs text-muted">
+          {t("railctl.curves.even")}
         </p>
       )}
     </div>

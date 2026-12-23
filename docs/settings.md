@@ -22,6 +22,8 @@ quit, turn off **Keep running in the tray when I close the window**.
 - **Input port** is the port your tracker sends to.
 - **Output port** sends the webcam's tracking to another app. Leave it empty to use the webcam in
   HeadStart.
+- **Curves** chooses whose response curves player 1's trackers other than the webcam use: the tracker's
+  own, or HeadStart's. See [trackers.md](trackers.md).
 - If you have more than one webcam, you can pick which one to use.
 
 ## Where things are kept

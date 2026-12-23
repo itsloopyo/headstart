@@ -48,6 +48,7 @@ const settings = {
   recenter_key: "Delete, Ctrl+Shift+R",
   tracker_port: 4242,
   tracker_port_set: false,
+  tracker_response: false,
   webcam: { camera: null, auto_start: true, send_port: null },
 } as unknown as SettingsView;
 const nothing = () => {};
