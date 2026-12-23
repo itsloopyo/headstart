@@ -296,12 +296,15 @@ something still can't be deleted, the app says which version.
 
 ## Stable and dev
 
-`stable` follows a package's release tags. `dev` follows its nightly `dev` release.
+`stable` is a package's latest GitHub release. `dev` is the newest version that's out to be tried and
+hasn't been promoted, or its nightly `dev` release if that was built later.
 
 **Release builds of HeadStart use stable, unless the player turns on Pre-release versions for that
 game** (`prerelease_games` in `settings.toml`, the `follow_prereleases` command). The game's package
 then takes the dev release for as long as it's the later build, and stable again once that has overtaken it.
 
+- A version out to be tried already has its final number, like `0.7.1`. Promoting it changes nothing
+  for the players who have it, as it's the same build.
 - A nightly is named after the release it was built on, so `0.7.0-nightly.20261223.f28bd3d59` is later
   than `0.7.0` and earlier than `0.7.1`. Any other suffix, like `0.7.0-dev.5`, counts as earlier than
   `0.7.0`.
@@ -317,10 +320,20 @@ says there's no stable release.
 
 ### Putting out a pre-release
 
-In the package's repo, push the commit to try and run `pixi run release-nightly`. It builds and tests
-the package, replaces the repo's `dev` GitHub release, announces it on Discord and has the catalog list
-it. Players with Pre-release versions on get it at their next Play, or within six hours if HeadStart is
-running. Nobody else does. When it's good, release as normal, and they move to the release.
+In the package's repo:
+
+1. `pixi run patch` (or `minor`, `major`) runs the tests, sets the version and pushes the tag. The
+   Release workflow builds it, publishes it as a GitHub pre-release and has the catalog list it on
+   `dev`. Players with Pre-release versions on get it at their next Play, or within six hours if
+   HeadStart is running. Nobody else does, and Discord isn't told.
+2. `pixi run promote` once it's good. That build becomes the latest release, the catalog lists it on
+   `stable` for everyone, and it's announced on Discord. Its notes cover everything since the last
+   promoted version.
+
+If it's no good, don't promote it. Fix the problem and run `pixi run patch` again.
+
+`pixi run release-nightly` still puts out a build from between versions. It replaces the repo's `dev`
+release and announces it.
 
 **Development builds** (`pixi run dev`, `pixi run build debug`) use stable as well, but also list each
 dev release as a separate game, `<game> (dev build)`, among the pre-release games.

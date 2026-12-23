@@ -63,11 +63,6 @@ fn game_key(entry: &Entry) -> String {
     format!("{}/{}", entry.kind.backend(), entry.game.name)
 }
 
-/// Whether `version` names a pre-release: it has a suffix, as a nightly's does.
-fn is_prerelease(version: &str) -> bool {
-    version.contains('-')
-}
-
 /// Whether the player has `entry`'s package take its pre-releases too.
 fn early(app: &AppHandle, entry: &Entry) -> Result<bool, String> {
     let key = game_key(entry);
@@ -714,7 +709,7 @@ fn view(entry: &Entry, line: Line, release: &Release, early: bool, here: Option<
         game: entry.game.name.clone(),
         latest: release.version.clone(),
         dev: line == Line::Development,
-        here_prerelease: here.as_deref().is_some_and(is_prerelease),
+        here_prerelease: here.as_deref().is_some_and(|v| entry.is_prerelease(v)),
         here,
         prereleases: early,
         prerelease: entry.prerelease().map(|r| r.version.clone()),
@@ -792,7 +787,7 @@ fn put_in_place<'a>(entry: &'a Entry, on: bool, here: Result<Option<&str>, ()>) 
     let named = if on { entry.prerelease() } else { entry.channels.stable.as_ref() }?;
     let moves = match here {
         Ok(None) => false,
-        Ok(Some(here)) => here != named.version && (on || is_prerelease(here)),
+        Ok(Some(here)) => here != named.version && (on || entry.is_prerelease(here)),
         Err(()) => true,
     };
     moves.then_some(named)
@@ -1136,6 +1131,21 @@ mod tests {
         assert_eq!(placed(&e, false, Err(())).as_deref(), Some("0.7.0"), "what cannot be read is put right");
         assert_eq!(placed(&e, false, Ok(Some("0.6.6"))), None, "a rollback stays");
         assert_eq!(placed(&entry(Some("0.7.0")), true, Ok(Some("0.6.6"))), None, "a rollback stays while no pre-release is out");
+    }
+
+    /// A version is published to be tried under the number it is released with.
+    #[test]
+    fn a_version_out_to_be_tried_is_a_pre_release_until_it_is_promoted() {
+        let tried = on_both(Some("0.7.0"), Some("0.7.1"));
+        let promoted = on_both(Some("0.7.1"), Some("0.7.0-nightly.1"));
+        let shown = |e: &Entry, early: bool| {
+            let v = view(e, Line::Released, release_on(e, Line::Released, early).unwrap(), early, Some("0.7.1".into()), None);
+            (v.latest, v.prerelease, v.here_prerelease)
+        };
+        assert_eq!(shown(&tried, true), ("0.7.1".into(), Some("0.7.1".into()), true));
+        assert_eq!(put_in_place(&tried, false, Ok(Some("0.7.1"))).map(|r| r.version.as_str()), Some("0.7.0"), "turned off, it goes back");
+        assert_eq!(shown(&promoted, true), ("0.7.1".into(), None, false), "the same build, now released");
+        assert_eq!(put_in_place(&promoted, false, Ok(Some("0.7.1"))), None);
     }
 
     #[test]

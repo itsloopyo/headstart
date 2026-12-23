@@ -538,6 +538,13 @@ impl Entry {
     pub fn prerelease(&self) -> Option<&Release> {
         self.channels.dev.as_ref().filter(|dev| self.channels.stable.as_ref().is_none_or(|stable| later_build(&dev.version, &stable.version)))
     }
+
+    /// Whether `version` of the package is one its players have not been given as a release: it is
+    /// later than the stable one, or named as a build between releases. A version out to be tried
+    /// has a plain number, `0.7.1`, and stays a pre-release until the stable channel reaches it.
+    pub fn is_prerelease(&self, version: &str) -> bool {
+        version.contains('-') || self.channels.stable.as_ref().is_none_or(|stable| later_build(version, &stable.version))
+    }
 }
 
 impl Manifest {
@@ -994,6 +1001,12 @@ jar = "Mod.jar"
         assert_eq!(e.prerelease(), None, "no dev release");
         e.channels.dev = e.channels.stable.take();
         assert_eq!(e.prerelease(), e.channels.dev.as_ref(), "no stable release to be later than");
+        assert!(e.is_prerelease("0.7.0"), "nothing is released");
+
+        e.channels.stable = Some(Release { version: "0.7.0".into(), ..e.channels.dev.take().unwrap() });
+        assert!(e.is_prerelease("0.7.1") && e.is_prerelease("0.7.0-nightly.20261223.f28bd3d59"));
+        assert!(e.is_prerelease("0.6.2-nightly.20261203.74e767179"), "an old build between releases");
+        assert!(!e.is_prerelease("0.7.0") && !e.is_prerelease("0.6.6"), "a release the player went back to");
     }
 
     #[test]
