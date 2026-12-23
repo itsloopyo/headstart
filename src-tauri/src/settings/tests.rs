@@ -1248,6 +1248,28 @@ fn a_3d_change_the_games_cannot_be_told_of_is_not_made() {
 }
 
 #[test]
+fn a_file_that_goes_on_telling_the_games_3d_is_on_is_said_with_3d_off() {
+    let dir = temp_dir();
+    Store::load(path_in(&dir)).unwrap().change(&set(Setting::StereoEnabled(true))).unwrap();
+    std::fs::write(path_in(&dir), format!("version = {VERSION}\n")).unwrap();
+    // A read-only file is not replaced.
+    let file = dir.join("games").join("stereo.settings");
+    let mut access = std::fs::metadata(&file).unwrap().permissions();
+    access.set_readonly(true);
+    std::fs::set_permissions(&file, access.clone()).unwrap();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    let why = store.write_stereo().unwrap_err();
+    assert!(!store.file().stereo().enabled && told_games(&store).unwrap().contains("Enabled=true\n"));
+    assert_eq!(store.view().stereo.unwritten, Some(why));
+    #[allow(clippy::permissions_set_readonly_false)]
+    access.set_readonly(false);
+    std::fs::set_permissions(&file, access).unwrap();
+    store.write_stereo().unwrap();
+    assert!(told_games(&store).unwrap().contains("Enabled=false\n"));
+    assert_eq!(store.view().stereo.unwritten, None);
+}
+
+#[test]
 fn a_3d_change_that_settings_toml_does_not_take_is_taken_back_from_the_games() {
     let dir = temp_dir();
     let mut store = Store::load(path_in(&dir)).unwrap();

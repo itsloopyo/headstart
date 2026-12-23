@@ -105,7 +105,7 @@ export function AutoSwitches({
               void change(on ? { kind: "set", setting: { key: "stereo_enabled", value: true } } : { kind: "reset", key: { key: "stereo_enabled" } })
             }
           />
-          {settings.stereo.enabled && settings.stereo.unwritten && (
+          {settings.stereo.unwritten && (
             <p role="alert" className="selectable px-3 pb-1 text-xs text-fault">
               <Failed lead="auto.switch.stereo.unwritten" why={settings.stereo.unwritten} />
             </p>
