@@ -18,6 +18,7 @@ mod elevate;
 mod enable;
 mod firewall;
 mod games;
+mod headset;
 mod language;
 mod launch;
 mod links;
@@ -90,6 +91,8 @@ struct App {
     webcam_kept: Mutex<Option<webcam::Kept>>,
     /// Auto webcam's part in the webcam.
     webcam_auto: Mutex<webcam::Auto>,
+    /// The screen in a VR headset, and the headset as a tracker.
+    headset: Mutex<headset::Slot>,
     /// Games Play started without their anti-cheat launcher, by process id. The child's
     /// handle is held for as long as the game runs, so its process id cannot pass to
     /// another process while Headstart still takes it for this game.
@@ -139,6 +142,7 @@ impl App {
             webcam: Mutex::new(None),
             webcam_kept: Mutex::new(None),
             webcam_auto: Mutex::new(webcam::Auto::default()),
+            headset: Mutex::new(headset::Slot::default()),
             launched: Mutex::new(BTreeMap::new()),
             window_focused: AtomicBool::new(false),
             tracker_lease: Mutex::new(None),
@@ -161,6 +165,7 @@ impl App {
     fn stop_before_exit(&self) -> StoppedForExit {
         let webcam = self.webcam.lock().as_ref().is_some_and(|w| w.running());
         webcam::end(self);
+        headset::end(self);
         #[cfg(target_os = "linux")]
         share::idle::stop();
         // Taken before it is dropped: the drop joins mouse look's thread, which must not wait
@@ -275,6 +280,7 @@ pub fn run() {
             webcam::stop_webcam,
             webcam::webcam_preview,
             webcam::response_poses,
+            headset::headset_state,
             webcam_response::webcam_response,
             webcam_response::edit_webcam_response,
             share::set_up_shared_camera,
@@ -395,6 +401,7 @@ fn start_background_threads(app: &tauri::AppHandle) -> std::io::Result<()> {
             launch::play_step(&handle, own);
             auto::step(&handle, own, tick % 3 == 0);
             webcam::auto_step(&handle);
+            headset::step(&handle.state::<App>());
             #[cfg(target_os = "linux")]
             webcam::share_step(&handle);
             #[cfg(windows)]

@@ -18,10 +18,11 @@ use crate::settings::File;
 use crate::tracker::PLAYERS;
 
 /// What each game's backend is told: the players whose tracker it smooths and how much.
-/// The player the running webcam sends to is left out: its pose is smoothed already.
-pub fn for_backends(file: &File, webcam_player: Option<u8>) -> BackendSmoothing {
+/// The players HeadStart's `own` trackers send to are left out: the webcam's pose is smoothed
+/// already, and a headset's needs none.
+pub fn for_backends(file: &File, own: [Option<u8>; 2]) -> BackendSmoothing {
     let s = file.tracker_smoothing();
-    let players = s.players.into_iter().filter(|&p| webcam_player != Some(p)).collect();
+    let players = s.players.into_iter().filter(|&p| !own.contains(&Some(p))).collect();
     BackendSmoothing { amount: s.amount as f32, players }
 }
 
@@ -228,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn backends_smooth_the_listed_players_but_player_one_while_the_webcam_runs() {
+    fn backends_smooth_the_listed_players_but_those_headstart_s_own_trackers_send_to() {
         let mut file = File { version: 1, ..File::default() };
         file.tracker = Some(crate::settings::TrackerTable {
             port: None,
@@ -239,9 +240,10 @@ mod tests {
             ..Default::default()
         });
         let amount = headshot::smoothing::EXTERNAL_TRACKER_KNOB as f32;
-        assert_eq!(for_backends(&file, None), BackendSmoothing { amount, players: vec![1, 3] });
-        assert_eq!(for_backends(&file, Some(1)), BackendSmoothing { amount, players: vec![3] });
-        assert_eq!(for_backends(&file, Some(3)), BackendSmoothing { amount, players: vec![1] });
-        assert_eq!(for_backends(&File::default(), None).players, Vec::<u8>::new());
+        assert_eq!(for_backends(&file, [None, None]), BackendSmoothing { amount, players: vec![1, 3] });
+        assert_eq!(for_backends(&file, [Some(1), None]), BackendSmoothing { amount, players: vec![3] });
+        assert_eq!(for_backends(&file, [Some(3), None]), BackendSmoothing { amount, players: vec![1] });
+        assert_eq!(for_backends(&file, [Some(3), Some(1)]), BackendSmoothing { amount, players: vec![] }, "the headset is player one and the webcam player three");
+        assert_eq!(for_backends(&File::default(), [None, None]).players, Vec::<u8>::new());
     }
 }

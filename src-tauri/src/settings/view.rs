@@ -62,6 +62,7 @@ pub struct View {
 pub struct StereoValues {
     #[serde(flatten)]
     pub values: Stereo,
+    pub headset_tracking: bool,
     pub set: StereoSet,
     /// Why the games do not have these settings, or None once they do.
     pub unwritten: Option<String>,
@@ -193,7 +194,7 @@ impl Store {
                 ask_set: f.box_art.as_ref().is_some_and(|b| b.ask.is_some()),
                 offered: f.box_art.as_ref().and_then(|b| b.offered.as_ref()).map_or_else(Vec::new, |o| o.get().to_vec()),
             },
-            stereo: StereoValues { values: f.stereo(), set: f.stereo_set(), unwritten: self.stereo_unwritten.clone() },
+            stereo: StereoValues { values: f.stereo(), headset_tracking: f.headset_tracking(), set: f.stereo_set(), unwritten: self.stereo_unwritten.clone() },
             path: self.path.display().to_string(),
         }
     }

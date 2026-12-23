@@ -90,6 +90,7 @@ pub enum Setting {
     StereoPopOut(f64),
     StereoHudDepth(f64),
     StereoSwapEyes(bool),
+    StereoHeadsetTracking(bool),
     /// Keeps this game's old standalone head tracking mod beside Headstart, by the catalog's
     /// game key.
     KeepOldMod(String),
@@ -156,6 +157,7 @@ pub enum Key {
     StereoPopOut,
     StereoHudDepth,
     StereoSwapEyes,
+    StereoHeadsetTracking,
     /// Offers again to uninstall this game's old standalone mod.
     KeepOldMod { game: String },
     BoxArtAsk,
@@ -191,7 +193,7 @@ impl Edit {
         )
     }
 
-    /// The 3D settings, which every game reads from a file of their own (`crate::stereo`).
+    /// The 3D settings every game reads from a file of their own (`crate::stereo`).
     pub fn touches_stereo(&self) -> bool {
         matches!(
             self,
@@ -330,6 +332,7 @@ impl File {
             Setting::StereoPopOut(pop_out) => self.stereo_mut().pop_out = Some(StereoPopOut::new(*pop_out)?),
             Setting::StereoHudDepth(depth) => self.stereo_mut().hud_depth = Some(StereoHudDepth::new(*depth)?),
             Setting::StereoSwapEyes(on) => self.stereo_mut().swap_eyes = Some(*on),
+            Setting::StereoHeadsetTracking(on) => self.stereo_mut().headset_tracking = Some(*on),
         }
         Ok(())
     }
@@ -402,6 +405,7 @@ impl File {
             Key::StereoPopOut => self.stereo_mut().pop_out = None,
             Key::StereoHudDepth => self.stereo_mut().hud_depth = None,
             Key::StereoSwapEyes => self.stereo_mut().swap_eyes = None,
+            Key::StereoHeadsetTracking => self.stereo_mut().headset_tracking = None,
         }
         Ok(())
     }

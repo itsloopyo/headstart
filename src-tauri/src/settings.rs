@@ -172,6 +172,9 @@ pub struct StereoTable {
     pub hud_depth: Option<StereoHudDepth>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub swap_eyes: Option<bool>,
+    /// Missing is on. HeadStart's own, not one the games are told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub headset_tracking: Option<bool>,
 }
 
 /// The Games page's offer to download box art from Steam or the Microsoft Store.
@@ -528,6 +531,11 @@ impl File {
             hud_depth: s.hud_depth.map_or(d.hud_depth, StereoHudDepth::get),
             swap_eyes: s.swap_eyes.unwrap_or(d.swap_eyes),
         }
+    }
+
+    /// Whether a headset showing a game is player one's head tracker.
+    pub fn headset_tracking(&self) -> bool {
+        self.stereo.as_ref().and_then(|s| s.headset_tracking).unwrap_or(true)
     }
 
     /// Which of the 3D settings with a Reset beside them the player set.

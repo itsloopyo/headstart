@@ -261,6 +261,10 @@ impl Auto {
         self.note = Some(msg!("webcam.auto.resumed"));
     }
 
+    fn gave_way_to_headset(&mut self) {
+        self.note = Some(msg!("webcam.auto.gave_way_headset"));
+    }
+
     fn not_resumed(&mut self, note: Msg) {
         self.note = Some(note);
     }
@@ -354,6 +358,8 @@ pub fn auto_step(app: &AppHandle) {
         _ => (false, None, None, None),
     };
     let waiting = state.webcam_auto.lock().waiting();
+    let headset = crate::headset::claims(&state);
+    let now = Instant::now();
     let (auto, stopped, port_open, other_heard) = {
         let t = state.tracker.lock();
         // Auto webcam stands in for a tracker missing from player one's port, which a webcam
@@ -362,9 +368,10 @@ pub fn auto_step(app: &AppHandle) {
         // A webcam that gave way waits on the port it would send to again.
         let watched = if waiting && !running { player_for(send_port, t.port) } else { watched_player(running, own, sent, t.port) };
         let rx = watched.and_then(|p| t.receivers[usize::from(p) - 1].as_ref());
-        (auto, t.stopped, t.receivers[0].is_some(), rx.and_then(|r| r.last_heard_except(own)))
+        // A headset that waits for the webcam to let player one go sends nothing meanwhile.
+        let heard = if headset && watched == Some(1) { Some(now) } else { rx.and_then(|r| r.last_heard_except(own)) };
+        (auto, t.stopped, t.receivers[0].is_some(), heard)
     };
-    let now = Instant::now();
     let seen = Seen { auto: auto && !stopped, games, port_open, running_since: since, other_heard };
     let act = state.webcam_auto.lock().step(now, seen);
     let done_waiting = waiting && !state.webcam_auto.lock().waiting();
@@ -380,7 +387,12 @@ pub fn auto_step(app: &AppHandle) {
             end(&state);
             state.reconcile();
             crate::applog::settled("auto webcam");
-            crate::applog::line("stopped the webcam: another tracker is sending to the port it sent to");
+            if headset {
+                state.webcam_auto.lock().gave_way_to_headset();
+                crate::applog::line("stopped the webcam: the headset tracks the head now");
+            } else {
+                crate::applog::line("stopped the webcam: another tracker is sending to the port it sent to");
+            }
         }
         Act::Resume => match auto_camera(saved) {
             Ok(Some(camera)) => match start_held(app, camera.clone()) {
@@ -581,9 +593,9 @@ fn target(port: u16) -> SocketAddr {
     SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
 }
 
-/// Held across a start or stop and across each look by Auto webcam, so a press of Start or
-/// Stop, Auto webcam and a restart never interleave.
-static STARTING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+/// Held across a start or stop and across each look by Auto webcam and by the headset, so a press
+/// of Start or Stop, Auto webcam, a restart and the headset taking over never interleave.
+pub(crate) static STARTING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// Starts a session on `camera`, ending the one before it. The caller holds STARTING.
 fn start_held(app: &AppHandle, camera: String) -> Result<(), Msg> {
@@ -601,6 +613,9 @@ fn start_held(app: &AppHandle, camera: String) -> Result<(), Msg> {
     idle::stop();
     // Another camera has another angle and field of view, so what was kept goes for good.
     let kept = state.webcam_kept.lock().take().filter(|k| k.camera == camera).map(|k| k.session).unwrap_or_default();
+    if player_for(send_port, port) == Some(1) {
+        crate::headset::make_way(&state);
+    }
     // A session that ends by itself changes which players the games smooth (player one is
     // left out only while the webcam runs). Its own thread must not wait on App's locks: a
     // stop that drops the session joins that thread.
@@ -866,6 +881,20 @@ mod tests {
         // The phone stops at 20 s. A pause is not a tracker gone: the webcam waits 10 s.
         let stopped = secs(t0, 20.0);
         assert_eq!(run(&mut a, stopped, 40, |_| seen(true, false, Some(stopped))), Some((10, Act::Start)));
+    }
+
+    /// The headset asks for the port with every look for as long as it shows a game.
+    #[test]
+    fn the_headset_stops_a_webcam_started_by_hand_which_comes_back_once_the_headset_is_done() {
+        let t0 = Instant::now();
+        let mut a = Auto::default();
+        a.started_by_hand();
+        assert_eq!(run(&mut a, t0, 5, |now| seen(true, true, Some(now))), Some((0, Act::GiveWay)));
+        a.gave_way_to_headset();
+        assert_eq!(a.note.as_ref().map(|n| n.key), Some("webcam.auto.gave_way_headset"));
+        assert_eq!(run(&mut a, secs(t0, 1.0), 60, |now| seen(true, false, Some(now))), None, "while the headset is in use");
+        let done = secs(t0, 61.0);
+        assert_eq!(run(&mut a, done, 60, |_| seen(true, false, Some(done))), Some((10, Act::Resume)));
     }
 
     #[test]

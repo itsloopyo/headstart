@@ -1139,6 +1139,22 @@ fn each_3d_setting_is_kept_and_told_to_the_games_until_reset() {
 }
 
 #[test]
+fn following_the_headset_is_on_until_turned_off_and_no_game_is_told_of_it() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    assert!(store.file().headset_tracking());
+    let off: Edit = serde_json::from_str(r#"{"kind":"set","setting":{"key":"stereo_headset_tracking","value":false}}"#).unwrap();
+    store.change(&off).unwrap();
+    assert_eq!(written(&store), format!("{HEADER}version = {VERSION}\n\n[stereo]\nheadset_tracking = false\n"));
+    assert!(!Store::load(store.path.clone()).unwrap().file().headset_tracking());
+    assert!(!store.view().stereo.headset_tracking);
+    let reset: Edit = serde_json::from_str(r#"{"kind":"reset","key":{"key":"stereo_headset_tracking"}}"#).unwrap();
+    store.change(&reset).unwrap();
+    assert!(store.view().stereo.headset_tracking);
+    assert_eq!(written(&store), format!("{HEADER}version = {VERSION}\n"));
+    assert_eq!(told_games(&store), None, "a backend refuses a file with a key it does not know");
+}
+
+#[test]
 fn a_version_21_file_reads_as_it_stands_with_3d_off() {
     assert_eq!(load_text("version = 21\nauto_mode = true\n").unwrap().stereo(), Stereo::default());
 }

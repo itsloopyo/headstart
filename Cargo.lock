@@ -1718,6 +1718,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "headstart-headset"
+version = "0.2.1"
+dependencies = [
+ "headshot",
+ "headstart-webcam",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "headstart-webcam"
 version = "0.2.1"
 dependencies = [

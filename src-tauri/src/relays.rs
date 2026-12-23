@@ -63,26 +63,27 @@ static SMOOTHING_DIRTY: AtomicBool = AtomicBool::new(false);
 impl App {
     /// The tracker smoothing the games' backends should run now.
     pub fn backend_smoothing(&self) -> Result<BackendSmoothing, String> {
-        let webcam = self.webcam_player();
-        self.settings_with(|f| smoothing::for_backends(f, webcam))
+        let own = self.own_players();
+        self.settings_with(|f| smoothing::for_backends(f, own))
     }
 
-    /// The player whose poses Headstart's running webcam sends, if it runs.
-    fn webcam_player(&self) -> Option<u8> {
+    /// The players whose poses HeadStart sends itself: the running webcam's and the headset's.
+    fn own_players(&self) -> [Option<u8>; 2] {
         let tracker_port = self.tracker.lock().port;
-        self.webcam.lock().as_ref().filter(|r| r.running()).and_then(|r| r.player(tracker_port))
+        let webcam = self.webcam.lock().as_ref().filter(|r| r.running()).and_then(|r| r.player(tracker_port));
+        [webcam, self.headset.lock().tracking().then_some(1)]
     }
 
     /// What `backend_smoothing` says of one player, without the list: whether the backends
-    /// smooth that player's tracker, and the amount as they are told it. The webcam is asked
-    /// only about a player the settings list.
+    /// smooth that player's tracker, and the amount as they are told it. HeadStart's own trackers
+    /// are asked only about a player the settings list.
     pub fn player_smoothing(&self, player: u8) -> Result<(bool, f64), String> {
         let (listed, amount) = self.settings_with(|f| f.tracker_smoothing_for(player))?;
         let amount = f64::from(amount as f32);
         if !listed {
             return Ok((false, amount));
         }
-        Ok((self.webcam_player() != Some(player), amount))
+        Ok((!self.own_players().contains(&Some(player)), amount))
     }
 
     /// Writes the tracker smoothing into every game Headstart has on whose file does not hold it

@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! The picture a game shares: the block of memory it says it in, by the name
+//! `Local\HeadStart.Stereo.<process id>` (native/common/src/stereo/stereo_share.h, whose layout
+//! this is).
+
+pub const BYTES: usize = 48;
+const MAGIC: u32 = u32::from_le_bytes(*b"HST3");
+const VERSION: u32 = 1;
+
+/// Both eyes' pictures in one, the left eye's on the left, each as wide as the game's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Picture {
+    /// The DXGI shared handle of the texture.
+    pub handle: u64,
+    /// Of the two together, in pixels.
+    pub width: u32,
+    pub height: u32,
+    /// Counts up as the game shows each frame.
+    pub frames: u64,
+}
+
+/// What one read of a game's block found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Block {
+    /// The game shows no picture this way, or has not said so yet.
+    Empty,
+    /// The game was writing meanwhile, so it says nothing either way.
+    Torn,
+    Picture(Picture),
+}
+
+/// Where the pictures are read from: the games' memory, or a test's.
+pub trait Pictures {
+    fn read(&mut self, pid: u32) -> Result<Block, String>;
+    /// Lets go of every game but these.
+    fn keep(&mut self, pids: &[u32]);
+}
+
+/// Reads a copy of a block, whose own `sequence` was read again after the copy as `after`.
+pub fn parse(block: &[u8; BYTES], after: u32) -> Result<Block, String> {
+    let u32_at = |i: usize| u32::from_le_bytes(block[i..i + 4].try_into().expect("four bytes"));
+    let u64_at = |i: usize| u64::from_le_bytes(block[i..i + 8].try_into().expect("eight bytes"));
+    // The game writes the magic last as it makes the block.
+    match (u32_at(0), u32_at(4)) {
+        (0, _) => return Ok(Block::Empty),
+        (MAGIC, VERSION) => {}
+        (MAGIC, version) => return Err(format!("the game shares its picture in version {version} of the layout, and this HeadStart reads version {VERSION}")),
+        (magic, _) => return Err(format!("the game's shared picture starts with {magic:#010x}, not {MAGIC:#010x}")),
+    }
+    let before = u32_at(8);
+    if before % 2 == 1 || before != after {
+        return Ok(Block::Torn);
+    }
+    let picture = Picture { width: u32_at(12), height: u32_at(16), handle: u64_at(24), frames: u64_at(32) };
+    Ok(if picture.handle == 0 { Block::Empty } else { Block::Picture(picture) })
+}
+
+#[cfg(windows)]
+pub use mapped::Mapped;
+
+#[cfg(windows)]
+mod mapped {
+    use std::collections::BTreeMap;
+    use std::io;
+    use std::sync::atomic::{fence, AtomicU32, Ordering};
+
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE};
+    use windows_sys::Win32::System::Memory::{MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS};
+
+    use super::{parse, Block, Pictures, BYTES};
+
+    /// A read that finds the game writing is tried this often before it is left for the next look.
+    const TRIES: usize = 8;
+    const SEQUENCE_AT: usize = 8;
+
+    struct View {
+        mapping: HANDLE,
+        at: MEMORY_MAPPED_VIEW_ADDRESS,
+    }
+
+    // SAFETY: a mapping's handle and its view belong to the process, not to a thread.
+    unsafe impl Send for View {}
+
+    impl View {
+        /// None while the process has made no block.
+        fn open(pid: u32) -> io::Result<Option<View>> {
+            let name: Vec<u16> = format!("Local\\HeadStart.Stereo.{pid}\0").encode_utf16().collect();
+            // SAFETY: the name is NUL-terminated.
+            let mapping = unsafe { OpenFileMappingW(FILE_MAP_READ, 0, name.as_ptr()) };
+            if mapping.is_null() {
+                let e = io::Error::last_os_error();
+                return if e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) { Ok(None) } else { Err(e) };
+            }
+            // SAFETY: the mapping was just opened to read.
+            let at = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, BYTES) };
+            if at.Value.is_null() {
+                let e = io::Error::last_os_error();
+                // SAFETY: the mapping is open, and nothing else has its handle.
+                unsafe { CloseHandle(mapping) };
+                return Err(e);
+            }
+            Ok(Some(View { mapping, at }))
+        }
+
+        fn read(&self) -> Result<Block, String> {
+            let bytes = self.at.Value.cast::<u8>();
+            // SAFETY: the view holds BYTES bytes, page aligned, for as long as self.
+            let sequence = unsafe { &*bytes.add(SEQUENCE_AT).cast::<AtomicU32>() };
+            for _ in 0..TRIES {
+                let before = sequence.load(Ordering::Acquire);
+                let mut block = [0u8; BYTES];
+                for (i, b) in block.iter_mut().enumerate() {
+                    // SAFETY: as above. The game may write it meanwhile, which the sequence tells.
+                    *b = unsafe { bytes.add(i).read_volatile() };
+                }
+                fence(Ordering::Acquire);
+                let after = sequence.load(Ordering::Relaxed);
+                block[SEQUENCE_AT..SEQUENCE_AT + 4].copy_from_slice(&before.to_le_bytes());
+                let read = parse(&block, after)?;
+                if read != Block::Torn {
+                    return Ok(read);
+                }
+                std::hint::spin_loop();
+            }
+            Ok(Block::Torn)
+        }
+    }
+
+    impl Drop for View {
+        fn drop(&mut self) {
+            // SAFETY: both are open and only this has them.
+            unsafe {
+                UnmapViewOfFile(self.at);
+                CloseHandle(self.mapping);
+            }
+        }
+    }
+
+    /// The games' own blocks.
+    #[derive(Default)]
+    pub struct Mapped {
+        views: BTreeMap<u32, View>,
+    }
+
+    impl Pictures for Mapped {
+        fn read(&mut self, pid: u32) -> Result<Block, String> {
+            if let Some(view) = self.views.get(&pid) {
+                return view.read();
+            }
+            match View::open(pid).map_err(|e| format!("opening the picture process {pid} shares: {e}"))? {
+                Some(view) => {
+                    let read = view.read();
+                    self.views.insert(pid, view);
+                    read
+                }
+                None => Ok(Block::Empty),
+            }
+        }
+
+        fn keep(&mut self, pids: &[u32]) {
+            self.views.retain(|pid, _| pids.contains(pid));
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, PAGE_READWRITE};
+
+        use super::super::Picture;
+        use super::*;
+
+        /// The block as a game makes it, under this test process's id.
+        #[test]
+        fn a_block_is_read_from_the_name_the_game_gives_it_and_again_as_it_changes() {
+            let pid = std::process::id();
+            let mut pictures = Mapped::default();
+            assert_eq!(pictures.read(pid), Ok(Block::Empty), "no block yet");
+            let name: Vec<u16> = format!("Local\\HeadStart.Stereo.{pid}\0").encode_utf16().collect();
+            let mapping = unsafe { CreateFileMappingW(INVALID_HANDLE_VALUE, std::ptr::null(), PAGE_READWRITE, 0, BYTES as u32, name.as_ptr()) };
+            assert!(!mapping.is_null());
+            let game = unsafe { MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, BYTES) };
+            assert!(!game.Value.is_null());
+            assert_eq!(pictures.read(pid), Ok(Block::Empty), "made, and not filled in yet");
+            let mut picture = Picture { handle: 0x4000_1a42, width: 5120, height: 1440, frames: 7 };
+            for sequence in [2, 4] {
+                let block = super::super::tests::block(sequence, &picture);
+                unsafe { std::ptr::copy_nonoverlapping(block.as_ptr(), game.Value.cast::<u8>(), BYTES) };
+                assert_eq!(pictures.read(pid), Ok(Block::Picture(picture)));
+                picture.frames += 1;
+            }
+            pictures.keep(&[]);
+            assert!(pictures.views.is_empty());
+            unsafe {
+                UnmapViewOfFile(game);
+                CloseHandle(mapping);
+            }
+            assert_eq!(pictures.read(pid), Ok(Block::Empty), "the block goes with the game");
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn block(sequence: u32, p: &Picture) -> [u8; BYTES] {
+        let mut block = [0u8; BYTES];
+        for (i, v) in [0x3354_5348, 1, sequence, p.width, p.height].into_iter().enumerate() {
+            block[i * 4..i * 4 + 4].copy_from_slice(&u32::to_le_bytes(v));
+        }
+        block[24..32].copy_from_slice(&p.handle.to_le_bytes());
+        block[32..40].copy_from_slice(&p.frames.to_le_bytes());
+        block
+    }
+
+    const PICTURE: Picture = Picture { handle: 0x1_0000_0002, width: 3840, height: 1080, frames: 1 << 40 };
+
+    fn with(at: usize, value: u32) -> [u8; BYTES] {
+        let mut block = block(6, &PICTURE);
+        block[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        block
+    }
+
+    #[test]
+    fn a_whole_block_is_its_picture() {
+        assert_eq!(parse(&block(6, &PICTURE), 6), Ok(Block::Picture(PICTURE)));
+    }
+
+    #[test]
+    fn a_block_with_no_handle_or_not_filled_in_yet_is_no_picture() {
+        assert_eq!(parse(&block(6, &Picture { handle: 0, ..PICTURE }), 6), Ok(Block::Empty));
+        assert_eq!(parse(&with(0, 0), 6), Ok(Block::Empty));
+    }
+
+    #[test]
+    fn a_block_read_while_the_game_writes_it_is_torn() {
+        assert_eq!(parse(&block(7, &PICTURE), 7), Ok(Block::Torn));
+        assert_eq!(parse(&block(6, &PICTURE), 7), Ok(Block::Torn));
+        assert_eq!(parse(&block(6, &PICTURE), 8), Ok(Block::Torn));
+    }
+
+    #[test]
+    fn a_block_of_another_kind_or_version_is_refused_by_what_it_is() {
+        assert!(parse(&with(0, 0x3254_5348), 6).unwrap_err().contains("0x32545348"));
+        assert!(parse(&with(4, 2), 6).unwrap_err().contains("version 2 of the layout"));
+    }
+}

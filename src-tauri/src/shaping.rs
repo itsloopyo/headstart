@@ -4,7 +4,8 @@
 //! The webcam's response on other trackers' poses, when the player asks for it: each of player
 //! one's poses is shaped as it arrives, so the games, the head at the top of the window and mouse
 //! look all get the shaped one. The webcam's own poses come through the same port shaped already,
-//! and are told apart by the address they leave from.
+//! and are told apart by the address they leave from. So are a VR headset's, which are left as they
+//! come: its screen moves as the head does, and so must the view on it.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -20,7 +21,7 @@ use crate::webcam;
 
 type SourceReader = Box<dyn Fn() -> Option<SocketAddr> + Send + Sync>;
 
-/// How long after a webcam session ends its last poses can still be waiting in the port.
+/// How long after a webcam session or the headset ends its last poses can still be waiting in the port.
 const DRAIN: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
@@ -43,6 +44,8 @@ pub struct Shaping {
     /// None while other trackers' poses are left as they come.
     response: Mutex<Option<Response>>,
     webcam: Mutex<Webcam>,
+    /// Where the headset's poses leave from, and when they stopped.
+    headset: Mutex<Option<(SocketAddr, Option<Instant>)>>,
 }
 
 impl Shaping {
@@ -66,9 +69,21 @@ impl Shaping {
         webcam.before = last.map(|from| (from, Instant::now()));
     }
 
+    pub fn headset_started(&self, from: SocketAddr) {
+        *self.headset.lock() = Some((from, None));
+    }
+
+    pub fn headset_ended(&self, from: SocketAddr) {
+        *self.headset.lock() = Some((from, Some(Instant::now())));
+    }
+
+    fn headset_sent(&self, from: SocketAddr) -> bool {
+        self.headset.lock().is_some_and(|(headset, ended)| headset == from && ended.is_none_or(|at| at.elapsed() < DRAIN))
+    }
+
     fn shaped(&self, p: &Pose, from: SocketAddr) -> Option<Pose> {
         let response = (*self.response.lock())?;
-        if self.webcam.lock().sent(from) {
+        if self.webcam.lock().sent(from) || self.headset_sent(from) {
             return None;
         }
         let [x, y, z, yaw, pitch, roll] = response.apply_packet([p.x, p.y, p.z, p.yaw, p.pitch, p.roll]);
@@ -114,6 +129,19 @@ mod tests {
         assert_eq!(shaping.shaped(&TURNED, from(6000)), None, "its last pose may still be in the port");
         shaping.webcam.lock().before = Some((from(6000), Instant::now() - DRAIN));
         assert_eq!(shaping.shaped(&TURNED, from(6000)), Some(Pose { yaw: 20.0, ..TURNED }));
+    }
+
+    #[test]
+    fn a_headset_s_poses_are_left_as_they_come_and_another_tracker_s_are_not() {
+        let shaping = Shaping::default();
+        shaping.follow(&quick(true));
+        shaping.headset_started(from(7000));
+        assert_eq!(shaping.shaped(&TURNED, from(7000)), None);
+        assert_eq!(shaping.shaped(&TURNED, from(5000)), Some(Pose { yaw: 20.0, ..TURNED }));
+        shaping.headset_ended(from(7000));
+        assert_eq!(shaping.shaped(&TURNED, from(7000)), None, "its last pose may still be in the port");
+        *shaping.headset.lock() = Some((from(7000), Some(Instant::now() - DRAIN)));
+        assert_eq!(shaping.shaped(&TURNED, from(7000)), Some(Pose { yaw: 20.0, ..TURNED }));
     }
 
     #[test]
