@@ -122,6 +122,7 @@ void Stereo::BeginFrame(const std::function<void()>& start) {
     if (!stopped_ && pictures_.Wanted() && Ready(start)) plan = pictures_.Begin(screenM_);
     if (!plan) {
         Off();
+        if (!pictures_.Wanted()) pictures_.LetGo();
         return;
     }
     slot_ = plan->slot;
@@ -419,6 +420,7 @@ void Stereo::Stop() {
     each([this] { StandAsBefore(); });
     each([this] { GiveBack(); });
     each([this] { Off(); });
+    each([this] { pictures_.LetGo(); });
 }
 
 }  // namespace uht::unity

@@ -28,6 +28,8 @@ public:
     void Take(Step step, int slot);
     // A frame that was planned has no pictures.
     void Flat() const;
+    // No more frames for now: the textures go once the GPU is through with them. The next Take makes others.
+    void LetGo();
 
 private:
     struct Texture {

@@ -3,11 +3,13 @@
 
 #include "stereo_screen12.h"
 
+#include <map>
 #include <mutex>
 #include <stdexcept>
 #include <vector>
 
 #include "aim_marker_overlay.h"
+#include "spent.h"
 
 namespace uht::unity {
 namespace {
@@ -33,35 +35,64 @@ struct MipmapLimit {
 // Leaked, as the overlays are: taking them down at exit would run under the loader lock.
 stereo::PresenterD3D12* g_presenter = nullptr;
 
-// Two pairs: a frame drawn into the one before a change of the screen's size is on its way still when the
-// other is made.
 struct Pair {
     ComPtr<ID3D12Resource> textures[2];
 };
-std::mutex g_pairsLock;
-Pair* const g_pairs = new Pair[2];
 
-// On the render thread, once for each frame: the pair times kSlots plus the slot, or 2 * kSlots for a frame
-// that has no pictures.
+// Leaked, for the same reason.
+struct Textures {
+    std::mutex lock;  // guards the two below
+    // By their number: a frame drawn into the last pair is on its way still when the next is made.
+    std::map<int, Pair> pairs;
+    Spent<Pair> spent;
+    // The presenting thread only.
+    ComPtr<ID3D12Fence> fence;
+    UINT64 signalled = 0;
+};
+Textures& g_textures = *new Textures;
+
+// What the render thread is told of a pair: that a frame is drawn into it, by the frame's slot, or one of these.
+constexpr int kFlat = kSlots, kDone = kSlots + 1;
+constexpr int kEvents = kSlots + 2;
+
 void __stdcall Drew(int id) {
-    if (id >= 2 * kSlots) {
+    const int number = id / kEvents, what = id % kEvents;
+    if (what == kFlat) {
         g_presenter->Drew({});
         return;
     }
     Pair pair;
     {
-        const std::lock_guard<std::mutex> hold(g_pairsLock);
-        pair = g_pairs[id / kSlots];
+        const std::lock_guard<std::mutex> hold(g_textures.lock);
+        if (what == kDone) {
+            auto done = g_textures.pairs.extract(number);
+            if (done) g_textures.spent.Add(std::move(done.mapped()), kSlots);
+            return;
+        }
+        pair = g_textures.pairs[number];
     }
     stereo::Pictures12 frame;
     frame.eyes = pair.textures[kEyes].Get();
     frame.hud = pair.textures[kHud].Get();
-    frame.slot = id % kSlots;
+    frame.slot = what;
     g_presenter->Drew(frame);
 }
 
+void LetGoOfSpent(ID3D12Device* device, ID3D12CommandQueue* queue) {
+    Textures& t = g_textures;
+    const std::lock_guard<std::mutex> hold(t.lock);
+    if (t.spent.Empty()) return;
+    const auto signal = [&]() -> UINT64 {
+        if (!t.fence && FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&t.fence)))) return 0;
+        return SUCCEEDED(queue->Signal(t.fence.Get(), t.signalled + 1)) ? ++t.signalled : 0;
+    };
+    t.spent.Presented(signal, [&t] { return t.fence ? t.fence->GetCompletedValue() : 0; });
+}
+
 bool Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) {
-    return g_presenter->Present(device, queue, screen, mark);
+    const bool drew = g_presenter->Present(device, queue, screen, mark);
+    LetGoOfSpent(device, queue);
+    return drew;
 }
 
 ID3D12Resource* Make(int pair, int which, ID3D12Resource* like) {
@@ -69,8 +100,8 @@ ID3D12Resource* Make(int pair, int which, ID3D12Resource* like) {
     if (FAILED(like->GetDevice(IID_PPV_ARGS(&device)))) throw std::runtime_error("a texture of the game's has no Direct3D 12 device");
     const D3D12_RESOURCE_DESC desc = like->GetDesc();
     ComPtr<ID3D12Resource> made = stereo::MakeEyes(device.Get(), static_cast<UINT>(desc.Width) * (which == kEyes ? 2 : 1), desc.Height, desc.Format);
-    const std::lock_guard<std::mutex> hold(g_pairsLock);
-    g_pairs[pair].textures[which] = made;
+    const std::lock_guard<std::mutex> hold(g_textures.lock);
+    g_textures.pairs[pair].textures[which] = made;
     return made.Get();
 }
 
@@ -141,7 +172,7 @@ void StereoScreen12::Take(Step step, int slot) {
     capture_.Call<void>(screen_.object);
     copy_.Call<void>(screen_.object, 0, 0, 0, 0, width_, height_, step == Step::Hud ? hud_.object : eyes_.object, 0, 0, step == Step::Right ? width_ : 0, 0);
     if (step == Step::Right) {
-        engine_.OnRenderThread(&Drew, pair_ * kSlots + slot);
+        engine_.OnRenderThread(&Drew, pair_ * kEvents + slot);
         return;
     }
     // It clears no more than the viewport, and the split camera's is a corner.
@@ -149,15 +180,20 @@ void StereoScreen12::Take(Step step, int slot) {
     Call<void>(clear_, true, true, step == Step::Left ? Color{0, 0, 0, 0} : Color{0, 0, 0, 1});
 }
 
-void StereoScreen12::Flat() const { engine_.OnRenderThread(&Drew, 2 * kSlots); }
+void StereoScreen12::Flat() const { engine_.OnRenderThread(&Drew, kFlat); }
 
-void StereoScreen12::Match(int width, int height) {
-    if (width == width_ && height == height_) return;
+void StereoScreen12::LetGo() {
+    if (!screen_.object) return;
     Drop(screen_);
     Drop(eyes_);
     Drop(hud_);
     width_ = height_ = 0;
-    pair_ ^= 1;
+    engine_.OnRenderThread(&Drew, pair_++ * kEvents + kDone);
+}
+
+void StereoScreen12::Match(int width, int height) {
+    if (width == width_ && height == height_) return;
+    LetGo();
     il::Object* target = rt_.Api().object_new(renderTexture_);
     screen_ = Keep(target);
     Call<void>(newTarget_, target, width, height, 0);

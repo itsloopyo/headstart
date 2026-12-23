@@ -51,6 +51,8 @@ public:
     void Take(Step step, int slot);
     // A frame Begin has planned gets no pictures.
     void Flat() const;
+    // The player has switched 3D off, or it has failed: the textures it draws by go.
+    void LetGo();
 
 private:
     Runtime& rt_;

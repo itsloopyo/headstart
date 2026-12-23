@@ -2,12 +2,14 @@
 // Copyright (c) 2026 itsloopyo
 
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <vector>
 
 #include "check.h"
 #include "engine_member.h"
 #include "player_loop.h"
+#include "spent.h"
 #include "stereo_layers.h"
 
 namespace {
@@ -241,6 +243,35 @@ void Paths() {
     CHECK(!DrawsAside(false, kDeferred));
 }
 
+// A texture nothing more is drawn into goes once the frames it is in are shown and the GPU has drawn them.
+void SpentTextures() {
+    std::uint64_t mark = 0, passed = 0;
+    const auto present = [&](Spent<int>& s) { s.Presented([&] { return ++mark; }, [&] { return passed; }); };
+    Spent<int> spent;
+    spent.Add(1, 2);
+    present(spent);
+    present(spent);
+    CHECK(mark == 0);
+    present(spent);
+    CHECK(mark == 1);
+    // The GPU is behind, for as long as it likes.
+    for (int i = 0; i < 5; ++i) present(spent);
+    CHECK(mark == 1 && !spent.Empty());
+    // Another one in the meantime waits for a mark of its own.
+    spent.Add(2, 0);
+    present(spent);
+    passed = 1;
+    present(spent);
+    CHECK(mark == 2 && !spent.Empty());
+    passed = 2;
+    present(spent);
+    CHECK(spent.Empty());
+    // A device that is gone takes no mark, and has nothing left to draw.
+    spent.Add(3, 0);
+    for (int i = 0; i < 2; ++i) spent.Presented([] { return 0; }, [] { return 0; });
+    CHECK(spent.Empty());
+}
+
 void Covers() {
     CHECK(CoverSquared(64 / 255.0f));
     CHECK(!CoverSquared(128 / 255.0f));
@@ -262,5 +293,6 @@ void RunStereoTests() {
     FrameStarts();
     EyesAndPose();
     Paths();
+    SpentTextures();
     Covers();
 }

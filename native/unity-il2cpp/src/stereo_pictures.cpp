@@ -93,6 +93,10 @@ void StereoPictures::Flat() const {
     if (screen12_) screen12_->Flat();
 }
 
+void StereoPictures::LetGo() {
+    if (screen12_) screen12_->LetGo();
+}
+
 void StereoPictures::Take(Step step, int slot) {
     engine_.BindScreen();
     if (screen12_) screen12_->Take(step, slot);
