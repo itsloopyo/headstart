@@ -43,6 +43,7 @@ add_library(uht_unreal_discovery STATIC
     src/ue3_reflection.cpp
     src/ue3_path.cpp
     src/ascent_scan.cpp
+    src/stereo_engine.cpp
 )
 # A 32-bit build reads x86 code with its own walker; the 64-bit code analysis
 # in ue3_discovery.cpp is compiled out of it.
@@ -103,8 +104,9 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/ascent_markers.cpp
         src/weird_west_steering.cpp
         src/gta_trilogy_steering.cpp
+        src/stereo_view.cpp
     )
-    target_link_libraries(UniversalHeadTracking.Unreal PRIVATE uht_common_marker)
+    target_link_libraries(UniversalHeadTracking.Unreal PRIVATE uht_common_marker uht_common_stereo)
 endif()
 target_include_directories(UniversalHeadTracking.Unreal PRIVATE src ${CORE_DIR}/include)
 target_link_libraries(UniversalHeadTracking.Unreal PRIVATE

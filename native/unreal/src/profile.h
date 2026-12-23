@@ -481,6 +481,14 @@ struct HudProjection {
     std::string viewProjection, projection, update;
 };
 
+// [stereo]: 3D (UE4 and UE5).
+struct Stereo {
+    // How far off what sits on the screen itself is, in metres. Nearer comes out of the screen.
+    double screenM = 1;
+    // Why this game is not drawn in 3D; empty where it is.
+    std::string off;
+};
+
 struct Profile : Shared<ue::Path> {
     bool cursorGate = true;
     std::vector<ue::Path> cursorUnless;  // the cursor gate stands aside while all of these read truthy
@@ -507,6 +515,7 @@ struct Profile : Shared<ue::Path> {
     std::optional<HudProjection> hudProjection;
     std::optional<Weapon> weapon;
     std::optional<WeaponViewFov> weaponViewFov;
+    Stereo stereo;
     std::optional<FirstPerson> firstPerson;
     std::vector<EyeParameter> eyeParameters;
     std::vector<EyeAnchor> eyeAnchors;

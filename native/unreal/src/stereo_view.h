@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <Windows.h>
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <cameraunlock/memory/process_memory.h>
+#include <cameraunlock/unreal/ue_call.h>
+#include <cameraunlock/unreal/ue_math.h>
+#include <cameraunlock/unreal/ue_reflection.h>
+
+#include "discovery.h"
+#include "stereo/stereo_presenter.h"
+#include "stereo/stereo_split_d3d11.h"
+#include "stereo/stereo_split_d3d12.h"
+#include "stereo_engine.h"
+
+// 3D on Unreal Engine 4 and 5: both eyes are drawn as two views of one view family, as the engine
+// draws two players, so shadows, particles and the scene are updated once a frame.
+//
+// UGameViewportClient::Draw is given a stand-in for its FViewport that is twice as wide and answers
+// with a render target of ours. Inside it, ULocalPlayer::CalcSceneView runs twice for the one player:
+// the left half from where the game's camera is, and the right half from Separation to its right with
+// a view state of its own. The canvas Draw was given is left as it is, so the HUD still goes to the
+// back buffer, where SplitD3D11 takes it into a layer by itself.
+namespace uht::eyes {
+
+namespace cu = ::cameraunlock::unreal;
+
+using DrawFn = void(__fastcall*)(std::uintptr_t client, void* viewport, void* canvas, void* c);
+
+// What the clean aim is on in the frame's drawn view: its place in the picture, 0 to 1 from the top
+// left, and how far along the view it is, in cm. Asked with the projection's x and y scale.
+struct AimedAt {
+    float x = 0, y = 0;
+    double distance = 0;
+};
+using AimFn = std::function<std::optional<AimedAt>(double scaleX, double scaleY)>;
+
+class Stereo {
+public:
+    // `discovery`, `refl` and `code` must outlive it. Throws when the build has none of what it needs
+    // that can be told before a frame is drawn. One for the process.
+    Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
+           const std::atomic<HWND>& window, AimFn aim);
+    Stereo(const Stereo&) = delete;
+    Stereo& operator=(const Stereo&) = delete;
+
+    // Whether the player has 3D on and nothing has stopped it. Any thread.
+    bool Wanted();
+    // 3D is off for good, for `why`. Any thread; said once.
+    void Refuse(const std::string& why);
+
+    // Game thread, in place of the engine's Draw: calls `draw`, in 3D where that is wanted and ready.
+    void Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canvas, void* c);
+    // Game thread, in a render call for `player` inside Draw: finds CalcSceneView under it once.
+    void See(std::uintptr_t player);
+    // Game thread, outside a view call: whether anything of the engine's is held, and giving it all back.
+    bool Holds() const { return target_.object || calc_; }
+    void LetGo();
+
+    // Game thread: this render call is the right eye's, and where that is from the left's.
+    bool RightEye() const { return rightEye_; }
+    void ToRightEye(cu::FVector& location, const cu::FRotator& rotation) const;
+
+    // While one lives, the player has the whole viewport again: for what is projected inside a view call.
+    class Whole {
+    public:
+        explicit Whole(Stereo* s);
+        ~Whole();
+        Whole(const Whole&) = delete;
+        Whole& operator=(const Whole&) = delete;
+
+    private:
+        Stereo* const s_;
+    };
+
+private:
+    struct Share {
+        double x = 0, y = 0, w = 1, h = 1;
+        bool operator==(const Share&) const = default;
+    };
+    // The picture both eyes are drawn into, made by the engine so that its renderer can use it.
+    struct Target {
+        std::uintptr_t object = 0;
+        std::int32_t index = -1;
+        int width = 0, height = 0;  // of one eye
+        std::uintptr_t rhi = 0;
+        std::size_t getter = 0;
+        int looks = 0;
+        bool Ready() const { return getter != 0; }
+    };
+
+    bool Refused();
+    bool Prepare(void* viewport);
+    void MakeSpare();
+    std::uintptr_t NewTarget(std::uintptr_t outer, std::int32_t width, std::int32_t height, std::uint8_t format);
+    void MakeTarget(int width, int height);
+    void LookForTexture();
+    bool WatchTexture(std::uintptr_t rhi);
+    void Unwatch();
+    bool Splits() const { return direct3D12_ ? split12_.Ready() : split_.Ready(); }
+    void* StandIn(int slot, void* viewport);
+    void* Calc(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
+    void CheckViews(std::uintptr_t left, std::uintptr_t right);
+    void CheckBarriers();
+    std::int32_t Setting(const wchar_t* name) const;
+    void Command(const std::wstring& line);
+    bool FinishFrames();
+    bool DrawsHdr() const;
+    void HoldSettings();
+    bool GiveSettingsBack();
+    void SetSetting(const wchar_t* name, std::int32_t value);
+    Share ShareNow() const;
+    void SetShare(const Share& s);
+    void SwapViewStates();
+    bool PresentFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark);
+    bool PresentFrame12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
+
+    static void* __fastcall CalcDetour(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
+    static const void* __fastcall TextureDetour(const void* viewport);
+    static bool ComposeFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark);
+    static bool ComposeFrame12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
+
+    using CalcFn = void*(__fastcall*)(std::uintptr_t, void*, void*, void*, void*, void*, int);
+
+    const ue::Discovery& d_;
+    const cu::Reflection& refl_;
+    const cameraunlock::memory::LoadedModule& code_;
+    const double screenCm_;
+    const std::atomic<HWND>& window_;
+    const AimFn aim_;
+
+    stereo::PresenterD3D11 presenter_;
+    stereo::SplitD3D11 split_;
+    stereo::PresenterD3D12 presenter12_{presenter_};
+    stereo::SplitD3D12 split12_{presenter12_};
+    std::mutex lock_;  // guards refused_
+    std::string refused_;
+    std::atomic<int> shown_{0};  // the slot whose picture the renderer last asked for
+    std::array<std::atomic<bool>, stereo::PresenterD3D11::kSlots> wipes_{};  // by slot: the engine wipes the back buffer before that frame's HUD
+
+    // Read off the build when it is made.
+    std::int32_t shareAt_ = 0;
+    std::int32_t viewportClient_ = 0;
+    std::size_t playerSize_ = 0, targetSize_ = 0;
+    std::int32_t cutByte_ = -1;
+    std::uint8_t cutMask_ = 0;
+    std::int32_t controllerAt_ = 0, managerAt_ = 0;
+    std::uint8_t format_ = 0;
+    std::uint8_t readable_ = 0;
+    cu::ScriptFunction spawn_, makeTarget_, readPixel_, getSetting_, getText_, command_, takesHdr_;
+    std::uintptr_t statics_ = 0, rendering_ = 0, playerClass_ = 0;
+    std::uintptr_t userSettings_ = 0;  // 0 where the engine does not say whether the screen takes HDR
+    std::uintptr_t system_ = 0;  // 0 where the engine does not say what its settings are
+    bool holds_ = false;         // they can be held
+    bool tellsText_ = false;     // and those that are words
+
+    // Game thread only.
+    std::uintptr_t player_ = 0;
+    std::int32_t playerIndex_ = -1;
+    bool replaced_ = false;       // the game draws another player than that one
+    std::uintptr_t client_ = 0;   // its viewport client, which outlives it, for the world the engine's commands ask for
+    std::int32_t clientIndex_ = -1;
+    CalcFn calc_ = nullptr;
+    std::uintptr_t calcEntry_ = 0;
+    int calcLooks_ = 0;
+    std::optional<std::size_t> sizeAt_;
+    int sizeLooks_ = 0;
+    unsigned sinceSettings_ = 0;
+    int unanswered_ = 0;  // Draws that could not give the settings back
+    ue::ViewStateSlot viewState_;
+    std::uintptr_t spare_ = 0;
+    std::uintptr_t keptAt_ = 0;  // the engine's field that keeps the target from the garbage collector
+    Target target_;
+    struct Held {
+        std::size_t setting;
+        std::int32_t was;  // what the game has it at
+        int times;
+    };
+    std::vector<Held> held_;
+    bool composes_ = false;
+    bool direct3D12_ = false;
+    bool checked_ = false;     // the two views were seen side by side
+    int checks_ = 0;
+    bool projected_ = false;   // a projection was found in a view of this build
+    int unprojected_ = 0;
+    int fresh_ = 0;  // frames for which the right eye's view state is still new
+    int unseen_ = 0;
+    // The frame being drawn.
+    std::optional<stereo::Plan> plan_;
+    void* standIn_ = nullptr;
+    bool calculated_ = false;
+    bool another_ = false;  // a player other than player_ asked for a view
+    bool rightEye_ = false;
+    double separation_ = 0;
+};
+
+}  // namespace uht::eyes

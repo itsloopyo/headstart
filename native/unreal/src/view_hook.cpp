@@ -60,6 +60,7 @@
 #include "ue_engine.h"
 #include "screen_position.h"
 #include "profile.h"
+#include "stereo_view.h"
 #include "ue_path.h"
 #include <cameraunlock/unreal/ue_call.h>
 #include <cameraunlock/unreal/ue_object_sweep.h>
@@ -165,6 +166,8 @@ std::optional<reticle::MovieMover> g_movie;
 std::optional<aim::Marker> g_marker;
 std::optional<lean::Trace> g_lean;
 std::optional<follow::Carrier> g_follow;
+// Never deleted: at the end of the process it would wait for the GPU while Windows holds the loader lock.
+eyes::Stereo* g_stereo = nullptr;
 std::optional<weapon::Poser> g_weapon;
 std::optional<weapon::ViewFov> g_weaponViewFov;
 // [weapon] fov_collection: read, never written.
@@ -289,7 +292,7 @@ struct PlacingCrosshair {
 };
 
 bool SameFrame(int player, const PoseApplier& applier) {
-    if (t_placingCrosshair) return true;
+    if (t_placingCrosshair || (g_stereo && g_stereo->RightEye())) return true;
     if (!g.kismetSystem) return applier.MsSinceComputed() < kSameFrameMs;
     cu::ScriptFunction::Frame f(g.getFrameCount);
     f.Call(g.kismetSystem);
@@ -331,6 +334,32 @@ std::uintptr_t LineOn(const Roots& roots) {
 // when it meets nothing, or the build has no query.
 std::optional<cu::FVector> LeanLine(const cu::FVector& from, const cu::FVector& to) {
     return g_lean ? g_lean->Line(from, to) : std::optional<cu::FVector>{};
+}
+
+// Player one's clean and drawn views of the last frame that took the head pose. Game thread.
+struct StereoViews {
+    cu::FVector clean;
+    cu::FRotator facing;
+    cu::FVector drawn;
+    cu::FRotator turned;
+};
+std::optional<StereoViews> g_stereoViews;
+
+// How deep 3D puts the crosshair: on what the clean aim meets, seen in the drawn view. Nothing where
+// the frame has no crosshair, or its shot meets nothing within kStereoAimCm.
+constexpr double kStereoAimCm = 10000;
+std::optional<eyes::AimedAt> StereoAim(double scaleX, double scaleY) {
+    if (!g_stereoViews || !(g.profile.reticle || g.profile.crosshair.rfind("backend:", 0) == 0 || (g_marker && ApplierOf(0).MarkerOpacity() > 0)))
+        return std::nullopt;
+    const StereoViews& v = *g_stereoViews;
+    const cu::FVector f = Forward(v.facing);
+    const std::optional<cu::FVector> hit =
+        LeanLine(v.clean, {v.clean.X + f.X * kStereoAimCm, v.clean.Y + f.Y * kStereoAimCm, v.clean.Z + f.Z * kStereoAimCm});
+    if (!hit) return std::nullopt;
+    const cu::FVector at = cu::QuatRotateVec(cu::QuatInv(cu::QuatFromEulerDeg(v.turned.Pitch, v.turned.Yaw, v.turned.Roll)),
+                                             {hit->X - v.drawn.X, hit->Y - v.drawn.Y, hit->Z - v.drawn.Z});
+    if (!(at.X > 1)) return std::nullopt;
+    return eyes::AimedAt{static_cast<float>(0.5 + 0.5 * scaleX * at.Y / at.X), static_cast<float>(0.5 - 0.5 * scaleY * at.Z / at.X), at.X};
 }
 
 // The game window's client area; nothing before the window is known, or
@@ -729,7 +758,8 @@ struct Followed {
 };
 std::array<std::vector<Followed>, Trackers::kMaxPlayers> g_followed;
 
-// [[follow]]: a followed component is turned only while the frame is drawn.
+// [[follow]] and 3D take the drawing of a frame from UGameViewportClient::Draw.
+// A followed component is turned only while the frame is drawn.
 // UGameViewportClient::Draw calls the LocalPlayer's view functions, and through
 // them GetPlayerViewPoint, then hands the frame to the renderer, whose
 // BeginRenderingViewFamily sends the components' places to the render thread
@@ -739,7 +769,7 @@ std::array<std::vector<Followed>, Trackers::kMaxPlayers> g_followed;
 // the component between frames (FNAF Security Breach's flashlight) finds it
 // where the game put it. Draw is a virtual of the class's FViewportClient
 // base, so it is detoured in that base's vtable.
-using DrawFn = void(__fastcall*)(std::uintptr_t client, void* a, void* b, void* c);
+using eyes::DrawFn;
 DrawFn g_draw = nullptr;
 bool g_inDraw = false;
 // Set from the detour going in, inside an undetoured Draw, until the first Draw
@@ -778,12 +808,17 @@ void PutFollowsBack() {
         }
 }
 
+void LetGoOfDraw();
+
 void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
     g_drawFresh = false;
     g_inDraw = true;
-    g_draw(client, a, b, c);
+    if (g_stereo) g_stereo->Draw(g_draw, client, a, b, c);
+    else g_draw(client, a, b, c);
     g_inDraw = false;
     PutFollowsBack();
+    // Not on Wanted(): it may turn as the frame is drawn, and it takes a Draw to give the engine its own back.
+    if (!g_follow && !g_stereo->Holds() && !g_stereo->Wanted()) LetGoOfDraw();
 }
 
 // Puts `entries` back to `target`, saying each one that cannot be.
@@ -792,14 +827,26 @@ void PutEntriesBack(const std::vector<std::uintptr_t>& entries, std::uintptr_t t
         try {
             hooks::SwapSlot(reinterpret_cast<void**>(entry), reinterpret_cast<void*>(target), "GameViewportClient's Draw");
         } catch (const std::exception& e) {
-            log::Line("follow: %s", e.what());
+            log::Line("draw: %s", e.what());
         }
     }
 }
 
+// Nothing follows the head here, and 3D is off again.
+void LetGoOfDraw() {
+    PutEntriesBack(g_drawEntries, reinterpret_cast<std::uintptr_t>(g_draw));
+    g_draw = nullptr;
+    g_drawLooks = 0;
+    g_carryDue = {};
+}
+
 void GiveUpOnDraw(const std::string& why) {
     g_drawLooks = kDrawLooks + 1;
-    log::Line("follow: %s; a followed component is turned from the frame's first view call and gets the game's own "
+    if (g_stereo) {
+        g_stereo->Refuse(why);
+        g_stereo->LetGo();
+    }
+    if (g_follow) log::Line("follow: %s; a followed component is turned from the frame's first view call and gets the game's own "
               "place back only at the next, so game code that reads it between frames sees it turned",
               why.c_str());
 }
@@ -846,11 +893,10 @@ void DetourDrawBelow() {
         g_draw = reinterpret_cast<DrawFn>(draw->target);
         g_drawEntries = std::move(written);
         g_drawFresh = true;
-        log::Line("follow: GameViewportClient's Draw at RVA 0x%llx (slot 0x%zx of the vtable at +0x%zx) detoured "
-                  "through %zu vtable entries; a followed component is turned while the frame is drawn and gets the "
-                  "game's own place back after",
-                  static_cast<unsigned long long>(root - g.code->Map().base), draw->slot, draw->offset,
-                  draw->entries.size());
+        log::Line("draw: GameViewportClient's Draw at RVA 0x%llx (slot 0x%zx of the vtable at +0x%zx) detoured "
+                  "through %zu vtable entries%s",
+                  static_cast<unsigned long long>(root - g.code->Map().base), draw->slot, draw->offset, draw->entries.size(),
+                  g_follow ? "; a followed component is turned while the frame is drawn and gets the game's own place back after" : "");
         return;
     }
 }
@@ -1105,6 +1151,7 @@ void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu:
     }
     const cu::FVector cleanLocation = location;
     const Roots roots = g_scene->RootsOf(controller);
+    g_stereoViews.reset();
     LeanQuery lean;
     if (g_lean) {
         g_lean->Set(roots.pawn, location, LineOn(roots));
@@ -1198,6 +1245,7 @@ void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu:
         LeaveCrosshairToGame(player);
         return;
     }
+    if (player == 0) g_stereoViews = StereoViews{cleanLocation, cleanRotation, location, rotation};
     const double gameTan = HorizontalTan(gameFov, drawnGameFov.measure);
     const double drawnTan = HorizontalTan(drawnDeg, drawnGameFov.measure);
     const bool aimsFromEye = g_cameraView && drawnFrom.drawn && !drawnFrom.flying;
@@ -1301,8 +1349,14 @@ void ApplyTo(std::uintptr_t controller, void* outLocation, void* outRotation, st
         dev_console::Tick(controller);
 #endif
         cu::FRotator clean = rotation;
-        if (g_follow) DetourDrawBelow();
-        ApplyPose(controller, player, location, rotation, viewInfo);
+        const bool stereo = g_stereo && g_stereo->Wanted();
+        if (g_follow || stereo) DetourDrawBelow();
+        if (stereo && g_inDraw && g_scene->PlayerField() >= 0) g_stereo->See(ReadAt<std::uintptr_t>(controller + g_scene->PlayerField()));
+        {
+            const eyes::Stereo::Whole whole(g_stereo);
+            ApplyPose(controller, player, location, rotation, viewInfo);
+        }
+        if (g_stereo && g_stereo->RightEye()) g_stereo->ToRightEye(location, rotation);
         if (g_carries && TrackingEnabled()) TakeOff(clean, LastCarried(player));
         if (g_foreground) foreground::Drawn(returnAddress, viewInfo, clean, rotation);
     } else {
@@ -1552,6 +1606,21 @@ void StartFollows(const ue::Discovery& discovery, const Config& config) {
     else
         feature::Off("light-follow", profile::OffReason(g.profile, "light-follow",
                                                         "the profile names only things worn on the face, no light"));
+}
+
+void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::LoadedModule& code) {
+    if (!g.profile.stereo.off.empty()) {
+        feature::Off("stereo", g.profile.stereo.off);
+        return;
+    }
+    // 3D is an extra on top of tracking, like collision.
+    try {
+        WaitForDefaults(discovery, {"/Script/Engine.Default__GameplayStatics"});
+        g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim);
+        feature::On("stereo");
+    } catch (const std::exception& e) {
+        feature::Off("stereo", e.what());
+    }
 }
 
 void StartWeapon(const ue::Discovery& discovery) {
@@ -1913,6 +1982,7 @@ void Install(const ue::Discovery& discovery, const cameraunlock::memory::LoadedM
     if (!g.profile.position.horizon) log::Line("position: the lean follows the full view, not the horizon");
     StartAds(discovery);
     StartFollows(discovery, config);
+    StartStereo(discovery, code);
     if (g.profile.weapon) StartWeapon(discovery);
     if (g.profile.weaponViewFov) StartWeaponViewFov(discovery);
     if (!g.profile.eyeParameters.empty() || !g.profile.eyeAnchors.empty()) StartEyeFollowers(discovery);

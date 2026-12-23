@@ -53,6 +53,7 @@
 #include "profile.h"
 #include "weapon_fov.h"
 #include "steering_view.h"
+#include "stereo_engine.h"
 #include "third_person_while.h"
 #include "ue_path.h"
 #include "ue3_discovery.h"
@@ -308,6 +309,7 @@ public:
     std::uint32_t secondBlockName = 0;
     static constexpr const char* kSecondBlockName = "SecondBlockName";
     static constexpr std::uint8_t kPlayerController = 0x30;
+    static constexpr std::int32_t kViewportClient = 0x50;
 
     std::uint32_t NameId(const std::string& s) { return Name(s); }
 
@@ -491,7 +493,7 @@ private:
         const std::uintptr_t localPlayer = Cls("LocalPlayer", engine, player);
         if (g_.model == PropertyModel::UProperty)
             for (const char* t : {"FloatProperty", "DoubleProperty", "StructProperty", "BoolProperty", "IntProperty",
-                                  "ObjectProperty", "ArrayProperty", "Int8Property", "UInt16Property", "UInt32Property"})
+                                  "ObjectProperty", "ArrayProperty", "Int8Property", "UInt16Property", "UInt32Property", "ByteProperty"})
                 Cls(t, core, 0);
 
         const auto Struct = [&](const char* name, std::uintptr_t pkg) { return obj[name] = NewObject(name, scriptStruct, pkg); };
@@ -536,6 +538,9 @@ private:
         Enum("ESlateVisibility", {{"ESlateVisibility::Visible", 0},
                                   {"ESlateVisibility::Collapsed", 1},
                                   {"ESlateVisibility::ESlateVisibility_MAX", 5}});
+
+        p = Property(localPlayer, 0, "ViewportClient", "ObjectProperty", kViewportClient, 8);
+        Property(localPlayer, p, "AspectRatioAxisConstraint", "ByteProperty", kViewportClient + 8 + 7 * e, 1);
 
         // A game's own classes and instances, for the profile path reader.
         const std::uintptr_t game = NewObject("/Script/TestGame", package, 0);
@@ -1628,6 +1633,115 @@ void TestAdsProfile() {
     CHECK(profile::Parse("schema = 1\n[ads]\naiming = \"pawn.A\"\nforward_stop_m = 0.2\n", "stop").adsForwardStopM == 0.2);
     CHECK(Throws([] { profile::Parse("schema = 1\n[ads]\naiming = \"pawn.A\"\nforward_stop_m = 0\n", "stop 0"); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[ads]\naiming = \"pawn.A\"\nforward_stop_m = 1.5\n", "stop far"); }));
+}
+
+void TestStereoProfile() {
+    std::printf("-- [stereo]\n");
+    const profile::Profile none = profile::Parse("schema = 1\n", "none");
+    CHECK(none.stereo.screenM == 1 && none.stereo.off.empty());
+    CHECK(profile::Parse("schema = 1\n[stereo]\nscreen_m = 3.5\n", "far").stereo.screenM == 3.5);
+    CHECK(profile::Parse("schema = 1\n[stereo]\noff = \"the HUD is in the scene\"\n", "off").stereo.off == "the HUD is in the scene");
+    for (const char* bad : {"screen_m = 0", "screen_m = -1", "screen_m = inf", "screen_m = nan", "screen_m = \"1\"", "off = \"\"", "off = \" \"", "off = true", "depth = 1"})
+        CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[stereo]\n") + bad + "\n", bad); }));
+}
+
+// What 3D finds in the engine's own objects, each laid out by hand.
+void TestStereoEngine() {
+    std::printf("-- the engine's parts of 3D\n");
+    for (const Generation& g : {kUE427, kUE5, kUE412}) {
+        World w(g);
+        const DiscoveryResult r = Discover(w.arena, w.arena.module, w.arena);
+        CHECK(r.found.has_value());
+        if (!r.found) continue;
+        const Reflection refl(r.found->objects, r.found->layout);
+        std::string why;
+        CHECK_EQ(FindViewportShare(refl, why), World::kViewportClient + 8);
+        CHECK(why.empty());
+    }
+
+    Arena a;
+    const std::uintptr_t fn = a.Function({0xC3});
+    const std::uintptr_t vt = a.Data(0x20);
+    a.Put(vt, fn);
+    const auto object = [&](std::size_t size) {
+        const std::uintptr_t o = a.Heap(size);
+        a.Put(o, vt);
+        return o;
+    };
+    // A LocalPlayer with its reference in it, the node plain or with a vtable of its own, and with it in an array.
+    const std::uintptr_t player = object(0x200), state = object(0x40);
+    CHECK(!FindViewState(a, a.module, player, 0x28, 0x200));
+    const auto reference = [&](std::uintptr_t at, std::size_t element) {
+        a.Put(at, vt);
+        a.Put(at + 8, state);
+        a.Put(at + element, at);
+    };
+    reference(player + 0x98, 0x10);
+    auto slot = FindViewState(a, a.module, player, 0x28, 0x200);
+    CHECK(slot && !slot->array && slot->at == 0x98 && slot->SwapAt() == 0xA0 && slot->SwapSize() == 8);
+    CHECK(!FindViewState(a, a.module, player, 0x28, 0xBF));
+    a.Put(player + 0xA8, std::uintptr_t{0});
+    reference(player + 0x98, 0x18);
+    slot = FindViewState(a, a.module, player, 0x2C, 0x200);
+    CHECK(slot && slot->at == 0x98);
+    const std::uintptr_t second = object(0x200), held = a.Heap(0x40);
+    reference(held, 0x10);
+    a.Put(second + 0x50, held);
+    CHECK(!FindViewState(a, a.module, second, 0x28, 0x200));
+    a.Put(second + 0x58, std::array<std::int32_t, 2>{1, 4});
+    slot = FindViewState(a, a.module, second, 0x28, 0x200);
+    CHECK(slot && slot->array && slot->at == 0x50 && slot->SwapAt() == 0x50 && slot->SwapSize() == 16);
+    // As Trepang2 has it: the node's links first, the one back to the head of the engine's list.
+    a.Put(held + 0x10, std::uintptr_t{0});
+    CHECK(!FindViewState(a, a.module, second, 0x28, 0x200));
+    a.Put(held + 0x18, vt);
+    a.Put(held + 0x20, held);
+    slot = FindViewState(a, a.module, second, 0x28, 0x200);
+    CHECK(slot && slot->array && slot->at == 0x50);
+
+    // An FViewport's size, and two views' projections and rectangles.
+    const std::uintptr_t viewport = object(0x100);
+    a.Put(viewport + 0x44, std::array<std::int32_t, 2>{1280, 720});
+    CHECK(FindSize(a, viewport, 0x100, 1280, 720) == std::optional<std::size_t>{0x44});
+    CHECK(!FindSize(a, viewport, 0x100, 1280, 721) && !FindSize(a, viewport, 0x4B, 1280, 720));
+    const std::uintptr_t left = object(0x400), right = object(0x400);
+    CHECK(!FindProjection(a, left, 0x400, 4) && !FindProjection(a, left, 0x400, 8));
+    a.Put(left + 0x100, std::array<float, 16>{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1});  // a place, no projection
+    a.Put(left + 0x180, std::array<float, 16>{0.75f, 0, 0, 0, 0, 1.5f, 0, 0, 0.01f, 0, 0, 1, 0, 0, 10, 0});
+    const auto p = FindProjection(a, left, 0x400, 4);
+    CHECK(p && (*p)[0] == 0.75 && (*p)[1] == 1.5 && !FindProjection(a, left, 0x400, 8));
+    a.Put(right + 0x208, std::array<double, 16>{0.5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 10, 0});
+    const auto wide = FindProjection(a, right, 0x400, 8);
+    CHECK(wide && (*wide)[0] == 0.5 && (*wide)[1] == 1);
+    CHECK(!FindEyeRects(a, left, right, 0x400, 1280, 720));
+    a.Put(left + 0x24, std::array<std::int32_t, 4>{0, 40, 1280, 680});
+    a.Put(right + 0x24, std::array<std::int32_t, 4>{0, 40, 1280, 680});
+    CHECK(!FindEyeRects(a, left, right, 0x400, 1280, 720));
+    a.Put(right + 0x24, std::array<std::int32_t, 4>{1280, 40, 2560, 680});
+    CHECK((FindEyeRects(a, left, right, 0x400, 1280, 720) == std::array<std::int32_t, 4>{0, 40, 1280, 680}));
+    // A camera kept to 4:3 on a 32:9 screen, after the whole screen it was given.
+    a.Put(left + 0x24, std::array<std::int32_t, 4>{0, 0, 2560, 720});
+    a.Put(right + 0x24, std::array<std::int32_t, 4>{2560, 0, 5120, 720});
+    CHECK((FindEyeRects(a, left, right, 0x400, 2560, 720) == std::array<std::int32_t, 4>{0, 0, 2560, 720}));
+    a.Put(left + 0x44, std::array<std::int32_t, 4>{800, 0, 1760, 720});
+    a.Put(right + 0x44, std::array<std::int32_t, 4>{3360, 0, 4320, 720});
+    CHECK((FindEyeRects(a, left, right, 0x400, 2560, 720) == std::array<std::int32_t, 4>{800, 0, 1760, 720}));
+
+    // A render target's resource, with the overload that takes a graph first or none.
+    const std::uintptr_t resource = object(0x100), rhi = object(0x80);
+    a.Put(resource + 0x20, rhi);
+    a.Put(resource + 0x28, player);
+    a.Put(resource + 0x30, rhi);
+    CHECK((ObjectsIn(a, a.module, resource, 0x100) == std::vector<std::uintptr_t>{rhi, player}));
+    CHECK(FindRenderTargetGetter(a, a.module, resource, 0x100, rhi) == 0);
+    const std::uintptr_t getter = a.Function({0x48, 0x8D, 0x41, 0x08, 0xC3}), targetVt = a.Data(0x40);
+    a.Put(targetVt, std::array<std::uintptr_t, 4>{fn, fn, getter, fn});
+    a.Put(resource + 0x60, targetVt);
+    CHECK(FindRenderTargetGetter(a, a.module, resource, 0x100, rhi) == 0);
+    a.Put(resource + 0x68, rhi);
+    CHECK(FindRenderTargetGetter(a, a.module, resource, 0x100, rhi) == 2);
+    a.Put(targetVt, std::array<std::uintptr_t, 4>{fn, getter, fn, fn});
+    CHECK(FindRenderTargetGetter(a, a.module, resource, 0x100, rhi) == 1);
 }
 
 void TestAbsentProfile() {
@@ -4150,6 +4264,8 @@ int main() {
     Run("TestEyeFollowers", [] { TestEyeFollowers(); });
     Run("TestHideWhileTurned", [] { TestHideWhileTurned(); });
     Run("TestAdsProfile", [] { TestAdsProfile(); });
+    Run("TestStereoProfile", [] { TestStereoProfile(); });
+    Run("TestStereoEngine", [] { TestStereoEngine(); });
     Run("TestAbsentProfile", [] { TestAbsentProfile(); });
     Run("TestNewProfileKeys", [] { TestNewProfileKeys(); });
     Run("TestPaths", [&] { TestPaths(kUE427); });

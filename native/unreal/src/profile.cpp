@@ -690,6 +690,12 @@ Profile Parse(const std::string& text, const std::string& source) {
     // away from where the eye is told it went.
     if (p.head && !p.head->leanFrom.empty() && p.firstPerson && p.firstPerson->turnBodyYaw && p.modules.empty())
         r.Fail("[head] lean_from cannot go with [first_person] turn_body_yaw, which turns the leaned body after the lean");
+    if (const toml::table* t = r.Section("stereo")) {
+        p.stereo.screenM = r.Number(*t, "screen_m").value_or(p.stereo.screenM);
+        if (!(p.stereo.screenM > 0) || !std::isfinite(p.stereo.screenM)) r.Fail("[stereo] screen_m must be a distance in metres above 0");
+        p.stereo.off = r.String(*t, "off").value_or(std::string{});
+        if (t->contains("off") && p.stereo.off.find_first_not_of(" \t") == std::string::npos) r.Fail("[stereo] off must say why 3D is not drawn in this game");
+    }
     if (const toml::table* t = r.Section("absent")) {
         for (const auto& [key, node] : *t) {
             const std::string name(key.str());
