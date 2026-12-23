@@ -850,6 +850,7 @@
   "settings.stereo.depth.help": "左右の目の映像をどれだけ離して描画するかを、映像の幅に対する割合で決めます。数値を上げるほど、ゲームに奥行きが出ます。",
   "settings.stereo.depth.label": "奥行き",
   "settings.stereo.headset.failed": "ヘッドセットにゲームを表示していません。",
+  "settings.stereo.headset.not_answering": "SteamVRが応答しないため、ヘッドセットにゲームを表示していません。SteamVRを再起動してください。",
   "settings.stereo.headset.not_installed": "SteamVRがインストールされていません。Steamからインストールしてください。",
   "settings.stereo.headset.not_running": "SteamVRが起動していません。起動して、ヘッドセットをかぶってください。",
   "settings.stereo.headset.off": "ヘッドセットを使うには、左側の「3D」スイッチをオンにしてください。",

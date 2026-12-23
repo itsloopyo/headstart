@@ -135,7 +135,7 @@ function Headset({ games }: { games: GameRow[] }) {
   if (!said) return null;
   return (
     <div className="px-4 py-3">
-      <p role="status" className={`selectable max-w-3xl text-sm ${headset.kind === "failed" || headset.kind === "other_version" ? "text-fault" : "text-ink"}`}>
+      <p role="status" className={`selectable max-w-3xl text-sm ${["failed", "other_version", "not_answering"].includes(headset.kind) ? "text-fault" : "text-ink"}`}>
         {said}
         {headset.kind === "failed" && (
           <span lang="en" className="block text-xs">

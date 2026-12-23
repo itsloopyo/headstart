@@ -795,6 +795,7 @@
   "settings.stereo.depth.help": "abb0eeb0f0",
   "settings.stereo.depth.label": "f1dbc33978",
   "settings.stereo.headset.failed": "2a5583ad06",
+  "settings.stereo.headset.not_answering": "e9f5136ce8",
   "settings.stereo.headset.not_installed": "fc58e032d6",
   "settings.stereo.headset.not_running": "a0e356df41",
   "settings.stereo.headset.off": "a8e9430541",

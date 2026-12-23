@@ -906,6 +906,7 @@
   "settings.stereo.depth.help": "Jak daleko od siebie są obrazy dla obu oczu, w stosunku do szerokości obrazu. Im wyższa liczba, tym gra wydaje się głębsza.",
   "settings.stereo.depth.label": "Głębia",
   "settings.stereo.headset.failed": "Gogle nie pokazują żadnej gry.",
+  "settings.stereo.headset.not_answering": "SteamVR nie odpowiada, więc gogle nie pokazują żadnej gry. Uruchom SteamVR ponownie.",
   "settings.stereo.headset.not_installed": "SteamVR nie jest zainstalowany. Zainstaluj go ze Steama.",
   "settings.stereo.headset.not_running": "SteamVR nie działa. Uruchom go i załóż gogle.",
   "settings.stereo.headset.off": "Włącz przełącznik „3D” po lewej, żeby używać gogli.",

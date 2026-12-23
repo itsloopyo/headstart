@@ -906,6 +906,7 @@
   "settings.stereo.depth.help": "Наскільки рознесені зображення для двох очей, у частках ширини картинки. Що більше число, то глибшою здається гра.",
   "settings.stereo.depth.label": "Глибина",
   "settings.stereo.headset.failed": "Шолом не показує гру.",
+  "settings.stereo.headset.not_answering": "SteamVR не відповідає, тому шолом не показує гру. Перезапустіть SteamVR.",
   "settings.stereo.headset.not_installed": "SteamVR не встановлено. Встановіть його зі Steam.",
   "settings.stereo.headset.not_running": "SteamVR не запущено. Запустіть його й одягніть шолом.",
   "settings.stereo.headset.off": "Щоб користуватися шоломом, увімкніть ліворуч перемикач «3D».",

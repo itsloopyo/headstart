@@ -475,8 +475,8 @@ export interface StereoSettings {
 
 /** What the VR headset shows (src-tauri/src/headset.rs). */
 export type HeadsetView =
-  /** `other_version`: the game has another version of HeadStart loaded, whose picture this one cannot read. */
-  | { kind: "windows_only" | "off" | "not_installed" | "not_running" | "waiting" | "untracked" | "other_version" }
+  /** `other_version`: the game has another version of HeadStart loaded, whose picture this one cannot read. `not_answering`: SteamVR does not answer. */
+  | { kind: "windows_only" | "off" | "not_installed" | "not_running" | "waiting" | "untracked" | "other_version" | "not_answering" }
   /** `other_tracker`: the headset is followed, and another tracker sends the head in its place. */
   | { kind: "showing"; pid: number; other_tracker: boolean }
   /** `reason` is English: SteamVR's own words, Windows' or HeadStart's. */

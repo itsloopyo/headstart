@@ -906,6 +906,7 @@
   "settings.stereo.depth.help": "Jak daleko od sebe jsou obrazy pro obě oči, v poměru k šířce obrazu. S vyšším číslem vypadá hra hlubší.",
   "settings.stereo.depth.label": "Hloubka",
   "settings.stereo.headset.failed": "Headset neukazuje žádnou hru.",
+  "settings.stereo.headset.not_answering": "SteamVR neodpovídá, takže headset neukazuje žádnou hru. Restartuj SteamVR.",
   "settings.stereo.headset.not_installed": "SteamVR není nainstalovaný. Nainstaluj ho ze Steamu.",
   "settings.stereo.headset.not_running": "SteamVR neběží. Spusť ho a nasaď si headset.",
   "settings.stereo.headset.off": "Chceš-li použít headset, zapni vlevo přepínač 3D.",

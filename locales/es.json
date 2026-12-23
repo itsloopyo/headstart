@@ -878,6 +878,7 @@
   "settings.stereo.depth.help": "Qué tan separadas se muestran las imágenes de los dos ojos, como parte del ancho de la imagen. Con un número más alto, el juego se ve más profundo.",
   "settings.stereo.depth.label": "Profundidad",
   "settings.stereo.headset.failed": "El visor no muestra ningún juego.",
+  "settings.stereo.headset.not_answering": "SteamVR no responde, así que el visor no muestra ningún juego. Reinicia SteamVR.",
   "settings.stereo.headset.not_installed": "SteamVR no está instalado. Instálalo desde Steam.",
   "settings.stereo.headset.not_running": "SteamVR no está en marcha. Inícialo y ponte el visor.",
   "settings.stereo.headset.off": "Activa el interruptor “3D” de la izquierda para usar tu visor.",

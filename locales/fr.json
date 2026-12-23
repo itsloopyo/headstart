@@ -878,6 +878,7 @@
   "settings.stereo.depth.help": "L'écart entre les images des deux yeux, en proportion de la largeur de l'image. Plus la valeur est élevée, plus le jeu paraît profond.",
   "settings.stereo.depth.label": "Profondeur",
   "settings.stereo.headset.failed": "Le casque n'affiche aucun jeu.",
+  "settings.stereo.headset.not_answering": "SteamVR ne répond pas, donc le casque n'affiche aucun jeu. Relancez SteamVR.",
   "settings.stereo.headset.not_installed": "SteamVR n'est pas installé. Installez-le depuis Steam.",
   "settings.stereo.headset.not_running": "SteamVR n'est pas lancé. Lancez-le et mettez le casque.",
   "settings.stereo.headset.off": "Activez l'interrupteur « 3D », à gauche, pour utiliser votre casque.",

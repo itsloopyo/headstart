@@ -850,6 +850,7 @@
   "settings.stereo.depth.help": "两只眼睛的画面相隔多远，按画面宽度的比例计算。数值越大，游戏看起来越有纵深。",
   "settings.stereo.depth.label": "深度",
   "settings.stereo.headset.failed": "头显没有显示游戏。",
+  "settings.stereo.headset.not_answering": "SteamVR 没有响应，所以头显没有显示游戏。请重启 SteamVR。",
   "settings.stereo.headset.not_installed": "未安装 SteamVR。请从 Steam 安装。",
   "settings.stereo.headset.not_running": "SteamVR 没有运行。请启动它并戴上头显。",
   "settings.stereo.headset.off": "要使用头显，请打开左侧的“3D”开关。",

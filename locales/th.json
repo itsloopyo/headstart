@@ -850,6 +850,7 @@
   "settings.stereo.depth.help": "ระยะห่างระหว่างภาพของตาสองข้าง เทียบกับความกว้างของภาพ ยิ่งตัวเลขสูง เกมยิ่งดูลึก",
   "settings.stereo.depth.label": "ความลึก",
   "settings.stereo.headset.failed": "แว่น VR ไม่ได้แสดงเกม",
+  "settings.stereo.headset.not_answering": "SteamVR ไม่ตอบสนอง แว่น VR จึงไม่ได้แสดงเกม ให้ปิดแล้วเปิด SteamVR ใหม่",
   "settings.stereo.headset.not_installed": "ยังไม่ได้ติดตั้ง SteamVR ให้ติดตั้งจาก Steam",
   "settings.stereo.headset.not_running": "SteamVR ไม่ได้ทำงานอยู่ ให้เปิดแล้วสวมแว่น VR",
   "settings.stereo.headset.off": "เปิดสวิตช์ “3D” ทางซ้ายเพื่อใช้แว่น VR ของคุณ",

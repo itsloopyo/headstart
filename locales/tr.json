@@ -878,6 +878,7 @@
   "settings.stereo.depth.help": "İki gözün görüntülerinin birbirinden ne kadar uzak çizildiği, görüntü genişliğine oranla. Daha yüksek bir sayı oyunu daha derin gösterir.",
   "settings.stereo.depth.label": "Derinlik",
   "settings.stereo.headset.failed": "Başlık hiçbir oyunu göstermiyor.",
+  "settings.stereo.headset.not_answering": "SteamVR yanıt vermiyor, o yüzden başlık hiçbir oyunu göstermiyor. SteamVR'ı yeniden başlat.",
   "settings.stereo.headset.not_installed": "SteamVR yüklü değil. Steam'den yükle.",
   "settings.stereo.headset.not_running": "SteamVR çalışmıyor. Başlat ve başlığı tak.",
   "settings.stereo.headset.off": "Başlığını kullanmak için soldaki “3D” düğmesini aç.",

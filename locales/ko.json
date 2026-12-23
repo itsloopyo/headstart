@@ -850,6 +850,7 @@
   "settings.stereo.depth.help": "양쪽 눈의 화면을 얼마나 떨어뜨려 그릴지를 화면 너비에 대한 비율로 정합니다. 숫자가 클수록 게임이 더 깊어 보입니다.",
   "settings.stereo.depth.label": "깊이",
   "settings.stereo.headset.failed": "헤드셋에 표시되는 게임이 없습니다.",
+  "settings.stereo.headset.not_answering": "SteamVR이 응답하지 않아 헤드셋에 표시되는 게임이 없습니다. SteamVR을 다시 시작하세요.",
   "settings.stereo.headset.not_installed": "SteamVR이 설치되어 있지 않습니다. Steam에서 설치하세요.",
   "settings.stereo.headset.not_running": "SteamVR이 실행되고 있지 않습니다. 실행한 뒤 헤드셋을 쓰세요.",
   "settings.stereo.headset.off": "헤드셋을 사용하려면 왼쪽의 ‘3D’ 스위치를 켜세요.",

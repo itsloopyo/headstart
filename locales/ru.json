@@ -906,6 +906,7 @@
   "settings.stereo.depth.help": "Насколько разнесены картинки для двух глаз, в долях ширины изображения. Чем больше число, тем глубже выглядит игра.",
   "settings.stereo.depth.label": "Глубина",
   "settings.stereo.headset.failed": "Шлем не показывает игру.",
+  "settings.stereo.headset.not_answering": "SteamVR не отвечает, поэтому шлем не показывает игру. Перезапустите SteamVR.",
   "settings.stereo.headset.not_installed": "SteamVR не установлен. Установите его из Steam.",
   "settings.stereo.headset.not_running": "SteamVR не запущен. Запустите его и наденьте шлем.",
   "settings.stereo.headset.off": "Чтобы использовать шлем, включите слева переключатель «3D».",

@@ -28,7 +28,7 @@ pub struct Slot {
     /// The one before, told to stop, and when. None starts beside it.
     ending: Option<(Headset, Instant)>,
     /// Why the last start failed, or has to wait, until one does not.
-    failed: Option<String>,
+    failed: Option<HeadsetView>,
     turn: Turn,
     /// The game on the screen, while the list of games leaves it out: one that loads may have no
     /// window for a while. Never one HeadStart is done with.
@@ -210,9 +210,8 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted, Kept) -> Result<Headset, S
             None if slot.closed => {}
             None if ending.is_some_and(|e| e < LATE) => {}
             None if ending.is_some() => {
-                let why = "SteamVR does not answer, so the screen it had before cannot be taken down";
-                applog::line_when_changed("headset", &format!("headset: {why}"));
-                slot.failed = Some(why.into());
+                applog::line_when_changed("headset", "headset: SteamVR does not answer, so the screen it had before cannot be taken down");
+                slot.failed = Some(HeadsetView::NotAnswering);
             }
             None => match start(&wanted, slot.centre.clone()) {
                 Ok(h) => {
@@ -223,7 +222,7 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted, Kept) -> Result<Headset, S
                 }
                 Err(e) => {
                     applog::line_when_changed("headset", &format!("headset: could not start: {e}"));
-                    slot.failed = Some(e);
+                    slot.failed = Some(HeadsetView::Failed { reason: e });
                 }
             },
         }
@@ -330,7 +329,7 @@ fn start(_: &Wanted, _: Kept) -> Result<Headset, String> {
 }
 
 /// What the 3D settings say of the headset.
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HeadsetView {
     /// Games are not shown in a headset on this system.
@@ -346,6 +345,8 @@ pub enum HeadsetView {
     Showing { pid: u32, other_tracker: bool },
     /// The game has another version of HeadStart loaded, whose picture this one cannot read.
     OtherVersion,
+    /// SteamVR has not let go of the screen before, and none is put up beside it.
+    NotAnswering,
     /// `reason` is English: SteamVR's own, Windows' or HeadStart's.
     Failed { reason: String },
 }
@@ -376,8 +377,8 @@ fn view(state: &App, registry: impl FnOnce() -> Result<PathBuf, String>) -> Resu
     if let Some(h) = &slot.running {
         return Ok(HeadsetView::of(h.state(), slot.turn.other));
     }
-    if let Some(reason) = slot.failed.clone() {
-        return Ok(HeadsetView::Failed { reason });
+    if let Some(failed) = slot.failed.clone() {
+        return Ok(failed);
     }
     drop(slot);
     before_a_game(&registry()?)
@@ -751,7 +752,7 @@ mod tests {
         assert_eq!(app.headset.lock().failed, None, "it has not had long to end yet");
         app.headset.lock().ending.as_mut().unwrap().1 -= LATE;
         beside(&app);
-        assert!(matches!(view(&app, || panic!("a game is on")), Ok(HeadsetView::Failed { reason }) if reason.contains("does not answer")));
+        assert_eq!(view(&app, || panic!("a game is on")), Ok(HeadsetView::NotAnswering));
         seen.answer_again();
         until_shown_again(&app, &seen);
         assert_eq!(app.headset.lock().failed, None);
@@ -935,7 +936,7 @@ mod tests {
         let broken = dir.join("broken.vrpath");
         std::fs::write(&broken, "{").unwrap();
         assert!(matches!(before_a_game(&broken), Ok(HeadsetView::Failed { reason }) if reason.contains("broken.vrpath")));
-        let kinds = [HeadsetView::NotRunning, HeadsetView::Showing { pid: 5, other_tracker: true }, HeadsetView::Failed { reason: "why".into() }, HeadsetView::of(Screen::OtherVersion("version 2".into()), false)].map(|v| serde_json::to_string(&v).unwrap());
-        assert_eq!(kinds, [r#"{"kind":"not_running"}"#, r#"{"kind":"showing","pid":5,"other_tracker":true}"#, r#"{"kind":"failed","reason":"why"}"#, r#"{"kind":"other_version"}"#]);
+        let kinds = [HeadsetView::NotRunning, HeadsetView::Showing { pid: 5, other_tracker: true }, HeadsetView::Failed { reason: "why".into() }, HeadsetView::of(Screen::OtherVersion("version 2".into()), false), HeadsetView::NotAnswering].map(|v| serde_json::to_string(&v).unwrap());
+        assert_eq!(kinds, [r#"{"kind":"not_running"}"#, r#"{"kind":"showing","pid":5,"other_tracker":true}"#, r#"{"kind":"failed","reason":"why"}"#, r#"{"kind":"other_version"}"#, r#"{"kind":"not_answering"}"#]);
     }
 }
