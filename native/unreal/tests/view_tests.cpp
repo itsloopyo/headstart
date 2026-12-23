@@ -490,6 +490,17 @@ void TestTorsoYaw() {
 
 namespace {
 
+void TestSettledSize() {
+    eyes::SettledSize s;
+    CHECK(!s.Is(1280, 720, 5000) && !s.Is(1280, 720, 5299) && s.Is(1280, 720, 5300) && s.Is(1280, 720, 9000));
+    // Two seconds of dragging at 100 frames a second.
+    int made = 0;
+    for (int i = 1; i <= 200; ++i) made += s.Is(1280 + i, 720, 9000 + static_cast<std::uint64_t>(i) * 10);
+    CHECK(made == 0 && !s.Is(1480, 720, 11200) && s.Is(1480, 720, 11300));
+    // Back to a size it had is a new one too.
+    CHECK(!s.Is(1280, 720, 11400) && !s.Is(1480, 720, 11500) && !s.Is(1480, 720, 11600));
+}
+
 // An engine's console: a setting has the value of whoever set it from the highest place, and the menus are below
 // the console. An older engine keeps no more than the value and the place.
 struct FakeConsole : eyes::EngineSettings {
@@ -621,6 +632,7 @@ int main() {
     uht::test::Run("TestHeldField", [] { TestHeldField(); });
     uht::test::Run("TestHeldMemory", [] { TestHeldMemory(); });
     uht::test::Run("TestLookDue", [] { TestLookDue(); });
+    uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });
     uht::test::Run("TestSettingsBetweenLevels", [] { TestSettingsBetweenLevels(); });

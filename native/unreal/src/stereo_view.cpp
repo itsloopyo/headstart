@@ -297,7 +297,7 @@ void Stereo::MakeTarget(int width, int height) {
         }
         if (!keptAt_) throw std::runtime_error("the engine object has no empty field to keep the eyes' picture by");
     }
-    *reinterpret_cast<std::uintptr_t*>(keptAt_) = object;
+    *reinterpret_cast<std::uintptr_t*>(keptAt_) = kept_ = object;
     target_ = {object, ReadAt<std::int32_t>(object + cu::kUObjectIndex), width, height};
 }
 
@@ -492,12 +492,13 @@ bool Stereo::Prepare(void* viewport) {
     }
     const auto size = ReadAt<std::array<std::int32_t, 2>>(at + *sizeAt_);
     if (size[0] < 16 || size[1] < 16) return false;
+    const bool settled = size_.Is(size[0], size[1], GetTickCount64());
     if (target_.object && (target_.width != size[0] || target_.height != size[1])) {
         Unwatch();
         target_ = {};
     }
     if (!target_.object) {
-        MakeTarget(size[0], size[1]);
+        if (settled) MakeTarget(size[0], size[1]);
         return false;
     }
     if (!cu::Live(d_.objects, target_.object, target_.index)) throw std::runtime_error("the engine let go of the eyes' picture");
@@ -515,8 +516,8 @@ void Stereo::LetGo() {
     }
     unanswered_ = 0;
     Unwatch();
-    if (keptAt_ && ReadAt<std::uintptr_t>(keptAt_) == target_.object) *reinterpret_cast<std::uintptr_t*>(keptAt_) = 0;
-    keptAt_ = 0;
+    if (keptAt_ && ReadAt<std::uintptr_t>(keptAt_) == kept_) *reinterpret_cast<std::uintptr_t*>(keptAt_) = 0;
+    keptAt_ = kept_ = 0;
     target_ = {};
     spare_ = 0;
     if (calc_) hooks::SwapSlot(reinterpret_cast<void**>(calcEntry_), reinterpret_cast<void*>(calc_), "LocalPlayer's CalcSceneView");

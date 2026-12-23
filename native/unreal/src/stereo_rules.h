@@ -10,6 +10,25 @@
 // What 3D (stereo_view.h) decides without reading the engine, apart from it so that tests reach it.
 namespace uht::eyes {
 
+// The size of the game's picture, once it is one to make a render target for: a window being dragged has
+// another in every frame.
+class SettledSize {
+public:
+    // Whether it has been this one for long enough. `now` is in milliseconds.
+    bool Is(int width, int height, std::uint64_t now) {
+        if (width != width_ || height != height_) {
+            width_ = width, height_ = height;
+            since_ = now;
+        }
+        return now - since_ >= kMs;
+    }
+
+private:
+    static constexpr std::uint64_t kMs = 300;
+    int width_ = 0, height_ = 0;
+    std::uint64_t since_ = 0;
+};
+
 // The engine's settings, as its console has them.
 class EngineSettings {
 public:

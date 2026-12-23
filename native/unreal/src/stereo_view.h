@@ -180,11 +180,13 @@ private:
     int calcLooks_ = 0;
     std::optional<std::size_t> sizeAt_;
     int sizeLooks_ = 0;
+    SettledSize size_;
     unsigned sinceSettings_ = 0;
     int unanswered_ = 0;  // Draws that could not give the settings back
     ue::ViewStateSlot viewState_;
     std::uintptr_t spare_ = 0;
     std::uintptr_t keptAt_ = 0;  // the engine's field that keeps the target from the garbage collector
+    std::uintptr_t kept_ = 0;    // what it was given
     Target target_;
     HeldSettings held_;
     bool composes_ = false;
