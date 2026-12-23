@@ -5,20 +5,6 @@ using System;
 
 namespace UniversalHeadTracking.Unity.Runtime.Modules
 {
-    /// <summary>A part of the screen in viewport units: 0 to 1, y up from the bottom, as Camera.rect takes it.</summary>
-    public struct ScreenCell
-    {
-        public float X, Y, Width, Height;
-
-        public ScreenCell(float x, float y, float width, float height)
-        {
-            X = x;
-            Y = y;
-            Width = width;
-            Height = height;
-        }
-    }
-
     /// <summary>
     /// How a screen is shared between local players, with no Unity in it so the test project
     /// compiles it. The screen is cut into a grid whose cells come nearest 16:9, numbered left to

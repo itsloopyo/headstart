@@ -2,7 +2,6 @@
 // Copyright (c) 2026 itsloopyo
 
 using System.Collections.Generic;
-using UniversalHeadTracking.Unity.Runtime.Modules;
 
 namespace UniversalHeadTracking.Unity.Runtime
 {

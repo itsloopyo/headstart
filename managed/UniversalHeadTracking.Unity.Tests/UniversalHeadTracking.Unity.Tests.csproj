@@ -34,6 +34,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Modules\AdsRigSplit.cs" Link="UnderTest\AdsRigSplit.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Modules\GooseControls.cs" Link="UnderTest\GooseControls.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Modules\SplitLayout.cs" Link="UnderTest\SplitLayout.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\ScreenCell.cs" Link="UnderTest\ScreenCell.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\ScreenOffset.cs" Link="UnderTest\ScreenOffset.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WeaponView.cs" Link="UnderTest\WeaponView.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Riding.cs" Link="UnderTest\Riding.cs" />

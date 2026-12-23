@@ -7,7 +7,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using UniversalHeadTracking.Unity.Profiles;
 using UniversalHeadTracking.Unity.Runtime;
-using UniversalHeadTracking.Unity.Runtime.Modules;
 using UnityEngine;
 
 namespace UniversalHeadTracking.Unity

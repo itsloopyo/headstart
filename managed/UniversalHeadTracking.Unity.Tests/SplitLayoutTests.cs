@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+using UniversalHeadTracking.Unity.Runtime;
 using UniversalHeadTracking.Unity.Runtime.Modules;
 using Xunit;
 
