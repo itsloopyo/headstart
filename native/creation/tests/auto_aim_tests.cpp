@@ -282,7 +282,8 @@ double OffTheCleanAim(const Launched& shot) {
     const creation::view::Shot s = creation::view::LastShot();
     double f[3];
     Axis(s.clean.rot, kO, 0, f);
-    const double went[3] = {std::cos(shot.pitch) * std::sin(shot.yaw), std::cos(shot.pitch) * std::cos(shot.yaw), std::sin(shot.pitch)};
+    const double pitch = shot.pitch, yaw = shot.yaw;
+    const double went[3] = {std::cos(pitch) * std::sin(yaw), std::cos(pitch) * std::cos(yaw), std::sin(pitch)};
     const double dot = f[0] * went[0] + f[1] * went[1] + f[2] * went[2];
     return std::acos(std::fmin(1.0, dot)) * 180 / 3.14159265358979323846;
 }
