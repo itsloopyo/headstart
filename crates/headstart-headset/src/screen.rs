@@ -37,6 +37,9 @@ const PUT_ON: Duration = Duration::from_secs(3);
 /// been for this long, nor was seen worn for [`PUT_ON`], is left with the centre it has: the
 /// player is in the middle of the game by then.
 const PUT_ON_WITHIN: Duration = Duration::from_secs(20);
+/// Two looks further apart than this had SteamVR or the PC stand still between them, and count
+/// for no more wear than this.
+const LOOKS_APART: Duration = Duration::from_millis(500);
 /// How far from the height asked for the screen's may be, as a share of it.
 const SHAPE_SLACK: f32 = 0.01;
 
@@ -378,7 +381,7 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
             self.worn_for = Duration::ZERO;
         }
         if worn == Worn::Yes {
-            self.worn_for += since;
+            self.worn_for += since.min(LOOKS_APART);
         }
         if self.worn_for < PUT_ON && self.off_at.is_some_and(|at| now.duration_since(at) >= PUT_ON_WITHIN) {
             self.off_at = None;
@@ -1026,6 +1029,19 @@ mod tests {
         b.run(10.0, true);
         assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL)]);
         assert!(!b.kept.lock().unwrap().unwrap().unworn);
+    }
+
+    #[test]
+    fn a_stall_while_the_headset_is_picked_up_is_not_time_it_was_worn() {
+        let mut b = on_the_desk();
+        worn(&b, Worn::Yes);
+        b.head(Some(TURNED));
+        b.run(0.1, true);
+        b.now += Duration::from_secs(10);
+        b.run(0.1, true);
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL)], "in the hands");
+        b.run(3.0, true);
+        assert_eq!(b.world.borrow().placed, [in_front_of(&LEVEL), in_front_of(&TURNED)]);
     }
 
     #[test]
