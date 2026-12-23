@@ -73,8 +73,6 @@ namespace UniversalHeadTracking.Unity
     {
         // dllmain.cpp's StereoEvent12: Plan::kSlots to a pair of textures, and one more for a flat frame.
         private const int SlotsAPair = 4, FlatFrame = 8;
-        // More than the render thread and the GPU are ever behind, so nothing draws with what is let go of after them.
-        private const int FramesOnTheWay = 60;
 
         private delegate void CaptureInto(RenderTexture to);
         private delegate void CopyRegion(RenderTexture from, int fromElement, int fromMip, int x, int y, int width, int height, Texture2D to, int toElement, int toMip, int toX, int toY);
@@ -90,8 +88,6 @@ namespace UniversalHeadTracking.Unity
         private readonly SetViewport _viewport;
 
         private int _width, _height, _pair;
-        // Frames until the pair not in use, and with 3D off all of it, is let go of.
-        private int _otherFor, _allFor;
         private RenderTexture _screen;
         private Texture2D _eyes, _hud;
 
@@ -131,12 +127,7 @@ namespace UniversalHeadTracking.Unity
 
         protected override void TakeScreen(int slot, int step)
         {
-            if (step == Left)
-            {
-                Match(Screen.width, Screen.height);
-                _allFor = FramesOnTheWay;
-                if (_otherFor > 0 && --_otherFor == 0) Free(_pair ^ 1);
-            }
+            if (step == Left) Match(Screen.width, Screen.height);
             _capture(_screen);
             _copy(_screen, 0, 0, 0, 0, _width, _height, step == Hud ? _hud : _eyes, 0, 0, step == Right ? _width : 0, 0);
             if (step == Right)
@@ -151,15 +142,7 @@ namespace UniversalHeadTracking.Unity
 
         public override void Flat() => Issue(_events, FlatFrame);
 
-        public override void Rest()
-        {
-            if (_allFor == 0 || --_allFor > 0) return;
-            Dispose();
-            _screen = null;
-            _width = _height = _otherFor = 0;
-            Free(0);
-            Free(1);
-        }
+        public override void Rest() => Dispose();
 
         public override void Dispose()
         {
@@ -167,6 +150,9 @@ namespace UniversalHeadTracking.Unity
             UnityEngine.Object.Destroy(_screen);
             UnityEngine.Object.Destroy(_eyes);
             UnityEngine.Object.Destroy(_hud);
+            _screen = null;
+            _width = _height = 0;
+            Free(_pair);
         }
 
         private void Match(int width, int height)
@@ -177,7 +163,6 @@ namespace UniversalHeadTracking.Unity
             _height = height;
             // The other pair: the render thread is still on its way through frames with the one before.
             _pair ^= 1;
-            _otherFor = FramesOnTheWay;
             _screen = (RenderTexture)Activator.CreateInstance(typeof(RenderTexture), width, height, 0);
             _screen.hideFlags = HideFlags.HideAndDontSave;
             // It has no Direct3D texture until it is created.
@@ -204,6 +189,7 @@ namespace UniversalHeadTracking.Unity
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern IntPtr Make(int pair, int which, IntPtr like);
 
+        // Once no frame on its way was drawn into it.
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void Free(int pair);
     }

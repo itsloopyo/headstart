@@ -114,9 +114,20 @@ bool g_stereoShown = false;
 // screen's size is on its way still when the other is made.
 struct StereoPair {
     Microsoft::WRL::ComPtr<ID3D12Resource> eyes, hud;
+    // The Present from which nothing uses it, 0 while it is in use.
+    std::uint64_t goesAt = 0;
 };
-std::mutex g_stereoPairsLock;
+struct StereoSpent {
+    Microsoft::WRL::ComPtr<ID3D12Resource> texture;
+    std::uint64_t goesAt;
+};
+// More than the render thread and the GPU are ever behind the main thread.
+constexpr std::uint64_t kPresentsOnTheWay = 60;
+std::mutex g_stereoPairsLock;  // guards the three below
 StereoPair* const g_stereoPairs = new StereoPair[2];
+// Replaced while frames drawn into them may be on their way still.
+std::vector<StereoSpent>& g_stereoSpent = *new std::vector<StereoSpent>;
+std::uint64_t g_stereoPresents = 0;
 
 struct StereoPlan {
     float horizon;
@@ -138,6 +149,13 @@ void __stdcall StereoEvent(int id) {
 }
 
 bool StereoPresent12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const uht::view::Mark& mark) {
+    {
+        const std::lock_guard<std::mutex> hold(g_stereoPairsLock);
+        const std::uint64_t now = ++g_stereoPresents;
+        for (int i = 0; i < 2; ++i)
+            if (g_stereoPairs[i].goesAt && g_stereoPairs[i].goesAt <= now) g_stereoPairs[i] = {};
+        std::erase_if(g_stereoSpent, [&](const StereoSpent& s) { return s.goesAt <= now; });
+    }
     return g_stereo12->Present(device, queue, screen, mark);
 }
 
@@ -176,7 +194,11 @@ void* StereoMake12(int pair, int which, ID3D12Resource* like) {
         Microsoft::WRL::ComPtr<ID3D12Resource> made =
             uht::stereo::MakeEyes(device.Get(), static_cast<UINT>(desc.Width) * (eyes ? 2 : 1), desc.Height, desc.Format);
         const std::lock_guard<std::mutex> hold(g_stereoPairsLock);
-        (eyes ? g_stereoPairs[pair].eyes : g_stereoPairs[pair].hud) = made;
+        StereoPair& into = g_stereoPairs[pair];
+        into.goesAt = 0;
+        Microsoft::WRL::ComPtr<ID3D12Resource>& texture = eyes ? into.eyes : into.hud;
+        if (texture) g_stereoSpent.push_back({texture, g_stereoPresents + kPresentsOnTheWay});
+        texture = made;
         return made.Get();
     } catch (const std::exception& e) {
         log::Line("3d: %s", e.what());
@@ -186,7 +208,7 @@ void* StereoMake12(int pair, int which, ID3D12Resource* like) {
 
 void StereoFree12(int pair) {
     const std::lock_guard<std::mutex> hold(g_stereoPairsLock);
-    g_stereoPairs[pair] = {};
+    if (g_stereoPairs[pair].eyes) g_stereoPairs[pair].goesAt = g_stereoPresents + kPresentsOnTheWay;
 }
 
 void StereoStart() {
