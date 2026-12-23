@@ -235,6 +235,45 @@ void EyesAndPose() {
     CHECK(camera == 1 + kLean + kEye);
 }
 
+// A camera moved aside with what is under it, all in one line: 0 is the camera, 1 the gun, 2 a holder of the camera
+// that draws the item (3), 4 the item, 5 a camera under that one, with 6 under it, and 7 one the gun holds.
+void WhatRides() {
+    const std::vector<int> parents{-1, 0, 0, 2, 3, 3, 5, 1};
+    std::vector<float> local{100, 1, 2, 3, 4, 5, 6, 7};
+    const auto at = [&](int t) {
+        float sum = 0;
+        for (; t >= 0; t = parents[t]) sum += local[t];
+        return sum;
+    };
+    const auto put = [&](int t, float to) { local[t] += to - at(t); };
+    const std::vector<float> before = local;
+    struct Noted {
+        int t;
+        float local, at;
+        bool rides;
+    };
+    std::vector<Noted> noted;
+    EachUnder(
+        0, std::vector<int>{7, 3, 5},
+        [&](int t, auto&& each) {
+            for (int c = 0; c < static_cast<int>(parents.size()); ++c)
+                if (parents[c] == t) each(c);
+        },
+        [&](int t, bool rides) { noted.push_back({t, local[t], at(t), rides}); });
+    std::vector<float> stood;
+    for (int t = 0; t < 8; ++t) stood.push_back(at(t));
+
+    constexpr float kAlong = 0.5f;
+    put(0, stood[0] + kAlong);
+    for (const Noted& n : noted) put(n.t, n.rides ? n.at + kAlong : n.at);
+    for (const int t : {0, 3, 5, 7}) CHECK(at(t) == stood[t] + kAlong);
+    for (const int t : {1, 2, 4, 6}) CHECK(at(t) == stood[t]);
+
+    local[0] = before[0];
+    for (const Noted& n : noted) local[n.t] = n.local;
+    CHECK(local == before);
+}
+
 void PutsBack() {
     int back = 0;
     DrawAndPutBack([&] { CHECK(back == 0); }, [&] { ++back; });
@@ -309,6 +348,7 @@ void RunStereoTests() {
     EyeMoves();
     FrameStarts();
     EyesAndPose();
+    WhatRides();
     PutsBack();
     TemporalKinds();
     Paths();

@@ -52,8 +52,10 @@ public:
     bool IsChildOf(il::Object* transform, il::Object* parent) const;
     // The component of `type` on a component's GameObject, or null.
     il::Object* ComponentOf(il::Object* component, il::Class* type) const;
-    // Every active component of `type` on a component's GameObject and under it.
-    std::vector<il::Object*> ComponentsInChildren(il::Object* component, il::Class* type) const;
+    // Every component of `type` on a component's GameObject and under it, on inactive ones too if asked.
+    std::vector<il::Object*> ComponentsInChildren(il::Object* component, il::Class* type, bool inactive = false) const;
+    // Finds this build's way to that; throws when it has none.
+    void LookUpComponentsInChildren() const;
 
     float FieldOfView(il::Object* cam) const { return Call<float>(fov_, cam); }
     void SetFieldOfView(il::Object* cam, float v) const;
@@ -102,7 +104,6 @@ public:
 private:
     // An instance method looked up the first time it is called; throws where the build stripped it.
     const il::Method* Lazy(const il::Method*& slot, il::Class* c, const char* name, const std::vector<std::string>& params) const;
-    void LookUpComponentsInChildren() const;
     // `o`, or null when Unity has destroyed it.
     il::Object* Live(il::Object* o) const;
 

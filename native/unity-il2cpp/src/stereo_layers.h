@@ -55,6 +55,19 @@ constexpr bool MayBegin(int frame, int lateUpdated, int drawn) { return lateUpda
 // two: the game has set a player loop without them, and no later tick would find them.
 constexpr bool AwaitsLateUpdate(int frame, int lateUpdated, int drawn) { return lateUpdated == frame - 1 && drawn == frame - 1; }
 
+// What is under a camera that is moved aside for the second eye, each parent ahead of its children: `note(t, false)`
+// for what is to stand where it stood in the world, and `note(t, true)` for `riders`, the cameras under it that go
+// along. Those come from the top of the tree down. `children(t, each)` calls `each` with every child of `t`.
+template <class T, class Children, class Note>
+void EachUnder(T camera, const std::vector<T>& riders, Children&& children, Note&& note) {
+    const auto stands = [&](T t) { note(t, false); };
+    children(camera, stands);
+    for (T rider : riders) {
+        note(rider, true);
+        children(rider, stands);
+    }
+}
+
 // The right eye's pictures, drawn after the frame. The backend takes the head's pose off once this is done,
 // from where the pose left the cameras, so that is how they are put back: `remember` comes after `pose`.
 // `draw` answers whether it went through.

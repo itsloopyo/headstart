@@ -75,6 +75,7 @@ StereoEngine::StereoEngine(Runtime& rt, const Engine& engine) : rt_(rt), engine_
     activeAndEnabled_ = Instance(behaviour, "get_isActiveAndEnabled");
 
     il::Class* transform = engine.TransformClass();
+    engine.LookUpComponentsInChildren();
     childCount_ = Instance(transform, "get_childCount");
     child_ = Managed(transform, "GetChild", {"System.Int32"}, false);
     localPosition_ = Instance(transform, "get_localPosition");

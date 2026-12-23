@@ -175,16 +175,16 @@ void Engine::LookUpComponentsInChildren() const {
     componentGameObject_ = rt_.RequireMethod(component_, "get_gameObject", {}, false);
 }
 
-std::vector<il::Object*> Engine::ComponentsInChildren(il::Object* component, il::Class* type) const {
+std::vector<il::Object*> Engine::ComponentsInChildren(il::Object* component, il::Class* type, bool inactive) const {
     il::Object* typeObject = TypeObject(type);
     if (!componentsInChildren_ && !componentsInternal_) LookUpComponentsInChildren();
     il::Array* array = nullptr;
     if (componentsInChildren_) {
-        array = Call<il::Array*>(componentsInChildren_, component, typeObject, false);
+        array = Call<il::Array*>(componentsInChildren_, component, typeObject, inactive);
     } else {
-        // type, an array of `type`, recursive, active only, not reversed, no list to fill.
+        // type, an array of `type`, recursive, inactive ones too, not reversed, no list to fill.
         il::Object* go = Call<il::Object*>(componentGameObject_, component);
-        array = Call<il::Array*>(componentsInternal_, go, typeObject, true, true, false, false, static_cast<il::Object*>(nullptr));
+        array = Call<il::Array*>(componentsInternal_, go, typeObject, true, true, inactive, false, static_cast<il::Object*>(nullptr));
     }
     std::vector<il::Object*> out;
     if (!array) return out;

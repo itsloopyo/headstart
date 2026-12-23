@@ -80,9 +80,6 @@ private:
     // Whether the scene's camera `at` draws over one with depth, and is no background.
     bool OverDepth(std::size_t at) const;
     void MoveRight(il::Object* cam, float move);
-    // Notes where a transform under the moved camera stands; one that `rides` goes with the camera.
-    void Note(il::Object* transform, bool rides);
-    void NoteChildren(il::Object* transform);
     void PutBack();
     void StandAsBefore();
     void TakePipelineUi();

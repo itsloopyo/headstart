@@ -339,16 +339,25 @@ void Stereo::MoveRight(il::Object* cam, float move) {
     movedViews_.clear();
     under_.clear();
     // Each is held before anything else is asked for: that may allocate, and nothing else keeps them.
-    for (il::Object* c : engine_.ComponentsInChildren(cam, engine_.CameraClass()))
+    for (il::Object* c : engine_.ComponentsInChildren(cam, engine_.CameraClass(), true))
         if (c == cam || std::find(cameras_.begin(), cameras_.end(), c) == cameras_.end()) movedViews_.push_back({c, GcHold(rt_.Api(), c)});
-    NoteChildren(t);
+    std::vector<il::Object*> riders;
+    std::vector<GcHold> holds;
     for (View& v : movedViews_) {
         v.was = calls_.View(v.cam);
         if (v.cam == cam) continue;
-        il::Object* own = engine_.TransformOf(v.cam);
-        Note(own, true);
-        NoteChildren(own);
+        riders.push_back(engine_.TransformOf(v.cam));
+        holds.emplace_back(rt_.Api(), riders.back());
     }
+    EachUnder(
+        t, riders,
+        [this](il::Object* parent, auto&& each) {
+            for (int i = 0, n = calls_.ChildCount(parent); i < n; ++i) each(calls_.Child(parent, i));
+        },
+        [this](il::Object* transform, bool rides) {
+            GcHold hold(rt_.Api(), transform);
+            under_.push_back({transform, calls_.LocalPosition(transform), engine_.Position(transform), rides, std::move(hold)});
+        });
     const Matrix4x4 view = calls_.View(cam);
     movedFrom_ = calls_.LocalPosition(t);
     const Vector3 stood = engine_.Position(t);
@@ -362,15 +371,6 @@ void Stereo::MoveRight(il::Object* cam, float move) {
         calls_.SetView(v.cam, ViewFrom(v.was, along_));
         v.set = calls_.View(v.cam);
     }
-}
-
-void Stereo::Note(il::Object* transform, bool rides) {
-    GcHold hold(rt_.Api(), transform);
-    under_.push_back({transform, calls_.LocalPosition(transform), engine_.Position(transform), rides, std::move(hold)});
-}
-
-void Stereo::NoteChildren(il::Object* transform) {
-    for (int i = 0, n = calls_.ChildCount(transform); i < n; ++i) Note(calls_.Child(transform, i), false);
 }
 
 void Stereo::PutBack() {
