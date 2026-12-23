@@ -982,7 +982,7 @@
   "tip.done": "知道了",
   "tip.inject": "开启后，就算不从 HeadStart 启动，支持的游戏也会有头部追踪。",
   "tip.next": "下一步",
-  "tip.recenter": "如果视角跑偏，看着屏幕按 {keys}。只对摄像头有效。",
+  "tip.recenter": "如果视角跑偏，看着屏幕按 {keys}。只对摄像头或 VR 头显有效。",
   "tip.recenter_none": "在这里添加一个按键，视角跑偏时按一下让摄像头或 VR 头显回中。",
   "tip.skip": "跳过",
   "tip.step": "{step}/{total}",

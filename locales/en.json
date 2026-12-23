@@ -1010,7 +1010,7 @@
   "tip.done": "Got it",
   "tip.inject": "With this on, supported games get head tracking even when you start them outside HeadStart.",
   "tip.next": "Next",
-  "tip.recenter": "If the view drifts, look at the screen and press {keys}. It recenters the webcam only.",
+  "tip.recenter": "If the view drifts, look at the screen and press {keys}. It recenters only the webcam or a VR headset.",
   "tip.recenter_none": "Add a key here to recenter the webcam or a VR headset when the view drifts.",
   "tip.skip": "Skip",
   "tip.step": "{step} of {total}",

@@ -1010,7 +1010,7 @@
   "tip.done": "Entendido",
   "tip.inject": "Con esto activado, los juegos compatibles tienen head tracking aunque los inicies fuera de HeadStart.",
   "tip.next": "Siguiente",
-  "tip.recenter": "Si la vista se desvía, mira la pantalla y presiona {keys}. Solo recentra la webcam.",
+  "tip.recenter": "Si la vista se desvía, mira la pantalla y presiona {keys}. Solo recentra la webcam o un visor de VR.",
   "tip.recenter_none": "Añade una tecla aquí para recentrar la webcam o un visor de VR cuando la vista se desvíe.",
   "tip.skip": "Omitir",
   "tip.step": "{step} de {total}",

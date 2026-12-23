@@ -1038,7 +1038,7 @@
   "tip.done": "Jasně",
   "tip.inject": "Když je to zapnuté, podporované hry mají head tracking, i když je spustíš mimo HeadStart.",
   "tip.next": "Další",
-  "tip.recenter": "Když se pohled rozjede, podívej se na obrazovku a stiskni {keys}. Vycentruje to jen webkameru.",
+  "tip.recenter": "Když se pohled rozjede, podívej se na obrazovku a stiskni {keys}. Vycentruje to jen webkameru nebo VR headset.",
   "tip.recenter_none": "Přidej si sem klávesu, kterou vycentruješ webkameru nebo VR headset, když se pohled rozjede.",
   "tip.skip": "Přeskočit",
   "tip.step": "{step} z {total}",

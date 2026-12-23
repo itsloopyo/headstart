@@ -982,7 +982,7 @@
   "tip.done": "知道了",
   "tip.inject": "開啟後，就算不是從 HeadStart 啟動，支援的遊戲也會有頭部追蹤。",
   "tip.next": "下一步",
-  "tip.recenter": "視角跑掉的話，看著螢幕按 {keys}。這只會把視訊鏡頭重新置中。",
+  "tip.recenter": "視角跑掉的話，看著螢幕按 {keys}。這只會把視訊鏡頭或 VR 頭戴裝置重新置中。",
   "tip.recenter_none": "在這裡新增按鍵，視角跑掉時就能把視訊鏡頭或 VR 頭戴裝置重新置中。",
   "tip.skip": "略過",
   "tip.step": "{step} / {total}",

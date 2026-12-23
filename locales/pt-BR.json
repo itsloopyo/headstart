@@ -1010,7 +1010,7 @@
   "tip.done": "Entendi",
   "tip.inject": "Com isto ativado, os jogos compatíveis ganham head tracking mesmo quando você os abre fora do HeadStart.",
   "tip.next": "Próximo",
-  "tip.recenter": "Se a visão sair do centro, olhe para a tela e aperte {keys}. Isso só recentraliza a webcam.",
+  "tip.recenter": "Se a visão sair do centro, olhe para a tela e aperte {keys}. Isso só recentraliza a webcam ou um headset de VR.",
   "tip.recenter_none": "Adicione uma tecla aqui para recentralizar a webcam ou um headset de VR quando a visão sair do centro.",
   "tip.skip": "Pular",
   "tip.step": "{step} de {total}",
