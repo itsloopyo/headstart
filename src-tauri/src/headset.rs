@@ -293,6 +293,8 @@ pub enum HeadsetView {
     Untracked,
     /// With `other_tracker`, the headset is followed and another tracker sends the head in its place.
     Showing { pid: u32, other_tracker: bool },
+    /// The game has another version of HeadStart loaded, whose picture this one cannot read.
+    OtherVersion,
     /// `reason` is SteamVR's own, or Windows'.
     Failed { reason: String },
 }
@@ -305,6 +307,7 @@ impl HeadsetView {
             Screen::Waiting => HeadsetView::Waiting,
             Screen::Untracked => HeadsetView::Untracked,
             Screen::Showing(pid) => HeadsetView::Showing { pid, other_tracker },
+            Screen::OtherVersion(_) => HeadsetView::OtherVersion,
             Screen::Failed(reason) => HeadsetView::Failed { reason },
         }
     }
@@ -766,7 +769,7 @@ mod tests {
         let broken = dir.join("broken.vrpath");
         std::fs::write(&broken, "{").unwrap();
         assert!(matches!(before_a_game(&broken), Ok(HeadsetView::Failed { reason }) if reason.contains("broken.vrpath")));
-        let kinds = [HeadsetView::NotRunning, HeadsetView::Showing { pid: 5, other_tracker: true }, HeadsetView::Failed { reason: "why".into() }].map(|v| serde_json::to_string(&v).unwrap());
-        assert_eq!(kinds, [r#"{"kind":"not_running"}"#, r#"{"kind":"showing","pid":5,"other_tracker":true}"#, r#"{"kind":"failed","reason":"why"}"#]);
+        let kinds = [HeadsetView::NotRunning, HeadsetView::Showing { pid: 5, other_tracker: true }, HeadsetView::Failed { reason: "why".into() }, HeadsetView::of(Screen::OtherVersion("version 2".into()), false)].map(|v| serde_json::to_string(&v).unwrap());
+        assert_eq!(kinds, [r#"{"kind":"not_running"}"#, r#"{"kind":"showing","pid":5,"other_tracker":true}"#, r#"{"kind":"failed","reason":"why"}"#, r#"{"kind":"other_version"}"#]);
     }
 }

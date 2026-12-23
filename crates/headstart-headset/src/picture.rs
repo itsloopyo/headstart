@@ -31,14 +31,25 @@ pub enum Block {
     Picture(Picture),
 }
 
+/// Why a game's block does not read, in English.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unread {
+    /// It is laid out another way: the game still has the HeadStart loaded that was here before
+    /// an update.
+    OtherVersion(String),
+    /// Windows would not have it read.
+    Failed(String),
+}
+
 /// Where the pictures are read from: the games' memory, or a test's.
 pub trait Pictures {
-    fn read(&mut self, pid: u32) -> Result<Block, String>;
+    fn read(&mut self, pid: u32) -> Result<Block, Unread>;
     /// Lets go of every game but these.
     fn keep(&mut self, pids: &[u32]);
 }
 
-/// Reads a copy of a block, whose own `sequence` was read again after the copy as `after`.
+/// Reads a copy of a block, whose own `sequence` was read again after the copy as `after`. An
+/// error says how it is laid out.
 pub fn parse(block: &[u8; BYTES], after: u32) -> Result<Block, String> {
     let u32_at = |i: usize| u32::from_le_bytes(block[i..i + 4].try_into().expect("four bytes"));
     let u64_at = |i: usize| u64::from_le_bytes(block[i..i + 8].try_into().expect("eight bytes"));
@@ -70,7 +81,7 @@ mod mapped {
     use windows_sys::Win32::System::Memory::{MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS};
     use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
-    use super::{parse, Block, Pictures, BYTES};
+    use super::{parse, Block, Pictures, Unread, BYTES};
 
     /// A read that finds the game writing is tried this often before it is left for the next look.
     const TRIES: usize = 8;
@@ -139,8 +150,8 @@ mod mapped {
             Ok(Some(View { game, mapping, at }))
         }
 
-        fn read(&self) -> Result<Block, String> {
-            if !self.game.runs().map_err(|e| format!("looking whether the game still runs: {e}"))? {
+        fn read(&self) -> Result<Block, Unread> {
+            if !self.game.runs().map_err(|e| Unread::Failed(format!("looking whether the game still runs: {e}")))? {
                 return Ok(Block::Empty);
             }
             let bytes = self.at.Value.cast::<u8>();
@@ -156,7 +167,7 @@ mod mapped {
                 fence(Ordering::Acquire);
                 let after = sequence.load(Ordering::Relaxed);
                 block[SEQUENCE_AT..SEQUENCE_AT + 4].copy_from_slice(&before.to_le_bytes());
-                let read = parse(&block, after)?;
+                let read = parse(&block, after).map_err(Unread::OtherVersion)?;
                 if read != Block::Torn {
                     return Ok(read);
                 }
@@ -183,11 +194,11 @@ mod mapped {
     }
 
     impl Pictures for Mapped {
-        fn read(&mut self, pid: u32) -> Result<Block, String> {
+        fn read(&mut self, pid: u32) -> Result<Block, Unread> {
             if let Some(view) = self.views.get(&pid) {
                 return view.read();
             }
-            match View::open(pid).map_err(|e| format!("opening the picture process {pid} shares: {e}"))? {
+            match View::open(pid).map_err(|e| Unread::Failed(format!("opening the picture process {pid} shares: {e}")))? {
                 Some(view) => {
                     let read = view.read();
                     self.views.insert(pid, view);

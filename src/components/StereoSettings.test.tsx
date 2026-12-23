@@ -150,7 +150,9 @@ describe("the 3D settings for a VR headset", () => {
     expect(await says({ kind: "not_installed" })).toBe("SteamVR is not installed. Install it from Steam.");
     expect(await says({ kind: "waiting" })).toBe("Waiting for a game that draws in 3D.");
     expect(await says({ kind: "untracked" })).toBe("SteamVR does not track the headset yet. Put it on.");
-    expect(await says({ kind: "failed", reason: "Hmd Not Found (108)" })).toBe("The headset shows no game: Hmd Not Found (108)");
+    expect(await says({ kind: "other_version" })).toBe("The game has a different version of HeadStart loaded. Restart the game to show it in the headset.");
+    expect(await says({ kind: "failed", reason: "Hmd Not Found (108)" })).toBe("The headset shows no game.Hmd Not Found (108)");
+    expect(container.querySelector('[role="status"] [lang="en"]')!.textContent).toBe("Hmd Not Found (108)");
     expect(await says({ kind: "showing", pid: 7, other_tracker: false }, [running(6, "Other"), running(7, " F.E.A.R. ")])).toBe("Showing F.E.A.R. in the headset.");
     expect(await says({ kind: "showing", pid: 7, other_tracker: false }, [running(7, "")])).toBe("Showing Fear.exe in the headset.");
     expect(await says({ kind: "showing", pid: 7, other_tracker: false })).toBeUndefined();

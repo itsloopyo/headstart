@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::head::{Centre, Matrix};
-use crate::picture::{Block, Picture, Pictures};
+use crate::picture::{Block, Picture, Pictures, Unread};
 
 /// How wide the screen is in the headset, in metres.
 pub const WIDTH: f32 = 2.8;
@@ -118,6 +118,9 @@ pub enum State {
     Untracked,
     /// This process's picture is on the screen.
     Showing(u32),
+    /// The game has another version of HeadStart loaded, whose picture this one cannot read. Says
+    /// what is different, in English.
+    OtherVersion(String),
     /// Why the screen is not up, in English.
     Failed(String),
 }
@@ -132,6 +135,15 @@ impl From<Refused> for State {
     }
 }
 
+impl From<Unread> for State {
+    fn from(unread: Unread) -> State {
+        match unread {
+            Unread::OtherVersion(how) => State::OtherVersion(how),
+            Unread::Failed(why) => State::Failed(why),
+        }
+    }
+}
+
 impl State {
     /// For the log.
     fn said(&self) -> String {
@@ -141,7 +153,7 @@ impl State {
             State::Waiting => "headset: joined SteamVR, and no game shows a picture for the headset".into(),
             State::Untracked => "headset: a game shows a picture, and SteamVR does not track the headset yet".into(),
             State::Showing(pid) => format!("headset: the picture of process {pid} is on the screen in the headset"),
-            State::Failed(why) => format!("headset: the screen is not up: {why}"),
+            State::OtherVersion(why) | State::Failed(why) => format!("headset: the screen is not up: {why}"),
         }
     }
 }
@@ -284,7 +296,7 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
     }
 
     /// Joins SteamVR where it is not joined, and has the screen show `live`.
-    fn follow(&mut self, now: Instant, live: Result<Option<(u32, Picture)>, String>, recenter: bool) -> Result<State, Refused> {
+    fn follow(&mut self, now: Instant, live: Result<Option<(u32, Picture)>, Unread>, recenter: bool) -> Result<State, Refused> {
         if self.link.is_none() {
             if self.join_at.is_some_and(|at| now < at) {
                 return Ok(self.state().clone());
@@ -303,7 +315,7 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         let (pid, picture) = match live {
             Ok(Some(live)) => live,
             Ok(None) => return self.take_down(State::Waiting),
-            Err(why) => return self.take_down(State::Failed(why)),
+            Err(unread) => return self.take_down(unread.into()),
         };
         let Some(centre) = self.centre(pid, recenter) else { return self.take_down(State::Untracked) };
         let link = self.link.as_mut().expect("joined above");
@@ -429,7 +441,7 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
     /// The picture to show: of the games that have one, one whose frames move before one that
     /// stands still, and then the one that is up. A block that does not read is said only when no
     /// other game has a picture.
-    fn live(&mut self, now: Instant, games: &[u32]) -> Result<Option<(u32, Picture)>, String> {
+    fn live(&mut self, now: Instant, games: &[u32]) -> Result<Option<(u32, Picture)>, Unread> {
         self.pictures.keep(games);
         self.seen.retain(|pid, _| games.contains(pid));
         let mut unread = None;
@@ -511,7 +523,7 @@ mod tests {
         says_size: Option<Result<Option<(u32, u32)>, String>>,
         ignores_aspect: bool,
         aspect: f32,
-        blocks: BTreeMap<u32, Result<Block, String>>,
+        blocks: BTreeMap<u32, Result<Block, Unread>>,
         log: Vec<String>,
     }
 
@@ -596,7 +608,7 @@ mod tests {
     }
 
     impl Pictures for Fake {
-        fn read(&mut self, pid: u32) -> Result<Block, String> {
+        fn read(&mut self, pid: u32) -> Result<Block, Unread> {
             self.0.borrow().blocks.get(&pid).cloned().unwrap_or(Ok(Block::Empty))
         }
         fn keep(&mut self, _pids: &[u32]) {}
@@ -1201,9 +1213,11 @@ mod tests {
     #[test]
     fn a_picture_in_a_layout_not_known_is_said_unless_another_game_shows_one() {
         let mut b = Bench::new();
-        b.world.borrow_mut().blocks.insert(GAME, Err("version 2".into()));
-        assert_eq!(b.run(0.2, true), State::Failed("version 2".into()));
-        assert!(b.world.borrow().joined);
+        b.world.borrow_mut().blocks.insert(GAME, Err(Unread::OtherVersion("version 2".into())));
+        assert_eq!(b.run(0.2, true), State::OtherVersion("version 2".into()));
+        assert!(b.world.borrow().joined && b.world.borrow().log.contains(&"headset: the screen is not up: version 2".to_string()));
+        b.world.borrow_mut().blocks.insert(GAME, Err(Unread::Failed("Access is denied. (os error 5)".into())));
+        assert_eq!(b.run(0.2, true), State::Failed("Access is denied. (os error 5)".into()));
         b.shows(OTHER, WIDE);
         assert_eq!(b.run(0.2, true), State::Showing(OTHER));
     }

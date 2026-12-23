@@ -8,7 +8,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use crate::head::Matrix;
-use crate::picture::{Block, Picture, Pictures};
+use crate::picture::{Block, Picture, Pictures, Unread};
 use crate::screen::{Event, Link, Refused, SteamVr, Worn, WIDTH};
 
 pub const LEVEL: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
@@ -117,7 +117,7 @@ impl Drop for Up {
 pub struct Playing(pub Arc<Seen>);
 
 impl Pictures for Playing {
-    fn read(&mut self, _: u32) -> Result<Block, String> {
+    fn read(&mut self, _: u32) -> Result<Block, Unread> {
         if self.0.took_back.load(Ordering::SeqCst) {
             return Ok(Block::Empty);
         }
