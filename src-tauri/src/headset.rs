@@ -30,6 +30,8 @@ pub struct Slot {
     /// Why the last start failed, or has to wait, until one does not.
     failed: Option<String>,
     turn: Turn,
+    /// When the headset last claimed player one ([`claimed_at`]).
+    claimed_at: Option<Instant>,
     /// Held while the headset is player one's tracker.
     priority: Option<HighPriority>,
     /// The centre of the game last shown.
@@ -139,6 +141,18 @@ fn wanted(state: &App) -> Option<Wanted> {
 /// the headset itself waits for another tracker, which it follows once that one goes quiet.
 pub fn claims(state: &App) -> bool {
     state.settings_with(|f| f.headset_tracking()).unwrap_or(false) && state.headset.lock().shows_a_game() && state.tracker.lock().receivers[0].is_some()
+}
+
+/// When the headset last claimed player one, `now` while it does. The webcam counts it as heard
+/// then, as it does another tracker, so that it does not start while the headset has let go only
+/// for a moment: for a new tracker port, or SteamVR joined again.
+pub fn claimed_at(state: &App, now: Instant) -> Option<Instant> {
+    let claims = claims(state);
+    let mut slot = state.headset.lock();
+    if claims {
+        slot.claimed_at = Some(now);
+    }
+    slot.claimed_at
 }
 
 /// One look, from the auto thread: after Auto webcam's, which stops a webcam the headset takes
@@ -491,7 +505,8 @@ mod tests {
         seen.took_back.store(true, Ordering::SeqCst);
         until("the screen comes down", || !app.headset.lock().shows_a_game());
         assert_eq!(view(&app, || panic!("a game is on")), Ok(HeadsetView::Waiting));
-        assert_eq!(webcam_does(Instant::now()), Some(webcam::Act::Start), "the headset is done with player one");
+        // From after the last of the looks above, which were ahead of the clock.
+        assert_eq!(webcam_does(secs(Instant::now(), 30.0)), Some(webcam::Act::Start), "the headset is done with player one");
     }
 
     /// The list of games leaves out one that has no window as it loads, and lets go of it.
@@ -510,6 +525,28 @@ mod tests {
         until("the screen comes down", || !app.headset.lock().shows_a_game());
         step_with(&app, |_, _| panic!("no game is on"));
         until("SteamVR is left", || !joined(&seen));
+    }
+
+    #[test]
+    fn the_webcam_does_not_start_while_the_headset_changes_to_a_new_tracker_port() {
+        let app = playing();
+        let seen = Arc::new(Steamvr::default());
+        look(&app, &seen);
+        until_shown(&app);
+        let mut auto = webcam::Auto::default();
+        let from = Instant::now();
+        let mut webcam_does = |s: f64| auto.step(secs(from, s), webcam::look(&app, secs(from, s)).unwrap().seen);
+        for s in 0..20 {
+            assert_eq!(webcam_does(f64::from(s)), webcam::Act::Nothing);
+        }
+        let port = free_ports();
+        app.reopen(|t| t.port = port);
+        step_with(&app, |_, _| panic!("started beside the one before"));
+        assert!(!claims(&app));
+        for s in [20.0, 21.0, 28.9] {
+            assert_eq!(webcam_does(s), webcam::Act::Nothing, "{s}");
+        }
+        assert_eq!(webcam_does(29.1), webcam::Act::Start, "ten seconds after the headset last showed a game");
     }
 
     #[test]

@@ -345,7 +345,7 @@ pub(crate) fn look(state: &App, now: Instant) -> Option<Look> {
         _ => (false, None, None, None),
     };
     let waiting = state.webcam_auto.lock().waiting();
-    let claimed = crate::headset::claims(state);
+    let claimed_at = crate::headset::claimed_at(state, now);
     let (auto, stopped, port_open, for_headset, other_heard) = {
         let t = state.tracker.lock();
         // Auto webcam stands in for a tracker missing from player one's port, which a webcam
@@ -353,9 +353,9 @@ pub(crate) fn look(state: &App, now: Instant) -> Option<Look> {
         let auto = auto_on && player_for(send_port, t.port) == Some(1);
         // A webcam that gave way waits on the port it would send to again.
         let watched = if waiting && !running { player_for(send_port, t.port) } else { watched_player(running, own, sent, t.port) };
-        let headset = headset_takes(claimed, watched);
+        let headset = headset_takes(claimed_at == Some(now), watched);
         // A headset that waits for the webcam to let player one go sends nothing meanwhile.
-        let heard = if headset { Some(now) } else { other_heard(&t, watched, |from, _| Some(from) == own) };
+        let heard = if headset { Some(now) } else { other_heard(&t, watched, |from, _| Some(from) == own).max(claimed_at.filter(|_| watched == Some(1))) };
         let outside = other_heard(&t, watched, |from, at| state.shaping.ours(from, at));
         (auto, t.stopped, t.receivers[0].is_some(), stops_for_headset(headset, now, outside), heard)
     };
