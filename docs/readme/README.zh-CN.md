@@ -37,7 +37,7 @@
 | 按键 | 作用 |
 |---|---|
 | End 或 Ctrl+Shift+Y | 开关头部追踪 |
-| Delete 或 Ctrl+Shift+R | 摄像头回中 |
+| Delete 或 Ctrl+Shift+R | 摄像头或 VR 头显回中 |
 | ScrollLock 或 Ctrl+Shift+B | 开关第一人称 |
 | Insert 或 Ctrl+Shift+U | 切换瞄准模式 |
 | PageUp 或 Ctrl+Shift+G | 转头和探身都用、只用转头、只用探身 |

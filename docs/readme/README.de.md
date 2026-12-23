@@ -53,7 +53,7 @@ Headtracker macht.
 | Tasten | Was sie machen |
 |---|---|
 | End oder Ctrl+Shift+Y | Headtracking ein- oder ausschalten |
-| Delete oder Ctrl+Shift+R | Webcam neu zentrieren |
+| Delete oder Ctrl+Shift+R | Webcam oder VR-Headset neu zentrieren |
 | ScrollLock oder Ctrl+Shift+B | Egoperspektive ein- oder ausschalten |
 | Insert oder Ctrl+Shift+U | Zielmodus wechseln |
 | PageUp oder Ctrl+Shift+G | Drehen und lehnen, nur drehen oder nur lehnen |

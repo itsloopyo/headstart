@@ -61,7 +61,7 @@ Not every game has all of these. Check the game's page in HeadStart to see what 
 | Keys | What it does |
 |---|---|
 | End or Ctrl+Shift+Y | Turn head tracking on or off |
-| Delete or Ctrl+Shift+R | Recenter the webcam |
+| Delete or Ctrl+Shift+R | Recenter the webcam or a VR headset |
 | ScrollLock or Ctrl+Shift+B | Switch first person on or off |
 | Insert or Ctrl+Shift+U | Change the aim mode |
 | PageUp or Ctrl+Shift+G | Switch between turning and leaning, just turning, or just leaning |

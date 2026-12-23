@@ -41,7 +41,7 @@ Head Tracking สำหรับเกม PC หันหัวเพื่อ�
 | ปุ่ม | ทำอะไร |
 |---|---|
 | End หรือ Ctrl+Shift+Y | เปิดปิด Head Tracking |
-| Delete หรือ Ctrl+Shift+R | ตั้งกึ่งกลางเว็บแคมใหม่ |
+| Delete หรือ Ctrl+Shift+R | ตั้งกึ่งกลางเว็บแคมหรือแว่น VR ใหม่ |
 | ScrollLock หรือ Ctrl+Shift+B | เปิดปิดมุมมองบุคคลที่หนึ่ง |
 | Insert หรือ Ctrl+Shift+U | เปลี่ยนโหมดเล็ง |
 | PageUp หรือ Ctrl+Shift+G | หันและขยับ, หันอย่างเดียว หรือขยับอย่างเดียว |

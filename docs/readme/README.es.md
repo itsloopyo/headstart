@@ -50,7 +50,7 @@ head tracker.
 | Teclas | Qué hacen |
 |---|---|
 | End o Ctrl+Shift+Y | Activar o desactivar el head tracking |
-| Delete o Ctrl+Shift+R | Recentrar la webcam |
+| Delete o Ctrl+Shift+R | Recentrar la webcam o el visor de VR |
 | ScrollLock o Ctrl+Shift+B | Activar o desactivar la primera persona |
 | Insert o Ctrl+Shift+U | Cambiar el modo de apuntado |
 | PageUp o Ctrl+Shift+G | Girar e inclinarte, solo girar o solo inclinarte |
