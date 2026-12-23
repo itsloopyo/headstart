@@ -45,7 +45,14 @@ impl Slot {
 
     /// A game's picture is on the screen in the headset.
     pub fn shows_a_game(&self) -> bool {
-        self.running.as_ref().is_some_and(|h| matches!(h.state(), Screen::Showing(_)))
+        self.shown().is_some()
+    }
+
+    fn shown(&self) -> Option<u32> {
+        match self.running.as_ref()?.state() {
+            Screen::Showing(pid) => Some(pid),
+            _ => None,
+        }
     }
 
     /// Makes where the headset is now the centre (the recenter key).
@@ -119,7 +126,10 @@ fn wanted(state: &App) -> Option<Wanted> {
     if !cfg!(windows) || !stereo.enabled || stereo.output != Output::Steamvr {
         return None;
     }
-    let games: Vec<u32> = state.relays.lock().keys().copied().collect();
+    let mut games: Vec<u32> = state.relays.lock().keys().copied().collect();
+    // HeadStart's list lets go of a game that has no window for a while as it loads. The one on
+    // the screen stays there until it takes its picture back or exits.
+    games.extend(state.headset.lock().shown().filter(|pid| !games.contains(pid)));
     let port = state.tracker.lock().port;
     (!games.is_empty()).then(|| Wanted { target: (Ipv4Addr::LOCALHOST, port).into(), games })
 }
@@ -295,7 +305,7 @@ pub enum HeadsetView {
     Showing { pid: u32, other_tracker: bool },
     /// The game has another version of HeadStart loaded, whose picture this one cannot read.
     OtherVersion,
-    /// `reason` is SteamVR's own, or Windows'.
+    /// `reason` is English: SteamVR's own, Windows' or HeadStart's.
     Failed { reason: String },
 }
 
@@ -482,6 +492,24 @@ mod tests {
         until("the screen comes down", || !app.headset.lock().shows_a_game());
         assert_eq!(view(&app, || panic!("a game is on")), Ok(HeadsetView::Waiting));
         assert_eq!(webcam_does(Instant::now()), Some(webcam::Act::Start), "the headset is done with player one");
+    }
+
+    /// The list of games leaves out one that has no window as it loads, and lets go of it.
+    #[test]
+    fn a_game_the_list_has_let_go_of_keeps_the_screen_until_it_takes_its_picture_back() {
+        let app = playing();
+        let seen = Arc::new(Steamvr::default());
+        look(&app, &seen);
+        until_shown(&app);
+        app.relays.lock().clear();
+        for _ in 0..3 {
+            step_with(&app, |_, _| panic!("the one that shows the game was stopped"));
+            assert!(app.headset.lock().shows_a_game());
+        }
+        seen.took_back.store(true, Ordering::SeqCst);
+        until("the screen comes down", || !app.headset.lock().shows_a_game());
+        step_with(&app, |_, _| panic!("no game is on"));
+        until("SteamVR is left", || !joined(&seen));
     }
 
     #[test]
