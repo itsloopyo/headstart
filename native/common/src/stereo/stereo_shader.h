@@ -26,7 +26,8 @@ struct ShaderConstants {
     float mark[2] = {};            // the free look marker where the left eye's scene has it
     float size[2] = {};            // one eye's picture in pixels
     float markOpacity = 0;         // 0 for none
-    float pad[3] = {};
+    std::int32_t eyesUpsideDown = 0;  // the scenes' first row is their bottom one; the HUD's never is
+    float pad[2] = {};
 };
 static_assert(sizeof(ShaderConstants) == 112);
 
@@ -40,7 +41,7 @@ cbuffer C : register(b0) {
     float2 aim; float2 aimReach;
     float4 pointerBox;
     float2 mark; float2 size;
-    float markOpacity; float3 pad;
+    float markOpacity; int eyesUpsideDown; float2 pad;
 };
 Texture2D leftEye : register(t0);
 Texture2D rightEye : register(t1);
@@ -89,6 +90,7 @@ float HudShift(int eye, float2 h) {
 float3 Eye(int eye, float2 p) {
     float2 s = float2(p.x - sceneShift[eye], p.y);
     float3 c = float3(0, 0, 0);
+    if (eyesUpsideDown) s.y = 1 - s.y;
     if (Inside(s)) c = eye == 0 ? leftEye.SampleLevel(smooth, s, 0).rgb : rightEye.SampleLevel(smooth, s, 0).rgb;
     if (hud) {
         // The HUD's point that lands here. The shift changes slowly enough across it to settle in a few steps.

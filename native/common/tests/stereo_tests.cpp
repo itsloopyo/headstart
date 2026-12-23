@@ -7,6 +7,9 @@
 #include <Windows.h>
 #include <MinHook.h>
 #include <d3d11.h>
+#include <d3d12.h>
+#include <d3d12sdklayers.h>
+#include <dxgi1_4.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -17,10 +20,12 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "check.h"
 #include "stereo/stereo_d3d11.h"
+#include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_math.h"
 #include "stereo/stereo_packing.h"
 #include "stereo/stereo_pointer.h"
@@ -519,6 +524,370 @@ void TestShared() {
     CHECK(g.presenter->Failure().empty());
 }
 
+void TestTookAll() {
+    std::printf("-- both eyes from one picture\n");
+    Game g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    CHECK(g.presenter->Wanted());
+    Image both(kW * 2, kH, kRed), hud(kW, kH, {0, 0, 0, 0});
+    both.Fill(kW, 0, kW * 2, kH, kBlue);
+    hud.Fill(0, 0, kW, 4, kWhite);
+    const int slot = g.presenter->Begin(1.0)->slot;
+    g.presenter->TookAll(g.gpu.device.Get(), g.gpu.context.Get(), g.gpu.Texture(both).Get(), g.gpu.Texture(hud).Get(), slot);
+    CHECK(g.Show());
+    const Image i = g.gpu.Read(g.screen.Get());
+    CHECK(Same(i.At(20, 20), kRed) && Same(i.At(60, 20), kBlue) && Same(i.At(20, 1), kWhite) && Same(i.At(60, 1), kWhite));
+    g.Set("Enabled=false\n");
+    CHECK(!g.presenter->Wanted() && g.presenter->Failure().empty());
+}
+
+void Must(HRESULT hr, const char* what) {
+    if (FAILED(hr)) throw std::runtime_error(std::string(what) + " was refused");
+}
+
+// A Direct3D 12 game, with Direct3D's own checks on it where Windows has them installed.
+struct Gpu12 {
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<ID3D12Device> device;
+    ComPtr<ID3D12CommandQueue> queue;
+    ComPtr<ID3D12InfoQueue> complaints;
+    ComPtr<ID3D12Fence> fence;
+    UINT64 done = 0;
+
+    Gpu12() {
+        ComPtr<ID3D12Debug> debug;
+        if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) debug->EnableDebugLayer();
+        ComPtr<IDXGIAdapter> warp;
+        Must(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
+        Must(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)), "EnumWarpAdapter");
+        Must(D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)), "D3D12CreateDevice");
+        device.As(&complaints);
+        if (!complaints) std::printf("   (Windows' Graphics Tools are not installed, so Direct3D 12's own checks are off)\n");
+        // They end the process on the worst of what they find, before it is printed.
+        else for (const auto severity : {D3D12_MESSAGE_SEVERITY_CORRUPTION, D3D12_MESSAGE_SEVERITY_ERROR}) complaints->SetBreakOnSeverity(severity, FALSE);
+        const D3D12_COMMAND_QUEUE_DESC desc{};
+        Must(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)), "CreateCommandQueue");
+        Must(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "CreateFence");
+    }
+    template <class Record>
+    void Run(const Record& record) {
+        ComPtr<ID3D12CommandAllocator> allocator;
+        ComPtr<ID3D12GraphicsCommandList> list;
+        Must(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)), "CreateCommandAllocator");
+        Must(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list)), "CreateCommandList");
+        record(list.Get());
+        Must(list->Close(), "Close");
+        ID3D12CommandList* const lists[1] = {list.Get()};
+        queue->ExecuteCommandLists(1, lists);
+        Must(queue->Signal(fence.Get(), ++done), "Signal");
+        Must(fence->SetEventOnCompletion(done, nullptr), "SetEventOnCompletion");
+    }
+    ComPtr<ID3D12Resource> Buffer(UINT64 size, D3D12_HEAP_TYPE type) {
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = type;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width = size;
+        desc.Height = desc.DepthOrArraySize = desc.MipLevels = 1;
+        desc.SampleDesc.Count = 1;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        ComPtr<ID3D12Resource> buffer;
+        Must(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                             type == D3D12_HEAP_TYPE_UPLOAD ? D3D12_RESOURCE_STATE_GENERIC_READ : D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                             IID_PPV_ARGS(&buffer)),
+             "CreateCommittedResource (a buffer)");
+        return buffer;
+    }
+    static void Move(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+        if (from == to) return;
+        D3D12_RESOURCE_BARRIER b{};
+        b.Transition = {r, 0, from, to};
+        list->ResourceBarrier(1, &b);
+    }
+    D3D12_TEXTURE_COPY_LOCATION Rows(ID3D12Resource* buffer, const Image& i) {
+        D3D12_TEXTURE_COPY_LOCATION at{buffer, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, {}};
+        at.PlacedFootprint.Footprint = {DXGI_FORMAT_R8G8B8A8_UNORM, static_cast<UINT>(i.w), static_cast<UINT>(i.h), 1, Pitch(i.w)};
+        return at;
+    }
+    static UINT Pitch(int w) { return (static_cast<UINT>(w) * 4 + 255) & ~255u; }
+    // Draws `i` into `to` as a game does, from `state` and back to it.
+    void Paint(ID3D12Resource* to, const Image& i, D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON) {
+        const ComPtr<ID3D12Resource> up = Buffer(static_cast<UINT64>(Pitch(i.w)) * static_cast<UINT64>(i.h), D3D12_HEAP_TYPE_UPLOAD);
+        char* at = nullptr;
+        Must(up->Map(0, nullptr, reinterpret_cast<void**>(&at)), "Map");
+        for (int y = 0; y < i.h; ++y) std::memcpy(at + static_cast<std::size_t>(y) * Pitch(i.w), &i.px[static_cast<std::size_t>(y * i.w)], static_cast<std::size_t>(i.w) * 4);
+        up->Unmap(0, nullptr);
+        Run([&](ID3D12GraphicsCommandList* list) {
+            const D3D12_TEXTURE_COPY_LOCATION from = Rows(up.Get(), i), dest{to, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
+            Move(list, to, state, D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyTextureRegion(&dest, 0, 0, 0, &from, nullptr);
+            Move(list, to, D3D12_RESOURCE_STATE_COPY_DEST, state);
+        });
+    }
+    ComPtr<ID3D12Resource> Texture(const Image& i, D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON, DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM) {
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width = static_cast<UINT64>(i.w);
+        desc.Height = static_cast<UINT>(i.h);
+        desc.DepthOrArraySize = desc.MipLevels = 1;
+        desc.Format = format;
+        desc.SampleDesc.Count = 1;
+        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        ComPtr<ID3D12Resource> t;
+        Must(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&t)), "CreateCommittedResource (a texture)");
+        Paint(t.Get(), i, state);
+        return t;
+    }
+    Image Read(ID3D12Resource* t) {
+        const D3D12_RESOURCE_DESC desc = t->GetDesc();
+        Image i(static_cast<int>(desc.Width), static_cast<int>(desc.Height));
+        const ComPtr<ID3D12Resource> back = Buffer(static_cast<UINT64>(Pitch(i.w)) * desc.Height, D3D12_HEAP_TYPE_READBACK);
+        Run([&](ID3D12GraphicsCommandList* list) {
+            const D3D12_TEXTURE_COPY_LOCATION from{t, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}}, to = Rows(back.Get(), i);
+            Move(list, t, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+            Move(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
+        });
+        const char* at = nullptr;
+        Must(back->Map(0, nullptr, reinterpret_cast<void**>(const_cast<char**>(&at))), "Map");
+        for (int y = 0; y < i.h; ++y) std::memcpy(&i.px[static_cast<std::size_t>(y * i.w)], at + static_cast<std::size_t>(y) * Pitch(i.w), static_cast<std::size_t>(i.w) * 4);
+        back->Unmap(0, nullptr);
+        return i;
+    }
+    // What Direct3D has found wrong since the last call.
+    int Complaints() {
+        if (!complaints) return 0;
+        int bad = 0;
+        for (UINT64 n = 0; n < complaints->GetNumStoredMessages(); ++n) {
+            SIZE_T size = 0;
+            complaints->GetMessage(n, nullptr, &size);
+            std::vector<char> bytes(size);
+            auto* const m = reinterpret_cast<D3D12_MESSAGE*>(bytes.data());
+            complaints->GetMessage(n, m, &size);
+            // Asked by D3D11On12 itself of every texture it wraps that Direct3D 12 made.
+            if (m->Severity > D3D12_MESSAGE_SEVERITY_ERROR || std::strstr(m->pDescription, "ReflectSharedProperties")) continue;
+            std::printf("   Direct3D 12: %s\n", m->pDescription);
+            ++bad;
+        }
+        complaints->ClearStoredMessages();
+        return bad;
+    }
+};
+
+struct Game12 : Game {
+    Gpu12 gpu12;
+    PresenterD3D12 presenter12{*presenter};
+    const Image blank{kW, kH, {0, 0, 0, 0}};
+    ComPtr<ID3D12Resource> back = gpu12.Texture(blank);
+
+    using Game::Game;
+    bool Show12(const uht::view::Mark& mark = {}) { return presenter12.Present(gpu12.device.Get(), gpu12.queue.Get(), back.Get(), mark); }
+    // Both eyes in one picture: the left red, the right blue, white across the top of each.
+    static Image Eyes(bool upsideDown) {
+        Image both(kW * 2, kH, kRed);
+        both.Fill(kW, 0, kW * 2, kH, kBlue);
+        const int top = upsideDown ? kH - 8 : 0;
+        both.Fill(0, top, kW * 2, top + 8, kGrey);
+        return both;
+    }
+    // The HUD as it is in the back buffer: a line across the bottom, and nothing else.
+    static Image Hud() {
+        Image hud(kW, kH, {0, 0, 0, 0});
+        hud.Fill(0, kH - 4, kW, kH, kWhite);
+        return hud;
+    }
+};
+
+void Look(const Image& i) {
+    CHECK(Same(i.At(20, 20), kRed) && Same(i.At(60, 20), kBlue));
+    CHECK(Same(i.At(20, 2), kGrey) && Same(i.At(60, 2), kGrey));
+    CHECK(Same(i.At(20, kH - 2), kWhite) && Same(i.At(60, kH - 2), kWhite));
+}
+
+void TestDirect3D12() {
+    std::printf("-- a Direct3D 12 game\n");
+    Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    Gpu12& gpu = g.gpu12;
+
+    // Unity's: a picture of ours, upside down, and the HUD in the back buffer itself.
+    const auto ours = MakeEyes(gpu.device.Get(), kW * 2, kH, DXGI_FORMAT_R8G8B8A8_UNORM);
+    CHECK(ours->GetDesc().Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS);
+    gpu.Paint(ours.Get(), Game12::Eyes(true));
+    gpu.Paint(g.back.Get(), Game12::Hud());
+    Pictures12 p;
+    p.eyes = ours.Get();
+    p.eyesUpsideDown = true;
+    p.slot = g.presenter->Begin(1.0)->slot;
+    g.presenter12.Drew(p);
+    CHECK(g.Show12());
+    Look(gpu.Read(g.back.Get()));
+
+    // An engine's own: the right way up, in the states it left them in, and the HUD in a picture by itself.
+    constexpr D3D12_RESOURCE_STATES kDrawn = D3D12_RESOURCE_STATE_RENDER_TARGET, kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_COPY_SOURCE;
+    const auto eyes = gpu.Texture(Game12::Eyes(false), kDrawn), hud = gpu.Texture(Game12::Hud(), kRead);
+    gpu.Paint(g.back.Get(), Image(kW, kH, kGreen));
+    p = {eyes.Get(), kDrawn, false, hud.Get(), kRead, g.presenter->Begin(1.0)->slot};
+    g.presenter12.Drew(p);
+    CHECK(g.Show12());
+    Look(gpu.Read(g.back.Get()));
+
+    // A loading screen is flat, in both halves, whether the engine says so or not.
+    for (const bool said : {true, false}) {
+        gpu.Paint(g.back.Get(), Image(kW, kH, kGreen));
+        if (said) g.presenter12.Drew({});
+        CHECK(g.Show12());
+        const Image i = gpu.Read(g.back.Get());
+        CHECK(Same(i.At(20, 20), kGreen) && Same(i.At(60, 20), kGreen));
+    }
+    CHECK(gpu.Complaints() == 0);
+    CHECK(g.presenter->Failure().empty());
+
+    // Off, the picture is the game's own and nothing of its is held.
+    const auto refs = [](ID3D12Resource* r) {
+        r->AddRef();
+        return r->Release();
+    };
+    const auto fresh = MakeEyes(gpu.device.Get(), kW * 2, kH, DXGI_FORMAT_R8G8B8A8_UNORM);
+    const ULONG before = refs(fresh.Get());
+    p = {};
+    p.eyes = fresh.Get();
+    p.slot = g.presenter->Begin(1.0)->slot;
+    g.presenter12.Drew(p);
+    CHECK(refs(fresh.Get()) > before);
+    CHECK(g.Show12());
+    g.Set("Enabled=false\n");
+    gpu.Paint(g.back.Get(), Image(kW, kH, kGreen));
+    CHECK(!g.Show12({true, 0.5f, 0.5f, 1}));
+    CHECK(refs(fresh.Get()) == before);
+    CHECK(gpu.Read(g.back.Get()).px == Image(kW, kH, kGreen).px);
+    // And on again.
+    g.Set("Enabled=true\nOutput=half-side-by-side\n");
+    gpu.Paint(g.back.Get(), Image(kW, kH, kRed));
+    CHECK(g.Show12());
+    CHECK(Same(gpu.Read(g.back.Get()).At(60, 20), kRed));
+    CHECK(gpu.Complaints() == 0);
+    CHECK(g.presenter->Failure().empty());
+}
+
+// The thread that draws may be frames ahead of the one that presents.
+void TestDrawnAhead() {
+    std::printf("-- Direct3D 12 frames drawn ahead of their Present\n");
+    Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    const Px colours[3] = {kRed, kBlue, kGrey};
+    // A quarter in alpha is half the picture to a HUD whose cover is squared, which the last frame's is.
+    const auto hud = g.gpu12.Texture(Image(kW, kH, {40, 40, 40, 64}));
+    std::vector<ComPtr<ID3D12Resource>> eyes;
+    for (const Px& c : colours) eyes.push_back(g.gpu12.Texture(Image(kW * 2, kH, c)));
+    std::thread([&] {
+        for (int n = 0; n < 3; ++n) {
+            Pictures12 p;
+            // The second frame has no depth.
+            if (n != 1) p.eyes = eyes[static_cast<std::size_t>(n)].Get();
+            if (n == 2) p.hud = hud.Get();
+            g.presenter->HudWrites({false, n == 2});
+            p.slot = g.presenter->Begin(1.0)->slot;
+            g.presenter12.Drew(p);
+        }
+    }).join();
+    for (int n = 0; n < 3; ++n) {
+        g.gpu12.Paint(g.back.Get(), n == 1 ? Image(kW, kH, kGreen) : g.blank);
+        CHECK(g.Show12());
+        CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), n == 0 ? kRed : n == 1 ? kGreen : Px{40 + kGrey.r / 2, 40 + kGrey.g / 2, 40 + kGrey.b / 2}, 2));
+    }
+    // An engine that draws on without presenting does not pile them up: what is left is soon gone.
+    Pictures12 old;
+    old.eyes = eyes[0].Get();
+    old.slot = g.presenter->Begin(1.0)->slot;
+    for (int n = 0; n < 50; ++n) g.presenter12.Drew(old);
+    for (int n = 0; n <= PresenterD3D11::kSlots; ++n) {
+        g.gpu12.Paint(g.back.Get(), n == PresenterD3D11::kSlots ? Image(kW, kH, kGreen) : g.blank);
+        CHECK(g.Show12());
+        CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), n == PresenterD3D11::kSlots ? kGreen : kRed));
+    }
+    CHECK(g.gpu12.Complaints() == 0 && g.presenter->Failure().empty());
+}
+
+// A swap chain cannot be resized while anything holds one of its buffers.
+void TestResized12() {
+    std::printf("-- a Direct3D 12 swap chain resized under 3D\n");
+    Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    Gpu12& gpu = g.gpu12;
+    const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, kW, kH, nullptr, nullptr, nullptr, nullptr);
+    DXGI_SWAP_CHAIN_DESC1 desc{};
+    desc.Width = kW;
+    desc.Height = kH;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 2;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    ComPtr<IDXGISwapChain1> made;
+    ComPtr<IDXGISwapChain3> swap;
+    Must(gpu.factory->CreateSwapChainForHwnd(gpu.queue.Get(), window, &desc, nullptr, nullptr, &made), "CreateSwapChainForHwnd");
+    Must(made.As(&swap), "IDXGISwapChain3");
+    for (const int scale : {1, 2, 1}) {
+        const int w = kW * scale, h = kH * scale;
+        // The game's own part of it: the GPU done with the old buffers.
+        gpu.Run([](ID3D12GraphicsCommandList*) {});
+        CHECK(SUCCEEDED(swap->ResizeBuffers(2, static_cast<UINT>(w), static_cast<UINT>(h), DXGI_FORMAT_UNKNOWN, 0)));
+        Image both(w * 2, h, kRed);
+        both.Fill(w, 0, w * 2, h, kBlue);
+        const auto eyes = gpu.Texture(both);
+        for (int n = 0; n < 8; ++n) {
+            ComPtr<ID3D12Resource> back;
+            Must(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)), "GetBuffer");
+            gpu.Paint(back.Get(), Image(w, h, {0, 0, 0, 0}));
+            Pictures12 p;
+            p.eyes = eyes.Get();
+            p.slot = g.presenter->Begin(1.0)->slot;
+            g.presenter12.Drew(p);
+            CHECK(g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), back.Get(), {}));
+            const Image i = gpu.Read(back.Get());
+            CHECK(i.w == w && Same(i.At(w / 4, h / 2), kRed) && Same(i.At(w * 3 / 4, h / 2), kBlue));
+            back.Reset();
+            Must(swap->Present(0, 0), "Present");
+        }
+    }
+    CHECK(gpu.Complaints() == 0 && g.presenter->Failure().empty());
+    // The last Present done with, as a game waits for before it ends.
+    gpu.Run([](ID3D12GraphicsCommandList*) {});
+    swap.Reset();
+    made.Reset();
+    DestroyWindow(window);
+}
+
+// HeadStart opens the headset's picture on a Direct3D 11 device of its own, whatever the game draws with.
+void TestShared12() {
+    std::printf("-- a Direct3D 12 game's picture shared with HeadStart\n");
+    Game12 g("Enabled=true\nOutput=steamvr\nDepth=2.5\n");
+    const auto eyes = g.gpu12.Texture(Game12::Eyes(false));
+    Pictures12 p;
+    p.eyes = eyes.Get();
+    p.slot = g.presenter->Begin(1.0)->slot;
+    g.presenter12.Drew(p);
+    CHECK(g.Show12());
+    CHECK(Same(g.gpu12.Read(g.back.Get()).At(60, 20), kRed));
+    const std::wstring name = L"Local\\HeadStart.Stereo." + std::to_wstring(GetCurrentProcessId());
+    const HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, name.c_str());
+    const auto* shared = static_cast<const SharedPicture*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedPicture)));
+    CHECK(shared->width == kW * 2 && shared->height == kH && shared->handle != 0);
+    ComPtr<ID3D11Texture2D> picture;
+    Must(g.gpu.device->OpenSharedResource(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(shared->handle)), IID_PPV_ARGS(&picture)), "OpenSharedResource");
+    const Image both = g.gpu.Read(picture.Get());
+    CHECK(both.w == kW * 2 && Same(both.At(40, 20), kRed) && Same(both.At(kW + 40, 20), kBlue));
+    CHECK(g.gpu12.Complaints() == 0);
+
+    // Something went wrong for good: HeadStart is told there is no picture, and the game's own is left alone.
+    g.presenter->Fail("3D: a test of the end");
+    g.gpu12.Paint(g.back.Get(), Image(kW, kH, kGreen));
+    CHECK(!g.Show12());
+    CHECK(shared->handle == 0 && !g.presenter->Wanted());
+    CHECK(Same(g.gpu12.Read(g.back.Get()).At(20, 20), kGreen));
+    UnmapViewOfFile(shared);
+    CloseHandle(mapping);
+}
+
 void TestScreens() {
     std::printf("-- which screen the full width picture goes on\n");
     const Screen tv{{0, 0, 3840, 2160}, true}, glasses{{3840, 0, 7680, 1080}, false}, wide{{0, 0, 5120, 1440}, true};
@@ -588,6 +957,11 @@ int main() {
     Run("TestPackedPoints", TestPackedPoints);
     Run("TestPresenter", TestPresenter);
     Run("TestShared", TestShared);
+    Run("TestTookAll", TestTookAll);
+    Run("TestDirect3D12", TestDirect3D12);
+    Run("TestDrawnAhead", TestDrawnAhead);
+    Run("TestResized12", TestResized12);
+    Run("TestShared12", TestShared12);
     Run("TestScreens", TestScreens);
     Run("TestSettings", TestSettings);
     return uht::test::Tally();

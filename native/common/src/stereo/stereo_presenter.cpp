@@ -80,6 +80,8 @@ void PresenterD3D11::HudWrites(HudLayer hud) {
     hud_ = hud;
 }
 
+bool PresenterD3D11::Wanted() { return settings_.Now().enabled && Failure().empty(); }
+
 std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
     const Settings settings = settings_.Now();
     if (!settings.enabled) return std::nullopt;
@@ -111,8 +113,10 @@ void PresenterD3D11::Took(Step step, int slot) {
     if (!compositor_ || !Failure().empty()) return;
     try {
         const int at = static_cast<int>(step);
-        if (step == Step::Left) slot_ = slot;
-        else if (taken_ != at || slot_ != slot) {
+        if (step == Step::Left) {
+            slot_ = slot;
+            upsideDown_ = false;
+        } else if (taken_ != at || slot_ != slot) {
             // The frame's earlier steps were for a frame that has been shown since.
             taken_ = 0;
             return;
@@ -139,6 +143,44 @@ void PresenterD3D11::Took(Step step, int slot) {
         taken_ = 0;
         Fail(e.what());
     }
+}
+
+void PresenterD3D11::TookAll(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* eyes, ID3D11Texture2D* hud, int slot,
+                             bool upsideDown) {
+    if (!Failure().empty()) return;
+    try {
+        Use(device, context);
+        D3D11_TEXTURE2D_DESC desc;
+        eyes->GetDesc(&desc);
+        const UINT half = desc.Width / 2;
+        compositor_->Take(CompositorD3D11::Layer::Left, eyes, {0, 0, 0, half, desc.Height, 1});
+        compositor_->Take(CompositorD3D11::Layer::Right, eyes, {half, 0, 0, half * 2, desc.Height, 1});
+        compositor_->Take(CompositorD3D11::Layer::Hud, hud);
+        slot_ = slot;
+        upsideDown_ = upsideDown;
+        taken_ = 3;
+    } catch (const std::exception& e) {
+        taken_ = 0;
+        Fail(e.what());
+    }
+}
+
+void PresenterD3D11::LetGo() {
+    taken_ = 0;
+    window_.reset();
+    share_.reset();
+    compositor_.reset();
+    context_.Reset();
+    pointer_ = nullptr;
+    KeepPointerOff(false);
+    KeepPointerIn(false);
+}
+
+void PresenterD3D11::Use(ID3D11Device* device, ID3D11DeviceContext* context) {
+    if (compositor_ && compositor_->Device() == device) return;
+    compositor_ = std::make_unique<CompositorD3D11>(device, context);
+    context_ = context;
+    pointer_ = nullptr;
 }
 
 void PresenterD3D11::DrawPointer(ShaderConstants& constants) {
@@ -185,13 +227,13 @@ void PresenterD3D11::ShowWide(Output output, const ShaderConstants& constants) {
 bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
     const bool whole = taken_ == 3;
     taken_ = 0;
-    if (!Failure().empty()) return false;
+    if (!Failure().empty()) {
+        // A window of ours would stay over the game's, and the mouse pointer hidden.
+        LetGo();
+        return false;
+    }
     try {
-        if (!compositor_ || compositor_->Device() != device) {
-            compositor_ = std::make_unique<CompositorD3D11>(device, context);
-            context_ = context;
-            pointer_ = nullptr;
-        }
+        Use(device, context);
         Frame frame;
         if (whole) {
             const std::lock_guard<std::mutex> hold(lock_);
@@ -223,6 +265,7 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
             k.hud = 1;
             k.hudAlphaSquared = frame.hud.alphaSquared;
             k.linearBlend = frame.hud.linear;
+            k.eyesUpsideDown = upsideDown_;
             Set(k.sceneShift, SceneShift(frame.depth), width);
             Set(k.aimShift, frame.aimed ? ShiftAt(frame.depth, frame.aimDistance) : FlatShift(frame.settings.hudDepth / 100), width);
             if (frame.aimed) {

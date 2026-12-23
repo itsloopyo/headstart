@@ -55,6 +55,7 @@ bool g_loggedPoint = false;
 std::atomic<void (*)()> g_watch{nullptr};
 
 std::atomic<ComposeD3D11> g_compose{nullptr};
+std::atomic<ComposeD3D12> g_compose12{nullptr};
 
 Mark MarkNow(double width, double height) {
     if (!g_visible.load(std::memory_order_acquire)) return {};
@@ -82,14 +83,34 @@ bool Compose(ComposeD3D11 compose, const Mark& mark) {
     return drewMark;
 }
 
+bool Compose(ComposeD3D12 compose, const Mark& mark) {
+    const cr::detail12::OverlayState& s = cr::detail12::State();
+    IDXGISwapChain3* swap = nullptr;
+    if (FAILED(s.swap->QueryInterface(IID_PPV_ARGS(&swap)))) return false;
+    const UINT index = swap->GetCurrentBackBufferIndex();
+    swap->Release();
+    return index < s.frames.size() && compose(s.device, s.queue.load(std::memory_order_acquire), s.frames[index].backBuffer, mark);
+}
+
+// Whether what is drawn over the game's picture has drawn the marker with it.
+bool Composed(const Mark& mark) {
+    const int choice = g_choice.load(std::memory_order_acquire);
+    if (choice == kD3D11) {
+        const ComposeD3D11 compose = g_compose.load(std::memory_order_acquire);
+        return compose && Compose(compose, mark);
+    }
+    if (choice == kD3D12) {
+        const ComposeD3D12 compose = g_compose12.load(std::memory_order_acquire);
+        return compose && Compose(compose, mark);
+    }
+    return false;
+}
+
 void Draw(cr::OverlayDrawList& dc) {
     if (void (*const watch)() = g_watch.load(std::memory_order_acquire)) watch();
     const double width = dc.Width(), height = dc.Height();
     const Mark mark = MarkNow(width, height);
-    if (const ComposeD3D11 compose = g_compose.load(std::memory_order_acquire); compose && g_choice.load(std::memory_order_acquire) == kD3D11) {
-        if (Compose(compose, mark)) return;
-    }
-    if (!mark.shown) return;
+    if (Composed(mark) || !mark.shown) return;
     const double atX = mark.x * width, atY = mark.y * height;
     DrawAimMark(dc, static_cast<float>(atX), static_cast<float>(atY), cr::AimMarkerStyle{}, mark.opacity);
     if (!g_loggedDraw) {
@@ -304,7 +325,25 @@ void ComposeD3D11Frames(ComposeD3D11 compose) {
     Wanted();
 }
 
-HRESULT PresentOurOwn(IDXGISwapChain* swap) { return cr::detail::State().origPresent(swap, 0, 0); }
+void ComposeD3D12Frames(ComposeD3D12 compose) {
+    if (g_compose12.exchange(compose, std::memory_order_acq_rel)) throw std::logic_error("ComposeD3D12Frames was called twice");
+    Wanted();
+}
+
+std::optional<Renderer> OverlayRenderer() {
+    switch (g_choice.load(std::memory_order_acquire)) {
+        case kUnchosen: return std::nullopt;
+        case kD3D9: return Renderer::D3D9;
+        case kD3D11: return Renderer::D3D11;
+        case kD3D12: return Renderer::D3D12;
+        default: return Renderer::Other;
+    }
+}
+
+HRESULT PresentOurOwn(IDXGISwapChain* swap) {
+    if (g_choice.load(std::memory_order_acquire) == kD3D12) return cr::detail12::State().origPresent(swap, 0, 0);
+    return cr::detail::State().origPresent(swap, 0, 0);
+}
 
 void ReadD3D9Frames(void (*read)(void* device)) { d3d9::ReadFrames(read); }
 

@@ -174,6 +174,16 @@ void CompositorD3D11::Take(Layer layer, ID3D11Texture2D* from) {
     else context_->CopySubresourceRegion(p.texture.Get(), 0, 0, 0, 0, from, 0, nullptr);
 }
 
+void CompositorD3D11::Take(Layer layer, ID3D11Texture2D* from, const D3D11_BOX& part) {
+    D3D11_TEXTURE2D_DESC desc;
+    from->GetDesc(&desc);
+    desc.Width = part.right - part.left;
+    desc.Height = part.bottom - part.top;
+    Picture& p = layers_[static_cast<int>(layer)];
+    Match(p, desc);
+    context_->CopySubresourceRegion(p.texture.Get(), 0, 0, 0, 0, from, 0, &part);
+}
+
 void CompositorD3D11::SetPointer(const void* bgra, int width, int height) {
     pointer_ = {};
     const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_B8G8R8A8_UNORM, static_cast<UINT>(width), static_cast<UINT>(height), 1, 1,

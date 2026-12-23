@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "stereo_d3d12.h"
+
+#include <cstdio>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace uht::stereo {
+namespace {
+
+using Microsoft::WRL::ComPtr;
+
+// The GPU has hung, or the queue is gone, when a frame of ours is not drawn by then.
+constexpr DWORD kGpuWaitMs = 3000;
+
+void Check(HRESULT hr, const char* what) {
+    if (SUCCEEDED(hr)) return;
+    char code[16];
+    std::snprintf(code, sizeof code, "0x%08lX", static_cast<unsigned long>(hr));
+    throw std::runtime_error(std::string("3D on Direct3D 12: ") + what + " failed with " + code);
+}
+
+ComPtr<ID3D12Resource> Texture(ID3D12Device* device, UINT64 width, UINT height, DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags, const char* what) {
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width = width;
+    desc.Height = height;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.Format = format;
+    desc.SampleDesc.Count = 1;
+    desc.Flags = flags;
+    ComPtr<ID3D12Resource> texture;
+    Check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&texture)), what);
+    return texture;
+}
+
+}  // namespace
+
+ComPtr<ID3D12Resource> MakeEyes(ID3D12Device* device, UINT width, UINT height, DXGI_FORMAT format) {
+    return Texture(device, width, height, format, D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, "CreateCommittedResource (the eyes)");
+}
+
+PresenterD3D12::~PresenterD3D12() { Release(); }
+
+void PresenterD3D12::Drew(const Pictures12& frame) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    // More than may be on their way: the game has stopped presenting. What is left over when it starts
+    // again is gone in as many Presents.
+    while (queued_.size() >= PresenterD3D11::kSlots) queued_.pop_front();
+    queued_.push_back({frame.eyes, frame.hud, frame});
+}
+
+std::optional<PresenterD3D12::Queued> PresenterD3D12::Next() {
+    const std::lock_guard<std::mutex> hold(lock_);
+    if (queued_.empty()) return std::nullopt;
+    Queued q = std::move(queued_.front());
+    queued_.pop_front();
+    if (!q.eyes) return std::nullopt;
+    return q;
+}
+
+bool PresenterD3D12::Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) {
+    const std::optional<Queued> frame = Next();
+    if (!presenter_.Wanted()) {
+        Release();
+        return false;
+    }
+    try {
+        return Show(device, queue, screen, mark, frame);
+    } catch (const std::exception& e) {
+        presenter_.Fail(e.what());
+        return false;
+    }
+}
+
+bool PresenterD3D12::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark,
+                          const std::optional<Queued>& frame) {
+    Use(device, queue);
+    Match(screen_, screen);
+    if (frame) Match(eyes_, frame->eyes.Get());
+    if (frame && frame->hud) Match(hud_, frame->hud.Get());
+    {
+        Submission& s = Open();
+        Copy(screen, D3D12_RESOURCE_STATE_PRESENT, screen_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+        if (frame) {
+            Copy(frame->eyes.Get(), frame->frame.eyesState, eyes_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+            s.eyes = frame->eyes;
+        }
+        if (frame && frame->hud) {
+            Copy(frame->hud.Get(), frame->frame.hudState, hud_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+            s.hud = frame->hud;
+        }
+        Submit(s);
+    }
+    ID3D11Resource* wrapped[3] = {screen_.wrapped.Get()};
+    UINT count = 1;
+    if (frame) wrapped[count++] = eyes_.wrapped.Get();
+    if (frame && frame->hud) wrapped[count++] = hud_.wrapped.Get();
+    on12_->AcquireWrappedResources(wrapped, count);
+    if (frame)
+        presenter_.TookAll(d3d11_.Get(), context_.Get(), eyes_.wrapped.Get(), frame->hud ? hud_.wrapped.Get() : screen_.wrapped.Get(), frame->frame.slot,
+                           frame->frame.eyesUpsideDown);
+    const bool drew = presenter_.Present(d3d11_.Get(), context_.Get(), screen_.wrapped.Get(), mark);
+    on12_->ReleaseWrappedResources(wrapped, count);
+    // It is this that puts Direct3D 11's work on the queue, before the copy to the screen.
+    context_->Flush();
+    if (drew) {
+        Submission& s = Open();
+        Copy(screen_.texture.Get(), D3D12_RESOURCE_STATE_COMMON, screen, D3D12_RESOURCE_STATE_PRESENT);
+        Submit(s);
+    }
+    return drew;
+}
+
+void PresenterD3D12::Use(ID3D12Device* device, ID3D12CommandQueue* queue) {
+    if (device_.Get() == device && queue_.Get() == queue) return;
+    Release();
+    const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+    IUnknown* const queues[1] = {queue};
+    Check(D3D11On12CreateDevice(device, 0, &level, 1, queues, 1, 0, &d3d11_, &context_, nullptr), "D3D11On12CreateDevice");
+    Check(d3d11_.As(&on12_), "ID3D11On12Device");
+    for (Submission& s : submissions_)
+        Check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&s.allocator)), "CreateCommandAllocator");
+    Check(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, submissions_[0].allocator.Get(), nullptr, IID_PPV_ARGS(&list_)), "CreateCommandList");
+    Check(list_->Close(), "Close (a new command list)");
+    Check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "CreateFence");
+    passed_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!passed_) throw std::runtime_error("3D on Direct3D 12: CreateEvent failed");
+    device_ = device;
+    queue_ = queue;
+}
+
+// A texture of ours to copy `from` into, of its size and format.
+void PresenterD3D12::Match(Shared& s, ID3D12Resource* from) {
+    const D3D12_RESOURCE_DESC desc = from->GetDesc();
+    if (s.texture && s.desc.Width == desc.Width && s.desc.Height == desc.Height && s.desc.Format == desc.Format) return;
+    if (desc.SampleDesc.Count > 1) throw std::runtime_error("3D on Direct3D 12: a picture of the game's is multisampled");
+    if (s.texture) {
+        // The GPU may still be reading the old one, and Direct3D 11 keeps what it wrapped until its next flush.
+        s.wrapped.Reset();
+        context_->ClearState();
+        context_->Flush();
+        Check(queue_->Signal(fence_.Get(), ++signalled_), "Signal");
+        WaitFor(signalled_);
+        s = {};
+    }
+    s.texture = Texture(device_.Get(), desc.Width, desc.Height, desc.Format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, "CreateCommittedResource (a layer)");
+    const D3D11_RESOURCE_FLAGS flags{D3D11_BIND_RENDER_TARGET, 0, 0, 0};
+    Check(on12_->CreateWrappedResource(s.texture.Get(), &flags, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COMMON, IID_PPV_ARGS(&s.wrapped)),
+          "CreateWrappedResource");
+    s.desc = desc;
+}
+
+PresenterD3D12::Submission& PresenterD3D12::Open() {
+    Submission& s = submissions_[next_];
+    next_ = (next_ + 1) % kSubmissions;
+    WaitFor(s.done);
+    s.eyes.Reset();
+    s.hud.Reset();
+    Check(s.allocator->Reset(), "Reset (a command allocator)");
+    Check(list_->Reset(s.allocator.Get(), nullptr), "Reset (a command list)");
+    return s;
+}
+
+void PresenterD3D12::Copy(ID3D12Resource* from, D3D12_RESOURCE_STATES fromState, ID3D12Resource* to, D3D12_RESOURCE_STATES toState) {
+    const auto move = [&](ID3D12Resource* r, D3D12_RESOURCE_STATES a, D3D12_RESOURCE_STATES b) {
+        if (a == b) return;
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition = {r, 0, a, b};
+        list_->ResourceBarrier(1, &barrier);
+    };
+    // A state that takes copies already (one of several readable ones at once) is left as it is.
+    const D3D12_RESOURCE_STATES source = fromState & D3D12_RESOURCE_STATE_COPY_SOURCE ? fromState : D3D12_RESOURCE_STATE_COPY_SOURCE;
+    move(from, fromState, source);
+    move(to, toState, D3D12_RESOURCE_STATE_COPY_DEST);
+    const D3D12_TEXTURE_COPY_LOCATION source0{from, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
+    const D3D12_TEXTURE_COPY_LOCATION dest0{to, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
+    list_->CopyTextureRegion(&dest0, 0, 0, 0, &source0, nullptr);
+    move(to, D3D12_RESOURCE_STATE_COPY_DEST, toState);
+    move(from, source, fromState);
+}
+
+void PresenterD3D12::Submit(Submission& s) {
+    Check(list_->Close(), "Close (a command list)");
+    ID3D12CommandList* const lists[1] = {list_.Get()};
+    queue_->ExecuteCommandLists(1, lists);
+    Check(queue_->Signal(fence_.Get(), ++signalled_), "Signal");
+    s.done = signalled_;
+}
+
+void PresenterD3D12::WaitFor(UINT64 value) {
+    if (fence_->GetCompletedValue() >= value) return;
+    Check(fence_->SetEventOnCompletion(value, passed_), "SetEventOnCompletion");
+    if (WaitForSingleObject(passed_, kGpuWaitMs) != WAIT_OBJECT_0) throw std::runtime_error("3D on Direct3D 12: the GPU did not finish a frame in 3 s");
+}
+
+void PresenterD3D12::Release() {
+    if (!device_) {
+        // Made in part and then refused.
+        list_.Reset(), fence_.Reset(), on12_.Reset(), context_.Reset(), d3d11_.Reset();
+        for (Submission& s : submissions_) s = {};
+        if (passed_) CloseHandle(passed_);
+        passed_ = nullptr;
+        return;
+    }
+    presenter_.LetGo();
+    eyes_.wrapped.Reset(), hud_.wrapped.Reset(), screen_.wrapped.Reset();
+    context_->ClearState();
+    context_->Flush();
+    // Past a hung GPU or a removed device there is nothing left to wait for.
+    if (SUCCEEDED(queue_->Signal(fence_.Get(), ++signalled_)) && fence_->GetCompletedValue() < signalled_ &&
+        SUCCEEDED(fence_->SetEventOnCompletion(signalled_, passed_)))
+        WaitForSingleObject(passed_, kGpuWaitMs);
+    eyes_ = {}, hud_ = {}, screen_ = {};
+    for (Submission& s : submissions_) s = {};
+    list_.Reset(), fence_.Reset(), on12_.Reset(), context_.Reset(), d3d11_.Reset(), queue_.Reset(), device_.Reset();
+    CloseHandle(passed_);
+    passed_ = nullptr;
+    signalled_ = 0;
+}
+
+}  // namespace uht::stereo

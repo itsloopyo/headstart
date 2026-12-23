@@ -24,6 +24,8 @@ public:
 
     // Copies `from`, a picture the size of the screen, into a layer. A multisampled one is resolved.
     void Take(Layer layer, ID3D11Texture2D* from);
+    // The same with `part` of a picture that is not multisampled.
+    void Take(Layer layer, ID3D11Texture2D* from, const D3D11_BOX& part);
 
     // The mouse pointer: straight BGRA already times its alpha, `width` x `height`, from the top left.
     void SetPointer(const void* bgra, int width, int height);

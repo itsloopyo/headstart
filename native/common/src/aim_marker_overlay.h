@@ -15,6 +15,9 @@
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct ID3D11Texture2D;
+struct ID3D12CommandQueue;
+struct ID3D12Device;
+struct ID3D12Resource;
 struct IDXGISwapChain;
 
 // The free look aim marker, core's mark (cameraunlock/rendering/aim_marker.h
@@ -53,6 +56,15 @@ struct Mark {
 // The overlay goes in now, as for WatchPresents. Once per process.
 using ComposeD3D11 = bool (*)(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const Mark& mark);
 void ComposeD3D11Frames(ComposeD3D11 compose);
+
+// The same for a game on Direct3D 12. `queue` is the one its swap chain presents on, and `screen` is in
+// the PRESENT state, in which it is to be left. A backend that cannot say which renderer the game draws
+// with asks for both.
+using ComposeD3D12 = bool (*)(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const Mark& mark);
+void ComposeD3D12Frames(ComposeD3D12 compose);
+
+// The renderer the overlay was chosen for; nothing before it is known. Any thread.
+std::optional<Renderer> OverlayRenderer();
 
 // Shows a swap chain that is not the game's from inside `compose`. Every swap chain of a process
 // presents through the hooked Present, which would draw the overlay on this one as well.

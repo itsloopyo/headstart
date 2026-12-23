@@ -40,6 +40,8 @@ struct Plan {
 //   3. Took(Hud): the HUD has been drawn over the nothing the call before left.
 //   4. Took(Right): the scene has been drawn again, from Separation to the right.
 //   5. Present packs the three.
+// An engine that draws both eyes into one picture and its HUD into another hands them over in
+// TookAll, just before Present, in place of 2 to 4.
 // 2 to 5 run on the thread that owns the immediate context. A frame that reaches Present without
 // them (a loading screen) is flat, and is still packed where the display splits the picture.
 class PresenterD3D11 {
@@ -55,6 +57,9 @@ public:
     // From the next frame on. A backend that learns it only once the game draws starts with a guess.
     void HudWrites(HudLayer hud);
 
+    // Whether the player has 3D on and nothing has failed. Any thread.
+    bool Wanted();
+
     // `screenAt` is the game's own distance to what sits on the screen, before the player's PopOut.
     std::optional<Plan> Begin(double screenAt);
 
@@ -66,12 +71,21 @@ public:
     // Before the first Present there is nothing to take the picture with, and the call does nothing.
     void Took(Step step, int slot);
 
+    // `eyes` has the left eye's picture on its left half and the right eye's on its right, `hud` the
+    // HUD drawn over nothing. Neither is multisampled. `upsideDown` is eyes whose first row is their bottom one.
+    void TookAll(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* eyes, ID3D11Texture2D* hud, int slot, bool upsideDown = false);
+
     // Packs the frame into `screen`, or into the picture of our own that the display takes and one eye
     // into `screen`. Answers whether it drew the marker on `screen` as well.
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark);
 
     // Why 3D went off for good in this process, once something Direct3D refused; empty while it has not.
     std::string Failure();
+    // That, from a step of the caller's own.
+    void Fail(const std::string& why);
+
+    // Lets go of everything held of Direct3D and of the screen and the mouse. The next Present starts afresh.
+    void LetGo();
 
 private:
     struct Frame {
@@ -82,7 +96,7 @@ private:
         float aimX = 0, aimY = 0;
         double aimDistance = 0;
     };
-    void Fail(const std::string& why);
+    void Use(ID3D11Device* device, ID3D11DeviceContext* context);
     void DrawPointer(ShaderConstants& constants);
     void ShowWide(Output output, const ShaderConstants& constants);
 
@@ -104,6 +118,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
     int taken_ = 0;  // how many of a frame's steps have come, in order
     int slot_ = 0;
+    bool upsideDown_ = false;
     bool saidShown_ = false;
     HCURSOR pointer_ = nullptr;
     PointerImage pointerImage_;
