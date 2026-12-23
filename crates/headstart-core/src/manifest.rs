@@ -1119,10 +1119,12 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
-    fn the_unity_backend_draws_3d() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/unity");
-        let text = std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap();
-        assert!(parse("unity", &folder.join(MANIFEST_NAME), &text).unwrap().stereo);
+    fn the_unity_and_unreal_backends_draw_3d() {
+        for name in ["unity", "unreal"] {
+            let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native").join(name);
+            let text = std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap();
+            assert!(parse(name, &folder.join(MANIFEST_NAME), &text).unwrap().stereo, "{name}");
+        }
     }
 
     #[test]

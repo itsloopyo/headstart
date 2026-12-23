@@ -2,6 +2,7 @@ name = "unreal"
 label = "Unreal backend"
 dll = "UniversalHeadTracking.Unreal.dll"
 dll_x86 = "UniversalHeadTracking.Unreal.x86.dll"
+stereo = true
 
 [[game]]
 detector = "unreal-engine"
