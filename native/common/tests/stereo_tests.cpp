@@ -33,6 +33,7 @@
 #include "stereo/stereo_pointer.h"
 #include "stereo/stereo_presenter.h"
 #include "stereo/stereo_settings.h"
+#include "stereo/stereo_split_d3d11.h"
 
 using namespace uht::stereo;
 using Microsoft::WRL::ComPtr;
@@ -598,6 +599,80 @@ void TestShared() {
     CHECK(g.presenter->Failure().empty());
 }
 
+// An engine that draws both eyes into a picture of ours and its HUD into the back buffer.
+void TestSplit() {
+    std::printf("-- the HUD kept apart from the back buffer\n");
+    Game g("Enabled=true\nOutput=half-side-by-side\n");
+    const auto eyes = g.gpu.Texture(Image(kW * 2, kH));
+    ComPtr<ID3D11RenderTargetView> eyesView;
+    g.gpu.device->CreateRenderTargetView(eyes.Get(), nullptr, &eyesView);
+    const auto held = [&] {
+        eyes.Get()->AddRef();
+        return eyes.Get()->Release();
+    };
+    const ULONG before = held();
+    ID3D11DeviceContext* const c = g.gpu.context.Get();
+    const auto clear = [&](ID3D11RenderTargetView* v, float r, float gr, float b, float a) {
+        const float color[4] = {r, gr, b, a};
+        c->ClearRenderTargetView(v, color);
+    };
+    {
+        SplitD3D11 split;
+        const auto present = [&] {
+            const std::optional<SplitD3D11::Pictures> p = split.Presenting(g.gpu.device.Get(), c, g.screen.Get());
+            const auto hud = p ? std::optional<Image>(g.gpu.Read(p->hud)) : std::nullopt;
+            CHECK(!p || p->eyes == eyes.Get());
+            split.Presented();
+            return hud;
+        };
+        clear(g.target.Get(), 0, 0.5f, 0, 1);
+        CHECK(!present() && !split.Ready());
+
+        split.Watch(eyes.Get());
+        CHECK(!split.Ready());
+        // The Present that takes it in is of a frame drawn before.
+        CHECK(!present() && split.Ready());
+
+        // A frame with the scene: the back buffer keeps what it had and the HUD is by itself.
+        c->OMSetRenderTargets(1, eyesView.GetAddressOf(), nullptr);
+        c->OMSetRenderTargets(1, g.target.GetAddressOf(), nullptr);
+        ComPtr<ID3D11RenderTargetView> bound;
+        c->OMGetRenderTargets(1, &bound, nullptr);
+        CHECK(bound && bound != g.target);
+        clear(g.target.Get(), 1, 0, 0, 0.5f);
+        const std::optional<Image> hud = present();
+        CHECK(hud && Same(hud->At(5, 5), {255, 0, 0}) && std::abs(hud->At(5, 5).a - 128) <= 1);
+        CHECK(Same(g.gpu.Read(g.screen.Get()).At(5, 5), {0, 128, 0}));
+
+        // The next one starts from nothing, and one without the scene goes to the back buffer.
+        clear(eyesView.Get(), 0, 0, 0, 1);
+        const std::optional<Image> empty = present();
+        CHECK(empty && Same(empty->At(5, 5), kBlack) && empty->At(5, 5).a == 0);
+        clear(g.target.Get(), 0, 0, 1, 1);
+        CHECK(!present() && Same(g.gpu.Read(g.screen.Get()).At(5, 5), {0, 0, 255}));
+
+        // A back buffer of another size is known from its first Present on.
+        g.screen = g.gpu.Texture(Image(kW + 8, kH));
+        g.gpu.device->CreateRenderTargetView(g.screen.Get(), nullptr, g.target.ReleaseAndGetAddressOf());
+        clear(eyesView.Get(), 0, 0, 0, 1);
+        CHECK(!present());
+        clear(eyesView.Get(), 0, 0, 0, 1);
+        const std::optional<Image> wider = present();
+        CHECK(wider && wider->w == kW + 8 && wider->At(5, 5).a == 0);
+
+        // Frames on their way when the engine is told to stop still count, and then it is let go.
+        split.Unwatch();
+        CHECK(!split.Ready());
+        clear(eyesView.Get(), 0, 0, 0, 1);
+        CHECK(present().has_value());
+        for (int i = 0; i < 12; ++i) CHECK(!present());
+        clear(eyesView.Get(), 0, 0, 0, 1);
+        CHECK(!present());
+    }
+    CHECK(held() == before);
+}
+
+// Both eyes in one picture and the HUD in another, handed over just before Present.
 void TestTookAll() {
     std::printf("-- both eyes from one picture\n");
     Game g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
@@ -1056,6 +1131,7 @@ int main() {
     Run("TestPackedPoints", TestPackedPoints);
     Run("TestPresenter", TestPresenter);
     Run("TestShared", TestShared);
+    Run("TestSplit", TestSplit);
     Run("TestTookAll", TestTookAll);
     Run("TestDirect3D12", TestDirect3D12);
     Run("TestDrawnAhead", TestDrawnAhead);
