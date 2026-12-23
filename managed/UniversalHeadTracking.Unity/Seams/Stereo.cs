@@ -49,6 +49,8 @@ namespace UniversalHeadTracking.Unity
         private readonly List<bool> _flat = new List<bool>();
         private int _scene;
         private bool _fullView;
+        // HUD cameras that draw over the whole scene for this frame, and the depths the game has them at.
+        private readonly List<KeyValuePair<Camera, float>> _raised = new List<KeyValuePair<Camera, float>>();
         // HUD cameras whose HDR was on: an HDR buffer has no alpha, so their layer would have no cover.
         private readonly List<Camera> _hdr = new List<Camera>();
 
@@ -70,6 +72,7 @@ namespace UniversalHeadTracking.Unity
         {
             public float Horizon;
             public float ScreenAt;
+            public float Hud;
         }
 
         /// <summary>Whether this frame is drawn in 3D.</summary>
@@ -147,6 +150,7 @@ namespace UniversalHeadTracking.Unity
                 Ui(Property("QualitySettings", "activeColorSpace") == "Linear", UiBlend.AlphaSquared());
             }
             Collect();
+            if (_pipeline == null && _fullView) RaiseHud();
             StereoLayers layers = StereoLayers.Of(_depths, _flat);
             _scene = layers.Scene == 0 || _pipeline == null ? layers.Scene : _cameras.Count;
             // Two players' views side by side cannot be apart by one distance.
@@ -171,7 +175,7 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Where the crosshair is in the left eye's picture (0 to 1, from the top left) and how far off what it is on is.</summary>
         public void AimAt(float x, float y, float distance)
         {
-            if (On) Aim(_slot, x, y, distance, out _plan);
+            if (On) Aim(_slot, x, y, distance, ref _plan);
         }
 
         // Which cameras are drawn for each eye, when that changes: the first thing to know of a picture that is flat.
@@ -219,6 +223,24 @@ namespace UniversalHeadTracking.Unity
             }
         }
 
+        private void RaiseHud()
+        {
+            for (int at; (at = StereoLayers.HudUnderScene(_depths, _flat, out float over)) >= 0;)
+            {
+                Camera c = _cameras[at];
+                _raised.Add(new KeyValuePair<Camera, float>(c, c.depth));
+                c.depth = over;
+                _cameras.RemoveAt(at);
+                _depths.RemoveAt(at);
+                _flat.RemoveAt(at);
+                int to = _depths.Count;
+                while (_depths[to - 1] > over) to--;
+                _cameras.Insert(to, c);
+                _depths.Insert(to, over);
+                _flat.Insert(to, true);
+            }
+        }
+
         private void TakeOffHdr(Camera c)
         {
             if (!(bool)Hdr.GetValue(c, null)) return;
@@ -249,6 +271,11 @@ namespace UniversalHeadTracking.Unity
         {
             _temporal?.Release();
             _pipelineUi?.GiveBack();
+            foreach (KeyValuePair<Camera, float> c in _raised)
+            {
+                if (c.Key != null) c.Key.depth = c.Value;
+            }
+            _raised.Clear();
         }
 
         /// <summary>A camera is about to draw, with the head pose on it already.</summary>
@@ -266,20 +293,20 @@ namespace UniversalHeadTracking.Unity
             float across = cam.projectionMatrix.m00;
             float move;
             if (!cam.orthographic) move = 2f * _plan.Horizon * _plan.ScreenAt / across;
-            // Drawn with the scene but level with the HUD (StereoLayers): held on the screen itself.
-            else if (_pipeline != null || AfterDepth(at)) move = 2f * _plan.Horizon / across;
+            // A HUD camera that is drawn with the scene is held where the HUD is.
+            else if (OverDepth(at)) move = 2f * (_plan.Horizon - _plan.Hud) / across;
             else return;
             MoveRight(cam, move);
         }
 
-        // Whether nothing with depth draws after the scene's camera `at`.
-        private bool AfterDepth(int at)
+        // Whether the scene's camera `at` draws over one with depth, and is no background.
+        private bool OverDepth(int at)
         {
-            for (int i = at; i < _scene; i++)
+            for (int i = 0; i < at; i++)
             {
-                if (!_flat[i]) return false;
+                if (!_flat[i]) return true;
             }
-            return true;
+            return false;
         }
 
         /// <summary>A camera has drawn, and the head pose is still on it.</summary>
@@ -426,6 +453,6 @@ namespace UniversalHeadTracking.Unity
         private static extern int Begin(float screenM, out Plan plan);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern void Aim(int slot, float x, float y, float distance, out Plan plan);
+        private static extern void Aim(int slot, float x, float y, float distance, ref Plan plan);
     }
 }

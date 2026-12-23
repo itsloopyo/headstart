@@ -33,6 +33,34 @@ namespace UniversalHeadTracking.Unity.Runtime
             return layers;
         }
 
+        /// <summary>
+        /// The last HUD camera that draws between two of the scene's (The Forest's, under the camera of
+        /// its prompts), with the depth at which it draws over them all instead; -1 when there is none.
+        /// One that has no camera with depth beneath it is a background and stays where it is.
+        /// </summary>
+        public static int HudUnderScene(IList<float> depths, IList<bool> flat, out float over)
+        {
+            over = 0f;
+            int last = depths.Count - 1;
+            while (last >= 0 && flat[last]) last--;
+            if (last < 0) return -1;
+            int hud = last - 1;
+            while (hud >= 0 && !(flat[hud] && depths[hud] < depths[last] && HasDepthBeneath(depths, flat, hud))) hud--;
+            if (hud < 0) return -1;
+            if (last == depths.Count - 1) over = depths[last] + 1f;
+            else if (!Between(depths[last], depths[last + 1], out over)) return -1;
+            return hud;
+        }
+
+        private static bool HasDepthBeneath(IList<float> depths, IList<bool> flat, int at)
+        {
+            for (int i = 0; i < at; i++)
+            {
+                if (!flat[i] && depths[i] < depths[at]) return true;
+            }
+            return false;
+        }
+
         private static bool Between(float a, float b, out float middle)
         {
             middle = a + (b - a) / 2f;

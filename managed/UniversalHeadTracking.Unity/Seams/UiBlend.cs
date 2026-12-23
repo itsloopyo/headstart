@@ -11,13 +11,20 @@ namespace UniversalHeadTracking.Unity
     /// <summary>
     /// How this Unity's own UI material leaves its cover in a picture's alpha. Older ones blend colour
     /// and alpha alike by (source alpha, 1 - source alpha), which writes the cover times itself; newer
-    /// ones write the cover. Seen by drawing once with it at half cover.
+    /// ones write the cover. Seen by drawing once with it at half cover. A game built without Unity's UI
+    /// shader draws its HUD with a kit of its own (The Forest's NGUI), and those blend as the older ones do.
     /// </summary>
     internal static class UiBlend
     {
         public static bool AlphaSquared()
         {
             var ui = (Material)Call(typeof(Canvas), null, "GetDefaultCanvasMaterial");
+            // What stands in for a shader that is not in the build is not supported either.
+            if (!(bool)typeof(Shader).GetProperty("isSupported").GetValue(ui.shader, null))
+            {
+                Log.Line("3d: the game is built without Unity's UI shader, so its HUD is taken to leave its cover's square in alpha");
+                return true;
+            }
             var target = (RenderTexture)Activator.CreateInstance(typeof(RenderTexture), 4, 4, 0);
             var read = new Texture2D(4, 4, TextureFormat.ARGB32, false);
             PropertyInfo active = typeof(RenderTexture).GetProperty("active", BindingFlags.Public | BindingFlags.Static);

@@ -51,6 +51,31 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.True(all.SplitDepth > 0f);
         }
 
+        [Fact]
+        public void A_hud_camera_under_one_with_depth_goes_over_it()
+        {
+            // The Forest: the world, the HUD, the prompts that stand in the world.
+            Assert.Equal(1, StereoLayers.HudUnderScene(new[] { 0f, 1f, 2f }, new[] { false, true, false }, out float over));
+            Assert.True(over > 2f);
+            // Under a HUD camera that is over the scene already.
+            Assert.Equal(1, StereoLayers.HudUnderScene(new[] { 0f, 1f, 2f, 3f }, new[] { false, true, false, true }, out over));
+            Assert.InRange(over, 2.0001f, 2.9999f);
+            // The last of two, so that the first goes under it in its turn.
+            Assert.Equal(2, StereoLayers.HudUnderScene(new[] { 0f, 1f, 2f, 3f }, new[] { false, true, true, false }, out over));
+        }
+
+        [Fact]
+        public void A_background_or_a_hud_over_everything_stays_where_it_is()
+        {
+            Assert.Equal(-1, StereoLayers.HudUnderScene(new[] { -1f, 0f, 1f }, new[] { true, false, false }, out _));
+            Assert.Equal(-1, StereoLayers.HudUnderScene(new[] { 0f, 1f }, new[] { false, true }, out _));
+            Assert.Equal(-1, StereoLayers.HudUnderScene(new[] { 0f, 1f }, new[] { true, true }, out _));
+            Assert.Equal(-1, StereoLayers.HudUnderScene(new float[0], new bool[0], out _));
+            // Level with a camera with depth, which may draw before it or after.
+            Assert.Equal(-1, StereoLayers.HudUnderScene(new[] { 0f, 0f, 1f }, new[] { false, true, false }, out _));
+            Assert.Equal(-1, StereoLayers.HudUnderScene(new[] { 0f, 1f, 1f }, new[] { false, true, false }, out _));
+        }
+
         // No float lies between the two, so no camera of ours can draw between them.
         [Fact]
         public void Depths_a_rounding_step_apart_count_as_level()

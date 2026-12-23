@@ -87,7 +87,7 @@ std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
     if (!settings.enabled) return std::nullopt;
     const std::lock_guard<std::mutex> hold(lock_);
     if (!failure_.empty()) return std::nullopt;
-    const Plan plan{{settings.depth / 100, screenAt * settings.popOut}, next_};
+    const Plan plan{{settings.depth / 100, screenAt * settings.popOut}, next_, settings.hudDepth / 100};
     next_ = (next_ + 1) % kSlots;
     frames_[plan.slot] = {settings, plan.depth, hud_};
     return plan;

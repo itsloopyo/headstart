@@ -32,6 +32,8 @@ struct HudLayer {
 struct Plan {
     Depth depth;
     int slot = 0;
+    // The disparity of the HUD, for a part of it that is drawn with the scene, once for each eye.
+    double hud = 0;
 };
 
 // The 3D of a game on Direct3D 11 that draws its frame twice. In order:
