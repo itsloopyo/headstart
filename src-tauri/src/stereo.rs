@@ -82,11 +82,12 @@ pub fn file_in(dir: &Path) -> PathBuf {
     dir.join("games").join("stereo.settings")
 }
 
-/// Has the file at `path` hold `stereo`. One that does already is left alone.
+/// Has the file at `path` hold `stereo`. One that does already is left alone, and none is made for
+/// 3D that is off, which is what a game with no file takes it for.
 pub fn put(path: &Path, stereo: &Stereo) -> Result<(), String> {
     let text = stereo.text();
     let there = read(path).map_err(|e| e.to_string())?;
-    if there.as_deref() == Some(text.as_bytes()) {
+    if there.as_deref() == Some(text.as_bytes()) || there.is_none() && !stereo.enabled {
         return Ok(());
     }
     let folder = path.parent().expect("the 3D settings are in a folder");

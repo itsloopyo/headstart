@@ -277,7 +277,7 @@ mod tests {
         let app = auto_app();
         let SettingsState::Ready { view } = app.settings_state() else { panic!("the settings read") };
         let path = std::path::PathBuf::from(&view.path);
-        std::fs::write(&path, format!("version = {}\n\n[stereo]\noutput = \"top-bottom\"\n", settings::VERSION)).unwrap();
+        std::fs::write(&path, format!("version = {}\n\n[stereo]\nenabled = true\noutput = \"top-bottom\"\n", settings::VERSION)).unwrap();
         app.reload_with(|| slot(settings::Store::load(path.clone())));
         let told = std::fs::read_to_string(crate::stereo::file_in(path.parent().unwrap())).unwrap();
         assert!(told.contains("Output=top-bottom"), "{told}");

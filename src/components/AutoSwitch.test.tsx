@@ -207,7 +207,10 @@ describe("the Auto inject and Auto webcam switches", () => {
     read();
     await show(settings());
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    await show({ ...settings(), stereo: { ...stereoOff(), unwritten: "making C:\\R\\games: Access is denied." } });
+    const unwritten = "making C:\\R\\games: Access is denied.";
+    await show({ ...settings(), stereo: { ...stereoOff(), unwritten } });
+    expect(container.querySelector('[role="alert"]'), "with 3D off nothing is missing").toBeNull();
+    await show({ ...settings(), stereo: { ...stereoOff(), enabled: true, unwritten } });
     expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not pass your 3D settings on to your games.making C:\\R\\games: Access is denied.");
   });
 

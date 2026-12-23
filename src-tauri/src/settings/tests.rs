@@ -1105,9 +1105,34 @@ fn told_games(store: &Store) -> Option<String> {
 }
 
 #[test]
+fn the_games_get_no_3d_file_until_3d_is_turned_on_and_are_told_of_it_going_off() {
+    let mut store = Store::load(path_in(&temp_dir())).unwrap();
+    store.write_stereo().unwrap();
+    store.change(&set(Setting::StereoDepth(3.0))).unwrap();
+    store.change(&set(Setting::StereoEnabled(false))).unwrap();
+    store.change(&Edit::Reset { key: Key::StereoEnabled }).unwrap();
+    store.write_stereo().unwrap();
+    let games = store.path.with_file_name("games");
+    assert!(!games.exists(), "3D was never turned on");
+    store.change(&set(Setting::StereoEnabled(true))).unwrap();
+    let told = told_games(&store).unwrap();
+    assert!(told.contains("Enabled=true\n") && told.contains("Depth=3\n"), "{told}");
+    store.change(&Edit::Reset { key: Key::StereoEnabled }).unwrap();
+    assert!(told_games(&store).unwrap().contains("Enabled=false\n"), "a running game reads it again");
+    store.change(&set(Setting::StereoDepth(4.0))).unwrap();
+    assert!(told_games(&store).unwrap().contains("Depth=4\n"));
+    std::fs::write(games.join("stereo.settings"), told).unwrap();
+    store.write_stereo().unwrap();
+    assert!(told_games(&store).unwrap().contains("Enabled=false\n"), "3D was turned off by hand while HeadStart was closed");
+}
+
+#[test]
 fn each_3d_setting_is_kept_and_told_to_the_games_until_reset() {
     let mut store = Store::load(path_in(&temp_dir())).unwrap();
     assert_eq!(store.view().stereo.values, Stereo::default());
+    // The games have a file of them once 3D has been on.
+    store.change(&set(Setting::StereoEnabled(true))).unwrap();
+    store.change(&Edit::Reset { key: Key::StereoEnabled }).unwrap();
     for (key, value, line, told, default) in [
         ("stereo_enabled", "true", "enabled = true", "Enabled=true", "Enabled=false"),
         ("stereo_output", "\"red-cyan\"", "output = \"red-cyan\"", "Output=red-cyan", "Output=half-side-by-side"),
@@ -1201,29 +1226,35 @@ fn a_start_writes_the_3d_settings_the_games_lack_or_have_wrong() {
 #[test]
 fn a_3d_change_the_games_cannot_be_told_of_is_not_made() {
     let dir = temp_dir();
-    let mut store = Store::load(path_in(&dir)).unwrap();
     // A file where the games' folder goes makes every write there fail.
     std::fs::write(dir.join("games"), "").unwrap();
+    let mut store = Store::load(path_in(&dir)).unwrap();
+    assert!(matches!(store.change(&set(Setting::StereoEnabled(true))), Err(ChangeError::Failed { .. })));
+    assert!(!store.path.exists() && !store.file().stereo().enabled);
+
+    std::fs::write(&store.path, format!("version = {VERSION}\n\n[stereo]\nenabled = true\n")).unwrap();
+    let mut store = Store::load(path_in(&dir)).unwrap();
     let why = store.write_stereo().unwrap_err();
     assert!(why.contains("games"), "{why}");
     assert_eq!(store.view().stereo.unwritten, Some(why), "the page says so");
-    assert!(matches!(store.change(&set(Setting::StereoEnabled(true))), Err(ChangeError::Failed { .. })));
-    assert!(!store.path.exists() && !store.file().stereo().enabled);
+    assert!(matches!(store.change(&set(Setting::StereoDepth(3.0))), Err(ChangeError::Failed { .. })));
     store.change(&set(Setting::AutoMode(true))).unwrap();
     assert!(store.view().stereo.unwritten.is_some(), "a setting of another kind is kept, and settles nothing");
     std::fs::remove_file(dir.join("games")).unwrap();
-    store.change(&set(Setting::StereoEnabled(true))).unwrap();
+    store.change(&set(Setting::StereoDepth(3.0))).unwrap();
     assert_eq!(store.view().stereo.unwritten, None);
-    assert!(told_games(&store).unwrap().contains("Enabled=true"));
+    let told = told_games(&store).unwrap();
+    assert!(told.contains("Enabled=true\n") && told.contains("Depth=3\n"), "{told}");
 }
 
 #[test]
 fn a_3d_change_that_settings_toml_does_not_take_is_taken_back_from_the_games() {
     let dir = temp_dir();
     let mut store = Store::load(path_in(&dir)).unwrap();
-    store.change(&set(Setting::StereoDepth(3.0))).unwrap();
+    store.change(&set(Setting::StereoEnabled(true))).unwrap();
     let (kept, told) = (written(&store), told_games(&store));
+    assert!(told.is_some());
     std::fs::create_dir(dir.join("settings.toml.tmp")).unwrap();
-    assert!(matches!(store.change(&set(Setting::StereoEnabled(true))), Err(ChangeError::Failed { .. })));
+    assert!(matches!(store.change(&set(Setting::StereoDepth(3.0))), Err(ChangeError::Failed { .. })));
     assert_eq!((written(&store), told_games(&store)), (kept, told));
 }
