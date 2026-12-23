@@ -26,6 +26,7 @@
 #include "stereo/stereo_split_d3d11.h"
 #include "stereo/stereo_split_d3d12.h"
 #include "stereo_engine.h"
+#include "stereo_rules.h"
 
 // 3D on Unreal Engine 4 and 5: both eyes are drawn as two views of one view family, as the engine
 // draws two players, so shadows, particles and the scene are updated once a frame.
@@ -49,7 +50,7 @@ struct AimedAt {
 };
 using AimFn = std::function<std::optional<AimedAt>(double scaleX, double scaleY)>;
 
-class Stereo {
+class Stereo : private EngineSettings {
 public:
     // `discovery`, `refl` and `code` must outlive it. Throws when the build has none of what it needs
     // that can be told before a frame is drawn. One for the process.
@@ -116,13 +117,13 @@ private:
     void* Calc(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
     void CheckViews(std::uintptr_t left, std::uintptr_t right);
     void CheckBarriers();
-    std::int32_t Setting(const wchar_t* name) const;
+    std::int32_t Get(const wchar_t* name) override;
+    void Set(const wchar_t* name, std::int32_t value) override;
+    void Unset(const wchar_t* name) override;
+    bool Finish() override;
     void Command(const std::wstring& line);
-    bool FinishFrames();
-    bool DrawsHdr() const;
+    bool DrawsHdr();
     void HoldSettings();
-    bool GiveSettingsBack();
-    void SetSetting(const wchar_t* name, std::int32_t value);
     Share ShareNow() const;
     void SetShare(const Share& s);
     void SwapViewStates();
@@ -185,12 +186,7 @@ private:
     std::uintptr_t spare_ = 0;
     std::uintptr_t keptAt_ = 0;  // the engine's field that keeps the target from the garbage collector
     Target target_;
-    struct Held {
-        std::size_t setting;
-        std::int32_t was;  // what the game has it at
-        int times;
-    };
-    std::vector<Held> held_;
+    HeldSettings held_;
     bool composes_ = false;
     bool direct3D12_ = false;
     bool checked_ = false;     // the two views were seen side by side

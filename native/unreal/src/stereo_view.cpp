@@ -41,16 +41,9 @@ constexpr int kCalcLooks = 600;
 constexpr int kSizeLooks = 600;
 // Draws between two looks at the engine's settings, which the game's menu may change while 3D is on.
 constexpr int kSettingsEvery = 60;
-// A game that sets one of them back this often will not have it held.
-constexpr int kHoldTimes = 20;
 constexpr int kUnanswered = 600;
 constexpr USHORT kStackDepth = 32;
 
-// An engine setting that does not go with two views a frame, and what it is held at while 3D is on.
-struct HeldSetting {
-    const wchar_t* name;
-    std::int32_t value;
-};
 // Trepang2 (4.27) turns r.HZBOcclusion on, and with two views the first one's answers come out wrong: whole
 // meshes went missing from the left eye alone as the head leaned. Both eyes are right with the hardware
 // queries the engine uses by default.
@@ -144,7 +137,7 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
                const std::atomic<HWND>& window, AimFn aim)
     : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)),
       // Slate blends the cover it draws into alpha as it does its colours, in the values the screen shows.
-      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn) {
+      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings) {
     if (g_stereo) throw std::logic_error("a second Stereo");
     std::string why;
     shareAt_ = ue::FindViewportShare(refl, why);
@@ -342,8 +335,7 @@ void Stereo::Unwatch() {
     else split_.Unwatch();
 }
 
-// 0 as well where the engine has no setting of that name.
-std::int32_t Stereo::Setting(const wchar_t* name) const {
+std::int32_t Stereo::Get(const wchar_t* name) {
     const std::wstring asking = name;
     const EngineString asked(asking);
     cu::ScriptFunction::Frame f(getSetting_);
@@ -360,11 +352,13 @@ void Stereo::Command(const std::wstring& line) {
     f.Call(system_);
 }
 
-void Stereo::SetSetting(const wchar_t* name, std::int32_t value) {
+void Stereo::Set(const wchar_t* name, std::int32_t value) {
     Command(std::wstring(name) + L" " + std::to_wstring(value));
-    const std::int32_t now = Setting(name);
+    const std::int32_t now = Get(name);
     log::Line("3d: %ls %d%s", name, now, now == value ? "" : ", which the engine did not change as asked");
 }
+
+void Stereo::Unset(const wchar_t* name) { Command(std::wstring(L"unsetcvar ") + name); }
 
 // UE 5.8 can be told to order the GPU's work by enhanced barriers. A picture under those has a layout in
 // place of the state SplitD3D12 follows. 1 is the older kind, and what the engine comes with.
@@ -387,7 +381,7 @@ void Stereo::CheckBarriers() {
 // The render thread reads a setting at more than one point of a frame. A change between two of them leaves what
 // the first began: the boxes r.HZBOcclusion has tested then outlive the memory they are in, and the game dies
 // once it is on again. To read a picture back, the engine first finishes every frame it was handed.
-bool Stereo::FinishFrames() {
+bool Stereo::Finish() {
     const std::uintptr_t context = cu::Live(d_.objects, client_, clientIndex_) ? client_ : 0;
     const std::uintptr_t picture = context ? NewTarget(context, 1, 1, readable_) : 0;
     if (!picture) return false;
@@ -401,8 +395,8 @@ bool Stereo::FinishFrames() {
 }
 
 // Its setting stays on from a screen that takes HDR to one that does not, where it does nothing.
-bool Stereo::DrawsHdr() const {
-    if (!system_ || !Setting(L"r.HDR.EnableHDROutput")) return false;
+bool Stereo::DrawsHdr() {
+    if (!system_ || !Get(L"r.HDR.EnableHDROutput")) return false;
     if (!userSettings_) return true;
     cu::ScriptFunction::Frame f(takesHdr_);
     f.Call(userSettings_);
@@ -413,36 +407,7 @@ void Stereo::HoldSettings() {
     // The engine lays its interface over the scene itself then, in a back buffer of brightnesses and not of colours.
     if (DrawsHdr())
         throw std::runtime_error("the game's HDR output is on, which 3D does not draw; turn HDR off in the game's settings and start the game again");
-    if (!holds_) return;
-    bool finished = false;
-    for (std::size_t i = 0; i < std::size(kHeldSettings); ++i) {
-        const std::int32_t now = Setting(kHeldSettings[i].name);
-        auto held = std::ranges::find(held_, i, &Held::setting);
-        if (now == kHeldSettings[i].value || (held != held_.end() && held->times == kHoldTimes)) continue;
-        // Between two levels there is no world to ask the engine from, and a later look does this.
-        if (!finished && !(finished = FinishFrames())) return;
-        if (held == held_.end()) held = held_.insert(held_.end(), {i, now, 0});
-        // What the game's menu set it to since is what the game gets back.
-        held->was = now;
-        ++held->times;
-        SetSetting(kHeldSettings[i].name, kHeldSettings[i].value);
-    }
-}
-
-bool Stereo::GiveSettingsBack() {
-    if (held_.empty()) return true;
-    if (!FinishFrames()) return false;
-    for (const Held& h : held_) {
-        const wchar_t* const name = kHeldSettings[h.setting].name;
-        SetSetting(name, h.was);
-        // A setting set by the console is closed to the game's own menus from then on. Newer engines take that
-        // back with this, and older ones do not know it and do nothing. Where the game had set it by the console
-        // itself, that is taken back too.
-        Command(std::wstring(L"unsetcvar ") + name);
-        if (Setting(name) != h.was) SetSetting(name, h.was);
-    }
-    held_.clear();
-    return true;
+    if (holds_) held_.Hold();
 }
 
 Stereo::Share Stereo::ShareNow() const {
@@ -543,7 +508,7 @@ bool Stereo::Prepare(void* viewport) {
 
 void Stereo::LetGo() {
     if (!Holds()) return;
-    if (!GiveSettingsBack()) {
+    if (!held_.GiveBack()) {
         // Between two levels there is no world to ask the engine from, and a later Draw does this.
         if (++unanswered_ == kUnanswered) log::Line("3d: stays in the game until the engine can be asked to take its settings back");
         return;
