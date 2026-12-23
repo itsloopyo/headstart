@@ -335,10 +335,11 @@ void TestPointer() {
     CHECK(Same(i.At(50, 12), kWhite) && Same(i.At(51, 12), kWhite) && Same(i.At(53, 12), kBlue) && Same(i.At(20, 12), kRed));
 }
 
-// Windows' own arrow and text pointers: an alpha or colour one, and one that inverts what is under it.
+// Windows' own arrow, text and hand pointers (IDC_*, which are not wide in every backend's build): alpha or
+// colour ones, and one that inverts what is under it.
 void TestPointerImage() {
     std::printf("-- the mouse pointer's picture\n");
-    for (const LPCWSTR name : {IDC_ARROW, IDC_IBEAM, IDC_HAND}) {
+    for (const LPCWSTR name : {MAKEINTRESOURCEW(32512), MAKEINTRESOURCEW(32513), MAKEINTRESOURCEW(32649)}) {
         const HCURSOR cursor = LoadCursorW(nullptr, name);
         const PointerImage i = *ImageOf(cursor);
         CHECK(i.width >= 16 && i.height >= 16 && i.bgra.size() == static_cast<std::size_t>(i.width) * static_cast<std::size_t>(i.height));
