@@ -3,7 +3,7 @@
 
 //! A made-up SteamVR and game, for tests.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::head::Matrix;
@@ -14,16 +14,22 @@ pub const LEVEL: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0
 /// Turned 90 degrees to the right of [`LEVEL`] and 10 cm to its left.
 pub const TURNED: Matrix = [[0.0, 0.0, -1.0, -0.1], [0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]];
 
-/// A [`Running`], where its headset is and where the screen in it was last placed.
+/// A [`Running`], where its headset is and where the screen in it was last placed, and the game
+/// [`Playing`] there.
 pub struct Seen {
     pub joined: AtomicBool,
     pub head: Mutex<Matrix>,
     pub placed: Mutex<Option<Matrix>>,
+    /// The game shows no new frames: it loads, or is minimised.
+    pub stands_still: AtomicBool,
+    /// The game took its picture back.
+    pub took_back: AtomicBool,
+    frames: AtomicU64,
 }
 
 impl Default for Seen {
     fn default() -> Seen {
-        Seen { joined: AtomicBool::new(false), head: Mutex::new(LEVEL), placed: Mutex::new(None) }
+        Seen { joined: AtomicBool::new(false), head: Mutex::new(LEVEL), placed: Mutex::new(None), stands_still: AtomicBool::new(false), took_back: AtomicBool::new(false), frames: AtomicU64::new(1) }
     }
 }
 
@@ -76,14 +82,16 @@ impl Drop for Up {
     }
 }
 
-/// A game whose every read finds a new frame.
-#[derive(Default)]
-pub struct Playing(u64);
+/// A game whose every read finds a new frame, until it stands still.
+pub struct Playing(pub Arc<Seen>);
 
 impl Pictures for Playing {
     fn read(&mut self, _: u32) -> Result<Block, String> {
-        self.0 += 1;
-        Ok(Block::Picture(Picture { handle: 7, width: 3840, height: 1080, frames: self.0 }))
+        if self.0.took_back.load(Ordering::SeqCst) {
+            return Ok(Block::Empty);
+        }
+        let new = u64::from(!self.0.stands_still.load(Ordering::SeqCst));
+        Ok(Block::Picture(Picture { handle: 7, width: 3840, height: 1080, frames: self.0.frames.fetch_add(new, Ordering::SeqCst) }))
     }
     fn keep(&mut self, _: &[u32]) {}
 }

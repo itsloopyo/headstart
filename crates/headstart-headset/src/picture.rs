@@ -66,8 +66,9 @@ mod mapped {
     use std::io;
     use std::sync::atomic::{fence, AtomicU32, Ordering};
 
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows_sys::Win32::System::Memory::{MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
     use super::{parse, Block, Pictures, BYTES};
 
@@ -75,17 +76,51 @@ mod mapped {
     const TRIES: usize = 8;
     const SEQUENCE_AT: usize = 8;
 
+    /// A running game, which its block outlives here.
+    struct Game(HANDLE);
+
+    impl Game {
+        /// None once it has exited.
+        fn open(pid: u32) -> io::Result<Option<Game>> {
+            // SAFETY: no pointers.
+            let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+            if process.is_null() {
+                let e = io::Error::last_os_error();
+                return if e.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) { Ok(None) } else { Err(e) };
+            }
+            Ok(Some(Game(process)))
+        }
+
+        fn runs(&self) -> io::Result<bool> {
+            // SAFETY: the process is open to wait for, for as long as self.
+            match unsafe { WaitForSingleObject(self.0, 0) } {
+                WAIT_TIMEOUT => Ok(true),
+                WAIT_OBJECT_0 => Ok(false),
+                _ => Err(io::Error::last_os_error()),
+            }
+        }
+    }
+
+    impl Drop for Game {
+        fn drop(&mut self) {
+            // SAFETY: open, and only this has it.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
     struct View {
+        game: Game,
         mapping: HANDLE,
         at: MEMORY_MAPPED_VIEW_ADDRESS,
     }
 
-    // SAFETY: a mapping's handle and its view belong to the process, not to a thread.
+    // SAFETY: a process's or a mapping's handle and its view belong to the process, not to a thread.
     unsafe impl Send for View {}
 
     impl View {
-        /// None while the process has made no block.
+        /// None while the process has made no block, and once it has exited.
         fn open(pid: u32) -> io::Result<Option<View>> {
+            let Some(game) = Game::open(pid)? else { return Ok(None) };
             let name: Vec<u16> = format!("Local\\HeadStart.Stereo.{pid}\0").encode_utf16().collect();
             // SAFETY: the name is NUL-terminated.
             let mapping = unsafe { OpenFileMappingW(FILE_MAP_READ, 0, name.as_ptr()) };
@@ -101,10 +136,13 @@ mod mapped {
                 unsafe { CloseHandle(mapping) };
                 return Err(e);
             }
-            Ok(Some(View { mapping, at }))
+            Ok(Some(View { game, mapping, at }))
         }
 
         fn read(&self) -> Result<Block, String> {
+            if !self.game.runs().map_err(|e| format!("looking whether the game still runs: {e}"))? {
+                return Ok(Block::Empty);
+            }
             let bytes = self.at.Value.cast::<u8>();
             // SAFETY: the view holds BYTES bytes, page aligned, for as long as self.
             let sequence = unsafe { &*bytes.add(SEQUENCE_AT).cast::<AtomicU32>() };
@@ -198,6 +236,32 @@ mod mapped {
                 CloseHandle(mapping);
             }
             assert_eq!(pictures.read(pid), Ok(Block::Empty), "the block goes with the game");
+        }
+
+        /// The block outlives a game that is killed or crashes for as long as it is open here.
+        #[test]
+        fn a_picture_is_gone_with_the_process_that_left_it() {
+            let mut game = std::process::Command::new("cmd").args(["/d", "/c", "pause"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+            let pid = game.id();
+            let name: Vec<u16> = format!("Local\\HeadStart.Stereo.{pid}\0").encode_utf16().collect();
+            let mapping = unsafe { CreateFileMappingW(INVALID_HANDLE_VALUE, std::ptr::null(), PAGE_READWRITE, 0, BYTES as u32, name.as_ptr()) };
+            let block = unsafe { MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, BYTES) };
+            assert!(!block.Value.is_null());
+            let picture = Picture { handle: 9, width: 5120, height: 1440, frames: 7 };
+            unsafe { std::ptr::copy_nonoverlapping(super::super::tests::block(2, &picture).as_ptr(), block.Value.cast::<u8>(), BYTES) };
+            let mut pictures = Mapped::default();
+            for _ in 0..2 {
+                assert_eq!(pictures.read(pid), Ok(Block::Picture(picture)));
+            }
+            game.kill().unwrap();
+            game.wait().unwrap();
+            for _ in 0..2 {
+                assert_eq!(pictures.read(pid), Ok(Block::Empty));
+            }
+            unsafe {
+                UnmapViewOfFile(block);
+                CloseHandle(mapping);
+            }
         }
     }
 }

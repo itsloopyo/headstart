@@ -21,7 +21,8 @@ const RETRY: Duration = Duration::from_secs(3);
 /// Twice as long after each refusal up to this. Each time SteamVR's library is loaded again it
 /// leaves a little behind.
 const RETRY_REFUSED: Duration = Duration::from_secs(10);
-/// A picture whose frame count has stood still this long is not being shown.
+/// A game whose frame count has stood still this long gives the screen to one whose does not. With
+/// no such game it keeps the screen, however long it loads or is minimised.
 const STILL: Duration = Duration::from_secs(1);
 /// How often the screen's height is checked while it is up.
 const SHAPE_EVERY: Duration = Duration::from_secs(1);
@@ -149,7 +150,6 @@ impl State {
 #[derive(Default)]
 struct Seen {
     picture: Option<Picture>,
-    frames: Option<u64>,
     moved: Option<Instant>,
 }
 
@@ -159,17 +159,16 @@ impl Seen {
             Block::Torn => {}
             Block::Empty => self.picture = None,
             Block::Picture(p) => {
-                if self.frames.is_some_and(|f| f != p.frames) {
+                if self.picture.is_some_and(|before| before.frames != p.frames) {
                     self.moved = Some(now);
                 }
-                self.frames = Some(p.frames);
                 self.picture = Some(p);
             }
         }
     }
 
-    fn live(&self, now: Instant) -> Option<Picture> {
-        self.picture.filter(|_| self.moved.is_some_and(|at| now.duration_since(at) < STILL))
+    fn moves(&self, now: Instant) -> bool {
+        self.moved.is_some_and(|at| now.duration_since(at) < STILL)
     }
 }
 
@@ -245,8 +244,8 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
 
     /// One look at the pictures of `games` and at SteamVR. `recenter` is the player's press.
     pub fn look(&mut self, now: Instant, games: &[u32], recenter: bool) {
-        // Read with SteamVR gone too, so that a picture that is live as SteamVR comes back goes
-        // up at once.
+        // Read with SteamVR gone too, so that of two games the one being played goes up as
+        // SteamVR comes back.
         let live = self.live(now, games);
         let there = live.as_ref().ok().copied().flatten().map(which);
         if there.is_some() && there != self.last {
@@ -427,8 +426,9 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         self.link = None;
     }
 
-    /// The picture to show: the one that is up while its game still shows it, else the first
-    /// game's that does. A block that does not read is said only when no other game shows one.
+    /// The picture to show: of the games that have one, one whose frames move before one that
+    /// stands still, and then the one that is up. A block that does not read is said only when no
+    /// other game has a picture.
     fn live(&mut self, now: Instant, games: &[u32]) -> Result<Option<(u32, Picture)>, String> {
         self.pictures.keep(games);
         self.seen.retain(|pid, _| games.contains(pid));
@@ -439,14 +439,14 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
                 Ok(block) => {
                     let seen = self.seen.entry(pid).or_default();
                     seen.take(now, block);
-                    live.extend(seen.live(now).map(|p| (pid, p)));
+                    live.extend(seen.picture.map(|p| (pid, p, seen.moves(now))));
                 }
                 Err(e) => unread = Some(e),
             }
         }
         let up = self.up.as_ref().map(|u| u.pid);
-        match live.iter().find(|(pid, _)| Some(*pid) == up).or(live.first()) {
-            Some(found) => Ok(Some(*found)),
+        match live.into_iter().min_by_key(|(pid, _, moves)| (!moves, Some(*pid) != up)) {
+            Some((pid, picture, _)) => Ok(Some((pid, picture))),
             None => unread.map_or(Ok(None), Err),
         }
     }
@@ -681,26 +681,50 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_goes_up_once_its_frames_move_and_comes_down_a_second_after_they_stop() {
+    fn a_game_that_stands_still_keeps_its_last_picture_up_until_it_takes_it_back() {
         let mut b = Bench::new();
         assert_eq!(b.run(1.0, true), State::Waiting);
         b.shows(GAME, WIDE);
-        assert_eq!(b.run(1.0, false), State::Waiting, "a picture left by a game that stands still");
-        assert_eq!(b.run(0.2, true), State::Showing(GAME));
-        assert_eq!(b.world.borrow().shown.map(|p| p.handle), Some(7));
-        assert_eq!(b.run(0.9, false), State::Showing(GAME));
-        assert_eq!(b.run(0.2, false), State::Waiting);
+        assert_eq!(b.run(0.1, false), State::Showing(GAME), "HeadStart started while the game loads");
+        assert_eq!(b.run(1.0, true), State::Showing(GAME));
+        for _ in 0..300 {
+            assert_eq!(b.run(1.0, false), State::Showing(GAME));
+        }
+        assert_eq!((b.world.borrow().shown.map(|p| p.handle), b.world.borrow().shows), (Some(7), 1));
+        assert!(b.screen.head().is_some(), "the head still moves the view of a game that loads");
+        b.world.borrow_mut().blocks.insert(GAME, Ok(Block::Empty));
+        assert_eq!(b.run(0.1, false), State::Waiting);
         assert_eq!(b.world.borrow().shown, None);
         assert!(b.world.borrow().joined, "SteamVR stays joined for the next picture");
+        b.shows(GAME, WIDE);
         assert_eq!(b.run(0.2, true), State::Showing(GAME));
     }
 
     #[test]
-    fn a_game_that_takes_its_picture_away_has_the_screen_down_at_once() {
+    fn a_game_headstart_is_done_with_has_the_screen_down_at_once() {
         let mut b = Bench::playing();
-        b.world.borrow_mut().blocks.insert(GAME, Ok(Block::Empty));
-        assert_eq!(b.run(0.1, true), State::Waiting);
+        b.screen.look(b.now, &[OTHER], false);
+        assert_eq!(b.screen.state(), &State::Waiting);
         assert_eq!(b.world.borrow().shown, None);
+    }
+
+    #[test]
+    fn a_game_that_stands_still_gives_the_screen_to_another_only_while_that_one_moves() {
+        let mut b = Bench::playing();
+        b.shows(OTHER, Picture { handle: 8, ..WIDE });
+        assert_eq!(b.run(5.0, false), State::Showing(GAME), "both stand still");
+        let only = |b: &mut Bench, moves: u32| {
+            for _ in 0..20 {
+                if let Some(Ok(Block::Picture(p))) = b.world.borrow_mut().blocks.get_mut(&moves) {
+                    p.frames += 1;
+                }
+                b.run(0.1, false);
+            }
+            b.screen.state().clone()
+        };
+        assert_eq!(only(&mut b, OTHER), State::Showing(OTHER));
+        assert_eq!(b.run(30.0, false), State::Showing(OTHER));
+        assert_eq!(only(&mut b, GAME), State::Showing(GAME));
     }
 
     #[test]
@@ -755,7 +779,9 @@ mod tests {
         b.head(None);
         assert_eq!(b.run(1.0, true), State::Showing(GAME), "a headset lost for a moment");
         b.head(Some(LEVEL));
-        b.run(2.0, false);
+        b.world.borrow_mut().blocks.insert(GAME, Ok(Block::Empty));
+        assert_eq!(b.run(2.0, true), State::Waiting);
+        b.shows(GAME, WIDE);
         assert_eq!(b.run(1.0, true), State::Showing(GAME));
         assert_eq!(b.world.borrow().placed.len(), 1, "the screen came down and went up again where it was");
         assert!(!b.screen.take_recentred());

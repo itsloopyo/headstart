@@ -361,23 +361,29 @@ pub fn share_step(app: &AppHandle) {
     }
 }
 
-/// One look by Auto webcam at the webcam, from the auto thread.
-pub fn auto_step(app: &AppHandle) {
-    let _one = STARTING.lock();
-    let state = app.state::<App>();
+/// What Auto webcam finds as it looks at the webcam.
+pub(crate) struct Look {
+    pub seen: Seen,
+    /// A webcam that gives way does so to the headset.
+    for_headset: bool,
+    /// The camera the player chose.
+    saved: Option<String>,
+}
+
+/// None while HeadStart's settings do not read.
+pub(crate) fn look(state: &App, now: Instant) -> Option<Look> {
     let read = state.settings_with(|f| {
         let w = f.webcam();
         (f.webcam_auto_on(), w.send_port, w.camera)
     });
-    let Ok((auto_on, send_port, saved)) = read else { return };
+    let (auto_on, send_port, saved) = read.ok()?;
     let games = !state.relays.lock().is_empty();
     let (running, own, since, sent) = match state.webcam.lock().as_ref() {
         Some(r) if r.running() => (true, r.source(), Some(r.started), r.send_port()),
         _ => (false, None, None, None),
     };
     let waiting = state.webcam_auto.lock().waiting();
-    let claimed = crate::headset::claims(&state);
-    let now = Instant::now();
+    let claimed = crate::headset::claims(state);
     let (auto, stopped, port_open, for_headset, other_heard) = {
         let t = state.tracker.lock();
         // Auto webcam stands in for a tracker missing from player one's port, which a webcam
@@ -391,7 +397,16 @@ pub fn auto_step(app: &AppHandle) {
         let outside = other_heard(&t, watched, |from, at| state.shaping.ours(from, at));
         (auto, t.stopped, t.receivers[0].is_some(), stops_for_headset(headset, now, outside), heard)
     };
-    let seen = Seen { auto: auto && !stopped, games, port_open, running_since: since, other_heard };
+    Some(Look { seen: Seen { auto: auto && !stopped, games, port_open, running_since: since, other_heard }, for_headset, saved })
+}
+
+/// One look by Auto webcam at the webcam, from the auto thread.
+pub fn auto_step(app: &AppHandle) {
+    let _one = STARTING.lock();
+    let state = app.state::<App>();
+    let now = Instant::now();
+    let Some(Look { seen, for_headset, saved }) = look(&state, now) else { return };
+    let waiting = state.webcam_auto.lock().waiting();
     let act = state.webcam_auto.lock().step(now, seen);
     let done_waiting = waiting && !state.webcam_auto.lock().waiting();
     match act {

@@ -361,7 +361,7 @@ mod tests {
 
     /// One look at a SteamVR that runs, which starts at most once.
     fn look(app: &App, seen: &Arc<Steamvr>) {
-        step_with(app, |w, centre| Headset::start(Running(seen.clone()), Playing::default(), w.target, w.games.clone(), centre, Box::new(|_| {})).map_err(|e| e.to_string()));
+        step_with(app, |w, centre| Headset::start(Running(seen.clone()), Playing(seen.clone()), w.target, w.games.clone(), centre, Box::new(|_| {})).map_err(|e| e.to_string()));
     }
 
     fn until_shown(app: &App) {
@@ -417,6 +417,31 @@ mod tests {
         assert!(!joined(&seen) && !app.headset.lock().tracking());
         assert_eq!(app.backend_smoothing().unwrap().players, [1]);
         assert_eq!(view(&app, || panic!("3D is off")), Ok(HeadsetView::Off));
+    }
+
+    #[test]
+    fn a_game_that_loads_for_half_a_minute_keeps_the_screen_and_the_webcam_off() {
+        let app = playing();
+        let seen = Arc::new(Steamvr::default());
+        look(&app, &seen);
+        until_shown(&app);
+        until_tracking(&app, &seen);
+        // Auto webcam's looks for the next half minute, and what they came to.
+        let webcam_does = |from: Instant| {
+            let mut auto = webcam::Auto::default();
+            (0..30).map(|s| secs(from, f64::from(s))).map(|now| auto.step(now, webcam::look(&app, now).unwrap().seen)).find(|act| *act != webcam::Act::Nothing)
+        };
+        seen.stands_still.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(1500));
+        look(&app, &seen);
+        assert_eq!(view(&app, || panic!("a game is on")), Ok(HeadsetView::Showing { pid: GAME, other_tracker: false }));
+        assert!(app.headset.lock().tracking());
+        assert_eq!(webcam_does(Instant::now()), None);
+
+        seen.took_back.store(true, Ordering::SeqCst);
+        until("the screen comes down", || !app.headset.lock().shows_a_game());
+        assert_eq!(view(&app, || panic!("a game is on")), Ok(HeadsetView::Waiting));
+        assert_eq!(webcam_does(Instant::now()), Some(webcam::Act::Start), "the headset is done with player one");
     }
 
     #[test]

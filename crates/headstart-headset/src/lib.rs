@@ -180,7 +180,7 @@ mod tests {
         game.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         let seen = Arc::new(Seen::default());
         let target = game.local_addr().unwrap();
-        let headset = Headset::start(Running(seen.clone()), Playing::default(), target, vec![9], Kept::default(), Box::new(|_| {})).unwrap();
+        let headset = Headset::start(Running(seen.clone()), Playing(seen.clone()), target, vec![9], Kept::default(), Box::new(|_| {})).unwrap();
         assert_eq!(headset.target(), target);
         until("the screen is up", || headset.state() == State::Showing(9));
         assert_eq!(*seen.placed.lock().unwrap(), Some(Centre::of(&LEVEL).in_front(DISTANCE)));
