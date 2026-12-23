@@ -43,6 +43,9 @@ constexpr Place kOnCamera[] = {
     {"UnityEngine.PostProcessing.PostProcessingBehaviour", "profile.motionBlur.m_Enabled"},
 };
 
+// The upscaler every camera of URP's is drawn with. Unity 6's STP has URP draw them with TAA whatever they say.
+constexpr Place kOnPipeline = {"UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset", "m_UpscalingFilter"};
+
 // Settings in a volume, left out of the blend of volumes while `active` is false.
 constexpr const char* kInVolumes[] = {
     "UnityEngine.Rendering.PostProcessing.MotionBlur",
@@ -54,6 +57,7 @@ constexpr const char* kInVolumes[] = {
 
 TemporalEffects::TemporalEffects(Runtime& rt, const Engine& engine) : rt_(rt), engine_(engine) {
     for (const Place& p : kOnCamera) Add(cameras_, p.type, p.path);
+    Add(pipeline_, kOnPipeline.type, kOnPipeline.path);
     for (const char* type : kInVolumes) Add(volumes_, type, "active");
     if (volumes_.empty()) return;
     findAll_ = rt_.MethodOf(rt_.Require(kCoreModule, "UnityEngine", "Resources"), "FindObjectsOfTypeAll", {"System.Type"}, true);
@@ -99,8 +103,8 @@ void TemporalEffects::Add(std::vector<Choice>& to, const char* type, const std::
         api.field_static_get_value(member, &value);
         const char* name = api.field_get_name(member);
         if (IsTemporal(name)) c.temporal.push_back(value);
-        // SMAA, which the newer packages have beside their FXAA. 0 is "None" in those that may have neither, and
-        // FXAA in the first stack.
+        // SMAA, which the newer packages have beside their FXAA. 0 is "None" in those that may have neither, FXAA in
+        // the first stack, and "Auto" among the upscalers.
         else if (std::string_view(name).starts_with("Subpixel")) c.instead = value;
     }
     if (!c.temporal.empty()) to.push_back(c);
@@ -134,6 +138,10 @@ void TemporalEffects::FindBlurs() {
 void TemporalEffects::Hold(const std::vector<il::Object*>& cameras) {
     for (const Choice& c : cameras_)
         for (il::Object* cam : cameras) Hold(c, engine_.ComponentOf(cam, c.on));
+    for (const Choice& c : pipeline_) {
+        il::Object* asset = engine_.PipelineAsset();
+        if (asset && (asset->klass == c.on || rt_.Api().class_is_subclass_of(asset->klass, c.on, false))) Hold(c, asset);
+    }
     FindBlurs();
     for (const Blur& b : blurs_) Hold(*b.choice, b.component);
 }
@@ -148,9 +156,8 @@ void TemporalEffects::Hold(const Choice& choice, il::Object* on) {
     if (std::find(choice.temporal.begin(), choice.temporal.end(), was) == choice.temporal.end()) return;
     Write(choice, on, choice.instead);
     held_.push_back({&choice, on, was, GcHold(rt_.Api(), on)});
-    if (said_ || !rt_.Api().class_is_enum(choice.type)) return;
-    said_ = true;
-    log::Line("3d: the game's anti-aliasing is %s in place of %s while 3D is drawn", Named(choice, choice.instead).c_str(), Named(choice, was).c_str());
+    if (!rt_.Api().class_is_enum(choice.type) || !said_.insert(&choice).second) return;
+    log::Line("3d: the game draws with %s in place of %s while 3D is drawn", Named(choice, choice.instead).c_str(), Named(choice, was).c_str());
 }
 
 void TemporalEffects::Release() {

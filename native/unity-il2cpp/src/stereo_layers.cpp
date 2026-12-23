@@ -74,7 +74,7 @@ double EyeMove(bool flat, double across, double width, double horizon, double sc
     return 2 * (flat ? horizon - hud : horizon * screenAt) / (across * width);
 }
 
-bool IsTemporal(std::string_view kind) { return kind.starts_with("Temporal") || kind == "Taa"; }
+bool IsTemporal(std::string_view kind) { return kind.starts_with("Temporal") || kind == "Taa" || kind == "STP"; }
 
 bool DrawsAside(bool hdrp, int path) { return hdrp && path != kPlayerSettings; }
 

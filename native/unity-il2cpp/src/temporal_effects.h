@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "runtime.h"
@@ -59,6 +60,8 @@ private:
     const Engine& engine_;
     std::vector<Choice> cameras_;
     std::vector<Choice> volumes_;
+    // On the pipeline's asset; empty where it has nothing temporal.
+    std::vector<Choice> pipeline_;
     const il::Method* findAll_ = nullptr;
     struct Blur {
         const Choice* choice;
@@ -68,7 +71,7 @@ private:
     std::vector<GcHold> blursHold_;
     unsigned long long lookAgain_ = 0;
     std::vector<Held> held_;
-    bool said_ = false;
+    std::unordered_set<const Choice*> said_;
 };
 
 }  // namespace uht::unity

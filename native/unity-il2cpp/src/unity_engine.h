@@ -92,6 +92,8 @@ public:
 
     // Whether the URP or HDRP or no scriptable pipeline renders, by its asset's class name.
     std::string RenderPipeline() const;
+    // The asset it is set up by; null for the built-in one.
+    il::Object* PipelineAsset() const;
 
     il::Object* FindObject(il::Class* type) const;
     // The System.Type object of a class, as GetComponent and FindObjectOfType take it.

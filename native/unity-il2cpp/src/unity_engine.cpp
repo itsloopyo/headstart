@@ -214,8 +214,10 @@ std::string Engine::ActiveSceneName() const {
     return il::Utf8(name);
 }
 
+il::Object* Engine::PipelineAsset() const { return Live(Call<il::Object*>(currentPipeline_)); }
+
 std::string Engine::RenderPipeline() const {
-    il::Object* asset = Live(Call<il::Object*>(currentPipeline_));
+    il::Object* asset = PipelineAsset();
     return asset ? rt_.ClassName(asset->klass) : std::string{};
 }
 

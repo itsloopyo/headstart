@@ -238,7 +238,8 @@ void TemporalKinds() {
     CHECK(IsTemporal("TemporalAntialiasing"));
     CHECK(IsTemporal("TemporalAntiAliasing"));
     CHECK(IsTemporal("Taa"));
-    for (const char* kind : {"None", "Fxaa", "FastApproximateAntialiasing", "SubpixelMorphologicalAntiAliasing"}) CHECK(!IsTemporal(kind));
+    CHECK(IsTemporal("STP"));
+    for (const char* kind : {"None", "Fxaa", "FastApproximateAntialiasing", "SubpixelMorphologicalAntiAliasing", "Auto", "Linear", "Point", "FSR"}) CHECK(!IsTemporal(kind));
 }
 
 void Paths() {
