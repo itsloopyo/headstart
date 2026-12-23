@@ -18,9 +18,9 @@ pub const DISTANCE: f32 = 2.4;
 
 /// How long after SteamVR was not there it is asked again, and after it first refused.
 const RETRY: Duration = Duration::from_secs(3);
-/// Twice as long after each refusal up to this: each time SteamVR's library is loaded again it
+/// Twice as long after each refusal up to this. Each time SteamVR's library is loaded again it
 /// leaves a little behind.
-const RETRY_REFUSED: Duration = Duration::from_secs(60);
+const RETRY_REFUSED: Duration = Duration::from_secs(10);
 /// A picture whose frame count has stood still this long is not being shown.
 const STILL: Duration = Duration::from_secs(1);
 /// How often the screen's height is checked while it is up.
@@ -173,6 +173,19 @@ impl Seen {
     }
 }
 
+/// A picture without its frame count: which one it is.
+type Which = (u32, Picture);
+
+fn which((pid, picture): (u32, Picture)) -> Which {
+    (pid, Picture { frames: 0, ..picture })
+}
+
+/// A picture SteamVR did not take: when it is given it again, and why it did not.
+struct NotTaken {
+    again: Instant,
+    why: String,
+}
+
 struct Up {
     pid: u32,
     picture: Picture,
@@ -187,6 +200,9 @@ pub struct Screen<V: SteamVr, P> {
     link: Option<V::Link>,
     join_at: Option<Instant>,
     retry: Duration,
+    /// The picture last there to show. Another one is tried at once, whatever became of this one.
+    last: Option<Which>,
+    not_taken: Option<NotTaken>,
     seen: BTreeMap<u32, Seen>,
     up: Option<Up>,
     kept: Kept,
@@ -208,7 +224,7 @@ pub struct Screen<V: SteamVr, P> {
 
 impl<V: SteamVr, P: Pictures> Screen<V, P> {
     pub fn new(steamvr: V, pictures: P, kept: Kept, log: Log) -> Screen<V, P> {
-        Screen { steamvr, pictures, link: None, join_at: None, retry: RETRY, seen: BTreeMap::new(), up: None, kept, placed: None, recentred: false, asked_at: None, worn_for: Duration::ZERO, off_at: None, misshapen: false, state: None, log }
+        Screen { steamvr, pictures, link: None, join_at: None, retry: RETRY, last: None, not_taken: None, seen: BTreeMap::new(), up: None, kept, placed: None, recentred: false, asked_at: None, worn_for: Duration::ZERO, off_at: None, misshapen: false, state: None, log }
     }
 
     pub fn state(&self) -> &State {
@@ -232,6 +248,15 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
         // Read with SteamVR gone too, so that a picture that is live as SteamVR comes back goes
         // up at once.
         let live = self.live(now, games);
+        let there = live.as_ref().ok().copied().flatten().map(which);
+        if there.is_some() && there != self.last {
+            self.last = there;
+            self.retry = RETRY;
+            self.not_taken = None;
+            if matches!(self.state, Some(State::Failed(_))) {
+                self.join_at = None;
+            }
+        }
         let state = match self.follow(now, live, recenter) {
             Ok(state) => state,
             Err(refused) => {
@@ -242,8 +267,7 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
                 if !matches!(refused, Refused::Other(_)) {
                     self.retry = RETRY;
                 }
-                self.join_at = Some(now + self.retry);
-                self.retry = (self.retry * 2).min(RETRY_REFUSED);
+                self.join_at = Some(self.next_try(now));
                 refused.into()
             }
         };
@@ -251,6 +275,13 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
             (self.log)(&state.said());
             self.state = Some(state);
         }
+    }
+
+    /// When to try again what was just refused.
+    fn next_try(&mut self, now: Instant) -> Instant {
+        let at = now + self.retry;
+        self.retry = (self.retry * 2).min(RETRY_REFUSED);
+        at
     }
 
     /// Joins SteamVR where it is not joined, and has the screen show `live`.
@@ -281,9 +312,19 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
             link.place(&centre.in_front(DISTANCE)).map_err(Refused::Other)?;
             self.placed = Some(centre);
         }
-        let same = |up: &Up| up.pid == pid && Picture { frames: 0, ..up.picture } == Picture { frames: 0, ..picture };
-        if !self.up.as_ref().is_some_and(same) {
-            link.show(&picture).map_err(Refused::Other)?;
+        if !self.up.as_ref().is_some_and(|up| which((up.pid, up.picture)) == which((pid, picture))) {
+            if let Some(n) = self.not_taken.as_ref().filter(|n| now < n.again) {
+                return Ok(State::Failed(n.why.clone()));
+            }
+            if let Err(why) = link.show(&picture) {
+                // The one before it may still be up. A SteamVR that does not take this either
+                // refuses more than the picture, and is left.
+                self.up = None;
+                link.hide().map_err(Refused::Other)?;
+                self.not_taken = Some(NotTaken { again: self.next_try(now), why: why.clone() });
+                return Ok(State::Failed(why));
+            }
+            self.not_taken = None;
             self.up = Some(Up { pid, picture, since: now, shape_at: None });
         }
         let up = self.up.as_mut().expect("shown just above");
@@ -377,6 +418,7 @@ impl<V: SteamVr, P: Pictures> Screen<V, P> {
 
     fn leave(&mut self) {
         self.up = None;
+        self.not_taken = None;
         self.placed = None;
         self.recentred = false;
         self.asked_at = None;
@@ -455,8 +497,12 @@ mod tests {
         joined: bool,
         shown: Option<Picture>,
         shows: usize,
+        /// Pictures given to SteamVR, taken or not.
+        offers: usize,
         placed: Vec<Matrix>,
         show_fails: Option<String>,
+        /// SteamVR answers nothing more: it is gone without a word.
+        dead: bool,
         head: Option<Matrix>,
         worn: Option<Worn>,
         /// How much of the picture's width SteamVR takes as the screen's: a half, or all of it.
@@ -495,6 +541,7 @@ mod tests {
         }
         fn show(&mut self, picture: &Picture) -> Result<(), String> {
             let mut w = self.0.borrow_mut();
+            w.offers += 1;
             if let Some(why) = &w.show_fails {
                 return Err(why.clone());
             }
@@ -503,7 +550,11 @@ mod tests {
             Ok(())
         }
         fn hide(&mut self) -> Result<(), String> {
-            self.0.borrow_mut().shown = None;
+            let mut w = self.0.borrow_mut();
+            if w.dead {
+                return Err("RequestFailed".into());
+            }
+            w.shown = None;
             Ok(())
         }
         fn place(&mut self, at: &Matrix) -> Result<(), String> {
@@ -1041,19 +1092,79 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_is_told_in_its_own_words_and_tried_again_without_filling_the_log() {
+    fn a_refused_picture_is_told_of_in_steamvr_s_own_words_and_tried_again_without_filling_the_log() {
         let mut b = Bench::new();
         b.world.borrow_mut().show_fails = Some("InvalidTexture".into());
+        b.run(1.0, true);
         b.shows(GAME, WIDE);
         assert_eq!(b.run(10.0, true), State::Failed("InvalidTexture".into()));
-        assert_eq!(b.world.borrow().joins, 3, "at once and 3 and 9 seconds after");
-        b.run(200.0, true);
-        assert_eq!(b.world.borrow().joins, 7, "then 21, 45, 93 and 153 seconds after, so no more than a minute apart");
-        assert!(!b.world.borrow().joined);
+        assert_eq!(b.world.borrow().offers, 3, "at once and 3 and 9 seconds after");
+        b.run(100.0, true);
+        assert_eq!(b.world.borrow().offers, 13, "then every ten seconds, from 19 to 109");
+        assert_eq!((b.world.borrow().joins, b.world.borrow().joined), (1, true), "SteamVR stays joined");
         assert_eq!(b.world.borrow().log, ["headset: joined SteamVR, and no game shows a picture for the headset", "headset: the screen is not up: InvalidTexture"]);
         b.world.borrow_mut().show_fails = None;
-        assert_eq!(b.run(60.0, true), State::Showing(GAME));
+        assert_eq!(b.run(10.0, true), State::Showing(GAME));
         assert_eq!(b.screen.retry, RETRY);
+    }
+
+    #[test]
+    fn a_game_started_again_or_a_new_picture_is_tried_at_once_after_one_that_was_refused() {
+        for restarted in [true, false] {
+            let mut b = Bench::new();
+            b.world.borrow_mut().show_fails = Some("InvalidTexture".into());
+            b.shows(GAME, WIDE);
+            assert_eq!(b.run(20.0, true), State::Failed("InvalidTexture".into()));
+            b.world.borrow_mut().show_fails = None;
+            if restarted {
+                b.world.borrow_mut().blocks.remove(&GAME);
+                b.shows(OTHER, WIDE);
+            } else {
+                b.shows(GAME, Picture { width: 2560, height: 720, ..WIDE });
+            }
+            assert_eq!(b.run(0.2, true), State::Showing(if restarted { OTHER } else { GAME }));
+            assert_eq!(b.world.borrow().joins, 1);
+        }
+    }
+
+    #[test]
+    fn a_picture_refused_after_one_that_was_up_leaves_nothing_on_the_screen() {
+        let mut b = Bench::playing();
+        b.world.borrow_mut().show_fails = Some("InvalidTexture".into());
+        b.shows(GAME, Picture { handle: 9, ..WIDE });
+        assert_eq!(b.run(0.1, true), State::Failed("InvalidTexture".into()));
+        assert_eq!(b.world.borrow().shown, None);
+        assert_eq!(b.screen.head(), None);
+    }
+
+    #[test]
+    fn a_steamvr_that_refuses_the_picture_and_everything_else_is_left_and_joined_again() {
+        let mut b = Bench::playing();
+        (b.world.borrow_mut().show_fails, b.world.borrow_mut().dead) = (Some("RequestFailed".into()), true);
+        b.shows(GAME, Picture { handle: 9, ..WIDE });
+        assert_eq!(b.run(0.1, true), State::Failed("RequestFailed".into()));
+        assert!(!b.world.borrow().joined);
+        (b.world.borrow_mut().show_fails, b.world.borrow_mut().dead) = (None, false);
+        assert_eq!(b.run(3.0, true), State::Showing(GAME));
+        assert_eq!(b.world.borrow().joins, 2);
+    }
+
+    #[test]
+    fn a_steamvr_that_cannot_be_joined_is_tried_every_ten_seconds_at_most_and_at_once_for_a_new_picture() {
+        let mut b = Bench::new();
+        b.world.borrow_mut().refuses = Some(Refused::Other("Hmd Not Found (108)".into()));
+        b.shows(GAME, WIDE);
+        b.run(1.0, true);
+        let joins = b.world.borrow().joins;
+        assert_eq!(b.run(49.0, true), State::Failed("Hmd Not Found (108)".into()));
+        assert_eq!(b.world.borrow().joins, joins + 6, "3, 9, 19, 29, 39 and 49 seconds after the first");
+        b.world.borrow_mut().refuses = None;
+        b.shows(GAME, Picture { handle: 9, ..WIDE });
+        assert_eq!(b.run(0.1, true), State::Showing(GAME));
+    }
+
+    #[test]
+    fn why_steamvr_is_not_joined_is_told() {
         for (refused, state) in [(Refused::NotInstalled, State::NotInstalled), (Refused::Other("Hmd Not Found (108)".into()), State::Failed("Hmd Not Found (108)".into()))] {
             let mut b = Bench::new();
             b.world.borrow_mut().refuses = Some(refused);
