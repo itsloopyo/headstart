@@ -217,6 +217,15 @@ void EyesAndPose() {
     CHECK(camera == 1 + kLean + kEye);
 }
 
+void Paths() {
+    constexpr int kForward = 1, kDeferred = 3;
+    CHECK(DrawsAside(true, kDeferred));
+    CHECK(DrawsAside(true, kForward));
+    CHECK(!DrawsAside(true, kPlayerSettings));
+    // URP, which draws to the screen whatever it is, and the built-in pipeline, which draws by it.
+    CHECK(!DrawsAside(false, kDeferred));
+}
+
 void Covers() {
     CHECK(CoverSquared(64 / 255.0f));
     CHECK(!CoverSquared(128 / 255.0f));
@@ -236,5 +245,6 @@ void RunStereoTests() {
     Views();
     EyeMoves();
     EyesAndPose();
+    Paths();
     Covers();
 }

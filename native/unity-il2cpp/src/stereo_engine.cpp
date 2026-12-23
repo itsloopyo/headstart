@@ -63,6 +63,8 @@ StereoEngine::StereoEngine(Runtime& rt, const Engine& engine) : rt_(rt), engine_
     hdr_ = Instance(camera, "get_allowHDR");
     hdrSet_ = Instance(camera, "set_allowHDR", {"System.Boolean"});
     render_ = Instance(camera, "Render");
+    path_ = Instance(camera, "get_renderingPath");
+    pathSet_ = Instance(camera, "set_renderingPath", {"UnityEngine.RenderingPath"});
     projection_ = Instance(camera, "get_projectionMatrix");
     view_ = Instance(camera, "get_worldToCameraMatrix");
     viewSet_ = Instance(camera, "set_worldToCameraMatrix", {"UnityEngine.Matrix4x4"});

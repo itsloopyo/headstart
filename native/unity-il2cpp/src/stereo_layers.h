@@ -55,4 +55,13 @@ bool DrawAgain(Pose&& pose, Remember&& remember, Draw&& draw, PutBack&& putBack)
     return true;
 }
 
+// RenderingPath.UsePlayerSettings.
+inline constexpr int kPlayerSettings = -1;
+
+// Whether Camera.Render draws a camera into a texture of Unity's own that never comes to the screen. HDRP
+// has no use for a camera's rendering path, so a game may have left one on it; Camera.Render minds it, and
+// gives HDRP that texture for the camera's target. Seen in Sons of the Forest (Unity 2022.2.16), whose camera
+// is on Deferred. URP draws to the screen whatever the path: PEAK and Wobbly Life do.
+bool DrawsAside(bool hdrp, int path);
+
 }  // namespace uht::unity

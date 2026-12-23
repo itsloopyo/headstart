@@ -138,6 +138,13 @@ private:
     };
     // The scene's cameras before they drew the second eye.
     std::vector<Stood> before_;
+    // Those with a rendering path of their own under HDRP.
+    struct Path {
+        il::Object* cam;
+        int path;
+        GcHold hold;
+    };
+    std::vector<Path> paths_;
     // The camera that stands at the right eye now, with what goes back after it.
     il::Object* moved_ = nullptr;
     Vector3 movedFrom_{}, movedTo_{}, along_{};

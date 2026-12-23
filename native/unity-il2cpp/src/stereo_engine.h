@@ -105,6 +105,8 @@ public:
     void SetEnabled(il::Object* cam, bool v) const { enabledSet_.On<void>(cam, v); }
     bool ActiveAndEnabled(il::Object* cam) const { return activeAndEnabled_.On<bool>(cam); }
     void Render(il::Object* cam) const { render_.On<void>(cam); }
+    int RenderingPath(il::Object* cam) const { return path_.On<int>(cam); }
+    void SetRenderingPath(il::Object* cam, int v) const { pathSet_.On<void>(cam, v); }
     Matrix4x4 Projection(il::Object* cam) const { return projection_.On<Matrix4x4>(cam); }
     Matrix4x4 View(il::Object* cam) const { return view_.On<Matrix4x4>(cam); }
     void SetView(il::Object* cam, const Matrix4x4& m) const { viewSet_.On<void>(cam, m); }
@@ -145,7 +147,7 @@ private:
     std::string missing_;
 
     EngineMember targetTexture_, targetDisplay_, depth_, depthSet_, rect_, rectSet_, mask_, maskSet_, clearSet_, orthographicSet_, hdr_, hdrSet_,
-        render_, projection_, view_, viewSet_, enabledSet_, activeAndEnabled_, childCount_, localPosition_, localPositionSet_, hideFlagsSet_;
+        render_, path_, pathSet_, projection_, view_, viewSet_, enabledSet_, activeAndEnabled_, childCount_, localPosition_, localPositionSet_, hideFlagsSet_;
     const il::Method* allCameras_ = nullptr;
     const il::Method* child_ = nullptr;
     il::Class* gameObject_ = nullptr;

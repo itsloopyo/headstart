@@ -253,11 +253,16 @@ void Stereo::DrawRight(const std::function<void()>& poseAgain) {
 
 void Stereo::RememberCameras() {
     before_.clear();
+    paths_.clear();
     for (std::size_t i = 0; i < scene_; ++i) {
         il::Object* c = cameras_[i];
         if (rt_.Destroyed(c)) continue;
         il::Object* t = engine_.TransformOf(c);
         before_.push_back({t, calls_.LocalPosition(t), GcHold(rt_.Api(), t)});
+        const int path = calls_.RenderingPath(c);
+        if (!DrawsAside(hdrp_, path)) continue;
+        paths_.push_back({c, path, GcHold(rt_.Api(), c)});
+        calls_.SetRenderingPath(c, kPlayerSettings);
     }
 }
 
@@ -279,6 +284,9 @@ void Stereo::StandAsBefore() {
     for (const Stood& b : before_)
         if (!rt_.Destroyed(b.transform)) calls_.SetLocalPosition(b.transform, b.local);
     before_.clear();
+    for (const Path& p : paths_)
+        if (!rt_.Destroyed(p.cam)) calls_.SetRenderingPath(p.cam, p.path);
+    paths_.clear();
 }
 
 bool Stereo::DrawnWithAnother(il::Object* cam) {

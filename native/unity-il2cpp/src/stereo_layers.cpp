@@ -74,6 +74,8 @@ double EyeMove(bool flat, double across, double width, double horizon, double sc
     return 2 * (flat ? horizon - hud : horizon * screenAt) / (across * width);
 }
 
+bool DrawsAside(bool hdrp, int path) { return hdrp && path != kPlayerSettings; }
+
 bool CoverSquared(float halfCoverLeft) {
     if (std::fabs(halfCoverLeft - 0.25f) < 0.05f) return true;
     if (std::fabs(halfCoverLeft - 0.5f) < 0.05f) return false;
