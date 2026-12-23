@@ -41,6 +41,7 @@ namespace UniversalHeadTracking.Unity
         private Camera _split;
         // Null on the built-in pipeline.
         private readonly PipelineLoop _pipeline;
+        private readonly PipelineUi _pipelineUi;
         // HDRP sets a camera's view up before it says the camera is about to draw, so the eye is moved ahead of that.
         private readonly bool _moveAhead;
         // UniversalAdditionalCameraData.renderType, null without a URP that stacks cameras.
@@ -93,6 +94,7 @@ namespace UniversalHeadTracking.Unity
             _events = Events();
             if (!RenderPipelineHelper.IsSRP) return;
             _pipeline = PipelineLoop.Watch(PipelineDrew);
+            _pipelineUi = new PipelineUi();
             // GraphicsSettings.currentRenderPipeline since Unity 2019.3, renderPipelineAsset before it.
             string pipeline = Property("Rendering.GraphicsSettings", "currentRenderPipeline", "renderPipelineAsset");
             _moveAhead = pipeline.Contains("HDRenderPipeline");
@@ -138,7 +140,7 @@ namespace UniversalHeadTracking.Unity
         public void BeginFrame()
         {
             // The last frame's, where it never came to its end.
-            _temporal?.Release();
+            GiveBack();
             _tookLeft = false;
             _slot = _failed ? -1 : Begin((float)_screenM, out _plan);
             if (_slot < 0)
@@ -164,6 +166,7 @@ namespace UniversalHeadTracking.Unity
             }
             if (_temporal == null) _temporal = new TemporalEffects(_types);
             _temporal.Hold(_cameras);
+            _pipelineUi?.Take();
             if (_pipeline != null) return;
             for (int i = _scene; i < _cameras.Count; i++) TakeOffHdr(_cameras[i]);
             if (_split == null) _split = MakeSplit();
@@ -247,9 +250,17 @@ namespace UniversalHeadTracking.Unity
             return c;
         }
 
+        // What the game has for itself between two frames.
+        private void GiveBack()
+        {
+            _temporal?.Release();
+            _pipelineUi?.GiveBack();
+        }
+
         /// <summary>A camera is about to draw, with the head pose on it already.</summary>
         public void BeforeCamera(Camera cam)
         {
+            if (On) _pipelineUi?.Take();
             if (!SecondEye || _moveAhead || _moved != null) return;
             Move(cam);
         }
@@ -363,7 +374,7 @@ namespace UniversalHeadTracking.Unity
         public void EndOfFrame(Host host)
         {
             if (On && _tookLeft) DrawRight(host);
-            _temporal?.Release();
+            GiveBack();
         }
 
         private void DrawRight(Host host)
@@ -396,7 +407,7 @@ namespace UniversalHeadTracking.Unity
             _failed = true;
             SecondEye = false;
             if (_moved != null) PutBack();
-            _temporal?.Release();
+            GiveBack();
             Off();
             Log.Feature("stereo", "drawing the second eye threw " + e.GetType().Name + ": " + e.Message);
         }
@@ -404,7 +415,7 @@ namespace UniversalHeadTracking.Unity
         public void Dispose()
         {
             Off();
-            _temporal?.Release();
+            GiveBack();
             _pipeline?.Dispose();
             if (_split != null) UnityEngine.Object.Destroy(_split.gameObject);
         }
