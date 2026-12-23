@@ -186,7 +186,7 @@ namespace UniversalHeadTracking.Unity
             HookFrameTick();
             if (_modules.Count > 0 || _players.Exists(p => (p.Aim != null && p.Aim.MovesParts) || p.Rig.PosesAtTick)) WatchEndOfFrame();
             LogFeatures();
-            _stereo = Stereo.Create(_profile.Stereo, transform);
+            _stereo = Stereo.Create(_profile.Stereo, transform, _types);
             if (_stereo != null)
             {
                 Marker.StartOnce();

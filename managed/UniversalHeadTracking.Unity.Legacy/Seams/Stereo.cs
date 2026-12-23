@@ -17,7 +17,7 @@ namespace UniversalHeadTracking.Unity
 
         public Func<Camera, bool> FarLayer;
 
-        public static Stereo Create(StereoSection section, Transform under)
+        public static Stereo Create(StereoSection section, Transform under, TypeIndex types)
         {
             Log.Feature("stereo", section.Off ?? "the game is on Unity 4, which 3D does not reach");
             return null;

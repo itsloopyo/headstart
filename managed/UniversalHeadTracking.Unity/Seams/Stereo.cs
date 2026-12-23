@@ -35,6 +35,9 @@ namespace UniversalHeadTracking.Unity
         private readonly double _screenM;
         private readonly Action<IntPtr, int> _issue;
         private readonly IntPtr _events;
+        private readonly TypeIndex _types;
+        // Made with the first frame that is drawn in 3D.
+        private TemporalEffects _temporal;
         private Camera _split;
         // Null on the built-in pipeline.
         private readonly PipelineLoop _pipeline;
@@ -81,10 +84,11 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Cameras the profile turns with the head and never moves: a sky at a scale of its own.</summary>
         public Func<Camera, bool> FarLayer = _ => false;
 
-        private Stereo(StereoSection section, Transform under, Action<IntPtr, int> issue)
+        private Stereo(StereoSection section, Transform under, TypeIndex types, Action<IntPtr, int> issue)
         {
             _screenM = section.ScreenM;
             _under = under;
+            _types = types;
             _issue = issue;
             _events = Events();
             if (!RenderPipelineHelper.IsSRP) return;
@@ -92,17 +96,17 @@ namespace UniversalHeadTracking.Unity
             // GraphicsSettings.currentRenderPipeline since Unity 2019.3, renderPipelineAsset before it.
             string pipeline = Property("Rendering.GraphicsSettings", "currentRenderPipeline", "renderPipelineAsset");
             _moveAhead = pipeline.Contains("HDRenderPipeline");
-            _overlayType = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime")?.GetProperty("renderType");
+            _overlayType = types.Find("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData")?.GetProperty("renderType");
         }
 
         /// <summary>Null, with the feature line saying why, in a game 3D cannot be drawn in.</summary>
-        public static Stereo Create(StereoSection section, Transform under)
+        public static Stereo Create(StereoSection section, Transform under, TypeIndex types)
         {
             string why = Refused(section, out Action<IntPtr, int> issue);
             Log.Feature("stereo", why);
             if (why != null) return null;
             Start();
-            return new Stereo(section, under, issue);
+            return new Stereo(section, under, types, issue);
         }
 
         private static string Refused(StereoSection section, out Action<IntPtr, int> issue)
@@ -133,6 +137,8 @@ namespace UniversalHeadTracking.Unity
         /// <summary>After every LateUpdate and before any camera draws.</summary>
         public void BeginFrame()
         {
+            // The last frame's, where it never came to its end.
+            _temporal?.Release();
             _tookLeft = false;
             _slot = _failed ? -1 : Begin((float)_screenM, out _plan);
             if (_slot < 0)
@@ -156,6 +162,8 @@ namespace UniversalHeadTracking.Unity
                 Off();
                 return;
             }
+            if (_temporal == null) _temporal = new TemporalEffects(_types);
+            _temporal.Hold(_cameras);
             if (_pipeline != null) return;
             for (int i = _scene; i < _cameras.Count; i++) TakeOffHdr(_cameras[i]);
             if (_split == null) _split = MakeSplit();
@@ -354,7 +362,12 @@ namespace UniversalHeadTracking.Unity
         /// </summary>
         public void EndOfFrame(Host host)
         {
-            if (!On || !_tookLeft) return;
+            if (On && _tookLeft) DrawRight(host);
+            _temporal?.Release();
+        }
+
+        private void DrawRight(Host host)
+        {
             Send(Hud);
             SecondEye = true;
             try
@@ -383,6 +396,7 @@ namespace UniversalHeadTracking.Unity
             _failed = true;
             SecondEye = false;
             if (_moved != null) PutBack();
+            _temporal?.Release();
             Off();
             Log.Feature("stereo", "drawing the second eye threw " + e.GetType().Name + ": " + e.Message);
         }
@@ -390,6 +404,7 @@ namespace UniversalHeadTracking.Unity
         public void Dispose()
         {
             Off();
+            _temporal?.Release();
             _pipeline?.Dispose();
             if (_split != null) UnityEngine.Object.Destroy(_split.gameObject);
         }

@@ -340,7 +340,8 @@ In this repo, a backend's manifest is `native/<name>/manifest.toml` and its prof
 
 Backends log a line for each feature: `feature: <name> on`, or `feature: <name> off: <reason>`
 (`native/common/src/feature_log.h`). That's where a game's page gets its list. The names are `head`,
-`crosshair`, `light-follow`, `lean-collision`, `zoom`, `ads`, `first-person` and `frame-rate`.
+`crosshair`, `light-follow`, `lean-collision`, `zoom`, `ads`, `first-person`, `frame-rate` and `stereo`
+(3D).
 
 ### A game's settings and log
 
@@ -469,6 +470,11 @@ apply from the next frame.
   back on.
 - **RenderWare:** on widens the view and the culling, keeps the 2D at 4:3 and draws black sides. Off
   leaves the picture as the game draws it.
+
+**`[stereo]`** is for 3D, which a backend with `stereo = true` in its manifest draws in every game it
+can. Most games need nothing here. `screen_m` is how far away something is when it sits level with the
+screen, 1 metre by default: raise it in a game played from far above. `off = "<why>"` turns 3D off in a
+game where it can't be right, and the player sees your reason.
 
 ## Where everything is
 

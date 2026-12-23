@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
+using UniversalHeadTracking.Unity.Profiles;
+using UnityEngine;
+
+namespace UniversalHeadTracking.Unity
+{
+    /// <summary>
+    /// What a game works out from the frame before: temporal anti-aliasing, which another kind stands
+    /// in for, and motion blur, which is off. One camera draws both eyes, so in 3D the frame before is
+    /// the other eye's. Nothing here is touched until 3D is first drawn, and each choice of the game's
+    /// is its own again once the frame is done, so its settings menu reads what the player chose.
+    /// </summary>
+    internal sealed class TemporalEffects
+    {
+        private const string HarmonyId = "com.itsloopyo.headstart.stereo";
+        private const int LookEveryMs = 5000;
+
+        // On a camera: a kind of anti-aliasing, or a switch for one that is always temporal.
+        private static readonly string[,] OnCamera =
+        {
+            { "UnityEngine.Rendering.PostProcessing.PostProcessLayer", "antialiasingMode" },
+            { "UnityEngine.Rendering.Universal.UniversalAdditionalCameraData", "antialiasing" },
+            { "UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData", "antialiasing" },
+            { "CTAA_PC", "CTAA_Enabled" },
+        };
+
+        // Volume components, left out of the blend while their `active` is false. Their IsActive is
+        // short enough for Mono to have put it inside its callers, where a patch does not reach.
+        private static readonly string[] InVolumes =
+        {
+            "UnityEngine.Rendering.Universal.MotionBlur",
+            "UnityEngine.Rendering.HighDefinition.MotionBlur",
+        };
+
+        private static readonly string[,] Answers =
+        {
+            { "UnityEngine.Rendering.PostProcessing.MotionBlur", "IsEnabledAndSupported" },
+            { "UnityEngine.PostProcessing.MotionBlurComponent", "get_active" },
+            { "UnityEngine.PostProcessing.TaaComponent", "get_active" },
+        };
+
+        private static bool _drawing;
+
+        private struct Member
+        {
+            public Type On;
+            public FieldInfo Field;
+            public PropertyInfo Property;
+            // What stands in for a temporal value; false for a switch.
+            public object Instead;
+
+            public object Get(object o) => Field != null ? Field.GetValue(o) : Property.GetValue(o, null);
+
+            public void Set(object o, object value)
+            {
+                if (Field != null) Field.SetValue(o, value);
+                else Property.SetValue(o, value, null);
+            }
+
+            public bool Temporal(object value) => value is bool on ? on : value.ToString().StartsWith("Temporal");
+        }
+
+        private struct Held
+        {
+            public Member Member;
+            public UnityEngine.Object On;
+            public object Was;
+        }
+
+        private readonly List<Member> _cameras = new List<Member>();
+        private readonly List<Member> _volumes = new List<Member>();
+        private readonly List<UnityEngine.Object> _blurs = new List<UnityEngine.Object>();
+        private readonly List<Held> _held = new List<Held>();
+        private int _lookedAt;
+        private bool _said;
+
+        public TemporalEffects(TypeIndex types)
+        {
+            for (int i = 0; i < OnCamera.GetLength(0); i++) Add(_cameras, types.Find(OnCamera[i, 0]), OnCamera[i, 1]);
+            foreach (string name in InVolumes) Add(_volumes, types.Find(name), "active");
+            var harmony = new Harmony(HarmonyId);
+            for (int i = 0; i < Answers.GetLength(0); i++) Patch(harmony, types.Find(Answers[i, 0]), Answers[i, 1], nameof(No));
+            Patch(harmony, types.Find("UnityEngine.PostProcessing.FxaaComponent"), "get_active", nameof(ForTaa));
+            _lookedAt = Environment.TickCount - LookEveryMs;
+        }
+
+        private static void Add(List<Member> to, Type type, string name)
+        {
+            if (type == null) return;
+            var m = new Member { On = type, Field = type.GetField(name), Property = type.GetProperty(name) };
+            // An older version of the package without the choice has no temporal anti-aliasing.
+            if (m.Field == null && m.Property == null) return;
+            Type value = m.Field != null ? m.Field.FieldType : m.Property.PropertyType;
+            m.Instead = value == typeof(bool) ? false : Enum.Parse(value, Array.Find(Enum.GetNames(value), n => n.StartsWith("Subpixel")) ?? "None");
+            to.Add(m);
+        }
+
+        private static void Patch(Harmony harmony, Type type, string method, string postfix)
+        {
+            MethodInfo m = type?.GetMethod(method);
+            if (m == null) return;
+            foreach (Patch p in Harmony.GetPatchInfo(m)?.Postfixes ?? new System.Collections.ObjectModel.ReadOnlyCollection<Patch>(new Patch[0]))
+            {
+                if (p.owner == HarmonyId) return;
+            }
+            harmony.Patch(m, postfix: new HarmonyMethod(typeof(TemporalEffects).GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static)));
+        }
+
+        private static void No(ref bool __result) => __result &= !_drawing;
+
+        // The first post-processing stack's own FXAA, where the game asks for its TAA.
+        private static void ForTaa(object __instance, ref bool __result)
+        {
+            if (!_drawing || __result) return;
+            object model = __instance.GetType().GetProperty("model").GetValue(__instance, null);
+            object settings = model.GetType().GetProperty("settings").GetValue(model, null);
+            __result = (bool)model.GetType().GetProperty("enabled").GetValue(model, null) &&
+                       settings.GetType().GetField("method").GetValue(settings).ToString() == "Taa";
+        }
+
+        /// <summary>Before the frame's first camera draws.</summary>
+        public void Hold(List<Camera> cameras)
+        {
+            _drawing = true;
+            foreach (Member m in _cameras)
+            {
+                foreach (Camera c in cameras) Hold(m, c.GetComponent(m.On));
+            }
+            if (_volumes.Count == 0) return;
+            if (Environment.TickCount - _lookedAt >= LookEveryMs)
+            {
+                _lookedAt = Environment.TickCount;
+                _blurs.Clear();
+                foreach (Member m in _volumes) _blurs.AddRange(Resources.FindObjectsOfTypeAll(m.On));
+            }
+            foreach (UnityEngine.Object blur in _blurs) Hold(_volumes.Find(m => m.On == blur.GetType()), blur);
+        }
+
+        private void Hold(Member m, UnityEngine.Object on)
+        {
+            if (on == null) return;
+            object was = m.Get(on);
+            if (!m.Temporal(was)) return;
+            m.Set(on, m.Instead);
+            _held.Add(new Held { Member = m, On = on, Was = was });
+            if (_said || m.Instead is bool) return;
+            _said = true;
+            Log.Line("3d: the game's anti-aliasing is " + m.Instead + " in place of " + was + " while 3D is drawn");
+        }
+
+        /// <summary>After the frame's last camera has drawn, and wherever 3D stops part-way.</summary>
+        public void Release()
+        {
+            _drawing = false;
+            foreach (Held h in _held)
+            {
+                if (h.On != null && Equals(h.Member.Get(h.On), h.Member.Instead)) h.Member.Set(h.On, h.Was);
+            }
+            _held.Clear();
+        }
+    }
+}
