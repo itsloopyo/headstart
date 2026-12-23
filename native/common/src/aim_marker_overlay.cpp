@@ -106,8 +106,9 @@ void __stdcall FollowExecute(ID3D12CommandQueue* queue, UINT count, ID3D12Comman
 }
 
 template <class Call>
-HRESULT FollowPresent(IDXGISwapChain* swap, const Call& call) {
-    if (t_presenting) return call();
+HRESULT FollowPresent(IDXGISwapChain* swap, UINT flags, const Call& call) {
+    // A test shows nothing, and the game goes on with the back buffer it has.
+    if (t_presenting || flags & DXGI_PRESENT_TEST) return call();
     t_presenting = true;
     const HRESULT hr = call();
     t_presenting = false;
@@ -122,11 +123,11 @@ HRESULT FollowPresent(IDXGISwapChain* swap, const Call& call) {
 }
 
 HRESULT __stdcall FollowedPresent(IDXGISwapChain* swap, UINT sync, UINT flags) {
-    return FollowPresent(swap, [&] { return g_present(swap, sync, flags); });
+    return FollowPresent(swap, flags, [&] { return g_present(swap, sync, flags); });
 }
 
 HRESULT __stdcall FollowedPresent1(IDXGISwapChain* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters) {
-    return FollowPresent(swap, [&] { return g_present1(swap, sync, flags, parameters); });
+    return FollowPresent(swap, flags, [&] { return g_present1(swap, sync, flags, parameters); });
 }
 
 // Whether what is drawn over the game's picture has drawn the marker with it.
