@@ -116,8 +116,14 @@ void KeepPointerOff(bool off) {
     if (off == g_off.load()) return;
     if (off && !g_setCursor) {
         void* target = nullptr;
-        if (MH_CreateHookApiEx(L"user32.dll", "SetCursor", reinterpret_cast<void*>(&SetCursorDetour), reinterpret_cast<void**>(&g_setCursor), &target) != MH_OK ||
-            MH_EnableHook(target) != MH_OK)
+        const MH_STATUS made =
+            MH_CreateHookApiEx(L"user32.dll", "SetCursor", reinterpret_cast<void*>(&SetCursorDetour), reinterpret_cast<void**>(&g_setCursor), &target);
+#ifdef UHT_DEV_INPUT
+        // A test's scripted input, in this same DLL, has the one hook MinHook takes on a function: the pointer Windows draws stays on.
+        if (made == MH_ERROR_ALREADY_CREATED) g_setCursor = &SetCursor;
+        else
+#endif
+        if (made != MH_OK || MH_EnableHook(target) != MH_OK)
             throw std::runtime_error("3D: SetCursor could not be hooked, so the mouse pointer cannot be drawn for each eye");
         CURSORINFO info{sizeof(info), 0, nullptr, {}};
         if (GetCursorInfo(&info)) g_asked.store(info.hCursor);
