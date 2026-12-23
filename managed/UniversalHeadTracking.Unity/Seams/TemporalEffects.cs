@@ -27,6 +27,9 @@ namespace UniversalHeadTracking.Unity
             { "UnityEngine.Rendering.PostProcessing.PostProcessLayer", "antialiasingMode" },
             { "UnityEngine.Rendering.Universal.UniversalAdditionalCameraData", "antialiasing" },
             { "UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData", "antialiasing" },
+            { "UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData", "allowDeepLearningSuperSampling" },
+            // Its upscaler can be the temporal one, which puts TAA back whatever `antialiasing` says.
+            { "UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData", "allowDynamicResolution" },
             { "CTAA_PC", "CTAA_Enabled" },
         };
 

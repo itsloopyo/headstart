@@ -131,6 +131,15 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Equal(2, Of(new[] { 1f, next }, false, true).Scene);
         }
 
+        // UnityEngine.RenderingPath: -1 is UsePlayerSettings, 1 Forward and 3 DeferredShading.
+        [Fact]
+        public void A_rendering_path_of_the_cameras_own_keeps_HDRPs_second_picture_off_the_screen()
+        {
+            Assert.False(StereoLayers.DrawsAside(-1));
+            Assert.True(StereoLayers.DrawsAside(1));
+            Assert.True(StereoLayers.DrawsAside(3));
+        }
+
         [Fact]
         public void The_uis_alpha_is_told_from_half_cover_and_anything_else_is_refused()
         {

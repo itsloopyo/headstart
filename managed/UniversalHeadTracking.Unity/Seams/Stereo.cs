@@ -27,6 +27,8 @@ namespace UniversalHeadTracking.Unity
         // Camera.allowHDR since Unity 5.6, Camera.hdr before it.
         private static readonly PropertyInfo Hdr = typeof(Camera).GetProperty("allowHDR") ?? typeof(Camera).GetProperty("hdr");
 
+        private static readonly PropertyInfo Path = typeof(Camera).GetProperty("renderingPath");
+
         private readonly Transform _under;
         private readonly double _screenM;
         private readonly StereoPictures _pictures;
@@ -38,7 +40,7 @@ namespace UniversalHeadTracking.Unity
         private readonly PipelineLoop _pipeline;
         private readonly PipelineUi _pipelineUi;
         // HDRP sets a camera's view up before it says the camera is about to draw, so the eye is moved ahead of that.
-        private readonly bool _moveAhead;
+        private readonly bool _hdrp;
         // UniversalAdditionalCameraData.renderType, null without a URP that stacks cameras.
         private readonly PropertyInfo _overlayType;
 
@@ -67,6 +69,8 @@ namespace UniversalHeadTracking.Unity
         private Matrix4x4 _view, _viewTo;
         // Where the scene's cameras were before they drew the second eye.
         private readonly List<Vector3> _before = new List<Vector3>();
+        // Those with a rendering path of their own under HDRP.
+        private readonly List<KeyValuePair<Camera, object>> _paths = new List<KeyValuePair<Camera, object>>();
         private readonly List<KeyValuePair<Transform, Vector3>> _children = new List<KeyValuePair<Transform, Vector3>>();
 
         // native/unity dllmain.cpp's StereoPlan.
@@ -96,7 +100,7 @@ namespace UniversalHeadTracking.Unity
             if (pipeline == null) return;
             _pipeline = PipelineLoop.Watch(PipelineDrew);
             _pipelineUi = new PipelineUi();
-            _moveAhead = pipeline.Contains("HDRenderPipeline");
+            _hdrp = pipeline.Contains("HDRenderPipeline");
             _overlayType = types.Find("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData")?.GetProperty("renderType");
         }
 
@@ -294,7 +298,7 @@ namespace UniversalHeadTracking.Unity
         public void BeforeCamera(Camera cam)
         {
             if (On) _pipelineUi?.Take();
-            if (!SecondEye || _moveAhead || _moved != null) return;
+            if (!SecondEye || _hdrp || _moved != null) return;
             Move(cam);
         }
 
@@ -421,14 +425,15 @@ namespace UniversalHeadTracking.Unity
             SecondEye = true;
             try
             {
+                for (int i = 0; _hdrp && i < _scene; i++) DrawToScreen(_cameras[i]);
                 host.PoseAgain();
                 for (int i = 0; i < _scene; i++)
                 {
                     Camera c = _cameras[i];
                     if (c == null || !c.isActiveAndEnabled || (_pipeline != null && DrawnWithAnother(c))) continue;
-                    if (_moveAhead) Move(c);
+                    if (_hdrp) Move(c);
                     c.Render();
-                    if (_moveAhead && _moved != null) PutBack();
+                    if (_hdrp && _moved != null) PutBack();
                 }
             }
             finally
@@ -440,8 +445,22 @@ namespace UniversalHeadTracking.Unity
                 {
                     if (_cameras[i] != null) _cameras[i].transform.localPosition = _before[i];
                 }
+                foreach (KeyValuePair<Camera, object> p in _paths)
+                {
+                    if (p.Key != null) Path.SetValue(p.Key, p.Value, null);
+                }
+                _paths.Clear();
             }
             _pictures.Take(_slot, StereoPictures.Right);
+        }
+
+        private void DrawToScreen(Camera c)
+        {
+            if (c == null) return;
+            object path = Path.GetValue(c, null);
+            if (!StereoLayers.DrawsAside(Convert.ToInt32(path))) return;
+            _paths.Add(new KeyValuePair<Camera, object>(c, path));
+            Path.SetValue(c, Enum.ToObject(Path.PropertyType, StereoLayers.PlayerSettings), null);
         }
 
         /// <summary>After something threw: no more 3D in this game until it is started again.</summary>

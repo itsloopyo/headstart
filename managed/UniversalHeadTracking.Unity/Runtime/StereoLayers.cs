@@ -94,6 +94,17 @@ namespace UniversalHeadTracking.Unity.Runtime
         public static float EyeMove(bool flat, float across, float width, float horizon, float screenAt, float hud) =>
             2f * (flat ? horizon - hud : horizon * screenAt) / (across * width);
 
+        /// <summary>RenderingPath.UsePlayerSettings.</summary>
+        public const int PlayerSettings = -1;
+
+        /// <summary>
+        /// Whether Camera.Render, under HDRP, draws a camera into a texture of Unity's own that never comes to the
+        /// screen. HDRP has no use for a camera's rendering path, so a game may have left one on it (Deferred on
+        /// Sons of the Forest's); Camera.Render minds it all the same. URP's picture does come to the screen
+        /// (PEAK and Wobbly Life with Deferred put on their cameras).
+        /// </summary>
+        public static bool DrawsAside(int renderingPath) => renderingPath != PlayerSettings;
+
         private static bool HasDepthBeneath(IList<float> depths, IList<bool> flat, int at)
         {
             for (int i = 0; i < at; i++)
