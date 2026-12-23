@@ -23,18 +23,14 @@ namespace UniversalHeadTracking.Unity
     /// </summary>
     internal sealed class Stereo
     {
-        // PresenterD3D11::Step.
-        private const int Left = 0, Hud = 1, Right = 2;
         private const int UiLayerOnly = 1 << 5;
 
-        private static readonly PropertyInfo ActiveTarget = typeof(RenderTexture).GetProperty("active", BindingFlags.Public | BindingFlags.Static);
         // Camera.allowHDR since Unity 5.6, Camera.hdr before it.
         private static readonly PropertyInfo Hdr = typeof(Camera).GetProperty("allowHDR") ?? typeof(Camera).GetProperty("hdr");
 
         private readonly Transform _under;
         private readonly double _screenM;
-        private readonly Action<IntPtr, int> _issue;
-        private readonly IntPtr _events;
+        private readonly StereoPictures _pictures;
         private readonly TypeIndex _types;
         // Made with the first frame that is drawn in 3D.
         private TemporalEffects _temporal;
@@ -85,13 +81,12 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Cameras the profile turns with the head and never moves: a sky at a scale of its own.</summary>
         public Func<Camera, bool> FarLayer = _ => false;
 
-        private Stereo(StereoSection section, Transform under, TypeIndex types, Action<IntPtr, int> issue)
+        private Stereo(StereoSection section, Transform under, TypeIndex types, StereoPictures pictures)
         {
             _screenM = section.ScreenM;
             _under = under;
             _types = types;
-            _issue = issue;
-            _events = Events();
+            _pictures = pictures;
             if (!RenderPipelineHelper.IsSRP) return;
             _pipeline = PipelineLoop.Watch(PipelineDrew);
             _pipelineUi = new PipelineUi();
@@ -104,24 +99,22 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Null, with the feature line saying why, in a game 3D cannot be drawn in.</summary>
         public static Stereo Create(StereoSection section, Transform under, TypeIndex types)
         {
-            string why = Refused(section, out Action<IntPtr, int> issue);
+            string why = Refused(section, out StereoPictures pictures);
             Log.Feature("stereo", why);
-            if (why != null) return null;
-            Start();
-            return new Stereo(section, under, types, issue);
+            return why != null ? null : new Stereo(section, under, types, pictures);
         }
 
-        private static string Refused(StereoSection section, out Action<IntPtr, int> issue)
+        private static string Refused(StereoSection section, out StereoPictures pictures)
         {
-            issue = null;
+            pictures = null;
             if (section.Off != null) return section.Off;
-            string renderer = Property("SystemInfo", "graphicsDeviceType");
-            if (renderer != "Direct3D11") return "the game draws with " + renderer + ", and 3D needs Direct3D 11";
             if (RenderPipelineHelper.IsSRP && !PipelineLoop.Exists) return "this Unity's render pipeline does not say when it has drawn";
             MethodInfo m = typeof(GL).GetMethod("IssuePluginEvent", new[] { typeof(IntPtr), typeof(int) });
             if (m == null) return "this Unity has no GL.IssuePluginEvent that takes a callback";
-            issue = (Action<IntPtr, int>)Delegate.CreateDelegate(typeof(Action<IntPtr, int>), m);
-            return null;
+            var issue = (Action<IntPtr, int>)Delegate.CreateDelegate(typeof(Action<IntPtr, int>), m);
+            Start();
+            pictures = StereoPictures.For(Property("SystemInfo", "graphicsDeviceType"), issue, out string why);
+            return why;
         }
 
         // The first of `names` this Unity has.
@@ -161,6 +154,7 @@ namespace UniversalHeadTracking.Unity
             Say();
             if (_scene == 0)
             {
+                _pictures.Flat();
                 Off();
                 return;
             }
@@ -309,7 +303,7 @@ namespace UniversalHeadTracking.Unity
 
         private void TakeLeft()
         {
-            Send(Left);
+            _pictures.Take(_slot, StereoPictures.Left);
             _tookLeft = true;
         }
 
@@ -374,12 +368,13 @@ namespace UniversalHeadTracking.Unity
         public void EndOfFrame(Host host)
         {
             if (On && _tookLeft) DrawRight(host);
+            else if (On) _pictures.Flat();
             GiveBack();
         }
 
         private void DrawRight(Host host)
         {
-            Send(Hud);
+            _pictures.Take(_slot, StereoPictures.Hud);
             SecondEye = true;
             try
             {
@@ -398,7 +393,7 @@ namespace UniversalHeadTracking.Unity
                 SecondEye = false;
                 if (_moved != null) PutBack();
             }
-            Send(Right);
+            _pictures.Take(_slot, StereoPictures.Right);
         }
 
         /// <summary>After something threw: no more 3D in this game until it is started again.</summary>
@@ -417,14 +412,8 @@ namespace UniversalHeadTracking.Unity
             Off();
             GiveBack();
             _pipeline?.Dispose();
+            _pictures.Dispose();
             if (_split != null) UnityEngine.Object.Destroy(_split.gameObject);
-        }
-
-        // The picture is taken from what the game has bound, which Unity binds when it is asked for the screen.
-        private void Send(int step)
-        {
-            ActiveTarget.SetValue(null, null, null);
-            _issue(_events, _slot * 3 + step);
         }
 
         [MethodImpl(MethodImplOptions.InternalCall)]
@@ -432,9 +421,6 @@ namespace UniversalHeadTracking.Unity
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void Ui(bool linear, bool alphaSquared);
-
-        [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern IntPtr Events();
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern int Begin(float screenM, out Plan plan);

@@ -14,6 +14,7 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -28,6 +29,7 @@
 #include "mono_api.h"
 #include "paths.h"
 #include "renderer.h"
+#include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_presenter.h"
 #include "swoop.h"
 #include "unity_frame.h"
@@ -104,7 +106,16 @@ void MarkerPublish(std::uint8_t visible, float ndcX, float ndcY, float opacity) 
 // UniversalHeadTracking.Unity.Stereo: 3D (native/common stereo_presenter.h). One for the process,
 // a rebuilt host included.
 std::unique_ptr<uht::stereo::PresenterD3D11> g_stereo;
+std::unique_ptr<uht::stereo::PresenterD3D12> g_stereo12;
 bool g_stereoShown = false;
+
+// StereoPicturesD3D12's textures. Two pairs: a frame drawn into the one before a change of the
+// screen's size is on its way still when the other is made.
+struct StereoPair {
+    Microsoft::WRL::ComPtr<ID3D12Resource> eyes, hud;
+};
+std::mutex g_stereoPairsLock;
+StereoPair g_stereoPairs[2];
 
 struct StereoPlan {
     float horizon;
@@ -119,6 +130,53 @@ bool StereoPresent(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
 
 void __stdcall StereoEvent(int id) {
     g_stereo->Took(static_cast<uht::stereo::PresenterD3D11::Step>(id % 3), id / 3);
+}
+
+bool StereoPresent12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const uht::view::Mark& mark) {
+    return g_stereo12->Present(device, queue, screen, mark);
+}
+
+// On Unity's render thread, once for each frame: the pair times kSlots plus the slot, or 2 * kSlots
+// for a frame that has no pictures.
+void __stdcall StereoEvent12(int id) {
+    constexpr int kSlots = uht::stereo::PresenterD3D11::kSlots;
+    if (id >= 2 * kSlots) {
+        g_stereo12->Drew({});
+        return;
+    }
+    StereoPair pair;
+    {
+        const std::lock_guard<std::mutex> hold(g_stereoPairsLock);
+        pair = g_stereoPairs[id / kSlots];
+    }
+    uht::stereo::Pictures12 frame;
+    frame.eyes = pair.eyes.Get();
+    frame.hud = pair.hud.Get();
+    frame.slot = id % kSlots;
+    g_stereo12->Drew(frame);
+}
+
+void* StereoEvents12() {
+    if (!g_stereo12) g_stereo12 = std::make_unique<uht::stereo::PresenterD3D12>(*g_stereo);
+    return reinterpret_cast<void*>(&StereoEvent12);
+}
+
+// Null when Direct3D refuses it: an exception of ours has nobody to catch it in Mono.
+void* StereoMake12(int pair, int which, ID3D12Resource* like) {
+    try {
+        Microsoft::WRL::ComPtr<ID3D12Device> device;
+        if (FAILED(like->GetDevice(IID_PPV_ARGS(&device)))) throw std::runtime_error("a texture of the game's has no Direct3D 12 device");
+        const D3D12_RESOURCE_DESC desc = like->GetDesc();
+        const bool eyes = which == 0;
+        Microsoft::WRL::ComPtr<ID3D12Resource> made =
+            uht::stereo::MakeEyes(device.Get(), static_cast<UINT>(desc.Width) * (eyes ? 2 : 1), desc.Height, desc.Format);
+        const std::lock_guard<std::mutex> hold(g_stereoPairsLock);
+        (eyes ? g_stereoPairs[pair].eyes : g_stereoPairs[pair].hud) = made;
+        return made.Get();
+    } catch (const std::exception& e) {
+        log::Line("3d: %s", e.what());
+        return nullptr;
+    }
 }
 
 void StereoStart() {
@@ -137,7 +195,8 @@ int StereoBegin(float screenM, StereoPlan* out) {
     // The Present hook goes in with the first frame that wants it, so a game played with 3D off never has it.
     if (!g_stereoShown) {
         g_stereoShown = true;
-        uht::view::ComposeD3D11Frames(&StereoPresent);
+        if (g_stereo12) uht::view::ComposeD3D12Frames(&StereoPresent12);
+        else uht::view::ComposeD3D11Frames(&StereoPresent);
     }
     *out = Of(plan->depth);
     return plan->slot;
@@ -266,7 +325,9 @@ void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Swoop::Step", reinterpret_cast<const void*>(&SwoopStep));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Start", reinterpret_cast<const void*>(&StereoStart));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Ui", reinterpret_cast<const void*>(&StereoUi));
-    api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Events", reinterpret_cast<const void*>(&StereoEvents));
+    api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D11::Events", reinterpret_cast<const void*>(&StereoEvents));
+    api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D12::Events", reinterpret_cast<const void*>(&StereoEvents12));
+    api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D12::Make", reinterpret_cast<const void*>(&StereoMake12));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Begin", reinterpret_cast<const void*>(&StereoBegin));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Aim", reinterpret_cast<const void*>(&StereoAim));
 }
