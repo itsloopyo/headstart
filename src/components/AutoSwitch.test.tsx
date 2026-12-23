@@ -288,7 +288,7 @@ describe("the Auto inject and Auto webcam switches", () => {
 
   it("names the recenter keys in its bubble, or says none is set", () => {
     expect(recenterTip("Delete, Ctrl+Shift+R")).toContain("press Delete or Ctrl+Shift+R.");
-    expect(recenterTip("")).toBe("Add a key here to recenter the webcam when the view drifts.");
+    expect(recenterTip("")).toBe("Add a key here to recenter the webcam or a VR headset when the view drifts.");
   });
 
   it("remembers every bubble when one is skipped, and goes to the send-off", async () => {
