@@ -329,54 +329,71 @@ bool Stereo::OverDepth(std::size_t at) const {
     return false;
 }
 
-// The transform is what the engine lights and fogs from, so it is moved, and what hangs under it (the gun in
-// the player's hands) is held where it was. A camera with a view matrix of its own does not follow its transform
-// and has the move put into the matrix as well.
+// The transform is what the engine lights and fogs from, so it is moved, and what hangs under it (the gun in the
+// player's hands) is held where it was. A camera under it that draws nothing by itself draws as part of its picture
+// (Jump Space's held item), so that one goes along, and what hangs under it does not. A camera with a view matrix of
+// its own does not follow its transform and has the move put into the matrix as well.
 void Stereo::MoveRight(il::Object* cam, float move) {
     il::Object* t = engine_.TransformOf(cam);
-    view_ = calls_.View(cam);
-    movedFrom_ = calls_.LocalPosition(t);
-    children_.clear();
-    std::vector<Vector3> under;
-    // Each is held before the next is asked for: that may allocate, and nothing else keeps them.
-    for (int i = 0, n = calls_.ChildCount(t); i < n; ++i) {
-        il::Object* child = calls_.Child(t, i);
-        children_.push_back({child, calls_.LocalPosition(child), GcHold(rt_.Api(), child)});
-        under.push_back(engine_.Position(child));
+    movedViews_.clear();
+    under_.clear();
+    // Each is held before anything else is asked for: that may allocate, and nothing else keeps them.
+    for (il::Object* c : engine_.ComponentsInChildren(cam, engine_.CameraClass()))
+        if (c == cam || std::find(cameras_.begin(), cameras_.end(), c) == cameras_.end()) movedViews_.push_back({c, GcHold(rt_.Api(), c)});
+    NoteChildren(t);
+    for (View& v : movedViews_) {
+        v.was = calls_.View(v.cam);
+        if (v.cam == cam) continue;
+        il::Object* own = engine_.TransformOf(v.cam);
+        Note(own, true);
+        NoteChildren(own);
     }
-    moved_ = cam;
-    viewSet_ = false;
+    const Matrix4x4 view = calls_.View(cam);
+    movedFrom_ = calls_.LocalPosition(t);
     const Vector3 stood = engine_.Position(t);
-    engine_.SetPosition(t, Along(stood, {view_.At(0, 0), view_.At(0, 1), view_.At(0, 2)}, move));
+    moved_ = cam;
+    engine_.SetPosition(t, Along(stood, {view.At(0, 0), view.At(0, 1), view.At(0, 2)}, move));
     movedTo_ = engine_.Position(t);
     along_ = Difference(movedTo_, stood);
-    for (std::size_t i = 0; i < under.size(); ++i) engine_.SetPosition(children_[i].transform, under[i]);
-    viewSet_ = std::fabs(calls_.View(cam).At(0, 3) - view_.At(0, 3)) < std::fabs(move) * 0.5f;
-    if (!viewSet_) return;
-    Matrix4x4 moved = view_;
-    moved.At(0, 3) -= move;
-    calls_.SetView(cam, moved);
-    viewTo_ = calls_.View(cam);
+    for (const Under& u : under_) engine_.SetPosition(u.transform, u.rides ? Sum(u.at, along_) : u.at);
+    for (View& v : movedViews_) {
+        if (!ViewStands(v.was, calls_.View(v.cam), along_)) continue;
+        calls_.SetView(v.cam, ViewFrom(v.was, along_));
+        v.set = calls_.View(v.cam);
+    }
+}
+
+void Stereo::Note(il::Object* transform, bool rides) {
+    GcHold hold(rt_.Api(), transform);
+    under_.push_back({transform, calls_.LocalPosition(transform), engine_.Position(transform), rides, std::move(hold)});
+}
+
+void Stereo::NoteChildren(il::Object* transform) {
+    for (int i = 0, n = calls_.ChildCount(transform); i < n; ++i) Note(calls_.Child(transform, i), false);
 }
 
 void Stereo::PutBack() {
     il::Object* cam = std::exchange(moved_, nullptr);
-    if (rt_.Destroyed(cam)) return;
-    il::Object* t = engine_.TransformOf(cam);
-    const Vector3 at = engine_.Position(t);
-    if (Same(at, movedTo_)) {
-        calls_.SetLocalPosition(t, movedFrom_);
-    } else {
-        // The game has either put it back where it stood before the second eye, or taken off only a shake of its own.
-        const auto before = std::find_if(before_.begin(), before_.end(), [t](const Stood& b) { return b.transform == t; });
-        if (before != before_.end() && !Same(calls_.LocalPosition(t), before->local)) engine_.SetPosition(t, Difference(at, along_));
+    if (!rt_.Destroyed(cam)) {
+        il::Object* t = engine_.TransformOf(cam);
+        const Vector3 at = engine_.Position(t);
+        if (Same(at, movedTo_)) {
+            calls_.SetLocalPosition(t, movedFrom_);
+        } else {
+            // The game has either put it back where it stood before the second eye, or taken off only a shake of its own.
+            const auto before = std::find_if(before_.begin(), before_.end(), [t](const Stood& b) { return b.transform == t; });
+            if (before != before_.end() && !Same(calls_.LocalPosition(t), before->local)) engine_.SetPosition(t, Difference(at, along_));
+        }
     }
-    for (const Stood& child : children_)
-        if (!rt_.Destroyed(child.transform)) calls_.SetLocalPosition(child.transform, child.local);
-    children_.clear();
-    if (!viewSet_) return;
-    const Matrix4x4 now = calls_.View(cam);
-    if (std::memcmp(&now, &viewTo_, sizeof(now)) == 0) calls_.SetView(cam, view_);
+    for (const Under& u : under_)
+        if (!rt_.Destroyed(u.transform)) calls_.SetLocalPosition(u.transform, u.local);
+    under_.clear();
+    for (const View& v : movedViews_) {
+        if (!v.set || rt_.Destroyed(v.cam)) continue;
+        const Matrix4x4 now = calls_.View(v.cam);
+        if (std::memcmp(&now, &*v.set, sizeof(now)) == 0) calls_.SetView(v.cam, v.was);
+    }
+    movedViews_.clear();
 }
 
 void Stereo::Fail(const std::string& why) {

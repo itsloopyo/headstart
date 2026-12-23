@@ -53,6 +53,12 @@ Vector3 MultiplyPoint(const Matrix4x4& m, const Vector3& p);
 // its world matrix with the third row negated (OpenGL's camera looks down -Z).
 Matrix4x4 WorldToCamera(const Vector3& position, const Quaternion& rotation);
 
+// `view`, a worldToCameraMatrix, from `by` further along in the world.
+Matrix4x4 ViewFrom(const Matrix4x4& view, const Vector3& by);
+// Whether a camera's view is a matrix of its own, set by the game or by us: it stands still while the camera's
+// transform goes `by`, from `was` to `now`.
+bool ViewStands(const Matrix4x4& was, const Matrix4x4& now, const Vector3& by);
+
 // The view for a camera that draws the held weapon at a projection of its own, so the
 // clean aim lands on the weapon where the world's projection puts it on the drawn view.
 // Drawn through the world's view, a narrower weapon projection swings the weapon further

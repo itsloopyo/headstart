@@ -126,6 +126,18 @@ Matrix4x4 HeldProjection(const Matrix4x4& own, const Matrix4x4& world, const Loc
     return Mul(Mul(own, narrow), Mul(seen, widen));
 }
 
+Matrix4x4 ViewFrom(const Matrix4x4& view, const Vector3& by) {
+    Matrix4x4 out = view;
+    for (int r = 0; r < 3; ++r) out.At(r, 3) -= view.At(r, 0) * by.x + view.At(r, 1) * by.y + view.At(r, 2) * by.z;
+    return out;
+}
+
+bool ViewStands(const Matrix4x4& was, const Matrix4x4& now, const Vector3& by) {
+    float went = 0;
+    for (int r = 0; r < 3; ++r) went += (now.At(r, 3) - was.At(r, 3)) * (now.At(r, 3) - was.At(r, 3));
+    return went < 0.25f * (by.x * by.x + by.y * by.y + by.z * by.z);
+}
+
 Matrix4x4 WeaponView(const Matrix4x4& drawnView, const Vector3& aim, float scaleX, float scaleY) {
     double a[3], b[3];
     for (int r = 0; r < 3; ++r) a[r] = double(drawnView.At(r, 0)) * aim.x + double(drawnView.At(r, 1)) * aim.y + double(drawnView.At(r, 2)) * aim.z;

@@ -126,6 +126,26 @@ bool Lands(const Matrix4x4& view, const Vector3& dir, float m00, float m11, floa
     return true;
 }
 
+// The second eye's place, for a camera whose view stands apart from its transform.
+void ViewsFromFurtherAlong() {
+    const Vector3 eye{120.5f, 3.f, -40.f}, by{0.06f, 0.f, -0.02f};
+    const Quaternion clean = AngleAxis(-37, {0, 1, 0});
+    const Matrix4x4 plain = WorldToCamera(eye, clean), along = WorldToCamera(Sum(eye, by), clean);
+    const Matrix4x4 from = ViewFrom(plain, by);
+    bool same = true;
+    for (int i = 0; i < 16; ++i) same = same && Near(from.m[i], along.m[i], 1e-4);
+    CHECK(same);
+    // Turned as the held item's is, the eye still goes the whole way.
+    const Matrix4x4 turned = WeaponView(plain, Rotate(AngleAxis(-20, {0, 1, 0}), {0, 0, 1}), 0.8f, 0.8f);
+    const Vector3 seen = MultiplyPoint(ViewFrom(turned, by), Sum(eye, by));
+    CHECK(std::fabs(seen.x) < 1e-4f && std::fabs(seen.y) < 1e-4f && std::fabs(seen.z) < 1e-4f);
+
+    CHECK(ViewStands(turned, turned, by));
+    CHECK(!ViewStands(plain, along, by));
+    // A camera that is not moved is left without a matrix of ours.
+    CHECK(!ViewStands(plain, plain, {0, 0, 0}));
+}
+
 void WeaponViews() {
     // The world at 46.6 degrees vertical (Jump Space's 59.2 with the sights up, at GameFov 65
     // for its 80), a weapon at 40, both 16:9. The head 18 right, 6 down, 4 rolled.
@@ -478,6 +498,7 @@ void RunMathTests() {
     HeldProjections();
     Turns();
     LocalPoses();
+    ViewsFromFurtherAlong();
     WeaponViews();
     Pointer();
     PointerInPartOfScreen();

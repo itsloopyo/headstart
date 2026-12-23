@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -79,6 +80,9 @@ private:
     // Whether the scene's camera `at` draws over one with depth, and is no background.
     bool OverDepth(std::size_t at) const;
     void MoveRight(il::Object* cam, float move);
+    // Notes where a transform under the moved camera stands; one that `rides` goes with the camera.
+    void Note(il::Object* transform, bool rides);
+    void NoteChildren(il::Object* transform);
     void PutBack();
     void StandAsBefore();
     void TakePipelineUi();
@@ -141,7 +145,7 @@ private:
     bool secondEye_ = false;
     bool stopped_ = false;
 
-    // Where a transform was, under its parent.
+    // Where a camera's transform was, under its parent.
     struct Stood {
         il::Object* transform;
         Vector3 local;
@@ -159,9 +163,24 @@ private:
     // The camera that stands at the right eye now, with what goes back after it.
     il::Object* moved_ = nullptr;
     Vector3 movedFrom_{}, movedTo_{}, along_{};
-    std::vector<Stood> children_;
-    bool viewSet_ = false;
-    Matrix4x4 view_{}, viewTo_{};
+    // What is under it, each parent ahead of its children.
+    struct Under {
+        il::Object* transform;
+        Vector3 local;
+        Vector3 at;
+        bool rides;
+        GcHold hold;
+    };
+    std::vector<Under> under_;
+    // It and the cameras under it that draw as part of it, with the views they had.
+    struct View {
+        il::Object* cam;
+        GcHold hold;
+        Matrix4x4 was{};
+        // What we set, for a view that does not follow its transform.
+        std::optional<Matrix4x4> set;
+    };
+    std::vector<View> movedViews_;
 };
 
 }  // namespace uht::unity
