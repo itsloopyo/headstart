@@ -39,7 +39,7 @@ static_assert(sizeof(ShaderConstants) == 128);
 // 8 bits and in 10, and told from it, so that a frame drawn without its scene is known by its picture.
 inline constexpr float kNoScene[3] = {0, 1.0f / 255, 0};
 
-// The left eye alone, with no cover: what CompositorD3D11::DrawBehind packs.
+// The left eye alone, with no cover: what CompositorD3D11::DrawBehind and DrawWithHud pack.
 inline constexpr std::int32_t kBehind = -1;
 
 // Dubois, "A projection method to generate anaglyph stereo images", the red/cyan matrices he

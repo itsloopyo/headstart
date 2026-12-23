@@ -138,7 +138,8 @@ DXGI_FORMAT RawFormat(DXGI_FORMAT f) {
 bool IsSrgb(DXGI_FORMAT f) { return f == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || f == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB; }
 
 CompositorD3D11::CompositorD3D11(ID3D11Device* device, ID3D11DeviceContext* context) : device_(device), context_(context) {
-    const ComPtr<ID3DBlob> vs = Compile("VSMain", "vs_4_0"), ps = Compile("PSMain", "ps_4_0");
+    // Once: 3D switched on makes these anew in the middle of a game, and compiling holds up its frame.
+    static const ComPtr<ID3DBlob> vs = Compile("VSMain", "vs_4_0"), ps = Compile("PSMain", "ps_4_0");
     Check(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &vs_), "CreateVertexShader");
     Check(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &ps_), "CreatePixelShader");
     const CD3D11_BUFFER_DESC constants(sizeof(ShaderConstants), D3D11_BIND_CONSTANT_BUFFER);
@@ -224,6 +225,13 @@ void CompositorD3D11::DrawBehind(ID3D11Texture2D* to, bool marked) {
     ShaderConstants k;
     k.packing = kBehind;
     k.eyesMarked = marked;
+    Compose(k, to);
+}
+
+void CompositorD3D11::DrawWithHud(ID3D11Texture2D* to) {
+    ShaderConstants k;
+    k.packing = kBehind;
+    k.hud = 1;
     Compose(k, to);
 }
 

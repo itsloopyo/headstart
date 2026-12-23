@@ -51,6 +51,8 @@ public:
     // The left eye by itself and covering nothing, into `to`, for a HUD to be drawn over. Taken back as
     // Layer::Behind, it is what the HUD's own colour is told from.
     void DrawBehind(ID3D11Texture2D* to, bool marked);
+    // The same with the HUD last taken drawn over it.
+    void DrawWithHud(ID3D11Texture2D* to);
     // The HUD last taken has 2 bits for its cover.
     bool HudIsCoarse() const { return layers_[static_cast<int>(Layer::Hud)].desc.Format == DXGI_FORMAT_R10G10B10A2_TYPELESS; }
 

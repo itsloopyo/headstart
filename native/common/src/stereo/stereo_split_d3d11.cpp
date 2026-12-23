@@ -21,14 +21,18 @@ namespace log = cameraunlock::logging;
 using Microsoft::WRL::ComPtr;
 
 // ID3D11DeviceContext's, counted from IUnknown's QueryInterface.
-constexpr std::size_t kSetTargetsSlot = 33, kClearSlot = 50;
+constexpr std::size_t kSetTargetsSlot = 33, kCopyPartSlot = 46, kCopySlot = 47, kClearSlot = 50;
 // A picture the engine is done with is let go after this many frames that did not draw into it.
 constexpr int kIdleFrames = 8;
 
 using SetTargetsFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, ID3D11RenderTargetView* const*, ID3D11DepthStencilView*);
 using ClearFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11RenderTargetView*, const FLOAT[4]);
+using CopyFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, ID3D11Resource*);
+using CopyPartFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT, UINT, UINT, UINT, ID3D11Resource*, UINT, const D3D11_BOX*);
 SetTargetsFn g_setTargets = nullptr;
 ClearFn g_clear = nullptr;
+CopyFn g_copy = nullptr;
+CopyPartFn g_copyPart = nullptr;
 SplitD3D11* g_split = nullptr;
 
 void Check(HRESULT hr, const char* what) {
@@ -50,6 +54,34 @@ bool Copies(ID3D11Texture2D* eyes, ID3D11Texture2D* screen) {
     return RawFormat(from.Format) == RawFormat(to.Format) && from.Width / 2 == to.Width && from.Height == to.Height;
 }
 
+constexpr GUID kGone{0x3c1d7b52, 0x6a0f, 0x4d0e, {0x9b, 0x27, 0x58, 0xe1, 0x04, 0xc6, 0xfa, 0x93}};
+
+// Kept by a back buffer as private data, which Direct3D lets go of as it destroys it.
+class Gone final : public IUnknown {
+public:
+    explicit Gone(std::shared_ptr<std::atomic<bool>> gone) : gone_(std::move(gone)) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        *out = iid == __uuidof(IUnknown) ? this : nullptr;
+        if (!*out) return E_NOINTERFACE;
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++count_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG left = --count_;
+        if (left == 0) {
+            gone_->store(true, std::memory_order_release);
+            delete this;
+        }
+        return left;
+    }
+
+private:
+    ~Gone() = default;
+    std::atomic<ULONG> count_{0};
+    const std::shared_ptr<std::atomic<bool>> gone_;
+};
+
 ID3D11Resource* AsResource(ID3D11Texture2D* t) {
     ComPtr<ID3D11Resource> r;
     t->QueryInterface(IID_PPV_ARGS(&r));
@@ -65,8 +97,7 @@ SplitD3D11::SplitD3D11() {
 
 SplitD3D11::~SplitD3D11() {
     Unhook();
-    if (setTargets_) MH_RemoveHook(setTargets_);
-    if (clear_) MH_RemoveHook(clear_);
+    RemoveHooks();
     g_split = nullptr;
 }
 
@@ -95,6 +126,7 @@ ID3D11RenderTargetView* SplitD3D11::InPlaceOf(ID3D11RenderTargetView* view) {
         }
     if (!drawn_ || resource != screen_) return view;
     if (!behind_) PutBehind(static_cast<ID3D11Texture2D*>(resource));
+    hudOver_ = true;
     D3D11_RENDER_TARGET_VIEW_DESC desc;
     view->GetDesc(&desc);
     return IsSrgb(desc.Format) ? srgb_.Get() : plain_.Get();
@@ -110,14 +142,32 @@ void SplitD3D11::PutBehind(ID3D11Texture2D* screen) {
         context_->CopySubresourceRegion(screen, 0, 0, 0, 0, drawn_, 0, &left);
         return;
     }
-    // A back buffer resized since the last Present, at the address of the one before. The frame will be flat.
-    if (!behindBy_) return;
-    ours_ = true;
-    try {
+    DrawInside([&] {
         behindBy_->Take(CompositorD3D11::Layer::Left, drawn_, left);
         behindBy_->DrawBehind(screen, false);
+    });
+}
+
+// The engine may be about to read what it has drawn into its back buffer.
+void SplitD3D11::PutHudBehind() {
+    hudOver_ = false;
+    if (gone_->load(std::memory_order_acquire)) return;
+    D3D11_TEXTURE2D_DESC eyes;
+    drawn_->GetDesc(&eyes);
+    DrawInside([&] {
+        behindBy_->Take(CompositorD3D11::Layer::Left, drawn_, {0, 0, 0, eyes.Width / 2, eyes.Height, 1});
+        behindBy_->Take(CompositorD3D11::Layer::Hud, layer_.Get());
+        behindBy_->DrawWithHud(static_cast<ID3D11Texture2D*>(screen_));
+    });
+}
+
+template <class Call>
+void SplitD3D11::DrawInside(const Call& call) {
+    ours_ = true;
+    try {
+        call();
     } catch (...) {
-        // This is inside a call of the engine's, and Presenting is where it can be thrown.
+        // Presenting is where it can be thrown.
         failed_ = std::current_exception();
     }
     ours_ = false;
@@ -131,8 +181,27 @@ void STDMETHODCALLTYPE SplitD3D11::OnSetTargets(ID3D11DeviceContext* context, UI
         return;
     }
     std::array<ID3D11RenderTargetView*, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> to{};
-    for (UINT i = 0; i < count; ++i) to[i] = s->InPlaceOf(views[i]);
+    // Unreal binds nothing before every Present, where the HUD is done and nothing reads it.
+    bool elsewhere = false;
+    for (UINT i = 0; i < count; ++i) {
+        to[i] = s->InPlaceOf(views[i]);
+        elsewhere |= views[i] && to[i] == views[i];
+    }
+    if (elsewhere && s->hudOver_) s->PutHudBehind();
     g_setTargets(context, count, to.data(), depth);
+}
+
+void STDMETHODCALLTYPE SplitD3D11::OnCopy(ID3D11DeviceContext* context, ID3D11Resource* to, ID3D11Resource* from) {
+    SplitD3D11* const s = g_split;
+    if (s && !s->ours_ && context == s->context_ && s->hudOver_ && from == s->screen_) s->PutHudBehind();
+    g_copy(context, to, from);
+}
+
+void STDMETHODCALLTYPE SplitD3D11::OnCopyPart(ID3D11DeviceContext* context, ID3D11Resource* to, UINT toPart, UINT x, UINT y, UINT z, ID3D11Resource* from,
+                                              UINT fromPart, const D3D11_BOX* box) {
+    SplitD3D11* const s = g_split;
+    if (s && !s->ours_ && context == s->context_ && s->hudOver_ && from == s->screen_) s->PutHudBehind();
+    g_copyPart(context, to, toPart, x, y, z, from, fromPart, box);
 }
 
 void STDMETHODCALLTYPE SplitD3D11::OnClear(ID3D11DeviceContext* context, ID3D11RenderTargetView* view, const FLOAT color[4]) {
@@ -141,30 +210,36 @@ void STDMETHODCALLTYPE SplitD3D11::OnClear(ID3D11DeviceContext* context, ID3D11R
 }
 
 bool SplitD3D11::Switch(bool on) {
-    // Both in one go, as MinHook stops every thread of the game for each.
+    // All in one go, as MinHook stops every thread of the game for each.
     const auto queue = on ? &MH_QueueEnableHook : &MH_QueueDisableHook;
-    return queue(setTargets_) == MH_OK && queue(clear_) == MH_OK && MH_ApplyQueued() == MH_OK;
+    return std::ranges::all_of(hooks_, [&](void* h) { return queue(h) == MH_OK; }) && MH_ApplyQueued() == MH_OK;
 }
 
 void SplitD3D11::Hook(ID3D11DeviceContext* context) {
     void** const vtable = *reinterpret_cast<void***>(context);
-    if (!setTargets_) {
-        void* const set = vtable[kSetTargetsSlot];
-        void* const clear = vtable[kClearSlot];
-        if (MH_CreateHook(set, reinterpret_cast<void*>(&OnSetTargets), reinterpret_cast<void**>(&g_setTargets)) != MH_OK)
-            throw std::runtime_error("3D: OMSetRenderTargets could not be hooked");
-        if (MH_CreateHook(clear, reinterpret_cast<void*>(&OnClear), reinterpret_cast<void**>(&g_clear)) != MH_OK) {
-            MH_RemoveHook(set);
-            throw std::runtime_error("3D: ClearRenderTargetView could not be hooked");
-        }
-        setTargets_ = set;
-        clear_ = clear;
+    if (hooks_.empty()) {
+        const auto hook = [&](std::size_t slot, auto* ours, auto& theirs, const char* name) {
+            if (MH_CreateHook(vtable[slot], reinterpret_cast<void*>(ours), reinterpret_cast<void**>(&theirs)) != MH_OK) {
+                RemoveHooks();
+                throw std::runtime_error(std::string("3D: ") + name + " could not be hooked");
+            }
+            hooks_.push_back(vtable[slot]);
+        };
+        hook(kSetTargetsSlot, &OnSetTargets, g_setTargets, "OMSetRenderTargets");
+        hook(kClearSlot, &OnClear, g_clear, "ClearRenderTargetView");
+        hook(kCopySlot, &OnCopy, g_copy, "CopyResource");
+        hook(kCopyPartSlot, &OnCopyPart, g_copyPart, "CopySubresourceRegion");
     }
     if (!Switch(true)) {
         Switch(false);
         throw std::runtime_error("3D: the hooks on the immediate context could not be put in");
     }
     hooked_ = true;
+}
+
+void SplitD3D11::RemoveHooks() {
+    for (void* const h : hooks_) MH_RemoveHook(h);
+    hooks_.clear();
 }
 
 void SplitD3D11::Unhook() {
@@ -193,6 +268,13 @@ void SplitD3D11::MatchLayer(ID3D11Device* device, ID3D11Texture2D* screen) {
     context_->ClearRenderTargetView(plain_.Get(), kNothing);
 }
 
+void SplitD3D11::Know(ID3D11Texture2D* screen) {
+    screen_ = AsResource(screen);
+    gone_ = std::make_shared<std::atomic<bool>>(false);
+    const ComPtr<Gone> gone = new Gone(gone_);
+    Check(screen->SetPrivateDataInterface(kGone, gone.Get()), "SetPrivateDataInterface");
+}
+
 std::optional<SplitD3D11::Pictures> SplitD3D11::Presenting(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen) {
     ours_ = true;
     if (failed_) std::rethrow_exception(std::exchange(failed_, nullptr));
@@ -217,18 +299,18 @@ std::optional<SplitD3D11::Pictures> SplitD3D11::Presenting(ID3D11Device* device,
         // Each view keeps the layer as well.
         plain_.Reset(), srgb_.Reset(), layer_.Reset();
         behindBy_.reset();
+        if (std::exchange(screen_, nullptr)) screen->SetPrivateDataInterface(kGone, nullptr);
         return frame;
     }
     context_ = context;
     // A swap chain that was just resized or made again had its HUD drawn into a back buffer this did
     // not know, so there is no layer for that frame.
-    ID3D11Resource* const now = AsResource(screen);
+    const ID3D11Resource* const known = screen_;
     const ComPtr<ID3D11Texture2D> before = layer_;
     MatchLayer(device, screen);
-    if (now != screen_ || before != layer_) frame.reset();
-    screen_ = now;
-    if (!behindBy_ && std::ranges::any_of(watched_, [&](const Watched& w) { return !Copies(w.texture.Get(), screen); }))
-        behindBy_ = std::make_unique<CompositorD3D11>(device, context);
+    if (known != AsResource(screen) || gone_->load(std::memory_order_acquire)) Know(screen);
+    if (known != screen_ || before != layer_) frame.reset();
+    if (!behindBy_) behindBy_ = std::make_unique<CompositorD3D11>(device, context);
     if (!hooked_) Hook(context);
     const std::lock_guard<std::mutex> hold(lock_);
     if (coming_.empty() && !unwatch_ && watched_.back().wanted) ready_.store(true, std::memory_order_release);
@@ -241,7 +323,7 @@ void SplitD3D11::Presented() {
         context_->ClearRenderTargetView(plain_.Get(), kNothing);
     }
     drawn_ = nullptr;
-    behind_ = false;
+    behind_ = hudOver_ = false;
     ours_ = false;
 }
 

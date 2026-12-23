@@ -734,7 +734,6 @@ void TestSplit() {
     CHECK(g.gpu.Complaints() == 0);
 }
 
-// Both eyes in one picture and the HUD in another, handed over just before Present.
 // The eyes have 10 bits a colour. A back buffer with 8, or one of another size than an eye, has the left eye drawn
 // into it for a HUD that blurs what is behind it, as one with 10 has it copied.
 void TestSplitBehind() {
@@ -784,6 +783,92 @@ void TestSplitBehind() {
     CHECK(g.gpu.Complaints() == 0);
 }
 
+// A menu that darkens the scene and then blurs what is on the screen: it reads the back buffer with half of its HUD
+// drawn, and that half is in the layer.
+void TestSplitRead() {
+    std::printf("-- a HUD that reads the back buffer half way\n");
+    Game g("Enabled=true\nOutput=half-side-by-side\n");
+    Image both(kW * 2, kH, kBlue);
+    both.Fill(0, 0, kW, kH, kRed);
+    const auto eyes = g.gpu.Texture(both), other = g.gpu.Texture(Image(kW, kH));
+    ComPtr<ID3D11RenderTargetView> eyesView, otherView;
+    g.gpu.device->CreateRenderTargetView(eyes.Get(), nullptr, &eyesView);
+    g.gpu.device->CreateRenderTargetView(other.Get(), nullptr, &otherView);
+    ID3D11DeviceContext* const c = g.gpu.context.Get();
+    SplitD3D11 split;
+    const auto present = [&] {
+        const std::optional<SplitD3D11::Pictures> p = split.Presenting(g.gpu.device.Get(), c, g.screen.Get());
+        const auto hud = p ? std::optional<Image>(g.gpu.Read(p->hud)) : std::nullopt;
+        split.Presented();
+        return hud;
+    };
+    const auto hud = [&](const float (&color)[4]) {
+        c->OMSetRenderTargets(1, g.target.GetAddressOf(), nullptr);
+        c->ClearRenderTargetView(g.target.Get(), color);
+    };
+    constexpr float kHalfBlack[4] = {0, 0, 0, 0.5f}, kHalfGreen[4] = {0, 0.5f, 0, 0.5f};
+    const auto near2 = [](Px p, int r, int gr, int b) { return std::abs(p.r - r) <= 2 && std::abs(p.g - gr) <= 2 && std::abs(p.b - b) <= 2; };
+    const int dark = (kRed.r + 1) / 2;
+    split.Watch(eyes.Get());
+    CHECK(!present());
+
+    enum { kDrawsElsewhere, kCopies, kCopiesPart };
+    for (const int way : {kDrawsElsewhere, kCopies, kCopiesPart}) {
+        c->OMSetRenderTargets(1, eyesView.GetAddressOf(), nullptr);
+        hud(kHalfBlack);
+        const auto read = [&] {
+            if (way == kDrawsElsewhere) {
+                c->OMSetRenderTargets(1, otherView.GetAddressOf(), nullptr);
+                return g.gpu.Read(g.screen.Get());
+            }
+            if (way == kCopies) c->CopyResource(other.Get(), g.screen.Get());
+            else c->CopySubresourceRegion(other.Get(), 0, 0, 0, 0, g.screen.Get(), 0, nullptr);
+            // The game goes on drawing its HUD, and into the layer.
+            ComPtr<ID3D11RenderTargetView> bound;
+            c->OMGetRenderTargets(1, &bound, nullptr);
+            CHECK(bound && bound != g.target && bound != otherView);
+            return g.gpu.Read(other.Get());
+        };
+        CHECK(near2(read().At(5, 5), dark, kRed.g / 2, kRed.b / 2));
+        // What it draws after that is over the first half the next time it looks.
+        hud(kHalfGreen);
+        CHECK(near2(read().At(5, 5), dark, 128 + kRed.g / 2, kRed.b / 2));
+        const std::optional<Image> layer = present();
+        CHECK(layer && near2(layer->At(5, 5), 0, 128, 0) && std::abs(layer->At(5, 5).a - 128) <= 1);
+    }
+
+    // Binding nothing, as Unreal does before every Present, draws nothing over the scene.
+    c->OMSetRenderTargets(1, eyesView.GetAddressOf(), nullptr);
+    hud(kHalfBlack);
+    c->OMSetRenderTargets(0, nullptr, nullptr);
+    CHECK(present() && Same(g.gpu.Read(g.screen.Get()).At(5, 5), kRed));
+
+    // The swap chain made anew in the middle of a frame: nothing of the old back buffer's is kept, or drawn into.
+    c->OMSetRenderTargets(1, eyesView.GetAddressOf(), nullptr);
+    hud(kHalfBlack);
+    Gone screen;
+    screen.HangOn(g.screen.Get());
+    g.target.Reset();
+    g.screen.Reset();
+    c->Flush();
+    CHECK(screen.gone);
+    c->OMSetRenderTargets(1, otherView.GetAddressOf(), nullptr);
+    g.screen = g.gpu.Texture(Image(kW, kH, kGreen));
+    g.gpu.device->CreateRenderTargetView(g.screen.Get(), nullptr, &g.target);
+    present();
+    c->OMSetRenderTargets(1, eyesView.GetAddressOf(), nullptr);
+    hud(kHalfBlack);
+    c->OMSetRenderTargets(1, otherView.GetAddressOf(), nullptr);
+    CHECK(near2(g.gpu.Read(g.screen.Get()).At(5, 5), dark, kRed.g / 2, kRed.b / 2));
+    CHECK(present().has_value());
+
+    split.Unwatch();
+    for (int i = 0; i < 12; ++i) present();
+    c->OMSetRenderTargets(1, g.target.GetAddressOf(), nullptr);
+    CHECK(g.gpu.Complaints() == 0);
+}
+
+// Both eyes in one picture and the HUD in another, handed over just before Present.
 void TestTookAll() {
     std::printf("-- both eyes from one picture\n");
     Game g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
@@ -1850,6 +1935,7 @@ int main() {
     Run("TestNeverForetold", TestNeverForetold);
     Run("TestDrawnInTurn", TestDrawnInTurn);
     Run("TestResized12", TestResized12);
+    Run("TestSplitRead", TestSplitRead);
     Run("TestShared12", TestShared12);
     Run("TestScreens", TestScreens);
     Run("TestSettings", TestSettings);

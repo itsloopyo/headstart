@@ -27,8 +27,13 @@ class CompositorD3D11;
 // buffer as it always did. So the pictures themselves say which frames have depth, on the thread that
 // draws them, and nothing has to be matched up between threads.
 //
-// The two calls it watches, OMSetRenderTargets and ClearRenderTargetView, are hooked only while there
-// is a picture to watch. MinHook must be initialised. One for the process.
+// A HUD that blurs what is behind it reads the back buffer half way. It finds there what it would without
+// 3D, the scene with the HUD so far over it, which is drawn as the engine turns from the back buffer to
+// another target or copies from it.
+//
+// The four calls it watches, OMSetRenderTargets, ClearRenderTargetView, CopyResource and
+// CopySubresourceRegion, are hooked only while there is a picture to watch. MinHook must be initialised.
+// One for the process.
 class SplitD3D11 {
 public:
     struct Pictures {
@@ -64,11 +69,20 @@ private:
     };
     static void STDMETHODCALLTYPE OnSetTargets(ID3D11DeviceContext* context, UINT count, ID3D11RenderTargetView* const* views, ID3D11DepthStencilView* depth);
     static void STDMETHODCALLTYPE OnClear(ID3D11DeviceContext* context, ID3D11RenderTargetView* view, const FLOAT color[4]);
+    static void STDMETHODCALLTYPE OnCopy(ID3D11DeviceContext* context, ID3D11Resource* to, ID3D11Resource* from);
+    static void STDMETHODCALLTYPE OnCopyPart(ID3D11DeviceContext* context, ID3D11Resource* to, UINT toPart, UINT x, UINT y, UINT z,
+                                             ID3D11Resource* from, UINT fromPart, const D3D11_BOX* box);
     ID3D11RenderTargetView* InPlaceOf(ID3D11RenderTargetView* view);
     void PutBehind(ID3D11Texture2D* screen);
+    void PutHudBehind();
+    // Draws into the game's back buffer from inside a call of the engine's.
+    template <class Call>
+    void DrawInside(const Call& call);
+    void Know(ID3D11Texture2D* screen);
     void MatchLayer(ID3D11Device* device, ID3D11Texture2D* screen);
     bool Switch(bool on);
     void Hook(ID3D11DeviceContext* context);
+    void RemoveHooks();
     void Unhook();
 
     std::mutex lock_;  // guards the two below, which any thread writes and the drawing thread takes from
@@ -79,16 +93,17 @@ private:
     // The thread that owns the immediate context only.
     std::vector<Watched> watched_;
     ID3D11DeviceContext* context_ = nullptr;
-    ID3D11Resource* screen_ = nullptr;  // for its address alone: a reference would stop the game resizing it
+    ID3D11Resource* screen_ = nullptr;  // for its address, unless !*gone_: a reference would stop the game resizing it
+    std::shared_ptr<std::atomic<bool>> gone_ = std::make_shared<std::atomic<bool>>(true);  // Direct3D has destroyed it
     ID3D11Texture2D* drawn_ = nullptr;  // the one of watched_ this frame has bound
     bool behind_ = false;               // and the back buffer has its left eye
+    bool hudOver_ = false;              // and the layer may have HUD that the back buffer has not
     bool ours_ = false;
-    // Draws the left eye into a back buffer that takes no copy of it, and what went wrong with that.
+    // Draws into the back buffer what cannot be copied there, and what went wrong with that.
     std::unique_ptr<CompositorD3D11> behindBy_;
     std::exception_ptr failed_;
     bool hooked_ = false;
-    void* setTargets_ = nullptr;
-    void* clear_ = nullptr;
+    std::vector<void*> hooks_;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> layer_;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> plain_, srgb_;
     D3D11_TEXTURE2D_DESC layerDesc_{};
