@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { num, problemOf, t, type Told } from "@/lib/i18n";
 import { gameTitle } from "@/lib/game";
 import type { GameRow, HeadsetView, SettingKey, SettingsEdit, StereoOutput, StereoSettings } from "@/lib/ipc";
@@ -118,6 +118,10 @@ export function StereoGroup({ games }: { games: GameRow[] }) {
 /** What the headset shows now, or what stands in the way. */
 function Headset({ games }: { games: GameRow[] }) {
   const { headset, error } = useHeadset(useWindowShown().shown);
+  // A game can have no window for a while as it loads, and is in no list then.
+  const named = useRef<{ pid: number; title: string } | null>(null);
+  const listed = headset?.kind === "showing" && games.find((g) => g.pid === headset.pid);
+  if (listed) named.current = { pid: listed.pid, title: gameTitle(listed) };
   if (error) {
     return (
       <div className="px-4 py-3">
@@ -127,7 +131,7 @@ function Headset({ games }: { games: GameRow[] }) {
       </div>
     );
   }
-  const said = headset && saidOf(headset, games);
+  const said = headset && saidOf(headset, named.current);
   if (!said) return null;
   return (
     <div className="px-4 py-3">
@@ -138,13 +142,12 @@ function Headset({ games }: { games: GameRow[] }) {
   );
 }
 
-function saidOf(headset: HeadsetView, games: GameRow[]): string | null {
+function saidOf(headset: HeadsetView, named: { pid: number; title: string } | null): string | null {
   if (headset.kind === "failed") return t("settings.stereo.headset.failed", { reason: headset.reason });
   if (headset.kind !== "showing") return t(`settings.stereo.headset.${headset.kind}`);
   // The list of games is read on a timer of its own, so a game can be on the screen before it.
-  const game = games.find((g) => g.pid === headset.pid);
-  if (!game) return null;
-  return t(headset.other_tracker ? "settings.stereo.headset.showing_other_tracker" : "settings.stereo.headset.showing", { game: gameTitle(game) });
+  if (named?.pid !== headset.pid) return null;
+  return t(headset.other_tracker ? "settings.stereo.headset.showing_other_tracker" : "settings.stereo.headset.showing", { game: named.title });
 }
 
 function Row({

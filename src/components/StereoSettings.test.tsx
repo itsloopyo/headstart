@@ -175,6 +175,18 @@ describe("the 3D settings for a VR headset", () => {
     expect(ipcMock.headsetState).not.toHaveBeenCalled();
   });
 
+  it("go on naming the game the headset shows while the game has no window", async () => {
+    vi.useFakeTimers();
+    const showing = { kind: "showing", pid: 7, other_tracker: false } as const;
+    expect(await says(showing, [running(7, "F.E.A.R.")])).toBe("Showing F.E.A.R. in the headset.");
+    await act(async () => root.render(<StereoGroup games={[]} />));
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(status()).toBe("Showing F.E.A.R. in the headset.");
+    ipcMock.headsetState.mockResolvedValue({ ...showing, pid: 8 });
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(status()).toBeUndefined();
+  });
+
   it("follow the headset's movement until that is turned off, and reset it when it is turned on again", async () => {
     ipcMock.headsetState.mockResolvedValue({ kind: "waiting" });
     await show({ enabled: true, output: "steamvr" });
