@@ -10,6 +10,10 @@
 #include "aim_marker.h"
 #include "view_types.h"
 
+struct ID3D11Device;
+struct ID3D11DeviceContext;
+struct ID3D11Texture2D;
+
 // The free look aim marker, core's mark (cameraunlock/rendering/aim_marker.h
 // DrawAimMark), drawn over the frame on core's Direct3D 9, 11 or 12 overlay.
 // Link uht_common_marker, which delay-loads the Direct3D DLLs; MinHook must be
@@ -33,6 +37,19 @@ void StartAimMarker(Renderer renderer, const char* name);
 // shows, so a backend that times its frame by Present has it before any marker
 // is wanted. Once per process.
 void WatchPresents(void (*watch)());
+
+// The marker as this frame would have it: `x` and `y` are shares of the picture from its top left.
+struct Mark {
+    bool shown = false;
+    float x = 0, y = 0;
+    float opacity = 0;
+};
+
+// Direct3D 11 only: `compose` is called in every Present, before the marker is drawn, with the
+// picture about to be shown, which it may draw over. It answers whether it drew the marker itself.
+// The overlay goes in now, as for WatchPresents. Once per process.
+using ComposeD3D11 = bool (*)(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const Mark& mark);
+void ComposeD3D11Frames(ComposeD3D11 compose);
 
 // Direct3D 9 only: `read` is called with the IDirect3DDevice9 in the overlay's
 // Present after the marker is drawn and before the frame is shown, so a dev

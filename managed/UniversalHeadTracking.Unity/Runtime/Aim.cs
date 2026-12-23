@@ -53,6 +53,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         private readonly IMGUIReticle _dot;
         private readonly GuiShift _gui;
         private Vector2 _ndc;
+        private float _ahead;
         private bool _onScreen;
         private readonly ScreenElement _own;
         private readonly bool _playerOne;
@@ -140,6 +141,34 @@ namespace UniversalHeadTracking.Unity.Runtime
         public Vector2 Ndc => _ndc;
         public bool OnScreen => _onScreen;
 
+        /// <summary>
+        /// Where the crosshair is on the screen (0 to 1, from the top left) and how far in front of the
+        /// view what it is on is. With no head pose on it is where the game has it, in the middle.
+        /// False out of play, and while the aim is behind the view.
+        /// </summary>
+        public bool InPicture(bool inPlay, out Vector2 at, out float ahead)
+        {
+            at = Vector2.zero;
+            ahead = 0f;
+            Camera cam = _rig.Camera;
+            if (!inPlay || cam == null) return false;
+            Vector2 ndc = Vector2.zero;
+            if (_rig.Active)
+            {
+                if (!_onScreen) return false;
+                ndc = _ndc;
+                ahead = _ahead;
+            }
+            else
+            {
+                Transform t = cam.transform;
+                ahead = Vector3.Dot(Trace(t.position, t.forward) - t.position, t.forward);
+            }
+            Rect view = cam.rect;
+            at = new Vector2(view.x + view.width * (ndc.x * 0.5f + 0.5f), 1f - (view.y + view.height * (ndc.y * 0.5f + 0.5f)));
+            return true;
+        }
+
         private void LogOnce(string line)
         {
             if (_logged.Add(line)) Log.Line(line);
@@ -179,6 +208,7 @@ namespace UniversalHeadTracking.Unity.Runtime
                 return;
             }
             _ndc = new Vector2(clip.x / clip.w, clip.y / clip.w);
+            _ahead = clip.w;
             foreach (CanvasElement e in _elements) e.ApplyNdcOffset(_ndc, cam);
             if (_gui != null)
             {

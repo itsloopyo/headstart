@@ -94,6 +94,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         public List<Scope> Scopes = new List<Scope>();
         public HideSection Hide;
         public WidescreenSection Widescreen;
+        public StereoSection Stereo = new StereoSection();
         public FirstPersonSection FirstPerson;
         public OnlineSection Online;
         public BackdropSection Backdrop;

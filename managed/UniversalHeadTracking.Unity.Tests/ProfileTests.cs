@@ -143,6 +143,19 @@ else_main = true
         }
 
         [Fact]
+        public void Stereo_says_how_far_off_the_screen_is_or_why_there_is_no_3D()
+        {
+            StereoSection none = Profile.Parse("schema = 1\n", "s.toml").Stereo;
+            Assert.Equal(1.0, none.ScreenM);
+            Assert.Null(none.Off);
+            StereoSection s = Profile.Parse("schema = 1\n[stereo]\nscreen_m = 2.5\noff = \"a 2D game\"\n", "s.toml").Stereo;
+            Assert.Equal(2.5, s.ScreenM);
+            Assert.Equal("a 2D game", s.Off);
+            foreach (string bad in new[] { "screen_m = 0", "screen_m = -1", "screen_m = \"far\"", "off = \" \"", "depth = 2" })
+                Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[stereo]\n" + bad + "\n", "s.toml"));
+        }
+
+        [Fact]
         public void Widescreen_names_the_games_own_bars()
         {
             Profile p = Profile.Parse("schema = 1\n[widescreen]\nbars = \"find(LetterboxCameraBars).GetComponent(typeof(UnityEngine.Canvas))\"\n", "w.toml");

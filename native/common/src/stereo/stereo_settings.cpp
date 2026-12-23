@@ -15,7 +15,7 @@ namespace {
 namespace log = ::cameraunlock::logging;
 
 constexpr ULONGLONG kLookMs = 250;
-constexpr wchar_t kFile[] = L"stereo.ini";
+constexpr wchar_t kFile[] = L"stereo.settings";
 
 std::string_view Trimmed(std::string_view s) {
     while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
@@ -24,7 +24,7 @@ std::string_view Trimmed(std::string_view s) {
 }
 
 [[noreturn]] void Fail(int line, const std::string& what) {
-    throw std::runtime_error("stereo.ini line " + std::to_string(line) + ": " + what);
+    throw std::runtime_error("stereo.settings line " + std::to_string(line) + ": " + what);
 }
 
 bool Bool(int line, std::string_view v) {
@@ -73,7 +73,7 @@ Settings Parse(const std::string& text) {
 
 std::wstring SettingsFile(const paths::Place& place) {
     if (place.dataDir) return place.folder + (place.folder.back() == L'\\' ? L"" : L"\\") + kFile;
-    return place.known.roaming + L"\\" + paths::kBundleId + L"\\" + kFile;
+    return place.known.roaming + L"\\" + paths::kBundleId + L"\\games\\" + kFile;
 }
 
 SettingsWatch::Stamp SettingsWatch::Look() const {
@@ -86,14 +86,14 @@ SettingsWatch::Stamp SettingsWatch::Look() const {
 void SettingsWatch::Read() {
     // Shared for deletion, which the rename Headstart puts a new file in place with needs.
     HANDLE f = CreateFileW(file_.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) throw std::runtime_error("stereo.ini did not open, Win32 error " + std::to_string(GetLastError()));
+    if (f == INVALID_HANDLE_VALUE) throw std::runtime_error("stereo.settings did not open, Win32 error " + std::to_string(GetLastError()));
     std::string text(4096, '\0');
     DWORD read = 0;
     const BOOL ok = ReadFile(f, text.data(), static_cast<DWORD>(text.size()), &read, nullptr);
     const DWORD error = GetLastError();
     CloseHandle(f);
-    if (!ok) throw std::runtime_error("stereo.ini was not read, Win32 error " + std::to_string(error));
-    if (read == text.size()) throw std::runtime_error("stereo.ini is longer than the 4 KB Headstart writes");
+    if (!ok) throw std::runtime_error("stereo.settings was not read, Win32 error " + std::to_string(error));
+    if (read == text.size()) throw std::runtime_error("stereo.settings is longer than the 4 KB Headstart writes");
     text.resize(read);
     settings_ = Parse(text);
 }

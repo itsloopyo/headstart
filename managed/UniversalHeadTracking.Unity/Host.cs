@@ -83,6 +83,10 @@ namespace UniversalHeadTracking.Unity
         private Scopes _scopes;
         private FirstPersonControls _controls;
         private FirstPersonHolds _holds;
+        private Stereo _stereo;
+        private bool _endOfFrame;
+        // The game is in play this frame: no gate holds the view, a tracker or none.
+        private bool _inPlay;
         // Made once, a rebuilt host included, and made again when an edit changes a key.
         private static Hotkeys _hotkeys;
         private readonly List<Module> _modules = new List<Module>();
@@ -174,9 +178,22 @@ namespace UniversalHeadTracking.Unity
             _hotkeys = _hotkeys ?? MakeHotkeys(_settings);
 
             HookFrameTick();
-            if (_modules.Count > 0 || _players.Exists(p => (p.Aim != null && p.Aim.MovesParts) || p.Rig.PosesAtTick)) StartCoroutine(AfterEachFrame());
+            if (_modules.Count > 0 || _players.Exists(p => (p.Aim != null && p.Aim.MovesParts) || p.Rig.PosesAtTick)) WatchEndOfFrame();
             LogFeatures();
+            _stereo = Stereo.Create(_profile.Stereo, transform);
+            if (_stereo != null)
+            {
+                Marker.StartOnce();
+                _stereo.FarLayer = c => _players.Exists(p => p.Rig.OnlyTurns(c));
+            }
             Log.Line("backend: running, head tracking " + (_enabled ? "on" : "off") + ", hotkeys " + _hotkeys.Summary);
+        }
+
+        private void WatchEndOfFrame()
+        {
+            if (_endOfFrame) return;
+            _endOfFrame = true;
+            StartCoroutine(AfterEachFrame());
         }
 
         /// <summary>
@@ -443,10 +460,12 @@ namespace UniversalHeadTracking.Unity
                 LogFirst("BeforeCameraRender", e);
                 throw;
             }
+            InStereo((s, c) => s.BeforeCamera(c), cam);
         }
 
         private void AfterCameraRender(Camera cam)
         {
+            InStereo((s, c) => s.AfterCamera(c), cam);
             try
             {
                 EachRig((r, c) => r.OnPostRender(c), cam);
@@ -457,6 +476,33 @@ namespace UniversalHeadTracking.Unity
                 throw;
             }
         }
+
+        // What 3D throws turns 3D off for good and is said in its feature line; the game's frame goes on.
+        // The step is handed its argument for the same reason as EachRig's.
+        private void InStereo<T>(Action<Stereo, T> step, T arg)
+        {
+            if (_stereo == null) return;
+            try
+            {
+                step(_stereo, arg);
+            }
+            catch (Exception e)
+            {
+                LogFirst("3D", e);
+                _stereo.Fail(e);
+            }
+        }
+
+        private void BeginStereo(Stereo s)
+        {
+            s.BeginFrame();
+            if (!s.On) return;
+            WatchEndOfFrame();
+            if (_aim.InPicture(_inPlay, out Vector2 at, out float distance)) s.AimAt(at.x, at.y, distance);
+        }
+
+        /// <summary>Every rig's pose back on, for 3D to draw the scene's cameras once more this frame.</summary>
+        internal void PoseAgain() => EachRig((r, _) => r.PoseAgain(), 0);
 
         // Every player's rig, each even when one before it throws (a pose or a shrunk head left on
         // would stay on); the first throw is passed on after. The step is handed its argument, so
@@ -587,6 +633,7 @@ namespace UniversalHeadTracking.Unity
                 {
                     _modulesTicked = Time.frameCount;
                     foreach (Module m in _modules) m.BeforeRender();
+                    InStereo((s, h) => h.BeginStereo(s), this);
                 }
             }
             catch (Exception e)
@@ -609,6 +656,7 @@ namespace UniversalHeadTracking.Unity
             while (true)
             {
                 yield return end;
+                InStereo((s, h) => s.EndOfFrame(h), this);
                 try
                 {
                     foreach (Player p in _players) p.Aim?.AfterFrame();
@@ -627,6 +675,7 @@ namespace UniversalHeadTracking.Unity
         private void OnDestroy()
         {
             UnhookFrameTick();
+            _stereo?.Dispose();
             // First, so a throw below cannot leave the head shrunk for a later host to save as its size.
             foreach (Player p in _players)
             {

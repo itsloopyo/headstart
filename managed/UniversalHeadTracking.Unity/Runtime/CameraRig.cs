@@ -747,6 +747,19 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         /// <summary>
+        /// For the scene's cameras to draw once more this frame (3D's second eye): what the tick put on
+        /// came off as each of them drew.
+        /// </summary>
+        public void PoseAgain()
+        {
+            _posedFrame = -1;
+            PoseForRender(Time.frameCount);
+        }
+
+        /// <summary>A camera the head turns and never moves ([camera] mirror_turn): a far layer at a scale of its own.</summary>
+        public bool OnlyTurns(Camera cam) => _camera != null && KindOf(cam) == MirrorKind.Turn;
+
+        /// <summary>
         /// With PosesAtTick, a camera posed at the tick that did not draw still carries the pose
         /// (and GameFov): it comes off before the game's next Update reads the camera.
         /// </summary>

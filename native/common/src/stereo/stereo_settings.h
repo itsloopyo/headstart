@@ -12,10 +12,10 @@
 #include "paths.h"
 #include "stereo_packing.h"
 
-// The player's 3D settings. Headstart keeps them for every game at once in stereo.ini, beside its
-// games folder (or in the folder a data-dir file names), and writes it whenever one changes. A game
-// reads it again when it does, so the switch and the sliders work while the game runs. No file
-// is 3D off.
+// The player's 3D settings. Headstart keeps them for every game at once in stereo.settings, among the
+// games' own files (paths.h) because that is the one folder of Headstart's a game in Flatpak sees, and
+// writes it whenever one changes. A game reads it again when it does, so the switch and the sliders
+// work while the game runs. No file is 3D off.
 namespace uht::stereo {
 
 struct Settings {

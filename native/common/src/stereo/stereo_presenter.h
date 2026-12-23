@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <d3d11.h>
+
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+
+#include "aim_marker_overlay.h"
+#include "stereo_d3d11.h"
+#include "stereo_math.h"
+#include "stereo_settings.h"
+
+namespace uht::stereo {
+
+// What a game's HUD layer holds, which is the engine's to say.
+struct HudLayer {
+    // The game blends in linear light (Unity's Linear colour space).
+    bool linear = false;
+    // The game's UI writes its cover times itself into alpha, as a (source alpha, 1 - source alpha) blend does.
+    bool alphaSquared = false;
+};
+
+// One frame's 3D, decided on the thread that builds the frame.
+struct Plan {
+    Depth depth;
+    int slot = 0;
+};
+
+// The 3D of a game on Direct3D 11 that draws its frame twice. In order:
+//   1. Begin, where the frame is built. Nothing answered is no 3D this frame.
+//   2. Took(Left): the game has drawn its scene, and none of its HUD.
+//   3. Took(Hud): the HUD has been drawn over the nothing the call before left.
+//   4. Took(Right): the scene has been drawn again, from Separation to the right.
+//   5. Present packs the three.
+// 2 to 5 run on the thread that owns the immediate context. A frame that reaches Present without
+// them (a loading screen) is flat, and is still packed where the display splits the picture.
+class PresenterD3D11 {
+public:
+    enum class Step { Left, Hud, Right };
+    // How many frames may be built before the first of them is shown.
+    static constexpr int kSlots = 4;
+
+    PresenterD3D11(std::wstring settingsFile, HudLayer hud) : settings_(std::move(settingsFile)), hud_(hud) {}
+
+    // `screenAt` is the game's own distance to what sits on the screen, before the player's PopOut.
+    std::optional<Plan> Begin(double screenAt);
+
+    // Where the crosshair is in this frame's left picture, 0 to 1 from the top left, and how far off
+    // what it is on is. Without the call the crosshair is as deep as the rest of the HUD.
+    void AimAt(int slot, float x, float y, double distance);
+
+    // Before the first Present there is nothing to take the picture with, and the call does nothing.
+    void Took(Step step, int slot);
+
+    // Packs the frame into `screen`. Answers whether it drew the marker as well.
+    bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark);
+
+    // Why 3D went off for good in this process, once something Direct3D refused; empty while it has not.
+    std::string Failure();
+
+private:
+    struct Frame {
+        Settings settings;
+        Depth depth;
+        bool aimed = false;
+        float aimX = 0, aimY = 0;
+        double aimDistance = 0;
+    };
+    void Fail(const std::string& why);
+
+    SettingsWatch settings_;
+    const HudLayer hud_;
+
+    std::mutex lock_;  // guards the two below, which the frame's thread writes and the render thread reads
+    Frame frames_[kSlots];
+    std::string failure_;
+
+    // The frame's thread only.
+    int next_ = 0;
+    AimDistance aim_;
+    ULONGLONG aimedAt_ = 0;
+
+    // The render thread only.
+    std::unique_ptr<CompositorD3D11> compositor_;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
+    int taken_ = 0;  // how many of a frame's steps have come, in order
+    int slot_ = 0;
+    bool saidShown_ = false;
+};
+
+// The packing the game's own window gets for a display.
+Packing WindowPacking(Output output);
+
+}  // namespace uht::stereo

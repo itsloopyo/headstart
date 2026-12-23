@@ -21,7 +21,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             }
             var r = new Reader(source);
             r.OnlyKeys(doc, "the file", "schema", "game", "gates", "gate", "camera", "apply", "aim", "reticle", "collision", "zoom",
-                "follow", "ads", "weapon", "absent", "position", "axes", "hotkeys", "head", "scope", "hide", "widescreen", "first_person", "view", "module", "scale", "camera_yaw", "players", "online", "backdrop");
+                "follow", "ads", "weapon", "absent", "position", "axes", "hotkeys", "head", "scope", "hide", "widescreen", "first_person", "view", "module", "scale", "camera_yaw", "players", "online", "backdrop", "stereo");
             if (!(doc["schema"] is long schema) || schema != 1) r.Fail("schema must be 1");
 
             var p = new Profile { Source = source };
@@ -49,6 +49,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             ParseScopes(r, doc, p);
             ParseHide(r, doc, p);
             ParseWidescreen(r, doc, p);
+            ParseStereo(r, doc, p);
             ParseFirstPerson(r, doc, p);
             TomlTable online = r.Table(doc, "online");
             if (online != null) p.Online = ParseOnline(r, online);
@@ -499,6 +500,17 @@ namespace UniversalHeadTracking.Unity.Profiles
             r.OnlyKeys(t, "[widescreen]", "bars");
             p.Widescreen = new WidescreenSection { Bars = r.PathOrPaths(t, "bars") };
             if (p.Widescreen.Bars.Count == 0) r.Fail("[widescreen] needs bars: the path to the game's own bars, or a list of them");
+        }
+
+        private static void ParseStereo(Reader r, TomlTable doc, Profile p)
+        {
+            TomlTable t = r.Table(doc, "stereo");
+            if (t == null) return;
+            r.OnlyKeys(t, "[stereo]", "screen_m", "off");
+            p.Stereo.ScreenM = r.Number(t, "screen_m", p.Stereo.ScreenM);
+            if (!(p.Stereo.ScreenM > 0)) r.Fail("[stereo] screen_m must be above 0");
+            p.Stereo.Off = r.String(t, "off", null);
+            if (p.Stereo.Off != null && p.Stereo.Off.Trim().Length == 0) r.Fail("[stereo] off must say why 3D is not drawn in this game");
         }
 
         private static void ParseFirstPerson(Reader r, TomlTable doc, Profile p)

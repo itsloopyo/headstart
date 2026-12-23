@@ -119,6 +119,7 @@ namespace UniversalHeadTracking.Unity
             SharedHolds(cam, out string shared, out string sharedFirstPerson);
             string settling = Settling(one, cam);
             string scene = settling ?? shared ?? one.ItemBlocked;
+            _inPlay = scene == null;
             // Before the host reads the rig's clean view this frame (the lean's collision does). An eye
             // [[scope]] run from the game's Update reads it earlier, with last frame's hold.
             bool firstPersonHeld = (settling ?? sharedFirstPerson ?? one.ItemBlockedFirstPerson) != null;

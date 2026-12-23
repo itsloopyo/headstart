@@ -469,6 +469,15 @@ namespace UniversalHeadTracking.Unity.Profiles
         public List<MemberPath> Bars = new List<MemberPath>();
     }
 
+    /// <summary>[stereo]: how the game is drawn in 3D.</summary>
+    public sealed class StereoSection
+    {
+        /// <summary>screen_m: how far off, in the game's own metres, what sits on the screen itself is. Nearer stands out of it.</summary>
+        public double ScreenM = 1;
+        /// <summary>off: why 3D is not drawn in this game, or null.</summary>
+        public string Off;
+    }
+
     public sealed class HideSection
     {
         public List<MemberPath> Under = new List<MemberPath>();

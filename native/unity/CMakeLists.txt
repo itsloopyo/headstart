@@ -35,7 +35,7 @@ add_library(UniversalHeadTracking.Unity SHARED
     src/mono_api.cpp
 )
 target_include_directories(UniversalHeadTracking.Unity PRIVATE src ${CORE_DIR}/include)
-target_link_libraries(UniversalHeadTracking.Unity PRIVATE uht_common uht_common_marker cameraunlock minhook psapi)
+target_link_libraries(UniversalHeadTracking.Unity PRIVATE uht_common uht_common_marker uht_common_stereo cameraunlock minhook psapi)
 target_link_options(UniversalHeadTracking.Unity PRIVATE /MAP)
 # The 32-bit build sits beside the 64-bit one in backend/unity/ and loads the same host.
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)

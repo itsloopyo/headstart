@@ -24,9 +24,8 @@ struct ShaderConstants {
     float aimHalf[2] = {};         // half its box, 0 for none
     float pointer[4] = {};         // the mouse pointer's box, left, top, width, height; width 0 for none
     float mark[2] = {};            // the free look marker where the left eye's scene has it
-    float markSize = 0;            // its half height as a share of the picture's, 0 for none
-    float aspect = 1;              // the picture's width over its height
-    float markOpacity = 0;
+    float size[2] = {};            // one eye's picture in pixels
+    float markOpacity = 0;         // 0 for none
     float pad[3] = {};
 };
 static_assert(sizeof(ShaderConstants) == 112);
@@ -40,7 +39,7 @@ cbuffer C : register(b0) {
     float2 hudShift; float2 aimShift;
     float2 aim; float2 aimHalf;
     float4 pointerBox;
-    float2 mark; float markSize; float aspect;
+    float2 mark; float2 size;
     float markOpacity; float3 pad;
 };
 Texture2D leftEye : register(t0);
@@ -91,13 +90,13 @@ float3 Eye(int eye, float2 p) {
         float2 a = float2(p.x - aimShift[eye], p.y);
         if (AtAim(a)) c = Over(c, Hud(a));
     }
-    if (markSize > 0) {
-        // The free look marker: a dot with a dark rim.
-        float2 d = float2((p.x - aimShift[eye] - mark.x) * aspect, p.y - mark.y);
-        float r = length(d) / markSize;
-        float edge = fwidth(r);
-        c = lerp(c, float3(0, 0, 0), markOpacity * 0.6 * (1 - smoothstep(1 - edge, 1 + edge, r)));
-        c = lerp(c, float3(1, 1, 1), markOpacity * (1 - smoothstep(0.6 - edge, 0.6 + edge, r)));
+    if (markOpacity > 0) {
+        // The free look marker, the cross core's DrawAimMark draws: arms 9 pixels long and 2 thick
+        // that start 3 from the middle, with a dark edge a pixel wide.
+        float2 d = abs(float2(p.x - aimShift[eye], p.y) - mark) * size;
+        float along = max(d.x, d.y), across = min(d.x, d.y);
+        if (along >= 2 && along <= 13 && across <= 2) c = lerp(c, float3(0, 0, 0), 0.6 * markOpacity);
+        if (along >= 3 && along <= 12 && across <= 1) c = lerp(c, float3(1, 1, 1), 0.9 * markOpacity);
     }
     if (pointerBox.z > 0) {
         float2 q = (p - pointerBox.xy) / pointerBox.zw;

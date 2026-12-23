@@ -54,21 +54,47 @@ bool g_loggedPoint = false;
 
 std::atomic<void (*)()> g_watch{nullptr};
 
-void Draw(cr::OverlayDrawList& dc) {
-    if (void (*const watch)() = g_watch.load(std::memory_order_acquire)) watch();
-    if (!g_visible.load(std::memory_order_acquire)) return;
-    if (GetTickCount64() - g_stamp.load(std::memory_order_acquire) > kStaleMs) return;
+std::atomic<ComposeD3D11> g_compose{nullptr};
+
+Mark MarkNow(double width, double height) {
+    if (!g_visible.load(std::memory_order_acquire)) return {};
+    if (GetTickCount64() - g_stamp.load(std::memory_order_acquire) > kStaleMs) return {};
     const double x = g_x.load(std::memory_order_relaxed), y = g_y.load(std::memory_order_relaxed);
-    const double width = dc.Width(), height = dc.Height();
     const marker::Pixel at =
         g_slope.load(std::memory_order_relaxed)
             ? marker::OnScreen({x, y}, {g_tan.load(std::memory_order_relaxed), g_vertical.load(std::memory_order_relaxed)}, width, height)
             : marker::Pixel{(x * 0.5 + 0.5) * width, (0.5 - y * 0.5) * height};
-    const float opacity = g_opacity.load(std::memory_order_relaxed);
-    DrawAimMark(dc, static_cast<float>(at.x), static_cast<float>(at.y), cr::AimMarkerStyle{}, opacity);
+    return {true, static_cast<float>(at.x / width), static_cast<float>(at.y / height), g_opacity.load(std::memory_order_relaxed)};
+}
+
+// The picture the overlay is about to draw over. Not held past the call: a swap chain with a
+// reference to its buffer out refuses to be resized.
+bool Compose(ComposeD3D11 compose, const Mark& mark) {
+    const cr::detail::OverlayState& s = cr::detail::State();
+    ID3D11Resource* resource = nullptr;
+    s.rtv->GetResource(&resource);
+    ID3D11Texture2D* screen = nullptr;
+    const HRESULT hr = resource->QueryInterface(IID_PPV_ARGS(&screen));
+    resource->Release();
+    if (FAILED(hr)) return false;
+    const bool drewMark = compose(s.device, s.context, screen, mark);
+    screen->Release();
+    return drewMark;
+}
+
+void Draw(cr::OverlayDrawList& dc) {
+    if (void (*const watch)() = g_watch.load(std::memory_order_acquire)) watch();
+    const double width = dc.Width(), height = dc.Height();
+    const Mark mark = MarkNow(width, height);
+    if (const ComposeD3D11 compose = g_compose.load(std::memory_order_acquire); compose && g_choice.load(std::memory_order_acquire) == kD3D11) {
+        if (Compose(compose, mark)) return;
+    }
+    if (!mark.shown) return;
+    const double atX = mark.x * width, atY = mark.y * height;
+    DrawAimMark(dc, static_cast<float>(atX), static_cast<float>(atY), cr::AimMarkerStyle{}, mark.opacity);
     if (!g_loggedDraw) {
         g_loggedDraw = true;
-        log::Line("marker: first drawn at (%.0f, %.0f) on a %.0f x %.0f back buffer, opacity %.2f", at.x, at.y, width, height, opacity);
+        log::Line("marker: first drawn at (%.0f, %.0f) on a %.0f x %.0f back buffer, opacity %.2f", atX, atY, width, height, mark.opacity);
     }
 }
 
@@ -270,6 +296,11 @@ void StartAimMarker(Renderer renderer, const char* name) {
 
 void WatchPresents(void (*watch)()) {
     if (g_watch.exchange(watch, std::memory_order_acq_rel)) throw std::logic_error("WatchPresents was called twice");
+    Wanted();
+}
+
+void ComposeD3D11Frames(ComposeD3D11 compose) {
+    if (g_compose.exchange(compose, std::memory_order_acq_rel)) throw std::logic_error("ComposeD3D11Frames was called twice");
     Wanted();
 }
 

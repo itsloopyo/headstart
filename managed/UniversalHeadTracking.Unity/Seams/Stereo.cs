@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using CameraUnlock.Core.Unity.Rendering;
+using UniversalHeadTracking.Unity.Profiles;
+using UniversalHeadTracking.Unity.Runtime;
+using UnityEngine;
+
+namespace UniversalHeadTracking.Unity
+{
+    /// <summary>
+    /// 3D. The frame the game draws is the left eye's. A camera of ours that draws nothing sits after
+    /// the scene's cameras and before the HUD's: there the picture is taken and cleared, so the HUD
+    /// is drawn over nothing and taken by itself. Once the frame is done, the scene's cameras are
+    /// drawn again from the right eye. native/common's stereo_presenter.h packs the three pictures as
+    /// the frame is shown.
+    /// </summary>
+    internal sealed class Stereo
+    {
+        // PresenterD3D11::Step.
+        private const int Left = 0, Hud = 1, Right = 2;
+        private const int UiLayerOnly = 1 << 5;
+
+        private static readonly PropertyInfo ActiveTarget = typeof(RenderTexture).GetProperty("active", BindingFlags.Public | BindingFlags.Static);
+        // Camera.allowHDR since Unity 5.6, Camera.hdr before it.
+        private static readonly PropertyInfo Hdr = typeof(Camera).GetProperty("allowHDR") ?? typeof(Camera).GetProperty("hdr");
+
+        private readonly Transform _under;
+        private readonly double _screenM;
+        private readonly Action<IntPtr, int> _issue;
+        private readonly IntPtr _events;
+        private Camera _split;
+
+        // The cameras that draw to the screen, in the order they draw.
+        private readonly List<Camera> _cameras = new List<Camera>();
+        private readonly List<float> _depths = new List<float>();
+        private readonly List<bool> _flat = new List<bool>();
+        private int _scene;
+        // HUD cameras whose HDR was on: an HDR buffer has no alpha, so their layer would have no cover.
+        private readonly List<Camera> _hdr = new List<Camera>();
+
+        private int _slot = -1;
+        private Plan _plan;
+        private bool _tookLeft;
+        private bool _failed;
+
+        private Camera _moved;
+        private Vector3 _movedFrom, _movedTo;
+        private bool _viewSet;
+        private Matrix4x4 _view;
+        private readonly List<KeyValuePair<Transform, Vector3>> _children = new List<KeyValuePair<Transform, Vector3>>();
+
+        // native/unity dllmain.cpp's StereoPlan.
+        private struct Plan
+        {
+            public float Horizon;
+            public float ScreenAt;
+        }
+
+        /// <summary>Whether this frame is drawn in 3D.</summary>
+        public bool On => _slot >= 0;
+
+        /// <summary>The scene's cameras are drawing from the right eye now.</summary>
+        public bool SecondEye { get; private set; }
+
+        /// <summary>Cameras the profile turns with the head and never moves: a sky at a scale of its own.</summary>
+        public Func<Camera, bool> FarLayer = _ => false;
+
+        private Stereo(StereoSection section, Transform under, Action<IntPtr, int> issue)
+        {
+            _screenM = section.ScreenM;
+            _under = under;
+            _issue = issue;
+            _events = Events();
+        }
+
+        /// <summary>Null, with the feature line saying why, in a game 3D cannot be drawn in.</summary>
+        public static Stereo Create(StereoSection section, Transform under)
+        {
+            string why = Refused(section, out Action<IntPtr, int> issue);
+            Log.Feature("stereo", why);
+            if (why != null) return null;
+            Start(Property("QualitySettings", "activeColorSpace") == "Linear");
+            return new Stereo(section, under, issue);
+        }
+
+        private static string Refused(StereoSection section, out Action<IntPtr, int> issue)
+        {
+            issue = null;
+            if (section.Off != null) return section.Off;
+            string renderer = Property("SystemInfo", "graphicsDeviceType");
+            if (renderer != "Direct3D11") return "the game draws with " + renderer + ", and 3D needs Direct3D 11";
+            if (RenderPipelineHelper.IsSRP) return "the game draws through a scriptable render pipeline";
+            MethodInfo m = typeof(GL).GetMethod("IssuePluginEvent", new[] { typeof(IntPtr), typeof(int) });
+            if (m == null) return "this Unity has no GL.IssuePluginEvent that takes a callback";
+            issue = (Action<IntPtr, int>)Delegate.CreateDelegate(typeof(Action<IntPtr, int>), m);
+            return null;
+        }
+
+        private static string Property(string type, string name)
+        {
+            PropertyInfo p = typeof(Application).Assembly.GetType("UnityEngine." + type)?.GetProperty(name, BindingFlags.Public | BindingFlags.Static)
+                ?? throw new MissingMemberException("UnityEngine." + type, name);
+            return p.GetValue(null, null).ToString();
+        }
+
+        /// <summary>After every LateUpdate and before any camera draws.</summary>
+        public void BeginFrame()
+        {
+            _tookLeft = false;
+            _slot = _failed ? -1 : Begin((float)_screenM, out _plan);
+            if (_slot < 0)
+            {
+                Off();
+                return;
+            }
+            Collect();
+            StereoLayers layers = StereoLayers.Of(_depths, _flat);
+            _scene = layers.Scene;
+            if (_scene == 0)
+            {
+                Off();
+                return;
+            }
+            for (int i = _scene; i < _cameras.Count; i++) TakeOffHdr(_cameras[i]);
+            if (_split == null) _split = MakeSplit();
+            _split.depth = layers.SplitDepth;
+            _split.enabled = true;
+        }
+
+        /// <summary>Where the crosshair is in the left eye's picture (0 to 1, from the top left) and how far off what it is on is.</summary>
+        public void AimAt(float x, float y, float distance)
+        {
+            if (On) Aim(_slot, x, y, distance);
+        }
+
+        private void Off()
+        {
+            _slot = -1;
+            if (_split != null) _split.enabled = false;
+            foreach (Camera c in _hdr)
+            {
+                if (c != null) Hdr.SetValue(c, true, null);
+            }
+            _hdr.Clear();
+        }
+
+        private void Collect()
+        {
+            _cameras.Clear();
+            _depths.Clear();
+            _flat.Clear();
+            foreach (Camera c in Camera.allCameras)
+            {
+                if (ReferenceEquals(c, _split) || c.targetTexture != null || c.targetDisplay != 0) continue;
+                int at = _cameras.Count;
+                while (at > 0 && _depths[at - 1] > c.depth) at--;
+                _cameras.Insert(at, c);
+                _depths.Insert(at, c.depth);
+                _flat.Insert(at, c.orthographic || c.cullingMask == UiLayerOnly);
+            }
+        }
+
+        private void TakeOffHdr(Camera c)
+        {
+            if (!(bool)Hdr.GetValue(c, null)) return;
+            Hdr.SetValue(c, false, null);
+            _hdr.Add(c);
+        }
+
+        private Camera MakeSplit()
+        {
+            var go = new GameObject("Headstart 3D");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            go.transform.SetParent(_under, false);
+            var c = (Camera)go.AddComponent(typeof(Camera));
+            c.enabled = false;
+            c.clearFlags = CameraClearFlags.Nothing;
+            c.cullingMask = 0;
+            c.orthographic = true;
+            Hdr.SetValue(c, false, null);
+            return c;
+        }
+
+        /// <summary>A camera is about to draw, with the head pose on it already.</summary>
+        public void BeforeCamera(Camera cam)
+        {
+            if (!SecondEye || _moved != null) return;
+            int at = _cameras.IndexOf(cam);
+            if (at < 0 || at >= _scene || FarLayer(cam)) return;
+            float across = cam.projectionMatrix.m00;
+            float move;
+            if (!cam.orthographic) move = 2f * _plan.Horizon * _plan.ScreenAt / across;
+            // Drawn with the scene but level with the HUD (StereoLayers): held on the screen itself.
+            else if (AfterDepth(at)) move = 2f * _plan.Horizon / across;
+            else return;
+            MoveRight(cam, move);
+        }
+
+        // Whether nothing with depth draws after the scene's camera `at`.
+        private bool AfterDepth(int at)
+        {
+            for (int i = at; i < _scene; i++)
+            {
+                if (!_flat[i]) return false;
+            }
+            return true;
+        }
+
+        /// <summary>A camera has drawn, and the head pose is still on it.</summary>
+        public void AfterCamera(Camera cam)
+        {
+            if (ReferenceEquals(cam, _moved)) PutBack();
+            if (!SecondEye && On && ReferenceEquals(cam, _split))
+            {
+                Send(Left);
+                _tookLeft = true;
+            }
+        }
+
+        // The transform is what the engine lights and fogs from, so it is moved, and what hangs under
+        // it (the gun in the player's hands) is held where it was. A camera with a view matrix of its
+        // own does not follow its transform and has the move put into the matrix as well.
+        private void MoveRight(Camera cam, float move)
+        {
+            Transform t = cam.transform;
+            Matrix4x4 view = cam.worldToCameraMatrix;
+            Vector3 along = new Vector3(view.m00, view.m01, view.m02) * move;
+            _moved = cam;
+            _movedFrom = t.position;
+            _movedTo = _movedFrom + along;
+            _children.Clear();
+            for (int i = 0; i < t.childCount; i++)
+            {
+                Transform child = t.GetChild(i);
+                _children.Add(new KeyValuePair<Transform, Vector3>(child, child.localPosition));
+            }
+            var at = new Vector3[_children.Count];
+            for (int i = 0; i < at.Length; i++) at[i] = _children[i].Key.position;
+            t.position = _movedTo;
+            _movedTo = t.position;
+            for (int i = 0; i < at.Length; i++) _children[i].Key.position = at[i];
+            Matrix4x4 now = cam.worldToCameraMatrix;
+            _viewSet = Mathf.Abs(now.m03 - view.m03) < Mathf.Abs(move) * 0.5f;
+            if (!_viewSet) return;
+            _view = view;
+            view.m03 -= move;
+            cam.worldToCameraMatrix = view;
+        }
+
+        private void PutBack()
+        {
+            Camera cam = _moved;
+            _moved = null;
+            if (cam == null) return;
+            Transform t = cam.transform;
+            // A game that moves its camera from its own render callback keeps that move.
+            t.position = t.position == _movedTo ? _movedFrom : t.position - (_movedTo - _movedFrom);
+            foreach (KeyValuePair<Transform, Vector3> child in _children)
+            {
+                if (child.Key != null) child.Key.localPosition = child.Value;
+            }
+            _children.Clear();
+            if (_viewSet) cam.worldToCameraMatrix = _view;
+        }
+
+        /// <summary>
+        /// The frame is drawn, HUD and all. The host's PoseAgain puts back on what the head pose put on
+        /// ahead of the cameras this frame.
+        /// </summary>
+        public void EndOfFrame(Host host)
+        {
+            if (!On || !_tookLeft) return;
+            Send(Hud);
+            SecondEye = true;
+            try
+            {
+                host.PoseAgain();
+                for (int i = 0; i < _scene; i++)
+                {
+                    Camera c = _cameras[i];
+                    if (c != null && c.isActiveAndEnabled) c.Render();
+                }
+            }
+            finally
+            {
+                SecondEye = false;
+                if (_moved != null) PutBack();
+            }
+            Send(Right);
+        }
+
+        /// <summary>After something threw: no more 3D in this game until it is started again.</summary>
+        public void Fail(Exception e)
+        {
+            _failed = true;
+            SecondEye = false;
+            if (_moved != null) PutBack();
+            Off();
+            Log.Feature("stereo", "drawing the second eye threw " + e.GetType().Name + ": " + e.Message);
+        }
+
+        public void Dispose()
+        {
+            Off();
+            if (_split != null) UnityEngine.Object.Destroy(_split.gameObject);
+        }
+
+        // The picture is taken from what the game has bound, which Unity binds when it is asked for the screen.
+        private void Send(int step)
+        {
+            ActiveTarget.SetValue(null, null, null);
+            _issue(_events, _slot * 3 + step);
+        }
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void Start(bool linear);
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern IntPtr Events();
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern int Begin(float screenM, out Plan plan);
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void Aim(int slot, float x, float y, float distance);
+    }
+}

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+using System.Collections.Generic;
+
+namespace UniversalHeadTracking.Unity.Runtime
+{
+    /// <summary>
+    /// Which of the cameras that draw to the screen draw the scene, which is drawn once for each
+    /// eye, and which draw the HUD over it, which is drawn once. The cameras come in the order they
+    /// draw. The HUD's are the flat ones after the last that is not.
+    /// </summary>
+    internal struct StereoLayers
+    {
+        /// <summary>How many of the first cameras draw the scene; 0 when no camera has depth.</summary>
+        public int Scene;
+        /// <summary>The camera depth between the scene's last camera and the HUD's first, where the scene is taken.</summary>
+        public float SplitDepth;
+
+        public static StereoLayers Of(IList<float> depths, IList<bool> flat)
+        {
+            var layers = new StereoLayers();
+            for (int i = 0; i < flat.Count; i++)
+            {
+                if (!flat[i]) layers.Scene = i + 1;
+            }
+            if (layers.Scene == 0) return layers;
+            float last = depths[layers.Scene - 1];
+            // Unity draws cameras of one depth in an order of its own, so the split cannot go between
+            // two of them: a HUD camera level with the scene is drawn with it, once for each eye.
+            while (layers.Scene < depths.Count && !Between(last, depths[layers.Scene], out layers.SplitDepth)) layers.Scene++;
+            if (layers.Scene == depths.Count) layers.SplitDepth = last + 1f;
+            return layers;
+        }
+
+        private static bool Between(float a, float b, out float middle)
+        {
+            middle = a + (b - a) / 2f;
+            return middle > a && middle < b;
+        }
+    }
+}

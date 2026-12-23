@@ -115,7 +115,7 @@ struct Scene {
 ShaderConstants Constants(Packing p) {
     ShaderConstants k;
     k.packing = static_cast<int>(p);
-    k.aspect = static_cast<float>(kW) / kH;
+    k.size[0] = kW, k.size[1] = kH;
     return k;
 }
 
@@ -285,10 +285,12 @@ void TestMark() {
     std::printf("-- the free look marker\n");
     Scene s;
     ShaderConstants k = Constants(Packing::FullSideBySide);
-    k.mark[0] = 0.5f, k.mark[1] = 0.5f, k.markSize = 0.1f, k.markOpacity = 1;
+    k.mark[0] = 0.5f, k.mark[1] = 0.5f, k.markOpacity = 1;
     k.aimShift[0] = -8.0f / kW, k.aimShift[1] = 8.0f / kW;
     const Image i = s.Pack(k, kW * 2, kH);
-    CHECK(Same(i.At(32, 20), kWhite, 8) && Same(i.At(kW + 48, 20), kWhite, 8) && Same(i.At(40, 20), kRed) && Same(i.At(kW + 40, 20), kBlue));
+    // Its middle is at 32 and 48: the arms are bright, the middle is the scene, and nothing is left at 40.
+    CHECK(i.At(32, 26).g > 220 && i.At(32, 14).g > 220 && i.At(38, 20).g > 220 && i.At(kW + 48, 26).g > 220);
+    CHECK(Same(i.At(32, 20), kRed) && Same(i.At(kW + 48, 20), kBlue) && Same(i.At(40, 26), kRed));
 }
 
 void TestTargets() {
@@ -340,7 +342,7 @@ void TestPackedPoints() {
 }
 
 void TestSettings() {
-    std::printf("-- stereo.ini\n");
+    std::printf("-- stereo.settings\n");
     CHECK(Parse("") == Settings{} && !Parse("").enabled);
     const Settings s = Parse("; 3D\r\n[Stereo]\r\nEnabled=true\r\nOutput=top-bottom\r\nDepth=3.5\r\nPopOut=0.5\r\nHudDepth=-1\r\nSwapEyes=true\r\n");
     CHECK(s.enabled && s.output == Output::TopBottom && Near(s.depth, 3.5) && Near(s.popOut, 0.5) && Near(s.hudDepth, -1) && s.swapEyes);
@@ -351,7 +353,7 @@ void TestSettings() {
 
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / (L"uht-stereo-" + std::to_wstring(GetCurrentProcessId()));
     std::filesystem::create_directories(dir);
-    const std::filesystem::path file = dir / L"stereo.ini";
+    const std::filesystem::path file = dir / L"stereo.settings";
     const auto write = [&](const char* text) { std::ofstream(file, std::ios::binary | std::ios::trunc) << text; };
     SettingsWatch watch(file.wstring());
     CHECK(!watch.Now().enabled);
@@ -369,10 +371,10 @@ void TestSettings() {
 
     uht::paths::Place place;
     place.known = {L"C:\\Users\\a\\AppData\\Roaming", L"C:\\Users\\a\\AppData\\Local"};
-    CHECK(SettingsFile(place) == L"C:\\Users\\a\\AppData\\Roaming\\com.cameraunlock.desktop\\stereo.ini");
+    CHECK(SettingsFile(place) == L"C:\\Users\\a\\AppData\\Roaming\\com.cameraunlock.desktop\\games\\stereo.settings");
     place.dataDir = true;
     place.folder = L"D:\\rig";
-    CHECK(SettingsFile(place) == L"D:\\rig\\stereo.ini");
+    CHECK(SettingsFile(place) == L"D:\\rig\\stereo.settings");
 }
 
 }  // namespace

@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "stereo_presenter.h"
+
+#include <stdexcept>
+
+#include <cameraunlock/logging/file_log.h>
+
+#include "feature_log.h"
+
+namespace uht::stereo {
+namespace {
+
+namespace log = ::cameraunlock::logging;
+using Microsoft::WRL::ComPtr;
+
+// Half the height of the box round the crosshair that is laid at its target's depth.
+constexpr float kAimHalfHeight = 0.045f;
+
+// What the game is drawing into: the picture Present shows, or one that is resolved into it.
+struct Target {
+    ComPtr<ID3D11RenderTargetView> view;
+    ComPtr<ID3D11Texture2D> texture;
+};
+
+Target Bound(ID3D11DeviceContext* context) {
+    Target t;
+    context->OMGetRenderTargets(1, &t.view, nullptr);
+    if (!t.view) throw std::runtime_error("3D: the game had no picture bound where its frame was to be taken");
+    ComPtr<ID3D11Resource> resource;
+    t.view->GetResource(&resource);
+    if (FAILED(resource.As(&t.texture))) throw std::runtime_error("3D: the game draws its frame into something other than a 2D picture");
+    return t;
+}
+
+void Set(float (&to)[2], const Shift& shift, int width) {
+    to[0] = static_cast<float>(WholePixels(shift.left, width));
+    to[1] = static_cast<float>(WholePixels(shift.right, width));
+}
+
+}  // namespace
+
+Packing WindowPacking(Output output) {
+    switch (output) {
+        case Output::HalfSideBySide: return Packing::HalfSideBySide;
+        case Output::TopBottom: return Packing::TopBottom;
+        case Output::RowInterleaved: return Packing::RowInterleaved;
+        case Output::RedCyan: return Packing::RedCyan;
+        case Output::FullSideBySide:
+        case Output::SteamVr: return Packing::Mono;
+    }
+    throw std::logic_error("WindowPacking: no such output");
+}
+
+void PresenterD3D11::Fail(const std::string& why) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    if (!failure_.empty()) return;
+    failure_ = why;
+    log::Line("%s; 3D stays off until the game is started again", why.c_str());
+    feature::Off("stereo", "Direct3D refused a step of it");
+}
+
+std::string PresenterD3D11::Failure() {
+    const std::lock_guard<std::mutex> hold(lock_);
+    return failure_;
+}
+
+std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
+    const Settings settings = settings_.Now();
+    if (!settings.enabled) return std::nullopt;
+    const std::lock_guard<std::mutex> hold(lock_);
+    if (!failure_.empty()) return std::nullopt;
+    const Plan plan{{settings.depth / 100, screenAt * settings.popOut}, next_};
+    next_ = (next_ + 1) % kSlots;
+    frames_[plan.slot] = {settings, plan.depth};
+    return plan;
+}
+
+void PresenterD3D11::AimAt(int slot, float x, float y, double distance) {
+    const ULONGLONG now = GetTickCount64();
+    // A crosshair back after a menu starts at its new distance.
+    if (now - aimedAt_ > 500) aim_.Reset();
+    const double eased = aim_.Step(distance, static_cast<double>(now - aimedAt_) / 1000);
+    aimedAt_ = now;
+    const std::lock_guard<std::mutex> hold(lock_);
+    Frame& f = frames_[slot];
+    f.aimed = true;
+    f.aimX = x;
+    f.aimY = y;
+    f.aimDistance = eased;
+}
+
+void PresenterD3D11::Took(Step step, int slot) {
+    if (!compositor_ || !Failure().empty()) return;
+    try {
+        const int at = static_cast<int>(step);
+        if (step == Step::Left) slot_ = slot;
+        else if (taken_ != at || slot_ != slot) {
+            // The frame's earlier steps were for a frame that has been shown since.
+            taken_ = 0;
+            return;
+        }
+        const Target target = Bound(context_.Get());
+        CompositorD3D11& c = *compositor_;
+        switch (step) {
+            case Step::Left: {
+                c.Take(CompositorD3D11::Layer::Left, target.texture.Get());
+                constexpr float kNothing[4] = {0, 0, 0, 0};
+                context_->ClearRenderTargetView(target.view.Get(), kNothing);
+                break;
+            }
+            case Step::Hud: {
+                c.Take(CompositorD3D11::Layer::Hud, target.texture.Get());
+                constexpr float kBlack[4] = {0, 0, 0, 1};
+                context_->ClearRenderTargetView(target.view.Get(), kBlack);
+                break;
+            }
+            case Step::Right: c.Take(CompositorD3D11::Layer::Right, target.texture.Get()); break;
+        }
+        taken_ = at + 1;
+    } catch (const std::exception& e) {
+        taken_ = 0;
+        Fail(e.what());
+    }
+}
+
+bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
+    const bool whole = taken_ == 3;
+    taken_ = 0;
+    if (!Failure().empty()) return false;
+    try {
+        if (!compositor_ || compositor_->Device() != device) {
+            compositor_ = std::make_unique<CompositorD3D11>(device, context);
+            context_ = context;
+        }
+        Frame frame;
+        if (whole) {
+            const std::lock_guard<std::mutex> hold(lock_);
+            frame = frames_[slot_];
+        } else {
+            frame.settings = settings_.Now();
+            if (!frame.settings.enabled || !SplitsPicture(WindowPacking(frame.settings.output))) return false;
+        }
+        D3D11_TEXTURE2D_DESC desc;
+        screen->GetDesc(&desc);
+        const int width = static_cast<int>(desc.Width);
+        CompositorD3D11& c = *compositor_;
+        ShaderConstants k;
+        k.packing = static_cast<int>(WindowPacking(frame.settings.output));
+        k.swapEyes = frame.settings.swapEyes;
+        k.size[0] = static_cast<float>(desc.Width);
+        k.size[1] = static_cast<float>(desc.Height);
+        if (whole) {
+            k.hud = 1;
+            k.hudAlphaSquared = hud_.alphaSquared;
+            k.linearBlend = hud_.linear;
+            Set(k.sceneShift, SceneShift(frame.depth), width);
+            Set(k.hudShift, FlatShift(frame.settings.hudDepth / 100), width);
+            Set(k.aimShift, frame.aimed ? ShiftAt(frame.depth, frame.aimDistance) : FlatShift(frame.settings.hudDepth / 100), width);
+            if (frame.aimed) {
+                k.aim[0] = frame.aimX;
+                k.aim[1] = frame.aimY;
+                k.aimHalf[0] = kAimHalfHeight * k.size[1] / k.size[0];
+                k.aimHalf[1] = kAimHalfHeight;
+            }
+        } else {
+            c.Take(CompositorD3D11::Layer::Left, screen);
+            c.Take(CompositorD3D11::Layer::Right, screen);
+        }
+        if (mark.shown) {
+            k.mark[0] = mark.x;
+            k.mark[1] = mark.y;
+            k.markOpacity = mark.opacity;
+        }
+        c.Compose(k, screen);
+        if (whole && !saidShown_) {
+            saidShown_ = true;
+            log::Line("3d: the first frame with depth is shown, %d x %u, %s", width, desc.Height, OutputName(frame.settings.output));
+        }
+        return true;
+    } catch (const std::exception& e) {
+        Fail(e.what());
+        return false;
+    }
+}
+
+}  // namespace uht::stereo

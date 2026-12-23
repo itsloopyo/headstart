@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -25,6 +27,7 @@
 #include "host_choice.h"
 #include "mono_api.h"
 #include "paths.h"
+#include "stereo/stereo_presenter.h"
 #include "swoop.h"
 #include "unity_frame.h"
 
@@ -95,6 +98,46 @@ void MarkerStart(int renderer, uht::mono::MonoString* name) {
 void MarkerPublish(std::uint8_t visible, float ndcX, float ndcY, float opacity) {
     uht::view::PublishAimMarker(visible != 0, ndcX, ndcY, opacity);
 }
+
+// UniversalHeadTracking.Unity.Stereo: 3D (native/common stereo_presenter.h). One for the process,
+// a rebuilt host included.
+std::unique_ptr<uht::stereo::PresenterD3D11> g_stereo;
+bool g_stereoShown = false;
+
+struct StereoPlan {
+    float horizon;
+    float screenAt;
+};
+
+bool StereoPresent(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark) {
+    return g_stereo->Present(device, context, screen, mark);
+}
+
+void __stdcall StereoEvent(int id) {
+    g_stereo->Took(static_cast<uht::stereo::PresenterD3D11::Step>(id % 3), id / 3);
+}
+
+void StereoStart(std::uint8_t linear) {
+    if (g_stereo) return;
+    const uht::stereo::HudLayer hud{linear != 0, true};
+    g_stereo = std::make_unique<uht::stereo::PresenterD3D11>(uht::stereo::SettingsFile(uht::paths::ForModule(g_self)), hud);
+}
+
+void* StereoEvents() { return reinterpret_cast<void*>(&StereoEvent); }
+
+int StereoBegin(float screenM, StereoPlan* out) {
+    const std::optional<uht::stereo::Plan> plan = g_stereo->Begin(screenM);
+    if (!plan) return -1;
+    // The Present hook goes in with the first frame that wants it, so a game played with 3D off never has it.
+    if (!g_stereoShown) {
+        g_stereoShown = true;
+        uht::view::ComposeD3D11Frames(&StereoPresent);
+    }
+    *out = {static_cast<float>(plan->depth.horizon), static_cast<float>(plan->depth.screen)};
+    return plan->slot;
+}
+
+void StereoAim(int slot, float x, float y, float distance) { g_stereo->AimAt(slot, x, y, distance); }
 
 // UniversalHeadTracking.Unity.Runtime.Swoop.Step: the shared first-person swoop
 // (native/common swoop.h), one flight per local player, in Unity's frame at the
@@ -215,6 +258,10 @@ void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Start", reinterpret_cast<const void*>(&MarkerStart));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Publish", reinterpret_cast<const void*>(&MarkerPublish));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Swoop::Step", reinterpret_cast<const void*>(&SwoopStep));
+    api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Start", reinterpret_cast<const void*>(&StereoStart));
+    api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Events", reinterpret_cast<const void*>(&StereoEvents));
+    api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Begin", reinterpret_cast<const void*>(&StereoBegin));
+    api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Aim", reinterpret_cast<const void*>(&StereoAim));
 }
 
 // Loads the managed host in `hostDir` into the domain and answers its Entry.Start.
