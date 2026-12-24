@@ -25,6 +25,8 @@ struct Drawn12 {
     ID3D12Resource* screen = nullptr;
     D3D12_RESOURCE_STATES screenState = D3D12_RESOURCE_STATE_PRESENT;
     bool linearBlend = false, alphaSquared = false;
+    // The left eye is put behind the HUD in `screen`.
+    bool eyeBehind = false;
     // The queue the eyes are drawn on, where that is not the one the swap chain presents on.
     ID3D12CommandQueue* drawnOn = nullptr;
 };

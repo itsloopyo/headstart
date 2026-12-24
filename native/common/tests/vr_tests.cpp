@@ -618,9 +618,14 @@ void TestSplitPublished12() {
             d.eyesState = frame->eyesState;
             d.together = true;
             d.drawnOn = frame->drawnOn;
+            d.eyeBehind = true;
         }
         CHECK(publisher->Show(d) && block.After(frames));
         ++frames;
+        if (frame) {
+            const Image window = game.Read(back.Get());
+            CHECK(Same(window.At(40, 30), kRed) && Same(window.At(kW - 1, 30), kRed) && Same(window.At(9, 9), {200, 100, 0}));
+        }
         if (frame) publisher->ClearEyes(frame->eyes, frame->eyesState, frame->drawnOn);
         split->Presented(back.Get());
         return frame.has_value();
@@ -699,6 +704,50 @@ void TestHud() {
     CHECK(got.w == 5120 / 3 && got.h == 1440 / 3);
     const int third = Stored(1 / 3.0f);
     CHECK(Same(got.At(700, 0), {third, third, third}, 2) && std::abs(got.At(700, 0).a - 85) <= 1 && got.At(700, 1).a == 0);
+}
+
+void TestEyeBehind() {
+    std::printf("-- the left eye behind the HUD, for the game's own window\n");
+    if (uht::test::SkippedUnderWine("its Direct3D 11 has no fence")) return;
+    struct Never final : Progress {
+        void After(std::uint64_t, HANDLE) override {}
+        std::uint64_t Reached() const override { return 0; }
+    };
+    Gpu gpu;
+    ViewReader view{0xFFFFFFF4};
+    PublisherD3D11 publisher(gpu.device.Get(), view, std::make_unique<Never>());
+    // Two eyes of 80 x 60 in one picture, the left one red over green and the right one blue, and a window of 40 x 20.
+    Image pair(kW * 2, kH, kBlue);
+    pair.Fill(0, 0, kW, kH / 2, kRed);
+    pair.Fill(0, kH / 2, kW, kH, kGreen);
+    const auto eyes = gpu.Texture(pair, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+    Image hud(40, 20, kNothing);
+    hud.Set(5, 5, {200, 100, 0, 255});
+    hud.Set(6, 5, {0, 0, 100, 128});
+    {
+        const auto window = gpu.Texture(hud);
+        Drawn d = World(eyes.Get(), nullptr, window.Get());
+        d.together = true;
+        CHECK(publisher.Show(d) && gpu.Read(window.Get()).px == hud.px);
+    }
+    ComPtr<ID3D11RenderTargetView> drawing;
+    if (FAILED(gpu.device->CreateRenderTargetView(eyes.Get(), nullptr, &drawing))) throw std::runtime_error("CreateRenderTargetView");
+    for (int i = 1; i < 9; ++i) {
+        const bool upsideDown = i % 2 != 0;
+        const auto window = gpu.Texture(hud);
+        Drawn d = World(eyes.Get(), nullptr, window.Get());
+        d.together = d.eyeBehind = true;
+        d.upsideDown = upsideDown;
+        gpu.context->OMSetRenderTargets(1, drawing.GetAddressOf(), nullptr);
+        // Also while every picture is on its way to the headset.
+        CHECK(publisher.Show(d) == (i < Ring::kSlots));
+        const Image got = gpu.Read(window.Get());
+        const Px over = upsideDown ? kGreen : kRed, under = upsideDown ? kRed : kGreen;
+        CHECK(Same(got.At(0, 0), over) && Same(got.At(39, 8), over) && Same(got.At(0, 11), under) && Same(got.At(39, 19), under));
+        CHECK(Same(got.At(5, 5), {200, 100, 0}));
+        CHECK(Same(got.At(6, 5), {over.r * 127 / 255, over.g * 127 / 255, 100 + over.b * 127 / 255}, 1));
+    }
+    CHECK(gpu.Complaints() == 0);
 }
 
 UINT g_sync = 0, g_flags = 0;
@@ -931,6 +980,7 @@ int main(int argc, char** argv) {
     Run("TestPictures12", TestPictures12);
     Run("TestSplitPublished12", TestSplitPublished12);
     Run("TestHud", TestHud);
+    Run("TestEyeBehind", TestEyeBehind);
     Run("TestPresentUnsynced", TestPresentUnsynced);
     return uht::test::Tally();
 }

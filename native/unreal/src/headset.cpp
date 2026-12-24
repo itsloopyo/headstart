@@ -140,6 +140,7 @@ void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resour
             picture.eyes[0] = drawn->eyes;
             picture.eyesState = drawn->eyesState;
             picture.drawnOn = drawn->drawnOn;
+            picture.eyeBehind = true;
         }
         if (frame || !slot) publisher12_->Show(picture);
         if (drawn) publisher12_->ClearEyes(drawn->eyes, drawn->eyesState, drawn->drawnOn);

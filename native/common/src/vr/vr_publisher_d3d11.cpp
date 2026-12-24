@@ -75,6 +75,12 @@ PublisherD3D11::PublisherD3D11(ID3D11Device* device, const ViewReader& view, std
     CD3D11_DEPTH_STENCIL_DESC depth{CD3D11_DEFAULT{}};
     depth.DepthEnable = FALSE;
     Check(device->CreateDepthStencilState(&depth, &depth_), "CreateDepthStencilState");
+    const CD3D11_SAMPLER_DESC sampler{CD3D11_DEFAULT{}};
+    Check(device->CreateSamplerState(&sampler, &sampler_), "CreateSamplerState");
+    // The HUD's colours are times its cover already.
+    CD3D11_BLEND_DESC behind{CD3D11_DEFAULT{}};
+    behind.RenderTarget[0] = {TRUE, D3D11_BLEND_INV_DEST_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
+    Check(device->CreateBlendState(&behind, &behind_), "CreateBlendState");
     finished_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!finished_) throw std::runtime_error("VR: CreateEvent failed, Win32 error " + std::to_string(GetLastError()));
     watch_ = std::thread(&PublisherD3D11::Watch, this);
@@ -151,8 +157,7 @@ bool PublisherD3D11::Show(const Drawn& drawn) {
         const std::lock_guard<std::mutex> hold(lock_);
         free = ring_.Take(view_.Holds());
     }
-    if (!free) return false;
-    Slot& slot = slots_[*free];
+    if (!free && !drawn.eyeBehind) return false;
     {
         const stereo::d3d11::Saved saved(context_.Get());
         ID3D11DeviceContext* const c = context_.Get();
@@ -168,12 +173,17 @@ bool PublisherD3D11::Show(const Drawn& drawn) {
         c->RSSetState(raster_.Get());
         c->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
         c->OMSetDepthStencilState(depth_.Get(), 0);
-        if (drawn.id) DrawEyes(drawn, slot);
-        DrawPanel(drawn, slot, drawn.id != 0);
+        if (free) {
+            if (drawn.id) DrawEyes(drawn, slots_[*free]);
+            DrawPanel(drawn, slots_[*free], drawn.id != 0);
+        }
+        if (drawn.eyeBehind) PutBehind(drawn);
         // Its view comes off here, as what the state is put back to may not name every place.
         ID3D11ShaderResourceView* const none = nullptr;
         c->PSSetShaderResources(0, 1, &none);
     }
+    if (!free) return false;
+    Slot& slot = slots_[*free];
     const Target& shown = drawn.id ? slot.world : slot.flat;
     stereo::Inside inside;
     if (drawn.id) {
@@ -227,6 +237,34 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
         c->RSSetViewports(1, &half);
         c->Draw(3, 0);
     }
+}
+
+void PublisherD3D11::PutBehind(const Drawn& drawn) {
+    ID3D11DeviceContext* const c = context_.Get();
+    // The game may still have the eyes as its target, and then no shader reads them.
+    c->OMSetRenderTargets(0, nullptr, nullptr);
+    const Source source = Readable(drawn.eyes[0]);
+    // In place of the screen, which cannot be read and drawn into at once.
+    c->PSSetShaderResources(0, 1, source.view.GetAddressOf());
+    D3D11_TEXTURE2D_DESC desc;
+    drawn.screen->GetDesc(&desc);
+    const CD3D11_RENDER_TARGET_VIEW_DESC stored(D3D11_RTV_DIMENSION_TEXTURE2D, stereo::RawFormat(desc.Format));
+    ComPtr<ID3D11RenderTargetView> view;
+    Check(device_->CreateRenderTargetView(drawn.screen, &stored, &view), "CreateRenderTargetView (the screen)");
+    PassConstants k;
+    k.kind = static_cast<int>(Pass::Behind);
+    k.upsideDown = drawn.upsideDown;
+    k.size[0] = static_cast<float>(drawn.together ? source.width / 2 : source.width);
+    k.size[1] = static_cast<float>(source.height);
+    k.to[0] = static_cast<int>(desc.Width);
+    k.to[1] = static_cast<int>(desc.Height);
+    c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
+    c->PSSetSamplers(0, 1, sampler_.GetAddressOf());
+    c->OMSetBlendState(behind_.Get(), nullptr, 0xFFFFFFFF);
+    c->OMSetRenderTargets(1, view.GetAddressOf(), nullptr);
+    const CD3D11_VIEWPORT all(0.0f, 0.0f, static_cast<float>(desc.Width), static_cast<float>(desc.Height));
+    c->RSSetViewports(1, &all);
+    c->Draw(3, 0);
 }
 
 void PublisherD3D11::DrawPanel(const Drawn& drawn, Slot& slot, bool world) {

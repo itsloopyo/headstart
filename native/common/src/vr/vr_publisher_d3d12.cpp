@@ -95,6 +95,7 @@ bool PublisherD3D12::Show(const Drawn12& drawn) {
     to.screen = screen_.wrapped.Get();
     to.linearBlend = drawn.linearBlend;
     to.alphaSquared = drawn.alphaSquared;
+    to.eyeBehind = drawn.eyeBehind;
     ID3D11Resource* wrapped[3] = {screen_.wrapped.Get()};
     for (int i = 0; i < pictures; ++i) wrapped[1 + i] = to.eyes[i] = eyes_[i].wrapped.Get();
     for (int eye = 0; eye < 2; ++eye) {
@@ -104,6 +105,11 @@ bool PublisherD3D12::Show(const Drawn12& drawn) {
     progress_->Take(wrapped, 1 + static_cast<UINT>(pictures));
     const bool shown = publisher_->Show(to);
     progress_->GiveBack();
+    if (drawn.eyeBehind) {
+        stereo::Bridge12::Submission& back = bridge_.Open();
+        bridge_.Copy(screen_.texture.Get(), D3D12_RESOURCE_STATE_COMMON, drawn.screen, drawn.screenState);
+        bridge_.Submit(back, presents);
+    }
     return shown;
 }
 

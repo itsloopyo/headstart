@@ -14,6 +14,8 @@ enum class Pass : int {
     Hud,
     // The whole screen.
     Screen,
+    // An eye, as large as the target, which holds a HUD drawn over nothing. Blending puts it behind that.
+    Behind,
 };
 
 struct PassConstants {
@@ -33,7 +35,8 @@ struct PassConstants {
     float mark[4]{};
     // Where in the source an eye's picture starts, in pixels from its left edge.
     int from = 0;
-    int unused[3]{};
+    int to[2]{};  // Pass::Behind: the target's size
+    int unused = 0;
 };
 static_assert(sizeof(PassConstants) == 64);
 
@@ -48,8 +51,10 @@ cbuffer Constants : register(b0) {
     int alphaSquared;
     float4 mark;
     int from;
+    int2 to;
 };
 Texture2D<float4> source : register(t0);
+SamplerState smooth : register(s0);
 
 float4 VSMain(uint id : SV_VertexID) : SV_Position {
     return float4(id == 1 ? 3 : -1, id == 2 ? -3 : 1, 0, 1);
@@ -84,6 +89,17 @@ float4 PSMain(float4 position : SV_Position) : SV_Target {
             c = lerp(lerp(c, 0, ring * 0.7), 1, core);
         }
         return float4(c, 1);
+    }
+    if (kind == 3) {
+        uint2 whole;
+        source.GetDimensions(whole.x, whole.y);
+        float3 c = 0;
+        for (int i = 0; i < 4; ++i) {
+            float2 p = (position.xy + float2(i % 2, i / 2) * 0.5 - 0.25) / to * size;
+            if (upsideDown) p.y = size.y - p.y;
+            c += source.SampleLevel(smooth, clamp(p, 0.5, size - 0.5) / whole, 0).rgb;
+        }
+        return float4(saturate(c / 4), 1);
     }
     float4 sum = 0;
     for (int y = 0; y < shrink; ++y)

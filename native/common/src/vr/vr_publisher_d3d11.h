@@ -41,6 +41,10 @@ struct Drawn {
     ID3D11Texture2D* screen = nullptr;
     // How the game's UI writes, as stereo::HudLayer has it.
     bool linearBlend = false, alphaSquared = false;
+    // For a game whose window has only `screen` to show: the left eye is put behind the HUD there, stretched over
+    // it, once the HUD has been read. `screen` is then a render target of one sample, and neither of the two
+    // above is set.
+    bool eyeBehind = false;
 };
 
 // Tells when the graphics card is through with what it was handed.
@@ -71,7 +75,7 @@ public:
     PublisherD3D11(const PublisherD3D11&) = delete;
     PublisherD3D11& operator=(const PublisherD3D11&) = delete;
 
-    // Draws a picture of it and answers at once. Nothing is drawn, and false answered, while every picture is
+    // Draws a picture of it and answers at once. None is drawn, and false answered, while every picture is
     // on its way or being read. Leaves the context as it was but for what Flush does. Throws std::runtime_error.
     bool Show(const Drawn& drawn);
 
@@ -98,6 +102,7 @@ private:
     Source Readable(ID3D11Texture2D* texture);
     void DrawEyes(const Drawn& drawn, Slot& slot);
     void DrawPanel(const Drawn& drawn, Slot& slot, bool world);
+    void PutBehind(const Drawn& drawn);
     void Watch();
 
     const ViewReader& view_;
@@ -109,6 +114,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants_;
     Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster_;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth_;
+    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_;
+    Microsoft::WRL::ComPtr<ID3D11BlendState> behind_;
     // A copy of a screen that the shader cannot read as it is.
     Source copy_;
     std::uint64_t ticket_ = 0;

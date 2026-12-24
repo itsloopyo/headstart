@@ -96,8 +96,8 @@ private:
     UINT64 signalled_ = 0;
     Com<ID3D12CommandQueue> last_;  // the queue that comes to signalled_
     bool stuck_ = false;  // the GPU was waited for in vain
-    // Four to a frame at most, so three frames may be on their way.
-    static constexpr int kSubmissions = 12;
+    // Five to a frame at most, so three frames may be on their way.
+    static constexpr int kSubmissions = 15;
     Submission submissions_[kSubmissions];
     int next_ = 0;
 };
