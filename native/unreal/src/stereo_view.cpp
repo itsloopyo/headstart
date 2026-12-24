@@ -673,6 +673,14 @@ bool Stereo::PrepareInside(void* viewport) {
     return true;
 }
 
+// Whether the next frame's picture will be told from those before it.
+bool Stereo::InStep() {
+    if (coming_.InStep()) return true;
+    if (!Finish()) return false;
+    coming_.StartAgain();
+    return true;
+}
+
 void Stereo::LetGo() {
     inside_ = false;
     if (!Holds()) return;
@@ -704,7 +712,6 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
         if (headset) {
             Compose();
             if (const std::string why = presenter_.Failure(); !why.empty()) headset_.CannotBe(why);
-            if (view::OverlayRenderer() == view::Renderer::D3D12) headset_.CannotBe("it draws with Direct3D 12");
             headset = headset_.Look();
         }
         HoldPace(headset);
@@ -721,7 +728,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
                 break;
             case Trust::Step::Stereo:
                 if (headset) {
-                    if (PrepareInside(viewport)) slot_ = static_cast<std::size_t>(kDepthSlots + headset_.Draw());
+                    if (PrepareInside(viewport) && InStep()) slot_ = static_cast<std::size_t>(kDepthSlots + headset_.Draw());
                 } else if (Prepare(viewport, std::nullopt)) {
                     plan_ = presenter_.Begin(screenCm_);
                     if (plan_) slot_ = static_cast<std::size_t>(plan_->slot);
@@ -745,6 +752,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
     inside_ = slot_ && !plan_;
     seen_ = inside_;
     views_ = FrameViews(calcEntry_ != 0);
+    coming_.Built(slot_ ? std::optional(static_cast<int>(*slot_)) : std::nullopt);
     drawing_.store(GetCurrentThreadId(), std::memory_order_relaxed);
     draw(client, into_, canvas, c);
     drawing_.store(0, std::memory_order_relaxed);
@@ -914,7 +922,7 @@ bool Stereo::PresentFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID
     } catch (const std::exception& e) {
         Refuse(e.what());
     }
-    const std::optional<int> came = coming_.Presents(frame.has_value(), GetCurrentThreadId());
+    const std::optional<int> came = coming_.Presents(frame.has_value(), GetCurrentThreadId()).slot;
     if (up) {
         // Both hand their pictures to HeadStart by the same name.
         if (!headset_.Shows()) presenter_.LetGo();
@@ -941,11 +949,39 @@ bool Stereo::PresentFrame12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3
     static constexpr view::Follow12 kFollow = {[](ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists) { g_stereo->split12_.Submitted(queue, count, lists); },
                                                [](ID3D12Resource* next) { g_stereo->split12_.Presented(next); }};
     std::optional<stereo::Pictures12> frame;
+    // The game thread may change it meanwhile.
+    const bool up = headset_.Up();
+    // Both hand their pictures to HeadStart by the same name.
+    if (up && !headset_.Shows()) {
+        presenter12_.Release();
+        split12_.ShownBy(headset_);
+    }
     try {
         frame = split12_.Presenting(device, queue, screen);
         view::FollowD3D12(split12_.Watches() ? &kFollow : nullptr);
     } catch (const std::exception& e) {
         Refuse(e.what());
+    }
+    // A frame that may have no picture: only the game thread knows it for a flat one.
+    const SlotsComing::Came came = coming_.Presents(false, GetCurrentThreadId());
+    const bool depth = came.slot && *came.slot < kDepthSlots;
+    if (up) {
+        if (depth || (frame && !came.known)) {
+            // One that was still drawn in 3D as VR came up goes by, and the headset keeps what it has.
+            if (frame) headset_.ClearEyes(frame->eyes, frame->eyesState, frame->drawnOn);
+        } else {
+            headset_.Show(device, queue, screen, frame, came.slot ? std::optional(*came.slot - kDepthSlots) : std::nullopt);
+        }
+        return true;
+    }
+    if (frame && frame->slot >= kDepthSlots) {
+        // Drawn for the headset as VR went down, so the presenter has no plan for it.
+        headset_.ClearEyes(frame->eyes, frame->eyesState, frame->drawnOn);
+        return true;
+    }
+    if (headset_.Shows()) {
+        split12_.ShownBy(presenter12_);
+        headset_.Down();
     }
     if (!frame && Refused()) {
         presenter12_.Release();

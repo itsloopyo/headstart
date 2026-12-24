@@ -75,27 +75,56 @@ void KeptObjects::LetGo() {
     *this = {};
 }
 
+bool SlotsComing::InStep() {
+    // The engine's threads are one frame apart each.
+    constexpr std::size_t kOnTheirWay = 4;
+    const std::lock_guard<std::mutex> hold(lock_);
+    return inStep_ && frames_.size() <= kOnTheirWay;
+}
+
+void SlotsComing::StartAgain() {
+    const std::lock_guard<std::mutex> hold(lock_);
+    frames_.clear();
+    inStep_ = true;
+}
+
+void SlotsComing::Built(std::optional<int> slot) {
+    constexpr std::size_t kMost = 8;
+    const std::lock_guard<std::mutex> hold(lock_);
+    if (!slot) inStep_ = false;
+    if (frames_.size() == kMost) Lose();
+    frames_.push_back({slot});
+}
+
 void SlotsComing::Asked(int slot, std::uint32_t thread) {
     const std::lock_guard<std::mutex> hold(lock_);
     builder_ = thread;
-    slots_.push_back(slot);
-    // Nothing is presented meanwhile.
-    if (slots_.size() > 4) slots_.pop_front();
+    // One of the same slot that was never asked for may still be there from before.
+    const auto newest = std::ranges::find_if(frames_.rbegin(), frames_.rend(), [&](const Frame& f) { return f.slot == slot && !f.asked; });
+    if (newest != frames_.rend()) newest->asked = true;
 }
 
-std::optional<int> SlotsComing::Presents(bool drawn, std::uint32_t thread) {
+std::ptrdiff_t SlotsComing::AskedBehindFront() const {
+    return frames_.empty() ? 0 : std::count_if(frames_.begin() + 1, frames_.end(), [](const Frame& f) { return f.asked; });
+}
+
+void SlotsComing::Lose() {
+    frames_.pop_front();
+    inStep_ = false;
+}
+
+SlotsComing::Came SlotsComing::Presents(bool drawn, std::uint32_t thread) {
     const std::lock_guard<std::mutex> hold(lock_);
-    if (!drawn) {
-        if (++flat_ >= 2) slots_.clear();
-        return std::nullopt;
-    }
-    flat_ = 0;
-    const std::size_t most = thread == builder_ ? 1 : 2;
-    while (slots_.size() > most) slots_.pop_front();
-    if (slots_.empty()) return std::nullopt;
-    const int slot = slots_.front();
-    slots_.pop_front();
-    return slot;
+    const std::ptrdiff_t ahead = thread == builder_ ? 0 : 1;
+    while (AskedBehindFront() > ahead) Lose();
+    while (drawn && AskedBehindFront() > 0 && !frames_.front().asked) Lose();
+    if (drawn && (frames_.empty() || !frames_.front().asked)) inStep_ = false;
+    if (frames_.empty()) return {};
+    const Frame front = frames_.front();
+    // The renderer has not come to it, so what is presented is something else.
+    if (front.slot && !front.asked && AskedBehindFront() == 0) return {};
+    frames_.pop_front();
+    return {true, front.asked ? front.slot : std::nullopt};
 }
 
 void HeldSettings::Hold() {

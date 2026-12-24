@@ -153,6 +153,7 @@ private:
     bool HoldsView() const { return calcEntry_ || kept_.Any(); }
     void HoldPace(bool headset);
     bool PrepareInside(void* viewport);
+    bool InStep();
     // `eye` is the size of one eye's picture, or nothing for the window's own.
     bool Prepare(void* viewport, std::optional<std::array<int, 2>> eye);
     std::uintptr_t MakeSpare();

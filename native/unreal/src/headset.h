@@ -4,6 +4,7 @@
 #pragma once
 
 #include <d3d11.h>
+#include <d3d12.h>
 
 #include <array>
 #include <atomic>
@@ -12,15 +13,17 @@
 #include <optional>
 #include <string>
 
+#include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_split_d3d11.h"
 #include "vr/vr_publisher_d3d11.h"
+#include "vr/vr_publisher_d3d12.h"
 #include "vr/vr_view.h"
 
 // The player inside the game with a VR headset on: which of HeadStart's Views a frame is drawn from, and what
 // was drawn handed back with it. What the engine is made to do for that is Stereo's (stereo_view.h).
 namespace uht::headset {
 
-class Headset {
+class Headset final : public stereo::Clears12 {
 public:
     // How many frames may be on their way from the thread that builds them to the one that presents.
     static constexpr int kSlots = 4;
@@ -52,6 +55,12 @@ public:
     // Presenting thread, while Up: hands over a frame. `slot` is that of `drawn`; with nothing drawn the
     // picture is all of `screen`.
     void Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::optional<stereo::SplitD3D11::Pictures>& drawn, int slot);
+    // The same on Direct3D 12, with `screen` the back buffer, in the PRESENT state. With no `slot` the picture is all
+    // of `screen`. The eyes are known for taken after.
+    void Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot);
+    // Presenting thread, after a Show on Direct3D 12.
+    bool Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) override;
+    void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) override;
     // Presenting thread: whether Show was called and Down has not been since.
     bool Shows() const { return shows_; }
     // Presenting thread, while not Up: takes back what was handed over.
@@ -65,6 +74,8 @@ private:
     };
     bool Take();
     void Fail(const std::string& why);
+    // What was drawn in `slot`, or nothing where it is not to be seen.
+    std::optional<Frame> Drawn(int slot);
 
     vr::ViewReader reader_;
     std::atomic<bool> up_{false};
@@ -82,6 +93,7 @@ private:
     bool shows_ = false;
     std::unique_ptr<vr::PublisherD3D11> publisher_;
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
+    std::unique_ptr<vr::PublisherD3D12> publisher12_;
 };
 
 }  // namespace uht::headset

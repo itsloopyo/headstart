@@ -973,37 +973,110 @@ void TestFlatFor() {
 // Which frame a picture is of, on the thread that presents it.
 void TestSlotsComing() {
     constexpr std::uint32_t kBuilds = 1, kPresents = 2;
+    const auto is = [](const eyes::SlotsComing::Came& came, std::optional<int> slot) { return came.known && came.slot == slot; };
+    const auto draw = [&](eyes::SlotsComing& s, int slot) {
+        s.Built(slot);
+        s.Asked(slot, kBuilds);
+    };
     {
-        // One thread: the last that was asked for, and one that was never drawn is left behind by it.
+        // One thread, with the next frame built meanwhile.
         eyes::SlotsComing s;
-        CHECK(!s.Presents(true, kBuilds));
-        s.Asked(4, kBuilds);
-        s.Asked(5, kBuilds);
-        CHECK(s.Presents(true, kBuilds) == 5 && !s.Presents(true, kBuilds));
+        CHECK(!s.InStep());
+        s.StartAgain();
+        CHECK(s.InStep() && !s.Presents(false, kBuilds).known);
+        draw(s, 4);
+        s.Built(5);
+        CHECK(is(s.Presents(true, kBuilds), 4) && s.InStep());
+        // The renderer never came to 5 (its scene was drawn elsewhere), and 6 is not taken for it.
+        draw(s, 6);
+        CHECK(is(s.Presents(true, kBuilds), 6) && !s.InStep());
+    }
+    // Two threads, with the renderer always at the next frame by the time one is presented, or never: with nothing
+    // lost, each picture is told either way.
+    for (const bool ahead : {true, false}) {
+        eyes::SlotsComing s;
+        s.StartAgain();
+        if (ahead) draw(s, 3);
+        for (int i = 4; i < 40; ++i) {
+            draw(s, i);
+            CHECK(s.InStep() && is(s.Presents(false, kPresents), ahead ? i - 1 : i));
+        }
     }
     {
-        // Two: the next frame may have been begun by the time this one is presented, or not.
+        // Something else is presented before the renderer has come to 4, and 5 could not be used.
         eyes::SlotsComing s;
+        s.StartAgain();
+        s.Built(4);
+        CHECK(!s.Presents(false, kPresents).known);
         s.Asked(4, kBuilds);
-        s.Asked(5, kBuilds);
-        CHECK(s.Presents(true, kPresents) == 4);
-        CHECK(s.Presents(true, kPresents) == 5);
-        s.Asked(6, kBuilds);
-        CHECK(s.Presents(true, kPresents) == 6);
-        // 7 was asked for and not drawn. It is off by one until the builder is ahead again.
-        s.Asked(7, kBuilds);
-        CHECK(!s.Presents(false, kPresents));
-        s.Asked(4, kBuilds);
-        s.Asked(5, kBuilds);
-        CHECK(s.Presents(true, kPresents) == 4 && s.Presents(true, kPresents) == 5);
+        CHECK(is(s.Presents(false, kPresents), 4));
+        draw(s, 5);
+        CHECK(is(s.Presents(false, kPresents), 5));
+        draw(s, 6);
+        CHECK(is(s.Presents(true, kPresents), 6) && s.InStep());
     }
     {
-        // A menu: nothing of what was before it is left, however many were asked for.
+        // Flat frames built before anything is presented here (VR comes up in play). The renderer is never ahead.
         eyes::SlotsComing s;
-        for (int i = 0; i < 9; ++i) s.Asked(4 + i % 4, kBuilds);
-        CHECK(!s.Presents(false, kPresents) && !s.Presents(false, kPresents) && !s.Presents(true, kPresents));
+        for (int i = 0; i < 20; ++i) s.Built(std::nullopt);
+        CHECK(!s.InStep());
+        s.StartAgain();
+        for (int i = 4; i < 20; ++i) {
+            draw(s, i);
+            CHECK(is(s.Presents(false, kPresents), i));
+        }
+        // A menu opens and closes. Whether a frame is flat is known without its picture.
+        draw(s, 4);
+        s.Built(std::nullopt);
+        CHECK(is(s.Presents(false, kPresents), 4) && is(s.Presents(false, kPresents), std::nullopt) && !s.InStep());
+    }
+    {
+        // The menu's first frame has a slot and no scene, so its picture is never asked for.
+        eyes::SlotsComing s;
+        s.StartAgain();
+        s.Built(4);
+        for (int i = 0; i < 9; ++i) {
+            s.Built(std::nullopt);
+            s.Presents(false, kPresents);
+        }
+        CHECK(!s.InStep());
+        s.StartAgain();
+        draw(s, 5);
+        CHECK(is(s.Presents(false, kPresents), 5));
+    }
+    {
+        // Frames that are never presented (a window that is hidden).
+        eyes::SlotsComing s;
+        s.StartAgain();
+        for (int i = 4; i < 8; ++i) draw(s, i);
+        CHECK(s.InStep());
+        draw(s, 4);
+        CHECK(!s.InStep());
+        s.StartAgain();
+        // One is not presented, and that shows as soon as the renderer is ahead.
+        draw(s, 5);
+        draw(s, 6);
+        draw(s, 7);
+        CHECK(s.InStep() && is(s.Presents(false, kPresents), 6) && !s.InStep());
+    }
+    {
+        // The presenting thread stands still, with two frames behind the one it is at. None of them is lost by that.
+        eyes::SlotsComing s;
+        s.StartAgain();
+        draw(s, 4);
+        draw(s, 5);
+        s.Built(6);
+        CHECK(s.InStep() && is(s.Presents(false, kPresents), 4));
         s.Asked(6, kBuilds);
-        CHECK(s.Presents(true, kPresents) == 6);
+        CHECK(is(s.Presents(false, kPresents), 5) && is(s.Presents(false, kPresents), 6) && s.InStep());
+    }
+    {
+        // A slot comes round again while one of that slot that was never asked for is still there.
+        eyes::SlotsComing s;
+        s.StartAgain();
+        s.Built(4);
+        draw(s, 4);
+        CHECK(is(s.Presents(true, kPresents), 4) && !s.InStep() && !s.Presents(true, kPresents).known);
     }
 }
 
@@ -1120,6 +1193,11 @@ void TestSettingsHeld() {
         // And again.
         held.Hold();
         CHECK(c.Get(L"occlusion") == 0 && held.GiveBack() && c.Get(L"occlusion") == 1);
+        // A frame limit need not be a whole number.
+        c.Menu(L"frames", 59.94f);
+        if (older) c.values[L"frames"].console = 59.94f;
+        held.Hold();
+        CHECK(c.Get(L"frames") == 0 && held.GiveBack() && c.Get(L"frames") == 59.94f);
     }
 }
 
@@ -1193,11 +1271,6 @@ void TestEntriesPutBack() {
     CHECK(put({at(0), at(1), at(2)}).empty() && said.empty());
     CHECK(table[0] == kEngine && table[1] == kOther && table[2] == kEngine);
     // SwapSlot refuses an entry that does not lie on a pointer's boundary, as one whose page will not open.
-        // A frame limit need not be a whole number.
-        c.Menu(L"frames", 59.94f);
-        if (older) c.values[L"frames"].console = 59.94f;
-        held.Hold();
-        CHECK(c.Get(L"frames") == 0 && held.GiveBack() && c.Get(L"frames") == 59.94f);
     alignas(8) std::uint8_t bytes[16] = {};
     std::memcpy(bytes + 4, &kOurs, sizeof kOurs);
     const auto odd = reinterpret_cast<std::uintptr_t>(bytes + 4);

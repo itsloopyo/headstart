@@ -82,6 +82,24 @@ void Headset::Drop(int slot) {
     frames_[static_cast<std::size_t>(slot)].id = 0;
 }
 
+std::optional<Headset::Frame> Headset::Drawn(int slot) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    const Frame& frame = frames_[static_cast<std::size_t>(slot)];
+    return frame.id ? std::optional(frame) : std::nullopt;
+}
+
+namespace {
+
+// What Drawn and Drawn12 have in common.
+void Tell(auto& picture, const auto& frame) {
+    picture.id = frame.id;
+    picture.together = true;
+    std::ranges::copy(frame.fov, picture.fov);
+    std::ranges::copy(frame.marks, picture.marks);
+}
+
+}  // namespace
+
 void Headset::Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::optional<stereo::SplitD3D11::Pictures>& drawn, int slot) {
     try {
         shows_ = true;
@@ -89,15 +107,11 @@ void Headset::Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::opt
         vr::Drawn picture;
         picture.screen = screen;
         if (drawn) {
-            const std::lock_guard<std::mutex> hold(lock_);
-            const Frame& frame = frames_[static_cast<std::size_t>(slot)];
-            if (!frame.id) return;
-            picture.id = frame.id;
+            const std::optional<Frame> frame = Drawn(slot);
+            if (!frame) return;
+            Tell(picture, *frame);
             picture.eyes[0] = drawn->eyes;
-            picture.together = true;
             picture.screen = drawn->hud;
-            std::ranges::copy(frame.fov, picture.fov);
-            std::ranges::copy(frame.marks, picture.marks);
         }
         if (device != device_.Get()) publisher_.reset();
         if (!publisher_) {
@@ -110,10 +124,55 @@ void Headset::Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::opt
     }
 }
 
+void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot) {
+    try {
+        shows_ = true;
+        view::PresentUnsynced(true);
+        if (publisher12_ && !publisher12_->On(device, queue)) publisher12_.reset();
+        if (!publisher12_) publisher12_ = std::make_unique<vr::PublisherD3D12>(device, queue, reader_);
+        vr::Drawn12 picture;
+        // Whichever picture the engine drew its HUD into, all of it is in the back buffer by now.
+        picture.screen = screen;
+        std::optional<Frame> frame;
+        if (drawn && slot) frame = Drawn(*slot);
+        if (frame) {
+            Tell(picture, *frame);
+            picture.eyes[0] = drawn->eyes;
+            picture.eyesState = drawn->eyesState;
+            picture.drawnOn = drawn->drawnOn;
+        }
+        if (frame || !slot) publisher12_->Show(picture);
+        if (drawn) publisher12_->ClearEyes(drawn->eyes, drawn->eyesState, drawn->drawnOn);
+    } catch (const std::exception& e) {
+        Fail(e.what());
+    }
+}
+
+bool Headset::Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) {
+    if (!publisher12_) return false;
+    try {
+        publisher12_->Clear(next, drawnOn);
+        return true;
+    } catch (const std::exception& e) {
+        Fail(e.what());
+        return false;
+    }
+}
+
+void Headset::ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) {
+    if (!publisher12_) return;
+    try {
+        publisher12_->ClearEyes(eyes, state, drawnOn);
+    } catch (const std::exception& e) {
+        Fail(e.what());
+    }
+}
+
 void Headset::Down() {
     if (!std::exchange(shows_, false)) return;
     publisher_.reset();
     device_.Reset();
+    publisher12_.reset();
     view::PresentUnsynced(false);
     log::Line("vr: down, the game's picture is on its own screen again");
 }

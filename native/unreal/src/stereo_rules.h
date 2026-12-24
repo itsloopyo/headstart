@@ -360,22 +360,40 @@ struct HeldSetting {
     float value;
 };
 
-// The slots of the frames on their way from the thread that builds the pictures to the one that presents them, which
-// may be another and then runs behind by up to one frame.
+// The frames on their way from the game thread to the one that presents them, each presented once and in turn. One
+// that never comes to a Present would have every later picture taken for the frame before it, and nothing in the
+// pictures tells. So they are counted anew, from none, before the first with a slot after a flat one, and
+// whenever one is seen to be out of step.
 class SlotsComing {
 public:
-    // The thread that builds them: the picture of a new frame is asked for.
+    // The game thread, before a frame with a slot. If not, the engine has to present all that it was handed, and
+    // then StartAgain.
+    bool InStep();
+    void StartAgain();
+    // The game thread: a frame is handed to the renderer, to be drawn into the picture of `slot` or flat.
+    void Built(std::optional<int> slot);
+    // The renderer's `thread`, which may not be the presenting one and is ahead by one frame then at most: it asks
+    // for the picture of `slot`.
     void Asked(int slot, std::uint32_t thread);
-    // In every Present, on `thread`: the slot of the frame that is presented. Nothing for one that has no picture, or
-    // whose slot is not known. A frame that was asked for and then not drawn leaves its slot behind, and that is
-    // dropped as soon as there are more than there can be, or with the second frame in a row without a picture.
-    std::optional<int> Presents(bool drawn, std::uint32_t thread);
+    struct Came {
+        bool known = false;
+        std::optional<int> slot;  // nothing for a flat one
+    };
+    // In every Present, on `thread`: the frame that is presented. `drawn` is whether it surely has a picture.
+    Came Presents(bool drawn, std::uint32_t thread);
 
 private:
+    struct Frame {
+        std::optional<int> slot;
+        bool asked = false;
+    };
+    std::ptrdiff_t AskedBehindFront() const;
+    void Lose();
+
     std::mutex lock_;
-    std::deque<int> slots_;
+    std::deque<Frame> frames_;  // oldest first
     std::uint32_t builder_ = 0;
-    int flat_ = 0;
+    bool inStep_ = false;
 };
 
 class HeldSettings {
