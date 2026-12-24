@@ -330,6 +330,10 @@ void ReadScopes(Reader& r, Profile& p) {
         else r.Fail("[[scope]] view must be clean, tracked or head_direction");
         s.unless = Paths(r, *t, "unless");
         if (!s.unless.empty() && s.view != Scope::View::HeadDirection) r.Fail("[[scope]] unless is for view = \"head_direction\"");
+        s.eachEye = r.Bool(*t, "each_eye").value_or(false);
+        if (s.eachEye && s.view != Scope::View::Tracked) r.Fail("[[scope]] each_eye is for view = \"tracked\"");
+        s.fillsView = r.Bool(*t, "fills_view").value_or(false);
+        if (s.fillsView && !s.eachEye) r.Fail("[[scope]] fills_view goes with each_eye = true");
         p.scopes.push_back(std::move(s));
     }
 }
@@ -359,6 +363,25 @@ void ReadStereo(Reader& r, Profile& p) {
     if (!(p.stereo.screenM > 0)) r.Fail("[stereo] screen_m must be above 0");
     p.stereo.off = r.String(*t, "off");
     if (p.stereo.off && p.stereo.off->find_first_not_of(" \t\r\n") == std::string::npos) r.Fail("[stereo] off must say why 3D is not drawn in this game");
+}
+
+void ReadVr(Reader& r, Profile& p) {
+    if (const toml::table* game = r.Section("game")) p.sharedPicture = r.String(*game, "local_players").value_or(std::string{}).starts_with("shared:");
+    const toml::table* t = r.Section("vr");
+    if (!t) return;
+    const toml::node* scale = r.Node(*t, "scale");
+    if (scale && scale->is_string()) p.vr.scalePath = ParsePath(r, *scale->value<std::string>(), "[vr] scale");
+    else p.vr.scale = r.Number(*t, "scale").value_or(p.vr.scale);
+    if (!(p.vr.scale > 0)) r.Fail("[vr] scale must be above 0");
+    const auto up = r.String(*t, "up");
+    p.vr.upGiven = up.has_value();
+    if (!up || *up == "world") return;
+    if (*up == "camera") {
+        p.vr.up = Vr::Up::Camera;
+        return;
+    }
+    p.vr.up = Vr::Up::Path;
+    p.vr.upPath = ParsePath(r, *up, "[vr] up");
 }
 
 void ReadEyeOffset(Reader& r, const toml::table& t, std::array<double, 3>& offset) {
@@ -507,6 +530,7 @@ Profile Parse(const std::string& text, const std::string& source) {
     ReadHide(r, p);
     ReadWidescreen(r, p);
     ReadStereo(r, p);
+    ReadVr(r, p);
     ReadFirstPerson(r, p);
     ReadPlayers(r, p);
     if (p.players && p.players->reticle && p.aim.target)
@@ -537,6 +561,14 @@ std::string Unsupported(const Profile& p) {
     if (p.collision.skip) return "[collision] skip is not done by the IL2CPP backend; leave the player's colliders out with the mask";
     if (p.aim.skip) return "[aim] skip is not done by the IL2CPP backend; leave the player's colliders out with the mask";
     if (p.reticle && !p.reticle->hide.empty()) return "[reticle] hide is not done by the IL2CPP backend yet";
+    return {};
+}
+
+std::string NoInside(const Profile& p) {
+    if (p.players) return "it draws for several players";
+    if (p.weapon && p.weapon->cameras.empty()) return "what the player holds is drawn by a pass that knows one view alone ([weapon] pass)";
+    if (p.sharedPicture) return "it draws one picture for all the players on this PC";
+    if (p.worldSpaceYaw == false && !p.vr.upGiven) return "its profile does not say which way is up for them ([vr] up, with [view] yaw_mode = \"camera\")";
     return {};
 }
 

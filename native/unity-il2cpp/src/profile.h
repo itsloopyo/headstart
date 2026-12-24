@@ -156,6 +156,10 @@ struct Scope {
     std::vector<MemberPath> unless;
     // AimPoint: the field that holds the aim point while the method runs.
     std::string field;
+    // Tracked: inside a VR headset it runs once for each eye, with the camera there, and not where the game calls it.
+    bool eachEye = false;
+    // eachEye: what the method places is centred on the camera and covers its whole picture.
+    bool fillsView = false;
 };
 
 // [hide]: the player's own head meshes, the renderers under `under` (a path or a list) with one
@@ -184,6 +188,18 @@ struct Stereo {
     double screenM = 1;
     // Why this game is not drawn in 3D; none lets it be.
     std::optional<std::string> off;
+};
+
+// [vr]: how the player stands inside the game with a VR headset on.
+struct Vr {
+    enum class Up { World, Camera, Path };
+    // The game's units to a metre as the player's character is now: a number, or a path.
+    double scale = 1;
+    std::optional<MemberPath> scalePath;
+    // Which way is up for the player, however the game's camera is tipped: y, the camera's own, or a path to a Vector3.
+    Up up = Up::World;
+    bool upGiven = false;
+    std::optional<MemberPath> upPath;
 };
 
 // [widescreen]: the bars the game draws itself to hold its picture to one aspect. Each path reads
@@ -282,6 +298,9 @@ struct Profile {
     std::optional<Players> players;
     std::optional<Widescreen> widescreen;
     Stereo stereo;
+    Vr vr;
+    // [game] local_players: every player on the PC is in the one picture.
+    bool sharedPicture = false;
     std::optional<VRisingCamera> vrisingCamera;
     std::optional<TrailmakersCamera> trailmakersCamera;
     std::vector<std::string> modules;
@@ -293,6 +312,10 @@ Profile Parse(const std::string& text, const std::string& source);
 // What in the profile the IL2CPP backend does not do, which it refuses at load
 // rather than leave undone; empty when it does all of it.
 std::string Unsupported(const Profile& p);
+
+// Why the player cannot be inside this game with a VR headset on, or empty: one camera is drawn for them, and it
+// has to be known which way is up.
+std::string NoInside(const Profile& p);
 
 // dir\<exe stem>.toml, else the file whose [game] exe or also_exe names the exe,
 // else the engine defaults. Throws on any file that does not parse.

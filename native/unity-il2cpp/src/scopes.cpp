@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -16,6 +17,7 @@
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
 
+#include "stereo_engine.h"
 
 namespace uht::unity {
 namespace {
@@ -33,6 +35,8 @@ struct Slot {
     void* original = nullptr;
     std::size_t offset = 0;
     std::atomic<bool> told{false};
+    // An each_eye method has thrown.
+    bool threw = false;
 };
 
 // A detour is entered by the game with the scoped method's own arguments and nothing of
@@ -43,6 +47,18 @@ int g_running = 0;
 ScopeTarget g_target;
 Runtime* g_rt = nullptr;
 const Runtime::Roots* g_roots = nullptr;
+
+// The calls of each_eye methods that wait for the eyes: their slots, on what they were made and the MethodInfo they came with.
+struct Waiting {
+    int slot;
+    Word self;
+    Word method;
+    GcHold hold;
+};
+std::vector<Waiting> g_waiting;
+bool g_wait = false;
+// What one of them calls does not wait for itself.
+bool g_runsWaiting = false;
 
 // The first call that changed something is logged, once per scope.
 void Tell(int slot, const char* what) {
@@ -124,6 +140,15 @@ double RealScope(Arg<Mask, 0> a, Arg<Mask, 1> b, Arg<Mask, 2> c, Arg<Mask, 3> d,
     return reinterpret_cast<Fn>(g_slots[N].original)(a, b, c, d, e, f, g, h);
 }
 
+template <int N>
+Word EachEyeScope(Word self, Word method, Word c, Word d, Word e, Word f, Word g, Word h) {
+    if (g_wait && !g_runsWaiting) {
+        g_waiting.push_back({N, self, method, GcHold(g_rt->Api(), reinterpret_cast<il::Object*>(self))});
+        return 0;
+    }
+    return WordScope<N, 0>(self, method, c, d, e, f, g, h);
+}
+
 // A method returning a Vector3 is handed where to write it as its first argument.
 template <int N>
 Word DirectionScope(Word out, Word b, Word c, Word d, Word e, Word f, Word g, Word h) {
@@ -190,6 +215,11 @@ constexpr std::array<void*, sizeof...(I)> PointerScopes(std::integer_sequence<in
     return {reinterpret_cast<void*>(&PointerScope<I>)...};
 }
 
+template <int... I>
+constexpr std::array<void*, sizeof...(I)> EachEyeScopes(std::integer_sequence<int, I...>) {
+    return {reinterpret_cast<void*>(&EachEyeScope<I>)...};
+}
+
 constexpr int kMasks = 16;
 
 template <int Mask, int... I>
@@ -207,6 +237,7 @@ const std::array<std::array<void*, kSlots>, kMasks> kWord = ByMask(std::make_int
 const std::array<std::array<void*, kSlots>, kMasks> kReal = ByMask(std::make_integer_sequence<int, kMasks>{}, true);
 const std::array<void*, kSlots> kDirection = DirectionScopes(std::make_integer_sequence<int, kSlots>{});
 const std::array<void*, kSlots> kPointer = PointerScopes(std::make_integer_sequence<int, kSlots>{});
+const std::array<void*, kSlots> kEachEye = EachEyeScopes(std::make_integer_sequence<int, kSlots>{});
 
 bool IsReal(int code) { return code == il::kR4 || code == il::kR8; }
 
@@ -245,6 +276,30 @@ std::size_t Scopes::PointerOffset(const profile::Scope& s, il::Class* type) cons
 }
 
 bool Scopes::Running() { return g_running > 0; }
+
+void Scopes::Wait(bool wait) { g_wait = wait; }
+
+bool Scopes::Waits() { return g_wait; }
+
+void Scopes::RunWaiting(const std::function<void(bool centred)>& centreLens) {
+    if (std::exchange(g_runsWaiting, true)) return;
+    const std::unique_ptr<bool, void (*)(bool*)> over(&g_runsWaiting, [](bool* runs) { *runs = false; });
+    for (const Waiting& w : g_waiting) {
+        if (rt_.Destroyed(reinterpret_cast<il::Object*>(w.self))) continue;
+        const bool centred = centreLens && g_slots[w.slot].scope->fillsView;
+        if (centred) centreLens(true);
+        try {
+            reinterpret_cast<WordFn>(g_slots[w.slot].original)(w.self, w.method, 0, 0, 0, 0, 0, 0);
+        } catch (const Il2CppExceptionWrapper& e) {
+            if (!std::exchange(g_slots[w.slot].threw, true))
+                log::Line("scope: %s.%s threw (later throws there are not logged): %s", g_slots[w.slot].scope->type.c_str(), g_slots[w.slot].scope->method.c_str(),
+                          il::Describe(static_cast<il::Object*>(e.ex)).c_str());
+        }
+        if (centred) centreLens(false);
+    }
+}
+
+void Scopes::ForgetWaiting() { g_waiting.clear(); }
 
 void Scopes::Update() {
     if (pending_.empty() || GetTickCount64() < nextTry_) return;
@@ -289,16 +344,19 @@ ScopedMethod Scopes::Describe(const il::Method* m) const {
 void Scopes::Hook(const profile::Scope& s, il::Class* type) {
     const il::Api& api = rt_.Api();
     const std::string name = s.type + "." + s.method;
+    // What waits is held as an object, which a struct's instance is not.
+    if (s.eachEye && api.class_is_valuetype(type)) throw std::runtime_error("[[scope]] " + name + ": " + rt_.FullName(type) + " is a struct, which cannot run once for each eye");
     const std::size_t offset = s.view == View::AimPoint ? PointerOffset(s, type) : 0;
     int hooked = 0;
     void* iter = nullptr;
     while (const il::Method* m = api.class_get_methods(type, &iter)) {
         if (s.method != api.method_get_name(m) || !m->pointer) continue;
-        const ScopeForward forward = ClassifyScope(s.view, name, Describe(m));
+        const ScopeForward forward = ClassifyScope(s.view, name, Describe(m), s.eachEye);
         if (g_used == kSlots) throw std::runtime_error("[[scope]] " + name + ": more than " + std::to_string(kSlots) + " scoped methods");
         const int n = g_used++;
         void* detour = s.view == View::HeadDirection ? kDirection[n]
                        : s.view == View::AimPoint    ? kPointer[n]
+                       : s.eachEye                   ? kEachEye[n]
                        : forward.realReturn          ? kReal[forward.realArgs][n]
                                                      : kWord[forward.realArgs][n];
         g_slots[n].scope = &s;

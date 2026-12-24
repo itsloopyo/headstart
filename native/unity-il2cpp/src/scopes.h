@@ -26,7 +26,8 @@
 // first four (where it lands depends on the struct's size); and a float among the
 // first four of a head_direction or pointer scope. What the scope put on or took
 // off is put back by a destructor, so a game exception thrown through the method
-// cannot leave it.
+// cannot leave it. A tracked one with each_eye waits while the player is inside a VR
+// headset, and RunWaiting runs it with the camera at each eye.
 namespace uht::unity {
 
 struct ScopeTarget {
@@ -56,6 +57,16 @@ public:
     // not the frame's, so the frame tick waits for the next call (Canvas.ForceUpdateCanvases
     // inside a scoped method raises SendWillRenderCanvases early).
     static bool Running();
+
+    // Whether each_eye methods wait for RunWaiting from here on.
+    static void Wait(bool wait);
+    static bool Waits();
+    // Runs what waits, for an eye or, in a frame that is not drawn for the eyes after all, for the game's own camera.
+    // What a method throws is said once and ends that call alone, as in the game's own frame. The middle of an eye's
+    // picture is not where the eye looks: at an eye `centreLens` is asked for a lens that is centred there while one
+    // that fills_view runs, and for the eye's own again after it.
+    void RunWaiting(const std::function<void(bool centred)>& centreLens = {});
+    void ForgetWaiting();
 
 private:
     void Hook(const profile::Scope& s, il::Class* type);

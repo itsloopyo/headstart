@@ -331,6 +331,48 @@ void StereoSection() {
     Refuses(kGame + "[stereo]\ndepth = 2\n", "has no key 'depth'");
 }
 
+void VrSection() {
+    using Up = p::Vr::Up;
+    const p::Profile none = p::Parse(kGame, "test.toml");
+    CHECK(none.vr.scale == 1 && !none.vr.scalePath && none.vr.up == Up::World && !none.vr.upGiven);
+    const auto of = [](const std::string& lines) { return p::Parse(kGame + "[vr]\n" + lines + "\n", "test.toml").vr; };
+    CHECK(of("scale = 100").scale == 100 && !of("scale = 100").scalePath);
+    const p::Vr path = of("scale = \"Game.Player.size\"\nup = \"Game.Player.transform.up\"");
+    CHECK(path.scalePath && path.scalePath->text == "Game.Player.size");
+    CHECK(path.up == Up::Path && path.upGiven && path.upPath && path.upPath->text == "Game.Player.transform.up");
+    CHECK(of("up = \"world\"").up == Up::World && of("up = \"world\"").upGiven);
+    CHECK(of("up = \"camera\"").up == Up::Camera && of("up = \"camera\"").upGiven && !of("up = \"camera\"").upPath);
+    Refuses(kGame + "[vr]\nscale = 0\n", "[vr] scale must be above 0");
+    Refuses(kGame + "[vr]\nscale = -1\n", "[vr] scale must be above 0");
+    Refuses(kGame + "[vr]\nscale = true\n", "scale");
+    Refuses(kGame + "[vr]\nup = 2\n", "up");
+    Refuses(kGame + "[vr]\nunits = 2\n", "has no key 'units'");
+}
+
+void EachEyeScopes() {
+    const auto of = [](const std::string& more) {
+        return p::Parse(kGame + "[[scope]]\nmethod = \"Portals.LateUpdate\"\nview = \"tracked\"\n" + more, "test.toml").scopes.at(0);
+    };
+    CHECK(!of("").eachEye);
+    CHECK(of("each_eye = true\n").eachEye && !of("each_eye = true\n").fillsView);
+    CHECK(of("each_eye = true\nfills_view = true\n").fillsView);
+    Refuses(kGame + "[[scope]]\nmethod = \"A.B\"\nview = \"tracked\"\nfills_view = true\n", "[[scope]] fills_view goes with each_eye = true");
+    // The game's own view is the same for both eyes.
+    Refuses(kGame + "[[scope]]\nmethod = \"A.B\"\nview = \"clean\"\neach_eye = true\n", "[[scope]] each_eye is for view = \"tracked\"");
+}
+
+void WhereNobodyIsInside() {
+    CHECK(p::NoInside(p::Parse(kGame, "test.toml")).empty());
+    const std::string yaw = kGame + "[view]\nyaw_mode = \"camera\"\n";
+    CHECK(p::NoInside(p::Parse(yaw, "test.toml")).find("[vr] up") != std::string::npos);
+    CHECK(p::NoInside(p::Parse(yaw + "[vr]\nup = \"camera\"\n", "test.toml")).empty());
+    CHECK(p::NoInside(p::Parse(kGame + "[weapon]\npass = \"Hud.Pass.Execute\"\n", "test.toml")).find("[weapon] pass") != std::string::npos);
+    CHECK(p::NoInside(p::Parse(kGame + "[weapon]\ncameras = [\"Gun.Camera\"]\n", "test.toml")).empty());
+    CHECK(p::NoInside(p::Parse(kGame + "local_players = \"one: single player\"\n", "test.toml")).empty());
+    CHECK(p::NoInside(p::Parse(kGame + "local_players = \"split: a pane each\"\n", "test.toml")).empty());
+    CHECK(p::NoInside(p::Parse(kGame + "local_players = \"shared: one camera\"\n", "test.toml")) == "it draws one picture for all the players on this PC");
+}
+
 // Every shipped profile parses and is named for an exe its [game] lists.
 void Shipped() {
     int files = 0;
@@ -587,6 +629,9 @@ void RunProfileTests() {
     CameraYaw();
     WidescreenSection();
     StereoSection();
+    VrSection();
+    EachEyeScopes();
+    WhereNobodyIsInside();
     Shipped();
     ViewfinderScenes();
     JumpSpaceScanner();

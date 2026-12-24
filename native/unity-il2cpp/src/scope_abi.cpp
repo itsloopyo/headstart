@@ -17,7 +17,9 @@ constexpr unsigned kRegisterArgs = 4;
 
 }  // namespace
 
-ScopeForward ClassifyScope(View view, const std::string& name, const ScopedMethod& method) {
+ScopeForward ClassifyScope(View view, const std::string& name, const ScopedMethod& method, bool eachEye) {
+    if (eachEye && (method.isStatic || !method.params.empty() || method.returnName != "System.Void"))
+        throw std::runtime_error("[[scope]] " + name + " can run once for each eye only if it takes nothing, answers nothing and is not static");
     const bool hidden = method.returns == Return::Struct;
     const bool realReturn = method.returns == Return::Real;
     const unsigned instance = method.isStatic ? 0u : 1u;

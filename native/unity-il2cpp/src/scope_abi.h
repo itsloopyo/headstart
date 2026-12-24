@@ -49,7 +49,8 @@ struct ScopeForward {
     int realArgs = 0;
 };
 
-// Throws std::runtime_error naming `name` (Type.Method) for an overload a scope of this view cannot forward.
-ScopeForward ClassifyScope(profile::Scope::View view, const std::string& name, const ScopedMethod& method);
+// Throws std::runtime_error naming `name` (Type.Method) for an overload a scope of this view cannot forward, or
+// cannot run again for each eye where `eachEye` asks for that.
+ScopeForward ClassifyScope(profile::Scope::View view, const std::string& name, const ScopedMethod& method, bool eachEye = false);
 
 }  // namespace uht::unity

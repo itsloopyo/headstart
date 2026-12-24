@@ -90,6 +90,20 @@ void AimPoint() {
     CHECK(Refused(View::AimPoint, Method(false, {Param::Real}), "which a head_direction or pointer scope cannot forward"));
 }
 
+void EachEye() {
+    const auto refusal = [](const ScopedMethod& m) {
+        try {
+            ClassifyScope(View::Tracked, "Portals.LateUpdate", m, true);
+        } catch (const std::runtime_error& e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+    CHECK(refusal(Method(false, {})).empty());
+    for (const ScopedMethod& m : {Method(true, {}), Method(false, {Param::Word}), Method(false, {}, Return::Word, "System.Int32")})
+        CHECK(refusal(m) == "[[scope]] Portals.LateUpdate can run once for each eye only if it takes nothing, answers nothing and is not static");
+}
+
 }  // namespace
 
 void RunScopeTests() {
@@ -98,4 +112,5 @@ void RunScopeTests() {
     Floats();
     HeadDirection();
     AimPoint();
+    EachEye();
 }
