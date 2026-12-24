@@ -415,17 +415,18 @@ void Stereo::MakeTarget(int width, int height) {
     if (!kept_.Answered(object, now)) return MissedFrame(kNoTarget);
     // An object with nothing pointing at it goes with the next garbage collection. The engine object lives as
     // long as the game, and this one is the outer of the spare player, which it so keeps too.
-    // DebugEditorMaterial is one the editor alone loads and draws with.
     if (!kept_.HasField()) {
         const std::uintptr_t engine = d_.objects.Outer(player_);
-        for (const char* name : {"GameSingleton", "DebugEditorMaterial"}) {
-            const auto field = refl_.Find(d_.objects.Class(engine), name);
-            if (!field || field->size != 8 || ReadAt<std::uintptr_t>(engine + field->offset)) continue;
-            kept_.Field(engine + field->offset);
-            log::Line("3d: the eyes' picture is kept by the engine's %s, which this game leaves empty", name);
-            break;
-        }
-        if (!kept_.HasField()) throw std::runtime_error("the engine object has no empty field to keep the eyes' picture by");
+        std::uintptr_t at = 0;
+        const char* const name = EmptyEngineField([&](const char* asked) -> std::optional<std::uintptr_t> {
+            const auto field = refl_.Find(d_.objects.Class(engine), asked);
+            if (!field || field->size != 8) return std::nullopt;
+            at = engine + field->offset;
+            return ReadAt<std::uintptr_t>(at);
+        });
+        if (!name) throw std::runtime_error("the engine object has no empty field to keep the eyes' picture by");
+        kept_.Field(at);
+        log::Line("3d: the eyes' picture is kept by the engine's %s, which this game leaves empty", name);
     }
     kept_.Keep(object);
     given_.Something();

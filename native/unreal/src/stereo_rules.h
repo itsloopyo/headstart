@@ -264,6 +264,10 @@ private:
     std::uint64_t asksAt_ = 0;
 };
 
+// The engine object's field to keep the picture by: the first that the game has and leaves empty, or null. `held`
+// says what is in the field of that name, and nothing where there is none.
+const char* EmptyEngineField(const std::function<std::optional<std::uintptr_t>(const char*)>& held);
+
 // Whether the engine has something of 3D's, for the line in the log that it has its own back.
 class Given {
 public:

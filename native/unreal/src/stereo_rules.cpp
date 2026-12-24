@@ -55,6 +55,14 @@ bool Trust::Stereo(Scene scene, std::uint64_t now) {
     return true;
 }
 
+const char* EmptyEngineField(const std::function<std::optional<std::uintptr_t>(const char*)>& held) {
+    // DebugEditorMaterial is one the editor alone loads and draws with. LevelColorationLitMaterial is what
+    // debug view modes draw with, so a game that leaves it empty cannot be in one.
+    for (const char* name : {"GameSingleton", "DebugEditorMaterial", "LevelColorationLitMaterial"})
+        if (held(name) == 0) return name;
+    return nullptr;
+}
+
 bool KeptObjects::Alive() {
     if (picture_ && !Holds()) player_ = field_ = picture_ = 0;
     return player_ != 0;

@@ -770,6 +770,27 @@ void TestOriginals() {
     CHECK(!o.DetourFor(0x30) && o.Of(0) == 0x10 && o.Of(1) == 0x20 && o.DetourFor(0x20) == 1u);
 }
 
+void TestEmptyEngineField() {
+    std::printf("-- the engine's field that keeps the eyes' picture\n");
+    std::map<std::string, std::uintptr_t> engine;
+    const auto found = [&]() -> std::string {
+        const char* const name = eyes::EmptyEngineField([&](const char* asked) -> std::optional<std::uintptr_t> {
+            const auto at = engine.find(asked);
+            return at == engine.end() ? std::nullopt : std::optional(at->second);
+        });
+        return name ? name : "none";
+    };
+    engine = {{"GameSingleton", 0}, {"DebugEditorMaterial", 0}, {"LevelColorationLitMaterial", 0}};
+    CHECK(found() == "GameSingleton");
+    engine["GameSingleton"] = 0x1000;
+    CHECK(found() == "DebugEditorMaterial");
+    // Deep Rock Galactic, Unreal 4.27: a singleton of its own, and no DebugEditorMaterial at all.
+    engine.erase("DebugEditorMaterial");
+    CHECK(found() == "LevelColorationLitMaterial");
+    engine["LevelColorationLitMaterial"] = 0x2000;
+    CHECK(found() == "none");
+}
+
 // The second player lives by the picture that the engine's field points at.
 void TestKeptObjects() {
     std::uintptr_t engine[2] = {};
@@ -1311,6 +1332,7 @@ int main() {
     uht::test::Run("TestGivenBack", [] { TestGivenBack(); });
     uht::test::Run("TestUnseenScenes", [] { TestUnseenScenes(); });
     uht::test::Run("TestOriginals", [] { TestOriginals(); });
+    uht::test::Run("TestEmptyEngineField", [] { TestEmptyEngineField(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });
     uht::test::Run("TestStandingTurns", [] { TestStandingTurns(); });
     uht::test::Run("TestStandingBase", [] { TestStandingBase(); });
