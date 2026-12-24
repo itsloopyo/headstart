@@ -73,6 +73,31 @@ pub enum Said {
     EventsLost(u32),
 }
 
+/// How well the runtime knows where the headset is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tracking {
+    Full,
+    /// How it is turned, and only a guess at its place.
+    Turns,
+    /// Both are guesses, or where it was last: Virtual Desktop's runtime says even that of a
+    /// headset it has never seen.
+    Guessed,
+    Lost,
+}
+
+impl Tracking {
+    fn flags(self) -> sys::SpaceLocationFlags {
+        use sys::SpaceLocationFlags as F;
+        let guessed = F::ORIENTATION_VALID | F::POSITION_VALID;
+        match self {
+            Tracking::Full => guessed | F::ORIENTATION_TRACKED | F::POSITION_TRACKED,
+            Tracking::Turns => guessed | F::ORIENTATION_TRACKED,
+            Tracking::Guessed => guessed,
+            Tracking::Lost => F::EMPTY,
+        }
+    }
+}
+
 /// What the tests set. It may change at any time.
 pub struct Script {
     /// A runtime is set up on this PC.
@@ -84,7 +109,9 @@ pub struct Script {
     /// The runtime goes through a session's states by itself, from its making on and once it is
     /// asked to end. Otherwise only what a test says is said.
     pub by_itself: bool,
-    pub tracked: bool,
+    pub tracking: Tracking,
+    /// The headset is one that can know its place, and not only how it is turned.
+    pub knows_its_place: bool,
     pub head: Posef,
     /// What it asks for, for one eye.
     pub size: (u32, u32),
@@ -174,7 +201,8 @@ impl Default for Runtime {
             headset: true,
             layers: Vec::new(),
             by_itself: true,
-            tracked: true,
+            tracking: Tracking::Full,
+            knows_its_place: true,
             head: Posef::IDENTITY,
             size: (16, 12),
             period: 10_000_000,
@@ -514,7 +542,7 @@ unsafe extern "system" fn get_system(_: sys::Instance, _: *const sys::SystemGetI
 }
 
 unsafe extern "system" fn get_system_properties(_: sys::Instance, system_id: sys::SystemId, out: *mut sys::SystemProperties) -> sys::Result {
-    script!("xrGetSystemProperties", inner, _s);
+    script!("xrGetSystemProperties", inner, s);
     unsafe {
         out.write(sys::SystemProperties {
             ty: sys::SystemProperties::TYPE,
@@ -523,7 +551,7 @@ unsafe extern "system" fn get_system_properties(_: sys::Instance, system_id: sys
             vendor_id: 1,
             system_name: text(HEADSET),
             graphics_properties: sys::SystemGraphicsProperties { max_swapchain_image_height: 16384, max_swapchain_image_width: 16384, max_layer_count: 16 },
-            tracking_properties: sys::SystemTrackingProperties { orientation_tracking: sys::TRUE, position_tracking: sys::TRUE },
+            tracking_properties: sys::SystemTrackingProperties { orientation_tracking: sys::TRUE, position_tracking: s.knows_its_place.into() },
         })
     };
     sys::Result::SUCCESS
@@ -833,8 +861,7 @@ unsafe extern "system" fn locate_space(space: sys::Space, base: sys::Space, at: 
         return s.kept.refuse("something else than the head is looked for".into(), sys::Result::ERROR_HANDLE_INVALID);
     }
     s.kept.looked_for(base, at);
-    let location_flags = if s.tracked { sys::SpaceLocationFlags::ORIENTATION_VALID | sys::SpaceLocationFlags::POSITION_VALID } else { sys::SpaceLocationFlags::EMPTY };
-    unsafe { out.write(sys::SpaceLocation { ty: sys::SpaceLocation::TYPE, next: std::ptr::null_mut(), location_flags, pose: s.head }) };
+    unsafe { out.write(sys::SpaceLocation { ty: sys::SpaceLocation::TYPE, next: std::ptr::null_mut(), location_flags: s.tracking.flags(), pose: s.head }) };
     sys::Result::SUCCESS
 }
 
@@ -845,7 +872,8 @@ unsafe extern "system" fn locate_views(_: sys::Session, info: *const sys::ViewLo
         return s.kept.refuse("the eyes of something else than a headset are looked for".into(), sys::Result::ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED);
     }
     s.kept.looked_for(info.space, info.display_time);
-    let view_state_flags = if s.tracked { sys::ViewStateFlags::ORIENTATION_VALID | sys::ViewStateFlags::POSITION_VALID } else { sys::ViewStateFlags::EMPTY };
+    // The bits are the same as those of a space.
+    let view_state_flags = sys::ViewStateFlags::from_raw(s.tracking.flags().into_raw());
     let views = [0, 1].map(|e| sys::View { ty: sys::View::TYPE, next: std::ptr::null_mut(), pose: pose::within(&s.head, &eyes()[e]), fov: FOV[e] });
     unsafe {
         state.write(sys::ViewState { ty: sys::ViewState::TYPE, next: std::ptr::null_mut(), view_state_flags });

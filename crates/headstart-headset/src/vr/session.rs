@@ -215,11 +215,13 @@ struct Session<'a> {
     running: bool,
     /// Moves of `local` to come: from when, and where it is then from where it was, if that is known.
     moves: Vec<(Time, Option<Posef>)>,
-    /// `local` has moved, so a centre is taken once more as soon as the headset is tracked.
-    moved: bool,
+    /// Taken only from a headset that is tracked, as is each after it.
     centre: Option<Posef>,
     /// The game the centre was taken for: another takes one of its own.
     centred_for: Option<u32>,
+    /// What a pose is said to be while the headset is tracked. Any other may be made up: the
+    /// runtime's guess, or where the headset was last.
+    tracked: SpaceLocationFlags,
     /// Where the head is in the frame at hand, None while it is not tracked.
     head: Option<Posef>,
     view: View,
@@ -238,6 +240,10 @@ impl<'a> Session<'a> {
     fn new(keeper: &'a mut Keeper, instance: Instance, system: SystemId) -> Result<Session<'a>, Ended> {
         let headset = instance.system_properties(system).map_err(ended("xrGetSystemProperties"))?;
         keeper.once(format!("vr: the headset is {}", headset.system_name));
+        let mut tracked = SpaceLocationFlags::ORIENTATION_TRACKED;
+        if headset.tracking_properties.position_tracking {
+            tracked |= SpaceLocationFlags::POSITION_TRACKED;
+        }
         let needs = instance.graphics_requirements::<D3D11>(system).map_err(ended("xrGetD3D11GraphicsRequirementsKHR"))?;
         let gpu = Gpu::on(needs.adapter_luid, needs.min_feature_level).map_err(Ended::Failed)?;
         let views = instance.enumerate_view_configuration_views(system, STEREO).map_err(ended("xrEnumerateViewConfigurationViews"))?;
@@ -271,9 +277,9 @@ impl<'a> Session<'a> {
             state: SessionState::IDLE,
             running: false,
             moves: Vec::new(),
-            moved: false,
             centre: None,
             centred_for: None,
+            tracked,
             head: None,
             view: View::unknown(size),
             given: VecDeque::with_capacity(VIEWS),
@@ -411,7 +417,8 @@ impl<'a> Session<'a> {
         let (past, to_come) = std::mem::take(&mut self.moves).into_iter().partition(|(at, _)| at.as_nanos() <= nanos);
         self.moves = to_come;
         for (at, moved) in past {
-            self.moved = true;
+            // The player recentred there: another is taken as soon as the headset is tracked.
+            self.centre = None;
             let before = |time: Time| time.as_nanos() < at.as_nanos();
             let Some(moved) = moved else {
                 self.given.retain(|g| !before(g.time));
@@ -431,20 +438,20 @@ impl<'a> Session<'a> {
     fn look(&mut self, now: Time, recenter: bool) -> Result<(), Ended> {
         let head = self.viewer.locate(&self.local, now).map_err(ended("xrLocateSpace"))?;
         let (flags, eyes) = self.session.locate_views(STEREO, now, &self.local).map_err(ended("xrLocateViews"))?;
-        let tracked = head.location_flags.contains(SpaceLocationFlags::ORIENTATION_VALID | SpaceLocationFlags::POSITION_VALID) && flags.contains(ViewStateFlags::ORIENTATION_VALID | ViewStateFlags::POSITION_VALID);
+        let known = head.location_flags.contains(SpaceLocationFlags::ORIENTATION_VALID | SpaceLocationFlags::POSITION_VALID) && flags.contains(ViewStateFlags::ORIENTATION_VALID | ViewStateFlags::POSITION_VALID);
+        let tracked = known && head.location_flags.contains(self.tracked);
         let head = head.pose;
         self.head = tracked.then_some(head);
-        if !tracked {
-            if recenter {
-                self.keeper.log("vr: not recentered: the headset is not tracked now");
-            }
+        if recenter && !tracked {
+            self.keeper.log("vr: not recentered: the headset is not tracked now");
+        }
+        if !known {
             return Ok(());
         }
         let eyes: [openxr::View; 2] = eyes.try_into().map_err(|e: Vec<_>| Ended::Failed(format!("the OpenXR runtime gives {} views for two eyes", e.len())))?;
-        if recenter || self.moved && self.centre.is_some() || self.centre.is_none() && self.visible() {
+        if tracked && (recenter || self.centre.is_none() && self.visible()) {
             self.centre = Some(pose::centre(&head));
         }
-        self.moved = false;
         let Some(centre) = &self.centre else { return Ok(()) };
         let id = self.keeper.next_id();
         if self.given.len() == VIEWS {
@@ -587,11 +594,9 @@ impl<'a> Session<'a> {
         self.shown = Some(Shown { pid, frames: picture.both.frames, taken: now, world });
         self.unknown = None;
         self.refused = None;
-        if self.centred_for != Some(pid) {
+        if let Some(head) = self.head.filter(|_| self.centred_for != Some(pid)) {
             self.centred_for = Some(pid);
-            if let Some(head) = &self.head {
-                self.centre = Some(pose::centre(head));
-            }
+            self.centre = Some(pose::centre(&head));
         }
         Ok(())
     }

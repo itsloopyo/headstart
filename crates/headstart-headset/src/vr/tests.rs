@@ -16,7 +16,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 use super::game::{shared, Drawn, Game};
 use super::pose::tests::{about, at, same};
-use super::testing::{eyes, Frame, Layer, Pixels, Runtime, Said, FOV, HEADSET, NAME};
+use super::testing::{eyes, Frame, Layer, Pixels, Runtime, Said, Tracking, FOV, HEADSET, NAME};
 use super::*;
 
 const EYE: (u32, u32) = (6, 4);
@@ -625,22 +625,88 @@ fn a_session_is_ended_as_the_runtime_wants_it_or_after_a_second_without() {
 
 #[test]
 fn a_headset_that_is_not_tracked_gives_no_new_view_and_keeps_the_picture() {
-    let mut rig = Rig::with(|s| s.tracked = false);
+    let mut rig = Rig::with(|s| s.tracking = Tracking::Lost);
     assert_eq!(rig.look(Posef::IDENTITY).id, 0);
     rig.draw_flat();
     assert!(rig.headset.frame().layers.is_empty(), "there is no place for the screen");
     rig.is(State::Untracked);
-    rig.headset.script(|s| s.tracked = true);
+    rig.headset.script(|s| s.tracking = Tracking::Full);
     let head = turned_left(0.0, 1.6, 0.0, 10.0);
     let view = rig.look(head);
     rig.draw(view.id);
     assert_world(&rig.headset.frame(), &head);
     let last = rig.view();
-    rig.headset.script(|s| s.tracked = false);
+    rig.headset.script(|s| s.tracking = Tracking::Lost);
     rig.vr.recenter();
     assert_world(&rig.headset.frame(), &head);
     assert_eq!(rig.view(), last);
     assert_eq!(rig.said("not recentered: the headset is not tracked now"), 1);
+    rig.end();
+}
+
+#[test]
+fn a_centre_is_never_taken_from_a_pose_the_runtime_only_guesses() {
+    let mut rig = Rig::with(|s| s.tracking = Tracking::Guessed);
+    let made_up = turned_left(0.0, 0.0, 0.0, 180.0);
+    assert_eq!(rig.look(made_up).id, 0);
+    rig.draw_flat();
+    assert!(rig.headset.frame().layers.is_empty(), "there is no place for the screen");
+    rig.is(State::Untracked);
+
+    rig.headset.script(|s| s.tracking = Tracking::Full);
+    let centre = turned_left(0.2, 1.6, 0.1, 25.0);
+    assert!(same(&rig.look(centre).head, &Posef::IDENTITY));
+    assert_flat(&rig.headset.frame(), &centre);
+
+    // The game goes on with a guess, and is not recentred on it: not by the player, and not for
+    // the first picture of another game.
+    for tracking in [Tracking::Guessed, Tracking::Turns] {
+        rig.headset.script(|s| s.tracking = tracking);
+        rig.vr.recenter();
+        let guess = rig.look(made_up);
+        assert!(same(&guess.head, &pose::seen_from(&centre, &made_up)), "{guess:?}");
+    }
+    assert_eq!(rig.said("not recentered: the headset is not tracked now"), 2);
+    let process = Process::new();
+    let mut other = Game::new(process.id(), device(), EYE, PANEL);
+    rig.vr.games(vec![process.id()]);
+    rig.headset.frame();
+    let show = |game: &mut Game| {
+        let slot = game.free();
+        game.paint(slot, RED, BLUE, GREEN);
+        game.show(slot, None);
+    };
+    show(&mut other);
+    assert_flat(&rig.headset.frame(), &centre);
+    rig.headset.script(|s| s.tracking = Tracking::Full);
+    let its_own = turned_left(0.5, 1.4, 0.3, -70.0);
+    rig.headset.head(its_own);
+    show(&mut other);
+    assert_flat(&rig.headset.frame(), &its_own);
+
+    // The runtime moves what everything counts from: the old centre is nowhere now.
+    rig.headset.script(|s| s.tracking = Tracking::Guessed);
+    rig.headset.frame();
+    let last = other.view().unwrap().id;
+    rig.headset.say(Said::Moved { at: rig.headset.next_time(), to: Some(turned_left(1.0, 0.0, 0.0, 90.0)) });
+    rig.headset.frame();
+    let heard_late = other.view().unwrap().id;
+    assert!(heard_late <= last + 1);
+    rig.headset.frame();
+    assert_eq!(other.view().unwrap().id, heard_late);
+    rig.headset.script(|s| s.tracking = Tracking::Full);
+    rig.headset.frame();
+    assert!(same(&other.view().unwrap().head, &Posef::IDENTITY));
+    rig.end();
+}
+
+#[test]
+fn a_headset_that_can_only_tell_how_it_is_turned_is_centred_by_that() {
+    let mut rig = Rig::with(|s| (s.tracking, s.knows_its_place) = (Tracking::Turns, false));
+    let centre = turned_left(0.0, 0.0, 0.0, 40.0);
+    assert!(same(&rig.look(centre).head, &Posef::IDENTITY));
+    rig.draw_flat();
+    assert_flat(&rig.headset.frame(), &centre);
     rig.end();
 }
 
