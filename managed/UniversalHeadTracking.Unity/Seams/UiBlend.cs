@@ -16,6 +16,8 @@ namespace UniversalHeadTracking.Unity
     /// </summary>
     internal static class UiBlend
     {
+        private const float Far = 1e6f;
+
         public static bool AlphaSquared()
         {
             var ui = (Material)Call(typeof(Canvas), null, "GetDefaultCanvasMaterial");
@@ -25,6 +27,10 @@ namespace UniversalHeadTracking.Unity
                 Log.Line("3d: the game is built without Unity's UI shader, so its HUD is taken to leave its cover's square in alpha");
                 return true;
             }
+            // Before Unity 2018 it always cuts the UI to _ClipRect, which each canvas sets for what it draws and
+            // which is empty outside one.
+            var open = new Material(ui);
+            Call(typeof(Material), open, "SetVector", "_ClipRect", new Vector4(-Far, -Far, Far, Far));
             var target = (RenderTexture)Activator.CreateInstance(typeof(RenderTexture), 4, 4, 0);
             var read = new Texture2D(4, 4, TextureFormat.ARGB32, false);
             PropertyInfo active = typeof(RenderTexture).GetProperty("active", BindingFlags.Public | BindingFlags.Static);
@@ -35,7 +41,7 @@ namespace UniversalHeadTracking.Unity
                 Call(typeof(GL), null, "Clear", true, true, new Color(0f, 0f, 0f, 0f));
                 GL.PushMatrix();
                 GL.LoadOrtho();
-                Call(typeof(Material), ui, "SetPass", 0);
+                Call(typeof(Material), open, "SetPass", 0);
                 GL.Begin(GL.QUADS);
                 GL.Color(new Color(1f, 1f, 1f, 0.5f));
                 GL.Vertex3(0f, 0f, 0f);
@@ -50,6 +56,7 @@ namespace UniversalHeadTracking.Unity
             {
                 active.SetValue(null, before, null);
                 UnityEngine.Object.Destroy(target);
+                UnityEngine.Object.Destroy(open);
             }
             float cover = read.GetPixel(1, 1).a;
             UnityEngine.Object.Destroy(read);
