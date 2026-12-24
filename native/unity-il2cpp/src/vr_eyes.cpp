@@ -65,7 +65,8 @@ void VrEyes::Follow(il::Object* cam) {
     for (il::Object* c : cameras) holds.emplace_back(rt_.Api(), c);
     for (il::Object* c : cameras) {
         Own& o = Remember(c);
-        if (!engine_.Orthographic(c)) RememberLens(o);
+        // One that is followed itself may hang under another that is, and its culling matrix is reset by then.
+        if (!o.sees && !engine_.Orthographic(c)) RememberLens(o);
         if (c == cam) continue;
         riders.push_back(engine_.TransformOf(c));
         holds.emplace_back(rt_.Api(), riders.back());
@@ -109,12 +110,13 @@ void VrEyes::LookFrom(const Eye& eye) {
         if (o.looks) calls_.SetView(o.cam, Mul(o.view, back));
         engine_.SetNearClip(o.cam, o.eyeNear);
         vr_.SetField(o.cam, eye.field);
-        PutLens(o);
+        PutLens(o, LensOf(o));
     }
 }
 
-void VrEyes::PutLens(const Own& o) const {
-    const Matrix4x4 lens = eye_.lens(o.eyeNear, vr_.Far(o.cam));
+Matrix4x4 VrEyes::LensOf(const Own& o) const { return eye_.lens(o.eyeNear, vr_.Far(o.cam)); }
+
+void VrEyes::PutLens(const Own& o, const Matrix4x4& lens) const {
     vr_.SetProjection(o.cam, lens);
     // It follows the projection until something has set it by itself.
     if (!Same(vr_.NonJittered(o.cam), lens)) vr_.SetNonJittered(o.cam, lens);
@@ -123,19 +125,17 @@ void VrEyes::PutLens(const Own& o) const {
 void VrEyes::CentreLens(bool centred) {
     const Own& o = own_.front();
     if (!o.sees || rt_.Destroyed(o.cam)) return;
-    if (!centred) {
-        PutLens(o);
-        return;
-    }
-    const Matrix4x4 lens = CentredLens(eye_.lens(o.eyeNear, vr_.Far(o.cam)), eye_.field, eye_.aspect);
-    vr_.SetProjection(o.cam, lens);
-    vr_.SetNonJittered(o.cam, lens);
+    PutLens(o, centred ? CentredLens(LensOf(o), eye_.field, eye_.aspect) : LensOf(o));
 }
 
 void VrEyes::BeforeCamera(il::Object* cam) {
     if (!atEye_) return;
-    for (const Own& o : own_)
-        if (o.cam == cam && o.sees) PutLens(o);
+    for (const Own& o : own_) {
+        if (o.cam != cam || !o.sees) continue;
+        PutLens(o, LensOf(o));
+        // The game may have set one since.
+        vr_.ResetCulling(cam);
+    }
 }
 
 void VrEyes::PutBack(const Own& o) const {

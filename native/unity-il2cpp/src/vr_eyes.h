@@ -81,7 +81,8 @@ private:
     Own& Remember(il::Object* cam);
     void RememberLens(Own& o) const;
     void Follow(il::Object* cam);
-    void PutLens(const Own& o) const;
+    Matrix4x4 LensOf(const Own& o) const;
+    void PutLens(const Own& o, const Matrix4x4& lens) const;
     void PutBack(const Own& o) const;
 
     Runtime& rt_;
