@@ -10,6 +10,50 @@
 
 namespace uht::eyes {
 
+Trust::Step Trust::Next(bool wanted, bool taken, bool gone, std::uint64_t now) {
+    if (!wanted) {
+        *this = {};
+        return Step::LetGo;
+    }
+    if (!taken) return Step::Flat;
+    if (gone || (!draws_ && flats_ >= kFlats && now - flatSince_ >= kFlatMs)) return Step::LetGo;
+    return draws_ ? Step::Stereo : Step::Flat;
+}
+
+void Trust::Taken(std::uint64_t now) {
+    draws_ = false;
+    wrong_ = flats_ = 0;
+    flatSince_ = now;
+}
+
+void Trust::Flat(Scene scene, std::uint64_t now) {
+    if (scene != Scene::Right) {
+        ++flats_;
+        return;
+    }
+    flats_ = 0;
+    flatSince_ = now;
+    draws_ = now >= restsUntil_;
+}
+
+bool Trust::Stereo(Scene scene, std::uint64_t now) {
+    if (scene == Scene::Right) {
+        wrong_ = 0;
+        run_ = kRun;
+        rest_ = kRestMs;
+    }
+    if (scene != Scene::Wrong || ++wrong_ < run_) return false;
+    // A map that is looked at for a while is over with the first flat frame that is right. What is right in a flat
+    // frame and wrong in 3D all the same is tried less and less often.
+    if (run_ == kShortRun) {
+        restsUntil_ = now + rest_;
+        rest_ = std::min(rest_ * 2, kLongestRestMs);
+    }
+    run_ = kShortRun;
+    Taken(now);
+    return true;
+}
+
 bool KeptObjects::Alive() {
     if (picture_ && !Holds()) player_ = field_ = picture_ = 0;
     return player_ != 0;

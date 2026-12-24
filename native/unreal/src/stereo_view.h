@@ -112,6 +112,7 @@ private:
 
     bool Refused();
     void MissedFrame(const std::string& why);
+    void Judge(std::optional<int> slot);
     bool PutCalcBack();
     bool Prepare(void* viewport);
     std::uintptr_t MakeSpare();
@@ -122,6 +123,7 @@ private:
     void Unwatch();
     bool Splits();
     void* StandIn(int slot, void* viewport);
+    std::optional<std::array<double, 2>> PerspectiveOf(const void* view) const;
     void* Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
     void CheckViews(std::uintptr_t left, std::uintptr_t right);
     void CheckBarriers();
@@ -161,6 +163,7 @@ private:
     std::string refused_;
     std::atomic<int> shown_{0};  // the slot whose picture the renderer last asked for
     std::array<std::atomic<bool>, stereo::PresenterD3D11::kSlots> wipes_{};  // by slot: the engine wipes the back buffer before that frame's HUD
+    UnseenScenes<stereo::PresenterD3D11::kSlots> unseen_;
     Originals<kCalcDetours> calcs_;
     std::atomic<DWORD> drawing_{0};  // the thread that is in the engine's Draw
 
@@ -188,9 +191,10 @@ private:
     std::int32_t clientIndex_ = -1;
     std::size_t calc_ = 0;          // the one of calcs_ that is in calcEntry_
     std::uintptr_t calcEntry_ = 0;  // the vtable entry that points at our detour, or 0
+    std::size_t calcSlot_ = 0;      // where in the vtable that is
     std::uintptr_t calcSaid_ = 0;
     Looks calcLooks_;
-    int strays_ = 0;  // frames whose view, by that function, was for another viewport, since one that was not
+    Trust trust_;
     std::optional<std::size_t> sizeAt_;
     SettledSize size_;
     Waiting waiting_;
@@ -199,6 +203,7 @@ private:
     bool saidStuck_ = false;
     ue::ViewStateSlot viewState_;
     KeptObjects kept_;
+    bool given_ = false;  // the engine was given something of ours since the last LetGo
     Target target_;
     HeldSettings held_;
     bool composes_ = false;
@@ -208,10 +213,8 @@ private:
     int fresh_ = 0;            // frames for which the right eye's view state is still new
     // The frame being drawn.
     std::optional<stereo::Plan> plan_;
-    void* standIn_ = nullptr;
-    bool calculated_ = false;
-    bool elsewhere_ = false;  // the player's view was worked out for another viewport than the stand-in
-    bool another_ = false;    // a player other than player_ asked for a view
+    void* into_ = nullptr;  // the viewport the engine's Draw was given: the stand-in, or its own
+    FrameViews views_;
     bool rightEye_ = false;
     double separation_ = 0;
 };

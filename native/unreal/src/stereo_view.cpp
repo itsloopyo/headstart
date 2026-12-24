@@ -37,7 +37,6 @@ constexpr std::size_t kResourceSpan = 0x200;
 constexpr int kTextureLooks = 600;
 // Views of both eyes looked at for where the engine puts them.
 constexpr int kViewChecks = 120;
-constexpr int kStrays = 120;
 // Draws between two looks at the engine's settings, which the game's menu may change while 3D is on.
 constexpr int kSettingsEvery = 60;
 constexpr int kUnanswered = 600;
@@ -268,9 +267,8 @@ void Stereo::See(std::uintptr_t player) {
             if (ReadAt<std::uintptr_t>(calcEntry_) != reinterpret_cast<std::uintptr_t>(CalcDetourAt(calc_))) calcEntry_ = 0;
             return Refuse(e.what());
         }
-        if (std::exchange(calcSaid_, outer) != outer)
-            log::Line("3d: LocalPlayer's CalcSceneView at RVA 0x%llx (slot 0x%zx) works out both eyes' views",
-                      static_cast<unsigned long long>(outer - code_.Map().base), i * 8);
+        calcSlot_ = i * 8;
+        trust_.Taken(GetTickCount64());
         return;
     }
 }
@@ -285,7 +283,6 @@ bool Stereo::PutCalcBack() {
     if (!left.empty()) return false;
     calcEntry_ = 0;
     calcLooks_.Again();
-    strays_ = 0;
     return true;
 }
 
@@ -342,6 +339,7 @@ void Stereo::MakeTarget(int width, int height) {
         if (!kept_.HasField()) throw std::runtime_error("the engine object has no empty field to keep the eyes' picture by");
     }
     kept_.Keep(object);
+    given_ = true;
     if (anew) log::Line("3d: the right eye has a view state of its own (LocalPlayer +0x%zx%s)", viewState_.at, viewState_.array ? ", an array" : "");
     target_ = {object, ReadAt<std::int32_t>(object + cu::kUObjectIndex), width, height};
 }
@@ -500,6 +498,7 @@ void* Stereo::StandIn(int slot, void* viewport) {
 const void* __fastcall Stereo::TextureDetour(const void* viewport) {
     for (std::size_t i = 0; i < g_standIns.size(); ++i) {
         if (viewport != g_standIns[i].bytes) continue;
+        g_stereo->unseen_.Asked(i);
         // The engine asks more than once a frame.
         if (g_stereo->shown_.exchange(static_cast<int>(i), std::memory_order_relaxed) != static_cast<int>(i)) g_stereo->split12_.Drew(static_cast<int>(i), g_stereo->wipes_[i].load(std::memory_order_relaxed));
         return &g_standIns[i].texture;
@@ -580,46 +579,79 @@ void Stereo::LetGo() {
     if (!PutCalcBack()) return;
     checked_ = replaced_ = false;
     checks_ = 0;
-    log::Line("3d: off, and the engine has its own view and viewport back");
+    if (std::exchange(given_, false)) log::Line("3d: off, and the engine has its own view and viewport back");
 }
 
 void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canvas, void* c) {
+    into_ = viewport;
     try {
+        const std::uint64_t now = GetTickCount64();
         const bool gone = calcEntry_ && (replaced_ || !cu::Live(d_.objects, player_, playerIndex_));
-        if (gone || !Wanted()) {
-            LetGo();
-            if (gone && !Holds()) log::Line("3d: the game has another local player, and it starts again with that one");
-        } else if (Prepare(viewport)) {
-            plan_ = presenter_.Begin(screenCm_);
+        switch (trust_.Next(Wanted(), calcEntry_ != 0, gone, now)) {
+            case Trust::Step::LetGo:
+                LetGo();
+                if (gone && !Holds()) log::Line("3d: the game has another local player, and it starts again with that one");
+                break;
+            case Trust::Step::Stereo:
+                if (Prepare(viewport)) plan_ = presenter_.Begin(screenCm_);
+                if (plan_ && unseen_.Reuse(static_cast<std::size_t>(plan_->slot)) && trust_.Stereo(Scene::Wrong, now)) {
+                    NotNow("the game draws its scene with a view that does not come through the function that works it out");
+                    plan_.reset();
+                }
+                break;
+            case Trust::Step::Flat: break;
         }
-        if (plan_) standIn_ = StandIn(plan_->slot, viewport);
+        if (plan_) into_ = StandIn(plan_->slot, viewport);
     } catch (const std::exception& e) {
         plan_.reset();
+        into_ = viewport;
         Refuse(e.what());
     }
-    if (!plan_) return draw(client, viewport, canvas, c);
-    calculated_ = elsewhere_ = another_ = false;
+    views_ = FrameViews(calcEntry_ != 0);
     drawing_.store(GetCurrentThreadId(), std::memory_order_relaxed);
-    draw(client, standIn_, canvas, c);
+    draw(client, into_, canvas, c);
     drawing_.store(0, std::memory_order_relaxed);
-    replaced_ = another_ && !calculated_;
+    const std::optional<int> slot = plan_ ? std::optional(plan_->slot) : std::nullopt;
     plan_.reset();
-    standIn_ = nullptr;
-    if (calculated_) strays_ = 0;
-    // With no view at all it is a menu's frame, or one of a level that loads.
-    if (!elsewhere_ || calculated_) return;
-    MissedFrame("the game works out its view without the viewport it draws into");
-    // With no scene to be drawn, another of the player's functions may have been taken for CalcSceneView.
-    if (!checked_ && ++strays_ > kStrays) PutCalcBack();
+    into_ = nullptr;
+    if (views_.Whole()) Judge(slot);
+}
+
+// The frame that was just drawn: in 3D as `slot`, or flat.
+void Stereo::Judge(std::optional<int> slot) {
+    replaced_ = views_.Replaced();
+    const char* const why = views_.Elsewhere() ? "the game works out its view without the viewport it draws into"
+                                               : "the view the engine works out has no perspective that can be found in it";
+    const Scene scene = views_.Result();
+    const std::uint64_t now = GetTickCount64();
+    if (slot) {
+        unseen_.Drawn(static_cast<std::size_t>(*slot), scene);
+        if (trust_.Stereo(scene, now)) NotNow(why);
+    } else if (!trust_.Draws()) {
+        trust_.Flat(scene, now);
+        if (scene == Scene::Wrong) MissedFrame(why);
+        const std::uintptr_t calc = calcs_.Of(calc_);
+        if (trust_.Draws() && std::exchange(calcSaid_, calc) != calc)
+            log::Line("3d: LocalPlayer's CalcSceneView at RVA 0x%llx (slot 0x%zx) works out both eyes' views",
+                      static_cast<unsigned long long>(calc - code_.Map().base), calcSlot_);
+    }
+}
+
+std::optional<std::array<double, 2>> Stereo::PerspectiveOf(const void* view) const {
+    if (!view) return std::nullopt;
+    return ue::FindProjection(*d_.objects.mem, reinterpret_cast<std::uintptr_t>(view), kViewSpan, d_.layout.realSize);
 }
 
 void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
     // A worker thread's views are none of the frame that is being drawn.
     if (GetCurrentThreadId() != drawing_.load(std::memory_order_relaxed)) return original(player, family, location, rotation, viewport, drawer, pass);
-    if (plan_ && viewport == standIn_ && player != player_) another_ = true;
-    if (plan_ && viewport != standIn_ && player == player_) elsewhere_ = true;
-    if (!plan_ || player != player_ || viewport != standIn_) return original(player, family, location, rotation, viewport, drawer, pass);
-    calculated_ = true;
+    views_.Asked(player == player_, viewport == into_);
+    if (player != player_ || viewport != into_) return original(player, family, location, rotation, viewport, drawer, pass);
+    if (!plan_) {
+        void* const view = original(player, family, location, rotation, viewport, drawer, pass);
+        if (view && !trust_.Draws()) views_.WorkedOut(PerspectiveOf(view).has_value());
+        return view;
+    }
     // The engine puts the flag out as it makes a view of it, and both eyes have cut.
     std::uint8_t* cut = nullptr;
     if (cutByte_ >= 0)
@@ -630,7 +662,7 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
     void* const left = original(player, family, location, rotation, viewport, drawer, pass);
     void* right = nullptr;
     separation_ = 0;
-    const auto scale = left ? ue::FindProjection(*d_.objects.mem, reinterpret_cast<std::uintptr_t>(left), kViewSpan, d_.layout.realSize) : std::nullopt;
+    const auto scale = PerspectiveOf(left);
     if (left) {
         // A view without perspective, as a map may be drawn by, is the same for both eyes.
         if (scale) {
@@ -651,7 +683,7 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
         if (cut) *cut = static_cast<std::uint8_t>((*cut & ~cutMask_) | leftWith);
     }
     SetShare({});
-    if (left && !scale) MissedFrame("the view the engine works out has no perspective that can be found in it");
+    if (left) views_.WorkedOut(scale.has_value());
     if (scale && right && waiting_.Over()) log::Line("3d: the game is in 3D again");
     if (left && right) CheckViews(reinterpret_cast<std::uintptr_t>(left), reinterpret_cast<std::uintptr_t>(right));
     return left;

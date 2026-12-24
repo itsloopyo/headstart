@@ -785,9 +785,8 @@ bool g_drawFresh = false;
 // not the frame's draw, and it is let go.
 constexpr int kDrawMissesAllowed = 120;
 int g_drawMisses = 0;
-eyes::Looks g_drawLooks;
+eyes::DrawLooks g_drawLooks;
 bool g_noDraw = false;  // it cannot be had in this build
-bool g_drawForStereo = false;  // it was last looked for with 3D on
 std::uintptr_t g_drawSaid = 0;
 bool g_followsLateSaid = false, g_drawMissesSaid = false, g_drawStuckSaid = false;
 // How many frames above the outermost LocalPlayer function on the stack Draw may
@@ -840,7 +839,7 @@ void PutDrawBack() {
 // Nothing follows the head here, and 3D is off again.
 void LetGoOfDraw() {
     PutDrawBack();
-    g_drawLooks.Again();
+    g_drawLooks.LetGo();
 }
 
 void FollowWithoutDraw(const std::string& why) {
@@ -861,9 +860,9 @@ void GiveUpOnDraw(const std::string& why) {
 void MissedDraw(const std::string& why) {
     PutDrawBack();
     FollowWithoutDraw(why);
-    if (!g_stereo || !g_stereo->Wanted()) return g_drawLooks.Stop();
-    g_drawLooks.Again();
-    if (!std::exchange(g_drawMissesSaid, true)) log::Line("3d: %s and looked for again", why.c_str());
+    const bool wanted = g_stereo && g_stereo->Wanted();
+    g_drawLooks.Missed(wanted);
+    if (wanted && !std::exchange(g_drawMissesSaid, true)) log::Line("3d: %s and looked for again", why.c_str());
 }
 
 // Draw is the function a few frames above the LocalPlayer's view functions on
@@ -913,9 +912,8 @@ void DetourDrawOnStack() {
 void DetourDrawBelow() {
     if (!g_drawEntries.empty()) return;
     const bool wanted = g_stereo && g_stereo->Wanted(), holds = g_stereo && !wanted && g_stereo->Holds();
-    if (std::exchange(g_drawForStereo, wanted) != wanted && wanted) g_drawLooks.Again();
     if (!g_noDraw) {
-        const bool looks = g_drawLooks.Next(wanted || holds);
+        const bool looks = g_drawLooks.Next(wanted, holds);
         if (g_drawLooks.Late()) {
             static const std::string why = "no GameViewportClient Draw was found under the view calls";
             FollowWithoutDraw(why);

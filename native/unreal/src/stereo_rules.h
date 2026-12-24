@@ -43,6 +43,89 @@ private:
     std::uint64_t tellAgain_ = 0;
 };
 
+// What became of the scene in one of the game's frames.
+enum class Scene {
+    None,   // there was none: a menu, or a level that loads
+    Right,  // its view was worked out for the viewport it is drawn into, and has a perspective
+    Wrong,  // there was one, and not so
+};
+
+// What came through the function that was taken for CalcSceneView in one of the engine's Draws.
+class FrameViews {
+public:
+    // `whole` is whether it was taken before that began. In the middle of it, it has missed the calls before, as the
+    // one for the first player of two.
+    explicit FrameViews(bool whole = false) : whole_(whole) {}
+    // A view was asked for: whether of the player 3D is drawn for, and whether for the viewport that is drawn into.
+    void Asked(bool player, bool viewport) {
+        ours_ |= player && viewport;
+        another_ |= !player && viewport;
+        elsewhere_ |= player && !viewport;
+    }
+    // The player's view for the viewport was worked out, with a perspective or without.
+    void WorkedOut(bool perspective) { (perspective ? right_ : flat_) = true; }
+
+    bool Whole() const { return whole_; }
+    bool Elsewhere() const { return elsewhere_; }
+    // The game draws another player in place of that one.
+    bool Replaced() const { return whole_ && another_ && !ours_; }
+    Scene Result() const { return right_ ? Scene::Right : flat_ || elsewhere_ ? Scene::Wrong : Scene::None; }
+
+private:
+    bool whole_, ours_ = false, another_ = false, elsewhere_ = false, right_ = false, flat_ = false;
+};
+
+// Whether the game's frames are drawn in 3D: once a flat frame has shown that the view of its scene comes through
+// the function that was taken for CalcSceneView, and until the scene has come out wrong in a run of frames in 3D.
+class Trust {
+public:
+    enum class Step { Flat, Stereo, LetGo };
+
+    // What to do with the next frame. `taken` is whether there is such a function, and `gone` that its player is not
+    // the game's any more. LetGo comes again until nothing is taken.
+    Step Next(bool wanted, bool taken, bool gone, std::uint64_t now);
+    // A function was taken, of which nothing is known yet.
+    void Taken(std::uint64_t now);
+    bool Draws() const { return draws_; }
+    // The scene of a frame that went by flat while !Draws().
+    void Flat(Scene scene, std::uint64_t now);
+    // The scene of a frame in 3D. Whether that was the last one for now.
+    bool Stereo(Scene scene, std::uint64_t now);
+
+private:
+    // Frames in 3D with a wrong scene, in a row but for those with none: at first, and once that has happened.
+    static constexpr int kRun = 120, kShortRun = 12;
+    // How long it is flat after a short run, though the flat frames are right. Each time is twice the one before.
+    static constexpr std::uint64_t kRestMs = 10000, kLongestRestMs = 320000;
+    // Flat frames without a right scene, and for how long, before another function is looked for.
+    static constexpr int kFlats = 10;
+    static constexpr std::uint64_t kFlatMs = 2000;
+    bool draws_ = false;
+    int run_ = kRun, wrong_ = 0, flats_ = 0;
+    std::uint64_t rest_ = kRestMs, restsUntil_ = 0, flatSince_ = 0;
+};
+
+// A scene that is drawn in 3D though no view of it was worked out where it should have been. Only the renderer shows
+// that, by asking for the frame's picture, and it does so after the frame was handed to it. So it is known when the
+// frame's slot comes round again.
+template <std::size_t N>
+class UnseenScenes {
+public:
+    // Any thread: the renderer asks for the picture of the frame in `slot`.
+    void Asked(std::size_t slot) { asked_[slot].store(true, std::memory_order_relaxed); }
+    // Game thread: `slot` is for a new frame. Whether the last one in it had such a scene.
+    bool Reuse(std::size_t slot) {
+        const bool asked = asked_[slot].exchange(false, std::memory_order_relaxed);
+        return std::exchange(viewless_[slot], false) && asked;
+    }
+    // Game thread: the frame in `slot` was handed to the renderer.
+    void Drawn(std::size_t slot, Scene scene) { viewless_[slot] = scene == Scene::None; }
+
+private:
+    std::array<std::atomic<bool>, N> asked_{};
+    std::array<bool, N> viewless_{};
+};
+
 // The engine's functions that were taken for CalcSceneView, each with a detour of its own. A worker thread may still
 // be on its way through a detour whose entry was put back, so where a detour goes on to never changes.
 template <std::size_t N>
@@ -111,6 +194,26 @@ private:
     // A prime, so that it is not the same one of a frame's calls each time.
     static constexpr unsigned kOneIn = 61;
     unsigned calls_ = 0;
+};
+
+// When to look for the engine's Draw. 3D does so for as long as it is on, or has something to give back that it takes
+// a Draw to do. What follows the head goes without after the first looks.
+class DrawLooks {
+public:
+    // Whether this render call looks.
+    bool Next(bool wanted, bool holds) {
+        if (std::exchange(wanted_, wanted) != wanted && wanted) looks_.Again();
+        return looks_.Next(wanted || holds);
+    }
+    bool Late() const { return looks_.Late(); }
+    // The function that was taken for it draws no views.
+    void Missed(bool wanted) { wanted ? looks_.Again() : looks_.Stop(); }
+    // It was given back for want of a use.
+    void LetGo() { looks_.Again(); }
+
+private:
+    Looks looks_;
+    bool wanted_ = false;
 };
 
 // The size of the game's picture, once it is one to make a render target for: a window being dragged has

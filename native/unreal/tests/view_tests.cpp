@@ -515,6 +515,175 @@ void TestWaiting() {
     CHECK(told == 10 && back == 10);
 }
 
+// Which scene a frame had, and whose.
+void TestFrameViews() {
+    using eyes::FrameViews;
+    using eyes::Scene;
+    CHECK(FrameViews(true).Result() == Scene::None && !FrameViews(true).Replaced() && !FrameViews().Whole());
+    FrameViews right(true);
+    right.Asked(true, false);
+    right.Asked(true, true);
+    right.WorkedOut(true);
+    CHECK(right.Result() == Scene::Right && right.Elsewhere() && !right.Replaced());
+    FrameViews map(true);
+    map.Asked(true, true);
+    map.WorkedOut(false);
+    CHECK(map.Result() == Scene::Wrong && !map.Elsewhere());
+    FrameViews elsewhere(true);
+    elsewhere.Asked(true, false);
+    CHECK(elsewhere.Result() == Scene::Wrong && elsewhere.Elsewhere() && !elsewhere.Replaced());
+    // Asked for and not given, as while a level loads.
+    FrameViews none(true);
+    none.Asked(true, true);
+    CHECK(none.Result() == Scene::None);
+    // Two players on one screen are both asked for, and one that is asked for alone has taken the other's place. In the
+    // frame in which the function was found, on the first one's call, that one is not seen.
+    FrameViews two(true), replaced(true), found(false);
+    two.Asked(true, true), two.Asked(false, true);
+    replaced.Asked(false, true);
+    found.Asked(false, true);
+    CHECK(!two.Replaced() && replaced.Replaced() && !found.Replaced());
+    CHECK(replaced.Result() == Scene::None);
+}
+
+// The game's frames, 60 a second, as Stereo::Draw goes through them.
+struct FakeFrames {
+    using Scene = eyes::Scene;
+    eyes::Trust trust;
+    std::uint64_t now = 100000;
+    bool wanted = true, taken = false, gone = false;
+    int stereo = 0, takes = 0, gaveBack = 0;
+
+    // `flat` and `in3d` are what comes of the scene either way. With `calls` something asks for a view, which is what
+    // a function can be taken from.
+    void Frame(Scene flat, Scene in3d, bool calls = true) {
+        now += 16;
+        const auto step = trust.Next(wanted, taken, gone, now);
+        if (step == eyes::Trust::Step::LetGo) {
+            gaveBack += std::exchange(taken, false);
+            gone = false;
+        }
+        if (step == eyes::Trust::Step::Stereo) {
+            ++stereo;
+            trust.Stereo(in3d, now);
+        } else if (taken) {
+            if (!trust.Draws()) trust.Flat(flat, now);
+        } else if (wanted && calls) {
+            taken = true;
+            ++takes;
+            trust.Taken(now);
+        }
+    }
+    // How many of `n` such frames were in 3D.
+    int Run(int n, Scene flat, Scene in3d, bool calls = true) {
+        const int before = stereo;
+        for (int i = 0; i < n; ++i) Frame(flat, in3d, calls);
+        return stereo - before;
+    }
+};
+constexpr auto kNone = eyes::Scene::None, kRight = eyes::Scene::Right, kWrong = eyes::Scene::Wrong;
+
+// A frame of the game's that has no scene takes nothing from 3D, and a scene is in 3D from its third frame on.
+void TestTrustedScene() {
+    FakeFrames f;
+    CHECK(f.Run(1000, kNone, kNone, false) == 0 && f.takes == 0);
+    CHECK(f.Run(100, kRight, kRight) == 98 && f.takes == 1);
+    CHECK(f.Run(100000, kNone, kNone, false) == 100000);
+    CHECK(f.Run(100, kRight, kRight) == 100 && f.takes == 1 && f.gaveBack == 0);
+    // The game has another player: all is given back, and started again.
+    f.gone = true;
+    CHECK(f.Run(100, kRight, kRight) == 98 && f.takes == 2 && f.gaveBack == 1);
+    f.wanted = false;
+    CHECK(f.Run(100, kRight, kRight) == 0 && f.takes == 2 && f.gaveBack == 2);
+    f.wanted = true;
+    CHECK(f.Run(100, kRight, kRight) == 98);
+}
+
+// A scene that is wrong from its first frame on is never drawn into the stand-in, however long it is, and what was
+// taken is given back and looked for again every two seconds, not in every frame.
+void TestNeverTrusted() {
+    FakeFrames f;
+    CHECK(f.Run(10 * 60 * 60, kWrong, kWrong) == 0);
+    CHECK(f.gaveBack > 200 && f.gaveBack < 300 && f.takes - f.gaveBack <= 1);
+    // Whatever was wrong with it is over.
+    CHECK(f.Run(200, kRight, kRight) >= 198);
+}
+
+// A scene that turns wrong, as for a map or a camera of another kind, is flat after two seconds.
+void TestScenesTurnWrong() {
+    FakeFrames f;
+    f.Run(100, kRight, kRight);
+    CHECK(f.Run(100000, kWrong, kWrong) == 120);
+    CHECK(f.gaveBack > 0);
+    CHECK(f.Run(100, kRight, kRight) >= 96);
+    // Wrong for longer than that and over, with what was taken still held: it is back at once.
+    CHECK(f.Run(150, kWrong, kWrong) == 120);
+    const int gaveBack = f.gaveBack;
+    CHECK(f.Run(100, kRight, kRight) >= 98 && f.gaveBack == gaveBack);
+    // A few wrong ones now and then do no harm, but a menu between them does not make them few.
+    for (int i = 0; i < 100; ++i) {
+        CHECK(f.Run(100, kWrong, kWrong) == 100);
+        CHECK(f.Run(1, kRight, kRight) == 1);
+    }
+    CHECK(f.Run(100, kWrong, kWrong) == 100 && f.Run(50, kNone, kNone, false) == 50 && f.Run(100, kWrong, kWrong) == 20);
+}
+
+// Right in the game's own viewport and wrong in ours: it is tried again now and then, for a few frames, and less often
+// the longer that goes on.
+void TestWrongIn3dAlone() {
+    FakeFrames f;
+    const int hour = 60 * 60 * 60;
+    const int first = f.Run(hour, kRight, kWrong), later = f.Run(hour, kRight, kWrong);
+    CHECK(first > 120 + 12 * 5 && first < 120 + 12 * 20);
+    CHECK(later > 0 && later <= 12 * 13);
+    // While it is flat the function is known to be the right one, and stays.
+    CHECK(f.takes == 1 && f.gaveBack == 0);
+    // Once it is right again it is left on, and what comes after is no worse for it.
+    f.Run(60 * 330, kRight, kRight);
+    CHECK(f.Run(1000, kRight, kRight) == 1000);
+    CHECK(f.Run(150, kWrong, kWrong) == 120 && f.Run(100, kRight, kRight) >= 98);
+}
+
+// A menu that asks for a view without a scene may have another function taken for the one that works out the views.
+// In the game no view comes through it, so it is not relied on, and the right one is found.
+void TestWrongFunctionTaken() {
+    FakeFrames f;
+    CHECK(f.Run(10000, kNone, kNone) == 0 && f.takes > 1);
+    int frames = 0;
+    for (const int had = f.takes; f.takes == had && frames < 1000; ++frames) f.Frame(kNone, kNone);
+    CHECK(frames <= 130);
+    CHECK(f.Run(100, kRight, kRight) >= 98);
+}
+
+// A view that is worked out by a function nobody knows of shows only in the renderer asking for its picture, a few
+// frames after. A menu's frame has no picture that is asked for.
+void TestUnseenScenes() {
+    for (const bool scene : {true, false}) {
+        eyes::Trust trust;
+        eyes::UnseenScenes<4> unseen;
+        trust.Taken(1000);
+        trust.Flat(kRight, 1000);
+        int drawn = 0;
+        for (; drawn < 1000 && trust.Draws(); ++drawn) {
+            const std::size_t slot = static_cast<std::size_t>(drawn % 4);
+            if (unseen.Reuse(slot) && trust.Stereo(kWrong, 1000)) break;
+            unseen.Drawn(slot, kNone);
+            trust.Stereo(kNone, 1000);
+            // The renderer is two frames behind, and asks more than once.
+            if (scene && drawn >= 2) unseen.Asked((slot + 2) % 4), unseen.Asked((slot + 2) % 4);
+        }
+        CHECK(scene ? drawn > 120 && drawn < 130 && !trust.Draws() : drawn == 1000 && trust.Draws());
+    }
+    // One that was worked out is asked for as well, and is no such scene.
+    eyes::UnseenScenes<4> unseen;
+    unseen.Drawn(1, kRight);
+    unseen.Asked(1);
+    CHECK(!unseen.Reuse(1));
+    unseen.Drawn(1, kNone);
+    unseen.Asked(1);
+    CHECK(unseen.Reuse(1) && !unseen.Reuse(1));
+}
+
 // Where a detour goes on to is the same for good: a worker thread may be on its way through it.
 void TestOriginals() {
     eyes::Originals<2> o;
@@ -557,6 +726,28 @@ void TestKeptObjects() {
     engine[1] = 0x998;
     k.LetGo();
     CHECK(engine[1] == 0x998 && !k.Any());
+}
+
+// The engine's Draw is looked for as long as 3D is on, and for what follows the head at first only.
+void TestDrawLooks() {
+    const auto looks = [](eyes::DrawLooks& d, int calls, bool wanted, bool holds) {
+        int n = 0;
+        for (int i = 0; i < calls; ++i) n += d.Next(wanted, holds);
+        return n;
+    };
+    eyes::DrawLooks d;
+    CHECK(looks(d, 10000, false, false) == 600 && d.Late());
+    // 3D goes on: from the start again. The function that was found draws no views in a menu, and is found once more after.
+    CHECK(looks(d, 600, true, false) == 600);
+    d.Missed(true);
+    CHECK(looks(d, 600, true, false) == 600 && looks(d, 6100, true, false) >= 99);
+    // Off, with something of the engine's still held, which it takes a Draw to give back.
+    CHECK(looks(d, 6100, false, true) >= 99 && looks(d, 6100, false, false) == 0);
+    d.LetGo();
+    CHECK(looks(d, 10000, false, false) == 600);
+    d.LetGo();
+    d.Missed(false);
+    CHECK(looks(d, 10000, false, false) == 0);
 }
 
 // A function that is not on the stack for an hour, in a menu or a load, is found when it is there again.
@@ -753,8 +944,16 @@ int main() {
     uht::test::Run("TestHeldMemory", [] { TestHeldMemory(); });
     uht::test::Run("TestLookDue", [] { TestLookDue(); });
     uht::test::Run("TestWaiting", [] { TestWaiting(); });
+    uht::test::Run("TestFrameViews", [] { TestFrameViews(); });
+    uht::test::Run("TestTrustedScene", [] { TestTrustedScene(); });
+    uht::test::Run("TestNeverTrusted", [] { TestNeverTrusted(); });
+    uht::test::Run("TestScenesTurnWrong", [] { TestScenesTurnWrong(); });
+    uht::test::Run("TestWrongIn3dAlone", [] { TestWrongIn3dAlone(); });
+    uht::test::Run("TestWrongFunctionTaken", [] { TestWrongFunctionTaken(); });
+    uht::test::Run("TestUnseenScenes", [] { TestUnseenScenes(); });
     uht::test::Run("TestOriginals", [] { TestOriginals(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });
+    uht::test::Run("TestDrawLooks", [] { TestDrawLooks(); });
     uht::test::Run("TestLooks", [] { TestLooks(); });
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
