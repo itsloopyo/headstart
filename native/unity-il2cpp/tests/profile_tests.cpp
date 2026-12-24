@@ -342,6 +342,10 @@ void VrSection() {
     CHECK(path.up == Up::Path && path.upGiven && path.upPath && path.upPath->text == "Game.Player.transform.up");
     CHECK(of("up = \"world\"").up == Up::World && of("up = \"world\"").upGiven);
     CHECK(of("up = \"camera\"").up == Up::Camera && of("up = \"camera\"").upGiven && !of("up = \"camera\"").upPath);
+    // What [vr] up says goes before a [[camera_yaw]] gate.
+    CHECK(!p::CameraSaysUp(none.vr, false) && p::CameraSaysUp(none.vr, true));
+    CHECK(!p::CameraSaysUp(of("up = \"world\""), true) && !p::CameraSaysUp(path, true));
+    CHECK(p::CameraSaysUp(of("up = \"camera\""), false));
     Refuses(kGame + "[vr]\nscale = 0\n", "[vr] scale must be above 0");
     Refuses(kGame + "[vr]\nscale = -1\n", "[vr] scale must be above 0");
     Refuses(kGame + "[vr]\nscale = true\n", "scale");

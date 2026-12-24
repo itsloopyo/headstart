@@ -572,6 +572,8 @@ std::string NoInside(const Profile& p) {
     return {};
 }
 
+bool CameraSaysUp(const Vr& vr, bool cameraYawHolds) { return vr.up == Vr::Up::Camera || (cameraYawHolds && !vr.upGiven); }
+
 Profile Load(const std::wstring& dir, const std::wstring& exeName) {
     std::optional<Profile> p = uht::profile::Find<Profile>(dir, exeName, Parse);
     return p ? std::move(*p) : Profile{};

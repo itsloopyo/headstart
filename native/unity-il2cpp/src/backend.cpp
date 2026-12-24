@@ -387,6 +387,7 @@ private:
             Guarded([this] {
                 body_->DropFollows();
                 WaitForEyes(false);
+                if (scopes_) scopes_->ForgetWaiting();
             });
         };
         try {
@@ -458,7 +459,7 @@ private:
     // The clean view with neither its pitch nor its roll, or as it is where nothing but the camera says what is up.
     bool VrLevel(Quaternion& level) {
         level = cleanRotation_;
-        if (profile_.vr.up == profile::Vr::Up::Camera || !cameraYaw_.empty()) return true;
+        if (profile::CameraSaysUp(profile_.vr, !cameraYaw_.empty())) return true;
         Vector3 up{0, 1, 0};
         if (profile_.vr.upPath && !VrPath("up", *profile_.vr.upPath, [&](const Value& v) {
                 if (rt_.FullName(v.klass) != "UnityEngine.Vector3") return "is a " + rt_.FullName(v.klass) + ", not a Vector3";
@@ -474,7 +475,12 @@ private:
     template <class Take>
     bool VrPath(const char* key, const MemberPath& path, Take&& take) {
         const PathValue v = rt_.Evaluate(path, roots_);
-        const std::string why = v.Ok() ? take(v.value) : "is unreadable: " + v.detail;
+        std::string why;
+        try {
+            why = v.Ok() ? take(v.value) : "is unreadable: " + v.detail;
+        } catch (const std::exception& e) {
+            why = std::string("reads something else: ") + e.what();
+        }
         if (why.empty()) return true;
         once_.Line(std::string("vr|") + key, std::string("vr: [vr] ") + key + " " + path.text + " " + why + "; the picture is flat while it does");
         return false;
@@ -793,6 +799,7 @@ private:
 
     void Frame() {
         mirrors_.clear();
+        mirrorHolds_.clear();
         weapons_.clear();
         marker_ = {};
         zoomBase_ = 0;
@@ -1216,7 +1223,9 @@ private:
 
     void AddMirror(il::Object* c) {
         if (!c || c == camera_ || engine_.Orthographic(c) || !engine_.Enabled(c)) return;
-        if (std::find(mirrors_.begin(), mirrors_.end(), c) == mirrors_.end()) mirrors_.push_back(c);
+        if (std::find(mirrors_.begin(), mirrors_.end(), c) != mirrors_.end()) return;
+        mirrors_.push_back(c);
+        mirrorHolds_.emplace_back(rt_.Api(), c);
     }
 
     // [weapon] pass. With the pose put on per camera, the one entry in applied_ during a pass is
@@ -1509,6 +1518,8 @@ private:
     Vector3 cameraPosition_{};
     Quaternion cameraRotation_{0, 0, 0, 1};
     std::vector<il::Object*> mirrors_;
+    // The game's own code runs between the frame's start and its end.
+    std::vector<GcHold> mirrorHolds_;
     std::vector<il::Object*> weapons_;
     bool weaponStuck_ = false;
     bool weaponPassDrawn_ = false;

@@ -317,6 +317,10 @@ std::string Unsupported(const Profile& p);
 // has to be known which way is up.
 std::string NoInside(const Profile& p);
 
+// Whether nothing but the game's camera says which way is up for the player inside: where [vr] up has it so, or says
+// nothing of it while a [[camera_yaw]] gate holds.
+bool CameraSaysUp(const Vr& vr, bool cameraYawHolds);
+
 // dir\<exe stem>.toml, else the file whose [game] exe or also_exe names the exe,
 // else the engine defaults. Throws on any file that does not parse.
 Profile Load(const std::wstring& dir, const std::wstring& exeName);
