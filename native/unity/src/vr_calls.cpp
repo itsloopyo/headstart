@@ -17,6 +17,7 @@
 
 #include <cameraunlock/logging/file_log.h>
 
+#include "aim_marker_overlay.h"
 #include "unity_vr.h"
 
 namespace uht::unity::vr_calls {
@@ -106,12 +107,15 @@ void Show(const Frame& frame) {
         }
     }
     g_publisher->Show(drawn);
+    // The headset sets the pace, and the monitor's may be slower.
+    view::PresentUnsynced(true);
 }
 
 void LetGo() {
     delete g_publisher;
     g_publisher = nullptr;
     g_showing = false;
+    view::PresentUnsynced(false);
 }
 
 void __stdcall Event(int id) {

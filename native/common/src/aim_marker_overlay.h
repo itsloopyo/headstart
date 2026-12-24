@@ -74,6 +74,12 @@ struct Follow12 {
 };
 void FollowD3D12(const Follow12* follow);
 
+// Direct3D 11 only, on the thread that presents: from `on` until it is off, each frame goes to the monitor
+// without waiting for it, whatever vsync the game asks for. The game's own setting stays as it is: Unity builds
+// its swap chain anew each time that changes. The overlay goes in now, as for WatchPresents, and until it is in
+// the game waits, so it is to be called each frame.
+void PresentUnsynced(bool on);
+
 // The renderer the overlay was chosen for; nothing before it is known. Any thread.
 std::optional<Renderer> OverlayRenderer();
 

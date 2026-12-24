@@ -19,6 +19,10 @@
 #include <thread>
 #include <vector>
 
+#define CAMERAUNLOCK_DX11_OVERLAY_IMPLEMENTATION
+#include <cameraunlock/rendering/dx11_overlay.h>
+
+#include "aim_marker_overlay.h"
 #include "check.h"
 #include "gpu.h"
 #include "stereo/stereo_share.h"
@@ -492,6 +496,37 @@ void TestHud() {
     CHECK(Same(got.At(700, 0), {third, third, third}, 2) && std::abs(got.At(700, 0).a - 85) <= 1 && got.At(700, 1).a == 0);
 }
 
+UINT g_sync = 0, g_flags = 0;
+
+HRESULT __stdcall PresentAsAsked(IDXGISwapChain*, UINT sync, UINT flags) {
+    g_sync = sync;
+    g_flags = flags;
+    return DXGI_STATUS_OCCLUDED;
+}
+
+void TestPresentUnsynced() {
+    auto& present = cameraunlock::rendering::detail::State().origPresent;
+    present = &PresentAsAsked;
+    const auto asked = [&](UINT sync, UINT flags) {
+        const HRESULT hr = present(nullptr, sync, flags);
+        return hr == DXGI_STATUS_OCCLUDED && g_flags == flags ? static_cast<int>(g_sync) : -1;
+    };
+    uht::view::PresentUnsynced(false);
+    CHECK(present == &PresentAsAsked && asked(1, DXGI_PRESENT_TEST) == 1);
+    // As each frame asks for it again.
+    for (int i = 0; i < 2; ++i) {
+        uht::view::PresentUnsynced(true);
+        CHECK(asked(1, DXGI_PRESENT_TEST) == 0 && asked(2, 0) == 0 && asked(0, 0) == 0);
+    }
+    uht::view::PresentUnsynced(false);
+    CHECK(present == &PresentAsAsked && asked(2, 0) == 2);
+    uht::view::PresentUnsynced(true);
+    CHECK(asked(1, 0) == 0);
+    uht::view::PresentUnsynced(false);
+    CHECK(asked(1, 0) == 1);
+    present = nullptr;
+}
+
 }  // namespace
 
 int main() {
@@ -506,5 +541,6 @@ int main() {
     Run("TestBlock", TestBlock);
     Run("TestPictures", TestPictures);
     Run("TestHud", TestHud);
+    Run("TestPresentUnsynced", TestPresentUnsynced);
     return uht::test::Tally();
 }

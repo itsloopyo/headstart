@@ -129,6 +129,13 @@ HRESULT __stdcall FollowedPresent1(IDXGISwapChain* swap, UINT sync, UINT flags, 
     return FollowPresent(swap, [&] { return g_present1(swap, sync, flags, parameters); });
 }
 
+// What PresentUnsynced puts under the Direct3D 11 overlay's hook. The game's thread may be on its way through it
+// as it is taken out, so g_synced stays.
+std::atomic<bool> g_unsynced{false};
+decltype(cr::detail::OverlayState::origPresent) g_synced = nullptr;
+
+HRESULT __stdcall UnsyncedPresent(IDXGISwapChain* swap, UINT, UINT flags) { return g_synced(swap, 0, flags); }
+
 // Whether what is drawn over the game's picture has drawn the marker with it.
 bool Composed(const Mark& mark) {
     const int choice = g_choice.load(std::memory_order_acquire);
@@ -384,6 +391,18 @@ void FollowD3D12(const Follow12* follow) {
         put(s.origPresent, g_present);
         put(s.origPresent1, g_present1);
     }
+}
+
+void PresentUnsynced(bool on) {
+    if (g_unsynced.load(std::memory_order_acquire) == on) return;
+    cr::detail::OverlayState& s = cr::detail::State();
+    if (!s.origPresent) {
+        Wanted();
+        return;
+    }
+    if (on) g_synced = s.origPresent;
+    InterlockedExchangePointer(reinterpret_cast<void* volatile*>(&s.origPresent), reinterpret_cast<void*>(on ? &UnsyncedPresent : g_synced));
+    g_unsynced.store(on, std::memory_order_release);
 }
 
 std::optional<Renderer> OverlayRenderer() {

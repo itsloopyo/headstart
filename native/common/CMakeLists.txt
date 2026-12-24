@@ -75,7 +75,7 @@ add_executable(uht_common_stereo_tests tests/stereo_tests.cpp)
 target_link_libraries(uht_common_stereo_tests PRIVATE uht_common_stereo d3d12)
 add_test(NAME common_stereo COMMAND uht_common_stereo_tests)
 add_executable(uht_common_vr_tests tests/vr_tests.cpp)
-target_link_libraries(uht_common_vr_tests PRIVATE uht_common_stereo)
+target_link_libraries(uht_common_vr_tests PRIVATE uht_common_stereo uht_common_marker)
 add_test(NAME common_vr COMMAND uht_common_vr_tests)
 
 add_executable(uht_common_tests tests/common_tests.cpp)
