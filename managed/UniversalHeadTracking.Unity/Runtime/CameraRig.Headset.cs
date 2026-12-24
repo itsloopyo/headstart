@@ -126,9 +126,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// </summary>
         public void CentreLens()
         {
-            Matrix4x4 lens = Matrix4x4.Perspective(_eyeField, _camera.aspect, _camera.nearClipPlane, _camera.farClipPlane);
-            _camera.projectionMatrix = lens;
-            if (SetNonJittered != null) SetNonJittered(_camera, lens);
+            PutLens(_camera, Matrix4x4.Perspective(_eyeField, _camera.aspect, _camera.nearClipPlane, _camera.farClipPlane));
         }
 
         public void EyeLens() => PutLensOfEyeOn(_camera);
@@ -181,7 +179,11 @@ namespace UniversalHeadTracking.Unity.Runtime
         private void PutLensOfEyeOn(Camera cam)
         {
             cam.fieldOfView = _eyeField;
-            Matrix4x4 lens = _eyeLens(cam.nearClipPlane, cam.farClipPlane);
+            PutLens(cam, _eyeLens(cam.nearClipPlane, cam.farClipPlane));
+        }
+
+        private static void PutLens(Camera cam, Matrix4x4 lens)
+        {
             cam.projectionMatrix = lens;
             // It follows the projection until something has set it by itself.
             if (SetNonJittered != null && GetNonJittered(cam) != lens) SetNonJittered(cam, lens);
