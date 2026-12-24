@@ -84,6 +84,10 @@ basis = "view"
 [view]
 yaw_mode = "camera"
 
+# In a headset the player stays upright, as the sea and the seabed are.
+[vr]
+up = "world"
+
 # The held flashlight's beam turns with the head (ToggleLights.lightsParent holds the lights;
 # turning the whole tool pulls the model out of the hand). Any other held tool reads null here.
 [[follow]]

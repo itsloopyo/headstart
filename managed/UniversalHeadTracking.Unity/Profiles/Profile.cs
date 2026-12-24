@@ -86,9 +86,9 @@ namespace UniversalHeadTracking.Unity.Profiles
         /// <summary>[view] yaw_mode: world or camera yaw for this game whatever the config says; null leaves it to the config and the yaw key.</summary>
         public bool? WorldSpaceYaw;
 
-        /// <summary>Why the player cannot be inside this game with a VR headset on, or null: their horizon is the world's, and one camera is drawn for them.</summary>
+        /// <summary>Why the player cannot be inside this game with a VR headset on, or null: one camera is drawn for them, and it has to be known which way is up.</summary>
         public string NoInside => Players != null ? "it draws for several players"
-            : WorldSpaceYaw == false ? "it has no one way that is up ([view] yaw_mode = \"camera\")"
+            : WorldSpaceYaw == false && !Vr.UpGiven ? "its profile does not say which way is up for them ([vr] up, with [view] yaw_mode = \"camera\")"
             : null;
         /// <summary>[view] keep_game_fov: why the game is drawn at its own field of view whatever GameFov says
         /// (native/common/src/profile_shared.h ReadKeepGameFov); null lets GameFov apply.</summary>

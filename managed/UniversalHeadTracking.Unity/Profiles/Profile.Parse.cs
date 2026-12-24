@@ -521,10 +521,14 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             TomlTable t = r.Table(doc, "vr");
             if (t == null) return;
-            r.OnlyKeys(t, "[vr]", "scale");
+            r.OnlyKeys(t, "[vr]", "scale", "up");
             if (t["scale"] is string) p.Vr.ScalePath = r.Path(t, "scale");
             else p.Vr.Scale = r.Number(t, "scale", p.Vr.Scale);
             if (!(p.Vr.Scale > 0)) r.Fail("[vr] scale must be above 0");
+            string up = r.String(t, "up", null);
+            p.Vr.Up = up == null || up == "world" ? VrUp.World : up == "camera" ? VrUp.Camera : VrUp.Path;
+            if (p.Vr.Up == VrUp.Path) p.Vr.UpPath = r.Path(t, "up");
+            p.Vr.UpGiven = up != null;
         }
 
         private static void ParseFirstPerson(Reader r, TomlTable doc, Profile p)

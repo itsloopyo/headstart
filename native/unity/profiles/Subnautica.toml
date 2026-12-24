@@ -57,6 +57,10 @@ basis = "view"
 [view]
 yaw_mode = "camera"
 
+# In a headset the player stays upright, as the sea and the seabed are.
+[vr]
+up = "world"
+
 # The dive mask is placed by the game in its own OnWillRenderObject, after the pose goes on, so
 # it is moved once that has run. Inactive while not diving.
 [[follow]]

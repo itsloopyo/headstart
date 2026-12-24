@@ -168,6 +168,30 @@ else_main = true
         }
 
         [Fact]
+        public void Vr_says_which_way_is_up()
+        {
+            VrSection Of(string line) => Profile.Parse("schema = 1\n[vr]\n" + line + "\n", "v.toml").Vr;
+            Assert.Equal(VrUp.World, Of("scale = 1").Up);
+            Assert.False(Of("scale = 1").UpGiven);
+            Assert.Equal(VrUp.World, Of("up = \"world\"").Up);
+            Assert.True(Of("up = \"world\"").UpGiven);
+            Assert.Equal(VrUp.Camera, Of("up = \"camera\"").Up);
+            Assert.Null(Of("up = \"camera\"").UpPath);
+            Assert.Equal(VrUp.Path, Of("up = \"Game.Player.transform.up\"").Up);
+            Assert.Equal("Game.Player.transform.up", Of("up = \"Game.Player.transform.up\"").UpPath.ToString());
+            Assert.Throws<ProfileException>(() => Of("up = 1"));
+        }
+
+        [Fact]
+        public void A_game_with_no_one_way_up_says_which_it_is_in_a_headset()
+        {
+            const string yaw = "schema = 1\n[view]\nyaw_mode = \"camera\"\n";
+            Assert.Contains("[vr] up", Profile.Parse(yaw, "v.toml").NoInside);
+            Assert.Null(Profile.Parse(yaw + "[vr]\nup = \"camera\"\n", "v.toml").NoInside);
+            Assert.Null(Profile.Parse("schema = 1\n", "v.toml").NoInside);
+        }
+
+        [Fact]
         public void A_scope_can_run_for_each_eye()
         {
             Scope Of(string view, string more) => Assert.Single(Profile.Parse("schema = 1\n[[scope]]\nmethod = \"Portals.LateUpdate\"\nview = \"" + view + "\"\n" + more, "s.toml").Scopes);

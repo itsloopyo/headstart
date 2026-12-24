@@ -97,7 +97,7 @@ namespace UniversalHeadTracking.Unity
         private void DrawVr()
         {
             // The game's own code has run since the frame's gates were read. The last picture stays up.
-            if (!_vr.StillDraws(_rig) || !VrScale(out float scale))
+            if (!_vr.StillDraws(_rig) || !VrScale(out float scale) || !VrUpright())
             {
                 _scopes.RunWaiting();
                 return;
@@ -115,26 +115,40 @@ namespace UniversalHeadTracking.Unity
             if (_vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, _scopes.RunWaiting)) _vr.ShowWorld(_aim.Marks, aim);
         }
 
-        // False where the path does not read now, as while a level is changed for another.
         private bool VrScale(out float scale)
         {
-            VrSection s = _profile.Vr;
-            scale = (float)s.Scale;
-            if (s.ScalePath == null) return true;
+            scale = (float)_profile.Vr.Scale;
+            if (_profile.Vr.ScalePath == null) return true;
+            return VrPath("scale", _profile.Vr.ScalePath, v => (float)Gates.Number(v), s => s > 0f, out scale);
+        }
+
+        // Hands the rig which way is up for the player.
+        private bool VrUpright()
+        {
+            Vector3 up = Vector3.up;
+            if (_profile.Vr.Up == VrUp.Path && !VrPath("up", _profile.Vr.UpPath, v => (Vector3)v, u => u.sqrMagnitude > 1e-6f, out up)) return false;
+            _rig.InsideUp = _profile.Vr.Up == VrUp.Camera || (_rig.ForceLocalYaw && !_profile.Vr.UpGiven) ? (Vector3?)null : up;
+            return true;
+        }
+
+        // False where a path of [vr] does not read now, as while a level is changed for another.
+        private bool VrPath<T>(string key, MemberPath path, Func<object, T> read, Func<T, bool> good, out T value)
+        {
+            value = default(T);
             string why;
             try
             {
-                PathValue v = s.ScalePath.Evaluate(this, _types);
-                scale = v.Ok ? (float)Gates.Number(v.Value) : 0f;
-                if (scale > 0f) return true;
-                why = v.Ok ? "reads " + scale : "is unreadable: " + v.Detail;
+                PathValue v = path.Evaluate(this, _types);
+                if (v.Ok) value = read(v.Value);
+                if (v.Ok && good(value)) return true;
+                why = v.Ok ? "reads " + value : "is unreadable: " + v.Detail;
             }
             catch (Exception e)
             {
                 // The game's own code, which the path calls.
                 why = "threw " + (e.InnerException ?? e);
             }
-            if (_logged.Add("vr scale")) Log.Line("vr: [vr] scale " + s.ScalePath + " " + why + "; the picture is flat while it does");
+            if (_logged.Add("vr " + key)) Log.Line("vr: [vr] " + key + " " + path + " " + why + "; the picture is flat while it does");
             return false;
         }
     }

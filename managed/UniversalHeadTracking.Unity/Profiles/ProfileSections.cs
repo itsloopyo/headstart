@@ -481,11 +481,23 @@ namespace UniversalHeadTracking.Unity.Profiles
     }
 
     /// <summary>[vr]: how the player stands inside the game with a VR headset on.</summary>
+    public enum VrUp
+    {
+        World,
+        Camera,
+        Path,
+    }
+
     public sealed class VrSection
     {
         /// <summary>scale: the game's units to a metre as the player's character is now, a number or a path; 1 without it.</summary>
         public double Scale = 1;
         public MemberPath ScalePath;
+        /// <summary>up: which way is up for the player, however the game's camera is tipped: "world" (y, and without the key), "camera" (its own up,
+        /// where nothing else is) or a path to a Vector3.</summary>
+        public VrUp Up = VrUp.World;
+        public bool UpGiven;
+        public MemberPath UpPath;
     }
 
     public sealed class HideSection

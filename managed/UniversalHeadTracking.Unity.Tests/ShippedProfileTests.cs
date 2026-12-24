@@ -41,11 +41,12 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.True(bad.Count == 0, string.Join(Environment.NewLine, bad));
         }
 
-        // The horizon in a headset is the world's: drawn by it, one of these games would stand on its side.
         [Theory]
         [InlineData("SuperliminalSteam", null)]
-        [InlineData("OuterWilds", "no one way that is up")]
-        [InlineData("Subnautica", "no one way that is up")]
+        [InlineData("OuterWilds", "[vr] up")]
+        [InlineData("Shipbreaker", null)]
+        [InlineData("Subnautica", null)]
+        [InlineData("SubnauticaZero", null)]
         [InlineData("Zeepkist", "several players")]
         public void A_game_the_player_cannot_be_inside_of_says_why(string stem, string why)
         {

@@ -41,6 +41,9 @@ basis = "view"
 [view]
 yaw_mode = "camera"
 
+[vr]
+up = "camera"
+
 # The grapple crosshair and the cutter's reticle. GrappleCrosshairController.UpdateCrosshair sets
 # the icon's and the "denied" mark's world position itself every frame, lerped from where they
 # are towards the screen centre or the hook point it has locked onto. They sit directly under

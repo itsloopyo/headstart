@@ -483,6 +483,10 @@ player sees your reason.
 
 **`[vr]`** (Unity) is for standing inside the game with a VR headset on. `scale` is how many of the
 game's units make a metre, 1 by default: a number, or a path where the character grows and shrinks.
+`up` is which way is up for the player however the game tips its camera: `"world"`, which is the default,
+`"camera"` for a game in free fall or a cockpit, where only the camera's own up means anything, or a path to
+a vector, as on a planet to walk around. A game with `yaw_mode = "camera"` has to give one, or nobody can be
+inside it.
 A `[[scope]]` with `each_eye = true` runs its method once for each eye, with the game's camera there, and
 not where the game calls it. It's for a method that places other cameras by the player's, as portals do.
 
