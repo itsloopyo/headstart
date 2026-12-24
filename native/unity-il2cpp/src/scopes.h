@@ -61,7 +61,8 @@ public:
     // Whether each_eye methods wait for RunWaiting from here on.
     static void Wait(bool wait);
     static bool Waits();
-    // Runs what waits, for an eye or, in a frame that is not drawn for the eyes after all, for the game's own camera.
+    // Runs what waits: for an eye, which `centreLens` is given with, or, in a frame that is not drawn for the eyes after
+    // all, for the game's own camera with the pose and field of view it is drawn with.
     // What a method throws is said once and ends that call alone, as in the game's own frame. The middle of an eye's
     // picture is not where the eye looks: at an eye `centreLens` is asked for a lens that is centred there while one
     // that fills_view runs, and for the eye's own again after it.

@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -289,6 +290,9 @@ void Scopes::RunWaiting(const std::function<void(bool centred)>& centreLens) {
         const bool centred = centreLens && g_slots[w.slot].scope->fillsView;
         if (centred) centreLens(true);
         try {
+            // At an eye the camera is where the eye is already.
+            std::optional<Run> run;
+            if (!centreLens) run.emplace(w.slot);
             reinterpret_cast<WordFn>(g_slots[w.slot].original)(w.self, w.method, 0, 0, 0, 0, 0, 0);
         } catch (const Il2CppExceptionWrapper& e) {
             if (!std::exchange(g_slots[w.slot].threw, true))
