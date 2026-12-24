@@ -201,7 +201,7 @@ private:
     bool saidStuck_ = false;
     ue::ViewStateSlot viewState_;
     KeptObjects kept_;
-    bool given_ = false;  // the engine was given something of ours since the last LetGo
+    Given given_;
     Target target_;
     HeldSettings held_;
     bool composes_ = false;

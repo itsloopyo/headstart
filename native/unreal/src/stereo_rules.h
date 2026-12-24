@@ -229,6 +229,18 @@ private:
     std::uint64_t asksAt_ = 0;
 };
 
+// Whether the engine has something of 3D's, for the line in the log that it has its own back.
+class Given {
+public:
+    void Something() { given_ = true; }
+    // All of it was taken back. Whether that is 3D going off: while it is `wanted`, it is flat for a while, which has a
+    // line of its own.
+    bool Off(bool wanted) { return std::exchange(given_, false) && !wanted; }
+
+private:
+    bool given_ = false;
+};
+
 // When to walk the call stack for one of the engine's functions, which is too much to do in every view
 // call of a game where it is not to be seen for now.
 class Looks {

@@ -725,6 +725,16 @@ void TestFirstAsked() {
     }
 }
 
+// The engine has its own back: 3D is off then, or flat for a map that is looked at for long, which is no line of its own.
+void TestGivenBack() {
+    eyes::Given g;
+    CHECK(!g.Off(false));
+    g.Something();
+    CHECK(g.Off(false) && !g.Off(false));
+    g.Something();
+    CHECK(!g.Off(true) && !g.Off(false));
+}
+
 // Where a detour goes on to is the same for good: a worker thread may be on its way through it.
 void TestOriginals() {
     eyes::Originals<2> o;
@@ -996,6 +1006,7 @@ int main() {
     uht::test::Run("TestWrongIn3dAlone", [] { TestWrongIn3dAlone(); });
     uht::test::Run("TestWrongFunctionTaken", [] { TestWrongFunctionTaken(); });
     uht::test::Run("TestFirstAsked", [] { TestFirstAsked(); });
+    uht::test::Run("TestGivenBack", [] { TestGivenBack(); });
     uht::test::Run("TestUnseenScenes", [] { TestUnseenScenes(); });
     uht::test::Run("TestOriginals", [] { TestOriginals(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });

@@ -336,7 +336,7 @@ void Stereo::MakeTarget(int width, int height) {
         if (!kept_.HasField()) throw std::runtime_error("the engine object has no empty field to keep the eyes' picture by");
     }
     kept_.Keep(object);
-    given_ = true;
+    given_.Something();
     if (anew) log::Line("3d: the right eye has a view state of its own (LocalPlayer +0x%zx%s)", viewState_.at, viewState_.array ? ", an array" : "");
     target_ = {object, ReadAt<std::int32_t>(object + cu::kUObjectIndex), width, height};
 }
@@ -576,7 +576,7 @@ void Stereo::LetGo() {
     if (!PutCalcBack()) return;
     checked_ = false;
     checks_ = 0;
-    if (std::exchange(given_, false)) log::Line("3d: off, and the engine has its own view and viewport back");
+    if (given_.Off(Wanted())) log::Line("3d: off, and the engine has its own view and viewport back");
 }
 
 void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canvas, void* c) {
