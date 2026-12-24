@@ -53,9 +53,8 @@ namespace UniversalHeadTracking.Unity.Runtime
         private static readonly Dictionary<MethodBase, Scope> Directions = new Dictionary<MethodBase, Scope>();
         private static readonly Dictionary<MethodBase, Scope> Eyes = new Dictionary<MethodBase, Scope>();
         // The calls of each_eye methods that wait for the eyes, on what they were made.
-        private readonly List<KeyValuePair<MethodInfo, object>> _waiting = new List<KeyValuePair<MethodInfo, object>>();
+        private readonly WaitingCalls<KeyValuePair<MethodInfo, object>> _waiting = new WaitingCalls<KeyValuePair<MethodInfo, object>>();
         private static readonly HashSet<MethodBase> FillView = new HashSet<MethodBase>();
-        private bool _runsWaiting;
         // An eye scope inside another leaves the camera where the outer one put it.
         private static int _eyeDepth;
 
@@ -79,51 +78,43 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         /// <summary>Set by the host each frame: each_eye methods wait for RunWaiting.</summary>
-        public bool Wait;
-
-        /// <summary>
-        /// Runs what waits: for each eye, or for the game's own camera in a frame that is not drawn for the eyes after
-        /// all. What a method throws goes where it would have gone, to the game's Player.log.
-        /// </summary>
-        public void RunWaiting()
+        public bool Wait
         {
-            _runsWaiting = true;
+            get => _waiting.Wait;
+            set => _waiting.Wait = value;
+        }
+
+        /// <summary>Runs what waits, for the eye that is being drawn.</summary>
+        public void RunWaiting() => _waiting.Run(Call);
+
+        /// <summary>Runs what no eye was drawn for, by the game's own camera, and then nothing waits.</summary>
+        public void FinishWaiting() => _waiting.Finish(Call);
+
+        // What the method throws goes where it would have gone, to the game's Player.log.
+        private void Call(KeyValuePair<MethodInfo, object> call)
+        {
+            if (MemberPath.IsNull(call.Value)) return;
+            bool centred = _rig.DrawsEye && FillView.Contains(call.Key);
             try
             {
-                foreach (KeyValuePair<MethodInfo, object> call in _waiting)
-                {
-                    if (MemberPath.IsNull(call.Value)) continue;
-                    bool centred = _rig.DrawsEye && FillView.Contains(call.Key);
-                    try
-                    {
-                        if (centred) _rig.CentreLens();
-                        call.Key.Invoke(call.Value, null);
-                    }
-                    catch (TargetInvocationException e)
-                    {
-                        Debug.LogError(e.InnerException);
-                        if (_logged.Add("each_eye", call.Key.Name)) Log.Line("scope: " + call.Key.DeclaringType + "." + call.Key.Name + " threw (later throws there go only to Player.log): " + e.InnerException);
-                    }
-                    finally
-                    {
-                        if (centred) _rig.EyeLens();
-                    }
-                }
+                if (centred) _rig.CentreLens();
+                call.Key.Invoke(call.Value, null);
+            }
+            catch (TargetInvocationException e)
+            {
+                Debug.LogError(e.InnerException);
+                if (_logged.Add("each_eye", call.Key.Name)) Log.Line("scope: " + call.Key.DeclaringType + "." + call.Key.Name + " threw (later throws there go only to Player.log): " + e.InnerException);
             }
             finally
             {
-                _runsWaiting = false;
+                if (centred) _rig.EyeLens();
             }
         }
-
-        public void ForgetWaiting() => _waiting.Clear();
 
         private static bool EachEyePrefix(MethodInfo __originalMethod, object __instance)
         {
             Scopes self = _instance;
-            if (self == null || !self.Wait || self._runsWaiting) return true;
-            self._waiting.Add(new KeyValuePair<MethodInfo, object>(__originalMethod, __instance));
-            return false;
+            return self == null || !self._waiting.Keep(new KeyValuePair<MethodInfo, object>(__originalMethod, __instance));
         }
 
         /// <summary>Patches the scopes whose types have loaded since the last try.</summary>

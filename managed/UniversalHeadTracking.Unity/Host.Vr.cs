@@ -46,19 +46,13 @@ namespace UniversalHeadTracking.Unity
             if (_scopes.Wait == _vr.Up) return;
             _scopes.Wait = _vr.Up;
             // What waited for a frame that is no longer drawn for the eyes.
-            RunWaiting();
+            _scopes.FinishWaiting();
         }
 
         private string RefuseVr()
         {
             string pipeline = CameraRig.RenderPipelineName();
             return (pipeline == null ? null : Vr.RefusePipeline(pipeline)) ?? _profile.NoInside;
-        }
-
-        private void RunWaiting()
-        {
-            _scopes.RunWaiting();
-            _scopes.ForgetWaiting();
         }
 
         // Before any camera draws.
@@ -72,7 +66,7 @@ namespace UniversalHeadTracking.Unity
             }
             _rig.Inside = false;
             _aim.Update();
-            RunWaiting();
+            _scopes.FinishWaiting();
             // The game's cameras draw this frame, so what it calls from here on is for them.
             _scopes.Wait = false;
         }
@@ -88,11 +82,10 @@ namespace UniversalHeadTracking.Unity
                 bool there = _vr.LookAgain();
                 if (!_rig.Inside) _vr.ShowScreen();
                 else if (there) DrawVr();
-                else _scopes.RunWaiting();
             }
             finally
             {
-                _scopes.ForgetWaiting();
+                _scopes.FinishWaiting();
                 // The game's scripts may run before the host does in the next frame.
                 _scopes.Wait = _vr.Up;
                 _vr.GiveBack();
@@ -103,11 +96,7 @@ namespace UniversalHeadTracking.Unity
         private void DrawVr()
         {
             // The game's own code has run since the frame's gates were read. The last picture stays up.
-            if (!_vr.StillDraws(_rig) || !VrScale(out float scale) || !VrUpright())
-            {
-                _scopes.RunWaiting();
-                return;
-            }
+            if (!_vr.StillDraws(_rig) || !VrScale(out float scale) || !VrUpright()) return;
             Player one = _players[0];
             _rig.InsideScale = scale;
             _rig.InsideCorner = Mathf.Max(CameraRig.CornerOf(_vr.Lens(0)(1f, 2f)), CameraRig.CornerOf(_vr.Lens(1)(1f, 2f)));
