@@ -14,15 +14,18 @@
 // What 3D (stereo_view.h) decides without reading the engine, apart from it so that tests reach it.
 namespace uht::eyes {
 
-// 3D is on and is not drawn, for something that may pass: a menu has no scene, and neither has a level
-// that loads. None of it ends 3D. A player who sees none for long is told why, and told again when it is
-// back.
+// 3D is on and is not drawn, for something that may pass. None of it ends 3D. One that lasts gets a line in the
+// log, and another when 3D is back, at most once a minute. Times are in milliseconds, here and below.
 class Waiting {
 public:
     // One more frame that could have been drawn in 3D and was not. Whether its reason is to be told.
-    bool Frame() { return ++frames_ > kFrames && Tell(); }
+    bool Frame(std::uint64_t now) { return ++frames_ > kFrames && Tell(now); }
     // The same for a reason that has been waited out already.
-    bool Tell() { return !std::exchange(told_, true); }
+    bool Tell(std::uint64_t now) {
+        if (told_ || now < tellAgain_) return false;
+        tellAgain_ = now + kApartMs;
+        return told_ = true;
+    }
     // A frame was drawn in 3D. Whether that is to be told.
     bool Over() {
         frames_ = 0;
@@ -31,8 +34,10 @@ public:
 
 private:
     static constexpr int kFrames = 120;
+    static constexpr std::uint64_t kApartMs = 60000;
     int frames_ = 0;
     bool told_ = false;
+    std::uint64_t tellAgain_ = 0;
 };
 
 // What 3D has the engine make: a second LocalPlayer, and the picture of the eyes, whose outer that player is. The

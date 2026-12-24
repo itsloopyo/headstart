@@ -495,18 +495,24 @@ namespace {
 // 3D that cannot be drawn for now says so once it has lasted, and is back with the first frame that can be.
 void TestWaiting() {
     eyes::Waiting w;
+    std::uint64_t now = 5000;
     int told = 0;
-    for (int i = 0; i < 120; ++i) told += w.Frame();
+    for (int i = 0; i < 120; ++i) told += w.Frame(now += 16);
     CHECK(told == 0 && !w.Over());
-    for (int i = 0; i < 100000; ++i) told += w.Frame();
-    CHECK(told == 1 && !w.Tell());
+    for (int i = 0; i < 100000; ++i) told += w.Frame(now += 16);
+    CHECK(told == 1 && !w.Tell(now));
     CHECK(w.Over() && !w.Over());
     // A menu that is left before then is not worth a word, however many of them there are.
     for (int menu = 0; menu < 100; ++menu) {
-        for (int i = 0; i < 120; ++i) CHECK(!w.Frame());
+        for (int i = 0; i < 120; ++i) CHECK(!w.Frame(now += 16));
         CHECK(!w.Over());
     }
-    CHECK(w.Tell() && !w.Tell() && !w.Frame() && w.Over());
+    CHECK(w.Tell(now) && !w.Tell(now) && !w.Frame(now) && w.Over());
+    // On and off every second for ten minutes, it is a line of each a minute.
+    int back = 0;
+    told = 0;
+    for (int i = 0; i < 600; ++i) told += w.Tell(now += 1000), back += w.Over();
+    CHECK(told == 10 && back == 10);
 }
 
 // The second player lives by the picture that the engine's field points at.

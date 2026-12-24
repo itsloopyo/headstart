@@ -219,11 +219,11 @@ void Stereo::Refuse(const std::string& why) {
 }
 
 void Stereo::NotNow(const std::string& why) {
-    if (!Refused() && waiting_.Tell()) feature::Off("stereo", why);
+    if (!Refused() && waiting_.Tell(GetTickCount64())) log::Line("3d: the game is flat for now: %s", why.c_str());
 }
 
 void Stereo::MissedFrame(const std::string& why) {
-    if (!Refused() && waiting_.Frame()) feature::Off("stereo", why);
+    if (!Refused() && waiting_.Frame(GetTickCount64())) log::Line("3d: the game is flat for now: %s", why.c_str());
 }
 
 void Stereo::See(std::uintptr_t player) {
@@ -532,6 +532,7 @@ bool Stereo::Prepare(void* viewport) {
     }
     if (!target_.object) {
         if (settled) MakeTarget(size[0], size[1]);
+        else MissedFrame("the game's picture does not keep one size");
         return false;
     }
     if (!cu::Live(d_.objects, target_.object, target_.index)) throw std::runtime_error("the engine let go of the eyes' picture");
@@ -637,7 +638,7 @@ void* Stereo::Calc(std::uintptr_t player, void* family, void* location, void* ro
     }
     SetShare({});
     if (left && !scale) MissedFrame("the view the engine works out has no perspective that can be found in it");
-    if (scale && right && !Refused() && waiting_.Over()) feature::On("stereo");
+    if (scale && right && waiting_.Over()) log::Line("3d: the game is in 3D again");
     if (left && right) CheckViews(reinterpret_cast<std::uintptr_t>(left), reinterpret_cast<std::uintptr_t>(right));
     return left;
 }

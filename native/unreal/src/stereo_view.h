@@ -63,7 +63,8 @@ public:
     bool Wanted();
     // 3D is off for good, for `why`, which will not change while the game runs. Any thread; said once.
     void Refuse(const std::string& why);
-    // Game thread: 3D is not drawn for now, for `why`, which has lasted. It comes back by itself.
+    // Game thread: 3D is not drawn for now, for `why`, which has lasted. It comes back by itself, so it is a line in the
+    // log and nothing that HeadStart takes for a game without 3D.
     void NotNow(const std::string& why);
 
     // Game thread, in place of the engine's Draw: calls `draw`, in 3D where that is wanted and ready.
