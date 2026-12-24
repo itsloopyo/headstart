@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 #include <utility>
 
@@ -21,6 +22,8 @@ namespace log = ::cameraunlock::logging;
 
 // Application.targetFrameRate for as quick as it goes, and no value a game would choose.
 constexpr int kUnlimited = 32749;
+
+bool Among(const std::vector<il::Object*>& cameras, il::Object* cam) { return std::ranges::find(cameras, cam) != cameras.end(); }
 
 }  // namespace
 
@@ -129,8 +132,9 @@ bool Vr::TakeScene(const std::vector<il::Object*>& follow) {
     const std::vector<il::Object*>& cameras = screen_->All();
     const StereoLayers layers = StereoLayers::Of(screen_->Depths(), screen_->Flat());
     const std::size_t scene = !screen_->OnePicture() ? 0 : layers.scene == 0 || !scriptable_ ? layers.scene : cameras.size();
+    CollectStackedHud(follow);
     CollectViews(follow, scene);
-    const bool ours = std::ranges::find(views_, follow.front()) != views_.end();
+    const bool ours = Among(views_, follow.front());
     const bool lenses = !ours || HaveLenses();
     if (lenses) Say(scene, ours);
     if (!ours || !lenses) {
@@ -147,11 +151,37 @@ bool Vr::TakeScene(const std::vector<il::Object*>& follow) {
         // With none of its cameras on, the pipeline draws nothing and clears nothing.
         pipelineUi_->Take();
         vr_->ClearScreen();
+        if (stackedHud_.empty()) return true;
+        HoldClear(calls_->Depth(follow.front()));
+        calls_->SetRect(clear_, calls_->Rect(follow.front()));
+        stacks_->Stack(clear_, stackedHud_);
         return true;
     }
     for (std::size_t i = scene; i < cameras.size(); ++i) screen_->TakeOffHdr(cameras[i]);
     HoldClear(layers.splitDepth);
     return true;
+}
+
+void Vr::CollectStackedHud(const std::vector<il::Object*>& follow) {
+    stackedHud_.clear();
+    if (!stacks_) return;
+    const auto goesWithHead = [&](il::Object* cam) {
+        return std::ranges::any_of(follow, [&](il::Object* f) { return Among(engine_.ComponentsInChildren(f, engine_.CameraClass(), true), cam); });
+    };
+    const std::vector<il::Object*>& cameras = screen_->All();
+    const Rect view = calls_->Rect(follow.front());
+    for (il::Object* under : cameras) {
+        // What is stacked over a camera draws where that one does, and a map in a corner has a HUD of its own.
+        if (stacks_->DrawnWithAnother(under) || calls_->Rect(under) != view) continue;
+        // Before anything with depth is drawn, a flat camera draws a background.
+        bool scene = !engine_.Orthographic(under);
+        for (il::Object* c : stacks_->Over(under)) {
+            Stacked s{.orthographic = engine_.Orthographic(c), .post = stacks_->Post(c), .cullingMask = calls_->CullingMask(c)};
+            if (scene && IsHud(s)) s.goesWithHead = goesWithHead(c);
+            if (scene && IsHud(s) && Among(cameras, c) && !Among(stackedHud_, c)) stackedHud_.push_back(c);
+            scene = scene || !s.orthographic;
+        }
+    }
 }
 
 // Those that draw into textures come first, as in Unity's own frame, whatever their depths: the scene has their pictures in it.
@@ -169,7 +199,8 @@ void Vr::CollectViews(const std::vector<il::Object*>& follow, std::size_t scene)
         views_.insert(views_.begin() + at, c);
     }
     toScreen_.assign(views_.size(), false);
-    views_.insert(views_.end(), screen_->All().begin(), screen_->All().begin() + static_cast<std::ptrdiff_t>(scene));
+    std::copy_if(screen_->All().begin(), screen_->All().begin() + static_cast<std::ptrdiff_t>(scene), std::back_inserter(views_),
+                 [this](il::Object* c) { return !Among(stackedHud_, c); });
     toScreen_.resize(views_.size(), true);
     for (il::Object* c : views_) viewHolds_.emplace_back(rt_.Api(), c);
 }
@@ -193,13 +224,15 @@ void Vr::Say(std::size_t scene, bool ours) {
     asked.insert(asked.end(), screen_->All().begin(), screen_->All().end());
     if (asked == asked_) return;
     asked_ = std::move(asked);
-    const auto named = [this](const std::vector<il::Object*>& cams, std::size_t from, auto&& more) {
+    const auto named = [this](const std::vector<il::Object*>& cams, auto&& more) {
         std::string names;
-        for (std::size_t i = from; i < cams.size(); ++i) names += (names.empty() ? "" : ", ") + engine_.Name(cams[i]) + more(i);
+        for (std::size_t i = 0; i < cams.size(); ++i) names += (names.empty() ? "" : ", ") + engine_.Name(cams[i]) + more(i);
         return names;
     };
-    const std::string hud = named(screen_->All(), scene, [](std::size_t) { return ""; });
-    const std::string views = named(views_, 0, [this](std::size_t i) { return toScreen_[i] ? "" : " (into a texture)"; });
+    std::vector<il::Object*> huds(screen_->All().begin() + static_cast<std::ptrdiff_t>(scene), screen_->All().end());
+    if (scene != 0) huds.insert(huds.end(), stackedHud_.begin(), stackedHud_.end());
+    const std::string hud = named(huds, [](std::size_t) { return ""; });
+    const std::string views = named(views_, [this](std::size_t i) { return toScreen_[i] ? "" : " (into a texture)"; });
     const std::string line = scene == 0 ? "vr: no camera draws a scene across the screen, so the picture is flat; the cameras: " + hud
                              : !ours    ? "vr: the scene is not drawn by the camera the head moves, so the picture is flat; what draws it: " + views
                                         : "vr: drawn for each eye: " + views + "; the HUD's: " + (hud.empty() ? "none" : hud);
@@ -208,7 +241,7 @@ void Vr::Say(std::size_t scene, bool ours) {
 
 void Vr::HoldClear(float depth) {
     if (!clear_ || rt_.Destroyed(clear_)) {
-        clear_ = calls_->MakeEmptyCamera();
+        clear_ = calls_->MakeEmptyCamera(stacks_ ? stacks_->Data() : nullptr);
         clearHold_ = GcHold(rt_.Api(), clear_);
         vr_->ClearsTo(clear_, {0, 0, 0, 0});
         calls_->SetRect(clear_, {0, 0, 1, 1});
@@ -236,7 +269,7 @@ bool Vr::StillDraws(il::Object* cam) {
         views_.erase(views_.begin() + at);
         toScreen_.erase(toScreen_.begin() + at);
     }
-    return std::ranges::find(views_, cam) != views_.end();
+    return Among(views_, cam);
 }
 
 bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, const std::function<void(const Placed& head)>& eachEye,
@@ -256,6 +289,12 @@ bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, co
                 paths_.push_back({c, path});
                 calls_->SetRenderingPath(c, kPlayerSettings);
             }
+            // URP leaves out of a stack what is off.
+            for (il::Object* c : stackedHud_) {
+                if (rt_.Destroyed(c) || !calls_->ActiveAndEnabled(c)) continue;
+                calls_->SetEnabled(c, false);
+                quiet_.push_back(c);
+            }
             eyes_->Begin(follow, views_, toScreen_, stand.nearest);
             for (int eye = 0; drew && eye < 2; ++eye) {
                 drew = DrawEye(eye, at[eye], [&] { eachEye(head); });
@@ -263,10 +302,14 @@ bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, co
             }
         },
         [&] {
-            eyes_->End();
-            for (const Path& p : paths_)
-                if (!rt_.Destroyed(p.cam)) calls_->SetRenderingPath(p.cam, p.path);
-            paths_.clear();
+            DrawAndPutBack([&] { eyes_->End(); }, [&] {
+                for (const Path& p : paths_)
+                    if (!rt_.Destroyed(p.cam)) calls_->SetRenderingPath(p.cam, p.path);
+                paths_.clear();
+                for (il::Object* c : quiet_)
+                    if (!rt_.Destroyed(c)) calls_->SetEnabled(c, true);
+                quiet_.clear();
+            });
         });
     return drew;
 }

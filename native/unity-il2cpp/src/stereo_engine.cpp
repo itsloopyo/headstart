@@ -125,7 +125,7 @@ std::vector<il::Object*> StereoEngine::Cameras(GcHold& hold) const {
     return {items, items + il::Length(array)};
 }
 
-il::Object* StereoEngine::MakeEmptyCamera() const {
+il::Object* StereoEngine::MakeEmptyCamera(il::Class* with) const {
     const il::Api& api = rt_.Api();
     il::Object* go = api.object_new(gameObject_);
     Call<void>(newGameObject_, go, api.string_new("Headstart 3D"));
@@ -137,6 +137,7 @@ il::Object* StereoEngine::MakeEmptyCamera() const {
     orthographicSet_.On<void>(cam, true);
     SetRect(cam, {0, 0, kCorner / static_cast<float>(ScreenWidth()), kCorner / static_cast<float>(ScreenHeight())});
     SetHdr(cam, false);
+    if (with) Call<il::Object*>(addComponent_, go, engine_.TypeObject(with));
     return cam;
 }
 

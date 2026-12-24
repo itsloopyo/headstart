@@ -8,12 +8,6 @@
 #include "stereo_layers.h"
 
 namespace uht::unity {
-namespace {
-
-// A camera that draws the UI layer (5) alone.
-constexpr int kUiLayerOnly = 1 << 5;
-
-}  // namespace
 
 void ScreenCameras::Collect(il::Object* ours) {
     all_.clear();
@@ -25,7 +19,7 @@ void ScreenCameras::Collect(il::Object* ours) {
         const float depth = calls_.Depth(c);
         std::ptrdiff_t at = std::ssize(all_);
         while (at > 0 && depths_[static_cast<std::size_t>(at - 1)] > depth) --at;
-        const bool flat = engine_.Orthographic(c) || calls_.CullingMask(c) == kUiLayerOnly;
+        const bool flat = engine_.Orthographic(c) || calls_.CullingMask(c) == kUiLayer;
         all_.insert(all_.begin() + at, c);
         depths_.insert(depths_.begin() + at, depth);
         flat_.insert(flat_.begin() + at, flat);

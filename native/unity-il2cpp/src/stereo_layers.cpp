@@ -22,8 +22,6 @@ bool HasDepthBeneath(const std::vector<float>& depths, const std::vector<bool>& 
     return false;
 }
 
-bool Same(const Rect& a, const Rect& b) { return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height; }
-
 float Area(const Rect& v) { return v.width * v.height; }
 
 bool InTheMiddle(const Rect& v) { return std::fabs(v.x + v.width / 2 - 0.5f) < 0.01f && std::fabs(v.y + v.height / 2 - 0.5f) < 0.01f; }
@@ -64,7 +62,7 @@ bool OnePicture(const std::vector<Rect>& views) {
     if (main == views.end()) return false;
     float others = 0;
     for (auto v = views.begin(); v != views.end(); ++v) {
-        const auto same = [v](const Rect& other) { return Same(*v, other); };
+        const auto same = [v](const Rect& other) { return *v == other; };
         if (!InTheMiddle(*v) && !same(*main) && std::none_of(views.begin(), v, same)) others += Area(*v);
     }
     return others < 0.25f * Area(*main);

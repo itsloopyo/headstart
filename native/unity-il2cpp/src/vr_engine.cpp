@@ -61,9 +61,9 @@ VrEngine::VrEngine(Runtime& rt, const Engine& engine, bool builtIn) : rt_(rt) {
     il::Class* application = rt.Require(kCoreModule, "UnityEngine", "Application");
     frameRate_ = Static(application, "get_targetFrameRate", {}, "UnityEngine.Application::get_targetFrameRate");
     frameRateSet_ = Static(application, "set_targetFrameRate", {whole}, "UnityEngine.Application::set_targetFrameRate");
-    if (!builtIn) return;
     clearSet_ = Instance(camera, "set_clearFlags", {"UnityEngine.CameraClearFlags"});
     backgroundSet_ = Instance(camera, "set_backgroundColor", {"UnityEngine.Color"});
+    if (!builtIn) return;
     path_ = Instance(camera, "get_actualRenderingPath");
     antiAliasing_ = Static(rt.Require(kCoreModule, "UnityEngine", "QualitySettings"), "get_antiAliasing", {}, "UnityEngine.QualitySettings::get_antiAliasing");
 }

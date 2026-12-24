@@ -12,6 +12,7 @@ namespace uht::unity {
 // A part of the screen, 0 to 1 from its bottom left; UnityEngine.Rect.
 struct Rect {
     float x, y, width, height;
+    bool operator==(const Rect&) const = default;
 };
 
 // Which of the cameras that draw to the screen draw the scene, which is drawn once for each eye,
@@ -91,6 +92,23 @@ void DrawAndPutBack(Draw&& draw, PutBack&& putBack) {
     }
     putBack();
 }
+
+// The layer Unity puts the UI on.
+inline constexpr int kUiLayer = 1 << 5;
+
+// A camera that URP stacks over the scene's.
+struct Stacked {
+    bool orthographic = false;
+    // It is under a camera the head moves, or is one, so each eye has its own view through it.
+    bool goesWithHead = false;
+    // It runs post-processing, which works on all that is beneath it.
+    bool post = false;
+    int cullingMask = 0;
+};
+
+// Whether it draws the HUD, which a headset shows on a panel, and not a part of what each eye sees. One that goes
+// with the head may draw prompts that stand in the world, or the gun together with the ammo count on it.
+constexpr bool IsHud(const Stacked& c) { return !c.post && (c.orthographic || (!c.goesWithHead && (c.cullingMask & kUiLayer) != 0)); }
 
 // Whether a kind of anti-aliasing or of upscaling, by the name it has in one of Unity's lists, works from the frame
 // before: TemporalAntiAliasing, TemporalAntialiasing, Taa in the first post-processing stack, and URP's STP.

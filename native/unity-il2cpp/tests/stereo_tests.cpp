@@ -144,6 +144,23 @@ void Layers() {
     CHECK(StereoLayers::Of({1, std::nextafter(1.0f, 2.0f)}, {false, true}).scene == 2);
 }
 
+// URP's cameras stacked over the scene's.
+void StackedHuds() {
+    constexpr int world = 1 << 24, uiAndOne = kUiLayer | 1 << 23;
+    // Gang Beasts' pause menu, which has a layer of its own beside the UI's, and the camera that draws one layer of its world.
+    CHECK(IsHud({.cullingMask = uiAndOne}));
+    CHECK(!IsHud({.cullingMask = world}));
+    // The gun's, with the UI layer on it.
+    CHECK(!IsHud({.goesWithHead = true, .cullingMask = uiAndOne}));
+    // Prompts that stand in the world, drawn over it.
+    CHECK(!IsHud({.goesWithHead = true, .cullingMask = kUiLayer}));
+    // An orthographic one shows both eyes the same wherever it hangs.
+    CHECK(IsHud({.orthographic = true, .goesWithHead = true, .cullingMask = world}));
+    // What it runs over the picture is the scene's.
+    CHECK(!IsHud({.post = true, .cullingMask = uiAndOne}));
+    CHECK(!IsHud({.orthographic = true, .post = true, .cullingMask = kUiLayer}));
+}
+
 void HudsUnderTheScene() {
     float over = 0;
     // The Forest: the world, the HUD, the prompts that stand in the world.
@@ -357,6 +374,7 @@ void RunStereoTests() {
     Routes();
     EngineCalls();
     Layers();
+    StackedHuds();
     HudsUnderTheScene();
     Views();
     EyeMoves();

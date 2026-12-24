@@ -31,7 +31,8 @@ namespace uht::unity {
 // Seams/Vr.cs.
 //
 // A scriptable pipeline draws the HUD's cameras into the scene's own picture, so there the eyes have those as well,
-// and the HUD is the canvases that lie over the screen.
+// and the HUD is the canvases that lie over the screen. URP's stacked cameras that draw the HUD are the exception: they
+// can be stacked over another camera, and are, over one of ours that draws nothing.
 class Vr {
 public:
     struct Game {
@@ -106,6 +107,7 @@ private:
     // Why it cannot, or empty.
     std::string Prepare();
     void Stop();
+    void CollectStackedHud(const std::vector<il::Object*>& follow);
     void CollectViews(const std::vector<il::Object*>& follow, std::size_t scene);
     bool HaveLenses();
     void Say(std::size_t scene, bool ours);
@@ -153,6 +155,10 @@ private:
     std::vector<GcHold> viewHolds_;
     // They are off for the game's own frame.
     bool resting_ = false;
+    // URP's stacked cameras that draw the HUD, which `screen_` keeps.
+    std::vector<il::Object*> stackedHud_;
+    // Those that are off while the eyes are drawn.
+    std::vector<il::Object*> quiet_;
     // Between TakeScene and GiveBack.
     bool holds_ = false;
     // Under HDRP, those with a rendering path of their own.
@@ -161,7 +167,7 @@ private:
         int path;
     };
     std::vector<Path> paths_;
-    // The built-in pipeline's: a camera of ours that clears the screen in the scene's place, to nothing.
+    // A camera of ours that clears the screen in the scene's place, to nothing. In URP, only under a stacked HUD.
     il::Object* clear_ = nullptr;
     GcHold clearHold_;
     // Application.targetFrameRate as the game has it, while ours stands in for it.

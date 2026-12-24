@@ -123,8 +123,9 @@ public:
     Vector3 LocalPosition(il::Object* transform) const { return localPosition_.On<Vector3>(transform); }
     void SetLocalPosition(il::Object* transform, const Vector3& p) const { localPositionSet_.On<void>(transform, p); }
 
-    // A camera that draws nothing, in the corner of the screen, not yet enabled. No scene holds it.
-    il::Object* MakeEmptyCamera() const;
+    // A camera that draws nothing, in the corner of the screen, not yet enabled. No scene holds it. `with` is a
+    // component it is to have beside it.
+    il::Object* MakeEmptyCamera(il::Class* with = nullptr) const;
 
     // No scene holds it, and a scene load leaves it alone.
     void Hide(il::Object* o) const { hideFlagsSet_.On<void>(o, kHideAndDontSave); }

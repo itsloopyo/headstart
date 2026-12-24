@@ -24,6 +24,12 @@ public:
     // Before `under` is drawn with Camera.Render: gives those stacked over it their canvases. For a camera that is
     // not drawn after all they would still be there in the next frame, and be drawn twice.
     void EmitCanvases(il::Object* under) const;
+    // Whether it runs post-processing.
+    bool Post(il::Object* cam) const;
+    // UniversalAdditionalCameraData, without which a camera has nothing stacked over it.
+    il::Class* Data() const { return data_; }
+    // Stacks `over` on a camera of ours, in place of what was there.
+    void Stack(il::Object* ours, const std::vector<il::Object*>& over) const;
 
 private:
     Runtime& rt_;
@@ -34,6 +40,8 @@ private:
     il::Field* kind_ = nullptr;
     // The cameras stacked over one.
     il::Field* stack_ = nullptr;
+    il::Field* post_ = nullptr;
+    il::Field* renderer_ = nullptr;
     // Gives a camera the canvases it shows, which Unity does itself for a frame's cameras and for the one that
     // Camera.Render draws, and not for those stacked over that one.
     StaticMember emit_;

@@ -38,9 +38,10 @@ public:
     void SetCulling(il::Object* cam, const Matrix4x4& m) const { cullingSet_.On<void>(cam, m); }
     void ResetCulling(il::Object* cam) const { cullingReset_.On<void>(cam); }
     void ResetView(il::Object* cam) const { viewReset_.On<void>(cam); }
-    // Clears its part of the picture to a color, where it otherwise draws a sky. The built-in pipeline's only, as are the next two.
+    // Clears its part of the picture to a color, where it otherwise draws a sky.
     void ClearsTo(il::Object* cam, const Color& c) const;
-    // Whether it lights what the camera draws once that is drawn, which it does with one sample to a pixel.
+    // Whether it lights what the camera draws once that is drawn, which it does with one sample to a pixel. The
+    // built-in pipeline's only, as is the next.
     bool Deferred(il::Object* cam) const;
     // The samples to a pixel of the game's own screen.
     int AntiAliasing() const { return antiAliasing_.Call<int>(); }

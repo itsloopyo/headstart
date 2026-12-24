@@ -15,7 +15,6 @@ namespace {
 constexpr Rect kWhole{0, 0, 1, 1};
 
 bool Same(const Matrix4x4& a, const Matrix4x4& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; }
-bool Same(const Rect& a, const Rect& b) { return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height; }
 
 }  // namespace
 
@@ -87,7 +86,7 @@ void VrEyes::Begin(const std::vector<il::Object*>& follow, const std::vector<il:
     for (std::size_t i = 0; i < views.size(); ++i) {
         Own& o = Remember(views[i]);
         o.toScreen = toScreen[i];
-        if (o.toScreen && Same(o.part, bars)) calls_.SetRect(o.cam, kWhole);
+        if (o.toScreen && o.part == bars) calls_.SetRect(o.cam, kWhole);
     }
     for (Own& o : own_) o.eyeNear = std::min(o.cam == follow.front() ? nearest.first : o.nearPlane, nearest.most);
 }
