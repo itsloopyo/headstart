@@ -928,6 +928,9 @@ struct Gpu12 {
         queue->ExecuteCommandLists(1, lists);
         last = lists[0];
         kept.push_back(list);
+        Finish();
+    }
+    void Finish() {
         Must(queue->Signal(fence.Get(), ++done), "Signal");
         Must(fence->SetEventOnCompletion(done, nullptr), "SetEventOnCompletion");
     }
@@ -1034,6 +1037,8 @@ struct Game12 : Game {
     ComPtr<ID3D12Resource> back = gpu12.Texture(blank);
 
     using Game::Game;
+    // The presenter's last frame may still be on its way into the back buffer.
+    ~Game12() { gpu12.Finish(); }
     bool Show12(const uht::view::Mark& mark = {}) { return presenter12.Present(gpu12.device.Get(), gpu12.queue.Get(), back.Get(), mark); }
     // Both eyes in one picture: the left red, the right blue, white across the top of each.
     static Image Eyes(bool upsideDown) {
