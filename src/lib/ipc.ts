@@ -453,7 +453,7 @@ export interface SettingsView {
 }
 
 /** How the two eyes' pictures are drawn for the display. */
-export type StereoOutput = "half-side-by-side" | "full-side-by-side" | "top-bottom" | "row-interleaved" | "red-cyan" | "steamvr";
+export type StereoOutput = "half-side-by-side" | "full-side-by-side" | "top-bottom" | "row-interleaved" | "red-cyan" | "openxr" | "steamvr";
 
 /** Games drawn in 3D, for every game Headstart is in at once. */
 export interface StereoSettings {
@@ -477,10 +477,14 @@ export interface StereoSettings {
 export type HeadsetView =
   /** `other_version`: the game has another version of HeadStart loaded, whose picture this one cannot read. `not_answering`: SteamVR does not answer. */
   | { kind: "windows_only" | "off" | "not_installed" | "not_running" | "waiting" | "untracked" | "other_version" | "not_answering" }
+  /** OpenXR alone. `unseen`: the runtime wants no pictures and says nothing of it. `closed`: the player closed HeadStart in the headset's own menu. */
+  | { kind: "looking" | "no_runtime" | "no_headset" | "resting" | "unseen" | "closed" | "runtime_not_answering" }
+  /** The player is inside the game, or its flat picture is on a screen in front of them. */
+  | { kind: "inside" | "on_screen"; pid: number }
   /** `other_tracker`: the headset is followed, and another tracker sends the head in its place. */
   | { kind: "showing"; pid: number; other_tracker: boolean }
-  /** `reason` is English: SteamVR's own words, Windows' or HeadStart's. */
-  | { kind: "failed"; reason: string };
+  /** `reason` is English: SteamVR's own words, the OpenXR runtime's, Windows' or HeadStart's. After `lost` the headset is looked for again. */
+  | { kind: "failed" | "lost"; reason: string };
 
 interface BoxArtSettings {
   /** Whether the Games page offers to download missing box art. */

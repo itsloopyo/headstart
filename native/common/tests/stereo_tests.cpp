@@ -587,10 +587,10 @@ void TestPresenter() {
     CHECK(g.presenter->Failure().empty());
 }
 
-// What HeadStart's SteamVR screen reads (src-tauri): the picture by its handle, both eyes at full width.
+// What HeadStart shows in a headset (crates/headstart-headset): the picture by its handle, both eyes at full width.
 void TestShared() {
     std::printf("-- the picture shared with HeadStart\n");
-    Game g("Enabled=true\nOutput=steamvr\nDepth=2.5\n");
+    Game g("Enabled=true\nOutput=headset\nDepth=2.5\n");
     const std::optional<Plan> plan = g.presenter->Begin(1.0);
     g.Draw({Step::Left, Step::Hud, Step::Right}, plan->slot);
     CHECK(g.Show());
@@ -1837,7 +1837,7 @@ void TestResized12() {
 // HeadStart opens the headset's picture on a Direct3D 11 device of its own, whatever the game draws with.
 void TestShared12() {
     std::printf("-- a Direct3D 12 game's picture shared with HeadStart\n");
-    Game12 g("Enabled=true\nOutput=steamvr\nDepth=2.5\n");
+    Game12 g("Enabled=true\nOutput=headset\nDepth=2.5\n");
     const auto eyes = g.gpu12.Texture(Game12::Eyes(false));
     Pictures12 p;
     p.eyes = eyes.Get();
@@ -1884,7 +1884,7 @@ void TestSettings() {
     CHECK(Parse("") == Settings{} && !Parse("").enabled);
     const Settings s = Parse("; 3D\r\n[Stereo]\r\nEnabled=true\r\nOutput=top-bottom\r\nDepth=3.5\r\nPopOut=0.5\r\nHudDepth=-1\r\nSwapEyes=true\r\n");
     CHECK(s.enabled && s.output == Output::TopBottom && Near(s.depth, 3.5) && Near(s.popOut, 0.5) && Near(s.hudDepth, -1) && s.swapEyes);
-    for (const Output o : {Output::HalfSideBySide, Output::FullSideBySide, Output::TopBottom, Output::RowInterleaved, Output::RedCyan, Output::SteamVr})
+    for (const Output o : {Output::HalfSideBySide, Output::FullSideBySide, Output::TopBottom, Output::RowInterleaved, Output::RedCyan, Output::Headset})
         CHECK(OutputNamed(OutputName(o)) == o);
     for (const char* bad : {"Enabled=yes", "Output=3dtv", "Depth=0", "Depth=nan", "Depth=2x", "PopOut=9", "Colour=red", "Enabled"})
         CHECK(Throws([&] { Parse(bad); }));

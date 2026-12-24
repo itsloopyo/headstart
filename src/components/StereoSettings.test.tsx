@@ -62,7 +62,8 @@ describe("the 3D settings", () => {
       ["top-bottom", "Top and bottom"],
       ["row-interleaved", "Row interleaved"],
       ["red-cyan", "Red and cyan glasses"],
-      ["steamvr", "VR headset (SteamVR)"],
+      ["openxr", "VR headset, inside the game"],
+      ["steamvr", "VR headset, on a screen (SteamVR)"],
     ]);
     expect(help("output")).toBe("Draws each eye's picture at half width, the left eye's on the left, for a display set to its side-by-side 3D mode.");
     ipcMock.changeSettings.mockResolvedValue(view({ output: "red-cyan" }));
@@ -125,11 +126,11 @@ describe("the 3D settings for a VR headset", () => {
   const status = () => container.querySelector('[role="status"]')?.textContent;
   const follow = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="stereo-headset_tracking-label"]');
   const running = (pid: number, title: string) => ({ pid, title, name: "Fear.exe" }) as GameRow;
-  const says = async (headset: HeadsetView, games: GameRow[] = []) => {
+  const says = async (headset: HeadsetView, games: GameRow[] = [], output: "steamvr" | "openxr" = "steamvr") => {
     ipcMock.headsetState.mockResolvedValue(headset);
     act(() => root.unmount());
     root = createRoot(container);
-    await show({ enabled: true, output: "steamvr" }, games);
+    await show({ enabled: true, output }, games);
     return status();
   };
 
@@ -149,7 +150,7 @@ describe("the 3D settings for a VR headset", () => {
     expect(await says({ kind: "windows_only" })).toBe("HeadStart shows games in a headset on Windows only.");
     expect(await says({ kind: "not_installed" })).toBe("SteamVR is not installed. Install it from Steam.");
     expect(await says({ kind: "waiting" })).toBe("Waiting for a game that draws in 3D.");
-    expect(await says({ kind: "untracked" })).toBe("SteamVR does not track the headset yet. Put it on.");
+    expect(await says({ kind: "untracked" })).toBe("The headset is not tracked yet. Put it on.");
     expect(await says({ kind: "other_version" })).toBe("The game has a different version of HeadStart loaded. Restart the game to show it in the headset.");
     expect(await says({ kind: "not_answering" })).toBe("SteamVR does not answer, so the headset shows no game. Restart SteamVR.");
     expect(await says({ kind: "failed", reason: "Hmd Not Found (108)" })).toBe("The headset shows no game.Hmd Not Found (108)");
@@ -160,6 +161,24 @@ describe("the 3D settings for a VR headset", () => {
     expect(await says({ kind: "showing", pid: 7, other_tracker: true }, [running(7, "F.E.A.R.")])).toBe(
       "Showing F.E.A.R. in the headset. Another tracker is sending, so the head movement comes from that one.",
     );
+  });
+
+  it("say how it is with a headset the player is inside the game with, which has no switch for its movement", async () => {
+    const openxr = (headset: HeadsetView, games?: GameRow[]) => says(headset, games, "openxr");
+    expect(await openxr({ kind: "looking" })).toBe("Looking for your headset.");
+    expect(help("output")).toContain("Puts you inside the game");
+    expect(follow()).toBeNull();
+    expect(await openxr({ kind: "no_runtime" })).toBe("No OpenXR runtime is set on this PC. Choose one in your headset's software, such as Virtual Desktop or SteamVR.");
+    expect(await openxr({ kind: "no_headset" })).toBe("No headset found. Connect yours to this PC.");
+    expect(await openxr({ kind: "resting" })).toBe("The headset is not on your head, or it is showing something else.");
+    expect(await openxr({ kind: "unseen" })).toBe("Nothing from HeadStart is seen in the headset. Check that it is still connected to this PC.");
+    expect(await openxr({ kind: "closed" })).toBe("You closed HeadStart in the headset. It comes back with the next game you start.");
+    expect(await openxr({ kind: "runtime_not_answering" })).toBe("Your headset's software does not answer, so the headset shows no game. Restart that software.");
+    expect(await openxr({ kind: "lost", reason: "ERROR_INSTANCE_LOST" })).toBe("HeadStart lost the headset and is looking for it again.ERROR_INSTANCE_LOST");
+    const games = [running(7, "Superliminal")];
+    expect(await openxr({ kind: "inside", pid: 7 }, games)).toBe("You are inside Superliminal.");
+    expect(await openxr({ kind: "on_screen", pid: 7 }, games)).toBe("Showing Superliminal on a screen in the headset.");
+    expect(await openxr({ kind: "inside", pid: 7 })).toBeUndefined();
   });
 
   it("follow the state each second while the window is on screen", async () => {

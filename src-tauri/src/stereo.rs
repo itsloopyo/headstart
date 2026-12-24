@@ -27,11 +27,15 @@ pub enum Output {
     TopBottom,
     RowInterleaved,
     RedCyan,
+    /// A VR headset with the player inside the game.
+    Openxr,
+    /// A VR headset with the game on a screen.
     Steamvr,
 }
 
 impl Output {
-    /// The backends' name for it (native/common/src/stereo/stereo_packing.h).
+    /// The backends' name for it (native/common/src/stereo/stereo_packing.h). A game hands its
+    /// picture to HeadStart for a headset, and HeadStart is what shows it there.
     fn name(self) -> &'static str {
         match self {
             Output::HalfSideBySide => "half-side-by-side",
@@ -39,7 +43,7 @@ impl Output {
             Output::TopBottom => "top-bottom",
             Output::RowInterleaved => "row-interleaved",
             Output::RedCyan => "red-cyan",
-            Output::Steamvr => "steamvr",
+            Output::Openxr | Output::Steamvr => "headset",
         }
     }
 }
@@ -108,25 +112,26 @@ mod tests {
     }
 
     #[test]
-    fn every_output_is_written_by_the_name_the_settings_and_the_page_have_for_it() {
-        for (output, name) in [
-            (Output::HalfSideBySide, "half-side-by-side"),
-            (Output::FullSideBySide, "full-side-by-side"),
-            (Output::TopBottom, "top-bottom"),
-            (Output::RowInterleaved, "row-interleaved"),
-            (Output::RedCyan, "red-cyan"),
-            (Output::Steamvr, "steamvr"),
+    fn every_output_has_the_backends_name_for_it_and_the_settings() {
+        for (output, name, kept) in [
+            (Output::HalfSideBySide, "half-side-by-side", "half-side-by-side"),
+            (Output::FullSideBySide, "full-side-by-side", "full-side-by-side"),
+            (Output::TopBottom, "top-bottom", "top-bottom"),
+            (Output::RowInterleaved, "row-interleaved", "row-interleaved"),
+            (Output::RedCyan, "red-cyan", "red-cyan"),
+            (Output::Openxr, "headset", "openxr"),
+            (Output::Steamvr, "headset", "steamvr"),
         ] {
             let text = Stereo { output, ..Stereo::default() }.text();
             assert!(text.contains(&format!("\nOutput={name}\n")), "{text}");
-            assert_eq!(serde_json::to_value(output).unwrap(), name);
+            assert_eq!(serde_json::to_value(output).unwrap(), kept);
         }
     }
 
     #[test]
     fn numbers_are_written_with_a_point_and_no_exponent() {
         let s = Stereo { enabled: true, output: Output::Steamvr, depth: 5.75, pop_out: 0.2, hud_depth: -0.00001, swap_eyes: true };
-        assert_eq!(s.text(), "[Stereo]\nEnabled=true\nOutput=steamvr\nDepth=5.75\nPopOut=0.2\nHudDepth=-0.00001\nSwapEyes=true\n");
+        assert_eq!(s.text(), "[Stereo]\nEnabled=true\nOutput=headset\nDepth=5.75\nPopOut=0.2\nHudDepth=-0.00001\nSwapEyes=true\n");
     }
 
     #[test]

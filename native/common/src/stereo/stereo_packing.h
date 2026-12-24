@@ -26,7 +26,7 @@ enum class Packing : int {
 };
 
 // What the player's display takes ([Stereo] Output).
-enum class Output { HalfSideBySide, FullSideBySide, TopBottom, RowInterleaved, RedCyan, SteamVr };
+enum class Output { HalfSideBySide, FullSideBySide, TopBottom, RowInterleaved, RedCyan, Headset };
 
 inline std::optional<Output> OutputNamed(std::string_view name) {
     if (name == "half-side-by-side") return Output::HalfSideBySide;
@@ -34,7 +34,7 @@ inline std::optional<Output> OutputNamed(std::string_view name) {
     if (name == "top-bottom") return Output::TopBottom;
     if (name == "row-interleaved") return Output::RowInterleaved;
     if (name == "red-cyan") return Output::RedCyan;
-    if (name == "steamvr") return Output::SteamVr;
+    if (name == "headset") return Output::Headset;
     return std::nullopt;
 }
 
@@ -45,7 +45,7 @@ inline const char* OutputName(Output o) {
         case Output::TopBottom: return "top-bottom";
         case Output::RowInterleaved: return "row-interleaved";
         case Output::RedCyan: return "red-cyan";
-        case Output::SteamVr: return "steamvr";
+        case Output::Headset: return "headset";
     }
     return "?";
 }
@@ -56,7 +56,7 @@ inline bool SplitsPicture(Packing p) { return p == Packing::HalfSideBySide || p 
 
 // Whether the display takes both eyes at full width, which no window of the game's size holds: they go
 // into a picture of our own, and the game's window shows one eye.
-inline bool IsWide(Output o) { return o == Output::FullSideBySide || o == Output::SteamVr; }
+inline bool IsWide(Output o) { return o == Output::FullSideBySide || o == Output::Headset; }
 
 // Where the point (x, y) of one eye's picture is in the packed one, both 0 to 1 from the top left.
 struct Point {

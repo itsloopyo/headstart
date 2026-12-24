@@ -486,7 +486,7 @@ player sees your reason.
 | `crates/headstart-core/` | Engine detection, manifests, profile matching, injection, the OpenTrack receiver, stores, mouse look and packages |
 | `crates/headstart-cli/` | The command line |
 | `crates/headstart-webcam/` | The webcam tracker's camera, session and sender |
-| `crates/headstart-headset/` | 3D in a VR headset: the game's picture on a SteamVR overlay, and the headset's movement as head tracking |
+| `crates/headstart-headset/` | Games in a VR headset: the picture on a SteamVR overlay with the headset's movement as head tracking, or the player inside the game through OpenXR |
 | `crates/headstart-camera/` | HeadStart Camera: the frames for other apps, and setting the camera up on Windows and Linux |
 | `crates/headstart-firewall/` | Whether Windows Firewall lets a tracker on another device reach HeadStart, and the rule that does |
 | `crates/headstart-camera-source/` | The DLL Windows' camera service loads for HeadStart Camera |

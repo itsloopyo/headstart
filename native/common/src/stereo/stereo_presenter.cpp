@@ -59,7 +59,7 @@ Packing WindowPacking(Output output) {
         case Output::RowInterleaved: return Packing::RowInterleaved;
         case Output::RedCyan: return Packing::RedCyan;
         case Output::FullSideBySide:
-        case Output::SteamVr: return Packing::Mono;
+        case Output::Headset: return Packing::Mono;
     }
     throw std::logic_error("WindowPacking: no such output");
 }
@@ -224,7 +224,7 @@ void PresenterD3D11::DrawPointer(ShaderConstants& constants) {
 void PresenterD3D11::ShowWide(Output output, const ShaderConstants& constants) {
     ID3D11Texture2D* const picture = compositor_->Wide(constants);
     const UINT width = static_cast<UINT>(constants.size[0]) * 2, height = static_cast<UINT>(constants.size[1]);
-    if (output == Output::SteamVr) {
+    if (output == Output::Headset) {
         if (!share_) share_ = std::make_unique<PictureShare>();
         share_->Shown(compositor_->ShareWide(), width, height);
         return;
@@ -275,7 +275,7 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         const bool split = frame.settings.enabled && SplitsPicture(packing), wide = frame.settings.enabled && IsWide(output);
         const bool window = wide && output == Output::FullSideBySide;
         if (!window) window_.reset();
-        if (share_ && !(wide && output == Output::SteamVr)) share_->None();
+        if (share_ && !(wide && output == Output::Headset)) share_->None();
         KeepPointerOff(split || window);
         KeepPointerIn(window);
         if (!whole && !split && !wide) return false;

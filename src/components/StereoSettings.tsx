@@ -11,7 +11,7 @@ import { useWindowShown } from "@/lib/windowShown";
 import { Failed } from "./Failed";
 import { Problem, ResetButton, Select, Slider, Switch } from "./OptionControls";
 
-const OUTPUTS: StereoOutput[] = ["half-side-by-side", "full-side-by-side", "top-bottom", "row-interleaved", "red-cyan", "steamvr"];
+const OUTPUTS: StereoOutput[] = ["half-side-by-side", "full-side-by-side", "top-bottom", "row-interleaved", "red-cyan", "openxr", "steamvr"];
 
 // The ranges src-tauri/src/stereo.rs takes.
 const SLIDERS = {
@@ -95,12 +95,8 @@ export function StereoGroup({ games }: { games: GameRow[] }) {
             ))}
           </Select>
         </Row>
-        {stereo.output === "steamvr" && (
-          <>
-            <Headset games={games} />
-            {toggle("headset_tracking")}
-          </>
-        )}
+        {(stereo.output === "openxr" || stereo.output === "steamvr") && <Headset games={games} />}
+        {stereo.output === "steamvr" && toggle("headset_tracking")}
         {slider("depth", ofWidth)}
         {slider("pop_out", ofUsual)}
         {slider("hud_depth", ofWidth)}
@@ -120,7 +116,8 @@ function Headset({ games }: { games: GameRow[] }) {
   const { headset, error } = useHeadset(useWindowShown().shown);
   // A game can have no window for a while as it loads, and is in no list then.
   const named = useRef<{ pid: number; title: string } | null>(null);
-  const listed = headset?.kind === "showing" && games.find((g) => g.pid === headset.pid);
+  const pid = headset && "pid" in headset ? headset.pid : null;
+  const listed = games.find((g) => g.pid === pid);
   if (listed) named.current = { pid: listed.pid, title: gameTitle(listed) };
   if (error) {
     return (
@@ -135,9 +132,9 @@ function Headset({ games }: { games: GameRow[] }) {
   if (!said) return null;
   return (
     <div className="px-4 py-3">
-      <p role="status" className={`selectable max-w-3xl text-sm ${["failed", "other_version", "not_answering"].includes(headset.kind) ? "text-fault" : "text-ink"}`}>
+      <p role="status" className={`selectable max-w-3xl text-sm ${["failed", "other_version", "not_answering", "runtime_not_answering"].includes(headset.kind) ? "text-fault" : "text-ink"}`}>
         {said}
-        {headset.kind === "failed" && (
+        {"reason" in headset && (
           <span lang="en" className="block text-xs">
             {headset.reason}
           </span>
@@ -148,10 +145,11 @@ function Headset({ games }: { games: GameRow[] }) {
 }
 
 function saidOf(headset: HeadsetView, named: { pid: number; title: string } | null): string | null {
-  if (headset.kind !== "showing") return t(`settings.stereo.headset.${headset.kind}`);
-  // The list of games is read on a timer of its own, so a game can be on the screen before it.
+  if (!("pid" in headset)) return t(`settings.stereo.headset.${headset.kind}`);
+  // The list of games is read on a timer of its own, so a game can be in the headset before it.
   if (named?.pid !== headset.pid) return null;
-  return t(headset.other_tracker ? "settings.stereo.headset.showing_other_tracker" : "settings.stereo.headset.showing", { game: named.title });
+  const other = headset.kind === "showing" && headset.other_tracker;
+  return t(other ? "settings.stereo.headset.showing_other_tracker" : `settings.stereo.headset.${headset.kind}`, { game: named.title });
 }
 
 function Row({
