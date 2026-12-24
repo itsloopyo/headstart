@@ -47,7 +47,8 @@ namespace UniversalHeadTracking.Unity.Tests
         [InlineData("Shipbreaker", null)]
         [InlineData("Subnautica", null)]
         [InlineData("SubnauticaZero", null)]
-        [InlineData("Zeepkist", "several players")]
+        [InlineData("Wobbly Life", null)]
+        [InlineData("Zeepkist", "[vr] up")]
         public void A_game_the_player_cannot_be_inside_of_says_why(string stem, string why)
         {
             string path = Files().Find(f => Path.GetFileNameWithoutExtension(f) == stem);

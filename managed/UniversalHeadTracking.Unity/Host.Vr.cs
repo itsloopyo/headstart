@@ -121,6 +121,18 @@ namespace UniversalHeadTracking.Unity
             if (_vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, _scopes.RunWaiting)) _vr.ShowWorld(_aim.Marks, aim);
         }
 
+        // [players]: another one's view is on the screen beside player one's.
+        private bool SharesScreen()
+        {
+            for (int i = 1; i < _players.Count; i++)
+            {
+                if (_players[i].Rig.Camera == null) continue;
+                if (_logged.Add("vr shares")) Log.Line("vr: the screen has several players' views on it, so the picture is flat while it does");
+                return true;
+            }
+            return false;
+        }
+
         private bool VrScale(out float scale)
         {
             scale = (float)_profile.Vr.Scale;
