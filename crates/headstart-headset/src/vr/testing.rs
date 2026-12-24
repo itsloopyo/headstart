@@ -20,7 +20,7 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_USAGE_STAGING,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_SAMPLE_DESC};
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory4};
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIDevice, IDXGIFactory4};
 
 use super::pose;
 
@@ -32,6 +32,7 @@ pub const FOV: [Fovf; 2] = [Fovf { angle_left: -0.95, angle_right: 0.7, angle_up
 const PATIENCE: Duration = Duration::from_secs(20);
 const SRGB: i64 = 29;
 const IMAGES: u32 = 3;
+const SYSTEM: u64 = 7;
 
 /// The eyes from the head: 64 mm apart, and turned a little outwards, as some headsets' are.
 pub fn eyes() -> [Posef; 2] {
@@ -106,6 +107,8 @@ pub struct Script {
 #[derive(Default)]
 struct Kept {
     adapter: (u32, i32),
+    /// HeadStart has asked this instance which graphics card it wants.
+    named_adapter: bool,
     now: i64,
     /// How many frames may still begin, None for as many as come.
     left: Option<u32>,
@@ -322,6 +325,17 @@ impl Kept {
         with
     }
 
+    /// The head and the eyes are looked for at the time of the frame at hand, from where the
+    /// player stands.
+    fn looked_for(&mut self, base: sys::Space, at: Time) {
+        if base.into_raw() != self.local {
+            self.wrong.push("something is looked for from elsewhere than where the player stands".into());
+        }
+        if self.begun != Some(at.as_nanos()) {
+            self.wrong.push(format!("something is looked for at {}, and the frame at hand is {:?}", at.as_nanos(), self.begun));
+        }
+    }
+
     fn part(&mut self, part: &sys::SwapchainSubImage, looks: bool) -> Pixels {
         let rect = part.image_rect;
         let (width, height) = (rect.extent.width as u32, rect.extent.height as u32);
@@ -478,6 +492,7 @@ unsafe extern "system" fn destroy_instance(instance: sys::Instance) -> sys::Resu
     script!("xrDestroyInstance", inner, s);
     s.kept.calls.push("xrDestroyInstance");
     s.kept.says.clear();
+    s.kept.named_adapter = false;
     let gone = s.kept.gone(instance.into_raw(), "instance");
     inner.moved.notify_all();
     gone
@@ -494,7 +509,7 @@ unsafe extern "system" fn get_system(_: sys::Instance, _: *const sys::SystemGetI
     if !s.headset {
         return sys::Result::ERROR_FORM_FACTOR_UNAVAILABLE;
     }
-    unsafe { out.write(sys::SystemId::from_raw(7)) };
+    unsafe { out.write(sys::SystemId::from_raw(SYSTEM)) };
     sys::Result::SUCCESS
 }
 
@@ -517,6 +532,7 @@ unsafe extern "system" fn get_system_properties(_: sys::Instance, system_id: sys
 unsafe extern "system" fn get_graphics_requirements(_: sys::Instance, _: sys::SystemId, out: *mut sys::GraphicsRequirementsD3D11KHR) -> sys::Result {
     script!("xrGetD3D11GraphicsRequirementsKHR", inner, s);
     let (low, high) = s.kept.adapter;
+    s.kept.named_adapter = true;
     unsafe {
         out.write(sys::GraphicsRequirementsD3D11KHR {
             ty: sys::GraphicsRequirementsD3D11KHR::TYPE,
@@ -551,9 +567,20 @@ unsafe extern "system" fn enumerate_blend_modes(_: sys::Instance, _: sys::System
 unsafe extern "system" fn create_session(_: sys::Instance, info: *const sys::SessionCreateInfo, out: *mut sys::Session) -> sys::Result {
     script!("xrCreateSession", inner, s);
     s.kept.calls.push("xrCreateSession");
+    if unsafe { (*info).system_id }.into_raw() != SYSTEM {
+        return s.kept.refuse("a session for a system that is none".into(), sys::Result::ERROR_SYSTEM_INVALID);
+    }
+    if !s.kept.named_adapter {
+        return s.kept.refuse("a session is made before it was asked for which graphics card".into(), sys::Result::ERROR_GRAPHICS_REQUIREMENTS_CALL_MISSING);
+    }
     // SAFETY: the one binding there is.
     let device = unsafe { (*(*info).next.cast::<sys::GraphicsBindingD3D11KHR>()).device };
-    s.kept.device = unsafe { ID3D11Device::from_raw_borrowed(&device) }.cloned();
+    let device = unsafe { ID3D11Device::from_raw_borrowed(&device) }.expect("a session is made with a device").clone();
+    let on = unsafe { device.cast::<IDXGIDevice>().unwrap().GetAdapter().unwrap().GetDesc() }.unwrap().AdapterLuid;
+    if (on.LowPart, on.HighPart) != s.kept.adapter {
+        return s.kept.refuse("a session with a device on another graphics card".into(), sys::Result::ERROR_GRAPHICS_DEVICE_INVALID);
+    }
+    s.kept.device = Some(device);
     if s.by_itself {
         s.kept.says.extend([SessionState::IDLE, SessionState::READY].map(Said::State));
     }
@@ -572,9 +599,12 @@ unsafe extern "system" fn destroy_session(session: sys::Session) -> sys::Result 
     gone
 }
 
-unsafe extern "system" fn begin_session(_: sys::Session, _: *const sys::SessionBeginInfo) -> sys::Result {
+unsafe extern "system" fn begin_session(_: sys::Session, info: *const sys::SessionBeginInfo) -> sys::Result {
     script!("xrBeginSession", inner, s);
     s.kept.calls.push("xrBeginSession");
+    if unsafe { (*info).primary_view_configuration_type } != sys::ViewConfigurationType::PRIMARY_STEREO {
+        return s.kept.refuse("a session is begun for something else than two eyes".into(), sys::Result::ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED);
+    }
     if s.kept.running {
         return s.kept.refuse("a session that runs is begun".into(), sys::Result::ERROR_SESSION_RUNNING);
     }
@@ -794,18 +824,24 @@ unsafe extern "system" fn end_frame(_: sys::Session, info: *const sys::FrameEndI
     sys::Result::SUCCESS
 }
 
-unsafe extern "system" fn locate_space(space: sys::Space, base: sys::Space, _: Time, out: *mut sys::SpaceLocation) -> sys::Result {
+unsafe extern "system" fn locate_space(space: sys::Space, base: sys::Space, at: Time, out: *mut sys::SpaceLocation) -> sys::Result {
     script!("xrLocateSpace", inner, s);
-    if (space.into_raw(), base.into_raw()) != (s.kept.viewer, s.kept.local) {
+    if space.into_raw() != s.kept.viewer {
         return s.kept.refuse("something else than the head is looked for".into(), sys::Result::ERROR_HANDLE_INVALID);
     }
+    s.kept.looked_for(base, at);
     let location_flags = if s.tracked { sys::SpaceLocationFlags::ORIENTATION_VALID | sys::SpaceLocationFlags::POSITION_VALID } else { sys::SpaceLocationFlags::EMPTY };
     unsafe { out.write(sys::SpaceLocation { ty: sys::SpaceLocation::TYPE, next: std::ptr::null_mut(), location_flags, pose: s.head }) };
     sys::Result::SUCCESS
 }
 
-unsafe extern "system" fn locate_views(_: sys::Session, _: *const sys::ViewLocateInfo, state: *mut sys::ViewState, room: u32, count: *mut u32, out: *mut sys::View) -> sys::Result {
+unsafe extern "system" fn locate_views(_: sys::Session, info: *const sys::ViewLocateInfo, state: *mut sys::ViewState, room: u32, count: *mut u32, out: *mut sys::View) -> sys::Result {
     script!("xrLocateViews", inner, s);
+    let info = unsafe { &*info };
+    if info.view_configuration_type != sys::ViewConfigurationType::PRIMARY_STEREO {
+        return s.kept.refuse("the eyes of something else than a headset are looked for".into(), sys::Result::ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED);
+    }
+    s.kept.looked_for(info.space, info.display_time);
     let view_state_flags = if s.tracked { sys::ViewStateFlags::ORIENTATION_VALID | sys::ViewStateFlags::POSITION_VALID } else { sys::ViewStateFlags::EMPTY };
     let views = [0, 1].map(|e| sys::View { ty: sys::View::TYPE, next: std::ptr::null_mut(), pose: pose::within(&s.head, &eyes()[e]), fov: FOV[e] });
     unsafe {
