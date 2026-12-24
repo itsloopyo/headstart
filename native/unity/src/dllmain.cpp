@@ -153,7 +153,6 @@ void __stdcall StereoEvent(int id) {
 }
 
 bool StereoPresent12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const uht::view::Mark& mark) {
-    if (uht::unity::vr_frames::Present12(device, queue, screen)) return false;
     {
         const std::lock_guard<std::mutex> hold(g_stereoPairsLock);
         const std::uint64_t now = ++g_stereoPresents;
@@ -161,6 +160,7 @@ bool StereoPresent12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Reso
             if (g_stereoPairs[i].goesAt && g_stereoPairs[i].goesAt <= now) g_stereoPairs[i] = {};
         std::erase_if(g_stereoSpent, [&](const StereoSpent& s) { return s.goesAt <= now; });
     }
+    if (uht::unity::vr_frames::Present12(device, queue, screen)) return false;
     return g_stereo12 && g_stereo12->Present(device, queue, screen, mark);
 }
 
