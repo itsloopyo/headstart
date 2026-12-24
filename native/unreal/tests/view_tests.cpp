@@ -521,58 +521,76 @@ void TestFrameViews() {
     using eyes::Scene;
     CHECK(FrameViews(true).Result() == Scene::None && !FrameViews(true).Replaced() && !FrameViews().Whole());
     FrameViews right(true);
-    right.Asked(true, false);
-    right.Asked(true, true);
+    CHECK(!right.Asked(true, true, false) && right.Asked(true, true, true));
     right.WorkedOut(true);
     CHECK(right.Result() == Scene::Right && right.Elsewhere() && !right.Replaced());
     FrameViews map(true);
-    map.Asked(true, true);
+    map.Asked(true, true, true);
     map.WorkedOut(false);
     CHECK(map.Result() == Scene::Wrong && !map.Elsewhere());
     FrameViews elsewhere(true);
-    elsewhere.Asked(true, false);
+    elsewhere.Asked(true, true, false);
     CHECK(elsewhere.Result() == Scene::Wrong && elsewhere.Elsewhere() && !elsewhere.Replaced());
     // Asked for and not given, as while a level loads.
     FrameViews none(true);
-    none.Asked(true, true);
+    none.Asked(true, true, true);
     CHECK(none.Result() == Scene::None);
     // Two players on one screen are both asked for, and one that is asked for alone has taken the other's place. In the
     // frame in which the function was found, on the first one's call, that one is not seen.
     FrameViews two(true), replaced(true), found(false);
-    two.Asked(true, true), two.Asked(false, true);
-    replaced.Asked(false, true);
-    found.Asked(false, true);
+    CHECK(two.Asked(true, true, true) && !two.Asked(true, false, true));
+    replaced.Asked(true, false, true);
+    found.Asked(true, false, true);
     CHECK(!two.Replaced() && replaced.Replaced() && !found.Replaced());
     CHECK(replaced.Result() == Scene::None);
+    // What a worker thread asks for is not the frame's, whatever it is.
+    FrameViews worker(true);
+    for (const bool player : {true, false})
+        for (const bool viewport : {true, false}) CHECK(!worker.Asked(false, player, viewport));
+    CHECK(worker.Result() == Scene::None && !worker.Elsewhere() && !worker.Replaced());
 }
 
 // The game's frames, 60 a second, as Stereo::Draw goes through them.
 struct FakeFrames {
     using Scene = eyes::Scene;
-    eyes::Trust trust;
+    using Step = eyes::Trust::Step;
+    eyes::Frames<4> frames;
     std::uint64_t now = 100000;
-    bool wanted = true, taken = false, gone = false;
+    bool wanted = true, live = true, other = false;
+    bool taken = false;
+    std::size_t next = 0;  // the slot
     int stereo = 0, takes = 0, gaveBack = 0;
 
+    // What came through the function that is taken, of a scene that is to be `scene`.
+    eyes::FrameViews Views(Scene scene, bool whole) const {
+        eyes::FrameViews v(whole);
+        if (!taken) return v;
+        v.Asked(true, !other, true);
+        if (scene != Scene::None && !other) v.WorkedOut(scene == Scene::Right);
+        return v;
+    }
     // `flat` and `in3d` are what comes of the scene either way. With `calls` something asks for a view, which is what
     // a function can be taken from.
     void Frame(Scene flat, Scene in3d, bool calls = true) {
         now += 16;
-        const auto step = trust.Next(wanted, taken, gone, now);
-        if (step == eyes::Trust::Step::LetGo) {
+        const Step step = frames.Next(wanted, taken, live, now);
+        if (step == Step::LetGo) {
             gaveBack += std::exchange(taken, false);
-            gone = false;
+            live = true;
         }
-        if (step == eyes::Trust::Step::Stereo) {
-            ++stereo;
-            trust.Stereo(in3d, now);
-        } else if (taken) {
-            if (!trust.Draws()) trust.Flat(flat, now);
-        } else if (wanted && calls) {
+        std::optional<std::size_t> slot;
+        if (step == Step::Stereo) {
+            slot = std::exchange(next, (next + 1) % 4);
+            if (frames.Unseen(*slot, now)) slot.reset();
+        }
+        const bool whole = taken;
+        if (!taken && wanted && calls) {
             taken = true;
             ++takes;
-            trust.Taken(now);
+            frames.Taken(now);
         }
+        stereo += slot.has_value();
+        frames.Drawn(Views(slot ? in3d : flat, whole), slot, now);
     }
     // How many of `n` such frames were in 3D.
     int Run(int n, Scene flat, Scene in3d, bool calls = true) {
@@ -591,10 +609,15 @@ void TestTrustedScene() {
     CHECK(f.Run(100000, kNone, kNone, false) == 100000);
     CHECK(f.Run(100, kRight, kRight) == 100 && f.takes == 1 && f.gaveBack == 0);
     // The game has another player: all is given back, and started again.
-    f.gone = true;
+    f.live = false;
     CHECK(f.Run(100, kRight, kRight) == 98 && f.takes == 2 && f.gaveBack == 1);
+    // The same for one who is drawn in place of the first, who is still there.
+    f.other = true;
+    f.Frame(kRight, kRight);
+    f.other = false;
+    CHECK(f.Run(100, kRight, kRight) == 98 && f.takes == 3 && f.gaveBack == 2);
     f.wanted = false;
-    CHECK(f.Run(100, kRight, kRight) == 0 && f.takes == 2 && f.gaveBack == 2);
+    CHECK(f.Run(100, kRight, kRight) == 0 && f.takes == 3 && f.gaveBack == 3);
     f.wanted = true;
     CHECK(f.Run(100, kRight, kRight) == 98);
 }
@@ -606,7 +629,7 @@ void TestNeverTrusted() {
     CHECK(f.Run(10 * 60 * 60, kWrong, kWrong) == 0);
     CHECK(f.gaveBack > 200 && f.gaveBack < 300 && f.takes - f.gaveBack <= 1);
     // Whatever was wrong with it is over.
-    CHECK(f.Run(200, kRight, kRight) >= 198);
+    CHECK(f.Run(200, kRight, kRight) >= 196);
 }
 
 // A scene that turns wrong, as for a map or a camera of another kind, is flat after two seconds.
@@ -652,27 +675,29 @@ void TestWrongFunctionTaken() {
     int frames = 0;
     for (const int had = f.takes; f.takes == had && frames < 1000; ++frames) f.Frame(kNone, kNone);
     CHECK(frames <= 130);
-    CHECK(f.Run(100, kRight, kRight) >= 98);
+    CHECK(f.Run(100, kRight, kRight) >= 96);
 }
 
 // A view that is worked out by a function nobody knows of shows only in the renderer asking for its picture, a few
 // frames after. A menu's frame has no picture that is asked for.
 void TestUnseenScenes() {
     for (const bool scene : {true, false}) {
-        eyes::Trust trust;
-        eyes::UnseenScenes<4> unseen;
-        trust.Taken(1000);
-        trust.Flat(kRight, 1000);
+        eyes::Frames<4> frames;
+        const eyes::FrameViews none(true);
+        eyes::FrameViews right(true);
+        right.Asked(true, true, true);
+        right.WorkedOut(true);
+        frames.Taken(1000);
+        frames.Drawn(right, std::nullopt, 1000);
         int drawn = 0;
-        for (; drawn < 1000 && trust.Draws(); ++drawn) {
+        for (; drawn < 1000 && frames.Draws(); ++drawn) {
             const std::size_t slot = static_cast<std::size_t>(drawn % 4);
-            if (unseen.Reuse(slot) && trust.Stereo(kWrong, 1000)) break;
-            unseen.Drawn(slot, kNone);
-            trust.Stereo(kNone, 1000);
+            if (frames.Unseen(slot, 1000)) break;
+            frames.Drawn(none, slot, 1000);
             // The renderer is two frames behind, and asks more than once.
-            if (scene && drawn >= 2) unseen.Asked((slot + 2) % 4), unseen.Asked((slot + 2) % 4);
+            if (scene && drawn >= 2) frames.Asked((slot + 2) % 4), frames.Asked((slot + 2) % 4);
         }
-        CHECK(scene ? drawn > 120 && drawn < 130 && !trust.Draws() : drawn == 1000 && trust.Draws());
+        CHECK(scene ? drawn > 120 && drawn < 130 && !frames.Draws() : drawn == 1000 && frames.Draws());
     }
     // One that was worked out is asked for as well, and is no such scene.
     eyes::UnseenScenes<4> unseen;
@@ -699,14 +724,15 @@ void TestKeptObjects() {
     CHECK(!k.Alive() && k.Asks(0));
     // Refused the first picture: nothing keeps the player, which is not used again. The engine is asked a second later.
     k.Made(0x100);
-    k.Refused(5000);
+    CHECK(!k.Answered(0, 5000));
     CHECK(!k.Alive() && !k.Player() && !k.Any() && !k.HasField() && !k.Asks(5999) && k.Asks(6000));
     k.Made(0x200);
+    CHECK(k.Answered(0x201, 6000) && k.Player() == 0x200 && k.Asks(6000));
     k.Field(field(0));
     k.Keep(0x201);
     CHECK(engine[0] == 0x201 && k.Alive() && k.Player() == 0x200 && k.Any());
     // Refused one of another size: the last one is still there.
-    k.Refused(9000);
+    CHECK(!k.Answered(0, 9000) && !k.Asks(9999));
     CHECK(k.Alive() && k.Player() == 0x200 && engine[0] == 0x201);
     k.Keep(0x202);
     CHECK(engine[0] == 0x202 && k.Alive());

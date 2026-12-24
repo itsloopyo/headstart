@@ -268,7 +268,7 @@ void Stereo::See(std::uintptr_t player) {
             return Refuse(e.what());
         }
         calcSlot_ = i * 8;
-        trust_.Taken(GetTickCount64());
+        frames_.Taken(GetTickCount64());
         return;
     }
 }
@@ -320,10 +320,7 @@ void Stereo::MakeTarget(int width, int height) {
     const bool anew = !kept_.Alive();
     if (anew) kept_.Made(MakeSpare());
     const std::uintptr_t object = NewTarget(kept_.Player(), width * 2, height, format_);
-    if (!object) {
-        kept_.Refused(now);
-        return MissedFrame(kNoTarget);
-    }
+    if (!kept_.Answered(object, now)) return MissedFrame(kNoTarget);
     // An object with nothing pointing at it goes with the next garbage collection. The engine object lives as
     // long as the game, and this one is the outer of the spare player, which it so keeps too.
     // DebugEditorMaterial is one the editor alone loads and draws with.
@@ -498,7 +495,7 @@ void* Stereo::StandIn(int slot, void* viewport) {
 const void* __fastcall Stereo::TextureDetour(const void* viewport) {
     for (std::size_t i = 0; i < g_standIns.size(); ++i) {
         if (viewport != g_standIns[i].bytes) continue;
-        g_stereo->unseen_.Asked(i);
+        g_stereo->frames_.Asked(i);
         // The engine asks more than once a frame.
         if (g_stereo->shown_.exchange(static_cast<int>(i), std::memory_order_relaxed) != static_cast<int>(i)) g_stereo->split12_.Drew(static_cast<int>(i), g_stereo->wipes_[i].load(std::memory_order_relaxed));
         return &g_standIns[i].texture;
@@ -577,7 +574,7 @@ void Stereo::LetGo() {
     kept_.LetGo();
     target_ = {};
     if (!PutCalcBack()) return;
-    checked_ = replaced_ = false;
+    checked_ = false;
     checks_ = 0;
     if (std::exchange(given_, false)) log::Line("3d: off, and the engine has its own view and viewport back");
 }
@@ -586,15 +583,14 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
     into_ = viewport;
     try {
         const std::uint64_t now = GetTickCount64();
-        const bool gone = calcEntry_ && (replaced_ || !cu::Live(d_.objects, player_, playerIndex_));
-        switch (trust_.Next(Wanted(), calcEntry_ != 0, gone, now)) {
+        switch (frames_.Next(Wanted(), calcEntry_ != 0, calcEntry_ && cu::Live(d_.objects, player_, playerIndex_), now)) {
             case Trust::Step::LetGo:
                 LetGo();
-                if (gone && !Holds()) log::Line("3d: the game has another local player, and it starts again with that one");
+                if (frames_.Gone() && !Holds()) log::Line("3d: the game has another local player, and it starts again with that one");
                 break;
             case Trust::Step::Stereo:
                 if (Prepare(viewport)) plan_ = presenter_.Begin(screenCm_);
-                if (plan_ && unseen_.Reuse(static_cast<std::size_t>(plan_->slot)) && trust_.Stereo(Scene::Wrong, now)) {
+                if (plan_ && frames_.Unseen(static_cast<std::size_t>(plan_->slot), now)) {
                     NotNow("the game draws its scene with a view that does not come through the function that works it out");
                     plan_.reset();
                 }
@@ -611,29 +607,26 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
     drawing_.store(GetCurrentThreadId(), std::memory_order_relaxed);
     draw(client, into_, canvas, c);
     drawing_.store(0, std::memory_order_relaxed);
-    const std::optional<int> slot = plan_ ? std::optional(plan_->slot) : std::nullopt;
+    const std::optional<std::size_t> slot = plan_ ? std::optional(static_cast<std::size_t>(plan_->slot)) : std::nullopt;
     plan_.reset();
     into_ = nullptr;
-    if (views_.Whole()) Judge(slot);
+    Judge(slot);
 }
 
 // The frame that was just drawn: in 3D as `slot`, or flat.
-void Stereo::Judge(std::optional<int> slot) {
-    replaced_ = views_.Replaced();
+void Stereo::Judge(std::optional<std::size_t> slot) {
+    using After = decltype(frames_)::After;
     const char* const why = views_.Elsewhere() ? "the game works out its view without the viewport it draws into"
                                                : "the view the engine works out has no perspective that can be found in it";
-    const Scene scene = views_.Result();
-    const std::uint64_t now = GetTickCount64();
-    if (slot) {
-        unseen_.Drawn(static_cast<std::size_t>(*slot), scene);
-        if (trust_.Stereo(scene, now)) NotNow(why);
-    } else if (!trust_.Draws()) {
-        trust_.Flat(scene, now);
-        if (scene == Scene::Wrong) MissedFrame(why);
-        const std::uintptr_t calc = calcs_.Of(calc_);
-        if (trust_.Draws() && std::exchange(calcSaid_, calc) != calc)
-            log::Line("3d: LocalPlayer's CalcSceneView at RVA 0x%llx (slot 0x%zx) works out both eyes' views",
-                      static_cast<unsigned long long>(calc - code_.Map().base), calcSlot_);
+    switch (frames_.Drawn(views_, slot, GetTickCount64())) {
+        case After::Nothing: break;
+        case After::Stops: NotNow(why); break;
+        case After::Missed: MissedFrame(why); break;
+        case After::Right:
+            if (const std::uintptr_t calc = calcs_.Of(calc_); std::exchange(calcSaid_, calc) != calc)
+                log::Line("3d: LocalPlayer's CalcSceneView at RVA 0x%llx (slot 0x%zx) works out both eyes' views",
+                          static_cast<unsigned long long>(calc - code_.Map().base), calcSlot_);
+            break;
     }
 }
 
@@ -643,13 +636,12 @@ std::optional<std::array<double, 2>> Stereo::PerspectiveOf(const void* view) con
 }
 
 void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
-    // A worker thread's views are none of the frame that is being drawn.
-    if (GetCurrentThreadId() != drawing_.load(std::memory_order_relaxed)) return original(player, family, location, rotation, viewport, drawer, pass);
-    views_.Asked(player == player_, viewport == into_);
-    if (player != player_ || viewport != into_) return original(player, family, location, rotation, viewport, drawer, pass);
+    const bool drawing = GetCurrentThreadId() == drawing_.load(std::memory_order_relaxed);
+    if (!views_.Asked(drawing, drawing && player == player_, drawing && viewport == into_))
+        return original(player, family, location, rotation, viewport, drawer, pass);
     if (!plan_) {
         void* const view = original(player, family, location, rotation, viewport, drawer, pass);
-        if (view && !trust_.Draws()) views_.WorkedOut(PerspectiveOf(view).has_value());
+        if (view && !frames_.Draws()) views_.WorkedOut(PerspectiveOf(view).has_value());
         return view;
     }
     // The engine puts the flag out as it makes a view of it, and both eyes have cut.

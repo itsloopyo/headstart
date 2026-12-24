@@ -59,9 +59,12 @@ bool KeptObjects::Alive() {
     return player_ != 0;
 }
 
-void KeptObjects::Refused(std::uint64_t now) {
+bool KeptObjects::Answered(std::uintptr_t picture, std::uint64_t now) {
+    if (picture) return true;
+    // Nothing keeps a player whose first picture was refused.
     if (!picture_) player_ = 0;
     asksAt_ = now + kAgainMs;
+    return false;
 }
 
 void KeptObjects::Keep(std::uintptr_t picture) { *reinterpret_cast<std::uintptr_t*>(field_) = picture_ = picture; }

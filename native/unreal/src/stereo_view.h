@@ -112,7 +112,7 @@ private:
 
     bool Refused();
     void MissedFrame(const std::string& why);
-    void Judge(std::optional<int> slot);
+    void Judge(std::optional<std::size_t> slot);
     bool PutCalcBack();
     bool Prepare(void* viewport);
     std::uintptr_t MakeSpare();
@@ -163,7 +163,7 @@ private:
     std::string refused_;
     std::atomic<int> shown_{0};  // the slot whose picture the renderer last asked for
     std::array<std::atomic<bool>, stereo::PresenterD3D11::kSlots> wipes_{};  // by slot: the engine wipes the back buffer before that frame's HUD
-    UnseenScenes<stereo::PresenterD3D11::kSlots> unseen_;
+    Frames<stereo::PresenterD3D11::kSlots> frames_;
     Originals<kCalcDetours> calcs_;
     std::atomic<DWORD> drawing_{0};  // the thread that is in the engine's Draw
 
@@ -186,7 +186,6 @@ private:
     // Game thread only.
     std::uintptr_t player_ = 0;
     std::int32_t playerIndex_ = -1;
-    bool replaced_ = false;       // the game draws another player than that one
     std::uintptr_t client_ = 0;   // its viewport client, which outlives it, for the world the engine's commands ask for
     std::int32_t clientIndex_ = -1;
     std::size_t calc_ = 0;          // the one of calcs_ that is in calcEntry_
@@ -194,7 +193,6 @@ private:
     std::size_t calcSlot_ = 0;      // where in the vtable that is
     std::uintptr_t calcSaid_ = 0;
     Looks calcLooks_;
-    Trust trust_;
     std::optional<std::size_t> sizeAt_;
     SettledSize size_;
     Waiting waiting_;

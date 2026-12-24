@@ -56,11 +56,14 @@ public:
     // `whole` is whether it was taken before that began. In the middle of it, it has missed the calls before, as the
     // one for the first player of two.
     explicit FrameViews(bool whole = false) : whole_(whole) {}
-    // A view was asked for: whether of the player 3D is drawn for, and whether for the viewport that is drawn into.
-    void Asked(bool player, bool viewport) {
+    // A view was asked for: whether on the thread that is in Draw, of the player 3D is drawn for, and for the viewport
+    // that is drawn into. Answers whether it is the frame's own. A worker thread's is not, and touches nothing here.
+    bool Asked(bool drawing, bool player, bool viewport) {
+        if (!drawing) return false;
         ours_ |= player && viewport;
         another_ |= !player && viewport;
         elsewhere_ |= player && !viewport;
+        return player && viewport;
     }
     // The player's view for the viewport was worked out, with a perspective or without.
     void WorkedOut(bool perspective) { (perspective ? right_ : flat_) = true; }
@@ -126,6 +129,54 @@ private:
     std::array<bool, N> viewless_{};
 };
 
+// The game's frames as they go by, each in 3D in one of N slots or flat.
+template <std::size_t N>
+class Frames {
+public:
+    // What a frame that was drawn says of those to come.
+    enum class After {
+        Nothing,
+        Right,   // it was flat, and its scene as 3D needs it
+        Missed,  // it was flat, and its scene wrong
+        Stops,   // it was the last one in 3D for now
+    };
+
+    // Before a frame: what to do with it. `live` is whether the player that a function is taken for is still there.
+    Trust::Step Next(bool wanted, bool taken, bool live, std::uint64_t now) {
+        gone_ = taken && (replaced_ || !live);
+        return trust_.Next(wanted, taken, gone_, now);
+    }
+    // That LetGo was for a player who is not the game's any more.
+    bool Gone() const { return gone_; }
+    void Taken(std::uint64_t now) {
+        replaced_ = false;
+        trust_.Taken(now);
+    }
+    bool Draws() const { return trust_.Draws(); }
+    // The frame is to be in 3D in `slot`. Whether it is flat after all, as too many had a scene whose view was not seen.
+    bool Unseen(std::size_t slot, std::uint64_t now) { return unseen_.Reuse(slot) && trust_.Stereo(Scene::Wrong, now); }
+    // Any thread: the renderer asks for the picture of the frame in `slot`.
+    void Asked(std::size_t slot) { unseen_.Asked(slot); }
+    // The frame was drawn, in 3D in `slot` or flat.
+    After Drawn(const FrameViews& views, std::optional<std::size_t> slot, std::uint64_t now) {
+        if (!views.Whole()) return After::Nothing;
+        replaced_ = views.Replaced();
+        const Scene scene = views.Result();
+        if (slot) {
+            unseen_.Drawn(*slot, scene);
+            return trust_.Stereo(scene, now) ? After::Stops : After::Nothing;
+        }
+        if (trust_.Draws()) return After::Nothing;
+        trust_.Flat(scene, now);
+        return scene == Scene::Right ? After::Right : scene == Scene::Wrong ? After::Missed : After::Nothing;
+    }
+
+private:
+    Trust trust_;
+    UnseenScenes<N> unseen_;
+    bool gone_ = false, replaced_ = false;
+};
+
 // The engine's functions that were taken for CalcSceneView, each with a detour of its own. A worker thread may still
 // be on its way through a detour whose entry was put back, so where a detour goes on to never changes.
 template <std::size_t N>
@@ -157,8 +208,8 @@ public:
     void Made(std::uintptr_t player) { player_ = player; }
     // Whether to ask the engine for a picture, which has refused one a moment ago otherwise.
     bool Asks(std::uint64_t now) const { return now >= asksAt_; }
-    // It made none.
-    void Refused(std::uint64_t now);
+    // What it made, or 0. Whether that is a picture.
+    bool Answered(std::uintptr_t picture, std::uint64_t now);
     bool HasField() const { return field_ != 0; }
     void Field(std::uintptr_t at) { field_ = at; }
     void Keep(std::uintptr_t picture);
