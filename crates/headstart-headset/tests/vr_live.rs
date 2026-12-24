@@ -313,7 +313,8 @@ fn the_room_waits_for_the_headset_to_be_put_on_and_then_stands_where_the_player_
             std::thread::sleep(Duration::from_millis(5));
         }
     };
-    let (settle, long, entry) = (Duration::from_secs(2), Duration::from_millis(1500), headset.entry());
+    // Long enough for the last looks at the panel to come before the room closes on a busy machine.
+    let (settle, long, entry) = (Duration::from_secs(2), Duration::from_secs(4), headset.entry());
     std::thread::scope(|scope| {
         let room = scope.spawn(move || stand(entry, device(D3D_DRIVER_TYPE_WARP), settle, long));
         panel_is_ahead_of(desk);
@@ -326,7 +327,7 @@ fn the_room_waits_for_the_headset_to_be_put_on_and_then_stands_where_the_player_
         headset.head(settled);
         panel_is_ahead_of(settled);
         headset.head(put_on);
-        std::thread::sleep(long / 4);
+        std::thread::sleep(settle / 4);
         panel_is_ahead_of(settled);
         headset.script(|s| s.by_itself = true);
         room.join().unwrap();

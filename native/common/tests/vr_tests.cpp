@@ -286,13 +286,17 @@ void TestAwait() {
     CHECK(took([&] { reader.Await(2, 60); }) >= 60);
     // One was written since.
     CHECK(took([&] { reader.Await(0, 5000); }) < 1000);
-    std::thread writes([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        app.Put<std::uint32_t>(8, ++app.sequence_);
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        app.Put<std::uint32_t>(8, ++app.sequence_);
+    std::thread writes;
+    // Timed from before the thread starts, as a busy machine may run it first.
+    const double waited = took([&] {
+        writes = std::thread([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            app.Put<std::uint32_t>(8, ++app.sequence_);
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            app.Put<std::uint32_t>(8, ++app.sequence_);
+        });
+        reader.Await(2, 5000);
     });
-    const double waited = took([&] { reader.Await(2, 5000); });
     writes.join();
     CHECK(waited >= 95 && waited < 2000);
 }
