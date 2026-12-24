@@ -195,22 +195,23 @@ mod on_windows {
 
         /// Waits until the game shows what it drew from where the head is now.
         fn settle(&self) {
-            let seen = || CLOCK.lock().unwrap().as_ref().and_then(|c| c.blocks.as_ref().map(Blocks::seen));
-            // Two frames of the headset's, and it has been told.
-            std::thread::sleep(Duration::from_millis(50));
-            let (from, told) = (Instant::now(), seen().expect("the game shows pictures").view);
-            // A flat picture says no view it was drawn from.
-            let mut frames = None;
-            while let Some(now) = seen() {
-                let first = *frames.get_or_insert(now.frames);
-                if now.drawn >= told || (now.drawn == 0 && now.frames > first + 3) {
-                    break;
+            let seen = || CLOCK.lock().unwrap().as_ref().and_then(|c| c.blocks.as_ref().map(Blocks::seen)).expect("the game shows pictures");
+            let from = Instant::now();
+            let wait = |done: &mut dyn FnMut() -> bool| {
+                while !done() {
+                    assert!(from.elapsed() < PATIENCE, "the game does not draw from where the head is");
+                    std::thread::sleep(Duration::from_millis(2));
                 }
-                assert!(from.elapsed() < PATIENCE, "the game does not draw from where the head is");
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            };
+            // The frame that is under way still has the old head.
+            let told = seen().view + 2;
+            wait(&mut || seen().view >= told);
+            // A flat picture says no view it was drawn from.
+            let frames = seen().frames;
+            wait(&mut || seen().drawn >= told || (seen().drawn == 0 && seen().frames > frames + 3));
             // And the headset has taken it.
-            std::thread::sleep(Duration::from_millis(50));
+            let taken = seen().view + 3;
+            wait(&mut || seen().view >= taken);
         }
 
         /// The next frame, with its pixels.
