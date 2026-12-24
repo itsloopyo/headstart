@@ -55,10 +55,18 @@ namespace UniversalHeadTracking.Unity
             }
         }
 
-        // "path.field := value", for a field of any access: a number, true, false or text.
+        // "path.field := value", for a field of any access: a number, true, false, an enum's name, text, or "@path" for what
+        // is at that path. "Type.field" is a static one.
         private void Set(string path, string value)
         {
             int at = path.LastIndexOf('.');
+            Type named = _types.Find(path.Substring(0, at));
+            if (named != null)
+            {
+                FieldInfo own = named.GetField(path.Substring(at + 1), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) ?? throw new MissingFieldException(named.FullName, path.Substring(at + 1));
+                own.SetValue(null, ValueFor(own, value));
+                return;
+            }
             object owner = MemberPath.Parse(path.Substring(0, at)).Evaluate(_roots, _types).Value;
             if (owner == null) throw new InvalidOperationException(path.Substring(0, at) + " is null or missing");
             FieldInfo field = null;
@@ -67,8 +75,13 @@ namespace UniversalHeadTracking.Unity
                 field = t.GetField(path.Substring(at + 1), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
             }
             if (field == null) throw new MissingFieldException(owner.GetType().FullName, path.Substring(at + 1));
-            field.SetValue(owner, Convert.ChangeType(value, field.FieldType, CultureInfo.InvariantCulture));
+            field.SetValue(owner, ValueFor(field, value));
         }
+
+        private object ValueFor(FieldInfo field, string value) =>
+            value.StartsWith("@", StringComparison.Ordinal) ? MemberPath.Parse(value.Substring(1)).Evaluate(_roots, _types).Value
+            : field.FieldType.IsEnum ? Enum.Parse(field.FieldType, value)
+            : Convert.ChangeType(value, field.FieldType, CultureInfo.InvariantCulture);
     }
 }
 #endif
