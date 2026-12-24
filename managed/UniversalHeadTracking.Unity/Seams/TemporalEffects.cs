@@ -43,6 +43,9 @@ namespace UniversalHeadTracking.Unity
             "UnityEngine.Rendering.HighDefinition.MotionBlur",
         };
 
+        // Lens, for those.
+        private static readonly string[] LensInVolumes = { "LensDistortion", "PaniniProjection", "ChromaticAberration", "Vignette", "DepthOfField", "FilmGrain" };
+
         // On URP's asset: its STP switches temporal anti-aliasing on whatever the camera says.
         private const string UrpAsset = "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset";
 
@@ -55,16 +58,18 @@ namespace UniversalHeadTracking.Unity
 
         // What a camera's lens does to a flat picture. In a headset the middle of an eye's picture is not where
         // the eye looks, so what bends or darkens the picture round its middle does so elsewhere for the other
-        // eye, and the player's own eyes focus.
+        // eye, and the player's own eyes focus. The grain of a film is another one for each picture that is drawn.
         private static readonly string[,] Lens =
         {
             { "UnityEngine.Rendering.PostProcessing.LensDistortion", "IsEnabledAndSupported" },
             { "UnityEngine.Rendering.PostProcessing.ChromaticAberration", "IsEnabledAndSupported" },
             { "UnityEngine.Rendering.PostProcessing.Vignette", "IsEnabledAndSupported" },
             { "UnityEngine.Rendering.PostProcessing.DepthOfField", "IsEnabledAndSupported" },
+            { "UnityEngine.Rendering.PostProcessing.Grain", "IsEnabledAndSupported" },
             { "UnityEngine.PostProcessing.ChromaticAberrationComponent", "get_active" },
             { "UnityEngine.PostProcessing.VignetteComponent", "get_active" },
             { "UnityEngine.PostProcessing.DepthOfFieldComponent", "get_active" },
+            { "UnityEngine.PostProcessing.GrainComponent", "get_active" },
         };
 
         private struct Member
@@ -97,9 +102,10 @@ namespace UniversalHeadTracking.Unity
 
         private readonly List<Member> _cameras = new List<Member>();
         private readonly List<Member> _assets = new List<Member>();
-        private readonly List<Member> _volumes = new List<Member>();
-        private readonly List<UnityEngine.Object> _blurs = new List<UnityEngine.Object>();
+        private readonly Dictionary<Type, Member> _volumes = new Dictionary<Type, Member>();
+        private readonly List<UnityEngine.Object> _components = new List<UnityEngine.Object>();
         private readonly List<Held> _held = new List<Held>();
+        private readonly Type _volumeComponent;
         private int _lookedAt;
         private readonly List<string> _said = new List<string>();
         private readonly bool _vr;
@@ -112,7 +118,15 @@ namespace UniversalHeadTracking.Unity
             _eyes = new EyeDrawing(vr);
             for (int i = 0; i < OnCamera.GetLength(0); i++) Add(_cameras, types.Find(OnCamera[i, 0]), OnCamera[i, 1], "anti-aliasing");
             Add(_assets, types.Find(UrpAsset), "upscalingFilter", "upscaling");
-            foreach (string name in InVolumes) Add(_volumes, types.Find(name), "active", "motion blur");
+            var volumes = new List<Member>();
+            foreach (string name in InVolumes) Add(volumes, types.Find(name), "active", "motion blur");
+            foreach (string name in vr ? LensInVolumes : new string[0])
+            {
+                Add(volumes, types.Find("UnityEngine.Rendering.Universal." + name), "active", name);
+                Add(volumes, types.Find("UnityEngine.Rendering.HighDefinition." + name), "active", name);
+            }
+            foreach (Member m in volumes) _volumes[m.On] = m;
+            _volumeComponent = types.Find("UnityEngine.Rendering.VolumeComponent");
             var harmony = new Harmony(HarmonyId);
             for (int i = 0; i < Answers.GetLength(0); i++) Patch(harmony, types.Find(Answers[i, 0]), Answers[i, 1], nameof(No));
             Patch(harmony, types.Find("UnityEngine.PostProcessing.FxaaComponent"), "get_active", nameof(ForTaa));
@@ -169,10 +183,14 @@ namespace UniversalHeadTracking.Unity
             if (Environment.TickCount - _lookedAt >= LookEveryMs)
             {
                 _lookedAt = Environment.TickCount;
-                _blurs.Clear();
-                foreach (Member m in _volumes) _blurs.AddRange(Resources.FindObjectsOfTypeAll(m.On));
+                _components.Clear();
+                // Once for them all: it goes through every object the game has loaded.
+                foreach (UnityEngine.Object component in Resources.FindObjectsOfTypeAll(_volumeComponent))
+                {
+                    if (_volumes.ContainsKey(component.GetType())) _components.Add(component);
+                }
             }
-            foreach (UnityEngine.Object blur in _blurs) Hold(_volumes.Find(m => m.On == blur.GetType()), blur);
+            foreach (UnityEngine.Object component in _components) Hold(_volumes[component.GetType()], component);
         }
 
         private void Hold(Member m, UnityEngine.Object on)

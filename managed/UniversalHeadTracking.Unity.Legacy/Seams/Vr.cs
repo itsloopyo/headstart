@@ -32,6 +32,8 @@ namespace UniversalHeadTracking.Unity
         public Func<float, float, Matrix4x4> Lens(int eye) => throw new NotSupportedException();
         public bool StillDraws(CameraRig rig) => throw new NotSupportedException();
         public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye) => throw new NotSupportedException();
-        public static Quaternion Level(Quaternion camera) => throw new NotSupportedException();
+        public void BeforeCamera() => throw new NotSupportedException();
+        public static string RefusePipeline(string name) => throw new NotSupportedException();
+        public static Quaternion Level(Quaternion camera, Vector3 up) => throw new NotSupportedException();
     }
 }

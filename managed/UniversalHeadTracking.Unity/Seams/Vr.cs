@@ -15,12 +15,13 @@ namespace UniversalHeadTracking.Unity
     /// The player stands inside the game with a VR headset on, for as long as HeadStart's app says so. The
     /// game's own frame has the HUD alone in it, over nothing. Once it is done, the scene's cameras are drawn
     /// again from each of the player's eyes, into textures of ours, and native/common's
-    /// vr_publisher_d3d11.h hands the three to the app. A frame with no world in it goes out as it is on the
+    /// unity_vr_frames.h hands the three to the app. A frame with no world in it goes out as it is on the
     /// screen. With VR down nothing here touches the game.
+    /// URP draws the HUD's cameras into the scene's own picture, so there the eyes have those as well, each in the
+    /// same place of its picture (Say names them), and the HUD is the canvases that lie over the screen.
     /// </summary>
     internal sealed class Vr
     {
-        private const int DepthBits = 24;
         // Application.targetFrameRate for as quick as it goes, and no value a game would choose.
         private const int Unlimited = 32749;
 
@@ -35,23 +36,16 @@ namespace UniversalHeadTracking.Unity
         // Those of them that are off for the game's own frame.
         private readonly List<Camera> _resting = new List<Camera>();
         private readonly HashSet<string> _said = new HashSet<string>();
-        private readonly RenderTexture[] _eyes = new RenderTexture[2];
-        private readonly IntPtr[] _natives = new IntPtr[2];
         private readonly Func<float, float, Matrix4x4>[] _lenses = new Func<float, float, Matrix4x4>[2];
-        private int _width, _height;
-        // Bound once VR draws, so that a game without them has all else.
-        private static class Textures
-        {
-            // The samples to a pixel of the game's own screen.
-            public static readonly Func<int> AntiAliasing =
-                (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), typeof(QualitySettings).GetProperty("antiAliasing").GetGetMethod());
-
-            // Whether its Direct3D texture is there still.
-            public static readonly Func<RenderTexture, bool> IsCreated =
-                (Func<RenderTexture, bool>)Delegate.CreateDelegate(typeof(Func<RenderTexture, bool>), typeof(RenderTexture).GetMethod("IsCreated"));
-        }
-
-        // The game's own setting that the textures were made by.
+        // From here on, made once VR first comes up.
+        private EyePictures _eyes;
+        // The samples to a pixel that the game draws its scene with.
+        private Func<int> _samples;
+        // The three are null on the built-in pipeline.
+        private PipelineLoop _pipeline;
+        private PipelineUi _pipelineUi;
+        private CameraStacks _stacks;
+        // What _samples said when the textures were made.
         private int _antiAliasing;
         // The cameras _said was last asked about.
         private int _asked;
@@ -123,7 +117,8 @@ namespace UniversalHeadTracking.Unity
             if (_issue == null)
             {
                 string renderer = Stereo.Property("SystemInfo", "graphicsDeviceType");
-                string refusal = renderer != "Direct3D11" ? "it draws with " + renderer + ", and a headset gets its pictures from Direct3D 11 alone" : _refusal();
+                string refusal = _refusal();
+                if (refusal == null) _eyes = EyePictures.For(renderer, out refusal);
                 if (refusal != null)
                 {
                     _failed = true;
@@ -132,12 +127,36 @@ namespace UniversalHeadTracking.Unity
                 }
                 MethodInfo m = typeof(GL).GetMethod("IssuePluginEvent", new[] { typeof(IntPtr), typeof(int) })
                     ?? throw new MissingMethodException("UnityEngine.GL", "IssuePluginEvent(IntPtr, int)");
-                Start(RenderTextures.Native(Texture2D.whiteTexture), Stereo.Property("QualitySettings", "activeColorSpace") == "Linear", UiBlend.AlphaSquared());
+                if (!Start(RenderTextures.Native(Texture2D.whiteTexture), Stereo.Property("QualitySettings", "activeColorSpace") == "Linear", UiBlend.AlphaSquared()))
+                {
+                    _failed = true;
+                    return;
+                }
+                ReadPipeline();
                 _events = Events();
                 _issue = (Action<IntPtr, int>)Delegate.CreateDelegate(typeof(Action<IntPtr, int>), m);
             }
             Up = true;
             Log.Line("vr: up, " + _seen.Width + " x " + _seen.Height + " for each eye");
+        }
+
+        private void ReadPipeline()
+        {
+            var builtIn = (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), typeof(QualitySettings).GetProperty("antiAliasing").GetGetMethod());
+            if (CameraRig.RenderPipelineName() == null)
+            {
+                _samples = builtIn;
+                return;
+            }
+            // URP's quality levels may each have an asset of their own, or none, and then Unity's own pipeline draws.
+            _samples = () =>
+            {
+                object asset = CameraRig.RenderPipeline();
+                return asset == null ? builtIn() : (int)asset.GetType().GetProperty("msaaSampleCount").GetValue(asset, null);
+            };
+            _pipelineUi = new PipelineUi();
+            _stacks = new CameraStacks(_types, "vr");
+            _pipeline = PipelineLoop.Watch(PipelineDrew);
         }
 
         private void Stop()
@@ -150,7 +169,7 @@ namespace UniversalHeadTracking.Unity
                 _frameRate.GiveBack();
                 if (_clear != null) UnityEngine.Object.Destroy(_clear.gameObject);
                 _clear = null;
-                DropTextures();
+                _eyes.Drop();
             }
             finally
             {
@@ -166,9 +185,9 @@ namespace UniversalHeadTracking.Unity
         public bool TakeScene(CameraRig rig)
         {
             _screen.Collect(_clear);
-            if (_screen.OnePicture) _screen.RaiseHud();
+            if (_pipeline == null && _screen.OnePicture) _screen.RaiseHud();
             StereoLayers layers = StereoLayers.Of(_screen.Depths, _screen.Flat);
-            int scene = _screen.OnePicture ? layers.Scene : 0;
+            int scene = !_screen.OnePicture ? 0 : layers.Scene == 0 || _pipeline == null ? layers.Scene : _screen.All.Count;
             CollectViews(rig, scene);
             bool ours = _views.Contains(rig.Camera);
             Say(scene, ours);
@@ -179,6 +198,7 @@ namespace UniversalHeadTracking.Unity
             }
             if (_temporal == null) _temporal = new TemporalEffects(_types, true);
             _temporal.Hold(_views);
+            _pipelineUi?.Take();
             for (int i = scene; i < _screen.All.Count; i++) _screen.TakeOffHdr(_screen.All[i]);
             foreach (Camera c in _views)
             {
@@ -189,6 +209,23 @@ namespace UniversalHeadTracking.Unity
             _clear.depth = layers.SplitDepth;
             _clear.enabled = true;
             return true;
+        }
+
+        /// <summary>Before each camera draws.</summary>
+        public void BeforeCamera()
+        {
+            if (_resting.Count > 0) _pipelineUi?.Take();
+        }
+
+        // What URP does for the camera that stands in for the scene's may leave something on the screen (the game's
+        // own renderer features draw for it too), and nothing of the HUD is there yet.
+        private void PipelineDrew(ICollection<Camera> cameras)
+        {
+            if (_resting.Count > 0 && cameras.Contains(_clear))
+            {
+                RenderTextures.BindScreen();
+                RenderTextures.ClearBoundScreen(new Color(0f, 0f, 0f, 0f));
+            }
         }
 
         // Those that draw into textures come first, as in Unity's own frame, whatever their depths: the scene has their pictures in it.
@@ -222,7 +259,7 @@ namespace UniversalHeadTracking.Unity
             _asked = asked;
             var views = new List<string>();
             var hud = new List<string>();
-            for (int i = 0; i < _views.Count; i++) views.Add(_views[i].name + (_toScreen[i] ? "" : " (into a texture)"));
+            for (int i = 0; i < _views.Count; i++) views.Add(_views[i].name + (!_toScreen[i] ? " (into a texture)" : _screen.Flat[_screen.All.IndexOf(_views[i])] ? " (flat, over each eye)" : ""));
             for (int i = scene; i < _screen.All.Count; i++) hud.Add(_screen.All[i].name);
             string line = scene == 0
                 ? "vr: no camera draws a scene across the screen, so the picture is flat; the cameras: " + string.Join(", ", hud.ToArray())
@@ -274,14 +311,15 @@ namespace UniversalHeadTracking.Unity
         }
 
         /// <summary>
-        /// Draws the scene from both eyes. The game's camera is at `from`, and `level` is its turn alone; the head
-        /// has moved `lean` from there in that frame. The game's units are `scale` to a metre. `eachEye` is what the
+        /// Draws the scene from both eyes. The game's camera is at `from`, and the player's own room is turned by
+        /// `level`; the head has moved `lean` from there in that frame. The game's units are `scale` to a metre. `eachEye` is what the
         /// game has to do anew for each, with its camera at that eye. False if the game took a camera away meanwhile,
         /// and there are no two eyes to show.
         /// </summary>
         public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye)
         {
             MatchTextures(rig);
+            int width = _seen.Width, height = _seen.Height;
             try
             {
                 rig.BeginEyes(_views);
@@ -291,16 +329,22 @@ namespace UniversalHeadTracking.Unity
                     for (int i = 0; i < _views.Count; i++)
                     {
                         if (_views[i] == null) return false;
-                        if (_toScreen[i]) _views[i].targetTexture = _eyes[eye];
+                        if (_toScreen[i]) _views[i].targetTexture = _eyes.Target(eye);
                     }
-                    rig.LookFrom(seen.Position, seen.Rotation, _lenses[eye], FieldOfView(eye, (float)_width / _height));
+                    rig.LookFrom(seen.Position, seen.Rotation, _lenses[eye], FieldOfView(eye, (float)width / height));
                     eachEye();
                     foreach (Camera c in _views)
                     {
                         if (c == null) return false;
+                        if (_stacks != null)
+                        {
+                            if (_stacks.DrawnWithAnother(c)) continue;
+                            _stacks.EmitCanvases(c);
+                        }
                         c.Render();
                     }
                     rig.EndEye();
+                    _eyes.Drew(eye);
                 }
                 return true;
             }
@@ -318,7 +362,7 @@ namespace UniversalHeadTracking.Unity
         public void ShowWorld(bool aimed, Vector3 aim)
         {
             RenderTextures.BindScreen();
-            _issue(_events, World(_natives[0], _natives[1], aimed, ref aim));
+            _issue(_events, World(_eyes.Left, _eyes.Right, aimed, ref aim));
         }
 
         /// <summary>Hands over the screen as it is.</summary>
@@ -339,27 +383,13 @@ namespace UniversalHeadTracking.Unity
 
         private void MatchTextures(CameraRig rig)
         {
-            int antiAliasing = Textures.AntiAliasing();
-            if (_width == _seen.Width && _height == _seen.Height && antiAliasing == _antiAliasing && Textures.IsCreated(_eyes[0]) && Textures.IsCreated(_eyes[1])) return;
-            DropTextures();
+            int antiAliasing = _samples();
+            if (antiAliasing == _antiAliasing && _eyes.Fit(_seen.Width, _seen.Height)) return;
             // Deferred lighting has one sample to a pixel whatever the texture holds.
             bool deferred = false;
             for (int i = 0; i < _views.Count; i++) deferred |= _toScreen[i] && rig.RendersDeferred(_views[i]);
-            int samples = deferred ? 1 : antiAliasing;
-            for (int i = 0; i < 2; i++) _eyes[i] = RenderTextures.Make(_seen.Width, _seen.Height, DepthBits, samples, out _natives[i]);
-            _width = _seen.Width;
-            _height = _seen.Height;
+            _eyes.Make(_seen.Width, _seen.Height, deferred ? 1 : antiAliasing);
             _antiAliasing = antiAliasing;
-        }
-
-        private void DropTextures()
-        {
-            for (int i = 0; i < 2; i++)
-            {
-                if (_eyes[i] != null) UnityEngine.Object.Destroy(_eyes[i]);
-                _eyes[i] = null;
-            }
-            _width = _height = 0;
         }
 
         private void Wake()
@@ -377,6 +407,7 @@ namespace UniversalHeadTracking.Unity
         {
             Wake();
             _temporal?.Release();
+            _pipelineUi?.GiveBack();
             _screen.GiveBack();
         }
 
@@ -389,17 +420,28 @@ namespace UniversalHeadTracking.Unity
             Stop();
         }
 
-        public void Dispose() => Stop();
-
-        /// <summary>The turn (yaw) alone of a camera.</summary>
-        public static Quaternion Level(Quaternion camera)
+        public void Dispose()
         {
-            LevelOf(ref camera, out Quaternion level);
+            Stop();
+            _pipeline?.Dispose();
+        }
+
+        /// <summary>Why a game that draws through that render pipeline cannot be drawn for each eye, null when it can.</summary>
+        public static string RefusePipeline(string name) =>
+            !name.Contains("UniversalRenderPipeline") ? "it draws through " + name + ", and only Unity's own pipeline and URP can be drawn for each eye"
+            : !PipelineLoop.Exists ? "this Unity's render pipeline does not say when it has drawn"
+            : !RenderTextures.ClearsScreen ? "this Unity cannot clear its own screen"
+            : null;
+
+        /// <summary>A camera with neither its pitch nor its roll, where `up` is the way that is up.</summary>
+        public static Quaternion Level(Quaternion camera, Vector3 up)
+        {
+            LevelOf(ref camera, ref up, out Quaternion level);
             return level;
         }
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern void Start(IntPtr texture, bool linear, bool alphaSquared);
+        private static extern bool Start(IntPtr texture, bool linear, bool alphaSquared);
 
         // 1 with VR up, 0 with VR down, -1 once something has failed for good. `next` waits for the headset's next
         // frame if the last picture was drawn from this one.
@@ -407,7 +449,7 @@ namespace UniversalHeadTracking.Unity
         private static extern int Look(bool next, out Seen seen);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern void LevelOf(ref Quaternion camera, out Quaternion level);
+        private static extern void LevelOf(ref Quaternion camera, ref Vector3 up, out Quaternion level);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void Place(int eye, ref Vector3 from, ref Quaternion level, ref Vector3 lean, float scale, out Eye placed);

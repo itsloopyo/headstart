@@ -508,11 +508,11 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>Something moved the tracked camera's transform since it was read this frame: read it again.</summary>
         public void CameraMoved() => _cleanFrame = -1;
 
-        /// <summary>The frame the lean is laid in: the view's yaw alone (horizon, and inside a headset) or the whole view.</summary>
+        /// <summary>The frame the lean is laid in: the view's yaw alone (horizon, and inside a headset where something is up) or the whole view.</summary>
         public Quaternion LeanBasis()
         {
             UpdateClean();
-            if (Inside) return Vr.Level(_cleanRot);
+            if (Inside) return InsideUp.HasValue ? Vr.Level(_cleanRot, InsideUp.Value) : _cleanRot;
             return _profile.PositionOnHorizon ? Quaternion.Euler(0f, _cleanRot.eulerAngles.y, 0f) : _cleanRot;
         }
 

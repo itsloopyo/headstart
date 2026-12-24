@@ -36,13 +36,8 @@ namespace UniversalHeadTracking.Unity
         private readonly PipelineUi _pipelineUi;
         // HDRP sets a camera's view up before it says the camera is about to draw, so the eye is moved ahead of that.
         private readonly bool _hdrp;
-        // UniversalAdditionalCameraData.renderType, null without a URP that stacks cameras.
-        private readonly PropertyInfo _overlayType;
-        // The cameras stacked over one of URP's.
-        private readonly FieldInfo _stack;
-        // Gives a camera the canvases it shows, which Unity does itself for a frame's cameras and for the one that
-        // Camera.Render draws, and not for those stacked over that one. Null without a stack to do it for.
-        private readonly Action<Camera> _emitCanvases;
+        // Null on the built-in pipeline.
+        private readonly CameraStacks _stacks;
 
         private readonly ScreenCameras _screen = new ScreenCameras();
         // The first so many of the screen's cameras draw the scene.
@@ -93,14 +88,7 @@ namespace UniversalHeadTracking.Unity
             _pipeline = PipelineLoop.Watch(PipelineDrew);
             _pipelineUi = new PipelineUi();
             _hdrp = pipeline.Contains("HDRenderPipeline");
-            Type data = types.Find("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData");
-            _overlayType = data?.GetProperty("renderType");
-            if (_overlayType == null) return;
-            _stack = data.GetField("m_Cameras", BindingFlags.NonPublic | BindingFlags.Instance);
-            MethodInfo emit = typeof(Camera).Assembly.GetType("UnityEngine.Rendering.ScriptableRenderContext")
-                ?.GetMethod("EmitGeometryForCamera", new[] { typeof(Camera) });
-            if (_stack != null && emit != null) _emitCanvases = (Action<Camera>)Delegate.CreateDelegate(typeof(Action<Camera>), emit);
-            else Log.Line("3d: this Unity cannot give a stacked camera its canvases again, so what they show is in the left eye alone");
+            _stacks = new CameraStacks(types, "3d");
         }
 
         /// <summary>Null, with the feature line saying why, in a game 3D cannot be drawn in.</summary>
@@ -297,14 +285,6 @@ namespace UniversalHeadTracking.Unity
             _tookLeft = true;
         }
 
-        // A camera of URP's that draws over another's picture, with that one and never by itself.
-        private bool DrawnWithAnother(Camera cam)
-        {
-            if (_overlayType == null) return false;
-            Component data = cam.GetComponent(_overlayType.DeclaringType);
-            return data != null && _overlayType.GetValue(data, null).ToString() == "Overlay";
-        }
-
         // The transform is what the engine lights and fogs from, so it is moved, and what hangs under
         // it (the gun in the player's hands) is held where it was. A camera with a view matrix of its
         // own does not follow its transform and has the move put into the matrix as well.
@@ -381,9 +361,9 @@ namespace UniversalHeadTracking.Unity
                 for (int i = 0; i < _scene; i++)
                 {
                     Camera c = _screen.All[i];
-                    if (c == null || !c.isActiveAndEnabled || (_pipeline != null && DrawnWithAnother(c))) continue;
+                    if (c == null || !c.isActiveAndEnabled || (_stacks != null && _stacks.DrawnWithAnother(c))) continue;
                     if (_hdrp) Move(c);
-                    if (_emitCanvases != null) EmitStackedCanvases(c);
+                    _stacks?.EmitCanvases(c);
                     c.Render();
                     if (_hdrp && _moved != null) PutBack();
                 }
@@ -404,17 +384,6 @@ namespace UniversalHeadTracking.Unity
                 _paths.Clear();
             }
             _pictures.Take(_slot, StereoPictures.Right);
-        }
-
-        // For a camera that is not drawn after all they would still be there in the next frame, and be drawn twice.
-        private void EmitStackedCanvases(Camera under)
-        {
-            Component data = under.GetComponent(_stack.DeclaringType);
-            if (data == null || !(_stack.GetValue(data) is List<Camera> stack)) return;
-            foreach (Camera c in stack)
-            {
-                if (c != null && c.isActiveAndEnabled && DrawnWithAnother(c)) _emitCanvases(c);
-            }
         }
 
         private void DrawToScreen(Camera c)

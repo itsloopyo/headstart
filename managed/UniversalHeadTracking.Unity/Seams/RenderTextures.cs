@@ -12,8 +12,37 @@ namespace UniversalHeadTracking.Unity
     {
         private static readonly PropertyInfo Active = typeof(RenderTexture).GetProperty("active", BindingFlags.Public | BindingFlags.Static);
 
+        private delegate void ClearBound(bool depth, bool color, Color to);
+        private delegate void SetViewport(Rect to);
+        private static readonly ClearBound Clear = Bind<ClearBound>(typeof(GL), "Clear");
+        private static readonly SetViewport Viewport = Bind<SetViewport>(typeof(GL), "Viewport");
+
         /// <summary>Has Unity bind the game's screen, and resolve the texture that was drawn into before.</summary>
         public static void BindScreen() => Active.SetValue(null, null, null);
+
+        /// <summary>Whether this Unity has what ClearBoundScreen takes: a build of a game leaves out what the game has no use for.</summary>
+        public static bool ClearsScreen => Clear != null && Viewport != null;
+
+        /// <summary>All of the screen, once it is bound.</summary>
+        public static void ClearBoundScreen(Color to)
+        {
+            // It clears no more than the viewport, which is still that of the last camera.
+            Viewport(new Rect(0f, 0f, Screen.width, Screen.height));
+            Clear(true, true, to);
+        }
+
+        /// <summary>The static method of that name that `T` can call, null without one.</summary>
+        public static T Bind<T>(Type on, string method) where T : class
+        {
+            if (on == null) return null;
+            foreach (MethodInfo m in on.GetMethods(BindingFlags.Public | BindingFlags.Static))
+            {
+                if (m.Name != method) continue;
+                Delegate d = Delegate.CreateDelegate(typeof(T), m, false);
+                if (d != null) return d as T;
+            }
+            return null;
+        }
 
         /// <summary>A texture to draw into, holding what would go to a monitor, and its Direct3D one.</summary>
         public static RenderTexture Make(int width, int height, int depthBits, int samples, out IntPtr native)

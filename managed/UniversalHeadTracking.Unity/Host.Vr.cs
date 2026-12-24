@@ -49,9 +49,11 @@ namespace UniversalHeadTracking.Unity
             RunWaiting();
         }
 
-        private string RefuseVr() =>
-            CameraRig.RenderPipeline() != null ? "it draws through " + CameraRig.RenderPipelineName() + ", and only Unity's own pipeline can be drawn for each eye"
-            : _profile.NoInside;
+        private string RefuseVr()
+        {
+            string pipeline = CameraRig.RenderPipelineName();
+            return (pipeline == null ? null : Vr.RefusePipeline(pipeline)) ?? _profile.NoInside;
+        }
 
         private void RunWaiting()
         {

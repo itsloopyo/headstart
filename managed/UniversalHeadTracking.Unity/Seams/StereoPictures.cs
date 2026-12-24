@@ -72,69 +72,39 @@ namespace UniversalHeadTracking.Unity
         private const int SlotsAPair = 4, FlatFrame = 8;
 
         private delegate void CaptureInto(RenderTexture to);
-        private delegate void CopyRegion(RenderTexture from, int fromElement, int fromMip, int x, int y, int width, int height, Texture2D to, int toElement, int toMip, int toX, int toY);
-        private delegate Texture2D Wrap(int width, int height, TextureFormat format, bool mips, bool linear, IntPtr native);
-        private delegate void ClearBound(bool depth, bool color, Color to);
-        private delegate void SetViewport(Rect to);
 
         private readonly IntPtr _events = Events();
         private readonly CaptureInto _capture;
-        private readonly CopyRegion _copy;
-        private readonly Wrap _wrap;
-        private readonly ClearBound _clear;
-        private readonly SetViewport _viewport;
 
         private int _width, _height, _pair;
         private RenderTexture _screen;
         private Texture2D _eyes, _hud;
 
-        private StereoPicturesD3D12(Action<IntPtr, int> issue, CaptureInto capture, CopyRegion copy, Wrap wrap, ClearBound clear, SetViewport viewport) : base(issue)
+        private StereoPicturesD3D12(Action<IntPtr, int> issue, CaptureInto capture) : base(issue)
         {
             _capture = capture;
-            _copy = copy;
-            _wrap = wrap;
-            _clear = clear;
-            _viewport = viewport;
         }
 
         public static StereoPicturesD3D12 Create(Action<IntPtr, int> issue, out string why)
         {
             // A module of its own since Unity 2017.2.
             Type capturer = Type.GetType("UnityEngine.ScreenCapture, UnityEngine.ScreenCaptureModule");
-            var capture = Bind<CaptureInto>(capturer, "CaptureScreenshotIntoRenderTexture");
-            var copy = Bind<CopyRegion>(typeof(Texture2D).Assembly.GetType("UnityEngine.Graphics"), "CopyTexture");
-            var wrap = Bind<Wrap>(typeof(Texture2D), "CreateExternalTexture");
-            var clear = Bind<ClearBound>(typeof(GL), "Clear");
-            var viewport = Bind<SetViewport>(typeof(GL), "Viewport");
-            why = capture == null || copy == null || wrap == null || clear == null || viewport == null ? "this Unity cannot copy its own screen on Direct3D 12" : null;
-            return why == null ? new StereoPicturesD3D12(issue, capture, copy, wrap, clear, viewport) : null;
-        }
-
-        private static T Bind<T>(Type on, string method) where T : class
-        {
-            if (on == null) return null;
-            foreach (MethodInfo m in on.GetMethods(BindingFlags.Public | BindingFlags.Static))
-            {
-                if (m.Name != method) continue;
-                Delegate d = Delegate.CreateDelegate(typeof(T), m, false);
-                if (d != null) return d as T;
-            }
-            return null;
+            var capture = RenderTextures.Bind<CaptureInto>(capturer, "CaptureScreenshotIntoRenderTexture");
+            why = capture == null || !Textures12.Exist || !RenderTextures.ClearsScreen ? "this Unity cannot copy its own screen on Direct3D 12" : null;
+            return why == null ? new StereoPicturesD3D12(issue, capture) : null;
         }
 
         protected override void TakeScreen(int slot, int step)
         {
             if (step == Left) Match(Screen.width, Screen.height);
             _capture(_screen);
-            _copy(_screen, 0, 0, 0, 0, _width, _height, step == Hud ? _hud : _eyes, 0, 0, step == Right ? _width : 0, 0);
+            Textures12.Copy(_screen, _width, _height, step == Hud ? _hud : _eyes, step == Right ? _width : 0);
             if (step == Right)
             {
                 Issue(_events, _pair * SlotsAPair + slot);
                 return;
             }
-            // It clears no more than the viewport, and the split camera's is a corner.
-            _viewport(new Rect(0f, 0f, _width, _height));
-            _clear(true, true, step == Left ? new Color(0f, 0f, 0f, 0f) : new Color(0f, 0f, 0f, 1f));
+            RenderTextures.ClearBoundScreen(step == Left ? new Color(0f, 0f, 0f, 0f) : new Color(0f, 0f, 0f, 1f));
         }
 
         public override void Flat() => Issue(_events, FlatFrame);
@@ -161,16 +131,8 @@ namespace UniversalHeadTracking.Unity
             // The other pair: the render thread is still on its way through frames with the one before.
             _pair ^= 1;
             _screen = RenderTextures.Make(width, height, 0, 1, out IntPtr native);
-            _eyes = Ours(Make(_pair, 0, native), width * 2, height);
-            _hud = Ours(Make(_pair, 1, native), width, height);
-        }
-
-        private Texture2D Ours(IntPtr native, int width, int height)
-        {
-            if (native == IntPtr.Zero) throw new InvalidOperationException("Direct3D 12 refused a texture of " + width + " x " + height);
-            Texture2D t = _wrap(width, height, TextureFormat.RGBA32, false, false, native);
-            t.hideFlags = HideFlags.HideAndDontSave;
-            return t;
+            _eyes = Textures12.Wrap(Make(_pair, 0, native), width * 2, height);
+            _hud = Textures12.Wrap(Make(_pair, 1, native), width, height);
         }
 
         [MethodImpl(MethodImplOptions.InternalCall)]
