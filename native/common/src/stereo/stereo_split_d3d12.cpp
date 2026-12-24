@@ -68,12 +68,14 @@ SplitD3D12::~SplitD3D12() {
 void SplitD3D12::Watch(ID3D12Resource* eyes) {
     const std::lock_guard<std::mutex> hold(lock_);
     coming_ = eyes;
+    wanted_ = true;
     unwatch_ = false;
     ready_.store(false, std::memory_order_release);
 }
 
 void SplitD3D12::Unwatch() {
     const std::lock_guard<std::mutex> hold(lock_);
+    if (!std::exchange(wanted_, false)) return;
     coming_.Reset();
     unwatch_ = true;
     ready_.store(false, std::memory_order_release);

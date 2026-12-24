@@ -1354,8 +1354,8 @@ void TestSplit12() {
         const auto [again, againShown] = present(Game12::Hud());
         CHECK(again);
         Look(againShown);
-        split->Unwatch();
-        for (int n = 0; n < 5; ++n) present(Image(kW, kH, kGreen));
+        // Told so in every frame, as by a caller that cannot give up something else yet, it is let go of all the same.
+        for (int n = 0; n < 5; ++n) split->Unwatch(), present(Image(kW, kH, kGreen));
         CHECK(!split->Watches());
         g.Set("Enabled=false\n");
         gpu.Paint(g.back.Get(), Image(kW, kH, kGreen));

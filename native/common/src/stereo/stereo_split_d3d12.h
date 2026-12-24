@@ -47,7 +47,7 @@ public:
 
     // Any thread: the engine is about to draw its scenes into `eyes`.
     void Watch(ID3D12Resource* eyes);
-    // Any thread: the engine is told to draw no more into it. Frames on their way still count.
+    // Any thread: the engine is told to draw no more into it. Frames on their way still count. Said again, it changes nothing.
     void Unwatch();
     // Whether a frame drawn into the last picture handed to Watch would be split.
     bool Ready() const { return ready_.load(std::memory_order_acquire); }
@@ -93,6 +93,7 @@ private:
 
     std::mutex lock_;  // guards everything down to watched_
     Microsoft::WRL::ComPtr<ID3D12Resource> coming_;
+    bool wanted_ = false;  // Watch was called last, and not Unwatch
     bool unwatch_ = false;
     // What a list not yet submitted does.
     struct Recorded {
