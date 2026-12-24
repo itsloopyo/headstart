@@ -1139,6 +1139,24 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
+    fn a_shipped_profile_seen_in_3d_or_vr_is_of_a_backend_that_draws_them() {
+        let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native");
+        let mut marked = 0;
+        for folder in std::fs::read_dir(&native).unwrap().map(|e| e.unwrap().path()).filter(|p| p.join(PROFILES_DIR).is_dir()) {
+            let seen: Vec<_> = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap().into_iter().filter(|p| !p.seen_in.is_empty()).collect();
+            if seen.is_empty() {
+                continue;
+            }
+            let file = folder.join(MANIFEST_NAME);
+            let name = folder.file_name().unwrap().to_str().unwrap();
+            let backend = parse(name, &file, &std::fs::read_to_string(&file).unwrap()).unwrap();
+            assert!(backend.stereo, "{name}: {} says what it was seen in", seen[0].name);
+            marked += seen.len();
+        }
+        assert!(marked > 0);
+    }
+
+    #[test]
     fn the_shipped_profiles_load_with_their_backends() {
         let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native");
         let unreal = native.join("unreal");

@@ -357,6 +357,14 @@
   "games.setup.tracker.title": "设置追踪器",
   "games.storesNote": "HeadStart 会查找 Steam、Epic、GOG、Microsoft Store 和 Ubisoft Connect 里的游戏。用其他方式安装的游戏，只有在运行时才会显示为已安装。",
   "games.title": "游戏",
+  "games.works.both": "3D 和 VR 都已开启，所以只列出已确认两者都能用的游戏。",
+  "games.works.only": "只显示已确认能用的游戏",
+  "games.works.others": {
+    "other": "显示其他 {count} 款游戏"
+  },
+  "games.works.screen": "VR 会在你面前的屏幕上以 3D 显示游戏，所以只列出已确认能用 3D 玩的游戏。",
+  "games.works.stereo": "3D 已开启，所以只列出已确认能用 3D 玩的游戏。",
+  "games.works.vr": "VR 已开启，所以只列出已确认能用 VR 玩的游戏。",
   "getgame.error.offers": "无法查询商店。",
   "getgame.error.open": "无法打开商店。",
   "getgame.install": "安装",

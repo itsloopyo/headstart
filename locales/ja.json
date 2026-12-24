@@ -357,6 +357,14 @@
   "games.setup.tracker.title": "トラッカーを準備",
   "games.storesNote": "HeadStartはSteam、Epic、GOG、Microsoft Store、Ubisoft Connectのゲームを探します。それ以外の方法でインストールしたゲームは、起動中だけインストール済みと表示されます。",
   "games.title": "ゲーム",
+  "games.works.both": "3DとVRがオンなので、両方での動作を確認済みのゲームだけを表示しています。",
+  "games.works.only": "動作を確認済みのゲームだけを表示",
+  "games.works.others": {
+    "other": "ほかの{count}本のゲームも表示"
+  },
+  "games.works.screen": "VRでは目の前のスクリーンにゲームを3Dで表示するので、3Dでの動作を確認済みのゲームだけを表示しています。",
+  "games.works.stereo": "3Dがオンなので、3Dでの動作を確認済みのゲームだけを表示しています。",
+  "games.works.vr": "VRがオンなので、VRでの動作を確認済みのゲームだけを表示しています。",
   "getgame.error.offers": "ストアを調べられませんでした。",
   "getgame.error.open": "ストアを開けませんでした。",
   "getgame.install": "インストール",

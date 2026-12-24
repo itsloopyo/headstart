@@ -357,6 +357,14 @@
   "games.setup.tracker.title": "ตั้งค่าแทร็กเกอร์",
   "games.storesNote": "HeadStart หาเกมจาก Steam, Epic, GOG, Microsoft Store และ Ubisoft Connect เกมที่ติดตั้งด้วยวิธีอื่นจะขึ้นว่าติดตั้งแล้วเฉพาะตอนที่รันอยู่",
   "games.title": "เกม",
+  "games.works.both": "เปิด 3D และ VR อยู่ จึงแสดงเฉพาะเกมที่รู้แล้วว่าใช้ได้ทั้งสองแบบ",
+  "games.works.only": "แสดงเฉพาะเกมที่รู้แล้วว่าใช้ได้",
+  "games.works.others": {
+    "other": "แสดงอีก {count} เกม"
+  },
+  "games.works.screen": "VR แสดงเกมแบบ 3D บนจอตรงหน้าคุณ จึงแสดงเฉพาะเกมที่รู้แล้วว่าใช้กับ 3D ได้",
+  "games.works.stereo": "เปิด 3D อยู่ จึงแสดงเฉพาะเกมที่รู้แล้วว่าใช้กับ 3D ได้",
+  "games.works.vr": "เปิด VR อยู่ จึงแสดงเฉพาะเกมที่รู้แล้วว่าใช้กับ VR ได้",
   "getgame.error.offers": "HeadStart ค้นหาร้านค้าไม่สำเร็จ",
   "getgame.error.open": "HeadStart เปิดร้านค้าไม่สำเร็จ",
   "getgame.install": "ติดตั้ง",

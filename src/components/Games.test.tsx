@@ -5,10 +5,11 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CatalogBackend, GameRow, PackagesView, PackageView } from "@/lib/ipc";
+import type { CatalogBackend, GameRow, PackagesView, PackageView, SeenIn, StereoSettings, VrSettings } from "@/lib/ipc";
 import { Games } from "./Games";
 import { ArtNotLoaded } from "@/lib/boxart";
 import { artChanged, downloadArt, resetArtVersion } from "@/lib/useBoxArt";
+import { stereoOff, vrOff } from "@/lib/testStereo";
 
 const ipc = vi.hoisted(() => ({
   installedGames: vi.fn(),
@@ -105,6 +106,10 @@ type Extra = Partial<{
   oneList: boolean;
   newestFirst: boolean;
   favourites: string[];
+  stereo: StereoSettings;
+  vr: VrSettings;
+  everyGame: boolean;
+  onEveryGame: (every: boolean) => void;
 }>;
 const render = (extra: Extra = {}) =>
   act(async () =>
@@ -122,6 +127,10 @@ const render = (extra: Extra = {}) =>
         oneList={extra.oneList ?? false}
         newestFirst={extra.newestFirst ?? false}
         favourites={extra.favourites ?? []}
+        stereo={extra.stereo ?? stereoOff()}
+        vr={extra.vr ?? vrOff()}
+        everyGame={extra.everyGame ?? false}
+        onEveryGame={extra.onEveryGame ?? vi.fn()}
       />,
     ),
   );
@@ -353,7 +362,7 @@ describe("the Games page", () => {
       others: [],
     };
     await act(async () =>
-      root.render(<Games catalog={[...catalog, pattern]} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive={true} onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />),
+      root.render(<Games catalog={[...catalog, pattern]} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive={true} onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />),
     );
     expect(tile("Patterned").querySelector('[aria-label^="Settings"]')).toBeNull();
   });
@@ -380,6 +389,7 @@ describe("the Games page", () => {
             trackerLive
             onTracker={vi.fn()}
             oneList={false} newestFirst={false} favourites={[]}
+            stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()}
           />,
         ),
       );
@@ -444,6 +454,7 @@ describe("the Games page", () => {
             trackerLive
             onTracker={vi.fn()}
             oneList={false} newestFirst={false} favourites={[]}
+            stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()}
           />,
         ),
       );
@@ -523,6 +534,7 @@ describe("the Games page", () => {
             trackerLive
             onTracker={vi.fn()}
             oneList={false} newestFirst={false} favourites={[]}
+            stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()}
           />,
         ),
       );
@@ -575,7 +587,7 @@ describe("the Games page", () => {
       others: [],
     };
     await act(async () =>
-      root.render(<Games catalog={[...catalog, java]} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive={true} onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />),
+      root.render(<Games catalog={[...catalog, java]} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive={true} onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />),
     );
     expect(tile("Blockgame").querySelector('[aria-label^="Settings"]')).toBeNull();
     const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
@@ -608,6 +620,8 @@ describe("the Games page", () => {
           trackerLive={true}
           onTracker={vi.fn()}
           oneList={false} newestFirst={false} favourites={[]}
+          stereo={stereoOff()}
+          vr={vrOff()} everyGame={false} onEveryGame={vi.fn()}
         />,
       ),
     );
@@ -772,7 +786,7 @@ describe("the Games page", () => {
       boxArt(true, []);
       const page = (read: CatalogBackend[] | null) =>
         act(async () =>
-          root.render(<Games catalog={read} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />),
+          root.render(<Games catalog={read} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />),
         );
       ipc.downloadBoxArt.mockResolvedValue({ got: [384190], failed: [] });
       await page(null);
@@ -789,7 +803,7 @@ describe("the Games page", () => {
       loadGenerated.mockImplementation((url: string) => Promise.resolve(url.includes("/239160?")));
       const page = (read: CatalogBackend[] | null) =>
         act(async () =>
-          root.render(<Games catalog={read} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />),
+          root.render(<Games catalog={read} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />),
         );
       await page(null);
       await page(catalog);
@@ -922,7 +936,7 @@ describe("the Games page", () => {
         },
       ];
       const renderWithPre = () =>
-        act(async () => root.render(<Games catalog={withPre} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />));
+        act(async () => root.render(<Games catalog={withPre} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />));
       const headings = () => [...container.querySelectorAll("h2")].map((h) => h.textContent);
       const lists = () => [...container.querySelectorAll("ul[aria-label]")].map((ul) => [...ul.querySelectorAll("figcaption")].map((f) => f.textContent));
       const PARKED = "Profiles parked until they are fixed, and dev builds of packages.";
@@ -961,7 +975,7 @@ describe("the Games page", () => {
 
       it("counts a running pre-release game that no store lists as installed", async () => {
         const running = { pid: 7, name: "PinballGame", java_main: null, info: { supported: true } } as unknown as GameRow;
-        await act(async () => root.render(<Games catalog={withPre} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[running]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />));
+        await act(async () => root.render(<Games catalog={withPre} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[running]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />));
         expect(headings()).toEqual(["Pre-release", "Installed on this PC", "Not installed", "Pre-release, not installed"]);
         expect(lists()).toEqual([["Pinball Game"], ["Thief"], ["ABZU", "Mixtape"], ["Wild Frontier"]]);
       });
@@ -975,7 +989,7 @@ describe("the Games page", () => {
         { ...catalog[0], games: [...catalog[0].games, { name: "Pinball Game", exes: ["PinballGame.exe"], java_mains: [], stores: {}, prerelease: "the ball flies off" }] },
       ];
       const renderWithPre = (oneList: boolean) =>
-        act(async () => root.render(<Games catalog={withPre} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={oneList} newestFirst={false} favourites={[]} />));
+        act(async () => root.render(<Games catalog={withPre} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={oneList} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />));
 
       it("is off while the games are grouped, and turning it on sets one_game_list", async () => {
         await render();
@@ -1034,7 +1048,7 @@ describe("the Games page", () => {
         { ...catalog[0], games: [...catalog[0].games, { name: "Pinball Game", exes: ["PinballGame.exe"], java_mains: [], stores: {}, prerelease: "the ball flies off" }] },
       ];
       await act(async () =>
-        root.render(<Games catalog={withPre} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />),
+        root.render(<Games catalog={withPre} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />),
       );
       expect([...container.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Pre-release", "Released"]);
     });
@@ -1091,7 +1105,7 @@ describe("a Microsoft Store game on the Games page", () => {
   const show = () =>
     act(async () =>
       root.render(
-        <Games catalog={minecraft} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />,
+        <Games catalog={minecraft} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />,
       ),
     );
 
@@ -1133,7 +1147,7 @@ describe("a game with PunkBuster on the Games page", () => {
     ipc.boxArt.mockResolvedValue({ found: [21090], unavailable: [], problems: [] });
     await act(async () =>
       root.render(
-        <Games catalog={withFear} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />,
+        <Games catalog={withFear} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />,
       ),
     );
   };
@@ -1214,7 +1228,7 @@ describe("Play turns head tracking on", () => {
     ];
     await act(async () =>
       root.render(
-        <Games catalog={withEac} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />,
+        <Games catalog={withEac} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />,
       ),
     );
     const play = container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!;
@@ -1229,7 +1243,7 @@ describe("Play turns head tracking on", () => {
     ];
     await act(async () =>
       root.render(
-        <Games catalog={withStart} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} />,
+        <Games catalog={withStart} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={false} newestFirst={false} favourites={[]} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />,
       ),
     );
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!.click());
@@ -1385,7 +1399,7 @@ describe("favourite games on the Games page", () => {
   const renderWithPre = (favourites: string[], oneList = false) =>
     act(async () =>
       root.render(
-        <Games catalog={withPre} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={oneList} newestFirst={false} favourites={favourites} />,
+        <Games catalog={withPre} error={null} packages={null} packagesError={null} onPackageAsked={vi.fn()} games={[]} onSelect={vi.fn()} trackerLive onTracker={vi.fn()} oneList={oneList} newestFirst={false} favourites={favourites} stereo={stereoOff()} vr={vrOff()} everyGame={false} onEveryGame={vi.fn()} />,
       ),
     );
 
@@ -1704,5 +1718,105 @@ describe("Play of a game that loads HeadStart's plugin itself", () => {
     await pressPlay({ set_up: true });
     expect(dialog()).toBeNull();
     expect(ipc.startGame).toHaveBeenCalledWith("unreal/Thief", true, false, false);
+  });
+});
+
+describe("the games known to work in 3D and VR", () => {
+  const seenIn: Record<string, SeenIn[]> = { Thief: ["3d", "vr"], ABZU: ["3d"] };
+  let was: CatalogBackend["games"];
+  beforeEach(() => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    was = catalog[0].games;
+    catalog[0].games = was.map((g) => ({ ...g, seen_in: seenIn[g.name] }));
+  });
+  afterEach(() => {
+    catalog[0].games = was;
+    vi.restoreAllMocks();
+  });
+  const in3d = { ...stereoOff(), enabled: true };
+  const inVr = { ...vrOff(), enabled: true };
+  const listed = () => [...container.querySelectorAll("[data-games] figcaption")].map((c) => c.textContent).sort();
+  const press = (text: string) => act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === text)!.click());
+
+  it("lists every game with 3D and VR off, and says nothing", async () => {
+    await render();
+    expect(listed()).toEqual(["ABZU", "Mixtape", "Thief"]);
+    expect(container.textContent).not.toContain("known to work");
+  });
+
+  it("lists only those that work in what is on, and says why and how many are left out", async () => {
+    await render({ stereo: in3d });
+    expect(listed()).toEqual(["ABZU", "Thief"]);
+    expect(container.textContent).toContain("3D is on, so only the games known to work in 3D are listed.");
+    expect(container.textContent).toContain("Show 1 other game");
+    await render({ vr: inVr });
+    expect(listed()).toEqual(["Thief"]);
+    expect(container.textContent).toContain("VR is on, so only the games known to work in VR are listed.");
+    expect(container.textContent).toContain("Show 2 other games");
+    await render({ stereo: in3d, vr: inVr });
+    expect(listed()).toEqual(["Thief"]);
+    expect(container.textContent).toContain("3D and VR are on, so only the games known to work in both are listed.");
+  });
+
+  it("goes by 3D for a headset that shows games on a screen, and says so", async () => {
+    await render({ vr: { ...inVr, mode: "screen" } });
+    expect(listed()).toEqual(["ABZU", "Thief"]);
+    expect(container.textContent).toContain("VR shows games in 3D on a screen in front of you, so only the games known to work in 3D are listed.");
+    await render({ stereo: in3d, vr: { ...inVr, mode: "screen" } });
+    expect(container.textContent).toContain("3D is on, so only the games known to work in 3D are listed.");
+  });
+
+  it("has nothing to do with VR on Linux, whatever the settings say", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+    await render({ vr: inVr });
+    expect(listed()).toEqual(["ABZU", "Mixtape", "Thief"]);
+    expect(container.textContent).not.toContain("known to work");
+  });
+
+  it("lists the others too on request, with a way back", async () => {
+    const onEveryGame = vi.fn();
+    await render({ stereo: in3d, onEveryGame });
+    await press("Show 1 other game");
+    expect(onEveryGame).toHaveBeenLastCalledWith(true);
+    await render({ stereo: in3d, onEveryGame, everyGame: true });
+    expect(listed()).toEqual(["ABZU", "Mixtape", "Thief"]);
+    expect(container.textContent).not.toContain("3D is on");
+    await press("Show only the games known to work");
+    expect(onEveryGame).toHaveBeenLastCalledWith(false);
+  });
+
+  const find = async (text: string) => {
+    await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ctrlKey: true, cancelable: true })));
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  it("says that no supported game matches the finder only when none is left out", async () => {
+    await render({ stereo: in3d });
+    await find("mixtape");
+    expect(listed()).toEqual([]);
+    expect(container.textContent).toContain("Show 1 other game");
+    expect(container.textContent).not.toContain("No supported game");
+    await find("zzz");
+    expect(container.textContent).toContain("No supported game");
+  });
+
+  it("keeps the button that was pressed when the finder matches only games that are listed either way", async () => {
+    await render({ stereo: in3d, everyGame: true });
+    await find("thief");
+    expect(container.textContent).toContain("Show only the games known to work");
+    await render({ stereo: in3d, everyGame: false });
+    expect(container.textContent).toContain("Show 1 other game");
+  });
+
+  it("keeps a new game that is left out for when it is listed", async () => {
+    ipc.newGames.mockResolvedValue({ unshown: ["ABZU", "Mixtape"], first_listed: {} });
+    await render({ stereo: in3d });
+    expect(container.querySelector("#new-games-title")!.parentElement!.textContent).toContain("1");
+    await press("Dismiss");
+    expect(ipc.dismissNewGames).toHaveBeenCalledWith(["ABZU"]);
   });
 });

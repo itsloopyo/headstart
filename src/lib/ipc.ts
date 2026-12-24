@@ -1109,6 +1109,9 @@ interface StoreIds {
   ubisoft?: number;
 }
 
+/** Drawn for two eyes, or with the player inside the game and a VR headset on. */
+export type SeenIn = "3d" | "vr";
+
 interface CatalogGame {
   name: string;
   exes: string[];
@@ -1125,6 +1128,8 @@ interface CatalogGame {
   no_anticheat?: object | null;
   /** What is still wrong with a pre-release profile. Only a development build of Headstart lists one. */
   prerelease?: string | null;
+  /** What the game has been seen working in, in play, besides flat on a monitor. */
+  seen_in?: SeenIn[];
   /** The id of the catalog package that is the game's head tracking. It has no settings Headstart edits. */
   package?: string | null;
   /** The game stands for its package's dev build, which a development build of Headstart lists

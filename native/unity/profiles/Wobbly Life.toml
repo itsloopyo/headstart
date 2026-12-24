@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "Wobbly Life"
 local_players = "split: the Steam store page lists Shared/Split Screen Co-op (app 1211020, read 2026-12-03); each local player has a GameplayCamera of their own ([players])"
+# Both eyes' pictures captured in play on 2026-12-24.
+seen_in = ["3d"]
 exe = "Wobbly Life.exe"
 also_exe = ["Wobbly Life_EOS.exe"]
 engine = "unity"

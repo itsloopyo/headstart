@@ -29,6 +29,8 @@ const settings = vi.hoisted(() => ({
       tracker_smoothing: { players: [], amount: 0.15, set: { players: false, amount: false } },
       tracker_response: false,
       webcam: { ask_camera: false, camera: null },
+      stereo: { enabled: false },
+      vr: { enabled: false, mode: "inside" },
       path: "C:\\R\\settings.toml",
     },
   },
@@ -47,16 +49,24 @@ vi.mock("@/lib/useWebcam", () => ({ useWebcam: () => ({ webcam: heard.webcam, se
 vi.mock("@/lib/useOldMods", () => ({ useOldMods: () => ({ shown: null, ask: vi.fn(), close: vi.fn(), error: null }) }));
 const rail = vi.hoisted(() => ({
   select: null as ((pid: number) => void) | null,
+  open: null as { settings: () => void; catalog: () => void } | null,
   switches: null as { askCamera: string; sendOffNow: boolean } | null,
 }));
 vi.mock("@/components/GameRail", () => ({
-  GameRail: ({ onSelect, errors }: { onSelect: (pid: number) => void; errors: ReactNode }) => {
+  GameRail: ({ onSelect, onSettings, onCatalog, errors }: { onSelect: (pid: number) => void; onSettings: () => void; onCatalog: () => void; errors: ReactNode }) => {
     rail.select = onSelect;
+    rail.open = { settings: onSettings, catalog: onCatalog };
     return errors;
   },
 }));
 vi.mock("@/components/GamePanel", () => ({ GamePanel: ({ game }: { game: GameRow }) => `The page of game ${game.pid}` }));
-vi.mock("@/components/Games", () => ({ Games: () => "The Games page" }));
+const listed = vi.hoisted(() => ({ props: null as { everyGame: boolean; onEveryGame: (every: boolean) => void } | null }));
+vi.mock("@/components/Games", () => ({
+  Games: (props: { everyGame: boolean; onEveryGame: (every: boolean) => void }) => {
+    listed.props = props;
+    return "The Games page";
+  },
+}));
 vi.mock("@/components/Settings", () => ({ Settings: () => null }));
 vi.mock("@/components/Support", () => ({ Support: () => null }));
 vi.mock("@/components/AutoSwitch", () => ({
@@ -98,6 +108,7 @@ beforeEach(() => {
   for (const f of Object.values(ipcMock)) f.mockReset();
   Object.assign(heard, { shown: true, tracker: null, webcam: null });
   settings.state.view.webcam.ask_camera = false;
+  settings.state.view.stereo = { enabled: false };
   ipcMock.onTrayAttach.mockImplementation((f: (pick: TrayAttach) => unknown) => {
     trayAttach = f;
     return Promise.resolve(() => undefined);
@@ -454,5 +465,27 @@ describe("a change the VR key could not make", () => {
     expect(container.textContent).toContain("HeadStart could not save that setting.");
     expect(container.textContent).toContain("Access is denied.");
     expect(noted).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the games not known to work in 3D, once asked for", () => {
+  const turn3d = (enabled: boolean) => {
+    settings.state.view.stereo = { enabled };
+    return show();
+  };
+
+  it("stay listed when another page has shown, and go again when 3D is turned off and on", async () => {
+    ipcMock.listGames.mockResolvedValue([]);
+    await turn3d(true);
+    expect(listed.props!.everyGame).toBe(false);
+    await act(async () => listed.props!.onEveryGame(true));
+    expect(listed.props!.everyGame).toBe(true);
+    await act(async () => rail.open!.settings());
+    expect(container.textContent).not.toContain("The Games page");
+    await act(async () => rail.open!.catalog());
+    expect(listed.props!.everyGame).toBe(true);
+    await turn3d(false);
+    await turn3d(true);
+    expect(listed.props!.everyGame).toBe(false);
   });
 });

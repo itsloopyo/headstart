@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "Superliminal"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 1049410, read 2026-12-03)"
+# Played in VR with a Quest 3 on 2026-12-24. Both eyes' pictures captured in 3D before that.
+seen_in = ["3d", "vr"]
 exe = "SuperliminalSteam.exe"
 engine = "unity"
 steam = 1049410

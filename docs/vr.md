@@ -3,8 +3,10 @@
 HeadStart can put you inside a game with a VR headset, or show the game on a big screen in front of you.
 Turn on **VR** at the top left of the window, next to Auto inject. It works on Windows only.
 
-It's for the games that work in 3D: some of those made with Unity or with Unreal Engine 4 and 5. A game's
-page in HeadStart says when VR is on and doesn't work in that game.
+It's for the games that work in 3D: some of those made with Unity or with Unreal Engine 4 and 5. While VR is
+on, the Games page lists only the games known to work in it, with a button to show the others. If you have
+VR show games on a screen, those are the ones known to work in 3D. A game's page
+in HeadStart says when VR is on and doesn't work in that game.
 
 Once you have turned VR on for the first time, **Home** or **Ctrl+Shift+V** jumps between VR and flat while
 you play one of those games. You can pick another key in Settings, under **VR**. If the game uses Home

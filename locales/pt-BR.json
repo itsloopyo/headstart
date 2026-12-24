@@ -375,6 +375,15 @@
   "games.setup.tracker.title": "Configure seu tracker",
   "games.storesNote": "O HeadStart procura jogos no Steam, Epic, GOG, Microsoft Store e Ubisoft Connect. Um jogo instalado de outro jeito só aparece como instalado enquanto está aberto.",
   "games.title": "Jogos",
+  "games.works.both": "O 3D e a VR estão ligados, então aqui só aparecem os jogos que sabemos que funcionam nos dois.",
+  "games.works.only": "Mostrar só os jogos que sabemos que funcionam",
+  "games.works.others": {
+    "one": "Mostrar mais {count} jogo",
+    "other": "Mostrar mais {count} jogos"
+  },
+  "games.works.screen": "A VR mostra os jogos em 3D numa tela à sua frente, então aqui só aparecem os jogos que sabemos que funcionam em 3D.",
+  "games.works.stereo": "O 3D está ligado, então aqui só aparecem os jogos que sabemos que funcionam em 3D.",
+  "games.works.vr": "A VR está ligada, então aqui só aparecem os jogos que sabemos que funcionam em VR.",
   "getgame.error.offers": "O HeadStart não conseguiu consultar as lojas.",
   "getgame.error.open": "O HeadStart não conseguiu abrir a loja.",
   "getgame.install": "Instalar",

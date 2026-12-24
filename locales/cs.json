@@ -393,6 +393,16 @@
   "games.setup.tracker.title": "Nastav si tracker",
   "games.storesNote": "HeadStart hledá hry ze Steamu, Epicu, GOGu, Microsoft Storu a Ubisoft Connectu. Hra nainstalovaná jinak se jako nainstalovaná ukáže, jen když běží.",
   "games.title": "Hry",
+  "games.works.both": "Je zapnuté 3D i VR, takže tu jsou jen hry, u kterých víme, že fungují v obojím.",
+  "games.works.only": "Zobrazit jen ověřené hry",
+  "games.works.others": {
+    "one": "Zobrazit {count} další hru",
+    "few": "Zobrazit {count} další hry",
+    "other": "Zobrazit {count} dalších her"
+  },
+  "games.works.screen": "VR ukazuje hry ve 3D na plátně před tebou, takže tu jsou jen hry, u kterých víme, že ve 3D fungují.",
+  "games.works.stereo": "Je zapnuté 3D, takže tu jsou jen hry, u kterých víme, že ve 3D fungují.",
+  "games.works.vr": "Je zapnutá VR, takže tu jsou jen hry, u kterých víme, že ve VR fungují.",
   "getgame.error.offers": "HeadStartu se nepodařilo vyhledat obchody.",
   "getgame.error.open": "HeadStartu se nepodařilo otevřít obchod.",
   "getgame.install": "Nainstalovat",

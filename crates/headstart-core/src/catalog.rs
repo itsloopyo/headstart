@@ -88,6 +88,9 @@ struct ProfileGame {
     /// `[game] local_players`: how the game draws the players on one PC (see
     /// [`LocalPlayersDeclaration`]).
     local_players: Option<String>,
+    /// `[game] seen_in`: see [`CatalogGame::seen_in`].
+    #[serde(default)]
+    seen_in: Vec<SeenIn>,
     /// `[game] gamesdb`: the game's id in GOG's games database (gamesdb.gog.com), which finds
     /// its box art when no store id does.
     gamesdb: Option<u64>,
@@ -110,6 +113,16 @@ struct ProfileStereo {
     off: Option<String>,
     /// How far from the eye the screen sits, in metres.
     screen_m: Option<f64>,
+}
+
+/// A way of showing a game besides flat on a monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub enum SeenIn {
+    #[serde(rename = "3d")]
+    Stereo,
+    /// The player inside the game, with a VR headset on.
+    #[serde(rename = "vr")]
+    Vr,
 }
 
 #[derive(Debug, Deserialize)]
@@ -179,6 +192,9 @@ pub struct CatalogGame {
     /// The profile has `[stereo] off`: the backend does not draw this game in 3D.
     #[serde(skip)]
     pub stereo_off: bool,
+    /// `[game] seen_in`: what the game has been seen working in, in play. With 3D or VR on, the
+    /// Games page lists only the games that have it.
+    pub seen_in: Vec<SeenIn>,
     /// The id of the catalog package that is this game's head tracking, for a game Headstart's
     /// catalog lists rather than a profile. Such a game has no profile file and no settings
     /// Headstart edits: the package keeps its own.
@@ -277,6 +293,9 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
         parse_local_players(local).map_err(|e| format!("{source}: {e}"))?;
     }
     let stereo_off = stereo_off(source, p.stereo.as_ref())?;
+    if stereo_off && !game.seen_in.is_empty() {
+        return Err(format!("{source}: [game] seen_in says the game works in 3D or VR, and [stereo] off keeps it from both; keep one"));
+    }
     let anticheat = game.anticheat.unwrap_or_default();
     check_anticheat_names(source, &anticheat)?;
     let refused = refused_anticheat(&anticheat);
@@ -313,6 +332,7 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
         prerelease: game.prerelease,
         online_warning,
         stereo_off,
+        seen_in: game.seen_in,
         ..CatalogGame::default()
     })
 }
@@ -866,6 +886,19 @@ evidence = "the launcher stops with Initialization error"
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nsteam = \"220\"\n").unwrap_err().starts_with("x.toml: "));
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nsteam = 0\n").unwrap_err().contains("steam must be"));
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nubisoft = 0\n").unwrap_err().contains("ubisoft must be"));
+    }
+
+    #[test]
+    fn a_profile_says_what_its_game_was_seen_in() {
+        let read = |keys: &str| parse_profile("x.toml", &format!("[game]\nname = \"A\"\n{keys}")).map(|g| g.seen_in);
+        assert_eq!(read(""), Ok(vec![]));
+        assert_eq!(read("seen_in = [\"3d\", \"vr\"]\n"), Ok(vec![SeenIn::Stereo, SeenIn::Vr]));
+        assert!(read("seen_in = [\"hologram\"]\n").unwrap_err().starts_with("x.toml: "));
+        for seen in ["3d", "vr"] {
+            assert!(read(&format!("seen_in = [\"{seen}\"]\n[stereo]\noff = \"flat\"\n")).unwrap_err().contains("keep one"));
+        }
+        let shown = serde_json::to_value(CatalogGame { seen_in: vec![SeenIn::Stereo, SeenIn::Vr], ..CatalogGame::default() }).unwrap();
+        assert_eq!(shown["seen_in"], serde_json::json!(["3d", "vr"]));
     }
 
     #[test]

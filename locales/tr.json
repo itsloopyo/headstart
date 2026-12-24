@@ -375,6 +375,15 @@
   "games.setup.tracker.title": "Tracker'ını ayarla",
   "games.storesNote": "HeadStart oyunları Steam, Epic, GOG, Microsoft Store ve Ubisoft Connect'te arar. Başka yolla yüklenmiş bir oyun yalnızca çalışırken yüklü görünür.",
   "games.title": "Oyunlar",
+  "games.works.both": "3D ve VR açık, bu yüzden yalnızca ikisinde de çalıştığı bilinen oyunlar listeleniyor.",
+  "games.works.only": "Yalnızca çalıştığı bilinen oyunları göster",
+  "games.works.others": {
+    "one": "Diğer {count} oyunu göster",
+    "other": "Diğer {count} oyunu göster"
+  },
+  "games.works.screen": "VR oyunları önündeki bir ekranda 3D gösteriyor, bu yüzden yalnızca 3D'de çalıştığı bilinen oyunlar listeleniyor.",
+  "games.works.stereo": "3D açık, bu yüzden yalnızca 3D'de çalıştığı bilinen oyunlar listeleniyor.",
+  "games.works.vr": "VR açık, bu yüzden yalnızca VR'da çalıştığı bilinen oyunlar listeleniyor.",
   "getgame.error.offers": "HeadStart mağazaları kontrol edemedi.",
   "getgame.error.open": "HeadStart mağazayı açamadı.",
   "getgame.install": "Yükle",

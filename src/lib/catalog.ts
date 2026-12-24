@@ -3,7 +3,7 @@
 
 import { languageCode, compare, t, type Arg, type Key, type Msg, type Told } from "@/lib/i18n";
 import gameNames from "./gameNames.json";
-import type { ArtId, CatalogBackend, GameRow } from "@/lib/ipc";
+import type { ArtId, CatalogBackend, GameRow, SeenIn, StereoSettings, VrSettings } from "@/lib/ipc";
 
 /** Something that went wrong: what Headstart could not do, and why. */
 export interface Trouble {
@@ -27,6 +27,8 @@ export interface CatalogRow {
   neverLoads: string | null;
   /** What is still wrong with a pre-release profile, which only a development build lists. */
   prerelease: string | null;
+  /** What the game has been seen working in. */
+  seenIn: SeenIn[];
   /** The catalog package that is the game's head tracking. */
   package: string | null;
   /** The row is its package's dev build, listed beside the game's own row. */
@@ -45,6 +47,7 @@ export function catalogRows(backends: CatalogBackend[]): CatalogRow[] {
         manualAnticheat: g.manual_anticheat ?? null,
         neverLoads: g.no_anticheat ? null : (g.refused_anticheat ?? null),
         prerelease: g.prerelease ?? null,
+        seenIn: g.seen_in ?? [],
         package: g.package ?? null,
         devBuild: g.dev_build ?? false,
       })),
@@ -81,6 +84,19 @@ export function rowMatches(row: CatalogRow, query: string): boolean {
 
 export function filterRows(rows: CatalogRow[], query: string): CatalogRow[] {
   return rows.filter((r) => rowMatches(r, query));
+}
+
+/** What a game has to have been seen working in to be listed, as 3D and VR are set. VR on a screen in
+ * front of the player shows them the game's 3D picture. `hasVr`: Linux has none, whatever its settings say. */
+export function wantedIn(stereo: Pick<StereoSettings, "enabled">, vr: Pick<VrSettings, "enabled" | "mode">, hasVr: boolean): SeenIn[] {
+  const wanted = new Set<SeenIn>();
+  if (stereo.enabled) wanted.add("3d");
+  if (hasVr && vr.enabled) wanted.add(vr.mode === "inside" ? "vr" : "3d");
+  return [...wanted];
+}
+
+export function worksIn(row: CatalogRow, wanted: SeenIn[]): boolean {
+  return wanted.every((w) => row.seenIn.includes(w));
 }
 
 /** The art ids among `rows`, each once, to ask which have box art: Steam app ids in order,

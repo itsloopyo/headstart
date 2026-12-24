@@ -3,8 +3,19 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gamepad2, Radar, Sparkles } from "lucide-react";
-import { num, problemOf, Said, t, type Msg, type Told } from "@/lib/i18n";
-import { ipc, type BoxArtDownloaded, type CatalogBackend, type GameRow, type PackagesView, type PackageView, type PluginState } from "@/lib/ipc";
+import { num, problemOf, Said, t, type Key, type Msg, type Told } from "@/lib/i18n";
+import {
+  ipc,
+  type BoxArtDownloaded,
+  type CatalogBackend,
+  type GameRow,
+  type PackagesView,
+  type PackageView,
+  type PluginState,
+  type SeenIn,
+  type StereoSettings,
+  type VrSettings,
+} from "@/lib/ipc";
 import { smallButton } from "@/components/buttons";
 import { BoxArtDialog } from "@/components/BoxArtDialog";
 import { useArtOffer, useBoxArt } from "@/lib/useBoxArt";
@@ -20,6 +31,7 @@ import { changeSetting } from "@/lib/settings";
 import { useInstalled } from "@/lib/useInstalled";
 import { usePlays } from "@/lib/usePlays";
 import { useNewGames } from "@/lib/useNewGames";
+import { onWindows } from "@/lib/system";
 import {
   catalogRows,
   filterRows,
@@ -28,6 +40,8 @@ import {
   newRows,
   newestFirst,
   rowAction,
+  wantedIn,
+  worksIn,
   type CatalogRow,
   type Trouble,
 } from "@/lib/catalog";
@@ -193,6 +207,9 @@ function ProblemList({ title, problems }: { title: string; problems: Told[] }) {
   );
 }
 
+const worksText = (wanted: SeenIn[], stereoOn: boolean): Key =>
+  wanted.length > 1 ? "games.works.both" : wanted[0] === "vr" ? "games.works.vr" : stereoOn ? "games.works.stereo" : "games.works.screen";
+
 export const Games = memo(function Games({
   catalog,
   error,
@@ -206,6 +223,10 @@ export const Games = memo(function Games({
   oneList,
   newestFirst: byNewest,
   favourites,
+  stereo,
+  vr,
+  everyGame,
+  onEveryGame,
 }: {
   catalog: CatalogBackend[] | null;
   error: Told | null;
@@ -223,6 +244,11 @@ export const Games = memo(function Games({
   newestFirst: boolean;
   /** The row keys of the games the player marked with the heart. */
   favourites: string[];
+  stereo: StereoSettings;
+  vr: VrSettings;
+  /** The player asked for the games not known to work in 3D or VR too, with those on. */
+  everyGame: boolean;
+  onEveryGame: (every: boolean) => void;
 }) {
   const { query, setQuery, finding, input: findInput, close: closeFinder } = useFinder();
   const rows = useMemo(() => catalogRows(catalog ?? []), [catalog]);
@@ -273,9 +299,18 @@ export const Games = memo(function Games({
   // A store lists it, or it is running or starting, which only an installed game does.
   const isInstalled = (r: CatalogRow) => onDisk.has(r.key) || actions.get(r.key)!.kind !== "none";
   const { view: newView, error: newError, dismiss: dismissNew } = useNewGames();
-  const found = filterRows(rows, query);
+  const wanted = wantedIn(stereo, vr, onWindows());
+  const works = rows.filter((r) => worksIn(r, wanted));
+  const listed = everyGame ? rows : works;
+  const found = filterRows(listed, query);
   const matching = byNewest && newView ? newestFirst(found, newView.first_listed) : found;
-  const fresh = newView ? newRows(rows, newView.unshown) : [];
+  const fresh = newView ? newRows(listed, newView.unshown) : [];
+  // One that is left out was not there to be seen, and is new still when it is listed.
+  const dismissFresh = (unshown: string[]) => {
+    const seen = new Set(listed.map((r) => r.name));
+    const unseen = new Set(rows.map((r) => r.name).filter((name) => !seen.has(name)));
+    return dismissNew(unshown.filter((name) => !unseen.has(name)));
+  };
   const pinned = useMemo(() => new Set(favourites), [favourites]);
   const groups = gameSections(matching, { oneList, favourites: pinned, isInstalled: installed ? isInstalled : null });
   const gameOn = games.some((g) => g.backend_loaded);
@@ -402,7 +437,7 @@ export const Games = memo(function Games({
       {finding && <Finder query={query} onQuery={setQuery} matches={matching.length} input={findInput} onClose={closeFinder} />}
       {!trackerLive && !gameOn && !setupDismissed && <SetupCard onTracker={onTracker} onDismiss={dismissSetup} />}
       {fresh.length > 0 && !query.trim() && newView && (
-        <NewGamesSection rows={fresh} installed={installed ? isInstalled : null} tile={tile} onDismiss={() => void dismissNew(newView.unshown)} />
+        <NewGamesSection rows={fresh} installed={installed ? isInstalled : null} tile={tile} onDismiss={() => void dismissFresh(newView.unshown)} />
       )}
       {!catalog && !error && <p className="text-sm text-muted">{t("games.loading")}</p>}
 
@@ -501,7 +536,16 @@ export const Games = memo(function Games({
         </div>
       )}
 
-      {catalog && query.trim() && matching.length === 0 && (
+      {catalog && works.length < rows.length && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line/80 bg-panel/60 px-4 py-3">
+          {!everyGame && <p className="text-sm text-ink">{t(worksText(wanted, stereo.enabled))}</p>}
+          <button type="button" onClick={() => onEveryGame(!everyGame)} className={smallButton}>
+            {everyGame ? t("games.works.only") : t("games.works.others", { count: rows.length - works.length })}
+          </button>
+        </div>
+      )}
+
+      {catalog && query.trim() && filterRows(rows, query).length === 0 && (
         <p className="text-sm text-muted">{t("games.noMatch", { query: query.trim() })}</p>
       )}
 

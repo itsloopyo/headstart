@@ -375,6 +375,15 @@
   "games.setup.tracker.title": "Set up your tracker",
   "games.storesNote": "HeadStart looks for games in Steam, Epic, GOG, the Microsoft Store and Ubisoft Connect. A game installed some other way only shows as installed while it's running.",
   "games.title": "Games",
+  "games.works.both": "3D and VR are on, so only the games known to work in both are listed.",
+  "games.works.only": "Show only the games known to work",
+  "games.works.others": {
+    "one": "Show {count} other game",
+    "other": "Show {count} other games"
+  },
+  "games.works.screen": "VR shows games in 3D on a screen in front of you, so only the games known to work in 3D are listed.",
+  "games.works.stereo": "3D is on, so only the games known to work in 3D are listed.",
+  "games.works.vr": "VR is on, so only the games known to work in VR are listed.",
   "getgame.error.offers": "HeadStart could not look up the stores.",
   "getgame.error.open": "HeadStart could not open the store.",
   "getgame.install": "Install",

@@ -393,6 +393,16 @@
   "games.setup.tracker.title": "Налаштуйте трекер",
   "games.storesNote": "HeadStart шукає ігри в Steam, Epic, GOG, Microsoft Store та Ubisoft Connect. Гра, встановлена якось інакше, показується як встановлена, лише поки вона запущена.",
   "games.title": "Ігри",
+  "games.works.both": "3D і VR увімкнено, тому в списку лише ігри, перевірені і в 3D, і у VR.",
+  "games.works.only": "Показати лише перевірені ігри",
+  "games.works.others": {
+    "one": "Показати ще {count} гру",
+    "few": "Показати ще {count} гри",
+    "many": "Показати ще {count} ігор"
+  },
+  "games.works.screen": "VR показує ігри в 3D на екрані перед вами, тому в списку лише ігри, перевірені в 3D.",
+  "games.works.stereo": "3D увімкнено, тому в списку лише ігри, перевірені в 3D.",
+  "games.works.vr": "VR увімкнено, тому в списку лише ігри, перевірені у VR.",
   "getgame.error.offers": "Не вдалося пошукати гру в крамницях.",
   "getgame.error.open": "Не вдалося відкрити крамницю.",
   "getgame.install": "Встановити",

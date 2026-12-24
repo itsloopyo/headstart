@@ -357,6 +357,14 @@
   "games.setup.tracker.title": "트래커 설정하기",
   "games.storesNote": "HeadStart는 Steam, Epic, GOG, Microsoft Store, Ubisoft Connect에서 게임을 찾습니다. 다른 방법으로 설치한 게임은 실행 중일 때만 설치된 것으로 표시됩니다.",
   "games.title": "게임",
+  "games.works.both": "3D와 VR이 켜져 있어 둘 다에서 작동이 확인된 게임만 표시합니다.",
+  "games.works.only": "작동이 확인된 게임만 표시",
+  "games.works.others": {
+    "other": "다른 게임 {count}개 표시"
+  },
+  "games.works.screen": "VR은 눈앞의 화면에 게임을 3D로 보여 주므로, 3D에서 작동이 확인된 게임만 표시합니다.",
+  "games.works.stereo": "3D가 켜져 있어 3D에서 작동이 확인된 게임만 표시합니다.",
+  "games.works.vr": "VR이 켜져 있어 VR에서 작동이 확인된 게임만 표시합니다.",
   "getgame.error.offers": "스토어 검색에 실패했습니다.",
   "getgame.error.open": "스토어를 열지 못했습니다.",
   "getgame.install": "설치",

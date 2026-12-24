@@ -452,6 +452,10 @@ game with this unsettled has to say "held gun" in its `[game] prerelease`.
 on. If it's running, its page says it's parked, and why. Debug builds list it, marked Pre-release, and
 it works like any other.
 
+**`[game] seen_in = ["3d", "vr"]`** says what the game has been seen working in: played, with both eyes'
+pictures looked at. While 3D or VR is on, the Games page lists only the games that have it. Leave out what
+nobody has tried yet, and say above the key when it was seen.
+
 **`[view] keep_game_fov = "<why>"`** keeps the game's own field of view, whatever the player's setting
 is. It's for games where the lens is part of how a shot is framed. The player sees your reason next to
 the setting. Zoom compensation still works. Backends that can't change the field of view refuse this
