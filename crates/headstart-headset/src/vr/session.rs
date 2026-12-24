@@ -217,6 +217,9 @@ struct Session<'a> {
     moves: Vec<(Time, Option<Posef>)>,
     /// Taken only from a headset that is tracked, as is each after it.
     centre: Option<Posef>,
+    /// The centre was taken before the headset was in use, when it may have lain on a desk: another
+    /// is taken once it is.
+    early: bool,
     /// The game the centre was taken for: another takes one of its own.
     centred_for: Option<u32>,
     /// What a pose is said to be while the headset is tracked. Any other may be made up: the
@@ -278,6 +281,7 @@ impl<'a> Session<'a> {
             running: false,
             moves: Vec::new(),
             centre: None,
+            early: false,
             centred_for: None,
             tracked,
             head: None,
@@ -384,7 +388,12 @@ impl<'a> Session<'a> {
     }
 
     fn visible(&self) -> bool {
-        [SessionState::VISIBLE, SessionState::FOCUSED].contains(&self.state)
+        self.state == SessionState::VISIBLE || self.focused()
+    }
+
+    /// The headset is in use, with no menu of its own in front.
+    fn focused(&self) -> bool {
+        self.state == SessionState::FOCUSED
     }
 
     fn frame(&mut self) -> Result<(), Ended> {
@@ -449,8 +458,14 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let eyes: [openxr::View; 2] = eyes.try_into().map_err(|e: Vec<_>| Ended::Failed(format!("the OpenXR runtime gives {} views for two eyes", e.len())))?;
-        if tracked && (recenter || self.centre.is_none() && self.visible()) {
+        let put_on = self.early && self.focused();
+        if tracked && (recenter || put_on || self.centre.is_none() && self.visible()) {
+            if put_on && !recenter {
+                self.keeper.log("vr: recentered: the headset was not in use when it was first centered, and is now");
+            }
             self.centre = Some(pose::centre(&head));
+            // The player's own centre is not one to better.
+            self.early = !recenter && !self.focused();
         }
         let Some(centre) = &self.centre else { return Ok(()) };
         let id = self.keeper.next_id();
@@ -597,6 +612,7 @@ impl<'a> Session<'a> {
         if let Some(head) = self.head.filter(|_| self.centred_for != Some(pid)) {
             self.centred_for = Some(pid);
             self.centre = Some(pose::centre(&head));
+            self.early = !self.focused();
         }
         Ok(())
     }

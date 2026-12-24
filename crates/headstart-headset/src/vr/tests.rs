@@ -701,6 +701,55 @@ fn a_centre_is_never_taken_from_a_pose_the_runtime_only_guesses() {
 }
 
 #[test]
+fn a_centre_taken_from_a_desk_is_taken_once_more_when_the_headset_is_put_on() {
+    let mut rig = Rig::with(|s| s.by_itself = false);
+    for state in [S::IDLE, S::READY, S::SYNCHRONIZED, S::VISIBLE] {
+        rig.headset.say(Said::State(state));
+    }
+    let desk = turned_left(0.6, 0.7, 0.2, 130.0);
+    assert!(same(&rig.look(desk).head, &Posef::IDENTITY));
+    rig.draw_flat();
+    assert_flat(&rig.headset.frame(), &desk);
+    let on = turned_left(0.0, 1.2, 0.0, 10.0);
+    assert!(same(&rig.look(on).head, &pose::seen_from(&desk, &on)), "on the way to the head");
+    rig.hears([S::FOCUSED]);
+    assert!(same(&rig.look(on).head, &Posef::IDENTITY));
+    assert_flat(&rig.headset.frame(), &on);
+
+    // Once: a menu that comes and goes leaves it.
+    let turned = turned_left(0.1, 1.2, 0.0, 70.0);
+    rig.hears([S::VISIBLE]);
+    rig.look(turned);
+    rig.hears([S::FOCUSED]);
+    assert!(same(&rig.look(turned).head, &pose::seen_from(&on, &turned)));
+    assert_eq!(rig.said("recentered: the headset was not in use"), 1);
+
+    // Nor is the player's own bettered.
+    rig.hears([S::VISIBLE]);
+    rig.vr.recenter();
+    rig.look(turned);
+    rig.hears([S::FOCUSED]);
+    assert!(same(&rig.look(on).head, &pose::seen_from(&turned, &on)));
+
+    // Another game takes its own, from the desk again.
+    let process = Process::new();
+    let mut other = Game::new(process.id(), device(), EYE, PANEL);
+    rig.vr.games(vec![process.id()]);
+    rig.hears([S::VISIBLE]);
+    rig.headset.head(desk);
+    rig.headset.frame();
+    let slot = other.free();
+    other.paint(slot, RED, BLUE, GREEN);
+    other.show(slot, None);
+    assert_flat(&rig.headset.frame(), &desk);
+    rig.headset.head(on);
+    rig.hears([S::FOCUSED]);
+    assert_flat(&rig.headset.frame(), &on);
+    rig.headset.script(|s| s.by_itself = true);
+    rig.end();
+}
+
+#[test]
 fn a_headset_that_can_only_tell_how_it_is_turned_is_centred_by_that() {
     let mut rig = Rig::with(|s| (s.tracking, s.knows_its_place) = (Tracking::Turns, false));
     let centre = turned_left(0.0, 0.0, 0.0, 40.0);
