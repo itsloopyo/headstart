@@ -3,7 +3,9 @@
 
 #if UHT_DEV_INPUT
 using System;
+using System.Globalization;
 using System.IO;
+using System.Reflection;
 using UniversalHeadTracking.Unity.Profiles;
 
 namespace UniversalHeadTracking.Unity
@@ -40,7 +42,9 @@ namespace UniversalHeadTracking.Unity
                 string answer;
                 try
                 {
-                    PathValue v = MemberPath.Parse(line.Trim()).Evaluate(_roots, _types);
+                    int set = line.IndexOf(" := ", StringComparison.Ordinal);
+                    if (set >= 0) Set(line.Substring(0, set).Trim(), line.Substring(set + 4).Trim());
+                    PathValue v = MemberPath.Parse((set >= 0 ? line.Substring(0, set) : line).Trim()).Evaluate(_roots, _types);
                     answer = !v.Ok ? v.Detail : v.Value == null ? "null" : v.Value.GetType().FullName + " " + v.Value;
                 }
                 catch (Exception e)
@@ -49,6 +53,21 @@ namespace UniversalHeadTracking.Unity
                 }
                 Log.Line("dev: " + line.Trim() + " -> " + answer);
             }
+        }
+
+        // "path.field := value", for a field of any access: a number, true, false or text.
+        private void Set(string path, string value)
+        {
+            int at = path.LastIndexOf('.');
+            object owner = MemberPath.Parse(path.Substring(0, at)).Evaluate(_roots, _types).Value;
+            if (owner == null) throw new InvalidOperationException(path.Substring(0, at) + " is null or missing");
+            FieldInfo field = null;
+            for (Type t = owner.GetType(); t != null && field == null; t = t.BaseType)
+            {
+                field = t.GetField(path.Substring(at + 1), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+            }
+            if (field == null) throw new MissingFieldException(owner.GetType().FullName, path.Substring(at + 1));
+            field.SetValue(owner, Convert.ChangeType(value, field.FieldType, CultureInfo.InvariantCulture));
         }
     }
 }
