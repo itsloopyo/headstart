@@ -113,6 +113,7 @@ private:
     void Wake();
     void MatchTextures();
     int Samples() const;
+    void FindResidentDrawer();
     bool DrawEye(int eye, const Placed& at, const std::function<void()>& eachEye);
 
     Runtime& rt_;
@@ -130,6 +131,10 @@ private:
     std::unique_ptr<EyePictures> pictures_;
     // Null in the built-in pipeline.
     std::unique_ptr<PipelineUi> pipelineUi_;
+    // Unity 6's GPU Resident Drawer draws meshes by a record of its own of where each one is, and brings that up to
+    // date once a frame, before the eyes are drawn. This step of it does so again for what moved for an eye, and does
+    // nothing while the game has the drawer off. Null where there is none.
+    const il::Method* sayWhatMoved_ = nullptr;
     // URP's, and null elsewhere.
     std::unique_ptr<CameraStacks> stacks_;
     // The samples to a pixel its asset asks for.

@@ -83,7 +83,10 @@ std::string Vr::Prepare() {
         samples_ = rt_.Api().field_get_offset(samples);
         stacks_ = std::make_unique<CameraStacks>(rt_, engine_, *calls_, "vr");
     }
-    if (scriptable_) pipelineUi_ = std::make_unique<PipelineUi>(rt_);
+    if (scriptable_) {
+        pipelineUi_ = std::make_unique<PipelineUi>(rt_);
+        FindResidentDrawer();
+    }
     screen_ = std::make_unique<ScreenCameras>(rt_, engine_, *calls_);
     temporal_ = std::make_unique<TemporalEffects>(rt_, engine_, TemporalEffects::For::Headset);
     eyes_ = std::make_unique<VrEyes>(rt_, engine_, *calls_, *vr_);
@@ -98,6 +101,14 @@ std::string Vr::Prepare() {
     game_.start();
     pictures_ = std::move(pictures);
     return {};
+}
+
+void Vr::FindResidentDrawer() {
+    il::Class* drawer = rt_.Find("UnityEngine.Rendering.GPUResidentDrawer");
+    if (!drawer) return;
+    const il::Method* step = rt_.MethodOf(drawer, "PostPostLateUpdateStatic", 0, true);
+    if (step && step->pointer) sayWhatMoved_ = step;
+    else log::Line("vr: this Unity's GPU Resident Drawer has no step to say what moved, so what a game lays over each eye by itself may be in the wrong place");
 }
 
 void Vr::Stop() {
@@ -120,8 +131,9 @@ bool Vr::TakeScene(const std::vector<il::Object*>& follow) {
     const std::size_t scene = !screen_->OnePicture() ? 0 : layers.scene == 0 || !scriptable_ ? layers.scene : cameras.size();
     CollectViews(follow, scene);
     const bool ours = std::ranges::find(views_, follow.front()) != views_.end();
-    Say(scene, ours);
-    if (!ours || !HaveLenses()) {
+    const bool lenses = !ours || HaveLenses();
+    if (lenses) Say(scene, ours);
+    if (!ours || !lenses) {
         screen_->GiveBack();
         return false;
     }
@@ -264,6 +276,7 @@ bool Vr::DrawEye(int eye, const Placed& at, const std::function<void()>& eachEye
     eyes_->LookFrom({at, [this, eye](float nearPlane, float farPlane) { return Lens(eye, nearPlane, farPlane); }, vr_frames::FieldOfView(eye, aspect), aspect,
                      pictures_->Target(eye)});
     eachEye();
+    if (sayWhatMoved_) Call<void>(sayWhatMoved_);
     for (il::Object* c : views_) {
         if (rt_.Destroyed(c)) return false;
         if (stacks_) {
