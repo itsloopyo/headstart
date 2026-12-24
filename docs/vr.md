@@ -36,6 +36,15 @@ make it the one you face now.
   HUD depth, under **3D** in Settings, are for that screen too. HeadStart doesn't read your head for these
   games here: use another tracker, or the SteamVR screen.
 
+In Unreal Engine 4 and 5 games, some of the HUD is still wrong from the inside:
+
+- Marks the HUD puts over things in the world, such as the distance to your next goal in RoboCop: Rogue
+  City, are on the screen in front of you with the rest of the HUD. They don't line up with what they mark.
+- In a few games you see two crosshairs. The mark in the world is where you aim. The game's own crosshair
+  stays on that screen, and you can ignore it. The games are Dead Island 2, High on Life, The Vanishing of
+  Ethan Carter Redux, Tiny Tina's Wonderlands, and the Definitive Editions of Grand Theft Auto III, Vice
+  City and San Andreas. In The Ascent it's the pointer you aim the mouse with.
+
 ## On a screen (SteamVR)
 
 Pick this as the **Headset view** in Settings to have every game on a screen. It needs SteamVR. Start
