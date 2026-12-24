@@ -1515,7 +1515,7 @@ void TestRoboCopProfile() {
     CHECK(shipped.reticle.has_value());
     if (!shipped.reticle) return;
     CHECK(shipped.reticle->widgets == (std::vector<std::string>{"Reticle", "Image"}));
-    CHECK(shipped.reticle->names == (std::vector<std::string>{"WB_*", "Image_DamageDealedIndicator"}));
+    CHECK(shipped.reticle->names == (std::vector<std::string>{"WB_*", "Image_DamageDealedIndicator", "ImageDot"}));
     // The gun and arms are drawn at a FOV of their own, kept in a parameter collection: without it
     // the gun slid 2.1 times as far as the world at 32:9.
     CHECK(shipped.weapon.has_value());

@@ -29,9 +29,11 @@ culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the
 # (WB_ReticleLaser_C_0), so WB_* keeps every weapon's.
 # Seen 2026-12-21 by calling that event: before, the X stayed at the middle with
 # the head at yaw 15; now it sits on the crosshair at yaw -20 pitch -6.
+# With no gun drawn the game aims by a small dot instead, the Image ImageDot in
+# WB_HUD_C, anchored at the middle too (read off its widget tree 2026-12-24).
 [reticle]
 widget = ["Reticle", "Image"]
-name = ["WB_*", "Image_DamageDealedIndicator"]
+name = ["WB_*", "Image_DamageDealedIndicator", "ImageDot"]
 
 # Death. The player's FPPHealthComponent Health reads 0 from the death fade
 # (MaxHealth 3000); before this gate the pose stayed on through the fade until
