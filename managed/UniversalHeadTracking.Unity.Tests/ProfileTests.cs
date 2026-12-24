@@ -201,6 +201,9 @@ else_main = true
             // The game's own view is the same for both eyes.
             Assert.Throws<ProfileException>(() => Of("clean", "each_eye = true"));
             Assert.Throws<ProfileException>(() => Of("tracked", "each_eye = 1"));
+            Assert.False(Of("tracked", "each_eye = true").FillsView);
+            Assert.True(Of("tracked", "each_eye = true\nfills_view = true").FillsView);
+            Assert.Throws<ProfileException>(() => Of("tracked", "fills_view = true"));
         }
 
         [Fact]

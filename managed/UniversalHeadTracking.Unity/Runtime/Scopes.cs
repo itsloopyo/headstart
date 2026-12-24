@@ -35,6 +35,8 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// An each_eye scope is for a method that prepares the drawing by the camera (it places a
     /// portal's cameras): while the player is inside the game with a VR headset on, it runs for
     /// each eye once the frame is done, with the camera at that eye, and not where the game calls it.
+    /// The middle of an eye's picture is not where the eye looks, so one that fills_view sees through a
+    /// wider lens that is centred there.
     /// Patched as soon as the method's type is loaded.
     /// </summary>
     public sealed class Scopes
@@ -52,6 +54,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         private static readonly Dictionary<MethodBase, Scope> Eyes = new Dictionary<MethodBase, Scope>();
         // The calls of each_eye methods that wait for the eyes, on what they were made.
         private readonly List<KeyValuePair<MethodInfo, object>> _waiting = new List<KeyValuePair<MethodInfo, object>>();
+        private static readonly HashSet<MethodBase> FillView = new HashSet<MethodBase>();
         private bool _runsWaiting;
         // An eye scope inside another leaves the camera where the outer one put it.
         private static int _eyeDepth;
@@ -90,14 +93,20 @@ namespace UniversalHeadTracking.Unity.Runtime
                 foreach (KeyValuePair<MethodInfo, object> call in _waiting)
                 {
                     if (MemberPath.IsNull(call.Value)) continue;
+                    bool centred = _rig.DrawsEye && FillView.Contains(call.Key);
                     try
                     {
+                        if (centred) _rig.CentreLens();
                         call.Key.Invoke(call.Value, null);
                     }
                     catch (TargetInvocationException e)
                     {
                         Debug.LogError(e.InnerException);
                         if (_logged.Add("each_eye", call.Key.Name)) Log.Line("scope: " + call.Key.DeclaringType + "." + call.Key.Name + " threw (later throws there go only to Player.log): " + e.InnerException);
+                    }
+                    finally
+                    {
+                        if (centred) _rig.EyeLens();
                     }
                 }
             }
@@ -177,6 +186,7 @@ namespace UniversalHeadTracking.Unity.Runtime
                     // Ahead of Prefix, which has nothing to put on for a call that waits.
                     wait.priority = Priority.First;
                     _harmony.Patch(m, prefix: wait);
+                    if (s.FillsView) FillView.Add(m);
                 }
                 Views[m] = s.View;
                 _harmony.Patch(m, prefix: Own(nameof(Prefix)), finalizer: Own(nameof(Finalizer)));

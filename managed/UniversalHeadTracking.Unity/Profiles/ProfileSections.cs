@@ -459,6 +459,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         public MemberPath From;
         /// <summary>each_eye: inside a VR headset the method runs for each eye, with the camera there, once the frame is done.</summary>
         public bool EachEye;
+        /// <summary>fills_view: what the method places is centred on the camera and covers its whole picture.</summary>
+        public bool FillsView;
     }
 
     /// <summary>

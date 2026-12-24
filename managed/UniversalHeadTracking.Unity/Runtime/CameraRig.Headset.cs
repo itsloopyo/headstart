@@ -120,6 +120,19 @@ namespace UniversalHeadTracking.Unity.Runtime
             PutLensOfEyeOn(cam);
         }
 
+        /// <summary>
+        /// The rig's camera sees through a lens that is centred where it looks and holds all the eye sees, for what the
+        /// game lays across its whole picture. Until EyeLens.
+        /// </summary>
+        public void CentreLens()
+        {
+            Matrix4x4 lens = Matrix4x4.Perspective(_eyeField, _camera.aspect, _camera.nearClipPlane, _camera.farClipPlane);
+            _camera.projectionMatrix = lens;
+            if (SetNonJittered != null) SetNonJittered(_camera, lens);
+        }
+
+        public void EyeLens() => PutLensOfEyeOn(_camera);
+
         public void EndEye()
         {
             foreach (Camera c in AppliedCameras()) Undo(c);

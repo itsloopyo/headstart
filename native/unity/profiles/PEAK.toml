@@ -33,12 +33,16 @@ min_near_clip_m = 0.15
 
 # CameraQuad.LateUpdate places the near-plane fog quad from the camera transform, so the pose has
 # to be on the transform while it runs; a view matrix alone would leave the quad on the clean view.
+# It sizes the quad by the camera's own frustum and centres it on the camera's forward, so inside a VR
+# headset it runs for each eye, through a lens that is centred there.
 [apply]
 mode = "transform"
 
 [[scope]]
 method = "CameraQuad.LateUpdate"
 view = "tracked"
+each_eye = true
+fills_view = true
 
 # The reticle parent holds every reticle type; the interaction prompts move one by one because
 # their own parent also holds item prompts that stay in the corner.

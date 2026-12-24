@@ -461,7 +461,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             foreach (TomlTable s in r.TableArray(doc, "scope"))
             {
-                r.OnlyKeys(s, "[[scope]]", "method", "view", "unless", "from", "each_eye");
+                r.OnlyKeys(s, "[[scope]]", "method", "view", "unless", "from", "each_eye", "fills_view");
                 string method = r.String(s, "method", null);
                 int dot = method == null ? -1 : method.LastIndexOf('.');
                 if (dot <= 0 || dot == method.Length - 1) r.Fail("[[scope]] method must be Type.Method");
@@ -483,6 +483,8 @@ namespace UniversalHeadTracking.Unity.Profiles
                 if (scope.From != null && v != ScopeView.Eye) r.Fail("[[scope]] from is for view = \"eye\"");
                 scope.EachEye = r.Bool(s, "each_eye", false);
                 if (scope.EachEye && v != ScopeView.Tracked && v != ScopeView.Drawn) r.Fail("[[scope]] each_eye is for view = \"tracked\" or \"drawn\"");
+                scope.FillsView = r.Bool(s, "fills_view", false);
+                if (scope.FillsView && !scope.EachEye) r.Fail("[[scope]] fills_view goes with each_eye = true");
                 p.Scopes.Add(scope);
             }
         }

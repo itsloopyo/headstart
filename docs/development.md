@@ -489,6 +489,8 @@ a vector, as on a planet to walk around. A game with `yaw_mode = "camera"` has t
 inside it.
 A `[[scope]]` with `each_eye = true` runs its method once for each eye, with the game's camera there, and
 not where the game calls it. It's for a method that places other cameras by the player's, as portals do.
+Add `fills_view = true` for one that lays something across the camera's whole picture, such as fog on a quad:
+an eye doesn't look at the middle of its picture, so the method sees a wider view that is centred on the eye.
 
 ## Where everything is
 
