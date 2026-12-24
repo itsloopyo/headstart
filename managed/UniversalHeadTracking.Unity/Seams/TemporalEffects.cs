@@ -89,9 +89,12 @@ namespace UniversalHeadTracking.Unity
         private readonly List<Held> _held = new List<Held>();
         private int _lookedAt;
         private readonly List<string> _said = new List<string>();
+        private readonly string _for;
 
-        public TemporalEffects(TypeIndex types)
+        /// <param name="drawnFor">What draws both eyes, as the log has it.</param>
+        public TemporalEffects(TypeIndex types, string drawnFor)
         {
+            _for = drawnFor;
             for (int i = 0; i < OnCamera.GetLength(0); i++) Add(_cameras, types.Find(OnCamera[i, 0]), OnCamera[i, 1], "anti-aliasing");
             Add(_assets, types.Find(UrpAsset), "upscalingFilter", "upscaling");
             foreach (string name in InVolumes) Add(_volumes, types.Find(name), "active", "motion blur");
@@ -163,7 +166,7 @@ namespace UniversalHeadTracking.Unity
             _held.Add(new Held { Member = m, On = on, Was = was });
             if (m.Instead is bool || _said.Contains(m.What)) return;
             _said.Add(m.What);
-            Log.Line("3d: the game's " + m.What + " is " + m.Instead + " in place of " + was + " while 3D is drawn");
+            Log.Line(_for + ": the game's " + m.What + " is " + m.Instead + " in place of " + was + " while both eyes are drawn");
         }
 
         /// <summary>After the frame's last camera has drawn, and wherever 3D stops part-way.</summary>

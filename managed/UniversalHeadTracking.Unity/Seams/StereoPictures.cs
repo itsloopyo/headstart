@@ -14,8 +14,6 @@ namespace UniversalHeadTracking.Unity
         // PresenterD3D11::Step.
         public const int Left = 0, Hud = 1, Right = 2;
 
-        private static readonly PropertyInfo ActiveTarget = typeof(RenderTexture).GetProperty("active", BindingFlags.Public | BindingFlags.Static);
-
         protected readonly Action<IntPtr, int> Issue;
 
         protected StereoPictures(Action<IntPtr, int> issue)
@@ -26,8 +24,7 @@ namespace UniversalHeadTracking.Unity
         /// <summary>The screen's picture is `step` of the frame planned as `slot`. The screen is cleared for the next one.</summary>
         public void Take(int slot, int step)
         {
-            // Unity binds the screen when it is asked for it.
-            ActiveTarget.SetValue(null, null, null);
+            RenderTextures.BindScreen();
             TakeScreen(slot, step);
         }
 
@@ -163,12 +160,7 @@ namespace UniversalHeadTracking.Unity
             _height = height;
             // The other pair: the render thread is still on its way through frames with the one before.
             _pair ^= 1;
-            _screen = (RenderTexture)Activator.CreateInstance(typeof(RenderTexture), width, height, 0);
-            _screen.hideFlags = HideFlags.HideAndDontSave;
-            // It has no Direct3D texture until it is created.
-            typeof(RenderTexture).GetMethod("Create", Type.EmptyTypes).Invoke(_screen, null);
-            var native = (IntPtr)typeof(RenderTexture).GetMethod("GetNativeTexturePtr", Type.EmptyTypes).Invoke(_screen, null);
-            if (native == IntPtr.Zero) throw new InvalidOperationException("Unity made no texture of " + width + " x " + height);
+            _screen = RenderTextures.Make(width, height, 0, 1, out IntPtr native);
             _eyes = Ours(Make(_pair, 0, native), width * 2, height);
             _hud = Ours(Make(_pair, 1, native), width, height);
         }

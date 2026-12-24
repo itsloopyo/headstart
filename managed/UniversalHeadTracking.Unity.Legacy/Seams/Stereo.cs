@@ -26,6 +26,7 @@ namespace UniversalHeadTracking.Unity
         public bool On => false;
         public bool SecondEye => false;
         public void BeginFrame() { }
+        public void Rest() { }
         public void AimAt(float x, float y, float distance) { }
         public void BeforeCamera(Camera cam) { }
         public void AfterCamera(Camera cam) { }
