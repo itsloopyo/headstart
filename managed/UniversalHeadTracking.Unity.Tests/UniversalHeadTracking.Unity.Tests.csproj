@@ -41,6 +41,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\ElementOffset.cs" Link="UnderTest\ElementOffset.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\PlacementLog.cs" Link="UnderTest\PlacementLog.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\HeldViews.cs" Link="UnderTest\HeldViews.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\EyeDrawing.cs" Link="UnderTest\EyeDrawing.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WorldCanvas.cs" Link="UnderTest\WorldCanvas.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\FirstPersonTurn.cs" Link="UnderTest\FirstPersonTurn.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\CallbackOrder.cs" Link="UnderTest\CallbackOrder.cs" />

@@ -67,9 +67,6 @@ namespace UniversalHeadTracking.Unity
             { "UnityEngine.PostProcessing.DepthOfFieldComponent", "get_active" },
         };
 
-        private static bool _drawing;
-        private static bool _inside;
-
         private struct Member
         {
             public Type On;
@@ -106,11 +103,13 @@ namespace UniversalHeadTracking.Unity
         private int _lookedAt;
         private readonly List<string> _said = new List<string>();
         private readonly bool _vr;
+        private readonly EyeDrawing _eyes;
 
         /// <param name="vr">For the inside of a VR headset, where what a lens does is off as well; else for 3D.</param>
         public TemporalEffects(TypeIndex types, bool vr)
         {
             _vr = vr;
+            _eyes = new EyeDrawing(vr);
             for (int i = 0; i < OnCamera.GetLength(0); i++) Add(_cameras, types.Find(OnCamera[i, 0]), OnCamera[i, 1], "anti-aliasing");
             Add(_assets, types.Find(UrpAsset), "upscalingFilter", "upscaling");
             foreach (string name in InVolumes) Add(_volumes, types.Find(name), "active", "motion blur");
@@ -143,14 +142,14 @@ namespace UniversalHeadTracking.Unity
             harmony.Patch(m, postfix: new HarmonyMethod(typeof(TemporalEffects).GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static)));
         }
 
-        private static void No(ref bool __result) => __result &= !_drawing;
+        private static void No(ref bool __result) => __result &= !EyeDrawing.Any;
 
-        private static void NoLens(ref bool __result) => __result &= !_inside;
+        private static void NoLens(ref bool __result) => __result &= !EyeDrawing.Inside;
 
         // The first post-processing stack's own FXAA, where the game asks for its TAA.
         private static void ForTaa(object __instance, ref bool __result)
         {
-            if (!_drawing || __result) return;
+            if (!EyeDrawing.Any || __result) return;
             object model = __instance.GetType().GetProperty("model").GetValue(__instance, null);
             object settings = model.GetType().GetProperty("settings").GetValue(model, null);
             __result = (bool)model.GetType().GetProperty("enabled").GetValue(model, null) &&
@@ -160,8 +159,7 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Before the frame's first camera draws.</summary>
         public void Hold(List<Camera> cameras)
         {
-            _drawing = true;
-            _inside = _vr;
+            _eyes.Begin();
             foreach (Member m in _cameras)
             {
                 foreach (Camera c in cameras) Hold(m, c.GetComponent(m.On));
@@ -192,8 +190,7 @@ namespace UniversalHeadTracking.Unity
         /// <summary>After the frame's last camera has drawn, and wherever 3D stops part-way.</summary>
         public void Release()
         {
-            _drawing = false;
-            _inside = false;
+            _eyes.End();
             foreach (Held h in _held)
             {
                 if (h.On != null && Equals(h.Member.Get(h.On), h.Member.Instead)) h.Member.Set(h.On, h.Was);
