@@ -3,6 +3,7 @@
 
 #include "vr_view.h"
 
+#include <chrono>
 #include <cstring>
 #include <string>
 
@@ -11,6 +12,7 @@ namespace uht::vr {
 ViewReader::~ViewReader() {
     if (ViewBlock* const at = at_.load()) UnmapViewOfFile(at);
     if (mapping_) CloseHandle(mapping_);
+    if (timer_) CloseHandle(timer_);
 }
 
 bool ViewReader::Open(double nowMs) {
@@ -61,6 +63,22 @@ std::optional<View> ViewReader::Read(double nowMs) {
     v.width = last_.width;
     v.height = last_.height;
     return v;
+}
+
+void ViewReader::Await(std::uint32_t sequence, double mostMs) {
+    ViewBlock* const at = at_.load(std::memory_order_relaxed);
+    if (!at) return;
+    // Sleep takes 15 ms in a program none of whose windows is seen, whatever it has asked of timeBeginPeriod. The
+    // kind of timer that does not came with Windows 10 1803.
+    if (!timer_) timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double, std::milli>(mostMs);
+    // Half written counts as before.
+    while (std::atomic_ref<std::uint32_t>(at->sequence).load(std::memory_order_relaxed) / 2 == sequence / 2 && std::chrono::steady_clock::now() < until) {
+        LARGE_INTEGER halfMs;
+        halfMs.QuadPart = -5000;
+        if (timer_ && SetWaitableTimer(timer_, &halfMs, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer_, 20);
+        else Sleep(1);
+    }
 }
 
 std::uint64_t ViewReader::Holds() const {

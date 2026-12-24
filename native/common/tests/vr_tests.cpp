@@ -264,6 +264,35 @@ void TestView() {
     CHECK(!reader.Read(9000));
 }
 
+void TestAwait() {
+    std::printf("-- the headset's next frame\n");
+    constexpr DWORD kProcess = 0xFFFFFFF3;
+    const auto took = [](auto&& wait) {
+        const auto from = std::chrono::steady_clock::now();
+        wait();
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+    };
+    ViewReader reader(kProcess);
+    // There is no app to wait for.
+    CHECK(took([&] { reader.Await(0, 5000); }) < 1000);
+    App app(kProcess);
+    app.Write(1, 1);
+    reader.Read(1000);
+    CHECK(reader.Sequence() == 2);
+    CHECK(took([&] { reader.Await(2, 60); }) >= 60);
+    // One was written since.
+    CHECK(took([&] { reader.Await(0, 5000); }) < 1000);
+    std::thread writes([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        app.Put<std::uint32_t>(8, ++app.sequence_);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        app.Put<std::uint32_t>(8, ++app.sequence_);
+    });
+    const double waited = took([&] { reader.Await(2, 5000); });
+    writes.join();
+    CHECK(waited >= 95 && waited < 2000);
+}
+
 std::uint32_t U32(const unsigned char* block, std::size_t at) {
     std::uint32_t v;
     std::memcpy(&v, block + at, sizeof v);
@@ -473,6 +502,7 @@ int main() {
     Run("TestUnity", TestUnity);
     Run("TestRing", TestRing);
     Run("TestView", TestView);
+    Run("TestAwait", TestAwait);
     Run("TestBlock", TestBlock);
     Run("TestPictures", TestPictures);
     Run("TestHud", TestHud);

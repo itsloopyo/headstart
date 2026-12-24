@@ -72,6 +72,13 @@ public:
     // The newest View, or nothing while VR is not up. `nowMs` is a clock that only goes on. From one thread.
     std::optional<View> Read(double nowMs);
 
+    // Which writing of the block the last Read found.
+    std::uint32_t Sequence() const { return last_.sequence; }
+
+    // Waits until the app has written the block again after `sequence`, for as long as `mostMs`. It writes once
+    // for each of the headset's frames, so a game that draws no picture twice keeps the headset's own time.
+    void Await(std::uint32_t sequence, double mostMs);
+
     // The handle of the picture the app is reading, 0 for none. Any thread. Between saying what the newest
     // picture is and asking this there has to be a full fence.
     std::uint64_t Holds() const;
@@ -82,6 +89,7 @@ private:
 
     const DWORD process_;
     HANDLE mapping_ = nullptr;
+    HANDLE timer_ = nullptr;
     // Never closed before the end, so that the app finds the same block when it is started again.
     std::atomic<ViewBlock*> at_{nullptr};
     std::optional<double> looked_;
