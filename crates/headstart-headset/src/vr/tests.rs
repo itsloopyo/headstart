@@ -433,6 +433,42 @@ fn a_centre_moved_by_the_runtime_leaves_older_pictures_where_they_were_in_the_ro
     rig.end();
 }
 
+/// As Virtual Desktop's runtime tells of it: as of a moment ago, and not where to.
+#[test]
+fn a_centre_moved_no_one_knows_where_and_told_of_late_leaves_no_older_picture_up() {
+    let mut rig = Rig::new();
+    let first = rig.look(Posef::IDENTITY);
+    let at = rig.headset.next_time();
+    let head = turned_left(0.2, 1.6, 0.1, 25.0);
+    let second = rig.look(head);
+    let third = rig.look(head);
+    rig.draw(third.id);
+    assert_world(&rig.headset.frame(), &head);
+    rig.headset.say(Said::Moved { at, to: None });
+    rig.headset.frame();
+    let fourth = rig.view();
+    assert!(rig.headset.frame().layers.is_empty(), "the picture shown is from before it was heard of");
+    let since = rig.view();
+    for old in [first, second, third, fourth] {
+        rig.draw(old.id);
+        assert!(rig.headset.frame().layers.is_empty(), "so is the view it was drawn from: {old:?}");
+    }
+    rig.draw(since.id);
+    assert_world(&rig.headset.frame(), &head);
+
+    // Told of ahead, a view given in between is from before it, too.
+    rig.headset.say(Said::Moved { at: openxr::Time::from_nanos(rig.headset.next_time().as_nanos() + 15_000_000), to: None });
+    rig.headset.frame();
+    rig.headset.frame();
+    let between = rig.view();
+    rig.draw(between.id);
+    assert!(rig.headset.frame().layers.is_empty());
+    let since = rig.view();
+    rig.draw(since.id);
+    assert_world(&rig.headset.frame(), &head);
+    rig.end();
+}
+
 #[test]
 fn each_state_of_the_session_is_followed_in_its_order() {
     let mut rig = Rig::with(|s| s.by_itself = false);

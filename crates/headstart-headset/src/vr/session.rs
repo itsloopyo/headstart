@@ -182,10 +182,20 @@ struct Shown {
 }
 
 struct Placed {
+    id: u64,
     time: Time,
     eyes: [Posef; 2],
     fov: [Fovf; 2],
     hud: bool,
+}
+
+/// `local` counts from elsewhere, as the runtime has said.
+struct Move {
+    at: Time,
+    /// Where it is then from where it was, if that is known.
+    to: Option<Posef>,
+    /// The last View given before HeadStart heard of it.
+    after: u64,
 }
 
 /// A game's picture as last read, and when its frame count last moved.
@@ -213,8 +223,8 @@ struct Session<'a> {
     state: SessionState,
     /// Between the session's begin and its end, when the runtime takes frames.
     running: bool,
-    /// Moves of `local` to come: from when, and where it is then from where it was, if that is known.
-    moves: Vec<(Time, Option<Posef>)>,
+    /// Moves of `local` to come.
+    moves: Vec<Move>,
     /// Taken only from a headset that is tracked, as is each after it.
     centre: Option<Posef>,
     /// The centre was taken before the headset was in use, when it may have lain on a desk: another
@@ -367,7 +377,7 @@ impl<'a> Session<'a> {
                 }
                 Event::InstanceLossPending(_) => return Err(Ended::Lost("the runtime says that it is about to go away".into())),
                 Event::ReferenceSpaceChangePending(change) if change.reference_space_type() == ReferenceSpaceType::LOCAL => {
-                    self.moves.push((change.change_time(), change.pose_valid().then(|| change.pose_in_previous_space())));
+                    self.moves.push(Move { at: change.change_time(), to: change.pose_valid().then(|| change.pose_in_previous_space()), after: self.view.id });
                 }
                 Event::EventsLost(lost) => {
                     let line = format!("vr: the OpenXR runtime dropped {} events before HeadStart could read them", lost.lost_event_count());
@@ -423,15 +433,18 @@ impl<'a> Session<'a> {
     /// Puts everything that counts from `local` right, where the runtime has moved that by `now`.
     fn follow_moves(&mut self, now: Time) {
         let nanos = now.as_nanos();
-        let (past, to_come) = std::mem::take(&mut self.moves).into_iter().partition(|(at, _)| at.as_nanos() <= nanos);
+        let (past, to_come) = std::mem::take(&mut self.moves).into_iter().partition(|m| m.at.as_nanos() <= nanos);
         self.moves = to_come;
-        for (at, moved) in past {
+        for Move { at, to, after } in past {
             // The player recentred there: another is taken as soon as the headset is tracked.
             self.centre = None;
             let before = |time: Time| time.as_nanos() < at.as_nanos();
-            let Some(moved) = moved else {
-                self.given.retain(|g| !before(g.time));
-                if self.shown.as_ref().and_then(|s| s.world.as_ref()).is_some_and(|w| before(w.time)) {
+            let Some(moved) = to else {
+                // It may be told of late, and what was located until then have counted from either
+                // place, whatever time it was for.
+                let nowhere = |id: u64, time: Time| id <= after || before(time);
+                self.given.retain(|g| !nowhere(g.id, g.time));
+                if self.shown.as_ref().and_then(|s| s.world.as_ref()).is_some_and(|w| nowhere(w.id, w.time)) {
                     self.unshow();
                 }
                 continue;
@@ -571,7 +584,7 @@ impl<'a> Session<'a> {
                     self.refuse(now, format!("the game's picture has a field of view that cannot be: {fov:?}"));
                     return Ok(());
                 }
-                Some(Placed { time: given.time, eyes: given.eyes, fov: world.fov, hud: world.hud.is_some() })
+                Some(Placed { id: given.id, time: given.time, eyes: given.eyes, fov: world.fov, hud: world.hud.is_some() })
             }
         };
         let both = (picture.both.width, picture.both.height);
