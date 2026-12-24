@@ -115,8 +115,8 @@ private:
 template <std::size_t N>
 class UnseenScenes {
 public:
-    // Any thread: the renderer asks for the picture of the frame in `slot`.
-    void Asked(std::size_t slot) { asked_[slot].store(true, std::memory_order_relaxed); }
+    // Any thread: the renderer asks for the picture of the frame in `slot`. Whether for the first time in that frame.
+    bool Asked(std::size_t slot) { return !asked_[slot].exchange(true, std::memory_order_relaxed); }
     // Game thread: `slot` is for a new frame. Whether the last one in it had such a scene.
     bool Reuse(std::size_t slot) {
         const bool asked = asked_[slot].exchange(false, std::memory_order_relaxed);
@@ -156,8 +156,8 @@ public:
     bool Draws() const { return trust_.Draws(); }
     // The frame is to be in 3D in `slot`. Whether it is flat after all, as too many had a scene whose view was not seen.
     bool Unseen(std::size_t slot, std::uint64_t now) { return unseen_.Reuse(slot) && trust_.Stereo(Scene::Wrong, now); }
-    // Any thread: the renderer asks for the picture of the frame in `slot`.
-    void Asked(std::size_t slot) { unseen_.Asked(slot); }
+    // Any thread: the renderer asks for the picture of the frame in `slot`. Whether for the first time in that frame.
+    bool Asked(std::size_t slot) { return unseen_.Asked(slot); }
     // The frame was drawn, in 3D in `slot` or flat.
     After Drawn(const FrameViews& views, std::optional<std::size_t> slot, std::uint64_t now) {
         if (!views.Whole()) return After::Nothing;

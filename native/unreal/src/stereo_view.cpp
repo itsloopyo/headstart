@@ -495,9 +495,10 @@ void* Stereo::StandIn(int slot, void* viewport) {
 const void* __fastcall Stereo::TextureDetour(const void* viewport) {
     for (std::size_t i = 0; i < g_standIns.size(); ++i) {
         if (viewport != g_standIns[i].bytes) continue;
-        g_stereo->frames_.Asked(i);
+        const int slot = static_cast<int>(i);
+        g_stereo->shown_.store(slot, std::memory_order_relaxed);
         // The engine asks more than once a frame.
-        if (g_stereo->shown_.exchange(static_cast<int>(i), std::memory_order_relaxed) != static_cast<int>(i)) g_stereo->split12_.Drew(static_cast<int>(i), g_stereo->wipes_[i].load(std::memory_order_relaxed));
+        if (g_stereo->frames_.Asked(i)) g_stereo->split12_.Drew(slot, g_stereo->wipes_[i].load(std::memory_order_relaxed));
         return &g_standIns[i].texture;
     }
     std::abort();  // the vtable is on the stand-ins only

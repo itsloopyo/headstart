@@ -710,6 +710,21 @@ void TestUnseenScenes() {
     CHECK(unseen.Reuse(1) && !unseen.Reuse(1));
 }
 
+// Each frame with a scene is asked for once for the first time, however many without one went by since the last, and so
+// also where it has the slot that one had.
+void TestFirstAsked() {
+    for (int menu = 0; menu < 9; ++menu) {
+        eyes::Frames<4> frames;
+        std::size_t slot = 0;
+        for (int i = 0; i < 5; ++i) {
+            frames.Unseen(slot, 1000);
+            CHECK(frames.Asked(slot) && !frames.Asked(slot) && !frames.Asked(slot));
+            slot = (slot + 1) % 4;
+            for (int n = 0; n < menu; ++n) frames.Unseen(std::exchange(slot, (slot + 1) % 4), 1000);
+        }
+    }
+}
+
 // Where a detour goes on to is the same for good: a worker thread may be on its way through it.
 void TestOriginals() {
     eyes::Originals<2> o;
@@ -980,6 +995,7 @@ int main() {
     uht::test::Run("TestScenesTurnWrong", [] { TestScenesTurnWrong(); });
     uht::test::Run("TestWrongIn3dAlone", [] { TestWrongIn3dAlone(); });
     uht::test::Run("TestWrongFunctionTaken", [] { TestWrongFunctionTaken(); });
+    uht::test::Run("TestFirstAsked", [] { TestFirstAsked(); });
     uht::test::Run("TestUnseenScenes", [] { TestUnseenScenes(); });
     uht::test::Run("TestOriginals", [] { TestOriginals(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });
