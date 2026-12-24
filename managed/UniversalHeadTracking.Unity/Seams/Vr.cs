@@ -41,10 +41,11 @@ namespace UniversalHeadTracking.Unity
         private EyePictures _eyes;
         // The samples to a pixel that the game draws its scene with.
         private Func<int> _samples;
-        // The three are null on the built-in pipeline.
+        // The four are null on the built-in pipeline.
         private PipelineLoop _pipeline;
         private PipelineUi _pipelineUi;
         private CameraStacks _stacks;
+        private Action _sayWhatMoved;
         // What _samples said when the textures were made.
         private int _antiAliasing;
         // The cameras _said was last asked about.
@@ -156,6 +157,7 @@ namespace UniversalHeadTracking.Unity
             };
             _pipelineUi = new PipelineUi();
             _stacks = new CameraStacks(_types, "vr");
+            _sayWhatMoved = ResidentDrawer.Refresher(_types.Find("UnityEngine.Rendering.GPUResidentDrawer"));
             _pipeline = PipelineLoop.Watch(PipelineDrew);
         }
 
@@ -333,6 +335,7 @@ namespace UniversalHeadTracking.Unity
                     }
                     rig.LookFrom(seen.Position, seen.Rotation, _lenses[eye], FieldOfView(eye, (float)width / height));
                     eachEye();
+                    _sayWhatMoved?.Invoke();
                     foreach (Camera c in _views)
                     {
                         if (c == null) return false;
