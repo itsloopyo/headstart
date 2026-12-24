@@ -33,6 +33,7 @@
 #include "stereo/stereo_presenter.h"
 #include "swoop.h"
 #include "unity_frame.h"
+#include "unity_vr_frames.h"
 #include "vr_calls.h"
 
 namespace {
@@ -143,7 +144,7 @@ void Put(const uht::stereo::Depth& d, StereoPlan& out) {
 
 bool StereoPresent(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark) {
     // The block it would hand a headset's flat picture over in is the VR pictures' for as long as they go out.
-    if (uht::unity::vr_calls::Showing()) return false;
+    if (uht::unity::vr_frames::Showing()) return false;
     return g_stereo->Present(device, context, screen, mark);
 }
 
@@ -152,6 +153,7 @@ void __stdcall StereoEvent(int id) {
 }
 
 bool StereoPresent12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const uht::view::Mark& mark) {
+    if (uht::unity::vr_frames::Present12(device, queue, screen)) return false;
     {
         const std::lock_guard<std::mutex> hold(g_stereoPairsLock);
         const std::uint64_t now = ++g_stereoPresents;
@@ -159,7 +161,7 @@ bool StereoPresent12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Reso
             if (g_stereoPairs[i].goesAt && g_stereoPairs[i].goesAt <= now) g_stereoPairs[i] = {};
         std::erase_if(g_stereoSpent, [&](const StereoSpent& s) { return s.goesAt <= now; });
     }
-    return g_stereo12->Present(device, queue, screen, mark);
+    return g_stereo12 && g_stereo12->Present(device, queue, screen, mark);
 }
 
 // On Unity's render thread, once for each frame: the pair times kSlots plus the slot, or 2 * kSlots
@@ -224,14 +226,17 @@ void StereoUi(std::uint8_t linear, std::uint8_t alphaSquared) { g_stereo->HudWri
 
 void* StereoEvents() { return reinterpret_cast<void*>(&StereoEvent); }
 
+// The Present hook goes in with the first frame that wants it, so a game played with 3D and VR off never has it.
+void SeeFrames() {
+    if (g_stereoShown) return;
+    g_stereoShown = true;
+    if (g_stereo12 || uht::unity::vr_frames::Direct3D12()) uht::view::ComposeD3D12Frames(&StereoPresent12);
+    else uht::view::ComposeD3D11Frames(&StereoPresent);
+}
+
 int StereoBegin(float screenM, StereoPlan* out) {
     if (!g_stereo->Wanted()) return -1;
-    // The Present hook goes in with the first frame that wants it, so a game played with 3D and VR off never has it.
-    if (!g_stereoShown) {
-        g_stereoShown = true;
-        if (g_stereo12) uht::view::ComposeD3D12Frames(&StereoPresent12);
-        else uht::view::ComposeD3D11Frames(&StereoPresent);
-    }
+    SeeFrames();
     if (uht::view::AimMarkerSettled() && !uht::view::AimMarkerDraws()) {
         g_stereo->Fail("3D: the overlay that shows it did not install");
         return -1;
@@ -372,9 +377,14 @@ void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D12::Free", reinterpret_cast<const void*>(&StereoFree12));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Begin", reinterpret_cast<const void*>(&StereoBegin));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Aim", reinterpret_cast<const void*>(&StereoAim));
-    uht::unity::vr_calls::Register(api, [] {
-        if (g_stereo) g_stereo->LetGo();
-    });
+    uht::unity::vr_calls::Register(api);
+    uht::unity::vr_frames::Hooks hooks;
+    hooks.standAside = [] {
+        if (g_stereo12) g_stereo12->Release();
+        else if (g_stereo) g_stereo->LetGo();
+    };
+    hooks.compose12 = &SeeFrames;
+    uht::unity::vr_frames::Begin(hooks);
 }
 
 // Loads the managed host in `hostDir` into the domain and answers its Entry.Start.

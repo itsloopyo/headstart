@@ -20,15 +20,21 @@
 #include <vector>
 
 #define CAMERAUNLOCK_DX11_OVERLAY_IMPLEMENTATION
+#define CAMERAUNLOCK_DX12_OVERLAY_IMPLEMENTATION
 #include <cameraunlock/rendering/dx11_overlay.h>
+#include <cameraunlock/rendering/dx12_overlay.h>
 
 #include "aim_marker_overlay.h"
 #include "check.h"
 #include "gpu.h"
+#include "gpu12.h"
+#include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_share.h"
 #include "unity_vr.h"
+#include "unity_vr_frames.h"
 #include "vr/vr_math.h"
 #include "vr/vr_publisher_d3d11.h"
+#include "vr/vr_publisher_d3d12.h"
 #include "vr/vr_ring.h"
 #include "vr/vr_view.h"
 #include "wine.h"
@@ -37,6 +43,7 @@ using namespace uht::vr;
 using Microsoft::WRL::ComPtr;
 using uht::stereo::SharedPicture;
 using uht::test::Gpu;
+using uht::test::Gpu12;
 using uht::test::Image;
 using uht::test::Near;
 using uht::test::Px;
@@ -119,8 +126,17 @@ void TestUnity() {
     // The game's camera faces along x, looks down and is tipped over: the eyes are level all the same.
     const unity::Quaternion camera = unity::Times({0, std::sin(45 * kDeg), 0, std::cos(45 * kDeg)},
                                                   unity::Times({std::sin(20 * kDeg), 0, 0, std::cos(20 * kDeg)}, {0, 0, std::sin(10 * kDeg), std::cos(10 * kDeg)}));
-    const unity::Quaternion level = unity::Level(camera);
+    const unity::Quaternion level = unity::Level(camera, {0, 2, 0});
     CHECK(at(unity::Turned(level, ahead), 1, 0, 0) && at(unity::Turned(level, above), 0, 1, 0));
+    // On the side of a planet, and under it: upright there, and ahead is where the camera looks along the ground.
+    for (const unity::Vector3 up : {unity::Vector3{0, 0, -1}, unity::Vector3{0, -1, 0}, unity::Vector3{0, 0.6f, 0.8f}}) {
+        const unity::Quaternion there = unity::Level(camera, up);
+        const unity::Vector3 look = unity::Turned(camera, ahead), faces = unity::Turned(there, ahead);
+        const float rise = look.x * up.x + look.y * up.y + look.z * up.z;
+        const unity::Vector3 along{look.x - rise * up.x, look.y - rise * up.y, look.z - rise * up.z};
+        const float length = std::sqrt(along.x * along.x + along.y * along.y + along.z * along.z);
+        CHECK(at(unity::Turned(there, above), up.x, up.y, up.z) && at(faces, along.x / length, along.y / length, along.z / length));
+    }
 
     Pose head{{0, 0, 0}, {0, 0, 0, 1}};
     const Pose rightEye{{0.032f, 0, 0}, {0, 0, 0, 1}};
@@ -429,6 +445,21 @@ void TestPictures() {
     CHECK(U64(p.block.at, 24) != first && U64(p.block.at, 48) == 43);
     d.upsideDown = false;
 
+    // Both eyes in one picture.
+    Image pair(kW * 2, kH, kRed);
+    pair.Fill(kW, 0, kW * 2, kH, kBlue);
+    pair.Set(3, 5, kGreen);
+    pair.Set(kW + 3, 5, kGrey);
+    const auto one = p.gpu.Texture(pair);
+    Drawn together = World(one.Get(), nullptr, hud.Get());
+    together.together = true;
+    for (const bool upsideDown : {false, true}) {
+        together.upsideDown = upsideDown;
+        const int y = upsideDown ? kH - 6 : 5;
+        both = p.Show(together);
+        CHECK(both.w == kW * 2 && Same(both.At(3, y), kGreen) && Same(both.At(kW + 3, y), kGrey) && Same(both.At(kW - 1, 9), kRed) && Same(both.At(kW, 9), kBlue));
+    }
+
     // Straight ahead of each eye, which is off the middle of its picture, and one that is up and to the right.
     constexpr int kWide = 1000, kTall = 750;
     const auto bigLeft = p.gpu.Texture(Image(kWide, kTall, kRed)), bigRight = p.gpu.Texture(Image(kWide, kTall, kBlue));
@@ -455,6 +486,89 @@ void TestPictures() {
 
     p.publisher.reset();
     CHECK(U32(p.block.at, 4) == 1 && U64(p.block.at, 24) == 0);
+}
+
+void TestPictures12() {
+    std::printf("-- the pictures of a Direct3D 12 game\n");
+    if (uht::test::SkippedUnderWine("it has no D3D11On12")) return;
+    Gpu12 game;
+    Gpu headset;
+    ViewReader view{0xFFFFFFF3};
+    std::optional<PublisherD3D12> publisher;
+    publisher.emplace(game.device.Get(), game.queue.Get(), view);
+    CHECK(publisher->On(game.device.Get(), game.queue.Get()) && !publisher->On(game.device.Get(), nullptr));
+    const Shown block;
+    std::uint64_t frames = U64(block.at, 32);
+    const auto open = [&](std::size_t handle) {
+        ComPtr<ID3D11Texture2D> picture;
+        if (FAILED(headset.device->OpenSharedResource(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(U64(block.at, handle))), IID_PPV_ARGS(&picture))))
+            throw std::runtime_error("OpenSharedResource");
+        return headset.Read(picture.Get());
+    };
+    const auto show = [&](const Drawn12& d) {
+        CHECK(publisher->Show(d));
+        CHECK(block.After(frames));
+        ++frames;
+        return open(24);
+    };
+    Image left(kW, kH, kRed), right(kW, kH, kBlue), hud(kW, kH, kNothing);
+    left.Set(3, 5, kGreen);
+    right.Set(3, 5, kGrey);
+    hud.Set(9, 9, {200, 100, 0, 255});
+    const auto l = game.Texture(left, D3D12_RESOURCE_STATE_RENDER_TARGET, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+    const auto r = game.Texture(right, D3D12_RESOURCE_STATE_RENDER_TARGET, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+    const auto back = game.Texture(hud, D3D12_RESOURCE_STATE_PRESENT);
+    Drawn12 d;
+    d.id = 42;
+    d.eyes[0] = l.Get();
+    d.eyes[1] = r.Get();
+    d.eyesState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    d.fov[0] = {-0.9f, 0.7f, 0.8f, -0.8f};
+    d.fov[1] = {-0.7f, 0.9f, 0.8f, -0.8f};
+    d.screen = back.Get();
+    Image both = show(d);
+    CHECK(both.w == kW * 2 && both.h == kH && Same(both.At(3, 5), kGreen) && Same(both.At(kW + 3, 5), kGrey) && Same(both.At(0, 0), kRed) && Same(both.At(kW, 0), kBlue));
+    CHECK(U32(block.at, 4) == 2 && U64(block.at, 48) == 42 && F32(block.at, 56) == -0.9f && U32(block.at, 96) == kW);
+    const Image panel = open(88);
+    CHECK(Same(panel.At(9, 9), {200, 100, 0}) && panel.At(9, 9).a == 255 && panel.At(0, 0).a == 0);
+
+    // Both in one that the game copies into, whose first row is the bottom one, drawn on a queue of its own.
+    ComPtr<ID3D12CommandQueue> other;
+    const D3D12_COMMAND_QUEUE_DESC desc{};
+    CHECK(SUCCEEDED(game.device->CreateCommandQueue(&desc, IID_PPV_ARGS(&other))));
+    const auto eyes = uht::stereo::MakeEyes(game.device.Get(), kW * 2, kH, DXGI_FORMAT_R8G8B8A8_UNORM);
+    Image pair(kW * 2, kH, kRed);
+    pair.Fill(kW, 0, kW * 2, kH, kBlue);
+    pair.Set(3, 5, kGreen);
+    game.Paint(eyes.Get(), pair, D3D12_RESOURCE_STATE_COMMON, false);
+    Drawn12 one = d;
+    one.id = 43;
+    one.eyes[0] = eyes.Get();
+    one.eyes[1] = nullptr;
+    one.eyesState = D3D12_RESOURCE_STATE_COMMON;
+    one.together = one.upsideDown = true;
+    one.drawnOn = other.Get();
+    both = show(one);
+    CHECK(both.w == kW * 2 && Same(both.At(3, kH - 6), kGreen) && Same(both.At(kW - 1, 5), kRed) && Same(both.At(kW, 5), kBlue));
+
+    // No world: the whole screen, for each eye.
+    Drawn12 flat;
+    flat.screen = l.Get();
+    flat.screenState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    both = show(flat);
+    CHECK(Same(both.At(3, 5), kGreen) && Same(both.At(kW + 3, 5), kGreen) && U64(block.at, 48) == 0 && U64(block.at, 88) == 0);
+
+    // The next frame's HUD starts at nothing, and what the game owns is in the states it was in.
+    publisher->Clear(back.Get());
+    CHECK(game.Read(back.Get(), D3D12_RESOURCE_STATE_PRESENT).At(9, 9).a == 0);
+    CHECK(Same(game.Read(l.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET).At(3, 5), kGreen));
+
+    for (int i = 0; i < 12; ++i) show(i % 2 ? d : one);
+    // Nothing of the game's back buffer is held, as it may resize its swap chain at any time.
+    CHECK((back.Get()->AddRef(), back.Get()->Release()) == 1);
+    publisher.reset();
+    CHECK(U32(block.at, 4) == 1 && U64(block.at, 24) == 0);
+    CHECK(game.Complaints() == 0 && headset.Complaints() == 0);
 }
 
 // A colour in linear light and back, 0 to 255.
@@ -523,7 +637,7 @@ void TestPresentUnsynced() {
         CHECK(asked(1, DXGI_PRESENT_TEST) == 0 && asked(2, 0) == 0 && asked(0, 0) == 0);
     }
     uht::view::PresentUnsynced(false);
-    CHECK(present == &PresentAsAsked && asked(2, 0) == 2);
+    CHECK(asked(2, 0) == 2);
     uht::view::PresentUnsynced(true);
     CHECK(asked(1, 0) == 0);
     uht::view::PresentUnsynced(false);
@@ -531,11 +645,155 @@ void TestPresentUnsynced() {
     present = nullptr;
 }
 
+HRESULT __stdcall PresentAsAsked1(IDXGISwapChain* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS*) { return PresentAsAsked(swap, sync, flags); }
+
+// `followed`: 3D has its own hooks under the overlay's when VR first comes up.
+void TestPresentUnsynced12(bool followed) {
+    std::printf("-- a Direct3D 12 game's vsync%s\n", followed ? ", with 3D up" : "");
+    uht::view::StartAimMarker(uht::view::Renderer::D3D12, "Direct3D 12");
+    auto& overlay = cameraunlock::rendering::detail12::State();
+    overlay.origPresent = &PresentAsAsked;
+    overlay.origPresent1 = &PresentAsAsked1;
+    static const uht::view::Follow12 kNobody{[](ID3D12CommandQueue*, UINT, ID3D12CommandList* const*) {}, [](ID3D12Resource*) {}};
+    const auto both = [&](UINT sync) {
+        g_sync = 99;
+        const bool passed = overlay.origPresent(nullptr, 2, 0) == DXGI_STATUS_OCCLUDED && g_sync == sync;
+        g_sync = 99;
+        return passed && overlay.origPresent1(nullptr, 2, 0, nullptr) == DXGI_STATUS_OCCLUDED && g_sync == sync;
+    };
+    if (followed) uht::view::FollowD3D12(&kNobody);
+    CHECK(both(2));
+    for (int i = 0; i < 2; ++i) {
+        uht::view::PresentUnsynced(true);
+        CHECK(both(0));
+    }
+    // 3D comes and goes meanwhile, and VR with it there.
+    for (const uht::view::Follow12* follow : {static_cast<const uht::view::Follow12*>(nullptr), &kNobody, static_cast<const uht::view::Follow12*>(nullptr)}) {
+        uht::view::FollowD3D12(follow);
+        CHECK(both(0));
+        uht::view::PresentUnsynced(false);
+        CHECK(both(2));
+        uht::view::PresentUnsynced(true);
+        CHECK(both(0));
+    }
+    uht::view::PresentUnsynced(false);
+}
+
+int g_stoodAside = 0, g_composed = 0;
+
+void TestUnityFrames12() {
+    std::printf("-- a Unity game's frames on Direct3D 12\n");
+    if (uht::test::SkippedUnderWine("it has no D3D11On12")) return;
+    namespace frames = uht::unity::vr_frames;
+    Gpu12 game;
+    Gpu headset;
+    App app(GetCurrentProcessId());
+    frames::Seen seen{};
+    const auto look = [&](std::uint64_t id) {
+        app.Write(1, id);
+        return frames::Look(false, &seen) == 1 && seen.id == static_cast<std::int64_t>(id);
+    };
+    frames::Begin({[] { ++g_stoodAside; }, [] { ++g_composed; }});
+    // Whether it is written still, or was left behind, shows at its next change.
+    CHECK(!look(1) && look(2));
+    // Its publisher outlives this, and not the device it is on.
+    const struct Down {
+        ~Down() { frames::Events()(frames::End()); }
+    } down;
+
+    const auto any = game.Texture(Image(2, 2, kRed));
+    frames::Start(any.Get(), true, false);
+    CHECK(frames::Direct3D12() && g_composed == 1);
+    ID3D12Resource* const eyes = frames::MakeEyes12(any.Get(), kW, kH);
+    Image pair(kW * 2, kH, kRed);
+    pair.Fill(kW, 0, kW * 2, kH, kBlue);
+    pair.Set(3, 5, kGreen);
+    game.Paint(eyes, pair, D3D12_RESOURCE_STATE_COMMON, false);
+    // The swap chain's, each with a HUD of its own.
+    ComPtr<ID3D12Resource> screens[3];
+    for (int i = 0; i < 3; ++i) screens[i] = game.Texture(Image(kW, kH, {static_cast<unsigned char>(50 * (i + 1)), 0, 0, 255}), D3D12_RESOURCE_STATE_PRESENT);
+
+    const auto present = [&](int screen) { return frames::Present12(game.device.Get(), game.queue.Get(), screens[screen].Get()); };
+    const auto drawn = [&](std::uint64_t id) {
+        CHECK(look(id));
+        frames::Events()(frames::World(eyes, nullptr, false, {}));
+    };
+    CHECK(!frames::Showing() && !present(0) && g_stoodAside == 0);
+
+    drawn(5);
+    CHECK(frames::Showing() && present(1) && g_stoodAside == 1);
+    const Shown block;
+    const auto open = [&](std::size_t handle) {
+        ComPtr<ID3D11Texture2D> picture;
+        if (FAILED(headset.device->OpenSharedResource(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(U64(block.at, handle))), IID_PPV_ARGS(&picture))))
+            throw std::runtime_error("OpenSharedResource");
+        return headset.Read(picture.Get());
+    };
+    CHECK(block.After(0) && U64(block.at, 48) == 5);
+    const Image both = open(24);
+    CHECK(both.w == kW * 2 && Same(both.At(3, kH - 6), kGreen) && Same(both.At(kW - 1, 5), kRed) && Same(both.At(kW, 5), kBlue));
+    CHECK(Same(open(88).At(9, 9), {100, 0, 0}));
+
+    // The game drew two frames before it presented: the newer goes out, once.
+    drawn(6);
+    drawn(7);
+    CHECK(present(2) && block.After(1) && U64(block.at, 48) == 7);
+    CHECK(present(0) && !block.After(2));
+
+    // A menu.
+    frames::Events()(frames::Flat());
+    CHECK(present(0) && block.After(2) && U64(block.at, 48) == 0);
+    CHECK(Same(open(24).At(9, 9), {50, 0, 0}));
+
+    // The graphics card is three frames behind.
+    ComPtr<ID3D12Fence> gate;
+    CHECK(SUCCEEDED(game.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate))) && SUCCEEDED(game.queue->Wait(gate.Get(), 1)));
+    for (int i = 0; i < 3; ++i) {
+        drawn(static_cast<std::uint64_t>(10 + i));
+        CHECK(present(i));
+    }
+    CHECK(U64(block.at, 32) == 3);
+    gate->Signal(1);
+    for (int i = 0; i < 1000 && U64(block.at, 48) != 12; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    CHECK(U64(block.at, 48) == 12 && Same(open(88).At(9, 9), {150, 0, 0}) && Same(open(24).At(3, kH - 6), kGreen));
+
+    // VR goes down with a frame on its way, and up again.
+    drawn(13);
+    frames::Events()(frames::End());
+    CHECK(!frames::Showing() && !present(0) && U64(block.at, 24) == 0);
+    const std::uint64_t before = U64(block.at, 32);
+    drawn(14);
+    CHECK(present(1) && g_stoodAside == 2 && block.After(before) && U64(block.at, 48) == 14);
+
+    // Pictures of another size: the old ones stay for as long as a frame may still use them.
+    eyes->AddRef();
+    ID3D12Resource* const larger = frames::MakeEyes12(any.Get(), kW * 2, kH);
+    CHECK(larger && larger != eyes && larger->GetDesc().Width == kW * 4);
+    frames::Events()(frames::End());
+    CHECK((eyes->AddRef(), eyes->Release()) == 2);
+    for (int i = 0; i < 60; ++i) present(0);
+    CHECK(eyes->Release() == 0);
+    CHECK((screens[1].Get()->AddRef(), screens[1].Get()->Release()) == 1);
+
+    // Another thread's frame is never shown: nothing here is locked.
+    CHECK(look(20));
+    frames::Events()(frames::World(larger, nullptr, false, {}));
+    std::thread([&] { present(0); }).join();
+    CHECK(!frames::Showing() && frames::Look(false, &seen) == -1 && U64(block.at, 24) == 0);
+    frames::FreeEyes12();
+    CHECK(game.Complaints() == 0 && headset.Complaints() == 0);
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     using uht::test::Run;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc > 1 && std::strcmp(argv[1], "d3d12") == 0) {
+        Run("TestPresentUnsynced12", [&] { TestPresentUnsynced12(argc > 2); });
+        if (argc == 2) Run("TestUnityFrames12", TestUnityFrames12);
+        return uht::test::Tally();
+    }
     Run("TestLevel", TestLevel);
     Run("TestProjection", TestProjection);
     Run("TestUnity", TestUnity);
@@ -544,6 +802,7 @@ int main() {
     Run("TestAwait", TestAwait);
     Run("TestBlock", TestBlock);
     Run("TestPictures", TestPictures);
+    Run("TestPictures12", TestPictures12);
     Run("TestHud", TestHud);
     Run("TestPresentUnsynced", TestPresentUnsynced);
     return uht::test::Tally();

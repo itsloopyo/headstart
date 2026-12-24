@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "unity_vr_frames.h"
+
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include <atomic>
+#include <chrono>
+#include <exception>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <vector>
+
+#include <cameraunlock/logging/file_log.h>
+
+#include "aim_marker_overlay.h"
+#include "stereo/stereo_d3d12.h"
+#include "vr/vr_publisher_d3d12.h"
+
+namespace uht::unity::vr_frames {
+namespace {
+
+using Microsoft::WRL::ComPtr;
+namespace log = cameraunlock::logging;
+
+// One frame on its way to the render thread.
+struct Frame {
+    vr::View view;
+    Placed eyes[2];
+    // Unity's own, which outlive the event: it lets go of them on the same thread, after it.
+    IUnknown* textures[2]{};
+    vr::Mark marks[2]{};
+    bool world = false;
+    bool linear = false, alphaSquared = false;
+};
+
+// How long the game waits for the headset's next frame. The app hands one in every 14 ms at the most, and an app
+// that has stalled does not stall the game.
+constexpr double kNextFrameMs = 100;
+
+// More than the render thread is ever behind.
+constexpr int kFrames = 8;
+constexpr int kEnd = kFrames;
+
+// More than the render thread and the GPU are ever behind the main thread.
+constexpr std::uint64_t kPresentsOnTheWay = 60;
+
+// Never taken down, as at exit that would run under the loader lock.
+vr::ViewReader& g_reader = *new vr::ViewReader;
+ID3D11Device* g_device = nullptr;
+bool g_direct3D12 = false;
+Hooks g_hooks;
+
+// The main thread's.
+Frame g_frame;
+int g_next = 0;
+// The writing of the View that the last picture was drawn from.
+std::uint32_t g_drawn = 0;
+
+std::mutex g_lock;  // guards g_frames
+Frame g_frames[kFrames];
+
+std::atomic<bool> g_failed{false};
+
+// The render thread's, which presents as well on Direct3D 12.
+vr::PublisherD3D11* g_publisher = nullptr;
+vr::PublisherD3D12* g_publisher12 = nullptr;
+// What the next Present shows, on Direct3D 12: the frame's own command lists reach the queue only before that.
+std::optional<Frame>& g_toPresent = *new std::optional<Frame>;
+DWORD g_thread = 0;
+bool g_showing = false;
+bool g_paceSaid = false;
+
+struct Spent {
+    ComPtr<ID3D12Resource> texture;
+    std::uint64_t goesAt;
+};
+std::mutex g_eyesLock;  // guards the three below
+ComPtr<ID3D12Resource>& g_eyes12 = *new ComPtr<ID3D12Resource>;
+std::vector<Spent>& g_spent = *new std::vector<Spent>;
+std::uint64_t g_presents = 0;
+
+void Fail(const std::exception& e) {
+    if (!g_failed.exchange(true)) log::Line("vr: %s; the headset gets nothing more from this game until it is started again", e.what());
+}
+
+double NowMs() {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+ComPtr<ID3D11Texture2D> Screen(ID3D11DeviceContext* context) {
+    ComPtr<ID3D11RenderTargetView> view;
+    context->OMGetRenderTargets(1, &view, nullptr);
+    if (!view) throw std::runtime_error("the game had no screen bound where its frame was to be taken");
+    ComPtr<ID3D11Resource> resource;
+    view->GetResource(&resource);
+    ComPtr<ID3D11Texture2D> texture;
+    if (FAILED(resource.As(&texture))) throw std::runtime_error("the game's screen is not a 2D picture");
+    return texture;
+}
+
+// What Drawn and Drawn12 have in common. The eyes are the caller's to name.
+template <class D>
+D Told(const Frame& frame) {
+    D drawn;
+    drawn.linearBlend = frame.linear;
+    drawn.alphaSquared = frame.alphaSquared;
+    if (!frame.world) return drawn;
+    drawn.id = frame.view.id;
+    // Unity's textures on Direct3D are.
+    drawn.upsideDown = true;
+    for (int eye = 0; eye < 2; ++eye) {
+        drawn.fov[eye] = frame.view.eyes[eye].fov;
+        drawn.marks[eye] = frame.marks[eye];
+    }
+    return drawn;
+}
+
+void TakePace() {
+    // The headset sets the pace, and the monitor's may be slower.
+    view::PresentUnsynced(true);
+    if (!g_paceSaid && view::AimMarkerSettled() && !view::AimMarkerDraws()) {
+        g_paceSaid = true;
+        log::Line("vr: the overlay did not install, so with vsync on in the game the headset gets no more pictures than the monitor does");
+    }
+}
+
+void Show(const Frame& frame) {
+    if (!g_publisher) {
+        g_hooks.standAside();
+        g_publisher = new vr::PublisherD3D11(g_device, g_reader);
+    }
+    ComPtr<ID3D11DeviceContext> context;
+    g_device->GetImmediateContext(&context);
+    const ComPtr<ID3D11Texture2D> screen = Screen(context.Get());
+    vr::Drawn drawn = Told<vr::Drawn>(frame);
+    drawn.screen = screen.Get();
+    for (int eye = 0; frame.world && eye < 2; ++eye) drawn.eyes[eye] = static_cast<ID3D11Texture2D*>(frame.textures[eye]);
+    g_publisher->Show(drawn);
+    TakePace();
+}
+
+void LetGo() {
+    delete g_publisher;
+    g_publisher = nullptr;
+    delete g_publisher12;
+    g_publisher12 = nullptr;
+    g_toPresent.reset();
+    g_showing = false;
+    view::PresentUnsynced(false);
+}
+
+void __stdcall Event(int id) {
+    if (id == kEnd) {
+        LetGo();
+        return;
+    }
+    if (g_failed.load()) return;
+    g_showing = true;
+    Frame frame;
+    {
+        const std::lock_guard<std::mutex> hold(g_lock);
+        frame = g_frames[id];
+    }
+    try {
+        if (!g_direct3D12) {
+            Show(frame);
+            return;
+        }
+        if (view::AimMarkerSettled() && !view::AimMarkerDraws()) throw std::runtime_error("the overlay that sees the game's frames did not install");
+        g_thread = GetCurrentThreadId();
+        g_toPresent = frame;
+    } catch (const std::exception& e) {
+        LetGo();
+        Fail(e);
+    }
+}
+
+int Queue() {
+    const int at = g_next;
+    g_next = (g_next + 1) % kFrames;
+    g_drawn = g_reader.Sequence();
+    const std::lock_guard<std::mutex> hold(g_lock);
+    g_frames[at] = g_frame;
+    return at;
+}
+
+vr::Edges EdgesOf(int eye) {
+    const vr::Fov& f = g_frame.view.eyes[eye].fov;
+    return vr::EdgesOf(f.left, f.right, f.up, f.down);
+}
+
+void Spend(ComPtr<ID3D12Resource>& texture) {
+    if (texture) g_spent.push_back({std::move(texture), g_presents + kPresentsOnTheWay});
+    texture.Reset();
+}
+
+}  // namespace
+
+void Begin(const Hooks& hooks) { g_hooks = hooks; }
+
+void Start(IUnknown* texture, bool linear, bool alphaSquared) {
+    g_frame.linear = linear;
+    g_frame.alphaSquared = alphaSquared;
+    if (g_device || g_direct3D12) return;
+    ComPtr<ID3D11Texture2D> texture11;
+    ComPtr<ID3D12Resource> texture12;
+    if (SUCCEEDED(texture->QueryInterface(IID_PPV_ARGS(&texture11)))) {
+        texture11->GetDevice(&g_device);
+    } else if (SUCCEEDED(texture->QueryInterface(IID_PPV_ARGS(&texture12)))) {
+        g_direct3D12 = true;
+        g_hooks.compose12();
+    } else {
+        throw std::runtime_error("a texture of the game's is neither Direct3D 11's nor 12's");
+    }
+}
+
+bool Direct3D12() { return g_direct3D12; }
+
+int Look(bool next, Seen* seen) {
+    if (g_failed.load()) return -1;
+    try {
+        if (next) g_reader.Await(g_drawn, kNextFrameMs);
+        const std::optional<vr::View> view = g_reader.Read(NowMs());
+        if (!view) return 0;
+        g_frame.view = *view;
+        *seen = {static_cast<std::int64_t>(view->id), static_cast<std::int32_t>(view->width), static_cast<std::int32_t>(view->height), FromOpenXr(view->head.at)};
+        return 1;
+    } catch (const std::exception& e) {
+        Fail(e);
+        return -1;
+    }
+}
+
+Placed Place(int eye, const Vector3& from, const Quaternion& level, const Vector3& lean, float scale) {
+    g_frame.eyes[eye] = EyeInWorld(from, level, lean, g_frame.view.head, g_frame.view.eyes[eye].fromHead, scale);
+    return g_frame.eyes[eye];
+}
+
+std::array<float, 16> Projection(int eye, float nearPlane, float farPlane) { return vr::Projection(EdgesOf(eye), nearPlane, farPlane); }
+
+float FieldOfView(int eye, float aspect) { return FieldAround(EdgesOf(eye), aspect); }
+
+EventFn Events() { return &Event; }
+
+int World(IUnknown* left, IUnknown* right, bool aimed, const Vector3& aim) {
+    g_frame.world = true;
+    g_frame.textures[0] = left;
+    g_frame.textures[1] = right;
+    for (int eye = 0; eye < 2; ++eye) g_frame.marks[eye] = aimed ? MarkOn(g_frame.eyes[eye], aim) : vr::Mark{};
+    return Queue();
+}
+
+int Flat() {
+    g_frame.world = false;
+    return Queue();
+}
+
+int End() { return kEnd; }
+
+ID3D12Resource* MakeEyes12(ID3D12Resource* like, int width, int height) {
+    ComPtr<ID3D12Device> device;
+    if (FAILED(like->GetDevice(IID_PPV_ARGS(&device)))) throw std::runtime_error("a texture of the game's has no Direct3D 12 device");
+    ComPtr<ID3D12Resource> made = stereo::MakeEyes(device.Get(), static_cast<UINT>(width) * 2, static_cast<UINT>(height), like->GetDesc().Format);
+    const std::lock_guard<std::mutex> hold(g_eyesLock);
+    Spend(g_eyes12);
+    g_eyes12 = made;
+    return made.Get();
+}
+
+void FreeEyes12() {
+    const std::lock_guard<std::mutex> hold(g_eyesLock);
+    Spend(g_eyes12);
+}
+
+bool Showing() { return g_showing; }
+
+bool Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen) {
+    {
+        const std::lock_guard<std::mutex> hold(g_eyesLock);
+        const std::uint64_t now = ++g_presents;
+        std::erase_if(g_spent, [&](const Spent& s) { return s.goesAt <= now; });
+    }
+    if (!g_showing) return false;
+    const std::optional<Frame> frame = std::exchange(g_toPresent, std::nullopt);
+    if (!frame) return true;
+    try {
+        if (GetCurrentThreadId() != g_thread) throw std::runtime_error("the game presents on another thread than it draws on");
+        if (g_publisher12 && !g_publisher12->On(device, queue)) {
+            delete g_publisher12;
+            g_publisher12 = nullptr;
+        }
+        if (!g_publisher12) {
+            g_hooks.standAside();
+            g_publisher12 = new vr::PublisherD3D12(device, queue, g_reader);
+        }
+        vr::Drawn12 drawn = Told<vr::Drawn12>(*frame);
+        drawn.screen = screen;
+        if (frame->world) {
+            drawn.eyes[0] = static_cast<ID3D12Resource*>(frame->textures[0]);
+            drawn.together = true;
+        }
+        g_publisher12->Show(drawn);
+        TakePace();
+    } catch (const std::exception& e) {
+        LetGo();
+        Fail(e);
+    }
+    return true;
+}
+
+}  // namespace uht::unity::vr_frames

@@ -3,12 +3,14 @@
 
 #include "vr_publisher_d3d11.h"
 
+#include <d3d11_4.h>
 #include <d3dcompiler.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 
 #include "stereo/d3d11_state.h"
 #include "stereo/stereo_d3d11.h"
@@ -32,15 +34,36 @@ ComPtr<ID3DBlob> Compile(const char* entry, const char* target) {
     return code;
 }
 
+class Progress11 : public Progress {
+public:
+    explicit Progress11(ID3D11Device* device) {
+        ComPtr<ID3D11Device5> device5;
+        ComPtr<ID3D11DeviceContext> context;
+        device->GetImmediateContext(&context);
+        // Both came with Windows 10 1703.
+        Check(device->QueryInterface(IID_PPV_ARGS(&device5)), "ID3D11Device5");
+        Check(context.As(&context_), "ID3D11DeviceContext4");
+        Check(device5->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "CreateFence");
+    }
+    void After(std::uint64_t ticket, HANDLE event) override {
+        Check(context_->Signal(fence_.Get(), ticket), "Signal");
+        Check(fence_->SetEventOnCompletion(ticket, event), "SetEventOnCompletion");
+        context_->Flush();
+    }
+    std::uint64_t Reached() const override { return fence_->GetCompletedValue(); }
+
+private:
+    ComPtr<ID3D11DeviceContext4> context_;
+    ComPtr<ID3D11Fence> fence_;
+};
+
 }  // namespace
 
-PublisherD3D11::PublisherD3D11(ID3D11Device* device, const ViewReader& view) : view_(view) {
-    ComPtr<ID3D11DeviceContext> context;
-    device->GetImmediateContext(&context);
-    // Both came with Windows 10 1703.
-    Check(device->QueryInterface(IID_PPV_ARGS(&device_)), "ID3D11Device5");
-    Check(context.As(&context_), "ID3D11DeviceContext4");
-    Check(device_->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "CreateFence");
+PublisherD3D11::PublisherD3D11(ID3D11Device* device, const ViewReader& view) : PublisherD3D11(device, view, std::make_unique<Progress11>(device)) {}
+
+PublisherD3D11::PublisherD3D11(ID3D11Device* device, const ViewReader& view, std::unique_ptr<Progress> progress)
+    : view_(view), device_(device), progress_(std::move(progress)) {
+    device->GetImmediateContext(&context_);
     static const ComPtr<ID3DBlob> vs = Compile("VSMain", "vs_4_0"), ps = Compile("PSMain", "ps_4_0");
     Check(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &vs_), "CreateVertexShader");
     Check(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &ps_), "CreatePixelShader");
@@ -71,7 +94,7 @@ void PublisherD3D11::Watch() {
     for (;;) {
         WaitForSingleObject(finished_, INFINITE);
         const std::lock_guard<std::mutex> hold(lock_);
-        const std::uint64_t done = fence_->GetCompletedValue();
+        const std::uint64_t done = progress_->Reached();
         // What a lost device answers. The game does not outlive it.
         if (stop_ || done == UINT64_MAX) return;
         const std::optional<int> slot = ring_.Finished(done);
@@ -132,7 +155,7 @@ bool PublisherD3D11::Show(const Drawn& drawn) {
     Slot& slot = slots_[*free];
     {
         const stereo::d3d11::Saved saved(context_.Get());
-        ID3D11DeviceContext4* const c = context_.Get();
+        ID3D11DeviceContext* const c = context_.Get();
         c->SetPredication(nullptr, FALSE);
         c->IASetInputLayout(nullptr);
         c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -165,27 +188,27 @@ bool PublisherD3D11::Show(const Drawn& drawn) {
         inside.hudHeight = slot.hud.height;
     }
     ++ticket_;
-    Check(context_->Signal(fence_.Get(), ticket_), "Signal");
     {
         const std::lock_guard<std::mutex> hold(lock_);
         slot.shown = &shown;
         slot.inside = inside;
         ring_.Drew(*free, reinterpret_cast<std::uintptr_t>(shown.handle), ticket_);
     }
-    Check(fence_->SetEventOnCompletion(ticket_, finished_), "SetEventOnCompletion");
-    context_->Flush();
+    progress_->After(ticket_, finished_);
     return true;
 }
 
 void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
     for (int eye = 0; eye < 2; ++eye) {
-        const Source source = Readable(drawn.eyes[eye]);
-        Fit(slot.world, source.width * 2, source.height);
+        const Source source = Readable(drawn.eyes[drawn.together ? 0 : eye]);
+        const UINT width = drawn.together ? source.width / 2 : source.width;
+        Fit(slot.world, width * 2, source.height);
         PassConstants k;
         k.kind = static_cast<int>(Pass::Eye);
         k.upsideDown = drawn.upsideDown;
-        k.origin = static_cast<float>(source.width * static_cast<UINT>(eye));
-        k.size[0] = static_cast<float>(source.width);
+        k.origin = static_cast<float>(width * static_cast<UINT>(eye));
+        k.from = drawn.together ? static_cast<int>(width) * eye : 0;
+        k.size[0] = static_cast<float>(width);
         k.size[1] = static_cast<float>(source.height);
         if (const Mark& mark = drawn.marks[eye]; mark.shown) {
             const Fov& f = drawn.fov[eye];
@@ -196,7 +219,7 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
             k.mark[2] = kMarkReach * across;
             k.mark[3] = kMarkReach * tall;
         }
-        ID3D11DeviceContext4* const c = context_.Get();
+        ID3D11DeviceContext* const c = context_.Get();
         c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
         c->OMSetRenderTargets(1, slot.world.view.GetAddressOf(), nullptr);
         c->PSSetShaderResources(0, 1, source.view.GetAddressOf());
@@ -207,7 +230,7 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
 }
 
 void PublisherD3D11::DrawPanel(const Drawn& drawn, Slot& slot, bool world) {
-    ID3D11DeviceContext4* const c = context_.Get();
+    ID3D11DeviceContext* const c = context_.Get();
     // The screen is what the game has bound, which it may not be while it is copied or read.
     c->OMSetRenderTargets(0, nullptr, nullptr);
     const Source source = Readable(drawn.screen);

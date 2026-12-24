@@ -91,7 +91,7 @@ void STDMETHODCALLTYPE SplitD3D12::OnBarrier(ID3D12GraphicsCommandList* list, UI
     const bool outermost = Outermost([&] { g_barrier(list, count, barriers); });
     SplitD3D12* const s = outermost ? g_split.load(std::memory_order_acquire) : nullptr;
     ID3D12Resource* const eyes = s ? s->watched_.load(std::memory_order_acquire) : nullptr;
-    if (!eyes || PresenterD3D12::Records()) return;
+    if (!eyes || Bridge12::Records()) return;
     ID3D12Resource* const screen = s->screen_.load(std::memory_order_acquire);
     const bool copies = s->copies_.load(std::memory_order_acquire);
     for (UINT i = 0; i < count; ++i) {
@@ -116,7 +116,7 @@ void STDMETHODCALLTYPE SplitD3D12::OnBarrier(ID3D12GraphicsCommandList* list, UI
 void STDMETHODCALLTYPE SplitD3D12::OnCopy(ID3D12GraphicsCommandList* list, ID3D12Resource* to, ID3D12Resource* from) {
     const bool outermost = Outermost([&] { g_copy(list, to, from); });
     SplitD3D12* const s = outermost ? g_split.load(std::memory_order_acquire) : nullptr;
-    if (!s || PresenterD3D12::Records() || to != s->screen_.load(std::memory_order_acquire)) return;
+    if (!s || Bridge12::Records() || to != s->screen_.load(std::memory_order_acquire)) return;
     const std::lock_guard<std::mutex> hold(s->lock_);
     s->copiedFrom_ = from;
     s->recorded_[list].copies = true;

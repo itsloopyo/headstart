@@ -129,12 +129,38 @@ HRESULT __stdcall FollowedPresent1(IDXGISwapChain* swap, UINT sync, UINT flags, 
     return FollowPresent(swap, [&] { return g_present1(swap, sync, flags, parameters); });
 }
 
-// What PresentUnsynced puts under the Direct3D 11 overlay's hook. The game's thread may be on its way through it
-// as it is taken out, so g_synced stays.
+// What PresentUnsynced puts under the overlay's hooks, once and for good: between frames that are to wait it hands
+// each Present on as it came.
 std::atomic<bool> g_unsynced{false};
-decltype(cr::detail::OverlayState::origPresent) g_synced = nullptr;
+bool g_putIn = false;
+cr::detail12::Present_t g_synced = nullptr;
+cr::detail12::Present1_t g_synced1 = nullptr;
 
-HRESULT __stdcall UnsyncedPresent(IDXGISwapChain* swap, UINT, UINT flags) { return g_synced(swap, 0, flags); }
+UINT Sync(UINT asked) { return g_unsynced.load(std::memory_order_acquire) ? 0 : asked; }
+
+HRESULT __stdcall SyncedOrNot(IDXGISwapChain* swap, UINT sync, UINT flags) { return g_synced(swap, Sync(sync), flags); }
+
+HRESULT __stdcall SyncedOrNot1(IDXGISwapChain* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters) {
+    return g_synced1(swap, Sync(sync), flags, parameters);
+}
+
+// Whether the overlay's hook is in to put it under.
+template <class Call>
+bool PutUnder(Call& original, Call& next, Call ours) {
+    if (!original) return false;
+    next = original;
+    InterlockedExchangePointer(reinterpret_cast<void* volatile*>(&original), reinterpret_cast<void*>(ours));
+    return true;
+}
+
+bool PutSyncIn() {
+    if (g_choice.load(std::memory_order_acquire) != kD3D12) return PutUnder(cr::detail::State().origPresent, g_synced, &SyncedOrNot);
+    // Under FollowD3D12's too, which puts back what it found when it goes.
+    const bool followed = g_follow12.load(std::memory_order_acquire) != nullptr;
+    cr::detail12::OverlayState& s = cr::detail12::State();
+    PutUnder(followed ? g_present1 : s.origPresent1, g_synced1, &SyncedOrNot1);
+    return PutUnder(followed ? g_present : s.origPresent, g_synced, &SyncedOrNot);
+}
 
 // Whether what is drawn over the game's picture has drawn the marker with it.
 bool Composed(const Mark& mark) {
@@ -394,15 +420,9 @@ void FollowD3D12(const Follow12* follow) {
 }
 
 void PresentUnsynced(bool on) {
-    if (g_unsynced.load(std::memory_order_acquire) == on) return;
-    cr::detail::OverlayState& s = cr::detail::State();
-    if (!s.origPresent) {
-        Wanted();
-        return;
-    }
-    if (on) g_synced = s.origPresent;
-    InterlockedExchangePointer(reinterpret_cast<void* volatile*>(&s.origPresent), reinterpret_cast<void*>(on ? &UnsyncedPresent : g_synced));
-    g_unsynced.store(on, std::memory_order_release);
+    if (on && !g_putIn) g_putIn = PutSyncIn();
+    if (on && !g_putIn) Wanted();
+    g_unsynced.store(on && g_putIn, std::memory_order_release);
 }
 
 std::optional<Renderer> OverlayRenderer() {

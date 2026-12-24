@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <d3d12.h>
+
+#include <array>
+#include <cstdint>
+
+#include "unity_vr.h"
+
+// A Unity game's frames for a player who stands inside it with a headset on, from its main thread to HeadStart's
+// app. Used by both Unity backends (IL2CPP and Mono). One for the process, and the main thread's where nothing
+// else is said.
+namespace uht::unity::vr_frames {
+
+struct Hooks {
+    // On the render thread before the first picture for a headset is drawn: the 3D presenter puts what it draws in
+    // the same block, and has to be done with it.
+    void (*standAside)() = nullptr;
+    // Direct3D 12, before the first frame: has the overlay call Present12 with each frame it draws over.
+    void (*compose12)() = nullptr;
+};
+void Begin(const Hooks& hooks);
+
+// `texture` is any of the game's, for the Direct3D device it is on. Then how its UI writes, as stereo::HudLayer has it.
+// Throws std::runtime_error when it is neither Direct3D 11's nor 12's.
+void Start(IUnknown* texture, bool linear, bool alphaSquared);
+bool Direct3D12();
+
+struct Seen {
+    std::int64_t id;
+    std::int32_t width, height;  // of one eye's picture
+    Vector3 head;
+};
+// 1 with VR up and the newest View taken in, 0 with VR down, -1 once something has failed for good. `next` waits
+// for one that no picture was drawn from yet.
+int Look(bool next, Seen* seen);
+
+// EyeInWorld, for an eye of the View that was taken in last.
+Placed Place(int eye, const Vector3& from, const Quaternion& level, const Vector3& lean, float scale);
+// Column by column, as Unity keeps a matrix.
+std::array<float, 16> Projection(int eye, float nearPlane, float farPlane);
+// FieldAround, for that eye.
+float FieldOfView(int eye, float aspect);
+
+// For CommandBuffer.IssuePluginEvent or GL.IssuePluginEvent with the ids below, once the frame is drawn.
+using EventFn = void(__stdcall*)(int id);
+EventFn Events();
+// Hands both eyes over, with the HUD that is on the screen, and a mark at `aim` where the game is `aimed`. The
+// pictures are upside down, as Unity's textures on Direct3D are. On Direct3D 12 `left` is MakeEyes12's, with the
+// right eye beside the left one, and `right` is null.
+int World(IUnknown* left, IUnknown* right, bool aimed, const Vector3& aim);
+// Hands the screen over as it is.
+int Flat();
+// No more pictures, until the next one.
+int End();
+
+// Direct3D 12: a texture for the game to copy both eyes into, each `width` by `height`, in the format of `like` and on
+// its device. It goes with the next one or with FreeEyes12, once no frame on its way uses it.
+// Throws std::runtime_error when Direct3D refuses it.
+ID3D12Resource* MakeEyes12(ID3D12Resource* like, int width, int height);
+void FreeEyes12();
+
+// Pictures for a headset are going out, or on their way. The render thread's to ask.
+bool Showing();
+// In Present, on the queue the swap chain presents on, with `screen` the back buffer in the PRESENT state. Whether
+// the frame is a headset's: 3D leaves it alone.
+bool Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen);
+
+}  // namespace uht::unity::vr_frames

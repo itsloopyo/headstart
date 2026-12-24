@@ -31,8 +31,11 @@ struct PassConstants {
     // The middle of the aim mark from the left top edge of the eye's picture, and how far it reaches across and
     // down, in pixels. It reaches nowhere where there is none.
     float mark[4]{};
+    // Where in the source an eye's picture starts, in pixels from its left edge.
+    int from = 0;
+    int unused[3]{};
 };
-static_assert(sizeof(PassConstants) == 48);
+static_assert(sizeof(PassConstants) == 64);
 
 inline constexpr char kPassShader[] = R"hlsl(
 cbuffer Constants : register(b0) {
@@ -44,6 +47,7 @@ cbuffer Constants : register(b0) {
     float2 size;
     int alphaSquared;
     float4 mark;
+    int from;
 };
 Texture2D<float4> source : register(t0);
 
@@ -71,7 +75,7 @@ float4 PSMain(float4 position : SV_Position) : SV_Target {
     if (kind == 0) {
         int2 texel = int2(at);
         if (upsideDown) texel.y = int(size.y) - 1 - texel.y;
-        float3 c = saturate(source.Load(int3(texel, 0)).rgb);
+        float3 c = saturate(source.Load(int3(texel.x + from, texel.y, 0)).rgb);
         if (mark.z > 0) {
             // A light dot in a dark ring stands out from whatever is behind it.
             float2 away = (at - mark.xy) / mark.zw;

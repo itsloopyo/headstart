@@ -33,10 +33,18 @@ inline Vector3 Turned(const Quaternion& q, const Vector3& v) {
     return {t[0], t[1], t[2]};
 }
 
-// The turn (yaw) alone of the game's camera.
-inline Quaternion Level(const Quaternion& q) {
-    const vr::Quat l = vr::Level({q.x, q.y, q.z, q.w}, 1);
-    return {l[0], l[1], l[2], l[3]};
+// The game's camera with neither its pitch nor its roll: upright where `up`, of any length but zero, is the way
+// that is up.
+inline Quaternion Level(const Quaternion& q, const Vector3& up) {
+    // The shortest turn from y to `up`; about x where that is straight down.
+    const float length = std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
+    Quaternion upright{up.z / length, 0, -up.x / length, 1 + up.y / length};
+    if (upright.w < 1e-6f) upright = {1, 0, 0, 0};
+    const float size = std::sqrt(upright.x * upright.x + upright.z * upright.z + upright.w * upright.w);
+    upright = {upright.x / size, 0, upright.z / size, upright.w / size};
+    const Quaternion as = Times({-upright.x, 0, -upright.z, upright.w}, q);
+    const vr::Quat l = vr::Level({as.x, as.y, as.z, as.w}, 1);
+    return Times(upright, {l[0], l[1], l[2], l[3]});
 }
 
 // Where an eye is. `from` is the game's camera and `level` its Level; `lean` is how far the head has moved

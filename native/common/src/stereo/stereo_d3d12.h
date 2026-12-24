@@ -3,13 +3,13 @@
 
 #pragma once
 
-#include <d3d11on12.h>
 #include <d3d12.h>
 #include <wrl/client.h>
 
 #include <mutex>
 #include <optional>
 
+#include "d3d12_bridge.h"
 #include "stereo_presenter.h"
 
 namespace uht::stereo {
@@ -38,8 +38,7 @@ struct Pictures12 {
 
 // PresenterD3D11 for a game on Direct3D 12. The frame is planned with that one as ever (Begin, AimAt);
 // what is drawn comes in here and is packed by it on Direct3D 11, which runs on the game's own device
-// and queue (D3D11On12). What the game owns is only ever copied from and to by command lists of ours:
-// Direct3D 11 would hold on to a back buffer, and the game could not resize its swap chain.
+// and queue (Bridge12).
 class PresenterD3D12 {
 public:
     // `presenter` must outlive it, and is handed no pictures by anyone else. Never destroy one as the
@@ -70,9 +69,6 @@ public:
     // The presenting thread: the engine's scene in `eyes` is not to be shown. They are in `state` and are left in
     // it, and are cleared as Pictures12::clearEyes does on the queue they are drawn on.
     void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn);
-    // Any thread: whether what it is recording is ours. A list cannot be told by its address, which another
-    // layer over Direct3D (Streamline, the debug layer) may have wrapped.
-    static bool Records();
     // The presenting thread: PresenterD3D11::LetGo, and everything held of Direct3D 12.
     void Release();
 
@@ -83,54 +79,18 @@ private:
         Com<ID3D12Resource> eyes, hud;
         Pictures12 frame;
     };
-    // A texture of ours that both sides see, in the COMMON state between them.
-    struct Shared {
-        Com<ID3D12Resource> texture;
-        Com<ID3D11Texture2D> wrapped;
-        D3D12_RESOURCE_DESC desc{};
-    };
-    // One submission's allocator, and what the GPU still reads until it is done.
-    struct Submission {
-        Com<ID3D12CommandAllocator> allocator;
-        Com<ID3D12Resource> eyes, hud;
-        UINT64 done = 0;
-    };
 
     bool Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark, const std::optional<Pictures12>& frame);
     void Use(ID3D12Device* device, ID3D12CommandQueue* queue);
-    static bool Fits(const Shared& s, ID3D12Resource* other);
-    void Match(Shared& s, ID3D12Resource* from);
-    Submission& Open();
-    void Copy(ID3D12Resource* from, D3D12_RESOURCE_STATES fromState, ID3D12Resource* to, D3D12_RESOURCE_STATES toState);
-    void Fill(ID3D12Resource* r, D3D12_RESOURCE_STATES state, const float (&colour)[4]);
-    void Submit(Submission& s, ID3D12CommandQueue* on);
-    // What `on` is handed from here on waits for all that the queue used last was handed.
-    HRESULT Follow(ID3D12CommandQueue* on);
-    bool Reached(UINT64 value);
 
     PresenterD3D11& presenter_;
     std::mutex lock_;  // guards the one below
     std::optional<Drawn> drawn_;
 
     // The presenting thread only.
-    Com<ID3D12Device> device_;
-    Com<ID3D12CommandQueue> queue_;
-    Com<ID3D11Device> d3d11_;
-    Com<ID3D11DeviceContext> context_;
-    Com<ID3D11On12Device> on12_;
-    Com<ID3D12GraphicsCommandList> list_;
-    Com<ID3D12DescriptorHeap> targets_;  // one, written anew for each clear
-    Com<ID3D12Fence> fence_;
-    HANDLE passed_ = nullptr;
-    UINT64 signalled_ = 0;
-    Com<ID3D12CommandQueue> last_;  // the queue that comes to signalled_
-    bool stuck_ = false;  // the GPU was waited for in vain
-    // Four to a frame at most, so three frames may be on their way.
-    static constexpr int kSubmissions = 12;
-    Submission submissions_[kSubmissions];
-    int next_ = 0;
-    Shared eyes_, hud_, screen_;
-    Shared behind_;             // what Clear puts in the back buffer, of a caller that clears it
+    Bridge12 bridge_{"3D on Direct3D 12"};
+    Bridge12::Shared eyes_, hud_, screen_;
+    Bridge12::Shared behind_;             // what Clear puts in the back buffer, of a caller that clears it
     bool behindDrawn_ = false;  // by the Present before
     ID3D12Resource* overBehind_ = nullptr;  // what the game draws into now, where it started as that; for its address alone
 };

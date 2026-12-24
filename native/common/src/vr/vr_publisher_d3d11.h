@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <d3d11_4.h>
+#include <d3d11.h>
 #include <wrl/client.h>
 
 #include <cstdint>
@@ -31,6 +31,8 @@ struct Drawn {
     std::uint64_t id = 0;
     // One picture for each eye, of one size: 8 bits a colour, one sample, holding what would go to a monitor.
     ID3D11Texture2D* eyes[2]{};
+    // Both are in the first, the left eye's on its left half.
+    bool together = false;
     // Their first row is their bottom one.
     bool upsideDown = false;
     Fov fov[2]{};
@@ -39,6 +41,17 @@ struct Drawn {
     ID3D11Texture2D* screen = nullptr;
     // How the game's UI writes, as stereo::HudLayer has it.
     bool linearBlend = false, alphaSquared = false;
+};
+
+// Tells when the graphics card is through with what it was handed.
+class Progress {
+public:
+    virtual ~Progress() = default;
+    // Hands the card all that was drawn so far, with `ticket` behind it, and has `event` set once the card has come to it.
+    // Each ticket is higher than the last. Throws std::runtime_error.
+    virtual void After(std::uint64_t ticket, HANDLE event) = 0;
+    // The last ticket the card came to, or UINT64_MAX once it is lost. Any thread.
+    virtual std::uint64_t Reached() const = 0;
 };
 
 // Hands HeadStart's app what a game on Direct3D 11 draws for a headset. A picture is said to be there only
@@ -52,6 +65,7 @@ public:
     // `view` outlives this. The thread that owns the immediate context makes it, calls Show and lets it go.
     // Throws std::runtime_error naming what Direct3D refused.
     PublisherD3D11(ID3D11Device* device, const ViewReader& view);
+    PublisherD3D11(ID3D11Device* device, const ViewReader& view, std::unique_ptr<Progress> progress);
     // Says that there is no picture any more, in version 1.
     ~PublisherD3D11();
     PublisherD3D11(const PublisherD3D11&) = delete;
@@ -87,9 +101,9 @@ private:
     void Watch();
 
     const ViewReader& view_;
-    Microsoft::WRL::ComPtr<ID3D11Device5> device_;
-    Microsoft::WRL::ComPtr<ID3D11DeviceContext4> context_;
-    Microsoft::WRL::ComPtr<ID3D11Fence> fence_;
+    Microsoft::WRL::ComPtr<ID3D11Device> device_;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
+    const std::unique_ptr<Progress> progress_;
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> ps_;
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants_;
