@@ -69,13 +69,13 @@ struct Rig {
     lines: Arc<Mutex<Vec<String>>>,
 }
 
-fn start(headset: &Runtime, games: Vec<u32>) -> (Vr, Arc<Mutex<Vec<String>>>) {
+fn start(headset: &Runtime, games: Vec<u32>, patience: Patience) -> (Vr, Arc<Mutex<Vec<String>>>) {
     let lines = Arc::new(Mutex::new(Vec::new()));
     let log = {
         let lines = lines.clone();
         Box::new(move |line: &str| lines.lock().unwrap().push(line.to_string()))
     };
-    (Vr::start(headset.entry(), games, log).unwrap(), lines)
+    (Vr::with(patience, headset.entry(), games, log).unwrap(), lines)
 }
 
 impl Rig {
@@ -84,11 +84,15 @@ impl Rig {
     }
 
     fn with(script: impl FnOnce(&mut testing::Script)) -> Rig {
+        Rig::patient(PATIENCE, script)
+    }
+
+    fn patient(patience: Patience, script: impl FnOnce(&mut testing::Script)) -> Rig {
         let headset = Runtime::default();
         headset.script(script);
         let process = Process::new();
         let game = Game::new(process.id(), device(), EYE, PANEL);
-        let (vr, lines) = start(&headset, vec![process.id()]);
+        let (vr, lines) = start(&headset, vec![process.id()], patience);
         Rig { vr, headset, game, process, lines }
     }
 
@@ -531,6 +535,7 @@ fn states_that_come_out_of_nowhere_are_lived_with() {
     assert_ne!(view.id, 0);
     rig.is(State::Waiting);
     assert_eq!(rig.said("dropped 3 events"), 1);
+    assert_eq!(rig.said("the session is READY"), 2, "each change is, and a state said twice is none");
     assert_eq!(rig.headset.calls().iter().filter(|c| **c == "xrBeginSession").count(), 1);
     rig.headset.script(|s| s.by_itself = true);
     rig.end();
@@ -808,6 +813,150 @@ fn a_frame_that_will_not_be_seen_has_nothing_in_it() {
     }
     rig.headset.script(|s| s.should_render = true);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.end();
+}
+
+/// Longer than any test takes.
+const NEVER: Duration = Duration::from_secs(3600);
+
+#[test]
+fn a_menu_over_everything_is_said_and_the_game_is_there_again_the_moment_it_closes() {
+    let mut rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: NEVER, away: NEVER, away_most: NEVER }, |_| {});
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    assert_eq!(rig.said("the runtime wants pictures"), 1);
+    rig.headset.script(|s| s.should_render = false);
+    rig.headset.frame();
+    std::thread::sleep(Duration::from_millis(60));
+    for _ in 0..5 {
+        assert!(rig.headset.frame().layers.is_empty());
+        rig.is(State::Unseen);
+    }
+    rig.headset.script(|s| s.should_render = true);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.is(State::Inside(rig.pid()));
+    for line in ["the runtime wants no pictures", "nothing of HeadStart's is seen"] {
+        assert_eq!(rig.said(line), 1, "{line}: {:#?}", rig.lines.lock().unwrap());
+    }
+    assert!(!rig.headset.calls().contains(&"xrDestroySession"));
+    rig.end();
+}
+
+#[test]
+fn a_headset_that_dropped_its_link_is_looked_for_again_and_the_game_comes_back() {
+    let mut rig = Rig::patient(Patience { unseen: Duration::from_millis(100), covered: NEVER, away: NEVER, away_most: NEVER }, |_| {});
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.headset.leaves_us();
+    rig.headset.script(|s| s.tracking = Tracking::Guessed);
+    rig.headset.frame();
+    rig.headset.script(|s| (s.tracking, s.headset) = (Tracking::Full, false));
+    rig.headset.run_free();
+    rig.headset.called("xrDestroyInstance", 1);
+    let calls = rig.headset.calls();
+    assert_eq!(calls[calls.len() - 4..], ["xrRequestExitSession", "xrEndSession", "xrDestroySession", "xrDestroyInstance"]);
+    until("it is said when another is tried", || rig.said("another is tried in 3 s") == 1);
+    until("the game is told", || rig.game.view().is_some_and(|v| !v.up));
+    rig.becomes(State::NoHeadset);
+    rig.headset.script(|s| s.headset = true);
+    until("the player is inside again", || {
+        let id = rig.game.view().map_or(0, |v| v.id);
+        rig.draw(id);
+        rig.vr.state() == State::Inside(rig.pid())
+    });
+    rig.end();
+}
+
+#[test]
+fn a_player_who_left_in_the_headset_is_brought_back_less_often_each_time() {
+    let second = Duration::from_secs(1);
+    let rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: Duration::from_millis(200), away: second, away_most: 3 * second }, |_| {});
+    rig.headset.run_free();
+    rig.becomes(State::Waiting);
+    let sessions = |rig: &Rig| rig.headset.calls().iter().filter(|c| **c == "xrCreateSession").count();
+    for (i, wait) in [1, 2, 3, 3].into_iter().enumerate() {
+        rig.headset.leaves_us();
+        rig.headset.called("xrDestroySession", i + 1);
+        until("it is said when another is tried", || rig.lines.lock().unwrap().iter().filter(|l| l.contains("another is tried")).count() == i + 1);
+        let last = rig.lines.lock().unwrap().iter().rfind(|l| l.contains("another is tried")).unwrap().clone();
+        assert_eq!(last, format!("vr: the session is ended, and another is tried in {wait} s or with the next game"));
+        rig.is(State::Unseen);
+        assert_eq!(sessions(&rig), i + 1);
+        if i == 3 {
+            break;
+        }
+        // The next is not wanted from its start on, so it is never seen for a second.
+        rig.headset.leaves_us();
+        rig.headset.called("xrBeginSession", i + 2);
+    }
+    rig.end();
+}
+
+#[test]
+fn a_player_who_was_back_for_long_is_waited_for_from_the_start_again_and_another_game_brings_them_back() {
+    let rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: Duration::from_millis(100), away: Duration::from_secs(1), away_most: NEVER }, |_| {});
+    rig.headset.run_free();
+    rig.headset.called("xrBeginSession", 1);
+    rig.headset.leaves_us();
+    rig.headset.called("xrBeginSession", 2);
+    rig.becomes(State::Waiting);
+    std::thread::sleep(Duration::from_millis(1200));
+    rig.headset.leaves_us();
+    until("it is ended again", || rig.said("another is tried in") == 2);
+    assert_eq!(rig.said("another is tried in 1 s"), 2, "{:#?}", rig.lines.lock().unwrap());
+    rig.end();
+
+    let mut rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: Duration::from_millis(100), away: NEVER, away_most: 2 * NEVER }, |_| {});
+    rig.headset.run_free();
+    rig.headset.called("xrBeginSession", 1);
+    rig.headset.leaves_us();
+    until("it is ended", || rig.said("another is tried in 3600 s or with the next game") == 1);
+    let other = Process::new();
+    rig.vr.games(vec![rig.pid(), other.id()]);
+    rig.headset.called("xrBeginSession", 2);
+    until("the game is told where the head is", || rig.game.view().is_some_and(|v| v.up && v.id != 0));
+    rig.becomes(State::Waiting);
+    rig.headset.leaves_us();
+    until("it was not seen for long, and is waited for longer", || rig.said("another is tried in 7200 s") == 1);
+    rig.end();
+}
+
+#[test]
+fn a_session_that_is_not_visible_wants_no_pictures_and_is_left_as_it_is() {
+    let covered = Duration::from_millis(500);
+    let rig = Rig::patient(Patience { unseen: Duration::ZERO, covered, away: NEVER, away_most: NEVER }, |s| (s.by_itself, s.should_render) = (false, false));
+    for state in [S::IDLE, S::READY, S::SYNCHRONIZED] {
+        rig.headset.say(Said::State(state));
+    }
+    for _ in 0..5 {
+        rig.headset.frame();
+        rig.is(State::Resting);
+        std::thread::sleep(covered / 4);
+    }
+    rig.hears([S::VISIBLE]);
+    rig.headset.frame();
+    rig.is(State::Unseen);
+    for state in ["READY", "SYNCHRONIZED", "VISIBLE"] {
+        assert_eq!(rig.said(&format!("the session is {state}")), 1);
+    }
+    // Nor does the time count in which the session does not run.
+    rig.hears([S::SYNCHRONIZED, S::STOPPING]);
+    rig.headset.called("xrEndSession", 1);
+    std::thread::sleep(covered);
+    for state in [S::IDLE, S::READY, S::SYNCHRONIZED, S::VISIBLE] {
+        rig.headset.say(Said::State(state));
+    }
+    rig.headset.called("xrBeginSession", 2);
+    rig.headset.frame();
+    rig.is(State::Unseen);
+    rig.headset.script(|s| s.should_render = true);
+    rig.headset.frame();
+    rig.is(State::Waiting);
+    assert!(!rig.headset.calls().contains(&"xrDestroySession"));
+    rig.headset.script(|s| s.by_itself = true);
     rig.end();
 }
 

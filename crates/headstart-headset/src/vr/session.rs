@@ -53,6 +53,11 @@ pub(super) enum Ended {
     Lost(String),
     /// The player closed HeadStart in the headset's own menu.
     Closed,
+    /// The runtime calls the session visible and has long wanted no pictures. `tracked` says
+    /// whether the headset was all the while.
+    Unseen {
+        tracked: bool,
+    },
     Failed(String),
 }
 
@@ -65,13 +70,13 @@ pub(super) fn ended(what: &'static str) -> impl Fn(sys::Result) -> Ended {
     }
 }
 
-/// Looks for the headset, and has the player in it until that ends. `ran` is told once the runtime
-/// took frames.
-pub(super) fn visit(keeper: &mut Keeper, entry: Entry, ran: &mut bool) -> Ended {
+/// Looks for the headset, and has the player in it until that ends. `seen` is told for how long at
+/// a stretch the runtime wanted pictures.
+pub(super) fn visit(keeper: &mut Keeper, entry: Entry, seen: &mut Duration) -> Ended {
     match find(keeper, entry) {
         Ok(Some(mut session)) => {
-            let why = session.run(ran);
-            if matches!(why, Ended::Stopped) {
+            let why = session.run(seen);
+            if matches!(why, Ended::Stopped | Ended::Unseen { .. }) {
                 session.leave();
             }
             why
@@ -204,6 +209,14 @@ struct Seen {
     moved: Time,
 }
 
+/// The session is visible, and the runtime wants no pictures. The PC's own clock tells how long:
+/// that of a runtime which has lost its headset may stand still.
+struct Unseen {
+    since: Instant,
+    /// The headset was, all the while.
+    tracked: bool,
+}
+
 struct Session<'a> {
     keeper: &'a mut Keeper,
     // The games are told first that VR is not up any more.
@@ -223,6 +236,9 @@ struct Session<'a> {
     state: SessionState,
     /// Between the session's begin and its end, when the runtime takes frames.
     running: bool,
+    /// Whether it wants pictures in them, and since when.
+    wanted: (bool, Instant),
+    unseen: Option<Unseen>,
     /// Moves of `local` to come.
     moves: Vec<Move>,
     /// Taken only from a headset that is tracked, as is each after it.
@@ -289,6 +305,8 @@ impl<'a> Session<'a> {
             blend,
             state: SessionState::IDLE,
             running: false,
+            wanted: (false, Instant::now()),
+            unseen: None,
             moves: Vec::new(),
             centre: None,
             early: false,
@@ -306,7 +324,7 @@ impl<'a> Session<'a> {
         })
     }
 
-    fn run(&mut self, ran: &mut bool) -> Ended {
+    fn run(&mut self, seen: &mut Duration) -> Ended {
         loop {
             if self.keeper.stopping() {
                 return Ended::Stopped;
@@ -315,8 +333,11 @@ impl<'a> Session<'a> {
                 return why;
             }
             if self.running {
-                *ran = true;
-                if let Err(why) = self.frame() {
+                let done = self.frame();
+                if self.wanted.0 {
+                    *seen = self.wanted.1.elapsed().max(*seen);
+                }
+                if let Err(why) = done {
                     return why;
                 }
             } else {
@@ -358,6 +379,9 @@ impl<'a> Session<'a> {
             match event {
                 Event::SessionStateChanged(change) => {
                     let state = change.state();
+                    if state != self.state {
+                        self.keeper.log(&format!("vr: the session is {state:?}"));
+                    }
                     self.state = state;
                     match state {
                         SessionState::READY if !self.running => {
@@ -366,6 +390,7 @@ impl<'a> Session<'a> {
                         }
                         SessionState::STOPPING if self.running => {
                             self.running = false;
+                            (self.wanted, self.unseen) = ((false, Instant::now()), None);
                             self.views.clear();
                             self.unshow();
                             self.session.end().map_err(ended("xrEndSession"))?;
@@ -390,7 +415,7 @@ impl<'a> Session<'a> {
     }
 
     /// Waits for the headset's next frame and begins it. Answers when it will be seen, and whether
-    /// anything that is put into it will be.
+    /// the runtime wants a picture in it.
     fn begin(&mut self) -> Result<(Time, bool), Ended> {
         let frame = self.waiter.wait().map_err(ended("xrWaitFrame"))?;
         self.stream.begin().map_err(ended("xrBeginFrame"))?;
@@ -406,28 +431,49 @@ impl<'a> Session<'a> {
         self.state == SessionState::FOCUSED
     }
 
+    /// Follows whether the runtime wants pictures.
+    fn watch(&mut self, wanted: bool) {
+        if wanted != self.wanted.0 {
+            self.wanted = (wanted, Instant::now());
+            self.keeper.log(if wanted { "vr: the runtime wants pictures" } else { "vr: the runtime wants no pictures" });
+        }
+        if wanted || !self.visible() {
+            self.unseen = None;
+            return;
+        }
+        let unseen = self.unseen.get_or_insert_with(|| Unseen { since: Instant::now(), tracked: true });
+        unseen.tracked &= self.head.is_some();
+    }
+
     fn frame(&mut self) -> Result<(), Ended> {
-        let (now, seen) = self.begin()?;
+        let (now, wanted) = self.begin()?;
         // Asked for only now, so that what was asked while the runtime waited is in this frame.
         let (games, recenter) = self.keeper.asked();
         self.follow_moves(now);
         self.look(now, recenter)?;
+        self.watch(wanted);
         self.tell(&games);
         let newest = self.newest(now, &games);
         // Without one there is no place for the screen, and no game has been told where the head is.
         let centred = self.centre.is_some();
-        if let Some((pid, newest)) = newest.filter(|_| seen && centred) {
+        if let Some((pid, newest)) = newest.filter(|_| wanted && centred) {
             self.take(now, pid, newest)?;
         }
-        self.end(now, seen)?;
+        self.end(now, wanted)?;
+        let patience = self.keeper.patience;
+        let unseen = self.unseen.as_ref().map(|u| (u.since.elapsed(), u.tracked)).filter(|(long, _)| *long >= patience.unseen);
         self.keeper.tell(match &self.shown {
             _ if !self.visible() => State::Resting,
+            _ if unseen.is_some() => State::Unseen,
             _ if !centred && newest.is_some() => State::Untracked,
             Some(Shown { pid, world: Some(_), .. }) => State::Inside(*pid),
             Some(Shown { pid, world: None, .. }) => State::OnScreen(*pid),
             None => self.refused.clone().unwrap_or(State::Waiting),
         });
-        Ok(())
+        match unseen {
+            Some((long, tracked)) if !tracked || long >= patience.covered => Err(Ended::Unseen { tracked }),
+            _ => Ok(()),
+        }
     }
 
     /// Puts everything that counts from `local` right, where the runtime has moved that by `now`.
@@ -639,8 +685,8 @@ impl<'a> Session<'a> {
     }
 
     /// Hands the frame in, with what there is to see.
-    fn end(&mut self, now: Time, seen: bool) -> Result<(), Ended> {
-        let shown = self.shown.as_ref().filter(|_| seen).zip(self.wide.as_ref()).zip(self.centre.as_ref());
+    fn end(&mut self, now: Time, wanted: bool) -> Result<(), Ended> {
+        let shown = self.shown.as_ref().filter(|_| wanted).zip(self.wide.as_ref()).zip(self.centre.as_ref());
         let (views, projection, quads);
         let mut layers: Vec<&CompositionLayerBase<'_, D3D11>> = Vec::new();
         match shown {

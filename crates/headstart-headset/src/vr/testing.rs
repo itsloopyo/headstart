@@ -150,6 +150,10 @@ struct Kept {
     state: Option<SessionState>,
     running: bool,
     leaving: bool,
+    /// By [`Runtime::leaves_us`].
+    left_us: bool,
+    /// It asked for pictures in the frame at hand.
+    wants: bool,
     waited: Option<i64>,
     begun: Option<i64>,
     device: Option<ID3D11Device>,
@@ -260,6 +264,13 @@ impl Runtime {
     /// Lets the headset's clock run on with no frame.
     pub fn pass(&self, nanos: i64) {
         self.script(|s| s.kept.now += nanos);
+    }
+
+    /// What Virtual Desktop's runtime does once its link has dropped or the player has quit there:
+    /// it wants no picture any more of the session at hand or, if there is none, of the next, and
+    /// says nothing about it. The session after that is as any other.
+    pub fn leaves_us(&self) {
+        self.script(|s| s.kept.left_us = true);
     }
 
     fn wait_until(&self, what: &str, done: impl Fn(&Script) -> bool) {
@@ -621,7 +632,7 @@ unsafe extern "system" fn destroy_session(session: sys::Session) -> sys::Result 
     script!("xrDestroySession", inner, s);
     s.kept.calls.push("xrDestroySession");
     (s.kept.running, s.kept.waited, s.kept.begun, s.kept.state) = (false, None, None, None);
-    s.kept.device = None;
+    (s.kept.device, s.kept.left_us) = (None, false);
     let gone = s.kept.gone(session.into_raw(), "session");
     inner.moved.notify_all();
     gone
@@ -802,6 +813,7 @@ unsafe extern "system" fn wait_frame(_: sys::Session, _: *const sys::FrameWaitIn
         None => s = inner.moved.wait_timeout(s, Duration::from_millis(1)).unwrap().0,
     }
     s.kept.now += s.period;
+    s.kept.wants = s.should_render && !s.kept.left_us;
     let now = s.kept.now;
     if s.kept.waited.replace(now).is_some() {
         s.kept.wrong.push("a frame is waited for before the last was begun".into());
@@ -812,7 +824,7 @@ unsafe extern "system" fn wait_frame(_: sys::Session, _: *const sys::FrameWaitIn
             next: std::ptr::null_mut(),
             predicted_display_time: Time::from_nanos(s.kept.now),
             predicted_display_period: openxr::Duration::from_nanos(s.period),
-            should_render: s.should_render.into(),
+            should_render: s.kept.wants.into(),
         })
     };
     sys::Result::SUCCESS
@@ -842,7 +854,7 @@ unsafe extern "system" fn end_frame(_: sys::Session, info: *const sys::FrameEndI
     if s.kept.chains.values().any(|c| c.acquired.is_some()) {
         s.kept.wrong.push("a frame is handed in while an image is still being filled".into());
     }
-    if !s.should_render && info.layer_count != 0 {
+    if !s.kept.wants && info.layer_count != 0 {
         s.kept.wrong.push("a frame that will not be seen has something in it".into());
     }
     let (looks, wrong) = (s.looks, s.kept.wrong.len());
