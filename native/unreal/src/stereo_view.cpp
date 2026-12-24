@@ -255,6 +255,8 @@ void Stereo::See(std::uintptr_t player) {
         if (functions[i] != outer && code_.RootOf(functions[i]) != outer) continue;
         const std::optional<std::size_t> detour = calcs_.DetourFor(functions[i]);
         if (!detour) return NotNow("too many functions were taken for the one that works out the player's view");
+        // Found, though it is not taken yet.
+        if (!candidates_.Takes(*detour, GetTickCount64())) return calcLooks_.Again();
         try {
             player_ = player;
             playerIndex_ = ReadAt<std::int32_t>(player + cu::kUObjectIndex);
@@ -588,6 +590,12 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
                 LetGo();
                 if (frames_.Gone() && !Holds()) log::Line("3d: the game has another local player, and it starts again with that one");
                 break;
+            case Trust::Step::LookAgain:
+                LetGo();
+                if (!Holds() && candidates_.ShowedNothing(calc_, now))
+                    log::Line("3d: no scene that 3D can draw came through the function at RVA 0x%llx, so another is looked for",
+                              static_cast<unsigned long long>(calcs_.Of(calc_) - code_.Map().base));
+                break;
             case Trust::Step::Stereo:
                 if (Prepare(viewport)) plan_ = presenter_.Begin(screenCm_);
                 if (plan_ && frames_.Unseen(static_cast<std::size_t>(plan_->slot), now)) {
@@ -623,6 +631,7 @@ void Stereo::Judge(std::optional<std::size_t> slot) {
         case After::Stops: NotNow(why); break;
         case After::Missed: MissedFrame(why); break;
         case After::Right:
+            candidates_.Showed(calc_);
             if (const std::uintptr_t calc = calcs_.Of(calc_); std::exchange(calcSaid_, calc) != calc)
                 log::Line("3d: LocalPlayer's CalcSceneView at RVA 0x%llx (slot 0x%zx) works out both eyes' views",
                           static_cast<unsigned long long>(calc - code_.Map().base), calcSlot_);

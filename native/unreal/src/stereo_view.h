@@ -165,6 +165,7 @@ private:
     std::array<std::atomic<bool>, stereo::PresenterD3D11::kSlots> wipes_{};  // by slot: the engine wipes the back buffer before that frame's HUD
     Frames<stereo::PresenterD3D11::kSlots> frames_;
     Originals<kCalcDetours> calcs_;
+    Candidates<kCalcDetours> candidates_;  // game thread only
     std::atomic<DWORD> drawing_{0};  // the thread that is in the engine's Draw
 
     // Read off the build when it is made.

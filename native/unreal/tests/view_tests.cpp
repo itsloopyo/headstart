@@ -555,16 +555,20 @@ struct FakeFrames {
     using Scene = eyes::Scene;
     using Step = eyes::Trust::Step;
     eyes::Frames<4> frames;
+    eyes::Candidates<4> candidates;
     std::uint64_t now = 100000;
     bool wanted = true, live = true, other = false;
-    bool taken = false;
+    // The functions that are on the stack in a view call, in that order, and the one a scene's view comes through.
+    std::vector<std::size_t> seen{0};
+    std::size_t right = 0;
+    std::optional<std::size_t> taken;
     std::size_t next = 0;  // the slot
-    int stereo = 0, takes = 0, gaveBack = 0;
+    int stereo = 0, takes = 0, gaveBack = 0, told = 0;
 
     // What came through the function that is taken, of a scene that is to be `scene`.
     eyes::FrameViews Views(Scene scene, bool whole) const {
         eyes::FrameViews v(whole);
-        if (!taken) return v;
+        if (taken != right) return v;
         v.Asked(true, !other, true);
         if (scene != Scene::None && !other) v.WorkedOut(scene == Scene::Right);
         return v;
@@ -573,9 +577,11 @@ struct FakeFrames {
     // a function can be taken from.
     void Frame(Scene flat, Scene in3d, bool calls = true) {
         now += 16;
-        const Step step = frames.Next(wanted, taken, live, now);
-        if (step == Step::LetGo) {
-            gaveBack += std::exchange(taken, false);
+        const Step step = frames.Next(wanted, taken.has_value(), live, now);
+        if (step == Step::LetGo || step == Step::LookAgain) {
+            gaveBack += taken.has_value();
+            if (step == Step::LookAgain) told += candidates.ShowedNothing(*taken, now);
+            taken.reset();
             live = true;
         }
         std::optional<std::size_t> slot;
@@ -583,14 +589,16 @@ struct FakeFrames {
             slot = std::exchange(next, (next + 1) % 4);
             if (frames.Unseen(*slot, now)) slot.reset();
         }
-        const bool whole = taken;
-        if (!taken && wanted && calls) {
-            taken = true;
-            ++takes;
-            frames.Taken(now);
-        }
+        const bool whole = taken.has_value();
+        if (!taken && wanted && calls)
+            for (const std::size_t f : seen) {
+                if (taken || !candidates.Takes(f, now)) continue;
+                taken = f;
+                ++takes;
+                frames.Taken(now);
+            }
         stereo += slot.has_value();
-        frames.Drawn(Views(slot ? in3d : flat, whole), slot, now);
+        if (frames.Drawn(Views(slot ? in3d : flat, whole), slot, now) == eyes::Frames<4>::After::Right) candidates.Showed(*taken);
     }
     // How many of `n` such frames were in 3D.
     int Run(int n, Scene flat, Scene in3d, bool calls = true) {
@@ -619,17 +627,17 @@ void TestTrustedScene() {
     f.wanted = false;
     CHECK(f.Run(100, kRight, kRight) == 0 && f.takes == 3 && f.gaveBack == 3);
     f.wanted = true;
-    CHECK(f.Run(100, kRight, kRight) == 98);
+    CHECK(f.Run(100, kRight, kRight) == 98 && f.told == 0);
 }
 
 // A scene that is wrong from its first frame on is never drawn into the stand-in, however long it is, and what was
-// taken is given back and looked for again every two seconds, not in every frame.
+// taken is given back and looked for again every three seconds, not in every frame.
 void TestNeverTrusted() {
     FakeFrames f;
     CHECK(f.Run(10 * 60 * 60, kWrong, kWrong) == 0);
-    CHECK(f.gaveBack > 200 && f.gaveBack < 300 && f.takes - f.gaveBack <= 1);
-    // Whatever was wrong with it is over.
-    CHECK(f.Run(200, kRight, kRight) >= 196);
+    CHECK(f.gaveBack > 150 && f.gaveBack < 200 && f.takes - f.gaveBack <= 1 && f.told == 1);
+    // Whatever was wrong with it is over, and 3D is there a second later at most.
+    CHECK(f.Run(200, kRight, kRight) >= 134);
 }
 
 // A scene that turns wrong, as for a map or a camera of another kind, is flat after two seconds.
@@ -638,7 +646,7 @@ void TestScenesTurnWrong() {
     f.Run(100, kRight, kRight);
     CHECK(f.Run(100000, kWrong, kWrong) == 120);
     CHECK(f.gaveBack > 0);
-    CHECK(f.Run(100, kRight, kRight) >= 96);
+    CHECK(f.Run(200, kRight, kRight) >= 134);
     // Wrong for longer than that and over, with what was taken still held: it is back at once.
     CHECK(f.Run(150, kWrong, kWrong) == 120);
     const int gaveBack = f.gaveBack;
@@ -668,15 +676,31 @@ void TestWrongIn3dAlone() {
     CHECK(f.Run(150, kWrong, kWrong) == 120 && f.Run(100, kRight, kRight) >= 98);
 }
 
-// A menu that asks for a view without a scene may have another function taken for the one that works out the views.
-// In the game no view comes through it, so it is not relied on, and the right one is found.
+// A menu that asks for a view without a scene may have another function taken for the one that works out the views,
+// and that one may be on the stack in the game as well, before the right one.
 void TestWrongFunctionTaken() {
-    FakeFrames f;
-    CHECK(f.Run(10000, kNone, kNone) == 0 && f.takes > 1);
-    int frames = 0;
-    for (const int had = f.takes; f.takes == had && frames < 1000; ++frames) f.Frame(kNone, kNone);
-    CHECK(frames <= 130);
-    CHECK(f.Run(100, kRight, kRight) >= 96);
+    for (const std::vector<std::size_t>& seen : {std::vector<std::size_t>{1, 0}, {1, 2, 3, 0}, {0, 1}}) {
+        FakeFrames f;
+        f.seen = seen;
+        // In the menu nothing comes through any of them, for an hour. Each has a line in the log and no more.
+        CHECK(f.Run(60 * 60 * 60, kNone, kNone) == 0 && f.takes > 100 && f.told == static_cast<int>(seen.size()));
+        // In the game the right one has its turn after the others at the latest.
+        const int longest = static_cast<int>(seen.size() * 3000 / 16) + 10;
+        CHECK(f.Run(longest + 100, kRight, kRight) >= 90 && f.taken == 0u);
+        const int takes = f.takes;
+        CHECK(f.Run(10000, kRight, kRight) == 10000 && f.takes == takes);
+    }
+    // Seen by itself, the right one is not struck off for a menu or a load that has no scene.
+    FakeFrames alone;
+    CHECK(alone.Run(100000, kNone, kNone) == 0 && alone.told == 1);
+    CHECK(alone.Run(200, kRight, kRight) >= 134);
+    // Others that showed nothing are never tried before one that is not known yet.
+    eyes::Candidates<4> c;
+    CHECK(c.Takes(0, 1000) && c.ShowedNothing(0, 1000) && c.Takes(1, 1001) && !c.Takes(0, 1999) && c.Takes(0, 2000));
+    CHECK(c.ShowedNothing(1, 3000) && !c.Takes(1, 4999) && c.Takes(0, 4000) && c.Takes(1, 5000));
+    CHECK(!c.ShowedNothing(0, 6000) && c.Takes(1, 7000) && !c.Takes(0, 7000));
+    c.Showed(0);
+    CHECK(c.Takes(0, 6001));
 }
 
 // A view that is worked out by a function nobody knows of shows only in the renderer asking for its picture, a few

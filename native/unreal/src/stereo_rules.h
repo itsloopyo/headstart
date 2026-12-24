@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -82,10 +83,11 @@ private:
 // the function that was taken for CalcSceneView, and until the scene has come out wrong in a run of frames in 3D.
 class Trust {
 public:
-    enum class Step { Flat, Stereo, LetGo };
+    // LookAgain is LetGo for a function that no right scene came through.
+    enum class Step { Flat, Stereo, LetGo, LookAgain };
 
     // What to do with the next frame. `taken` is whether there is such a function, and `gone` that its player is not
-    // the game's any more. LetGo comes again until nothing is taken.
+    // the game's any more. LetGo and LookAgain come again until nothing is taken.
     Step Next(bool wanted, bool taken, bool gone, std::uint64_t now);
     // A function was taken, of which nothing is known yet.
     void Taken(std::uint64_t now);
@@ -197,6 +199,37 @@ public:
 
 private:
     std::array<std::atomic<std::uintptr_t>, N> of_{};
+};
+
+// Which of the functions that are seen working out a view is taken for CalcSceneView. One that no right scene came
+// through is passed over for a while, so that another gets its turn. It is not struck off: a menu or a load has no
+// scene for the right one either.
+template <std::size_t N>
+class Candidates {
+public:
+    // Whether to take the function of `detour`, which is on the stack now. The longer ago one was given back for
+    // showing nothing, the sooner it is taken again.
+    bool Takes(std::size_t detour, std::uint64_t now) const {
+        const unsigned given = givenBack_[detour];
+        if (!given) return true;
+        const auto before = std::ranges::count_if(givenBack_, [&](unsigned g) { return g && g < given; });
+        return now - since_ >= kPassMs * static_cast<std::uint64_t>(before + 1);
+    }
+    // It was given back, as no right scene had come through it. Whether to say so, which is once for each.
+    bool ShowedNothing(std::size_t detour, std::uint64_t now) {
+        givenBack_[detour] = ++count_;
+        since_ = now;
+        return !std::exchange(told_[detour], true);
+    }
+    // A right scene came through it.
+    void Showed(std::size_t detour) { givenBack_[detour] = 0; }
+
+private:
+    static constexpr std::uint64_t kPassMs = 1000;
+    std::array<unsigned, N> givenBack_{};  // in which order, or 0
+    std::array<bool, N> told_{};
+    unsigned count_ = 0;
+    std::uint64_t since_ = 0;
 };
 
 // Whether the picture that was made for the eyes, `madeFor` a size of the game's, is to be made again: for another

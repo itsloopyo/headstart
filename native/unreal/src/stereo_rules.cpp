@@ -16,7 +16,8 @@ Trust::Step Trust::Next(bool wanted, bool taken, bool gone, std::uint64_t now) {
         return Step::LetGo;
     }
     if (!taken) return Step::Flat;
-    if (gone || (!draws_ && flats_ >= kFlats && now - flatSince_ >= kFlatMs)) return Step::LetGo;
+    if (gone) return Step::LetGo;
+    if (!draws_ && flats_ >= kFlats && now - flatSince_ >= kFlatMs) return Step::LookAgain;
     return draws_ ? Step::Stereo : Step::Flat;
 }
 
