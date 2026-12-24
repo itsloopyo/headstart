@@ -7,6 +7,7 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <iterator>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -54,6 +55,8 @@
 #include "lean_trace.h"
 #include "gfx_movie.h"
 #include "given_view.h"
+#include "headset.h"
+#include "headset_math.h"
 #include "hud_texture.h"
 #include "im2d_quads.h"
 #include "ue_dev_console.h"
@@ -159,6 +162,8 @@ std::array<std::optional<PoseApplier>, Trackers::kMaxPlayers> g_appliers;
 std::array<std::optional<view::FovOverride>, Trackers::kMaxPlayers> g_fov;
 std::array<std::atomic<float>, Trackers::kMaxPlayers> g_drawnFov{};
 std::optional<cu::UmgCrosshairMover> g_reticle;
+// The same for as long as the player stands inside the game: it holds what is the crosshair alone off the screen.
+std::optional<cu::UmgCrosshairMover> g_reticleAway;
 std::optional<reticle::ScreenPosition> g_screen;
 std::optional<reticle::HudTexture> g_hudTexture;
 std::optional<reticle::Im2dQuads> g_im2d;
@@ -168,6 +173,7 @@ std::optional<lean::Trace> g_lean;
 std::optional<follow::Carrier> g_follow;
 // Never deleted: at the end of the process it would wait for the GPU while Windows holds the loader lock.
 eyes::Stereo* g_stereo = nullptr;
+headset::Headset* g_headset = nullptr;
 std::optional<weapon::Poser> g_weapon;
 std::optional<weapon::ViewFov> g_weaponViewFov;
 // [weapon] fov_collection: read, never written.
@@ -345,16 +351,24 @@ struct StereoViews {
 };
 std::optional<StereoViews> g_stereoViews;
 
+// Where the eyes of a player who stands inside the game are, in the frame that is being drawn. Game thread.
+std::optional<std::array<headset::Place, 2>> g_standing;
+
+// The game has a crosshair of its own that says where it is aimed.
+bool HasCrosshair() { return g.profile.reticle || g.profile.crosshair.rfind("backend:", 0) == 0; }
+
+constexpr double kStereoAimCm = 10000;
+cu::FVector FarAlong(const cu::FVector& from, const cu::FRotator& facing) {
+    const cu::FVector f = Forward(facing);
+    return {from.X + f.X * kStereoAimCm, from.Y + f.Y * kStereoAimCm, from.Z + f.Z * kStereoAimCm};
+}
+
 // How deep 3D puts the crosshair: on what the clean aim meets, seen in the drawn view. Nothing where
 // the frame has no crosshair, or its shot meets nothing within kStereoAimCm.
-constexpr double kStereoAimCm = 10000;
 std::optional<eyes::AimedAt> StereoAim(double scaleX, double scaleY) {
-    if (!g_stereoViews || !(g.profile.reticle || g.profile.crosshair.rfind("backend:", 0) == 0 || (g_marker && ApplierOf(0).MarkerOpacity() > 0)))
-        return std::nullopt;
+    if (!g_stereoViews || !(HasCrosshair() || (g_marker && ApplierOf(0).MarkerOpacity() > 0))) return std::nullopt;
     const StereoViews& v = *g_stereoViews;
-    const cu::FVector f = Forward(v.facing);
-    const std::optional<cu::FVector> hit =
-        LeanLine(v.clean, {v.clean.X + f.X * kStereoAimCm, v.clean.Y + f.Y * kStereoAimCm, v.clean.Z + f.Z * kStereoAimCm});
+    const std::optional<cu::FVector> hit = LeanLine(v.clean, FarAlong(v.clean, v.facing));
     if (!hit) return std::nullopt;
     const cu::FVector at = cu::QuatRotateVec(cu::QuatInv(cu::QuatFromEulerDeg(v.turned.Pitch, v.turned.Yaw, v.turned.Roll)),
                                              {hit->X - v.drawn.X, hit->Y - v.drawn.Y, hit->Z - v.drawn.Z});
@@ -818,6 +832,7 @@ void LetGoOfDraw();
 void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
     g_drawFresh = false;
     g_inDraw = true;
+    g_standing.reset();
     if (g_stereo) g_stereo->Draw(g_draw, client, a, b, c);
     else g_draw(client, a, b, c);
     g_inDraw = false;
@@ -926,9 +941,24 @@ void DetourDrawBelow() {
     if (holds && g_drawEntries.empty()) g_stereo->LetGo();
 }
 
+// Game thread, in the first render call of a frame.
+void CountMissedDraw(int player) {
+    if (!g_drawOn || g_inDraw || g_drawFresh) return;
+    bool& due = g_carryDue[static_cast<std::size_t>(player)];
+    g_drawMisses = due ? g_drawMisses + 1 : 0;
+    if (g_drawMisses <= kDrawMissesAllowed) {
+        due = true;
+        return;
+    }
+    char why[160];
+    std::snprintf(why, sizeof why, "the detoured Draw at RVA 0x%llx made no view call in %d frames running, so it is put back",
+                  static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(g_draw) - g.code->Map().base), kDrawMissesAllowed);
+    MissedDraw(why);
+}
+
 // [[follow]]: each component the profile names is carried with the view.
 void CarryFollows(int player, const Roots& roots, const cu::FVector& cleanLocation, const cu::FRotator& cleanRotation,
-                  const cu::FVector& location, const cu::FRotator& rotation, double fov, double drawnDeg) {
+                  const cu::FVector& location, const cu::FRotator& rotation, double fov, double drawnDeg, double lightMultiplier) {
     g_carryDue[static_cast<std::size_t>(player)] = false;
     std::vector<Followed>& followed = g_followed[static_cast<std::size_t>(player)];
     followed.resize(g.profile.follows.size());
@@ -941,7 +971,7 @@ void CarryFollows(int player, const Roots& roots, const cu::FVector& cleanLocati
             g_follow->LetGo(last.component, cu::Live(g.d->objects, last.component, last.index));
         last = {component, index};
         if (!component) continue;
-        g_follow->Apply(component, f.light ? uht::view::LightMultiplier() : 1.0, cleanLocation, cleanRotation, location,
+        g_follow->Apply(component, f.light ? lightMultiplier : 1.0, cleanLocation, cleanRotation, location,
                         rotation, f.framed ? follow::FovStretch(fov, drawnDeg) : 1.0);
     }
 }
@@ -955,16 +985,18 @@ void HideTurnedParts(int player, const Roots& roots, bool posed, const cu::FRota
                                    posed, turnedDeg);
 }
 
-// A view that takes no pose draws the game's own aim: its crosshair too. The
-// screen-space crosshair, HUD texture, movie and swap chain marker are player
-// one's alone; the crosshair widgets are each player's own.
-void LeaveCrosshairToGame(int player) {
-    if (g_reticle) g_reticle->Release(player);
-    if (player != 0) return;
+// Those that are drawn and are no widgets, which are player one's alone.
+void ClearDrawnCrosshairs() {
     if (g_screen) g_screen->Clear();
     if (g_hudTexture) g_hudTexture->Clear();
     if (g_im2d) g_im2d->Clear();
     if (g_movie) g_movie->Clear();
+}
+
+// A view that takes no pose draws the game's own aim: its crosshair too.
+void LeaveCrosshairToGame(int player) {
+    if (g_reticle) g_reticle->Release(player);
+    if (player == 0) ClearDrawnCrosshairs();
 }
 
 // With [reticle] height, the rays through the crosshair's place on the screen:
@@ -1108,10 +1140,138 @@ void DetourKeptView(int player, std::uintptr_t manager) {
               g_cameraView->slot, static_cast<unsigned long long>(g_cameraView->view));
 }
 
+// Game thread, once a frame: the character's head, its weapon and whatever else goes with the drawn view.
+// `tanH` is the drawn view's, half its width one unit ahead.
+void CarryWithView(int player, const Roots& roots, const PoseApplier& applier, bool firstPerson, bool takesPose, const EyeKept& eyeKept,
+                   const cu::FVector& cleanLocation, const cu::FRotator& cleanRotation, const cu::FVector& location,
+                   const cu::FRotator& rotation, double tanH) {
+    // At the eye the view was the clean eye until the pose went on, so what
+    // it moved by is the lean, walls and the sights already taken into account.
+    if (g_head && roots.pawn)
+        TurnHead(applier, roots,
+                 firstPerson ? cu::FVector{location.X - cleanLocation.X, location.Y - cleanLocation.Y, location.Z - cleanLocation.Z}
+                             : cu::FVector{0, 0, 0});
+    if (g_online && roots.pawn) {
+        pose::HeadPose pose;
+        const cu::FRotator turn = applier.Last(pose) ? head_online::Turn(pose, g.profile.head->multiplier) : cu::FRotator{0, 0, 0};
+        g_online->Update(player, g_scene->RootOf(*g.profile.head->online, roots), turn, NowMs());
+    }
+    if (!g_hideWhileTurned.empty()) {
+        pose::HeadPose last;
+        HideTurnedParts(player, roots, takesPose && applier.Last(last), cleanRotation, rotation);
+    }
+    if (g_weaponViewFov && player == 0) {
+        pose::HeadPose last;
+        MatchWeaponFov(roots, takesPose && applier.Last(last), tanH);
+    }
+    if (g_weapon && player == 0) TurnWeapon(roots, takesPose, cleanLocation, cleanRotation, location, rotation, tanH);
+    if (g_eyeFollowers && player == 0) {
+        g_eyeFollowers->Frame(eyeKept.materials, eyeKept.anchors, cleanLocation, takesPose ? location : cleanLocation);
+        g_eyeFollowers->Keep(eyeKept.materials, eyeKept.anchors);
+    }
+}
+
+// The reasons the app reads for a player with a VR headset on (crates/headstart-core/src/status_reasons.toml).
+constexpr const char* kInside = "the player's head is in the game itself";
+constexpr const char* kInsideFlat = "the picture in the VR headset is flat";
+headset::FlatFor g_flatFor;
+bool InPlay(const std::string& held) { return held.empty() && !StoppedForAntiCheat(); }
+
+cameraunlock::camera::LeanClamp g_standingLean;
+cu::FVector g_standingFrom{};
+double g_stoodAtMs = 0;
+
+// How far the head may be from the clean eye, out of the walls. An eye is off to the side of the head's middle, so
+// it is held that much further off them.
+cu::FVector StandingLean(const Roots& roots, const cu::FVector& from, const cu::FVector& lean) {
+    // As PoseApplier's: a camera cut or a gap brings no walls along.
+    constexpr double kCutCm = 100, kCutMs = 250, kMostMs = 100;
+    const double now = NowMs(), gap = now - std::exchange(g_stoodAtMs, now);
+    const cu::FVector had = std::exchange(g_standingFrom, from);
+    if (gap > kCutMs || std::hypot(from.X - had.X, from.Y - had.Y, from.Z - had.Z) > kCutCm) g_standingLean.Reset();
+    if (!g_lean) return lean;
+    g_lean->Set(roots.pawn, from, LineOn(roots), headset::kEyeAsideCm * g.profile.vr.scale);
+    if (!CollisionEnabled()) return lean;
+    g_standingLean.SetSettings({0.0f, CollisionReleaseSmoothing()});
+    const cameraunlock::math::Vec3 allowed = g_standingLean.Apply(
+        {static_cast<float>(from.X), static_cast<float>(from.Y), static_cast<float>(from.Z)},
+        {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
+        static_cast<float>(std::min(gap, kMostMs) / 1000), &lean::Trace::Query, &*g_lean);
+    return {allowed.x, allowed.y, allowed.z};
+}
+
+// The mark in the world stands in for the crosshair, which the panel with the HUD would show in its middle. The
+// mover takes it as far as the aim lies from the view's own axis, and with that axis given as far off to the right
+// the crosshair, and all the profile moves with it, goes off the left of the screen by three of its widths or more.
+void PutCrosshairAway(std::uintptr_t controller, const cu::FVector& location, const cu::FRotator& rotation) {
+    constexpr double kFarDeg = 87;
+    const PlacingCrosshair placing;
+    ClearDrawnCrosshairs();
+    if (g_marker) g_marker->Hide();
+    if (g_reticle) g_reticle->Release(0);
+    if (!g_reticleAway) return;
+    g_reticleAway->See(0, controller);
+    g_reticleAway->Update(0, controller, FarAlong(location, rotation), FarAlong(location, {0, rotation.Yaw + kFarDeg, 0}));
+}
+
+// Player one's view in a frame that is drawn for the eyes of a player who stands inside the game. A call for an eye
+// gets that eye's place, and any other the clean view, by which the game lays out its HUD. The aim keeps to that one
+// too: the head is laid on the way it faces, and nothing of the head goes back into it.
+void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location, cu::FRotator& rotation, const cu::FRotator& gameRotation,
+                 bool firstPerson, std::uintptr_t viewInfo) {
+    if (eye == eyes::Eye::None) return;
+    const vr::View& view = *g_headset->Now();
+    if (eye == eyes::Eye::Left && !g_standing) {
+        const cu::FVector clean = location;
+        const cu::FRotator facing = rotation;
+        const Roots roots = g_scene->RootsOf(controller);
+        const bool plays = InPlay(g_gates->HeldBy(controller, clean, gameRotation));
+        g_stereo->InPlay(plays);
+        // It has just closed. The headset keeps the last picture until the next frame, which is flat.
+        if (!plays) g_stereo->NotSeen();
+        const double cmPerMetre = 100 * g.profile.vr.scale;
+        const cu::FQuat4d base = headset::Base(facing);
+        const headset::Place head = headset::Head(view, base, clean, StandingLean(roots, clean, headset::Lean(view, base, cmPerMetre)));
+        const cu::FRotator turned = cu::QuatToRotator(head.turn);
+        const std::array<headset::Place, 2>& eyes =
+            g_standing.emplace(std::array{headset::EyeOf(view, 0, head, cmPerMetre), headset::EyeOf(view, 1, head, cmPerMetre)});
+        PoseApplier& applier = ApplierOf(0);
+        g_flatFor.Tell(false, 0);
+        applier.Stand(headset::HeadOff(turned, facing), kInside);
+        const double fov = ReadAt<float>(viewInfo + g.fovAfterLocation);
+        const std::optional<FovMeasure> measure = FovMeasureOf(controller, 0, viewInfo);
+        // The light lies where the player looks, and not half as far again.
+        CarryFollows(0, roots, clean, facing, head.at, turned, fov, fov, 1.0);
+        if (g_firstPerson) {
+            const bool across = measure && measure->axis != ::cameraunlock::camera::FovAxis::Vertical;
+            g_firstPerson->Settled({0, controller, roots.pawn, firstPerson, clean, facing, head.at, turned, across ? AcrossDeg(fov, measure) : fov,
+                                    measure ? std::optional(measure->axis) : std::nullopt},
+                                   &LeanLine);
+        }
+        const EyeKept eyeKept = g_eyeFollowers ? ReadEyeKept(roots) : EyeKept{};
+        CarryWithView(0, roots, applier, firstPerson, true, eyeKept, clean, facing, head.at, turned, headset::HalfWidth(view.eyes[0].fov));
+        PutCrosshairAway(controller, clean, facing);
+        const double tan = HorizontalTan(fov, measure);
+        if (const std::optional<CrosshairRays> rays = RaysOf(controller, facing, tan, facing, tan); rays && HasCrosshair()) {
+            const cu::FVector& f = rays->shot;
+            const cu::FVector end{clean.X + f.X * kStereoAimCm, clean.Y + f.Y * kStereoAimCm, clean.Z + f.Z * kStereoAimCm};
+            const cu::FVector aim = LeanLine(clean, end).value_or(end);
+            g_stereo->MarkAt({headset::MarkAt(eyes[0], aim), headset::MarkAt(eyes[1], aim)});
+        }
+    }
+    const headset::Place& at = (*g_standing)[eye == eyes::Eye::Right];
+    location = at.at;
+    rotation = cu::QuatToRotator(at.turn);
+    // For what goes by the number: the picture itself is as its projection has it.
+    *reinterpret_cast<float*>(viewInfo + g.fovAfterLocation) = static_cast<float>(headset::HoldingFovDeg(view));
+    if (g.constrainBit) *reinterpret_cast<std::uint8_t*>(viewInfo + g.constrainAfterLocation) &= static_cast<std::uint8_t>(~g.constrainBit);
+    g_stereo->ToEye(viewInfo);
+}
+
 // Game thread: one render call of `player`'s view. A new frame's pose is
 // computed and everything that follows the head is moved with it; a repeat
 // call of the frame gets the same view again.
-void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu::FRotator& rotation, std::uintptr_t viewInfo) {
+void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector& location, cu::FRotator& rotation, std::uintptr_t viewInfo) {
     PoseApplier& applier = ApplierOf(player);
     const bool sameFrame = SameFrame(player, applier);
     // The game's own camera, before first person takes the view: what a
@@ -1150,14 +1310,24 @@ void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu:
         TakeOff(rotation, LastCarried(player));
     }
     const double fov = ReadAt<float>(viewInfo + g.fovAfterLocation);
-    Vec3 eye = ue_frame::In(location);
+    Vec3 eyeAt = ue_frame::In(location);
     Rot view = ue_frame::In(rotation);
     const cu::FRotator cleanRotation = rotation;
-    if (applier.Replay(controller, sameFrame, eye, view)) {
+    if (player == 0 && g_drawOn && g_stereo && g_stereo->Inside()) {
+        if (!sameFrame) CountMissedDraw(player);
+        ApplyInside(eye, controller, location, rotation, gameRotation, firstPerson, viewInfo);
+        return;
+    }
+    if (g_reticleAway) {
+        g_reticleAway->Release(player);
+        // It takes seconds to find the widgets, and does so in Update. None of them is this player's.
+        if (player == 0 && !sameFrame && g_headset->Up()) g_reticleAway->Update(cu::UmgCrosshairMover::kMaxPlayers - 1, controller, location, location);
+    }
+    if (applier.Replay(controller, sameFrame, eyeAt, view)) {
         const cu::FVector clean = location;
         DrawnFovOnto(player, viewInfo);
         if (ViewTakesPose(firstPerson)) {
-            location = ue_frame::Out(eye);
+            location = ue_frame::Out(eyeAt);
             rotation = ue_frame::Out(view);
         } else {
             rotation = gameRotation;
@@ -1169,8 +1339,8 @@ void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu:
         if (g_weaponViewFov && player == 0 && g_weaponTanH) MatchWeaponFov(g_scene->RootsOf(controller), true, *g_weaponTanH);
         if (g_inDraw && g_carryDue[static_cast<std::size_t>(player)]) {
             const float drawn = g_drawnFov[static_cast<std::size_t>(player)].load(std::memory_order_relaxed);
-            CarryFollows(player, g_scene->RootsOf(controller), clean, cleanRotation, ue_frame::Out(eye),
-                         ue_frame::Out(view), fov, drawn > 0 ? drawn : fov);
+            CarryFollows(player, g_scene->RootsOf(controller), clean, cleanRotation, ue_frame::Out(eyeAt),
+                         ue_frame::Out(view), fov, drawn > 0 ? drawn : fov, LightMultiplier());
         }
         return;
     }
@@ -1203,9 +1373,16 @@ void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu:
         if (!heldNow) heldNow = g_gates->HeldBy(controller, cleanLocation, gameRotation);
         return *heldNow;
     };
-    applier.Compute(controller, eye, view, drawnFov, heldBy, lean,
+    // With VR up the frame is flat, and shown in the headset, which has the head already.
+    if (player == 0 && g_headset->Up()) {
+        const bool plays = InPlay(heldBy());
+        g_stereo->InPlay(plays);
+        const bool lasts = g_flatFor.Tell(plays, GetTickCount64());
+        if (plays) heldNow = lasts ? kInsideFlat : kInside;
+    }
+    applier.Compute(controller, eyeAt, view, drawnFov, heldBy, lean,
                     g.profile.ads ? std::function<bool()>(aiming) : std::function<bool()>());
-    location = ue_frame::Out(eye);
+    location = ue_frame::Out(eyeAt);
     rotation = ue_frame::Out(view);
     // A swoop's flown FOV is kept out of the un-zoomed reference, as the sights are.
     // A frame a gate holds (a menu, a load, a scripted camera) is kept out of the un-zoomed reference too: its camera is not the play camera.
@@ -1219,46 +1396,12 @@ void ApplyPose(std::uintptr_t controller, int player, cu::FVector& location, cu:
                                 vertical || !drawnGameFov.measure ? drawnDeg : AcrossDeg(drawnDeg, drawnGameFov.measure),
                                 drawnGameFov.measure ? std::optional(drawnGameFov.measure->axis) : std::nullopt},
                                &LeanLine);
-    if (g_drawOn && !g_inDraw && !g_drawFresh) {
-        bool& due = g_carryDue[static_cast<std::size_t>(player)];
-        g_drawMisses = due ? g_drawMisses + 1 : 0;
-        if (g_drawMisses > kDrawMissesAllowed) {
-            char why[160];
-            std::snprintf(why, sizeof why, "the detoured Draw at RVA 0x%llx made no view call in %d frames running, so it is put back",
-                          static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(g_draw) - g.code->Map().base), kDrawMissesAllowed);
-            MissedDraw(why);
-        } else {
-            due = true;
-        }
-    }
+    CountMissedDraw(player);
     if (!g_drawOn || g_inDraw || g_drawFresh)
-        CarryFollows(player, roots, cleanLocation, cleanRotation, location, rotation, fov, drawnDeg);
-    // At the eye the view was the clean eye until the pose went on, so what
-    // it moved by is the lean, walls and the sights already taken into account.
-    if (g_head && roots.pawn)
-        TurnHead(applier, roots,
-                 firstPerson ? cu::FVector{location.X - cleanLocation.X, location.Y - cleanLocation.Y, location.Z - cleanLocation.Z}
-                             : cu::FVector{0, 0, 0});
-    if (g_online && roots.pawn) {
-        pose::HeadPose pose;
-        const cu::FRotator turn = applier.Last(pose) ? head_online::Turn(pose, g.profile.head->multiplier) : cu::FRotator{0, 0, 0};
-        g_online->Update(player, g_scene->RootOf(*g.profile.head->online, roots), turn, NowMs());
-    }
+        CarryFollows(player, roots, cleanLocation, cleanRotation, location, rotation, fov, drawnDeg, LightMultiplier());
     const bool takesPose = ViewTakesPose(firstPerson);
-    if (!g_hideWhileTurned.empty()) {
-        pose::HeadPose last;
-        HideTurnedParts(player, roots, takesPose && applier.Last(last), cleanRotation, rotation);
-    }
-    if (g_weaponViewFov && player == 0) {
-        pose::HeadPose last;
-        MatchWeaponFov(roots, takesPose && applier.Last(last), HorizontalTan(drawnDeg, drawnGameFov.measure));
-    }
-    if (g_weapon && player == 0)
-        TurnWeapon(roots, takesPose, cleanLocation, cleanRotation, location, rotation, HorizontalTan(drawnDeg, drawnGameFov.measure));
-    if (g_eyeFollowers && player == 0) {
-        g_eyeFollowers->Frame(eyeKept.materials, eyeKept.anchors, cleanLocation, takesPose ? location : cleanLocation);
-        g_eyeFollowers->Keep(eyeKept.materials, eyeKept.anchors);
-    }
+    CarryWithView(player, roots, applier, firstPerson, takesPose, eyeKept, cleanLocation, cleanRotation, location, rotation,
+                  HorizontalTan(drawnDeg, drawnGameFov.measure));
     if (g_reticle) g_reticle->See(player, controller);
     if (!takesPose) {
         location = cleanLocation;
@@ -1338,7 +1481,8 @@ void ApplyLast(int player, cu::FVector& location, cu::FRotator& rotation, std::u
         }
     }
     const auto& applier = g_appliers[static_cast<std::size_t>(player)];
-    if (!applier) return;
+    // With VR up only the eyes themselves have the head, and those are the game thread's.
+    if (!applier || (player == 0 && g_headset->Up())) return;
     DrawnFovOnto(player, viewInfo);
     if (!ViewTakesPose(firstPerson)) return;
     if (g_carries && TrackingEnabled()) TakeOff(rotation, LastCarried(player));
@@ -1370,16 +1514,20 @@ void ApplyTo(std::uintptr_t controller, void* outLocation, void* outRotation, st
         dev_console::Tick(controller);
 #endif
         cu::FRotator clean = rotation;
+        // The headset gets the flat picture until the engine's Draw is found.
+        if (!g_drawOn && g_headset->Look() && g_stereo) g_stereo->Compose();
         const bool stereo = g_stereo && g_stereo->Wanted();
         if (g_follow || stereo || (g_stereo && g_stereo->Holds())) DetourDrawBelow();
         if (stereo && g_inDraw && g_scene->PlayerField() >= 0) g_stereo->See(ReadAt<std::uintptr_t>(controller + g_scene->PlayerField()));
+        const eyes::Eye eye = g_stereo ? g_stereo->InsideEye() : eyes::Eye::None;
         {
             const eyes::Stereo::Whole whole(g_stereo);
-            ApplyPose(controller, player, location, rotation, viewInfo);
+            ApplyPose(eye, controller, player, location, rotation, viewInfo);
         }
         if (g_stereo && g_stereo->RightEye()) g_stereo->ToRightEye(location, rotation);
         if (g_carries && TrackingEnabled()) TakeOff(clean, LastCarried(player));
-        if (g_foreground) foreground::Drawn(returnAddress, viewInfo, clean, rotation);
+        // Inside, the weapon is drawn through each eye's own edges, as the world is.
+        if (g_foreground && eye == eyes::Eye::None) foreground::Drawn(returnAddress, viewInfo, clean, rotation);
     } else {
         ApplyLast(player, location, rotation, viewInfo);
     }
@@ -1544,6 +1692,15 @@ void StartCrosshair(const ue::Discovery& discovery, const cameraunlock::memory::
             WaitForDefaults(discovery, {"/Script/UMG.Default__WidgetLayoutLibrary", "/Script/UMG.Default__SlateBlueprintLibrary"});
             const profile::Reticle& r = *g.profile.reticle;
             g_reticle.emplace(*g.refl, discovery.processEvent, cu::CrosshairWidgets{r.holder, r.property, r.widgets, r.names, r.within});
+            // The entries of `all` that are the crosshair, or all of them where none is singled out.
+            const auto crosshair = [](const std::vector<std::string>& all) {
+                std::vector<std::string> of;
+                std::ranges::copy_if(all, std::back_inserter(of), [](const std::string& s) { return std::ranges::count(*g.profile.vr.crosshair, s) > 0; });
+                return of.empty() ? all : of;
+            };
+            if (!g.profile.vr.crosshair) g_reticleAway.emplace(*g.refl, discovery.processEvent, cu::CrosshairWidgets{r.holder, r.property, r.widgets, r.names, r.within});
+            else if (!g.profile.vr.crosshair->empty())
+                g_reticleAway.emplace(*g.refl, discovery.processEvent, cu::CrosshairWidgets{r.holder, r.property, crosshair(r.widgets), crosshair(r.names), r.within});
             log::Line("reticle: aim traced up to %.0f m out", r.distanceCm / 100.0);
         });
     } else if (g.profile.crosshair.rfind("backend:", 0) == 0) {
@@ -1630,17 +1787,21 @@ void StartFollows(const ue::Discovery& discovery, const Config& config) {
 }
 
 void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::LoadedModule& code) {
+    g_headset = new headset::Headset;
+    if (!g.profile.vr.off.empty()) g_headset->CannotBe(g.profile.vr.off);
     if (!g.profile.stereo.off.empty()) {
         feature::Off("stereo", g.profile.stereo.off);
+        g_headset->CannotBe(g.profile.stereo.off);
         return;
     }
     // 3D is an extra on top of tracking, like collision.
     try {
         WaitForDefaults(discovery, {"/Script/Engine.Default__GameplayStatics"});
-        g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim);
+        g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim, *g_headset);
         feature::On("stereo");
     } catch (const std::exception& e) {
         feature::Off("stereo", e.what());
+        g_headset->CannotBe(e.what());
     }
 }
 

@@ -75,6 +75,29 @@ void KeptObjects::LetGo() {
     *this = {};
 }
 
+void SlotsComing::Asked(int slot, std::uint32_t thread) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    builder_ = thread;
+    slots_.push_back(slot);
+    // Nothing is presented meanwhile.
+    if (slots_.size() > 4) slots_.pop_front();
+}
+
+std::optional<int> SlotsComing::Presents(bool drawn, std::uint32_t thread) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    if (!drawn) {
+        if (++flat_ >= 2) slots_.clear();
+        return std::nullopt;
+    }
+    flat_ = 0;
+    const std::size_t most = thread == builder_ ? 1 : 2;
+    while (slots_.size() > most) slots_.pop_front();
+    if (slots_.empty()) return std::nullopt;
+    const int slot = slots_.front();
+    slots_.pop_front();
+    return slot;
+}
+
 void HeldSettings::Hold() {
     // A game that sets one of them back this often will not have it held.
     constexpr int kTimes = 20;

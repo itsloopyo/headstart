@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <span>
+
+#include <cameraunlock/math/angle_utils.h>
+#include <cameraunlock/unreal/ue_math.h>
+
+#include "foreground.h"
+#include "pose.h"
+#include "vr/vr_math.h"
+#include "vr/vr_publisher_d3d11.h"
+#include "vr/vr_view.h"
+
+// Where a player who stands inside an Unreal game has each eye, and what the engine is to draw it with.
+// OpenXR has x to the right, y up and z back, in metres; Unreal x ahead, y to the right and z up, in cm.
+namespace uht::headset {
+
+namespace cu = ::cameraunlock::unreal;
+
+// How far an eye is from the middle of the head, for what is kept that much further off the walls.
+inline constexpr double kEyeAsideCm = 3.6;
+
+struct Place {
+    cu::FVector at{};
+    cu::FQuat4d turn{0, 0, 0, 1};
+};
+
+inline cu::FVector Plus(const cu::FVector& a, const cu::FVector& b) { return {a.X + b.X, a.Y + b.Y, a.Z + b.Z}; }
+
+inline cu::FVector Offset(const float (&metres)[3], double cmPerMetre) {
+    return {-metres[2] * cmPerMetre, metres[0] * cmPerMetre, metres[1] * cmPerMetre};
+}
+
+// The one frame is the other's mirror image, so a turn goes the other way round about the axis it is taken to.
+inline cu::FQuat4d Turn(const float (&q)[4]) { return cu::QuatNormalized({q[2], -q[0], -q[1], q[3]}); }
+
+// What the head's turn and lean are laid on: the way the clean camera faces, on the level.
+inline cu::FQuat4d Base(const cu::FRotator& clean) {
+    const cu::FQuat4d q = cu::QuatFromEulerDeg(clean.Pitch, clean.Yaw, clean.Roll);
+    const vr::Quat level = vr::Level({static_cast<float>(q.X), static_cast<float>(q.Y), static_cast<float>(q.Z), static_cast<float>(q.W)}, 2);
+    return cu::QuatNormalized({level[0], level[1], level[2], level[3]});
+}
+
+// How far the head has gone from the clean eye.
+inline cu::FVector Lean(const vr::View& view, const cu::FQuat4d& base, double cmPerMetre) {
+    return cu::QuatRotateVec(base, Offset(view.head.at, cmPerMetre));
+}
+
+inline Place Head(const vr::View& view, const cu::FQuat4d& base, const cu::FVector& cleanEye, const cu::FVector& lean) {
+    return {Plus(cleanEye, lean), cu::QuatMul(base, Turn(view.head.turn))};
+}
+
+inline Place EyeOf(const vr::View& view, std::size_t eye, const Place& head, double cmPerMetre) {
+    const vr::Pose& from = view.eyes[eye].fromHead;
+    return {Plus(head.at, cu::QuatRotateVec(head.turn, Offset(from.at, cmPerMetre))), cu::QuatMul(head.turn, Turn(from.turn))};
+}
+
+// How far the head is turned from the way the clean camera faces, as the head pose that would turn it there.
+inline pose::HeadPose HeadOff(const cu::FRotator& turned, const cu::FRotator& clean) {
+    pose::HeadPose p{};
+    p.yaw = static_cast<float>(std::remainder(turned.Yaw - clean.Yaw, 360));
+    p.pitch = static_cast<float>(std::remainder(turned.Pitch - clean.Pitch, 360));
+    p.roll = static_cast<float>(-std::remainder(turned.Roll - clean.Roll, 360));
+    return p;
+}
+
+inline vr::Edges EdgesOf(const vr::Fov& f) { return vr::EdgesOf(f.left, f.right, f.up, f.down); }
+
+// The terms of the engine's projection that say where an eye's picture ends.
+inline foreground::Lens LensOf(const vr::Fov& fov) {
+    const vr::Edges e = EdgesOf(fov);
+    const double left = e.left, right = e.right, up = e.up, down = e.down;
+    return {2 / (right - left), 2 / (up - down), -(right + left) / (right - left), -(up + down) / (up - down)};
+}
+
+// The horizontal field of view, in degrees, of a picture centred on where the eye looks that holds all of
+// both eyes' on the wider of its two sides: for whatever in the engine goes by the number and not by the matrix.
+inline double HoldingFovDeg(const vr::View& view) {
+    double most = 0;
+    for (const vr::Eye& eye : view.eyes) {
+        const vr::Edges e = EdgesOf(eye.fov);
+        for (const float edge : {e.left, e.right, e.up, e.down}) most = std::max(most, std::fabs(static_cast<double>(edge)));
+    }
+    return 2 * std::atan(most) * ::cameraunlock::math::kRadToDeg;
+}
+
+// Half the width of an eye's picture one unit ahead: the FOV a weapon's material is to undo.
+inline double HalfWidth(const vr::Fov& fov) {
+    const vr::Edges e = EdgesOf(fov);
+    return (static_cast<double>(e.right) - e.left) / 2;
+}
+
+// Gives every perspective projection in `bytes`, looked for every 16 of them, the eye's edges. Its near plane
+// and which way its depth goes stay as the engine has them. T is the engine's real. Answers how many there were.
+template <class T>
+int SetLens(std::span<std::uint8_t> bytes, const foreground::Lens& lens) {
+    int found = 0;
+    for (std::size_t at = 0; at + 16 * sizeof(T) <= bytes.size(); at += 16) {
+        std::array<T, 16> m;
+        std::memcpy(m.data(), bytes.data() + at, sizeof m);
+        if (!foreground::IsPerspective(m.data())) continue;
+        m[0] = static_cast<T>(lens.m00), m[5] = static_cast<T>(lens.m11);
+        m[8] = static_cast<T>(lens.m20), m[9] = static_cast<T>(lens.m21);
+        std::memcpy(bytes.data() + at, m.data(), sizeof m);
+        ++found;
+    }
+    return found;
+}
+
+// Where an eye sees `point`.
+inline vr::Mark MarkAt(const Place& eye, const cu::FVector& point) {
+    const cu::FVector at = cu::QuatRotateVec(cu::QuatInv(eye.turn), {point.X - eye.at.X, point.Y - eye.at.Y, point.Z - eye.at.Z});
+    // Nearer than a centimetre in front of the eye, or behind it.
+    if (!(at.X > 1)) return {};
+    return {true, static_cast<float>(at.Y / at.X), static_cast<float>(at.Z / at.X)};
+}
+
+// A value put into the settings a view is made from, `at` bytes into them.
+struct Planted {
+    std::size_t at = 0;
+    float value = 0;
+};
+
+// How many of `planted` have to be where they belong. The engine's own console holds some of them down.
+inline constexpr std::ptrdiff_t kPlantedLeast = 3;
+
+// Where in `view` the settings begin that `planted` came out in: the first place, since what lies past the end of a
+// view may be one that was thrown away.
+inline std::optional<std::size_t> FindSettings(std::span<const std::uint8_t> view, std::span<const Planted> planted) {
+    std::size_t last = 0;
+    for (const Planted& p : planted) last = std::max(last, p.at);
+    for (std::size_t at = 0; at + last + sizeof(float) <= view.size(); at += 4) {
+        const auto there = std::ranges::count_if(planted, [&](const Planted& p) {
+            float has;
+            std::memcpy(&has, view.data() + at + p.at, sizeof has);
+            return std::fabs(has - p.value) <= p.value * 1e-4f;
+        });
+        if (there >= kPlantedLeast) return at;
+    }
+    return std::nullopt;
+}
+
+// Whether the picture has been flat for long enough to say so. A menu that closes, and a target that is made,
+// leave a frame or a few between the last flat picture and the first that is drawn for the eyes.
+class FlatFor {
+public:
+    bool Tell(bool flat, std::uint64_t nowMs) {
+        if (!flat) since_.reset();
+        else if (!since_) since_ = nowMs;
+        return since_ && nowMs - *since_ >= kMs;
+    }
+
+private:
+    static constexpr std::uint64_t kMs = 1000;
+    std::optional<std::uint64_t> since_;
+};
+
+}  // namespace uht::headset

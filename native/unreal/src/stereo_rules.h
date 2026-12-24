@@ -9,6 +9,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <mutex>
+#include <deque>
 #include <optional>
 #include <span>
 #include <string>
@@ -358,6 +360,24 @@ struct HeldSetting {
     std::int32_t value;
 };
 
+// The slots of the frames on their way from the thread that builds the pictures to the one that presents them, which
+// may be another and then runs behind by up to one frame.
+class SlotsComing {
+public:
+    // The thread that builds them: the picture of a new frame is asked for.
+    void Asked(int slot, std::uint32_t thread);
+    // In every Present, on `thread`: the slot of the frame that is presented. Nothing for one that has no picture, or
+    // whose slot is not known. A frame that was asked for and then not drawn leaves its slot behind, and that is
+    // dropped as soon as there are more than there can be, or with the second frame in a row without a picture.
+    std::optional<int> Presents(bool drawn, std::uint32_t thread);
+
+private:
+    std::mutex lock_;
+    std::deque<int> slots_;
+    std::uint32_t builder_ = 0;
+    int flat_ = 0;
+};
+
 class HeldSettings {
 public:
     HeldSettings(EngineSettings& engine, std::span<const HeldSetting> settings) : engine_(engine), settings_(settings) {}
@@ -366,6 +386,7 @@ public:
     void Hold();
     // Whether all are given back. False while the engine cannot be asked, and then it is to be called again.
     bool GiveBack();
+    bool Any() const { return !held_.empty(); }
 
 private:
     struct Held {

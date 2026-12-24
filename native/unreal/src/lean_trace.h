@@ -59,8 +59,9 @@ public:
     // (system-shock-headtracking src/lean_trace.cpp:186-199,
     // ready-or-not-headtracking src/lean_trace.cpp:306-331).
     // `lineOn` is what the line_function is called on, 0 when it reads none
-    // (then nothing is queried); unused without one.
-    void Set(std::uintptr_t pawn, const cameraunlock::unreal::FVector& eye, std::uintptr_t lineOn);
+    // (then nothing is queried); unused without one. `further` is how many cm
+    // more than the profile's radius the lean is held off what it meets.
+    void Set(std::uintptr_t pawn, const cameraunlock::unreal::FVector& eye, std::uintptr_t lineOn, double further = 0);
 
     // Where a line from `start` to `end` first hits the world, ignoring the
     // pawn last given to Set (with line_function, what the game's check tests
@@ -110,6 +111,7 @@ private:
     std::vector<std::uintptr_t> ignored_;
     std::uintptr_t pawn_ = 0;
     cameraunlock::unreal::FVector eye_{};
+    double further_ = 0;
 };
 
 }  // namespace uht::lean

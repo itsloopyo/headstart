@@ -51,6 +51,13 @@ constexpr HeldSetting kHeldSettings[] = {
     {L"r.Streamline.DLSSG.Enable", 0},
     {L"r.FidelityFX.FI.Enabled", 0},
 };
+// The headset sets the pace. 0 is no answer: the engine's own frame smoothing then holds a game to about 120 a second.
+constexpr HeldSetting kHeldPace[] = {{L"t.MaxFPS", 1000}};
+// How much of what GetProjectionData is handed is looked through for projections. FSceneViewProjectionData has
+// one, and Gearbox's engine a second one for the weapon at +0x90.
+constexpr std::size_t kLensSpan = 0x200;
+// Eyes in a row, about two seconds of them, whose projection did not come through.
+constexpr int kLensMisses = 360;
 // A view state's exposure is measured by what it was, and settles from a wrong start over seconds. A cut
 // makes it jump to what it measures, so the right eye's is right once a few frames have cut.
 constexpr int kFreshFrames = 8;
@@ -78,7 +85,7 @@ struct alignas(16) StandInViewport {
     std::array<std::uintptr_t, ue::kMaxVtable + 1> vtable;
     std::uintptr_t texture;  // the FRHITexture*, which the engine takes by reference
 };
-std::array<StandInViewport, stereo::PresenterD3D11::kSlots> g_standIns;
+std::array<StandInViewport, stereo::PresenterD3D11::kSlots + headset::Headset::kSlots> g_standIns;
 
 // D3D12Core.dll is a game's own copy or Windows' own.
 constexpr const wchar_t* kDirect3D11[] = {L"d3d11.dll"};
@@ -134,10 +141,10 @@ HMODULE Self() {
 }  // namespace
 
 Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
-               const std::atomic<HWND>& window, AimFn aim)
-    : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)),
+               const std::atomic<HWND>& window, AimFn aim, headset::Headset& headset)
+    : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)), headset_(headset),
       // Slate blends the cover it draws into alpha as it does its colours, in the values the screen shows.
-      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings) {
+      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace) {
     if (g_stereo) throw std::logic_error("a second Stereo");
     std::string why;
     shareAt_ = ue::FindViewportShare(refl, why);
@@ -215,6 +222,8 @@ void Stereo::Refuse(const std::string& why) {
     if (!refused_.empty()) return;
     refused_ = why;
     feature::Off("stereo", why);
+    // Both are drawn by the same two views.
+    headset_.CannotBe(why);
 }
 
 void Stereo::NotNow(const std::string& why) {
@@ -250,7 +259,7 @@ void Stereo::See(std::uintptr_t player) {
     }
     if (!outer) return;
     const std::uintptr_t vtable = mem.Ptr(player);
-    const std::vector<std::uintptr_t> functions = ue::VtableEntries(mem, code_.Map(), vtable);
+    std::vector<std::uintptr_t> functions = ue::VtableEntries(mem, code_.Map(), vtable);
     for (std::size_t i = 0; i < functions.size(); ++i) {
         if (functions[i] != outer && code_.RootOf(functions[i]) != outer) continue;
         const std::optional<std::size_t> detour = calcs_.DetourFor(functions[i]);
@@ -270,6 +279,7 @@ void Stereo::See(std::uintptr_t player) {
             return Refuse(e.what());
         }
         calcSlot_ = i * 8;
+        playerFunctions_ = std::move(functions);
         frames_.Taken(GetTickCount64());
         return;
     }
@@ -286,6 +296,85 @@ bool Stereo::PutCalcBack() {
     calcEntry_ = 0;
     calcLooks_.Again();
     return true;
+}
+
+template <std::size_t N>
+std::uintptr_t __fastcall Stereo::LensDetour(std::uintptr_t player, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e,
+                                             std::uintptr_t f, std::uintptr_t g, std::uintptr_t h) {
+    const std::uintptr_t answer = reinterpret_cast<LensFn>(g_stereo->lenses_.Of(N))(player, b, c, d, e, f, g, h);
+    g_stereo->SetLens({b, c, d});
+    return answer;
+}
+
+Stereo::LensFn Stereo::LensDetourAt(std::size_t i) {
+    static constexpr auto kDetours = []<std::size_t... N>(std::index_sequence<N...>) {
+        return std::array<LensFn, sizeof...(N)>{&LensDetour<N>...};
+    }(std::make_index_sequence<kLensDetours>());
+    return kDetours[i];
+}
+
+// GetProjectionData is the outermost of the player's own functions between CalcSceneView and the view point it asks
+// for. It is taken from this eye's next frame on.
+void Stereo::LookForLens() {
+    if (lensEntry_) return;
+    const cameraunlock::memory::Memory& mem = *d_.objects.mem;
+    const std::uintptr_t calc = calcs_.Of(calc_), calcRoot = code_.RootOf(calc);
+    const std::vector<std::uintptr_t>& functions = playerFunctions_;
+    void* frames[kStackDepth];
+    const USHORT n = RtlCaptureStackBackTrace(0, kStackDepth, frames, nullptr);
+    std::optional<std::size_t> found;
+    for (USHORT i = 0; i < n; ++i) {
+        const std::uintptr_t root = code_.RootOf(reinterpret_cast<std::uintptr_t>(frames[i]));
+        if (!root) continue;
+        if (root == calc || root == calcRoot) break;
+        for (std::size_t slot = 0; slot < functions.size(); ++slot)
+            if (slot * 8 != calcSlot_ && !notLens_.contains(functions[slot]) && (functions[slot] == root || code_.RootOf(functions[slot]) == root)) {
+                found = slot;
+                break;
+            }
+    }
+    if (!found) return;
+    const std::optional<std::size_t> detour = lenses_.DetourFor(functions[*found]);
+    if (!detour) return headset_.CannotBe("too many functions were taken for the one that works out the player's projection");
+    lens_ = *detour;
+    lensEntry_ = mem.Ptr(player_) + *found * 8;
+    lensRight_ = false;
+    try {
+        hooks::SwapSlot(reinterpret_cast<void**>(lensEntry_), reinterpret_cast<void*>(LensDetourAt(lens_)), "LocalPlayer's GetProjectionData");
+    } catch (const std::exception& e) {
+        if (ReadAt<std::uintptr_t>(lensEntry_) != reinterpret_cast<std::uintptr_t>(LensDetourAt(lens_))) lensEntry_ = 0;
+        headset_.CannotBe(e.what());
+    }
+}
+
+bool Stereo::PutLensBack() {
+    if (!lensEntry_) return true;
+    const std::vector<std::uintptr_t> left =
+        PutEntriesBack({lensEntry_}, reinterpret_cast<std::uintptr_t>(LensDetourAt(lens_)), lenses_.Of(lens_), "LocalPlayer's GetProjectionData",
+                       [&](const std::string& why) {
+                           if (!std::exchange(saidStuck_, true)) log::Line("3d: %s", why.c_str());
+                       });
+    if (!left.empty()) return false;
+    lensEntry_ = 0;
+    return true;
+}
+
+void Stereo::SetLens(const std::array<std::uintptr_t, 3>& handed) {
+    // What the game projects by itself meanwhile, on this thread or another, is for the HUD.
+    if (GetCurrentThreadId() != drawing_.load(std::memory_order_relaxed) || InsideEye() == Eye::None) return;
+    const cameraunlock::memory::Memory& mem = *d_.objects.mem;
+    const foreground::Lens lens = headset::LensOf(headset_.Now()->eyes[eye_ == Eye::Right].fov);
+    for (const std::uintptr_t at : handed) {
+        std::array<std::uint8_t, kLensSpan> reads;
+        if (!cameraunlock::memory::PlausiblePtr(at) || !mem.Read(at, reads.data(), reads.size())) continue;
+        const std::span<std::uint8_t> bytes(reinterpret_cast<std::uint8_t*>(at), kLensSpan);
+        lensesSet_ += d_.layout.realSize == 8 ? headset::SetLens<double>(bytes, lens) : headset::SetLens<float>(bytes, lens);
+    }
+}
+
+void Stereo::ToEye(std::uintptr_t location) {
+    effects_->Plant(location);
+    LookForLens();
 }
 
 std::uintptr_t Stereo::MakeSpare() {
@@ -490,7 +579,7 @@ void* Stereo::StandIn(int slot, void* viewport) {
     s.vtable[1 + target_.getter] = reinterpret_cast<std::uintptr_t>(&TextureDetour);
     s.texture = target_.rhi;
     *reinterpret_cast<std::uintptr_t*>(s.bytes) = reinterpret_cast<std::uintptr_t>(&s.vtable[1]);
-    *reinterpret_cast<std::int32_t*>(s.bytes + *sizeAt_) = target_.width * 2;
+    *reinterpret_cast<std::array<std::int32_t, 2>*>(s.bytes + *sizeAt_) = {target_.width * 2, target_.height};
     return s.bytes;
 }
 
@@ -500,19 +589,24 @@ const void* __fastcall Stereo::TextureDetour(const void* viewport) {
         const int slot = static_cast<int>(i);
         g_stereo->shown_.store(slot, std::memory_order_relaxed);
         // The engine asks more than once a frame.
-        if (g_stereo->frames_.Asked(i)) g_stereo->split12_.Drew(slot, g_stereo->wipes_[i].load(std::memory_order_relaxed));
+        if (g_stereo->frames_.Asked(i)) {
+            g_stereo->coming_.Asked(slot, GetCurrentThreadId());
+            g_stereo->split12_.Drew(slot, g_stereo->wipes_[i].load(std::memory_order_relaxed));
+        }
         return &g_standIns[i].texture;
     }
     std::abort();  // the vtable is on the stand-ins only
 }
 
-bool Stereo::Prepare(void* viewport) {
+void Stereo::Compose() {
+    if (std::exchange(composes_, true)) return;
+    view::ComposeD3D11Frames(&ComposeFrame);
+    view::ComposeD3D12Frames(&ComposeFrame12);
+}
+
+bool Stereo::Prepare(void* viewport, std::optional<std::array<int, 2>> eye) {
     if (!Wanted() || !calcEntry_) return false;
-    if (!composes_) {
-        composes_ = true;
-        view::ComposeD3D11Frames(&ComposeFrame);
-        view::ComposeD3D12Frames(&ComposeFrame12);
-    }
+    Compose();
     if (view::AimMarkerSettled() && !view::AimMarkerDraws()) throw std::runtime_error("the overlay that shows it did not install");
     const std::optional<view::Renderer> renderer = view::OverlayRenderer();
     if (!renderer) return false;
@@ -536,7 +630,7 @@ bool Stereo::Prepare(void* viewport) {
             return false;
         }
     }
-    const auto size = ReadAt<std::array<std::int32_t, 2>>(at + *sizeAt_);
+    const std::array<std::int32_t, 2> size = eye ? *eye : ReadAt<std::array<std::int32_t, 2>>(at + *sizeAt_);
     if (size[0] < 16 || size[1] < 16) return false;
     const bool settled = size_.Is(size[0], size[1], GetTickCount64());
     if (target_.object && Outdated({target_.width, target_.height}, {size[0], size[1]}, cu::Live(d_.objects, target_.object, target_.index))) {
@@ -559,10 +653,29 @@ bool Stereo::Splits() {
     return split12_.Ready();
 }
 
+// The frame limit is the player's own again as soon as VR is down, though 3D may go on.
+void Stereo::HoldPace(bool headset) {
+    if (!holds_) return;
+    if (!headset) {
+        if (pace_.GiveBack()) sincePace_ = 0;
+    } else if (sincePace_++ % kSettingsEvery == 0) {
+        pace_.Hold();
+    }
+}
+
+// What the frame needs to be drawn for a player who stands inside. Without all of it, it is flat.
+bool Stereo::PrepareInside(void* viewport) {
+    const vr::View* const v = headset_.Now();
+    if (!plays_ || !v || !Prepare(viewport, std::array{static_cast<int>(v->width), static_cast<int>(v->height)})) return false;
+    if (!effects_) effects_.emplace(refl_, *d_.objects.mem);
+    return true;
+}
+
 void Stereo::LetGo() {
+    inside_ = false;
     if (!Holds()) return;
     try {
-        if (!held_.GiveBack()) {
+        if ((!headset_.Up() && !pace_.GiveBack()) || !held_.GiveBack()) {
             if (++unanswered_ == kUnanswered) log::Line("3d: stays in the game until the engine can be asked to take its settings back");
             return;
         }
@@ -575,47 +688,69 @@ void Stereo::LetGo() {
     Unwatch();
     kept_.LetGo();
     target_ = {};
-    if (!PutCalcBack()) return;
-    checked_ = false;
-    checks_ = 0;
+    if (!PutLensBack() || !PutCalcBack()) return;
+    checked_ = {};
     if (given_.Off(Wanted())) log::Line("3d: off, and the engine has its own view and viewport back");
 }
 
 void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canvas, void* c) {
     into_ = viewport;
+    bool headset = headset_.Begin();
+    inside_ = false;
     try {
         const std::uint64_t now = GetTickCount64();
+        if (headset) {
+            Compose();
+            if (const std::string why = presenter_.Failure(); !why.empty()) headset_.CannotBe(why);
+            if (view::OverlayRenderer() == view::Renderer::D3D12) headset_.CannotBe("it draws with Direct3D 12");
+            headset = headset_.Look();
+        }
+        HoldPace(headset);
         switch (frames_.Next(Wanted(), calcEntry_ != 0, calcEntry_ && cu::Live(d_.objects, player_, playerIndex_), now)) {
             case Trust::Step::LetGo:
                 LetGo();
-                if (frames_.Gone() && !Holds()) log::Line("3d: the game has another local player, and it starts again with that one");
+                if (frames_.Gone() && !HoldsView()) log::Line("3d: the game has another local player, and it starts again with that one");
                 break;
             case Trust::Step::LookAgain:
                 LetGo();
-                if (!Holds() && candidates_.ShowedNothing(calc_, now))
+                if (!HoldsView() && candidates_.ShowedNothing(calc_, now))
                     log::Line("3d: no scene that 3D can draw came through the function at RVA 0x%llx, so another is looked for",
                               static_cast<unsigned long long>(calcs_.Of(calc_) - code_.Map().base));
                 break;
             case Trust::Step::Stereo:
-                if (Prepare(viewport)) plan_ = presenter_.Begin(screenCm_);
-                if (plan_ && frames_.Unseen(static_cast<std::size_t>(plan_->slot), now)) {
+                if (headset) {
+                    if (PrepareInside(viewport)) slot_ = static_cast<std::size_t>(kDepthSlots + headset_.Draw());
+                } else if (Prepare(viewport, std::nullopt)) {
+                    plan_ = presenter_.Begin(screenCm_);
+                    if (plan_) slot_ = static_cast<std::size_t>(plan_->slot);
+                }
+                if (slot_ && frames_.Unseen(*slot_, now)) {
                     NotNow("the game draws its scene with a view that does not come through the function that works it out");
-                    plan_.reset();
+                    slot_.reset();
                 }
                 break;
             case Trust::Step::Flat: break;
         }
-        if (plan_) into_ = StandIn(plan_->slot, viewport);
+        if (slot_) into_ = StandIn(static_cast<int>(*slot_), viewport);
     } catch (const std::exception& e) {
-        plan_.reset();
+        slot_.reset();
         into_ = viewport;
-        Refuse(e.what());
+        // 3D may do without what failed here for the headset.
+        if (headset) headset_.CannotBe(e.what());
+        else Refuse(e.what());
     }
+    if (!slot_) plan_.reset();
+    inside_ = slot_ && !plan_;
+    seen_ = inside_;
     views_ = FrameViews(calcEntry_ != 0);
     drawing_.store(GetCurrentThreadId(), std::memory_order_relaxed);
     draw(client, into_, canvas, c);
     drawing_.store(0, std::memory_order_relaxed);
-    const std::optional<std::size_t> slot = plan_ ? std::optional(static_cast<std::size_t>(plan_->slot)) : std::nullopt;
+    // The engine has handed it to its renderer, and its interface, after which it is presented, is still to come.
+    const bool right = views_.Result() == Scene::Right;
+    if (inside_ && !(seen_ && right)) headset_.Drop(HeadsetSlot());
+    inside_ = inside_ && right;
+    const std::optional<std::size_t> slot = std::exchange(slot_, std::nullopt);
     plan_.reset();
     into_ = nullptr;
     Judge(slot);
@@ -648,7 +783,7 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
     const bool drawing = GetCurrentThreadId() == drawing_.load(std::memory_order_relaxed);
     if (!views_.Asked(drawing, drawing && player == player_, drawing && viewport == into_))
         return original(player, family, location, rotation, viewport, drawer, pass);
-    if (!plan_) {
+    if (!slot_) {
         void* const view = original(player, family, location, rotation, viewport, drawer, pass);
         if (view && !frames_.Draws()) views_.WorkedOut(PerspectiveOf(view).has_value());
         return view;
@@ -660,13 +795,13 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
             if (const auto manager = ReadAt<std::uintptr_t>(controller + managerAt_)) cut = reinterpret_cast<std::uint8_t*>(manager + cutByte_);
     const std::uint8_t wasCut = cut ? *cut & cutMask_ : 0;
     SetShare({0, 0, 0.5, 1});
-    void* const left = original(player, family, location, rotation, viewport, drawer, pass);
+    void* const left = CalcEye(Eye::Left, [&] { return original(player, family, location, rotation, viewport, drawer, pass); });
     void* right = nullptr;
     separation_ = 0;
     const auto scale = PerspectiveOf(left);
     if (left) {
         // A view without perspective, as a map may be drawn by, is the same for both eyes.
-        if (scale) {
+        if (scale && plan_) {
             stereo::Depth depth = plan_->depth;
             if (const std::optional<AimedAt> aim = aim_((*scale)[0], (*scale)[1])) depth = presenter_.AimAt(plan_->slot, aim->x, aim->y, aim->distance);
             separation_ = stereo::Separation(depth, (*scale)[0]);
@@ -676,30 +811,65 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
         const std::uint8_t leftWith = cut ? *cut & cutMask_ : 0;
         if (cut) *cut |= fresh_ > 0 ? cutMask_ : wasCut;
         if (fresh_ > 0) --fresh_;
-        rightEye_ = true;
         alignas(16) std::array<double, 4> atThere{}, turnedThere{};
-        right = original(player, family, atThere.data(), turnedThere.data(), viewport, drawer, pass);
-        rightEye_ = false;
+        right = CalcEye(Eye::Right, [&] { return original(player, family, atThere.data(), turnedThere.data(), viewport, drawer, pass); });
         SwapViewStates();
         if (cut) *cut = static_cast<std::uint8_t>((*cut & ~cutMask_) | leftWith);
     }
     SetShare({});
+    if (inside_ && !(left && right)) seen_ = false;
     if (left) views_.WorkedOut(scale.has_value());
-    if (scale && right && waiting_.Over()) log::Line("3d: the game is in 3D again");
+    if (scale && right && waiting_.Over()) log::Line(plan_ ? "3d: the game is in 3D again" : "3d: the player is inside the game again");
     if (left && right) CheckViews(reinterpret_cast<std::uintptr_t>(left), reinterpret_cast<std::uintptr_t>(right));
     return left;
+}
+
+// One eye's view, by `calc`. Of a player who stands inside, it has the eye's own edges and none of the effects that are
+// drawn over a picture, or the frame is not seen.
+void* Stereo::CalcEye(Eye eye, const std::function<void*()>& calc) {
+    const bool watched = lensEntry_ != 0;
+    // Until it is known where they are, a view is made with settings of ours to find them by.
+    const bool settled = !effects_ || effects_->Settled();
+    lensesSet_ = 0;
+    eye_ = eye;
+    void* const view = calc();
+    eye_ = Eye::None;
+    if (!inside_ || !view) return view;
+    effects_->Quiet(reinterpret_cast<std::uintptr_t>(view));
+    if (lensesSet_ > 0) {
+        lensMisses_ = 0;
+        if (!std::exchange(lensRight_, true))
+            log::Line("vr: LocalPlayer's GetProjectionData at RVA 0x%llx is given each eye's own edges",
+                      static_cast<unsigned long long>(lenses_.Of(lens_) - code_.Map().base));
+    } else {
+        if (++lensMisses_ == kLensMisses) headset_.CannotBe("the function that works out the player's projection was not found");
+        if (watched && !lensRight_) {
+            notLens_.insert(lenses_.Of(lens_));
+            PutLensBack();
+        }
+    }
+    if (!lensesSet_ || !settled) seen_ = false;
+    return view;
 }
 
 void Stereo::CheckViews(std::uintptr_t left, std::uintptr_t right) {
     const auto rect = ue::FindEyeRects(*d_.objects.mem, left, right, kViewSpan, target_.width, target_.height);
     // The engine wipes its back buffer where the views leave a gap between them.
-    wipes_[static_cast<std::size_t>(plan_->slot)].store(rect && (*rect)[2] - (*rect)[0] < target_.width, std::memory_order_relaxed);
-    if (checked_) return;
+    wipes_[*slot_].store(rect && (*rect)[2] - (*rect)[0] < target_.width, std::memory_order_relaxed);
+    Checked& checked = checked_[inside_];
+    if (checked.seen) return;
     if (!rect) {
-        if (++checks_ > kViewChecks) Refuse("the engine does not put the two eyes' views side by side");
+        if (++checked.misses <= kViewChecks) return;
+        constexpr const char* kWhy = "the engine does not put the two eyes' views side by side";
+        if (inside_) headset_.CannotBe(kWhy);
+        else Refuse(kWhy);
         return;
     }
-    checked_ = true;
+    checked.seen = true;
+    if (inside_) {
+        log::Line("vr: the eyes' views are %d,%d to %d,%d of their halves", (*rect)[0], (*rect)[1], (*rect)[2], (*rect)[3]);
+        return;
+    }
     log::Line("3d: the eyes' views are %d,%d to %d,%d of their halves, %.2f cm apart", (*rect)[0], (*rect)[1], (*rect)[2], (*rect)[3], separation_);
 }
 
@@ -710,12 +880,16 @@ void Stereo::ToRightEye(cu::FVector& location, const cu::FRotator& rotation) con
     location.Z += right.Z * separation_;
 }
 
-Stereo::Whole::Whole(Stereo* s) : s_(s && s->plan_ && s->player_ && !(s->ShareNow() == Share{}) ? s : nullptr) {
-    if (s_) s_->SetShare({});
+Stereo::Whole::Whole(Stereo* s) : s_(s && s->slot_ && s->player_ && !(s->ShareNow() == Share{}) ? s : nullptr) {
+    if (!s_) return;
+    s_->SetShare({});
+    s_->whole_ = true;
 }
 
 Stereo::Whole::~Whole() {
-    if (s_) s_->SetShare({s_->rightEye_ ? 0.5 : 0.0, 0, 0.5, 1});
+    if (!s_) return;
+    s_->whole_ = false;
+    s_->SetShare({s_->RightEye() ? 0.5 : 0.0, 0, 0.5, 1});
 }
 
 bool Stereo::ComposeFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
@@ -723,15 +897,32 @@ bool Stereo::ComposeFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID
 }
 
 bool Stereo::PresentFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
+    std::optional<stereo::SplitD3D11::Pictures> frame;
     bool whole = false;
+    const int slot = shown_.load(std::memory_order_relaxed);
+    const bool depth = slot < kDepthSlots;
+    // The game thread may change it meanwhile.
+    const bool up = headset_.Up();
     try {
-        if (const std::optional<stereo::SplitD3D11::Pictures> frame = split_.Presenting(device, context, screen)) {
-            presenter_.TookAll(device, context, frame->eyes, frame->hud, shown_.load(std::memory_order_relaxed));
+        frame = split_.Presenting(device, context, screen);
+        if (frame && depth && !up) {
+            presenter_.TookAll(device, context, frame->eyes, frame->hud, slot);
             whole = true;
         }
     } catch (const std::exception& e) {
         Refuse(e.what());
     }
+    const std::optional<int> came = coming_.Presents(frame.has_value(), GetCurrentThreadId());
+    if (up) {
+        // Both hand their pictures to HeadStart by the same name.
+        if (!headset_.Shows()) presenter_.LetGo();
+        // One that was still drawn in 3D as VR came up goes by, and the headset keeps what it has.
+        if (!frame) headset_.Show(device, screen, frame, 0);
+        else if (came && *came >= kDepthSlots) headset_.Show(device, screen, frame, *came - kDepthSlots);
+        split_.Presented();
+        return true;
+    }
+    headset_.Down();
     // Refused for good, the game's picture is its own, once what was drawn in 3D has been shown.
     const bool over = !whole && Refused();
     if (over) presenter_.LetGo();

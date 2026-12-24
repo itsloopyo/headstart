@@ -106,6 +106,8 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/weird_west_steering.cpp
         src/gta_trilogy_steering.cpp
         src/stereo_view.cpp
+        src/headset.cpp
+        src/headset_effects.cpp
     )
     target_link_libraries(UniversalHeadTracking.Unreal PRIVATE uht_common_marker uht_common_stereo)
 endif()

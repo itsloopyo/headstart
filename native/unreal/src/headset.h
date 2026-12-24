@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <d3d11.h>
+
+#include <array>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+
+#include "stereo/stereo_split_d3d11.h"
+#include "vr/vr_publisher_d3d11.h"
+#include "vr/vr_view.h"
+
+// The player inside the game with a VR headset on: which of HeadStart's Views a frame is drawn from, and what
+// was drawn handed back with it. What the engine is made to do for that is Stereo's (stereo_view.h).
+namespace uht::headset {
+
+class Headset {
+public:
+    // How many frames may be on their way from the thread that builds them to the one that presents.
+    static constexpr int kSlots = 4;
+
+    Headset() = default;
+    Headset(const Headset&) = delete;
+    Headset& operator=(const Headset&) = delete;
+
+    // Game thread, as a frame begins: waits for the headset's next, and reads where the head is to be in it.
+    // Whether VR is up and this game can be drawn for it.
+    bool Begin();
+    // The same for a frame that is not built here: it waits for nothing.
+    bool Look();
+    // Whether the last Begin or Look found it up. Any thread.
+    bool Up() const { return up_.load(std::memory_order_acquire); }
+    // Game thread: what the frame is to be drawn from. Null while no pose is known, and its picture is flat.
+    const vr::View* Now() const { return view_ && view_->id ? &*view_ : nullptr; }
+
+    // Any thread: the player cannot be inside this game, for `why`. Said once VR is up, and 3D goes on without.
+    void CannotBe(const std::string& why);
+
+    // Game thread: a frame is drawn from Now(). Answers the slot its picture comes with.
+    int Draw();
+    // Before the engine has the frame's views: where its eyes see what the game is aimed at.
+    void MarkAt(int slot, const std::array<vr::Mark, 2>& marks);
+    // The frame in `slot` is not fit to be seen. The last picture stays.
+    void Drop(int slot);
+
+    // Presenting thread, while Up: hands over a frame. `slot` is that of `drawn`; with nothing drawn the
+    // picture is all of `screen`.
+    void Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::optional<stereo::SplitD3D11::Pictures>& drawn, int slot);
+    // Presenting thread: whether Show was called and Down has not been since.
+    bool Shows() const { return shows_; }
+    // Presenting thread, while not Up: takes back what was handed over.
+    void Down();
+
+private:
+    struct Frame {
+        std::uint64_t id = 0;  // 0 for one that is not to be seen
+        vr::Fov fov[2]{};
+        std::array<vr::Mark, 2> marks{};
+    };
+    bool Take();
+    void Fail(const std::string& why);
+
+    vr::ViewReader reader_;
+    std::atomic<bool> up_{false};
+
+    std::mutex lock_;  // guards the three below
+    std::string cannot_;
+    bool said_ = false;
+    std::array<Frame, kSlots> frames_{};
+
+    // The game thread only.
+    std::optional<vr::View> view_;
+    int next_ = 0;
+
+    // The presenting thread only.
+    bool shows_ = false;
+    std::unique_ptr<vr::PublisherD3D11> publisher_;
+    Microsoft::WRL::ComPtr<ID3D11Device> device_;
+};
+
+}  // namespace uht::headset

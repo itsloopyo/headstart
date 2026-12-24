@@ -63,6 +63,8 @@ not you wear the headset, so turn VR off when you play on your monitor.
 
 VR turns off the same effects as 3D does, and has the same limits: see [3d.md](3d.md#what-it-costs). While
 you're inside a Unity game it also turns off the vignette, lens distortion, colour fringes, depth of field
-and film grain it knows, which are drawn for a flat picture, and URP's Panini projection.
+and film grain it knows, which are drawn for a flat picture, and URP's Panini projection. In an Unreal Engine
+4 or 5 game it's the vignette, colour fringes, lens flares and dirt, film grain, motion blur and depth of
+field.
 
 In `settings.toml` these are under `[vr]`.

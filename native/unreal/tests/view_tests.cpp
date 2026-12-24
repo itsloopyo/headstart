@@ -6,12 +6,15 @@
 // camera's flight a frame at a time, and which local player a view is for, and what 3D
 // decides by itself.
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,6 +25,7 @@
 #include "body_copy_tries.h"
 #include "first_person_hide.h"
 #include "first_person_hold.h"
+#include "headset_math.h"
 #include "stereo_rules.h"
 #include "view_flight.h"
 #include "view_fov.h"
@@ -807,6 +811,202 @@ void TestKeptObjects() {
     CHECK(engine[1] == 0x998 && !k.Any());
 }
 
+bool Is(const cu::FVector& a, const cu::FVector& b, double tolerance = 1e-3) {
+    return Near(a.X, b.X, tolerance) && Near(a.Y, b.Y, tolerance) && Near(a.Z, b.Z, tolerance);
+}
+
+// A turn by `deg` about one of OpenXR's axes, by the right hand.
+void SetTurn(vr::Pose& pose, int axis, double deg) {
+    const double half = deg * 3.14159265358979323846 / 360;
+    pose.turn[0] = pose.turn[1] = pose.turn[2] = 0;
+    pose.turn[axis] = static_cast<float>(std::sin(half));
+    pose.turn[3] = static_cast<float>(std::cos(half));
+}
+
+vr::View StandingView() {
+    vr::View v;
+    v.id = 7;
+    v.width = 1000, v.height = 1100;
+    v.head.turn[3] = 1;
+    for (int eye = 0; eye < 2; ++eye) {
+        v.eyes[eye].fromHead.turn[3] = 1;
+        v.eyes[eye].fromHead.at[0] = eye ? 0.032f : -0.032f;
+    }
+    v.eyes[0].fov = {-0.95f, 0.7f, 0.8f, -0.85f};
+    v.eyes[1].fov = {-0.7f, 0.95f, 0.8f, -0.85f};
+    return v;
+}
+
+// OpenXR's axes and turns in Unreal's: left is a yaw below zero there, up a pitch above it, and a head tipped to its
+// left rolls below zero.
+void TestStandingTurns() {
+    vr::Pose pose{};
+    SetTurn(pose, 1, 30);
+    cu::FRotator r = cu::QuatToRotator(headset::Turn(pose.turn));
+    CHECK(Near(r.Yaw, -30, 1e-3) && Near(r.Pitch, 0, 1e-3) && Near(r.Roll, 0, 1e-3));
+    SetTurn(pose, 0, 20);
+    r = cu::QuatToRotator(headset::Turn(pose.turn));
+    CHECK(Near(r.Pitch, 20, 1e-3) && Near(r.Yaw, 0, 1e-3) && Near(r.Roll, 0, 1e-3));
+    // Tipped to the left, the top of the head points to the left.
+    SetTurn(pose, 2, 15);
+    const cu::FVector top = cu::QuatRotateVec(headset::Turn(pose.turn), {0, 0, 1});
+    CHECK(top.Y < -0.2 && top.Z > 0.9 && Near(top.X, 0, 1e-6));
+    CHECK(Is(headset::Offset({0.1f, 0.2f, -0.3f}, 100), {30, 10, 20}));
+    CHECK(Is(headset::Offset({0.1f, 0.2f, -0.3f}, 250), {75, 25, 50}));
+}
+
+// Only the way the clean camera faces is the base: its pitch and its roll stay off the player's head.
+void TestStandingBase() {
+    for (const cu::FRotator& clean : {cu::FRotator{0, 70, 0}, cu::FRotator{-40, 70, 0}, cu::FRotator{35, 70, 25}, cu::FRotator{-85, 70, -10}}) {
+        const cu::FRotator base = cu::QuatToRotator(headset::Base(clean));
+        CHECK(Near(base.Yaw, 70, 1e-2) && Near(base.Pitch, 0, 1e-3) && Near(base.Roll, 0, 1e-3));
+    }
+}
+
+void TestStandingPlaces() {
+    vr::View v = StandingView();
+    const cu::FVector clean{1000, 2000, 300};
+    // Facing along +Y: right is -X.
+    const cu::FQuat4d base = headset::Base({-20, 90, 0});
+    v.head.at[0] = 0.1f, v.head.at[1] = 0.2f, v.head.at[2] = -0.3f;
+    const cu::FVector lean = headset::Lean(v, base, 100);
+    CHECK(Is(lean, {-10, 30, 20}));
+    headset::Place head = headset::Head(v, base, clean, lean);
+    CHECK(Is(head.at, {990, 2030, 320}));
+    CHECK(Is(headset::EyeOf(v, 0, head, 100).at, {993.2, 2030, 320}));
+    CHECK(Is(headset::EyeOf(v, 1, head, 100).at, {986.8, 2030, 320}));
+    CHECK(Is(headset::EyeOf(v, 1, head, 200).at, {983.6, 2030, 320}));
+    // Turned left by 90, the head faces +X and its right is +Y.
+    SetTurn(v.head, 1, 90);
+    head = headset::Head(v, base, clean, {0, 0, 0});
+    CHECK(Is(cu::QuatRotateVec(head.turn, {1, 0, 0}), {1, 0, 0}));
+    CHECK(Is(headset::EyeOf(v, 1, head, 100).at, {1000, 2003.2, 300}));
+    // An eye that is turned out of the head's own direction, as in a headset with canted panels.
+    SetTurn(v.eyes[1].fromHead, 1, -10);
+    CHECK(Near(cu::QuatToRotator(headset::EyeOf(v, 1, head, 100).turn).Yaw, 10, 1e-2));
+}
+
+// The character's head goes by the pose, and turned by it as the tracker's is, it faces where the player looks.
+void TestHeadOff() {
+    const cu::FRotator clean{-10, 170, 0};
+    for (const cu::FRotator& turned : {cu::FRotator{25, -160, 12}, cu::FRotator{-40, 100, -20}, cu::FRotator{-10, 170, 0}}) {
+        const pose::HeadPose p = headset::HeadOff(turned, clean);
+        CHECK(std::fabs(p.yaw) <= 180 && p.x == 0 && p.y == 0 && p.z == 0);
+        const Rot r = pose::ApplyRotation({clean.Pitch, clean.Yaw, clean.Roll}, p, true);
+        CHECK(Near(r.pitch, turned.Pitch, 1e-3) && Near(std::remainder(r.yaw - turned.Yaw, 360), 0, 1e-3) && Near(r.roll, turned.Roll, 1e-3));
+    }
+    CHECK(headset::HeadOff({-10, -170, 0}, clean).yaw == 20 && headset::HeadOff({5, 170, 0}, clean).pitch == 15);
+}
+
+// What lies on an edge of the eye's angles comes out on that edge of the picture.
+template <class T>
+void CheckLens(const vr::Fov& fov) {
+    // The engine's own, reversed Z with the near plane at 10.
+    std::array<T, 16> m{};
+    m[0] = T(1), m[5] = T(1.7777), m[11] = T(1), m[14] = T(10);
+    std::array<std::uint8_t, 16 + sizeof m + 24> bytes;
+    bytes.fill(0xCD);
+    std::memcpy(bytes.data() + 16, m.data(), sizeof m);
+    CHECK(headset::SetLens<T>(bytes, headset::LensOf(fov)) == 1);
+    std::array<T, 16> out;
+    std::memcpy(out.data(), bytes.data() + 16, sizeof out);
+    const auto across = [&](double tan) { return tan * out[0] + out[8]; };
+    const auto up = [&](double tan) { return tan * out[5] + out[9]; };
+    CHECK(Near(across(std::tan(fov.left)), -1, 1e-5) && Near(across(std::tan(fov.right)), 1, 1e-5));
+    CHECK(Near(up(std::tan(fov.down)), -1, 1e-5) && Near(up(std::tan(fov.up)), 1, 1e-5));
+    CHECK(out[10] == 0 && out[11] == 1 && out[14] == 10 && out[15] == 0);
+    CHECK(std::all_of(bytes.begin(), bytes.begin() + 16, [](std::uint8_t b) { return b == 0xCD; }) &&
+          std::all_of(bytes.end() - 24, bytes.end(), [](std::uint8_t b) { return b == 0xCD; }));
+    // An orthographic one, as a map is drawn by, and memory that holds none.
+    std::array<T, 16> flat{};
+    flat[0] = flat[5] = flat[10] = T(0.001), flat[15] = T(1);
+    std::memcpy(bytes.data() + 16, flat.data(), sizeof flat);
+    CHECK(headset::SetLens<T>(bytes, headset::LensOf(fov)) == 0);
+}
+
+void TestStandingLens() {
+    const vr::View v = StandingView();
+    for (const vr::Eye& eye : v.eyes) {
+        CheckLens<float>(eye.fov);
+        CheckLens<double>(eye.fov);
+    }
+    std::array<std::uint8_t, 8> few{};
+    CHECK(headset::SetLens<double>(few, headset::LensOf(v.eyes[0].fov)) == 0);
+    // The widest of the four edges, 0.95 radians, to both sides.
+    CHECK(Near(headset::HoldingFovDeg(v), 2 * 0.95 * 180 / 3.14159265358979323846, 1e-3));
+    CHECK(Near(headset::HalfWidth(v.eyes[0].fov), (std::tan(0.95) + std::tan(0.7)) / 2, 1e-5));
+}
+
+void TestStandingMark() {
+    const headset::Place eye{{100, 200, 300}, cu::QuatFromEulerDeg(0, 90, 0)};
+    const vr::Mark mark = headset::MarkAt(eye, {50, 700, 400});
+    CHECK(mark.shown && Near(mark.right, 0.1, 1e-5) && Near(mark.up, 0.2, 1e-5));
+    CHECK(!headset::MarkAt(eye, {50, -300, 400}).shown && !headset::MarkAt(eye, {100, 200.5, 300}).shown);
+}
+
+void TestFindSettings() {
+    const std::array<headset::Planted, 4> planted{{{0, 0.0123f}, {8, 0.0234f}, {20, 0.0345f}, {24, 0.0456f}}};
+    std::vector<std::uint8_t> view(200);
+    const auto put = [&](std::size_t from, int many) {
+        for (int i = 0; i < many; ++i) std::memcpy(view.data() + from + planted[static_cast<std::size_t>(i)].at, &planted[static_cast<std::size_t>(i)].value, 4);
+    };
+    CHECK(!headset::FindSettings(view, planted));
+    put(100, 2);
+    CHECK(!headset::FindSettings(view, planted));
+    put(100, 3);
+    CHECK(headset::FindSettings(view, planted) == 100u);
+    put(40, 4);
+    CHECK(headset::FindSettings(view, planted) == 40u);
+    // The last place it can be in, and one that would reach past the end.
+    std::ranges::fill(view, std::uint8_t{0});
+    put(172, 4);
+    CHECK(headset::FindSettings(view, planted) == 172u);
+    CHECK(!headset::FindSettings(std::span(view).first(196), planted));
+}
+
+void TestFlatFor() {
+    headset::FlatFor f;
+    CHECK(!f.Tell(true, 5000) && !f.Tell(true, 5999) && f.Tell(true, 6000) && f.Tell(true, 9000));
+    CHECK(!f.Tell(false, 9010) && !f.Tell(true, 9020) && !f.Tell(true, 10019) && f.Tell(true, 10020));
+}
+
+// Which frame a picture is of, on the thread that presents it.
+void TestSlotsComing() {
+    constexpr std::uint32_t kBuilds = 1, kPresents = 2;
+    {
+        // One thread: the last that was asked for, and one that was never drawn is left behind by it.
+        eyes::SlotsComing s;
+        CHECK(!s.Presents(true, kBuilds));
+        s.Asked(4, kBuilds);
+        s.Asked(5, kBuilds);
+        CHECK(s.Presents(true, kBuilds) == 5 && !s.Presents(true, kBuilds));
+    }
+    {
+        // Two: the next frame may have been begun by the time this one is presented, or not.
+        eyes::SlotsComing s;
+        s.Asked(4, kBuilds);
+        s.Asked(5, kBuilds);
+        CHECK(s.Presents(true, kPresents) == 4);
+        CHECK(s.Presents(true, kPresents) == 5);
+        s.Asked(6, kBuilds);
+        CHECK(s.Presents(true, kPresents) == 6);
+        // 7 was asked for and not drawn. It is off by one until the builder is ahead again.
+        s.Asked(7, kBuilds);
+        CHECK(!s.Presents(false, kPresents));
+        s.Asked(4, kBuilds);
+        s.Asked(5, kBuilds);
+        CHECK(s.Presents(true, kPresents) == 4 && s.Presents(true, kPresents) == 5);
+    }
+    {
+        // A menu: nothing of what was before it is left, however many were asked for.
+        eyes::SlotsComing s;
+        for (int i = 0; i < 9; ++i) s.Asked(4 + i % 4, kBuilds);
+        CHECK(!s.Presents(false, kPresents) && !s.Presents(false, kPresents) && !s.Presents(true, kPresents));
+        s.Asked(6, kBuilds);
+        CHECK(s.Presents(true, kPresents) == 6);
+    }
+}
+
 // The engine's Draw is looked for as long as 3D is on, and for what follows the head at first only.
 void TestDrawLooks() {
     const auto looks = [](eyes::DrawLooks& d, int calls, bool wanted, bool holds) {
@@ -1034,6 +1234,15 @@ int main() {
     uht::test::Run("TestUnseenScenes", [] { TestUnseenScenes(); });
     uht::test::Run("TestOriginals", [] { TestOriginals(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });
+    uht::test::Run("TestStandingTurns", [] { TestStandingTurns(); });
+    uht::test::Run("TestStandingBase", [] { TestStandingBase(); });
+    uht::test::Run("TestStandingPlaces", [] { TestStandingPlaces(); });
+    uht::test::Run("TestHeadOff", [] { TestHeadOff(); });
+    uht::test::Run("TestSlotsComing", [] { TestSlotsComing(); });
+    uht::test::Run("TestStandingLens", [] { TestStandingLens(); });
+    uht::test::Run("TestStandingMark", [] { TestStandingMark(); });
+    uht::test::Run("TestFindSettings", [] { TestFindSettings(); });
+    uht::test::Run("TestFlatFor", [] { TestFlatFor(); });
     uht::test::Run("TestDrawLooks", [] { TestDrawLooks(); });
     uht::test::Run("TestLooks", [] { TestLooks(); });
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });

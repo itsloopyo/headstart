@@ -13,6 +13,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -22,6 +23,9 @@
 #include <cameraunlock/unreal/ue_reflection.h>
 
 #include "discovery.h"
+#include "headset.h"
+#include "headset_effects.h"
+#include "headset_math.h"
 #include "stereo/stereo_presenter.h"
 #include "stereo/stereo_split_d3d11.h"
 #include "stereo/stereo_split_d3d12.h"
@@ -36,6 +40,10 @@
 // the left half from where the game's camera is, and the right half from Separation to its right with
 // a view state of its own. The canvas Draw was given is left as it is, so the HUD still goes to the
 // back buffer, where SplitD3D11 takes it into a layer by itself.
+//
+// While a VR headset is on, the same two views are the player's own eyes inside the game (headset.h): of the
+// headset's size and not the window's, each from its own place, and with its own edges, which the engine's
+// projection is given as ULocalPlayer::GetProjectionData hands it over.
 namespace uht::eyes {
 
 namespace cu = ::cameraunlock::unreal;
@@ -50,12 +58,14 @@ struct AimedAt {
 };
 using AimFn = std::function<std::optional<AimedAt>(double scaleX, double scaleY)>;
 
+enum class Eye { None, Left, Right };
+
 class Stereo : private EngineSettings {
 public:
-    // `discovery`, `refl` and `code` must outlive it. Throws when the build has none of what it needs
+    // `discovery`, `refl`, `code` and `headset` must outlive it. Throws when the build has none of what it needs
     // that can be told before a frame is drawn. One for the process.
     Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
-           const std::atomic<HWND>& window, AimFn aim);
+           const std::atomic<HWND>& window, AimFn aim, headset::Headset& headset);
     Stereo(const Stereo&) = delete;
     Stereo& operator=(const Stereo&) = delete;
 
@@ -73,12 +83,29 @@ public:
     void See(std::uintptr_t player);
     // Game thread, outside a view call with depth: whether anything of the engine's is held, and giving it all
     // back. What cannot be given back now is still held after, and the call is to be made again.
-    bool Holds() const { return calcEntry_ || kept_.Any(); }
+    bool Holds() const { return HoldsView() || pace_.Any(); }
     void LetGo();
 
     // Game thread: this render call is the right eye's, and where that is from the left's.
-    bool RightEye() const { return rightEye_; }
+    bool RightEye() const { return eye_ == Eye::Right; }
     void ToRightEye(cu::FVector& location, const cu::FRotator& rotation) const;
+
+    // Game thread: from here on what the game presents comes by here, and with VR up goes to the headset. Draw does it too.
+    void Compose();
+
+    // Game thread, once a frame while VR is up: whether the game is in play. What is not is flat, from the next frame on.
+    void InPlay(bool plays) { plays_ = plays; }
+    // Game thread: the player stands inside the frame that is drawn, or between two of them, inside the last.
+    bool Inside() const { return inside_; }
+    // Game thread: the eye whose view is being worked out for a player who stands inside.
+    Eye InsideEye() const { return inside_ && !whole_ ? eye_ : Eye::None; }
+    // Game thread, in every view call of an eye, as the engine takes one thing from the first and another from the
+    // last: `location` is the Location of the MinimalViewInfo handed back, whose place and turn are the eye's by then.
+    void ToEye(std::uintptr_t location);
+    // Game thread, in the left eye's: where both see what the game is aimed at.
+    void MarkAt(const std::array<vr::Mark, 2>& marks) { headset_.MarkAt(HeadsetSlot(), marks); }
+    // Game thread, inside a frame: it is not to be seen after all.
+    void NotSeen() { seen_ = false; }
 
     // While one lives, the player has the whole viewport again: for what is projected inside a view call.
     class Whole {
@@ -109,12 +136,25 @@ private:
     };
 
     using CalcFn = void*(__fastcall*)(std::uintptr_t, void*, void*, void*, void*, void*, int);
+    // GetProjectionData takes fewer: the last of these are its caller's own stack, read and handed on.
+    using LensFn = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
+                                               std::uintptr_t, std::uintptr_t);
+
+    // A frame's slot is the presenter's own in 3D, and one of the headset's after those.
+    static constexpr int kDepthSlots = stereo::PresenterD3D11::kSlots;
+    static constexpr int kSlots = kDepthSlots + headset::Headset::kSlots;
+    int HeadsetSlot() const { return static_cast<int>(*slot_) - kDepthSlots; }
 
     bool Refused();
     void MissedFrame(const std::string& why);
     void Judge(std::optional<std::size_t> slot);
     bool PutCalcBack();
-    bool Prepare(void* viewport);
+    bool PutLensBack();
+    bool HoldsView() const { return calcEntry_ || kept_.Any(); }
+    void HoldPace(bool headset);
+    bool PrepareInside(void* viewport);
+    // `eye` is the size of one eye's picture, or nothing for the window's own.
+    bool Prepare(void* viewport, std::optional<std::array<int, 2>> eye);
     std::uintptr_t MakeSpare();
     std::uintptr_t NewTarget(std::uintptr_t outer, std::int32_t width, std::int32_t height, std::uint8_t format);
     void MakeTarget(int width, int height);
@@ -125,6 +165,9 @@ private:
     void* StandIn(int slot, void* viewport);
     std::optional<std::array<double, 2>> PerspectiveOf(const void* view) const;
     void* Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
+    void* CalcEye(Eye eye, const std::function<void*()>& calc);
+    void LookForLens();
+    void SetLens(const std::array<std::uintptr_t, 3>& handed);
     void CheckViews(std::uintptr_t left, std::uintptr_t right);
     void CheckBarriers();
     std::int32_t Get(const wchar_t* name) override;
@@ -144,6 +187,11 @@ private:
     template <std::size_t N>
     static void* __fastcall CalcDetour(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
     static CalcFn CalcDetourAt(std::size_t i);
+    static constexpr std::size_t kLensDetours = 4;
+    template <std::size_t N>
+    static std::uintptr_t __fastcall LensDetour(std::uintptr_t player, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e,
+                                                std::uintptr_t f, std::uintptr_t g, std::uintptr_t h);
+    static LensFn LensDetourAt(std::size_t i);
     static const void* __fastcall TextureDetour(const void* viewport);
     static bool ComposeFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark);
     static bool ComposeFrame12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
@@ -154,6 +202,7 @@ private:
     const double screenCm_;
     const std::atomic<HWND>& window_;
     const AimFn aim_;
+    headset::Headset& headset_;
 
     stereo::PresenterD3D11 presenter_;
     stereo::SplitD3D11 split_;
@@ -162,9 +211,11 @@ private:
     std::mutex lock_;  // guards refused_
     std::string refused_;
     std::atomic<int> shown_{0};  // the slot whose picture the renderer last asked for
-    std::array<std::atomic<bool>, stereo::PresenterD3D11::kSlots> wipes_{};  // by slot: the engine wipes the back buffer before that frame's HUD
-    Frames<stereo::PresenterD3D11::kSlots> frames_;
+    SlotsComing coming_;         // and those of the frames it is ahead by
+    std::array<std::atomic<bool>, kSlots> wipes_{};  // by slot: the engine wipes the back buffer before that frame's HUD
+    Frames<kSlots> frames_;
     Originals<kCalcDetours> calcs_;
+    Originals<kLensDetours> lenses_;
     Candidates<kCalcDetours> candidates_;  // game thread only
     std::atomic<DWORD> drawing_{0};  // the thread that is in the engine's Draw
 
@@ -192,6 +243,8 @@ private:
     std::size_t calc_ = 0;          // the one of calcs_ that is in calcEntry_
     std::uintptr_t calcEntry_ = 0;  // the vtable entry that points at our detour, or 0
     std::size_t calcSlot_ = 0;      // where in the vtable that is
+    // The vtable as it was before that: a look through it ends at the first entry that is not the module's.
+    std::vector<std::uintptr_t> playerFunctions_;
     std::uintptr_t calcSaid_ = 0;
     Looks calcLooks_;
     std::optional<std::size_t> sizeAt_;
@@ -205,17 +258,37 @@ private:
     Given given_;
     Target target_;
     HeldSettings held_;
+    HeldSettings pace_;
+    unsigned sincePace_ = 0;
     bool composes_ = false;
     bool direct3D12_ = false;
-    bool checked_ = false;     // the two views were seen side by side
-    int checks_ = 0;
+    // Whether the two views were seen side by side, and how often they were not: in 3D, and inside.
+    struct Checked {
+        bool seen = false;
+        int misses = 0;
+    };
+    std::array<Checked, 2> checked_{};
     int fresh_ = 0;            // frames for which the right eye's view state is still new
     // The frame being drawn.
-    std::optional<stereo::Plan> plan_;
+    std::optional<std::size_t> slot_;   // nothing for a flat one
+    std::optional<stereo::Plan> plan_;  // in 3D
     void* into_ = nullptr;  // the viewport the engine's Draw was given: the stand-in, or its own
     FrameViews views_;
-    bool rightEye_ = false;
+    Eye eye_ = Eye::None;
+    bool whole_ = false;  // a Whole lives
     double separation_ = 0;
+
+    // The player inside the game. Game thread only.
+    std::optional<headset::Effects> effects_;
+    bool plays_ = false;
+    bool inside_ = false;
+    bool seen_ = false;    // the frame is fit to be
+    int lensesSet_ = 0;    // projections that were given this eye's edges
+    int lensMisses_ = 0;   // eyes in a row whose projection was not seen
+    std::size_t lens_ = 0;           // the one of lenses_ that is in lensEntry_
+    std::uintptr_t lensEntry_ = 0;   // the vtable entry that points at our detour, or 0
+    bool lensRight_ = false;         // a projection has come through it
+    std::unordered_set<std::uintptr_t> notLens_;
 };
 
 }  // namespace uht::eyes

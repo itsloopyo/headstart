@@ -91,8 +91,8 @@ Trace::Trace(const ue::Discovery& discovery, const cu::Reflection& refl, const p
               settings.complex ? "complex" : "simple");
 }
 
-void Trace::Set(std::uintptr_t pawn, const cu::FVector& eye, std::uintptr_t lineOn) {
-    pawn_ = pawn, eye_ = eye, lineOn_ = lineOn;
+void Trace::Set(std::uintptr_t pawn, const cu::FVector& eye, std::uintptr_t lineOn, double further) {
+    pawn_ = pawn, eye_ = eye, lineOn_ = lineOn, further_ = further;
     // ProcessEvent runs the function on whatever it is handed, so an object
     // the function is not a member of is never handed to it.
     if (lineOn_ && settings_.line && !refl_->IsA(refl_->Objs().Class(lineOn_), lineClass_)) {
@@ -230,7 +230,7 @@ LeanObstruction Trace::Query(void* self, const Vec3&, const Vec3& direction, flo
     auto* t = static_cast<Trace*>(self);
     LeanObstruction o;
     if (t->settings_.line) {
-        const auto standoff = static_cast<float>(t->settings_.radiusCm);
+        const auto standoff = static_cast<float>(t->settings_.radiusCm + t->further_);
         const double length = ue3lean::TraceLength(maxDistance, standoff);
         const cu::FVector& eye = t->eye_;
         const GameCast c = t->GameLine(eye, {eye.X + direction.x * length, eye.Y + direction.y * length, eye.Z + direction.z * length});
@@ -248,7 +248,7 @@ LeanObstruction Trace::Query(void* self, const Vec3&, const Vec3& direction, flo
     // and the wall would vanish (what-remains-of-edith-finch-headtracking
     // src/lean_trace.cpp:168-180, the-vanishing-of-ethan-carter-redux-headtracking
     // src/engine_trace.cpp:224-234).
-    const Hit h = t->Sweep(direction, maxDistance, t->settings_.radiusCm);
+    const Hit h = t->Sweep(direction, maxDistance, t->settings_.radiusCm + t->further_);
     o.blocked = h.blocked;
     o.distance = h.inside ? 0.0f : static_cast<float>(h.distance);
     return o;
