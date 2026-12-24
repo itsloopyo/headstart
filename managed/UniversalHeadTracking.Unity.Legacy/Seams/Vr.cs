@@ -16,6 +16,7 @@ namespace UniversalHeadTracking.Unity
     {
         public Vr(Transform under, TypeIndex types, Func<string> refusal) { }
 
+        public IComposer Composer { set { } }
         public bool Up => false;
         public bool KnowsHead => false;
         public Vector3 Head => Vector3.zero;

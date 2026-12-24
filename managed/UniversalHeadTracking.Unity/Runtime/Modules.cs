@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using UniversalHeadTracking.Unity.Pose;
 using UniversalHeadTracking.Unity.Profiles;
+using UnityEngine;
 
 namespace UniversalHeadTracking.Unity.Runtime
 {
@@ -91,6 +92,26 @@ namespace UniversalHeadTracking.Unity.Runtime
         public virtual void AfterRender() { }
 
         public virtual void Dispose() { }
+    }
+
+    /// <summary>
+    /// A module of a game that makes its picture by hand: one of its scripts has the player's cameras draw into
+    /// textures, works on those and lays the result over the screen, so drawing the cameras on the screen from an eye
+    /// gives no whole picture. VR has the module make it instead.
+    /// </summary>
+    public interface IComposer
+    {
+        /// <summary>
+        /// Adds the cameras that draw the scene, the player's among them, and those that draw the HUD over it. None while
+        /// the game does not make its picture so.
+        /// </summary>
+        void Collect(List<Camera> scene, List<Camera> hud);
+
+        /// <summary>The whole picture without the HUD, seen from where the cameras are.</summary>
+        void DrawScene(RenderTexture into, int width, int height);
+
+        /// <summary>The HUD, on the screen.</summary>
+        void DrawHud();
     }
 
     public static class ModuleRegistry

@@ -33,8 +33,12 @@ namespace UniversalHeadTracking.Unity
         // What draws from the player's view, in the order it draws: what draws into textures for the scene's cameras, and those.
         private readonly List<Camera> _views = new List<Camera>();
         private readonly List<bool> _toScreen = new List<bool>();
-        // Those of them that are off for the game's own frame.
+        // Those of them, or a composer's on the screen, that are off for the game's own frame.
         private readonly List<Camera> _resting = new List<Camera>();
+        // The HUD's cameras that the composer draws.
+        private readonly List<Camera> _hud = new List<Camera>();
+        // The composer makes this frame's picture.
+        private bool _composed;
         private readonly HashSet<string> _said = new HashSet<string>();
         private readonly Func<float, float, Matrix4x4>[] _lenses = new Func<float, float, Matrix4x4>[2];
         // From here on, made once VR first comes up.
@@ -46,7 +50,7 @@ namespace UniversalHeadTracking.Unity
         private PipelineUi _pipelineUi;
         private CameraStacks _stacks;
         private Action _sayWhatMoved;
-        // What _samples said when the textures were made.
+        // What _samples said when the textures were made, and 1 for a composer.
         private int _antiAliasing;
         // The cameras _said was last asked about.
         private int _asked;
@@ -88,6 +92,9 @@ namespace UniversalHeadTracking.Unity
                 };
             }
         }
+
+        /// <summary>The module that makes the picture in a game that does so by hand, null in any other.</summary>
+        public IComposer Composer { private get; set; }
 
         /// <summary>VR is up, and what the game draws goes to the headset.</summary>
         public bool Up { get; private set; }
@@ -189,8 +196,9 @@ namespace UniversalHeadTracking.Unity
             _screen.Collect(_clear);
             if (_pipeline == null && _screen.OnePicture) _screen.RaiseHud();
             StereoLayers layers = StereoLayers.Of(_screen.Depths, _screen.Flat);
-            int scene = !_screen.OnePicture ? 0 : layers.Scene == 0 || _pipeline == null ? layers.Scene : _screen.All.Count;
-            CollectViews(rig, scene);
+            _composed = Compose();
+            int scene = _composed ? _screen.All.Count : !_screen.OnePicture ? 0 : layers.Scene == 0 || _pipeline == null ? layers.Scene : _screen.All.Count;
+            if (!_composed) CollectViews(rig, scene);
             bool ours = _views.Contains(rig.Camera);
             Say(scene, ours);
             if (!ours)
@@ -202,15 +210,35 @@ namespace UniversalHeadTracking.Unity
             _temporal.Hold(_views);
             _pipelineUi?.Take();
             for (int i = scene; i < _screen.All.Count; i++) _screen.TakeOffHdr(_screen.All[i]);
-            foreach (Camera c in _views)
-            {
-                c.enabled = false;
-                _resting.Add(c);
-            }
+            foreach (Camera c in _hud) _screen.TakeOffHdr(c);
+            Rest(_views);
+            if (_composed) Rest(_screen.All);
             if (_clear == null) _clear = MakeClear();
             _clear.depth = layers.SplitDepth;
             _clear.enabled = true;
             return true;
+        }
+
+        private void Rest(List<Camera> cameras)
+        {
+            foreach (Camera c in cameras)
+            {
+                if (!c.enabled) continue;
+                c.enabled = false;
+                _resting.Add(c);
+            }
+        }
+
+        // Asks the composer which cameras draw. False where it makes no picture now.
+        private bool Compose()
+        {
+            _hud.Clear();
+            if (Composer == null) return false;
+            _views.Clear();
+            _toScreen.Clear();
+            Composer.Collect(_views, _hud);
+            foreach (Camera _ in _views) _toScreen.Add(false);
+            return _views.Count > 0;
         }
 
         /// <summary>Before each camera draws.</summary>
@@ -257,12 +285,14 @@ namespace UniversalHeadTracking.Unity
             int asked = scene * 2 + (ours ? 1 : 0);
             foreach (Camera c in _views) asked = asked * 31 + c.GetInstanceID();
             foreach (Camera c in _screen.All) asked = asked * 31 + c.GetInstanceID();
+            foreach (Camera c in _hud) asked = asked * 31 + c.GetInstanceID();
             if (asked == _asked) return;
             _asked = asked;
             var views = new List<string>();
             var hud = new List<string>();
-            for (int i = 0; i < _views.Count; i++) views.Add(_views[i].name + (!_toScreen[i] ? " (into a texture)" : _screen.Flat[_screen.All.IndexOf(_views[i])] ? " (flat, over each eye)" : ""));
+            for (int i = 0; i < _views.Count; i++) views.Add(_views[i].name + (_composed ? " (by hand)" : !_toScreen[i] ? " (into a texture)" : _screen.Flat[_screen.All.IndexOf(_views[i])] ? " (flat, over each eye)" : ""));
             for (int i = scene; i < _screen.All.Count; i++) hud.Add(_screen.All[i].name);
+            foreach (Camera c in _hud) hud.Add(c.name);
             string line = scene == 0
                 ? "vr: no camera draws a scene across the screen, so the picture is flat; the cameras: " + string.Join(", ", hud.ToArray())
                 : !ours ? "vr: the scene is not drawn by the camera the head moves, so the picture is flat; what draws it: " + string.Join(", ", views.ToArray())
@@ -303,6 +333,7 @@ namespace UniversalHeadTracking.Unity
         /// </summary>
         public bool StillDraws(CameraRig rig)
         {
+            if (_composed) return Compose() && _views.Contains(rig.Camera);
             for (int i = _views.Count - 1; i >= 0; i--)
             {
                 if (_views[i] != null && _views[i].isActiveAndEnabled) continue;
@@ -336,16 +367,8 @@ namespace UniversalHeadTracking.Unity
                     rig.LookFrom(seen.Position, seen.Rotation, _lenses[eye], FieldOfView(eye, (float)width / height));
                     eachEye();
                     _sayWhatMoved?.Invoke();
-                    foreach (Camera c in _views)
-                    {
-                        if (c == null) return false;
-                        if (_stacks != null)
-                        {
-                            if (_stacks.DrawnWithAnother(c)) continue;
-                            _stacks.EmitCanvases(c);
-                        }
-                        c.Render();
-                    }
+                    if (_composed) Composer.DrawScene(_eyes.Target(eye), width, height);
+                    else if (!DrawViews()) return false;
                     rig.EndEye();
                     _eyes.Drew(eye);
                 }
@@ -361,9 +384,26 @@ namespace UniversalHeadTracking.Unity
             }
         }
 
+        // False if one is gone.
+        private bool DrawViews()
+        {
+            foreach (Camera c in _views)
+            {
+                if (c == null) return false;
+                if (_stacks != null)
+                {
+                    if (_stacks.DrawnWithAnother(c)) continue;
+                    _stacks.EmitCanvases(c);
+                }
+                c.Render();
+            }
+            return true;
+        }
+
         /// <summary>Hands over what DrawEyes drew and the HUD that is on the screen, with a mark where the game is aimed.</summary>
         public void ShowWorld(bool aimed, Vector3 aim)
         {
+            if (_composed) Composer.DrawHud();
             RenderTextures.BindScreen();
             _issue(_events, World(_eyes.Left, _eyes.Right, aimed, ref aim));
         }
@@ -386,7 +426,8 @@ namespace UniversalHeadTracking.Unity
 
         private void MatchTextures(CameraRig rig)
         {
-            int antiAliasing = _samples();
+            // A composer copies its picture into them.
+            int antiAliasing = _composed ? 1 : _samples();
             if (antiAliasing == _antiAliasing && _eyes.Fit(_seen.Width, _seen.Height)) return;
             // Deferred lighting has one sample to a pixel whatever the texture holds.
             bool deferred = false;

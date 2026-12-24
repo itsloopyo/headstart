@@ -25,6 +25,13 @@ reason = "player camera not in control"
 [apply]
 mode = "view_matrix"
 
+# In VR each eye's picture is made with the game's own CameraCompositor: its OnPreCull has Camera.main draw into
+# m_mainSceneRT by hand, runs the effects of its two containers there and copies that to the screen before the HUD's
+# cameras (Assembly-CSharp, CameraCompositor.OnPreCull). Drawn as any camera, it left the whole flat picture on the HUD's
+# panel in front of the player (rig, 2026-12-24).
+[[module]]
+name = "unity.gone_home.compositor"
+
 [position]
 basis = "view"
 

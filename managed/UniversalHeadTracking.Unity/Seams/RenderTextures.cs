@@ -31,6 +31,11 @@ namespace UniversalHeadTracking.Unity
             Clear(true, true, to);
         }
 
+        private static readonly MethodInfo Copies = typeof(Camera).Assembly.GetType("UnityEngine.Graphics").GetMethod("Blit", new[] { typeof(Texture), typeof(RenderTexture) });
+
+        /// <summary>Copies all of a texture over all of another.</summary>
+        public static void Copy(RenderTexture from, RenderTexture to) => Copies.Invoke(null, new object[] { from, to });
+
         /// <summary>The static method of that name that `T` can call, null without one.</summary>
         public static T Bind<T>(Type on, string method) where T : class
         {
