@@ -655,8 +655,6 @@ namespace UniversalHeadTracking.Unity
             catch (Exception e)
             {
                 LogFirst("frame tick", e);
-                // PrepareVr may not have run, and what it found is the last frame's.
-                _rig.Inside = false;
                 throw;
             }
         }

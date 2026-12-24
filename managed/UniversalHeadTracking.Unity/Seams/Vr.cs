@@ -39,6 +39,18 @@ namespace UniversalHeadTracking.Unity
         private readonly IntPtr[] _natives = new IntPtr[2];
         private readonly Func<float, float, Matrix4x4>[] _lenses = new Func<float, float, Matrix4x4>[2];
         private int _width, _height;
+        // Bound once VR draws, so that a game without them has all else.
+        private static class Textures
+        {
+            // The samples to a pixel of the game's own screen.
+            public static readonly Func<int> AntiAliasing =
+                (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), typeof(QualitySettings).GetProperty("antiAliasing").GetGetMethod());
+
+            // Whether its Direct3D texture is there still.
+            public static readonly Func<RenderTexture, bool> IsCreated =
+                (Func<RenderTexture, bool>)Delegate.CreateDelegate(typeof(Func<RenderTexture, bool>), typeof(RenderTexture).GetMethod("IsCreated"));
+        }
+
         // The game's own setting that the textures were made by.
         private int _antiAliasing;
         // The cameras _said was last asked about.
@@ -115,7 +127,7 @@ namespace UniversalHeadTracking.Unity
                 if (refusal != null)
                 {
                     _failed = true;
-                    Log.Line("vr: the player cannot be inside this game: " + refusal + ". Its 3D goes on, and its view goes by the head tracker");
+                    Log.Line("vr: the player cannot be inside this game: " + refusal + "; it is drawn as without a VR headset");
                     return;
                 }
                 MethodInfo m = typeof(GL).GetMethod("IssuePluginEvent", new[] { typeof(IntPtr), typeof(int) })
@@ -132,12 +144,18 @@ namespace UniversalHeadTracking.Unity
         {
             if (!Up) return;
             Up = false;
-            GiveBack();
-            _frameRate.GiveBack();
-            if (_clear != null) UnityEngine.Object.Destroy(_clear.gameObject);
-            _clear = null;
-            DropTextures();
-            _issue(_events, End());
+            try
+            {
+                GiveBack();
+                _frameRate.GiveBack();
+                if (_clear != null) UnityEngine.Object.Destroy(_clear.gameObject);
+                _clear = null;
+                DropTextures();
+            }
+            finally
+            {
+                _issue(_events, End());
+            }
             Log.Line("vr: down, the game's picture is on its own screen again");
         }
 
@@ -321,8 +339,8 @@ namespace UniversalHeadTracking.Unity
 
         private void MatchTextures(CameraRig rig)
         {
-            int antiAliasing = RenderTextures.AntiAliasing();
-            if (_width == _seen.Width && _height == _seen.Height && antiAliasing == _antiAliasing && RenderTextures.IsCreated(_eyes[0]) && RenderTextures.IsCreated(_eyes[1])) return;
+            int antiAliasing = Textures.AntiAliasing();
+            if (_width == _seen.Width && _height == _seen.Height && antiAliasing == _antiAliasing && Textures.IsCreated(_eyes[0]) && Textures.IsCreated(_eyes[1])) return;
             DropTextures();
             // Deferred lighting has one sample to a pixel whatever the texture holds.
             bool deferred = false;
@@ -366,7 +384,8 @@ namespace UniversalHeadTracking.Unity
         public void Fail(Exception e)
         {
             _failed = true;
-            Log.Line("vr: a step of the frame threw " + e.GetType().Name + ": " + e.Message + "; the headset gets nothing more from this game until it is started again");
+            // Where no headset has been, there is nothing to say of one.
+            if (_seen.Width > 0) Log.Line("vr: a step of the frame threw " + e.GetType().Name + ": " + e.Message + "; the headset gets nothing more from this game until it is started again");
             Stop();
         }
 

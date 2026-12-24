@@ -12,14 +12,6 @@ namespace UniversalHeadTracking.Unity
     {
         private static readonly PropertyInfo Active = typeof(RenderTexture).GetProperty("active", BindingFlags.Public | BindingFlags.Static);
 
-        /// <summary>QualitySettings.antiAliasing, the samples to a pixel of the game's own screen.</summary>
-        public static readonly Func<int> AntiAliasing =
-            (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), typeof(QualitySettings).GetProperty("antiAliasing").GetGetMethod());
-
-        /// <summary>Whether its Direct3D texture is there still.</summary>
-        public static readonly Func<RenderTexture, bool> IsCreated =
-            (Func<RenderTexture, bool>)Delegate.CreateDelegate(typeof(Func<RenderTexture, bool>), typeof(RenderTexture).GetMethod("IsCreated"));
-
         /// <summary>Has Unity bind the game's screen, and resolve the texture that was drawn into before.</summary>
         public static void BindScreen() => Active.SetValue(null, null, null);
 

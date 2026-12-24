@@ -64,6 +64,7 @@ std::atomic<bool> g_failed{false};
 // The render thread's.
 vr::PublisherD3D11* g_publisher = nullptr;
 bool g_showing = false;
+bool g_paceSaid = false;
 
 void Fail(const std::exception& e) {
     if (!g_failed.exchange(true)) log::Line("vr: %s; the headset gets nothing more from this game until it is started again", e.what());
@@ -109,6 +110,10 @@ void Show(const Frame& frame) {
     g_publisher->Show(drawn);
     // The headset sets the pace, and the monitor's may be slower.
     view::PresentUnsynced(true);
+    if (!g_paceSaid && view::AimMarkerSettled() && !view::AimMarkerDraws()) {
+        g_paceSaid = true;
+        log::Line("vr: the overlay did not install, so with vsync on in the game the headset gets no more pictures than the monitor does");
+    }
 }
 
 void LetGo() {

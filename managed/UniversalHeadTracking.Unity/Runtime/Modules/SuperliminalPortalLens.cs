@@ -35,7 +35,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             catch (Exception e) when (e is InvalidOperationException || e is MissingMemberException)
             {
                 // Head tracking without a headset does without it.
-                Log.Line("module: unity.superliminal.portal_lens is off, so portals look wrong in a VR headset: " + e.Message);
+                Log.Line("module: unity.superliminal.portal_lens does nothing, so portals look wrong in a VR headset: " + e.Message);
             }
         }
 
@@ -45,10 +45,11 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             if (!Array.Exists(place.GetParameters(), p => p.Name == "exitPortalCamera" && p.ParameterType == typeof(Camera)))
                 throw new MissingMethodException("PortalHelper", "PlacePortalCamera(... Camera exitPortalCamera ...)");
             Type manager = GameType("PortalManager");
+            MethodInfo update = Method(manager, "LateUpdate");
             _cut = Field(manager, "OptimizePostProcessing");
             _instance = this;
             _harmony.Patch(place, postfix: Own(nameof(Placed)));
-            _harmony.Patch(Method(manager, "LateUpdate"), prefix: Own(nameof(Uncut)), finalizer: Own(nameof(CutAgain)));
+            _harmony.Patch(update, prefix: Own(nameof(Uncut)), finalizer: Own(nameof(CutAgain)));
         }
 
         private static HarmonyMethod Own(string name) => new HarmonyMethod(typeof(SuperliminalPortalLens).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static));
