@@ -28,6 +28,7 @@
 #endif
 #include "feature_log.h"
 #include "first_person.h"
+#include "frame_ends.h"
 #include "frame_hooks.h"
 #include "game_fov.h"
 #include "gates.h"
@@ -208,7 +209,7 @@ public:
         if (failed_ || Scopes::Running()) return;
         Guarded([this, now] {
             const int frame = engine_.FrameCount();
-            if (frame == frame_ || (!now && stereo_ && stereo_->Waits(frame))) return;
+            if (frame == frame_ || (!now && stereo_ && stereo_->Wanted() && frameEnds_.Awaits(frame))) return;
             frame_ = frame;
             // The last frame's pose stays on if no camera rendered to take it off.
             if (framePose_) UndoAll();
@@ -262,10 +263,12 @@ public:
     }
 
     void LateUpdated() override {
-        InStereo([](Stereo& s) { s.LateUpdated(); });
+        if (!failed_) Guarded([this] { frameEnds_.LateUpdated(); });
     }
 
     void FrameDrawn() override {
+        if (failed_) return;
+        Guarded([this] { frameEnds_.Drawn(); });
         InStereo([this](Stereo& s) {
             s.FrameDrawn([this] {
                 if (framePose_) ApplyForWholeRender();
@@ -346,7 +349,7 @@ private:
     void BeginStereo() {
         if (!stereoLooked_) {
             stereoLooked_ = true;
-            stereo_ = Stereo::Create(rt_, engine_, profile_.stereo, RendererName(), pipeline_);
+            stereo_ = Stereo::Create(rt_, engine_, frameEnds_, profile_.stereo, RendererName(), pipeline_);
         }
         InStereo([this](Stereo& s) {
             s.BeginFrame([this] {
@@ -1240,6 +1243,8 @@ private:
     bool stereoLooked_ = false;
     bool stereoAimLooked_ = false;
     bool stereoAim_ = false;
+
+    FrameEnds frameEnds_{rt_, engine_};
 
     // How the pose goes on a camera, fixed at startup.
     std::string pipeline_;

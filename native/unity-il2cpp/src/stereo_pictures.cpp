@@ -62,12 +62,7 @@ void StereoPictures::HudWrites(stereo::HudLayer hud) { g_presenter->HudWrites(hu
 
 stereo::Depth StereoPictures::AimAt(int slot, float x, float y, double distance) { return g_presenter->AimAt(slot, x, y, distance); }
 
-void StereoPictures::SplitAt(float depth, const std::vector<il::Object*>& hud) {
-    for (il::Object* cam : hud) {
-        if (!engine_.Hdr(cam)) continue;
-        engine_.SetHdr(cam, false);
-        hdr_.push_back({cam, GcHold(rt_.Api(), cam)});
-    }
+void StereoPictures::SplitAt(float depth) {
     if (!split_ || rt_.Destroyed(split_)) {
         split_ = engine_.MakeEmptyCamera();
         splitHold_ = GcHold(rt_.Api(), split_);
@@ -81,12 +76,6 @@ void StereoPictures::SplitAt(float depth, const std::vector<il::Object*>& hud) {
 void StereoPictures::Rest() {
     if (splitOn_ && !rt_.Destroyed(split_)) engine_.SetEnabled(split_, false);
     splitOn_ = false;
-}
-
-void StereoPictures::GiveBack() {
-    for (const Hdr& h : hdr_)
-        if (!rt_.Destroyed(h.cam)) engine_.SetHdr(h.cam, true);
-    hdr_.clear();
 }
 
 void StereoPictures::Flat() const {

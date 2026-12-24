@@ -3,8 +3,6 @@
 
 #include "stereo.h"
 
-#include <Windows.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -24,23 +22,11 @@ namespace {
 namespace log = ::cameraunlock::logging;
 using Step = StereoPictures::Step;
 
-// A camera that draws the UI layer (5) alone.
-constexpr int kUiLayerOnly = 1 << 5;
-// UniversalAdditionalCameraData's CameraRenderType.Overlay.
-constexpr int kUrpOverlay = 1;
-// How often the game's player loop is looked at while the frame's end does not come.
-constexpr unsigned long long kWatchEveryMs = 1000;
-
-template <class T>
-T& FieldIn(const il::Api& api, il::Object* o, il::Field* f) {
-    return *reinterpret_cast<T*>(reinterpret_cast<char*>(o) + api.field_get_offset(f));
-}
-
 bool Same(const Vector3& a, const Vector3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 
 }  // namespace
 
-std::unique_ptr<Stereo> Stereo::Create(Runtime& rt, Engine& engine, const profile::Stereo& section, const std::string& renderer,
+std::unique_ptr<Stereo> Stereo::Create(Runtime& rt, Engine& engine, FrameEnds& ends, const profile::Stereo& section, const std::string& renderer,
                                        const std::string& pipeline) {
     std::string why;
     std::unique_ptr<Stereo> made;
@@ -51,7 +37,7 @@ std::unique_ptr<Stereo> Stereo::Create(Runtime& rt, Engine& engine, const profil
             StereoEngine calls(rt, engine);
             RequireFrameEnds(rt, !pipeline.empty());
             if (calls.Missing().empty()) {
-                made.reset(new Stereo(rt, engine, std::move(calls), section.screenM, renderer, pipeline));
+                made.reset(new Stereo(rt, engine, ends, std::move(calls), section.screenM, renderer, pipeline));
                 why = made->pictures_.Refused();
                 if (!why.empty()) made.reset();
             } else {
@@ -68,50 +54,20 @@ std::unique_ptr<Stereo> Stereo::Create(Runtime& rt, Engine& engine, const profil
     return made;
 }
 
-Stereo::Stereo(Runtime& rt, Engine& engine, StereoEngine calls, double screenM, const std::string& renderer, const std::string& pipeline)
+Stereo::Stereo(Runtime& rt, Engine& engine, FrameEnds& ends, StereoEngine calls, double screenM, const std::string& renderer, const std::string& pipeline)
     : rt_(rt),
       engine_(engine),
+      ends_(ends),
       calls_(std::move(calls)),
       pictures_(rt, calls_, renderer),
       screenM_(screenM),
       scriptable_(!pipeline.empty()),
-      hdrp_(pipeline.find("HDRenderPipeline") != std::string::npos) {
+      hdrp_(pipeline.find("HDRenderPipeline") != std::string::npos),
+      screen_(rt, engine, calls_) {
     if (!scriptable_) return;
-    if (il::Class* features = rt.Find("UnityEngine.Rendering.SupportedRenderingFeatures")) {
-        drawsUi_ = rt.FieldOf(features, "<rendersUIOverlay>k__BackingField", false);
-        if (drawsUi_) features_ = rt.RequireMethod(features, "get_active", {}, true);
-    }
-    cameraData_ = rt.Find("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData");
-    if (cameraData_) cameraKind_ = rt.FieldOf(cameraData_, "m_CameraType", false);
-    if (!cameraKind_) return;
-    cameraStack_ = rt.FieldOf(cameraData_, "m_Cameras", false);
-    if (cameraStack_)
-        emitCanvases_ = StaticMember::Find(rt, rt.Find("UnityEngine.Rendering.ScriptableRenderContext"), "EmitGeometryForCamera", {"UnityEngine.Camera"},
-                                           "UnityEngine.Rendering.ScriptableRenderContext::EmitGeometryForCamera");
-    if (!emitCanvases_) log::Line("3d: this Unity cannot give a stacked camera its canvases again, so what they show is in the left eye alone");
+    pipelineUi_ = std::make_unique<PipelineUi>(rt);
+    stacks_ = std::make_unique<CameraStacks>(rt, engine, calls_, "3d");
 }
-
-bool Stereo::Ready(const std::function<void()>& start) {
-    if (!started_) {
-        started_ = true;
-        start();
-        pictures_.HudWrites({calls_.Linear(), UiAlphaSquared(rt_)});
-        if (scriptable_) WatchPipelineEnd(rt_);
-        pictures_.Show();
-    }
-    if (MayBegin(engine_.FrameCount(), lateUpdatedIn_, drawnIn_)) return true;
-    // The first frame, or a game that has set a player loop of its own since.
-    if (GetTickCount64() < watchAgain_) return false;
-    watchAgain_ = GetTickCount64() + kWatchEveryMs;
-    if (!WatchLoop(rt_)) return false;
-    if (!std::exchange(watched_, true)) log::Line("hook: the player loop, after the scripts' LateUpdate and after PostLateUpdate.FinishFrameRendering");
-    else if (!std::exchange(saidPutBack_, true)) log::Line("3d: the game has set a player loop of its own, so 3D's places in it are put back");
-    return false;
-}
-
-void Stereo::LateUpdated() { lateUpdatedIn_ = engine_.FrameCount(); }
-
-bool Stereo::Waits(int frame) { return !stopped_ && AwaitsLateUpdate(frame, lateUpdatedIn_, drawnIn_) && pictures_.Wanted(); }
 
 void Stereo::BeginFrame(const std::function<void()>& start) {
     // The last frame's, where it never came to its end.
@@ -119,7 +75,15 @@ void Stereo::BeginFrame(const std::function<void()>& start) {
     tookLeft_ = false;
     slot_ = -1;
     std::optional<stereo::Plan> plan;
-    if (!stopped_ && pictures_.Wanted() && Ready(start)) plan = pictures_.Begin(screenM_);
+    if (Wanted()) {
+        if (!std::exchange(started_, true)) {
+            start();
+            pictures_.HudWrites({calls_.Linear(), UiAlphaSquared(rt_)});
+            if (scriptable_) WatchPipelineEnd(rt_);
+            pictures_.Show();
+        }
+        if (ends_.Ready()) plan = pictures_.Begin(screenM_);
+    }
     if (!plan) {
         Off();
         if (!pictures_.Wanted()) pictures_.LetGo();
@@ -127,12 +91,13 @@ void Stereo::BeginFrame(const std::function<void()>& start) {
     }
     slot_ = plan->slot;
     plan_ = *plan;
-    Collect();
-    if (!scriptable_ && onePicture_) RaiseHud();
-    const StereoLayers layers = StereoLayers::Of(depths_, flat_);
+    screen_.Collect(pictures_.Split());
+    if (!scriptable_ && screen_.OnePicture()) screen_.RaiseHud();
+    const StereoLayers layers = StereoLayers::Of(screen_.Depths(), screen_.Flat());
+    const std::vector<il::Object*>& cameras = screen_.All();
     // A scriptable pipeline draws the HUD's cameras into the scene's picture.
-    scene_ = layers.scene == 0 || !scriptable_ ? layers.scene : cameras_.size();
-    if (!onePicture_) scene_ = 0;
+    scene_ = layers.scene == 0 || !scriptable_ ? layers.scene : cameras.size();
+    if (!screen_.OnePicture()) scene_ = 0;
     Say();
     if (scene_ == 0) {
         pictures_.Flat();
@@ -140,9 +105,13 @@ void Stereo::BeginFrame(const std::function<void()>& start) {
         return;
     }
     if (!temporal_) temporal_ = std::make_unique<TemporalEffects>(rt_, engine_);
-    temporal_->Hold(cameras_);
-    if (scriptable_) TakePipelineUi();
-    else pictures_.SplitAt(layers.splitDepth, {cameras_.begin() + static_cast<std::ptrdiff_t>(scene_), cameras_.end()});
+    temporal_->Hold(cameras);
+    if (scriptable_) {
+        pipelineUi_->Take();
+        return;
+    }
+    for (std::size_t i = scene_; i < cameras.size(); ++i) screen_.TakeOffHdr(cameras[i]);
+    pictures_.SplitAt(layers.splitDepth);
 }
 
 void Stereo::AimAt(float x, float y, float distance) {
@@ -151,14 +120,15 @@ void Stereo::AimAt(float x, float y, float distance) {
 
 // Which cameras are drawn for each eye, once for each such set: the first thing to know of a picture that is flat.
 void Stereo::Say() {
-    if (!said_.insert(scene_ * 1000 + cameras_.size()).second) return;
+    const std::vector<il::Object*>& cameras = screen_.All();
+    if (!said_.insert(scene_ * 1000 + cameras.size()).second) return;
     std::string scene, hud;
-    for (std::size_t i = 0; i < cameras_.size(); ++i) {
+    for (std::size_t i = 0; i < cameras.size(); ++i) {
         std::string& to = i < scene_ ? scene : hud;
-        to += (to.empty() ? "" : ", ") + engine_.Name(cameras_[i]) + (flat_[i] ? " (flat)" : "");
+        to += (to.empty() ? "" : ", ") + engine_.Name(cameras[i]) + (screen_.Flat()[i] ? " (flat)" : "");
     }
     if (scene_ == 0)
-        log::Line("3d: the cameras draw no one scene across the screen, so the picture is flat; of %zu: %s", cameras_.size(), hud.c_str());
+        log::Line("3d: the cameras draw no one scene across the screen, so the picture is flat; of %zu: %s", cameras.size(), hud.c_str());
     else
         log::Line("3d: drawn for each eye: %s; the HUD's: %s", scene.c_str(), hud.empty() ? "none" : hud.c_str());
 }
@@ -171,66 +141,18 @@ void Stereo::Off() {
 // What the game has for itself between two frames.
 void Stereo::GiveBack() {
     if (temporal_) temporal_->Release();
-    if (std::exchange(tookUi_, false)) FieldIn<bool>(rt_.Api(), Call<il::Object*>(features_), drawsUi_) = true;
-    for (const Raised& r : raised_)
-        if (!rt_.Destroyed(r.cam) && calls_.Depth(r.cam) == r.over) calls_.SetDepth(r.cam, r.depth);
-    raised_.clear();
-    pictures_.GiveBack();
-}
-
-// Before each camera draws as well: URP takes them back every time it is asked to render.
-void Stereo::TakePipelineUi() {
-    if (!drawsUi_) return;
-    bool& draws = FieldIn<bool>(rt_.Api(), Call<il::Object*>(features_), drawsUi_);
-    if (!draws) return;
-    draws = false;
-    tookUi_ = true;
-}
-
-void Stereo::Collect() {
-    cameras_.clear();
-    depths_.clear();
-    flat_.clear();
-    views_.clear();
-    for (il::Object* c : calls_.Cameras(camerasHold_)) {
-        if (pictures_.Splits(c) || !calls_.ToScreen(c)) continue;
-        const float depth = calls_.Depth(c);
-        std::ptrdiff_t at = std::ssize(cameras_);
-        while (at > 0 && depths_[at - 1] > depth) --at;
-        const bool flat = engine_.Orthographic(c) || calls_.CullingMask(c) == kUiLayerOnly;
-        cameras_.insert(cameras_.begin() + at, c);
-        depths_.insert(depths_.begin() + at, depth);
-        flat_.insert(flat_.begin() + at, flat);
-        if (!flat) views_.push_back(calls_.Rect(c));
-    }
-    onePicture_ = OnePicture(views_);
-}
-
-void Stereo::RaiseHud() {
-    float over = 0;
-    for (std::ptrdiff_t at; (at = HudUnderScene(depths_, flat_, over)) >= 0;) {
-        il::Object* c = cameras_[static_cast<std::size_t>(at)];
-        raised_.push_back({c, depths_[static_cast<std::size_t>(at)], over, GcHold(rt_.Api(), c)});
-        calls_.SetDepth(c, over);
-        cameras_.erase(cameras_.begin() + at);
-        depths_.erase(depths_.begin() + at);
-        flat_.erase(flat_.begin() + at);
-        std::ptrdiff_t to = std::ssize(depths_);
-        while (depths_[static_cast<std::size_t>(to - 1)] > over) --to;
-        cameras_.insert(cameras_.begin() + to, c);
-        depths_.insert(depths_.begin() + to, over);
-        flat_.insert(flat_.begin() + to, true);
-    }
+    if (pipelineUi_) pipelineUi_->GiveBack();
+    screen_.GiveBack();
 }
 
 void Stereo::BeforeCamera(il::Object* cam) {
-    if (On() && scriptable_) TakePipelineUi();
+    if (On() && scriptable_) pipelineUi_->Take();
     if (secondEye_ && !hdrp_ && !moved_) Move(cam);
 }
 
 void Stereo::AfterCamera(il::Object* cam) {
     if (!hdrp_ && moved_ && cam == moved_) PutBack();
-    if (secondEye_ || !On() || !pictures_.Splits(cam)) return;
+    if (secondEye_ || !On() || cam != pictures_.Split()) return;
     pictures_.Take(Step::Left, slot_);
     tookLeft_ = true;
 }
@@ -238,8 +160,9 @@ void Stereo::AfterCamera(il::Object* cam) {
 // Rounds of other cameras come too: a mirror's, a map's, ours of the second eye.
 void Stereo::PipelineDrew(il::Object* cameras) {
     if (secondEye_ || !On() || tookLeft_) return;
+    const std::vector<il::Object*>& ours = screen_.All();
     for (const Value& c : rt_.Items({cameras, cameras->klass})) {
-        if (std::find(cameras_.begin(), cameras_.end(), c.object) == cameras_.end()) continue;
+        if (std::find(ours.begin(), ours.end(), c.object) == ours.end()) continue;
         pictures_.Take(Step::Left, slot_);
         tookLeft_ = true;
         return;
@@ -247,7 +170,6 @@ void Stereo::PipelineDrew(il::Object* cameras) {
 }
 
 void Stereo::FrameDrawn(const std::function<void()>& poseAgain) {
-    drawnIn_ = engine_.FrameCount();
     if (On() && tookLeft_) DrawRight(poseAgain);
     else if (On()) pictures_.Flat();
     GiveBack();
@@ -266,7 +188,7 @@ void Stereo::RememberCameras() {
     before_.clear();
     paths_.clear();
     for (std::size_t i = 0; i < scene_; ++i) {
-        il::Object* c = cameras_[i];
+        il::Object* c = screen_.All()[i];
         if (rt_.Destroyed(c)) continue;
         il::Object* t = engine_.TransformOf(c);
         before_.push_back({t, calls_.LocalPosition(t), GcHold(rt_.Api(), t)});
@@ -280,24 +202,15 @@ void Stereo::RememberCameras() {
 // False when the backend failed in a camera's hooks, and stopped this with it.
 bool Stereo::DrawCameras() {
     for (std::size_t i = 0; i < scene_; ++i) {
-        il::Object* c = cameras_[i];
-        if (rt_.Destroyed(c) || !calls_.ActiveAndEnabled(c) || DrawnWithAnother(c)) continue;
+        il::Object* c = screen_.All()[i];
+        if (rt_.Destroyed(c) || !calls_.ActiveAndEnabled(c) || (stacks_ && stacks_->DrawnWithAnother(c))) continue;
         if (hdrp_) Move(c);
-        if (emitCanvases_) EmitStackedCanvases(c);
+        if (stacks_) stacks_->EmitCanvases(c);
         calls_.Render(c);
         if (stopped_) return false;
         if (moved_) PutBack();
     }
     return true;
-}
-
-// For a camera that is not drawn after all they would still be there in the next frame, and be drawn twice.
-void Stereo::EmitStackedCanvases(il::Object* base) {
-    il::Object* data = engine_.ComponentOf(base, cameraData_);
-    il::Object* stack = data ? FieldIn<il::Object*>(rt_.Api(), data, cameraStack_) : nullptr;
-    if (!stack) return;
-    for (const Value& c : rt_.Items({stack, stack->klass}))
-        if (calls_.ActiveAndEnabled(c.object) && DrawnWithAnother(c.object)) emitCanvases_.Call<void>(c.object);
 }
 
 // What the game's own callbacks did about this extra picture leaves no trace.
@@ -310,13 +223,8 @@ void Stereo::StandAsBefore() {
     paths_.clear();
 }
 
-bool Stereo::DrawnWithAnother(il::Object* cam) {
-    il::Object* data = cameraKind_ ? engine_.ComponentOf(cam, cameraData_) : nullptr;
-    return data && FieldIn<int>(rt_.Api(), data, cameraKind_) == kUrpOverlay;
-}
-
 void Stereo::Move(il::Object* cam) {
-    const std::ptrdiff_t at = std::find(cameras_.begin(), cameras_.end(), cam) - cameras_.begin();
+    const std::ptrdiff_t at = std::find(screen_.All().begin(), screen_.All().end(), cam) - screen_.All().begin();
     if (at >= static_cast<std::ptrdiff_t>(scene_)) return;
     const bool flat = engine_.Orthographic(cam);
     // A HUD camera that is drawn with the scene is held where the HUD is, and a background at the horizon.
@@ -326,7 +234,7 @@ void Stereo::Move(il::Object* cam) {
 
 bool Stereo::OverDepth(std::size_t at) const {
     for (std::size_t i = 0; i < at; ++i)
-        if (!flat_[i]) return true;
+        if (!screen_.Flat()[i]) return true;
     return false;
 }
 
@@ -339,8 +247,9 @@ void Stereo::MoveRight(il::Object* cam, float move) {
     movedViews_.clear();
     under_.clear();
     // Each is held before anything else is asked for: that may allocate, and nothing else keeps them.
+    const std::vector<il::Object*>& drawn = screen_.All();
     for (il::Object* c : engine_.ComponentsInChildren(cam, engine_.CameraClass(), true))
-        if (c == cam || std::find(cameras_.begin(), cameras_.end(), c) == cameras_.end()) movedViews_.push_back({c, GcHold(rt_.Api(), c)});
+        if (c == cam || std::find(drawn.begin(), drawn.end(), c) == drawn.end()) movedViews_.push_back({c, GcHold(rt_.Api(), c)});
     std::vector<il::Object*> riders;
     std::vector<GcHold> holds;
     for (View& v : movedViews_) {

@@ -40,13 +40,17 @@ add_library(UniversalHeadTracking.UnityIl2cpp SHARED
     src/aim.cpp
     src/backend.cpp
     src/body.cpp
+    src/camera_stacks.cpp
     src/first_person.cpp
+    src/frame_ends.cpp
     src/frame_hooks.cpp
     src/gates.cpp
     src/il2cpp_api.cpp
+    src/pipeline_ui.cpp
     src/player_seats.cpp
     src/runtime.cpp
     src/scopes.cpp
+    src/screen_cameras.cpp
     src/stereo.cpp
     src/stereo_engine.cpp
     src/stereo_pictures.cpp

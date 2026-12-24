@@ -6,7 +6,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "runtime.h"
 #include "stereo/stereo_presenter.h"
@@ -38,12 +37,10 @@ public:
     void HudWrites(stereo::HudLayer hud);
     stereo::Depth AimAt(int slot, float x, float y, double distance);
 
-    // The built-in pipeline: this frame's scene is taken at camera depth `depth`, before `hud` draw.
-    void SplitAt(float depth, const std::vector<il::Object*>& hud);
-    // Whether `cam` is our own, which draws where the scene is done.
-    bool Splits(il::Object* cam) const { return cam == split_; }
-    // Between two frames the HUD's cameras are as the game set them.
-    void GiveBack();
+    // The built-in pipeline: this frame's scene is taken at camera depth `depth`, before the HUD's cameras draw.
+    void SplitAt(float depth);
+    // Our own camera, which draws where the scene is done; null until there is one.
+    il::Object* Split() const { return split_; }
     // No frame in 3D: our camera does not draw.
     void Rest();
 
@@ -63,12 +60,6 @@ private:
     il::Object* split_ = nullptr;
     GcHold splitHold_;
     bool splitOn_ = false;
-    // HUD cameras whose HDR was on: an HDR buffer has no alpha, so their layer would have no cover.
-    struct Hdr {
-        il::Object* cam;
-        GcHold hold;
-    };
-    std::vector<Hdr> hdr_;
 };
 
 }  // namespace uht::unity

@@ -10,8 +10,12 @@
 #include <unordered_set>
 #include <vector>
 
+#include "camera_stacks.h"
+#include "frame_ends.h"
+#include "pipeline_ui.h"
 #include "profile.h"
 #include "runtime.h"
+#include "screen_cameras.h"
 #include "stereo_engine.h"
 #include "stereo_pictures.h"
 #include "temporal_effects.h"
@@ -29,18 +33,17 @@ class Stereo {
 public:
     // Null, with the feature line saying why, in a game 3D cannot be drawn in. `renderer` is Unity's name for
     // the graphics API the game draws with, `pipeline` its render pipeline's class, empty for the built-in one.
-    static std::unique_ptr<Stereo> Create(Runtime& rt, Engine& engine, const profile::Stereo& section, const std::string& renderer,
+    static std::unique_ptr<Stereo> Create(Runtime& rt, Engine& engine, FrameEnds& ends, const profile::Stereo& section, const std::string& renderer,
                                           const std::string& pipeline);
+
+    // Whether the player has it on, and nothing of it has failed.
+    bool Wanted() const { return !stopped_ && pictures_.Wanted(); }
 
     // Whether this frame is drawn in 3D.
     bool On() const { return slot_ >= 0; }
     // The scene's cameras are drawing from the right eye now.
     bool SecondEye() const { return secondEye_; }
 
-    // Every script's LateUpdate has run this frame.
-    void LateUpdated();
-    // Whether the frame's tick has come before that and is to wait for the next.
-    bool Waits(int frame);
     // Once a frame, on a tick that does not wait. `start` runs once, before the first frame in 3D.
     void BeginFrame(const std::function<void()>& start);
     // Where the crosshair is in the left eye's picture, 0 to 1 from the top left, and how far off what it is on is.
@@ -62,30 +65,24 @@ public:
     void Stop();
 
 private:
-    Stereo(Runtime& rt, Engine& engine, StereoEngine calls, double screenM, const std::string& renderer, const std::string& pipeline);
+    Stereo(Runtime& rt, Engine& engine, FrameEnds& ends, StereoEngine calls, double screenM, const std::string& renderer, const std::string& pipeline);
 
     void Off();
     void GiveBack();
-    void Collect();
-    void RaiseHud();
     void Say();
-    // Whether everything a frame in 3D needs is in place.
-    bool Ready(const std::function<void()>& start);
     void DrawRight(const std::function<void()>& poseAgain);
     void RememberCameras();
     bool DrawCameras();
-    void EmitStackedCanvases(il::Object* base);
-    bool DrawnWithAnother(il::Object* cam);
     void Move(il::Object* cam);
     // Whether the scene's camera `at` draws over one with depth, and is no background.
     bool OverDepth(std::size_t at) const;
     void MoveRight(il::Object* cam, float move);
     void PutBack();
     void StandAsBefore();
-    void TakePipelineUi();
 
     Runtime& rt_;
     Engine& engine_;
+    FrameEnds& ends_;
     const StereoEngine calls_;
     StereoPictures pictures_;
     const double screenM_;
@@ -95,49 +92,18 @@ private:
     // Made with the first frame that is drawn in 3D.
     std::unique_ptr<TemporalEffects> temporal_;
 
-    // The canvases that lie over the screen, which URP and HDRP draw into the scene's own picture since
-    // Unity 2021.2. Told not to, Unity draws them once the pipeline is done, as it always did.
-    const il::Method* features_ = nullptr;
-    il::Field* drawsUi_ = nullptr;
-    bool tookUi_ = false;
-    // URP's kind of a camera, null without a URP that stacks cameras: one that draws over another's picture
-    // draws with that one and never by itself.
-    il::Class* cameraData_ = nullptr;
-    il::Field* cameraKind_ = nullptr;
-    // The cameras stacked over one of URP's.
-    il::Field* cameraStack_ = nullptr;
-    // Gives a camera the canvases it shows, which Unity does itself for a frame's cameras and for the one that
-    // Camera.Render draws, and not for those stacked over that one.
-    StaticMember emitCanvases_;
+    // Null in the built-in pipeline.
+    std::unique_ptr<PipelineUi> pipelineUi_;
+    std::unique_ptr<CameraStacks> stacks_;
 
-    // The cameras that draw to the screen, in the order they draw.
-    std::vector<il::Object*> cameras_;
-    std::vector<float> depths_;
-    std::vector<bool> flat_;
-    GcHold camerasHold_;
+    ScreenCameras screen_;
+    // How many of the first of those draw the scene.
     std::size_t scene_ = 0;
-    // The views of those with depth, and whether they are one picture.
-    std::vector<unity::Rect> views_;
-    bool onePicture_ = false;
-    // HUD cameras that draw over the whole scene for this frame, the depths the game has them at and ours.
-    struct Raised {
-        il::Object* cam;
-        float depth;
-        float over;
-        GcHold hold;
-    };
-    std::vector<Raised> raised_;
     std::unordered_set<std::size_t> said_;
 
     int slot_ = -1;
     stereo::Plan plan_;
     bool started_ = false;
-    // The frames LateUpdated and FrameDrawn last came in.
-    int lateUpdatedIn_ = -2;
-    int drawnIn_ = -2;
-    unsigned long long watchAgain_ = 0;
-    bool watched_ = false;
-    bool saidPutBack_ = false;
     bool tookLeft_ = false;
     bool secondEye_ = false;
     bool stopped_ = false;
