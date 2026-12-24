@@ -15,6 +15,10 @@ rust-version.workspace = true
 # A made-up SteamVR and a made-up OpenXR runtime for the tests of what uses this crate.
 test-support = []
 
+[[example]]
+name = "scripted_headset"
+required-features = ["test-support"]
+
 [dependencies]
 headshot = { path = "../../headshot-runtime/crates/headshot" }
 headstart-core = { path = "../headstart-core" }

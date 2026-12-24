@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! VR for a game that is running, with no headset and no OpenXR runtime: the head does what the
+//! steps say, and what a headset would have been handed is written to a folder.
+//!
+//! cargo run -p headstart-headset --features test-support --example scripted_headset -- <pid> <folder> [size=2064x2208] [rate=90] [step ...]
+//!
+//! - `<name>:<yaw>,<pitch>,<roll>,<x>,<y>,<z>`: the head goes there, in degrees to the left, up and
+//!   to the left, and in centimetres to the right, up and back. Once the game has drawn from there
+//!   the frame is kept: `<name>-left.tga`, `<name>-right.tga` and `<name>-hud.tga`.
+//! - `flip:<yaw>,<times>`: the head jumps between straight ahead and `<yaw>` with every other
+//!   frame, and that many of the frames are kept as they come.
+//! - `run:<seconds>`: says how many of the headset's frames had a new picture.
+//! - `wait:<seconds>`, and `off` and `on` for VR.
+//!
+//! `handed.json` says of each what it was drawn for. With no steps, it is [`STEPS`].
+
+#[cfg(not(windows))]
+fn main() {}
+
+#[cfg(windows)]
+fn main() {
+    on_windows::main();
+}
+
+#[cfg(windows)]
+mod on_windows {
+    use std::ffi::{c_char, CStr};
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    use headstart_headset::vr::testing::{Frame, Layer, Pixels, Runtime};
+    use headstart_headset::vr::{State, Vr};
+    use openxr::sys::platform::LUID;
+    use openxr::sys::{self, pfn};
+    use openxr::{Entry, Fovf, Posef, Quaternionf, Vector3f};
+    use serde_json::{json, Value};
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::Memory::{MapViewOfFile, OpenFileMappingW, FILE_MAP_READ};
+
+    const STEPS: &[&str] = &[
+        "still:0,0,0,0,0,0", "left25:25,0,0,0,0,0", "right25:-25,0,0,0,0,0", "up20:0,20,0,0,0,0", "down20:0,-20,0,0,0,0", "leanleft:0,0,0,-15,0,0", "leanright:0,0,0,15,0,0",
+        "roll15:0,0,15,0,0,0", "left60:60,0,0,0,0,0", "right60:-60,0,0,0,0,0", "again:0,0,0,0,0,0", "run:5",
+    ];
+    /// The longest a game may take to draw from where the head is.
+    const PATIENCE: Duration = Duration::from_secs(60);
+
+    /// What the runtime's own functions are behind the two that are answered here.
+    struct Behind {
+        find: pfn::GetInstanceProcAddr,
+        requirements: OnceLock<pfn::GetD3D11GraphicsRequirementsKHR>,
+        wait: OnceLock<pfn::WaitFrame>,
+    }
+    static BEHIND: OnceLock<Behind> = OnceLock::new();
+
+    /// The headset's clock, and what each of its frames found in the two blocks.
+    struct Clock {
+        period: Duration,
+        next: Instant,
+        blocks: Option<Blocks>,
+        seen: Vec<Seen>,
+    }
+    static CLOCK: Mutex<Option<Clock>> = Mutex::new(None);
+
+    #[derive(Clone, Copy)]
+    struct Seen {
+        at: Instant,
+        /// The newest view the game was given, and the one its newest picture was drawn from.
+        view: u64,
+        drawn: u64,
+        frames: u64,
+    }
+
+    struct Blocks {
+        view: *const u8,
+        picture: *const u8,
+    }
+    // SAFETY: views of shared memory, which are the process's and stay for as long as it runs.
+    unsafe impl Send for Blocks {}
+
+    impl Blocks {
+        fn open(pid: u32) -> Option<Blocks> {
+            let open = |what: &str| {
+                let name: Vec<u16> = format!("Local\\HeadStart.{what}.{pid}\0").encode_utf16().collect();
+                // SAFETY: a NUL-terminated name, and a mapping that was just opened.
+                unsafe {
+                    let mapping: HANDLE = OpenFileMappingW(FILE_MAP_READ, 0, name.as_ptr());
+                    if mapping.is_null() {
+                        return None;
+                    }
+                    let at = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0).Value.cast::<u8>().cast_const();
+                    (!at.is_null()).then_some(at)
+                }
+            };
+            Some(Blocks { view: open("View")?, picture: open("Stereo")? })
+        }
+
+        fn number(block: *const u8, at: usize) -> u64 {
+            // SAFETY: within the block's page, at a multiple of eight.
+            unsafe { block.add(at).cast::<u64>().read_volatile() }
+        }
+
+        fn seen(&self) -> Seen {
+            Seen { at: Instant::now(), view: Self::number(self.view, 16), drawn: Self::number(self.picture, 48), frames: Self::number(self.picture, 32) }
+        }
+    }
+
+    unsafe extern "system" fn requirements(instance: sys::Instance, system: sys::SystemId, out: *mut sys::GraphicsRequirementsD3D11KHR) -> sys::Result {
+        let behind = BEHIND.get().and_then(|b| b.requirements.get()).expect("asked for first");
+        // SAFETY: the caller's own arguments, and then a structure that was just written.
+        unsafe {
+            let answer = behind(instance, system, out);
+            let factory: IDXGIFactory1 = CreateDXGIFactory1().unwrap();
+            let card = factory.EnumAdapters1(0).unwrap().GetDesc1().unwrap().AdapterLuid;
+            (*out).adapter_luid = LUID { LowPart: card.LowPart, HighPart: card.HighPart };
+            answer
+        }
+    }
+
+    unsafe extern "system" fn wait_frame(session: sys::Session, info: *const sys::FrameWaitInfo, out: *mut sys::FrameState) -> sys::Result {
+        let next = {
+            let mut clock = CLOCK.lock().unwrap();
+            let clock = clock.as_mut().expect("set before VR starts");
+            if let Some(blocks) = &clock.blocks {
+                clock.seen.push(blocks.seen());
+            }
+            let now = Instant::now();
+            clock.next = if clock.next + clock.period > now { clock.next + clock.period } else { now };
+            clock.next
+        };
+        std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        // SAFETY: the caller's own arguments.
+        unsafe { BEHIND.get().and_then(|b| b.wait.get()).expect("asked for first")(session, info, out) }
+    }
+
+    unsafe extern "system" fn find(instance: sys::Instance, name: *const c_char, out: *mut Option<pfn::VoidFunction>) -> sys::Result {
+        let behind = BEHIND.get().expect("set before the runtime is given out");
+        // SAFETY: the caller's own arguments, and each function as what its name says it is.
+        unsafe {
+            let answer = (behind.find)(instance, name, out);
+            match CStr::from_ptr(name).to_bytes() {
+                b"xrGetD3D11GraphicsRequirementsKHR" => {
+                    behind.requirements.get_or_init(|| std::mem::transmute::<pfn::VoidFunction, pfn::GetD3D11GraphicsRequirementsKHR>((*out).unwrap()));
+                    *out = Some(std::mem::transmute::<pfn::GetD3D11GraphicsRequirementsKHR, pfn::VoidFunction>(requirements));
+                }
+                b"xrWaitFrame" => {
+                    behind.wait.get_or_init(|| std::mem::transmute::<pfn::VoidFunction, pfn::WaitFrame>((*out).unwrap()));
+                    *out = Some(std::mem::transmute::<pfn::WaitFrame, pfn::VoidFunction>(wait_frame));
+                }
+                _ => {}
+            }
+            answer
+        }
+    }
+
+    struct Worn {
+        vr: Vr,
+        runtime: Runtime,
+    }
+
+    fn put_on(pid: u32, size: (u32, u32), rate: f64) -> Worn {
+        let runtime = Runtime::default();
+        runtime.script(|s| (s.size, s.period, s.looks) = (size, (1e9 / rate) as i64, false));
+        *CLOCK.lock().unwrap() = Some(Clock { period: Duration::from_secs_f64(1.0 / rate), next: Instant::now(), blocks: None, seen: Vec::new() });
+        let mut entry = runtime.entry();
+        let paced = move || {
+            let own = entry()?;
+            BEHIND.get_or_init(|| Behind { find: own.fp().get_instance_proc_addr, requirements: OnceLock::new(), wait: OnceLock::new() });
+            // SAFETY: the test runtime's functions, two of them behind others that do the same.
+            unsafe { Entry::from_get_instance_proc_addr(find, &()) }
+        };
+        let started = Instant::now();
+        let vr = Vr::start(paced, vec![pid], Box::new(|line| println!("  {line}"))).unwrap();
+        runtime.run_free();
+        while !matches!(vr.state(), State::Inside(_) | State::OnScreen(_)) {
+            assert!(started.elapsed() < Duration::from_secs(60), "no picture came: {:?}", vr.state());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        println!("{:?} after {:.0} ms", vr.state(), started.elapsed().as_secs_f64() * 1000.0);
+        CLOCK.lock().unwrap().as_mut().unwrap().blocks = Blocks::open(pid);
+        Worn { vr, runtime }
+    }
+
+    impl Worn {
+        fn take_off(mut self) {
+            CLOCK.lock().unwrap().as_mut().unwrap().blocks = None;
+            self.vr.stop();
+            self.runtime.run_free();
+            assert!(self.vr.wait(Duration::from_secs(10)), "the session does not end");
+            self.runtime.assert_left();
+        }
+
+        /// Waits until the game shows what it drew from where the head is now.
+        fn settle(&self) {
+            let seen = || CLOCK.lock().unwrap().as_ref().and_then(|c| c.blocks.as_ref().map(Blocks::seen));
+            // Two frames of the headset's, and it has been told.
+            std::thread::sleep(Duration::from_millis(50));
+            let (from, told) = (Instant::now(), seen().expect("the game shows pictures").view);
+            // A flat picture says no view it was drawn from.
+            let mut frames = None;
+            while let Some(now) = seen() {
+                let first = *frames.get_or_insert(now.frames);
+                if now.drawn >= told || (now.drawn == 0 && now.frames > first + 3) {
+                    break;
+                }
+                assert!(from.elapsed() < PATIENCE, "the game does not draw from where the head is");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // And the headset has taken it.
+            std::thread::sleep(Duration::from_millis(50));
+        }
+
+        /// The next frame, with its pixels.
+        fn look(&self) -> Frame {
+            self.runtime.script(|s| s.looks = true);
+            self.runtime.go();
+            let first = self.runtime.handed_in();
+            // One was on its way without its pixels.
+            let whole = |f: &Frame| f.layers.iter().all(|l| match l {
+                Layer::World { eyes, .. } => eyes.iter().all(|e| !e.2.rgba.is_empty()),
+                Layer::Panel { pixels, .. } => !pixels.rgba.is_empty(),
+            });
+            let frame = if whole(&first) { first } else { self.runtime.frame() };
+            self.runtime.script(|s| s.looks = false);
+            assert!(whole(&frame));
+            frame
+        }
+    }
+
+    fn turned(yaw: f32, pitch: f32, roll: f32) -> Quaternionf {
+        let [y, x, z] = [yaw, pitch, roll].map(|a| (a.to_radians() / 2.0).sin_cos());
+        // Y, then X, then Z.
+        Quaternionf {
+            w: y.1 * x.1 * z.1 + y.0 * x.0 * z.0,
+            x: y.1 * x.0 * z.1 + y.0 * x.1 * z.0,
+            y: y.0 * x.1 * z.1 - y.1 * x.0 * z.0,
+            z: y.1 * x.1 * z.0 - y.0 * x.0 * z.1,
+        }
+    }
+
+    fn head(numbers: &[f32]) -> Posef {
+        let [yaw, pitch, roll, x, y, z] = numbers else { panic!("a head is yaw,pitch,roll,x,y,z: {numbers:?}") };
+        Posef { orientation: turned(*yaw, *pitch, *roll), position: Vector3f { x: x / 100.0, y: y / 100.0, z: z / 100.0 } }
+    }
+
+    fn write(path: &Path, pixels: &Pixels) {
+        let mut file = vec![0u8; 18];
+        file[2] = 2;
+        file[12..14].copy_from_slice(&(pixels.width as u16).to_le_bytes());
+        file[14..16].copy_from_slice(&(pixels.height as u16).to_le_bytes());
+        (file[16], file[17]) = (32, 0x28);
+        file.extend(pixels.rgba.iter().flat_map(|[r, g, b, a]| [*b, *g, *r, *a]));
+        std::fs::write(path, file).unwrap();
+    }
+
+    fn pose(p: &Posef) -> Value {
+        let (at, q) = (p.position, p.orientation);
+        json!({ "at": [at.x, at.y, at.z], "turn": [q.x, q.y, q.z, q.w] })
+    }
+
+    fn fov(f: &Fovf) -> Value {
+        json!([f.angle_left, f.angle_right, f.angle_up, f.angle_down])
+    }
+
+    fn keep(folder: &Path, name: &str, frame: &Frame) -> Value {
+        let ids = CLOCK.lock().unwrap().as_ref().and_then(|c| c.blocks.as_ref().map(Blocks::seen));
+        let mut said = json!({ "name": name, "newest_picture_id": ids.map(|i| i.drawn), "newest_view_id": ids.map(|i| i.view) });
+        for layer in &frame.layers {
+            match layer {
+                Layer::World { eyes, .. } => {
+                    for ((at, sees, pixels), eye) in eyes.iter().zip(["left", "right"]) {
+                        write(&folder.join(format!("{name}-{eye}.tga")), pixels);
+                        said[eye] = json!({ "pose": pose(at), "fov": fov(sees), "size": [pixels.width, pixels.height] });
+                    }
+                }
+                Layer::Panel { pose: at, metres, pixels, .. } => {
+                    write(&folder.join(format!("{name}-hud.tga")), pixels);
+                    said["hud"] = json!({ "pose": pose(at), "metres": [metres.0, metres.1], "size": [pixels.width, pixels.height] });
+                }
+            }
+        }
+        println!("{name}: {} layers", frame.layers.len());
+        said
+    }
+
+    fn run(seconds: f64) -> Value {
+        CLOCK.lock().unwrap().as_mut().unwrap().seen.clear();
+        std::thread::sleep(Duration::from_secs_f64(seconds));
+        let seen = std::mem::take(&mut CLOCK.lock().unwrap().as_mut().unwrap().seen);
+        let (first, last) = (seen.first().expect("the headset has frames"), seen.last().unwrap());
+        let long = (last.at - first.at).as_secs_f64();
+        let mut new: Vec<Instant> = Vec::new();
+        let mut before = first.frames;
+        for s in &seen {
+            if s.frames != before {
+                new.push(s.at);
+            }
+            before = s.frames;
+        }
+        let longest = new.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0).fold(0.0, f64::max);
+        let mut behind: Vec<u64> = seen.iter().filter(|s| s.drawn != 0).map(|s| s.view.saturating_sub(s.drawn)).collect();
+        behind.sort_unstable();
+        let at = |share: f64| behind.get((share * behind.len() as f64) as usize).copied();
+        let said = json!({
+            "seconds": long,
+            "headset_frames_per_second": (seen.len() - 1) as f64 / long,
+            "game_pictures_per_second": (last.frames - first.frames) as f64 / long,
+            "headset_frames_with_a_new_picture": new.len(),
+            "longest_without_a_new_one_ms": longest,
+            "views_behind_median": at(0.5),
+            "views_behind_95": at(0.95),
+        });
+        println!("{said:#}");
+        said
+    }
+
+    pub fn main() {
+        let mut args = std::env::args().skip(1);
+        let pid: u32 = args.next().and_then(|a| a.parse().ok()).expect("the game's process id");
+        let folder = PathBuf::from(args.next().expect("a folder for the pictures"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (mut size, mut rate, mut steps) = ((2064, 2208), 90.0, Vec::new());
+        for a in args {
+            if let Some(s) = a.strip_prefix("size=") {
+                let (w, h) = s.split_once('x').expect("size=<width>x<height>");
+                size = (w.parse().unwrap(), h.parse().unwrap());
+            } else if let Some(r) = a.strip_prefix("rate=") {
+                rate = r.parse().unwrap();
+            } else {
+                steps.push(a);
+            }
+        }
+        if steps.is_empty() {
+            steps = STEPS.iter().map(|s| s.to_string()).collect();
+        }
+
+        let mut worn = Some(put_on(pid, size, rate));
+        let mut handed = Vec::new();
+        for step in &steps {
+            let (name, rest) = step.split_once(':').unwrap_or((step, ""));
+            let numbers: Vec<f32> = rest.split(',').filter(|n| !n.is_empty()).map(|n| n.parse().expect("a number")).collect();
+            match name {
+                "off" => worn.take().expect("VR is on").take_off(),
+                "on" => worn = Some(put_on(pid, size, rate)),
+                "wait" => std::thread::sleep(Duration::from_secs_f32(numbers[0])),
+                "run" => handed.push(json!({ "name": "run", "run": run(numbers[0].into()) })),
+                "flip" => {
+                    let worn = worn.as_ref().expect("VR is on");
+                    let mut kept = Vec::new();
+                    worn.runtime.go();
+                    worn.runtime.handed_in();
+                    // An odd number of frames to each picture that is kept, so that both heads are.
+                    let mut yaws = [0.0, numbers[0]].into_iter().cycle();
+                    for _ in 0..numbers[1] as u32 {
+                        for yaw in yaws.by_ref().take(3) {
+                            worn.runtime.head(head(&[yaw, 0.0, 0.0, 0.0, 0.0, 0.0]));
+                            worn.runtime.frame();
+                        }
+                        kept.push(worn.look());
+                    }
+                    worn.runtime.run_free();
+                    handed.extend(kept.iter().enumerate().map(|(i, frame)| keep(&folder, &format!("flip{i}"), frame)));
+                }
+                _ => {
+                    let worn = worn.as_ref().expect("VR is on");
+                    worn.runtime.head(head(&numbers));
+                    worn.settle();
+                    let frame = worn.look();
+                    // Before the files are written, as the game takes a clock that stands still for an app that has gone.
+                    worn.runtime.run_free();
+                    handed.push(keep(&folder, name, &frame));
+                }
+            }
+        }
+        if let Some(worn) = worn {
+            worn.take_off();
+        }
+        std::fs::write(folder.join("handed.json"), serde_json::to_string_pretty(&handed).unwrap()).unwrap();
+    }
+}
