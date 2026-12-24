@@ -27,7 +27,7 @@ namespace UniversalHeadTracking.Unity
         private readonly Transform _under;
         private readonly TypeIndex _types;
         private readonly ScreenCameras _screen = new ScreenCameras();
-        // What draws from the player's view, in the order it draws: the scene's cameras, and those that draw for them into textures.
+        // What draws from the player's view, in the order it draws: what draws into textures for the scene's cameras, and those.
         private readonly List<Camera> _views = new List<Camera>();
         private readonly List<bool> _toScreen = new List<bool>();
         // Those of them that are off for the game's own frame.
@@ -165,15 +165,11 @@ namespace UniversalHeadTracking.Unity
             return true;
         }
 
+        // Those that draw into textures come first, as in Unity's own frame, whatever their depths: the scene has their pictures in it.
         private void CollectViews(CameraRig rig, int scene)
         {
             _views.Clear();
             _toScreen.Clear();
-            for (int i = 0; i < scene; i++)
-            {
-                _views.Add(_screen.All[i]);
-                _toScreen.Add(true);
-            }
             if (scene == 0) return;
             foreach (Camera c in Camera.allCameras)
             {
@@ -181,7 +177,12 @@ namespace UniversalHeadTracking.Unity
                 int at = _views.Count;
                 while (at > 0 && _views[at - 1].depth > c.depth) at--;
                 _views.Insert(at, c);
-                _toScreen.Insert(at, false);
+                _toScreen.Add(false);
+            }
+            for (int i = 0; i < scene; i++)
+            {
+                _views.Add(_screen.All[i]);
+                _toScreen.Add(true);
             }
         }
 
