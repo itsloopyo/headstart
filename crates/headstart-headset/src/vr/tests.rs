@@ -1,0 +1,870 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! VR from end to end, but for the headset: a runtime of our own that keeps every frame
+//! ([`super::testing`]), and a game with real shared textures in a real process's name
+//! ([`super::game`]).
+
+use std::process::{Child, Command, Stdio};
+
+use openxr::sys::Result as Xr;
+use openxr::{CompositionLayerFlags, EyeVisibility, Fovf, Posef, SessionState as S};
+use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, ID3D11Device, D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+
+use super::game::{shared, Drawn, Game};
+use super::pose::tests::{about, at, same};
+use super::testing::{eyes, Frame, Layer, Pixels, Runtime, Said, FOV, HEADSET, NAME};
+use super::*;
+
+const EYE: (u32, u32) = (6, 4);
+const PANEL: (u32, u32) = (8, 3);
+const RED: [u8; 4] = [200, 10, 20, 255];
+const BLUE: [u8; 4] = [10, 20, 200, 255];
+const GREEN: [u8; 4] = [0, 90, 0, 128];
+const UP: [f32; 3] = [0.0, 1.0, 0.0];
+/// The field of view the game draws at, which is not the headset's.
+const DRAWN_AT: [Fovf; 2] = [Fovf { angle_left: -1.0, angle_right: 0.9, angle_up: 0.85, angle_down: -0.9 }, Fovf { angle_left: -0.9, angle_right: 1.0, angle_up: 0.85, angle_down: -0.9 }];
+const SECOND: i64 = 1_000_000_000;
+
+fn device() -> ID3D11Device {
+    let mut device = None;
+    unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_FLAG(0), None, D3D11_SDK_VERSION, Some(&mut device), None, None) }.unwrap();
+    device.unwrap()
+}
+
+/// A process that does nothing until it is ended, for a game to be.
+struct Process(Child);
+
+impl Process {
+    fn new() -> Process {
+        Process(Command::new("cmd").args(["/d", "/c", "pause"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap())
+    }
+
+    fn id(&self) -> u32 {
+        self.0.id()
+    }
+
+    fn end(&mut self) {
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        // It may have been ended already.
+        self.0.kill().ok();
+        self.0.wait().ok();
+    }
+}
+
+struct Rig {
+    vr: Vr,
+    headset: Runtime,
+    game: Game,
+    process: Process,
+    lines: Arc<Mutex<Vec<String>>>,
+}
+
+fn start(headset: &Runtime, games: Vec<u32>) -> (Vr, Arc<Mutex<Vec<String>>>) {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let log = {
+        let lines = lines.clone();
+        Box::new(move |line: &str| lines.lock().unwrap().push(line.to_string()))
+    };
+    (Vr::start(headset.entry(), games, log).unwrap(), lines)
+}
+
+impl Rig {
+    fn new() -> Rig {
+        Rig::with(|_| {})
+    }
+
+    fn with(script: impl FnOnce(&mut testing::Script)) -> Rig {
+        let headset = Runtime::default();
+        headset.script(script);
+        let process = Process::new();
+        let game = Game::new(process.id(), device(), EYE, PANEL);
+        let (vr, lines) = start(&headset, vec![process.id()]);
+        Rig { vr, headset, game, process, lines }
+    }
+
+    fn pid(&self) -> u32 {
+        self.process.id()
+    }
+
+    fn view(&mut self) -> share::View {
+        self.game.view().expect("the game is told where the head is")
+    }
+
+    /// Shows a picture of the world drawn from the view `id`.
+    fn draw(&mut self, id: u64) {
+        self.draw_with(Drawn { id, fov: DRAWN_AT, hud: false });
+    }
+
+    fn draw_with(&mut self, drawn: Drawn) {
+        let slot = self.game.free();
+        self.game.paint(slot, RED, BLUE, GREEN);
+        self.game.show(slot, Some(drawn));
+    }
+
+    fn draw_flat(&mut self) {
+        let slot = self.game.free();
+        self.game.paint(slot, RED, BLUE, GREEN);
+        self.game.show(slot, None);
+    }
+
+    /// A frame with the headset at `head`, and the view the game gets of it.
+    fn look(&mut self, head: Posef) -> share::View {
+        self.headset.head(head);
+        self.headset.frame();
+        self.view()
+    }
+
+    /// The runtime says these, and HeadStart has heard them by the frame after this one.
+    fn hears<const N: usize>(&self, states: [S; N]) {
+        for state in states {
+            self.headset.say(Said::State(state));
+        }
+        self.headset.frame();
+    }
+
+    #[track_caller]
+    fn is(&self, state: State) {
+        assert_eq!(self.vr.state(), state);
+    }
+
+    fn becomes(&self, state: State) {
+        until(&format!("it is {state:?}"), || self.vr.state() == state);
+    }
+
+    fn said(&self, what: &str) -> usize {
+        self.lines.lock().unwrap().iter().filter(|l| l.contains(what)).count()
+    }
+
+    /// Stops it, and looks that everything went as OpenXR has it and that the game knows.
+    fn end(mut self) {
+        self.headset.run_free();
+        self.vr.stop();
+        assert!(self.vr.wait(Duration::from_secs(20)), "it does not end: {:?}", self.headset.calls());
+        self.headset.assert_left();
+        if let Some(view) = self.game.view() {
+            assert!(!view.up, "the game is told that VR is not up any more");
+        }
+    }
+}
+
+#[track_caller]
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        assert!(Instant::now() < end, "waited in vain until {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn all(size: (u32, u32), rgba: [u8; 4]) -> Pixels {
+    Pixels { width: size.0, height: size.1, rgba: vec![rgba; (size.0 * size.1) as usize] }
+}
+
+/// The frame shows the world drawn with the headset at `head`, the right picture to each eye.
+#[track_caller]
+fn assert_world(frame: &Frame, head: &Posef) {
+    let Some(Layer::World { eyes: shown, flags }) = frame.layers.first() else { panic!("no world in {frame:?}") };
+    assert_eq!(*flags, CompositionLayerFlags::EMPTY);
+    for (e, colour) in [RED, BLUE].into_iter().enumerate() {
+        let (pose, fov, pixels) = &shown[e];
+        let want = pose::within(head, &eyes()[e]);
+        assert!(same(pose, &want), "eye {e} is at {pose:?}, not {want:?}");
+        assert_eq!(*fov, DRAWN_AT[e]);
+        assert_eq!(*pixels, all(EYE, colour), "eye {e}");
+    }
+}
+
+/// The frame shows a flat picture and nothing else, `DISTANCE` in front of `centre`.
+#[track_caller]
+fn assert_flat(frame: &Frame, centre: &Posef) {
+    let want = pose::in_front(centre, crate::screen::DISTANCE);
+    let [Layer::Panel { seen_by: EyeVisibility::LEFT, pose: left, metres, pixels: seen_left, .. }, Layer::Panel { seen_by: EyeVisibility::RIGHT, pose: right, pixels: seen_right, metres: also, .. }] =
+        &frame.layers[..]
+    else {
+        panic!("no screen in {frame:?}")
+    };
+    assert!(same(left, &want) && same(right, &want), "{left:?} is not {want:?}");
+    assert_eq!((*metres, metres), ((2.8, 2.8 * 4.0 / 6.0), also));
+    assert_eq!((seen_left, seen_right), (&all(EYE, RED), &all(EYE, BLUE)));
+}
+
+fn turned_left(x: f32, y: f32, z: f32, degrees: f32) -> Posef {
+    at(x, y, z, about(UP, degrees))
+}
+
+#[test]
+fn a_game_is_told_where_the_head_is_from_the_centre_and_what_each_eye_sees() {
+    let mut rig = Rig::new();
+    let centre = turned_left(1.0, 1.5, 2.0, 90.0);
+    let first = rig.look(centre);
+    assert!(first.up && first.id != 0, "{first:?}");
+    assert_eq!(first.size, (16, 12));
+    assert!(same(&first.head, &Posef::IDENTITY), "{first:?}");
+    for e in [0, 1] {
+        assert!(same(&first.eyes[e].from_head, &eyes()[e]), "{first:?}");
+        assert_eq!(first.eyes[e].fov, FOV[e]);
+    }
+    // Half a metre on in the direction the player faced, which is to the left of the room.
+    let then = rig.look(turned_left(0.5, 1.6, 2.0, 120.0));
+    assert_eq!(then.id, first.id + 1);
+    assert!(same(&then.head, &turned_left(0.0, 0.1, -0.5, 30.0)), "{then:?}");
+    rig.is(State::Waiting);
+    rig.end();
+}
+
+#[test]
+fn a_picture_drawn_from_an_older_view_goes_out_with_the_eyes_of_that_view() {
+    let mut rig = Rig::new();
+    let drawn_from = turned_left(0.1, 1.6, 0.2, 20.0);
+    rig.look(Posef::IDENTITY);
+    let view = rig.look(drawn_from);
+    for i in 0..5 {
+        rig.headset.head(turned_left(0.0, 1.6, 0.0, 20.0 + 10.0 * i as f32));
+        rig.headset.frame();
+    }
+    rig.draw(view.id);
+    let frame = rig.headset.frame();
+    assert_world(&frame, &drawn_from);
+    assert_eq!(frame.layers.len(), 1, "it said it has no HUD");
+    rig.is(State::Inside(rig.pid()));
+    rig.end();
+}
+
+#[test]
+fn a_game_slower_than_the_headset_has_its_last_picture_shown_where_it_was_drawn() {
+    let mut rig = Rig::new();
+    let heads: Vec<Posef> = (0..12).map(|i| turned_left(0.01 * i as f32, 1.6, 0.0, 3.0 * i as f32)).collect();
+    let (mut drawn, mut shown) = (None, None);
+    for (i, head) in heads.iter().enumerate() {
+        rig.headset.head(*head);
+        let frame = rig.headset.frame();
+        match shown {
+            Some(from) => assert_world(&frame, &heads[from]),
+            None => assert!(frame.layers.is_empty()),
+        }
+        // One picture for three frames, and a frame late.
+        if i % 3 == 0 {
+            drawn = Some((i, rig.view().id));
+        } else if i % 3 == 1 {
+            let (from, id) = drawn.unwrap();
+            rig.draw(id);
+            shown = Some(from);
+        }
+    }
+    rig.end();
+}
+
+#[test]
+fn the_hud_stands_on_a_panel_of_its_own_in_front_of_the_centre() {
+    let mut rig = Rig::new();
+    let centre = turned_left(1.0, 1.7, 0.0, 45.0);
+    let view = rig.look(centre);
+    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: true });
+    rig.headset.frame();
+    rig.headset.head(turned_left(1.0, 1.7, 0.0, -30.0));
+    let frame = rig.headset.frame();
+    assert_world(&frame, &centre);
+    let [_, Layer::Panel { seen_by, pose, metres, pixels, flags }] = &frame.layers[..] else { panic!("no panel in {frame:?}") };
+    assert_eq!((*seen_by, *metres, *flags), (EyeVisibility::BOTH, (1.6, 1.6 * 3.0 / 8.0), CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA));
+    assert!(same(pose, &pose::in_front(&centre, 2.0)), "{pose:?}");
+    assert_eq!(*pixels, all(PANEL, GREEN));
+    rig.draw(view.id);
+    assert_eq!(rig.headset.frame().layers.len(), 1, "the HUD goes with the picture that has none");
+    rig.end();
+}
+
+#[test]
+fn a_flat_picture_stands_on_the_screen_and_the_world_comes_back_after_it() {
+    let mut rig = Rig::new();
+    let centre = turned_left(0.0, 1.2, 0.5, 60.0);
+    let view = rig.look(centre);
+    rig.headset.head(turned_left(0.3, 1.2, 0.5, 10.0));
+    rig.draw_flat();
+    // The first picture of a game makes where the headset is then the centre.
+    let first = rig.headset.frame();
+    let centre = turned_left(0.3, 1.2, 0.5, 10.0);
+    rig.headset.head(turned_left(0.0, 1.0, 0.0, 0.0));
+    rig.draw_flat();
+    for frame in [first, rig.headset.frame()] {
+        assert_flat(&frame, &centre);
+    }
+    rig.is(State::OnScreen(rig.pid()));
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &turned_left(0.0, 1.2, 0.5, 60.0));
+    rig.is(State::Inside(rig.pid()));
+    rig.end();
+}
+
+#[test]
+fn a_game_with_version_1_of_the_layout_is_shown_flat() {
+    let mut rig = Rig::new();
+    let centre = turned_left(0.0, 1.2, 0.5, 60.0);
+    let view = rig.look(centre);
+    let slot = rig.game.free();
+    rig.game.paint(slot, RED, BLUE, GREEN);
+    rig.game.finish();
+    let handle = rig.game.handle(slot);
+    rig.game.say(1, handle, Some(Drawn { id: view.id, fov: DRAWN_AT, hud: true }), 5);
+    assert_flat(&rig.headset.frame(), &centre);
+    rig.end();
+}
+
+#[test]
+fn nothing_is_shown_with_no_picture_and_two_seconds_after_the_last() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    assert!(rig.headset.frame().layers.is_empty());
+    rig.is(State::Waiting);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.headset.pass(2 * SECOND - 25_000_000);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.headset.pass(10_000_000);
+    assert!(rig.headset.frame().layers.is_empty(), "two seconds are over");
+    rig.is(State::Waiting);
+    let id = rig.view().id;
+    rig.draw(id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.game.show_none();
+    assert!(rig.headset.frame().layers.is_empty(), "the game took it back");
+    rig.end();
+}
+
+#[test]
+fn a_game_that_ends_leaves_the_session_up_with_nothing_in_it() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.process.end();
+    assert!(rig.headset.frame().layers.is_empty(), "its textures are still there, and it is not");
+    rig.is(State::Waiting);
+    assert!(rig.headset.frame().layers.is_empty());
+    assert!(!rig.headset.calls().contains(&"xrEndSession"));
+    rig.end();
+}
+
+#[test]
+fn a_game_that_changes_the_size_of_its_picture_is_shown_at_the_new_one() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.game.resize((10, 7));
+    rig.draw(view.id);
+    let frame = rig.headset.frame();
+    let [Layer::World { eyes, .. }] = &frame.layers[..] else { panic!("no world in {frame:?}") };
+    assert_eq!((&eyes[0].2, &eyes[1].2), (&all((10, 7), RED), &all((10, 7), BLUE)));
+    rig.game.resize(EYE);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.end();
+}
+
+#[test]
+fn a_new_centre_between_drawing_and_showing_leaves_the_picture_where_it_was_drawn() {
+    let mut rig = Rig::new();
+    rig.look(Posef::IDENTITY);
+    rig.draw_flat();
+    rig.headset.frame();
+    let before = turned_left(0.2, 1.6, 0.1, 25.0);
+    let view = rig.look(before);
+    let centre = turned_left(-0.4, 1.5, 0.3, 70.0);
+    rig.vr.recenter();
+    let after = rig.look(centre);
+    assert!(same(&after.head, &Posef::IDENTITY), "{after:?}");
+    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: true });
+    let frame = rig.headset.frame();
+    assert_world(&frame, &before);
+    let Layer::Panel { pose, .. } = &frame.layers[1] else { panic!("no panel in {frame:?}") };
+    assert!(same(pose, &pose::in_front(&centre, 2.0)), "{pose:?}");
+    rig.draw_flat();
+    assert_flat(&rig.headset.frame(), &centre);
+    rig.end();
+}
+
+#[test]
+fn a_centre_moved_by_the_runtime_leaves_older_pictures_where_they_were_in_the_room() {
+    let mut rig = Rig::new();
+    let before = turned_left(0.2, 1.6, 0.1, 25.0);
+    let older = rig.look(before);
+    // The place everything counts from goes here, two frames on.
+    let moved = turned_left(0.5, 0.0, -1.0, 40.0);
+    rig.headset.say(Said::Moved { at: openxr::Time::from_nanos(rig.headset.next_time().as_nanos() + 10_000_000), to: Some(moved) });
+    let still = turned_left(0.3, 1.6, 0.1, 25.0);
+    let last = rig.look(still);
+    rig.draw(older.id);
+    let head = pose::seen_from(&moved, &still);
+    let now = rig.look(head);
+    assert!(same(&now.head, &Posef::IDENTITY), "the runtime was asked for a new centre: {now:?}");
+    assert_world(&rig.headset.frame(), &pose::seen_from(&moved, &before));
+    rig.draw(last.id);
+    assert_world(&rig.headset.frame(), &pose::seen_from(&moved, &still));
+    rig.draw(now.id);
+    assert_world(&rig.headset.frame(), &head);
+
+    // Told of late: the view of that very frame already counts from the new place.
+    let at = rig.headset.frame().time;
+    let since = rig.view();
+    rig.headset.say(Said::Moved { at, to: Some(moved) });
+    rig.headset.frame();
+    rig.draw(since.id);
+    assert_world(&rig.headset.frame(), &head);
+
+    // Where it goes is not known: what was drawn before can be placed nowhere.
+    rig.headset.say(Said::Moved { at: rig.headset.next_time(), to: None });
+    rig.headset.frame();
+    assert!(rig.headset.frame().layers.is_empty(), "it hears of it a frame late");
+    rig.draw(since.id);
+    assert!(rig.headset.frame().layers.is_empty());
+    let id = rig.view().id;
+    rig.draw(id);
+    assert_world(&rig.headset.frame(), &head);
+    rig.end();
+}
+
+#[test]
+fn each_state_of_the_session_is_followed_in_its_order() {
+    let mut rig = Rig::with(|s| s.by_itself = false);
+    rig.headset.say(Said::State(S::IDLE));
+    rig.becomes(State::Resting);
+    rig.headset.heard();
+    assert!(!rig.headset.calls().contains(&"xrBeginSession"));
+    assert_eq!(rig.game.view(), None, "there is nothing to tell yet");
+
+    rig.headset.say(Said::State(S::READY));
+    let view = rig.look(Posef::IDENTITY);
+    assert_eq!((view.up, view.id, view.size), (true, 0, (16, 12)), "no pose while nobody looks");
+    rig.is(State::Resting);
+    rig.hears([S::SYNCHRONIZED]);
+    assert_eq!(rig.look(Posef::IDENTITY).id, 0);
+    rig.is(State::Resting);
+    for state in [S::VISIBLE, S::FOCUSED] {
+        rig.hears([state]);
+        rig.headset.frame();
+        rig.is(State::Waiting);
+    }
+    let view = rig.view();
+    assert_ne!(view.id, 0);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    // Taken off, and put on again.
+    rig.hears([S::VISIBLE, S::SYNCHRONIZED]);
+    rig.headset.frame();
+    rig.is(State::Resting);
+    rig.hears([S::STOPPING]);
+    rig.headset.called("xrEndSession", 1);
+    until("the game is told", || rig.game.view().is_some_and(|v| !v.up));
+    rig.headset.say(Said::State(S::IDLE));
+    rig.headset.say(Said::State(S::READY));
+    rig.headset.say(Said::State(S::SYNCHRONIZED));
+    rig.headset.say(Said::State(S::VISIBLE));
+    rig.headset.called("xrBeginSession", 2);
+    rig.headset.frame();
+    let id = rig.view().id;
+    assert!(rig.view().up && id > view.id);
+    rig.draw(id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.headset.script(|s| s.by_itself = true);
+    rig.end();
+}
+
+#[test]
+fn states_that_come_out_of_nowhere_are_lived_with() {
+    let mut rig = Rig::with(|s| s.by_itself = false);
+    for state in [S::STOPPING, S::FOCUSED, S::from_raw(99), S::VISIBLE, S::IDLE] {
+        rig.headset.say(Said::State(state));
+    }
+    rig.becomes(State::Resting);
+    rig.headset.heard();
+    for state in [S::READY, S::READY, S::FOCUSED, S::READY, S::from_raw(-1), S::VISIBLE] {
+        rig.headset.say(Said::State(state));
+    }
+    rig.headset.say(Said::EventsLost(3));
+    let view = rig.look(Posef::IDENTITY);
+    assert_ne!(view.id, 0);
+    rig.is(State::Waiting);
+    assert_eq!(rig.said("dropped 3 events"), 1);
+    assert_eq!(rig.headset.calls().iter().filter(|c| **c == "xrBeginSession").count(), 1);
+    rig.headset.script(|s| s.by_itself = true);
+    rig.end();
+}
+
+/// Has the session go away by `how`, and come back.
+fn lost(how: impl FnOnce(&Runtime), why: &str) {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    how(&rig.headset);
+    rig.headset.run_free();
+    rig.headset.called("xrDestroyInstance", 1);
+    until("it is said how", || rig.said(why) == 1);
+    until("the game is told", || rig.game.view().is_some_and(|v| !v.up));
+    rig.headset.called("xrBeginSession", 2);
+    until("the head is found again", || rig.game.view().is_some_and(|v| v.up && v.id > view.id));
+    until("the player is inside again", || {
+        let id = rig.game.view().map_or(0, |v| v.id);
+        rig.draw(id);
+        rig.vr.state() == State::Inside(rig.pid())
+    });
+    rig.end();
+}
+
+#[test]
+fn a_session_that_is_lost_is_made_again() {
+    let fails = |r: &Runtime| {
+        r.script(|s| s.fails.insert("xrEndFrame", Xr::ERROR_SESSION_LOST));
+    };
+    lost(fails, "xrEndFrame: ERROR_SESSION_LOST");
+}
+
+#[test]
+fn a_session_about_to_be_lost_is_let_go_of_and_made_again() {
+    lost(|r| r.say(Said::State(S::LOSS_PENDING)), "about to be lost");
+}
+
+#[test]
+fn a_runtime_that_goes_away_is_waited_for() {
+    lost(|r| r.say(Said::InstanceLost), "about to go away");
+}
+
+#[test]
+fn a_player_who_closes_it_in_the_headset_is_left_alone_until_another_game_starts() {
+    let mut rig = Rig::new();
+    rig.look(Posef::IDENTITY);
+    rig.hears([S::STOPPING, S::EXITING]);
+    rig.becomes(State::Closed);
+    rig.headset.called("xrDestroyInstance", 1);
+    rig.vr.games(vec![]);
+    std::thread::sleep(LOOK_EVERY * 3);
+    rig.is(State::Closed);
+    let other = Process::new();
+    rig.vr.games(vec![other.id()]);
+    rig.headset.called("xrBeginSession", 2);
+    rig.headset.frame();
+    rig.is(State::Waiting);
+    rig.end();
+}
+
+#[test]
+fn a_pc_with_no_runtime_is_a_state_and_the_runtime_is_found_once_it_is_there() {
+    let rig = Rig::with(|s| s.installed = false);
+    rig.becomes(State::NoRuntime);
+    assert!(rig.headset.calls().is_empty());
+    rig.headset.script(|s| s.installed = true);
+    rig.headset.frame();
+    rig.is(State::Waiting);
+    assert_eq!(rig.said("no program is set up"), 1);
+    rig.end();
+}
+
+#[test]
+fn a_runtime_with_no_headset_is_asked_until_there_is_one() {
+    let rig = Rig::with(|s| {
+        s.headset = false;
+        s.layers = vec!["XR_APILAYER_test_one", "XR_APILAYER_test_two"];
+    });
+    rig.becomes(State::NoHeadset);
+    rig.headset.script(|s| s.headset = true);
+    rig.headset.frame();
+    rig.is(State::Waiting);
+    for line in [&format!("the OpenXR runtime is {NAME} 1.2.3"), "layers installed: XR_APILAYER_test_one, XR_APILAYER_test_two", &format!("the headset is {HEADSET}")] {
+        assert_eq!(rig.said(line), 1, "{line}: {:#?}", rig.lines.lock().unwrap());
+    }
+    rig.end();
+}
+
+#[test]
+fn a_runtime_that_takes_no_direct3d_11_is_said_to() {
+    let rig = Rig::with(|s| s.direct3d_11 = false);
+    rig.becomes(State::Failed("the OpenXR runtime takes no pictures from Direct3D 11".into()));
+    rig.end();
+}
+
+#[test]
+fn a_runtime_that_does_not_answer_is_not_waited_for() {
+    let mut rig = Rig::new();
+    rig.look(Posef::IDENTITY);
+    rig.headset.script(|s| s.hangs = true);
+    let asked = Instant::now();
+    rig.vr.stop();
+    assert!(!rig.vr.wait(Duration::from_millis(300)));
+    assert!(asked.elapsed() < Duration::from_secs(2), "{:?}", asked.elapsed());
+    rig.headset.script(|s| s.hangs = false);
+    rig.end();
+}
+
+#[test]
+fn a_session_is_ended_as_the_runtime_wants_it_or_after_a_second_without() {
+    let mut rig = Rig::new();
+    rig.look(Posef::IDENTITY);
+    let headset = Runtime(rig.headset.0.clone());
+    rig.end();
+    let calls = headset.calls();
+    assert_eq!(calls[calls.len() - 4..], ["xrRequestExitSession", "xrEndSession", "xrDestroySession", "xrDestroyInstance"]);
+
+    let mut rig = Rig::new();
+    rig.look(Posef::IDENTITY);
+    rig.headset.script(|s| s.by_itself = false);
+    let headset = Runtime(rig.headset.0.clone());
+    rig.end();
+    let calls = headset.calls();
+    assert_eq!(calls[calls.len() - 3..], ["xrRequestExitSession", "xrDestroySession", "xrDestroyInstance"]);
+}
+
+#[test]
+fn a_headset_that_is_not_tracked_gives_no_new_view_and_keeps_the_picture() {
+    let mut rig = Rig::with(|s| s.tracked = false);
+    assert_eq!(rig.look(Posef::IDENTITY).id, 0);
+    rig.draw_flat();
+    assert!(rig.headset.frame().layers.is_empty(), "there is no place for the screen");
+    rig.is(State::Untracked);
+    rig.headset.script(|s| s.tracked = true);
+    let head = turned_left(0.0, 1.6, 0.0, 10.0);
+    let view = rig.look(head);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &head);
+    let last = rig.view();
+    rig.headset.script(|s| s.tracked = false);
+    rig.vr.recenter();
+    assert_world(&rig.headset.frame(), &head);
+    assert_eq!(rig.view(), last);
+    assert_eq!(rig.said("not recentered: the headset is not tracked now"), 1);
+    rig.end();
+}
+
+#[test]
+fn a_frame_that_will_not_be_seen_has_nothing_in_it() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.headset.script(|s| s.should_render = false);
+    rig.draw(view.id);
+    for _ in 0..2 {
+        assert!(rig.headset.frame().layers.is_empty());
+    }
+    rig.headset.script(|s| s.should_render = true);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.end();
+}
+
+#[test]
+fn a_picture_from_a_view_nobody_gave_is_left_out_and_said() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.draw(view.id + 1000);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.headset.pass(2 * SECOND);
+    rig.draw(1);
+    assert!(rig.headset.frame().layers.is_empty());
+    assert!(matches!(rig.vr.state(), State::Failed(why) if why.contains("views HeadStart does not know")));
+    // The last 64 are known.
+    let old = rig.view().id;
+    for _ in 0..62 {
+        rig.headset.frame();
+    }
+    rig.draw(old);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.headset.frame();
+    rig.draw(old);
+    rig.headset.pass(2 * SECOND);
+    assert!(rig.headset.frame().layers.is_empty());
+    rig.end();
+}
+
+#[test]
+fn a_picture_that_cannot_be_is_refused_by_what_is_wrong_with_it_and_tried_again() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    let good = Drawn { id: view.id, fov: DRAWN_AT, hud: false };
+    let refused = |rig: &mut Rig, why: &str| {
+        assert!(rig.headset.frame().layers.is_empty(), "{why}");
+        assert!(matches!(rig.vr.state(), State::Failed(said) if said.contains(why)), "{why}: {:?}", rig.vr.state());
+        rig.headset.pass(SECOND);
+        rig.draw(view.id);
+        assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    };
+    for fov in [Fovf { angle_left: f32::NAN, ..DRAWN_AT[0] }, Fovf { angle_right: -1.1, ..DRAWN_AT[0] }, Fovf { angle_up: 1.6, ..DRAWN_AT[0] }] {
+        rig.draw_with(Drawn { fov: [DRAWN_AT[0], fov], ..good });
+        refused(&mut rig, "a field of view that cannot be");
+    }
+    rig.game.say(2, 0x1234_5678, Some(good), 0);
+    refused(&mut rig, "opening the game's picture");
+    let (_bgra, handle) = shared(&rig.game.device, (EYE.0 * 2, EYE.1), DXGI_FORMAT_B8G8R8A8_UNORM);
+    rig.game.say(2, handle, Some(good), 0);
+    refused(&mut rig, "is DXGI format 87 with 1 samples");
+    let (_small, handle) = shared(&rig.game.device, EYE, windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM);
+    rig.game.say(2, handle, Some(good), 0);
+    refused(&mut rig, "is 6x4, and the game says 12x4");
+    rig.headset.script(|s| s.fails.insert("xrCreateSwapchain", Xr::ERROR_SIZE_INSUFFICIENT));
+    rig.game.resize((9, 9));
+    rig.draw(view.id);
+    assert!(rig.headset.frame().layers.is_empty());
+    assert!(matches!(rig.vr.state(), State::Failed(said) if said.contains("for a picture of 18x9")), "{:?}", rig.vr.state());
+    rig.game.resize(EYE);
+    rig.headset.pass(SECOND);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+
+    rig.game.say(3, 9, Some(good), 0);
+    assert!(rig.headset.frame().layers.is_empty());
+    assert!(matches!(rig.vr.state(), State::OtherVersion(said) if said.contains("version 3 of the layout")));
+    rig.end();
+}
+
+#[test]
+fn a_block_that_the_game_is_writing_leaves_the_last_picture_up() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.game.begin();
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.game.begin();
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.end();
+}
+
+#[test]
+fn the_game_shown_stays_until_it_stands_still_and_another_takes_a_centre_of_its_own() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    rig.headset.frame();
+    let process = Process::new();
+    let mut other = Game::new(process.id(), device(), EYE, PANEL);
+    rig.vr.games(vec![process.id(), rig.pid()]);
+    let head = turned_left(0.5, 1.0, 0.0, 80.0);
+    rig.headset.head(head);
+    let show_other = |game: &mut Game| {
+        let slot = game.free();
+        game.paint(slot, RED, BLUE, GREEN);
+        game.show(slot, None);
+    };
+    show_other(&mut other);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    assert_eq!(other.view(), Some(rig.view()), "both are told where the head is");
+    rig.headset.pass(2 * SECOND);
+    show_other(&mut other);
+    assert_flat(&rig.headset.frame(), &head);
+    rig.is(State::OnScreen(process.id()));
+    rig.vr.games(vec![process.id()]);
+    rig.headset.frame();
+    assert!(!rig.view().up, "a game that is not one of them any more is told so");
+    assert!(other.view().unwrap().up);
+    rig.end();
+}
+
+#[test]
+fn the_picture_being_read_is_not_drawn_over_however_quick_the_game_is() {
+    const WHITE: [u8; 4] = [255; 4];
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    rig.headset.script(|s| s.stops = true);
+    rig.headset.go();
+    rig.headset.stopped();
+    for _ in 0..7 {
+        let slot = rig.game.free();
+        rig.game.paint(slot, WHITE, WHITE, WHITE);
+        rig.game.show(slot, Some(Drawn { id: view.id, fov: DRAWN_AT, hud: false }));
+    }
+    rig.headset.script(|s| s.stops = false);
+    assert_world(&rig.headset.handed_in(), &Posef::IDENTITY);
+    rig.end();
+}
+
+/// Copies are only given to the graphics card, which does them when it comes to them.
+#[test]
+fn a_picture_is_held_until_the_graphics_card_has_copied_it() {
+    const BIG: (u32, u32) = (4096, 4096);
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    rig.headset.frame();
+    rig.headset.script(|s| s.looks = false);
+    let device = rig.headset.device();
+    let context = unsafe { device.GetImmediateContext() }.unwrap();
+    let [(from, _), (to, _)] = [0, 1].map(|_| shared(&device, BIG, DXGI_FORMAT_B8G8R8A8_UNORM));
+    for _ in 0..100 {
+        unsafe { context.CopyResource(&to, &from) };
+    }
+    rig.draw(view.id);
+    rig.headset.frame();
+    let being_copied = rig.game.held();
+    rig.draw(view.id);
+    rig.headset.frame();
+    assert_eq!(rig.game.held(), being_copied, "the graphics card is still busy with what comes before the copy");
+    until("the newest is taken", || {
+        rig.headset.frame();
+        rig.game.held() != being_copied
+    });
+    rig.end();
+}
+
+#[test]
+fn a_picture_counts_as_held_only_once_it_is_still_the_newest_after() {
+    use std::cell::RefCell;
+    let picture = |handle| share::Shared { both: crate::picture::Picture { handle, width: 12, height: 4, frames: handle * 10 }, world: None };
+    let run = |newest: u64, then: Vec<Option<u64>>| {
+        let (holds, mut then) = (RefCell::new(Vec::new()), then.into_iter());
+        let held = session::held(picture(newest), |h| holds.borrow_mut().push(h), || then.next().expect("no more is read").map(picture));
+        (held.map(|p| p.both.handle), holds.into_inner())
+    };
+    assert_eq!(run(1, vec![Some(1)]), (Some(1), vec![1]));
+    assert_eq!(run(1, vec![Some(2), Some(3), Some(3)]), (Some(3), vec![1, 2, 3]));
+    assert_eq!(run(1, vec![Some(2), None]), (None, vec![1, 2]));
+    let (held, holds) = run(1, (2..20).map(Some).collect());
+    assert_eq!((held, holds.len()), (None, 8), "it is left for the next frame");
+}
+
+/// The textures opened are kept by their handles, which would show an old one if a handle came to
+/// mean another while the first is open.
+#[test]
+fn the_handle_of_a_texture_that_is_open_here_is_not_given_to_another() {
+    let (game, headset) = (device(), device());
+    let (texture, handle) = shared(&game, (64, 64), DXGI_FORMAT_B8G8R8A8_UNORM);
+    let mut open: Option<windows::Win32::Graphics::Direct3D11::ID3D11Texture2D> = None;
+    let there = |handle: u64, into: &mut _| unsafe { headset.OpenSharedResource(windows::Win32::Foundation::HANDLE(handle as usize as *mut _), into) };
+    there(handle, &mut open).unwrap();
+    drop(texture);
+    let flushed = |device: &ID3D11Device| unsafe {
+        let context = device.GetImmediateContext().unwrap();
+        context.ClearState();
+        context.Flush();
+    };
+    flushed(&game);
+    let later: Vec<_> = (0..200).map(|_| shared(&game, (64, 64), DXGI_FORMAT_B8G8R8A8_UNORM)).collect();
+    assert!(later.iter().all(|(_, h)| *h != handle));
+}
+
+/// A PC may have no Visual C++ runtime, and HeadStart has to start there. This test is linked as
+/// headstart.exe is, with OpenXR's loader in it.
+#[test]
+fn the_loader_brings_no_dll_of_visual_c_with_it() {
+    assert_ne!(installed as fn() -> openxr::Result<Entry> as usize, 0);
+    let exe = std::fs::read(std::env::current_exe().unwrap()).unwrap().to_ascii_lowercase();
+    // Backwards, so that these are not themselves what is found.
+    let has = |backwards: &str| {
+        let name: Vec<u8> = backwards.bytes().rev().collect();
+        exe.windows(name.len()).any(|w| w == name)
+    };
+    assert!(has("lld.11d3d"), "it finds the names of DLLs");
+    for name in ["lld.041emitnurcv", "lld.1_041emitnurcv", "lld.041pcvsm", "lld.d041pcvsm", "lld.041trcnoc"] {
+        assert!(!has(name), "{name}");
+    }
+}

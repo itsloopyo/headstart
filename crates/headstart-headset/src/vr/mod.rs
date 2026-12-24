@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! VR: the player is inside the game. HeadStart holds the OpenXR session, says where the head is
+//! ([`share::View`]) and shows what the game draws from that ([`share::Shared`]) as the world
+//! around the player, or on a screen in front of them while the game has only a flat picture. No
+//! OpenXR code is loaded into a game.
+
+mod gpu;
+pub mod pose;
+mod session;
+pub mod share;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
+
+#[cfg(test)]
+mod game;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use openxr::Entry;
+
+use crate::screen::Log;
+use session::{Ended, RETRY};
+
+/// How wide the panel with the game's HUD is, in metres.
+pub const HUD_WIDTH: f32 = 1.6;
+/// How far in front of the centre it stands, in metres.
+pub const HUD_DISTANCE: f32 = 2.0;
+
+/// The wait after a try that failed doubles up to this.
+const RETRY_FAILED: Duration = Duration::from_secs(10);
+/// How often the thread looks whether it is to stop while it waits for anything else.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+/// How often [`Vr::wait`] looks whether the thread has ended.
+const ENDED_EVERY: Duration = Duration::from_millis(5);
+
+/// What the player is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum State {
+    /// Looking for the runtime and the headset.
+    Starting,
+    /// No program on this PC is set up as its OpenXR runtime.
+    NoRuntime,
+    /// The runtime finds no headset.
+    NoHeadset,
+    /// The headset is not worn, or shows something else.
+    Resting,
+    /// No game has a picture for the headset.
+    Waiting,
+    /// A game does, and the headset has not been tracked yet.
+    Untracked,
+    /// The player is inside this process's picture.
+    Inside(u32),
+    /// This process's flat picture is on the screen in front of the player.
+    OnScreen(u32),
+    /// The player closed HeadStart in the headset's own menu. It comes back for the next game.
+    Closed,
+    /// The runtime, the headset or the graphics card went away, and is looked for again. Says how,
+    /// in English.
+    Lost(String),
+    /// The game has another version of HeadStart loaded, whose picture this one cannot read. Says
+    /// what is different, in English.
+    OtherVersion(String),
+    /// Why there is nothing to see, in English.
+    Failed(String),
+}
+
+impl State {
+    fn said(&self) -> String {
+        match self {
+            State::Starting => "vr: looking for the headset".into(),
+            State::NoRuntime => "vr: no program is set up as this PC's OpenXR runtime".into(),
+            State::NoHeadset => "vr: the OpenXR runtime finds no headset".into(),
+            State::Resting => "vr: the headset is not worn, or shows something else".into(),
+            State::Waiting => "vr: no game has a picture for the headset".into(),
+            State::Untracked => "vr: a game has a picture, and the headset is not tracked yet".into(),
+            State::Inside(pid) => format!("vr: the player is inside the picture of process {pid}"),
+            State::OnScreen(pid) => format!("vr: the flat picture of process {pid} is on the screen in the headset"),
+            State::Closed => "vr: closed in the headset's own menu, until another game starts".into(),
+            State::Lost(why) => format!("vr: the session was lost, and is tried again: {why}"),
+            State::OtherVersion(why) | State::Failed(why) => format!("vr: nothing is shown: {why}"),
+        }
+    }
+}
+
+/// The OpenXR runtime that is set up on this PC, through Khronos' loader. The loader reads which
+/// one that is each time.
+pub fn installed() -> openxr::Result<Entry> {
+    Entry::linked(&())
+}
+
+#[derive(Default)]
+struct Asked {
+    games: Vec<u32>,
+    recenter: bool,
+}
+
+struct Shared {
+    asked: Mutex<Asked>,
+    state: Mutex<State>,
+    stop: AtomicBool,
+}
+
+/// The thread that holds the OpenXR session. Stopping or dropping it has the thread end the session
+/// and let go of the runtime, and does not wait: the runtime may not answer. A program has one
+/// OpenXR session at a time, so another is started only once [`Vr::ended`] says this one is done.
+pub struct Vr {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Vr {
+    /// Looks for a headset through `runtime`, for a picture from `games`. `runtime` is
+    /// [`installed`], and is asked again at each try.
+    pub fn start(runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
+        let shared = Arc::new(Shared { asked: Mutex::new(Asked { games, recenter: false }), state: Mutex::new(State::Starting), stop: AtomicBool::new(false) });
+        let thread = {
+            let shared = shared.clone();
+            std::thread::Builder::new().name("vr".into()).spawn(move || run(&mut Keeper::new(shared, log), runtime))?
+        };
+        Ok(Vr { shared, thread: Some(thread) })
+    }
+
+    /// The games whose pictures may be shown, and which are told where the head is.
+    pub fn games(&self, games: Vec<u32>) {
+        self.shared.asked.lock().unwrap().games = games;
+    }
+
+    /// Makes where the headset is now the centre.
+    pub fn recenter(&self) {
+        self.shared.asked.lock().unwrap().recenter = true;
+    }
+
+    pub fn state(&self) -> State {
+        self.shared.state.lock().unwrap().clone()
+    }
+
+    pub fn stop(&self) {
+        self.shared.stop.store(true, Ordering::Release);
+        if let Some(t) = &self.thread {
+            t.thread().unpark();
+        }
+    }
+
+    /// The thread is done, and the runtime let go of.
+    pub fn ended(&mut self) -> bool {
+        if self.thread.as_ref().is_some_and(|t| !t.is_finished()) {
+            return false;
+        }
+        if let Some(t) = self.thread.take() {
+            t.join().expect("the VR thread panicked");
+        }
+        true
+    }
+
+    /// Waits until it has ended, for as long as `most`. False if it has not by then.
+    pub fn wait(&mut self, most: Duration) -> bool {
+        let until = Instant::now() + most;
+        while !self.ended() {
+            if Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(ENDED_EVERY);
+        }
+        true
+    }
+}
+
+impl Drop for Vr {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// What the thread keeps from one session to the next.
+struct Keeper {
+    shared: Arc<Shared>,
+    log: Log,
+    /// The lines that are said once.
+    said: BTreeSet<String>,
+    /// The last [`share::View`]'s.
+    id: u64,
+}
+
+impl Keeper {
+    fn new(shared: Arc<Shared>, log: Log) -> Keeper {
+        // A game may still draw from a view that an earlier HeadStart gave it, which must not pass
+        // for one of these. Fewer than a thousand are given a second, so the clock is ahead of them.
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past 1970");
+        Keeper { shared, log, said: BTreeSet::new(), id: since.as_millis() as u64 }
+    }
+
+    fn next_id(&mut self) -> u64 {
+        self.id += 1;
+        self.id
+    }
+
+    fn log(&self, line: &str) {
+        (self.log)(line);
+    }
+
+    fn once(&mut self, line: String) {
+        if !self.said.contains(&line) {
+            self.log(&line);
+            self.said.insert(line);
+        }
+    }
+
+    fn tell(&self, state: State) {
+        let mut told = self.shared.state.lock().unwrap();
+        if *told != state {
+            self.log(&state.said());
+            *told = state;
+        }
+    }
+
+    fn stopping(&self) -> bool {
+        self.shared.stop.load(Ordering::Acquire)
+    }
+
+    /// Waits, and answers false if it is to stop.
+    fn pause(&self, long: Duration) -> bool {
+        let until = Instant::now() + long;
+        while !self.stopping() {
+            match until.checked_duration_since(Instant::now()) {
+                Some(left) => std::thread::park_timeout(left),
+                None => return true,
+            }
+        }
+        false
+    }
+
+    /// The games, and whether the player has asked for a new centre since the last look.
+    fn asked(&self) -> (Vec<u32>, bool) {
+        let mut asked = self.shared.asked.lock().unwrap();
+        (asked.games.clone(), std::mem::take(&mut asked.recenter))
+    }
+
+    /// Waits until a game starts that is not there now.
+    fn another_game(&self) {
+        let mut before = self.asked().0;
+        while self.pause(LOOK_EVERY) {
+            let now = self.asked().0;
+            if now.iter().any(|pid| !before.contains(pid)) {
+                return;
+            }
+            before = now;
+        }
+    }
+}
+
+fn run(keeper: &mut Keeper, mut runtime: impl FnMut() -> openxr::Result<Entry>) {
+    let mut wait = RETRY;
+    while !keeper.stopping() {
+        let mut ran = false;
+        let why = match runtime() {
+            Ok(entry) => session::visit(keeper, entry, &mut ran),
+            Err(e) => session::ended("loading the OpenXR runtime")(e),
+        };
+        if ran {
+            wait = RETRY;
+        }
+        keeper.tell(match why {
+            Ended::Stopped => return,
+            Ended::Closed => {
+                keeper.tell(State::Closed);
+                keeper.another_game();
+                keeper.tell(State::Starting);
+                continue;
+            }
+            Ended::NoRuntime => State::NoRuntime,
+            Ended::NoHeadset => State::NoHeadset,
+            Ended::Lost(why) => State::Lost(why),
+            Ended::Failed(why) => State::Failed(why),
+        });
+        keeper.pause(wait);
+        wait = (wait * 2).min(RETRY_FAILED);
+    }
+}

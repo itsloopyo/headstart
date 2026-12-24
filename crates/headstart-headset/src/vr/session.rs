@@ -1,0 +1,663 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+//! One go at the headset: from the runtime's instance to the session's end.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::f32::consts::FRAC_PI_2;
+use std::time::{Duration, Instant};
+
+use openxr::sys;
+use openxr::{
+    ApplicationInfo, CompositionLayerBase, CompositionLayerFlags, CompositionLayerProjection, CompositionLayerProjectionView, CompositionLayerQuad, Entry, EnvironmentBlendMode, Event, EventDataBuffer,
+    Extent2Df, Extent2Di, ExtensionSet, EyeVisibility, FormFactor, Fovf, FrameStream, FrameWaiter, Instance, Offset2Di, Posef, Rect2Di, ReferenceSpaceType, SessionState, Space, SpaceLocationFlags,
+    Swapchain, SwapchainCreateFlags, SwapchainCreateInfo, SwapchainSubImage, SwapchainUsageFlags, SystemId, Time, Version, ViewConfigurationType, ViewStateFlags, D3D11,
+};
+use windows::core::Interface;
+use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+
+use super::gpu::Gpu;
+use super::share::{self, Eye, Shared, View, ViewBlock};
+use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
+use crate::picture::{Block, Mapped, Unread};
+use crate::screen::{DISTANCE, WIDTH};
+
+/// How long the runtime is given between two looks for what is not there.
+pub(super) const RETRY: Duration = Duration::from_secs(3);
+/// A runtime that has had no headset for this long is let go of and loaded again: the player may
+/// have chosen another as this PC's.
+const ANEW: Duration = Duration::from_secs(30);
+/// How often the runtime is asked for news while it wants no frames.
+const LOOK_EVERY: Duration = Duration::from_millis(20);
+/// How long the runtime is given to end the session in its own way once HeadStart stops.
+const LEAVE_WITHIN: Duration = Duration::from_secs(1);
+/// How many views are remembered, for the pictures drawn from them.
+const VIEWS: usize = 64;
+/// In the runtime's time, nanoseconds. A picture older than this is not shown any more.
+const GONE: i64 = 2_000_000_000;
+/// Likewise, from a picture that could not be taken to the next try.
+const AGAIN: i64 = 1_000_000_000;
+/// How often a picture is looked at again for being the newest before it is left for the next frame.
+const HOLD_TRIES: usize = 8;
+const STEREO: ViewConfigurationType = ViewConfigurationType::PRIMARY_STEREO;
+
+/// Why there is no session, or none any more.
+#[derive(Debug)]
+pub(super) enum Ended {
+    /// HeadStart was told to stop.
+    Stopped,
+    NoRuntime,
+    NoHeadset,
+    /// The runtime, the headset or the graphics card went away, and may be back.
+    Lost(String),
+    /// The player closed HeadStart in the headset's own menu.
+    Closed,
+    Failed(String),
+}
+
+pub(super) fn ended(what: &'static str) -> impl Fn(sys::Result) -> Ended {
+    move |e| match e {
+        sys::Result::ERROR_RUNTIME_UNAVAILABLE => Ended::NoRuntime,
+        sys::Result::ERROR_FORM_FACTOR_UNAVAILABLE => Ended::NoHeadset,
+        sys::Result::ERROR_SESSION_LOST | sys::Result::ERROR_INSTANCE_LOST => Ended::Lost(format!("{what}: {e:?}")),
+        _ => Ended::Failed(format!("{what}: {e:?}")),
+    }
+}
+
+/// Looks for the headset, and has the player in it until that ends. `ran` is told once the runtime
+/// took frames.
+pub(super) fn visit(keeper: &mut Keeper, entry: Entry, ran: &mut bool) -> Ended {
+    match find(keeper, entry) {
+        Ok(Some(mut session)) => {
+            let why = session.run(ran);
+            if matches!(why, Ended::Stopped) {
+                session.leave();
+            }
+            why
+        }
+        Ok(None) => Ended::Stopped,
+        Err(why) => why,
+    }
+}
+
+/// None once HeadStart is to stop.
+fn find<'a>(keeper: &'a mut Keeper, entry: Entry) -> Result<Option<Session<'a>>, Ended> {
+    let offered = entry.enumerate_extensions().map_err(ended("xrEnumerateInstanceExtensionProperties"))?;
+    let mut wanted = ExtensionSet::default();
+    wanted.khr_d3d11_enable = true;
+    if !offered.khr_d3d11_enable {
+        return Err(Ended::Failed("the OpenXR runtime takes no pictures from Direct3D 11".into()));
+    }
+    let app = ApplicationInfo { application_name: "HeadStart", application_version: 1, engine_name: "HeadStart", engine_version: 1, api_version: Version::new(1, 0, 0) };
+    let instance = entry.create_instance(&app, &wanted, &[], &()).map_err(ended("xrCreateInstance"))?;
+    let runtime = instance.properties().map_err(ended("xrGetInstanceProperties"))?;
+    keeper.once(format!("vr: the OpenXR runtime is {} {}", runtime.runtime_name, runtime.runtime_version));
+    keeper.once(match entry.enumerate_layers() {
+        Ok(layers) if layers.is_empty() => "vr: no OpenXR API layers are installed".into(),
+        Ok(layers) => format!("vr: the OpenXR API layers installed: {}", layers.iter().map(|l| l.layer_name.as_str()).collect::<Vec<_>>().join(", ")),
+        Err(e) => format!("vr: the OpenXR API layers could not be listed: {e:?}"),
+    });
+    let since = Instant::now();
+    let system = loop {
+        match instance.system(FormFactor::HEAD_MOUNTED_DISPLAY).map_err(ended("xrGetSystem")) {
+            Ok(system) => break system,
+            Err(Ended::NoHeadset) if since.elapsed() < ANEW => keeper.tell(State::NoHeadset),
+            Err(why) => return Err(why),
+        }
+        if !keeper.pause(RETRY) {
+            return Ok(None);
+        }
+    };
+    Session::new(keeper, instance, system).map(Some)
+}
+
+/// A swapchain, and the size of its images.
+struct Chain {
+    // Let go of before the swapchain they belong to.
+    images: Vec<ID3D11Texture2D>,
+    swapchain: Swapchain<D3D11>,
+    size: (u32, u32),
+}
+
+impl Chain {
+    fn new(session: &openxr::Session<D3D11>, size: (u32, u32)) -> openxr::Result<Chain> {
+        let swapchain = session.create_swapchain(&SwapchainCreateInfo {
+            create_flags: SwapchainCreateFlags::EMPTY,
+            usage_flags: SwapchainUsageFlags::COLOR_ATTACHMENT | SwapchainUsageFlags::SAMPLED | SwapchainUsageFlags::TRANSFER_DST,
+            // What a game shows is meant for a monitor, and is copied here bit by bit.
+            format: DXGI_FORMAT_R8G8B8A8_UNORM_SRGB.0 as u32,
+            sample_count: 1,
+            width: size.0,
+            height: size.1,
+            face_count: 1,
+            array_size: 1,
+            mip_count: 1,
+        })?;
+        // SAFETY: the runtime's own textures, there for as long as the swapchain.
+        let images = swapchain.enumerate_images()?.iter().map(|raw| unsafe { ID3D11Texture2D::from_raw_borrowed(raw) }.expect("the runtime names each image").clone()).collect();
+        Ok(Chain { images, swapchain, size })
+    }
+
+    fn fill(&mut self, gpu: &Gpu, from: &ID3D11Texture2D) -> openxr::Result<()> {
+        let image = self.swapchain.acquire_image()?;
+        self.swapchain.wait_image(openxr::Duration::INFINITE)?;
+        gpu.copy(from, &self.images[image as usize]);
+        self.swapchain.release_image()
+    }
+
+    /// The part of the last image filled that is `width` wide from `x` on.
+    fn part(&self, x: u32, width: u32) -> SwapchainSubImage<'_, D3D11> {
+        let rect = Rect2Di { offset: Offset2Di { x: x as i32, y: 0 }, extent: Extent2Di { width: width as i32, height: self.size.1 as i32 } };
+        SwapchainSubImage::new().swapchain(&self.swapchain).image_array_index(0).image_rect(rect)
+    }
+
+    fn eye(&self, eye: u32) -> SwapchainSubImage<'_, D3D11> {
+        let width = self.size.0 / 2;
+        self.part(eye * width, width)
+    }
+
+    /// `width` metres wide, and as high as makes `across` pixels as wide as they are high.
+    fn metres(&self, width: f32, across: u32) -> Extent2Df {
+        Extent2Df { width, height: width * self.size.1 as f32 / across as f32 }
+    }
+}
+
+/// A View a game was given.
+struct Given {
+    id: u64,
+    /// When it was to be seen, which tells what the poses count from after that has moved.
+    time: Time,
+    /// Where the eyes were, as the runtime gave them.
+    eyes: [Posef; 2],
+}
+
+/// The picture in the swapchains.
+struct Shown {
+    pid: u32,
+    frames: u64,
+    taken: Time,
+    /// None is a flat picture.
+    world: Option<Placed>,
+}
+
+struct Placed {
+    time: Time,
+    eyes: [Posef; 2],
+    fov: [Fovf; 2],
+    hud: bool,
+}
+
+/// A game's picture as last read, and when its frame count last moved.
+struct Seen {
+    shared: Shared,
+    moved: Time,
+}
+
+struct Session<'a> {
+    keeper: &'a mut Keeper,
+    // The games are told first that VR is not up any more.
+    views: BTreeMap<u32, Option<ViewBlock>>,
+    wide: Option<Chain>,
+    hud: Option<Chain>,
+    /// What every pose here counts from. The runtime moves it when the player recentres there.
+    local: Space,
+    viewer: Space,
+    stream: FrameStream<D3D11>,
+    waiter: FrameWaiter,
+    session: openxr::Session<D3D11>,
+    instance: Instance,
+    gpu: Gpu,
+    events: EventDataBuffer,
+    blend: EnvironmentBlendMode,
+    state: SessionState,
+    /// Between the session's begin and its end, when the runtime takes frames.
+    running: bool,
+    /// Moves of `local` to come: from when, and where it is then from where it was, if that is known.
+    moves: Vec<(Time, Option<Posef>)>,
+    /// `local` has moved, so a centre is taken once more as soon as the headset is tracked.
+    moved: bool,
+    centre: Option<Posef>,
+    /// The game the centre was taken for: another takes one of its own.
+    centred_for: Option<u32>,
+    /// Where the head is in the frame at hand, None while it is not tracked.
+    head: Option<Posef>,
+    view: View,
+    given: VecDeque<Given>,
+    mapped: Mapped,
+    seen: BTreeMap<u32, Seen>,
+    shown: Option<Shown>,
+    /// Since when every picture has been drawn from a View that is not known here.
+    unknown: Option<Time>,
+    again: Option<Time>,
+    /// Why there is no picture although a game has one.
+    refused: Option<State>,
+}
+
+impl<'a> Session<'a> {
+    fn new(keeper: &'a mut Keeper, instance: Instance, system: SystemId) -> Result<Session<'a>, Ended> {
+        let headset = instance.system_properties(system).map_err(ended("xrGetSystemProperties"))?;
+        keeper.once(format!("vr: the headset is {}", headset.system_name));
+        let needs = instance.graphics_requirements::<D3D11>(system).map_err(ended("xrGetD3D11GraphicsRequirementsKHR"))?;
+        let gpu = Gpu::on(needs.adapter_luid, needs.min_feature_level).map_err(Ended::Failed)?;
+        let views = instance.enumerate_view_configuration_views(system, STEREO).map_err(ended("xrEnumerateViewConfigurationViews"))?;
+        let size = views.iter().fold((0, 0), |(w, h), v| (w.max(v.recommended_image_rect_width), h.max(v.recommended_image_rect_height)));
+        let blends = instance.enumerate_environment_blend_modes(system, STEREO).map_err(ended("xrEnumerateEnvironmentBlendModes"))?;
+        let blend = blends.iter().copied().find(|b| *b == EnvironmentBlendMode::OPAQUE).or(blends.first().copied()).ok_or_else(|| Ended::Failed("the OpenXR runtime names no way to blend with what is around".into()))?;
+        let info = openxr::d3d::SessionCreateInfoD3D11 { device: gpu.device.as_raw() };
+        // SAFETY: the device is on the card the runtime asked for and is kept until the session
+        // has been destroyed. Only this thread uses it.
+        let (session, waiter, stream) = unsafe { instance.create_session_with_guard::<D3D11>(system, &info, Box::new(gpu.device.clone())) }.map_err(ended("xrCreateSession"))?;
+        let formats = session.enumerate_swapchain_formats().map_err(ended("xrEnumerateSwapchainFormats"))?;
+        if !formats.contains(&(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB.0 as u32)) {
+            return Err(Ended::Failed(format!("the OpenXR runtime takes no R8G8B8A8_UNORM_SRGB pictures, only DXGI formats {formats:?}")));
+        }
+        let space = |kind| session.create_reference_space(kind, Posef::IDENTITY).map_err(ended("xrCreateReferenceSpace"));
+        let (local, viewer) = (space(ReferenceSpaceType::LOCAL)?, space(ReferenceSpaceType::VIEW)?);
+        Ok(Session {
+            keeper,
+            views: BTreeMap::new(),
+            wide: None,
+            hud: None,
+            local,
+            viewer,
+            stream,
+            waiter,
+            session,
+            instance,
+            gpu,
+            events: EventDataBuffer::new(),
+            blend,
+            state: SessionState::IDLE,
+            running: false,
+            moves: Vec::new(),
+            moved: false,
+            centre: None,
+            centred_for: None,
+            head: None,
+            view: View::unknown(size),
+            given: VecDeque::with_capacity(VIEWS),
+            mapped: Mapped::default(),
+            seen: BTreeMap::new(),
+            shown: None,
+            unknown: None,
+            again: None,
+            refused: None,
+        })
+    }
+
+    fn run(&mut self, ran: &mut bool) -> Ended {
+        loop {
+            if self.keeper.stopping() {
+                return Ended::Stopped;
+            }
+            if let Err(why) = self.hear() {
+                return why;
+            }
+            if self.running {
+                *ran = true;
+                if let Err(why) = self.frame() {
+                    return why;
+                }
+            } else {
+                self.keeper.tell(State::Resting);
+                self.keeper.pause(LOOK_EVERY);
+            }
+        }
+    }
+
+    /// Ends a session that runs in the way the runtime asks for: it is told, and given frames with
+    /// nothing in them until it has agreed.
+    fn leave(&mut self) {
+        self.views.clear();
+        if !self.running {
+            return;
+        }
+        let until = Instant::now() + LEAVE_WITHIN;
+        let mut end = || {
+            self.session.request_exit().map_err(ended("xrRequestExitSession"))?;
+            while self.running && Instant::now() < until {
+                self.hear()?;
+                if self.running {
+                    let (now, _) = self.begin()?;
+                    self.stream.end(now, self.blend, &[]).map_err(ended("xrEndFrame"))?;
+                }
+            }
+            Ok(())
+        };
+        match end() {
+            // The last thing the runtime says of a session it was asked to end.
+            Ok(()) | Err(Ended::Closed) => {}
+            Err(why) => self.keeper.log(&format!("vr: the session did not end as it should: {why:?}")),
+        }
+    }
+
+    /// What the runtime has to say.
+    fn hear(&mut self) -> Result<(), Ended> {
+        while let Some(event) = self.instance.poll_event(&mut self.events).map_err(ended("xrPollEvent"))? {
+            match event {
+                Event::SessionStateChanged(change) => {
+                    let state = change.state();
+                    self.state = state;
+                    match state {
+                        SessionState::READY if !self.running => {
+                            self.session.begin(STEREO).map_err(ended("xrBeginSession"))?;
+                            self.running = true;
+                        }
+                        SessionState::STOPPING if self.running => {
+                            self.running = false;
+                            self.views.clear();
+                            self.unshow();
+                            self.session.end().map_err(ended("xrEndSession"))?;
+                        }
+                        SessionState::LOSS_PENDING => return Err(Ended::Lost("the runtime says that the session is about to be lost".into())),
+                        SessionState::EXITING => return Err(Ended::Closed),
+                        _ => {}
+                    }
+                }
+                Event::InstanceLossPending(_) => return Err(Ended::Lost("the runtime says that it is about to go away".into())),
+                Event::ReferenceSpaceChangePending(change) if change.reference_space_type() == ReferenceSpaceType::LOCAL => {
+                    self.moves.push((change.change_time(), change.pose_valid().then(|| change.pose_in_previous_space())));
+                }
+                Event::EventsLost(lost) => {
+                    let line = format!("vr: the OpenXR runtime dropped {} events before HeadStart could read them", lost.lost_event_count());
+                    self.keeper.log(&line);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Waits for the headset's next frame and begins it. Answers when it will be seen, and whether
+    /// anything that is put into it will be.
+    fn begin(&mut self) -> Result<(Time, bool), Ended> {
+        let frame = self.waiter.wait().map_err(ended("xrWaitFrame"))?;
+        self.stream.begin().map_err(ended("xrBeginFrame"))?;
+        Ok((frame.predicted_display_time, frame.should_render))
+    }
+
+    fn visible(&self) -> bool {
+        [SessionState::VISIBLE, SessionState::FOCUSED].contains(&self.state)
+    }
+
+    fn frame(&mut self) -> Result<(), Ended> {
+        let (now, seen) = self.begin()?;
+        // Asked for only now, so that what was asked while the runtime waited is in this frame.
+        let (games, recenter) = self.keeper.asked();
+        self.follow_moves(now);
+        self.look(now, recenter)?;
+        self.tell(&games);
+        let newest = self.newest(now, &games);
+        // Without one there is no place for the screen, and no game has been told where the head is.
+        let centred = self.centre.is_some();
+        if let Some((pid, newest)) = newest.filter(|_| seen && centred) {
+            self.take(now, pid, newest)?;
+        }
+        self.end(now, seen)?;
+        self.keeper.tell(match &self.shown {
+            _ if !self.visible() => State::Resting,
+            _ if !centred && newest.is_some() => State::Untracked,
+            Some(Shown { pid, world: Some(_), .. }) => State::Inside(*pid),
+            Some(Shown { pid, world: None, .. }) => State::OnScreen(*pid),
+            None => self.refused.clone().unwrap_or(State::Waiting),
+        });
+        Ok(())
+    }
+
+    /// Puts everything that counts from `local` right, where the runtime has moved that by `now`.
+    fn follow_moves(&mut self, now: Time) {
+        let nanos = now.as_nanos();
+        let (past, to_come) = std::mem::take(&mut self.moves).into_iter().partition(|(at, _)| at.as_nanos() <= nanos);
+        self.moves = to_come;
+        for (at, moved) in past {
+            self.moved = true;
+            let before = |time: Time| time.as_nanos() < at.as_nanos();
+            let Some(moved) = moved else {
+                self.given.retain(|g| !before(g.time));
+                if self.shown.as_ref().and_then(|s| s.world.as_ref()).is_some_and(|w| before(w.time)) {
+                    self.unshow();
+                }
+                continue;
+            };
+            let shown = self.shown.as_mut().and_then(|s| s.world.as_mut()).map(|w| (w.time, &mut w.eyes));
+            for (_, eyes) in self.given.iter_mut().map(|g| (g.time, &mut g.eyes)).chain(shown).filter(|(time, _)| before(*time)) {
+                *eyes = eyes.map(|eye| pose::seen_from(&moved, &eye));
+            }
+        }
+    }
+
+    /// Finds the head, and gives it a View from the centre.
+    fn look(&mut self, now: Time, recenter: bool) -> Result<(), Ended> {
+        let head = self.viewer.locate(&self.local, now).map_err(ended("xrLocateSpace"))?;
+        let (flags, eyes) = self.session.locate_views(STEREO, now, &self.local).map_err(ended("xrLocateViews"))?;
+        let tracked = head.location_flags.contains(SpaceLocationFlags::ORIENTATION_VALID | SpaceLocationFlags::POSITION_VALID) && flags.contains(ViewStateFlags::ORIENTATION_VALID | ViewStateFlags::POSITION_VALID);
+        let head = head.pose;
+        self.head = tracked.then_some(head);
+        if !tracked {
+            if recenter {
+                self.keeper.log("vr: not recentered: the headset is not tracked now");
+            }
+            return Ok(());
+        }
+        let eyes: [openxr::View; 2] = eyes.try_into().map_err(|e: Vec<_>| Ended::Failed(format!("the OpenXR runtime gives {} views for two eyes", e.len())))?;
+        if recenter || self.moved && self.centre.is_some() || self.centre.is_none() && self.visible() {
+            self.centre = Some(pose::centre(&head));
+        }
+        self.moved = false;
+        let Some(centre) = &self.centre else { return Ok(()) };
+        let id = self.keeper.next_id();
+        if self.given.len() == VIEWS {
+            self.given.pop_front();
+        }
+        self.given.push_back(Given { id, time: now, eyes: eyes.map(|e| e.pose) });
+        self.view = View { up: true, id, head: pose::seen_from(centre, &head), eyes: eyes.map(|e| Eye { from_head: pose::seen_from(&head, &e.pose), fov: e.fov }), size: self.view.size };
+        Ok(())
+    }
+
+    fn tell(&mut self, games: &[u32]) {
+        self.views.retain(|pid, _| games.contains(pid));
+        for &pid in games {
+            let block = self.views.entry(pid).or_insert_with(|| match ViewBlock::make(pid) {
+                Ok(block) => Some(block),
+                Err(e) => {
+                    self.keeper.log(&format!("vr: process {pid} cannot be told where the head is: {e}"));
+                    None
+                }
+            });
+            if let Some(block) = block {
+                block.show(&self.view);
+            }
+        }
+    }
+
+    /// The game to show and its picture: the one shown before any other. Takes a picture down that
+    /// is too old, or whose game is gone or took it back.
+    fn newest(&mut self, now: Time, games: &[u32]) -> Option<(u32, Shared)> {
+        self.mapped.keep_only(games);
+        self.seen.retain(|pid, _| games.contains(pid));
+        let mut unread = None;
+        for &pid in games {
+            match self.mapped.read_as(pid, share::parse) {
+                Ok(Block::Torn) => {}
+                Ok(Block::Empty) => {
+                    self.seen.remove(&pid);
+                }
+                Ok(Block::Picture(shared)) => {
+                    let seen = self.seen.entry(pid).or_insert(Seen { shared, moved: now });
+                    if seen.shared.both.frames != shared.both.frames {
+                        seen.moved = now;
+                    }
+                    seen.shared = shared;
+                }
+                Err(e) => {
+                    self.seen.remove(&pid);
+                    unread = Some(e);
+                }
+            }
+        }
+        if self.shown.as_ref().is_some_and(|s| !self.seen.contains_key(&s.pid) || (now - s.taken).as_nanos() >= GONE) {
+            self.unshow();
+        }
+        let shown = self.shown.as_ref().map(|s| s.pid);
+        let moving = games.iter().filter_map(|pid| Some((*pid, self.seen.get(pid)?))).filter(|(_, seen)| (now - seen.moved).as_nanos() < GONE);
+        let newest = moving.min_by_key(|(pid, _)| Some(*pid) != shown).map(|(pid, seen)| (pid, seen.shared));
+        if newest.is_none() {
+            self.unknown = None;
+            self.refused = unread.map(|e| match e {
+                Unread::OtherVersion(how) => State::OtherVersion(how),
+                Unread::Failed(why) => State::Failed(why),
+            });
+        }
+        newest
+    }
+
+    fn unshow(&mut self) {
+        self.shown = None;
+        self.gpu.close();
+    }
+
+    /// Copies the newest picture of `pid` into the swapchains, where it is not there yet.
+    fn take(&mut self, now: Time, pid: u32, newest: Shared) -> Result<(), Ended> {
+        if self.shown.as_ref().is_some_and(|s| (s.pid, s.frames) == (pid, newest.both.frames)) || self.again.is_some_and(|at| now.as_nanos() < at.as_nanos()) {
+            return Ok(());
+        }
+        // The game may draw over the picture before this one from the moment another is held.
+        if !self.gpu.copies_done().map_err(Ended::Lost)? {
+            return Ok(());
+        }
+        let Some(Some(view)) = self.views.get(&pid) else { return Ok(()) };
+        let mapped = &mut self.mapped;
+        let read = || match mapped.read_as(pid, share::parse) {
+            Ok(Block::Picture(shared)) => Some(shared),
+            // One that does not read now is said of at the next frame's look.
+            _ => None,
+        };
+        let Some(picture) = held(newest, |handle| view.hold(handle), read) else { return Ok(()) };
+        self.again = None;
+        let world = match &picture.world {
+            None => None,
+            Some(world) => {
+                let Some(given) = self.given.iter().find(|g| g.id == world.id) else {
+                    let since = *self.unknown.get_or_insert(now);
+                    if (now - since).as_nanos() >= GONE {
+                        self.refused = Some(State::Failed(format!("the game's pictures are drawn from views HeadStart does not know, or no longer: it remembers the last {VIEWS}")));
+                    }
+                    return Ok(());
+                };
+                if let Some(fov) = world.fov.iter().find(|f| !can_be(f)) {
+                    self.refuse(now, format!("the game's picture has a field of view that cannot be: {fov:?}"));
+                    return Ok(());
+                }
+                Some(Placed { time: given.time, eyes: given.eyes, fov: world.fov, hud: world.hud.is_some() })
+            }
+        };
+        let both = (picture.both.width, picture.both.height);
+        let hud = picture.world.and_then(|w| w.hud);
+        if self.wide.as_ref().is_some_and(|c| c.size != both) {
+            self.gpu.close();
+        }
+        let opened = self.gpu.opened(picture.both.handle, both).and_then(|wide| Ok((wide, hud.map(|h| self.gpu.opened(h.handle, (h.width, h.height)).map(|t| (t, (h.width, h.height)))).transpose()?)));
+        let (wide, hud) = match opened {
+            Ok(opened) => opened,
+            Err(why) => {
+                self.gpu.there().map_err(Ended::Lost)?;
+                self.refuse(now, why);
+                return Ok(());
+            }
+        };
+        let made = room_for(&self.session, &mut self.wide, both).and_then(|()| hud.as_ref().map_or(Ok(()), |(_, size)| room_for(&self.session, &mut self.hud, *size)));
+        if let Err(e) = made {
+            let why = ended("xrCreateSwapchain")(e);
+            let Ended::Failed(why) = why else { return Err(why) };
+            self.refuse(now, format!("{why}, for a picture of {}x{}", both.0, both.1));
+            return Ok(());
+        }
+        let filling = ended("filling a swapchain");
+        self.wide.as_mut().expect("made just above").fill(&self.gpu, &wide).map_err(&filling)?;
+        if let Some((hud, _)) = &hud {
+            self.hud.as_mut().expect("made just above").fill(&self.gpu, hud).map_err(&filling)?;
+        }
+        self.gpu.copies_given();
+        self.shown = Some(Shown { pid, frames: picture.both.frames, taken: now, world });
+        self.unknown = None;
+        self.refused = None;
+        if self.centred_for != Some(pid) {
+            self.centred_for = Some(pid);
+            if let Some(head) = &self.head {
+                self.centre = Some(pose::centre(head));
+            }
+        }
+        Ok(())
+    }
+
+    /// The picture is left, and none is tried for a while.
+    fn refuse(&mut self, now: Time, why: String) {
+        self.refused = Some(State::Failed(why));
+        self.again = Some(Time::from_nanos(now.as_nanos() + AGAIN));
+        // The swapchain that the last one is in may have been let go of for this one.
+        self.shown = None;
+    }
+
+    /// Hands the frame in, with what there is to see.
+    fn end(&mut self, now: Time, seen: bool) -> Result<(), Ended> {
+        let shown = self.shown.as_ref().filter(|_| seen).zip(self.wide.as_ref()).zip(self.centre.as_ref());
+        let (views, projection, quads);
+        let mut layers: Vec<&CompositionLayerBase<'_, D3D11>> = Vec::new();
+        match shown {
+            Some(((Shown { world: Some(world), .. }, wide), centre)) => {
+                views = [0, 1].map(|e| CompositionLayerProjectionView::new().pose(world.eyes[e]).fov(world.fov[e]).sub_image(wide.eye(e as u32)));
+                projection = CompositionLayerProjection::new().space(&self.local).views(&views);
+                layers.push(&projection);
+                if let Some(hud) = self.hud.as_ref().filter(|_| world.hud) {
+                    quads = vec![CompositionLayerQuad::new()
+                        .space(&self.local)
+                        .layer_flags(CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA)
+                        .eye_visibility(EyeVisibility::BOTH)
+                        .pose(pose::in_front(centre, HUD_DISTANCE))
+                        .size(hud.metres(HUD_WIDTH, hud.size.0))
+                        .sub_image(hud.part(0, hud.size.0))];
+                    layers.push(&quads[0]);
+                }
+            }
+            Some(((Shown { world: None, .. }, wide), centre)) => {
+                let at = pose::in_front(centre, DISTANCE);
+                let quad = |eye, visible| CompositionLayerQuad::new().space(&self.local).eye_visibility(visible).pose(at).size(wide.metres(WIDTH, wide.size.0 / 2)).sub_image(wide.eye(eye));
+                quads = vec![quad(0, EyeVisibility::LEFT), quad(1, EyeVisibility::RIGHT)];
+                layers.extend(quads.iter().map(|q| &**q));
+            }
+            None => {}
+        }
+        self.stream.end(now, self.blend, &layers).map_err(ended("xrEndFrame"))
+    }
+}
+
+/// Has the game keep its hands off its newest picture, and answers that. The game may show another
+/// before it sees which one is held, and draw over that one, so what it shows is `read` again after
+/// each `hold`. None while the game is too quick for that.
+pub(super) fn held(mut newest: Shared, hold: impl Fn(u64), mut read: impl FnMut() -> Option<Shared>) -> Option<Shared> {
+    for _ in 0..HOLD_TRIES {
+        hold(newest.both.handle);
+        let again = read()?;
+        if again.both.handle == newest.both.handle {
+            return Some(again);
+        }
+        newest = again;
+    }
+    None
+}
+
+/// Has `chain` be of `size`.
+fn room_for(session: &openxr::Session<D3D11>, chain: &mut Option<Chain>, size: (u32, u32)) -> openxr::Result<()> {
+    if chain.as_ref().is_none_or(|c| c.size != size) {
+        // Two at once may be more than the graphics card has room for.
+        *chain = None;
+        *chain = Some(Chain::new(session, size)?);
+    }
+    Ok(())
+}
+
+fn can_be(f: &Fovf) -> bool {
+    let within = |angle: f32| angle > -FRAC_PI_2 && angle < FRAC_PI_2;
+    [f.angle_left, f.angle_right, f.angle_up, f.angle_down].into_iter().all(within) && f.angle_left < f.angle_right && f.angle_down < f.angle_up
+}

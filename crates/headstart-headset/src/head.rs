@@ -34,6 +34,11 @@ impl Centre {
         turned(-self.left, &from)
     }
 
+    /// How far it is turned to the left, in radians, and where it is.
+    pub fn place(&self) -> (f64, [f64; 3]) {
+        (self.left, self.at)
+    }
+
     /// Where a screen stands `distance` metres in front of this centre and faces it.
     pub fn in_front(&self, distance: f32) -> Matrix {
         let mut screen = turned(self.left, &[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -distance]]);

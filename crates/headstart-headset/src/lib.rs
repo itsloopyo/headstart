@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! 3D in a headset. A game shares one picture holding both eyes; this puts it on a screen in the
-//! headset through SteamVR, and sends the headset's movement as head tracking over OpenTrack UDP.
-//! SteamVR is loaded here, never in the game.
+//! A game in a headset, in one of two ways. In both the game shares one picture holding both eyes,
+//! and the headset's own software is loaded here, never in the game.
+//!
+//! [`Headset`] puts the picture on a screen through SteamVR, and sends the headset's movement as
+//! head tracking over OpenTrack UDP. [`vr::Vr`] has the player inside the game through OpenXR.
 
 pub mod head;
 pub mod picture;
@@ -12,6 +14,8 @@ pub mod screen;
 pub mod steamvr;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+#[cfg(windows)]
+pub mod vr;
 pub mod vrpath;
 
 use std::net::SocketAddr;
