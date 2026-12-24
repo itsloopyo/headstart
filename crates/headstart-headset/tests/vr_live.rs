@@ -1,46 +1,66 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! A room in a real headset, through this PC's own OpenXR runtime, with this process as the game.
-//! Have the headset on and connected first. The room stands for thirty seconds:
+//! A room in a real headset, through this PC's own OpenXR runtime, with this process as the game:
 //!
-//! - The floor is 1.6 m below where your eyes were at the start, in squares of one metre. The
-//!   yellow line goes the way you faced.
+//! cargo test -p headstart-headset --test vr_live -- --ignored --nocapture
+//!
+//! Connect the headset to this PC first, and have it on within two minutes of starting this. The
+//! terminal says what is being waited for. In the headset:
+//!
+//! 1. The room comes up, on a panel in it a bar that is empty. Look straight ahead.
+//! 2. Three seconds after the runtime says that the headset is in use, the room jumps to where you
+//!    look then, and the bar begins to fill. From here on it is thirty seconds, and the room should
+//!    not move again.
+//! 3. For the ten seconds in the middle the bar is orange, and only thirty pictures are drawn a
+//!    second. Turning your head should look as steady as before; what is near may stutter as you
+//!    lean.
+//! 4. The room goes, and the terminal says "test result: ok".
+//!
+//! What is in the room:
+//!
+//! - The floor is 1.6 m below where your eyes were at the jump, in squares of one metre. The yellow
+//!   line goes the way you faced.
 //! - A cube of one metre stands on it. Its near side is two metres away. It should look that big and
 //!   that far, and stay where it is as you turn, lean and walk round it.
 //! - A red mark for the left eye and a blue one for the right, side by side over the cube. With one
 //!   eye shut only the mark of the other is there.
-//! - A panel with a white rim two metres ahead, as a game's HUD has it. The bar in it fills up as
-//!   the time runs, and what is behind the panel shows through.
-//!
-//! For ten seconds in the middle, while the bar is orange, only thirty pictures are drawn a second.
-//! Turning your head should look as steady as before; what is near may stutter as you lean.
-//!
-//! cargo test -p headstart-headset --test vr_live -- --ignored --nocapture
+//! - The panel, with a white rim, two metres ahead, as a game's HUD has it. What is behind it shows
+//!   through.
 
 #![cfg(windows)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-// The tests of the crate itself use the rest of it.
+// The tests of the crate itself use the rest of both.
 #[allow(dead_code)]
 #[path = "../src/vr/game.rs"]
 mod game;
+#[allow(dead_code)]
+#[path = "../src/vr/testing.rs"]
+mod testing;
 
 use game::{Drawn, Game};
 use headstart_headset::vr::{installed, pose, share, State, Vr};
-use openxr::{Fovf, Posef};
-use windows::core::{s, PCSTR};
-use windows::Win32::Foundation::HMODULE;
+use openxr::{Entry, Fovf, Posef};
+use windows::core::{s, Interface, PCSTR};
+use windows::Win32::Foundation::{HMODULE, RECT};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{ID3DBlob, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11CreateDevice, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader, ID3D11Texture2D, ID3D11VertexShader, D3D11_BIND_CONSTANT_BUFFER, D3D11_BUFFER_DESC,
+    D3D11CreateDevice, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader, ID3D11Texture2D, ID3D11VertexShader, D3D11_BIND_CONSTANT_BUFFER, D3D11_BUFFER_DESC,
     D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_FLAG, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
     D3D11_VIEWPORT,
 };
 
+/// How long the room stands from the jump on.
 const LONG: Duration = Duration::from_secs(30);
+/// From the headset being in use to the jump: it says so as soon as it is near the face.
+const SETTLE: Duration = Duration::from_secs(3);
+/// How long it is waited for.
+const PUT_ON_WITHIN: Duration = Duration::from_secs(120);
 const PANEL: (u32, u32) = (640, 240);
 
 const SHADER: &str = r#"
@@ -99,7 +119,7 @@ float4 ps(float4 pixel : SV_Position) : SV_Target {
 "#;
 
 struct Room {
-    context: ID3D11DeviceContext,
+    context: ID3D11DeviceContext1,
     device: ID3D11Device,
     vertex: ID3D11VertexShader,
     pixel: ID3D11PixelShader,
@@ -120,13 +140,13 @@ impl Room {
         let size = size_of::<[[f32; 4]; 5]>() as u32;
         let buffer = D3D11_BUFFER_DESC { ByteWidth: size, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, CPUAccessFlags: 0, MiscFlags: 0, StructureByteStride: 0 };
         let (mut vertex, mut pixel, mut eye) = (None, None, None);
-        let context = unsafe {
+        let context: ID3D11DeviceContext = unsafe {
             device.CreateVertexShader(&compiled(s!("vs"), s!("vs_5_0")), None, Some(&mut vertex)).unwrap();
             device.CreatePixelShader(&compiled(s!("ps"), s!("ps_5_0")), None, Some(&mut pixel)).unwrap();
             device.CreateBuffer(&buffer, None, Some(&mut eye)).unwrap();
             device.GetImmediateContext().unwrap()
         };
-        Room { context, device, vertex: vertex.unwrap(), pixel: pixel.unwrap(), eye: eye.unwrap() }
+        Room { context: context.cast().unwrap(), device, vertex: vertex.unwrap(), pixel: pixel.unwrap(), eye: eye.unwrap() }
     }
 
     /// Draws the room as eyes at `eyes` see it, the left eye's half first.
@@ -156,18 +176,17 @@ impl Room {
     /// The panel, whose bar is as full as `share`. Its colours are premultiplied.
     fn panel(&self, into: &ID3D11Texture2D, share: f32, slow: bool) {
         let bar = if slow { [255, 150, 20, 255] } else { [60, 220, 90, 255] };
-        let (width, height) = PANEL;
-        let pixel = |x: u32, y: u32| {
-            if x < 6 || y < 6 || x >= width - 6 || y >= height - 6 {
-                [255; 4]
-            } else if (100..140).contains(&y) && (40..40 + (share * (width - 80) as f32) as u32).contains(&x) {
-                bar
-            } else {
-                [20, 25, 35, 110]
+        let (width, height) = (PANEL.0 as i32, PANEL.1 as i32);
+        let full = (share * (width - 80) as f32) as i32;
+        let mut target = None;
+        unsafe { self.device.CreateRenderTargetView(into, None, Some(&mut target)).unwrap() };
+        let target = target.unwrap();
+        // By the graphics card: pixel by pixel here is slower than a headset's frame.
+        for (colour, left, top, right, bottom) in [([255; 4], 0, 0, width, height), ([20, 25, 35, 110], 6, 6, width - 6, height - 6), (bar, 40, 100, 40 + full, 140)] {
+            if right > left {
+                unsafe { self.context.ClearView(&target, &colour.map(|c: u8| c as f32 / 255.0), Some(&[RECT { left, top, right, bottom }])) };
             }
-        };
-        let pixels: Vec<[u8; 4]> = (0..height).flat_map(|y| (0..width).map(move |x| pixel(x, y))).collect();
-        unsafe { self.context.UpdateSubresource(into, 0, None, pixels.as_ptr().cast(), width * 4, 0) };
+        }
     }
 }
 
@@ -177,57 +196,140 @@ fn device(on: D3D_DRIVER_TYPE) -> ID3D11Device {
     device.unwrap()
 }
 
-#[test]
-#[ignore = "needs an OpenXR headset that is on somebody's head"]
-fn a_room_stands_around_the_player_for_thirty_seconds() {
+/// Has the room stand in the headset that `runtime` finds, for `long` from `settle` after it is in
+/// use.
+fn stand(runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, device: ID3D11Device, settle: Duration, long: Duration) {
     let pid = std::process::id();
-    let mut vr = Vr::start(installed, vec![pid], Box::new(|line| println!("{line}"))).unwrap();
-    let device = device(D3D_DRIVER_TYPE_HARDWARE);
+    let in_use = Arc::new(AtomicBool::new(false));
+    let log = {
+        let in_use = in_use.clone();
+        move |line: &str| {
+            println!("{line}");
+            if let Some(state) = line.strip_prefix("vr: the session is ") {
+                in_use.store(state == "FOCUSED", Ordering::Release);
+            }
+        }
+    };
+    println!("looking for the headset: connect it to this PC and put it on within {} seconds", PUT_ON_WITHIN.as_secs());
+    let mut vr = Vr::start(runtime, vec![pid], Box::new(log)).unwrap();
     let room = Room::new(device.clone());
     let mut game = Game::new(pid, device, (64, 64), PANEL);
 
-    let mut size = (64, 64);
-    let next_view = |game: &mut Game, after: u64, most: Duration, vr: &Vr| {
-        let until = Instant::now() + most;
-        loop {
-            match game.view() {
-                Some(view) if view.up && view.id > after => return view,
-                _ => assert!(Instant::now() < until, "no view of the headset came for {most:?}: {:?}", vr.state()),
-            }
-            std::thread::sleep(Duration::from_micros(200));
+    let (mut size, mut id) = ((64, 64), 0);
+    let (begun, mut used, mut jump) = (Instant::now(), None::<Instant>, None::<Instant>);
+    // Those in the seconds in the middle on their own.
+    let (mut last, mut drawn, mut inside) = (Instant::now(), [0u32; 2], false);
+    loop {
+        let share = jump.map_or(0.0, |at| at.elapsed().as_secs_f32() / long.as_secs_f32());
+        if share >= 1.0 {
+            break;
         }
-    };
-    println!("looking for the headset for a minute: put it on");
-    let mut view = next_view(&mut game, 0, Duration::from_secs(60), &vr);
-    println!("the headset asks for {}x{} for each eye, and sees {:?} and {:?}", view.size.0, view.size.1, view.eyes[0].fov, view.eyes[1].fov);
-    println!("the eyes are {:.1} mm apart", (view.eyes[1].from_head.position.x - view.eyes[0].from_head.position.x) * 1000.0);
-
-    let (start, mut drawn, mut last, mut inside) = (Instant::now(), 0u32, Instant::now(), false);
-    while start.elapsed() < LONG {
-        let share = start.elapsed().as_secs_f32() / LONG.as_secs_f32();
-        let slow = (1.0 / 3.0..2.0 / 3.0).contains(&share);
+        if jump.is_none() {
+            assert!(begun.elapsed() < PUT_ON_WITHIN, "the runtime did not say that the headset is in use: {:?}", vr.state());
+            match (in_use.load(Ordering::Acquire), used) {
+                (false, _) => used = None,
+                (true, None) => {
+                    println!("the headset is in use: look straight ahead for {} seconds", settle.as_secs());
+                    used = Some(Instant::now());
+                }
+                (true, Some(at)) if at.elapsed() >= settle => {
+                    vr.recenter();
+                    println!("the room now stands where you look, for {} seconds", long.as_secs());
+                    jump = Some(Instant::now());
+                }
+                _ => {}
+            }
+        }
+        let Some(view) = game.view().filter(|v| v.up && v.id > id) else {
+            assert!(jump.is_none() || last.elapsed() < Duration::from_secs(20), "the headset is not seen any more: {:?}", vr.state());
+            std::thread::sleep(Duration::from_micros(200));
+            continue;
+        };
+        if id == 0 {
+            println!("the headset asks for {}x{} for each eye, and sees {:?} and {:?}", view.size.0, view.size.1, view.eyes[0].fov, view.eyes[1].fov);
+            println!("the eyes are {:.1} mm apart", (view.eyes[1].from_head.position.x - view.eyes[0].from_head.position.x) * 1000.0);
+            println!("waiting for the runtime to say that the headset is in use");
+        }
+        id = view.id;
         if view.size != size {
             size = view.size;
             game.resize(size);
         }
+        let slow = (1.0 / 3.0..2.0 / 3.0).contains(&share);
         let slot = game.free();
         let eyes = view.eyes.map(|e| (pose::within(&view.head, &e.from_head), e.fov));
         room.draw(&game.slot(slot).both, size, &eyes);
         room.panel(&game.slot(slot).hud, share, slow);
-        game.show(slot, Some(Drawn { id: view.id, fov: view.eyes.map(|e| e.fov), hud: true }));
-        drawn += 1;
-        inside |= vr.state() == State::Inside(pid);
+        game.show(slot, Some(Drawn { id, fov: view.eyes.map(|e| e.fov), hud: true }));
+        if jump.is_some() {
+            drawn[slow as usize] += 1;
+            inside |= vr.state() == State::Inside(pid);
+        }
         if slow {
             std::thread::sleep((last + Duration::from_nanos(1_000_000_000 / 30)).saturating_duration_since(Instant::now()));
         }
         last = Instant::now();
-        view = next_view(&mut game, view.id, Duration::from_secs(20), &vr);
     }
-    println!("{drawn} pictures were drawn");
+    let third = long.as_secs_f32() / 3.0;
+    println!("{:.0} pictures a second were drawn while the bar was green, and {:.0} while it was orange", drawn[0] as f32 / (2.0 * third), drawn[1] as f32 / third);
+    let state = vr.state();
     vr.stop();
     let ended = vr.wait(Duration::from_secs(5));
-    assert!(inside, "no picture reached the headset: {:?}", vr.state());
+    assert!(inside, "no picture reached the headset: {state:?}");
     assert!(ended, "the OpenXR runtime does not let go of the session");
+}
+
+#[test]
+#[ignore = "needs an OpenXR headset that is on somebody's head"]
+fn a_room_stands_around_the_player_for_thirty_seconds() {
+    stand(installed, device(D3D_DRIVER_TYPE_HARDWARE), SETTLE, LONG);
+}
+
+/// The same with no headset, on the runtime of the crate's own tests.
+#[test]
+fn the_room_waits_for_the_headset_to_be_put_on_and_then_stands_where_the_player_looks() {
+    use testing::{Layer, Runtime, Said};
+    let at = |x: f32, y: f32| Posef { position: openxr::Vector3f { x, y, z: 0.0 }, ..Posef::IDENTITY };
+    let (desk, put_on, settled) = (at(0.7, 0.7), at(0.1, 1.1), at(0.0, 1.2));
+    let headset = Runtime::default();
+    headset.script(|s| (s.by_itself, s.looks, s.size, s.head) = (false, false, (32, 24), desk));
+    headset.run_free();
+    use openxr::SessionState as S;
+    for state in [S::IDLE, S::READY, S::SYNCHRONIZED, S::VISIBLE] {
+        headset.say(Said::State(state));
+    }
+    let panel_is_ahead_of = |head: Posef| {
+        let want = pose::in_front(&head, 2.0).position;
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            let seen = headset.last().and_then(|f| f.layers.into_iter().find_map(|l| if let Layer::Panel { pose, .. } = l { Some(pose.position) } else { None }));
+            if seen.is_some_and(|p| [p.x - want.x, p.y - want.y, p.z - want.z].iter().all(|d| d.abs() < 1e-3)) {
+                return;
+            }
+            assert!(Instant::now() < until, "the panel is at {seen:?}, not {want:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let (settle, long, entry) = (Duration::from_secs(2), Duration::from_millis(1500), headset.entry());
+    std::thread::scope(|scope| {
+        let room = scope.spawn(move || stand(entry, device(D3D_DRIVER_TYPE_WARP), settle, long));
+        panel_is_ahead_of(desk);
+        std::thread::sleep(settle + long);
+        assert!(!room.is_finished(), "it is not on yet");
+        headset.head(put_on);
+        let from = Instant::now();
+        headset.say(Said::State(S::FOCUSED));
+        panel_is_ahead_of(put_on);
+        headset.head(settled);
+        panel_is_ahead_of(settled);
+        headset.head(put_on);
+        std::thread::sleep(long / 4);
+        panel_is_ahead_of(settled);
+        headset.script(|s| s.by_itself = true);
+        room.join().unwrap();
+        assert!(from.elapsed() >= settle + long);
+    });
+    headset.assert_left();
 }
 
 /// The colour at a place in `texture`.
@@ -289,4 +391,9 @@ fn the_room_is_as_big_and_as_far_as_it_is_said_to_be() {
     at.orientation = openxr::Quaternionf { x: 0.0, y: quarter.sin(), z: 0.0, w: quarter.cos() };
     let seen = drawn(at);
     assert!((-9..10).all(|x| seen(0, x as f32 / 5.0, -1.1) != cube));
+
+    let hud = &game.slot(slot).hud;
+    room.panel(hud, 0.5, true);
+    let seen = colour(&device, hud);
+    assert_eq!([seen(5, 5), seen(634, 200), seen(6, 6), seen(40, 100), seen(319, 139), seen(320, 120)], [[255; 4], [255; 4], [20, 25, 35, 110], [255, 150, 20, 255], [255, 150, 20, 255], [20, 25, 35, 110]]);
 }

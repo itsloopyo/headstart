@@ -301,6 +301,11 @@ impl Runtime {
         self.script(|s| s.kept.frames[before].clone())
     }
 
+    /// The last frame that was handed in, if there has been one.
+    pub fn last(&self) -> Option<Frame> {
+        self.script(|s| s.kept.frames.last().cloned())
+    }
+
     /// Lets frames go as they come, from here on.
     pub fn run_free(&self) {
         self.script(|s| s.kept.left = None);
