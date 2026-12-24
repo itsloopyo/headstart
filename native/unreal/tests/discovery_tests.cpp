@@ -1636,6 +1636,18 @@ void TestAdsProfile() {
 }
 
 void TestStereoProfile() {
+    std::printf("-- [vr]\n");
+    CHECK(profile::Parse("schema = 1\n", "none").vr.scale == 1 && profile::Parse("schema = 1\n", "none").vr.off.empty());
+    CHECK(profile::Parse("schema = 1\n[vr]\nscale = 2.5\n", "small").vr.scale == 2.5);
+    CHECK(profile::Parse("schema = 1\n[vr]\noff = \"it is a pinball table\"\n", "off").vr.off == "it is a pinball table");
+    for (const char* bad : {"scale = 0", "scale = -1", "scale = nan", "scale = \"big\"", "off = \"\"", "off = \" \"", "size = 1"})
+        CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[vr]\n") + bad + "\n", bad); }));
+    const std::string moved = "schema = 1\n[reticle]\nwidget = [\"Dot_C\", \"Tip_C\"]\nname = \"Middle\"\n[vr]\ncrosshair = ";
+    CHECK(!profile::Parse("schema = 1\n[reticle]\nwidget = \"Dot_C\"\n[vr]\nscale = 2\n", "all").vr.crosshair);
+    CHECK((*profile::Parse(moved + "[\"Dot_C\", \"Middle\"]\n", "some").vr.crosshair == std::vector<std::string>{"Dot_C", "Middle"}));
+    CHECK(profile::Parse(moved + "[]\n", "none").vr.crosshair->empty());
+    CHECK(Throws([&] { profile::Parse(moved + "[\"Dot\"]\n", "a name it does not have"); }));
+    CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\ncrosshair = [\"Dot_C\"]\n", "no [reticle]"); }));
     std::printf("-- [stereo]\n");
     const profile::Profile none = profile::Parse("schema = 1\n", "none");
     CHECK(none.stereo.screenM == 1 && none.stereo.off.empty());

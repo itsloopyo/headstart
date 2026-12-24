@@ -489,6 +489,17 @@ struct Stereo {
     std::string off;
 };
 
+// [vr] (UE4 and UE5): the player inside the game with a VR headset on.
+struct Vr {
+    // How many of the game's metres, 100 of the engine's units each, the player's own metre makes.
+    double scale = 1;
+    // Entries of [reticle] widget and name: those that are the crosshair alone, which a mark in the world takes the
+    // place of. The rest, as an interaction prompt, stay where the game has them. All are the crosshair without it.
+    std::optional<std::vector<std::string>> crosshair;
+    // Why nobody can stand inside this game; empty where they can.
+    std::string off;
+};
+
 struct Profile : Shared<ue::Path> {
     bool cursorGate = true;
     std::vector<ue::Path> cursorUnless;  // the cursor gate stands aside while all of these read truthy
@@ -516,6 +527,7 @@ struct Profile : Shared<ue::Path> {
     std::optional<Weapon> weapon;
     std::optional<WeaponViewFov> weaponViewFov;
     Stereo stereo;
+    Vr vr;
     std::optional<FirstPerson> firstPerson;
     std::vector<EyeParameter> eyeParameters;
     std::vector<EyeAnchor> eyeAnchors;

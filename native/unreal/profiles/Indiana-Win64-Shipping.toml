@@ -70,6 +70,10 @@ name = ["Crosshair", "ReticuleInteract", "CauseDamageWidget", "StealthOverlay", 
 within = "Reticle_BP_C"
 distance_m = 200
 
+# ReticuleInteract is the interaction prompt, and stays in view with a VR headset on.
+[vr]
+crosshair = ["Crosshair", "CauseDamageWidget", "StealthOverlay", "TTDOverlay", "TTDDTOverlay"]
+
 # The first-person arms and gun (pawn.FPVMesh, with the gun and its effects
 # attached under it) are drawn by a material that spreads their vertices
 # across the view by tan(drawn FOV/2) over tan(FOV/2), FOV being the material

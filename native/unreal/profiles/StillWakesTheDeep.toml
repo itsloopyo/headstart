@@ -31,6 +31,10 @@ view_target = false
 [reticle]
 widget = ["HBTT_Crosshair*", "WBP_TooltipHUD*", "BP_PromptManager_C"]
 
+# The tooltip and the prompt stay in view with a VR headset on.
+[vr]
+crosshair = ["HBTT_Crosshair*"]
+
 # The torch beam leads the head by half as much again. The mod turns the torch's
 # spring arm (PrimaryLightComponent and SecondaryLightComponent hang off it);
 # this carries the arm. It is found by class on the torch actor, as the arm's

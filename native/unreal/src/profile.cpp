@@ -696,6 +696,18 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.stereo.off = r.String(*t, "off").value_or(std::string{});
         if (t->contains("off") && p.stereo.off.find_first_not_of(" \t") == std::string::npos) r.Fail("[stereo] off must say why 3D is not drawn in this game");
     }
+    if (const toml::table* t = r.Section("vr")) {
+        p.vr.scale = r.Number(*t, "scale").value_or(p.vr.scale);
+        if (!(p.vr.scale > 0) || !std::isfinite(p.vr.scale)) r.Fail("[vr] scale must be a number above 0");
+        p.vr.off = r.String(*t, "off").value_or(std::string{});
+        if (t->contains("off") && p.vr.off.find_first_not_of(" \t") == std::string::npos) r.Fail("[vr] off must say why nobody can stand inside this game");
+        if (t->contains("crosshair")) {
+            p.vr.crosshair = r.Strings(*t, "crosshair", true);
+            for (const std::string& name : *p.vr.crosshair)
+                if (!p.reticle || (!std::ranges::count(p.reticle->widgets, name) && !std::ranges::count(p.reticle->names, name)))
+                    r.Fail("[vr] crosshair must be of what [reticle] widget and name list: '" + name + "'");
+        }
+    }
     if (const toml::table* t = r.Section("absent")) {
         for (const auto& [key, node] : *t) {
             const std::string name(key.str());

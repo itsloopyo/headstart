@@ -54,6 +54,10 @@ cutscene = true
 [reticle]
 widget = ["Widget_Crosshair_C", "UMG_Highlight_Screen_C"]
 
+# The container of the prompts stays in view with a VR headset on.
+[vr]
+crosshair = ["Widget_Crosshair_C"]
+
 # The game moves its own FOV with speed and context (CarFOV, PlayerFOV,
 # bSpeedBasedFOV) and has no zoom. Compensating against the widest FOV seen
 # would shrink the head pose after every speed widening, and the mod has no

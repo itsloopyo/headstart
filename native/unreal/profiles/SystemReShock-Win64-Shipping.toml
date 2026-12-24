@@ -39,3 +39,7 @@ reason = "view is not the first-person camera"
 widget = ["WIDGET_CrosshairCursor_C", "WIDGET_MouseOverDetails_C", "Image"]
 name = ["WIDGET_*", "IMG_CursorDot"]
 distance_m = 1000
+
+# WIDGET_MouseOverDetails_C says what is looked at, and stays in view with a VR headset on.
+[vr]
+crosshair = ["WIDGET_CrosshairCursor_C", "Image"]

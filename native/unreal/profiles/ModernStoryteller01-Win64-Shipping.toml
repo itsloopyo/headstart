@@ -74,6 +74,10 @@ unreadable = "pass"
 name = ["Comfort_Nib", "Stealth_Nib", "Stealth_Eye", "VerticalBox_0"]
 within = "PlayerHUD_C"
 
+# VerticalBox_0 is the prompt, and stays in view with a VR headset on.
+[vr]
+crosshair = ["Comfort_Nib", "Stealth_Nib", "Stealth_Eye"]
+
 # The bow and the guns zoom: BP_PlayerCharacter_C has the BoolProperty Zooming
 # beside Zoom FOV, Target FOV and Base Field Of View, and PlayerHUD_C a "Get
 # Aiming Bar Visibility". That Zooming is set while the bow is drawn or a gun

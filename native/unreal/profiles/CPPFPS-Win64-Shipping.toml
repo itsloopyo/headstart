@@ -94,6 +94,11 @@ name = ["CrosshairBox", "Scanner_CrosshairPanel", "Scanner_Overlay", "WeaponSwap
 within = "PlayerHUD2_C"
 distance_m = 1000
 
+# The rest of [reticle] name are prompts and rings, which a player who stands
+# inside the game still has to read.
+[vr]
+crosshair = ["CrosshairBox", "Scanner_CrosshairPanel", "ScopeFrame"]
+
 # The mod keeps the eye 10 cm off a wall (near clip is 3 cm).
 # src/config.h:45; its notes:71
 [collision]

@@ -45,6 +45,11 @@ reason = "not in the first-person view"
 [reticle]
 widget = "WBP_HoverTargetInfo_C"
 
+# One widget is the crosshair, the look-at name and the prompts, and stays in
+# view with a VR headset on.
+[vr]
+crosshair = []
+
 # Swimming has no stable up, so the lean is laid in the view, not on the
 # horizon, as for Below Zero.
 [position]

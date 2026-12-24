@@ -35,3 +35,7 @@ within = "WG_PlayerHUD_C"
 # here, where GetViewportScale reads 1.0, so this mark moves about 1.5 times too
 # little until the backend reads the scale from cached geometry.
 # rv-there-yet-headtracking src/reticle.cpp:188-213
+
+# The name of what is looked at stays in view with a VR headset on.
+[vr]
+crosshair = ["Crosshair"]

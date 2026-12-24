@@ -481,8 +481,10 @@ can. A `[[game]]` table there with `stereo = false` leaves its games out. Most g
 in a game played from far above. `off = "<why>"` turns 3D off in a game where it can't be right, and the
 player sees your reason.
 
-**`[vr]`** (Unity) is for standing inside the game with a VR headset on. `scale` is how many of the
-game's units make a metre, 1 by default: a number, or a path where the character grows and shrinks.
+**`[vr]`** (Unity, Unreal 4 and 5) is for standing inside the game with a VR headset on.
+
+In Unity, `scale` is how many of the game's units make a metre, 1 by default: a number, or a path where the
+character grows and shrinks.
 `up` is which way is up for the player however the game tips its camera: `"world"`, which is the default,
 `"camera"` for a game in free fall or a cockpit, where only the camera's own up means anything, or a path to
 a vector, as on a planet to walk around. A game with `yaw_mode = "camera"` has to give one, or nobody can be
@@ -491,6 +493,12 @@ A `[[scope]]` with `each_eye = true` runs its method once for each eye, with the
 not where the game calls it. It's for a method that places other cameras by the player's, as portals do.
 Add `fills_view = true` for one that lays something across the camera's whole picture, such as fog on a quad:
 an eye doesn't look at the middle of its picture, so the method sees a wider view that is centred on the eye.
+
+In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, and `off = "<why>"` keeps the
+player out of a game where it can't be right. `crosshair` lists which entries of `[reticle]` `widget` and `name`
+are the crosshair itself. Inside the game a mark in the world takes its place, so it's moved off the screen, and
+the others, such as an interaction prompt, stay where the game has them. Without the key all of them are moved
+off, and with `[]` none.
 
 ## Where everything is
 
