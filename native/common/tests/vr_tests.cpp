@@ -31,6 +31,7 @@
 #include "gpu12.h"
 #include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_share.h"
+#include "stereo/stereo_split_d3d12.h"
 #include "unity_vr.h"
 #include "unity_vr_frames.h"
 #include "vr/vr_math.h"
@@ -572,6 +573,91 @@ void TestPictures12() {
     CHECK(game.Complaints() == 0 && headset.Complaints() == 0);
 }
 
+// An engine that draws its scene into a picture of ours and its HUD into the back buffer: SplitD3D12, whose pictures
+// the publisher shows and has cleared.
+void TestSplitPublished12() {
+    std::printf("-- the scene and the HUD of a Direct3D 12 game, taken apart\n");
+    if (uht::test::SkippedUnderWine("it has no D3D11On12")) return;
+    constexpr D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    struct Through final : uht::stereo::Clears12 {
+        PublisherD3D12* to = nullptr;
+        bool Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) override {
+            if (to) to->Clear(next, drawnOn);
+            return to != nullptr;
+        }
+        void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) override {
+            if (to) to->ClearEyes(eyes, state, drawnOn);
+        }
+    } nobody, through;
+    Gpu12 game;
+    Gpu headset;
+    ViewReader view{0xFFFFFFF3};
+    std::optional<PublisherD3D12> publisher;
+    publisher.emplace(game.device.Get(), game.queue.Get(), view);
+    through.to = &*publisher;
+    const Shown block;
+    std::uint64_t frames = U64(block.at, 32);
+    CHECK(MH_Initialize() == MH_OK);
+    auto split = std::make_unique<uht::stereo::SplitD3D12>(nobody);
+    Image pair(kW * 2, kH, kRed);
+    pair.Fill(kW, 0, kW * 2, kH, kBlue);
+    pair.Set(3, 5, kGreen);
+    const Image blank(kW, kH, kNothing);
+    Image hud = blank;
+    hud.Set(9, 9, {200, 100, 0, 255});
+    const auto eyes = game.Texture(Image(kW * 2, kH, kGrey), kRead);
+    const auto back = game.Texture(Image(kW, kH, kGrey));
+    std::uint64_t id = 0;
+    const auto present = [&] {
+        const std::optional<uht::stereo::Pictures12> frame = split->Presenting(game.device.Get(), game.queue.Get(), back.Get());
+        Drawn12 d;
+        d.screen = back.Get();
+        if (frame) {
+            d.id = ++id;
+            d.eyes[0] = frame->eyes;
+            d.eyesState = frame->eyesState;
+            d.together = true;
+            d.drawnOn = frame->drawnOn;
+        }
+        CHECK(publisher->Show(d) && block.After(frames));
+        ++frames;
+        if (frame) publisher->ClearEyes(frame->eyes, frame->eyesState, frame->drawnOn);
+        split->Presented(back.Get());
+        return frame.has_value();
+    };
+    split->Watch(eyes.Get());
+    // Who shows the pictures so far clears nothing, so no HUD would be by itself.
+    for (int i = 0; i < 3; ++i) CHECK(!present() && !split->Ready());
+    CHECK(Same(game.Read(back.Get()).At(9, 9), kGrey));
+    split->ShownBy(through);
+    CHECK(!present() && split->Ready());
+    for (int i = 0; i < 3; ++i) {
+        CHECK(game.Read(back.Get()).px == blank.px);
+        game.Paint(eyes.Get(), pair, kRead);
+        split->Submitted(game.queue.Get(), 1, &game.last);
+        split->Drew(4);
+        // Unnamed: a copy into the back buffer that a barrier names is the engine's scene under its HUD.
+        game.Paint(back.Get(), hud, D3D12_RESOURCE_STATE_COMMON, false);
+        if (!present()) throw std::runtime_error("the scene and the HUD were not taken apart");
+        const auto open = [&](std::size_t handle) {
+            ComPtr<ID3D11Texture2D> picture;
+            if (FAILED(headset.device->OpenSharedResource(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(U64(block.at, handle))), IID_PPV_ARGS(&picture))))
+                throw std::runtime_error("OpenSharedResource");
+            return headset.Read(picture.Get());
+        };
+        const Image both = open(24), panel = open(88);
+        CHECK(U64(block.at, 48) == id && both.w == kW * 2 && Same(both.At(3, 5), kGreen) && Same(both.At(kW - 1, 5), kRed) && Same(both.At(kW, 5), kBlue));
+        CHECK(Same(panel.At(9, 9), {200, 100, 0}) && panel.At(9, 9).a == 255 && panel.At(0, 0).a == 0);
+        // Known from here on for eyes that nothing was drawn into.
+        const Image taken = game.Read(eyes.Get(), kRead);
+        CHECK(Same(taken.At(3, 5), {0, 1, 0, 0}) && taken.At(3, 5).a == 0 && Same(taken.At(kW + 3, 5), {0, 1, 0, 0}));
+    }
+    split.reset();
+    publisher.reset();
+    CHECK(MH_Uninitialize() == MH_OK);
+    CHECK(game.Complaints() == 0 && headset.Complaints() == 0);
+}
+
 // A colour in linear light and back, 0 to 255.
 float Light(int v) {
     const float c = static_cast<float>(v) / 255;
@@ -843,6 +929,7 @@ int main(int argc, char** argv) {
     Run("TestBlock", TestBlock);
     Run("TestPictures", TestPictures);
     Run("TestPictures12", TestPictures12);
+    Run("TestSplitPublished12", TestSplitPublished12);
     Run("TestHud", TestHud);
     Run("TestPresentUnsynced", TestPresentUnsynced);
     return uht::test::Tally();

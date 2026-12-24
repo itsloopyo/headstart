@@ -3,6 +3,8 @@
 
 #include "vr_publisher_d3d12.h"
 
+#include "stereo/stereo_shader.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <memory>
@@ -105,11 +107,19 @@ bool PublisherD3D12::Show(const Drawn12& drawn) {
     return shown;
 }
 
-void PublisherD3D12::Clear(ID3D12Resource* next) {
+void PublisherD3D12::Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) {
     const stereo::Bridge12::Recording recording;
     stereo::Bridge12::Submission& s = bridge_.Open();
     bridge_.Fill(next, D3D12_RESOURCE_STATE_PRESENT, {0, 0, 0, 0});
-    bridge_.Submit(s, bridge_.Queue());
+    bridge_.Submit(s, drawnOn ? drawnOn : bridge_.Queue());
+}
+
+void PublisherD3D12::ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) {
+    const stereo::Bridge12::Recording recording;
+    stereo::Bridge12::Submission& s = bridge_.Open();
+    bridge_.Fill(eyes, state, stereo::kEyesCleared);
+    s.holds[0] = eyes;
+    bridge_.Submit(s, drawnOn ? drawnOn : bridge_.Queue());
 }
 
 }  // namespace uht::vr

@@ -9,13 +9,8 @@
 #include <utility>
 
 namespace uht::stereo {
-namespace {
 
 using Microsoft::WRL::ComPtr;
-
-constexpr float kEyesCleared[4] = {kNoScene[0], kNoScene[1], kNoScene[2], 0};
-
-}  // namespace
 
 ComPtr<ID3D12Resource> MakeEyes(ID3D12Device* device, UINT width, UINT height, DXGI_FORMAT format) {
     return MakeTexture12(device, width, height, format, D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, "CreateCommittedResource (the eyes)");

@@ -36,10 +36,21 @@ struct Pictures12 {
     ID3D12CommandQueue* drawnOn = nullptr;
 };
 
+// Whatever shows a game's pictures, which SplitD3D12 has clear what the engine draws the next ones into.
+class Clears12 {
+public:
+    // Both on the presenting thread, and as PresenterD3D12's.
+    virtual bool Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) = 0;
+    virtual void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) = 0;
+
+protected:
+    ~Clears12() = default;
+};
+
 // PresenterD3D11 for a game on Direct3D 12. The frame is planned with that one as ever (Begin, AimAt);
 // what is drawn comes in here and is packed by it on Direct3D 11, which runs on the game's own device
 // and queue (Bridge12).
-class PresenterD3D12 {
+class PresenterD3D12 final : public Clears12 {
 public:
     // `presenter` must outlive it, and is handed no pictures by anyone else. Never destroy one as the
     // process ends, as a static would be: Direct3D 11 then waits for a thread that is gone.
@@ -65,10 +76,10 @@ public:
     // frame's left eye, for a HUD that blurs what is behind it, or black where the frame had no scene or the
     // engine wipes them; Present takes them out of the HUD again. `next` is in the PRESENT state. Answers
     // whether it did, which it does not while 3D shows nothing.
-    bool Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn = nullptr);
+    bool Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn = nullptr) override;
     // The presenting thread: the engine's scene in `eyes` is not to be shown. They are in `state` and are left in
     // it, and are cleared as Pictures12::clearEyes does on the queue they are drawn on.
-    void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn);
+    void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) override;
     // The presenting thread: PresenterD3D11::LetGo, and everything held of Direct3D 12.
     void Release();
 

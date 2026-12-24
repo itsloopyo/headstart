@@ -38,6 +38,7 @@ static_assert(sizeof(ShaderConstants) == 128);
 // What the eyes are cleared to where the engine draws every frame into the same ones: as good as black, in
 // 8 bits and in 10, and told from it, so that a frame drawn without its scene is known by its picture.
 inline constexpr float kNoScene[3] = {0, 1.0f / 255, 0};
+inline constexpr float kEyesCleared[4] = {kNoScene[0], kNoScene[1], kNoScene[2], 0};
 
 // The left eye alone, with no cover: what CompositorD3D11::DrawBehind and DrawWithHud pack.
 inline constexpr std::int32_t kBehind = -1;

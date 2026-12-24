@@ -54,7 +54,7 @@ bool Outermost(const Call& call) {
 
 }  // namespace
 
-SplitD3D12::SplitD3D12(PresenterD3D12& presenter, std::chrono::milliseconds patience) : presenter_(presenter), patience_(patience) {
+SplitD3D12::SplitD3D12(Clears12& shows, std::chrono::milliseconds patience) : shows_(&shows), patience_(patience) {
     if (g_split.exchange(this)) throw std::logic_error("a second SplitD3D12");
 }
 
@@ -336,7 +336,7 @@ void SplitD3D12::Drop(ID3D12CommandQueue* queue) {
         if (!on && copied_.empty()) on = queue;
         state = *state_;
     }
-    if (on) presenter_.ClearEyes(eyes_.Get(), state, on.Get());
+    if (on) shows_->ClearEyes(eyes_.Get(), state, on.Get());
 }
 
 void SplitD3D12::Presented(ID3D12Resource* next) {
@@ -350,7 +350,7 @@ void SplitD3D12::Presented(ID3D12Resource* next) {
     }
     foretold_ = Expected(next);
     ID3D12Resource* const hud = turns_.empty() || agreed_ >= kAgreed ? foretold_ : nullptr;
-    cleared_ = hud && presenter_.Clear(hud, turns_.empty() ? nullptr : drawnOn_.Get()) ? hud : nullptr;
+    cleared_ = hud && shows_->Clear(hud, turns_.empty() ? nullptr : drawnOn_.Get()) ? hud : nullptr;
     const std::lock_guard<std::mutex> hold(lock_);
     ready_.store(cleared_ && !coming_ && !unwatch_ && leaving_ == 0, std::memory_order_release);
 }

@@ -40,7 +40,7 @@ class SplitD3D12 {
 public:
     // `patience` is how long the game may show pictures that are not followed before Lost says so: a film may
     // be shown its own way, and a game's menu may switch frame generation on for a moment.
-    explicit SplitD3D12(PresenterD3D12& presenter, std::chrono::milliseconds patience = std::chrono::seconds(20));
+    explicit SplitD3D12(Clears12& shows, std::chrono::milliseconds patience = std::chrono::seconds(20));
     ~SplitD3D12();
     SplitD3D12(const SplitD3D12&) = delete;
     SplitD3D12& operator=(const SplitD3D12&) = delete;
@@ -58,10 +58,12 @@ public:
     // Pictures12::wipes.
     void Drew(int slot, bool wipes = false);
 
-    // In Present, before PresenterD3D12's: this frame's pictures, or nothing for a flat one. They are good
+    // In Present, before the pictures are shown: this frame's pictures, or nothing for a flat one. They are good
     // until the next call. Throws std::runtime_error when MinHook or Direct3D refuses a step.
     std::optional<Pictures12> Presenting(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen);
-    // The presenting thread, after that: whether Submitted and Presented have to be called.
+    // The presenting thread: `shows` shows the pictures from here on, and outlives this or the next call.
+    void ShownBy(Clears12& shows) { shows_ = &shows; }
+    // The presenting thread, after Presenting: whether Submitted and Presented have to be called.
     bool Watches() const { return eyes_ != nullptr; }
 
     // For the overlay, which has the game's submissions and Presents.
@@ -83,7 +85,7 @@ private:
     // What the engine's next HUD goes into, `next` being the next back buffer. Null while it is not known.
     ID3D12Resource* Expected(ID3D12Resource* next) const;
 
-    PresenterD3D12& presenter_;
+    Clears12* shows_;  // the presenting thread only, once it is made
     const std::chrono::milliseconds patience_;
     std::atomic<bool> ready_{false};
     std::atomic<const char*> lostWhy_{nullptr};
