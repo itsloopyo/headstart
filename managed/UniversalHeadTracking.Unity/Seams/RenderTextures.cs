@@ -20,6 +20,9 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Has Unity bind the game's screen, and resolve the texture that was drawn into before.</summary>
         public static void BindScreen() => Active.SetValue(null, null, null);
 
+        /// <summary>Has Unity bind a texture, as a camera that draws into it does.</summary>
+        public static void Bind(RenderTexture texture) => Active.SetValue(null, texture, null);
+
         /// <summary>Whether this Unity has what ClearBoundScreen takes: a build of a game leaves out what the game has no use for.</summary>
         public static bool ClearsScreen => Clear != null && Viewport != null;
 

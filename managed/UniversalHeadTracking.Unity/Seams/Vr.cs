@@ -368,7 +368,7 @@ namespace UniversalHeadTracking.Unity
                     eachEye();
                     _sayWhatMoved?.Invoke();
                     if (_composed) Composer.DrawScene(_eyes.Target(eye), width, height);
-                    else if (!DrawViews()) return false;
+                    else if (!DrawViews(_eyes.Target(eye))) return false;
                     rig.EndEye();
                     _eyes.Drew(eye);
                 }
@@ -384,8 +384,9 @@ namespace UniversalHeadTracking.Unity
             }
         }
 
-        // False if one is gone.
-        private bool DrawViews()
+        // False if one is gone. A game may clear what is bound as its camera starts (Wobbly Life does, for its split
+        // screens): it has the picture the camera draws into to clear, and not the screen with the HUD on it.
+        private bool DrawViews(RenderTexture into)
         {
             foreach (Camera c in _views)
             {
@@ -395,6 +396,7 @@ namespace UniversalHeadTracking.Unity
                     if (_stacks.DrawnWithAnother(c)) continue;
                     _stacks.EmitCanvases(c);
                 }
+                RenderTextures.Bind(into);
                 c.Render();
             }
             return true;
