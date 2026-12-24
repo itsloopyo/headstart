@@ -95,6 +95,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         public HideSection Hide;
         public WidescreenSection Widescreen;
         public StereoSection Stereo = new StereoSection();
+        public VrSection Vr = new VrSection();
         public FirstPersonSection FirstPerson;
         public OnlineSection Online;
         public BackdropSection Backdrop;

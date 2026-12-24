@@ -84,6 +84,7 @@ namespace UniversalHeadTracking.Unity
         private FirstPersonControls _controls;
         private FirstPersonHolds _holds;
         private Stereo _stereo;
+        private Vr _vr;
 #if UHT_DEV_INPUT
         private DevCalls _devCalls;
 #endif
@@ -192,6 +193,7 @@ namespace UniversalHeadTracking.Unity
                 Marker.StartOnce();
                 _stereo.FarLayer = c => _players.Exists(p => p.Rig.OnlyTurns(c));
             }
+            _vr = new Vr(transform, _types);
             Log.Line("backend: running, head tracking " + (_enabled ? "on" : "off") + ", hotkeys " + _hotkeys.Summary);
         }
 
@@ -573,6 +575,7 @@ namespace UniversalHeadTracking.Unity
                 _devCalls.Run();
 #endif
                 foreach (Player p in _players) p.Rig.TakeOffLeftover();
+                InVr(h => h.BeginVr());
                 Tick();
             }
             catch (Exception e)
@@ -596,6 +599,7 @@ namespace UniversalHeadTracking.Unity
                 _holds?.Release();
                 // The frame did not finish, so what the frame before put on comes off: the render
                 // callbacks would go on posing the camera, with the crosshair, marker and head left as they were.
+                _rig.Inside = false;
                 foreach (Player p in _players)
                 {
                     p.Rig.Active = false;
@@ -644,7 +648,8 @@ namespace UniversalHeadTracking.Unity
                 {
                     _modulesTicked = Time.frameCount;
                     foreach (Module m in _modules) m.BeforeRender();
-                    InStereo((s, h) => h.BeginStereo(s), this);
+                    if (_vr.Up) InVr(h => h.PrepareVr());
+                    else InStereo((s, h) => h.BeginStereo(s), this);
                 }
             }
             catch (Exception e)
@@ -668,6 +673,7 @@ namespace UniversalHeadTracking.Unity
             {
                 yield return end;
                 InStereo((s, h) => s.EndOfFrame(h), this);
+                if (_vr.Up) InVr(h => h.ShowVr());
                 try
                 {
                     foreach (Player p in _players) p.Aim?.AfterFrame();
@@ -689,6 +695,7 @@ namespace UniversalHeadTracking.Unity
         {
             UnhookFrameTick();
             _stereo?.Dispose();
+            _vr?.Dispose();
             // First, so a throw below cannot leave the head shrunk for a later host to save as its size.
             foreach (Player p in _players)
             {

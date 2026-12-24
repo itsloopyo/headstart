@@ -489,10 +489,11 @@ namespace UniversalHeadTracking.Unity.Runtime
             if (_deltaFrame == Time.frameCount) return;
             _deltaFrame = Time.frameCount;
             HeadPose h = _head;
-            Quaternion tracked = _worldSpaceYaw && !_forceLocalYaw
+            Quaternion tracked = DrawsEye ? _eyeTurn
+                : _worldSpaceYaw && !_forceLocalYaw
                 ? Quaternion.AngleAxis(h.Yaw, Vector3.up) * _cleanRot * Quaternion.Euler(-h.Pitch, 0f, h.Roll)
                 : _cleanRot * Quaternion.Euler(-h.Pitch, h.Yaw, h.Roll);
-            Vector3 eye = _cleanEye + LeanBasis() * new Vector3(h.X, h.Y, h.Z);
+            Vector3 eye = DrawsEye ? _eyeAt : _cleanEye + LeanBasis() * new Vector3(h.X, h.Y, h.Z);
             Matrix4x4 camera = Matrix4x4.TRS(_cameraEye, _cameraRot, Vector3.one);
             _moved = Matrix4x4.TRS(eye, tracked, Vector3.one);
             _delta = _moved * Matrix4x4.TRS(_cleanEye, _cleanRot, Vector3.one).inverse;
@@ -507,10 +508,11 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>Something moved the tracked camera's transform since it was read this frame: read it again.</summary>
         public void CameraMoved() => _cleanFrame = -1;
 
-        /// <summary>The frame the lean is laid in: the view's yaw alone (horizon) or the whole view.</summary>
+        /// <summary>The frame the lean is laid in: the view's yaw alone (horizon, and inside a headset) or the whole view.</summary>
         public Quaternion LeanBasis()
         {
             UpdateClean();
+            if (Inside) return Vr.Level(_cleanRot);
             return _profile.PositionOnHorizon ? Quaternion.Euler(0f, _cleanRot.eulerAngles.y, 0f) : _cleanRot;
         }
 
@@ -778,6 +780,11 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         internal void OnPreRender(Camera cam)
         {
+            if (DrawsEye)
+            {
+                BeforeEyeDraws(cam);
+                return;
+            }
             if (_heldViews.Lifted) _heldAgain.Add(cam);
             ReleaseFovHold(cam);
             if (_active && Tracks(cam))
@@ -807,6 +814,11 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         internal void OnPostRender(Camera cam)
         {
+            if (DrawsEye)
+            {
+                Undo(cam);
+                return;
+            }
             // hold = "frame" keeps the projection drawn at GameFov, or at first person's or the
             // swoop's FOV, on between renders as it keeps the view: the built-in pipeline takes a
             // camera's previous frame matrices for motion vectors from the camera outside its
@@ -995,7 +1007,7 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         // Deferred shading on the built-in pipeline. Under a scriptable pipeline the property
         // says nothing about how it lights.
-        private bool RendersDeferred(Camera cam)
+        internal bool RendersDeferred(Camera cam)
         {
             if (!_builtInPipeline) return false;
             if (ActualRenderingPath == null) throw new InvalidOperationException("UnityEngine.Camera has no actualRenderingPath in this Unity build");

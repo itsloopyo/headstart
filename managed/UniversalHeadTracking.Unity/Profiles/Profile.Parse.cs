@@ -21,7 +21,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             }
             var r = new Reader(source);
             r.OnlyKeys(doc, "the file", "schema", "game", "gates", "gate", "camera", "apply", "aim", "reticle", "collision", "zoom",
-                "follow", "ads", "weapon", "absent", "position", "axes", "hotkeys", "head", "scope", "hide", "widescreen", "first_person", "view", "module", "scale", "camera_yaw", "players", "online", "backdrop", "stereo");
+                "follow", "ads", "weapon", "absent", "position", "axes", "hotkeys", "head", "scope", "hide", "widescreen", "first_person", "view", "module", "scale", "camera_yaw", "players", "online", "backdrop", "stereo", "vr");
             if (!(doc["schema"] is long schema) || schema != 1) r.Fail("schema must be 1");
 
             var p = new Profile { Source = source };
@@ -50,6 +50,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             ParseHide(r, doc, p);
             ParseWidescreen(r, doc, p);
             ParseStereo(r, doc, p);
+            ParseVr(r, doc, p);
             ParseFirstPerson(r, doc, p);
             TomlTable online = r.Table(doc, "online");
             if (online != null) p.Online = ParseOnline(r, online);
@@ -459,7 +460,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             foreach (TomlTable s in r.TableArray(doc, "scope"))
             {
-                r.OnlyKeys(s, "[[scope]]", "method", "view", "unless", "from");
+                r.OnlyKeys(s, "[[scope]]", "method", "view", "unless", "from", "each_eye");
                 string method = r.String(s, "method", null);
                 int dot = method == null ? -1 : method.LastIndexOf('.');
                 if (dot <= 0 || dot == method.Length - 1) r.Fail("[[scope]] method must be Type.Method");
@@ -479,6 +480,8 @@ namespace UniversalHeadTracking.Unity.Profiles
                 if (scope.Unless.Count > 0 && v != ScopeView.HeadDirection) r.Fail("[[scope]] unless is for view = \"head_direction\"");
                 scope.From = r.Path(s, "from");
                 if (scope.From != null && v != ScopeView.Eye) r.Fail("[[scope]] from is for view = \"eye\"");
+                scope.EachEye = r.Bool(s, "each_eye", false);
+                if (scope.EachEye && v != ScopeView.Tracked && v != ScopeView.Drawn) r.Fail("[[scope]] each_eye is for view = \"tracked\" or \"drawn\"");
                 p.Scopes.Add(scope);
             }
         }
@@ -511,6 +514,16 @@ namespace UniversalHeadTracking.Unity.Profiles
             if (!(p.Stereo.ScreenM > 0)) r.Fail("[stereo] screen_m must be above 0");
             p.Stereo.Off = r.String(t, "off", null);
             if (p.Stereo.Off != null && p.Stereo.Off.Trim().Length == 0) r.Fail("[stereo] off must say why 3D is not drawn in this game");
+        }
+
+        private static void ParseVr(Reader r, TomlTable doc, Profile p)
+        {
+            TomlTable t = r.Table(doc, "vr");
+            if (t == null) return;
+            r.OnlyKeys(t, "[vr]", "scale");
+            if (t["scale"] is string) p.Vr.ScalePath = r.Path(t, "scale");
+            else p.Vr.Scale = r.Number(t, "scale", p.Vr.Scale);
+            if (!(p.Vr.Scale > 0)) r.Fail("[vr] scale must be above 0");
         }
 
         private static void ParseFirstPerson(Reader r, TomlTable doc, Profile p)

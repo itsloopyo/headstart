@@ -112,7 +112,7 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         private void ApplyFov(Camera cam)
         {
-            if (Fov == null || cam.orthographic || MemberPath.IsNull(cam)) return;
+            if (Inside || Fov == null || cam.orthographic || MemberPath.IsNull(cam)) return;
             // A second pre-render with no post between would read the drawn FOV as the game's.
             if (_fovSaved.ContainsKey(cam)) return;
             float game = cam.fieldOfView;

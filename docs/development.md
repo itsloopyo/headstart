@@ -477,6 +477,11 @@ can. A `[[game]]` table there with `stereo = false` leaves its games out. Most g
 in a game played from far above. `off = "<why>"` turns 3D off in a game where it can't be right, and the
 player sees your reason.
 
+**`[vr]`** (Unity) is for standing inside the game with a VR headset on. `scale` is how many of the
+game's units make a metre, 1 by default: a number, or a path where the character grows and shrinks.
+A `[[scope]]` with `each_eye = true` runs its method once for each eye, with the game's camera there, and
+not where the game calls it. It's for a method that places other cameras by the player's, as portals do.
+
 ## Where everything is
 
 | Folder | What's in it |

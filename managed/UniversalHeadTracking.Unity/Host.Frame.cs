@@ -120,6 +120,7 @@ namespace UniversalHeadTracking.Unity
             string settling = Settling(one, cam);
             string scene = settling ?? shared ?? one.ItemBlocked;
             _inPlay = scene == null;
+            _rig.Inside = _inPlay && _vr.KnowsHead && _vrFlat == null;
             // Before the host reads the rig's clean view this frame (the lean's collision does). An eye
             // [[scope]] run from the game's Update reads it earlier, with last frame's hold.
             bool firstPersonHeld = (settling ?? sharedFirstPerson ?? one.ItemBlockedFirstPerson) != null;
@@ -132,10 +133,12 @@ namespace UniversalHeadTracking.Unity
             _scale = Mathf.Lerp(_scale, scaleTarget, 1f - Mathf.Exp(-ScaleEaseRate * dt));
 
             _rig.CheckWeapons(_hold);
-            string reason = scene ?? (!_enabled ? "head tracking toggled off" : null);
+            string reason = scene ?? (_vr.Up ? "the player's head is in the game itself" : !_enabled ? "head tracking toggled off" : null);
             bool hasPose = one.Session.Update(dt);
             reason = reason ?? (!hasPose ? "no tracker data yet" : null);
-            HeadPose head = Shape(one, cam, hasPose, reason == null, aiming, zoomBase, dt, out bool drawing);
+            HeadPose head = default(HeadPose);
+            bool drawing = false;
+            if (!_vr.Up) head = Shape(one, cam, hasPose, reason == null, aiming, zoomBase, dt, out drawing);
             // A frame a gate holds (a menu, a load, a scripted camera) is kept out of GameFov's
             // un-zoomed reference too: its camera is not the play camera.
             _rig.FovAiming = aiming || scene != null;
@@ -160,7 +163,7 @@ namespace UniversalHeadTracking.Unity
             _body.TurnHead(drawing);
             // With [first_person], what [hide] names is hidden only while the view is at the eye,
             // so the character stays whole in the game's own camera and through the swoop.
-            _body.HideOwnHead(_profile.FirstPerson != null ? firstPerson : drawing || firstPerson);
+            _body.HideOwnHead(_profile.FirstPerson != null ? firstPerson : drawing || firstPerson || _rig.Inside);
             // The head stays shrunk while the swoop is close to the eye, so neither end of the
             // flight passes through it.
             // A body on $item is shrunk by each player's rig while its own camera renders.
@@ -248,7 +251,7 @@ namespace UniversalHeadTracking.Unity
             // The swoop out runs on with first person off and the tracker off.
             flying = hasFirstPerson && rig.Flying;
             rig.Head = head;
-            rig.Active = drawing || firstPerson || flying;
+            rig.Active = !rig.Inside && (drawing || firstPerson || flying);
             rig.Hold();
             firstPerson = firstPerson && rig.FirstPersonView;
             if (firstPerson != p.WasFirstPerson)

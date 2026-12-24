@@ -457,6 +457,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         /// <summary>Eye: a point inside the character the game keeps out of walls (its own eye); the eye
         /// is stopped short of anything between it and there, so the method cannot reach through a wall.</summary>
         public MemberPath From;
+        /// <summary>each_eye: inside a VR headset the method runs for each eye, with the camera there, once the frame is done.</summary>
+        public bool EachEye;
     }
 
     /// <summary>
@@ -476,6 +478,14 @@ namespace UniversalHeadTracking.Unity.Profiles
         public double ScreenM = 1;
         /// <summary>off: why 3D is not drawn in this game, or null.</summary>
         public string Off;
+    }
+
+    /// <summary>[vr]: how the player stands inside the game with a VR headset on.</summary>
+    public sealed class VrSection
+    {
+        /// <summary>scale: the game's units to a metre as the player's character is now, a number or a path; 1 without it.</summary>
+        public double Scale = 1;
+        public MemberPath ScalePath;
     }
 
     public sealed class HideSection

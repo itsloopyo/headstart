@@ -36,6 +36,10 @@ struct Frame {
     bool linear = false, alphaSquared = false;
 };
 
+// How long the game waits for the headset's next frame. The app hands one in every 14 ms at the most, and an app
+// that has stalled does not stall the game.
+constexpr double kNextFrameMs = 100;
+
 // More than the render thread is ever behind.
 constexpr int kFrames = 8;
 constexpr int kEnd = kFrames;
@@ -48,6 +52,8 @@ void (*g_standAside)() = nullptr;
 // The main thread's.
 Frame g_frame;
 int g_next = 0;
+// The writing of the View that the last picture was drawn from.
+std::uint32_t g_drawn = 0;
 
 std::mutex g_lock;  // guards g_frames
 Frame g_frames[kFrames];
@@ -131,6 +137,7 @@ void __stdcall Event(int id) {
 int Queue() {
     const int at = g_next;
     g_next = (g_next + 1) % kFrames;
+    g_drawn = g_reader.Sequence();
     const std::lock_guard<std::mutex> hold(g_lock);
     g_frames[at] = g_frame;
     return at;
@@ -151,10 +158,12 @@ void Start(ID3D11Texture2D* texture, std::uint8_t linear, std::uint8_t alphaSqua
     g_frame.alphaSquared = alphaSquared != 0;
 }
 
-// 1 with VR up and the newest View taken in, 0 with VR down, -1 once something has failed for good.
-int Look(Seen* seen) {
+// 1 with VR up and the newest View taken in, 0 with VR down, -1 once something has failed for good. `next` waits
+// for one that no picture was drawn from yet.
+int Look(std::uint8_t next, Seen* seen) {
     if (g_failed.load()) return -1;
     try {
+        if (next) g_reader.Await(g_drawn, kNextFrameMs);
         const std::optional<vr::View> view = g_reader.Read(NowMs());
         if (!view) return 0;
         g_frame.view = *view;

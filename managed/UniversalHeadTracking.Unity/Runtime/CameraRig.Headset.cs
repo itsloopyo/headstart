@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using UniversalHeadTracking.Unity.Pose;
+using UniversalHeadTracking.Unity.Profiles;
+using UnityEngine;
+
+namespace UniversalHeadTracking.Unity.Runtime
+{
+    // The player stands inside the game with a VR headset on: the pose is an eye's place in the world, and the
+    // lens that eye's of the headset.
+    public sealed partial class CameraRig
+    {
+        // Not in the stubs the host builds against; there since Unity 2017.1. Before it nothing else than the projection culls.
+        private static readonly PropertyInfo Culling = typeof(Camera).GetProperty("cullingMatrix");
+        private static readonly Func<Camera, Matrix4x4> GetCulling = Culling == null ? null
+            : (Func<Camera, Matrix4x4>)Delegate.CreateDelegate(typeof(Func<Camera, Matrix4x4>), Culling.GetGetMethod());
+        private static readonly Action<Camera, Matrix4x4> SetCulling = Culling == null ? null
+            : (Action<Camera, Matrix4x4>)Delegate.CreateDelegate(typeof(Action<Camera, Matrix4x4>), Culling.GetSetMethod());
+        private static readonly Action<Camera> ResetCulling = Culling == null ? null
+            : (Action<Camera>)Delegate.CreateDelegate(typeof(Action<Camera>), typeof(Camera).GetMethod("ResetCullingMatrix"));
+
+        private struct OwnLens
+        {
+            public Camera Camera;
+            public float Field;
+            public Rect Part;
+            public Matrix4x4 Projection, NonJittered, Culling;
+            // Set by the game, where the others follow from the camera's field of view and place.
+            public bool Projects, Culls;
+        }
+
+        private static readonly Rect Whole = new Rect(0f, 0f, 1f, 1f);
+        private readonly List<OwnLens> _ownLenses = new List<OwnLens>();
+        // Cameras the game draws inside an eye's picture that are to see through its lens.
+        private readonly List<Camera> _within = new List<Camera>();
+        private Func<float, float, Matrix4x4> _eyeLens;
+        private float _eyeField;
+        private Vector3 _eyeAt;
+        private Quaternion _eyeTurn;
+
+        /// <summary>
+        /// Set by the host each frame: the scene is drawn for each of the player's eyes once the frame is done, and
+        /// neither the head pose nor GameFov is put on the cameras before that.
+        /// </summary>
+        public bool Inside;
+
+        /// <summary>Inside, the game's units to a metre.</summary>
+        public float InsideScale = 1f;
+        /// <summary>Inside, how far a corner of an eye's picture is from the eye, per metre of near clip.</summary>
+        public float InsideCorner;
+        /// <summary>Inside, how far the eyes are from the middle of the head, in metres.</summary>
+        public const float EyeAside = 0.036f;
+
+        /// <summary>An eye is being drawn.</summary>
+        public bool DrawsEye => _eyeLens != null;
+
+        /// <summary>How far the furthest corner of a lens' picture is, per metre of near clip.</summary>
+        public static float CornerOf(Matrix4x4 lens) => LeanStandoff.CornerPerNear((1f + Mathf.Abs(lens.m02)) / lens.m00, (1f + Mathf.Abs(lens.m12)) / lens.m11);
+
+        /// <summary>Before the first eye, with the cameras as the game has them.</summary>
+        public void BeginEyes(List<Camera> cameras)
+        {
+            ReleaseHeld();
+            ReleaseFovHolds();
+            _ownLenses.Clear();
+            foreach (Camera c in cameras)
+            {
+                var own = new OwnLens { Camera = c, Field = c.fieldOfView, Part = c.rect, Projection = c.projectionMatrix };
+                if (GetNonJittered != null) own.NonJittered = GetNonJittered(c);
+                if (GetCulling != null) own.Culling = GetCulling(c);
+                c.ResetProjectionMatrix();
+                own.Projects = c.projectionMatrix != own.Projection;
+                if (ResetCulling != null)
+                {
+                    if (own.Projects) c.projectionMatrix = own.Projection;
+                    ResetCulling(c);
+                    own.Culls = GetCulling(c) != own.Culling;
+                }
+                _ownLenses.Add(own);
+            }
+            // Black bars are for the shape of a monitor.
+            Rect bars = _camera.rect;
+            foreach (Camera c in cameras)
+            {
+                if (c.targetTexture == null && Same(c.rect, bars)) c.rect = Whole;
+            }
+        }
+
+        /// <summary>
+        /// Puts the rig's camera at an eye, until EndEye: through `lens`, which answers what the eye sees between two
+        /// clip distances. `field` is the vertical field of view that holds all of it.
+        /// </summary>
+        public void LookFrom(Vector3 at, Quaternion turn, Func<float, float, Matrix4x4> lens, float field)
+        {
+            _eyeAt = at;
+            _eyeTurn = turn;
+            _eyeLens = lens;
+            _eyeField = field;
+            _deltaFrame = -1;
+            _active = true;
+            PutEyeOn(_camera);
+        }
+
+        /// <summary>
+        /// For a camera the game has just placed by the rig's camera, whose picture is laid over the eye's: it sees
+        /// through the eye's lens until EndEye.
+        /// </summary>
+        public void SeeThroughEye(Camera cam)
+        {
+            if (!_within.Contains(cam)) _within.Add(cam);
+            PutLensOfEyeOn(cam);
+        }
+
+        public void EndEye()
+        {
+            foreach (Camera c in AppliedCameras()) Undo(c);
+            foreach (Camera c in _within)
+            {
+                if (!MemberPath.IsNull(c)) ResetProjection(c);
+            }
+            _within.Clear();
+            _eyeLens = null;
+            _deltaFrame = -1;
+            _active = false;
+        }
+
+        /// <summary>After the last eye, with the cameras drawing to where the game has them draw again.</summary>
+        public void EndEyes()
+        {
+            if (DrawsEye) EndEye();
+            foreach (OwnLens own in _ownLenses)
+            {
+                Camera c = own.Camera;
+                if (MemberPath.IsNull(c)) continue;
+                c.rect = own.Part;
+                c.fieldOfView = own.Field;
+                c.ResetProjectionMatrix();
+                if (own.Projects) c.projectionMatrix = own.Projection;
+                if (SetNonJittered != null && GetNonJittered(c) != own.NonJittered) SetNonJittered(c, own.NonJittered);
+                ResetCulling?.Invoke(c);
+                if (own.Culls) SetCulling(c, own.Culling);
+            }
+            _ownLenses.Clear();
+        }
+
+        private static bool Same(Rect a, Rect b) => a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+
+        // The eye's place first: what the camera culls by is worked out from it.
+        private void PutEyeOn(Camera cam)
+        {
+            Apply(cam);
+            if (cam.orthographic) return;
+            PutLensOfEyeOn(cam);
+            if (SetCulling != null) SetCulling(cam, cam.projectionMatrix * cam.worldToCameraMatrix);
+        }
+
+        private void PutLensOfEyeOn(Camera cam)
+        {
+            cam.fieldOfView = _eyeField;
+            Matrix4x4 lens = _eyeLens(cam.nearClipPlane, cam.farClipPlane);
+            cam.projectionMatrix = lens;
+            // It follows the projection until something has set it by itself.
+            if (SetNonJittered != null && GetNonJittered(cam) != lens) SetNonJittered(cam, lens);
+        }
+
+        // A camera is about to draw for an eye. Its own scripts have run, and post-processing's puts the
+        // projection back to what the field of view says.
+        private void BeforeEyeDraws(Camera cam)
+        {
+            if (Tracks(cam)) PutEyeOn(cam);
+            else if (_within.Contains(cam)) PutLensOfEyeOn(cam);
+        }
+    }
+}

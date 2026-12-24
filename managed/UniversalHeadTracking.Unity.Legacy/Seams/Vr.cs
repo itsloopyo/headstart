@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+using System;
+using UniversalHeadTracking.Unity.Profiles;
+using UniversalHeadTracking.Unity.Runtime;
+using UnityEngine;
+
+namespace UniversalHeadTracking.Unity
+{
+    /// <summary>
+    /// A Unity 4 game says nowhere on its render thread that a picture is drawn (Stereo), so no headset gets one, and
+    /// VR is never up.
+    /// </summary>
+    internal sealed class Vr
+    {
+        public Vr(Transform under, TypeIndex types) { }
+
+        public bool Up => false;
+        public bool KnowsHead => false;
+        public Vector3 Head => Vector3.zero;
+        public bool BeginFrame() => false;
+        public bool TakeScene(CameraRig rig) => false;
+        public bool LookAgain() => false;
+        public void ShowWorld(bool aimed, Vector3 aim) { }
+        public void ShowScreen() { }
+        public void GiveBack() { }
+        public void TakePace() { }
+        public void Fail(Exception e) { }
+        public void Dispose() { }
+
+        public Func<float, float, Matrix4x4> Lens(int eye) => throw new NotSupportedException();
+        public void DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye) => throw new NotSupportedException();
+        public static Quaternion Level(Quaternion camera) => throw new NotSupportedException();
+    }
+}

@@ -135,6 +135,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         // How far a corner of the near clip plane is from the eye, per metre of near clip.
         private float CornerPerNear(Camera cam)
         {
+            if (_rig.Inside) return _rig.InsideCorner;
             if (_rig.FirstPersonView && _rig.FirstPerson.Section.Fov > 0)
             {
                 float tanV = Mathf.Tan(_rig.GameFovDrawn((float)_rig.FirstPerson.Section.Fov) * 0.5f * Mathf.Deg2Rad);
@@ -153,7 +154,8 @@ namespace UniversalHeadTracking.Unity.Runtime
             // The swoop draws at the eye's near clip as first person does (CameraRig.Apply).
             float floor = _rig.FirstPersonView || _rig.Flying ? (float)_rig.FirstPerson.Section.NearClipM : (float)_profile.Camera.MinNearClip;
             if (_rig.LeanNearRefused) floor = Mathf.Max(floor, _rig.Camera.nearClipPlane);
-            return LeanStandoff.Standoff((float)(_profile.Collision.RadiusCm / 100.0), floor, cornerPerNear);
+            float radius = (float)(_profile.Collision.RadiusCm / 100.0);
+            return LeanStandoff.Standoff(_rig.Inside ? radius * _rig.InsideScale : radius, floor, cornerPerNear);
         }
 
         // With the eye leaned to within the game's own near plane of something, the drawn near clip
@@ -161,9 +163,12 @@ namespace UniversalHeadTracking.Unity.Runtime
         private void FitNearClip(Camera cam, Vector3 leanedEye, float standoff, float cornerPerNear)
         {
             if (_rig.FirstPersonView || _rig.Flying || cam.orthographic) return;
+            // Inside a headset the lean is the middle of the head's, and the eyes are to its sides.
+            float aside = _rig.Inside ? CameraRig.EyeAside * _rig.InsideScale : 0f;
+            standoff -= aside;
             float near = Mathf.Max(cam.nearClipPlane, (float)_profile.Camera.MinNearClip);
             float reach = LeanStandoff.Reach(near, cornerPerNear);
-            if (reach <= standoff || !Near(leanedEye, reach)) return;
+            if (reach <= standoff || !Near(leanedEye, reach + aside)) return;
             _rig.LeanNearClip = LeanStandoff.FitNear(standoff, cornerPerNear);
             _rig.LeanNearFrom = cam.nearClipPlane;
         }

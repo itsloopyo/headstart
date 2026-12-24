@@ -32,6 +32,9 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// An eye scope is for game code that casts a ray from the camera's transform (what is
     /// hovered, where a piece goes): while [first_person] is on, or the swoop flies, the
     /// transform is put at the clean first-person eye for the method and back after it.
+    /// An each_eye scope is for a method that prepares the drawing by the camera (it places a
+    /// portal's cameras): while the player is inside the game with a VR headset on, it runs for
+    /// each eye once the frame is done, with the camera at that eye, and not where the game calls it.
     /// Patched as soon as the method's type is loaded.
     /// </summary>
     public sealed class Scopes
@@ -47,6 +50,9 @@ namespace UniversalHeadTracking.Unity.Runtime
         private static readonly Dictionary<MethodBase, ScopeView> Views = new Dictionary<MethodBase, ScopeView>();
         private static readonly Dictionary<MethodBase, Scope> Directions = new Dictionary<MethodBase, Scope>();
         private static readonly Dictionary<MethodBase, Scope> Eyes = new Dictionary<MethodBase, Scope>();
+        // The calls of each_eye methods that wait for the eyes, on what they were made.
+        private readonly List<KeyValuePair<MethodInfo, object>> _waiting = new List<KeyValuePair<MethodInfo, object>>();
+        private bool _runsWaiting;
         // An eye scope inside another leaves the camera where the outer one put it.
         private static int _eyeDepth;
 
@@ -67,6 +73,48 @@ namespace UniversalHeadTracking.Unity.Runtime
             _types = types;
             _roots = roots;
             _pending = new List<Scope>(profile.Scopes);
+        }
+
+        /// <summary>Set by the host each frame: each_eye methods wait for RunWaiting.</summary>
+        public bool Wait;
+
+        /// <summary>
+        /// Runs what waits: for each eye, or for the game's own camera in a frame that is not drawn for the eyes after
+        /// all. What a method throws goes where it would have gone, to the game's Player.log.
+        /// </summary>
+        public void RunWaiting()
+        {
+            _runsWaiting = true;
+            try
+            {
+                foreach (KeyValuePair<MethodInfo, object> call in _waiting)
+                {
+                    if (MemberPath.IsNull(call.Value)) continue;
+                    try
+                    {
+                        call.Key.Invoke(call.Value, null);
+                    }
+                    catch (TargetInvocationException e)
+                    {
+                        Debug.LogError(e.InnerException);
+                        if (_logged.Add("each_eye", call.Key.Name)) Log.Line("scope: " + call.Key.DeclaringType + "." + call.Key.Name + " threw (later throws there go only to Player.log): " + e.InnerException);
+                    }
+                }
+            }
+            finally
+            {
+                _runsWaiting = false;
+            }
+        }
+
+        public void ForgetWaiting() => _waiting.Clear();
+
+        private static bool EachEyePrefix(MethodInfo __originalMethod, object __instance)
+        {
+            Scopes self = _instance;
+            if (self == null || !self.Wait || self._runsWaiting) return true;
+            self._waiting.Add(new KeyValuePair<MethodInfo, object>(__originalMethod, __instance));
+            return false;
         }
 
         /// <summary>Patches the scopes whose types have loaded since the last try.</summary>
@@ -121,6 +169,15 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
             foreach (MethodInfo m in found)
             {
+                if (s.EachEye)
+                {
+                    if (m.IsStatic || m.ReturnType != typeof(void) || m.GetParameters().Length > 0)
+                        throw new InvalidOperationException("[[scope]] " + s.Type + "." + s.Method + " can run once for each eye only if it takes nothing, answers nothing and is not static");
+                    HarmonyMethod wait = Own(nameof(EachEyePrefix));
+                    // Ahead of Prefix, which has nothing to put on for a call that waits.
+                    wait.priority = Priority.First;
+                    _harmony.Patch(m, prefix: wait);
+                }
                 Views[m] = s.View;
                 _harmony.Patch(m, prefix: Own(nameof(Prefix)), finalizer: Own(nameof(Finalizer)));
             }

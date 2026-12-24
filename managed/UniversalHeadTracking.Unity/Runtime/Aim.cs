@@ -55,6 +55,9 @@ namespace UniversalHeadTracking.Unity.Runtime
         private Vector2 _ndc;
         private float _ahead;
         private bool _onScreen;
+        // Off the picture, where the crosshair is while a mark in the world stands in for it.
+        private static readonly Vector2 Away = new Vector2(8f, 8f);
+        private bool _away;
         private readonly ScreenElement _own;
         private readonly bool _playerOne;
 
@@ -169,6 +172,16 @@ namespace UniversalHeadTracking.Unity.Runtime
             return true;
         }
 
+        /// <summary>Whether the game shows where it is aimed.</summary>
+        public bool Marks => _profile.Reticle != null;
+
+        /// <summary>Where the clean aim lands in the world.</summary>
+        public Vector3 Point()
+        {
+            _rig.Clean(out Vector3 eye, out Quaternion rotation);
+            return Trace(eye, rotation * Vector3.forward);
+        }
+
         private void LogOnce(string line)
         {
             if (_logged.Add(line)) Log.Line(line);
@@ -191,6 +204,14 @@ namespace UniversalHeadTracking.Unity.Runtime
         {
             CheckPaths();
             Camera cam = _rig.Camera;
+            _away = _rig.Inside && cam != null;
+            if (_away)
+            {
+                _onScreen = false;
+                _ndc = Away;
+                MoveParts(cam);
+                return;
+            }
             if (!_rig.Active || cam == null)
             {
                 Restore();
@@ -209,6 +230,12 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
             _ndc = new Vector2(clip.x / clip.w, clip.y / clip.w);
             _ahead = clip.w;
+            MoveParts(cam);
+        }
+
+        // The crosshair, or its parts, to _ndc.
+        private void MoveParts(Camera cam)
+        {
             foreach (CanvasElement e in _elements) e.ApplyNdcOffset(_ndc, cam);
             if (_gui != null)
             {
@@ -265,7 +292,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         public void Reapply()
         {
             Camera cam = _rig.Camera;
-            if (!_rig.Active || !_onScreen || cam == null) return;
+            if (cam == null || !(_away || (_rig.Active && _onScreen))) return;
             foreach (CanvasElement e in _elements) e.ApplyNdcOffset(_ndc, cam);
             ApplyDrawn(cam);
             if (_own != null && Own != null) _own.Apply(Own(), cam, _ndc);

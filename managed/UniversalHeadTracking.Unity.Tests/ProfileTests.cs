@@ -156,6 +156,30 @@ else_main = true
         }
 
         [Fact]
+        public void Vr_says_how_many_units_a_metre_is()
+        {
+            VrSection none = Profile.Parse("schema = 1\n", "v.toml").Vr;
+            Assert.Equal(1.0, none.Scale);
+            Assert.Null(none.ScalePath);
+            Assert.Equal(100.0, Profile.Parse("schema = 1\n[vr]\nscale = 100\n", "v.toml").Vr.Scale);
+            Assert.Equal("Game.Player.size", Profile.Parse("schema = 1\n[vr]\nscale = \"Game.Player.size\"\n", "v.toml").Vr.ScalePath.ToString());
+            foreach (string bad in new[] { "scale = 0", "scale = -1", "scale = true", "units = 2" })
+                Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[vr]\n" + bad + "\n", "v.toml"));
+        }
+
+        [Fact]
+        public void A_scope_can_run_for_each_eye()
+        {
+            Scope Of(string view, string more) => Assert.Single(Profile.Parse("schema = 1\n[[scope]]\nmethod = \"Portals.LateUpdate\"\nview = \"" + view + "\"\n" + more, "s.toml").Scopes);
+            Assert.False(Of("tracked", "").EachEye);
+            Assert.True(Of("tracked", "each_eye = true").EachEye);
+            Assert.True(Of("drawn", "each_eye = true").EachEye);
+            // The game's own view is the same for both eyes.
+            Assert.Throws<ProfileException>(() => Of("clean", "each_eye = true"));
+            Assert.Throws<ProfileException>(() => Of("tracked", "each_eye = 1"));
+        }
+
+        [Fact]
         public void Widescreen_names_the_games_own_bars()
         {
             Profile p = Profile.Parse("schema = 1\n[widescreen]\nbars = \"find(LetterboxCameraBars).GetComponent(typeof(UnityEngine.Canvas))\"\n", "w.toml");
