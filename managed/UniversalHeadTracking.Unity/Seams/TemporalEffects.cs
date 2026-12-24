@@ -43,7 +43,7 @@ namespace UniversalHeadTracking.Unity
             "UnityEngine.Rendering.HighDefinition.MotionBlur",
         };
 
-        // Lens, for those.
+        // Lens, for URP's.
         private static readonly string[] LensInVolumes = { "LensDistortion", "PaniniProjection", "ChromaticAberration", "Vignette", "DepthOfField", "FilmGrain" };
 
         // On URP's asset: its STP switches temporal anti-aliasing on whatever the camera says.
@@ -120,11 +120,7 @@ namespace UniversalHeadTracking.Unity
             Add(_assets, types.Find(UrpAsset), "upscalingFilter", "upscaling");
             var volumes = new List<Member>();
             foreach (string name in InVolumes) Add(volumes, types.Find(name), "active", "motion blur");
-            foreach (string name in vr ? LensInVolumes : new string[0])
-            {
-                Add(volumes, types.Find("UnityEngine.Rendering.Universal." + name), "active", name);
-                Add(volumes, types.Find("UnityEngine.Rendering.HighDefinition." + name), "active", name);
-            }
+            foreach (string name in vr ? LensInVolumes : new string[0]) Add(volumes, types.Find("UnityEngine.Rendering.Universal." + name), "active", name);
             foreach (Member m in volumes) _volumes[m.On] = m;
             _volumeComponent = types.Find("UnityEngine.Rendering.VolumeComponent");
             var harmony = new Harmony(HarmonyId);

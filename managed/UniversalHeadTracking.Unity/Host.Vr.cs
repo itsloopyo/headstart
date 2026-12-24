@@ -134,7 +134,7 @@ namespace UniversalHeadTracking.Unity
         {
             Vector3 up = Vector3.up;
             if (_profile.Vr.Up == VrUp.Path && !VrPath("up", _profile.Vr.UpPath, v => (Vector3)v, u => u.sqrMagnitude > 1e-6f, out up)) return false;
-            _rig.InsideUp = _profile.Vr.Up == VrUp.Camera || (_rig.ForceLocalYaw && !_profile.Vr.UpGiven) ? (Vector3?)null : up;
+            _rig.InsideUp = _profile.Vr.UpIsCameras(_rig.ForceLocalYaw) ? (Vector3?)null : up;
             return true;
         }
 

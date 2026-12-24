@@ -482,7 +482,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         public string Off;
     }
 
-    /// <summary>[vr]: how the player stands inside the game with a VR headset on.</summary>
+    /// <summary>[vr] up, as VrSection.Up has it.</summary>
     public enum VrUp
     {
         World,
@@ -490,6 +490,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         Path,
     }
 
+    /// <summary>[vr]: how the player stands inside the game with a VR headset on.</summary>
     public sealed class VrSection
     {
         /// <summary>scale: the game's units to a metre as the player's character is now, a number or a path; 1 without it.</summary>
@@ -500,6 +501,9 @@ namespace UniversalHeadTracking.Unity.Profiles
         public VrUp Up = VrUp.World;
         public bool UpGiven;
         public MemberPath UpPath;
+
+        /// <summary>Whether it is the camera's own up now: also without the key, while a [[camera_yaw]] has the head turn about that.</summary>
+        public bool UpIsCameras(bool cameraYaw) => Up == VrUp.Camera || (cameraYaw && !UpGiven);
     }
 
     public sealed class HideSection

@@ -182,6 +182,17 @@ else_main = true
             Assert.Throws<ProfileException>(() => Of("up = 1"));
         }
 
+        [Theory]
+        [InlineData("", false, false)]
+        [InlineData("", true, true)]
+        [InlineData("up = \"world\"", true, false)]
+        [InlineData("up = \"camera\"", false, true)]
+        [InlineData("up = \"Game.Player.transform.up\"", true, false)]
+        public void The_way_that_is_up_is_the_profiles_and_then_what_the_head_turns_about(string given, bool cameraYaw, bool cameras)
+        {
+            Assert.Equal(cameras, Profile.Parse("schema = 1\n[vr]\n" + given + "\n", "v.toml").Vr.UpIsCameras(cameraYaw));
+        }
+
         [Fact]
         public void A_game_with_no_one_way_up_says_which_it_is_in_a_headset()
         {

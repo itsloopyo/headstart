@@ -61,7 +61,7 @@ too slow, turn down the game's own graphics settings. It's drawn twice for as lo
 not you wear the headset, so turn VR off when you play on your monitor.
 
 VR turns off the same effects as 3D does, and has the same limits: see [3d.md](3d.md#what-it-costs). While
-you're inside a Unity game it also turns off the vignette, lens distortion, colour fringes and depth of
-field it knows, which are drawn for a flat picture.
+you're inside a Unity game it also turns off the vignette, lens distortion, colour fringes, depth of field
+and film grain it knows, which are drawn for a flat picture, and URP's Panini projection.
 
 In `settings.toml` these are under `[vr]`.
