@@ -23,12 +23,12 @@ pub struct Picture {
 
 /// What one read of a game's block found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Block {
+pub enum Block<P = Picture> {
     /// The game shows no picture this way, or has not said so yet.
     Empty,
     /// The game was writing meanwhile, so it says nothing either way.
     Torn,
-    Picture(Picture),
+    Picture(P),
 }
 
 /// Why a game's block does not read, in English.
@@ -81,11 +81,13 @@ mod mapped {
     use windows_sys::Win32::System::Memory::{MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS};
     use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
-    use super::{parse, Block, Pictures, Unread, BYTES};
+    use super::{parse, Block, Pictures, Unread};
 
     /// A read that finds the game writing is tried this often before it is left for the next look.
     const TRIES: usize = 8;
     const SEQUENCE_AT: usize = 8;
+    /// The least that Windows maps.
+    const PAGE: usize = 4096;
 
     /// A running game, which its block outlives here.
     struct Game(HANDLE);
@@ -139,8 +141,10 @@ mod mapped {
                 let e = io::Error::last_os_error();
                 return if e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) { Ok(None) } else { Err(e) };
             }
+            // All of it, which is a page at the least, however little of that the game asked for: the
+            // rest reads as zeros.
             // SAFETY: the mapping was just opened to read.
-            let at = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, BYTES) };
+            let at = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) };
             if at.Value.is_null() {
                 let e = io::Error::last_os_error();
                 // SAFETY: the mapping is open, and nothing else has its handle.
@@ -150,16 +154,18 @@ mod mapped {
             Ok(Some(View { game, mapping, at }))
         }
 
-        fn read(&self) -> Result<Block, Unread> {
+        /// `parse` is given a copy of the block's first `N` bytes and its sequence as it was after.
+        fn read<const N: usize, P: PartialEq>(&self, parse: impl Fn(&[u8; N], u32) -> Result<Block<P>, String>) -> Result<Block<P>, Unread> {
+            const { assert!(N <= PAGE) };
             if !self.game.runs().map_err(|e| Unread::Failed(format!("looking whether the game still runs: {e}")))? {
                 return Ok(Block::Empty);
             }
             let bytes = self.at.Value.cast::<u8>();
-            // SAFETY: the view holds BYTES bytes, page aligned, for as long as self.
+            // SAFETY: the view is a page or more, aligned as one, for as long as self.
             let sequence = unsafe { &*bytes.add(SEQUENCE_AT).cast::<AtomicU32>() };
             for _ in 0..TRIES {
                 let before = sequence.load(Ordering::Acquire);
-                let mut block = [0u8; BYTES];
+                let mut block = [0u8; N];
                 for (i, b) in block.iter_mut().enumerate() {
                     // SAFETY: as above. The game may write it meanwhile, which the sequence tells.
                     *b = unsafe { bytes.add(i).read_volatile() };
@@ -193,14 +199,15 @@ mod mapped {
         views: BTreeMap<u32, View>,
     }
 
-    impl Pictures for Mapped {
-        fn read(&mut self, pid: u32) -> Result<Block, Unread> {
+    impl Mapped {
+        /// The block of `pid` as `parse` makes it out ([`View::read`]).
+        pub(crate) fn read_as<const N: usize, P: PartialEq>(&mut self, pid: u32, parse: impl Fn(&[u8; N], u32) -> Result<Block<P>, String>) -> Result<Block<P>, Unread> {
             if let Some(view) = self.views.get(&pid) {
-                return view.read();
+                return view.read(parse);
             }
             match View::open(pid).map_err(|e| Unread::Failed(format!("opening the picture process {pid} shares: {e}")))? {
                 Some(view) => {
-                    let read = view.read();
+                    let read = view.read(parse);
                     self.views.insert(pid, view);
                     read
                 }
@@ -208,8 +215,18 @@ mod mapped {
             }
         }
 
-        fn keep(&mut self, pids: &[u32]) {
+        pub(crate) fn keep_only(&mut self, pids: &[u32]) {
             self.views.retain(|pid, _| pids.contains(pid));
+        }
+    }
+
+    impl Pictures for Mapped {
+        fn read(&mut self, pid: u32) -> Result<Block, Unread> {
+            self.read_as(pid, parse)
+        }
+
+        fn keep(&mut self, pids: &[u32]) {
+            self.keep_only(pids);
         }
     }
 
@@ -218,7 +235,7 @@ mod mapped {
         use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
         use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, PAGE_READWRITE};
 
-        use super::super::Picture;
+        use super::super::{Picture, BYTES};
         use super::*;
 
         /// The block as a game makes it, under this test process's id.
