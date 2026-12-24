@@ -67,7 +67,11 @@ namespace UniversalHeadTracking.Unity
             Drop();
             if (_direct3D12)
             {
-                if (Resolve == null) samples = 1;
+                if (Resolve == null && samples > 1)
+                {
+                    Log.Line("vr: this Unity cannot turn an anti-aliased texture into a plain one, so the eyes are drawn without the game's " + samples + "x MSAA");
+                    samples = 1;
+                }
                 _drawn[0] = _drawn[1] = RenderTextures.Make(width, height, DepthBits, samples, out IntPtr native);
                 if (samples > 1) _resolved = RenderTextures.Make(width, height, 0, 1, out native);
                 _natives[0] = MakeEyes12(native, width, height);
