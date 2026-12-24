@@ -14,7 +14,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
     /// player's camera draw into a texture the size of the screen, runs its image effects from there to a second one and
     /// back, draws what the player holds over that, runs more effects, copies the result to the screen and draws the
     /// HUD's cameras. For an eye this goes through the same with the compositor's own methods, in textures the size of
-    /// the eye's picture, and leaves the screen alone.
+    /// the eye's picture in a headset, and leaves the HUD out.
     /// </summary>
     [Module("unity.gone_home.compositor")]
     public sealed class GoneHomeCompositor : Module, IComposer
@@ -52,7 +52,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             var on = _instance.GetValue(null) as MonoBehaviour;
             if (on == null || !on.isActiveAndEnabled) return;
             var player = (Camera)_player.GetValue(on);
-            if (player == null) return;
+            if (player == null || (RenderTexture)_picture.GetValue(on) == null) return;
             scene.Add(player);
             Add(_held, on, scene);
             Add(_hud, on, hud);
@@ -69,17 +69,20 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             }
         }
 
-        public void DrawScene(RenderTexture into, int width, int height)
+        public bool KeepsView => false;
+
+        public void DrawScene(RenderTexture into, int width, int height, Vector2 flatAt)
         {
             object on = _instance.GetValue(null);
             var player = (Camera)_player.GetValue(on);
             object picture = _picture.GetValue(on), scratch = _scratch.GetValue(on), target = player.targetTexture;
-            var size = new Resolution { width = width, height = height };
-            _makeTextures.Invoke(on, new object[] { size });
+            if (into != null) _makeTextures.Invoke(on, new object[] { new Resolution { width = width, height = height } });
             try
             {
                 player.targetTexture = (RenderTexture)_picture.GetValue(on);
                 player.Render();
+                // What Unity copies to the screen goes to the main camera's texture while it has one.
+                player.targetTexture = null;
                 RunEffects(on, _effects, FilterMode.Point);
                 _draw.Invoke(null, new[] { _held.GetValue(on), _picture.GetValue(on), _sortScene.GetValue(on) });
                 RunEffects(on, _effectsOverHeld, FilterMode.Bilinear);
@@ -88,9 +91,12 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             finally
             {
                 player.targetTexture = (RenderTexture)target;
-                _freeTextures.Invoke(on, null);
-                _picture.SetValue(on, picture);
-                _scratch.SetValue(on, scratch);
+                if (into != null)
+                {
+                    _freeTextures.Invoke(on, null);
+                    _picture.SetValue(on, picture);
+                    _scratch.SetValue(on, scratch);
+                }
             }
         }
 

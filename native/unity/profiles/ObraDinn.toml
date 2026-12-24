@@ -39,15 +39,18 @@ mode = "transform"
 # It picks the glint nearest the drawn centre. The old mod left its pose on the camera transform
 # from LateUpdate (obra-dinn-headtracking src/ObraDinnHeadTracking/Core/HeadTrackingPlugin.cs:204,
 # Camera/CameraController.cs:344).
+# In VR and 3D it is worked out for each eye, with the camera there.
 [[scope]]
-method = "Sparkle.ShowBestSparkle"
+method = "Sparkle.LateUpdate"
 view = "drawn"
+each_eye = true
 
 # The moon's streak on the ocean: Sky.LateUpdate sets the ocean's _MoonViewportX from
 # oneBit.sourceCamera.WorldToViewportPoint of the moon's direction.
 [[scope]]
 method = "Sky.LateUpdate"
 view = "drawn"
+each_eye = true
 
 # VaporEmit.LateUpdate places the corpse photo's vapour at mainCamera.WorldToViewportPoint of its
 # source when forCorpsePhoto is set (scene data; no C# sets it). With the flag clear it returns
@@ -55,6 +58,7 @@ view = "drawn"
 [[scope]]
 method = "VaporEmit.LateUpdate"
 view = "drawn"
+each_eye = true
 
 # The face sketch shown while zooming on a person is shifted by a tenth of that face's offset from
 # the screen centre (Examiner.UpdateForCurFace, mainCamera.WorldToViewportPoint of
@@ -62,6 +66,11 @@ view = "drawn"
 [[scope]]
 method = "Examiner.UpdateForCurFace"
 view = "drawn"
+
+# VR and 3D have each eye's picture made with the game's own OneBit and Monitor (Assembly-CSharp, OneBit.Render and
+# Monitor.OnRenderImage), as the player's camera is off and draws into textures only.
+[[module]]
+name = "unity.obra_dinn.monitor"
 
 [reticle]
 dot = true

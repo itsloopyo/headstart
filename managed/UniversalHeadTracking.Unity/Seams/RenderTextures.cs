@@ -39,6 +39,12 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Copies all of a texture over all of another.</summary>
         public static void Copy(RenderTexture from, RenderTexture to) => Copies.Invoke(null, new object[] { from, to });
 
+        private delegate void CopyRegion(RenderTexture from, int fromElement, int fromMip, int x, int y, int width, int height, RenderTexture to, int toElement, int toMip, int toX, int toY);
+        private static readonly CopyRegion Region = Bind<CopyRegion>(typeof(Camera).Assembly.GetType("UnityEngine.Graphics"), "CopyTexture");
+
+        /// <summary>Copies pixels from one place of a texture to another's of the same format.</summary>
+        public static void CopyPart(RenderTexture from, int x, int y, int width, int height, RenderTexture to, int toX, int toY) => Region(from, 0, 0, x, y, width, height, to, 0, 0, toX, toY);
+
         /// <summary>The static method of that name that `T` can call, null without one.</summary>
         public static T Bind<T>(Type on, string method) where T : class
         {

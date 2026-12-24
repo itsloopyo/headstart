@@ -43,10 +43,21 @@ namespace UniversalHeadTracking.Unity
                     _stereo?.Rest();
                 }
             }
-            if (_scopes.Wait == _vr.Up) return;
-            _scopes.Wait = _vr.Up;
+            if (_scopes.Wait == DrawsEachEye) return;
+            _scopes.Wait = DrawsEachEye;
             // What waited for a frame that is no longer drawn for the eyes.
             _scopes.FinishWaiting();
+        }
+
+        // What the game does for each eye waits until they are drawn: in VR, and in 3D that keeps the view as in the last frame.
+        private bool DrawsEachEye => _vr.Up || (_stereo != null && _stereo.KeepsView);
+
+        // The frame is over, and what was to wait for its eyes has run or does now.
+        private void FinishEachEye()
+        {
+            _scopes.FinishWaiting();
+            // The game's scripts may run before the host does in the next frame.
+            _scopes.Wait = DrawsEachEye;
         }
 
         private string RefuseVr()
@@ -85,9 +96,7 @@ namespace UniversalHeadTracking.Unity
             }
             finally
             {
-                _scopes.FinishWaiting();
-                // The game's scripts may run before the host does in the next frame.
-                _scopes.Wait = _vr.Up;
+                FinishEachEye();
                 _vr.GiveBack();
             }
             _vr.TakePace();

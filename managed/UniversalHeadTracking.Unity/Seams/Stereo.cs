@@ -40,8 +40,12 @@ namespace UniversalHeadTracking.Unity
         private readonly CameraStacks _stacks;
 
         private readonly ScreenCameras _screen = new ScreenCameras();
-        // The first so many of the screen's cameras draw the scene.
-        private int _scene;
+        // Those that draw the scene, in the order they draw: the first of the screen's, or what the composer names.
+        private readonly List<Camera> _scene = new List<Camera>();
+        // The HUD's cameras that the composer draws.
+        private readonly List<Camera> _hud = new List<Camera>();
+        // The composer makes this frame's picture.
+        private bool _composed;
 
         private int _slot = -1;
         private Plan _plan;
@@ -71,8 +75,20 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Whether this frame is drawn in 3D.</summary>
         public bool On => _slot >= 0;
 
-        /// <summary>The scene's cameras are drawing from the right eye now.</summary>
-        public bool SecondEye { get; private set; }
+        /// <summary>The scene's cameras are drawing by hand, after the game's own frame.</summary>
+        public bool ByHand { get; private set; }
+
+        /// <summary>
+        /// 3D is on, and the composer makes the picture from a camera whose view stays on it, so what the game does for
+        /// each eye is done again for both.
+        /// </summary>
+        public bool KeepsView => On && _composed && Composer.KeepsView;
+
+        // They draw from the right eye.
+        private bool _right;
+
+        /// <summary>The module that makes the picture in a game that does so by hand, null in any other.</summary>
+        public IComposer Composer { private get; set; }
 
         /// <summary>Cameras the profile turns with the head and never moves: a sky at a scale of its own.</summary>
         public Func<Camera, bool> FarLayer = _ => false;
@@ -156,23 +172,45 @@ namespace UniversalHeadTracking.Unity
             _screen.Collect(_split);
             if (_pipeline == null && _screen.OnePicture) _screen.RaiseHud();
             StereoLayers layers = StereoLayers.Of(_screen.Depths, _screen.Flat);
-            _scene = layers.Scene == 0 || _pipeline == null ? layers.Scene : _screen.All.Count;
-            if (!_screen.OnePicture) _scene = 0;
+            _composed = Compose();
+            int scene = _composed || !_screen.OnePicture ? 0 : layers.Scene == 0 || _pipeline == null ? layers.Scene : _screen.All.Count;
+            if (!_composed)
+            {
+                _scene.AddRange(_screen.All.GetRange(0, scene));
+                _hud.AddRange(_screen.All.GetRange(scene, _screen.All.Count - scene));
+            }
             Say();
-            if (_scene == 0)
+            if (_scene.Count == 0)
             {
                 _pictures.Flat();
                 Off();
                 return;
             }
             if (_temporal == null) _temporal = new TemporalEffects(_types, false);
-            _temporal.Hold(_screen.All);
+            _temporal.Hold(_composed ? _scene : _screen.All);
             _pipelineUi?.Take();
             if (_pipeline != null) return;
-            for (int i = _scene; i < _screen.All.Count; i++) _screen.TakeOffHdr(_screen.All[i]);
+            foreach (Camera c in _hud) _screen.TakeOffHdr(c);
+            if (_composed)
+            {
+                _screen.Rest(_scene);
+                _screen.Rest(_screen.All);
+                _screen.ClearAt(layers.SplitDepth, _under);
+                if (_split != null) _split.enabled = false;
+                return;
+            }
             if (_split == null) _split = MakeSplit();
             _split.depth = layers.SplitDepth;
             _split.enabled = true;
+        }
+
+        // Asks the composer which cameras draw. False, and none known, where it makes no picture now.
+        private bool Compose()
+        {
+            _scene.Clear();
+            _hud.Clear();
+            Composer?.Collect(_scene, _hud);
+            return _scene.Count > 0;
         }
 
         /// <summary>A frame with no 3D in it.</summary>
@@ -192,13 +230,17 @@ namespace UniversalHeadTracking.Unity
         // Which cameras are drawn for each eye, once for each such set: the first thing to know of a picture that is flat.
         private void Say()
         {
-            if (!_said.Add(_scene * 1000 + _screen.All.Count)) return;
+            if (!_said.Add((_scene.Count * 1000 + _hud.Count) * 2 + (_composed ? 1 : 0))) return;
+            Log.Line(_scene.Count == 0
+                ? "3d: the cameras draw no one scene across the screen, so the picture is flat; of " + _hud.Count + ": " + Names(_hud)
+                : "3d: drawn for each eye" + (_composed ? ", by hand: " : ": ") + Names(_scene) + "; the HUD's: " + (_hud.Count == 0 ? "none" : Names(_hud)));
+        }
+
+        private static string Names(List<Camera> cameras)
+        {
             var names = new List<string>();
-            for (int i = 0; i < _screen.All.Count; i++) names.Add(_screen.All[i].name + (_screen.Flat[i] ? " (flat)" : ""));
-            Log.Line(_scene == 0
-                ? "3d: the cameras draw no one scene across the screen, so the picture is flat; of " + _screen.All.Count + ": " + string.Join(", ", names.ToArray())
-                : "3d: drawn for each eye: " + string.Join(", ", names.GetRange(0, _scene).ToArray()) + "; the HUD's: "
-                  + (_scene == _screen.All.Count ? "none" : string.Join(", ", names.GetRange(_scene, names.Count - _scene).ToArray())));
+            foreach (Camera c in cameras) names.Add(c.name + (ScreenCameras.IsFlat(c) ? " (flat)" : ""));
+            return string.Join(", ", names.ToArray());
         }
 
         private void Off()
@@ -237,14 +279,14 @@ namespace UniversalHeadTracking.Unity
         public void BeforeCamera(Camera cam)
         {
             if (On) _pipelineUi?.Take();
-            if (!SecondEye || _hdrp || _moved != null) return;
+            if (!_right || _hdrp || _moved != null) return;
             Move(cam);
         }
 
         private void Move(Camera cam)
         {
-            int at = _screen.All.IndexOf(cam);
-            if (at < 0 || at >= _scene || FarLayer(cam)) return;
+            int at = _scene.IndexOf(cam);
+            if (at < 0 || FarLayer(cam)) return;
             // A HUD camera that is drawn with the scene is held where the HUD is, and a background at the horizon.
             if (cam.orthographic && !OverDepth(at)) return;
             MoveRight(cam, StereoLayers.EyeMove(cam.orthographic, cam.projectionMatrix.m00, cam.rect.width, _plan.Horizon, _plan.ScreenAt, _plan.Hud));
@@ -255,7 +297,7 @@ namespace UniversalHeadTracking.Unity
         {
             for (int i = 0; i < at; i++)
             {
-                if (!_screen.Flat[i]) return true;
+                if (!ScreenCameras.IsFlat(_scene[i])) return true;
             }
             return false;
         }
@@ -263,14 +305,14 @@ namespace UniversalHeadTracking.Unity
         /// <summary>A camera has drawn, and the head pose is still on it.</summary>
         public void AfterCamera(Camera cam)
         {
-            if (ReferenceEquals(cam, _moved)) PutBack();
-            if (!SecondEye && On && ReferenceEquals(cam, _split)) TakeLeft();
+            if (ReferenceEquals(cam, _moved) && !KeepsView) PutBack();
+            if (!ByHand && On && ReferenceEquals(cam, _split)) TakeLeft();
         }
 
         // Rounds of other cameras come too: a mirror's, a map's, ours of the second eye.
         private void PipelineDrew(ICollection<Camera> cameras)
         {
-            if (SecondEye || !On || _tookLeft) return;
+            if (ByHand || !On || _tookLeft) return;
             foreach (Camera c in cameras)
             {
                 if (!_screen.All.Contains(c)) continue;
@@ -325,7 +367,7 @@ namespace UniversalHeadTracking.Unity
             Transform t = cam.transform;
             if (t.position == _movedTo) t.localPosition = _movedFrom;
             // The game has either put it back where it stood before the second eye, or taken off only a shake of its own.
-            else if (t.localPosition != _before[_screen.All.IndexOf(cam)]) t.position -= _along;
+            else if (t.localPosition != _before[_scene.IndexOf(cam)]) t.position -= _along;
             foreach (KeyValuePair<Transform, Vector3> child in _children)
             {
                 if (child.Key != null) child.Key.localPosition = child.Value;
@@ -343,39 +385,61 @@ namespace UniversalHeadTracking.Unity
         /// </summary>
         public void EndOfFrame(Host host)
         {
-            if (On && _tookLeft) DrawRight(host);
+            if (On && _composed) DrawBoth(host);
+            else if (On && _tookLeft)
+            {
+                _pictures.Take(_slot, StereoPictures.Hud);
+                Draw(host, StereoPictures.Right);
+            }
             else if (On) _pictures.Flat();
             GiveBack();
         }
 
-        private void DrawRight(Host host)
+        // Only the HUD that Unity draws by itself is on the screen, over nothing.
+        private void DrawBoth(Host host)
         {
+            _screen.Wake();
+            // The game's own code has run since the frame began.
+            if (!Compose())
+            {
+                _pictures.Flat();
+                return;
+            }
+            Composer.DrawHud();
             _pictures.Take(_slot, StereoPictures.Hud);
+            Draw(host, StereoPictures.Left);
+            Draw(host, StereoPictures.Right);
+        }
+
+        private void Draw(Host host, int eye)
+        {
             _before.Clear();
-            for (int i = 0; i < _scene; i++) _before.Add(_screen.All[i] == null ? Vector3.zero : _screen.All[i].transform.localPosition);
-            SecondEye = true;
+            foreach (Camera c in _scene) _before.Add(c == null ? Vector3.zero : c.transform.localPosition);
+            ByHand = true;
+            _right = eye == StereoPictures.Right;
             try
             {
-                for (int i = 0; _hdrp && i < _scene; i++) DrawToScreen(_screen.All[i]);
+                for (int i = 0; _hdrp && i < _scene.Count; i++) DrawToScreen(_scene[i]);
                 host.PoseAgain();
-                for (int i = 0; i < _scene; i++)
+                if (KeepsView)
                 {
-                    Camera c = _screen.All[i];
-                    if (c == null || !c.isActiveAndEnabled || (_stacks != null && _stacks.DrawnWithAnother(c))) continue;
-                    if (_hdrp) Move(c);
-                    _stacks?.EmitCanvases(c);
-                    c.Render();
-                    if (_hdrp && _moved != null) PutBack();
+                    host.KeepView();
+                    if (_right) Move(_scene[0]);
+                    host.EachEye();
                 }
+                // As far to the left as what is flat among the scene's cameras (StereoLayers.EyeMove).
+                if (_composed) Composer.DrawScene(null, 0, 0, _right ? new Vector2(2f * (_plan.Hud - _plan.Horizon), 0f) : Vector2.zero);
+                else DrawScene();
             }
             finally
             {
-                SecondEye = false;
+                ByHand = _right = false;
                 if (_moved != null) PutBack();
+                host.LetGoOfView();
                 // What the game's own callbacks and the head's pose did about this extra picture leaves no trace.
                 for (int i = 0; i < _before.Count; i++)
                 {
-                    if (_screen.All[i] != null) _screen.All[i].transform.localPosition = _before[i];
+                    if (_scene[i] != null) _scene[i].transform.localPosition = _before[i];
                 }
                 foreach (KeyValuePair<Camera, object> p in _paths)
                 {
@@ -383,7 +447,19 @@ namespace UniversalHeadTracking.Unity
                 }
                 _paths.Clear();
             }
-            _pictures.Take(_slot, StereoPictures.Right);
+            _pictures.Take(_slot, eye);
+        }
+
+        private void DrawScene()
+        {
+            foreach (Camera c in _scene)
+            {
+                if (c == null || !c.isActiveAndEnabled || (_stacks != null && _stacks.DrawnWithAnother(c))) continue;
+                if (_hdrp) Move(c);
+                _stacks?.EmitCanvases(c);
+                c.Render();
+                if (_hdrp && _moved != null) PutBack();
+            }
         }
 
         private void DrawToScreen(Camera c)
@@ -399,7 +475,7 @@ namespace UniversalHeadTracking.Unity
         public void Fail(Exception e)
         {
             _failed = true;
-            SecondEye = false;
+            ByHand = _right = false;
             if (_moved != null) PutBack();
             GiveBack();
             Off();
@@ -412,6 +488,7 @@ namespace UniversalHeadTracking.Unity
             GiveBack();
             _pipeline?.Dispose();
             _pictures.Dispose();
+            _screen.Drop();
             if (_split != null) UnityEngine.Object.Destroy(_split.gameObject);
         }
 

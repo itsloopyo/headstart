@@ -446,8 +446,18 @@ void TestPresenter() {
     CHECK(Same(i.At(20, 20), kRed) && Same(i.At(60, 20), kBlue));
     CHECK(Same(i.At(20, 1), kWhite) && Same(i.At(60, 1), kWhite));
 
+    // The HUD may come first, over nothing.
+    for (int again = 0; again < 2; ++again) {
+        g.Paint({0, 0, 0, 0});
+        g.Draw({Step::Hud, Step::Left, Step::Right}, g.presenter->Begin(1.0)->slot);
+        g.Show();
+        i = g.gpu.Read(g.screen.Get());
+        CHECK(Same(i.At(20, 20), kRed) && Same(i.At(60, 20), kBlue));
+        CHECK(Same(i.At(20, 1), kWhite) && Same(i.At(60, 1), kWhite));
+    }
+
     // A frame that is missing a step, or that mixes two frames', is the flat picture on the screen in both halves.
-    for (const std::initializer_list<Step> steps : {std::initializer_list<Step>{Step::Left, Step::Right}, {Step::Hud, Step::Right}, {Step::Left, Step::Hud}}) {
+    for (const std::initializer_list<Step> steps : {std::initializer_list<Step>{Step::Left, Step::Right}, {Step::Hud, Step::Right}, {Step::Left, Step::Hud}, {Step::Hud, Step::Left}}) {
         g.Draw(steps, g.presenter->Begin(1.0)->slot);
         g.Paint({0, 200, 0});
         g.Show();

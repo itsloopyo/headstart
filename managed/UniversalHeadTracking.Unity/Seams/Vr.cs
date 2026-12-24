@@ -24,6 +24,8 @@ namespace UniversalHeadTracking.Unity
     {
         // Application.targetFrameRate for as quick as it goes, and no value a game would choose.
         private const int Unlimited = 32749;
+        // How far ahead of the player what a composer lays flat over its picture is seen.
+        private const float FlatMetres = 2f;
 
         private readonly Transform _under;
         private readonly TypeIndex _types;
@@ -33,14 +35,13 @@ namespace UniversalHeadTracking.Unity
         // What draws from the player's view, in the order it draws: what draws into textures for the scene's cameras, and those.
         private readonly List<Camera> _views = new List<Camera>();
         private readonly List<bool> _toScreen = new List<bool>();
-        // Those of them, or a composer's on the screen, that are off for the game's own frame.
-        private readonly List<Camera> _resting = new List<Camera>();
         // The HUD's cameras that the composer draws.
         private readonly List<Camera> _hud = new List<Camera>();
         // The composer makes this frame's picture.
         private bool _composed;
         private readonly HashSet<string> _said = new HashSet<string>();
         private readonly Func<float, float, Matrix4x4>[] _lenses = new Func<float, float, Matrix4x4>[2];
+        private readonly Eye[] _placed = new Eye[2];
         // From here on, made once VR first comes up.
         private EyePictures _eyes;
         // The samples to a pixel that the game draws its scene with.
@@ -54,7 +55,6 @@ namespace UniversalHeadTracking.Unity
         private int _antiAliasing;
         // The cameras _said was last asked about.
         private int _asked;
-        private Camera _clear;
         private TemporalEffects _temporal;
         private Action<IntPtr, int> _issue;
         private IntPtr _events;
@@ -176,8 +176,7 @@ namespace UniversalHeadTracking.Unity
             {
                 GiveBack();
                 _frameRate.GiveBack();
-                if (_clear != null) UnityEngine.Object.Destroy(_clear.gameObject);
-                _clear = null;
+                _screen.Drop();
                 _eyes.Drop();
             }
             finally
@@ -193,7 +192,7 @@ namespace UniversalHeadTracking.Unity
         /// </summary>
         public bool TakeScene(CameraRig rig)
         {
-            _screen.Collect(_clear);
+            _screen.Collect();
             if (_pipeline == null && _screen.OnePicture) _screen.RaiseHud();
             StereoLayers layers = StereoLayers.Of(_screen.Depths, _screen.Flat);
             _composed = Compose();
@@ -211,22 +210,10 @@ namespace UniversalHeadTracking.Unity
             _pipelineUi?.Take();
             for (int i = scene; i < _screen.All.Count; i++) _screen.TakeOffHdr(_screen.All[i]);
             foreach (Camera c in _hud) _screen.TakeOffHdr(c);
-            Rest(_views);
-            if (_composed) Rest(_screen.All);
-            if (_clear == null) _clear = MakeClear();
-            _clear.depth = layers.SplitDepth;
-            _clear.enabled = true;
+            _screen.Rest(_views);
+            if (_composed) _screen.Rest(_screen.All);
+            _screen.ClearAt(layers.SplitDepth, _under);
             return true;
-        }
-
-        private void Rest(List<Camera> cameras)
-        {
-            foreach (Camera c in cameras)
-            {
-                if (!c.enabled) continue;
-                c.enabled = false;
-                _resting.Add(c);
-            }
         }
 
         // Asks the composer which cameras draw. False where it makes no picture now.
@@ -244,14 +231,14 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Before each camera draws.</summary>
         public void BeforeCamera()
         {
-            if (_resting.Count > 0) _pipelineUi?.Take();
+            if (_screen.Rests) _pipelineUi?.Take();
         }
 
         // What URP does for the camera that stands in for the scene's may leave something on the screen (the game's
         // own renderer features draw for it too), and nothing of the HUD is there yet.
         private void PipelineDrew(ICollection<Camera> cameras)
         {
-            if (_resting.Count > 0 && cameras.Contains(_clear))
+            if (_screen.Rests && cameras.Contains(_screen.Clear))
             {
                 RenderTextures.BindScreen();
                 RenderTextures.ClearBoundScreen(new Color(0f, 0f, 0f, 0f));
@@ -300,22 +287,6 @@ namespace UniversalHeadTracking.Unity
             if (_said.Add(line)) Log.Line(line);
         }
 
-        // Clears the screen in the scene's place, to nothing.
-        private Camera MakeClear()
-        {
-            var go = new GameObject("Headstart VR");
-            go.hideFlags = HideFlags.HideAndDontSave;
-            go.transform.SetParent(_under, false);
-            var c = (Camera)go.AddComponent(typeof(Camera));
-            c.enabled = false;
-            c.clearFlags = CameraClearFlags.SolidColor;
-            c.backgroundColor = new Color(0f, 0f, 0f, 0f);
-            c.cullingMask = 0;
-            c.orthographic = true;
-            ScreenCameras.WithoutHdr(c);
-            return c;
-        }
-
         /// <summary>
         /// The frame is drawn: reads once more where the head is, as late as can be, and waits for that where the last
         /// picture was drawn from the same. False when it is not known, or the headset has gone since the frame began.
@@ -323,7 +294,7 @@ namespace UniversalHeadTracking.Unity
         public bool LookAgain()
         {
             // The game's code finds them as it left them in what runs while they draw for the eyes.
-            Wake();
+            _screen.Wake();
             return Look(true, out _seen) > 0 && _seen.Id != 0;
         }
 
@@ -356,18 +327,20 @@ namespace UniversalHeadTracking.Unity
             try
             {
                 rig.BeginEyes(_views);
+                for (int eye = 0; eye < 2; eye++) Place(eye, ref from, ref level, ref lean, scale, out _placed[eye]);
                 for (int eye = 0; eye < 2; eye++)
                 {
-                    Place(eye, ref from, ref level, ref lean, scale, out Eye seen);
+                    Eye seen = _placed[eye];
                     for (int i = 0; i < _views.Count; i++)
                     {
                         if (_views[i] == null) return false;
                         if (_toScreen[i]) _views[i].targetTexture = _eyes.Target(eye);
                     }
                     rig.LookFrom(seen.Position, seen.Rotation, _lenses[eye], FieldOfView(eye, (float)width / height));
+                    if (_composed && Composer.KeepsView) rig.KeepView();
                     eachEye();
                     _sayWhatMoved?.Invoke();
-                    if (_composed) Composer.DrawScene(_eyes.Target(eye), width, height);
+                    if (_composed) Composer.DrawScene(_eyes.Target(eye), width, height, FlatAt(eye, scale));
                     else if (!DrawViews(_eyes.Target(eye))) return false;
                     rig.EndEye();
                     _eyes.Drew(eye);
@@ -382,6 +355,16 @@ namespace UniversalHeadTracking.Unity
                 }
                 rig.EndEyes();
             }
+        }
+
+        // Where in an eye's picture the point is that lies FlatMetres ahead of the middle of the head, as IComposer has it.
+        private Vector2 FlatAt(int eye, float scale)
+        {
+            Eye left = _placed[0], right = _placed[1], seen = _placed[eye];
+            Vector3 ahead = Vector3.Lerp(left.Position, right.Position, 0.5f) + Quaternion.Slerp(left.Rotation, right.Rotation, 0.5f) * Vector3.forward * (FlatMetres * scale);
+            Vector3 at = Quaternion.Inverse(seen.Rotation) * (ahead - seen.Position);
+            Matrix4x4 lens = _lenses[eye](1f, 2f);
+            return new Vector2(lens.m00 * at.x / at.z - lens.m02, lens.m11 * at.y / at.z - lens.m12);
         }
 
         // False if one is gone. A game may clear what is bound as its camera starts (Wobbly Life does, for its split
@@ -438,20 +421,9 @@ namespace UniversalHeadTracking.Unity
             _antiAliasing = antiAliasing;
         }
 
-        private void Wake()
-        {
-            foreach (Camera c in _resting)
-            {
-                if (c != null) c.enabled = true;
-            }
-            _resting.Clear();
-            if (_clear != null) _clear.enabled = false;
-        }
-
         /// <summary>What the game has for itself between two frames.</summary>
         public void GiveBack()
         {
-            Wake();
             _temporal?.Release();
             _pipelineUi?.GiveBack();
             _screen.GiveBack();

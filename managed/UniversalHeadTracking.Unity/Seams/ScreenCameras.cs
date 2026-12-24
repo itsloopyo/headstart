@@ -27,6 +27,9 @@ namespace UniversalHeadTracking.Unity
         private readonly List<Raised> _raised = new List<Raised>();
         // HUD cameras whose HDR was on: an HDR buffer has no alpha, so their layer would have no cover.
         private readonly List<Camera> _hdr = new List<Camera>();
+        // Off for the game's own frame.
+        private readonly List<Camera> _resting = new List<Camera>();
+        private Camera _clear;
 
         private struct Raised
         {
@@ -34,11 +37,17 @@ namespace UniversalHeadTracking.Unity
             public float Was, To;
         }
 
+        /// <summary>The camera that clears the screen in the place of those that rest, or null.</summary>
+        public Camera Clear => _clear;
+
+        /// <summary>Some cameras rest.</summary>
+        public bool Rests => _resting.Count > 0;
+
         /// <summary>The cameras with depth draw one scene across the screen.</summary>
         public bool OnePicture { get; private set; }
 
         /// <summary>Reads them again, `ours` left out.</summary>
-        public void Collect(Camera ours)
+        public void Collect(Camera ours = null)
         {
             All.Clear();
             Depths.Clear();
@@ -46,12 +55,12 @@ namespace UniversalHeadTracking.Unity
             _views.Clear();
             foreach (Camera c in Camera.allCameras)
             {
-                if (ReferenceEquals(c, ours) || c.targetTexture != null || c.targetDisplay != 0) continue;
+                if (ReferenceEquals(c, ours) || ReferenceEquals(c, _clear) || c.targetTexture != null || c.targetDisplay != 0) continue;
                 int at = All.Count;
                 while (at > 0 && Depths[at - 1] > c.depth) at--;
                 All.Insert(at, c);
                 Depths.Insert(at, c.depth);
-                bool flat = c.orthographic || c.cullingMask == UiLayerOnly;
+                bool flat = IsFlat(c);
                 Flat.Insert(at, flat);
                 if (flat) continue;
                 Rect view = c.rect;
@@ -59,6 +68,8 @@ namespace UniversalHeadTracking.Unity
             }
             OnePicture = StereoLayers.OnePicture(_views);
         }
+
+        public static bool IsFlat(Camera c) => c.orthographic || c.cullingMask == UiLayerOnly;
 
         public void RaiseHud()
         {
@@ -87,9 +98,61 @@ namespace UniversalHeadTracking.Unity
             _hdr.Add(c);
         }
 
+        /// <summary>Has cameras draw nothing until Wake.</summary>
+        public void Rest(List<Camera> cameras)
+        {
+            foreach (Camera c in cameras)
+            {
+                if (!c.enabled) continue;
+                c.enabled = false;
+                _resting.Add(c);
+            }
+        }
+
+        /// <summary>Clears the screen in the place of the cameras that rest, to nothing, until Wake.</summary>
+        public void ClearAt(float depth, Transform under)
+        {
+            if (_clear == null) _clear = MakeClear(under);
+            _clear.depth = depth;
+            _clear.enabled = true;
+        }
+
+        private static Camera MakeClear(Transform under)
+        {
+            var go = new GameObject("Headstart clear");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            go.transform.SetParent(under, false);
+            var c = (Camera)go.AddComponent(typeof(Camera));
+            c.enabled = false;
+            c.clearFlags = CameraClearFlags.SolidColor;
+            c.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            c.cullingMask = 0;
+            c.orthographic = true;
+            WithoutHdr(c);
+            return c;
+        }
+
+        public void Wake()
+        {
+            foreach (Camera c in _resting)
+            {
+                if (c != null) c.enabled = true;
+            }
+            _resting.Clear();
+            if (_clear != null) _clear.enabled = false;
+        }
+
+        /// <summary>Lets go of the camera ClearAt made.</summary>
+        public void Drop()
+        {
+            if (_clear != null) UnityEngine.Object.Destroy(_clear.gameObject);
+            _clear = null;
+        }
+
         /// <summary>What the game has for itself between two frames.</summary>
         public void GiveBack()
         {
+            Wake();
             foreach (Raised r in _raised)
             {
                 if (r.Camera != null && r.Camera.depth == r.To) r.Camera.depth = r.Was;

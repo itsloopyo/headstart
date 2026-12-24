@@ -29,6 +29,9 @@ bool InFront() { return GameInFront(); }
 // How far round the crosshair the HUD is as deep as what the aim is on, and where that has worn off.
 constexpr float kAimReach[2] = {0.10f, 0.30f};
 
+// PresenterD3D11::Step as bits of taken_.
+constexpr int kTookLeft = 1, kTookHud = 2, kTookRight = 4;
+
 // What the game is drawing into: the picture Present shows, or one that is resolved into it.
 struct Target {
     ComPtr<ID3D11RenderTargetView> view;
@@ -115,15 +118,15 @@ Depth PresenterD3D11::AimAt(int slot, float x, float y, double distance) {
 void PresenterD3D11::Took(Step step, int slot) {
     if (!compositor_ || !Failure().empty()) return;
     try {
-        const int at = static_cast<int>(step);
-        if (step == Step::Left) {
+        const int bit = 1 << static_cast<int>(step), others = (kTookLeft | kTookHud) & ~bit;
+        const bool follows = slot_ == slot && taken_ == others;
+        if (!follows) {
+            taken_ = 0;
+            // The frame's earlier steps were for a frame that has been shown since.
+            if (step == Step::Right) return;
             slot_ = slot;
             upsideDown_ = false;
             behind_ = marked_ = wiped_ = false;
-        } else if (taken_ != at || slot_ != slot) {
-            // The frame's earlier steps were for a frame that has been shown since.
-            taken_ = 0;
-            return;
         }
         const Target target = Bound(context_.Get());
         CompositorD3D11& c = *compositor_;
@@ -142,7 +145,7 @@ void PresenterD3D11::Took(Step step, int slot) {
             }
             case Step::Right: c.Take(CompositorD3D11::Layer::Right, target.texture.Get()); break;
         }
-        taken_ = at + 1;
+        taken_ |= bit;
     } catch (const std::exception& e) {
         taken_ = 0;
         Fail(e.what());
@@ -166,7 +169,7 @@ void PresenterD3D11::TookAll(ID3D11Device* device, ID3D11DeviceContext* context,
         wiped_ = wiped;
         slot_ = slot;
         upsideDown_ = upsideDown;
-        taken_ = 3;
+        taken_ = kTookLeft | kTookHud | kTookRight;
     } catch (const std::exception& e) {
         taken_ = 0;
         Fail(e.what());
@@ -250,7 +253,7 @@ void PresenterD3D11::ShowInWindow(const ShaderConstants& constants) {
 }
 
 bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
-    const bool whole = taken_ == 3;
+    const bool whole = taken_ == (kTookLeft | kTookHud | kTookRight);
     taken_ = 0;
     unpresented_.store(0);
     if (!Failure().empty()) {

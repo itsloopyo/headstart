@@ -3,6 +3,7 @@
 
 using System;
 using UniversalHeadTracking.Unity.Profiles;
+using UniversalHeadTracking.Unity.Runtime;
 using UnityEngine;
 
 namespace UniversalHeadTracking.Unity
@@ -16,6 +17,7 @@ namespace UniversalHeadTracking.Unity
         private Stereo() { }
 
         public Func<Camera, bool> FarLayer;
+        public IComposer Composer;
 
         public static Stereo Create(StereoSection section, Transform under, TypeIndex types)
         {
@@ -24,7 +26,8 @@ namespace UniversalHeadTracking.Unity
         }
 
         public bool On => false;
-        public bool SecondEye => false;
+        public bool ByHand => false;
+        public bool KeepsView => false;
         public void BeginFrame() { }
         public void Rest() { }
         public void AimAt(float x, float y, float distance) { }

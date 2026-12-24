@@ -42,6 +42,7 @@ struct Plan {
 //   2. Took(Left): the game has drawn its scene, and none of its HUD.
 //   3. Took(Hud): the HUD has been drawn over the nothing the call before left.
 //   4. Took(Right): the scene has been drawn again, from Separation to the right.
+//   (3 may come before 2, with the HUD drawn over nothing and the scene over all of the screen.)
 //   5. Present packs the three.
 // An engine that draws both eyes into one picture and its HUD into another hands them over in
 // TookAll, just before Present, in place of 2 to 4.
@@ -136,7 +137,7 @@ private:
     // The render thread only.
     std::unique_ptr<CompositorD3D11> compositor_;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
-    int taken_ = 0;  // how many of a frame's steps have come, in order
+    int taken_ = 0;  // a bit for each of the frame's steps that has come
     int slot_ = 0;
     bool upsideDown_ = false;
     bool behind_ = false, marked_ = false, wiped_ = false;

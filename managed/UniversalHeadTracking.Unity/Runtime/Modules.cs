@@ -97,7 +97,7 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// <summary>
     /// A module of a game that makes its picture by hand: one of its scripts has the player's cameras draw into
     /// textures, works on those and lays the result over the screen, so drawing the cameras on the screen from an eye
-    /// gives no whole picture. VR has the module make it instead.
+    /// gives no whole picture. VR and 3D have the module make it instead, for each eye.
     /// </summary>
     public interface IComposer
     {
@@ -107,8 +107,18 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// </summary>
         void Collect(List<Camera> scene, List<Camera> hud);
 
-        /// <summary>The whole picture without the HUD, seen from where the cameras are.</summary>
-        void DrawScene(RenderTexture into, int width, int height);
+        /// <summary>
+        /// The game reads what its camera sees between the draws that make one picture, so the view stays on the camera
+        /// from the first to the last. The scene is then one camera's.
+        /// </summary>
+        bool KeepsView { get; }
+
+        /// <summary>
+        /// The whole picture without the HUD, seen from where the cameras are. `into` null is the screen, with
+        /// everything at the size the game has it. What the game lays flat over the world in the picture has its middle
+        /// `flatAt` from the picture's, to the right and up in halves of it, for both eyes to see it in one place.
+        /// </summary>
+        void DrawScene(RenderTexture into, int width, int height, Vector2 flatAt);
 
         /// <summary>The HUD, on the screen.</summary>
         void DrawHud();

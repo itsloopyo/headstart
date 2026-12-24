@@ -752,13 +752,34 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         /// <summary>
-        /// For the scene's cameras to draw once more this frame (3D's second eye): what the tick put on
+        /// For the scene's cameras to draw by hand this frame (3D's second eye, or both): what the tick put on
         /// came off as each of them drew.
         /// </summary>
         public void PoseAgain()
         {
             _posedFrame = -1;
             PoseForRender(Time.frameCount);
+        }
+
+        // What the rig's camera is drawn with stays on it between its renders.
+        private bool _keepsView;
+
+        /// <summary>
+        /// The rig's camera is about to draw several times for one picture, and the game reads it in between: what a
+        /// render has on it stays on until LetGoOfView.
+        /// </summary>
+        public void KeepView()
+        {
+            if (MemberPath.IsNull(_camera)) return;
+            if (!DrawsEye) OnPreRender(_camera);
+            _keepsView = true;
+        }
+
+        public void LetGoOfView()
+        {
+            if (!_keepsView) return;
+            _keepsView = false;
+            if (!DrawsEye) OnPostRender(_camera);
         }
 
         /// <summary>A camera the head turns and never moves ([camera] mirror_turn): a far layer at a scale of its own.</summary>
@@ -785,6 +806,7 @@ namespace UniversalHeadTracking.Unity.Runtime
                 BeforeEyeDraws(cam);
                 return;
             }
+            if (_keepsView && ReferenceEquals(cam, _camera)) return;
             if (_heldViews.Lifted) _heldAgain.Add(cam);
             ReleaseFovHold(cam);
             if (_active && Tracks(cam))
@@ -814,6 +836,7 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         internal void OnPostRender(Camera cam)
         {
+            if (_keepsView && ReferenceEquals(cam, _camera)) return;
             if (DrawsEye)
             {
                 Undo(cam);

@@ -21,7 +21,10 @@ namespace UniversalHeadTracking.Unity
             Issue = issue;
         }
 
-        /// <summary>The screen's picture is `step` of the frame planned as `slot`. The screen is cleared for the next one.</summary>
+        /// <summary>
+        /// The screen's picture is `step` of the frame planned as `slot`, of which Right is the last. The screen is
+        /// cleared for the next one.
+        /// </summary>
         public void Take(int slot, int step)
         {
             RenderTextures.BindScreen();
@@ -96,7 +99,7 @@ namespace UniversalHeadTracking.Unity
 
         protected override void TakeScreen(int slot, int step)
         {
-            if (step == Left) Match(Screen.width, Screen.height);
+            if (step != Right) Match(Screen.width, Screen.height);
             _capture(_screen);
             Textures12.Copy(_screen, _width, _height, step == Hud ? _hud : _eyes, step == Right ? _width : 0);
             if (step == Right)

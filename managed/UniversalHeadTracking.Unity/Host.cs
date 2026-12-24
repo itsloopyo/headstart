@@ -187,13 +187,15 @@ namespace UniversalHeadTracking.Unity
             HookFrameTick();
             if (_modules.Count > 0 || _players.Exists(p => (p.Aim != null && p.Aim.MovesParts) || p.Rig.PosesAtTick)) WatchEndOfFrame();
             LogFeatures();
+            var composer = _modules.Find(m => m is IComposer) as IComposer;
             _stereo = Stereo.Create(_profile.Stereo, transform, _types);
             if (_stereo != null)
             {
                 Marker.StartOnce();
+                _stereo.Composer = composer;
                 _stereo.FarLayer = c => _players.Exists(p => p.Rig.OnlyTurns(c));
             }
-            _vr = new Vr(transform, _types, RefuseVr) { Composer = _modules.Find(m => m is IComposer) as IComposer };
+            _vr = new Vr(transform, _types, RefuseVr) { Composer = composer };
             Log.Line("backend: running, head tracking " + (_enabled ? "on" : "off") + ", hotkeys " + _hotkeys.Summary);
         }
 
@@ -474,8 +476,8 @@ namespace UniversalHeadTracking.Unity
 
         private void AfterCameraRender(Camera cam)
         {
-            // Put on after the second eye's move, so they come off before it.
-            if (_stereo != null && _stereo.SecondEye && _body != null) DropFollowsAfterCull(cam);
+            // Put on after a second eye's move, so they come off before it.
+            if (_stereo != null && _stereo.ByHand && _body != null) DropFollowsAfterCull(cam);
             InStereo((s, c) => s.AfterCamera(c), cam);
             try
             {
@@ -507,13 +509,26 @@ namespace UniversalHeadTracking.Unity
         private void BeginStereo(Stereo s)
         {
             s.BeginFrame();
+            if (!s.KeepsView && _scopes.Wait)
+            {
+                _scopes.FinishWaiting();
+                _scopes.Wait = false;
+            }
             if (!s.On) return;
             WatchEndOfFrame();
             if (_aim.InPicture(_inPlay, out Vector2 at, out float distance)) s.AimAt(at.x, at.y, distance);
         }
 
-        /// <summary>Every rig's pose back on, for 3D to draw the scene's cameras once more this frame.</summary>
+        /// <summary>Every rig's pose back on, for 3D to draw the scene's cameras by hand this frame.</summary>
         internal void PoseAgain() => EachRig((r, _) => r.PoseAgain(), 0);
+
+        /// <summary>For 3D that is drawn from a camera whose view stays on it between its renders.</summary>
+        internal void KeepView() => _rig.KeepView();
+
+        internal void LetGoOfView() => _rig.LetGoOfView();
+
+        /// <summary>Runs what the game does for each eye, for the one the camera is at.</summary>
+        internal void EachEye() => _scopes.RunWaiting();
 
         // Every player's rig, each even when one before it throws (a pose or a shrunk head left on
         // would stay on); the first throw is passed on after. The step is handed its argument, so
@@ -673,8 +688,10 @@ namespace UniversalHeadTracking.Unity
             while (true)
             {
                 yield return end;
+                if (!_vr.Up) _scopes.Wait = false;
                 InStereo((s, h) => s.EndOfFrame(h), this);
                 if (_vr.Up) InVr(h => h.ShowVr());
+                else FinishEachEye();
                 try
                 {
                     foreach (Player p in _players) p.Aim?.AfterFrame();

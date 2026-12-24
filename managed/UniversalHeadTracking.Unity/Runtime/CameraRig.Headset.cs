@@ -110,6 +110,9 @@ namespace UniversalHeadTracking.Unity.Runtime
             PutEyeOn(_camera);
         }
 
+        /// <summary>What the eye that is being drawn sees between two clip distances.</summary>
+        public Matrix4x4 LensOfEye(float near, float far) => _eyeLens(near, far);
+
         /// <summary>
         /// For a camera the game has just placed by the rig's camera, whose picture is laid over the eye's: it sees
         /// through the eye's lens until EndEye.
@@ -133,6 +136,7 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         public void EndEye()
         {
+            _keepsView = false;
             foreach (Camera c in AppliedCameras()) Undo(c);
             foreach (Camera c in _within)
             {
