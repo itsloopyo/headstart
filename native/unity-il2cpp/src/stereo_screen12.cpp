@@ -6,9 +6,11 @@
 #include <map>
 #include <mutex>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "aim_marker_overlay.h"
+#include "unity_vr_frames.h"
 #include "spent.h"
 
 namespace uht::unity {
@@ -81,6 +83,7 @@ void LetGoOfSpent(ID3D12Device* device, ID3D12CommandQueue* queue) {
 }
 
 bool Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) {
+    if (vr_frames::Present12(device, queue, screen) || !g_presenter) return false;
     const bool drew = g_presenter->Present(device, queue, screen, mark);
     LetGoOfSpent(device, queue);
     return drew;
@@ -102,7 +105,15 @@ void StartPresenter12(stereo::PresenterD3D11& presenter) {
     if (!g_presenter) g_presenter = new stereo::PresenterD3D12(presenter);
 }
 
-void ShowPresenter12() { view::ComposeD3D12Frames(&Present); }
+void ShowPresenter12() {
+    static bool shown = false;
+    if (!std::exchange(shown, true)) view::ComposeD3D12Frames(&Present);
+}
+
+bool ReleasePresenter12() {
+    if (g_presenter) g_presenter->Release();
+    return g_presenter != nullptr;
+}
 
 StereoScreen12::StereoScreen12(Runtime& rt, const StereoEngine& engine) : rt_(rt), engine_(engine), ours_(rt), missing_(ours_.Missing()) {
     const auto managed = [&](il::Class* c, const char* name, const std::vector<std::string>& params, bool isStatic) {

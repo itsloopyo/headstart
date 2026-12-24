@@ -41,10 +41,12 @@ add_library(UniversalHeadTracking.UnityIl2cpp SHARED
     src/backend.cpp
     src/body.cpp
     src/camera_stacks.cpp
+    src/eye_pictures.cpp
     src/first_person.cpp
     src/frame_ends.cpp
     src/frame_hooks.cpp
     src/gates.cpp
+    src/hdrp_settings.cpp
     src/il2cpp_api.cpp
     src/pipeline_ui.cpp
     src/player_seats.cpp
@@ -60,6 +62,9 @@ add_library(UniversalHeadTracking.UnityIl2cpp SHARED
     src/ui_blend.cpp
     src/trailmakers_camera.cpp
     src/unity_engine.cpp
+    src/vr.cpp
+    src/vr_engine.cpp
+    src/vr_eyes.cpp
     src/vrising_camera.cpp
     src/vrising_users.cpp
     src/weapon_pass.cpp
@@ -77,7 +82,7 @@ add_custom_command(TARGET UniversalHeadTracking.UnityIl2cpp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DFROM=${CMAKE_CURRENT_SOURCE_DIR} "-DPRIVATE=${UHT_PRERELEASE_NATIVE}" -DTO=$<TARGET_FILE_DIR:UniversalHeadTracking.UnityIl2cpp> -P ${UHT_COPY_PROFILES}
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.UnityIl2cpp>/manifest.toml)
 
-add_executable(uht_unity_il2cpp_tests tests/main.cpp tests/profile_tests.cpp tests/path_tests.cpp tests/math_tests.cpp tests/hook_tests.cpp tests/scope_tests.cpp tests/method_info_tests.cpp tests/stereo_tests.cpp
+add_executable(uht_unity_il2cpp_tests tests/main.cpp tests/profile_tests.cpp tests/path_tests.cpp tests/math_tests.cpp tests/hook_tests.cpp tests/scope_tests.cpp tests/method_info_tests.cpp tests/stereo_tests.cpp tests/vr_tests.cpp
     src/vrising_users.cpp)
 target_include_directories(uht_unity_il2cpp_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_link_libraries(uht_unity_il2cpp_tests PRIVATE uht_unity_il2cpp_profile cameraunlock_hooks minhook)

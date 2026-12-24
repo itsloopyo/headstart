@@ -34,13 +34,20 @@ public:
     void ReadMasks();
 
     // The lean sweep for PoseApplier, in the shared frame.
-    view::LeanQuery Query() { return {&Aim::Sweep, this}; }
+    view::LeanQuery Query() { return Query(static_cast<float>(profile_.collision.radiusCm / 100.0)); }
+    // The same with a head of another size, in the game's units.
+    view::LeanQuery Query(float radius) {
+        leanRadius_ = radius;
+        return {&Aim::Sweep, this};
+    }
 
     // Where the clean aim lands in the tracked view, NDC x right and y up; false
     // when it is behind the eye. The crosshair and the free look marker both
     // take this one projection. `ahead` is how far in front of the eye it is.
     bool Project(il::Object* cam, const Vector3& eye, const Quaternion& rotation, const Matrix4x4& trackedView, float& ndcX, float& ndcY,
                  float& ahead);
+    // The point of the world that lands on, for [reticle] or [ads].
+    Vector3 PointOn(const Vector3& eye, const Quaternion& rotation);
     // Project in a game whose profile asks for no aim: looks up what it needs. Throws where the build stripped it.
     void FindProjection();
     // GameFov: the projection is the game's own until the camera renders, so a point is put
@@ -67,6 +74,11 @@ public:
     // The crosshair onto a projected aim. NDC spans `cam`'s viewport, which in a
     // split screen is a part of the canvas the crosshair is on.
     void Place(il::Object* cam, const View& view, float ndcX, float ndcY);
+    // Out of the picture, where something else shows the aim.
+    void PlaceAway(il::Object* cam, const View& view) {
+        pointerOn_ = false;
+        Place(cam, view, kAway, kAway);
+    }
     // The last Place found a crosshair it could not move, and holds the head pose for it.
     bool Stuck() const { return stuck_; }
     // [players] reticle: player `player`'s own crosshair, read on its item, onto that
@@ -89,6 +101,8 @@ public:
     void RestoreAll();
 
 private:
+    // Off every screen, in NDC.
+    static constexpr float kAway = 8;
     struct Element {
         il::Object* rect = nullptr;
         il::Object* canvas = nullptr;
@@ -162,6 +176,7 @@ private:
     std::size_t hitDistance_ = 0;
     const il::Method* nameToLayer_ = nullptr;
     int leanMask_ = 0;
+    float leanRadius_ = 0;
     int aimMask_ = 0;
 
     // [aim] target.

@@ -46,10 +46,16 @@ public:
     template <class R, class... A>
     R On(il::Object* self, const A&... args) const {
         if (route_ == Route::Compiled) return Call<R>(method_, self, args...);
-        return CallEngine<R>(call_, route_ == Route::InjectedPointer ? rt_->Native(self) : self, args...);
+        return CallEngine<R>(call_, Given(self), Given(args)...);
     }
 
 private:
+    template <class T>
+    T Given(const T& v) const {
+        return v;
+    }
+    void* Given(il::Object* o) const { return route_ == Route::InjectedPointer ? rt_->Native(o) : o; }
+
     Runtime* rt_ = nullptr;
     Route route_ = Route::None;
     const il::Method* method_ = nullptr;
@@ -95,6 +101,7 @@ public:
     std::vector<il::Object*> Cameras(GcHold& hold) const;
     // Whether a camera draws into the game's own window.
     bool ToScreen(il::Object* cam) const { return !targetTexture_.On<void*>(cam) && targetDisplay_.On<int>(cam) == 0; }
+    bool ToTexture(il::Object* cam) const { return targetTexture_.On<void*>(cam) != nullptr; }
     float Depth(il::Object* cam) const { return depth_.On<float>(cam); }
     void SetDepth(il::Object* cam, float v) const { depthSet_.On<void>(cam, v); }
     unity::Rect Rect(il::Object* cam) const { return rect_.On<unity::Rect>(cam); }

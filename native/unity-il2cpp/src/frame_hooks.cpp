@@ -60,6 +60,8 @@ void OnEndCamera(std::uintptr_t, il::Object* cam, const il::Method*) { g_listene
 
 void OnEndContext(std::uintptr_t, il::Object* cameras, const il::Method*) { g_listener->EndFrame(cameras); }
 
+void OnFrameBegan(const il::Method*) { g_listener->FrameBegan(); }
+
 void OnLateUpdated(const il::Method*) { g_listener->LateUpdated(); }
 
 void OnFrameDrawn(const il::Method*) { g_listener->FrameDrawn(); }
@@ -176,13 +178,15 @@ void FindLoop(Runtime& rt) {
     const il::Method* shape =
         rt.RequireMethod(rt.Require("UnityEngine.UIModule.dll", "UnityEngine", "Canvas"), "SendWillRenderCanvases", {}, true);
     const il::MethodShape layout = ShapeOf(api, shape);
-    // A system is told apart by its type, and a profiler shows its name: no game has one of either of these.
+    // A system is told apart by its type, and a profiler shows its name: no game has one of any of these.
     const auto watch = [&](const char* after, il::Class* type, void (*handler)(const il::Method*)) {
         il::Class* engines = rt.Find(std::string("UnityEngine.PlayerLoop.") + after);
         if (!engines) throw std::runtime_error(std::string("this game's build has no ") + after);
         LoopSystem ours{TypeKept(api, type), MakeDelegate(rt, callback, shape, layout, reinterpret_cast<void*>(handler))};
         loop.watches.push_back({after, TypeKept(api, engines), ours});
     };
+    // Unity 2020 waits in the TimeUpdate before it, and older ones inside it.
+    watch("Initialization", rt.Require(kCoreModule, "UnityEngine.LowLevel", "PlayerLoopSystem"), &OnFrameBegan);
     watch("PreLateUpdate.ScriptRunBehaviourLateUpdate", system, &OnLateUpdated);
     watch("PostLateUpdate.FinishFrameRendering", callback, &OnFrameDrawn);
     g_loop = std::move(loop);

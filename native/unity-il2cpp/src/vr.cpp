@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "vr.h"
+
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
+#include <utility>
+
+#include <cameraunlock/logging/file_log.h>
+
+#include "frame_hooks.h"
+#include "stereo_layers.h"
+#include "ui_blend.h"
+
+namespace uht::unity {
+namespace {
+
+namespace log = ::cameraunlock::logging;
+
+// Application.targetFrameRate for as quick as it goes, and no value a game would choose.
+constexpr int kUnlimited = 32749;
+
+}  // namespace
+
+Vr::Vr(Runtime& rt, Engine& engine, Game game)
+    : rt_(rt),
+      engine_(engine),
+      game_(std::move(game)),
+      scriptable_(!game_.pipeline.empty()),
+      hdrp_(game_.pipeline.find("HDRenderPipeline") != std::string::npos) {}
+
+Matrix4x4 Vr::Lens(int eye, float nearPlane, float farPlane) const {
+    Matrix4x4 m;
+    const std::array<float, 16> lens = vr_frames::Projection(eye, nearPlane, farPlane);
+    std::memcpy(m.m, lens.data(), sizeof(m.m));
+    return m;
+}
+
+bool Vr::BeginFrame() {
+    GivePaceBack();
+    // The last frame's, where it never came to its end.
+    if (holds_) GiveBack();
+    const int now = failed_ ? -1 : vr_frames::Look(false, &seen_);
+    if (now < 0) failed_ = true;
+    const bool was = up_;
+    if (now > 0 && !up_) Begin();
+    else if (now <= 0) Stop();
+    return up_ != was;
+}
+
+void Vr::Begin() {
+    if (!pictures_) {
+        if (const std::string why = Prepare(); !why.empty()) {
+            failed_ = true;
+            log::Line("vr: the player cannot be inside this game: %s; it is drawn as without a VR headset", why.c_str());
+            return;
+        }
+    }
+    up_ = true;
+    log::Line("vr: up, %d x %d for each eye", seen_.width, seen_.height);
+}
+
+std::string Vr::Prepare() {
+    if (scriptable_ && !hdrp_ && game_.pipeline.find("UniversalRenderPipeline") == std::string::npos)
+        return "it draws through " + game_.pipeline + ", and only Unity's own pipeline, URP and HDRP can be drawn for each eye";
+    if (std::string why = game_.refusal(); !why.empty()) return why;
+    const std::string renderer = game_.renderer();
+    if (renderer != "Direct3D11" && renderer != "Direct3D12") return "it draws with " + renderer + ", and a headset gets its pictures from Direct3D 11 or 12";
+    calls_ = std::make_unique<StereoEngine>(rt_, engine_);
+    vr_ = std::make_unique<VrEngine>(rt_, engine_, !scriptable_);
+    if (const std::string missing = calls_->Missing() + (calls_->Missing().empty() || vr_->Missing().empty() ? "" : ", ") + vr_->Missing(); !missing.empty())
+        return "this game's build has no " + missing;
+    RequireFrameEnds(rt_, scriptable_);
+    if (hdrp_) {
+        hdrpSettings_ = std::make_unique<HdrpSettings>(rt_, engine_);
+        if (!hdrpSettings_->Missing().empty()) return "this HDRP has no " + hdrpSettings_->Missing();
+    } else if (scriptable_) {
+        il::Object* asset = engine_.PipelineAsset();
+        il::Field* samples = rt_.FieldOf(asset->klass, "m_MSAA", false);
+        if (!samples) return "this URP does not say how many samples it draws with (" + rt_.FullName(asset->klass) + ".m_MSAA)";
+        samples_ = rt_.Api().field_get_offset(samples);
+        stacks_ = std::make_unique<CameraStacks>(rt_, engine_, *calls_, "vr");
+    }
+    if (scriptable_) pipelineUi_ = std::make_unique<PipelineUi>(rt_);
+    screen_ = std::make_unique<ScreenCameras>(rt_, engine_, *calls_);
+    temporal_ = std::make_unique<TemporalEffects>(rt_, engine_, TemporalEffects::For::Headset);
+    eyes_ = std::make_unique<VrEyes>(rt_, engine_, *calls_, *vr_);
+    auto pictures = std::make_unique<EyePictures>(rt_, *vr_, renderer == "Direct3D12");
+    if (!pictures->Missing().empty()) return "this game's build has no " + pictures->Missing();
+
+    // One of the game's own may have been left out of its build, down to the smallest.
+    il::Object* any = vr_->MakeTexture(1, 1, 0, 1);
+    const GcHold hold(rt_.Api(), any);
+    vr_frames::Start(static_cast<IUnknown*>(vr_->Native(any)), calls_->Linear(), UiAlphaSquared(rt_));
+    vr_->Destroy(any);
+    game_.start();
+    pictures_ = std::move(pictures);
+    return {};
+}
+
+void Vr::Stop() {
+    if (!std::exchange(up_, false)) return;
+    const auto end = [this] { calls_->OnRenderThread(vr_frames::Events(), vr_frames::End()); };
+    DrawAndPutBack(
+        [this] {
+            DrawAndPutBack([this] { GiveBack(); }, [this] { GivePaceBack(); });
+            pictures_->Drop();
+        },
+        end);
+    log::Line("vr: down, the game's picture is on its own screen again");
+}
+
+bool Vr::TakeScene(const std::vector<il::Object*>& follow) {
+    screen_->Collect(clear_);
+    if (!scriptable_ && screen_->OnePicture()) screen_->RaiseHud();
+    const std::vector<il::Object*>& cameras = screen_->All();
+    const StereoLayers layers = StereoLayers::Of(screen_->Depths(), screen_->Flat());
+    const std::size_t scene = !screen_->OnePicture() ? 0 : layers.scene == 0 || !scriptable_ ? layers.scene : cameras.size();
+    CollectViews(follow, scene);
+    const bool ours = std::ranges::find(views_, follow.front()) != views_.end();
+    Say(scene, ours);
+    if (!ours || !HaveLenses()) {
+        screen_->GiveBack();
+        return false;
+    }
+    holds_ = true;
+    temporal_->Hold(views_);
+    if (hdrpSettings_)
+        for (il::Object* c : views_) hdrpSettings_->KeepHistory(c);
+    resting_ = true;
+    for (il::Object* c : views_) calls_->SetEnabled(c, false);
+    if (scriptable_) {
+        // With none of its cameras on, the pipeline draws nothing and clears nothing.
+        pipelineUi_->Take();
+        vr_->ClearScreen();
+        return true;
+    }
+    for (std::size_t i = scene; i < cameras.size(); ++i) screen_->TakeOffHdr(cameras[i]);
+    HoldClear(layers.splitDepth);
+    return true;
+}
+
+// Those that draw into textures come first, as in Unity's own frame, whatever their depths: the scene has their pictures in it.
+void Vr::CollectViews(const std::vector<il::Object*>& follow, std::size_t scene) {
+    views_.clear();
+    toScreen_.clear();
+    viewHolds_.clear();
+    if (scene == 0) return;
+    std::vector<float> depths;
+    for (il::Object* c : follow) {
+        if (!calls_->ToTexture(c) || !calls_->ActiveAndEnabled(c)) continue;
+        const float depth = calls_->Depth(c);
+        const auto at = std::upper_bound(depths.begin(), depths.end(), depth) - depths.begin();
+        depths.insert(depths.begin() + at, depth);
+        views_.insert(views_.begin() + at, c);
+    }
+    toScreen_.assign(views_.size(), false);
+    views_.insert(views_.end(), screen_->All().begin(), screen_->All().begin() + static_cast<std::ptrdiff_t>(scene));
+    toScreen_.resize(views_.size(), true);
+    for (il::Object* c : views_) viewHolds_.emplace_back(rt_.Api(), c);
+}
+
+// HDRP draws a camera without its component by the defaults, with which an eye's lens cannot be told.
+bool Vr::HaveLenses() {
+    if (!hdrpSettings_) return true;
+    for (il::Object* c : views_) {
+        if (hdrpSettings_->Has(c)) continue;
+        const std::string line = "vr: camera " + engine_.Name(c) + " has none of HDRP's own settings, which an eye's lens needs, so the picture is flat while it draws";
+        if (said_.insert(line).second) log::Line("%s", line.c_str());
+        return false;
+    }
+    return true;
+}
+
+// Once for each such set of cameras.
+void Vr::Say(std::size_t scene, bool ours) {
+    std::vector<il::Object*> asked = views_;
+    asked.push_back(nullptr);
+    asked.insert(asked.end(), screen_->All().begin(), screen_->All().end());
+    if (asked == asked_) return;
+    asked_ = std::move(asked);
+    const auto named = [this](const std::vector<il::Object*>& cams, std::size_t from, auto&& more) {
+        std::string names;
+        for (std::size_t i = from; i < cams.size(); ++i) names += (names.empty() ? "" : ", ") + engine_.Name(cams[i]) + more(i);
+        return names;
+    };
+    const std::string hud = named(screen_->All(), scene, [](std::size_t) { return ""; });
+    const std::string views = named(views_, 0, [this](std::size_t i) { return toScreen_[i] ? "" : " (into a texture)"; });
+    const std::string line = scene == 0 ? "vr: no camera draws a scene across the screen, so the picture is flat; the cameras: " + hud
+                             : !ours    ? "vr: the scene is not drawn by the camera the head moves, so the picture is flat; what draws it: " + views
+                                        : "vr: drawn for each eye: " + views + "; the HUD's: " + (hud.empty() ? "none" : hud);
+    if (said_.insert(line).second) log::Line("%s", line.c_str());
+}
+
+void Vr::HoldClear(float depth) {
+    if (!clear_ || rt_.Destroyed(clear_)) {
+        clear_ = calls_->MakeEmptyCamera();
+        clearHold_ = GcHold(rt_.Api(), clear_);
+        vr_->ClearsTo(clear_, {0, 0, 0, 0});
+        calls_->SetRect(clear_, {0, 0, 1, 1});
+    }
+    calls_->SetDepth(clear_, depth);
+    calls_->SetEnabled(clear_, true);
+}
+
+void Vr::BeforeCamera(il::Object* cam) {
+    if (!holds_) return;
+    if (pipelineUi_) pipelineUi_->Take();
+    eyes_->BeforeCamera(cam);
+}
+
+bool Vr::LookAgain() {
+    // The game's code finds them as it left them in what runs while they draw for the eyes.
+    Wake();
+    return vr_frames::Look(true, &seen_) > 0 && seen_.id != 0;
+}
+
+bool Vr::StillDraws(il::Object* cam) {
+    for (std::size_t i = views_.size(); i-- > 0;) {
+        if (!rt_.Destroyed(views_[i]) && calls_->ActiveAndEnabled(views_[i])) continue;
+        const auto at = static_cast<std::ptrdiff_t>(i);
+        views_.erase(views_.begin() + at);
+        toScreen_.erase(toScreen_.begin() + at);
+    }
+    return std::ranges::find(views_, cam) != views_.end();
+}
+
+bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, const std::function<void(const Placed& head)>& eachEye,
+                  const std::function<void()>& after) {
+    MatchTextures();
+    Placed at[2];
+    for (int eye = 0; eye < 2; ++eye) at[eye] = vr_frames::Place(eye, stand.from, stand.level, stand.lean, stand.scale);
+    const Placed head{{(at[0].position.x + at[1].position.x) / 2, (at[0].position.y + at[1].position.y) / 2, (at[0].position.z + at[1].position.z) / 2},
+                      at[0].rotation};
+    bool drew = true;
+    DrawAndPutBack(
+        [&] {
+            for (il::Object* c : views_) {
+                if (hdrpSettings_) hdrpSettings_->LikeAnEye(c);
+                const int path = calls_->RenderingPath(c);
+                if (!DrawsAside(hdrp_, path)) continue;
+                paths_.push_back({c, path});
+                calls_->SetRenderingPath(c, kPlayerSettings);
+            }
+            eyes_->Begin(follow, views_, toScreen_, stand.nearest);
+            for (int eye = 0; drew && eye < 2; ++eye) {
+                drew = DrawEye(eye, at[eye], [&] { eachEye(head); });
+                after();
+            }
+        },
+        [&] {
+            eyes_->End();
+            for (const Path& p : paths_)
+                if (!rt_.Destroyed(p.cam)) calls_->SetRenderingPath(p.cam, p.path);
+            paths_.clear();
+        });
+    return drew;
+}
+
+bool Vr::DrawEye(int eye, const Placed& at, const std::function<void()>& eachEye) {
+    const float aspect = static_cast<float>(seen_.width) / static_cast<float>(seen_.height);
+    eyes_->LookFrom({at, [this, eye](float nearPlane, float farPlane) { return Lens(eye, nearPlane, farPlane); }, vr_frames::FieldOfView(eye, aspect), aspect,
+                     pictures_->Target(eye)});
+    eachEye();
+    for (il::Object* c : views_) {
+        if (rt_.Destroyed(c)) return false;
+        if (stacks_) {
+            if (stacks_->DrawnWithAnother(c)) continue;
+            stacks_->EmitCanvases(c);
+        }
+        calls_->Render(c);
+        // The backend has failed in a camera's hooks, and stopped this with it.
+        if (failed_) return false;
+    }
+    pictures_->Drew(eye);
+    return true;
+}
+
+void Vr::ShowWorld(const Vector3* aim) {
+    // Unity resolves the last texture that was drawn into as well, for that.
+    calls_->BindScreen();
+    calls_->OnRenderThread(vr_frames::Events(), vr_frames::World(pictures_->Left(), pictures_->Right(), aim != nullptr, aim ? *aim : Vector3{}));
+}
+
+void Vr::ShowScreen() {
+    calls_->BindScreen();
+    calls_->OnRenderThread(vr_frames::Events(), vr_frames::Flat());
+}
+
+void Vr::TakePace() {
+    if (!up_ || paced_) return;
+    frameRate_ = vr_->FrameRate();
+    vr_->SetFrameRate(kUnlimited);
+    paced_ = true;
+}
+
+void Vr::GivePaceBack() {
+    if (std::exchange(paced_, false) && vr_->FrameRate() == kUnlimited) vr_->SetFrameRate(frameRate_);
+}
+
+int Vr::Samples() const {
+    // HDRP resolves its own before it writes to a camera's texture.
+    if (hdrp_ || (vr_frames::Direct3D12() && !vr_->Resolves())) return 1;
+    if (scriptable_) {
+        const il::Object* const asset = engine_.PipelineAsset();
+        if (!asset) throw std::runtime_error("the game has let go of its render pipeline's asset");
+        return *reinterpret_cast<const int*>(reinterpret_cast<const char*>(asset) + samples_);
+    }
+    for (std::size_t i = 0; i < views_.size(); ++i)
+        if (toScreen_[i] && vr_->Deferred(views_[i])) return 1;
+    return std::max(vr_->AntiAliasing(), 1);
+}
+
+void Vr::MatchTextures() {
+    const int samples = Samples();
+    if (!pictures_->Fit(seen_.width, seen_.height, samples)) pictures_->Make(seen_.width, seen_.height, samples);
+}
+
+void Vr::Wake() {
+    if (std::exchange(resting_, false))
+        for (il::Object* c : views_)
+            if (!rt_.Destroyed(c)) calls_->SetEnabled(c, true);
+    if (clear_ && !rt_.Destroyed(clear_)) calls_->SetEnabled(clear_, false);
+}
+
+void Vr::GiveBack() {
+    holds_ = false;
+    // Each whatever the one before it threw, which is thrown on from here.
+    DrawAndPutBack([this] { Wake(); }, [this] {
+        DrawAndPutBack([this] { temporal_->Release(); }, [this] {
+            DrawAndPutBack(
+                [this] {
+                    if (hdrpSettings_) hdrpSettings_->Release();
+                    if (pipelineUi_) pipelineUi_->GiveBack();
+                },
+                [this] { screen_->GiveBack(); });
+        });
+    });
+}
+
+void Vr::Fail(const std::string& why) {
+    failed_ = true;
+    // Where no headset has been, there is nothing to say of one.
+    if (seen_.width > 0) log::Line("vr: %s; the headset gets nothing more from this game until it is started again", why.c_str());
+    // Runs inside a game call's handler, so what it throws would reach the game.
+    try {
+        Stop();
+    } catch (...) {
+        log::Line("vr: putting the game's own back threw as well; what was not put back stays as the last frame left it");
+    }
+}
+
+}  // namespace uht::unity

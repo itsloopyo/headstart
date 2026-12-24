@@ -104,7 +104,7 @@ void Stereo::BeginFrame(const std::function<void()>& start) {
         Off();
         return;
     }
-    if (!temporal_) temporal_ = std::make_unique<TemporalEffects>(rt_, engine_);
+    if (!temporal_) temporal_ = std::make_unique<TemporalEffects>(rt_, engine_, TemporalEffects::For::Stereo);
     temporal_->Hold(cameras);
     if (scriptable_) {
         pipelineUi_->Take();
@@ -112,6 +112,12 @@ void Stereo::BeginFrame(const std::function<void()>& start) {
     }
     for (std::size_t i = scene_; i < cameras.size(); ++i) screen_.TakeOffHdr(cameras[i]);
     pictures_.SplitAt(layers.splitDepth);
+}
+
+void Stereo::Rest() {
+    GiveBack();
+    Off();
+    pictures_.LetGo();
 }
 
 void Stereo::AimAt(float x, float y, float distance) {

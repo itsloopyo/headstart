@@ -46,6 +46,8 @@ public:
 
     // Once a frame, on a tick that does not wait. `start` runs once, before the first frame in 3D.
     void BeginFrame(const std::function<void()>& start);
+    // No frame in 3D, as a VR headset has the picture. What 3D holds goes back.
+    void Rest();
     // Where the crosshair is in the left eye's picture, 0 to 1 from the top left, and how far off what it is on is.
     void AimAt(float x, float y, float distance);
     // The part of the screen a camera draws, from the bottom left.

@@ -62,4 +62,7 @@ private:
     bool splitOn_ = false;
 };
 
+// On the render thread, before the first picture for a VR headset: 3D is done with what its pictures are handed over in.
+void StandAsideForVr();
+
 }  // namespace uht::unity

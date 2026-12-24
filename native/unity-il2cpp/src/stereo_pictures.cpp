@@ -7,6 +7,7 @@
 
 #include "aim_marker_overlay.h"
 #include "paths.h"
+#include "unity_vr_frames.h"
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
@@ -19,6 +20,8 @@ stereo::PresenterD3D11* g_presenter = nullptr;
 bool g_shown = false;
 
 bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
+    // The block it would hand a headset's flat picture over in is the VR pictures' for as long as they go out.
+    if (vr_frames::Showing()) return false;
     return g_presenter->Present(device, context, screen, mark);
 }
 
@@ -27,6 +30,10 @@ constexpr int kSteps = 3;
 void __stdcall Took(int id) { g_presenter->Took(static_cast<StereoPictures::Step>(id % kSteps), id / kSteps); }
 
 }  // namespace
+
+void StandAsideForVr() {
+    if (!ReleasePresenter12() && g_presenter) g_presenter->LetGo();
+}
 
 StereoPictures::StereoPictures(Runtime& rt, const StereoEngine& engine, const std::string& renderer) : rt_(rt), engine_(engine) {
     if (renderer == "Direct3D12") {

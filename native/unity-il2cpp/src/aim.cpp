@@ -192,11 +192,10 @@ cameraunlock::camera::LeanObstruction Aim::Sweep(void* self, const cameraunlock:
     Vector3 dir = FromShared(Vec3{direction.x, direction.y, direction.z});
     const float length = std::sqrt(Dot(dir, dir));
     dir = {dir.x / length, dir.y / length, dir.z / length};
-    const float radius = static_cast<float>(aim->profile_.collision.radiusCm / 100.0);
     float metres = 0;
     cameraunlock::camera::LeanObstruction out;
     out.queried = true;
-    out.blocked = aim->Trace(aim->sphereCast_, true, origin, radius, dir, maxDistance / 100.f, aim->leanMask_, kIgnoreTriggers, metres);
+    out.blocked = aim->Trace(aim->sphereCast_, true, origin, aim->leanRadius_, dir, maxDistance / 100.f, aim->leanMask_, kIgnoreTriggers, metres);
     out.distance = metres * 100.f;
     return out;
 }
@@ -243,8 +242,7 @@ void Aim::FindProjection() {
     ReadMasks();
 }
 
-bool Aim::Project(il::Object* cam, const Vector3& eye, const Quaternion& rotation, const Matrix4x4& trackedView, float& ndcX,
-                  float& ndcY, float& ahead) {
+Vector3 Aim::PointOn(const Vector3& eye, const Quaternion& rotation) {
     const profile::Aim& a = profile_.aim;
     const Vector3 forward = Rotate(rotation, {0, 0, 1});
     const float min = static_cast<float>(a.minDistanceM);
@@ -257,7 +255,12 @@ bool Aim::Project(il::Object* cam, const Vector3& eye, const Quaternion& rotatio
         // A miss lands at the reticle's distance, or where the ray gave up.
         distance = hit ? min + hitAt : static_cast<float>(profile_.reticle ? profile_.reticle->distanceM : a.maxDistanceM);
     }
-    return ProjectPoint(cam, Along(eye, forward, distance), trackedView, ndcX, ndcY, ahead);
+    return Along(eye, forward, distance);
+}
+
+bool Aim::Project(il::Object* cam, const Vector3& eye, const Quaternion& rotation, const Matrix4x4& trackedView, float& ndcX,
+                  float& ndcY, float& ahead) {
+    return ProjectPoint(cam, PointOn(eye, rotation), trackedView, ndcX, ndcY, ahead);
 }
 
 Matrix4x4 Aim::DrawnProjection(il::Object* cam) {

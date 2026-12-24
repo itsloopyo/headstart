@@ -21,6 +21,8 @@ public:
     // A scriptable pipeline has rendered `cameras` (a List<Camera>, or a Camera[] before Unity 2021.1),
     // which is every camera of the frame or a round of its own. Raised only when asked for.
     virtual void EndFrame(il::Object* cameras) = 0;
+    // The engine has waited by the game's frame rate limit, and no script has run in this frame. Raised only when asked for.
+    virtual void FrameBegan() = 0;
     // Every script's LateUpdate has run this frame. Raised only when asked for.
     virtual void LateUpdated() = 0;
     // The whole frame is drawn, canvases too, and not yet shown. Raised only when asked for.
@@ -42,8 +44,8 @@ void RequireFrameEnds(Runtime& rt, bool scriptablePipeline);
 // when this Unity does not say.
 void WatchPipelineEnd(Runtime& rt);
 
-// Asks for LateUpdated and FrameDrawn, by two systems of ours in the game's player loop; RequireFrameEnds comes
-// first. Again it puts back what the game has set a loop without, and answers whether it had to. Throws when one
+// Asks for FrameBegan, LateUpdated and FrameDrawn, by three systems of ours in the game's player loop; RequireFrameEnds
+// comes first. Again it puts back what the game has set a loop without, and answers whether it had to. Throws when one
 // cannot be put there. A change to the loop holds from the next frame. Game thread only.
 bool WatchLoop(Runtime& rt);
 

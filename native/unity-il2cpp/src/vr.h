@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+#include "camera_stacks.h"
+#include "eye_pictures.h"
+#include "hdrp_settings.h"
+#include "pipeline_ui.h"
+#include "runtime.h"
+#include "screen_cameras.h"
+#include "stereo_engine.h"
+#include "temporal_effects.h"
+#include "unity_engine.h"
+#include "unity_vr_frames.h"
+#include "vr_engine.h"
+#include "vr_eyes.h"
+
+namespace uht::unity {
+
+// The player stands inside the game with a VR headset on, for as long as HeadStart's app says so. The game's own
+// frame has the HUD alone in it, over nothing. Once it is done, the scene's cameras are drawn again from each of the
+// player's eyes, into textures of ours, and native/common's unity_vr_frames.h hands the three to the app. A frame
+// with no world in it goes out as it is on the screen. With VR down nothing here touches the game. The Mono host's
+// Seams/Vr.cs.
+//
+// A scriptable pipeline draws the HUD's cameras into the scene's own picture, so there the eyes have those as well,
+// and the HUD is the canvases that lie over the screen.
+class Vr {
+public:
+    struct Game {
+        // Why the player cannot be inside this game, or empty; and Unity's name for the graphics API it draws with.
+        // Both are asked for once, when VR first comes up.
+        std::function<std::string()> refusal;
+        std::function<std::string()> renderer;
+        // Before the first picture for a headset.
+        std::function<void()> start;
+        // Unity's own is empty.
+        std::string pipeline;
+    };
+    Vr(Runtime& rt, Engine& engine, Game game);
+
+    // VR is up, and what the game draws goes to the headset.
+    bool Up() const { return up_; }
+    // It is known as well where the player's head is.
+    bool KnowsHead() const { return up_ && seen_.id != 0; }
+    // In metres from where the player stands: to the right, up and ahead.
+    const Vector3& Head() const { return seen_.head; }
+    Matrix4x4 Lens(int eye, float nearPlane, float farPlane) const;
+
+    // Before any of the game's code runs in a frame: its frame rate limit is its own again.
+    void GivePaceBack();
+    // At the frame's start. Whether VR has gone up or down.
+    bool BeginFrame();
+    // Before any camera draws: leaves the HUD alone on the screen. `follow` are the cameras that go where the head
+    // goes, first the one it moves. False, with nothing changed, when no camera draws a scene across the screen, or
+    // that first one is not among those that do: the game shows another view.
+    bool TakeScene(const std::vector<il::Object*>& follow);
+    // Before each camera draws.
+    void BeforeCamera(il::Object* cam);
+
+    // The frame is drawn: reads once more where the head is, as late as can be, and waits for that where the last
+    // picture was drawn from the same. False when it is not known, or the headset has gone since the frame began.
+    bool LookAgain();
+    // Whether `cam` is still there to draw the scene TakeScene found, as the game's own code has run since. Leaves
+    // out what is not.
+    bool StillDraws(il::Object* cam);
+    struct Stand {
+        // The game's camera, and the way the player's own room is turned there.
+        Vector3 from;
+        Quaternion level;
+        // How far the head has moved from there in that room, in the game's units, of which a metre has `scale`.
+        Vector3 lean;
+        float scale;
+        VrEyes::Near nearest;
+    };
+    // Draws the scene from both eyes. `eachEye` runs with the cameras at each, before they draw, and is given the middle
+    // of the head. `after` runs once the eye is drawn. False if the game took a camera away meanwhile, and there are no
+    // two eyes to show.
+    bool DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, const std::function<void(const Placed& head)>& eachEye,
+                  const std::function<void()>& after);
+    // While an eye is about to be drawn: whether the camera the head moves sees through a lens that is centred where it
+    // looks and holds all the eye sees, or through the eye's own.
+    void CentreLens(bool centred) { eyes_->CentreLens(centred); }
+    // Hands over what DrawEyes drew and the HUD that is on the screen, with a mark where the game is aimed.
+    void ShowWorld(const Vector3* aim);
+    // Hands over the screen as it is.
+    void ShowScreen();
+    // What the game has for itself between two frames.
+    void GiveBack();
+    // Before Unity waits by the game's frame rate limit: the headset sets the pace (LookAgain waits for its next
+    // frame). GivePaceBack ends it. Vsync is left out where the frame is presented.
+    void TakePace();
+
+    // After something threw: no more VR in this game until it is started again.
+    void Fail(const std::string& why);
+
+private:
+    void Begin();
+    // Why it cannot, or empty.
+    std::string Prepare();
+    void Stop();
+    void CollectViews(const std::vector<il::Object*>& follow, std::size_t scene);
+    bool HaveLenses();
+    void Say(std::size_t scene, bool ours);
+    void HoldClear(float depth);
+    void Wake();
+    void MatchTextures();
+    int Samples() const;
+    bool DrawEye(int eye, const Placed& at, const std::function<void()>& eachEye);
+
+    Runtime& rt_;
+    Engine& engine_;
+    const Game game_;
+    const bool scriptable_;
+    const bool hdrp_;
+
+    // From here on, made once VR first comes up.
+    std::unique_ptr<StereoEngine> calls_;
+    std::unique_ptr<VrEngine> vr_;
+    std::unique_ptr<ScreenCameras> screen_;
+    std::unique_ptr<TemporalEffects> temporal_;
+    std::unique_ptr<VrEyes> eyes_;
+    std::unique_ptr<EyePictures> pictures_;
+    // Null in the built-in pipeline.
+    std::unique_ptr<PipelineUi> pipelineUi_;
+    // URP's, and null elsewhere.
+    std::unique_ptr<CameraStacks> stacks_;
+    // The samples to a pixel its asset asks for.
+    std::size_t samples_ = 0;
+    // HDRP's, and null elsewhere.
+    std::unique_ptr<HdrpSettings> hdrpSettings_;
+
+    vr_frames::Seen seen_{};
+    bool up_ = false;
+    bool failed_ = false;
+
+    // What draws from the player's view, in the order it draws: what draws into textures for the scene's cameras,
+    // and those.
+    std::vector<il::Object*> views_;
+    std::vector<bool> toScreen_;
+    std::vector<GcHold> viewHolds_;
+    // They are off for the game's own frame.
+    bool resting_ = false;
+    // Between TakeScene and GiveBack.
+    bool holds_ = false;
+    // Under HDRP, those with a rendering path of their own.
+    struct Path {
+        il::Object* cam;
+        int path;
+    };
+    std::vector<Path> paths_;
+    // The built-in pipeline's: a camera of ours that clears the screen in the scene's place, to nothing.
+    il::Object* clear_ = nullptr;
+    GcHold clearHold_;
+    // Application.targetFrameRate as the game has it, while ours stands in for it.
+    bool paced_ = false;
+    int frameRate_ = 0;
+    std::unordered_set<std::string> said_;
+    // What Say was last asked about.
+    std::vector<il::Object*> asked_;
+};
+
+}  // namespace uht::unity

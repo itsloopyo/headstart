@@ -53,16 +53,41 @@ constexpr const char* kInVolumes[] = {
     "UnityEngine.Rendering.HighDefinition.MotionBlur",
 };
 
+// What a lens does, there. The grain of a film is another one for each picture that is drawn.
+constexpr const char* kLensInVolumes[] = {
+    "UnityEngine.Rendering.PostProcessing.LensDistortion",      "UnityEngine.Rendering.PostProcessing.ChromaticAberration",
+    "UnityEngine.Rendering.PostProcessing.Vignette",            "UnityEngine.Rendering.PostProcessing.DepthOfField",
+    "UnityEngine.Rendering.PostProcessing.Grain",               "UnityEngine.Rendering.Universal.LensDistortion",
+    "UnityEngine.Rendering.Universal.PaniniProjection",         "UnityEngine.Rendering.Universal.ChromaticAberration",
+    "UnityEngine.Rendering.Universal.Vignette",                 "UnityEngine.Rendering.Universal.DepthOfField",
+    "UnityEngine.Rendering.Universal.FilmGrain",
+};
+
+// The same in the first post-processing stack's profile, on a camera.
+constexpr Place kLensOnCamera[] = {
+    {"UnityEngine.PostProcessing.PostProcessingBehaviour", "profile.chromaticAberration.m_Enabled"},
+    {"UnityEngine.PostProcessing.PostProcessingBehaviour", "profile.vignette.m_Enabled"},
+    {"UnityEngine.PostProcessing.PostProcessingBehaviour", "profile.depthOfField.m_Enabled"},
+    {"UnityEngine.PostProcessing.PostProcessingBehaviour", "profile.grain.m_Enabled"},
+};
+
 }  // namespace
 
-TemporalEffects::TemporalEffects(Runtime& rt, const Engine& engine) : rt_(rt), engine_(engine) {
+TemporalEffects::TemporalEffects(Runtime& rt, const Engine& engine, For what)
+    : rt_(rt), engine_(engine), who_(what == For::Headset ? "vr" : "3d"), what_(what == For::Headset ? "a VR headset has the picture" : "3D is drawn") {
     for (const Place& p : kOnCamera) Add(cameras_, p.type, p.path);
     Add(pipeline_, kOnPipeline.type, kOnPipeline.path);
     for (const char* type : kInVolumes) Add(volumes_, type, "active");
+    if (what == For::Headset) {
+        for (const Place& p : kLensOnCamera) Add(cameras_, p.type, p.path);
+        for (const char* type : kLensInVolumes) Add(volumes_, type, "active");
+    }
     if (volumes_.empty()) return;
     findAll_ = rt_.MethodOf(rt_.Require(kCoreModule, "UnityEngine", "Resources"), "FindObjectsOfTypeAll", {"System.Type"}, true);
     if (findAll_ && findAll_->pointer) return;
-    log::Line("3d: this game's build has no Resources.FindObjectsOfTypeAll, so its motion blur stays on and smears one eye's picture into the other's");
+    log::Line("%s: this game's build has no Resources.FindObjectsOfTypeAll, so %s where its volumes have them", who_,
+              what == For::Headset ? "motion blur, vignette, colour fringes, lens distortion, depth of field and film grain stay on"
+                                   : "the smears of motion blur from one eye's picture stay in the other's");
     volumes_.clear();
 }
 
@@ -115,16 +140,16 @@ void TemporalEffects::Write(const Choice& choice, il::Object* on, std::int32_t v
 
 std::string TemporalEffects::Named(const Choice& choice, std::int32_t value) { return rt_.EnumName(rt_.Box(choice.type, &value)); }
 
-void TemporalEffects::FindBlurs() {
+void TemporalEffects::FindInVolumes() {
     if (volumes_.empty() || GetTickCount64() < lookAgain_) return;
     lookAgain_ = GetTickCount64() + kLookEveryMs;
-    blurs_.clear();
-    blursHold_.clear();
+    inVolumes_.clear();
+    inVolumesHold_.clear();
     for (const Choice& c : volumes_) {
         auto* array = Call<il::Array*>(findAll_, engine_.TypeObject(c.on));
-        blursHold_.emplace_back(rt_.Api(), reinterpret_cast<il::Object*>(array));
+        inVolumesHold_.emplace_back(rt_.Api(), reinterpret_cast<il::Object*>(array));
         auto** items = static_cast<il::Object**>(il::Elements(array));
-        for (std::uint32_t i = 0; i < il::Length(array); ++i) blurs_.push_back({&c, items[i]});
+        for (std::uint32_t i = 0; i < il::Length(array); ++i) inVolumes_.push_back({&c, items[i]});
     }
 }
 
@@ -135,8 +160,8 @@ void TemporalEffects::Hold(const std::vector<il::Object*>& cameras) {
         il::Object* asset = engine_.PipelineAsset();
         if (asset && (asset->klass == c.on || rt_.Api().class_is_subclass_of(asset->klass, c.on, false))) Hold(c, asset);
     }
-    FindBlurs();
-    for (const Blur& b : blurs_) Hold(*b.choice, b.component);
+    FindInVolumes();
+    for (const InVolume& b : inVolumes_) Hold(*b.choice, b.component);
 }
 
 void TemporalEffects::Hold(const Choice& choice, il::Object* on) {
@@ -150,7 +175,7 @@ void TemporalEffects::Hold(const Choice& choice, il::Object* on) {
     Write(choice, on, choice.instead);
     held_.push_back({&choice, on, was, GcHold(rt_.Api(), on)});
     if (!rt_.Api().class_is_enum(choice.type) || !said_.insert(&choice).second) return;
-    log::Line("3d: the game draws with %s in place of %s while 3D is drawn", Named(choice, choice.instead).c_str(), Named(choice, was).c_str());
+    log::Line("%s: the game draws with %s in place of %s while %s", who_, Named(choice, choice.instead).c_str(), Named(choice, was).c_str(), what_);
 }
 
 void TemporalEffects::Release() {

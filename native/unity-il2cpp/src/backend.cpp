@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <unordered_map>
@@ -39,11 +40,16 @@
 #include "runtime.h"
 #include "scopes.h"
 #include "stereo.h"
+#include "stereo_pictures.h"
+#include "stereo_screen12.h"
 #include "swoop.h"
 #include "trackers.h"
 #include "unity_engine.h"
 #include "trailmakers_camera.h"
+#include "unity_vr_frames.h"
 #include "vector3.h"
+#include "vr.h"
+#include "vr_lean.h"
 #include "vrising_camera.h"
 #include "weapon_pass.h"
 #include "widescreen.h"
@@ -56,6 +62,10 @@ using profile::ApplyMode;
 
 constexpr double kCameraSettleMs = 1500.0;
 constexpr const char* kCameraSettling = "camera settling after a change";
+// Inside a VR headset the eye has gone somewhere else, and the walls it was among say nothing of those there, after a
+// gap this long or a move this far, in the player's own metres.
+constexpr double kCutGapMs = 250.0;
+constexpr float kCutMetres = 1.0f;
 // The game may build its layer masks late, so they are read again this often.
 constexpr double kMaskRereadMs = 1000.0;
 #ifdef UHT_DEV_INPUT
@@ -158,6 +168,16 @@ public:
         }
         if (!profile_.scopes.empty() || (profile_.reticle && profile_.reticle->pointer))
             scopes_ = std::make_unique<Scopes>(rt_, profile_, roots_, MakeScopeTarget());
+        vr_frames::Hooks hooks;
+        hooks.standAside = &StandAsideForVr;
+        hooks.compose12 = &ShowPresenter12;
+        vr_frames::Begin(hooks);
+        vr_ = std::make_unique<Vr>(rt_, engine_,
+                                   Vr::Game{[this] { return profile::NoInside(profile_); }, [this] { return RendererName(); },
+                                            [this] {
+                                                if (!markerStarted_) StartMarker();
+                                            },
+                                            pipeline_});
         SayFeature("head", profile_.head.enabled, "the profile turns it off");
         if (profile_.players) {
             for (int i = 1; i < profile_.players->count; ++i) players_.push_back(Player{i});
@@ -209,7 +229,7 @@ public:
         if (failed_ || Scopes::Running()) return;
         Guarded([this, now] {
             const int frame = engine_.FrameCount();
-            if (frame == frame_ || (!now && stereo_ && stereo_->Wanted() && frameEnds_.Awaits(frame))) return;
+            if (frame == frame_ || (!now && (vr_->Up() || (stereo_ && stereo_->Wanted())) && frameEnds_.Awaits(frame))) return;
             frame_ = frame;
             // The last frame's pose stays on if no camera rendered to take it off.
             if (framePose_) UndoAll();
@@ -218,7 +238,9 @@ public:
 #endif
             if ((profile_.ads || vrising_ || Dot()) && !markerStarted_) StartMarker();
             if (scopes_) scopes_->Update();
-            BeginStereo();
+            BeginVr();
+            if (vr_->Up()) InStereo([](Stereo& s) { s.Rest(); });
+            else BeginStereo();
             Frame();
             if (widescreen_) widescreen_->Frame(camera_, widescreenOn_);
             if (markerStarted_) view::PublishAimMarker(marker_.visible, marker_.x, marker_.y, marker_.opacity);
@@ -243,6 +265,7 @@ public:
             }
         });
         InStereo([cam](Stereo& s) { s.BeforeCamera(cam); });
+        InVr([this, cam] { vr_->BeforeCamera(cam); });
     }
 
     void PostRender(il::Object* cam) override {
@@ -250,8 +273,8 @@ public:
         if (failed_ || framePose_) return;
         Guarded([this, cam] {
             Undo(cam);
-            // In 3D the body faces the view for the right eye too; FrameDrawn drops it.
-            if (cam == camera_ && !(stereo_ && stereo_->On())) body_->DropBody();
+            // In 3D and in a VR headset the body faces the view for the next eye too; FrameDrawn drops it.
+            if (cam == camera_ && !inside_ && !(stereo_ && stereo_->On())) body_->DropBody();
         });
     }
 
@@ -262,6 +285,10 @@ public:
         Guarded([this] { UndoAll(); });
     }
 
+    void FrameBegan() override {
+        InVr([this] { vr_->GivePaceBack(); });
+    }
+
     void LateUpdated() override {
         if (!failed_) Guarded([this] { frameEnds_.LateUpdated(); });
     }
@@ -269,13 +296,17 @@ public:
     void FrameDrawn() override {
         if (failed_) return;
         Guarded([this] { frameEnds_.Drawn(); });
-        InStereo([this](Stereo& s) {
-            s.FrameDrawn([this] {
-                if (framePose_) ApplyForWholeRender();
+        if (vr_->Up())
+            InVr([this] { ShowVr(); });
+        else
+            InStereo([this](Stereo& s) {
+                s.FrameDrawn([this] {
+                    if (framePose_) ApplyForWholeRender();
+                });
             });
-        });
         if (failed_) return;
         Guarded([this] {
+            inside_ = false;
             if (framePose_) UndoAll();
             body_->DropBody();
         });
@@ -344,6 +375,187 @@ private:
         } catch (...) {
             stereo_->Fail("a UnityEngine call threw something that is neither a managed nor a C++ exception");
         }
+    }
+
+    // What VR throws ends VR alone.
+    template <class F>
+    void InVr(F&& body) {
+        if (failed_) return;
+        const auto fail = [this](const std::string& why) {
+            inside_ = false;
+            vr_->Fail("a step of the frame threw " + why);
+            Guarded([this] {
+                body_->DropFollows();
+                WaitForEyes(false);
+            });
+        };
+        try {
+            body();
+        } catch (const std::exception& e) {
+            fail(e.what());
+        } catch (const Il2CppExceptionWrapper& w) {
+            fail(il::Describe(static_cast<il::Object*>(w.ex)));
+        } catch (...) {
+            fail("something that is neither a managed nor a C++ exception");
+        }
+    }
+
+    void BeginVr() {
+        InVr([this] {
+            const bool changed = vr_->BeginFrame();
+            // Asked in menus too, as that is what has the frame's end come.
+            vrFrameEnds_ = vr_->Up() && frameEnds_.Ready();
+            if (!changed) return;
+            vrLean_.Reset();
+            WaitForEyes(vr_->Up());
+        });
+    }
+
+    // Whether each_eye methods wait. What waited runs now once they no longer do.
+    void WaitForEyes(bool wait) {
+        if (!scopes_ || Scopes::Waits() == wait) return;
+        Scopes::Wait(wait);
+        RunWaiting();
+    }
+
+    void RunWaiting() {
+        if (!scopes_) return;
+        scopes_->RunWaiting();
+        scopes_->ForgetWaiting();
+    }
+
+    // Whether this frame's scene is left to the player's eyes, once it is known that the game is in play.
+    bool Inside() {
+        if (!vr_->KnowsHead() || !vrFrameEnds_) return false;
+        if (engine_.Orthographic(camera_)) {
+            once_.Line("vr|flat", "vr: the game's camera draws without depth, so the picture is flat while it does");
+            return false;
+        }
+        float scale = 1;
+        Quaternion level;
+        if (!VrScale(scale) || !VrLevel(level)) return false;
+        CollectMirrors();
+        return vr_->TakeScene(EyeCameras());
+    }
+
+    std::vector<il::Object*> EyeCameras() {
+        std::vector<il::Object*> cameras{camera_};
+        // The game's own code runs between the frame's start and the eyes.
+        std::copy_if(mirrors_.begin(), mirrors_.end(), std::back_inserter(cameras), [this](il::Object* m) { return !rt_.Destroyed(m); });
+        return cameras;
+    }
+
+    // The game's units to a metre as the player's character is now.
+    bool VrScale(float& scale) {
+        scale = static_cast<float>(profile_.vr.scale);
+        if (!profile_.vr.scalePath) return true;
+        return VrPath("scale", *profile_.vr.scalePath, [&](const Value& v) {
+            scale = static_cast<float>(rt_.Number(v));
+            return scale > 0 ? std::string() : "reads " + std::to_string(scale);
+        });
+    }
+
+    // The clean view with neither its pitch nor its roll, or as it is where nothing but the camera says what is up.
+    bool VrLevel(Quaternion& level) {
+        level = cleanRotation_;
+        if (profile_.vr.up == profile::Vr::Up::Camera || !cameraYaw_.empty()) return true;
+        Vector3 up{0, 1, 0};
+        if (profile_.vr.upPath && !VrPath("up", *profile_.vr.upPath, [&](const Value& v) {
+                if (rt_.FullName(v.klass) != "UnityEngine.Vector3") return "is a " + rt_.FullName(v.klass) + ", not a Vector3";
+                up = *static_cast<const Vector3*>(rt_.Api().object_unbox(v.object));
+                return unity::Dot(up, up) > 1e-6f ? std::string() : std::string("reads no direction");
+            }))
+            return false;
+        level = Level(cleanRotation_, up);
+        return true;
+    }
+
+    // `take` answers what is wrong with the value. False where the path does not read now, as while a level is changed for another.
+    template <class Take>
+    bool VrPath(const char* key, const MemberPath& path, Take&& take) {
+        const PathValue v = rt_.Evaluate(path, roots_);
+        const std::string why = v.Ok() ? take(v.value) : "is unreadable: " + v.detail;
+        if (why.empty()) return true;
+        once_.Line(std::string("vr|") + key, std::string("vr: [vr] ") + key + " " + path.text + " " + why + "; the picture is flat while it does");
+        return false;
+    }
+
+    // The frame is drawn.
+    void ShowVr() {
+        const bool there = vr_->LookAgain();
+        if (!inside_) vr_->ShowScreen();
+        else if (there) DrawVr();
+        // The last picture stays up.
+        else WaitForEyes(false);
+        vr_->GiveBack();
+        vr_->TakePace();
+        WaitForEyes(vr_->Up());
+    }
+
+    void DrawVr() {
+        // The game's own code has run since the frame's gates were read.
+        Vr::Stand stand;
+        if (rt_.Destroyed(camera_) || !vr_->StillDraws(camera_) || !VrScale(stand.scale)) {
+            WaitForEyes(false);
+            return;
+        }
+        const bool ownNear = firstPersonView_ || flying_;
+        if (!ownNear) {
+            il::Object* const t = engine_.TransformOf(camera_);
+            cleanPosition_ = engine_.Position(t);
+            cleanRotation_ = engine_.Rotation(t);
+        }
+        if (!VrLevel(stand.level)) {
+            WaitForEyes(false);
+            return;
+        }
+        stand.from = cleanPosition_;
+        const float least = static_cast<float>(profile_.camera.minNearClip);
+        stand.nearest.first = ownNear ? static_cast<float>(firstPerson_->Section().nearClipM) : std::max(engine_.NearClip(camera_), least);
+        stand.nearest.most = stand.nearest.first;
+        const Vector3& head = vr_->Head();
+        stand.lean = {head.x * stand.scale, head.y * stand.scale, head.z * stand.scale};
+        if (profile_.collision.enabled && view::CollisionEnabled()) KeepOutOfWalls(stand, ownNear ? stand.nearest.first : least);
+        // Asked before the cameras move, as [aim] target may read them.
+        const bool aimed = profile_.reticle.has_value();
+        const Vector3 aim = aimed ? aim_->PointOn(cleanPosition_, cleanRotation_) : Vector3{};
+        // What the game's code calls while an eye draws is for that eye alone.
+        Scopes::Wait(false);
+        const bool drew = vr_->DrawEyes(
+            EyeCameras(), stand,
+            [this](const Placed& at) {
+                if (scopes_) scopes_->RunWaiting([this](bool centred) { vr_->CentreLens(centred); });
+                body_->CarryFollows({cleanPosition_, at.position, Mul(at.rotation, Inverse(cleanRotation_))});
+            },
+            [this] { body_->DropFollows(); });
+        if (scopes_) scopes_->ForgetWaiting();
+        if (drew) vr_->ShowWorld(aimed ? &aim : nullptr);
+    }
+
+    // Stops the lean short of what is in its way, and brings the near clips in to where they show nothing of what is behind that.
+    void KeepOutOfWalls(Vr::Stand& stand, float leastNear) {
+        const float radius = static_cast<float>(profile_.collision.radiusCm / 100.0) * stand.scale;
+        const Standoff held = StandoffOf(radius, leastNear, std::max(CornerOf(vr_->Lens(0, 1, 2)), CornerOf(vr_->Lens(1, 1, 2))), kEyeAside * stand.scale);
+        stand.nearest.most = std::max(held.nearClip, leastNear);
+        const double now = NowMs();
+        const float cut = kCutMetres * stand.scale;
+        const Vector3 moved = Difference(stand.from, vrLeanFrom_);
+        if (now - vrLeanAtMs_ > kCutGapMs || unity::Dot(moved, moved) > cut * cut) vrLean_.Reset();
+        const float dt = static_cast<float>((now - vrLeanAtMs_) / 1000.0);
+        vrLeanAtMs_ = now;
+        vrLeanFrom_ = stand.from;
+        // The sphere that is swept has the standoff in it.
+        vrLean_.SetSettings({0.0f, view::CollisionReleaseSmoothing()});
+        const Vec3 from = ToShared(stand.from);
+        const Vec3 wanted = ToShared(Rotate(stand.level, stand.lean));
+        const cameraunlock::math::Vec3 wants{static_cast<float>(wanted.x), static_cast<float>(wanted.y), static_cast<float>(wanted.z)};
+        const view::LeanQuery query = aim_->Query(held.radius);
+        const cameraunlock::math::Vec3 kept =
+            vrLean_.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)}, wants, dt, query.query, query.context);
+        // The clamp shortens the lean along its own way.
+        const float whole = wants.Magnitude();
+        const float share = whole > 0 ? kept.Magnitude() / whole : 1.0f;
+        stand.lean = {stand.lean.x * share, stand.lean.y * share, stand.lean.z * share};
     }
 
     void BeginStereo() {
@@ -482,6 +694,9 @@ private:
         log::Line("FATAL: %s; the backend stops and leaves the camera to the game", e.what());
         if (markerStarted_) view::PublishAimMarker(false, 0, 0, 0);
         if (stereo_) stereo_->Stop();
+        inside_ = false;
+        vr_->Fail("the backend has stopped");
+        Scopes::Wait(false);
         const std::vector<il::Object*> cams = AppliedCameras();
         // Fail runs inside a game call's handler, so what it throws would reach the game.
         try {
@@ -582,6 +797,7 @@ private:
         marker_ = {};
         zoomBase_ = 0;
         if (seats_) AssignPlayers();
+        inside_ = false;
         // Read only by the players after the first; player one's HeldBy reads the gates itself.
         if (!players_.empty()) gameHeld_ = gates_.GameHeld(CleanView());
         if (vrising_) {
@@ -589,6 +805,11 @@ private:
             vrising_->Frame(firstPerson_ && firstPerson_->On() && pvpHeld_.empty(), engine_.FrameCount());
         }
         FramePlayerOne();
+        // Outside, a method that waited for the eyes runs where the game's own camera is, and one that is still to come
+        // in this frame at once.
+        InVr([this] {
+            if (vr_->Up() && !inside_) WaitForEyes(false);
+        });
         InStereo([this](Stereo& s) { AimStereo(s); });
         // Players after the first keep the game's own FOV (GameFov is player one's camera's).
         if (aim_) aim_->SetFovScale(1.0f);
@@ -816,13 +1037,29 @@ private:
         const std::function<bool()> aiming = profile_.ads ? std::function<bool()>([this] { return Aiming(); }) : std::function<bool()>{};
         const view::DrawnFov fov = DrawFov(cam, gameFov, zoomBase_, flying, firstPerson, held);
         if (!profile_.cameraYaw.empty()) FollowCameraYaw();
-        applier_.Compute(static_cast<std::uintptr_t>(frame_), location, rotation, fov, [&held] { return held; },
+        InVr([this] { inside_ = inPlay_ && Inside(); });
+        // Inside, the head is the headset's, and the lens too.
+        if (inside_) drawnFov_ = 0;
+        const std::string poseHeld = !held.empty() || !vr_->Up() ? held
+                                     : inside_                   ? "the player's head is in the game itself"
+                                                                 : "the picture in the VR headset is flat";
+        applier_.Compute(static_cast<std::uintptr_t>(frame_), location, rotation, fov, [&poseHeld] { return poseHeld; },
                          profile_.collision.enabled ? aim_->Query() : view::LeanQuery{}, aiming);
         pose::HeadPose head;
-        const bool drawing = applier_.Last(head);
-        active_ = drawing || firstPerson || flying;
+        const bool drawing = applier_.Last(head) && !vr_->Up();
+        active_ = !inside_ && (drawing || firstPerson || flying);
         il::Object* animator = firstPerson && !firstPerson_->Section().gameEye ? firstPerson_->Animator() : nullptr;
         if (vrising_) GiveVRisingViews(drawing && !firstPerson && !flying, gameFov, location, rotation);
+        if (inside_) {
+            // A mark in the world shows the aim in the crosshair's place.
+            if (profile_.reticle) {
+                const Matrix4x4 clean = engine_.WorldToCameraMatrix(cam);
+                aim_->PlaceAway(cam, {cleanPosition_, cleanRotation_, clean, clean});
+            }
+            body_->TurnHead(cam, animator, false, {0, 0, 0, 1});
+            body_->HideOwnHead(!profile_.firstPerson || firstPerson);
+            return;
+        }
         if (!active_) {
             if (profile_.reticle && aim_->Stuck()) {
                 const Matrix4x4 clean = engine_.WorldToCameraMatrix(cam);
@@ -1245,6 +1482,15 @@ private:
     bool stereoAim_ = false;
 
     FrameEnds frameEnds_{rt_, engine_};
+    // The player inside the game with a VR headset on.
+    std::unique_ptr<Vr> vr_;
+    // This frame's end is sure to come, for what is drawn after it.
+    bool vrFrameEnds_ = false;
+    // This frame's scene is left to the player's eyes.
+    bool inside_ = false;
+    cameraunlock::camera::LeanClamp vrLean_;
+    Vector3 vrLeanFrom_{};
+    double vrLeanAtMs_ = 0;
 
     // How the pose goes on a camera, fixed at startup.
     std::string pipeline_;

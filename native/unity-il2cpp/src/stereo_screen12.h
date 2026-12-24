@@ -61,7 +61,9 @@ private:
 
 // The process's one presenter for Direct3D 12, over the one that plans the frames; made with the first call.
 void StartPresenter12(stereo::PresenterD3D11& presenter);
-// Our hook on Present goes in.
+// Our hook on Present goes in, for 3D's pictures and for a VR headset's.
 void ShowPresenter12();
+// The presenting thread: 3D lets go of all that its pictures are handed over with. False where there is no presenter.
+bool ReleasePresenter12();
 
 }  // namespace uht::unity
