@@ -1772,6 +1772,44 @@ void TestZoomScale() {
     CHECK(Near(yawAt(100), full, 1e-3));
 }
 
+// A player who stands inside the game: the character's head goes by theirs, and the tracker's pose eases in after.
+void TestStanding() {
+    std::printf("-- a frame that a VR headset turns\n");
+    cameraunlock::UdpReceiver receiver;
+    view::Session session(receiver);
+    session.SetLocalSmoothing(0.0f);
+    std::int64_t nowUs = 1'000'000'000;
+    const sockaddr_in tracker = LoopbackTracker();
+    const double packet[6] = {10.0, 5.0, 0.0, 20.0, 10.0, 0.0};
+    view::PoseApplier a(session, [&] { return nowUs; });
+    const auto drawn = [&] {
+        nowUs += 16'000;
+        Deliver(receiver, packet, tracker, nowUs);
+        Vec3 location{};
+        Rot rotation{};
+        a.Compute(1, location, rotation, 60.0, [] { return std::string{}; }, {}, {});
+        return rotation.yaw;
+    };
+    double full = 0;
+    for (int i = 0; i < 200; ++i) full = drawn();
+    CHECK(std::fabs(full) > 1);
+
+    a.Stand({30.0f, -12.0f, 4.0f, 0, 0, 0}, "the player's head is in the game itself");
+    pose::HeadPose last;
+    CHECK(a.Last(last) && last.yaw == 30.0f && last.pitch == -12.0f && last.roll == 4.0f);
+    CHECK(a.RigOffset().x == 0 && a.RigOffset().y == 0 && a.RigOffset().z == 0 && a.MarkerOpacity() == 0);
+    // Nothing of that frame is given again for a call of the next one.
+    Vec3 location{};
+    Rot rotation{};
+    CHECK(!a.Replay(1, true, location, rotation));
+
+    const double first = drawn();
+    CHECK(std::fabs(first) < std::fabs(full) * 0.2);
+    double after = 0;
+    for (int i = 0; i < 200; ++i) after = drawn();
+    CHECK(Near(after, full, 1e-2));
+}
+
 // After the Unity Mono host's PoseShaperTests (managed/UniversalHeadTracking.Unity.Tests): Nippon
 // Marathon's [first_person] fov is 65 over a race camera easing its own FOV, 18 to 20.5 degrees there.
 void TestFirstPersonZoom() {
@@ -3246,6 +3284,7 @@ int main() {
     Group("a centred head is posed", TestCentredHeadIsPosed);
     Group("zoom scale", TestZoomScale);
     Group("zoom with first person", TestFirstPersonZoom);
+    Group("a frame that a VR headset turns", TestStanding);
     Group("game fov", TestGameFov);
     Group("eye relief", TestForwardStop);
     Group("rig eases with a gate", TestRigEasesWithGate);

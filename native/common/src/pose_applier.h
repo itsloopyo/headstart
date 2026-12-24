@@ -242,6 +242,11 @@ public:
     // ApplyLast, RigOffset and MarkerOpacity say no pose until the next Compute.
     void NoPose();
 
+    // A frame that something else than the tracker's pose turns, which `why` names: a player who stands inside the
+    // game with a VR headset on. Last then answers how far their head is off the clean view, for the character's
+    // own, and the next Compute eases on as after a gate. Game thread.
+    void Stand(const pose::HeadPose& head, const std::string& why);
+
     // How opaque the free look aim marker is drawn this frame: 0 outside free
     // look with a marker and at the hip, 1 with the sights fully up. Any thread.
     float MarkerOpacity() const;

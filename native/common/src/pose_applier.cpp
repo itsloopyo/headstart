@@ -220,6 +220,22 @@ void PoseApplier::NoPose() {
     ReleaseSRWLockExclusive(&lastLock_);
 }
 
+void PoseApplier::Stand(const pose::HeadPose& head, const std::string& why) {
+    NoteHeld(why);
+    valid_ = false;
+    computedAt_ = nowUs_();
+    poseSince_ = heldSince_ = 0;
+    clamp_.Reset();
+    AcquireSRWLockExclusive(&lastLock_);
+    lastApplies_ = true;
+    last_ = head;
+    lastWorldSpaceYaw_ = true;
+    rigOffset_ = {};
+    markerOpacity_ = 0;
+    sightsUp_ = 0;
+    ReleaseSRWLockExclusive(&lastLock_);
+}
+
 Vec3 PoseApplier::RigOffset() const {
     AcquireSRWLockShared(&lastLock_);
     const Vec3 out = rigOffset_;
