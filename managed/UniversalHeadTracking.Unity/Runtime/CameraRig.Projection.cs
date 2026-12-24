@@ -52,11 +52,11 @@ namespace UniversalHeadTracking.Unity.Runtime
             return p;
         }
 
-        // The non-jittered projection is not reset with the projection, and stays as last set.
+        // The non-jittered projection follows the projection until something sets it, and from then on is not reset with it.
         private static void ResetProjection(Camera cam)
         {
             cam.ResetProjectionMatrix();
-            if (SetNonJittered != null) SetNonJittered(cam, cam.projectionMatrix);
+            if (SetNonJittered != null && GetNonJittered(cam) != cam.projectionMatrix) SetNonJittered(cam, cam.projectionMatrix);
         }
     }
 }
