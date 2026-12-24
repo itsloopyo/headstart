@@ -83,8 +83,7 @@ void LetGoOfSpent(ID3D12Device* device, ID3D12CommandQueue* queue) {
 }
 
 bool Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) {
-    if (vr_frames::Present12(device, queue, screen) || !g_presenter) return false;
-    const bool drew = g_presenter->Present(device, queue, screen, mark);
+    const bool drew = !vr_frames::Present12(device, queue, screen) && g_presenter && g_presenter->Present(device, queue, screen, mark);
     LetGoOfSpent(device, queue);
     return drew;
 }
