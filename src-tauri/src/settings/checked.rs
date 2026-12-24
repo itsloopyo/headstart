@@ -156,16 +156,16 @@ impl<'de> Deserialize<'de> for Players {
     }
 }
 
-/// Headstart's recenter key as the in-game keys' list syntax, held as its canonical text.
+/// A key of HeadStart's own as the in-game keys' list syntax, held as its canonical text.
 /// Empty is no key.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(transparent)]
-pub struct RecenterKey(String);
+pub struct AppKey(String);
 
-impl RecenterKey {
+impl AppKey {
     pub fn new(text: &str) -> Result<Self, String> {
-        let bindings = crate::recenter::parse(text).map_err(|e| format!("the recenter key {e}"))?;
-        Ok(RecenterKey(crate::recenter::write(&bindings)))
+        let bindings = crate::recenter::parse(text).map_err(|e| format!("a key of HeadStart's: {e}"))?;
+        Ok(AppKey(crate::recenter::write(&bindings)))
     }
 
     pub fn get(&self) -> &str {
@@ -173,9 +173,9 @@ impl RecenterKey {
     }
 }
 
-impl<'de> Deserialize<'de> for RecenterKey {
+impl<'de> Deserialize<'de> for AppKey {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        RecenterKey::new(&String::deserialize(d)?).map_err(D::Error::custom)
+        AppKey::new(&String::deserialize(d)?).map_err(D::Error::custom)
     }
 }
 

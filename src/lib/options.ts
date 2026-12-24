@@ -183,6 +183,16 @@ export function defaultsValue(row: DefaultsRow): Value {
   return row.read?.state === "accepted" ? row.read.value : builtInValue(row);
 }
 
+/** The keys each in-game key's row holds. */
+export function hotkeyRows(rows: DefaultsRow[]): { id: string; bindings: Binding[] }[] {
+  return rows
+    .filter((r) => r.codec.kind === "hotkeys")
+    .flatMap((r) => {
+      const value = defaultsValue(r);
+      return value.kind === "hotkeys" ? [{ id: r.id, bindings: value.value }] : [];
+    });
+}
+
 export function defaultsRow(rows: DefaultsRow[], id: string): DefaultsRow {
   const row = rows.find((r) => r.id === id);
   if (!row) throw new Error(`HeadStart's backend sent no ${id} row`);

@@ -38,12 +38,13 @@
 |---|---|
 | End 或 Ctrl+Shift+Y | 开关头部追踪 |
 | Delete 或 Ctrl+Shift+R | 摄像头或 VR 头显回中 |
+| Home 或 Ctrl+Shift+V | 在 VR 和普通画面之间切换（第一次开启 VR 之后） |
 | ScrollLock 或 Ctrl+Shift+B | 开关第一人称 |
 | Insert 或 Ctrl+Shift+U | 切换瞄准模式 |
 | PageUp 或 Ctrl+Shift+G | 转头和探身都用、只用转头、只用探身 |
 | PageDown 或 Ctrl+Shift+H | 绕世界竖直轴或镜头自身的竖直轴转动 |
 
-所有按键都能在“设置”里改，可以对所有游戏生效，也可以只改某一款。如果你用手机或其他追踪器，请在它自己的应用里回中。
+所有按键都能在 HeadStart 里改，除了回中键和 VR 键，其他按键也可以只为某一款游戏改。如果你用手机或其他追踪器，请在它自己的应用里回中。
 
 ## 反作弊与多人游戏
 

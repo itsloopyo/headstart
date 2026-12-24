@@ -51,16 +51,17 @@ head tracker.
 |---|---|
 | End o Ctrl+Shift+Y | Activar o desactivar el head tracking |
 | Delete o Ctrl+Shift+R | Recentrar la webcam o el visor de VR |
+| Home o Ctrl+Shift+V | Cambiar entre la VR y la pantalla normal, una vez que hayas activado la VR |
 | ScrollLock o Ctrl+Shift+B | Activar o desactivar la primera persona |
 | Insert o Ctrl+Shift+U | Cambiar el modo de apuntado |
 | PageUp o Ctrl+Shift+G | Girar e inclinarte, solo girar o solo inclinarte |
 | PageDown o Ctrl+Shift+H | Girar sobre el eje vertical del mundo o el de la cámara |
 
-En un teclado en español: End = Fin, Delete = Supr, ScrollLock = Bloq Despl, Insert = Insert,
+En un teclado en español: End = Fin, Delete = Supr, Home = Inicio, ScrollLock = Bloq Despl, Insert = Insert,
 PageUp = Re Pág, PageDown = Av Pág, Shift = Mayús.
 
-Puedes cambiarlas todas en “Ajustes”, para todos los juegos o solo para uno. Si usas un teléfono u
-otro tracker, recentra en su propia app.
+Puedes cambiarlas todas en HeadStart y, menos la de recentrar y la de VR, también para un solo juego. Si
+usas un teléfono u otro tracker, recentra en su propia app.
 
 ## Anti-cheat y multijugador
 

@@ -33,6 +33,11 @@ export async function loadSettings(): Promise<void> {
   publish({ state: await ipc.settingsState() });
 }
 
+/** Raises the page's notice for a change refused because settings.toml was edited by hand. */
+export function changedOutside(why: Told) {
+  publish({ changedOutside: why });
+}
+
 function isFailure(e: unknown): e is SettingsFailure {
   return typeof e === "object" && e !== null && "changed_outside" in e && "message" in e;
 }
@@ -52,7 +57,7 @@ function queued<T>(change: () => Promise<T>, settings: (answer: T) => SettingsVi
       publish({ state: { state: "ready", view: settings(answer) } });
       return answer;
     } catch (e) {
-      if (isFailure(e) && e.changed_outside) publish({ changedOutside: e.message });
+      if (isFailure(e) && e.changed_outside) changedOutside(e.message);
       await ipc.settingsState().then(
         (state) => publish({ state }),
         () => undefined,

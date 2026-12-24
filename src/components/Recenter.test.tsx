@@ -4,7 +4,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { evenResponse, evenView } from "@/lib/testResponse";
-import { stereoOff } from "@/lib/testStereo";
+import { stereoOff, vrOff } from "@/lib/testStereo";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -81,6 +81,7 @@ const view = (recenter_key: string, recenter_key_set = false): SettingsView => (
   kept_old_mods: [],
   box_art: { ask: true, ask_set: false, offered: [] },
   stereo: stereoOff(),
+  vr: vrOff(),
   path: "settings.toml",
 });
 
@@ -190,6 +191,20 @@ describe("the recenter key in the rail", () => {
     expect(container.querySelector('[aria-label="Reset “Recenter key” to its default"]')).not.toBeNull();
   });
 
+  it("warns when it is the VR key too, where there is VR", async () => {
+    ipcMock.defaultsState.mockResolvedValue(defaults("End"));
+    await withKey("Home");
+    await render(<Rail />);
+    const both = "Home is both the VR key and the recenter key, so pressing it in a game does both.";
+    expect(text()).not.toContain(both);
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    await withKey("Home, F9");
+    expect(text()).toContain(both);
+    await withKey("F9");
+    expect(text()).not.toContain("the VR key and the recenter key");
+    agent.mockRestore();
+  });
+
   it("checks for a clash against Defaults.ini as the Settings page last read it", async () => {
     await withKey("Ctrl+End", true);
     ipcMock.defaultsState.mockResolvedValueOnce(defaults("Home"));
@@ -270,6 +285,20 @@ describe("the recenter key on a game's page", () => {
       />,
     );
     expect(text()).toContain("In this game, Shift+End also turns head tracking on and off");
+  });
+
+  it("warns when a key the game's own file sets is the VR key, where there is VR", async () => {
+    const both = "Home is both the VR key and another of HeadStart's keys in games, so pressing it there does both.";
+    const home = options([row("ToggleKey", { state: "set", text: "Home" }, { kind: "hotkeys", value: [{ modifiers: [], key: "Home" }] })]);
+    await withKey("Delete");
+    await render(<GameOptions game={{ pid: 1 }} options={home} onOptions={() => undefined} />);
+    expect(text()).not.toContain(both);
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    await render(<GameOptions game={{ pid: 1 }} options={home} onOptions={() => undefined} />);
+    expect(text()).toContain(both);
+    await render(<GameOptions game={{ pid: 1 }} options={options([row("ToggleKey", { state: "missing" }, null)])} onOptions={() => undefined} />);
+    expect(text()).not.toContain(both);
+    agent.mockRestore();
   });
 
   it("ignores the first person key in a game without first person, where the backend does not bind it", async () => {

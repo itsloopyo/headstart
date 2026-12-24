@@ -60,7 +60,7 @@ public:
     // From the next frame on. A backend that learns it only once the game draws starts with a guess.
     void HudWrites(HudLayer hud);
 
-    // Whether the player has 3D on and nothing has failed. Any thread.
+    // Whether the player has 3D or VR on and nothing has failed. Any thread.
     bool Wanted();
 
     // `screenAt` is the game's own distance to what sits on the screen, before the player's PopOut.
@@ -111,7 +111,9 @@ private:
     };
     void Use(ID3D11Device* device, ID3D11DeviceContext* context);
     void DrawPointer(ShaderConstants& constants);
-    void ShowWide(Output output, const ShaderConstants& constants);
+    // Both eyes at full width, which no window of the game's size holds: for HeadStart's app, and in a window of ours.
+    void ShowInHeadset(ShaderConstants constants);
+    void ShowInWindow(const ShaderConstants& constants);
 
     SettingsWatch settings_;
     const OutputWindow::PresentFn present_;
@@ -147,7 +149,7 @@ private:
     std::unique_ptr<PictureShare> share_;
 };
 
-// The packing the game's own window gets for a display.
-Packing WindowPacking(Output output);
+// The packing the game's own window gets.
+Packing WindowPacking(const Settings& settings);
 
 }  // namespace uht::stereo

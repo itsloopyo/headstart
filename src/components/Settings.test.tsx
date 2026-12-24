@@ -4,7 +4,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { evenResponse } from "@/lib/testResponse";
-import { stereoOff } from "@/lib/testStereo";
+import { stereoOff, vrOff } from "@/lib/testStereo";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalogBackend, DefaultsRow, DefaultsState } from "@/lib/ipc";
@@ -268,6 +268,7 @@ describe("the box art offer", () => {
     kept_old_mods: [],
     box_art: { ask, ask_set: !ask, offered: [620] },
     stereo: stereoOff(),
+    vr: vrOff(),
     path: "settings.toml",
   });
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="boxart-label"]')!;
@@ -557,6 +558,7 @@ describe("the webcam question", () => {
     kept_old_mods: [],
     box_art: { ask: true, ask_set: false, offered: [] },
     stereo: stereoOff(),
+    vr: vrOff(),
     path: "settings.toml",
   });
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="askcamera-label"]')!;
@@ -632,6 +634,7 @@ describe("the games HeadStart does not warn about", () => {
     kept_old_mods: [],
     box_art: { ask: true, ask_set: false, offered: [] },
     stereo: stereoOff(),
+    vr: vrOff(),
     path: "settings.toml",
   });
   const label = () => [...container.querySelectorAll("div")].find((d) => d.textContent === "Games HeadStart doesn't warn you about");
@@ -704,6 +707,7 @@ describe("the close button", () => {
     kept_old_mods: [],
     box_art: { ask: true, ask_set: false, offered: [] },
     stereo: stereoOff(),
+    vr: vrOff(),
     path: "settings.toml",
   });
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="closetotray-label"]')!;

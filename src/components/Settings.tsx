@@ -38,6 +38,7 @@ import { publishDefaults } from "@/lib/defaults";
 import { Failed } from "./Failed";
 import { HeadstartGroup } from "./HeadstartSettings";
 import { StereoGroup } from "./StereoSettings";
+import { VrGroup } from "./VrSettings";
 import { NoticeLine, Problem, Segmented, outcomeNotice, type Notice } from "./OptionControls";
 import { OptionValue } from "./OptionValue";
 import { smallButton } from "./buttons";
@@ -138,7 +139,9 @@ export const Settings = memo(function Settings({ catalog, games }: { catalog: Ca
 
       <HeadstartGroup catalog={catalog} />
 
-      <StereoGroup games={games} />
+      <StereoGroup />
+
+      <VrGroup games={games} />
 
       {error && (
         <Problem>

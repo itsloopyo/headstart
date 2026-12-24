@@ -2,10 +2,10 @@
 // Copyright (c) 2026 itsloopyo
 
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GameRow, TrayAttach, TrayTracker } from "@/lib/ipc";
+import type { GameRow, SettingsFailure, TrayAttach, TrayTracker } from "@/lib/ipc";
 
 const ipcMock = vi.hoisted(() => ({
   listGames: vi.fn(),
@@ -13,6 +13,7 @@ const ipcMock = vi.hoisted(() => ({
   onTrayTracker: vi.fn(),
   onShowNewGames: vi.fn(),
   onSettingsChanged: vi.fn(),
+  onSettingsRefused: vi.fn(),
   allowFlatpak: vi.fn(),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
@@ -33,7 +34,8 @@ const settings = vi.hoisted(() => ({
   },
   changedOutside: null,
 }));
-vi.mock("@/lib/settings", () => ({ useSettings: () => settings, loadSettings: () => Promise.resolve(), changeSetting: vi.fn() }));
+const noted = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/settings", () => ({ useSettings: () => settings, loadSettings: () => Promise.resolve(), changeSetting: vi.fn(), changedOutside: noted }));
 /** What the window's hooks say, for a test to change before it draws the window again. */
 const heard = vi.hoisted(() => ({ shown: true, tracker: null as unknown, webcam: null as unknown }));
 vi.mock("@/lib/windowShown", () => ({ useWindowShown: () => ({ shown: heard.shown, error: null }) }));
@@ -48,9 +50,9 @@ const rail = vi.hoisted(() => ({
   switches: null as { askCamera: string; sendOffNow: boolean } | null,
 }));
 vi.mock("@/components/GameRail", () => ({
-  GameRail: ({ onSelect }: { onSelect: (pid: number) => void }) => {
+  GameRail: ({ onSelect, errors }: { onSelect: (pid: number) => void; errors: ReactNode }) => {
     rail.select = onSelect;
-    return null;
+    return errors;
   },
 }));
 vi.mock("@/components/GamePanel", () => ({ GamePanel: ({ game }: { game: GameRow }) => `The page of game ${game.pid}` }));
@@ -87,6 +89,7 @@ let root: Root;
 let trayAttach!: (pick: TrayAttach) => unknown;
 let showNewGames!: () => unknown;
 let trayTracker!: (told: TrayTracker) => unknown;
+let settingsRefused!: (why: SettingsFailure) => unknown;
 
 beforeEach(() => {
   container = document.createElement("div");
@@ -108,6 +111,10 @@ beforeEach(() => {
     return Promise.resolve(() => undefined);
   });
   ipcMock.onSettingsChanged.mockImplementation(() => Promise.resolve(() => undefined));
+  ipcMock.onSettingsRefused.mockImplementation((f: (why: SettingsFailure) => unknown) => {
+    settingsRefused = f;
+    return Promise.resolve(() => undefined);
+  });
 });
 
 afterEach(() => {
@@ -432,5 +439,20 @@ describe("a game whose Flatpak app hides HeadStart's folders", () => {
     await pick({ pid: 4321, name: "F.E.A.R.", warn: null, error: closed } as TrayAttach);
     expect(container.textContent!.split("Flatpak")).toHaveLength(2);
     expect(button("Allow access")).toBeDefined();
+  });
+});
+
+describe("a change the VR key could not make", () => {
+  it("is said in the window: a settings file edited by hand as the page's notice, and anything else as why", async () => {
+    noted.mockReset();
+    ipcMock.listGames.mockResolvedValue([]);
+    await act(async () => root.render(<App />));
+    await act(async () => settingsRefused({ changed_outside: true, message: "settings.toml was edited" }));
+    expect(noted).toHaveBeenCalledExactlyOnceWith("settings.toml was edited");
+    expect(container.textContent).not.toContain("could not save");
+    await act(async () => settingsRefused({ changed_outside: false, message: "Access is denied." }));
+    expect(container.textContent).toContain("HeadStart could not save that setting.");
+    expect(container.textContent).toContain("Access is denied.");
+    expect(noted).toHaveBeenCalledOnce();
   });
 });

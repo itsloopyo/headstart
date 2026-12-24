@@ -21,7 +21,7 @@ import { Failed, type Failure } from "@/components/Failed";
 import { closedFlatpak, FlatpakAccess, type ClosedGame } from "@/components/FlatpakAccess";
 import { ipc, type SettingsView } from "@/lib/ipc";
 import { problemOf, Said, setLanguage, t, type Told } from "@/lib/i18n";
-import { loadSettings, useSettings } from "@/lib/settings";
+import { changedOutside as noteChangedOutside, loadSettings, useSettings } from "@/lib/settings";
 import { cameraAsk, sessionState } from "@/lib/webcam";
 import { useCatalog } from "@/lib/useCatalog";
 import { useGames } from "@/lib/useGames";
@@ -190,13 +190,25 @@ function Main({
         (e) => live && setSettingsError({ lead: "app.error.settings", why: problemOf(e) }),
       );
     });
-    unlisten.catch((e) => live && setSettingsError({ lead: "app.error.settings_changes", why: problemOf(e) }));
+    // The VR key was pressed in a game, and the player finds out why nothing came of it back here.
+    const unlistenRefused = ipc.onSettingsRefused((e) => {
+      if (!live) return;
+      const say = () => {
+        if (!live) return;
+        if (e.changed_outside) noteChangedOutside(e.message);
+        else setSettingsError({ lead: "control.not_saved.setting", why: e.message });
+      };
+      // Part of the change may have gone through.
+      loadSettings().then(say, say);
+    });
+    for (const u of [unlisten, unlistenRefused]) u.catch((e) => live && setSettingsError({ lead: "app.error.settings_changes", why: problemOf(e) }));
     return () => {
       live = false;
-      unlisten.then(
-        (f) => f(),
-        () => undefined,
-      );
+      for (const u of [unlisten, unlistenRefused])
+        u.then(
+          (f) => f(),
+          () => undefined,
+        );
     };
   }, []);
   useEffect(() => {

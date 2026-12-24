@@ -450,12 +450,13 @@ export interface SettingsView {
   kept_old_mods: string[];
   box_art: BoxArtSettings;
   stereo: StereoSettings;
+  vr: VrSettings;
   /** settings.toml's path. */
   path: string;
 }
 
-/** How the two eyes' pictures are drawn for the display. */
-export type StereoOutput = "half-side-by-side" | "full-side-by-side" | "top-bottom" | "row-interleaved" | "red-cyan" | "openxr" | "steamvr";
+/** How the two eyes' pictures are drawn for a 3D display. */
+export type StereoOutput = "half-side-by-side" | "full-side-by-side" | "top-bottom" | "row-interleaved" | "red-cyan";
 
 /** Games drawn in 3D, for every game Headstart is in at once. */
 export interface StereoSettings {
@@ -468,11 +469,24 @@ export interface StereoSettings {
   /** Where the HUD sits, in percent of the picture's width: below 0 in front of the screen, above 0 behind it. */
   hud_depth: number;
   swap_eyes: boolean;
-  /** A headset showing a game is player one's head tracker. */
-  headset_tracking: boolean;
   set: { output: boolean; depth: boolean; pop_out: boolean; hud_depth: boolean };
-  /** Why games do not have these settings, or null once they do. */
+  /** Why games do not have these settings, or whether VR is on, or null once they do. */
   unwritten: string | null;
+}
+
+/** With the player inside the game, through OpenXR, or with the game on a screen, through SteamVR. */
+export type VrMode = "inside" | "screen";
+
+/** Games shown in a VR headset, for every game Headstart is in at once. */
+export interface VrSettings {
+  enabled: boolean;
+  mode: VrMode;
+  /** A headset showing a game on a screen is player one's head tracker. */
+  headset_tracking: boolean;
+  /** The key that jumps between VR and flat in a game, as the in-game keys' list syntax, empty for
+   * no key. It does nothing until VR has been turned on once. */
+  key: string;
+  set: { mode: boolean; key: boolean };
 }
 
 /** What the VR headset shows (src-tauri/src/headset.rs). */
@@ -538,7 +552,9 @@ export type Setting =
   | { key: "keep_old_mod"; value: string }
   | { key: "box_art_ask"; value: boolean }
   | { key: "box_art_offered"; value: ArtId[] }
-  | { key: "stereo_enabled" | "stereo_swap_eyes" | "stereo_headset_tracking"; value: boolean }
+  | { key: "stereo_enabled" | "stereo_swap_eyes" | "vr_enabled" | "vr_headset_tracking"; value: boolean }
+  | { key: "vr_mode"; value: VrMode }
+  | { key: "vr_key"; value: string }
   | { key: "stereo_output"; value: StereoOutput }
   | { key: "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth"; value: number }
   | {
@@ -581,7 +597,8 @@ export type SettingKey =
   | { key: "keep_old_mod"; game: string }
   | { key: "box_art_ask" }
   | { key: "box_art_offered" }
-  | { key: "stereo_enabled" | "stereo_output" | "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth" | "stereo_swap_eyes" | "stereo_headset_tracking" };
+  | { key: "stereo_enabled" | "stereo_output" | "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth" | "stereo_swap_eyes" }
+  | { key: "vr_mode" | "vr_key" | "vr_headset_tracking" };
 
 /** One change to one setting. Reset removes it from the file, so it takes its default. */
 export type SettingsEdit = { kind: "set"; setting: Setting } | { kind: "reset"; key: SettingKey };
@@ -834,6 +851,8 @@ export const ipc = {
   onAlertChanged: (f: () => void) => listen<null>("alert-changed", () => f()),
   /** Settings changed from outside the window: "Don't tell me again" in the window in front of a game. */
   onSettingsChanged: (f: () => void) => listen<null>("settings-changed", () => f()),
+  /** A change made outside the window, by the VR key, that was not saved. */
+  onSettingsRefused: (f: (why: SettingsFailure) => void) => listen<SettingsFailure>("settings-refused", (e) => f(e.payload)),
   /** The tray's Attach menu opened the window on a running game, with the warning to ask for it. */
   onTrayAttach: (f: (pick: TrayAttach) => void) => listen<TrayAttach>("tray-attach", (e) => f(e.payload)),
   /** The games Headstart lists that are new since the player last dismissed them, and the day it

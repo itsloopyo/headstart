@@ -46,6 +46,7 @@ mod stereo;
 mod tracker;
 mod tray;
 mod update;
+mod vr;
 mod webcam;
 mod webcam_pack;
 mod webcam_response;
@@ -349,6 +350,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     plugin_games::start(app.handle())?;
     new_games::start(app.handle())?;
     recenter::poll_recenter_key(app.handle().clone());
+    #[cfg(windows)]
+    vr::watch(app.handle().clone());
     let window = app.get_webview_window("main").expect("the main window exists");
     #[cfg(windows)]
     turn_off_browser_keys(&window)?;

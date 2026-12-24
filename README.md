@@ -51,7 +51,8 @@ No webcam? My free app, [Headcam](https://headcam.app), turns your phone or tabl
 - **Torches follow your head**, and your character's head moves with yours in games that allow it.
 - **A first person view in third person games**, with shooter controls where the game allows it.
 - **Split screen head tracking**, with a tracker for each player.
-- **3D** for 3D displays, 3D glasses and VR headsets, in some games. [Here's how it works](docs/3d.md).
+- **3D** for 3D displays and 3D glasses, in some games. [Here's how it works](docs/3d.md).
+- **VR**: play some games from the inside with a VR headset. [Here's how it works](docs/vr.md).
 - **Fixes for older games**, like frame rate unlocks. You can turn each one off.
 
 Not every game has all of these. Check the game's page in HeadStart to see what it has.
@@ -62,13 +63,14 @@ Not every game has all of these. Check the game's page in HeadStart to see what 
 |---|---|
 | End or Ctrl+Shift+Y | Turn head tracking on or off |
 | Delete or Ctrl+Shift+R | Recenter the webcam or a VR headset |
+| Home or Ctrl+Shift+V | Jump between VR and flat, once you have turned VR on |
 | ScrollLock or Ctrl+Shift+B | Switch first person on or off |
 | Insert or Ctrl+Shift+U | Change the aim mode |
 | PageUp or Ctrl+Shift+G | Switch between turning and leaning, just turning, or just leaning |
 | PageDown or Ctrl+Shift+H | Switch between turning around the world's vertical axis and the camera's own |
 
-You can change them all in Settings, for every game or just one. If you use a phone or another
-tracker, recenter it in its own app.
+You can change them all in HeadStart, and all but the recenter and VR keys for just one game too. If you
+use a phone or another tracker, recenter it in its own app.
 
 ## Anti-cheat and multiplayer
 
@@ -329,7 +331,7 @@ If a game still has one of my older head tracking mods installed, HeadStart offe
 you. It keeps a copy of the files.
 
 For more detail, see the guides to [settings and files](docs/settings.md),
-[trackers](docs/trackers.md) and [3D](docs/3d.md).
+[trackers](docs/trackers.md), [3D](docs/3d.md) and [VR](docs/vr.md).
 
 ## Building from source
 

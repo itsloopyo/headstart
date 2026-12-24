@@ -14,6 +14,8 @@ quit, turn off **Keep running in the tray when I close the window**.
 
 - **Auto inject** turns head tracking on when you switch to a supported game, however you started it.
 - **Auto webcam** starts the webcam when a game needs it. See [trackers.md](trackers.md).
+- **3D** draws games for a 3D display or 3D glasses. See [3d.md](3d.md).
+- **VR** shows games in a VR headset. See [vr.md](vr.md).
 - **Auto update** installs new versions of HeadStart by itself. See [updates.md](updates.md).
 - **Start with Windows** (on Linux, **Start with Linux**) starts HeadStart in the system tray when you
   sign in.

@@ -6,6 +6,7 @@ import ReactDOM from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { App } from "./App";
 import { AlertWindow } from "./components/AlertWindow";
+import { onWindows } from "./lib/system";
 import { watchTyping } from "./lib/typing";
 import "./styles.css";
 
@@ -16,6 +17,6 @@ const alert = getCurrentWindow().label === "alert";
 if (!alert) watchTyping();
 
 // Only Windows draws Mica behind the window.
-if (alert || !navigator.userAgent.includes("Windows")) document.documentElement.classList.add("no-mica");
+if (alert || !onWindows()) document.documentElement.classList.add("no-mica");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode>{alert ? <AlertWindow /> : <App />}</React.StrictMode>);

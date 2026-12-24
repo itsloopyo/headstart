@@ -47,13 +47,14 @@ Nemáš webkameru? [Headcam](https://headcam.app) je moje bezplatná aplikace, k
 |---|---|
 | End nebo Ctrl+Shift+Y | Zapnout nebo vypnout head tracking |
 | Delete nebo Ctrl+Shift+R | Vycentrovat webkameru nebo VR headset |
+| Home nebo Ctrl+Shift+V | Přepnout mezi VR a běžným obrazem, jakmile jednou zapneš VR |
 | ScrollLock nebo Ctrl+Shift+B | Zapnout nebo vypnout pohled z první osoby |
 | Insert nebo Ctrl+Shift+U | Změnit režim míření |
 | PageUp nebo Ctrl+Shift+G | Otáčení i vyklánění, jen otáčení, nebo jen vyklánění |
 | PageDown nebo Ctrl+Shift+H | Otáčet kolem svislé osy světa, nebo vlastní osy kamery |
 
-Všechny si můžeš změnit v Nastavení, pro všechny hry nebo jen pro jednu. Pokud používáš mobil nebo
-jiný tracker, centruj v jeho vlastní aplikaci.
+Všechny si můžeš v HeadStartu změnit, a kromě kláves pro vycentrování a VR i jen pro jednu hru. Pokud
+používáš mobil nebo jiný tracker, centruj v jeho vlastní aplikaci.
 
 ## Anti-cheat a multiplayer
 

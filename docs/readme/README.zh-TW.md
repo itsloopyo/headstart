@@ -38,12 +38,13 @@ HeadStart 支援 Windows。用 Proton 玩的遊戲，[在 Linux 上](../../READM
 |---|---|
 | End 或 Ctrl+Shift+Y | 開關頭部追蹤 |
 | Delete 或 Ctrl+Shift+R | 重新置中視訊鏡頭或 VR 頭戴裝置 |
+| Home 或 Ctrl+Shift+V | 在 VR 和一般畫面之間切換（第一次開啟 VR 之後） |
 | ScrollLock 或 Ctrl+Shift+B | 開關第一人稱 |
 | Insert 或 Ctrl+Shift+U | 切換瞄準模式 |
 | PageUp 或 Ctrl+Shift+G | 轉頭加傾身、只轉頭，或只傾身 |
 | PageDown 或 Ctrl+Shift+H | 繞世界的垂直軸，或繞鏡頭自己的垂直軸轉動 |
 
-所有按鍵都能在「設定」裡更改，可以套用到所有遊戲，也可以只改一款。如果你用手機或其他追蹤器，請在它自己的 App 裡重新置中。
+所有按鍵都能在 HeadStart 裡更改，除了重新置中鍵和 VR 鍵，其他按鍵也可以只為某一款遊戲更改。如果你用手機或其他追蹤器，請在它自己的 App 裡重新置中。
 
 ## 反作弊與多人遊戲
 

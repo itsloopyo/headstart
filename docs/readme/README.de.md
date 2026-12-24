@@ -54,16 +54,17 @@ Headtracker macht.
 |---|---|
 | End oder Ctrl+Shift+Y | Headtracking ein- oder ausschalten |
 | Delete oder Ctrl+Shift+R | Webcam oder VR-Headset neu zentrieren |
+| Home oder Ctrl+Shift+V | Zwischen VR und normalem Bild wechseln, sobald du VR einmal eingeschaltet hast |
 | ScrollLock oder Ctrl+Shift+B | Egoperspektive ein- oder ausschalten |
 | Insert oder Ctrl+Shift+U | Zielmodus wechseln |
 | PageUp oder Ctrl+Shift+G | Drehen und lehnen, nur drehen oder nur lehnen |
 | PageDown oder Ctrl+Shift+H | Um die Hochachse der Welt oder die der Kamera drehen |
 
-Auf deutschen Tastaturen heißen sie so: End = Ende, Delete = Entf, ScrollLock = Rollen,
-Insert = Einfg, PageUp = Bild auf, PageDown = Bild ab, Ctrl = Strg, Shift = Umschalt.
+Auf deutschen Tastaturen heißen sie so: End = Ende, Delete = Entf, Home = Pos1,
+ScrollLock = Rollen, Insert = Einfg, PageUp = Bild auf, PageDown = Bild ab, Ctrl = Strg, Shift = Umschalt.
 
-Du kannst alle in den Einstellungen ändern, für alle Spiele oder nur für eins. Wenn du ein Handy
-oder einen anderen Tracker nutzt, zentriere in dessen eigener App neu.
+Du kannst alle in HeadStart ändern und, bis auf die Tasten zum Neuzentrieren und für VR, auch nur für
+ein Spiel. Wenn du ein Handy oder einen anderen Tracker nutzt, zentriere in dessen eigener App neu.
 
 ## Anti-Cheat und Multiplayer
 

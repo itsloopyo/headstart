@@ -5,9 +5,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { loadDefaults, useDefaults } from "@/lib/defaults";
 import { listText, problemOf, t, type Told } from "@/lib/i18n";
 import { ipc, type DefaultsRow, type SettingsEdit, type SettingsView, type StartupView, type Value, type WebcamView } from "@/lib/ipc";
-import { defaultsValue } from "@/lib/options";
+import { bindingText, hotkeyRows } from "@/lib/options";
 import { clashText, findClash, keyText, parseKeyText } from "@/lib/recenter";
 import { changeSetting } from "@/lib/settings";
+import { onWindows } from "@/lib/system";
 import { useTip, type TipState } from "@/lib/tips";
 import type { CameraAsk } from "@/lib/webcam";
 import { Bubble } from "./Bubble";
@@ -22,9 +23,15 @@ export function recenterTip(key: string): string {
   return t("tip.recenter", { keys: listText(key.split(", "), "disjunction") });
 }
 
-/** The controls at the top of the rail, on every page: Auto inject, Auto webcam, 3D, Auto update and
- * Start with Windows, then the recenter key, the webcam to use, the ports and whose curves to use.
- * Auto inject, Auto webcam, 3D and the recenter key have a speech bubble beside each the first time
+/** The VR switch's first-start bubble, for the VR key's canonical text ("" is none). */
+export function vrTip(key: string): string {
+  if (key === "") return t("tip.vr_none");
+  return t("tip.vr", { keys: listText(key.split(", "), "disjunction") });
+}
+
+/** The controls at the top of the rail, on every page: Auto inject, Auto webcam, 3D, VR, Auto update
+ * and Start with Windows, then the recenter key, the webcam to use, the ports and whose curves to use.
+ * Auto inject, Auto webcam, 3D, VR and the recenter key have a speech bubble beside each the first time
  * Headstart opens. Once those bubbles are read and the question about the webcam is settled, the
  * send-off shows, until it is read. */
 export function AutoSwitches({
@@ -112,6 +119,22 @@ export function AutoSwitches({
               )
             }
           />
+          {onWindows() && (
+            <AutoSwitch
+              id="rail-vr"
+              label={t("auto.switch.vr.label")}
+              description={t("auto.switch.vr.help")}
+              on={settings.vr.enabled}
+              onChange={(on) => void change({ kind: "set", setting: { key: "vr_enabled", value: on } })}
+              bubble={
+                tour.tip === "vr" && (
+                  <Bubble id="rail-vr-tip" tour={tour}>
+                    {vrTip(settings.vr.key)}
+                  </Bubble>
+                )
+              }
+            />
+          )}
           {settings.stereo.unwritten && (
             <p role="alert" className="selectable px-3 pb-1 text-xs text-fault">
               <Failed lead="auto.switch.stereo.unwritten" why={settings.stereo.unwritten} />
@@ -187,7 +210,7 @@ function StartupSwitch() {
     <>
       <AutoSwitch
         id="rail-startup"
-        label={t(navigator.userAgent.includes("Windows") ? "auto.switch.startup.windows" : "auto.switch.startup.linux")}
+        label={t(onWindows() ? "auto.switch.startup.windows" : "auto.switch.startup.linux")}
         description={t("settings.startup.help")}
         note={startup?.other ? t("settings.startup.other", { path: startup.other }) : null}
         on={startup?.on ?? false}
@@ -210,13 +233,7 @@ function StartupSwitch() {
 
 /** Where the recenter key and a key in Defaults.ini fire on one press. */
 function defaultsClash(rows: DefaultsRow[], recenterKey: string): string | null {
-  const keys = rows
-    .filter((r) => r.codec.kind === "hotkeys")
-    .flatMap((r) => {
-      const value = defaultsValue(r);
-      return value.kind === "hotkeys" ? [{ id: r.id, bindings: value.value }] : [];
-    });
-  const clash = findClash(parseKeyText(recenterKey), keys);
+  const clash = findClash(parseKeyText(recenterKey), hotkeyRows(rows));
   return clash && clashText(clash, "defaults");
 }
 
@@ -245,6 +262,7 @@ function RecenterKey({ settings, tour }: { settings: SettingsView; tour: TipStat
     void run({ kind: "set", setting: { key: "recenter_key", value: keyText(value.value) } });
   };
   const clash = readable && defaultsClash(readable.rows, settings.recenter_key);
+  const vrClash = onWindows() ? findClash(bindings, [{ id: "vr_key", bindings: parseKeyText(settings.vr.key) }]) : null;
   const bubble = tour.tip === "recenter";
   return (
     <div
@@ -284,6 +302,11 @@ function RecenterKey({ settings, tour }: { settings: SettingsView; tour: TipStat
       {clash && (
         <p role="status" className="text-xs text-caution">
           {clash}
+        </p>
+      )}
+      {vrClash && (
+        <p role="status" className="text-xs text-caution">
+          {t("settings.vr.key.clash.recenter", { key: bindingText(vrClash.binding) })}
         </p>
       )}
       {defaults.error && (

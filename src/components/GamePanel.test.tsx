@@ -5,7 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { stereoOff } from "@/lib/testStereo";
+import { stereoOff, vrOff } from "@/lib/testStereo";
 import type { GameRow } from "@/lib/ipc";
 
 const ipcMock = vi.hoisted(() => ({
@@ -43,6 +43,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   act(() => root.unmount());
   container.remove();
 });
@@ -135,17 +136,22 @@ describe("a game's page", () => {
     expect(ipcMock.enableGame).not.toHaveBeenCalled();
   });
 
-  it("says 3D does not work in the game while 3D is on, where it does not", async () => {
-    const line = "3D does not work in this game yet.";
+  it.each([
+    ["3D", (enabled: boolean) => ({ stereo: { ...stereoOff(), enabled }, vr: vrOff() })],
+    ["VR", (enabled: boolean) => ({ stereo: stereoOff(), vr: { ...vrOff(), enabled } })],
+  ])("says %s does not work in the game while it is on, where it does not", async (name, view) => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    const line = `${name} does not work in this game yet.`;
     const info = game(null).info!;
-    const turn3d = async (enabled: boolean) => {
-      ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled } } });
+    const turn = async (enabled: boolean) => {
+      ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(enabled) });
       await act(() => loadSettings());
     };
-    await turn3d(false);
+    await turn(false);
     await render(game(null));
-    expect(container.textContent).not.toContain(line);
-    await turn3d(true);
+    expect(container.textContent).not.toContain("does not work in this game yet");
+    await turn(true);
+    expect(container.textContent!.split("does not work in this game yet")).toHaveLength(2);
     expect(container.textContent).toContain(line);
     await render(game(null, { info: { ...info, stereo: true } }));
     expect(container.textContent).not.toContain(line);
@@ -162,7 +168,7 @@ describe("a game's page", () => {
       const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [{ name: "stereo", off, failed: false }] };
       ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
     };
-    ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled: true } } });
+    ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled: true }, vr: vrOff() } });
     await act(() => loadSettings());
     found("the game draws with Direct3D12, and 3D needs Direct3D 11");
     await render(game(null, { info, backend_loaded: true }));

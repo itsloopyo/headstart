@@ -5,7 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { stereoOff } from "@/lib/testStereo";
+import { stereoOff, vrOff } from "@/lib/testStereo";
 import type { CameraInfo, SettingsView, StartupView, WebcamView } from "@/lib/ipc";
 
 const changeSetting = vi.hoisted(() => vi.fn());
@@ -16,9 +16,9 @@ vi.mock("@/lib/defaults", () => ({ useDefaults: () => ({ state: null, error: nul
 const listed = vi.hoisted(() => ({ cameras: [] as CameraInfo[] }));
 vi.mock("@/lib/cameras", () => ({ useCameras: () => ({ cameras: listed.cameras, error: null }), listCameras: () => undefined, relistCameras: () => undefined }));
 
-import { AutoSwitches, recenterTip } from "./AutoSwitch";
+import { AutoSwitches, recenterTip, vrTip } from "./AutoSwitch";
 import { t } from "@/lib/i18n";
-import { GAMES_TIP_READ, resetTips, SEND_OFF_READ, STEREO_TIP_READ, TIPS_READ, TRACKER_TIPS_READ } from "@/lib/tips";
+import { GAMES_TIP_READ, resetTips, SEND_OFF_READ, STEREO_TIP_READ, TIPS_READ, TRACKER_TIPS_READ, VR_TIP_READ } from "@/lib/tips";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -37,10 +37,12 @@ beforeEach(() => {
   // The test environment's localStorage keeps nothing; the window's WebView2 one does.
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
   resetTips();
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   act(() => root.unmount());
   container.remove();
@@ -59,11 +61,13 @@ const settings = (webcam: Partial<SettingsView["webcam"]> = {}) =>
     tracker_response: false,
     webcam: { camera: null, auto_start: true, send_port: null, ...webcam },
     stereo: stereoOff(),
+    vr: vrOff(),
   }) as SettingsView;
 /** The first-start bubbles are read, and with `sentOff` the send-off after them too. */
 const read = (sentOff = true) => {
   localStorage.setItem(TIPS_READ, "1");
   localStorage.setItem(STEREO_TIP_READ, "1");
+  localStorage.setItem(VR_TIP_READ, "1");
   localStorage.setItem(TRACKER_TIPS_READ, "1");
   localStorage.setItem(GAMES_TIP_READ, "1");
   if (sentOff) localStorage.setItem(SEND_OFF_READ, "1");
@@ -188,13 +192,13 @@ describe("the Auto inject and Auto webcam switches", () => {
     expect(bubble()).toBeNull();
   });
 
-  it("have the 3D switch below them, off until it is turned on and reset when it is turned off", async () => {
+  it("have the 3D and VR switches below them, 3D off until it is turned on and reset when it is turned off", async () => {
     read();
     await show(settings());
     const ids = [...container.querySelectorAll('[role="switch"]')].map((b) => b.getAttribute("aria-labelledby"));
-    expect(ids.slice(0, 3)).toEqual(["rail-auto-label", "rail-auto-webcam-label", "rail-stereo-label"]);
+    expect(ids.slice(0, 4)).toEqual(["rail-auto-label", "rail-auto-webcam-label", "rail-stereo-label", "rail-vr-label"]);
     expect(container.querySelector("#rail-stereo-label")!.textContent).toBe("3D");
-    expect(container.querySelector("#rail-stereo-desc")!.textContent).toBe("Draws games for a 3D display, 3D glasses or a VR headset.");
+    expect(container.querySelector("#rail-stereo-desc")!.textContent).toBe("Draws games for a 3D display or 3D glasses.");
     expect(sw("rail-stereo").getAttribute("aria-checked")).toBe("false");
     await click(sw("rail-stereo"));
     expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "stereo_enabled", value: true } });
@@ -202,6 +206,39 @@ describe("the Auto inject and Auto webcam switches", () => {
     expect(sw("rail-stereo").getAttribute("aria-checked")).toBe("true");
     await click(sw("rail-stereo"));
     expect(changeSetting).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "stereo_enabled" } });
+  });
+
+  it("turn VR on and off without touching 3D, and keep that it was turned off", async () => {
+    read();
+    await show(settings());
+    expect(container.querySelector("#rail-vr-label")!.textContent).toBe("VR");
+    expect(container.querySelector("#rail-vr-desc")!.textContent).toBe("Shows games in your VR headset.");
+    expect(sw("rail-vr").getAttribute("aria-checked")).toBe("false");
+    await click(sw("rail-vr"));
+    expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "vr_enabled", value: true } });
+    await show({ ...settings(), vr: { ...vrOff(), enabled: true } });
+    expect(sw("rail-vr").getAttribute("aria-checked")).toBe("true");
+    expect(sw("rail-stereo").getAttribute("aria-checked")).toBe("false");
+    await click(sw("rail-vr"));
+    expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "vr_enabled", value: false } });
+  });
+
+  it("have no VR switch on Linux, nor its bubble", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+    resetTips();
+    await show(settings());
+    expect(sw("rail-stereo")).not.toBeNull();
+    expect(sw("rail-vr")).toBeNull();
+    expect(bubble()!.textContent).toContain("1 of 6");
+    await click(button("Next"));
+    await click(button("Next"));
+    await click(button("Next"));
+    expect(bubble()!.textContent).toContain(recenterTip("Delete"));
+  });
+
+  it("name the VR key in its bubble, or say only what the switch does", () => {
+    expect(vrTip("Home, Ctrl+Shift+V")).toBe("Turn this on to play in your VR headset. After that, Home or Ctrl+Shift+V jumps between VR and flat while you play.");
+    expect(vrTip("")).toBe("Turn this on to play in your VR headset.");
   });
 
   it("say when the games were not given the 3D settings, and why", async () => {
@@ -212,7 +249,7 @@ describe("the Auto inject and Auto webcam switches", () => {
     // With 3D off too: the games' file still says it is on.
     for (const enabled of [true, false]) {
       await show({ ...settings(), stereo: { ...stereoOff(), enabled, unwritten } });
-      expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not pass your 3D settings on to your games.making C:\\R\\games: Access is denied.");
+      expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not pass your 3D and VR settings on to your games.making C:\\R\\games: Access is denied.");
     }
   });
 
@@ -267,21 +304,25 @@ describe("the Auto inject and Auto webcam switches", () => {
   it("shows a bubble beside each switch and then the recenter key, and remembers the switches' once the second is passed", async () => {
     await show(settings());
     expect(bubble()!.textContent).toContain(t("tip.inject"));
-    expect(bubble()!.textContent).toContain("1 of 6");
+    expect(bubble()!.textContent).toContain("1 of 7");
     expect(sw("rail-auto").parentElement!.parentElement!.contains(bubble())).toBe(true);
     expect(bubble()!.closest("[title]")).toBeNull();
     await click(button("Next"));
     expect(bubble()!.textContent).toContain(t("tip.webcam"));
-    expect(bubble()!.textContent).toContain("2 of 6");
+    expect(bubble()!.textContent).toContain("2 of 7");
     expect(sw("rail-auto-webcam").parentElement!.parentElement!.contains(bubble())).toBe(true);
     expect(sw("rail-auto-webcam").getAttribute("aria-describedby")).toContain("rail-auto-webcam-tip");
     expect(localStorage.getItem(TIPS_READ)).toBeNull();
     await click(button("Next"));
     expect(bubble()!.textContent).toContain(t("tip.stereo"));
-    expect(bubble()!.textContent).toContain("3 of 6");
+    expect(bubble()!.textContent).toContain("3 of 7");
+    await click(button("Next"));
+    expect(bubble()!.textContent).toContain(vrTip("Home, Ctrl+Shift+V"));
+    expect(bubble()!.textContent).toContain("4 of 7");
+    expect(sw("rail-vr").parentElement!.parentElement!.contains(bubble())).toBe(true);
     await click(button("Next"));
     expect(bubble()!.textContent).toContain(recenterTip("Delete"));
-    expect(bubble()!.textContent).toContain("4 of 6");
+    expect(bubble()!.textContent).toContain("5 of 7");
     expect(container.querySelector('[role="group"][aria-labelledby="rail-recenter-label"]')!.contains(bubble())).toBe(true);
     expect(container.querySelector('[role="group"]')!.getAttribute("aria-describedby")).toContain("rail-recenter-tip");
     expect(localStorage.getItem(TIPS_READ)).toBe("1");

@@ -30,7 +30,7 @@ use headstart_webcam::response::{Axes, Axis};
 use headstart_webcam::session::MoveFilter;
 use serde::{Deserialize, Serialize};
 
-use checked::{Amount, ArtIds, CountsPerDegree, CurveSide, Fov, GameKeys, LanguageCode, Port, RecenterKey, SendPort, Sensitivity};
+use checked::{Amount, AppKey, ArtIds, CountsPerDegree, CurveSide, Fov, GameKeys, LanguageCode, Port, SendPort, Sensitivity};
 use checked::{StereoDepth, StereoHudDepth, StereoPopOut};
 pub use checked::Players;
 pub use edit::{Edit, Key, Setting};
@@ -40,12 +40,13 @@ use view::StereoSet;
 use view::{MouseLookSet, TrackerSmoothingSet, TrackerSmoothingValues, WebcamSet};
 
 use crate::stereo::{self, Output, Stereo};
+use crate::vr::{self, Mode, Vr};
 
 /// Tauri's bundle identifier, which names the app data folders (tauri.conf.json).
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 22;
+pub const VERSION: i64 = 23;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# HeadStart's settings. HeadStart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -97,7 +98,7 @@ pub struct File {
     pub auto_mode: Option<bool>,
     /// The key that recenters the webcam, whichever app is in front.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub recenter_key: Option<RecenterKey>,
+    pub recenter_key: Option<AppKey>,
     /// True once the player puts the Games page's games in one list; missing is grouped by installed and not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub one_game_list: Option<bool>,
@@ -153,6 +154,8 @@ pub struct File {
     pub box_art: Option<BoxArtTable>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stereo: Option<StereoTable>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vr: Option<VrTable>,
 }
 
 /// Games drawn in 3D, for every game HeadStart is in at once.
@@ -172,7 +175,21 @@ pub struct StereoTable {
     pub hud_depth: Option<StereoHudDepth>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub swap_eyes: Option<bool>,
-    /// Missing is on. HeadStart's own, not one the games are told.
+}
+
+/// Games shown in a VR headset. Of these the games are told only whether it is on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VrTable {
+    /// Missing until the player first turns it on; missing is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
+    /// The key that jumps between VR and flat in a game.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<AppKey>,
+    /// Missing is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub headset_tracking: Option<bool>,
 }
@@ -533,9 +550,20 @@ impl File {
         }
     }
 
-    /// Whether a headset showing a game is player one's head tracker.
-    pub fn headset_tracking(&self) -> bool {
-        self.stereo.as_ref().and_then(|s| s.headset_tracking).unwrap_or(true)
+    pub fn vr(&self) -> Vr {
+        let unset = VrTable::default();
+        let v = self.vr.as_ref().unwrap_or(&unset);
+        Vr { enabled: v.enabled.unwrap_or(false), mode: v.mode.unwrap_or_default(), headset_tracking: v.headset_tracking.unwrap_or(true) }
+    }
+
+    /// Whether the player has ever turned VR on.
+    pub fn vr_tried(&self) -> bool {
+        self.vr.as_ref().is_some_and(|v| v.enabled.is_some())
+    }
+
+    /// The VR key's canonical text, `vr::DEFAULT_KEY` where the player set none.
+    pub fn vr_key(&self) -> &str {
+        self.vr.as_ref().and_then(|v| v.key.as_ref()).map_or(vr::DEFAULT_KEY, AppKey::get)
     }
 
     /// Which of the 3D settings with a Reset beside them the player set.
@@ -587,6 +615,9 @@ impl File {
         }
         if self.stereo.as_ref().is_some_and(|s| *s == StereoTable::default()) {
             self.stereo = None;
+        }
+        if self.vr.as_ref().is_some_and(|v| *v == VrTable::default()) {
+            self.vr = None;
         }
         if self.favourite_games.as_ref().is_some_and(|g| g.get().is_empty()) {
             self.favourite_games = None;
@@ -654,7 +685,13 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
         // 12 quiet_games, version 13 told_about_minimize, version 14 the name headlock for the webcam
         // engine hold, which is still read, version 15 test_updates, version 16 the webcam's share, version 17 firewall_warning,
         // version 18 the webcam's response, version 19 the tracker's response, version 20
-        // plugin_games, version 21 prerelease_games, and version 22 stereo, so a version 2 to 21 file reads as it stands.
+        // plugin_games, version 21 prerelease_games, version 22 stereo, and version 23 vr, which took the
+        // headset out of stereo. A version 2 to 21 file reads as it stands.
+        Some(toml::Value::Integer(22)) => {
+            if let Some(apart) = with_v22_headset_in_vr(table) {
+                return apart.try_into().map_err(|e: toml::de::Error| unreadable(e.to_string()));
+            }
+        }
         Some(toml::Value::Integer(v)) if (2..=VERSION).contains(v) => {}
         Some(toml::Value::Integer(1)) => {
             if let Some(without) = without_v1_webcam_tracker(table).map_err(unreadable)? {
@@ -676,6 +713,29 @@ fn without_v1_webcam_tracker(mut file: toml::Table) -> Result<Option<toml::Table
         Some(toml::Value::String(name)) if name == "headshot" || name == "mediapipe" => Ok(Some(file)),
         Some(other) => Err(format!("[webcam] tracker is {other}; in a version 1 file it is \"headshot\" or \"mediapipe\"")),
     }
+}
+
+/// A version 22 file has the VR headset in `[stereo]`, among the displays in `output`. Returns the
+/// file with it in `[vr]`, or None when it has none and reads as it stands.
+fn with_v22_headset_in_vr(mut file: toml::Table) -> Option<toml::Table> {
+    let stereo = file.get_mut("stereo")?.as_table_mut()?;
+    let mut vr = toml::Table::new();
+    let mode = match stereo.get("output").and_then(toml::Value::as_str) {
+        Some("openxr") => Some("inside"),
+        Some("steamvr") => Some("screen"),
+        _ => None,
+    };
+    if let Some(mode) = mode {
+        stereo.remove("output");
+        vr.insert("mode".into(), mode.into());
+        vr.extend(stereo.remove_entry("enabled"));
+    }
+    vr.extend(stereo.remove_entry("headset_tracking"));
+    if vr.is_empty() {
+        return None;
+    }
+    file.insert("vr".into(), vr.into());
+    Some(file)
 }
 
 /// The settings Headstart runs on, with the bytes last read from or written to the file.
@@ -742,9 +802,14 @@ impl Store {
         stereo::file_in(self.path.parent().expect("settings.toml is in a folder"))
     }
 
+    /// VR is on Windows only, and a settings.toml brought to Linux may still have it on.
+    fn tell_games(&self, file: &File) -> Result<(), String> {
+        stereo::put(&self.stereo_path(), &file.stereo(), cfg!(windows) && file.vr().enabled)
+    }
+
     /// Has the games' file of the 3D settings hold these. Why it could not shows in the view.
     pub fn write_stereo(&mut self) -> Result<(), String> {
-        let put = stereo::put(&self.stereo_path(), &self.file.stereo());
+        let put = self.tell_games(&self.file);
         self.stereo_unwritten = put.as_ref().err().cloned();
         put
     }
@@ -764,12 +829,12 @@ impl Store {
         let reread = parse(&text, &self.path).map_err(|e| failed(format!("HeadStart wrote settings it could not read back: {e}")))?;
         assert_eq!(reread, file, "settings.toml reads back as written");
         if edit.touches_stereo() {
-            stereo::put(&self.stereo_path(), &file.stereo()).map_err(failed)?;
+            self.tell_games(&file).map_err(failed)?;
         }
         // `now` was the file a moment ago, so with the same text there is nothing to write.
         if self.bytes.as_deref() != Some(text.as_bytes()) {
             if let Err(e) = self.write(&text) {
-                let back = if edit.touches_stereo() { stereo::put(&self.stereo_path(), &self.file.stereo()) } else { Ok(()) };
+                let back = if edit.touches_stereo() { self.tell_games(&self.file) } else { Ok(()) };
                 return Err(failed(match back {
                     Ok(()) => e,
                     Err(back) => format!("{e}; and {back}"),

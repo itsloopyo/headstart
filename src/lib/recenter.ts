@@ -5,7 +5,7 @@ import { t, type Key } from "./i18n";
 import type { Binding } from "./ipc";
 import { bindingText } from "./options";
 
-/** Reads the recenter key's text, the in-game keys' list syntax ("Home, Ctrl+Shift+R"). */
+/** Reads the text of a key of HeadStart's own, the in-game keys' list syntax ("Home, Ctrl+Shift+R"). */
 export function parseKeyText(text: string): Binding[] {
   return text
     .split(",")
@@ -47,16 +47,16 @@ const CLASH: Record<string, { defaults: Key; game: Key }> = {
   FirstPersonKey: { defaults: "recenter.clash.defaults.FirstPersonKey", game: "recenter.clash.game.FirstPersonKey" },
 };
 
-/** A key row the recenter key clashes with: the row's id and its binding that clashes. */
+/** A key row one of HeadStart's own keys clashes with: the row's id and its binding that clashes. */
 interface Clash {
   id: string;
   binding: Binding;
 }
 
-/** The first row whose keys a press of the recenter key also fires. */
-export function findClash(recenter: Binding[], rows: { id: string; bindings: Binding[] }[]): Clash | null {
+/** The first row whose keys a press of one of `own` also fires. */
+export function findClash(own: Binding[], rows: { id: string; bindings: Binding[] }[]): Clash | null {
   for (const row of rows) {
-    const binding = row.bindings.find((b) => recenter.some((r) => clashes(r, b)));
+    const binding = row.bindings.find((b) => own.some((o) => clashes(o, b)));
     if (binding) return { id: row.id, binding };
   }
   return null;

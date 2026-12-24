@@ -508,7 +508,7 @@ void TestPresenter() {
 // What HeadStart shows in a headset (crates/headstart-headset): the picture by its handle, both eyes at full width.
 void TestShared() {
     std::printf("-- the picture shared with HeadStart\n");
-    Game g("Enabled=true\nOutput=headset\nDepth=2.5\n");
+    Game g("Enabled=false\nHeadset=true\nDepth=2.5\n");
     const std::optional<Plan> plan = g.presenter->Begin(1.0);
     g.Draw({Step::Left, Step::Hud, Step::Right}, plan->slot);
     CHECK(g.Show());
@@ -535,9 +535,41 @@ void TestShared() {
     const Image menu = g.gpu.Read(picture.Get());
     CHECK(Same(menu.At(40, 20), {0, 200, 0}) && Same(menu.At(kW + 40, 20), {0, 200, 0}));
 
+    // A 3D display beside the headset: each has the picture it takes, and only the display's eyes are swapped.
+    struct Beside {
+        const char* output;
+        Px at20, at60;
+        bool flatDrawn;
+    };
+    for (const Beside& b : {Beside{"half-side-by-side", kBlue, kRed, true}, Beside{"row-interleaved", kBlue, kBlue, false}}) {
+        g.Set((std::string("Enabled=true\nHeadset=true\nSwapEyes=true\nDepth=2.5\nOutput=") + b.output + "\n").c_str());
+        g.Draw({Step::Left, Step::Hud, Step::Right}, g.presenter->Begin(1.0)->slot);
+        CHECK(g.Show());
+        const Image window = g.gpu.Read(g.screen.Get()), worn = g.gpu.Read(picture.Get());
+        CHECK(Same(window.At(20, 20), b.at20) && Same(window.At(60, 20), b.at60));
+        CHECK(Same(worn.At(40, 20), kRed) && Same(worn.At(kW + 40, 20), kBlue));
+        g.Paint({0, 200, 0});
+        CHECK(g.Show() == b.flatDrawn);
+        CHECK(Same(g.gpu.Read(picture.Get()).At(kW + 40, 20), {0, 200, 0}));
+    }
+
+    // Full width puts both eyes together a second time, swapped, for a window of its own.
+    g.Set("Enabled=true\nHeadset=true\nSwapEyes=true\nDepth=2.5\nOutput=full-side-by-side\n");
+    g.Draw({Step::Left, Step::Hud, Step::Right}, g.presenter->Begin(1.0)->slot);
+    g.Show();
+    const Image worn = g.gpu.Read(picture.Get());
+    CHECK(Same(worn.At(40, 20), kRed) && Same(worn.At(kW + 40, 20), kBlue));
+
+    const std::uint64_t last = shared->frames;
     g.Set("Enabled=true\nOutput=red-cyan\n");
     g.Show();
-    CHECK(shared->handle == 0 && shared->frames == frames + 1);
+    CHECK(shared->handle == 0 && shared->frames == last);
+    // Neither is wanted any more.
+    g.Set("Enabled=true\nHeadset=true\n");
+    g.Show();
+    CHECK(shared->handle != 0 && g.presenter->Wanted());
+    g.Set("Enabled=false\n");
+    CHECK(!g.Show() && shared->handle == 0 && !g.presenter->Wanted());
     UnmapViewOfFile(shared);
     CloseHandle(mapping);
     CHECK(g.presenter->Failure().empty());
@@ -1755,7 +1787,7 @@ void TestResized12() {
 // HeadStart opens the headset's picture on a Direct3D 11 device of its own, whatever the game draws with.
 void TestShared12() {
     std::printf("-- a Direct3D 12 game's picture shared with HeadStart\n");
-    Game12 g("Enabled=true\nOutput=headset\nDepth=2.5\n");
+    Game12 g("Headset=true\nDepth=2.5\n");
     const auto eyes = g.gpu12.Texture(Game12::Eyes(false));
     Pictures12 p;
     p.eyes = eyes.Get();
@@ -1799,12 +1831,13 @@ void TestScreens() {
 
 void TestSettings() {
     std::printf("-- stereo.settings\n");
-    CHECK(Parse("") == Settings{} && !Parse("").enabled);
+    CHECK(Parse("") == Settings{} && !Parse("").On());
+    CHECK(Parse("Headset=true\n").On() && !Parse("Headset=true\n").enabled && Parse("Enabled=true\n").On() && !Parse("Enabled=true\n").headset);
     const Settings s = Parse("; 3D\r\n[Stereo]\r\nEnabled=true\r\nOutput=top-bottom\r\nDepth=3.5\r\nPopOut=0.5\r\nHudDepth=-1\r\nSwapEyes=true\r\n");
     CHECK(s.enabled && s.output == Output::TopBottom && Near(s.depth, 3.5) && Near(s.popOut, 0.5) && Near(s.hudDepth, -1) && s.swapEyes);
-    for (const Output o : {Output::HalfSideBySide, Output::FullSideBySide, Output::TopBottom, Output::RowInterleaved, Output::RedCyan, Output::Headset})
+    for (const Output o : {Output::HalfSideBySide, Output::FullSideBySide, Output::TopBottom, Output::RowInterleaved, Output::RedCyan})
         CHECK(OutputNamed(OutputName(o)) == o);
-    for (const char* bad : {"Enabled=yes", "Output=3dtv", "Depth=0", "Depth=nan", "Depth=2x", "PopOut=9", "Colour=red", "Enabled"})
+    for (const char* bad : {"Enabled=yes", "Output=3dtv", "Output=headset", "Headset=1", "Depth=0", "Depth=nan", "Depth=2x", "PopOut=9", "Colour=red", "Enabled"})
         CHECK(Throws([&] { Parse(bad); }));
 
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / (L"uht-stereo-" + std::to_wstring(GetCurrentProcessId()));

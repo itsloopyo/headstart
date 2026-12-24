@@ -59,7 +59,7 @@ public:
     Stereo(const Stereo&) = delete;
     Stereo& operator=(const Stereo&) = delete;
 
-    // Whether the player has 3D on and nothing has stopped it. Any thread.
+    // Whether the player has 3D or VR on and nothing has stopped it. Any thread.
     bool Wanted();
     // 3D is off for good, for `why`, which will not change while the game runs. Any thread; said once.
     void Refuse(const std::string& why);

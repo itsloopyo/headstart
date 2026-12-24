@@ -47,7 +47,8 @@ void Take(Settings& s, int line, std::string_view key, std::string_view value) {
         const std::optional<Output> output = OutputNamed(value);
         if (!output) Fail(line, "'" + std::string(value) + "' is no 3D output");
         s.output = *output;
-    } else if (key == "Depth") s.depth = Number(line, value, kMinDepth, kMaxDepth);
+    } else if (key == "Headset") s.headset = Bool(line, value);
+    else if (key == "Depth") s.depth = Number(line, value, kMinDepth, kMaxDepth);
     else if (key == "PopOut") s.popOut = Number(line, value, kMinPopOut, kMaxPopOut);
     else if (key == "HudDepth") s.hudDepth = Number(line, value, kMinHudDepth, kMaxHudDepth);
     else if (key == "SwapEyes") s.swapEyes = Bool(line, value);
@@ -121,10 +122,11 @@ Settings SettingsWatch::Now() {
         return settings_;
     }
     if (!(settings_ == before)) {
-        if (settings_.enabled)
-            log::Line("3d: on, %s, depth %.1f%% of the width, pop-out %.2f, HUD %.1f%%%s", OutputName(settings_.output), settings_.depth,
-                      settings_.popOut, settings_.hudDepth, settings_.swapEyes ? ", eyes swapped" : "");
-        else if (before.enabled) log::Line("3d: off");
+        if (settings_.On())
+            log::Line("3d: on, %s%s, depth %.1f%% of the width, pop-out %.2f, HUD %.1f%%%s", settings_.enabled ? OutputName(settings_.output) : "",
+                      !settings_.headset ? "" : settings_.enabled ? " and a headset" : "for a headset", settings_.depth, settings_.popOut,
+                      settings_.hudDepth, settings_.enabled && settings_.swapEyes ? ", eyes swapped" : "");
+        else if (before.On()) log::Line("3d: off");
     }
     return settings_;
 }

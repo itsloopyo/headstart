@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! Games in a VR headset (headstart_headset), while 3D is on for one and a game has head tracking
-//! on, in one of two ways.
+//! Games in a VR headset (headstart_headset), while VR is on and a game has head tracking on, in one
+//! of two ways.
 //!
 //! Through SteamVR the game's picture is on a screen in the headset. The headset is then player
 //! one's tracker: its poses go to HeadStart's own tracker port, as the webcam's do, and the webcam
@@ -26,7 +26,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::priority::HighPriority;
-use crate::stereo::Output;
+use crate::vr::Mode;
 use crate::{applog, webcam, App};
 
 /// How games come into the headset.
@@ -181,6 +181,8 @@ pub struct Slot {
     centre: Kept,
     /// HeadStart is about to exit, so nothing starts again.
     closed: bool,
+    /// VR was turned off since the last look, and may be on again by the next.
+    turned_off: bool,
 }
 
 impl Slot {
@@ -207,6 +209,12 @@ impl Slot {
     /// The game in the headset that the list of games leaves out.
     pub fn windowless(&self) -> Option<u32> {
         self.windowless.filter(|pid| self.shown() == Some(*pid))
+    }
+
+    /// VR was turned off: the next look leaves the headset, which the player may be turning off and on
+    /// to have it start over.
+    pub fn turned_off(&mut self) {
+        self.turned_off = true;
     }
 
     /// HeadStart is done with this game, so it leaves the screen at the next look even though it
@@ -282,14 +290,13 @@ struct Wanted {
 
 /// None while nothing is to be shown in a headset.
 fn wanted(state: &App) -> Option<Wanted> {
-    let stereo = state.settings_with(|f| f.stereo()).ok()?;
-    if !cfg!(windows) || !stereo.enabled {
+    let vr = state.settings_with(|f| f.vr()).ok()?;
+    if !cfg!(windows) || !vr.enabled {
         return None;
     }
-    let way = match stereo.output {
-        Output::Steamvr => Way::Screen((Ipv4Addr::LOCALHOST, state.tracker.lock().port).into()),
-        Output::Openxr => Way::Inside,
-        _ => return None,
+    let way = match vr.mode {
+        Mode::Screen => Way::Screen((Ipv4Addr::LOCALHOST, state.tracker.lock().port).into()),
+        Mode::Inside => Way::Inside,
     };
     let mut games: Vec<u32> = state.relays.lock().keys().copied().collect();
     games.extend(state.headset.lock().windowless().filter(|pid| !games.contains(pid)));
@@ -301,7 +308,7 @@ fn wanted(state: &App) -> Option<Wanted> {
 /// the headset itself waits for another tracker, which it follows once that one goes quiet.
 fn claims(state: &App) -> bool {
     let on_screen = |slot: &Slot| matches!(slot.running, Some(Holder::Screen(_))) && slot.shows_a_game();
-    state.settings_with(|f| f.headset_tracking()).unwrap_or(false) && on_screen(&state.headset.lock()) && state.tracker.lock().receivers[0].is_some()
+    state.settings_with(|f| f.vr().headset_tracking).unwrap_or(false) && on_screen(&state.headset.lock()) && state.tracker.lock().receivers[0].is_some()
 }
 
 /// When the headset last had the say over player one's head, `now` while it does: as their tracker,
@@ -335,7 +342,8 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted, Kept) -> Result<Holder, St
     let wanted = wanted(state);
     {
         let mut slot = state.headset.lock();
-        if slot.running.as_ref().is_some_and(|h| wanted.as_ref().is_none_or(|w| w.way != h.way())) {
+        let off = std::mem::take(&mut slot.turned_off);
+        if off || slot.running.as_ref().is_some_and(|h| wanted.as_ref().is_none_or(|w| w.way != h.way())) {
             slot.stop(state);
         }
         if slot.ending.as_mut().is_some_and(|(h, _)| h.ended()) {
@@ -489,14 +497,14 @@ fn start(_: &Wanted, _: Kept) -> Result<Holder, String> {
     unreachable!("a headset is wanted on Windows alone")
 }
 
-/// What the 3D settings say of the headset. `reason` is English: SteamVR's own, the OpenXR
+/// What the VR settings say of the headset. `reason` is English: SteamVR's own, the OpenXR
 /// runtime's, Windows' or HeadStart's.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HeadsetView {
     /// Games are not shown in a headset on this system.
     WindowsOnly,
-    /// The 3D switch is off.
+    /// The VR switch is off.
     Off,
     NotInstalled,
     NotRunning,
@@ -568,11 +576,11 @@ impl HeadsetView {
 }
 
 fn view(state: &App, registry: impl FnOnce() -> Result<PathBuf, String>) -> Result<HeadsetView, String> {
-    let stereo = state.settings_with(|f| f.stereo())?;
+    let vr = state.settings_with(|f| f.vr())?;
     if !cfg!(windows) {
         return Ok(HeadsetView::WindowsOnly);
     }
-    if !stereo.enabled {
+    if !vr.enabled {
         return Ok(HeadsetView::Off);
     }
     let slot = state.headset.lock();
@@ -583,7 +591,7 @@ fn view(state: &App, registry: impl FnOnce() -> Result<PathBuf, String>) -> Resu
         return Ok(failed);
     }
     drop(slot);
-    if stereo.output == Output::Openxr {
+    if vr.mode == Mode::Inside {
         return Ok(HeadsetView::Waiting);
     }
     before_a_game(&registry()?)
@@ -627,11 +635,11 @@ mod tests {
         app.change_settings(&Edit::Set { setting }).unwrap();
     }
 
-    /// 3D on for a headset, with a game on.
+    /// VR on for a screen in the headset, with a game on.
     fn playing() -> App {
         let app = auto_app();
-        set(&app, Setting::StereoOutput(Output::Steamvr));
-        set(&app, Setting::StereoEnabled(true));
+        set(&app, Setting::VrMode(Mode::Screen));
+        set(&app, Setting::VrEnabled(true));
         turn_on(&app);
         app
     }
@@ -688,21 +696,23 @@ mod tests {
     }
 
     #[test]
-    fn steamvr_is_looked_for_only_with_3d_on_for_a_headset_and_a_game_on() {
+    fn steamvr_is_looked_for_only_with_vr_on_for_a_screen_and_a_game_on() {
         let app = auto_app();
         let nothing = |app: &App| step_with(app, |w, _| panic!("looked for SteamVR: {w:?}"));
         turn_on(&app);
         nothing(&app);
+        set(&app, Setting::VrMode(Mode::Screen));
+        nothing(&app);
         set(&app, Setting::StereoEnabled(true));
         nothing(&app);
-        set(&app, Setting::StereoOutput(Output::Steamvr));
+        set(&app, Setting::VrEnabled(true));
         assert_eq!(wanted(&app).map(|w| w.games), Some(vec![GAME]));
         app.relays.lock().clear();
         nothing(&app);
     }
 
     #[test]
-    fn a_headset_with_a_game_on_its_screen_is_player_one_s_tracker_until_3d_goes_off() {
+    fn a_headset_with_a_game_on_its_screen_is_player_one_s_tracker_until_vr_goes_off() {
         let app = playing();
         set(&app, Setting::TrackerSmoothingPlayer { player: 1, on: true });
         let seen = Arc::new(Steamvr::default());
@@ -719,12 +729,12 @@ mod tests {
         app.headset.lock().recenter();
         until("the key recenters the headset", || yaw(&app).is_some_and(|yaw| yaw.abs() < 1e-3));
 
-        set(&app, Setting::StereoEnabled(false));
+        set(&app, Setting::VrEnabled(false));
         look(&app, &seen);
         assert!(!app.headset.lock().tracking());
         until("SteamVR is left", || !joined(&seen));
         assert_eq!(app.backend_smoothing().unwrap().players, [1]);
-        assert_eq!(view(&app, || panic!("3D is off")), Ok(HeadsetView::Off));
+        assert_eq!(view(&app, || panic!("VR is off")), Ok(HeadsetView::Off));
     }
 
     #[test]
@@ -799,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn a_game_s_centre_goes_with_it_and_not_with_3d_or_its_window() {
+    fn a_game_s_centre_goes_with_it_and_not_with_vr_or_its_window() {
         let app = playing();
         let seen = Arc::new(Steamvr::default());
         let kept = || app.headset.lock().centre.lock().unwrap().map(|c| c.pid());
@@ -808,10 +818,10 @@ mod tests {
         let first = *seen.placed.lock().unwrap();
         *seen.head.lock().unwrap() = TURNED;
 
-        set(&app, Setting::StereoEnabled(false));
+        set(&app, Setting::VrEnabled(false));
         look(&app, &seen);
         until("SteamVR is left", || !joined(&seen));
-        set(&app, Setting::StereoEnabled(true));
+        set(&app, Setting::VrEnabled(true));
         until_shown_again(&app, &seen);
         follow_relays(&app, &KeptAtListing::of(&app), &mut []);
         look(&app, &seen);
@@ -869,7 +879,7 @@ mod tests {
     #[test]
     fn a_headset_that_is_not_followed_only_shows_the_game() {
         let app = playing();
-        set(&app, Setting::StereoHeadsetTracking(false));
+        set(&app, Setting::VrHeadsetTracking(false));
         let seen = Arc::new(Steamvr::default());
         look(&app, &seen);
         until_shown(&app);
@@ -879,7 +889,7 @@ mod tests {
         assert!(!claims(&app) && !app.headset.lock().tracking());
         std::thread::sleep(Duration::from_millis(100));
         assert!(app.tracker.lock().receivers[0].as_ref().unwrap().latest().is_none());
-        app.change_settings(&Edit::Reset { key: Key::StereoHeadsetTracking }).unwrap();
+        app.change_settings(&Edit::Reset { key: Key::VrHeadsetTracking }).unwrap();
         look(&app, &seen);
         assert!(app.headset.lock().tracking());
     }
@@ -915,10 +925,10 @@ mod tests {
         assert_eq!(unsafe { GetPriorityClass(GetCurrentProcess()) }, HIGH_PRIORITY_CLASS);
         look(&app, &seen);
         assert!(held());
-        set(&app, Setting::StereoHeadsetTracking(false));
+        set(&app, Setting::VrHeadsetTracking(false));
         look(&app, &seen);
         assert!(!held(), "the headset only shows the game");
-        app.change_settings(&Edit::Reset { key: Key::StereoHeadsetTracking }).unwrap();
+        app.change_settings(&Edit::Reset { key: Key::VrHeadsetTracking }).unwrap();
         until_tracking(&app, &seen);
         assert!(held());
         end(&app);
@@ -950,6 +960,24 @@ mod tests {
     }
 
     #[test]
+    fn vr_turned_off_and_on_between_two_looks_has_the_headset_start_over() {
+        let app = playing();
+        let seen = Arc::new(Steamvr::default());
+        look(&app, &seen);
+        until_shown(&app);
+        set(&app, Setting::VrMode(Mode::Screen));
+        look(&app, &seen);
+        assert!(app.headset.lock().running.is_some(), "another change leaves it running");
+        set(&app, Setting::VrEnabled(false));
+        set(&app, Setting::VrEnabled(true));
+        look(&app, &seen);
+        assert!(app.headset.lock().running.is_none(), "the one before is told to stop, and none starts beside it");
+        until_shown_again(&app, &seen);
+        look(&app, &seen);
+        assert!(app.headset.lock().shows_a_game(), "and it stays up");
+    }
+
+    #[test]
     fn a_steamvr_that_does_not_answer_holds_up_no_look_and_none_starts_beside_it() {
         let app = playing();
         let seen = Arc::new(Steamvr::default());
@@ -962,11 +990,11 @@ mod tests {
             assert!(asked.elapsed() < Duration::from_secs(1), "{what} took {:?}", asked.elapsed());
         };
         let beside = |app: &App| step_with(app, |_, _| panic!("started beside the one that has not ended"));
-        set(&app, Setting::StereoEnabled(false));
-        soon("turning 3D off", &|| look(&app, &seen));
+        set(&app, Setting::VrEnabled(false));
+        soon("turning VR off", &|| look(&app, &seen));
         assert!(joined(&seen) && !app.headset.lock().tracking() && !claims(&app));
-        set(&app, Setting::StereoEnabled(true));
-        soon("turning 3D on again", &|| beside(&app));
+        set(&app, Setting::VrEnabled(true));
+        soon("turning VR on again", &|| beside(&app));
         assert_eq!(app.headset.lock().failed, None, "it has not had long to end yet");
         app.headset.lock().ending.as_mut().unwrap().1 -= LATE;
         beside(&app);
@@ -985,7 +1013,7 @@ mod tests {
             until_shown(&app);
             seen.hang();
             if off_first {
-                set(&app, Setting::StereoEnabled(false));
+                set(&app, Setting::VrEnabled(false));
                 look(&app, &seen);
             }
             let asked = Instant::now();
@@ -994,7 +1022,7 @@ mod tests {
             assert!(took >= EXIT_WAIT && took < EXIT_WAIT + Duration::from_secs(1), "{took:?}");
             // The update it was to exit for did not go in.
             go_on(&app);
-            set(&app, Setting::StereoEnabled(true));
+            set(&app, Setting::VrEnabled(true));
             step_with(&app, |_, _| panic!("started beside the one that has not ended"));
             seen.answer_again();
             until_shown_again(&app, &seen);
@@ -1120,9 +1148,9 @@ mod tests {
         assert_eq!(state().source.as_deref(), Some(from.as_str()), "nothing from the headset");
 
         // Turned off and on again within the ten seconds.
-        set(&app, Setting::StereoEnabled(false));
+        set(&app, Setting::VrEnabled(false));
         look(&app, &seen);
-        set(&app, Setting::StereoEnabled(true));
+        set(&app, Setting::VrEnabled(true));
         until_shown_again(&app, &seen);
         std::thread::sleep(LISTEN);
         look(&app, &seen);
@@ -1137,9 +1165,9 @@ mod tests {
         until_shown(&app);
         until_tracking(&app, &seen);
         std::thread::sleep(Duration::from_millis(50));
-        set(&app, Setting::StereoEnabled(false));
+        set(&app, Setting::VrEnabled(false));
         look(&app, &seen);
-        set(&app, Setting::StereoEnabled(true));
+        set(&app, Setting::VrEnabled(true));
         until_shown_again(&app, &seen);
         std::thread::sleep(LISTEN);
         look(&app, &seen);
@@ -1158,11 +1186,11 @@ mod tests {
         assert_eq!(kinds, [r#"{"kind":"not_running"}"#, r#"{"kind":"showing","pid":5,"other_tracker":true}"#, r#"{"kind":"failed","reason":"why"}"#, r#"{"kind":"other_version"}"#, r#"{"kind":"not_answering"}"#]);
     }
 
-    /// 3D on for a headset that the player is inside the game with, and the game `pid` on.
+    /// VR on with the player inside the game, and the game `pid` on.
     fn playing_inside(pid: u32) -> App {
         let app = auto_app();
-        set(&app, Setting::StereoOutput(Output::Openxr));
-        set(&app, Setting::StereoEnabled(true));
+        set(&app, Setting::VrMode(Mode::Inside));
+        set(&app, Setting::VrEnabled(true));
         turn_on_game(&app, pid);
         app
     }
@@ -1249,11 +1277,11 @@ mod tests {
             assert!(slot.shows_a_game() && slot.priority.is_some());
             assert!(!slot.tracking(), "no pose goes to the tracker port");
         }
-        // VR failed in the game, and its 3D goes on.
+        // Being inside failed in the game, and its picture for a screen goes on.
         v.show_to_nobody_inside();
         assert_eq!((says(&v.app), v.claimed()), (HeadsetView::OnScreen { pid: v.pid }, false));
 
-        set(&v.app, Setting::StereoEnabled(false));
+        set(&v.app, Setting::VrEnabled(false));
         assert_eq!(says(&v.app), HeadsetView::Off);
         v.headset.run_free();
         until("the runtime is left", || {
@@ -1328,7 +1356,7 @@ mod tests {
         look(&app, &seen);
         until_shown(&app);
         headset.run_free();
-        set(&app, Setting::StereoOutput(Output::Openxr));
+        set(&app, Setting::VrMode(Mode::Inside));
         until("the player's headset is looked for through OpenXR", || {
             step_with(&app, |w, _| {
                 assert!(!joined(&seen), "SteamVR was still joined");
@@ -1336,7 +1364,7 @@ mod tests {
             });
             says(&app) == HeadsetView::OnScreen { pid: process.id() }
         });
-        set(&app, Setting::StereoOutput(Output::Steamvr));
+        set(&app, Setting::VrMode(Mode::Screen));
         until("the game is on SteamVR's screen again", || {
             if app.headset.lock().ending.is_none() && app.headset.lock().running.as_ref().is_some_and(|h| h.way() == Way::Inside) {
                 headset.assert_right();
@@ -1359,9 +1387,9 @@ mod tests {
         until("the game is in the headset", || says(&app) == HeadsetView::OnScreen { pid: process.id() });
         headset.script(|s| s.hangs = true);
         std::thread::sleep(Duration::from_millis(100));
-        set(&app, Setting::StereoEnabled(false));
+        set(&app, Setting::VrEnabled(false));
         look_inside(&app, &headset);
-        set(&app, Setting::StereoEnabled(true));
+        set(&app, Setting::VrEnabled(true));
         let beside = |app: &App| step_with(app, |_, _| panic!("started beside the one that has not ended"));
         beside(&app);
         assert_eq!(app.headset.lock().failed, None, "it has not had long to end yet");
@@ -1381,8 +1409,8 @@ mod tests {
     #[test]
     fn a_runtime_is_not_asked_for_a_headset_before_a_game_is_on() {
         let app = auto_app();
-        set(&app, Setting::StereoOutput(Output::Openxr));
-        set(&app, Setting::StereoEnabled(true));
+        set(&app, Setting::VrMode(Mode::Inside));
+        set(&app, Setting::VrEnabled(true));
         step_with(&app, |w, _| panic!("looked for a headset: {w:?}"));
         assert_eq!(says(&app), HeadsetView::Waiting);
     }

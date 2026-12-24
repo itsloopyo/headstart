@@ -15,20 +15,26 @@
 // The player's 3D settings. Headstart keeps them for every game at once in stereo.settings, among the
 // games' own files (paths.h) because that is the one folder of Headstart's a game in Flatpak sees, and
 // writes it whenever one changes. A game reads it again when it does, so the switch and the sliders
-// work while the game runs. No file is 3D off.
+// work while the game runs. No file is 3D and VR off.
 namespace uht::stereo {
 
 struct Settings {
+    // The game's window is drawn for a 3D display, which takes `output`.
     bool enabled = false;
     Output output = Output::HalfSideBySide;
+    // Each eye's picture goes to HeadStart's app for a VR headset, whatever the window shows.
+    bool headset = false;
     // Percent of the picture's width between the eyes' pictures of the far distance.
     double depth = 2.0;
     // How many times the game's own distance the screen sits at: more brings more out of it.
     double popOut = 1.0;
     // Percent of the picture's width between the eyes' pictures of the HUD. Below 0 is in front of the screen.
     double hudDepth = 0.0;
+    // For a display that has the eyes the wrong way round. A headset never has.
     bool swapEyes = false;
 
+    // The game is drawn for each eye.
+    bool On() const { return enabled || headset; }
     bool operator==(const Settings&) const = default;
 };
 

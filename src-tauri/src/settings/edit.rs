@@ -10,12 +10,13 @@ use headstart_webcam::response::Axis;
 use headstart_webcam::session::MoveFilter;
 use serde::Deserialize;
 
-use super::checked::{Amount, CountsPerDegree, CurveSide, Fov, GameKey, LanguageCode, Players, Port, RecenterKey, SendPort, Sensitivity};
+use super::checked::{Amount, AppKey, CountsPerDegree, CurveSide, Fov, GameKey, LanguageCode, Players, Port, SendPort, Sensitivity};
 use super::checked::{StereoDepth, StereoHudDepth, StereoPopOut};
-use super::StereoTable;
+use super::{StereoTable, VrTable};
 use super::{BoxArtTable, File, MouseLookTable, TrackerSmoothing, TrackerTable, WebcamAxisResponse, WebcamSmoothing, WebcamTable};
 use crate::boxart::RawArtId;
 use crate::stereo::Output;
+use crate::vr::Mode;
 
 /// One change to one setting, as the page sends it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -90,7 +91,12 @@ pub enum Setting {
     StereoPopOut(f64),
     StereoHudDepth(f64),
     StereoSwapEyes(bool),
-    StereoHeadsetTracking(bool),
+    /// Whether games are shown in a VR headset. Off is kept as such, as `vr::watch` goes by whether
+    /// it was ever on.
+    VrEnabled(bool),
+    VrMode(Mode),
+    VrKey(String),
+    VrHeadsetTracking(bool),
     /// Keeps this game's old standalone head tracking mod beside Headstart, by the catalog's
     /// game key.
     KeepOldMod(String),
@@ -157,7 +163,9 @@ pub enum Key {
     StereoPopOut,
     StereoHudDepth,
     StereoSwapEyes,
-    StereoHeadsetTracking,
+    VrMode,
+    VrKey,
+    VrHeadsetTracking,
     /// Offers again to uninstall this game's old standalone mod.
     KeepOldMod { game: String },
     BoxArtAsk,
@@ -193,7 +201,7 @@ impl Edit {
         )
     }
 
-    /// The 3D settings every game reads from a file of their own (`crate::stereo`).
+    /// The 3D settings every game reads from a file of their own (`crate::stereo`), and whether VR is on.
     pub fn touches_stereo(&self) -> bool {
         matches!(
             self,
@@ -204,6 +212,7 @@ impl Edit {
                     | Setting::StereoPopOut(_)
                     | Setting::StereoHudDepth(_)
                     | Setting::StereoSwapEyes(_)
+                    | Setting::VrEnabled(_)
             } | Edit::Reset {
                 key: Key::StereoEnabled | Key::StereoOutput | Key::StereoDepth | Key::StereoPopOut | Key::StereoHudDepth | Key::StereoSwapEyes
             }
@@ -260,7 +269,7 @@ impl File {
         match setting {
             Setting::AutoMode(on) => self.auto_mode = Some(*on),
             Setting::Language(code) => self.language = Some(LanguageCode::new(code)?),
-            Setting::RecenterKey(text) => self.recenter_key = Some(RecenterKey::new(text)?),
+            Setting::RecenterKey(text) => self.recenter_key = Some(AppKey::new(text)?),
             Setting::OneGameList(on) => self.one_game_list = Some(*on),
             Setting::NewestFirst(on) => self.newest_first = Some(*on),
             Setting::FavouriteGame(game) => {
@@ -332,7 +341,10 @@ impl File {
             Setting::StereoPopOut(pop_out) => self.stereo_mut().pop_out = Some(StereoPopOut::new(*pop_out)?),
             Setting::StereoHudDepth(depth) => self.stereo_mut().hud_depth = Some(StereoHudDepth::new(*depth)?),
             Setting::StereoSwapEyes(on) => self.stereo_mut().swap_eyes = Some(*on),
-            Setting::StereoHeadsetTracking(on) => self.stereo_mut().headset_tracking = Some(*on),
+            Setting::VrEnabled(on) => self.vr_mut().enabled = Some(*on),
+            Setting::VrMode(mode) => self.vr_mut().mode = Some(*mode),
+            Setting::VrKey(text) => self.vr_mut().key = Some(AppKey::new(text)?),
+            Setting::VrHeadsetTracking(on) => self.vr_mut().headset_tracking = Some(*on),
         }
         Ok(())
     }
@@ -405,7 +417,9 @@ impl File {
             Key::StereoPopOut => self.stereo_mut().pop_out = None,
             Key::StereoHudDepth => self.stereo_mut().hud_depth = None,
             Key::StereoSwapEyes => self.stereo_mut().swap_eyes = None,
-            Key::StereoHeadsetTracking => self.stereo_mut().headset_tracking = None,
+            Key::VrMode => self.vr_mut().mode = None,
+            Key::VrKey => self.vr_mut().key = None,
+            Key::VrHeadsetTracking => self.vr_mut().headset_tracking = None,
         }
         Ok(())
     }
@@ -424,6 +438,10 @@ impl File {
 
     fn stereo_mut(&mut self) -> &mut StereoTable {
         self.stereo.get_or_insert_with(Default::default)
+    }
+
+    fn vr_mut(&mut self) -> &mut VrTable {
+        self.vr.get_or_insert_with(Default::default)
     }
 
     fn tracker_smoothing_mut(&mut self) -> &mut TrackerSmoothing {

@@ -25,13 +25,13 @@ pub const DEFAULT_KEY: &str = "Delete, Ctrl+Shift+R";
 const CTRL: u8 = 1;
 const SHIFT: u8 = 2;
 
-/// Reads the recenter key as the in-game keys' list syntax (`Home, Ctrl+Shift+R`), by name
+/// Reads a key of HeadStart's own as the in-game keys' list syntax (`Home, Ctrl+Shift+R`), by name
 /// only: Settings shows the key by its name, so a `0x` code is refused. Empty is no key.
 pub fn parse(text: &str) -> Result<Vec<Binding>, String> {
     for item in text.split(',') {
         let key = item.rsplit('+').next().expect("split yields an item").trim();
         if key.len() >= 2 && key.as_bytes()[0] == b'0' && matches!(key.as_bytes()[1], b'x' | b'X') {
-            return Err(format!("'{}' is a key code: the recenter key is set by name, such as Home or F9", key));
+            return Err(format!("'{}' is a key code, and a key here is set by name, such as Home or F9", key));
         }
     }
     read_hotkeys(text.as_bytes())

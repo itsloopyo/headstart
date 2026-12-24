@@ -51,13 +51,14 @@ un head tracker.
 |---|---|
 | End (Fine) o Ctrl+Shift+Y | Attiva o disattiva l'head tracking |
 | Delete (Canc) o Ctrl+Shift+R | Ricentra la webcam o il visore VR |
+| Home o Ctrl+Shift+V | Passa dalla VR allo schermo normale e viceversa, dopo aver attivato la VR una volta |
 | ScrollLock (Bloc Scorr) o Ctrl+Shift+B | Attiva o disattiva la prima persona |
 | Insert (Ins) o Ctrl+Shift+U | Cambia la modalità di mira |
 | PageUp (Pag su) o Ctrl+Shift+G | Girarsi e sporgersi, solo girarsi o solo sporgersi |
 | PageDown (Pag giù) o Ctrl+Shift+H | Ruota attorno all'asse verticale del mondo o a quello della telecamera |
 
-Puoi cambiarli tutti nelle Impostazioni, per ogni gioco o per uno solo. Se usi il telefono o un altro
-tracker, ricentra dalla sua app.
+Puoi cambiarli tutti in HeadStart e, tranne quelli per ricentrare e per la VR, anche per un solo gioco.
+Se usi il telefono o un altro tracker, ricentra dalla sua app.
 
 ## Anti-cheat e multigiocatore
 

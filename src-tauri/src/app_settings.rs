@@ -35,7 +35,7 @@ impl SettingsSlot {
 const SETTINGS_UNREAD: &str = "HeadStart could not read its settings, so it does nothing until settings.toml is fixed or moved aside";
 
 /// A settings change that was not made, for the page.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SettingsFailure {
     /// The file was edited by hand since Headstart read it, so the page offers to load it.
     pub changed_outside: bool,
@@ -93,11 +93,17 @@ impl App {
     /// file again to swapping the new copy in, so two changes at once both land; on any
     /// error the file and the copy here are as they were.
     pub fn change_settings(&self, edit: &Edit) -> Result<settings::File, SettingsFailure> {
-        let mut slot = self.settings.lock();
-        let SettingsSlot::Ready(store) = &mut *slot else { return Err(SETTINGS_UNREAD.to_string().into()) };
-        store.change(edit)?;
-        let file = store.file().clone();
-        language::follow(&slot);
+        let file = {
+            let mut slot = self.settings.lock();
+            let SettingsSlot::Ready(store) = &mut *slot else { return Err(SETTINGS_UNREAD.to_string().into()) };
+            store.change(edit)?;
+            let file = store.file().clone();
+            language::follow(&slot);
+            file
+        };
+        if matches!(edit, Edit::Set { setting: Setting::VrEnabled(false) }) {
+            self.headset.lock().turned_off();
+        }
         Ok(file)
     }
 

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use headstart_core::backend::{self, Status};
 use headstart_core::engine::{self, EngineMatch};
 use headstart_core::locale::Msg;
-use headstart_core::manifest::{Backend, Backends, EngineInfo};
+use headstart_core::manifest::{Backend, Backends, EngineInfo, Identity};
 use headstart_core::package::Catalog;
 use headstart_core::prefs::game;
 use headstart_core::profiled::Profiled;
@@ -46,11 +46,22 @@ pub fn backend_of<'a>(backends: &'a Backends, dll: &Path) -> &'a Backend {
         .expect("identify hands back a DLL of one of the backends")
 }
 
-/// The DLL of the backend that claims the game in process `pid`.
-fn backend_dll_for(app: &AppHandle, pid: u32) -> Result<PathBuf, String> {
+fn identity_of(app: &AppHandle, pid: u32) -> Result<Identity, String> {
     let probe = process::probe(pid).map_err(|e| e.to_string())?;
     let catalog = app.state::<Packages>().catalog();
     let (id, _) = backends(app)?.identify_packaged(&probe, &process::Live(pid), catalog.as_deref()).map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
+/// Whether the backend for the game in process `pid` draws it in 3D, which VR takes too.
+#[cfg(windows)]
+pub fn draws_in_3d(app: &AppHandle, pid: u32) -> Result<bool, String> {
+    Ok(identity_of(app, pid)?.info.stereo)
+}
+
+/// The DLL of the backend that claims the game in process `pid`.
+fn backend_dll_for(app: &AppHandle, pid: u32) -> Result<PathBuf, String> {
+    let id = identity_of(app, pid)?;
     id.dll.ok_or_else(|| format!("HeadStart has no backend for {}", id.info.label))
 }
 

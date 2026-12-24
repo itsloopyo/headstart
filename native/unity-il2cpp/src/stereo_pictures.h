@@ -29,7 +29,7 @@ public:
     // Why the pictures cannot be taken in this game; empty when they can.
     const std::string& Refused() const { return refused_; }
 
-    // Whether the player has 3D on, and nothing of it has failed.
+    // Whether the player has 3D or VR on, and nothing of it has failed.
     bool Wanted() const;
     // Before the first Begin: our hook on Present goes in, for the renderer view::StartAimMarker named.
     void Show();

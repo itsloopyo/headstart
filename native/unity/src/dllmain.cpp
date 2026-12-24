@@ -226,7 +226,7 @@ void* StereoEvents() { return reinterpret_cast<void*>(&StereoEvent); }
 
 int StereoBegin(float screenM, StereoPlan* out) {
     if (!g_stereo->Wanted()) return -1;
-    // The Present hook goes in with the first frame that wants it, so a game played with 3D off never has it.
+    // The Present hook goes in with the first frame that wants it, so a game played with 3D and VR off never has it.
     if (!g_stereoShown) {
         g_stereoShown = true;
         if (g_stereo12) uht::view::ComposeD3D12Frames(&StereoPresent12);

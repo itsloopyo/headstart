@@ -2,9 +2,10 @@
 // Copyright (c) 2026 itsloopyo
 
 import { useSyncExternalStore } from "react";
+import { onWindows } from "./system";
 
-/** The bubbles the first time Headstart opens, in the order they show. */
-const TOUR = ["inject", "webcam", "stereo", "recenter", "udp", "games"] as const;
+/** The bubbles the first time Headstart opens, in the order they show. VR is on Windows alone. */
+const TOUR = ["inject", "webcam", "stereo", "vr", "recenter", "udp", "games"] as const;
 export type Tip = (typeof TOUR)[number];
 
 /** Kept in the window's own storage rather than settings.toml: a tip seen again costs nothing,
@@ -13,9 +14,10 @@ export type Tip = (typeof TOUR)[number];
  * added after. */
 export const TIPS_READ = "auto-tips-read";
 export const STEREO_TIP_READ = "stereo-tip-read";
+export const VR_TIP_READ = "vr-tip-read";
 export const TRACKER_TIPS_READ = "tracker-tips-read";
 export const GAMES_TIP_READ = "games-tip-read";
-const READ_BY: Record<Tip, string> = { inject: TIPS_READ, webcam: TIPS_READ, stereo: STEREO_TIP_READ, recenter: TRACKER_TIPS_READ, udp: TRACKER_TIPS_READ, games: GAMES_TIP_READ };
+const READ_BY: Record<Tip, string> = { inject: TIPS_READ, webcam: TIPS_READ, stereo: STEREO_TIP_READ, vr: VR_TIP_READ, recenter: TRACKER_TIPS_READ, udp: TRACKER_TIPS_READ, games: GAMES_TIP_READ };
 /** Marks the send-off read: the bubble after the tour and the webcam question that says what is
  * left to do before playing. */
 export const SEND_OFF_READ = "send-off-read";
@@ -36,7 +38,7 @@ const subscribe = (f: () => void) => {
   return () => listeners.delete(f);
 };
 const read = () => {
-  tour ??= { shown: TOUR.filter((t) => !localStorage.getItem(READ_BY[t])), at: 0, sendOff: !localStorage.getItem(SEND_OFF_READ) };
+  tour ??= { shown: TOUR.filter((t) => !localStorage.getItem(READ_BY[t]) && (t !== "vr" || onWindows())), at: 0, sendOff: !localStorage.getItem(SEND_OFF_READ) };
   return tour;
 };
 const go = (next: Tour) => {

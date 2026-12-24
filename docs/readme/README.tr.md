@@ -48,13 +48,14 @@ Webcam'in yok mu? [Headcam](https://headcam.app), telefonunu veya tabletini kafa
 |---|---|
 | End veya Ctrl+Shift+Y | Kafa takibini açar veya kapatır |
 | Delete veya Ctrl+Shift+R | Webcam takibini veya VR başlığı ortalar |
+| Home veya Ctrl+Shift+V | VR ile normal görüntü arasında geçer, VR'yi bir kez açtıktan sonra |
 | ScrollLock veya Ctrl+Shift+B | Birinci şahsı açar veya kapatır |
 | Insert veya Ctrl+Shift+U | Nişan modunu değiştirir |
 | PageUp veya Ctrl+Shift+G | Dönüş ve eğilme, yalnızca dönüş veya yalnızca eğilme |
 | PageDown veya Ctrl+Shift+H | Dünyanın dikey ekseninde veya kameranınkinde dönüş |
 
-Hepsini Ayarlar'dan, tüm oyunlar için ya da tek bir oyun için değiştirebilirsin. Telefon veya başka
-bir tracker kullanıyorsan onu kendi uygulamasından ortala.
+Hepsini HeadStart'ta değiştirebilirsin, ortala ve VR tuşları dışındakileri tek bir oyun için de. Telefon
+veya başka bir tracker kullanıyorsan onu kendi uygulamasından ortala.
 
 ## Hile koruması ve çok oyunculu modlar
 

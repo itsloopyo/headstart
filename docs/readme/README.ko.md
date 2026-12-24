@@ -41,13 +41,14 @@ Windows에서 작동하며, Proton으로 플레이하는 게임이라면 [Linux�
 |---|---|
 | End 또는 Ctrl+Shift+Y | 헤드 트래킹 켜기/끄기 |
 | Delete 또는 Ctrl+Shift+R | 웹캠 또는 VR 헤드셋 중심 재설정 |
+| Home 또는 Ctrl+Shift+V | VR과 일반 화면 전환(VR을 한 번 켠 뒤부터) |
 | ScrollLock 또는 Ctrl+Shift+B | 1인칭 켜기/끄기 |
 | Insert 또는 Ctrl+Shift+U | 조준 방식 전환 |
 | PageUp 또는 Ctrl+Shift+G | 회전과 이동, 회전만, 이동만 전환 |
 | PageDown 또는 Ctrl+Shift+H | 좌우 회전의 기준을 월드의 수직축 또는 카메라의 수직축으로 전환 |
 
-모든 키는 설정에서 바꿀 수 있으며, 전체 게임 또는 게임 하나에만 적용할 수 있습니다. 휴대폰이나 다른 트래커를 쓴다면
-그 앱에서 중심을 재설정하세요.
+모든 키는 HeadStart에서 바꿀 수 있으며, 중심 재설정 키와 VR 키를 뺀 나머지는 게임 하나에만 적용할 수도
+있습니다. 휴대폰이나 다른 트래커를 쓴다면 그 앱에서 중심을 재설정하세요.
 
 ## 안티치트와 멀티플레이
 

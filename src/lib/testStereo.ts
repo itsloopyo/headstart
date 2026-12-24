@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-import type { StereoSettings } from "./ipc";
+import type { StereoSettings, VrSettings } from "./ipc";
 
 /** For tests: the 3D settings as they are before any is set. */
 export function stereoOff(): StereoSettings {
@@ -12,8 +12,12 @@ export function stereoOff(): StereoSettings {
     pop_out: 1,
     hud_depth: 0,
     swap_eyes: false,
-    headset_tracking: true,
     set: { output: false, depth: false, pop_out: false, hud_depth: false },
     unwritten: null,
   };
+}
+
+/** The same for VR. */
+export function vrOff(): VrSettings {
+  return { enabled: false, mode: "inside", headset_tracking: true, key: "Home, Ctrl+Shift+V", set: { mode: false, key: false } };
 }

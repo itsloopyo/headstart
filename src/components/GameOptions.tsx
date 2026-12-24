@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { problemOf, Said, T, t, type Told } from "@/lib/i18n";
-import { ipc, type GameEdit, type GameOptionRow, type GameOptions as Options, type KeyInfo, type OptionGroup, type Value } from "@/lib/ipc";
+import { ipc, type GameEdit, type GameOptionRow, type GameOptions as Options, type KeyInfo, type OptionGroup, type SettingsView, type Value } from "@/lib/ipc";
 import {
   AIM_MODE_KEY,
   AIM_ROWS,
@@ -31,6 +31,7 @@ import {
   gameRow,
   gameTrackingMode,
   rowState,
+  bindingText,
   useDefaultEdits,
   gameValue,
   resetLabel,
@@ -38,6 +39,7 @@ import {
 } from "@/lib/options";
 import { clashText, findClash, parseKeyText } from "@/lib/recenter";
 import { useSettings } from "@/lib/settings";
+import { onWindows } from "@/lib/system";
 import { Failed } from "./Failed";
 import { NoticeLine, Problem, Segmented, outcomeNotice, type Notice } from "./OptionControls";
 import { OptionValue } from "./OptionValue";
@@ -108,7 +110,7 @@ export function GameOptions({
   };
 
   const settings = useSettings().state;
-  const clash = settings?.state === "ready" ? recenterClash(options, settings.view.recenter_key) : null;
+  const clashes = settings?.state === "ready" ? ownClashes(options, settings.view) : [];
 
   const shown = options.rows.filter(
     (r) =>
@@ -181,11 +183,11 @@ export function GameOptions({
         </Problem>
       ) : (
         <>
-          {clash && (
-            <p role="status" className="text-sm text-caution">
+          {clashes.map((clash) => (
+            <p key={clash} role="status" className="text-sm text-caution">
               {clash}
             </p>
-          )}
+          ))}
           <fieldset className="space-y-4">
             <legend className="sr-only">{t("gameoptions.legend")}</legend>
             {groups().filter((g) => g.group !== "advanced").map(({ group, title }) => {
@@ -253,10 +255,11 @@ function rowDiffers(options: Options, row: GameOptionRow): boolean {
 }
 
 /**
- * Where the recenter key and a key this game's own file or profile sets fire on one press. A key
- * the game takes from Defaults.ini is warned about on the Settings page instead.
+ * Where a key of HeadStart's own, the recenter key or the VR key, and a key this game's own file or
+ * profile sets fire on one press. A key the game takes from Defaults.ini is warned about beside the
+ * recenter key and the VR key instead.
  */
-function recenterClash(options: Options, recenterKey: string): string | null {
+function ownClashes(options: Options, { recenter_key, vr }: SettingsView): string[] {
   // Only keys the backend binds in this game: no aim key without aim modes, no first person
   // key without first person.
   const bound = (id: string) => (options.ads || id !== AIM_MODE_KEY) && (options.firstPerson || id !== FIRST_PERSON_KEY);
@@ -266,8 +269,12 @@ function recenterClash(options: Options, recenterKey: string): string | null {
       const value = gameValue(r);
       return value?.kind === "hotkeys" ? [{ id: r.id, bindings: value.value }] : [];
     });
-  const clash = findClash(parseKeyText(recenterKey), own);
-  return clash && clashText(clash, "game");
+  const recenters = findClash(parseKeyText(recenter_key), own);
+  const jumps = onWindows() ? findClash(parseKeyText(vr.key), own) : null;
+  return [
+    ...(recenters ? [clashText(recenters, "game")] : []),
+    ...(jumps ? [t("settings.vr.key.clash.in_game", { key: bindingText(jumps.binding) })] : []),
+  ];
 }
 
 function Line({

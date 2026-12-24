@@ -4,7 +4,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { evenResponse } from "@/lib/testResponse";
-import { stereoOff } from "@/lib/testStereo";
+import { stereoOff, vrOff } from "@/lib/testStereo";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SettingsState, SettingsView } from "@/lib/ipc";
@@ -67,6 +67,7 @@ const view: SettingsView = {
   kept_old_mods: [],
   box_art: { ask: true, ask_set: false, offered: [] },
   stereo: stereoOff(),
+  vr: vrOff(),
   path: PATH,
 };
 const ready: SettingsState = { state: "ready", view };

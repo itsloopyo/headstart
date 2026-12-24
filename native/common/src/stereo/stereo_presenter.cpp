@@ -52,14 +52,14 @@ void Set(float (&to)[2], const Shift& shift, int width) {
 
 }  // namespace
 
-Packing WindowPacking(Output output) {
-    switch (output) {
+Packing WindowPacking(const Settings& settings) {
+    if (!settings.enabled) return Packing::Mono;
+    switch (settings.output) {
         case Output::HalfSideBySide: return Packing::HalfSideBySide;
         case Output::TopBottom: return Packing::TopBottom;
         case Output::RowInterleaved: return Packing::RowInterleaved;
         case Output::RedCyan: return Packing::RedCyan;
-        case Output::FullSideBySide:
-        case Output::Headset: return Packing::Mono;
+        case Output::FullSideBySide: return Packing::Mono;
     }
     throw std::logic_error("WindowPacking: no such output");
 }
@@ -82,11 +82,11 @@ void PresenterD3D11::HudWrites(HudLayer hud) {
     hud_ = hud;
 }
 
-bool PresenterD3D11::Wanted() { return settings_.Now().enabled && Failure().empty(); }
+bool PresenterD3D11::Wanted() { return settings_.Now().On() && Failure().empty(); }
 
 std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
     const Settings settings = settings_.Now();
-    if (!settings.enabled || unpresented_.load() >= kUnpresented) return std::nullopt;
+    if (!settings.On() || unpresented_.load() >= kUnpresented) return std::nullopt;
     const std::lock_guard<std::mutex> hold(lock_);
     if (!failure_.empty()) return std::nullopt;
     const Plan plan{{settings.depth / 100, screenAt * settings.popOut}, next_, settings.hudDepth / 100};
@@ -221,14 +221,16 @@ void PresenterD3D11::DrawPointer(ShaderConstants& constants) {
     constants.pointer[3] = static_cast<float>(pointerImage_.height) / h;
 }
 
-void PresenterD3D11::ShowWide(Output output, const ShaderConstants& constants) {
+void PresenterD3D11::ShowInHeadset(ShaderConstants constants) {
+    constants.swapEyes = 0;
+    compositor_->Wide(constants);
+    if (!share_) share_ = std::make_unique<PictureShare>();
+    share_->Shown(compositor_->ShareWide(), static_cast<UINT>(constants.size[0]) * 2, static_cast<UINT>(constants.size[1]));
+}
+
+void PresenterD3D11::ShowInWindow(const ShaderConstants& constants) {
     ID3D11Texture2D* const picture = compositor_->Wide(constants);
     const UINT width = static_cast<UINT>(constants.size[0]) * 2, height = static_cast<UINT>(constants.size[1]);
-    if (output == Output::Headset) {
-        if (!share_) share_ = std::make_unique<PictureShare>();
-        share_->Shown(compositor_->ShareWide(), width, height);
-        return;
-    }
     if (window_ && !window_->Is(width, height)) window_.reset();
     if (!window_) {
         const ULONGLONG now = GetTickCount64();
@@ -256,7 +258,7 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         LetGo();
         return false;
     }
-    if (!whole && !settings_.Now().enabled) {
+    if (!whole && !settings_.Now().On()) {
         // The layers are three pictures of the screen's size.
         LetGo();
         return false;
@@ -270,15 +272,14 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         } else {
             frame.settings = settings_.Now();
         }
-        const Output output = frame.settings.output;
-        const Packing packing = WindowPacking(output);
-        const bool split = frame.settings.enabled && SplitsPicture(packing), wide = frame.settings.enabled && IsWide(output);
-        const bool window = wide && output == Output::FullSideBySide;
+        const Packing packing = WindowPacking(frame.settings);
+        const bool split = SplitsPicture(packing), headset = frame.settings.headset;
+        const bool window = frame.settings.enabled && frame.settings.output == Output::FullSideBySide;
         if (!window) window_.reset();
-        if (share_ && !(wide && output == Output::Headset)) share_->None();
+        if (share_ && !headset) share_->None();
         KeepPointerOff(split || window);
         KeepPointerIn(window);
-        if (!whole && !split && !wide) return false;
+        if (!whole && !split && !window && !headset) return false;
         D3D11_TEXTURE2D_DESC desc;
         screen->GetDesc(&desc);
         const int width = static_cast<int>(desc.Width);
@@ -289,7 +290,7 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         k.size[0] = static_cast<float>(desc.Width);
         k.size[1] = static_cast<float>(desc.Height);
         Set(k.hudShift, FlatShift(frame.settings.hudDepth / 100), width);
-        if (split || wide) DrawPointer(k);
+        if (split || window || headset) DrawPointer(k);
         if (whole) {
             k.hud = 1;
             k.hudAlphaSquared = frame.hud.alphaSquared;
@@ -316,14 +317,16 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
             k.mark[1] = mark.y;
             k.markOpacity = mark.opacity;
         }
-        if (wide) {
-            ShowWide(output, k);
-            // What the game drew is on its window already, the mark to come.
-            if (!whole) return false;
-            // One eye by itself has nothing to be apart from, and Windows draws the pointer over it.
+        if (headset) ShowInHeadset(k);
+        if (window) ShowInWindow(k);
+        // What the game drew is on its window already, the mark to come.
+        if (!whole && !split) return false;
+        if (packing == Packing::Mono) {
+            // One eye by itself has nothing to be apart from.
             for (float* const shift : {k.sceneShift, k.hudShift, k.aimShift}) shift[0] = shift[1] = 0;
-            k.pointer[2] = 0;
         }
+        // Windows draws the pointer over the game's window.
+        if (!split) k.pointer[2] = 0;
 #ifdef UHT_DEV_INPUT
         // A test asks for the next frame's pictures by making the file.
         if (whole && DeleteFileW((settings_.File() + L".dump").c_str())) c.Dump(settings_.File());
@@ -331,7 +334,8 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         c.Compose(k, screen);
         if (whole && !saidShown_) {
             saidShown_ = true;
-            log::Line("3d: the first frame with depth is shown, %d x %u, %s", width, desc.Height, OutputName(frame.settings.output));
+            log::Line("3d: the first frame with depth is shown, %d x %u, %s", width, desc.Height,
+                      frame.settings.enabled ? OutputName(frame.settings.output) : "for a headset");
         }
         return true;
     } catch (const std::exception& e) {

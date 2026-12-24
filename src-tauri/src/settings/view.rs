@@ -15,6 +15,7 @@ use super::Store;
 use crate::boxart::ArtId;
 use crate::language;
 use crate::stereo::Stereo;
+use crate::vr::Vr;
 
 /// What the page shows of Headstart's settings, every value with its default filled in.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -55,16 +56,31 @@ pub struct View {
     pub kept_old_mods: Vec<String>,
     pub box_art: BoxArtValues,
     pub stereo: StereoValues,
+    pub vr: VrValues,
     pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VrValues {
+    #[serde(flatten)]
+    pub values: Vr,
+    /// The key that jumps between VR and flat, as canonical text; empty for no key.
+    pub key: String,
+    pub set: VrSet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct VrSet {
+    pub mode: bool,
+    pub key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StereoValues {
     #[serde(flatten)]
     pub values: Stereo,
-    pub headset_tracking: bool,
     pub set: StereoSet,
-    /// Why the games do not have these settings, or None once they do.
+    /// Why the games do not have these settings, or whether VR is on, or None once they do.
     pub unwritten: Option<String>,
 }
 
@@ -194,7 +210,12 @@ impl Store {
                 ask_set: f.box_art.as_ref().is_some_and(|b| b.ask.is_some()),
                 offered: f.box_art.as_ref().and_then(|b| b.offered.as_ref()).map_or_else(Vec::new, |o| o.get().to_vec()),
             },
-            stereo: StereoValues { values: f.stereo(), headset_tracking: f.headset_tracking(), set: f.stereo_set(), unwritten: self.stereo_unwritten.clone() },
+            stereo: StereoValues { values: f.stereo(), set: f.stereo_set(), unwritten: self.stereo_unwritten.clone() },
+            vr: VrValues {
+                values: f.vr(),
+                key: f.vr_key().to_string(),
+                set: VrSet { mode: f.vr.as_ref().is_some_and(|v| v.mode.is_some()), key: f.vr.as_ref().is_some_and(|v| v.key.is_some()) },
+            },
             path: self.path.display().to_string(),
         }
     }

@@ -5,12 +5,10 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GameRow, HeadsetView, StereoSettings } from "@/lib/ipc";
+import type { StereoSettings } from "@/lib/ipc";
 
-const ipcMock = vi.hoisted(() => ({ settingsState: vi.fn(), changeSettings: vi.fn(), headsetState: vi.fn() }));
+const ipcMock = vi.hoisted(() => ({ settingsState: vi.fn(), changeSettings: vi.fn() }));
 vi.mock("@/lib/ipc", () => ({ ipc: ipcMock }));
-const windowState = vi.hoisted(() => ({ shown: true, error: null }));
-vi.mock("@/lib/windowShown", () => ({ useWindowShown: () => ({ ...windowState }) }));
 
 import { loadSettings, resetSettingsStore } from "@/lib/settings";
 import { stereoOff } from "@/lib/testStereo";
@@ -26,22 +24,20 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   for (const f of Object.values(ipcMock)) f.mockReset();
-  windowState.shown = true;
   resetSettingsStore();
 });
 
 afterEach(() => {
-  vi.useRealTimers();
   act(() => root.unmount());
   container.remove();
 });
 
 const view = (stereo: Partial<StereoSettings> = {}) => ({ stereo: { ...stereoOff(), ...stereo } });
-const show = async (stereo: Partial<StereoSettings> = {}, games: GameRow[] = []) => {
+const show = async (stereo: Partial<StereoSettings> = {}) => {
   ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(stereo) });
   ipcMock.changeSettings.mockResolvedValue(view(stereo));
   await act(() => loadSettings());
-  await act(async () => root.render(<StereoGroup games={games} />));
+  await act(async () => root.render(<StereoGroup />));
 };
 const select = () => container.querySelector<HTMLSelectElement>("#stereo-output")!;
 const range = (name: string) => container.querySelector<HTMLInputElement>(`#stereo-${name}`)!;
@@ -62,8 +58,6 @@ describe("the 3D settings", () => {
       ["top-bottom", "Top and bottom"],
       ["row-interleaved", "Row interleaved"],
       ["red-cyan", "Red and cyan glasses"],
-      ["openxr", "VR headset, inside the game"],
-      ["steamvr", "VR headset, on a screen (SteamVR)"],
     ]);
     expect(help("output")).toBe("Draws each eye's picture at half width, the left eye's on the left, for a display set to its side-by-side 3D mode.");
     ipcMock.changeSettings.mockResolvedValue(view({ output: "red-cyan" }));
@@ -114,111 +108,10 @@ describe("the 3D settings", () => {
     await show();
     expect(container.textContent).toContain("turn it down if it strains your eyes");
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    ipcMock.headsetState.mockResolvedValue({ kind: "off" });
     ipcMock.changeSettings.mockRejectedValue({ changed_outside: false, message: "making C:\\R\\games: Access is denied." });
-    await enter(select(), "steamvr", "change");
+    await enter(select(), "top-bottom", "change");
     expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not save that setting.making C:\\R\\games: Access is denied.");
     expect(select().value).toBe("half-side-by-side");
-  });
-});
-
-describe("the 3D settings for a VR headset", () => {
-  const status = () => container.querySelector('[role="status"]')?.textContent;
-  const follow = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="stereo-headset_tracking-label"]');
-  const running = (pid: number, title: string) => ({ pid, title, name: "Fear.exe" }) as GameRow;
-  const says = async (headset: HeadsetView, games: GameRow[] = [], output: "steamvr" | "openxr" = "steamvr") => {
-    ipcMock.headsetState.mockResolvedValue(headset);
-    act(() => root.unmount());
-    root = createRoot(container);
-    await show({ enabled: true, output }, games);
-    return status();
-  };
-
-  it("are there only while the display type is the headset, and nothing asks for its state otherwise", async () => {
-    await show({ enabled: true });
-    expect(status()).toBeUndefined();
-    expect(follow()).toBeNull();
-    expect(ipcMock.headsetState).not.toHaveBeenCalled();
-    ipcMock.headsetState.mockResolvedValue({ kind: "not_running" });
-    await show({ enabled: true, output: "steamvr" });
-    expect(status()).toBe("SteamVR is not running. Start it and put the headset on.");
-    expect(follow()!.getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("say what the headset shows, or what stands in the way", async () => {
-    expect(await says({ kind: "off" })).toBe("Turn on the 3D switch on the left to use your headset.");
-    expect(await says({ kind: "windows_only" })).toBe("HeadStart shows games in a headset on Windows only.");
-    expect(await says({ kind: "not_installed" })).toBe("SteamVR is not installed. Install it from Steam.");
-    expect(await says({ kind: "waiting" })).toBe("Waiting for a game that draws in 3D.");
-    expect(await says({ kind: "untracked" })).toBe("The headset is not tracked yet. Put it on.");
-    expect(await says({ kind: "other_version" })).toBe("The game has a different version of HeadStart loaded. Restart the game to show it in the headset.");
-    expect(await says({ kind: "not_answering" })).toBe("SteamVR does not answer, so the headset shows no game. Restart SteamVR.");
-    expect(await says({ kind: "failed", reason: "Hmd Not Found (108)" })).toBe("The headset shows no game.Hmd Not Found (108)");
-    expect(container.querySelector('[role="status"] [lang="en"]')!.textContent).toBe("Hmd Not Found (108)");
-    expect(await says({ kind: "showing", pid: 7, other_tracker: false }, [running(6, "Other"), running(7, " F.E.A.R. ")])).toBe("Showing F.E.A.R. in the headset.");
-    expect(await says({ kind: "showing", pid: 7, other_tracker: false }, [running(7, "")])).toBe("Showing Fear.exe in the headset.");
-    expect(await says({ kind: "showing", pid: 7, other_tracker: false })).toBeUndefined();
-    expect(await says({ kind: "showing", pid: 7, other_tracker: true }, [running(7, "F.E.A.R.")])).toBe(
-      "Showing F.E.A.R. in the headset. Another tracker is sending, so the head movement comes from that one.",
-    );
-  });
-
-  it("say how it is with a headset the player is inside the game with, which has no switch for its movement", async () => {
-    const openxr = (headset: HeadsetView, games?: GameRow[]) => says(headset, games, "openxr");
-    expect(await openxr({ kind: "looking" })).toBe("Looking for your headset.");
-    expect(help("output")).toContain("Puts you inside the game");
-    expect(follow()).toBeNull();
-    expect(await openxr({ kind: "no_runtime" })).toBe("This PC has no OpenXR runtime that works. Choose one in your headset's software, such as Virtual Desktop or SteamVR.");
-    expect(await openxr({ kind: "no_headset" })).toBe("No headset found. Connect yours to this PC.");
-    expect(await openxr({ kind: "resting" })).toBe("The headset is not on your head, or it is showing something else.");
-    expect(await openxr({ kind: "unseen" })).toBe("Nothing from HeadStart is seen in the headset. Check that it is still connected to this PC. If it is, turn 3D off and on again.");
-    expect(await openxr({ kind: "closed" })).toBe("You closed HeadStart in the headset. It comes back with the next game you start.");
-    expect(await openxr({ kind: "runtime_not_answering" })).toBe("Your headset's software does not answer, so the headset shows no game. Restart that software.");
-    expect(await openxr({ kind: "lost", reason: "ERROR_INSTANCE_LOST" })).toBe("HeadStart lost the headset and is looking for it again.ERROR_INSTANCE_LOST");
-    const games = [running(7, "Superliminal")];
-    expect(await openxr({ kind: "inside", pid: 7 }, games)).toBe("You are inside Superliminal.");
-    expect(await openxr({ kind: "on_screen", pid: 7 }, games)).toBe("Showing Superliminal on a screen in the headset.");
-    expect(await openxr({ kind: "inside", pid: 7 })).toBeUndefined();
-  });
-
-  it("follow the state each second while the window is on screen", async () => {
-    vi.useFakeTimers();
-    expect(await says({ kind: "not_running" })).toContain("not running");
-    ipcMock.headsetState.mockResolvedValue({ kind: "waiting" });
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
-    expect(status()).toBe("Waiting for a game that draws in 3D.");
-    ipcMock.headsetState.mockRejectedValue("why");
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not read what to show here.why");
-    windowState.shown = false;
-    await show({ enabled: true, output: "steamvr" });
-    ipcMock.headsetState.mockClear();
-    await act(async () => vi.advanceTimersByTimeAsync(5000));
-    expect(ipcMock.headsetState).not.toHaveBeenCalled();
-  });
-
-  it("go on naming the game the headset shows while the game has no window", async () => {
-    vi.useFakeTimers();
-    const showing = { kind: "showing", pid: 7, other_tracker: false } as const;
-    expect(await says(showing, [running(7, "F.E.A.R.")])).toBe("Showing F.E.A.R. in the headset.");
-    await act(async () => root.render(<StereoGroup games={[]} />));
-    await act(async () => vi.advanceTimersByTimeAsync(3000));
-    expect(status()).toBe("Showing F.E.A.R. in the headset.");
-    ipcMock.headsetState.mockResolvedValue({ ...showing, pid: 8 });
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
-    expect(status()).toBeUndefined();
-  });
-
-  it("follow the headset's movement until that is turned off, and reset it when it is turned on again", async () => {
-    ipcMock.headsetState.mockResolvedValue({ kind: "waiting" });
-    await show({ enabled: true, output: "steamvr" });
-    expect(help("headset_tracking")).toContain("a running webcam stops, and it starts again afterwards");
-    ipcMock.changeSettings.mockResolvedValue(view({ output: "steamvr", headset_tracking: false }));
-    await act(async () => follow()!.click());
-    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "stereo_headset_tracking", value: false } });
-    expect(follow()!.getAttribute("aria-checked")).toBe("false");
-    await act(async () => follow()!.click());
-    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "stereo_headset_tracking" } });
   });
 
   it("say that full width needs the game in a window", async () => {

@@ -51,13 +51,14 @@ head tracker.
 |---|---|
 | End ou Ctrl+Shift+Y | Ativa ou desativa o head tracking |
 | Delete ou Ctrl+Shift+R | Recentraliza a webcam ou o headset de VR |
+| Home ou Ctrl+Shift+V | Alterna entre a VR e a tela normal, depois que você ativa a VR uma vez |
 | ScrollLock ou Ctrl+Shift+B | Ativa ou desativa a primeira pessoa |
 | Insert ou Ctrl+Shift+U | Muda o modo de mira |
 | PageUp ou Ctrl+Shift+G | Virar e inclinar, só virar ou só inclinar |
 | PageDown ou Ctrl+Shift+H | Gira no eixo vertical do mundo ou no da própria câmera |
 
-Dá para mudar todas em Configurações, para todos os jogos ou só para um. Se você usa o celular ou
-outro tracker, recentralize no app dele.
+Dá para mudar todas no HeadStart e, menos as de recentralizar e de VR, também só para um jogo. Se você
+usa o celular ou outro tracker, recentralize no app dele.
 
 ## Anti-cheat e multiplayer
 
