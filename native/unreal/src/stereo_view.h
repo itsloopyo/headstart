@@ -108,6 +108,8 @@ private:
         bool Ready() const { return getter != 0; }
     };
 
+    using CalcFn = void*(__fastcall*)(std::uintptr_t, void*, void*, void*, void*, void*, int);
+
     bool Refused();
     void MissedFrame(const std::string& why);
     bool PutCalcBack();
@@ -120,7 +122,7 @@ private:
     void Unwatch();
     bool Splits();
     void* StandIn(int slot, void* viewport);
-    void* Calc(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
+    void* Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
     void CheckViews(std::uintptr_t left, std::uintptr_t right);
     void CheckBarriers();
     std::int32_t Get(const wchar_t* name) override;
@@ -136,12 +138,13 @@ private:
     bool PresentFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark);
     bool PresentFrame12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
 
+    static constexpr std::size_t kCalcDetours = 8;
+    template <std::size_t N>
     static void* __fastcall CalcDetour(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
+    static CalcFn CalcDetourAt(std::size_t i);
     static const void* __fastcall TextureDetour(const void* viewport);
     static bool ComposeFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark);
     static bool ComposeFrame12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
-
-    using CalcFn = void*(__fastcall*)(std::uintptr_t, void*, void*, void*, void*, void*, int);
 
     const ue::Discovery& d_;
     const cu::Reflection& refl_;
@@ -158,6 +161,8 @@ private:
     std::string refused_;
     std::atomic<int> shown_{0};  // the slot whose picture the renderer last asked for
     std::array<std::atomic<bool>, stereo::PresenterD3D11::kSlots> wipes_{};  // by slot: the engine wipes the back buffer before that frame's HUD
+    Originals<kCalcDetours> calcs_;
+    std::atomic<DWORD> drawing_{0};  // the thread that is in the engine's Draw
 
     // Read off the build when it is made.
     std::int32_t shareAt_ = 0;
@@ -181,8 +186,8 @@ private:
     bool replaced_ = false;       // the game draws another player than that one
     std::uintptr_t client_ = 0;   // its viewport client, which outlives it, for the world the engine's commands ask for
     std::int32_t clientIndex_ = -1;
-    CalcFn calc_ = nullptr;         // the engine's, which stays known: another program may still call ours
-    std::uintptr_t calcEntry_ = 0;  // the vtable entry that points at ours, or 0
+    std::size_t calc_ = 0;          // the one of calcs_ that is in calcEntry_
+    std::uintptr_t calcEntry_ = 0;  // the vtable entry that points at our detour, or 0
     std::uintptr_t calcSaid_ = 0;
     Looks calcLooks_;
     int strays_ = 0;  // frames whose view, by that function, was for another viewport, since one that was not

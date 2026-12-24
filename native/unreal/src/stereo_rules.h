@@ -3,9 +3,12 @@
 
 #pragma once
 
+#include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -38,6 +41,27 @@ private:
     int frames_ = 0;
     bool told_ = false;
     std::uint64_t tellAgain_ = 0;
+};
+
+// The engine's functions that were taken for CalcSceneView, each with a detour of its own. A worker thread may still
+// be on its way through a detour whose entry was put back, so where a detour goes on to never changes.
+template <std::size_t N>
+class Originals {
+public:
+    // Game thread: the detour for `original`, or nothing when all are used up.
+    std::optional<std::size_t> DetourFor(std::uintptr_t original) {
+        for (std::size_t i = 0; i < N; ++i) {
+            const std::uintptr_t has = of_[i].load(std::memory_order_relaxed);
+            if (!has) of_[i].store(original, std::memory_order_release);
+            if (!has || has == original) return i;
+        }
+        return std::nullopt;
+    }
+    // Any thread.
+    std::uintptr_t Of(std::size_t detour) const { return of_[detour].load(std::memory_order_acquire); }
+
+private:
+    std::array<std::atomic<std::uintptr_t>, N> of_{};
 };
 
 // What 3D has the engine make: a second LocalPlayer, and the picture of the eyes, whose outer that player is. The

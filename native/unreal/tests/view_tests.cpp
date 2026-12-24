@@ -515,6 +515,13 @@ void TestWaiting() {
     CHECK(told == 10 && back == 10);
 }
 
+// Where a detour goes on to is the same for good: a worker thread may be on its way through it.
+void TestOriginals() {
+    eyes::Originals<2> o;
+    CHECK(o.DetourFor(0x10) == 0u && o.DetourFor(0x20) == 1u && o.DetourFor(0x10) == 0u);
+    CHECK(!o.DetourFor(0x30) && o.Of(0) == 0x10 && o.Of(1) == 0x20 && o.DetourFor(0x20) == 1u);
+}
+
 // The second player lives by the picture that the engine's field points at.
 void TestKeptObjects() {
     std::uintptr_t engine[2] = {};
@@ -746,6 +753,7 @@ int main() {
     uht::test::Run("TestHeldMemory", [] { TestHeldMemory(); });
     uht::test::Run("TestLookDue", [] { TestLookDue(); });
     uht::test::Run("TestWaiting", [] { TestWaiting(); });
+    uht::test::Run("TestOriginals", [] { TestOriginals(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });
     uht::test::Run("TestLooks", [] { TestLooks(); });
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });

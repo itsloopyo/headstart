@@ -226,6 +226,18 @@ void Stereo::MissedFrame(const std::string& why) {
     if (!Refused() && waiting_.Frame(GetTickCount64())) log::Line("3d: the game is flat for now: %s", why.c_str());
 }
 
+template <std::size_t N>
+void* __fastcall Stereo::CalcDetour(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
+    return g_stereo->Calc(reinterpret_cast<CalcFn>(g_stereo->calcs_.Of(N)), player, family, location, rotation, viewport, drawer, pass);
+}
+
+Stereo::CalcFn Stereo::CalcDetourAt(std::size_t i) {
+    static constexpr auto kDetours = []<std::size_t... N>(std::index_sequence<N...>) {
+        return std::array<CalcFn, sizeof...(N)>{&CalcDetour<N>...};
+    }(std::make_index_sequence<kCalcDetours>());
+    return kDetours[i];
+}
+
 void Stereo::See(std::uintptr_t player) {
     if (calcEntry_ || !Wanted() || !calcLooks_.Next(true)) return;
     if (calcLooks_.Late()) NotNow("the function that works out the player's view was not found");
@@ -242,16 +254,18 @@ void Stereo::See(std::uintptr_t player) {
     const std::vector<std::uintptr_t> functions = ue::VtableEntries(mem, code_.Map(), vtable);
     for (std::size_t i = 0; i < functions.size(); ++i) {
         if (functions[i] != outer && code_.RootOf(functions[i]) != outer) continue;
+        const std::optional<std::size_t> detour = calcs_.DetourFor(functions[i]);
+        if (!detour) return NotNow("too many functions were taken for the one that works out the player's view");
         try {
             player_ = player;
             playerIndex_ = ReadAt<std::int32_t>(player + cu::kUObjectIndex);
             client_ = ReadAt<std::uintptr_t>(player + viewportClient_);
             clientIndex_ = client_ ? ReadAt<std::int32_t>(client_ + cu::kUObjectIndex) : -1;
-            calc_ = reinterpret_cast<CalcFn>(functions[i]);
+            calc_ = *detour;
             calcEntry_ = vtable + i * 8;
-            hooks::SwapSlot(reinterpret_cast<void**>(calcEntry_), reinterpret_cast<void*>(&CalcDetour), "LocalPlayer's CalcSceneView");
+            hooks::SwapSlot(reinterpret_cast<void**>(calcEntry_), reinterpret_cast<void*>(CalcDetourAt(calc_)), "LocalPlayer's CalcSceneView");
         } catch (const std::exception& e) {
-            if (ReadAt<std::uintptr_t>(calcEntry_) != reinterpret_cast<std::uintptr_t>(&CalcDetour)) calcEntry_ = 0;
+            if (ReadAt<std::uintptr_t>(calcEntry_) != reinterpret_cast<std::uintptr_t>(CalcDetourAt(calc_))) calcEntry_ = 0;
             return Refuse(e.what());
         }
         if (std::exchange(calcSaid_, outer) != outer)
@@ -264,7 +278,7 @@ void Stereo::See(std::uintptr_t player) {
 bool Stereo::PutCalcBack() {
     if (!calcEntry_) return true;
     const std::vector<std::uintptr_t> left =
-        PutEntriesBack({calcEntry_}, reinterpret_cast<std::uintptr_t>(&CalcDetour), reinterpret_cast<std::uintptr_t>(calc_), "LocalPlayer's CalcSceneView",
+        PutEntriesBack({calcEntry_}, reinterpret_cast<std::uintptr_t>(CalcDetourAt(calc_)), calcs_.Of(calc_), "LocalPlayer's CalcSceneView",
                        [&](const std::string& why) {
                            if (!std::exchange(saidStuck_, true)) log::Line("3d: %s", why.c_str());
                        });
@@ -585,7 +599,9 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
     }
     if (!plan_) return draw(client, viewport, canvas, c);
     calculated_ = elsewhere_ = another_ = false;
+    drawing_.store(GetCurrentThreadId(), std::memory_order_relaxed);
     draw(client, standIn_, canvas, c);
+    drawing_.store(0, std::memory_order_relaxed);
     replaced_ = another_ && !calculated_;
     plan_.reset();
     standIn_ = nullptr;
@@ -597,14 +613,12 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
     if (!checked_ && ++strays_ > kStrays) PutCalcBack();
 }
 
-void* __fastcall Stereo::CalcDetour(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
-    return g_stereo->Calc(player, family, location, rotation, viewport, drawer, pass);
-}
-
-void* Stereo::Calc(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
+void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
+    // A worker thread's views are none of the frame that is being drawn.
+    if (GetCurrentThreadId() != drawing_.load(std::memory_order_relaxed)) return original(player, family, location, rotation, viewport, drawer, pass);
     if (plan_ && viewport == standIn_ && player != player_) another_ = true;
     if (plan_ && viewport != standIn_ && player == player_) elsewhere_ = true;
-    if (!plan_ || player != player_ || viewport != standIn_) return calc_(player, family, location, rotation, viewport, drawer, pass);
+    if (!plan_ || player != player_ || viewport != standIn_) return original(player, family, location, rotation, viewport, drawer, pass);
     calculated_ = true;
     // The engine puts the flag out as it makes a view of it, and both eyes have cut.
     std::uint8_t* cut = nullptr;
@@ -613,7 +627,7 @@ void* Stereo::Calc(std::uintptr_t player, void* family, void* location, void* ro
             if (const auto manager = ReadAt<std::uintptr_t>(controller + managerAt_)) cut = reinterpret_cast<std::uint8_t*>(manager + cutByte_);
     const std::uint8_t wasCut = cut ? *cut & cutMask_ : 0;
     SetShare({0, 0, 0.5, 1});
-    void* const left = calc_(player, family, location, rotation, viewport, drawer, pass);
+    void* const left = original(player, family, location, rotation, viewport, drawer, pass);
     void* right = nullptr;
     separation_ = 0;
     const auto scale = left ? ue::FindProjection(*d_.objects.mem, reinterpret_cast<std::uintptr_t>(left), kViewSpan, d_.layout.realSize) : std::nullopt;
@@ -631,7 +645,7 @@ void* Stereo::Calc(std::uintptr_t player, void* family, void* location, void* ro
         if (fresh_ > 0) --fresh_;
         rightEye_ = true;
         alignas(16) std::array<double, 4> atThere{}, turnedThere{};
-        right = calc_(player, family, atThere.data(), turnedThere.data(), viewport, drawer, pass);
+        right = original(player, family, atThere.data(), turnedThere.data(), viewport, drawer, pass);
         rightEye_ = false;
         SwapViewStates();
         if (cut) *cut = static_cast<std::uint8_t>((*cut & ~cutMask_) | leftWith);
