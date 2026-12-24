@@ -651,18 +651,19 @@ void TestScenesTurnWrong() {
     CHECK(f.Run(100, kWrong, kWrong) == 100 && f.Run(50, kNone, kNone, false) == 50 && f.Run(100, kWrong, kWrong) == 20);
 }
 
-// Right in the game's own viewport and wrong in ours: it is tried again now and then, for a few frames, and less often
-// the longer that goes on.
+// Right in the game's own viewport and wrong in ours, as a map or a scope may be: it is tried again now and then, for a
+// few frames, and less often at first.
 void TestWrongIn3dAlone() {
     FakeFrames f;
-    const int hour = 60 * 60 * 60;
-    const int first = f.Run(hour, kRight, kWrong), later = f.Run(hour, kRight, kWrong);
-    CHECK(first > 120 + 12 * 5 && first < 120 + 12 * 20);
-    CHECK(later > 0 && later <= 12 * 13);
+    const int minute = 60 * 60, hour = 60 * minute;
+    const int first = f.Run(minute, kRight, kWrong);
+    CHECK(first >= 120 + 12 * 3 && first <= 120 + 12 * 4);
+    const int later = f.Run(hour, kRight, kWrong);
+    CHECK(later > 12 * 100 && later <= 12 * 121);
     // While it is flat the function is known to be the right one, and stays.
     CHECK(f.takes == 1 && f.gaveBack == 0);
-    // Once it is right again it is left on, and what comes after is no worse for it.
-    f.Run(60 * 330, kRight, kRight);
+    // However long it was looked at, 3D is back within half a minute of its end, and stays.
+    f.Run(static_cast<int>(30000 / 16) + 2, kRight, kRight);
     CHECK(f.Run(1000, kRight, kRight) == 1000);
     CHECK(f.Run(150, kWrong, kWrong) == 120 && f.Run(100, kRight, kRight) >= 98);
 }

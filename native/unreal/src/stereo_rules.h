@@ -98,8 +98,9 @@ public:
 private:
     // Frames in 3D with a wrong scene, in a row but for those with none: at first, and once that has happened.
     static constexpr int kRun = 120, kShortRun = 12;
-    // How long it is flat after a short run, though the flat frames are right. Each time is twice the one before.
-    static constexpr std::uint64_t kRestMs = 10000, kLongestRestMs = 320000;
+    // How long it is flat after a short run, though the flat frames are right. Each time is twice the one before, up to
+    // what a player who has closed such a map or scope may be left without 3D for.
+    static constexpr std::uint64_t kRestMs = 10000, kLongestRestMs = 30000;
     // Flat frames without a right scene, and for how long, before another function is looked for.
     static constexpr int kFlats = 10;
     static constexpr std::uint64_t kFlatMs = 2000;
