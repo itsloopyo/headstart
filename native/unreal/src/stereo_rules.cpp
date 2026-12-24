@@ -103,7 +103,7 @@ void HeldSettings::Hold() {
     constexpr int kTimes = 20;
     bool finished = false;
     for (const HeldSetting& s : settings_) {
-        const std::int32_t now = engine_.Get(s.name);
+        const float now = engine_.Get(s.name);
         auto held = std::ranges::find(held_, &s, &Held::setting);
         if (now == s.value || (held != held_.end() && held->times == kTimes)) continue;
         // Between two levels there is no world to ask the engine from, and a later call does this.

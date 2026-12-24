@@ -1074,17 +1074,17 @@ void TestSettledSize() {
 // the console. An older engine keeps no more than the value and the place.
 struct FakeConsole : eyes::EngineSettings {
     struct Value {
-        std::optional<std::int32_t> menu, console;
+        std::optional<float> menu, console;
     };
     std::map<std::wstring, Value> values;
     bool older = false, world = true;
     int finished = 0, changed = 0;
 
-    std::int32_t Get(const wchar_t* name) override {
+    float Get(const wchar_t* name) override {
         const Value& v = values[name];
-        return v.console ? *v.console : v.menu.value_or(0);
+        return v.console ? *v.console : v.menu.value_or(0.f);
     }
-    void Set(const wchar_t* name, std::int32_t value) override {
+    void Set(const wchar_t* name, float value) override {
         ++changed;
         values[name].console = value;
     }
@@ -1095,7 +1095,7 @@ struct FakeConsole : eyes::EngineSettings {
         finished += world;
         return world;
     }
-    void Menu(const wchar_t* name, std::int32_t value) {
+    void Menu(const wchar_t* name, float value) {
         if (!older || !values[name].console) values[name].menu = value;
     }
 };
@@ -1132,12 +1132,12 @@ void TestSettingsChangedMeanwhile() {
         eyes::HeldSettings held(c, kHeld);
         held.Hold();
         // By the console, between two looks: that stays as 3D goes off.
-        c.values[L"occlusion"].console = 3;
+        c.values[L"occlusion"].console = 3.f;
         CHECK(held.GiveBack() && c.Get(L"occlusion") == 3 && c.Get(L"frames") == 1);
         // Seen by a look, it is held again and is what the game gets back.
-        c.values[L"occlusion"].console = 1;
+        c.values[L"occlusion"].console = 1.f;
         held.Hold();
-        c.values[L"occlusion"].console = 2;
+        c.values[L"occlusion"].console = 2.f;
         held.Hold();
         CHECK(c.Get(L"occlusion") == 0 && held.GiveBack() && c.Get(L"occlusion") == 2);
     }
@@ -1151,13 +1151,13 @@ void TestSettingsChangedMeanwhile() {
     CHECK(c.Get(L"frames") == 0 && held.GiveBack() && c.Get(L"frames") == 1);
     // One the game had set by the console itself is set so again, over what its menu has.
     c.Menu(L"occlusion", 1);
-    c.values[L"occlusion"].console = 4;
+    c.values[L"occlusion"].console = 4.f;
     held.Hold();
     CHECK(c.Get(L"occlusion") == 0 && held.GiveBack() && c.Get(L"occlusion") == 4 && c.values[L"occlusion"].console);
     // One it sets back every time is left to it.
     int times = 0;
     for (int i = 0; i < 100; ++i) {
-        c.values[L"occlusion"].console = 5;
+        c.values[L"occlusion"].console = 5.f;
         held.Hold();
         times += c.Get(L"occlusion") == 0;
     }
@@ -1193,6 +1193,11 @@ void TestEntriesPutBack() {
     CHECK(put({at(0), at(1), at(2)}).empty() && said.empty());
     CHECK(table[0] == kEngine && table[1] == kOther && table[2] == kEngine);
     // SwapSlot refuses an entry that does not lie on a pointer's boundary, as one whose page will not open.
+        // A frame limit need not be a whole number.
+        c.Menu(L"frames", 59.94f);
+        if (older) c.values[L"frames"].console = 59.94f;
+        held.Hold();
+        CHECK(c.Get(L"frames") == 0 && held.GiveBack() && c.Get(L"frames") == 59.94f);
     alignas(8) std::uint8_t bytes[16] = {};
     std::memcpy(bytes + 4, &kOurs, sizeof kOurs);
     const auto odd = reinterpret_cast<std::uintptr_t>(bytes + 4);

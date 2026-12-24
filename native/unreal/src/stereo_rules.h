@@ -342,8 +342,8 @@ private:
 class EngineSettings {
 public:
     // 0 as well where the engine has none of that name.
-    virtual std::int32_t Get(const wchar_t* name) = 0;
-    virtual void Set(const wchar_t* name, std::int32_t value) = 0;
+    virtual float Get(const wchar_t* name) = 0;
+    virtual void Set(const wchar_t* name, float value) = 0;
     // Takes back that the console set it, and closed it to the game's own menus. Newer engines show what those
     // have set meanwhile, and older ones do not know this and do nothing.
     virtual void Unset(const wchar_t* name) = 0;
@@ -357,7 +357,7 @@ protected:
 // An engine setting that does not go with two views a frame, and what it is held at while 3D is on.
 struct HeldSetting {
     const wchar_t* name;
-    std::int32_t value;
+    float value;
 };
 
 // The slots of the frames on their way from the thread that builds the pictures to the one that presents them, which
@@ -391,7 +391,7 @@ public:
 private:
     struct Held {
         const HeldSetting* setting;
-        std::int32_t was;  // what the game has it at
+        float was;         // what the game has it at
         bool byConsole;    // where its own menus do not reach it
         int times;
     };

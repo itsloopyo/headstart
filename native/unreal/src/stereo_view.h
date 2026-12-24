@@ -170,8 +170,8 @@ private:
     void SetLens(const std::array<std::uintptr_t, 3>& handed);
     void CheckViews(std::uintptr_t left, std::uintptr_t right);
     void CheckBarriers();
-    std::int32_t Get(const wchar_t* name) override;
-    void Set(const wchar_t* name, std::int32_t value) override;
+    float Get(const wchar_t* name) override;
+    void Set(const wchar_t* name, float value) override;
     void Unset(const wchar_t* name) override;
     bool Finish() override;
     void Command(const std::wstring& line);

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -170,7 +171,7 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
         cutByte_ = -1;
     }
     try {
-        getSetting_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetSystemLibrary:GetConsoleVariableIntValue");
+        getSetting_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetSystemLibrary:GetConsoleVariableFloatValue");
         getSetting_.Param("VariableName", sizeof(EngineString));
         getSetting_.Param("ReturnValue", 4);
         command_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetSystemLibrary:ExecuteConsoleCommand");
@@ -466,13 +467,13 @@ void Stereo::Unwatch() {
     else split_.Unwatch();
 }
 
-std::int32_t Stereo::Get(const wchar_t* name) {
+float Stereo::Get(const wchar_t* name) {
     const std::wstring asking = name;
     const EngineString asked(asking);
     cu::ScriptFunction::Frame f(getSetting_);
     f.SetBytes("VariableName", &asked, sizeof asked);
     f.Call(system_);
-    return f.Get<std::int32_t>("ReturnValue");
+    return f.Get<float>("ReturnValue");
 }
 
 void Stereo::Command(const std::wstring& line) {
@@ -483,10 +484,11 @@ void Stereo::Command(const std::wstring& line) {
     f.Call(system_);
 }
 
-void Stereo::Set(const wchar_t* name, std::int32_t value) {
-    Command(std::wstring(name) + L" " + std::to_wstring(value));
-    const std::int32_t now = Get(name);
-    log::Line("3d: %ls %d%s", name, now, now == value ? "" : ", which the engine did not change as asked");
+void Stereo::Set(const wchar_t* name, float value) {
+    // Nine digits bring any float back as it was, and a whole number comes out without a point.
+    Command(std::format(L"{} {:.9g}", name, value));
+    const float now = Get(name);
+    log::Line("3d: %ls %g%s", name, now, now == value ? "" : ", which the engine did not change as asked");
 }
 
 void Stereo::Unset(const wchar_t* name) { Command(std::wstring(L"unsetcvar ") + name); }
