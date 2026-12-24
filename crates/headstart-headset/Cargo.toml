@@ -3,7 +3,7 @@
 
 [package]
 name = "headstart-headset"
-description = "A game's 3D picture on a screen in a SteamVR headset, and the headset as a head tracker"
+description = "A game in a headset: its 3D picture on a screen through SteamVR, or the player inside it through OpenXR"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -22,7 +22,8 @@ headstart-webcam = { path = "../headstart-webcam" }
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+# Khronos' OpenXR loader, built from the source in the crate and linked in (.cargo/config.toml says
+# how). Its default features load a DLL in its place.
+openxr = { version = "=0.23.0", default-features = false, features = ["static"] }
+windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
 windows-sys.workspace = true
-
-[target.'cfg(windows)'.dev-dependencies]
-windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common"] }

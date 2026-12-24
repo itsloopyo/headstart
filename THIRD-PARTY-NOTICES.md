@@ -34,6 +34,7 @@ projects credited below.
 | Rust crates and npm packages | as locked in `Cargo.lock` and `pnpm-lock.yaml` | each its own | Compiled into `headstart.exe` and `headstart-cli.exe`, or among the window's production dependencies; listed with their licence texts in `THIRD-PARTY-LICENSES.txt`, which `scripts/third-party-licenses.mjs` writes at build time |
 | Rust standard library | the toolchain HeadStart is built with | MIT OR Apache-2.0 | Compiled into `headstart.exe` and `headstart-cli.exe`; its copyright file ships as `RUST-STANDARD-LIBRARY-COPYRIGHT.html`, copied from the toolchain |
 | Microsoft WebView2 loader | 1.0.3800.47, via the `webview2-com-sys` crate | Microsoft's WebView2 SDK licence (BSD-style) | Statically linked into `headstart.exe`; its licence and notice are in `THIRD-PARTY-LICENSES.txt` under `webview2-com-sys` |
+| OpenXR loader (Khronos' OpenXR-SDK), with the jsoncpp it carries | 1.1.58, via the `openxr-sys` crate | Apache-2.0; jsoncpp is MIT or public domain | Statically linked into `headstart.exe`; their licences are in `THIRD-PARTY-LICENSES.txt` under `openxr-sys` |
 
 ## What is ported from or follows another project's source
 

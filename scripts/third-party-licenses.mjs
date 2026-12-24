@@ -39,6 +39,13 @@ const WITHOUT_FILE = {
     files: ["webview2-rs.LICENSE", "webview2-sdk.LICENSE.txt", "webview2-sdk.NOTICE.txt"],
     from: "https://github.com/wravery/webview2-rs/blob/main/LICENSE and the Microsoft.Web.WebView2 1.0.3800.47 NuGet package",
   },
+  "openxr": { files: ["openxrs.LICENSE"], from: "https://github.com/Ralith/openxrs/blob/master/LICENSE-MIT" },
+  // The crate also carries Khronos' OpenXR loader and the jsoncpp that is compiled into it, which
+  // are linked into headstart.exe.
+  "openxr-sys": {
+    files: ["openxrs.LICENSE", "openxr-sdk.LICENSE", "jsoncpp.LICENSE"],
+    from: "https://github.com/Ralith/openxrs/blob/master/LICENSE-MIT, and from OpenXR-SDK 1.1.58, whose source its package holds",
+  },
   "dlopen2": { files: ["dlopen2.LICENSE"], from: "https://github.com/OpenByteDev/dlopen2/blob/master/LICENSE" },
   "libappindicator-sys": { sameAs: "libappindicator" },
 };

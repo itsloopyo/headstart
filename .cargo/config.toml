@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: LicenseRef-Headstart
+# Copyright (c) 2026 itsloopyo
+
+# openxr-sys, for crates/headstart-headset, is the one crate here that builds with CMake.
+[env]
+CMAKE_TOOLCHAIN_FILE = { value = "crates/headstart-headset/openxr-loader.cmake", relative = true }
