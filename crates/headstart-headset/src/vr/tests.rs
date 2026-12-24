@@ -9,12 +9,10 @@ use std::process::{Child, Command, Stdio};
 
 use openxr::sys::Result as Xr;
 use openxr::{CompositionLayerFlags, EyeVisibility, Fovf, Posef, SessionState as S};
-use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
-use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, ID3D11Device, D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION};
+use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
-use super::game::{shared, Drawn, Game};
+use super::game::{shared, software_card, Drawn, Game};
 use super::pose::tests::{about, at, same};
 use super::testing::{eyes, Frame, Layer, Pixels, Runtime, Said, Tracking, FOV, HEADSET, NAME};
 use super::*;
@@ -28,12 +26,6 @@ const UP: [f32; 3] = [0.0, 1.0, 0.0];
 /// The field of view the game draws at, which is not the headset's.
 const DRAWN_AT: [Fovf; 2] = [Fovf { angle_left: -1.0, angle_right: 0.9, angle_up: 0.85, angle_down: -0.9 }, Fovf { angle_left: -0.9, angle_right: 1.0, angle_up: 0.85, angle_down: -0.9 }];
 const SECOND: i64 = 1_000_000_000;
-
-fn device() -> ID3D11Device {
-    let mut device = None;
-    unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_FLAG(0), None, D3D11_SDK_VERSION, Some(&mut device), None, None) }.unwrap();
-    device.unwrap()
-}
 
 /// A process that does nothing until it is ended, for a game to be.
 struct Process(Child);
@@ -91,7 +83,7 @@ impl Rig {
         let headset = Runtime::default();
         headset.script(script);
         let process = Process::new();
-        let game = Game::new(process.id(), device(), EYE, PANEL);
+        let game = Game::new(process.id(), software_card(), EYE, PANEL);
         let (vr, lines) = start(&headset, vec![process.id()], patience);
         Rig { vr, headset, game, process, lines }
     }
@@ -709,7 +701,7 @@ fn a_centre_is_never_taken_from_a_pose_the_runtime_only_guesses() {
     }
     assert_eq!(rig.said("not recentered: the headset is not tracked now"), 2);
     let process = Process::new();
-    let mut other = Game::new(process.id(), device(), EYE, PANEL);
+    let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
     rig.vr.games(vec![process.id()]);
     rig.headset.frame();
     let show = |game: &mut Game| {
@@ -774,7 +766,7 @@ fn a_centre_taken_from_a_desk_is_taken_once_more_when_the_headset_is_put_on() {
 
     // Another game takes its own, from the desk again.
     let process = Process::new();
-    let mut other = Game::new(process.id(), device(), EYE, PANEL);
+    let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
     rig.vr.games(vec![process.id()]);
     rig.hears([S::VISIBLE]);
     rig.headset.head(desk);
@@ -1054,7 +1046,7 @@ fn the_game_shown_stays_until_it_stands_still_and_another_takes_a_centre_of_its_
     rig.draw(view.id);
     rig.headset.frame();
     let process = Process::new();
-    let mut other = Game::new(process.id(), device(), EYE, PANEL);
+    let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
     rig.vr.games(vec![process.id(), rig.pid()]);
     let head = turned_left(0.5, 1.0, 0.0, 80.0);
     rig.headset.head(head);
@@ -1144,7 +1136,7 @@ fn a_picture_counts_as_held_only_once_it_is_still_the_newest_after() {
 /// mean another while the first is open.
 #[test]
 fn the_handle_of_a_texture_that_is_open_here_is_not_given_to_another() {
-    let (game, headset) = (device(), device());
+    let (game, headset) = (software_card(), software_card());
     let (texture, handle) = shared(&game, (64, 64), DXGI_FORMAT_B8G8R8A8_UNORM);
     let mut open: Option<windows::Win32::Graphics::Direct3D11::ID3D11Texture2D> = None;
     let there = |handle: u64, into: &mut _| unsafe { headset.OpenSharedResource(windows::Win32::Foundation::HANDLE(handle as usize as *mut _), into) };

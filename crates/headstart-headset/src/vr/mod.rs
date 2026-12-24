@@ -13,8 +13,8 @@ pub mod share;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
-#[cfg(test)]
-mod game;
+#[cfg(any(test, feature = "test-support"))]
+pub mod game;
 #[cfg(test)]
 mod tests;
 
