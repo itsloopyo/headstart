@@ -28,6 +28,19 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         public override void Start()
         {
             Context.Reader.OnlyKeys(Context.Settings, "[[module]] unity.superliminal.portal_lens", "name");
+            try
+            {
+                Patch();
+            }
+            catch (Exception e) when (e is InvalidOperationException || e is MissingMemberException)
+            {
+                // Head tracking without a headset does without it.
+                Log.Line("module: unity.superliminal.portal_lens is off, so portals look wrong in a VR headset: " + e.Message);
+            }
+        }
+
+        private void Patch()
+        {
             MethodInfo place = Method(GameType("PortalHelper"), "PlacePortalCamera");
             if (!Array.Exists(place.GetParameters(), p => p.Name == "exitPortalCamera" && p.ParameterType == typeof(Camera)))
                 throw new MissingMethodException("PortalHelper", "PlacePortalCamera(... Camera exitPortalCamera ...)");

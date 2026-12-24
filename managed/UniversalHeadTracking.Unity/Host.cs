@@ -193,7 +193,7 @@ namespace UniversalHeadTracking.Unity
                 Marker.StartOnce();
                 _stereo.FarLayer = c => _players.Exists(p => p.Rig.OnlyTurns(c));
             }
-            _vr = new Vr(transform, _types);
+            _vr = new Vr(transform, _types, RefuseVr);
             Log.Line("backend: running, head tracking " + (_enabled ? "on" : "off") + ", hotkeys " + _hotkeys.Summary);
         }
 
@@ -655,6 +655,8 @@ namespace UniversalHeadTracking.Unity
             catch (Exception e)
             {
                 LogFirst("frame tick", e);
+                // PrepareVr may not have run, and what it found is the last frame's.
+                _rig.Inside = false;
                 throw;
             }
         }
@@ -683,8 +685,10 @@ namespace UniversalHeadTracking.Unity
                 catch (Exception e)
                 {
                     LogFirst("end of frame", e);
-                    // This ends the coroutine, and with it the second eye.
+                    // This ends the coroutine, and with it the second eye and VR.
                     _stereo?.Fail(e);
+                    _rig.Inside = false;
+                    _vr.Fail(e);
                     throw;
                 }
             }

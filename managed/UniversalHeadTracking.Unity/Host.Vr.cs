@@ -12,9 +12,6 @@ namespace UniversalHeadTracking.Unity
     // The player inside the game with a VR headset on (Vr): what each step of the frame does about it.
     public sealed partial class Host
     {
-        // Why the game's world is not drawn for the eyes, when it never is: the picture in the headset is flat.
-        private string _vrFlat;
-
         // What VR throws turns it off for good, and the game's frame goes on.
         private void InVr(Action<Host> step)
         {
@@ -39,10 +36,6 @@ namespace UniversalHeadTracking.Unity
                 {
                     WatchEndOfFrame();
                     _stereo?.Rest();
-                    _vrFlat = _profile.Players != null ? "the game draws for several players"
-                        : CameraRig.RenderPipeline() != null ? "the game draws through " + CameraRig.RenderPipelineName() + ", and only Unity's own pipeline can be drawn for each eye"
-                        : null;
-                    if (_vrFlat != null) Log.Line("vr: the picture is flat, as " + _vrFlat);
                 }
             }
             if (_scopes.Wait == _vr.Up) return;
@@ -50,6 +43,10 @@ namespace UniversalHeadTracking.Unity
             // What waited for a frame that is no longer drawn for the eyes.
             RunWaiting();
         }
+
+        private string RefuseVr() =>
+            CameraRig.RenderPipeline() != null ? "it draws through " + CameraRig.RenderPipelineName() + ", and only Unity's own pipeline can be drawn for each eye"
+            : _profile.NoInside;
 
         private void RunWaiting()
         {
@@ -86,11 +83,15 @@ namespace UniversalHeadTracking.Unity
 
         private void DrawVr()
         {
+            // The game's own code has run since the frame's gates were read. The last picture stays up.
+            if (!_vr.StillDraws(_rig) || !VrScale(out float scale))
+            {
+                _scopes.RunWaiting();
+                return;
+            }
             Player one = _players[0];
-            float scale = VrScale();
             _rig.InsideScale = scale;
             _rig.InsideCorner = Mathf.Max(CameraRig.CornerOf(_vr.Lens(0)(1f, 2f)), CameraRig.CornerOf(_vr.Lens(1)(1f, 2f)));
-            // The game's own code has moved its camera since the frame's gates were read.
             _rig.CameraMoved();
             _rig.Clean(out Vector3 from, out Quaternion _);
             Vector3 head = _vr.Head * scale;
@@ -98,19 +99,20 @@ namespace UniversalHeadTracking.Unity
             var lean = new HeadPose { X = head.x, Y = head.y, Z = head.z };
             if (_settings.CollisionEnabled) lean = one.Lean.Collide(lean, _rig.Camera, Engine.UnscaledDeltaTime);
             Vector3 aim = _aim.Marks ? _aim.Point() : Vector3.zero;
-            _vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, _scopes.RunWaiting);
-            _vr.ShowWorld(_aim.Marks, aim);
+            if (_vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, _scopes.RunWaiting)) _vr.ShowWorld(_aim.Marks, aim);
         }
 
-        private float VrScale()
+        // False where the path does not read now, as while a level is changed for another.
+        private bool VrScale(out float scale)
         {
             VrSection s = _profile.Vr;
-            if (s.ScalePath == null) return (float)s.Scale;
+            scale = (float)s.Scale;
+            if (s.ScalePath == null) return true;
             PathValue v = s.ScalePath.Evaluate(this, _types);
-            if (!v.Ok) throw new InvalidOperationException("[vr] scale " + s.ScalePath + " is unreadable: " + v.Detail);
-            var scale = (float)Gates.Number(v.Value);
-            if (!(scale > 0f)) throw new InvalidOperationException("[vr] scale " + s.ScalePath + " reads " + scale);
-            return scale;
+            scale = v.Ok ? (float)Gates.Number(v.Value) : 0f;
+            if (scale > 0f) return true;
+            if (_logged.Add("vr scale")) Log.Line("vr: [vr] scale " + s.ScalePath + (v.Ok ? " reads " + scale : " is unreadable: " + v.Detail) + "; the picture is flat while it does");
+            return false;
         }
     }
 }

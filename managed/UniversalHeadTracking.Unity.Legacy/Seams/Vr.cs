@@ -14,7 +14,7 @@ namespace UniversalHeadTracking.Unity
     /// </summary>
     internal sealed class Vr
     {
-        public Vr(Transform under, TypeIndex types) { }
+        public Vr(Transform under, TypeIndex types, Func<string> refusal) { }
 
         public bool Up => false;
         public bool KnowsHead => false;
@@ -30,7 +30,8 @@ namespace UniversalHeadTracking.Unity
         public void Dispose() { }
 
         public Func<float, float, Matrix4x4> Lens(int eye) => throw new NotSupportedException();
-        public void DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye) => throw new NotSupportedException();
+        public bool StillDraws(CameraRig rig) => throw new NotSupportedException();
+        public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye) => throw new NotSupportedException();
         public static Quaternion Level(Quaternion camera) => throw new NotSupportedException();
     }
 }

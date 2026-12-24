@@ -41,6 +41,20 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.True(bad.Count == 0, string.Join(Environment.NewLine, bad));
         }
 
+        // The horizon in a headset is the world's: drawn by it, one of these games would stand on its side.
+        [Theory]
+        [InlineData("SuperliminalSteam", null)]
+        [InlineData("OuterWilds", "no one way that is up")]
+        [InlineData("Subnautica", "no one way that is up")]
+        [InlineData("Zeepkist", "several players")]
+        public void A_game_the_player_cannot_be_inside_of_says_why(string stem, string why)
+        {
+            string path = Files().Find(f => Path.GetFileNameWithoutExtension(f) == stem);
+            string said = Profile.Parse(File.ReadAllText(path), path).NoInside;
+            if (why == null) Assert.Null(said);
+            else Assert.Contains(why, said);
+        }
+
         [Fact]
         public void No_two_profiles_claim_one_exe()
         {

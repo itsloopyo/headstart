@@ -21,11 +21,13 @@ namespace UniversalHeadTracking.Unity
     internal sealed class Vr
     {
         private const int DepthBits = 24;
-        // Application.targetFrameRate for as quick as it goes, on a monitor.
-        private const int Unlimited = -1;
+        // Application.targetFrameRate for as quick as it goes, and no value a game would choose.
+        private const int Unlimited = 32749;
 
         private readonly Transform _under;
         private readonly TypeIndex _types;
+        private readonly Func<string> _refusal;
+        private readonly HeldSetting _frameRate = new HeldSetting(Unlimited, () => Application.targetFrameRate, v => Application.targetFrameRate = v);
         private readonly ScreenCameras _screen = new ScreenCameras();
         // What draws from the player's view, in the order it draws: what draws into textures for the scene's cameras, and those.
         private readonly List<Camera> _views = new List<Camera>();
@@ -37,14 +39,16 @@ namespace UniversalHeadTracking.Unity
         private readonly IntPtr[] _natives = new IntPtr[2];
         private readonly Func<float, float, Matrix4x4>[] _lenses = new Func<float, float, Matrix4x4>[2];
         private int _width, _height;
+        // The game's own setting that the textures were made by.
+        private int _antiAliasing;
+        // The cameras _said was last asked about.
+        private int _asked;
         private Camera _clear;
         private TemporalEffects _temporal;
         private Action<IntPtr, int> _issue;
         private IntPtr _events;
         private Seen _seen;
         private bool _failed;
-        private bool _paced;
-        private int _vSync, _frameRate;
 
         // native/unity vr_calls.cpp's Seen.
         private struct Seen
@@ -61,10 +65,12 @@ namespace UniversalHeadTracking.Unity
             public Quaternion Rotation;
         }
 
-        public Vr(Transform under, TypeIndex types)
+        /// <summary>`refusal` is why the player cannot be inside this game, or null. It is asked once VR first comes up.</summary>
+        public Vr(Transform under, TypeIndex types, Func<string> refusal)
         {
             _under = under;
             _types = types;
+            _refusal = refusal;
             for (int i = 0; i < 2; i++)
             {
                 int eye = i;
@@ -91,13 +97,13 @@ namespace UniversalHeadTracking.Unity
         /// <summary>At the frame's start. Whether VR has gone up or down.</summary>
         public bool BeginFrame()
         {
-            GivePaceBack();
+            _frameRate.GiveBack();
             int now = _failed ? -1 : Look(false, out _seen);
             if (now < 0) _failed = true;
-            if (now > 0 == Up) return false;
-            if (now > 0) Begin();
-            else Stop();
-            return true;
+            bool was = Up;
+            if (now > 0 && !Up) Begin();
+            else if (now <= 0) Stop();
+            return Up != was;
         }
 
         private void Begin()
@@ -105,10 +111,11 @@ namespace UniversalHeadTracking.Unity
             if (_issue == null)
             {
                 string renderer = Stereo.Property("SystemInfo", "graphicsDeviceType");
-                if (renderer != "Direct3D11")
+                string refusal = renderer != "Direct3D11" ? "it draws with " + renderer + ", and a headset gets its pictures from Direct3D 11 alone" : _refusal();
+                if (refusal != null)
                 {
                     _failed = true;
-                    Log.Line("vr: the game draws with " + renderer + ", and a headset gets its pictures from Direct3D 11 alone");
+                    Log.Line("vr: the player cannot be inside this game: " + refusal + ". Its 3D goes on, and its view goes by the head tracker");
                     return;
                 }
                 MethodInfo m = typeof(GL).GetMethod("IssuePluginEvent", new[] { typeof(IntPtr), typeof(int) })
@@ -126,7 +133,7 @@ namespace UniversalHeadTracking.Unity
             if (!Up) return;
             Up = false;
             GiveBack();
-            GivePaceBack();
+            _frameRate.GiveBack();
             if (_clear != null) UnityEngine.Object.Destroy(_clear.gameObject);
             _clear = null;
             DropTextures();
@@ -136,7 +143,7 @@ namespace UniversalHeadTracking.Unity
 
         /// <summary>
         /// Before any camera draws: leaves the HUD alone on the screen. False, with nothing changed, when no
-        /// camera draws a scene across it.
+        /// camera draws a scene across it, or the rig's is not among those that do: the game shows another view.
         /// </summary>
         public bool TakeScene(CameraRig rig)
         {
@@ -145,8 +152,9 @@ namespace UniversalHeadTracking.Unity
             StereoLayers layers = StereoLayers.Of(_screen.Depths, _screen.Flat);
             int scene = _screen.OnePicture ? layers.Scene : 0;
             CollectViews(rig, scene);
-            Say(scene);
-            if (scene == 0)
+            bool ours = _views.Contains(rig.Camera);
+            Say(scene, ours);
+            if (!ours)
             {
                 _screen.GiveBack();
                 return false;
@@ -187,14 +195,20 @@ namespace UniversalHeadTracking.Unity
         }
 
         // Once for each such set of cameras.
-        private void Say(int scene)
+        private void Say(int scene, bool ours)
         {
+            int asked = scene * 2 + (ours ? 1 : 0);
+            foreach (Camera c in _views) asked = asked * 31 + c.GetInstanceID();
+            foreach (Camera c in _screen.All) asked = asked * 31 + c.GetInstanceID();
+            if (asked == _asked) return;
+            _asked = asked;
             var views = new List<string>();
             var hud = new List<string>();
             for (int i = 0; i < _views.Count; i++) views.Add(_views[i].name + (_toScreen[i] ? "" : " (into a texture)"));
             for (int i = scene; i < _screen.All.Count; i++) hud.Add(_screen.All[i].name);
             string line = scene == 0
                 ? "vr: no camera draws a scene across the screen, so the picture is flat; the cameras: " + string.Join(", ", hud.ToArray())
+                : !ours ? "vr: the scene is not drawn by the camera the head moves, so the picture is flat; what draws it: " + string.Join(", ", views.ToArray())
                 : "vr: drawn for each eye: " + string.Join(", ", views.ToArray()) + "; the HUD's: " + (hud.Count == 0 ? "none" : string.Join(", ", hud.ToArray()));
             if (_said.Add(line)) Log.Line(line);
         }
@@ -221,40 +235,56 @@ namespace UniversalHeadTracking.Unity
         /// </summary>
         public bool LookAgain()
         {
-            // The game's code finds them as it left them, in what runs while they draw as well.
+            // The game's code finds them as it left them in what runs while they draw for the eyes.
             Wake();
             return Look(true, out _seen) > 0 && _seen.Id != 0;
         }
 
         /// <summary>
-        /// Draws the scene from both eyes. The game's camera is at `from`, and `level` is its turn alone; the head
-        /// has moved `lean` from there in that frame. The game's units are `scale` to a metre. `eachEye` is what the
-        /// game has to do anew for each, with its camera at that eye.
+        /// Whether the rig's camera is still there to draw the scene TakeScene found, as the game's own code has run
+        /// since. Leaves out what is not.
         /// </summary>
-        public void DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye)
+        public bool StillDraws(CameraRig rig)
         {
-            MatchTextures(rig);
             for (int i = _views.Count - 1; i >= 0; i--)
             {
                 if (_views[i] != null && _views[i].isActiveAndEnabled) continue;
                 _views.RemoveAt(i);
                 _toScreen.RemoveAt(i);
             }
-            rig.BeginEyes(_views);
+            return _views.Contains(rig.Camera);
+        }
+
+        /// <summary>
+        /// Draws the scene from both eyes. The game's camera is at `from`, and `level` is its turn alone; the head
+        /// has moved `lean` from there in that frame. The game's units are `scale` to a metre. `eachEye` is what the
+        /// game has to do anew for each, with its camera at that eye. False if the game took a camera away meanwhile,
+        /// and there are no two eyes to show.
+        /// </summary>
+        public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye)
+        {
+            MatchTextures(rig);
             try
             {
+                rig.BeginEyes(_views);
                 for (int eye = 0; eye < 2; eye++)
                 {
                     Place(eye, ref from, ref level, ref lean, scale, out Eye seen);
                     for (int i = 0; i < _views.Count; i++)
                     {
+                        if (_views[i] == null) return false;
                         if (_toScreen[i]) _views[i].targetTexture = _eyes[eye];
                     }
                     rig.LookFrom(seen.Position, seen.Rotation, _lenses[eye], FieldOfView(eye, (float)_width / _height));
                     eachEye();
-                    foreach (Camera c in _views) c.Render();
+                    foreach (Camera c in _views)
+                    {
+                        if (c == null) return false;
+                        c.Render();
+                    }
                     rig.EndEye();
                 }
+                return true;
             }
             finally
             {
@@ -281,38 +311,27 @@ namespace UniversalHeadTracking.Unity
         }
 
         /// <summary>
-        /// Before the frame goes to the monitor: the headset sets the pace (LookAgain waits for its next frame), and
-        /// the monitor's may be slower. The game's own code reads its own settings again from the next frame's start.
+        /// Before Unity waits by the game's frame rate limit: the headset sets the pace (LookAgain waits for its next
+        /// frame). The limit is the game's own again from the next frame's start. Vsync is left out on the native side.
         /// </summary>
         public void TakePace()
         {
-            if (!Up) return;
-            _vSync = QualitySettings.vSyncCount;
-            _frameRate = Application.targetFrameRate;
-            QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = Unlimited;
-            _paced = true;
-        }
-
-        private void GivePaceBack()
-        {
-            if (!_paced) return;
-            _paced = false;
-            QualitySettings.vSyncCount = _vSync;
-            Application.targetFrameRate = _frameRate;
+            if (Up) _frameRate.Hold();
         }
 
         private void MatchTextures(CameraRig rig)
         {
-            if (_width == _seen.Width && _height == _seen.Height) return;
+            int antiAliasing = RenderTextures.AntiAliasing();
+            if (_width == _seen.Width && _height == _seen.Height && antiAliasing == _antiAliasing && RenderTextures.IsCreated(_eyes[0]) && RenderTextures.IsCreated(_eyes[1])) return;
             DropTextures();
             // Deferred lighting has one sample to a pixel whatever the texture holds.
             bool deferred = false;
             for (int i = 0; i < _views.Count; i++) deferred |= _toScreen[i] && rig.RendersDeferred(_views[i]);
-            int samples = deferred ? 1 : Convert.ToInt32(Stereo.Property("QualitySettings", "antiAliasing"));
+            int samples = deferred ? 1 : antiAliasing;
             for (int i = 0; i < 2; i++) _eyes[i] = RenderTextures.Make(_seen.Width, _seen.Height, DepthBits, samples, out _natives[i]);
             _width = _seen.Width;
             _height = _seen.Height;
+            _antiAliasing = antiAliasing;
         }
 
         private void DropTextures()

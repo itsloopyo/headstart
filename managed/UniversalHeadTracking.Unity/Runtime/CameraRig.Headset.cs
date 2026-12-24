@@ -67,6 +67,8 @@ namespace UniversalHeadTracking.Unity.Runtime
             ReleaseHeld();
             ReleaseFovHolds();
             _ownLenses.Clear();
+            // Which cameras are posed with the rig's was read while the scene's were off.
+            _mirrorsFrame = -1;
             foreach (Camera c in cameras)
             {
                 var own = new OwnLens { Camera = c, Field = c.fieldOfView, Part = c.rect, Projection = c.projectionMatrix };
