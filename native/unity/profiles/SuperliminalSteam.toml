@@ -44,9 +44,17 @@ mirror = ["$camera.GetComponentsInChildren(typeof(UnityEngine.Camera))"]
 [apply]
 mode = "transform"
 
+# It places every portal camera by the player camera, and the mirrored floors' Update lets each be
+# drawn once more, so both run for each eye inside a VR headset.
 [[scope]]
 method = "PortalManager.LateUpdate"
 view = "tracked"
+each_eye = true
+
+[[scope]]
+method = "MirrorReflectionSurface.Update"
+view = "tracked"
+each_eye = true
 
 [aim]
 mask = "GameManager.GM.playerCamera.GetComponent(typeof(ResizeScript))._layerMaskIgnorePlayer"
@@ -74,6 +82,13 @@ basis = "view"
 # The crosshair marks the wall seen through a portal, not the portal plane.
 [[module]]
 name = "unity.superliminal.portal_aim"
+
+[[module]]
+name = "unity.superliminal.portal_lens"
+
+# The puzzles make the player larger and smaller, and the game keeps by how much.
+[vr]
+scale = "GameManager.GM.player.GetComponent(typeof(PlayerResizer)).GetPlayerPhysicalSize()"
 
 # No weapon and no zoom key in Assembly-CSharp; the field of view changes only in the puzzles
 # (DollyEffect, DollyObject, FoVEnterColliderLerp) and from the options.
