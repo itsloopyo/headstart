@@ -817,10 +817,13 @@ unsafe extern "system" fn end_frame(_: sys::Session, info: *const sys::FrameEndI
     if !s.should_render && info.layer_count != 0 {
         s.kept.wrong.push("a frame that will not be seen has something in it".into());
     }
-    let looks = s.looks;
+    let (looks, wrong) = (s.looks, s.kept.wrong.len());
     let layers = (0..info.layer_count as usize).filter_map(|i| s.kept.layer(unsafe { *info.layers.add(i) }, looks)).collect();
     s.kept.frames.push(Frame { time: info.display_time, layers });
     inner.moved.notify_all();
+    if s.kept.wrong.len() > wrong {
+        return sys::Result::ERROR_LAYER_INVALID;
+    }
     sys::Result::SUCCESS
 }
 

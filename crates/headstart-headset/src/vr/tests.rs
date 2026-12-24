@@ -719,6 +719,14 @@ fn a_picture_that_cannot_be_is_refused_by_what_is_wrong_with_it_and_tried_again(
     rig.headset.pass(SECOND);
     rig.draw(view.id);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.game.resize_both((1, 4));
+    rig.draw(view.id);
+    assert!(rig.headset.frame().layers.is_empty());
+    assert!(matches!(rig.vr.state(), State::Failed(said) if said.contains("is 1x4, too narrow for two eyes")), "{:?}", rig.vr.state());
+    rig.game.resize(EYE);
+    rig.headset.pass(SECOND);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
 
     rig.game.say(3, 9, Some(good), 0);
     assert!(rig.headset.frame().layers.is_empty());

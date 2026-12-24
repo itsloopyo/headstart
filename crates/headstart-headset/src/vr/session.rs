@@ -553,6 +553,11 @@ impl<'a> Session<'a> {
             }
         };
         let both = (picture.both.width, picture.both.height);
+        if both.0 < 2 {
+            // Half of it is nothing, and a runtime refuses a whole frame over that.
+            self.refuse(now, format!("the game's picture is {}x{}, too narrow for two eyes", both.0, both.1));
+            return Ok(());
+        }
         let hud = picture.world.and_then(|w| w.hud);
         if self.wide.as_ref().is_some_and(|c| c.size != both) {
             self.gpu.close();

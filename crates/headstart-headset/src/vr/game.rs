@@ -120,7 +120,12 @@ impl Game {
 
     /// Makes new textures, for two eyes of `eye` each.
     pub fn resize(&mut self, eye: (u32, u32)) {
-        self.both = (eye.0 * 2, eye.1);
+        self.resize_both((eye.0 * 2, eye.1));
+    }
+
+    /// Makes new textures that are `both` big.
+    pub fn resize_both(&mut self, both: (u32, u32)) {
+        self.both = both;
         self.shown = None;
         let slot = |_| {
             let (both, both_handle) = shared(&self.device, self.both, DXGI_FORMAT_R8G8B8A8_UNORM);
