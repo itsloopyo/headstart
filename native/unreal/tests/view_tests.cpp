@@ -509,6 +509,43 @@ void TestWaiting() {
     CHECK(w.Tell() && !w.Tell() && !w.Frame() && w.Over());
 }
 
+// The second player lives by the picture that the engine's field points at.
+void TestKeptObjects() {
+    std::uintptr_t engine[2] = {};
+    const auto field = [&](int i) { return reinterpret_cast<std::uintptr_t>(&engine[i]); };
+    eyes::KeptObjects k;
+    CHECK(!k.Alive() && k.Asks(0));
+    // Refused the first picture: nothing keeps the player, which is not used again. The engine is asked a second later.
+    k.Made(0x100);
+    k.Refused(5000);
+    CHECK(!k.Alive() && !k.Player() && !k.Any() && !k.HasField() && !k.Asks(5999) && k.Asks(6000));
+    k.Made(0x200);
+    k.Field(field(0));
+    k.Keep(0x201);
+    CHECK(engine[0] == 0x201 && k.Alive() && k.Player() == 0x200 && k.Any());
+    // Refused one of another size: the last one is still there.
+    k.Refused(9000);
+    CHECK(k.Alive() && k.Player() == 0x200 && engine[0] == 0x201);
+    k.Keep(0x202);
+    CHECK(engine[0] == 0x202 && k.Alive());
+    // The game puts an object of its own there: the player is gone with the picture, and the field is the game's.
+    engine[0] = 0x999;
+    CHECK(!k.Alive() && !k.Player() && !k.HasField());
+    k.LetGo();
+    CHECK(engine[0] == 0x999);
+    k.Made(0x300);
+    k.Field(field(1));
+    k.Keep(0x301);
+    k.LetGo();
+    CHECK(engine[1] == 0 && !k.Any() && !k.Alive());
+    k.Made(0x400);
+    k.Field(field(1));
+    k.Keep(0x401);
+    engine[1] = 0x998;
+    k.LetGo();
+    CHECK(engine[1] == 0x998 && !k.Any());
+}
+
 // A function that is not on the stack for an hour, in a menu or a load, is found when it is there again.
 void TestLooks() {
     eyes::Looks l;
@@ -703,6 +740,7 @@ int main() {
     uht::test::Run("TestHeldMemory", [] { TestHeldMemory(); });
     uht::test::Run("TestLookDue", [] { TestLookDue(); });
     uht::test::Run("TestWaiting", [] { TestWaiting(); });
+    uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });
     uht::test::Run("TestLooks", [] { TestLooks(); });
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });

@@ -72,7 +72,7 @@ public:
     void See(std::uintptr_t player);
     // Game thread, outside a view call with depth: whether anything of the engine's is held, and giving it all
     // back. What cannot be given back now is still held after, and the call is to be made again.
-    bool Holds() const { return calcEntry_ || kept_; }
+    bool Holds() const { return calcEntry_ || kept_.Any(); }
     void LetGo();
 
     // Game thread: this render call is the right eye's, and where that is from the left's.
@@ -111,7 +111,7 @@ private:
     void MissedFrame(const std::string& why);
     bool PutCalcBack();
     bool Prepare(void* viewport);
-    void MakeSpare();
+    std::uintptr_t MakeSpare();
     std::uintptr_t NewTarget(std::uintptr_t outer, std::int32_t width, std::int32_t height, std::uint8_t format);
     void MakeTarget(int width, int height);
     void LookForTexture();
@@ -192,9 +192,7 @@ private:
     int unanswered_ = 0;     // calls to LetGo in a row with no world to ask the engine from
     bool saidStuck_ = false;
     ue::ViewStateSlot viewState_;
-    std::uintptr_t spare_ = 0;
-    std::uintptr_t keptAt_ = 0;  // the engine's field that keeps the target from the garbage collector
-    std::uintptr_t kept_ = 0;    // what it was given
+    KeptObjects kept_;
     Target target_;
     HeldSettings held_;
     bool composes_ = false;

@@ -10,6 +10,23 @@
 
 namespace uht::eyes {
 
+bool KeptObjects::Alive() {
+    if (picture_ && !Holds()) player_ = field_ = picture_ = 0;
+    return player_ != 0;
+}
+
+void KeptObjects::Refused(std::uint64_t now) {
+    if (!picture_) player_ = 0;
+    asksAt_ = now + kAgainMs;
+}
+
+void KeptObjects::Keep(std::uintptr_t picture) { *reinterpret_cast<std::uintptr_t*>(field_) = picture_ = picture; }
+
+void KeptObjects::LetGo() {
+    if (Holds()) *reinterpret_cast<std::uintptr_t*>(field_) = 0;
+    *this = {};
+}
+
 void HeldSettings::Hold() {
     // A game that sets one of them back this often will not have it held.
     constexpr int kTimes = 20;

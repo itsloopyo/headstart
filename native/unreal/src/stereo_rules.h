@@ -35,6 +35,32 @@ private:
     bool told_ = false;
 };
 
+// What 3D has the engine make: a second LocalPlayer, and the picture of the eyes, whose outer that player is. The
+// engine points at neither, so both live by one empty field of its own that is given the picture.
+class KeptObjects {
+public:
+    // The player as it was made. Alive() says whether it can be gone since.
+    std::uintptr_t Player() const { return player_; }
+    bool Alive();
+    void Made(std::uintptr_t player) { player_ = player; }
+    // Whether to ask the engine for a picture, which has refused one a moment ago otherwise.
+    bool Asks(std::uint64_t now) const { return now >= asksAt_; }
+    // It made none.
+    void Refused(std::uint64_t now);
+    bool HasField() const { return field_ != 0; }
+    void Field(std::uintptr_t at) { field_ = at; }
+    void Keep(std::uintptr_t picture);
+    bool Any() const { return picture_ != 0; }
+    // The field is emptied, but for what the game has put there itself.
+    void LetGo();
+
+private:
+    static constexpr std::uint64_t kAgainMs = 1000;
+    bool Holds() const { return picture_ && *reinterpret_cast<const std::uintptr_t*>(field_) == picture_; }
+    std::uintptr_t player_ = 0, field_ = 0, picture_ = 0;
+    std::uint64_t asksAt_ = 0;
+};
+
 // When to walk the call stack for one of the engine's functions, which is too much to do in every view
 // call of a game where it is not to be seen for now.
 class Looks {

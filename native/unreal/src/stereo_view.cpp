@@ -66,6 +66,8 @@ struct EngineString {
 
 Stereo* g_stereo = nullptr;
 
+constexpr const char* kNoTarget = "the engine makes no render target for the two eyes";
+
 // A copy of the game's FSceneViewport with ours in place of its size and its texture. Its first base,
 // FViewportFrame, lies before the FViewport the engine passes around. The frames still being drawn
 // each keep one, so they are never freed.
@@ -273,7 +275,7 @@ bool Stereo::PutCalcBack() {
     return true;
 }
 
-void Stereo::MakeSpare() {
+std::uintptr_t Stereo::MakeSpare() {
     const cameraunlock::memory::Memory& mem = *d_.objects.mem;
     const std::size_t from = static_cast<std::size_t>(viewportClient_);
     const std::optional<ue::ViewStateSlot> slot = ue::FindViewState(mem, code_.Map(), player_, from, playerSize_);
@@ -283,12 +285,12 @@ void Stereo::MakeSpare() {
     f.Set("ObjectClass", playerClass_);
     f.Set("Outer", d_.objects.Outer(player_));
     f.Call(statics_);
-    spare_ = f.Get<std::uintptr_t>("ReturnValue");
-    if (!spare_) throw std::runtime_error("the engine made no second LocalPlayer for the right eye's view state");
+    const std::uintptr_t spare = f.Get<std::uintptr_t>("ReturnValue");
+    if (!spare) throw std::runtime_error("the engine made no second LocalPlayer for the right eye's view state");
     fresh_ = kFreshFrames;
     // It has a world through its viewport client, which the engine asks for before it makes a render target.
-    *reinterpret_cast<std::uintptr_t*>(spare_ + viewportClient_) = ReadAt<std::uintptr_t>(player_ + viewportClient_);
-    log::Line("3d: the right eye has a view state of its own (LocalPlayer +0x%zx%s)", viewState_.at, viewState_.array ? ", an array" : "");
+    *reinterpret_cast<std::uintptr_t*>(spare + viewportClient_) = ReadAt<std::uintptr_t>(player_ + viewportClient_);
+    return spare;
 }
 
 std::uintptr_t Stereo::NewTarget(std::uintptr_t outer, std::int32_t width, std::int32_t height, std::uint8_t format) {
@@ -302,24 +304,31 @@ std::uintptr_t Stereo::NewTarget(std::uintptr_t outer, std::int32_t width, std::
 }
 
 void Stereo::MakeTarget(int width, int height) {
-    if (!spare_) MakeSpare();
-    const std::uintptr_t object = NewTarget(spare_, width * 2, height, format_);
-    if (!object) return MissedFrame("the engine makes no render target for the two eyes");
+    const std::uint64_t now = GetTickCount64();
+    if (!kept_.Asks(now)) return MissedFrame(kNoTarget);
+    const bool anew = !kept_.Alive();
+    if (anew) kept_.Made(MakeSpare());
+    const std::uintptr_t object = NewTarget(kept_.Player(), width * 2, height, format_);
+    if (!object) {
+        kept_.Refused(now);
+        return MissedFrame(kNoTarget);
+    }
     // An object with nothing pointing at it goes with the next garbage collection. The engine object lives as
     // long as the game, and this one is the outer of the spare player, which it so keeps too.
     // DebugEditorMaterial is one the editor alone loads and draws with.
-    if (!keptAt_) {
+    if (!kept_.HasField()) {
         const std::uintptr_t engine = d_.objects.Outer(player_);
         for (const char* name : {"GameSingleton", "DebugEditorMaterial"}) {
             const auto field = refl_.Find(d_.objects.Class(engine), name);
             if (!field || field->size != 8 || ReadAt<std::uintptr_t>(engine + field->offset)) continue;
-            keptAt_ = engine + field->offset;
+            kept_.Field(engine + field->offset);
             log::Line("3d: the eyes' picture is kept by the engine's %s, which this game leaves empty", name);
             break;
         }
-        if (!keptAt_) throw std::runtime_error("the engine object has no empty field to keep the eyes' picture by");
+        if (!kept_.HasField()) throw std::runtime_error("the engine object has no empty field to keep the eyes' picture by");
     }
-    *reinterpret_cast<std::uintptr_t*>(keptAt_) = kept_ = object;
+    kept_.Keep(object);
+    if (anew) log::Line("3d: the right eye has a view state of its own (LocalPlayer +0x%zx%s)", viewState_.at, viewState_.array ? ", an array" : "");
     target_ = {object, ReadAt<std::int32_t>(object + cu::kUObjectIndex), width, height};
 }
 
@@ -451,7 +460,7 @@ void Stereo::SetShare(const Share& s) {
 
 void Stereo::SwapViewStates() {
     auto* const a = reinterpret_cast<std::uint8_t*>(player_ + viewState_.SwapAt());
-    std::swap_ranges(a, a + viewState_.SwapSize(), reinterpret_cast<std::uint8_t*>(spare_ + viewState_.SwapAt()));
+    std::swap_ranges(a, a + viewState_.SwapSize(), reinterpret_cast<std::uint8_t*>(kept_.Player() + viewState_.SwapAt()));
 }
 
 void* Stereo::StandIn(int slot, void* viewport) {
@@ -551,10 +560,8 @@ void Stereo::LetGo() {
     }
     unanswered_ = 0;
     Unwatch();
-    if (keptAt_ && ReadAt<std::uintptr_t>(keptAt_) == kept_) *reinterpret_cast<std::uintptr_t*>(keptAt_) = 0;
-    keptAt_ = kept_ = 0;
+    kept_.LetGo();
     target_ = {};
-    spare_ = 0;
     if (!PutCalcBack()) return;
     checked_ = replaced_ = false;
     checks_ = 0;
