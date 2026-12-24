@@ -183,6 +183,7 @@ screen = [
   "the interface cursor is up (the inventory and the other panels)",
 ]
 inside = ["the player's head is in the game itself"]
+inside_flat = ["the picture in the VR headset is flat"]
 photo = ["NVIDIA Ansel's photo mode is up", "photo mode is open", "photo mode is up"]
 toggled_off = ["head tracking toggled off", "tracking toggled off"]
 tracker = ["no tracker data", "no tracker data yet", "the tracker sent a pose that is not finite"]

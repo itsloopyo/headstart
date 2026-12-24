@@ -915,6 +915,7 @@
   "status.why.dead": "Head Tracking รออยู่: ตัวละครของคุณตาย",
   "status.why.dialogue": "Head Tracking รออยู่: คุณอยู่ในบทสนทนา",
   "status.why.inside": "คุณอยู่ในเกม: แว่น VR ของคุณเป็นตัวขยับมุมมอง",
+  "status.why.inside_flat": "Head Tracking รออยู่: ตอนนี้ภาพในแว่น VR เป็นภาพแบน",
   "status.why.loading": "Head Tracking รออยู่: เกมกำลังโหลด",
   "status.why.menu": "Head Tracking รออยู่: คุณอยู่ในเมนู",
   "status.why.multiplayer": "Head Tracking ปิดอยู่: คุณอยู่ในเกมมัลติเพลเยอร์",

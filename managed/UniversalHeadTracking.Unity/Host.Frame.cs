@@ -133,7 +133,7 @@ namespace UniversalHeadTracking.Unity
             _scale = Mathf.Lerp(_scale, scaleTarget, 1f - Mathf.Exp(-ScaleEaseRate * dt));
 
             _rig.CheckWeapons(_hold);
-            string reason = scene ?? (_vr.Up ? "the player's head is in the game itself" : !_enabled ? "head tracking toggled off" : null);
+            string reason = scene ?? (_vr.Up ? (_rig.Inside && !_vrFlat ? "the player's head is in the game itself" : "the picture in the VR headset is flat") : !_enabled ? "head tracking toggled off" : null);
             bool hasPose = one.Session.Update(dt);
             reason = reason ?? (!hasPose ? "no tracker data yet" : null);
             HeadPose head = default(HeadPose);

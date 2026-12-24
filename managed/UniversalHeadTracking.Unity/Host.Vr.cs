@@ -12,6 +12,11 @@ namespace UniversalHeadTracking.Unity
     // The player inside the game with a VR headset on (Vr): what each step of the frame does about it.
     public sealed partial class Host
     {
+        // The frame whose scene was last left to the eyes. A callback of the game's that throws can keep PrepareVr from running.
+        private int _vrTaken = -1;
+        // In play and with the head known, no scene could be left to the eyes in the last frame.
+        private bool _vrFlat;
+
         // What VR throws turns it off for good, and the game's frame goes on.
         private void InVr(Action<Host> step)
         {
@@ -57,7 +62,12 @@ namespace UniversalHeadTracking.Unity
         // Before any camera draws.
         private void PrepareVr()
         {
-            if (_rig.Inside && _vr.TakeScene(_rig)) return;
+            _vrFlat = _rig.Inside && !_vr.TakeScene(_rig);
+            if (_rig.Inside && !_vrFlat)
+            {
+                _vrTaken = Time.frameCount;
+                return;
+            }
             _rig.Inside = false;
             _aim.Update();
             RunWaiting();
@@ -66,6 +76,7 @@ namespace UniversalHeadTracking.Unity
         // The frame is drawn.
         private void ShowVr()
         {
+            if (_vrTaken != Time.frameCount) _rig.Inside = false;
             try
             {
                 bool there = _vr.LookAgain();
@@ -108,10 +119,20 @@ namespace UniversalHeadTracking.Unity
             VrSection s = _profile.Vr;
             scale = (float)s.Scale;
             if (s.ScalePath == null) return true;
-            PathValue v = s.ScalePath.Evaluate(this, _types);
-            scale = v.Ok ? (float)Gates.Number(v.Value) : 0f;
-            if (scale > 0f) return true;
-            if (_logged.Add("vr scale")) Log.Line("vr: [vr] scale " + s.ScalePath + (v.Ok ? " reads " + scale : " is unreadable: " + v.Detail) + "; the picture is flat while it does");
+            string why;
+            try
+            {
+                PathValue v = s.ScalePath.Evaluate(this, _types);
+                scale = v.Ok ? (float)Gates.Number(v.Value) : 0f;
+                if (scale > 0f) return true;
+                why = v.Ok ? "reads " + scale : "is unreadable: " + v.Detail;
+            }
+            catch (Exception e)
+            {
+                // The game's own code, which the path calls.
+                why = "threw " + (e.InnerException ?? e);
+            }
+            if (_logged.Add("vr scale")) Log.Line("vr: [vr] scale " + s.ScalePath + " " + why + "; the picture is flat while it does");
             return false;
         }
     }

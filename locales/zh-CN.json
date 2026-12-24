@@ -915,6 +915,7 @@
   "status.why.dead": "头部追踪等待中：你的角色已死亡。",
   "status.why.dialogue": "头部追踪等待中：你在对话中。",
   "status.why.inside": "你正身处游戏之中：视角由你的 VR 头显控制。",
+  "status.why.inside_flat": "头部追踪等待中：VR 头显里现在显示的是平面画面。",
   "status.why.loading": "头部追踪等待中：游戏正在加载。",
   "status.why.menu": "头部追踪等待中：你在菜单里。",
   "status.why.multiplayer": "头部追踪已关闭：你正在多人游戏中。",

@@ -168,6 +168,7 @@ export type WhyKind =
   | "tracker"
   | "anticheat"
   | "inside"
+  | "inside_flat"
   | "other";
 
 /** `reason` is the backend's log, in English. */

@@ -943,6 +943,7 @@
   "status.why.dead": "Head tracking in attesa: il tuo personaggio è morto.",
   "status.why.dialogue": "Head tracking in attesa: c'è una conversazione in corso.",
   "status.why.inside": "Sei dentro il gioco: il tuo visore VR muove la visuale.",
+  "status.why.inside_flat": "Head tracking in attesa: l'immagine nel visore VR è piatta in questo momento.",
   "status.why.loading": "Head tracking in attesa: il gioco sta caricando.",
   "status.why.menu": "Head tracking in attesa: sei in un menu.",
   "status.why.multiplayer": "Head tracking disattivato: sei in una partita multigiocatore.",

@@ -915,6 +915,7 @@
   "status.why.dead": "헤드 트래킹 대기 중: 캐릭터가 죽었습니다.",
   "status.why.dialogue": "헤드 트래킹 대기 중: 대화 중입니다.",
   "status.why.inside": "게임 안에 들어와 있음: VR 헤드셋이 시점을 움직입니다.",
+  "status.why.inside_flat": "헤드 트래킹 대기 중: 지금 VR 헤드셋의 화면이 평면으로 표시되고 있습니다.",
   "status.why.loading": "헤드 트래킹 대기 중: 게임을 로딩하고 있습니다.",
   "status.why.menu": "헤드 트래킹 대기 중: 메뉴가 열려 있습니다.",
   "status.why.multiplayer": "헤드 트래킹 꺼짐: 멀티플레이 게임 중입니다.",

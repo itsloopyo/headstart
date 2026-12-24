@@ -96,6 +96,8 @@ pub enum Why {
     Anticheat,
     /// The player is inside the game with a VR headset on, whose view no tracker moves.
     Inside,
+    /// The same, where the game shows something else than the scene around the player.
+    InsideFlat,
     Other,
 }
 
@@ -540,6 +542,7 @@ mod tests {
     fn a_reason_with_more_after_it_is_sorted_as_the_reason_alone() {
         assert_eq!(Why::of("dead"), Why::Dead);
         assert_eq!(Why::of("the player's head is in the game itself"), Why::Inside);
+        assert_eq!(Why::of("the picture in the VR headset is flat"), Why::InsideFlat);
         assert_eq!(Why::of("dead (Health gave no number)"), Why::Dead);
         assert_eq!(Why::of("on a multiplayer server (engine.max_clients (an int) 4)"), Why::Multiplayer);
         assert_eq!(Why::of("the tracker has sent nothing for 500 ms (DataFreshnessMs)"), Why::Tracker);

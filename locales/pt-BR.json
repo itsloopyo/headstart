@@ -943,6 +943,7 @@
   "status.why.dead": "Head tracking em espera: seu personagem está morto.",
   "status.why.dialogue": "Head tracking em espera: você está em uma conversa.",
   "status.why.inside": "Você está dentro do jogo: seu headset de VR move a visão.",
+  "status.why.inside_flat": "Head tracking em espera: a imagem no headset de VR está plana no momento.",
   "status.why.loading": "Head tracking em espera: o jogo está carregando.",
   "status.why.menu": "Head tracking em espera: você está em um menu.",
   "status.why.multiplayer": "Head tracking desligado: você está em uma partida multiplayer.",

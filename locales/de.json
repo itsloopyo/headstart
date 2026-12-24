@@ -943,6 +943,7 @@
   "status.why.dead": "Headtracking wartet: Deine Figur ist tot.",
   "status.why.dialogue": "Headtracking wartet: Du bist in einem Gespräch.",
   "status.why.inside": "Du bist im Spiel: Dein VR-Headset bewegt die Sicht.",
+  "status.why.inside_flat": "Headtracking wartet: Das Bild im VR-Headset ist gerade flach.",
   "status.why.loading": "Headtracking wartet: Das Spiel lädt.",
   "status.why.menu": "Headtracking wartet: Du bist in einem Menü.",
   "status.why.multiplayer": "Headtracking ist aus: Du bist in einem Multiplayer-Spiel.",
