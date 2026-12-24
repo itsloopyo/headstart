@@ -93,10 +93,15 @@ impl Gpu {
         unsafe { self.context.CopySubresourceRegion(to, 0, 0, 0, 0, from, 0, None) };
     }
 
-    /// Called after the last copy out of a game's picture.
+    /// Called after the last copy out of a game's picture. The graphics card is sent on its way
+    /// here: a runtime may not do that by the frame's end, and [`Gpu::copies_done`] would then find
+    /// nothing done a frame later, and that frame's picture be left out.
     pub fn copies_given(&mut self) {
         // SAFETY: an event query has no Begin.
-        unsafe { self.context.End(&self.copied) };
+        unsafe {
+            self.context.End(&self.copied);
+            self.context.Flush();
+        }
         self.copying = true;
     }
 
@@ -109,5 +114,36 @@ impl Gpu {
             self.copying = !done.as_bool();
         }
         Ok(!self.copying)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::vr::game::shared;
+
+    #[test]
+    fn a_copy_is_done_by_the_next_look_though_nothing_else_was_asked_of_the_graphics_card() {
+        let warp = unsafe {
+            let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();
+            factory.EnumWarpAdapter::<IDXGIAdapter1>().unwrap().GetDesc1().unwrap().AdapterLuid
+        };
+        let mut gpu = Gpu::on(XrLuid { LowPart: warp.LowPart, HighPart: warp.HighPart }, D3D_FEATURE_LEVEL_11_0.0).unwrap();
+        let [(from, _), (to, _)] = [0, 1].map(|_| shared(&gpu.device, (64, 64), DXGI_FORMAT_R8G8B8A8_UNORM));
+        // The look itself sends the card on its way, so only the first after a copy tells. A busy
+        // PC may need more than one try.
+        let done = (1..=10).any(|tries| {
+            gpu.copy(&from, &to);
+            gpu.copies_given();
+            std::thread::sleep(Duration::from_millis(20 * tries));
+            let first = gpu.copies_done().unwrap();
+            while !gpu.copies_done().unwrap() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            first
+        });
+        assert!(done, "every second picture would be left out");
     }
 }
