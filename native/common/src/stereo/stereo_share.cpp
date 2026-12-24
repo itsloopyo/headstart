@@ -4,6 +4,7 @@
 #include "stereo_share.h"
 
 #include <atomic>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -29,21 +30,33 @@ PictureShare::~PictureShare() {
 }
 
 void PictureShare::Shown(HANDLE handle, std::uint32_t width, std::uint32_t height) {
-    Write(reinterpret_cast<std::uintptr_t>(handle), width, height, to_->frames + 1);
+    Write(SharedPicture::kVersion, reinterpret_cast<std::uintptr_t>(handle), width, height, to_->frames + 1, {});
+}
+
+void PictureShare::Shown(HANDLE handle, std::uint32_t width, std::uint32_t height, const Inside& inside) {
+    Write(SharedPicture::kInsideVersion, reinterpret_cast<std::uintptr_t>(handle), width, height, to_->frames + 1, inside);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
 }
 
 void PictureShare::None() {
-    if (to_->handle) Write(0, 0, 0, to_->frames);
+    if (to_->handle) Write(SharedPicture::kVersion, 0, 0, 0, to_->frames, {});
 }
 
-void PictureShare::Write(std::uint64_t handle, std::uint32_t width, std::uint32_t height, std::uint64_t frames) {
+void PictureShare::Write(std::uint32_t version, std::uint64_t handle, std::uint32_t width, std::uint32_t height, std::uint64_t frames,
+                         const Inside& inside) {
     std::atomic_ref<std::uint32_t> sequence(to_->sequence);
     sequence.fetch_add(1, std::memory_order_acq_rel);
     std::atomic_thread_fence(std::memory_order_release);
+    to_->version = version;
     to_->handle = handle;
     to_->width = width;
     to_->height = height;
     to_->frames = frames;
+    to_->id = inside.id;
+    std::memcpy(to_->fov, inside.fov, sizeof to_->fov);
+    to_->hud = reinterpret_cast<std::uintptr_t>(inside.hud);
+    to_->hudWidth = inside.hudWidth;
+    to_->hudHeight = inside.hudHeight;
     sequence.fetch_add(1, std::memory_order_release);
 }
 

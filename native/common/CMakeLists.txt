@@ -56,13 +56,15 @@ target_link_libraries(uht_common_marker PUBLIC cameraunlock minhook delayimp)
 target_link_options(uht_common_marker INTERFACE /DELAYLOAD:d3d9.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:d3d12.dll /DELAYLOAD:dxgi.dll
     /DELAYLOAD:d3dcompiler_47.dll)
 
-# 3D: the game's two eyes packed into what a 3D display takes (src/stereo). The Direct3D and
-# compiler DLLs are delay-loaded, as the marker's are.
+# 3D: the game's two eyes packed into what a 3D display takes (src/stereo), or handed to HeadStart's app
+# for a player who stands inside the game (src/vr). The Direct3D and compiler DLLs are delay-loaded, as
+# the marker's are.
 add_library(uht_common_stereo STATIC EXCLUDE_FROM_ALL src/stereo/stereo_settings.cpp src/stereo/stereo_d3d11.cpp
     src/stereo/stereo_d3d12.cpp
     src/stereo/stereo_pointer.cpp src/stereo/stereo_presenter.cpp src/stereo/stereo_share.cpp src/stereo/stereo_split_d3d11.cpp
     src/stereo/stereo_split_d3d12.cpp
-    src/stereo/stereo_window.cpp)
+    src/stereo/stereo_window.cpp
+    src/vr/vr_view.cpp src/vr/vr_publisher_d3d11.cpp)
 target_include_directories(uht_common_stereo PUBLIC src ${CORE_DIR}/include)
 target_link_libraries(uht_common_stereo PUBLIC uht_common cameraunlock minhook d3d11 dxgi d3dcompiler delayimp)
 target_link_options(uht_common_stereo INTERFACE /DELAYLOAD:d3d11.dll /DELAYLOAD:dxgi.dll /DELAYLOAD:d3dcompiler_47.dll)
@@ -72,6 +74,9 @@ endif()
 add_executable(uht_common_stereo_tests tests/stereo_tests.cpp)
 target_link_libraries(uht_common_stereo_tests PRIVATE uht_common_stereo d3d12)
 add_test(NAME common_stereo COMMAND uht_common_stereo_tests)
+add_executable(uht_common_vr_tests tests/vr_tests.cpp)
+target_link_libraries(uht_common_vr_tests PRIVATE uht_common_stereo)
+add_test(NAME common_vr COMMAND uht_common_vr_tests)
 
 add_executable(uht_common_tests tests/common_tests.cpp)
 target_link_libraries(uht_common_tests PRIVATE uht_common)

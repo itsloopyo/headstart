@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+// The pass that puts what the game drew into a picture for a headset.
+namespace uht::vr {
+
+// PassConstants::kind.
+enum class Pass : int {
+    // An eye, texel for texel, and the aim mark over it.
+    Eye,
+    // The HUD that was drawn over nothing.
+    Hud,
+    // The whole screen.
+    Screen,
+};
+
+struct PassConstants {
+    int kind = 0;
+    int upsideDown = 0;
+    // How many of the source's texels make one of ours, each way.
+    int shrink = 1;
+    // The game's UI blends in linear light.
+    int linearBlend = 0;
+    // The left edge of what is drawn, and the source's size, in pixels.
+    float origin = 0;
+    float size[2]{};
+    // The game's UI leaves its cover times itself in alpha.
+    int alphaSquared = 0;
+    // The middle of the aim mark from the left top edge of the eye's picture, and how far it reaches across and
+    // down, in pixels. It reaches nowhere where there is none.
+    float mark[4]{};
+};
+static_assert(sizeof(PassConstants) == 48);
+
+inline constexpr char kPassShader[] = R"hlsl(
+cbuffer Constants : register(b0) {
+    int kind;
+    int upsideDown;
+    int shrink;
+    int linearBlend;
+    float origin;
+    float2 size;
+    int alphaSquared;
+    float4 mark;
+};
+Texture2D<float4> source : register(t0);
+
+float4 VSMain(uint id : SV_VertexID) : SV_Position {
+    return float4(id == 1 ? 3 : -1, id == 2 ? -3 : 1, 0, 1);
+}
+
+float3 Decode(float3 c) { return c <= 0.04045 ? c / 12.92 : pow(abs(c + 0.055) / 1.055, 2.4); }
+float3 Encode(float3 c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(abs(c), 1 / 2.4) - 0.055; }
+
+// A texel in linear light, its colour times its cover.
+float4 Light(int2 at) {
+    float4 c = source.Load(int3(min(at, int2(size) - 1), 0));
+    if (kind == 2) return float4(Decode(saturate(c.rgb)), 1);
+    float cover = saturate(c.a);
+    if (alphaSquared) cover = sqrt(cover);
+    if (linearBlend) return float4(Decode(saturate(c.rgb)), cover);
+    // What adds light to the picture has more colour than cover, and keeps it.
+    float3 bare = c.rgb / max(cover, 1 / 255.0);
+    return float4(bare <= 1 ? Decode(bare) * cover : Decode(saturate(c.rgb)), cover);
+}
+
+float4 PSMain(float4 position : SV_Position) : SV_Target {
+    float2 at = position.xy - float2(origin, 0);
+    if (kind == 0) {
+        int2 texel = int2(at);
+        if (upsideDown) texel.y = int(size.y) - 1 - texel.y;
+        float3 c = saturate(source.Load(int3(texel, 0)).rgb);
+        if (mark.z > 0) {
+            // A light dot in a dark ring stands out from whatever is behind it.
+            float2 away = (at - mark.xy) / mark.zw;
+            float reach = length(away), soft = 1 / min(mark.z, mark.w);
+            float ring = 1 - smoothstep(1 - soft, 1 + soft, reach), core = 1 - smoothstep(0.6 - soft, 0.6 + soft, reach);
+            c = lerp(lerp(c, 0, ring * 0.7), 1, core);
+        }
+        return float4(c, 1);
+    }
+    float4 sum = 0;
+    for (int y = 0; y < shrink; ++y)
+        for (int x = 0; x < shrink; ++x) sum += Light(int2(at) * shrink + int2(x, y));
+    sum /= shrink * shrink;
+    return float4(Encode(saturate(sum.rgb)), sum.a);
+}
+)hlsl";
+
+}  // namespace uht::vr

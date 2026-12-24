@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <Windows.h>
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+// Where the player's head is while they stand inside the game, as HeadStart's app says it. Metres,
+// radians and OpenXR's axes: x to the right, y up and z back.
+namespace uht::vr {
+
+struct Pose {
+    float at[3];
+    float turn[4];  // x y z w
+};
+
+// The angles to the edges of an eye's picture, left and down below zero.
+struct Fov {
+    float left, right, up, down;
+};
+
+struct Eye {
+    Pose fromHead;
+    Fov fov;
+};
+
+// What `Local\HeadStart.View.<the game's process id>` holds. The app writes it: the table at the top of
+// crates/headstart-headset/src/vr/share.rs.
+struct ViewBlock {
+    static constexpr std::uint32_t kMagic = 0x31565348;  // "HSV1"
+    static constexpr std::uint32_t kVersion = 1;
+    static constexpr std::uint32_t kUp = 1;
+    std::uint32_t magic;
+    std::uint32_t version;
+    std::uint32_t sequence;  // odd while the rest but `holds` is being written
+    std::uint32_t flags;     // kUp: VR is up, and the game is to draw for it
+    std::uint64_t id;        // 0 while no pose is known
+    Pose head;
+    Eye eyes[2];
+    std::uint32_t width, height;  // of one eye's picture
+    std::uint32_t unused;
+    std::uint64_t holds;  // the handle of the picture the app is reading
+};
+static_assert(sizeof(ViewBlock) == 160 && offsetof(ViewBlock, head) == 24 && offsetof(ViewBlock, eyes) == 52 &&
+              offsetof(ViewBlock, width) == 140 && offsetof(ViewBlock, holds) == 152);
+
+struct View {
+    std::uint64_t id = 0;
+    Pose head{};
+    Eye eyes[2]{};
+    std::uint32_t width = 0, height = 0;
+};
+
+class ViewReader {
+public:
+    // The app is gone, or its runtime hangs, once the block has stood still for longer.
+    static constexpr double kSilentMs = 1000;
+    // How often the block is looked for while there is none.
+    static constexpr double kLookMs = 250;
+
+    explicit ViewReader(DWORD process = GetCurrentProcessId()) : process_(process) {}
+    ~ViewReader();
+    ViewReader(const ViewReader&) = delete;
+    ViewReader& operator=(const ViewReader&) = delete;
+
+    // The newest View, or nothing while VR is not up. `nowMs` is a clock that only goes on. From one thread.
+    std::optional<View> Read(double nowMs);
+
+    // The handle of the picture the app is reading, 0 for none. Any thread. Between saying what the newest
+    // picture is and asking this there has to be a full fence.
+    std::uint64_t Holds() const;
+
+private:
+    bool Open(double nowMs);
+    bool Copy(ViewBlock& to) const;
+
+    const DWORD process_;
+    HANDLE mapping_ = nullptr;
+    // Never closed before the end, so that the app finds the same block when it is started again.
+    std::atomic<ViewBlock*> at_{nullptr};
+    std::optional<double> looked_;
+    ViewBlock last_{};
+    bool read_ = false;
+    std::optional<double> changed_;
+};
+
+}  // namespace uht::vr

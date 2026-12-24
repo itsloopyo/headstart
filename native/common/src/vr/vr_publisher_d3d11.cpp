@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "vr_publisher_d3d11.h"
+
+#include <d3dcompiler.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+
+#include "stereo/d3d11_state.h"
+#include "stereo/stereo_d3d11.h"
+#include "vr_math.h"
+#include "vr_shader.h"
+
+namespace uht::vr {
+namespace {
+
+using Microsoft::WRL::ComPtr;
+using stereo::d3d11::Check;
+
+// How far the aim mark's edge is from its middle, one unit ahead of the eye: a third of a degree.
+constexpr float kMarkReach = 0.0058f;
+
+ComPtr<ID3DBlob> Compile(const char* entry, const char* target) {
+    ComPtr<ID3DBlob> code, errors;
+    const HRESULT hr = D3DCompile(kPassShader, std::strlen(kPassShader), nullptr, nullptr, nullptr, entry, target, 0, 0, &code, &errors);
+    if (FAILED(hr) && errors) throw std::runtime_error(std::string("VR: ") + static_cast<const char*>(errors->GetBufferPointer()));
+    Check(hr, "D3DCompile");
+    return code;
+}
+
+}  // namespace
+
+PublisherD3D11::PublisherD3D11(ID3D11Device* device, const ViewReader& view) : view_(view) {
+    ComPtr<ID3D11DeviceContext> context;
+    device->GetImmediateContext(&context);
+    // Both came with Windows 10 1703.
+    Check(device->QueryInterface(IID_PPV_ARGS(&device_)), "ID3D11Device5");
+    Check(context.As(&context_), "ID3D11DeviceContext4");
+    Check(device_->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "CreateFence");
+    static const ComPtr<ID3DBlob> vs = Compile("VSMain", "vs_4_0"), ps = Compile("PSMain", "ps_4_0");
+    Check(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &vs_), "CreateVertexShader");
+    Check(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &ps_), "CreatePixelShader");
+    const CD3D11_BUFFER_DESC constants(sizeof(PassConstants), D3D11_BIND_CONSTANT_BUFFER);
+    Check(device->CreateBuffer(&constants, nullptr, &constants_), "CreateBuffer");
+    CD3D11_RASTERIZER_DESC raster{CD3D11_DEFAULT{}};
+    raster.CullMode = D3D11_CULL_NONE;
+    Check(device->CreateRasterizerState(&raster, &raster_), "CreateRasterizerState");
+    CD3D11_DEPTH_STENCIL_DESC depth{CD3D11_DEFAULT{}};
+    depth.DepthEnable = FALSE;
+    Check(device->CreateDepthStencilState(&depth, &depth_), "CreateDepthStencilState");
+    finished_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!finished_) throw std::runtime_error("VR: CreateEvent failed, Win32 error " + std::to_string(GetLastError()));
+    watch_ = std::thread(&PublisherD3D11::Watch, this);
+}
+
+PublisherD3D11::~PublisherD3D11() {
+    {
+        const std::lock_guard<std::mutex> hold(lock_);
+        stop_ = true;
+    }
+    SetEvent(finished_);
+    watch_.join();
+    CloseHandle(finished_);
+}
+
+void PublisherD3D11::Watch() {
+    for (;;) {
+        WaitForSingleObject(finished_, INFINITE);
+        const std::lock_guard<std::mutex> hold(lock_);
+        const std::uint64_t done = fence_->GetCompletedValue();
+        // What a lost device answers. The game does not outlive it.
+        if (stop_ || done == UINT64_MAX) return;
+        const std::optional<int> slot = ring_.Finished(done);
+        if (!slot) continue;
+        const Slot& s = slots_[*slot];
+        share_.Shown(s.shown->handle, s.shown->width, s.shown->height, s.inside);
+    }
+}
+
+void PublisherD3D11::Fit(Target& target, UINT width, UINT height) {
+    if (target.texture && target.width == width && target.height == height) return;
+    target = {};
+    CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
+    desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED;
+    Check(device_->CreateTexture2D(&desc, nullptr, &target.texture), "CreateTexture2D (a picture for the headset)");
+    Check(device_->CreateRenderTargetView(target.texture.Get(), nullptr, &target.view), "CreateRenderTargetView (a picture for the headset)");
+    ComPtr<IDXGIResource> resource;
+    Check(target.texture.As(&resource), "IDXGIResource");
+    Check(resource->GetSharedHandle(&target.handle), "GetSharedHandle");
+    target.width = width;
+    target.height = height;
+}
+
+// Its stored values, whatever the game reads them as.
+PublisherD3D11::Source PublisherD3D11::Readable(ID3D11Texture2D* texture) {
+    D3D11_TEXTURE2D_DESC desc;
+    texture->GetDesc(&desc);
+    const DXGI_FORMAT raw = stereo::RawFormat(desc.Format), typeless = stereo::Typeless(desc.Format);
+    const CD3D11_SHADER_RESOURCE_VIEW_DESC view(D3D11_SRV_DIMENSION_TEXTURE2D, raw);
+    const bool as = desc.SampleDesc.Count == 1 && desc.BindFlags & D3D11_BIND_SHADER_RESOURCE && (desc.Format == raw || desc.Format == typeless);
+    if (as) {
+        Source source{texture, nullptr, desc.Width, desc.Height};
+        Check(device_->CreateShaderResourceView(texture, &view, &source.view), "CreateShaderResourceView (what the game drew)");
+        return source;
+    }
+    D3D11_TEXTURE2D_DESC had{};
+    if (copy_.texture) copy_.texture->GetDesc(&had);
+    if (had.Width != desc.Width || had.Height != desc.Height || had.Format != typeless) {
+        copy_ = {};
+        const CD3D11_TEXTURE2D_DESC to(typeless, desc.Width, desc.Height, 1, 1, D3D11_BIND_SHADER_RESOURCE);
+        Check(device_->CreateTexture2D(&to, nullptr, &copy_.texture), "CreateTexture2D (a copy of the screen)");
+        Check(device_->CreateShaderResourceView(copy_.texture.Get(), &view, &copy_.view), "CreateShaderResourceView (a copy of the screen)");
+        copy_.width = desc.Width;
+        copy_.height = desc.Height;
+    }
+    if (desc.SampleDesc.Count > 1) context_->ResolveSubresource(copy_.texture.Get(), 0, texture, 0, desc.Format == typeless ? raw : desc.Format);
+    else context_->CopySubresourceRegion(copy_.texture.Get(), 0, 0, 0, 0, texture, 0, nullptr);
+    return copy_;
+}
+
+bool PublisherD3D11::Show(const Drawn& drawn) {
+    std::optional<int> free;
+    {
+        const std::lock_guard<std::mutex> hold(lock_);
+        free = ring_.Take(view_.Holds());
+    }
+    if (!free) return false;
+    Slot& slot = slots_[*free];
+    {
+        const stereo::d3d11::Saved saved(context_.Get());
+        ID3D11DeviceContext4* const c = context_.Get();
+        c->SetPredication(nullptr, FALSE);
+        c->IASetInputLayout(nullptr);
+        c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        c->VSSetShader(vs_.Get(), nullptr, 0);
+        c->HSSetShader(nullptr, nullptr, 0);
+        c->DSSetShader(nullptr, nullptr, 0);
+        c->GSSetShader(nullptr, nullptr, 0);
+        c->PSSetShader(ps_.Get(), nullptr, 0);
+        c->PSSetConstantBuffers(0, 1, constants_.GetAddressOf());
+        c->RSSetState(raster_.Get());
+        c->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+        c->OMSetDepthStencilState(depth_.Get(), 0);
+        if (drawn.id) DrawEyes(drawn, slot);
+        DrawPanel(drawn, slot, drawn.id != 0);
+        // Its view comes off here, as what the state is put back to may not name every place.
+        ID3D11ShaderResourceView* const none = nullptr;
+        c->PSSetShaderResources(0, 1, &none);
+    }
+    const Target& shown = drawn.id ? slot.world : slot.flat;
+    stereo::Inside inside;
+    if (drawn.id) {
+        inside.id = drawn.id;
+        for (int eye = 0; eye < 2; ++eye) {
+            const Fov& f = drawn.fov[eye];
+            const float angles[4] = {f.left, f.right, f.up, f.down};
+            std::copy(std::begin(angles), std::end(angles), inside.fov[eye]);
+        }
+        inside.hud = slot.hud.handle;
+        inside.hudWidth = slot.hud.width;
+        inside.hudHeight = slot.hud.height;
+    }
+    ++ticket_;
+    Check(context_->Signal(fence_.Get(), ticket_), "Signal");
+    {
+        const std::lock_guard<std::mutex> hold(lock_);
+        slot.shown = &shown;
+        slot.inside = inside;
+        ring_.Drew(*free, reinterpret_cast<std::uintptr_t>(shown.handle), ticket_);
+    }
+    Check(fence_->SetEventOnCompletion(ticket_, finished_), "SetEventOnCompletion");
+    context_->Flush();
+    return true;
+}
+
+void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
+    for (int eye = 0; eye < 2; ++eye) {
+        const Source source = Readable(drawn.eyes[eye]);
+        Fit(slot.world, source.width * 2, source.height);
+        PassConstants k;
+        k.kind = static_cast<int>(Pass::Eye);
+        k.upsideDown = drawn.upsideDown;
+        k.origin = static_cast<float>(source.width * static_cast<UINT>(eye));
+        k.size[0] = static_cast<float>(source.width);
+        k.size[1] = static_cast<float>(source.height);
+        if (const Mark& mark = drawn.marks[eye]; mark.shown) {
+            const Fov& f = drawn.fov[eye];
+            const Edges e = EdgesOf(f.left, f.right, f.up, f.down);
+            const float across = k.size[0] / (e.right - e.left), tall = k.size[1] / (e.up - e.down);
+            k.mark[0] = (mark.right - e.left) * across;
+            k.mark[1] = (e.up - mark.up) * tall;
+            k.mark[2] = kMarkReach * across;
+            k.mark[3] = kMarkReach * tall;
+        }
+        ID3D11DeviceContext4* const c = context_.Get();
+        c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
+        c->OMSetRenderTargets(1, slot.world.view.GetAddressOf(), nullptr);
+        c->PSSetShaderResources(0, 1, source.view.GetAddressOf());
+        const CD3D11_VIEWPORT half(k.origin, 0.0f, k.size[0], k.size[1]);
+        c->RSSetViewports(1, &half);
+        c->Draw(3, 0);
+    }
+}
+
+void PublisherD3D11::DrawPanel(const Drawn& drawn, Slot& slot, bool world) {
+    ID3D11DeviceContext4* const c = context_.Get();
+    // The screen is what the game has bound, which it may not be while it is copied or read.
+    c->OMSetRenderTargets(0, nullptr, nullptr);
+    const Source source = Readable(drawn.screen);
+    const UINT shrink = (std::max(source.width, source.height) + kPanel - 1) / kPanel;
+    const UINT width = std::max(source.width / shrink, 1u), height = std::max(source.height / shrink, 1u);
+    Target& to = world ? slot.hud : slot.flat;
+    Fit(to, world ? width : width * 2, height);
+    PassConstants k;
+    k.kind = static_cast<int>(world ? Pass::Hud : Pass::Screen);
+    k.shrink = static_cast<int>(shrink);
+    k.linearBlend = drawn.linearBlend;
+    k.alphaSquared = drawn.alphaSquared;
+    k.size[0] = static_cast<float>(source.width);
+    k.size[1] = static_cast<float>(source.height);
+    c->OMSetRenderTargets(1, to.view.GetAddressOf(), nullptr);
+    c->PSSetShaderResources(0, 1, source.view.GetAddressOf());
+    for (int eye = 0; eye < (world ? 1 : 2); ++eye) {
+        k.origin = static_cast<float>(width * static_cast<UINT>(eye));
+        c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
+        const CD3D11_VIEWPORT part(k.origin, 0.0f, static_cast<float>(width), static_cast<float>(height));
+        c->RSSetViewports(1, &part);
+        c->Draw(3, 0);
+    }
+}
+
+}  // namespace uht::vr

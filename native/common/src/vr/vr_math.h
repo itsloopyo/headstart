@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+
+// What an engine needs to draw one eye, apart from any engine.
+namespace uht::vr {
+
+// x y z w, as OpenXR and Unity both have it.
+using Quat = std::array<float, 4>;
+
+using Vec = std::array<float, 3>;
+
+inline Vec Turned(const Quat& q, const Vec& v) {
+    const Vec u{q[0], q[1], q[2]};
+    const auto cross = [](const Vec& a, const Vec& b) {
+        return Vec{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    };
+    const Vec once = cross(u, v), twice = cross(u, once);
+    Vec out;
+    for (std::size_t i = 0; i < 3; ++i) out[i] = v[i] + 2 * (q[3] * once[i] + twice[i]);
+    return out;
+}
+
+// Which way the game's camera faces, with neither its pitch nor its roll: a turn about the axis that points
+// up in the world, `up` (1 where y is up, 2 where z is). The camera looks along the axis after it, to
+// either end: z in Unity, -z in OpenXR, x in Unreal. A roll does not change the answer.
+inline Quat Level(const Quat& q, std::size_t up) {
+    const std::size_t along = (up + 1) % 3, aside = (up + 2) % 3;
+    Vec axis{};
+    axis[along] = 1;
+    const Vec look = Turned(q, axis);
+    float ahead = look[along], sideways = look[aside];
+    if (std::hypot(ahead, sideways) < 1e-3f) {
+        // It looks straight up or down, and faces where the top of its head points, or away from there.
+        axis = {};
+        axis[up] = 1;
+        const Vec top = Turned(q, axis);
+        const float sign = look[up] > 0 ? -1.0f : 1.0f;
+        ahead = sign * top[along];
+        sideways = sign * top[aside];
+    }
+    const float half = std::atan2(sideways, ahead) / 2;
+    Quat level{0, 0, 0, std::cos(half)};
+    level[up] = std::sin(half);
+    return level;
+}
+
+// Where an eye's picture ends: how far to each side it reaches one unit ahead of the eye, left and
+// down below zero.
+struct Edges {
+    float left = 0, right = 0, up = 0, down = 0;
+};
+
+inline Edges EdgesOf(float angleLeft, float angleRight, float angleUp, float angleDown) {
+    return {std::tan(angleLeft), std::tan(angleRight), std::tan(angleUp), std::tan(angleDown)};
+}
+
+// A projection matrix for that picture by OpenGL's conventions, which Unity's cameras are given theirs in:
+// looks down -z, depth from -1 to 1. Column by column.
+inline std::array<float, 16> Projection(const Edges& e, float nearPlane, float farPlane) {
+    const float across = e.right - e.left, tall = e.up - e.down, deep = farPlane - nearPlane;
+    std::array<float, 16> m{};
+    m[0] = 2 / across;
+    m[5] = 2 / tall;
+    m[8] = (e.right + e.left) / across;
+    m[9] = (e.up + e.down) / tall;
+    m[10] = -(farPlane + nearPlane) / deep;
+    m[11] = -1;
+    m[14] = -2 * farPlane * nearPlane / deep;
+    return m;
+}
+
+}  // namespace uht::vr

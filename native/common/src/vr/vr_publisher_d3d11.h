@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <d3d11_4.h>
+#include <wrl/client.h>
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#include "stereo/stereo_share.h"
+#include "vr_ring.h"
+#include "vr_view.h"
+
+namespace uht::vr {
+
+// Where the game's aim lands, in one eye: how far to the right of where the eye looks and how far above it,
+// one unit ahead.
+struct Mark {
+    bool shown = false;
+    float right = 0, up = 0;
+};
+
+// What the game has drawn of one frame.
+struct Drawn {
+    // The View it was drawn from. 0 is a frame with no world in it, whose picture is all of `screen`.
+    std::uint64_t id = 0;
+    // One picture for each eye, of one size: 8 bits a colour, one sample, holding what would go to a monitor.
+    ID3D11Texture2D* eyes[2]{};
+    // Their first row is their bottom one.
+    bool upsideDown = false;
+    Fov fov[2]{};
+    Mark marks[2]{};
+    // The game's screen: its HUD over nothing, or everything in a frame with no world.
+    ID3D11Texture2D* screen = nullptr;
+    // How the game's UI writes, as stereo::HudLayer has it.
+    bool linearBlend = false, alphaSquared = false;
+};
+
+// Hands HeadStart's app what a game on Direct3D 11 draws for a headset. A picture is said to be there only
+// once the graphics card is through with it, which a thread of its own waits for and the game does not.
+class PublisherD3D11 {
+public:
+    // The HUD's and a flat picture's longest side, for one eye. The app shows both on a panel that a headset
+    // of today has about 1,000 pixels across for.
+    static constexpr UINT kPanel = 2048;
+
+    // `view` outlives this. The thread that owns the immediate context makes it, calls Show and lets it go.
+    // Throws std::runtime_error naming what Direct3D refused.
+    PublisherD3D11(ID3D11Device* device, const ViewReader& view);
+    // Says that there is no picture any more, in version 1.
+    ~PublisherD3D11();
+    PublisherD3D11(const PublisherD3D11&) = delete;
+    PublisherD3D11& operator=(const PublisherD3D11&) = delete;
+
+    // Draws a picture of it and answers at once. Nothing is drawn, and false answered, while every picture is
+    // on its way or being read. Leaves the context as it was but for what Flush does. Throws std::runtime_error.
+    bool Show(const Drawn& drawn);
+
+private:
+    struct Target {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> view;
+        HANDLE handle = nullptr;
+        UINT width = 0, height = 0;
+    };
+    // Both kinds are kept: a menu that opens and closes makes no new textures.
+    struct Slot {
+        Target world, flat, hud;
+        const Target* shown = nullptr;
+        stereo::Inside inside;
+    };
+    struct Source {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
+        UINT width = 0, height = 0;
+    };
+
+    void Fit(Target& target, UINT width, UINT height);
+    Source Readable(ID3D11Texture2D* texture);
+    void DrawEyes(const Drawn& drawn, Slot& slot);
+    void DrawPanel(const Drawn& drawn, Slot& slot, bool world);
+    void Watch();
+
+    const ViewReader& view_;
+    Microsoft::WRL::ComPtr<ID3D11Device5> device_;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext4> context_;
+    Microsoft::WRL::ComPtr<ID3D11Fence> fence_;
+    Microsoft::WRL::ComPtr<ID3D11VertexShader> vs_;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> ps_;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> constants_;
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster_;
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth_;
+    // A copy of a screen that the shader cannot read as it is.
+    Source copy_;
+    std::uint64_t ticket_ = 0;
+    stereo::PictureShare share_;
+
+    std::mutex lock_;  // guards the three below
+    Ring ring_;
+    Slot slots_[Ring::kSlots];
+    bool stop_ = false;
+
+    HANDLE finished_ = nullptr;
+    std::thread watch_;
+};
+
+}  // namespace uht::vr
