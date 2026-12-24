@@ -73,12 +73,16 @@ namespace UniversalHeadTracking.Unity
             _rig.Inside = false;
             _aim.Update();
             RunWaiting();
+            // The game's cameras draw this frame, so what it calls from here on is for them.
+            _scopes.Wait = false;
         }
 
         // The frame is drawn.
         private void ShowVr()
         {
             if (_vrTaken != Time.frameCount) _rig.Inside = false;
+            // What the game calls while an eye draws is for that eye.
+            _scopes.Wait = false;
             try
             {
                 bool there = _vr.LookAgain();
@@ -89,6 +93,8 @@ namespace UniversalHeadTracking.Unity
             finally
             {
                 _scopes.ForgetWaiting();
+                // The game's scripts may run before the host does in the next frame.
+                _scopes.Wait = _vr.Up;
                 _vr.GiveBack();
             }
             _vr.TakePace();
