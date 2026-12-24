@@ -48,6 +48,10 @@ constexpr int kEnd = kFrames;
 // More than the render thread and the GPU are ever behind the main thread.
 constexpr std::uint64_t kPresentsOnTheWay = 60;
 
+// Frames in a row that may go by on Direct3D 12 with no Present seen: the overlay is in, and does not know the game's
+// swap chain or its queue. Some three seconds.
+constexpr int kUnpresented = 300;
+
 // Never taken down, as at exit that would run under the loader lock.
 vr::ViewReader& g_reader = *new vr::ViewReader;
 ID3D11Device* g_device = nullptr;
@@ -64,6 +68,7 @@ std::mutex g_lock;  // guards g_frames
 Frame g_frames[kFrames];
 
 std::atomic<bool> g_failed{false};
+std::atomic<int> g_unpresented{0};
 
 // The render thread's, which presents as well on Direct3D 12.
 vr::PublisherD3D11* g_publisher = nullptr;
@@ -170,7 +175,10 @@ void __stdcall Event(int id) {
             Show(frame);
             return;
         }
-        if (view::AimMarkerSettled() && !view::AimMarkerDraws()) throw std::runtime_error("the overlay that sees the game's frames did not install");
+        if (view::AimMarkerSettled()) {
+            if (!view::AimMarkerDraws()) throw std::runtime_error("the overlay that sees the game's frames did not install");
+            if (++g_unpresented > kUnpresented) throw std::runtime_error("the overlay sees none of the game's frames go to the screen");
+        }
         g_thread = GetCurrentThreadId();
         g_toPresent = frame;
     } catch (const std::exception& e) {
@@ -284,6 +292,7 @@ bool Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* 
         const std::uint64_t now = ++g_presents;
         std::erase_if(g_spent, [&](const Spent& s) { return s.goesAt <= now; });
     }
+    g_unpresented = 0;
     if (!g_showing) return false;
     const std::optional<Frame> frame = std::exchange(g_toPresent, std::nullopt);
     if (!frame) return true;

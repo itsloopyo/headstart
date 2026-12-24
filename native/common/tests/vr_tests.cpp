@@ -6,6 +6,7 @@
 // renderer (WARP) and read back pixel by pixel.
 
 #include <Windows.h>
+#include <MinHook.h>
 #include <d3d11.h>
 #include <wrl/client.h>
 
@@ -784,11 +785,50 @@ void TestUnityFrames12() {
     CHECK(game.Complaints() == 0 && headset.Complaints() == 0);
 }
 
+// The scene's own cameras are off while VR is up, so a game whose frames never come by would show nothing anywhere.
+void TestUnseenFrames12() {
+    std::printf("-- a Unity game on Direct3D 12 whose Presents the overlay does not see\n");
+    if (uht::test::SkippedUnderWine("it has no D3D11On12")) return;
+    namespace frames = uht::unity::vr_frames;
+    CHECK(MH_Initialize() == MH_OK);
+    uht::view::StartAimMarker(uht::view::Renderer::D3D12, "Direct3D 12");
+    uht::view::ComposeD3D12Frames([](ID3D12Device*, ID3D12CommandQueue*, ID3D12Resource*, const uht::view::Mark&) { return false; });
+    for (int i = 0; i < 6000 && !uht::view::AimMarkerSettled(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    CHECK(uht::view::AimMarkerDraws());
+    Gpu12 game;
+    App app(GetCurrentProcessId());
+    frames::Seen seen{};
+    std::uint64_t id = 0;
+    const auto look = [&] {
+        app.Write(1, ++id);
+        return frames::Look(false, &seen);
+    };
+    look();
+    CHECK(look() == 1);
+    frames::Begin({[] {}, [] {}});
+    const auto any = game.Texture(Image(2, 2, kRed));
+    frames::Start(any.Get(), true, false);
+    const auto draw = [&](int times) {
+        for (int i = 0; i < times; ++i) frames::Events()(frames::Flat());
+    };
+    const auto screen = game.Texture(Image(kW, kH, kRed), D3D12_RESOURCE_STATE_PRESENT);
+    draw(300);
+    CHECK(look() == 1 && frames::Present12(game.device.Get(), game.queue.Get(), screen.Get()));
+    draw(300);
+    CHECK(look() == 1 && frames::Showing());
+    draw(1);
+    CHECK(look() == -1 && !frames::Showing());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     using uht::test::Run;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc > 1 && std::strcmp(argv[1], "d3d12-unseen") == 0) {
+        Run("TestUnseenFrames12", TestUnseenFrames12);
+        return uht::test::Tally();
+    }
     if (argc > 1 && std::strcmp(argv[1], "d3d12") == 0) {
         Run("TestPresentUnsynced12", [&] { TestPresentUnsynced12(argc > 2); });
         if (argc == 2) Run("TestUnityFrames12", TestUnityFrames12);
