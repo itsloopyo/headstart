@@ -168,10 +168,10 @@ describe("the 3D settings for a VR headset", () => {
     expect(await openxr({ kind: "looking" })).toBe("Looking for your headset.");
     expect(help("output")).toContain("Puts you inside the game");
     expect(follow()).toBeNull();
-    expect(await openxr({ kind: "no_runtime" })).toBe("No OpenXR runtime is set on this PC. Choose one in your headset's software, such as Virtual Desktop or SteamVR.");
+    expect(await openxr({ kind: "no_runtime" })).toBe("This PC has no OpenXR runtime that works. Choose one in your headset's software, such as Virtual Desktop or SteamVR.");
     expect(await openxr({ kind: "no_headset" })).toBe("No headset found. Connect yours to this PC.");
     expect(await openxr({ kind: "resting" })).toBe("The headset is not on your head, or it is showing something else.");
-    expect(await openxr({ kind: "unseen" })).toBe("Nothing from HeadStart is seen in the headset. Check that it is still connected to this PC.");
+    expect(await openxr({ kind: "unseen" })).toBe("Nothing from HeadStart is seen in the headset. Check that it is still connected to this PC. If it is, turn 3D off and on again.");
     expect(await openxr({ kind: "closed" })).toBe("You closed HeadStart in the headset. It comes back with the next game you start.");
     expect(await openxr({ kind: "runtime_not_answering" })).toBe("Your headset's software does not answer, so the headset shows no game. Restart that software.");
     expect(await openxr({ kind: "lost", reason: "ERROR_INSTANCE_LOST" })).toBe("HeadStart lost the headset and is looking for it again.ERROR_INSTANCE_LOST");

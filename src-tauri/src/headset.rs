@@ -70,21 +70,18 @@ impl Holder {
             },
             #[cfg(windows)]
             Holder::Inside(vr) => match vr.state() {
-                Inside::Inside(pid) | Inside::OnScreen(pid) => Some(pid),
+                Inside::Inside(pid) | Inside::Flat(pid) | Inside::OnScreen(pid) => Some(pid),
                 _ => None,
             },
         }
     }
 
-    /// The game the player is inside of.
-    fn inside(&self) -> Option<u32> {
+    /// The player is inside the game it shows, or in a menu of that: no head tracker turns the view.
+    fn inside(&self) -> bool {
         match self {
-            Holder::Screen(_) => None,
+            Holder::Screen(_) => false,
             #[cfg(windows)]
-            Holder::Inside(vr) => match vr.state() {
-                Inside::Inside(pid) => Some(pid),
-                _ => None,
-            },
+            Holder::Inside(vr) => matches!(vr.state(), Inside::Inside(_) | Inside::Flat(_)),
         }
     }
 
@@ -175,8 +172,6 @@ pub struct Slot {
     /// The game in the headset, while the list of games leaves it out: one that loads may have no
     /// window for a while. Never one HeadStart is done with.
     windowless: Option<u32>,
-    /// The game the player was last inside of. Its menus are on a screen.
-    inside: Option<u32>,
     /// When the headset last claimed player one ([`claimed_at`]).
     claimed_at: Option<Instant>,
     /// Held while the headset is player one's tracker, and while HeadStart draws its frames for the
@@ -200,12 +195,6 @@ impl Slot {
 
     fn shown(&self) -> Option<u32> {
         self.running.as_ref()?.shown()
-    }
-
-    /// The game in the headset is one the player stands inside of, or is in a menu of.
-    fn plays_inside(&mut self) -> bool {
-        self.inside = self.running.as_ref().and_then(Holder::inside).or(self.inside);
-        self.inside.is_some() && self.inside == self.shown()
     }
 
     /// The list of games has none of these any more, and nothing says HeadStart is done with them.
@@ -322,7 +311,7 @@ fn claims(state: &App) -> bool {
 pub fn claimed_at(state: &App, now: Instant) -> Option<Instant> {
     let claims = claims(state);
     let mut slot = state.headset.lock();
-    if claims || slot.plays_inside() {
+    if claims || slot.running.as_ref().is_some_and(Holder::inside) {
         slot.claimed_at = Some(now);
     }
     slot.claimed_at
@@ -360,7 +349,14 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted, Kept) -> Result<Holder, St
         let mut slot = state.headset.lock();
         let ending = slot.ending.as_ref().map(|(h, since)| (since.elapsed(), h.software(), h.not_answering()));
         match &slot.running {
-            Some(h) => h.games(wanted.games),
+            Some(h) => {
+                h.games(wanted.games);
+                if h.view(false) == HeadsetView::RuntimeNotAnswering {
+                    applog::line_when_changed("headset", &format!("headset: {} does not answer", h.software()));
+                } else {
+                    applog::settled("headset");
+                }
+            }
             None if slot.closed => {}
             None => match ending {
                 Some((since, ..)) if since < LATE => {}
@@ -425,7 +421,6 @@ impl Slot {
             if let Some(from) = h.source() {
                 state.shaping.headset_ended(from);
             }
-            self.inside = None;
             self.ending = Some((h, Instant::now()));
         }
     }
@@ -533,7 +528,8 @@ pub enum HeadsetView {
     OnScreen { pid: u32 },
     /// The session was lost, and another is tried.
     Lost { reason: String },
-    /// The OpenXR runtime has not let go of the session before, and none starts beside it.
+    /// The OpenXR runtime does not come back from a call. A session it has not let go of keeps
+    /// another from starting beside it.
     RuntimeNotAnswering,
 }
 
@@ -557,11 +553,12 @@ impl HeadsetView {
             Inside::NoRuntime => HeadsetView::NoRuntime,
             Inside::NoHeadset => HeadsetView::NoHeadset,
             Inside::Resting => HeadsetView::Resting,
+            Inside::NotAnswering => HeadsetView::RuntimeNotAnswering,
             Inside::Unseen => HeadsetView::Unseen,
             Inside::Waiting => HeadsetView::Waiting,
             Inside::Untracked => HeadsetView::Untracked,
             Inside::Inside(pid) => HeadsetView::Inside { pid },
-            Inside::OnScreen(pid) => HeadsetView::OnScreen { pid },
+            Inside::Flat(pid) | Inside::OnScreen(pid) => HeadsetView::OnScreen { pid },
             Inside::Closed => HeadsetView::Closed,
             Inside::Lost(reason) => HeadsetView::Lost { reason },
             Inside::OtherVersion(_) => HeadsetView::OtherVersion,
@@ -613,7 +610,7 @@ mod tests {
     use std::sync::Arc;
 
     use headstart_headset::testing::{Playing, Running, TURNED};
-    use headstart_headset::vr::game::{software_card, Drawn, Game};
+    use headstart_headset::vr::game::{software_card, Drawn, Game, Process};
     use headstart_headset::vr::testing::{Runtime, FOV};
 
     use super::*;
@@ -1182,56 +1179,152 @@ mod tests {
         view(app, || panic!("looked for SteamVR")).unwrap()
     }
 
-    #[test]
-    fn a_player_inside_a_game_needs_no_tracker_and_has_the_webcam_stop() {
-        const LEFT: [u8; 4] = [200, 0, 0, 255];
-        const RIGHT: [u8; 4] = [0, 0, 200, 255];
-        let pid = std::process::id();
-        let (app, headset) = (playing_inside(pid), Runtime::default());
-        let mut game = Game::new(pid, software_card(), (6, 4), (8, 3));
-        look_inside(&app, &headset);
-        headset.frame();
-        assert_eq!(says(&app), HeadsetView::Waiting);
+    /// The game `pid`, with a picture that nobody can be inside of, and the runtime that is asked for
+    /// a headset once it has one.
+    struct Vision {
+        app: App,
+        headset: Runtime,
+        game: Game,
+        pid: u32,
+        _process: Process,
+    }
 
-        let mut show = |drawn: Option<Drawn>| {
-            let slot = game.free();
-            game.paint(slot, LEFT, RIGHT, RIGHT);
-            game.show(slot, drawn);
-            headset.frame();
-            game.view().unwrap()
-        };
-        let claimed = |app: &App| {
+    impl Vision {
+        fn new() -> Vision {
+            let process = Process::new();
+            let pid = process.id();
+            let mut v = Vision { app: playing_inside(pid), headset: Runtime::default(), game: Game::new(pid, software_card(), (6, 4), (8, 3)), pid, _process: process };
+            look_inside(&v.app, &v.headset);
+            assert_eq!(says(&v.app), HeadsetView::Waiting);
+            assert!(v.headset.calls().is_empty(), "the game has no picture yet");
+            v.show_to_nobody_inside();
+            v
+        }
+
+        /// As a game does whose view goes by a head tracker.
+        fn show_to_nobody_inside(&mut self) {
+            let slot = self.game.free();
+            let handle = self.game.handle(slot);
+            self.game.say(1, handle, None, 0);
+            self.headset.frame();
+        }
+
+        fn show(&mut self, drawn: Option<Drawn>) -> headstart_headset::vr::share::View {
+            let slot = self.game.free();
+            self.game.show(slot, drawn);
+            self.headset.frame();
+            self.game.view().unwrap()
+        }
+
+        fn inside(&mut self) {
+            let id = self.game.view().unwrap().id;
+            self.show(Some(Drawn { id, fov: FOV, hud: false }));
+            assert_eq!(says(&self.app), HeadsetView::Inside { pid: self.pid });
+        }
+
+        fn claimed(&self) -> bool {
             let now = Instant::now();
-            claimed_at(app, now) == Some(now)
-        };
-        let view = show(None);
-        assert_eq!((says(&app), claimed(&app)), (HeadsetView::OnScreen { pid }, false), "it may be a game that no one can be inside of, whose tracker is needed");
-        show(Some(Drawn { id: view.id, fov: FOV, hud: false }));
-        assert_eq!((says(&app), claimed(&app)), (HeadsetView::Inside { pid }, true));
-        let view = show(None);
-        assert!(view.up);
-        assert_eq!((says(&app), claimed(&app)), (HeadsetView::OnScreen { pid }, true), "the game's menu");
-        look_inside(&app, &headset);
+            claimed_at(&self.app, now) == Some(now)
+        }
+
+        /// What Auto webcam's looks in the half minute from `from` come to.
+        fn webcam_does(&self, from: Instant) -> Option<webcam::Act> {
+            let mut auto = webcam::Auto::default();
+            (0..30).map(|s| secs(from, f64::from(s))).map(|now| auto.step(now, webcam::look(&self.app, now).unwrap().seen)).find(|act| *act != webcam::Act::Nothing)
+        }
+    }
+
+    #[test]
+    fn a_player_inside_a_game_needs_no_tracker_and_one_in_front_of_its_screen_does() {
+        let mut v = Vision::new();
+        assert_eq!((says(&v.app), v.claimed()), (HeadsetView::OnScreen { pid: v.pid }, false), "its view goes by a head tracker");
+        assert_eq!(v.webcam_does(Instant::now()), Some(webcam::Act::Start));
+        assert!(v.show(None).up);
+        assert_eq!((says(&v.app), v.claimed()), (HeadsetView::OnScreen { pid: v.pid }, true), "the menu of a game the player gets inside of");
+        v.inside();
+        assert!(v.claimed());
+        look_inside(&v.app, &v.headset);
         {
-            let slot = app.headset.lock();
+            let slot = v.app.headset.lock();
             assert!(slot.shows_a_game() && slot.priority.is_some());
             assert!(!slot.tracking(), "no pose goes to the tracker port");
         }
+        // VR failed in the game, and its 3D goes on.
+        v.show_to_nobody_inside();
+        assert_eq!((says(&v.app), v.claimed()), (HeadsetView::OnScreen { pid: v.pid }, false));
 
-        set(&app, Setting::StereoEnabled(false));
-        assert_eq!(says(&app), HeadsetView::Off);
-        headset.run_free();
+        set(&v.app, Setting::StereoEnabled(false));
+        assert_eq!(says(&v.app), HeadsetView::Off);
+        v.headset.run_free();
         until("the runtime is left", || {
-            look_inside(&app, &headset);
-            app.headset.lock().ending.is_none()
+            look_inside(&v.app, &v.headset);
+            v.app.headset.lock().ending.is_none()
         });
-        headset.assert_left();
-        assert!(!game.view().unwrap().up && !claimed(&app) && app.headset.lock().priority.is_none());
+        v.headset.assert_left();
+        assert!(!v.game.view().unwrap().up && v.app.headset.lock().priority.is_none());
+    }
+
+    #[test]
+    fn a_game_that_loads_for_half_a_minute_keeps_the_player_inside_and_the_webcam_off() {
+        let mut v = Vision::new();
+        v.inside();
+        v.headset.pass(60_000_000_000);
+        v.headset.frame();
+        look_inside(&v.app, &v.headset);
+        assert_eq!(says(&v.app), HeadsetView::Inside { pid: v.pid });
+        assert_eq!(v.webcam_does(Instant::now()), None);
+
+        // Its window is away for a while.
+        follow_relays(&v.app, &KeptAtListing::of(&v.app), &mut []);
+        for _ in 0..3 {
+            step_with(&v.app, |_, _| panic!("the one that shows the game was stopped"));
+            v.headset.frame();
+            assert!(v.app.headset.lock().shows_a_game());
+        }
+        turn_on_game(&v.app, v.pid);
+        look_inside(&v.app, &v.headset);
+        v.game.show_none();
+        v.headset.frame();
+        assert!(!v.app.headset.lock().shows_a_game());
+        // From after the last of the looks above, which were ahead of the clock.
+        assert_eq!(v.webcam_does(secs(Instant::now(), 30.0)), Some(webcam::Act::Start));
+        v.app.relays.lock().clear();
+        v.headset.run_free();
+        until("the runtime is left", || {
+            step_with(&v.app, |_, _| panic!("no game is on"));
+            v.app.headset.lock().ending.is_none()
+        });
+    }
+
+    #[test]
+    fn the_recenter_key_and_another_game_reach_the_headset_the_player_is_inside_with() {
+        let mut v = Vision::new();
+        v.inside();
+        let at_the_centre = v.game.view().unwrap().head;
+        let mut head = at_the_centre;
+        head.position.x += 0.5;
+        v.headset.head(head);
+        v.headset.frame();
+        assert_ne!(v.game.view().unwrap().head, at_the_centre);
+        v.app.headset.lock().recenter();
+        v.headset.frame();
+        assert_eq!(v.game.view().unwrap().head, at_the_centre);
+
+        turn_on_game(&v.app, GAME);
+        look_inside(&v.app, &v.headset);
+        v.headset.frame();
+        let mut other = Game::new(GAME, software_card(), (6, 4), (8, 3));
+        assert_eq!(other.view(), v.game.view(), "both are told where the head is");
+        v.headset.run_free();
     }
 
     #[test]
     fn another_way_into_the_headset_starts_once_the_one_before_has_been_left() {
         let (app, seen, headset) = (playing(), Arc::new(Steamvr::default()), Runtime::default());
+        let process = Process::new();
+        turn_on_game(&app, process.id());
+        let mut game = Game::new(process.id(), software_card(), (6, 4), (8, 3));
+        game.show(0, None);
         look(&app, &seen);
         until_shown(&app);
         headset.run_free();
@@ -1241,7 +1334,7 @@ mod tests {
                 assert!(!joined(&seen), "SteamVR was still joined");
                 Vr::start(headset.entry(), w.games.clone(), Box::new(|_| {})).map(Holder::Inside).map_err(|e| e.to_string())
             });
-            says(&app) == HeadsetView::Waiting
+            says(&app) == HeadsetView::OnScreen { pid: process.id() }
         });
         set(&app, Setting::StereoOutput(Output::Steamvr));
         until("the game is on SteamVR's screen again", || {
@@ -1257,10 +1350,13 @@ mod tests {
 
     #[test]
     fn an_openxr_runtime_that_does_not_answer_holds_up_no_look_and_none_starts_beside_it() {
-        let (app, headset) = (playing_inside(GAME), Runtime::default());
+        let (process, headset) = (Process::new(), Runtime::default());
+        let app = playing_inside(process.id());
+        let mut game = Game::new(process.id(), software_card(), (6, 4), (8, 3));
+        game.show(0, None);
         headset.run_free();
         look_inside(&app, &headset);
-        until("the headset waits for a picture", || says(&app) == HeadsetView::Waiting);
+        until("the game is in the headset", || says(&app) == HeadsetView::OnScreen { pid: process.id() });
         headset.script(|s| s.hangs = true);
         std::thread::sleep(Duration::from_millis(100));
         set(&app, Setting::StereoEnabled(false));
@@ -1275,7 +1371,7 @@ mod tests {
         headset.script(|s| s.hangs = false);
         until("it is looked for again", || {
             look_inside(&app, &headset);
-            says(&app) == HeadsetView::Waiting
+            says(&app) == HeadsetView::OnScreen { pid: process.id() }
         });
         headset.run_free();
         end(&app);
@@ -1302,7 +1398,9 @@ mod tests {
             (Inside::Waiting, r#"{"kind":"waiting"}"#),
             (Inside::Untracked, r#"{"kind":"untracked"}"#),
             (Inside::Inside(5), r#"{"kind":"inside","pid":5}"#),
+            (Inside::Flat(5), r#"{"kind":"on_screen","pid":5}"#),
             (Inside::OnScreen(5), r#"{"kind":"on_screen","pid":5}"#),
+            (Inside::NotAnswering, r#"{"kind":"runtime_not_answering"}"#),
             (Inside::Closed, r#"{"kind":"closed"}"#),
             (Inside::Lost("why".into()), r#"{"kind":"lost","reason":"why"}"#),
             (Inside::OtherVersion("version 3".into()), r#"{"kind":"other_version"}"#),
@@ -1311,6 +1409,5 @@ mod tests {
         for (state, said) in kinds {
             assert_eq!(serde_json::to_string(&HeadsetView::of_inside(state)).unwrap(), said);
         }
-        assert_eq!(serde_json::to_string(&HeadsetView::RuntimeNotAnswering).unwrap(), r#"{"kind":"runtime_not_answering"}"#);
     }
 }

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 itsloopyo
 
 //! HeadStart runs at high priority class while its own webcam or a VR headset supplies the head
-//! movement, so that the tracker's threads go ahead of a game that fills every core; MMCSS does
-//! not suit work as heavy as the webcam's. Only then, so the app's polling does not go ahead of
+//! movement, or HeadStart draws the headset's frames itself, so that those threads go ahead of a
+//! game that fills every core; MMCSS does not suit work as heavy as the webcam's. Only then, so the app's polling does not go ahead of
 //! the game the rest of the time. Processes HeadStart starts get normal class either way.
 
 use parking_lot::Mutex;

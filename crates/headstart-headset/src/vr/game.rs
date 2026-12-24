@@ -4,6 +4,7 @@
 //! The game's side of the hand-over, for the tests: it finds its View, draws into one of three
 //! textures that HeadStart does not read, and says which once the graphics card is done with it.
 
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{fence, AtomicU32, AtomicU64, Ordering};
 
 use openxr::Fovf;
@@ -97,6 +98,33 @@ pub fn software_card() -> ID3D11Device {
     let mut device = None;
     unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_FLAG(0), None, D3D11_SDK_VERSION, Some(&mut device), None, None) }.unwrap();
     device.unwrap()
+}
+
+/// A process that does nothing until it is ended, for a game to be.
+pub struct Process(Child);
+
+impl Process {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Process {
+        Process(Command::new("cmd").args(["/d", "/c", "pause"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap())
+    }
+
+    pub fn id(&self) -> u32 {
+        self.0.id()
+    }
+
+    pub fn end(&mut self) {
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        // It may have been ended already.
+        self.0.kill().ok();
+        self.0.wait().ok();
+    }
 }
 
 pub struct Game {

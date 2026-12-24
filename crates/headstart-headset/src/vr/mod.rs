@@ -26,6 +26,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use openxr::Entry;
 
+use crate::picture::{Block, Mapped, Unread};
 use crate::screen::Log;
 use session::{Ended, RETRY};
 
@@ -56,9 +57,21 @@ struct Patience {
     /// each time up to `away_most`, and starts over once a session was seen for this long.
     away: Duration,
     away_most: Duration,
+    /// The session is ended once no game has had a picture for this long: it keeps whatever else the
+    /// headset would show, such as the desktop, off it.
+    deserted: Duration,
+    /// A runtime that has not come back from one call for this long is said not to answer.
+    answers: Duration,
 }
 
-const PATIENCE: Patience = Patience { unseen: Duration::from_secs(5), covered: Duration::from_secs(30), away: Duration::from_secs(60), away_most: Duration::from_secs(600) };
+const PATIENCE: Patience = Patience {
+    unseen: Duration::from_secs(5),
+    covered: Duration::from_secs(30),
+    away: Duration::from_secs(60),
+    away_most: Duration::from_secs(600),
+    deserted: Duration::from_secs(10),
+    answers: Duration::from_secs(5),
+};
 
 /// How often the thread looks whether it is to stop while it waits for anything else.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
@@ -76,17 +89,23 @@ pub enum State {
     NoHeadset,
     /// The headset is not worn, or shows something else.
     Resting,
+    /// The runtime has not come back from a call for some seconds.
+    NotAnswering,
     /// The runtime calls the session visible and has wanted no pictures for some seconds: the link
     /// to the headset dropped, the player quit in the headset, or a menu covers everything. Another
     /// session is tried if it goes on.
     Unseen,
-    /// No game has a picture for the headset.
+    /// No game has a picture for the headset. The runtime is not asked for anything before one has.
     Waiting,
     /// A game does, and the headset has not been tracked yet.
     Untracked,
     /// The player is inside this process's picture.
     Inside(u32),
-    /// This process's flat picture is on the screen in front of the player.
+    /// This process's flat picture is on the screen in front of the player: a menu of a game that
+    /// goes by the headset, and by no head tracker.
+    Flat(u32),
+    /// The picture of a game that cannot have the player inside it is on that screen. Its view goes
+    /// by a head tracker.
     OnScreen(u32),
     /// The player closed HeadStart in the headset's own menu. It comes back for the next game.
     Closed,
@@ -101,17 +120,26 @@ pub enum State {
 }
 
 impl State {
+    fn unread(e: Unread) -> State {
+        match e {
+            Unread::OtherVersion(how) => State::OtherVersion(how),
+            Unread::Failed(why) => State::Failed(why),
+        }
+    }
+
     fn said(&self) -> String {
         match self {
             State::Starting => "vr: looking for the headset".into(),
             State::NoRuntime => "vr: no program is set up as this PC's OpenXR runtime".into(),
             State::NoHeadset => "vr: the OpenXR runtime finds no headset".into(),
             State::Resting => "vr: the headset is not worn, or shows something else".into(),
+            State::NotAnswering => "vr: the OpenXR runtime does not answer".into(),
             State::Unseen => "vr: nothing of HeadStart's is seen in the headset: its link to this PC dropped, the player quit there, or a menu covers it".into(),
             State::Waiting => "vr: no game has a picture for the headset".into(),
             State::Untracked => "vr: a game has a picture, and the headset is not tracked yet".into(),
             State::Inside(pid) => format!("vr: the player is inside the picture of process {pid}"),
-            State::OnScreen(pid) => format!("vr: the flat picture of process {pid} is on the screen in the headset"),
+            State::Flat(pid) => format!("vr: the flat picture of process {pid} is on the screen in the headset"),
+            State::OnScreen(pid) => format!("vr: the picture of process {pid} is on the screen in the headset, as the game does not have the player inside it"),
             State::Closed => "vr: closed in the headset's own menu, until another game starts".into(),
             State::Lost(why) => format!("vr: the session was lost, and is tried again: {why}"),
             State::OtherVersion(why) | State::Failed(why) => format!("vr: nothing is shown: {why}"),
@@ -134,6 +162,8 @@ struct Asked {
 struct Shared {
     asked: Mutex<Asked>,
     state: Mutex<State>,
+    /// When the thread last came back from the runtime, None while it has no session.
+    back: Mutex<Option<Instant>>,
     stop: AtomicBool,
 }
 
@@ -142,6 +172,7 @@ struct Shared {
 /// OpenXR session at a time, so another is started only once [`Vr::ended`] says this one is done.
 pub struct Vr {
     shared: Arc<Shared>,
+    answers: Duration,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -153,12 +184,12 @@ impl Vr {
     }
 
     fn with(patience: Patience, runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
-        let shared = Arc::new(Shared { asked: Mutex::new(Asked { games, recenter: false }), state: Mutex::new(State::Starting), stop: AtomicBool::new(false) });
+        let shared = Arc::new(Shared { asked: Mutex::new(Asked { games, recenter: false }), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("vr".into()).spawn(move || run(&mut Keeper::new(shared, log, patience), runtime))?
         };
-        Ok(Vr { shared, thread: Some(thread) })
+        Ok(Vr { shared, answers: patience.answers, thread: Some(thread) })
     }
 
     /// The games whose pictures may be shown, and which are told where the head is.
@@ -172,6 +203,9 @@ impl Vr {
     }
 
     pub fn state(&self) -> State {
+        if self.shared.back.lock().unwrap().is_some_and(|at| at.elapsed() >= self.answers) {
+            return State::NotAnswering;
+        }
         self.shared.state.lock().unwrap().clone()
     }
 
@@ -221,6 +255,9 @@ struct Keeper {
     said: BTreeSet<String>,
     /// The last [`share::View`]'s.
     id: u64,
+    mapped: Mapped,
+    /// When a game last had a picture.
+    pictured: Option<Instant>,
 }
 
 impl Keeper {
@@ -228,7 +265,7 @@ impl Keeper {
         // A game may still draw from a view that an earlier HeadStart gave it, which must not pass
         // for one of these. Fewer than a thousand are given a second, so the clock is ahead of them.
         let since = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past 1970");
-        Keeper { shared, log, patience, said: BTreeSet::new(), id: since.as_millis() as u64 }
+        Keeper { shared, log, patience, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None }
     }
 
     fn next_id(&mut self) -> u64 {
@@ -271,6 +308,25 @@ impl Keeper {
         false
     }
 
+    fn back(&self, at: Option<Instant>) {
+        *self.shared.back.lock().unwrap() = at;
+    }
+
+    /// Whether no game has had a picture for long, and what to say of that.
+    fn deserted(&mut self) -> Option<State> {
+        let games = self.shared.asked.lock().unwrap().games.clone();
+        self.mapped.keep_only(&games);
+        let mut nothing = State::Waiting;
+        for pid in games {
+            match self.mapped.read_as(pid, share::parse) {
+                Ok(Block::Empty) => {}
+                Ok(Block::Torn | Block::Picture(_)) => self.pictured = Some(Instant::now()),
+                Err(e) => nothing = State::unread(e),
+            }
+        }
+        self.pictured.is_none_or(|at| at.elapsed() >= self.patience.deserted).then_some(nothing)
+    }
+
     /// The games, and whether the player has asked for a new centre since the last look.
     fn asked(&self) -> (Vec<u32>, bool) {
         let mut asked = self.shared.asked.lock().unwrap();
@@ -294,12 +350,24 @@ impl Keeper {
 fn run(keeper: &mut Keeper, mut runtime: impl FnMut() -> openxr::Result<Entry>) {
     let patience = keeper.patience;
     let (mut wait, mut away) = (RETRY, patience.away);
+    let mut idle = true;
     while !keeper.stopping() {
+        while let Some(nothing) = keeper.deserted() {
+            idle = true;
+            keeper.tell(nothing);
+            if !keeper.pause(LOOK_EVERY) {
+                return;
+            }
+        }
+        if std::mem::take(&mut idle) {
+            keeper.tell(State::Starting);
+        }
         let mut seen = Duration::ZERO;
         let why = match runtime() {
             Ok(entry) => session::visit(keeper, entry, &mut seen),
             Err(e) => session::ended("loading the OpenXR runtime")(e),
         };
+        keeper.back(None);
         if !seen.is_zero() {
             wait = RETRY;
         }
@@ -308,6 +376,10 @@ fn run(keeper: &mut Keeper, mut runtime: impl FnMut() -> openxr::Result<Entry>) 
         }
         keeper.tell(match why {
             Ended::Stopped => return,
+            Ended::Deserted => {
+                keeper.log("vr: no game has a picture for the headset any more, so the session is ended");
+                continue;
+            }
             Ended::Closed => {
                 keeper.tell(State::Closed);
                 keeper.another_game(None);

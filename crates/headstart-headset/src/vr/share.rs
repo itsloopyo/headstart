@@ -211,6 +211,9 @@ impl Drop for ViewBlock {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shared {
     pub both: picture::Picture,
+    /// The game draws from the [`View`] it is given, and from no head tracker. One that does not
+    /// says so with version 1 of the layout.
+    pub follows: bool,
     /// None is a flat picture, for the screen.
     pub world: Option<World>,
 }
@@ -251,7 +254,7 @@ pub fn parse(block: &[u8; PICTURE_BYTES], after: u32) -> Result<Block<Shared>, S
         let hud = Hud { handle: u64_at(block, 88), width: u32_at(block, 96), height: u32_at(block, 100) };
         World { id, fov: [fov_at(block, 56), fov_at(block, 72)], hud: (hud.handle != 0).then_some(hud) }
     });
-    Ok(Block::Picture(Shared { both, world }))
+    Ok(Block::Picture(Shared { both, follows: version == PICTURE_VERSION, world }))
 }
 
 #[cfg(test)]
@@ -330,7 +333,7 @@ mod tests {
         let read = parse(&block(2, 0x5_0000_0006, (0x7_0000_0008, 1920, 1080)), 6);
         let fov = |from: u32| Fovf { angle_left: from as f32 / 10.0, angle_right: (from + 1) as f32 / 10.0, angle_up: (from + 2) as f32 / 10.0, angle_down: (from + 3) as f32 / 10.0 };
         let world = World { id: 0x5_0000_0006, fov: [fov(0), fov(4)], hud: Some(Hud { handle: 0x7_0000_0008, width: 1920, height: 1080 }) };
-        assert_eq!(read, Ok(Block::Picture(Shared { both: PICTURE, world: Some(world) })));
+        assert_eq!(read, Ok(Block::Picture(Shared { both: PICTURE, follows: true, world: Some(world) })));
         let read = parse(&block(2, 9, (0, 1920, 1080)), 6);
         assert!(matches!(read, Ok(Block::Picture(Shared { world: Some(World { id: 9, hud: None, .. }), .. }))), "{read:?}");
     }
@@ -338,7 +341,7 @@ mod tests {
     #[test]
     fn a_picture_with_no_view_or_in_version_1_is_flat() {
         for b in [block(2, 0, (3, 1, 1)), block(1, 9, (3, 1, 1))] {
-            assert_eq!(parse(&b, 6), Ok(Block::Picture(Shared { both: PICTURE, world: None })));
+            assert_eq!(parse(&b, 6), Ok(Block::Picture(Shared { both: PICTURE, follows: b[4] == 2, world: None })));
         }
     }
 

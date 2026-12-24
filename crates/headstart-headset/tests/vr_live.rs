@@ -214,6 +214,9 @@ fn stand(runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, device
     let mut vr = Vr::start(runtime, vec![pid], Box::new(log)).unwrap();
     let room = Room::new(device.clone());
     let mut game = Game::new(pid, device, (64, 64), PANEL);
+    // HeadStart looks for a headset once a game has a picture.
+    let first = game.free();
+    game.show(first, None);
 
     let (mut size, mut id) = ((64, 64), 0);
     let (begun, mut used, mut jump) = (Instant::now(), None::<Instant>, None::<Instant>);

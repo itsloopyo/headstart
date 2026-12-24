@@ -5,15 +5,14 @@
 //! ([`super::testing`]), and a game with real shared textures in a real process's name
 //! ([`super::game`]).
 
-use std::process::{Child, Command, Stdio};
-
 use openxr::sys::Result as Xr;
 use openxr::{CompositionLayerFlags, EyeVisibility, Fovf, Posef, SessionState as S};
 use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
-use super::game::{shared, software_card, Drawn, Game};
+use super::game::{shared, software_card, Drawn, Game, Process};
 use super::pose::tests::{about, at, same};
+use super::share::PICTURE_VERSION;
 use super::testing::{eyes, Frame, Layer, Pixels, Runtime, Said, Tracking, FOV, HEADSET, NAME};
 use super::*;
 
@@ -26,32 +25,10 @@ const UP: [f32; 3] = [0.0, 1.0, 0.0];
 /// The field of view the game draws at, which is not the headset's.
 const DRAWN_AT: [Fovf; 2] = [Fovf { angle_left: -1.0, angle_right: 0.9, angle_up: 0.85, angle_down: -0.9 }, Fovf { angle_left: -0.9, angle_right: 1.0, angle_up: 0.85, angle_down: -0.9 }];
 const SECOND: i64 = 1_000_000_000;
-
-/// A process that does nothing until it is ended, for a game to be.
-struct Process(Child);
-
-impl Process {
-    fn new() -> Process {
-        Process(Command::new("cmd").args(["/d", "/c", "pause"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap())
-    }
-
-    fn id(&self) -> u32 {
-        self.0.id()
-    }
-
-    fn end(&mut self) {
-        self.0.kill().unwrap();
-        self.0.wait().unwrap();
-    }
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        // It may have been ended already.
-        self.0.kill().ok();
-        self.0.wait().ok();
-    }
-}
+/// Longer than any test takes.
+const NEVER: Duration = Duration::from_secs(3600);
+/// Nothing is over in it because the PC that runs the tests is slow.
+const PATIENT: Patience = Patience { deserted: NEVER, answers: NEVER, ..PATIENCE };
 
 struct Rig {
     vr: Vr,
@@ -76,10 +53,19 @@ impl Rig {
     }
 
     fn with(script: impl FnOnce(&mut testing::Script)) -> Rig {
-        Rig::patient(PATIENCE, script)
+        Rig::patient(PATIENT, script)
     }
 
+    /// The game has had a picture, so that the headset is looked for, and has none now.
     fn patient(patience: Patience, script: impl FnOnce(&mut testing::Script)) -> Rig {
+        let mut rig = Rig::unpictured(patience, script);
+        rig.draw_flat();
+        until("the headset is looked for", || rig.said("looking for the headset") == 1);
+        rig.game.show_none();
+        rig
+    }
+
+    fn unpictured(patience: Patience, script: impl FnOnce(&mut testing::Script)) -> Rig {
         let headset = Runtime::default();
         headset.script(script);
         let process = Process::new();
@@ -294,7 +280,7 @@ fn a_flat_picture_stands_on_the_screen_and_the_world_comes_back_after_it() {
     for frame in [first, rig.headset.frame()] {
         assert_flat(&frame, &centre);
     }
-    rig.is(State::OnScreen(rig.pid()));
+    rig.is(State::Flat(rig.pid()));
     rig.draw(view.id);
     assert_world(&rig.headset.frame(), &turned_left(0.0, 1.2, 0.5, 60.0));
     rig.is(State::Inside(rig.pid()));
@@ -312,27 +298,30 @@ fn a_game_with_version_1_of_the_layout_is_shown_flat() {
     let handle = rig.game.handle(slot);
     rig.game.say(1, handle, Some(Drawn { id: view.id, fov: DRAWN_AT, hud: true }), 5);
     assert_flat(&rig.headset.frame(), &centre);
+    rig.is(State::OnScreen(rig.pid()));
     rig.end();
 }
 
 #[test]
-fn nothing_is_shown_with_no_picture_and_two_seconds_after_the_last() {
+fn a_game_that_stands_still_keeps_its_last_picture_up_until_it_takes_it_back() {
     let mut rig = Rig::new();
     let view = rig.look(Posef::IDENTITY);
     assert!(rig.headset.frame().layers.is_empty());
     rig.is(State::Waiting);
     rig.draw(view.id);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
-    rig.headset.pass(2 * SECOND - 25_000_000);
-    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
-    rig.headset.pass(10_000_000);
-    assert!(rig.headset.frame().layers.is_empty(), "two seconds are over");
-    rig.is(State::Waiting);
+    rig.headset.head(turned_left(0.1, 0.0, 0.0, 20.0));
+    for _ in 0..3 {
+        rig.headset.pass(60 * SECOND);
+        assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+        rig.is(State::Inside(rig.pid()));
+    }
     let id = rig.view().id;
     rig.draw(id);
-    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    assert_world(&rig.headset.frame(), &turned_left(0.1, 0.0, 0.0, 20.0));
     rig.game.show_none();
     assert!(rig.headset.frame().layers.is_empty(), "the game took it back");
+    rig.is(State::Waiting);
     rig.end();
 }
 
@@ -476,7 +465,7 @@ fn each_state_of_the_session_is_followed_in_its_order() {
 
     rig.headset.say(Said::State(S::READY));
     let view = rig.look(Posef::IDENTITY);
-    assert_eq!((view.up, view.id, view.size), (true, 0, (16, 12)), "no pose while nobody looks");
+    assert_eq!((view.up, view.id, view.size), (false, 0, (16, 12)), "no pose while nobody looks");
     rig.is(State::Resting);
     rig.hears([S::SYNCHRONIZED]);
     assert_eq!(rig.look(Posef::IDENTITY).id, 0);
@@ -508,6 +497,57 @@ fn each_state_of_the_session_is_followed_in_its_order() {
     rig.draw(id);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
     rig.headset.script(|s| s.by_itself = true);
+    rig.end();
+}
+
+#[test]
+fn a_headset_taken_off_has_the_game_go_back_to_the_monitor_until_it_is_on_again() {
+    let mut rig = Rig::patient(Patience { unseen: Duration::from_millis(300), ..PATIENT }, |s| s.by_itself = false);
+    for state in [S::IDLE, S::READY, S::SYNCHRONIZED, S::VISIBLE, S::FOCUSED] {
+        rig.headset.say(Said::State(state));
+    }
+    let view = rig.look(Posef::IDENTITY);
+    assert!(view.up);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    // Virtual Desktop's runtime leaves it at this, and never says that the session is stopping.
+    rig.hears([S::VISIBLE, S::SYNCHRONIZED]);
+    rig.headset.frame();
+    rig.is(State::Resting);
+    let end = Instant::now() + Duration::from_secs(20);
+    while rig.view().up {
+        assert!(Instant::now() < end, "the game is not told");
+        rig.headset.frame();
+    }
+    rig.is(State::Resting);
+    rig.hears([S::VISIBLE]);
+    rig.headset.frame();
+    assert!(rig.view().up);
+    rig.headset.script(|s| s.by_itself = true);
+    rig.end();
+}
+
+#[test]
+fn the_runtime_is_left_alone_until_a_game_has_a_picture_and_once_none_has() {
+    let mut rig = Rig::unpictured(Patience { deserted: Duration::from_millis(300), ..PATIENT }, |_| {});
+    rig.headset.run_free();
+    std::thread::sleep(LOOK_EVERY * 4);
+    rig.is(State::Waiting);
+    rig.game.say(PICTURE_VERSION + 1, 5, None, 0);
+    until("the other version is said", || matches!(rig.vr.state(), State::OtherVersion(_)));
+    assert!(rig.headset.calls().is_empty(), "a headset is not taken for a game that has nothing for it");
+    rig.draw_flat();
+    rig.becomes(State::Flat(rig.pid()));
+    until("the game is told where the head is", || rig.game.view().is_some_and(|v| v.up));
+
+    rig.game.show_none();
+    rig.headset.called("xrDestroyInstance", 1);
+    let calls = rig.headset.calls();
+    assert_eq!(calls[calls.len() - 4..], ["xrRequestExitSession", "xrEndSession", "xrDestroySession", "xrDestroyInstance"]);
+    rig.becomes(State::Waiting);
+    assert!(!rig.view().up);
+    rig.draw_flat();
+    rig.becomes(State::Flat(rig.pid()));
     rig.end();
 }
 
@@ -635,6 +675,25 @@ fn a_runtime_that_does_not_answer_is_not_waited_for() {
     assert!(!rig.vr.wait(Duration::from_millis(300)));
     assert!(asked.elapsed() < Duration::from_secs(2), "{:?}", asked.elapsed());
     rig.headset.script(|s| s.hangs = false);
+    rig.end();
+}
+
+#[test]
+fn a_runtime_that_stops_answering_with_a_game_on_is_said_to_until_it_is_back() {
+    let mut rig = Rig::patient(Patience { answers: Duration::from_millis(500), ..PATIENT }, |_| {});
+    rig.headset.run_free();
+    let inside = |rig: &mut Rig| {
+        until("the player is inside", || {
+            let id = rig.game.view().map_or(0, |v| v.id);
+            rig.draw(id);
+            rig.vr.state() == State::Inside(rig.pid())
+        })
+    };
+    inside(&mut rig);
+    rig.headset.script(|s| s.hangs = true);
+    rig.becomes(State::NotAnswering);
+    rig.headset.script(|s| s.hangs = false);
+    inside(&mut rig);
     rig.end();
 }
 
@@ -808,12 +867,9 @@ fn a_frame_that_will_not_be_seen_has_nothing_in_it() {
     rig.end();
 }
 
-/// Longer than any test takes.
-const NEVER: Duration = Duration::from_secs(3600);
-
 #[test]
 fn a_menu_over_everything_is_said_and_the_game_is_there_again_the_moment_it_closes() {
-    let mut rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: NEVER, away: NEVER, away_most: NEVER }, |_| {});
+    let mut rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: NEVER, away: NEVER, away_most: NEVER, ..PATIENT }, |_| {});
     let view = rig.look(Posef::IDENTITY);
     rig.draw(view.id);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
@@ -824,11 +880,13 @@ fn a_menu_over_everything_is_said_and_the_game_is_there_again_the_moment_it_clos
     for _ in 0..5 {
         assert!(rig.headset.frame().layers.is_empty());
         rig.is(State::Unseen);
+        assert!(!rig.view().up, "the game goes back to the monitor");
     }
     rig.headset.script(|s| s.should_render = true);
     rig.draw(view.id);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
     rig.is(State::Inside(rig.pid()));
+    assert!(rig.view().up);
     for line in ["the runtime wants no pictures", "nothing of HeadStart's is seen"] {
         assert_eq!(rig.said(line), 1, "{line}: {:#?}", rig.lines.lock().unwrap());
     }
@@ -838,7 +896,7 @@ fn a_menu_over_everything_is_said_and_the_game_is_there_again_the_moment_it_clos
 
 #[test]
 fn a_headset_that_dropped_its_link_is_looked_for_again_and_the_game_comes_back() {
-    let mut rig = Rig::patient(Patience { unseen: Duration::from_millis(100), covered: NEVER, away: NEVER, away_most: NEVER }, |_| {});
+    let mut rig = Rig::patient(Patience { unseen: Duration::from_millis(100), covered: NEVER, away: NEVER, away_most: NEVER, ..PATIENT }, |_| {});
     let view = rig.look(Posef::IDENTITY);
     rig.draw(view.id);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
@@ -865,7 +923,7 @@ fn a_headset_that_dropped_its_link_is_looked_for_again_and_the_game_comes_back()
 #[test]
 fn a_player_who_left_in_the_headset_is_brought_back_less_often_each_time() {
     let second = Duration::from_secs(1);
-    let rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: Duration::from_millis(200), away: second, away_most: 3 * second }, |_| {});
+    let rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: Duration::from_millis(200), away: second, away_most: 3 * second, ..PATIENT }, |_| {});
     rig.headset.run_free();
     rig.becomes(State::Waiting);
     let sessions = |rig: &Rig| rig.headset.calls().iter().filter(|c| **c == "xrCreateSession").count();
@@ -889,7 +947,7 @@ fn a_player_who_left_in_the_headset_is_brought_back_less_often_each_time() {
 
 #[test]
 fn a_player_who_was_back_for_long_is_waited_for_from_the_start_again_and_another_game_brings_them_back() {
-    let rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: Duration::from_millis(100), away: Duration::from_secs(1), away_most: NEVER }, |_| {});
+    let rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: Duration::from_millis(100), away: Duration::from_secs(1), away_most: NEVER, ..PATIENT }, |_| {});
     rig.headset.run_free();
     rig.headset.called("xrBeginSession", 1);
     rig.headset.leaves_us();
@@ -901,7 +959,7 @@ fn a_player_who_was_back_for_long_is_waited_for_from_the_start_again_and_another
     assert_eq!(rig.said("another is tried in 1 s"), 2, "{:#?}", rig.lines.lock().unwrap());
     rig.end();
 
-    let mut rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: Duration::from_millis(100), away: NEVER, away_most: 2 * NEVER }, |_| {});
+    let mut rig = Rig::patient(Patience { unseen: Duration::from_millis(50), covered: Duration::from_millis(100), away: NEVER, away_most: 2 * NEVER, ..PATIENT }, |_| {});
     rig.headset.run_free();
     rig.headset.called("xrBeginSession", 1);
     rig.headset.leaves_us();
@@ -919,7 +977,7 @@ fn a_player_who_was_back_for_long_is_waited_for_from_the_start_again_and_another
 #[test]
 fn a_session_that_is_not_visible_wants_no_pictures_and_is_left_as_it_is() {
     let covered = Duration::from_millis(500);
-    let rig = Rig::patient(Patience { unseen: Duration::ZERO, covered, away: NEVER, away_most: NEVER }, |s| (s.by_itself, s.should_render) = (false, false));
+    let rig = Rig::patient(Patience { unseen: Duration::ZERO, covered, away: NEVER, away_most: NEVER, ..PATIENT }, |s| (s.by_itself, s.should_render) = (false, false));
     for state in [S::IDLE, S::READY, S::SYNCHRONIZED] {
         rig.headset.say(Said::State(state));
     }
@@ -973,8 +1031,12 @@ fn a_picture_from_a_view_nobody_gave_is_left_out_and_said() {
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
     rig.headset.frame();
     rig.draw(old);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
     rig.headset.pass(2 * SECOND);
-    assert!(rig.headset.frame().layers.is_empty());
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.is(State::Inside(rig.pid()));
+    rig.draw(old);
+    assert!(rig.headset.frame().layers.is_empty(), "the game goes on, and none of its pictures can be shown");
     rig.end();
 }
 
@@ -1059,9 +1121,10 @@ fn the_game_shown_stays_until_it_stands_still_and_another_takes_a_centre_of_its_
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
     assert_eq!(other.view(), Some(rig.view()), "both are told where the head is");
     rig.headset.pass(2 * SECOND);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
     show_other(&mut other);
     assert_flat(&rig.headset.frame(), &head);
-    rig.is(State::OnScreen(process.id()));
+    rig.is(State::Flat(process.id()));
     rig.vr.games(vec![process.id()]);
     rig.headset.frame();
     assert!(!rig.view().up, "a game that is not one of them any more is told so");
@@ -1119,7 +1182,7 @@ fn a_picture_is_held_until_the_graphics_card_has_copied_it() {
 #[test]
 fn a_picture_counts_as_held_only_once_it_is_still_the_newest_after() {
     use std::cell::RefCell;
-    let picture = |handle| share::Shared { both: crate::picture::Picture { handle, width: 12, height: 4, frames: handle * 10 }, world: None };
+    let picture = |handle| share::Shared { both: crate::picture::Picture { handle, width: 12, height: 4, frames: handle * 10 }, follows: true, world: None };
     let run = |newest: u64, then: Vec<Option<u64>>| {
         let (holds, mut then) = (RefCell::new(Vec::new()), then.into_iter());
         let held = session::held(picture(newest), |h| holds.borrow_mut().push(h), || then.next().expect("no more is read").map(picture));

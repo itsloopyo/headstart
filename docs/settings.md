@@ -17,7 +17,7 @@ quit, turn off **Keep running in the tray when I close the window**.
 - **Auto update** installs new versions of HeadStart by itself. See [updates.md](updates.md).
 - **Start with Windows** (on Linux, **Start with Linux**) starts HeadStart in the system tray when you
   sign in.
-- **Recenter key** is the key that recenters the webcam, and the screen in a VR headset. It works
+- **Recenter key** is the key that recenters the webcam or a VR headset. It works
   whichever app is in front, except on a Linux Wayland desktop, where it works only while an X or
   XWayland window is in front.
 - **Input port** is the port your tracker sends to.

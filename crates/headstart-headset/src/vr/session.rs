@@ -20,7 +20,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 use super::gpu::Gpu;
 use super::share::{self, Eye, Shared, View, ViewBlock};
 use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
-use crate::picture::{Block, Mapped, Unread};
+use crate::picture::Block;
 use crate::screen::{DISTANCE, WIDTH};
 
 /// How long the runtime is given between two looks for what is not there.
@@ -34,8 +34,9 @@ const LOOK_EVERY: Duration = Duration::from_millis(20);
 const LEAVE_WITHIN: Duration = Duration::from_secs(1);
 /// How many views are remembered, for the pictures drawn from them.
 const VIEWS: usize = 64;
-/// In the runtime's time, nanoseconds. A picture older than this is not shown any more.
-const GONE: i64 = 2_000_000_000;
+/// In the runtime's time, nanoseconds. A game whose frame count has stood still this long gives way
+/// to one whose does not. With none there, its last picture stays up: it may be loading.
+const STILL: i64 = 2_000_000_000;
 /// Likewise, from a picture that could not be taken to the next try.
 const AGAIN: i64 = 1_000_000_000;
 /// How often a picture is looked at again for being the newest before it is left for the next frame.
@@ -53,6 +54,8 @@ pub(super) enum Ended {
     Lost(String),
     /// The player closed HeadStart in the headset's own menu.
     Closed,
+    /// No game has had a picture for long.
+    Deserted,
     /// The runtime calls the session visible and has long wanted no pictures. `tracked` says
     /// whether the headset was all the while.
     Unseen {
@@ -76,7 +79,7 @@ pub(super) fn visit(keeper: &mut Keeper, entry: Entry, seen: &mut Duration) -> E
     match find(keeper, entry) {
         Ok(Some(mut session)) => {
             let why = session.run(seen);
-            if matches!(why, Ended::Stopped | Ended::Unseen { .. }) {
+            if matches!(why, Ended::Stopped | Ended::Deserted | Ended::Unseen { .. }) {
                 session.leave();
             }
             why
@@ -181,7 +184,7 @@ struct Given {
 struct Shown {
     pid: u32,
     frames: u64,
-    taken: Time,
+    follows: bool,
     /// None is a flat picture.
     world: Option<Placed>,
 }
@@ -207,6 +210,12 @@ struct Move {
 struct Seen {
     shared: Shared,
     moved: Time,
+}
+
+impl Seen {
+    fn still(&self, now: Time) -> bool {
+        (now - self.moved).as_nanos() >= STILL
+    }
 }
 
 /// The session is visible, and the runtime wants no pictures. The PC's own clock tells how long:
@@ -239,6 +248,9 @@ struct Session<'a> {
     /// Whether it wants pictures in them, and since when.
     wanted: (bool, Instant),
     unseen: Option<Unseen>,
+    /// When a game was last seen in the headset, or would have been. Once that is long ago, the
+    /// games are told that VR is not up: the player has turned to the monitor or a head tracker.
+    looked: Option<Instant>,
     /// Moves of `local` to come.
     moves: Vec<Move>,
     /// Taken only from a headset that is tracked, as is each after it.
@@ -255,7 +267,6 @@ struct Session<'a> {
     head: Option<Posef>,
     view: View,
     given: VecDeque<Given>,
-    mapped: Mapped,
     seen: BTreeMap<u32, Seen>,
     shown: Option<Shown>,
     /// Since when every picture has been drawn from a View that is not known here.
@@ -307,6 +318,7 @@ impl<'a> Session<'a> {
             running: false,
             wanted: (false, Instant::now()),
             unseen: None,
+            looked: None,
             moves: Vec::new(),
             centre: None,
             early: false,
@@ -315,7 +327,6 @@ impl<'a> Session<'a> {
             head: None,
             view: View::unknown(size),
             given: VecDeque::with_capacity(VIEWS),
-            mapped: Mapped::default(),
             seen: BTreeMap::new(),
             shown: None,
             unknown: None,
@@ -329,6 +340,10 @@ impl<'a> Session<'a> {
             if self.keeper.stopping() {
                 return Ended::Stopped;
             }
+            if self.keeper.deserted().is_some() {
+                return Ended::Deserted;
+            }
+            self.keeper.back(Some(Instant::now()));
             if let Err(why) = self.hear() {
                 return why;
             }
@@ -390,7 +405,7 @@ impl<'a> Session<'a> {
                         }
                         SessionState::STOPPING if self.running => {
                             self.running = false;
-                            (self.wanted, self.unseen) = ((false, Instant::now()), None);
+                            (self.wanted, self.unseen, self.looked) = ((false, Instant::now()), None, None);
                             self.views.clear();
                             self.unshow();
                             self.session.end().map_err(ended("xrEndSession"))?;
@@ -437,6 +452,9 @@ impl<'a> Session<'a> {
             self.wanted = (wanted, Instant::now());
             self.keeper.log(if wanted { "vr: the runtime wants pictures" } else { "vr: the runtime wants no pictures" });
         }
+        if wanted && self.visible() {
+            self.looked = Some(Instant::now());
+        }
         if wanted || !self.visible() {
             self.unseen = None;
             return;
@@ -467,7 +485,8 @@ impl<'a> Session<'a> {
             _ if unseen.is_some() => State::Unseen,
             _ if !centred && newest.is_some() => State::Untracked,
             Some(Shown { pid, world: Some(_), .. }) => State::Inside(*pid),
-            Some(Shown { pid, world: None, .. }) => State::OnScreen(*pid),
+            Some(Shown { pid, follows: true, .. }) => State::Flat(*pid),
+            Some(Shown { pid, .. }) => State::OnScreen(*pid),
             None => self.refused.clone().unwrap_or(State::Waiting),
         });
         match unseen {
@@ -538,6 +557,8 @@ impl<'a> Session<'a> {
 
     fn tell(&mut self, games: &[u32]) {
         self.views.retain(|pid, _| games.contains(pid));
+        let up = self.looked.is_some_and(|at| at.elapsed() < self.keeper.patience.unseen);
+        let view = View { up, ..self.view };
         for &pid in games {
             let block = self.views.entry(pid).or_insert_with(|| match ViewBlock::make(pid) {
                 Ok(block) => Some(block),
@@ -547,19 +568,18 @@ impl<'a> Session<'a> {
                 }
             });
             if let Some(block) = block {
-                block.show(&self.view);
+                block.show(&view);
             }
         }
     }
 
-    /// The game to show and its picture: the one shown before any other. Takes a picture down that
-    /// is too old, or whose game is gone or took it back.
+    /// The game to show and its picture: the one shown before any other, unless it stands still and
+    /// another does not. Takes the picture down of a game that is gone or took it back.
     fn newest(&mut self, now: Time, games: &[u32]) -> Option<(u32, Shared)> {
-        self.mapped.keep_only(games);
         self.seen.retain(|pid, _| games.contains(pid));
         let mut unread = None;
         for &pid in games {
-            match self.mapped.read_as(pid, share::parse) {
+            match self.keeper.mapped.read_as(pid, share::parse) {
                 Ok(Block::Torn) => {}
                 Ok(Block::Empty) => {
                     self.seen.remove(&pid);
@@ -577,18 +597,15 @@ impl<'a> Session<'a> {
                 }
             }
         }
-        if self.shown.as_ref().is_some_and(|s| !self.seen.contains_key(&s.pid) || (now - s.taken).as_nanos() >= GONE) {
+        if self.shown.as_ref().is_some_and(|s| !self.seen.contains_key(&s.pid)) {
             self.unshow();
         }
         let shown = self.shown.as_ref().map(|s| s.pid);
-        let moving = games.iter().filter_map(|pid| Some((*pid, self.seen.get(pid)?))).filter(|(_, seen)| (now - seen.moved).as_nanos() < GONE);
-        let newest = moving.min_by_key(|(pid, _)| Some(*pid) != shown).map(|(pid, seen)| (pid, seen.shared));
+        let there = games.iter().filter_map(|pid| Some((*pid, self.seen.get(pid)?)));
+        let newest = there.min_by_key(|(pid, seen)| (seen.still(now), Some(*pid) != shown)).map(|(pid, seen)| (pid, seen.shared));
         if newest.is_none() {
             self.unknown = None;
-            self.refused = unread.map(|e| match e {
-                Unread::OtherVersion(how) => State::OtherVersion(how),
-                Unread::Failed(why) => State::Failed(why),
-            });
+            self.refused = unread.map(State::unread);
         }
         newest
     }
@@ -608,7 +625,7 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let Some(Some(view)) = self.views.get(&pid) else { return Ok(()) };
-        let mapped = &mut self.mapped;
+        let mapped = &mut self.keeper.mapped;
         let read = || match mapped.read_as(pid, share::parse) {
             Ok(Block::Picture(shared)) => Some(shared),
             // One that does not read now is said of at the next frame's look.
@@ -621,7 +638,8 @@ impl<'a> Session<'a> {
             Some(world) => {
                 let Some(given) = self.given.iter().find(|g| g.id == world.id) else {
                     let since = *self.unknown.get_or_insert(now);
-                    if (now - since).as_nanos() >= GONE {
+                    if (now - since).as_nanos() >= STILL && !self.seen[&pid].still(now) {
+                        self.unshow();
                         self.refused = Some(State::Failed(format!("the game's pictures are drawn from views HeadStart does not know, or no longer: it remembers the last {VIEWS}")));
                     }
                     return Ok(());
@@ -665,7 +683,7 @@ impl<'a> Session<'a> {
             self.hud.as_mut().expect("made just above").fill(&self.gpu, hud).map_err(&filling)?;
         }
         self.gpu.copies_given();
-        self.shown = Some(Shown { pid, frames: picture.both.frames, taken: now, world });
+        self.shown = Some(Shown { pid, frames: picture.both.frames, follows: picture.follows, world });
         self.unknown = None;
         self.refused = None;
         if let Some(head) = self.head.filter(|_| self.centred_for != Some(pid)) {
