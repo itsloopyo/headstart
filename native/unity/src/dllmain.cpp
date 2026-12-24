@@ -33,6 +33,7 @@
 #include "stereo/stereo_presenter.h"
 #include "swoop.h"
 #include "unity_frame.h"
+#include "vr_calls.h"
 
 namespace {
 
@@ -141,6 +142,8 @@ void Put(const uht::stereo::Depth& d, StereoPlan& out) {
 }
 
 bool StereoPresent(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark) {
+    // The block it would hand a headset's flat picture over in is the VR pictures' for as long as they go out.
+    if (uht::unity::vr_calls::Showing()) return false;
     return g_stereo->Present(device, context, screen, mark);
 }
 
@@ -369,6 +372,9 @@ void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D12::Free", reinterpret_cast<const void*>(&StereoFree12));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Begin", reinterpret_cast<const void*>(&StereoBegin));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Aim", reinterpret_cast<const void*>(&StereoAim));
+    uht::unity::vr_calls::Register(api, [] {
+        if (g_stereo) g_stereo->LetGo();
+    });
 }
 
 // Loads the managed host in `hostDir` into the domain and answers its Entry.Start.

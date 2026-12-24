@@ -22,6 +22,7 @@
 #include "check.h"
 #include "gpu.h"
 #include "stereo/stereo_share.h"
+#include "unity_vr.h"
 #include "vr/vr_math.h"
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_ring.h"
@@ -90,6 +91,53 @@ void TestProjection() {
     CHECK(Near(put(0, 0, -0.1f)[2], -1, 1e-4) && Near(put(0, 0, -1000)[2], 1, 1e-3));
     // What is straight ahead of the eye is right of the picture's middle.
     CHECK(put(0, 0, -5)[0] > 0.2f && put(0, 0, -5)[1] > 0.1f);
+}
+
+// The same head and eyes in Unity, whose z is ahead where OpenXR's is back.
+void TestUnity() {
+    std::printf("-- the player's eyes in Unity's world\n");
+    namespace unity = uht::unity;
+    const auto about = [](float x, float y, float z, float degrees) {
+        const float half = degrees * kDeg / 2;
+        return std::array<float, 4>{x * std::sin(half), y * std::sin(half), z * std::sin(half), std::cos(half)};
+    };
+    const auto at = [](const unity::Vector3& v, float x, float y, float z) { return Near(v.x, x, 1e-5) && Near(v.y, y, 1e-5) && Near(v.z, z, 1e-5); };
+    const unity::Vector3 ahead{0, 0, 1}, above{0, 1, 0};
+
+    // Turned to the left, looking up and tipped to the right, each by OpenXR's axes.
+    std::array<float, 4> q = about(0, 1, 0, 30);
+    CHECK(at(unity::Turned(unity::TurnFromOpenXr({q[0], q[1], q[2], q[3]}), ahead), -0.5f, 0, std::cos(30 * kDeg)));
+    q = about(1, 0, 0, 30);
+    CHECK(at(unity::Turned(unity::TurnFromOpenXr({q[0], q[1], q[2], q[3]}), ahead), 0, 0.5f, std::cos(30 * kDeg)));
+    q = about(0, 0, 1, -30);
+    CHECK(at(unity::Turned(unity::TurnFromOpenXr({q[0], q[1], q[2], q[3]}), above), 0.5f, std::cos(30 * kDeg), 0));
+
+    // The game's camera faces along x, looks down and is tipped over: the eyes are level all the same.
+    const unity::Quaternion camera = unity::Times({0, std::sin(45 * kDeg), 0, std::cos(45 * kDeg)},
+                                                  unity::Times({std::sin(20 * kDeg), 0, 0, std::cos(20 * kDeg)}, {0, 0, std::sin(10 * kDeg), std::cos(10 * kDeg)}));
+    const unity::Quaternion level = unity::Level(camera);
+    CHECK(at(unity::Turned(level, ahead), 1, 0, 0) && at(unity::Turned(level, above), 0, 1, 0));
+
+    Pose head{{0, 0, 0}, {0, 0, 0, 1}};
+    const Pose rightEye{{0.032f, 0, 0}, {0, 0, 0, 1}};
+    // At half the game's size, with the head leaned half a unit ahead. To the right of someone who faces along x is -z.
+    unity::Placed eye = unity::EyeInWorld({10, 2, 5}, level, {0, 0, 0.5f}, head, rightEye, 0.5f);
+    CHECK(at(eye.position, 10.5f, 2, 5 - 0.016f) && at(unity::Turned(eye.rotation, ahead), 1, 0, 0));
+    // The head turned to the left by a right angle looks along z, and has its right eye to the right of that.
+    q = about(0, 1, 0, 90);
+    std::copy(q.begin(), q.end(), head.turn);
+    eye = unity::EyeInWorld({10, 2, 5}, level, {0, 0, 0}, head, rightEye, 1);
+    CHECK(at(eye.position, 10.032f, 2, 5) && at(unity::Turned(eye.rotation, ahead), 0, 0, 1));
+
+    // A point is where a camera with that projection has it.
+    const Mark mark = unity::MarkOn(eye, {11.032f, 1, 9});
+    CHECK(mark.shown && Near(mark.right, 0.25, 1e-5) && Near(mark.up, -0.25, 1e-5));
+    CHECK(!unity::MarkOn(eye, {10, 2, 4}).shown);
+
+    // A camera that looks straight ahead has the whole of a lopsided picture in its own.
+    const Edges e = EdgesOf(-54 * kDeg, 40 * kDeg, 44 * kDeg, -52 * kDeg);
+    CHECK(Near(unity::FieldAround(e, 2), 104, 1e-3));
+    CHECK(Near(unity::FieldAround(e, 0.5f), 2 * std::atan(2 * std::tan(54 * kDeg)) / kDeg, 1e-3));
 }
 
 void TestRing() {
@@ -422,6 +470,7 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     Run("TestLevel", TestLevel);
     Run("TestProjection", TestProjection);
+    Run("TestUnity", TestUnity);
     Run("TestRing", TestRing);
     Run("TestView", TestView);
     Run("TestBlock", TestBlock);

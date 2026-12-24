@@ -33,6 +33,7 @@ add_library(UniversalHeadTracking.Unity SHARED
     src/dllmain.cpp
     src/host_choice.cpp
     src/mono_api.cpp
+    src/vr_calls.cpp
 )
 target_include_directories(UniversalHeadTracking.Unity PRIVATE src ${CORE_DIR}/include)
 target_link_libraries(UniversalHeadTracking.Unity PRIVATE uht_common uht_common_marker uht_common_stereo cameraunlock minhook psapi)
