@@ -167,13 +167,15 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         private static bool Same(Rect a, Rect b) => a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
 
-        // The eye's place first: what the camera culls by is worked out from it.
+        // What the camera culls by follows its place and its lens. Given to it, even as the same matrix, Unity leaves
+        // out the shadows of what the eye itself does not see: Sons of the Forest lost the shade of every tree beside
+        // and behind the player.
         private void PutEyeOn(Camera cam)
         {
             Apply(cam);
             if (cam.orthographic) return;
             PutLensOfEyeOn(cam);
-            if (SetCulling != null) SetCulling(cam, cam.projectionMatrix * cam.worldToCameraMatrix);
+            ResetCulling?.Invoke(cam);
         }
 
         private void PutLensOfEyeOn(Camera cam)
