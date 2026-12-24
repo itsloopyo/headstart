@@ -306,6 +306,15 @@ impl Runtime {
         self.script(|s| s.kept.frames.last().cloned())
     }
 
+    /// The headset is on the PC's first graphics card, where a game draws, and not on Windows' software renderer.
+    pub fn on_first_card(&self) {
+        let card = unsafe {
+            let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();
+            factory.EnumAdapters1(0).unwrap().GetDesc1().unwrap().AdapterLuid
+        };
+        self.script(|s| s.kept.adapter = (card.LowPart, card.HighPart));
+    }
+
     /// Lets frames go as they come, from here on.
     pub fn run_free(&self) {
         self.script(|s| s.kept.left = None);

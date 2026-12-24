@@ -33,11 +33,9 @@ mod on_windows {
 
     use headstart_headset::vr::testing::{Frame, Layer, Pixels, Runtime};
     use headstart_headset::vr::{State, Vr};
-    use openxr::sys::platform::LUID;
     use openxr::sys::{self, pfn};
     use openxr::{Entry, Fovf, Posef, Quaternionf, Vector3f};
     use serde_json::{json, Value};
-    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
     use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::System::Memory::{MapViewOfFile, OpenFileMappingW, FILE_MAP_READ};
 
@@ -48,10 +46,9 @@ mod on_windows {
     /// The longest a game may take to draw from where the head is.
     const PATIENCE: Duration = Duration::from_secs(60);
 
-    /// What the runtime's own functions are behind the two that are answered here.
+    /// The runtime's own functions, behind the one that is answered here.
     struct Behind {
         find: pfn::GetInstanceProcAddr,
-        requirements: OnceLock<pfn::GetD3D11GraphicsRequirementsKHR>,
         wait: OnceLock<pfn::WaitFrame>,
     }
     static BEHIND: OnceLock<Behind> = OnceLock::new();
@@ -108,18 +105,6 @@ mod on_windows {
         }
     }
 
-    unsafe extern "system" fn requirements(instance: sys::Instance, system: sys::SystemId, out: *mut sys::GraphicsRequirementsD3D11KHR) -> sys::Result {
-        let behind = BEHIND.get().and_then(|b| b.requirements.get()).expect("asked for first");
-        // SAFETY: the caller's own arguments, and then a structure that was just written.
-        unsafe {
-            let answer = behind(instance, system, out);
-            let factory: IDXGIFactory1 = CreateDXGIFactory1().unwrap();
-            let card = factory.EnumAdapters1(0).unwrap().GetDesc1().unwrap().AdapterLuid;
-            (*out).adapter_luid = LUID { LowPart: card.LowPart, HighPart: card.HighPart };
-            answer
-        }
-    }
-
     unsafe extern "system" fn wait_frame(session: sys::Session, info: *const sys::FrameWaitInfo, out: *mut sys::FrameState) -> sys::Result {
         let next = {
             let mut clock = CLOCK.lock().unwrap();
@@ -141,16 +126,9 @@ mod on_windows {
         // SAFETY: the caller's own arguments, and each function as what its name says it is.
         unsafe {
             let answer = (behind.find)(instance, name, out);
-            match CStr::from_ptr(name).to_bytes() {
-                b"xrGetD3D11GraphicsRequirementsKHR" => {
-                    behind.requirements.get_or_init(|| std::mem::transmute::<pfn::VoidFunction, pfn::GetD3D11GraphicsRequirementsKHR>((*out).unwrap()));
-                    *out = Some(std::mem::transmute::<pfn::GetD3D11GraphicsRequirementsKHR, pfn::VoidFunction>(requirements));
-                }
-                b"xrWaitFrame" => {
-                    behind.wait.get_or_init(|| std::mem::transmute::<pfn::VoidFunction, pfn::WaitFrame>((*out).unwrap()));
-                    *out = Some(std::mem::transmute::<pfn::WaitFrame, pfn::VoidFunction>(wait_frame));
-                }
-                _ => {}
+            if CStr::from_ptr(name).to_bytes() == b"xrWaitFrame" {
+                behind.wait.get_or_init(|| std::mem::transmute::<pfn::VoidFunction, pfn::WaitFrame>((*out).unwrap()));
+                *out = Some(std::mem::transmute::<pfn::WaitFrame, pfn::VoidFunction>(wait_frame));
             }
             answer
         }
@@ -163,19 +141,20 @@ mod on_windows {
 
     fn put_on(pid: u32, size: (u32, u32), rate: f64) -> Worn {
         let runtime = Runtime::default();
+        runtime.on_first_card();
         runtime.script(|s| (s.size, s.period, s.looks) = (size, (1e9 / rate) as i64, false));
         *CLOCK.lock().unwrap() = Some(Clock { period: Duration::from_secs_f64(1.0 / rate), next: Instant::now(), blocks: None, seen: Vec::new() });
         let mut entry = runtime.entry();
         let paced = move || {
             let own = entry()?;
-            BEHIND.get_or_init(|| Behind { find: own.fp().get_instance_proc_addr, requirements: OnceLock::new(), wait: OnceLock::new() });
-            // SAFETY: the test runtime's functions, two of them behind others that do the same.
+            BEHIND.get_or_init(|| Behind { find: own.fp().get_instance_proc_addr, wait: OnceLock::new() });
+            // SAFETY: the test runtime's functions, one of them behind another that does the same.
             unsafe { Entry::from_get_instance_proc_addr(find, &()) }
         };
         let started = Instant::now();
         let vr = Vr::start(paced, vec![pid], Box::new(|line| println!("  {line}"))).unwrap();
         runtime.run_free();
-        while !matches!(vr.state(), State::Inside(_) | State::OnScreen(_)) {
+        while !matches!(vr.state(), State::Inside(_) | State::Flat(_)) {
             assert!(started.elapsed() < Duration::from_secs(60), "no picture came: {:?}", vr.state());
             std::thread::sleep(Duration::from_millis(5));
         }
