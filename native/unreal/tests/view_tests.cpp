@@ -739,6 +739,9 @@ void TestKeptObjects() {
     CHECK(engine[0] == 0x202 && k.Alive());
     // The game puts an object of its own there: the player is gone with the picture, and the field is the game's.
     engine[0] = 0x999;
+    // The picture is outdated once the engine has thrown it away, and both are made again.
+    CHECK(eyes::Outdated({1280, 720}, {1280, 720}, false) && !eyes::Outdated({1280, 720}, {1280, 720}, true));
+    CHECK(eyes::Outdated({1280, 720}, {1280, 800}, true) && eyes::Outdated({1280, 720}, {1290, 720}, true));
     CHECK(!k.Alive() && !k.Player() && !k.HasField());
     k.LetGo();
     CHECK(engine[0] == 0x999);

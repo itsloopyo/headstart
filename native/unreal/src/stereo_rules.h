@@ -199,6 +199,10 @@ private:
     std::array<std::atomic<std::uintptr_t>, N> of_{};
 };
 
+// Whether the picture that was made for the eyes, `madeFor` a size of the game's, is to be made again: for another
+// size, or because the engine threw it away, as it does once the game has put an object of its own where it was kept.
+inline bool Outdated(std::array<int, 2> madeFor, std::array<int, 2> size, bool live) { return !live || madeFor != size; }
+
 // What 3D has the engine make: a second LocalPlayer, and the picture of the eyes, whose outer that player is. The
 // engine points at neither, so both live by one empty field of its own that is given the picture.
 class KeptObjects {

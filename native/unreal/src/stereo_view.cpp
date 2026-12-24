@@ -536,7 +536,7 @@ bool Stereo::Prepare(void* viewport) {
     const auto size = ReadAt<std::array<std::int32_t, 2>>(at + *sizeAt_);
     if (size[0] < 16 || size[1] < 16) return false;
     const bool settled = size_.Is(size[0], size[1], GetTickCount64());
-    if (target_.object && (target_.width != size[0] || target_.height != size[1])) {
+    if (target_.object && Outdated({target_.width, target_.height}, {size[0], size[1]}, cu::Live(d_.objects, target_.object, target_.index))) {
         Unwatch();
         target_ = {};
     }
@@ -545,7 +545,6 @@ bool Stereo::Prepare(void* viewport) {
         else MissedFrame("the game's picture does not keep one size");
         return false;
     }
-    if (!cu::Live(d_.objects, target_.object, target_.index)) throw std::runtime_error("the engine let go of the eyes' picture");
     if (!target_.Ready()) LookForTexture();
     else if (++sinceSettings_ % kSettingsEvery == 0) HoldSettings();
     return target_.Ready() && Splits();
