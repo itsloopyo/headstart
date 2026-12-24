@@ -177,7 +177,7 @@ namespace UniversalHeadTracking.Unity
                 Off();
                 return;
             }
-            if (_temporal == null) _temporal = new TemporalEffects(_types, "3d");
+            if (_temporal == null) _temporal = new TemporalEffects(_types, false);
             _temporal.Hold(_screen.All);
             _pipelineUi?.Take();
             if (_pipeline != null) return;
