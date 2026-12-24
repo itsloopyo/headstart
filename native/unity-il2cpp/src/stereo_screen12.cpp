@@ -19,17 +19,8 @@ using Microsoft::WRL::ComPtr;
 constexpr int kSlots = stereo::PresenterD3D11::kSlots;
 // Which of a pair of textures.
 constexpr int kEyes = 0, kHud = 1;
-// TextureFormat.RGBA32.
-constexpr int kRgba32 = 4;
-
 struct Color {
     float r, g, b, a;
-};
-
-// UnityEngine.MipmapLimitDescriptor, all of it at its default.
-struct MipmapLimit {
-    void* group = nullptr;
-    bool ignore = false;
 };
 
 // Leaked, as the overlays are: taking them down at exit would run under the loader lock.
@@ -113,7 +104,7 @@ void StartPresenter12(stereo::PresenterD3D11& presenter) {
 
 void ShowPresenter12() { view::ComposeD3D12Frames(&Present); }
 
-StereoScreen12::StereoScreen12(Runtime& rt, const StereoEngine& engine) : rt_(rt), engine_(engine) {
+StereoScreen12::StereoScreen12(Runtime& rt, const StereoEngine& engine) : rt_(rt), engine_(engine), ours_(rt), missing_(ours_.Missing()) {
     const auto managed = [&](il::Class* c, const char* name, const std::vector<std::string>& params, bool isStatic) {
         const il::Method* m = rt.MethodOf(c, name, params, isStatic);
         if (!m || !m->pointer) Lacks(rt.FullName(c) + "." + name);
@@ -123,13 +114,8 @@ StereoScreen12::StereoScreen12(Runtime& rt, const StereoEngine& engine) : rt_(rt
     capture_ = StaticMember::Find(rt, rt.Find("UnityEngine.ScreenCapture"), "CaptureScreenshotIntoRenderTexture", {"UnityEngine.RenderTexture"},
                                   "UnityEngine.ScreenCapture::CaptureScreenshotIntoRenderTexture");
     if (!capture_) Lacks("UnityEngine.ScreenCapture.CaptureScreenshotIntoRenderTexture");
-    const std::string number = "System.Int32", texture = "UnityEngine.Texture";
-    copy_ = StaticMember::Find(rt, rt.Find("UnityEngine.Graphics"), "CopyTexture",
-                               {texture, number, number, number, number, number, number, texture, number, number, number, number},
-                               "UnityEngine.Graphics::CopyTexture_Region");
-    if (!copy_) Lacks("UnityEngine.Graphics.CopyTexture");
+    const std::string number = "System.Int32";
     renderTexture_ = rt.Require(kCoreModule, "UnityEngine", "RenderTexture");
-    texture2D_ = rt.Require(kCoreModule, "UnityEngine", "Texture2D");
     newTarget_ = managed(renderTexture_, ".ctor", {number, number, number}, false);
     create_ = managed(renderTexture_, "Create", {}, false);
     native_ = EngineMember::Find(rt, rt.Require(kCoreModule, "UnityEngine", "Texture"), "GetNativeTexturePtr");
@@ -138,39 +124,16 @@ StereoScreen12::StereoScreen12(Runtime& rt, const StereoEngine& engine) : rt_(rt
     clear_ = managed(gl, "Clear", {"System.Boolean", "System.Boolean", "UnityEngine.Color"}, true);
     viewport_ = managed(gl, "Viewport", {"UnityEngine.Rect"}, true);
     destroy_ = managed(rt.Require(kCoreModule, "UnityEngine", "Object"), "Destroy", {"UnityEngine.Object"}, true);
-    FindWrap(texture2D_);
 }
 
 void StereoScreen12::Lacks(const std::string& member) {
     if (missing_.empty()) missing_ = member;
 }
 
-// Texture2D.CreateExternalTexture is this constructor and a check of its arguments, and is stripped from
-// Blue Prince. The constructor every other one goes through is not, and takes more with each Unity.
-void StereoScreen12::FindWrap(il::Class* texture) {
-    const std::vector<std::string> first{"System.Int32", "System.Int32", "UnityEngine.TextureFormat", "System.Int32", "System.Boolean", "System.IntPtr"};
-    const std::vector<std::pair<Rest, std::vector<std::string>>> rests{
-        {Rest::None, {}},
-        {Rest::Bool, {"System.Boolean"}},
-        {Rest::BoolBoolString, {"System.Boolean", "System.Boolean", "System.String"}},
-        {Rest::BoolLimit, {"System.Boolean", "UnityEngine.MipmapLimitDescriptor"}},
-    };
-    for (const auto& [rest, more] : rests) {
-        std::vector<std::string> params = first;
-        params.insert(params.end(), more.begin(), more.end());
-        const il::Method* m = rt_.MethodOf(texture, ".ctor", params, false);
-        if (!m || !m->pointer) continue;
-        wrap_ = m;
-        rest_ = rest;
-        return;
-    }
-    Lacks("UnityEngine.Texture2D constructor that takes a texture of ours");
-}
-
 void StereoScreen12::Take(Step step, int slot) {
     if (step == Step::Left) Match(engine_.ScreenWidth(), engine_.ScreenHeight());
     capture_.Call<void>(screen_.object);
-    copy_.Call<void>(screen_.object, 0, 0, 0, 0, width_, height_, step == Step::Hud ? hud_.object : eyes_.object, 0, 0, step == Step::Right ? width_ : 0, 0);
+    ours_.Copy(screen_.object, width_, height_, step == Step::Hud ? hud_.object : eyes_.object, step == Step::Right ? width_ : 0);
     if (step == Step::Right) {
         engine_.OnRenderThread(&Drew, pair_ * kEvents + slot);
         return;
@@ -217,20 +180,7 @@ void StereoScreen12::Drop(Texture& t) const {
 }
 
 StereoScreen12::Texture StereoScreen12::Ours(int which, void* like, int width, int height) const {
-    const auto native = reinterpret_cast<std::intptr_t>(Make(pair_, which, static_cast<ID3D12Resource*>(like)));
-    il::Object* made = rt_.Api().object_new(texture2D_);
-    Texture t = Keep(made);
-    constexpr bool kLinear = false;
-    switch (rest_) {
-        case Rest::None: Call<void>(wrap_, made, width, height, kRgba32, 1, kLinear, native); break;
-        case Rest::Bool: Call<void>(wrap_, made, width, height, kRgba32, 1, kLinear, native, false); break;
-        case Rest::BoolBoolString:
-            Call<void>(wrap_, made, width, height, kRgba32, 1, kLinear, native, false, false, static_cast<il::Object*>(nullptr));
-            break;
-        case Rest::BoolLimit: Call<void>(wrap_, made, width, height, kRgba32, 1, kLinear, native, false, MipmapLimit{}); break;
-    }
-    engine_.Hide(made);
-    return t;
+    return Keep(ours_.Wrap(Make(pair_, which, static_cast<ID3D12Resource*>(like)), width, height));
 }
 
 }  // namespace uht::unity

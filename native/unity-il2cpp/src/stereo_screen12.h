@@ -9,6 +9,7 @@
 #include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_presenter.h"
 #include "stereo_engine.h"
+#include "textures12.h"
 
 namespace uht::unity {
 
@@ -37,7 +38,6 @@ private:
         GcHold hold;
     };
 
-    void FindWrap(il::Class* texture);
     void Lacks(const std::string& member);
     void Match(int width, int height);
     void Drop(Texture& t) const;
@@ -47,15 +47,13 @@ private:
 
     Runtime& rt_;
     const StereoEngine& engine_;
+    const Textures12 ours_;
     std::string missing_;
 
     il::Class* renderTexture_ = nullptr;
-    il::Class* texture2D_ = nullptr;
-    StaticMember capture_, copy_;
+    StaticMember capture_;
     EngineMember native_;
-    const il::Method *newTarget_ = nullptr, *create_ = nullptr, *wrap_ = nullptr, *clear_ = nullptr, *viewport_ = nullptr, *destroy_ = nullptr;
-    // What the constructor takes after the native texture.
-    enum class Rest { None, Bool, BoolBoolString, BoolLimit } rest_ = Rest::None;
+    const il::Method *newTarget_ = nullptr, *create_ = nullptr, *clear_ = nullptr, *viewport_ = nullptr, *destroy_ = nullptr;
 
     int width_ = 0, height_ = 0, pair_ = 0;
     Texture screen_, eyes_, hud_;
