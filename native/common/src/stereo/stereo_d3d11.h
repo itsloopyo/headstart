@@ -85,6 +85,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> outView_;
 };
 
+// The family of formats `f` is of. Throws std::runtime_error for one that is not handled.
+DXGI_FORMAT Typeless(DXGI_FORMAT f);
 // The format to read `f`'s stored values through as they are, sRGB ones included.
 DXGI_FORMAT RawFormat(DXGI_FORMAT f);
 bool IsSrgb(DXGI_FORMAT f);
