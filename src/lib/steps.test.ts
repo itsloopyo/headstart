@@ -60,5 +60,12 @@ describe("backendSteps", () => {
       closed: null,
     });
     expect(other[2]).toMatchObject({ why: "status.why.other", detail: "the moon is full" });
+    const inside = backendSteps({
+      loaded: true,
+      status: { phase: { state: "running" }, view: { state: "clean", reason: "the player's head is in the game itself", why: "inside" }, last_line: null, features: [] },
+      log,
+      closed: null,
+    });
+    expect(inside[2]).toEqual({ id: "pose", title: "step.pose.on", state: "done", why: "status.why.inside" });
   });
 });

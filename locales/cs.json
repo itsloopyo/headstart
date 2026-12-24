@@ -970,6 +970,7 @@
   "status.why.cutscene": "Head tracking čeká: běží cutscéna.",
   "status.why.dead": "Head tracking čeká: tvoje postava je mrtvá.",
   "status.why.dialogue": "Head tracking čeká: probíhá rozhovor.",
+  "status.why.inside": "Jsi uvnitř hry: pohledem hýbe VR headset.",
   "status.why.loading": "Head tracking čeká: hra se načítá.",
   "status.why.menu": "Head tracking čeká: jsi v menu.",
   "status.why.multiplayer": "Head tracking je vypnutý: jsi v multiplayeru.",

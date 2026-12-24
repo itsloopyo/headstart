@@ -942,6 +942,7 @@
   "status.why.cutscene": "Head tracking is waiting: a cutscene is playing.",
   "status.why.dead": "Head tracking is waiting: your character is dead.",
   "status.why.dialogue": "Head tracking is waiting: you are in a conversation.",
+  "status.why.inside": "You are inside the game: your VR headset moves the view.",
   "status.why.loading": "Head tracking is waiting: the game is loading.",
   "status.why.menu": "Head tracking is waiting: you are in a menu.",
   "status.why.multiplayer": "Head tracking is off: you are in a multiplayer game.",

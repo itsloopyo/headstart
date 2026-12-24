@@ -942,6 +942,7 @@
   "status.why.cutscene": "Kafa takibi bekliyor: ara sahne oynuyor.",
   "status.why.dead": "Kafa takibi bekliyor: karakterin öldü.",
   "status.why.dialogue": "Kafa takibi bekliyor: bir konuşmadasın.",
+  "status.why.inside": "Oyunun içindesin: görüşü VR başlığın hareket ettiriyor.",
   "status.why.loading": "Kafa takibi bekliyor: oyun yükleniyor.",
   "status.why.menu": "Kafa takibi bekliyor: menüdesin.",
   "status.why.multiplayer": "Kafa takibi kapalı: çok oyunculu bir oyundasın.",

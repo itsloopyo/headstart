@@ -914,6 +914,7 @@
   "status.why.cutscene": "ヘッドトラッキング待機中：カットシーンの再生中です。",
   "status.why.dead": "ヘッドトラッキング待機中：キャラクターが死亡しています。",
   "status.why.dialogue": "ヘッドトラッキング待機中：会話中です。",
+  "status.why.inside": "ゲームの中にいます：視点はVRヘッドセットで動きます。",
   "status.why.loading": "ヘッドトラッキング待機中：ゲームのロード中です。",
   "status.why.menu": "ヘッドトラッキング待機中：メニューが開いています。",
   "status.why.multiplayer": "ヘッドトラッキングはオフです：マルチプレイ中です。",

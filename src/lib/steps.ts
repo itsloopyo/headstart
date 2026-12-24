@@ -34,6 +34,7 @@ export function backendSteps(s: GameStatus): Step[] {
   if (camera.state !== "done") pose = { id: "pose", title: "step.pose.on", state: "waiting" };
   else if (view === null) pose = { id: "pose", title: "step.pose.first_frame", state: "active" };
   else if (view.state === "applied") pose = { id: "pose", title: "step.pose.on", state: "done" };
+  else if (view.why === "inside") pose = { id: "pose", title: "step.pose.on", state: "done", why: "status.why.inside" };
   else
     pose = {
       id: "pose",

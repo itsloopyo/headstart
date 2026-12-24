@@ -167,6 +167,7 @@ export type WhyKind =
   | "toggled_off"
   | "tracker"
   | "anticheat"
+  | "inside"
   | "other";
 
 /** `reason` is the backend's log, in English. */
