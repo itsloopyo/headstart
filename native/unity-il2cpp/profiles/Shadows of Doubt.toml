@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "Shadows of Doubt"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 986130, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-25, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "Shadows of Doubt.exe"
 engine = "unity-il2cpp"
 steam = 986130
