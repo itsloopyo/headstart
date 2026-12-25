@@ -148,6 +148,12 @@ view = "drawn"
 each_eye = true
 fills_view = true
 
+# Once a camera has drawn, WaterSurface.DoUpdate works out the next waves, foam and cut-outs. Between the two eyes that
+# showed the right one waves a step on.
+[[scope]]
+method = "WaterSurfaceOnCamera.OnPostRender"
+view = "after_eyes"
+
 # Assembly-CSharp has no aim state or zoom: the camera's field of view is only the options' setting
 # (MiscSettings.fieldOfView, set through SNCameraRoot), and the tools fire along the camera.
 [absent]

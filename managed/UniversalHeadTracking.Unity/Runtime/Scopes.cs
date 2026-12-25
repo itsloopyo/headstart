@@ -41,6 +41,8 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// the camera sees it: inside a VR headset it sees through the panel that the HUD is on then.
     /// A skipped scope is for a method that sends a camera's picture somewhere of its own as the camera draws,
     /// as one that draws the scene smaller does: it does not run while 3D or a VR headset has a camera draw for an eye.
+    /// An after_eyes scope is for a method that takes what is drawn on by a step each time a camera has drawn, as the waves
+    /// of a sea: with a camera drawing for both eyes it runs once, after them.
     /// Patched as soon as the method's type is loaded.
     /// </summary>
     public sealed class Scopes
@@ -59,6 +61,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         private static readonly Dictionary<MethodBase, Scope> Eyes = new Dictionary<MethodBase, Scope>();
         // The calls of each_eye methods that wait for the eyes, on what they were made.
         private readonly WaitingCalls<KeyValuePair<MethodInfo, object>> _waiting = new WaitingCalls<KeyValuePair<MethodInfo, object>>();
+        private readonly LateCalls _late = new LateCalls();
         private static readonly HashSet<MethodBase> FillView = new HashSet<MethodBase>();
         // An eye scope inside another leaves the camera where the outer one put it.
         private static int _eyeDepth;
@@ -108,8 +111,12 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>Runs what waits, for the eye that is being drawn.</summary>
         public void RunWaiting() => _waiting.Run(Call);
 
-        /// <summary>Runs what no eye was drawn for, by the game's own camera, and then nothing waits.</summary>
-        public void FinishWaiting() => _waiting.Finish(Call);
+        /// <summary>Runs what no eye was drawn for and what is for after them, by the game's own camera, and then nothing waits.</summary>
+        public void FinishWaiting()
+        {
+            _waiting.Finish(Call);
+            _late.Run(Call);
+        }
 
         // What the method throws goes where it would have gone, to the game's Player.log.
         private void Call(KeyValuePair<MethodInfo, object> call)
@@ -137,6 +144,9 @@ namespace UniversalHeadTracking.Unity.Runtime
             Scopes self = _instance;
             return self == null || !self._waiting.Keep(new KeyValuePair<MethodInfo, object>(__originalMethod, __instance));
         }
+
+        private static bool AfterEyesPrefix(MethodInfo __originalMethod, object __instance) =>
+            _instance == null || !_instance._late.Keep(__originalMethod, __instance, _instance.DrawsForAnEye());
 
         /// <summary>Patches the scopes whose types have loaded since the last try.</summary>
         public void Update()
@@ -199,12 +209,21 @@ namespace UniversalHeadTracking.Unity.Runtime
                 Log.Line("scope: " + s.Type + "." + s.Method + " does not run while an eye is drawn (" + found.Count + " overload(s))");
                 return;
             }
+            if (s.View == ScopeView.AfterEyes)
+            {
+                foreach (MethodInfo m in found)
+                {
+                    RefuseToWait(s, m, "after the eyes");
+                    _harmony.Patch(m, prefix: Own(nameof(AfterEyesPrefix)));
+                }
+                Log.Line("scope: " + s.Type + "." + s.Method + " runs once after both eyes are drawn (" + found.Count + " overload(s))");
+                return;
+            }
             foreach (MethodInfo m in found)
             {
                 if (s.EachEye)
                 {
-                    if (m.IsStatic || m.ReturnType != typeof(void) || m.GetParameters().Length > 0)
-                        throw new InvalidOperationException("[[scope]] " + s.Type + "." + s.Method + " can run once for each eye only if it takes nothing, answers nothing and is not static");
+                    RefuseToWait(s, m, "once for each eye");
                     HarmonyMethod wait = Own(nameof(EachEyePrefix));
                     // Ahead of Prefix, which has nothing to put on for a call that waits.
                     wait.priority = Priority.First;
@@ -216,6 +235,12 @@ namespace UniversalHeadTracking.Unity.Runtime
                 _harmony.Patch(m, prefix: Own(nameof(Prefix)), finalizer: Own(nameof(Finalizer)));
             }
             Log.Line("scope: " + s.Type + "." + s.Method + " runs with the " + (s.View == ScopeView.Clean ? "clean" : s.View == ScopeView.Drawn ? "drawn" : "tracked") + " camera" + (s.OnHud ? ", in a headset through the HUD's panel" : "") + " (" + found.Count + " overload(s))");
+        }
+
+        private static void RefuseToWait(Scope s, MethodInfo m, string when)
+        {
+            if (m.IsStatic || m.ReturnType != typeof(void) || m.GetParameters().Length > 0)
+                throw new InvalidOperationException("[[scope]] " + s.Type + "." + s.Method + " can run " + when + " only if it takes nothing, answers nothing and is not static");
         }
 
         private static HarmonyMethod Own(string patch) =>

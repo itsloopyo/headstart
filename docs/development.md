@@ -524,6 +524,9 @@ A `[[scope]]` with `view = "skipped"` (Mono games only) names a method that does
 the eyes of a headset, or at all while 3D is on. It's for a script that has the camera draw to a smaller texture of
 its own and then puts that on the screen, as a render scale setting may: name both the method that does the one and
 the other.
+One with `view = "after_eyes"` (Mono games only) names a method that takes something on by a step each time a camera
+has drawn, such as a script's `OnPostRender` that moves the sea's waves. With both eyes drawn it runs once, after them,
+so the eyes see the same waves.
 `without` is `[stereo]`'s for a VR headset only: for a script that takes the scene's camera off the texture an eye
 is drawn into, for example. A Renderer or a renderer feature of URP is off only as the eyes are drawn, so the game can go on
 switching it itself.

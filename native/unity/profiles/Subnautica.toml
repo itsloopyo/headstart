@@ -111,6 +111,12 @@ view = "drawn"
 each_eye = true
 fills_view = true
 
+# Once a camera has drawn, WaterSurface.DoUpdate works out the next waves, foam and cut-outs. Between the two eyes that
+# showed the right one waves a step on.
+[[scope]]
+method = "WaterSurfaceOnCamera.OnPostRender"
+view = "after_eyes"
+
 # The tools and cannons fire along the camera with no aim stance, and the field of view is only the
 # options' setting. Read in Below Zero's code (MiscSettings.fieldOfView, SNCameraRoot), which carries
 # Subnautica's player tools; Subnautica's own code was not read.

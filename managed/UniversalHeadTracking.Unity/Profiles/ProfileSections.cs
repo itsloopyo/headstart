@@ -445,7 +445,7 @@ namespace UniversalHeadTracking.Unity.Profiles
     /// transform at the first-person eye, facing the clean view, so a game ray cast from the
     /// camera (hover, building placement) starts where the player sees from.
     /// </summary>
-    public enum ScopeView { Clean, Tracked, Drawn, HeadDirection, Eye, Skipped }
+    public enum ScopeView { Clean, Tracked, Drawn, HeadDirection, Eye, Skipped, AfterEyes }
 
     public sealed class Scope
     {
