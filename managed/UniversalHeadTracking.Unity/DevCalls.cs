@@ -35,8 +35,17 @@ namespace UniversalHeadTracking.Unity
             if (Environment.TickCount - _lookedAt < 250) return;
             _lookedAt = Environment.TickCount;
             if (!File.Exists(_file)) return;
-            string[] lines = File.ReadAllLines(_file);
-            File.Delete(_file);
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(_file);
+                File.Delete(_file);
+            }
+            catch (IOException)
+            {
+                // Someone else has it open still: a virus scanner does as soon as it is there.
+                return;
+            }
             foreach (string line in lines)
             {
                 if (line.Trim().Length == 0) continue;
