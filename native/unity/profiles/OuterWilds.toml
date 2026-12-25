@@ -101,6 +101,22 @@ unless = ["PlayerState.AtFlightConsole()"]
 [[scope]]
 method = "ReferenceFrameGUI.UpdateLockOnGUI"
 view = "clean"
+on_hud = true
+
+# The marks on the ship, the scout and the ship log's entries (CanvasMarker, CanvasFogMarker) are placed the same way, on
+# the same kind of canvas (CanvasMarkerManager.Start). With the head turned 20 degrees the ship's mark went twice as far as
+# the ship did and leaned over (rig, 2026-12-25).
+[[scope]]
+method = "CanvasMarker.Update"
+view = "clean"
+on_hud = true
+
+# The glare of Dark Bramble's lights is laid on the HUD where Camera.WorldToScreenPoint puts each (FogLight.UpdateFogLight,
+# FogLightManager's canvas is Screen Space - Overlay).
+[[scope]]
+method = "FogLight.UpdateFogLight"
+view = "tracked"
+on_hud = true
 
 # No weapon in Assembly-CSharp. The scout leaves the launcher along the view, and the signalscope's
 # zoom (Signalscope, SetTargetFieldOfView) is held still by the gate above.
