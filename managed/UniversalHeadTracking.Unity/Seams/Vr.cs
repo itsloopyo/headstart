@@ -37,6 +37,10 @@ namespace UniversalHeadTracking.Unity
         private readonly List<bool> _toScreen = new List<bool>();
         // The HUD's cameras that the composer draws.
         private readonly List<Camera> _hud = new List<Camera>();
+        // The HUD's cameras that URP stacks over the scene's, which a camera of ours draws in its place.
+        private List<Camera> _stackedHud = new List<Camera>();
+        // Those of them that are off while the eyes are drawn.
+        private readonly List<Camera> _quiet = new List<Camera>();
         // The composer makes this frame's picture.
         private bool _composed;
         private readonly HashSet<string> _said = new HashSet<string>();
@@ -197,6 +201,7 @@ namespace UniversalHeadTracking.Unity
             StereoLayers layers = StereoLayers.Of(_screen.Depths, _screen.Flat);
             _composed = Compose();
             int scene = _composed ? _screen.All.Count : !_screen.OnePicture ? 0 : layers.Scene == 0 || _pipeline == null ? layers.Scene : _screen.All.Count;
+            CollectStackedHud(rig);
             if (!_composed) CollectViews(rig, scene);
             bool ours = _views.Contains(rig.Camera);
             Say(scene, ours);
@@ -213,7 +218,28 @@ namespace UniversalHeadTracking.Unity
             _screen.Rest(_views);
             if (_composed) _screen.Rest(_screen.All);
             _screen.ClearAt(layers.SplitDepth, _under);
+            if (_stackedHud.Count > 0) _stacks.Stack(_screen.Clear, _stackedHud);
+            _screen.Clear.rect = _stackedHud.Count > 0 ? rig.Camera.rect : new Rect(0f, 0f, 1f, 1f);
             return true;
+        }
+
+        private struct StackedCameras : IStackedCameras<Camera>
+        {
+            public CameraStacks Stacks;
+            public CameraRig Rig;
+
+            public bool DrawnWithAnother(Camera cam) => Stacks.DrawnWithAnother(cam);
+            public bool FillsView(Camera cam) => cam.rect.Equals(Rig.Camera.rect);
+            public IEnumerable<Camera> Over(Camera cam) => Stacks.Over(cam);
+            public Stacked Looks(Camera cam) => new Stacked { Orthographic = cam.orthographic, Post = Stacks.Post(cam), CullingMask = cam.cullingMask };
+            public bool GoesWithHead(Camera cam) => Rig.Tracks(cam) || Rig.Carries(cam);
+        }
+
+        private void CollectStackedHud(CameraRig rig)
+        {
+            _stackedHud.Clear();
+            if (_stacks == null || _composed) return;
+            _stackedHud = StackedHuds.Among(_screen.All, new StackedCameras { Stacks = _stacks, Rig = rig });
         }
 
         // Asks the composer which cameras draw. False where it makes no picture now.
@@ -238,7 +264,7 @@ namespace UniversalHeadTracking.Unity
         // own renderer features draw for it too), and nothing of the HUD is there yet.
         private void PipelineDrew(ICollection<Camera> cameras)
         {
-            if (_screen.Rests && cameras.Contains(_screen.Clear))
+            if (_screen.Rests && _stackedHud.Count == 0 && cameras.Contains(_screen.Clear))
             {
                 RenderTextures.BindScreen();
                 RenderTextures.ClearBoundScreen(new Color(0f, 0f, 0f, 0f));
@@ -261,6 +287,7 @@ namespace UniversalHeadTracking.Unity
             }
             for (int i = 0; i < scene; i++)
             {
+                if (_stackedHud.Contains(_screen.All[i])) continue;
                 _views.Add(_screen.All[i]);
                 _toScreen.Add(true);
             }
@@ -280,6 +307,7 @@ namespace UniversalHeadTracking.Unity
             for (int i = 0; i < _views.Count; i++) views.Add(_views[i].name + (_composed ? " (by hand)" : !_toScreen[i] ? " (into a texture)" : _screen.Flat[_screen.All.IndexOf(_views[i])] ? " (flat, over each eye)" : ""));
             for (int i = scene; i < _screen.All.Count; i++) hud.Add(_screen.All[i].name);
             foreach (Camera c in _hud) hud.Add(c.name);
+            foreach (Camera c in _stackedHud) hud.Add(c.name + " (stacked)");
             string line = scene == 0
                 ? "vr: no camera draws a scene across the screen, so the picture is flat; the cameras: " + string.Join(", ", hud.ToArray())
                 : !ours ? "vr: the scene is not drawn by the camera the head moves, so the picture is flat; what draws it: " + string.Join(", ", views.ToArray())
@@ -326,6 +354,13 @@ namespace UniversalHeadTracking.Unity
             int width = _seen.Width, height = _seen.Height;
             try
             {
+                // URP leaves out of a stack what is off.
+                foreach (Camera c in _stackedHud)
+                {
+                    if (c == null || !c.enabled) continue;
+                    c.enabled = false;
+                    _quiet.Add(c);
+                }
                 rig.BeginEyes(_views);
                 for (int eye = 0; eye < 2; eye++) Place(eye, ref from, ref level, ref lean, scale, out _placed[eye]);
                 for (int eye = 0; eye < 2; eye++)
@@ -359,6 +394,11 @@ namespace UniversalHeadTracking.Unity
                 }
                 RenderTextures.BindScreen();
                 rig.EndEyes();
+                foreach (Camera c in _quiet)
+                {
+                    if (c != null) c.enabled = true;
+                }
+                _quiet.Clear();
             }
         }
 

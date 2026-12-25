@@ -52,6 +52,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\GateValue.cs" Link="UnderTest\GateValue.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\AimHold.cs" Link="UnderTest\AimHold.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\StereoLayers.cs" Link="UnderTest\StereoLayers.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\StackedHuds.cs" Link="UnderTest\StackedHuds.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Seams\ResidentDrawer.cs" Link="UnderTest\ResidentDrawer.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity.Legacy\Seams\Unity4.cs" Link="UnderTest\Unity4.cs" />
   </ItemGroup>
