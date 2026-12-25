@@ -77,6 +77,19 @@ namespace UniversalHeadTracking.Unity.Runtime
             return others < 0.25f * Area(views[main]);
         }
 
+        /// <summary>
+        /// Whether views that are no one picture can still have depth: players' views one above another. The second
+        /// eye's picture goes sideways as a whole, which would take views side by side over the line between them.
+        /// </summary>
+        public static bool Stacked(IList<ScreenCell> views)
+        {
+            for (int i = 0; i < views.Count; i++)
+            {
+                if (views[i].X != views[0].X || views[i].Width != views[0].Width) return false;
+            }
+            return views.Count > 0;
+        }
+
         // The largest in the middle, or the largest of all where none is.
         private static float Rank(ScreenCell v) => Area(v) + (InTheMiddle(v) ? 1f : 0f);
 

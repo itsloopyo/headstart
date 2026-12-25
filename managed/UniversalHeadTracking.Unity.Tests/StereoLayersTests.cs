@@ -96,6 +96,18 @@ namespace UniversalHeadTracking.Unity.Tests
         }
 
         [Fact]
+        public void Views_one_above_another_have_depth_and_views_side_by_side_have_none()
+        {
+            // Takelings House Party: the VR player's camera under two players' views.
+            Assert.True(StereoLayers.Stacked(new[] { Whole, TopHalf, BottomHalf }));
+            Assert.True(StereoLayers.Stacked(new[] { TopHalf, BottomHalf }));
+            Assert.False(StereoLayers.Stacked(new[] { LeftHalf, RightHalf }));
+            Assert.False(StereoLayers.Stacked(new[] { Whole, LeftHalf, RightHalf }));
+            Assert.False(StereoLayers.Stacked(new[] { TopHalf, new ScreenCell(0f, 0f, 0.5f, 0.5f), new ScreenCell(0.5f, 0f, 0.5f, 0.5f) }));
+            Assert.False(StereoLayers.Stacked(new ScreenCell[0]));
+        }
+
+        [Fact]
         public void Black_bars_and_a_mirror_in_a_corner_leave_one_picture()
         {
             var barred = new ScreenCell(0f, 0.1f, 1f, 0.8f);

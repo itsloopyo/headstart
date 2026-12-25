@@ -31,6 +31,7 @@ make it the one you face now.
 - Menus are on a screen in front of you. While the game loads or is minimised, you see its last picture.
 - When your headset's software has said for five seconds that the headset is off your head or shows
   something else, the game goes back to the monitor. It's in the headset again as soon as you are.
+- While several players share the screen in a Unity game, you see that screen in front of you, flat.
 - A game that can't put you inside it yet is shown in 3D on a screen in front of you. Depth, Pop-out and
   HUD depth, under **3D** in Settings, are for that screen too. HeadStart doesn't read your head for these
   games here: use another tracker, or the SteamVR screen.

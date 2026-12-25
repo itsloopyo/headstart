@@ -170,10 +170,10 @@ namespace UniversalHeadTracking.Unity
                 Ui(Property("QualitySettings", "activeColorSpace") == "Linear", UiBlend.AlphaSquared());
             }
             _screen.Collect(_split);
-            if (_pipeline == null && _screen.OnePicture) _screen.RaiseHud();
+            if (_pipeline == null && _screen.HasDepth) _screen.RaiseHud();
             StereoLayers layers = StereoLayers.Of(_screen.Depths, _screen.Flat);
             _composed = Compose();
-            int scene = _composed || !_screen.OnePicture ? 0 : layers.Scene == 0 || _pipeline == null ? layers.Scene : _screen.All.Count;
+            int scene = _composed || !_screen.HasDepth ? 0 : layers.Scene == 0 || _pipeline == null ? layers.Scene : _screen.All.Count;
             if (!_composed)
             {
                 _scene.AddRange(_screen.All.GetRange(0, scene));
@@ -232,7 +232,7 @@ namespace UniversalHeadTracking.Unity
         {
             if (!_said.Add((_scene.Count * 1000 + _hud.Count) * 2 + (_composed ? 1 : 0))) return;
             Log.Line(_scene.Count == 0
-                ? "3d: the cameras draw no one scene across the screen, so the picture is flat; of " + _hud.Count + ": " + Names(_hud)
+                ? "3d: the cameras draw no scene across the screen, or views side by side, so the picture is flat; of " + _hud.Count + ": " + Names(_hud)
                 : "3d: drawn for each eye" + (_composed ? ", by hand: " : ": ") + Names(_scene) + "; the HUD's: " + (_hud.Count == 0 ? "none" : Names(_hud)));
         }
 

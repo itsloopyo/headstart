@@ -46,6 +46,9 @@ namespace UniversalHeadTracking.Unity
         /// <summary>The cameras with depth draw one scene across the screen.</summary>
         public bool OnePicture { get; private set; }
 
+        /// <summary>3D can give what the cameras with depth draw its depth.</summary>
+        public bool HasDepth { get; private set; }
+
         /// <summary>Reads them again, `ours` left out.</summary>
         public void Collect(Camera ours = null)
         {
@@ -67,6 +70,7 @@ namespace UniversalHeadTracking.Unity
                 _views.Add(new ScreenCell(view.x, view.y, view.width, view.height));
             }
             OnePicture = StereoLayers.OnePicture(_views);
+            HasDepth = OnePicture || StereoLayers.Stacked(_views);
         }
 
         public static bool IsFlat(Camera c) => c.orthographic || c.cullingMask == UiLayerOnly;
