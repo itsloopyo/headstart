@@ -482,6 +482,8 @@ il::Object* Aim::DrawingCamera(Element& e, il::Object* cam) {
         if (e.drawnBy) e.drawerPosed = e.drawnBy != cam && posed_ && posed_(e.drawnBy);
         return e.drawnBy;
     }
+    // Where the game has it: the aim may have it out of every camera's view.
+    RestoreElement(e);
     e.camerasAtPick = count;
     e.pickedAt = frame;
     il::Object* was = e.drawnBy;

@@ -280,6 +280,8 @@ namespace UniversalHeadTracking.Unity
                 ? count == _camerasAtPick && Time.frameCount - _pickedAt < RepickFrames
                 : count == _camerasAtPick && _drawnBy != null && _drawnBy.isActiveAndEnabled && (_drawnBy.cullingMask & bit) != 0;
             if (keep) return ReferenceEquals(_drawnBy, null) ? null : _drawnBy;
+            // Where the game has it: the aim may have it out of every camera's view.
+            Restore();
             _camerasAtPick = count;
             _pickedAt = Time.frameCount;
             Camera was = _drawnBy;
