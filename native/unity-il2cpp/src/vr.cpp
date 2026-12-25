@@ -99,9 +99,10 @@ std::string Vr::Prepare() {
     // One of the game's own may have been left out of its build, down to the smallest.
     il::Object* any = vr_->MakeTexture(1, 1, 0, 1);
     const GcHold hold(rt_.Api(), any);
+    // Tells the overlay which renderer it is over, before Start asks something of it on Direct3D 12.
+    game_.start();
     vr_frames::Start(static_cast<IUnknown*>(vr_->Native(any)), calls_->Linear(), UiAlphaSquared(rt_));
     vr_->Destroy(any);
-    game_.start();
     pictures_ = std::move(pictures);
     return {};
 }
