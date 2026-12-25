@@ -75,7 +75,12 @@ std::string Vr::Prepare() {
     vr_ = std::make_unique<VrEngine>(rt_, engine_, !scriptable_);
     if (const std::string missing = calls_->Missing() + (calls_->Missing().empty() || vr_->Missing().empty() ? "" : ", ") + vr_->Missing(); !missing.empty())
         return "this game's build has no " + missing;
-    RequireFrameEnds(rt_, scriptable_);
+    try {
+        RequireFrameEnds(rt_, scriptable_);
+        WatchFrameBegin(rt_);
+    } catch (const std::exception& e) {
+        return e.what();
+    }
     if (hdrp_) {
         hdrpSettings_ = std::make_unique<HdrpSettings>(rt_, engine_);
         if (!hdrpSettings_->Missing().empty()) return "this HDRP has no " + hdrpSettings_->Missing();

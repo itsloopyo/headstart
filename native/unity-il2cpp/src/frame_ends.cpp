@@ -28,7 +28,7 @@ bool FrameEnds::Ready() {
     if (GetTickCount64() < watchAgain_) return false;
     watchAgain_ = GetTickCount64() + kWatchEveryMs;
     if (!WatchLoop(rt_)) return false;
-    if (!std::exchange(watched_, true)) log::Line("hook: the player loop, after Initialization, after the scripts' LateUpdate and after PostLateUpdate.FinishFrameRendering");
+    if (!std::exchange(watched_, true)) log::Line("hook: the player loop, after the scripts' LateUpdate and after PostLateUpdate.FinishFrameRendering");
     else if (!std::exchange(saidPutBack_, true)) log::Line("hook: the game has set a player loop of its own, so our places in it are put back");
     return false;
 }

@@ -44,9 +44,12 @@ void RequireFrameEnds(Runtime& rt, bool scriptablePipeline);
 // when this Unity does not say.
 void WatchPipelineEnd(Runtime& rt);
 
-// Asks for FrameBegan, LateUpdated and FrameDrawn, by three systems of ours in the game's player loop; RequireFrameEnds
-// comes first. Again it puts back what the game has set a loop without, and answers whether it had to. Throws when one
-// cannot be put there. A change to the loop holds from the next frame. Game thread only.
+// Asks for LateUpdated and FrameDrawn, by two systems of ours in the game's player loop; RequireFrameEnds comes first.
+// Again it puts back what the game has set a loop without, and answers whether it had to. Throws when one cannot be put
+// there. A change to the loop holds from the next frame. Game thread only.
 bool WatchLoop(Runtime& rt);
+
+// Asks for FrameBegan, by one more, which WatchLoop puts back from then on with the two. The same goes for it.
+void WatchFrameBegin(Runtime& rt);
 
 }  // namespace uht::unity

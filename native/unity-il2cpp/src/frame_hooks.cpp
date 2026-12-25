@@ -153,7 +153,13 @@ struct Watch {
 struct Loop {
     il::Array* (*get)() = nullptr;
     void (*set)(il::Array*) = nullptr;
+    il::Class* callback = nullptr;
+    // Static and without parameters, as the callback is.
+    const il::Method* shape = nullptr;
+    il::MethodShape layout;
     std::vector<Watch> watches;
+    // The watch of a frame's start is among them.
+    bool begins = false;
 } g_loop;
 
 il::Object* TypeKept(const il::Api& api, il::Class* c) {
@@ -162,34 +168,53 @@ il::Object* TypeKept(const il::Api& api, il::Class* c) {
     return type;
 }
 
+// A system is told apart by its type, and a profiler shows its name: no game has one of any that `type` is here.
+Watch MakeWatch(Runtime& rt, const Loop& loop, const char* after, il::Class* type, void (*handler)(const il::Method*)) {
+    const il::Api& api = rt.Api();
+    il::Class* engines = rt.Find(std::string("UnityEngine.PlayerLoop.") + after);
+    if (!engines) throw std::runtime_error(std::string("this game's build has no ") + after);
+    const LoopSystem ours{TypeKept(api, type), MakeDelegate(rt, loop.callback, loop.shape, loop.layout, reinterpret_cast<void*>(handler))};
+    return {after, TypeKept(api, engines), ours};
+}
+
 void FindLoop(Runtime& rt) {
     const il::Api& api = rt.Api();
     Loop loop;
     loop.get = reinterpret_cast<decltype(loop.get)>(api.resolve_icall("UnityEngine.LowLevel.PlayerLoop::GetCurrentPlayerLoopInternal"));
     loop.set = reinterpret_cast<decltype(loop.set)>(api.resolve_icall("UnityEngine.LowLevel.PlayerLoop::SetPlayerLoopInternal"));
     if (!loop.get || !loop.set || !api.array_new) throw std::runtime_error("this game's build has no way to its player loop");
-    il::Class* callback = rt.Find("UnityEngine.LowLevel.PlayerLoopSystem.UpdateFunction");
-    if (!callback) throw std::runtime_error("this game's build has no PlayerLoopSystem.UpdateFunction");
+    loop.callback = rt.Find("UnityEngine.LowLevel.PlayerLoopSystem.UpdateFunction");
+    if (!loop.callback) throw std::runtime_error("this game's build has no PlayerLoopSystem.UpdateFunction");
     il::Class* system = rt.Require(kCoreModule, "UnityEngine.LowLevel", "PlayerLoopSystemInternal");
     std::uint32_t align = 0;
     if (api.class_value_size(system, &align) != static_cast<std::int32_t>(sizeof(LoopSystem)))
         throw std::runtime_error("this Unity's " + rt.FullName(system) + " is not laid out as the player loop's systems are known to be");
-    // Static and without parameters, as the callback is.
-    const il::Method* shape =
-        rt.RequireMethod(rt.Require("UnityEngine.UIModule.dll", "UnityEngine", "Canvas"), "SendWillRenderCanvases", {}, true);
-    const il::MethodShape layout = ShapeOf(api, shape);
-    // A system is told apart by its type, and a profiler shows its name: no game has one of any of these.
-    const auto watch = [&](const char* after, il::Class* type, void (*handler)(const il::Method*)) {
-        il::Class* engines = rt.Find(std::string("UnityEngine.PlayerLoop.") + after);
-        if (!engines) throw std::runtime_error(std::string("this game's build has no ") + after);
-        LoopSystem ours{TypeKept(api, type), MakeDelegate(rt, callback, shape, layout, reinterpret_cast<void*>(handler))};
-        loop.watches.push_back({after, TypeKept(api, engines), ours});
-    };
-    // Unity 2020 waits in the TimeUpdate before it, and older ones inside it.
-    watch("Initialization", rt.Require(kCoreModule, "UnityEngine.LowLevel", "PlayerLoopSystem"), &OnFrameBegan);
-    watch("PreLateUpdate.ScriptRunBehaviourLateUpdate", system, &OnLateUpdated);
-    watch("PostLateUpdate.FinishFrameRendering", callback, &OnFrameDrawn);
+    loop.shape = rt.RequireMethod(rt.Require("UnityEngine.UIModule.dll", "UnityEngine", "Canvas"), "SendWillRenderCanvases", {}, true);
+    loop.layout = ShapeOf(api, loop.shape);
+    loop.watches.push_back(MakeWatch(rt, loop, "PreLateUpdate.ScriptRunBehaviourLateUpdate", system, &OnLateUpdated));
+    loop.watches.push_back(MakeWatch(rt, loop, "PostLateUpdate.FinishFrameRendering", loop.callback, &OnFrameDrawn));
     g_loop = std::move(loop);
+}
+
+// Those of `watches` that are not in the game's player loop, into it. Whether there were any.
+bool PutIn(Runtime& rt, const std::vector<Watch>& watches) {
+    const il::Api& api = rt.Api();
+    il::Array* now = g_loop.get();
+    il::Class* element = api.class_get_element_class(reinterpret_cast<il::Object*>(now)->klass);
+    const auto* systems = static_cast<const LoopSystem*>(il::Elements(now));
+    std::vector<LoopSystem> loop(systems, systems + il::Length(now));
+    const std::size_t had = loop.size();
+    for (const Watch& w : watches) {
+        if (std::any_of(loop.begin(), loop.end(), [&w](const LoopSystem& s) { return s.type == w.ours.type; })) continue;
+        const std::string why = InsertAfter(loop, w.after, w.ours);
+        if (!why.empty()) throw std::runtime_error(std::string("nothing can be put in the player loop after ") + w.name + ": " + why);
+    }
+    if (loop.size() == had) return false;
+    il::Array* ours = api.array_new(element, loop.size());
+    // The row copied from still holds every object in it, so none is lost to a collection meanwhile.
+    std::memcpy(il::Elements(ours), loop.data(), loop.size() * sizeof(LoopSystem));
+    g_loop.set(ours);
+    return true;
 }
 
 }  // namespace
@@ -226,24 +251,17 @@ void WatchPipelineEnd(Runtime& rt) {
     g_pipeline.end = true;
 }
 
-bool WatchLoop(Runtime& rt) {
-    const il::Api& api = rt.Api();
-    il::Array* now = g_loop.get();
-    il::Class* element = api.class_get_element_class(reinterpret_cast<il::Object*>(now)->klass);
-    const auto* systems = static_cast<const LoopSystem*>(il::Elements(now));
-    std::vector<LoopSystem> loop(systems, systems + il::Length(now));
-    const std::size_t had = loop.size();
-    for (const Watch& w : g_loop.watches) {
-        if (std::any_of(loop.begin(), loop.end(), [&w](const LoopSystem& s) { return s.type == w.ours.type; })) continue;
-        const std::string why = InsertAfter(loop, w.after, w.ours);
-        if (!why.empty()) throw std::runtime_error(std::string("nothing can be put in the player loop after ") + w.name + ": " + why);
-    }
-    if (loop.size() == had) return false;
-    il::Array* ours = api.array_new(element, loop.size());
-    // The row copied from still holds every object in it, so none is lost to a collection meanwhile.
-    std::memcpy(il::Elements(ours), loop.data(), loop.size() * sizeof(LoopSystem));
-    g_loop.set(ours);
-    return true;
+bool WatchLoop(Runtime& rt) { return PutIn(rt, g_loop.watches); }
+
+void WatchFrameBegin(Runtime& rt) {
+    if (g_loop.begins) return;
+    // Unity 2020 waits in the TimeUpdate before it, and older ones inside it.
+    const Watch begin = MakeWatch(rt, g_loop, "Initialization", rt.Require(kCoreModule, "UnityEngine.LowLevel", "PlayerLoopSystem"), &OnFrameBegan);
+    PutIn(rt, {begin});
+    // Once it has gone in, as 3D is refused where one of them cannot.
+    g_loop.watches.push_back(begin);
+    g_loop.begins = true;
+    log::Line("hook: the player loop, after Initialization");
 }
 
 }  // namespace uht::unity
