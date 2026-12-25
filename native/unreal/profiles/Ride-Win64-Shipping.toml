@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "RV There Yet?"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 3949040, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-25, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "Ride-Win64-Shipping.exe"
 # The Xbox app's build, Ride\Binaries\WinGDK. The mod runs on both stores.
 # rv-there-yet-headtracking's notes:12-15; cameraunlock-core data/games.json:336
@@ -31,10 +33,6 @@ unless_any = ["<WG_VehicleHUD_C>", "<WG_PlayerInteraction_C>"]
 widget = ["Image", "TextBlock"]
 name = ["Crosshair", "LookAtObjectName"]
 within = "WG_PlayerHUD_C"
-# Known short: the mod divides by the drawn HUD's cached geometry scale, 0.666
-# here, where GetViewportScale reads 1.0, so this mark moves about 1.5 times too
-# little until the backend reads the scale from cached geometry.
-# rv-there-yet-headtracking src/reticle.cpp:188-213
 
 # The name of what is looked at stays in view with a VR headset on.
 [vr]
