@@ -289,7 +289,8 @@ namespace UniversalHeadTracking.Unity
             if (at < 0 || FarLayer(cam)) return;
             // A HUD camera that is drawn with the scene is held where the HUD is, and a background at the horizon.
             if (cam.orthographic && !OverDepth(at)) return;
-            MoveRight(cam, StereoLayers.EyeMove(cam.orthographic, cam.projectionMatrix.m00, cam.rect.width, _plan.Horizon, _plan.ScreenAt, _plan.Hud));
+            float width = _composed ? Composer.ShareOfScreen : cam.rect.width;
+            MoveRight(cam, StereoLayers.EyeMove(cam.orthographic, cam.projectionMatrix.m00, width, _plan.Horizon, _plan.ScreenAt, _plan.Hud));
         }
 
         // Whether the scene's camera `at` draws over one with depth, and is no background.
@@ -427,8 +428,7 @@ namespace UniversalHeadTracking.Unity
                     if (_right) Move(_scene[0]);
                     host.EachEye();
                 }
-                // As far to the left as what is flat among the scene's cameras (StereoLayers.EyeMove).
-                if (_composed) Composer.DrawScene(null, 0, 0, _right ? new Vector2(2f * (_plan.Hud - _plan.Horizon), 0f) : Vector2.zero);
+                if (_composed) Composer.DrawScene(null, 0, 0, _right ? new Vector2(StereoLayers.FlatMove(Composer.ShareOfScreen, _plan.Horizon, _plan.Hud), 0f) : Vector2.zero);
                 else DrawScene();
             }
             finally

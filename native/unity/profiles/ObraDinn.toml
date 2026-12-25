@@ -69,6 +69,12 @@ each_eye = true
 method = "Examiner.UpdateForCurFace"
 view = "drawn"
 
+# LightcastLight.GetNearBlend puts out a lamp that lights nothing within these planes of the player's camera, light map
+# and all, so with the head turned far enough what is in view went dark.
+[[scope]]
+method = "Lightcaster.get_mainCameraFrustumPlanes"
+view = "drawn"
+
 # VR and 3D have each eye's picture made with the game's own OneBit and Monitor (Assembly-CSharp, OneBit.Render and
 # Monitor.OnRenderImage), as the player's camera is off and draws into textures only.
 [[module]]

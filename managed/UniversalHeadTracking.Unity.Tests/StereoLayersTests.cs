@@ -135,6 +135,35 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Equal(0.005f, 0.02f - Seen(flat, 0.3f, 1f, 1f), 5);
         }
 
+        [Fact]
+        public void A_flat_part_of_a_picture_that_leaves_the_screens_sides_black_goes_where_a_flat_camera_would()
+        {
+            foreach (float width in new[] { 1f, 0.5f })
+            {
+                // On the screen: the whole picture goes by the horizon, and this back over its own picture.
+                float back = StereoLayers.FlatMove(width, 0.02f, 0.005f) / 2f * width;
+                Assert.Equal(0.005f, 0.02f + back, 5);
+            }
+        }
+
+        [Fact]
+        public void What_leaves_the_picture_is_cut_off()
+        {
+            void Is(int own, int whole, float at, int from, int to, int length)
+            {
+                StereoLayers.Clip(own, whole, at, out int f, out int t, out int l);
+                Assert.Equal(new[] { from, to, length }, new[] { f, t, l });
+            }
+            Is(800, 800, 0f, 0, 0, 800);
+            Is(800, 1032, 0f, 0, 116, 800);
+            Is(800, 800, -0.04f, 16, 0, 784);
+            Is(800, 800, 0.04f, 0, 16, 784);
+            // Smaller than what goes on it, as in a narrow headset's picture.
+            Is(800, 600, 0f, 100, 0, 600);
+            StereoLayers.Clip(800, 800, 2.5f, out _, out _, out int none);
+            Assert.True(none <= 0);
+        }
+
         // No float lies between the two, so no camera of ours can draw between them.
         [Fact]
         public void Depths_a_rounding_step_apart_count_as_level()

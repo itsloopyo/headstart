@@ -42,8 +42,8 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         private static readonly PropertyInfo Format = typeof(RenderTexture).GetProperty("format"), Filter = typeof(Texture).GetProperty("filterMode");
 
         private Type _monitor;
-        private FieldInfo _oneBit, _material, _source, _settings, _assets, _examine, _prompt, _overlay, _temp;
-        private MethodInfo _prepare, _toScreen, _render, _overlayIsVisible, _clear, _blit, _blitSoft, _makeTemp, _releaseTemp, _flush;
+        private FieldInfo _oneBit, _material, _final, _source, _settings, _assets, _examine, _prompt, _overlay, _temp;
+        private MethodInfo _prepare, _toScreen, _render, _overlayIsVisible, _clear, _blit, _blitSoft, _makeTemp, _releaseTemp, _flush, _scale;
         private PropertyInfo _blackingOut, _analog, _black, _white, _texture;
         private ConstructorInfo _makeSpec, _makeTarget;
         private MethodInfo _withDepth, _freeTarget;
@@ -52,9 +52,22 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         private MonoBehaviour _on;
         // The game's RenderTarget that an eye's picture is made in, and the frame it last was.
         private object _picture;
-        private int _drawn;
+        private static int _drawn;
+        // Six planes that everything is inside of.
+        private static Array _allRound;
 
         public bool KeepsView => true;
+
+        // As Monitor.CalcViewportScale2 has it, which is in the monitor's material until the frame's border is drawn.
+        public float ShareOfScreen
+        {
+            get
+            {
+                object picture = _texture.GetValue(_final.GetValue(_on), null);
+                int width = (int)Width.GetValue(picture, null);
+                return (float)_scale.Invoke(_on, new[] { width, Height.GetValue(picture, null) }) * width / Screen.width;
+            }
+        }
 
         public override void Start()
         {
@@ -65,6 +78,8 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             Type settings = GameType("Settings"), resolution = GameType("Resolution");
             _oneBit = Field(_monitor, "oneBit");
             _material = Field(_monitor, "monitorMaterial");
+            _final = Field(_monitor, "finalTarget");
+            _scale = Method(_monitor, "CalcViewportScale");
             _prepare = Method(_monitor, "OnPreRender");
             _toScreen = Method(_monitor, "OnRenderImage");
             _blackingOut = Property(_monitor, "blackingOut");
@@ -118,6 +133,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         {
             object oneBit = _oneBit.GetValue(_on), settings = _settings.GetValue(oneBit), assets = _assets.GetValue(oneBit);
             var prompt = (Camera)_prompt.GetValue(settings);
+            var source = (Camera)_source.GetValue(oneBit);
             bool examine = (bool)_examine.GetValue(settings);
             object overlay = _overlay.GetValue(assets), moved = null;
             try
@@ -153,6 +169,9 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
                 _width = _height = 0;
                 _lens = null;
                 _overlay.SetValue(assets, overlay);
+                // The game finds what the player looks at with this camera, whose shape is that of the texture it last
+                // drew into: this one has the shape of the game's own picture and lasts, and the camera is off.
+                if (into != null) source.targetTexture = (RenderTexture)overlay;
                 if (moved != null) _releaseTemp.Invoke(moved, null);
                 if (prompt != null) prompt.ResetProjectionMatrix();
             }
@@ -197,10 +216,9 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             object moved = _makeTemp.Invoke(null, new[] { width, height, Format.GetValue(overlay, null), Filter.GetValue(overlay, null), false });
             object to = _temp.GetValue(moved);
             _clear.Invoke(null, new[] { to, Color.black, false });
-            int left = Mathf.RoundToInt((width - ownWidth + at.x * width) / 2f), bottom = Mathf.RoundToInt((height - ownHeight + at.y * height) / 2f);
-            int x = Mathf.Max(0, -left), y = Mathf.Max(0, -bottom);
-            int across = Mathf.Min(ownWidth, width - left) - x, up = Mathf.Min(ownHeight, height - bottom) - y;
-            if (across > 0 && up > 0) RenderTextures.CopyPart((RenderTexture)overlay, x, y, across, up, (RenderTexture)to, left + x, bottom + y);
+            StereoLayers.Clip(ownWidth, width, at.x, out int x, out int left, out int across);
+            StereoLayers.Clip(ownHeight, height, at.y, out int y, out int bottom, out int up);
+            if (across > 0 && up > 0) RenderTextures.CopyPart((RenderTexture)overlay, x, y, across, up, (RenderTexture)to, left, bottom);
             return moved;
         }
 
@@ -227,12 +245,39 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             Type oneBit = GameType("OneBit"), layer = GameType("RenderLayer");
             _clipPlanes = Method(layer, "GetClipPlanes");
             _viewProj = Method(layer, "GetViewProj");
-            _harmony = new Harmony(HarmonyId);
+            var harmony = new Harmony(HarmonyId);
             var ours = new HarmonyMethod(typeof(ObraDinnMonitor).GetMethod(nameof(AtOurSize), BindingFlags.NonPublic | BindingFlags.Static));
-            _harmony.Patch(Method(oneBit, "Render"), transpiler: ours);
-            _harmony.Patch(Method(oneBit, "RenderForMonitor"), transpiler: ours);
-            _harmony.Patch(Method(oneBit, "GetDitherOffset"), transpiler: ours);
-            _harmony.Patch(GameType("RenderTargetPool").GetMethod("CreateTemp", new[] { typeof(double), typeof(bool) }), transpiler: ours);
+            try
+            {
+                harmony.Patch(Method(oneBit, "Render"), transpiler: ours);
+                harmony.Patch(Method(oneBit, "RenderForMonitor"), transpiler: ours);
+                harmony.Patch(Method(oneBit, "GetDitherOffset"), transpiler: ours);
+                harmony.Patch(GameType("RenderTargetPool").GetMethod("CreateTemp", new[] { typeof(double), typeof(bool) }), transpiler: ours);
+                PropertyInfo planes = Property(GameType("Lightcaster"), "mainCameraFrustumPlanes");
+                _allRound = MakeAllRound(planes.PropertyType.GetElementType());
+                harmony.Patch(planes.GetGetMethod(),
+                    postfix: new HarmonyMethod(typeof(ObraDinnMonitor).GetMethod(nameof(LightAllRound), BindingFlags.NonPublic | BindingFlags.Static)));
+            }
+            catch
+            {
+                harmony.UnpatchAll(HarmonyId);
+                throw;
+            }
+            _harmony = harmony;
+        }
+
+        private static Array MakeAllRound(Type plane)
+        {
+            Array planes = Array.CreateInstance(plane, 6);
+            for (int i = 0; i < planes.Length; i++) planes.SetValue(Activator.CreateInstance(plane, Vector3.up, 1e6f), i);
+            return planes;
+        }
+
+        // LightcastLight puts out a lamp that lights nothing its camera sees, and in a headset the player looks past
+        // that. The game works these planes out anew in every frame.
+        private static void LightAllRound(Array __result)
+        {
+            if (Time.frameCount - _drawn <= 1) Array.Copy(_allRound, __result, __result.Length);
         }
 
         private static IEnumerable<CodeInstruction> AtOurSize(IEnumerable<CodeInstruction> code, MethodBase original)

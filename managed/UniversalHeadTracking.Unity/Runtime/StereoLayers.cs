@@ -107,6 +107,25 @@ namespace UniversalHeadTracking.Unity.Runtime
         public static float EyeMove(bool flat, float across, float width, float horizon, float screenAt, float hud) =>
             2f * (flat ? horizon - hud : horizon * screenAt) / (across * width);
 
+        /// <summary>
+        /// How far to the right of its place a flat part of the second eye's own picture goes, in halves of that picture,
+        /// which takes `width` of the screen: as far as EyeMove takes what a flat camera draws.
+        /// </summary>
+        public static float FlatMove(float width, float horizon, float hud) => 2f * (hud - horizon) / width;
+
+        /// <summary>
+        /// Along one side: where a picture `own` pixels long starts to be copied `from` and lands (`to`), and how much of
+        /// it, when it goes `at` halves of a picture `whole` long from the middle of that one. Nothing is left where
+        /// `length` is not above 0.
+        /// </summary>
+        public static void Clip(int own, int whole, float at, out int from, out int to, out int length)
+        {
+            int start = (int)Math.Round((whole - own + at * whole) / 2f);
+            from = Math.Max(0, -start);
+            to = start + from;
+            length = Math.Min(own, whole - start) - from;
+        }
+
         /// <summary>Whether a choice in a game's list of them works from the frame before.</summary>
         public static bool TemporalChoice(string name) => name.StartsWith("Temporal") || name == "STP";
 

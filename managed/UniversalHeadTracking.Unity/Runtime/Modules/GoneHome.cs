@@ -71,6 +71,8 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
 
         public bool KeepsView => false;
 
+        public float ShareOfScreen => 1f;
+
         public void DrawScene(RenderTexture into, int width, int height, Vector2 flatAt)
         {
             object on = _instance.GetValue(null);

@@ -113,6 +113,9 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// </summary>
         bool KeepsView { get; }
 
+        /// <summary>The share of the screen's width that the picture DrawScene draws there takes, once it has drawn one.</summary>
+        float ShareOfScreen { get; }
+
         /// <summary>
         /// The whole picture without the HUD, seen from where the cameras are. `into` null is the screen, with
         /// everything at the size the game has it. What the game lays flat over the world in the picture has its middle
