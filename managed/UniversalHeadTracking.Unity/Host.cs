@@ -191,8 +191,8 @@ namespace UniversalHeadTracking.Unity
             LogFeatures();
             var composer = _modules.Find(m => m is IComposer) as IComposer;
             _profile.Stereo.Off = _profile.Stereo.Off ?? _noComposer;
-            _without = new TurnedOff("3d", "[stereo] without", "while both eyes are drawn", this, _types);
-            _withoutInside = new TurnedOff("vr", "[vr] without", "inside a headset", this, _types);
+            _without = new TurnedOff(_profile.Stereo.Without, "3d", "[stereo] without", "while both eyes are drawn", this, _types, Switch.Of);
+            _withoutInside = new TurnedOff(_profile.Vr.Without, "vr", "[vr] without", "inside a headset", this, _types, Switch.Of);
             _stereo = Stereo.Create(_profile.Stereo, transform, _types);
             if (_stereo != null)
             {
@@ -685,12 +685,16 @@ namespace UniversalHeadTracking.Unity
                 {
                     _modulesTicked = Time.frameCount;
                     foreach (Module m in _modules) m.BeforeRender();
+                    bool inside = _vr.Up && _rig.Inside;
+                    if (inside)
+                    {
+                        // PrepareVr turns the scene's cameras off.
+                        _without.Find();
+                        _withoutInside.Find();
+                    }
                     if (_vr.Up) InVr(h => h.PrepareVr());
                     else InStereo((s, h) => h.BeginStereo(s), this);
-                    if (_vr.Up || (_stereo != null && _stereo.On)) _without.Hold(_profile.Stereo.Without);
-                    else _without.Restore();
-                    if (_vr.Up) _withoutInside.Hold(_profile.Vr.Without);
-                    else _withoutInside.Restore();
+                    TurnOffWhileEyesDraw(inside && _vr.Up && _rig.Inside);
                 }
             }
             catch (Exception e)
@@ -698,6 +702,17 @@ namespace UniversalHeadTracking.Unity
                 LogFirst("frame tick", e);
                 throw;
             }
+        }
+
+        // While VR has a flat picture the game draws as without it, and may need what its own picture is made with.
+        private void TurnOffWhileEyesDraw(bool inside)
+        {
+            bool flat3D = !_vr.Up && _stereo != null && _stereo.On;
+            if (flat3D) _without.Find();
+            if (inside || flat3D) _without.Hold();
+            else _without.Restore();
+            if (inside) _withoutInside.Hold();
+            else _withoutInside.Restore();
         }
 
         // After every camera and canvas has drawn: the crosshair parts the aim moved go back to

@@ -15,7 +15,6 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// </summary>
     public sealed class Widescreen
     {
-        private readonly WidescreenSection _section;
         private readonly TurnedOff _off;
         private Camera _saidCamera;
         private int _saidScreenW, _saidScreenH, _saidCameraW, _saidCameraH;
@@ -31,8 +30,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <param name="on">The Widescreen setting at start.</param>
         public Widescreen(WidescreenSection section, TypeIndex types, IPathRoots roots, bool on)
         {
-            _section = section;
-            _off = new TurnedOff("widescreen", "bars", "so the picture fills the screen", roots, types);
+            _off = new TurnedOff(section.Bars, "widescreen", "bars", "so the picture fills the screen", roots, types, Switch.Of);
             _on = on;
         }
 
@@ -53,7 +51,8 @@ namespace UniversalHeadTracking.Unity.Runtime
                 Restore();
                 return;
             }
-            _off.Hold(_section.Bars);
+            _off.Find();
+            _off.Hold();
         }
 
         /// <summary>Turns back on every bar Frame turned off that is still there.</summary>

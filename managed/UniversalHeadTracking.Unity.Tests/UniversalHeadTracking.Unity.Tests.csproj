@@ -45,6 +45,8 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Pipelines.cs" Link="UnderTest\Pipelines.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\EyeDrawing.cs" Link="UnderTest\EyeDrawing.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WaitingCalls.cs" Link="UnderTest\WaitingCalls.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\TurnedOff.cs" Link="UnderTest\TurnedOff.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\SaidOnce.cs" Link="UnderTest\SaidOnce.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WorldCanvas.cs" Link="UnderTest\WorldCanvas.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\FirstPersonTurn.cs" Link="UnderTest\FirstPersonTurn.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\CallbackOrder.cs" Link="UnderTest\CallbackOrder.cs" />
