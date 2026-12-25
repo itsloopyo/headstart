@@ -353,6 +353,7 @@ namespace UniversalHeadTracking.Unity
                 {
                     if (_toScreen[i] && _views[i] != null) _views[i].targetTexture = null;
                 }
+                RenderTextures.BindScreen();
                 rig.EndEyes();
             }
         }

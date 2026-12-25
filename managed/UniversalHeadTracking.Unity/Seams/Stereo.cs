@@ -297,7 +297,7 @@ namespace UniversalHeadTracking.Unity
         {
             for (int i = 0; i < at; i++)
             {
-                if (!ScreenCameras.IsFlat(_scene[i])) return true;
+                if (_scene[i] != null && !ScreenCameras.IsFlat(_scene[i])) return true;
             }
             return false;
         }
