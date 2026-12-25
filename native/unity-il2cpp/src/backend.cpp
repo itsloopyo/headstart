@@ -388,6 +388,7 @@ private:
                 body_->DropFollows();
                 WaitForEyes(false);
                 if (scopes_) scopes_->ForgetWaiting();
+                if (profile_.reticle) aim_->Restore();
             });
         };
         try {
