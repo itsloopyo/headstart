@@ -10,7 +10,6 @@ engine = "unity"
 steam = 232430
 gog = 1207665163
 culling = "backend: managed/UniversalHeadTracking.Unity/Host.cs: Host.OnPreRender puts the pose on with CameraRig.Apply from Camera.onPreCull, before Unity culls the camera; the owner's log of 2026-11-08 00:12 lists no game onPreCull callback ahead of it (Host.OrderPreCull)"
-weapon = "none: a walking game with no weapon ([absent] ads)"
 # Checked 2026-11-13, Steam build 4845033: single player. No EasyAntiCheat, BattlEye or PunkBuster
 # files in the install; no exe or DLL in it holds an anti-cheat string (the one hit is
 # Steamworks.NET's EDenyReason enum in Assembly-CSharp-firstpass); the Steam store page shows no
@@ -23,6 +22,17 @@ anticheat = []
 kind = "while_false"
 path = "$camera.GetComponentInParent(typeof(vp_FPSCamera)).isActiveAndEnabled"
 reason = "player camera not in control"
+
+# What the player holds is drawn over the picture by a camera of its own beside the player's, both under Player
+# (Assembly-CSharp, GrabbableManager.GrabbableCamera). The camera is switched off and CameraCompositor has it draw. Without
+# the pose a held can stayed put on the screen as the head turned, and stood in the same place in both eyes of a headset
+# (rig, 2026-12-25).
+[camera]
+mirror = ["find(GrabbableManager).GrabbableCamera"]
+
+# It draws at 65 degrees, and the player's camera at 70 (read in the game).
+[weapon]
+cameras = ["find(GrabbableManager).GrabbableCamera"]
 
 [apply]
 mode = "view_matrix"
