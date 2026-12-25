@@ -37,7 +37,6 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             Context.Reader.OnlyKeys(Context.Settings, "[[module]] unity.subnautica.hud", "name");
             _pingCanvasPath = MemberPath.Parse("find(uGUI_Pings).pingCanvas");
             _paddingPath = MemberPath.Parse("find(uGUI_Pings).padding");
-            Canvas.willRenderCanvases += OnWillRenderCanvases;
         }
 
         public override void Dispose() => Canvas.willRenderCanvases -= OnWillRenderCanvases;
@@ -51,6 +50,10 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             if (!v.Ok || !padding.Ok) return;
             _pingCanvas = (RectTransform)v.Value;
             _padding = Convert.ToSingle(padding.Value);
+            // Below Zero places its pings in this same event, from a ManagedUpdate that is there once uGUI_Pings is on.
+            // Whoever joined the event last is called last.
+            Canvas.willRenderCanvases -= OnWillRenderCanvases;
+            Canvas.willRenderCanvases += OnWillRenderCanvases;
             Log.Line("subnautica: ping canvas " + _pingCanvas.name + " follows the head pose");
         }
 
