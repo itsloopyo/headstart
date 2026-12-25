@@ -4,7 +4,6 @@
 #include "vr_eyes.h"
 
 #include <algorithm>
-#include <cstring>
 
 #include "vector3.h"
 #include "vr_lens.h"
@@ -14,7 +13,24 @@ namespace {
 
 constexpr Rect kWhole{0, 0, 1, 1};
 
-bool Same(const Matrix4x4& a, const Matrix4x4& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; }
+// One of the game's cameras, for OwnMatrices.
+struct Matrices {
+    const StereoEngine& calls;
+    const VrEngine& vr;
+    il::Object* cam;
+
+    Matrix4x4 View() const { return calls.View(cam); }
+    void SetView(const Matrix4x4& m) const { calls.SetView(cam, m); }
+    void ResetView() const { vr.ResetView(cam); }
+    Matrix4x4 Projection() const { return calls.Projection(cam); }
+    void SetProjection(const Matrix4x4& m) const { vr.SetProjection(cam, m); }
+    void ResetProjection() const { vr.ResetProjection(cam); }
+    Matrix4x4 NonJittered() const { return vr.NonJittered(cam); }
+    void SetNonJittered(const Matrix4x4& m) const { vr.SetNonJittered(cam, m); }
+    Matrix4x4 Culling() const { return vr.Culling(cam); }
+    void SetCulling(const Matrix4x4& m) const { vr.SetCulling(cam, m); }
+    void ResetCulling() const { vr.ResetCulling(cam); }
+};
 
 }  // namespace
 
@@ -32,20 +48,9 @@ void VrEyes::RememberLens(Own& o) const {
     o.sees = true;
     o.nearPlane = engine_.NearClip(cam);
     o.field = engine_.FieldOfView(cam);
-    o.view = calls_.View(cam);
-    o.projection = calls_.Projection(cam);
-    o.nonJittered = vr_.NonJittered(cam);
-    o.culling = vr_.Culling(cam);
-    vr_.ResetView(cam);
-    o.looks = !Same(calls_.View(cam), o.view);
-    if (o.looks) calls_.SetView(cam, o.view);
-    vr_.ResetProjection(cam);
-    o.projects = !Same(calls_.Projection(cam), o.projection);
-    if (o.projects) vr_.SetProjection(cam, o.projection);
-    // From here on what is drawn follows from the eye's place and lens. With a matrix of its own for that a camera
+    // From here on what is drawn follows from the eye's place and lens. With a culling matrix of its own a camera
     // leaves out the shadows of what it does not see itself (Sons of the Forest's trees).
-    vr_.ResetCulling(cam);
-    o.culls = !Same(vr_.Culling(cam), o.culling);
+    o.matrices.Remember(Matrices{calls_, vr_, cam});
 }
 
 // `cam` and what hangs under it, unless it went along with another already.
@@ -106,7 +111,7 @@ void VrEyes::LookFrom(const Eye& eye) {
     const Matrix4x4 back = Mul(Trs(from.position, from.rotation), RigidInverse(Trs(eye.at.position, eye.at.rotation)));
     for (const Own& o : own_) {
         if (!o.sees || rt_.Destroyed(o.cam)) continue;
-        if (o.looks) calls_.SetView(o.cam, Mul(o.view, back));
+        if (o.matrices.looks) calls_.SetView(o.cam, Mul(o.matrices.view, back));
         engine_.SetNearClip(o.cam, o.eyeNear);
         vr_.SetField(o.cam, eye.field);
         PutLens(o, LensOf(o));
@@ -115,11 +120,7 @@ void VrEyes::LookFrom(const Eye& eye) {
 
 Matrix4x4 VrEyes::LensOf(const Own& o) const { return eye_.lens(o.eyeNear, vr_.Far(o.cam)); }
 
-void VrEyes::PutLens(const Own& o, const Matrix4x4& lens) const {
-    vr_.SetProjection(o.cam, lens);
-    // It follows the projection until something has set it by itself.
-    if (!Same(vr_.NonJittered(o.cam), lens)) vr_.SetNonJittered(o.cam, lens);
-}
+void VrEyes::PutLens(const Own& o, const Matrix4x4& lens) const { OwnMatrices::LookThrough(Matrices{calls_, vr_, o.cam}, lens); }
 
 void VrEyes::CentreLens(bool centred) {
     const Own& o = own_.front();
@@ -144,13 +145,7 @@ void VrEyes::PutBack(const Own& o) const {
     if (!o.sees) return;
     engine_.SetNearClip(o.cam, o.nearPlane);
     vr_.SetField(o.cam, o.field);
-    vr_.ResetView(o.cam);
-    if (o.looks) calls_.SetView(o.cam, o.view);
-    vr_.ResetProjection(o.cam);
-    if (o.projects) vr_.SetProjection(o.cam, o.projection);
-    if (!Same(vr_.NonJittered(o.cam), o.nonJittered)) vr_.SetNonJittered(o.cam, o.nonJittered);
-    vr_.ResetCulling(o.cam);
-    if (o.culls) vr_.SetCulling(o.cam, o.culling);
+    o.matrices.PutBack(Matrices{calls_, vr_, o.cam});
 }
 
 void VrEyes::End() {

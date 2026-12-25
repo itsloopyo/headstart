@@ -6,6 +6,7 @@
 #include <functional>
 #include <vector>
 
+#include "own_matrices.h"
 #include "runtime.h"
 #include "stereo_engine.h"
 #include "unity_engine.h"
@@ -71,9 +72,7 @@ private:
         Rect part{};
         // The rest is only of those that see through it.
         float nearPlane = 0, field = 0;
-        Matrix4x4 view{}, projection{}, nonJittered{}, culling{};
-        // Set by the game, where they otherwise follow from the camera's place and field of view.
-        bool looks = false, projects = false, culls = false;
+        OwnMatrices matrices;
         // At the eyes.
         float eyeNear = 0;
     };

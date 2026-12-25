@@ -2,9 +2,11 @@
 // Copyright (c) 2026 itsloopyo
 
 #include <cmath>
+#include <optional>
 
 #include "check.h"
 #include "frame_settings.h"
+#include "own_matrices.h"
 #include "vr_lean.h"
 #include "vr_lens.h"
 
@@ -74,9 +76,83 @@ void Centred() {
     CHECK(centred.At(2, 2) == lens.At(2, 2) && centred.At(2, 3) == lens.At(2, 3) && centred.At(3, 2) == -1);
 }
 
+// A camera of Unity's, told by one number where it stands and by another how wide it sees.
+struct Camera {
+    float at = 0, field = 60;
+    mutable std::optional<Matrix4x4> view, projection, nonJittered, culling;
+
+    static Matrix4x4 Of(float a, float b = 0) {
+        Matrix4x4 m{};
+        m.m[0] = a;
+        m.m[1] = b;
+        return m;
+    }
+    Matrix4x4 View() const { return view.value_or(Of(at)); }
+    void SetView(const Matrix4x4& m) const { view = m; }
+    void ResetView() const { view.reset(); }
+    Matrix4x4 Projection() const { return projection.value_or(Of(field)); }
+    void SetProjection(const Matrix4x4& m) const { projection = m; }
+    void ResetProjection() const { projection.reset(); }
+    Matrix4x4 NonJittered() const { return nonJittered.value_or(Projection()); }
+    void SetNonJittered(const Matrix4x4& m) const { nonJittered = m; }
+    Matrix4x4 Culling() const { return culling.value_or(Of(Projection().m[0], View().m[0])); }
+    void SetCulling(const Matrix4x4& m) const { culling = m; }
+    void ResetCulling() const { culling.reset(); }
+};
+
+// The camera at an eye, through its lens, through one that is centred and through its own again, and given back.
+void ThereAndBack(Camera& cam) {
+    const Camera was = cam;
+    OwnMatrices own;
+    own.Remember(cam);
+    // The eye's view follows from its place, but for a camera whose game sets it.
+    cam.at = 7;
+    cam.field = 95;
+    if (own.looks) cam.SetView(Camera::Of(8));
+    for (const float lens : {100.0f, 101.0f, 100.0f}) {
+        OwnMatrices::LookThrough(cam, Camera::Of(lens));
+        CHECK(SameMatrix(cam.Projection(), Camera::Of(lens)) && SameMatrix(cam.NonJittered(), Camera::Of(lens)));
+        CHECK(SameMatrix(cam.Culling(), Camera::Of(lens, cam.View().m[0])));
+    }
+    cam.at = was.at;
+    cam.field = was.field;
+    own.PutBack(cam);
+    CHECK(SameMatrix(cam.View(), was.View()) && SameMatrix(cam.Projection(), was.Projection()));
+    CHECK(SameMatrix(cam.NonJittered(), was.NonJittered()) && SameMatrix(cam.Culling(), was.Culling()));
+}
+
+// What the game has not set goes on following from where its camera is and how far it zooms; what it has set stays.
+void MatricesGivenBack() {
+    Camera cam;
+    ThereAndBack(cam);
+    CHECK(!cam.view && !cam.projection && !cam.nonJittered && !cam.culling);
+
+    cam = {};
+    cam.view = Camera::Of(3);
+    ThereAndBack(cam);
+    CHECK(cam.view && !cam.projection && !cam.nonJittered && !cam.culling);
+
+    // Temporal anti-aliasing's: jittered, and the same without.
+    cam = {};
+    cam.projection = Camera::Of(61);
+    cam.nonJittered = Camera::Of(60);
+    ThereAndBack(cam);
+    CHECK(!cam.view && cam.projection && cam.nonJittered && !cam.culling);
+    cam = {};
+    cam.projection = Camera::Of(61);
+    ThereAndBack(cam);
+    CHECK(cam.projection && !cam.nonJittered);
+
+    cam = {};
+    cam.culling = Camera::Of(170);
+    ThereAndBack(cam);
+    CHECK(!cam.view && !cam.projection && !cam.nonJittered && cam.culling);
+}
+
 }  // namespace
 
 void RunVrTests() {
+    MatricesGivenBack();
     FrameSettingsBits();
     Walls();
     Centred();
