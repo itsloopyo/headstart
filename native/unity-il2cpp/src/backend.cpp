@@ -499,6 +499,8 @@ private:
         else if (there) DrawVr();
         // The last picture stays up.
         else WaitForEyes(false);
+        // A game may move its crosshair on from where it now is, and would take the way out of the picture for its own.
+        if (inside_ && profile_.reticle) aim_->Restore();
         vr_->GiveBack();
         vr_->TakePace();
         WaitForEyes(vr_->Up());
