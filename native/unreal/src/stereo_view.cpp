@@ -220,6 +220,17 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
     } catch (const std::exception& e) {
         log::Line("3d: whether the screen takes HDR cannot be asked, so the game's setting is taken for it (%s)", e.what());
     }
+    try {
+        settingsInUse_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.GameUserSettings:GetGameUserSettings");
+        settingsInUse_.Param("ReturnValue", 8);
+        vsyncIn_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.GameUserSettings:IsVSyncEnabled");
+        vsyncIn_.Param("ReturnValue", 1);
+        limitIn_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.GameUserSettings:GetFrameRateLimit");
+        limitIn_.Param("ReturnValue", 4);
+        tellsMenu_ = d_.objects.FindPath("/Script/Engine.Default__GameUserSettings");
+    } catch (const std::exception& e) {
+        log::Line("vr: what the game's menu has vsync and the frame limit at cannot be asked (%s)", e.what());
+    }
     spawns_ = rendering_ || d_.objects.FindPath("/Script/Engine.GameplayStatics:SpawnObject");
     if (spawns_) {
         spawn_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.GameplayStatics:SpawnObject");
@@ -641,6 +652,13 @@ void Stereo::Unwatch() {
 }
 
 float Stereo::Get(const wchar_t* name) {
+    if (!holds_) {
+        const auto told = told_.find(std::wstring_view(name));
+        if (told != told_.end()) return told->second;
+        const std::optional<float> menu = Menu(name);
+        if (!menu) throw std::runtime_error("the engine does not say what its settings are at, and the game has no user settings yet");
+        return *menu;
+    }
     const std::wstring asking = name;
     const EngineString asked(asking);
     cu::ScriptFunction::Frame f(getSetting_);
@@ -660,11 +678,25 @@ void Stereo::Command(const std::wstring& line) {
 void Stereo::Set(const wchar_t* name, float value) {
     // Nine digits bring any float back as it was, and a whole number comes out without a point.
     Command(std::format(L"{} {:.9g}", name, value));
+    if (!holds_) told_[name] = value;
     const float now = Get(name);
     log::Line("3d: %ls %g%s", name, now, now == value ? "" : ", which the engine did not change as asked");
 }
 
 void Stereo::Unset(const wchar_t* name) { Command(std::wstring(L"unsetcvar ") + name); }
+
+std::optional<float> Stereo::Menu(const wchar_t* name) {
+    if (!tellsMenu_) return std::nullopt;
+    const bool vsync = std::wstring_view(name) == L"r.VSync";
+    if (!vsync && std::wstring_view(name) != L"t.MaxFPS") return std::nullopt;
+    cu::ScriptFunction::Frame in(settingsInUse_);
+    in.Call(tellsMenu_);
+    const auto settings = in.Get<std::uintptr_t>("ReturnValue");
+    if (!settings) return std::nullopt;
+    cu::ScriptFunction::Frame f(vsync ? vsyncIn_ : limitIn_);
+    f.Call(settings);
+    return vsync ? (f.Get<bool>("ReturnValue") ? 1.f : 0.f) : f.Get<float>("ReturnValue");
+}
 
 // UE 5.8 can be told to order the GPU's work by enhanced barriers. A picture under those has a layout in
 // place of the state SplitD3D12 follows. 1 is the older kind, and what the engine comes with.
@@ -866,11 +898,20 @@ bool Stereo::Splits() {
 
 // The frame limit is the player's own again as soon as VR is down, though 3D may go on.
 void Stereo::HoldPace(bool headset) {
-    if (!holds_) return;
+    if (!holds_ && !tellsMenu_) return;
     if (!headset) {
         if (pace_.GiveBack()) sincePace_ = 0;
     } else if (sincePace_++ % kSettingsEvery == 0) {
         pace_.Hold();
+    }
+}
+
+void Stereo::FollowMenu() {
+    if (!pace_.Follows() || ++sinceMenu_ % kSettingsEvery) return;
+    try {
+        pace_.Follow();
+    } catch (const std::exception& e) {
+        if (!std::exchange(saidMenu_, true)) log::Line("vr: vsync and the frame limit do not follow the game's menu: %s", e.what());
     }
 }
 

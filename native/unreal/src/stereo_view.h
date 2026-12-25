@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -88,6 +89,8 @@ public:
     // back. What cannot be given back now is still held after, and the call is to be made again.
     bool Holds() const { return HoldsView() || pace_.Any(); }
     void LetGo();
+    // Game thread, once a frame: a setting that VR held is the game's menu's to change again.
+    void FollowMenu();
 
     // Game thread: this render call is the right eye's, and where that is from the left's.
     bool RightEye() const { return eye_ == Eye::Right; }
@@ -190,6 +193,7 @@ private:
     float Get(const wchar_t* name) override;
     void Set(const wchar_t* name, float value) override;
     void Unset(const wchar_t* name) override;
+    std::optional<float> Menu(const wchar_t* name) override;
     bool Finish() override;
     void Command(const std::wstring& line);
     bool DrawsHdr();
@@ -250,7 +254,7 @@ private:
     std::int32_t controllerAt_ = 0, managerAt_ = 0;
     std::uint8_t format_ = 0;
     std::uint8_t readable_ = 0;
-    cu::ScriptFunction spawn_, addPlayer_, makeCanvas_, makeTarget_, readPixel_, getSetting_, getText_, command_, takesHdr_;
+    cu::ScriptFunction spawn_, addPlayer_, makeCanvas_, makeTarget_, readPixel_, getSetting_, getText_, command_, takesHdr_, settingsInUse_, vsyncIn_, limitIn_;
     // CanvasRenderTarget2D, where the engine has no KismetRenderingLibrary (before 4.13), and 0 where it has one.
     std::uintptr_t canvas_ = 0, updateTarget_ = 0;
     std::array<std::int32_t, 3> canvasFields_{};
@@ -296,6 +300,12 @@ private:
     HeldSettings grows_;
     bool grew_ = false;  // the same, of an engine that does not say what its settings are
     unsigned sincePace_ = 0;
+    unsigned sinceMenu_ = 0;
+    bool saidMenu_ = false;
+    // The game's user settings say what its menu has vsync and the frame limit at.
+    std::uintptr_t tellsMenu_ = 0;
+    // What an engine that does not say what its settings are has been told.
+    std::map<std::wstring, float, std::less<>> told_;
     bool composes_ = false;
     bool direct3D12_ = false;
     // Whether the two views were seen side by side, and how often they were not: in 3D, and inside.

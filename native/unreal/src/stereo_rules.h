@@ -384,6 +384,8 @@ public:
     // Takes back that the console set it, and closed it to the game's own menus. Newer engines show what those
     // have set meanwhile, and older ones do not know this and do nothing.
     virtual void Unset(const wchar_t* name) = 0;
+    // What the game's own menu has it at, where that can be asked.
+    virtual std::optional<float> Menu(const wchar_t* name) = 0;
     // Has the engine finish the frames it was handed, before which nothing may be changed. False while it cannot.
     virtual bool Finish() = 0;
 
@@ -448,6 +450,11 @@ public:
     bool GiveBack();
     bool Any() const { return !held_.empty(); }
 
+    // An older engine does not open a setting to the game's menu again once the console has set it. Whether there are
+    // such, and to be called now and then while none are held: what the menu is changed to since is set for it.
+    bool Follows() const { return held_.empty() && !closed_.empty(); }
+    void Follow();
+
 private:
     struct Held {
         const HeldSetting* setting;
@@ -455,9 +462,16 @@ private:
         bool byConsole;    // where its own menus do not reach it
         int times;
     };
+    struct Closed {
+        const HeldSetting* setting;
+        float menu;        // as it was last seen, or last set here
+    };
+    void Close(const HeldSetting& s);
+
     EngineSettings& engine_;
     const std::span<const HeldSetting> settings_;
     std::vector<Held> held_;
+    std::vector<Closed> closed_;
 };
 
 // Puts each of `entries`, vtable entries that were pointed at `ours`, back to `original`, and answers those that

@@ -187,6 +187,7 @@ void HeldSettings::Hold() {
         if (held == held_.end()) {
             engine_.Unset(s.name);
             held = held_.insert(held_.end(), {&s, now, engine_.Get(s.name) != now, 0});
+            if (!held->byConsole) Close(s);
         } else {
             // Changed by the console since, and that is what the game gets back.
             held->was = now;
@@ -197,6 +198,26 @@ void HeldSettings::Hold() {
     }
 }
 
+// Notes a setting that the engine does not open to the game's menu again.
+void HeldSettings::Close(const HeldSetting& s) {
+    const std::optional<float> menu = engine_.Menu(s.name);
+    if (!menu || std::ranges::find(closed_, &s, &Closed::setting) != closed_.end()) return;
+    engine_.Set(s.name, s.value);
+    engine_.Unset(s.name);
+    if (engine_.Get(s.name) == s.value) closed_.push_back({&s, *menu});
+}
+
+void HeldSettings::Follow() {
+    bool finished = false;
+    for (Closed& c : closed_) {
+        const std::optional<float> menu = engine_.Menu(c.setting->name);
+        if (!menu || *menu == c.menu) continue;
+        if (!finished && !(finished = engine_.Finish())) return;
+        c.menu = *menu;
+        engine_.Set(c.setting->name, *menu);
+    }
+}
+
 bool HeldSettings::GiveBack() {
     if (held_.empty()) return true;
     if (!engine_.Finish()) return false;
@@ -204,7 +225,12 @@ bool HeldSettings::GiveBack() {
         const wchar_t* const name = h.setting->name;
         // Changed by the console since, for the game or for the player.
         if (engine_.Get(name) != h.setting->value) continue;
-        engine_.Set(name, h.was);
+        const auto closed = std::ranges::find(closed_, h.setting, &Closed::setting);
+        const std::optional<float> menu = closed == closed_.end() ? std::nullopt : engine_.Menu(name);
+        // Changed there while it was held.
+        const bool chosen = menu && *menu != closed->menu;
+        if (chosen) closed->menu = *menu;
+        engine_.Set(name, chosen ? *menu : h.was);
         if (!h.byConsole) engine_.Unset(name);
     }
     held_.clear();

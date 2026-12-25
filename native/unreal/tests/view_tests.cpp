@@ -1437,6 +1437,8 @@ struct FakeConsole : eyes::EngineSettings {
     std::map<std::wstring, Value> values;
     bool older = false, world = true;
     int finished = 0, changed = 0;
+    // What the game's menu shows, whether or not it reached the console. Empty where the game does not say.
+    std::map<std::wstring, float> shown;
 
     float Get(const wchar_t* name) override {
         const Value& v = values[name];
@@ -1453,8 +1455,16 @@ struct FakeConsole : eyes::EngineSettings {
         finished += world;
         return world;
     }
+    std::optional<float> Menu(const wchar_t* name) override {
+        const auto at = shown.find(name);
+        return at == shown.end() ? std::nullopt : std::optional(at->second);
+    }
     void Menu(const wchar_t* name, float value) {
         if (!older || !values[name].console) values[name].menu = value;
+    }
+    void Choose(const wchar_t* name, float value) {
+        shown[name] = value;
+        Menu(name, value);
     }
 };
 
@@ -1525,6 +1535,50 @@ void TestSettingsChangedMeanwhile() {
         times += c.Get(L"occlusion") == 0;
     }
     CHECK(times == 20 && held.GiveBack() && c.Get(L"occlusion") == 5);
+}
+
+// System Shock (4.27) does not open a setting to its menu again, and its V-Sync did nothing after VR until a restart.
+void TestMenuFollowed() {
+    for (const bool older : {false, true}) {
+        FakeConsole c;
+        c.older = older;
+        c.Choose(L"frames", 60);
+        eyes::HeldSettings held(c, kHeld);
+        CHECK(!held.Follows());
+        held.Hold();
+        CHECK(c.Get(L"frames") == 0 && !held.Follows());
+        CHECK(held.GiveBack() && c.Get(L"frames") == 60 && held.Follows() == older);
+        c.Choose(L"frames", 30);
+        CHECK(c.Get(L"frames") == (older ? 60 : 30));
+        c.world = false;
+        held.Follow();
+        CHECK(c.Get(L"frames") == (older ? 60 : 30));
+        c.world = true;
+        held.Follow();
+        CHECK(c.Get(L"frames") == 30);
+        // What the game does by the console itself is left alone, and so is a menu that shows what it did.
+        const int changed = c.changed;
+        held.Follow();
+        CHECK(c.changed == changed);
+        c.values[L"frames"].console = 5.f;
+        held.Follow();
+        CHECK(c.Get(L"frames") == 5);
+        c.values[L"frames"].console = older ? std::optional(30.f) : std::nullopt;
+        // Chosen while it is held.
+        held.Hold();
+        c.Choose(L"frames", 90);
+        CHECK(c.Get(L"frames") == 0 && held.GiveBack() && c.Get(L"frames") == 90);
+        const int before = c.changed;
+        held.Follow();
+        CHECK(c.changed == before && c.Get(L"frames") == 90);
+    }
+    // One that is at the held value already is not closed by this, and nothing of it is followed.
+    FakeConsole c;
+    c.older = true;
+    c.Choose(L"frames", 0);
+    eyes::HeldSettings held(c, kHeld);
+    held.Hold();
+    CHECK(c.changed == 0 && held.GiveBack() && !held.Follows());
 }
 
 // Between two levels the engine cannot be asked for anything. Nothing is changed then, and nothing forgotten.
@@ -1622,6 +1676,7 @@ int main() {
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });
+    uht::test::Run("TestMenuFollowed", [] { TestMenuFollowed(); });
     uht::test::Run("TestSettingsBetweenLevels", [] { TestSettingsBetweenLevels(); });
     uht::test::Run("TestEntriesPutBack", [] { TestEntriesPutBack(); });
     return uht::test::Tally();

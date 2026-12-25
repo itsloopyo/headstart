@@ -1504,6 +1504,7 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
                                 drawnGameFov.measure ? std::optional(drawnGameFov.measure->axis) : std::nullopt},
                                &LeanLine);
     CountMissedDraw(player);
+    if (player == 0 && !sameFrame && g_stereo) g_stereo->FollowMenu();
     if (!g_drawOn || g_inDraw || g_drawFresh)
         CarryFollows(player, roots, cleanLocation, cleanRotation, location, rotation, fov, drawnDeg, LightMultiplier());
     const bool takesPose = ViewTakesPose(firstPerson);
