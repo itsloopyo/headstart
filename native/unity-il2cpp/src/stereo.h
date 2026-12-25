@@ -44,6 +44,8 @@ public:
     bool On() const { return slot_ >= 0; }
     // The scene's cameras are drawing from the right eye now.
     bool SecondEye() const { return secondEye_; }
+    // How far to its right the camera that is drawing stands for the second eye, or 0.
+    float Right() const { return moved_ ? right_ : 0; }
 
     // Once a frame, on a tick that does not wait. `start` runs once, before the first frame in 3D.
     void BeginFrame(bool atEye, const std::function<void()>& start);
@@ -134,6 +136,7 @@ private:
     std::vector<Path> paths_;
     // The camera that stands at the right eye now, with what goes back after it.
     il::Object* moved_ = nullptr;
+    float right_ = 0;
     Vector3 movedFrom_{}, movedTo_{}, along_{};
     // What is under it, each parent ahead of its children.
     struct Under {

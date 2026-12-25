@@ -95,8 +95,9 @@ mask = "find(PlayerCharacter).Movement.Motor.CollidableLayers"
 # HudFovComponent's FOV.
 # So the head pose never reached it: the lowered camera sat at the same pixel with the head 25 degrees
 # off (viewfinder-headtracking's .lab/shots/eq_hold2.png and eq_hold.png). Read off GameAssembly.dll,
-# 2026-12-06. Taking and placing a photo hold the pose (the equipment and head gates above). The fix
-# is not yet seen in game.
+# 2026-12-06. Taking and placing a photo hold the pose (the equipment and head gates above). Seen in the
+# game 2026-12-25: with the head turned 15 degrees the camera and a photo in hand move with the world
+# beside them, and in 3D and in a headset each eye has them in their own place.
 [weapon]
 pass = "UnityEngine.Experimental.Rendering.Universal.RenderObjectsPassHUD.Execute"
 

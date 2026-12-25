@@ -41,6 +41,8 @@ struct LocalPose {
 };
 LocalPose ToLocal(const Vector3& cameraPosition, const Quaternion& cameraRotation, const Vector3& eye, const Quaternion& tracked);
 void FromLocal(const LocalPose& pose, const Vector3& position, const Quaternion& rotation, Vector3& eye, Quaternion& tracked);
+// The pose of an eye that is `right` to the right of this one and looks the same way.
+LocalPose ToTheRight(const LocalPose& pose, float right);
 // The camera FromLocal was given, from the eye and turn it gave.
 void BackFromLocal(const LocalPose& pose, const Vector3& eye, const Quaternion& tracked, Vector3& position, Quaternion& rotation);
 
@@ -75,6 +77,10 @@ Matrix4x4 WeaponView(const Matrix4x4& drawnView, const Vector3& aim, float scale
 // straight: it is widened across the view until `world` (the projection the world is drawn
 // through) shows it where `own` did, then seen from the head's pose `head`.
 Matrix4x4 HeldProjection(const Matrix4x4& own, const Matrix4x4& world, const LocalPose& head);
+
+// That projection for one of the player's eyes in a VR headset: `lens` is what the eye sees the world through and `eye`
+// is where it is from the camera as the game left it. The held thing is as large as it is, and where it is, in the world.
+Matrix4x4 HeldFromEye(const Matrix4x4& own, const Matrix4x4& lens, const LocalPose& eye);
 
 // An offset in a canvas's units, `x` and `y`, into the units of an element's parent
 // (anchoredPosition's), from the two transforms' lossy scales. False when the parent is

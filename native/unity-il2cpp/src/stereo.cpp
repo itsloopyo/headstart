@@ -306,6 +306,7 @@ void Stereo::MoveRight(il::Object* cam, float move) {
     movedFrom_ = calls_.LocalPosition(t);
     const Vector3 stood = engine_.Position(t);
     moved_ = cam;
+    right_ = move;
     engine_.SetPosition(t, Along(stood, {view.At(0, 0), view.At(0, 1), view.At(0, 2)}, move));
     movedTo_ = engine_.Position(t);
     along_ = Difference(movedTo_, stood);

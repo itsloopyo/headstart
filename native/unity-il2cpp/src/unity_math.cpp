@@ -118,12 +118,28 @@ Matrix4x4 WorldToCamera(const Vector3& position, const Quaternion& rotation) {
     return v;
 }
 
+LocalPose ToTheRight(const LocalPose& pose, float right) {
+    const Vector3 by = Rotate(pose.turn, {right, 0, 0});
+    return {{pose.offset.x + by.x, pose.offset.y + by.y, pose.offset.z + by.z}, pose.turn};
+}
+
+// What `from` sees of a place that a view fixed at the origin was given.
+static Matrix4x4 SeenFrom(const LocalPose& from) {
+    return Mul(WorldToCamera(from.offset, from.turn), RigidInverse(WorldToCamera({0, 0, 0}, {0, 0, 0, 1})));
+}
+
 Matrix4x4 HeldProjection(const Matrix4x4& own, const Matrix4x4& world, const LocalPose& head) {
     const float x = own.At(0, 0) / world.At(0, 0), y = own.At(1, 1) / world.At(1, 1);
     const Matrix4x4 widen{{x, 0, 0, 0, 0, y, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
     const Matrix4x4 narrow{{1 / x, 0, 0, 0, 0, 1 / y, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
-    const Matrix4x4 seen = Mul(WorldToCamera(head.offset, head.turn), RigidInverse(WorldToCamera({0, 0, 0}, {0, 0, 0, 1})));
-    return Mul(Mul(own, narrow), Mul(seen, widen));
+    return Mul(Mul(own, narrow), Mul(SeenFrom(head), widen));
+}
+
+Matrix4x4 HeldFromEye(const Matrix4x4& own, const Matrix4x4& lens, const LocalPose& eye) {
+    Matrix4x4 through = own;
+    for (int r = 0; r < 2; ++r)
+        for (int c = 0; c < 4; ++c) through.At(r, c) = lens.At(r, c);
+    return Mul(through, SeenFrom(eye));
 }
 
 Matrix4x4 ViewFrom(const Matrix4x4& view, const Vector3& by) {

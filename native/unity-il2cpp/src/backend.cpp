@@ -1327,11 +1327,9 @@ private:
         try {
             InstallWeaponPass(rt_, profile_.weapon->passType, profile_.weapon->passMethod, [this](const Matrix4x4& own) {
                 Matrix4x4 drawn = own;
-                if (failed_ || weaponPassStopped_ || applied_.size() != 1 || !applied_.begin()->second.posed) return drawn;
+                if (failed_ || weaponPassStopped_) return drawn;
                 try {
-                    const auto& [cam, a] = *applied_.begin();
-                    drawn = HeldProjection(own, engine_.ProjectionMatrix(cam), a.pose.local);
-                    if (!std::exchange(weaponPassDrawn_, true)) uht::hold::Installed("weapon-view");
+                    drawn = HeldDrawn(own);
                 } catch (const std::exception& e) {
                     StopWeaponPass(e.what());
                 } catch (const Il2CppExceptionWrapper& w) {
@@ -1344,6 +1342,23 @@ private:
         } catch (const std::exception& e) {
             uht::hold::Missing("weapon-view", e.what());
         }
+    }
+
+    Matrix4x4 HeldDrawn(const Matrix4x4& own) {
+        Matrix4x4 drawn;
+        if (vr_->AtEye()) {
+            il::Object* t = engine_.TransformOf(camera_);
+            drawn = HeldFromEye(own, engine_.ProjectionMatrix(camera_), ToLocal(cleanPosition_, cleanRotation_, engine_.Position(t), engine_.Rotation(t)));
+        } else {
+            const bool posed = applied_.size() == 1 && applied_.begin()->second.posed;
+            const float right = stereo_ ? stereo_->Right() : 0;
+            // A level's first frames are drawn before the player's camera is known.
+            if (!posed && (right == 0 || !camera_ || rt_.Destroyed(camera_))) return own;
+            const LocalPose head = posed ? applied_.begin()->second.pose.local : LocalPose{};
+            drawn = HeldProjection(own, engine_.ProjectionMatrix(posed ? applied_.begin()->first : camera_), ToTheRight(head, right));
+        }
+        if (!std::exchange(weaponPassDrawn_, true)) uht::hold::Installed("weapon-view");
+        return drawn;
     }
 
     void StopWeaponPass(const std::string& why) {

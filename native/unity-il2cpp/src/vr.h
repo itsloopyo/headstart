@@ -102,6 +102,8 @@ public:
     void LookAway();
     // LookAway for the time being: what is answered has the camera see it again. Null where it does not.
     std::function<void()> LookAside();
+    // The scene is being drawn from one of the eyes.
+    bool AtEye() const { return eyes_ && eyes_->AtEye(); }
     // The camera itself is at an eye, or where the player's head is, and not where the game has it.
     bool Away() const { return eyes_ && (eyes_->AtEye() || looking_->AtEye()); }
     // Hands over what DrawEyes drew and the HUD that is on the screen, with a mark where the game is aimed.

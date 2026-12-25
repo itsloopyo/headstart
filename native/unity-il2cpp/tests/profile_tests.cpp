@@ -377,7 +377,7 @@ void WhereNobodyIsInside() {
     const std::string yaw = kGame + "[view]\nyaw_mode = \"camera\"\n";
     CHECK(p::NoInside(p::Parse(yaw, "test.toml")).find("[vr] up") != std::string::npos);
     CHECK(p::NoInside(p::Parse(yaw + "[vr]\nup = \"camera\"\n", "test.toml")).empty());
-    CHECK(p::NoInside(p::Parse(kGame + "[weapon]\npass = \"Hud.Pass.Execute\"\n", "test.toml")).find("[weapon] pass") != std::string::npos);
+    CHECK(p::NoInside(p::Parse(kGame + "[weapon]\npass = \"Hud.Pass.Execute\"\n", "test.toml")).empty());
     CHECK(p::NoInside(p::Parse(kGame + "[weapon]\ncameras = [\"Gun.Camera\"]\n", "test.toml")).empty());
     CHECK(p::NoInside(p::Parse(kGame + "local_players = \"one: single player\"\n", "test.toml")).empty());
     CHECK(p::NoInside(p::Parse(kGame + "local_players = \"split: a pane each\"\n", "test.toml")).empty());

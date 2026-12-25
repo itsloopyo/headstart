@@ -271,6 +271,29 @@ void HeldProjections() {
             CHECK(Shown(Mul(own, fixed), p, hx, hy) && Shown(cleanWorld, at, wx, wy) && Near(hx, wx, 1e-4) && Near(hy, wy, 1e-4));
             CHECK(Shown(drawn, p, hx, hy) && Shown(drawnWorld, at, wx, wy) && Near(hx, wx, 1e-3) && Near(hy, wy, 1e-3));
         }
+
+        // The second eye in 3D is to the right of that one, and the world's camera goes there along its own right.
+        const Vector3 along = Rotate(tracked, {0.03f, 0, 0});
+        const LocalPose right = ToTheRight(ToLocal(position, rotation, eye, tracked), 0.03f);
+        const Matrix4x4 second = Mul(HeldProjection(own, world, right), fixed), secondWorld = Mul(world, ViewFrom(WorldToCamera(eye, tracked), along));
+        // An eye in a headset has a lens of its own that does not look at the middle of its picture, and sees a held
+        // thing at its place in the world.
+        Matrix4x4 lens = Perspective(96, 0.93f, 0.05f, 1000);
+        lens.At(0, 2) = -0.17f;
+        lens.At(1, 2) = 0.08f;
+        const Matrix4x4 inside = Mul(HeldFromEye(own, lens, right), fixed);
+        const Matrix4x4 insideWorld = Mul(lens, WorldToCamera({eye.x + along.x, eye.y + along.y, eye.z + along.z}, tracked));
+        for (const Vector3& p : held) {
+            const Vector3 wide = Rotate(rotation, {p.x * widen, p.y * widen, p.z}), in = Rotate(rotation, p);
+            float hx = 0, hy = 0, wx = 0, wy = 0;
+            CHECK(Shown(second, p, hx, hy) && Shown(secondWorld, {position.x + wide.x, position.y + wide.y, position.z + wide.z}, wx, wy));
+            CHECK(Near(hx, wx, 1e-3) && Near(hy, wy, 1e-3));
+            CHECK(Shown(inside, p, hx, hy) && Shown(insideWorld, {position.x + in.x, position.y + in.y, position.z + in.z}, wx, wy));
+            CHECK(Near(hx, wx, 1e-3) && Near(hy, wy, 1e-3));
+        }
+        // How near and far the pass itself draws stays its own.
+        const Matrix4x4 ahead = HeldFromEye(own, lens, LocalPose{});
+        for (int c = 0; c < 4; ++c) CHECK(Near(ahead.At(2, c), own.At(2, c), 1e-4) && Near(ahead.At(3, c), own.At(3, c), 1e-4));
     }
 }
 
