@@ -210,5 +210,16 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Throws<System.InvalidOperationException>(() => StereoLayers.CoverSquared(0f));
             Assert.Throws<System.InvalidOperationException>(() => StereoLayers.CoverSquared(1f));
         }
+
+        // A lens is given by where its picture's edges are, per metre ahead.
+        private static float Scale(float low, float high) => 2f / (high - low);
+        private static float Shift(float low, float high) => (high + low) / (high - low);
+
+        [Theory]
+        [InlineData(-1f, 1f)]
+        [InlineData(-0.9f, 0.6f)]
+        [InlineData(-0.2f, 1.3f)]
+        public void The_low_edge_of_a_lens_is_where_it_was_made_to_be(float low, float high) =>
+            Assert.Equal(-low, StereoLayers.LowEdge(Scale(low, high), Shift(low, high)), 5);
     }
 }

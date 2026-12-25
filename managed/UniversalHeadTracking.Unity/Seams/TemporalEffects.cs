@@ -16,7 +16,7 @@ namespace UniversalHeadTracking.Unity
     /// in for, and motion blur, which is off. One camera draws both eyes, so in 3D the frame before is
     /// the other eye's. Nothing here is touched until 3D is first drawn, and each choice of the game's
     /// is its own again once the frame is done, so its settings menu reads what the player chose. Inside a
-    /// VR headset what a camera's lens does is off as well.
+    /// VR headset what a camera's lens does is off as well. Reflections that go wrong for an eye are put right.
     /// </summary>
     internal sealed class TemporalEffects
     {
@@ -126,6 +126,7 @@ namespace UniversalHeadTracking.Unity
             var harmony = new Harmony(HarmonyId);
             for (int i = 0; i < Answers.GetLength(0); i++) Patch(harmony, types.Find(Answers[i, 0]), Answers[i, 1], nameof(No));
             Patch(harmony, types.Find("UnityEngine.PostProcessing.FxaaComponent"), "get_active", nameof(ForTaa));
+            Patch(harmony, types.Find("UnityEngine.PostProcessing.ScreenSpaceReflectionComponent"), "PopulateCommandBuffer", nameof(ReflectFromEye));
             for (int i = 0; vr && i < Lens.GetLength(0); i++) Patch(harmony, types.Find(Lens[i, 0]), Lens[i, 1], nameof(NoLens));
             _lookedAt = Environment.TickCount - LookEveryMs;
         }
@@ -164,6 +165,48 @@ namespace UniversalHeadTracking.Unity
             object settings = model.GetType().GetProperty("settings").GetValue(model, null);
             __result = (bool)model.GetType().GetProperty("enabled").GetValue(model, null) &&
                        settings.GetType().GetField("method").GetValue(settings).ToString() == "Taa";
+        }
+
+        // The first stack's reflections read how far the lens is off the middle from two entries of its matrix that
+        // hold something else and are 0. Off the middle, each eye saw them moved aside, as a second picture.
+        private static void ReflectFromEye(object __instance)
+        {
+            if (!EyeDrawing.Any) return;
+            if (_reflections == null) _reflections = new Reflections(__instance);
+            _reflections.SeeThrough(__instance);
+        }
+
+        private static Reflections _reflections;
+
+        // What ReflectFromEye goes through, looked up once: it runs for each eye.
+        private sealed class Reflections
+        {
+            // The stubs the host builds against have neither.
+            private static readonly MethodInfo GetVector = typeof(Material).GetMethod("GetVector", new[] { typeof(string) });
+            private static readonly MethodInfo SetVector = typeof(Material).GetMethod("SetVector", new[] { typeof(string), typeof(Vector4) });
+            private static readonly object[] Shader = { "Hidden/Post FX/Screen Space Reflection" };
+            private static readonly object[] FromPixel = { "_ProjInfo" };
+            private readonly FieldInfo _context, _camera, _materials;
+            private readonly MethodInfo _material;
+
+            public Reflections(object component)
+            {
+                _context = component.GetType().GetField("context");
+                _camera = _context.FieldType.GetField("camera");
+                _materials = _context.FieldType.GetField("materialFactory");
+                _material = _materials.FieldType.GetMethod("Get");
+            }
+
+            public void SeeThrough(object component)
+            {
+                object context = _context.GetValue(component);
+                Matrix4x4 lens = ((Camera)_camera.GetValue(context)).projectionMatrix;
+                object material = _material.Invoke(_materials.GetValue(context), Shader);
+                var fromPixel = (Vector4)GetVector.Invoke(material, FromPixel);
+                fromPixel.z = StereoLayers.LowEdge(lens.m00, lens.m02);
+                fromPixel.w = StereoLayers.LowEdge(lens.m11, lens.m12);
+                SetVector.Invoke(material, new object[] { "_ProjInfo", fromPixel });
+            }
         }
 
         /// <summary>Before the frame's first camera draws.</summary>

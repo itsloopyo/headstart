@@ -35,6 +35,12 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         /// <summary>
+        /// How far off the middle a lens has its picture's left or lower edge, per metre ahead. `scale` and `shift` are its
+        /// projection's m00 and m02, or m11 and m12.
+        /// </summary>
+        public static float LowEdge(float scale, float shift) => (1f - shift) / scale;
+
+        /// <summary>
         /// The last HUD camera that draws between two of the scene's (The Forest's, under the camera of
         /// its prompts), with the depth at which it draws over them all instead; -1 when there is none.
         /// One that has no camera with depth beneath it is a background and stays where it is.
