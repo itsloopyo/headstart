@@ -89,18 +89,14 @@ inline Sight SightOfEyes(const Placed (&eyes)[2], const vr::Edges (&edges)[2], f
     return {{{(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2}, eyes[0].rotation}, {-across, across, up, -up}, field};
 }
 
-// The panel the game's HUD is on, straight ahead of where the player stands, in metres: HUD_WIDTH and HUD_DISTANCE of
-// crates/headstart-headset/src/vr/mod.rs.
-constexpr float kHudWidth = 1.6f, kHudDistance = 2;
+using vr::kHudDistance;
+using vr::kHudWidth;
 
-// How the player sees that panel. `head` is how many metres to the right of, above and ahead of there
+// How the player sees the HUD's panel. `head` is how many metres to the right of, above and ahead of there
 // the head is, and `aspect` the shape of the game's picture. What is on an edge of the picture is on that of the panel.
 inline Sight SightOfHud(const Vector3& from, const Quaternion& level, const Vector3& head, float scale, float aspect) {
-    // A head that leans through the panel sees nothing on it, and no lens is as wide as that.
-    constexpr float kNearest = 0.1f;
-    const float away = std::fmax(kHudDistance - head.z, kNearest), side = kHudWidth / 2, top = side / aspect;
     const Vector3 leaned = Turned(level, head);
-    const vr::Edges edges{(-side - head.x) / away, (side - head.x) / away, (top - head.y) / away, (-top - head.y) / away};
+    const vr::Edges edges = vr::EdgesOfHud({head.x, head.y, head.z}, aspect);
     return {{{from.x + leaned.x * scale, from.y + leaned.y * scale, from.z + leaned.z * scale}, level}, edges, FieldAround(edges, aspect)};
 }
 

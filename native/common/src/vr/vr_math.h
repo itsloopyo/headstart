@@ -60,6 +60,19 @@ inline Edges EdgesOf(float angleLeft, float angleRight, float angleUp, float ang
     return {std::tan(angleLeft), std::tan(angleRight), std::tan(angleUp), std::tan(angleDown)};
 }
 
+// The panel the game's HUD is on, straight ahead of where the player stands, in metres: HUD_WIDTH and HUD_DISTANCE of
+// crates/headstart-headset/src/vr/mod.rs.
+constexpr float kHudWidth = 1.6f, kHudDistance = 2;
+
+// How far that panel reaches to each side for a head this many metres to the right of, above and ahead of where the
+// player stands, one unit ahead of it. `aspect` is the shape of the game's picture.
+inline Edges EdgesOfHud(const Vec& head, float aspect) {
+    // A head that leans through the panel sees nothing on it, and no lens is as wide as that.
+    constexpr float kNearest = 0.1f;
+    const float away = std::fmax(kHudDistance - head[2], kNearest), side = kHudWidth / 2, top = side / aspect;
+    return {(-side - head[0]) / away, (side - head[0]) / away, (top - head[1]) / away, (-top - head[1]) / away};
+}
+
 // A projection matrix for that picture by OpenGL's conventions, which Unity's cameras are given theirs in:
 // looks down -z, depth from -1 to 1. Column by column.
 inline std::array<float, 16> Projection(const Edges& e, float nearPlane, float farPlane) {
