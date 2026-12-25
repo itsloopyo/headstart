@@ -36,11 +36,11 @@ make it the one you face now.
   HUD depth, under **3D** in Settings, are for that screen too. HeadStart doesn't read your head for these
   games here: use another tracker, or the SteamVR screen.
 
-In Unreal Engine 4 and 5 games, some of the HUD is still wrong from the inside:
+In some Unreal Engine 4 and 5 games, a part of the HUD is still wrong from the inside:
 
-- Marks the HUD puts over things in the world, such as the distance to your next goal in RoboCop: Rogue
-  City, are on the screen in front of you with the rest of the HUD. They don't line up with what they mark.
-- In some games the game's own crosshair stays on that screen too. The mark in the world is where you aim.
+- A mark the HUD puts over something in the world may not line up with it, where the game works out the mark's
+  place in a way of its own.
+- The game's own crosshair may stay on the screen in front of you. The mark in the world is where you aim.
 
 ## On a screen (SteamVR)
 

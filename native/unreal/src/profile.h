@@ -496,6 +496,9 @@ struct Vr {
     // Entries of [reticle] widget and name: those that are the crosshair alone, which a mark in the world takes the
     // place of. The rest, as an interaction prompt, stay where the game has them. All are the crosshair without it.
     std::optional<std::vector<std::string>> crosshair;
+    // The game's own code lays out its marks on the world before the frame is drawn, and picks nothing by where that
+    // puts a point on the screen.
+    bool marksBeforeDraw = false;
     // Why nobody can stand inside this game; empty where they can.
     std::string off;
 };

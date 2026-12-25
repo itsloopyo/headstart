@@ -48,6 +48,8 @@ void TestMeasuredFov() {
     const double wide = 1920.0 / 1080.0;
 
     CHECK(!MeasuredFov(4, false, none, 1920, 1080, false));
+    for (const FovMeasure& m : {FovMeasure{FovAxis::Vertical, 1, 16.0 / 9}, FovMeasure{FovAxis::Horizontal, 16.0 / 9, 1}})
+        CHECK(std::fabs(HorizontalTan(DegAcross(0.4, m), m) - 0.4) < 1e-9);
     CHECK(!MeasuredFov(255, true, 2.35f, 1920, 1080, true));
 
     // A constrained view is horizontal at its own aspect ratio, whatever the player's constraint.
@@ -900,6 +902,43 @@ void TestStandingPlaces() {
     CHECK(Near(cu::QuatToRotator(headset::EyeOf(v, 1, head, 100).turn).Yaw, 10, 1e-2));
 }
 
+// A mark laid out by the panel's view is on the straight line from the player's head to what it marks: where that line
+// goes through the panel, 2 m ahead of the clean eye and 1.6 m wide.
+void TestHudSight() {
+    constexpr double kAspect = 16.0 / 9, kHalfWide = 80, kHalfTall = kHalfWide / kAspect, kAhead = 200;
+    const cu::FVector clean{1000, 2000, 300};
+    // Facing along +Y: right is -X. The view's own pitch is no part of the panel's place.
+    const cu::FQuat4d base = headset::Base({-20, 90, 0});
+    const cu::FVector mark{900, 3000, 350};
+    for (const cu::FVector& metres : {cu::FVector{0, 0, 0}, cu::FVector{0.3, 0.1, 0.2}, cu::FVector{-0.2, -0.15, -0.1}}) {
+        vr::View v = StandingView();
+        SetTurn(v.head, 1, 40);
+        v.head.at[0] = static_cast<float>(metres.X), v.head.at[1] = static_cast<float>(metres.Y), v.head.at[2] = static_cast<float>(metres.Z);
+        const cu::FVector head = headset::Plus(clean, headset::Lean(v, base, 100));
+        const headset::HudSight sight = headset::SightOfHud(v, base, head, kAspect);
+        // As the engine puts it: across by the view's lens, less how far the picture's middle is aside.
+        const cu::FVector seen = cu::QuatRotateVec(cu::QuatInv(sight.from.turn), {mark.X - sight.from.at.X, mark.Y - sight.from.at.Y, mark.Z - sight.from.at.Z});
+        const double x = seen.Y / seen.X / sight.across - sight.aside[0], y = seen.Z / seen.X * kAspect / sight.across - sight.aside[1];
+        const double along = (clean.Y + kAhead - head.Y) / (mark.Y - head.Y);
+        CHECK(Near(x, -(head.X + (mark.X - head.X) * along - clean.X) / kHalfWide, 1e-5));
+        CHECK(Near(y, (head.Z + (mark.Z - head.Z) * along - clean.Z) / kHalfTall, 1e-5));
+    }
+}
+
+// Asked for before the draw, the panel's view is the one of the frame before, gone along with the clean eye.
+void TestHudSightCarried() {
+    vr::View v = StandingView();
+    v.head.at[0] = 0.3f, v.head.at[1] = -0.1f, v.head.at[2] = 0.2f;
+    const auto sight = [&](const cu::FVector& clean, const cu::FQuat4d& base) {
+        return headset::SightOfHud(v, base, headset::Plus(clean, headset::Lean(v, base, 100)), 16.0 / 9).from;
+    };
+    const cu::FVector was{1000, 2000, 300}, now{1040, 1990, 320};
+    const cu::FQuat4d base = headset::Base({-20, 90, 0}), turned = headset::Base({10, 130, 0});
+    const headset::Place got = headset::Carried(sight(was, base), {was, base}, {now, turned}), want = sight(now, turned);
+    CHECK(Near(got.at.X, want.at.X, 1e-6) && Near(got.at.Y, want.at.Y, 1e-6) && Near(got.at.Z, want.at.Z, 1e-6));
+    CHECK(Near(std::fabs(got.turn.X * want.turn.X + got.turn.Y * want.turn.Y + got.turn.Z * want.turn.Z + got.turn.W * want.turn.W), 1, 1e-9));
+}
+
 // The character's head goes by the pose, and turned by it as the tracker's is, it faces where the player looks.
 void TestHeadOff() {
     const cu::FRotator clean{-10, 170, 0};
@@ -1345,6 +1384,8 @@ int main() {
     uht::test::Run("TestStandingTurns", [] { TestStandingTurns(); });
     uht::test::Run("TestStandingBase", [] { TestStandingBase(); });
     uht::test::Run("TestStandingPlaces", [] { TestStandingPlaces(); });
+    uht::test::Run("TestHudSight", [] { TestHudSight(); });
+    uht::test::Run("TestHudSightCarried", [] { TestHudSightCarried(); });
     uht::test::Run("TestHeadOff", [] { TestHeadOff(); });
     uht::test::Run("TestSlotsComing", [] { TestSlotsComing(); });
     uht::test::Run("TestStandingLens", [] { TestStandingLens(); });

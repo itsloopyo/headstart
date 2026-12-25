@@ -1659,6 +1659,8 @@ void TestStereoProfile() {
     CHECK(profile::Parse(moved + "[]\n", "none").vr.crosshair->empty());
     CHECK(Throws([&] { profile::Parse(moved + "[\"Dot\"]\n", "a name it does not have"); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\ncrosshair = [\"Dot_C\"]\n", "no [reticle]"); }));
+    CHECK(!profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no marks").vr.marksBeforeDraw);
+    CHECK(profile::Parse("schema = 1\n[vr]\nmarks_before_draw = true\n", "marks").vr.marksBeforeDraw);
     std::printf("-- [stereo]\n");
     const profile::Profile none = profile::Parse("schema = 1\n", "none");
     CHECK(none.stereo.screenM == 1 && none.stereo.off.empty());
@@ -3337,6 +3339,10 @@ void TestThisCalls() {
     call(0xE9, kBegin);       // back to the start: a branch, not a call
     CHECK(ue::ThisCalls(b, kBegin) == (std::set<std::uintptr_t>{kImpl}));
 
+    // DirectCalls takes them all, whatever they are called on; the short jumps are no calls.
+    CHECK(ue::DirectCalls(b, kBegin) == (std::set<std::uintptr_t>{kStep, kOther, kImpl, kBegin}));
+    // An E8 inside another instruction is not one either: mov rax, imm64.
+    CHECK(ue::DirectCalls({0x48, 0xB8, 0xE8, 1, 0, 0, 0, 0, 0, 0, 0xC3}, kBegin).empty());
 }
 
 void TestNotUe3() {

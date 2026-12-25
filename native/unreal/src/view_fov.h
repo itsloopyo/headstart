@@ -109,6 +109,11 @@ inline double HorizontalTan(double deg, const std::optional<FovMeasure>& measure
     return measure ? std::tan(deg * ::cameraunlock::camera::fov::kHalfDegToRad) * measure->across : 0.0;
 }
 
+// The view info's FOV that draws `tan` across, in degrees: HorizontalTan the other way round.
+inline double DegAcross(double tan, const FovMeasure& measure) {
+    return std::atan(tan / measure.across) / ::cameraunlock::camera::fov::kHalfDegToRad;
+}
+
 // That horizontal FOV in degrees.
 inline double AcrossDeg(double deg, const std::optional<FovMeasure>& measure) {
     return 2.0 * std::atan(HorizontalTan(deg, measure)) * ::cameraunlock::math::kRadToDeg;

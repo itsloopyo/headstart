@@ -509,7 +509,10 @@ In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, a
 player out of a game where it can't be right. `crosshair` lists which entries of `[reticle]` `widget` and `name`
 are the crosshair itself. Inside the game a mark in the world takes its place, so it's moved off the screen, and
 the others, such as an interaction prompt, stay where the game has them. Without the key all of them are moved
-off, and with `[]` none.
+off, and with `[]` none. The HUD's marks on things in the world are laid out for the panel the HUD is on when a
+widget asks for the view. `marks_before_draw = true` is for a game whose own code does that before the frame is drawn,
+with one of the engine's functions that put a point of the world on the screen or a copy of its own by that name. Leave
+it out where the game also chooses what to lock on to or to use by those: that choice would then go by the head.
 
 ## Where everything is
 

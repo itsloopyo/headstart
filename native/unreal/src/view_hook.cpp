@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -47,6 +48,7 @@
 #include "hide_while_turned.h"
 #include "skeleton.h"
 #include "head_online.h"
+#include "panel_view.h"
 #include "pose.h"
 #include "game_fov.h"
 #include "pose_applier.h"
@@ -354,6 +356,16 @@ std::optional<StereoViews> g_stereoViews;
 // Where the eyes of a player who stands inside the game are, in the frame that is being drawn. Game thread.
 std::optional<std::array<headset::Place, 2>> g_standing;
 
+// By what view the game's widgets lay out what they pin to the world in that frame, and which frame it is. Game thread.
+struct SightInFrame {
+    headset::HudSight sight;
+    // The clean eye it was made for, with its Base.
+    headset::Place clean;
+    std::int64_t frame = 0;
+};
+std::optional<SightInFrame> g_hudSight;
+std::optional<panel::PanelView> g_panelView;
+
 // The game has a crosshair of its own that says where it is aimed.
 bool HasCrosshair() { return g.profile.reticle || g.profile.crosshair.rfind("backend:", 0) == 0; }
 
@@ -492,7 +504,7 @@ bool MaintainYFovSwitchOn() {
 // the game window's client area, or the player's own part of it where the first-person camera
 // knows the split (The Ascent): another game's split screen half is not told apart. Nothing when the
 // constraint or the window does not read.
-std::optional<FovMeasure> FovMeasureOf(std::uintptr_t controller, int player, std::uintptr_t viewInfo) {
+std::optional<FovMeasure> FovMeasureOf(std::uintptr_t controller, int player, std::uintptr_t viewInfo, bool said = true) {
     if (g.aspectConstraint < 0 || g_scene->PlayerField() < 0) return std::nullopt;
     const std::optional<SIZE> window = GameWindowSize();
     if (!window) return std::nullopt;
@@ -504,7 +516,7 @@ std::optional<FovMeasure> FovMeasureOf(std::uintptr_t controller, int player, st
         if (raw == g.aspectAxes[axis]) constraint = axis;
     const float viewAspect = g.aspectRatioAfterLocation ? ReadAt<float>(viewInfo + g.aspectRatioAfterLocation) : 0.0f;
     const bool constrained = g.constrainBit && (ReadAt<std::uint8_t>(viewInfo + g.constrainAfterLocation) & g.constrainBit) != 0;
-    LogViewShape(player, constraint, constrained, viewAspect, *window);
+    if (said) LogViewShape(player, constraint, constrained, viewAspect, *window);
     bool atViewAspect = false;
     if (g.fovAtViewAspect && !constrained && constraint != kMaintainXFov) {
         static const bool switchOn = MaintainYFovSwitchOn();
@@ -833,6 +845,7 @@ void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
     g_drawFresh = false;
     g_inDraw = true;
     g_standing.reset();
+    g_hudSight.reset();
     if (g_stereo) g_stereo->Draw(g_draw, client, a, b, c);
     else g_draw(client, a, b, c);
     g_inDraw = false;
@@ -1234,12 +1247,60 @@ void PutCrosshairAway(std::uintptr_t controller, const cu::FVector& location, co
     g_reticleAway->Update(0, controller, FarAlong(location, rotation), FarAlong(location, {0, rotation.Yaw + kFarDeg, 0}));
 }
 
+#ifdef UHT_DEV_INPUT
+// Who asks for the view, each once, and whether it is told the panel's or the clean one.
+void SayAsker(const char* told) {
+    static std::set<std::array<std::uintptr_t, 4>> said;
+    if (said.size() >= 60) return;
+    std::array<void*, 24> frames{};
+    const USHORT n = RtlCaptureStackBackTrace(0, static_cast<DWORD>(frames.size()), frames.data(), nullptr);
+    std::array<std::uintptr_t, 4> by{};
+    std::size_t have = 0;
+    for (USHORT i = 0; i < n && have < by.size(); ++i)
+        if (const std::uintptr_t root = g.code->RootOf(reinterpret_cast<std::uintptr_t>(frames[i]))) by[have++] = root - g.code->Map().base;
+    if (!said.insert(by).second) return;
+    log::Line("dev: asked for the view %s, frame %lld after %lld, told %s: RVA 0x%llx < 0x%llx < 0x%llx < 0x%llx",
+              g_inDraw ? "in the draw" : g_hudSight && g_hudSight->frame == g_frames[0] ? "after the draw" : "before the draw",
+              static_cast<long long>(g_frames[0]), static_cast<long long>(g_hudSight ? g_hudSight->frame : -1), told,
+              static_cast<unsigned long long>(by[0]), static_cast<unsigned long long>(by[1]), static_cast<unsigned long long>(by[2]),
+              static_cast<unsigned long long>(by[3]));
+}
+#endif
+
+// For a player who stands inside the game: the view asked for to put a mark on something in the world. The panel it is
+// on is a window the player looks through, from wherever the head is. Before the draw, where a profile says that marks
+// are laid out there too, that is where it was in the frame before, taken along with the clean eye.
+void LookThroughPanel(std::uintptr_t controller, cu::FVector& location, cu::FRotator& rotation, std::uintptr_t viewInfo) {
+    const bool drawn = g_hudSight && g_hudSight->frame == g_frames[0];
+    const bool marks = drawn || (g.profile.vr.marksBeforeDraw && g_hudSight && g_hudSight->frame + 1 == g_frames[0] && g_panelView && g_panelView->Puts());
+    const bool panels = g_panelView && g_hudSight && !g_inDraw && marks && !g_panelView->Picks();
+#ifdef UHT_DEV_INPUT
+    SayAsker(panels ? "the panel's" : "the clean one");
+#endif
+    if (!panels) return;
+    std::uint8_t* const bits = g.constrainBit ? reinterpret_cast<std::uint8_t*>(viewInfo + g.constrainAfterLocation) : nullptr;
+    const std::uint8_t letterboxed = bits ? *bits : 0;
+    // The panel is the whole window. The measure goes by it as well.
+    if (bits) *bits &= static_cast<std::uint8_t>(~g.constrainBit);
+    const std::optional<FovMeasure> measure = FovMeasureOf(controller, 0, viewInfo, false);
+    if (!measure || !(measure->across > 0)) {
+        if (bits) *bits = letterboxed;
+        return;
+    }
+    const headset::HudSight& sight = g_hudSight->sight;
+    const headset::Place from = drawn ? sight.from : headset::Carried(sight.from, g_hudSight->clean, {location, headset::Base(rotation)});
+    location = from.at;
+    rotation = cu::QuatToRotator(from.turn);
+    *reinterpret_cast<float*>(viewInfo + g.fovAfterLocation) = static_cast<float>(DegAcross(sight.across, *measure));
+    g_panelView->Aside(viewInfo, sight);
+}
+
 // Player one's view in a frame that is drawn for the eyes of a player who stands inside the game. A call for an eye
-// gets that eye's place, and any other the clean view, by which the game lays out its HUD. The aim keeps to that one
-// too: the head is laid on the way it faces, and nothing of the head goes back into it.
+// gets that eye's place, and any other the clean view, which the game picks and aims by: the head is laid on the way
+// it faces, and nothing of the head goes back into it. Only what lays out the HUD's marks gets the panel's.
 void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location, cu::FRotator& rotation, const cu::FRotator& gameRotation,
                  bool firstPerson, std::uintptr_t viewInfo) {
-    if (eye == eyes::Eye::None) return;
+    if (eye == eyes::Eye::None) return LookThroughPanel(controller, location, rotation, viewInfo);
     const vr::View& view = *g_headset->Now();
     if (eye == eyes::Eye::Left && !g_standing) {
         const cu::FVector clean = location;
@@ -1253,6 +1314,8 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         const cu::FQuat4d base = headset::Base(facing);
         const headset::Place head = headset::Head(view, base, clean, StandingLean(roots, clean, headset::Lean(view, base, cmPerMetre)));
         const cu::FRotator turned = cu::QuatToRotator(head.turn);
+        if (const std::optional<SIZE> window = GameWindowSize(); window && g.kismetSystem)
+            g_hudSight = {headset::SightOfHud(view, base, head.at, static_cast<double>(window->cx) / window->cy), {clean, base}, g_frames[0]};
         const std::array<headset::Place, 2>& eyes =
             g_standing.emplace(std::array{headset::EyeOf(view, 0, head, cmPerMetre), headset::EyeOf(view, 1, head, cmPerMetre)});
         PoseApplier& applier = ApplierOf(0);
@@ -1813,8 +1876,15 @@ void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::Loa
         g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim, *g_headset);
         feature::On("stereo");
     } catch (const std::exception& e) {
-        without(e.what());
+        return without(e.what());
     }
+    std::string why = "this build has no GetFrameCount to tell a widget's view call by";
+    try {
+        if (g.kismetSystem) return void(g_panelView.emplace(discovery, *g.refl, code));
+    } catch (const std::exception& e) {
+        why = e.what();
+    }
+    log::Line("vr: what the game's interface pins to the world is off its object on the HUD's panel: %s", why.c_str());
 }
 
 void StartWeapon(const ue::Discovery& discovery) {

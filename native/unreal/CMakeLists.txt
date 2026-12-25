@@ -76,6 +76,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/gfx_movie.cpp
         src/screen_position.cpp
         src/hud_texture.cpp
+        src/panel_view.cpp
         src/im2d_quads.cpp
         src/ue_marker.cpp
         src/lean_trace.cpp

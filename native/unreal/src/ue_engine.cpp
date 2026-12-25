@@ -682,6 +682,38 @@ std::set<std::uintptr_t> ThisCallsOf(const cameraunlock::memory::Memory& mem, co
     return found;
 }
 
+std::set<std::uintptr_t> DirectCalls(const std::vector<std::uint8_t>& bytes, std::uintptr_t begin) {
+    std::set<std::uintptr_t> out;
+#if defined(_WIN64)
+    const std::size_t n = bytes.size();
+    std::vector<std::uint8_t> padded(bytes);
+    padded.resize(n + 16, 0xCC);  // the decoder reads up to 15 bytes past an instruction's start
+    for (std::size_t at = 0; at < n;) {
+        hde64s h{};
+        const unsigned len = hde64_disasm(padded.data() + at, &h);
+        if (!len || (h.flags & F_ERROR) || at + len > n) break;
+        at += len;
+        if (h.opcode == 0xE8 || h.opcode == 0xE9)
+            out.insert(begin + at + static_cast<std::intptr_t>(static_cast<std::int32_t>(h.imm.imm32)));
+    }
+#else
+    (void)bytes;
+    (void)begin;
+#endif
+    return out;
+}
+
+std::set<std::uintptr_t> DirectCallsOf(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code,
+                                       const cameraunlock::memory::ModuleMap& module, std::uintptr_t function) {
+    std::set<std::uintptr_t> found;
+    if (!module.InCode(function)) return found;
+    const std::uintptr_t start = StartOf(code, function);
+    for (const cameraunlock::memory::Range& part : code.Parts(start))
+        for (const std::uintptr_t to : DirectCalls(Bytes(mem, part), part.begin))
+            if (to != start && module.InCode(to) && code.RootOf(to) == to) found.insert(to);
+    return found;
+}
+
 std::uintptr_t FindThisCall(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module, std::uintptr_t thunk,
                             const std::set<std::uintptr_t>& helpers, std::string& why) {
     if (!module.InCode(thunk) || code.PartAt(StartOf(code, thunk)).end == 0) {

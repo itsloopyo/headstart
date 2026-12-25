@@ -81,3 +81,8 @@ fov_parameter = "Scale"
 narrows_with_zoom = false
 view_bone = "Camera"
 turn_bone = "spine_03"
+
+# The marker of the next goal is placed before the draw, through the game's own
+# GlobalFunctionLibrary:ProjectWorldLocationToScreen (seen in the game, 2026-12-25).
+[vr]
+marks_before_draw = true

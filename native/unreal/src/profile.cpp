@@ -701,6 +701,7 @@ Profile Parse(const std::string& text, const std::string& source) {
         if (!(p.vr.scale > 0) || !std::isfinite(p.vr.scale)) r.Fail("[vr] scale must be a number above 0");
         p.vr.off = r.String(*t, "off").value_or(std::string{});
         if (t->contains("off") && p.vr.off.find_first_not_of(" \t") == std::string::npos) r.Fail("[vr] off must say why nobody can stand inside this game");
+        p.vr.marksBeforeDraw = r.Bool(*t, "marks_before_draw").value_or(false);
         if (t->contains("crosshair")) {
             p.vr.crosshair = r.Strings(*t, "crosshair", true);
             for (const std::string& name : *p.vr.crosshair)

@@ -127,6 +127,13 @@ std::set<std::uintptr_t> ThisCalls(const std::vector<std::uint8_t>& bytes, std::
 std::set<std::uintptr_t> ThisCallsOf(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
                                      std::uintptr_t thunk);
 
+// Where the calls (E8) and the jumps (E9) in `bytes`, laid at `begin`, go. 64-bit code.
+std::set<std::uintptr_t> DirectCalls(const std::vector<std::uint8_t>& bytes, std::uintptr_t begin);
+
+// Those of `function` that are functions of the game's, less itself.
+std::set<std::uintptr_t> DirectCallsOf(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code,
+                                       const cameraunlock::memory::ModuleMap& module, std::uintptr_t function);
+
 // The one function in the game's code a reflected native function's thunk
 // `thunk` calls on its object, less `helpers` (what other natives' thunks of
 // the class also call on theirs: a check every one runs). 0 with `why`.
