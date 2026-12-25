@@ -101,6 +101,39 @@ mask = "find(PlayerCharacter).Movement.Motor.CollidableLayers"
 [weapon]
 pass = "UnityEngine.Experimental.Rendering.Universal.RenderObjectsPassHUD.Execute"
 
+# The instant camera, the photos and the generic item stay where the game puts them away, half a metre
+# down and to the side of the eye (their storagePosition, read in the game 2026-12-25): just off the
+# bottom of the game's own picture, in view with the head turned down 28 degrees and always in view in a
+# headset. Each is drawn only in the states of EquipmentManager.EquipmentAction that show it.
+[[put_away]]
+under = "find(InstantCamera)"
+kind = "unless_equals"
+path = "find(PlayerCharacter).EquipmentManager.GetEquipmentAction()"
+value = ["Camera", "NoneToCamera", "CameraToNone", "CameraToPhotos", "PhotosToCamera", "NoneToCameraReceive",
+         "PhotosToCameraReceive", "CameraToCameraAim", "CameraAim", "CameraAimToCamera", "CameraFire",
+         "CameraToPhotosReceive"]
+reason = "the camera is put away"
+unreadable = "pass"
+
+[[put_away]]
+under = "find(PhotoCollection)"
+kind = "unless_equals"
+path = "find(PlayerCharacter).EquipmentManager.GetEquipmentAction()"
+value = ["Photos", "NoneToPhotos", "PhotosToNone", "CameraToPhotos", "PhotosToCamera", "PhotosToCameraReceive",
+         "NoneToPhotosReceive", "PhotosToPhotosReceive", "CameraToPhotosReceive", "PhotosToPhotosAim",
+         "PhotosAim", "PhotosAimToPhotos", "PhotosFire", "PhotosSwitch"]
+reason = "the photos are put away"
+unreadable = "pass"
+
+[[put_away]]
+under = "find(GenericHeld)"
+kind = "unless_equals"
+path = "find(PlayerCharacter).EquipmentManager.GetEquipmentAction()"
+value = ["Generic", "NoneToGenericReceive", "NoneToGeneric", "GenericToNone", "GenericToGenericAim",
+         "GenericAim", "GenericAimToGeneric"]
+reason = "the item is put away"
+unreadable = "pass"
+
 # What the player holds is the photos, the instant camera or a generic item
 # (EquipmentManager.ItemEnum); raising any of them holds the pose (the equipment gate above).
 [absent]

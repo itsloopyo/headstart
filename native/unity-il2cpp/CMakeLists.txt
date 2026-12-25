@@ -69,6 +69,7 @@ add_library(UniversalHeadTracking.UnityIl2cpp SHARED
     src/vrising_camera.cpp
     src/vrising_users.cpp
     src/weapon_pass.cpp
+    src/put_away.cpp
     src/widescreen.cpp
 )
 target_link_libraries(UniversalHeadTracking.UnityIl2cpp PRIVATE uht_unity_il2cpp_profile uht_common uht_common_marker uht_common_stereo cameraunlock cameraunlock_hooks minhook ws2_32 version)

@@ -532,6 +532,16 @@ namespace UniversalHeadTracking.Unity.Profiles
         public List<string> Names = new List<string>();
     }
 
+    /// <summary>
+    /// [[put_away]]: what the player does not hold while the gate holds, everything under the path.
+    /// Done by the IL2CPP backend; the Mono host refuses it.
+    /// </summary>
+    public sealed class PutAwaySection
+    {
+        public Gate While;
+        public MemberPath Under;
+    }
+
     public enum OnlineValue
     {
         /// <summary>A Transform member: the backend's own transform, placed along the head's look, is put there.</summary>

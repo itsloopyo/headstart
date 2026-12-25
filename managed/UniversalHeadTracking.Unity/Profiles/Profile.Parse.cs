@@ -21,7 +21,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             }
             var r = new Reader(source);
             r.OnlyKeys(doc, "the file", "schema", "game", "gates", "gate", "camera", "apply", "aim", "reticle", "collision", "zoom",
-                "follow", "ads", "weapon", "absent", "position", "axes", "hotkeys", "head", "scope", "hide", "widescreen", "first_person", "view", "module", "scale", "camera_yaw", "players", "online", "backdrop", "stereo", "vr");
+                "follow", "ads", "weapon", "absent", "position", "axes", "hotkeys", "head", "scope", "hide", "put_away", "widescreen", "first_person", "view", "module", "scale", "camera_yaw", "players", "online", "backdrop", "stereo", "vr");
             if (!(doc["schema"] is long schema) || schema != 1) r.Fail("schema must be 1");
 
             var p = new Profile { Source = source };
@@ -48,6 +48,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             ParseHead(r, doc, p);
             ParseScopes(r, doc, p);
             ParseHide(r, doc, p);
+            ParsePutAway(r, doc, p);
             ParseWidescreen(r, doc, p);
             ParseStereo(r, doc, p);
             ParseVr(r, doc, p);
@@ -501,6 +502,16 @@ namespace UniversalHeadTracking.Unity.Profiles
             p.Hide = new HideSection { Under = r.PathOrPaths(t, "under"), Names = r.Strings(t, "names") };
             if (p.Hide.Under.Count == 0) r.Fail("[hide] needs under: the path the meshes are under, or a list of them");
             if (t.Contains("names") && p.Hide.Names.Count == 0) r.Fail("[hide] names is an empty list: name the meshes, or leave it out to hide every one under the paths");
+        }
+
+        private static void ParsePutAway(Reader r, TomlTable doc, Profile p)
+        {
+            foreach (TomlTable t in r.TableArray(doc, "put_away"))
+            {
+                var a = new PutAwaySection { While = ParseGate(r, t, "[[put_away]]", "under"), Under = r.Path(t, "under") };
+                if (a.Under == null) r.Fail("a [[put_away]] needs under: the path to what is put away");
+                p.PutAway.Add(a);
+            }
         }
 
         private static void ParseWidescreen(Reader r, TomlTable doc, Profile p)

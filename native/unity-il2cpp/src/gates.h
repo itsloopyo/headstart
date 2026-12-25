@@ -45,6 +45,8 @@ public:
     std::string PlayerHeld(const GateView& view);
     // The reason of the first [[camera_yaw]] that holds, or empty.
     std::string CameraYaw(const GateView& view);
+    // Whether one of the profile's other gates holds; `section` names it in the log.
+    bool Holds(const profile::Gate& g, const GateView& view, const char* section) { return !Check(g, view, section).empty(); }
 
 private:
     bool AllTruthy(const std::vector<MemberPath>& paths);

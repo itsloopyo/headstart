@@ -97,6 +97,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         public HeadSection Head = new HeadSection();
         public List<Scope> Scopes = new List<Scope>();
         public HideSection Hide;
+        public readonly List<PutAwaySection> PutAway = new List<PutAwaySection>();
         public WidescreenSection Widescreen;
         public StereoSection Stereo = new StereoSection();
         public VrSection Vr = new VrSection();

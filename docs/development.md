@@ -443,6 +443,10 @@ the world does. One of:
 - `[game] weapon = "world: <evidence>"` if the gun is drawn with the world's projection
 - `[game] weapon = "backend: <source file>: <how>"` if the backend's own code corrects it
 
+A game can keep what the player isn't holding just outside its own picture, where a turned head or a headset
+shows it. In the IL2CPP backend a `[[put_away]]` stops drawing it: `under` is the path to it, and the other
+keys are a `[[gate]]`'s, which holds while it's put away.
+
 Games known or suspected to get this wrong are on another list that should only shrink. A pre-release
 game with this unsettled has to say "held gun" in its `[game] prerelease`.
 

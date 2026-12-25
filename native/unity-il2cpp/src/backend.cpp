@@ -38,6 +38,7 @@
 #include "once_log.h"
 #include "player_seats.h"
 #include "pose_applier.h"
+#include "put_away.h"
 #include "runtime.h"
 #include "scopes.h"
 #include "stereo.h"
@@ -151,6 +152,13 @@ public:
                 },
                 mode_ != ApplyMode::ViewMatrix);
         body_ = std::make_unique<Body>(rt_, engine_, profile_, roots_);
+        if (!profile_.putAway.empty()) {
+            try {
+                putAway_ = std::make_unique<PutAway>(rt_, engine_, gates_, profile_.putAway, roots_);
+            } catch (const std::exception& e) {
+                log::Line("put away: what the player puts away stays drawn, as %s", e.what());
+            }
+        }
         if (profile_.firstPerson) firstPerson_ = std::make_unique<FirstPerson>(rt_, engine_, *body_, *profile_.firstPerson, roots_);
         std::string firstPersonOff;
         if (profile_.vrisingCamera) {
@@ -783,6 +791,34 @@ private:
         for (il::Object* cam : AppliedCameras()) Undo(cam);
     }
 
+    void FramePutAway(bool applying) {
+        if (!putAway_) return;
+        try {
+            putAway_->Frame(applying, CleanView());
+        } catch (const std::exception& e) {
+            DropPutAway(e.what());
+        } catch (const Il2CppExceptionWrapper& w) {
+            DropPutAway("a UnityEngine call threw " + il::Describe(static_cast<il::Object*>(w.ex)));
+        } catch (...) {
+            DropPutAway("a call to the game threw");
+        }
+    }
+
+    // Everything else goes on without it.
+    void DropPutAway(const std::string& why) {
+        log::Line("put away: what the player puts away is drawn from now on, as %s", why.c_str());
+        const std::unique_ptr<PutAway> dropped = std::move(putAway_);
+        // Each throw is over one renderer, which is let go of, so this comes to an end.
+        for (bool all = false; !all;) {
+            try {
+                dropped->Frame(false, CleanView());
+                all = true;
+            } catch (...) {
+                log::Line("put away: one part could not be drawn again and stays hidden");
+            }
+        }
+    }
+
     void Fail(const std::exception& e) {
         failed_ = true;
         log::Line("FATAL: %s; the backend stops and leaves the camera to the game", e.what());
@@ -793,6 +829,7 @@ private:
         Scopes::Wait(false);
         Scopes::Repeat(false);
         const std::vector<il::Object*> cams = AppliedCameras();
+        FramePutAway(false);
         // Fail runs inside a game call's handler, so what it throws would reach the game.
         try {
             if (vrising_) vrising_->Release();
@@ -1100,6 +1137,7 @@ private:
             flight_ = {};
             RestoreReticle();
             body_->HideOwnHead(false);
+            FramePutAway(false);
             return;
         }
         // A camera still carrying last frame's pose or GameFov (a render with no post) is put
@@ -1148,6 +1186,7 @@ private:
         pose::HeadPose head;
         const bool drawing = applier_.Last(head) && !vr_->Up();
         active_ = !inside_.Now() && (drawing || firstPerson || flying);
+        FramePutAway(active_ || inside_.Now());
         il::Object* animator = firstPerson && !firstPerson_->Section().gameEye ? firstPerson_->Animator() : nullptr;
         if (vrising_) GiveVRisingViews(drawing && !firstPerson && !flying, gameFov, location, rotation);
         if (inside_.Now()) {
@@ -1571,6 +1610,7 @@ private:
     std::unique_ptr<PlayerSeats> seats_;
     std::unique_ptr<Aim> aim_;
     std::unique_ptr<Body> body_;
+    std::unique_ptr<PutAway> putAway_;
     std::unique_ptr<FirstPerson> firstPerson_;
     std::unique_ptr<VRisingCamera> vrising_;
     std::unique_ptr<TrailmakersCamera> trailmakers_;

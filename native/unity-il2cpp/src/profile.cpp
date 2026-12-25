@@ -350,6 +350,18 @@ void ReadHide(Reader& r, Profile& p) {
     p.hide = Hide{std::move(under), std::move(names)};
 }
 
+void ReadPutAway(Reader& r, Profile& p) {
+    for (const toml::table* t : r.List("put_away")) {
+        PutAway a;
+        a.gate = ReadGate(r, *t);
+        const auto under = r.String(*t, "under");
+        if (!under) r.Fail("a [[put_away]] needs under: the path to what is put away");
+        a.under = ParsePath(r, *under, "[[put_away]] under");
+        if (a.gate.pvp || a.gate.cutscene) r.Fail("[[put_away]] " + *under + ": pvp and cutscene mark what holds the pose, which this does not");
+        p.putAway.push_back(std::move(a));
+    }
+}
+
 void ReadWidescreen(Reader& r, Profile& p) {
     const toml::table* t = r.Section("widescreen");
     if (!t) return;
@@ -531,6 +543,7 @@ Profile Parse(const std::string& text, const std::string& source) {
     ReadHead(r, p);
     ReadScopes(r, p);
     ReadHide(r, p);
+    ReadPutAway(r, p);
     ReadWidescreen(r, p);
     ReadStereo(r, p);
     ReadVr(r, p);
@@ -557,6 +570,7 @@ std::string Unsupported(const Profile& p) {
     if (p.players && p.firstPerson) return "[players] with [first_person] is not done by the IL2CPP backend yet";
     if (p.players && p.camera.path) return "[players] names every player's camera, player one's too, so [camera] path is not read; leave it out";
     if (p.players && p.hide) return "[players] with [hide] is not done by the IL2CPP backend yet (it would hide player one's head from every player)";
+    if (p.players && !p.putAway.empty()) return "[players] with [[put_away]] is not done by the IL2CPP backend yet (it would hide what one player put away from every player)";
     if (p.players && !p.camera.mirror.empty()) return "[players] with [camera] mirror is not done by the IL2CPP backend yet";
     if (p.players && !p.cameraYaw.empty()) return "[players] with [[camera_yaw]] is not done by the IL2CPP backend yet";
     if (p.players && p.weapon) return "[players] with [weapon] is not done by the IL2CPP backend yet";

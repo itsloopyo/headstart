@@ -3,6 +3,7 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -259,6 +260,10 @@ void SectionRefusals() {
     Refuses(kGame + "[hide]\nunder = \"Player.Instance\"\nnames = []\n", "[hide] names is an empty list");
     const p::Profile all = p::Parse(kGame + "[hide]\nunder = [\"Player.Head\", \"Player.Hat\"]\n", "hide.toml");
     CHECK(all.hide && all.hide->under.size() == 2 && all.hide->names.empty());
+    Refuses(kGame + "[[put_away]]\nkind = \"while_true\"\npath = \"Player.idle\"\n", "a [[put_away]] needs under");
+    Refuses(kGame + "[[put_away]]\nkind = \"while_true\"\npath = \"Player.idle\"\nunder = \"Player.gun\"\npvp = true\n", "[[put_away]] Player.gun: pvp and cutscene");
+    const p::Profile away = p::Parse(kGame + "[[put_away]]\nkind = \"while_true\"\npath = \"Player.idle\"\nunder = \"Player.gun\"\n", "put_away.toml");
+    CHECK(away.putAway.size() == 1 && away.putAway[0].under.text == "Player.gun" && away.gates.empty() && p::Unsupported(away).empty());
     Refuses(kGame + "[first_person]\nbone = \"Neck\"\n", "[first_person] needs body, the path to the character");
     Refuses(kGame + "[first_person]\nbody = \"Player.Instance\"\nbone = \"a.b(\"\n", "[first_person] bone: 'a.b('");
     Refuses(kGame + "[first_person]\nbody = \"Player.Instance\"\neye_offset_m = [1, 2]\n", "eye_offset_m must be [right, up, forward]");
@@ -518,6 +523,24 @@ void ViewfinderScenes() {
             if (lower(scene).find(lower(pattern)) != std::string::npos) return true;
         return false;
     };
+    // The camera, the photos and the generic item: each is drawn in every state that shows it, and never while
+    // the player holds nothing.
+    CHECK(vf.putAway.size() == 3);
+    const auto drawnIn = [&](std::size_t item, const std::string& state) {
+        const auto& values = vf.putAway.at(item).gate.values;
+        return std::find(values.begin(), values.end(), std::variant<double, std::string>(state)) != values.end();
+    };
+    const char* const states[] = {
+        "None", "Camera", "Photos", "Generic", "NoneToCamera", "NoneToPhotos", "CameraToNone", "PhotosToNone", "CameraToPhotos",
+        "PhotosToCamera", "NoneToCameraReceive", "PhotosToCameraReceive", "CameraToCameraAim", "CameraAim", "CameraAimToCamera",
+        "CameraFire", "NoneToPhotosReceive", "PhotosToPhotosReceive", "CameraToPhotosReceive", "PhotosToPhotosAim", "PhotosAim",
+        "PhotosAimToPhotos", "PhotosFire", "PhotosSwitch", "NoneToGenericReceive", "NoneToGeneric", "GenericToNone",
+        "GenericToGenericAim", "GenericAim", "GenericAimToGeneric"};
+    const char* const items[] = {"Camera", "Photos", "Generic"};
+    for (std::size_t i = 0; i < 3; ++i) {
+        CHECK(vf.putAway.at(i).gate.kind == p::Gate::Kind::UnlessEquals);
+        for (const char* state : states) CHECK(drawnIn(i, state) == (std::string(state).find(items[i]) != std::string::npos));
+    }
     const char* const levels[] = {
         "FG Battery Column Polish", "FG Battery Intro v2 Polish", "FG Battery Plate Flip Polish",
         "FG Boss Fight Polish", "FG Bridges Polish", "FG Broken Wire Alternate Polish",

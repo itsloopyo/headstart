@@ -127,6 +127,18 @@ else_main = true
         }
 
         [Fact]
+        public void Put_away_names_what_is_not_held_and_when()
+        {
+            const string gate = "schema = 1\n[[put_away]]\nkind = \"while_false\"\npath = \"Hand.held\"\n";
+            PutAwaySection a = Assert.Single(Profile.Parse(gate + "under = \"Hand.item\"\n", "w.toml").PutAway);
+            Assert.Equal(GateKind.WhileFalse, a.While.Kind);
+            Assert.NotNull(a.Under);
+            Assert.Empty(Profile.Parse("schema = 1\n", "w.toml").PutAway);
+            foreach (string bad in new[] { "", "under = \"Hand.item\"\npvp = true\n", "under = \"Hand.item\"\ncutscene = true\n" })
+                Assert.Throws<ProfileException>(() => Profile.Parse(gate + bad, "w.toml"));
+        }
+
+        [Fact]
         public void Weapon_names_the_cameras_that_draw_the_held_weapon()
         {
             Profile p = Profile.Parse("schema = 1\n[weapon]\ncameras = [\"Gun.Camera\", '$camera.transform.Find(\"Gun\")']\n", "w.toml");

@@ -297,6 +297,8 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
             if (profile.Apply.HoldFrame && _mode != ApplyMode.ViewMatrix)
                 throw new InvalidOperationException(profile.Source + ": [apply] hold = \"frame\" needs the view_matrix mode");
+            if (profile.PutAway.Count > 0)
+                throw new InvalidOperationException(profile.Source + ": [[put_away]] is done by the IL2CPP backend only, not the Mono host");
             if (profile.Weapon != null)
             {
                 if (profile.Weapon.Pass != null)

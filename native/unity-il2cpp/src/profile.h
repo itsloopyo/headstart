@@ -172,6 +172,12 @@ struct Hide {
     std::vector<std::string> names;
 };
 
+// [[put_away]]: what the player does not hold while `gate` holds, everything under `under`.
+struct PutAway {
+    Gate gate;
+    MemberPath under;
+};
+
 struct FirstPerson {
     // eye = "game": the game's own camera is the eye, put there by a [[module]]
     // (unity.vrising.camera or unity.trailmakers.camera); body, bone and eye_offset_m are not read.
@@ -302,6 +308,7 @@ struct Profile {
     Head head;
     std::vector<Scope> scopes;
     std::optional<Hide> hide;
+    std::vector<PutAway> putAway;
     std::optional<FirstPerson> firstPerson;
     std::optional<Players> players;
     std::optional<Widescreen> widescreen;

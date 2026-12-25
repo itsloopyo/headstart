@@ -3,6 +3,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <functional>
+#include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -13,6 +16,7 @@
 #include "player_loop.h"
 #include "spent.h"
 #include "stereo_layers.h"
+#include "switched_off.h"
 
 namespace {
 
@@ -434,6 +438,62 @@ void SpentTextures() {
     CHECK(spent.Empty());
 }
 
+// What the player puts away, of which the game itself has 3 switched off.
+void SwitchesOff() {
+    using Hold = std::unique_ptr<int, std::function<void(int*)>>;
+    std::multiset<int> held;
+    std::set<int> off{3}, gone, refuses;
+    std::vector<int> now{1, 2, 3}, told;
+    SwitchedOff<int, Hold> things({
+        [&](int t) {
+            held.insert(t);
+            return Hold(new int(t), [&](int* p) {
+                CHECK(held.contains(*p));
+                held.erase(held.find(*p));
+                delete p;
+            });
+        },
+        [&](int t) {
+            // Asking may have the garbage collector run, which takes what nothing holds.
+            for (int each : now) CHECK(held.contains(each));
+            return off.contains(t);
+        },
+        [&](int t, bool hide) {
+            CHECK(!gone.contains(t));
+            if (refuses.contains(t)) throw std::runtime_error("refused");
+            if (hide) off.insert(t);
+            else off.erase(t);
+        },
+        [&](int t) { return gone.contains(t); },
+    });
+    const auto look = [&] { things.Only(now, [&](int t) { told.push_back(t); }); };
+    look();
+    look();
+    CHECK(off == std::set({1, 2, 3}) && told == std::vector({1, 2}) && held == std::multiset({1, 2}));
+    // The game switches one on again, and it goes off again as the one it was.
+    off.erase(1);
+    look();
+    CHECK(off.contains(1) && told.size() == 2 && held.size() == 2);
+    // One is taken out of the thing and another put into it.
+    now = {2, 3, 4};
+    look();
+    CHECK(off == std::set({2, 3, 4}) && held == std::multiset({2, 4}));
+    // A level goes, and one of them with it.
+    gone = {2};
+    things.None();
+    CHECK(off == std::set({2, 3}) && held.empty());
+    things.None();
+
+    // One that cannot be switched on again is let go of once, and does not keep the others off (Backend::DropPutAway).
+    now = {5, 6, 7};
+    off.clear();
+    look();
+    refuses = {6};
+    CHECK(uht::test::Throws([&] { things.None(); }));
+    things.None();
+    CHECK(off == std::set({6}) && held.empty());
+}
+
 void Covers() {
     CHECK(CoverSquared(64 / 255.0f));
     CHECK(!CoverSquared(128 / 255.0f));
@@ -462,5 +522,6 @@ void RunStereoTests() {
     TemporalKinds();
     Paths();
     SpentTextures();
+    SwitchesOff();
     Covers();
 }
