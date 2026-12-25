@@ -15,6 +15,7 @@
 #include "field_way.h"
 #include "player_loop.h"
 #include "spent.h"
+#include "stereo_engine.h"
 #include "stereo_layers.h"
 #include "switched_off.h"
 
@@ -438,6 +439,22 @@ void SpentTextures() {
     CHECK(spent.Empty());
 }
 
+// Unity 6 gives a pointer for a handle: it goes back whole, and once.
+std::vector<il::GcHandle> g_freed;
+
+void Holds() {
+    il::Api api{};
+    api.gchandle_new = [](il::Object*, bool) -> il::GcHandle { return 0x1D2'3456'7898; };
+    api.gchandle_free = [](il::GcHandle h) { g_freed.push_back(h); };
+    il::Object object{};
+    {
+        GcHold first(api, &object), second = std::move(first), none;
+        none = std::move(second);
+        CHECK(g_freed.empty());
+    }
+    CHECK(g_freed == std::vector<il::GcHandle>{0x1D2'3456'7898});
+}
+
 // What the player puts away, of which the game itself has 3 switched off.
 void SwitchesOff() {
     using Hold = std::unique_ptr<int, std::function<void(int*)>>;
@@ -523,5 +540,6 @@ void RunStereoTests() {
     Paths();
     SpentTextures();
     SwitchesOff();
+    Holds();
     Covers();
 }

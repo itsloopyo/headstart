@@ -68,6 +68,10 @@ enum TypeCode : int {
     kSzArray = 0x1d,
 };
 
+// What keeps an object from the collector: a number of 32 bits in older Unity, a pointer in Unity 6 (read in 6000.3.9's
+// il2cpp_gchandle_free). Kept whole, either goes back to the runtime as it came.
+using GcHandle = std::uintptr_t;
+
 constexpr std::uint32_t kFieldStatic = 0x0010;
 constexpr std::uint32_t kFieldLiteral = 0x0040;
 constexpr std::uint32_t kMethodStatic = 0x0010;
@@ -121,8 +125,8 @@ struct Api {
     void* (*object_unbox)(Object*);
     Object* (*value_box)(Class*, void*);
     Object* (*object_new)(Class*);
-    std::uint32_t (*gchandle_new)(Object*, bool);
-    void (*gchandle_free)(std::uint32_t);
+    GcHandle (*gchandle_new)(Object*, bool);
+    void (*gchandle_free)(GcHandle);
     Object* (*runtime_invoke)(const Method*, void*, void**, Object**);
     void (*runtime_class_init)(Class*);
     String* (*string_new)(const char*);

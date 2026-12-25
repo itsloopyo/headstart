@@ -98,7 +98,7 @@ private:
 
     // The body drawn facing the view, the game's own rotation of it and the one written over that.
     il::Object* faced_ = nullptr;
-    std::uint32_t facedHandle_ = 0;
+    il::GcHandle facedHandle_ = 0;
     Quaternion facedOwn_{0, 0, 0, 1};
     Quaternion facedWritten_{0, 0, 0, 1};
 

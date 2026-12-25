@@ -59,7 +59,7 @@ private:
     // A bar turned off, held by a GC handle so the pointer stays good after the game destroys it.
     struct Off {
         il::Object* bar;
-        std::uint32_t handle;
+        il::GcHandle handle;
     };
     std::vector<Off> off_;
     // The last decision, kept while the screen reads too small to judge.

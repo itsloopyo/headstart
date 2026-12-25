@@ -33,7 +33,7 @@ public:
 
 private:
     const il::Api* api_ = nullptr;
-    std::uint32_t handle_ = 0;
+    il::GcHandle handle_ = 0;
 };
 
 // One member of the engine's, through whichever of the ways in engine_member.h this build has.
