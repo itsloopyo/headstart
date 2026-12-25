@@ -480,7 +480,7 @@ can. A `[[game]]` table there with `stereo = false` leaves its games out. Most g
 `screen_m` is how far away something is when it sits level with the screen, 1 metre by default: raise it
 in a game played from far above. `off = "<why>"` turns 3D off in a game where it can't be right, and the
 player sees your reason. In a Mono game `without` lists paths to the game's own components, each a Behaviour the
-game leaves on, that are off while 3D is drawn and inside a VR headset, such as an image effect on the HUD's camera
+game leaves on or a renderer feature of URP, that are off while 3D is drawn and inside a VR headset, such as an image effect on the HUD's camera
 whose picture hides the scene.
 
 **`[vr]`** (Unity, Unreal 4 and 5) is for standing inside the game with a VR headset on.

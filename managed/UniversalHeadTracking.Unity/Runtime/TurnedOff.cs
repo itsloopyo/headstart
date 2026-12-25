@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+using System;
 using System.Collections.Generic;
+using System.Reflection;
 using UniversalHeadTracking.Unity.Profiles;
 using UnityEngine;
 
 namespace UniversalHeadTracking.Unity.Runtime
 {
-    /// <summary>The game's own components that a profile names to be off for a while, and that are on again after.</summary>
+    /// <summary>
+    /// What a profile names of the game's own to be off for a while, and that is on again after: components, and the
+    /// renderer features of URP, which are switched by isActive and SetActive.
+    /// </summary>
     internal sealed class TurnedOff
     {
         private readonly string _who, _key, _why;
         private readonly IPathRoots _roots;
         private readonly TypeIndex _types;
         private readonly SaidOnce<string> _said = new SaidOnce<string>();
-        private readonly List<Behaviour> _off = new List<Behaviour>();
+        private readonly List<Switch> _off = new List<Switch>();
 
         /// <param name="who">What the log's lines start with.</param>
         /// <param name="key">The profile's key the paths come from.</param>
@@ -42,31 +47,66 @@ namespace UniversalHeadTracking.Unity.Runtime
                 if (_said.Add(path.ToString(), v.Detail)) Log.Line(_who + ": " + _key + " " + path + " unreadable: " + v.Detail);
                 return;
             }
-            if (!(v.Value is Behaviour b))
+            Switch s = Switch.Of(v.Value);
+            if (s == null)
             {
-                if (_said.Add("not a Behaviour", path.ToString()))
-                    Log.Line(_who + ": " + _key + " " + path + " reads a " + v.Value.GetType().FullName + ", not a Behaviour, so it is left as it is");
+                if (_said.Add("no switch", path.ToString()))
+                    Log.Line(_who + ": " + _key + " " + path + " reads a " + v.Value.GetType().FullName + ", neither a Behaviour nor a renderer feature, so it is left as it is");
                 return;
             }
-            if (!b.enabled) return;
-            b.enabled = false;
-            if (_off.Contains(b)) return;
-            _off.Add(b);
-            Log.Line(_who + ": " + b.GetType().FullName + " on " + b.name + " turned off (" + _key + " " + path + "), " + _why);
+            if (!s.On) return;
+            s.On = false;
+            if (_off.Exists(o => ReferenceEquals(o.Thing, s.Thing))) return;
+            _off.Add(s);
+            Log.Line(_who + ": " + s.Thing.GetType().FullName + " on " + s.Thing.name + " turned off (" + _key + " " + path + "), " + _why);
         }
 
         /// <summary>Turns back on every one that is still there, and answers how many.</summary>
         public int Restore()
         {
             int on = 0;
-            foreach (Behaviour b in _off)
+            foreach (Switch s in _off)
             {
-                if (MemberPath.IsNull(b)) continue;
-                b.enabled = true;
+                if (MemberPath.IsNull(s.Thing)) continue;
+                s.On = true;
                 on++;
             }
             _off.Clear();
             return on;
+        }
+
+        private sealed class Switch
+        {
+            public readonly UnityEngine.Object Thing;
+            private readonly PropertyInfo _isActive;
+            private readonly MethodInfo _setActive;
+
+            private Switch(UnityEngine.Object thing, PropertyInfo isActive, MethodInfo setActive)
+            {
+                Thing = thing;
+                _isActive = isActive;
+                _setActive = setActive;
+            }
+
+            /// <summary>Null where it has none.</summary>
+            public static Switch Of(object value)
+            {
+                if (value is Behaviour) return new Switch((Behaviour)value, null, null);
+                Type type = value.GetType();
+                PropertyInfo isActive = type.GetProperty("isActive", typeof(bool));
+                MethodInfo setActive = type.GetMethod("SetActive", new[] { typeof(bool) });
+                return value is ScriptableObject && isActive != null && setActive != null ? new Switch((ScriptableObject)value, isActive, setActive) : null;
+            }
+
+            public bool On
+            {
+                get => _isActive == null ? ((Behaviour)Thing).enabled : (bool)_isActive.GetValue(Thing, null);
+                set
+                {
+                    if (_isActive == null) ((Behaviour)Thing).enabled = value;
+                    else _setActive.Invoke(Thing, new object[] { value });
+                }
+            }
         }
     }
 }

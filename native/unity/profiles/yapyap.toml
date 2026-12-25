@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "YAPYAP"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 3834090, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-25, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "yapyap.exe"
 engine = "unity"
 steam = 3834090
@@ -33,6 +35,11 @@ mode = "view_matrix"
 [[module]]
 name = "unity.scene_on_canvas"
 image = "find(PixelPerfectScaler)._rawImage"
+
+# UICamera's renderer lays VHSPro over the whole screen, and its picture has no clear part left for the scene to show
+# through (read in game: all of the HUD's picture covers with it on, 2.5% of it with it off).
+[stereo]
+without = ['UnityEngine.GameObject.Find("UICamera").GetComponent(typeof(UnityEngine.Rendering.Universal.UniversalAdditionalCameraData)).scriptableRenderer.rendererFeatures.get_Item(0)']
 
 [reticle]
 elements = ["YAPYAP.UIManager.Instance.uiGame.crosshairRootObj"]
