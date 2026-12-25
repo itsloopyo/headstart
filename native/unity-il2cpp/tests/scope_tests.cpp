@@ -8,6 +8,7 @@
 
 #include "check.h"
 #include "scope_abi.h"
+#include "waiting_list.h"
 
 namespace {
 
@@ -104,9 +105,42 @@ void EachEye() {
         CHECK(refusal(m) == "[[scope]] Portals.LateUpdate can run once for each eye only if it takes nothing, answers nothing and is not static");
 }
 
+void WaitsForTheEyes() {
+    uht::unity::WaitingList<int> list;
+    for (const int i : {1, 2, 3}) list.Add(i);
+    std::string ran;
+    const auto note = [&](int i) { ran += std::to_string(i); };
+    list.Run(note);
+    list.Run(note);
+    CHECK(ran == "123123");
+
+    // The second ends VR, which forgets them all: the third is still run, and none after that.
+    ran.clear();
+    list.Run([&](int i) {
+        note(i);
+        if (i != 2) return;
+        list.Run(note);
+        list.Forget();
+    });
+    CHECK(ran == "123" && !list.Runs());
+    list.Run(note);
+    CHECK(ran == "123");
+
+    // One that throws ends the run.
+    list.Add(4);
+    CHECK(uht::test::Throws([&] { list.Run([](int) { throw std::runtime_error("no such method"); }); }));
+    CHECK(!list.Runs());
+    list.Run(note);
+    CHECK(ran == "1234");
+    list.Forget();
+    list.Run(note);
+    CHECK(ran == "1234");
+}
+
 }  // namespace
 
 void RunScopeTests() {
+    WaitsForTheEyes();
     Registers();
     WordCount();
     Floats();

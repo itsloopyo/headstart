@@ -9,7 +9,6 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
@@ -19,6 +18,7 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "stereo_engine.h"
+#include "waiting_list.h"
 
 namespace uht::unity {
 namespace {
@@ -56,10 +56,8 @@ struct Waiting {
     Word method;
     GcHold hold;
 };
-std::vector<Waiting> g_waiting;
+WaitingList<Waiting> g_waiting;
 bool g_wait = false;
-// What one of them calls does not wait for itself.
-bool g_runsWaiting = false;
 
 // The first call that changed something is logged, once per scope.
 void Tell(int slot, const char* what) {
@@ -143,8 +141,9 @@ double RealScope(Arg<Mask, 0> a, Arg<Mask, 1> b, Arg<Mask, 2> c, Arg<Mask, 3> d,
 
 template <int N>
 Word EachEyeScope(Word self, Word method, Word c, Word d, Word e, Word f, Word g, Word h) {
-    if (g_wait && !g_runsWaiting) {
-        g_waiting.push_back({N, self, method, GcHold(g_rt->Api(), reinterpret_cast<il::Object*>(self))});
+    // What one that waited calls does not wait for itself.
+    if (g_wait && !g_waiting.Runs()) {
+        g_waiting.Add({N, self, method, GcHold(g_rt->Api(), reinterpret_cast<il::Object*>(self))});
         return 0;
     }
     return WordScope<N, 0>(self, method, c, d, e, f, g, h);
@@ -283,10 +282,8 @@ void Scopes::Wait(bool wait) { g_wait = wait; }
 bool Scopes::Waits() { return g_wait; }
 
 void Scopes::RunWaiting(const std::function<void(bool centred)>& centreLens) {
-    if (std::exchange(g_runsWaiting, true)) return;
-    const std::unique_ptr<bool, void (*)(bool*)> over(&g_runsWaiting, [](bool* runs) { *runs = false; });
-    for (const Waiting& w : g_waiting) {
-        if (rt_.Destroyed(reinterpret_cast<il::Object*>(w.self))) continue;
+    g_waiting.Run([&](const Waiting& w) {
+        if (rt_.Destroyed(reinterpret_cast<il::Object*>(w.self))) return;
         const bool centred = centreLens && g_slots[w.slot].scope->fillsView;
         if (centred) centreLens(true);
         try {
@@ -300,10 +297,10 @@ void Scopes::RunWaiting(const std::function<void(bool centred)>& centreLens) {
                           il::Describe(static_cast<il::Object*>(e.ex)).c_str());
         }
         if (centred) centreLens(false);
-    }
+    });
 }
 
-void Scopes::ForgetWaiting() { g_waiting.clear(); }
+void Scopes::ForgetWaiting() { g_waiting.Forget(); }
 
 void Scopes::Update() {
     if (pending_.empty() || GetTickCount64() < nextTry_) return;
