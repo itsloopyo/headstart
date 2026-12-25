@@ -60,10 +60,13 @@ namespace UniversalHeadTracking.Unity
             _scopes.Wait = DrawsEachEye;
         }
 
+        // Why a game that its own module draws for each eye has no 3D and no VR, or null.
+        private string _noComposer;
+
         private string RefuseVr()
         {
             string pipeline = CameraRig.RenderPipelineName();
-            return (pipeline == null ? null : Vr.RefusePipeline(pipeline)) ?? _profile.NoInside;
+            return (pipeline == null ? null : Vr.RefusePipeline(pipeline)) ?? _profile.NoInside ?? _noComposer;
         }
 
         // Before any camera draws.

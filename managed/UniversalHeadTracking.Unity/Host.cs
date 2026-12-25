@@ -188,6 +188,7 @@ namespace UniversalHeadTracking.Unity
             if (_modules.Count > 0 || _players.Exists(p => (p.Aim != null && p.Aim.MovesParts) || p.Rig.PosesAtTick)) WatchEndOfFrame();
             LogFeatures();
             var composer = _modules.Find(m => m is IComposer) as IComposer;
+            _profile.Stereo.Off = _profile.Stereo.Off ?? _noComposer;
             _stereo = Stereo.Create(_profile.Stereo, transform, _types);
             if (_stereo != null)
             {
@@ -335,6 +336,7 @@ namespace UniversalHeadTracking.Unity
                 catch (Exception e) when (module is IComposer)
                 {
                     Log.Line("module: " + m.Name + " not started, so this game has no 3D and no VR inside it, and head tracking goes on: " + (e.InnerException ?? e));
+                    _noComposer = "what draws this game for each eye did not start";
                     continue;
                 }
                 _modules.Add(module);
