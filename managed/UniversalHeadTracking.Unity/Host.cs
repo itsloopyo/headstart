@@ -328,7 +328,15 @@ namespace UniversalHeadTracking.Unity
                     Rig = _rig,
                     Host = this,
                 });
-                module.Start();
+                try
+                {
+                    module.Start();
+                }
+                catch (Exception e) when (module is IComposer)
+                {
+                    Log.Line("module: " + m.Name + " not started, so this game has no 3D and no VR inside it, and head tracking goes on: " + (e.InnerException ?? e));
+                    continue;
+                }
                 _modules.Add(module);
                 Log.Line("module: " + m.Name + " started");
             }
