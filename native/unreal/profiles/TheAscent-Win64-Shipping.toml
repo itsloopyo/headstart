@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "The Ascent"
 local_players = "split: the Steam store page lists Shared/Split Screen Co-op (app 979690, read 2026-12-03); native/unreal/src/ascent_coop.cpp splits the screen while a player is in first person"
+# Both eyes' pictures captured in play on 2026-12-25, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "TheAscent-Win64-Shipping.exe"
 steam = 979690
 # What becomes of the crosshair (reticle audit 2026-11-05).
