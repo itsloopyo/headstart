@@ -231,5 +231,17 @@ namespace UniversalHeadTracking.Unity.Tests
         [InlineData(-0.2f, 1.3f)]
         public void The_low_edge_of_a_lens_is_where_it_was_made_to_be(float low, float high) =>
             Assert.Equal(-low, StereoLayers.LowEdge(Scale(low, high), Shift(low, high)), 5);
+
+        // The head leans to the right of a panel, which it then sees further to its left than to its right.
+        [Fact]
+        public void A_mark_placed_for_a_centred_lens_is_taken_to_the_same_direction_through_the_other()
+        {
+            const float low = -0.5f, high = 0.3f, tan = 0.5f;
+            float scale = Scale(low, high), shift = Shift(low, high);
+            Assert.Equal(0.25f, StereoLayers.FromCentred(0f, tan, scale, shift), 5);
+            Assert.Equal(-1f, StereoLayers.FromCentred(low / tan, tan, scale, shift), 5);
+            Assert.Equal(1f, StereoLayers.FromCentred(high / tan, tan, scale, shift), 5);
+            Assert.Equal(0.4f, StereoLayers.FromCentred(0.4f, tan, Scale(-tan, tan), Shift(-tan, tan)), 5);
+        }
     }
 }

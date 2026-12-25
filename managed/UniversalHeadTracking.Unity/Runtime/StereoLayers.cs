@@ -44,6 +44,12 @@ namespace UniversalHeadTracking.Unity.Runtime
         public static float LowEdge(float scale, float shift) => (1f - shift) / scale;
 
         /// <summary>
+        /// Where a lens has what one that is centred has at `at` of its picture, both from -1 to 1. `tan` is of half the
+        /// centred one's field, `scale` and `shift` are the other's m00 and m02, or m11 and m12.
+        /// </summary>
+        public static float FromCentred(float at, float tan, float scale, float shift) => scale * at * tan - shift;
+
+        /// <summary>
         /// The last HUD camera that draws between two of the scene's (The Forest's, under the camera of
         /// its prompts), with the depth at which it draws over them all instead; -1 when there is none.
         /// One that has no camera with depth beneath it is a background and stays where it is.

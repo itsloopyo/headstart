@@ -14,7 +14,9 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
     /// from the clean camera. Every marker is taken back to the direction it marks, put 30 m out
     /// along it and projected through the clean and the tracked view; it moves by the difference,
     /// so a marker off the middle moves as it should and no head pose moves nothing.
-    /// Inside a VR headset the profile's on_hud scope has the game place them for the HUD's panel.
+    /// Inside a VR headset the profile's on_hud scope has the game place them for the HUD's panel. It reads the field of
+    /// view and no lens, so it takes the panel to be in the middle of what the head sees, and a head that leans has it to
+    /// a side: the markers are taken from there to where they are on it, and the arrows at the edge stay.
     /// </summary>
     [Module("unity.subnautica.hud")]
     public sealed class SubnauticaHud : Module
@@ -22,15 +24,19 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         private const float PingDistance = 30f;
         private const float CanvasLookSeconds = 1f;
         private const float OffScreenWidths = 10f;
+        private const float AtEdge = 0.5f;
 
         private MemberPath _pingCanvasPath;
+        private MemberPath _paddingPath;
         private RectTransform _pingCanvas;
+        private float _padding;
         private float _nextLook;
 
         public override void Start()
         {
             Context.Reader.OnlyKeys(Context.Settings, "[[module]] unity.subnautica.hud", "name");
             _pingCanvasPath = MemberPath.Parse("find(uGUI_Pings).pingCanvas");
+            _paddingPath = MemberPath.Parse("find(uGUI_Pings).padding");
             Canvas.willRenderCanvases += OnWillRenderCanvases;
         }
 
@@ -41,8 +47,10 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             if (_pingCanvas != null || Time.unscaledTime < _nextLook) return;
             _nextLook = Time.unscaledTime + CanvasLookSeconds;
             PathValue v = _pingCanvasPath.Evaluate(Context.Roots, Context.Types);
-            if (!v.Ok) return;
+            PathValue padding = _paddingPath.Evaluate(Context.Roots, Context.Types);
+            if (!v.Ok || !padding.Ok) return;
             _pingCanvas = (RectTransform)v.Value;
+            _padding = Convert.ToSingle(padding.Value);
             Log.Line("subnautica: ping canvas " + _pingCanvas.name + " follows the head pose");
         }
 
@@ -52,11 +60,16 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         {
             CameraRig rig = Context.Rig;
             Camera cam = rig.Camera;
-            if (_pingCanvas == null || cam == null || rig.Inside || !rig.Active) return;
+            if (_pingCanvas == null || cam == null || !(rig.Inside || rig.Active)) return;
             Rect rect = _pingCanvas.rect;
             float halfWidth = rect.width * 0.5f;
             float halfHeight = rect.height * 0.5f;
             if (halfWidth <= 0f || halfHeight <= 0f) return;
+            if (rig.Inside)
+            {
+                PlaceOnPanel(rig.SeenInside(true), cam, halfWidth, halfHeight);
+                return;
+            }
 
             rig.Clean(out Vector3 eye, out Quaternion rotation);
             Matrix4x4 projection = cam.projectionMatrix;
@@ -87,6 +100,26 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
                 ping.anchoredPosition = new Vector2(
                     at.x + (t.x / t.w - c.x / c.w) * halfWidth,
                     at.y + (t.y / t.w - c.y / c.w) * halfHeight);
+            }
+        }
+
+        private void PlaceOnPanel(CameraRig.Sight sight, Camera cam, float halfWidth, float halfHeight)
+        {
+            Matrix4x4 lens = sight.Lens(cam.nearClipPlane, cam.farClipPlane);
+            float tanV = Mathf.Tan(sight.Field * 0.5f * Mathf.Deg2Rad);
+            float tanH = tanV * cam.aspect;
+            float right = halfWidth - _padding;
+            float top = halfHeight - _padding;
+            for (int i = 0; i < _pingCanvas.childCount; i++)
+            {
+                RectTransform ping = _pingCanvas.GetChild(i) as RectTransform;
+                if (ping == null || !ping.gameObject.activeInHierarchy) continue;
+                float x = ping.anchoredPosition.x - halfWidth;
+                float y = ping.anchoredPosition.y - halfHeight;
+                if (Mathf.Abs(x) > right - AtEdge || Mathf.Abs(y) > top - AtEdge) continue;
+                x = StereoLayers.FromCentred(x / halfWidth, tanH, lens.m00, lens.m02) * halfWidth;
+                y = StereoLayers.FromCentred(y / halfHeight, tanV, lens.m11, lens.m12) * halfHeight;
+                ping.anchoredPosition = new Vector2(halfWidth + Mathf.Clamp(x, -right, right), halfHeight + Mathf.Clamp(y, -top, top));
             }
         }
     }
