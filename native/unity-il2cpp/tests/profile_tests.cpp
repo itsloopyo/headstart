@@ -323,6 +323,7 @@ void StereoSection() {
     CHECK(none.stereo.screenM == 1 && !none.stereo.off);
     const p::Profile set = p::Parse(kGame + "[stereo]\nscreen_m = 2.5\noff = \"a 2D game\"\n", "test.toml");
     CHECK(set.stereo.screenM == 2.5 && set.stereo.off == "a 2D game");
+    CHECK(set.stereo.ScreenAt(false) == 2.5 && set.stereo.ScreenAt(true) == 1);
     CHECK(p::Unsupported(set).empty());
     Refuses(kGame + "[stereo]\nscreen_m = 0\n", "[stereo] screen_m must be above 0");
     Refuses(kGame + "[stereo]\nscreen_m = -1\n", "[stereo] screen_m must be above 0");

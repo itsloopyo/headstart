@@ -25,7 +25,7 @@ namespace UniversalHeadTracking.Unity
         private static readonly PropertyInfo Path = typeof(Camera).GetProperty("renderingPath");
 
         private readonly Transform _under;
-        private readonly double _screenM;
+        private readonly StereoSection _section;
         private readonly StereoPictures _pictures;
         private readonly TypeIndex _types;
         // Made with the first frame that is drawn in 3D.
@@ -96,7 +96,7 @@ namespace UniversalHeadTracking.Unity
 
         private Stereo(StereoSection section, Transform under, TypeIndex types, StereoPictures pictures)
         {
-            _screenM = section.ScreenM;
+            _section = section;
             _under = under;
             _types = types;
             _pictures = pictures;
@@ -153,13 +153,16 @@ namespace UniversalHeadTracking.Unity
             throw new MissingMemberException("UnityEngine." + type, names[0]);
         }
 
-        /// <summary>After every LateUpdate and before any camera draws.</summary>
-        public void BeginFrame()
+        /// <summary>
+        /// After every LateUpdate and before any camera draws. `atEye`: the view is at the character's eye or on its way,
+        /// which the game's own camera, that screen_m is for, is not.
+        /// </summary>
+        public void BeginFrame(bool atEye)
         {
             // The last frame's, where it never came to its end.
             GiveBack();
             _tookLeft = false;
-            _slot = Begin((float)_screenM, out _plan);
+            _slot = Begin((float)_section.ScreenAt(atEye), out _plan);
             if (_slot < 0)
             {
                 Rest();

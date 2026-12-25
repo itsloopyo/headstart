@@ -45,7 +45,7 @@ public:
     bool SecondEye() const { return secondEye_; }
 
     // Once a frame, on a tick that does not wait. `start` runs once, before the first frame in 3D.
-    void BeginFrame(const std::function<void()>& start);
+    void BeginFrame(bool atEye, const std::function<void()>& start);
     // No frame in 3D, as a VR headset has the picture. What 3D holds goes back.
     void Rest();
     // Where the crosshair is in the left eye's picture, 0 to 1 from the top left, and how far off what it is on is.
@@ -67,7 +67,7 @@ public:
     void Stop();
 
 private:
-    Stereo(Runtime& rt, Engine& engine, FrameEnds& ends, StereoEngine calls, double screenM, const std::string& renderer, const std::string& pipeline);
+    Stereo(Runtime& rt, Engine& engine, FrameEnds& ends, StereoEngine calls, const profile::Stereo& section, const std::string& renderer, const std::string& pipeline);
 
     void Off();
     void GiveBack();
@@ -87,7 +87,7 @@ private:
     FrameEnds& ends_;
     const StereoEngine calls_;
     StereoPictures pictures_;
-    const double screenM_;
+    const profile::Stereo section_;
     const bool scriptable_;
     // It sets a camera's view up before it says the camera is about to draw, so the eye is moved ahead of that.
     const bool hdrp_;

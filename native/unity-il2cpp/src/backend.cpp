@@ -579,7 +579,7 @@ private:
             stereo_ = Stereo::Create(rt_, engine_, frameEnds_, profile_.stereo, RendererName(), pipeline_);
         }
         InStereo([this](Stereo& s) {
-            s.BeginFrame([this] {
+            s.BeginFrame(firstPersonView_ || flying_, [this] {
                 if (!markerStarted_) StartMarker();
             });
         });

@@ -100,6 +100,9 @@ namespace UniversalHeadTracking.Unity
             Log.Line("hotkey: first person " + (on ? "on" : "off"));
         }
 
+        // The view is at the character's eye, or on its way there or back.
+        private bool _atEye;
+
         private void Frame()
         {
             float dt = Engine.UnscaledDeltaTime;
@@ -147,6 +150,7 @@ namespace UniversalHeadTracking.Unity
             if (scene == null) _settingFovBase = zoomBase;
             _rig.SettingFovBase = _settingFovBase;
             bool firstPerson = Present(one, cam, head, drawing, firstPersonHeld, out bool flying);
+            _atEye = firstPerson || flying;
 
             // Compared before the line is built, so a frame in a menu makes no string.
             string clean = drawing && reason == null ? null : reason ?? "easing off";

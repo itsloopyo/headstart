@@ -150,6 +150,9 @@ else_main = true
             Assert.Null(none.Off);
             StereoSection s = Profile.Parse("schema = 1\n[stereo]\nscreen_m = 2.5\noff = \"a 2D game\"\n", "s.toml").Stereo;
             Assert.Equal(2.5, s.ScreenM);
+            Assert.Equal(2.5, s.ScreenAt(false));
+            Assert.Equal(1.0, s.ScreenAt(true));
+            Assert.Equal(0.5, new StereoSection { ScreenM = 0.5 }.ScreenAt(true));
             Assert.Equal("a 2D game", s.Off);
             Assert.Empty(s.Without);
             MemberPath without = Assert.Single(Profile.Parse("schema = 1\n[stereo]\nwithout = [\"Game.Hud.vignette\"]\n", "s.toml").Stereo.Without);

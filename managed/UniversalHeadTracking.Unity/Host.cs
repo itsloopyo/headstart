@@ -522,7 +522,7 @@ namespace UniversalHeadTracking.Unity
 
         private void BeginStereo(Stereo s)
         {
-            s.BeginFrame();
+            s.BeginFrame(_atEye);
             if (!s.KeepsView && _scopes.Wait)
             {
                 _scopes.FinishWaiting();

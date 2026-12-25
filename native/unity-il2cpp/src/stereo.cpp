@@ -37,7 +37,7 @@ std::unique_ptr<Stereo> Stereo::Create(Runtime& rt, Engine& engine, FrameEnds& e
             StereoEngine calls(rt, engine);
             RequireFrameEnds(rt, !pipeline.empty());
             if (calls.Missing().empty()) {
-                made.reset(new Stereo(rt, engine, ends, std::move(calls), section.screenM, renderer, pipeline));
+                made.reset(new Stereo(rt, engine, ends, std::move(calls), section, renderer, pipeline));
                 why = made->pictures_.Refused();
                 if (!why.empty()) made.reset();
             } else {
@@ -54,13 +54,13 @@ std::unique_ptr<Stereo> Stereo::Create(Runtime& rt, Engine& engine, FrameEnds& e
     return made;
 }
 
-Stereo::Stereo(Runtime& rt, Engine& engine, FrameEnds& ends, StereoEngine calls, double screenM, const std::string& renderer, const std::string& pipeline)
+Stereo::Stereo(Runtime& rt, Engine& engine, FrameEnds& ends, StereoEngine calls, const profile::Stereo& section, const std::string& renderer, const std::string& pipeline)
     : rt_(rt),
       engine_(engine),
       ends_(ends),
       calls_(std::move(calls)),
       pictures_(rt, calls_, renderer),
-      screenM_(screenM),
+      section_(section),
       scriptable_(!pipeline.empty()),
       hdrp_(pipeline.find("HDRenderPipeline") != std::string::npos),
       screen_(rt, engine, calls_) {
@@ -69,7 +69,7 @@ Stereo::Stereo(Runtime& rt, Engine& engine, FrameEnds& ends, StereoEngine calls,
     stacks_ = std::make_unique<CameraStacks>(rt, engine, calls_, "3d");
 }
 
-void Stereo::BeginFrame(const std::function<void()>& start) {
+void Stereo::BeginFrame(bool atEye, const std::function<void()>& start) {
     // The last frame's, where it never came to its end.
     GiveBack();
     tookLeft_ = false;
@@ -82,7 +82,7 @@ void Stereo::BeginFrame(const std::function<void()>& start) {
             if (scriptable_) WatchPipelineEnd(rt_);
             pictures_.Show();
         }
-        if (ends_.Ready()) plan = pictures_.Begin(screenM_);
+        if (ends_.Ready()) plan = pictures_.Begin(section_.ScreenAt(atEye));
     }
     if (!plan) {
         Off();

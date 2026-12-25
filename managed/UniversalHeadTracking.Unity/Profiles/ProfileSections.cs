@@ -477,7 +477,10 @@ namespace UniversalHeadTracking.Unity.Profiles
     public sealed class StereoSection
     {
         /// <summary>screen_m: how far off, in the game's own metres, what sits on the screen itself is. Nearer stands out of it.</summary>
-        public double ScreenM = 1;
+        public double ScreenM = AtEyeM;
+        /// <summary>The same from the character's eye, where hands and walls are closer than anything a camera far off sees.</summary>
+        private const double AtEyeM = 1;
+        public double ScreenAt(bool atEye) => atEye ? Math.Min(ScreenM, AtEyeM) : ScreenM;
         /// <summary>off: why 3D is not drawn in this game, or null.</summary>
         public string Off;
         /// <summary>without: the game's own components that are off while 3D is drawn, and inside a VR headset.</summary>

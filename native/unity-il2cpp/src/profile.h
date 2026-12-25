@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -185,7 +186,10 @@ struct FirstPerson {
 // [stereo]: how the game is drawn in 3D.
 struct Stereo {
     // How far off, in the game's own metres, what sits on the screen itself is. Nearer stands out of it.
-    double screenM = 1;
+    double screenM = kAtEyeM;
+    double ScreenAt(bool atEye) const { return atEye ? std::min(screenM, kAtEyeM) : screenM; }
+    // The most `screenM` is from the character's eye, where hands and walls are closer than anything a camera far off sees.
+    static constexpr double kAtEyeM = 1;
     // Why this game is not drawn in 3D; none lets it be.
     std::optional<std::string> off;
 };
