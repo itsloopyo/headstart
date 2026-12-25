@@ -73,4 +73,7 @@ and film grain it knows, which are drawn for a flat picture, and URP's Panini pr
 4 or 5 game it's the vignette, colour fringes, lens flares and dirt, film grain, motion blur and depth of
 field.
 
+Once VR has been on in an Unreal Engine 4 or 5 game, a frame limit you change in the game's own menu may do
+nothing until you restart the game.
+
 In `settings.toml` these are under `[vr]`.
