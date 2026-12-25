@@ -16,6 +16,7 @@ namespace UniversalHeadTracking.Unity.Tests
             public object Thing => this;
             public string Name => "Main Camera";
             public bool On { get; set; } = true;
+            public bool OnlyAFlag { get; set; }
         }
 
         // $camera is there only while the camera is on, as Unity's Camera.main is.
@@ -91,6 +92,45 @@ namespace UniversalHeadTracking.Unity.Tests
             Frame();
             Assert.True(_effect.On);
             Assert.False(next.On);
+        }
+
+        [Fact]
+        public void A_flag_the_game_turns_off_while_VR_is_on_is_off_after_it()
+        {
+            _effect.OnlyAFlag = true;
+            Frame();
+            Assert.False(_effect.On);
+            _without.AfterFrame();
+            Assert.True(_effect.On);
+            _effect.On = false;
+            Frame();
+            _without.AfterFrame();
+            Assert.Equal(0, _without.Restore());
+            Assert.False(_effect.On);
+        }
+
+        [Fact]
+        public void A_flag_the_game_turns_on_while_VR_is_on_is_off_as_the_eyes_draw_and_on_after_it()
+        {
+            _effect.OnlyAFlag = true;
+            _effect.On = false;
+            Frame();
+            _without.AfterFrame();
+            _effect.On = true;
+            Frame();
+            Assert.False(_effect.On);
+            Assert.Equal(1, _without.Restore());
+            Assert.True(_effect.On);
+        }
+
+        // Turning a component on and off runs the game's OnEnable and OnDisable.
+        [Fact]
+        public void A_component_stays_off_between_frames()
+        {
+            Frame();
+            _without.AfterFrame();
+            Assert.False(_effect.On);
+            Assert.Equal(1, _without.Restore());
         }
 
         [Fact]

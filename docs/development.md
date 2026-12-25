@@ -512,7 +512,8 @@ the eyes of a headset, or at all while 3D is on. It's for a script that has the 
 its own and then puts that on the screen, as a render scale setting may: name both the method that does the one and
 the other.
 `without` is `[stereo]`'s for a VR headset only: for a script that takes the scene's camera off the texture an eye
-is drawn into, for example.
+is drawn into, for example. A renderer feature of URP is off only as the eyes are drawn, so the game can go on
+switching it itself.
 
 In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, and `off = "<why>"` keeps the
 player out of a game where it can't be right. `crosshair` lists which entries of `[reticle]` `widget` and `name`

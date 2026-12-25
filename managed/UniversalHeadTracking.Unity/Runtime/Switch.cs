@@ -35,6 +35,8 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         public string Name => _thing.name;
 
+        public bool OnlyAFlag => _isActive != null;
+
         public bool On
         {
             get => _isActive == null ? ((Behaviour)_thing).enabled : (bool)_isActive.GetValue(_thing, null);

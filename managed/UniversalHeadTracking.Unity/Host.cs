@@ -737,6 +737,8 @@ namespace UniversalHeadTracking.Unity
                 else FinishEachEye();
                 try
                 {
+                    _without?.AfterFrame();
+                    _withoutInside?.AfterFrame();
                     foreach (Player p in _players) p.Aim?.AfterFrame();
                     EachRig((r, _) => r.TakeOffLeftover(), 0);
                     foreach (Module m in _modules) m.AfterRender();

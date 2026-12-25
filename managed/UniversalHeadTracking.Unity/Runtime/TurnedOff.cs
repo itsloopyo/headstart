@@ -13,6 +13,8 @@ namespace UniversalHeadTracking.Unity.Runtime
         object Thing { get; }
         string Name { get; }
         bool On { get; set; }
+        /// <summary>Switching it runs none of the game's code, so it can be done twice a frame.</summary>
+        bool OnlyAFlag { get; }
     }
 
     /// <summary>
@@ -29,6 +31,8 @@ namespace UniversalHeadTracking.Unity.Runtime
         // What each of the paths named when they were last read, null where it is nothing with a switch.
         private readonly ISwitch[] _named;
         private readonly List<ISwitch> _off = new List<ISwitch>();
+        // Those of _off that are off because of this and not because the game has them so.
+        private readonly List<ISwitch> _held = new List<ISwitch>();
         private readonly Func<object, ISwitch> _switchOf;
 
         /// <param name="paths">What the profile names.</param>
@@ -85,21 +89,40 @@ namespace UniversalHeadTracking.Unity.Runtime
         private void TurnOff(ISwitch s, MemberPath path)
         {
             s.On = false;
+            if (!_held.Exists(o => ReferenceEquals(o.Thing, s.Thing))) _held.Add(s);
             if (_off.Exists(o => ReferenceEquals(o.Thing, s.Thing))) return;
             _off.Add(s);
             Log.Line(_who + ": " + s.Thing.GetType().FullName + " on " + s.Name + " turned off (" + _key + " " + path + "), " + _why);
         }
 
-        /// <summary>Turns back on every one that is still there, and answers how many.</summary>
+        /// <summary>
+        /// Once the frame is drawn: those that are only a flag are on again until the next Hold, so the game finds them as it
+        /// left them and one that it turns off itself stays off. PEAK's binoculars turn the renderer feature with their mask
+        /// off when they are lowered, and with it held off all through VR the mask was on the flat screen afterwards.
+        /// </summary>
+        public void AfterFrame()
+        {
+            for (int i = _held.Count - 1; i >= 0; i--)
+            {
+                ISwitch s = _held[i];
+                bool there = !MemberPath.IsNull(s.Thing);
+                if (there && !s.OnlyAFlag) continue;
+                if (there) s.On = true;
+                _held.RemoveAt(i);
+            }
+        }
+
+        /// <summary>Turns back on every one that is held off and still there, and answers how many.</summary>
         public int Restore()
         {
             int on = 0;
-            foreach (ISwitch s in _off)
+            foreach (ISwitch s in _held)
             {
                 if (MemberPath.IsNull(s.Thing)) continue;
                 s.On = true;
                 on++;
             }
+            _held.Clear();
             _off.Clear();
             return on;
         }
