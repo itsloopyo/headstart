@@ -84,6 +84,8 @@ namespace UniversalHeadTracking.Unity
         private FirstPersonControls _controls;
         private FirstPersonHolds _holds;
         private Stereo _stereo;
+        // [stereo] without and [vr] without.
+        private TurnedOff _without, _withoutInside;
         private Vr _vr;
 #if UHT_DEV_INPUT
         private DevCalls _devCalls;
@@ -189,6 +191,8 @@ namespace UniversalHeadTracking.Unity
             LogFeatures();
             var composer = _modules.Find(m => m is IComposer) as IComposer;
             _profile.Stereo.Off = _profile.Stereo.Off ?? _noComposer;
+            _without = new TurnedOff("3d", "[stereo] without", "while both eyes are drawn", this, _types);
+            _withoutInside = new TurnedOff("vr", "[vr] without", "inside a headset", this, _types);
             _stereo = Stereo.Create(_profile.Stereo, transform, _types);
             if (_stereo != null)
             {
@@ -676,6 +680,10 @@ namespace UniversalHeadTracking.Unity
                     foreach (Module m in _modules) m.BeforeRender();
                     if (_vr.Up) InVr(h => h.PrepareVr());
                     else InStereo((s, h) => h.BeginStereo(s), this);
+                    if (_vr.Up || (_stereo != null && _stereo.On)) _without.Hold(_profile.Stereo.Without);
+                    else _without.Restore();
+                    if (_vr.Up) _withoutInside.Hold(_profile.Vr.Without);
+                    else _withoutInside.Restore();
                 }
             }
             catch (Exception e)
@@ -724,6 +732,8 @@ namespace UniversalHeadTracking.Unity
         private void OnDestroy()
         {
             UnhookFrameTick();
+            _without?.Restore();
+            _withoutInside?.Restore();
             _stereo?.Dispose();
             _vr?.Dispose();
             // First, so a throw below cannot leave the head shrunk for a later host to save as its size.

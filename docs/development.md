@@ -479,7 +479,9 @@ apply from the next frame.
 can. A `[[game]]` table there with `stereo = false` leaves its games out. Most games need nothing here.
 `screen_m` is how far away something is when it sits level with the screen, 1 metre by default: raise it
 in a game played from far above. `off = "<why>"` turns 3D off in a game where it can't be right, and the
-player sees your reason.
+player sees your reason. In a Mono game `without` lists paths to the game's own components, each a Behaviour the
+game leaves on, that are off while 3D is drawn and inside a VR headset, such as an image effect on the HUD's camera
+whose picture hides the scene.
 
 **`[vr]`** (Unity, Unreal 4 and 5) is for standing inside the game with a VR headset on.
 
@@ -493,6 +495,8 @@ A `[[scope]]` with `each_eye = true` runs its method once for each eye, with the
 not where the game calls it. It's for a method that places other cameras by the player's, as portals do.
 Add `fills_view = true` for one that lays something across the camera's whole picture, such as fog on a quad:
 an eye doesn't look at the middle of its picture, so the method sees a wider view that is centred on the eye.
+`without` is `[stereo]`'s for a VR headset only: for a script that takes the scene's camera off the texture an eye
+is drawn into, for example.
 
 In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, and `off = "<why>"` keeps the
 player out of a game where it can't be right. `crosshair` lists which entries of `[reticle]` `widget` and `name`

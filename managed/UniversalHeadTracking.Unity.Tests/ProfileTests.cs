@@ -151,8 +151,20 @@ else_main = true
             StereoSection s = Profile.Parse("schema = 1\n[stereo]\nscreen_m = 2.5\noff = \"a 2D game\"\n", "s.toml").Stereo;
             Assert.Equal(2.5, s.ScreenM);
             Assert.Equal("a 2D game", s.Off);
-            foreach (string bad in new[] { "screen_m = 0", "screen_m = -1", "screen_m = \"far\"", "off = \" \"", "depth = 2" })
+            Assert.Empty(s.Without);
+            MemberPath without = Assert.Single(Profile.Parse("schema = 1\n[stereo]\nwithout = [\"Game.Hud.vignette\"]\n", "s.toml").Stereo.Without);
+            Assert.Equal("Game.Hud.vignette", without.ToString());
+            foreach (string bad in new[] { "screen_m = 0", "screen_m = -1", "screen_m = \"far\"", "off = \" \"", "depth = 2", "without = 3" })
                 Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[stereo]\n" + bad + "\n", "s.toml"));
+        }
+
+        [Fact]
+        public void Vr_lists_what_is_off_in_a_headset()
+        {
+            Assert.Empty(Profile.Parse("schema = 1\n", "v.toml").Vr.Without);
+            Profile inside = Profile.Parse("schema = 1\n[vr]\nwithout = [\"Game.Hud.scaler\"]\n", "v.toml");
+            Assert.Equal("Game.Hud.scaler", Assert.Single(inside.Vr.Without).ToString());
+            Assert.Empty(inside.Stereo.Without);
         }
 
         [Fact]

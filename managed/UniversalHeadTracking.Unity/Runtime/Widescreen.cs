@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-using System.Collections.Generic;
 using System.Globalization;
 using UniversalHeadTracking.Unity.Profiles;
 using UnityEngine;
@@ -17,10 +16,7 @@ namespace UniversalHeadTracking.Unity.Runtime
     public sealed class Widescreen
     {
         private readonly WidescreenSection _section;
-        private readonly TypeIndex _types;
-        private readonly IPathRoots _roots;
-        private readonly SaidOnce<string> _said = new SaidOnce<string>();
-        private readonly List<Behaviour> _off = new List<Behaviour>();
+        private readonly TurnedOff _off;
         private Camera _saidCamera;
         private int _saidScreenW, _saidScreenH, _saidCameraW, _saidCameraH;
         private bool _saidTexture;
@@ -36,8 +32,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         public Widescreen(WidescreenSection section, TypeIndex types, IPathRoots roots, bool on)
         {
             _section = section;
-            _types = types;
-            _roots = roots;
+            _off = new TurnedOff("widescreen", "bars", "so the picture fills the screen", roots, types);
             _on = on;
         }
 
@@ -58,42 +53,14 @@ namespace UniversalHeadTracking.Unity.Runtime
                 Restore();
                 return;
             }
-            foreach (MemberPath path in _section.Bars) TurnOff(path);
+            _off.Hold(_section.Bars);
         }
 
         /// <summary>Turns back on every bar Frame turned off that is still there.</summary>
         public void Restore()
         {
-            int on = 0;
-            foreach (Behaviour b in _off)
-            {
-                if (MemberPath.IsNull(b)) continue;
-                b.enabled = true;
-                on++;
-            }
-            _off.Clear();
+            int on = _off.Restore();
             if (on > 0) Log.Line("widescreen: " + on + " of the game's bars turned back on");
-        }
-
-        private void TurnOff(MemberPath path)
-        {
-            PathValue v = path.Evaluate(_roots, _types);
-            if (!v.Ok)
-            {
-                if (_said.Add(path.ToString(), v.Detail)) Log.Line("widescreen: bars " + path + " unreadable: " + v.Detail);
-                return;
-            }
-            if (!(v.Value is Behaviour bar))
-            {
-                if (_said.Add("not a Behaviour", path.ToString()))
-                    Log.Line("widescreen: bars " + path + " reads a " + v.Value.GetType().FullName + ", not a Behaviour, so it is left as it is");
-                return;
-            }
-            if (!bar.enabled) return;
-            bar.enabled = false;
-            if (_off.Contains(bar)) return;
-            _off.Add(bar);
-            Log.Line("widescreen: " + bar.GetType().FullName + " on " + bar.name + " turned off (bars " + path + "), so the picture fills the screen");
         }
 
         private bool Fills(Camera camera)

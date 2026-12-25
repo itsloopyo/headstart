@@ -20,6 +20,8 @@ schema = 1
 [game]
 name = "Risk of Rain 2"
 local_players = "split: the game seats more local players behind the test_splitscreen console command (RoR2.dll LocalUserManager.CCTestSplitscreen, flags None) and gives each a camera rig (RunCameraManager); the Steam store page lists none (app 632360, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-25, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "Risk of Rain 2.exe"
 engine = "unity"
 steam = 632360
@@ -113,6 +115,19 @@ pvp = true
 [camera]
 path = "RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.sceneCam"
 mirror = ["RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.skyboxCam"]
+
+# DamageIndicator, on the HUD's camera, blits the whole of what that camera drew through its material
+# (OnRenderImage), which leaves no pixel of it clear, so the HUD would hide the scene. Without it the
+# flash that says where a hit came from does not show.
+[stereo]
+without = ["RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.uiCam.GetComponent(typeof(RoR2.PostProcessing.DamageIndicator))"]
+
+# CameraResolutionScaler, on the scene's camera, has it draw to the screen from OnPreRender, and so not
+# into an eye's texture. Its scale is always 1 (ResolutionScaleConVar.SetString keeps nothing). On the
+# screen it stays on: OutlineHighlight.OnRenderImage reads the width of what it draws into, which is null
+# for the screen unless another image effect comes after it, as this one does.
+[vr]
+without = ["RoR2.LocalUserManager.GetFirstLocalUser().cameraRigController.sceneCam.GetComponent(typeof(RoR2.CameraResolutionScaler))"]
 
 # The default hold: the aim reads the camera between renders. The input bank aims at
 # crosshairWorldPosition (PlayerCharacterMasterController), worked out from the camera mode's own

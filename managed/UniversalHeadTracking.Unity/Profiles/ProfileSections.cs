@@ -480,6 +480,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         public double ScreenM = 1;
         /// <summary>off: why 3D is not drawn in this game, or null.</summary>
         public string Off;
+        /// <summary>without: the game's own components that are off while 3D is drawn, and inside a VR headset.</summary>
+        public List<MemberPath> Without = new List<MemberPath>();
     }
 
     /// <summary>[vr] up, as VrSection.Up has it.</summary>
@@ -500,6 +502,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         /// where nothing else is) or a path to a Vector3.</summary>
         public VrUp Up = VrUp.World;
         public bool UpGiven;
+        /// <summary>without: the game's own components that are off inside a headset only.</summary>
+        public List<MemberPath> Without = new List<MemberPath>();
         public MemberPath UpPath;
 
         /// <summary>Whether it is the camera's own up now: also without the key, while a [[camera_yaw]] has the head turn about that.</summary>

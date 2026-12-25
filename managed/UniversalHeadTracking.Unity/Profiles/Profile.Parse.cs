@@ -512,18 +512,19 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             TomlTable t = r.Table(doc, "stereo");
             if (t == null) return;
-            r.OnlyKeys(t, "[stereo]", "screen_m", "off");
+            r.OnlyKeys(t, "[stereo]", "screen_m", "off", "without");
             p.Stereo.ScreenM = r.Number(t, "screen_m", p.Stereo.ScreenM);
             if (!(p.Stereo.ScreenM > 0)) r.Fail("[stereo] screen_m must be above 0");
             p.Stereo.Off = r.String(t, "off", null);
             if (p.Stereo.Off != null && p.Stereo.Off.Trim().Length == 0) r.Fail("[stereo] off must say why 3D is not drawn in this game");
+            p.Stereo.Without = r.Paths(t, "without");
         }
 
         private static void ParseVr(Reader r, TomlTable doc, Profile p)
         {
             TomlTable t = r.Table(doc, "vr");
             if (t == null) return;
-            r.OnlyKeys(t, "[vr]", "scale", "up");
+            r.OnlyKeys(t, "[vr]", "scale", "up", "without");
             if (t["scale"] is string) p.Vr.ScalePath = r.Path(t, "scale");
             else p.Vr.Scale = r.Number(t, "scale", p.Vr.Scale);
             if (!(p.Vr.Scale > 0)) r.Fail("[vr] scale must be above 0");
@@ -531,6 +532,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             p.Vr.Up = up == null || up == "world" ? VrUp.World : up == "camera" ? VrUp.Camera : VrUp.Path;
             if (p.Vr.Up == VrUp.Path) p.Vr.UpPath = r.Path(t, "up");
             p.Vr.UpGiven = up != null;
+            p.Vr.Without = r.Paths(t, "without");
         }
 
         private static void ParseFirstPerson(Reader r, TomlTable doc, Profile p)
