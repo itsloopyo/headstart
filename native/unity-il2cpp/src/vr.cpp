@@ -126,6 +126,10 @@ void Vr::Stop() {
     DrawAndPutBack(
         [this] {
             DrawAndPutBack([this] { GiveBack(); }, [this] { GivePaceBack(); });
+            // In URP it has the game's own cameras in its stack.
+            if (clear_ && !rt_.Destroyed(clear_)) vr_->DestroyWhole(clear_);
+            clear_ = nullptr;
+            clearHold_ = {};
             pictures_->Drop();
         },
         end);

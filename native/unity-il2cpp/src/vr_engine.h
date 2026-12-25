@@ -58,6 +58,8 @@ public:
     // That one. Waits for the render thread.
     void* Native(il::Object* texture) const { return native_.On<void*>(texture); }
     void Destroy(il::Object* o) const { destroy_.Call<void>(o, 0.0f); }
+    // With all that is on the same GameObject.
+    void DestroyWhole(il::Object* component) const { Destroy(Call<il::Object*>(gameObject_, component)); }
 
     // Has it bound, as a camera that draws into it does. Null is the screen.
     void Bind(il::Object* texture) const { bind_.Call<void>(texture); }
@@ -80,6 +82,7 @@ private:
         viewReset_, clearSet_, backgroundSet_, path_, localRotation_, localRotationSet_, samplesSet_, create_, created_, resolve_, native_, hideFlagsSet_;
     StaticMember destroy_, antiAliasing_, frameRate_, frameRateSet_, bind_, viewport_, clear_, screenWidth_, screenHeight_;
     const il::Method* newTexture_ = nullptr;
+    const il::Method* gameObject_ = nullptr;
 };
 
 }  // namespace uht::unity

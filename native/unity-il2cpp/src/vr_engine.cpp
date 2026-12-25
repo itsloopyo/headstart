@@ -48,6 +48,8 @@ VrEngine::VrEngine(Runtime& rt, const Engine& engine, bool builtIn) : rt_(rt) {
     native_ = Instance(rt.Require(kCoreModule, "UnityEngine", "Texture"), "GetNativeTexturePtr");
     il::Class* object = rt.Require(kCoreModule, "UnityEngine", "Object");
     hideFlagsSet_ = Instance(object, "set_hideFlags", {"UnityEngine.HideFlags"});
+    gameObject_ = rt.MethodOf(rt.Require(kCoreModule, "UnityEngine", "Component"), "get_gameObject", 0, false);
+    if (!gameObject_ || !gameObject_->pointer) Lacks("UnityEngine.Component.get_gameObject");
     destroy_ = Static(object, "Destroy", {"UnityEngine.Object", number}, "UnityEngine.Object::Destroy");
 
     bind_ = Static(renderTexture_, "set_active", {"UnityEngine.RenderTexture"}, "UnityEngine.RenderTexture::SetActive");
