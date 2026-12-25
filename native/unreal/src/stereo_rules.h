@@ -239,19 +239,19 @@ private:
 inline bool Outdated(std::array<int, 2> madeFor, std::array<int, 2> size, bool live) { return !live || madeFor != size; }
 
 // What 3D has the engine make: a second LocalPlayer, and the picture of the eyes, whose outer that player is. The
-// engine points at neither, so both live by one empty field of its own that is given the picture.
+// engine points at neither, so both live by one empty field of its own that is given the picture. A player with no
+// picture there goes with the next garbage collection, so it is not known here before it has one.
 class KeptObjects {
 public:
     // The player as it was made. Alive() says whether it can be gone since.
     std::uintptr_t Player() const { return player_; }
     bool Alive();
-    void Made(std::uintptr_t player) { player_ = player; }
     // Whether to ask the engine for a picture, which has refused one a moment ago otherwise.
     bool Asks(std::uint64_t now) const { return now >= asksAt_; }
-    // What it made, or 0. Whether that is a picture.
-    bool Answered(std::uintptr_t picture, std::uint64_t now);
-    bool HasField() const { return field_ != 0; }
-    void Field(std::uintptr_t at) { field_ = at; }
+    void Refused(std::uint64_t now) { asksAt_ = now + kAgainMs; }
+    // A new player's first picture, by the engine's empty field at `field`.
+    void Keep(std::uintptr_t player, std::uintptr_t field, std::uintptr_t picture);
+    // Another one for the same player, in place of the last.
     void Keep(std::uintptr_t picture);
     bool Any() const { return picture_ != 0; }
     // The field is emptied, but for what the game has put there itself.

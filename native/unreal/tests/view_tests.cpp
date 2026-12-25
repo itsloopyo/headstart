@@ -797,18 +797,14 @@ void TestKeptObjects() {
     const auto field = [&](int i) { return reinterpret_cast<std::uintptr_t>(&engine[i]); };
     eyes::KeptObjects k;
     CHECK(!k.Alive() && k.Asks(0));
-    // Refused the first picture: nothing keeps the player, which is not used again. The engine is asked a second later.
-    k.Made(0x100);
-    CHECK(!k.Answered(0, 5000));
-    CHECK(!k.Alive() && !k.Player() && !k.Any() && !k.HasField() && !k.Asks(5999) && k.Asks(6000));
-    k.Made(0x200);
-    CHECK(k.Answered(0x201, 6000) && k.Player() == 0x200 && k.Asks(6000));
-    k.Field(field(0));
-    k.Keep(0x201);
-    CHECK(engine[0] == 0x201 && k.Alive() && k.Player() == 0x200 && k.Any());
+    // Refused the first picture: there is no player to use again, and the engine is asked a second later.
+    k.Refused(5000);
+    CHECK(!k.Alive() && !k.Player() && !k.Any() && !k.Asks(5999) && k.Asks(6000));
+    k.Keep(0x200, field(0), 0x201);
+    CHECK(engine[0] == 0x201 && k.Alive() && k.Player() == 0x200 && k.Any() && k.Asks(6000));
     // Refused one of another size: the last one is still there.
-    CHECK(!k.Answered(0, 9000) && !k.Asks(9999));
-    CHECK(k.Alive() && k.Player() == 0x200 && engine[0] == 0x201);
+    k.Refused(9000);
+    CHECK(k.Alive() && k.Player() == 0x200 && engine[0] == 0x201 && !k.Asks(9999));
     k.Keep(0x202);
     CHECK(engine[0] == 0x202 && k.Alive());
     // The game puts an object of its own there: the player is gone with the picture, and the field is the game's.
@@ -816,17 +812,14 @@ void TestKeptObjects() {
     // The picture is outdated once the engine has thrown it away, and both are made again.
     CHECK(eyes::Outdated({1280, 720}, {1280, 720}, false) && !eyes::Outdated({1280, 720}, {1280, 720}, true));
     CHECK(eyes::Outdated({1280, 720}, {1280, 800}, true) && eyes::Outdated({1280, 720}, {1290, 720}, true));
-    CHECK(!k.Alive() && !k.Player() && !k.HasField());
+    CHECK(!k.Alive() && !k.Player() && !k.Any());
     k.LetGo();
     CHECK(engine[0] == 0x999);
-    k.Made(0x300);
-    k.Field(field(1));
-    k.Keep(0x301);
+    // Let go of, neither is used again: the engine has thrown both away by the time 3D is back.
+    k.Keep(0x300, field(1), 0x301);
     k.LetGo();
-    CHECK(engine[1] == 0 && !k.Any() && !k.Alive());
-    k.Made(0x400);
-    k.Field(field(1));
-    k.Keep(0x401);
+    CHECK(engine[1] == 0 && !k.Any() && !k.Alive() && !k.Player());
+    k.Keep(0x400, field(1), 0x401);
     engine[1] = 0x998;
     k.LetGo();
     CHECK(engine[1] == 0x998 && !k.Any());

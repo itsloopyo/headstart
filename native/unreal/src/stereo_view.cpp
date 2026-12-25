@@ -410,27 +410,34 @@ void Stereo::MakeTarget(int width, int height) {
     const std::uint64_t now = GetTickCount64();
     if (!kept_.Asks(now)) return MissedFrame(kNoTarget);
     const bool anew = !kept_.Alive();
-    if (anew) kept_.Made(MakeSpare());
-    const std::uintptr_t object = NewTarget(kept_.Player(), width * 2, height, format_);
-    if (!kept_.Answered(object, now)) return MissedFrame(kNoTarget);
     // An object with nothing pointing at it goes with the next garbage collection. The engine object lives as
-    // long as the game, and this one is the outer of the spare player, which it so keeps too.
-    if (!kept_.HasField()) {
+    // long as the game, and the spare player is the outer of the picture, which so keeps it too.
+    const char* name = nullptr;
+    std::uintptr_t at = 0;
+    if (anew) {
         const std::uintptr_t engine = d_.objects.Outer(player_);
-        std::uintptr_t at = 0;
-        const char* const name = EmptyEngineField([&](const char* asked) -> std::optional<std::uintptr_t> {
+        name = EmptyEngineField([&](const char* asked) -> std::optional<std::uintptr_t> {
             const auto field = refl_.Find(d_.objects.Class(engine), asked);
             if (!field || field->size != 8) return std::nullopt;
             at = engine + field->offset;
             return ReadAt<std::uintptr_t>(at);
         });
         if (!name) throw std::runtime_error("the engine object has no empty field to keep the eyes' picture by");
-        kept_.Field(at);
-        log::Line("3d: the eyes' picture is kept by the engine's %s, which this game leaves empty", name);
     }
-    kept_.Keep(object);
+    const std::uintptr_t player = anew ? MakeSpare() : kept_.Player();
+    const std::uintptr_t object = NewTarget(player, width * 2, height, format_);
+    if (!object) {
+        kept_.Refused(now);
+        return MissedFrame(kNoTarget);
+    }
+    if (anew) {
+        kept_.Keep(player, at, object);
+        log::Line("3d: the eyes' picture is kept by the engine's %s, which this game leaves empty", name);
+        log::Line("3d: the right eye has a view state of its own (LocalPlayer +0x%zx%s)", viewState_.at, viewState_.array ? ", an array" : "");
+    } else {
+        kept_.Keep(object);
+    }
     given_.Something();
-    if (anew) log::Line("3d: the right eye has a view state of its own (LocalPlayer +0x%zx%s)", viewState_.at, viewState_.array ? ", an array" : "");
     target_ = {object, ReadAt<std::int32_t>(object + cu::kUObjectIndex), width, height};
 }
 
