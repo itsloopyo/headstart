@@ -245,6 +245,21 @@ mod on_windows {
         json!([f.angle_left, f.angle_right, f.angle_up, f.angle_down])
     }
 
+    /// Whether the eyes of a frame are where a head that is `there` has them. A flat picture has none.
+    fn drawn_from(frame: &Frame, there: &Posef) -> bool {
+        frame.layers.iter().all(|layer| {
+            let Layer::World { eyes, .. } = layer else { return true };
+            let sum = |of: fn(&Posef) -> [f32; 4]| eyes.iter().map(|(at, ..)| of(at)).reduce(|a, b| std::array::from_fn(|i| a[i] + b[i])).expect("two eyes");
+            let turn = sum(|p| [p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w]);
+            let at = sum(|p| [p.position.x, p.position.y, p.position.z, 0.0]);
+            let (q, p) = (there.orientation, there.position);
+            let along = turn[0] * q.x + turn[1] * q.y + turn[2] * q.z + turn[3] * q.w;
+            let off = [at[0] / 2.0 - p.x, at[1] / 2.0 - p.y, at[2] / 2.0 - p.z];
+            // Within a degree, and 3 cm, as the eyes sit a little ahead of the middle of the head.
+            along.abs() / turn.iter().map(|v| v * v).sum::<f32>().sqrt() > 0.99996 && off.iter().map(|v| v * v).sum::<f32>() < 0.03 * 0.03
+        })
+    }
+
     fn keep(folder: &Path, name: &str, frame: &Frame) -> Value {
         let ids = CLOCK.lock().unwrap().as_ref().and_then(|c| c.blocks.as_ref().map(Blocks::seen));
         let mut said = json!({ "name": name, "newest_picture_id": ids.map(|i| i.drawn), "newest_view_id": ids.map(|i| i.view) });
@@ -346,11 +361,20 @@ mod on_windows {
                 }
                 _ => {
                     let worn = worn.as_ref().expect("VR is on");
-                    worn.runtime.head(head(&numbers));
-                    worn.settle();
-                    let frame = worn.look();
-                    // Before the files are written, as the game takes a clock that stands still for an app that has gone.
-                    worn.runtime.run_free();
+                    let there = head(&numbers);
+                    worn.runtime.head(there);
+                    let from = Instant::now();
+                    let frame = loop {
+                        worn.settle();
+                        let frame = worn.look();
+                        // Before the files are written, as the game takes a clock that stands still for an app that has gone.
+                        worn.runtime.run_free();
+                        // On a busy machine a picture is with the headset later than the game says it is drawn.
+                        if drawn_from(&frame, &there) {
+                            break frame;
+                        }
+                        assert!(from.elapsed() < PATIENCE, "the headset does not show what the game draws from where the head is");
+                    };
                     handed.push(keep(&folder, name, &frame));
                 }
             }
