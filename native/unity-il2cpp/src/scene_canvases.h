@@ -27,14 +27,16 @@ public:
         il::Object* cam;
         // How far in front of its camera the game has it.
         float reach;
-        // Which way is right in the picture the game itself had drawn, in the world.
+        // The first entry of its camera's projection in the picture the game itself had drawn, or in a headset as the game has it.
+        float across = 1;
+        // Which way is right in that picture, in the world.
         Vector3 right{};
         Vector3 localPosition{}, localScale{};
         Quaternion localRotation{0, 0, 0, 1};
     };
 
     void Find(const std::vector<il::Object*>& cams);
-    // The camera is about to draw the game's own picture, with the head pose on it.
+    // The camera is about to draw the game's own picture, with the head pose and the field of view it draws at on it.
     void Drawing(il::Object* cam);
     // Off their cameras until GiveBack, where they are.
     const std::vector<One>& Lift();

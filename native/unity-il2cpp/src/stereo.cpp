@@ -248,7 +248,7 @@ bool Stereo::Moves(std::size_t at) const { return !engine_.Orthographic(screen_.
 
 void Stereo::HoldCanvases() {
     for (const SceneCanvases::One& c : canvases_->Lift()) {
-        const double move = CanvasMove(engine_.Orthographic(c.cam), calls_.Projection(c.cam).At(0, 0), calls_.Rect(c.cam).width, plan_.depth.horizon, plan_.depth.screen,
+        const double move = CanvasMove(engine_.Orthographic(c.cam), c.across, calls_.Rect(c.cam).width, plan_.depth.horizon, plan_.depth.screen,
                                        plan_.hud, c.reach);
         engine_.SetPosition(c.transform, Along(engine_.Position(c.transform), c.right, static_cast<float>(move)));
     }

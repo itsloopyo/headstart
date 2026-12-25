@@ -337,9 +337,10 @@ bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, co
                 calls_->SetEnabled(c, false);
                 quiet_.push_back(c);
             }
-            canvases_->Find(views_);
-            lifted_.clear();
-            for (const SceneCanvases::One& c : canvases_->Lift()) lifted_.push_back({c, calls_->Projection(c.cam).At(0, 0)});
+            std::vector<il::Object*> toEye;
+            std::copy_if(views_.begin(), views_.end(), std::back_inserter(toEye), [&](il::Object* c) { return GoesToEye(c, follow); });
+            canvases_->Find(toEye);
+            lifted_ = canvases_->Lift();
             eyes_->Begin(follow, views_, toScreen_, stand.nearest);
             for (int eye = 0; drew && eye < 2; ++eye) {
                 drew = DrawEye(eye, at[eye], stand, [&] { eachEye(head); });
@@ -361,21 +362,27 @@ bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, co
     return drew;
 }
 
-void Vr::PutOnPanel(const Canvas& c, const Vector3& eye, const Stand& stand) const {
+bool Vr::GoesToEye(il::Object* cam, const std::vector<il::Object*>& follow) const {
+    if (engine_.Orthographic(cam)) return false;
+    il::Object* const t = engine_.TransformOf(cam);
+    return std::any_of(follow.begin(), follow.end(), [&](il::Object* f) { return f == cam || engine_.IsChildOf(t, engine_.TransformOf(f)); });
+}
+
+void Vr::PutOnPanel(const SceneCanvases::One& c, const Vector3& eye, const Stand& stand) const {
     // It may be on the camera's near clip, and what is there comes behind it as the head turns.
-    const float reach = std::max(c.one.reach, 2 * engine_.NearClip(c.one.cam));
+    const float reach = std::max(c.reach, 2 * engine_.NearClip(c.cam));
     const OnPanel to = CanvasOnPanel(eye, stand.from, stand.level, stand.scale, reach, c.across);
-    engine_.SetPosition(c.one.transform, to.at.position);
-    engine_.SetRotation(c.one.transform, to.at.rotation);
-    const float grow = to.grow * reach / c.one.reach;
-    canvases_->SetScale(c.one.transform, {c.one.localScale.x * grow, c.one.localScale.y * grow, c.one.localScale.z * grow});
+    engine_.SetPosition(c.transform, to.at.position);
+    engine_.SetRotation(c.transform, to.at.rotation);
+    const float grow = to.grow * reach / c.reach;
+    canvases_->SetScale(c.transform, {c.localScale.x * grow, c.localScale.y * grow, c.localScale.z * grow});
 }
 
 bool Vr::DrawEye(int eye, const Placed& at, const Stand& stand, const std::function<void()>& eachEye) {
     const float aspect = static_cast<float>(seen_.width) / static_cast<float>(seen_.height);
     eyes_->LookFrom({at, [this, eye](float nearPlane, float farPlane) { return Lens(eye, nearPlane, farPlane); }, vr_frames::FieldOfView(eye, aspect), aspect,
                      pictures_->Target(eye)});
-    for (const Canvas& c : lifted_) PutOnPanel(c, at.position, stand);
+    for (const SceneCanvases::One& c : lifted_) PutOnPanel(c, at.position, stand);
     eachEye();
     // The backend has failed in it, or in a camera's hooks below, and stopped this with it.
     if (failed_) return false;

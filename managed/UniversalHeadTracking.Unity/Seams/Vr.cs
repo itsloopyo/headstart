@@ -60,6 +60,8 @@ namespace UniversalHeadTracking.Unity
         private readonly RenderingPaths _paths = new RenderingPaths();
         private readonly HudCanvases _canvases = new HudCanvases();
         private readonly SceneCanvases _sceneCanvases = new SceneCanvases();
+        // Those of _views that see the world from the eye. What another one draws, a flat HUD, it draws over each eye as it is.
+        private readonly List<Camera> _toEye = new List<Camera>();
         // What HDRP draws in has an eye's size.
         private bool _eyeSized;
         // What _samples said when the textures were made, and 1 for a composer.
@@ -461,10 +463,16 @@ namespace UniversalHeadTracking.Unity
                     c.enabled = false;
                     _quiet.Add(c);
                 }
-                rig.BeginEyes(_views);
-                _sceneCanvases.Find(_views);
+                rig.AsTheGameHasThem();
+                _toEye.Clear();
+                foreach (Camera c in _views)
+                {
+                    if (!c.orthographic && (rig.Tracks(c) || rig.Carries(c))) _toEye.Add(c);
+                }
+                // Before BeginEyes: the shape of a camera's picture is still the game's.
+                _sceneCanvases.Find(_toEye);
                 List<SceneCanvases.One> canvases = _sceneCanvases.Lift();
-                foreach (SceneCanvases.One c in canvases) c.Across = c.On.projectionMatrix.m00;
+                rig.BeginEyes(_views);
                 for (int eye = 0; eye < 2; eye++) Place(eye, ref from, ref level, ref lean, scale, out _placed[eye]);
                 for (int eye = 0; eye < 2; eye++)
                 {

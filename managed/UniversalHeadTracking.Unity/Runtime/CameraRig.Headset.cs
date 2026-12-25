@@ -139,13 +139,19 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>How far the furthest corner of a lens' picture is, per metre of near clip.</summary>
         public static float CornerOf(Matrix4x4 lens) => LeanStandoff.CornerPerNear((1f + Mathf.Abs(lens.m02)) / lens.m00, (1f + Mathf.Abs(lens.m12)) / lens.m11);
 
+        /// <summary>The scene's cameras are on again for the eyes, and the rig's goes back to the game's own view and lens.</summary>
+        public void AsTheGameHasThem()
+        {
+            ReleaseSight();
+            // Which cameras are posed with the rig's was read while the scene's were off.
+            _mirrorsFrame = -1;
+        }
+
         /// <summary>Before the first eye, with the cameras as the game has them.</summary>
         public void BeginEyes(List<Camera> cameras)
         {
-            ReleaseSight();
+            AsTheGameHasThem();
             _ownLenses.Clear();
-            // Which cameras are posed with the rig's was read while the scene's were off.
-            _mirrorsFrame = -1;
             foreach (Camera c in cameras)
             {
                 var own = new OwnLens { Camera = c, Field = c.fieldOfView, Part = c.rect, Projection = c.projectionMatrix };

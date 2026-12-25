@@ -23,7 +23,7 @@ namespace UniversalHeadTracking.Unity
             public float Reach;
             /// <summary>Which way is right in the picture the game itself had drawn, in the world.</summary>
             public Vector3 Right;
-            /// <summary>The first entry of its camera's projection.</summary>
+            /// <summary>The first entry of its camera's projection in that picture, or in a headset as the game has it.</summary>
             public float Across;
             public Vector3 Position, Scale;
             public Quaternion Rotation;
@@ -47,11 +47,12 @@ namespace UniversalHeadTracking.Unity
             {
                 if (c == null || !c.isActiveAndEnabled || c.renderMode != RenderMode.ScreenSpaceCamera || !IsRoot(c)) continue;
                 Camera on = c.worldCamera;
-                if (on != null && cameras.Contains(on)) _on.Add(new One { Canvas = c, Transform = c.transform, On = on, Reach = PlaneDistance(c) });
+                float reach = PlaneDistance(c);
+                if (reach > 0f && on != null && cameras.Contains(on)) _on.Add(new One { Canvas = c, Transform = c.transform, On = on, Reach = reach, Across = on.projectionMatrix.m00 });
             }
         }
 
-        /// <summary>The camera is about to draw the game's own picture, with the head pose on it.</summary>
+        /// <summary>The camera is about to draw the game's own picture, with the head pose and the field of view it draws at on it.</summary>
         public void Drawing(Camera cam)
         {
             foreach (One o in _on)
@@ -59,6 +60,7 @@ namespace UniversalHeadTracking.Unity
                 if (!ReferenceEquals(o.On, cam)) continue;
                 Matrix4x4 view = cam.worldToCameraMatrix;
                 o.Right = new Vector3(view.m00, view.m01, view.m02);
+                o.Across = cam.projectionMatrix.m00;
             }
         }
 

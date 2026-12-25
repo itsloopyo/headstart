@@ -63,11 +63,12 @@ void SceneCanvases::Find(const std::vector<il::Object*>& cams) {
     for (il::Object* c : loaded_) {
         if (rt_.Destroyed(c) || mode_.On<int>(c) != kCamera || !calls_.ActiveAndEnabled(c) || !root_.On<bool>(c)) continue;
         il::Object* cam = Call<il::Object*>(worldCamera_, c);
-        if (!cam || std::find(cams.begin(), cams.end(), cam) == cams.end()) continue;
+        const float reach = reach_.On<float>(c);
+        if (reach <= 0 || !cam || std::find(cams.begin(), cams.end(), cam) == cams.end()) continue;
         il::Object* transform = engine_.TransformOf(c);
         holds_.emplace_back(rt_.Api(), transform);
         holds_.emplace_back(rt_.Api(), cam);
-        on_.push_back({.canvas = c, .transform = transform, .cam = cam, .reach = reach_.On<float>(c)});
+        on_.push_back({.canvas = c, .transform = transform, .cam = cam, .reach = reach, .across = calls_.Projection(cam).At(0, 0)});
     }
 }
 
@@ -76,6 +77,7 @@ void SceneCanvases::Drawing(il::Object* cam) {
         if (o.cam != cam) continue;
         const Matrix4x4 view = calls_.View(cam);
         o.right = {view.At(0, 0), view.At(0, 1), view.At(0, 2)};
+        o.across = calls_.Projection(cam).At(0, 0);
     }
 }
 

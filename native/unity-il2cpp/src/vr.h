@@ -112,12 +112,7 @@ public:
     void Fail(const std::string& why);
 
 private:
-    // One of canvases_, and the first entry of its camera's own projection.
-    struct Canvas {
-        SceneCanvases::One one;
-        float across;
-    };
-
+    void LookFrom(il::Object* cam, bool hud, const Sight& s);
     void Begin();
     // Why it cannot, or empty.
     std::string Prepare();
@@ -132,7 +127,10 @@ private:
     int Samples() const;
     void FindResidentDrawer();
     bool DrawEye(int eye, const Placed& at, const Stand& stand, const std::function<void()>& eachEye);
-    void PutOnPanel(const Canvas& c, const Vector3& eye, const Stand& stand) const;
+    void PutOnPanel(const SceneCanvases::One& c, const Vector3& eye, const Stand& stand) const;
+    // Whether `cam` sees the world from the eye with `follow`. What another one draws, a flat HUD, it draws over each eye as
+    // it is.
+    bool GoesToEye(il::Object* cam, const std::vector<il::Object*>& follow) const;
 
     Runtime& rt_;
     Engine& engine_;
@@ -189,7 +187,7 @@ private:
     };
     std::vector<Path> paths_;
     // While the eyes are drawn.
-    std::vector<Canvas> lifted_;
+    std::vector<SceneCanvases::One> lifted_;
     // A camera of ours that clears the screen in the scene's place, to nothing. In URP, only under a stacked HUD.
     il::Object* clear_ = nullptr;
     GcHold clearHold_;

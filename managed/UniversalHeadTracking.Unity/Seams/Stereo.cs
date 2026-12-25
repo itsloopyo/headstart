@@ -318,7 +318,7 @@ namespace UniversalHeadTracking.Unity
         private void HoldCanvases()
         {
             foreach (SceneCanvases.One c in _sceneCanvases.Lift())
-                c.Transform.position += c.Right * StereoLayers.CanvasMove(c.On.orthographic, c.On.projectionMatrix.m00, ShareOf(c.On), _plan.Horizon, _plan.ScreenAt, _plan.Hud, c.Reach);
+                c.Transform.position += c.Right * StereoLayers.CanvasMove(c.On.orthographic, c.Across, ShareOf(c.On), _plan.Horizon, _plan.ScreenAt, _plan.Hud, c.Reach);
         }
 
         // Whether the scene's camera `at` draws over one with depth, and is no background.
