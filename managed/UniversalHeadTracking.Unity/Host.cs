@@ -192,6 +192,7 @@ namespace UniversalHeadTracking.Unity
             if (_modules.Count > 0 || _players.Exists(p => (p.Aim != null && p.Aim.MovesParts) || p.Rig.PosesAtTick)) WatchEndOfFrame();
             LogFeatures();
             var composer = _modules.Find(m => m is IComposer) as IComposer;
+            if (composer != null) _rig.DrawnByHand = cam => DrawsInScene(composer, cam);
             _profile.Stereo.Off = _profile.Stereo.Off ?? _noComposer;
             _without = new TurnedOff(_profile.Stereo.Without, "3d", "[stereo] without", "while both eyes are drawn", this, _types, Switch.Of);
             _withoutInside = new TurnedOff(_profile.Vr.Without, "vr", "[vr] without", "inside a headset", this, _types, Switch.Of);
@@ -206,6 +207,16 @@ namespace UniversalHeadTracking.Unity
             _hudCamerasNow = HudCameras;
             _rig.SeenInside = SeenInside;
             Log.Line("backend: running, head tracking " + (_enabled ? "on" : "off") + ", hotkeys " + _hotkeys.Summary);
+        }
+
+        private readonly List<Camera> _sceneByHand = new List<Camera>(), _hudByHand = new List<Camera>();
+
+        private bool DrawsInScene(IComposer composer, Camera cam)
+        {
+            _sceneByHand.Clear();
+            _hudByHand.Clear();
+            composer.Collect(_sceneByHand, _hudByHand);
+            return _sceneByHand.Contains(cam);
         }
 
         private void WatchEndOfFrame()

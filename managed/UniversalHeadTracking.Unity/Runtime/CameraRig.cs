@@ -590,7 +590,8 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         // [weapon]: cameras under the tracked one, posed with it as a layer of the same picture and
         // turned for their own FOV (TurnForOwnFov). One that is not under it is the game's own
-        // view (a third-person one), which the head pose never reaches, as in native/unity-il2cpp.
+        // view (a third-person one), which the head pose never reaches, as in native/unity-il2cpp,
+        // unless the profile has it as a [camera] mirror too.
         private void CollectWeapons()
         {
             if (_profile.Weapon == null) return;
@@ -608,10 +609,13 @@ namespace UniversalHeadTracking.Unity.Runtime
                     if (_logged.Add("weapon none", p.ToString())) Log.Line("weapon: " + p + " is no camera");
                     continue;
                 }
+                bool apart = !_mirrors.Contains(c) && !c.transform.IsChildOf(_camera.transform);
+                // One the game draws by hand is a mirror only in the frames it draws it.
+                if (apart && !c.enabled) continue;
                 string not = ReferenceEquals(c, _camera) ? "the tracked camera itself"
                     : c.orthographic ? "orthographic"
                     : _mirrorKinds.TryGetValue(c, out MirrorKind kind) && kind != MirrorKind.World ? "a [camera] mirror_local or mirror_turn"
-                    : !c.transform.IsChildOf(_camera.transform) ? "not under the tracked camera, so the head pose never reaches it; drawn as the game left it"
+                    : apart ? "not under the tracked camera, so the head pose never reaches it; drawn as the game left it"
                     : null;
                 if (not != null)
                 {
@@ -679,9 +683,13 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
         }
 
+        /// <summary>Set by the host of a game with a module that is an IComposer: the game draws this camera's part of the picture by hand.</summary>
+        internal Func<Camera, bool> DrawnByHand { private get; set; }
+
         private void AddMirror(Camera c, MirrorKind kind)
         {
-            if (c == null || MemberPath.IsNull(c) || ReferenceEquals(c, _camera) || c.orthographic || !c.enabled) return;
+            if (c == null || MemberPath.IsNull(c) || ReferenceEquals(c, _camera) || c.orthographic) return;
+            if (!c.enabled && (DrawnByHand == null || !DrawnByHand(c))) return;
             if (_mirrors.Contains(c)) return;
             _mirrors.Add(c);
             _mirrorKinds[c] = kind;
