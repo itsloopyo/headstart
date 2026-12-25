@@ -105,6 +105,12 @@ void TestProjection() {
     CHECK(Near(put(0, 0, -0.1f)[2], -1, 1e-4) && Near(put(0, 0, -1000)[2], 1, 1e-3));
     // What is straight ahead of the eye is right of the picture's middle.
     CHECK(put(0, 0, -5)[0] > 0.2f && put(0, 0, -5)[1] > 0.1f);
+
+    // Centred, it is in the middle, and all that was in the picture still is.
+    const Fov even = Centred({left, right, up, down});
+    CHECK(even.left == left && even.right == -left && even.up == -down && even.down == down);
+    const std::array<float, 16> n = Projection(EdgesOf(even.left, even.right, even.up, even.down), 0.1f, 1000);
+    CHECK(Near(n[8], 0, 1e-6) && Near(n[9], 0, 1e-6));
 }
 
 // The same head and eyes in Unity, whose z is ahead where OpenXR's is back.
@@ -874,7 +880,7 @@ void TestUnityFrames12() {
     frames::Seen seen{};
     const auto look = [&](std::uint64_t id) {
         app.Write(1, id);
-        return frames::Look(false, &seen) == 1 && seen.id == static_cast<std::int64_t>(id);
+        return frames::Look(false, false, &seen) == 1 && seen.id == static_cast<std::int64_t>(id);
     };
     frames::Begin({[] { ++g_stoodAside; }, [] { ++g_composed; }});
     // Whether it is written still, or was left behind, shows at its next change.
@@ -962,7 +968,7 @@ void TestUnityFrames12() {
     CHECK(look(20));
     frames::Events()(frames::World(larger, nullptr, false, {}));
     std::thread([&] { present(0); }).join();
-    CHECK(!frames::Showing() && frames::Look(false, &seen) == -1 && U64(block.at, 24) == 0);
+    CHECK(!frames::Showing() && frames::Look(false, false, &seen) == -1 && U64(block.at, 24) == 0);
     frames::FreeEyes12();
     CHECK(game.Complaints() == 0 && headset.Complaints() == 0);
 }
@@ -983,7 +989,7 @@ void TestUnseenFrames12() {
     std::uint64_t id = 0;
     const auto look = [&] {
         app.Write(1, ++id);
-        return frames::Look(false, &seen);
+        return frames::Look(false, false, &seen);
     };
     look();
     CHECK(look() == 1);

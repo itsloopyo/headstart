@@ -186,6 +186,15 @@ else_main = true
         }
 
         [Fact]
+        public void Vr_says_whether_an_eye_looks_at_the_middle_of_its_picture()
+        {
+            VrSection Of(string line) => Profile.Parse("schema = 1\n[vr]\n" + line + "\n", "v.toml").Vr;
+            Assert.False(Of("scale = 1").Centred);
+            Assert.True(Of("centred = true").Centred);
+            Assert.Throws<ProfileException>(() => Of("centred = 1"));
+        }
+
+        [Fact]
         public void Vr_says_which_way_is_up()
         {
             VrSection Of(string line) => Profile.Parse("schema = 1\n[vr]\n" + line + "\n", "v.toml").Vr;

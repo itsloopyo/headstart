@@ -494,6 +494,9 @@ character grows and shrinks.
 `"camera"` for a game in free fall or a cockpit, where only the camera's own up means anything, or a path to
 a vector, as on a planet to walk around. A game with `yaw_mode = "camera"` has to give one, or nobody can be
 inside it. Without `up`, the camera's own up also counts while a `[[camera_yaw]]` gate holds.
+An eye of a headset does not look at the middle of its picture. `centred = true` has it do so, for a game with a
+shader that takes that for granted, as one does that works out how deep the water is from the camera's view
+matrix. The picture is then wider than what the headset shows of it, so it's a little less sharp.
 A `[[scope]]` with `each_eye = true` runs its method once for each eye, with the game's camera there: inside a
 headset as the eyes are drawn and not where the game calls it, and in 3D where the game calls it, for the left
 eye, and once more for the right one. It's for a method that places other cameras by the player's, as portals do,

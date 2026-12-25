@@ -180,7 +180,7 @@ public:
                                             [this] {
                                                 if (!markerStarted_) StartMarker();
                                             },
-                                            pipeline_});
+                                            pipeline_, profile_.vr.centred});
         SayFeature("head", profile_.head.enabled, "the profile turns it off");
         if (profile_.players) {
             for (int i = 1; i < profile_.players->count; ++i) players_.push_back(Player{i});

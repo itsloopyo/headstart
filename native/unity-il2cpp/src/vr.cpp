@@ -98,7 +98,7 @@ bool Vr::BeginFrame() {
     GivePaceBack();
     // The last frame's, where it never came to its end.
     if (holds_) GiveBack();
-    const int now = failed_ ? -1 : vr_frames::Look(false, &seen_);
+    const int now = failed_ ? -1 : vr_frames::Look(false, game_.centred, &seen_);
     if (now < 0) failed_ = true;
     const bool was = up_;
     if (now > 0 && !up_) Begin();
@@ -320,7 +320,7 @@ void Vr::BeforeCamera(il::Object* cam) {
 bool Vr::LookAgain() {
     // The game's code finds them as it left them in what runs while they draw for the eyes.
     Wake();
-    return vr_frames::Look(true, &seen_) > 0 && seen_.id != 0;
+    return vr_frames::Look(true, game_.centred, &seen_) > 0 && seen_.id != 0;
 }
 
 bool Vr::StillDraws(il::Object* cam) {

@@ -509,6 +509,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         /// where nothing else is) or a path to a Vector3.</summary>
         public VrUp Up = VrUp.World;
         public bool UpGiven;
+        /// <summary>centred: each eye looks at the middle of its picture, for shaders of the game's that take it for so.</summary>
+        public bool Centred;
         /// <summary>without: the game's own components that are off inside a headset only.</summary>
         public List<MemberPath> Without = new List<MemberPath>();
         public MemberPath UpPath;

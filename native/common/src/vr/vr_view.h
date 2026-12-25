@@ -7,6 +7,7 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -24,6 +25,12 @@ struct Pose {
 struct Fov {
     float left, right, up, down;
 };
+
+// One that sees all of it, with where the eye looks in the middle.
+inline Fov Centred(const Fov& f) {
+    const float across = std::fmax(f.right, -f.left), up = std::fmax(f.up, -f.down);
+    return {-across, across, up, -up};
+}
 
 struct Eye {
     Pose fromHead;

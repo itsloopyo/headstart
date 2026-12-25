@@ -128,6 +128,9 @@ namespace UniversalHeadTracking.Unity
         /// <summary>The module that makes the picture in a game that does so by hand, null in any other.</summary>
         public IComposer Composer { private get; set; }
 
+        /// <summary>[vr] centred: each eye looks at the middle of its picture.</summary>
+        public bool Centred { private get; set; }
+
         /// <summary>VR is up, and what the game draws goes to the headset.</summary>
         public bool Up { get; private set; }
 
@@ -166,7 +169,7 @@ namespace UniversalHeadTracking.Unity
         public bool BeginFrame()
         {
             _frameRate.GiveBack();
-            int now = _failed ? -1 : Look(false, out _seen);
+            int now = _failed ? -1 : Look(false, Centred, out _seen);
             if (now < 0) _failed = true;
             bool was = Up;
             if (now > 0 && !Up) Begin();
@@ -414,7 +417,7 @@ namespace UniversalHeadTracking.Unity
         {
             // The game's code finds them as it left them in what runs while they draw for the eyes.
             _screen.Wake();
-            return Look(true, out _seen) > 0 && _seen.Id != 0;
+            return Look(true, Centred, out _seen) > 0 && _seen.Id != 0;
         }
 
         /// <summary>
@@ -637,7 +640,7 @@ namespace UniversalHeadTracking.Unity
         // 1 with VR up, 0 with VR down, -1 once something has failed for good. `next` waits for the headset's next
         // frame if the last picture was drawn from this one.
         [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern int Look(bool next, out Seen seen);
+        private static extern int Look(bool next, bool centred, out Seen seen);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void LevelOf(ref Quaternion camera, ref Vector3 up, out Quaternion level);

@@ -228,13 +228,15 @@ void Start(IUnknown* texture, bool linear, bool alphaSquared) {
 
 bool Direct3D12() { return g_direct3D12; }
 
-int Look(bool next, Seen* seen) {
+int Look(bool next, bool centred, Seen* seen) {
     if (g_failed.load()) return -1;
     try {
         if (next) g_reader.Await(g_drawn, kNextFrameMs);
         const std::optional<vr::View> view = g_reader.Read(NowMs());
         if (!view) return 0;
         g_frame.view = *view;
+        for (vr::Eye& eye : g_frame.view.eyes)
+            if (centred) eye.fov = vr::Centred(eye.fov);
         *seen = {static_cast<std::int64_t>(view->id), static_cast<std::int32_t>(view->width), static_cast<std::int32_t>(view->height), FromOpenXr(view->head.at)};
         return 1;
     } catch (const std::exception& e) {

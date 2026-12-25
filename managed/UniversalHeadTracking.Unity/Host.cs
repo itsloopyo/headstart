@@ -202,7 +202,7 @@ namespace UniversalHeadTracking.Unity
                 _stereo.Composer = composer;
                 _stereo.FarLayer = c => _players.Exists(p => p.Rig.OnlyTurns(c));
             }
-            _vr = new Vr(transform, _types, RefuseVr) { Composer = composer };
+            _vr = new Vr(transform, _types, RefuseVr) { Composer = composer, Centred = _profile.Vr.Centred };
             _hudCamerasNow = HudCameras;
             _rig.SeenInside = SeenInside;
             Log.Line("backend: running, head tracking " + (_enabled ? "on" : "off") + ", hotkeys " + _hotkeys.Summary);

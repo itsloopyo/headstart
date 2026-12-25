@@ -375,6 +375,7 @@ void ReadVr(Reader& r, Profile& p) {
     if (scale && scale->is_string()) p.vr.scalePath = ParsePath(r, *scale->value<std::string>(), "[vr] scale");
     else p.vr.scale = r.Number(*t, "scale").value_or(p.vr.scale);
     if (!(p.vr.scale > 0)) r.Fail("[vr] scale must be above 0");
+    p.vr.centred = r.Bool(*t, "centred").value_or(false);
     const auto up = r.String(*t, "up");
     p.vr.upGiven = up.has_value();
     if (!up || *up == "world") return;

@@ -35,8 +35,9 @@ struct Seen {
     Vector3 head;
 };
 // 1 with VR up and the newest View taken in, 0 with VR down, -1 once something has failed for good. `next` waits
-// for one that no picture was drawn from yet.
-int Look(bool next, Seen* seen);
+// for one that no picture was drawn from yet. `centred` has each eye look at the middle of its picture, which then
+// shows more than the headset does.
+int Look(bool next, bool centred, Seen* seen);
 
 // EyeInWorld, for an eye of the View that was taken in last.
 Placed Place(int eye, const Vector3& from, const Quaternion& level, const Vector3& lean, float scale);

@@ -206,6 +206,8 @@ struct Vr {
     Up up = Up::World;
     bool upGiven = false;
     std::optional<MemberPath> upPath;
+    // Each eye looks at the middle of its picture, for shaders of the game's that take it for so.
+    bool centred = false;
 };
 
 // [widescreen]: the bars the game draws itself to hold its picture to one aspect. Each path reads

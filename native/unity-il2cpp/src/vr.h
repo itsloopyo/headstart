@@ -46,6 +46,8 @@ public:
         std::function<void()> start;
         // Unity's own is empty.
         std::string pipeline;
+        // [vr] centred.
+        bool centred = false;
     };
     Vr(Runtime& rt, Engine& engine, Game game);
 
