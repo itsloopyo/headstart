@@ -811,6 +811,9 @@ void TestEmptyEngineField() {
     CHECK(found() == "LevelColorationLitMaterial");
     engine["LevelColorationLitMaterial"] = 0x2000;
     CHECK(found() == "none");
+    // Ethan Carter needs two and has both of these, and neither of the others.
+    engine["LevelColorationUnlitMaterial"] = 0;
+    CHECK(found() == "LevelColorationUnlitMaterial");
 }
 
 // The second player lives by the picture that the engine's field points at.
@@ -845,6 +848,57 @@ void TestKeptObjects() {
     engine[1] = 0x998;
     k.LetGo();
     CHECK(engine[1] == 0x998 && !k.Any());
+}
+
+// Where the picture's outer is not the second player, that player has a field of its own.
+void TestKeptPlayer() {
+    std::uintptr_t engine[2] = {};
+    const auto field = [&](int i) { return reinterpret_cast<std::uintptr_t>(&engine[i]); };
+    eyes::KeptObjects k;
+    k.Keep(0x200, field(0), 0x201, field(1));
+    CHECK(engine[0] == 0x201 && engine[1] == 0x200 && k.Alive());
+    k.Keep(0x202);
+    CHECK(engine[0] == 0x202 && engine[1] == 0x200 && k.Alive());
+    k.LetGo();
+    CHECK(engine[0] == 0 && engine[1] == 0 && !k.Alive());
+    // Either one that the game takes for itself ends both, and stays the game's.
+    k.Keep(0x300, field(0), 0x301, field(1));
+    engine[1] = 0x999;
+    k.Refused(5000);
+    CHECK(!k.Alive() && !k.Player() && engine[0] == 0 && engine[1] == 0x999 && !k.Asks(5999));
+    k = {};
+    engine[1] = 0;
+    k.Keep(0x300, field(0), 0x301, field(1));
+    engine[0] = 0x998;
+    CHECK(!k.Alive() && engine[0] == 0x998 && engine[1] == 0);
+}
+
+void TestAddedPlayer() {
+    std::printf("-- a player that the engine is made to add, and taken out of the game again\n");
+    const std::uintptr_t held[4] = {0x100, 0x200, 0x300, 0};
+    struct {
+        const std::uintptr_t* data;
+        std::int32_t num, max;
+    } players{held, 2, 4};
+    const auto array = reinterpret_cast<std::uintptr_t>(&players);
+    CHECK(eyes::TakeAdded(array, 1) == 0x200 && players.num == 1);
+    // None was added, as where the screen has all the players it takes, or more than ours.
+    CHECK(!eyes::TakeAdded(array, 1) && players.num == 1);
+    players.num = 3;
+    CHECK(!eyes::TakeAdded(array, 1) && players.num == 3 && !eyes::TakeAdded(array, -1));
+
+    struct alignas(8) Player {
+        std::uint64_t before = 7;
+        float width = 1, height = 1;     // of the screen
+        float half = 1, origin = 0;      // a float beside a zero reads as a low address
+        std::uint64_t list = 0x253'5BBF'2A80, none = 0;
+    } p;
+    eyes::AsItWas was(reinterpret_cast<std::uintptr_t>(&p), sizeof p);
+    CHECK(was.PutBack().empty());
+    p.height = p.half = 0.5f;
+    p.list += 0x40, p.none = 0x253'5BBF'2B00;  // the engine has moved one list and begun another
+    CHECK(was.PutBack() == (std::vector<std::size_t>{8, 16}));
+    CHECK(p.height == 1 && p.half == 1 && p.before == 7 && p.list == 0x253'5BBF'2AC0 && p.none == 0x253'5BBF'2B00);
 }
 
 bool Is(const cu::FVector& a, const cu::FVector& b, double tolerance = 1e-3) {
@@ -1402,6 +1456,8 @@ int main() {
     uht::test::Run("TestUnderDraw", [] { TestUnderDraw(); });
     uht::test::Run("TestEmptyEngineField", [] { TestEmptyEngineField(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });
+    uht::test::Run("TestKeptPlayer", [] { TestKeptPlayer(); });
+    uht::test::Run("TestAddedPlayer", [] { TestAddedPlayer(); });
     uht::test::Run("TestStandingTurns", [] { TestStandingTurns(); });
     uht::test::Run("TestStandingBase", [] { TestStandingBase(); });
     uht::test::Run("TestStandingPlaces", [] { TestStandingPlaces(); });

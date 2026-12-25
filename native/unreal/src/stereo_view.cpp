@@ -231,8 +231,31 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
     } catch (const std::exception& e) {
         log::Line("3d: whether the screen takes HDR cannot be asked, so the game's setting is taken for it (%s)", e.what());
     }
-    spawn_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.GameplayStatics:SpawnObject");
-    for (const char* p : {"ObjectClass", "Outer", "ReturnValue"}) spawn_.Param(p, 8);
+    spawns_ = rendering_ || d_.objects.FindPath("/Script/Engine.GameplayStatics:SpawnObject");
+    if (spawns_) {
+        spawn_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.GameplayStatics:SpawnObject");
+        for (const char* p : {"ObjectClass", "Outer", "ReturnValue"}) spawn_.Param(p, 8);
+    } else {
+        addPlayer_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.GameplayStatics:CreatePlayer");
+        addPlayer_.Param("WorldContextObject", 8);
+        addPlayer_.Param("ControllerId", 4);
+        addPlayer_.Param("bSpawnPawn", 1);
+        const auto offset = [&](const char* type, const char* name) {
+            const std::uintptr_t cls = d_.objects.FindPath(type);
+            const auto field = cls ? refl.Find(cls, name) : std::nullopt;
+            if (!field) throw std::runtime_error(std::string(type) + " has no " + name + " that can be found");
+            return field->offset;
+        };
+        clientWorld_ = offset("/Script/Engine.GameViewportClient", "World");
+        worldGame_ = offset("/Script/Engine.World", "OwningGameInstance");
+        gamePlayers_ = offset("/Script/Engine.GameInstance", "LocalPlayers");
+        clientSize_ = static_cast<std::size_t>(refl.StructSize(d_.objects.FindPath("/Script/Engine.GameViewportClient")));
+        makeCanvas_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.CanvasRenderTarget2D:CreateCanvasRenderTarget2D");
+        for (const char* p : {"WorldContextObject", "CanvasRenderTarget2DClass", "ReturnValue"}) makeCanvas_.Param(p, 8);
+        for (const char* p : {"Width", "Height"}) makeCanvas_.Param(p, 4);
+        defaultCanvas_ = d_.objects.FindPath("/Script/Engine.Default__CanvasRenderTarget2D");
+        if (!defaultCanvas_) throw std::runtime_error("this engine version makes no render targets for script");
+    }
     if (rendering_) {
         makeTarget_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetRenderingLibrary:CreateRenderTarget2D");
         for (const char* p : {"WorldContextObject", "ReturnValue"}) makeTarget_.Param(p, 8);
@@ -482,7 +505,7 @@ std::uintptr_t Stereo::MakeSpare() {
     const std::optional<ue::ViewStateSlot> slot = ue::FindViewState(mem, code_.Map(), player_, from, playerSize_);
     if (!slot) throw std::runtime_error("the player's view state was not found in LocalPlayer");
     viewState_ = *slot;
-    const std::uintptr_t spare = Spawn(playerClass_, d_.objects.Outer(player_));
+    const std::uintptr_t spare = spawns_ ? Spawn(playerClass_, d_.objects.Outer(player_)) : AddPlayer();
     if (!spare) throw std::runtime_error("the engine made no second LocalPlayer for the right eye's view state");
     fresh_ = kFreshFrames;
     // It has a world through its viewport client, which the engine asks for before it makes a render target.
@@ -490,11 +513,45 @@ std::uintptr_t Stereo::MakeSpare() {
     return spare;
 }
 
+// The engine makes a player with no controller and lays the screen out for two. The player is taken out of the game and
+// the layout put back before anything else runs.
+std::uintptr_t Stereo::AddPlayer() {
+    const std::uintptr_t world = ReadAt<std::uintptr_t>(client_ + clientWorld_);
+    const std::uintptr_t game = world ? ReadAt<std::uintptr_t>(world + worldGame_) : 0;
+    if (!game) return 0;
+    const std::uintptr_t players = game + gamePlayers_;
+    const std::int32_t before = ReadAt<std::int32_t>(players + 8);
+    AsItWas player(player_, playerSize_), client(client_, clientSize_);
+    cu::ScriptFunction::Frame f(addPlayer_);
+    f.Set("WorldContextObject", client_);
+    f.Set("ControllerId", std::int32_t{-1});  // the first that is free
+    f.Call(statics_);
+    const std::uintptr_t added = TakeAdded(players, before);
+    std::string said;
+    const auto say = [&](const char* what, const std::vector<std::size_t>& changed) {
+        for (const std::size_t at : changed) said += std::format("{}{} +0x{:x}", said.empty() ? "" : ", ", what, at);
+    };
+    say("LocalPlayer", player.PutBack());
+    say("GameViewportClient", client.PutBack());
+    log::Line("3d: the right eye's player was added to the game and taken out of it again; put back: %s", said.empty() ? "nothing" : said.c_str());
+    return added;
+}
+
 std::uintptr_t Stereo::Spawn(std::uintptr_t cls, std::uintptr_t outer) {
     cu::ScriptFunction::Frame f(spawn_);
     f.Set("ObjectClass", cls);
     f.Set("Outer", outer);
     f.Call(statics_);
+    return f.Get<std::uintptr_t>("ReturnValue");
+}
+
+std::uintptr_t Stereo::MakeCanvas(std::int32_t width, std::int32_t height) {
+    cu::ScriptFunction::Frame f(makeCanvas_);
+    f.Set("WorldContextObject", client_);
+    f.Set("CanvasRenderTarget2DClass", canvas_);
+    f.Set("Width", width);
+    f.Set("Height", height);
+    f.Call(defaultCanvas_);
     return f.Get<std::uintptr_t>("ReturnValue");
 }
 
@@ -506,7 +563,7 @@ void Stereo::MakeResource(std::uintptr_t canvasTarget) {
 
 std::uintptr_t Stereo::NewTarget(std::uintptr_t outer, std::int32_t width, std::int32_t height, std::uint8_t format) {
     if (canvas_) {
-        const std::uintptr_t target = Spawn(canvas_, outer);
+        const std::uintptr_t target = spawns_ ? Spawn(canvas_, outer) : MakeCanvas(width, height);
         if (!target) return 0;
         *reinterpret_cast<std::int32_t*>(target + canvasFields_[0]) = width;
         *reinterpret_cast<std::int32_t*>(target + canvasFields_[1]) = height;
@@ -528,19 +585,23 @@ void Stereo::MakeTarget(int width, int height) {
     if (!kept_.Asks(now)) return MissedFrame(kNoTarget);
     const bool anew = !kept_.Alive();
     // An object with nothing pointing at it goes with the next garbage collection. The engine object lives as
-    // long as the game, and the spare player is the outer of the picture, which so keeps it too.
-    const char* name = nullptr;
-    std::uintptr_t at = 0;
-    if (anew) {
+    // long as the game, and the spare player is the outer of the picture, which so keeps it too, where the picture
+    // was spawned with one.
+    const auto emptyField = [&](std::uintptr_t but) {
         const std::uintptr_t engine = d_.objects.Outer(player_);
-        name = EmptyEngineField([&](const char* asked) -> std::optional<std::uintptr_t> {
+        std::uintptr_t at = 0;
+        const char* const name = EmptyEngineField([&](const char* asked) -> std::optional<std::uintptr_t> {
             const auto field = refl_.Find(d_.objects.Class(engine), asked);
-            if (!field || field->size != 8) return std::nullopt;
+            if (!field || field->size != 8 || engine + field->offset == but) return std::nullopt;
             at = engine + field->offset;
             return ReadAt<std::uintptr_t>(at);
         });
-        if (!name) throw std::runtime_error("the engine object has no empty field to keep the eyes' picture by");
-    }
+        if (!name) throw std::runtime_error("the engine object has no empty field to keep what 3D has it make by");
+        return std::pair(name, at);
+    };
+    std::pair<const char*, std::uintptr_t> field{}, own{};
+    if (anew) field = emptyField(0);
+    if (anew && !spawns_) own = emptyField(field.second);
     const std::uintptr_t player = anew ? MakeSpare() : kept_.Player();
     const std::uintptr_t object = NewTarget(player, width * 2, height, format_);
     if (!object) {
@@ -548,8 +609,9 @@ void Stereo::MakeTarget(int width, int height) {
         return MissedFrame(kNoTarget);
     }
     if (anew) {
-        kept_.Keep(player, at, object);
-        log::Line("3d: the eyes' picture is kept by the engine's %s, which this game leaves empty", name);
+        kept_.Keep(player, field.second, object, own.second);
+        log::Line("3d: the eyes' picture is kept by the engine's %s, which this game leaves empty", field.first);
+        if (own.first) log::Line("3d: and the right eye's player by its %s", own.first);
         log::Line("3d: the right eye has a view state of its own (LocalPlayer +0x%zx%s)", viewState_.at, viewState_.array ? ", an array" : "");
     } else {
         kept_.Keep(object);

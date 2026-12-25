@@ -166,6 +166,8 @@ private:
     bool Prepare(void* viewport, std::optional<std::array<int, 2>> eye);
     std::uintptr_t Spawn(std::uintptr_t cls, std::uintptr_t outer);
     std::uintptr_t MakeSpare();
+    std::uintptr_t AddPlayer();
+    std::uintptr_t MakeCanvas(std::int32_t width, std::int32_t height);
     void MakeResource(std::uintptr_t canvasTarget);
     std::uintptr_t NewTarget(std::uintptr_t outer, std::int32_t width, std::int32_t height, std::uint8_t format);
     void MakeTarget(int width, int height);
@@ -243,10 +245,16 @@ private:
     std::int32_t controllerAt_ = 0, managerAt_ = 0;
     std::uint8_t format_ = 0;
     std::uint8_t readable_ = 0;
-    cu::ScriptFunction spawn_, makeTarget_, readPixel_, getSetting_, getText_, command_, takesHdr_;
+    cu::ScriptFunction spawn_, addPlayer_, makeCanvas_, makeTarget_, readPixel_, getSetting_, getText_, command_, takesHdr_;
     // CanvasRenderTarget2D, where the engine has no KismetRenderingLibrary (before 4.13), and 0 where it has one.
     std::uintptr_t canvas_ = 0, updateTarget_ = 0;
     std::array<std::int32_t, 3> canvasFields_{};
+    // For an engine with no GameplayStatics.SpawnObject (Ethan Carter's), where a player is made by adding one to the
+    // game: the game instance's list of them, from the viewport client.
+    bool spawns_ = false;
+    std::int32_t clientWorld_ = 0, worldGame_ = 0, gamePlayers_ = 0;
+    std::size_t clientSize_ = 0;
+    std::uintptr_t defaultCanvas_ = 0;
     std::uintptr_t statics_ = 0, rendering_ = 0, playerClass_ = 0;
     std::vector<std::uintptr_t> plainClient_;  // the engine's own GameViewportClient, whose Draw a game's may call
     std::uintptr_t userSettings_ = 0;  // 0 where the engine does not say whether the screen takes HDR

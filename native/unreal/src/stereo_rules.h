@@ -252,7 +252,8 @@ inline bool Outdated(std::array<int, 2> madeFor, std::array<int, 2> size, bool l
 
 // What 3D has the engine make: a second LocalPlayer, and the picture of the eyes, whose outer that player is. The
 // engine points at neither, so both live by one empty field of its own that is given the picture. A player with no
-// picture there goes with the next garbage collection, so it is not known here before it has one.
+// picture there goes with the next garbage collection, so it is not known here before it has one. An engine that says
+// itself what the picture's outer is needs a second field, for the player.
 class KeptObjects {
 public:
     // The player as it was made. Alive() says whether it can be gone since.
@@ -261,24 +262,43 @@ public:
     // Whether to ask the engine for a picture, which has refused one a moment ago otherwise.
     bool Asks(std::uint64_t now) const { return now >= asksAt_; }
     void Refused(std::uint64_t now) { asksAt_ = now + kAgainMs; }
-    // A new player's first picture, by the engine's empty field at `field`.
-    void Keep(std::uintptr_t player, std::uintptr_t field, std::uintptr_t picture);
+    // A new player's first picture, by the engine's empty field at `field`, and the player by the one at `own` where
+    // the picture does not keep it.
+    void Keep(std::uintptr_t player, std::uintptr_t field, std::uintptr_t picture, std::uintptr_t own = 0);
     // Another one for the same player, in place of the last.
     void Keep(std::uintptr_t picture);
     bool Any() const { return picture_ != 0; }
-    // The field is emptied, but for what the game has put there itself.
+    // The fields are emptied, but for what the game has put there itself.
     void LetGo();
 
 private:
     static constexpr std::uint64_t kAgainMs = 1000;
     bool Holds() const { return picture_ && *reinterpret_cast<const std::uintptr_t*>(field_) == picture_; }
-    std::uintptr_t player_ = 0, field_ = 0, picture_ = 0;
+    bool HoldsPlayer() const { return !own_ || *reinterpret_cast<const std::uintptr_t*>(own_) == player_; }
+    std::uintptr_t player_ = 0, field_ = 0, picture_ = 0, own_ = 0;
     std::uint64_t asksAt_ = 0;
 };
 
 // The engine object's field to keep the picture by: the first that the game has and leaves empty, or null. `held`
 // says what is in the field of that name, and nothing where there is none.
 const char* EmptyEngineField(const std::function<std::optional<std::uintptr_t>(const char*)>& held);
+
+// Takes the object that a call has just added to an engine's array at `array` out of it again, and answers it. 0 when
+// the array, which had `before` in it, does not have exactly one more.
+std::uintptr_t TakeAdded(std::uintptr_t array, std::int32_t before);
+
+// An engine object as it is before a call that lays the screen out for two players.
+class AsItWas {
+public:
+    AsItWas(std::uintptr_t object, std::size_t size);
+    // Puts back the words that have changed since and answers their offsets. One that holds an address, before or after,
+    // stays as it is: what was there may be gone.
+    std::vector<std::size_t> PutBack();
+
+private:
+    std::uintptr_t object_;
+    std::vector<std::uint64_t> words_;
+};
 
 // Whether the engine has something of 3D's, for the line in the log that it has its own back.
 class Given {

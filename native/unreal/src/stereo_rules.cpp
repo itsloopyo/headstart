@@ -7,6 +7,7 @@
 #include <exception>
 
 #include <cameraunlock/hooks/vtable_slot.h>
+#include <cameraunlock/memory/memory_view.h>
 
 namespace uht::eyes {
 
@@ -65,21 +66,50 @@ std::vector<std::uintptr_t> UnderDraw(std::span<const std::uintptr_t> outwards) 
 }
 
 const char* EmptyEngineField(const std::function<std::optional<std::uintptr_t>(const char*)>& held) {
-    // DebugEditorMaterial is one the editor alone loads and draws with. LevelColorationLitMaterial is what
-    // debug view modes draw with, so a game that leaves it empty cannot be in one.
-    for (const char* name : {"GameSingleton", "DebugEditorMaterial", "LevelColorationLitMaterial"})
+    // DebugEditorMaterial is one the editor alone loads and draws with. The LevelColoration ones are what debug
+    // view modes draw with, so a game that leaves them empty cannot be in one.
+    for (const char* name : {"GameSingleton", "DebugEditorMaterial", "LevelColorationLitMaterial", "LevelColorationUnlitMaterial"})
         if (held(name) == 0) return name;
     return nullptr;
 }
 
+std::uintptr_t TakeAdded(std::uintptr_t array, std::int32_t before) {
+    std::int32_t& count = *reinterpret_cast<std::int32_t*>(array + sizeof(std::uintptr_t));
+    if (before < 0 || count != before + 1) return 0;
+    count = before;
+    return (*reinterpret_cast<const std::uintptr_t* const*>(array))[before];
+}
+
+AsItWas::AsItWas(std::uintptr_t object, std::size_t size)
+    : object_(object), words_(reinterpret_cast<const std::uint64_t*>(object), reinterpret_cast<const std::uint64_t*>(object) + size / 8) {}
+
+std::vector<std::size_t> AsItWas::PutBack() {
+    // Below 4 GB is where a float beside a zero reads as one.
+    const auto address = [](std::uint64_t word) { return word > UINT32_MAX && cameraunlock::memory::PlausiblePtr(word); };
+    std::vector<std::size_t> changed;
+    for (std::size_t i = 0; i < words_.size(); ++i) {
+        std::uint64_t& now = reinterpret_cast<std::uint64_t*>(object_)[i];
+        if (now == words_[i] || address(now) || address(words_[i])) continue;
+        now = words_[i];
+        changed.push_back(i * 8);
+    }
+    return changed;
+}
+
 bool KeptObjects::Alive() {
-    if (picture_ && !Holds()) player_ = field_ = picture_ = 0;
+    if (picture_ && (!Holds() || !HoldsPlayer())) {
+        const std::uint64_t asksAt = asksAt_;
+        LetGo();
+        asksAt_ = asksAt;
+    }
     return player_ != 0;
 }
 
-void KeptObjects::Keep(std::uintptr_t player, std::uintptr_t field, std::uintptr_t picture) {
+void KeptObjects::Keep(std::uintptr_t player, std::uintptr_t field, std::uintptr_t picture, std::uintptr_t own) {
     player_ = player;
     field_ = field;
+    own_ = own;
+    if (own) *reinterpret_cast<std::uintptr_t*>(own) = player;
     Keep(picture);
 }
 
@@ -87,6 +117,7 @@ void KeptObjects::Keep(std::uintptr_t picture) { *reinterpret_cast<std::uintptr_
 
 void KeptObjects::LetGo() {
     if (Holds()) *reinterpret_cast<std::uintptr_t*>(field_) = 0;
+    if (own_ && HoldsPlayer()) *reinterpret_cast<std::uintptr_t*>(own_) = 0;
     *this = {};
 }
 
