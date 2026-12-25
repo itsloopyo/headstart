@@ -7,6 +7,8 @@ schema = 1
 [game]
 name = "Subnautica: Below Zero"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 848450, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-25, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "SubnauticaZero.exe"
 engine = "unity"
 steam = 848450
@@ -88,6 +90,16 @@ yaw_mode = "camera"
 [vr]
 up = "world"
 
+# As in Subnautica, whose code this is: the dive mask is made to fit one flat picture (and Player.SetScubaMaskActive
+# leaves it out of the game's own VR), the options' gamma is an image effect of the HUD's camera, and the PDA's
+# pages are on a canvas of the HUD that lies over the device in the player's hands.
+[stereo]
+without = ["Player.main.scubaMaskModel.GetComponentsInChildren(typeof(Renderer), true)"]
+scene_effects = ["GammaCorrection"]
+# The clouds are drawn a sixteenth at a time over the last picture of them (VolumeCloudRenderer.RenderFrame).
+per_eye = ["VolumeCloudOnCamera.fullBuffer", "VolumeCloudOnCamera.fullBufferIndex", "VolumeCloudOnCamera.prevV", "VolumeCloudOnCamera.frameIndex", "VolumeCloudOnCamera.haltonSequence"]
+screen_at = "Player.main.GetPDA().screenAnchor"
+
 # The held flashlight's beam turns with the head (ToggleLights.lightsParent holds the lights;
 # turning the whole tool pulls the model out of the hand). Any other held tool reads null here.
 [[follow]]
@@ -111,6 +123,13 @@ stage = "pre_render"
 [[module]]
 name = "unity.subnautica.hud"
 
+# Inside a headset they are placed for the HUD's panel, arrows at its edges and all: OnWillRenderCanvases reads the
+# camera's transform, field of view and aspect.
+[[scope]]
+method = "uGUI_Pings.OnWillRenderCanvases"
+view = "clean"
+on_hud = true
+
 # The eye rises and moves forward while diving (Player.MotorMode Dive = 1, Seaglide = 2, as in
 # Subnautica).
 [[module]]
@@ -122,9 +141,12 @@ name = "unity.subnautica.swim_offset"
 # of the camera. The same path as Subnautica's, where the surface seen from below went missing past
 # the edges of the unturned view. Drawn, the planes are the view as drawn. It runs in Update, before
 # the host takes this frame's head pose in LateUpdate, so it culls with the previous frame's.
+# HeightFieldMesh.FinalizeRender empties the list of patches as the camera draws, so each eye needs its own.
 [[scope]]
 method = "WaterSurfaceOnCamera.OnUpdate"
 view = "drawn"
+each_eye = true
+fills_view = true
 
 # Assembly-CSharp has no aim state or zoom: the camera's field of view is only the options' setting
 # (MiscSettings.fieldOfView, set through SNCameraRoot), and the tools fire along the camera.
