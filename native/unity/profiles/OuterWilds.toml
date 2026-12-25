@@ -117,13 +117,6 @@ method = "CanvasMarker.Update"
 view = "clean"
 on_hud = true
 
-# The glare of Dark Bramble's lights is laid on the HUD where Camera.WorldToScreenPoint puts each (FogLight.UpdateFogLight,
-# FogLightManager's canvas is Screen Space - Overlay).
-[[scope]]
-method = "FogLight.UpdateFogLight"
-view = "tracked"
-on_hud = true
-
 # The helmet, the gauges on its visor and the tools in hand are drawn through a lens of their own (OWCamera.OnPreRender).
 [[module]]
 name = "unity.outer_wilds.helmet"

@@ -126,6 +126,18 @@ namespace UniversalHeadTracking.Unity.Runtime
             2f * (flat ? horizon - hud : horizon * screenAt) / (across * width);
 
         /// <summary>
+        /// Whether a [[scope]] method on a flat screen sees through the lens at GameFov: what works out what is drawn does,
+        /// and what places marks on a HUD that is laid out by it.
+        /// </summary>
+        public static bool LensAtGameFov(bool drawn, bool onHud) => drawn || onHud;
+
+        /// <summary>
+        /// The first entry of the projection by which Unity made a canvas as wide as it is in the world, that far ahead of
+        /// its camera.
+        /// </summary>
+        public static float LensOfCanvas(float wide, float reach) => 2f * reach / wide;
+
+        /// <summary>
         /// How far to the left the second eye sees what is on the screen itself, in halves of its picture, with its camera
         /// EyeMove to the right. What is nearer goes as far where it is to look level with the screen.
         /// </summary>

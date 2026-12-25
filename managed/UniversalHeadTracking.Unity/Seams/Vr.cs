@@ -532,7 +532,7 @@ namespace UniversalHeadTracking.Unity
             if (c.Wide <= 0f) return;
             // It may be on the camera's near clip, and what is there comes behind it as the head turns.
             float reach = Mathf.Max(c.Reach, 2f * c.On.nearClipPlane);
-            CanvasOnPanel(ref eye, ref from, ref level, scale, reach, 2f * c.Reach / c.Wide, out OnPanel to);
+            CanvasOnPanel(ref eye, ref from, ref level, scale, reach, StereoLayers.LensOfCanvas(c.Wide, c.Reach), out OnPanel to);
             c.Transform.position = to.At.Position;
             c.Transform.rotation = to.At.Rotation;
             c.Transform.localScale = c.Scale * (to.Grow * reach / c.Reach);

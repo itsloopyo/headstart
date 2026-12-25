@@ -38,8 +38,8 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// The middle of an eye's picture is not where the eye looks, so one that fills_view sees through a
     /// wider lens that is centred there.
     /// A clean, tracked or drawn scope that is on_hud is for a method that places something on the HUD by where
-    /// the camera sees it: inside a VR headset it sees through the panel that the HUD is on then, and a tracked
-    /// one through the lens at GameFov on a flat screen.
+    /// the camera sees it: inside a VR headset it sees through the panel that the HUD is on then, and through
+    /// the lens at GameFov on a flat screen.
     /// A skipped scope is for a method that sends a camera's picture somewhere of its own as the camera draws,
     /// as one that draws the scene smaller does: it does not run while 3D or a VR headset has a camera draw for an eye.
     /// An after_eyes scope is for a method that takes what is drawn on by a step each time a camera has drawn, as the waves
@@ -272,7 +272,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             if (view == ScopeView.Clean && !(onHud && rig.Inside))
             {
                 CameraRig.ScopeSight sight = rig.LiftSight();
-                List<KeyValuePair<Camera, CameraRig.HeldState>> held = rig.LiftHeld();
+                List<KeyValuePair<Camera, CameraRig.HeldState>> held = rig.LiftHeld(onHud);
                 if (!rig.AnyApplied && held == null && sight == null) return;
                 __state = new ViewState { Lifted = new List<KeyValuePair<Camera, bool>>(), Held = held, Sight = sight };
                 foreach (Camera c in rig.AppliedCameras())

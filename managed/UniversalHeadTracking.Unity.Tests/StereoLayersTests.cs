@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+using System;
 using UniversalHeadTracking.Unity.Runtime;
 using Xunit;
 
@@ -8,6 +9,25 @@ namespace UniversalHeadTracking.Unity.Tests
 {
     public class StereoLayersTests
     {
+        // A camera at 60 degrees up and down and 16:9 fills this much of the world 5 ahead of it, and a canvas there with it.
+        [Theory]
+        [InlineData(60f, 5f)]
+        [InlineData(90f, 0.02f)]
+        public void A_canvas_tells_the_lens_it_was_laid_out_by(float fov, float reach)
+        {
+            float up = 1f / (float)Math.Tan(fov * Math.PI / 360), across = up * 9f / 16f;
+            Assert.Equal(across, StereoLayers.LensOfCanvas(2f * reach / across, reach), 4);
+        }
+
+        // Outer Wilds' marks went off the ship as soon as GameFov was set, as they were placed by the game's own.
+        [Fact]
+        public void Marks_on_the_HUD_are_placed_by_the_players_field_of_view()
+        {
+            Assert.True(StereoLayers.LensAtGameFov(drawn: false, onHud: true));
+            Assert.True(StereoLayers.LensAtGameFov(drawn: true, onHud: false));
+            Assert.False(StereoLayers.LensAtGameFov(drawn: false, onHud: false));
+        }
+
         private static StereoLayers Of(float[] depths, params bool[] flat) => StereoLayers.Of(depths, flat);
 
         [Fact]

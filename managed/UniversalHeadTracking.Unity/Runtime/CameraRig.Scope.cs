@@ -54,7 +54,8 @@ namespace UniversalHeadTracking.Unity.Runtime
                 return head;
             }
             bool pose = _active;
-            bool fov = (drawn || onHud) && Fov != null && !cam.orthographic;
+            // One that a scope around this has it through already is that one's to take off.
+            bool fov = StereoLayers.LensAtGameFov(drawn, onHud) && Fov != null && !cam.orthographic && !_fovSaved.ContainsKey(cam);
             if (!pose && !fov) return null;
             var p = new ScopePose { Camera = cam, Posed = pose, Lensed = fov, ViewHeld = _held.Contains(cam), FovHeld = _fovHeld.Contains(cam) };
             if (p.FovHeld)
@@ -156,13 +157,15 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         /// <summary>
         /// Takes the tracked view and the GameFov lens held between renders off each camera, for a
-        /// clean [[scope]] method that projects through the camera; null when nothing is held.
+        /// clean [[scope]] method that projects through the camera; null when nothing is held. onHud:
+        /// the lens stays, as Unity has laid out the canvas the method places things on by it.
         /// </summary>
-        public List<KeyValuePair<Camera, HeldState>> LiftHeld()
+        public List<KeyValuePair<Camera, HeldState>> LiftHeld(bool onHud)
         {
             _heldAgain.Clear();
             _heldCameras.Clear();
             _heldCameras.AddRange(_held);
+            if (StereoLayers.LensAtGameFov(false, onHud)) return _heldViews.Lift(_heldCameras, MemberPath.IsNull, TakeOffHeldView);
             foreach (Camera c in _fovHeld)
             {
                 if (!_heldCameras.Contains(c)) _heldCameras.Add(c);
@@ -170,14 +173,21 @@ namespace UniversalHeadTracking.Unity.Runtime
             return _heldViews.Lift(_heldCameras, MemberPath.IsNull, TakeOffHeld);
         }
 
-        private HeldState TakeOffHeld(Camera cam)
+        private HeldState TakeOffHeldView(Camera cam)
         {
-            var s = new HeldState { View = _held.Contains(cam), Fov = _fovHeld.Contains(cam) };
+            var s = new HeldState { View = _held.Contains(cam) };
             if (s.View)
             {
                 s.WorldToCamera = cam.worldToCameraMatrix;
                 cam.ResetWorldToCameraMatrix();
             }
+            return s;
+        }
+
+        private HeldState TakeOffHeld(Camera cam)
+        {
+            HeldState s = TakeOffHeldView(cam);
+            s.Fov = _fovHeld.Contains(cam);
             if (s.Fov)
             {
                 s.Projection = cam.projectionMatrix;
