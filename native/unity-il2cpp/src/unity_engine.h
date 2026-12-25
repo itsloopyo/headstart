@@ -56,6 +56,9 @@ public:
     std::vector<il::Object*> ComponentsInChildren(il::Object* component, il::Class* type, bool inactive = false) const;
     // Finds this build's way to that; throws when it has none.
     void LookUpComponentsInChildren() const;
+    // The array Camera.allCameras answers. False from the first where this build has no way to it.
+    bool FindAllCameras() const;
+    il::Array* AllCameras() const;
 
     float FieldOfView(il::Object* cam) const { return Call<float>(fov_, cam); }
     void SetFieldOfView(il::Object* cam, float v) const;
@@ -150,6 +153,9 @@ private:
     mutable const il::Method* setLocalRotation_ = nullptr;
     mutable const il::Method* parent_ = nullptr;
     mutable const il::Method* isChildOf_ = nullptr;
+    mutable const il::Method* allCameras_ = nullptr;
+    mutable const il::Method* allCamerasCount_ = nullptr;
+    mutable const il::Method* getAllCameras_ = nullptr;
     mutable const il::Method* componentsInChildren_ = nullptr;
     mutable const il::Method* componentsInternal_ = nullptr;
     mutable const il::Method* componentGameObject_ = nullptr;

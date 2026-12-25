@@ -211,7 +211,6 @@ private:
     std::string worldMissing_;
     const il::Method* worldToCamera_ = nullptr;
     const il::Method* camerasCount_ = nullptr;
-    const il::Method* allCameras_ = nullptr;
     const il::Method* cullingMask_ = nullptr;
     const il::Method* cameraRect_ = nullptr;
     const il::Method* depth_ = nullptr;

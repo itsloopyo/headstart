@@ -398,7 +398,6 @@ const std::string& Aim::FindWorldPlacement() {
     } wanted[] = {
         {worldToCamera_, camera, "get_worldToCameraMatrix", none, false},
         {camerasCount_, camera, "get_allCamerasCount", none, true},
-        {allCameras_, camera, "get_allCameras", none, true},
         {cullingMask_, camera, "get_cullingMask", none, false},
         {cameraRect_, camera, "get_rect", none, false},
         {depth_, camera, "get_depth", none, false},
@@ -414,6 +413,7 @@ const std::string& Aim::FindWorldPlacement() {
         w.slot = rt_.MethodOf(w.klass, w.name, w.params, w.isStatic);
         if (!w.slot) worldMissing_ += std::string(worldMissing_.empty() ? "" : ", ") + rt_.FullName(w.klass) + "." + w.name;
     }
+    if (!engine_.FindAllCameras()) worldMissing_ += std::string(worldMissing_.empty() ? "" : ", ") + "UnityEngine.Camera.allCameras";
     if (!gameObject_) worldMissing_ += std::string(worldMissing_.empty() ? "" : ", ") + "UnityEngine.Component.get_gameObject";
     if (!layer_) worldMissing_ += std::string(worldMissing_.empty() ? "" : ", ") + "UnityEngine.GameObject.get_layer";
     return worldMissing_;
@@ -489,7 +489,7 @@ il::Object* Aim::DrawingCamera(Element& e, il::Object* cam) {
     float best = 0;
     const Vector3 at = Call<Vector3>(position_, e.rect);
     const Rect view = Call<Rect>(cameraRect_, cam);
-    il::Object* all = Call<il::Object*>(allCameras_);
+    auto* const all = reinterpret_cast<il::Object*>(engine_.AllCameras());
     for (const Value& item : rt_.Items(Value{all, all->klass})) {
         il::Object* c = item.object;
         if (!c || rt_.Destroyed(c) || (Call<int>(cullingMask_, c) & bit) == 0) continue;

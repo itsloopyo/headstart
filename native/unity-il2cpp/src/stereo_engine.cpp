@@ -68,7 +68,7 @@ StereoEngine::StereoEngine(Runtime& rt, const Engine& engine) : rt_(rt), engine_
     projection_ = Instance(camera, "get_projectionMatrix");
     view_ = Instance(camera, "get_worldToCameraMatrix");
     viewSet_ = Instance(camera, "set_worldToCameraMatrix", {"UnityEngine.Matrix4x4"});
-    allCameras_ = Managed(camera, "get_allCameras", {}, true);
+    if (!engine.FindAllCameras()) Lacks("UnityEngine.Camera.allCameras");
 
     il::Class* behaviour = rt.Require(kCoreModule, "UnityEngine", "Behaviour");
     enabledSet_ = Instance(behaviour, "set_enabled", {"System.Boolean"});
@@ -119,7 +119,7 @@ const il::Method* StereoEngine::Managed(il::Class* c, const char* name, const st
 }
 
 std::vector<il::Object*> StereoEngine::Cameras(GcHold& hold) const {
-    auto* array = Call<il::Array*>(allCameras_);
+    il::Array* const array = engine_.AllCameras();
     hold = GcHold(rt_.Api(), reinterpret_cast<il::Object*>(array));
     auto** items = static_cast<il::Object**>(il::Elements(array));
     return {items, items + il::Length(array)};

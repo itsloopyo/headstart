@@ -156,7 +156,6 @@ private:
 
     EngineMember targetTexture_, targetDisplay_, depth_, depthSet_, rect_, rectSet_, mask_, maskSet_, clearSet_, orthographicSet_, hdr_, hdrSet_,
         render_, path_, pathSet_, projection_, view_, viewSet_, enabledSet_, activeAndEnabled_, childCount_, localPosition_, localPositionSet_, hideFlagsSet_;
-    const il::Method* allCameras_ = nullptr;
     const il::Method* child_ = nullptr;
     il::Class* gameObject_ = nullptr;
     const il::Method* newGameObject_ = nullptr;

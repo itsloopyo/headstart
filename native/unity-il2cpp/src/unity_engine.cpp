@@ -195,6 +195,22 @@ std::vector<il::Object*> Engine::ComponentsInChildren(il::Object* component, il:
     return out;
 }
 
+bool Engine::FindAllCameras() const {
+    allCameras_ = Compiled(rt_.MethodOf(camera_, "get_allCameras", std::vector<std::string>{}, true));
+    if (allCameras_) return true;
+    // One build looked at has these two and not that.
+    allCamerasCount_ = Compiled(rt_.MethodOf(camera_, "get_allCamerasCount", std::vector<std::string>{}, true));
+    getAllCameras_ = Compiled(rt_.MethodOf(camera_, "GetAllCameras", std::vector<std::string>{"UnityEngine.Camera[]"}, true));
+    return allCamerasCount_ && getAllCameras_ && rt_.Api().array_new;
+}
+
+il::Array* Engine::AllCameras() const {
+    if (allCameras_) return Call<il::Array*>(allCameras_);
+    il::Array* const all = rt_.Api().array_new(camera_, static_cast<std::uintptr_t>(Call<int>(allCamerasCount_)));
+    Call<int>(getAllCameras_, all);
+    return all;
+}
+
 std::string Engine::SceneSource() const {
     std::string scene = activeScene_ ? "SceneManager.GetActiveScene()"
                         : activeSceneCall_ ? "the engine call SceneManager::GetActiveScene_Injected, as this build stripped SceneManager.GetActiveScene()"
