@@ -41,7 +41,7 @@ struct Eye {
 // crates/headstart-headset/src/vr/share.rs.
 struct ViewBlock {
     static constexpr std::uint32_t kMagic = 0x31565348;  // "HSV1"
-    static constexpr std::uint32_t kVersion = 1;
+    static constexpr std::uint32_t kVersion = 2;
     static constexpr std::uint32_t kUp = 1;
     std::uint32_t magic;
     std::uint32_t version;
@@ -50,17 +50,19 @@ struct ViewBlock {
     std::uint64_t id;        // 0 while no pose is known
     Pose head;
     Eye eyes[2];
+    float panel[4];  // which way the HUD's panel is turned about the place the player stands, x y z w
     std::uint32_t width, height;  // of one eye's picture
     std::uint32_t unused;
     std::uint64_t holds;  // the handle of the picture the app is reading
 };
-static_assert(sizeof(ViewBlock) == 160 && offsetof(ViewBlock, head) == 24 && offsetof(ViewBlock, eyes) == 52 &&
-              offsetof(ViewBlock, width) == 140 && offsetof(ViewBlock, holds) == 152);
+static_assert(sizeof(ViewBlock) == 176 && offsetof(ViewBlock, head) == 24 && offsetof(ViewBlock, eyes) == 52 &&
+              offsetof(ViewBlock, panel) == 140 && offsetof(ViewBlock, width) == 156 && offsetof(ViewBlock, holds) == 168);
 
 struct View {
     std::uint64_t id = 0;
     Pose head{};
     Eye eyes[2]{};
+    float panel[4]{0, 0, 0, 1};
     std::uint32_t width = 0, height = 0;
 };
 
@@ -76,7 +78,8 @@ public:
     ViewReader(const ViewReader&) = delete;
     ViewReader& operator=(const ViewReader&) = delete;
 
-    // The newest View, or nothing while VR is not up. `nowMs` is a clock that only goes on. From one thread.
+    // The newest View, or nothing while VR is not up. `nowMs` is a clock that only goes on. From one thread. One laid
+    // out in another version is none, and is said once.
     std::optional<View> Read(double nowMs);
 
     // Which writing of the block the last Read found.
@@ -93,10 +96,14 @@ public:
 private:
     bool Open(double nowMs);
     bool Copy(ViewBlock& to) const;
+    void Found(std::uint32_t version);
 
     const DWORD process_;
     HANDLE mapping_ = nullptr;
     HANDLE timer_ = nullptr;
+    // What says to the app which version is read here.
+    HANDLE told_ = nullptr;
+    bool found_ = false, other_ = false;
     // Never closed before the end, so that the app finds the same block when it is started again.
     std::atomic<ViewBlock*> at_{nullptr};
     std::optional<double> looked_;

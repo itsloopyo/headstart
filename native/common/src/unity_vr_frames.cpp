@@ -12,6 +12,7 @@
 #include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <cameraunlock/logging/file_log.h>
@@ -29,6 +30,9 @@ namespace log = cameraunlock::logging;
 // One frame on its way to the render thread.
 struct Frame {
     vr::View view;
+    // Where the HUD's panel is, and the View that says so.
+    std::uint64_t hudId = 0;
+    Quaternion panel{0, 0, 0, 1};
     Placed eyes[2];
     // Unity's own, which outlive the event: it lets go of them on the same thread, after it.
     IUnknown* textures[2]{};
@@ -115,6 +119,7 @@ D Told(const Frame& frame) {
     drawn.alphaSquared = frame.alphaSquared;
     if (!frame.world) return drawn;
     drawn.id = frame.view.id;
+    drawn.hudId = frame.hudId;
     // Unity's textures on Direct3D are.
     drawn.upsideDown = true;
     for (int eye = 0; eye < 2; ++eye) {
@@ -187,12 +192,21 @@ void __stdcall Event(int id) {
     }
 }
 
+void StandHudBy(const vr::View& view) {
+    g_frame.hudId = view.id;
+    g_frame.panel = TurnFromOpenXr(view.panel);
+}
+
 int Queue() {
     const int at = g_next;
     g_next = (g_next + 1) % kFrames;
     g_drawn = g_reader.Sequence();
-    const std::lock_guard<std::mutex> hold(g_lock);
-    g_frames[at] = g_frame;
+    {
+        const std::lock_guard<std::mutex> hold(g_lock);
+        g_frames[at] = g_frame;
+    }
+    // The game's scripts lay out the next frame's HUD before its first Look.
+    StandHudBy(g_frame.view);
     return at;
 }
 
@@ -233,8 +247,14 @@ int Look(bool next, bool centred, Seen* seen) {
     try {
         if (next) g_reader.Await(g_drawn, kNextFrameMs);
         const std::optional<vr::View> view = g_reader.Read(NowMs());
-        if (!view) return 0;
+        if (!view) {
+            g_frame.hudId = 0;
+            return 0;
+        }
         g_frame.view = *view;
+        // The first with a pose. After that only a frame that goes out moves it (Queue): where the last was never handed
+        // over, the game's scripts have laid this one's HUD out by the one before that.
+        if (!g_frame.hudId) StandHudBy(*view);
         for (vr::Eye& eye : g_frame.view.eyes)
             if (centred) eye.fov = vr::Centred(eye.fov);
         *seen = {static_cast<std::int64_t>(view->id), static_cast<std::int32_t>(view->width), static_cast<std::int32_t>(view->height), FromOpenXr(view->head.at)};
@@ -257,10 +277,14 @@ float FieldOfView(int eye, float aspect) { return FieldAround(EdgesOf(eye), aspe
 Sight SightOf(bool hud, const Vector3& from, const Quaternion& level, float scale, float aspect) {
     const vr::View& v = g_frame.view;
     const Vector3 head = FromOpenXr(v.head.at);
-    if (hud) return SightOfHud(from, level, head, scale, aspect);
+    if (hud) return SightOfHud(from, level, g_frame.panel, head, scale, aspect);
     const Vector3 lean{head.x * scale, head.y * scale, head.z * scale};
     const Placed eyes[2]{EyeInWorld(from, level, lean, v.head, v.eyes[0].fromHead, scale), EyeInWorld(from, level, lean, v.head, v.eyes[1].fromHead, scale)};
     return SightOfEyes(eyes, {EdgesOf(0), EdgesOf(1)}, static_cast<float>(v.width) / static_cast<float>(v.height));
+}
+
+OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, float scale, float reach, float across) {
+    return unity::CanvasOnPanel(eye, from, level, g_frame.panel, scale, reach, across);
 }
 
 EventFn Events() { return &Event; }

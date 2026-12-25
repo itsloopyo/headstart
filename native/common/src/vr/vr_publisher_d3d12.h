@@ -15,7 +15,7 @@ namespace uht::vr {
 
 // Drawn, for a game on Direct3D 12. What the game owns is left in the state that is given here.
 struct Drawn12 {
-    std::uint64_t id = 0;
+    std::uint64_t id = 0, hudId = 0;
     ID3D12Resource* eyes[2]{};
     D3D12_RESOURCE_STATES eyesState = D3D12_RESOURCE_STATE_COMMON;
     bool together = false;

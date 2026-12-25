@@ -188,6 +188,7 @@ bool PublisherD3D11::Show(const Drawn& drawn) {
     stereo::Inside inside;
     if (drawn.id) {
         inside.id = drawn.id;
+        inside.hudId = drawn.hudId;
         for (int eye = 0; eye < 2; ++eye) {
             const Fov& f = drawn.fov[eye];
             const float angles[4] = {f.left, f.right, f.up, f.down};

@@ -60,12 +60,13 @@ inline Edges EdgesOf(float angleLeft, float angleRight, float angleUp, float ang
     return {std::tan(angleLeft), std::tan(angleRight), std::tan(angleUp), std::tan(angleDown)};
 }
 
-// The panel the game's HUD is on, straight ahead of where the player stands, in metres: HUD_WIDTH and HUD_DISTANCE of
-// crates/headstart-headset/src/vr/mod.rs.
+// The panel the game's HUD is on, in metres: HUD_WIDTH and HUD_DISTANCE of crates/headstart-headset/src/vr/mod.rs. It
+// faces where the player stands, from the way that a View's `panel` turns to.
 constexpr float kHudWidth = 1.6f, kHudDistance = 2;
 
 // How far that panel reaches to each side for a head this many metres to the right of, above and ahead of where the
-// player stands, one unit ahead of it. `aspect` is the shape of the game's picture.
+// player stands, as one who faces the panel from there has it, one unit ahead of the head. `aspect` is the shape of the
+// game's picture.
 inline Edges EdgesOfHud(const Vec& head, float aspect) {
     // A head that leans through the panel sees nothing on it, and no lens is as wide as that.
     constexpr float kNearest = 0.1f;

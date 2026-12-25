@@ -9,10 +9,34 @@
 #include <string>
 
 namespace uht::stereo {
+namespace {
+
+HANDLE Mapping(DWORD process) {
+    const std::wstring name = L"Local\\HeadStart.Stereo." + std::to_wstring(process);
+    return CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(SharedPicture), name.c_str());
+}
+
+}  // namespace
+
+HANDLE TellViewVersion(DWORD process, std::uint32_t version) {
+    const HANDLE mapping = Mapping(process);
+    if (!mapping) return nullptr;
+    auto* const to = static_cast<SharedPicture*>(MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, sizeof(SharedPicture)));
+    if (!to) {
+        CloseHandle(mapping);
+        return nullptr;
+    }
+    std::atomic_ref<std::uint32_t>(to->viewVersion).store(version, std::memory_order_relaxed);
+    // Another thread may show a picture meanwhile, in a version of its own.
+    std::uint32_t none = 0;
+    std::atomic_ref<std::uint32_t>(to->version).compare_exchange_strong(none, SharedPicture::kVersion);
+    std::atomic_ref<std::uint32_t>(to->magic).store(SharedPicture::kMagic, std::memory_order_release);
+    UnmapViewOfFile(to);
+    return mapping;
+}
 
 PictureShare::PictureShare() {
-    const std::wstring name = L"Local\\HeadStart.Stereo." + std::to_wstring(GetCurrentProcessId());
-    mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(SharedPicture), name.c_str());
+    mapping_ = Mapping(GetCurrentProcessId());
     if (mapping_) to_ = static_cast<SharedPicture*>(MapViewOfFile(mapping_, FILE_MAP_WRITE, 0, 0, sizeof(SharedPicture)));
     if (!to_) {
         const DWORD error = GetLastError();
@@ -52,6 +76,7 @@ void PictureShare::Write(std::uint32_t version, std::uint64_t handle, std::uint3
     to_->width = width;
     to_->height = height;
     to_->frames = frames;
+    to_->hudId = inside.hudId;
     to_->id = inside.id;
     std::memcpy(to_->fov, inside.fov, sizeof to_->fov);
     to_->hud = reinterpret_cast<std::uintptr_t>(inside.hud);

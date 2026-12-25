@@ -29,6 +29,8 @@ struct Mark {
 struct Drawn {
     // The View it was drawn from. 0 is a frame with no world in it, whose picture is all of `screen`.
     std::uint64_t id = 0;
+    // The View whose panel its HUD was laid out for.
+    std::uint64_t hudId = 0;
     // One picture for each eye, of one size: 8 bits a colour, one sample, holding what would go to a monitor.
     ID3D11Texture2D* eyes[2]{};
     // Both are in the first, the left eye's on its left half.

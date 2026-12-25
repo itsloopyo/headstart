@@ -6,6 +6,11 @@
 #include <chrono>
 #include <cstring>
 #include <string>
+#include <utility>
+
+#include <cameraunlock/logging/file_log.h>
+
+#include "stereo/stereo_share.h"
 
 namespace uht::vr {
 
@@ -13,6 +18,7 @@ ViewReader::~ViewReader() {
     if (ViewBlock* const at = at_.load()) UnmapViewOfFile(at);
     if (mapping_) CloseHandle(mapping_);
     if (timer_) CloseHandle(timer_);
+    if (told_) CloseHandle(told_);
 }
 
 bool ViewReader::Open(double nowMs) {
@@ -41,6 +47,18 @@ bool ViewReader::Copy(ViewBlock& to) const {
     return true;
 }
 
+// HeadStart may have been updated since the game was started, and the game goes on with the one it has.
+void ViewReader::Found(std::uint32_t version) {
+    if (!std::exchange(found_, true)) {
+        told_ = stereo::TellViewVersion(process_, ViewBlock::kVersion);
+        if (!told_)
+            cameraunlock::logging::Line("vr: HeadStart cannot be told which version of its View this game reads, Win32 error %lu", GetLastError());
+    }
+    if (version == ViewBlock::kVersion || std::exchange(other_, true)) return;
+    cameraunlock::logging::Line("vr: the HeadStart that runs says where the head is in version %u of the layout, and the one in this game reads version %u; "
+                                "restart the game for VR", version, ViewBlock::kVersion);
+}
+
 std::optional<View> ViewReader::Read(double nowMs) {
     if (!Open(nowMs)) return std::nullopt;
     // The app takes well under a microsecond to write it. One that died half way leaves it odd, and what was
@@ -48,7 +66,9 @@ std::optional<View> ViewReader::Read(double nowMs) {
     ViewBlock now{};
     bool whole = false;
     for (int tries = 0; tries < 100 && !whole; ++tries) whole = Copy(now);
-    if (whole && now.magic == ViewBlock::kMagic && now.version == ViewBlock::kVersion) {
+    whole = whole && now.magic == ViewBlock::kMagic;
+    if (whole) Found(now.version);
+    if (whole && now.version == ViewBlock::kVersion) {
         // What an earlier HeadStart left behind stands still, so the first look says nothing.
         if (read_ && now.sequence != last_.sequence) changed_ = nowMs;
         last_ = now;
@@ -60,6 +80,7 @@ std::optional<View> ViewReader::Read(double nowMs) {
     v.head = last_.head;
     v.eyes[0] = last_.eyes[0];
     v.eyes[1] = last_.eyes[1];
+    std::memcpy(v.panel, last_.panel, sizeof v.panel);
     v.width = last_.width;
     v.height = last_.height;
     return v;

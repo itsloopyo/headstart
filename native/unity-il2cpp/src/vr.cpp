@@ -390,7 +390,7 @@ bool Vr::GoesToEye(il::Object* cam, const std::vector<il::Object*>& follow) cons
 void Vr::PutOnPanel(const SceneCanvases::One& c, const Vector3& eye, const Stand& stand) const {
     // It may be on the camera's near clip, and what is there comes behind it as the head turns.
     const float reach = std::max(c.reach, 2 * engine_.NearClip(c.cam));
-    const OnPanel to = CanvasOnPanel(eye, stand.from, stand.level, stand.scale, reach, c.across);
+    const OnPanel to = vr_frames::CanvasOnPanel(eye, stand.from, stand.level, stand.scale, reach, c.across);
     engine_.SetPosition(c.transform, to.at.position);
     engine_.SetRotation(c.transform, to.at.rotation);
     const float grow = to.grow * reach / c.reach;

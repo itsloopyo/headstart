@@ -158,8 +158,10 @@ namespace UniversalHeadTracking.Unity
             {
                 _drawsEyes = false;
             }
-            _rig.Hold();
             if (drew) _vr.ShowWorld(_aim.Marks, aim);
+            // Only now is the HUD's panel where the next frame has it, which the game's scripts lay their marks out for before
+            // the host runs again.
+            _rig.Hold();
         }
 
         // [players]: another one's view is on the screen beside player one's.

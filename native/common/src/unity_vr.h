@@ -92,12 +92,13 @@ inline Sight SightOfEyes(const Placed (&eyes)[2], const vr::Edges (&edges)[2], f
 using vr::kHudDistance;
 using vr::kHudWidth;
 
-// How the player sees the HUD's panel. `head` is how many metres to the right of, above and ahead of there
-// the head is, and `aspect` the shape of the game's picture. What is on an edge of the picture is on that of the panel.
-inline Sight SightOfHud(const Vector3& from, const Quaternion& level, const Vector3& head, float scale, float aspect) {
-    const Vector3 leaned = Turned(level, head);
-    const vr::Edges edges = vr::EdgesOfHud({head.x, head.y, head.z}, aspect);
-    return {{{from.x + leaned.x * scale, from.y + leaned.y * scale, from.z + leaned.z * scale}, level}, edges, FieldAround(edges, aspect)};
+// How the player sees the HUD's panel, which is `panel` from `level` about the place they stand. `head` is how many
+// metres to the right of, above and ahead of there the head is, and `aspect` the shape of the game's picture. What is on
+// an edge of the picture is on that of the panel.
+inline Sight SightOfHud(const Vector3& from, const Quaternion& level, const Quaternion& panel, const Vector3& head, float scale, float aspect) {
+    const Vector3 leaned = Turned(level, head), faces = Turned({-panel.x, -panel.y, -panel.z, panel.w}, head);
+    const vr::Edges edges = vr::EdgesOfHud({faces.x, faces.y, faces.z}, aspect);
+    return {{{from.x + leaned.x * scale, from.y + leaned.y * scale, from.z + leaned.z * scale}, Times(level, panel)}, edges, FieldAround(edges, aspect)};
 }
 
 struct OnPanel {
@@ -108,12 +109,14 @@ struct OnPanel {
 
 // Where a canvas goes that the game has `reach` in front of its own camera, across all of that one's picture, for
 // `eye` to see it on the HUD's panel. It is as near to the eye as it was to the camera, so what it is drawn in front of
-// it still is. `across` is the first entry of the camera's projection; the rest is as in EyeInWorld.
-inline OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, float scale, float reach, float across) {
-    const Vector3 ahead = Turned(level, {0, 0, kHudDistance * scale});
+// it still is. `across` is the first entry of the camera's projection; the rest is as in SightOfHud.
+inline OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, const Quaternion& panel, float scale, float reach,
+                             float across) {
+    const Quaternion turn = Times(level, panel);
+    const Vector3 ahead = Turned(turn, {0, 0, kHudDistance * scale});
     const float share = reach / (kHudDistance * scale);
     const auto along = [share](float e, float f, float a) { return e + (f + a - e) * share; };
-    return {{{along(eye.x, from.x, ahead.x), along(eye.y, from.y, ahead.y), along(eye.z, from.z, ahead.z)}, level}, across * (kHudWidth / 2) / kHudDistance};
+    return {{{along(eye.x, from.x, ahead.x), along(eye.y, from.y, ahead.y), along(eye.z, from.z, ahead.z)}, turn}, across * (kHudWidth / 2) / kHudDistance};
 }
 
 }  // namespace uht::unity

@@ -47,7 +47,7 @@ void SightOf(std::uint8_t hud, const Vector3* from, const Quaternion* level, flo
 }
 
 void CanvasOnPanelFor(const Vector3* eye, const Vector3* from, const Quaternion* level, float scale, float reach, float across, OnPanel* to) {
-    *to = CanvasOnPanel(*eye, *from, *level, scale, reach, across);
+    *to = frames::CanvasOnPanel(*eye, *from, *level, scale, reach, across);
 }
 
 void LensOf(const vr::Edges* edges, float nearPlane, float farPlane, std::array<float, 16>* matrix) { *matrix = vr::Projection(*edges, nearPlane, farPlane); }

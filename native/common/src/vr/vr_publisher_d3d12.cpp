@@ -90,6 +90,7 @@ bool PublisherD3D12::Show(const Drawn12& drawn) {
 
     Drawn to;
     to.id = drawn.id;
+    to.hudId = drawn.hudId;
     to.together = drawn.together;
     to.upsideDown = drawn.upsideDown;
     to.screen = screen_.wrapped.Get();

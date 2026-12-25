@@ -168,17 +168,61 @@ void TestUnity() {
     CHECK(Near(unity::FieldAround(e, 0.5f), 2 * std::atan(2 * std::tan(54 * kDeg)) / kDeg, 1e-3));
 }
 
-// Where across the HUD's panel a head that is there sees a point, from -1 at its left edge to 1 at its right one.
-float AcrossHud(const unity::Quaternion& level, const unity::Vector3& head, float scale, const unity::Vector3& point) {
-    const unity::Sight s = unity::SightOfHud({10, 2, 5}, level, head, scale, 16.0f / 9);
+constexpr unity::Quaternion kNoTurn{0, 0, 0, 1};
+
+unity::Quaternion InUnity(const Quat& q) { return {q[0], q[1], q[2], q[3]}; }
+
+// Where on the HUD's panel a head that is there sees a point, from -1 at its left and bottom edges to 1 at the others.
+std::array<float, 2> OnHud(const unity::Quaternion& level, const unity::Quaternion& panel, const unity::Vector3& head, float scale,
+                           const unity::Vector3& point) {
+    const unity::Sight s = unity::SightOfHud({10, 2, 5}, level, panel, head, scale, 16.0f / 9);
     const Mark m = unity::MarkOn(s.at, point);
     CHECK(m.shown);
-    return 2 * (m.right - s.edges.left) / (s.edges.right - s.edges.left) - 1;
+    return {2 * (m.right - s.edges.left) / (s.edges.right - s.edges.left) - 1, 2 * (m.up - s.edges.down) / (s.edges.up - s.edges.down) - 1};
+}
+
+float AcrossHud(const unity::Quaternion& level, const unity::Vector3& head, float scale, const unity::Vector3& point) {
+    return OnHud(level, kNoTurn, head, scale, point)[0];
+}
+
+// Turned to where the player looks, the panel is a window all the same: a mark on it is where the line from the head to
+// what it marks goes through it.
+void TestTurnedPanel() {
+    std::printf("-- the HUD's panel where the player looks\n");
+    const auto minus = [](const unity::Vector3& a, const unity::Vector3& b) { return unity::Vector3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+    const auto dot = [](const unity::Vector3& a, const unity::Vector3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const unity::Vector3 from{10, 2, 5};
+    const unity::Quaternion level = InUnity(About(1, 90));
+    for (const auto& [left, up] : {std::array{0.0f, -45.0f}, std::array{0.0f, 30.0f}, std::array{60.0f, 0.0f}, std::array{-140.0f, -70.0f}}) {
+        const Quat xr = Times(About(1, left), About(0, up));
+        const unity::Quaternion panel = unity::TurnFromOpenXr({xr[0], xr[1], xr[2], xr[3]});
+        const unity::Quaternion turn = unity::Times(level, panel);
+        const unity::Vector3 faces = unity::Turned(turn, {0, 0, 1}), right = unity::Turned(turn, {1, 0, 0}), above = unity::Turned(turn, {0, 1, 0});
+        // Its left edge is no higher than its right one, and it is up that is up.
+        CHECK(Near(right.y, 0, 1e-6) && above.y > 0 && Near(faces.y, std::sin(up * kDeg), 1e-6));
+        const Edges centred = unity::SightOfHud(from, level, panel, {}, 1, 16.0f / 9).edges;
+        CHECK(Near(centred.left, -0.4, 1e-6) && Near(centred.right, 0.4, 1e-6) && Near(centred.up, 0.225, 1e-6) && Near(centred.down, -0.225, 1e-6));
+        for (const float scale : {1.0f, 3.0f})
+            for (const unity::Vector3 lean : {unity::Vector3{0, 0, 0}, unity::Vector3{0.3f, -0.1f, 0.2f}, unity::Vector3{-0.2f, 0.15f, -0.3f}}) {
+                const auto put = [&](float along, float x, float y) {
+                    return unity::Vector3{from.x + scale * (faces.x * along + right.x * x + above.x * y), from.y + scale * (faces.y * along + right.y * x + above.y * y),
+                                          from.z + scale * (faces.z * along + right.z * x + above.z * y)};
+                };
+                const unity::Vector3 leaned = unity::Turned(level, lean), middle = put(2, 0, 0);
+                const unity::Vector3 head{from.x + leaned.x * scale, from.y + leaned.y * scale, from.z + leaned.z * scale};
+                for (const unity::Vector3 mark : {put(1.5f, 0.2f, -0.1f), put(2, -0.8f, 0.45f), put(40, 3, 5)}) {
+                    const unity::Vector3 line = minus(mark, head);
+                    const float share = dot(minus(middle, head), faces) / dot(line, faces);
+                    const unity::Vector3 on = minus({head.x + line.x * share, head.y + line.y * share, head.z + line.z * share}, middle);
+                    const std::array<float, 2> seen = OnHud(level, panel, lean, scale, mark);
+                    CHECK(Near(seen[0], dot(on, right) / (0.8 * scale), 1e-3) && Near(seen[1], dot(on, above) / (0.45 * scale), 1e-3));
+                }
+            }
+    }
 }
 
 void TestSights() {
-    const Quat q = About(1, 90);
-    const unity::Quaternion ahead{}, right{q[0], q[1], q[2], q[3]};
+    const unity::Quaternion ahead = kNoTurn, right = InUnity(About(1, 90));
     // The panel is 1.6 m wide, 2 m ahead. What is where it is stays in its place on it wherever the head is.
     for (const float x : {-0.3f, 0.0f, 0.2f}) {
         CHECK(Near(AcrossHud(ahead, {x, 0.1f, 0.15f}, 1, {10.4f, 2, 7}), 0.5, 1e-4));
@@ -188,24 +232,26 @@ void TestSights() {
     // What is far away goes along with the head.
     CHECK(Near(AcrossHud(ahead, {0.1f, 0, 0}, 1, {10, 2, 1e6f}), 0.125, 1e-3));
     // It has the shape of the game's picture.
-    const Edges wide = unity::SightOfHud({}, ahead, {}, 1, 32.0f / 9).edges, tv = unity::SightOfHud({}, ahead, {}, 1, 16.0f / 9).edges;
+    const Edges wide = unity::SightOfHud({}, ahead, ahead, {}, 1, 32.0f / 9).edges, tv = unity::SightOfHud({}, ahead, ahead, {}, 1, 16.0f / 9).edges;
     CHECK(Near(wide.right, tv.right, 1e-6) && Near(2 * wide.up, tv.up, 1e-6) && Near(tv.down, -tv.up, 1e-6));
     // A head that leans through it.
-    const unity::Sight through = unity::SightOfHud({}, ahead, {0, 0, 3}, 1, 16.0f / 9);
+    const unity::Sight through = unity::SightOfHud({}, ahead, ahead, {0, 0, 3}, 1, 16.0f / 9);
     CHECK(through.edges.right > through.edges.left && through.edges.up > through.edges.down && through.field < 180);
 
     // A canvas half as wide as its camera sees at that distance has its edge there, and each eye sees it on the panel's.
-    for (const float x : {9.97f, 10.03f}) {
-        constexpr float kReach = 0.2f, kAcross = 0.75f, kScale = 3;
-        const unity::Vector3 from{10, 2, 5}, eye{x, 2.1f, 5.2f};
-        const unity::OnPanel on = unity::CanvasOnPanel(eye, from, right, kScale, kReach, kAcross);
-        const float half = kReach / kAcross * on.grow;
-        const unity::Vector3 side = unity::Turned(on.at.rotation, {half, 0, 0}), panel = unity::Turned(right, {0.8f * kScale, 0, 2 * kScale});
-        const unity::Vector3 to{on.at.position.x + side.x - eye.x, on.at.position.y + side.y - eye.y, on.at.position.z + side.z - eye.z};
-        const unity::Vector3 want{from.x + panel.x - eye.x, from.y + panel.y - eye.y, from.z + panel.z - eye.z};
-        const float share = kReach / (2 * kScale);
-        CHECK(Near(to.x, want.x * share, 1e-5) && Near(to.y, want.y * share, 1e-5) && Near(to.z, want.z * share, 1e-5));
-    }
+    for (const float x : {9.97f, 10.03f})
+        for (const unity::Quaternion& turned : {ahead, InUnity(Times(About(1, 40), About(0, 50)))}) {
+            constexpr float kReach = 0.2f, kAcross = 0.75f, kScale = 3;
+            const unity::Vector3 from{10, 2, 5}, eye{x, 2.1f, 5.2f};
+            const unity::OnPanel on = unity::CanvasOnPanel(eye, from, right, turned, kScale, kReach, kAcross);
+            const float half = kReach / kAcross * on.grow;
+            const unity::Vector3 side = unity::Turned(on.at.rotation, {half, 0, 0});
+            const unity::Vector3 panel = unity::Turned(right, unity::Turned(turned, {0.8f * kScale, 0, 2 * kScale}));
+            const unity::Vector3 to{on.at.position.x + side.x - eye.x, on.at.position.y + side.y - eye.y, on.at.position.z + side.z - eye.z};
+            const unity::Vector3 want{from.x + panel.x - eye.x, from.y + panel.y - eye.y, from.z + panel.z - eye.z};
+            const float share = kReach / (2 * kScale);
+            CHECK(Near(to.x, want.x * share, 1e-5) && Near(to.y, want.y * share, 1e-5) && Near(to.z, want.z * share, 1e-5));
+        }
 
     const unity::Placed eyes[2]{{{9.97f, 2, 5}, right}, {{10.03f, 2, 5}, right}};
     const Edges edges[2]{EdgesOf(-54 * kDeg, 40 * kDeg, 44 * kDeg, -52 * kDeg), EdgesOf(-40 * kDeg, 54 * kDeg, 44 * kDeg, -52 * kDeg)};
@@ -254,7 +300,7 @@ class App {
 public:
     explicit App(DWORD process) {
         const std::wstring name = L"Local\\HeadStart.View." + std::to_wstring(process);
-        mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 160, name.c_str());
+        mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 176, name.c_str());
         at_ = static_cast<unsigned char*>(MapViewOfFile(mapping_, FILE_MAP_WRITE, 0, 0, 0));
     }
     ~App() {
@@ -265,15 +311,16 @@ public:
     void Put(std::size_t at, T v) {
         std::memcpy(at_ + at, &v, sizeof v);
     }
-    void Write(std::uint32_t flags, std::uint64_t id) {
+    void Write(std::uint32_t flags, std::uint64_t id, const std::optional<Quat>& panel = std::nullopt) {
         Put<std::uint32_t>(8, ++sequence_);
         Put<std::uint32_t>(0, 0x31565348);
-        Put<std::uint32_t>(4, 1);
+        Put<std::uint32_t>(4, 2);
         Put<std::uint32_t>(12, flags);
         Put<std::uint64_t>(16, id);
-        for (std::size_t i = 0; i < 29; ++i) Put<float>(24 + i * 4, static_cast<float>(i) + 0.5f);
-        Put<std::uint32_t>(140, 2064);
-        Put<std::uint32_t>(144, 2208);
+        for (std::size_t i = 0; i < 33; ++i) Put<float>(24 + i * 4, static_cast<float>(i) + 0.5f);
+        if (panel) Put(140, *panel);
+        Put<std::uint32_t>(156, 2064);
+        Put<std::uint32_t>(160, 2208);
         Put<std::uint32_t>(8, ++sequence_);
     }
     std::uint32_t sequence_ = 0;
@@ -309,10 +356,11 @@ void TestView() {
             add(eye.fromHead);
             read.insert(read.end(), {eye.fov.left, eye.fov.right, eye.fov.up, eye.fov.down});
         }
-        CHECK(read.size() == 29);
+        read.insert(read.end(), std::begin(v->panel), std::end(v->panel));
+        CHECK(read.size() == 33);
         for (std::size_t i = 0; i < read.size(); ++i) CHECK(read[i] == static_cast<float>(i) + 0.5f);
     }
-    app.Put<std::uint64_t>(152, 0x3'0000'0004);
+    app.Put<std::uint64_t>(168, 0x3'0000'0004);
     CHECK(reader.Holds() == 0x3'0000'0004);
 
     // It stands still: a second later the app is gone.
@@ -335,7 +383,7 @@ void TestView() {
     CHECK(reader.Read(6300).has_value());
     // Another version of the block is none of ours.
     app.Write(1, 11);
-    app.Put<std::uint32_t>(4, 2);
+    app.Put<std::uint32_t>(4, 1);
     CHECK(!reader.Read(9000));
 }
 
@@ -391,9 +439,7 @@ float F32(const unsigned char* block, std::size_t at) {
 // The app's look at what this process shows.
 class Shown {
 public:
-    Shown() {
-        const std::wstring name = L"Local\\HeadStart.Stereo." + std::to_wstring(GetCurrentProcessId());
-        mapping_ = OpenFileMappingW(FILE_MAP_READ, FALSE, name.c_str());
+    explicit Shown(DWORD process = GetCurrentProcessId()) : mapping_(Open(process)) {
         if (!mapping_) throw std::runtime_error("the block is not there");
         // Refused where the mapping is shorter than version 2.
         at = static_cast<const unsigned char*>(MapViewOfFile(mapping_, FILE_MAP_READ, 0, 0, 104));
@@ -408,9 +454,19 @@ public:
         for (int i = 0; i < 1000 && U64(at, 32) <= frames; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
         return U64(at, 32) == frames + 1 && U32(at, 8) % 2 == 0;
     }
+    // Whether anything is said for the process.
+    static bool There(DWORD process) {
+        const HANDLE mapping = Open(process);
+        if (mapping) CloseHandle(mapping);
+        return mapping != nullptr;
+    }
     const unsigned char* at;
 
 private:
+    static HANDLE Open(DWORD process) {
+        const std::wstring name = L"Local\\HeadStart.Stereo." + std::to_wstring(process);
+        return OpenFileMappingW(FILE_MAP_READ, FALSE, name.c_str());
+    }
     HANDLE mapping_;
 };
 
@@ -425,18 +481,52 @@ void TestBlock() {
     CHECK(U64(block.at, 24) == 0x1234 && U64(block.at, 32) == 1 && U64(block.at, 48) == 0);
     uht::stereo::Inside inside;
     inside.id = 0x5'0000'0006;
+    inside.hudId = 0x9'0000'000A;
     for (int i = 0; i < 8; ++i) inside.fov[i / 4][i % 4] = static_cast<float>(i) / 10;
     inside.hud = handle(0x77);
     inside.hudWidth = 1920;
     inside.hudHeight = 1080;
     share.Shown(handle(0x1238), 4128, 2208, inside);
-    CHECK(U32(block.at, 4) == 2 && U32(block.at, 8) == 4 && U32(block.at, 12) == 4128 && U32(block.at, 16) == 2208);
-    CHECK(U64(block.at, 24) == 0x1238 && U64(block.at, 32) == 2 && U64(block.at, 48) == 0x5'0000'0006);
+    CHECK(U32(block.at, 4) == 3 && U32(block.at, 8) == 4 && U32(block.at, 12) == 4128 && U32(block.at, 16) == 2208);
+    CHECK(U64(block.at, 24) == 0x1238 && U64(block.at, 32) == 2 && U64(block.at, 40) == 0x9'0000'000A && U64(block.at, 48) == 0x5'0000'0006);
     for (std::size_t i = 0; i < 8; ++i) CHECK(F32(block.at, 56 + i * 4) == static_cast<float>(i) / 10);
     CHECK(U64(block.at, 88) == 0x77 && U32(block.at, 96) == 1920 && U32(block.at, 100) == 1080);
     // What reads version 1 alone finds its own again.
     share.None();
-    CHECK(U32(block.at, 4) == 1 && U64(block.at, 24) == 0 && U64(block.at, 48) == 0 && U64(block.at, 88) == 0 && U64(block.at, 32) == 2);
+    CHECK(U32(block.at, 4) == 1 && U64(block.at, 24) == 0 && U64(block.at, 40) == 0 && U64(block.at, 48) == 0 && U64(block.at, 88) == 0 && U64(block.at, 32) == 2);
+}
+
+// HeadStart was updated while the game ran, and writes a View that the one in the game cannot read. The app hears which
+// one that reads from the picture's block, whether or not the game has ever had a picture for it.
+void TestOtherView() {
+    std::printf("-- a View of another version\n");
+    constexpr DWORD kProcess = 0xFFFFFFF5;
+    const auto reads = [](std::uint32_t version) {
+        ViewReader reader(kProcess);
+        CHECK(!reader.Read(0));
+        CHECK(!Shown::There(kProcess));
+        App app(kProcess);
+        for (std::uint64_t id = 1; id < 4; ++id) {
+            app.Write(1, id);
+            app.Put<std::uint32_t>(4, version);
+            CHECK(reader.Read(1000 + static_cast<double>(id)).has_value() == (version == 2 && id > 1));
+        }
+        const Shown block(kProcess);
+        CHECK(std::memcmp(block.at, "HST3", 4) == 0 && U32(block.at, 4) == 1 && U32(block.at, 20) == 2 && U64(block.at, 24) == 0);
+    };
+    for (const std::uint32_t version : {1u, 2u, 3u}) reads(version);
+
+    // It leaves the version of a picture that is shown alone, and a picture leaves this alone.
+    uht::stereo::PictureShare share;
+    share.Shown(reinterpret_cast<HANDLE>(0x1234), 40, 20, {});
+    const HANDLE told = uht::stereo::TellViewVersion(GetCurrentProcessId(), 7);
+    const Shown block;
+    CHECK(told && U32(block.at, 4) == 3 && U32(block.at, 20) == 7);
+    share.Shown(reinterpret_cast<HANDLE>(0x1234), 40, 20);
+    CHECK(U32(block.at, 4) == 1 && U32(block.at, 20) == 7);
+    share.None();
+    CHECK(U32(block.at, 20) == 7);
+    CloseHandle(told);
 }
 
 const Px kRed{200, 0, 0}, kBlue{0, 0, 200}, kGreen{0, 220, 0}, kGrey{100, 100, 100}, kNothing{0, 0, 0, 0};
@@ -466,6 +556,7 @@ struct Player {
 Drawn World(ID3D11Texture2D* left, ID3D11Texture2D* right, ID3D11Texture2D* hud) {
     Drawn d;
     d.id = 42;
+    d.hudId = 41;
     d.eyes[0] = left;
     d.eyes[1] = right;
     d.fov[0] = {-0.9f, 0.7f, 0.8f, -0.8f};
@@ -488,7 +579,7 @@ void TestPictures() {
     Image both = p.Show(d);
     CHECK(both.w == kW * 2 && both.h == kH && Same(both.At(0, 0), kRed) && Same(both.At(kW - 1, kH - 1), kRed) && Same(both.At(kW, 0), kBlue));
     CHECK(Same(both.At(3, 5), kGreen) && Same(both.At(kW + 3, 5), kGrey) && both.At(3, 5).a == 255);
-    CHECK(U32(p.block.at, 4) == 2 && U64(p.block.at, 48) == 42 && U32(p.block.at, 12) == kW * 2 && U32(p.block.at, 16) == kH);
+    CHECK(U32(p.block.at, 4) == 3 && U64(p.block.at, 48) == 42 && U64(p.block.at, 40) == 41 && U32(p.block.at, 12) == kW * 2 && U32(p.block.at, 16) == kH);
     CHECK(F32(p.block.at, 56) == -0.9f && F32(p.block.at, 72 + 4) == 0.9f && U32(p.block.at, 96) == kW && U32(p.block.at, 100) == kH);
     const std::uint64_t first = U64(p.block.at, 24);
 
@@ -533,7 +624,7 @@ void TestPictures() {
     flat.screen = l.Get();
     both = p.Show(flat);
     CHECK(both.w == kW * 2 && Same(both.At(3, 5), kGreen) && Same(both.At(kW + 3, 5), kGreen) && Same(both.At(kW * 2 - 1, kH - 1), kRed));
-    CHECK(U64(p.block.at, 48) == 0 && U64(p.block.at, 88) == 0 && U32(p.block.at, 4) == 2);
+    CHECK(U64(p.block.at, 48) == 0 && U64(p.block.at, 88) == 0 && U64(p.block.at, 40) == 0 && U32(p.block.at, 4) == 3);
 
     // More frames than there are pictures.
     for (int i = 0; i < 12; ++i) p.Show(d);
@@ -575,6 +666,7 @@ void TestPictures12() {
     const auto back = game.Texture(hud, D3D12_RESOURCE_STATE_PRESENT);
     Drawn12 d;
     d.id = 42;
+    d.hudId = 41;
     d.eyes[0] = l.Get();
     d.eyes[1] = r.Get();
     d.eyesState = D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -583,7 +675,7 @@ void TestPictures12() {
     d.screen = back.Get();
     Image both = show(d);
     CHECK(both.w == kW * 2 && both.h == kH && Same(both.At(3, 5), kGreen) && Same(both.At(kW + 3, 5), kGrey) && Same(both.At(0, 0), kRed) && Same(both.At(kW, 0), kBlue));
-    CHECK(U32(block.at, 4) == 2 && U64(block.at, 48) == 42 && F32(block.at, 56) == -0.9f && U32(block.at, 96) == kW);
+    CHECK(U32(block.at, 4) == 3 && U64(block.at, 48) == 42 && U64(block.at, 40) == 41 && F32(block.at, 56) == -0.9f && U32(block.at, 96) == kW);
     const Image panel = open(88);
     CHECK(Same(panel.At(9, 9), {200, 100, 0}) && panel.At(9, 9).a == 255 && panel.At(0, 0).a == 0);
 
@@ -946,13 +1038,66 @@ void TestUnityFrames12() {
     for (int i = 0; i < 1000 && U64(block.at, 48) != 12; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     CHECK(U64(block.at, 48) == 12 && Same(open(88).At(9, 9), {150, 0, 0}) && Same(open(24).At(3, kH - 6), kGreen));
 
+    // The game's scripts lay the HUD out before the frame's first Look, and the eyes are drawn from a newer View: the panel
+    // is where the frame before left it, until the frame has gone out.
+    const auto is = [&](const Quat& q) {
+        const unity::Quaternion want = unity::TurnFromOpenXr({q[0], q[1], q[2], q[3]});
+        const auto same = [&](const unity::Quaternion& r) { return SameTurn({r.x, r.y, r.z, r.w}, {want.x, want.y, want.z, want.w}); };
+        return same(frames::SightOf(true, {}, kNoTurn, 1, 1).at.rotation) && same(frames::CanvasOnPanel({}, {}, kNoTurn, 1, 1, 1).at.rotation);
+    };
+    const Quat below = About(0, -30), left = About(1, 50);
+    const auto lookAt = [&](bool next, std::uint64_t id, const Quat& panel) {
+        app.Write(1, id, panel);
+        CHECK(frames::Look(next, false, &seen) == 1 && seen.id == static_cast<std::int64_t>(id));
+    };
+    const auto goesOut = [&](std::uint64_t id, std::uint64_t hudId) {
+        const std::uint64_t shown = U64(block.at, 32);
+        frames::Events()(frames::World(eyes, nullptr, false, {}));
+        CHECK(present(0) && block.After(shown) && U64(block.at, 48) == id && U64(block.at, 40) == hudId);
+    };
+    lookAt(false, 15, below);
+    goesOut(15, 12);
+    CHECK(is(below));
+    lookAt(false, 16, left);
+    CHECK(is(below));
+    lookAt(true, 17, left);
+    CHECK(is(below));
+    goesOut(17, 15);
+    CHECK(is(left));
+    // Two frames that were never handed over: the scripts have laid out the next one's HUD by the last that was.
+    lookAt(false, 18, below);
+    CHECK(is(left));
+    lookAt(true, 19, below);
+    lookAt(false, 20, below);
+    CHECK(is(left));
+    lookAt(false, 21, below);
+    CHECK(is(left));
+    lookAt(true, 22, below);
+    goesOut(22, 17);
+    CHECK(is(below));
+    // VR was down meanwhile, and the app may know nothing of the View from before.
+    app.Write(0, 23, left);
+    CHECK(frames::Look(false, false, &seen) == 0);
+    lookAt(false, 24, left);
+    CHECK(is(left));
+    goesOut(24, 24);
+    // The frame before had no View with a pose.
+    lookAt(false, 0, About(0, 0));
+    const std::uint64_t flat = U64(block.at, 32);
+    frames::Events()(frames::Flat());
+    CHECK(present(0) && block.After(flat));
+    lookAt(false, 0, About(0, 0));
+    lookAt(true, 25, below);
+    CHECK(is(below));
+    goesOut(25, 25);
+
     // VR goes down with a frame on its way, and up again.
-    drawn(13);
+    drawn(26);
     frames::Events()(frames::End());
     CHECK(!frames::Showing() && !present(0) && U64(block.at, 24) == 0);
     const std::uint64_t before = U64(block.at, 32);
-    drawn(14);
-    CHECK(present(1) && g_stoodAside == 2 && block.After(before) && U64(block.at, 48) == 14);
+    drawn(27);
+    CHECK(present(1) && g_stoodAside == 2 && block.After(before) && U64(block.at, 48) == 27);
 
     // Pictures of another size: the old ones stay for as long as a frame may still use them.
     eyes->AddRef();
@@ -965,7 +1110,7 @@ void TestUnityFrames12() {
     CHECK((screens[1].Get()->AddRef(), screens[1].Get()->Release()) == 1);
 
     // Another thread's frame is never shown: nothing here is locked.
-    CHECK(look(20));
+    CHECK(look(23));
     frames::Events()(frames::World(larger, nullptr, false, {}));
     std::thread([&] { present(0); }).join();
     CHECK(!frames::Showing() && frames::Look(false, false, &seen) == -1 && U64(block.at, 24) == 0);
@@ -1025,11 +1170,13 @@ int main(int argc, char** argv) {
     Run("TestLevel", TestLevel);
     Run("TestProjection", TestProjection);
     Run("TestSights", TestSights);
+    Run("TestTurnedPanel", TestTurnedPanel);
     Run("TestUnity", TestUnity);
     Run("TestRing", TestRing);
     Run("TestView", TestView);
     Run("TestAwait", TestAwait);
     Run("TestBlock", TestBlock);
+    Run("TestOtherView", TestOtherView);
     Run("TestPictures", TestPictures);
     Run("TestPictures12", TestPictures12);
     Run("TestSplitPublished12", TestSplitPublished12);

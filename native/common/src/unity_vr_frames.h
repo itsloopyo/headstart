@@ -36,7 +36,8 @@ struct Seen {
 };
 // 1 with VR up and the newest View taken in, 0 with VR down, -1 once something has failed for good. `next` waits
 // for one that no picture was drawn from yet. `centred` has each eye look at the middle of its picture, which then
-// shows more than the headset does.
+// shows more than the headset does. The HUD's panel is where the last View of the frame before has it: a game's scripts
+// lay the HUD out before the first Look of a frame.
 int Look(bool next, bool centred, Seen* seen);
 
 // EyeInWorld, for an eye of the View that was taken in last.
@@ -47,6 +48,8 @@ std::array<float, 16> Projection(int eye, float nearPlane, float farPlane);
 float FieldOfView(int eye, float aspect);
 // SightOfHud or SightOfEyes, from where the head is in that View. `aspect` is the shape of the game's own picture.
 Sight SightOf(bool hud, const Vector3& from, const Quaternion& level, float scale, float aspect);
+// unity::CanvasOnPanel, for the panel in this frame.
+OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, float scale, float reach, float across);
 
 // For CommandBuffer.IssuePluginEvent or GL.IssuePluginEvent with the ids below, once the frame is drawn.
 using EventFn = void(__stdcall*)(int id);
