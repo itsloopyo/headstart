@@ -301,11 +301,11 @@ private:
     bool grew_ = false;  // the same, of an engine that does not say what its settings are
     unsigned sincePace_ = 0;
     unsigned sinceMenu_ = 0;
-    bool saidMenu_ = false;
+    bool saidMenu_ = false, saidPace_ = false;
     // The game's user settings say what its menu has vsync and the frame limit at.
     std::uintptr_t tellsMenu_ = 0;
     // What an engine that does not say what its settings are has been told.
-    std::map<std::wstring, float, std::less<>> told_;
+    ToldSettings told_;
     bool composes_ = false;
     bool direct3D12_ = false;
     // Whether the two views were seen side by side, and how often they were not: in 3D, and inside.

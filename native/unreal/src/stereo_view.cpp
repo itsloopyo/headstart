@@ -652,13 +652,7 @@ void Stereo::Unwatch() {
 }
 
 float Stereo::Get(const wchar_t* name) {
-    if (!holds_) {
-        const auto told = told_.find(std::wstring_view(name));
-        if (told != told_.end()) return told->second;
-        const std::optional<float> menu = Menu(name);
-        if (!menu) throw std::runtime_error("the engine does not say what its settings are at, and the game has no user settings yet");
-        return *menu;
-    }
+    if (!holds_) return told_.At(name, Menu(name));
     const std::wstring asking = name;
     const EngineString asked(asking);
     cu::ScriptFunction::Frame f(getSetting_);
@@ -678,7 +672,7 @@ void Stereo::Command(const std::wstring& line) {
 void Stereo::Set(const wchar_t* name, float value) {
     // Nine digits bring any float back as it was, and a whole number comes out without a point.
     Command(std::format(L"{} {:.9g}", name, value));
-    if (!holds_) told_[name] = value;
+    if (!holds_) told_.Told(name, value);
     const float now = Get(name);
     log::Line("3d: %ls %g%s", name, now, now == value ? "" : ", which the engine did not change as asked");
 }
@@ -902,7 +896,11 @@ void Stereo::HoldPace(bool headset) {
     if (!headset) {
         if (pace_.GiveBack()) sincePace_ = 0;
     } else if (sincePace_++ % kSettingsEvery == 0) {
-        pace_.Hold();
+        try {
+            pace_.Hold();
+        } catch (const std::exception& e) {
+            if (!std::exchange(saidPace_, true)) log::Line("vr: vsync or the frame limit cannot be held off, and may slow the headset down: %s", e.what());
+        }
     }
 }
 

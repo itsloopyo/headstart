@@ -1572,6 +1572,26 @@ void TestMenuFollowed() {
         held.Follow();
         CHECK(c.changed == before && c.Get(L"frames") == 90);
     }
+    // ABZU's engine (4.12) does not open them again either, and does not say what they are at.
+    struct Silent : FakeConsole {
+        eyes::ToldSettings told;
+        float Get(const wchar_t* name) override { return told.At(name, FakeConsole::Menu(name)); }
+        void Set(const wchar_t* name, float value) override {
+            FakeConsole::Set(name, value);
+            told.Told(name, value);
+        }
+    } silent;
+    silent.older = true;
+    eyes::HeldSettings pace(silent, std::span(&kHeld[1], 1));
+    CHECK(uht::test::Throws([&] { pace.Hold(); }) && silent.changed == 0 && !pace.Any());
+    silent.Choose(L"frames", 60);
+    pace.Hold();
+    CHECK(silent.FakeConsole::Get(L"frames") == 0 && pace.GiveBack() && silent.FakeConsole::Get(L"frames") == 60);
+    silent.Choose(L"frames", 30);
+    pace.Follow();
+    CHECK(silent.FakeConsole::Get(L"frames") == 30);
+    pace.Hold();
+    CHECK(silent.FakeConsole::Get(L"frames") == 0 && pace.GiveBack() && silent.FakeConsole::Get(L"frames") == 30);
     // One that is at the held value already is not closed by this, and nothing of it is followed.
     FakeConsole c;
     c.older = true;

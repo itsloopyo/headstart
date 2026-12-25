@@ -174,6 +174,13 @@ SlotsComing::Came SlotsComing::Presents(bool drawn, std::uint32_t thread) {
     return {true, front.asked ? front.slot : std::nullopt};
 }
 
+float ToldSettings::At(std::wstring_view name, std::optional<float> menu) const {
+    const auto told = told_.find(std::wstring(name));
+    if (told != told_.end()) return told->second;
+    if (!menu) throw std::runtime_error("the engine does not say what its settings are at, and the game has no user settings yet");
+    return *menu;
+}
+
 void HeldSettings::Hold() {
     // A game that sets one of them back this often will not have it held.
     constexpr int kTimes = 20;

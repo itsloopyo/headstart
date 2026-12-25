@@ -9,11 +9,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <deque>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -438,6 +440,18 @@ private:
     std::deque<Frame> frames_;  // oldest first
     std::uint32_t builder_ = 0;
     bool inStep_ = false;
+};
+
+// What the settings of an engine that cannot be asked are at: what it was last told, and before that what the game's
+// menu has them at.
+class ToldSettings {
+public:
+    void Told(std::wstring_view name, float value) { told_[std::wstring(name)] = value; }
+    // Throws where neither is known.
+    float At(std::wstring_view name, std::optional<float> menu) const;
+
+private:
+    std::map<std::wstring, float> told_;
 };
 
 class HeldSettings {
