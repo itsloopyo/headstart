@@ -436,6 +436,12 @@ private:
         Quaternion level;
         if (!VrScale(scale) || !VrLevel(level)) return false;
         CollectMirrors();
+        // A mark in the world shows the aim in the crosshair's place. One on a canvas in the world is moved through the
+        // camera that draws it, which TakeScene switches off. Where that refuses, FramePlayerOne puts the crosshair back.
+        if (profile_.reticle) {
+            const Matrix4x4 clean = engine_.WorldToCameraMatrix(camera_);
+            aim_->PlaceAway(camera_, {cleanPosition_, cleanRotation_, clean, clean});
+        }
         return vr_->TakeScene(EyeCameras());
     }
 
@@ -1058,11 +1064,6 @@ private:
         il::Object* animator = firstPerson && !firstPerson_->Section().gameEye ? firstPerson_->Animator() : nullptr;
         if (vrising_) GiveVRisingViews(drawing && !firstPerson && !flying, gameFov, location, rotation);
         if (inside_) {
-            // A mark in the world shows the aim in the crosshair's place.
-            if (profile_.reticle) {
-                const Matrix4x4 clean = engine_.WorldToCameraMatrix(cam);
-                aim_->PlaceAway(cam, {cleanPosition_, cleanRotation_, clean, clean});
-            }
             body_->TurnHead(cam, animator, false, {0, 0, 0, 1});
             body_->HideOwnHead(!profile_.firstPerson || firstPerson);
             return;
