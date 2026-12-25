@@ -43,6 +43,9 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// </summary>
         public static float LowEdge(float scale, float shift) => (1f - shift) / scale;
 
+        /// <summary>How far to the right or up the middle of a lens's picture is, per metre ahead, from the same two.</summary>
+        public static float Middle(float scale, float shift) => shift / scale;
+
         /// <summary>
         /// Where a lens has what one that is centred has at `at` of its picture, both from -1 to 1. `tan` is of half the
         /// centred one's field, `scale` and `shift` are the other's m00 and m02, or m11 and m12.

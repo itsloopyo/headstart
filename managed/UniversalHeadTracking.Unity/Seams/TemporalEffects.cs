@@ -127,6 +127,7 @@ namespace UniversalHeadTracking.Unity
             for (int i = 0; i < Answers.GetLength(0); i++) Patch(harmony, types.Find(Answers[i, 0]), Answers[i, 1], nameof(No));
             Patch(harmony, types.Find("UnityEngine.PostProcessing.FxaaComponent"), "get_active", nameof(ForTaa));
             Patch(harmony, types.Find("UnityEngine.PostProcessing.ScreenSpaceReflectionComponent"), "PopulateCommandBuffer", nameof(ReflectFromEye));
+            Patch(harmony, types.Find("CameraExtension")?.GetMethod("GetProjectionExtents", new[] { typeof(Camera), typeof(float), typeof(float) }), nameof(ExtentsOfEye));
             for (int i = 0; vr && i < Lens.GetLength(0); i++) Patch(harmony, types.Find(Lens[i, 0]), Lens[i, 1], nameof(NoLens));
             _lookedAt = Environment.TickCount - LookEveryMs;
         }
@@ -142,9 +143,10 @@ namespace UniversalHeadTracking.Unity
             to.Add(m);
         }
 
-        private static void Patch(Harmony harmony, Type type, string method, string postfix)
+        private static void Patch(Harmony harmony, Type type, string method, string postfix) => Patch(harmony, type?.GetMethod(method), postfix);
+
+        private static void Patch(Harmony harmony, MethodInfo m, string postfix)
         {
-            MethodInfo m = type?.GetMethod(method);
             if (m == null) return;
             foreach (Patch p in Harmony.GetPatchInfo(m)?.Postfixes ?? new System.Collections.ObjectModel.ReadOnlyCollection<Patch>(new Patch[0]))
             {
@@ -165,6 +167,19 @@ namespace UniversalHeadTracking.Unity
             object settings = model.GetType().GetProperty("settings").GetValue(model, null);
             __result = (bool)model.GetType().GetProperty("enabled").GetValue(model, null) &&
                        settings.GetType().GetField("method").GetValue(settings).ToString() == "Taa";
+        }
+
+        // A helper that games have from Playdead's public temporal anti-aliasing. It takes a camera's edges from its field
+        // of view, as though the lens were centred. Below Zero's clouds then lay elsewhere in the sky for each eye.
+        private static void ExtentsOfEye(Camera camera, ref Vector4 __result)
+        {
+            if (!EyeDrawing.Any || camera == null || camera.orthographic) return;
+            Matrix4x4 lens = camera.projectionMatrix;
+            float x = 1f / lens.m00;
+            float y = 1f / lens.m11;
+            // The last two are an offset of so many of the picture's pixels.
+            __result = new Vector4(x, y, StereoLayers.Middle(lens.m00, lens.m02) + __result.z * x / __result.x,
+                StereoLayers.Middle(lens.m11, lens.m12) + __result.w * y / __result.y);
         }
 
         // The first stack's reflections read how far the lens is off the middle from two entries of its matrix that
