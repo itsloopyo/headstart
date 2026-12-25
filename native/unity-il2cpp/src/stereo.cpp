@@ -228,7 +228,7 @@ bool Stereo::DrawCameras() {
 
 // What the game's own callbacks did about this extra picture leaves no trace.
 void Stereo::StandAsBefore() {
-    canvases_->GiveBack();
+    if (canvases_) canvases_->GiveBack();
     for (const Stood& b : before_)
         if (!rt_.Destroyed(b.transform)) calls_.SetLocalPosition(b.transform, b.local);
     before_.clear();
