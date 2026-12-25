@@ -967,7 +967,8 @@ constexpr std::uint64_t kMark = 0x1234;
 
 // The header is refused rather than guessed: while the engine has made few
 // class defaults it is asked for again, and a flag bit that a live object
-// shares with the class defaults is no RF_ClassDefaultObject.
+// shares with the class defaults is no RF_ClassDefaultObject. That is asked for
+// again too, as an object the engine is just making shares it for a moment.
 void TestObjectHeaderRefusals() {
     std::printf("-- UObject header refusals\n");
     World few(kUE427);
@@ -982,7 +983,7 @@ void TestObjectHeaderRefusals() {
     const DiscoveryResult r = Discover(shared.arena, shared.arena.module, shared.arena);
     CHECK(!r.found.has_value());
     CHECK(r.reached == DiscoveryStage::Header);
-    CHECK(!r.notLoaded);
+    CHECK(r.notLoaded);
     if (!r.found) std::printf("   %s\n", r.why.c_str());
 }
 
