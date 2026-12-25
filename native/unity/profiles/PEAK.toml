@@ -81,6 +81,12 @@ local = "Character.localCharacter"
 look = "$item.data.lookDirection"
 event_code = 173
 
+# The binoculars' two round holes are a whole-screen pass, drawn in the middle of each eye's picture. An eye of a
+# headset does not look at the middle, so the two were 31 degrees apart in the scripted headset, seen on 2026-12-25.
+# Action_ShowBinocularOverlay.RunAction turns the pass on and off through its ItemRenderFeatureManager.
+[vr]
+without = ["Character.localCharacter.data.currentItem.GetComponent(typeof(Action_ShowBinocularOverlay)).featureManager.rendererFeature"]
+
 # Nothing in PEAK is aimed down sights. Action_RaycastDart.FireDart, RopeShooter.WillAttach and
 # VineShooter.WillAttach aim their shot along MainCamera.instance.transform.forward with no aim
 # state of their own. The binoculars (Action_ShowBinocularOverlay.RunAction) hand MainCamera a
