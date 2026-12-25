@@ -461,6 +461,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         public bool EachEye;
         /// <summary>fills_view: what the method places is centred on the camera and covers its whole picture.</summary>
         public bool FillsView;
+        /// <summary>on_hud: the method places something on the HUD by where the camera sees it.</summary>
+        public bool OnHud;
     }
 
     /// <summary>

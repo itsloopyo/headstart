@@ -541,11 +541,12 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
         }
 
-        /// <summary>Where the tracked view looks, in the world.</summary>
+        /// <summary>Where the tracked view looks, in the world. Inside, where the head does.</summary>
         public Vector3 TrackedForward
         {
             get
             {
+                if (Inside && !DrawsEye) return SeenInside(false).Turn * Vector3.forward;
                 UpdateDelta();
                 return _moved.MultiplyVector(Vector3.forward);
             }
@@ -697,7 +698,13 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// </summary>
         public void Hold()
         {
-            if (!_profile.Apply.HoldFrame || !_active || _camera == null || _applied.ContainsKey(_camera)) return;
+            if (!_profile.Apply.HoldFrame || _camera == null || _applied.ContainsKey(_camera)) return;
+            if (Inside)
+            {
+                HoldSight();
+                return;
+            }
+            if (!_active) return;
             _cleanFrame = -1;
             UpdateDelta();
             _camera.ResetWorldToCameraMatrix();

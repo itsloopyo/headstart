@@ -86,6 +86,8 @@ public:
             if (clean_) {
                 cams_ = g_target.applied();
                 for (il::Object* c : cams_) g_target.undo(c);
+            } else if (g_target.lookIn(g_slots[slot].scope->onHud)) {
+                inside_ = true;
             } else if (il::Object* c = g_target.tracked()) {
                 cams_.push_back(c);
                 g_target.apply(c);
@@ -94,10 +96,12 @@ public:
             cams_.clear();
             Failed();
         }
+        if (inside_) Tell(slot, "ran with the camera where the head is");
         if (!cams_.empty()) Tell(slot, clean_ ? "ran with the pose taken off the camera" : "ran with the pose put on the camera");
     }
     ~Run() {
         try {
+            if (inside_) g_target.lookAway();
             for (il::Object* c : cams_) {
                 if (g_rt->Destroyed(c)) continue;
                 if (clean_) g_target.apply(c);
@@ -113,6 +117,7 @@ public:
 
 private:
     bool clean_;
+    bool inside_ = false;
     std::vector<il::Object*> cams_;
 };
 

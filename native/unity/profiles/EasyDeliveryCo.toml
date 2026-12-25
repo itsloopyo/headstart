@@ -37,14 +37,17 @@ mode = "view_matrix"
 [[scope]]
 method = "sHUD.DrawWorldPointMarker"
 view = "drawn"
+on_hud = true
 
 [[scope]]
 method = "sHUD.DrawWorldPointLabel"
 view = "drawn"
+on_hud = true
 
 [[scope]]
 method = "sHUD.DrawWorldPointSprite"
 view = "drawn"
+on_hud = true
 
 # A sign's own test for being in front of the camera reads the same transform, so without this the
 # words of a sign beside the truck go out while the head is turned to it. The rest of the method only

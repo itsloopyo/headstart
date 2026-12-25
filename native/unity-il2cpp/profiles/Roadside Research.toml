@@ -160,3 +160,4 @@ bone = "Player.PlayerInfo.LocalPlayer.HeadBone"
 [[scope]]
 method = "Research.Observation.UI.NpcPositionTracker.Update"
 view = "tracked"
+on_hud = true

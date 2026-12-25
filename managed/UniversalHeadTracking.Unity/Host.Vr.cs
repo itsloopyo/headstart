@@ -100,6 +100,13 @@ namespace UniversalHeadTracking.Unity
             _scopes.Wait = false;
         }
 
+        private CameraRig.Sight SeenInside(bool hud)
+        {
+            _rig.CameraMoved();
+            _rig.Clean(out Vector3 from, out Quaternion _);
+            return _vr.SightOf(hud, from, _rig.LeanBasis(), _rig.InsideScale);
+        }
+
         // The frame is drawn.
         private void ShowVr()
         {
@@ -134,7 +141,9 @@ namespace UniversalHeadTracking.Unity
             var lean = new HeadPose { X = head.x, Y = head.y, Z = head.z };
             if (_settings.CollisionEnabled) lean = one.Lean.Collide(lean, _rig.Camera, Engine.UnscaledDeltaTime);
             Vector3 aim = _aim.Marks ? _aim.Point() : Vector3.zero;
-            if (_vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, _scopes.RunWaiting)) _vr.ShowWorld(_aim.Marks, aim);
+            bool drew = _vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, _scopes.RunWaiting);
+            _rig.Hold();
+            if (drew) _vr.ShowWorld(_aim.Marks, aim);
         }
 
         // [players]: another one's view is on the screen beside player one's.

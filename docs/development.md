@@ -498,6 +498,10 @@ A `[[scope]]` with `each_eye = true` runs its method once for each eye, with the
 not where the game calls it. It's for a method that places other cameras by the player's, as portals do.
 Add `fills_view = true` for one that lays something across the camera's whole picture, such as fog on a quad:
 an eye doesn't look at the middle of its picture, so the method sees a wider view that is centred on the eye.
+A `tracked` or `drawn` `[[scope]]` whose method places something on the HUD by where the camera sees it, such as a
+waypoint or a name over a head, needs `on_hud = true`. Inside the game the HUD is on a panel in front of the player,
+and the method then sees the world through that panel, so the mark is on its object there too. Any other method sees
+all that both eyes do, for one that leaves out what is not in view.
 `without` is `[stereo]`'s for a VR headset only: for a script that takes the scene's camera off the texture an eye
 is drawn into, for example.
 

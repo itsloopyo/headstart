@@ -12,6 +12,7 @@
 #include "camera_stacks.h"
 #include "eye_pictures.h"
 #include "hdrp_settings.h"
+#include "own_matrices.h"
 #include "pipeline_ui.h"
 #include "runtime.h"
 #include "screen_cameras.h"
@@ -89,6 +90,13 @@ public:
     // While an eye is about to be drawn: whether the camera the head moves sees through a lens that is centred where it
     // looks and holds all the eye sees, or through the eye's own.
     void CentreLens(bool centred) { eyes_->CentreLens(centred); }
+    // Before the eyes are drawn, what the player sees from there, with the room and the head as in Stand.
+    Sight SightOf(bool hud, const Vector3& from, const Quaternion& level, float scale) const;
+    // Has that camera see it, for what the game works out by the camera until LookAway. False, and nothing changed,
+    // while an eye is drawn, or it does so already. For what goes on the HUD only what a point of the world is
+    // projected by goes to the head, and else the camera itself.
+    bool LookIn(il::Object* cam, bool hud, const Vector3& from, const Quaternion& level, float scale);
+    void LookAway();
     // Hands over what DrawEyes drew and the HUD that is on the screen, with a mark where the game is aimed.
     void ShowWorld(const Vector3* aim);
     // Hands over the screen as it is.
@@ -130,6 +138,10 @@ private:
     std::unique_ptr<ScreenCameras> screen_;
     std::unique_ptr<TemporalEffects> temporal_;
     std::unique_ptr<VrEyes> eyes_;
+    // LookIn's.
+    std::unique_ptr<VrEyes> looking_;
+    il::Object* projects_ = nullptr;
+    OwnMatrices own_;
     std::unique_ptr<EyePictures> pictures_;
     // Null in the built-in pipeline.
     std::unique_ptr<PipelineUi> pipelineUi_;

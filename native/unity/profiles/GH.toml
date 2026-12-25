@@ -28,6 +28,7 @@ mode = "view_matrix"
 [[scope]]
 method = "HUDManager.UpdateAfterCamera"
 view = "tracked"
+on_hud = true
 
 [reticle]
 elements = ["HUDCrosshair.Get().m_CrosshairLeft.transform.parent"]

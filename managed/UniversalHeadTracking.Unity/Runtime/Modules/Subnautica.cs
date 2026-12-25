@@ -51,7 +51,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         {
             CameraRig rig = Context.Rig;
             Camera cam = rig.Camera;
-            if (_pingCanvas == null || !rig.Active || cam == null) return;
+            if (_pingCanvas == null || cam == null || rig.DrawsEye || !(rig.Active || rig.Inside)) return;
             Rect rect = _pingCanvas.rect;
             float halfWidth = rect.width * 0.5f;
             float halfHeight = rect.height * 0.5f;
@@ -62,7 +62,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             Matrix4x4 cleanView = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(eye, rotation, Vector3.one).inverse;
             Matrix4x4 clean = projection * cleanView;
             // The pings are where the game's own view puts them; the tracked view is drawn at GameFov.
-            Matrix4x4 tracked = rig.DrawnProjection(cam) * rig.TrackedView();
+            Matrix4x4 tracked = rig.OnHud(cam);
             float tanV = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
             float tanH = tanV * cam.aspect;
 

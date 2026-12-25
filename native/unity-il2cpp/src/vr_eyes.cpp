@@ -13,25 +13,6 @@ namespace {
 
 constexpr Rect kWhole{0, 0, 1, 1};
 
-// One of the game's cameras, for OwnMatrices.
-struct Matrices {
-    const StereoEngine& calls;
-    const VrEngine& vr;
-    il::Object* cam;
-
-    Matrix4x4 View() const { return calls.View(cam); }
-    void SetView(const Matrix4x4& m) const { calls.SetView(cam, m); }
-    void ResetView() const { vr.ResetView(cam); }
-    Matrix4x4 Projection() const { return calls.Projection(cam); }
-    void SetProjection(const Matrix4x4& m) const { vr.SetProjection(cam, m); }
-    void ResetProjection() const { vr.ResetProjection(cam); }
-    Matrix4x4 NonJittered() const { return vr.NonJittered(cam); }
-    void SetNonJittered(const Matrix4x4& m) const { vr.SetNonJittered(cam, m); }
-    Matrix4x4 Culling() const { return vr.Culling(cam); }
-    void SetCulling(const Matrix4x4& m) const { vr.SetCulling(cam, m); }
-    void ResetCulling() const { vr.ResetCulling(cam); }
-};
-
 }  // namespace
 
 VrEyes::Own& VrEyes::Remember(il::Object* cam) {
@@ -50,7 +31,7 @@ void VrEyes::RememberLens(Own& o) const {
     o.field = engine_.FieldOfView(cam);
     // From here on what is drawn follows from the eye's place and lens. With a culling matrix of its own a camera
     // leaves out the shadows of what it does not see itself (Sons of the Forest's trees).
-    o.matrices.Remember(Matrices{calls_, vr_, cam});
+    o.matrices.Remember(CameraMatrices{calls_, vr_, cam});
 }
 
 // `cam` and what hangs under it, unless it went along with another already.
@@ -120,7 +101,7 @@ void VrEyes::LookFrom(const Eye& eye) {
 
 Matrix4x4 VrEyes::LensOf(const Own& o) const { return eye_.lens(o.eyeNear, vr_.Far(o.cam)); }
 
-void VrEyes::PutLens(const Own& o, const Matrix4x4& lens) const { OwnMatrices::LookThrough(Matrices{calls_, vr_, o.cam}, lens); }
+void VrEyes::PutLens(const Own& o, const Matrix4x4& lens) const { OwnMatrices::LookThrough(CameraMatrices{calls_, vr_, o.cam}, lens); }
 
 void VrEyes::CentreLens(bool centred) {
     const Own& o = own_.front();
@@ -145,7 +126,7 @@ void VrEyes::PutBack(const Own& o) const {
     if (!o.sees) return;
     engine_.SetNearClip(o.cam, o.nearPlane);
     vr_.SetField(o.cam, o.field);
-    o.matrices.PutBack(Matrices{calls_, vr_, o.cam});
+    o.matrices.PutBack(CameraMatrices{calls_, vr_, o.cam});
 }
 
 void VrEyes::End() {

@@ -42,6 +42,12 @@ void Projection(int eye, float nearPlane, float farPlane, std::array<float, 16>*
 
 float FieldOfView(int eye, float aspect) { return frames::FieldOfView(eye, aspect); }
 
+void SightOf(std::uint8_t hud, const Vector3* from, const Quaternion* level, float scale, float aspect, Sight* sight) {
+    *sight = frames::SightOf(hud != 0, *from, *level, scale, aspect);
+}
+
+void LensOf(const vr::Edges* edges, float nearPlane, float farPlane, std::array<float, 16>* matrix) { *matrix = vr::Projection(*edges, nearPlane, farPlane); }
+
 void* Events() { return reinterpret_cast<void*>(frames::Events()); }
 
 int World(IUnknown* left, IUnknown* right, std::uint8_t aimed, const Vector3* aim) { return frames::World(left, right, aimed != 0, *aim); }
@@ -71,6 +77,8 @@ void Register(const mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Place", reinterpret_cast<const void*>(&Place));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Projection", reinterpret_cast<const void*>(&Projection));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::FieldOfView", reinterpret_cast<const void*>(&FieldOfView));
+    api.add_internal_call("UniversalHeadTracking.Unity.Vr::SightOf", reinterpret_cast<const void*>(&SightOf));
+    api.add_internal_call("UniversalHeadTracking.Unity.Vr::LensOf", reinterpret_cast<const void*>(&LensOf));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Events", reinterpret_cast<const void*>(&Events));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::World", reinterpret_cast<const void*>(&World));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Flat", reinterpret_cast<const void*>(&Flat));

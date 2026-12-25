@@ -37,6 +37,10 @@ struct ScopeTarget {
     std::function<void(il::Object*)> undo;
     // The camera a tracked scope puts the pose on: null while no pose is drawn or it is on already.
     std::function<il::Object*()> tracked;
+    // Inside a VR headset, before the eyes are drawn: the camera sees what the player does (Vr::LookIn), until
+    // lookAway. False, and nothing changed, at any other time.
+    std::function<bool(bool onHud)> lookIn;
+    std::function<void()> lookAway;
     // Where the tracked view looks, in the world; false while no pose is drawn.
     std::function<bool(Vector3&)> forward;
     // Where the clean aim lands in the tracked view, in screen pixels from the bottom

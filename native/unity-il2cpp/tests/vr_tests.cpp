@@ -6,6 +6,7 @@
 
 #include "check.h"
 #include "frame_settings.h"
+#include "inside.h"
 #include "own_matrices.h"
 #include "vr_lean.h"
 #include "vr_lens.h"
@@ -149,9 +150,21 @@ void MatricesGivenBack() {
     CHECK(!cam.view && !cam.projection && !cam.nonJittered && cam.culling);
 }
 
+// Shadows of Doubt's marks are placed in Update, before the frame knows whether the player is inside.
+void InsideForScripts() {
+    InsideAnswer inside;
+    CHECK(!inside.Now() && !inside.ForScripts());
+    inside.Say(true);
+    inside.Drawn();
+    CHECK(!inside.Now() && inside.ForScripts());
+    inside.Say(false);
+    CHECK(!inside.ForScripts());
+}
+
 }  // namespace
 
 void RunVrTests() {
+    InsideForScripts();
     MatricesGivenBack();
     FrameSettingsBits();
     Walls();

@@ -37,6 +37,8 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// each eye once the frame is done, with the camera at that eye, and not where the game calls it.
     /// The middle of an eye's picture is not where the eye looks, so one that fills_view sees through a
     /// wider lens that is centred there.
+    /// A tracked or drawn scope that is on_hud is for a method that places something on the HUD by where
+    /// the camera sees it: inside a VR headset it sees through the panel that the HUD is on then.
     /// Patched as soon as the method's type is loaded.
     /// </summary>
     public sealed class Scopes
@@ -50,6 +52,7 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         private static Scopes _instance;
         private static readonly Dictionary<MethodBase, ScopeView> Views = new Dictionary<MethodBase, ScopeView>();
+        private static readonly HashSet<MethodBase> OnHud = new HashSet<MethodBase>();
         private static readonly Dictionary<MethodBase, Scope> Directions = new Dictionary<MethodBase, Scope>();
         private static readonly Dictionary<MethodBase, Scope> Eyes = new Dictionary<MethodBase, Scope>();
         // The calls of each_eye methods that wait for the eyes, on what they were made.
@@ -180,6 +183,7 @@ namespace UniversalHeadTracking.Unity.Runtime
                     if (s.FillsView) FillView.Add(m);
                 }
                 Views[m] = s.View;
+                if (s.OnHud) OnHud.Add(m);
                 _harmony.Patch(m, prefix: Own(nameof(Prefix)), finalizer: Own(nameof(Finalizer)));
             }
             Log.Line("scope: " + s.Type + "." + s.Method + " runs with the " + (s.View == ScopeView.Clean ? "clean" : s.View == ScopeView.Drawn ? "drawn" : "tracked") + " camera (" + found.Count + " overload(s))");
@@ -222,7 +226,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             {
                 // Tracked: the view matrix alone for a deferred camera, so the method's own reads
                 // of the transform stay clean, as in view_matrix mode. Drawn moves the transform too.
-                CameraRig.ScopePose posed = rig.ApplyScope(drawn: view == ScopeView.Drawn);
+                CameraRig.ScopePose posed = rig.ApplyScope(drawn: view == ScopeView.Drawn, onHud: OnHud.Contains(__originalMethod));
                 if (posed != null) __state = new ViewState { Posed = posed };
             }
         }
@@ -323,7 +327,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         private static void DirectionPostfix(MethodBase __originalMethod, ref Vector3 __result)
         {
             Scopes self = _instance;
-            if (self == null || !self._rig.Active || self._rig.Camera == null || !Directions.TryGetValue(__originalMethod, out Scope s)) return;
+            if (self == null || !(self._rig.Active || self._rig.Inside) || self._rig.Camera == null || !Directions.TryGetValue(__originalMethod, out Scope s)) return;
             foreach (MemberPath p in s.Unless)
             {
                 PathValue v = p.Evaluate(self._roots, self._types);

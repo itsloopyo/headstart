@@ -170,26 +170,32 @@ elements = [
 [[scope]]
 method = "RoR2.UI.CombatHealthBarViewer.UpdateAllHealthbarPositions"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "RoR2.PositionIndicator.UpdatePositions"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "RoR2.Indicator.PositionForUI"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "RoR2.DamageDisplay.OnUICameraPreCull"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "RoR2.UI.PointViewer.UpdateAllElementPositions"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "RoR2.UI.HighlightRect.DoUpdate"
 view = "tracked"
+on_hud = true
 
 # The lean stops where the game's camera stops: World and CollideWithCharacterHullOnly
 # (CameraRigController.Raycast).

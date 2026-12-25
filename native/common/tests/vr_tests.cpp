@@ -42,6 +42,7 @@
 #include "wine.h"
 
 using namespace uht::vr;
+namespace unity = uht::unity;
 using Microsoft::WRL::ComPtr;
 using uht::stereo::SharedPicture;
 using uht::test::Gpu;
@@ -109,7 +110,6 @@ void TestProjection() {
 // The same head and eyes in Unity, whose z is ahead where OpenXR's is back.
 void TestUnity() {
     std::printf("-- the player's eyes in Unity's world\n");
-    namespace unity = uht::unity;
     const auto about = [](float x, float y, float z, float degrees) {
         const float half = degrees * kDeg / 2;
         return std::array<float, 4>{x * std::sin(half), y * std::sin(half), z * std::sin(half), std::cos(half)};
@@ -160,6 +160,40 @@ void TestUnity() {
     const Edges e = EdgesOf(-54 * kDeg, 40 * kDeg, 44 * kDeg, -52 * kDeg);
     CHECK(Near(unity::FieldAround(e, 2), 104, 1e-3));
     CHECK(Near(unity::FieldAround(e, 0.5f), 2 * std::atan(2 * std::tan(54 * kDeg)) / kDeg, 1e-3));
+}
+
+// Where across the HUD's panel a head that is there sees a point, from -1 at its left edge to 1 at its right one.
+float AcrossHud(const unity::Quaternion& level, const unity::Vector3& head, float scale, const unity::Vector3& point) {
+    const unity::Sight s = unity::SightOfHud({10, 2, 5}, level, head, scale, 16.0f / 9);
+    const Mark m = unity::MarkOn(s.at, point);
+    CHECK(m.shown);
+    return 2 * (m.right - s.edges.left) / (s.edges.right - s.edges.left) - 1;
+}
+
+void TestSights() {
+    const Quat q = About(1, 90);
+    const unity::Quaternion ahead{}, right{q[0], q[1], q[2], q[3]};
+    // The panel is 1.6 m wide, 2 m ahead. What is where it is stays in its place on it wherever the head is.
+    for (const float x : {-0.3f, 0.0f, 0.2f}) {
+        CHECK(Near(AcrossHud(ahead, {x, 0.1f, 0.15f}, 1, {10.4f, 2, 7}), 0.5, 1e-4));
+        CHECK(Near(AcrossHud(ahead, {x, 0, -0.1f}, 10, {2, 2, 25}), -1, 1e-4));
+        CHECK(Near(AcrossHud(right, {x, 0, 0}, 1, {12, 2, 4.6f}), 0.5, 1e-4));
+    }
+    // What is far away goes along with the head.
+    CHECK(Near(AcrossHud(ahead, {0.1f, 0, 0}, 1, {10, 2, 1e6f}), 0.125, 1e-3));
+    // It has the shape of the game's picture.
+    const Edges wide = unity::SightOfHud({}, ahead, {}, 1, 32.0f / 9).edges, tv = unity::SightOfHud({}, ahead, {}, 1, 16.0f / 9).edges;
+    CHECK(Near(wide.right, tv.right, 1e-6) && Near(2 * wide.up, tv.up, 1e-6) && Near(tv.down, -tv.up, 1e-6));
+    // A head that leans through it.
+    const unity::Sight through = unity::SightOfHud({}, ahead, {0, 0, 3}, 1, 16.0f / 9);
+    CHECK(through.edges.right > through.edges.left && through.edges.up > through.edges.down && through.field < 180);
+
+    const unity::Placed eyes[2]{{{9.97f, 2, 5}, right}, {{10.03f, 2, 5}, right}};
+    const Edges edges[2]{EdgesOf(-54 * kDeg, 40 * kDeg, 44 * kDeg, -52 * kDeg), EdgesOf(-40 * kDeg, 54 * kDeg, 44 * kDeg, -52 * kDeg)};
+    const unity::Sight all = unity::SightOfEyes(eyes, edges, 1);
+    CHECK(Near(all.at.position.x, 10, 1e-5) && Near(all.at.rotation.y, right.y, 1e-6));
+    for (const Edges& e : edges) CHECK(all.edges.left < e.left && all.edges.right > e.right && all.edges.up > e.up && all.edges.down < e.down);
+    CHECK(Near(all.field, 108 * 1.2, 1e-2) && Near(unity::FieldAround(all.edges, 1), all.field, 1e-2));
 }
 
 void TestRing() {
@@ -971,6 +1005,7 @@ int main(int argc, char** argv) {
     }
     Run("TestLevel", TestLevel);
     Run("TestProjection", TestProjection);
+    Run("TestSights", TestSights);
     Run("TestUnity", TestUnity);
     Run("TestRing", TestRing);
     Run("TestView", TestView);

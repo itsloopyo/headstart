@@ -46,7 +46,17 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// Set by the host each frame: the scene is drawn for each of the player's eyes once the frame is done, and
         /// neither the head pose nor GameFov is put on the cameras before that.
         /// </summary>
-        public bool Inside;
+        public bool Inside
+        {
+            get => _inside;
+            set
+            {
+                if (_inside && !value) ReleaseSight();
+                _inside = value;
+            }
+        }
+
+        private bool _inside;
 
         /// <summary>Inside, the way that is up in the player's own room, or null where that is the game camera's own up.</summary>
         public Vector3? InsideUp = Vector3.up;
@@ -58,7 +68,72 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>Inside, how far the eyes are from the middle of the head, in metres.</summary>
         public const float EyeAside = 0.036f;
 
-        /// <summary>An eye is being drawn.</summary>
+        /// <summary>From where in the world something is seen, and through which lens.</summary>
+        public struct Sight
+        {
+            public Vector3 At;
+            public Quaternion Turn;
+            /// <summary>What is seen between two clip distances, and the vertical field of view that holds all of it.</summary>
+            public Func<float, float, Matrix4x4> Lens;
+            public float Field;
+        }
+
+        /// <summary>
+        /// Set by the host. Inside, before the eyes are drawn: how the player sees the HUD's panel, whose edges are
+        /// those of the picture then (true), or all that both eyes see (false).
+        /// </summary>
+        public Func<bool, Sight> SeenInside;
+
+        private readonly List<Camera> _scoped = new List<Camera>();
+
+        /// <summary>What takes a point of the world to where the HUD has to have it for the player to see it there.</summary>
+        public Matrix4x4 OnHud(Camera cam)
+        {
+            if (!Inside) return DrawnProjection(cam) * TrackedView();
+            Sight s = SeenInside(true);
+            return s.Lens(cam.nearClipPlane, cam.farClipPlane) * ViewOf(s);
+        }
+
+        private static Matrix4x4 ViewOf(Sight s) => Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(s.At, s.Turn, Vector3.one).inverse;
+
+        // hold = "frame", inside: what the game projects through the camera between the frame's end and the next goes on
+        // the HUD, and what it picks under the cursor is what the player sees behind that. No camera draws with it.
+        private void HoldSight()
+        {
+            ReleaseSight();
+            Sight s = SeenInside(true);
+            _camera.worldToCameraMatrix = ViewOf(s);
+            PutLens(_camera, s.Lens(_camera.nearClipPlane, _camera.farClipPlane));
+            _held.Add(_camera);
+            _fovHeld.Add(_camera);
+            if (_heldViews.Lifted) _heldAgain.Add(_camera);
+        }
+
+        private void ReleaseSight()
+        {
+            ReleaseHeld();
+            ReleaseFovHolds();
+        }
+
+        private void PutHeadOn(Sight s, OnTransform onTransform)
+        {
+            _scoped.Clear();
+            _scoped.Add(_camera);
+            BeginEyes(_scoped);
+            See(s);
+            Apply(_camera, onTransform, atTick: false);
+            if (!_camera.orthographic) PutLensOfEyeOn(_camera);
+        }
+
+        private void TakeHeadOff(bool holds)
+        {
+            EndEyes();
+            // The game's own camera code may not have run yet in this frame.
+            CameraMoved();
+            if (holds && !MemberPath.IsNull(_camera)) HoldSight();
+        }
+
+        /// <summary>An eye is being drawn, or a [[scope]] has the camera where the head is.</summary>
         public bool DrawsEye => _eyeLens != null;
 
         /// <summary>How far the furthest corner of a lens' picture is, per metre of near clip.</summary>
@@ -67,8 +142,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>Before the first eye, with the cameras as the game has them.</summary>
         public void BeginEyes(List<Camera> cameras)
         {
-            ReleaseHeld();
-            ReleaseFovHolds();
+            ReleaseSight();
             _ownLenses.Clear();
             // Which cameras are posed with the rig's was read while the scene's were off.
             _mirrorsFrame = -1;
@@ -95,19 +169,21 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
         }
 
-        /// <summary>
-        /// Puts the rig's camera at an eye, until EndEye: through `lens`, which answers what the eye sees between two
-        /// clip distances. `field` is the vertical field of view that holds all of it.
-        /// </summary>
-        public void LookFrom(Vector3 at, Quaternion turn, Func<float, float, Matrix4x4> lens, float field)
+        /// <summary>Puts the rig's camera at an eye, until EndEye.</summary>
+        public void LookFrom(Sight eye)
         {
-            _eyeAt = at;
-            _eyeTurn = turn;
-            _eyeLens = lens;
-            _eyeField = field;
+            See(eye);
+            PutEyeOn(_camera);
+        }
+
+        private void See(Sight s)
+        {
+            _eyeAt = s.At;
+            _eyeTurn = s.Turn;
+            _eyeLens = s.Lens;
+            _eyeField = s.Field;
             _deltaFrame = -1;
             _active = true;
-            PutEyeOn(_camera);
         }
 
         /// <summary>What the eye that is being drawn sees between two clip distances.</summary>

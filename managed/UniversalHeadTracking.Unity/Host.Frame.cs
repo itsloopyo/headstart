@@ -123,7 +123,9 @@ namespace UniversalHeadTracking.Unity
             string settling = Settling(one, cam);
             string scene = settling ?? shared ?? one.ItemBlocked;
             _inPlay = scene == null;
-            _rig.Inside = _inPlay && _vr.KnowsHead && !SharesScreen() && VrScale(out float _) && VrUpright();
+            float scale = 1f;
+            _rig.Inside = _inPlay && _vr.KnowsHead && !SharesScreen() && VrScale(out scale) && VrUpright();
+            _rig.InsideScale = scale;
             // Before the host reads the rig's clean view this frame (the lean's collision does). An eye
             // [[scope]] run from the game's Update reads it earlier, with last frame's hold.
             bool firstPersonHeld = (settling ?? sharedFirstPerson ?? one.ItemBlockedFirstPerson) != null;

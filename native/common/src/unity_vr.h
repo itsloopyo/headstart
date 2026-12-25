@@ -72,4 +72,36 @@ inline float FieldAround(const vr::Edges& e, float aspect) {
     return 2 * std::atan(std::fmax(up, across / aspect)) * 57.29577951f;
 }
 
+// From where in the world a player sees something before the eyes are drawn, how far to each side it reaches, and
+// FieldAround that.
+struct Sight {
+    Placed at;
+    vr::Edges edges;
+    float field = 0;
+};
+
+// All that both eyes see, as from between them, and some more: the head has turned on a little by the time they are drawn.
+inline Sight SightOfEyes(const Placed (&eyes)[2], const vr::Edges (&edges)[2], float aspect) {
+    constexpr float kMore = 1.2f, kMost = 170;
+    const float field = std::fmin(std::fmax(FieldAround(edges[0], aspect), FieldAround(edges[1], aspect)) * kMore, kMost);
+    const float up = std::tan(field / 2 / 57.29577951f), across = up * aspect;
+    const Vector3 &a = eyes[0].position, &b = eyes[1].position;
+    return {{{(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2}, eyes[0].rotation}, {-across, across, up, -up}, field};
+}
+
+// The panel the game's HUD is on, straight ahead of where the player stands, in metres: HUD_WIDTH and HUD_DISTANCE of
+// crates/headstart-headset/src/vr/mod.rs.
+constexpr float kHudWidth = 1.6f, kHudDistance = 2;
+
+// How the player sees that panel. `head` is how many metres to the right of, above and ahead of there
+// the head is, and `aspect` the shape of the game's picture. What is on an edge of the picture is on that of the panel.
+inline Sight SightOfHud(const Vector3& from, const Quaternion& level, const Vector3& head, float scale, float aspect) {
+    // A head that leans through the panel sees nothing on it, and no lens is as wide as that.
+    constexpr float kNearest = 0.1f;
+    const float away = std::fmax(kHudDistance - head.z, kNearest), side = kHudWidth / 2, top = side / aspect;
+    const Vector3 leaned = Turned(level, head);
+    const vr::Edges edges{(-side - head.x) / away, (side - head.x) / away, (top - head.y) / away, (-top - head.y) / away};
+    return {{{from.x + leaned.x * scale, from.y + leaned.y * scale, from.z + leaned.z * scale}, level}, edges, FieldAround(edges, aspect)};
+}
+
 }  // namespace uht::unity

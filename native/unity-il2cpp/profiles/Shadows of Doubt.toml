@@ -164,19 +164,24 @@ elements = [
 [[scope]]
 method = "UIPointerController.Update"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "SpeechBubbleController.Update"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "ReactionIndicatorController.Update"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "AttackBarController.Update"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "PrintOverlay.LateUpdate"
 view = "tracked"
+on_hud = true

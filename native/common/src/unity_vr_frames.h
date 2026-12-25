@@ -44,6 +44,8 @@ Placed Place(int eye, const Vector3& from, const Quaternion& level, const Vector
 std::array<float, 16> Projection(int eye, float nearPlane, float farPlane);
 // FieldAround, for that eye.
 float FieldOfView(int eye, float aspect);
+// SightOfHud or SightOfEyes, from where the head is in that View. `aspect` is the shape of the game's own picture.
+Sight SightOf(bool hud, const Vector3& from, const Quaternion& level, float scale, float aspect);
 
 // For CommandBuffer.IssuePluginEvent or GL.IssuePluginEvent with the ids below, once the frame is drawn.
 using EventFn = void(__stdcall*)(int id);

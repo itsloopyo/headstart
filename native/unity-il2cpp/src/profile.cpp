@@ -334,6 +334,8 @@ void ReadScopes(Reader& r, Profile& p) {
         if (s.eachEye && s.view != Scope::View::Tracked) r.Fail("[[scope]] each_eye is for view = \"tracked\"");
         s.fillsView = r.Bool(*t, "fills_view").value_or(false);
         if (s.fillsView && !s.eachEye) r.Fail("[[scope]] fills_view goes with each_eye = true");
+        s.onHud = r.Bool(*t, "on_hud").value_or(false);
+        if (s.onHud && (s.eachEye || s.view != Scope::View::Tracked)) r.Fail("[[scope]] on_hud is for view = \"tracked\", without each_eye");
         p.scopes.push_back(std::move(s));
     }
 }

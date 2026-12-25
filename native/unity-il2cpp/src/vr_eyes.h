@@ -15,6 +15,25 @@
 
 namespace uht::unity {
 
+// One of the game's cameras, for OwnMatrices.
+struct CameraMatrices {
+    const StereoEngine& calls;
+    const VrEngine& vr;
+    il::Object* cam;
+
+    Matrix4x4 View() const { return calls.View(cam); }
+    void SetView(const Matrix4x4& m) const { calls.SetView(cam, m); }
+    void ResetView() const { vr.ResetView(cam); }
+    Matrix4x4 Projection() const { return calls.Projection(cam); }
+    void SetProjection(const Matrix4x4& m) const { vr.SetProjection(cam, m); }
+    void ResetProjection() const { vr.ResetProjection(cam); }
+    Matrix4x4 NonJittered() const { return vr.NonJittered(cam); }
+    void SetNonJittered(const Matrix4x4& m) const { vr.SetNonJittered(cam, m); }
+    Matrix4x4 Culling() const { return vr.Culling(cam); }
+    void SetCulling(const Matrix4x4& m) const { vr.SetCulling(cam, m); }
+    void ResetCulling() const { vr.ResetCulling(cam); }
+};
+
 // The game's cameras at one of the player's eyes and then the other, each through that eye's lens, and as the game
 // had them after that.
 //
@@ -53,6 +72,7 @@ public:
 
     // After the last eye, and wherever it stops part-way.
     void End();
+    bool AtEye() const { return atEye_; }
 
 private:
     struct Stood {

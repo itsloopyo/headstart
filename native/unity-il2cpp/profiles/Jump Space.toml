@@ -131,22 +131,27 @@ elements = [
 [[scope]]
 method = "HUDIconTracker.LateTick"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "VAssistLabelMover.Update"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "VAssistInfoLabel.LateUpdate"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "DamageTakenIndicatorGUIHandler.Update"
 view = "tracked"
+on_hud = true
 
 [[scope]]
 method = "DamageTakenIndicatorGUIHandler_Ship.Update"
 view = "tracked"
+on_hud = true
 
 # No [[follow]]: this build (v0.7.16.12) gives the player no flashlight to turn on. The code keeps
 # traces of one (InputKeys.Flashlight, InputManager_Player.OnFlashLight, Keepsake.FlashlightAbility),

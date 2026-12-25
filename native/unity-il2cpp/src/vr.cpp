@@ -4,6 +4,7 @@
 #include "vr.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <iterator>
 #include <stdexcept>
@@ -25,6 +26,12 @@ constexpr int kUnlimited = 32749;
 
 bool Among(const std::vector<il::Object*>& cameras, il::Object* cam) { return std::ranges::find(cameras, cam) != cameras.end(); }
 
+Matrix4x4 FromColumns(const std::array<float, 16>& columns) {
+    Matrix4x4 m;
+    std::memcpy(m.m, columns.data(), sizeof(m.m));
+    return m;
+}
+
 }  // namespace
 
 Vr::Vr(Runtime& rt, Engine& engine, Game game)
@@ -35,10 +42,37 @@ Vr::Vr(Runtime& rt, Engine& engine, Game game)
       hdrp_(game_.pipeline.find("HDRenderPipeline") != std::string::npos) {}
 
 Matrix4x4 Vr::Lens(int eye, float nearPlane, float farPlane) const {
-    Matrix4x4 m;
-    const std::array<float, 16> lens = vr_frames::Projection(eye, nearPlane, farPlane);
-    std::memcpy(m.m, lens.data(), sizeof(m.m));
-    return m;
+    return FromColumns(vr_frames::Projection(eye, nearPlane, farPlane));
+}
+
+Sight Vr::SightOf(bool hud, const Vector3& from, const Quaternion& level, float scale) const {
+    return vr_frames::SightOf(hud, from, level, scale, static_cast<float>(calls_->ScreenWidth()) / static_cast<float>(calls_->ScreenHeight()));
+}
+
+bool Vr::LookIn(il::Object* cam, bool hud, const Vector3& from, const Quaternion& level, float scale) {
+    if (eyes_->AtEye() || looking_->AtEye() || projects_) return false;
+    const Sight s = SightOf(hud, from, level, scale);
+    if (!hud) {
+        const float nearPlane = engine_.NearClip(cam);
+        looking_->Begin({cam}, {}, {}, {nearPlane, nearPlane});
+        looking_->LookFrom({s.at, [edges = s.edges](float n, float f) { return FromColumns(vr::Projection(edges, n, f)); }, s.field, s.edges.right / s.edges.up, nullptr});
+        return true;
+    }
+    const CameraMatrices camera{*calls_, *vr_, cam};
+    own_ = {};
+    own_.Remember(camera);
+    projects_ = cam;
+    camera.SetView(WorldToCamera(s.at.position, s.at.rotation));
+    OwnMatrices::LookThrough(camera, FromColumns(vr::Projection(s.edges, engine_.NearClip(cam), vr_->Far(cam))));
+    return true;
+}
+
+void Vr::LookAway() {
+    if (il::Object* const cam = std::exchange(projects_, nullptr)) {
+        if (!rt_.Destroyed(cam)) own_.PutBack(CameraMatrices{*calls_, *vr_, cam});
+        return;
+    }
+    looking_->End();
 }
 
 bool Vr::BeginFrame() {
@@ -98,6 +132,7 @@ std::string Vr::Prepare() {
     screen_ = std::make_unique<ScreenCameras>(rt_, engine_, *calls_);
     temporal_ = std::make_unique<TemporalEffects>(rt_, engine_, TemporalEffects::For::Headset);
     eyes_ = std::make_unique<VrEyes>(rt_, engine_, *calls_, *vr_);
+    looking_ = std::make_unique<VrEyes>(rt_, engine_, *calls_, *vr_);
     auto pictures = std::make_unique<EyePictures>(rt_, *vr_, renderer == "Direct3D12");
     if (!pictures->Missing().empty()) return "this game's build has no " + pictures->Missing();
 

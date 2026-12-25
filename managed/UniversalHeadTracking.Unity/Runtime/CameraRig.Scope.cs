@@ -23,6 +23,8 @@ namespace UniversalHeadTracking.Unity.Runtime
             internal bool FovHeld;
             internal Matrix4x4 Projection;
             internal Matrix4x4 NonJittered;
+            // Inside, put on by PutHeadOn.
+            internal bool Head;
         }
 
         /// <summary>
@@ -31,12 +33,19 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// drawn, the pose on the transform as well as the view matrix and the lens at GameFov
         /// (which the render takes whether or not the pose is on), for game code that only reads
         /// the camera to cull from its transform and lens; else the pose on the view matrix alone
-        /// in view_matrix mode, at the game's FOV.
+        /// in view_matrix mode, at the game's FOV. onHud: the method places something on the HUD. Inside, the
+        /// camera sees through the panel that the HUD is on then, and for any other method all that both eyes see.
         /// </summary>
-        public ScopePose ApplyScope(bool drawn)
+        public ScopePose ApplyScope(bool drawn, bool onHud)
         {
             Camera cam = _camera;
             if (cam == null || _applied.ContainsKey(cam)) return null;
+            if (Inside)
+            {
+                var head = new ScopePose { Camera = cam, Head = true, ViewHeld = _held.Contains(cam) };
+                PutHeadOn(SeenInside(onHud), drawn ? OnTransform.Always : OnTransform.Never);
+                return head;
+            }
             bool pose = _active;
             bool fov = drawn && Fov != null && !cam.orthographic;
             if (!pose && !fov) return null;
@@ -68,6 +77,11 @@ namespace UniversalHeadTracking.Unity.Runtime
         public void UndoScope(ScopePose p)
         {
             Camera cam = p.Camera;
+            if (p.Head)
+            {
+                TakeHeadOff(p.ViewHeld);
+                return;
+            }
             // Taken off in the opposite order it went on: GameFov, then the pose.
             if (p.Drawn) UndoFov(cam);
             if (p.Posed) Undo(cam, keepView: p.ViewHeld);

@@ -86,6 +86,19 @@ namespace UniversalHeadTracking.Unity
             public Quaternion Rotation;
         }
 
+        // vr_math.h's Edges and unity_vr.h's Sight.
+        private struct Edges
+        {
+            public float Left, Right, Up, Down;
+        }
+
+        private struct Sight
+        {
+            public Eye At;
+            public Edges Edges;
+            public float Field;
+        }
+
         /// <summary>`refusal` is why the player cannot be inside this game, or null. It is asked once VR first comes up.</summary>
         public Vr(Transform under, TypeIndex types, Func<string> refusal)
         {
@@ -117,6 +130,28 @@ namespace UniversalHeadTracking.Unity
 
         /// <summary>What an eye sees between two clip distances.</summary>
         public Func<float, float, Matrix4x4> Lens(int eye) => _lenses[eye];
+
+        /// <summary>
+        /// Before the eyes are drawn, how the player sees the panel that the HUD is on, whose edges are the picture's, or
+        /// all that both eyes see, and some more. The game's camera is at `from`, the player's own room is turned by
+        /// `level`, and the game's units are `scale` to a metre.
+        /// </summary>
+        public CameraRig.Sight SightOf(bool hud, Vector3 from, Quaternion level, float scale)
+        {
+            SightOf(hud, ref from, ref level, scale, (float)Screen.width / Screen.height, out Sight seen);
+            Edges edges = seen.Edges;
+            return new CameraRig.Sight
+            {
+                At = seen.At.Position,
+                Turn = seen.At.Rotation,
+                Lens = (near, far) =>
+                {
+                    LensOf(ref edges, near, far, out Matrix4x4 m);
+                    return m;
+                },
+                Field = seen.Field,
+            };
+        }
 
         /// <summary>At the frame's start. Whether VR has gone up or down.</summary>
         public bool BeginFrame()
@@ -429,7 +464,7 @@ namespace UniversalHeadTracking.Unity
                         if (_views[i] == null) return false;
                         if (_toScreen[i]) _views[i].targetTexture = _eyes.Target(eye);
                     }
-                    rig.LookFrom(seen.Position, seen.Rotation, _lenses[eye], FieldOfView(eye, (float)width / height));
+                    rig.LookFrom(new CameraRig.Sight { At = seen.Position, Turn = seen.Rotation, Lens = _lenses[eye], Field = FieldOfView(eye, (float)width / height) });
                     foreach (Camera c in _views)
                     {
                         if (rig.Carries(c)) rig.SeeThroughEye(c);
@@ -586,6 +621,12 @@ namespace UniversalHeadTracking.Unity
         // Vertical, in degrees, of a camera that looks straight ahead and has all the eye sees in its picture.
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern float FieldOfView(int eye, float aspect);
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void SightOf(bool hud, ref Vector3 from, ref Quaternion level, float scale, float aspect, out Sight sight);
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void LensOf(ref Edges edges, float near, float far, out Matrix4x4 lens);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern IntPtr Events();

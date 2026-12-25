@@ -362,6 +362,9 @@ void EachEyeScopes() {
     CHECK(of("each_eye = true\n").eachEye && !of("each_eye = true\n").fillsView);
     CHECK(of("each_eye = true\nfills_view = true\n").fillsView);
     Refuses(kGame + "[[scope]]\nmethod = \"A.B\"\nview = \"tracked\"\nfills_view = true\n", "[[scope]] fills_view goes with each_eye = true");
+    CHECK(!of("").onHud && of("on_hud = true\n").onHud);
+    Refuses(kGame + "[[scope]]\nmethod = \"A.B\"\nview = \"tracked\"\neach_eye = true\non_hud = true\n", "[[scope]] on_hud is for view = \"tracked\", without each_eye");
+    Refuses(kGame + "[[scope]]\nmethod = \"A.B\"\nview = \"clean\"\non_hud = true\n", "[[scope]] on_hud");
     // The game's own view is the same for both eyes.
     Refuses(kGame + "[[scope]]\nmethod = \"A.B\"\nview = \"clean\"\neach_eye = true\n", "[[scope]] each_eye is for view = \"tracked\"");
 }

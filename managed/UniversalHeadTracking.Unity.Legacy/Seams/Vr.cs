@@ -33,6 +33,7 @@ namespace UniversalHeadTracking.Unity
         public void Dispose() { }
 
         public Func<float, float, Matrix4x4> Lens(int eye) => throw new NotSupportedException();
+        public CameraRig.Sight SightOf(bool hud, Vector3 from, Quaternion level, float scale) => throw new NotSupportedException();
         public bool StillDraws(CameraRig rig) => throw new NotSupportedException();
         public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye) => throw new NotSupportedException();
         public void BeforeCamera() => throw new NotSupportedException();
