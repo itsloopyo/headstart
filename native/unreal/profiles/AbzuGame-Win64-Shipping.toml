@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "ABZU"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 384190, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-25, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "AbzuGame-Win64-Shipping.exe"
 steam = 384190
 gog = 1622602219
@@ -17,6 +19,12 @@ weapon = "none: the diver carries no weapon ([absent] ads)"
 #
 # The exe is AbzuGame\Binaries\Win64\AbzuGame-Win64-Shipping.exe.
 # README.md:49
+
+# The engine draws the water's surface into pictures of its own for a frame's first view alone, and the light from the sky
+# is then taken down by them in every view. Drawn as a second view, the right eye was darker (mean 47,73,6 against
+# 51,92,13; the frame read draw by draw, 2026-12-25).
+[stereo]
+eye_by_eye = true
 
 # What becomes of the crosshair (reticle audit 2026-11-05).
 [absent]
