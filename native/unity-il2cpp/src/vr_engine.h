@@ -59,6 +59,8 @@ public:
     void* Native(il::Object* texture) const { return native_.On<void*>(texture); }
     void Destroy(il::Object* o) const { destroy_.Call<void>(o, 0.0f); }
 
+    // Has it bound, as a camera that draws into it does. Null is the screen.
+    void Bind(il::Object* texture) const { bind_.Call<void>(texture); }
     // The screen is drawn to next, and holds nothing.
     void ClearScreen() const;
 

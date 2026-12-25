@@ -101,7 +101,7 @@ void VrEngine::ClearsTo(il::Object* cam, const Color& c) const {
 bool VrEngine::Deferred(il::Object* cam) const { return std::ranges::find(kDeferred, path_.On<int>(cam)) != std::end(kDeferred); }
 
 void VrEngine::ClearScreen() const {
-    bind_.Call<void>(static_cast<il::Object*>(nullptr));
+    Bind(nullptr);
     // It clears no more than the viewport, which is still that of the last camera.
     viewport_.Call<void>(Rect{0, 0, static_cast<float>(screenWidth_.Call<int>()), static_cast<float>(screenHeight_.Call<int>())});
     clear_.Call<void>(true, true, Color{0, 0, 0, 0}, 1.0f);

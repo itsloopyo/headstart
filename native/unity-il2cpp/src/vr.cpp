@@ -303,6 +303,7 @@ bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, co
             }
         },
         [&] {
+            calls_->BindScreen();
             DrawAndPutBack([&] { eyes_->End(); }, [&] {
                 for (const Path& p : paths_)
                     if (!rt_.Destroyed(p.cam)) calls_->SetRenderingPath(p.cam, p.path);
@@ -327,6 +328,9 @@ bool Vr::DrawEye(int eye, const Placed& at, const std::function<void()>& eachEye
             if (stacks_->DrawnWithAnother(c)) continue;
             stacks_->EmitCanvases(c);
         }
+        // A game may clear what is bound as its camera starts (Wobbly Life does, for its split screens): that is the
+        // eye's picture, and not the screen with the HUD on it.
+        vr_->Bind(pictures_->Target(eye));
         calls_->Render(c);
         // The backend has failed in a camera's hooks, and stopped this with it.
         if (failed_) return false;
