@@ -554,7 +554,7 @@ private:
 
     // For what the game works out by its camera while the player is inside, before the eyes are drawn.
     bool StandsInside(float& scale, Quaternion& level) {
-        if (failed_ || !inside_.ForScripts() || !camera_ || rt_.Destroyed(camera_) || !vr_->KnowsHead() || !VrScale(scale)) return false;
+        if (failed_ || !inside_.ForScripts() || !camera_ || rt_.Destroyed(camera_) || !vr_->KnowsHead() || vr_->Away() || !VrScale(scale)) return false;
         ReadStand();
         return VrLevel(level);
     }
@@ -689,11 +689,16 @@ private:
             return StandsInside(scale, level) && vr_->LookIn(camera_, onHud, cleanPosition_, level, scale);
         };
         target.lookAway = [this] { vr_->LookAway(); };
+        target.lookAside = [this] { return vr_->LookAside(); };
         target.forward = [this](Vector3& out) {
             float scale = 1;
             Quaternion level;
             if (StandsInside(scale, level)) {
                 out = Rotate(vr_->SightOf(false, cleanPosition_, level, scale).at.rotation, {0, 0, 1});
+                return true;
+            }
+            if (!failed_ && camera_ && !rt_.Destroyed(camera_) && vr_->Away()) {
+                out = Rotate(engine_.Rotation(engine_.TransformOf(camera_)), {0, 0, 1});
                 return true;
             }
             if (failed_ || !active_ || !camera_) return false;

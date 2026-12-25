@@ -98,6 +98,10 @@ public:
     // projected by goes to the head, and else the camera itself.
     bool LookIn(il::Object* cam, bool hud, const Vector3& from, const Quaternion& level, float scale);
     void LookAway();
+    // LookAway for the time being: what is answered has the camera see it again. Null where it does not.
+    std::function<void()> LookAside();
+    // The camera itself is at an eye, or where the player's head is, and not where the game has it.
+    bool Away() const { return eyes_ && (eyes_->AtEye() || looking_->AtEye()); }
     // Hands over what DrawEyes drew and the HUD that is on the screen, with a mark where the game is aimed.
     void ShowWorld(const Vector3* aim);
     // Hands over the screen as it is.
@@ -147,6 +151,7 @@ private:
     std::unique_ptr<VrEyes> eyes_;
     // LookIn's.
     std::unique_ptr<VrEyes> looking_;
+    std::function<void()> lookAgain_;
     il::Object* projects_ = nullptr;
     OwnMatrices own_;
     std::unique_ptr<EyePictures> pictures_;

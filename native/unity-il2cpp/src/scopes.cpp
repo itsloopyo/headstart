@@ -84,6 +84,7 @@ public:
         ++g_running;
         try {
             if (clean_) {
+                lookAgain_ = g_target.lookAside();
                 cams_ = g_target.applied();
                 for (il::Object* c : cams_) g_target.undo(c);
             } else if (g_target.lookIn(g_slots[slot].scope->onHud)) {
@@ -94,6 +95,7 @@ public:
             }
         } catch (...) {
             cams_.clear();
+            lookAgain_ = nullptr;
             Failed();
         }
         if (inside_) Tell(slot, "ran with the camera where the head is");
@@ -102,6 +104,7 @@ public:
     ~Run() {
         try {
             if (inside_) g_target.lookAway();
+            if (lookAgain_) lookAgain_();
             for (il::Object* c : cams_) {
                 if (g_rt->Destroyed(c)) continue;
                 if (clean_) g_target.apply(c);
@@ -118,6 +121,7 @@ public:
 private:
     bool clean_;
     bool inside_ = false;
+    std::function<void()> lookAgain_;
     std::vector<il::Object*> cams_;
 };
 

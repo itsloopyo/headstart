@@ -881,7 +881,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         /// <summary>Whether the pose goes on a camera's transform as well as its view matrix in view_matrix mode.</summary>
-        private enum OnTransform
+        internal enum OnTransform
         {
             Never,
             // For a render: deferred lights and shadows read the transform.

@@ -201,6 +201,8 @@ namespace UniversalHeadTracking.Unity.Runtime
             public List<KeyValuePair<Camera, bool>> Lifted;
             // Clean: what hold = "frame" held on each camera, taken off.
             public List<KeyValuePair<Camera, CameraRig.HeldState>> Held;
+            // Clean: inside, what a tracked or drawn scope around it has on the camera, taken off.
+            public CameraRig.ScopeSight Sight;
             // Tracked or drawn.
             public CameraRig.ScopePose Posed;
         }
@@ -213,9 +215,10 @@ namespace UniversalHeadTracking.Unity.Runtime
             CameraRig rig = self._rig;
             if (view == ScopeView.Clean)
             {
+                CameraRig.ScopeSight sight = rig.LiftSight();
                 List<KeyValuePair<Camera, CameraRig.HeldState>> held = rig.LiftHeld();
-                if (!rig.AnyApplied && held == null) return;
-                __state = new ViewState { Lifted = new List<KeyValuePair<Camera, bool>>(), Held = held };
+                if (!rig.AnyApplied && held == null && sight == null) return;
+                __state = new ViewState { Lifted = new List<KeyValuePair<Camera, bool>>(), Held = held, Sight = sight };
                 foreach (Camera c in rig.AppliedCameras())
                 {
                     __state.Lifted.Add(new KeyValuePair<Camera, bool>(c, rig.TransformMoved(c)));
@@ -349,6 +352,7 @@ namespace UniversalHeadTracking.Unity.Runtime
                 return __exception;
             }
             if (__state.Held != null) rig.PutHeldBack(__state.Held);
+            if (__state.Sight != null) rig.PutSightBack(__state.Sight);
             // The tracked camera goes back on first, so a camera hung under it rides its transform
             // again instead of taking a pose of its own as well.
             __state.Lifted.Sort(TrackedFirst);

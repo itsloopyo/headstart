@@ -41,6 +41,9 @@ struct ScopeTarget {
     // lookAway. False, and nothing changed, at any other time.
     std::function<bool(bool onHud)> lookIn;
     std::function<void()> lookAway;
+    // lookAway for a clean scope that one of those runs: what is answered has the camera see it again. Null where it
+    // does not.
+    std::function<std::function<void()>()> lookAside;
     // Where the tracked view looks, in the world; false while no pose is drawn.
     std::function<bool(Vector3&)> forward;
     // Where the clean aim lands in the tracked view, in screen pixels from the bottom

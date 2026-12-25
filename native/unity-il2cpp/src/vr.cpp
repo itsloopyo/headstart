@@ -50,13 +50,26 @@ Sight Vr::SightOf(bool hud, const Vector3& from, const Quaternion& level, float 
 }
 
 bool Vr::LookIn(il::Object* cam, bool hud, const Vector3& from, const Quaternion& level, float scale) {
-    if (eyes_->AtEye() || looking_->AtEye() || projects_) return false;
-    const Sight s = SightOf(hud, from, level, scale);
+    if (Away() || projects_) return false;
+    try {
+        LookFrom(cam, hud, SightOf(hud, from, level, scale));
+    } catch (...) {
+        LookAway();
+        throw;
+    }
+    lookAgain_ = [=, this] {
+        // What the look was taken off for may have destroyed the camera.
+        if (!rt_.Destroyed(cam)) LookIn(cam, hud, from, level, scale);
+    };
+    return true;
+}
+
+void Vr::LookFrom(il::Object* cam, bool hud, const Sight& s) {
     if (!hud) {
         const float nearPlane = engine_.NearClip(cam);
         looking_->Begin({cam}, {}, {}, {nearPlane, nearPlane});
         looking_->LookFrom({s.at, [edges = s.edges](float n, float f) { return FromColumns(vr::Projection(edges, n, f)); }, s.field, s.edges.right / s.edges.up, nullptr});
-        return true;
+        return;
     }
     const CameraMatrices camera{*calls_, *vr_, cam};
     own_ = {};
@@ -64,10 +77,16 @@ bool Vr::LookIn(il::Object* cam, bool hud, const Vector3& from, const Quaternion
     projects_ = cam;
     camera.SetView(WorldToCamera(s.at.position, s.at.rotation));
     OwnMatrices::LookThrough(camera, FromColumns(vr::Projection(s.edges, engine_.NearClip(cam), vr_->Far(cam))));
-    return true;
+}
+
+std::function<void()> Vr::LookAside() {
+    std::function<void()> again = lookAgain_;
+    if (again) LookAway();
+    return again;
 }
 
 void Vr::LookAway() {
+    lookAgain_ = nullptr;
     if (il::Object* const cam = std::exchange(projects_, nullptr)) {
         if (!rt_.Destroyed(cam)) own_.PutBack(CameraMatrices{*calls_, *vr_, cam});
         return;

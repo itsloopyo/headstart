@@ -40,10 +40,16 @@ namespace UniversalHeadTracking.Unity.Runtime
         {
             Camera cam = _camera;
             if (cam == null || _applied.ContainsKey(cam)) return null;
+            if (Inside && DrawsEye)
+            {
+                // Another camera of the eye's picture draws.
+                PutEyeOn(cam);
+                return new ScopePose { Camera = cam, Posed = true };
+            }
             if (Inside)
             {
                 var head = new ScopePose { Camera = cam, Head = true, ViewHeld = _held.Contains(cam) };
-                PutHeadOn(SeenInside(onHud), drawn ? OnTransform.Always : OnTransform.Never);
+                PutSightBack(new ScopeSight { Seen = SeenInside(onHud), OnTransform = drawn ? OnTransform.Always : OnTransform.Never, ViewHeld = head.ViewHeld });
                 return head;
             }
             bool pose = _active;
@@ -79,6 +85,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             Camera cam = p.Camera;
             if (p.Head)
             {
+                _scopeSight = null;
                 TakeHeadOff(p.ViewHeld);
                 return;
             }
@@ -92,6 +99,43 @@ namespace UniversalHeadTracking.Unity.Runtime
             cam.projectionMatrix = p.Projection;
             if (SetNonJittered != null) SetNonJittered(cam, p.NonJittered);
             _fovHeld.Add(cam);
+        }
+
+        /// <summary>Inside, what a tracked or drawn [[scope]] has the camera see.</summary>
+        public sealed class ScopeSight
+        {
+            internal Sight Seen;
+            internal OnTransform OnTransform;
+            internal bool ViewHeld;
+        }
+
+        private ScopeSight _scopeSight;
+
+        /// <summary>Takes that off for a clean [[scope]] the method runs; null where there is none.</summary>
+        public ScopeSight LiftSight()
+        {
+            ScopeSight on = _scopeSight;
+            if (on == null) return null;
+            _scopeSight = null;
+            TakeHeadOff(false);
+            return on;
+        }
+
+        /// <summary>Puts it on, again after what LiftSight took it off for.</summary>
+        public void PutSightBack(ScopeSight sight)
+        {
+            // The method may have destroyed it.
+            if (MemberPath.IsNull(_camera)) return;
+            try
+            {
+                PutHeadOn(sight.Seen, sight.OnTransform);
+            }
+            catch
+            {
+                TakeHeadOff(sight.ViewHeld);
+                throw;
+            }
+            _scopeSight = sight;
         }
 
         /// <summary>What a clean [[scope]] took off one camera that hold = "frame" holds.</summary>
