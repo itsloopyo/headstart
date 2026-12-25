@@ -26,15 +26,13 @@ double NowMs() { return std::chrono::duration<double, std::milli>(std::chrono::s
 
 }  // namespace
 
-bool Headset::Begin() {
+bool Headset::Begin(bool on) {
     if (Up()) reader_.Await(reader_.Sequence(), kAwaitMs);
-    return Take();
+    return Look(on);
 }
 
-bool Headset::Look() { return Take(); }
-
-bool Headset::Take() {
-    view_ = reader_.Read(NowMs());
+bool Headset::Look(bool on) {
+    view_ = on || Up() ? reader_.Read(NowMs()) : std::nullopt;
     if (view_) {
         const std::lock_guard<std::mutex> hold(lock_);
         if (!cannot_.empty()) {

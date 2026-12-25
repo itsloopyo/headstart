@@ -63,6 +63,8 @@ public:
 
     // Whether the player has 3D or VR on and nothing has failed. Any thread.
     bool Wanted();
+    // Whether the player has VR on. Any thread.
+    bool VrOn();
 
     // `screenAt` is the game's own distance to what sits on the screen, before the player's PopOut.
     // Nothing is answered before the first Present either, so have that called as soon as 3D is Wanted,

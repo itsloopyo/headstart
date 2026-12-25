@@ -1536,7 +1536,7 @@ void ApplyTo(std::uintptr_t controller, void* outLocation, void* outRotation, st
 #endif
         cu::FRotator clean = rotation;
         // The headset gets the flat picture until the engine's Draw is found.
-        if (!g_drawOn && g_headset->Look() && g_stereo) g_stereo->Compose();
+        if (!g_drawOn && g_stereo && g_headset->Look(g_stereo->VrOn())) g_stereo->Compose();
         const bool stereo = g_stereo && g_stereo->Wanted();
         if (g_follow || stereo || (g_stereo && g_stereo->Holds())) DetourDrawBelow();
         if (stereo && g_inDraw && g_scene->PlayerField() >= 0) g_stereo->See(ReadAt<std::uintptr_t>(controller + g_scene->PlayerField()));
@@ -1801,19 +1801,19 @@ void StartFollows(const ue::Discovery& discovery, const Config& config) {
 void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::LoadedModule& code) {
     g_headset = new headset::Headset;
     if (!g.profile.vr.off.empty()) g_headset->CannotBe(g.profile.vr.off);
-    if (!g.profile.stereo.off.empty()) {
-        feature::Off("stereo", g.profile.stereo.off);
-        g_headset->CannotBe(g.profile.stereo.off);
-        return;
-    }
+    // Nothing looks for a headset without a Stereo, so this is said here and not once VR is up.
+    const auto without = [](const std::string& why) {
+        feature::Off("stereo", why);
+        log::Line("vr: the player cannot be inside this game: %s", why.c_str());
+    };
+    if (!g.profile.stereo.off.empty()) return without(g.profile.stereo.off);
     // 3D is an extra on top of tracking, like collision.
     try {
         WaitForDefaults(discovery, {"/Script/Engine.Default__GameplayStatics"});
         g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim, *g_headset);
         feature::On("stereo");
     } catch (const std::exception& e) {
-        feature::Off("stereo", e.what());
-        g_headset->CannotBe(e.what());
+        without(e.what());
     }
 }
 

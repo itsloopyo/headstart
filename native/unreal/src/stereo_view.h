@@ -71,6 +71,8 @@ public:
 
     // Whether the player has 3D or VR on and nothing has stopped it. Any thread.
     bool Wanted();
+    // Whether the player has VR on. Any thread.
+    bool VrOn() { return presenter_.VrOn(); }
     // 3D is off for good, for `why`, which will not change while the game runs. Any thread; said once.
     void Refuse(const std::string& why);
     // Game thread: 3D is not drawn for now, for `why`, which has lasted. It comes back by itself, so it is a line in the

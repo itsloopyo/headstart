@@ -33,10 +33,10 @@ public:
     Headset& operator=(const Headset&) = delete;
 
     // Game thread, as a frame begins: waits for the headset's next, and reads where the head is to be in it.
-    // Whether VR is up and this game can be drawn for it.
-    bool Begin();
+    // Whether VR is up and this game can be drawn for it. While it is not up it is looked for only with VR `on`.
+    bool Begin(bool on);
     // The same for a frame that is not built here: it waits for nothing.
-    bool Look();
+    bool Look(bool on);
     // Whether the last Begin or Look found it up. Any thread.
     bool Up() const { return up_.load(std::memory_order_acquire); }
     // Game thread: what the frame is to be drawn from. Null while no pose is known, and its picture is flat.
@@ -72,7 +72,6 @@ private:
         vr::Fov fov[2]{};
         std::array<vr::Mark, 2> marks{};
     };
-    bool Take();
     void Fail(const std::string& why);
     // What was drawn in `slot`, or nothing where it is not to be seen.
     std::optional<Frame> Drawn(int slot);

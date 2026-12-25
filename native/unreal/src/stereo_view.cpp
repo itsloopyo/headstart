@@ -713,14 +713,14 @@ void Stereo::LetGo() {
 
 void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canvas, void* c) {
     into_ = viewport;
-    bool headset = headset_.Begin();
+    bool headset = headset_.Begin(VrOn());
     inside_ = false;
     try {
         const std::uint64_t now = GetTickCount64();
         if (headset) {
             Compose();
             if (const std::string why = presenter_.Failure(); !why.empty()) headset_.CannotBe(why);
-            headset = headset_.Look();
+            headset = headset_.Look(true);
         }
         HoldPace(headset);
         switch (frames_.Next(Wanted(), calcEntry_ != 0, calcEntry_ && cu::Live(d_.objects, player_, playerIndex_), now)) {
@@ -760,7 +760,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
     inside_ = slot_ && !plan_;
     seen_ = inside_;
     views_ = FrameViews(calcEntry_ != 0);
-    coming_.Built(slot_ ? std::optional(static_cast<int>(*slot_)) : std::nullopt);
+    if (composes_) coming_.Built(slot_ ? std::optional(static_cast<int>(*slot_)) : std::nullopt);
     drawing_.store(GetCurrentThreadId(), std::memory_order_relaxed);
     draw(client, into_, canvas, c);
     drawing_.store(0, std::memory_order_relaxed);

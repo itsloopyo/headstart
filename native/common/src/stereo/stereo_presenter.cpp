@@ -87,6 +87,8 @@ void PresenterD3D11::HudWrites(HudLayer hud) {
 
 bool PresenterD3D11::Wanted() { return settings_.Now().On() && Failure().empty(); }
 
+bool PresenterD3D11::VrOn() { return settings_.Now().headset; }
+
 std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
     const Settings settings = settings_.Now();
     if (!settings.On() || unpresented_.load() >= kUnpresented) return std::nullopt;
