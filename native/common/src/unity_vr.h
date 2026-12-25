@@ -104,4 +104,20 @@ inline Sight SightOfHud(const Vector3& from, const Quaternion& level, const Vect
     return {{{from.x + leaned.x * scale, from.y + leaned.y * scale, from.z + leaned.z * scale}, level}, edges, FieldAround(edges, aspect)};
 }
 
+struct OnPanel {
+    Placed at;
+    // How many times as large as the game has it.
+    float grow = 1;
+};
+
+// Where a canvas goes that the game has `reach` in front of its own camera, across all of that one's picture, for
+// `eye` to see it on the HUD's panel. It is as near to the eye as it was to the camera, so what it is drawn in front of
+// it still is. `across` is the first entry of the camera's projection; the rest is as in EyeInWorld.
+inline OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, float scale, float reach, float across) {
+    const Vector3 ahead = Turned(level, {0, 0, kHudDistance * scale});
+    const float share = reach / (kHudDistance * scale);
+    const auto along = [share](float e, float f, float a) { return e + (f + a - e) * share; };
+    return {{{along(eye.x, from.x, ahead.x), along(eye.y, from.y, ahead.y), along(eye.z, from.z, ahead.z)}, level}, across * (kHudWidth / 2) / kHudDistance};
+}
+
 }  // namespace uht::unity

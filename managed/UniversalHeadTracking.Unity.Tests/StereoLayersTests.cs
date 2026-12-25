@@ -135,6 +135,14 @@ namespace UniversalHeadTracking.Unity.Tests
             // The picture's own shift takes the horizon's share off again, which leaves a flat camera's at the HUD's.
             float flat = StereoLayers.EyeMove(true, 0.3f, 1f, 0.02f, 1.5f, 0.005f);
             Assert.Equal(0.005f, 0.02f - Seen(flat, 0.3f, 1f, 1f), 5);
+            // A canvas of the scene's own camera, held where the HUD is however near to the camera the game has it.
+            foreach (float reach in new[] { 0.2f, 1.5f })
+            {
+                float eye = StereoLayers.EyeMove(false, 1.2f, 0.5f, 0.02f, 1.5f, 0.005f), canvas = StereoLayers.CanvasMove(false, 1.2f, 0.5f, 0.02f, 1.5f, 0.005f, reach);
+                Assert.Equal(0.005f, 0.02f - Seen(eye - canvas, 1.2f, 0.5f, reach), 5);
+            }
+            Assert.Equal(0f, StereoLayers.CanvasMove(false, 1.2f, 0.5f, 0.02f, 1.5f, 0.005f, 100f));
+            Assert.Equal(0f, StereoLayers.CanvasMove(true, 0.3f, 1f, 0.02f, 1.5f, 0.005f, 1f));
         }
 
         [Fact]

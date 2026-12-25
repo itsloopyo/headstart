@@ -188,6 +188,19 @@ void TestSights() {
     const unity::Sight through = unity::SightOfHud({}, ahead, {0, 0, 3}, 1, 16.0f / 9);
     CHECK(through.edges.right > through.edges.left && through.edges.up > through.edges.down && through.field < 180);
 
+    // A canvas half as wide as its camera sees at that distance has its edge there, and each eye sees it on the panel's.
+    for (const float x : {9.97f, 10.03f}) {
+        constexpr float kReach = 0.2f, kAcross = 0.75f, kScale = 3;
+        const unity::Vector3 from{10, 2, 5}, eye{x, 2.1f, 5.2f};
+        const unity::OnPanel on = unity::CanvasOnPanel(eye, from, right, kScale, kReach, kAcross);
+        const float half = kReach / kAcross * on.grow;
+        const unity::Vector3 side = unity::Turned(on.at.rotation, {half, 0, 0}), panel = unity::Turned(right, {0.8f * kScale, 0, 2 * kScale});
+        const unity::Vector3 to{on.at.position.x + side.x - eye.x, on.at.position.y + side.y - eye.y, on.at.position.z + side.z - eye.z};
+        const unity::Vector3 want{from.x + panel.x - eye.x, from.y + panel.y - eye.y, from.z + panel.z - eye.z};
+        const float share = kReach / (2 * kScale);
+        CHECK(Near(to.x, want.x * share, 1e-5) && Near(to.y, want.y * share, 1e-5) && Near(to.z, want.z * share, 1e-5));
+    }
+
     const unity::Placed eyes[2]{{{9.97f, 2, 5}, right}, {{10.03f, 2, 5}, right}};
     const Edges edges[2]{EdgesOf(-54 * kDeg, 40 * kDeg, 44 * kDeg, -52 * kDeg), EdgesOf(-40 * kDeg, 54 * kDeg, 44 * kDeg, -52 * kDeg)};
     const unity::Sight all = unity::SightOfEyes(eyes, edges, 1);

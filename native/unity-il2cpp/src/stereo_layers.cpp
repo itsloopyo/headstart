@@ -72,6 +72,10 @@ double EyeMove(bool flat, double across, double width, double horizon, double sc
     return 2 * (flat ? horizon - hud : horizon * screenAt) / (across * width);
 }
 
+double CanvasMove(bool flat, double across, double width, double horizon, double screenAt, double hud, double reach) {
+    return flat || reach > screenAt ? 0 : 2 * (horizon * (screenAt - reach) + hud * reach) / (across * width);
+}
+
 bool IsTemporal(std::string_view kind) { return kind.starts_with("Temporal") || kind == "Taa" || kind == "STP"; }
 
 bool DrawsAside(bool hdrp, int path) { return hdrp && path != kPlayerSettings; }

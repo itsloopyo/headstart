@@ -106,6 +106,11 @@ void Stereo::BeginFrame(bool atEye, const std::function<void()>& start) {
     }
     if (!temporal_) temporal_ = std::make_unique<TemporalEffects>(rt_, engine_, TemporalEffects::For::Stereo);
     temporal_->Hold(cameras);
+    if (!canvases_) canvases_ = std::make_unique<SceneCanvases>(rt_, engine_, calls_, "3d");
+    std::vector<il::Object*> withDepth;
+    for (std::size_t i = 0; i < scene_; ++i)
+        if (Moves(i)) withDepth.push_back(cameras[i]);
+    canvases_->Find(withDepth);
     if (scriptable_) {
         pipelineUi_->Take();
         return;
@@ -153,6 +158,7 @@ void Stereo::GiveBack() {
 
 void Stereo::BeforeCamera(il::Object* cam) {
     if (On() && scriptable_) pipelineUi_->Take();
+    if (On() && !secondEye_) canvases_->Drawing(cam);
     if (secondEye_ && !hdrp_ && !moved_) Move(cam);
 }
 
@@ -207,6 +213,7 @@ void Stereo::RememberCameras() {
 
 // False when the backend failed in a camera's hooks, and stopped this with it.
 bool Stereo::DrawCameras() {
+    HoldCanvases();
     for (std::size_t i = 0; i < scene_; ++i) {
         il::Object* c = screen_.All()[i];
         if (rt_.Destroyed(c) || !calls_.ActiveAndEnabled(c) || (stacks_ && stacks_->DrawnWithAnother(c))) continue;
@@ -221,6 +228,7 @@ bool Stereo::DrawCameras() {
 
 // What the game's own callbacks did about this extra picture leaves no trace.
 void Stereo::StandAsBefore() {
+    canvases_->GiveBack();
     for (const Stood& b : before_)
         if (!rt_.Destroyed(b.transform)) calls_.SetLocalPosition(b.transform, b.local);
     before_.clear();
@@ -231,11 +239,19 @@ void Stereo::StandAsBefore() {
 
 void Stereo::Move(il::Object* cam) {
     const std::ptrdiff_t at = std::find(screen_.All().begin(), screen_.All().end(), cam) - screen_.All().begin();
-    if (at >= static_cast<std::ptrdiff_t>(scene_)) return;
-    const bool flat = engine_.Orthographic(cam);
-    // A HUD camera that is drawn with the scene is held where the HUD is, and a background at the horizon.
-    if (flat && !OverDepth(static_cast<std::size_t>(at))) return;
-    MoveRight(cam, static_cast<float>(EyeMove(flat, calls_.Projection(cam).At(0, 0), calls_.Rect(cam).width, plan_.depth.horizon, plan_.depth.screen, plan_.hud)));
+    if (at >= static_cast<std::ptrdiff_t>(scene_) || !Moves(static_cast<std::size_t>(at))) return;
+    MoveRight(cam, static_cast<float>(EyeMove(engine_.Orthographic(cam), calls_.Projection(cam).At(0, 0), calls_.Rect(cam).width, plan_.depth.horizon, plan_.depth.screen, plan_.hud)));
+}
+
+// A HUD camera that is drawn with the scene is held where the HUD is.
+bool Stereo::Moves(std::size_t at) const { return !engine_.Orthographic(screen_.All()[at]) || OverDepth(at); }
+
+void Stereo::HoldCanvases() {
+    for (const SceneCanvases::One& c : canvases_->Lift()) {
+        const double move = CanvasMove(engine_.Orthographic(c.cam), calls_.Projection(c.cam).At(0, 0), calls_.Rect(c.cam).width, plan_.depth.horizon, plan_.depth.screen,
+                                       plan_.hud, c.reach);
+        engine_.SetPosition(c.transform, Along(engine_.Position(c.transform), c.right, static_cast<float>(move)));
+    }
 }
 
 bool Stereo::OverDepth(std::size_t at) const {

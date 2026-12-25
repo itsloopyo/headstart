@@ -41,6 +41,10 @@ bool OnePicture(const std::vector<Rect>& views);
 // How far to the right the second eye's camera goes, in the units of its view. `across` is the first entry
 // of its projection and `width` the share of the screen its view takes. The rest is stereo::Plan's.
 double EyeMove(bool flat, double across, double width, double horizon, double screenAt, double hud);
+// How far to the right a canvas goes for the second eye that its camera draws `reach` in front of itself, in the units of
+// its view: to where the HUD is held. One behind the screen may be a backdrop and stays as deep as it is, and so does one
+// of a flat camera, which EyeMove takes to the HUD's place.
+double CanvasMove(bool flat, double across, double width, double horizon, double screenAt, double hud, double reach);
 
 // Whether the UI, drawn at half cover, left the cover times itself in alpha, or the cover itself.
 // Throws on anything else.

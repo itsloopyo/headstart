@@ -59,6 +59,7 @@ namespace UniversalHeadTracking.Unity
         private HdrpSettings _hdrp;
         private readonly RenderingPaths _paths = new RenderingPaths();
         private readonly HudCanvases _canvases = new HudCanvases();
+        private readonly SceneCanvases _sceneCanvases = new SceneCanvases();
         // What HDRP draws in has an eye's size.
         private bool _eyeSized;
         // What _samples said when the textures were made, and 1 for a composer.
@@ -86,10 +87,16 @@ namespace UniversalHeadTracking.Unity
             public Quaternion Rotation;
         }
 
-        // vr_math.h's Edges and unity_vr.h's Sight.
+        // vr_math.h's Edges, and unity_vr.h's OnPanel and Sight.
         private struct Edges
         {
             public float Left, Right, Up, Down;
+        }
+
+        private struct OnPanel
+        {
+            public Eye At;
+            public float Grow;
         }
 
         private struct Sight
@@ -455,6 +462,9 @@ namespace UniversalHeadTracking.Unity
                     _quiet.Add(c);
                 }
                 rig.BeginEyes(_views);
+                _sceneCanvases.Find(_views);
+                List<SceneCanvases.One> canvases = _sceneCanvases.Lift();
+                foreach (SceneCanvases.One c in canvases) c.Across = c.On.projectionMatrix.m00;
                 for (int eye = 0; eye < 2; eye++) Place(eye, ref from, ref level, ref lean, scale, out _placed[eye]);
                 for (int eye = 0; eye < 2; eye++)
                 {
@@ -469,6 +479,7 @@ namespace UniversalHeadTracking.Unity
                     {
                         if (rig.Carries(c)) rig.SeeThroughEye(c);
                     }
+                    foreach (SceneCanvases.One c in canvases) PutOnPanel(c, seen.Position, from, level, scale);
                     if (_composed && Composer.KeepsView) rig.KeepView();
                     eachEye();
                     _sayWhatMoved?.Invoke();
@@ -486,6 +497,7 @@ namespace UniversalHeadTracking.Unity
                     if (_toScreen[i] && _views[i] != null) _views[i].targetTexture = null;
                 }
                 RenderTextures.BindScreen();
+                _sceneCanvases.GiveBack();
                 rig.EndEyes();
                 _paths.GiveBack();
                 foreach (Camera c in _quiet)
@@ -494,6 +506,16 @@ namespace UniversalHeadTracking.Unity
                 }
                 _quiet.Clear();
             }
+        }
+
+        private static void PutOnPanel(SceneCanvases.One c, Vector3 eye, Vector3 from, Quaternion level, float scale)
+        {
+            // It may be on the camera's near clip, and what is there comes behind it as the head turns.
+            float reach = Mathf.Max(c.Reach, 2f * c.On.nearClipPlane);
+            CanvasOnPanel(ref eye, ref from, ref level, scale, reach, c.Across, out OnPanel to);
+            c.Transform.position = to.At.Position;
+            c.Transform.rotation = to.At.Rotation;
+            c.Transform.localScale = c.Scale * (to.Grow * reach / c.Reach);
         }
 
         // Where in an eye's picture the point is that lies FlatMetres ahead of the middle of the head, as IComposer has it.
@@ -624,6 +646,9 @@ namespace UniversalHeadTracking.Unity
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void SightOf(bool hud, ref Vector3 from, ref Quaternion level, float scale, float aspect, out Sight sight);
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void CanvasOnPanel(ref Vector3 eye, ref Vector3 from, ref Quaternion level, float scale, float reach, float across, out OnPanel to);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void LensOf(ref Edges edges, float near, float far, out Matrix4x4 lens);

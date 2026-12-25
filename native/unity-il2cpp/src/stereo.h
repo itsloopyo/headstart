@@ -15,6 +15,7 @@
 #include "pipeline_ui.h"
 #include "profile.h"
 #include "runtime.h"
+#include "scene_canvases.h"
 #include "screen_cameras.h"
 #include "stereo_engine.h"
 #include "stereo_pictures.h"
@@ -76,6 +77,9 @@ private:
     void RememberCameras();
     bool DrawCameras();
     void Move(il::Object* cam);
+    // Whether the scene's camera `at` goes to the second eye. A background stays at the horizon.
+    bool Moves(std::size_t at) const;
+    void HoldCanvases();
     // Whether the scene's camera `at` draws over one with depth, and is no background.
     bool OverDepth(std::size_t at) const;
     void MoveRight(il::Object* cam, float move);
@@ -93,6 +97,7 @@ private:
     const bool hdrp_;
     // Made with the first frame that is drawn in 3D.
     std::unique_ptr<TemporalEffects> temporal_;
+    std::unique_ptr<SceneCanvases> canvases_;
 
     // Null in the built-in pipeline.
     std::unique_ptr<PipelineUi> pipelineUi_;

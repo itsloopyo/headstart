@@ -108,6 +108,14 @@ namespace UniversalHeadTracking.Unity.Runtime
             2f * (flat ? horizon - hud : horizon * screenAt) / (across * width);
 
         /// <summary>
+        /// How far to the right a canvas goes for the second eye that its camera draws `reach` in front of itself, in the
+        /// units of its view: to where the HUD is held. One behind the screen may be a backdrop and stays as deep as it is,
+        /// and so does one of a flat camera, which EyeMove takes to the HUD's place.
+        /// </summary>
+        public static float CanvasMove(bool flat, float across, float width, float horizon, float screenAt, float hud, float reach) =>
+            flat || reach > screenAt ? 0f : 2f * (horizon * (screenAt - reach) + hud * reach) / (across * width);
+
+        /// <summary>
         /// How far to the right of its place a flat part of the second eye's own picture goes, in halves of that picture,
         /// which takes `width` of the screen: as far as EyeMove takes what a flat camera draws.
         /// </summary>

@@ -61,6 +61,8 @@ namespace UniversalHeadTracking.Unity
         private readonly List<Vector3> _before = new List<Vector3>();
         private readonly RenderingPaths _paths = new RenderingPaths();
         private readonly HudCanvases _canvases = new HudCanvases();
+        private readonly SceneCanvases _sceneCanvases = new SceneCanvases();
+        private readonly List<Camera> _withDepth = new List<Camera>();
         private readonly List<KeyValuePair<Transform, Vector3>> _children = new List<KeyValuePair<Transform, Vector3>>();
 
         // native/unity dllmain.cpp's StereoPlan.
@@ -193,6 +195,7 @@ namespace UniversalHeadTracking.Unity
             _temporal.Hold(_composed ? _scene : _screen.All);
             _pipelineUi?.Take();
             _canvases.Raise(hudCameras);
+            FindCanvases();
             if (_pipeline != null && !_composed) return;
             foreach (Camera c in _hud) _screen.TakeOffHdr(c);
             if (_composed)
@@ -285,6 +288,7 @@ namespace UniversalHeadTracking.Unity
         public void BeforeCamera(Camera cam)
         {
             if (On) _pipelineUi?.Take();
+            if (On && !_right) _sceneCanvases.Drawing(cam);
             if (!_right || _hdrp || _moved != null) return;
             Move(cam);
         }
@@ -292,11 +296,29 @@ namespace UniversalHeadTracking.Unity
         private void Move(Camera cam)
         {
             int at = _scene.IndexOf(cam);
-            if (at < 0 || FarLayer(cam)) return;
-            // A HUD camera that is drawn with the scene is held where the HUD is, and a background at the horizon.
-            if (cam.orthographic && !OverDepth(at)) return;
-            float width = _composed ? Composer.ShareOfScreen : cam.rect.width;
-            MoveRight(cam, StereoLayers.EyeMove(cam.orthographic, cam.projectionMatrix.m00, width, _plan.Horizon, _plan.ScreenAt, _plan.Hud));
+            if (at < 0 || !Moves(at)) return;
+            MoveRight(cam, StereoLayers.EyeMove(cam.orthographic, cam.projectionMatrix.m00, ShareOf(cam), _plan.Horizon, _plan.ScreenAt, _plan.Hud));
+        }
+
+        // A HUD camera that is drawn with the scene is held where the HUD is, and a background at the horizon.
+        private bool Moves(int at) => !FarLayer(_scene[at]) && (!_scene[at].orthographic || OverDepth(at));
+
+        private float ShareOf(Camera cam) => _composed ? Composer.ShareOfScreen : cam.rect.width;
+
+        private void FindCanvases()
+        {
+            _withDepth.Clear();
+            for (int i = 0; i < _scene.Count; i++)
+            {
+                if (_scene[i] != null && Moves(i)) _withDepth.Add(_scene[i]);
+            }
+            _sceneCanvases.Find(_withDepth);
+        }
+
+        private void HoldCanvases()
+        {
+            foreach (SceneCanvases.One c in _sceneCanvases.Lift())
+                c.Transform.position += c.Right * StereoLayers.CanvasMove(c.On.orthographic, c.On.projectionMatrix.m00, ShareOf(c.On), _plan.Horizon, _plan.ScreenAt, _plan.Hud, c.Reach);
         }
 
         // Whether the scene's camera `at` draws over one with depth, and is no background.
@@ -437,6 +459,7 @@ namespace UniversalHeadTracking.Unity
                     if (_scene[i] != null) _paths.DrawToTarget(_scene[i]);
                 }
                 host.PoseAgain();
+                if (_right) HoldCanvases();
                 if (KeepsView)
                 {
                     host.KeepView();
@@ -450,6 +473,7 @@ namespace UniversalHeadTracking.Unity
             {
                 ByHand = _right = false;
                 if (_moved != null) PutBack();
+                _sceneCanvases.GiveBack();
                 host.LetGoOfView();
                 // What the game's own callbacks and the head's pose did about this extra picture leaves no trace.
                 for (int i = 0; i < _before.Count; i++)

@@ -17,6 +17,7 @@
 #include "runtime.h"
 #include "screen_cameras.h"
 #include "stereo_engine.h"
+#include "scene_canvases.h"
 #include "temporal_effects.h"
 #include "unity_engine.h"
 #include "unity_vr_frames.h"
@@ -111,6 +112,12 @@ public:
     void Fail(const std::string& why);
 
 private:
+    // One of canvases_, and the first entry of its camera's own projection.
+    struct Canvas {
+        SceneCanvases::One one;
+        float across;
+    };
+
     void Begin();
     // Why it cannot, or empty.
     std::string Prepare();
@@ -124,7 +131,8 @@ private:
     void MatchTextures();
     int Samples() const;
     void FindResidentDrawer();
-    bool DrawEye(int eye, const Placed& at, const std::function<void()>& eachEye);
+    bool DrawEye(int eye, const Placed& at, const Stand& stand, const std::function<void()>& eachEye);
+    void PutOnPanel(const Canvas& c, const Vector3& eye, const Stand& stand) const;
 
     Runtime& rt_;
     Engine& engine_;
@@ -137,6 +145,7 @@ private:
     std::unique_ptr<VrEngine> vr_;
     std::unique_ptr<ScreenCameras> screen_;
     std::unique_ptr<TemporalEffects> temporal_;
+    std::unique_ptr<SceneCanvases> canvases_;
     std::unique_ptr<VrEyes> eyes_;
     // LookIn's.
     std::unique_ptr<VrEyes> looking_;
@@ -179,6 +188,8 @@ private:
         int path;
     };
     std::vector<Path> paths_;
+    // While the eyes are drawn.
+    std::vector<Canvas> lifted_;
     // A camera of ours that clears the screen in the scene's place, to nothing. In URP, only under a stacked HUD.
     il::Object* clear_ = nullptr;
     GcHold clearHold_;

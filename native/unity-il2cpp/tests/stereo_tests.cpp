@@ -281,6 +281,13 @@ void EyeMoves() {
     }
     // The picture's own shift takes the horizon's share off again, which leaves a flat camera's at the HUD's.
     CHECK(near(0.02 - seen(EyeMove(true, 0.3, 1, 0.02, 1.5, 0.005), 0.3, 1, 1), 0.005));
+    // A canvas of the scene's own camera, held where the HUD is however near to the camera the game has it.
+    for (const double reach : {0.2, 1.5}) {
+        const double eye = EyeMove(false, 1.2, 0.5, 0.02, 1.5, 0.005), canvas = CanvasMove(false, 1.2, 0.5, 0.02, 1.5, 0.005, reach);
+        CHECK(near(0.02 - seen(eye - canvas, 1.2, 0.5, reach), 0.005));
+    }
+    CHECK(CanvasMove(false, 1.2, 0.5, 0.02, 1.5, 0.005, 100) == 0);
+    CHECK(CanvasMove(true, 0.3, 1, 0.02, 1.5, 0.005, 1) == 0);
 }
 
 // The frame tick can come from the game's Update as well, by Canvas.ForceUpdateCanvases.

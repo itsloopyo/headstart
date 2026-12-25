@@ -51,6 +51,7 @@ add_library(UniversalHeadTracking.UnityIl2cpp SHARED
     src/pipeline_ui.cpp
     src/player_seats.cpp
     src/runtime.cpp
+    src/scene_canvases.cpp
     src/scopes.cpp
     src/screen_cameras.cpp
     src/stereo.cpp
