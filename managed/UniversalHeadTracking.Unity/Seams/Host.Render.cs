@@ -17,14 +17,32 @@ namespace UniversalHeadTracking.Unity
     /// </summary>
     public sealed partial class Host
     {
+        private PipelineLoop _rounds;
+
         private void HookRender()
         {
             Camera.CameraCallback preCullBefore = Camera.onPreCull;
+            if (Pipelines.DrawsAfterItsEnd(CameraRig.RenderPipelineName(), PipelineLoop.Exists))
+            {
+                RenderPipelineHelper.RegisterCallbacks(BeforeCameraRender, _ => { });
+                _rounds = PipelineLoop.Watch(AfterRound);
+                return;
+            }
             RenderPipelineHelper.RegisterCallbacks(BeforeCameraRender, AfterCameraRender);
             if (!RenderPipelineHelper.IsSRP) OrderPreCull(preCullBefore);
         }
 
-        private void UnhookRender() => RenderPipelineHelper.UnregisterCallbacks();
+        private void AfterRound(ICollection<Camera> cameras)
+        {
+            foreach (Camera c in cameras) AfterCameraRender(c);
+        }
+
+        private void UnhookRender()
+        {
+            _rounds?.Dispose();
+            _rounds = null;
+            RenderPipelineHelper.UnregisterCallbacks();
+        }
 
         private void HookFrameTick() => Canvas.willRenderCanvases += OnWillRenderCanvases;
 

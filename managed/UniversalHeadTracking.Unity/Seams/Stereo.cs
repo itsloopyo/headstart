@@ -104,7 +104,7 @@ namespace UniversalHeadTracking.Unity
             if (pipeline == null) return;
             _pipeline = PipelineLoop.Watch(PipelineDrew);
             _pipelineUi = new PipelineUi();
-            _hdrp = pipeline.Contains("HDRenderPipeline");
+            _hdrp = Pipelines.IsHdrp(pipeline);
             _stacks = new CameraStacks(types, "3d");
         }
 

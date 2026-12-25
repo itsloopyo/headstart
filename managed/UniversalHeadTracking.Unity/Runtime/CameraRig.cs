@@ -292,9 +292,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
             else
             {
-                _mode = pipeline != null && pipeline.IndexOf("HDRenderPipeline", StringComparison.Ordinal) >= 0
-                    ? ApplyMode.Transform
-                    : ApplyMode.ViewMatrix;
+                _mode = Pipelines.IsHdrp(pipeline) ? ApplyMode.Transform : ApplyMode.ViewMatrix;
                 if (!secondary) Log.Line("view: render pipeline " + (pipeline ?? "built-in") + ", the pose goes on by " + ModeName(_mode));
             }
             if (profile.Apply.HoldFrame && _mode != ApplyMode.ViewMatrix)
