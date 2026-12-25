@@ -258,7 +258,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         private static bool Same(Rect a, Rect b) => a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
 
         // What the camera culls by follows its place and its lens. Given to it, even as the same matrix, Unity leaves
-        // out the shadows of what the eye itself does not see: Sons of the Forest lost the shade of every tree beside
+        // out the shadows of what the eye itself does not see: a forest lost the shade of every tree beside
         // and behind the player.
         private void PutEyeOn(Camera cam)
         {

@@ -23,7 +23,6 @@ namespace UniversalHeadTracking.Unity
     internal sealed class Stereo
     {
         private readonly Transform _under;
-        private readonly StereoSection _section;
         private readonly StereoPictures _pictures;
         private readonly TypeIndex _types;
         // Made with the first frame that is drawn in 3D.
@@ -96,7 +95,6 @@ namespace UniversalHeadTracking.Unity
 
         private Stereo(StereoSection section, Transform under, TypeIndex types, StereoPictures pictures)
         {
-            _section = section;
             _under = under;
             _types = types;
             _pictures = pictures;
