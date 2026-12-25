@@ -84,6 +84,9 @@ public:
     // [players] reticle: player `player`'s own crosshair, read on its item, onto that
     // player's projected aim; `where` names it in the log.
     void PlaceOwn(int player, il::Object* cam, const View& view, const Value& reticle, const std::string& where, float ndcX, float ndcY);
+    void PlaceOwnAway(int player, il::Object* cam, const View& view, const Value& reticle, const std::string& where) {
+        PlaceOwn(player, cam, view, reticle, where, kAway, kAway);
+    }
     // That player's crosshair back where the game put it.
     void RestoreOwn(int player);
     // That player's crosshair back where the game put it unless it is still `reticle`: run for

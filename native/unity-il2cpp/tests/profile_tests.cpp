@@ -371,6 +371,8 @@ void EachEyeScopes() {
 
 void WhereNobodyIsInside() {
     CHECK(p::NoInside(p::Parse(kGame, "test.toml")).empty());
+    // One of several players is inside while nobody else has a view on the screen.
+    CHECK(p::NoInside(p::Parse(kGame + "[players]\ncameras = \"PlayerRig.All\"\nindex = \"$item.Index\"\ncount = 2\n", "test.toml")).empty());
     const std::string yaw = kGame + "[view]\nyaw_mode = \"camera\"\n";
     CHECK(p::NoInside(p::Parse(yaw, "test.toml")).find("[vr] up") != std::string::npos);
     CHECK(p::NoInside(p::Parse(yaw + "[vr]\nup = \"camera\"\n", "test.toml")).empty());

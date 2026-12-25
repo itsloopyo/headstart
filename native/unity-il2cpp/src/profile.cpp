@@ -567,7 +567,6 @@ std::string Unsupported(const Profile& p) {
 }
 
 std::string NoInside(const Profile& p) {
-    if (p.players) return "it draws for several players";
     if (p.weapon && p.weapon->cameras.empty()) return "what the player holds is drawn by a pass that knows one view alone ([weapon] pass)";
     if (p.sharedPicture) return "it draws one picture for all the players on this PC";
     if (p.worldSpaceYaw == false && !p.vr.upGiven) return "its profile does not say which way is up for them ([vr] up, with [view] yaw_mode = \"camera\")";

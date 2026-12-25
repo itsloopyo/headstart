@@ -401,7 +401,7 @@ private:
                 body_->DropFollows();
                 WaitForEyes(false);
                 if (scopes_) scopes_->ForgetWaiting();
-                if (profile_.reticle) aim_->Restore();
+                RestoreReticle();
             });
         };
         try {
@@ -470,17 +470,31 @@ private:
             once_.Line("vr|flat", "vr: the game's camera draws without depth, so the picture is flat while it does");
             return false;
         }
+        if (SharesScreen()) return false;
         float scale = 1;
         Quaternion level;
         if (!VrScale(scale) || !VrLevel(level)) return false;
         CollectMirrors();
         // A mark in the world shows the aim in the crosshair's place. One on a canvas in the world is moved through the
         // camera that draws it, which TakeScene switches off. Where that refuses, FramePlayerOne puts the crosshair back.
-        if (profile_.reticle) {
+        if (Marks()) {
             const Matrix4x4 clean = engine_.WorldToCameraMatrix(camera_);
-            aim_->PlaceAway(camera_, {cleanPosition_, cleanRotation_, clean, clean});
+            const Aim::View view{cleanPosition_, cleanRotation_, clean, clean};
+            if (profile_.reticle) aim_->PlaceAway(camera_, view);
+            if (HasOwnReticle()) aim_->PlaceOwnAway(0, camera_, view, seats_->Reticle(0), OwnReticleName());
         }
         return vr_->TakeScene(EyeCameras());
+    }
+
+    // [players]: another one's view is on the screen beside player one's.
+    bool SharesScreen() {
+        for (std::size_t i = 1; seats_ && i < seats_->Count(); ++i) {
+            il::Object* const cam = seats_->Camera(i);
+            if (!cam || rt_.Destroyed(cam) || !engine_.Enabled(cam)) continue;
+            once_.Line("vr|shares", "vr: the screen has several players' views on it, so the picture is flat while it does");
+            return true;
+        }
+        return false;
     }
 
     std::vector<il::Object*> EyeCameras() {
@@ -538,7 +552,7 @@ private:
         // The last picture stays up.
         else WaitForEyes(false);
         // A game may move its crosshair on from where it now is, and would take the way out of the picture for its own.
-        if (inside_.Now() && profile_.reticle) aim_->Restore();
+        if (inside_.Now()) RestoreReticle();
         vr_->GiveBack();
         vr_->TakePace();
         WaitForEyes(vr_->Up());
@@ -565,7 +579,7 @@ private:
         stand.lean = {head.x * stand.scale, head.y * stand.scale, head.z * stand.scale};
         if (profile_.collision.enabled && view::CollisionEnabled()) KeepOutOfWalls(stand, ownNear ? stand.nearest.first : least);
         // Asked before the cameras move, as [aim] target may read them.
-        const bool aimed = profile_.reticle.has_value();
+        const bool aimed = Marks();
         const Vector3 aim = aimed ? aim_->PointOn(cleanPosition_, cleanRotation_) : Vector3{};
         // What the game's code calls while an eye draws is for that eye alone.
         Scopes::Wait(false);
@@ -913,6 +927,10 @@ private:
     }
 
     bool OwnReticles() const { return profile_.players && profile_.players->reticle; }
+    bool HasOwnReticle() const { return OwnReticles() && !seats_->Reticle(0).Null(); }
+    std::string OwnReticleName() const { return "player 1's " + profile_.players->reticle->text; }
+    // Whether a mark in the world shows the aim to a player who is inside the game.
+    bool Marks() const { return profile_.reticle || HasOwnReticle(); }
     bool Dot() const { return profile_.reticle && profile_.reticle->dot; }
 
     // Player one's crosshair back where the game put it.
@@ -1170,7 +1188,7 @@ private:
         // marker takes over in its mode.
         const float marker = profile_.ads ? applier_.MarkerOpacity() : 0.0f;
         const float opacity = Dot() && drawing && held.empty() ? std::max(marker, 1.0f - applier_.SightsUp()) : marker;
-        const bool ownReticle = OwnReticles() && !seats_->Reticle(0).Null();
+        const bool ownReticle = HasOwnReticle();
         if (OwnReticles() && !ownReticle) aim_->RestoreOwn(0);
         if (!profile_.reticle && !(opacity > 0) && !ownReticle) return;
         float x = 0, y = 0, ahead = 0;
@@ -1178,7 +1196,7 @@ private:
         const Aim::View view{cleanPosition_, cleanRotation_, clean, Mul(clean, pose_.viewInverse)};
         const bool seen = aim_->Project(cam, view.eye, view.rotation, view.tracked, x, y, ahead);
         if (ownReticle) {
-            if (seen) aim_->PlaceOwn(0, cam, view, seats_->Reticle(0), "player 1's " + profile_.players->reticle->text, x, y);
+            if (seen) aim_->PlaceOwn(0, cam, view, seats_->Reticle(0), OwnReticleName(), x, y);
             else aim_->RestoreOwn(0);
 #ifdef UHT_DEV_INPUT
             if (frame_ % kDevLogEveryFrames == 0) log::Line("dev: player 1's crosshair %s at ndc %.3f %.3f", seen ? "placed" : "behind the eye", x, y);
