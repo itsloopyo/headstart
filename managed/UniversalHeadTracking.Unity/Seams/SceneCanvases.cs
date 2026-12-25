@@ -23,8 +23,11 @@ namespace UniversalHeadTracking.Unity
             public float Reach;
             /// <summary>Which way is right in the picture the game itself had drawn, in the world.</summary>
             public Vector3 Right;
-            /// <summary>The first entry of its camera's projection in that picture, or in a headset as the game has it.</summary>
+            /// <summary>The first entry of its camera's projection in that picture.</summary>
             public float Across;
+            /// <summary>How wide it is in the world. Unity goes by the lens its camera has at that moment, which with
+            /// hold = "frame" is not the one the game draws with.</summary>
+            public float Wide;
             public Vector3 Position, Scale;
             public Quaternion Rotation;
         }
@@ -74,6 +77,7 @@ namespace UniversalHeadTracking.Unity
                 o.Position = o.Transform.localPosition;
                 o.Rotation = o.Transform.localRotation;
                 o.Scale = o.Transform.localScale;
+                o.Wide = ((RectTransform)o.Transform).rect.width * o.Transform.lossyScale.x;
                 o.Canvas.renderMode = RenderMode.WorldSpace;
             }
             return _on;

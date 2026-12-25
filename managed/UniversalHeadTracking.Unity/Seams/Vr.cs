@@ -528,9 +528,11 @@ namespace UniversalHeadTracking.Unity
 
         private static void PutOnPanel(SceneCanvases.One c, Vector3 eye, Vector3 from, Quaternion level, float scale)
         {
+            // Not laid out yet, and nothing of it is seen in the flat game either.
+            if (c.Wide <= 0f) return;
             // It may be on the camera's near clip, and what is there comes behind it as the head turns.
             float reach = Mathf.Max(c.Reach, 2f * c.On.nearClipPlane);
-            CanvasOnPanel(ref eye, ref from, ref level, scale, reach, c.Across, out OnPanel to);
+            CanvasOnPanel(ref eye, ref from, ref level, scale, reach, 2f * c.Reach / c.Wide, out OnPanel to);
             c.Transform.position = to.At.Position;
             c.Transform.rotation = to.At.Rotation;
             c.Transform.localScale = c.Scale * (to.Grow * reach / c.Reach);
