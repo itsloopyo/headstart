@@ -3,8 +3,8 @@ schema = 1
 [game]
 name = "Trepang2"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 1164940, read 2026-12-03)"
-# Both eyes' pictures captured in play on Direct3D 11 and 12 in December 2026.
-seen_in = ["3d"]
+# Both eyes' pictures captured in play in December 2026, in 3D on Direct3D 11 and 12, and on 2026-12-24 in VR on Direct3D 11.
+seen_in = ["3d", "vr"]
 exe = "CPPFPS-Win64-Shipping.exe"
 # The Game Pass build. trepang2-headtracking's notes:10; README.md:54
 also_exe = ["CPPFPS-WinGDK-Shipping.exe"]

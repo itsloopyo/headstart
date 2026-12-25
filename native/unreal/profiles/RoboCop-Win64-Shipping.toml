@@ -6,8 +6,8 @@ schema = 1
 [game]
 name = "RoboCop: Rogue City"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 1681430, read 2026-12-03)"
-# Both eyes' pictures captured in play in December 2026.
-seen_in = ["3d"]
+# Both eyes' pictures captured in play in December 2026, in 3D and, on 2026-12-24, in VR.
+seen_in = ["3d", "vr"]
 exe = "RoboCop-Win64-Shipping.exe"
 steam = 1681430
 # Single player only, with no anti-cheat: RoboCop-Win64-Shipping.exe holds no
