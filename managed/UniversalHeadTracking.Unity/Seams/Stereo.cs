@@ -158,7 +158,7 @@ namespace UniversalHeadTracking.Unity
         /// picture of the player's camera, HUD and all. `atEye`: the view is at the character's eye or on its way, which the
         /// game's own camera, that screen_m is for, is not.
         /// </summary>
-        public void BeginFrame(List<Camera> hudCameras, bool atEye)
+        public void BeginFrame(Func<List<Camera>> hudCameras, bool atEye)
         {
             // The last frame's, where it never came to its end.
             GiveBack();
@@ -194,7 +194,7 @@ namespace UniversalHeadTracking.Unity
             if (_temporal == null) _temporal = new TemporalEffects(_types, false);
             _temporal.Hold(_composed ? _scene : _screen.All);
             _pipelineUi?.Take();
-            _canvases.Raise(hudCameras);
+            _canvases.Raise(hudCameras());
             FindCanvases();
             if (_pipeline != null && !_composed) return;
             foreach (Camera c in _hud) _screen.TakeOffHdr(c);

@@ -201,6 +201,7 @@ namespace UniversalHeadTracking.Unity
                 _stereo.FarLayer = c => _players.Exists(p => p.Rig.OnlyTurns(c));
             }
             _vr = new Vr(transform, _types, RefuseVr) { Composer = composer };
+            _hudCamerasNow = HudCameras;
             _rig.SeenInside = SeenInside;
             Log.Line("backend: running, head tracking " + (_enabled ? "on" : "off") + ", hotkeys " + _hotkeys.Summary);
         }
@@ -523,7 +524,7 @@ namespace UniversalHeadTracking.Unity
 
         private void BeginStereo(Stereo s)
         {
-            s.BeginFrame(HudCameras(), _atEye);
+            s.BeginFrame(_hudCamerasNow, _atEye);
             if (!s.KeepsView && _scopes.Wait)
             {
                 _scopes.FinishWaiting();

@@ -74,6 +74,8 @@ namespace UniversalHeadTracking.Unity
         }
 
         private readonly List<Camera> _hudCameras = new List<Camera>();
+        private readonly SaidOnce<string> _hudCameraSaid = new SaidOnce<string>();
+        private Func<List<Camera>> _hudCamerasNow;
 
         private List<Camera> HudCameras()
         {
@@ -82,6 +84,8 @@ namespace UniversalHeadTracking.Unity
             {
                 PathValue v = path.Evaluate(this, _types);
                 if (v.Ok && v.Value is Camera hud) _hudCameras.Add(hud);
+                else if (_hudCameraSaid.Add(path.ToString(), v.Detail ?? ""))
+                    Log.Line("stereo: [stereo] hud_cameras " + path + (v.Ok ? " reads a " + v.Value.GetType().FullName + ", not a camera" : " unreadable: " + v.Detail));
             }
             return _hudCameras;
         }
