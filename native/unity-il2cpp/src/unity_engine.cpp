@@ -20,7 +20,7 @@ Engine::Engine(Runtime& rt) : rt_(rt) {
     component_ = rt.Require(kCoreModule, "UnityEngine", "Component");
     gameObject_ = rt.Require(kCoreModule, "UnityEngine", "GameObject");
     il::Class* object = rt.Require(kCoreModule, "UnityEngine", "Object");
-    il::Class* behaviour = rt.Require(kCoreModule, "UnityEngine", "Behaviour");
+    behaviour_ = rt.Require(kCoreModule, "UnityEngine", "Behaviour");
     il::Class* time = rt.Require(kCoreModule, "UnityEngine", "Time");
     il::Class* cursor = rt.Require(kCoreModule, "UnityEngine", "Cursor");
     il::Class* sceneManager = rt.Require(kCoreModule, "UnityEngine.SceneManagement", "SceneManager");
@@ -40,7 +40,7 @@ Engine::Engine(Runtime& rt) : rt_(rt) {
     nearGet_ = rt.RequireMethod(camera_, "get_nearClipPlane", {}, false);
     nearSet_ = rt.RequireMethod(camera_, "set_nearClipPlane", {"System.Single"}, false);
     orthographic_ = rt.RequireMethod(camera_, "get_orthographic", {}, false);
-    enabled_ = rt.RequireMethod(behaviour, "get_enabled", {}, false);
+    enabled_ = rt.RequireMethod(behaviour_, "get_enabled", {}, false);
     name_ = rt.RequireMethod(object, "get_name", {}, false);
     timeScale_ = rt.RequireMethod(time, "get_timeScale", {}, true);
     frameCount_ = rt.RequireMethod(time, "get_frameCount", {}, true);
@@ -122,6 +122,10 @@ void Engine::SetLocalRotation(il::Object* transform, Quaternion q) const {
 
 bool Engine::IsChildOf(il::Object* transform, il::Object* parent) const {
     return Call<bool>(Lazy(isChildOf_, transform_, "IsChildOf", {"UnityEngine.Transform"}), transform, parent);
+}
+
+bool Engine::ActiveAndEnabled(il::Object* behaviour) const {
+    return Call<bool>(Lazy(activeAndEnabled_, behaviour_, "get_isActiveAndEnabled", {}), behaviour);
 }
 
 Matrix4x4 Engine::WorldToCameraMatrix(il::Object* cam) const {

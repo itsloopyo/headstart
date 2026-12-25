@@ -490,7 +490,7 @@ private:
     bool SharesScreen() {
         for (std::size_t i = 1; seats_ && i < seats_->Count(); ++i) {
             il::Object* const cam = seats_->Camera(i);
-            if (!cam || rt_.Destroyed(cam) || !engine_.Enabled(cam)) continue;
+            if (!cam || rt_.Destroyed(cam) || !engine_.ActiveAndEnabled(cam)) continue;
             once_.Line("vr|shares", "vr: the screen has several players' views on it, so the picture is flat while it does");
             return true;
         }

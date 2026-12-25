@@ -167,7 +167,8 @@ namespace UniversalHeadTracking.Unity
         {
             for (int i = 1; i < _players.Count; i++)
             {
-                if (_players[i].Rig.Camera == null) continue;
+                Camera cam = _players[i].Rig.Camera;
+                if (cam == null || !cam.enabled || !cam.gameObject.activeInHierarchy) continue;
                 if (_logged.Add("vr shares")) Log.Line("vr: the screen has several players' views on it, so the picture is flat while it does");
                 return true;
             }

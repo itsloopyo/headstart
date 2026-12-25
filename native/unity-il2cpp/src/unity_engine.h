@@ -76,6 +76,8 @@ public:
     bool Orthographic(il::Object* cam) const { return Call<bool>(orthographic_, cam); }
     void SetOrthographic(il::Object* cam, bool v) const;
     bool Enabled(il::Object* behaviour) const { return Call<bool>(enabled_, behaviour); }
+    // And its GameObject active.
+    bool ActiveAndEnabled(il::Object* behaviour) const;
     std::string Name(il::Object* object) const { return il::Utf8(Call<il::String*>(name_, object)); }
 
     float TimeScale() const { return Call<float>(timeScale_); }
@@ -130,7 +132,9 @@ private:
     const il::Method* nearGet_;
     const il::Method* nearSet_;
     const il::Method* orthographic_;
+    il::Class* behaviour_;
     const il::Method* enabled_;
+    mutable const il::Method* activeAndEnabled_ = nullptr;
     const il::Method* name_;
     const il::Method* timeScale_;
     const il::Method* frameCount_;
