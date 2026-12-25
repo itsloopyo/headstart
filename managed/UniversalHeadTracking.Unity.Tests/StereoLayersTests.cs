@@ -104,6 +104,8 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.False(StereoLayers.Stacked(new[] { LeftHalf, RightHalf }));
             Assert.False(StereoLayers.Stacked(new[] { Whole, LeftHalf, RightHalf }));
             Assert.False(StereoLayers.Stacked(new[] { TopHalf, new ScreenCell(0f, 0f, 0.5f, 0.5f), new ScreenCell(0.5f, 0f, 0.5f, 0.5f) }));
+            // Beside a map that is no camera's with depth.
+            Assert.False(StereoLayers.Stacked(new[] { new ScreenCell(0f, 0.5f, 0.5f, 0.5f), new ScreenCell(0f, 0f, 0.5f, 0.5f) }));
             Assert.False(StereoLayers.Stacked(new ScreenCell[0]));
         }
 

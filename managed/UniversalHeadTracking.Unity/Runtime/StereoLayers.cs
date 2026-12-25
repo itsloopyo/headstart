@@ -87,7 +87,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             {
                 if (views[i].X != views[0].X || views[i].Width != views[0].Width) return false;
             }
-            return views.Count > 0;
+            return views.Count > 0 && Math.Abs(views[0].X + views[0].Width / 2f - 0.5f) < 0.01f;
         }
 
         // The largest in the middle, or the largest of all where none is.
