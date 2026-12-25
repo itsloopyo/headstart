@@ -159,7 +159,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         public override void LateUpdate(bool applying, HeadPose head)
         {
             CameraRig rig = Context.Rig;
-            _firstPersonView = rig.Camera != null && rig.Active && rig.FirstPersonView;
+            _firstPersonView = rig.Camera != null && (rig.Active || rig.Inside) && rig.FirstPersonView;
         }
 
         private bool Split => _activeCount == 2;
