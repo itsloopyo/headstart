@@ -48,7 +48,9 @@ private:
     void Write(il::Object* data, const CameraFrameSettings& s) const;
     // Where a field is from the start of an object of the camera's data, through the structs it is in.
     std::size_t Offset(const char* path);
+    // -1 where it is not among them.
     int Bit(il::Class* fields, const char* name);
+    void Lacks(const std::string& name);
     template <class T>
     static T& At(il::Object* o, std::size_t offset) {
         return *reinterpret_cast<T*>(reinterpret_cast<char*>(o) + offset);

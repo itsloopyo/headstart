@@ -32,12 +32,18 @@ HdrpSettings::HdrpSettings(Runtime& rt, const Engine& engine) : rt_(rt), engine_
     mask_[1] = Offset("renderingPathCustomFrameSettingsOverrideMask.mask.data2");
     bits_[0] = Offset("m_RenderingPathCustomFrameSettings.bitDatas.data1");
     bits_[1] = Offset("m_RenderingPathCustomFrameSettings.bitDatas.data2");
-    const int lopsided = Bit(fields, "AsymmetricProjection");
-    if (!missing_.empty()) return;
-    ours_.Set(lopsided);
-    on_.Set(lopsided);
-    for (const char* name : kOff)
+    // HDRP takes a lens to look straight ahead unless it is told that it is lopsided, as an eye's is. An older one sees
+    // that for itself.
+    if (const int lopsided = Bit(fields, "AsymmetricProjection"); lopsided >= 0) {
+        ours_.Set(lopsided);
+        on_.Set(lopsided);
+    } else if (il::Class* utils = rt.Find("UnityEngine.Rendering.HighDefinition.HDUtils"); !utils || !rt.MethodOf(utils, "IsProjectionMatrixAsymmetric", 1, true)) {
+        Lacks(rt.FullName(fields) + ".AsymmetricProjection");
+    }
+    for (const char* name : kOff) {
         if (const int bit = Bit(fields, name); bit >= 0) ours_.Set(bit);
+        else Lacks(rt.FullName(fields) + "." + name);
+    }
 }
 
 std::size_t HdrpSettings::Offset(const char* path) {
@@ -48,7 +54,7 @@ std::size_t HdrpSettings::Offset(const char* path) {
     for (std::string name; std::getline(names, name, '.');) {
         il::Field* f = rt_.FieldOf(in, name, false);
         if (!f) {
-            missing_ += (missing_.empty() ? "" : ", ") + rt_.FullName(in) + "." + name;
+            Lacks(rt_.FullName(in) + "." + name);
             return 0;
         }
         // A struct's own are counted from the header it would have as an object.
@@ -68,9 +74,10 @@ int HdrpSettings::Bit(il::Class* fields, const char* name) {
         if (value < 0 || value >= 128) throw std::runtime_error(std::string("HDRP's FrameSettingsField.") + name + " is " + std::to_string(value) + ", and no bit of 128");
         return value;
     }
-    missing_ += (missing_.empty() ? "" : ", ") + rt_.FullName(fields) + "." + name;
     return -1;
 }
+
+void HdrpSettings::Lacks(const std::string& name) { missing_ += (missing_.empty() ? "" : ", ") + name; }
 
 CameraFrameSettings HdrpSettings::Read(il::Object* data) const {
     CameraFrameSettings s;
