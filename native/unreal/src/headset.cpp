@@ -27,6 +27,7 @@ double NowMs() { return std::chrono::duration<double, std::milli>(std::chrono::s
 }  // namespace
 
 bool Headset::Begin(bool on) {
+    before_ = Now() ? view_ : std::nullopt;
     if (Up()) reader_.Await(reader_.Sequence(), kAwaitMs);
     return Look(on);
 }
@@ -64,6 +65,7 @@ int Headset::Draw() {
     next_ = (next_ + 1) % kSlots;
     Frame frame;
     frame.id = view_->id;
+    frame.hudId = OfHud()->id;
     for (std::size_t eye = 0; eye < 2; ++eye) frame.fov[eye] = view_->eyes[eye].fov;
     const std::lock_guard<std::mutex> hold(lock_);
     frames_[static_cast<std::size_t>(next_)] = frame;
@@ -91,6 +93,7 @@ namespace {
 // What Drawn and Drawn12 have in common.
 void Tell(auto& picture, const auto& frame) {
     picture.id = frame.id;
+    picture.hudId = frame.hudId;
     picture.together = true;
     std::ranges::copy(frame.fov, picture.fov);
     std::ranges::copy(frame.marks, picture.marks);

@@ -25,6 +25,7 @@
 #include "body_copy_tries.h"
 #include "first_person_hide.h"
 #include "first_person_hold.h"
+#include "headset.h"
 #include "headset_math.h"
 #include "stereo_rules.h"
 #include "view_flight.h"
@@ -977,40 +978,126 @@ void TestStandingPlaces() {
 }
 
 // A mark laid out by the panel's view is on the straight line from the player's head to what it marks: where that line
-// goes through the panel, 2 m ahead of the clean eye and 1.6 m wide.
+// goes through the panel, 2 m from the clean eye and 1.6 m wide.
 void TestHudSight() {
     constexpr double kAspect = 16.0 / 9, kHalfWide = 80, kHalfTall = kHalfWide / kAspect, kAhead = 200;
     const cu::FVector clean{1000, 2000, 300};
+    const auto minus = [](const cu::FVector& a, const cu::FVector& b) { return cu::FVector{a.X - b.X, a.Y - b.Y, a.Z - b.Z}; };
+    const auto dot = [](const cu::FVector& a, const cu::FVector& b) { return a.X * b.X + a.Y * b.Y + a.Z * b.Z; };
+    const auto scaled = [](const cu::FVector& a, double by) { return cu::FVector{a.X * by, a.Y * by, a.Z * by}; };
     // Facing along +Y: right is -X. The view's own pitch is no part of the panel's place.
     const cu::FQuat4d base = headset::Base({-20, 90, 0});
-    const cu::FVector mark{900, 3000, 350};
-    for (const cu::FVector& metres : {cu::FVector{0, 0, 0}, cu::FVector{0.3, 0.1, 0.2}, cu::FVector{-0.2, -0.15, -0.1}}) {
-        vr::View v = StandingView();
-        SetTurn(v.head, 1, 40);
-        v.head.at[0] = static_cast<float>(metres.X), v.head.at[1] = static_cast<float>(metres.Y), v.head.at[2] = static_cast<float>(metres.Z);
-        const cu::FVector head = headset::Plus(clean, headset::Lean(v, base, 100));
-        const headset::HudSight sight = headset::SightOfHud(v, base, head, kAspect);
-        // As the engine puts it: across by the view's lens, less how far the picture's middle is aside.
-        const cu::FVector seen = cu::QuatRotateVec(cu::QuatInv(sight.from.turn), {mark.X - sight.from.at.X, mark.Y - sight.from.at.Y, mark.Z - sight.from.at.Z});
-        const double x = seen.Y / seen.X / sight.across - sight.aside[0], y = seen.Z / seen.X * kAspect / sight.across - sight.aside[1];
-        const double along = (clean.Y + kAhead - head.Y) / (mark.Y - head.Y);
-        CHECK(Near(x, -(head.X + (mark.X - head.X) * along - clean.X) / kHalfWide, 1e-5));
-        CHECK(Near(y, (head.Z + (mark.Z - head.Z) * along - clean.Z) / kHalfTall, 1e-5));
-    }
+    struct Panel {
+        int axis;
+        double deg;
+        cu::FVector faces, right, above;  // in the world
+    };
+    const double half = std::sqrt(0.5);
+    for (const Panel& panel : {Panel{1, 0, {0, 1, 0}, {-1, 0, 0}, {0, 0, 1}}, Panel{0, -45, {0, half, -half}, {-1, 0, 0}, {0, half, half}},
+                               Panel{1, 90, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}})
+        for (const cu::FVector& metres : {cu::FVector{0, 0, 0}, cu::FVector{0.3, 0.1, 0.2}, cu::FVector{-0.2, -0.15, -0.1}}) {
+            vr::View v = StandingView();
+            SetTurn(v.head, 1, 40);
+            v.head.at[0] = static_cast<float>(metres.X), v.head.at[1] = static_cast<float>(metres.Y), v.head.at[2] = static_cast<float>(metres.Z);
+            vr::Pose turned{};
+            SetTurn(turned, panel.axis, panel.deg);
+            const cu::FVector head = headset::Plus(clean, headset::Lean(v, base, 100));
+            const headset::HudSight sight = headset::SightOfHud(v, turned.turn, base, head, kAspect);
+            const cu::FVector middle = headset::Plus(clean, scaled(panel.faces, kAhead));
+            const cu::FVector mark = headset::Plus(headset::Plus(clean, scaled(panel.faces, 1000)), headset::Plus(scaled(panel.right, 100), scaled(panel.above, 50)));
+            // As the engine puts it: across by the view's lens, less how far the picture's middle is aside.
+            const cu::FVector seen = cu::QuatRotateVec(cu::QuatInv(sight.from.turn), minus(mark, sight.from.at));
+            const double x = seen.Y / seen.X / sight.across - sight.aside[0], y = seen.Z / seen.X * kAspect / sight.across - sight.aside[1];
+            const cu::FVector line = minus(mark, head);
+            const cu::FVector on = minus(headset::Plus(head, scaled(line, dot(minus(middle, head), panel.faces) / dot(line, panel.faces))), middle);
+            CHECK(Near(x, dot(on, panel.right) / kHalfWide, 1e-5) && Near(y, dot(on, panel.above) / kHalfTall, 1e-5));
+        }
 }
 
 // Asked for before the draw, the panel's view is the one of the frame before, gone along with the clean eye.
 void TestHudSightCarried() {
     vr::View v = StandingView();
     v.head.at[0] = 0.3f, v.head.at[1] = -0.1f, v.head.at[2] = 0.2f;
+    vr::Pose panel{};
+    SetTurn(panel, 0, -45);
+    std::copy(std::begin(panel.turn), std::end(panel.turn), v.panel);
     const auto sight = [&](const cu::FVector& clean, const cu::FQuat4d& base) {
-        return headset::SightOfHud(v, base, headset::Plus(clean, headset::Lean(v, base, 100)), 16.0 / 9).from;
+        return headset::SightOfHud(v, v.panel, base, headset::Plus(clean, headset::Lean(v, base, 100)), 16.0 / 9).from;
     };
     const cu::FVector was{1000, 2000, 300}, now{1040, 1990, 320};
     const cu::FQuat4d base = headset::Base({-20, 90, 0}), turned = headset::Base({10, 130, 0});
     const headset::Place got = headset::Carried(sight(was, base), {was, base}, {now, turned}), want = sight(now, turned);
     CHECK(Near(got.at.X, want.at.X, 1e-6) && Near(got.at.Y, want.at.Y, 1e-6) && Near(got.at.Z, want.at.Z, 1e-6));
     CHECK(Near(std::fabs(got.turn.X * want.turn.X + got.turn.Y * want.turn.Y + got.turn.Z * want.turn.Z + got.turn.W * want.turn.W), 1, 1e-9));
+}
+
+// After the draw a mark goes on the panel of the picture that was drawn, and before the next draw on the one that comes.
+void TestHudSights() {
+    vr::View v = StandingView();
+    v.head.at[0] = 0.3f, v.head.at[1] = -0.1f, v.head.at[2] = 0.2f;
+    vr::Pose before{}, own{};
+    SetTurn(before, 0, -45);
+    SetTurn(own, 1, 60);
+    const auto sight = [&](const vr::Pose& panel, const headset::Place& eye) {
+        return headset::SightOfHud(v, panel.turn, eye.turn, headset::Plus(eye.at, headset::Lean(v, eye.turn, 100)), 16.0 / 9);
+    };
+    const auto same = [](const headset::HudSight& a, const headset::HudSight& b) {
+        const cu::FQuat4d &p = a.from.turn, &q = b.from.turn;
+        return Near(a.from.at.X, b.from.at.X, 1e-6) && Near(a.from.at.Y, b.from.at.Y, 1e-6) && Near(a.from.at.Z, b.from.at.Z, 1e-6) &&
+               Near(std::fabs(p.X * q.X + p.Y * q.Y + p.Z * q.Z + p.W * q.W), 1, 1e-9) && Near(a.across, b.across, 1e-9) &&
+               Near(a.aside[0], b.aside[0], 1e-9) && Near(a.aside[1], b.aside[1], 1e-9);
+    };
+    const headset::Place was{{1000, 2000, 300}, headset::Base({-20, 90, 0})}, now{{1040, 1990, 320}, headset::Base({10, 130, 0})};
+    const headset::HudSights sights{sight(before, was), sight(own, was), was, 7};
+    // The clean eye it is asked for has gone on in both.
+    CHECK(same(sights.In(7, now), sight(before, was)) && !same(sights.In(7, now), sight(own, was)));
+    CHECK(same(sights.In(8, now), sight(own, now)) && !same(sights.In(8, now), sight(before, now)));
+}
+
+// The app's side of a View, for this process.
+class App {
+public:
+    App() {
+        const std::wstring name = L"Local\\HeadStart.View." + std::to_wstring(GetCurrentProcessId());
+        mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(vr::ViewBlock), name.c_str());
+        at_ = static_cast<vr::ViewBlock*>(MapViewOfFile(mapping_, FILE_MAP_WRITE, 0, 0, 0));
+    }
+    ~App() {
+        UnmapViewOfFile(at_);
+        CloseHandle(mapping_);
+    }
+    void Write(std::uint32_t flags, std::uint64_t id) {
+        at_->magic = vr::ViewBlock::kMagic, at_->version = vr::ViewBlock::kVersion;
+        at_->flags = flags, at_->id = id;
+        at_->sequence += 2;
+    }
+
+private:
+    HANDLE mapping_;
+    vr::ViewBlock* at_;
+};
+
+// A game may lay the HUD out before the frame begins, when the newest View it can go by is that of the frame before.
+void TestHudsView() {
+    App app;
+    headset::Headset headset;
+    app.Write(1, 0);
+    // Whether it is written still, or was left behind, shows at its next change.
+    CHECK(!headset.Begin(true) && !headset.OfHud());
+    const auto begins = [&](std::uint64_t id) {
+        app.Write(1, id);
+        return headset.Begin(true);
+    };
+    CHECK(begins(0) && !headset.Now() && !headset.OfHud());
+    CHECK(begins(5) && headset.Now()->id == 5 && headset.OfHud()->id == 5);
+    CHECK(begins(6) && headset.Now()->id == 6 && headset.OfHud()->id == 5);
+    app.Write(1, 7);
+    CHECK(headset.Look(true) && headset.Now()->id == 7 && headset.OfHud()->id == 5);
+    CHECK(begins(8) && headset.Now()->id == 8 && headset.OfHud()->id == 7);
+    // VR was down in between, and the View from before is not one the app knows any more.
+    app.Write(0, 9);
+    CHECK(!headset.Begin(true));
+    CHECK(begins(10) && headset.OfHud()->id == 10);
 }
 
 // The character's head goes by the pose, and turned by it as the tracker's is, it faces where the player looks.
@@ -1463,6 +1550,8 @@ int main() {
     uht::test::Run("TestStandingPlaces", [] { TestStandingPlaces(); });
     uht::test::Run("TestHudSight", [] { TestHudSight(); });
     uht::test::Run("TestHudSightCarried", [] { TestHudSightCarried(); });
+    uht::test::Run("TestHudSights", [] { TestHudSights(); });
+    uht::test::Run("TestHudsView", [] { TestHudsView(); });
     uht::test::Run("TestHeadOff", [] { TestHeadOff(); });
     uht::test::Run("TestSlotsComing", [] { TestSlotsComing(); });
     uht::test::Run("TestStandingLens", [] { TestStandingLens(); });

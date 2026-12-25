@@ -74,19 +74,21 @@ inline pose::HeadPose HeadOff(const cu::FRotator& turned, const cu::FRotator& cl
     return p;
 }
 
-// The view by which the engine puts a point of the world where the player sees it through the HUD's panel, which is
-// straight ahead of the clean eye however the head turns.
+// The view by which the engine puts a point of the world where the player sees it through the HUD's panel, which stands
+// where a View has it however the head turns.
 struct HudSight {
     Place from;
     double across = 0;               // half the panel's width one unit ahead of the eye
     std::array<double, 2> aside{};   // how far its middle is to the right of and above that view's axis, in halves of its size
 };
 
-// `head` is where the head is in the world, out of its walls, and `aspect` the shape of the game's picture.
-inline HudSight SightOfHud(const vr::View& view, const cu::FQuat4d& base, const cu::FVector& head, double aspect) {
-    const vr::Edges e = vr::EdgesOfHud({view.head.at[0], view.head.at[1], -view.head.at[2]}, static_cast<float>(aspect));
+// `panel` is the View's that has it, `head` where the head is in the world, out of its walls, and `aspect` the shape of
+// the game's picture.
+inline HudSight SightOfHud(const vr::View& view, const float (&panel)[4], const cu::FQuat4d& base, const cu::FVector& head, double aspect) {
+    const vr::Vec off = vr::Turned(vr::Quat{-panel[0], -panel[1], -panel[2], panel[3]}, vr::Vec{view.head.at[0], view.head.at[1], view.head.at[2]});
+    const vr::Edges e = vr::EdgesOfHud({off[0], off[1], -off[2]}, static_cast<float>(aspect));
     const double left = e.left, right = e.right, up = e.up, down = e.down;
-    return {{head, base}, (right - left) / 2, {(right + left) / (right - left), (up + down) / (up - down)}};
+    return {{head, cu::QuatMul(base, Turn(panel))}, (right - left) / 2, {(right + left) / (right - left), (up + down) / (up - down)}};
 }
 
 // Where `from` is once the clean eye has gone from `was` to `now`, each with the Base there.
@@ -95,6 +97,25 @@ inline Place Carried(const Place& from, const Place& was, const Place& now) {
     const cu::FVector off{from.at.X - was.at.X, from.at.Y - was.at.Y, from.at.Z - was.at.Z};
     return {Plus(now.at, cu::QuatRotateVec(turned, off)), cu::QuatMul(turned, from.turn)};
 }
+
+// By what view the game's widgets lay out what they pin to the world.
+struct HudSights {
+    // In the frame it was made for, once that is drawn.
+    HudSight sight;
+    // In the next, before that is drawn: the panel is by then where this frame's own View has it.
+    HudSight next;
+    // The clean eye it was made for, with its Base.
+    Place clean;
+    std::int64_t frame = 0;
+
+    // For a mark that is laid out in `now`, that frame or the next, with the clean eye at `eye` by then.
+    HudSight In(std::int64_t now, const Place& eye) const {
+        if (now == frame) return sight;
+        HudSight gone = next;
+        gone.from = Carried(next.from, clean, eye);
+        return gone;
+    }
+};
 
 inline vr::Edges EdgesOf(const vr::Fov& f) { return vr::EdgesOf(f.left, f.right, f.up, f.down); }
 

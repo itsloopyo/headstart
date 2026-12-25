@@ -356,14 +356,8 @@ std::optional<StereoViews> g_stereoViews;
 // Where the eyes of a player who stands inside the game are, in the frame that is being drawn. Game thread.
 std::optional<std::array<headset::Place, 2>> g_standing;
 
-// By what view the game's widgets lay out what they pin to the world in that frame, and which frame it is. Game thread.
-struct SightInFrame {
-    headset::HudSight sight;
-    // The clean eye it was made for, with its Base.
-    headset::Place clean;
-    std::int64_t frame = 0;
-};
-std::optional<SightInFrame> g_hudSight;
+// Game thread.
+std::optional<headset::HudSights> g_hudSight;
 std::optional<panel::PanelView> g_panelView;
 
 // The game has a crosshair of its own that says where it is aimed.
@@ -1269,7 +1263,7 @@ void SayAsker(const char* told) {
 
 // For a player who stands inside the game: the view asked for to put a mark on something in the world. The panel it is
 // on is a window the player looks through, from wherever the head is. Before the draw, where a profile says that marks
-// are laid out there too, that is where it was in the frame before, taken along with the clean eye.
+// are laid out there too, that is from where the head was in the frame before, taken along with the clean eye.
 void LookThroughPanel(std::uintptr_t controller, cu::FVector& location, cu::FRotator& rotation, std::uintptr_t viewInfo) {
     const bool drawn = g_hudSight && g_hudSight->frame == g_frames[0];
     const bool marks = drawn || (g.profile.vr.marksBeforeDraw && g_hudSight && g_hudSight->frame + 1 == g_frames[0] && g_panelView && g_panelView->Puts());
@@ -1287,10 +1281,9 @@ void LookThroughPanel(std::uintptr_t controller, cu::FVector& location, cu::FRot
         if (bits) *bits = letterboxed;
         return;
     }
-    const headset::HudSight& sight = g_hudSight->sight;
-    const headset::Place from = drawn ? sight.from : headset::Carried(sight.from, g_hudSight->clean, {location, headset::Base(rotation)});
-    location = from.at;
-    rotation = cu::QuatToRotator(from.turn);
+    const headset::HudSight sight = g_hudSight->In(g_frames[0], {location, headset::Base(rotation)});
+    location = sight.from.at;
+    rotation = cu::QuatToRotator(sight.from.turn);
     *reinterpret_cast<float*>(viewInfo + g.fovAfterLocation) = static_cast<float>(DegAcross(sight.across, *measure));
     g_panelView->Aside(viewInfo, sight);
 }
@@ -1314,8 +1307,12 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         const cu::FQuat4d base = headset::Base(facing);
         const headset::Place head = headset::Head(view, base, clean, StandingLean(roots, clean, headset::Lean(view, base, cmPerMetre)));
         const cu::FRotator turned = cu::QuatToRotator(head.turn);
-        if (const std::optional<SIZE> window = GameWindowSize(); window && g.kismetSystem)
-            g_hudSight = {headset::SightOfHud(view, base, head.at, static_cast<double>(window->cx) / window->cy), {clean, base}, g_frames[0]};
+        if (const std::optional<SIZE> window = GameWindowSize(); window && g.kismetSystem) {
+            const auto sight = [&](const vr::View& of) {
+                return headset::SightOfHud(view, of.panel, base, head.at, static_cast<double>(window->cx) / window->cy);
+            };
+            g_hudSight = {sight(*g_headset->OfHud()), sight(view), {clean, base}, g_frames[0]};
+        }
         const std::array<headset::Place, 2>& eyes =
             g_standing.emplace(std::array{headset::EyeOf(view, 0, head, cmPerMetre), headset::EyeOf(view, 1, head, cmPerMetre)});
         PoseApplier& applier = ApplierOf(0);

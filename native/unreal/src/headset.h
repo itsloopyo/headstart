@@ -42,6 +42,9 @@ public:
     bool Up() const { return up_.load(std::memory_order_acquire); }
     // Game thread: what the frame is to be drawn from. Null while no pose is known, and its picture is flat.
     const vr::View* Now() const { return view_ && view_->id ? &*view_ : nullptr; }
+    // Game thread: whose panel the frame's HUD is laid out for. That is the frame before's, as a game may put marks on
+    // it before the frame begins; the first frame has its own.
+    const vr::View* OfHud() const { return before_ ? &*before_ : Now(); }
 
     // Any thread: the player cannot be inside this game, for `why`. Said once VR is up, and 3D goes on without.
     void CannotBe(const std::string& why);
@@ -70,6 +73,7 @@ public:
 private:
     struct Frame {
         std::uint64_t id = 0;  // 0 for one that is not to be seen
+        std::uint64_t hudId = 0;
         vr::Fov fov[2]{};
         std::array<vr::Mark, 2> marks{};
     };
@@ -86,7 +90,7 @@ private:
     std::array<Frame, kSlots> frames_{};
 
     // The game thread only.
-    std::optional<vr::View> view_;
+    std::optional<vr::View> view_, before_;
     int next_ = 0;
 
     // The presenting thread only.
