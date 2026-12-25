@@ -263,7 +263,7 @@ fn stand(runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, device
         let eyes = view.eyes.map(|e| (pose::within(&view.head, &e.from_head), e.fov));
         room.draw(&game.slot(slot).both, size, &eyes);
         room.panel(&game.slot(slot).hud, share, slow);
-        game.show(slot, Some(Drawn { id, fov: view.eyes.map(|e| e.fov), hud: true }));
+        game.show(slot, Some(Drawn { id, fov: view.eyes.map(|e| e.fov), hud: Some(id) }));
         if jump.is_some() {
             drawn[slow as usize] += 1;
             inside |= vr.state() == State::Inside(pid);

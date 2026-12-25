@@ -7,25 +7,33 @@
 //! Little endian, metres, radians and OpenXR's axes: x to the right, y up and z back. A sequence
 //! number is odd while the rest is being written.
 //!
-//! | View | what | | Stereo, version 2 | what |
+//! | View | what | | Stereo, version 3 | what |
 //! |---|---|---|---|---|
 //! | 0 | magic, "HSV1" | | 0 | magic, "HST3" |
-//! | 4 | version, 1 | | 4 | version, 2 |
+//! | 4 | version, 2 | | 4 | version, 3 |
 //! | 8 | sequence | | 8 | sequence |
 //! | 12 | flags: bit 0, VR is up | | 12 | width and height of both eyes together, 2 u32 |
-//! | 16 | id, u64 | | 20 | unused, u32 |
+//! | 16 | id, u64 | | 20 | version of the View that the game reads, u32 |
 //! | 24 | the head's position, 3 f32 | | 24 | the picture's shared handle, u64 |
 //! | 36 | the head's orientation, x y z w | | 32 | frames, u64 |
-//! | 52 | the left eye, 11 f32 | | 40 | unused, u64 |
+//! | 52 | the left eye, 11 f32 | | 40 | id of the View the HUD was laid out by, u64 |
 //! | 96 | the right eye, 11 f32 | | 48 | id of the View it was drawn from, u64 |
-//! | 140 | width and height for one eye, 2 u32 | | 56 | the left eye's field of view, 4 f32 |
-//! | 148 | unused, u32 | | 72 | the right eye's |
-//! | 152 | holds, u64 | | 88 | the HUD's shared handle, u64 |
-//! | 160 | its end | | 96 | the HUD's width and height, 2 u32; its end is 104 |
+//! | 140 | the HUD panel's turn, x y z w | | 56 | the left eye's field of view, 4 f32 |
+//! | 156 | width and height for one eye, 2 u32 | | 72 | the right eye's |
+//! | 164 | unused, u32 | | 88 | the HUD's shared handle, u64 |
+//! | 168 | holds, u64 | | 96 | the HUD's width and height, 2 u32 |
+//! | 176 | its end | | 104 | its end |
 //!
 //! An eye is its position from the head, 3 f32, its orientation, 4 f32, and its field of view: the
-//! angles to the left, right, up and down, 4 f32, as OpenXR gives them. `holds` is the picture
-//! being read, and is written by itself, whatever the sequence is.
+//! angles to the left, right, up and down, 4 f32, as OpenXR gives them. The HUD's panel is straight
+//! ahead of the centre once that has been turned by the panel's turn. A game may lay its HUD out by
+//! an earlier View than it draws the world from. `holds` is the picture being read, and is written
+//! by itself, whatever the sequence is.
+//!
+//! A game goes on with the HeadStart it was started with when another is installed, and takes a View
+//! of a version it does not read for none. So it says which version it reads, once it has seen a
+//! View of any, and 0 until then. That is written by itself as well, and it, the magics and the
+//! versions stay where they are in every version of the two blocks.
 
 use std::io;
 use std::ptr::null;
@@ -37,15 +45,16 @@ use windows_sys::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, Unma
 
 use crate::picture::{self, Block};
 
-pub const VIEW_BYTES: usize = 160;
+pub const VIEW_BYTES: usize = 176;
 pub const VIEW_MAGIC: u32 = u32::from_le_bytes(*b"HSV1");
-pub const VIEW_VERSION: u32 = 1;
+pub const VIEW_VERSION: u32 = 2;
 pub const PICTURE_BYTES: usize = 104;
-pub const PICTURE_VERSION: u32 = 2;
+const PICTURE_MAGIC: u32 = u32::from_le_bytes(*b"HST3");
+pub const PICTURE_VERSION: u32 = 3;
 
 const VERSION_AT: usize = 1;
 const SEQUENCE_AT: usize = 2;
-const HOLDS_AT: usize = 38;
+const HOLDS_AT: usize = 42;
 const FLAG_UP: u32 = 1;
 
 /// Where the head is, for the game to draw from.
@@ -58,6 +67,8 @@ pub struct View {
     /// From HeadStart's centre.
     pub head: Posef,
     pub eyes: [Eye; 2],
+    /// Which way the HUD's panel is from the centre.
+    pub panel: Quaternionf,
     /// What the headset asks for, for one eye, in pixels.
     pub size: (u32, u32),
 }
@@ -72,7 +83,7 @@ impl View {
     /// VR is up, and where the head is is not known yet.
     pub fn unknown(size: (u32, u32)) -> View {
         let eye = Eye { from_head: Posef::IDENTITY, fov: Fovf::default() };
-        View { up: true, id: 0, head: Posef::IDENTITY, eyes: [eye; 2], size }
+        View { up: true, id: 0, head: Posef::IDENTITY, eyes: [eye; 2], panel: Quaternionf::IDENTITY, size }
     }
 
     /// The words of the block from its flags to its height.
@@ -83,6 +94,7 @@ impl View {
             numbers.extend(pose_numbers(&eye.from_head));
             numbers.extend(fov_numbers(&eye.fov));
         }
+        numbers.extend([self.panel.x, self.panel.y, self.panel.z, self.panel.w]);
         words.extend(numbers.into_iter().map(f32::to_bits));
         words.extend([self.size.0, self.size.1]);
         words
@@ -94,7 +106,7 @@ impl View {
             return None;
         }
         let eye = |at: usize| Eye { from_head: pose_at(block, at), fov: fov_at(block, at + 28) };
-        Some(View { up: u32_at(block, 12) & FLAG_UP != 0, id: u64_at(block, 16), head: pose_at(block, 24), eyes: [eye(52), eye(96)], size: (u32_at(block, 140), u32_at(block, 144)) })
+        Some(View { up: u32_at(block, 12) & FLAG_UP != 0, id: u64_at(block, 16), head: pose_at(block, 24), eyes: [eye(52), eye(96)], panel: turn_at(block, 140), size: (u32_at(block, 156), u32_at(block, 160)) })
     }
 }
 
@@ -121,7 +133,12 @@ fn f32_at(block: &[u8], i: usize) -> f32 {
 
 fn pose_at(block: &[u8], i: usize) -> Posef {
     let n = |k: usize| f32_at(block, i + k * 4);
-    Posef { position: Vector3f { x: n(0), y: n(1), z: n(2) }, orientation: Quaternionf { x: n(3), y: n(4), z: n(5), w: n(6) } }
+    Posef { position: Vector3f { x: n(0), y: n(1), z: n(2) }, orientation: turn_at(block, i + 12) }
+}
+
+fn turn_at(block: &[u8], i: usize) -> Quaternionf {
+    let n = |k: usize| f32_at(block, i + k * 4);
+    Quaternionf { x: n(0), y: n(1), z: n(2), w: n(3) }
 }
 
 fn fov_at(block: &[u8], i: usize) -> Fovf {
@@ -230,19 +247,26 @@ pub struct World {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hud {
+    /// The [`View`] whose panel it was laid out for.
+    pub id: u64,
     pub handle: u64,
     pub width: u32,
     pub height: u32,
 }
 
-/// Reads a copy of a game's block in version 1 or 2, as `picture::parse` does version 1 alone.
+/// Reads a copy of a game's block in version 1 or 3, as `picture::parse` does version 1 alone. An
+/// error where the game cannot read where the head is, whatever it shows.
 pub fn parse(block: &[u8; PICTURE_BYTES], after: u32) -> Result<Block<Shared>, String> {
-    let mut first: [u8; picture::BYTES] = block[..picture::BYTES].try_into().expect("version 2 is the longer");
+    let mut first: [u8; picture::BYTES] = block[..picture::BYTES].try_into().expect("version 3 is the longer");
     let version = u32_at(block, 4);
     if version == PICTURE_VERSION {
         first[4..8].copy_from_slice(&1u32.to_le_bytes());
-    } else if version > PICTURE_VERSION && u32_at(block, 0) == u32::from_le_bytes(*b"HST3") {
+    } else if version != 1 && u32_at(block, 0) == PICTURE_MAGIC {
         return Err(format!("the game shares its picture in version {version} of the layout, and this HeadStart reads versions 1 and {PICTURE_VERSION}"));
+    }
+    let reads = u32_at(block, 20);
+    if reads != 0 && reads != VIEW_VERSION && u32_at(block, 0) == PICTURE_MAGIC {
+        return Err(format!("the game reads where the head is in version {reads} of the layout, and this HeadStart writes version {VIEW_VERSION}"));
     }
     let both = match picture::parse(&first, after)? {
         Block::Picture(both) => both,
@@ -251,7 +275,7 @@ pub fn parse(block: &[u8; PICTURE_BYTES], after: u32) -> Result<Block<Shared>, S
     };
     let id = u64_at(block, 48);
     let world = (version == PICTURE_VERSION && id != 0).then(|| {
-        let hud = Hud { handle: u64_at(block, 88), width: u32_at(block, 96), height: u32_at(block, 100) };
+        let hud = Hud { id: u64_at(block, 40), handle: u64_at(block, 88), width: u32_at(block, 96), height: u32_at(block, 100) };
         World { id, fov: [fov_at(block, 56), fov_at(block, 72)], hud: (hud.handle != 0).then_some(hud) }
     });
     Ok(Block::Picture(Shared { both, follows: version == PICTURE_VERSION, world }))
@@ -280,7 +304,7 @@ mod tests {
         for (at, v) in [(4, version), (8, 6), (12, PICTURE.width), (16, PICTURE.height), (96, hud.1), (100, hud.2)] {
             put(at, &v.to_le_bytes());
         }
-        for (at, v) in [(24, PICTURE.handle), (32, PICTURE.frames), (48, id), (88, hud.0)] {
+        for (at, v) in [(24, PICTURE.handle), (32, PICTURE.frames), (40, 0x9_0000_000A), (48, id), (88, hud.0)] {
             put(at, &v.to_le_bytes());
         }
         for i in 0..8 {
@@ -293,7 +317,7 @@ mod tests {
     fn a_view_is_laid_out_as_the_game_reads_it() {
         let pid = u32::MAX - 1;
         let shown = ViewBlock::make(pid).unwrap();
-        let view = View { up: true, id: 0x2_0000_0003, head: numbered(1.0), eyes: [Eye { from_head: numbered(10.0), fov: fov(20.0) }, Eye { from_head: numbered(30.0), fov: fov(40.0) }], size: (2064, 2208) };
+        let view = View { up: true, id: 0x2_0000_0003, head: numbered(1.0), eyes: [Eye { from_head: numbered(10.0), fov: fov(20.0) }, Eye { from_head: numbered(30.0), fov: fov(40.0) }], panel: numbered(47.0).orientation, size: (2064, 2208) };
         shown.show(&view);
         shown.hold(0x3_0000_0004);
         let read = || {
@@ -304,11 +328,11 @@ mod tests {
         };
         let b = read();
         assert_eq!(&b[..4], b"HSV1");
-        assert_eq!([4, 8, 12, 140, 144, 148].map(|i| u32_at(&b, i)), [1, 2, 1, 2064, 2208, 0]);
-        assert_eq!([16, 152].map(|i| u64_at(&b, i)), [0x2_0000_0003, 0x3_0000_0004]);
-        let floats: Vec<f32> = (24..140).step_by(4).map(|i| f32_at(&b, i)).collect();
+        assert_eq!([4, 8, 12, 156, 160, 164].map(|i| u32_at(&b, i)), [2, 2, 1, 2064, 2208, 0]);
+        assert_eq!([16, 168].map(|i| u64_at(&b, i)), [0x2_0000_0003, 0x3_0000_0004]);
+        let floats: Vec<f32> = (24..156).step_by(4).map(|i| f32_at(&b, i)).collect();
         let counted = |from: u32, n: u32| (from..from + n).map(|v| v as f32);
-        let want: Vec<f32> = counted(1, 7).chain(counted(10, 7)).chain(counted(20, 4)).chain(counted(30, 7)).chain(counted(40, 4)).collect();
+        let want: Vec<f32> = counted(1, 7).chain(counted(10, 7)).chain(counted(20, 4)).chain(counted(30, 7)).chain(counted(40, 4)).chain(counted(50, 4)).collect();
         assert_eq!(floats, want);
         assert_eq!(View::parse(&b), Some(view));
 
@@ -316,7 +340,7 @@ mod tests {
         drop(shown);
         // SAFETY: as above.
         let b: [u8; VIEW_BYTES] = unsafe { game_has_it.at.Value.cast::<[u8; VIEW_BYTES]>().read() };
-        assert_eq!((u32_at(&b, 8), u32_at(&b, 12), u64_at(&b, 152)), (4, 0, 0), "the game is told that VR is not up");
+        assert_eq!((u32_at(&b, 8), u32_at(&b, 12), u64_at(&b, 168)), (4, 0, 0), "the game is told that VR is not up");
     }
 
     #[test]
@@ -330,30 +354,45 @@ mod tests {
 
     #[test]
     fn a_picture_of_the_world_names_its_view_its_fields_of_view_and_its_hud() {
-        let read = parse(&block(2, 0x5_0000_0006, (0x7_0000_0008, 1920, 1080)), 6);
+        let read = parse(&block(3, 0x5_0000_0006, (0x7_0000_0008, 1920, 1080)), 6);
         let fov = |from: u32| Fovf { angle_left: from as f32 / 10.0, angle_right: (from + 1) as f32 / 10.0, angle_up: (from + 2) as f32 / 10.0, angle_down: (from + 3) as f32 / 10.0 };
-        let world = World { id: 0x5_0000_0006, fov: [fov(0), fov(4)], hud: Some(Hud { handle: 0x7_0000_0008, width: 1920, height: 1080 }) };
+        let world = World { id: 0x5_0000_0006, fov: [fov(0), fov(4)], hud: Some(Hud { id: 0x9_0000_000A, handle: 0x7_0000_0008, width: 1920, height: 1080 }) };
         assert_eq!(read, Ok(Block::Picture(Shared { both: PICTURE, follows: true, world: Some(world) })));
-        let read = parse(&block(2, 9, (0, 1920, 1080)), 6);
+        let read = parse(&block(3, 9, (0, 1920, 1080)), 6);
         assert!(matches!(read, Ok(Block::Picture(Shared { world: Some(World { id: 9, hud: None, .. }), .. }))), "{read:?}");
     }
 
     #[test]
     fn a_picture_with_no_view_or_in_version_1_is_flat() {
-        for b in [block(2, 0, (3, 1, 1)), block(1, 9, (3, 1, 1))] {
-            assert_eq!(parse(&b, 6), Ok(Block::Picture(Shared { both: PICTURE, follows: b[4] == 2, world: None })));
+        for b in [block(3, 0, (3, 1, 1)), block(1, 9, (3, 1, 1))] {
+            assert_eq!(parse(&b, 6), Ok(Block::Picture(Shared { both: PICTURE, follows: b[4] == 3, world: None })));
         }
     }
 
     #[test]
     fn a_picture_block_is_torn_empty_or_refused_as_in_version_1() {
-        assert_eq!(parse(&block(2, 9, (0, 0, 0)), 8), Ok(Block::Torn));
+        assert_eq!(parse(&block(3, 9, (0, 0, 0)), 8), Ok(Block::Torn));
         assert_eq!(parse(&[0; PICTURE_BYTES], 0), Ok(Block::Empty));
-        let mut none = block(2, 9, (0, 0, 0));
+        let mut none = block(3, 9, (0, 0, 0));
         none[24..32].fill(0);
         assert_eq!(parse(&none, 6), Ok(Block::Empty));
-        assert!(parse(&block(3, 9, (0, 0, 0)), 6).unwrap_err().contains("version 3 of the layout"));
-        let mut other = block(2, 9, (0, 0, 0));
+        for version in [0, 2, 4] {
+            assert!(parse(&block(version, 9, (0, 0, 0)), 6).unwrap_err().contains(&format!("version {version} of the layout, and this HeadStart reads versions 1 and 3")));
+        }
+        // Whatever it shows, and nothing.
+        for (version, reads) in [(1, 1u32), (3, 1), (1, 3), (3, 3)] {
+            for shows in [true, false] {
+                let mut other = block(version, 9, (0, 0, 0));
+                other[20..24].copy_from_slice(&reads.to_le_bytes());
+                if !shows {
+                    other[24..32].fill(0);
+                }
+                assert_eq!(parse(&other, 6), Err(format!("the game reads where the head is in version {reads} of the layout, and this HeadStart writes version 2")));
+                other[20..24].copy_from_slice(&2u32.to_le_bytes());
+                assert_eq!(matches!(parse(&other, 6), Ok(Block::Picture(_))), shows);
+            }
+        }
+        let mut other = block(3, 9, (0, 0, 0));
         other[0] = b'X';
         assert!(parse(&other, 6).unwrap_err().contains("starts with"));
     }

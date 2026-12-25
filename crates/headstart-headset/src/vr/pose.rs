@@ -57,6 +57,12 @@ pub fn centre(head: &Posef) -> Posef {
     Posef { orientation: Quaternionf { x: 0.0, y: sin as f32, z: 0.0, w: cos as f32 }, position: Vector3f { x: at[0] as f32, y: at[1] as f32, z: at[2] as f32 } }
 }
 
+/// The turn that faces so many degrees to the left, and then up, with no roll.
+pub fn facing(left: f32, up: f32) -> Quaternionf {
+    let [y, x] = [left, up].map(|a| (a.to_radians() / 2.0).sin_cos());
+    turns(Quaternionf { x: 0.0, y: y.0, z: 0.0, w: y.1 }, Quaternionf { x: x.0, y: 0.0, z: 0.0, w: x.1 })
+}
+
 /// `distance` metres in front of `centre` and facing it.
 pub fn in_front(centre: &Posef, distance: f32) -> Posef {
     within(centre, &Posef { orientation: Quaternionf::IDENTITY, position: Vector3f { x: 0.0, y: 0.0, z: -distance } })
@@ -95,6 +101,7 @@ pub(crate) mod tests {
     fn a_turn_about_up_is_to_the_left() {
         assert_near(turned(about(UP, 90.0), Vector3f { x: 0.0, y: 0.0, z: -1.0 }), [-1.0, 0.0, 0.0]);
         assert_near(turned(about(RIGHT, 90.0), Vector3f { x: 0.0, y: 0.0, z: -1.0 }), [0.0, 1.0, 0.0]);
+        assert_eq!(facing(50.0, -20.0), turns(about(UP, 50.0), about(RIGHT, -20.0)));
     }
 
     #[test]

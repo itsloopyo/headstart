@@ -6,13 +6,13 @@
 //! ([`super::game`]).
 
 use openxr::sys::Result as Xr;
-use openxr::{CompositionLayerFlags, EyeVisibility, Fovf, Posef, SessionState as S};
+use openxr::{CompositionLayerFlags, EyeVisibility, Fovf, Posef, Quaternionf, SessionState as S};
 use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 use super::game::{shared, software_card, Drawn, Game, Process};
 use super::pose::tests::{about, at, same};
-use super::share::PICTURE_VERSION;
+use super::share::{PICTURE_VERSION, VIEW_VERSION};
 use super::testing::{eyes, Frame, Layer, Pixels, Runtime, Said, Tracking, FOV, HEADSET, NAME};
 use super::*;
 
@@ -84,7 +84,7 @@ impl Rig {
 
     /// Shows a picture of the world drawn from the view `id`.
     fn draw(&mut self, id: u64) {
-        self.draw_with(Drawn { id, fov: DRAWN_AT, hud: false });
+        self.draw_with(Drawn { id, fov: DRAWN_AT, hud: None });
     }
 
     fn draw_with(&mut self, drawn: Drawn) {
@@ -180,6 +180,14 @@ fn assert_flat(frame: &Frame, centre: &Posef) {
     assert_eq!((seen_left, seen_right), (&all(EYE, RED), &all(EYE, BLUE)));
 }
 
+/// The HUD's panel is at `want`, with the whole of its picture on it.
+#[track_caller]
+fn assert_hud(frame: &Frame, want: &Posef) {
+    let [Layer::World { .. }, Layer::Panel { pose, pixels, .. }] = &frame.layers[..] else { panic!("no panel in {frame:?}") };
+    assert!(same(pose, want), "{pose:?} is not {want:?}");
+    assert_eq!(*pixels, all(PANEL, GREEN));
+}
+
 fn turned_left(x: f32, y: f32, z: f32, degrees: f32) -> Posef {
     at(x, y, z, about(UP, degrees))
 }
@@ -251,7 +259,7 @@ fn the_hud_stands_on_a_panel_of_its_own_in_front_of_the_centre() {
     let mut rig = Rig::new();
     let centre = turned_left(1.0, 1.7, 0.0, 45.0);
     let view = rig.look(centre);
-    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: true });
+    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id) });
     rig.headset.frame();
     rig.headset.head(turned_left(1.0, 1.7, 0.0, -30.0));
     let frame = rig.headset.frame();
@@ -260,8 +268,82 @@ fn the_hud_stands_on_a_panel_of_its_own_in_front_of_the_centre() {
     assert_eq!((*seen_by, *metres, *flags), (EyeVisibility::BOTH, (1.6, 1.6 * 3.0 / 8.0), CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA));
     assert!(same(pose, &pose::in_front(&centre, 2.0)), "{pose:?}");
     assert_eq!(*pixels, all(PANEL, GREEN));
+    assert_eq!(view.panel, Quaternionf::IDENTITY);
     rig.draw(view.id);
     assert_eq!(rig.headset.frame().layers.len(), 1, "the HUD goes with the picture that has none");
+    rig.end();
+}
+
+/// The turn a game is told, as a turn of the panel about `centre`.
+fn panel_at(centre: &Posef, view: &share::View) -> Posef {
+    pose::in_front(&pose::within(centre, &at(0.0, 0.0, 0.0, view.panel)), 2.0)
+}
+
+#[test]
+fn the_hud_comes_to_where_the_player_looks_and_stands_where_the_view_it_was_laid_out_by_has_it() {
+    let mut rig = Rig::new();
+    let centre = turned_left(1.0, 1.7, 0.0, 45.0);
+    rig.look(centre);
+    let down = pose::within(&centre, &at(0.0, 0.0, 0.0, pose::facing(0.0, -45.0)));
+    let mut views = Vec::new();
+    for _ in 0..90 {
+        views.push(rig.look(down));
+    }
+    let end = views[89].panel;
+    assert!(same(&at(0.0, 0.0, 0.0, end), &at(0.0, 0.0, 0.0, pose::facing(0.0, -45.0))), "{end:?}");
+    // The world of one view with the HUD of another, both while the panel was on its way.
+    let (hud, world) = (rig.view(), rig.look(centre));
+    let on_its_way = rig.look(centre);
+    assert!(!same(&panel_at(&centre, &hud), &panel_at(&centre, &on_its_way)));
+    for by in [hud, world, on_its_way] {
+        rig.draw_with(Drawn { id: on_its_way.id, fov: DRAWN_AT, hud: Some(by.id) });
+        let frame = rig.headset.frame();
+        assert_world(&frame, &centre);
+        assert_hud(&frame, &panel_at(&centre, &by));
+    }
+    // It stays there with its picture, however far the panel has gone since.
+    for _ in 0..90 {
+        rig.look(centre);
+    }
+    assert_hud(&rig.headset.frame(), &panel_at(&centre, &on_its_way));
+    let home = rig.view();
+    assert_eq!(home.panel, Quaternionf::IDENTITY);
+    rig.draw_with(Drawn { id: home.id, fov: DRAWN_AT, hud: Some(home.id) });
+    assert_hud(&rig.headset.frame(), &pose::in_front(&centre, 2.0));
+    // A new centre has it straight ahead at once.
+    for _ in 0..90 {
+        rig.look(down);
+    }
+    rig.vr.recenter();
+    assert_eq!(rig.look(turned_left(1.0, 1.7, 0.0, 200.0)).panel, Quaternionf::IDENTITY);
+    rig.end();
+}
+
+#[test]
+fn the_hud_stays_where_it_is_while_the_head_is_further_from_the_centre_than_the_panel() {
+    let mut rig = Rig::new();
+    rig.look(Posef::IDENTITY);
+    let back = |rig: &mut Rig, metres: f32, looks: Quaternionf| (0..90).map(|_| rig.look(at(0.0, 0.0, metres, looks)).panel).last().unwrap();
+    let is = |panel: Quaternionf, want: Quaternionf| assert!(same(&at(0.0, 0.0, 0.0, panel), &at(0.0, 0.0, 0.0, want)), "{panel:?} is not {want:?}");
+    for metres in [1.0, 1.5, 2.0, 2.1, 3.0] {
+        assert_eq!(back(&mut rig, metres, Quaternionf::IDENTITY), Quaternionf::IDENTITY, "{metres} m back");
+    }
+    // Looking away out there does not take it along, and it does come once they have stepped in.
+    let aside = pose::facing(100.0, 0.0);
+    assert_eq!(back(&mut rig, 2.1, aside), Quaternionf::IDENTITY);
+    is(back(&mut rig, 0.0, aside), aside);
+    is(back(&mut rig, 2.1, Quaternionf::IDENTITY), aside);
+    rig.end();
+}
+
+#[test]
+fn a_hud_laid_out_by_a_view_nobody_gave_leaves_its_picture_out() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id + 1000) });
+    assert!(rig.headset.frame().layers.is_empty());
+    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id) });
+    assert_hud(&rig.headset.frame(), &pose::in_front(&Posef::IDENTITY, 2.0));
     rig.end();
 }
 
@@ -296,7 +378,7 @@ fn a_game_with_version_1_of_the_layout_is_shown_flat() {
     rig.game.paint(slot, RED, BLUE, GREEN);
     rig.game.finish();
     let handle = rig.game.handle(slot);
-    rig.game.say(1, handle, Some(Drawn { id: view.id, fov: DRAWN_AT, hud: true }), 5);
+    rig.game.say(1, handle, Some(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id) }), 5);
     assert_flat(&rig.headset.frame(), &centre);
     rig.is(State::OnScreen(rig.pid()));
     rig.end();
@@ -362,17 +444,21 @@ fn a_new_centre_between_drawing_and_showing_leaves_the_picture_where_it_was_draw
     rig.look(Posef::IDENTITY);
     rig.draw_flat();
     rig.headset.frame();
+    let before_that = turned_left(0.1, 1.5, 0.0, 10.0);
+    rig.vr.recenter();
+    rig.look(before_that);
     let before = turned_left(0.2, 1.6, 0.1, 25.0);
     let view = rig.look(before);
     let centre = turned_left(-0.4, 1.5, 0.3, 70.0);
     rig.vr.recenter();
     let after = rig.look(centre);
     assert!(same(&after.head, &Posef::IDENTITY), "{after:?}");
-    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: true });
+    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id) });
     let frame = rig.headset.frame();
     assert_world(&frame, &before);
-    let Layer::Panel { pose, .. } = &frame.layers[1] else { panic!("no panel in {frame:?}") };
-    assert!(same(pose, &pose::in_front(&centre, 2.0)), "{pose:?}");
+    assert_hud(&frame, &pose::in_front(&before_that, 2.0));
+    rig.draw_with(Drawn { id: after.id, fov: DRAWN_AT, hud: Some(after.id) });
+    assert_hud(&rig.headset.frame(), &pose::in_front(&centre, 2.0));
     rig.draw_flat();
     assert_flat(&rig.headset.frame(), &centre);
     rig.end();
@@ -388,13 +474,17 @@ fn a_centre_moved_by_the_runtime_leaves_older_pictures_where_they_were_in_the_ro
     rig.headset.say(Said::Moved { at: openxr::Time::from_nanos(rig.headset.next_time().as_nanos() + 10_000_000), to: Some(moved) });
     let still = turned_left(0.3, 1.6, 0.1, 25.0);
     let last = rig.look(still);
-    rig.draw(older.id);
+    rig.draw_with(Drawn { id: older.id, fov: DRAWN_AT, hud: Some(older.id) });
     let head = pose::seen_from(&moved, &still);
     let now = rig.look(head);
     assert!(same(&now.head, &Posef::IDENTITY), "the runtime was asked for a new centre: {now:?}");
-    assert_world(&rig.headset.frame(), &pose::seen_from(&moved, &before));
-    rig.draw(last.id);
-    assert_world(&rig.headset.frame(), &pose::seen_from(&moved, &still));
+    let frame = rig.headset.frame();
+    assert_world(&frame, &pose::seen_from(&moved, &before));
+    assert_hud(&frame, &pose::seen_from(&moved, &pose::in_front(&before, 2.0)));
+    rig.draw_with(Drawn { id: last.id, fov: DRAWN_AT, hud: Some(older.id) });
+    let frame = rig.headset.frame();
+    assert_world(&frame, &pose::seen_from(&moved, &still));
+    assert_hud(&frame, &pose::seen_from(&moved, &pose::in_front(&before, 2.0)));
     rig.draw(now.id);
     assert_world(&rig.headset.frame(), &head);
 
@@ -533,8 +623,11 @@ fn the_runtime_is_left_alone_until_a_game_has_a_picture_and_once_none_has() {
     rig.headset.run_free();
     std::thread::sleep(LOOK_EVERY * 4);
     rig.is(State::Waiting);
-    rig.game.say(PICTURE_VERSION + 1, 5, None, 0);
+    // Its HeadStart is not the one that is installed now, whose View it saw and could not read.
+    rig.game.reads = VIEW_VERSION + 1;
+    rig.game.say(1, 0, None, 0);
     until("the other version is said", || matches!(rig.vr.state(), State::OtherVersion(_)));
+    rig.game.reads = VIEW_VERSION;
     assert!(rig.headset.calls().is_empty(), "a headset is not taken for a game that has nothing for it");
     rig.draw_flat();
     rig.becomes(State::Flat(rig.pid()));
@@ -1022,9 +1115,9 @@ fn a_picture_from_a_view_nobody_gave_is_left_out_and_said() {
     rig.draw(1);
     assert!(rig.headset.frame().layers.is_empty());
     assert!(matches!(rig.vr.state(), State::Failed(why) if why.contains("views HeadStart does not know")));
-    // The last 64 are known.
+    // The last 256 are known.
     let old = rig.view().id;
-    for _ in 0..62 {
+    for _ in 0..254 {
         rig.headset.frame();
     }
     rig.draw(old);
@@ -1044,7 +1137,7 @@ fn a_picture_from_a_view_nobody_gave_is_left_out_and_said() {
 fn a_picture_that_cannot_be_is_refused_by_what_is_wrong_with_it_and_tried_again() {
     let mut rig = Rig::new();
     let view = rig.look(Posef::IDENTITY);
-    let good = Drawn { id: view.id, fov: DRAWN_AT, hud: false };
+    let good = Drawn { id: view.id, fov: DRAWN_AT, hud: None };
     let refused = |rig: &mut Rig, why: &str| {
         assert!(rig.headset.frame().layers.is_empty(), "{why}");
         assert!(matches!(rig.vr.state(), State::Failed(said) if said.contains(why)), "{why}: {:?}", rig.vr.state());
@@ -1056,13 +1149,13 @@ fn a_picture_that_cannot_be_is_refused_by_what_is_wrong_with_it_and_tried_again(
         rig.draw_with(Drawn { fov: [DRAWN_AT[0], fov], ..good });
         refused(&mut rig, "a field of view that cannot be");
     }
-    rig.game.say(2, 0x1234_5678, Some(good), 0);
+    rig.game.say(PICTURE_VERSION, 0x1234_5678, Some(good), 0);
     refused(&mut rig, "opening the game's picture");
     let (_bgra, handle) = shared(&rig.game.device, (EYE.0 * 2, EYE.1), DXGI_FORMAT_B8G8R8A8_UNORM);
-    rig.game.say(2, handle, Some(good), 0);
+    rig.game.say(PICTURE_VERSION, handle, Some(good), 0);
     refused(&mut rig, "is DXGI format 87 with 1 samples");
     let (_small, handle) = shared(&rig.game.device, EYE, windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM);
-    rig.game.say(2, handle, Some(good), 0);
+    rig.game.say(PICTURE_VERSION, handle, Some(good), 0);
     refused(&mut rig, "is 6x4, and the game says 12x4");
     rig.headset.script(|s| s.fails.insert("xrCreateSwapchain", Xr::ERROR_SIZE_INSUFFICIENT));
     rig.game.resize((9, 9));
@@ -1082,9 +1175,32 @@ fn a_picture_that_cannot_be_is_refused_by_what_is_wrong_with_it_and_tried_again(
     rig.draw(view.id);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
 
-    rig.game.say(3, 9, Some(good), 0);
-    assert!(rig.headset.frame().layers.is_empty());
-    assert!(matches!(rig.vr.state(), State::OtherVersion(said) if said.contains("version 3 of the layout")));
+    for version in [PICTURE_VERSION - 1, PICTURE_VERSION + 1] {
+        rig.game.say(version, 9, Some(good), 0);
+        assert!(rig.headset.frame().layers.is_empty());
+        assert!(matches!(rig.vr.state(), State::OtherVersion(said) if said.contains(&format!("version {version} of the layout"))));
+    }
+    rig.end();
+}
+
+/// One that cannot read the View takes VR for down: it shows its flat picture, or none.
+#[test]
+fn a_game_whose_headstart_reads_another_version_of_the_view_is_said_to_have_another_version() {
+    let mut rig = Rig::new();
+    for reads in [VIEW_VERSION - 1, VIEW_VERSION + 1] {
+        for shows in [true, false] {
+            rig.game.reads = VIEW_VERSION;
+            let view = rig.look(Posef::IDENTITY);
+            rig.draw(view.id);
+            assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+            rig.is(State::Inside(rig.pid()));
+            rig.game.reads = reads;
+            let both = if shows { rig.game.handle(0) } else { 0 };
+            rig.game.say(1, both, None, 0);
+            assert!(rig.headset.frame().layers.is_empty());
+            assert!(matches!(rig.vr.state(), State::OtherVersion(said) if said.contains(&format!("version {reads} of the layout"))), "{:?}", rig.vr.state());
+        }
+    }
     rig.end();
 }
 
@@ -1144,7 +1260,7 @@ fn the_picture_being_read_is_not_drawn_over_however_quick_the_game_is() {
     for _ in 0..7 {
         let slot = rig.game.free();
         rig.game.paint(slot, WHITE, WHITE, WHITE);
-        rig.game.show(slot, Some(Drawn { id: view.id, fov: DRAWN_AT, hud: false }));
+        rig.game.show(slot, Some(Drawn { id: view.id, fov: DRAWN_AT, hud: None }));
     }
     rig.headset.script(|s| s.stops = false);
     assert_world(&rig.headset.handed_in(), &Posef::IDENTITY);

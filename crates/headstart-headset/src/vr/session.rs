@@ -11,13 +11,14 @@ use openxr::sys;
 use openxr::{
     ApplicationInfo, CompositionLayerBase, CompositionLayerFlags, CompositionLayerProjection, CompositionLayerProjectionView, CompositionLayerQuad, Entry, EnvironmentBlendMode, Event, EventDataBuffer,
     Extent2Df, Extent2Di, ExtensionSet, EyeVisibility, FormFactor, Fovf, FrameStream, FrameWaiter, Instance, Offset2Di, Posef, Rect2Di, ReferenceSpaceType, SessionState, Space, SpaceLocationFlags,
-    Swapchain, SwapchainCreateFlags, SwapchainCreateInfo, SwapchainSubImage, SwapchainUsageFlags, SystemId, Time, Version, ViewConfigurationType, ViewStateFlags, D3D11,
+    Swapchain, SwapchainCreateFlags, SwapchainCreateInfo, SwapchainSubImage, SwapchainUsageFlags, SystemId, Time, Vector3f, Version, ViewConfigurationType, ViewStateFlags, D3D11,
 };
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
 use super::gpu::Gpu;
+use super::panel::{Panel, Way};
 use super::share::{self, Eye, Shared, View, ViewBlock};
 use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
 use crate::picture::Block;
@@ -32,8 +33,9 @@ const ANEW: Duration = Duration::from_secs(30);
 const LOOK_EVERY: Duration = Duration::from_millis(20);
 /// How long the runtime is given to end the session in its own way once HeadStart stops.
 const LEAVE_WITHIN: Duration = Duration::from_secs(1);
-/// How many views are remembered, for the pictures drawn from them.
-const VIEWS: usize = 64;
+/// How many views are remembered, for the pictures drawn from them. A HUD is laid out by the view of the game's frame
+/// before, and a slow game can be more than a hundred views behind.
+const VIEWS: usize = 256;
 /// In the runtime's time, nanoseconds. A game whose frame count has stood still this long gives way
 /// to one whose does not. With none there, its last picture stays up: it may be loading.
 const STILL: i64 = 2_000_000_000;
@@ -172,12 +174,15 @@ impl Chain {
 }
 
 /// A View a game was given.
+#[derive(Clone, Copy)]
 struct Given {
     id: u64,
     /// When it was to be seen, which tells what the poses count from after that has moved.
     time: Time,
     /// Where the eyes were, as the runtime gave them.
     eyes: [Posef; 2],
+    /// Where the HUD's panel was.
+    panel: Posef,
 }
 
 /// The picture in the swapchains.
@@ -190,11 +195,10 @@ struct Shown {
 }
 
 struct Placed {
-    id: u64,
-    time: Time,
-    eyes: [Posef; 2],
+    from: Given,
     fov: [Fovf; 2],
-    hud: bool,
+    /// What the HUD was laid out by, where there is one.
+    hud: Option<Given>,
 }
 
 /// `local` counts from elsewhere, as the runtime has said.
@@ -267,6 +271,10 @@ struct Session<'a> {
     head: Option<Posef>,
     view: View,
     given: VecDeque<Given>,
+    /// The HUD's panel, and the time it is there.
+    panel: (Panel, Time),
+    /// Where the player looked when that was last to be told.
+    looks: Way,
     seen: BTreeMap<u32, Seen>,
     shown: Option<Shown>,
     /// Since when every picture has been drawn from a View that is not known here.
@@ -327,6 +335,8 @@ impl<'a> Session<'a> {
             head: None,
             view: View::unknown(size),
             given: VecDeque::with_capacity(VIEWS),
+            panel: (Panel::default(), Time::from_nanos(0)),
+            looks: Way::default(),
             seen: BTreeMap::new(),
             shown: None,
             unknown: None,
@@ -507,16 +517,17 @@ impl<'a> Session<'a> {
             let Some(moved) = to else {
                 // It may be told of late, and what was located until then have counted from either
                 // place, whatever time it was for.
-                let nowhere = |id: u64, time: Time| id <= after || before(time);
-                self.given.retain(|g| !nowhere(g.id, g.time));
-                if self.shown.as_ref().and_then(|s| s.world.as_ref()).is_some_and(|w| nowhere(w.id, w.time)) {
+                let nowhere = |g: &Given| g.id <= after || before(g.time);
+                self.given.retain(|g| !nowhere(g));
+                if self.shown.as_ref().and_then(|s| s.world.as_ref()).is_some_and(|w| nowhere(&w.from) || w.hud.as_ref().is_some_and(nowhere)) {
                     self.unshow();
                 }
                 continue;
             };
-            let shown = self.shown.as_mut().and_then(|s| s.world.as_mut()).map(|w| (w.time, &mut w.eyes));
-            for (_, eyes) in self.given.iter_mut().map(|g| (g.time, &mut g.eyes)).chain(shown).filter(|(time, _)| before(*time)) {
-                *eyes = eyes.map(|eye| pose::seen_from(&moved, &eye));
+            let shown = self.shown.as_mut().and_then(|s| s.world.as_mut()).into_iter().flat_map(|w| std::iter::once(&mut w.from).chain(&mut w.hud));
+            for given in self.given.iter_mut().chain(shown).filter(|g| before(g.time)) {
+                given.eyes = given.eyes.map(|eye| pose::seen_from(&moved, &eye));
+                given.panel = pose::seen_from(&moved, &given.panel);
             }
         }
     }
@@ -541,18 +552,31 @@ impl<'a> Session<'a> {
             if put_on && !recenter {
                 self.keeper.log("vr: recentered: the headset was not in use when it was first centered, and is now");
             }
-            self.centre = Some(pose::centre(&head));
+            self.centre_on(&head);
             // The player's own centre is not one to better.
             self.early = !recenter && !self.focused();
         }
         let Some(centre) = &self.centre else { return Ok(()) };
+        let from_centre = pose::seen_from(centre, &head);
+        self.looks = Way::looks(&from_centre).unwrap_or(self.looks);
+        let (panel, since) = self.panel;
+        let panel = panel.after((now - since).as_nanos() as f32 / 1e9, self.looks);
+        self.panel = (panel, now);
+        let turn = panel.turn();
         let id = self.keeper.next_id();
         if self.given.len() == VIEWS {
             self.given.pop_front();
         }
-        self.given.push_back(Given { id, time: now, eyes: eyes.map(|e| e.pose) });
-        self.view = View { up: true, id, head: pose::seen_from(centre, &head), eyes: eyes.map(|e| Eye { from_head: pose::seen_from(&head, &e.pose), fov: e.fov }), size: self.view.size };
+        let panel = pose::in_front(&pose::within(centre, &Posef { orientation: turn, position: Vector3f::default() }), HUD_DISTANCE);
+        self.given.push_back(Given { id, time: now, eyes: eyes.map(|e| e.pose), panel });
+        self.view = View { up: true, id, head: from_centre, eyes: eyes.map(|e| Eye { from_head: pose::seen_from(&head, &e.pose), fov: e.fov }), panel: turn, size: self.view.size };
         Ok(())
+    }
+
+    /// Straight ahead is where the head faces from now on, and the HUD's panel is there.
+    fn centre_on(&mut self, head: &Posef) {
+        self.centre = Some(pose::centre(head));
+        self.panel.0 = Panel::default();
     }
 
     fn tell(&mut self, games: &[u32]) {
@@ -636,7 +660,9 @@ impl<'a> Session<'a> {
         let world = match &picture.world {
             None => None,
             Some(world) => {
-                let Some(given) = self.given.iter().find(|g| g.id == world.id) else {
+                let given = |id| self.given.iter().find(|g| g.id == id).copied();
+                let hud = world.hud.map(|hud| given(hud.id));
+                let (Some(from), None | Some(Some(_))) = (given(world.id), hud) else {
                     let since = *self.unknown.get_or_insert(now);
                     if (now - since).as_nanos() >= STILL && !self.seen[&pid].still(now) {
                         self.unshow();
@@ -648,7 +674,7 @@ impl<'a> Session<'a> {
                     self.refuse(now, format!("the game's picture has a field of view that cannot be: {fov:?}"));
                     return Ok(());
                 }
-                Some(Placed { id: given.id, time: given.time, eyes: given.eyes, fov: world.fov, hud: world.hud.is_some() })
+                Some(Placed { from, fov: world.fov, hud: hud.flatten() })
             }
         };
         let both = (picture.both.width, picture.both.height);
@@ -688,7 +714,7 @@ impl<'a> Session<'a> {
         self.refused = None;
         if let Some(head) = self.head.filter(|_| self.centred_for != Some(pid)) {
             self.centred_for = Some(pid);
-            self.centre = Some(pose::centre(&head));
+            self.centre_on(&head);
             self.early = !self.focused();
         }
         Ok(())
@@ -708,16 +734,16 @@ impl<'a> Session<'a> {
         let (views, projection, quads);
         let mut layers: Vec<&CompositionLayerBase<'_, D3D11>> = Vec::new();
         match shown {
-            Some(((Shown { world: Some(world), .. }, wide), centre)) => {
-                views = [0, 1].map(|e| CompositionLayerProjectionView::new().pose(world.eyes[e]).fov(world.fov[e]).sub_image(wide.eye(e as u32)));
+            Some(((Shown { world: Some(world), .. }, wide), _)) => {
+                views = [0, 1].map(|e| CompositionLayerProjectionView::new().pose(world.from.eyes[e]).fov(world.fov[e]).sub_image(wide.eye(e as u32)));
                 projection = CompositionLayerProjection::new().space(&self.local).views(&views);
                 layers.push(&projection);
-                if let Some(hud) = self.hud.as_ref().filter(|_| world.hud) {
+                if let Some((hud, by)) = self.hud.as_ref().zip(world.hud) {
                     quads = vec![CompositionLayerQuad::new()
                         .space(&self.local)
                         .layer_flags(CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA)
                         .eye_visibility(EyeVisibility::BOTH)
-                        .pose(pose::in_front(centre, HUD_DISTANCE))
+                        .pose(by.panel)
                         .size(hud.metres(HUD_WIDTH, hud.size.0))
                         .sub_image(hud.part(0, hud.size.0))];
                     layers.push(&quads[0]);

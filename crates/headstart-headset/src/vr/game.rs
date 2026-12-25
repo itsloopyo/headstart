@@ -22,7 +22,7 @@ use windows_sys::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, Open
 
 use super::share::{View, PICTURE_BYTES, PICTURE_VERSION, VIEW_BYTES};
 
-const HOLDS_AT: usize = 152;
+const HOLDS_AT: usize = 168;
 
 /// Shared memory by its name.
 struct Block {
@@ -90,7 +90,8 @@ pub struct Slot {
 pub struct Drawn {
     pub id: u64,
     pub fov: [Fovf; 2],
-    pub hud: bool,
+    /// The View its HUD was laid out by, if it has one.
+    pub hud: Option<u64>,
 }
 
 /// Windows' own graphics card, which is software.
@@ -138,6 +139,8 @@ pub struct Game {
     /// The one it last said it shows.
     shown: Option<usize>,
     frames: u64,
+    /// The version of the View it says it reads.
+    pub reads: u32,
     picture: Block,
     view: Option<Block>,
 }
@@ -150,7 +153,7 @@ impl Game {
         let mapping = unsafe { CreateFileMappingW(INVALID_HANDLE_VALUE, std::ptr::null(), PAGE_READWRITE, 0, PICTURE_BYTES as u32, named("Stereo", pid).as_ptr()) };
         assert!(!mapping.is_null());
         let context = unsafe { device.GetImmediateContext() }.unwrap();
-        let mut game = Game { pid, device, context, done: done.unwrap(), both: (0, 0), hud, slots: Vec::new(), shown: None, frames: 0, picture: Block::over(mapping, FILE_MAP_WRITE), view: None };
+        let mut game = Game { pid, device, context, done: done.unwrap(), both: (0, 0), hud, slots: Vec::new(), shown: None, frames: 0, reads: 0, picture: Block::over(mapping, FILE_MAP_WRITE), view: None };
         game.resize(eye);
         game
     }
@@ -240,7 +243,7 @@ impl Game {
         self.finish();
         self.shown = Some(slot);
         let [both, hud] = self.slots[slot].handles;
-        self.say(PICTURE_VERSION, both, drawn, if drawn.is_some_and(|d| d.hud) { hud } else { 0 });
+        self.say(PICTURE_VERSION, both, drawn, if drawn.is_some_and(|d| d.hud.is_some()) { hud } else { 0 });
     }
 
     /// Shows no picture any more.
@@ -253,8 +256,8 @@ impl Game {
     pub fn say(&mut self, version: u32, both: u64, drawn: Option<Drawn>, hud: u64) {
         self.frames += 1;
         let halves = |v: u64| [v as u32, (v >> 32) as u32];
-        let mut words = vec![self.both.0, self.both.1, 0];
-        words.extend([both, self.frames, 0, drawn.map_or(0, |d| d.id)].into_iter().flat_map(halves));
+        let mut words = vec![self.both.0, self.both.1, self.reads];
+        words.extend([both, self.frames, drawn.and_then(|d| d.hud).unwrap_or(0), drawn.map_or(0, |d| d.id)].into_iter().flat_map(halves));
         for fov in drawn.map_or([Fovf::default(); 2], |d| d.fov) {
             words.extend([fov.angle_left, fov.angle_right, fov.angle_up, fov.angle_down].map(f32::to_bits));
         }

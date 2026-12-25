@@ -1246,7 +1246,7 @@ mod tests {
 
         fn inside(&mut self) {
             let id = self.game.view().unwrap().id;
-            self.show(Some(Drawn { id, fov: FOV, hud: false }));
+            self.show(Some(Drawn { id, fov: FOV, hud: None }));
             assert_eq!(says(&self.app), HeadsetView::Inside { pid: self.pid });
         }
 

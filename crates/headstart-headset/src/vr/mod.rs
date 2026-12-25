@@ -7,6 +7,7 @@
 //! OpenXR code is loaded into a game.
 
 mod gpu;
+mod panel;
 pub mod pose;
 mod session;
 pub mod share;
@@ -32,7 +33,7 @@ use session::{Ended, RETRY};
 
 /// How wide the panel with the game's HUD is, in metres.
 pub const HUD_WIDTH: f32 = 1.6;
-/// How far in front of the centre it stands, in metres.
+/// How far from the centre it is, in metres: straight ahead, or where [`panel`] has it.
 pub const HUD_DISTANCE: f32 = 2.0;
 
 /// The wait after a try that failed doubles up to this.
