@@ -1074,6 +1074,21 @@ void TestSlotsComing() {
         CHECK(s.InStep() && is(s.Presents(false, kPresents), 6) && !s.InStep());
     }
     {
+        // The slots go round, and the next frame's is never that of one on its way or of the one that is being shown.
+        eyes::SlotsComing s;
+        s.StartAgain();
+        const int shown = 0;
+        draw(s, shown);
+        CHECK(is(s.Presents(false, kPresents), shown));
+        int built = 0;
+        for (; s.InStep(); ++built) {
+            const int next = (shown + 1 + built) % eyes::SlotsComing::kSlots;
+            CHECK(next != shown);
+            draw(s, next);
+        }
+        CHECK(built == eyes::SlotsComing::kSlots - 1);
+    }
+    {
         // The presenting thread stands still, with two frames behind the one it is at. None of them is lost by that.
         eyes::SlotsComing s;
         s.StartAgain();

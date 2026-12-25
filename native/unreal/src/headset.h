@@ -15,6 +15,7 @@
 
 #include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_split_d3d11.h"
+#include "stereo_rules.h"
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_publisher_d3d12.h"
 #include "vr/vr_view.h"
@@ -25,8 +26,8 @@ namespace uht::headset {
 
 class Headset final : public stereo::Clears12 {
 public:
-    // How many frames may be on their way from the thread that builds them to the one that presents.
-    static constexpr int kSlots = 4;
+    // They go round, each for one frame on its way from the thread that builds it to the one that presents it.
+    static constexpr int kSlots = eyes::SlotsComing::kSlots;
 
     Headset() = default;
     Headset(const Headset&) = delete;

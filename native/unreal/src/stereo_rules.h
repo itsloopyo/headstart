@@ -370,6 +370,11 @@ struct HeldSetting {
 // whenever one is seen to be out of step.
 class SlotsComing {
 public:
+    // The engine's threads are one frame apart each, so more than this are not on their way when the next is built.
+    static constexpr int kOnTheirWay = 4;
+    // One for each of those, for the next, and for the one that is being shown, which is not counted any more.
+    static constexpr int kSlots = kOnTheirWay + 2;
+
     // The game thread, before a frame with a slot. If not, the engine has to present all that it was handed, and
     // then StartAgain.
     bool InStep();

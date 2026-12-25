@@ -82,8 +82,6 @@ void KeptObjects::LetGo() {
 }
 
 bool SlotsComing::InStep() {
-    // The engine's threads are one frame apart each.
-    constexpr std::size_t kOnTheirWay = 4;
     const std::lock_guard<std::mutex> hold(lock_);
     return inStep_ && frames_.size() <= kOnTheirWay;
 }
