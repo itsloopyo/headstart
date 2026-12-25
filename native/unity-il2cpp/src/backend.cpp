@@ -1053,9 +1053,9 @@ private:
         InVr([this] { inside_ = inPlay_ && Inside(); });
         // Inside, the head is the headset's, and the lens too.
         if (inside_) drawnFov_ = 0;
-        const std::string poseHeld = !held.empty() || !vr_->Up() ? held
-                                     : inside_                   ? "the player's head is in the game itself"
-                                                                 : "the picture in the VR headset is flat";
+        static const std::string kInside = "the player's head is in the game itself";
+        static const std::string kFlat = "the picture in the VR headset is flat";
+        const std::string& poseHeld = !held.empty() || !vr_->Up() ? held : inside_ ? kInside : kFlat;
         applier_.Compute(static_cast<std::uintptr_t>(frame_), location, rotation, fov, [&poseHeld] { return poseHeld; },
                          profile_.collision.enabled ? aim_->Query() : view::LeanQuery{}, aiming);
         pose::HeadPose head;
@@ -1226,7 +1226,8 @@ private:
         if (!c || c == camera_ || engine_.Orthographic(c) || !engine_.Enabled(c)) return;
         if (std::find(mirrors_.begin(), mirrors_.end(), c) != mirrors_.end()) return;
         mirrors_.push_back(c);
-        mirrorHolds_.emplace_back(rt_.Api(), c);
+        // The game's own code runs between here and the eyes.
+        if (vr_->Up()) mirrorHolds_.emplace_back(rt_.Api(), c);
     }
 
     // [weapon] pass. With the pose put on per camera, the one entry in applied_ during a pass is
@@ -1519,7 +1520,6 @@ private:
     Vector3 cameraPosition_{};
     Quaternion cameraRotation_{0, 0, 0, 1};
     std::vector<il::Object*> mirrors_;
-    // The game's own code runs between the frame's start and its end.
     std::vector<GcHold> mirrorHolds_;
     std::vector<il::Object*> weapons_;
     bool weaponStuck_ = false;
