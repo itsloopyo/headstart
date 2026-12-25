@@ -42,6 +42,7 @@
 #include "body_turn.h"
 #include "head_bones.h"
 #include "head_online.h"
+#include "headset_effects.h"
 #include "lean_body.h"
 #include "lean_trace.h"
 #include "gfx_movie.h"
@@ -310,6 +311,7 @@ public:
     static constexpr const char* kSecondBlockName = "SecondBlockName";
     static constexpr std::uint8_t kPlayerController = 0x30;
     static constexpr std::int32_t kViewportClient = 0x50;
+    static constexpr std::int32_t kBlendWeight = 0x40, kPostProcess = 0x50;  // in MinimalViewInfo
 
     std::uint32_t NameId(const std::string& s) { return Name(s); }
 
@@ -508,7 +510,16 @@ private:
         const std::uintptr_t view = Struct("MinimalViewInfo", engine);
         p = Property(view, 0, "Location", "StructProperty", 0, 3 * e, obj["Vector"]);
         p = Property(view, p, "Rotation", "StructProperty", 3 * e, 3 * e, obj["Rotator"]);
-        Property(view, p, "FOV", "FloatProperty", 6 * e, 4);
+        p = Property(view, p, "FOV", "FloatProperty", 6 * e, 4);
+        p = Property(view, p, "PostProcessBlendWeight", "FloatProperty", kBlendWeight, 4);
+        const std::uintptr_t settings = Struct("PostProcessSettings", engine);
+        Property(view, p, "PostProcessSettings", "StructProperty", kPostProcess, 0x20, settings);
+        p = 0;
+        std::int32_t n = 0;
+        for (const char* name : {"VignetteIntensity", "SceneFringeIntensity", "LensFlareIntensity", "MotionBlurAmount"}) {
+            p = Property(settings, p, std::string("bOverride_") + name, "BoolProperty", 0, 1, BoolBits(static_cast<std::uint8_t>(1 << n)));
+            p = Property(settings, p, name, "FloatProperty", 4 + 4 * n++, 4);
+        }
         Property(player, 0, "PlayerController", "ObjectProperty", kPlayerController, 8);
 
         // Two enums, one plain and one scoped, each with its Names at 0x40
@@ -1655,6 +1666,38 @@ void TestStereoProfile() {
     CHECK(profile::Parse("schema = 1\n[stereo]\noff = \"the HUD is in the scene\"\n", "off").stereo.off == "the HUD is in the scene");
     for (const char* bad : {"screen_m = 0", "screen_m = -1", "screen_m = inf", "screen_m = nan", "screen_m = \"1\"", "off = \"\"", "off = \" \"", "off = true", "depth = 1"})
         CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[stereo]\n") + bad + "\n", bad); }));
+}
+
+// What is drawn over a view is found by values that are put into the camera's settings, which come out in the view.
+void TestEffects() {
+    for (const Generation& g : {kUE427, kUE5}) {
+        World w(g);
+        const DiscoveryResult r = Discover(w.arena, w.arena.module, w.arena);
+        CHECK(r.found.has_value());
+        if (!r.found) continue;
+        const Reflection refl(r.found->objects, r.found->layout);
+        const cameraunlock::memory::ProcessMemory mem;
+        headset::Effects effects(refl, mem);
+        constexpr std::size_t kInView = 0x120, kSettings = 0x20;
+        std::vector<std::uint8_t> camera(World::kPostProcess + kSettings), view(0x8000);
+        const auto at = [](std::vector<std::uint8_t>& of, std::size_t from) -> float& { return *reinterpret_cast<float*>(of.data() + from); };
+        // The engine's part, for a camera whose settings have this weight: it makes a view out of them. Whether that
+        // is one that is not to be seen.
+        const auto draw = [&](float weight) {
+            std::ranges::fill(camera, std::uint8_t{0});
+            at(camera, World::kBlendWeight) = weight;
+            for (std::size_t i = 0; i < 4; ++i) at(camera, World::kPostProcess + 4 + 4 * i) = 0.5f;
+            effects.Plant(reinterpret_cast<std::uintptr_t>(camera.data()));
+            std::copy_n(camera.begin() + World::kPostProcess, kSettings, view.begin() + kInView);
+            return effects.Quiet(reinterpret_cast<std::uintptr_t>(view.data()));
+        };
+        const auto drawn = [&](std::size_t i) { return at(view, kInView + 4 + 4 * i); };
+        // While one camera blends into another nothing is planted, and the view can be seen, with the game's effects.
+        CHECK(!draw(0.5f) && drawn(0) == 0.5f && drawn(3) == 0.5f && at(camera, World::kBlendWeight) == 0.5f);
+        CHECK(draw(0.0f) && at(camera, World::kBlendWeight) == 1 && drawn(0) == 0 && drawn(3) == 0);
+        // Found, so nothing is planted any more, whatever the weight.
+        for (const float weight : {0.0f, 0.5f, 1.0f}) CHECK(!draw(weight) && at(camera, World::kBlendWeight) == weight && drawn(0) == 0 && drawn(3) == 0);
+    }
 }
 
 // What 3D finds in the engine's own objects, each laid out by hand.
@@ -4278,6 +4321,7 @@ int main() {
     Run("TestAdsProfile", [] { TestAdsProfile(); });
     Run("TestStereoProfile", [] { TestStereoProfile(); });
     Run("TestStereoEngine", [] { TestStereoEngine(); });
+    Run("TestEffects", [] { TestEffects(); });
     Run("TestAbsentProfile", [] { TestAbsentProfile(); });
     Run("TestNewProfileKeys", [] { TestNewProfileKeys(); });
     Run("TestPaths", [&] { TestPaths(kUE427); });

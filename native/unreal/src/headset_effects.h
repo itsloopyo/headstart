@@ -29,13 +29,11 @@ public:
     // Both must outlive this.
     Effects(const cu::Reflection& refl, const cameraunlock::memory::Memory& mem);
 
-    // Whether a view would come out without them, or never will and the log says so.
-    bool Settled() const { return at_ || gaveUp_; }
-
     // Game thread, in a view call for an eye: `location` is the Location of the MinimalViewInfo that is handed back.
     void Plant(std::uintptr_t location);
-    // After it: the FSceneView the engine made of that.
-    void Quiet(std::uintptr_t view);
+    // After it: the FSceneView the engine made of that, or 0. Whether values of ours were planted in it, and then it is
+    // not to be seen.
+    bool Quiet(std::uintptr_t view);
 
 private:
     struct Bit {

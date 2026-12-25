@@ -839,14 +839,13 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
 // drawn over a picture, or the frame is not seen.
 void* Stereo::CalcEye(Eye eye, const std::function<void*()>& calc) {
     const bool watched = lensEntry_ != 0;
-    // Until it is known where they are, a view is made with settings of ours to find them by.
-    const bool settled = !effects_ || effects_->Settled();
     lensesSet_ = 0;
     eye_ = eye;
     void* const view = calc();
     eye_ = Eye::None;
-    if (!inside_ || !view) return view;
-    effects_->Quiet(reinterpret_cast<std::uintptr_t>(view));
+    if (!inside_) return view;
+    const bool planted = effects_->Quiet(reinterpret_cast<std::uintptr_t>(view));
+    if (!view) return view;
     if (lensesSet_ > 0) {
         lensMisses_ = 0;
         if (!std::exchange(lensRight_, true))
@@ -859,7 +858,7 @@ void* Stereo::CalcEye(Eye eye, const std::function<void*()>& calc) {
             PutLensBack();
         }
     }
-    if (!lensesSet_ || !settled) seen_ = false;
+    if (!lensesSet_ || planted) seen_ = false;
     return view;
 }
 

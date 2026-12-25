@@ -95,7 +95,7 @@ void Effects::GiveUp(const std::string& why) {
 }
 
 void Effects::Plant(std::uintptr_t location) {
-    if (Settled()) return;
+    if (at_ || gaveUp_) return;
     float& weight = Float(location + weight_);
     // Between the two the engine mixes them with what it had, and neither comes out.
     if (weight != 0 && weight != 1) return;
@@ -110,17 +110,20 @@ void Effects::Plant(std::uintptr_t location) {
     holds_ = true;
 }
 
-void Effects::Quiet(std::uintptr_t view) {
-    if (!view || gaveUp_) return;
-    if (!at_) {
-        if (!std::exchange(holds_, false)) return;
-        if (++tries_ > kTries) return GiveUp("where a view keeps them was not found");
-        const std::vector<std::uint8_t> bytes = Bytes(mem_, view, kMostView);
-        at_ = FindSettings(bytes, planted_);
-        if (!at_) return;
-        log::Line("vr: each eye is drawn without the game's %s (at +0x%zx of a view)", names_.c_str(), *at_);
+bool Effects::Quiet(std::uintptr_t view) {
+    const bool held = std::exchange(holds_, false);
+    if (!view) return held;
+    if (held) {
+        if (++tries_ > kTries) {
+            GiveUp("where a view keeps them was not found");
+            return true;
+        }
+        at_ = FindSettings(Bytes(mem_, view, kMostView), planted_);
+        if (at_) log::Line("vr: each eye is drawn without the game's %s (at +0x%zx of a view)", names_.c_str(), *at_);
     }
-    for (const std::size_t at : off_) Float(view + *at_ + at) = 0;
+    if (at_)
+        for (const std::size_t at : off_) Float(view + *at_ + at) = 0;
+    return held;
 }
 
 }  // namespace uht::headset
