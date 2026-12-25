@@ -504,6 +504,10 @@ A `tracked` or `drawn` `[[scope]]` whose method places something on the HUD by w
 waypoint or a name over a head, needs `on_hud = true`. Inside the game the HUD is on a panel in front of the player,
 and the method then sees the world through that panel, so the mark is on its object there too. Any other method sees
 all that both eyes do, for one that leaves out what is not in view.
+A `[[scope]]` with `view = "skipped"` (Mono games only) names a method that does not run while the cameras draw for
+the eyes of a headset, or at all while 3D is on. It's for a script that has the camera draw to a smaller texture of
+its own and then puts that on the screen, as a render scale setting may: name both the method that does the one and
+the other.
 `without` is `[stereo]`'s for a VR headset only: for a script that takes the scene's camera off the texture an eye
 is drawn into, for example.
 

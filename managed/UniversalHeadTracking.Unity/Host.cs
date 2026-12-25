@@ -93,6 +93,8 @@ namespace UniversalHeadTracking.Unity
         private bool _endOfFrame;
         // The game is in play this frame: no gate holds the view, a tracker or none.
         private bool _inPlay;
+        // The scene's cameras are drawing by hand for the eyes of a headset.
+        private bool _drawsEyes;
         // Made once, a rebuilt host included, and made again when an edit changes a key.
         private static Hotkeys _hotkeys;
         private readonly List<Module> _modules = new List<Module>();
@@ -315,7 +317,7 @@ namespace UniversalHeadTracking.Unity
                 var backdrop = new Backdrop(_profile.Backdrop, _types, this);
                 foreach (Player p in _players) backdrop.Attach(p.Rig);
             }
-            _scopes = new Scopes(_profile, _types, this, _rig);
+            _scopes = new Scopes(_profile, _types, this, _rig) { DrawsForAnEye = () => _drawsEyes || (!_vr.Up && _stereo != null && _stereo.On) };
             if (_profile.Online != null) _online = new Online(_profile.Online, _types, this, _rig);
             if (_profile.Widescreen != null) _widescreen = new Widescreen(_profile.Widescreen, _types, this, _settings.Widescreen);
         }

@@ -221,6 +221,13 @@ else_main = true
         }
 
         [Fact]
+        public void A_scope_can_be_skipped_for_the_eyes()
+        {
+            Assert.Equal(ScopeView.Skipped, Profile.Parse("schema = 1\n[[scope]]\nmethod = \"Game.Scaler.OnPreRender\"\nview = \"skipped\"\n", "s.toml").Scopes[0].View);
+            Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[[scope]]\nmethod = \"Game.Scaler.OnPreRender\"\nview = \"skipped\"\neach_eye = true\n", "s.toml"));
+        }
+
+        [Fact]
         public void A_scope_can_run_for_each_eye()
         {
             Scope Of(string view, string more) => Assert.Single(Profile.Parse("schema = 1\n[[scope]]\nmethod = \"Portals.LateUpdate\"\nview = \"" + view + "\"\n" + more, "s.toml").Scopes);
@@ -623,7 +630,7 @@ mirror_turn = [""Scaled.Instance.cam"", ""Scaled.Instance.galaxyCamera""]
         [Theory]
         [InlineData("schema = 1\n[[scope]]\nmethod = \"Grass.Update\"\nview = \"drawn\"\nunless = [\"a.b\"]", "unless is for")]
         [InlineData("schema = 1\n[[scope]]\nmethod = \"Grass.Update\"\nview = \"drawn\"\nfrom = \"a.b\"", "from is for")]
-        [InlineData("schema = 1\n[[scope]]\nmethod = \"Grass.Update\"\nview = \"draw\"", "clean, tracked, drawn, head_direction or eye")]
+        [InlineData("schema = 1\n[[scope]]\nmethod = \"Grass.Update\"\nview = \"draw\"", "clean, tracked, drawn, head_direction, eye or skipped")]
         public void Drawn_scope_mistakes_throw(string text, string expected)
         {
             ProfileException e = Assert.Throws<ProfileException>(() => Profile.Parse(text, "bad.toml"));
@@ -676,7 +683,7 @@ mirror_turn = [""Scaled.Instance.cam"", ""Scaled.Instance.galaxyCamera""]
         [InlineData("schema = 1\n[[scope]]\nmethod = \"Game.Portal\"\nview = \"clean\"\nfrom = \"a.b\"", "from is for")]
         [InlineData("schema = 1\n[first_person]\nbody = \"a.b\"\nfacing = \"camera\"\n[[module]]\nname = \"unity.goose.first_person\"", "steers the eye itself")]
         [InlineData("schema = 1\n[first_person]\neye = \"game\"\n[[module]]\nname = \"unity.vrising.camera\"\n[[scope]]\nmethod = \"Player.FindHoverObject\"\nview = \"eye\"", "has none")]
-        [InlineData("schema = 1\n[first_person]\nbody = \"a.b\"\n[[scope]]\nmethod = \"Player.FindHoverObject\"\nview = \"eyes\"", "head_direction or eye")]
+        [InlineData("schema = 1\n[first_person]\nbody = \"a.b\"\n[[scope]]\nmethod = \"Player.FindHoverObject\"\nview = \"eyes\"", "head_direction, eye or skipped")]
         [InlineData("schema = 1\n[first_person]\nbody = \"a.b\"\n[[scope]]\nmethod = \"Player.FindHoverObject\"\nview = \"eye\"\nunless = [\"a.b\"]", "unless is for")]
         public void First_person_mistakes_throw(string text, string expected)
         {

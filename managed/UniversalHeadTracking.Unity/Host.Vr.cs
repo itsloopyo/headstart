@@ -148,7 +148,16 @@ namespace UniversalHeadTracking.Unity
             var lean = new HeadPose { X = head.x, Y = head.y, Z = head.z };
             if (_settings.CollisionEnabled) lean = one.Lean.Collide(lean, _rig.Camera, Engine.UnscaledDeltaTime);
             Vector3 aim = _aim.Marks ? _aim.Point() : Vector3.zero;
-            bool drew = _vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, _scopes.RunWaiting);
+            bool drew;
+            _drawsEyes = true;
+            try
+            {
+                drew = _vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, _scopes.RunWaiting);
+            }
+            finally
+            {
+                _drawsEyes = false;
+            }
             _rig.Hold();
             if (drew) _vr.ShowWorld(_aim.Marks, aim);
         }

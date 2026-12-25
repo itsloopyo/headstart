@@ -39,6 +39,8 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// wider lens that is centred there.
     /// A tracked or drawn scope that is on_hud is for a method that places something on the HUD by where
     /// the camera sees it: inside a VR headset it sees through the panel that the HUD is on then.
+    /// A skipped scope is for a method that sends a camera's picture somewhere of its own as the camera draws,
+    /// as one that draws the scene smaller does: it does not run while 3D or a VR headset has a camera draw for an eye.
     /// Patched as soon as the method's type is loaded.
     /// </summary>
     public sealed class Scopes
@@ -94,6 +96,14 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         public bool HasCalls => _waiting.Any;
+
+        /// <summary>
+        /// Set by the host: the cameras draw for the eyes of a headset, or 3D is on. The game's own frame is the left eye
+        /// then, and with it at a smaller scale and the right eye at the whole one the two would not match.
+        /// </summary>
+        public Func<bool> DrawsForAnEye { private get; set; }
+
+        private static bool SkippedPrefix() => _instance == null || !_instance.DrawsForAnEye();
 
         /// <summary>Runs what waits, for the eye that is being drawn.</summary>
         public void RunWaiting() => _waiting.Run(Call);
@@ -176,6 +186,17 @@ namespace UniversalHeadTracking.Unity.Runtime
                     _harmony.Patch(m, prefix: Own(nameof(EyePrefix)), finalizer: Own(nameof(EyeFinalizer)));
                 }
                 Log.Line("scope: " + s.Type + "." + s.Method + " runs with the camera at the first-person eye (" + found.Count + " overload(s))");
+                return;
+            }
+            if (s.View == ScopeView.Skipped)
+            {
+                foreach (MethodInfo m in found)
+                {
+                    if (m.ReturnType != typeof(void))
+                        throw new InvalidOperationException("[[scope]] " + s.Type + "." + s.Method + " answers something, so it cannot be skipped");
+                    _harmony.Patch(m, prefix: Own(nameof(SkippedPrefix)));
+                }
+                Log.Line("scope: " + s.Type + "." + s.Method + " does not run while an eye is drawn (" + found.Count + " overload(s))");
                 return;
             }
             foreach (MethodInfo m in found)

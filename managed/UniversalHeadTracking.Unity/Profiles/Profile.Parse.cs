@@ -472,9 +472,10 @@ namespace UniversalHeadTracking.Unity.Profiles
                 else if (view == "drawn") v = ScopeView.Drawn;
                 else if (view == "head_direction") v = ScopeView.HeadDirection;
                 else if (view == "eye") v = ScopeView.Eye;
+                else if (view == "skipped") v = ScopeView.Skipped;
                 else
                 {
-                    r.Fail("[[scope]] view must be clean, tracked, drawn, head_direction or eye");
+                    r.Fail("[[scope]] view must be clean, tracked, drawn, head_direction, eye or skipped");
                     v = ScopeView.Clean;
                 }
                 var scope = new Scope { Type = method.Substring(0, dot), Method = method.Substring(dot + 1), View = v, Unless = r.Paths(s, "unless") };
