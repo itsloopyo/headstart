@@ -9,6 +9,8 @@ schema = 1
 [game]
 name = "Horizon Chase Turbo"
 local_players = "split: the Steam store page lists Shared/Split Screen PvP (app 389140, read 2026-12-03); each local player drives a PlayerCarTrackView of their own, with its own camera ([players])"
+# Both eyes' pictures captured in play on 2026-12-25, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "HorizonChase.exe"
 engine = "unity"
 steam = 389140
@@ -59,13 +61,18 @@ reason = "race over"
 # configured port + n - 1.
 [players]
 cameras = "find_all(PlayerCarTrackView)"
-index = "$item.GetPlayerId()"
+# Through the car, as the track view's own GetPlayerId() throws while a race loads and has no car yet.
+index = "$item.GetPlayerCar().GetPlayerId()"
 camera = ["$item._f1FirstPersonCameraController.FirstPersonGameCamera", "$item.GetPlayerCar().Camera"]
 count = 4
 
 # The camera rides the car, which leans into the bends: yaw about the camera's own up.
 [view]
 yaw_mode = "camera"
+
+# The road climbs and falls but never turns over, so in a headset the player keeps a level horizon.
+[vr]
+up = "world"
 
 [apply]
 mode = "view_matrix"
