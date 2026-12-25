@@ -60,8 +60,10 @@ public:
     // A scriptable pipeline has drawn `cameras`.
     void PipelineDrew(il::Object* cameras);
     // The frame is drawn, HUD and all, and is no longer On. `poseAgain` puts back on what the head pose puts on ahead of the
-    // cameras; what it put on stays on after.
-    void FrameDrawn(const std::function<void()>& poseAgain);
+    // cameras; what it put on stays on after. `before` runs then, ahead of the cameras' drawing from the right eye.
+    void FrameDrawn(const std::function<void()>& poseAgain, const std::function<void()>& before);
+    // In `before`: runs that with the camera, which has the head pose on it, at the right eye.
+    void AtRight(il::Object* cam, const std::function<void()>& run);
 
     // Whatever 3D holds of the game's goes back, and no more is drawn.
     void Fail(const std::string& why);
@@ -73,7 +75,7 @@ private:
     void Off();
     void GiveBack();
     void Say();
-    void DrawRight(const std::function<void()>& poseAgain);
+    void DrawRight(const std::function<void()>& poseAgain, const std::function<void()>& before);
     void RememberCameras();
     bool DrawCameras();
     void Move(il::Object* cam);

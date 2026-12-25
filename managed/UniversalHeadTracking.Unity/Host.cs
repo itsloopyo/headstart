@@ -545,6 +545,12 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Runs what the game does for each eye, for the one the camera is at.</summary>
         internal void EachEye() => _scopes.RunWaiting();
 
+        /// <summary>The game did some of that in this frame.</summary>
+        internal bool HasEachEye => _scopes.HasCalls;
+
+        /// <summary>The camera the head moves.</summary>
+        internal Camera Drawn => _rig.Camera;
+
         // Every player's rig, each even when one before it throws (a pose or a shrunk head left on
         // would stay on); the first throw is passed on after. The step is handed its argument, so
         // a lambda that captures nothing is made once rather than on every camera's render.
@@ -724,6 +730,7 @@ namespace UniversalHeadTracking.Unity
                     _stereo?.Fail(e);
                     _rig.Inside = false;
                     _vr.Fail(e);
+                    _scopes.Repeat = false;
                     throw;
                 }
             }

@@ -67,6 +67,8 @@ constexpr const char* kCameraSettling = "camera settling after a change";
 // gap this long or a move this far, in the player's own metres.
 constexpr double kCutGapMs = 250.0;
 constexpr float kCutMetres = 1.0f;
+// Frames that may go by without their end before what each_eye methods kept for it is dropped.
+constexpr int kFramesKept = 2;
 // The game may build its layer masks late, so they are read again this often.
 constexpr double kMaskRereadMs = 1000.0;
 #ifdef UHT_DEV_INPUT
@@ -238,7 +240,14 @@ public:
             if (frame_ % kDevCallsEveryFrames == 0) devCalls_.Run();
 #endif
             if ((profile_.ads || vrising_ || Dot()) && !markerStarted_) StartMarker();
-            if (scopes_) scopes_->Update();
+            if (scopes_) {
+                scopes_->Update();
+                // Where the frame's end no longer comes, nothing else takes what is kept for the right eye.
+                if (!Scopes::Waits() && frame_ - keptAt_ > kFramesKept) {
+                    Scopes::Repeat(false);
+                    scopes_->ForgetWaiting();
+                }
+            }
             BeginVr();
             if (vr_->Up()) InStereo([](Stereo& s) { s.Rest(); });
             else BeginStereo();
@@ -301,10 +310,13 @@ public:
             InVr([this] { ShowVr(); });
         else
             InStereo([this](Stereo& s) {
-                s.FrameDrawn([this] {
-                    if (framePose_) ApplyForWholeRender();
-                });
+                s.FrameDrawn(
+                    [this] {
+                        if (framePose_) ApplyForWholeRender();
+                    },
+                    [this, &s] { RepeatForRight(s); });
             });
+        KeepForRight();
         if (failed_) return;
         Guarded([this] {
             inside_.Drawn();
@@ -418,7 +430,31 @@ private:
     void WaitForEyes(bool wait) {
         if (!scopes_ || Scopes::Waits() == wait) return;
         Scopes::Wait(wait);
-        RunWaiting();
+        Scopes::Repeat(false);
+        // What is kept until then has run as the game called it.
+        if (wait) scopes_->ForgetWaiting();
+        else RunWaiting();
+    }
+
+    // The left eye's picture in 3D is the game's own frame, so each_eye methods run in it, and once more for the right one.
+    void KeepForRight() {
+        if (!scopes_) return;
+        keptAt_ = frame_;
+        if (!Scopes::Waits()) scopes_->ForgetWaiting();
+        Scopes::Repeat(!failed_ && !vr_->Up() && stereo_ && stereo_->Wanted());
+    }
+
+    void RepeatForRight(Stereo& s) {
+        if (!scopes_ || !Scopes::HasWaiting() || !camera_ || rt_.Destroyed(camera_)) return;
+        const bool on = applied_.count(camera_) > 0;
+        DrawAndPutBack(
+            [&] {
+                if (!on) Apply(camera_);
+                s.AtRight(camera_, [this] { scopes_->RunWaiting(); });
+            },
+            [&] {
+                if (!on) Undo(camera_);
+            });
     }
 
     void RunWaiting() {
@@ -741,6 +777,7 @@ private:
         inside_.Say(false);
         vr_->Fail("the backend has stopped");
         Scopes::Wait(false);
+        Scopes::Repeat(false);
         const std::vector<il::Object*> cams = AppliedCameras();
         // Fail runs inside a game call's handler, so what it throws would reach the game.
         try {
@@ -1543,6 +1580,8 @@ private:
 
     bool failed_ = false;
     int frame_ = -1;
+    // The last frame whose end took what each_eye methods kept.
+    int keptAt_ = -1;
     bool markerStarted_ = false;
     Marker marker_;
 

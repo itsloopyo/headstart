@@ -87,6 +87,14 @@ namespace UniversalHeadTracking.Unity.Runtime
             set => _waiting.Wait = value;
         }
 
+        /// <summary>Set by the host each frame: they run when the game calls them, and RunWaiting runs them once more.</summary>
+        public bool Repeat
+        {
+            set => _waiting.Repeat = value;
+        }
+
+        public bool HasCalls => _waiting.Any;
+
         /// <summary>Runs what waits, for the eye that is being drawn.</summary>
         public void RunWaiting() => _waiting.Run(Call);
 

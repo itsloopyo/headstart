@@ -20,12 +20,19 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>Set for as long as calls are kept.</summary>
         public bool Wait;
 
-        /// <summary>Whether the call is kept. One that a kept call makes is not: it belongs to what that runs for.</summary>
+        /// <summary>Set, with Wait not, for as long as a call runs when it is made and is to run once more after.</summary>
+        public bool Repeat;
+
+        /// <summary>There are calls that Run runs.</summary>
+        public bool Any => _kept.Count > 0;
+
+        /// <summary>Whether the call is to wait. One that a kept call makes is not: it belongs to what that runs for.</summary>
         public bool Keep(T call)
         {
-            if (!Wait || _running) return false;
+            if (_running || !(Wait || Repeat)) return false;
             _kept.Add(call);
-            return true;
+            if (!Wait) _ran = _kept.Count;
+            return Wait;
         }
 
         /// <summary>Runs them all, for one eye.</summary>

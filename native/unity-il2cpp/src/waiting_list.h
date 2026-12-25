@@ -17,6 +17,7 @@ public:
     void Add(T item) { items_.push_back(std::move(item)); }
     // Nothing may be added meanwhile.
     bool Runs() const { return runs_; }
+    bool Empty() const { return items_.empty(); }
 
     template <class F>
     void Run(F&& run) {

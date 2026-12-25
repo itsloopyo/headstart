@@ -181,19 +181,32 @@ void Stereo::PipelineDrew(il::Object* cameras) {
     }
 }
 
-void Stereo::FrameDrawn(const std::function<void()>& poseAgain) {
-    if (On() && tookLeft_) DrawRight(poseAgain);
+void Stereo::FrameDrawn(const std::function<void()>& poseAgain, const std::function<void()>& before) {
+    if (On() && tookLeft_) DrawRight(poseAgain, before);
     else if (On()) pictures_.Flat();
     GiveBack();
     slot_ = -1;
 }
 
-void Stereo::DrawRight(const std::function<void()>& poseAgain) {
+void Stereo::DrawRight(const std::function<void()>& poseAgain, const std::function<void()>& before) {
     pictures_.Take(Step::Hud, slot_);
     secondEye_ = true;
-    if (!DrawAgain(poseAgain, [this] { RememberCameras(); }, [this] { return DrawCameras(); }, [this] { StandAsBefore(); })) return;
+    if (!DrawAgain(poseAgain, [this] { RememberCameras(); },
+                   [&] {
+                       before();
+                       return !stopped_ && DrawCameras();
+                   },
+                   [this] { StandAsBefore(); }))
+        return;
     secondEye_ = false;
     pictures_.Take(Step::Right, slot_);
+}
+
+void Stereo::AtRight(il::Object* cam, const std::function<void()>& run) {
+    Move(cam);
+    DrawAndPutBack(run, [this] {
+        if (moved_) PutBack();
+    });
 }
 
 void Stereo::RememberCameras() {

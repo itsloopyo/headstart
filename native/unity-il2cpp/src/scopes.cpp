@@ -57,7 +57,7 @@ struct Waiting {
     GcHold hold;
 };
 WaitingList<Waiting> g_waiting;
-bool g_wait = false;
+bool g_wait = false, g_repeat = false;
 
 // The first call that changed something is logged, once per scope.
 void Tell(int slot, const char* what) {
@@ -151,9 +151,9 @@ double RealScope(Arg<Mask, 0> a, Arg<Mask, 1> b, Arg<Mask, 2> c, Arg<Mask, 3> d,
 template <int N>
 Word EachEyeScope(Word self, Word method, Word c, Word d, Word e, Word f, Word g, Word h) {
     // What one that waited calls does not wait for itself.
-    if (g_wait && !g_waiting.Runs()) {
+    if ((g_wait || g_repeat) && !g_waiting.Runs()) {
         g_waiting.Add({N, self, method, GcHold(g_rt->Api(), reinterpret_cast<il::Object*>(self))});
-        return 0;
+        if (g_wait) return 0;
     }
     return WordScope<N, 0>(self, method, c, d, e, f, g, h);
 }
@@ -289,6 +289,10 @@ bool Scopes::Running() { return g_running > 0; }
 void Scopes::Wait(bool wait) { g_wait = wait; }
 
 bool Scopes::Waits() { return g_wait; }
+
+void Scopes::Repeat(bool repeat) { g_repeat = repeat; }
+
+bool Scopes::HasWaiting() { return !g_waiting.Empty(); }
 
 void Scopes::RunWaiting(const std::function<void(bool centred)>& centreLens) {
     g_waiting.Run([&](const Waiting& w) {

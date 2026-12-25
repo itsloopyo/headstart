@@ -107,7 +107,9 @@ void EachEye() {
 
 void WaitsForTheEyes() {
     uht::unity::WaitingList<int> list;
+    CHECK(list.Empty());
     for (const int i : {1, 2, 3}) list.Add(i);
+    CHECK(!list.Empty());
     std::string ran;
     const auto note = [&](int i) { ran += std::to_string(i); };
     list.Run(note);

@@ -458,6 +458,8 @@ namespace UniversalHeadTracking.Unity
                 {
                     if (_scene[i] != null) _paths.DrawToTarget(_scene[i]);
                 }
+                // It ends with the pose off the game's camera.
+                if (_right && !KeepsView && host.HasEachEye) RepeatForRight(host);
                 host.PoseAgain();
                 if (_right) HoldCanvases();
                 if (KeepsView)
@@ -483,6 +485,22 @@ namespace UniversalHeadTracking.Unity
                 _paths.GiveBack();
             }
             _pictures.Take(_slot, eye);
+        }
+
+        // What the game did for its own picture, which is the left eye's, it does anew with its camera at the right eye.
+        private void RepeatForRight(Host host)
+        {
+            host.KeepView();
+            try
+            {
+                Move(host.Drawn);
+                host.EachEye();
+            }
+            finally
+            {
+                if (_moved != null) PutBack();
+                host.LetGoOfView();
+            }
         }
 
         private void DrawScene()

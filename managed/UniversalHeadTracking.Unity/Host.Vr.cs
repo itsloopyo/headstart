@@ -44,6 +44,7 @@ namespace UniversalHeadTracking.Unity
                     _stereo?.Rest();
                 }
             }
+            if (_vr.Up) _scopes.Repeat = false;
             if (_scopes.Wait == DrawsEachEye) return;
             _scopes.Wait = DrawsEachEye;
             // What waited for a frame that is no longer drawn for the eyes.
@@ -59,6 +60,8 @@ namespace UniversalHeadTracking.Unity
             _scopes.FinishWaiting();
             // The game's scripts may run before the host does in the next frame.
             _scopes.Wait = DrawsEachEye;
+            // The left eye's picture in 3D is the game's own frame, so these run in it, and once more for the right one.
+            _scopes.Repeat = !_vr.Up && _stereo != null && _stereo.On && !_stereo.KeepsView;
         }
 
         // Why a game that its own module draws for each eye has no 3D and no VR, or null.

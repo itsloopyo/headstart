@@ -67,6 +67,31 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.False(_calls.Keep("fog"));
         }
 
+        // Green Hell's grass is drawn for the player's camera by name, and Unity had none of it left when that camera
+        // drew the right half of a 3D picture (seen on 2026-12-25).
+        [Fact]
+        public void One_to_repeat_runs_as_the_game_makes_it_and_once_more_when_asked()
+        {
+            _calls.Wait = false;
+            _calls.Repeat = true;
+            Assert.False(_calls.Keep("grass"));
+            Assert.True(_calls.Any);
+            _calls.Run(_ran.Add);
+            _calls.Finish(_ran.Add);
+            Assert.Equal(new[] { "grass" }, _ran);
+            Assert.False(_calls.Any);
+        }
+
+        [Fact]
+        public void One_to_repeat_in_a_frame_with_no_second_eye_does_not_run_again()
+        {
+            _calls.Wait = false;
+            _calls.Repeat = true;
+            _calls.Keep("grass");
+            _calls.Finish(_ran.Add);
+            Assert.Empty(_ran);
+        }
+
         [Fact]
         public void What_one_throws_leaves_none_behind()
         {
