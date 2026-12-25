@@ -508,7 +508,7 @@ namespace UniversalHeadTracking.Unity
         // The step is handed its argument for the same reason as EachRig's.
         private void InStereo<T>(Action<Stereo, T> step, T arg)
         {
-            if (_stereo == null) return;
+            if (_stereo == null || _stereo.Failed) return;
             try
             {
                 step(_stereo, arg);

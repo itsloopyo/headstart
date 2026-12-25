@@ -50,7 +50,8 @@ namespace UniversalHeadTracking.Unity
         private int _slot = -1;
         private Plan _plan;
         private bool _tookLeft;
-        private bool _failed;
+        /// <summary>Something threw, and the picture is flat until the game is started again.</summary>
+        public bool Failed { get; private set; }
         private bool _uiSeen;
         private readonly HashSet<int> _said = new HashSet<int>();
 
@@ -158,7 +159,7 @@ namespace UniversalHeadTracking.Unity
             // The last frame's, where it never came to its end.
             GiveBack();
             _tookLeft = false;
-            _slot = _failed ? -1 : Begin((float)_screenM, out _plan);
+            _slot = Begin((float)_screenM, out _plan);
             if (_slot < 0)
             {
                 Rest();
@@ -481,11 +482,12 @@ namespace UniversalHeadTracking.Unity
         /// <summary>After something threw: no more 3D in this game until it is started again.</summary>
         public void Fail(Exception e)
         {
-            _failed = true;
+            if (Failed) return;
+            Failed = true;
             ByHand = _right = false;
             if (_moved != null) PutBack();
-            GiveBack();
             Off();
+            Rest();
             Log.Feature("stereo", "a step of the frame threw " + e.GetType().Name + ": " + e.Message);
         }
 

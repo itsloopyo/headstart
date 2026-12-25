@@ -26,6 +26,7 @@ namespace UniversalHeadTracking.Unity
         }
 
         public bool On => false;
+        public bool Failed => false;
         public bool ByHand => false;
         public bool KeepsView => false;
         public void BeginFrame() { }
