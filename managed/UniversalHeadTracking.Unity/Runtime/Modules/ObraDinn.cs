@@ -169,11 +169,11 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
                 _width = _height = 0;
                 _lens = null;
                 _overlay.SetValue(assets, overlay);
-                // The game finds what the player looks at with this camera, whose shape is that of the texture it last
-                // drew into: this one has the shape of the game's own picture and lasts, and the camera is off.
-                if (into != null) source.targetTexture = (RenderTexture)overlay;
                 if (moved != null) _releaseTemp.Invoke(moved, null);
                 if (prompt != null) prompt.ResetProjectionMatrix();
+                // The game finds what the player looks at with this camera, whose shape is that of the texture it last
+                // drew into: this one has the shape of the game's own picture and lasts, and the camera is off.
+                if (into != null && source != null) source.targetTexture = (RenderTexture)overlay;
             }
         }
 
