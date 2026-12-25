@@ -24,7 +24,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>Null where it has none.</summary>
         public static ISwitch Of(object value)
         {
-            if (value is Behaviour) return new Switch((Behaviour)value, null, null);
+            if (value is Behaviour || value is Renderer) return new Switch((UnityEngine.Object)value, null, null);
             Type type = value.GetType();
             PropertyInfo isActive = type.GetProperty("isActive", typeof(bool));
             MethodInfo setActive = type.GetMethod("SetActive", new[] { typeof(bool) });
@@ -35,14 +35,15 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         public string Name => _thing.name;
 
-        public bool OnlyAFlag => _isActive != null;
+        public bool OnlyAFlag => !(_thing is Behaviour);
 
         public bool On
         {
-            get => _isActive == null ? ((Behaviour)_thing).enabled : (bool)_isActive.GetValue(_thing, null);
+            get => _thing is Behaviour ? ((Behaviour)_thing).enabled : _thing is Renderer ? ((Renderer)_thing).enabled : (bool)_isActive.GetValue(_thing, null);
             set
             {
-                if (_isActive == null) ((Behaviour)_thing).enabled = value;
+                if (_thing is Behaviour) ((Behaviour)_thing).enabled = value;
+                else if (_thing is Renderer) ((Renderer)_thing).enabled = value;
                 else _setActive.Invoke(_thing, new object[] { value });
             }
         }

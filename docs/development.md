@@ -480,9 +480,10 @@ can. A `[[game]]` table there with `stereo = false` leaves its games out. Most g
 `screen_m` is how far away something is when it sits level with the screen, 1 metre by default: raise it
 in a game played from far above. In first person it is 1 metre at most. `off = "<why>"` turns 3D off in a
 game where it can't be right, and the player sees your reason. In a Mono game `without` lists paths to the
-game's own components, each a Behaviour the game leaves on or a renderer feature of URP, that are off while
+game's own components, each a Behaviour the game leaves on, a Renderer or a renderer feature of URP, that are off while
 3D is drawn and inside a VR headset, such as an image effect on the HUD's camera whose picture hides the
-scene. In a Mono game on a newer Unity `hud_cameras` lists paths to the cameras that the game itself has draw
+scene. A path to an array of them, as `GetComponentsInChildren` gives, turns off all of those.
+In a Mono game on a newer Unity `hud_cameras` lists paths to the cameras that the game itself has draw
 into the picture of the player's camera, HUD and all, as a custom pass of HDRP's does. Their canvases then go
 over the picture like any other HUD, in 3D and inside a VR headset.
 
@@ -512,7 +513,7 @@ the eyes of a headset, or at all while 3D is on. It's for a script that has the 
 its own and then puts that on the screen, as a render scale setting may: name both the method that does the one and
 the other.
 `without` is `[stereo]`'s for a VR headset only: for a script that takes the scene's camera off the texture an eye
-is drawn into, for example. A renderer feature of URP is off only as the eyes are drawn, so the game can go on
+is drawn into, for example. A Renderer or a renderer feature of URP is off only as the eyes are drawn, so the game can go on
 switching it itself.
 
 In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, and `off = "<why>"` keeps the

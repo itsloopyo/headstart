@@ -18,8 +18,8 @@ namespace UniversalHeadTracking.Unity.Runtime
     }
 
     /// <summary>
-    /// What a profile names of the game's own to be off for a while, and that is on again after: components, and the
-    /// renderer features of URP, which are switched by isActive and SetActive.
+    /// What a profile names of the game's own to be off for a while, and that is on again after: components, renderers,
+    /// and the renderer features of URP, which are switched by isActive and SetActive.
     /// </summary>
     internal sealed class TurnedOff
     {
@@ -28,8 +28,8 @@ namespace UniversalHeadTracking.Unity.Runtime
         private readonly TypeIndex _types;
         private readonly SaidOnce<string> _said = new SaidOnce<string>();
         private readonly List<MemberPath> _paths;
-        // What each of the paths named when they were last read, null where it is nothing with a switch.
-        private readonly ISwitch[] _named;
+        // What each of the paths named when they were last read, of what has a switch.
+        private readonly List<ISwitch>[] _named;
         private readonly List<ISwitch> _off = new List<ISwitch>();
         // Those of _off that are off because of this and not because the game has them so.
         private readonly List<ISwitch> _held = new List<ISwitch>();
@@ -43,7 +43,8 @@ namespace UniversalHeadTracking.Unity.Runtime
         public TurnedOff(List<MemberPath> paths, string who, string key, string why, IPathRoots roots, TypeIndex types, Func<object, ISwitch> switchOf)
         {
             _paths = paths;
-            _named = new ISwitch[paths.Count];
+            _named = new List<ISwitch>[paths.Count];
+            for (int i = 0; i < _named.Length; i++) _named[i] = new List<ISwitch>();
             _who = who;
             _key = key;
             _why = why;
@@ -58,7 +59,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// </summary>
         public void Find()
         {
-            for (int i = 0; i < _named.Length; i++) _named[i] = Read(_paths[i], _named[i]);
+            for (int i = 0; i < _named.Length; i++) Read(_paths[i], _named[i]);
         }
 
         /// <summary>Turns off each of those that reads on.</summary>
@@ -66,33 +67,65 @@ namespace UniversalHeadTracking.Unity.Runtime
         {
             for (int i = 0; i < _named.Length; i++)
             {
-                ISwitch s = _named[i];
-                if (s != null && !MemberPath.IsNull(s.Thing) && s.On) TurnOff(s, _paths[i]);
+                foreach (ISwitch s in _named[i])
+                {
+                    if (!MemberPath.IsNull(s.Thing) && s.On) TurnOff(s, _paths[i]);
+                }
             }
         }
 
-        private ISwitch Read(MemberPath path, ISwitch had)
+        private void Read(MemberPath path, List<ISwitch> named)
         {
+            int count = 0;
             PathValue v = path.Evaluate(_roots, _types);
             if (!v.Ok)
             {
                 if (_said.Add(path.ToString(), v.Detail)) Log.Line(_who + ": " + _key + " " + path + " unreadable: " + v.Detail);
-                return null;
             }
-            if (had != null && ReferenceEquals(had.Thing, v.Value)) return had;
-            ISwitch s = _switchOf(v.Value);
-            if (s == null && _said.Add("no switch", path.ToString()))
-                Log.Line(_who + ": " + _key + " " + path + " reads a " + v.Value.GetType().FullName + ", neither a Behaviour nor a renderer feature, so it is left as it is");
-            return s;
+            else if (v.Value is Array all)
+            {
+                foreach (object thing in all)
+                {
+                    if (!MemberPath.IsNull(thing) && Keep(path, thing, named, count)) count++;
+                }
+            }
+            else if (Keep(path, v.Value, named, count)) count++;
+            named.RemoveRange(count, named.Count - count);
+        }
+
+        // Has `thing` at `at`, and answers whether it has a switch.
+        private bool Keep(MemberPath path, object thing, List<ISwitch> named, int at)
+        {
+            if (at < named.Count && ReferenceEquals(named[at].Thing, thing)) return true;
+            ISwitch s = _switchOf(thing);
+            if (s == null)
+            {
+                if (_said.Add("no switch", path.ToString()))
+                    Log.Line(_who + ": " + _key + " " + path + " reads a " + thing.GetType().FullName + ", neither a Behaviour, a Renderer nor a renderer feature, so it is left as it is");
+                return false;
+            }
+            if (at < named.Count) named[at] = s;
+            else named.Add(s);
+            return true;
         }
 
         private void TurnOff(ISwitch s, MemberPath path)
         {
             s.On = false;
-            if (!_held.Exists(o => ReferenceEquals(o.Thing, s.Thing))) _held.Add(s);
-            if (_off.Exists(o => ReferenceEquals(o.Thing, s.Thing))) return;
+            if (!Has(_held, s)) _held.Add(s);
+            if (Has(_off, s)) return;
             _off.Add(s);
             Log.Line(_who + ": " + s.Thing.GetType().FullName + " on " + s.Name + " turned off (" + _key + " " + path + "), " + _why);
+        }
+
+        // Every frame for each of them, so without a delegate.
+        private static bool Has(List<ISwitch> all, ISwitch s)
+        {
+            foreach (ISwitch o in all)
+            {
+                if (ReferenceEquals(o.Thing, s.Thing)) return true;
+            }
+            return false;
         }
 
         /// <summary>

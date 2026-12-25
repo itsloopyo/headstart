@@ -64,6 +64,23 @@ namespace UniversalHeadTracking.Unity.Tests
         }
 
         [Fact]
+        public void All_of_an_array_are_turned_off_and_only_those_that_were_on_given_back()
+        {
+            var off = new Effect { On = false };
+            var other = new Effect { On = true };
+            _roots.Found = new object[] { _effect, null, off };
+            Frame();
+            _roots.Found = new object[] { other, _effect, off };
+            Frame();
+            Assert.False(_effect.On);
+            Assert.False(other.On);
+            Assert.Equal(2, _without.Restore());
+            Assert.True(_effect.On);
+            Assert.True(other.On);
+            Assert.False(off.On);
+        }
+
+        [Fact]
         public void One_the_game_turns_back_on_is_turned_off_and_given_back_once()
         {
             Frame();
