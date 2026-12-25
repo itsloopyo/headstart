@@ -1674,6 +1674,11 @@ void TestStereoProfile() {
     CHECK(none.stereo.screenM == 1 && none.stereo.off.empty());
     CHECK(profile::Parse("schema = 1\n[stereo]\nscreen_m = 3.5\n", "far").stereo.screenM == 3.5);
     CHECK(profile::Parse("schema = 1\n[stereo]\noff = \"the HUD is in the scene\"\n", "off").stereo.off == "the HUD is in the scene");
+    CHECK(none.stereo.flatWhile.empty());
+    const profile::Profile menu = profile::Parse("schema = 1\n[stereo]\nflat_while = [\"view_target.CameraComponent\", \"pawn.bInMenu\"]\n", "flat");
+    CHECK(menu.stereo.flatWhile.size() == 2 && menu.stereo.flatWhile[0].text == "view_target.CameraComponent");
+    CHECK(Throws([] { profile::Parse("schema = 1\n[stereo]\nflat_while = [\"actor.x\"]\n", "t"); }));
+    CHECK(Throws([] { profile::RefuseUe3Only(profile::Parse("schema = 1\n[stereo]\nflat_while = [\"world_info.bMenu\"]\n", "t")); }));
     for (const char* bad : {"screen_m = 0", "screen_m = -1", "screen_m = inf", "screen_m = nan", "screen_m = \"1\"", "off = \"\"", "off = \" \"", "off = true", "depth = 1"})
         CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[stereo]\n") + bad + "\n", bad); }));
 }

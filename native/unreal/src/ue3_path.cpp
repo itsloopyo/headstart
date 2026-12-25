@@ -157,6 +157,8 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
     }
     if (!p.cursorUnless.empty())
         throw std::runtime_error("profile " + p.source + ": UE3 has no cursor gate for cursor_unless to stand aside from");
+    if (!p.stereo.flatWhile.empty())
+        throw std::runtime_error("profile " + p.source + ": [stereo] flat_while is UE4's and UE5's; 3D is not drawn on UE3");
     if (!p.cursorGate || !p.viewTargetGate)
         throw std::runtime_error("profile " + p.source + ": [gates] cursor and view_target are UE4's and UE5's engine "
                                  "gates; UE3 has paused alone");

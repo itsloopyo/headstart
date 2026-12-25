@@ -487,6 +487,9 @@ struct Stereo {
     double screenM = 1;
     // Why this game is not drawn in 3D; empty where it is.
     std::string off;
+    // While all of these read truthy the player has no scene of their own, and the game changes the picture it has in a
+    // way that only suits one view: both eyes get that picture.
+    std::vector<ue::Path> flatWhile;
 };
 
 // [vr] (UE4 and UE5): the player inside the game with a VR headset on.

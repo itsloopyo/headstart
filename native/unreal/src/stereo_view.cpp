@@ -932,7 +932,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
             case Trust::Step::Stereo:
                 if (headset) {
                     if (PrepareInside(viewport) && InStep()) slot_ = static_cast<std::size_t>(kDepthSlots + headset_.Draw());
-                } else if (Prepare(viewport, std::nullopt)) {
+                } else if (Prepare(viewport, std::nullopt) && !onePicture_) {
                     plan_ = presenter_.Begin(screenCm_);
                     if (plan_) slot_ = static_cast<std::size_t>(plan_->slot);
                 }

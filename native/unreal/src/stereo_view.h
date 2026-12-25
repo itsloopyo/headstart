@@ -97,6 +97,8 @@ public:
 
     // Game thread, once a frame while VR is up: whether the game is in play. What is not is flat, from the next frame on.
     void InPlay(bool plays) { plays_ = plays; }
+    // Game thread, once a frame: whether the profile has both eyes of 3D see one picture, from the next frame on.
+    void OnePicture(bool one) { onePicture_ = one; }
     void EnginesDraw(std::uintptr_t root) { enginesDraw_ = root; }
     // Game thread: the player stands inside the frame that is drawn, or between two of them, inside the last.
     bool Inside() const { return inside_; }
@@ -309,6 +311,7 @@ private:
     // The player inside the game. Game thread only.
     std::optional<headset::Effects> effects_;
     bool plays_ = false;
+    bool onePicture_ = false;
     bool inside_ = false;
     bool seen_ = false;    // the frame is fit to be
     int lensesSet_ = 0;    // projections that were given this eye's edges

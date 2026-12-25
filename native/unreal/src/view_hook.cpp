@@ -1463,6 +1463,7 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
         if (!heldNow) heldNow = g_gates->HeldBy(controller, cleanLocation, gameRotation);
         return *heldNow;
     };
+    if (player == 0 && g_stereo && g_stereo->Wanted() && !g.profile.stereo.flatWhile.empty()) g_stereo->OnePicture(g_scene->AllTruthy(g.profile.stereo.flatWhile, roots));
     // With VR up the frame is flat, and shown in the headset, which has the head already.
     if (player == 0 && g_headset->Up()) {
         const bool plays = InPlay(heldBy());
@@ -1688,6 +1689,8 @@ void LogProfile() {
               g.profile.viewTargetGate ? "on" : "off", g.profile.gates.size());
     for (const ue::Path& path : g.profile.cursorUnless)
         log::Line("profile: the cursor gate stands aside while %s", path.text.c_str());
+    for (const ue::Path& path : g.profile.stereo.flatWhile)
+        log::Line("profile: 3D shows both eyes the game's one picture while %s", path.text.c_str());
     if (g.profile.playerActor)
         log::Line("profile: where the controller has no pawn, the player is %s", g.profile.playerActor->text.c_str());
     for (const profile::Gate& gate : g.profile.gates) {

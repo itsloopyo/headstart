@@ -85,6 +85,7 @@ void RootPathsAtWorld(profile::Profile& profile) {
         for (ue::Path& path : gate.unlessAny) RootAtWorld(path);
     }
     for (ue::Path& path : profile.cursorUnless) RootAtWorld(path);
+    for (ue::Path& path : profile.stereo.flatWhile) RootAtWorld(path);
     if (profile.playerActor) RootAtWorld(*profile.playerActor);
     if (profile.collision.line) RootAtWorld(profile.collision.line->on);
     for (profile::Follow& f : profile.follows) RootAtWorld(f.component);
