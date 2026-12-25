@@ -131,10 +131,9 @@ private:
         std::uintptr_t object = 0;
         std::int32_t index = -1;
         int width = 0, height = 0;  // of one eye
-        std::uintptr_t rhi = 0;
-        std::size_t getter = 0;
+        ue::HeldTexture texture;
         int looks = 0;
-        bool Ready() const { return getter != 0; }
+        bool Ready() const { return texture.held != 0; }
     };
 
     using CalcFn = void*(__fastcall*)(std::uintptr_t, void*, void*, void*, void*, void*, int);
@@ -150,6 +149,13 @@ private:
     bool Refused();
     void MissedFrame(const std::string& why);
     void Judge(std::optional<std::size_t> slot);
+    // A function to take: by its entry in the player's vtable, or, where it is not virtual, in its own code.
+    struct Place {
+        std::size_t detour;
+        std::optional<std::size_t> slot;
+        std::uintptr_t function;
+    };
+    std::vector<Place> CalcPlaces(std::span<void* const> frames);
     bool PutCalcBack();
     bool PutLensBack();
     bool HoldsView() const { return calcEntry_ || kept_.Any(); }
@@ -158,7 +164,9 @@ private:
     bool InStep();
     // `eye` is the size of one eye's picture, or nothing for the window's own.
     bool Prepare(void* viewport, std::optional<std::array<int, 2>> eye);
+    std::uintptr_t Spawn(std::uintptr_t cls, std::uintptr_t outer);
     std::uintptr_t MakeSpare();
+    void MakeResource(std::uintptr_t canvasTarget);
     std::uintptr_t NewTarget(std::uintptr_t outer, std::int32_t width, std::int32_t height, std::uint8_t format);
     void MakeTarget(int width, int height);
     void LookForTexture();
@@ -195,7 +203,11 @@ private:
     static std::uintptr_t __fastcall LensDetour(std::uintptr_t player, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e,
                                                 std::uintptr_t f, std::uintptr_t g, std::uintptr_t h);
     static LensFn LensDetourAt(std::size_t i);
+    using TextureFn = const void*(__fastcall*)(const void*);
+    template <std::size_t Slot>
     static const void* __fastcall TextureDetour(const void* viewport);
+    static TextureFn TextureDetourAt(std::size_t slot);
+    static const void* AnswerTexture(const void* viewport, std::size_t getter);
     static bool ComposeFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark);
     static bool ComposeFrame12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
 
@@ -232,7 +244,11 @@ private:
     std::uint8_t format_ = 0;
     std::uint8_t readable_ = 0;
     cu::ScriptFunction spawn_, makeTarget_, readPixel_, getSetting_, getText_, command_, takesHdr_;
+    // CanvasRenderTarget2D, where the engine has no KismetRenderingLibrary (before 4.13), and 0 where it has one.
+    std::uintptr_t canvas_ = 0, updateTarget_ = 0;
+    std::array<std::int32_t, 3> canvasFields_{};
     std::uintptr_t statics_ = 0, rendering_ = 0, playerClass_ = 0;
+    std::vector<std::uintptr_t> plainClient_;  // the engine's own GameViewportClient, whose Draw a game's may call
     std::uintptr_t userSettings_ = 0;  // 0 where the engine does not say whether the screen takes HDR
     std::uintptr_t system_ = 0;  // 0 where the engine does not say what its settings are
     bool holds_ = false;         // they can be held
@@ -244,8 +260,8 @@ private:
     std::uintptr_t client_ = 0;   // its viewport client, which outlives it, for the world the engine's commands ask for
     std::int32_t clientIndex_ = -1;
     std::size_t calc_ = 0;          // the one of calcs_ that is in calcEntry_
-    std::uintptr_t calcEntry_ = 0;  // the vtable entry that points at our detour, or 0
-    std::size_t calcSlot_ = 0;      // where in the vtable that is
+    std::uintptr_t calcEntry_ = 0;  // the vtable entry that points at our detour, or the function that has it, or 0
+    std::optional<std::size_t> calcSlot_;  // where in the vtable that is, or nothing for a function with a detour in its own code
     // The vtable as it was before that: a look through it ends at the first entry that is not the module's.
     std::vector<std::uintptr_t> playerFunctions_;
     std::uintptr_t calcSaid_ = 0;
@@ -290,6 +306,7 @@ private:
     int lensMisses_ = 0;   // eyes in a row whose projection was not seen
     std::size_t lens_ = 0;           // the one of lenses_ that is in lensEntry_
     std::uintptr_t lensEntry_ = 0;   // the vtable entry that points at our detour, or 0
+    bool lensInPlace_ = false;       // the function itself has it
     bool lensRight_ = false;         // a projection has come through it
     std::unordered_set<std::uintptr_t> notLens_;
 };

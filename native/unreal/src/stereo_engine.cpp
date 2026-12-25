@@ -103,18 +103,32 @@ std::vector<std::uintptr_t> ObjectsIn(const Memory& mem, const ModuleMap& module
     return out;
 }
 
-std::size_t FindRenderTargetGetter(const Memory& mem, const ModuleMap& module, std::uintptr_t resource, std::size_t span, std::uintptr_t rhi) {
-    constexpr std::array<std::uint8_t, 5> kFieldAddress{0x48, 0x8D, 0x41, 0x08, 0xC3};  // lea rax,[rcx+8]; ret
-    constexpr std::size_t kSlots = 5;
+std::optional<HeldTexture> FindHeldTexture(const Memory& mem, const ModuleMap& module, std::uintptr_t resource, std::size_t span,
+                                           const std::function<bool(std::uintptr_t)>& is) {
+    constexpr std::array<std::uint8_t, 5> kField{0x48, 0x8D, 0x41, 0x08, 0xC3};  // lea rax,[rcx+8]; ret
+    // mov rax,[rcx+8]; test rax,rax; je past the end; add rax,N; ret
+    constexpr std::array<std::uint8_t, 12> kInside{0x48, 0x8B, 0x41, 0x08, 0x48, 0x85, 0xC0, 0x74, 0x05, 0x48, 0x83, 0xC0};
+    constexpr std::size_t kPlainSlots = 5;
     for (std::size_t at = 8; at + 16 <= span; at += 8) {
-        const std::uintptr_t vtable = mem.Ptr(resource + at);
-        if (!module.InModule(vtable) || mem.Ptr(resource + at + 8) != rhi) continue;
-        for (std::size_t slot = 1; slot < kSlots; ++slot) {
+        const std::uintptr_t vtable = mem.Ptr(resource + at), held = mem.Ptr(resource + at + 8);
+        if (!module.InModule(vtable) || !HasVtable(mem, module, held)) continue;
+        std::vector<TextureGetter> field, inside;
+        for (std::size_t slot = 1; slot < kTextureGetters; ++slot) {
             const std::uintptr_t fn = mem.Ptr(vtable + slot * 8);
-            if (module.InCode(fn) && mem.Or0<std::array<std::uint8_t, 5>>(fn) == kFieldAddress) return slot;
+            if (!module.InCode(fn)) continue;
+            const auto code = mem.Or0<std::array<std::uint8_t, 14>>(fn);
+            if (std::equal(kField.begin(), kField.end(), code.begin())) field.push_back({slot, std::nullopt});
+            else if (std::equal(kInside.begin(), kInside.end(), code.begin()) && code[13] == 0xC3) inside.push_back({slot, code[12]});
         }
+        if (!inside.empty()) {
+            const std::uintptr_t texture = mem.Ptr(held + *inside.front().into);
+            if (!HasVtable(mem, module, texture) || !is(texture)) continue;
+            inside.insert(inside.end(), field.begin(), field.end());
+            return HeldTexture{held, texture, std::move(inside)};
+        }
+        if (!field.empty() && field.front().slot < kPlainSlots && is(held)) return HeldTexture{held, held, {field.front()}};
     }
-    return 0;
+    return std::nullopt;
 }
 
 }  // namespace uht::ue

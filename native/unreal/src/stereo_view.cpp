@@ -84,7 +84,8 @@ struct alignas(16) StandInViewport {
     std::uint8_t bytes[kCopied];
     // The word before a vtable is its class's type information.
     std::array<std::uintptr_t, ue::kMaxVtable + 1> vtable;
-    std::uintptr_t texture;  // the FRHITexture*, which the engine takes by reference
+    std::uintptr_t held;  // what the eyes' render target holds, which the engine takes by reference
+    std::array<const void*, ue::kTextureGetters> answers;  // by slot of the getters in `vtable`
 };
 std::array<StandInViewport, stereo::PresenterD3D11::kSlots + headset::Headset::kSlots> g_standIns;
 
@@ -132,6 +133,37 @@ ComPtr<ID3D12Resource> ResourceIn(const cameraunlock::memory::Memory& mem, std::
     return nullptr;
 }
 
+// Where a CanvasRenderTarget2D has its width, its height and its format.
+std::array<std::int32_t, 3> CanvasFields(const cu::Reflection& refl, std::uintptr_t canvas) {
+    std::array<std::int32_t, 3> at{};
+    constexpr std::array<std::pair<const char*, int>, 3> kFields{{{"SizeX", 4}, {"SizeY", 4}, {"OverrideFormat", 1}}};
+    for (std::size_t i = 0; i < at.size(); ++i) {
+        const auto field = refl.Find(canvas, kFields[i].first);
+        if (!field || field->size != kFields[i].second)
+            throw std::runtime_error(std::string("CanvasRenderTarget2D has no ") + kFields[i].first + " that can be set");
+        at[i] = field->offset;
+    }
+    return at;
+}
+
+// Puts `detour` into the code of a function that is called by its address. Answers what calls the function past it.
+std::uintptr_t DetourInPlace(std::uintptr_t function, void* detour, std::uintptr_t round, const char* name) {
+    if (round) return round;
+    hooks::InitializeHooksOrThrow();
+    void* past = nullptr;
+    const hooks::HookStatus s = hooks::HookManager::Instance().CreateHook(reinterpret_cast<void*>(function), detour, &past);
+    if (s != hooks::HookStatus::Ok) throw std::runtime_error(std::format("no detour on {}: {}", name, hooks::HookStatusToString(s)));
+    return reinterpret_cast<std::uintptr_t>(past);
+}
+
+// Answers why it was not switched, or nothing.
+std::string SwitchInPlace(std::uintptr_t function, bool on, const char* name) {
+    auto& manager = hooks::HookManager::Instance();
+    const hooks::HookStatus s = on ? manager.EnableHook(reinterpret_cast<void*>(function)) : manager.DisableHook(reinterpret_cast<void*>(function));
+    if (s == hooks::HookStatus::Ok) return {};
+    return std::format("the detour on {} was not switched {}: {}", name, on ? "on" : "off", hooks::HookStatusToString(s));
+}
+
 HMODULE Self() {
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -152,10 +184,12 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
     if (!shareAt_) throw std::runtime_error(why);
     const auto found = d_.objects.FindPaths({"/Script/Engine.LocalPlayer", "/Script/Engine.Default__GameplayStatics",
                                              "/Script/Engine.Default__KismetRenderingLibrary", "/Script/Engine.TextureRenderTarget2D",
-                                             "/Script/Engine.PlayerCameraManager", "/Script/Engine.PlayerController"});
+                                             "/Script/Engine.PlayerCameraManager", "/Script/Engine.PlayerController",
+                                             "/Script/Engine.CanvasRenderTarget2D"});
     playerClass_ = found[0], statics_ = found[1], rendering_ = found[2];
+    if (const std::uintptr_t plain = d_.objects.FindPath("/Script/Engine.Default__GameViewportClient")) plainClient_ = {plain};
     if (!statics_) throw std::runtime_error("GameplayStatics is not loaded");
-    if (!rendering_ || !found[3]) throw std::runtime_error("this engine version makes no render targets for script");
+    if (!found[3] || (!rendering_ && !found[6])) throw std::runtime_error("this engine version makes no render targets for script");
     const auto client = playerClass_ ? refl.Find(playerClass_, "ViewportClient") : std::nullopt;
     if (!client) throw std::runtime_error("LocalPlayer has no ViewportClient that can be found");
     viewportClient_ = client->offset;
@@ -178,10 +212,6 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
         for (const char* p : {"WorldContextObject", "SpecificPlayer"}) command_.Param(p, 8);
         command_.Param("Command", sizeof(EngineString));
         system_ = d_.objects.FindPath("/Script/Engine.Default__KismetSystemLibrary");
-        readPixel_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetRenderingLibrary:ReadRenderTargetPixel");
-        for (const char* p : {"WorldContextObject", "TextureRenderTarget"}) readPixel_.Param(p, 8);
-        for (const char* p : {"X", "Y"}) readPixel_.Param(p, 4);
-        readable_ = cu::EnumByte(d_.objects, "/Script/Engine.ETextureRenderTargetFormat", "RTF_RGBA8");
         holds_ = system_ != 0;
     } catch (const std::exception& e) {
         log::Line("3d: this engine's settings stay as the game has them, and things may be missing from one eye: %s", e.what());
@@ -203,11 +233,23 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
     }
     spawn_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.GameplayStatics:SpawnObject");
     for (const char* p : {"ObjectClass", "Outer", "ReturnValue"}) spawn_.Param(p, 8);
-    makeTarget_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetRenderingLibrary:CreateRenderTarget2D");
-    for (const char* p : {"WorldContextObject", "ReturnValue"}) makeTarget_.Param(p, 8);
-    for (const char* p : {"Width", "Height"}) makeTarget_.Param(p, 4);
-    makeTarget_.Param("Format", 1);
-    format_ = cu::EnumByte(d_.objects, "/Script/Engine.ETextureRenderTargetFormat", "RTF_RGB10A2");
+    if (rendering_) {
+        makeTarget_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetRenderingLibrary:CreateRenderTarget2D");
+        for (const char* p : {"WorldContextObject", "ReturnValue"}) makeTarget_.Param(p, 8);
+        for (const char* p : {"Width", "Height"}) makeTarget_.Param(p, 4);
+        makeTarget_.Param("Format", 1);
+        format_ = cu::EnumByte(d_.objects, "/Script/Engine.ETextureRenderTargetFormat", "RTF_RGB10A2");
+        readPixel_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetRenderingLibrary:ReadRenderTargetPixel");
+        for (const char* p : {"WorldContextObject", "TextureRenderTarget"}) readPixel_.Param(p, 8);
+        for (const char* p : {"X", "Y"}) readPixel_.Param(p, 4);
+        readable_ = cu::EnumByte(d_.objects, "/Script/Engine.ETextureRenderTargetFormat", "RTF_RGBA8");
+    } else {
+        canvas_ = found[6];
+        canvasFields_ = CanvasFields(refl, canvas_);
+        updateTarget_ = d_.objects.FindPath("/Script/Engine.CanvasRenderTarget2D:UpdateResource");
+        if (!updateTarget_) throw std::runtime_error("this engine version makes no render targets for script");
+        format_ = readable_ = cu::EnumByte(d_.objects, "/Script/CoreUObject.EPixelFormat", "PF_A2B10G10R10");
+    }
     g_stereo = this;
 }
 
@@ -237,7 +279,7 @@ void Stereo::MissedFrame(const std::string& why) {
 
 template <std::size_t N>
 void* __fastcall Stereo::CalcDetour(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
-    return g_stereo->Calc(reinterpret_cast<CalcFn>(g_stereo->calcs_.Of(N)), player, family, location, rotation, viewport, drawer, pass);
+    return g_stereo->Calc(reinterpret_cast<CalcFn>(g_stereo->calcs_.Call(N)), player, family, location, rotation, viewport, drawer, pass);
 }
 
 Stereo::CalcFn Stereo::CalcDetourAt(std::size_t i) {
@@ -247,47 +289,82 @@ Stereo::CalcFn Stereo::CalcDetourAt(std::size_t i) {
     return kDetours[i];
 }
 
+// The functions on the stack that may be CalcSceneView, likeliest first.
+std::vector<Stereo::Place> Stereo::CalcPlaces(std::span<void* const> frames) {
+    std::vector<std::uintptr_t> roots;
+    for (void* const f : frames) roots.push_back(code_.RootOf(reinterpret_cast<std::uintptr_t>(f)));
+    std::size_t outer = roots.size();
+    for (std::size_t i = 0; i < roots.size(); ++i)
+        if (d_.renderFunctions.count(roots[i])) outer = i;
+    if (outer == roots.size()) return {};
+    std::vector<Place> places;
+    const auto add = [&](std::optional<std::size_t> slot, std::uintptr_t function) {
+        const std::optional<std::size_t> detour = calcs_.DetourFor(function);
+        if (detour) places.push_back({*detour, slot, function});
+        else NotNow("too many functions were taken for the one that works out the player's view");
+    };
+    const auto slotOf = [&](std::uintptr_t function) -> std::optional<std::size_t> {
+        for (std::size_t slot = 0; slot < playerFunctions_.size(); ++slot)
+            if (playerFunctions_[slot] == function || code_.RootOf(playerFunctions_[slot]) == function) return slot;
+        return std::nullopt;
+    };
+    if (const auto slot = slotOf(roots[outer])) add(slot, playerFunctions_[*slot]);
+    // Edith Finch (4.12): none of the player's view functions is virtual.
+    for (const std::uintptr_t function : UnderDraw(std::span(roots).subspan(outer)))
+        if (!slotOf(function) && !ue::FindBaseVirtual(*d_.objects.mem, code_, code_.Map(), plainClient_, function)) add(std::nullopt, function);
+    return places;
+}
+
 void Stereo::See(std::uintptr_t player) {
     if (calcEntry_ || !Wanted() || !calcLooks_.Next(true)) return;
     if (calcLooks_.Late()) NotNow("the function that works out the player's view was not found");
     const cameraunlock::memory::Memory& mem = *d_.objects.mem;
     void* frames[kStackDepth];
     const USHORT n = RtlCaptureStackBackTrace(0, kStackDepth, frames, nullptr);
-    std::uintptr_t outer = 0;
-    for (USHORT i = 0; i < n; ++i) {
-        const std::uintptr_t root = code_.RootOf(reinterpret_cast<std::uintptr_t>(frames[i]));
-        if (d_.renderFunctions.count(root)) outer = root;
-    }
-    if (!outer) return;
     const std::uintptr_t vtable = mem.Ptr(player);
-    std::vector<std::uintptr_t> functions = ue::VtableEntries(mem, code_.Map(), vtable);
-    for (std::size_t i = 0; i < functions.size(); ++i) {
-        if (functions[i] != outer && code_.RootOf(functions[i]) != outer) continue;
-        const std::optional<std::size_t> detour = calcs_.DetourFor(functions[i]);
-        if (!detour) return NotNow("too many functions were taken for the one that works out the player's view");
-        // Found, though it is not taken yet.
-        if (!candidates_.Takes(*detour, GetTickCount64())) return calcLooks_.Again();
-        try {
-            player_ = player;
-            playerIndex_ = ReadAt<std::int32_t>(player + cu::kUObjectIndex);
-            client_ = ReadAt<std::uintptr_t>(player + viewportClient_);
-            clientIndex_ = client_ ? ReadAt<std::int32_t>(client_ + cu::kUObjectIndex) : -1;
-            calc_ = *detour;
-            calcEntry_ = vtable + i * 8;
-            hooks::SwapSlot(reinterpret_cast<void**>(calcEntry_), reinterpret_cast<void*>(CalcDetourAt(calc_)), "LocalPlayer's CalcSceneView");
-        } catch (const std::exception& e) {
-            if (ReadAt<std::uintptr_t>(calcEntry_) != reinterpret_cast<std::uintptr_t>(CalcDetourAt(calc_))) calcEntry_ = 0;
-            return Refuse(e.what());
-        }
-        calcSlot_ = i * 8;
-        playerFunctions_ = std::move(functions);
-        frames_.Taken(GetTickCount64());
+    playerFunctions_ = ue::VtableEntries(mem, code_.Map(), vtable);
+    const std::vector<Place> places = CalcPlaces({frames, n});
+    const auto takes = std::ranges::find_if(places, [&](const Place& p) { return candidates_.Takes(p.detour, GetTickCount64()); });
+    if (takes == places.end()) {
+        // Found, though none is taken yet.
+        if (!places.empty()) calcLooks_.Again();
         return;
     }
+    constexpr const char* kName = "LocalPlayer's CalcSceneView";
+    void* const detour = reinterpret_cast<void*>(CalcDetourAt(takes->detour));
+    player_ = player;
+    playerIndex_ = ReadAt<std::int32_t>(player + cu::kUObjectIndex);
+    client_ = ReadAt<std::uintptr_t>(player + viewportClient_);
+    clientIndex_ = client_ ? ReadAt<std::int32_t>(client_ + cu::kUObjectIndex) : -1;
+    calc_ = takes->detour;
+    calcSlot_ = takes->slot;
+    try {
+        if (calcSlot_) {
+            calcEntry_ = vtable + *calcSlot_ * 8;
+            hooks::SwapSlot(reinterpret_cast<void**>(calcEntry_), detour, kName);
+        } else {
+            calcs_.SetRound(calc_, DetourInPlace(takes->function, detour, calcs_.Round(calc_), kName));
+            if (const std::string why = SwitchInPlace(takes->function, true, kName); !why.empty()) throw std::runtime_error(why);
+            calcEntry_ = takes->function;
+        }
+    } catch (const std::exception& e) {
+        if (!calcSlot_ || ReadAt<std::uintptr_t>(calcEntry_) != reinterpret_cast<std::uintptr_t>(detour)) calcEntry_ = 0;
+        return Refuse(e.what());
+    }
+    frames_.Taken(GetTickCount64());
 }
 
 bool Stereo::PutCalcBack() {
     if (!calcEntry_) return true;
+    if (!calcSlot_) {
+        if (const std::string why = SwitchInPlace(calcEntry_, false, "LocalPlayer's CalcSceneView"); !why.empty()) {
+            if (!std::exchange(saidStuck_, true)) log::Line("3d: %s", why.c_str());
+            return false;
+        }
+        calcEntry_ = 0;
+        calcLooks_.Again();
+        return true;
+    }
     const std::vector<std::uintptr_t> left =
         PutEntriesBack({calcEntry_}, reinterpret_cast<std::uintptr_t>(CalcDetourAt(calc_)), calcs_.Of(calc_), "LocalPlayer's CalcSceneView",
                        [&](const std::string& why) {
@@ -302,7 +379,7 @@ bool Stereo::PutCalcBack() {
 template <std::size_t N>
 std::uintptr_t __fastcall Stereo::LensDetour(std::uintptr_t player, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e,
                                              std::uintptr_t f, std::uintptr_t g, std::uintptr_t h) {
-    const std::uintptr_t answer = reinterpret_cast<LensFn>(g_stereo->lenses_.Of(N))(player, b, c, d, e, f, g, h);
+    const std::uintptr_t answer = reinterpret_cast<LensFn>(g_stereo->lenses_.Call(N))(player, b, c, d, e, f, g, h);
     g_stereo->SetLens({b, c, d});
     return answer;
 }
@@ -324,32 +401,53 @@ void Stereo::LookForLens() {
     void* frames[kStackDepth];
     const USHORT n = RtlCaptureStackBackTrace(0, kStackDepth, frames, nullptr);
     std::optional<std::size_t> found;
+    std::uintptr_t plain = 0;
     for (USHORT i = 0; i < n; ++i) {
         const std::uintptr_t root = code_.RootOf(reinterpret_cast<std::uintptr_t>(frames[i]));
         if (!root) continue;
         if (root == calc || root == calcRoot) break;
+        if (!notLens_.contains(root)) plain = root;
         for (std::size_t slot = 0; slot < functions.size(); ++slot)
-            if (slot * 8 != calcSlot_ && !notLens_.contains(functions[slot]) && (functions[slot] == root || code_.RootOf(functions[slot]) == root)) {
+            if (slot != calcSlot_ && !notLens_.contains(functions[slot]) && (functions[slot] == root || code_.RootOf(functions[slot]) == root)) {
                 found = slot;
                 break;
             }
     }
-    if (!found) return;
-    const std::optional<std::size_t> detour = lenses_.DetourFor(functions[*found]);
+    // Where CalcSceneView is not virtual, this is not either.
+    lensInPlace_ = !found && !calcSlot_;
+    if (!found && !(lensInPlace_ && plain)) return;
+    const std::uintptr_t function = found ? functions[*found] : plain;
+    const std::optional<std::size_t> detour = lenses_.DetourFor(function);
     if (!detour) return headset_.CannotBe("too many functions were taken for the one that works out the player's projection");
+    constexpr const char* kName = "LocalPlayer's GetProjectionData";
+    void* const ours = reinterpret_cast<void*>(LensDetourAt(*detour));
     lens_ = *detour;
-    lensEntry_ = mem.Ptr(player_) + *found * 8;
     lensRight_ = false;
     try {
-        hooks::SwapSlot(reinterpret_cast<void**>(lensEntry_), reinterpret_cast<void*>(LensDetourAt(lens_)), "LocalPlayer's GetProjectionData");
+        if (found) {
+            lensEntry_ = mem.Ptr(player_) + *found * 8;
+            hooks::SwapSlot(reinterpret_cast<void**>(lensEntry_), ours, kName);
+        } else {
+            lenses_.SetRound(lens_, DetourInPlace(function, ours, lenses_.Round(lens_), kName));
+            if (const std::string why = SwitchInPlace(function, true, kName); !why.empty()) throw std::runtime_error(why);
+            lensEntry_ = function;
+        }
     } catch (const std::exception& e) {
-        if (ReadAt<std::uintptr_t>(lensEntry_) != reinterpret_cast<std::uintptr_t>(LensDetourAt(lens_))) lensEntry_ = 0;
+        if (lensInPlace_ || ReadAt<std::uintptr_t>(lensEntry_) != reinterpret_cast<std::uintptr_t>(ours)) lensEntry_ = 0;
         headset_.CannotBe(e.what());
     }
 }
 
 bool Stereo::PutLensBack() {
     if (!lensEntry_) return true;
+    if (lensInPlace_) {
+        if (const std::string why = SwitchInPlace(lensEntry_, false, "LocalPlayer's GetProjectionData"); !why.empty()) {
+            if (!std::exchange(saidStuck_, true)) log::Line("3d: %s", why.c_str());
+            return false;
+        }
+        lensEntry_ = 0;
+        return true;
+    }
     const std::vector<std::uintptr_t> left =
         PutEntriesBack({lensEntry_}, reinterpret_cast<std::uintptr_t>(LensDetourAt(lens_)), lenses_.Of(lens_), "LocalPlayer's GetProjectionData",
                        [&](const std::string& why) {
@@ -384,11 +482,7 @@ std::uintptr_t Stereo::MakeSpare() {
     const std::optional<ue::ViewStateSlot> slot = ue::FindViewState(mem, code_.Map(), player_, from, playerSize_);
     if (!slot) throw std::runtime_error("the player's view state was not found in LocalPlayer");
     viewState_ = *slot;
-    cu::ScriptFunction::Frame f(spawn_);
-    f.Set("ObjectClass", playerClass_);
-    f.Set("Outer", d_.objects.Outer(player_));
-    f.Call(statics_);
-    const std::uintptr_t spare = f.Get<std::uintptr_t>("ReturnValue");
+    const std::uintptr_t spare = Spawn(playerClass_, d_.objects.Outer(player_));
     if (!spare) throw std::runtime_error("the engine made no second LocalPlayer for the right eye's view state");
     fresh_ = kFreshFrames;
     // It has a world through its viewport client, which the engine asks for before it makes a render target.
@@ -396,7 +490,30 @@ std::uintptr_t Stereo::MakeSpare() {
     return spare;
 }
 
+std::uintptr_t Stereo::Spawn(std::uintptr_t cls, std::uintptr_t outer) {
+    cu::ScriptFunction::Frame f(spawn_);
+    f.Set("ObjectClass", cls);
+    f.Set("Outer", outer);
+    f.Call(statics_);
+    return f.Get<std::uintptr_t>("ReturnValue");
+}
+
+// The engine's texture for a CanvasRenderTarget2D of the size and format it has by now.
+void Stereo::MakeResource(std::uintptr_t canvasTarget) {
+    using ProcessEvent = void(__fastcall*)(std::uintptr_t, std::uintptr_t, void*);
+    reinterpret_cast<ProcessEvent>(d_.processEvent)(canvasTarget, updateTarget_, nullptr);
+}
+
 std::uintptr_t Stereo::NewTarget(std::uintptr_t outer, std::int32_t width, std::int32_t height, std::uint8_t format) {
+    if (canvas_) {
+        const std::uintptr_t target = Spawn(canvas_, outer);
+        if (!target) return 0;
+        *reinterpret_cast<std::int32_t*>(target + canvasFields_[0]) = width;
+        *reinterpret_cast<std::int32_t*>(target + canvasFields_[1]) = height;
+        *reinterpret_cast<std::uint8_t*>(target + canvasFields_[2]) = format;
+        MakeResource(target);
+        return target;
+    }
     cu::ScriptFunction::Frame f(makeTarget_);
     f.Set("WorldContextObject", outer);
     f.Set("Width", width);
@@ -445,16 +562,13 @@ void Stereo::LookForTexture() {
     const cameraunlock::memory::Memory& mem = *d_.objects.mem;
     if (++target_.looks > kTextureLooks) throw std::runtime_error("the eyes' render target has no Direct3D texture that can be found");
     for (const std::uintptr_t resource : ue::ObjectsIn(mem, code_.Map(), target_.object, targetSize_)) {
-        for (const std::uintptr_t rhi : ue::ObjectsIn(mem, code_.Map(), resource, kResourceSpan)) {
-            const std::size_t getter = ue::FindRenderTargetGetter(mem, code_.Map(), resource, kResourceSpan, rhi);
-            if (!getter || !WatchTexture(rhi)) continue;
-            target_.rhi = rhi;
-            target_.getter = getter;
-            HoldSettings();
-            log::Line("3d: both eyes are drawn into one picture of %d x %d (GetRenderTargetTexture is virtual %zu)", target_.width * 2,
-                      target_.height, getter);
-            return;
-        }
+        const auto held = ue::FindHeldTexture(mem, code_.Map(), resource, kResourceSpan, [&](std::uintptr_t rhi) { return WatchTexture(rhi); });
+        if (!held) continue;
+        target_.texture = *held;
+        HoldSettings();
+        log::Line("3d: both eyes are drawn into one picture of %d x %d (GetRenderTargetTexture is virtual %zu%s)", target_.width * 2,
+                  target_.height, held->getters.front().slot, held->held == held->texture ? "" : ", from the pooled target it is in");
+        return;
     }
 }
 
@@ -526,6 +640,11 @@ bool Stereo::Finish() {
     const std::uintptr_t context = cu::Live(d_.objects, client_, clientIndex_) ? client_ : 0;
     const std::uintptr_t picture = context ? NewTarget(context, 1, 1, readable_) : 0;
     if (!picture) return false;
+    if (canvas_) {
+        // The engine does the same before it frees a texture's resource, which it does here to make it anew.
+        MakeResource(picture);
+        return true;
+    }
     cu::ScriptFunction::Frame f(readPixel_);
     f.Set("WorldContextObject", context);
     f.Set("TextureRenderTarget", picture);
@@ -585,15 +704,30 @@ void* Stereo::StandIn(int slot, void* viewport) {
     if (!mem.Get(vtable - 8, s.vtable[0])) throw std::runtime_error("the game's viewport has no vtable that reads");
     const std::vector<std::uintptr_t> functions = ue::VtableEntries(mem, code_.Map(), vtable);
     std::copy(functions.begin(), functions.end(), s.vtable.begin() + 1);
-    if (functions.size() <= target_.getter) throw std::runtime_error("the game's viewport has a vtable that is too short");
-    s.vtable[1 + target_.getter] = reinterpret_cast<std::uintptr_t>(&TextureDetour);
-    s.texture = target_.rhi;
+    if (functions.size() < ue::kTextureGetters) throw std::runtime_error("the game's viewport has a vtable that is too short");
+    s.held = target_.texture.held;
+    for (const ue::TextureGetter& g : target_.texture.getters) {
+        s.vtable[1 + g.slot] = reinterpret_cast<std::uintptr_t>(TextureDetourAt(g.slot));
+        s.answers[g.slot] = g.into ? reinterpret_cast<const void*>(s.held + *g.into) : &s.held;
+    }
     *reinterpret_cast<std::uintptr_t*>(s.bytes) = reinterpret_cast<std::uintptr_t>(&s.vtable[1]);
     *reinterpret_cast<std::array<std::int32_t, 2>*>(s.bytes + *sizeAt_) = {target_.width * 2, target_.height};
     return s.bytes;
 }
 
+template <std::size_t Slot>
 const void* __fastcall Stereo::TextureDetour(const void* viewport) {
+    return AnswerTexture(viewport, Slot);
+}
+
+Stereo::TextureFn Stereo::TextureDetourAt(std::size_t slot) {
+    static constexpr auto kDetours = []<std::size_t... N>(std::index_sequence<N...>) {
+        return std::array<TextureFn, sizeof...(N)>{&TextureDetour<N>...};
+    }(std::make_index_sequence<ue::kTextureGetters>());
+    return kDetours[slot];
+}
+
+const void* Stereo::AnswerTexture(const void* viewport, std::size_t getter) {
     for (std::size_t i = 0; i < g_standIns.size(); ++i) {
         if (viewport != g_standIns[i].bytes) continue;
         const int slot = static_cast<int>(i);
@@ -603,7 +737,7 @@ const void* __fastcall Stereo::TextureDetour(const void* viewport) {
             g_stereo->coming_.Asked(slot, GetCurrentThreadId());
             g_stereo->split12_.Drew(slot, g_stereo->wipes_[i].load(std::memory_order_relaxed));
         }
-        return &g_standIns[i].texture;
+        return g_standIns[i].answers[getter];
     }
     std::abort();  // the vtable is on the stand-ins only
 }
@@ -786,8 +920,9 @@ void Stereo::Judge(std::optional<std::size_t> slot) {
         case After::Right:
             candidates_.Showed(calc_);
             if (const std::uintptr_t calc = calcs_.Of(calc_); std::exchange(calcSaid_, calc) != calc)
-                log::Line("3d: LocalPlayer's CalcSceneView at RVA 0x%llx (slot 0x%zx) works out both eyes' views",
-                          static_cast<unsigned long long>(calc - code_.Map().base), calcSlot_);
+                log::Line("3d: LocalPlayer's CalcSceneView at RVA 0x%llx (%s) works out both eyes' views",
+                          static_cast<unsigned long long>(calc - code_.Map().base),
+                          calcSlot_ ? std::format("slot 0x{:x}", *calcSlot_ * 8).c_str() : "not virtual");
             break;
     }
 }

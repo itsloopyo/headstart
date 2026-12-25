@@ -1790,15 +1790,42 @@ void TestStereoEngine() {
     a.Put(resource + 0x28, player);
     a.Put(resource + 0x30, rhi);
     CHECK((ObjectsIn(a, a.module, resource, 0x100) == std::vector<std::uintptr_t>{rhi, player}));
-    CHECK(FindRenderTargetGetter(a, a.module, resource, 0x100, rhi) == 0);
+    const auto isRhi = [&](std::uintptr_t p) { return p == rhi; };
+    const auto textureOf = [&](std::uintptr_t in) { return FindHeldTexture(a, a.module, in, 0x100, isRhi); };
+    CHECK(!textureOf(resource));
     const std::uintptr_t getter = a.Function({0x48, 0x8D, 0x41, 0x08, 0xC3}), targetVt = a.Data(0x40);
     a.Put(targetVt, std::array<std::uintptr_t, 4>{fn, fn, getter, fn});
     a.Put(resource + 0x60, targetVt);
-    CHECK(FindRenderTargetGetter(a, a.module, resource, 0x100, rhi) == 0);
+    CHECK(!textureOf(resource));
+    a.Put(resource + 0x68, player);
+    CHECK(!textureOf(resource));
     a.Put(resource + 0x68, rhi);
-    CHECK(FindRenderTargetGetter(a, a.module, resource, 0x100, rhi) == 2);
-    a.Put(targetVt, std::array<std::uintptr_t, 4>{fn, getter, fn, fn});
-    CHECK(FindRenderTargetGetter(a, a.module, resource, 0x100, rhi) == 1);
+    auto t = textureOf(resource);
+    CHECK(t && t->held == rhi && t->texture == rhi && t->getters.size() == 1 && t->getters[0].slot == 2 && !t->getters[0].into);
+    a.Put(targetVt, std::array<std::uintptr_t, 4>{fn, getter, getter, fn});
+    t = textureOf(resource);
+    CHECK(t && t->getters.size() == 1 && t->getters[0].slot == 1);
+    // In slot 5 the field of Epic's engine is something else.
+    a.Put(targetVt, std::array<std::uintptr_t, 6>{fn, fn, fn, fn, fn, getter});
+    CHECK(!textureOf(resource));
+
+    // Edith Finch's engine (4.12) holds a pooled target there, with the texture at +8 and again at +10h.
+    const auto fieldInside = [&](std::uint8_t at) {
+        return a.Function({0x48, 0x8B, 0x41, 0x08, 0x48, 0x85, 0xC0, 0x74, 0x05, 0x48, 0x83, 0xC0, at, 0xC3});
+    };
+    const std::uintptr_t pooled = object(0x40), toDraw = fieldInside(8);
+    a.Put(resource + 0x68, pooled);
+    a.Put(targetVt, std::array<std::uintptr_t, 6>{fn, toDraw, toDraw, fieldInside(0x10), fn, getter});
+    CHECK(!textureOf(resource));
+    a.Put(pooled + 8, rhi);
+    a.Put(pooled + 0x10, rhi);
+    t = textureOf(resource);
+    CHECK(t && t->held == pooled && t->texture == rhi && t->getters.size() == 4);
+    if (t && t->getters.size() == 4) {
+        const std::array<std::pair<std::size_t, int>, 4> expected{{{1, 8}, {2, 8}, {3, 0x10}, {5, -1}}};
+        for (std::size_t i = 0; i < 4; ++i)
+            CHECK(t->getters[i].slot == expected[i].first && (t->getters[i].into ? *t->getters[i].into : -1) == expected[i].second);
+    }
 }
 
 void TestAbsentProfile() {

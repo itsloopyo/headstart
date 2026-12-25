@@ -198,10 +198,22 @@ public:
     }
     // Any thread.
     std::uintptr_t Of(std::size_t detour) const { return of_[detour].load(std::memory_order_acquire); }
+    // Any thread: what the detour calls for it, which is the function, or the way round a detour in its own code.
+    std::uintptr_t Call(std::size_t detour) const {
+        const std::uintptr_t round = Round(detour);
+        return round ? round : Of(detour);
+    }
+    // Game thread: 0 for one that has no such detour.
+    std::uintptr_t Round(std::size_t detour) const { return round_[detour].load(std::memory_order_acquire); }
+    void SetRound(std::size_t detour, std::uintptr_t round) { round_[detour].store(round, std::memory_order_release); }
 
 private:
-    std::array<std::atomic<std::uintptr_t>, N> of_{};
+    std::array<std::atomic<std::uintptr_t>, N> of_{}, round_{};
 };
+
+// The functions between the engine's Draw and the first of the player's own that is known by its vtable, outermost first,
+// from the functions on the stack from that one outwards. 0 is one of ours, which is where the engine's Draw was called.
+std::vector<std::uintptr_t> UnderDraw(std::span<const std::uintptr_t> outwards);
 
 // Which of the functions that are seen working out a view is taken for CalcSceneView. One that no right scene came
 // through is passed over for a while, so that another gets its turn. It is not struck off: a menu or a load has no

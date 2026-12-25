@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -50,11 +51,26 @@ std::optional<std::array<std::int32_t, 4>> FindEyeRects(const cameraunlock::memo
 // The pointers in the first `span` bytes at `object` past its own vtable, to objects with a vtable in the module.
 std::vector<std::uintptr_t> ObjectsIn(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module, std::uintptr_t object, std::size_t span);
 
-// The FRenderTarget inside a render target's resource, which holds the texture `rhi` right after its
-// vtable: the slot of the plain GetRenderTargetTexture() in that vtable, told by its code (it hands out
-// the address of that field), as builds have one to three overloads and lay them out in either order.
-// 0 when the resource holds none.
-std::size_t FindRenderTargetGetter(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module, std::uintptr_t resource,
-                                   std::size_t span, std::uintptr_t rhi);
+// A virtual function of an FRenderTarget that hands out the address of what is right after its vtable, or of
+// a field `into` the object that is there.
+struct TextureGetter {
+    std::size_t slot;
+    std::optional<std::uint8_t> into;
+};
+
+// What an FRenderTarget holds right after its vtable. In Epic's engine that is its texture. In Edith Finch's own
+// (4.12) it is the engine's pooled target, which has the texture in it, for drawing on and for reading from.
+struct HeldTexture {
+    std::uintptr_t held = 0, texture = 0;
+    std::vector<TextureGetter> getters;
+};
+
+// The slots of an FRenderTarget's vtable a getter is looked for in.
+constexpr std::size_t kTextureGetters = 6;
+
+// The FRenderTarget inside a render target's resource, told by the code of its getters, as builds have one to
+// three and lay them out in either order. `is` says whether an engine texture is the one that is looked for.
+std::optional<HeldTexture> FindHeldTexture(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module, std::uintptr_t resource,
+                                           std::size_t span, const std::function<bool(std::uintptr_t)>& is);
 
 }  // namespace uht::ue

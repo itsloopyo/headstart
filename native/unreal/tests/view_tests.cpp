@@ -770,6 +770,26 @@ void TestOriginals() {
     eyes::Originals<2> o;
     CHECK(o.DetourFor(0x10) == 0u && o.DetourFor(0x20) == 1u && o.DetourFor(0x10) == 0u);
     CHECK(!o.DetourFor(0x30) && o.Of(0) == 0x10 && o.Of(1) == 0x20 && o.DetourFor(0x20) == 1u);
+    CHECK(!o.Round(1) && o.Call(1) == 0x20);
+    o.SetRound(1, 0x2000);
+    CHECK(o.Round(1) == 0x2000 && o.Call(1) == 0x2000 && o.Of(1) == 0x20 && o.DetourFor(0x20) == 1u && o.Call(0) == 0x10);
+}
+
+void TestUnderDraw() {
+    std::printf("-- the functions between Draw and the player's view\n");
+    using Functions = std::vector<std::uintptr_t>;
+    constexpr std::uintptr_t view = 1, projection = 2, calc = 3, draw = 4, games = 5, ours = 0, viewport = 6;
+    // Edith Finch (4.12): GetViewPoint, GetProjectionData, CalcSceneView, Draw.
+    CHECK(eyes::UnderDraw(Functions{view, projection, calc, draw, ours, viewport}) == (Functions{calc, projection, view}));
+    CHECK(eyes::UnderDraw(Functions{view, calc, draw, ours, viewport}) == (Functions{calc, view}));
+    // A game's own Draw that calls the engine's.
+    CHECK(eyes::UnderDraw(Functions{view, calc, draw, games, ours}) == (Functions{draw, calc, view}));
+    CHECK(eyes::UnderDraw(Functions{view, view, calc, draw, ours}) == (Functions{calc, view}));
+    // CalcSceneView itself is the player's outermost function where it is virtual.
+    CHECK(eyes::UnderDraw(Functions{calc, draw, ours, viewport}) == Functions{calc});
+    // A view that is not asked for from inside our Draw.
+    CHECK(eyes::UnderDraw(Functions{view, calc, draw, viewport}).empty());
+    CHECK(eyes::UnderDraw(Functions{ours, viewport}).empty() && eyes::UnderDraw(Functions{}).empty());
 }
 
 void TestEmptyEngineField() {
@@ -1379,6 +1399,7 @@ int main() {
     uht::test::Run("TestGivenBack", [] { TestGivenBack(); });
     uht::test::Run("TestUnseenScenes", [] { TestUnseenScenes(); });
     uht::test::Run("TestOriginals", [] { TestOriginals(); });
+    uht::test::Run("TestUnderDraw", [] { TestUnderDraw(); });
     uht::test::Run("TestEmptyEngineField", [] { TestEmptyEngineField(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });
     uht::test::Run("TestStandingTurns", [] { TestStandingTurns(); });

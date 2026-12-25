@@ -55,6 +55,15 @@ bool Trust::Stereo(Scene scene, std::uint64_t now) {
     return true;
 }
 
+std::vector<std::uintptr_t> UnderDraw(std::span<const std::uintptr_t> outwards) {
+    const auto ours = std::ranges::find(outwards, std::uintptr_t{0});
+    if (ours == outwards.end() || ours == outwards.begin()) return {};
+    std::vector<std::uintptr_t> found;
+    for (auto at = ours - 1; at != outwards.begin();)
+        if (const std::uintptr_t f = *--at; std::ranges::find(found, f) == found.end()) found.push_back(f);
+    return found;
+}
+
 const char* EmptyEngineField(const std::function<std::optional<std::uintptr_t>(const char*)>& held) {
     // DebugEditorMaterial is one the editor alone loads and draws with. LevelColorationLitMaterial is what
     // debug view modes draw with, so a game that leaves it empty cannot be in one.
