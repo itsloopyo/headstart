@@ -4,6 +4,7 @@
 #include "frame_hooks.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
@@ -23,6 +24,8 @@ namespace {
 namespace log = ::cameraunlock::logging;
 
 FrameListener* g_listener = nullptr;
+// A frame has come, and the listener is in place to be told of the next.
+std::atomic<bool> g_framed = false, g_listens = false;
 
 using StaticFn = void (*)(const il::Method*);
 using CameraFn = void (*)(il::Object*, const il::Method*);
@@ -40,7 +43,11 @@ struct Pipeline {
 } g_pipeline;
 
 void OnWillRenderCanvases(const il::Method* m) {
-    g_listener->Tick();
+    if (g_listens) {
+        g_listener->Tick();
+    } else if (!g_framed.exchange(true)) {
+        g_framed.notify_one();
+    }
     g_willRenderCanvases(m);
 }
 
@@ -219,6 +226,13 @@ bool PutIn(Runtime& rt, const std::vector<Watch>& watches) {
 
 }  // namespace
 
+void WaitForFirstFrame(Runtime& rt) {
+    il::Class* canvas = rt.Require("UnityEngine.UIModule.dll", "UnityEngine", "Canvas");
+    Hook(rt.RequireMethod(canvas, "SendWillRenderCanvases", {}, true), &OnWillRenderCanvases, g_willRenderCanvases, "Canvas.SendWillRenderCanvases");
+    g_framed.wait(false);
+    log::Line("discovery: the game has come to a frame");
+}
+
 void InstallFrameHooks(Runtime& rt, const Engine& engine, bool scriptablePipeline, bool endOfFrame, FrameListener& listener) {
     g_listener = &listener;
     // Before any hook: the game's thread asks for the pipeline's end from inside them.
@@ -227,8 +241,7 @@ void InstallFrameHooks(Runtime& rt, const Engine& engine, bool scriptablePipelin
         const il::Method* raise = rt.RequireMethod(rpm, "BeginCameraRendering", {"UnityEngine.Rendering.ScriptableRenderContext", "UnityEngine.Camera"}, true);
         g_pipeline = {rpm, raise, ShapeOf(rt.Api(), raise)};
     }
-    il::Class* canvas = rt.Require("UnityEngine.UIModule.dll", "UnityEngine", "Canvas");
-    Hook(rt.RequireMethod(canvas, "SendWillRenderCanvases", {}, true), &OnWillRenderCanvases, g_willRenderCanvases, "Canvas.SendWillRenderCanvases");
+    g_listens = true;
     if (scriptablePipeline) {
         Subscribe(rt, "beginCameraRendering", &OnBeginCamera);
         Subscribe(rt, "endCameraRendering", &OnEndCamera);

@@ -32,7 +32,11 @@ protected:
     ~FrameListener() = default;
 };
 
-// Hooks the game's frame for `listener`, which must outlive the game: the hooks are
+// Hooks the frame tick and returns once the game has come to one. Until then the engine is still starting, though its
+// assemblies are loaded, and a call into it from here can bring the game down. Call once, before InstallFrameHooks.
+void WaitForFirstFrame(Runtime& rt);
+
+// Hooks the rest of the game's frame for `listener`, which must outlive the game: the hooks are
 // never taken off. `scriptablePipeline` chooses the camera events; `endOfFrame` asks
 // for EndFrame as well. Call once.
 void InstallFrameHooks(Runtime& rt, const Engine& engine, bool scriptablePipeline, bool endOfFrame, FrameListener& listener);

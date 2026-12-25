@@ -1587,3 +1587,7 @@ void Start(const Config& config, profile::Profile profile) {
 }
 
 }  // namespace uht::unity
+    {
+        Runtime rt(il2cpp::Get());
+        WaitForFirstFrame(rt);
+    }
