@@ -69,6 +69,8 @@ private:
     // On the pipeline's asset; empty where it has nothing temporal.
     std::vector<Choice> pipeline_;
     const il::Method* findAll_ = nullptr;
+    // What the classes of `volumes_` derive from.
+    std::vector<il::Class*> volumeBases_;
     struct InVolume {
         const Choice* choice;
         il::Object* component;

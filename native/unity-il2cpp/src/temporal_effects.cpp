@@ -53,6 +53,12 @@ constexpr const char* kInVolumes[] = {
     "UnityEngine.Rendering.HighDefinition.MotionBlur",
 };
 
+// What the settings in a volume derive from: URP's and HDRP's, and those of the second post-processing stack.
+constexpr const char* kVolumeBases[] = {
+    "UnityEngine.Rendering.VolumeComponent",
+    "UnityEngine.Rendering.PostProcessing.PostProcessEffectSettings",
+};
+
 // What a lens does, there. The grain of a film is another one for each picture that is drawn.
 constexpr const char* kLensInVolumes[] = {
     "UnityEngine.Rendering.PostProcessing.LensDistortion",      "UnityEngine.Rendering.PostProcessing.ChromaticAberration",
@@ -83,6 +89,11 @@ TemporalEffects::TemporalEffects(Runtime& rt, const Engine& engine, For what)
         for (const char* type : kLensInVolumes) Add(volumes_, type, "active");
     }
     if (volumes_.empty()) return;
+    for (const char* name : kVolumeBases) {
+        il::Class* const base = rt_.Find(name);
+        if (base && std::any_of(volumes_.begin(), volumes_.end(), [&](const Choice& c) { return rt_.Api().class_is_subclass_of(c.on, base, false); }))
+            volumeBases_.push_back(base);
+    }
     findAll_ = rt_.MethodOf(rt_.Require(kCoreModule, "UnityEngine", "Resources"), "FindObjectsOfTypeAll", {"System.Type"}, true);
     if (findAll_ && findAll_->pointer) return;
     log::Line("%s: this game's build has no Resources.FindObjectsOfTypeAll, so %s where its volumes have them", who_,
@@ -145,11 +156,14 @@ void TemporalEffects::FindInVolumes() {
     lookAgain_ = GetTickCount64() + kLookEveryMs;
     inVolumes_.clear();
     inVolumesHold_.clear();
-    for (const Choice& c : volumes_) {
-        auto* array = Call<il::Array*>(findAll_, engine_.TypeObject(c.on));
+    // Once for all that share a base: each search goes through every object the game has loaded.
+    for (il::Class* base : volumeBases_) {
+        auto* array = Call<il::Array*>(findAll_, engine_.TypeObject(base));
         inVolumesHold_.emplace_back(rt_.Api(), reinterpret_cast<il::Object*>(array));
         auto** items = static_cast<il::Object**>(il::Elements(array));
-        for (std::uint32_t i = 0; i < il::Length(array); ++i) inVolumes_.push_back({&c, items[i]});
+        for (std::uint32_t i = 0; i < il::Length(array); ++i)
+            for (const Choice& c : volumes_)
+                if (items[i]->klass == c.on) inVolumes_.push_back({&c, items[i]});
     }
 }
 
