@@ -741,8 +741,9 @@ void TestTheSettledPoseIsLoggedAtMostOnceAMinute() {
     const sockaddr_in tracker = LoopbackTracker();
     view::PoseApplier applier(session, [&] { return nowUs; });
     const auto hold = [&](double yaw, int count) {
-        const double packet[6] = {0.0, 0.0, 0.0, yaw, 0.0, 0.0};
         for (int i = 0; i < count; ++i) {
+            // A jump that is repeated bit for bit is taken for a tracker that has lost the head.
+            const double packet[6] = {0.0, 0.0, 0.0, yaw + 0.01 * (i % 2), 0.0, 0.0};
             nowUs += 16'667;
             Deliver(receiver, packet, tracker, nowUs);
             Vec3 location{};
