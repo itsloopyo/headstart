@@ -11,6 +11,11 @@
 //!   the frame is kept: `<name>-left.tga`, `<name>-right.tga` and `<name>-hud.tga`.
 //! - `flip:<yaw>,<times>`: the head jumps between straight ahead and `<yaw>` with every other
 //!   frame, and that many of the frames are kept as they come.
+//! - `swing:<yaw>,<pitch>,<pictures>`: from straight ahead the head turns there in a third of a
+//!   second, stays for a while and turns back. `handed.json` has where the HUD's panel was in every
+//!   frame, and how many pictures the game had shown by then. Every fourth frame is kept, that many
+//!   each way, as `there<n>` and `back<n>`. Reading a frame's pixels holds the headset's clock up,
+//!   so each comes from a swing of its own that ends with it.
 //! - `run:<seconds>`: says how many of the headset's frames had a new picture.
 //! - `wait:<seconds>`, and `off` and `on` for VR.
 //!
@@ -43,6 +48,9 @@ mod on_windows {
         "still:0,0,0,0,0,0", "left25:25,0,0,0,0,0", "right25:-25,0,0,0,0,0", "up20:0,20,0,0,0,0", "down20:0,-20,0,0,0,0", "leanleft:0,0,0,-15,0,0", "leanright:0,0,0,15,0,0",
         "roll15:0,0,15,0,0,0", "left60:60,0,0,0,0,0", "right60:-60,0,0,0,0,0", "again:0,0,0,0,0,0", "run:5",
     ];
+    /// For `swing`: the frames that the head turns for, and how many go by for each one that is kept.
+    const TURNS: usize = 30;
+    const KEPT: usize = 4;
     /// The longest a game may take to draw from where the head is.
     const PATIENCE: Duration = Duration::from_secs(60);
 
@@ -241,6 +249,11 @@ mod on_windows {
         json!({ "at": [at.x, at.y, at.z], "turn": [q.x, q.y, q.z, q.w] })
     }
 
+    /// Where the HUD's panel is in a frame.
+    fn panel(frame: &Frame) -> Option<Value> {
+        frame.layers.iter().find_map(|l| if let Layer::Panel { pose: at, .. } = l { Some(pose(at)) } else { None })
+    }
+
     fn fov(f: &Fovf) -> Value {
         json!([f.angle_left, f.angle_right, f.angle_up, f.angle_down])
     }
@@ -358,6 +371,52 @@ mod on_windows {
                     }
                     worn.runtime.run_free();
                     handed.extend(kept.iter().enumerate().map(|(i, frame)| keep(&folder, &format!("flip{i}"), frame)));
+                }
+                "swing" => {
+                    let worn = worn.as_ref().expect("VR is on");
+                    let [yaw, pitch, pictures] = numbers[..] else { panic!("a swing is yaw,pitch,pictures: {numbers:?}") };
+                    let way = KEPT * pictures as usize;
+                    assert!(way >= TURNS, "a swing keeps {} pictures or more each way, or the head has not turned by the last", TURNS.div_ceil(KEPT));
+                    worn.runtime.head(head(&[0.0; 6]));
+                    worn.runtime.go();
+                    let home = panel(&worn.runtime.handed_in());
+                    // The frames up to the last, and then the way home.
+                    let swing = |last: usize, keeps: bool| {
+                        let from = Instant::now();
+                        let mut frames = Vec::new();
+                        for i in 0..=last {
+                            let gone = ((i % way + 1) as f32 / TURNS as f32).min(1.0);
+                            let share = if i < way { gone } else { 1.0 - gone };
+                            worn.runtime.head(head(&[yaw * share, pitch * share, 0.0, 0.0, 0.0, 0.0]));
+                            worn.runtime.script(|s| s.looks = keeps && i == last);
+                            let frame = worn.runtime.frame();
+                            let pictures = CLOCK.lock().unwrap().as_ref().and_then(|c| c.blocks.as_ref().map(|b| b.seen().frames));
+                            let said = json!({ "way": if i < way { "there" } else { "back" }, "ms": from.elapsed().as_secs_f64() * 1000.0, "head": [yaw * share, pitch * share], "hud": panel(&frame), "pictures": pictures });
+                            frames.push((frame, said));
+                        }
+                        worn.runtime.script(|s| s.looks = false);
+                        worn.runtime.head(head(&[0.0; 6]));
+                        let from = Instant::now();
+                        while panel(&worn.runtime.frame()) != home {
+                            assert!(from.elapsed() < PATIENCE, "the HUD's panel does not come home");
+                        }
+                        frames
+                    };
+                    let whole: Vec<Value> = swing(2 * way - 1, false).into_iter().map(|(_, said)| said).collect();
+                    let mut kept = Vec::new();
+                    for i in (KEPT - 1..2 * way).step_by(KEPT) {
+                        let name = format!("{}{}", if i < way { "there" } else { "back" }, i % way / KEPT);
+                        let mut frames = swing(i, true);
+                        let ((frame, last), (_, first)) = (frames.pop().expect("the frame that is kept"), frames.swap_remove(0));
+                        kept.push((name, frame, first, last));
+                    }
+                    worn.runtime.run_free();
+                    for (name, frame, first, last) in &kept {
+                        let mut said = keep(&folder, name, frame);
+                        (said["from"], said["till"]) = (first.clone(), last.clone());
+                        handed.push(said);
+                    }
+                    handed.push(json!({ "name": "swing", "swing": whole }));
                 }
                 _ => {
                     let worn = worn.as_ref().expect("VR is on");
