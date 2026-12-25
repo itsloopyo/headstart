@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "What Remains of Edith Finch"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 501300, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-25, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "FinchGame.exe"
 steam = 501300
 gog = 1651927092
@@ -39,6 +41,12 @@ unreadable = "pass_if_missing"
 [collision]
 radius_cm = 10
 channel = 0
+
+# The menu is a book held close to its camera (MenuCamera), which stood out of the
+# screen by 9% of its width while the mouse pointer lies on the screen. The
+# pointer is shown there and hidden in play. Seen in the game, 2026-12-25.
+[stereo]
+flat_while = ["controller.bShowMouseCursor"]
 
 # What becomes of the crosshair (reticle audit 2026-11-05).
 [absent]
