@@ -155,15 +155,14 @@ namespace UniversalHeadTracking.Unity
 
         /// <summary>
         /// After every LateUpdate and before any camera draws. `hudCameras` are those that the game has draw into the
-        /// picture of the player's camera, HUD and all. `atEye`: the view is at the character's eye or on its way, which the
-        /// game's own camera, that screen_m is for, is not.
+        /// picture of the player's camera, HUD and all. `screenAt` is how far off what sits on the screen itself is.
         /// </summary>
-        public void BeginFrame(Func<List<Camera>> hudCameras, bool atEye)
+        public void BeginFrame(Func<List<Camera>> hudCameras, float screenAt)
         {
             // The last frame's, where it never came to its end.
             GiveBack();
             _tookLeft = false;
-            _slot = Begin((float)_section.ScreenAt(atEye), out _plan);
+            _slot = Begin(screenAt, out _plan);
             if (_slot < 0)
             {
                 Rest();

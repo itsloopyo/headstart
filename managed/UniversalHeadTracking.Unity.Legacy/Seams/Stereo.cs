@@ -30,7 +30,7 @@ namespace UniversalHeadTracking.Unity
         public bool Failed => false;
         public bool ByHand => false;
         public bool KeepsView => false;
-        public void BeginFrame(Func<List<Camera>> hudCameras, bool atEye) { }
+        public void BeginFrame(Func<List<Camera>> hudCameras, float screenAt) { }
         public void Rest() { }
         public void AimAt(float x, float y, float distance) { }
         public void BeforeCamera(Camera cam) { }

@@ -34,6 +34,9 @@ namespace UniversalHeadTracking.Unity.Runtime
             return layers;
         }
 
+        /// <summary>From one distance towards another, as near after `seconds` however they are cut into frames.</summary>
+        public static float Eased(float from, float to, float rate, float seconds) => to + (from - to) * (float)Math.Exp(-rate * seconds);
+
         /// <summary>
         /// How far off the middle a lens has its picture's left or lower edge, per metre ahead. `scale` and `shift` are its
         /// projection's m00 and m02, or m11 and m12.

@@ -211,6 +211,16 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Throws<System.InvalidOperationException>(() => StereoLayers.CoverSquared(1f));
         }
 
+        [Fact]
+        public void Easing_goes_the_same_way_however_the_time_is_cut()
+        {
+            Assert.Equal(1f, StereoLayers.Eased(1f, 0.4f, 12f, 0f));
+            float once = StereoLayers.Eased(1f, 0.4f, 12f, 0.1f);
+            Assert.InRange(once, 0.4f, 1f);
+            Assert.Equal(once, StereoLayers.Eased(StereoLayers.Eased(1f, 0.4f, 12f, 0.03f), 0.4f, 12f, 0.07f), 5);
+            Assert.Equal(0.4f, StereoLayers.Eased(1f, 0.4f, 12f, 5f), 5);
+        }
+
         // A lens is given by where its picture's edges are, per metre ahead.
         private static float Scale(float low, float high) => 2f / (high - low);
         private static float Shift(float low, float high) => (high + low) / (high - low);

@@ -478,7 +478,9 @@ apply from the next frame.
 **`[stereo]`** is for 3D, which a backend with `stereo = true` in its manifest draws in every game it
 can. A `[[game]]` table there with `stereo = false` leaves its games out. Most games need nothing here.
 `screen_m` is how far away something is when it sits level with the screen, 1 metre by default: raise it
-in a game played from far above. In first person it is 1 metre at most. `off = "<why>"` turns 3D off in a
+in a game played from far above. In first person it is 1 metre at most. In a Mono game `screen_at` is a path to something
+in the scene that is level with the screen for as long as it is there and active, whatever `screen_m` says. It's for a
+tablet the player holds up whose text the game draws with the HUD: level with the screen, the two stay together. `off = "<why>"` turns 3D off in a
 game where it can't be right, and the player sees your reason. In a Mono game `without` lists paths to the
 game's own components, each a Behaviour the game leaves on, a Renderer or a renderer feature of URP, that are off while
 3D is drawn and inside a VR headset, such as an image effect on the HUD's camera whose picture hides the

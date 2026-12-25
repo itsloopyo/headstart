@@ -539,7 +539,7 @@ namespace UniversalHeadTracking.Unity
 
         private void BeginStereo(Stereo s)
         {
-            s.BeginFrame(_hudCamerasNow, _atEye);
+            s.BeginFrame(_hudCamerasNow, ScreenNow(s.On));
             if (!s.KeepsView && _scopes.Wait)
             {
                 _scopes.FinishWaiting();
@@ -548,6 +548,38 @@ namespace UniversalHeadTracking.Unity
             if (!s.On) return;
             WatchEndOfFrame();
             if (_aim.InPicture(_inPlay, out Vector2 at, out float distance)) s.AimAt(at.x, at.y, distance);
+        }
+
+        private const float NearestScreenM = 0.1f;
+        private const float ScreenEaseRate = 12f;
+        private readonly SaidOnce<string> _screenSaid = new SaidOnce<string>();
+        private float _screenM;
+
+        // How far off what sits on the screen itself is: as far as [stereo] screen_at while that is there, eased there and
+        // back. The path is the game's own code to run, so it is read only while 3D draws.
+        private float ScreenNow(bool draws)
+        {
+            float usual = (float)_profile.Stereo.ScreenAt(_atEye);
+            if (_profile.Stereo.ScreenAtPath == null) return usual;
+            _screenM = !draws || _screenM == 0f ? usual : StereoLayers.Eased(_screenM, ScreenAtOr(usual), ScreenEaseRate, Engine.UnscaledDeltaTime);
+            return _screenM;
+        }
+
+        private float ScreenAtOr(float usual)
+        {
+            // Between two cameras there is no view to measure in.
+            if (_rig.Camera == null) return usual;
+            PathValue v = _profile.Stereo.ScreenAtPath.Evaluate(this, _types);
+            Transform at = v.Ok ? Gates.TransformOf(v.Value) : null;
+            if (at == null)
+            {
+                string why = v.Ok ? "is nothing with a place" : "unreadable: " + v.Detail;
+                if (_screenSaid.Add("screen_at", why)) Log.Line("3d: [stereo] screen_at " + _profile.Stereo.ScreenAtPath + " " + why);
+                return usual;
+            }
+            if (!at.gameObject.activeInHierarchy) return usual;
+            float ahead = -_rig.TrackedView().MultiplyPoint3x4(at.position).z;
+            return ahead > 0f ? Mathf.Max(NearestScreenM, ahead) : usual;
         }
 
         /// <summary>Every rig's pose back on, for 3D to draw the scene's cameras by hand this frame.</summary>

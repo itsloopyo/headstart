@@ -483,6 +483,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         /// <summary>The same from the character's eye, where hands and walls are closer than anything a camera far off sees.</summary>
         private const double AtEyeM = 1;
         public double ScreenAt(bool atEye) => atEye ? Math.Min(ScreenM, AtEyeM) : ScreenM;
+        /// <summary>screen_at: what 3D has on the screen itself while it is there, or null.</summary>
+        public MemberPath ScreenAtPath;
         /// <summary>off: why 3D is not drawn in this game, or null.</summary>
         public string Off;
         /// <summary>without: the game's own components that are off while 3D is drawn, and inside a VR headset.</summary>
