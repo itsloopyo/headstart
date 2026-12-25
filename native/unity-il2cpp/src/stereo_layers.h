@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <string_view>
 #include <vector>
@@ -109,6 +110,29 @@ struct Stacked {
 // Whether it draws the HUD, which a headset shows on a panel, and not a part of what each eye sees. One that goes
 // with the head may draw prompts that stand in the world, or the gun together with the ammo count on it.
 constexpr bool IsHud(const Stacked& c) { return !c.post && (c.orthographic || (!c.goesWithHead && (c.cullingMask & kUiLayer) != 0)); }
+
+// Which of the cameras that URP stacks over those that draw to the screen, `screen` in the order they draw, draw the HUD
+// in `view`. `of` tells what a camera is: whether it is itself DrawnWithAnother, its Part of the screen, whether it is
+// Flat, what is stacked Over it in order, how such a one Looks but for goesWithHead, and whether it GoesWithHead, which
+// is asked only where it counts.
+template <class T, class Cameras>
+std::vector<T> StackedHud(const std::vector<T>& screen, const Rect& view, const Cameras& of) {
+    const auto among = [](const std::vector<T>& cameras, T c) { return std::ranges::find(cameras, c) != cameras.end(); };
+    std::vector<T> hud;
+    for (T under : screen) {
+        // What is stacked over a camera draws where that one does, and a map in a corner has a HUD of its own.
+        if (of.DrawnWithAnother(under) || of.Part(under) != view) continue;
+        // Before anything with depth is drawn, a flat camera draws a background.
+        bool scene = !of.Flat(under);
+        for (T c : of.Over(under)) {
+            Stacked s = of.Looks(c);
+            if (scene && IsHud(s)) s.goesWithHead = of.GoesWithHead(c);
+            if (scene && IsHud(s) && among(screen, c) && !among(hud, c)) hud.push_back(c);
+            scene = scene || !s.orthographic;
+        }
+    }
+    return hud;
+}
 
 // Whether a kind of anti-aliasing or of upscaling, by the name it has in one of Unity's lists, works from the frame
 // before: TemporalAntiAliasing, TemporalAntialiasing, Taa in the first post-processing stack, and URP's STP.

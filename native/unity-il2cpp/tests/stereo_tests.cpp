@@ -161,6 +161,74 @@ void StackedHuds() {
     CHECK(!IsHud({.orthographic = true, .post = true, .cullingMask = kUiLayer}));
 }
 
+// Cameras by number: what each is, and what is stacked over it.
+struct Cameras {
+    struct One {
+        Stacked is;
+        uht::unity::Rect part{0, 0, 1, 1};
+        std::vector<int> over;
+        bool overlay = false;
+        bool goesWithHead = false;
+    };
+    std::vector<One> all;
+    mutable int asked = 0;
+
+    const One& At(int c) const { return all[static_cast<std::size_t>(c)]; }
+    bool DrawnWithAnother(int c) const { return At(c).overlay; }
+    uht::unity::Rect Part(int c) const { return At(c).part; }
+    bool Flat(int c) const { return At(c).is.orthographic; }
+    std::vector<int> Over(int c) const { return At(c).over; }
+    Stacked Looks(int c) const { return At(c).is; }
+    bool GoesWithHead(int c) const {
+        ++asked;
+        return At(c).goesWithHead;
+    }
+};
+
+void StackedHudsFound() {
+    constexpr int world = 1;
+    constexpr uht::unity::Rect whole{0, 0, 1, 1}, corner{0.7f, 0.7f, 0.3f, 0.3f};
+    const Cameras::One scene{.is = {.cullingMask = world}}, flat{.is = {.orthographic = true, .cullingMask = kUiLayer}, .overlay = true},
+        ui{.is = {.cullingMask = kUiLayer}, .overlay = true}, gun{.is = {.cullingMask = world}, .overlay = true, .goesWithHead = true};
+    const auto over = [](Cameras::One c, std::vector<int> stack) {
+        c.over = std::move(stack);
+        return c;
+    };
+
+    // The scene, the gun, and a HUD with depth and a flat one. The gun is not asked whether it goes along: no HUD looks like it.
+    Cameras of{{over(scene, {1, 2, 3}), gun, ui, flat}};
+    const auto found = [&](const std::vector<int>& screen, const uht::unity::Rect& view, const std::vector<int>& hud) { return StackedHud(screen, view, of) == hud; };
+    CHECK(found({0, 1, 2, 3}, whole, {2, 3}));
+    CHECK(of.asked == 2);
+    // The gun with the ammo count on it.
+    of.all[1].is.cullingMask |= kUiLayer;
+    CHECK(found({0, 1, 2, 3}, whole, {2, 3}));
+
+    // A flat backdrop under a flat camera, the scene, and the HUD: nothing is a HUD until something with depth is drawn.
+    of = {{over(flat, {1, 2, 3}), flat, gun, flat}};
+    of.all[0].overlay = false;
+    CHECK(found({0, 1, 2, 3}, whole, {3}));
+    of.all[0].over = {1, 3};
+    CHECK(found({0, 1, 2, 3}, whole, {}));
+
+    // A map in a corner, with the frame around it stacked over it.
+    of = {{over(scene, {2}), over(scene, {3}), flat, flat}};
+    of.all[1].part = corner;
+    CHECK(found({0, 1, 2, 3}, whole, {2}));
+    CHECK(found({0, 1, 2, 3}, corner, {3}));
+
+    // One HUD over two cameras of the scene, and twice over one, is one HUD.
+    of = {{over(scene, {2}), over(scene, {2, 2}), flat}};
+    CHECK(found({0, 1, 2}, whole, {2}));
+
+    // What a stacked camera has in a stack of its own, from when it was none, is not drawn.
+    of = {{over(scene, {1}), over(gun, {2}), flat}};
+    CHECK(found({0, 1, 2}, whole, {}));
+    // One that draws into a texture is not on the screen.
+    of = {{over(scene, {1, 2}), flat, flat}};
+    CHECK(found({0, 2}, whole, {2}));
+}
+
 void HudsUnderTheScene() {
     float over = 0;
     // The Forest: the world, the HUD, the prompts that stand in the world.
@@ -375,6 +443,7 @@ void RunStereoTests() {
     EngineCalls();
     Layers();
     StackedHuds();
+    StackedHudsFound();
     HudsUnderTheScene();
     Views();
     EyeMoves();

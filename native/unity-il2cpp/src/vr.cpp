@@ -175,23 +175,19 @@ bool Vr::TakeScene(const std::vector<il::Object*>& follow) {
 void Vr::CollectStackedHud(const std::vector<il::Object*>& follow) {
     stackedHud_.clear();
     if (!stacks_) return;
-    const auto goesWithHead = [&](il::Object* cam) {
-        return std::ranges::any_of(follow, [&](il::Object* f) { return Among(engine_.ComponentsInChildren(f, engine_.CameraClass(), true), cam); });
-    };
-    const std::vector<il::Object*>& cameras = screen_->All();
-    const Rect view = calls_->Rect(follow.front());
-    for (il::Object* under : cameras) {
-        // What is stacked over a camera draws where that one does, and a map in a corner has a HUD of its own.
-        if (stacks_->DrawnWithAnother(under) || calls_->Rect(under) != view) continue;
-        // Before anything with depth is drawn, a flat camera draws a background.
-        bool scene = !engine_.Orthographic(under);
-        for (il::Object* c : stacks_->Over(under)) {
-            Stacked s{.orthographic = engine_.Orthographic(c), .post = stacks_->Post(c), .cullingMask = calls_->CullingMask(c)};
-            if (scene && IsHud(s)) s.goesWithHead = goesWithHead(c);
-            if (scene && IsHud(s) && Among(cameras, c) && !Among(stackedHud_, c)) stackedHud_.push_back(c);
-            scene = scene || !s.orthographic;
+    struct {
+        const Vr& vr;
+        const std::vector<il::Object*>& follow;
+        bool DrawnWithAnother(il::Object* cam) const { return vr.stacks_->DrawnWithAnother(cam); }
+        Rect Part(il::Object* cam) const { return vr.calls_->Rect(cam); }
+        bool Flat(il::Object* cam) const { return vr.engine_.Orthographic(cam); }
+        std::vector<il::Object*> Over(il::Object* cam) const { return vr.stacks_->Over(cam); }
+        Stacked Looks(il::Object* cam) const { return {.orthographic = Flat(cam), .post = vr.stacks_->Post(cam), .cullingMask = vr.calls_->CullingMask(cam)}; }
+        bool GoesWithHead(il::Object* cam) const {
+            return std::ranges::any_of(follow, [&](il::Object* f) { return Among(vr.engine_.ComponentsInChildren(f, vr.engine_.CameraClass(), true), cam); });
         }
-    }
+    } const cameras{*this, follow};
+    stackedHud_ = StackedHud(screen_->All(), calls_->Rect(follow.front()), cameras);
 }
 
 // Those that draw into textures come first, as in Unity's own frame, whatever their depths: the scene has their pictures in it.
