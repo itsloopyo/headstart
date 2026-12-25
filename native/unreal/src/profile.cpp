@@ -696,6 +696,7 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.stereo.off = r.String(*t, "off").value_or(std::string{});
         if (t->contains("off") && p.stereo.off.find_first_not_of(" \t") == std::string::npos) r.Fail("[stereo] off must say why 3D is not drawn in this game");
         p.stereo.flatWhile = detail::Paths(r, kRules, *t, "flat_while");
+        p.stereo.eyeByEye = r.Bool(*t, "eye_by_eye").value_or(false);
     }
     if (const toml::table* t = r.Section("vr")) {
         p.vr.scale = r.Number(*t, "scale").value_or(p.vr.scale);

@@ -23,6 +23,7 @@
 #include <cameraunlock/unreal/ue_reflection.h>
 
 #include "discovery.h"
+#include "eye_by_eye.h"
 #include "headset.h"
 #include "headset_effects.h"
 #include "headset_math.h"
@@ -65,7 +66,7 @@ public:
     // `discovery`, `refl`, `code` and `headset` must outlive it. Throws when the build has none of what it needs
     // that can be told before a frame is drawn. One for the process.
     Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
-           const std::atomic<HWND>& window, AimFn aim, headset::Headset& headset);
+           const std::atomic<HWND>& window, AimFn aim, headset::Headset& headset, bool eyeByEye);
     Stereo(const Stereo&) = delete;
     Stereo& operator=(const Stereo&) = delete;
 
@@ -193,6 +194,7 @@ private:
     void Command(const std::wstring& line);
     bool DrawsHdr();
     void HoldSettings();
+    bool GiveSizeBack();
     Share ShareNow() const;
     void SetShare(const Share& s);
     void SwapViewStates();
@@ -261,7 +263,8 @@ private:
     std::uintptr_t statics_ = 0, rendering_ = 0, playerClass_ = 0;
     std::uintptr_t enginesDraw_ = 0;
     std::uintptr_t userSettings_ = 0;  // 0 where the engine does not say whether the screen takes HDR
-    std::uintptr_t system_ = 0;  // 0 where the engine does not say what its settings are
+    std::uintptr_t console_ = 0;  // 0 where the engine takes no console commands
+    std::uintptr_t system_ = 0;  // 0 where it does not say what its settings are
     bool holds_ = false;         // they can be held
     bool tellsText_ = false;     // and those that are words
 
@@ -289,6 +292,9 @@ private:
     Target target_;
     HeldSettings held_;
     HeldSettings pace_;
+    std::optional<EyeByEye> eyeByEye_;
+    HeldSettings grows_;
+    bool grew_ = false;  // the same, of an engine that does not say what its settings are
     unsigned sincePace_ = 0;
     bool composes_ = false;
     bool direct3D12_ = false;

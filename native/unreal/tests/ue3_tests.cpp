@@ -5231,6 +5231,7 @@ void TestProfileChecks() {
     }
     CHECK(Refused("[gates]\ncursor_unless = [\"pawn.bAiming\"]", true));
     CHECK(Refused("[stereo]\nflat_while = [\"pawn.bAiming\"]", true));
+    CHECK(Refused("[stereo]\neye_by_eye = true", true));
     CHECK(profile::Parse("schema = 1\n[player]\nactor = \"<Hero>\"", "test").playerActor);
     CHECK(RefusedFor("[player]\nactor = \"<Hero>\"", "[player] actor is UE4's and UE5's"));
     const std::string gameLine = "[collision]\nline_function = \"/Script/G.I:F\"\nline_on = \"pawn.Iface\"\nline_params = [\"a\", \"b\", \"c\", \"d\"]";

@@ -1898,7 +1898,7 @@ void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::Loa
     // 3D is an extra on top of tracking, like collision.
     try {
         WaitForDefaults(discovery, {"/Script/Engine.Default__GameplayStatics"});
-        g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim, *g_headset);
+        g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim, *g_headset, g.profile.stereo.eyeByEye);
         feature::On("stereo");
     } catch (const std::exception& e) {
         return without(e.what());

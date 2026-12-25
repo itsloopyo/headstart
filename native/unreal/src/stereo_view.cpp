@@ -11,7 +11,6 @@
 #include <utility>
 #include <vector>
 
-#include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/hooks/vtable_slot.h>
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/unreal/ue_object_sweep.h>
@@ -19,6 +18,7 @@
 #include "aim_marker_overlay.h"
 #include "feature_log.h"
 #include "paths.h"
+#include "stereo_detour.h"
 #include "ue_engine.h"
 #include "view_scene.h"
 
@@ -56,6 +56,9 @@ constexpr HeldSetting kHeldSettings[] = {
 // a second. With vsync on, UE4 waits for the monitor itself in a window on Direct3D 11, where Present is not asked to
 // (System Shock, 4.27: less than one picture a second behind another window).
 constexpr HeldSetting kHeldPace[] = {{L"t.MaxFPS", 1000}, {L"r.VSync", 0}};
+// Eye by eye, the first frame ends at the middle of the picture and the second at its end, and at 0, which the engine comes
+// with, it makes what it draws in anew for each. At 2 it keeps the larger one.
+constexpr HeldSetting kHeldEyeByEye[] = {{L"r.SceneRenderTargetResizeMethod", 2}};
 // How much of what GetProjectionData is handed is looked through for projections. FSceneViewProjectionData has
 // one, and Gearbox's engine a second one for the weapon at +0x90.
 constexpr std::size_t kLensSpan = 0x200;
@@ -148,24 +151,6 @@ std::array<std::int32_t, 3> CanvasFields(const cu::Reflection& refl, std::uintpt
     return at;
 }
 
-// Puts `detour` into the code of a function that is called by its address. Answers what calls the function past it.
-std::uintptr_t DetourInPlace(std::uintptr_t function, void* detour, std::uintptr_t round, const char* name) {
-    if (round) return round;
-    hooks::InitializeHooksOrThrow();
-    void* past = nullptr;
-    const hooks::HookStatus s = hooks::HookManager::Instance().CreateHook(reinterpret_cast<void*>(function), detour, &past);
-    if (s != hooks::HookStatus::Ok) throw std::runtime_error(std::format("no detour on {}: {}", name, hooks::HookStatusToString(s)));
-    return reinterpret_cast<std::uintptr_t>(past);
-}
-
-// Answers why it was not switched, or nothing.
-std::string SwitchInPlace(std::uintptr_t function, bool on, const char* name) {
-    auto& manager = hooks::HookManager::Instance();
-    const hooks::HookStatus s = on ? manager.EnableHook(reinterpret_cast<void*>(function)) : manager.DisableHook(reinterpret_cast<void*>(function));
-    if (s == hooks::HookStatus::Ok) return {};
-    return std::format("the detour on {} was not switched {}: {}", name, on ? "on" : "off", hooks::HookStatusToString(s));
-}
-
 HMODULE Self() {
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -176,11 +161,13 @@ HMODULE Self() {
 }  // namespace
 
 Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
-               const std::atomic<HWND>& window, AimFn aim, headset::Headset& headset)
+               const std::atomic<HWND>& window, AimFn aim, headset::Headset& headset, bool eyeByEye)
     : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)), headset_(headset),
       // Slate blends the cover it draws into alpha as it does its colours, in the values the screen shows.
-      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace) {
+      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace),
+      grows_(*this, kHeldEyeByEye) {
     if (g_stereo) throw std::logic_error("a second Stereo");
+    if (eyeByEye) eyeByEye_.emplace(*d_.objects.mem, code_);
     std::string why;
     shareAt_ = ue::FindViewportShare(refl, why);
     if (!shareAt_) throw std::runtime_error(why);
@@ -206,13 +193,14 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
         cutByte_ = -1;
     }
     try {
-        getSetting_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetSystemLibrary:GetConsoleVariableFloatValue");
-        getSetting_.Param("VariableName", sizeof(EngineString));
-        getSetting_.Param("ReturnValue", 4);
         command_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetSystemLibrary:ExecuteConsoleCommand");
         for (const char* p : {"WorldContextObject", "SpecificPlayer"}) command_.Param(p, 8);
         command_.Param("Command", sizeof(EngineString));
-        system_ = d_.objects.FindPath("/Script/Engine.Default__KismetSystemLibrary");
+        console_ = d_.objects.FindPath("/Script/Engine.Default__KismetSystemLibrary");
+        getSetting_ = cu::ScriptFunction(refl, d_.processEvent, "/Script/Engine.KismetSystemLibrary:GetConsoleVariableFloatValue");
+        getSetting_.Param("VariableName", sizeof(EngineString));
+        getSetting_.Param("ReturnValue", 4);
+        system_ = console_;
         holds_ = system_ != 0;
     } catch (const std::exception& e) {
         log::Line("3d: this engine's settings stay as the game has them, and things may be missing from one eye: %s", e.what());
@@ -666,7 +654,7 @@ void Stereo::Command(const std::wstring& line) {
     cu::ScriptFunction::Frame f(command_);
     f.Set("WorldContextObject", cu::Live(d_.objects, client_, clientIndex_) ? client_ : 0);
     f.SetBytes("Command", &command, sizeof command);
-    f.Call(system_);
+    f.Call(console_);
 }
 
 void Stereo::Set(const wchar_t* name, float value) {
@@ -731,6 +719,22 @@ void Stereo::HoldSettings() {
     if (DrawsHdr())
         throw std::runtime_error("the game's HDR output is on, which 3D does not draw; turn HDR off in the game's settings and start the game again");
     if (holds_) held_.Hold();
+    if (!eyeByEye_) return;
+    if (holds_) return grows_.Hold();
+    // An engine that does not say what a setting is at has this one as it came.
+    if (console_ && !grew_ && Finish()) {
+        Command(std::format(L"{} {}", kHeldEyeByEye[0].name, kHeldEyeByEye[0].value));
+        grew_ = true;
+    }
+}
+
+bool Stereo::GiveSizeBack() {
+    if (!grows_.GiveBack()) return false;
+    if (!grew_) return true;
+    if (!Finish()) return false;
+    Command(std::format(L"{} 0", kHeldEyeByEye[0].name));
+    grew_ = false;
+    return true;
 }
 
 Stereo::Share Stereo::ShareNow() const {
@@ -890,7 +894,7 @@ void Stereo::LetGo() {
     inside_ = false;
     if (!Holds()) return;
     try {
-        if ((!headset_.Up() && !pace_.GiveBack()) || !held_.GiveBack()) {
+        if ((!headset_.Up() && !pace_.GiveBack()) || !held_.GiveBack() || !GiveSizeBack()) {
             if (++unanswered_ == kUnanswered) log::Line("3d: stays in the game until the engine can be asked to take its settings back");
             return;
         }
@@ -900,6 +904,11 @@ void Stereo::LetGo() {
         return;
     }
     unanswered_ = 0;
+    // Before the view's own function, by which it is known that something is still held.
+    if (const std::string why = eyeByEye_ ? eyeByEye_->LetGo() : std::string{}; !why.empty()) {
+        if (!std::exchange(saidStuck_, true)) log::Line("3d: %s", why.c_str());
+        return;
+    }
     Unwatch();
     kept_.LetGo();
     target_ = {};
@@ -961,6 +970,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
     drawing_.store(GetCurrentThreadId(), std::memory_order_relaxed);
     draw(client, into_, canvas, c);
     drawing_.store(0, std::memory_order_relaxed);
+    if (eyeByEye_) eyeByEye_->Over();
     // The engine has handed it to its renderer, and its interface, after which it is presented, is still to come.
     const bool right = views_.Result() == Scene::Right;
     if (inside_ && !(seen_ && right)) headset_.Drop(HeadsetSlot());
@@ -1036,7 +1046,15 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
     if (inside_ && !(left && right)) seen_ = false;
     if (left) views_.WorkedOut(scale.has_value());
     if (scale && right && waiting_.Over()) log::Line(plan_ ? "3d: the game is in 3D again" : "3d: the player is inside the game again");
-    if (left && right) CheckViews(reinterpret_cast<std::uintptr_t>(left), reinterpret_cast<std::uintptr_t>(right));
+    if (left && right) {
+        const auto l = reinterpret_cast<std::uintptr_t>(left), r = reinterpret_cast<std::uintptr_t>(right);
+        CheckViews(l, r);
+        try {
+            if (eyeByEye_) eyeByEye_->Next(reinterpret_cast<std::uintptr_t>(family), l, r);
+        } catch (const std::exception& e) {
+            Refuse(e.what());
+        }
+    }
     return left;
 }
 

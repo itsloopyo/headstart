@@ -483,7 +483,9 @@ in the scene that is level with the screen for as long as it is there and active
 tablet the player holds up whose text the game draws with the HUD: level with the screen, the two stay together. `off = "<why>"` turns 3D off in a
 game where it can't be right, and the player sees your reason. In an Unreal 4 or 5 game `flat_while` lists paths:
 while all of them read true, both eyes see the game's one picture. It's for a menu whose background the game changes in
-a way that only suits a single view, such as one it draws mirrored and turns round. In a Mono game `without` lists paths to the
+a way that only suits a single view, such as one it draws mirrored and turns round. Also there, `eye_by_eye = true`
+hands the engine's renderer each eye as a frame of its own. It's for an engine that draws something for the first view of a
+frame only, so that the right eye lacks it. Shadows are then drawn twice, so leave it out where nothing is missing. In a Mono game `without` lists paths to the
 game's own components, each a Behaviour the game leaves on, a Renderer or a renderer feature of URP, that are off while
 3D is drawn and inside a VR headset, such as an image effect on the HUD's camera whose picture hides the
 scene. A path to an array of them, as `GetComponentsInChildren` gives, turns off all of those.

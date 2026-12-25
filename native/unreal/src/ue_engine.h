@@ -139,6 +139,19 @@ std::set<std::uintptr_t> DirectCalls(const std::vector<std::uint8_t>& bytes, std
 std::set<std::uintptr_t> DirectCallsOf(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code,
                                        const cameraunlock::memory::ModuleMap& module, std::uintptr_t function);
 
+// The functions in `bytes`, laid at `begin`, that answer an object of which the virtual function at `offset` of its
+// vtable is called next. 64-bit code.
+std::set<std::uintptr_t> GettersOf(const std::vector<std::uint8_t>& bytes, std::uintptr_t begin, std::uint8_t offset);
+
+// The first address that code in `bytes`, laid at `begin`, loads a 64-bit register from, or 0 where a call or a jump comes
+// first. 64-bit code.
+std::uintptr_t FirstGlobal(const std::vector<std::uint8_t>& bytes, std::uintptr_t begin);
+
+// The functions that `function` calls at `offset` of a vtable, on an object that one of the game's functions has just
+// answered from a global it keeps it in: how the engine asks one of its modules for something.
+std::set<std::uintptr_t> CallsOnGlobals(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code,
+                                        const cameraunlock::memory::ModuleMap& module, std::uintptr_t function, std::uint8_t offset);
+
 // The one function in the game's code a reflected native function's thunk
 // `thunk` calls on its object, less `helpers` (what other natives' thunks of
 // the class also call on theirs: a check every one runs). 0 with `why`.

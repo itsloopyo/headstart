@@ -23,6 +23,7 @@
 #include "body_copy_flag.h"
 #include "body_copy_map.h"
 #include "body_copy_tries.h"
+#include "eye_by_eye.h"
 #include "first_person_hide.h"
 #include "first_person_hold.h"
 #include "headset.h"
@@ -797,6 +798,43 @@ void TestUnderDraw() {
     CHECK(eyes::UnderDraw(Functions{ours, viewport}, draw).empty() && eyes::UnderDraw(Functions{}, draw).empty());
 }
 
+void TestOneByOne() {
+    std::printf("-- each eye as a frame of its own\n");
+    std::uintptr_t views[4] = {11, 22, 0, 0};
+    eyes::FrameViewList list{views, 2, 4};
+    std::vector<std::uintptr_t> drawn;
+    const auto render = [&] {
+        CHECK(list.num == 1);
+        drawn.push_back(list.views[0]);
+    };
+    CHECK(eyes::OneByOne(list, 11, 22, render) && drawn == (std::vector<std::uintptr_t>{11, 22}));
+    CHECK(list.num == 2 && list.max == 4 && views[0] == 11 && views[1] == 22);
+    // Another frame's: a second player's view, or one eye's alone.
+    drawn.clear();
+    CHECK(!eyes::OneByOne(list, 22, 11, render));
+    list.num = 1;
+    CHECK(!eyes::OneByOne(list, 11, 22, render));
+    list.num = 3;
+    CHECK(!eyes::OneByOne(list, 11, 22, render) && drawn.empty() && list.num == 3);
+}
+
+// The game's functions are 100 and up, by hundreds, and everything else is ours.
+void TestGamesBetweenOurs() {
+    const auto root = [](std::uintptr_t at) { return at < 100 ? 0 : at / 100 * 100; };
+    const auto between = [&](std::vector<std::uintptr_t> at) {
+        std::vector<void*> callers;
+        for (const std::uintptr_t a : at) callers.push_back(reinterpret_cast<void*>(a));
+        return eyes::GamesBetweenOurs(std::span<void* const>(callers), root);
+    };
+    using Functions = std::vector<std::uintptr_t>;
+    CHECK(between({1, 2, 310, 420, 3, 530, 640}) == (Functions{300, 400}));
+    // The game's own Draw has ended by jumping to the engine's.
+    CHECK(between({1, 2, 310, 3, 530, 640}) == (Functions{300}));
+    // Our call of the game's Draw is past the callers that were asked for, or there are none of the game's.
+    CHECK(between({1, 2, 310, 420, 530}).empty());
+    CHECK(between({1, 2}).empty() && between({}).empty());
+}
+
 void TestEmptyEngineField() {
     std::printf("-- the engine's field that keeps the eyes' picture\n");
     std::map<std::string, std::uintptr_t> engine;
@@ -1559,6 +1597,8 @@ int main() {
     uht::test::Run("TestUnseenScenes", [] { TestUnseenScenes(); });
     uht::test::Run("TestOriginals", [] { TestOriginals(); });
     uht::test::Run("TestUnderDraw", [] { TestUnderDraw(); });
+    uht::test::Run("TestOneByOne", [] { TestOneByOne(); });
+    uht::test::Run("TestGamesBetweenOurs", [] { TestGamesBetweenOurs(); });
     uht::test::Run("TestEmptyEngineField", [] { TestEmptyEngineField(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });
     uht::test::Run("TestKeptPlayer", [] { TestKeptPlayer(); });

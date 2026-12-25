@@ -716,6 +716,78 @@ std::set<std::uintptr_t> DirectCalls(const std::vector<std::uint8_t>& bytes, std
     return out;
 }
 
+std::set<std::uintptr_t> GettersOf(const std::vector<std::uint8_t>& bytes, std::uintptr_t begin, std::uint8_t offset) {
+    std::set<std::uintptr_t> out;
+#if defined(_WIN64)
+    const std::size_t n = bytes.size();
+    std::vector<std::uint8_t> padded(bytes);
+    padded.resize(n + 16, 0xCC);  // the decoder reads up to 15 bytes past an instruction's start
+    std::uintptr_t getter = 0;
+    bool asObject = false;  // what it answered is the next call's object
+    for (std::size_t at = 0; at < n;) {
+        hde64s h{};
+        const unsigned len = hde64_disasm(padded.data() + at, &h);
+        if (!len || (h.flags & F_ERROR) || at + len > n) break;
+        const std::uint8_t* const i = padded.data() + at;
+        at += len;
+        if (h.opcode == 0xE8) {
+            getter = begin + at + static_cast<std::intptr_t>(static_cast<std::int32_t>(h.imm.imm32));
+            asObject = false;
+        } else if (len == 3 && ((i[0] == 0x48 && i[1] == 0x8B && i[2] == 0xC8) || (i[0] == 0x48 && i[1] == 0x89 && i[2] == 0xC1))) {
+            asObject = true;  // mov rcx, rax
+        } else if (h.opcode == 0xFF && h.modrm_reg == 2) {
+            if (getter && asObject && h.modrm_mod == 1 && h.disp.disp8 == offset) out.insert(getter);
+            getter = 0;
+        }
+    }
+#else
+    (void)bytes;
+    (void)begin;
+    (void)offset;
+#endif
+    return out;
+}
+
+std::uintptr_t FirstGlobal(const std::vector<std::uint8_t>& bytes, std::uintptr_t begin) {
+#if defined(_WIN64)
+    const std::size_t n = bytes.size();
+    std::vector<std::uint8_t> padded(bytes);
+    padded.resize(n + 16, 0xCC);
+    for (std::size_t at = 0; at < n;) {
+        hde64s h{};
+        const unsigned len = hde64_disasm(padded.data() + at, &h);
+        if (!len || (h.flags & F_ERROR) || at + len > n) break;
+        at += len;
+        if (h.opcode == 0x8B && h.rex_w && h.modrm_mod == 0 && h.modrm_rm == 5)
+            return begin + at + static_cast<std::intptr_t>(static_cast<std::int32_t>(h.disp.disp32));
+        const bool branches = h.opcode == 0xE8 || h.opcode == 0xE9 || h.opcode == 0xEB || h.opcode == 0xC3 || h.opcode == 0xFF ||
+                              (h.opcode >= 0x70 && h.opcode < 0x80) || (h.opcode == 0x0F && h.opcode2 >= 0x80 && h.opcode2 < 0x90);
+        if (branches) break;
+    }
+#else
+    (void)bytes;
+    (void)begin;
+#endif
+    return 0;
+}
+
+std::set<std::uintptr_t> CallsOnGlobals(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code,
+                                        const cameraunlock::memory::ModuleMap& module, std::uintptr_t function, std::uint8_t offset) {
+    std::set<std::uintptr_t> found;
+    if (!module.InCode(function)) return found;
+    for (const cameraunlock::memory::Range& part : code.Parts(StartOf(code, function)))
+        for (const std::uintptr_t getter : GettersOf(Bytes(mem, part), part.begin, offset)) {
+            if (!module.InCode(getter) || code.RootOf(getter) != getter) continue;
+            const cameraunlock::memory::Range body = code.PartAt(getter);
+            const std::uintptr_t global = FirstGlobal(Bytes(mem, body), body.begin);
+            const std::uintptr_t object = global ? mem.Ptr(global) : 0;
+            const std::uintptr_t vtable = object ? mem.Ptr(object) : 0;
+            const std::uintptr_t target = vtable && module.InModule(vtable) ? mem.Ptr(vtable + offset) : 0;
+            if (target && module.InCode(target)) found.insert(target);
+        }
+    return found;
+}
+
 std::set<std::uintptr_t> DirectCallsOf(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code,
                                        const cameraunlock::memory::ModuleMap& module, std::uintptr_t function) {
     std::set<std::uintptr_t> found;

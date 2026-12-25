@@ -1678,6 +1678,8 @@ void TestStereoProfile() {
     const profile::Profile menu = profile::Parse("schema = 1\n[stereo]\nflat_while = [\"view_target.CameraComponent\", \"pawn.bInMenu\"]\n", "flat");
     CHECK(menu.stereo.flatWhile.size() == 2 && menu.stereo.flatWhile[0].text == "view_target.CameraComponent");
     CHECK(Throws([] { profile::Parse("schema = 1\n[stereo]\nflat_while = [\"actor.x\"]\n", "t"); }));
+    CHECK(!none.stereo.eyeByEye && profile::Parse("schema = 1\n[stereo]\neye_by_eye = true\n", "t").stereo.eyeByEye);
+    CHECK(Throws([] { profile::Parse("schema = 1\n[stereo]\neye_by_eye = 1\n", "t"); }));
     CHECK(Throws([] { profile::RefuseUe3Only(profile::Parse("schema = 1\n[stereo]\nflat_while = [\"world_info.bMenu\"]\n", "t")); }));
     for (const char* bad : {"screen_m = 0", "screen_m = -1", "screen_m = inf", "screen_m = nan", "screen_m = \"1\"", "off = \"\"", "off = \" \"", "off = true", "depth = 1"})
         CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[stereo]\n") + bad + "\n", bad); }));
@@ -3385,6 +3387,40 @@ void TestThisCalls() {
     CHECK(ue::DirectCalls({0x48, 0xB8, 0xE8, 1, 0, 0, 0, 0, 0, 0, 0xC3}, kBegin).empty());
 }
 
+void TestGettersOf() {
+    std::printf("-- the engine's way to its renderer\n");
+    constexpr std::uintptr_t kBegin = 0x140001000, kRenderer = kBegin + 0x900, kOther = kBegin + 0xA00;
+    std::vector<std::uint8_t> b;
+    const auto put = [&](std::initializer_list<std::uint8_t> bytes) { b.insert(b.end(), bytes); };
+    const auto call = [&](std::uintptr_t to) {
+        const auto rel = static_cast<std::int32_t>(to - (kBegin + b.size() + 5));
+        put({0xE8});
+        for (int i = 0; i < 4; ++i) b.push_back(static_cast<std::uint8_t>(rel >> (8 * i)));
+    };
+    // ABZU's Draw: GetRendererModule().BeginRenderingViewFamily(canvas, &family).
+    const std::initializer_list<std::uint8_t> canvas{0x48, 0x8B, 0x54, 0x24, 0x70}, family{0x4C, 0x8D, 0x85, 0x50, 1, 0, 0},
+        object{0x48, 0x8B, 0xC8}, vtable{0x4C, 0x8B, 0x08};
+    call(kOther);
+    put({0xFF, 0x50, 0x40});  // call [rax+0x40], on whatever is in rcx
+    call(kRenderer);
+    put(canvas), put(family), put(object), put(vtable);
+    put({0x41, 0xFF, 0x51, 0x40});  // call [r9+0x40]
+    CHECK(ue::GettersOf(b, kBegin, 0x40) == std::set<std::uintptr_t>{kRenderer});
+    CHECK(ue::GettersOf(b, kBegin, 0x48).empty());
+    // Another virtual call comes between the two.
+    b.clear();
+    call(kRenderer);
+    put(object), put(vtable);
+    put({0x41, 0xFF, 0x51, 0x08});
+    put({0x41, 0xFF, 0x51, 0x40});
+    CHECK(ue::GettersOf(b, kBegin, 0x40).empty());
+
+    // GetRendererModule: sub rsp, 0x28; mov rax, [rip + 0x100]; test rax, rax.
+    CHECK(ue::FirstGlobal({0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05, 0, 1, 0, 0, 0x48, 0x85, 0xC0}, kBegin) == kBegin + 11 + 0x100);
+    CHECK(ue::FirstGlobal({0x8B, 0x05, 0, 1, 0, 0, 0xC3}, kBegin) == 0);
+    CHECK(ue::FirstGlobal({0x74, 0x00, 0x48, 0x8B, 0x05, 0, 1, 0, 0, 0xC3}, kBegin) == 0);
+}
+
 void TestNotUe3() {
     Arena a;
     a.Narrow("ULocalPlayerexecDeProjectile");
@@ -4382,6 +4418,7 @@ int main() {
     Run("TestHudReticle", [] { TestHudReticle(); });
     Run("TestMovieReticle", [] { TestMovieReticle(); });
     Run("TestThisCalls", [] { TestThisCalls(); });
+    Run("TestGettersOf", [] { TestGettersOf(); });
     Run("TestNearClippingPlane", [] { TestNearClippingPlane(); });
     Run("TestObjectHeaderRefusals", [] { TestObjectHeaderRefusals(); });
     Run("TestStructGetter", [] { TestStructGetter(); });

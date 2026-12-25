@@ -490,6 +490,8 @@ struct Stereo {
     // While all of these read truthy the player has no scene of their own, and the game changes the picture it has in a
     // way that only suits one view: both eyes get that picture.
     std::vector<ue::Path> flatWhile;
+    // Each eye is a frame of its own to the engine's renderer.
+    bool eyeByEye = false;
 };
 
 // [vr] (UE4 and UE5): the player inside the game with a VR headset on.
