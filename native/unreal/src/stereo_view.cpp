@@ -52,8 +52,10 @@ constexpr HeldSetting kHeldSettings[] = {
     {L"r.Streamline.DLSSG.Enable", 0},
     {L"r.FidelityFX.FI.Enabled", 0},
 };
-// The headset sets the pace. 0 is no answer: the engine's own frame smoothing then holds a game to about 120 a second.
-constexpr HeldSetting kHeldPace[] = {{L"t.MaxFPS", 1000}};
+// The headset sets the pace. 0 is no answer to the first: the engine's own frame smoothing then holds a game to about 120
+// a second. With vsync on, UE4 waits for the monitor itself in a window on Direct3D 11, where Present is not asked to
+// (System Shock, 4.27: less than one picture a second behind another window).
+constexpr HeldSetting kHeldPace[] = {{L"t.MaxFPS", 1000}, {L"r.VSync", 0}};
 // How much of what GetProjectionData is handed is looked through for projections. FSceneViewProjectionData has
 // one, and Gearbox's engine a second one for the weapon at +0x90.
 constexpr std::size_t kLensSpan = 0x200;
