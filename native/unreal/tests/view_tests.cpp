@@ -779,18 +779,22 @@ void TestOriginals() {
 void TestUnderDraw() {
     std::printf("-- the functions between Draw and the player's view\n");
     using Functions = std::vector<std::uintptr_t>;
-    constexpr std::uintptr_t view = 1, projection = 2, calc = 3, draw = 4, games = 5, ours = 0, viewport = 6;
+    constexpr std::uintptr_t view = 1, projection = 2, calc = 3, draw = 4, games = 5, ours = 0, viewport = 6, helper = 7;
     // Edith Finch (4.12): GetViewPoint, GetProjectionData, CalcSceneView, Draw.
-    CHECK(eyes::UnderDraw(Functions{view, projection, calc, draw, ours, viewport}) == (Functions{calc, projection, view}));
-    CHECK(eyes::UnderDraw(Functions{view, calc, draw, ours, viewport}) == (Functions{calc, view}));
-    // A game's own Draw that calls the engine's.
-    CHECK(eyes::UnderDraw(Functions{view, calc, draw, games, ours}) == (Functions{draw, calc, view}));
-    CHECK(eyes::UnderDraw(Functions{view, view, calc, draw, ours}) == (Functions{calc, view}));
+    CHECK(eyes::UnderDraw(Functions{view, projection, calc, draw, ours, viewport}, draw) == (Functions{calc, projection, view}));
+    CHECK(eyes::UnderDraw(Functions{view, calc, draw, ours, viewport}, draw) == (Functions{calc, view}));
+    CHECK(eyes::UnderDraw(Functions{view, view, calc, draw, ours}, draw) == (Functions{calc, view}));
+    // A game's own Draw that calls the engine's, itself or through another function of the game's, which is not to be
+    // detoured as if it worked out a view.
+    CHECK(eyes::UnderDraw(Functions{view, calc, draw, games, ours}, draw) == (Functions{calc, view}));
+    CHECK(eyes::UnderDraw(Functions{view, calc, draw, helper, games, ours}, draw) == (Functions{calc, view}));
+    // A game's own Draw that never comes to the engine's, which is then what was found as Draw.
+    CHECK(eyes::UnderDraw(Functions{view, calc, helper, games, ours}, games) == (Functions{helper, calc, view}));
     // CalcSceneView itself is the player's outermost function where it is virtual.
-    CHECK(eyes::UnderDraw(Functions{calc, draw, ours, viewport}) == Functions{calc});
+    CHECK(eyes::UnderDraw(Functions{calc, draw, ours, viewport}, draw) == Functions{calc});
     // A view that is not asked for from inside our Draw.
-    CHECK(eyes::UnderDraw(Functions{view, calc, draw, viewport}).empty());
-    CHECK(eyes::UnderDraw(Functions{ours, viewport}).empty() && eyes::UnderDraw(Functions{}).empty());
+    CHECK(eyes::UnderDraw(Functions{view, calc, draw, viewport}, draw).empty());
+    CHECK(eyes::UnderDraw(Functions{ours, viewport}, draw).empty() && eyes::UnderDraw(Functions{}, draw).empty());
 }
 
 void TestEmptyEngineField() {

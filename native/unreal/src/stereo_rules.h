@@ -212,8 +212,9 @@ private:
 };
 
 // The functions between the engine's Draw and the first of the player's own that is known by its vtable, outermost first,
-// from the functions on the stack from that one outwards. 0 is one of ours, which is where the engine's Draw was called.
-std::vector<std::uintptr_t> UnderDraw(std::span<const std::uintptr_t> outwards);
+// from the functions on the stack from that one outwards. 0 is one of ours, which is where Draw was called. A game's own
+// Draw may reach the engine's through others of the game's.
+std::vector<std::uintptr_t> UnderDraw(std::span<const std::uintptr_t> outwards, std::uintptr_t enginesDraw);
 
 // Which of the functions that are seen working out a view is taken for CalcSceneView. One that no right scene came
 // through is passed over for a while, so that another gets its turn. It is not struck off: a menu or a load has no

@@ -187,7 +187,6 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
                                              "/Script/Engine.PlayerCameraManager", "/Script/Engine.PlayerController",
                                              "/Script/Engine.CanvasRenderTarget2D"});
     playerClass_ = found[0], statics_ = found[1], rendering_ = found[2];
-    if (const std::uintptr_t plain = d_.objects.FindPath("/Script/Engine.Default__GameViewportClient")) plainClient_ = {plain};
     if (!statics_) throw std::runtime_error("GameplayStatics is not loaded");
     if (!found[3] || (!rendering_ && !found[6])) throw std::runtime_error("this engine version makes no render targets for script");
     const auto client = playerClass_ ? refl.Find(playerClass_, "ViewportClient") : std::nullopt;
@@ -333,8 +332,8 @@ std::vector<Stereo::Place> Stereo::CalcPlaces(std::span<void* const> frames) {
     };
     if (const auto slot = slotOf(roots[outer])) add(slot, playerFunctions_[*slot]);
     // Edith Finch (4.12): none of the player's view functions is virtual.
-    for (const std::uintptr_t function : UnderDraw(std::span(roots).subspan(outer)))
-        if (!slotOf(function) && !ue::FindBaseVirtual(*d_.objects.mem, code_, code_.Map(), plainClient_, function)) add(std::nullopt, function);
+    for (const std::uintptr_t function : UnderDraw(std::span(roots).subspan(outer), enginesDraw_))
+        if (!slotOf(function)) add(std::nullopt, function);
     return places;
 }
 

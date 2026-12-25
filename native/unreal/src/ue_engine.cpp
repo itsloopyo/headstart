@@ -360,6 +360,19 @@ std::optional<BaseVirtual> FindBaseVirtual(const cameraunlock::memory::Memory& m
     return found;
 }
 
+std::optional<BaseVirtual> OverrideOf(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module,
+                                      const std::vector<std::uintptr_t>& objects, const BaseVirtual& base) {
+    BaseVirtual found{0, base.offset, base.slot, {}};
+    for (const std::uintptr_t obj : objects) {
+        const std::uintptr_t entry = mem.Ptr(obj + base.offset) + base.slot;
+        const std::uintptr_t function = module.InModule(entry) ? mem.Ptr(entry) : 0;
+        if (!module.InCode(function)) continue;
+        if (!found.target) found.target = function;
+        if (function == found.target) found.entries.insert(entry);
+    }
+    return found.target ? std::optional(std::move(found)) : std::nullopt;
+}
+
 std::unordered_set<std::uintptr_t> LocalPlayerFunctions(const cu::Reflection& refl, const cameraunlock::memory::CodeMap& code,
                                                         const cameraunlock::memory::ModuleMap& module) {
     const std::uintptr_t lp = refl.Objs().FindPath("/Script/Engine.LocalPlayer");

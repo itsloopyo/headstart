@@ -97,6 +97,7 @@ public:
 
     // Game thread, once a frame while VR is up: whether the game is in play. What is not is flat, from the next frame on.
     void InPlay(bool plays) { plays_ = plays; }
+    void EnginesDraw(std::uintptr_t root) { enginesDraw_ = root; }
     // Game thread: the player stands inside the frame that is drawn, or between two of them, inside the last.
     bool Inside() const { return inside_; }
     // Game thread: the eye whose view is being worked out for a player who stands inside.
@@ -256,7 +257,7 @@ private:
     std::size_t clientSize_ = 0;
     std::uintptr_t defaultCanvas_ = 0;
     std::uintptr_t statics_ = 0, rendering_ = 0, playerClass_ = 0;
-    std::vector<std::uintptr_t> plainClient_;  // the engine's own GameViewportClient, whose Draw a game's may call
+    std::uintptr_t enginesDraw_ = 0;
     std::uintptr_t userSettings_ = 0;  // 0 where the engine does not say whether the screen takes HDR
     std::uintptr_t system_ = 0;  // 0 where the engine does not say what its settings are
     bool holds_ = false;         // they can be held

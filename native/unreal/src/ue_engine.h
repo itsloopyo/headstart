@@ -92,6 +92,11 @@ struct BaseVirtual {
 std::optional<BaseVirtual> FindBaseVirtual(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
                                            const std::vector<std::uintptr_t>& objects, std::uintptr_t function);
 
+// What the vtables of `objects` hold where the one of an object of their base class holds `base`. None where they hold
+// no function there.
+std::optional<BaseVirtual> OverrideOf(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module,
+                                      const std::vector<std::uintptr_t>& objects, const BaseVirtual& base);
+
 // The start of every function in the vtable of any LocalPlayer (class default
 // objects and live instances, the game's subclasses included).
 std::unordered_set<std::uintptr_t> LocalPlayerFunctions(const cu::Reflection& refl, const cameraunlock::memory::CodeMap& code,

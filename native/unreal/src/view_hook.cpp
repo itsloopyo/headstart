@@ -816,6 +816,7 @@ bool g_followsLateSaid = false, g_drawMissesSaid = false, g_drawStuckSaid = fals
 constexpr USHORT kDrawAbove = 3;
 constexpr USHORT kStackDepth = 32;
 std::vector<std::uintptr_t> g_viewportClients;
+std::uintptr_t g_plainClient = 0;  // the engine's own, whose Draw a game's may override
 std::unordered_set<std::uintptr_t> g_notDraw;
 bool g_putBackSaid = false;
 // Each player whose frame's carry waits for a view call inside Draw.
@@ -888,12 +889,14 @@ void MissedDraw(const std::string& why) {
 }
 
 // Draw is the function a few frames above the LocalPlayer's view functions on
-// the stack that a live GameViewportClient's second-base vtable holds.
+// the stack that a live GameViewportClient's second-base vtable holds, or the
+// engine's own that a game's there overrides.
 void DetourDrawOnStack() {
     if (g_viewportClients.empty()) {
         const std::uintptr_t cls = g.d->objects.FindPath("/Script/Engine.GameViewportClient");
         if (!cls) return GiveUpOnDraw("the build has no /Script/Engine.GameViewportClient class");
         g_viewportClients = ue::LiveInstancesOf(*g.refl, cls);
+        g_plainClient = g.d->objects.FindPath("/Script/Engine.Default__GameViewportClient");
         if (g_viewportClients.empty()) return GiveUpOnDraw("no GameViewportClient object is live while a view is drawn");
     }
     void* frames[kStackDepth];
@@ -905,8 +908,12 @@ void DetourDrawOnStack() {
     for (USHORT i = *outer + 1; i < n && i <= *outer + kDrawAbove; ++i) {
         const std::uintptr_t root = g.code->RootOf(reinterpret_cast<std::uintptr_t>(frames[i]));
         if (!root || g_notDraw.count(root)) continue;
-        const std::optional<ue::BaseVirtual> draw =
-            ue::FindBaseVirtual(*g.d->objects.mem, *g.code, g.code->Map(), g_viewportClients, root);
+        const cameraunlock::memory::Memory& mem = *g.d->objects.mem;
+        std::optional<ue::BaseVirtual> draw = ue::FindBaseVirtual(mem, *g.code, g.code->Map(), g_viewportClients, root);
+        // Ethan Carter's own Draw ends in a jump to the engine's, so the stack has the engine's alone.
+        if (!draw && g_plainClient)
+            if (const auto engines = ue::FindBaseVirtual(mem, *g.code, g.code->Map(), {g_plainClient}, root))
+                draw = ue::OverrideOf(mem, g.code->Map(), g_viewportClients, *engines);
         if (!draw) {
             g_notDraw.insert(root);
             continue;
@@ -921,10 +928,12 @@ void DetourDrawOnStack() {
             return GiveUpOnDraw(std::string("Draw's vtable entries could not be written (") + e.what() + ")");
         }
         g_drawOn = g_drawFresh = true;
-        if (std::exchange(g_drawSaid, root) != root)
+        if (g_stereo) g_stereo->EnginesDraw(root);
+        const std::uintptr_t detoured = g.code->RootOf(draw->target);
+        if (std::exchange(g_drawSaid, detoured) != detoured)
             log::Line("draw: GameViewportClient's Draw at RVA 0x%llx (slot 0x%zx of the vtable at +0x%zx) detoured "
                       "through %zu vtable entries%s",
-                      static_cast<unsigned long long>(root - g.code->Map().base), draw->slot, draw->offset, draw->entries.size(),
+                      static_cast<unsigned long long>(detoured - g.code->Map().base), draw->slot, draw->offset, draw->entries.size(),
                       g_follow ? "; a followed component is turned while the frame is drawn and gets the game's own place back after" : "");
         return;
     }

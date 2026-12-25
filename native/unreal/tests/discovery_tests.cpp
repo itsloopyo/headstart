@@ -305,7 +305,7 @@ public:
     std::uintptr_t processEvent = 0, playerViewPoint = 0, namesAt = 0, objectsAt = 0;
     std::uintptr_t localPlayerFn = 0, getViewPoint = 0, calcCamera = 0, pastTheEnd = 0;
     std::uintptr_t gameViewPoint = 0, dyingViewPoint = 0;
-    std::uintptr_t draw = 0, engineDraw = 0, drawEntry = 0, viewportClientObject = 0;
+    std::uintptr_t draw = 0, engineDraw = 0, drawEntry = 0, viewportClientObject = 0, engineClientObject = 0;
     // A name past the first block or chunk, and its index.
     std::uint32_t secondBlockName = 0;
     static constexpr const char* kSecondBlockName = "SecondBlockName";
@@ -733,8 +733,8 @@ private:
         const std::uintptr_t clientVt = Vtable({filler, decoy, processEvent, filler});
         const std::uintptr_t engineBaseVt = Vtable({filler, filler, filler, engineDraw, filler});
         const std::uintptr_t baseVt = Vtable({filler, filler, filler, draw, filler});
-        const std::uintptr_t engineDefault = Cdo("Default__GameViewportClient", viewportClient, engine, clientVt);
-        arena.Put<std::uint64_t>(engineDefault + 0x30, engineBaseVt);
+        engineClientObject = Cdo("Default__GameViewportClient", viewportClient, engine, clientVt);
+        arena.Put<std::uint64_t>(engineClientObject + 0x30, engineBaseVt);
         viewportClientObject = Cdo("TestViewportClient_0", gameClient, game, clientVt);
         arena.Put<std::uint64_t>(viewportClientObject + 0x28, arena.Data(8));
         arena.Put<std::uint64_t>(viewportClientObject + 0x30, baseVt);
@@ -952,6 +952,14 @@ void TestBaseVirtual() {
     }
     // The engine's Draw the game's override calls: no live object's vtable holds it.
     CHECK(!FindBaseVirtual(w.arena, w.arena, w.arena.module, live, w.engineDraw).has_value());
+    // It is found by the engine's place in the vtable of the engine's own object.
+    const auto engines = FindBaseVirtual(w.arena, w.arena, w.arena.module, {w.engineClientObject}, w.engineDraw);
+    CHECK(engines.has_value());
+    if (engines) {
+        const auto games = OverrideOf(w.arena, w.arena.module, live, *engines);
+        CHECK(games && games->target == w.draw && games->entries == std::unordered_set<std::uintptr_t>{w.drawEntry});
+        CHECK(!OverrideOf(w.arena, w.arena.module, {}, *engines) && !OverrideOf(w.arena, w.arena.module, live, {0, 0x38, 0x18, {}}));
+    }
     CHECK(!FindBaseVirtual(w.arena, w.arena, w.arena.module, live, w.processEvent).has_value());
 }
 
