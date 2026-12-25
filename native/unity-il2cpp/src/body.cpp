@@ -209,11 +209,11 @@ void Body::DropBody() {
 void Body::HideOwnHead(bool applying) {
     if (!profile_.hide) return;
     if (!applying) {
-        for (const Hidden& h : hidden_) {
+        while (!hidden_.empty()) {
+            const Hidden h = std::move(hidden_.back());
+            hidden_.pop_back();
             if (!rt_.Destroyed(h.renderer)) Call<void>(shadowSet_, h.renderer, h.mode);
-            rt_.Api().gchandle_free(h.handle);
         }
-        hidden_.clear();
         nextHideLook_ = 0;
         return;
     }
@@ -222,23 +222,23 @@ void Body::HideOwnHead(bool applying) {
     // found by looking again.
     if (names.empty() ? GetTickCount64() < nextHideLook_ : !hidden_.empty()) return;
     nextHideLook_ = GetTickCount64() + kHideAgainMs;
-    std::erase_if(hidden_, [this](const Hidden& h) {
-        if (!rt_.Destroyed(h.renderer)) return false;
-        rt_.Api().gchandle_free(h.handle);
-        return true;
-    });
+    std::erase_if(hidden_, [this](const Hidden& h) { return rt_.Destroyed(h.renderer); });
     std::string seen, looked;
     for (const MemberPath& path : profile_.hide->under) {
         const PathValue v = rt_.Evaluate(path, roots_);
         il::Object* under = v.Ok() ? engine_.TransformOfValue(v.value) : nullptr;
         if (!under) continue;
         looked += (looked.empty() ? "" : ", ") + engine_.Name(under);
-        for (il::Object* r : engine_.ComponentsInChildren(under, renderer_)) {
+        const std::vector<il::Object*> renderers = engine_.ComponentsInChildren(under, renderer_);
+        // Asking for a name may have the garbage collector run, and nothing else keeps those still to come.
+        std::vector<GcHold> holds;
+        for (il::Object* r : renderers) holds.emplace_back(rt_.Api(), r);
+        for (il::Object* r : renderers) {
             if (std::any_of(hidden_.begin(), hidden_.end(), [r](const Hidden& h) { return h.renderer == r; })) continue;
             const std::string name = engine_.Name(r);
             seen += (seen.empty() ? "" : ", ") + name;
             if (!names.empty() && std::find(names.begin(), names.end(), name) == names.end()) continue;
-            hidden_.push_back({r, Call<int>(shadowGet_, r), rt_.Api().gchandle_new(r, false)});
+            hidden_.push_back({r, Call<int>(shadowGet_, r), GcHold(rt_.Api(), r)});
             Call<void>(shadowSet_, r, kShadowsOnly);
             once_.Line("hide|" + name, "hide: " + name + " casts only its shadow " + (profile_.firstPerson ? "at the eye" : "while the pose is on"));
         }

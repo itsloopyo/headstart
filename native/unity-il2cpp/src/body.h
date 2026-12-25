@@ -12,6 +12,7 @@
 #include "once_log.h"
 #include "profile.h"
 #include "runtime.h"
+#include "stereo_engine.h"
 #include "unity_engine.h"
 #include "unity_math.h"
 
@@ -106,7 +107,7 @@ private:
     struct Hidden {
         il::Object* renderer;
         int mode;
-        std::uint32_t handle;
+        GcHold hold;
     };
     il::Class* renderer_ = nullptr;
     const il::Method* shadowGet_ = nullptr;
