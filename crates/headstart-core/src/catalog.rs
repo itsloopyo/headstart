@@ -105,9 +105,9 @@ struct ProfileGame {
 /// Profile.Parse.cs ParseGame) and `pdb_dirs` (native/pdb/src/profile.cpp).
 const BACKEND_GAME_KEYS: &[&str] = &["engine", "pdb_dirs"];
 
-/// `[stereo]`: how the backend draws the game in 3D.
+/// What the app reads of `[stereo]`: how the backend draws the game in 3D. The backend reads the rest, and refuses a key it
+/// does not know.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct ProfileStereo {
     /// Why the game is not drawn in 3D.
     off: Option<String>,
@@ -906,13 +906,13 @@ evidence = "the launcher stops with Initialization error"
         let read = |stereo: &str| parse_profile("x.toml", &format!("[game]\nname = \"A\"\n{stereo}")).map(|g| g.stereo_off);
         assert_eq!(read(""), Ok(false));
         assert_eq!(read("[stereo]\nscreen_m = 3.5\n"), Ok(false));
+        assert_eq!(read("[stereo]\nwithout = [\"find(HudTilt)\"]\n"), Ok(false));
         assert_eq!(read("[stereo]\noff = \"the HUD is drawn into the scene\"\n"), Ok(true));
         for (stereo, what) in [
             ("off = \" \"", "[stereo] off must say why"),
             ("off = true", "invalid type: boolean"),
             ("screen_m = 0", "[stereo] screen_m must be a distance"),
             ("screen_m = inf", "[stereo] screen_m must be a distance"),
-            ("screen = 2", "unknown field `screen`"),
         ] {
             let e = read(&format!("[stereo]\n{stereo}\n")).unwrap_err();
             assert!(e.starts_with("x.toml") && e.contains(what), "{stereo}: {e}");
