@@ -483,9 +483,12 @@ game where it can't be right, and the player sees your reason. In a Mono game `w
 game's own components, each a Behaviour the game leaves on, a Renderer or a renderer feature of URP, that are off while
 3D is drawn and inside a VR headset, such as an image effect on the HUD's camera whose picture hides the
 scene. A path to an array of them, as `GetComponentsInChildren` gives, turns off all of those.
-In a Mono game on a newer Unity `hud_cameras` lists paths to the cameras that the game itself has draw
-into the picture of the player's camera, HUD and all, as a custom pass of HDRP's does. Their canvases then go
-over the picture like any other HUD, in 3D and inside a VR headset.
+In a Mono game `scene_effects` lists the types of the image effects that the game has on its HUD's camera and that
+change the whole picture, such as its brightness setting. The HUD is apart from the scene while 3D is drawn and inside a
+VR headset, so the player's camera gets one of each for that long, as it is when Unity adds it by its type. In a Mono
+game on a newer Unity `hud_cameras` lists paths to the cameras that the game itself has draw into the picture of the
+player's camera, HUD and all, as a custom pass of HDRP's does. Their canvases then go over the picture like any other
+HUD, in 3D and inside a VR headset.
 
 **`[vr]`** (Unity, Unreal 4 and 5) is for standing inside the game with a VR headset on.
 

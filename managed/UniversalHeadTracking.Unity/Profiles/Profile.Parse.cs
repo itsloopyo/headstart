@@ -515,13 +515,14 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             TomlTable t = r.Table(doc, "stereo");
             if (t == null) return;
-            r.OnlyKeys(t, "[stereo]", "screen_m", "off", "without", "hud_cameras");
+            r.OnlyKeys(t, "[stereo]", "screen_m", "off", "without", "hud_cameras", "scene_effects");
             p.Stereo.ScreenM = r.Number(t, "screen_m", p.Stereo.ScreenM);
             if (!(p.Stereo.ScreenM > 0)) r.Fail("[stereo] screen_m must be above 0");
             p.Stereo.Off = r.String(t, "off", null);
             if (p.Stereo.Off != null && p.Stereo.Off.Trim().Length == 0) r.Fail("[stereo] off must say why 3D is not drawn in this game");
             p.Stereo.Without = r.Paths(t, "without");
             p.Stereo.HudCameras = r.Paths(t, "hud_cameras");
+            p.Stereo.SceneEffects = r.Strings(t, "scene_effects");
         }
 
         private static void ParseVr(Reader r, TomlTable doc, Profile p)

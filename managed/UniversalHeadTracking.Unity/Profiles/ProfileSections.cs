@@ -489,6 +489,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         public List<MemberPath> Without = new List<MemberPath>();
         /// <summary>hud_cameras: those that the game itself has draw into the picture of the player's camera, HUD and all.</summary>
         public List<MemberPath> HudCameras = new List<MemberPath>();
+        /// <summary>scene_effects: the types of the image effects on the HUD's camera that are over the whole picture in the flat game.</summary>
+        public List<string> SceneEffects = new List<string>();
     }
 
     /// <summary>[vr] up, as VrSection.Up has it.</summary>

@@ -86,6 +86,7 @@ namespace UniversalHeadTracking.Unity
         private Stereo _stereo;
         // [stereo] without and [vr] without.
         private TurnedOff _without, _withoutInside;
+        private SceneEffects _sceneEffects;
         private Vr _vr;
 #if UHT_DEV_INPUT
         private DevCalls _devCalls;
@@ -194,6 +195,7 @@ namespace UniversalHeadTracking.Unity
             var composer = _modules.Find(m => m is IComposer) as IComposer;
             if (composer != null) _rig.DrawnByHand = cam => DrawsInScene(composer, cam);
             _profile.Stereo.Off = _profile.Stereo.Off ?? _noComposer;
+            _sceneEffects = new SceneEffects(_profile.Stereo.SceneEffects, _types);
             _without = new TurnedOff(_profile.Stereo.Without, "3d", "[stereo] without", "while both eyes are drawn", this, _types, Switch.Of);
             _withoutInside = new TurnedOff(_profile.Vr.Without, "vr", "[vr] without", "inside a headset", this, _types, Switch.Of);
             _stereo = Stereo.Create(_profile.Stereo, transform, _types);
@@ -723,8 +725,16 @@ namespace UniversalHeadTracking.Unity
         {
             bool flat3D = !_vr.Up && _stereo != null && _stereo.On;
             if (flat3D) _without.Find();
-            if (inside || flat3D) _without.Hold();
-            else _without.Restore();
+            if (inside || flat3D)
+            {
+                _without.Hold();
+                _sceneEffects.PutOn(_rig.Camera);
+            }
+            else
+            {
+                _without.Restore();
+                _sceneEffects.TakeOff();
+            }
             if (inside) _withoutInside.Hold();
             else _withoutInside.Restore();
         }
@@ -773,6 +783,7 @@ namespace UniversalHeadTracking.Unity
             UnhookFrameTick();
             _without?.Restore();
             _withoutInside?.Restore();
+            _sceneEffects?.TakeOff();
             _stereo?.Dispose();
             _vr?.Dispose();
             // First, so a throw below cannot leave the head shrunk for a later host to save as its size.
