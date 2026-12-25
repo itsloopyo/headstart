@@ -18,7 +18,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         {
             internal Camera Camera;
             internal bool Posed;
-            internal bool Drawn;
+            internal bool Lensed;
             internal bool ViewHeld;
             internal bool FovHeld;
             internal Matrix4x4 Projection;
@@ -33,8 +33,9 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// drawn, the pose on the transform as well as the view matrix and the lens at GameFov
         /// (which the render takes whether or not the pose is on), for game code that only reads
         /// the camera to cull from its transform and lens; else the pose on the view matrix alone
-        /// in view_matrix mode, at the game's FOV. onHud: the method places something on the HUD. Inside, the
-        /// camera sees through the panel that the HUD is on then, and for any other method all that both eyes see.
+        /// in view_matrix mode, at the game's FOV. onHud: the method places something on the HUD, so it gets the
+        /// lens at GameFov too. Inside, the camera sees through the panel that the HUD is on then, and for any other
+        /// method all that both eyes see.
         /// </summary>
         public ScopePose ApplyScope(bool drawn, bool onHud)
         {
@@ -53,9 +54,9 @@ namespace UniversalHeadTracking.Unity.Runtime
                 return head;
             }
             bool pose = _active;
-            bool fov = drawn && Fov != null && !cam.orthographic;
+            bool fov = (drawn || onHud) && Fov != null && !cam.orthographic;
             if (!pose && !fov) return null;
-            var p = new ScopePose { Camera = cam, Posed = pose, Drawn = drawn, ViewHeld = _held.Contains(cam), FovHeld = _fovHeld.Contains(cam) };
+            var p = new ScopePose { Camera = cam, Posed = pose, Lensed = fov, ViewHeld = _held.Contains(cam), FovHeld = _fovHeld.Contains(cam) };
             if (p.FovHeld)
             {
                 p.Projection = cam.projectionMatrix;
@@ -90,7 +91,7 @@ namespace UniversalHeadTracking.Unity.Runtime
                 return;
             }
             // Taken off in the opposite order it went on: GameFov, then the pose.
-            if (p.Drawn) UndoFov(cam);
+            if (p.Lensed) UndoFov(cam);
             if (p.Posed) Undo(cam, keepView: p.ViewHeld);
             // The clean view read for the pose was the camera before the game's own camera code
             // ran this frame, so the next reader takes it again.
