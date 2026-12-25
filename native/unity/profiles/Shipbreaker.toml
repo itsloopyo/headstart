@@ -6,6 +6,8 @@ schema = 1
 [game]
 name = "Hardspace: Shipbreaker"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 1161580, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-25, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "Shipbreaker.exe"
 engine = "unity"
 steam = 1161580
@@ -43,6 +45,10 @@ yaw_mode = "camera"
 
 [vr]
 up = "camera"
+
+# HUDCustomPass.Execute draws what this camera sees, the HUD's canvases, over the picture of whichever camera HDRP draws.
+[stereo]
+hud_cameras = ['UnityEngine.GameObject.FindGameObjectWithTag("UI_Camera").GetComponent(typeof(UnityEngine.Camera))']
 
 # The grapple crosshair and the cutter's reticle. GrappleCrosshairController.UpdateCrosshair sets
 # the icon's and the "denied" mark's world position itself every frame, lerped from where they

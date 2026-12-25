@@ -55,6 +55,12 @@ namespace UniversalHeadTracking.Unity
         private PipelineUi _pipelineUi;
         private CameraStacks _stacks;
         private Action _sayWhatMoved;
+        // Null without HDRP.
+        private HdrpSettings _hdrp;
+        private readonly RenderingPaths _paths = new RenderingPaths();
+        private readonly HudCanvases _canvases = new HudCanvases();
+        // What HDRP draws in has an eye's size.
+        private bool _eyeSized;
         // What _samples said when the textures were made, and 1 for a composer.
         private int _antiAliasing;
         // The cameras _said was last asked about.
@@ -130,6 +136,7 @@ namespace UniversalHeadTracking.Unity
             {
                 string renderer = Stereo.Property("SystemInfo", "graphicsDeviceType");
                 string refusal = _refusal();
+                if (refusal == null) refusal = ReadHdrp();
                 if (refusal == null) _eyes = EyePictures.For(renderer, out refusal);
                 if (refusal != null)
                 {
@@ -152,6 +159,13 @@ namespace UniversalHeadTracking.Unity
             Log.Line("vr: up, " + _seen.Width + " x " + _seen.Height + " for each eye");
         }
 
+        private string ReadHdrp()
+        {
+            if (!Pipelines.IsHdrp(CameraRig.RenderPipelineName())) return null;
+            _hdrp = new HdrpSettings(_types);
+            return _hdrp.Missing == null ? null : "this HDRP has no " + _hdrp.Missing;
+        }
+
         private void ReadPipeline()
         {
             var builtIn = (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), typeof(QualitySettings).GetProperty("antiAliasing").GetGetMethod());
@@ -160,12 +174,13 @@ namespace UniversalHeadTracking.Unity
                 _samples = builtIn;
                 return;
             }
-            // URP's quality levels may each have an asset of their own, or none, and then Unity's own pipeline draws.
-            _samples = () =>
+            // HDRP resolves its own before it writes to a camera's texture. URP's quality levels may each have an asset of
+            // their own, or none, and then Unity's own pipeline draws.
+            _samples = _hdrp != null ? () => 1 : (Func<int>)(() =>
             {
                 object asset = CameraRig.RenderPipeline();
                 return asset == null ? builtIn() : (int)asset.GetType().GetProperty("msaaSampleCount").GetValue(asset, null);
-            };
+            });
             _pipelineUi = new PipelineUi();
             _stacks = new CameraStacks(_types, "vr");
             _sayWhatMoved = ResidentDrawer.Refresher(_types.Find("UnityEngine.Rendering.GPUResidentDrawer"));
@@ -180,6 +195,7 @@ namespace UniversalHeadTracking.Unity
             {
                 GiveBack();
                 _frameRate.GiveBack();
+                DrawnFlat();
                 _screen.Drop();
                 _eyes.Drop();
             }
@@ -190,11 +206,19 @@ namespace UniversalHeadTracking.Unity
             Log.Line("vr: down, the game's picture is on its own screen again");
         }
 
+        /// <summary>The game's own cameras draw to the screen from here on.</summary>
+        public void DrawnFlat()
+        {
+            if (_eyeSized) _hdrp.Fit(Screen.width, Screen.height);
+            _eyeSized = false;
+        }
+
         /// <summary>
         /// Before any camera draws: leaves the HUD alone on the screen. False, with nothing changed, when no
         /// camera draws a scene across it, or the rig's is not among those that do: the game shows another view.
+        /// `hudCameras` are those that the game has draw into the picture of the player's camera, HUD and all.
         /// </summary>
-        public bool TakeScene(CameraRig rig)
+        public bool TakeScene(CameraRig rig, List<Camera> hudCameras)
         {
             _screen.Collect();
             if (_pipeline == null && _screen.OnePicture) _screen.RaiseHud();
@@ -204,8 +228,9 @@ namespace UniversalHeadTracking.Unity
             CollectStackedHud(rig);
             if (!_composed) CollectViews(rig, scene);
             bool ours = _views.Contains(rig.Camera);
-            Say(scene, ours);
-            if (!ours)
+            bool lenses = !ours || HaveLenses();
+            if (lenses) Say(scene, ours);
+            if (!ours || !lenses)
             {
                 _screen.GiveBack();
                 return false;
@@ -213,9 +238,17 @@ namespace UniversalHeadTracking.Unity
             if (_temporal == null) _temporal = new TemporalEffects(_types, true);
             _temporal.Hold(_views);
             _pipelineUi?.Take();
+            _canvases.Raise(hudCameras);
             for (int i = scene; i < _screen.All.Count; i++) _screen.TakeOffHdr(_screen.All[i]);
             foreach (Camera c in _hud) _screen.TakeOffHdr(c);
+            foreach (Camera c in _views) _hdrp?.KeepHistory(c);
             _screen.Rest(_views);
+            if (_hdrp != null && !_composed)
+            {
+                // With none of its cameras on, HDRP draws nothing and clears nothing.
+                RenderTextures.ClearScreen();
+                return true;
+            }
             if (_composed)
             {
                 _screen.Rest(_screen.All);
@@ -224,6 +257,20 @@ namespace UniversalHeadTracking.Unity
             _screen.ClearAt(layers.SplitDepth, _under);
             if (_stackedHud.Count > 0) _stacks.Stack(_screen.Clear, _stackedHud);
             _screen.Clear.rect = _stackedHud.Count > 0 ? rig.Camera.rect : new Rect(0f, 0f, 1f, 1f);
+            return true;
+        }
+
+        // HDRP draws a camera without its component by the defaults, with which an eye's lens cannot be told.
+        private bool HaveLenses()
+        {
+            if (_hdrp == null) return true;
+            foreach (Camera c in _views)
+            {
+                if (_hdrp.Has(c)) continue;
+                string line = "vr: camera " + c.name + " has none of HDRP's own settings, which an eye's lens needs, so the picture is flat while it draws";
+                if (_said.Add(line)) Log.Line(line);
+                return false;
+            }
             return true;
         }
 
@@ -354,6 +401,17 @@ namespace UniversalHeadTracking.Unity
             int width = _seen.Width, height = _seen.Height;
             try
             {
+                if (_hdrp != null && !_eyeSized)
+                {
+                    _hdrp.Fit(width, height);
+                    _eyeSized = true;
+                }
+                foreach (Camera c in _views)
+                {
+                    if (_hdrp == null) break;
+                    _hdrp.LikeAnEye(c);
+                    _paths.DrawToTarget(c);
+                }
                 // URP leaves out of a stack what is off.
                 foreach (Camera c in _stackedHud)
                 {
@@ -380,7 +438,7 @@ namespace UniversalHeadTracking.Unity
                     eachEye();
                     _sayWhatMoved?.Invoke();
                     if (_composed) Composer.DrawScene(_eyes.Target(eye), width, height, FlatAt(eye, scale));
-                    else if (!DrawViews(_eyes.Target(eye))) return false;
+                    else if (!DrawViews(rig, _eyes.Target(eye))) return false;
                     rig.EndEye();
                     _eyes.Drew(eye);
                 }
@@ -394,6 +452,7 @@ namespace UniversalHeadTracking.Unity
                 }
                 RenderTextures.BindScreen();
                 rig.EndEyes();
+                _paths.GiveBack();
                 foreach (Camera c in _quiet)
                 {
                     if (c != null) c.enabled = true;
@@ -414,7 +473,7 @@ namespace UniversalHeadTracking.Unity
 
         // False if one is gone. A game may clear what is bound as its camera starts (Wobbly Life does, for its split
         // screens): it has the picture the camera draws into to clear, and not the screen with the HUD on it.
-        private bool DrawViews(RenderTexture into)
+        private bool DrawViews(CameraRig rig, RenderTexture into)
         {
             foreach (Camera c in _views)
             {
@@ -424,6 +483,8 @@ namespace UniversalHeadTracking.Unity
                     if (_stacks.DrawnWithAnother(c)) continue;
                     _stacks.EmitCanvases(c);
                 }
+                // HDRP sets a camera's view up before it says the camera is about to draw.
+                if (_hdrp != null) rig.BeforeEyeDraws(c);
                 RenderTextures.Bind(into);
                 c.Render();
             }
@@ -470,7 +531,9 @@ namespace UniversalHeadTracking.Unity
         public void GiveBack()
         {
             _temporal?.Release();
+            _hdrp?.Release();
             _pipelineUi?.GiveBack();
+            _canvases.GiveBack();
             _screen.GiveBack();
         }
 
@@ -491,7 +554,7 @@ namespace UniversalHeadTracking.Unity
 
         /// <summary>Why a game that draws through that render pipeline cannot be drawn for each eye, null when it can.</summary>
         public static string RefusePipeline(string name) =>
-            !name.Contains("UniversalRenderPipeline") ? "it draws through " + name + ", and only Unity's own pipeline and URP can be drawn for each eye"
+            !name.Contains("UniversalRenderPipeline") && !Pipelines.IsHdrp(name) ? "it draws through " + name + ", and only Unity's own pipeline, URP and HDRP can be drawn for each eye"
             : !PipelineLoop.Exists ? "this Unity's render pipeline does not say when it has drawn"
             : !RenderTextures.ClearsScreen ? "this Unity cannot clear its own screen"
             : null;

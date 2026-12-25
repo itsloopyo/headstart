@@ -478,10 +478,13 @@ apply from the next frame.
 **`[stereo]`** is for 3D, which a backend with `stereo = true` in its manifest draws in every game it
 can. A `[[game]]` table there with `stereo = false` leaves its games out. Most games need nothing here.
 `screen_m` is how far away something is when it sits level with the screen, 1 metre by default: raise it
-in a game played from far above. In first person it is 1 metre at most. `off = "<why>"` turns 3D off in a game where it can't be right, and the
-player sees your reason. In a Mono game `without` lists paths to the game's own components, each a Behaviour the
-game leaves on or a renderer feature of URP, that are off while 3D is drawn and inside a VR headset, such as an image effect on the HUD's camera
-whose picture hides the scene.
+in a game played from far above. In first person it is 1 metre at most. `off = "<why>"` turns 3D off in a
+game where it can't be right, and the player sees your reason. In a Mono game `without` lists paths to the
+game's own components, each a Behaviour the game leaves on or a renderer feature of URP, that are off while
+3D is drawn and inside a VR headset, such as an image effect on the HUD's camera whose picture hides the
+scene. In a Mono game on a newer Unity `hud_cameras` lists paths to the cameras that the game itself has draw
+into the picture of the player's camera, HUD and all, as a custom pass of HDRP's does. Their canvases then go
+over the picture like any other HUD, in 3D and inside a VR headset.
 
 **`[vr]`** (Unity, Unreal 4 and 5) is for standing inside the game with a VR headset on.
 

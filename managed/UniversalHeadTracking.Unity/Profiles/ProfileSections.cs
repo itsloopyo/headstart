@@ -485,6 +485,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         public string Off;
         /// <summary>without: the game's own components that are off while 3D is drawn, and inside a VR headset.</summary>
         public List<MemberPath> Without = new List<MemberPath>();
+        /// <summary>hud_cameras: those that the game itself has draw into the picture of the player's camera, HUD and all.</summary>
+        public List<MemberPath> HudCameras = new List<MemberPath>();
     }
 
     /// <summary>[vr] up, as VrSection.Up has it.</summary>

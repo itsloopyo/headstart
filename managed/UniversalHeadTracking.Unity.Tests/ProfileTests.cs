@@ -157,7 +157,10 @@ else_main = true
             Assert.Empty(s.Without);
             MemberPath without = Assert.Single(Profile.Parse("schema = 1\n[stereo]\nwithout = [\"Game.Hud.vignette\"]\n", "s.toml").Stereo.Without);
             Assert.Equal("Game.Hud.vignette", without.ToString());
-            foreach (string bad in new[] { "screen_m = 0", "screen_m = -1", "screen_m = \"far\"", "off = \" \"", "depth = 2", "without = 3" })
+            Assert.Empty(s.HudCameras);
+            MemberPath hud = Assert.Single(Profile.Parse("schema = 1\n[stereo]\nhud_cameras = [\"Game.Hud.camera\"]\n", "s.toml").Stereo.HudCameras);
+            Assert.Equal("Game.Hud.camera", hud.ToString());
+            foreach (string bad in new[] { "screen_m = 0", "screen_m = -1", "screen_m = \"far\"", "off = \" \"", "depth = 2", "without = 3", "hud_cameras = 3" })
                 Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[stereo]\n" + bad + "\n", "s.toml"));
         }
 

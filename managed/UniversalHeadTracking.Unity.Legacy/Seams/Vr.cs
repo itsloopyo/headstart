@@ -2,6 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 using System;
+using System.Collections.Generic;
 using UniversalHeadTracking.Unity.Profiles;
 using UniversalHeadTracking.Unity.Runtime;
 using UnityEngine;
@@ -21,11 +22,12 @@ namespace UniversalHeadTracking.Unity
         public bool KnowsHead => false;
         public Vector3 Head => Vector3.zero;
         public bool BeginFrame() => false;
-        public bool TakeScene(CameraRig rig) => false;
+        public bool TakeScene(CameraRig rig, List<Camera> hudCameras) => false;
         public bool LookAgain() => false;
         public void ShowWorld(bool aimed, Vector3 aim) { }
         public void ShowScreen() { }
         public void GiveBack() { }
+        public void DrawnFlat() { }
         public void TakePace() { }
         public void Fail(Exception e) { }
         public void Dispose() { }

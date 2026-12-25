@@ -201,7 +201,7 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         // A camera is about to draw for an eye. Its own scripts have run, and post-processing's puts the
         // projection back to what the field of view says.
-        private void BeforeEyeDraws(Camera cam)
+        internal void BeforeEyeDraws(Camera cam)
         {
             if (Tracks(cam)) PutEyeOn(cam);
             else if (_within.Contains(cam)) PutLensOfEyeOn(cam);

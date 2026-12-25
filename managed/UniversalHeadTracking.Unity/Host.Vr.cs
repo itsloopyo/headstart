@@ -2,6 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 using System;
+using System.Collections.Generic;
 using UniversalHeadTracking.Unity.Pose;
 using UniversalHeadTracking.Unity.Profiles;
 using UniversalHeadTracking.Unity.Runtime;
@@ -69,16 +70,30 @@ namespace UniversalHeadTracking.Unity
             return (pipeline == null ? null : Vr.RefusePipeline(pipeline)) ?? _profile.NoInside ?? _noComposer;
         }
 
+        private readonly List<Camera> _hudCameras = new List<Camera>();
+
+        private List<Camera> HudCameras()
+        {
+            _hudCameras.Clear();
+            foreach (MemberPath path in _profile.Stereo.HudCameras)
+            {
+                PathValue v = path.Evaluate(this, _types);
+                if (v.Ok && v.Value is Camera hud) _hudCameras.Add(hud);
+            }
+            return _hudCameras;
+        }
+
         // Before any camera draws.
         private void PrepareVr()
         {
-            _vrFlat = _rig.Inside && !_vr.TakeScene(_rig);
+            _vrFlat = _rig.Inside && !_vr.TakeScene(_rig, HudCameras());
             if (_rig.Inside && !_vrFlat)
             {
                 _vrTaken = Time.frameCount;
                 return;
             }
             _rig.Inside = false;
+            _vr.DrawnFlat();
             _aim.Update();
             _scopes.FinishWaiting();
             // The game's cameras draw this frame, so what it calls from here on is for them.

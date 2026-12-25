@@ -22,8 +22,6 @@ namespace UniversalHeadTracking.Unity
     /// </summary>
     internal sealed class Stereo
     {
-        private static readonly PropertyInfo Path = typeof(Camera).GetProperty("renderingPath");
-
         private readonly Transform _under;
         private readonly StereoSection _section;
         private readonly StereoPictures _pictures;
@@ -61,8 +59,8 @@ namespace UniversalHeadTracking.Unity
         private Matrix4x4 _view, _viewTo;
         // Where the scene's cameras were before they drew the second eye.
         private readonly List<Vector3> _before = new List<Vector3>();
-        // Those with a rendering path of their own under HDRP.
-        private readonly List<KeyValuePair<Camera, object>> _paths = new List<KeyValuePair<Camera, object>>();
+        private readonly RenderingPaths _paths = new RenderingPaths();
+        private readonly HudCanvases _canvases = new HudCanvases();
         private readonly List<KeyValuePair<Transform, Vector3>> _children = new List<KeyValuePair<Transform, Vector3>>();
 
         // native/unity dllmain.cpp's StereoPlan.
@@ -154,10 +152,11 @@ namespace UniversalHeadTracking.Unity
         }
 
         /// <summary>
-        /// After every LateUpdate and before any camera draws. `atEye`: the view is at the character's eye or on its way,
-        /// which the game's own camera, that screen_m is for, is not.
+        /// After every LateUpdate and before any camera draws. `hudCameras` are those that the game has draw into the
+        /// picture of the player's camera, HUD and all. `atEye`: the view is at the character's eye or on its way, which the
+        /// game's own camera, that screen_m is for, is not.
         /// </summary>
-        public void BeginFrame(bool atEye)
+        public void BeginFrame(List<Camera> hudCameras, bool atEye)
         {
             // The last frame's, where it never came to its end.
             GiveBack();
@@ -193,6 +192,7 @@ namespace UniversalHeadTracking.Unity
             if (_temporal == null) _temporal = new TemporalEffects(_types, false);
             _temporal.Hold(_composed ? _scene : _screen.All);
             _pipelineUi?.Take();
+            _canvases.Raise(hudCameras);
             if (_pipeline != null && !_composed) return;
             foreach (Camera c in _hud) _screen.TakeOffHdr(c);
             if (_composed)
@@ -277,6 +277,7 @@ namespace UniversalHeadTracking.Unity
         {
             _temporal?.Release();
             _pipelineUi?.GiveBack();
+            _canvases.GiveBack();
             _screen.GiveBack();
         }
 
@@ -431,7 +432,10 @@ namespace UniversalHeadTracking.Unity
             _right = eye == StereoPictures.Right;
             try
             {
-                for (int i = 0; _hdrp && i < _scene.Count; i++) DrawToScreen(_scene[i]);
+                for (int i = 0; _hdrp && i < _scene.Count; i++)
+                {
+                    if (_scene[i] != null) _paths.DrawToTarget(_scene[i]);
+                }
                 host.PoseAgain();
                 if (KeepsView)
                 {
@@ -452,11 +456,7 @@ namespace UniversalHeadTracking.Unity
                 {
                     if (_scene[i] != null) _scene[i].transform.localPosition = _before[i];
                 }
-                foreach (KeyValuePair<Camera, object> p in _paths)
-                {
-                    if (p.Key != null) Path.SetValue(p.Key, p.Value, null);
-                }
-                _paths.Clear();
+                _paths.GiveBack();
             }
             _pictures.Take(_slot, eye);
         }
@@ -471,15 +471,6 @@ namespace UniversalHeadTracking.Unity
                 c.Render();
                 if (_hdrp && _moved != null) PutBack();
             }
-        }
-
-        private void DrawToScreen(Camera c)
-        {
-            if (c == null) return;
-            object path = Path.GetValue(c, null);
-            if (!StereoLayers.DrawsAside(Convert.ToInt32(path))) return;
-            _paths.Add(new KeyValuePair<Camera, object>(c, path));
-            Path.SetValue(c, Enum.ToObject(Path.PropertyType, StereoLayers.PlayerSettings), null);
         }
 
         /// <summary>After something threw: no more 3D in this game until it is started again.</summary>
