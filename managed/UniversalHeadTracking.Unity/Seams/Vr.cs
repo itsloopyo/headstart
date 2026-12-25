@@ -216,7 +216,11 @@ namespace UniversalHeadTracking.Unity
             for (int i = scene; i < _screen.All.Count; i++) _screen.TakeOffHdr(_screen.All[i]);
             foreach (Camera c in _hud) _screen.TakeOffHdr(c);
             _screen.Rest(_views);
-            if (_composed) _screen.Rest(_screen.All);
+            if (_composed)
+            {
+                _screen.Rest(_screen.All);
+                Composer.Begin();
+            }
             _screen.ClearAt(layers.SplitDepth, _under);
             if (_stackedHud.Count > 0) _stacks.Stack(_screen.Clear, _stackedHud);
             _screen.Clear.rect = _stackedHud.Count > 0 ? rig.Camera.rect : new Rect(0f, 0f, 1f, 1f);
@@ -264,11 +268,7 @@ namespace UniversalHeadTracking.Unity
         // own renderer features draw for it too), and nothing of the HUD is there yet.
         private void PipelineDrew(ICollection<Camera> cameras)
         {
-            if (_screen.Rests && _stackedHud.Count == 0 && cameras.Contains(_screen.Clear))
-            {
-                RenderTextures.BindScreen();
-                RenderTextures.ClearBoundScreen(new Color(0f, 0f, 0f, 0f));
-            }
+            if (_screen.Rests && _stackedHud.Count == 0 && cameras.Contains(_screen.Clear)) RenderTextures.ClearScreen();
         }
 
         // Those that draw into textures come first, as in Unity's own frame, whatever their depths: the scene has their pictures in it.

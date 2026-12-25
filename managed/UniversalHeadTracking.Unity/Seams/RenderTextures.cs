@@ -26,6 +26,13 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Whether this Unity has what ClearBoundScreen takes: a build of a game leaves out what the game has no use for.</summary>
         public static bool ClearsScreen => Clear != null && Viewport != null;
 
+        /// <summary>Leaves nothing on the screen.</summary>
+        public static void ClearScreen()
+        {
+            BindScreen();
+            ClearBoundScreen(new Color(0f, 0f, 0f, 0f));
+        }
+
         /// <summary>All of the screen, once it is bound.</summary>
         public static void ClearBoundScreen(Color to)
         {
@@ -38,6 +45,26 @@ namespace UniversalHeadTracking.Unity
 
         /// <summary>Copies all of a texture over all of another.</summary>
         public static void Copy(RenderTexture from, RenderTexture to) => Copies.Invoke(null, new object[] { from, to });
+
+        private static readonly MethodInfo Draws = typeof(Camera).Assembly.GetType("UnityEngine.Graphics").GetMethod("DrawTexture", new[] { typeof(Rect), typeof(Texture) });
+
+        /// <summary>Lays a texture over a part of the screen, in shares of it from the bottom left.</summary>
+        public static void Show(RenderTexture picture, Rect part)
+        {
+            if (Mathf.Abs(part.width - 1f) * Screen.width < 1f && Mathf.Abs(part.height - 1f) * Screen.height < 1f)
+            {
+                Copy(picture, null);
+                return;
+            }
+            if (Draws == null) throw new MissingMethodException("UnityEngine.Graphics", "DrawTexture(Rect, Texture)");
+            BindScreen();
+            Viewport(new Rect(0f, 0f, Screen.width, Screen.height));
+            GL.PushMatrix();
+            GL.LoadPixelMatrix();
+            // It goes from the top of the texture down, and this matrix goes up.
+            Draws.Invoke(null, new object[] { new Rect(part.x * Screen.width, part.yMax * Screen.height, part.width * Screen.width, -part.height * Screen.height), picture });
+            GL.PopMatrix();
+        }
 
         private delegate void CopyRegion(RenderTexture from, int fromElement, int fromMip, int x, int y, int width, int height, RenderTexture to, int toElement, int toMip, int toX, int toY);
         private static readonly CopyRegion Region = Bind<CopyRegion>(typeof(Camera).Assembly.GetType("UnityEngine.Graphics"), "CopyTexture");

@@ -28,6 +28,12 @@ else_main = true
 [apply]
 mode = "view_matrix"
 
+# PixelPerfectScaler gives the player's camera a texture of half the screen's size or less, and the RawImage it
+# sits on lays that over the screen under the HUD.
+[[module]]
+name = "unity.scene_on_canvas"
+image = "find(PixelPerfectScaler)._rawImage"
+
 [reticle]
 elements = ["YAPYAP.UIManager.Instance.uiGame.crosshairRootObj"]
 

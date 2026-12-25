@@ -189,7 +189,7 @@ namespace UniversalHeadTracking.Unity
             if (_temporal == null) _temporal = new TemporalEffects(_types, false);
             _temporal.Hold(_composed ? _scene : _screen.All);
             _pipelineUi?.Take();
-            if (_pipeline != null) return;
+            if (_pipeline != null && !_composed) return;
             foreach (Camera c in _hud) _screen.TakeOffHdr(c);
             if (_composed)
             {
@@ -197,6 +197,7 @@ namespace UniversalHeadTracking.Unity
                 _screen.Rest(_screen.All);
                 _screen.ClearAt(layers.SplitDepth, _under);
                 if (_split != null) _split.enabled = false;
+                Composer.Begin();
                 return;
             }
             if (_split == null) _split = MakeSplit();
@@ -314,6 +315,12 @@ namespace UniversalHeadTracking.Unity
         private void PipelineDrew(ICollection<Camera> cameras)
         {
             if (ByHand || !On || _tookLeft) return;
+            if (_composed)
+            {
+                // What the game's own renderer features drew for the camera that only clears.
+                if (cameras.Contains(_screen.Clear)) RenderTextures.ClearScreen();
+                return;
+            }
             foreach (Camera c in cameras)
             {
                 if (!_screen.All.Contains(c)) continue;

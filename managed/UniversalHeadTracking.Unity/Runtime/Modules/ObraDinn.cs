@@ -56,6 +56,8 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         // Six planes that everything is inside of.
         private static Array _allRound;
 
+        public void Begin() { }
+
         public bool KeepsView => true;
 
         // As Monitor.CalcViewportScale2 has it, which is in the monitor's material until the frame's border is drawn.

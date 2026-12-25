@@ -108,6 +108,12 @@ namespace UniversalHeadTracking.Unity.Runtime
         void Collect(List<Camera> scene, List<Camera> hud);
 
         /// <summary>
+        /// This frame's picture is made so. Each such frame at the frame tick, after Collect and before any canvas or
+        /// camera draws.
+        /// </summary>
+        void Begin();
+
+        /// <summary>
         /// The game reads what its camera sees between the draws that make one picture, so the view stays on the camera
         /// from the first to the last. The scene is then one camera's.
         /// </summary>

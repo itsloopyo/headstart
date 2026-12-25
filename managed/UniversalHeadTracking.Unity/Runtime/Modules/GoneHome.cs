@@ -69,6 +69,8 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             }
         }
 
+        public void Begin() { }
+
         public bool KeepsView => false;
 
         public float ShareOfScreen => 1f;
