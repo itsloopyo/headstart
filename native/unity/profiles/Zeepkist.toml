@@ -95,6 +95,10 @@ hold = "tick"
 [view]
 yaw_mode = "camera"
 
+# The soapbox loops and flies. Held to a level horizon the view would swing half round at the top of a loop.
+[vr]
+up = "camera"
+
 [position]
 basis = "view"
 

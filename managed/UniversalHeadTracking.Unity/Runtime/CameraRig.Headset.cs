@@ -124,6 +124,12 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         /// <summary>
+        /// The camera hangs under the rig's, as one that draws the sky behind its picture does: it is taken to the eye
+        /// with it, but is left with a lens of its own.
+        /// </summary>
+        public bool Carries(Camera cam) => !cam.orthographic && !Tracks(cam) && cam.transform.IsChildOf(_camera.transform);
+
+        /// <summary>
         /// The rig's camera sees through a lens that is centred where it looks and holds all the eye sees, for what the
         /// game lays across its whole picture. Until EyeLens.
         /// </summary>

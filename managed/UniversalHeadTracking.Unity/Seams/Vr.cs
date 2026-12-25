@@ -337,6 +337,10 @@ namespace UniversalHeadTracking.Unity
                         if (_toScreen[i]) _views[i].targetTexture = _eyes.Target(eye);
                     }
                     rig.LookFrom(seen.Position, seen.Rotation, _lenses[eye], FieldOfView(eye, (float)width / height));
+                    foreach (Camera c in _views)
+                    {
+                        if (rig.Carries(c)) rig.SeeThroughEye(c);
+                    }
                     if (_composed && Composer.KeepsView) rig.KeepView();
                     eachEye();
                     _sayWhatMoved?.Invoke();
