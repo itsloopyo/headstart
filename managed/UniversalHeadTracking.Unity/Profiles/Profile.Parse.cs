@@ -487,7 +487,7 @@ namespace UniversalHeadTracking.Unity.Profiles
                 scope.FillsView = r.Bool(s, "fills_view", false);
                 if (scope.FillsView && !scope.EachEye) r.Fail("[[scope]] fills_view goes with each_eye = true");
                 scope.OnHud = r.Bool(s, "on_hud", false);
-                if (scope.OnHud && (scope.EachEye || (v != ScopeView.Tracked && v != ScopeView.Drawn))) r.Fail("[[scope]] on_hud is for view = \"tracked\" or \"drawn\", without each_eye");
+                if (scope.OnHud && (scope.EachEye || (v != ScopeView.Clean && v != ScopeView.Tracked && v != ScopeView.Drawn))) r.Fail("[[scope]] on_hud is for view = \"clean\", \"tracked\" or \"drawn\", without each_eye");
                 p.Scopes.Add(scope);
             }
         }

@@ -37,7 +37,7 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// each eye once the frame is done, with the camera at that eye, and not where the game calls it.
     /// The middle of an eye's picture is not where the eye looks, so one that fills_view sees through a
     /// wider lens that is centred there.
-    /// A tracked or drawn scope that is on_hud is for a method that places something on the HUD by where
+    /// A clean, tracked or drawn scope that is on_hud is for a method that places something on the HUD by where
     /// the camera sees it: inside a VR headset it sees through the panel that the HUD is on then.
     /// A skipped scope is for a method that sends a camera's picture somewhere of its own as the camera draws,
     /// as one that draws the scene smaller does: it does not run while 3D or a VR headset has a camera draw for an eye.
@@ -215,7 +215,7 @@ namespace UniversalHeadTracking.Unity.Runtime
                 if (s.OnHud) OnHud.Add(m);
                 _harmony.Patch(m, prefix: Own(nameof(Prefix)), finalizer: Own(nameof(Finalizer)));
             }
-            Log.Line("scope: " + s.Type + "." + s.Method + " runs with the " + (s.View == ScopeView.Clean ? "clean" : s.View == ScopeView.Drawn ? "drawn" : "tracked") + " camera (" + found.Count + " overload(s))");
+            Log.Line("scope: " + s.Type + "." + s.Method + " runs with the " + (s.View == ScopeView.Clean ? "clean" : s.View == ScopeView.Drawn ? "drawn" : "tracked") + " camera" + (s.OnHud ? ", in a headset through the HUD's panel" : "") + " (" + found.Count + " overload(s))");
         }
 
         private static HarmonyMethod Own(string patch) =>
@@ -242,7 +242,8 @@ namespace UniversalHeadTracking.Unity.Runtime
             Scopes self = _instance;
             if (self == null || !Views.TryGetValue(__originalMethod, out ScopeView view)) return;
             CameraRig rig = self._rig;
-            if (view == ScopeView.Clean)
+            bool onHud = OnHud.Contains(__originalMethod);
+            if (view == ScopeView.Clean && !(onHud && rig.Inside))
             {
                 CameraRig.ScopeSight sight = rig.LiftSight();
                 List<KeyValuePair<Camera, CameraRig.HeldState>> held = rig.LiftHeld();
@@ -258,7 +259,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             {
                 // Tracked: the view matrix alone for a deferred camera, so the method's own reads
                 // of the transform stay clean, as in view_matrix mode. Drawn moves the transform too.
-                CameraRig.ScopePose posed = rig.ApplyScope(drawn: view == ScopeView.Drawn, onHud: OnHud.Contains(__originalMethod));
+                CameraRig.ScopePose posed = rig.ApplyScope(drawn: view != ScopeView.Tracked, onHud: onHud);
                 if (posed != null) __state = new ViewState { Posed = posed };
             }
         }

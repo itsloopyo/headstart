@@ -254,7 +254,7 @@ else_main = true
             Assert.False(Of("tracked", "").OnHud);
             Assert.True(Of("tracked", "on_hud = true").OnHud);
             Assert.True(Of("drawn", "on_hud = true").OnHud);
-            Assert.Throws<ProfileException>(() => Of("clean", "on_hud = true"));
+            Assert.True(Of("clean", "on_hud = true").OnHud);
             Assert.Throws<ProfileException>(() => Of("tracked", "each_eye = true\non_hud = true"));
         }
 

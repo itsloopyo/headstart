@@ -14,6 +14,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
     /// from the clean camera. Every marker is taken back to the direction it marks, put 30 m out
     /// along it and projected through the clean and the tracked view; it moves by the difference,
     /// so a marker off the middle moves as it should and no head pose moves nothing.
+    /// Inside a VR headset the profile's on_hud scope has the game place them for the HUD's panel.
     /// </summary>
     [Module("unity.subnautica.hud")]
     public sealed class SubnauticaHud : Module
@@ -51,7 +52,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         {
             CameraRig rig = Context.Rig;
             Camera cam = rig.Camera;
-            if (_pingCanvas == null || cam == null || rig.DrawsEye || !(rig.Active || rig.Inside)) return;
+            if (_pingCanvas == null || cam == null || rig.Inside || !rig.Active) return;
             Rect rect = _pingCanvas.rect;
             float halfWidth = rect.width * 0.5f;
             float halfHeight = rect.height * 0.5f;

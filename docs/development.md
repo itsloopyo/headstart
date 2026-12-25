@@ -509,7 +509,8 @@ Add `fills_view = true` for one that lays something across the camera's whole pi
 an eye doesn't look at the middle of its picture, so the method sees a wider view that is centred on the eye.
 A `tracked` or `drawn` `[[scope]]` whose method places something on the HUD by where the camera sees it, such as a
 waypoint or a name over a head, needs `on_hud = true`. Inside the game the HUD is on a panel in front of the player,
-and the method then sees the world through that panel, so the mark is on its object there too. Any other method sees
+and the method then sees the world through that panel, so the mark is on its object there too. In a Mono game
+`view = "clean"` with `on_hud = true` does that inside the headset and nothing in the flat game, for marks that a module moves there. Any other method sees
 all that both eyes do, for one that leaves out what is not in view.
 A `[[scope]]` with `view = "skipped"` (Mono games only) names a method that does not run while the cameras draw for
 the eyes of a headset, or at all while 3D is on. It's for a script that has the camera draw to a smaller texture of
