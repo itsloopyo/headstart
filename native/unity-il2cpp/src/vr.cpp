@@ -326,6 +326,8 @@ bool Vr::DrawEye(int eye, const Placed& at, const std::function<void()>& eachEye
     eyes_->LookFrom({at, [this, eye](float nearPlane, float farPlane) { return Lens(eye, nearPlane, farPlane); }, vr_frames::FieldOfView(eye, aspect), aspect,
                      pictures_->Target(eye)});
     eachEye();
+    // The backend has failed in it, or in a camera's hooks below, and stopped this with it.
+    if (failed_) return false;
     if (sayWhatMoved_) Call<void>(sayWhatMoved_);
     for (il::Object* c : views_) {
         if (rt_.Destroyed(c)) return false;
@@ -337,7 +339,6 @@ bool Vr::DrawEye(int eye, const Placed& at, const std::function<void()>& eachEye
         // eye's picture, and not the screen with the HUD on it.
         vr_->Bind(pictures_->Target(eye));
         calls_->Render(c);
-        // The backend has failed in a camera's hooks, and stopped this with it.
         if (failed_) return false;
     }
     pictures_->Drew(eye);
