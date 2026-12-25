@@ -134,6 +134,8 @@ struct State {
     cu::ScriptFunction getFrameCount;
     std::uintptr_t kismetSystem = 0;
     std::size_t frameCountSize = 0;
+    cu::ScriptFunction getRealTimeSeconds;  // where the build has no GetFrameCount
+    std::uintptr_t gameplayStatics = 0;     // the same
     std::ptrdiff_t rotationAfterLocation = 0;
     std::ptrdiff_t fovAfterLocation = 0;
     profile::Profile profile;
@@ -217,6 +219,7 @@ std::atomic<HWND> g_gameWindow{nullptr};
 
 // The frame each player last had a render call in.
 std::array<std::int64_t, Trackers::kMaxPlayers> g_frames{};
+std::array<headset::WorldClock, Trackers::kMaxPlayers> g_worldClock{};
 
 SRWLOCK g_callerLock = SRWLOCK_INIT;
 std::unordered_map<std::uintptr_t, bool> g_callerIsRender;
@@ -271,6 +274,19 @@ bool LooksLikeViewInfo(void* outLocation, void* outRotation) {
 // this window of the last computed one as a repeat.
 constexpr double kSameFrameMs = 1.0;
 
+// With VR up such a build's frames are counted by the world's clock, which goes on while the game is paused. It moves as
+// the world ticks, before a frame's first view is asked for, and stands still until its interface has been laid out. It
+// still stands while the next frame's clicks and keys are handed to the interface, so what a game's own code asks for from
+// there is taken for a mark, unless it is one of the engine's functions that pick (PanelView::Picks).
+bool CountsFrames() { return g.kismetSystem || g.gameplayStatics; }
+
+bool ClockStands(int player, std::uintptr_t controller) {
+    cu::ScriptFunction::Frame f(g.getRealTimeSeconds);
+    f.Set("WorldContextObject", controller);
+    f.Call(g.gameplayStatics);
+    return g_worldClock[static_cast<std::size_t>(player)].Stands(f.Get<float>("ReturnValue"), g_frames[static_cast<std::size_t>(player)]);
+}
+
 // An applier is made, and its port opened, the first time it is asked for: player one's by
 // Install, before any detour is in, and another player's on the game thread, on that
 // player's first frame.
@@ -299,9 +315,9 @@ struct PlacingCrosshair {
     PlacingCrosshair& operator=(const PlacingCrosshair&) = delete;
 };
 
-bool SameFrame(int player, const PoseApplier& applier) {
+bool SameFrame(int player, std::uintptr_t controller, const PoseApplier& applier) {
     if (t_placingCrosshair || (g_stereo && g_stereo->RightEye())) return true;
-    if (!g.kismetSystem) return applier.MsSinceComputed() < kSameFrameMs;
+    if (!g.kismetSystem) return g.gameplayStatics && g_headset->Up() ? ClockStands(player, controller) : applier.MsSinceComputed() < kSameFrameMs;
     cu::ScriptFunction::Frame f(g.getFrameCount);
     f.Call(g.kismetSystem);
     std::int64_t& last = g_frames[static_cast<std::size_t>(player)];
@@ -1316,7 +1332,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         const cu::FQuat4d base = headset::Base(facing);
         const headset::Place head = headset::Head(view, base, clean, StandingLean(roots, clean, headset::Lean(view, base, cmPerMetre)));
         const cu::FRotator turned = cu::QuatToRotator(head.turn);
-        if (const std::optional<SIZE> window = GameWindowSize(); window && g.kismetSystem) {
+        if (const std::optional<SIZE> window = GameWindowSize(); window && CountsFrames()) {
             const auto sight = [&](const vr::View& of) {
                 return headset::SightOfHud(view, of.panel, base, head.at, static_cast<double>(window->cx) / window->cy);
             };
@@ -1362,7 +1378,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
 // call of the frame gets the same view again.
 void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector& location, cu::FRotator& rotation, std::uintptr_t viewInfo) {
     PoseApplier& applier = ApplierOf(player);
-    const bool sameFrame = SameFrame(player, applier);
+    const bool sameFrame = SameFrame(player, controller, applier);
     // The game's own camera, before first person takes the view: what a
     // RenderWare crosshair off the middle was placed through.
     const cu::FVector gameLocation = location;
@@ -1887,9 +1903,15 @@ void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::Loa
     } catch (const std::exception& e) {
         return without(e.what());
     }
-    std::string why = "this build has no GetFrameCount to tell a widget's view call by";
+    std::string why;
     try {
-        if (g.kismetSystem) return void(g_panelView.emplace(discovery, *g.refl, code));
+        if (!g.kismetSystem) {
+            g.getRealTimeSeconds = cu::ScriptFunction(*g.refl, discovery.processEvent, "/Script/Engine.GameplayStatics:GetRealTimeSeconds");
+            g.getRealTimeSeconds.Param("WorldContextObject", sizeof(std::uintptr_t));
+            g.getRealTimeSeconds.Param("ReturnValue", sizeof(float));
+            g.gameplayStatics = discovery.objects.FindPath("/Script/Engine.Default__GameplayStatics");
+        }
+        return void(g_panelView.emplace(discovery, *g.refl, code));
     } catch (const std::exception& e) {
         why = e.what();
     }
@@ -2285,8 +2307,8 @@ void Install(const ue::Discovery& discovery, const cameraunlock::memory::LoadedM
     if (g.kismetSystem)
         log::Line("view: a frame's repeat render calls are known by GetFrameCount (%zu bytes)", g.frameCountSize);
     else
-        log::Line("view: this build has no GetFrameCount; a render call with the same clean view within %.1f ms is a repeat",
-                  kSameFrameMs);
+        log::Line("view: this build has no GetFrameCount; a render call with the same clean view within %.1f ms is a repeat%s",
+                  kSameFrameMs, g.gameplayStatics ? ", and with VR up one before the world's clock moves" : "");
 #ifdef UHT_DEV_INPUT
     dev_console::Start(discovery, *g.refl, *g_scene, g_devDir);
     log::Line("dev console: CameraUnlockConsole.txt and CameraUnlockWatch.txt are read from beside the backend");

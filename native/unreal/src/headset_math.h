@@ -98,6 +98,22 @@ inline Place Carried(const Place& from, const Place& was, const Place& now) {
     return {Plus(now.at, cu::QuatRotateVec(turned, off)), cu::QuatMul(turned, from.turn)};
 }
 
+// Counts frames by the clock of the world, where the engine has no frame count to ask for. Another level starts its own
+// from zero.
+class WorldClock {
+public:
+    // Whether it reads what it did. `frame` goes on by one where it does not.
+    bool Stands(float now, std::int64_t& frame) {
+        if (now == last_) return true;
+        last_ = now;
+        ++frame;
+        return false;
+    }
+
+private:
+    float last_ = 0;
+};
+
 // By what view the game's widgets lay out what they pin to the world.
 struct HudSights {
     // In the frame it was made for, once that is drawn.

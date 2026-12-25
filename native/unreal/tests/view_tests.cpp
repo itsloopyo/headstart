@@ -983,6 +983,20 @@ void TestStandingPlaces() {
 
 // A mark laid out by the panel's view is on the straight line from the player's head to what it marks: where that line
 // goes through the panel, 2 m from the clean eye and 1.6 m wide.
+void TestWorldClock() {
+    std::printf("-- frames counted by the world's clock\n");
+    headset::WorldClock one, two;
+    std::int64_t frame = 0, other = 0;
+    CHECK(!one.Stands(12.5f, frame) && frame == 1);
+    // The frame's other calls: the other eye, what is laid out after the draw.
+    CHECK(one.Stands(12.5f, frame) && one.Stands(12.5f, frame) && frame == 1);
+    CHECK(!one.Stands(12.511f, frame) && frame == 2);
+    // The other player's first call of the same frame.
+    CHECK(!two.Stands(12.511f, other) && other == 1 && one.Stands(12.511f, frame) && frame == 2);
+    // Another level.
+    CHECK(!one.Stands(0.01f, frame) && frame == 3 && one.Stands(0.01f, frame));
+}
+
 void TestHudSight() {
     constexpr double kAspect = 16.0 / 9, kHalfWide = 80, kHalfTall = kHalfWide / kAspect, kAhead = 200;
     const cu::FVector clean{1000, 2000, 300};
@@ -1552,6 +1566,7 @@ int main() {
     uht::test::Run("TestStandingTurns", [] { TestStandingTurns(); });
     uht::test::Run("TestStandingBase", [] { TestStandingBase(); });
     uht::test::Run("TestStandingPlaces", [] { TestStandingPlaces(); });
+    uht::test::Run("TestWorldClock", [] { TestWorldClock(); });
     uht::test::Run("TestHudSight", [] { TestHudSight(); });
     uht::test::Run("TestHudSightCarried", [] { TestHudSightCarried(); });
     uht::test::Run("TestHudSights", [] { TestHudSights(); });
