@@ -494,8 +494,9 @@ namespace UniversalHeadTracking.Unity.Runtime
             Vector3 eye = DrawsEye ? _eyeAt : _cleanEye + LeanBasis() * new Vector3(h.X, h.Y, h.Z);
             Matrix4x4 camera = Matrix4x4.TRS(_cameraEye, _cameraRot, Vector3.one);
             _moved = Matrix4x4.TRS(eye, tracked, Vector3.one);
-            _delta = _moved * Matrix4x4.TRS(_cleanEye, _cleanRot, Vector3.one).inverse;
-            _deltaRot = tracked * Quaternion.Inverse(_cleanRot);
+            Quaternion head = DrawsEye ? _headTurn : tracked;
+            _delta = Matrix4x4.TRS(DrawsEye ? _headAt : eye, head, Vector3.one) * Matrix4x4.TRS(_cleanEye, _cleanRot, Vector3.one).inverse;
+            _deltaRot = head * Quaternion.Inverse(_cleanRot);
             _view = _moved * camera.inverse;
             _viewInv = camera * _moved.inverse;
             _viewRot = tracked * Quaternion.Inverse(_cameraRot);

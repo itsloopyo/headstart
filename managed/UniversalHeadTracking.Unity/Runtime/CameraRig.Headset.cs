@@ -39,8 +39,8 @@ namespace UniversalHeadTracking.Unity.Runtime
         private readonly List<Camera> _within = new List<Camera>();
         private Func<float, float, Matrix4x4> _eyeLens;
         private float _eyeField;
-        private Vector3 _eyeAt;
-        private Quaternion _eyeTurn;
+        private Vector3 _eyeAt, _headAt;
+        private Quaternion _eyeTurn, _headTurn;
 
         /// <summary>
         /// Set by the host each frame: the scene is drawn for each of the player's eyes once the frame is done, and
@@ -120,7 +120,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             _scoped.Clear();
             _scoped.Add(_camera);
             BeginEyes(_scoped);
-            See(s);
+            See(s, s.At, s.Turn);
             Apply(_camera, onTransform, atTick: false);
             if (!_camera.orthographic) PutLensOfEyeOn(_camera);
         }
@@ -175,15 +175,20 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
         }
 
-        /// <summary>Puts the rig's camera at an eye, until EndEye.</summary>
-        public void LookFrom(Sight eye)
+        /// <summary>
+        /// Puts the rig's camera at an eye, until EndEye. What the head carries goes with the middle of the head, so
+        /// that each eye sees it from its own side.
+        /// </summary>
+        public void LookFrom(Sight eye, Vector3 head, Quaternion turn)
         {
-            See(eye);
+            See(eye, head, turn);
             PutEyeOn(_camera);
         }
 
-        private void See(Sight s)
+        private void See(Sight s, Vector3 head, Quaternion turn)
         {
+            _headAt = head;
+            _headTurn = turn;
             _eyeAt = s.At;
             _eyeTurn = s.Turn;
             _eyeLens = s.Lens;

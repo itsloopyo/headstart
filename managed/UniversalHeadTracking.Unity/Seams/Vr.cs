@@ -480,6 +480,8 @@ namespace UniversalHeadTracking.Unity
                 List<SceneCanvases.One> canvases = _sceneCanvases.Lift();
                 rig.BeginEyes(_views);
                 for (int eye = 0; eye < 2; eye++) Place(eye, ref from, ref level, ref lean, scale, out _placed[eye]);
+                Vector3 head = (_placed[0].Position + _placed[1].Position) * 0.5f;
+                Quaternion turn = Quaternion.Slerp(_placed[0].Rotation, _placed[1].Rotation, 0.5f);
                 for (int eye = 0; eye < 2; eye++)
                 {
                     Eye seen = _placed[eye];
@@ -488,7 +490,7 @@ namespace UniversalHeadTracking.Unity
                         if (_views[i] == null) return false;
                         if (_toScreen[i]) _views[i].targetTexture = _eyes.Target(eye);
                     }
-                    rig.LookFrom(new CameraRig.Sight { At = seen.Position, Turn = seen.Rotation, Lens = _lenses[eye], Field = FieldOfView(eye, (float)width / height) });
+                    rig.LookFrom(new CameraRig.Sight { At = seen.Position, Turn = seen.Rotation, Lens = _lenses[eye], Field = FieldOfView(eye, (float)width / height) }, head, turn);
                     foreach (Camera c in _views)
                     {
                         if (rig.Carries(c)) rig.SeeThroughEye(c);
