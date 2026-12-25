@@ -602,6 +602,13 @@ namespace UniversalHeadTracking.Unity
         /// <summary>The camera the head moves.</summary>
         internal Camera Drawn => _rig.Camera;
 
+        /// <summary>In 3D the camera is drawing the second eye's picture. As Stereo has it.</summary>
+        internal bool AtRightEye(Camera cam, out float move, out float screenAt)
+        {
+            move = screenAt = 0f;
+            return _stereo != null && _stereo.AtRightEye(cam, out move, out screenAt);
+        }
+
         // Every player's rig, each even when one before it throws (a pose or a shrunk head left on
         // would stay on); the first throw is passed on after. The step is handed its argument, so
         // a lambda that captures nothing is made once rather than on every camera's render.

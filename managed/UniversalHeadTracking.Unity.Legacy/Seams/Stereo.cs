@@ -32,6 +32,11 @@ namespace UniversalHeadTracking.Unity
         public bool ByHand => false;
         public bool KeepsView => false;
         public void BeginFrame(Func<List<Camera>> hudCameras, float screenAt) { }
+        public bool AtRightEye(Camera cam, out float move, out float screenAt)
+        {
+            move = screenAt = 0f;
+            return false;
+        }
         public void Rest() { }
         public void AimAt(float x, float y, float distance) { }
         public void BeforeCamera(Camera cam) { }

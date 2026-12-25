@@ -42,19 +42,17 @@ namespace UniversalHeadTracking.Unity.Tests
         }
 
         [Theory]
-        [InlineData("SuperliminalSteam", null)]
-        [InlineData("OuterWilds", "[vr] up")]
-        [InlineData("Shipbreaker", null)]
-        [InlineData("Subnautica", null)]
-        [InlineData("SubnauticaZero", null)]
-        [InlineData("Wobbly Life", null)]
-        [InlineData("Zeepkist", null)]
-        public void A_game_the_player_cannot_be_inside_of_says_why(string stem, string why)
+        [InlineData("SuperliminalSteam")]
+        [InlineData("OuterWilds")]
+        [InlineData("Shipbreaker")]
+        [InlineData("Subnautica")]
+        [InlineData("SubnauticaZero")]
+        [InlineData("Wobbly Life")]
+        [InlineData("Zeepkist")]
+        public void The_player_can_be_inside_of(string stem)
         {
             string path = Files().Find(f => Path.GetFileNameWithoutExtension(f) == stem);
-            string said = Profile.Parse(File.ReadAllText(path), path).NoInside;
-            if (why == null) Assert.Null(said);
-            else Assert.Contains(why, said);
+            Assert.Null(Profile.Parse(File.ReadAllText(path), path).NoInside);
         }
 
         [Fact]

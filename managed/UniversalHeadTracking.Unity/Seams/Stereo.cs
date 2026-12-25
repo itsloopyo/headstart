@@ -54,6 +54,7 @@ namespace UniversalHeadTracking.Unity
 
         private Camera _moved;
         private Vector3 _movedFrom, _movedTo, _along;
+        private float _movedBy;
         private bool _viewSet;
         private Matrix4x4 _view, _viewTo;
         // Where the scene's cameras were before they drew the second eye.
@@ -362,6 +363,17 @@ namespace UniversalHeadTracking.Unity
             _tookLeft = true;
         }
 
+        /// <summary>
+        /// The camera is drawing the second eye's picture: how far to the right it was taken for that, and how far off
+        /// what sits on the screen itself is, both in the units of its view.
+        /// </summary>
+        public bool AtRightEye(Camera cam, out float move, out float screenAt)
+        {
+            move = _movedBy;
+            screenAt = _plan.ScreenAt;
+            return _moved != null && ReferenceEquals(cam, _moved);
+        }
+
         // The transform is what the engine lights and fogs from, so it is moved, and what hangs under
         // it (the gun in the player's hands) is held where it was. A camera with a view matrix of its
         // own does not follow its transform and has the move put into the matrix as well.
@@ -371,6 +383,7 @@ namespace UniversalHeadTracking.Unity
             Matrix4x4 view = cam.worldToCameraMatrix;
             Vector3 along = new Vector3(view.m00, view.m01, view.m02) * move;
             _moved = cam;
+            _movedBy = move;
             _movedFrom = t.localPosition;
             _movedTo = t.position + along;
             _along = along;

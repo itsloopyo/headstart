@@ -131,6 +131,7 @@ namespace UniversalHeadTracking.Unity.Tests
                 float move = StereoLayers.EyeMove(false, 1.2f, width, 0.02f, 1.5f, 0f);
                 Assert.Equal(0.02f, Seen(move, 1.2f, width, 1.5f), 5);
                 Assert.Equal(0.01f, Seen(move, 1.2f, width, 3f), 5);
+                Assert.Equal(Seen(move, 1.2f, width, 1.5f), StereoLayers.LevelWithScreen(1.2f, move, 1.5f) / 2f * width, 5);
             }
             // The picture's own shift takes the horizon's share off again, which leaves a flat camera's at the HUD's.
             float flat = StereoLayers.EyeMove(true, 0.3f, 1f, 0.02f, 1.5f, 0.005f);
