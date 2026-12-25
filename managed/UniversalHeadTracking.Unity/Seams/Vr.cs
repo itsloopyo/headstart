@@ -128,6 +128,9 @@ namespace UniversalHeadTracking.Unity
         /// <summary>The module that makes the picture in a game that does so by hand, null in any other.</summary>
         public IComposer Composer { private get; set; }
 
+        /// <summary>What the game's effects go on from, for the right eye.</summary>
+        public PerEye PerEye { private get; set; }
+
         /// <summary>[vr] centred: each eye looks at the middle of its picture.</summary>
         public bool Centred { private get; set; }
 
@@ -492,6 +495,7 @@ namespace UniversalHeadTracking.Unity
                     }
                     foreach (SceneCanvases.One c in canvases) PutOnPanel(c, seen.Position, from, level, scale);
                     if (_composed && Composer.KeepsView) rig.KeepView();
+                    if (eye == 1) PerEye.TakeRight(_views);
                     eachEye();
                     _sayWhatMoved?.Invoke();
                     if (_composed) Composer.DrawScene(_eyes.Target(eye), width, height, FlatAt(eye, scale));
@@ -508,6 +512,7 @@ namespace UniversalHeadTracking.Unity
                     if (_toScreen[i] && _views[i] != null) _views[i].targetTexture = null;
                 }
                 RenderTextures.BindScreen();
+                PerEye.GiveBack();
                 _sceneCanvases.GiveBack();
                 rig.EndEyes();
                 _paths.GiveBack();

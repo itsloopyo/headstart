@@ -19,6 +19,7 @@ namespace UniversalHeadTracking.Unity
 
         public Func<Camera, bool> FarLayer;
         public IComposer Composer;
+        public PerEye PerEye;
 
         public static Stereo Create(StereoSection section, Transform under, TypeIndex types)
         {

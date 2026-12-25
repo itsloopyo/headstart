@@ -163,8 +163,10 @@ else_main = true
             Assert.Null(s.ScreenAtPath);
             Assert.Equal("Game.Tablet.screen", Profile.Parse("schema = 1\n[stereo]\nscreen_at = \"Game.Tablet.screen\"\n", "s.toml").Stereo.ScreenAtPath.ToString());
             Assert.Empty(s.SceneEffects);
+            Assert.Empty(s.PerEye);
+            Assert.Equal("Sky.Clouds.last", Assert.Single(Profile.Parse("schema = 1\n[stereo]\nper_eye = [\"Sky.Clouds.last\"]\n", "s.toml").Stereo.PerEye));
             Assert.Equal("Gamma", Assert.Single(Profile.Parse("schema = 1\n[stereo]\nscene_effects = [\"Gamma\"]\n", "s.toml").Stereo.SceneEffects));
-            foreach (string bad in new[] { "screen_m = 0", "screen_m = -1", "screen_m = \"far\"", "off = \" \"", "depth = 2", "without = 3", "hud_cameras = 3", "scene_effects = 3", "screen_at = 3" })
+            foreach (string bad in new[] { "screen_m = 0", "screen_m = -1", "screen_m = \"far\"", "off = \" \"", "depth = 2", "without = 3", "hud_cameras = 3", "scene_effects = 3", "screen_at = 3", "per_eye = 3", "per_eye = [\"Clouds\"]", "per_eye = [\"Clouds.\"]", "per_eye = [\".last\"]" })
                 Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[stereo]\n" + bad + "\n", "s.toml"));
             const string players = "schema = 1\n[players]\ncameras = \"G.cameras\"\nindex = \"G.index\"\ncount = 2\n[stereo]\n";
             Assert.Equal(2.0, Profile.Parse(players + "screen_m = 2\n", "s.toml").Stereo.ScreenM);

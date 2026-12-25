@@ -493,6 +493,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         public List<MemberPath> HudCameras = new List<MemberPath>();
         /// <summary>scene_effects: the types of the image effects on the HUD's camera that are over the whole picture in the flat game.</summary>
         public List<string> SceneEffects = new List<string>();
+        /// <summary>per_eye: fields, as Type.field, that a component on a camera of the scene goes on from in its next picture.</summary>
+        public List<string> PerEye = new List<string>();
     }
 
     /// <summary>[vr] up, as VrSection.Up has it.</summary>

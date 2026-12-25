@@ -90,6 +90,9 @@ namespace UniversalHeadTracking.Unity
         /// <summary>The module that makes the picture in a game that does so by hand, null in any other.</summary>
         public IComposer Composer { private get; set; }
 
+        /// <summary>What the game's effects go on from, for the right eye.</summary>
+        public PerEye PerEye { private get; set; }
+
         /// <summary>Cameras the profile turns with the head and never moves: a sky at a scale of its own.</summary>
         public Func<Camera, bool> FarLayer = _ => false;
 
@@ -455,6 +458,7 @@ namespace UniversalHeadTracking.Unity
                 {
                     if (_scene[i] != null) _paths.DrawToTarget(_scene[i]);
                 }
+                if (_right) PerEye.TakeRight(_scene);
                 // It ends with the pose off the game's camera.
                 if (_right && !KeepsView && host.HasEachEye) RepeatForRight(host);
                 host.PoseAgain();
@@ -471,6 +475,7 @@ namespace UniversalHeadTracking.Unity
             finally
             {
                 ByHand = _right = false;
+                PerEye.GiveBack();
                 if (_moved != null) PutBack();
                 _sceneCanvases.GiveBack();
                 host.LetGoOfView();

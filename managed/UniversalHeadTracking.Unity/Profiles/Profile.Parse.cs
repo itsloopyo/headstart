@@ -515,7 +515,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             TomlTable t = r.Table(doc, "stereo");
             if (t == null) return;
-            r.OnlyKeys(t, "[stereo]", "screen_m", "screen_at", "off", "without", "hud_cameras", "scene_effects");
+            r.OnlyKeys(t, "[stereo]", "screen_m", "screen_at", "off", "without", "hud_cameras", "scene_effects", "per_eye");
             p.Stereo.ScreenM = r.Number(t, "screen_m", p.Stereo.ScreenM);
             if (!(p.Stereo.ScreenM > 0)) r.Fail("[stereo] screen_m must be above 0");
             p.Stereo.ScreenAtPath = r.Path(t, "screen_at");
@@ -524,6 +524,12 @@ namespace UniversalHeadTracking.Unity.Profiles
             p.Stereo.Without = r.Paths(t, "without");
             p.Stereo.HudCameras = r.Paths(t, "hud_cameras");
             p.Stereo.SceneEffects = r.Strings(t, "scene_effects");
+            p.Stereo.PerEye = r.Strings(t, "per_eye");
+            foreach (string field in p.Stereo.PerEye)
+            {
+                int dot = field.LastIndexOf('.');
+                if (dot <= 0 || dot == field.Length - 1) r.Fail("[stereo] per_eye \"" + field + "\" must be a type and its field, as \"Clouds.lastPicture\"");
+            }
             if (p.Players != null && (p.Stereo.ScreenAtPath != null || p.Stereo.SceneEffects.Count > 0)) r.Fail("[stereo] screen_at and scene_effects are for player one's camera, and [players] has a camera for each player");
         }
 

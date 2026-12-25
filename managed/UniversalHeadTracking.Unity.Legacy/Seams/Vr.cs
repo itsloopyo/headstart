@@ -18,6 +18,7 @@ namespace UniversalHeadTracking.Unity
         public Vr(Transform under, TypeIndex types, Func<string> refusal) { }
 
         public IComposer Composer { set { } }
+        public PerEye PerEye { set { } }
         public bool Centred { set { } }
         public bool Up => false;
         public bool KnowsHead => false;

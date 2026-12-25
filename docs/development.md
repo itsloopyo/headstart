@@ -487,7 +487,10 @@ game's own components, each a Behaviour the game leaves on, a Renderer or a rend
 scene. A path to an array of them, as `GetComponentsInChildren` gives, turns off all of those.
 In a Mono game `scene_effects` lists the types of the image effects that the game has on its HUD's camera and that
 change the whole picture, such as its brightness setting. The HUD is apart from the scene while 3D is drawn and inside a
-VR headset, so the player's camera gets one of each for that long, as it is when Unity adds it by its type. In a Mono
+VR headset, so the player's camera gets one of each for that long, as it is when Unity adds it by its type.
+In a Mono game `per_eye` lists fields, as `"Type.field"`, of a component on the player's camera that builds its picture
+up from its last one, as some games draw their clouds. Name every field in which it keeps that picture, where it was
+seen from and how often it has run. The right eye then has a set of its own, which starts out empty. In a Mono
 game on a newer Unity `hud_cameras` lists paths to the cameras that the game itself has draw into the picture of the
 player's camera, HUD and all, as a custom pass of HDRP's does. Their canvases then go over the picture like any other
 HUD, in 3D and inside a VR headset.

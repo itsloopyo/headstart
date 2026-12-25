@@ -87,6 +87,7 @@ namespace UniversalHeadTracking.Unity
         // [stereo] without and [vr] without.
         private TurnedOff _without, _withoutInside;
         private SceneEffects _sceneEffects;
+        private PerEye _perEye;
         private Vr _vr;
 #if UHT_DEV_INPUT
         private DevCalls _devCalls;
@@ -196,6 +197,7 @@ namespace UniversalHeadTracking.Unity
             if (composer != null) _rig.DrawnByHand = cam => DrawsInScene(composer, cam);
             _profile.Stereo.Off = _profile.Stereo.Off ?? _noComposer;
             _sceneEffects = new SceneEffects(_profile.Stereo.SceneEffects, _types);
+            _perEye = new PerEye(_profile.Stereo.PerEye, _types);
             _without = new TurnedOff(_profile.Stereo.Without, "3d", "[stereo] without", "while both eyes are drawn", this, _types, Switch.Of);
             _withoutInside = new TurnedOff(_profile.Vr.Without, "vr", "[vr] without", "inside a headset", this, _types, Switch.Of);
             _stereo = Stereo.Create(_profile.Stereo, transform, _types);
@@ -203,9 +205,10 @@ namespace UniversalHeadTracking.Unity
             {
                 Marker.StartOnce();
                 _stereo.Composer = composer;
+                _stereo.PerEye = _perEye;
                 _stereo.FarLayer = c => _players.Exists(p => p.Rig.OnlyTurns(c));
             }
-            _vr = new Vr(transform, _types, RefuseVr) { Composer = composer, Centred = _profile.Vr.Centred };
+            _vr = new Vr(transform, _types, RefuseVr) { Composer = composer, PerEye = _perEye, Centred = _profile.Vr.Centred };
             _hudCamerasNow = HudCameras;
             _rig.SeenInside = SeenInside;
             Log.Line("backend: running, head tracking " + (_enabled ? "on" : "off") + ", hotkeys " + _hotkeys.Summary);
@@ -766,6 +769,7 @@ namespace UniversalHeadTracking.Unity
             {
                 _without.Restore();
                 _sceneEffects.TakeOff();
+                _perEye.Drop();
             }
             if (inside) _withoutInside.Hold();
             else _withoutInside.Restore();
@@ -816,6 +820,7 @@ namespace UniversalHeadTracking.Unity
             _without?.Restore();
             _withoutInside?.Restore();
             _sceneEffects?.TakeOff();
+            _perEye?.Drop();
             _stereo?.Dispose();
             _vr?.Dispose();
             // First, so a throw below cannot leave the head shrunk for a later host to save as its size.

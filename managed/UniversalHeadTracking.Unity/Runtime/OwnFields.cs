@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+
+namespace UniversalHeadTracking.Unity.Runtime
+{
+    /// <summary>
+    /// A second set of some fields of an object of the game's, for code that keeps in them what it goes on from the next
+    /// time it runs. The set starts out with nothing in it, as the fields of a new object that has run no code.
+    /// </summary>
+    internal sealed class OwnFields
+    {
+        private readonly List<FieldInfo> _fields;
+        private readonly object[] _values;
+
+        /// <summary>What has the fields.</summary>
+        public object On { get; }
+
+        /// <summary>The fields have the second set, and this holds the object's own.</summary>
+        public bool Put { get; private set; }
+
+        public OwnFields(object on, List<FieldInfo> fields)
+        {
+            On = on;
+            _fields = fields;
+            _values = new object[fields.Count];
+            for (int i = 0; i < _values.Length; i++)
+            {
+                if (fields[i].FieldType.IsValueType) _values[i] = Activator.CreateInstance(fields[i].FieldType);
+            }
+        }
+
+        /// <summary>Puts the second set in the fields, or the object's own back.</summary>
+        public void Swap()
+        {
+            for (int i = 0; i < _values.Length; i++)
+            {
+                object was = _fields[i].GetValue(On);
+                _fields[i].SetValue(On, _values[i]);
+                _values[i] = was;
+            }
+            Put = !Put;
+        }
+
+        /// <summary>What the second set holds while it is not in the fields.</summary>
+        public IEnumerable<object> Values => _values;
+
+        /// <summary>An instance field of the type or of one it derives from, private ones too, or null.</summary>
+        public static FieldInfo Find(Type type, string name)
+        {
+            for (; type != null; type = type.BaseType)
+            {
+                FieldInfo f = type.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                if (f != null) return f;
+            }
+            return null;
+        }
+    }
+}
