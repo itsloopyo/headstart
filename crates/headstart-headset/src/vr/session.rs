@@ -284,6 +284,13 @@ struct Session<'a> {
     refused: Option<State>,
 }
 
+impl Drop for Session<'_> {
+    fn drop(&mut self) {
+        self.views.clear();
+        self.unshow();
+    }
+}
+
 impl<'a> Session<'a> {
     fn new(keeper: &'a mut Keeper, instance: Instance, system: SystemId) -> Result<Session<'a>, Ended> {
         let headset = instance.system_properties(system).map_err(ended("xrGetSystemProperties"))?;
@@ -636,6 +643,9 @@ impl<'a> Session<'a> {
 
     fn unshow(&mut self) {
         self.shown = None;
+        if !self.gpu.finish() {
+            self.keeper.log("vr: the graphics card is not done with the game's pictures, and they are let go of all the same");
+        }
         self.gpu.close();
     }
 

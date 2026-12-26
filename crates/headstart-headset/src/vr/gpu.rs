@@ -3,6 +3,8 @@
 
 //! Direct3D 11 on the graphics card the headset is on, and the games' shared textures opened there.
 
+use std::time::{Duration, Instant};
+
 use openxr::sys::platform::LUID as XrLuid;
 use windows::Win32::Foundation::{HANDLE, HMODULE, LUID};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_12_0, D3D_FEATURE_LEVEL_12_1};
@@ -14,6 +16,9 @@ use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFac
 
 /// A game goes round a few textures. More than these are from before it changed something.
 const OPEN_AT_MOST: usize = 12;
+/// The longest the graphics card is given to finish. With the session's own end it fits into what HeadStart gives VR when
+/// it quits.
+const FINISH_WITHIN: Duration = Duration::from_millis(800);
 
 pub struct Gpu {
     pub device: ID3D11Device,
@@ -83,7 +88,7 @@ impl Gpu {
         Ok(texture)
     }
 
-    /// Lets go of every texture of a game that is not shown any more.
+    /// Lets go of every texture of a game that is not shown any more. The card must be done with them.
     pub fn close(&mut self) {
         self.open.clear();
     }
@@ -115,11 +120,30 @@ impl Gpu {
         }
         Ok(!self.copying)
     }
+
+    /// Waits until the graphics card has done every copy out of the games' textures that are open, which with a game
+    /// keeping it busy are still to come. Called before they are let go of. False where it takes too long.
+    #[must_use]
+    pub fn finish(&mut self) -> bool {
+        if self.open.is_empty() {
+            return true;
+        }
+        self.copies_given();
+        let until = Instant::now() + FINISH_WITHIN;
+        // An error says that the device is gone, and its work with it.
+        while matches!(self.copies_done(), Ok(false)) {
+            if Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        true
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use windows::Win32::Graphics::Direct3D11::D3D11_ASYNC_GETDATA_DONOTFLUSH;
 
     use super::*;
     use crate::vr::game::shared;
@@ -145,5 +169,29 @@ mod tests {
             first
         });
         assert!(done, "every second picture would be left out");
+    }
+
+    #[test]
+    fn nothing_is_left_to_the_graphics_card_once_it_has_finished() {
+        let warp = unsafe {
+            let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();
+            factory.EnumWarpAdapter::<IDXGIAdapter1>().unwrap().GetDesc1().unwrap().AdapterLuid
+        };
+        let mut gpu = Gpu::on(XrLuid { LowPart: warp.LowPart, HighPart: warp.HighPart }, D3D_FEATURE_LEVEL_11_0.0).unwrap();
+        let size = (1024, 1024);
+        let [(_from, handle), (to, _)] = [0, 1].map(|_| shared(&gpu.device, size, DXGI_FORMAT_R8G8B8A8_UNORM));
+        let from = gpu.opened(handle, size).unwrap();
+        let mut last = None;
+        unsafe { gpu.device.CreateQuery(&D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 }, Some(&mut last)) }.unwrap();
+        let last: ID3D11Query = last.unwrap();
+        for _ in 0..8 {
+            gpu.copy(&from, &to);
+        }
+        unsafe { gpu.context.End(&last) };
+        assert!(gpu.finish(), "eight small copies take longer than the card is given");
+        let mut done = windows::core::BOOL(0);
+        // Asked without sending the card on its way, which this must not be what does.
+        unsafe { gpu.context.GetData(&last, Some((&raw mut done).cast()), size_of_val(&done) as u32, D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32) }.unwrap();
+        assert!(done.as_bool(), "a texture would be let go of while it is copied");
     }
 }
