@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-#include "rw_d3d9_reset.h"
+#include "d3d9_reset.h"
 
 #include <array>
 #include <atomic>
@@ -12,9 +12,8 @@
 
 #include <cameraunlock/hooks/hook_manager.h>
 
-namespace uht::rw::d3d9_reset {
+namespace uht::d3d9_reset {
 namespace {
-
 
 using ResetFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 
@@ -69,4 +68,4 @@ void Listen(IDirect3DDevice9* device, Before before) {
     throw std::logic_error("more than four listeners on IDirect3DDevice9::Reset");
 }
 
-}  // namespace uht::rw::d3d9_reset
+}  // namespace uht::d3d9_reset

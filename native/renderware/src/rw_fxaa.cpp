@@ -20,9 +20,9 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "config.h"
+#include "d3d9_reset.h"
 #include "feature_log.h"
 #include "profile_shared.h"
-#include "rw_d3d9_reset.h"
 #include "rw_fxaa_shader.h"
 #include "rw_hook.h"
 #include "rw_live.h"

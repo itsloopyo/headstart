@@ -7,10 +7,10 @@
 
 #include <cstddef>
 
-// More than one part of the backend has to act before IDirect3DDevice9::Reset:
+// More than one part of a backend has to act before IDirect3DDevice9::Reset:
 // whatever holds a resource in D3DPOOL_DEFAULT must let go of it, or the
 // game's Reset fails. A Reset can carry one detour, so they share it here.
-namespace uht::rw::d3d9_reset {
+namespace uht::d3d9_reset {
 
 using Before = void (*)(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params);
 
@@ -24,4 +24,4 @@ inline constexpr std::size_t kResetSlot = 16;
 // At most four kinds of device and four listeners.
 void Listen(IDirect3DDevice9* device, Before before);
 
-}  // namespace uht::rw::d3d9_reset
+}  // namespace uht::d3d9_reset

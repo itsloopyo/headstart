@@ -49,7 +49,7 @@ add_library(UniversalHeadTracking.RenderWare SHARED
     src/rw_fxaa.cpp
     src/rw_hook.cpp
     src/rw_pose_setup.cpp
-    src/rw_d3d9_reset.cpp
+    ../common/src/d3d9_reset.cpp
     src/rw_video_modes.cpp
     src/rw_widescreen.cpp
     src/rw_entity_cull.cpp
@@ -63,7 +63,7 @@ target_link_options(UniversalHeadTracking.RenderWare PRIVATE /MAP /DELAYLOAD:d3d
 option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backend (never for release)" OFF)
 if(UHT_DEV_INPUT)
     target_link_libraries(UniversalHeadTracking.RenderWare PRIVATE uht_common_dev_input d3d9)
-    target_sources(UniversalHeadTracking.RenderWare PRIVATE src/dev_frame.cpp src/dev_watch.cpp)
+    target_sources(UniversalHeadTracking.RenderWare PRIVATE src/dev_frame.cpp src/dev_watch.cpp ../common/src/dev_frame9.cpp)
 endif()
 # The backend reads profiles/<exe stem>.toml from beside itself. The build folder is
 # laid out as Headstart installs backend/renderware/, manifest included.
