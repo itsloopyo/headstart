@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "Blue Estate"
 local_players = "unseen: the Steam store page lists Shared/Split Screen (app 305380, read 2026-12-03) and the game counts its players (UBEGameManager::GetNbPlayers, blue-estate-headtracking src/game_state.cpp); how it draws a second player on the PC was not seen"
+# Both eyes' pictures captured in play on 2026-12-26, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "BEGame.exe"
 steam = 305380
 culling = "backend: native/unreal/src/ue3_view_hook.cpp: TakeViewPoint poses the GetPlayerViewPoint answer that ULocalPlayer::CalcSceneView asks for while drawing the frame (CalcSceneViewDetour, non-null drawer), so the FSceneView the renderer culls with is turned; the streaming pass keeps the clean view"
