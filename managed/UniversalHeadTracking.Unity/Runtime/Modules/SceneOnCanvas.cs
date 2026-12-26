@@ -26,6 +26,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         private readonly List<Camera> _asked = new List<Camera>();
         private MemberPath _path;
         private List<MemberPath> _with;
+        private readonly SaidOnce<string> _said = new SaidOnce<string>();
         private Type _rendererType;
         private PropertyInfo _cull, _texture;
         private Behaviour _image;
@@ -83,6 +84,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             {
                 PathValue with = path.Evaluate(Context.Roots, Context.Types);
                 if (with.Ok && with.Value is Camera c && c != null) _asked.Add(c);
+                else if (_said.Add(path.ToString(), with.Detail ?? "")) Log.Line("module: unity.scene_on_canvas: with " + path + (with.Ok ? " is no camera" : " unreadable: " + with.Detail));
             }
             foreach (Camera c in Camera.allCameras)
             {

@@ -39,6 +39,9 @@ namespace UniversalHeadTracking.Unity
         private readonly ScreenCameras _screen = new ScreenCameras();
         // Those that draw the scene, in the order they draw: the first of the screen's, or what the composer names.
         private readonly List<Camera> _scene = new List<Camera>();
+        // How many of the first of them draw into textures that the rest have in their pictures.
+        private int _intoTextures;
+        private readonly List<Camera> _drawn = new List<Camera>();
         // The HUD's cameras that the composer draws.
         private readonly List<Camera> _hud = new List<Camera>();
         // The composer makes this frame's picture.
@@ -51,6 +54,7 @@ namespace UniversalHeadTracking.Unity
         public bool Failed { get; private set; }
         private bool _uiSeen;
         private readonly HashSet<int> _said = new HashSet<int>();
+        private readonly HashSet<string> _saidLines = new HashSet<string>();
 
         private Camera _moved;
         private Vector3 _movedFrom, _movedTo, _along;
@@ -182,10 +186,12 @@ namespace UniversalHeadTracking.Unity
             if (_pipeline == null && _screen.HasDepth) _screen.RaiseHud();
             StereoLayers layers = StereoLayers.Of(_screen.Depths, _screen.Flat);
             _composed = Compose();
+            _intoTextures = 0;
             int scene = _composed || !_screen.HasDepth ? 0 : layers.Scene == 0 || _pipeline == null ? layers.Scene : _screen.All.Count;
             if (!_composed)
             {
                 if (scene > 0 && _pipeline == null) AddIntoTextures(_scene);
+                _intoTextures = _scene.Count;
                 _scene.AddRange(_screen.All.GetRange(0, scene));
                 _hud.AddRange(_screen.All.GetRange(scene, _screen.All.Count - scene));
             }
@@ -197,7 +203,10 @@ namespace UniversalHeadTracking.Unity
                 return;
             }
             if (_temporal == null) _temporal = new TemporalEffects(_types, false);
-            _temporal.Hold(_composed ? _scene : _screen.All);
+            _drawn.Clear();
+            _drawn.AddRange(_scene);
+            if (!_composed) _drawn.AddRange(_hud);
+            _temporal.Hold(_drawn);
             _pipelineUi?.Take();
             _canvases.Raise(hudCameras());
             FindCanvases();
@@ -243,10 +252,15 @@ namespace UniversalHeadTracking.Unity
         // Which cameras are drawn for each eye, once for each such set: the first thing to know of a picture that is flat.
         private void Say()
         {
-            if (!_said.Add((_scene.Count * 1000 + _hud.Count) * 2 + (_composed ? 1 : 0))) return;
-            Log.Line(_scene.Count == 0
+            int asked = _scene.Count * 2 + (_composed ? 1 : 0);
+            foreach (Camera c in _scene) asked = asked * 31 + c.GetInstanceID();
+            foreach (Camera c in _hud) asked = asked * 31 + c.GetInstanceID();
+            if (!_said.Add(asked)) return;
+            // A scene's cameras are new ones each time it is loaded, and the same to read of.
+            string line = _scene.Count == 0
                 ? "3d: the cameras draw no scene across the screen, or views side by side, so the picture is flat; of " + _hud.Count + ": " + Names(_hud)
-                : "3d: drawn for each eye" + (_composed ? ", by hand: " : ": ") + Names(_scene) + "; the HUD's: " + (_hud.Count == 0 ? "none" : Names(_hud)));
+                : "3d: drawn for each eye" + (_composed ? ", by hand: " : ": ") + Names(_scene) + "; the HUD's: " + (_hud.Count == 0 ? "none" : Names(_hud));
+            if (_saidLines.Add(line)) Log.Line(line);
         }
 
         private static string Names(List<Camera> cameras)
@@ -329,7 +343,7 @@ namespace UniversalHeadTracking.Unity
         // Whether the scene's camera `at` draws over one with depth, and is no background.
         private bool OverDepth(int at)
         {
-            for (int i = 0; i < at; i++)
+            for (int i = _intoTextures; i < at; i++)
             {
                 if (_scene[i] != null && !ScreenCameras.IsFlat(_scene[i])) return true;
             }
