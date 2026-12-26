@@ -68,7 +68,7 @@ public:
 
     // For the overlay, which has the game's submissions and Presents.
     void Submitted(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists);
-    void Presented(ID3D12Resource* next);
+    void Presented(ID3D12Resource* next, ID3D12CommandQueue* queue);
 
 private:
     static void STDMETHODCALLTYPE OnBarrier(ID3D12GraphicsCommandList* list, UINT count, const D3D12_RESOURCE_BARRIER* barriers);

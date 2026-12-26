@@ -46,9 +46,8 @@ public:
     // PublisherD3D11::Show. All that draws the pictures has been submitted. Throws std::runtime_error.
     bool Show(const Drawn12& drawn);
     // After a Present: makes `next`, the back buffer the game draws into now and which is in the PRESENT state,
-    // nothing, for a HUD to be drawn over, on `drawnOn` where the game draws on another queue than the swap chain's.
-    // Throws std::runtime_error.
-    void Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn = nullptr);
+    // nothing, for a HUD to be drawn over, as PresenterD3D12::Clear. Throws std::runtime_error.
+    void Clear(ID3D12Resource* next, ID3D12CommandQueue* queue);
     // After a Show of `eyes`, or in place of one: they are to be known for eyes that nothing was drawn into, as
     // PresenterD3D12::ClearEyes. Throws std::runtime_error.
     void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn = nullptr);

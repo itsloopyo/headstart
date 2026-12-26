@@ -1272,7 +1272,7 @@ bool Stereo::ComposeFrame12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3
 
 bool Stereo::PresentFrame12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) {
     static constexpr view::Follow12 kFollow = {[](ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists) { g_stereo->split12_.Submitted(queue, count, lists); },
-                                               [](ID3D12Resource* next) { g_stereo->split12_.Presented(next); }};
+                                               [](ID3D12Resource* next, ID3D12CommandQueue* queue) { g_stereo->split12_.Presented(next, queue); }};
     std::optional<stereo::Pictures12> frame;
     // The game thread may change it meanwhile.
     const bool up = headset_.Up();

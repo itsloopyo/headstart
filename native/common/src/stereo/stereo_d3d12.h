@@ -40,7 +40,7 @@ struct Pictures12 {
 class Clears12 {
 public:
     // Both on the presenting thread, and as PresenterD3D12's.
-    virtual bool Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) = 0;
+    virtual bool Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) = 0;
     virtual void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) = 0;
 
 protected:
@@ -71,12 +71,12 @@ public:
     // The same for a caller that knows this Present's pictures itself (SplitD3D12), nothing for a flat frame.
     bool Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark,
                  const std::optional<Pictures12>& frame);
-    // After a Present, on its thread: makes `next`, the back buffer the game draws into now, cover nothing,
-    // on `drawnOn` where the game draws on another queue than the swap chain's. Its colours are the last
-    // frame's left eye, for a HUD that blurs what is behind it, or black where the frame had no scene or the
-    // engine wipes them; Present takes them out of the HUD again. `next` is in the PRESENT state. Answers
+    // After a Present, on its thread: makes `next`, what the game draws into now, cover nothing. `queue` is the one
+    // its swap chain presents through, or where `next` is a picture of the game's own, the one that is drawn on. Its
+    // colours are the last frame's left eye, for a HUD that blurs what is behind it, or black where the frame had no
+    // scene or the engine wipes them; Present takes them out of the HUD again. `next` is in the PRESENT state. Answers
     // whether it did, which it does not while 3D shows nothing.
-    bool Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn = nullptr) override;
+    bool Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) override;
     // The presenting thread: the engine's scene in `eyes` is not to be shown. They are in `state` and are left in
     // it, and are cleared as Pictures12::clearEyes does on the queue they are drawn on.
     void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) override;

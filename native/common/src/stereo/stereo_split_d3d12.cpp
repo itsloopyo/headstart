@@ -339,7 +339,7 @@ void SplitD3D12::Drop(ID3D12CommandQueue* queue) {
     if (on) shows_->ClearEyes(eyes_.Get(), state, on.Get());
 }
 
-void SplitD3D12::Presented(ID3D12Resource* next) {
+void SplitD3D12::Presented(ID3D12Resource* next, ID3D12CommandQueue* queue) {
     if (!eyes_) return;
     screen_.store(next, std::memory_order_release);
     {
@@ -348,9 +348,9 @@ void SplitD3D12::Presented(ID3D12Resource* next) {
         copiedInto_ = drawnInto_ = false;
         copiedFrom_.Reset();
     }
-    foretold_ = Expected(next);
+    foretold_ = queue ? Expected(next) : nullptr;
     ID3D12Resource* const hud = turns_.empty() || agreed_ >= kAgreed ? foretold_ : nullptr;
-    cleared_ = hud && shows_->Clear(hud, turns_.empty() ? nullptr : drawnOn_.Get()) ? hud : nullptr;
+    cleared_ = hud && shows_->Clear(hud, turns_.empty() ? queue : drawnOn_.Get()) ? hud : nullptr;
     const std::lock_guard<std::mutex> hold(lock_);
     ready_.store(cleared_ && !coming_ && !unwatch_ && leaving_ == 0, std::memory_order_release);
 }

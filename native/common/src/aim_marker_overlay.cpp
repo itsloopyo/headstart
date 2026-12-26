@@ -118,7 +118,7 @@ HRESULT FollowPresent(IDXGISwapChain* swap, const Call& call) {
     if (!f || FAILED(hr) || !s.initialized || swap != s.swap || FAILED(swap->QueryInterface(IID_PPV_ARGS(&swap3)))) return hr;
     const UINT index = swap3->GetCurrentBackBufferIndex();
     swap3->Release();
-    if (index < s.frames.size()) f->presented(s.frames[index].backBuffer);
+    if (index < s.frames.size()) f->presented(s.frames[index].backBuffer, s.queue.load(std::memory_order_acquire));
     return hr;
 }
 

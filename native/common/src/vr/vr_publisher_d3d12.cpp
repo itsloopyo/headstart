@@ -114,11 +114,11 @@ bool PublisherD3D12::Show(const Drawn12& drawn) {
     return shown;
 }
 
-void PublisherD3D12::Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) {
+void PublisherD3D12::Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) {
     const stereo::Bridge12::Recording recording;
     stereo::Bridge12::Submission& s = bridge_.Open();
     bridge_.Fill(next, D3D12_RESOURCE_STATE_PRESENT, {0, 0, 0, 0});
-    bridge_.Submit(s, drawnOn ? drawnOn : bridge_.Queue());
+    bridge_.Submit(s, queue);
 }
 
 void PublisherD3D12::ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) {

@@ -86,6 +86,7 @@ add_test(NAME common_vr_d3d9 COMMAND uht_common_vr_tests d3d9)
 add_test(NAME common_vr_d3d12 COMMAND uht_common_vr_tests d3d12)
 add_test(NAME common_vr_d3d12_followed COMMAND uht_common_vr_tests d3d12 followed)
 add_test(NAME common_vr_d3d12_unseen COMMAND uht_common_vr_tests d3d12-unseen)
+add_test(NAME common_vr_d3d12_moved COMMAND uht_common_vr_tests d3d12-moved)
 
 add_executable(uht_common_tests tests/common_tests.cpp)
 target_link_libraries(uht_common_tests PRIVATE uht_common)

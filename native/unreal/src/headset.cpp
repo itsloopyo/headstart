@@ -150,10 +150,10 @@ void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resour
     }
 }
 
-bool Headset::Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) {
+bool Headset::Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) {
     if (!publisher12_) return false;
     try {
-        publisher12_->Clear(next, drawnOn);
+        publisher12_->Clear(next, queue);
         return true;
     } catch (const std::exception& e) {
         Fail(e.what());

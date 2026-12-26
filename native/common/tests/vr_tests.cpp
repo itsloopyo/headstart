@@ -709,7 +709,7 @@ void TestPictures12() {
     CHECK(Same(both.At(3, 5), kGreen) && Same(both.At(kW + 3, 5), kGreen) && U64(block.at, 48) == 0 && U64(block.at, 88) == 0);
 
     // The next frame's HUD starts at nothing, and what the game owns is in the states it was in.
-    publisher->Clear(back.Get());
+    publisher->Clear(back.Get(), game.queue.Get());
     CHECK(game.Read(back.Get(), D3D12_RESOURCE_STATE_PRESENT).At(9, 9).a == 0);
     CHECK(Same(game.Read(l.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET).At(3, 5), kGreen));
 
@@ -729,8 +729,8 @@ void TestSplitPublished12() {
     constexpr D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     struct Through final : uht::stereo::Clears12 {
         PublisherD3D12* to = nullptr;
-        bool Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) override {
-            if (to) to->Clear(next, drawnOn);
+        bool Clear(ID3D12Resource* next, ID3D12CommandQueue* on) override {
+            if (to) to->Clear(next, on);
             return to != nullptr;
         }
         void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) override {
@@ -775,7 +775,7 @@ void TestSplitPublished12() {
             CHECK(Same(window.At(40, 30), kRed) && Same(window.At(kW - 1, 30), kRed) && Same(window.At(9, 9), {200, 100, 0}));
         }
         if (frame) publisher->ClearEyes(frame->eyes, frame->eyesState, frame->drawnOn);
-        split->Presented(back.Get());
+        split->Presented(back.Get(), game.queue.Get());
         return frame.has_value();
     };
     split->Watch(eyes.Get());
@@ -938,7 +938,7 @@ void TestPresentUnsynced12(bool followed) {
     auto& overlay = cameraunlock::rendering::detail12::State();
     overlay.origPresent = &PresentAsAsked;
     overlay.origPresent1 = &PresentAsAsked1;
-    static const uht::view::Follow12 kNobody{[](ID3D12CommandQueue*, UINT, ID3D12CommandList* const*) {}, [](ID3D12Resource*) {}};
+    static const uht::view::Follow12 kNobody{[](ID3D12CommandQueue*, UINT, ID3D12CommandList* const*) {}, [](ID3D12Resource*, ID3D12CommandQueue*) {}};
     const auto both = [&](UINT sync) {
         g_sync = 99;
         const bool passed = overlay.origPresent(nullptr, 2, 0) == DXGI_STATUS_OCCLUDED && g_sync == sync;
@@ -961,6 +961,102 @@ void TestPresentUnsynced12(bool followed) {
         CHECK(both(0));
     }
     uht::view::PresentUnsynced(false);
+}
+
+HRESULT __stdcall PresentForReal(IDXGISwapChain* swap, UINT sync, UINT flags) { return swap->Present(sync, flags); }
+
+// A swap chain of the game's that shows nowhere. Direct3D holds it to its own queue as it does any other.
+ComPtr<IDXGISwapChain1> SwapChain(Gpu12& game, ID3D12CommandQueue* queue) {
+    DXGI_SWAP_CHAIN_DESC1 desc{};
+    desc.Width = kW;
+    desc.Height = kH;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 2;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    desc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+    ComPtr<IDXGISwapChain1> swap;
+    uht::test::Must(game.factory->CreateSwapChainForComposition(queue, &desc, nullptr, &swap), "CreateSwapChainForComposition");
+    return swap;
+}
+
+// Assetto Corsa Rally makes a new swap chain as a level loads, on the queue of Streamline's frame generation.
+void TestNewSwapChain12() {
+    std::printf("-- a swap chain made anew on another queue\n");
+    if (uht::test::SkippedUnderWine("it has no D3D11On12")) return;
+    static uht::stereo::SplitD3D12* split;
+    static PublisherD3D12* publisher;
+    static int cleared = 0;
+    static ID3D12CommandQueue* clearedOn = nullptr;
+    struct Shows final : uht::stereo::Clears12 {
+        bool Clear(ID3D12Resource* next, ID3D12CommandQueue* on) override {
+            publisher->Clear(next, on);
+            clearedOn = on;
+            ++cleared;
+            return true;
+        }
+        void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) override { publisher->ClearEyes(eyes, state, drawnOn); }
+    } shows;
+    static constexpr uht::view::Follow12 kFollow{
+        [](ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists) { split->Submitted(queue, count, lists); },
+        [](ID3D12Resource* next, ID3D12CommandQueue* queue) { split->Presented(next, queue); }};
+    Gpu12 game;
+    ComPtr<ID3D12CommandQueue> other;
+    const D3D12_COMMAND_QUEUE_DESC direct{};
+    uht::test::Must(game.device->CreateCommandQueue(&direct, IID_PPV_ARGS(&other)), "CreateCommandQueue");
+    ViewReader view{0xFFFFFFF3};
+    PublisherD3D12 publishes(game.device.Get(), game.queue.Get(), view);
+    publisher = &publishes;
+    CHECK(MH_Initialize() == MH_OK);
+    auto splits = std::make_unique<uht::stereo::SplitD3D12>(shows);
+    split = splits.get();
+    const auto eyes = game.Texture(Image(kW * 2, kH, kGrey), D3D12_RESOURCE_STATE_RENDER_TARGET);
+    split->Watch(eyes.Get());
+
+    auto& overlay = cameraunlock::rendering::detail12::State();
+    overlay.origPresent = &PresentForReal;
+    overlay.origPresent1 = &PresentAsAsked1;
+    uht::view::FollowD3D12(&kFollow);
+    // As the overlay is when it has built itself on a swap chain. `queue` is null while it looks for its queue.
+    const auto built = [&](IDXGISwapChain1* swap, ID3D12CommandQueue* queue) {
+        overlay.swap = swap;
+        overlay.frames.assign(2, {});
+        for (UINT i = 0; i < 2; ++i) {
+            ComPtr<ID3D12Resource> back;
+            uht::test::Must(swap->GetBuffer(i, IID_PPV_ARGS(&back)), "GetBuffer");
+            overlay.frames[i].backBuffer = back.Get();
+        }
+        overlay.queue = queue;
+        overlay.initialized = true;
+    };
+    const auto present = [&](IDXGISwapChain1* swap) {
+        ComPtr<IDXGISwapChain3> three;
+        uht::test::Must(swap->QueryInterface(IID_PPV_ARGS(&three)), "IDXGISwapChain3");
+        // Composed only once the queue is known.
+        if (ID3D12CommandQueue* const queue = overlay.queue) split->Presenting(game.device.Get(), queue, overlay.frames[three->GetCurrentBackBufferIndex()].backBuffer);
+        uht::test::Must(overlay.origPresent(swap, 0, 0), "Present");
+        CHECK(game.Complaints() == 0 && game.device->GetDeviceRemovedReason() == S_OK);
+        return split->Ready();
+    };
+    const auto first = SwapChain(game, game.queue.Get());
+    built(first.Get(), game.queue.Get());
+    CHECK(!present(first.Get()) && present(first.Get()) && present(first.Get()) && cleared == 2 && clearedOn == game.queue.Get());
+    const auto second = SwapChain(game, other.Get());
+    built(second.Get(), nullptr);
+    for (int i = 0; i < 3; ++i) CHECK(!present(second.Get()));
+    CHECK(cleared == 2);
+    // What shows the pictures is still the one made for the first queue.
+    overlay.queue = other.Get();
+    CHECK(present(second.Get()) && present(second.Get()) && cleared == 4 && clearedOn == other.Get());
+
+    uht::view::FollowD3D12(nullptr);
+    overlay.initialized = false;
+    overlay.swap = nullptr;
+    overlay.queue = nullptr;
+    overlay.frames.clear();
+    splits.reset();
+    CHECK(MH_Uninitialize() == MH_OK);
 }
 
 int g_stoodAside = 0, g_composed = 0;
@@ -1268,6 +1364,10 @@ int main(int argc, char** argv) {
     }
     if (argc > 1 && std::strcmp(argv[1], "d3d9") == 0) {
         Run("TestUnityFrames9", TestUnityFrames9);
+        return uht::test::Tally();
+    }
+    if (argc > 1 && std::strcmp(argv[1], "d3d12-moved") == 0) {
+        Run("TestNewSwapChain12", TestNewSwapChain12);
         return uht::test::Tally();
     }
     if (argc > 1 && std::strcmp(argv[1], "d3d12") == 0) {

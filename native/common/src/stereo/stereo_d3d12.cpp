@@ -47,7 +47,7 @@ bool PresenterD3D12::Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID
     }
 }
 
-bool PresenterD3D12::Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) {
+bool PresenterD3D12::Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) {
     if (!bridge_.Made() || !presenter_.Failure().empty()) return false;
     try {
         const Bridge12::Recording recording;
@@ -55,7 +55,7 @@ bool PresenterD3D12::Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) {
         overBehind_ = std::exchange(behindDrawn_, false) && Bridge12::Fits(behind_, next) ? next : nullptr;
         if (overBehind_) bridge_.Copy(behind_.texture.Get(), D3D12_RESOURCE_STATE_COMMON, next, D3D12_RESOURCE_STATE_PRESENT);
         else bridge_.Fill(next, D3D12_RESOURCE_STATE_PRESENT, {0, 0, 0, 0});
-        bridge_.Submit(s, drawnOn ? drawnOn : bridge_.Queue());
+        bridge_.Submit(s, queue);
         return true;
     } catch (const std::exception& e) {
         presenter_.Fail(e.what());

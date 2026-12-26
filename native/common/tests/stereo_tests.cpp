@@ -1079,7 +1079,7 @@ void TestSplit12() {
             const std::optional<Pictures12> frame = split->Presenting(gpu.device.Get(), gpu.queue.Get(), g.back.Get());
             CHECK(g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, frame));
             const Image shown = gpu.Read(g.back.Get());
-            split->Presented(g.back.Get());
+            split->Presented(g.back.Get(), gpu.queue.Get());
             return std::pair(frame.has_value(), shown);
         };
         // Nothing to watch yet, and the back buffer is the game's.
@@ -1154,9 +1154,20 @@ void TestSplit12() {
         scene();
         const std::optional<Pictures12> lost = split->Presenting(gpu.device.Get(), gpu.queue.Get(), other.Get());
         CHECK(!lost && g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), other.Get(), {}, lost));
-        split->Presented(g.back.Get());
+        split->Presented(g.back.Get(), gpu.queue.Get());
         CHECK(!present(Image(kW, kH, kGreen)).first);
         CHECK(Same(present(Game12::Hud()).second.At(20, 20), kBlack));
+        scene();
+        CHECK(present(Game12::Hud()).first);
+
+        // The swap chain was made anew, and which queue it presents through is not known at once.
+        for (int n = 0; n < 2; ++n) {
+            gpu.Paint(g.back.Get(), Image(kW, kH, kGreen), D3D12_RESOURCE_STATE_COMMON, false);
+            split->Presented(g.back.Get(), nullptr);
+            CHECK(!split->Ready() && gpu.Read(g.back.Get()).px == Image(kW, kH, kGreen).px);
+        }
+        CHECK(!present(Image(kW, kH, kGreen)).first && split->Ready());
+        CHECK(gpu.Read(g.back.Get()).At(20, 20).a == 0);
         scene();
         CHECK(present(Game12::Hud()).first);
 
@@ -1183,7 +1194,7 @@ void TestSplit12() {
         g.Set("Enabled=false\n");
         gpu.Paint(g.back.Get(), Image(kW, kH, kGreen));
         CHECK(!g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, split->Presenting(gpu.device.Get(), gpu.queue.Get(), g.back.Get())));
-        split->Presented(g.back.Get());
+        split->Presented(g.back.Get(), gpu.queue.Get());
         CHECK(gpu.Read(g.back.Get()).px == Image(kW, kH, kGreen).px);
         CHECK(refs() == before);
         CHECK(gpu.Complaints() == 0 && g.presenter->Failure().empty());
@@ -1202,7 +1213,7 @@ void TestListOrder() {
         const std::optional<Pictures12> frame = split->Presenting(gpu.device.Get(), gpu.queue.Get(), g.back.Get());
         // Only what the split makes of them counts here, so what it hands out is not taken.
         g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, std::nullopt);
-        split->Presented(g.back.Get());
+        split->Presented(g.back.Get(), gpu.queue.Get());
         return frame;
     };
     split->Watch(eyes.Get());
@@ -1246,7 +1257,7 @@ void TestNeverForetold() {
     const auto present = [&](ID3D12Resource* next) {
         const std::optional<Pictures12> frame = split->Presenting(gpu.device.Get(), gpu.queue.Get(), g.back.Get());
         CHECK(!frame && g.presenter12.Present(gpu.device.Get(), gpu.queue.Get(), g.back.Get(), {}, frame));
-        split->Presented(next);
+        split->Presented(next, gpu.queue.Get());
         return split->Ready();
     };
     split->Watch(eyes.Get());
@@ -1326,7 +1337,7 @@ void TestCopiedUnder() {
                 const Image i = gpu.Read(g.back.Get());
                 CHECK(Same(i.At(20, 20), kRed) && Same(i.At(60, 20), kBlue) && Same(i.At(1, 2), kGrey));
             }
-            split->Presented(g.back.Get());
+            split->Presented(g.back.Get(), gpu.queue.Get());
         }
         CHECK(split->Ready());
         CHECK(gpu.Read(scene.Get()).px == g.blank.px);
@@ -1409,7 +1420,7 @@ void TestCopiedOver(bool named) {
     const auto present = [&] {
         const std::optional<Pictures12> taken = split->Presenting(gpu.device.Get(), shows.Get(), back[frame % 2].Get());
         CHECK(g.presenter12.Present(gpu.device.Get(), shows.Get(), back[frame % 2].Get(), {}, taken));
-        split->Presented(back[++frame % 2].Get());
+        split->Presented(back[++frame % 2].Get(), shows.Get());
         return taken.has_value();
     };
     const auto shown = [&] { return gpu.Read(back[(frame - 1) % 2].Get()); };
@@ -1542,12 +1553,12 @@ void TestCopiedOver(bool named) {
         split->Watch(eyes.Get());
         // Hooked in the first Present, and the first frame seen whole is the second.
         if (split->Presenting(gpu.device.Get(), shows.Get(), back[frame % 2].Get())) return "a frame at once";
-        split->Presented(back[++frame % 2].Get());
+        split->Presented(back[++frame % 2].Get(), shows.Get());
         for (int n = 0; n < 2000; ++n) {
             if (drawsOver) scene();
             drawnHud();
             if (split->Presenting(gpu.device.Get(), shows.Get(), back[frame % 2].Get())) return "a frame";
-            split->Presented(back[++frame % 2].Get());
+            split->Presented(back[++frame % 2].Get(), shows.Get());
             if (split->Ready()) return "ready";
             if (const char* const why = split->Lost()) return why;
         }

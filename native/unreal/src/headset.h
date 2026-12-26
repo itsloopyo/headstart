@@ -63,7 +63,7 @@ public:
     // of `screen`. The eyes are known for taken after.
     void Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot);
     // Presenting thread, after a Show on Direct3D 12.
-    bool Clear(ID3D12Resource* next, ID3D12CommandQueue* drawnOn) override;
+    bool Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) override;
     void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) override;
     // Presenting thread: whether Show was called and Down has not been since.
     bool Shows() const { return shows_; }
