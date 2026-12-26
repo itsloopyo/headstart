@@ -3,7 +3,7 @@
 HeadStart can put you inside a game with a VR headset, or show the game on a big screen in front of you.
 Turn on **VR** at the top left of the window, next to Auto inject. It works on Windows only.
 
-It's for the games that work in 3D: some of those made with Unity or with Unreal Engine 4 and 5. While VR is
+It's for the games that work in 3D: some of those made with Unity or with Unreal Engine 3, 4 and 5. While VR is
 on, the Games page lists only the games known to work in it, with a button to show the others. If you have
 VR show games on a screen, those are the ones known to work in 3D. A game's page
 in HeadStart says when VR is on and doesn't work in that game.
@@ -71,7 +71,7 @@ VR turns off the same effects as 3D does, and has the same limits: see [3d.md](3
 you're inside a Unity game it also turns off the vignette, lens distortion, colour fringes, depth of field
 and film grain it knows, which are drawn for a flat picture, and URP's Panini projection. In an Unreal Engine
 4 or 5 game it's the vignette, colour fringes, lens flares and dirt, film grain, motion blur and depth of
-field, and in most of them the shafts of light around the sun.
+field, and in most of them the shafts of light around the sun. An Unreal Engine 3 game keeps all of these.
 
 Once VR has been on in an Unreal Engine 4 or 5 game, a frame limit or a post processing quality you change in the
 game's own menu may do nothing, or not all it should, until you restart the game.

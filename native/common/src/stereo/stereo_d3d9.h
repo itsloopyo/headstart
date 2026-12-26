@@ -19,8 +19,9 @@ public:
 
     explicit CompositorD3D9(IDirect3DDevice9* device);
 
-    // Copies `from`, a picture the size of the screen, into a layer. A multisampled one is resolved.
-    void Take(Layer layer, IDirect3DSurface9* from);
+    // Copies `from`, a picture the size of the screen, into a layer, or the `part` of it that is. A multisampled one
+    // is resolved.
+    void Take(Layer layer, IDirect3DSurface9* from, const RECT* part = nullptr);
 
     // The mouse pointer: straight BGRA already times its alpha, `width` x `height`, from the top left.
     void SetPointer(const void* bgra, int width, int height);

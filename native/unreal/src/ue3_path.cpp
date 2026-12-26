@@ -158,19 +158,19 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
     if (!p.cursorUnless.empty())
         throw std::runtime_error("profile " + p.source + ": UE3 has no cursor gate for cursor_unless to stand aside from");
     if (!p.stereo.flatWhile.empty())
-        throw std::runtime_error("profile " + p.source + ": [stereo] flat_while is UE4's and UE5's; 3D is not drawn on UE3");
-    if (p.stereo.eyeByEye)
-        throw std::runtime_error("profile " + p.source + ": [stereo] eye_by_eye is UE4's and UE5's; 3D is not drawn on UE3");
+        throw std::runtime_error("profile " + p.source + ": [stereo] flat_while is taken in UE4 and UE5 only");
     if (!p.stereo.without.empty())
-        throw std::runtime_error("profile " + p.source + ": [stereo] without is UE4's and UE5's; 3D is not drawn on UE3");
+        throw std::runtime_error("profile " + p.source + ": [stereo] without is taken in UE4 and UE5 only");
+    if (p.vr.crosshair || p.vr.marksBeforeDraw)
+        throw std::runtime_error("profile " + p.source + ": [vr] crosshair and marks_before_draw are taken in UE4 and UE5 only");
     if (!p.cursorGate || !p.viewTargetGate)
         throw std::runtime_error("profile " + p.source + ": [gates] cursor and view_target are UE4's and UE5's engine "
                                  "gates; UE3 has paused alone");
     if (p.worldSpaceYaw)
         throw std::runtime_error("profile " + p.source + ": [view] yaw_mode is not taken on UE3, where the yaw mode is "
                                  "the player's setting");
-    if (!p.modules.empty())
-        throw std::runtime_error("profile " + p.source + ": [[module]] names code for a UE4 or UE5 game; UE3 has none");
+    for (const std::string& name : p.modules)
+        if (name != profile::kSpeedBlur) throw std::runtime_error("profile " + p.source + ": [[module]] " + name + " is code for a UE4 or UE5 game");
     // A light is placed through ForceUpdateComponents and a head's bone found
     // through GetBoneQuaternion, both script natives called through ProcessEvent.
     if (!p.follows.empty() && !canCall)

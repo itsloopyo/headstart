@@ -560,9 +560,12 @@ inline std::string OffReason(const Profile& p, const char* feature, const char* 
     return it != p.absent.end() ? it->second : std::string(otherwise);
 }
 
-// The modules a [[module]] may name.
+// The one an Unreal 3 game can have: the blur of a run, for both eyes in 3D (ue3_speed_blur.h).
+inline constexpr const char* kSpeedBlur = "unreal.mirrors_edge.speed_blur";
+
+// The modules a [[module]] may name. The others steer a game by its [first_person] view.
 inline constexpr const char* kModules[] = {"unreal.the_ascent.steering", "unreal.weird_west.steering",
-                                           "unreal.gta_trilogy.steering"};
+                                           "unreal.gta_trilogy.steering", kSpeedBlur};
 
 // The profile for `exeName`: `dir`\<exe stem>.toml, else the one in `dir`
 // whose [game] exe or also_exe names it, else the engine defaults. Throws on

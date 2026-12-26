@@ -13,6 +13,7 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "aim_marker_overlay.h"
+#include "stereo/d3d9_check.h"
 
 namespace uht::headset {
 namespace {
@@ -61,12 +62,14 @@ void Headset::Fail(const std::string& why) {
     log::Line("vr: %s; the headset gets nothing more from this game until it is started again", why.c_str());
 }
 
-int Headset::Draw() {
+int Headset::Draw() { return Draw({view_->eyes[0].fov, view_->eyes[1].fov}); }
+
+int Headset::Draw(const std::array<vr::Fov, 2>& fov) {
     next_ = (next_ + 1) % kSlots;
     Frame frame;
     frame.id = view_->id;
     frame.hudId = OfHud()->id;
-    for (std::size_t eye = 0; eye < 2; ++eye) frame.fov[eye] = view_->eyes[eye].fov;
+    std::ranges::copy(fov, frame.fov);
     const std::lock_guard<std::mutex> hold(lock_);
     frames_[static_cast<std::size_t>(next_)] = frame;
     return next_;
@@ -150,6 +153,25 @@ void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resour
     }
 }
 
+void Headset::Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3DSurface9* eyes, int slot) {
+    try {
+        shows_ = true;
+        vr::Drawn picture;
+        if (eyes) {
+            const std::optional<Frame> frame = Drawn(slot);
+            if (!frame) return;
+            Tell(picture, *frame);
+        }
+        if (publisher9_ && publisher9_->Device() != device) publisher9_.reset();
+        if (!publisher9_) publisher9_ = std::make_unique<vr::PublisherD3D9>(device, D3D_DRIVER_TYPE_HARDWARE, reader_);
+        publisher9_->Show(picture, {screen, {eyes, nullptr}});
+    } catch (const std::exception& e) {
+        publisher9_.reset();
+        // It can be lost in the middle of a frame.
+        if (!stereo::d3d9::Lost(device)) Fail(e.what());
+    }
+}
+
 bool Headset::Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) {
     if (!publisher12_) return false;
     try {
@@ -175,6 +197,7 @@ void Headset::Down() {
     publisher_.reset();
     device_.Reset();
     publisher12_.reset();
+    publisher9_.reset();
     view::PresentUnsynced(false);
     log::Line("vr: down, the game's picture is on its own screen again");
 }

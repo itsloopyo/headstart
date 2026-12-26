@@ -23,7 +23,9 @@ PresenterD3D9* g_presenter = nullptr;
 constexpr int kTookLeft = 1, kTookHud = 2, kTookRight = 4;
 
 // Of any of the game's devices. It draws with one, and what is let go of for another comes back with the next Present.
-void BeforeReset(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*) { g_presenter->LetGo(); }
+void BeforeReset(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*) {
+    if (g_presenter) g_presenter->LetGo();
+}
 
 ComPtr<IDirect3DSurface9> Bound(IDirect3DDevice9* device) {
     ComPtr<IDirect3DSurface9> target;
@@ -45,6 +47,10 @@ void ClearAll(IDirect3DDevice9* device, IDirect3DSurface9* target, D3DCOLOR colo
 }
 
 }  // namespace
+
+PresenterD3D9::~PresenterD3D9() {
+    if (g_presenter == this) g_presenter = nullptr;
+}
 
 void PresenterD3D9::Use(IDirect3DDevice9* device) {
     if (compositor_ && compositor_->Device() == device) return;
@@ -83,6 +89,26 @@ void PresenterD3D9::Took(Step step, int slot) {
     } catch (const std::exception& e) {
         taken_ = 0;
         if (!d3d9::Lost(compositor_->Device())) Fail(e.what());
+    }
+}
+
+void PresenterD3D9::TookAll(IDirect3DDevice9* device, IDirect3DSurface9* eyes, IDirect3DSurface9* hud, int slot, bool leftOnly) {
+    if (!Failure().empty()) return;
+    try {
+        Use(device);
+        taken_ = 0;
+        slot_ = slot;
+        D3DSURFACE_DESC desc;
+        Check(eyes->GetDesc(&desc), "GetDesc (both eyes)");
+        const LONG width = static_cast<LONG>(desc.Width), height = static_cast<LONG>(desc.Height);
+        const RECT left{0, 0, width / 2, height}, right{width / 2, 0, width, height};
+        compositor_->Take(CompositorD3D9::Layer::Left, eyes, &left);
+        compositor_->Take(CompositorD3D9::Layer::Right, eyes, leftOnly ? &left : &right);
+        compositor_->Take(CompositorD3D9::Layer::Hud, hud);
+        taken_ = kTookLeft | kTookHud | kTookRight;
+    } catch (const std::exception& e) {
+        taken_ = 0;
+        if (!d3d9::Lost(device)) Fail(e.what());
     }
 }
 

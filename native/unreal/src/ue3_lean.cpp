@@ -51,13 +51,14 @@ std::uint32_t CallParamsLineCheck(std::uintptr_t fn, std::uintptr_t world, void*
 
 LeanObstruction Trace::Query(void* self, const Vec3& start, const Vec3& direction, float maxDistance) {
     auto* t = static_cast<Trace*>(self);
+    const float off = t->standoff_ + t->further_;
     LeanObstruction o;
-    const Cast c = t->Line(start, direction, TraceLength(maxDistance, t->standoff_));
+    const Cast c = t->Line(start, direction, TraceLength(maxDistance, off));
     o.queried = c.queried;
     if (!c.hit) return o;
     const float approach = -(direction.x * c.normal[0] + direction.y * c.normal[1] + direction.z * c.normal[2]);
     o.blocked = true;
-    o.distance = ContactDistance(c.along < 0 ? 0 : c.along, approach, t->standoff_);
+    o.distance = ContactDistance(c.along < 0 ? 0 : c.along, approach, off);
     return o;
 }
 

@@ -53,3 +53,10 @@ first-person = "played in first person"
 [reticle]
 draw = "controller.myHUD.PostRender()"
 halves = ["controller.myHUD.Canvas.ClipX"]
+
+# The rim of the picture blurs with Faith's speed, which the game's last step
+# works out from how far a view lies from the one drawn before it. In 3D that
+# is the other eye's, so each eye is given a memory of its own. Seen without
+# it: the right eye all but sharp while the left one blurs (2026-12-26).
+[[module]]
+name = "unreal.mirrors_edge.speed_blur"

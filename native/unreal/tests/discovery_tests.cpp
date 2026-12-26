@@ -3025,6 +3025,9 @@ void TestAscentModule() {
     CHECK((held == std::vector<std::pair<std::string, double>>{
                        {"pawn.PlayerInputHandlerComponent.MoodsToAllowMouseLooking", 0}}));
     CHECK(profile::Parse("schema = 1\n", "none").modules.empty());
+    // One steers nothing and needs no first person, and is no UE4 or UE5 game's.
+    const profile::Profile blur = profile::Parse("schema = 1\n[[module]]\nname = \"unreal.mirrors_edge.speed_blur\"\n", "blur");
+    CHECK(blur.modules.size() == 1 && Throws([&] { profile::RefuseUe3Only(blur); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\n[[module]]\nname = \"unreal.nope\"\n", "unknown"); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\n[[module]]\n", "unnamed"); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[[module]]\nname = \"unreal.the_ascent.steering\"\n", "no first person"); }));

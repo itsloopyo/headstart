@@ -1227,9 +1227,6 @@ void CarryWithView(int player, const Roots& roots, const PoseApplier& applier, b
     }
 }
 
-// The reasons the app reads for a player with a VR headset on (crates/headstart-core/src/status_reasons.toml).
-constexpr const char* kInside = "the player's head is in the game itself";
-constexpr const char* kInsideFlat = "the picture in the VR headset is flat";
 headset::FlatFor g_flatFor;
 bool InPlay(const std::string& held) { return held.empty() && !StoppedForAntiCheat(); }
 
@@ -1366,7 +1363,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
             g_standing.emplace(std::array{headset::EyeOf(view, 0, head, cmPerMetre), headset::EyeOf(view, 1, head, cmPerMetre)});
         PoseApplier& applier = ApplierOf(0);
         g_flatFor.Tell(false, 0);
-        applier.Stand(headset::HeadOff(turned, facing), kInside);
+        applier.Stand(headset::HeadOff(turned, facing), headset::kInside);
         const double fov = ReadAt<float>(viewInfo + g.fovAfterLocation);
         const std::optional<FovMeasure> measure = FovMeasureOf(controller, 0, viewInfo);
         // The light lies where the player looks, and not half as far again.
@@ -1510,7 +1507,7 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
         const bool plays = InPlay(heldBy());
         g_stereo->InPlay(plays);
         const bool lasts = g_flatFor.Tell(plays, GetTickCount64());
-        if (plays) heldNow = lasts ? kInsideFlat : kInside;
+        if (plays) heldNow = lasts ? headset::kInsideFlat : headset::kInside;
     }
     applier.Compute(controller, eyeAt, view, drawnFov, heldBy, lean,
                     g.profile.ads ? std::function<bool()>(aiming) : std::function<bool()>());

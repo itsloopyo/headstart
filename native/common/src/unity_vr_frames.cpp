@@ -22,10 +22,10 @@
 
 #include "aim_marker_overlay.h"
 #include "d3d9_reset.h"
-#include "stereo/d3d9_bridge.h"
 #include "stereo/d3d9_check.h"
 #include "stereo/stereo_d3d12.h"
 #include "vr/vr_publisher_d3d12.h"
+#include "vr/vr_publisher_d3d9.h"
 
 namespace uht::unity::vr_frames {
 namespace {
@@ -86,9 +86,7 @@ std::atomic<int> g_unpresented{0};
 // The render thread's, which presents as well on Direct3D 9 and 12.
 vr::PublisherD3D11* g_publisher = nullptr;
 vr::PublisherD3D12* g_publisher12 = nullptr;
-// On Direct3D 9 the publisher is on the bridge's device, and what comes out of that is the frame before's.
-stereo::BridgeD3D9* g_bridge = nullptr;
-std::optional<Frame>& g_onBridge = *new std::optional<Frame>;
+vr::PublisherD3D9* g_publisher9 = nullptr;
 // What the next Present shows, on Direct3D 12: the frame's own command lists reach the queue only before that.
 std::optional<Frame>& g_toPresent = *new std::optional<Frame>;
 DWORD g_thread = 0;
@@ -168,9 +166,8 @@ void Show(const Frame& frame) {
 void LetGo() {
     delete g_publisher;
     g_publisher = nullptr;
-    delete g_bridge;
-    g_bridge = nullptr;
-    g_onBridge.reset();
+    delete g_publisher9;
+    g_publisher9 = nullptr;
     delete g_publisher12;
     g_publisher12 = nullptr;
     g_toPresent.reset();
@@ -179,39 +176,21 @@ void LetGo() {
 }
 
 void BeforeReset9(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS*) {
-    if (g_bridge && g_bridge->Device() == device) LetGo();
-}
-
-// Whether a Direct3D 9 device waits for the monitor changes only with a Reset, which is the game's to do.
-void SayPace9() {
-    ComPtr<IDirect3DSwapChain9> chain;
-    D3DPRESENT_PARAMETERS is{};
-    stereo::d3d9::Check(g_device9->GetSwapChain(0, &chain), "GetSwapChain");
-    stereo::d3d9::Check(chain->GetPresentParameters(&is), "GetPresentParameters");
-    if (is.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE || std::exchange(g_paceSaid, true)) return;
-    log::Line("vr: vsync is on in the game, and on Direct3D 9 it stays on, so the headset gets no more pictures than the monitor does");
+    if (g_publisher9 && g_publisher9->Device() == device) LetGo();
 }
 
 void Show9(const Frame& frame) {
-    if (!g_bridge) {
+    if (!g_publisher9) {
         g_hooks.standAside();
         d3d9_reset::Listen(g_device9, &BeforeReset9);
-        g_bridge = new stereo::BridgeD3D9(g_device9, g_bridgeOn, stereo::BridgeD3D9::Order::Theirs);
-        g_publisher = new vr::PublisherD3D11(g_bridge->Device11(), g_reader);
-        SayPace9();
+        g_publisher9 = new vr::PublisherD3D9(g_device9, g_bridgeOn, g_reader);
     }
     ComPtr<IDirect3DSurface9> screen, eyes[2];
     if (FAILED(g_device9->GetRenderTarget(0, &screen))) throw std::runtime_error("the game had no screen bound where its frame was to be taken");
     stereo::d3d9::RefuseWithoutAlpha(screen.Get());
     for (int eye = 0; frame.world && eye < 2; ++eye)
         if (FAILED(static_cast<IDirect3DTexture9*>(frame.textures[eye])->GetSurfaceLevel(0, &eyes[eye]))) throw std::runtime_error("an eye's texture has no picture");
-    g_bridge->Carry({screen.Get(), eyes[0].Get(), eyes[1].Get()});
-    if (const std::optional<Frame> before = std::exchange(g_onBridge, frame)) {
-        vr::Drawn drawn = Told<vr::Drawn>(*before);
-        drawn.screen = g_bridge->Picture(0);
-        for (std::size_t eye = 0; eye < 2; ++eye) drawn.eyes[eye] = g_bridge->Picture(1 + eye);
-        g_publisher->Show(drawn);
-    }
+    g_publisher9->Show(Told<vr::Drawn>(frame), {screen.Get(), {eyes[0].Get(), eyes[1].Get()}});
 }
 
 void __stdcall Event(int id) {

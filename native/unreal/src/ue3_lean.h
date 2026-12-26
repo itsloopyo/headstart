@@ -42,8 +42,12 @@ public:
     Trace(const ue3::LineCheck& check, std::uint32_t flags, std::uint32_t filter, float standoffCm)
         : check_(check), flags_(flags), filter_(filter), standoff_(standoffCm) {}
 
-    // Game thread, before the clamp runs: the actor the line leaves out.
-    void Set(std::uintptr_t source) { source_ = source; }
+    // Game thread, before the clamp runs: the actor the line leaves out, and how much further than ever the eye stays off
+    // what the line meets.
+    void Set(std::uintptr_t source, float further = 0) {
+        source_ = source;
+        further_ = further;
+    }
 
     // A cameraunlock::camera::LeanQueryFn; `self` is the Trace. Game thread.
     static cameraunlock::camera::LeanObstruction Query(void* self, const cameraunlock::math::Vec3& start,
@@ -64,6 +68,7 @@ private:
     std::uint32_t flags_;
     [[maybe_unused]] std::uint32_t filter_;
     float standoff_;
+    float further_ = 0;
     std::uintptr_t source_ = 0;
     bool invalidLogged_ = false;
 };

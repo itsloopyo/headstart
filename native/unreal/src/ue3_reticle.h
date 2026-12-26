@@ -9,7 +9,9 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 
+#include <cameraunlock/memory/memory_view.h>
 #include <cameraunlock/rendering/aim_ndc_projection.h>
 #include <cameraunlock/rendering/hud_frame.h>
 
@@ -35,6 +37,16 @@ inline Basis RotatorBasis(const Rot& r) {
     return {{cp * cy, cp * sy, sp},
             {sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp},
             {-(cr * sp * cy + sr * sy), sr * cy - cr * sp * sy, cr * cp}};
+}
+
+// Reads the start of an object of unknown size into `out`, no more than a page, and answers how much was there. The rest is
+// zeros. An object smaller than `out` that lies last in its memory has nothing after it to read.
+inline std::size_t ReadStart(const cameraunlock::memory::Memory& mem, std::uintptr_t at, std::span<std::uint8_t> out) {
+    constexpr std::size_t kPage = 0x1000;
+    if (mem.Read(at, out.data(), out.size())) return out.size();
+    std::memset(out.data(), 0, out.size());
+    const std::size_t rest = kPage - at % kPage;
+    return rest < out.size() && mem.Read(at, out.data(), rest) ? rest : 0;
 }
 
 inline double Dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -233,6 +245,20 @@ inline Vec3 ShotThrough(double x, double y, const Rot& clean, const ::cameraunlo
 inline std::optional<Ndc> ShotOnPicture(const Vec3& cleanEye, const Vec3& dir, std::optional<double> distance,
                                         const Vec3& drawnEye, const Rot& drawn, double tanH, double tanV) {
     return ProjectPoint(AimFromEye(cleanEye, dir, distance, drawnEye), drawn, tanH, tanV);
+}
+
+// The point `distance` down that shot as the drawn view has it: its place on
+// the picture, 0 to 1 from the top left, and how far ahead it is. Empty where
+// ProjectPoint is.
+struct Seen {
+    double x = 0, y = 0, ahead = 0;
+};
+inline std::optional<Seen> SeenOnPicture(const Vec3& cleanEye, const Vec3& dir, double distance, const Vec3& drawnEye,
+                                         const Rot& drawn, double tanH, double tanV) {
+    const Vec3 at = AimFromEye(cleanEye, dir, distance, drawnEye);
+    const std::optional<Ndc> ndc = ProjectPoint(at, drawn, tanH, tanV);
+    if (!ndc) return std::nullopt;
+    return Seen{(ndc->x + 1) / 2, (1 - ndc->y) / 2, Dot(at, RotatorBasis(drawn).forward)};
 }
 
 // A Scaleform stage laid over the screen: the stage point at the screen's

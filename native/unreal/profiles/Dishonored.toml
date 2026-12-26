@@ -59,6 +59,10 @@ screen = ["game_mode.m_pGlobalUIManager.m_pHUD.m_MovieSpaceInfoOnLastPreRender.m
 screen_inset = ["game_mode.m_pGlobalUIManager.m_pHUD.m_MovieSpaceInfoOnLastPreRender.m_EmptySpace.X",
                 "game_mode.m_pGlobalUIManager.m_pHUD.m_MovieSpaceInfoOnLastPreRender.m_EmptySpace.Y"]
 
+[stereo]
+# The renderer holds one view, and its constructor copies the first of a frame's and no other (the 2012 game, RVA 0x46baa0).
+eye_by_eye = true
+
 # Corvo is drawn as first-person arms only (pMesh, Skm_Player, seen only by
 # him, CastShadow false); what hangs from it is the casting effect and the
 # held sword and pistol on the hand joints. The pawn holds no light. Seen live

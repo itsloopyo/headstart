@@ -120,5 +120,10 @@ mesh = "pawn.Mesh"
 bone = "head"
 skel_control = true
 
+[stereo]
+# With both eyes in one frame the scene is black for both. Drawn eye by eye the two halves are the same picture, with no
+# depth, and a headset's two are black (runs of 2026-12-26).
+off = "both eyes get the same picture in this game"
+
 [absent]
 light-follow = "Walker carries no light"

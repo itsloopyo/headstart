@@ -60,12 +60,12 @@ target_link_options(uht_common_marker INTERFACE /DELAYLOAD:d3d9.dll /DELAYLOAD:d
 # for a player who stands inside the game (src/vr). The Direct3D and compiler DLLs are delay-loaded, as
 # the marker's are.
 add_library(uht_common_stereo STATIC EXCLUDE_FROM_ALL src/stereo/stereo_settings.cpp src/stereo/d3d12_bridge.cpp src/stereo/stereo_d3d11.cpp
-    src/stereo/stereo_d3d12.cpp src/stereo/stereo_d3d9.cpp src/stereo/stereo_presenter_d3d9.cpp src/stereo/d3d9_bridge.cpp
-    src/d3d9_reset.cpp
+    src/stereo/stereo_d3d12.cpp src/stereo/stereo_d3d9.cpp src/stereo/stereo_presenter_d3d9.cpp src/stereo/stereo_split_d3d9.cpp src/stereo/d3d9_bridge.cpp
+    src/d3d9_reset.cpp src/stereo/view_quad_d3d9.cpp
     src/stereo/stereo_pointer.cpp src/stereo/stereo_frames.cpp src/stereo/stereo_presenter.cpp src/stereo/stereo_share.cpp src/stereo/stereo_split_d3d11.cpp
     src/stereo/stereo_split_d3d12.cpp
     src/stereo/stereo_window.cpp
-    src/vr/vr_view.cpp src/vr/vr_publisher_d3d11.cpp src/vr/vr_publisher_d3d12.cpp src/unity_vr_frames.cpp)
+    src/vr/vr_view.cpp src/vr/vr_publisher_d3d9.cpp src/vr/vr_publisher_d3d11.cpp src/vr/vr_publisher_d3d12.cpp src/unity_vr_frames.cpp)
 target_include_directories(uht_common_stereo PUBLIC src ${CORE_DIR}/include)
 target_link_libraries(uht_common_stereo PUBLIC uht_common cameraunlock cameraunlock_hooks minhook d3d11 dxgi d3dcompiler delayimp)
 target_link_options(uht_common_stereo INTERFACE /DELAYLOAD:d3d11.dll /DELAYLOAD:dxgi.dll /DELAYLOAD:d3dcompiler_47.dll)

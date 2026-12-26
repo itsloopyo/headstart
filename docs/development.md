@@ -487,28 +487,29 @@ in the scene that is level with the screen for as long as it is there and active
 tablet the player holds up whose text the game draws with the HUD: level with the screen, the two stay together. `off = "<why>"` turns 3D off in a
 game where it can't be right, and the player sees your reason. In an Unreal 4 or 5 game `flat_while` lists paths:
 while all of them read true, both eyes see the game's one picture. It's for a menu whose background the game changes in
-a way that only suits a single view, such as one it draws mirrored and turns round. Also there, `eye_by_eye = true`
-hands the engine's renderer each eye as a frame of its own. It's for an engine that draws something for the first view of a
-frame only, so that the right eye lacks it. In Unreal 5 the right eye is then drawn into a picture of its own first, which
-also puts right an effect that is laid over a view as though it began at the left edge of the screen. Shadows are drawn
-twice either way, so leave it out where nothing is missing. And
-`without` there lists paths to components whose meshes are not drawn while 3D or VR is switched on, with those of all
-that is attached to them. A path to an array is not read. It's for something worn on the face, such as a diving mask's
-rim, which is so close that the eyes can't bring their two pictures of it together. In a Mono game `without` lists paths to the
-game's own components, each a Behaviour the game leaves on, a Renderer or a renderer feature of URP, that are off while
-3D is drawn and inside a VR headset, such as an image effect on the HUD's camera whose picture hides the
-scene. A path to an array of them, as `GetComponentsInChildren` gives, turns off all of those.
-In a Mono game `scene_effects` lists the types of the image effects that the game has on its HUD's camera and that
-change the whole picture, such as its brightness setting. The HUD is apart from the scene while 3D is drawn and inside a
-VR headset, so the player's camera gets one of each for that long, as it is when Unity adds it by its type.
-In a Mono game `per_eye` lists fields, as `"Type.field"`, of a component on the player's camera that builds its picture
-up from its last one, as some games draw their clouds. Name every field in which it keeps that picture, where it was
-seen from and how often it has run. The right eye then has a set of its own, which starts out empty. In a Mono
-game on a newer Unity `hud_cameras` lists paths to the cameras that the game itself has draw into the picture of the
-player's camera, HUD and all, as a custom pass of HDRP's does. Their canvases then go over the picture like any other
-HUD, in 3D and inside a VR headset.
+a way that only suits a single view, such as one it draws mirrored and turns round. In an Unreal game `eye_by_eye =
+true` hands the engine's renderer each eye as a frame of its own. It's for an engine that draws something for the
+first view of a frame only, so that the right eye lacks it, and for one whose last steps take every view to begin at
+the left edge of the screen: from Unreal 4.13 on the right eye is then drawn into a picture of its own first, and in
+Unreal Engine 3 each eye is drawn as if it were the whole screen, for which a 64-bit game is refused 3D. Shadows are
+drawn twice either way, so leave it out where nothing is missing. And in an Unreal 4 or 5 game `without` lists paths
+to components whose meshes are not drawn while 3D or VR is switched on, with those of all that is attached to them.
+A path to an array is not read. It's for something worn on the face, such as a diving mask's rim, which is so close
+that the eyes can't bring their two pictures of it together. In a Mono game `without` lists paths to the game's own
+components, each a Behaviour the game leaves on, a Renderer or a renderer feature of URP, that are off while 3D is
+drawn and inside a VR headset, such as an image effect on the HUD's camera whose picture hides the scene. A path to
+an array of them, as `GetComponentsInChildren` gives, turns off all of those. In a Mono game `scene_effects` lists
+the types of the image effects that the game has on its HUD's camera and that change the whole picture, such as its
+brightness setting. The HUD is apart from the scene while 3D is drawn and inside a VR headset, so the player's
+camera gets one of each for that long, as it is when Unity adds it by its type. In a Mono game `per_eye` lists
+fields, as `"Type.field"`, of a component on the player's camera that builds its picture up from its last one, as
+some games draw their clouds. Name every field in which it keeps that picture, where it was seen from and how often
+it has run. The right eye then has a set of its own, which starts out empty. In a Mono game on a newer Unity
+`hud_cameras` lists paths to the cameras that the game itself has draw into the picture of the player's camera, HUD
+and all, as a custom pass of HDRP's does. Their canvases then go over the picture like any other HUD, in 3D and
+inside a VR headset.
 
-**`[vr]`** (Unity, Unreal 4 and 5) is for standing inside the game with a VR headset on.
+**`[vr]`** (Unity, Unreal 3, 4 and 5) is for standing inside the game with a VR headset on.
 
 In Unity, `scale` is how many of the game's units make a metre, 1 by default: a number, or a path where the
 character grows and shrinks.
@@ -544,14 +545,15 @@ so the eyes see the same waves.
 is drawn into, for example. A Renderer or a renderer feature of URP is off only as the eyes are drawn, so the game can go on
 switching it itself.
 
-In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, and `off = "<why>"` keeps the
-player out of a game where it can't be right. `crosshair` lists which entries of `[reticle]` `widget` and `name`
-are the crosshair itself. Inside the game a mark in the world takes its place, so it's moved off the screen, and
-the others, such as an interaction prompt, stay where the game has them. Without the key all of them are moved
-off, and with `[]` none. The HUD's marks on things in the world are laid out for the panel the HUD is on when a
-widget asks for the view. `marks_before_draw = true` is for a game whose own code does that before the frame is drawn,
-with one of the engine's functions that put a point of the world on the screen or a copy of its own by that name. Leave
-it out where the game also chooses what to lock on to or to use by those: that choice would then go by the head.
+In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, and `off = "<why>"` keeps the player
+out of a game where it can't be right. In an Unreal 4 or 5 game `crosshair` lists which entries of `[reticle]`
+`widget` and `name` are the crosshair itself. Inside the game a mark in the world takes its place, so it's moved off
+the screen, and the others, such as an interaction prompt, stay where the game has them. Without the key all of them
+are moved off, and with `[]` none. The HUD's marks on things in the world are laid out for the panel the HUD is on
+when a widget asks for the view. In an Unreal 4 or 5 game `marks_before_draw = true` is for one whose own code does
+that before the frame is drawn, with one of the engine's functions that put a point of the world on the screen or a
+copy of its own by that name. Leave it out where the game also chooses what to lock on to or to use by those: that
+choice would then go by the head.
 
 ## Where everything is
 

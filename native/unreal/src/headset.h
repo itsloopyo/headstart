@@ -5,6 +5,7 @@
 
 #include <d3d11.h>
 #include <d3d12.h>
+#include <d3d9.h>
 
 #include <array>
 #include <atomic>
@@ -18,11 +19,16 @@
 #include "stereo_rules.h"
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_publisher_d3d12.h"
+#include "vr/vr_publisher_d3d9.h"
 #include "vr/vr_view.h"
 
 // The player inside the game with a VR headset on: which of HeadStart's Views a frame is drawn from, and what
 // was drawn handed back with it. What the engine is made to do for that is Stereo's (stereo_view.h).
 namespace uht::headset {
+
+// The reasons the app reads for a player with a VR headset on (crates/headstart-core/src/status_reasons.toml).
+inline constexpr const char* kInside = "the player's head is in the game itself";
+inline constexpr const char* kInsideFlat = "the picture in the VR headset is flat";
 
 class Headset final : public stereo::Clears12 {
 public:
@@ -51,6 +57,8 @@ public:
 
     // Game thread: a frame is drawn from Now(). Answers the slot its picture comes with.
     int Draw();
+    // The same, with pictures that end at other angles than Now()'s.
+    int Draw(const std::array<vr::Fov, 2>& fov);
     // Before the engine has the frame's views: where its eyes see what the game is aimed at.
     void MarkAt(int slot, const std::array<vr::Mark, 2>& marks);
     // The frame in `slot` is not fit to be seen. The last picture stays.
@@ -62,6 +70,10 @@ public:
     // The same on Direct3D 12, with `screen` the back buffer, in the PRESENT state. With no `slot` the picture is all
     // of `screen`. The eyes are known for taken after.
     void Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot);
+    // The same on Direct3D 9, with both eyes in one picture. With no `eyes` the frame is flat, and `screen` all of it.
+    void Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3DSurface9* eyes, int slot);
+    // Presenting thread, before the game resets its Direct3D 9 device.
+    void LetGo9() { publisher9_.reset(); }
     // Presenting thread, after a Show on Direct3D 12.
     bool Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) override;
     void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) override;
@@ -98,6 +110,7 @@ private:
     std::unique_ptr<vr::PublisherD3D11> publisher_;
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
     std::unique_ptr<vr::PublisherD3D12> publisher12_;
+    std::unique_ptr<vr::PublisherD3D9> publisher9_;
 };
 
 }  // namespace uht::headset

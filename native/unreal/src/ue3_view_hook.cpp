@@ -42,10 +42,13 @@
 #include "first_person_flight.h"
 #include "aim_hold.h"
 #include "feature_log.h"
+#include "headset.h"
+#include "pose_applier.h"
 #include "ue3_lean.h"
 #include "ue3_path.h"
 #include "ue3_holds.h"
 #include "ue3_reticle.h"
+#include "ue3_stereo.h"
 #include "ue3_wide_view.h"
 #include "ue_path.h"
 #include "live_light.h"
@@ -53,6 +56,7 @@
 namespace uht::ue3view {
 
 namespace viewmodel = ::cameraunlock::camera::viewmodel;
+namespace cu = ::cameraunlock::unreal;
 
 namespace head_bones = ::cameraunlock::camera::head_bones;
 namespace {
@@ -130,6 +134,8 @@ view::Trackers* g_trackers = nullptr;
 std::array<std::optional<view::PoseApplier>, view::Trackers::kMaxPlayers> g_appliers;
 // The engine whose GamePlayers say which local player a view is; 0 where none was found.
 std::uintptr_t g_engine = 0;
+ue3::Stereo* g_stereo = nullptr;
+void StartStereo();
 
 view::PoseApplier& ApplierOf(int player) {
     auto& a = g_appliers[static_cast<std::size_t>(player)];
@@ -151,6 +157,7 @@ int PlayerOf(std::uintptr_t controller) {
         lookedAgain = true;
         g_engine = ue3::FindEngine(*g.refl);
         if (g_engine) log::Line("view: local players are told apart by %s's GamePlayers", g.refl->Name(g_engine).c_str());
+        StartStereo();
     }
     const int player = ue3::LocalPlayerOf(*g.refl, g_engine, controller, view::Trackers::kMaxPlayers);
     if (player == ue3::kPlayerUnread) return 0;
@@ -205,11 +212,15 @@ std::optional<std::string> g_weaponFoundWhy;
 // the game's own place back there (WeaponTurner::PutBack). Matched by name,
 // as for the crosshair's draw event: the UFunction raised need not be the one
 // FindCallable finds. 0 until found.
-std::atomic<std::uintptr_t> g_weaponPutBackHud{0};
+std::atomic<std::uintptr_t> g_drawnHud{0};
 std::atomic<std::int32_t> g_postRenderName{0};
 // By HUD class: its PostRender, or why it has none to put the weapon back at.
 std::map<std::uintptr_t, std::pair<std::uintptr_t, std::string>> g_hudPostRender;
+std::string g_hudDrawWhy;
+bool g_noHudYet = false;  // that is why, and one may come
 std::optional<std::string> g_weaponPutBackWhy;
+std::vector<ue3carry::OwnFov> g_ownFovs;  // while the player is inside the game
+std::string g_ownFovWhy;
 #ifdef UHT_DEV_INPUT
 int g_weaponProbe = 0;
 double g_weaponExtraYaw = 0;
@@ -295,6 +306,7 @@ struct DrawnView {
     bool valid = false;
     Vec3 cleanEye, eye;
     Rot clean, view;
+    bool inside = false;  // of a player inside the game, whose HUD has the clean view
 };
 DrawnView g_drawn;
 // The local player whose view the CalcSceneView running now draws: the
@@ -1627,6 +1639,23 @@ float* PositionAt(const Frame& f, const ue::Path& path, std::string& why) {
     return reinterpret_cast<float*>(holder + static_cast<std::uintptr_t>(p->offset + x->offset));
 }
 
+// The screen the crosshair's positions are in, or null with `why`.
+std::optional<std::array<double, 2>> ScreenOf(const profile::Reticle& ret, const Roots& roots, std::string& why) {
+    if (ret.screenPaths.empty()) return ret.screen;
+    std::array<double, 2> size{};
+    for (std::size_t i = 0; i < 2; ++i) {
+        const ue::Path& path = ret.screenPaths[i];
+        const auto v = g.paths->Read(path, RootOf(path, roots), why);
+        if (!v) return std::nullopt;
+        size[i] = v->kind == ue::Value::Kind::Real ? v->real : static_cast<double>(v->i);
+        if (v->kind == ue::Value::Kind::Object || v->kind == ue::Value::Kind::Bool || !(size[i] > 0) || !std::isfinite(size[i])) {
+            why = path.text + " reads " + v->ToString() + ", not a size above 0";
+            return std::nullopt;
+        }
+    }
+    return size;
+}
+
 // The crosshair positions moved for one draw. They go back when it ends,
 // however it ends, unless the game wrote its own over them meanwhile.
 class MovedCrosshairs {
@@ -1666,30 +1695,16 @@ void MovedCrosshairs::Move(const Frame& f) {
     if (f.drawn.pitch == f.clean.pitch && f.drawn.yaw == f.clean.yaw && f.drawn.roll == f.clean.roll &&
         f.drawnEye.x == f.cleanEye.x && f.drawnEye.y == f.cleanEye.y && f.drawnEye.z == f.cleanEye.z)
         return;
-    double w = ret.screen[0], h = ret.screen[1];
-    if (!ret.screenPaths.empty()) {
-        // The canvas the positions are in, this draw.
-        std::string why;
-        double size[2] = {0, 0};
-        for (int i = 0; i < 2 && why.empty(); ++i) {
-            const ue::Path& path = ret.screenPaths[i];
-            const auto v = g.paths->Read(path, RootOf(path, f.roots), why);
-            if (!v) continue;
-            size[i] = v->kind == ue::Value::Kind::Real ? v->real : static_cast<double>(v->i);
-            if (v->kind == ue::Value::Kind::Object || v->kind == ue::Value::Kind::Bool || !(size[i] > 0) ||
-                !std::isfinite(size[i]))
-                why = path.text + " reads " + v->ToString() + ", not a size above 0";
-        }
-        if (!why.empty()) {
-            if (g_reticle->screenFailed != why) log::Line("crosshair: the screen size does not read, so it stays put: %s", why.c_str());
-            g_reticle->screenFailed = why;
-            return;
-        }
-        if (!g_reticle->screenFailed.empty()) log::Line("crosshair: the screen size reads again");
-        g_reticle->screenFailed.clear();
-        w = size[0];
-        h = size[1];
+    std::string unread;
+    const auto screen = ScreenOf(ret, f.roots, unread);
+    if (!screen) {
+        if (g_reticle->screenFailed != unread) log::Line("crosshair: the screen size does not read, so it stays put: %s", unread.c_str());
+        g_reticle->screenFailed = unread;
+        return;
     }
+    if (!g_reticle->screenFailed.empty()) log::Line("crosshair: the screen size reads again");
+    g_reticle->screenFailed.clear();
+    const double w = (*screen)[0], h = (*screen)[1];
     // A position is the crosshair's place on a w by h screen; a halved pair
     // is a size the game halves to find it, so it is its own screen and is set
     // to twice the place.
@@ -2011,10 +2026,12 @@ void __fastcall ProcessEventDetour(std::uintptr_t object, std::uintptr_t functio
     DevTrace(object, function, params);
 #endif
     if (function == g_eyeCache.updateCamera) BeforeUpdateCamera(object);
-    if (object && object == g_weaponPutBackHud.load(std::memory_order_relaxed) && function &&
+    if (object && object == g_drawnHud.load(std::memory_order_relaxed) && function &&
         g.refl->Mem().Or0<std::int32_t>(function + static_cast<std::uintptr_t>(g.refl->Offsets().name)) ==
-            g_postRenderName.load(std::memory_order_relaxed))
-        g_weapon->PutBack();
+            g_postRenderName.load(std::memory_order_relaxed)) {
+        if (g_weapon) g_weapon->PutBack();
+        if (g_stereo) g_stereo->HudDraws();
+    }
     if (function && function == g_faceViewEvent.load(std::memory_order_relaxed)) WriteFaceView(object);
     Frame* const f = DrawnBy(object, function);
     if (!f) g_processEventOriginal(object, function, params, result);
@@ -2037,10 +2054,12 @@ void __fastcall ProcessEventDetour(std::uintptr_t object, void* edx, std::uintpt
     DevTrace(object, function, params);
 #endif
     if (function == g_eyeCache.updateCamera) BeforeUpdateCamera(object);
-    if (object && object == g_weaponPutBackHud.load(std::memory_order_relaxed) && function &&
+    if (object && object == g_drawnHud.load(std::memory_order_relaxed) && function &&
         g.refl->Mem().Or0<std::int32_t>(function + static_cast<std::uintptr_t>(g.refl->Offsets().name)) ==
-            g_postRenderName.load(std::memory_order_relaxed))
-        g_weapon->PutBack();
+            g_postRenderName.load(std::memory_order_relaxed)) {
+        if (g_weapon) g_weapon->PutBack();
+        if (g_stereo) g_stereo->HudDraws();
+    }
     if (function && function == g_faceViewEvent.load(std::memory_order_relaxed)) WriteFaceView(object);
     Frame* const f = DrawnBy(object, function);
     if (!f) return g_processEventOriginal(object, edx, function, params, result);
@@ -2052,10 +2071,12 @@ void __fastcall ProcessEvent5Detour(std::uintptr_t object, void* edx, std::uintp
     DevTrace(object, function, params);
 #endif
     if (function == g_eyeCache.updateCamera) BeforeUpdateCamera(object);
-    if (object && object == g_weaponPutBackHud.load(std::memory_order_relaxed) && function &&
+    if (object && object == g_drawnHud.load(std::memory_order_relaxed) && function &&
         g.refl->Mem().Or0<std::int32_t>(function + static_cast<std::uintptr_t>(g.refl->Offsets().name)) ==
-            g_postRenderName.load(std::memory_order_relaxed))
-        g_weapon->PutBack();
+            g_postRenderName.load(std::memory_order_relaxed)) {
+        if (g_weapon) g_weapon->PutBack();
+        if (g_stereo) g_stereo->HudDraws();
+    }
     if (function && function == g_faceViewEvent.load(std::memory_order_relaxed)) WriteFaceView(object);
     Frame* const f = DrawnBy(object, function);
     if (!f) return g_processEvent5Original(object, edx, function, params, result, extra1, extra2);
@@ -2753,7 +2774,9 @@ std::uintptr_t __fastcall NativeReticleDetour(std::uintptr_t self, void* a2, voi
 
 #endif
 
-void NoteCaller(std::uintptr_t returnAddress, bool drawing) {
+// `further`: the parameters after the frame.
+void NoteCaller(std::uintptr_t returnAddress, bool drawing, int further) {
+    if (drawing && g_stereo) g_stereo->DrawnFrom(returnAddress, further);
     AcquireSRWLockShared(&g_callersLock);
     const bool seen = g_callersSeen.count(returnAddress) != 0;
     ReleaseSRWLockShared(&g_callersLock);
@@ -2900,7 +2923,7 @@ void CheckWideView(const ue3wide::Asked& asked) {
 // this frame's was read.
 bool ReadProjection(std::uintptr_t view) {
     alignas(16) std::uint8_t bytes[kSceneViewSearch];
-    if (!view || !g.refl->Mem().Read(view, bytes, sizeof(bytes))) return false;
+    if (!view || !ue3reticle::ReadStart(g.refl->Mem(), view, bytes)) return false;
     const auto at = [&](std::size_t offset) { return reinterpret_cast<const float*>(bytes + offset); };
     if (!g_projectionAt) {
         for (std::size_t offset = 0; offset + 16 * sizeof(float) <= sizeof(bytes) && !g_projectionAt; offset += 4)
@@ -4204,7 +4227,7 @@ void NoteSceneView(std::uintptr_t view) {
         slot = &g_sceneViews[g_sceneViewNext];
         g_sceneViewNext = (g_sceneViewNext + 1) % kSceneViewFrames;
     }
-    *slot = {view, GetTickCount64(), g_drawn.valid, g_drawn.cleanEye, g_drawn.eye, g_drawn.clean, g_drawn.view, g_tanH, g_tanV};
+    *slot = {view, GetTickCount64(), g_drawn.valid && !g_drawn.inside, g_drawn.cleanEye, g_drawn.eye, g_drawn.clean, g_drawn.view, g_tanH, g_tanV};
 }
 
 // Canvas.DeProject: the ray the drawn view gives for a point of the screen,
@@ -4365,6 +4388,14 @@ std::uintptr_t __fastcall DrawTileDetour(std::uintptr_t canvas, void* edx, std::
     return r;
 }
 
+// One view of the frame on screen or, in 3D, two. `calc` is the engine's own way to work one out.
+template <class Calc>
+void* CalcDrawn(std::uintptr_t player, void* family, void* viewport, void* location, void* rotation, const Calc& calc) {
+    if (!g_stereo) return calc(location, rotation);
+    return g_stereo->Draw(player, reinterpret_cast<std::uintptr_t>(family), reinterpret_cast<std::uintptr_t>(viewport), static_cast<float*>(location),
+                          static_cast<std::int32_t*>(rotation), calc);
+}
+
 void AfterDraw(std::uintptr_t view, const std::optional<ue3wide::Asked>& wide) {
     if (ReadProjection(view) && wide) CheckWideView(*wide);
     NoteSceneView(view);
@@ -4394,7 +4425,7 @@ void AfterDraw(std::uintptr_t view, const std::optional<ue3wide::Asked>& wide) {
 void* __fastcall CalcSceneViewDetour(std::uintptr_t player, void* family, void* outLocation, void* outRotation,
                                      void* viewport, void* drawer, void* extra1, void* extra2) {
     const bool drawing = drawer != nullptr;
-    NoteCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), drawing);
+    NoteCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), drawing, 4);
     void* view;
     std::optional<ue3wide::Asked> wide;
     {
@@ -4402,7 +4433,8 @@ void* __fastcall CalcSceneViewDetour(std::uintptr_t player, void* family, void* 
         const InCalcSceneView in;
         wide = held.View();
         const ue3::DrawScope scope(drawing);
-        view = g_calcSceneViewOriginal(player, family, outLocation, outRotation, viewport, drawer, extra1, extra2);
+        const auto calc = [&](void* location, void* rotation) { return g_calcSceneViewOriginal(player, family, location, rotation, viewport, drawer, extra1, extra2); };
+        view = drawing ? CalcDrawn(player, family, viewport, outLocation, outRotation, calc) : calc(outLocation, outRotation);
     }
     if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view), wide);
     return view;
@@ -4411,7 +4443,7 @@ void* __fastcall CalcSceneViewDetour(std::uintptr_t player, void* family, void* 
 void* __fastcall CalcSceneViewDetour(std::uintptr_t player, void* edx, void* family, void* outLocation,
                                      void* outRotation, void* viewport, void* drawer) {
     const bool drawing = drawer != nullptr;
-    NoteCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), drawing);
+    NoteCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), drawing, 4);
     void* view;
     std::optional<ue3wide::Asked> wide;
     {
@@ -4419,7 +4451,8 @@ void* __fastcall CalcSceneViewDetour(std::uintptr_t player, void* edx, void* fam
         const InCalcSceneView in;
         wide = held.View();
         const ue3::DrawScope scope(drawing);
-        view = g_calcSceneViewOriginal(player, edx, family, outLocation, outRotation, viewport, drawer);
+        const auto calc = [&](void* location, void* rotation) { return g_calcSceneViewOriginal(player, edx, family, location, rotation, viewport, drawer); };
+        view = drawing ? CalcDrawn(player, family, viewport, outLocation, outRotation, calc) : calc(outLocation, outRotation);
     }
     if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view), wide);
     return view;
@@ -4428,7 +4461,7 @@ void* __fastcall CalcSceneViewDetour(std::uintptr_t player, void* edx, void* fam
 void* __fastcall CalcSceneViewStereoDetour(std::uintptr_t player, void* edx, void* family, void* outLocation,
                                            void* outRotation, void* viewport, void* drawer, std::int32_t stereoPass) {
     const bool drawing = drawer != nullptr;
-    NoteCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), drawing);
+    NoteCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), drawing, 5);
     void* view;
     std::optional<ue3wide::Asked> wide;
     {
@@ -4436,7 +4469,10 @@ void* __fastcall CalcSceneViewStereoDetour(std::uintptr_t player, void* edx, voi
         const InCalcSceneView in;
         wide = held.View();
         const ue3::DrawScope scope(drawing);
-        view = g_calcSceneViewStereoOriginal(player, edx, family, outLocation, outRotation, viewport, drawer, stereoPass);
+        const auto calc = [&](void* location, void* rotation) {
+            return g_calcSceneViewStereoOriginal(player, edx, family, location, rotation, viewport, drawer, stereoPass);
+        };
+        view = drawing ? CalcDrawn(player, family, viewport, outLocation, outRotation, calc) : calc(outLocation, outRotation);
     }
     if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view), wide);
     return view;
@@ -4446,7 +4482,7 @@ void* __fastcall CalcSceneViewNoDrawerDetour(std::uintptr_t player, void* edx, v
                                              void* outRotation, void* viewport) {
     const auto returnAddress = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
     const bool drawing = returnAddress == g_drawReturn;
-    NoteCaller(returnAddress, drawing);
+    NoteCaller(returnAddress, drawing, 3);
     void* view;
     std::optional<ue3wide::Asked> wide;
     {
@@ -4454,7 +4490,8 @@ void* __fastcall CalcSceneViewNoDrawerDetour(std::uintptr_t player, void* edx, v
         const InCalcSceneView in;
         wide = held.View();
         const ue3::DrawScope scope(drawing);
-        view = g_calcSceneViewNoDrawerOriginal(player, edx, family, outLocation, outRotation, viewport);
+        const auto calc = [&](void* location, void* rotation) { return g_calcSceneViewNoDrawerOriginal(player, edx, family, location, rotation, viewport); };
+        view = drawing ? CalcDrawn(player, family, viewport, outLocation, outRotation, calc) : calc(outLocation, outRotation);
     }
     if (drawing) AfterDraw(reinterpret_cast<std::uintptr_t>(view), wide);
     return view;
@@ -4881,7 +4918,11 @@ bool PlaceFirstPerson(const Roots& roots, Vec3& location, Rot& rotation) {
     return settled;
 }
 
-void Carry(const Roots& r, const Vec3& cleanEye, const Rot& clean, const Vec3& eye, const Rot& view);
+void Carry(const Roots& r, const Vec3& cleanEye, const Rot& clean, const Vec3& eye, const Rot& view, bool inside = false);
+void StandInside(std::uintptr_t controller, float* outLocation, std::int32_t* outRotation);
+void HoldOwnFovs(const Roots& r, bool inside);
+const std::string& FindHudDraw(const Roots& r);
+bool HearsHud(const Roots& r);
 
 #if defined(_WIN64)
 // [hud_projection]: the camera's world-to-clip matrix, rebuilt with the head's
@@ -5036,6 +5077,99 @@ void __fastcall ViewPointDetour(std::uintptr_t controller, void* edx, float* out
 }
 #endif
 
+headset::FlatFor g_flatFor;
+bool InPlay(const std::string& held) { return held.empty() && !view::StoppedForAntiCheat(); }
+
+cameraunlock::camera::LeanClamp g_standingLean;
+Vec3 g_standingFrom;
+double g_stoodAtMs = 0;
+
+// How far the head may be from the clean eye, out of the walls. An eye is off to the side of the head's middle, so
+// it is held that much further off them.
+cu::FVector StandingLean(const Roots& roots, const Vec3& from, const cu::FVector& lean) {
+    // As PoseApplier's: a camera cut or a gap brings no walls along.
+    constexpr double kCutCm = 100, kCutMs = 250, kMostMs = 100;
+    const double now = NowMs(), gap = now - std::exchange(g_stoodAtMs, now);
+    const Vec3 had = std::exchange(g_standingFrom, from);
+    if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) g_standingLean.Reset();
+    if (!g_lean || !view::CollisionEnabled()) return lean;
+    g_lean->Set(roots.pawn ? roots.pawn : roots.controller, static_cast<float>(headset::kEyeAsideCm * g.profile.vr.scale));
+    g_standingLean.SetSettings({0.0f, view::CollisionReleaseSmoothing()});
+    const cameraunlock::math::Vec3 allowed =
+        g_standingLean.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
+                             {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
+                             static_cast<float>(std::min(gap, kMostMs) / 1000), &ue3lean::Trace::Query, &*g_lean);
+    return {allowed.x, allowed.y, allowed.z};
+}
+
+// Where a player who stands inside the game is in the frame that is being drawn, and the clean view the game has it from.
+struct Standing {
+    std::array<headset::Place, 2> eyes;
+    cu::FQuat4d base;
+    cu::FVector head;
+    std::array<float, 3> at{};
+    std::array<std::int32_t, 3> turned{};
+};
+std::optional<Standing> g_standing;
+
+// The view asked for by the CalcSceneView of a frame that is drawn for the eyes of a player inside the game: each eye's
+// own, then the clean one, which the game aims and picks by. Everything that goes with the frame is done at the first.
+void StandInside(std::uintptr_t controller, float* outLocation, std::int32_t* outRotation) {
+    const auto place = [&](const headset::Place& p) {
+        const cu::FRotator r = cu::QuatToRotator(p.turn);
+        outLocation[0] = static_cast<float>(p.at.X), outLocation[1] = static_cast<float>(p.at.Y), outLocation[2] = static_cast<float>(p.at.Z);
+        outRotation[0] = ToUnits(r.Pitch), outRotation[1] = ToUnits(r.Yaw), outRotation[2] = ToUnits(r.Roll);
+    };
+    if (g_stereo->Inside() == ue3::Stereo::View::Right) return place(g_standing->eyes[1]);
+    if (g_stereo->Inside() == ue3::Stereo::View::Hud) {
+        std::ranges::copy(g_standing->at, outLocation);
+        std::ranges::copy(g_standing->turned, outRotation);
+        return;
+    }
+    g_undrawnCalls.store(0, std::memory_order_relaxed);
+    g_viewPlayer = 0;
+    const Roots roots = RootsOf(controller);
+    GameViewFromEyeCache(roots, outLocation, outRotation);
+    Vec3 clean{outLocation[0], outLocation[1], outLocation[2]};
+    Rot facing{outRotation[0] / kUnitsPerDegree, outRotation[1] / kUnitsPerDegree, outRotation[2] / kUnitsPerDegree};
+#ifdef UHT_DEV_INPUT
+    DevWatch(roots);
+#endif
+    const bool atEye = g_eye && PlaceFirstPerson(roots, clean, facing);
+    // Where it has just stopped, the headset keeps the last picture until the next frame, which is flat.
+    g_stereo->InPlay(InPlay(HeldBy(roots)) && HearsHud(roots));
+
+    const vr::View& view = g_stereo->HeadsetView();
+    const double cmPerMetre = 100 * g.profile.vr.scale;
+    const cu::FRotator faces{facing.pitch, facing.yaw, facing.roll};
+    Standing& now = g_standing.emplace();
+    now.base = headset::Base(faces);
+    now.at = {static_cast<float>(clean.x), static_cast<float>(clean.y), static_cast<float>(clean.z)};
+    now.turned = {ToUnits(facing.pitch), ToUnits(facing.yaw), ToUnits(facing.roll)};
+    const headset::Place head =
+        headset::Head(view, now.base, {clean.x, clean.y, clean.z}, StandingLean(roots, clean, headset::Lean(view, now.base, cmPerMetre)));
+    now.head = head.at;
+    now.eyes = {headset::EyeOf(view, 0, head, cmPerMetre), headset::EyeOf(view, 1, head, cmPerMetre)};
+    const cu::FRotator turned = cu::QuatToRotator(head.turn);
+    g_flatFor.Tell(false, 0);
+    ApplierOf(0).Stand(headset::HeadOff(turned, faces), headset::kInside);
+
+    // The mark in the world stands in for the crosshair, which the panel with the HUD would show in its middle. Seen from a
+    // view that looks the other way it has no place on the screen.
+    const Rot away{facing.pitch, facing.yaw + 180, facing.roll};
+    g_drawn = {true, clean, clean, facing, away, true};
+    const std::array<std::int32_t, 3> awayUnits{ToUnits(away.pitch), ToUnits(away.yaw), ToUnits(away.roll)};
+    if (g_reticle) NoteFrame(roots, clean, facing, now.at.data(), awayUnits.data());
+    if (g_scriptCrosshairs) {
+        g_scriptCrosshairs->roots = roots;
+        g_scriptCrosshairs->fresh = true;
+    }
+    if (atEye && g_eyeCacheWanted) WriteEyeCache(roots, clean, facing);
+    HoldOwnFovs(roots, true);
+    if (g_lights || g_headTurner || g_boneTurner) Carry(roots, clean, facing, {head.at.X, head.at.Y, head.at.Z}, {turned.Pitch, turned.Yaw, turned.Roll}, true);
+    place(now.eyes[0]);
+}
+
 // The view point GetPlayerViewPoint just gave the caller returning to
 // `returnAddress`: the frame's draw gets the pose, every other caller the
 // clean view (or the eye, in first person).
@@ -5055,6 +5189,22 @@ void TakeViewPoint(std::uintptr_t controller, float* outLocation, std::int32_t* 
                       kCallsBeforeNoDrawReport);
         return;
     }
+    if (g_stereo && g_stereo->InRightEye()) {
+        g_stereo->ToRightEye(outLocation, outRotation);
+        return;
+    }
+    if (g_stereo && g_stereo->Inside() != ue3::Stereo::View::None) {
+        StandInside(controller, outLocation, outRotation);
+        return;
+    }
+    // Every way out of here has the left eye where the view is then.
+    const struct LeftEye {
+        const float* location;
+        const std::int32_t* rotation;
+        ~LeftEye() {
+            if (g_stereo) g_stereo->AtLeftEye(location, rotation);
+        }
+    } leftEye{outLocation, outRotation};
     g_undrawnCalls.store(0, std::memory_order_relaxed);
     const int player = PlayerOf(controller);
     g_viewPlayer = player;
@@ -5080,7 +5230,17 @@ void TakeViewPoint(std::uintptr_t controller, float* outLocation, std::int32_t* 
     // The FOV of the last frame drawn: this frame's projection is built after
     // its view point is decided.
     const double fov = g_tanV > 0 ? 2.0 * std::atan(g_tanV) * 180.0 / 3.14159265358979323846 : 0.0;
-    ApplierOf(player).Compute(controller, location, rotation, fov, [&] { return HeldBy(roots); }, lean,
+    std::optional<std::string> held;
+    if (player == 0 && !g_ownFovs.empty()) HoldOwnFovs(roots, false);
+    // With VR up the frame is flat, and shown in the headset, which has the head already.
+    if (player == 0 && g_stereo && g_stereo->HeadsetUp()) {
+        held = HeldBy(roots);
+        const bool plays = InPlay(*held);
+        g_stereo->InPlay(plays && HearsHud(roots));
+        const bool lasts = g_flatFor.Tell(plays, GetTickCount64());
+        if (plays) held = lasts ? headset::kInsideFlat : headset::kInside;
+    }
+    ApplierOf(player).Compute(controller, location, rotation, fov, [&] { return held ? *held : HeldBy(roots); }, lean,
                               g.profile.ads ? std::function<bool()>(aiming) : std::function<bool()>());
     outLocation[0] = static_cast<float>(location.x);
     outLocation[1] = static_cast<float>(location.y);
@@ -5116,21 +5276,24 @@ void SayOnce(std::string& last, const std::string& now, const char* feature, con
     else log::Line("%s%s%s: carried again", feature, sep, subject.c_str());
 }
 
-// The controller's HUD's PostRender made the event the weapon is put back
-// at, with ProcessEvent detoured to hear it; empty when it is, else why not.
-// A part left turned past the draw is read by the game: a camera placed from
-// the arms (Blue Estate) turns with them, and the aim with the camera.
-const std::string& FindWeaponPutBack(const Roots& r) {
-    std::string why;
+// The controller's HUD's PostRender, which comes once the frame's scene has
+// gone to the renderer, made an event that is heard, with ProcessEvent
+// detoured for it; empty when it is, else why not.
+const std::string& FindHudDraw(const Roots& r) {
+    std::string& why = g_hudDrawWhy;
+    why.clear();
+    g_noHudYet = false;
     const auto field = r.controller ? g.refl->FindProperty(g.refl->Class(r.controller), "myHUD") : std::nullopt;
     const std::uintptr_t hud =
         field && field->type == "ObjectProperty" ? g.refl->Mem().Ptr(r.controller + static_cast<std::uintptr_t>(field->offset)) : 0;
     if (!r.controller) {
         why = "there is no controller";
+        g_noHudYet = true;
     } else if (!field || field->type != "ObjectProperty") {
         why = g.refl->ClassName(r.controller) + " has no myHUD object property";
     } else if (!hud) {
         why = "the controller's myHUD is null";
+        g_noHudYet = true;
     } else {
         const std::uintptr_t cls = g.refl->Class(hud);
         auto it = g_hudPostRender.find(cls);
@@ -5141,7 +5304,7 @@ const std::string& FindWeaponPutBack(const Roots& r) {
                 no = g.refl->ClassName(hud) + " has no PostRender: " + no;
             } else {
                 try {
-                    EnsureProcessEventDetour(hud, "the held weapon's put back");
+                    EnsureProcessEventDetour(hud, "the HUD's draw");
                 } catch (const std::exception& e) {
                     no = std::string("ProcessEvent could not be detoured through ") + g.refl->ClassName(hud) + " (" + e.what() + ")";
                     fn = 0;
@@ -5153,13 +5316,27 @@ const std::string& FindWeaponPutBack(const Roots& r) {
         if (it->second.first) {
             g_postRenderName.store(g.refl->Mem().Or0<std::int32_t>(it->second.first + static_cast<std::uintptr_t>(g.refl->Offsets().name)),
                                    std::memory_order_relaxed);
-            g_weaponPutBackHud.store(hud, std::memory_order_relaxed);
+            g_drawnHud.store(hud, std::memory_order_relaxed);
         }
     }
-    if (!why.empty()) {
-        g_weaponPutBackHud.store(0, std::memory_order_relaxed);
-        why += ", so no turned part can be put back once the frame is drawn and none is turned";
-    }
+    if (!why.empty()) g_drawnHud.store(0, std::memory_order_relaxed);
+    return why;
+}
+
+// Whether that event will come for a frame that is drawn for a player inside the game. One can lack a HUD for a while, as
+// between two levels.
+bool HearsHud(const Roots& r) {
+    const std::string& why = FindHudDraw(r);
+    if (!why.empty() && !g_noHudYet) g_stereo->CannotBeInside("the game's HUD is not heard being drawn (" + why + ")");
+    return why.empty();
+}
+
+// Whether the weapon can be put back at that event; empty when it can, else
+// why not. A part left turned past the draw is read by the game: a camera
+// placed from the arms (Blue Estate) turns with them, and the aim with it.
+const std::string& FindWeaponPutBack(const Roots& r) {
+    std::string why = FindHudDraw(r);
+    if (!why.empty()) why += ", so no turned part can be put back once the frame is drawn and none is turned";
     if (why != g_weaponPutBackWhy)
         log::Line("weapon: %s", why.empty() ? "turned parts go back to the game's own place at the HUD's PostRender, once the "
                                               "frame's scene has gone to the renderer"
@@ -5342,14 +5519,16 @@ void TurnFoundWeapon(const Roots& r, const Vec3& cleanEye, const Rot& clean, con
 
 // [[follow]] lights and the [head] carried with this frame's pose, or put back
 // where the game left them when no pose is on.
-void Carry(const Roots& r, const Vec3& cleanEye, const Rot& clean, const Vec3& eye, const Rot& view) {
+// For a player `inside` the game the held weapon is a thing in the world like any
+// other, and a light goes no further than the head.
+void Carry(const Roots& r, const Vec3& cleanEye, const Rot& clean, const Vec3& eye, const Rot& view, bool inside) {
     namespace cu = ::cameraunlock::unreal;
     pose::HeadPose pose;
     const bool on = ApplierOf(0).Last(pose);
     // [weapon] first: a light hung from one of its parts takes its turn off.
     std::optional<cu::FQuat4d> weaponTurn;
     std::vector<std::uintptr_t> weaponParts;
-    if (g_weapon && g.profile.weapon) {
+    if (g_weapon && g.profile.weapon && !inside) {
         const profile::Weapon& w = *g.profile.weapon;
         std::string fovWhy;
         std::optional<double> ratio;
@@ -5403,14 +5582,14 @@ void Carry(const Roots& r, const Vec3& cleanEye, const Rot& clean, const Vec3& e
             SayOnce(g_weaponWhy[i], applied, "weapon", w.parts[i].text);
         }
     }
-    if (g_weaponFound) TurnFoundWeapon(r, cleanEye, clean, eye, view, on, weaponTurn, weaponParts);
+    if (g_weaponFound && !inside) TurnFoundWeapon(r, cleanEye, clean, eye, view, on, weaponTurn, weaponParts);
     if (g_lights) {
         // A light by the LightMultiplier; something worn on the face ([[follow]] light = false) by the view's turn.
         std::optional<cu::FQuat4d> turn, worn;
         if (on) {
             const cu::FQuat4d drawn = cu::QuatMul(cu::QuatFromEulerDeg(view.pitch, view.yaw, view.roll),
                                                   cu::QuatInv(cu::QuatFromEulerDeg(clean.pitch, clean.yaw, clean.roll)));
-            turn = cu::QuatScaleTurn(drawn, uht::view::LightMultiplier());
+            turn = cu::QuatScaleTurn(drawn, inside ? 1.0 : uht::view::LightMultiplier());
             worn = cu::QuatScaleTurn(drawn, 1.0);
         }
         const std::size_t n = g.profile.follows.size();
@@ -5496,6 +5675,232 @@ void Carry(const Roots& r, const Vec3& cleanEye, const Rot& clean, const Vec3& e
     }
 }
 
+// The way the shot leaves the clean eye, and how far off what it meets is, where that is near.
+struct Aimed {
+    Vec3 dir;
+    std::optional<double> along;
+};
+constexpr double kNearCm = 10000;
+
+// Game thread, in the frame's CalcSceneView, with a view of it worked out that is as wide as the clean one. Nothing where
+// the game has no crosshair, or none yet.
+std::optional<Aimed> AimedNow() {
+    if (!g.profile.reticle || !g_drawn.valid) return std::nullopt;
+    const profile::Reticle& ret = *g.profile.reticle;
+    ue3lean::Trace* trace = g_lean ? &*g_lean : nullptr;  // from the pawn, as TakeViewPoint has set it
+    Vec3 dir = ue3reticle::RotatorBasis(g_drawn.clean).forward;
+    if (g_reticle && !g_frames.empty()) {
+        const Frame& f = *std::ranges::max_element(g_frames, {}, &Frame::drawnMs);
+        if (g_reticle->trace) {
+            trace = &*g_reticle->trace;
+            trace->Set(f.roots.pawn ? f.roots.pawn : f.roots.controller);
+        }
+        if (!ret.positions.empty()) {
+            std::string why;
+            const auto screen = ScreenOf(ret, f.roots, why);
+            const float* const at = screen ? PositionAt(f, ret.positions.front(), why) : nullptr;
+            if (!at) return std::nullopt;
+            dir = ue3reticle::ShotThrough(at[0], at[1], g_drawn.clean, ue3reticle::CanvasPicture((*screen)[0], (*screen)[1]),
+                                          ue3reticle::CanvasSpace((*screen)[0], (*screen)[1]), g_tanH, g_tanV);
+        }
+    }
+    if (!trace) return Aimed{dir, std::nullopt};
+    const auto met = trace->Line({static_cast<float>(g_drawn.cleanEye.x), static_cast<float>(g_drawn.cleanEye.y), static_cast<float>(g_drawn.cleanEye.z)},
+                                 {static_cast<float>(dir.x), static_cast<float>(dir.y), static_cast<float>(dir.z)}, static_cast<float>(kNearCm));
+    return Aimed{dir, met.queried && met.hit ? std::optional<double>(met.along) : std::nullopt};
+}
+
+// How deep 3D puts the crosshair: on what the shot meets, seen in the drawn view.
+std::optional<ue3::Stereo::AimedAt> StereoAim() {
+    const std::optional<Aimed> aim = AimedNow();
+    if (!aim || !aim->along) return std::nullopt;
+    const auto seen = ue3reticle::SeenOnPicture(g_drawn.cleanEye, aim->dir, *aim->along, g_drawn.eye, g_drawn.view, g_tanH, g_tanV);
+    if (!seen || !(seen->ahead > 1)) return std::nullopt;
+    return ue3::Stereo::AimedAt{static_cast<float>(seen->x), static_cast<float>(seen->y), seen->ahead};
+}
+
+// Has every mesh of the pawn and its weapon that the game draws at a FOV of its own drawn at the world's, by the
+// component's own SetFOV(0), for a player inside the game: a lens has the one FOV. Out of it each gets the game's back.
+void HoldOwnFovs(const Roots& r, bool inside) {
+    const auto set = [&](std::uintptr_t component, float fov, std::string& why) {
+        const std::uintptr_t fn = g.refl->FindCallable(g.refl->Class(component), "SetFOV", why);
+        if (!fn) return false;
+        std::vector<std::uint8_t> params(static_cast<std::size_t>(g.refl->PropertiesSize(fn)) + 16, 0);
+        std::memcpy(params.data(), &fov, sizeof fov);
+        CallProcessEvent(component, fn, params.data());
+        return true;
+    };
+    std::string why;
+    if (inside) {
+        std::vector<std::uintptr_t> actors;
+        if (r.pawn) actors.push_back(r.pawn);
+        if (const std::uintptr_t weapon = r.pawn ? ObjectAt(r.pawn, "Weapon") : 0) actors.push_back(weapon);
+        for (const ue3carry::FovPart& p : ue3carry::FovPartsOf(*g.refl, actors)) {
+            if (!(p.fov > 0)) continue;
+            const std::string name = g.refl->Name(p.component);
+            if (!set(p.component, 0, why)) {
+                why = name + " is drawn at a FOV of its own, " + std::to_string(p.fov) + ", and has no SetFOV (" + why + ")";
+                continue;
+            }
+            const ue3carry::OwnFov own{p.component, g.refl->Mem().Or0<std::int32_t>(p.component + static_cast<std::uintptr_t>(g.refl->Offsets().objectIndex)),
+                             static_cast<float>(p.fov)};
+            if (ue3carry::TakeOwnFov(g_ownFovs, own))
+                log::Line("vr: %s is drawn at the world's FOV and not at its own %.1f while the player is inside the game", name.c_str(), p.fov);
+        }
+    } else {
+        for (const ue3carry::OwnFov& own : g_ownFovs) {
+            if (g.refl->Object(own.index) != own.component) continue;
+            const auto now = g.refl->FindProperty(g.refl->Class(own.component), "FOV");
+            if (now && g.refl->Mem().Or0<float>(own.component + static_cast<std::uintptr_t>(now->offset)) == 0) set(own.component, own.game, why);
+        }
+        g_ownFovs.clear();
+    }
+    if (why != g_ownFovWhy && !why.empty()) log::Line("vr: %s", why.c_str());
+    g_ownFovWhy = why;
+}
+
+ue3inside::Lens g_lens;
+
+// What a view that CalcSceneView has worked out is seen through, and where it lies in what it is drawn into.
+std::optional<ue3::Stereo::Seen> SeenBy(void* view) {
+    alignas(16) std::uint8_t bytes[kSceneViewSearch];
+    if (!g_projectionAt || !ue3reticle::ReadStart(g.refl->Mem(), reinterpret_cast<std::uintptr_t>(view), bytes)) return std::nullopt;
+    const auto* const m = reinterpret_cast<const float*>(bytes + *g_projectionAt);
+    if (!ue3reticle::LooksLikeProjection(m)) return std::nullopt;
+    const double tanH = 1.0 / m[0], tanV = 1.0 / m[5];
+    std::optional<std::size_t> at = g_viewRectAt;
+    if (!at || !ue3reticle::LooksLikeViewRect(reinterpret_cast<const float*>(bytes + *at), tanH, tanV))
+        at = ue3reticle::FindViewRect(bytes, sizeof bytes, tanH, tanV);
+    if (!at) return std::nullopt;
+    const auto* const r = reinterpret_cast<const float*>(bytes + *at);
+    return ue3::Stereo::Seen{tanH, tanV, r[0], r[1], r[2], r[3], reinterpret_cast<float*>(static_cast<std::uint8_t*>(view) + *at)};
+}
+
+// The fields of the camera of `player`, a LocalPlayer, that its CalcSceneView takes the FOV and the picture's shape from.
+struct EyeCamera {
+    float *fov = nullptr, *defaultFov = nullptr;
+    std::uint32_t* constrained = nullptr;
+    std::uint32_t constrainedBit = 0;
+};
+std::optional<EyeCamera> EyeCameraOf(std::uintptr_t player, std::string& why) {
+    const auto& mem = g.refl->Mem();
+    const std::uintptr_t controller = ObjectAt(player, "Actor");
+    if (!controller) {
+        why = "the local player has no controller";
+        return std::nullopt;
+    }
+    EyeCamera out;
+    const std::uintptr_t camera = ObjectAt(controller, "PlayerCamera");
+    if (!camera) {
+        const auto own = g.refl->FindProperty(g.refl->Class(controller), "FOVAngle");
+        if (!own || own->type != "FloatProperty") {
+            why = "the player has neither a camera nor a FOVAngle";
+            return std::nullopt;
+        }
+        out.fov = reinterpret_cast<float*>(controller + static_cast<std::uintptr_t>(own->offset));
+        return out;
+    }
+    why = WideCameraLayout(camera);
+    if (!why.empty()) return std::nullopt;
+    const WideView& w = g_wide;
+    const bool locked = (mem.Or0<std::uint32_t>(camera + static_cast<std::uintptr_t>(w.locked)) & w.lockedMask) != 0;
+    out.fov = reinterpret_cast<float*>(camera + static_cast<std::uintptr_t>(locked ? w.lockedFov : w.fov));
+    out.defaultFov = reinterpret_cast<float*>(camera + static_cast<std::uintptr_t>(w.defaultFov));
+    if (const auto shape = g.refl->FindProperty(g.refl->Class(camera), "bConstrainAspectRatio"); shape && shape->type == "BoolProperty")
+        if (const auto bit = g.refl->BoolMask(*shape)) {
+            out.constrained = reinterpret_cast<std::uint32_t*>(camera + static_cast<std::uintptr_t>(shape->offset));
+            out.constrainedBit = *bit;
+        }
+    return out;
+}
+
+void* EyeView(std::uintptr_t player, const ue3::Stereo::Calc& calc, float* location, std::int32_t* rotation, double tanH) {
+    std::string why;
+    const std::optional<EyeCamera> camera = EyeCameraOf(player, why);
+    if (!camera) {
+        g_stereo->CannotBeInside(why);
+        return nullptr;
+    }
+    void* view;
+    {
+        const float deg = static_cast<float>(g_lens.DegFor(tanH)), game = *camera->fov;
+        const ue3wide::Held<float> fov(camera->fov, deg);
+        std::optional<ue3wide::Held<float>> detail;
+        // By the two together the engine picks how finely things are drawn.
+        if (camera->defaultFov && game > 1) detail.emplace(camera->defaultFov, *camera->defaultFov * deg / game);
+        std::optional<ue3wide::HeldOff> shape;
+        if (camera->constrained) shape.emplace(camera->constrained, camera->constrainedBit);
+        view = calc(location, rotation);
+    }
+    if (const auto seen = view ? SeenBy(view) : std::nullopt; seen && !g_lens.Drew(tanH, seen->tanH)) {
+        char text[160];
+        std::snprintf(text, sizeof text, "the game draws %.1f degrees wide where its camera is asked for %.1f", std::atan(seen->tanH) / ue3wide::kHalfRad,
+                      std::atan(tanH) / ue3wide::kHalfRad);
+        g_stereo->CannotBeInside(text);
+    }
+    return view;
+}
+
+// Has what the HUD's draw puts on things in the world where the player sees them through the HUD's panel, and answers
+// where each eye sees what the game is aimed at. What the game picks through the view stays by the clean one.
+std::array<vr::Mark, 2> FinishInside(void* hud) {
+    if (!g_standing || !ReadProjection(reinterpret_cast<std::uintptr_t>(hud))) return {};
+    const Standing& s = *g_standing;
+    const auto* const deep = reinterpret_cast<const float*>(reinterpret_cast<std::uintptr_t>(hud) + *g_projectionAt);
+    if (const auto* picture = PictureRead()) {
+        const double aspect = picture->backBufferWidth / picture->backBufferHeight;
+        const headset::HudSight sight = headset::SightOfHud(g_stereo->HeadsetView(), g_stereo->HudView().panel, s.base, s.head, aspect);
+        const cu::FRotator through = cu::QuatToRotator(sight.from.turn);
+        const ue3inside::Matrix own = ue3inside::WorldToPicture(
+            {s.at[0], s.at[1], s.at[2]}, ue3reticle::RotatorBasis({s.turned[0] / kUnitsPerDegree, s.turned[1] / kUnitsPerDegree, s.turned[2] / kUnitsPerDegree}),
+            {deep[0], deep[5], deep[8], deep[9]}, deep);
+        const ue3inside::Matrix panel = ue3inside::WorldToPicture(
+            {sight.from.at.X, sight.from.at.Y, sight.from.at.Z}, ue3reticle::RotatorBasis({through.Pitch, through.Yaw, through.Roll}),
+            ue3inside::LensOf(sight, aspect, {picture->picture.width / picture->backBufferWidth, picture->picture.height / picture->backBufferHeight}), deep);
+        std::array<std::uint8_t, kSceneViewSearch> bytes;
+        const std::size_t held = ue3reticle::ReadStart(g.refl->Mem(), reinterpret_cast<std::uintptr_t>(hud), bytes);
+        const int found = ue3inside::Replace({static_cast<std::uint8_t*>(hud), held}, own, panel, {s.at[0], s.at[1], s.at[2]});
+        static std::array<bool, 2> said{};
+        if (!std::exchange(said[found > 0], true)) {
+            if (found) log::Line("vr: the marks the HUD puts on the world go by the panel's view (%d matrices of the view)", found);
+            else log::Line("vr: a frame's view does not hold its world-to-picture matrix, and the marks the HUD puts on the world stay by the clean view for it");
+        }
+    }
+    const std::optional<Aimed> aim = AimedNow();
+    if (!aim) return {};
+    const double along = aim->along.value_or(kNearCm);
+    const Vec3& from = g_drawn.cleanEye;
+    const cu::FVector at{from.x + aim->dir.x * along, from.y + aim->dir.y * along, from.z + aim->dir.z * along};
+    return {headset::MarkAt(s.eyes[0], at), headset::MarkAt(s.eyes[1], at)};
+}
+
+// 3D is an extra on top of tracking, like collision. Once there is an engine, which may be after Install.
+void StartStereo() {
+    std::string why = g.profile.stereo.off;
+    if (why.empty() && !g_haveProcessEvent) why = "this build's ProcessEvent was not found";
+    if (why.empty()) {
+        try {
+            const auto scale = [](void* view) -> std::optional<double> {
+                if (!ReadProjection(reinterpret_cast<std::uintptr_t>(view)) || !(g_tanH > 0)) return std::nullopt;
+                return 1 / g_tanH;
+            };
+            g_stereo = new ue3::Stereo(*g.refl, *g.module, g_engine, g.profile.stereo.screenM * 100, g.profile.stereo.eyeByEye, &CallProcessEvent, scale, &StereoAim,
+                                       ue3::Stereo::Game{&EyeView, &SeenBy, &FinishInside});
+            if (!g.profile.vr.off.empty()) g_stereo->CannotBeInside(g.profile.vr.off);
+            if (!g.profile.modules.empty()) {
+                const std::vector<std::uintptr_t> kept = ue3::FindSpeedBlur(g.refl->Mem(), *g.module);
+                if (kept.size() == 1) g_stereo->KeepSpeedBlur(reinterpret_cast<ue3::SpeedBlur*>(kept[0]));
+                else log::Line("3d: %zu places could be where the game keeps its speed blur, so the right eye has next to none of it", kept.size());
+            }
+            feature::On("stereo");
+            return;
+        } catch (const std::exception& e) {
+            why = e.what();
+        }
+    }
+    feature::Off("stereo", why);
+}
+
 }  // namespace
 
 void Install(const ue3::Discovery& discovery, const cameraunlock::memory::LoadedModule& code, view::Trackers& trackers, const Config& config,
@@ -5574,11 +5979,11 @@ void Install(const ue3::Discovery& discovery, const cameraunlock::memory::Loaded
     g_haveProcessEvent = processEventSlot.has_value();
     if (g.profile.zoom.enabled) feature::On("zoom");
     else feature::Off("zoom", "the profile turns zoom compensation off");
-    feature::Off("stereo", g.profile.stereo.off.empty() ? "3D is made for Unreal Engine 4 and 5, and this game is on Unreal Engine 3" : g.profile.stereo.off);
 #if defined(_WIN64)
     (void)gfx;
 #endif
     cameraunlock::hooks::InitializeHooksOrThrow();
+    if (g_engine) StartStereo();
     const bool traced = g.profile.reticle &&
                         (g.profile.reticle->draw || g.profile.reticle->eased || g.profile.reticle->gfxMovie ||
                          !g.profile.reticle->invoke.empty() || !g.profile.reticle->native.empty());

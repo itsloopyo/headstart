@@ -45,6 +45,8 @@ add_library(uht_unreal_discovery STATIC
     src/ascent_scan.cpp
     src/stereo_engine.cpp
     src/stereo_rules.cpp
+    src/ue3_two_eyes.cpp
+    src/ue3_speed_blur.cpp
     src/shared_exposure.cpp
 )
 # A 32-bit build reads x86 code with its own walker; the 64-bit code analysis
@@ -64,6 +66,8 @@ add_library(UniversalHeadTracking.Unreal SHARED
     src/ue3_carry.cpp
     src/ue3_first_person.cpp
     src/ue3_lean.cpp
+    src/ue3_stereo.cpp
+    src/headset.cpp
 )
 uht_backend_entry(UniversalHeadTracking.Unreal uht)
 # Unreal Engine 4 and 5 shipped no 32-bit games the fleet targets, and their
@@ -112,11 +116,10 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/stereo_detour.cpp
         src/eye_by_eye.cpp
         src/eye_copy.cpp
-        src/headset.cpp
         src/headset_effects.cpp
     )
-    target_link_libraries(UniversalHeadTracking.Unreal PRIVATE uht_common_marker uht_common_stereo)
 endif()
+target_link_libraries(UniversalHeadTracking.Unreal PRIVATE uht_common_marker uht_common_stereo)
 target_include_directories(UniversalHeadTracking.Unreal PRIVATE src ${CORE_DIR}/include)
 target_link_libraries(UniversalHeadTracking.Unreal PRIVATE
     uht_unreal_discovery
@@ -135,6 +138,7 @@ target_link_options(UniversalHeadTracking.Unreal PRIVATE /MAP)
 option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backend (never for release)" OFF)
 if(UHT_DEV_INPUT)
     target_link_libraries(UniversalHeadTracking.Unreal PRIVATE uht_common_dev_input)
+    target_sources(UniversalHeadTracking.Unreal PRIVATE ../common/src/dev_frame9.cpp)
     if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         target_sources(UniversalHeadTracking.Unreal PRIVATE src/ue_dev_console.cpp)
     endif()

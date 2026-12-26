@@ -57,6 +57,33 @@ private:
     int wrong_ = 0;
 };
 
+// A field of the game's with a value of ours in it. One the game wrote meanwhile keeps what the game wrote.
+template <class T>
+struct Held {
+    Held() = default;
+    Held(T* at, T value) : at(at), saved(*at), written(value) { *at = value; }
+    ~Held() {
+        if (at && *at == written) *at = saved;
+    }
+    Held(const Held&) = delete;
+    Held& operator=(const Held&) = delete;
+    T* at = nullptr;
+    T saved{}, written{};
+};
+
+// A flag held at off, in a word with others the game may set meanwhile.
+struct HeldOff {
+    HeldOff(std::uint32_t* at, std::uint32_t bit) : at(at), bit(bit), was((*at & bit) != 0) { *at &= ~bit; }
+    ~HeldOff() {
+        if (was) *at |= bit;
+    }
+    HeldOff(const HeldOff&) = delete;
+    HeldOff& operator=(const HeldOff&) = delete;
+    std::uint32_t* const at;
+    const std::uint32_t bit;
+    const bool was;
+};
+
 // Holds the camera's fields for one CalcSceneView. `added` is Added::Deg.
 // CalcSceneView divides the FOV by the camera's DefaultFOV for the factor that
 // picks levels of detail and draw distances, so `defaultFov` is held in step
@@ -75,21 +102,8 @@ public:
     const std::optional<Asked>& View() const { return asked_; }
 
 private:
-    // A field the game wrote during the call keeps what the game wrote.
-    struct Held {
-        Held() = default;
-        Held(float* at, float value) : at(at), saved(*at), written(value) { *at = value; }
-        ~Held() {
-            if (at && *at == written) *at = saved;
-        }
-        Held(const Held&) = delete;
-        Held& operator=(const Held&) = delete;
-        float* at = nullptr;
-        float saved = 0, written = 0;
-    };
-
     std::optional<Asked> asked_;
-    Held fov_, defaultFov_;
+    Held<float> fov_, defaultFov_;
 };
 
 }  // namespace uht::ue3wide

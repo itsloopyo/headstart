@@ -5,6 +5,7 @@
 
 #include <exception>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -22,7 +23,10 @@
 #include <string>
 #include <vector>
 
+#include <windows.h>
+
 #include <cameraunlock/camera/viewmodel_fov.h>
+#include <cameraunlock/memory/process_memory.h>
 
 #include "profile.h"
 #include "ue3_carry.h"
@@ -35,7 +39,10 @@
 #include "ue3_reflection.h"
 #include "ue3_hud_matrix.h"
 #include "ue3_holds.h"
+#include "ue3_inside.h"
 #include "ue3_reticle.h"
+#include "ue3_speed_blur.h"
+#include "ue3_two_eyes.h"
 #include "ue3_wide_view.h"
 #include "weapon_fov.h"
 #include "../../common/tests/profile_dirs.h"
@@ -101,7 +108,7 @@ public:
     }
 
     bool Read(std::uintptr_t addr, void* out, std::size_t size) const override {
-        if (addr < kBase || addr + size > kBase + bytes_.size()) return false;
+        if (addr < kBase || addr - kBase > bytes_.size() || size > bytes_.size() - (addr - kBase)) return false;
         std::memcpy(out, bytes_.data() + (addr - kBase), size);
         return true;
     }
@@ -1644,6 +1651,92 @@ void TestCrosshairAtEveryShape() {
     std::printf("   the old reading missed by up to %d px at 32:9 with bars\n", worstOld);
 }
 
+// Mirror's Edge's views are smaller than what is looked through, and VR ended whenever one lay last in its memory.
+void TestReadStart() {
+    constexpr std::size_t kPage = 0x1000;
+    auto* const pages = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 2 * kPage, MEM_RESERVE, PAGE_NOACCESS));
+    CHECK(VirtualAlloc(pages, kPage, MEM_COMMIT, PAGE_READWRITE) != nullptr);
+    std::memset(pages, 7, kPage);
+    const cameraunlock::memory::ProcessMemory mem;
+    std::array<std::uint8_t, 0x400> out;
+    const auto read = [&](std::size_t offset) {
+        out.fill(9);
+        return ue3reticle::ReadStart(mem, reinterpret_cast<std::uintptr_t>(pages) + offset, out);
+    };
+    CHECK(read(0) == 0x400 && out[0x3ff] == 7);
+    CHECK(read(kPage - 0x400) == 0x400 && out[0x3ff] == 7);
+    CHECK(read(kPage - 0x380) == 0x380 && out[0x37f] == 7 && out[0x380] == 0 && out[0x3ff] == 0);
+    CHECK(read(kPage) == 0 && out[0] == 0);
+    VirtualFree(pages, 0, MEM_RELEASE);
+}
+
+// What Mirror's Edge's last step remembers of the view it drew before, found by that step's code and kept for each eye.
+void TestSpeedBlur() {
+    std::printf("-- UE3 speed blur of both eyes\n");
+    // The code as the game has it: movss xmm1..3, [esi+1D0h..], subss xmm1..3, [kept].
+    std::vector<std::uint8_t> code(0x20000, 0x90);
+    alignas(8) std::array<float, 16> data{};
+    const auto base = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(data.data()));
+    const auto put = [&](std::size_t at, std::uint32_t place, std::uint32_t kept, std::uint8_t reads = 0x8E) {
+        for (std::uint32_t i = 0; i < 6; ++i) {
+            std::uint8_t* const p = code.data() + at + i * 8;
+            p[0] = 0xF3, p[1] = 0x0F, p[2] = i < 3 ? 0x10 : 0x5C;
+            p[3] = static_cast<std::uint8_t>((i < 3 ? reads : 0x0D) + 8 * (i % 3));
+            const std::uint32_t of = (i < 3 ? place : kept) + 4 * (i % 3);
+            std::memcpy(p + 4, &of, 4);
+        }
+    };
+    const cameraunlock::memory::ProcessMemory mem;
+    cameraunlock::memory::ModuleMap module;
+    const auto begin = reinterpret_cast<std::uintptr_t>(code.data());
+    module.code = {{begin, begin + code.size()}};
+    module.writable = {{base, base + sizeof data}};
+    const auto find = [&] { return ue3::FindSpeedBlur(mem, module); };
+    CHECK(find().empty());
+    put(0x10000 - 20, 0x1D0, base + 6 * 4);  // over the end of what is read in one go
+    CHECK((find() == std::vector<std::uintptr_t>{base + 2 * 4}));
+    put(0x18000, 0x1D0, base + 6 * 4);  // the same one twice is one
+    CHECK(find().size() == 1);
+    put(0x18000, 0x1D0, base + 8 * 4);
+    CHECK(find().size() == 2);
+    // Not all of it in the game's data, no three numbers in a row, and no view that a register points to.
+    put(0x18000, 0x1D0, base + 13 * 4);
+    CHECK(find().size() == 1);
+    put(0x18000, 0x1D0, base + 8 * 4);
+    code[0x18000 + 8 + 4] ^= 4;
+    CHECK(find().size() == 1);
+    put(0x18000, 0x1D0, base + 8 * 4, 0x0D);
+    CHECK(find().size() == 1);
+
+    ue3::SpeedBlur kept{1, 1, 1, 1, 100, 0, 0, 1};
+    ue3::SpeedBlurOfEyes eyes(&kept);
+    // The step for one view: how far that lies from the last one, which it remembers.
+    const auto step = [&](float place) { return place - std::exchange(kept[4], place); };
+    CHECK(step(110) == 10);
+    eyes.FrameDone();
+    // The right eye has no view before the first: it goes on from the left one's.
+    CHECK(step(120) == 10);
+    eyes.LeftDone();
+    CHECK(step(126) == 6);
+    eyes.FrameDone();
+    for (float at = 130; at < 160; at += 10) {
+        CHECK(step(at) == 10);
+        eyes.LeftDone();
+        CHECK(step(at + 6) == 10);
+        eyes.FrameDone();
+    }
+    // Flat for a while: the right eye does not come back to where it was then.
+    for (float at = 160; at < 200; at += 10) {
+        CHECK(step(at) == 10);
+        eyes.FrameDone();
+    }
+    CHECK(step(200) == 10);
+    eyes.LeftDone();
+    CHECK(step(206) == 6);
+    eyes.FrameDone();
+    CHECK(step(210) == 10);
+}
+
 void TestViewRect() {
     std::printf("-- UE3 FSceneView rectangle\n");
     const double tanV = 0.6, tanH = 0.6 * 16 / 9;
@@ -1824,6 +1917,14 @@ void TestWideView() {
         fov = 60;
     }
     CHECK(fov == 60 && defaultFov == 90);
+    // One flag of a word, whose others the game sets meanwhile.
+    std::uint32_t flags = 0b0110;
+    {
+        const ue3wide::HeldOff off(&flags, 0b0010), clear(&flags, 0b1000);
+        CHECK(flags == 0b0100);
+        flags |= 0b0001;
+    }
+    CHECK(flags == 0b0111);
 
     // The game's FOVOffset goes on after the camera's FOV: from the second frame
     // the picture has the height 16:9 has with it, zoomed or not, and after it changes.
@@ -1953,6 +2054,11 @@ void TestFovPartsTurnInOrder() {
     order = ue3carry::CarriersFirst({P{5, 4, 55}, P{4, 1, 0}, P{1, 0, 60}});
     CHECK(order.size() == 2 && order[0].component == 1 && order[1].component == 5);
     CHECK(ue3carry::CarriersFirst({P{3, 0, 0}}).empty());
+    // Held at the world's FOV frame after frame, a mesh keeps the game's own, and gets a new one the game gives it.
+    std::vector<ue3carry::OwnFov> held;
+    CHECK(ue3carry::TakeOwnFov(held, {7, 1, 60}) && !ue3carry::TakeOwnFov(held, {7, 1, 0}) && held.size() == 1 && held[0].game == 60);
+    CHECK(!ue3carry::TakeOwnFov(held, {8, 2, 0}) && ue3carry::TakeOwnFov(held, {9, 3, 55}) && !ue3carry::TakeOwnFov(held, {7, 1, 45}));
+    CHECK(held.size() == 2 && held[0].game == 45 && held[1].game == 55);
     const std::vector<P> parts = {P{1, 0, 60}, P{4, 1, 0}, P{5, 4, 50}, P{6, 0, 0}};
     const P* by = ue3carry::FovCarrier(parts, parts[2]);
     CHECK(by && by->component == 1 && by->fov == 60);
@@ -4884,6 +4990,562 @@ void TestReticleMath() {
           parsed.hudProjection->update == "Update");
 }
 
+// A jump to `to` after `before`, a call where `op` is E8, and `after` behind it.
+std::uintptr_t GoesTo(Arena& a, std::vector<std::uint8_t> before, std::uintptr_t to, std::uint8_t op = 0xE9, const std::vector<std::uint8_t>& after = {}) {
+    const std::size_t at = before.size();
+    before.insert(before.end(), {op, 0, 0, 0, 0});
+    before.insert(before.end(), after.begin(), after.end());
+    const std::uintptr_t f = a.Function(before);
+    a.Put(f + at + 1, static_cast<std::int32_t>(static_cast<std::intptr_t>(to) - static_cast<std::intptr_t>(f + at + 5)));
+    return f;
+}
+
+// What a second base class of the object `back` bytes on has in its vtable for the object's own function `to`.
+std::uintptr_t MovedBack(Arena& a, std::int32_t back, std::uintptr_t to) {
+    std::vector<std::uint8_t> sub;
+#if defined(_WIN64)
+    sub.push_back(0x48);
+#endif
+    if (back < 0x80) {
+        sub.insert(sub.end(), {0x83, 0xE9, static_cast<std::uint8_t>(back)});
+    } else {
+        sub.insert(sub.end(), {0x81, 0xE9, 0, 0, 0, 0});
+        std::memcpy(&sub[sub.size() - 4], &back, 4);
+    }
+    return GoesTo(a, sub, to);
+}
+
+void TestSeenOnPicture() {
+    std::printf("-- where the drawn view has what the shot meets\n");
+    using namespace ue3reticle;
+    const auto same = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+    // Drawn as it was aimed: in the middle, as far ahead as it is.
+    const Vec3 ahead = RotatorBasis({0, 90, 0}).forward;
+    const auto still = SeenOnPicture({100, 0, 0}, ahead, 500, {100, 0, 0}, {0, 90, 0}, 1, 0.5);
+    CHECK(still && same(still->x, 0.5) && same(still->y, 0.5) && same(still->ahead, 500));
+    // The head leans 50 to the right and 25 up: it is to the left of the middle and below it, and no closer.
+    const auto leaned = SeenOnPicture({0, 0, 0}, {1, 0, 0}, 500, {0, 50, 25}, {0, 0, 0}, 1, 0.5);
+    CHECK(leaned && same(leaned->x, 0.45) && same(leaned->y, 0.55) && same(leaned->ahead, 500));
+    // Turned 45 degrees to the right, the edge of a view with a tangent of 1 is on it.
+    const auto turned = SeenOnPicture({0, 0, 0}, {1, 0, 0}, 500, {0, 0, 0}, {0, 45, 0}, 1, 0.5);
+    CHECK(turned && same(turned->x, 0) && same(turned->y, 0.5) && same(turned->ahead, 500 * std::sqrt(0.5)));
+    CHECK(!SeenOnPicture({0, 0, 0}, {1, 0, 0}, 500, {0, 0, 0}, {0, 180, 0}, 1, 0.5));
+}
+
+// A Quest 3's lenses: each shows more to the outside than to the nose.
+vr::View Headset() {
+    vr::View v;
+    v.width = 2064, v.height = 2208;
+    v.eyes[0].fov = {-0.94f, 0.70f, 0.77f, -0.96f};
+    v.eyes[1].fov = {-0.70f, 0.94f, 0.77f, -0.96f};
+    v.eyes[0].fromHead = {{-0.032f, 0, 0}, {0, 0, 0, 1}};
+    v.eyes[1].fromHead = {{0.032f, 0, 0}, {0, 0, 0, 1}};
+    return v;
+}
+
+void TestInsideShape() {
+    std::printf("-- what the engine draws for a lens\n");
+    const vr::View v = Headset();
+    const ue3inside::Shape shape = ue3inside::ShapeFor(v);
+    CHECK(std::fabs(shape.tanH - std::tan(0.94)) < 1e-5 && shape.tanV >= std::tan(0.96) - 1e-6 && shape.tanV < std::tan(0.96) * 1.005);
+    CHECK(shape.size.width % 8 == 0 && shape.size.height % 8 == 0);
+    CHECK(std::fabs(shape.tanH / shape.tanV - static_cast<double>(shape.size.width) / shape.size.height) < 1e-9);
+    const ue3inside::Cuts cuts = ue3inside::CutsFor(v, shape);
+    // As many pixels as the lens has where it has them closest, and as close the other way.
+    CHECK(cuts.size.width >= 2064 && cuts.size.width <= 2072 && cuts.size.height >= 2208 && cuts.size.height <= 2248);
+    CHECK(cuts.from[0].x == 0 && cuts.from[1].x + cuts.size.width == shape.size.width);
+    for (std::size_t eye = 0; eye < 2; ++eye) {
+        const vr::Edges wants = headset::EdgesOf(v.eyes[eye].fov), has = headset::EdgesOf(cuts.fov[eye]);
+        const double pixel = 2 * shape.tanH / shape.size.width;
+        for (const auto& [a, b] : {std::pair{-wants.left, -has.left}, std::pair{wants.right, has.right}, std::pair{wants.up, has.up}, std::pair{-wants.down, -has.down}})
+            CHECK(b > a - pixel / 100 && b < a + 3 * pixel);
+        CHECK(cuts.from[eye].x >= 0 && cuts.from[eye].y >= 0 && cuts.from[eye].y + cuts.size.height <= shape.size.height);
+        // Where a point ahead comes out in the engine's picture, and in the part of it by the angles that are said.
+        const double t = 0.3, inAll = (t / shape.tanH + 1) / 2 * shape.size.width - cuts.from[eye].x;
+        CHECK(std::fabs((t - has.left) / (has.right - has.left) * cuts.size.width - inAll) < 0.01);
+    }
+    // A game that draws 16:9 whatever it is asked for: all of both lenses, which it takes a wider picture for.
+    const ue3inside::Shape wide = ue3inside::ShapeFor(v, 16.0 / 9);
+    CHECK(std::fabs(static_cast<double>(wide.size.width) / wide.size.height * 9 / 16 - 1) < 0.005 && wide.tanH > shape.tanH * 1.5);
+    const ue3inside::Cuts from = ue3inside::CutsFor(v, wide);
+    CHECK(from.size.width >= 2064 && from.size.width <= 2072 && from.size.height >= 2208 && from.size.height <= 2248);
+    for (std::size_t eye = 0; eye < 2; ++eye) {
+        const vr::Edges wants = headset::EdgesOf(v.eyes[eye].fov), has = headset::EdgesOf(from.fov[eye]);
+        CHECK(has.left <= wants.left + 1e-4 && has.right >= wants.right - 1e-4 && has.up >= wants.up - 1e-4 && has.down <= wants.down + 1e-4);
+    }
+    // One that draws narrower than the lens needs is asked for more up and down.
+    const ue3inside::Shape tall = ue3inside::ShapeFor(v, 0.5);
+    CHECK(tall.tanH == shape.tanH && std::fabs(tall.tanV / tall.tanH - 2) < 0.01);
+    // The game drew less than it was asked to: all there is of it, at the angles it was drawn at.
+    ue3inside::Shape less = shape;
+    less.tanH /= 2, less.tanV /= 2;
+    const ue3inside::Cuts part = ue3inside::CutsFor(v, less);
+    CHECK(part.from[0].x == 0 && part.size.width <= shape.size.width && part.size.height <= shape.size.height);
+    CHECK(std::fabs(std::tan(-part.fov[0].left) - less.tanH) < 1e-4);
+}
+
+void TestInsideLens() {
+    std::printf("-- the FOV an eye is asked for by\n");
+    const auto tanOf = [](double deg) { return std::tan(deg * 3.14159265358979323846 / 360); };
+    ue3inside::Lens lens;
+    CHECK(std::fabs(lens.DegFor(1) - 90) < 1e-9);
+    // A game that takes the FOV for the height of its 16:9 screen, whatever the shape drawn.
+    const double wide = 16.0 / 9;
+    CHECK(lens.Drew(1.4, wide * tanOf(lens.DegFor(1.4))));
+    const double now = wide * tanOf(lens.DegFor(1.4));
+    CHECK(std::fabs(now - 1.4) < 1e-9 && lens.Drew(1.4, now));
+    // One that draws by a number of its own.
+    ue3inside::Lens other;
+    int tries = 1;
+    while (other.Drew(1.4, 0.7) && tries < 1000) ++tries;
+    CHECK(tries == 30);
+}
+
+void TestInsidePanel() {
+    std::printf("-- the matrix a game puts its marks on the HUD by\n");
+    using namespace ue3reticle;
+    const Vec3 at{-81234.5, 40321.25, 512};
+    const Rot turned{-12, 131, 3};
+    float deep[16]{};
+    deep[0] = 0.8f, deep[5] = 0.8f * 16 / 9, deep[10] = 1.0002f, deep[11] = 1, deep[14] = -10.002f;
+    const ue3inside::Matrix own = ue3inside::WorldToPicture(at, RotatorBasis(turned), {deep[0], deep[5], 0, 0}, deep);
+    const auto put = [](const ue3inside::Matrix& m, const Vec3& p) {
+        const double v[4]{p.x, p.y, p.z, 1};
+        std::array<double, 4> out{};
+        for (std::size_t c = 0; c < 4; ++c)
+            for (std::size_t r = 0; r < 4; ++r) out[c] += v[r] * m[r * 4 + c];
+        return std::array{out[0] / out[3], out[1] / out[3], out[3]};
+    };
+    // Down its own axis is the middle, and 45 degrees to the right is where a tangent of 1 comes out.
+    const Basis b = RotatorBasis(turned);
+    const auto off = [&](double ahead, double right, double up) {
+        return Vec3{at.x + b.forward.x * ahead + b.right.x * right + b.up.x * up, at.y + b.forward.y * ahead + b.right.y * right + b.up.y * up,
+                    at.z + b.forward.z * ahead + b.right.z * right + b.up.z * up};
+    };
+    auto n = put(own, off(500, 0, 0));
+    CHECK(std::fabs(n[0]) < 1e-6 && std::fabs(n[1]) < 1e-6 && std::fabs(n[2] - 500) < 1e-6);
+    n = put(own, off(500, 500, -250));
+    CHECK(std::fabs(n[0] - 0.8) < 1e-6 && std::fabs(n[1] + 0.4 * 0.8 * 16 / 9 / 0.8) < 1e-6);
+
+    // In the view that is handed back it lies among other things, in single precision.
+    std::vector<std::uint8_t> view(0x300, 0x3F);
+    std::array<float, 16> kept;
+    std::ranges::transform(own, kept.begin(), [](double v) { return static_cast<float>(v); });
+    std::memcpy(view.data() + 0x40, deep, sizeof deep);
+    std::memcpy(view.data() + 0x84, kept.data(), sizeof kept);
+    headset::HudSight sight;
+    sight.across = 0.4;
+    sight.aside = {0.25, -0.5};
+    const ue3inside::Matrix with = ue3inside::WorldToPicture(at, RotatorBasis({0, 131, 0}), ue3inside::LensOf(sight, 16.0 / 9), deep);
+    CHECK(ue3inside::Replace(view, own, with, at) == 1);
+    std::array<float, 16> has;
+    std::memcpy(has.data(), view.data() + 0x84, sizeof has);
+    CHECK(std::fabs(has[12] - with[12]) < 0.01 && std::fabs(has[0] - with[0]) < 1e-6 && std::memcmp(view.data() + 0x40, deep, sizeof deep) == 0);
+    CHECK(ue3inside::Replace(view, own, with, at) == 0);
+
+    // As the engine makes it, with its turns cut down to every fourth unit: 80 metres out that is 20 of them.
+    const auto table = [](double degrees) { return std::floor(degrees * (65536.0 / 360) / 4) * 4 / (65536.0 / 360); };
+    for (const Rot& r : {Rot{-3.7, -5.8, 0}, Rot{17.013, 91.009, 0}, Rot{-44.99, 224.996, 2.017}}) {
+        const ue3inside::Matrix exact = ue3inside::WorldToPicture(at, RotatorBasis(r), {deep[0], deep[5], 0, 0}, deep);
+        const ue3inside::Matrix engines = ue3inside::WorldToPicture(at, RotatorBasis({table(r.pitch), table(r.yaw), table(r.roll)}), {deep[0], deep[5], 0, 0}, deep);
+        std::ranges::transform(engines, kept.begin(), [](double v) { return static_cast<float>(v); });
+        std::memcpy(view.data() + 0x84, kept.data(), sizeof kept);
+        CHECK(ue3inside::Replace(view, exact, with, at) == 1);
+        // A view that looks a tenth of a degree elsewhere is another one.
+        const ue3inside::Matrix other = ue3inside::WorldToPicture(at, RotatorBasis({r.pitch, r.yaw + 0.1, r.roll}), {deep[0], deep[5], 0, 0}, deep);
+        std::memcpy(view.data() + 0x84, kept.data(), sizeof kept);
+        CHECK(ue3inside::Replace(view, other, with, at) == 0);
+    }
+    // The panel's middle is a quarter of its half to the right of where the eye looks, and half of one below it.
+    const Basis level = RotatorBasis({0, 131, 0});
+    const double across = 0.25 * 0.4 * 300, up = -0.5 * 0.4 * 9 / 16 * 300;
+    n = put(with, {at.x + level.forward.x * 300 + level.right.x * across, at.y + level.forward.y * 300 + level.right.y * across, at.z + up});
+    CHECK(std::fabs(n[0]) < 1e-6 && std::fabs(n[1]) < 1e-6);
+}
+
+void TestFieldAnswered() {
+    std::printf("-- the field a function answers\n");
+    Arena a;
+    const std::uintptr_t byte = a.Function({0x8B, 0x41, 0x2C, 0xC3});
+    const std::uintptr_t dword = a.Function({0x8B, 0x81, 0x9C, 0x01, 0x00, 0x00, 0xC3});
+    CHECK(ue3::FieldAnswered(a, byte) == 0x2C);
+    CHECK(ue3::FieldAnswered(a, dword) == 0x19C);
+    CHECK(ue3::FieldAnswered(a, MovedBack(a, 8, dword)) == 0x194);
+    CHECK(ue3::FieldAnswered(a, MovedBack(a, 0x100, dword)) == 0x9C);
+    CHECK(ue3::FieldAnswered(a, MovedBack(a, 8, MovedBack(a, 0x10, dword))) == 0x184);
+    CHECK(ue3::FieldAnswered(a, GoesTo(a, {}, byte)) == 0x2C);
+    // One that answers 0, one that adds two fields, and nothing at all.
+    CHECK(!ue3::FieldAnswered(a, a.Function({0x33, 0xC0, 0xC3})));
+    CHECK(!ue3::FieldAnswered(a, a.Function({0x8B, 0x41, 0x2C, 0x03, 0x41, 0x30, 0xC3})));
+    CHECK(!ue3::FieldAnswered(a, 0));
+
+#if defined(_WIN64)
+    const std::uintptr_t close = a.Function({0x48, 0x8D, 0x41, 0x08, 0xC3}), distant = a.Function({0x48, 0x8D, 0x81, 0x64, 0x01, 0x00, 0x00, 0xC3});
+#else
+    const std::uintptr_t close = a.Function({0x8D, 0x41, 0x08, 0xC3}), distant = a.Function({0x8D, 0x81, 0x64, 0x01, 0x00, 0x00, 0xC3});
+#endif
+    CHECK(ue3::FieldPointedTo(a, close) == 8 && ue3::FieldPointedTo(a, distant) == 0x164);
+    CHECK(ue3::FieldPointedTo(a, MovedBack(a, 0x5C, distant)) == 0x108);
+    CHECK(!ue3::FieldPointedTo(a, byte) && !ue3::FieldAnswered(a, close));
+}
+
+void TestRenderTargetPart() {
+    std::printf("-- the render target in a texture's resource\n");
+    Arena a;
+    constexpr std::size_t kPart = 0x5C, kWidth = 0xB0;
+    const auto field = [&](std::uint8_t at) { return a.Function({0x8B, 0x81, at, 0x00, 0x00, 0x00, 0xC3}); };
+    const std::uintptr_t none = a.Function({0x33, 0xC0, 0xC3});
+    const std::uintptr_t width = field(kWidth), height = field(kWidth + 4);
+    const auto vtable = [&](const std::vector<std::uintptr_t>& functions) {
+        const std::uintptr_t at = a.Data(functions.size() * kPtr);
+        for (std::size_t i = 0; i < functions.size(); ++i) a.Put(at + i * kPtr, functions[i]);
+        return at;
+    };
+    // The resource's own functions answer its size as well, after those a render target has.
+    const std::uintptr_t own = vtable({none, none, none, none, none, none, none, none, none, width, height});
+    const std::uintptr_t part = vtable({none, none, MovedBack(a, kPart, width), MovedBack(a, kPart, height), none, none, none, none});
+    const std::uintptr_t resource = a.Heap(0x100);
+    a.Put(resource, own);
+    a.Put(resource + kPart, part);
+    a.Put(resource + kWidth, std::int32_t{2560});
+    a.Put(resource + kWidth + 4, std::int32_t{720});
+
+    const auto found = ue3::FindRenderTargetPart(a, a.module, resource, 0xC0, 2560, 720);
+    CHECK(found && found->at == kPart && found->widthSlot == 2);
+    CHECK(!ue3::FindRenderTargetPart(a, a.module, resource, 0xC0, 1280, 720));
+    CHECK(!ue3::FindRenderTargetPart(a, a.module, resource, kPart, 2560, 720));
+
+    // An older engine's asks the texture, which is the engine's object: `mov eax, [ecx + 0x4C]; mov eax, [eax + 0xB8]; ret`.
+    {
+        constexpr std::size_t kOlder = 0x30;
+        const auto asks = [&](std::uint8_t of) {
+#if defined(_WIN64)
+            return a.Function({0x48, 0x8B, 0x41, 0x50, 0x8B, 0x80, of, 0x00, 0x00, 0x00, 0xC3});
+#else
+            return a.Function({0x8B, 0x41, 0x50, 0x8B, 0x80, of, 0x00, 0x00, 0x00, 0xC3});
+#endif
+        };
+        const std::uintptr_t texture = a.Heap(0x100), older = a.Heap(0x100);
+        a.Put(texture + 0xB8, std::int32_t{3200});
+        a.Put(texture + 0xBC, std::int32_t{1200});
+        a.Put(older, own);
+        a.Put(older + kOlder, vtable({none, none, MovedBack(a, kOlder, asks(0xB8)), MovedBack(a, kOlder, asks(0xBC)), none, none, none, none}));
+        CHECK(!ue3::FindRenderTargetPart(a, a.module, older, 0x60, 3200, 1200));
+        a.Put(older + 0x50, texture);
+        const auto asked = ue3::FindRenderTargetPart(a, a.module, older, 0x60, 3200, 1200);
+        CHECK(asked && asked->at == kOlder && asked->widthSlot == 2);
+        CHECK((ue3::ExtentOf(a, older + kOlder, 2) == ue3::Extent{3200, 1200}));
+    }
+
+    // One that was made larger than it was asked to, with a gamma of 1, answers what it was asked to be.
+    {
+        const std::uintptr_t one = a.Function({0xD9, 0xE8, 0xC3}), other = a.Function({0xD9, 0x05, 0, 0, 0, 0, 0xC3});
+        const std::uintptr_t before = a.Data(17 * kPtr);
+        a.Put(before, std::uintptr_t{0x1234});
+        for (std::size_t i = 0; i < 16; ++i) a.Put(before + (1 + i) * kPtr, i == 2 ? width : i == 3 ? height : i == 4 ? one : none);
+        const std::uintptr_t target = a.Heap(0x100);
+        a.Put(target, before + kPtr);
+        CHECK(ue3::HasPlainGamma(a, target, 2));
+        a.Put(before + 5 * kPtr, other);
+        CHECK(!ue3::HasPlainGamma(a, target, 2));
+
+        float gamma = 2.2f;
+        static int asked = 0;
+        const ue3::Answers with(a, target, 2, {3200, 1200}, &gamma, [] { ++asked; }), without(a, target, 2, {640, 480}, nullptr, nullptr);
+        struct {
+            std::uintptr_t table;
+        } made{with.Table()}, plain{without.Table()};
+        const auto function = [](const auto& t, std::size_t slot) { return reinterpret_cast<const std::uintptr_t*>(t.table)[slot]; };
+        const auto number = [&](const auto& t, std::size_t slot) { return reinterpret_cast<int(__fastcall*)(const void*)>(function(t, slot))(&t); };
+        CHECK(number(made, 2) == 3200 && number(made, 3) == 1200 && number(plain, 2) == 640 && number(plain, 3) == 480);
+        CHECK(asked == 1);
+        const auto brightness = reinterpret_cast<float(__fastcall*)(const void*)>(function(made, 4));
+        CHECK(brightness(&made) == 2.2f);
+        gamma = 1.8f;
+        CHECK(brightness(&made) == 1.8f);
+        // The rest are the engine's, and so is what says which class it is of.
+        CHECK(function(made, 0) == none && function(made, 15) == none && function(plain, 4) == other && reinterpret_cast<const std::uintptr_t*>(made.table)[-1] == 0x1234);
+    }
+
+    // The game's viewport is asked the same way, and answers from fields of its own.
+    const std::uintptr_t viewport = a.Heap(0x100);
+    a.Put(viewport, vtable({none, none, field(0x9C), field(0xA0), none, none, none, none}));
+    a.Put(viewport + 0x9C, std::int32_t{1920});
+    a.Put(viewport + 0xA0, std::int32_t{1080});
+    CHECK((ue3::ExtentOf(a, viewport, 2) == ue3::Extent{1920, 1080}));
+    CHECK(!ue3::ExtentOf(a, viewport, 0));
+    CHECK(!ue3::ExtentOf(a, 0, 2));
+
+    // Which plan a picture that came is of.
+    const ue3::Extent screen{1920, 1080}, lens{2856, 2328};
+    const auto slotOf = [](const std::optional<ue3::Coming::Frame>& f) { return f ? f->slot : -1; };
+    ue3::Coming coming(2);
+    CHECK(slotOf(coming.Came(screen)) == -1 && slotOf(coming.Missed()) == -1);
+    coming.Add({0, screen});
+    coming.Add({1, screen});
+    CHECK(slotOf(coming.Came(screen)) == 0);
+    coming.Add({2, screen});
+    CHECK(slotOf(coming.Came(screen)) == 1 && slotOf(coming.Came(screen)) == 2 && slotOf(coming.Came(screen)) == 2);
+    // One never comes: the renderer is a frame behind, so the next picture is of the one after it.
+    for (int slot = 3; slot < 6; ++slot) coming.Add({slot, screen});
+    CHECK(slotOf(coming.Came(screen)) == 4 && slotOf(coming.Came(screen)) == 5);
+    // The headset takes over: a picture for the screen that is late has none of the headset's plans, and leaves them.
+    coming.Add({6, screen});
+    coming.Add({14, lens});
+    CHECK(slotOf(coming.Came(lens)) == 14 && slotOf(coming.Came(screen)) == -1);
+    coming.Add({15, lens});
+    CHECK(slotOf(coming.Came(screen)) == -1 && slotOf(coming.Came(lens)) == 15);
+    // Without pictures the plans are given up one by one.
+    for (int slot = 20; slot < 25; ++slot) {
+        coming.Add({slot, screen});
+        CHECK(slotOf(coming.Missed()) == (slot < 22 ? -1 : slot - 2));
+    }
+
+    // Two pictures of each new size are not for the player's eyes.
+    ue3::Resizing resizing;
+    for (const ue3::Extent& size : {screen, lens, screen}) {
+        CHECK(resizing.Is(size) && resizing.Is(size));
+        for (int i = 0; i < 3; ++i) CHECK(!resizing.Is(size));
+    }
+    CHECK(resizing.Is(lens) && resizing.Is(screen) && resizing.Is(screen) && !resizing.Is(screen));
+}
+
+void TestFindPointer() {
+    std::printf("-- where a frame points to what it is drawn into\n");
+    Arena a;
+    const std::uintptr_t family = a.Heap(0x80), viewport = a.Heap(0x10);
+    a.Put(family + 0x1C, viewport);
+    CHECK(ue3::FindPointer(a, family, 0x40, viewport) == std::size_t{0x1C});
+    CHECK(ue3::FindPointer(a, family, 0x1C + sizeof(std::uintptr_t), viewport) == std::size_t{0x1C});
+    CHECK(!ue3::FindPointer(a, family, 0x1C + sizeof(std::uintptr_t) - 1, viewport));
+    CHECK(!ue3::FindPointer(a, family, 0x40, family));
+}
+
+void TestClassConstructor() {
+    std::printf("-- the constructor a class makes its objects with\n");
+    Arena a;
+    const std::uintptr_t vtable = a.Data(0x40), other = a.Data(0x40);
+    // Puts a vtable in the object, and goes on past a return in its middle where asked to.
+    const auto sets = [&](std::uintptr_t what, bool late = false) {
+        std::vector<std::uint8_t> code;
+        if (late) code = {0x85, 0xC9, 0x75, 0x01, 0xC3};
+#if defined(_WIN64)
+        code.insert(code.end(), {0x48, 0x8D, 0x05, 0, 0, 0, 0});
+        const std::size_t end = code.size();
+        code.insert(code.end(), {0x48, 0x89, 0x01, 0xC3});
+        const std::uintptr_t f = a.Function(code);
+        a.Put(f + end - 4, static_cast<std::int32_t>(static_cast<std::intptr_t>(what) - static_cast<std::intptr_t>(f + end)));
+#else
+        code.insert(code.end(), {0xC7, 0x01, 0, 0, 0, 0});
+        const std::size_t end = code.size();
+        code.push_back(0xC3);
+        const std::uintptr_t f = a.Function(code);
+        a.Put(f + end - 4, static_cast<std::uint32_t>(what));
+#endif
+        return f;
+    };
+    const auto calls = [&](std::uintptr_t to) { return GoesTo(a, {0x85, 0xC9, 0x74, 0x05}, to, 0xE8, {0xC3}); };
+    constexpr std::size_t kFrom = 0x40, kTo = 0x80;
+    std::string why;
+    const auto of = [&](const std::vector<std::uintptr_t>& functions) {
+        const std::uintptr_t cls = a.Heap(0x100);
+        a.Put(cls, sets(vtable));  // before what is looked through
+        for (std::size_t i = 0; i < functions.size(); ++i) a.Put(cls + kFrom + 4 + i * kPtr, functions[i]);
+        why.clear();
+        return ue3::FindClassConstructor(a, a.module, cls, kFrom, kTo, vtable, why);
+    };
+    const std::uintptr_t another = sets(other), direct = sets(vtable), late = sets(vtable, true);
+    const std::uintptr_t called = calls(direct), jumped = GoesTo(a, {}, direct);
+    CHECK(of({another, direct}) == direct && why.empty());
+    CHECK(of({another, late}) == late);
+    CHECK(of({called, another}) == called);
+    CHECK(of({jumped}) == jumped);
+    CHECK(of({calls(called), calls(another)}) != 0);
+    CHECK(of({calls(calls(called))}) == 0 && why == "0 functions in the class make its objects");
+    CHECK(of({direct, direct}) == direct);
+    CHECK(of({direct, late}) == 0 && why == "2 functions in the class make its objects");
+    CHECK(of({another, vtable, 0}) == 0 && !why.empty());
+}
+
+// Counts the views as the engine does before it paints its screen black: Dishonored at RVA 0x2c6249.
+void TestCountAlone() {
+    using View = std::array<float, 4>;
+    const auto painted = [](const std::vector<View>& views) {
+        float left = 1600, top = 1200, right = 0, bottom = 0, area = 0;
+        for (const View& v : views) {
+            left = std::min(left, v[0]), top = std::min(top, v[1]);
+            right = std::max(right, v[0] + v[2]), bottom = std::max(bottom, v[1] + v[3]);
+            area += v[2] * v[3];
+        }
+        return area != (right - left) * (bottom - top);
+    };
+    std::vector<View> views{{0, 0, 1280, 720}, {0, 0, 1280, 720}};
+    CHECK(painted(views));
+    ue3::CountAlone(views[0].data(), {views[1].data()});
+    CHECK(!painted(views));
+    CHECK((views[0] == View{0, 0, 1280, 720}));
+    // Two lenses, and the HUD's view held to 16:9 on a narrower screen.
+    views = {{0, 0, 2856, 2328}, {0, 0, 2856, 2328}, {0, 150, 1600, 900}};
+    CHECK(painted(views));
+    ue3::CountAlone(views[2].data(), {views[0].data(), views[1].data()});
+    CHECK(!painted(views));
+    CHECK((views[2] == View{0, 150, 1600, 900}));
+    // Two lenses that lie apart in one picture, with the HUD's view taken out of the list meanwhile.
+    std::vector<View> lenses{{20, 10, 2700, 2300}, {2900, 10, 2700, 2300}};
+    CHECK(painted(lenses));
+    ue3::CountAlone(views[2].data(), {lenses[0].data(), lenses[1].data()});
+    CHECK(!painted(lenses));
+}
+
+// The frame's own call to its renderer, with both eyes' views in its list.
+void TestDrawInTurns() {
+    std::printf("-- one eye after the other\n");
+    std::vector<std::uintptr_t> list{0x100, 0x200, 0x300, 0x400};
+    ue3::Views views{list.data(), 4, 4};
+    std::array<float, 4> left{0, 0, 90, 80}, right{0, 0, 90, 80}, hud{5, 6, 70, 60};
+    std::vector<std::vector<std::uintptr_t>> drawn;
+    const auto draw = [&] { drawn.emplace_back(views.of, views.of + views.count); };
+    const auto given = [&](const ue3::Turns& t) {
+        drawn.clear();
+        const bool did = ue3::DrawInTurns(t, views, draw);
+        CHECK((list == std::vector<std::uintptr_t>{0x100, 0x200, 0x300, 0x400}));
+        return did;
+    };
+    using Drawn = std::vector<std::vector<std::uintptr_t>>;
+    CHECK(given({0, 1, {0x200, 0x300}, true, hud.data(), {left.data(), right.data()}}) && views.count == 4);
+    CHECK((drawn == Drawn{{0x200}, {0x300}}));
+    CHECK((left == std::array<float, 4>{5, 6, 0, 0}) && left == right && (hud == std::array<float, 4>{5, 6, 70, 60}));
+    CHECK(given({0, 0, {0x100, 0x200}, true}) && (drawn == Drawn{{0x100}, {0x200}}));
+    // As they are, and only counted otherwise.
+    left = {0, 0, 90, 80};
+    CHECK(given({0, 1, {0x200, 0x300}, false, hud.data(), {left.data()}}) && (drawn == Drawn{{0x100, 0x200, 0x300, 0x400}}) && left[2] == 0);
+    // A list that is another frame's, or none.
+    CHECK(!given({0, 1, {0x300, 0x200}, true}) && drawn.empty());
+    CHECK(!given({0, 3, {0x400, 0x500}, true}) && drawn.empty());
+    views.room = 3;
+    CHECK(!given({0, 1, {0x200, 0x300}, true}) && drawn.empty());
+    views = {list.data(), 0, 4};
+    CHECK(!given({0, 0, {0x100, 0x200}, true}) && drawn.empty() && views.count == 0);
+    views = {nullptr, 0, 0};
+    CHECK(!ue3::DrawInTurns({0, 0, {0x100, 0x200}, true}, views, draw) && drawn.empty());
+}
+
+void TestSurfacePlaces() {
+    std::printf("-- where an Unreal 3 picture's surface is\n");
+    constexpr std::size_t kSpan = 0x200;
+    constexpr std::ptrdiff_t kBefore = -static_cast<std::ptrdiff_t>(kPtr);
+    using Place = ue3::SurfacePlaces::Place;
+    Arena a;
+    const std::uintptr_t first = a.Heap(0x40), second = a.Heap(0x40), other = a.Heap(0x40);
+    std::vector<std::uintptr_t> surfaces{first, second};
+    const auto is = [&](std::uintptr_t object) { return std::ranges::find(surfaces, object) != surfaces.end(); };
+    // A resource whose own object has `surface` right before what is pointed to, and which points to `beside` too.
+    const auto resource = [&](std::uintptr_t surface, std::uintptr_t beside) {
+        const std::uintptr_t r = a.Heap(kSpan), object = a.Heap(0x100);
+        a.Put(object + 0x40 + kBefore, surface);
+        a.Put(r + 0x4C, object + 0x40);
+        a.Put(r + 0x14, beside);
+        return r;
+    };
+    const std::uintptr_t stranger = a.Heap(0x100), nobody = a.Heap(0x100);
+    a.Put(stranger + 0x2C, first);
+
+    // As in Aliens: Colonial Marines: a stranger's object leads to the first picture, and not to the next one.
+    ue3::SurfacePlaces places;
+    const std::uintptr_t one = resource(first, stranger), two = resource(second, stranger);
+    CHECK(!places.Used() && places.Held(a, one) == 0);
+    CHECK(places.Find(a, one, kSpan, is) == first && (places.Used() == Place{0x4C, kBefore}) && places.Held(a, one) == first);
+    a.Put(stranger + 0x2C, other);
+    CHECK(places.Find(a, two, kSpan, is) == second && places.Held(a, two) == second);
+
+    // An object that has it somewhere else: each place it was seen at is gone on with.
+    ue3::SurfacePlaces elsewhere;
+    const std::uintptr_t three = a.Heap(kSpan), four = a.Heap(kSpan), object = a.Heap(0x100), next = a.Heap(0x100);
+    a.Put(stranger + 0x2C, first);
+    a.Put(three + 0x14, stranger);
+    a.Put(three + 0x64, object);
+    a.Put(object + 0x18, first);
+    a.Put(four + 0x14, nobody);
+    a.Put(four + 0x64, next);
+    a.Put(next + 0x18, second);
+    CHECK(elsewhere.Find(a, three, kSpan, is) == first && (elsewhere.Used() == Place{0x14, 0x2C}));
+    CHECK(elsewhere.Find(a, four, kSpan, is) == second && (elsewhere.Used() == Place{0x64, 0x18}));
+
+    // The resource itself has it. One the renderer has not made yet is looked for again, where the last one was.
+    ue3::SurfacePlaces direct;
+    const std::uintptr_t five = a.Heap(kSpan), six = a.Heap(kSpan);
+    CHECK(direct.Find(a, five, kSpan, is) == 0 && !direct.Used());
+    a.Put(five + 0x30, first);
+    CHECK(direct.Find(a, five, kSpan, is) == first && (direct.Used() == Place{0x30, std::nullopt}));
+    a.Put(six + 0x38, second);
+    CHECK(direct.Find(a, six, kSpan, is) == 0);
+    a.Put(six + 0x30, second);
+    CHECK(direct.Find(a, six, kSpan, is) == second);
+}
+
+// The call that hands a frame to the renderer, told by what the views were worked out for.
+void TestFindFrameDraw() {
+    std::printf("-- the call that draws an Unreal 3 frame\n");
+    Arena a;
+    const std::uintptr_t draw = a.Function({0xC3}), another = a.Function({0xC3}), one = a.Function({0xC3});
+    struct Piece {
+        std::uint8_t how;  // lea r, [ebp + offset], and with 8 added [esp + offset]
+        std::int32_t offset;
+        std::vector<std::uint8_t> then;
+        std::uintptr_t to = 0;
+        std::vector<std::uint8_t> after;
+    };
+    std::string why;
+    const auto of = [&](const std::vector<Piece>& pieces, int further = 4) {
+        std::vector<std::uint8_t> code(40, 0x90);
+        std::vector<std::pair<std::size_t, std::uintptr_t>> calls;
+        std::size_t back = 0;
+        for (const Piece& p : pieces) {
+            const std::uint8_t r = p.how & 7;
+            if (p.how & 8) code.insert(code.end(), {0x8D, static_cast<std::uint8_t>(0x84 | r << 3), 0x24});
+            else code.insert(code.end(), {0x8D, static_cast<std::uint8_t>(0x85 | r << 3)});
+            for (int i = 0; i < 4; ++i) code.push_back(static_cast<std::uint8_t>(static_cast<std::uint32_t>(p.offset) >> (8 * i)));
+            code.push_back(static_cast<std::uint8_t>(0x50 | r));
+            code.insert(code.end(), p.then.begin(), p.then.end());
+            if (p.to) {
+                code.insert(code.end(), {0xE8, 0, 0, 0, 0});
+                calls.emplace_back(code.size(), p.to);
+                if (!back) back = code.size();
+            }
+            code.insert(code.end(), p.after.begin(), p.after.end());
+        }
+        code.resize(code.size() + 0x1000, 0x90);
+        const std::uintptr_t f = a.Function(code);
+        for (const auto& [end, to] : calls) a.Put(f + end - 4, static_cast<std::int32_t>(static_cast<std::intptr_t>(to) - static_cast<std::intptr_t>(f + end)));
+        why.clear();
+        return ue3::FindFrameDraw(a, a.module, f + back, further, why);
+    };
+    // As in Dishonored: the views' place and the frame are pushed, and the frame goes to something else before it is drawn.
+    const std::vector<std::uint8_t> canvas{0x51}, two{0x83, 0xC4, 0x08}, one4{0x83, 0xC4, 0x04};
+    const Piece place{0, -0xDC, {}}, views{1, -0x230, {0x8B, 0x4D, 0xE0}, one}, other{0, -0x230, {}, another}, drawn{0, -0x230, canvas, draw, two};
+#if defined(_WIN64)
+    CHECK(of({place, views, other, drawn}) == 0 && !why.empty());
+#else
+    CHECK(of({place, views, other, drawn}) == draw && why.empty());
+    CHECK(of({place, views, other, drawn, drawn}) == draw);
+    CHECK(of({place, views, other}) == 0 && why == "0 functions are handed the frame after its views are worked out");
+    CHECK(of({place, views, {0, -0xDC, canvas, draw, two}}) == 0);
+    CHECK(of({place, views, {0, -0x230, canvas, draw, one4}}) == 0);
+    CHECK(of({place, views, drawn, {2, -0x230, canvas, another, two}}) == 0 && why == "2 functions are handed the frame after its views are worked out");
+    // As in Spec Ops: The Line, told by the stack pointer, with four parameters pushed before the frame.
+    const Piece nearby{8 | 2, 0x60, {}}, seen{8, 0x24C, {0x8B, 0xCF}, one}, spec{8, 0x23C, canvas, draw, two};
+    CHECK(of({nearby, seen, {8, 0x23C, {}, another}, spec}) == draw && why.empty());
+    CHECK(of({nearby, seen, {8, 0x1DC, canvas, draw, two}}) == 0);
+    CHECK(of({nearby, seen, {8, 0x250, canvas, draw, two}}) == 0);
+    CHECK(of({nearby, seen, {8, 0x23E, canvas, draw, two}}) == 0);
+    // Another local close by, and a view worked out with another number of parameters.
+    CHECK(of({nearby, seen, {8, 0x240, canvas, draw, two}}) == 0 && of({nearby, seen, {8, 0x238, canvas, draw, two}}) == 0);
+    CHECK(of({nearby, seen, spec}, 3) == 0 && of({nearby, seen, {8, 0x240, canvas, draw, two}}, 3) == draw && of({nearby, seen, {8, 0x238, canvas, draw, two}}, 5) == draw);
+    CHECK(of({nearby, seen, {0, 0x24C, canvas, draw, two}}) == 0);
+#endif
+    CHECK(ue3::FindFrameDraw(a, a.module, 0, 4, why) == 0);
+}
+
 void TestProfileChecks() {
     std::printf("-- UE3 profile checks\n");
     const std::string gate = "[[gate]]\nkind = \"while_true\"\npath = ";
@@ -5231,7 +5893,7 @@ void TestProfileChecks() {
     }
     CHECK(Refused("[gates]\ncursor_unless = [\"pawn.bAiming\"]", true));
     CHECK(Refused("[stereo]\nflat_while = [\"pawn.bAiming\"]", true));
-    CHECK(Refused("[stereo]\neye_by_eye = true", true));
+    CHECK(!Refused("[stereo]\neye_by_eye = true", true));
     CHECK(Refused("[stereo]\nwithout = [\"pawn.Mesh\"]", true));
     CHECK(profile::Parse("schema = 1\n[player]\nactor = \"<Hero>\"", "test").playerActor);
     CHECK(RefusedFor("[player]\nactor = \"<Hero>\"", "[player] actor is UE4's and UE5's"));
@@ -5281,7 +5943,11 @@ void TestProfileChecks() {
     CHECK(!Refused("[gates]\npaused = false", true));
     CHECK(Refused("[view]\nyaw_mode = \"camera\"", true));
     CHECK(RefusedFor("[first_person]\nbone = \"b_Head\"\n[hotkeys]\nfirst_person = \"Delete\"\n[[module]]\nname = \"unreal.the_ascent.steering\"",
-                     "[[module]] names code for a UE4 or UE5 game"));
+                     "[[module]] unreal.the_ascent.steering is code for a UE4 or UE5 game"));
+    CHECK(!Refused("[[module]]\nname = \"unreal.mirrors_edge.speed_blur\"", true));
+    CHECK(Refused("[vr]\ncrosshair = []", true));
+    CHECK(Refused("[vr]\nmarks_before_draw = true", true));
+    CHECK(!Refused("[vr]\nscale = 0.5", true));
     CHECK(Refused("[[follow]]\ncomponent = \"pawn.Mask\"\nlight = false\nframed = true", true));
     CHECK(!Refused("[[follow]]\ncomponent = \"pawn.Mask\"\nlight = false", true));
 
@@ -5341,6 +6007,7 @@ void Run(const char* name, const std::function<void()>& test) {
 }
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     Run("TestDrawScopeNests", [] { TestDrawScopeNests(); });
     for (const Build* b : kBuilds) {
         Run("TestCalibration", [&] { TestCalibration(*b); });
@@ -5351,12 +6018,24 @@ int main() {
         Run("TestEnumValue", [&] { TestEnumValue(*b); });
     }
     Run("TestCalibrationWaitsForNames", [] { TestCalibrationWaitsForNames(); });
+    Run("TestDrawInTurns", [] { TestDrawInTurns(); });
+    Run("TestSurfacePlaces", [] { TestSurfacePlaces(); });
+    Run("TestFindFrameDraw", [] { TestFindFrameDraw(); });
+    Run("TestCountAlone", [] { TestCountAlone(); });
     Run("TestProfileChecks", [] { TestProfileChecks(); });
     Run("TestReticleMath", [] { TestReticleMath(); });
     Run("TestHudLens", [] { TestHudLens(); });
     Run("TestFittedStage", [] { TestFittedStage(); });
     Run("TestWeaponTurn", [] { TestWeaponTurn(); });
     Run("TestCarryMath", [] { TestCarryMath(); });
+    Run("TestSeenOnPicture", [] { TestSeenOnPicture(); });
+    Run("TestInsideShape", [] { TestInsideShape(); });
+    Run("TestInsideLens", [] { TestInsideLens(); });
+    Run("TestInsidePanel", [] { TestInsidePanel(); });
+    Run("TestFieldAnswered", [] { TestFieldAnswered(); });
+    Run("TestRenderTargetPart", [] { TestRenderTargetPart(); });
+    Run("TestFindPointer", [] { TestFindPointer(); });
+    Run("TestClassConstructor", [] { TestClassConstructor(); });
 #if defined(_WIN64)
     Run("TestExecVirtual", [] { TestExecVirtual(); });
     Run("TestTextUser", [] { TestTextUser(); });
@@ -5389,6 +6068,8 @@ int main() {
     Run("TestLeanGeometry", [] { TestLeanGeometry(); });
     Run("TestReticlePlacement", [] { TestReticlePlacement(); });
     Run("TestCrosshairAtEveryShape", [] { TestCrosshairAtEveryShape(); });
+    Run("TestReadStart", [] { TestReadStart(); });
+    Run("TestSpeedBlur", [] { TestSpeedBlur(); });
     Run("TestViewRect", [] { TestViewRect(); });
     Run("TestFoundWeaponAtEveryShape", [] { TestFoundWeaponAtEveryShape(); });
     Run("TestForegroundWeaponAtEveryShape", [] { TestForegroundWeaponAtEveryShape(); });

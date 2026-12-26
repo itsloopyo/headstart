@@ -28,9 +28,14 @@ public:
     // `bridgeOn` is what a picture for a window of ours or a headset is carried to.
     PresenterD3D9(std::wstring settingsFile, HudLayer hud, OutputWindow::PresentFn present, D3D_DRIVER_TYPE bridgeOn = D3D_DRIVER_TYPE_HARDWARE)
         : FramePlans(std::move(settingsFile), hud), window_(present), bridgeOn_(bridgeOn) {}
+    ~PresenterD3D9();
 
     // Takes what the first render target has, of the device last presented, and clears it for the next step.
     void Took(Step step, int slot);
+
+    // `eyes` has the left eye's picture on its left half and the right eye's on its right, `hud` the HUD drawn over
+    // nothing. Just before Present, in place of the three steps. With `leftOnly` both eyes see the left one's.
+    void TookAll(IDirect3DDevice9* device, IDirect3DSurface9* eyes, IDirect3DSurface9* hud, int slot, bool leftOnly = false);
 
     // Packs the frame into the picture about to be shown. Answers whether it drew the marker on it as well.
     bool Present(IDirect3DDevice9* device, const view::Mark& mark);

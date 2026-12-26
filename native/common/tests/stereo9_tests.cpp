@@ -5,14 +5,17 @@
 // what the two share.
 
 #include <Windows.h>
+#include <d3dcompiler.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -26,6 +29,8 @@
 #include "stereo/stereo_d3d9.h"
 #include "stereo/stereo_packing.h"
 #include "stereo/stereo_presenter_d3d9.h"
+#include "stereo/stereo_split_d3d9.h"
+#include "stereo/view_quad_d3d9.h"
 #include "wine.h"
 
 using namespace uht::stereo;
@@ -423,6 +428,755 @@ void TestShared() {
     CloseHandle(opened);
 }
 
+void TestLayerBlend() {
+    std::printf("-- how a HUD's layer is blended\n");
+    const auto cover = [](DWORD source, DWORD target) {
+        Blend9 b;
+        b.v[Blend9::kOn] = TRUE, b.v[Blend9::kSource] = source, b.v[Blend9::kTarget] = target, b.v[Blend9::kWrite] = 7;
+        const Blend9 l = b.ForLayer();
+        // The colours are as they were.
+        CHECK(l.v[Blend9::kSource] == source && l.v[Blend9::kTarget] == target && l.v[Blend9::kOn] && l.v[Blend9::kSeparate] && l.v[Blend9::kWrite] == 0xF);
+        return std::pair{l.v[Blend9::kSourceAlpha], l.v[Blend9::kTargetAlpha]};
+    };
+    const std::pair<DWORD, DWORD> over{D3DBLEND_ONE, D3DBLEND_INVSRCALPHA}, nothing{D3DBLEND_ZERO, D3DBLEND_ONE};
+    CHECK(cover(D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA) == over && cover(D3DBLEND_ONE, D3DBLEND_INVSRCALPHA) == over && cover(D3DBLEND_ZERO, D3DBLEND_INVSRCALPHA) == over);
+    CHECK(cover(D3DBLEND_ONE, D3DBLEND_ONE) == nothing && cover(D3DBLEND_SRCALPHA, D3DBLEND_ONE) == nothing && cover(D3DBLEND_DESTCOLOR, D3DBLEND_ZERO) == nothing);
+    // Without blending it is the alpha that is drawn, and a draw that writes no colours goes by itself.
+    Blend9 opaque;
+    opaque.v[Blend9::kWrite] = 7;
+    CHECK(!opaque.ForLayer().v[Blend9::kOn] && opaque.ForLayer().v[Blend9::kWrite] == 0xF);
+    Blend9 none;
+    none.v[Blend9::kWrite] = 0;
+    CHECK(none.ForLayer() == none);
+}
+
+// An engine that draws both eyes into a picture of ours and its HUD into its back buffer.
+struct SplitGame {
+    Gpu9 gpu;
+    ComPtr<IDirect3DSurface9> screen, eyes;
+    SplitD3D9 split;
+    SplitGame() {
+        gpu.device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &screen);
+        eyes = gpu.Target(kW * 2, kH, D3DFMT_A8R8G8B8);
+        // As a game leaves its device between two frames, with a blend that keeps out of the alpha.
+        gpu.device->SetRenderTarget(0, screen.Get());
+        gpu.device->SetRenderState(D3DRS_LIGHTING, FALSE);
+        gpu.device->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+        gpu.device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+        gpu.device->SetRenderState(D3DRS_COLORWRITEENABLE, 7);
+        gpu.device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, TRUE);
+        gpu.device->SetRenderState(D3DRS_SRCBLENDALPHA, D3DBLEND_ZERO);
+        gpu.device->SetRenderState(D3DRS_DESTBLENDALPHA, D3DBLEND_ONE);
+    }
+    void Quad(int x, int y, int w, int h, D3DCOLOR colour, bool blend) {
+        struct V { float x, y, z, rhw; D3DCOLOR c; };
+        const float l = float(x) - 0.5f, t = float(y) - 0.5f, r = l + float(w), b = t + float(h);
+        const V v[] = {{l, t, 0, 1, colour}, {r, t, 0, 1, colour}, {l, b, 0, 1, colour}, {r, b, 0, 1, colour}};
+        IDirect3DDevice9* const d = gpu.device.Get();
+        d->SetRenderState(D3DRS_ALPHABLENDENABLE, blend);
+        d->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+        d->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+        d->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
+        d->BeginScene();
+        CHECK(SUCCEEDED(d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V))));
+        d->EndScene();
+    }
+    void Scene(D3DCOLOR left, D3DCOLOR right) {
+        gpu.device->SetRenderTarget(0, eyes.Get());
+        const D3DRECT l{0, 0, kW, kH}, r{kW, 0, kW * 2, kH};
+        gpu.device->Clear(1, &l, D3DCLEAR_TARGET, left, 1, 0);
+        gpu.device->Clear(1, &r, D3DCLEAR_TARGET, right, 1, 0);
+    }
+    void Hud() {
+        gpu.device->SetRenderTarget(0, screen.Get());
+        Quad(10, 10, 20, 10, 0x80FFFFFF, true);
+        Quad(40, 10, 20, 10, 0xFF00FF00, false);
+    }
+    std::optional<SplitD3D9::Pictures> Presenting() { return split.Presenting(gpu.device.Get(), screen.Get()); }
+    ComPtr<IDirect3DSurface9> Bound() {
+        ComPtr<IDirect3DSurface9> t;
+        gpu.device->GetRenderTarget(0, &t);
+        return t;
+    }
+    DWORD State(D3DRENDERSTATETYPE state) {
+        DWORD v = 0;
+        gpu.device->GetRenderState(state, &v);
+        return v;
+    }
+};
+
+void TestSurfaceTables() {
+    std::printf("-- which objects are surfaces\n");
+    const Gpu9 g;
+    const auto tables = uht::stereo::SurfaceTables(g.device.Get());
+    const auto known = [&](IUnknown* object) { return std::ranges::count(tables, *reinterpret_cast<const std::uintptr_t*>(object)) > 0; };
+    ComPtr<IDirect3DSurface9> alone, level;
+    ComPtr<IDirect3DTexture9> texture;
+    CHECK(SUCCEEDED(g.device->CreateRenderTarget(160, 40, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, TRUE, &alone, nullptr)));
+    CHECK(SUCCEEDED(g.device->CreateTexture(160, 40, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &texture, nullptr)));
+    CHECK(SUCCEEDED(texture->GetSurfaceLevel(0, &level)));
+    CHECK(known(alone.Get()) && known(level.Get()) && !known(texture.Get()) && !known(g.device.Get()));
+    // An engine's scene, and a picture in memory, are not what two eyes are drawn into.
+    ComPtr<IDirect3DSurface9> scene, memory;
+    CHECK(SUCCEEDED(g.device->CreateRenderTarget(160, 40, D3DFMT_A16B16G16R16F, D3DMULTISAMPLE_NONE, 0, FALSE, &scene, nullptr)));
+    CHECK(SUCCEEDED(g.device->CreateOffscreenPlainSurface(160, 40, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &memory, nullptr)));
+    using uht::stereo::HoldsEyes;
+    CHECK(HoldsEyes(alone.Get(), 160, 40) && HoldsEyes(level.Get(), 160, 40) && !HoldsEyes(alone.Get(), 160, 80));
+    CHECK(!HoldsEyes(scene.Get(), 160, 40) && !HoldsEyes(memory.Get(), 160, 40));
+}
+
+void TestSplit() {
+    std::printf("-- a HUD taken by itself\n");
+    SplitGame g;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    // Nothing is watched: the game's own way.
+    d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF0000FF, 1, 0);
+    CHECK(!g.Presenting() && !g.split.Ready());
+    g.split.Presented();
+    g.split.Watch(g.eyes.Get(), 2 * kW, kH);
+    CHECK(!g.Presenting() && g.split.Ready());
+    g.split.Presented();
+
+    for (int again = 0; again < 3; ++again) {
+        g.Scene(0xFFFF0000, 0xFF00FFFF);
+        d->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        g.Hud();
+        // What the game asks for of its colours it has, and the alpha is the layer's.
+        CHECK(g.State(D3DRS_COLORWRITEENABLE) == 0xF && g.State(D3DRS_SRCBLENDALPHA) == static_cast<DWORD>(D3DBLEND_ZERO) && !g.State(D3DRS_ALPHABLENDENABLE));
+        const auto frame = g.Presenting();
+        CHECK(frame && frame->eyes == g.eyes.Get() && frame->hud);
+        if (!frame) return;
+        const Image hud = g.gpu.Read(frame->hud), eyes = g.gpu.Read(frame->eyes), own = g.gpu.Read(g.screen.Get());
+        CHECK(Same(hud.At(0, 0), {0, 0, 0, 0}) && hud.At(0, 0).a == 0 && hud.At(70, 35).a == 0);
+        CHECK(std::abs(hud.At(15, 15).r - 128) <= 1 && std::abs(hud.At(15, 15).a - 128) <= 1);
+        CHECK(Same(hud.At(45, 15), {0, 255, 0, 255}) && hud.At(45, 15).a == 255);
+        CHECK(Same(eyes.At(5, 5), {255, 0, 0, 255}) && Same(eyes.At(kW + 5, 5), {0, 255, 255, 255}));
+        // The game's own picture has none of it.
+        CHECK(Same(own.At(15, 15), {0, 0, 255, 255}) && Same(own.At(45, 15), {0, 0, 255, 255}));
+        g.split.Presented();
+        // The game goes on as though its back buffer had been bound all along.
+        CHECK(g.Bound() == g.screen && g.State(D3DRS_COLORWRITEENABLE) == 7 && g.State(D3DRS_SRCBLENDALPHA) == static_cast<DWORD>(D3DBLEND_ZERO) && g.State(D3DRS_DESTBLENDALPHA) == static_cast<DWORD>(D3DBLEND_ONE));
+    }
+
+    // A frame with no scene is the game's own again.
+    d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF000000, 1, 0);
+    g.Hud();
+    CHECK(!g.Presenting());
+    CHECK(g.gpu.Read(g.screen.Get()).At(45, 15).g == 255);
+    g.split.Presented();
+
+    // A HUD that copies the back buffer finds the scene there, and what is copied into it is HUD.
+    g.Scene(0xFFFF0000, 0xFF00FFFF);
+    g.Hud();
+    const auto copy = g.gpu.Target(kW, kH, D3DFMT_X8R8G8B8);
+    CHECK(SUCCEEDED(d->StretchRect(g.screen.Get(), nullptr, copy.Get(), nullptr, D3DTEXF_NONE)));
+    CHECK(Same(g.gpu.Read(copy.Get()).At(70, 35), {255, 0, 0, 255}));
+    const auto picture = g.gpu.Surface(Noise(4, true));
+    CHECK(SUCCEEDED(d->StretchRect(picture.Get(), nullptr, g.screen.Get(), nullptr, D3DTEXF_NONE)));
+    if (const auto frame = g.Presenting()) CHECK(g.gpu.Read(frame->hud).px == Noise(4, true).px);
+    else
+        CHECK(!"a frame");
+    g.split.Presented();
+
+    // Frames on their way still count, and then nothing is held.
+    g.split.Unwatch();
+    CHECK(!g.split.Ready());
+    g.Presenting();
+    g.split.Presented();
+    g.Scene(0xFFFF0000, 0xFF00FFFF);
+    g.Hud();
+    CHECK(g.Presenting().has_value());
+    g.split.Presented();
+    for (int i = 0; i < 12; ++i) g.Presenting(), g.split.Presented();
+    g.Scene(0xFFFF0000, 0xFF00FFFF);
+    g.Hud();
+    CHECK(!g.Presenting());
+    g.split.Presented();
+}
+
+// Eyes of a headset's size, narrower than the screen and higher: what the game copies from behind its HUD is the middle of
+// the left one.
+void TestSplitForLenses() {
+    std::printf("-- a HUD over what a headset's lenses show\n");
+    const auto cut = [](LONG w, LONG h, UINT across, UINT down) {
+        const RECT r = uht::stereo::CutToShape(w, h, across, down);
+        return std::array{r.left, r.top, r.right, r.bottom};
+    };
+    CHECK((cut(1280, 720, 1280, 720) == std::array<LONG, 4>{0, 0, 1280, 720}));
+    CHECK((cut(2064, 2208, 1920, 1080) == std::array<LONG, 4>{0, 523, 2064, 1684}));
+    CHECK((cut(2000, 500, 1000, 1000) == std::array<LONG, 4>{750, 0, 1250, 500}));
+
+    SplitGame g;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    constexpr int kEye = 60, kHigh = 100;
+    g.eyes = g.gpu.Target(kEye * 2, kHigh, D3DFMT_A8R8G8B8);
+    g.split.Watch(g.eyes.Get(), kEye * 2, kHigh);
+    g.Presenting();
+    g.split.Presented();
+    d->SetRenderTarget(0, g.eyes.Get());
+    d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF00FF00, 1, 0);
+    const D3DRECT middle{0, 35, kEye, 65};
+    d->Clear(1, &middle, D3DCLEAR_TARGET, 0xFFFF0000, 1, 0);
+    g.Hud();
+    const auto copy = g.gpu.Target(kW, kH, D3DFMT_X8R8G8B8);
+    CHECK(SUCCEEDED(d->StretchRect(g.screen.Get(), nullptr, copy.Get(), nullptr, D3DTEXF_NONE)));
+    const Image behind = g.gpu.Read(copy.Get());
+    CHECK(Same(behind.At(5, 5), {255, 0, 0, 255}) && Same(behind.At(kW - 5, kH - 5), {255, 0, 0, 255}));
+    CHECK(g.Presenting().has_value());
+    g.split.Presented();
+}
+
+// An engine that makes the picture larger than it was asked to, and draws at its top left.
+void TestSplitLarger() {
+    std::printf("-- a picture that is larger than both eyes\n");
+    SplitGame g;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    g.eyes = g.gpu.Target(256, 64, D3DFMT_A8R8G8B8);
+    g.split.Watch(g.eyes.Get(), 2 * kW, kH);
+    g.Presenting();
+    g.split.Presented();
+    for (int again = 0; again < 2; ++again) {
+        d->SetRenderTarget(0, g.eyes.Get());
+        // What is bound is that part of it to the engine, which draws in shares of it.
+        D3DVIEWPORT9 all;
+        d->GetViewport(&all);
+        CHECK(!all.X && !all.Y && all.Width == 2 * kW && all.Height == kH);
+        const D3DVIEWPORT9 whole{0, 0, 256, 64, 0, 1}, right{kW, 4, kW, 9, 0, 1};
+        d->SetViewport(&whole);
+        d->GetViewport(&all);
+        CHECK(all.Width == 2 * kW && all.Height == kH);
+        d->SetViewport(&right);
+        d->GetViewport(&all);
+        CHECK(all.X == kW && all.Y == 4 && all.Width == kW && all.Height == 9);
+        d->SetViewport(&whole);
+        // Nothing of the frame before is left where this one draws nothing.
+        const D3DRECT left{0, again ? 4 : 0, kW, kH}, there{kW, again ? 4 : 0, 2 * kW, kH};
+        d->Clear(1, &left, D3DCLEAR_TARGET, 0xFFFF0000, 1, 0);
+        d->Clear(1, &there, D3DCLEAR_TARGET, 0xFF00FFFF, 1, 0);
+        g.Hud();
+        d->GetViewport(&all);
+        CHECK(all.Width == kW && all.Height == kH);
+        const auto copy = g.gpu.Target(kW, kH, D3DFMT_X8R8G8B8);
+        CHECK(SUCCEEDED(d->StretchRect(g.screen.Get(), nullptr, copy.Get(), nullptr, D3DTEXF_NONE)));
+        CHECK(Same(g.gpu.Read(copy.Get()).At(kW - 3, kH - 3), {255, 0, 0, 255}));
+        const auto frame = g.Presenting();
+        CHECK(frame.has_value());
+        if (!frame) return;
+        const Image eyes = g.gpu.Read(frame->eyes);
+        CHECK(eyes.w == 2 * kW && eyes.h == kH);
+        CHECK(Same(eyes.At(kW - 1, kH - 1), {255, 0, 0, 255}) && Same(eyes.At(kW, kH - 1), {0, 255, 255, 255}));
+        CHECK(Same(eyes.At(5, 1), again ? Px{0, 0, 0, 255} : Px{255, 0, 0, 255}));
+        g.split.Presented();
+    }
+}
+
+// An engine that draws the eyes as two scenes one after the other, each as if it were all of the screen.
+void TestSplitApart() {
+    std::printf("-- the eyes as two scenes one after the other\n");
+    SplitGame g;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    // Larger eyes than the screen, as a headset has, in a picture that is larger yet.
+    constexpr DWORD kWide = kW + 20, kTall = kH + 10;
+    g.eyes = g.gpu.Target(256, 64, D3DFMT_A8R8G8B8);
+    const auto drawn = g.gpu.Target(kWide, kTall, D3DFMT_A8R8G8B8);
+    g.split.Watch(g.eyes.Get(), 2 * kWide, kTall);
+    g.Presenting();
+    g.split.Presented();
+    const D3DVIEWPORT9 screen{0, 0, kW, kH, 0, 1}, own{0, 0, kWide, kTall, 0, 1};
+    const auto last = [&](const D3DVIEWPORT9& view, D3DCOLOR colour) {
+        d->SetRenderTarget(0, g.screen.Get());
+        // The engine's own layer sets all of the back buffer first.
+        d->SetViewport(&screen);
+        if (view.Width != screen.Width) d->SetViewport(&view);
+        d->Clear(0, nullptr, D3DCLEAR_TARGET, colour, 1, 0);
+    };
+    const auto scene = [&](D3DCOLOR colour) {
+        // It flushes what it has for the screen before each, and may ask for the picture's size more than once.
+        g.split.ScreenAsked();
+        d->SetRenderTarget(0, g.screen.Get());
+        g.split.SceneBegins();
+        g.split.SceneBegins();
+        d->SetRenderTarget(0, drawn.Get());
+        d->SetViewport(&own);
+        last(own, 0xFF0000FF);
+        d->SetRenderTarget(0, drawn.Get());
+        // One more, over all there is. Then a part of that.
+        last(screen, colour);
+        const D3DVIEWPORT9 corner{4, 6, 8, 5, 0, 1};
+        d->SetViewport(&corner);
+        d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF00FF00, 1, 0);
+        // What asks the device for its viewport sets what it was told.
+        D3DVIEWPORT9 was{}, now{};
+        d->GetViewport(&was);
+        SetViewportAsIs(d, was);
+        d->GetViewport(&now);
+        CHECK(now.X == was.X && now.X % kWide == corner.X && now.Width == corner.Width);
+        d->SetViewport(&screen);
+        const RECT cut{20, 8, 26, 12};
+        d->SetScissorRect(&cut);
+        d->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
+        d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFFFFFFFF, 1, 0);
+        d->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+    };
+    for (int again = 0; again < 2; ++again) {
+        scene(0xFFFF0000);
+        scene(0xFF00FFFF);
+        g.split.ScreenAsked();
+        g.Hud();
+        const auto frame = g.Presenting();
+        CHECK(frame.has_value());
+        if (!frame) return;
+        const Image eyes = g.gpu.Read(frame->eyes), hud = g.gpu.Read(frame->hud);
+        CHECK(eyes.w == 2 * int(kWide) && eyes.h == int(kTall) && !frame->leftOnly);
+        for (int eye = 0; eye < 2; ++eye) {
+            const Px all = eye ? Px{0, 255, 255, 255} : Px{255, 0, 0, 255};
+            const int x = eye * int(kWide);
+            CHECK(Same(eyes.At(x, 0), all) && Same(eyes.At(x + int(kWide) - 1, int(kTall) - 1), all));
+            CHECK(Same(eyes.At(x + 4, 6), {0, 255, 0, 255}) && Same(eyes.At(x + 11, 10), {0, 255, 0, 255}) && Same(eyes.At(x + 12, 11), all));
+            CHECK(Same(eyes.At(x + 20, 8), {255, 255, 255, 255}) && Same(eyes.At(x + 25, 11), {255, 255, 255, 255}) && Same(eyes.At(x + 26, 12), all) && Same(eyes.At(x + 19, 7), all));
+        }
+        CHECK(Same(hud.At(kW - 3, kH - 3), {0, 0, 0, 0}));
+        g.split.Presented();
+        // A frame whose scene is not for the eyes.
+        g.split.ScreenAsked();
+        d->SetRenderTarget(0, drawn.Get());
+        d->SetViewport(&own);
+        last(screen, 0xFFFF0000);
+        g.split.ScreenAsked();
+        CHECK(Same(g.gpu.Read(g.screen.Get()).At(kW - 3, kH - 3), {255, 0, 0, 255}));
+        CHECK(!g.Presenting());
+        g.split.Presented();
+    }
+
+    // Scenes that end with a copy, of all there is and then of a part.
+    const RECT part{4, 6, 12, 11};
+    for (int eye = 0; eye < 2; ++eye) {
+        g.split.ScreenAsked();
+        g.split.SceneBegins();
+        for (const RECT* const of : {static_cast<const RECT*>(nullptr), &part}) {
+            d->SetRenderTarget(0, drawn.Get());
+            d->SetViewport(&own);
+            d->Clear(0, nullptr, D3DCLEAR_TARGET, of ? 0xFF00FF00 : eye ? 0xFF00FFFF : 0xFFFF0000, 1, 0);
+            CHECK(SUCCEEDED(d->StretchRect(drawn.Get(), of, g.screen.Get(), of, D3DTEXF_NONE)));
+        }
+    }
+    if (const auto frame = g.Presenting()) {
+        const Image eyes = g.gpu.Read(frame->eyes);
+        for (int eye = 0; eye < 2; ++eye) {
+            const Px all = eye ? Px{0, 255, 255, 255} : Px{255, 0, 0, 255};
+            const int x = eye * int(kWide);
+            CHECK(Same(eyes.At(x, 0), all) && Same(eyes.At(x + int(kWide) - 1, int(kTall) - 1), all));
+            CHECK(Same(eyes.At(x + 4, 6), {0, 255, 0, 255}) && Same(eyes.At(x + 11, 10), {0, 255, 0, 255}) && Same(eyes.At(x + 12, 11), all));
+        }
+    } else
+        CHECK(!"a frame that ends with a copy");
+    g.split.Presented();
+
+    // A scene for the left eye and none for the right one. The game binds what it found bound, which is its screen to it.
+    scene(0xFFFF0000);
+    CHECK(g.Bound() == g.eyes);
+    const ComPtr<IDirect3DSurface9> found = g.Bound();
+    d->SetRenderTarget(0, drawn.Get());
+    d->SetRenderTarget(0, found.Get());
+    CHECK(g.Bound() == g.eyes);
+    g.split.ScreenAsked();
+    d->SetRenderTarget(0, found.Get());
+    CHECK(g.Bound() != g.eyes && g.Bound() != g.screen);
+    const auto left = g.Presenting();
+    CHECK(left && left->leftOnly);
+    g.split.Presented();
+    CHECK(g.Bound() == g.screen);
+}
+
+// An overlay sets the device's states between two frames and has a state block put them back.
+void TestSplitStateBlock() {
+    std::printf("-- states that a state block has put back\n");
+    SplitGame g;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    g.split.Watch(g.eyes.Get(), 2 * kW, kH);
+    g.Presenting();
+    g.split.Presented();
+    d->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    ComPtr<IDirect3DStateBlock9> block;
+    CHECK(SUCCEEDED(d->CreateStateBlock(D3DSBT_ALL, &block)));
+    d->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+    d->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
+    CHECK(SUCCEEDED(block->Apply()));
+    g.Scene(0xFFFF0000, 0xFF00FFFF);
+    d->SetRenderTarget(0, g.screen.Get());
+    CHECK(g.State(D3DRS_COLORWRITEENABLE) == 15);
+    CHECK(g.Presenting().has_value());
+    g.split.Presented();
+    CHECK(g.State(D3DRS_DESTBLEND) == D3DBLEND_INVSRCALPHA && g.State(D3DRS_COLORWRITEENABLE) == 7);
+}
+
+// An engine whose last steps draw from one surface into another and back, each within its view.
+void TestSplitSwaps() {
+    std::printf("-- last steps that go from one surface to another and back\n");
+    SplitGame g;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    const auto target = [&] { return g.gpu.Target(2 * kW, 2 * kH, D3DFMT_A8R8G8B8); };
+    const auto drawn = target();
+    const std::array<ComPtr<IDirect3DSurface9>, 2> pair{target(), target()};
+    const auto quarter = g.gpu.Target(kW / 2, kH / 2, D3DFMT_A8R8G8B8);
+    g.split.Watch(g.eyes.Get(), 2 * kW, kH);
+    g.Presenting();
+    g.split.Presented();
+    constexpr D3DCOLOR kLeft = 0xFFFF0000, kRight = 0xFF00FFFF, kOld = 0xFF00FF00;
+    const Px fresh{0, 255, 255, 255}, old{0, 255, 0, 255};
+    std::string said;
+    g.split.Between([&] { said += "left "; }, [&] { said += "frame "; });
+    // `steps` drawn into the two surfaces by turns before the left eye's last one. What the right eye then reads first.
+    const auto frame = [&](int steps, bool copies, bool hud = true) {
+        for (const auto& one : pair) d->ColorFill(one.Get(), nullptr, kOld);
+        d->SetRenderTarget(0, drawn.Get());
+        for (int eye = 0; eye < 2; ++eye) {
+            const D3DVIEWPORT9 view{static_cast<DWORD>(eye * kW), 0, kW, kH, 0, 1};
+            d->SetViewport(&view);
+            d->Clear(0, nullptr, D3DCLEAR_TARGET, eye ? kRight : kLeft, 1, 0);
+        }
+        const RECT both{0, 0, 2 * kW, kH};
+        CHECK(SUCCEEDED(d->StretchRect(drawn.Get(), &both, pair[0].Get(), &both, D3DTEXF_NONE)));
+        int at = 0;
+        said.clear();
+        for (int i = 0; i < steps; ++i) {
+            d->SetRenderTarget(0, quarter.Get());
+            at = copies ? 1 : 1 - at;
+            d->SetRenderTarget(0, pair[at].Get());
+            const D3DRECT left{0, 0, kW, kH};
+            d->Clear(1, &left, D3DCLEAR_TARGET, 0xFF0000FF, 1, 0);
+        }
+        d->SetRenderTarget(0, g.eyes.Get());
+        CHECK(said.empty());
+        d->SetRenderTarget(0, quarter.Get());
+        CHECK(said == "left ");
+        const Image reads = g.gpu.Read(pair[at].Get());
+        CHECK(Same(reads.At(kW, kH - 1), reads.At(kW + 5, 5)));
+        CHECK(Same(reads.At(kW - 1, 5), steps ? Px{0, 0, 255, 255} : Px{255, 0, 0, 255}));
+        // What a step of the right eye's draws is at the top left as well for the next one, in an engine that goes by turns.
+        d->SetRenderTarget(0, pair[1 - at].Get());
+        const D3DRECT right{kW, 0, 2 * kW, kH};
+        d->Clear(1, &right, D3DCLEAR_TARGET, 0xFFFFFF00, 1, 0);
+        d->ColorFill(pair[at].Get(), nullptr, kOld);
+        d->SetRenderTarget(0, g.eyes.Get());
+        const Image next = g.gpu.Read(pair[1 - at].Get());
+        CHECK(Same(next.At(kW + 5, 5), {255, 255, 0, 255}));
+        CHECK(Same(next.At(5, 5), {255, 255, 0, 255}) == (steps > 1 && !copies));
+        CHECK(Same(next.At(kW - 1, kH - 1), next.At(5, 5)));
+        d->SetRenderTarget(0, quarter.Get());
+        // The first copy is made once, and the right eye's part is left as its steps have it.
+        CHECK(Same(g.gpu.Read(pair[at].Get()).At(kW + 5, 5), old));
+        if (hud) g.Hud();
+        else d->SetRenderTarget(0, g.eyes.Get());
+        CHECK(g.Presenting().has_value() && said == "left ");
+        g.split.Presented();
+        CHECK(said == "left frame ");
+        return reads.At(kW + 5, 5);
+    };
+    CHECK(Same(frame(3, false), fresh));
+    CHECK(Same(frame(2, false), fresh));
+    CHECK(Same(frame(5, false), fresh));
+    // Our picture is bound still as the next frame begins.
+    CHECK(Same(frame(3, false, false), fresh));
+    CHECK(Same(frame(3, false, false), fresh));
+    CHECK(Same(frame(0, false), fresh));
+    // An engine that copies each step's part back has the right eye's scene where it looks for it, and gets no copy of ours.
+    CHECK(Same(frame(2, true), old));
+}
+
+// A step over one view of a picture with room for two, whose shader takes a corner for the place in the view.
+void TestQuadsByTheirViews() {
+    std::printf("-- a step that looks by the position it is given\n");
+    // The colour is where in the view the shader takes the pixel to be, by a matrix that changes nothing.
+    constexpr const char* kLooks = R"(
+        float4x4 Back : register(c5);
+        void VSMain(float4 at : POSITION, float2 uv : TEXCOORD0, out float4 pos : POSITION, out float2 say : TEXCOORD0, out float2 its : TEXCOORD1) {
+            const float4 seen = mul(at, Back);
+            say = seen.xy / seen.w * 0.5 + 0.5; its = uv; pos = at;
+        })";
+    constexpr const char* kPlain = R"(
+        float4 Half : register(c5);
+        void VSMain(float4 at : POSITION, float2 uv : TEXCOORD0, out float4 pos : POSITION, out float2 say : TEXCOORD0, out float2 its : TEXCOORD1) {
+            say = at.xy * Half.xx + Half.xx; its = uv; pos = at;
+        })";
+    constexpr const char* kMoves = R"(
+        float4x4 Back : register(c5);
+        void VSMain(float4 at : POSITION, float2 uv : TEXCOORD0, out float4 pos : POSITION, out float2 say : TEXCOORD0, out float2 its : TEXCOORD1) {
+            pos = mul(at, Back); say = at.xy * 0.5 + 0.5; its = uv;
+        })";
+    constexpr const char* kSay = "float4 PSMain(float2 say : TEXCOORD0, float2 its : TEXCOORD1) : COLOR0 { return float4(say.x, say.y, its.x, 1); }";
+    const auto compile = [](const char* code, const char* entry, const char* target) {
+        ComPtr<ID3DBlob> made, errors;
+        if (FAILED(D3DCompile(code, std::strlen(code), nullptr, nullptr, nullptr, entry, target, D3DCOMPILE_PACK_MATRIX_ROW_MAJOR, 0, &made, &errors)))
+            throw std::runtime_error(errors ? static_cast<const char*>(errors->GetBufferPointer()) : "a shader does not compile");
+        return made;
+    };
+    const auto words = [](const ComPtr<ID3DBlob>& code) { return std::span(static_cast<const DWORD*>(code->GetBufferPointer()), code->GetBufferSize() / sizeof(DWORD)); };
+    const auto looks = compile(kLooks, "VSMain", "vs_3_0"), plain = compile(kPlain, "VSMain", "vs_3_0"), moves = compile(kMoves, "VSMain", "vs_3_0"), say = compile(kSay, "PSMain", "ps_3_0");
+    CHECK(LooksByPosition(words(looks)));
+    CHECK(LooksByPosition(words(compile(kLooks, "VSMain", "vs_2_0"))));
+    CHECK(!LooksByPosition(words(plain)));
+    CHECK(!LooksByPosition(words(moves)));
+    CHECK(!LooksByPosition(words(say)));
+    CHECK(!LooksByPosition(words(looks).first(30)));
+    CHECK(!LooksByPosition({}));
+
+    Gpu9 gpu;
+    IDirect3DDevice9* const d = gpu.device.Get();
+    DrawQuadsByTheirViews(d);
+    DrawQuadsByTheirViews(d);
+    struct Vertex {
+        float x, y, z, w, u, v;
+    };
+    // As an engine makes it: `part` of a picture `width` x `height`, half a pixel to the top left.
+    const auto quad = [](const RECT& part, float width, float height) {
+        std::array<Vertex, 4> q;
+        for (int i = 0; i < 4; ++i) {
+            const float x = static_cast<float>(i & 1 ? part.right : part.left), y = static_cast<float>(i & 2 ? part.bottom : part.top);
+            // Two corners on one side seldom come out as the same number.
+            const float off = i > 1 ? 6e-8f : 0;
+            q[i] = {(x - 0.5f) / width * 2 - 1 - off, 1 - (y - 0.5f) / height * 2 + off, 0, 1, i & 1 ? 1.0f : 0.0f, i & 2 ? 1.0f : 0.0f};
+        }
+        return q;
+    };
+    constexpr std::array<WORD, 4> kStrip{0, 1, 2, 3};
+    const auto target = gpu.Target(2 * kW, 2 * kH);
+    ComPtr<IDirect3DVertexDeclaration9> layout;
+    const D3DVERTEXELEMENT9 elements[] = {{0, 0, D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0}, {0, 16, D3DDECLTYPE_FLOAT2, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0}, D3DDECL_END()};
+    CHECK(SUCCEEDED(d->CreateVertexDeclaration(elements, &layout)));
+    ComPtr<IDirect3DPixelShader9> ps;
+    CHECK(SUCCEEDED(d->CreatePixelShader(words(say).data(), &ps)));
+    constexpr float kSame[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, kHalf[4] = {0.5f, 0.5f, 0.5f, 0.5f};
+    const auto draw = [&](const ComPtr<ID3DBlob>& code, const RECT& part, const D3DVIEWPORT9& viewport) {
+        ComPtr<IDirect3DVertexShader9> vs;
+        CHECK(SUCCEEDED(d->CreateVertexShader(words(code).data(), &vs)));
+        d->SetRenderTarget(0, target.Get());
+        d->SetDepthStencilSurface(nullptr);
+        d->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
+        d->SetViewport(&viewport);
+        d->SetVertexDeclaration(layout.Get());
+        d->SetVertexShader(vs.Get());
+        d->SetPixelShader(ps.Get());
+        d->SetVertexShaderConstantF(5, code == plain ? kHalf : kSame, code == plain ? 1 : 4);
+        d->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+        d->SetRenderState(D3DRS_ZENABLE, FALSE);
+        const auto q = quad(part, static_cast<float>(viewport.Width), static_cast<float>(viewport.Height));
+        CHECK(SUCCEEDED(d->BeginScene()));
+        CHECK(SUCCEEDED(d->DrawIndexedPrimitiveUP(D3DPT_TRIANGLESTRIP, 0, 4, 2, kStrip.data(), D3DFMT_INDEX16, q.data(), sizeof(Vertex))));
+        CHECK(SUCCEEDED(d->EndScene()));
+        D3DVIEWPORT9 after{};
+        d->GetViewport(&after);
+        CHECK(std::memcmp(&after, &viewport, sizeof after) == 0);
+        return gpu.Read(target.Get());
+    };
+    const auto about = [](int v, double want) { return std::abs(v - want * 255) <= 4; };
+    const D3DVIEWPORT9 all{0, 0, 2 * kW, 2 * kH, 0, 1};
+    // Each view's own left to right and bottom to top, wherever it lies in the picture, and not a pixel outside it.
+    for (const LONG x : {0L, static_cast<LONG>(kW)}) {
+        const Image got = draw(looks, {x, 0, x + kW, kH}, all);
+        CHECK(about(got.At(x + 1, 1).r, 0) && about(got.At(x + kW - 1, 1).r, 1) && about(got.At(x + kW / 2, 5).r, 0.5));
+        CHECK(about(got.At(x + 1, 0).g, 1) && about(got.At(x + 1, kH - 1).g, 0.02) && about(got.At(x + 1, kH / 2).g, 0.5));
+        CHECK(about(got.At(x + kW / 4, 5).b, 0.25) && got.At(x, 0).a == 255 && got.At(x + kW - 1, kH - 1).a == 255);
+        CHECK(got.At(x + 5, kH).a == 0 && got.At(x ? x - 1 : x + kW, 5).a == 0);
+    }
+    // In a viewport that starts further in as well.
+    const Image within = draw(looks, {10, 5, 50, 25}, {20, 10, 100, 50, 0, 1});
+    CHECK(about(within.At(31, 20).r, 0.02) && about(within.At(69, 20).r, 0.975) && within.At(29, 20).a == 0 && within.At(70, 20).a == 0 && within.At(35, 14).a == 0 && within.At(35, 15).a == 255);
+    // One that has all of what is bound to itself, one whose shader takes the position for the place in the picture, and
+    // one that is moved by its matrix are drawn as they are.
+    CHECK(about(draw(looks, {0, 0, 2 * kW, 2 * kH}, all).At(kW, kH).r, 0.5));
+    CHECK(about(draw(plain, {kW, 0, 2 * kW, kH}, all).At(kW + 1, 5).r, 0.5));
+    CHECK(about(draw(moves, {kW, 0, 2 * kW, kH}, all).At(kW + 1, 5).r, 0.5));
+
+    // Rectangles only, on whole pixels.
+    const auto view = [&](const std::array<Vertex, 4>& q) { return ViewOfQuad(q.data(), sizeof(Vertex), all); };
+    auto q = quad({kW, 0, 2 * kW, kH}, 2 * kW, 2 * kH);
+    const auto right = view(q);
+    CHECK(right && right->X == kW && right->Y == 0 && right->Width == kW && right->Height == kH && right->MaxZ == 1);
+    q[3].x -= 0.1f;
+    CHECK(!view(q));
+    q = quad({kW, 0, 2 * kW, kH}, 2 * kW, 2 * kH);
+    q[2].w = 2;
+    CHECK(!view(q));
+    q[2] = q[0];
+    CHECK(!view(q));
+    q = quad({kW, 0, 2 * kW, kH}, 2 * kW, 2 * kH);
+    for (Vertex& at : q) at.x += 0.3f / kW;
+    CHECK(!view(q));
+    CHECK(!view(quad({-10, 0, kW, kH}, 2 * kW, 2 * kH)));
+    CHECK(!view({}));
+}
+
+// An engine whose scene ends in the back buffer it keeps, whatever the frame is to be drawn into.
+void TestSplitScreenKept() {
+    std::printf("-- a scene that ends in the back buffer\n");
+    SplitGame g;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    const auto scene = g.gpu.Target(kW * 2, kH, D3DFMT_A8R8G8B8);
+    const auto draw = [&](bool both) {
+        d->SetRenderTarget(0, scene.Get());
+        for (int eye = 0; eye < (both ? 2 : 1); ++eye) {
+            const D3DVIEWPORT9 view{static_cast<DWORD>(eye * kW), 0, kW, kH, 0, 1};
+            d->SetViewport(&view);
+        }
+        for (int eye = 0; eye < (both ? 2 : 1); ++eye) {
+            d->SetRenderTarget(0, g.screen.Get());
+            // Unreal Engine 3 sets all of what it takes to be bound, and its last step may count on that.
+            const D3DVIEWPORT9 all{0, 0, kW, kH, 0, 1};
+            CHECK(SUCCEEDED(d->SetViewport(&all)));
+            d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFFFFFFFF, 1, 0);
+            const D3DVIEWPORT9 view{static_cast<DWORD>(eye * kW), 0, kW, kH, 0, 1};
+            CHECK(SUCCEEDED(d->SetViewport(&view)));
+            const D3DRECT part{eye * kW, 0, (eye + 1) * kW, kH - 4};
+            d->Clear(1, &part, D3DCLEAR_TARGET, eye ? 0xFF00FFFF : 0xFFFF0000, 1, 0);
+        }
+    };
+    g.split.Watch(g.eyes.Get(), 2 * kW, kH);
+    g.Presenting();
+    g.split.Presented();
+    // Where nothing has asked for the screen, what is drawn into it may be the HUD.
+    d->SetRenderTarget(0, scene.Get());
+    const D3DVIEWPORT9 right{kW, 0, kW, kH, 0, 1};
+    d->SetViewport(&right);
+    d->SetRenderTarget(0, g.screen.Get());
+    CHECK(g.Bound() == g.screen);
+    g.Presenting();
+    g.split.Presented();
+    for (int again = 0; again < 2; ++again) {
+        g.split.ScreenAsked();
+        g.Hud();
+        d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF0000FF, 1, 0);
+        draw(true);
+        // Another thread's question is about a frame to come.
+        std::thread([&] { g.split.ScreenAsked(); }).join();
+        CHECK(g.Bound() == g.eyes);
+        g.split.ScreenAsked();
+        g.Hud();
+        const auto frame = g.Presenting();
+        CHECK(frame && frame->eyes == g.eyes.Get());
+        if (!frame) return;
+        const Image hud = g.gpu.Read(frame->hud), eyes = g.gpu.Read(frame->eyes), own = g.gpu.Read(g.screen.Get());
+        // The second one's clear went over the first eye.
+        CHECK(Same(eyes.At(kW + 5, 5), {0, 255, 255, 255}) && Same(eyes.At(5, 5), {255, 255, 255, 255}) && Same(eyes.At(5, kH - 2), {255, 255, 255, 255}) && Same(eyes.At(kW + 5, kH - 2), {255, 255, 255, 255}));
+        CHECK(Same(hud.At(45, 15), {0, 255, 0, 255}) && hud.At(0, 0).a == 0);
+        CHECK(Same(own.At(5, 5), {0, 0, 255, 255}) && Same(own.At(45, 15), {0, 0, 255, 255}));
+        g.split.Presented();
+        CHECK(g.Bound() == g.screen);
+    }
+
+    // The same, ended with a copy.
+    const RECT l{0, 0, kW, kH}, r{kW, 0, kW * 2, kH};
+    d->ColorFill(scene.Get(), &l, 0xFFFFFF00);
+    d->ColorFill(scene.Get(), &r, 0xFFFF00FF);
+    d->SetRenderTarget(0, scene.Get());
+    d->SetViewport(&right);
+    CHECK(SUCCEEDED(d->StretchRect(scene.Get(), nullptr, g.screen.Get(), nullptr, D3DTEXF_NONE)));
+    if (const auto frame = g.Presenting()) {
+        const Image eyes = g.gpu.Read(frame->eyes);
+        CHECK(Same(eyes.At(5, 5), {255, 255, 0, 255}) && Same(eyes.At(kW + 5, 5), {255, 0, 255, 255}));
+    } else
+        CHECK(!"a frame");
+    g.split.Presented();
+
+    // A frame of one view is the game's own, however large the pictures are that the engine works in.
+    draw(false);
+    CHECK(g.Bound() == g.screen);
+    CHECK(!g.Presenting());
+    g.split.Presented();
+    // The engine's pictures may be larger than what it draws in them, and a view may be letterboxed. Shadow maps are drawn
+    // into one of that size as well.
+    const auto larger = g.gpu.Target(kW * 2 + 2, kH + 5, D3DFMT_A8R8G8B8);
+    const auto known = [&](const D3DVIEWPORT9& v) {
+        d->SetRenderTarget(0, larger.Get());
+        d->SetViewport(&v);
+        d->SetRenderTarget(0, g.screen.Get());
+        const bool eyes = g.Bound() == g.eyes;
+        CHECK(g.Presenting().has_value() == eyes);
+        g.split.Presented();
+        // The game takes its back buffer to be bound, whether or not it drew a HUD into it.
+        CHECK(g.Bound() == g.screen);
+        return eyes;
+    };
+    CHECK(known(right) && known({kW, 5, kW, kH - 10, 0, 1}) && known({kW + 8, 0, kW - 16, kH, 0, 1}) && known({kW, 5, kW, kH - 11, 0, 1}));
+    CHECK(!known({kW, 0, kW / 2, kH / 2, 0, 1}) && !known({kW + 8, 0, kW - 8, kH, 0, 1}) && !known({kW, 0, kW + 2, kH, 0, 1}) && !known({kW + 38, 18, 4, 4, 0, 1}));
+    // Bars round each eye's view, and a scene that is drawn from the corner without them.
+    const D3DVIEWPORT9 packed{kW, 0, kW - 32, kH - 20, 0, 1}, there{kW + 16, 10, kW - 32, kH - 20, 0, 1};
+    CHECK(!known(packed));
+    g.split.ViewsAt({kW + 16, 10, kW * 2 - 16, kH - 10}, {16, 10});
+    g.Presenting();
+    g.split.Presented();
+    CHECK(known(packed) && known(there) && !known({kW, 0, kW - 31, kH - 20, 0, 1}) && !known({kW - 1, 0, kW - 32, kH - 20, 0, 1}));
+    // So is one that comes long after the engine was told to draw no more into ours.
+    g.split.Unwatch();
+    for (int i = 0; i < 12; ++i) g.Presenting(), g.split.Presented();
+    d->SetRenderTarget(0, scene.Get());
+    d->SetViewport(&right);
+    d->SetRenderTarget(0, g.screen.Get());
+    CHECK(g.Bound() == g.screen);
+    CHECK(!g.Presenting());
+    g.split.Presented();
+}
+
+// The game's Reset fails while a surface is held.
+void TestSplitReset() {
+    std::printf("-- the game resets its device with its HUD apart\n");
+    SplitGame g;
+    for (int again = 0; again < 2; ++again) {
+        g.split.Watch(g.eyes.Get(), 2 * kW, kH);
+        g.Presenting();
+        g.split.Presented();
+        g.Scene(0xFFFF0000, 0xFF00FFFF);
+        g.Hud();
+        CHECK(g.Bound() != g.screen);
+        g.split.LetGo();
+        CHECK(g.Bound() == g.screen && g.State(D3DRS_COLORWRITEENABLE) == 7 && !g.split.Ready());
+        g.screen.Reset(), g.eyes.Reset();
+        CHECK(SUCCEEDED(g.gpu.device->Reset(&g.gpu.present)));
+        g.gpu.device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &g.screen);
+        g.eyes = g.gpu.Target(kW * 2, kH, D3DFMT_A8R8G8B8);
+        g.gpu.device->SetRenderState(D3DRS_COLORWRITEENABLE, 7);
+        g.gpu.device->SetRenderState(D3DRS_LIGHTING, FALSE);
+        g.gpu.device->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+        g.gpu.device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+    }
+    // With our picture bound where the scene ends in the back buffer.
+    auto scene = g.gpu.Target(kW * 2, kH, D3DFMT_A8R8G8B8);
+    g.split.Watch(g.eyes.Get(), 2 * kW, kH);
+    g.Presenting();
+    g.split.Presented();
+    g.split.ScreenAsked();
+    g.gpu.device->SetRenderTarget(0, scene.Get());
+    const D3DVIEWPORT9 right{kW, 0, kW, kH, 0, 1};
+    g.gpu.device->SetViewport(&right);
+    g.gpu.device->SetRenderTarget(0, g.screen.Get());
+    CHECK(g.Bound() == g.eyes);
+    g.split.LetGo();
+    CHECK(g.Bound() == g.screen);
+    scene.Reset(), g.screen.Reset(), g.eyes.Reset();
+    CHECK(SUCCEEDED(g.gpu.device->Reset(&g.gpu.present)));
+}
+
+// Both eyes in one picture and the HUD in another, from the engine to the screen.
+void TestTookAll() {
+    std::printf("-- both eyes in one picture\n");
+    Game g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    const auto eyes = g.gpu.Target(kW * 2, kH);
+    const RECT l{0, 0, kW, kH}, r{kW, 0, kW * 2, kH};
+    g.gpu.device->ColorFill(eyes.Get(), &l, D3DCOLOR_XRGB(kRed.r, kRed.g, kRed.b));
+    g.gpu.device->ColorFill(eyes.Get(), &r, D3DCOLOR_XRGB(kBlue.r, kBlue.g, kBlue.b));
+    Image hud(kW, kH);
+    for (int x = 0; x < kW; ++x)
+        for (int y = 0; y < kH; ++y) hud.Set(x, y, y < 4 ? kWhite : Px{0, 0, 0, 0});
+    const std::optional<Plan> plan = g.presenter->Begin(1.0);
+    CHECK(plan.has_value());
+    if (!plan) return;
+    g.presenter->TookAll(g.gpu.device.Get(), eyes.Get(), g.gpu.Surface(hud).Get(), plan->slot);
+    CHECK(g.Show());
+    const Image i = g.Screen();
+    CHECK(Same(i.At(20, 20), kRed) && Same(i.At(60, 20), kBlue) && Same(i.At(20, 1), kWhite) && Same(i.At(60, 1), kWhite));
+    CHECK(g.presenter->Failure().empty());
+}
+
 }  // namespace
 
 int main() {
@@ -439,5 +1193,17 @@ int main() {
     Run("TestLostDevice", TestLostDevice);
     Run("TestNoAlpha", TestNoAlpha);
     Run("TestShared", TestShared);
+    Run("TestLayerBlend", TestLayerBlend);
+    Run("TestSurfaceTables", TestSurfaceTables);
+    Run("TestSplit", TestSplit);
+    Run("TestSplitForLenses", TestSplitForLenses);
+    Run("TestSplitLarger", TestSplitLarger);
+    Run("TestSplitApart", TestSplitApart);
+    Run("TestSplitStateBlock", TestSplitStateBlock);
+    Run("TestSplitSwaps", TestSplitSwaps);
+    Run("TestQuadsByTheirViews", TestQuadsByTheirViews);
+    Run("TestSplitScreenKept", TestSplitScreenKept);
+    Run("TestSplitReset", TestSplitReset);
+    Run("TestTookAll", TestTookAll);
     return uht::test::Tally();
 }

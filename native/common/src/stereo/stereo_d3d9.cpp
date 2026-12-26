@@ -69,9 +69,10 @@ CompositorD3D9::CompositorD3D9(IDirect3DDevice9* device) : device_(device) {
     Check(device->CreateStateBlock(D3DSBT_ALL, &state_), "CreateStateBlock");
 }
 
-void CompositorD3D9::Take(Layer layer, IDirect3DSurface9* from) {
+void CompositorD3D9::Take(Layer layer, IDirect3DSurface9* from, const RECT* part) {
     D3DSURFACE_DESC desc;
     Check(from->GetDesc(&desc), "GetDesc (the game's picture)");
+    if (part) desc.Width = static_cast<UINT>(part->right - part->left), desc.Height = static_cast<UINT>(part->bottom - part->top);
     Picture& p = layers_[static_cast<int>(layer)];
     if (!p.texture || p.width != desc.Width || p.height != desc.Height || p.format != desc.Format) {
         p = {};
@@ -79,7 +80,7 @@ void CompositorD3D9::Take(Layer layer, IDirect3DSurface9* from) {
         Check(p.texture->GetSurfaceLevel(0, &p.surface), "GetSurfaceLevel (a layer)");
         p.width = desc.Width, p.height = desc.Height, p.format = desc.Format;
     }
-    Check(device_->StretchRect(from, nullptr, p.surface.Get(), nullptr, D3DTEXF_NONE), "StretchRect (a layer)");
+    Check(device_->StretchRect(from, part, p.surface.Get(), nullptr, D3DTEXF_NONE), "StretchRect (a layer)");
 }
 
 void CompositorD3D9::SetPointer(const void* bgra, int width, int height) {

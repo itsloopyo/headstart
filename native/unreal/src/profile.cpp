@@ -666,6 +666,7 @@ Profile Parse(const std::string& text, const std::string& source) {
     int steerings = 0;
     bool turnsBody = false;
     for (const std::string& name : p.modules) {
+        if (name == kSpeedBlur) continue;
         if (!p.firstPerson) r.Fail("[[module]] " + name + " steers by the [first_person] view, and the profile has none");
         if (++steerings > 1) r.Fail("[[module]] " + name + ": one steering module a profile, the view has one way to turn");
         const bool camera = p.firstPerson->facing == FirstPerson::Facing::Camera;
@@ -739,6 +740,8 @@ Profile Load(const std::wstring& dir, const std::wstring& exeName) {
 }
 
 void RefuseUe3Only(const Profile& p) {
+    if (std::ranges::find(p.modules, kSpeedBlur) != p.modules.end())
+        throw std::runtime_error("profile " + p.source + ": [[module]] " + kSpeedBlur + " is code for a UE3 game");
     if (p.collision.traceFlags || p.collision.traceFilter)
         throw std::runtime_error("profile " + p.source +
                                  ": [collision] trace_flags and trace_filter are UE3's; UE4 and UE5 take channel");

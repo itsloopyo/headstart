@@ -564,6 +564,27 @@ struct FovPart {
     double fov = 0;
 };
 
+// A mesh that is held at the world's FOV, which is 0 to the engine, and the
+// one of its own that the game gave it.
+struct OwnFov {
+    std::uintptr_t component = 0;
+    std::int32_t index = -1;
+    float game = 0;
+};
+
+// Whether `now` is drawn at a FOV of its own and is new to `held`. One that is
+// held gets the game's newest, and at 0 it says nothing of the game's.
+inline bool TakeOwnFov(std::vector<OwnFov>& held, const OwnFov& now) {
+    if (!(now.game > 0)) return false;
+    const auto had = std::ranges::find(held, now.component, &OwnFov::component);
+    if (had != held.end()) {
+        *had = now;
+        return false;
+    }
+    held.push_back(now);
+    return true;
+}
+
 // The nearest part above `part`, however far up, that is drawn at a FOV of
 // its own, or null.
 inline const FovPart* FovCarrier(const std::vector<FovPart>& parts, const FovPart& part) {

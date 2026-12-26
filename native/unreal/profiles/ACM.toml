@@ -140,5 +140,15 @@ mesh = "pawn.Mesh"
 bone = "Bip01-Head"
 skel_control = true
 
+[stereo]
+# With both eyes in one frame, a step after the scene sets the right one's viewport as wide as its whole target, from where
+# the eye begins, which Direct3D 9 refuses: that eye goes over the left one (run of 2026-12-26).
+eye_by_eye = true
+
+[vr]
+# The game ends itself as the first frames are drawn for a headset: its renderer checks that no two views of a frame
+# share their state ("Views(ViewIndex)->State != ...", SceneRendering.cpp line 546; twice on 2026-12-26).
+off = "the game closes when it is drawn for a VR headset"
+
 [absent]
 first-person = "played in first person"
