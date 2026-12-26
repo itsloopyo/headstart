@@ -82,7 +82,8 @@ std::vector<std::uintptr_t> LiveInstancesOf(const cu::Reflection& refl, std::uin
 // Draw: each such vtable's pointer sits in the object past its first eight
 // bytes. `target` is what the entries hold, `offset` the vtable pointer's place
 // in the object and `slot` the entry's byte offset in it. None when no object
-// has such a vtable that holds `function`.
+// has such a vtable that holds `function` in its first `span` bytes: nothing says
+// where a vtable ends, and the next one lies right behind it.
 struct BaseVirtual {
     std::uintptr_t target = 0;
     std::size_t offset = 0;
@@ -90,7 +91,7 @@ struct BaseVirtual {
     std::unordered_set<std::uintptr_t> entries;
 };
 std::optional<BaseVirtual> FindBaseVirtual(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
-                                           const std::vector<std::uintptr_t>& objects, std::uintptr_t function);
+                                           const std::vector<std::uintptr_t>& objects, std::uintptr_t function, std::size_t span);
 
 // What the vtables of `objects` hold where the one of an object of their base class holds `base`. None where they hold
 // no function there.

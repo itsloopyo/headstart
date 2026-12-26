@@ -835,6 +835,9 @@ bool g_followsLateSaid = false, g_drawMissesSaid = false, g_drawStuckSaid = fals
 // the engine's Draw from its override.
 constexpr USHORT kDrawAbove = 3;
 constexpr USHORT kStackDepth = 32;
+// Draw is the fifth virtual of FViewportClient. Ghostrunner asks for a view outside it, from a function whose address
+// lies in memory 0x410 from where that vtable begins, past its end.
+constexpr std::size_t kDrawSpan = 0x40;
 std::vector<std::uintptr_t> g_viewportClients;
 std::uintptr_t g_plainClient = 0;  // the engine's own, whose Draw a game's may override
 std::unordered_set<std::uintptr_t> g_notDraw;
@@ -929,10 +932,10 @@ void DetourDrawOnStack() {
         const std::uintptr_t root = g.code->RootOf(reinterpret_cast<std::uintptr_t>(frames[i]));
         if (!root || g_notDraw.count(root)) continue;
         const cameraunlock::memory::Memory& mem = *g.d->objects.mem;
-        std::optional<ue::BaseVirtual> draw = ue::FindBaseVirtual(mem, *g.code, g.code->Map(), g_viewportClients, root);
+        std::optional<ue::BaseVirtual> draw = ue::FindBaseVirtual(mem, *g.code, g.code->Map(), g_viewportClients, root, kDrawSpan);
         // Ethan Carter's own Draw ends in a jump to the engine's, so the stack has the engine's alone.
         if (!draw && g_plainClient)
-            if (const auto engines = ue::FindBaseVirtual(mem, *g.code, g.code->Map(), {g_plainClient}, root))
+            if (const auto engines = ue::FindBaseVirtual(mem, *g.code, g.code->Map(), {g_plainClient}, root, kDrawSpan))
                 draw = ue::OverrideOf(mem, g.code->Map(), g_viewportClients, *engines);
         if (!draw) {
             g_notDraw.insert(root);

@@ -337,7 +337,7 @@ std::vector<std::uintptr_t> LiveInstancesOf(const cu::Reflection& refl, std::uin
 }
 
 std::optional<BaseVirtual> FindBaseVirtual(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
-                                           const std::vector<std::uintptr_t>& objects, std::uintptr_t function) {
+                                           const std::vector<std::uintptr_t>& objects, std::uintptr_t function, std::size_t span) {
     // A second base's vtable pointer follows the first base's fields: UObject's
     // are 0x28 bytes in UE4 and UE5.
     constexpr std::size_t kBaseSpan = 0x100;
@@ -345,7 +345,7 @@ std::optional<BaseVirtual> FindBaseVirtual(const cameraunlock::memory::Memory& m
     for (const std::uintptr_t obj : objects) {
         for (std::size_t offset = 8; offset < kBaseSpan && !found; offset += 8) {
             const std::vector<std::uintptr_t> fns = VtableEntries(mem, module, mem.Ptr(obj + offset));
-            for (std::size_t i = 0; i < fns.size(); ++i) {
+            for (std::size_t i = 0; i < std::min(fns.size(), span / kVtableSlot); ++i) {
                 if (StartOf(code, fns[i]) != function) continue;
                 found = BaseVirtual{fns[i], offset, i * kVtableSlot, {}};
                 break;

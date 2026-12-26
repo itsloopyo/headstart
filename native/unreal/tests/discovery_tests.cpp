@@ -942,7 +942,7 @@ void TestBaseVirtual() {
     const Reflection refl(r.found->objects, r.found->layout);
     const std::vector<std::uintptr_t> live = LiveInstancesOf(refl, w.obj["GameViewportClient"]);
     CHECK(live == std::vector<std::uintptr_t>{w.viewportClientObject});
-    const std::optional<BaseVirtual> draw = FindBaseVirtual(w.arena, w.arena, w.arena.module, live, w.draw);
+    const std::optional<BaseVirtual> draw = FindBaseVirtual(w.arena, w.arena, w.arena.module, live, w.draw, 0x100);
     CHECK(draw.has_value());
     if (draw) {
         CHECK_EQ(draw->target, w.draw);
@@ -951,17 +951,20 @@ void TestBaseVirtual() {
         CHECK_EQ(draw->entries.size(), std::size_t{1});
         CHECK(draw->entries.count(w.drawEntry) == 1);
     }
+    // What lies past the vtable's own functions is not one of them.
+    CHECK(FindBaseVirtual(w.arena, w.arena, w.arena.module, live, w.draw, 0x20).has_value());
+    CHECK(!FindBaseVirtual(w.arena, w.arena, w.arena.module, live, w.draw, 0x18).has_value());
     // The engine's Draw the game's override calls: no live object's vtable holds it.
-    CHECK(!FindBaseVirtual(w.arena, w.arena, w.arena.module, live, w.engineDraw).has_value());
+    CHECK(!FindBaseVirtual(w.arena, w.arena, w.arena.module, live, w.engineDraw, 0x100).has_value());
     // It is found by the engine's place in the vtable of the engine's own object.
-    const auto engines = FindBaseVirtual(w.arena, w.arena, w.arena.module, {w.engineClientObject}, w.engineDraw);
+    const auto engines = FindBaseVirtual(w.arena, w.arena, w.arena.module, {w.engineClientObject}, w.engineDraw, 0x100);
     CHECK(engines.has_value());
     if (engines) {
         const auto games = OverrideOf(w.arena, w.arena.module, live, *engines);
         CHECK(games && games->target == w.draw && games->entries == std::unordered_set<std::uintptr_t>{w.drawEntry});
         CHECK(!OverrideOf(w.arena, w.arena.module, {}, *engines) && !OverrideOf(w.arena, w.arena.module, live, {0, 0x38, 0x18, {}}));
     }
-    CHECK(!FindBaseVirtual(w.arena, w.arena, w.arena.module, live, w.processEvent).has_value());
+    CHECK(!FindBaseVirtual(w.arena, w.arena, w.arena.module, live, w.processEvent, 0x100).has_value());
 }
 
 constexpr std::uint64_t kMark = 0x1234;
