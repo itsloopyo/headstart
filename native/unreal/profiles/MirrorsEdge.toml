@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "Mirror's Edge"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 17410, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-26, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "MirrorsEdge.exe"
 steam = 17410
 gog = 1893001152
