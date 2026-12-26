@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "Subnautica 2"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 1962700, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-26, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "Subnautica2-Win64-Shipping.exe"
 # The Xbox app copy, in Content\Subnautica2\Binaries\WinGDK.
 also_exe = ["Subnautica2-WinGDK-Shipping.exe"]
@@ -49,6 +51,15 @@ widget = "WBP_HoverTargetInfo_C"
 # view with a VR headset on.
 [vr]
 crosshair = []
+
+# The renderer lays the haze under water (its volumetric fog) over a view as though
+# that began at the left edge of the picture, so the right eye had none, and each
+# eye is a frame of its own. ScubaMaskSections holds the five parts of the diving
+# mask, laid out for the edges of the game's own view: in 3D and VR they stood
+# apart in front of the player. Both seen in the game 2026-12-26.
+[stereo]
+eye_by_eye = true
+without = ["pawn.ScubaMaskSections"]
 
 # Swimming has no stable up, so the lean is laid in the view, not on the
 # horizon, as for Below Zero.
