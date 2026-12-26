@@ -70,8 +70,11 @@ std::vector<std::uintptr_t> UnderDraw(std::span<const std::uintptr_t> outwards, 
 
 const char* EmptyEngineField(const std::function<std::optional<std::uintptr_t>(const char*)>& held) {
     // DebugEditorMaterial is one the editor alone loads and draws with. The LevelColoration ones are what debug
-    // view modes draw with, so a game that leaves them empty cannot be in one.
-    for (const char* name : {"GameSingleton", "DebugEditorMaterial", "LevelColorationLitMaterial", "LevelColorationUnlitMaterial"})
+    // view modes draw with, so a game that leaves them empty cannot be in one. The ConstraintLimit ones are filled and
+    // drawn with by code that a game's shipping build leaves out. PreviewShadowsIndicatorMaterial is as empty there, and
+    // the renderer draws with it as soon as it is not.
+    for (const char* name : {"GameSingleton", "DebugEditorMaterial", "LevelColorationLitMaterial", "LevelColorationUnlitMaterial", "ConstraintLimitMaterialPrismatic",
+                             "ConstraintLimitMaterial"})
         if (held(name) == 0) return name;
     return nullptr;
 }

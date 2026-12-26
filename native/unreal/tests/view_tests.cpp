@@ -914,6 +914,14 @@ void TestEmptyEngineField() {
     // Ethan Carter needs two and has both of these, and neither of the others.
     engine["LevelColorationUnlitMaterial"] = 0;
     CHECK(found() == "LevelColorationUnlitMaterial");
+    // Still Wakes the Deep, Unreal 5.4: all of those are filled.
+    engine["LevelColorationUnlitMaterial"] = 0x3000;
+    engine["ConstraintLimitMaterial"] = 0;
+    CHECK(found() == "ConstraintLimitMaterial");
+    engine["ConstraintLimitMaterialPrismatic"] = 0;
+    CHECK(found() == "ConstraintLimitMaterialPrismatic");
+    engine = {{"GameSingleton", 0x1000}, {"PreviewShadowsIndicatorMaterial", 0}};
+    CHECK(found() == "none");
 }
 
 // The second player lives by the picture that the engine's field points at.
