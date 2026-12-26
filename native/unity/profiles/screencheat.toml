@@ -6,6 +6,8 @@ schema = 1
 [game]
 name = "Screencheat"
 local_players = "split: the Steam store page lists Shared/Split Screen PvP (app 301970, read 2026-12-03); each player has a PlayerGameScreen and camera of their own ([players])"
+# Both eyes' pictures captured in play on 2026-12-26 in 3D. In VR it stays flat: every player's view is on the screen.
+seen_in = ["3d"]
 exe = "screencheat.exe"
 engine = "unity"
 steam = 301970
