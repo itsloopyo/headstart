@@ -94,7 +94,7 @@ public:
     void See(std::uintptr_t player);
     // Game thread, outside a view call with depth: whether anything of the engine's is held, and giving it all
     // back. What cannot be given back now is still held after, and the call is to be made again.
-    bool Holds() const { return HoldsView() || pace_.Any(); }
+    bool Holds() const { return HoldsView() || pace_.Any() || rays_.Any(); }
     void LetGo();
     // Game thread, once a frame: a setting that VR held is the game's menu's to change again.
     void FollowMenu();
@@ -313,7 +313,7 @@ private:
     Target target_;
     Target right_;  // the right eye's own picture, where copy_ brings it to the other
     HeldSettings held_;
-    HeldSettings pace_;
+    HeldSettings pace_, rays_;
     std::optional<EyeByEye> eyeByEye_;
     std::optional<EyeCopy> copy_;
     HeldSettings grows_, apart_;

@@ -71,9 +71,9 @@ VR turns off the same effects as 3D does, and has the same limits: see [3d.md](3
 you're inside a Unity game it also turns off the vignette, lens distortion, colour fringes, depth of field
 and film grain it knows, which are drawn for a flat picture, and URP's Panini projection. In an Unreal Engine
 4 or 5 game it's the vignette, colour fringes, lens flares and dirt, film grain, motion blur and depth of
-field.
+field, and in most of them the shafts of light around the sun.
 
-Once VR has been on in an Unreal Engine 4 or 5 game, a frame limit you change in the game's own menu may do
-nothing until you restart the game.
+Once VR has been on in an Unreal Engine 4 or 5 game, a frame limit or a post processing quality you change in the
+game's own menu may do nothing, or not all it should, until you restart the game.
 
 In `settings.toml` these are under `[vr]`.
