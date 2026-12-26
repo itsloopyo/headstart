@@ -338,6 +338,27 @@ private:
     unsigned calls_ = 0;
 };
 
+// A place that is looked for in each frame's views until it was the same one in a few of them in a row, or in none of many:
+// a menu's may not have it where the game's do.
+class SamePlace {
+public:
+    enum class Now { Looking, Found, GivenUp };
+    bool Looks() const { return same_ < kSame && looks_ < kLooks; }
+    std::optional<std::size_t> At() const { return same_ == kSame ? std::optional(at_) : std::nullopt; }
+    // What a look found, while it Looks.
+    Now Look(std::optional<std::size_t> found) {
+        same_ = !found ? 0 : same_ > 0 && *found == at_ ? same_ + 1 : 1;
+        at_ = found.value_or(0);
+        ++looks_;
+        return same_ == kSame ? Now::Found : looks_ == kLooks ? Now::GivenUp : Now::Looking;
+    }
+
+private:
+    static constexpr int kSame = 8, kLooks = 1200;
+    std::size_t at_ = 0;
+    int same_ = 0, looks_ = 0;
+};
+
 // When to look for the engine's Draw. 3D does so for as long as it is on, or has something to give back that it takes
 // a Draw to do. What follows the head goes without after the first looks.
 class DrawLooks {

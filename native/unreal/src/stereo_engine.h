@@ -31,6 +31,10 @@ struct ViewStateSlot {
     // What two players trade to draw with each other's: the reference's pointer, or the array's three fields.
     std::size_t SwapAt() const { return array ? at : at + 8; }
     std::size_t SwapSize() const { return array ? 16 : 8; }
+    // The view state itself that `player` is drawn with, 0 before the first frame.
+    std::uintptr_t Of(const cameraunlock::memory::Memory& mem, std::uintptr_t player) const {
+        return array ? mem.Ptr(mem.Ptr(player + at) + 8) : mem.Ptr(player + at + 8);
+    }
 };
 std::optional<ViewStateSlot> FindViewState(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module,
                                            std::uintptr_t player, std::size_t from, std::size_t to);
@@ -48,6 +52,12 @@ std::optional<std::array<double, 2>> FindProjection(const cameraunlock::memory::
 // the middle of it is told from other numbers.
 std::optional<std::array<std::int32_t, 4>> FindEyeRects(const cameraunlock::memory::Memory& mem, std::uintptr_t left, std::uintptr_t right,
                                                         std::size_t span, std::int32_t width, std::int32_t height, std::int32_t apart);
+
+// Where an FSceneView says whose exposure it is drawn with, by two views with a view state of their own each. It is the
+// third place a view has its state in, after its own and the options it was made from. Nothing for an engine that has only
+// those two, also where another view with the same states lies right behind in memory. `span` is no more than the two are apart.
+std::optional<std::size_t> FindExposure(const cameraunlock::memory::Memory& mem, std::uintptr_t left, std::uintptr_t leftState, std::uintptr_t right,
+                                        std::uintptr_t rightState, std::size_t span);
 
 // The pointers in the first `span` bytes at `object` past its own vtable, to objects with a vtable in the module.
 std::vector<std::uintptr_t> ObjectsIn(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module, std::uintptr_t object, std::size_t span);

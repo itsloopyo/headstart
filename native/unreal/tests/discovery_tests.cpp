@@ -1878,6 +1878,27 @@ void TestStereoEngine() {
     a.Put(right + 0x44, std::array<std::int32_t, 4>{3360, 0, 4320, 720});
     CHECK((FindEyeRects(a, left, right, 0x400, 2560, 720, 2560) == std::array<std::int32_t, 4>{800, 0, 1760, 720}));
 
+    // Whose exposure a view has: the third place its state is in, and never one of the view behind it.
+    const std::uintptr_t views = object(0x800), others = object(0x800), ours = object(0x40), theirs = object(0x40);
+    const auto states = [&](std::initializer_list<std::size_t> at) {
+        for (std::size_t i = 0; i < 0x800; i += 8) a.Put(views + i, std::uintptr_t{0}), a.Put(others + i, std::uintptr_t{0});
+        for (const std::size_t i : at) a.Put(views + i, ours), a.Put(others + i, theirs);
+        return FindExposure(a, views, ours, others, theirs, 0x800);
+    };
+    CHECK(!states({0x8, 0x120}));
+    CHECK(states({0x8, 0x120, 0x3F8}) == std::optional<std::size_t>{0x3F8});
+    CHECK(!states({0x8, 0x120, 0x408, 0x520}));
+    CHECK(states({0x8, 0x120, 0x3F8, 0x408, 0x520, 0x7F8}) == std::optional<std::size_t>{0x3F8});
+    // One that only one of the two has there.
+    states({0x8, 0x120});
+    a.Put(views + 0x3F8, ours);
+    CHECK(!FindExposure(a, views, ours, others, theirs, 0x800));
+    a.Put(others + 0x3F8, ours);
+    CHECK(!FindExposure(a, views, ours, others, theirs, 0x800));
+    // The view state itself, by the reference a player has and by an array of them.
+    a.Put(second + 0x100, held);
+    CHECK((ViewStateSlot{0x100, true}.Of(a, second) == a.Ptr(held + 8)) && (ViewStateSlot{0x18, false}.Of(a, held) == held));
+
     // A render target's resource, with the overload that takes a graph first or none.
     const std::uintptr_t resource = object(0x100), rhi = object(0x80);
     a.Put(resource + 0x20, rhi);

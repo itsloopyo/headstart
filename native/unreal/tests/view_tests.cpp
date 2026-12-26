@@ -1474,6 +1474,27 @@ void TestLooks() {
     CHECK(looked == 600);
 }
 
+void TestSamePlace() {
+    using Now = eyes::SamePlace::Now;
+    eyes::SamePlace p;
+    const auto look = [&](std::optional<std::size_t> at, int times) {
+        Now now = Now::Looking;
+        for (int i = 0; i < times && p.Looks(); ++i) now = p.Look(at);
+        return now;
+    };
+    // Eight in a row, that neither another place nor a view without one comes between.
+    CHECK(look(0x100, 7) == Now::Looking && look(0x200, 7) == Now::Looking && look({}, 1) == Now::Looking && look(0x100, 7) == Now::Looking && !p.At());
+    CHECK(look(0x100, 1) == Now::Found && p.At() == std::optional<std::size_t>{0x100} && !p.Looks());
+    // An engine that has none is not looked through for good, and a menu that has none for a while is no such engine.
+    p = {};
+    CHECK(look({}, 600) == Now::Looking && look(0x100, 8) == Now::Found);
+    p = {};
+    CHECK(look({}, 1199) == Now::Looking && look({}, 1) == Now::GivenUp && !p.Looks() && !p.At());
+    // Found with the last look is found.
+    p = {};
+    CHECK(look({}, 1192) == Now::Looking && look(0x100, 8) == Now::Found && p.At());
+}
+
 void TestSettledSize() {
     eyes::SettledSize s;
     CHECK(!s.Is(1280, 720, 5000) && !s.Is(1280, 720, 5299) && s.Is(1280, 720, 5300) && s.Is(1280, 720, 9000));
@@ -1750,6 +1771,7 @@ int main() {
     uht::test::Run("TestFlatFor", [] { TestFlatFor(); });
     uht::test::Run("TestDrawLooks", [] { TestDrawLooks(); });
     uht::test::Run("TestLooks", [] { TestLooks(); });
+    uht::test::Run("TestSamePlace", [] { TestSamePlace(); });
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });

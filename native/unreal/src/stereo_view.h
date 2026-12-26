@@ -203,6 +203,7 @@ private:
     void LookForLens();
     void SetLens(const std::array<std::uintptr_t, 3>& handed);
     void CheckViews(std::uintptr_t left, std::uintptr_t right);
+    void ShareExposure(std::uintptr_t left, std::uintptr_t right);
     void CheckBarriers();
     float Get(const wchar_t* name) override;
     void Set(const wchar_t* name, float value) override;
@@ -332,6 +333,7 @@ private:
         int misses = 0;
     };
     std::array<Checked, 2> checked_{};
+    SamePlace exposure_;  // where a view says whose exposure it has
     int fresh_ = 0;            // frames for which the right eye's view state is still new
     // The frame being drawn.
     std::optional<std::size_t> slot_;   // nothing for a flat one

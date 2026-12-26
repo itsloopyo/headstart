@@ -96,6 +96,15 @@ std::optional<std::array<std::int32_t, 4>> FindEyeRects(const Memory& mem, std::
     return narrowest;
 }
 
+std::optional<std::size_t> FindExposure(const Memory& mem, std::uintptr_t left, std::uintptr_t leftState, std::uintptr_t right, std::uintptr_t rightState,
+                                        std::size_t span) {
+    std::vector<std::size_t> at;
+    for (std::size_t i = 0; i + 8 <= span && at.size() < 4; i += 8)
+        if (mem.Ptr(left + i) == leftState && mem.Ptr(right + i) == rightState) at.push_back(i);
+    if (at.size() < 3 || (at.size() == 4 && at[3] - at[2] == at[1] - at[0])) return std::nullopt;
+    return at[2];
+}
+
 std::vector<std::uintptr_t> ObjectsIn(const Memory& mem, const ModuleMap& module, std::uintptr_t object, std::size_t span) {
     std::vector<std::uintptr_t> out;
     for (std::size_t at = 8; at + 8 <= span; at += 8) {

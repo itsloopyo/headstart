@@ -86,6 +86,8 @@ constexpr int kTogether = 30;
 // A view state's exposure is measured by what it was, and settles from a wrong start over seconds. A cut
 // makes it jump to what it measures, so the right eye's is right once a few frames have cut.
 constexpr int kFreshFrames = 8;
+// An FSceneView with all that is in it, and more.
+constexpr std::size_t kWholeView = 0x4000;
 
 // An FString, for a parameter the engine only reads.
 struct EngineString {
@@ -994,6 +996,7 @@ void Stereo::LetGo() {
     target_ = right_ = {};
     if (!PutLensBack() || !PutCalcBack()) return;
     checked_ = {};
+    exposure_ = {};
     if (given_.Off(Wanted())) log::Line("3d: off, and the engine has its own view and viewport back");
 }
 
@@ -1141,6 +1144,7 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
     if (left && right) {
         const auto l = reinterpret_cast<std::uintptr_t>(left), r = reinterpret_cast<std::uintptr_t>(right);
         CheckViews(l, r);
+        ShareExposure(l, r);
         try {
             if (eyeByEye_) eyeByEye_->Next(reinterpret_cast<std::uintptr_t>(family), l, r, RightApart());
         } catch (const std::exception& e) {
@@ -1206,6 +1210,24 @@ void Stereo::CheckViews(std::uintptr_t left, std::uintptr_t right) {
         return;
     }
     log::Line("3d: the eyes' views are %d,%d to %d,%d of their halves, %.2f cm apart", (*rect)[0], (*rect)[1], (*rect)[2], (*rect)[3], separation_);
+}
+
+// Each view state adapts to the light by itself, and what one eye alone sees at its side made it up to half a stop darker or
+// brighter than the other. The engine gives the second eye of a headset the first one's exposure here.
+void Stereo::ShareExposure(std::uintptr_t left, std::uintptr_t right) {
+    const cameraunlock::memory::Memory& mem = *d_.objects.mem;
+    const std::uintptr_t first = viewState_.Of(mem, player_), second = viewState_.Of(mem, kept_.Player());
+    if (!first || !second) return;
+    if (exposure_.Looks()) {
+        const std::size_t apart = left < right ? right - left : left - right;
+        switch (exposure_.Look(ue::FindExposure(mem, left, first, right, second, std::min(apart, kWholeView)))) {
+            case SamePlace::Now::Found: log::Line("3d: both eyes have the left one's exposure (at +0x%zx of a view)", *exposure_.At()); break;
+            case SamePlace::Now::GivenUp: log::Line("3d: each eye adapts to the light by itself, as this engine's views do not say whose exposure they have"); break;
+            case SamePlace::Now::Looking: break;
+        }
+    }
+    // None where the engine draws no post processing.
+    if (const auto at = exposure_.At(); at && mem.Ptr(right + *at) == second) *reinterpret_cast<std::uintptr_t*>(right + *at) = first;
 }
 
 void Stereo::ToRightEye(cu::FVector& location, const cu::FRotator& rotation) const {
