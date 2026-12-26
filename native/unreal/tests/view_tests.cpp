@@ -734,12 +734,15 @@ void TestUnseenScenes() {
     }
     // One that was worked out is asked for as well, and is no such scene.
     eyes::UnseenScenes<4> unseen;
-    unseen.Drawn(1, kRight);
+    unseen.Drawn(1, false);
     unseen.Asked(1);
     CHECK(!unseen.Reuse(1));
-    unseen.Drawn(1, kNone);
+    unseen.Drawn(1, true);
     unseen.Asked(1);
     CHECK(unseen.Reuse(1) && !unseen.Reuse(1));
+    // The game shows something else than the scene, for as long as it likes.
+    unseen.Drawn(1, true);
+    CHECK(!unseen.Reuse(1));
 }
 
 // Each frame with a scene is asked for once for the first time, however many without one went by since the last, and so
@@ -798,24 +801,78 @@ void TestUnderDraw() {
     CHECK(eyes::UnderDraw(Functions{ours, viewport}, draw).empty() && eyes::UnderDraw(Functions{}, draw).empty());
 }
 
+// An upscaler of the engine's, whose vtable begins with its deleting destructor.
+struct FakeUpscaler {
+    const void* const* vtable;
+    int deleted = 0;
+};
+void __fastcall DeleteFake(FakeUpscaler* self, unsigned andFree) { self->deleted += andFree == 1 ? 1 : 100; }
+const void* const g_fakeUpscaler[] = {reinterpret_cast<const void*>(&DeleteFake)};
+
 void TestOneByOne() {
     std::printf("-- each eye as a frame of its own\n");
-    std::uintptr_t views[4] = {11, 22, 0, 0};
-    eyes::FrameViewList list{views, 2, 4};
-    std::vector<std::uintptr_t> drawn;
+    constexpr std::uintptr_t kLeftView = 11, kRightView = 22, kBoth = 77, kRights = 88;
+    constexpr std::size_t kInto = 4, kUpscaler = 0x168 / sizeof(std::uintptr_t);
+    std::uintptr_t views[4] = {kLeftView, kRightView, 0, 0};
+    // A frame of UE 5.7, which begins with a vtable, and what is on the stack after it.
+    std::array<std::uintptr_t, 0x180 / sizeof(std::uintptr_t)> family{};
+    family[0] = reinterpret_cast<std::uintptr_t>(&g_fakeUpscaler);
+    auto& list = *reinterpret_cast<eyes::FrameViewList*>(&family[1]);
+    list = {views, 2, 4};
+    const auto at = reinterpret_cast<std::uintptr_t>(family.data());
+    const std::set<std::size_t> upscalers{0x168, 0x170, 0x178};
+
+    struct Seen {
+        std::uintptr_t view, into, upscaler, other;
+        bool operator==(const Seen&) const = default;
+    };
+    std::vector<Seen> drawn;
+    FakeUpscaler games{g_fakeUpscaler}, given[2] = {{g_fakeUpscaler}, {g_fakeUpscaler}};
     const auto render = [&] {
         CHECK(list.num == 1);
-        drawn.push_back(list.views[0]);
+        drawn.push_back({list.views[0], family[kInto], family[kUpscaler], family[8]});
+        family[kUpscaler] = reinterpret_cast<std::uintptr_t>(&given[drawn.size() - 1]);
+        family[8] = 5;
     };
-    CHECK(eyes::OneByOne(list, 11, 22, render) && drawn == (std::vector<std::uintptr_t>{11, 22}));
-    CHECK(list.num == 2 && list.max == 4 && views[0] == 11 && views[1] == 22);
+    family[kInto] = kBoth;
+    family[kUpscaler + 1] = reinterpret_cast<std::uintptr_t>(&games);
+    CHECK(eyes::OneByOne({at, kLeftView, kRightView, &family[kInto], kRights}, upscalers, render));
+    // The right eye has a target of its own, and no upscaler of the left one's. What else a frame has come by is its own.
+    CHECK(drawn == (std::vector<Seen>{{kLeftView, kBoth, 0, 0}, {kRightView, kRights, 0, 5}}));
+    CHECK(family[kInto] == kBoth && list.num == 2 && list.max == 4 && views[0] == kLeftView && views[1] == kRightView);
+    // The left eye's upscaler is gone, the frame deletes the other at its end, and neither is one the game gave it.
+    CHECK(given[0].deleted == 1 && given[1].deleted == 0 && games.deleted == 0);
+    CHECK(family[kUpscaler] == reinterpret_cast<std::uintptr_t>(&given[1]) && family[kUpscaler + 1] == reinterpret_cast<std::uintptr_t>(&games));
+
+    // Both into one picture, in an engine whose frames have no upscalers.
+    drawn.clear();
+    CHECK(eyes::OneByOne({at, kLeftView, kRightView}, {}, render) && drawn.size() == 2 && drawn[1].view == kRightView && drawn[1].into == kBoth);
+    CHECK(given[0].deleted == 1);
+
     // Another frame's: a second player's view, or one eye's alone.
     drawn.clear();
-    CHECK(!eyes::OneByOne(list, 22, 11, render));
+    CHECK(!eyes::OneByOne({at, kRightView, kLeftView}, {}, render));
     list.num = 1;
-    CHECK(!eyes::OneByOne(list, 11, 22, render));
+    CHECK(!eyes::OneByOne({at, kLeftView, kRightView}, {}, render));
     list.num = 3;
-    CHECK(!eyes::OneByOne(list, 11, 22, render) && drawn.empty() && list.num == 3);
+    CHECK(!eyes::OneByOne({at, kLeftView, kRightView}, {}, render) && drawn.empty() && list.num == 3);
+
+    // The list at a frame's start, with views in it and empty, and after a vtable.
+    eyes::FrameViewList older{views, 2, 4}, none{nullptr, 0, 0};
+    CHECK(&eyes::ViewsOf(reinterpret_cast<std::uintptr_t>(&older)) == &older);
+    CHECK(&eyes::ViewsOf(reinterpret_cast<std::uintptr_t>(&none)) == &none);
+    CHECK(&eyes::ViewsOf(at) == &list);
+
+    // What the frame is drawn into, and one that says nothing of it but past its first fields.
+    std::array<std::uintptr_t, 0x100 / sizeof(std::uintptr_t) + 1> fields{};
+    const auto frame = reinterpret_cast<std::uintptr_t>(fields.data());
+    CHECK(!eyes::RenderTargetIn(frame, kBoth));
+    fields[fields.size() - 1] = kBoth;
+    CHECK(!eyes::RenderTargetIn(frame, kBoth));
+    fields[fields.size() - 2] = kBoth;
+    CHECK(eyes::RenderTargetIn(frame, kBoth) == &fields[fields.size() - 2]);
+    fields[4] = kBoth;
+    CHECK(eyes::RenderTargetIn(frame, kBoth) == &fields[4]);
 }
 
 // The game's functions are 100 and up, by hundreds, and everything else is ours.

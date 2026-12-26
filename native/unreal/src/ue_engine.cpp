@@ -835,6 +835,33 @@ std::set<std::uintptr_t> DirectCallsOf(const cameraunlock::memory::Memory& mem, 
     return found;
 }
 
+std::set<std::size_t> FieldsDeleted(const std::vector<std::uint8_t>& b) {
+    // test rcx,rcx; je; mov rax,[rcx]; mov edx,1; call [rax], after mov rcx,[register+disp32]
+    constexpr std::array<std::uint8_t, 4> kTest{0x48, 0x85, 0xC9, 0x74};
+    constexpr std::array<std::uint8_t, 10> kDelete{0x48, 0x8B, 0x01, 0xBA, 1, 0, 0, 0, 0xFF, 0x10};
+    constexpr std::size_t kLoad = 7, kJump = kTest.size() + 1, kWhole = kLoad + kJump + kDelete.size();
+    std::set<std::size_t> found;
+    for (std::size_t i = 0; i + kWhole <= b.size(); ++i) {
+        const bool load = (b[i] == 0x48 || b[i] == 0x49) && b[i + 1] == 0x8B && (b[i + 2] & 0xF8) == 0x88 && (b[i + 2] & 7) != 4;
+        if (load && std::equal(kTest.begin(), kTest.end(), b.begin() + i + kLoad) &&
+            std::equal(kDelete.begin(), kDelete.end(), b.begin() + i + kLoad + kJump))
+            found.insert(U32(b, i + 3));
+    }
+    return found;
+}
+
+std::set<std::size_t> UpscalersOfFrame(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code,
+                                       const cameraunlock::memory::ModuleMap& module, std::uintptr_t draw) {
+    std::set<std::size_t> found;
+    for (const std::uintptr_t function : DirectCallsOf(mem, code, module, draw)) {
+        const std::set<std::size_t> fields = FieldsDeleted(FunctionBytes(mem, code, function));
+        if (fields.size() < 3 || fields.size() > 4 || *fields.rbegin() - *fields.begin() != (fields.size() - 1) * sizeof(std::uintptr_t)) continue;
+        if (!found.empty() && found != fields) return {};
+        found = fields;
+    }
+    return found;
+}
+
 std::uintptr_t FindThisCall(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module, std::uintptr_t thunk,
                             const std::set<std::uintptr_t>& helpers, std::string& why) {
     if (!module.InCode(thunk) || code.PartAt(StartOf(code, thunk)).end == 0) {

@@ -110,6 +110,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/stereo_view.cpp
         src/stereo_detour.cpp
         src/eye_by_eye.cpp
+        src/eye_copy.cpp
         src/headset.cpp
         src/headset_effects.cpp
     )

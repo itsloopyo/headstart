@@ -42,11 +42,12 @@ std::optional<std::size_t> FindSize(const cameraunlock::memory::Memory& mem, std
 // in reals of `real` bytes. Reversed or not, off centre or not.
 std::optional<std::array<double, 2>> FindProjection(const cameraunlock::memory::Memory& mem, std::uintptr_t view, std::size_t span, std::size_t real);
 
-// The rectangle (left, top, right, bottom) two views draw into, side by side in a picture of two
-// screens `width` by `height`: where the second's is the first's, `width` further right. A view has the
-// part of the screen it is given and the part its camera's own shape leaves it, and this is the narrower.
+// The rectangle (left, top, right, bottom) two views draw into, each in a screen of `width` by `height` that starts `apart`
+// further right for the second: `width` in one picture of both, 0 where each has its own. A view has the part of the screen
+// it is given and the part its camera's own shape leaves it, and this is the narrower. Where each has its own, only one in
+// the middle of it is told from other numbers.
 std::optional<std::array<std::int32_t, 4>> FindEyeRects(const cameraunlock::memory::Memory& mem, std::uintptr_t left, std::uintptr_t right,
-                                                        std::size_t span, std::int32_t width, std::int32_t height);
+                                                        std::size_t span, std::int32_t width, std::int32_t height, std::int32_t apart);
 
 // The pointers in the first `span` bytes at `object` past its own vtable, to objects with a vtable in the module.
 std::vector<std::uintptr_t> ObjectsIn(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::ModuleMap& module, std::uintptr_t object, std::size_t span);

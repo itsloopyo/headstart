@@ -25,6 +25,7 @@
 
 #include "discovery.h"
 #include "eye_by_eye.h"
+#include "eye_copy.h"
 #include "headset.h"
 #include "headset_effects.h"
 #include "headset_math.h"
@@ -42,6 +43,10 @@
 // the left half from where the game's camera is, and the right half from Separation to its right with
 // a view state of its own. The canvas Draw was given is left as it is, so the HUD still goes to the
 // back buffer, where SplitD3D11 takes it into a layer by itself.
+//
+// A game whose profile says so has each eye drawn as a frame of its own (eye_by_eye.h). In Unreal 5 the right eye's then
+// goes into a render target of its own, with its view at the left edge of that as the left eye's is, and is copied into the
+// right half of the picture of both (eye_copy.h).
 //
 // While a VR headset is on, the same two views are the player's own eyes inside the game (headset.h): of the
 // headset's size and not the window's, each from its own place, and with its own edges, which the engine's
@@ -61,6 +66,8 @@ struct AimedAt {
 using AimFn = std::function<std::optional<AimedAt>(double scaleX, double scaleY)>;
 
 enum class Eye { None, Left, Right };
+
+struct StandInViewport;
 
 class Stereo : private EngineSettings {
 public:
@@ -156,6 +163,7 @@ private:
     bool Refused();
     void MissedFrame(const std::string& why);
     void Judge(std::optional<std::size_t> slot);
+    void Together();
     // A function to take: by its entry in the player's vtable, or, where it is not virtual, in its own code.
     struct Place {
         std::size_t detour;
@@ -179,10 +187,16 @@ private:
     std::uintptr_t NewTarget(std::uintptr_t outer, std::int32_t width, std::int32_t height, std::uint8_t format);
     void MakeTarget(int width, int height);
     void LookForTexture();
+    // Whether the engine has made the texture of `target`, the one that `is` it, which is then in it.
+    bool Holds(Target& target, const std::function<bool(std::uintptr_t)>& is);
     bool WatchTexture(std::uintptr_t rhi);
     void Unwatch();
     bool Splits();
     void* StandIn(int slot, void* viewport);
+    void Stand(StandInViewport& s, void* viewport, const ue::HeldTexture& texture, std::array<std::int32_t, 2> size);
+    // Where the right eye's view begins, as a share of the width of the picture it is worked out for.
+    double RightAt() const { return copy_ ? 0 : 0.5; }
+    EyeByEye::Apart RightApart();
     std::optional<std::array<double, 2>> PerspectiveOf(const void* view) const;
     void* Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
     void* CalcEye(Eye eye, const std::function<void*()>& calc);
@@ -198,7 +212,7 @@ private:
     void Command(const std::wstring& line);
     bool DrawsHdr();
     void HoldSettings();
-    bool GiveSizeBack();
+    bool GiveEyeByEyeBack();
     Share ShareNow() const;
     void SetShare(const Share& s);
     void SwapViewStates();
@@ -240,6 +254,8 @@ private:
     SlotsComing coming_;         // and those of the frames it is ahead by
     std::array<std::atomic<bool>, kSlots> wipes_{};  // by slot: the engine wipes the back buffer before that frame's HUD
     Frames<kSlots> frames_;
+    UnseenScenes<kSlots> together_;  // eye by eye, those with a scene whose eyes did not come one by one
+    int togethers_ = 0;              // how many in a row
     Originals<kCalcDetours> calcs_;
     Originals<kLensDetours> lenses_;
     Candidates<kCalcDetours> candidates_;  // game thread only
@@ -289,15 +305,17 @@ private:
     Waiting waiting_;
     unsigned sinceSettings_ = 0;
     int unanswered_ = 0;     // calls to LetGo in a row with no world to ask the engine from
-    bool saidStuck_ = false;
+    bool saidStuck_ = false, saidCanvas_ = false;
     ue::ViewStateSlot viewState_;
     KeptObjects kept_;
     Given given_;
     Target target_;
+    Target right_;  // the right eye's own picture, where copy_ brings it to the other
     HeldSettings held_;
     HeldSettings pace_;
     std::optional<EyeByEye> eyeByEye_;
-    HeldSettings grows_;
+    std::optional<EyeCopy> copy_;
+    HeldSettings grows_, apart_;
     bool grew_ = false;  // the same, of an engine that does not say what its settings are
     unsigned sincePace_ = 0;
     unsigned sinceMenu_ = 0;

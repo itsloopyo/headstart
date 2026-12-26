@@ -83,13 +83,15 @@ std::optional<std::array<double, 2>> FindProjection(const Memory& mem, std::uint
 }
 
 std::optional<std::array<std::int32_t, 4>> FindEyeRects(const Memory& mem, std::uintptr_t left, std::uintptr_t right, std::size_t span,
-                                                        std::int32_t width, std::int32_t height) {
+                                                        std::int32_t width, std::int32_t height, std::int32_t apart) {
     std::optional<std::array<std::int32_t, 4>> narrowest;
     for (std::size_t at = 0; at + 16 <= span; at += 4) {
         const auto l = mem.Or0<std::array<std::int32_t, 4>>(left + at);
         const bool rect = l[0] >= 0 && l[1] >= 0 && l[2] <= width && l[3] <= height && l[2] - l[0] >= width / 4 && l[3] - l[1] >= height / 4;
-        if (!rect || (narrowest && l[2] - l[0] >= (*narrowest)[2] - (*narrowest)[0])) continue;
-        if (mem.Or0<std::array<std::int32_t, 4>>(right + at) == std::array<std::int32_t, 4>{l[0] + width, l[1], l[2] + width, l[3]}) narrowest = l;
+        // Four numbers that are the same in both and no rectangle of the picture would do otherwise.
+        const bool middle = apart || (std::abs(l[0] + l[2] - width) <= 1 && std::abs(l[1] + l[3] - height) <= 1);
+        if (!rect || !middle || (narrowest && l[2] - l[0] >= (*narrowest)[2] - (*narrowest)[0])) continue;
+        if (mem.Or0<std::array<std::int32_t, 4>>(right + at) == std::array<std::int32_t, 4>{l[0] + apart, l[1], l[2] + apart, l[3]}) narrowest = l;
     }
     return narrowest;
 }

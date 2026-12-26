@@ -1855,19 +1855,25 @@ void TestStereoEngine() {
     a.Put(right + 0x208, std::array<double, 16>{0.5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 10, 0});
     const auto wide = FindProjection(a, right, 0x400, 8);
     CHECK(wide && (*wide)[0] == 0.5 && (*wide)[1] == 1);
-    CHECK(!FindEyeRects(a, left, right, 0x400, 1280, 720));
+    CHECK(!FindEyeRects(a, left, right, 0x400, 1280, 720, 1280));
     a.Put(left + 0x24, std::array<std::int32_t, 4>{0, 40, 1280, 680});
     a.Put(right + 0x24, std::array<std::int32_t, 4>{0, 40, 1280, 680});
-    CHECK(!FindEyeRects(a, left, right, 0x400, 1280, 720));
+    CHECK(!FindEyeRects(a, left, right, 0x400, 1280, 720, 1280));
+    CHECK((FindEyeRects(a, left, right, 0x400, 1280, 720, 0) == std::array<std::int32_t, 4>{0, 40, 1280, 680}));
+    // Four numbers that are the same in both by chance, and as large as a rectangle that would do.
+    a.Put(left + 0x60, std::array<std::int32_t, 4>{0, 0, 640, 500});
+    a.Put(right + 0x60, std::array<std::int32_t, 4>{0, 0, 640, 500});
+    CHECK((FindEyeRects(a, left, right, 0x400, 1280, 720, 0) == std::array<std::int32_t, 4>{0, 40, 1280, 680}));
     a.Put(right + 0x24, std::array<std::int32_t, 4>{1280, 40, 2560, 680});
-    CHECK((FindEyeRects(a, left, right, 0x400, 1280, 720) == std::array<std::int32_t, 4>{0, 40, 1280, 680}));
+    CHECK(!FindEyeRects(a, left, right, 0x400, 1280, 720, 0));
+    CHECK((FindEyeRects(a, left, right, 0x400, 1280, 720, 1280) == std::array<std::int32_t, 4>{0, 40, 1280, 680}));
     // A camera kept to 4:3 on a 32:9 screen, after the whole screen it was given.
     a.Put(left + 0x24, std::array<std::int32_t, 4>{0, 0, 2560, 720});
     a.Put(right + 0x24, std::array<std::int32_t, 4>{2560, 0, 5120, 720});
-    CHECK((FindEyeRects(a, left, right, 0x400, 2560, 720) == std::array<std::int32_t, 4>{0, 0, 2560, 720}));
+    CHECK((FindEyeRects(a, left, right, 0x400, 2560, 720, 2560) == std::array<std::int32_t, 4>{0, 0, 2560, 720}));
     a.Put(left + 0x44, std::array<std::int32_t, 4>{800, 0, 1760, 720});
     a.Put(right + 0x44, std::array<std::int32_t, 4>{3360, 0, 4320, 720});
-    CHECK((FindEyeRects(a, left, right, 0x400, 2560, 720) == std::array<std::int32_t, 4>{800, 0, 1760, 720}));
+    CHECK((FindEyeRects(a, left, right, 0x400, 2560, 720, 2560) == std::array<std::int32_t, 4>{800, 0, 1760, 720}));
 
     // A render target's resource, with the overload that takes a graph first or none.
     const std::uintptr_t resource = object(0x100), rhi = object(0x80);
@@ -3457,6 +3463,51 @@ void TestThisCalls() {
     CHECK(ue::DirectCalls({0x48, 0xB8, 0xE8, 1, 0, 0, 0, 0, 0, 0, 0xC3}, kBegin).empty());
 }
 
+// As Unreal 5's ~FSceneViewFamilyContext does: mov rcx,[rbx+at]; test rcx,rcx; je; mov rax,[rcx]; mov edx,1; call [rax].
+void AddDelete(std::vector<std::uint8_t>& b, std::uint32_t at, std::uint8_t andFree = 1) {
+    for (const int byte : {0x48, 0x8B, 0x8B}) b.push_back(static_cast<std::uint8_t>(byte));
+    for (int i = 0; i < 4; ++i) b.push_back(static_cast<std::uint8_t>(at >> (8 * i)));
+    for (const int byte : {0x48, 0x85, 0xC9, 0x74, 0x0A, 0x48, 0x8B, 0x01, 0xBA, int{andFree}, 0, 0, 0, 0xFF, 0x10}) b.push_back(static_cast<std::uint8_t>(byte));
+}
+
+void TestUpscalersOfFrame() {
+    std::printf("-- where an engine's frame has its upscalers\n");
+    using Fields = std::set<std::size_t>;
+    std::vector<std::uint8_t> b;
+    CHECK(ue::FieldsDeleted(b).empty());
+    AddDelete(b, 0x168), AddDelete(b, 0x170);
+    b.push_back(0xC3);
+    CHECK(ue::FieldsDeleted(b) == (Fields{0x168, 0x170}));
+    b.clear();
+    AddDelete(b, 0x168, 0);  // without giving its memory back
+    CHECK(ue::FieldsDeleted(b).empty());
+
+    Arena a;
+    const auto deletes = [&](std::initializer_list<std::uint32_t> fields) {
+        std::vector<std::uint8_t> code;
+        for (const std::uint32_t at : fields) AddDelete(code, at);
+        code.push_back(0xC3);
+        return a.Function(code);
+    };
+    const auto upscalers = [&](std::initializer_list<std::uintptr_t> called) {
+        const std::uintptr_t draw = a.Function(std::vector<std::uint8_t>(called.size() * 5 + 1, 0x90));
+        std::uintptr_t at = draw;
+        for (const std::uintptr_t to : called) {
+            a.Put(at, std::uint8_t{0xE8});
+            a.Put(at + 1, static_cast<std::int32_t>(to - (at + 5)));
+            at += 5;
+        }
+        return ue::UpscalersOfFrame(a, a, a.module, draw);
+    };
+    const std::uintptr_t frames = deletes({0x168, 0x170, 0x178}), older = deletes({0x120, 0x128, 0x130, 0x138});
+    const std::uintptr_t two = deletes({0x168, 0x170}), apart = deletes({0x108, 0x110, 0x130}), many = deletes({0x100, 0x108, 0x110, 0x118, 0x120});
+    CHECK(upscalers({two, frames, apart, many}) == (Fields{0x168, 0x170, 0x178}));
+    CHECK(upscalers({older}) == (Fields{0x120, 0x128, 0x130, 0x138}));
+    CHECK(upscalers({frames, deletes({0x168, 0x170, 0x178})}) == (Fields{0x168, 0x170, 0x178}));
+    CHECK(upscalers({frames, older}).empty());
+    CHECK(upscalers({two, apart, many}).empty() && upscalers({}).empty());
+}
+
 void TestGettersOf() {
     std::printf("-- the engine's way to its renderer\n");
     constexpr std::uintptr_t kBegin = 0x140001000, kRenderer = kBegin + 0x900, kOther = kBegin + 0xA00;
@@ -4518,6 +4569,7 @@ int main() {
     Run("TestMovieReticle", [] { TestMovieReticle(); });
     Run("TestThisCalls", [] { TestThisCalls(); });
     Run("TestGettersOf", [] { TestGettersOf(); });
+    Run("TestUpscalersOfFrame", [] { TestUpscalersOfFrame(); });
     Run("TestNearClippingPlane", [] { TestNearClippingPlane(); });
     Run("TestObjectHeaderRefusals", [] { TestObjectHeaderRefusals(); });
     Run("TestStructGetter", [] { TestStructGetter(); });

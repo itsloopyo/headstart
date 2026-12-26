@@ -489,7 +489,9 @@ game where it can't be right, and the player sees your reason. In an Unreal 4 or
 while all of them read true, both eyes see the game's one picture. It's for a menu whose background the game changes in
 a way that only suits a single view, such as one it draws mirrored and turns round. Also there, `eye_by_eye = true`
 hands the engine's renderer each eye as a frame of its own. It's for an engine that draws something for the first view of a
-frame only, so that the right eye lacks it. Shadows are then drawn twice, so leave it out where nothing is missing. And
+frame only, so that the right eye lacks it. In Unreal 5 the right eye is then drawn into a picture of its own first, which
+also puts right an effect that is laid over a view as though it began at the left edge of the screen. Shadows are drawn
+twice either way, so leave it out where nothing is missing. And
 `without` there lists paths to components whose meshes are not drawn while 3D or VR is switched on, with those of all
 that is attached to them. A path to an array is not read. It's for something worn on the face, such as a diving mask's
 rim, which is so close that the eyes can't bring their two pictures of it together. In a Mono game `without` lists paths to the

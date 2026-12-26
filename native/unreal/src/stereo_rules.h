@@ -115,9 +115,9 @@ private:
     std::uint64_t rest_ = kRestMs, restsUntil_ = 0, flatSince_ = 0;
 };
 
-// A scene that is drawn in 3D though no view of it was worked out where it should have been. Only the renderer shows
-// that, by asking for the frame's picture, and it does so after the frame was handed to it. So it is known when the
-// frame's slot comes round again.
+// A scene that is drawn in 3D though the frame went by without what should have come of it: no view was worked out where
+// one should have been. Only the renderer shows that there was a scene, by asking for the frame's picture, and it does so
+// after the frame was handed to it. So it is known when the frame's slot comes round again.
 template <std::size_t N>
 class UnseenScenes {
 public:
@@ -126,14 +126,14 @@ public:
     // Game thread: `slot` is for a new frame. Whether the last one in it had such a scene.
     bool Reuse(std::size_t slot) {
         const bool asked = asked_[slot].exchange(false, std::memory_order_relaxed);
-        return std::exchange(viewless_[slot], false) && asked;
+        return std::exchange(without_[slot], false) && asked;
     }
-    // Game thread: the frame in `slot` was handed to the renderer.
-    void Drawn(std::size_t slot, Scene scene) { viewless_[slot] = scene == Scene::None; }
+    // Game thread: the frame in `slot` was handed to the renderer, `without` what should have come of a scene.
+    void Drawn(std::size_t slot, bool without) { without_[slot] = without; }
 
 private:
     std::array<std::atomic<bool>, N> asked_{};
-    std::array<bool, N> viewless_{};
+    std::array<bool, N> without_{};
 };
 
 // The game's frames as they go by, each in 3D in one of N slots or flat.
@@ -170,7 +170,7 @@ public:
         replaced_ = views.Replaced();
         const Scene scene = views.Result();
         if (slot) {
-            unseen_.Drawn(*slot, scene);
+            unseen_.Drawn(*slot, scene == Scene::None);
             return trust_.Stereo(scene, now) ? After::Stops : After::Nothing;
         }
         if (trust_.Draws()) return After::Nothing;

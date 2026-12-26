@@ -8,6 +8,7 @@
 #include <format>
 #include <set>
 #include <stdexcept>
+#include <utility>
 
 #include <cameraunlock/logging/file_log.h>
 
@@ -24,7 +25,6 @@ constexpr const char* kName = "the renderer's BeginRenderingViewFamily";
 // IRendererModule's first function, after the eight that every module of the engine has (ABZU, 4.12).
 constexpr std::uint8_t kBeginRendering = 0x40;
 constexpr int kFrames = 24;
-constexpr int kMissed = 300;
 
 EyeByEye* g_eyeByEye = nullptr;
 
@@ -47,29 +47,32 @@ void EyeByEye::Find() {
         if (found = ue::CallsOnGlobals(mem_, code_, code_.Map(), root, kBeginRendering); !found.empty()) break;
     if (found.size() != 1)
         throw std::runtime_error(std::format("{} functions look like the one that takes a frame to the engine's renderer, where one is expected", found.size()));
+    for (const std::uintptr_t root : inside)
+        if (upscalers_ = ue::UpscalersOfFrame(mem_, code_, code_.Map(), root); !upscalers_.empty()) break;
     engines_ = reinterpret_cast<RenderFn>(DetourInPlace(*found.begin(), reinterpret_cast<void*>(&RenderDetour), 0, kName));
     function_ = *found.begin();
 }
 
-void EyeByEye::Next(std::uintptr_t family, std::uintptr_t left, std::uintptr_t right) {
+void EyeByEye::Next(std::uintptr_t family, std::uintptr_t left, std::uintptr_t right, Apart apart) {
     if (!function_) Find();
     if (!on_) {
         if (const std::string why = SwitchInPlace(function_, true, kName); !why.empty()) throw std::runtime_error(why);
         on_ = true;
     }
-    family_ = family, left_ = left, right_ = right;
+    std::uintptr_t* into = nullptr;
+    if (apart.right) {
+        if (upscalers_.empty()) throw std::runtime_error("where the engine's frame has its upscalers was not found");
+        into = RenderTargetIn(family, apart.both);
+        if (!into) throw std::runtime_error("the engine's frame does not say what it is drawn into");
+    }
+    after_ = std::move(apart.after);
+    frame_ = {family, left, right, into, apart.right};
 }
 
-void EyeByEye::Over() {
-    if (!family_) return;
-    family_ = 0;
-    if (++missed_ == kMissed)
-        log::Line("stereo: %d frames with two eyes have not come to the engine's renderer through RVA 0x%llx, so the right eye may lack what the engine draws once",
-                  kMissed, static_cast<unsigned long long>(function_ - code_.Map().base));
-}
+bool EyeByEye::Over() { return !std::exchange(frame_.family, 0); }
 
 std::string EyeByEye::LetGo() {
-    family_ = 0;
+    frame_.family = 0;
     if (!on_) return {};
     std::string why = SwitchInPlace(function_, false, kName);
     on_ = !why.empty();
@@ -79,15 +82,12 @@ std::string EyeByEye::LetGo() {
 void __fastcall EyeByEye::RenderDetour(void* module, void* canvas, std::uintptr_t family) {
     EyeByEye& e = *g_eyeByEye;
     const auto render = [&] { e.engines_(module, canvas, family); };
-    if (family && family == e.family_ && OneByOne(*reinterpret_cast<FrameViewList*>(family), e.left_, e.right_, render)) {
-        e.family_ = 0;
-        e.missed_ = 0;
-        if (!std::exchange(e.said_, true))
-            log::Line("stereo: each eye is a frame of its own to the engine's renderer (RVA 0x%llx)",
-                      static_cast<unsigned long long>(e.function_ - e.code_.Map().base));
-        return;
-    }
-    render();
+    if (!family || family != e.frame_.family || !OneByOne(e.frame_, e.upscalers_, render)) return render();
+    e.frame_.family = 0;
+    if (e.after_) e.after_();
+    if (!std::exchange(e.said_, true))
+        log::Line("stereo: each eye is a frame of its own to the engine's renderer (RVA 0x%llx)",
+                  static_cast<unsigned long long>(e.FunctionRva()));
 }
 
 }  // namespace uht::eyes

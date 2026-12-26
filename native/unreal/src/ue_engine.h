@@ -155,6 +155,15 @@ std::uintptr_t FirstGlobal(const std::vector<std::uint8_t>& bytes, std::uintptr_
 std::set<std::uintptr_t> CallsOnGlobals(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code,
                                         const cameraunlock::memory::ModuleMap& module, std::uintptr_t function, std::uint8_t offset);
 
+// Where in an object code in `bytes` deletes what the object holds, through the vtable of each: if (p) delete p. 64-bit code.
+std::set<std::size_t> FieldsDeleted(const std::vector<std::uint8_t>& bytes);
+
+// Where an engine's frame holds the upscalers it was given, which it deletes at its end: three fields side by side in Unreal
+// 5.4 to 5.7, and one more in 5.8. `draw` is the function that has the frame on its stack. Empty where it calls none that
+// deletes such fields, or two that do not delete the same.
+std::set<std::size_t> UpscalersOfFrame(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code,
+                                       const cameraunlock::memory::ModuleMap& module, std::uintptr_t draw);
+
 // The one function in the game's code a reflected native function's thunk
 // `thunk` calls on its object, less `helpers` (what other natives' thunks of
 // the class also call on theirs: a check every one runs). 0 with `why`.
