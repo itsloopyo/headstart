@@ -207,6 +207,7 @@ namespace UniversalHeadTracking.Unity
                 _stereo.Composer = composer;
                 _stereo.PerEye = _perEye;
                 _stereo.FarLayer = c => _players.Exists(p => p.Rig.OnlyTurns(c));
+                _stereo.AddIntoTextures = to => _players.ForEach(p => p.Rig.AddIntoTextures(to));
             }
             _vr = new Vr(transform, _types, RefuseVr) { Composer = composer, PerEye = _perEye, Centred = _profile.Vr.Centred };
             _hudCamerasNow = HudCameras;

@@ -97,6 +97,9 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Cameras the profile turns with the head and never moves: a sky at a scale of its own.</summary>
         public Func<Camera, bool> FarLayer = _ => false;
 
+        /// <summary>Adds the cameras posed with the head that draw into textures the scene is made from.</summary>
+        public Action<List<Camera>> AddIntoTextures = _ => { };
+
         private Stereo(StereoSection section, Transform under, TypeIndex types, StereoPictures pictures)
         {
             _under = under;
@@ -182,6 +185,7 @@ namespace UniversalHeadTracking.Unity
             int scene = _composed || !_screen.HasDepth ? 0 : layers.Scene == 0 || _pipeline == null ? layers.Scene : _screen.All.Count;
             if (!_composed)
             {
+                if (scene > 0 && _pipeline == null) AddIntoTextures(_scene);
                 _scene.AddRange(_screen.All.GetRange(0, scene));
                 _hud.AddRange(_screen.All.GetRange(scene, _screen.All.Count - scene));
             }

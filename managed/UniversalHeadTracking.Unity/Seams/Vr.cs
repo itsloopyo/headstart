@@ -368,20 +368,13 @@ namespace UniversalHeadTracking.Unity
             if (_screen.Rests && _stackedHud.Count == 0 && cameras.Contains(_screen.Clear)) RenderTextures.ClearScreen();
         }
 
-        // Those that draw into textures come first, as in Unity's own frame, whatever their depths: the scene has their pictures in it.
         private void CollectViews(CameraRig rig, int scene)
         {
             _views.Clear();
             _toScreen.Clear();
             if (scene == 0) return;
-            foreach (Camera c in Camera.allCameras)
-            {
-                if (c.targetTexture == null || !rig.Tracks(c)) continue;
-                int at = _views.Count;
-                while (at > 0 && _views[at - 1].depth > c.depth) at--;
-                _views.Insert(at, c);
-                _toScreen.Add(false);
-            }
+            rig.AddIntoTextures(_views);
+            foreach (Camera c in _views) _toScreen.Add(false);
             for (int i = 0; i < scene; i++)
             {
                 if (_stackedHud.Contains(_screen.All[i])) continue;

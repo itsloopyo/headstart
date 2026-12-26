@@ -572,6 +572,21 @@ namespace UniversalHeadTracking.Unity.Runtime
             return _mirrors.Contains(cam);
         }
 
+        /// <summary>
+        /// Adds the cameras drawn with the head pose whose pictures go into textures, in the order they draw. The scene has
+        /// those pictures in it, so each eye needs its own of them, drawn first.
+        /// </summary>
+        internal void AddIntoTextures(List<Camera> to)
+        {
+            foreach (Camera c in Camera.allCameras)
+            {
+                if (c.targetTexture == null || !Tracks(c)) continue;
+                int at = to.Count;
+                while (at > 0 && to[at - 1].depth > c.depth) at--;
+                to.Insert(at, c);
+            }
+        }
+
         private void CollectMirrors()
         {
             if (_mirrorsFrame == Time.frameCount) return;
