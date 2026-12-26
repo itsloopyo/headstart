@@ -58,8 +58,9 @@ struct Gpu12 {
         kept.push_back(list);
         Finish();
     }
-    void Finish() {
-        Must(queue->Signal(fence.Get(), ++done), "Signal");
+    void Finish() { Finish(queue.Get()); }
+    void Finish(ID3D12CommandQueue* on) {
+        Must(on->Signal(fence.Get(), ++done), "Signal");
         Must(fence->SetEventOnCompletion(done, nullptr), "SetEventOnCompletion");
     }
     ComPtr<ID3D12Resource> Buffer(UINT64 size, D3D12_HEAP_TYPE type) {

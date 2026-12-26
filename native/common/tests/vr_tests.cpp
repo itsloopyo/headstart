@@ -1049,6 +1049,9 @@ void TestNewSwapChain12() {
     // What shows the pictures is still the one made for the first queue.
     overlay.queue = other.Get();
     CHECK(present(second.Get()) && present(second.Get()) && cleared == 4 && clearedOn == other.Get());
+    // As a game waits before it lets go of a swap chain.
+    game.Finish();
+    game.Finish(other.Get());
 
     uht::view::FollowD3D12(nullptr);
     overlay.initialized = false;
