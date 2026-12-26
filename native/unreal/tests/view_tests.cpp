@@ -23,6 +23,7 @@
 #include "body_copy_flag.h"
 #include "body_copy_map.h"
 #include "body_copy_tries.h"
+#include "com_object.h"
 #include "eye_by_eye.h"
 #include "first_person_hide.h"
 #include "first_person_hold.h"
@@ -34,6 +35,8 @@
 #include "steering_view.h"
 #include "view_scene.h"
 #include "weapon_view_fov.h"
+
+#include <cameraunlock/memory/process_memory.h>
 
 using namespace uht;
 using namespace uht::view;
@@ -1725,6 +1728,30 @@ void TestEntriesPutBack() {
     CHECK((put({odd}) == std::vector<std::uintptr_t>{odd}));
 }
 
+// The Outer Worlds ended as 3D came on: Direct3D's own data has a value that points into Direct3D, and it was called as an object.
+void TestObjectOf() {
+    struct Object {
+        virtual void First() {}
+        virtual void Second() {}
+        virtual void Third() {}
+    } object;
+    static const std::array<std::uintptr_t, 4> kNoFunctions{1, 2, 3, 4};
+    const std::uintptr_t data = reinterpret_cast<std::uintptr_t>(kNoFunctions.data());
+    static const std::uintptr_t kCode = reinterpret_cast<std::uintptr_t>(&TestSamePlace);
+    static const std::array<std::uintptr_t, 3> kTwoFunctions{kCode, kCode, data};
+    const std::uintptr_t two = reinterpret_cast<std::uintptr_t>(kTwoFunctions.data()), none = 0;
+    const cameraunlock::memory::ProcessMemory mem;
+    constexpr const wchar_t* kThis[] = {nullptr};
+    constexpr const wchar_t* kOther[] = {L"kernel32.dll"};
+    const auto is = [&](const void* p, const auto& modules) { return com::IsObjectOf(mem, reinterpret_cast<std::uintptr_t>(p), modules); };
+    CHECK(is(&object, kThis));
+    CHECK(!is(&object, kOther));
+    CHECK(!is(&data, kThis));
+    CHECK(!is(&two, kThis));
+    CHECK(!is(&none, kThis));
+    CHECK(!is(nullptr, kThis));
+}
+
 }  // namespace
 
 int main() {
@@ -1780,6 +1807,7 @@ int main() {
     uht::test::Run("TestDrawLooks", [] { TestDrawLooks(); });
     uht::test::Run("TestLooks", [] { TestLooks(); });
     uht::test::Run("TestSamePlace", [] { TestSamePlace(); });
+    uht::test::Run("TestObjectOf", [] { TestObjectOf(); });
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });

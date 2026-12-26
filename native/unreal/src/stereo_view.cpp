@@ -16,6 +16,7 @@
 #include <cameraunlock/unreal/ue_object_sweep.h>
 
 #include "aim_marker_overlay.h"
+#include "com_object.h"
 #include "feature_log.h"
 #include "paths.h"
 #include "stereo_detour.h"
@@ -112,18 +113,11 @@ std::array<StandInViewport, stereo::PresenterD3D11::kSlots + headset::Headset::k
 constexpr const wchar_t* kDirect3D11[] = {L"d3d11.dll"};
 constexpr const wchar_t* kDirect3D12[] = {L"D3D12Core.dll", L"d3d12.dll", L"d3d12SDKLayers.dll"};
 
-template <std::size_t N>
-bool In(const wchar_t* const (&modules)[N], std::uintptr_t vtable) {
-    MEMORY_BASIC_INFORMATION info{};
-    if (!VirtualQuery(reinterpret_cast<const void*>(vtable), &info, sizeof info) || !info.AllocationBase) return false;
-    return std::ranges::any_of(modules, [&](const wchar_t* m) { return info.AllocationBase == static_cast<void*>(GetModuleHandleW(m)); });
-}
-
 // The Direct3D 11 texture of `width` x `height` an engine texture at `rhi` holds.
 ComPtr<ID3D11Texture2D> TextureIn(const cameraunlock::memory::Memory& mem, std::uintptr_t rhi, int width, int height) {
     for (std::size_t at = 8; at < kResourceSpan; at += 8) {
         const std::uintptr_t p = mem.Ptr(rhi + at);
-        if (!cameraunlock::memory::PlausiblePtr(p) || !mem.Ptr(p) || !In(kDirect3D11, mem.Ptr(p))) continue;
+        if (!com::IsObjectOf(mem, p, kDirect3D11)) continue;
         ComPtr<ID3D11Texture2D> texture;
         if (FAILED(reinterpret_cast<IUnknown*>(p)->QueryInterface(IID_PPV_ARGS(&texture)))) continue;
         D3D11_TEXTURE2D_DESC desc;
@@ -140,7 +134,7 @@ ComPtr<ID3D12Resource> ResourceIn(const cameraunlock::memory::Memory& mem, std::
         if (!cameraunlock::memory::PlausiblePtr(holder)) continue;
         for (std::size_t at = 8; at < kResourceSpan; at += 8) {
             const std::uintptr_t p = mem.Ptr(holder + at);
-            if (!cameraunlock::memory::PlausiblePtr(p) || !mem.Ptr(p) || !In(kDirect3D12, mem.Ptr(p))) continue;
+            if (!com::IsObjectOf(mem, p, kDirect3D12)) continue;
             ComPtr<ID3D12Resource> resource;
             if (FAILED(reinterpret_cast<IUnknown*>(p)->QueryInterface(IID_PPV_ARGS(&resource)))) continue;
             const D3D12_RESOURCE_DESC desc = resource->GetDesc();
