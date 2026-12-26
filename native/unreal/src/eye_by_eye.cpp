@@ -61,7 +61,7 @@ void EyeByEye::Next(std::uintptr_t family, std::uintptr_t left, std::uintptr_t r
     }
     std::uintptr_t* into = nullptr;
     if (apart.right) {
-        if (upscalers_.empty()) throw std::runtime_error("where the engine's frame has its upscalers was not found");
+        if (apart.upscaled && upscalers_.empty()) throw std::runtime_error("where the engine's frame has its upscalers was not found");
         into = RenderTargetIn(family, apart.both);
         if (!into) throw std::runtime_error("the engine's frame does not say what it is drawn into");
     }

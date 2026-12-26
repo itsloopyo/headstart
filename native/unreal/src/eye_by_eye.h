@@ -118,6 +118,7 @@ public:
     struct Apart {
         std::uintptr_t both = 0;      // the FRenderTarget that the frame was made with
         std::uintptr_t right = 0;     // the one for the right eye
+        bool upscaled = false;        // the engine has a frame bring upscalers of its own, as Unreal 5 does and 4 does not
         std::function<void()> after;  // once the renderer has been handed both
     };
 

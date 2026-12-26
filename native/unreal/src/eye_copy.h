@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -13,7 +14,7 @@
 
 namespace uht::eyes {
 
-// Has Unreal 5 draw one render target into the right half of another twice as wide, by the canvas it has for script.
+// Has Unreal 4.13 and later draw one render target into the right half of another twice as wide, by the canvas it has for script.
 class EyeCopy {
 public:
     // Throws where the build has none of what it needs. `rendering` is KismetRenderingLibrary's default object.
@@ -26,10 +27,14 @@ public:
     bool Copy(std::uintptr_t world, std::uintptr_t right, std::uintptr_t into, int width, int height) const;
 
 private:
+    using Vector2 = std::array<double, 2>;
+    void Put(cameraunlock::unreal::ScriptFunction::Frame& frame, const char* name, const Vector2& v) const;
+
     cameraunlock::unreal::ScriptFunction begin_, draw_, end_;
     std::uintptr_t rendering_;
     std::size_t context_;
     std::int32_t gammaAt_;
+    std::size_t realSize_;  // of a number in a vector: a float in Unreal 4 and a double in 5
 };
 
 }  // namespace uht::eyes

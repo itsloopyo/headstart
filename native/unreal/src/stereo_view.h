@@ -45,7 +45,7 @@
 // a view state of its own. The canvas Draw was given is left as it is, so the HUD still goes to the
 // back buffer, where SplitD3D11 takes it into a layer by itself.
 //
-// A game whose profile says so has each eye drawn as a frame of its own (eye_by_eye.h). In Unreal 5 the right eye's then
+// A game whose profile says so has each eye drawn as a frame of its own (eye_by_eye.h). From Unreal 4.13 on the right eye's then
 // goes into a render target of its own, with its view at the left edge of that as the left eye's is, and is copied into the
 // right half of the picture of both (eye_copy.h).
 //

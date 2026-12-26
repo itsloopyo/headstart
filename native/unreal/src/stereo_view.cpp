@@ -281,8 +281,9 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
         if (!updateTarget_) throw std::runtime_error("this engine version makes no render targets for script");
         format_ = readable_ = cu::EnumByte(d_.objects, "/Script/CoreUObject.EPixelFormat", "PF_A2B10G10R10");
     }
-    // Unreal 5 wipes the whole picture for the first view of a frame, and so the left eye for the right one's.
-    if (eyeByEye && d_.layout.realSize == 8) copy_.emplace(d_, refl, rendering_);
+    // An engine may wipe the whole picture for the first view of a frame, and so the left eye for the right one's: Unreal 5
+    // does, and an Unreal 4 did (The Outer Worlds: Spacer's Choice). Unreal 4.12 draws beside it, and has no canvas for script.
+    if (eyeByEye && rendering_) copy_.emplace(d_, refl, rendering_);
     g_stereo = this;
 }
 
@@ -1156,7 +1157,8 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
 
 EyeByEye::Apart Stereo::RightApart() {
     if (!copy_) return {};
-    return {reinterpret_cast<std::uintptr_t>(into_), reinterpret_cast<std::uintptr_t>(g_rights[*slot_].bytes),
+    const bool unreal5 = d_.layout.realSize == sizeof(double);
+    return {reinterpret_cast<std::uintptr_t>(into_), reinterpret_cast<std::uintptr_t>(g_rights[*slot_].bytes), unreal5,
             [this] {
                 if (!copy_->Copy(client_, right_.object, target_.object, target_.width, target_.height) && !std::exchange(saidCanvas_, true))
                     log::Line("3d: the engine gives no canvas on the eyes' picture, and the right eye has nothing new in it");
