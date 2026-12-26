@@ -22,10 +22,11 @@ struct Hooks {
     // Direct3D 12, before the first frame: has the overlay call Present12 with each frame it draws over.
     void (*compose12)() = nullptr;
 };
-void Begin(const Hooks& hooks);
+// `bridgeOn` is what the pictures of a game on Direct3D 9 are carried to.
+void Begin(const Hooks& hooks, D3D_DRIVER_TYPE bridgeOn = D3D_DRIVER_TYPE_HARDWARE);
 
 // `texture` is any of the game's, for the Direct3D device it is on. Then how its UI writes, as stereo::HudLayer has it.
-// Throws std::runtime_error when it is neither Direct3D 11's nor 12's.
+// Throws std::runtime_error when it is not Direct3D 9's, 11's or 12's.
 void Start(IUnknown* texture, bool linear, bool alphaSquared);
 bool Direct3D12();
 

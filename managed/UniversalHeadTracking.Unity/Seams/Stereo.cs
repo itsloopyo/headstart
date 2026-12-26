@@ -145,8 +145,9 @@ namespace UniversalHeadTracking.Unity
             if (m == null) return "this Unity has no GL.IssuePluginEvent that takes a callback";
             if (types.Find("UnityEngine.WaitForEndOfFrame") == null) return "this Unity does not say when a frame is drawn";
             var issue = (Action<IntPtr, int>)Delegate.CreateDelegate(typeof(Action<IntPtr, int>), m);
-            Start();
-            pictures = StereoPictures.For(Property("SystemInfo", "graphicsDeviceType"), issue, out string why);
+            string renderer = Property("SystemInfo", "graphicsDeviceType");
+            Start(renderer);
+            pictures = StereoPictures.For(renderer, issue, out string why);
             return why;
         }
 
@@ -572,7 +573,7 @@ namespace UniversalHeadTracking.Unity
         }
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern void Start();
+        private static extern void Start(string graphicsDeviceType);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void Ui(bool linear, bool alphaSquared);

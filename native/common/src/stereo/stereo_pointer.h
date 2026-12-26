@@ -6,8 +6,11 @@
 #include <Windows.h>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
+
+#include "stereo_shader.h"
 
 // The mouse pointer on a display that splits the picture. Windows draws one pointer over the whole
 // screen, which on such a display is in one eye alone and away from what it points at, so it is kept
@@ -37,6 +40,19 @@ struct PointerNow {
 // The pointer Windows shows over this process's window in front, or nothing: none is shown, another
 // program is in front, or it is outside the picture.
 std::optional<PointerNow> PointerOver();
+
+// The pointer as the shader draws it into each eye.
+class PointerLayer {
+public:
+    // Puts it into `constants` where one is shown. `set` hands the compositor a new picture.
+    void Place(ShaderConstants& constants, const std::function<void(const PointerImage&)>& set);
+    // The compositor that had the picture is gone.
+    void Forget() { shown_ = nullptr; }
+
+private:
+    HCURSOR shown_ = nullptr;
+    PointerImage image_;
+};
 
 // Whether Windows' own pointer is kept off the game's window from here on. The first call that asks
 // for it hooks SetCursor, for which MinHook must be initialised; throws std::runtime_error when that fails.

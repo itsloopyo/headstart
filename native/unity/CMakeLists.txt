@@ -45,6 +45,7 @@ endif()
 option(UHT_DEV_INPUT "Load cameraunlock-core's isolated input host when a test asks for it (never for release)" OFF)
 if(UHT_DEV_INPUT)
     target_compile_definitions(UniversalHeadTracking.Unity PRIVATE UHT_DEV_INPUT)
+    target_sources(UniversalHeadTracking.Unity PRIVATE ../common/src/dev_frame9.cpp)
 endif()
 # The build folder is laid out as Headstart installs backend/unity/, manifest and profiles included.
 include(${CMAKE_CURRENT_SOURCE_DIR}/../common/prerelease.cmake)

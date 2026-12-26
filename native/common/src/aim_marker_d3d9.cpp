@@ -22,6 +22,8 @@ bool Install(void (*draw)(cr::OverlayDrawList&), cr::OverlayLogFn log) {
     return false;
 }
 
+IDirect3DDevice9* DrawingDevice() { return static_cast<IDirect3DDevice9*>(cr::DX9DrawingDevice()); }
+
 void ReadFrames(void (*read)(void* device)) { cr::SetDX9BeforePresentCallback(read); }
 
 }  // namespace uht::view::d3d9

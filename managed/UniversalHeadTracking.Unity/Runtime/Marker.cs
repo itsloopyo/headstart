@@ -10,7 +10,7 @@ namespace UniversalHeadTracking.Unity.Runtime
 {
     /// <summary>
     /// The free look aim marker, drawn by native/unity over the game's swap chain
-    /// (native/common aim_marker_overlay.h, cameraunlock-core's Direct3D 11 and 12 overlays).
+    /// (native/common aim_marker_overlay.h, cameraunlock-core's Direct3D 9, 11 and 12 overlays).
     /// The host hands it where the clean aim lands in the tracked view, the same point the
     /// reticle is moved to, and how opaque the aim mode draws it.
     /// </summary>

@@ -12,6 +12,7 @@
 #include "aim_marker.h"
 #include "view_types.h"
 
+struct IDirect3DDevice9;
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct ID3D11Texture2D;
@@ -57,6 +58,10 @@ struct Mark {
 // The overlay goes in now, as for WatchPresents. Once per process.
 using ComposeD3D11 = bool (*)(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const Mark& mark);
 void ComposeD3D11Frames(ComposeD3D11 compose);
+
+// The same for a game on Direct3D 9, whose picture is the back buffer of `device`.
+using ComposeD3D9 = bool (*)(IDirect3DDevice9* device, const Mark& mark);
+void ComposeD3D9Frames(ComposeD3D9 compose);
 
 // The same for a game on Direct3D 12. `queue` is the one its swap chain presents on, and `screen` is in
 // the PRESENT state, in which it is to be left. A backend that cannot say which renderer the game draws

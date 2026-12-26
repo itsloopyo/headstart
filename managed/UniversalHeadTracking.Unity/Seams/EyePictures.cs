@@ -9,8 +9,8 @@ using UnityEngine;
 namespace UniversalHeadTracking.Unity
 {
     /// <summary>
-    /// What the scene is drawn into for each eye, and the textures the native side gets of it: on Direct3D 11 those
-    /// themselves, on Direct3D 12 one with the two side by side.
+    /// What the scene is drawn into for each eye, and the textures the native side gets of it: on Direct3D 9 and 11
+    /// those themselves, on Direct3D 12 one with the two side by side.
     /// </summary>
     internal sealed class EyePictures
     {
@@ -38,7 +38,7 @@ namespace UniversalHeadTracking.Unity
         public static EyePictures For(string renderer, out string why)
         {
             bool direct3D12 = renderer == "Direct3D12";
-            why = !direct3D12 && renderer != "Direct3D11" ? "it draws with " + renderer + ", and a headset gets its pictures from Direct3D 11 or 12"
+            why = !direct3D12 && renderer != "Direct3D11" && renderer != "Direct3D9" ? "it draws with " + renderer + ", and a headset gets its pictures from Direct3D 9, 11 or 12"
                 : direct3D12 && !Textures12.Exist ? "this Unity cannot copy a texture of its own on Direct3D 12"
                 : null;
             return why == null ? new EyePictures(direct3D12) : null;

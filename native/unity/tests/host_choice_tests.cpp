@@ -29,8 +29,9 @@ int main() {
     // The marker went on the Direct3D 9 overlay in every Direct3D 11 game while the host kept numbers of its own for these.
     using uht::unity::RendererNamed;
     using uht::view::Renderer;
+    CHECK(RendererNamed("Direct3D9") == Renderer::D3D9);
     CHECK(RendererNamed("Direct3D11") == Renderer::D3D11);
     CHECK(RendererNamed("Direct3D12") == Renderer::D3D12);
-    for (const char* other : {"Direct3D9", "OpenGLCore", "Vulkan", ""}) CHECK(RendererNamed(other) == Renderer::Other);
+    for (const char* other : {"Direct3D9Ex", "OpenGLCore", "Vulkan", ""}) CHECK(RendererNamed(other) == Renderer::Other);
     return uht::test::Tally();
 }

@@ -578,7 +578,8 @@ namespace UniversalHeadTracking.Unity
 
         /// <summary>
         /// Before Unity waits by the game's frame rate limit: the headset sets the pace (LookAgain waits for its next
-        /// frame). The limit is the game's own again from the next frame's start. Vsync is left out on the native side.
+        /// frame). The limit is the game's own again from the next frame's start. Vsync is left out on
+        /// the native side, on Direct3D 11 and 12.
         /// </summary>
         public void TakePace()
         {

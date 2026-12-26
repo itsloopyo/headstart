@@ -22,6 +22,7 @@
 
 #define CAMERAUNLOCK_DX11_OVERLAY_IMPLEMENTATION
 #define CAMERAUNLOCK_DX12_OVERLAY_IMPLEMENTATION
+#include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/rendering/dx11_overlay.h>
 #include <cameraunlock/rendering/dx12_overlay.h>
 
@@ -29,6 +30,7 @@
 #include "check.h"
 #include "gpu.h"
 #include "gpu12.h"
+#include "gpu9.h"
 #include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_share.h"
 #include "stereo/stereo_split_d3d12.h"
@@ -47,6 +49,7 @@ using Microsoft::WRL::ComPtr;
 using uht::stereo::SharedPicture;
 using uht::test::Gpu;
 using uht::test::Gpu12;
+using uht::test::Gpu9;
 using uht::test::Image;
 using uht::test::Near;
 using uht::test::Px;
@@ -1153,6 +1156,107 @@ void TestUnseenFrames12() {
     CHECK(look() == -1 && !frames::Showing());
 }
 
+void TestUnityFrames9() {
+    std::printf("-- a Unity game's frames on Direct3D 9\n");
+    if (uht::test::SkippedUnderWine("it has no Direct3D 9 on Direct3D 12")) return;
+    namespace frames = uht::unity::vr_frames;
+    cameraunlock::hooks::InitializeHooksOrThrow();
+    Gpu9 game(D3DFMT_A8R8G8B8);
+    IDirect3DDevice9* const device = game.device.Get();
+    Gpu headset;
+    App app(GetCurrentProcessId());
+    frames::Seen seen{};
+    const auto look = [&](std::uint64_t id) {
+        app.Write(1, id);
+        return frames::Look(false, false, &seen) == 1 && seen.id == static_cast<std::int64_t>(id);
+    };
+    frames::Begin({[] { ++g_stoodAside; }, [] { ++g_composed; }}, D3D_DRIVER_TYPE_WARP);
+    CHECK(!look(1) && look(2));
+
+    const auto onto = [&](IDirect3DSurface9* to, const Image& i) {
+        CHECK(SUCCEEDED(device->StretchRect(game.Surface(i).Get(), nullptr, to, nullptr, D3DTEXF_NONE)));
+    };
+    ComPtr<IDirect3DTexture9> eyes[2];
+    const auto makeEyes = [&] {
+        for (int eye = 0; eye < 2; ++eye) {
+            CHECK(SUCCEEDED(device->CreateTexture(kW, kH, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, eyes[eye].ReleaseAndGetAddressOf(), nullptr)));
+            Image i(kW, kH, eye ? kBlue : kRed);
+            i.Set(3, 5, kGreen);
+            ComPtr<IDirect3DSurface9> level;
+            eyes[eye]->GetSurfaceLevel(0, &level);
+            onto(level.Get(), i);
+        }
+    };
+    makeEyes();
+    frames::Start(eyes[0].Get(), true, false);
+    CHECK(!frames::Direct3D12() && g_composed == 0);
+    // The game's screen, as it is bound where a frame is taken.
+    const auto screen = [&](unsigned char red) {
+        ComPtr<IDirect3DSurface9> bound;
+        device->GetRenderTarget(0, &bound);
+        D3DSURFACE_DESC desc;
+        bound->GetDesc(&desc);
+        onto(bound.Get(), Image(static_cast<int>(desc.Width), static_cast<int>(desc.Height), {red, 0, 0, 255}));
+    };
+    const auto drawn = [&](std::uint64_t id, unsigned char red) {
+        CHECK(look(id));
+        screen(red);
+        frames::Events()(frames::World(eyes[0].Get(), eyes[1].Get(), false, {}));
+    };
+
+    // A frame is out with the next, with the screen and the View that were its own.
+    drawn(5, 50);
+    CHECK(frames::Showing() && g_stoodAside == 1);
+    const Shown block;
+    CHECK(U64(block.at, 32) == 0);
+    const auto open = [&](std::size_t handle) {
+        ComPtr<ID3D11Texture2D> picture;
+        if (FAILED(headset.device->OpenSharedResource(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(U64(block.at, handle))), IID_PPV_ARGS(&picture))))
+            throw std::runtime_error("OpenSharedResource");
+        return headset.Read(picture.Get());
+    };
+    drawn(6, 100);
+    CHECK(block.After(0) && U64(block.at, 48) == 5);
+    const Image both = open(24);
+    CHECK(both.w == kW * 2 && Same(both.At(3, kH - 6), kGreen) && Same(both.At(kW - 1, 5), kRed) && Same(both.At(kW, 5), kBlue));
+    CHECK(Same(open(88).At(9, 9), {50, 0, 0}));
+
+    // A menu.
+    screen(150);
+    frames::Events()(frames::Flat());
+    CHECK(block.After(1) && U64(block.at, 48) == 6 && Same(open(88).At(9, 9), {100, 0, 0}));
+    screen(150);
+    frames::Events()(frames::Flat());
+    CHECK(block.After(2) && U64(block.at, 48) == 0 && Same(open(24).At(9, 9), {150, 0, 0}));
+
+    // While the device is lost nothing goes out, and it is no failure.
+    drawn(7, 50);
+    CHECK(block.After(3));
+    for (const auto from : {uht::test::LostDevice::From::Start, uht::test::LostDevice::From::Read}) {
+        {
+            const uht::test::LostDevice lost(device, from);
+            drawn(8, 50);
+        }
+        CHECK(U64(block.at, 32) == 4 && look(9));
+    }
+
+    // The game's Reset fails while anything of ours is left in video memory.
+    for (ComPtr<IDirect3DTexture9>& eye : eyes) eye.Reset();
+    CHECK(SUCCEEDED(device->Reset(&game.present)));
+    CHECK(!frames::Showing());
+    const std::uint64_t before = U64(block.at, 32);
+    makeEyes();
+    drawn(10, 100);
+    drawn(11, 50);
+    CHECK(frames::Showing() && g_stoodAside == 2);
+    CHECK(block.After(before) && U64(block.at, 48) == 10);
+
+    // The HUD's cover would not be known.
+    CHECK(SUCCEEDED(device->SetRenderTarget(0, game.Target(kW, kH, D3DFMT_X8R8G8B8).Get())));
+    drawn(12, 50);
+    CHECK(!frames::Showing() && frames::Look(false, false, &seen) == -1);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1160,6 +1264,10 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc > 1 && std::strcmp(argv[1], "d3d12-unseen") == 0) {
         Run("TestUnseenFrames12", TestUnseenFrames12);
+        return uht::test::Tally();
+    }
+    if (argc > 1 && std::strcmp(argv[1], "d3d9") == 0) {
+        Run("TestUnityFrames9", TestUnityFrames9);
         return uht::test::Tally();
     }
     if (argc > 1 && std::strcmp(argv[1], "d3d12") == 0) {

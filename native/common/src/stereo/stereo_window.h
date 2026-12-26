@@ -60,4 +60,18 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
 };
 
+// An OutputWindow for as long as there is a picture for it, over the game's window once that is there.
+class WideWindow {
+public:
+    explicit WideWindow(OutputWindow::PresentFn present) : present_(present) {}
+    void Show(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* picture, UINT width, UINT height);
+    void Close() { window_.reset(); }
+
+private:
+    const OutputWindow::PresentFn present_;
+    std::unique_ptr<OutputWindow> window_;
+    ULONGLONG lookAgain_ = 0;
+    bool saidFullScreen_ = false;
+};
+
 }  // namespace uht::stereo

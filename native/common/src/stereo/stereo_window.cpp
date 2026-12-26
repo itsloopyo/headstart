@@ -3,6 +3,8 @@
 
 #include "stereo_window.h"
 
+#include <shellapi.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -12,9 +14,12 @@
 #include <string_view>
 #include <thread>
 
+#include <cameraunlock/logging/file_log.h>
+
 namespace uht::stereo {
 namespace {
 
+namespace log = ::cameraunlock::logging;
 using Microsoft::WRL::ComPtr;
 
 constexpr wchar_t kClass[] = L"HeadStart3D";
@@ -190,6 +195,36 @@ void OutputWindow::Show(ID3D11Device* device, ID3D11DeviceContext* context, ID3D
     context->CopyResource(buffer.Get(), picture);
     hr = present_(swap_.Get());
     if (FAILED(hr)) Fail("Present", static_cast<DWORD>(hr));
+}
+
+namespace {
+#ifdef UHT_DEV_INPUT
+// A test runs while someone is at the machine, and must not cover what they are doing.
+constexpr bool kWindowBehind = true;
+bool InFront() { return true; }
+#else
+constexpr bool kWindowBehind = false;
+bool InFront() { return GameInFront(); }
+#endif
+}  // namespace
+
+void WideWindow::Show(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* picture, UINT width, UINT height) {
+    if (window_ && !window_->Is(width, height)) window_.reset();
+    if (!window_) {
+        const ULONGLONG now = GetTickCount64();
+        if (now < lookAgain_) return;
+        lookAgain_ = now + 1000;
+        QUERY_USER_NOTIFICATION_STATE state{};
+        if (SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN) {
+            if (!saidFullScreen_) log::Line("3d: the game has the screen to itself, and the full width picture needs it in a window or borderless");
+            saidFullScreen_ = true;
+            return;
+        }
+        const HWND game = GameWindow();
+        if (!game) return;
+        window_ = std::make_unique<OutputWindow>(game, width, height, present_, &InFront, kWindowBehind);
+    }
+    window_->Show(device, context, picture);
 }
 
 }  // namespace uht::stereo

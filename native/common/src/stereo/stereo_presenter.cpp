@@ -3,31 +3,15 @@
 
 #include "stereo_presenter.h"
 
-#include <shellapi.h>
-
 #include <stdexcept>
 
 #include <cameraunlock/logging/file_log.h>
-
-#include "feature_log.h"
 
 namespace uht::stereo {
 namespace {
 
 namespace log = ::cameraunlock::logging;
 using Microsoft::WRL::ComPtr;
-
-#ifdef UHT_DEV_INPUT
-// A test runs while someone is at the machine, and must not cover what they are doing.
-constexpr bool kWindowBehind = true;
-bool InFront() { return true; }
-#else
-constexpr bool kWindowBehind = false;
-bool InFront() { return GameInFront(); }
-#endif
-
-// How far round the crosshair the HUD is as deep as what the aim is on, and where that has worn off.
-constexpr float kAimReach[2] = {0.10f, 0.30f};
 
 // PresenterD3D11::Step as bits of taken_.
 constexpr int kTookLeft = 1, kTookHud = 2, kTookRight = 4;
@@ -48,74 +32,7 @@ Target Bound(ID3D11DeviceContext* context) {
     return t;
 }
 
-void Set(float (&to)[2], const Shift& shift, int width) {
-    to[0] = static_cast<float>(WholePixels(shift.left, width));
-    to[1] = static_cast<float>(WholePixels(shift.right, width));
-}
-
 }  // namespace
-
-Packing WindowPacking(const Settings& settings) {
-    if (!settings.enabled) return Packing::Mono;
-    switch (settings.output) {
-        case Output::HalfSideBySide: return Packing::HalfSideBySide;
-        case Output::TopBottom: return Packing::TopBottom;
-        case Output::RowInterleaved: return Packing::RowInterleaved;
-        case Output::RedCyan: return Packing::RedCyan;
-        case Output::FullSideBySide: return Packing::Mono;
-    }
-    throw std::logic_error("WindowPacking: no such output");
-}
-
-void PresenterD3D11::Fail(const std::string& why) {
-    const std::lock_guard<std::mutex> hold(lock_);
-    if (!failure_.empty()) return;
-    failure_ = why;
-    log::Line("%s; 3D stays off until the game is started again", why.c_str());
-    feature::Off("stereo", why);
-}
-
-std::string PresenterD3D11::Failure() {
-    const std::lock_guard<std::mutex> hold(lock_);
-    return failure_;
-}
-
-void PresenterD3D11::HudWrites(HudLayer hud) {
-    const std::lock_guard<std::mutex> hold(lock_);
-    hud_ = hud;
-}
-
-bool PresenterD3D11::Wanted() { return settings_.Now().On() && Failure().empty(); }
-
-bool PresenterD3D11::VrOn() { return settings_.Now().headset; }
-
-std::optional<Plan> PresenterD3D11::Begin(double screenAt) {
-    const Settings settings = settings_.Now();
-    if (!settings.On() || unpresented_.load() >= kUnpresented) return std::nullopt;
-    const std::lock_guard<std::mutex> hold(lock_);
-    if (!failure_.empty()) return std::nullopt;
-    const Plan plan{{settings.depth / 100, screenAt * settings.popOut}, next_, settings.hudDepth / 100};
-    next_ = (next_ + 1) % kSlots;
-    ++unpresented_;
-    frames_[plan.slot] = {settings, plan.depth, hud_};
-    return plan;
-}
-
-Depth PresenterD3D11::AimAt(int slot, float x, float y, double distance) {
-    const ULONGLONG now = GetTickCount64();
-    // A crosshair back after a menu starts at its new distance.
-    if (now - aimedAt_ > 500) aim_.Reset();
-    const double eased = aim_.Step(distance, static_cast<double>(now - aimedAt_) / 1000);
-    aimedAt_ = now;
-    const std::lock_guard<std::mutex> hold(lock_);
-    Frame& f = frames_[slot];
-    f.aimed = true;
-    f.aimX = x;
-    f.aimY = y;
-    f.aimDistance = eased;
-    f.depth = Eased(f.depth, eased);
-    return f.depth;
-}
 
 void PresenterD3D11::Took(Step step, int slot) {
     if (!compositor_ || !Failure().empty()) return;
@@ -192,12 +109,12 @@ bool PresenterD3D11::DrawBehind(ID3D11Texture2D* to) {
 void PresenterD3D11::LetGo() {
     taken_ = 0;
     // A frame planned before the next Present would find nothing to take its pictures.
-    unpresented_.store(kUnpresented);
-    window_.reset();
+    Unpresented();
+    window_.Close();
     share_.reset();
     compositor_.reset();
     context_.Reset();
-    pointer_ = nullptr;
+    pointer_.Forget();
     KeepPointerOff(false);
     KeepPointerIn(false);
 }
@@ -206,24 +123,7 @@ void PresenterD3D11::Use(ID3D11Device* device, ID3D11DeviceContext* context) {
     if (compositor_ && compositor_->Device() == device) return;
     compositor_ = std::make_unique<CompositorD3D11>(device, context);
     context_ = context;
-    pointer_ = nullptr;
-}
-
-void PresenterD3D11::DrawPointer(ShaderConstants& constants) {
-    const std::optional<PointerNow> now = PointerOver();
-    if (!now) return;
-    if (now->cursor != pointer_) {
-        std::optional<PointerImage> image = ImageOf(now->cursor);
-        if (!image) return;
-        pointerImage_ = std::move(*image);
-        compositor_->SetPointer(pointerImage_.bgra.data(), pointerImage_.width, pointerImage_.height);
-        pointer_ = now->cursor;
-    }
-    const float w = static_cast<float>(now->width), h = static_cast<float>(now->height);
-    constants.pointer[0] = now->x - static_cast<float>(pointerImage_.hotX) / w;
-    constants.pointer[1] = now->y - static_cast<float>(pointerImage_.hotY) / h;
-    constants.pointer[2] = static_cast<float>(pointerImage_.width) / w;
-    constants.pointer[3] = static_cast<float>(pointerImage_.height) / h;
+    pointer_.Forget();
 }
 
 void PresenterD3D11::ShowInHeadset(ShaderConstants constants) {
@@ -235,52 +135,30 @@ void PresenterD3D11::ShowInHeadset(ShaderConstants constants) {
 
 void PresenterD3D11::ShowInWindow(const ShaderConstants& constants) {
     ID3D11Texture2D* const picture = compositor_->Wide(constants);
-    const UINT width = static_cast<UINT>(constants.size[0]) * 2, height = static_cast<UINT>(constants.size[1]);
-    if (window_ && !window_->Is(width, height)) window_.reset();
-    if (!window_) {
-        const ULONGLONG now = GetTickCount64();
-        if (now < lookAgain_) return;
-        lookAgain_ = now + 1000;
-        QUERY_USER_NOTIFICATION_STATE state{};
-        if (SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN) {
-            if (!saidFullScreen_) log::Line("3d: the game has the screen to itself, and the full width picture needs it in a window or borderless");
-            saidFullScreen_ = true;
-            return;
-        }
-        const HWND game = GameWindow();
-        if (!game) return;
-        window_ = std::make_unique<OutputWindow>(game, width, height, present_, &InFront, kWindowBehind);
-    }
-    window_->Show(compositor_->Device(), context_.Get(), picture);
+    window_.Show(compositor_->Device(), context_.Get(), picture, static_cast<UINT>(constants.size[0]) * 2, static_cast<UINT>(constants.size[1]));
 }
 
 bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
     const bool whole = taken_ == (kTookLeft | kTookHud | kTookRight);
     taken_ = 0;
-    unpresented_.store(0);
+    Presented();
     if (!Failure().empty()) {
         // A window of ours would stay over the game's, and the mouse pointer hidden.
         LetGo();
         return false;
     }
-    if (!whole && !settings_.Now().On()) {
+    if (!whole && !Now().On()) {
         // The layers are three pictures of the screen's size.
         LetGo();
         return false;
     }
     try {
         Use(device, context);
-        Frame frame;
-        if (whole) {
-            const std::lock_guard<std::mutex> hold(lock_);
-            frame = frames_[slot_];
-        } else {
-            frame.settings = settings_.Now();
-        }
+        const Frame frame = whole ? Planned(slot_) : Frame{Now()};
         const Packing packing = WindowPacking(frame.settings);
         const bool split = SplitsPicture(packing), headset = frame.settings.headset;
         const bool window = frame.settings.enabled && frame.settings.output == Output::FullSideBySide;
-        if (!window) window_.reset();
+        if (!window) window_.Close();
         if (share_ && !headset) share_->None();
         KeepPointerOff(split || window);
         KeepPointerIn(window);
@@ -289,38 +167,17 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         screen->GetDesc(&desc);
         const int width = static_cast<int>(desc.Width);
         CompositorD3D11& c = *compositor_;
-        ShaderConstants k;
-        k.packing = static_cast<int>(packing);
-        k.swapEyes = frame.settings.swapEyes;
-        k.size[0] = static_cast<float>(desc.Width);
-        k.size[1] = static_cast<float>(desc.Height);
-        Set(k.hudShift, FlatShift(frame.settings.hudDepth / 100), width);
-        if (split || window || headset) DrawPointer(k);
+        ShaderConstants k = Constants(frame, whole, width, static_cast<int>(desc.Height), mark);
+        if (split || window || headset) pointer_.Place(k, [&](const PointerImage& i) { c.SetPointer(i.bgra.data(), i.width, i.height); });
         if (whole) {
-            k.hud = 1;
-            k.hudAlphaSquared = frame.hud.alphaSquared;
-            k.linearBlend = frame.hud.linear;
             k.hudCoarse = c.HudIsCoarse();
             k.hudOver = behind_;
             k.eyesMarked = marked_;
             k.hudWiped = wiped_;
             k.eyesUpsideDown = upsideDown_;
-            Set(k.sceneShift, SceneShift(frame.depth), width);
-            Set(k.aimShift, frame.aimed ? ShiftAt(frame.depth, frame.aimDistance) : FlatShift(frame.settings.hudDepth / 100), width);
-            if (frame.aimed) {
-                k.aim[0] = frame.aimX;
-                k.aim[1] = frame.aimY;
-                k.aimReach[0] = kAimReach[0];
-                k.aimReach[1] = kAimReach[1];
-            }
         } else {
             c.Take(CompositorD3D11::Layer::Left, screen);
             c.Take(CompositorD3D11::Layer::Right, screen);
-        }
-        if (mark.shown) {
-            k.mark[0] = mark.x;
-            k.mark[1] = mark.y;
-            k.markOpacity = mark.opacity;
         }
         if (headset) ShowInHeadset(k);
         if (window) ShowInWindow(k);
@@ -334,7 +191,7 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         if (!split) k.pointer[2] = 0;
 #ifdef UHT_DEV_INPUT
         // A test asks for the next frame's pictures by making the file.
-        if (whole && DeleteFileW((settings_.File() + L".dump").c_str())) c.Dump(settings_.File());
+        if (whole && DeleteFileW((SettingsAt() + L".dump").c_str())) c.Dump(SettingsAt());
 #endif
         c.Compose(k, screen);
         if (whole && !saidShown_) {

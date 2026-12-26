@@ -45,9 +45,10 @@ namespace UniversalHeadTracking.Unity
         public static StereoPictures For(string renderer, Action<IntPtr, int> issue, out string why)
         {
             why = null;
+            if (renderer == "Direct3D9") return new StereoPicturesD3D9(issue);
             if (renderer == "Direct3D11") return new StereoPicturesD3D11(issue);
             if (renderer == "Direct3D12") return StereoPicturesD3D12.Create(issue, out why);
-            why = "the game draws with " + renderer + ", and 3D needs Direct3D 11 or 12";
+            why = "the game draws with " + renderer + ", and 3D needs Direct3D 9, 11 or 12";
             return null;
         }
     }
@@ -58,6 +59,19 @@ namespace UniversalHeadTracking.Unity
         private readonly IntPtr _events = Events();
 
         public StereoPicturesD3D11(Action<IntPtr, int> issue) : base(issue) { }
+
+        protected override void TakeScreen(int slot, int step) => Issue(_events, slot * 3 + step);
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern IntPtr Events();
+    }
+
+    /// <summary>The same on Direct3D 9.</summary>
+    internal sealed class StereoPicturesD3D9 : StereoPictures
+    {
+        private readonly IntPtr _events = Events();
+
+        public StereoPicturesD3D9(Action<IntPtr, int> issue) : base(issue) { }
 
         protected override void TakeScreen(int slot, int step) => Issue(_events, slot * 3 + step);
 

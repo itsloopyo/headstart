@@ -54,6 +54,7 @@ bool g_loggedPoint = false;
 
 std::atomic<void (*)()> g_watch{nullptr};
 
+std::atomic<ComposeD3D9> g_compose9{nullptr};
 std::atomic<ComposeD3D11> g_compose{nullptr};
 std::atomic<ComposeD3D12> g_compose12{nullptr};
 
@@ -165,6 +166,10 @@ bool PutSyncIn() {
 // Whether what is drawn over the game's picture has drawn the marker with it.
 bool Composed(const Mark& mark) {
     const int choice = g_choice.load(std::memory_order_acquire);
+    if (choice == kD3D9) {
+        const ComposeD3D9 compose = g_compose9.load(std::memory_order_acquire);
+        return compose && compose(d3d9::DrawingDevice(), mark);
+    }
     if (choice == kD3D11) {
         const ComposeD3D11 compose = g_compose.load(std::memory_order_acquire);
         return compose && Compose(compose, mark);
@@ -395,6 +400,11 @@ void ComposeD3D11Frames(ComposeD3D11 compose) {
     Wanted();
 }
 
+void ComposeD3D9Frames(ComposeD3D9 compose) {
+    if (g_compose9.exchange(compose, std::memory_order_acq_rel)) throw std::logic_error("ComposeD3D9Frames was called twice");
+    Wanted();
+}
+
 void ComposeD3D12Frames(ComposeD3D12 compose) {
     if (g_compose12.exchange(compose, std::memory_order_acq_rel)) throw std::logic_error("ComposeD3D12Frames was called twice");
     Wanted();
@@ -436,6 +446,8 @@ std::optional<Renderer> OverlayRenderer() {
 }
 
 HRESULT PresentOurOwn(IDXGISwapChain* swap) {
+    // No hook is on DXGI's Present then.
+    if (g_choice.load(std::memory_order_acquire) == kD3D9) return swap->Present(0, 0);
     if (g_choice.load(std::memory_order_acquire) == kD3D12) return cr::detail12::State().origPresent(swap, 0, 0);
     return cr::detail::State().origPresent(swap, 0, 0);
 }

@@ -4,11 +4,14 @@
 #include "unity_vr_frames.h"
 
 #include <d3d11.h>
+#include <d3d9.h>
 #include <wrl/client.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <exception>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -18,6 +21,9 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "aim_marker_overlay.h"
+#include "d3d9_reset.h"
+#include "stereo/d3d9_bridge.h"
+#include "stereo/d3d9_check.h"
 #include "stereo/stereo_d3d12.h"
 #include "vr/vr_publisher_d3d12.h"
 
@@ -59,8 +65,11 @@ constexpr int kUnpresented = 300;
 // Never taken down, as at exit that would run under the loader lock.
 vr::ViewReader& g_reader = *new vr::ViewReader;
 ID3D11Device* g_device = nullptr;
+IDirect3DDevice9* g_device9 = nullptr;
+bool g_lostSaid = false;
 bool g_direct3D12 = false;
 Hooks g_hooks;
+D3D_DRIVER_TYPE g_bridgeOn = D3D_DRIVER_TYPE_HARDWARE;
 
 // The main thread's.
 Frame g_frame;
@@ -74,9 +83,12 @@ Frame g_frames[kFrames];
 std::atomic<bool> g_failed{false};
 std::atomic<int> g_unpresented{0};
 
-// The render thread's, which presents as well on Direct3D 12.
+// The render thread's, which presents as well on Direct3D 9 and 12.
 vr::PublisherD3D11* g_publisher = nullptr;
 vr::PublisherD3D12* g_publisher12 = nullptr;
+// On Direct3D 9 the publisher is on the bridge's device, and what comes out of that is the frame before's.
+stereo::BridgeD3D9* g_bridge = nullptr;
+std::optional<Frame>& g_onBridge = *new std::optional<Frame>;
 // What the next Present shows, on Direct3D 12: the frame's own command lists reach the queue only before that.
 std::optional<Frame>& g_toPresent = *new std::optional<Frame>;
 DWORD g_thread = 0;
@@ -156,11 +168,50 @@ void Show(const Frame& frame) {
 void LetGo() {
     delete g_publisher;
     g_publisher = nullptr;
+    delete g_bridge;
+    g_bridge = nullptr;
+    g_onBridge.reset();
     delete g_publisher12;
     g_publisher12 = nullptr;
     g_toPresent.reset();
     g_showing = false;
     view::PresentUnsynced(false);
+}
+
+void BeforeReset9(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS*) {
+    if (g_bridge && g_bridge->Device() == device) LetGo();
+}
+
+// Whether a Direct3D 9 device waits for the monitor changes only with a Reset, which is the game's to do.
+void SayPace9() {
+    ComPtr<IDirect3DSwapChain9> chain;
+    D3DPRESENT_PARAMETERS is{};
+    stereo::d3d9::Check(g_device9->GetSwapChain(0, &chain), "GetSwapChain");
+    stereo::d3d9::Check(chain->GetPresentParameters(&is), "GetPresentParameters");
+    if (is.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE || std::exchange(g_paceSaid, true)) return;
+    log::Line("vr: vsync is on in the game, and on Direct3D 9 it stays on, so the headset gets no more pictures than the monitor does");
+}
+
+void Show9(const Frame& frame) {
+    if (!g_bridge) {
+        g_hooks.standAside();
+        d3d9_reset::Listen(g_device9, &BeforeReset9);
+        g_bridge = new stereo::BridgeD3D9(g_device9, g_bridgeOn, stereo::BridgeD3D9::Order::Theirs);
+        g_publisher = new vr::PublisherD3D11(g_bridge->Device11(), g_reader);
+        SayPace9();
+    }
+    ComPtr<IDirect3DSurface9> screen, eyes[2];
+    if (FAILED(g_device9->GetRenderTarget(0, &screen))) throw std::runtime_error("the game had no screen bound where its frame was to be taken");
+    stereo::d3d9::RefuseWithoutAlpha(screen.Get());
+    for (int eye = 0; frame.world && eye < 2; ++eye)
+        if (FAILED(static_cast<IDirect3DTexture9*>(frame.textures[eye])->GetSurfaceLevel(0, &eyes[eye]))) throw std::runtime_error("an eye's texture has no picture");
+    g_bridge->Carry({screen.Get(), eyes[0].Get(), eyes[1].Get()});
+    if (const std::optional<Frame> before = std::exchange(g_onBridge, frame)) {
+        vr::Drawn drawn = Told<vr::Drawn>(*before);
+        drawn.screen = g_bridge->Picture(0);
+        for (std::size_t eye = 0; eye < 2; ++eye) drawn.eyes[eye] = g_bridge->Picture(1 + eye);
+        g_publisher->Show(drawn);
+    }
 }
 
 void __stdcall Event(int id) {
@@ -176,6 +227,12 @@ void __stdcall Event(int id) {
         frame = g_frames[id];
     }
     try {
+        if (g_device9) {
+            if (!stereo::d3d9::Lost(g_device9)) Show9(frame);
+            else if (!std::exchange(g_lostSaid, true))
+                log::Line("vr: the game has lost its Direct3D 9 device for now, as when a player leaves its full screen; no frame goes to the headset until it is back");
+            return;
+        }
         if (!g_direct3D12) {
             Show(frame);
             return;
@@ -188,7 +245,8 @@ void __stdcall Event(int id) {
         g_toPresent = frame;
     } catch (const std::exception& e) {
         LetGo();
-        Fail(e);
+        // It can be lost in the middle of a frame.
+        if (!g_device9 || !stereo::d3d9::Lost(g_device9)) Fail(e);
     }
 }
 
@@ -222,12 +280,16 @@ void Spend(ComPtr<ID3D12Resource>& texture) {
 
 }  // namespace
 
-void Begin(const Hooks& hooks) { g_hooks = hooks; }
+void Begin(const Hooks& hooks, D3D_DRIVER_TYPE bridgeOn) {
+    g_hooks = hooks;
+    g_bridgeOn = bridgeOn;
+}
 
 void Start(IUnknown* texture, bool linear, bool alphaSquared) {
     g_frame.linear = linear;
     g_frame.alphaSquared = alphaSquared;
-    if (g_device || g_direct3D12) return;
+    if (g_device || g_device9 || g_direct3D12) return;
+    ComPtr<IDirect3DTexture9> texture9;
     ComPtr<ID3D11Texture2D> texture11;
     ComPtr<ID3D12Resource> texture12;
     if (SUCCEEDED(texture->QueryInterface(IID_PPV_ARGS(&texture11)))) {
@@ -235,8 +297,10 @@ void Start(IUnknown* texture, bool linear, bool alphaSquared) {
     } else if (SUCCEEDED(texture->QueryInterface(IID_PPV_ARGS(&texture12)))) {
         g_direct3D12 = true;
         g_hooks.compose12();
+    } else if (SUCCEEDED(texture->QueryInterface(IID_PPV_ARGS(&texture9)))) {
+        texture9->GetDevice(&g_device9);
     } else {
-        throw std::runtime_error("a texture of the game's is neither Direct3D 11's nor 12's");
+        throw std::runtime_error("a texture of the game's is not Direct3D 9's, 11's or 12's");
     }
 }
 

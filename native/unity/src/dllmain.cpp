@@ -21,16 +21,18 @@
 #include <thread>
 #include <vector>
 
-#include <MinHook.h>
+#include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
 
 #include "aim_marker_overlay.h"
+#include "dev_frame9.h"
 #include "host_choice.h"
 #include "mono_api.h"
 #include "paths.h"
 #include "renderer.h"
 #include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_presenter.h"
+#include "stereo/stereo_presenter_d3d9.h"
 #include "swoop.h"
 #include "unity_frame.h"
 #include "unity_vr_frames.h"
@@ -108,7 +110,10 @@ void MarkerPublish(std::uint8_t visible, float ndcX, float ndcY, float opacity) 
 // UniversalHeadTracking.Unity.Stereo: 3D (native/common stereo_presenter.h). One for the process,
 // a rebuilt host included.
 // Leaked, as the overlays are: taking them down at exit would run under the loader lock.
+// g_frames is whichever of the presenters the game's renderer has, with g_stereo for Direct3D 12 as well.
+uht::stereo::FramePlans* g_frames = nullptr;
 uht::stereo::PresenterD3D11* g_stereo = nullptr;
+uht::stereo::PresenterD3D9* g_stereo9 = nullptr;
 uht::stereo::PresenterD3D12* g_stereo12 = nullptr;
 bool g_stereoShown = false;
 
@@ -151,6 +156,12 @@ bool StereoPresent(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
 void __stdcall StereoEvent(int id) {
     g_stereo->Took(static_cast<uht::stereo::PresenterD3D11::Step>(id % 3), id / 3);
 }
+
+bool StereoPresent9(IDirect3DDevice9* device, const uht::view::Mark& mark) {
+    return !uht::unity::vr_frames::Showing() && g_stereo9->Present(device, mark);
+}
+
+void __stdcall StereoEvent9(int id) { g_stereo9->Took(static_cast<uht::stereo::PresenterD3D9::Step>(id % 3), id / 3); }
 
 bool StereoPresent12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const uht::view::Mark& mark) {
     {
@@ -216,39 +227,45 @@ void StereoFree12(int pair) {
     if (g_stereoPairs[pair].eyes) g_stereoPairs[pair].goesAt = g_stereoPresents + kPresentsOnTheWay;
 }
 
-void StereoStart() {
-    if (g_stereo) return;
-    g_stereo = new uht::stereo::PresenterD3D11(uht::stereo::SettingsFile(uht::paths::ForModule(g_self)), uht::stereo::HudLayer{},
-                                               &uht::view::PresentOurOwn);
+void StereoStart(uht::mono::MonoString* graphicsDeviceType) {
+    if (g_frames) return;
+    const std::wstring settings = uht::stereo::SettingsFile(uht::paths::ForModule(g_self));
+    if (uht::unity::RendererNamed(uht::mono::Text(*g_api, graphicsDeviceType)) == uht::view::Renderer::D3D9)
+        g_frames = g_stereo9 = new uht::stereo::PresenterD3D9(settings, uht::stereo::HudLayer{}, &uht::view::PresentOurOwn);
+    else
+        g_frames = g_stereo = new uht::stereo::PresenterD3D11(settings, uht::stereo::HudLayer{}, &uht::view::PresentOurOwn);
 }
 
-void StereoUi(std::uint8_t linear, std::uint8_t alphaSquared) { g_stereo->HudWrites({linear != 0, alphaSquared != 0}); }
+void StereoUi(std::uint8_t linear, std::uint8_t alphaSquared) { g_frames->HudWrites({linear != 0, alphaSquared != 0}); }
 
 void* StereoEvents() { return reinterpret_cast<void*>(&StereoEvent); }
+void* StereoEvents9() { return reinterpret_cast<void*>(&StereoEvent9); }
 
-// The Present hook goes in with the first frame that wants it, so a game played with 3D and VR off never has it.
+// On Direct3D 11 and 12 the Present hook goes in with the first frame that wants it, so a game played with 3D and VR off
+// never has it.
 void SeeFrames() {
     if (g_stereoShown) return;
     g_stereoShown = true;
-    if (g_stereo12 || uht::unity::vr_frames::Direct3D12()) uht::view::ComposeD3D12Frames(&StereoPresent12);
+    if (g_stereo9) uht::view::ComposeD3D9Frames(&StereoPresent9);
+    else if (g_stereo12 || uht::unity::vr_frames::Direct3D12()) uht::view::ComposeD3D12Frames(&StereoPresent12);
     else uht::view::ComposeD3D11Frames(&StereoPresent);
 }
 
 int StereoBegin(float screenM, StereoPlan* out) {
-    if (!g_stereo->Wanted()) return -1;
+    if (!g_frames->Wanted()) return -1;
     SeeFrames();
     if (uht::view::AimMarkerSettled() && !uht::view::AimMarkerDraws()) {
-        g_stereo->Fail("3D: the overlay that shows it did not install");
+        g_frames->Fail("3D: the overlay that shows it did not install");
         return -1;
     }
-    const std::optional<uht::stereo::Plan> plan = g_stereo->Begin(screenM);
+    const std::optional<uht::stereo::Plan> plan = g_frames->Begin(screenM);
     if (!plan) return -1;
     Put(plan->depth, *out);
     out->hud = static_cast<float>(plan->hud);
     return plan->slot;
 }
 
-void StereoAim(int slot, float x, float y, float distance, StereoPlan* out) { Put(g_stereo->AimAt(slot, x, y, distance), *out); }
+void StereoAim(int slot, float x, float y, float distance, StereoPlan* out) { Put(g_frames->AimAt(slot, x, y, distance), *out); }
 
 // UniversalHeadTracking.Unity.Runtime.Swoop.Step: the shared first-person swoop
 // (native/common swoop.h), one flight per local player, in Unity's frame at the
@@ -372,6 +389,7 @@ void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Start", reinterpret_cast<const void*>(&StereoStart));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Ui", reinterpret_cast<const void*>(&StereoUi));
     api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D11::Events", reinterpret_cast<const void*>(&StereoEvents));
+    api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D9::Events", reinterpret_cast<const void*>(&StereoEvents9));
     api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D12::Events", reinterpret_cast<const void*>(&StereoEvents12));
     api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D12::Make", reinterpret_cast<const void*>(&StereoMake12));
     api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D12::Free", reinterpret_cast<const void*>(&StereoFree12));
@@ -382,6 +400,7 @@ void RegisterInternalCalls(const uht::mono::Api& api) {
     hooks.standAside = [] {
         if (g_stereo12) g_stereo12->Release();
         else if (g_stereo) g_stereo->LetGo();
+        else if (g_stereo9) g_stereo9->LetGo();
     };
     hooks.compose12 = &SeeFrames;
     uht::unity::vr_frames::Begin(hooks);
@@ -444,6 +463,10 @@ void Run(const fs::path& dir) {
     log::Line("backend: Unity, %s", Utf8(ModulePath(nullptr)).c_str());
 #ifdef UHT_DEV_INPUT
     StartIsolatedInputIfAsked(dir);
+    uht::view::ReadD3D9Frames([](void* device) {
+        static const std::wstring folder = fs::path(ModulePath(g_self)).parent_path();
+        uht::dev::SaveFrameIfAsked(static_cast<IDirect3DDevice9*>(device), folder);
+    });
 #endif
     if (GetModuleHandleW(L"GameAssembly.dll")) {
         throw std::runtime_error("this is an IL2CPP build (GameAssembly.dll is loaded); the Unity backend runs Mono games only");
@@ -455,8 +478,7 @@ void Run(const fs::path& dir) {
     api.thread_attach(mono.domain);
     RequireFullCorlib(api);
     g_api = &api;
-    const MH_STATUS hooks = MH_Initialize();
-    if (hooks != MH_OK) throw std::runtime_error(std::string("MinHook did not start: ") + MH_StatusToString(hooks));
+    cameraunlock::hooks::InitializeHooksOrThrow();
     RegisterInternalCalls(api);
 
     const fs::path hostDir = dir / L"host" / ChooseHost(api, mono.domain);

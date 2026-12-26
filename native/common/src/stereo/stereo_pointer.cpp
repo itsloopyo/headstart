@@ -152,4 +152,21 @@ void KeepPointerIn(bool in) {
     if (ClipCursor(&inside) && GetClipCursor(&now)) held = now;
 }
 
+void PointerLayer::Place(ShaderConstants& constants, const std::function<void(const PointerImage&)>& set) {
+    const std::optional<PointerNow> now = PointerOver();
+    if (!now) return;
+    if (now->cursor != shown_) {
+        std::optional<PointerImage> image = ImageOf(now->cursor);
+        if (!image) return;
+        image_ = std::move(*image);
+        set(image_);
+        shown_ = now->cursor;
+    }
+    const float w = static_cast<float>(now->width), h = static_cast<float>(now->height);
+    constants.pointer[0] = now->x - static_cast<float>(image_.hotX) / w;
+    constants.pointer[1] = now->y - static_cast<float>(image_.hotY) / h;
+    constants.pointer[2] = static_cast<float>(image_.width) / w;
+    constants.pointer[3] = static_cast<float>(image_.height) / h;
+}
+
 }  // namespace uht::stereo
