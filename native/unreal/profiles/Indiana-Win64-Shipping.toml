@@ -70,6 +70,12 @@ name = ["Crosshair", "ReticuleInteract", "CauseDamageWidget", "StealthOverlay", 
 within = "Reticle_BP_C"
 distance_m = 200
 
+# The clouds and the look of the picture are made by code of the game's makers, which does them for a frame's first view
+# alone. With both eyes in one frame the right eye's clouds lay over walls or were missing, and its picture was lighter.
+# Drawn eye by eye both have the clouds and the look of flat play (seen in the game 2026-12-26).
+[stereo]
+eye_by_eye = true
+
 # ReticuleInteract is the interaction prompt, and stays in view with a VR headset on.
 [vr]
 crosshair = ["Crosshair", "CauseDamageWidget", "StealthOverlay", "TTDOverlay", "TTDDTOverlay"]
