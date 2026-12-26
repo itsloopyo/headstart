@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "Pathologic 2"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 505230, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-26, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "Pathologic.exe"
 engine = "unity"
 steam = 505230
@@ -73,6 +75,17 @@ mode = "view_matrix"
 
 [position]
 basis = "view"
+
+# With the game's render scale off 1, DynamicResolution gives the main camera a texture of that size, and the RawImage
+# DynamicResolutionOutputCamera has lays it over the screen under the HUD. FogPortalsCamera draws the depth of doors and
+# windows from the main camera's place, which the fog is cut with. At a render scale of 1 there is no such image, the main
+# camera draws to the screen and the module leaves it be.
+# Known limit: OverlayCamera brightens the finished picture by the game's own gamma setting (OverlayCamera.Gamma / 2.2),
+# which is 1 as the game ships. In 3D and VR a gamma of the player's own reaches the HUD and not the world.
+[[module]]
+name = "unity.scene_on_canvas"
+image = "find(DynamicResolutionOutputCamera).view"
+with = ["find(FogPortalsCamera).GetComponent(typeof(UnityEngine.Camera))"]
 
 # NPC hit boxes are triggers on "Npc Hit Colliders": RaycastAbilityProjectile casts with
 # triggers on and keeps only the trigger hits on that layer, so the mark lands on the man

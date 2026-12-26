@@ -13,14 +13,19 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
     /// A game whose cameras draw the world into a texture that a RawImage lays over the screen among its HUD (R.E.P.O.,
     /// for its coarse pixels). For VR and 3D the image is left out of the HUD, and the cameras that draw into its
     /// texture draw it for each eye: into the eye's own picture in a headset, and as the game has it in 3D.
-    /// image: the RawImage.
+    /// image: the RawImage. with: the cameras that draw something the scene is made from into textures of their own,
+    /// which each eye needs its own of too.
     /// </summary>
     [Module("unity.scene_on_canvas")]
     public sealed class SceneOnCanvas : Module, IComposer
     {
         private readonly List<Camera> _scene = new List<Camera>();
+        // Those of the scene that draw into the image's texture.
+        private readonly List<Camera> _shown = new List<Camera>();
         private readonly List<Camera> _hud = new List<Camera>();
+        private readonly List<Camera> _asked = new List<Camera>();
         private MemberPath _path;
+        private List<MemberPath> _with;
         private Type _rendererType;
         private PropertyInfo _cull, _texture;
         private Behaviour _image;
@@ -36,8 +41,9 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
 
         public override void Start()
         {
-            Context.Reader.OnlyKeys(Context.Settings, "[[module]] unity.scene_on_canvas", "name", "image");
+            Context.Reader.OnlyKeys(Context.Settings, "[[module]] unity.scene_on_canvas", "name", "image", "with");
             _path = Context.Reader.Path(Context.Settings, "image");
+            _with = Context.Reader.Paths(Context.Settings, "with");
             _rendererType = GameType("UnityEngine.CanvasRenderer");
             _cull = Property(_rendererType, "cull");
             _texture = Property(GameType("UnityEngine.UI.RawImage"), "texture");
@@ -66,18 +72,34 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         public void Collect(List<Camera> scene, List<Camera> hud)
         {
             _scene.Clear();
+            _shown.Clear();
             _hud.Clear();
             PathValue v = _path.Evaluate(Context.Roots, Context.Types);
             _image = v.Ok ? v.Value as Behaviour : null;
             _picture = _image == null || !_image.isActiveAndEnabled ? null : _texture.GetValue(_image, null) as RenderTexture;
             if (_picture == null) return;
+            _asked.Clear();
+            foreach (MemberPath path in _with)
+            {
+                PathValue with = path.Evaluate(Context.Roots, Context.Types);
+                if (with.Ok && with.Value is Camera c && c != null) _asked.Add(c);
+            }
             foreach (Camera c in Camera.allCameras)
             {
-                if (ReferenceEquals(c.targetTexture, _picture)) Add(_scene, c);
+                if (_asked.Contains(c)) Add(_scene, c);
+                else if (ReferenceEquals(c.targetTexture, _picture))
+                {
+                    Add(_scene, c);
+                    _shown.Add(c);
+                }
                 // Those of 3D and VR themselves see nothing.
                 else if (c.targetTexture == null && c.targetDisplay == 0 && c.cullingMask != 0) Add(_hud, c);
             }
-            if (_scene.Count == 0) return;
+            if (_shown.Count == 0)
+            {
+                _scene.Clear();
+                return;
+            }
             scene.AddRange(_scene);
             hud.AddRange(_hud);
         }
@@ -139,17 +161,17 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
             {
                 foreach (Camera c in _scene)
                 {
-                    if (into != null) c.targetTexture = into;
+                    if (into != null && _shown.Contains(c)) c.targetTexture = into;
                     c.Render();
                 }
                 if (into != null) return;
                 // What Unity copies to the screen goes to the main camera's texture while it has one.
-                foreach (Camera c in _scene) c.targetTexture = null;
+                foreach (Camera c in _shown) c.targetTexture = null;
                 RenderTextures.Show(_picture, Part());
             }
             finally
             {
-                foreach (Camera c in _scene) c.targetTexture = _picture;
+                foreach (Camera c in _shown) c.targetTexture = _picture;
             }
         }
 
