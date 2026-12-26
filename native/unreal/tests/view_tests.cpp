@@ -1504,6 +1504,12 @@ void TestSamePlace() {
     // Found with the last look is found.
     p = {};
     CHECK(look({}, 1192) == Now::Looking && look(0x100, 8) == Now::Found && p.At());
+    // A second or two in vain is late, up to when it is found after all.
+    p = {};
+    CHECK(!p.Late() && look({}, 59) == Now::Looking && !p.Late() && look({}, 1) == Now::Looking && p.Late());
+    CHECK(look(0x100, 8) == Now::Found && !p.Late());
+    p = {};
+    CHECK(look({}, 1200) == Now::GivenUp && p.Late());
 }
 
 void TestSettledSize() {

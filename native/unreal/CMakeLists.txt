@@ -45,6 +45,7 @@ add_library(uht_unreal_discovery STATIC
     src/ascent_scan.cpp
     src/stereo_engine.cpp
     src/stereo_rules.cpp
+    src/shared_exposure.cpp
 )
 # A 32-bit build reads x86 code with its own walker; the 64-bit code analysis
 # in ue3_discovery.cpp is compiled out of it.

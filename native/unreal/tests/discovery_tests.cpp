@@ -17,6 +17,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -55,6 +56,7 @@
 #include "profile.h"
 #include "weapon_fov.h"
 #include "steering_view.h"
+#include "shared_exposure.h"
 #include "stereo_engine.h"
 #include "third_person_while.h"
 #include "ue_path.h"
@@ -1941,6 +1943,115 @@ void TestStereoEngine() {
         for (std::size_t i = 0; i < 4; ++i)
             CHECK(t->getters[i].slot == expected[i].first && (t->getters[i].into ? *t->getters[i].into : -1) == expected[i].second);
     }
+}
+
+// A block of the test's own memory with a module at its start: code, then vtables and names, then objects.
+class Live final : public cameraunlock::memory::Memory {
+public:
+    Live() {
+        const auto base = reinterpret_cast<std::uintptr_t>(bytes_.data());
+        module.base = base, module.end = base + 0x2000;
+        module.code.push_back({base, base + 0x1000});
+        module.readonly.push_back({base + 0x1000, base + 0x2000});
+        code_ = base, data_ = base + 0x1000, heap_ = base + 0x2000;
+    }
+    bool Read(std::uintptr_t addr, void* out, std::size_t size) const override {
+        const auto base = reinterpret_cast<std::uintptr_t>(bytes_.data());
+        if (addr < base || addr + size > base + bytes_.size()) return false;
+        std::memcpy(out, reinterpret_cast<const void*>(addr), size);
+        return true;
+    }
+    template <class T>
+    void Put(std::uintptr_t at, const T& v) { std::memcpy(reinterpret_cast<void*>(at), &v, sizeof v); }
+    std::uintptr_t Code(std::initializer_list<std::uint8_t> b) {
+        std::copy(b.begin(), b.end(), reinterpret_cast<std::uint8_t*>(code_));
+        return std::exchange(code_, code_ + 0x20);
+    }
+    std::uintptr_t Table(const std::vector<std::uintptr_t>& functions) {
+        for (std::size_t i = 0; i < functions.size(); ++i) Put(data_ + i * 8, functions[i]);
+        return std::exchange(data_, data_ + (functions.size() + 1) * 8);
+    }
+    std::uintptr_t Text(std::wstring_view s) {
+        for (std::size_t i = 0; i < s.size(); ++i) Put(data_ + i * 2, s[i]);
+        return std::exchange(data_, data_ + (s.size() + 4) / 4 * 8);
+    }
+    std::uintptr_t Heap(std::size_t size) { return std::exchange(heap_, heap_ + size); }
+    cameraunlock::memory::ModuleMap module;
+
+private:
+    alignas(16) std::array<std::uint8_t, 0x40000> bytes_{};
+    std::uintptr_t code_, data_, heap_;
+};
+
+void TestSharedExposure() {
+    std::printf("-- both eyes' exposure from one view's state\n");
+    using namespace uht::ue;
+    const auto live = std::make_unique<Live>();
+    Live& m = *live;
+    const std::uintptr_t other = m.Code({0x33, 0xC0, 0xC3});
+    const std::uintptr_t adds = m.Code({0xFF, 0x41, 0x18, 0x8B, 0x41, 0x18, 0xC3});                     // inc [rcx+18h]; mov eax,[rcx+18h]; ret
+    const std::uintptr_t addsAnew = m.Code({0x8B, 0x41, 0x18, 0xFF, 0xC0, 0x89, 0x41, 0x18, 0xC3});     // mov eax,[rcx+18h]; inc eax; mov [rcx+18h],eax; ret
+    const std::uintptr_t addsLocked = m.Code({0xB8, 1, 0, 0, 0, 0xF0, 0x0F, 0xC1, 0x41, 0x18, 0xFF, 0xC0, 0xC3});  // mov eax,1; lock xadd [rcx+18h],eax; inc eax; ret
+    // cmp byte ptr [rcx+0B8h],0; jne +9; mov eax,[rcx+18h]; inc eax; mov [rcx+18h],eax; ret; mov eax,1; ret, and one that counts only what has the mark
+    const std::uintptr_t addsUnmarked = m.Code({0x80, 0xB9, 0xB8, 0, 0, 0, 0, 0x75, 9, 0x8B, 0x41, 0x18, 0xFF, 0xC0, 0x89, 0x41, 0x18, 0xC3, 0xB8, 1, 0, 0, 0, 0xC3});
+    const std::uintptr_t addsMarked = m.Code({0x80, 0xB9, 0xB8, 0, 0, 0, 0, 0x74, 9, 0x8B, 0x41, 0x18, 0xFF, 0xC0, 0x89, 0x41, 0x18, 0xC3, 0xB8, 1, 0, 0, 0, 0xC3});
+    const std::uintptr_t answers = m.Code({0x8B, 0x41, 0x18, 0xC3});
+    const std::uintptr_t answersElse = m.Code({0x8B, 0x41, 0x1C, 0xC3});
+    const std::uintptr_t takes = m.Code({0xFF, 0x49, 0x18, 0x8B, 0x41, 0x18, 0xC3});                    // dec [rcx+18h]; ...
+    const auto counts = [&](const std::vector<std::uintptr_t>& functions) {
+        const std::uintptr_t o = m.Heap(0x20);
+        m.Put(o, m.Table(functions));
+        return FindCount(m, m.module, o);
+    };
+    CHECK(counts({other, adds, takes, answers, other}) == 0x18);
+    CHECK(counts({addsAnew, takes, answers}) == 0x18 && counts({addsLocked, takes, answers}) == 0x18);
+    CHECK(counts({addsUnmarked, takes, answers}) == 0x18 && !counts({addsMarked, takes, answers}));
+    CHECK(!counts({other, takes, adds, answers}) && !counts({adds, takes, answersElse}) && !counts({answers, takes, answers}) && !counts({adds, takes}));
+
+    const std::uintptr_t pooled = m.Table({other, adds, takes, answers, other}), name = m.Text(L"EyeAdaptation"), longer = m.Text(L"EyeAdaptationBuffer");
+    const auto target = [&](std::uintptr_t named) {
+        const std::uintptr_t o = m.Heap(0x180);
+        m.Put(o, pooled), m.Put(o + 0x18, 1), m.Put(o + 0x90, named);
+        return o;
+    };
+    const auto state = [&](std::size_t at, std::uintptr_t a, std::uintptr_t b) {
+        const std::uintptr_t o = m.Heap(0x8000);
+        m.Put(o + 0x40, target(longer)), m.Put(o + 0x48, target(longer)), m.Put(o + 0x80, target(name));
+        m.Put(o + at, a), m.Put(o + at + 8, b);
+        return o;
+    };
+    const auto countOf = [&](std::uintptr_t o) { return m.Or0<std::int32_t>(o + 0x18); };
+    const std::array<std::uintptr_t, 4> t{target(name), target(name), target(name), target(name)};
+    const std::uintptr_t left = state(0x1230, t[0], t[1]), right = state(0x1230, t[2], t[3]);
+    CHECK(FindPooledPair(m, m.module, left, 0x8000, L"EyeAdaptation") == std::optional<std::size_t>{0x1230});
+    CHECK(!FindPooledPair(m, m.module, left, 0x1238, L"EyeAdaptation"));
+
+    const auto draw = [&](uht::eyes::SharedExposure& e, int frames) {
+        for (int i = 0; i < frames; ++i) e.Share(m, m.module);
+    };
+    uht::eyes::SharedExposure shared;
+    draw(shared, 100);
+    CHECK(m.Ptr(right + 0x1230) == t[2]);
+    shared.States(left, right);
+    draw(shared, 100);
+    CHECK(m.Ptr(right + 0x1230) == t[0] && m.Ptr(right + 0x1238) == t[1] && m.Ptr(left + 0x1230) == t[0]);
+    CHECK(countOf(t[0]) == 2 && countOf(t[1]) == 2 && countOf(t[2]) == 1 && countOf(t[3]) == 1);
+    // One of the left state's made anew, and one of the right's that is not there yet.
+    const std::uintptr_t anew = target(name);
+    m.Put(left + 0x1238, anew), m.Put(right + 0x1230, std::uintptr_t{0});
+    draw(shared, 3);
+    CHECK(m.Ptr(right + 0x1238) == anew && countOf(anew) == 2 && !m.Ptr(right + 0x1230) && countOf(t[0]) == 2);
+    m.Put(left + 0x1238, t[1]);
+    shared.Off();
+    draw(shared, 3);
+    CHECK(m.Ptr(right + 0x1238) == anew);
+
+    // States that have it in different places.
+    const std::uintptr_t elsewhere = state(0x2230, t[2], t[3]);
+    uht::eyes::SharedExposure apart;
+    apart.States(left, elsewhere);
+    draw(apart, 3000);
+    CHECK(m.Ptr(elsewhere + 0x2230) == t[2] && m.Ptr(elsewhere + 0x2238) == t[3]);
 }
 
 void TestAbsentProfile() {
@@ -4576,6 +4687,7 @@ int main() {
     Run("TestAdsProfile", [] { TestAdsProfile(); });
     Run("TestStereoProfile", [] { TestStereoProfile(); });
     Run("TestStereoEngine", [] { TestStereoEngine(); });
+    Run("TestSharedExposure", [] { TestSharedExposure(); });
     Run("TestEffects", [] { TestEffects(); });
     Run("TestLeftOut", [] { TestLeftOut(); });
     Run("TestAbsentProfile", [] { TestAbsentProfile(); });

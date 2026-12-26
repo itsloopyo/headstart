@@ -345,6 +345,8 @@ public:
     enum class Now { Looking, Found, GivenUp };
     bool Looks() const { return same_ < kSame && looks_ < kLooks; }
     std::optional<std::size_t> At() const { return same_ == kSame ? std::optional(at_) : std::nullopt; }
+    // Whether it has been looked for in vain for long enough to do without for now.
+    bool Late() const { return !At() && looks_ >= kLate; }
     // What a look found, while it Looks.
     Now Look(std::optional<std::size_t> found) {
         same_ = !found ? 0 : same_ > 0 && *found == at_ ? same_ + 1 : 1;
@@ -354,7 +356,7 @@ public:
     }
 
 private:
-    static constexpr int kSame = 8, kLooks = 1200;
+    static constexpr int kSame = 8, kLooks = 1200, kLate = 60;
     std::size_t at_ = 0;
     int same_ = 0, looks_ = 0;
 };

@@ -32,6 +32,7 @@
 #include "stereo/stereo_presenter.h"
 #include "stereo/stereo_split_d3d11.h"
 #include "stereo/stereo_split_d3d12.h"
+#include "shared_exposure.h"
 #include "stereo_engine.h"
 #include "stereo_rules.h"
 
@@ -334,6 +335,7 @@ private:
     };
     std::array<Checked, 2> checked_{};
     SamePlace exposure_;  // where a view says whose exposure it has
+    SharedExposure shared_;    // where none says so
     int fresh_ = 0;            // frames for which the right eye's view state is still new
     // The frame being drawn.
     std::optional<std::size_t> slot_;   // nothing for a flat one

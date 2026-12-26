@@ -863,6 +863,7 @@ const void* Stereo::AnswerTexture(const void* viewport, std::size_t getter) {
     for (std::size_t i = 0; i < g_standIns.size(); ++i) {
         if (viewport != g_standIns[i].bytes) continue;
         const int slot = static_cast<int>(i);
+        if (GetCurrentThreadId() != g_stereo->drawing_.load(std::memory_order_relaxed)) g_stereo->shared_.Share(*g_stereo->d_.objects.mem, g_stereo->code_.Map());
         g_stereo->shown_.store(slot, std::memory_order_relaxed);
         g_stereo->together_.Asked(i);
         // The engine asks more than once a frame.
@@ -990,6 +991,7 @@ void Stereo::LetGo() {
         return;
     }
     Unwatch();
+    shared_.Off();
     kept_.LetGo();
     target_ = right_ = {};
     if (!PutLensBack() || !PutCalcBack()) return;
@@ -1219,11 +1221,15 @@ void Stereo::ShareExposure(std::uintptr_t left, std::uintptr_t right) {
     if (exposure_.Looks()) {
         const std::size_t apart = left < right ? right - left : left - right;
         switch (exposure_.Look(ue::FindExposure(mem, left, first, right, second, std::min(apart, kWholeView)))) {
-            case SamePlace::Now::Found: log::Line("3d: both eyes have the left one's exposure (at +0x%zx of a view)", *exposure_.At()); break;
-            case SamePlace::Now::GivenUp: log::Line("3d: each eye adapts to the light by itself, as this engine's views do not say whose exposure they have"); break;
+            case SamePlace::Now::Found:
+                shared_.Off();
+                log::Line("3d: both eyes have the left one's exposure (at +0x%zx of a view)", *exposure_.At());
+                break;
+            case SamePlace::Now::GivenUp:
             case SamePlace::Now::Looking: break;
         }
     }
+    if (exposure_.Late()) shared_.States(first, second);
     // None where the engine draws no post processing.
     if (const auto at = exposure_.At(); at && mem.Ptr(right + *at) == second) *reinterpret_cast<std::uintptr_t*>(right + *at) = first;
 }
