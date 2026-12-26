@@ -1730,6 +1730,18 @@ void TestStereoEngine() {
         std::string why;
         CHECK_EQ(FindViewportShare(refl, why), World::kViewportClient + 8);
         CHECK(why.empty());
+
+        // What an array holds, with the array's flags before it as in UE 5.7, and where nothing says.
+        const std::uintptr_t pawn = w.obj.at("TestPawn");
+        const auto players = refl.Find(pawn, "Players"), health = refl.Find(pawn, "Health");
+        CHECK(players && health);
+        if (!players || !health) continue;
+        CHECK_EQ(ue::ArrayInner(refl, *players), 0u);
+        w.arena.Put<std::uint64_t>(players->addr + g.extra, health->addr);
+        CHECK_EQ(ue::ArrayInner(refl, *players), health->addr);
+        w.arena.Put<std::uint64_t>(players->addr + g.extra, 1);
+        w.arena.Put<std::uint64_t>(players->addr + g.extra + 8, health->addr);
+        CHECK_EQ(ue::ArrayInner(refl, *players), health->addr);
     }
 
     Arena a;
@@ -3415,6 +3427,34 @@ void TestGettersOf() {
     put({0x41, 0xFF, 0x51, 0x08});
     put({0x41, 0xFF, 0x51, 0x40});
     CHECK(ue::GettersOf(b, kBegin, 0x40).empty());
+
+    // Subnautica 2's: cmp byte [rsp+0x60], 0; mov rcx, [rax]; je; mov r9, [rcx+0x40]; the arguments; mov rcx, rax; call r9;
+    // jmp; mov rdx, [rcx+0x130]; mov rcx, rax; call rdx.
+    const auto throughRegister = [&](std::uint8_t slot, std::uint8_t callee) {
+        b.clear();
+        call(kRenderer);
+        put({0x80, 0x7C, 0x24, 0x60, 0x00}), put({0x48, 0x8B, 0x08}), put({0x74, 0x17});
+        put({0x4C, 0x8B, 0x49, slot}), put({0x4C, 0x8D, 0x85, 0x30, 2, 0, 0}), put({0x48, 0x8B, 0x55, 0x90}), put({0x48, 0x8B, 0xC8});
+        put({0x41, 0xFF, callee}), put({0xEB, 0x0C});
+        put({0x48, 0x8B, 0x91, 0x30, 1, 0, 0}), put({0x48, 0x8B, 0xC8}), put({0xFF, 0xD2});
+    };
+    throughRegister(0x40, 0xD1);
+    CHECK(ue::GettersOf(b, kBegin, 0x40) == std::set<std::uintptr_t>{kRenderer});
+    CHECK(ue::GettersOf(b, kBegin, 0x48).empty());
+    throughRegister(0x48, 0xD1);
+    CHECK(ue::GettersOf(b, kBegin, 0x40).empty());
+    throughRegister(0x40, 0xD2);  // call r10, which holds something else
+    CHECK(ue::GettersOf(b, kBegin, 0x40).empty());
+    // A register that held the table, the answer or the function and is written to since holds it no more.
+    const auto after = [&](std::initializer_list<std::uint8_t> code) {
+        b.clear();
+        call(kRenderer), put(code);
+        return ue::GettersOf(b, kBegin, 0x40);
+    };
+    CHECK((after({0x48, 0x8B, 0x08, 0x48, 0x8B, 0xC8, 0x48, 0x8B, 0x51, 0x40, 0xFF, 0xD2}).empty()));  // mov rcx, rax before the function is read
+    CHECK((after({0x48, 0x8B, 0x43, 0x10, 0x48, 0x8B, 0x08, 0x4C, 0x8B, 0x49, 0x40, 0x48, 0x8B, 0xC8, 0x41, 0xFF, 0xD1}).empty()));  // mov rax, [rbx+0x10]
+    CHECK((after({0x48, 0x8B, 0x08, 0x4C, 0x8B, 0x49, 0x40, 0x48, 0x8B, 0xC8, 0x4C, 0x8B, 0x4B, 0x40, 0x41, 0xFF, 0xD1}).empty()));  // mov r9, [rbx+0x40]
+    CHECK((after({0x48, 0x8B, 0x08, 0x4C, 0x8B, 0x49, 0x40, 0x48, 0x8B, 0xC8, 0x31, 0xC0, 0x41, 0xFF, 0xD1}) == std::set<std::uintptr_t>{kRenderer}));  // xor eax, eax, once rcx has it
 
     // GetRendererModule: sub rsp, 0x28; mov rax, [rip + 0x100]; test rax, rax.
     CHECK(ue::FirstGlobal({0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05, 0, 1, 0, 0, 0x48, 0x85, 0xC0}, kBegin) == kBegin + 11 + 0x100);

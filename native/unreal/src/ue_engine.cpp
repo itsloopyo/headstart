@@ -695,6 +695,12 @@ std::set<std::uintptr_t> ThisCallsOf(const cameraunlock::memory::Memory& mem, co
     return found;
 }
 
+std::uintptr_t ArrayInner(const cameraunlock::unreal::Reflection& refl, cameraunlock::unreal::Field array) {
+    for (int look = 0; look < 2; ++look, array.addr += sizeof(std::uintptr_t))
+        if (const std::uintptr_t inner = refl.PropertyStruct(array); inner && refl.FieldType(inner).ends_with("Property")) return inner;
+    return 0;
+}
+
 std::set<std::uintptr_t> DirectCalls(const std::vector<std::uint8_t>& bytes, std::uintptr_t begin) {
     std::set<std::uintptr_t> out;
 #if defined(_WIN64)
@@ -724,6 +730,11 @@ std::set<std::uintptr_t> GettersOf(const std::vector<std::uint8_t>& bytes, std::
     padded.resize(n + 16, 0xCC);  // the decoder reads up to 15 bytes past an instruction's start
     std::uintptr_t getter = 0;
     bool asObject = false;  // what it answered is the next call's object
+    // Newer compilers read the function out of the table first and call the register (Subnautica 2, UE 5.7). `answer`
+    // is whether rax still holds what the getter answered, `object` whether rcx does; `table` and `slot` are the
+    // registers that hold its vtable and the function at `offset` of that, or -1.
+    bool answer = false, object = false;
+    int table = -1, slot = -1;
     for (std::size_t at = 0; at < n;) {
         hde64s h{};
         const unsigned len = hde64_disasm(padded.data() + at, &h);
@@ -732,13 +743,38 @@ std::set<std::uintptr_t> GettersOf(const std::vector<std::uint8_t>& bytes, std::
         at += len;
         if (h.opcode == 0xE8) {
             getter = begin + at + static_cast<std::intptr_t>(static_cast<std::int32_t>(h.imm.imm32));
-            asObject = false;
-        } else if (len == 3 && ((i[0] == 0x48 && i[1] == 0x8B && i[2] == 0xC8) || (i[0] == 0x48 && i[1] == 0x89 && i[2] == 0xC1))) {
-            asObject = true;  // mov rcx, rax
-        } else if (h.opcode == 0xFF && h.modrm_reg == 2) {
-            if (getter && asObject && h.modrm_mod == 1 && h.disp.disp8 == offset) out.insert(getter);
-            getter = 0;
+            asObject = object = false;
+            answer = true;
+            table = slot = -1;
+            continue;
         }
+        const int reg = h.modrm_reg | h.rex_r << 3, rm = h.modrm_rm | h.rex_b << 3;
+        if (h.opcode == 0xFF && h.modrm_reg == 2) {
+            const bool throughRegister = object && h.modrm_mod == 3 && rm == slot;
+            if (getter && ((asObject && h.modrm_mod == 1 && h.disp.disp8 == offset) || throughRegister)) out.insert(getter);
+            getter = 0;
+            answer = object = false;
+            table = slot = -1;
+            continue;
+        }
+        const bool intoObject = len == 3 && ((i[0] == 0x48 && i[1] == 0x8B && i[2] == 0xC8) || (i[0] == 0x48 && i[1] == 0x89 && i[2] == 0xC1));
+        if (intoObject) asObject = true;  // mov rcx, rax
+        const bool loads = h.opcode == 0x8B && h.rex_w;
+        const bool intoTable = loads && answer && h.modrm_mod == 0 && rm == 0;
+        const bool intoSlot = loads && h.modrm_mod == 1 && h.modrm_rm != 4 && rm == table && h.disp.disp8 == offset;
+        const bool wasAnswer = answer;
+        const auto written = [&](int r) {
+            if (r == 0) answer = false;
+            if (r == 1) object = false;
+            if (r == table) table = -1;
+            if (r == slot) slot = -1;
+        };
+        if ((h.flags & F_MODRM) && WritesModRmReg(h)) written(reg);
+        if ((h.flags & F_MODRM) && h.modrm_mod == 3 && WritesModRmRegister(h)) written(rm);
+        if ((h.opcode & 0xF8) == 0xB8 || (h.opcode & 0xF8) == 0x58) written((h.opcode & 7) | h.rex_b << 3);  // mov reg, imm; pop reg
+        if (intoObject) object = wasAnswer;
+        if (intoTable) table = reg;
+        if (intoSlot) slot = reg;
     }
 #else
     (void)bytes;

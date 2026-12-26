@@ -11,6 +11,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "ue_engine.h"
+
 namespace uht::first_person {
 namespace {
 
@@ -68,7 +70,7 @@ PlayerHidden::PlayerHidden(const ue::Discovery& discovery, const cu::Reflection&
                                  "number to read");
     const std::uintptr_t pc = discovery.objects.FindPath("/Script/Engine.PlayerController");
     const auto f = pc ? refl.Find(pc, "HiddenPrimitiveComponents") : std::nullopt;
-    if (!f || f->type != "ArrayProperty" || refl.FieldType(refl.PropertyStruct(*f)) != "WeakObjectProperty")
+    if (!f || f->type != "ArrayProperty" || refl.FieldType(ue::ArrayInner(refl, *f)) != "WeakObjectProperty")
         throw std::runtime_error("PlayerController has no HiddenPrimitiveComponents array of weak pointers");
     list_ = static_cast<std::size_t>(f->offset);
     stringLibrary_ = discovery.objects.FindPath("/Script/Engine.Default__KismetStringLibrary");

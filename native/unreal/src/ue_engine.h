@@ -132,6 +132,9 @@ std::set<std::uintptr_t> ThisCalls(const std::vector<std::uint8_t>& bytes, std::
 std::set<std::uintptr_t> ThisCallsOf(const cameraunlock::memory::Memory& mem, const cameraunlock::memory::CodeMap& code, const cameraunlock::memory::ModuleMap& module,
                                      std::uintptr_t thunk);
 
+// The property that describes what is in the array `array`, or 0. UE 5.7 keeps the array's own flags before it.
+std::uintptr_t ArrayInner(const cameraunlock::unreal::Reflection& refl, cameraunlock::unreal::Field array);
+
 // Where the calls (E8) and the jumps (E9) in `bytes`, laid at `begin`, go. 64-bit code.
 std::set<std::uintptr_t> DirectCalls(const std::vector<std::uint8_t>& bytes, std::uintptr_t begin);
 

@@ -21,6 +21,7 @@
 #include <cameraunlock/unreal/ue_names.h>
 #include <cameraunlock/unreal/ue_object_sweep.h>
 #include <cameraunlock/unreal/ue_objects.h>
+#include "ue_engine.h"
 #include "ue_path.h"
 
 namespace uht::dev_console {
@@ -437,7 +438,7 @@ void Show(std::uintptr_t type, std::uintptr_t base, const std::string& prefix, i
                 const std::uintptr_t data = mem.Ptr(a);
                 const std::int32_t count = mem.Or0<std::int32_t>(a + 8);
                 cu::Field inner;
-                inner.addr = mem.Ptr(f.addr + g_d->layout.propertyExtra);
+                inner.addr = ue::ArrayInner(*g_refl, f);
                 inner.type = inner.addr ? g_refl->FieldType(inner.addr) : std::string{};
                 inner.size = inner.addr ? mem.Or0<std::int32_t>(inner.addr + g_d->layout.elementSize) : 0;
                 log::Line("show: %s%s = array of %d %s [%s, +0x%x]", prefix.c_str(), f.name.c_str(), count,
