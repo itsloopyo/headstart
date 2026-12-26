@@ -3,6 +3,7 @@
 
 #include "textures12.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -17,11 +18,13 @@ constexpr int kRgba32 = 4;
 // HideFlags.HideAndDontSave.
 constexpr int kHideAndDontSave = 61;
 
-// UnityEngine.MipmapLimitDescriptor, all of it at its default.
+// UnityEngine.MipmapLimitDescriptor, all of it at its default. Unity follows `group`, so it must lie where Unity reads it
+// (read off Jump Space's Texture2D constructor, Unity 6000.3.9).
 struct MipmapLimit {
+    bool use = false;
     void* group = nullptr;
-    bool ignore = false;
 };
+static_assert(offsetof(MipmapLimit, group) == 8 && sizeof(MipmapLimit) == 16);
 
 }  // namespace
 
