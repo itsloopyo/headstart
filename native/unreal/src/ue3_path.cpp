@@ -161,6 +161,8 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
         throw std::runtime_error("profile " + p.source + ": [stereo] flat_while is UE4's and UE5's; 3D is not drawn on UE3");
     if (p.stereo.eyeByEye)
         throw std::runtime_error("profile " + p.source + ": [stereo] eye_by_eye is UE4's and UE5's; 3D is not drawn on UE3");
+    if (!p.stereo.without.empty())
+        throw std::runtime_error("profile " + p.source + ": [stereo] without is UE4's and UE5's; 3D is not drawn on UE3");
     if (!p.cursorGate || !p.viewTargetGate)
         throw std::runtime_error("profile " + p.source + ": [gates] cursor and view_target are UE4's and UE5's engine "
                                  "gates; UE3 has paused alone");

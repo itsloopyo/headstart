@@ -697,6 +697,7 @@ Profile Parse(const std::string& text, const std::string& source) {
         if (t->contains("off") && p.stereo.off.find_first_not_of(" \t") == std::string::npos) r.Fail("[stereo] off must say why 3D is not drawn in this game");
         p.stereo.flatWhile = detail::Paths(r, kRules, *t, "flat_while");
         p.stereo.eyeByEye = r.Bool(*t, "eye_by_eye").value_or(false);
+        p.stereo.without = detail::Paths(r, kRules, *t, "without");
     }
     if (const toml::table* t = r.Section("vr")) {
         p.vr.scale = r.Number(*t, "scale").value_or(p.vr.scale);
@@ -779,6 +780,7 @@ void RefuseUe3Only(const Profile& p) {
     }
     for (const ue::Path& path : p.cursorUnless) check(path);
     for (const ue::Path& path : p.stereo.flatWhile) check(path);
+    for (const ue::Path& path : p.stereo.without) check(path);
     if (p.playerActor) check(*p.playerActor);
     if (p.collision.line) check(p.collision.line->on);
     if (p.reticle && p.reticle->height) check(*p.reticle->height);

@@ -30,6 +30,8 @@ public:
     // Game thread: `component` is in `controller`'s list after this; false,
     // with `why`, when it cannot be put there.
     bool Hide(std::uintptr_t controller, std::uintptr_t component, std::string& why);
+    // Game thread: whether `component` is in `controller`'s list, whoever put it there.
+    bool Holds(std::uintptr_t controller, std::uintptr_t component) const;
     // Game thread: `component` is out of `controller`'s list.
     void Show(std::uintptr_t controller, std::uintptr_t component);
 

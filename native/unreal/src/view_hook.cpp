@@ -46,6 +46,7 @@
 #include "foreground_hook.h"
 #include "head_bones.h"
 #include "hide_while_turned.h"
+#include "left_out.h"
 #include "skeleton.h"
 #include "head_online.h"
 #include "panel_view.h"
@@ -213,6 +214,9 @@ std::array<std::vector<std::uint8_t>, Trackers::kMaxPlayers> g_eyeViews;
 std::string g_heightWhy;
 // [[hide_while_turned]], one a section.
 std::vector<hide_while_turned::Hider> g_hideWhileTurned;
+
+// [stereo] without.
+std::optional<eyes::LeftOut> g_leftOut;
 // MinimalViewInfo.ForegroundFOV is reflected and the weapon's projection is turned (foreground_hook.h).
 bool g_foreground = false;
 std::atomic<HWND> g_gameWindow{nullptr};
@@ -1017,6 +1021,23 @@ void HideTurnedParts(int player, const Roots& roots, bool posed, const cu::FRota
                                    posed, turnedDeg);
 }
 
+// [stereo] without: what is not drawn while 3D or VR is on.
+void LeaveOut(std::uintptr_t controller) {
+    std::vector<std::uintptr_t> components;
+    std::string missing;
+    if (g_stereo->Wanted()) {
+        const Roots roots = g_scene->RootsOf(controller);
+        for (const ue::Path& path : g.profile.stereo.without) {
+            std::string why;
+            const auto v = g_scene->Read(path, roots, why);
+            const bool object = v && v->kind == ue::Value::Kind::Object;
+            if (object && v->object && g_scene->ClassMatches(v->object, kSceneComponent)) components.push_back(v->object);
+            else missing = path.text + (!v ? ": " + why : object && !v->object ? " is null" : " is no component of the scene");
+        }
+    }
+    g_leftOut->Frame(controller, components, missing);
+}
+
 // Those that are drawn and are no widgets, which are player one's alone.
 void ClearDrawnCrosshairs() {
     if (g_screen) g_screen->Clear();
@@ -1419,6 +1440,7 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
     Rot view = ue_frame::In(rotation);
     const cu::FRotator cleanRotation = rotation;
     if (player == 0 && g_headset->Up()) MakeReticleAway();
+    if (player == 0 && !sameFrame && g_stereo && g_leftOut) LeaveOut(controller);
     if (player == 0 && g_drawOn && g_stereo && g_stereo->Inside()) {
         if (!sameFrame) CountMissedDraw(player);
         ApplyInside(eye, controller, location, rotation, gameRotation, firstPerson, viewInfo);
@@ -1706,6 +1728,8 @@ void LogProfile() {
               g.profile.viewTargetGate ? "on" : "off", g.profile.gates.size());
     for (const ue::Path& path : g.profile.cursorUnless)
         log::Line("profile: the cursor gate stands aside while %s", path.text.c_str());
+    for (const ue::Path& path : g.profile.stereo.without)
+        log::Line("profile: 3D and VR leave out %s", path.text.c_str());
     for (const ue::Path& path : g.profile.stereo.flatWhile)
         log::Line("profile: 3D shows both eyes the game's one picture while %s", path.text.c_str());
     if (g.profile.playerActor)
@@ -1896,6 +1920,14 @@ void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::Loa
         log::Line("vr: the player cannot be inside this game: %s", why.c_str());
     };
     if (!g.profile.stereo.off.empty()) return without(g.profile.stereo.off);
+    if (!g.profile.stereo.without.empty()) {
+        try {
+            WaitForDefaults(discovery, {"/Script/Engine.Default__KismetStringLibrary"});
+            g_leftOut.emplace(discovery, *g.refl);
+        } catch (const std::exception& e) {
+            log::Line("3d: what [stereo] without names stays drawn: %s", e.what());
+        }
+    }
     // 3D is an extra on top of tracking, like collision.
     try {
         WaitForDefaults(discovery, {"/Script/Engine.Default__GameplayStatics"});

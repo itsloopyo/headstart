@@ -492,6 +492,8 @@ struct Stereo {
     std::vector<ue::Path> flatWhile;
     // Each eye is a frame of its own to the engine's renderer.
     bool eyeByEye = false;
+    // Components that are not drawn while 3D or VR is on, with all that is attached to them.
+    std::vector<ue::Path> without;
 };
 
 // [vr] (UE4 and UE5): the player inside the game with a VR headset on.

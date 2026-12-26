@@ -134,6 +134,13 @@ bool PlayerHidden::Hide(std::uintptr_t controller, std::uintptr_t component, std
     return true;
 }
 
+bool PlayerHidden::Holds(std::uintptr_t controller, std::uintptr_t component) const {
+    const std::int32_t index = IndexOf(component);
+    const auto& header = *reinterpret_cast<const Header*>(controller + list_);
+    const auto* entries = reinterpret_cast<const Weak*>(header.data);
+    return std::any_of(entries, entries + header.num, [&](const Weak& w) { return w.index == index; });
+}
+
 void PlayerHidden::Show(std::uintptr_t controller, std::uintptr_t component) {
     const std::int32_t index = IndexOf(component);
     auto* header = reinterpret_cast<Header*>(controller + list_);

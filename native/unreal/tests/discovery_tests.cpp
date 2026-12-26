@@ -45,6 +45,7 @@
 #include "headset_effects.h"
 #include "lean_body.h"
 #include "lean_trace.h"
+#include "left_out.h"
 #include "gfx_movie.h"
 #include "hud_texture.h"
 #include "gta_trilogy_camera.h"
@@ -1682,6 +1683,10 @@ void TestStereoProfile() {
     CHECK(!none.stereo.eyeByEye && profile::Parse("schema = 1\n[stereo]\neye_by_eye = true\n", "t").stereo.eyeByEye);
     CHECK(Throws([] { profile::Parse("schema = 1\n[stereo]\neye_by_eye = 1\n", "t"); }));
     CHECK(Throws([] { profile::RefuseUe3Only(profile::Parse("schema = 1\n[stereo]\nflat_while = [\"world_info.bMenu\"]\n", "t")); }));
+    const profile::Profile mask = profile::Parse("schema = 1\n[stereo]\nwithout = [\"pawn.Mask\"]\n", "without");
+    CHECK(none.stereo.without.empty() && mask.stereo.without.size() == 1 && mask.stereo.without[0].text == "pawn.Mask");
+    CHECK(Throws([] { profile::Parse("schema = 1\n[stereo]\nwithout = [\"actor.x\"]\n", "t"); }));
+    CHECK(Throws([] { profile::RefuseUe3Only(profile::Parse("schema = 1\n[stereo]\nwithout = [\"world_info.Mask\"]\n", "t")); }));
     for (const char* bad : {"screen_m = 0", "screen_m = -1", "screen_m = inf", "screen_m = nan", "screen_m = \"1\"", "off = \"\"", "off = \" \"", "off = true", "depth = 1"})
         CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[stereo]\n") + bad + "\n", bad); }));
 }
@@ -1716,6 +1721,58 @@ void TestEffects() {
         // Found, so nothing is planted any more, whatever the weight.
         for (const float weight : {0.0f, 0.5f, 1.0f}) CHECK(!draw(weight) && at(camera, World::kBlendWeight) == weight && drawn(0) == 0 && drawn(3) == 0);
     }
+}
+
+// [stereo] without: what is named, with what is attached to it, is in the player's list and comes out of it again.
+void TestLeftOut() {
+    std::printf("-- what is left out of 3D\n");
+    const std::map<std::uintptr_t, std::vector<std::uintptr_t>> under = {{1, {2, 0, 3}}, {3, {4, 1}}, {5, {5}}};
+    const auto attachedTo = [&](std::uintptr_t c) { return under.contains(c) ? under.at(c) : std::vector<std::uintptr_t>{}; };
+    CHECK((eyes::WithAttached({1, 5}, attachedTo) == std::vector<std::uintptr_t>{1, 5, 2, 3, 4}));
+    CHECK(eyes::WithAttached({}, attachedTo).empty());
+
+    std::set<std::pair<std::uintptr_t, std::uintptr_t>> list;
+    std::set<std::uintptr_t> gone;
+    bool full = false;
+    eyes::PutInList put({
+        [&](eyes::Part p) { return !gone.contains(p.object); },
+        [&](std::uintptr_t controller, std::uintptr_t component) { return list.contains({controller, component}); },
+        [&](std::uintptr_t controller, std::uintptr_t component, std::string& why) {
+            if (full) return why = "full", false;
+            list.insert({controller, component});
+            return true;
+        },
+        [&](std::uintptr_t controller, std::uintptr_t component) {
+            CHECK(!gone.contains(controller) && !gone.contains(component));
+            list.erase({controller, component});
+        },
+    });
+    using List = std::set<std::pair<std::uintptr_t, std::uintptr_t>>;
+    const eyes::Part me{100, 1}, other{200, 2}, rim{10, 10}, glass{11, 11};
+    CHECK(put.Frame(me, {}).empty() && list.empty());
+    CHECK(put.Frame(me, {rim, glass}).empty() && (list == List{{100, 10}, {100, 11}}));
+    // The game clears the list, and one of them is no longer named.
+    list.clear();
+    CHECK(put.Frame(me, {rim}).empty() && (list == List{{100, 10}}));
+    // Another controller, whose list is another one, and back, with the first one gone meanwhile.
+    CHECK(put.Frame(other, {rim}).empty() && (list == List{{200, 10}}));
+    gone = {200};
+    CHECK(put.Frame(me, {rim}).empty() && (list == List{{100, 10}, {200, 10}}));
+    // A part that is gone is not touched, and a new one at its address is a part of its own.
+    gone = {10};
+    CHECK(put.Frame(me, {}).empty() && list.contains({100, 10}));
+    gone.clear(), list.clear();
+    CHECK(put.Frame(me, {rim}).empty() && put.Frame(me, {{10, 77}}).empty() && (list == List{{100, 10}}));
+    CHECK(put.Frame(me, {}).empty() && list.empty());
+    full = true;
+    CHECK(put.Frame(me, {rim}) == "full" && put.Ours() == 0 && put.Frame(me, {}).empty() && list.empty());
+    // One the game keeps out of the view itself stays out once 3D is off; once the game lets it go, it is ours.
+    full = false;
+    list = {{100, 10}};
+    CHECK(put.Frame(me, {rim, glass}).empty() && put.Ours() == 1 && put.Frame(me, {}).empty() && (list == List{{100, 10}}));
+    CHECK(put.Frame(me, {rim}).empty());
+    list.clear();
+    CHECK(put.Frame(me, {rim}).empty() && put.Ours() == 1 && put.Frame(me, {}).empty() && list.empty());
 }
 
 // What 3D finds in the engine's own objects, each laid out by hand.
@@ -4445,6 +4502,7 @@ int main() {
     Run("TestStereoProfile", [] { TestStereoProfile(); });
     Run("TestStereoEngine", [] { TestStereoEngine(); });
     Run("TestEffects", [] { TestEffects(); });
+    Run("TestLeftOut", [] { TestLeftOut(); });
     Run("TestAbsentProfile", [] { TestAbsentProfile(); });
     Run("TestNewProfileKeys", [] { TestNewProfileKeys(); });
     Run("TestPaths", [&] { TestPaths(kUE427); });
