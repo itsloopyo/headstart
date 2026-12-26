@@ -589,6 +589,9 @@ namespace UniversalHeadTracking.Unity
         /// <summary>Every rig's pose back on, for 3D to draw the scene's cameras by hand this frame.</summary>
         internal void PoseAgain() => EachRig((r, _) => r.PoseAgain(), 0);
 
+        /// <summary>The scene's cameras, which were off while the HUD was drawn, are on again.</summary>
+        internal void SceneIsOn() => EachRig((r, _) => r.SceneIsOn(), 0);
+
         /// <summary>For 3D that is drawn from a camera whose view stays on it between its renders.</summary>
         internal void KeepView() => _rig.KeepView();
 

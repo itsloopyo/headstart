@@ -143,9 +143,11 @@ namespace UniversalHeadTracking.Unity.Runtime
         public void AsTheGameHasThem()
         {
             ReleaseSight();
-            // Which cameras are posed with the rig's was read while the scene's were off.
-            _mirrorsFrame = -1;
+            SceneIsOn();
         }
+
+        /// <summary>Which cameras are posed with the rig's was read while the scene's were off, and is read again.</summary>
+        public void SceneIsOn() => _mirrorsFrame = -1;
 
         /// <summary>Before the first eye, with the cameras as the game has them.</summary>
         public void BeginEyes(List<Camera> cameras)

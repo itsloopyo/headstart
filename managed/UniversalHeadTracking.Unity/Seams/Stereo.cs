@@ -451,6 +451,7 @@ namespace UniversalHeadTracking.Unity
         private void DrawBoth(Host host)
         {
             _screen.Wake();
+            host.SceneIsOn();
             // The game's own code has run since the frame began.
             if (!Compose())
             {
