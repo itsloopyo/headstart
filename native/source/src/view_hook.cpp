@@ -587,6 +587,19 @@ void DrawFrame(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
     Uncarry();
 }
 
+#ifdef _WIN64
+// The x64 count of arguments is the slots the method reads, which can miss one it only hands on, so every slot that either
+// RenderView could take is handed on. What to draw is the last of them.
+bool g_threeArguments = false;
+
+void __fastcall DetourAny(UHT_THIS, std::uint8_t* setup, std::uintptr_t second, std::uintptr_t third, std::uintptr_t fourth) {
+    DrawFrame(setup, static_cast<int>(g_threeArguments ? third : fourth), [&](std::uint8_t* view, int what) {
+        const auto drawn = static_cast<std::uintptr_t>(static_cast<std::uint32_t>(what));
+        reinterpret_cast<void(__fastcall*)(UHT_THIS_TYPES, std::uint8_t*, std::uintptr_t, std::uintptr_t, std::uintptr_t)>(g_original4)(
+            UHT_PASS, view, second, g_threeArguments ? drawn : third, g_threeArguments ? fourth : drawn);
+    });
+}
+#else
 void __fastcall Detour3(UHT_THIS, std::uint8_t* setup, int clearFlags, int whatToDraw) {
     DrawFrame(setup, whatToDraw, [&](std::uint8_t* view, int what) { g_original3(UHT_PASS, view, clearFlags, what); });
 }
@@ -594,6 +607,7 @@ void __fastcall Detour3(UHT_THIS, std::uint8_t* setup, int clearFlags, int whatT
 void __fastcall Detour4(UHT_THIS, std::uint8_t* setup, void* hudView, int clearFlags, int whatToDraw) {
     DrawFrame(setup, whatToDraw, [&](std::uint8_t* view, int what) { g_original4(UHT_PASS, view, hudView, clearFlags, what); });
 }
+#endif
 
 // The held weapon is drawn in a pass of its own: the renderer's Push3DView is
 // handed this frame's posed view at the weapon's FOV. That pass is drawn from
@@ -762,16 +776,15 @@ void Install(const RenderBoundary& boundary, const Image& client, const EngineVG
     if (g.profile.worldSpaceYaw) view::PinWorldSpaceYaw(*g.profile.worldSpaceYaw);
 
     cameraunlock::hooks::InitializeHooksOrThrow();
-#ifdef _WIN64
-    // The x64 count of arguments is the slots the method reads, which can miss
-    // one it only hands on. The four-argument detour hands on every slot a
-    // three-argument RenderView could take, with the view in the same one.
-    const bool three = false;
-#else
     const bool three = boundary.arguments == 3;
-#endif
+#ifdef _WIN64
+    g_threeArguments = three;
+    void* detour = reinterpret_cast<void*>(&DetourAny);
+    void** original = reinterpret_cast<void**>(&g_original4);
+#else
     void* detour = three ? reinterpret_cast<void*>(&Detour3) : reinterpret_cast<void*>(&Detour4);
     void** original = three ? reinterpret_cast<void**>(&g_original3) : reinterpret_cast<void**>(&g_original4);
+#endif
     cameraunlock::hooks::InstallHookOrThrow(boundary.renderView, detour, original, "CViewRender::RenderView");
     log::Line("view: detoured CViewRender::RenderView at RVA 0x%x (%d arguments)", static_cast<unsigned>(boundary.renderView - client.Base()),
               boundary.arguments);

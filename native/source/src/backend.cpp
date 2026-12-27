@@ -390,7 +390,10 @@ void InstallEyes(const std::string& notDeep, std::string notInside) {
         if (why.empty())
             if (const auto f = found()) {
                 std::string noBlur, noOpen;
-                const source::HeldSettings settings{source::FindSetting(*g_client, "mat_motion_blur_enabled", noBlur),
+                // Garry's Mod's is the engine's.
+                auto motionBlur = source::FindSetting(*g_client, "mat_motion_blur_enabled", noBlur);
+                if (!motionBlur) motionBlur = source::FindSetting(*g_engine, "mat_motion_blur_enabled", noBlur);
+                const source::HeldSettings settings{motionBlur,
                                                     source::FindSetting(*g_engine, "r_portalsopenall", noOpen)};
                 if (!settings.motionBlur) log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", noBlur.c_str());
                 if (!settings.portalsOpen && notInside.empty()) notInside = "rooms seen through a doorway would have parts missing: " + noOpen;
