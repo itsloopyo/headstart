@@ -197,6 +197,7 @@ void Show9(const Frame& frame) {
     for (int eye = 0; frame.world && eye < 2; ++eye)
         if (FAILED(static_cast<IDirect3DTexture9*>(frame.textures[eye])->GetSurfaceLevel(0, &eyes[eye]))) throw std::runtime_error("an eye's texture has no picture");
     g_publisher9->Show(Told<vr::Drawn>(frame), {screen.Get(), {eyes[0].Get(), eyes[1].Get()}});
+    TakePace();
 }
 
 void __stdcall Event(int id) {

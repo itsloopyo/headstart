@@ -155,6 +155,7 @@ bool PutUnder(Call& original, Call& next, Call ours) {
 }
 
 bool PutSyncIn() {
+    if (g_choice.load(std::memory_order_acquire) == kD3D9) return AimMarkerDraws() && d3d9::PutPaceIn(g_unsynced);
     if (g_choice.load(std::memory_order_acquire) != kD3D12) return PutUnder(cr::detail::State().origPresent, g_synced, &SyncedOrNot);
     // Under FollowD3D12's too, which puts back what it found when it goes.
     const bool followed = g_follow12.load(std::memory_order_acquire) != nullptr;

@@ -20,10 +20,12 @@
 #include <thread>
 #include <vector>
 
+#define CAMERAUNLOCK_DX9_OVERLAY_IMPLEMENTATION
 #define CAMERAUNLOCK_DX11_OVERLAY_IMPLEMENTATION
 #define CAMERAUNLOCK_DX12_OVERLAY_IMPLEMENTATION
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/rendering/dx11_overlay.h>
+#include <cameraunlock/rendering/dx9_overlay.h>
 #include <cameraunlock/rendering/dx12_overlay.h>
 
 #include "aim_marker_overlay.h"
@@ -31,6 +33,7 @@
 #include "gpu.h"
 #include "gpu12.h"
 #include "gpu9.h"
+#include "monitor_pace.h"
 #include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_share.h"
 #include "stereo/stereo_split_d3d12.h"
@@ -1155,6 +1158,114 @@ void TestPresentUnsynced() {
     present = nullptr;
 }
 
+// The frames of `perSecond` that go to a monitor of `hz` in a second.
+int ShownInASecond(int perSecond, UINT interval, UINT hz) {
+    uht::view::MonitorPace pace;
+    int shown = 0;
+    for (int i = 0; i < perSecond; ++i) shown += pace.Shows(5000 + i * 1000.0 / perSecond, interval, hz);
+    return shown;
+}
+
+void TestMonitorPace() {
+    CHECK(ShownInASecond(90, D3DPRESENT_INTERVAL_IMMEDIATE, 60) == 90);
+    // None that comes sooner than the monitor takes one, by which the game would wait.
+    CHECK(ShownInASecond(90, D3DPRESENT_INTERVAL_ONE, 60) == 45);
+    CHECK(ShownInASecond(90, D3DPRESENT_INTERVAL_DEFAULT, 60) == 45);
+    CHECK(ShownInASecond(90, D3DPRESENT_INTERVAL_ONE, 0) == 45);
+    // Every one where the monitor is the faster.
+    CHECK(ShownInASecond(90, D3DPRESENT_INTERVAL_ONE, 165) == 90);
+    CHECK(ShownInASecond(90, D3DPRESENT_INTERVAL_TWO, 60) == 23);
+    CHECK(ShownInASecond(90, D3DPRESENT_INTERVAL_THREE, 60) == 18);
+    CHECK(ShownInASecond(90, D3DPRESENT_INTERVAL_FOUR, 60) == 13);
+}
+
+int g_presents9 = 0, g_chainPresents9 = 0;
+HRESULT __stdcall Present9(IDirect3DDevice9* device, const RECT*, const RECT*, HWND, const RGNDATA*) {
+    ++g_presents9;
+    // As where Direct3D makes the one by way of the other.
+    ComPtr<IDirect3DSwapChain9> chain;
+    device->GetSwapChain(0, &chain);
+    return cameraunlock::rendering::detail9::State().origSwapChainPresent(chain.Get(), nullptr, nullptr, nullptr, nullptr, 0);
+}
+HRESULT __stdcall ChainPresent9(IDirect3DSwapChain9*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD) {
+    ++g_chainPresents9;
+    return S_PRESENT_OCCLUDED;
+}
+
+// A Direct3D 9 game with vsync on goes on at the headset's pace, and is held to the monitor's again after it.
+void TestPresentUnsynced9() {
+    std::printf("-- a Direct3D 9 game's vsync\n");
+    if (uht::test::SkippedUnderWine("it has no Direct3D 9 on Direct3D 12")) return;
+    cameraunlock::hooks::InitializeHooksOrThrow();
+    Gpu9 game;
+    IDirect3DDevice9* const device = game.device.Get();
+    ComPtr<IDirect3DSwapChain9> chain, other;
+    CHECK(SUCCEEDED(device->GetSwapChain(0, &chain)));
+    D3DPRESENT_PARAMETERS second = game.present;
+    CHECK(SUCCEEDED(device->CreateAdditionalSwapChain(&second, &other)));
+    uht::view::StartAimMarker(uht::view::Renderer::D3D9, "Direct3D 9");
+    auto& overlay = cameraunlock::rendering::detail9::State();
+    // Nothing to put it under yet.
+    uht::view::PresentUnsynced(true);
+    for (int i = 0; i < 6000 && !uht::view::AimMarkerSettled(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    CHECK(uht::view::AimMarkerDraws());
+    overlay.origPresent = &Present9;
+    overlay.origSwapChainPresent = &ChainPresent9;
+    constexpr int kFrames = 200;
+    // How many of a row of frames much faster than any monitor go to it, by either way of presenting.
+    const auto shown = [&](IDirect3DSwapChain9* by) {
+        g_presents9 = g_chainPresents9 = 0;
+        bool well = true;
+        for (int i = 0; i < kFrames; ++i)
+            well &= SUCCEEDED(by ? overlay.origSwapChainPresent(by, nullptr, nullptr, nullptr, nullptr, 0) : overlay.origPresent(device, nullptr, nullptr, nullptr, nullptr));
+        CHECK(well && (by || g_presents9 == g_chainPresents9));
+        return g_chainPresents9;
+    };
+    const auto few = [&](int of) { return of < kFrames / 2; };
+    CHECK(shown(nullptr) == kFrames);
+    for (int i = 0; i < 2; ++i) uht::view::PresentUnsynced(true);
+    CHECK(few(shown(nullptr)) && few(shown(chain.Get())));
+    // A window of the game's besides, which is not what the headset shows.
+    CHECK(shown(other.Get()) == kFrames);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(shown(nullptr) >= 1);
+    {
+        // The game hears that its device is lost.
+        const uht::test::LostDevice lost(device, uht::test::LostDevice::From::Start);
+        CHECK(shown(nullptr) == kFrames);
+    }
+    uht::view::PresentUnsynced(false);
+    CHECK(shown(nullptr) == kFrames && shown(chain.Get()) == kFrames);
+    uht::view::PresentUnsynced(true);
+    CHECK(few(shown(nullptr)));
+    uht::view::PresentUnsynced(false);
+
+    // Both ways a game's frame goes to a headset ask for it, and give it back.
+    App app(GetCurrentProcessId());
+    ComPtr<IDirect3DSurface9> screen = game.Target(kW, kH);
+    uht::headset::Headset headset;
+    headset.Show(device, screen.Get(), nullptr, 0);
+    CHECK(few(shown(nullptr)));
+    headset.Down();
+    CHECK(shown(nullptr) == kFrames);
+
+    namespace frames = uht::unity::vr_frames;
+    frames::Seen seen{};
+    app.Write(1, 1);
+    frames::Begin({[] {}, [] {}}, D3D_DRIVER_TYPE_WARP);
+    frames::Look(false, false, &seen);
+    app.Write(1, 2);
+    CHECK(frames::Look(false, false, &seen) == 1);
+    ComPtr<IDirect3DTexture9> like;
+    CHECK(SUCCEEDED(device->CreateTexture(kW, kH, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &like, nullptr)));
+    frames::Start(like.Get(), false, false);
+    CHECK(SUCCEEDED(device->SetRenderTarget(0, screen.Get())));
+    frames::Events()(frames::Flat());
+    CHECK(few(shown(nullptr)));
+    frames::Events()(frames::End());
+    CHECK(shown(nullptr) == kFrames);
+}
+
 HRESULT __stdcall PresentAsAsked1(IDXGISwapChain* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS*) { return PresentAsAsked(swap, sync, flags); }
 
 // `followed`: 3D has its own hooks under the overlay's when VR first comes up.
@@ -1614,6 +1725,10 @@ int main(int argc, char** argv) {
         Run("TestUnityFrames9", TestUnityFrames9);
         return uht::test::Tally();
     }
+    if (argc > 1 && std::strcmp(argv[1], "d3d9-vsync") == 0) {
+        Run("TestPresentUnsynced9", TestPresentUnsynced9);
+        return uht::test::Tally();
+    }
     if (argc > 1 && std::strcmp(argv[1], "d3d12-moved") == 0) {
         Run("TestNewSwapChain12", TestNewSwapChain12);
         return uht::test::Tally();
@@ -1643,5 +1758,6 @@ int main(int argc, char** argv) {
     Run("TestHeadsetBars", TestHeadsetBars);
     Run("TestEyeBehind", TestEyeBehind);
     Run("TestPresentUnsynced", TestPresentUnsynced);
+    Run("TestMonitorPace", TestMonitorPace);
     return uht::test::Tally();
 }

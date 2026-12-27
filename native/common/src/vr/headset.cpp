@@ -162,6 +162,7 @@ void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resour
 void Headset::Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3DSurface9* eyes, int slot) {
     try {
         shows_ = true;
+        view::PresentUnsynced(true);
         vr::Drawn picture;
         if (eyes) {
             const std::optional<Frame> frame = Drawn(slot);

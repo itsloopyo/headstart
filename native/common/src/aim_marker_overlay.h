@@ -82,10 +82,10 @@ struct Follow12 {
 };
 void FollowD3D12(const Follow12* follow);
 
-// Direct3D 11 and 12, on the thread that presents: from `on` until it is off, each frame goes to the monitor
-// without waiting for it, whatever vsync the game asks for. The game's own setting stays as it is: Unity builds
-// its swap chain anew each time that changes. The overlay goes in now, as for WatchPresents, and until it is in
-// the game waits, so it is to be called each frame.
+// On the thread that presents: from `on` until it is off, no frame waits for the monitor, whatever vsync the game
+// asks for. On Direct3D 9, where each that is shown would, those that come too soon for it are left out
+// (monitor_pace.h). The game's own setting stays as it is: Unity builds its swap chain anew each time that changes.
+// The overlay goes in now, as for WatchPresents, and until it is in the game waits, so it is to be called each frame.
 void PresentUnsynced(bool on);
 
 // The renderer the overlay was chosen for; nothing before it is known. Any thread.
