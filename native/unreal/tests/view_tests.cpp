@@ -1065,19 +1065,19 @@ void TestStandingBase() {
 
 void TestFreeAim() {
     const auto initial = headset::Base({0, 30, 0});
-    const auto body = headset::Base({35, 70, 0}, initial);
+    const auto body = headset::Base({35, 85, 0}, initial);
     CHECK(Near(cu::QuatToRotator(body).Yaw, 40, 1e-3));
     const auto held = headset::Base({-25, 27, 0}, body);
     CHECK(Near(cu::QuatToRotator(held).Yaw, 40, 1e-3));
     vr::View v = StandingView();
-    const auto shot = cu::QuatRotateVec(cu::QuatFromEulerDeg(35, 70, 0), {1, 0, 0});
+    const auto shot = cu::QuatRotateVec(cu::QuatFromEulerDeg(35, 85, 0), {1, 0, 0});
     for (double look : {0.0, 10.0, 0.0}) {
         SetTurn(v.head, 1, look);
         const auto head = headset::Head(v, body, {}, {});
         const auto turned = cu::QuatToRotator(head.turn);
         CHECK(Near(turned.Yaw, 40 - look, 1e-3) && Near(turned.Pitch, 0, 1e-3));
         const auto mark = headset::AimMarks({head, head}, {}, shot, 100)[0];
-        CHECK(mark.shown && Near(mark.right, std::tan((30 + look) * std::acos(-1.0) / 180), 1e-5) && mark.up > 0);
+        CHECK(mark.shown && Near(mark.right, std::tan((45 + look) * std::acos(-1.0) / 180), 1e-5) && mark.up > 0);
     }
 }
 
