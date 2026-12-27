@@ -53,24 +53,27 @@ fn identity_of(app: &AppHandle, pid: u32) -> Result<Identity, String> {
     Ok(id)
 }
 
-/// Whether a VR headset can show the game in process `pid`: where 3D works, or where its package says it draws for one.
+/// Whether a VR headset can show a game.
 #[cfg(windows)]
-pub fn draws_in_vr(app: &AppHandle, pid: u32) -> Result<InVr, String> {
-    let info = identity_of(app, pid)?.info;
-    if !info.packaged {
-        return Ok(InVr { works: info.stereo, settled: true });
-    }
-    let status = last_status(&app.state::<App>(), pid)?.and_then(|r| r.status);
-    Ok(InVr { works: status.is_some_and(|s| draws_for_vr(&s)), settled: false })
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InVr {
+    /// It can where 3D works, and that stays so while the game runs.
+    Settled(bool),
+    /// Its package says so (`package_draws_in_vr`): a while after the game has started, and it takes it back where the
+    /// graphics driver turns out not to be up to it.
+    AskPackage,
 }
 
 #[cfg(windows)]
-#[derive(Clone, Copy)]
-pub struct InVr {
-    pub works: bool,
-    /// It stays so while the game runs. A package says that it draws for a headset a while after its game has started, and
-    /// takes it back where the graphics driver turns out not to be up to it.
-    pub settled: bool,
+pub fn in_vr(app: &AppHandle, pid: u32) -> Result<InVr, String> {
+    let info = identity_of(app, pid)?.info;
+    Ok(if info.packaged { InVr::AskPackage } else { InVr::Settled(info.stereo) })
+}
+
+/// Whether the package in the game `pid` says now that it draws for a headset.
+#[cfg(windows)]
+pub fn package_draws_in_vr(state: &App, pid: u32) -> Result<bool, String> {
+    Ok(last_status(state, pid)?.and_then(|r| r.status).is_some_and(|s| draws_for_vr(&s)))
 }
 
 #[cfg(windows)]

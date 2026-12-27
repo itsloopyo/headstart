@@ -61,21 +61,35 @@ mod key {
         draws_in_vr(front).then_some(key)
     }
 
-    /// Whether a headset can show the game in front. Finding out reads the game's files and modules, so it is done once for
-    /// a game whose answer is settled, and only now and then for another.
+    /// Whether a headset can show the game in front. What game it is takes its files and modules to find out, so that is done
+    /// once for each process. What its package says is a few lines of its log, read now and then.
     #[derive(Default)]
-    pub(super) struct Found(Option<(u32, InVr, Instant)>);
+    pub(super) struct Found {
+        game: Option<(u32, InVr)>,
+        said: Option<(bool, Instant)>,
+    }
 
     impl Found {
-        pub(super) fn draws(&mut self, pid: u32, now: Instant, ask: impl FnOnce(u32) -> InVr) -> bool {
-            if let Some((p, draws, at)) = self.0 {
-                if p == pid && (draws.settled || now.duration_since(at) < ASK_AGAIN) {
-                    return draws.works;
-                }
+        /// `identify` answers None where it could not be found out, which is tried again as often as a package is asked.
+        pub(super) fn draws(&mut self, pid: u32, now: Instant, identify: impl FnOnce(u32) -> Option<InVr>, ask: impl FnOnce(u32) -> bool) -> bool {
+            if self.game.is_some_and(|(p, _)| p != pid) {
+                *self = Found::default();
             }
-            let draws = ask(pid);
-            self.0 = Some((pid, draws, now));
-            draws.works
+            if let Some((_, InVr::Settled(works))) = self.game {
+                return works;
+            }
+            if let Some((said, _)) = self.said.filter(|(_, at)| now.duration_since(*at) < ASK_AGAIN) {
+                return said;
+            }
+            let game = self.game.map(|(_, game)| game).or_else(|| identify(pid));
+            self.game = game.map(|game| (pid, game));
+            let works = match game {
+                Some(InVr::Settled(works)) => return works,
+                Some(InVr::AskPackage) => ask(pid),
+                None => false,
+            };
+            self.said = Some((works, now));
+            works
         }
     }
 
@@ -87,13 +101,16 @@ mod key {
                 let mut edges = Edges::default();
                 let mut parsed: Option<(String, Vec<Binding>)> = None;
                 let mut found = Found::default();
+                let unread = |pid: u32, e: String| {
+                    applog::line_when_changed(&format!("vr key {pid}"), &format!("vr: its key is not heard in process {pid}, which could not be read: {e}"));
+                };
                 let mut draws_in_vr = |pid: u32| {
-                    found.draws(pid, Instant::now(), |pid| {
-                        games::draws_in_vr(&app, pid).unwrap_or_else(|e| {
-                            applog::line_when_changed(&format!("vr key {pid}"), &format!("vr: its key is not heard in process {pid}, which could not be read: {e}"));
-                            InVr { works: false, settled: false }
-                        })
-                    })
+                    let identify = |pid| games::in_vr(&app, pid).map_err(|e| unread(pid, e)).ok();
+                    let ask = |pid| games::package_draws_in_vr(&app.state::<App>(), pid).unwrap_or_else(|e| {
+                        unread(pid, e);
+                        false
+                    });
+                    found.draws(pid, Instant::now(), identify, ask)
                 };
                 loop {
                     std::thread::sleep(KEY_POLL);
@@ -146,19 +163,23 @@ mod tests {
     use crate::testing::auto_app;
 
     #[test]
-    fn a_package_is_asked_now_and_then_whether_it_draws_for_a_headset_and_another_game_once() {
+    fn a_game_is_looked_into_once_and_its_package_is_asked_now_and_then() {
         let mut found = Found::default();
         let start = Instant::now();
-        let asked_too_soon = |_| -> InVr { panic!("the game's files are read again") };
-        let so_far = |works| move |_| InVr { works, settled: false };
-        assert!(!found.draws(7, start, so_far(false)));
-        assert!(!found.draws(7, start + ASK_AGAIN / 2, asked_too_soon));
-        assert!(found.draws(7, start + ASK_AGAIN, so_far(true)));
-        assert!(!found.draws(7, start + ASK_AGAIN * 2, so_far(false)), "its driver cannot after all");
+        let known = |_| -> Option<InVr> { panic!("the game's files are read again") };
+        let too_soon = |_| -> bool { panic!("the package is asked") };
+        assert!(!found.draws(7, start, |_| Some(InVr::AskPackage), |_| false));
+        assert!(!found.draws(7, start + ASK_AGAIN / 2, known, too_soon));
+        assert!(found.draws(7, start + ASK_AGAIN, known, |_| true));
+        assert!(!found.draws(7, start + ASK_AGAIN * 2, known, |_| false), "its driver cannot after all");
         for (pid, works) in [(8, true), (9, false)] {
-            assert_eq!(found.draws(pid, start, |_| InVr { works, settled: true }), works);
-            assert_eq!(found.draws(pid, start + ASK_AGAIN * 50, asked_too_soon), works, "another game is asked once");
+            assert_eq!(found.draws(pid, start, |_| Some(InVr::Settled(works)), too_soon), works);
+            assert_eq!(found.draws(pid, start + ASK_AGAIN * 50, known, too_soon), works);
         }
+        // One that could not be read is tried again, and not at every look.
+        assert!(!found.draws(10, start, |_| None, too_soon));
+        assert!(!found.draws(10, start + ASK_AGAIN / 2, known, too_soon));
+        assert!(found.draws(10, start + ASK_AGAIN, |_| Some(InVr::Settled(true)), too_soon));
     }
 
     #[test]
