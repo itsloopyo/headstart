@@ -66,19 +66,18 @@ mod key {
     #[derive(Default)]
     pub(super) struct Found {
         game: Option<(u32, InVr)>,
-        said: Option<(bool, Instant)>,
+        said: Option<(u32, bool, Instant)>,
     }
 
     impl Found {
         /// `identify` answers None where it could not be found out, which is tried again as often as a package is asked.
         pub(super) fn draws(&mut self, pid: u32, now: Instant, identify: impl FnOnce(u32) -> Option<InVr>, ask: impl FnOnce(u32) -> bool) -> bool {
-            if self.game.is_some_and(|(p, _)| p != pid) {
-                *self = Found::default();
-            }
+            self.game = self.game.filter(|(p, _)| *p == pid);
+            self.said = self.said.filter(|(p, _, _)| *p == pid);
             if let Some((_, InVr::Settled(works))) = self.game {
                 return works;
             }
-            if let Some((said, _)) = self.said.filter(|(_, at)| now.duration_since(*at) < ASK_AGAIN) {
+            if let Some((_, said, _)) = self.said.filter(|(_, _, at)| now.duration_since(*at) < ASK_AGAIN) {
                 return said;
             }
             let game = self.game.map(|(_, game)| game).or_else(|| identify(pid));
@@ -88,7 +87,7 @@ mod key {
                 Some(InVr::AskPackage) => ask(pid),
                 None => false,
             };
-            self.said = Some((works, now));
+            self.said = Some((pid, works, now));
             works
         }
     }
@@ -180,6 +179,9 @@ mod tests {
         assert!(!found.draws(10, start, |_| None, too_soon));
         assert!(!found.draws(10, start + ASK_AGAIN / 2, known, too_soon));
         assert!(found.draws(10, start + ASK_AGAIN, |_| Some(InVr::Settled(true)), too_soon));
+        // Its no is not another game's.
+        assert!(!found.draws(11, start, |_| None, too_soon));
+        assert!(found.draws(12, start + ASK_AGAIN / 2, |_| Some(InVr::Settled(true)), too_soon));
     }
 
     #[test]
