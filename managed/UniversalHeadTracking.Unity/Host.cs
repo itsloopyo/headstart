@@ -5,6 +5,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using CameraUnlock.Core.Ads;
 using CameraUnlock.Core.Config;
 using CameraUnlock.Core.Processing;
@@ -830,6 +831,12 @@ namespace UniversalHeadTracking.Unity
                 }
             }
         }
+
+        private void OnApplicationQuit() => LeaveDpiToWindows();
+
+        // native/unity/src/quit.h.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void LeaveDpiToWindows();
 
         // Also runs for a host whose Build threw part way, to take off what it had put on by then.
         private void OnDestroy()

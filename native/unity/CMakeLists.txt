@@ -33,6 +33,7 @@ add_library(UniversalHeadTracking.Unity SHARED
     src/dllmain.cpp
     src/host_choice.cpp
     src/mono_api.cpp
+    src/quit.cpp
     src/vr_calls.cpp
 )
 target_include_directories(UniversalHeadTracking.Unity PRIVATE src ${CORE_DIR}/include)
@@ -78,6 +79,10 @@ enable_testing()
 add_executable(uht_unity_tests tests/host_choice_tests.cpp src/host_choice.cpp)
 target_include_directories(uht_unity_tests PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common/src ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests ${CORE_DIR}/include)
 add_test(NAME unity COMMAND uht_unity_tests)
+
+add_executable(uht_unity_quit_tests tests/quit_tests.cpp src/quit.cpp)
+target_include_directories(uht_unity_quit_tests PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
+add_test(NAME unity_quit COMMAND uht_unity_quit_tests)
 
 # A game's own Mono runtime stopping its threads with the host's watcher running, as it does on
 # close. Runs for the Unity game folders named in UNITY_MONO_GAMES; the host is built in the

@@ -29,6 +29,7 @@
 #include "host_choice.h"
 #include "mono_api.h"
 #include "paths.h"
+#include "quit.h"
 #include "renderer.h"
 #include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_presenter.h"
@@ -383,6 +384,7 @@ Mono WaitForMono() {
 void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Log::Native", reinterpret_cast<const void*>(&LogLine));
     api.add_internal_call("UniversalHeadTracking.Unity.Log::NativeDevBuild", reinterpret_cast<const void*>(&DevBuild));
+    api.add_internal_call("UniversalHeadTracking.Unity.Host::LeaveDpiToWindows", reinterpret_cast<const void*>(&uht::unity::LeaveDpiToWindows));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Start", reinterpret_cast<const void*>(&MarkerStart));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Publish", reinterpret_cast<const void*>(&MarkerPublish));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Swoop::Step", reinterpret_cast<const void*>(&SwoopStep));
