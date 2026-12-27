@@ -405,6 +405,8 @@ class EngineSettings {
 public:
     // 0 as well where the engine has none of that name.
     virtual float Get(const wchar_t* name) = 0;
+    // False only where the engine is known to have none of that name.
+    virtual bool Has(const wchar_t* name) = 0;
     virtual void Set(const wchar_t* name, float value) = 0;
     // Takes back that the console set it, and closed it to the game's own menus. Newer engines show what those
     // have set meanwhile, and older ones do not know this and do nothing.
@@ -479,10 +481,13 @@ private:
 
 class HeldSettings {
 public:
-    HeldSettings(EngineSettings& engine, std::span<const HeldSetting> settings) : engine_(engine), settings_(settings) {}
+    // One that the game sets back often is left to it, unless they are held `always`.
+    HeldSettings(EngineSettings& engine, std::span<const HeldSetting> settings, bool always = false)
+        : engine_(engine), settings_(settings), always_(always) {}
 
-    // Called again and again while 3D is on: the game may set one back.
-    void Hold();
+    // Called again and again while 3D is on: the game may set one back. Whether all were at what they are held at
+    // already, and so in every frame that the engine is still drawing.
+    bool Hold();
     // Whether all are given back. False while the engine cannot be asked, and then it is to be called again.
     bool GiveBack();
     bool Any() const { return !held_.empty(); }
@@ -507,6 +512,7 @@ private:
 
     EngineSettings& engine_;
     const std::span<const HeldSetting> settings_;
+    const bool always_;
     std::vector<Held> held_;
     std::vector<Closed> closed_;
 };

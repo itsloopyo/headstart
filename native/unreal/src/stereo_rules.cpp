@@ -184,16 +184,19 @@ float ToldSettings::At(std::wstring_view name, std::optional<float> menu) const 
     return *menu;
 }
 
-void HeldSettings::Hold() {
+bool HeldSettings::Hold() {
     // A game that sets one of them back this often will not have it held.
     constexpr int kTimes = 20;
-    bool finished = false;
+    bool finished = false, already = true;
     for (const HeldSetting& s : settings_) {
+        if (!engine_.Has(s.name)) continue;
         const float now = engine_.Get(s.name);
         auto held = std::ranges::find(held_, &s, &Held::setting);
-        if (now == s.value || (held != held_.end() && held->times == kTimes)) continue;
+        if (now == s.value) continue;
+        already = false;
+        if (!always_ && held != held_.end() && held->times == kTimes) continue;
         // Between two levels there is no world to ask the engine from, and a later call does this.
-        if (!finished && !(finished = engine_.Finish())) return;
+        if (!finished && !(finished = engine_.Finish())) return false;
         if (held == held_.end()) {
             engine_.Unset(s.name);
             held = held_.insert(held_.end(), {&s, now, engine_.Get(s.name) != now, 0});
@@ -206,6 +209,7 @@ void HeldSettings::Hold() {
         ++held->times;
         engine_.Set(s.name, s.value);
     }
+    return already;
 }
 
 // Notes a setting that the engine does not open to the game's menu again.

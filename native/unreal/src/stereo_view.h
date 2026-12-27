@@ -95,7 +95,7 @@ public:
     void See(std::uintptr_t player);
     // Game thread, outside a view call with depth: whether anything of the engine's is held, and giving it all
     // back. What cannot be given back now is still held after, and the call is to be made again.
-    bool Holds() const { return HoldsView() || pace_.Any() || rays_.Any(); }
+    bool Holds() const { return HoldsView() || pace_.Any() || rays_.Any() || made_.Any(); }
     void LetGo();
     // Game thread, once a frame: a setting that VR held is the game's menu's to change again.
     void FollowMenu();
@@ -176,6 +176,8 @@ private:
     bool PutLensBack();
     bool HoldsView() const { return calcEntry_ || kept_.Any(); }
     void HoldPace(bool headset);
+    // Whether none of what the game presents will be a frame that is made up, so that both eyes may be drawn.
+    bool HoldMade();
     bool PrepareInside(void* viewport);
     bool InStep();
     // `eye` is the size of one eye's picture, or nothing for the window's own.
@@ -207,6 +209,9 @@ private:
     void ShareExposure(std::uintptr_t left, std::uintptr_t right);
     void CheckBarriers();
     float Get(const wchar_t* name) override;
+    bool Has(const wchar_t* name) override;
+    // Where tellsText_.
+    std::wstring Text(const wchar_t* name);
     void Set(const wchar_t* name, float value) override;
     void Unset(const wchar_t* name) override;
     std::optional<float> Menu(const wchar_t* name) override;
@@ -316,6 +321,10 @@ private:
     Target right_;  // the right eye's own picture, where copy_ brings it to the other
     HeldSettings held_;
     HeldSettings pace_, rays_;
+    HeldSettings made_;
+    unsigned sinceMade_ = 0;
+    std::map<std::wstring, bool> has_;
+    std::map<std::wstring, int> sets_;  // how often each was said to be set, and to have stayed as it was
     std::optional<EyeByEye> eyeByEye_;
     std::optional<EyeCopy> copy_;
     HeldSettings grows_, apart_;

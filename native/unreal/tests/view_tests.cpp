@@ -13,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <set>
 #include <optional>
 #include <span>
 #include <string>
@@ -1574,8 +1575,12 @@ struct FakeConsole : eyes::EngineSettings {
     int finished = 0, changed = 0;
     // What the game's menu shows, whether or not it reached the console. Empty where the game does not say.
     std::map<std::wstring, float> shown;
+    std::set<std::wstring> without;
+    int asked = 0;
 
+    bool Has(const wchar_t* name) override { return !without.contains(name); }
     float Get(const wchar_t* name) override {
+        ++asked;
         const Value& v = values[name];
         return v.console ? *v.console : v.menu.value_or(0.f);
     }
@@ -1670,6 +1675,26 @@ void TestSettingsChangedMeanwhile() {
         times += c.Get(L"occlusion") == 0;
     }
     CHECK(times == 20 && held.GiveBack() && c.Get(L"occlusion") == 5);
+}
+
+// Subnautica 2 (5.7) turns frame generation on each time a level begins or ends, and one frame of it with both eyes drawn
+// stopped the graphics card for good.
+void TestSettingsAlwaysHeld() {
+    FakeConsole c;
+    c.without.insert(L"occlusion");
+    c.values[L"occlusion"].console = 7.f;
+    eyes::HeldSettings made(c, kHeld, true);
+    CHECK(made.Hold() && c.changed == 0 && c.asked == 1);  // one the engine does not have is not asked for
+    for (int i = 0; i < 100; ++i) {
+        c.values[L"frames"].console = 1.f;
+        CHECK(!made.Hold() && c.Get(L"frames") == 0);  // a frame with it may be on its way
+        CHECK(made.Hold());
+    }
+    c.values[L"frames"].console = 1.f;
+    c.world = false;
+    CHECK(!made.Hold() && c.Get(L"frames") == 1);  // and no frame may have both eyes
+    c.world = true;
+    CHECK(!made.Hold() && made.Hold() && made.GiveBack() && c.Get(L"frames") == 1 && c.Get(L"occlusion") == 7);
 }
 
 // System Shock (4.27) does not open a setting to its menu again, and its V-Sync did nothing after VR until a restart.
@@ -1858,6 +1883,7 @@ int main() {
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });
+    uht::test::Run("TestSettingsAlwaysHeld", [] { TestSettingsAlwaysHeld(); });
     uht::test::Run("TestMenuFollowed", [] { TestMenuFollowed(); });
     uht::test::Run("TestSettingsBetweenLevels", [] { TestSettingsBetweenLevels(); });
     uht::test::Run("TestEntriesPutBack", [] { TestEntriesPutBack(); });

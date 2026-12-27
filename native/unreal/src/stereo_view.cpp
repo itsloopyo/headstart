@@ -55,6 +55,8 @@ constexpr int kTextureLooks = 600;
 constexpr int kViewChecks = 120;
 // Draws between two looks at the engine's settings, which the game's menu may change while 3D is on.
 constexpr int kSettingsEvery = 60;
+// How often it is said that a setting was set, as the game may set one back for as long as it runs.
+constexpr int kSetsSaid = 10;
 constexpr int kUnanswered = 600;
 constexpr USHORT kStackDepth = 32;
 
@@ -63,7 +65,11 @@ constexpr USHORT kStackDepth = 32;
 // queries the engine uses by default.
 constexpr HeldSetting kHeldSettings[] = {
     {L"r.HZBOcclusion", 0},
-    // Frames made up out of two of the game's, whose back buffer has only its HUD in it.
+};
+// Frames made up out of two of the game's, whose back buffer has only its HUD in it. They are presented on a queue of their
+// own, which waits for the engine's while the engine's waits for ours: Subnautica 2 (5.7) turned them on as a level began or
+// ended with VR up, and the first one stopped the graphics card for good. So they are looked at before every frame.
+constexpr HeldSetting kHeldMade[] = {
     {L"r.Streamline.DLSSG.Enable", 0},
     {L"r.FidelityFX.FI.Enabled", 0},
 };
@@ -172,7 +178,7 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
                const std::atomic<HWND>& window, AimFn aim, headset::Headset& headset, bool eyeByEye)
     : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)), headset_(headset),
       // Slate blends the cover it draws into alpha as it does its colours, in the values the screen shows.
-      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace), rays_(*this, kHeldRays),
+      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace), rays_(*this, kHeldRays), made_(*this, kHeldMade, true),
       grows_(*this, kHeldEyeByEye), apart_(*this, kHeldApart) {
     if (g_stereo) throw std::logic_error("a second Stereo");
     if (eyeByEye) eyeByEye_.emplace(*d_.objects.mem, code_);
@@ -689,6 +695,28 @@ float Stereo::Get(const wchar_t* name) {
     return f.Get<float>("ReturnValue");
 }
 
+std::wstring Stereo::Text(const wchar_t* name) {
+    const std::wstring asking = name;
+    const EngineString asked(asking);
+    cu::ScriptFunction::Frame f(getText_);
+    f.SetBytes("VariableName", &asked, sizeof asked);
+    f.Call(system_);
+    struct Answer {
+        const wchar_t* data;
+        std::int32_t num, max;
+    };
+    const auto now = f.Get<Answer>("ReturnValue");
+    return now.data && now.num > 1 ? std::wstring(now.data, static_cast<std::size_t>(now.num) - 1) : std::wstring{};
+}
+
+// The engine writes a warning to its log each time it is asked for one that it does not have.
+bool Stereo::Has(const wchar_t* name) {
+    if (!tellsText_) return true;
+    const auto [at, asked] = has_.try_emplace(name);
+    if (asked) at->second = !Text(name).empty();
+    return at->second;
+}
+
 void Stereo::Command(const std::wstring& line) {
     const EngineString command(line);
     cu::ScriptFunction::Frame f(command_);
@@ -702,6 +730,7 @@ void Stereo::Set(const wchar_t* name, float value) {
     Command(std::format(L"{} {:.9g}", name, value));
     if (!holds_) told_.Told(name, value);
     const float now = Get(name);
+    if (++sets_[std::wstring(name) + (now == value ? L"" : L" stayed")] > kSetsSaid) return;
     log::Line("3d: %ls %g%s", name, now, now == value ? "" : ", which the engine did not change as asked");
 }
 
@@ -724,17 +753,8 @@ std::optional<float> Stereo::Menu(const wchar_t* name) {
 // place of the state SplitD3D12 follows. 1 is the older kind, and what the engine comes with.
 void Stereo::CheckBarriers() {
     if (!tellsText_) return;
-    const std::wstring name = L"r.D3D12.PreferredBarrierImplementation";
-    const EngineString asked(name);
-    cu::ScriptFunction::Frame f(getText_);
-    f.SetBytes("VariableName", &asked, sizeof asked);
-    f.Call(system_);
-    struct Answer {
-        const wchar_t* data;
-        std::int32_t num, max;
-    };
-    const auto now = f.Get<Answer>("ReturnValue");
-    if (now.data && now.num > 1 && std::wstring_view(now.data) != L"1")
+    const std::wstring now = Text(L"r.D3D12.PreferredBarrierImplementation");
+    if (!now.empty() && now != L"1")
         throw std::runtime_error("the game uses Direct3D 12's enhanced barriers, which 3D does not follow");
 }
 
@@ -779,7 +799,10 @@ void Stereo::HoldSettings() {
         if (holds_) apart_.Hold();
         return;
     }
-    if (holds_) return grows_.Hold();
+    if (holds_) {
+        grows_.Hold();
+        return;
+    }
     // An engine that does not say what a setting is at has this one as it came.
     if (console_ && !grew_ && Finish()) {
         Command(std::format(L"{} {}", kHeldEyeByEye[0].name, kHeldEyeByEye[0].value));
@@ -947,6 +970,17 @@ void Stereo::HoldPace(bool headset) {
     }
 }
 
+bool Stereo::HoldMade() {
+    if (!holds_) return true;
+    // An engine that cannot say whether it has them is asked less often, until NVIDIA's part of it is there or one was on.
+    const bool may = tellsText_ || made_.Any() || GetModuleHandleW(L"sl.interposer.dll");
+    if (!may && sinceMade_++ % kSettingsEvery) return true;
+    if (made_.Hold()) return true;
+    sinceMade_ = 0;
+    NotNow("the game's frame generation is on");
+    return false;
+}
+
 void Stereo::FollowMenu() {
     if (!pace_.Follows() || ++sinceMenu_ % kSettingsEvery) return;
     try {
@@ -976,7 +1010,7 @@ void Stereo::LetGo() {
     inside_ = false;
     if (!Holds()) return;
     try {
-        if ((!headset_.Up() && !(pace_.GiveBack() && rays_.GiveBack())) || !held_.GiveBack() || !GiveEyeByEyeBack()) {
+        if ((!headset_.Up() && !(pace_.GiveBack() && rays_.GiveBack() && made_.GiveBack())) || !held_.GiveBack() || !GiveEyeByEyeBack()) {
             if (++unanswered_ == kUnanswered) log::Line("3d: stays in the game until the engine can be asked to take its settings back");
             return;
         }
@@ -986,6 +1020,7 @@ void Stereo::LetGo() {
         return;
     }
     unanswered_ = 0;
+    if (!made_.Any()) sinceMade_ = 0;
     // Before the view's own function, by which it is known that something is still held.
     if (const std::string why = eyeByEye_ ? eyeByEye_->LetGo() : std::string{}; !why.empty()) {
         if (!std::exchange(saidStuck_, true)) log::Line("3d: %s", why.c_str());
@@ -1013,6 +1048,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
             headset = headset_.Look(true);
         }
         HoldPace(headset);
+        const bool noneMade = !headset || HoldMade();
         switch (frames_.Next(Wanted(), calcEntry_ != 0, calcEntry_ && cu::Live(d_.objects, player_, playerIndex_), now)) {
             case Trust::Step::LetGo:
                 LetGo();
@@ -1026,8 +1062,8 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
                 break;
             case Trust::Step::Stereo:
                 if (headset) {
-                    if (PrepareInside(viewport) && InStep()) slot_ = static_cast<std::size_t>(kDepthSlots + headset_.Draw());
-                } else if (Prepare(viewport, std::nullopt) && !onePicture_) {
+                    if (noneMade && PrepareInside(viewport) && InStep()) slot_ = static_cast<std::size_t>(kDepthSlots + headset_.Draw());
+                } else if (Prepare(viewport, std::nullopt) && !onePicture_ && HoldMade()) {
                     plan_ = presenter_.Begin(screenCm_);
                     if (plan_) slot_ = static_cast<std::size_t>(plan_->slot);
                 }
