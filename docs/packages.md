@@ -359,6 +359,28 @@ The backend reads its own order when it starts, then deletes it. With no order, 
 The order includes the process's start time, so one left behind for an old process with the same id is
 deleted instead of used. If injecting fails, HeadStart deletes the order.
 
+## VR
+
+A package that draws its game itself can draw it for a VR headset too. The Java backend gives it where the
+player's eyes are, and takes the pictures it drew from there, through the functions in
+`native/java/include/headstart_vr.h`. The header is the whole of the agreement, and a package has to work
+without the functions, because older versions of HeadStart don't have them.
+
+- The package has VR if it calls them. Once it does, the game's page says so, and the VR key works in the game.
+- The Games page lists only games known to work in VR while VR is on. Once somebody has played the released
+  package in a headset, add this to the backend's `manifest.toml`, with a comment saying when it was seen. It isn't
+  in the catalog or the package's manifest because older versions of HeadStart refuse a key they don't know.
+
+```toml
+[[package]]
+id = "project-zomboid-headtracking"
+seen_in = ["vr"]
+```
+
+`uht_java_vr_scene`, built with the Java backend's tests, stands in for a game with such a package. It draws a
+known scene through the same functions. `native/java/tests/vr_scene.cpp` says how to run it with a scripted
+headset, and `native/java/tests/check-vr-scene.mjs` measures the pictures that come out.
+
 ## The repos
 
 - **This repo** has the app, and every engine backend with its profiles.

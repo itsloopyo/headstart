@@ -14,3 +14,6 @@ label = "Java"
 about = "Minecraft: Java Edition 26.1 and later (builds that keep Mojang's names)"
 exe = ["javaw.exe", "java.exe"]
 modules = ["jvm.dll"]
+
+# A [[package]] table says what a package of the catalog has been seen working in, by its id there, with `seen_in` as a
+# profile has it (docs/packages.md).

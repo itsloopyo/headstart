@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::manifest::{glob, Backend, Backends};
+use crate::manifest::{glob, Backend, Backends, PackageSeen};
 use crate::stores::StoreIds;
 use crate::Error;
 
@@ -223,6 +223,9 @@ pub struct CatalogBackend {
     pub games: Vec<CatalogGame>,
     /// Labels of the manifest's `[[game]]` rules that claim more than the profiled games.
     pub others: Vec<String>,
+    /// What HeadStart says of the packages the backend loads.
+    #[serde(skip)]
+    pub packages: Vec<PackageSeen>,
 }
 
 /// A profile's warning about playing its game online.
@@ -588,7 +591,7 @@ pub fn catalog(backends: &Backends) -> Vec<CatalogBackend> {
         let mut games = b.profiles.clone();
         games.sort_by_cached_key(|g| g.name.to_lowercase());
         let others = other_rules(b, &games);
-        out.push(CatalogBackend { name: b.name.clone(), label: b.label.clone(), games, others });
+        out.push(CatalogBackend { name: b.name.clone(), label: b.label.clone(), games, others, packages: b.packages.clone() });
     }
     out
 }

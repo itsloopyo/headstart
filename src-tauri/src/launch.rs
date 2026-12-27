@@ -499,6 +499,7 @@ mod tests {
                 game("[game]\nname = \"B\"\nexe = \"b.exe\"\nprerelease = \"the gun swings\"\n"),
             ],
             others: Vec::new(),
+            packages: Vec::new(),
         }];
         let names = |c: Vec<CatalogBackend>| c[0].games.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(shown_catalog(both.clone(), false)), ["A"]);

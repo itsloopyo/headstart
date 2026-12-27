@@ -161,6 +161,42 @@ describe("a game's page", () => {
     expect(container.textContent).not.toContain(line);
   });
 
+  it("goes by what a game's package says of VR, once it is in the game", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    const [vr3d, vr] = ["3D does not work in this game yet.", "VR does not work in this game yet."];
+    const info = { ...game(null).info!, packaged: true };
+    const says = (features: object[], state = "running") => {
+      const status = { phase: { state }, view: null, last_line: null, features };
+      ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
+    };
+    const on = { stereo: { ...stereoOff(), enabled: true }, vr: { ...vrOff(), enabled: true } };
+    ipcMock.settingsState.mockResolvedValue({ state: "ready", view: on });
+    await act(() => loadSettings());
+
+    await render(game(null, { info }));
+    expect(container.textContent).toContain(vr3d);
+    expect(container.textContent).not.toContain(vr);
+
+    says([{ name: "vr", off: null, renderer: null, failed: false }]);
+    await render(game(null, { pid: 4322, info, backend_loaded: true }));
+    expect(container.textContent).not.toContain(vr);
+    expect(container.textContent).toContain("The game can be played in a VR headset");
+
+    says([{ name: "vr", off: "the game runs on its software renderer", renderer: null, failed: false }]);
+    await render(game(null, { pid: 4323, info, backend_loaded: true }));
+    expect(container.textContent).toContain(vr);
+    expect(container.textContent).toContain("the game runs on its software renderer");
+
+    says([], "discovering");
+    await render(game(null, { pid: 4325, info, backend_loaded: true }));
+    expect(container.textContent).not.toContain(vr);
+
+    // A version of the package from before it had VR.
+    says([]);
+    await render(game(null, { pid: 4324, info, backend_loaded: true }));
+    expect(container.textContent).toContain(vr);
+  });
+
   it("says how to start a game again that draws with what 3D and VR do not work with", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
     const info = { ...game(null).info!, stereo: true };

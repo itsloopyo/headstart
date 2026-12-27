@@ -191,6 +191,7 @@
   "feature.stereo": "ゲームを3Dで描画できる",
   "feature.use-prompt": "「使う」の表示が、実際に使う物の上に出る",
   "feature.vehicle-cameras": "乗り物に乗ってもヘッドトラッキングが続く",
+  "feature.vr": "ゲームをVRヘッドセットでプレイできる",
   "feature.weapon-view": "構えた銃がエイムの方向を保つ",
   "feature.widescreen": "ワイド画面で黒帯や引き伸ばしがなく、左右が広く見える",
   "feature.zoom": "ズームしても、頭を回したときに映像が動く量は変わらない",

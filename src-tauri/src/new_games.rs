@@ -395,7 +395,7 @@ mod tests {
     fn only_released_games_count_and_a_game_two_backends_list_is_one() {
         use headstart_core::catalog::CatalogGame;
         let game = |name: &str| CatalogGame { name: name.into(), ..CatalogGame::default() };
-        let backend = |name: &str, games: Vec<CatalogGame>| CatalogBackend { name: name.into(), label: name.into(), games, others: Vec::new() };
+        let backend = |name: &str, games: Vec<CatalogGame>| CatalogBackend { name: name.into(), label: name.into(), games, others: Vec::new(), packages: Vec::new() };
         let catalog = vec![
             backend(
                 "unreal",

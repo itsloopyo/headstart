@@ -160,8 +160,13 @@ export const GamePanel = memo(function GamePanel({
   // The backend knows only once it is in the game: one game of its engine can draw in a way it has no second eye for.
   const seen3d = loaded ? status?.status?.features.find((f) => f.name === "stereo") : undefined;
   const works3d = seen3d ? seen3d.off === null : game.info?.stereo;
-  const flatOnly = settings?.state === "ready" && game.info?.supported && !game.parked && !works3d ? settings.view : null;
-  const refused = flatOnly && (flatOnly.stereo.enabled || (onWindows() && flatOnly.vr.enabled)) ? seen3d?.renderer : null;
+  // A package says it once it runs in the game, and one from before it had VR never does.
+  const seenVr = loaded ? status?.status?.features.find((f) => f.name === "vr") : undefined;
+  const worksVr = seenVr ? seenVr.off === null : game.info?.packaged ? status?.status?.phase.state !== "running" : works3d;
+  const view = settings?.state === "ready" && game.info?.supported && !game.parked ? settings.view : null;
+  const no3d = !works3d && !!view?.stereo.enabled;
+  const noVr = !worksVr && onWindows() && !!view?.vr.enabled;
+  const refused = no3d || noVr ? seen3d?.renderer : null;
   const manual = manualAnticheat(game);
   // Auto inject's note for such a game says what the page already shows.
   const autoNote = manual && typeof game.auto_note === "object" && game.auto_note?.key === "auto.manual" ? null : game.auto_note;
@@ -385,8 +390,8 @@ export const GamePanel = memo(function GamePanel({
           <span>{t(status?.play_picks_renderer ? "game.renderer.unsupported" : "game.renderer.unusable", { renderer: refused })}</span>
         </div>
       )}
-      {!refused && flatOnly?.stereo.enabled && <p className="text-sm text-muted">{t("game.stereo.unsupported")}</p>}
-      {!refused && onWindows() && flatOnly?.vr.enabled && <p className="text-sm text-muted">{t("game.vr.unsupported")}</p>}
+      {!refused && no3d && <p className="text-sm text-muted">{t("game.stereo.unsupported")}</p>}
+      {!refused && noVr && <p className="text-sm text-muted">{t("game.vr.unsupported")}</p>}
 
       {status && loaded && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">

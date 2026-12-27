@@ -246,6 +246,7 @@ mod tests {
                 .map(|(g, steam, dev_build)| CatalogGame { name: (*g).into(), stores: StoreIds { steam: *steam, ..StoreIds::default() }, dev_build: *dev_build, ..CatalogGame::default() })
                 .collect(),
             others: Vec::new(),
+            packages: Vec::new(),
         }
     }
 

@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::catalog::{self, CatalogGame, PROFILES_DIR};
+use crate::catalog::{self, CatalogGame, SeenIn, PROFILES_DIR};
 use crate::engine::{self, Confidence, EngineMatch, GameEngine, Probe};
 use crate::package::{Catalog, Entry as PackageEntry};
 use crate::profiled::{self, ProcessFacts, Profiled};
@@ -45,6 +45,20 @@ struct ManifestFile {
     stereo: bool,
     #[serde(default)]
     game: Vec<GameFile>,
+    #[serde(default)]
+    package: Vec<PackageSeen>,
+}
+
+/// One `[[package]]`: what HeadStart says of a package of the catalog that the backend loads. It is
+/// here and not in the catalog, whose entries the HeadStarts already out refuse with a key they do
+/// not know.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackageSeen {
+    /// The package's id in the catalog.
+    pub id: String,
+    /// As a profile's `[game] seen_in`.
+    pub seen_in: Vec<SeenIn>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -120,6 +134,7 @@ pub struct Backend {
     /// (`CatalogGame::stereo_off`).
     pub stereo: bool,
     pub games: Vec<Game>,
+    pub packages: Vec<PackageSeen>,
     /// The profiles in its `profiles` folder, read by `Backends::load`.
     pub profiles: Vec<CatalogGame>,
 }
@@ -271,6 +286,7 @@ pub fn parse(folder: &str, manifest: &Path, text: &str) -> Result<Backend, Strin
         needs_profile: m.needs_profile,
         stereo: m.stereo,
         games,
+        packages: m.package,
         profiles: Vec::new(),
     })
 }
@@ -347,8 +363,13 @@ pub struct EngineInfo {
     /// The game loads the backend itself, as a plugin the player sets up (`scs`): HeadStart loads
     /// nothing into it.
     pub plugin: Option<String>,
-    /// 3D works in the game: its backend draws it, and its profile does not turn it off.
+    /// 3D works in the game: its backend draws it, and its profile does not turn it off. VR works in
+    /// the same games, and in one with a package that draws it for a headset.
     pub stereo: bool,
+    /// A package of the catalog is its head tracking. Whether that draws the game for a VR headset
+    /// is the package's own to say, with the `vr` feature line once it is in the game.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub packaged: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -471,7 +492,7 @@ impl Backends {
             prerelease,
             online_warning,
         };
-        let info = EngineInfo { engine: engine.engine, label: entry.name.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: None, stereo: false };
+        let info = EngineInfo { engine: engine.engine, label: entry.name.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: None, stereo: false, packaged: true };
         Ok((Identity { engine, info, dll }, Some(entry.clone())))
     }
 
@@ -508,6 +529,7 @@ impl Backends {
                 profile: None,
                 plugin: None,
                 stereo: false,
+                packaged: false,
             };
             return Ok(Identity { engine, info, dll: None });
         };
@@ -535,7 +557,7 @@ impl Backends {
         };
         let stereo_off = matches!(&profile, Profiled::Named { path, .. } if b.profiles.iter().any(|p| p.path == *path && p.stereo_off));
         let stereo = g.stereo.unwrap_or(b.stereo) && dll.is_some() && !stereo_off;
-        let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin, stereo };
+        let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin, stereo, packaged: false };
         Ok(Identity { engine, info, dll })
     }
 }
@@ -937,6 +959,7 @@ files = ["../Data/*.pak"]
         assert_eq!(entry.unwrap().id, "zomboid");
         assert_eq!(id.dll, Some(PathBuf::from(r"C:\Headstart\backend\java\UniversalHeadTracking.Java.dll")));
         assert!(id.info.supported && id.info.backend.contains("Zomboid Head Tracking"), "{:?}", id.info);
+        assert!(id.info.packaged && !id.info.stereo && !claimed.info.packaged, "what it draws is the package's to say");
         assert!(matches!(&id.info.profile, Some(Profiled::Named { game, refused_anticheat: None, .. }) if game == "Project Zomboid"));
         assert_eq!(set.claim_package(claimed.clone(), &pz, None).unwrap(), (claimed, None));
 
@@ -1123,6 +1146,15 @@ files = ["../Data/*.pak"]
         let one_not = format!("{in_3d}stereo = false\n[[game]]\nlabel = \"H\"\nexe = [\"Other.exe\"]\n");
         assert!(!works(&one_not, vec![], &example), "games its [[game]] table says it of");
         assert!(works(&one_not, vec![], &probe("Other.exe")), "the backend's others");
+    }
+
+    #[test]
+    fn a_manifest_says_what_the_games_of_a_package_were_seen_in() {
+        let read = |table: &str| parse("java", Path::new("manifest.toml"), &format!("name = \"java\"\nlabel = \"Java\"\ndll = \"a.dll\"\n{table}")).map(|b| b.packages);
+        assert_eq!(read(""), Ok(vec![]));
+        assert_eq!(read("[[package]]\nid = \"zomboid\"\nseen_in = [\"vr\"]\n"), Ok(vec![PackageSeen { id: "zomboid".into(), seen_in: vec![SeenIn::Vr] }]));
+        assert!(read("[[package]]\nid = \"zomboid\"\n").unwrap_err().contains("seen_in"));
+        assert!(read("[[package]]\nid = \"zomboid\"\nseen_in = [\"hologram\"]\n").is_err());
     }
 
     #[test]

@@ -191,6 +191,7 @@
   "feature.stereo": "游戏可以用 3D 显示",
   "feature.use-prompt": "使用提示显示在你会使用的东西上",
   "feature.vehicle-cameras": "驾乘载具时头部追踪保持开启",
+  "feature.vr": "游戏可以用 VR 头显来玩",
   "feature.weapon-view": "手中的枪始终指向瞄准点",
   "feature.widescreen": "宽屏两侧显示更多画面，没有黑边，也不拉伸",
   "feature.zoom": "拉近画面后，转头时画面移动的幅度不变",

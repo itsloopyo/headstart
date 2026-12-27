@@ -103,6 +103,8 @@ interface EngineInfo {
   plugin?: string | null;
   /** 3D works in the game: its backend draws it, and its profile does not turn it off. */
   stereo: boolean;
+  /** A catalog package is the game's head tracking. Whether that draws for a VR headset shows in its `vr` feature. */
+  packaged?: boolean;
 }
 
 /** HeadStart's plugin in a game that loads it itself. */

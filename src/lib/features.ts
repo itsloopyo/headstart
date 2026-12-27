@@ -25,6 +25,7 @@ const KNOWN = [
   "cutscenes",
   "widescreen",
   "stereo",
+  "vr",
 ] as const;
 
 const AIM_PARTS = ["aim", "crosshair", "weapon-view", "pick"] as const;

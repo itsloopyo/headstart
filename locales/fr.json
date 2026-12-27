@@ -199,6 +199,7 @@
   "feature.stereo": "Le jeu peut s'afficher en 3D",
   "feature.use-prompt": "L'invite d'utilisation s'affiche sur ce que vous utiliseriez",
   "feature.vehicle-cameras": "Le head tracking reste actif dans les véhicules",
+  "feature.vr": "Le jeu peut se jouer dans un casque VR",
   "feature.weapon-view": "L'arme en main reste pointée là où vous visez",
   "feature.widescreen": "Un écran large montre plus sur les côtés, sans bandes noires ni image étirée",
   "feature.zoom": "Tourner la tête déplace l'image tout autant quand vous zoomez",

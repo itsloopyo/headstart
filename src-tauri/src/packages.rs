@@ -637,6 +637,9 @@ pub fn ready_for(app: &AppHandle, pid: u32, by_hand: Option<(bool, bool)>) -> Re
 /// games (`prerelease_shown`), a package with a dev release is listed a second time as a
 /// pre-release game, which is its dev build.
 pub fn add_games(packages: &Catalog, listed: &mut [CatalogBackend], prerelease_shown: bool) {
+    for id in unknown(packages, listed) {
+        crate::applog::line_when_changed(&format!("package {id}"), &format!("a backend's manifest.toml has a [[package]] {id}, and the catalog has none by that id"));
+    }
     for entry in &packages.packages {
         let Some(backend) = listed.iter_mut().find(|b| b.name == entry.kind.backend()) else { continue };
         // The package is the game's head tracking in place of a profile of the same backend,
@@ -655,6 +658,7 @@ pub fn add_games(packages: &Catalog, listed: &mut [CatalogBackend], prerelease_s
             direct_start: profiled.and_then(|g| g.direct_start.clone()),
             prerelease: profiled.and_then(|g| g.prerelease.clone()),
             package: Some(entry.id.clone()),
+            seen_in: backend.packages.iter().find(|p| p.id == entry.id).map(|p| p.seen_in.clone()).unwrap_or_default(),
             ..CatalogGame::default()
         };
         if let (true, Some(dev)) = (prerelease_shown, &entry.channels.dev) {
@@ -669,6 +673,12 @@ pub fn add_games(packages: &Catalog, listed: &mut [CatalogBackend], prerelease_s
         backend.games.push(released);
         backend.games.sort_by_key(|g| g.name.to_lowercase());
     }
+}
+
+/// The ids of the backends' `[[package]]` tables that no package of the catalog has.
+fn unknown(packages: &Catalog, listed: &[CatalogBackend]) -> Vec<String> {
+    let named = listed.iter().flat_map(|b| b.packages.iter().map(|p| &p.id));
+    named.filter(|id| !packages.packages.iter().any(|e| e.id == **id)).cloned().collect()
 }
 
 /// One release of a package this build follows, and what of it is on this PC.
@@ -962,6 +972,9 @@ pub async fn package_set_settings(app: AppHandle, id: String, dev: bool, expecte
 
 #[cfg(test)]
 mod tests {
+    use headstart_core::catalog::SeenIn;
+    use headstart_core::manifest::PackageSeen;
+
     use super::*;
 
     #[test]
@@ -1193,8 +1206,8 @@ mod tests {
         let entry = &catalog.packages[0];
         let old = CatalogGame { manual_anticheat: Some("PunkBuster"), prerelease: Some("the aim is off".into()), ..profiled("Old profile", &entry.game.exe.to_uppercase()) };
         let mut listed = vec![
-            CatalogBackend { name: "unreal".into(), label: "Unreal".into(), games: Vec::new(), others: Vec::new() },
-            CatalogBackend { name: "java".into(), label: "Java".into(), games: vec![profiled("Zzz", "zzz.exe"), old], others: Vec::new() },
+            CatalogBackend { name: "unreal".into(), label: "Unreal".into(), games: Vec::new(), others: Vec::new(), packages: Vec::new() },
+            CatalogBackend { name: "java".into(), label: "Java".into(), games: vec![profiled("Zzz", "zzz.exe"), old], others: Vec::new(), packages: Vec::new() },
         ];
         add_games(&catalog, &mut listed, true);
         assert!(listed[0].games.is_empty());
@@ -1204,6 +1217,13 @@ mod tests {
         assert_eq!(game.stores.steam, entry.game.steam);
         assert_eq!((game.manual_anticheat, game.prerelease.as_deref()), (Some("PunkBuster"), Some("the aim is off")), "the profile's facts stay");
         assert!(!game.dev_build);
+        assert!(game.seen_in.is_empty());
+
+        // What it was seen in is said in the backend's manifest.
+        listed[1].packages = vec![PackageSeen { id: "another".into(), seen_in: vec![SeenIn::Stereo] }, PackageSeen { id: entry.id.clone(), seen_in: vec![SeenIn::Vr] }];
+        add_games(&catalog, &mut listed, true);
+        assert_eq!(listed[1].games[0].seen_in, [SeenIn::Vr]);
+        assert_eq!(unknown(&catalog, &listed), ["another"]);
     }
 
     #[test]
@@ -1212,7 +1232,7 @@ mod tests {
         catalog.packages = vec![on_both(Some("0.3.0"), Some("0.3.1-dev.5"))];
         let listed = |shown: bool| {
             let old = CatalogGame { manual_anticheat: Some("PunkBuster"), ..profiled("Old profile", "ProjectZomboid64.exe") };
-            let mut listed = vec![CatalogBackend { name: "java".into(), label: "Java".into(), games: vec![old], others: Vec::new() }];
+            let mut listed = vec![CatalogBackend { name: "java".into(), label: "Java".into(), games: vec![old], others: Vec::new(), packages: Vec::new() }];
             add_games(&catalog, &mut listed, shown);
             listed.remove(0).games
         };

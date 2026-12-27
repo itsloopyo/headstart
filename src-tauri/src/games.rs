@@ -53,10 +53,29 @@ fn identity_of(app: &AppHandle, pid: u32) -> Result<Identity, String> {
     Ok(id)
 }
 
-/// Whether the backend for the game in process `pid` draws it in 3D, which VR takes too.
+/// Whether a VR headset can show the game in process `pid`: where 3D works, or where its package says it draws for one.
 #[cfg(windows)]
-pub fn draws_in_3d(app: &AppHandle, pid: u32) -> Result<bool, String> {
-    Ok(identity_of(app, pid)?.info.stereo)
+pub fn draws_in_vr(app: &AppHandle, pid: u32) -> Result<InVr, String> {
+    let info = identity_of(app, pid)?.info;
+    if !info.packaged {
+        return Ok(InVr { works: info.stereo, settled: true });
+    }
+    let status = last_status(&app.state::<App>(), pid)?.and_then(|r| r.status);
+    Ok(InVr { works: status.is_some_and(|s| draws_for_vr(&s)), settled: false })
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+pub struct InVr {
+    pub works: bool,
+    /// It stays so while the game runs. A package says that it draws for a headset a while after its game has started, and
+    /// takes it back where the graphics driver turns out not to be up to it.
+    pub settled: bool,
+}
+
+#[cfg(windows)]
+fn draws_for_vr(status: &backend::Status) -> bool {
+    status.features.iter().any(|f| f.name == "vr" && f.off.is_none())
 }
 
 /// The DLL of the backend that claims the game in process `pid`.
@@ -516,6 +535,19 @@ pub fn centre_windows(app: &AppHandle, placer: &mut window_place::Placer) {
 pub(crate) mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn a_package_draws_for_vr_once_it_has_said_so() {
+        let said = |features: &[(&str, Option<&str>)]| {
+            let mut status = backend::Status::default();
+            status.features = features.iter().map(|(name, off)| backend::Feature { name: name.to_string(), off: off.map(Into::into), renderer: None, failed: false }).collect();
+            draws_for_vr(&status)
+        };
+        assert!(said(&[("head", None), ("vr", None)]));
+        assert!(!said(&[("vr", Some("the game runs on its software renderer"))]));
+        assert!(!said(&[("head", None), ("stereo", None)]), "a version of it from before VR");
+    }
+
     #[test]
     fn the_profile_beside_the_backend_says_whether_play_picks_the_renderer() {
         let dir = std::env::temp_dir().join(format!("headstart-picks-renderer-{}", std::process::id()));
@@ -599,7 +631,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_program_with_no_window_is_shown_only_when_it_is_or_may_be_a_supported_game() {
-        let info = |supported| EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported, backend: String::new(), profile: None, plugin: None, stereo: false };
+        let info = |supported| EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported, backend: String::new(), profile: None, plugin: None, stereo: false, packaged: false };
         let unseen = |supported| {
             let mut r = row(1, false);
             r.process.window_unseen = true;

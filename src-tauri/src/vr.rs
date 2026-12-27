@@ -33,7 +33,7 @@ pub use key::watch;
 
 #[cfg(windows)]
 mod key {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use headstart_core::prefs::codec::Binding;
     use headstart_core::process;
@@ -41,21 +41,42 @@ mod key {
 
     use crate::recenter::{self, os, Edges};
     use crate::settings::{Edit, Setting};
+    use crate::games::InVr;
     use crate::{app_settings, applog, games, App};
 
     /// How often the key is read while a game is in front, about core's hotkey poller's rate.
     const KEY_POLL: Duration = Duration::from_millis(10);
     /// How often a game is looked for while none is.
     const IDLE_POLL: Duration = Duration::from_millis(250);
+    /// How often a game whose answer may change is asked again.
+    pub(super) const ASK_AGAIN: Duration = Duration::from_secs(3);
 
     /// The key's text and whether VR is on, while a press is to be taken: the game in front is one
     /// HeadStart is in and can show in a headset, and the player has turned VR on before. Someone with
     /// no headset would otherwise turn it on by a slip in the middle of a game.
-    pub(super) fn listens(state: &App, front: Option<u32>, draws_in_3d: impl FnOnce(u32) -> bool) -> Option<(String, bool)> {
+    pub(super) fn listens(state: &App, front: Option<u32>, draws_in_vr: impl FnOnce(u32) -> bool) -> Option<(String, bool)> {
         let front = front.filter(|pid| state.relays.lock().contains_key(pid))?;
         // An unreadable settings.toml has no key until it is answered.
         let key = state.settings_with(|f| f.vr_tried().then(|| (f.vr_key().to_string(), f.vr().enabled))).ok().flatten()?;
-        draws_in_3d(front).then_some(key)
+        draws_in_vr(front).then_some(key)
+    }
+
+    /// Whether a headset can show the game in front. Finding out reads the game's files and modules, so it is done once for
+    /// a game whose answer is settled, and only now and then for another.
+    #[derive(Default)]
+    pub(super) struct Found(Option<(u32, InVr, Instant)>);
+
+    impl Found {
+        pub(super) fn draws(&mut self, pid: u32, now: Instant, ask: impl FnOnce(u32) -> InVr) -> bool {
+            if let Some((p, draws, at)) = self.0 {
+                if p == pid && (draws.settled || now.duration_since(at) < ASK_AGAIN) {
+                    return draws.works;
+                }
+            }
+            let draws = ask(pid);
+            self.0 = Some((pid, draws, now));
+            draws.works
+        }
     }
 
     /// Reads the key for as long as HeadStart runs.
@@ -65,22 +86,18 @@ mod key {
             .spawn(move || {
                 let mut edges = Edges::default();
                 let mut parsed: Option<(String, Vec<Binding>)> = None;
-                // Finding out reads the game's files and modules, so it is done once for the game in front.
-                let mut found: Option<(u32, bool)> = None;
-                let mut draws_in_3d = |pid: u32| match found {
-                    Some((p, draws)) if p == pid => draws,
-                    _ => {
-                        let draws = games::draws_in_3d(&app, pid).unwrap_or_else(|e| {
-                            applog::line(&format!("vr: its key is not heard in process {pid}, which could not be read: {e}"));
-                            false
-                        });
-                        found = Some((pid, draws));
-                        draws
-                    }
+                let mut found = Found::default();
+                let mut draws_in_vr = |pid: u32| {
+                    found.draws(pid, Instant::now(), |pid| {
+                        games::draws_in_vr(&app, pid).unwrap_or_else(|e| {
+                            applog::line_when_changed(&format!("vr key {pid}"), &format!("vr: its key is not heard in process {pid}, which could not be read: {e}"));
+                            InVr { works: false, settled: false }
+                        })
+                    })
                 };
                 loop {
                     std::thread::sleep(KEY_POLL);
-                    let Some((text, on)) = listens(&app.state::<App>(), process::foreground_pid(), &mut draws_in_3d) else {
+                    let Some((text, on)) = listens(&app.state::<App>(), process::foreground_pid(), &mut draws_in_vr) else {
                         // Fresh edges keep a key held as the game comes to the front from firing.
                         edges = Edges::default();
                         std::thread::sleep(IDLE_POLL);
@@ -119,11 +136,30 @@ mod key {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::key::listens;
+    use std::time::Instant;
+
+    use super::key::{listens, Found, ASK_AGAIN};
     use super::DEFAULT_KEY;
+    use crate::games::InVr;
     use crate::relays::Relay;
     use crate::settings::{Edit, Setting};
     use crate::testing::auto_app;
+
+    #[test]
+    fn a_package_is_asked_now_and_then_whether_it_draws_for_a_headset_and_another_game_once() {
+        let mut found = Found::default();
+        let start = Instant::now();
+        let asked_too_soon = |_| -> InVr { panic!("the game's files are read again") };
+        let so_far = |works| move |_| InVr { works, settled: false };
+        assert!(!found.draws(7, start, so_far(false)));
+        assert!(!found.draws(7, start + ASK_AGAIN / 2, asked_too_soon));
+        assert!(found.draws(7, start + ASK_AGAIN, so_far(true)));
+        assert!(!found.draws(7, start + ASK_AGAIN * 2, so_far(false)), "its driver cannot after all");
+        for (pid, works) in [(8, true), (9, false)] {
+            assert_eq!(found.draws(pid, start, |_| InVr { works, settled: true }), works);
+            assert_eq!(found.draws(pid, start + ASK_AGAIN * 50, asked_too_soon), works, "another game is asked once");
+        }
+    }
 
     #[test]
     fn the_key_is_heard_in_a_game_headstart_is_in_once_vr_has_been_turned_on() {

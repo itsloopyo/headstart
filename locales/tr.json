@@ -199,6 +199,7 @@
   "feature.stereo": "Oyun 3D olarak çizilebilir",
   "feature.use-prompt": "Kullanma ipucu, kullanacağın şeyin üzerinde durur",
   "feature.vehicle-cameras": "Kafa takibi araçlarda da açık kalır",
+  "feature.vr": "Oyun VR başlığıyla oynanabilir",
   "feature.weapon-view": "Elindeki silah nişan aldığın yerde kalır",
   "feature.widescreen": "Geniş ekran, siyah bant veya esnetilmiş görüntü yerine yanlarda daha fazlasını gösterir",
   "feature.zoom": "Yakınlaştırınca da kafanı çevirmek görüntüyü aynı miktarda kaydırır",
