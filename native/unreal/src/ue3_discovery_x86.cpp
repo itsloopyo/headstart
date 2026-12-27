@@ -1483,7 +1483,13 @@ struct PositionShape {
 std::optional<PositionShape> PositionShapeOf(const std::vector<CodeBytes>& code, std::uintptr_t fn) {
     const std::vector<Insn> body = Linear(code, fn, true, 64);
     if (body.empty() || !Ret(body.back().h, 8)) return std::nullopt;
-    const std::vector<std::uintptr_t> calls = DirectCalls(body);
+    std::vector<std::uintptr_t> calls;
+    for (std::size_t k = 0; k < body.size(); ++k) {
+        // xor ecx, esp or ebp comes before the check of the stack that a compiler may put at the end.
+        const hde32s& before = body[k ? k - 1 : 0].h;
+        const bool check = before.opcode == 0x33 && before.modrm_mod == 3 && before.modrm_reg == kEcx && (before.modrm_rm == kEsp || before.modrm_rm == kEbp);
+        if (body[k].h.opcode == 0xE8 && !check) calls.push_back(RelTarget(body[k]));
+    }
     if (calls.size() != 3 || calls[0] != calls[1] || calls[2] == calls[0]) return std::nullopt;
     std::optional<std::int32_t> typeAt;
     std::map<int, std::int32_t> loaded;  // register -> disp of its last [reg+disp] load
@@ -1494,6 +1500,8 @@ std::optional<PositionShape> PositionShapeOf(const std::vector<CodeBytes>& code,
         // and r8, 0x8f on the register the type was loaded into
         if (h.opcode == 0x80 && h.modrm_mod == 3 && h.modrm_reg == 4 && h.imm.imm8 == 0x8F && loaded.count(h.modrm_rm))
             typeAt = loaded[h.modrm_rm];
+        // and al, 0x8f
+        if (h.opcode == 0x24 && h.imm.imm8 == 0x8F && loaded.count(kEax)) typeAt = loaded[kEax];
         three = three || MovImm(h, 3);
         one = one || (h.opcode == 0xB8 && h.imm.imm32 == 1);
     }

@@ -3355,7 +3355,7 @@ void TestTraceActionLineCheck() {
 void TestGfxPosition() {
     std::printf("-- Scaleform position, UGFxObject\n");
     const auto call = [](Arena& a, std::uintptr_t fn, std::size_t at, std::uintptr_t target) { PatchCall(a, fn, at, target); };
-    const auto plant = [&](Arena& a, bool twoSets) {
+    const auto plant = [&](Arena& a, bool twoSets, bool stackChecked = false) {
         struct P {
             std::uintptr_t get = 0, set = 0, resolve = 0, proj = 0, view = 0, world = 0;
         } p;
@@ -3387,7 +3387,26 @@ void TestGfxPosition() {
         call(a, getInfo, 19, p.view);
         const std::uintptr_t setInfo = a.Function({0xC2, 0x08, 0x00});  // ret 8
         // `mov` is mov eax, 1 for GetPosition or mov edx, 3 for SetPosition.
+        const std::uintptr_t stackCheck = a.Function({0xC3});  // ret
         const auto position = [&](std::uintptr_t infoFn, const Bytes& mov) {
+            if (stackChecked) {
+                const Bytes checked = Cat({{0xE8, 0, 0, 0, 0},  // call ctor
+                                           {0xE8, 0, 0, 0, 0},  // call ctor
+                                           {0x8B, 0x46, 0x3C},  // mov eax, [esi+3Ch]
+                                           {0x24, 0x8F},        // and al, 8Fh
+                                           {0x3C, 0x08},        // cmp al, 8
+                                           mov,
+                                           {0xE8, 0, 0, 0, 0},  // call info
+                                           {0x33, 0xCC},        // xor ecx, esp
+                                           {0xE8, 0, 0, 0, 0},  // call stackCheck
+                                           {0xC2, 0x08, 0x00}});  // ret 8
+                const std::uintptr_t fn = a.Function(checked);
+                call(a, fn, 0, ctor);
+                call(a, fn, 5, ctor);
+                call(a, fn, 17 + mov.size(), infoFn);
+                call(a, fn, 24 + mov.size(), stackCheck);
+                return fn;
+            }
             const Bytes body = Cat({{0xE8, 0, 0, 0, 0},  // call ctor
                                     {0xE8, 0, 0, 0, 0},  // call ctor
                                     {0x8B, 0x4E, 0x3C},  // mov ecx, [esi+3Ch]: the value's type
@@ -3429,9 +3448,10 @@ void TestGfxPosition() {
         for (std::size_t i = 0; i < callees.size(); ++i) call(a, caller, 5 * i, callees[i]);
         return p;
     };
-    {
+    // The second is by a compiler that has each function check its stack as it ends.
+    for (const bool stackChecked : {false, true}) {
         Arena a;
-        const auto p = plant(a, false);
+        const auto p = plant(a, false, stackChecked);
         const ue3::GfxResult r = ue3::FindGfxPosition(a, a.module);
         CHECK(r.found.has_value());
         if (r.found) {
@@ -4388,6 +4408,9 @@ void TestTraceActionImages() {
             const std::vector<std::pair<std::int32_t, std::uint32_t>> itemOnly = {{0x24, 0xFFFFFFFFu}};
             CHECK(legacy ? r.found->seed.empty() : r.found->seed == itemOnly);
             CHECK(r.found->seedWhy.find("not the one Time") != std::string::npos);
+            const ue3::GfxResult gfx = ue3::FindGfxPosition(image, image.module);
+            if (!gfx.found) std::printf("   %s\n", gfx.why.c_str());
+            CHECK(gfx.found && (!legacy || (gfx.found->setPosition - image.module.base == 0x623D60u && gfx.found->getPosition - image.module.base == 0x617310u && gfx.found->valueOffset == 0x28)));
         } catch (const std::exception& e) {
             ++g_failures;
             std::printf("FAIL %s: %s\n", entry.c_str(), e.what());

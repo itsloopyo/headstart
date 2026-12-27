@@ -16,6 +16,7 @@
 
 #include <cameraunlock/os/module_paths.h>
 
+#include "aim_hold.h"
 #include "config.h"
 #ifdef UHT_DEV_INPUT
 #include "dev_input.h"
@@ -375,16 +376,15 @@ void RunUe3(const std::wstring& dir, const Config& config, bool aiming, const ca
 #if !defined(_WIN64)
     if (gameProfile.reticle && !gameProfile.reticle->widgets.empty() && !gameProfile.reticle->script) {
         ue3::GfxResult found = ue3::FindGfxPosition(g_mem, module.Map());
-        if (!found.found)
-            throw std::runtime_error("[reticle] moves the crosshair through Scaleform, and its functions were not found: " +
-                                     found.why);
         gfx = found.found;
         const auto rva = [&](std::uintptr_t a) { return static_cast<unsigned long long>(a - base); };
-        log::Line("discovery: UGFxObject::SetPosition RVA 0x%llx, GetPosition RVA 0x%llx, the GFx value at +0x%x; "
-                  "Scaleform's display character resolved by RVA 0x%llx, its parent +0x%x, world matrix RVA 0x%llx, "
-                  "view RVA 0x%llx, projection RVA 0x%llx",
-                  rva(gfx->setPosition), rva(gfx->getPosition), gfx->valueOffset, rva(gfx->resolveCharacter),
-                  gfx->parentOffset, rva(gfx->worldMatrix), rva(gfx->viewMatrix), rva(gfx->projectionMatrix));
+        if (!gfx) hold::Missing("crosshair", "[reticle] moves the crosshair through Scaleform, and its functions were not found: " + found.why);
+        else
+            log::Line("discovery: UGFxObject::SetPosition RVA 0x%llx, GetPosition RVA 0x%llx, the GFx value at +0x%x; "
+                      "Scaleform's display character resolved by RVA 0x%llx, its parent +0x%x, world matrix RVA 0x%llx, "
+                      "view RVA 0x%llx, projection RVA 0x%llx",
+                      rva(gfx->setPosition), rva(gfx->getPosition), gfx->valueOffset, rva(gfx->resolveCharacter),
+                      gfx->parentOffset, rva(gfx->worldMatrix), rva(gfx->viewMatrix), rva(gfx->projectionMatrix));
     }
     bool gfxCalls = gameProfile.reticle && !gameProfile.reticle->invoke.empty();
 #ifdef UHT_DEV_INPUT
