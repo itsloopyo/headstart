@@ -508,6 +508,10 @@ struct Vr {
     // Entries of [reticle] widget and name: those that are the crosshair alone, which a mark in the world takes the
     // place of. The rest, as an interaction prompt, stay where the game has them. All are the crosshair without it.
     std::optional<std::vector<std::string>> crosshair;
+    // The player's own hands and what they hold, where the game draws them small and near: SceneComponents that are made
+    // `handsScale` times as large, and as far from the eye, for the eyes alone.
+    std::vector<ue::Path> hands;
+    double handsScale = 1;
     // The game's own code lays out its marks on the world before the frame is drawn, and picks nothing by where that
     // puts a point on the screen.
     bool marksBeforeDraw = false;

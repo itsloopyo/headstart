@@ -45,6 +45,12 @@ inline double FovStretch(double gameDeg, double drawnDeg) {
     return std::tan(drawnDeg * kHalfRad) / std::tan(gameDeg * kHalfRad);
 }
 
+// Where a thing at `at` goes when it is made `by` times as large and as far off from `eye`: it covers the same of the
+// view from there, and is only nearer to its real size for two eyes.
+inline cu::FVector Grown(const cu::FVector& eye, const cu::FVector& at, double by) {
+    return {eye.X + (at.X - eye.X) * by, eye.Y + (at.Y - eye.Y) * by, eye.Z + (at.Z - eye.Z) * by};
+}
+
 class Carrier {
 public:
     // Throws when the build lacks a SceneComponent function or field it needs.
@@ -58,9 +64,12 @@ public:
                const cameraunlock::unreal::FRotator& clean, const cameraunlock::unreal::FVector& drawnEye,
                const cameraunlock::unreal::FRotator& drawn, double stretch);
 
+    // Game thread: `component` is drawn `by` times its size and as many times as far from the eye (Grown).
+    void Grow(std::uintptr_t component, const cameraunlock::unreal::FVector& eye, double by);
+
     // Game thread, once the frame is drawn: `component` gets the game's own
     // place back where it still holds what the carry wrote. Its stretch stays
-    // until the next Apply. True when it was put back.
+    // until the next Apply, and what Grow made of its size goes at once. True when it was put back.
     bool PutBack(std::uintptr_t component);
 
     // Game thread. A component a [[follow]] path no longer reads is forgotten;
@@ -78,6 +87,7 @@ private:
         Relative own;      // the game's, before the carry
         Relative written;  // what the carry left there
         bool back = false; // its own place was put back once the frame was drawn
+        bool grown = false;
     };
 
     Relative ReadRelative(std::uintptr_t component) const;

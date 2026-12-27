@@ -713,6 +713,10 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.vr.cullsBeforeDraw = r.Bool(*t, "culls_before_draw").value_or(false);
         p.vr.aimRingDeg = r.Number(*t, "aim_ring_deg").value_or(0);
         if (t->contains("aim_ring_deg") && !(p.vr.aimRingDeg >= 1 && p.vr.aimRingDeg <= 20)) r.Fail("[vr] aim_ring_deg must be from 1 to 20");
+        p.vr.hands = detail::Paths(r, kRules, *t, "hands");
+        p.vr.handsScale = r.Number(*t, "hands_scale").value_or(1);
+        if (p.vr.hands.empty() != !t->contains("hands_scale")) r.Fail("[vr] hands and hands_scale go together");
+        if (!(p.vr.handsScale >= 0.1 && p.vr.handsScale <= 10)) r.Fail("[vr] hands_scale must be from 0.1 to 10");
         if (t->contains("crosshair")) {
             p.vr.crosshair = r.Strings(*t, "crosshair", true);
             for (const std::string& name : *p.vr.crosshair)

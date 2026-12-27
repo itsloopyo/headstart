@@ -1729,6 +1729,14 @@ void TestStereoProfile() {
     CHECK(!profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no culls").vr.cullsBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nculls_before_draw = true\n", "culls").vr.cullsBeforeDraw);
     CHECK(profile::Parse("schema = 1\n", "no ring").vr.AimRing() == 0);
+    {
+        const auto hands = [](const char* keys) { return profile::Parse(std::string("schema = 1\n[vr]\n") + keys, "hands"); };
+        const profile::Vr vr = hands("hands = [\"pawn.Mesh1P\"]\nhands_scale = 2.5\n").vr;
+        CHECK(vr.hands.size() == 1 && vr.hands[0].text == "pawn.Mesh1P" && vr.handsScale == 2.5);
+        CHECK(hands("scale = 1\n").vr.hands.empty());
+        for (const char* bad : {"hands = [\"pawn.Mesh1P\"]\n", "hands_scale = 2\n", "hands = [\"pawn.Mesh1P\"]\nhands_scale = 0\n"})
+            CHECK(Throws([&] { hands(bad); }));
+    }
     CHECK(std::fabs(profile::Parse("schema = 1\n[vr]\naim_ring_deg = 4\n", "ring").vr.AimRing() - 0.03492) < 1e-5);
     for (const char* bad : {"0", "0.5", "21", "nan", "\"wide\""})
         CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[vr]\naim_ring_deg = ") + bad + "\n", bad); }));
@@ -2617,6 +2625,13 @@ void TestFollow() {
     }));
     // The owner's GameFov 75 (vertical) at 32:9 against a game's 90 horizontal: 139.7 against 90 across.
     const double wide = 2 * std::atan(std::tan(37.5 * 3.14159265358979 / 180) * 32 / 9) * 180 / 3.14159265358979;
+    {
+        // Three times as large and as far off is in the same direction, in front of the eye and beside it.
+        const cu::FVector eye{100, 200, 300}, at = follow::Grown(eye, {110, 195, 298}, 3);
+        CHECK(Near(at.X, 130) && Near(at.Y, 185) && Near(at.Z, 294));
+        const cu::FVector same = follow::Grown(eye, eye, 3);
+        CHECK(same.X == 100 && same.Y == 200 && same.Z == 300);
+    }
     CHECK(Near(follow::FovStretch(90, wide), std::tan(wide * 3.14159265358979 / 360)));
     CHECK(follow::FovStretch(90, 90) == 1 && follow::FovStretch(0, 90) == 1 && follow::FovStretch(90, 180) == 1);
     CHECK(Near(follow::FovStretch(90, 53.13010235), 0.5));

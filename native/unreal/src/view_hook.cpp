@@ -181,6 +181,7 @@ std::optional<follow::Carrier> g_follow;
 // Never deleted: at the end of the process it would wait for the GPU while Windows holds the loader lock.
 eyes::Stereo* g_stereo = nullptr;
 headset::Headset* g_headset = nullptr;
+std::optional<follow::Carrier> g_hands;  // [vr] hands, made when VR is first up
 std::optional<weapon::Poser> g_weapon;
 std::optional<weapon::ViewFov> g_weaponViewFov;
 // [weapon] fov_collection: read, never written.
@@ -827,6 +828,7 @@ struct Followed {
     std::int32_t index = -1;  // its object index, so a new component at the same address is told apart
 };
 std::array<std::vector<Followed>, Trackers::kMaxPlayers> g_followed;
+std::vector<Followed> g_grown;
 
 // [[follow]] and 3D take the drawing of a frame from UGameViewportClient::Draw.
 // A followed component is turned only while the frame is drawn.
@@ -885,6 +887,9 @@ void PutFollowsBack() {
                 g_putBackSaid = true;
             }
         }
+    for (const Followed& f : g_grown)
+        if (cu::Live(g.d->objects, f.component, f.index)) g_hands->PutBack(f.component);
+    g_grown.clear();
 }
 
 void LetGoOfDraw();
@@ -1046,6 +1051,18 @@ void CarryFollows(int player, const Roots& roots, const cu::FVector& cleanLocati
         if (!component) continue;
         g_follow->Apply(component, f.light ? lightMultiplier : 1.0, cleanLocation, cleanRotation, location,
                         rotation, f.framed ? follow::FovStretch(fov, drawnDeg) : 1.0);
+    }
+}
+
+// [vr] hands, for the frame that is being drawn.
+void GrowHands(const Roots& roots, const cu::FVector& eye) {
+    if (g.profile.vr.hands.empty()) return;
+    if (!g_hands) g_hands.emplace(*g.d, *g.refl);
+    for (const ue::Path& path : g.profile.vr.hands) {
+        const std::uintptr_t component = g_scene->ObjectOf(path, roots, kSceneComponent);
+        if (!component) continue;
+        g_hands->Grow(component, eye, g.profile.vr.handsScale);
+        g_grown.push_back({component, ReadAt<std::int32_t>(component + cu::kUObjectIndex)});
     }
 }
 
@@ -1410,6 +1427,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         const std::optional<FovMeasure> measure = FovMeasureOf(controller, 0, viewInfo);
         // The light lies where the player looks, and not half as far again.
         CarryFollows(0, roots, clean, facing, head.at, turned, fov, fov, 1.0);
+        GrowHands(roots, clean);
         if (g_firstPerson) {
             const bool across = measure && measure->axis != ::cameraunlock::camera::FovAxis::Vertical;
             g_firstPerson->Settled({0, controller, roots.pawn, firstPerson, clean, facing, head.at, turned, across ? AcrossDeg(fov, measure) : fov,
