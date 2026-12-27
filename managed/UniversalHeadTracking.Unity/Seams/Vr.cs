@@ -73,6 +73,7 @@ namespace UniversalHeadTracking.Unity
         private IntPtr _events;
         private Seen _seen;
         private bool _failed;
+        private bool _noGlass;
         // What is seen through a glass was drawn with the eyes, and its Direct3D texture.
         private Glass? _through;
         private IntPtr _magnified;
@@ -513,7 +514,7 @@ namespace UniversalHeadTracking.Unity
                     rig.EndEye();
                     _eyes.Drew(eye);
                 }
-                if (glass.HasValue && !_composed) DrawGlass(rig, glass.Value, head, turn, canvases, eachEye);
+                if (glass.HasValue && !_composed && !_noGlass) TryGlass(rig, glass.Value, head, turn, canvases, eachEye);
                 return !_failed;
             }
             finally
@@ -532,6 +533,20 @@ namespace UniversalHeadTracking.Unity
                     if (c != null) c.enabled = true;
                 }
                 _quiet.Clear();
+            }
+        }
+
+        // Both eyes are drawn by now, and are worth more than what is seen in the glass.
+        private void TryGlass(CameraRig rig, Glass glass, Vector3 head, Quaternion turn, List<SceneCanvases.One> canvases, Action eachEye)
+        {
+            try
+            {
+                DrawGlass(rig, glass, head, turn, canvases, eachEye);
+            }
+            catch (Exception e)
+            {
+                _noGlass = true;
+                Log.Line("vr: a scope magnifies nothing in the headset until the game is started again: " + e.GetType().Name + ": " + e.Message);
             }
         }
 
@@ -555,6 +570,7 @@ namespace UniversalHeadTracking.Unity
                 seen.Add(_views[i]);
                 if (_toScreen[i]) _views[i].targetTexture = into;
             }
+            if (!seen.Exists(c => c.targetTexture == into)) throw new InvalidOperationException("no camera that draws the world draws it to the screen");
             PerEye.TakeGlass(seen);
             rig.LookFrom(new CameraRig.Sight { At = glass.From, Turn = glass.Turn, Lens = (near, far) => Matrix4x4.Perspective(glass.Field, 1f, near, far), Field = glass.Field }, head, turn);
             foreach (Camera c in seen)

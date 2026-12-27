@@ -188,6 +188,7 @@ private:
     vr_frames::Seen seen_{};
     bool up_ = false;
     bool failed_ = false;
+    bool noGlass_ = false;
 
     // What draws from the player's view, in the order it draws: what draws into textures for the scene's cameras,
     // and those.

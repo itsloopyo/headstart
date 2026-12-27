@@ -367,8 +367,14 @@ bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, co
                 drew = DrawEye(eye, at[eye], stand, [&] { eachEye(head); });
                 after();
             }
-            if (!drew || !glass) return;
-            DrawGlass(*glass, stand.from, follow, [&] { eachEye(head); });
+            if (!drew || !glass || noGlass_) return;
+            // Both eyes are drawn by now, and are worth more than what is seen in the glass.
+            try {
+                DrawGlass(*glass, stand.from, follow, [&] { eachEye(head); });
+            } catch (const std::exception& e) {
+                noGlass_ = true;
+                log::Line("vr: a scope magnifies nothing in the headset until the game is started again: %s", e.what());
+            }
             after();
             drew = !failed_;
         },
@@ -448,6 +454,8 @@ void Vr::DrawGlass(const Glass& glass, const Vector3& from, const std::vector<il
             quiet_.push_back(c);
         }
     }
+    if (std::none_of(seen.begin(), seen.end(), [&](il::Object* c) { return toScreen_[static_cast<std::size_t>(std::find(views_.begin(), views_.end(), c) - views_.begin())]; }))
+        throw std::runtime_error("no camera that draws the world draws it to the screen");
     eyes_->LookFrom({{from, glass.turn}, [up](float n, float f) { return FromColumns(vr::Projection({-up, up, up, -up}, n, f)); }, glass.field, 1, into});
     // The HUD is on its panel for the eyes alone.
     for (const SceneCanvases::One& c : lifted_) canvases_->SetScale(c.transform, {0, 0, 0});
