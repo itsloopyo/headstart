@@ -3,6 +3,8 @@
 
 #include "two_eyes.h"
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -54,11 +56,16 @@ TwoEyes::Drawing::Drawing(TwoEyes& eyes) : eyes_(eyes) {
     eye_ = std::exchange(eyes_.eye_, std::nullopt);
     if (const PlayerView* const view = eyes_.game_.ViewOf(slot_)) view_ = *view;
     outer_ = !eyes_.outermost_;
-    if (outer_) eyes_.outermost_ = this;
+    if (outer_) {
+        eyes_.TakeBack();
+        eyes_.outermost_ = this;
+        eyes_.thread_.store(GetCurrentThreadId());
+    }
 }
 
 TwoEyes::Drawing::~Drawing() {
     if (outer_) {
+        eyes_.thread_.store(0);
         eyes_.outermost_ = nullptr;
         eyes_.eye_.reset();
         return;
@@ -68,9 +75,19 @@ TwoEyes::Drawing::~Drawing() {
     if (view && eyes_.game_.Fields()) *view = view_;
 }
 
+// The engine takes nothing off its stack of views but what is popped, so one it jumped away from would stay for good. The
+// ones it pushes itself come and go above that.
+void TwoEyes::TakeBack() {
+    if (!pushed_ || pushed_->stack.top() != pushed_->at) return;
+    pushed_->stack.pop();
+    pushed_.reset();
+}
+
 void TwoEyes::Abandon() {
+    TakeBack();
     if (!outermost_) return;
     if (!std::exchange(saidAbandoned_, true)) log::Line("view: the engine left a frame before it was drawn; the next one starts afresh");
+    thread_.store(0);
     outermost_ = nullptr;
     eye_.reset();
     twice_ = false;
@@ -216,15 +233,18 @@ bool TwoEyes::DrawDeep(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
     return true;
 }
 
-void TwoEyes::ListWorld(const std::uint8_t* top, std::size_t size, const std::function<void(const std::uint8_t*)>& push,
-                        const std::function<void()>& pop, const std::function<void()>& build) const {
-    if (!eye_ || !eye_->inside || size > kMostView || !Readable(top, size) || !IsCut(top, Shown()->Fields())) return build();
+void TwoEyes::ListWorld(const ViewStack& stack, const std::function<void()>& build) {
+    if (thread_.load() != GetCurrentThreadId() || !eye_ || !eye_->inside || stack.size > kMostView) return build();
+    const std::uint8_t* const top = stack.top();
+    if (!Readable(top, stack.size) || !IsCut(top, Shown()->Fields())) return build();
     alignas(16) std::array<std::uint8_t, kMostView> whole;
-    std::memcpy(whole.data(), top, size);
+    std::memcpy(whole.data(), top, stack.size);
     PutWhole(whole.data(), Shown()->Fields());
-    push(whole.data());
+    stack.push(whole.data());
+    pushed_ = Pushed{stack, stack.top()};
     build();
-    pop();
+    pushed_.reset();
+    stack.pop();
 }
 
 PushedForLens::PushedForLens(const TwoEyes& eyes, std::uint8_t* view) {

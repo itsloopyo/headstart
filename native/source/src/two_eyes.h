@@ -135,17 +135,31 @@ public:
     // Whether a frame is being drawn once for each eye.
     bool Twice() const { return twice_; }
 
+    // The renderer's stack of views. What these call has to be there still when the engine has jumped out of a frame.
+    struct ViewStack {
+        std::function<const std::uint8_t*()> top;
+        std::size_t size = 0;  // of a view
+        std::function<void(const std::uint8_t* view)> push;
+        std::function<void()> pop;
+    };
+
     // The engine lists what the world draws in a view by the doorways it sees, and has those by the middle of the view, which
-    // is not a lens's. `top` is the view it is about to do that for, `size` bytes long: a lens's is there whole for the
-    // length of `build`.
-    void ListWorld(const std::uint8_t* top, std::size_t size, const std::function<void(const std::uint8_t* whole)>& push,
-                   const std::function<void()>& pop, const std::function<void()>& build) const;
+    // is not a lens's. A lens's view on top of `stack` is there whole for the length of `build`. Off the thread that draws
+    // the frame it only builds: an engine that queues work could come here from another one.
+    void ListWorld(const ViewStack& stack, const std::function<void()>& build);
 
     // The most a view of the engine's own takes, and of the fields of it that are changed.
     static constexpr std::size_t kMostView = 0x400, kMostSpan = 0x200;
 
 private:
     friend class PushedForLens;
+
+    // A whole view that ListWorld put on the engine's stack, for as long as it may be there.
+    struct Pushed {
+        ViewStack stack;
+        const std::uint8_t* at = nullptr;
+    };
+    void TakeBack();
 
     // One RenderView. The game can draw another view in the middle of a player's (a camera's picture, a script's), which has
     // no eye, and what it leaves behind is not to be taken for the player's.
@@ -177,6 +191,8 @@ private:
     std::atomic<Screen*> screen_{nullptr};
 
     const Drawing* outermost_ = nullptr;
+    std::atomic<std::uint32_t> thread_{0};  // that draws the player's frame
+    std::optional<Pushed> pushed_;
     std::optional<EyeDrawn> eye_;
     bool twice_ = false;
     bool saidAbandoned_ = false;

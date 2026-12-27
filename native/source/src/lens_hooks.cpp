@@ -44,11 +44,10 @@ void PopWhole(void* renderer) {
 }
 
 std::uintptr_t __fastcall ListDetour(UHT_THIS, Arg<0> a, Arg<1> b, Arg<2> c, Arg<3> d, Arg<4> e, Arg<5> f) {
-    const auto* const top = reinterpret_cast<const std::uint8_t*(__fastcall*)(UHT_THIS_TYPES)>(g_calls.lists.current)(UHT_ON(self));
+    const TwoEyes::ViewStack stack{[self] { return reinterpret_cast<const std::uint8_t*(__fastcall*)(UHT_THIS_TYPES)>(g_calls.lists.current)(UHT_ON(self)); },
+                                   g_calls.lists.viewSize, [self](const std::uint8_t* whole) { PushWhole(self, whole); }, [self] { PopWhole(self); }};
     std::uintptr_t answer = 0;
-    g_eyes->ListWorld(
-        top, g_calls.lists.viewSize, [&](const std::uint8_t* whole) { PushWhole(self, whole); }, [&] { PopWhole(self); },
-        [&] { answer = g_list(UHT_PASS, a, b, c, d, e, f); });
+    g_eyes->ListWorld(stack, [&] { answer = g_list(UHT_PASS, a, b, c, d, e, f); });
     return answer;
 }
 

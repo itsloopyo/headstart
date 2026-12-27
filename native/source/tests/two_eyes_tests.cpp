@@ -16,7 +16,10 @@
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <regex>
+#include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -208,6 +211,38 @@ void TestAbandoned() {
     ConvertFiberToThread();
 }
 
+// The engine jumps out of the listing of the world, and pushes and pops views of its own after that.
+void TestLeftOnTheStack() {
+    std::printf("-- a view that the engine left on its stack\n");
+    void* const here = ConvertThreadToFiber(nullptr);
+    for (const bool menus : {false, true}) {
+        Rig r;
+        r.screen.headset = true;
+        Apart a(here), b(here);
+        Apart &first = (a.at < b.at) != menus ? a : b, &next = &first == &a ? b : a;
+        std::vector<Setup> stack{View(), View()};
+        stack.reserve(8);
+        PutPart(stack.back().data(), r.screen.eye, {}, 1.2f);
+        const TwoEyes::ViewStack views{[&] { return stack.back().data(); }, 0x100, [&](const std::uint8_t* v) { stack.emplace_back(v, v + 0x100); }, [&] { stack.pop_back(); }};
+        r.meanwhile = [&](int) { r.eyes.ListWorld(views, [&] { first.Leave(); }); };
+        first.Run([&] { r.Frame(); });
+        CHECK(stack.size() == 3);
+        r.meanwhile = nullptr;
+        // Not while one of the engine's own is above it.
+        stack.push_back(View());
+        r.eyes.Abandon();
+        CHECK(stack.size() == 4);
+        stack.pop_back();
+        if (menus) r.eyes.Abandon();
+        else next.Run([&] { r.Next(); });
+        CHECK(stack.size() == 2);
+        r.eyes.Abandon();
+        next.Run([&] { r.Next(); });
+        CHECK(stack.size() == 2);
+    }
+    ConvertFiberToThread();
+}
+
 void TestUnfit() {
     std::printf("-- a view whose fields are not where they were found\n");
     {
@@ -299,14 +334,14 @@ void TestWorldList() {
     const auto list = [&](const std::uint8_t* top) {
         did.clear();
         r.eyes.ListWorld(
-            top, 0x100,
-            [&](const std::uint8_t* whole) {
+            {[top] { return top; }, 0x100,
+            [&, top](const std::uint8_t* whole) {
                 did.push_back("push");
                 cut = IsCut(whole, r.screen.eye);
                 const SourceView is = ReadView(whole, kView), was = ReadView(top, kView);
                 CHECK(is.fov == was.fov && is.origin.x == was.origin.x && is.angles.yaw == was.angles.yaw && At<float>(whole, 0x6C) == At<float>(top, 0x6C));
             },
-            [&] { did.push_back("pop"); }, [&] { did.push_back("build"); });
+            [&] { did.push_back("pop"); }}, [&] { did.push_back("build"); });
         return did;
     };
     const std::vector<std::string> asItWas{"build"}, whole{"push", "build", "pop"};
@@ -321,6 +356,8 @@ void TestWorldList() {
     r.meanwhile = [&](int) {
         CHECK(list(lens.data()) == whole && !cut && lens == had);
         CHECK(list(flat.data()) == asItWas);
+        // From a thread that works for the game while the frame is drawn.
+        std::thread([&] { CHECK(list(lens.data()) == asItWas); }).join();
     };
     r.Frame();
     CHECK(list(lens.data()) == asItWas);
@@ -352,6 +389,7 @@ void TwoEyesTests() {
     TestInside();
     TestNested();
     TestAbandoned();
+    TestLeftOnTheStack();
     TestUnfit();
     TestDrawArguments();
     TestPushed();
