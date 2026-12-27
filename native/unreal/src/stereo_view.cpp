@@ -19,6 +19,7 @@
 #include "com_object.h"
 #include "feature_log.h"
 #include "paths.h"
+#include "stand_in.h"
 #include "stereo_detour.h"
 #include "ue_engine.h"
 #include "view_scene.h"
@@ -850,9 +851,7 @@ void* Stereo::StandIn(int slot, void* viewport) {
 void Stereo::Stand(StandInViewport& s, void* viewport, const ue::HeldTexture& texture, std::array<std::int32_t, 2> size) {
     const cameraunlock::memory::Memory& mem = *d_.objects.mem;
     const auto from = reinterpret_cast<std::uintptr_t>(viewport);
-    std::size_t copied = kCopied;
-    while (copied >= 0x200 && !mem.Read(from - kBefore, s.before, kBefore + copied)) copied /= 2;
-    if (copied < 0x200) throw std::runtime_error("the game's viewport does not read");
+    if (!CopyAround(mem, from, s.before, s.bytes, 0x200)) throw std::runtime_error("the game's viewport does not read");
     const std::uintptr_t vtable = mem.Ptr(from);
     s.vtable = {};
     if (!mem.Get(vtable - 8, s.vtable[0])) throw std::runtime_error("the game's viewport has no vtable that reads");

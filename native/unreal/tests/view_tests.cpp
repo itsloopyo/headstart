@@ -34,6 +34,7 @@
 #include "view_flight.h"
 #include "view_fov.h"
 #include "seen_volume.h"
+#include "stand_in.h"
 #include "steering_view.h"
 #include "view_scene.h"
 #include "weapon_view_fov.h"
@@ -1402,6 +1403,35 @@ void CheckSeenVolume(int count) {
     CHECK(headset::PutSeenAt<T>(start, 0x1800, readTo(live.size()), clean, ahead, planes) == kAt && live == expected);
 }
 
+// The game's viewport is copied whole with the word its object begins by, which may be the first of the memory there is.
+void TestCopyAround() {
+    std::printf("-- a copy of an object and what lies before it\n");
+    constexpr std::uintptr_t kAt = 0x10000;
+    struct Part : cameraunlock::memory::Memory {
+        std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(0x800);
+        bool Read(std::uintptr_t addr, void* out, std::size_t size) const override {
+            if (addr < kAt || addr + size > kAt + bytes.size()) return false;
+            std::memcpy(out, bytes.data() + (addr - kAt), size);
+            return true;
+        }
+    } mem;
+    for (std::size_t i = 0; i < mem.bytes.size(); ++i) mem.bytes[i] = static_cast<std::uint8_t>(i * 7 + 1);
+    const auto copy = [&](std::uintptr_t from, std::array<std::uint8_t, 16>& before, std::vector<std::uint8_t>& bytes) {
+        before.fill(0xcc);
+        return uht::eyes::CopyAround(mem, from, before, bytes, 0x200);
+    };
+    std::array<std::uint8_t, 16> before;
+    std::vector<std::uint8_t> bytes(0x400);
+    const auto is = [&](std::size_t at, std::size_t many) { return std::equal(bytes.begin(), bytes.begin() + many, mem.bytes.begin() + at); };
+    CHECK(copy(kAt + 16, before, bytes) == 0x400 && is(16, 0x400) && std::equal(before.begin(), before.end(), mem.bytes.begin()));
+    // The object begins with the memory: its first word is there, and the one before that is nothing.
+    CHECK(copy(kAt + 8, before, bytes) == 0x400 && is(8, 0x400));
+    CHECK(std::all_of(before.begin(), before.begin() + 8, [](std::uint8_t b) { return b == 0; }) && std::equal(before.begin() + 8, before.end(), mem.bytes.begin()));
+    // The memory ends soon after it, and too soon.
+    CHECK(copy(kAt + 0x500, before, bytes) == 0x200 && is(0x500, 0x200));
+    CHECK(copy(kAt + 0x700, before, bytes) == 0);
+}
+
 // Which calls for a view are the frame's own, which the engine's alone, and which are shown to what puts the eyes' frustum in.
 void TestWorkOut() {
     std::printf("-- whose a view is\n");
@@ -2040,5 +2070,6 @@ int main() {
     uht::test::Run("TestMenuFollowed", [] { TestMenuFollowed(); });
     uht::test::Run("TestSettingsBetweenLevels", [] { TestSettingsBetweenLevels(); });
     uht::test::Run("TestEntriesPutBack", [] { TestEntriesPutBack(); });
+    uht::test::Run("TestCopyAround", [] { TestCopyAround(); });
     return uht::test::Tally();
 }
