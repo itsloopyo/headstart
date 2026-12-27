@@ -1158,8 +1158,8 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
-    fn the_unity_and_unreal_backends_draw_3d() {
-        for name in ["unity", "unreal"] {
+    fn the_unity_unreal_and_source_backends_draw_3d() {
+        for name in ["unity", "unreal", "source"] {
             let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native").join(name);
             let text = std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap();
             let backend = parse(name, &folder.join(MANIFEST_NAME), &text).unwrap();
