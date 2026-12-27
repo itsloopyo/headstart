@@ -77,6 +77,7 @@ struct Frame {
     double fov = 0;  // degrees, on fovAxis
     ::cameraunlock::camera::FovAxis fovAxis = ::cameraunlock::camera::FovAxis::Horizontal;
     HWND window = nullptr;
+    bool inside = false;  // the player stands inside the game, and `view` is their head's
 };
 
 // Game thread, every new frame of every player: the aim point, and the cursor

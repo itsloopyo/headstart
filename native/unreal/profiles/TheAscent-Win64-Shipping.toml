@@ -114,6 +114,14 @@ hold = ["pawn.PlayerInputHandlerComponent.MoodsToAllowMouseLooking = 0"]
 [[module]]
 name = "unreal.the_ascent.steering"
 
+# Inside the game the crosshair widgets are hidden (ascent_inside.cpp) and a
+# mark in the world shows where the shot lands. The objective marker asks for
+# its place as it ticks and is painted there one frame on: with the panel's
+# place in the frame it asked in, it was up to 8.5 degrees off its target while
+# the panel moved (rig, 2026-12-27).
+[vr]
+marks_late = ["/Script/TheAscent.TADirectionalWidget:CalculateClampedPosition"]
+
 # The sights: TACharacter::IsAimingHigh reads 1 while the right mouse button is
 # held, the gun raised level at the shoulder, and 0 when it is let go. The
 # backend's own rig already polls it (ascent_rig.cpp g_aimingHigh).

@@ -706,6 +706,7 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.vr.off = r.String(*t, "off").value_or(std::string{});
         if (t->contains("off") && p.vr.off.find_first_not_of(" \t") == std::string::npos) r.Fail("[vr] off must say why nobody can stand inside this game");
         p.vr.marksBeforeDraw = r.Bool(*t, "marks_before_draw").value_or(false);
+        p.vr.marksLate = r.Strings(*t, "marks_late", false);
         p.vr.aimRingDeg = r.Number(*t, "aim_ring_deg").value_or(0);
         if (t->contains("aim_ring_deg") && !(p.vr.aimRingDeg >= 1 && p.vr.aimRingDeg <= 20)) r.Fail("[vr] aim_ring_deg must be from 1 to 20");
         if (t->contains("crosshair")) {

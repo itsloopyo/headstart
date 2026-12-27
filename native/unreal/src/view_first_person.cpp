@@ -562,7 +562,7 @@ void FirstPersonCamera::Settled(const Settling& f, const Trace& trace) const {
                             trace);
     if (steering_ == Steering::Ascent)
         ascent::Settled({f.player, f.controller, f.pawn, f.drawn, switchedOff, f.eye, f.facing, f.view, f.viewRotation, f.fov,
-                         axis, window},
+                         axis, window, f.inside},
                         trace, [&] { return gates_.HeldBy(f.controller, f.eye, f.facing).empty(); });
 }
 

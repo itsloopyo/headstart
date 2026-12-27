@@ -41,7 +41,9 @@ const std::vector<std::string> kPuts = {
 
 }  // namespace
 
-PanelView::PanelView(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code) : code_(code) {
+PanelView::PanelView(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code,
+                     const std::vector<std::string>& late)
+    : code_(code) {
     const cu::Objects& objects = discovery.objects;
     // The native functions of those names in any class: a game's own library may have one that does the same, as
     // RoboCop's GlobalFunctionLibrary has a ProjectWorldLocationToScreen.
@@ -70,6 +72,12 @@ PanelView::PanelView(const ue::Discovery& discovery, const cu::Reflection& refl,
     std::ranges::copy_if(picks, std::inserter(picks_, picks_.end()), [&](std::uintptr_t fn) { return !puts.contains(fn); });
     std::ranges::copy_if(puts, std::inserter(puts_, puts_.end()), [&](std::uintptr_t fn) { return !picks.contains(fn); });
     if (picks_.empty() || puts_.empty()) throw std::runtime_error("the engine's functions between the screen and the world are not in the game's code");
+    for (const std::string& path : late) {
+        std::unordered_set<std::uintptr_t> own = functions({path});
+        std::erase_if(own, [&](std::uintptr_t fn) { return picks.contains(fn) || puts.contains(fn); });
+        if (own.empty()) log::Line("vr: [vr] marks_late: %s is not in the game's code, so its marks lag while the HUD's panel moves", path.c_str());
+        late_.merge(own);
+    }
 
     const std::uintptr_t info = objects.FindPath("/Script/Engine.MinimalViewInfo");
     const auto location = info ? refl.Find(info, "Location") : std::nullopt;

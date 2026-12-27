@@ -554,7 +554,9 @@ are moved off, and with `[]` none. The HUD's marks on things in the world are la
 when a widget asks for the view. In an Unreal 4 or 5 game `marks_before_draw = true` is for one whose own code does
 that before the frame is drawn, with one of the engine's functions that put a point of the world on the screen or a
 copy of its own by that name. Leave it out where the game also chooses what to lock on to or to use by those: that
-choice would then go by the head.
+choice would then go by the head. `marks_late` lists the game's own native functions, by path, that a widget which moves
+itself finds its place with, such as `["/Script/TheAscent.TADirectionalWidget:CalculateClampedPosition"]`. The widget is
+painted there a frame later, so it's told where the panel will be by then and stays on its object while the panel moves.
 
 ## Where everything is
 

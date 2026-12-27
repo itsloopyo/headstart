@@ -75,7 +75,7 @@ void Apply(bool hide) {
     f.Set("InOpacity", *write);
     f.Call(g_widget);
     static bool said = false;
-    if (hide && !said) log::Line("pointer: hidden in first person while the game has nothing to use (its opacity was %.2f)", g_hidden.game);
+    if (hide && !said) log::Line("pointer: hidden in first person (its opacity was %.2f)", g_hidden.game);
     said = said || hide;
 }
 
@@ -118,10 +118,10 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl) {
     g_d = &discovery;
 }
 
-void Update(std::uintptr_t pawn) {
+void Update(std::uintptr_t pawn, bool inside) {
     if (!g_d) return;
     if (!Have()) Look();
-    if (g_widget) Apply(!SomethingToUse(pawn));
+    if (g_widget) Apply(inside || !SomethingToUse(pawn));
 }
 
 void Release() {

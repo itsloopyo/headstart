@@ -82,6 +82,8 @@ public:
         double fov = 0;
         // What `fov` measures, where it reads.
         std::optional<::cameraunlock::camera::FovAxis> fovAxis;
+        // The player stands inside the game, and `view` is their head's.
+        bool inside = false;
     };
     // Where a line first meets the world; nothing when it meets nothing. Game thread.
     using Trace = std::function<std::optional<cu::FVector>(const cu::FVector& from, const cu::FVector& to)>;

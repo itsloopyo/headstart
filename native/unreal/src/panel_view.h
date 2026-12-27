@@ -5,7 +5,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <unordered_set>
+#include <vector>
 
 #include <cameraunlock/memory/process_memory.h>
 #include <cameraunlock/unreal/ue_reflection.h>
@@ -25,14 +27,18 @@ namespace uht::panel {
 
 class PanelView {
 public:
-    // `code` must outlive it. Throws when the engine's functions that pick through the screen are not found.
-    PanelView(const ue::Discovery& discovery, const ::cameraunlock::unreal::Reflection& refl, const ::cameraunlock::memory::LoadedModule& code);
+    // `late` is [vr] marks_late. `code` must outlive it. Throws when the engine's functions that pick through the screen are not found.
+    PanelView(const ue::Discovery& discovery, const ::cameraunlock::unreal::Reflection& refl, const ::cameraunlock::memory::LoadedModule& code,
+              const std::vector<std::string>& late);
 
     // Whether one of those that pick is on the stack.
     bool Picks() const { return OnStack(picks_); }
 
     // Whether one of those that put a point on the screen is.
     bool Puts() const { return OnStack(puts_); }
+
+    // Whether one of the game's that lay out a mark which is seen from the next frame on is.
+    bool Late() const { return !late_.empty() && OnStack(late_); }
 
     // Puts how far the panel's middle is off the view's own axis on the view info whose Location is at `location`.
     void Aside(std::uintptr_t location, const headset::HudSight& sight) const;
@@ -43,6 +49,7 @@ private:
     const ::cameraunlock::memory::LoadedModule& code_;
     std::unordered_set<std::uintptr_t> picks_;
     std::unordered_set<std::uintptr_t> puts_;
+    std::unordered_set<std::uintptr_t> late_;
     // MinimalViewInfo.OffCenterProjectionOffset from Location, and its component's size; 0 in an engine without it.
     std::ptrdiff_t aside_ = 0;
     std::size_t asideReal_ = 0;

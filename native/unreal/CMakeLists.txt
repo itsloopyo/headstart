@@ -108,6 +108,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/ascent_split_hud.cpp
         src/ascent_radar.cpp
         src/ascent_pad_crosshair.cpp
+        src/ascent_inside.cpp
         src/ascent_pointer.cpp
         src/ascent_markers.cpp
         src/weird_west_steering.cpp

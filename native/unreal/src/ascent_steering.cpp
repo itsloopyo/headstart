@@ -23,6 +23,7 @@
 #include "ascent_coop.h"
 #include "ascent_facing.h"
 #include "ascent_markers.h"
+#include "ascent_inside.h"
 #include "ascent_pad_crosshair.h"
 #include "ascent_pointer.h"
 #include "ascent_radar.h"
@@ -763,7 +764,10 @@ void Released(const Frame& frame, Seat& seat, const std::function<bool()>& playi
     if (seat.kept.Landed(frame.switchedOff) && frame.player == 0 && frame.pawn && !seat.gamepad && raw_mouse::GameHasForeground() &&
         playing())
         PutCursorAhead(frame, seat.kept.last);
-    if (frame.player == 0) pointer::Release();
+    if (frame.player == 0) {
+        pointer::Release();
+        inside::Update(false);
+    }
     rig::Undress(frame.player);
 }
 
@@ -908,12 +912,21 @@ void Settled(const Frame& frame, const Trace& trace, const std::function<bool()>
     const bool gamepad = seat.gamepad;
     const bool mouse = !gamepad && frame.player == 0;
     ReleaseSRWLockExclusive(&g_lock);
-    if (frame.player == 0) pointer::Update(frame.pawn);
+    if (frame.player == 0) {
+        pointer::Update(frame.pawn, frame.inside);
+        inside::Update(frame.inside);
+    }
     rig::Dress({frame.player, frame.pawn, weapon, eye, frame.facing, aim});
 #ifdef UHT_DEV_INPUT
     Probe(frame, aim);
 #endif
-    const std::optional<Mark> mark = MarkOf(frame, aim);
+    // Inside the game the window is the HUD's panel, which does not turn with the head.
+    Frame seen = frame;
+    if (frame.inside) {
+        seen.view = frame.eye;
+        seen.viewRotation = frame.facing;
+    }
+    const std::optional<Mark> mark = MarkOf(seen, aim);
     if (!mark) return;
     if (mouse && raw_mouse::GameHasForeground()) RestCursorOn(frame, *mark);
     pad_crosshair::Place(frame.controller, gamepad, mark->valid, mark->x, mark->y);
@@ -939,6 +952,7 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, const c
     coop::Install(discovery, refl);
     pad_crosshair::Install(discovery, refl);
     pointer::Install(discovery, refl);
+    inside::Install(discovery, refl);
     // The Ascent registers no raw mouse input of its own, so this takes nothing from it.
     raw_mouse::Start();
 #ifdef UHT_DEV_INPUT

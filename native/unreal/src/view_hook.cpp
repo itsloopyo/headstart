@@ -1334,7 +1334,7 @@ void LookThroughPanel(std::uintptr_t controller, cu::FVector& location, cu::FRot
         if (bits) *bits = letterboxed;
         return;
     }
-    const headset::HudSight sight = g_hudSight->In(g_frames[0], {location, headset::Base(rotation, g_aimLimits, g_vrBody)});
+    const headset::HudSight sight = g_hudSight->In(g_frames[0], {location, headset::Base(rotation, g_aimLimits, g_vrBody)}, g_panelView->Late());
     location = sight.from.at;
     rotation = cu::QuatToRotator(sight.from.turn);
     *reinterpret_cast<float*>(viewInfo + g.fovAfterLocation) = static_cast<float>(DegAcross(sight.across, *measure));
@@ -1380,7 +1380,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         if (g_firstPerson) {
             const bool across = measure && measure->axis != ::cameraunlock::camera::FovAxis::Vertical;
             g_firstPerson->Settled({0, controller, roots.pawn, firstPerson, clean, facing, head.at, turned, across ? AcrossDeg(fov, measure) : fov,
-                                    measure ? std::optional(measure->axis) : std::nullopt},
+                                    measure ? std::optional(measure->axis) : std::nullopt, true},
                                    &LeanLine);
         }
         const EyeKept eyeKept = g_eyeFollowers ? ReadEyeKept(roots) : EyeKept{};
@@ -1954,7 +1954,7 @@ void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::Loa
             g.getRealTimeSeconds.Param("ReturnValue", sizeof(float));
             g.gameplayStatics = discovery.objects.FindPath("/Script/Engine.Default__GameplayStatics");
         }
-        return void(g_panelView.emplace(discovery, *g.refl, code));
+        return void(g_panelView.emplace(discovery, *g.refl, code, g.profile.vr.marksLate));
     } catch (const std::exception& e) {
         why = e.what();
     }

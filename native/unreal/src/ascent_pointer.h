@@ -12,7 +12,8 @@
 // The Ascent's arrow pointer (WB_Cursor_C), the mouse cursor it draws while no
 // weapon is out. The steering rests the cursor on the aim, so in first person
 // the arrow sits in the middle of the view everywhere combat is not allowed.
-// It is hidden there unless the game has something for the player to use. The
+// It is hidden there unless the game has something for the player to use, and
+// for a player who stands inside the game throughout. The
 // crosshair of a drawn weapon is another widget and is not touched.
 namespace uht::ascent::pointer {
 
@@ -43,8 +44,9 @@ inline std::optional<float> Step(Hidden& h, bool hide, float now) {
 // arrow stays on screen.
 void Install(const ue::Discovery& discovery, const cu::Reflection& refl);
 
-// Game thread, every frame player one's view is drawn from the eye of `pawn`.
-void Update(std::uintptr_t pawn);
+// Game thread, every frame player one's view is drawn from the eye of `pawn`. With the
+// player `inside` the game it is hidden throughout: where it would be on the HUD's panel is not where they aim.
+void Update(std::uintptr_t pawn, bool inside);
 
 // Game thread, every frame player one's view is the game's: the arrow is the
 // game's again, for its menus and its own camera.

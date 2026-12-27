@@ -125,9 +125,10 @@ struct HudSights {
     Place clean;
     std::int64_t frame = 0;
 
-    // For a mark that is laid out in `now`, that frame or the next, with the clean eye at `eye` by then.
-    HudSight In(std::int64_t now, const Place& eye) const {
-        if (now == frame) return sight;
+    // For a mark that is laid out in `now`, that frame or the next, with the clean eye at `eye` by then. One that is
+    // `late` is seen from the frame after on.
+    HudSight In(std::int64_t now, const Place& eye, bool late = false) const {
+        if (now == frame) return late ? next : sight;
         HudSight gone = next;
         gone.from = Carried(next.from, clean, eye);
         return gone;

@@ -161,8 +161,8 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
         throw std::runtime_error("profile " + p.source + ": [stereo] flat_while is taken in UE4 and UE5 only");
     if (!p.stereo.without.empty())
         throw std::runtime_error("profile " + p.source + ": [stereo] without is taken in UE4 and UE5 only");
-    if (p.vr.crosshair || p.vr.marksBeforeDraw)
-        throw std::runtime_error("profile " + p.source + ": [vr] crosshair and marks_before_draw are taken in UE4 and UE5 only");
+    if (p.vr.crosshair || p.vr.marksBeforeDraw || !p.vr.marksLate.empty())
+        throw std::runtime_error("profile " + p.source + ": [vr] crosshair, marks_before_draw and marks_late are taken in UE4 and UE5 only");
     if (!p.cursorGate || !p.viewTargetGate)
         throw std::runtime_error("profile " + p.source + ": [gates] cursor and view_target are UE4's and UE5's engine "
                                  "gates; UE3 has paused alone");

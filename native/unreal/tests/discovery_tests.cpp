@@ -31,6 +31,7 @@
 #include "ascent_radar.h"
 #include "ascent_facing.h"
 #include "ascent_markers.h"
+#include "ascent_inside.h"
 #include "ascent_pointer.h"
 #include "ascent_scan.h"
 #include "ascent_stick.h"
@@ -1676,6 +1677,8 @@ void TestStereoProfile() {
     CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\ncrosshair = [\"Dot_C\"]\n", "no [reticle]"); }));
     CHECK(!profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no marks").vr.marksBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nmarks_before_draw = true\n", "marks").vr.marksBeforeDraw);
+    CHECK(profile::Parse("schema = 1\n[vr]\nscale = 1\n", "none late").vr.marksLate.empty());
+    CHECK((profile::Parse("schema = 1\n[vr]\nmarks_late = [\"/Script/A.B:C\"]\n", "late").vr.marksLate == std::vector<std::string>{"/Script/A.B:C"}));
     CHECK(profile::Parse("schema = 1\n", "no ring").vr.AimRing() == 0);
     CHECK(std::fabs(profile::Parse("schema = 1\n[vr]\naim_ring_deg = 4\n", "ring").vr.AimRing() - 0.03492) < 1e-5);
     for (const char* bad : {"0", "0.5", "21", "nan", "\"wide\""})
@@ -3064,6 +3067,21 @@ void TestAscentPointer() {
     CHECK(Step(h, true, 1.0f) == std::optional<float>(0.0f));
     CHECK(!Step(h, false, 0.6f));
     CHECK(!h.hidden);
+}
+
+void TestAscentInside() {
+    std::printf("-- the ascent's objective marker, inside the game\n");
+    using ascent::inside::LetOntoTarget;
+    bool shown = false;
+    CHECK(!LetOntoTarget(shown, false, true));  // the game's own
+    CHECK(LetOntoTarget(shown, true, true) == std::optional<bool>(false));
+    CHECK(!LetOntoTarget(shown, true, false));
+    CHECK(LetOntoTarget(shown, true, true) == std::optional<bool>(false));  // the game set it back
+    CHECK(LetOntoTarget(shown, false, false) == std::optional<bool>(true));
+    CHECK(!LetOntoTarget(shown, false, true));
+    // One the game shows on its target itself is given back as it was.
+    bool own = false;
+    CHECK(!LetOntoTarget(own, true, false) && !LetOntoTarget(own, false, false));
 }
 
 void TestAscentStick() {
@@ -4729,6 +4747,7 @@ int main() {
     Run("TestAscentSplitHud", [] { TestAscentSplitHud(); });
     Run("TestAscentMarkers", [] { TestAscentMarkers(); });
     Run("TestAscentPointer", [] { TestAscentPointer(); });
+    Run("TestAscentInside", [] { TestAscentInside(); });
     Run("TestAscentStick", [] { TestAscentStick(); });
     Run("TestHudAimMove", [] { TestHudAimMove(); });
     Run("TestScreenPositionLens", [] { TestScreenPositionLens(); });

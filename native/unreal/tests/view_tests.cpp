@@ -1196,6 +1196,8 @@ void TestHudSights() {
     // The clean eye it is asked for has gone on in both.
     CHECK(same(sights.In(7, now), sight(before, was)) && !same(sights.In(7, now), sight(own, was)));
     CHECK(same(sights.In(8, now), sight(own, now)) && !same(sights.In(8, now), sight(before, now)));
+    // One painted from the next frame on goes where the panel is by then.
+    CHECK(same(sights.In(7, now, true), sight(own, was)) && same(sights.In(8, now, true), sight(own, now)));
 }
 
 // The app's side of a View, for this process.
