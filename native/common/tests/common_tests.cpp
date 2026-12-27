@@ -47,6 +47,12 @@ using test::Throws;
 
 namespace {
 
+#ifdef UHT_DEV_INPUT
+constexpr bool kDevBuild = true;
+#else
+constexpr bool kDevBuild = false;
+#endif
+
 void TestPoseComposition() {
     std::printf("-- pose composition\n");
     
@@ -650,7 +656,7 @@ void TestLeanQueryFailureAndRecoveryAreLogged() {
 
 // A lean grazing a wall can go in and out of contact every few frames. Only a change that holds for
 // half a second is logged, and it counts the ones that did not; contact that keeps coming and going
-// is summed up once a minute instead.
+// is summed up once a minute instead, or every five seconds in a dev build.
 void TestLeanContactThatComesAndGoesIsLoggedOnceItHolds() {
     // With no release smoothing the eye is back out of contact five frames after the wall goes.
     const bool collision = view::CollisionEnabled();
@@ -725,13 +731,14 @@ void TestLeanContactThatComesAndGoesIsLoggedOnceItHolds() {
         for (int i = 0; i < 320; ++i) frames(0.0f, 1), frames(-1, 11);
     });
     CHECK(count(endless, "lean: something is in the way") == 0);
-    CHECK(count(endless, "lean: the eye went in and out of contact ") == 1);
-    CHECK(count(endless, " times in 60 s, never for 500 ms") == 1);
+    CHECK(count(endless, "lean: the eye went in and out of contact ") == (kDevBuild ? 12 : 1));
+    CHECK(count(endless, kDevBuild ? " times in 5 s, never for 500 ms" : " times in 60 s, never for 500 ms") == (kDevBuild ? 12 : 1));
     view::SetCollision(collision, release);
 }
 
-// A release build logs the settled pose at most once a minute, however often the head settles.
-void TestTheSettledPoseIsLoggedAtMostOnceAMinute() {
+// A release build logs the settled pose at most once a minute, however often the head settles. A dev
+// build logs it each time, for a script to read: the 20 holds here and the last one.
+void TestHowOftenTheSettledPoseIsLogged() {
     const std::wstring logFile = ScratchDir() + L"\\pose-gap.log";
     cameraunlock::logging::Open(logFile);
     cameraunlock::UdpReceiver receiver;
@@ -757,7 +764,7 @@ void TestTheSettledPoseIsLoggedAtMostOnceAMinute() {
     const std::string log = ReadText(logFile);
     int lines = 0;
     for (std::size_t at = log.find("view: head yaw"); at != std::string::npos; at = log.find("view: head yaw", at + 1)) ++lines;
-    CHECK(lines == 2);
+    CHECK(lines == (kDevBuild ? 21 : 2));
     CHECK(log.find("view: head yaw 25.0") != std::string::npos);
 }
 
@@ -3260,7 +3267,7 @@ int main() {
     Group("a hitch drops the walls the lean met before it", TestLeanForgetsWallsAcrossAHitch);
     Group("the lean's world query is logged when it fails and when it runs again", TestLeanQueryFailureAndRecoveryAreLogged);
     Group("a lean contact that comes and goes is logged once it holds", TestLeanContactThatComesAndGoesIsLoggedOnceItHolds);
-    Group("the settled pose is logged at most once a minute in release", TestTheSettledPoseIsLoggedAtMostOnceAMinute);
+    Group("the settled pose is logged at most once a minute in release, and each time in a dev build", TestHowOftenTheSettledPoseIsLogged);
     Group("a still camera follows the head, and a quiet tracker eases back to the middle", TestStillCameraFollowsHead);
     Group("zoom reference", TestZoomReference);
     Group("swoop", TestSwoop);

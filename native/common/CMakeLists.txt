@@ -90,9 +90,10 @@ add_test(NAME common_vr_d3d12_moved COMMAND uht_common_vr_tests d3d12-moved)
 
 add_executable(uht_common_tests tests/common_tests.cpp)
 target_link_libraries(uht_common_tests PRIVATE uht_common)
-# The tests hold uht_common to a release build's log timings.
-if(NOT UHT_DEV_INPUT AND NOT UHT_RE_DEV_INPUT)
-    add_test(NAME common COMMAND uht_common_tests)
+add_test(NAME common COMMAND uht_common_tests)
+# A dev build logs the pose and a flickering contact more often, and the tests expect what this build does.
+if(UHT_DEV_INPUT OR UHT_RE_DEV_INPUT)
+    target_compile_definitions(uht_common_tests PRIVATE UHT_DEV_INPUT)
 endif()
 # The options files Headstart's editor writes, read here as a backend reads them.
 target_compile_definitions(uht_common_tests PRIVATE UHT_APP_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../../crates/headstart-core/tests/fixtures"
