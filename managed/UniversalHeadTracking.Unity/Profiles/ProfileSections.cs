@@ -519,6 +519,9 @@ namespace UniversalHeadTracking.Unity.Profiles
         public bool Centred;
         /// <summary>without: the game's own components that are off inside a headset only.</summary>
         public List<MemberPath> Without = new List<MemberPath>();
+        /// <summary>carried: while one of these holds the game turns the player's camera itself, as a craft or a cutscene does, and the
+        /// view turns all the way with it.</summary>
+        public List<MemberPath> Carried = new List<MemberPath>();
         public MemberPath UpPath;
 
         /// <summary>Whether it is the camera's own up now: also without the key, while a [[camera_yaw]] has the head turn about that.</summary>

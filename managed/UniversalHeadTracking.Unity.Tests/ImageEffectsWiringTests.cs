@@ -76,6 +76,16 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Contains("Matrix4x4 lens = cam.projectionMatrix;", body);
         }
 
+        // Below Zero's craft stood up to 42 degrees to the left of the view (2026-12-27).
+        [Fact]
+        public void The_view_turns_all_the_way_with_a_camera_that_the_game_turns_itself()
+        {
+            string draws = Method("Host.Vr.cs", "void DrawVr(");
+            int carried = draws.IndexOf("_rig.InsideCarried = carried || _wasCarried;", StringComparison.Ordinal);
+            Assert.True(carried >= 0 && carried < draws.IndexOf("_rig.LeanBasis()", StringComparison.Ordinal), "the eyes are drawn before it is known");
+            Assert.Contains("_profile.Reticle != null && !InsideCarried)", Method("Runtime/CameraRig.cs", "Quaternion LeanBasis("));
+        }
+
         // The Forest crashed as it closed from full screen (2026-12-27): native/unity/src/quit.h.
         [Fact]
         public void The_window_is_kept_from_DPI_changes_while_the_game_quits_and_no_longer()

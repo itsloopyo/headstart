@@ -513,7 +513,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         public Quaternion LeanBasis()
         {
             UpdateClean();
-            if (Inside) return InsideUp.HasValue ? Vr.Level(_cleanRot, InsideUp.Value, _profile.Reticle != null) : _cleanRot;
+            if (Inside) return InsideUp.HasValue ? Vr.Level(_cleanRot, InsideUp.Value, _profile.Reticle != null && !InsideCarried) : _cleanRot;
             return _profile.PositionOnHorizon ? Quaternion.Euler(0f, _cleanRot.eulerAngles.y, 0f) : _cleanRot;
         }
 

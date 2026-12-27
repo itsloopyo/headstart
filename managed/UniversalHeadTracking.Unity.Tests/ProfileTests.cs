@@ -196,6 +196,14 @@ else_main = true
         }
 
         [Fact]
+        public void Vr_lists_when_the_game_turns_the_view_itself()
+        {
+            Assert.Empty(Profile.Parse("schema = 1\n[vr]\nup = \"world\"\n", "v.toml").Vr.Carried);
+            Assert.Equal("Game.Player.IsPiloting()", Assert.Single(Profile.Parse("schema = 1\n[vr]\ncarried = [\"Game.Player.IsPiloting()\"]\n", "v.toml").Vr.Carried).ToString());
+            Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[vr]\ncarried = true\n", "v.toml"));
+        }
+
+        [Fact]
         public void Vr_says_how_many_units_a_metre_is()
         {
             VrSection none = Profile.Parse("schema = 1\n", "v.toml").Vr;

@@ -17,6 +17,7 @@ namespace UniversalHeadTracking.Unity
         private int _vrTaken = -1;
         // In play and with the head known, no scene could be left to the eyes in the last frame.
         private bool _vrFlat;
+        private bool _wasCarried;
 
         // What VR throws turns it off for good, and the game's frame goes on.
         private void InVr(Action<Host> step)
@@ -139,6 +140,10 @@ namespace UniversalHeadTracking.Unity
             // The game's own code has run since the frame's gates were read. The last picture stays up.
             if (!_vr.StillDraws(_rig) || !VrScale(out float scale) || !VrUpright()) return;
             Player one = _players[0];
+            // The game may turn the camera once more as it lets go of the player.
+            bool carried = VrCarried();
+            _rig.InsideCarried = carried || _wasCarried;
+            _wasCarried = carried;
             _rig.InsideScale = scale;
             _rig.InsideCorner = Mathf.Max(CameraRig.CornerOf(_vr.Lens(0)(1f, 2f)), CameraRig.CornerOf(_vr.Lens(1)(1f, 2f)));
             _rig.CameraMoved();
@@ -182,6 +187,17 @@ namespace UniversalHeadTracking.Unity
             scale = (float)_profile.Vr.Scale;
             if (_profile.Vr.ScalePath == null) return true;
             return VrPath("scale", _profile.Vr.ScalePath, v => (float)Gates.Number(v), s => s > 0f, out scale);
+        }
+
+        private bool VrCarried()
+        {
+            foreach (MemberPath path in _profile.Vr.Carried)
+            {
+                PathValue v = path.Evaluate(this, _types);
+                if (v.Ok && Gates.Truthy(v.Value)) return true;
+                if (!v.Ok && _logged.Add("vr carried " + path)) Log.Line("vr: [vr] carried " + path + " is unreadable: " + v.Detail + "; it does not hold until it reads");
+            }
+            return false;
         }
 
         // Hands the rig which way is up for the player.

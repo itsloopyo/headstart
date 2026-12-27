@@ -63,6 +63,11 @@ yaw_mode = "camera"
 [vr]
 up = "world"
 
+# The game turns the camera itself in a craft and in its cutscenes (Player.EnterLockedMode calls
+# MainCameraControl.ResetCamera). Below Zero, which has the same code, showed its craft up to 42 degrees
+# aside before it had this (measured on 2026-12-27).
+carried = ["Player.main.IsPiloting()", "Player.main.cinematicModeActive"]
+
 # The dive mask is 7.4 cm from the eye (PlayerMask.referenceDepth) and made to fit one flat picture:
 # in 3D the right eye saw past its edge, and in a headset it was a frame with open water around it
 # (seen on 2026-12-25). The game leaves it out of its own VR (Player.SetScubaMaskActive).

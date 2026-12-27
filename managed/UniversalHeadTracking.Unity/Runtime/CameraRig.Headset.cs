@@ -61,6 +61,9 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>Inside, the way that is up in the player's own room, or null where that is the game camera's own up.</summary>
         public Vector3? InsideUp = Vector3.up;
 
+        /// <summary>The game is turning the camera itself (<c>[vr] carried</c>), so the aim has no room of its own in the view.</summary>
+        public bool InsideCarried;
+
         /// <summary>Inside, the game's units to a metre.</summary>
         public float InsideScale = 1f;
         /// <summary>Inside, how far a corner of an eye's picture is from the eye, per metre of near clip.</summary>

@@ -544,6 +544,9 @@ so the eyes see the same waves.
 `without` is `[stereo]`'s for a VR headset only: for a script that takes the scene's camera off the texture an eye
 is drawn into, for example. A Renderer or a renderer feature of URP is off only as the eyes are drawn, so the game can go on
 switching it itself.
+`carried` (Mono games only) lists paths that are true while the game turns the player's camera itself, as in a vehicle or a cutscene.
+On foot the aim moves freely in the view before the view turns with it. While one of these holds, the view turns
+with the camera all the way, or the vehicle would stay to one side of the player.
 
 In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, and `off = "<why>"` keeps the player
 out of a game where it can't be right. Inside the game a dot under 1 degree wide takes the crosshair's place.
