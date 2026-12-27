@@ -1857,6 +1857,12 @@ void TestSettingsChangedMeanwhile() {
     CHECK(times == 20 && held.GiveBack() && c.Get(L"occlusion") == 5);
 }
 
+void TestHandsRootedAtWorld() {
+    profile::Profile p = profile::Parse("schema = 1\n[vr]\nhands = [\"game_instance.Arms\", \"pawn.Arms\"]\nhands_scale = 2\n", "hands");
+    view::RootPathsAtWorld(p);
+    CHECK(p.vr.hands[0].root == "world" && p.vr.hands[0].segments.size() == 2 && p.vr.hands[1].root == "pawn");
+}
+
 // Subnautica 2 (5.7) turns frame generation on each time a level begins or ends, and one frame of it with both eyes drawn
 // stopped the graphics card for good.
 void TestSettingsAlwaysHeld() {
@@ -2066,6 +2072,7 @@ int main() {
     uht::test::Run("TestSkyTakenWhole", [] { TestSkyTakenWhole(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });
+    uht::test::Run("TestHandsRootedAtWorld", [] { TestHandsRootedAtWorld(); });
     uht::test::Run("TestSettingsAlwaysHeld", [] { TestSettingsAlwaysHeld(); });
     uht::test::Run("TestMenuFollowed", [] { TestMenuFollowed(); });
     uht::test::Run("TestSettingsBetweenLevels", [] { TestSettingsBetweenLevels(); });

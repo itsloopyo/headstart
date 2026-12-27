@@ -33,7 +33,7 @@ cu::FVector Triple(const cu::FRotator& r) { return {r.Pitch, r.Yaw, r.Roll}; }
 
 }  // namespace
 
-Carrier::Carrier(const ue::Discovery& discovery, const cu::Reflection& refl) : d_(discovery) {
+Places::Places(const ue::Discovery& discovery, const cu::Reflection& refl) : d_(discovery) {
     const auto pe = discovery.processEvent;
     getLocation_ = cu::ScriptFunction(refl, pe, "/Script/Engine.SceneComponent:K2_GetComponentLocation");
     getRotation_ = cu::ScriptFunction(refl, pe, "/Script/Engine.SceneComponent:K2_GetComponentRotation");
@@ -61,7 +61,7 @@ Carrier::Carrier(const ue::Discovery& discovery, const cu::Reflection& refl) : d
     setScale_.Param("NewScale3D", vector);
 }
 
-Carrier::Relative Carrier::ReadRelative(std::uintptr_t component) const {
+Relative Places::ReadRelative(std::uintptr_t component) const {
     double v[9];
     for (int i = 0; i < 9; ++i) {
         const std::int32_t field = i < 3 ? relativeLocation_ : i < 6 ? relativeRotation_ : relativeScale_;
@@ -77,13 +77,13 @@ Carrier::Relative Carrier::ReadRelative(std::uintptr_t component) const {
     return {{v[0], v[1], v[2]}, {v[3], v[4], v[5]}, {v[6], v[7], v[8]}};
 }
 
-void Carrier::SetScale(std::uintptr_t component, const cu::FVector& scale) const {
+void Places::SetScale(std::uintptr_t component, const cu::FVector& scale) const {
     cu::ScriptFunction::Frame f(setScale_);
     cu::SetVector(f, "NewScale3D", real_, scale);
     f.Call(component);
 }
 
-void Carrier::PlaceOwn(std::uintptr_t component, const Relative& own) const {
+void Places::PlaceOwn(std::uintptr_t component, const Relative& own) const {
     cu::ScriptFunction::Frame f(setRelative_);
     cu::SetVector(f, "NewLocation", real_, own.location);
     cu::SetVector(f, "NewRotation", real_, Triple(own.rotation));
@@ -96,7 +96,6 @@ bool Carrier::PutBack(std::uintptr_t component) {
     Carried& c = it->second;
     c.back = true;
     const Relative now = ReadRelative(component);
-    if (c.grown && Same(now.scale, c.written.scale)) SetScale(component, c.own.scale);
     if (!Same(now.location, c.written.location) || !Same(now.rotation, c.written.rotation)) return false;
     PlaceOwn(component, c.own);
     return true;
@@ -118,21 +117,6 @@ void Carrier::LetGo(std::uintptr_t component, bool live) {
     }
     carried_.erase(component);
     misaligned_.erase(component);
-}
-
-void Carrier::Grow(std::uintptr_t component, const cu::FVector& eye, double by) {
-    PutBack(component);
-    const Relative own = ReadRelative(component);
-    cu::ScriptFunction::Frame at(getLocation_);
-    at.Call(component);
-    cu::ScriptFunction::Frame facing(getRotation_);
-    facing.Call(component);
-    cu::ScriptFunction::Frame set(setWorld_);
-    cu::SetVector(set, "NewLocation", real_, Grown(eye, cu::GetVector(at, "ReturnValue", real_), by));
-    cu::SetVector(set, "NewRotation", real_, cu::GetVector(facing, "ReturnValue", real_));
-    set.Call(component);
-    SetScale(component, {own.scale.X * by, own.scale.Y * by, own.scale.Z * by});
-    carried_[component] = {own, ReadRelative(component), false, true};
 }
 
 void Carrier::Apply(std::uintptr_t component, double multiplier, const cu::FVector& cleanEye, const cu::FRotator& clean,
@@ -191,7 +175,7 @@ void Carrier::Apply(std::uintptr_t component, double multiplier, const cu::FVect
         if (aligned) scale = {own.scale.X, own.scale.Y * stretch, own.scale.Z * stretch};
     }
     if (!Same(now.scale, scale)) SetScale(component, scale);
-    carried_[component] = {own, ReadRelative(component)};
+    carried_[component] = {own, ReadRelative(component), false};
 }
 
 }  // namespace uht::follow

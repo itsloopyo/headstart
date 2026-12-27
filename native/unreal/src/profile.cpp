@@ -717,6 +717,12 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.vr.handsScale = r.Number(*t, "hands_scale").value_or(1);
         if (p.vr.hands.empty() != !t->contains("hands_scale")) r.Fail("[vr] hands and hands_scale go together");
         if (!(p.vr.handsScale >= 0.1 && p.vr.handsScale <= 10)) r.Fail("[vr] hands_scale must be from 0.1 to 10");
+        for (const ue::Path& hand : p.vr.hands) {
+            bool moved = p.weapon && std::ranges::count(p.weapon->parts, hand.text, &ue::Path::text);
+            moved = moved || std::ranges::count(p.eyeAnchors, hand.text, [](const EyeAnchor& e) { return e.component.text; });
+            moved = moved || std::ranges::count(p.follows, hand.text, [](const Follow& f) { return f.component.text; });
+            if (moved) r.Fail("[vr] hands: " + hand.text + " is moved by [[follow]], [[eye_anchor]] or [weapon] already");
+        }
         if (t->contains("crosshair")) {
             p.vr.crosshair = r.Strings(*t, "crosshair", true);
             for (const std::string& name : *p.vr.crosshair)

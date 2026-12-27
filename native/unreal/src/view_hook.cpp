@@ -43,6 +43,7 @@
 #include "feature_log.h"
 #include "eye_follow.h"
 #include "follow.h"
+#include "hands.h"
 #include "foreground_hook.h"
 #include "head_bones.h"
 #include "hide_while_turned.h"
@@ -181,7 +182,7 @@ std::optional<follow::Carrier> g_follow;
 // Never deleted: at the end of the process it would wait for the GPU while Windows holds the loader lock.
 eyes::Stereo* g_stereo = nullptr;
 headset::Headset* g_headset = nullptr;
-std::optional<follow::Carrier> g_hands;  // [vr] hands, made when VR is first up
+std::optional<hands::Grower> g_hands;  // [vr] hands, made when VR is first up
 std::optional<weapon::Poser> g_weapon;
 std::optional<weapon::ViewFov> g_weaponViewFov;
 // [weapon] fov_collection: read, never written.
@@ -828,7 +829,6 @@ struct Followed {
     std::int32_t index = -1;  // its object index, so a new component at the same address is told apart
 };
 std::array<std::vector<Followed>, Trackers::kMaxPlayers> g_followed;
-std::vector<Followed> g_grown;
 
 // [[follow]] and 3D take the drawing of a frame from UGameViewportClient::Draw.
 // A followed component is turned only while the frame is drawn.
@@ -887,9 +887,6 @@ void PutFollowsBack() {
                 g_putBackSaid = true;
             }
         }
-    for (const Followed& f : g_grown)
-        if (cu::Live(g.d->objects, f.component, f.index)) g_hands->PutBack(f.component);
-    g_grown.clear();
 }
 
 void LetGoOfDraw();
@@ -906,6 +903,7 @@ void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
         g_vrDepth = {};
     }
     g_inDraw = false;
+    if (g_hands) g_hands->PutBack();
     PutFollowsBack();
     // Not on Wanted(): it may turn as the frame is drawn, and it takes a Draw to give the engine its own back.
     if (!g_follow && !g_stereo->Holds() && !g_stereo->Wanted()) LetGoOfDraw();
@@ -1056,14 +1054,25 @@ void CarryFollows(int player, const Roots& roots, const cu::FVector& cleanLocati
 
 // [vr] hands, for the frame that is being drawn.
 void GrowHands(const Roots& roots, const cu::FVector& eye) {
-    if (g.profile.vr.hands.empty()) return;
-    if (!g_hands) g_hands.emplace(*g.d, *g.refl);
+    static bool cannot = false;
+    static std::set<std::string> missed;
+    if (g.profile.vr.hands.empty() || cannot) return;
+    if (!g_hands) {
+        try {
+            g_hands.emplace(*g.d, *g.refl);
+        } catch (const std::exception& e) {
+            cannot = true;
+            log::Line("vr: the hands stay as small as the game draws them: %s", e.what());
+            return;
+        }
+    }
+    std::vector<std::uintptr_t> components;
     for (const ue::Path& path : g.profile.vr.hands) {
         const std::uintptr_t component = g_scene->ObjectOf(path, roots, kSceneComponent);
-        if (!component) continue;
-        g_hands->Grow(component, eye, g.profile.vr.handsScale);
-        g_grown.push_back({component, ReadAt<std::int32_t>(component + cu::kUObjectIndex)});
+        if (component) components.push_back(component);
+        else if (roots.pawn && missed.insert(path.text).second) log::Line("vr: [vr] hands: %s reads no component of the scene yet", path.text.c_str());
     }
+    g_hands->Grow(components, eye, g.profile.vr.handsScale);
 }
 
 // [[hide_while_turned]]: each section's parts, by how far the drawn view is turned to the side.
@@ -1427,7 +1436,6 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         const std::optional<FovMeasure> measure = FovMeasureOf(controller, 0, viewInfo);
         // The light lies where the player looks, and not half as far again.
         CarryFollows(0, roots, clean, facing, head.at, turned, fov, fov, 1.0);
-        GrowHands(roots, clean);
         if (g_firstPerson) {
             const bool across = measure && measure->axis != ::cameraunlock::camera::FovAxis::Vertical;
             g_firstPerson->Settled({0, controller, roots.pawn, firstPerson, clean, facing, head.at, turned, across ? AcrossDeg(fov, measure) : fov,
@@ -1445,6 +1453,8 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
             const double along = hit ? std::hypot(hit->X - clean.X, hit->Y - clean.Y, hit->Z - clean.Z) : reach;
             g_stereo->MarkAt(headset::AimMarks(eyes, clean, dir, cmPerMetre, along, g_vrDepth, NowMs(), g.profile.vr.AimRing()));
         } else g_vrDepth = {};
+        // After all that reads where the game has the gun, as a laser sight's start.
+        GrowHands(roots, clean);
     }
     const headset::Place& at = (*g_standing)[eye == eyes::Eye::Right];
     location = at.at;

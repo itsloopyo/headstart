@@ -41,6 +41,7 @@
 #include "first_person.h"
 #include "gun_hold.h"
 #include "follow.h"
+#include "hands.h"
 #include "foreground.h"
 #include "body_turn.h"
 #include "head_bones.h"
@@ -1736,6 +1737,12 @@ void TestStereoProfile() {
         CHECK(hands("scale = 1\n").vr.hands.empty());
         for (const char* bad : {"hands = [\"pawn.Mesh1P\"]\n", "hands_scale = 2\n", "hands = [\"pawn.Mesh1P\"]\nhands_scale = 0\n"})
             CHECK(Throws([&] { hands(bad); }));
+        const std::string mask = "schema = 1\n[[follow]]\ncomponent = \"pawn.Mask\"\nlight = false\n[vr]\nhands_scale = 2\nhands = [";
+        CHECK(Throws([&] { profile::Parse(mask + "\"pawn.Mask\"]\n", "both"); }));
+        CHECK(!Throws([&] { profile::Parse(mask + "\"pawn.Mesh1P\"]\n", "one each"); }));
+        const std::string anchor = "schema = 1\n[[eye_anchor]]\ncomponent = \"pawn.Mask\"\n[vr]\nhands_scale = 2\nhands = [";
+        CHECK(Throws([&] { profile::Parse(anchor + "\"pawn.Mask\"]\n", "both"); }));
+        CHECK(!Throws([&] { profile::Parse(anchor + "\"pawn.Mesh1P\"]\n", "one each"); }));
     }
     CHECK(std::fabs(profile::Parse("schema = 1\n[vr]\naim_ring_deg = 4\n", "ring").vr.AimRing() - 0.03492) < 1e-5);
     for (const char* bad : {"0", "0.5", "21", "nan", "\"wide\""})
@@ -2627,10 +2634,24 @@ void TestFollow() {
     const double wide = 2 * std::atan(std::tan(37.5 * 3.14159265358979 / 180) * 32 / 9) * 180 / 3.14159265358979;
     {
         // Three times as large and as far off is in the same direction, in front of the eye and beside it.
-        const cu::FVector eye{100, 200, 300}, at = follow::Grown(eye, {110, 195, 298}, 3);
+        const cu::FVector eye{100, 200, 300}, at = hands::Grown(eye, {110, 195, 298}, 3);
         CHECK(Near(at.X, 130) && Near(at.Y, 185) && Near(at.Z, 294));
-        const cu::FVector same = follow::Grown(eye, eye, 3);
+        const cu::FVector same = hands::Grown(eye, eye, 3);
         CHECK(same.X == 100 && same.Y == 200 && same.Z == 300);
+        // What the engine rounded is not taken for a place of the game's, and what the game moved is.
+        const follow::Relative own{{1, 2, 3}, {4, 5, 6}, {1, 1, 1}}, left{{1.001, 2, 3}, {4, 5, 6}, {1, 1, 1}};
+        CHECK(&hands::OwnPlace(left, own, left) != &left && hands::OwnPlace(left, own, left).location.X == 1);
+        follow::Relative moved = left;
+        moved.rotation.Yaw = 7;
+        CHECK(&hands::OwnPlace(moved, own, left) == &moved);
+        moved = left;
+        moved.scale.Z = 2;
+        CHECK(&hands::OwnPlace(moved, own, left) == &moved);
+        // 3 hangs from 2 and 2 from 1: a gun in the arms is grown with them, and not once more by itself.
+        const auto parentOf = [](std::uintptr_t c) -> std::uintptr_t { return c == 3 ? 2 : c == 2 ? 1 : 0; };
+        using List = std::vector<std::uintptr_t>;
+        CHECK((hands::Topmost(List{1, 3}, parentOf) == List{1}) && (hands::Topmost(List{3, 1}, parentOf) == List{1}));
+        CHECK((hands::Topmost(List{3, 4, 4}, parentOf) == List{3, 4}) && hands::Topmost(List{}, parentOf).empty());
     }
     CHECK(Near(follow::FovStretch(90, wide), std::tan(wide * 3.14159265358979 / 360)));
     CHECK(follow::FovStretch(90, 90) == 1 && follow::FovStretch(0, 90) == 1 && follow::FovStretch(90, 180) == 1);

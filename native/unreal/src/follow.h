@@ -45,50 +45,18 @@ inline double FovStretch(double gameDeg, double drawnDeg) {
     return std::tan(drawnDeg * kHalfRad) / std::tan(gameDeg * kHalfRad);
 }
 
-// Where a thing at `at` goes when it is made `by` times as large and as far off from `eye`: it covers the same of the
-// view from there, and is only nearer to its real size for two eyes.
-inline cu::FVector Grown(const cu::FVector& eye, const cu::FVector& at, double by) {
-    return {eye.X + (at.X - eye.X) * by, eye.Y + (at.Y - eye.Y) * by, eye.Z + (at.Z - eye.Z) * by};
-}
+// A SceneComponent's place beside its parent.
+struct Relative {
+    cameraunlock::unreal::FVector location{};
+    cameraunlock::unreal::FRotator rotation{};
+    cameraunlock::unreal::FVector scale{1, 1, 1};
+};
 
-class Carrier {
-public:
+// Reads and writes components' places through the engine's own functions.
+class Places {
+protected:
     // Throws when the build lacks a SceneComponent function or field it needs.
-    Carrier(const ue::Discovery& discovery, const cu::Reflection& refl);
-
-    // Game thread. `clean` is the view before the head pose, `drawn` after;
-    // when they are the same and `stretch` is 1 the component is only given its
-    // own transform back. `stretch` (FovStretch) scales the component across
-    // the view.
-    void Apply(std::uintptr_t component, double multiplier, const cameraunlock::unreal::FVector& cleanEye,
-               const cameraunlock::unreal::FRotator& clean, const cameraunlock::unreal::FVector& drawnEye,
-               const cameraunlock::unreal::FRotator& drawn, double stretch);
-
-    // Game thread: `component` is drawn `by` times its size and as many times as far from the eye (Grown).
-    void Grow(std::uintptr_t component, const cameraunlock::unreal::FVector& eye, double by);
-
-    // Game thread, once the frame is drawn: `component` gets the game's own
-    // place back where it still holds what the carry wrote. Its stretch stays
-    // until the next Apply, and what Grow made of its size goes at once. True when it was put back.
-    bool PutBack(std::uintptr_t component);
-
-    // Game thread. A component a [[follow]] path no longer reads is forgotten;
-    // one that is `live` and still where the carry left it gets its own
-    // transform back first.
-    void LetGo(std::uintptr_t component, bool live);
-
-private:
-    struct Relative {
-        cameraunlock::unreal::FVector location{};
-        cameraunlock::unreal::FRotator rotation{};
-        cameraunlock::unreal::FVector scale{1, 1, 1};
-    };
-    struct Carried {
-        Relative own;      // the game's, before the carry
-        Relative written;  // what the carry left there
-        bool back = false; // its own place was put back once the frame was drawn
-        bool grown = false;
-    };
+    Places(const ue::Discovery& discovery, const cu::Reflection& refl);
 
     Relative ReadRelative(std::uintptr_t component) const;
     void SetScale(std::uintptr_t component, const cameraunlock::unreal::FVector& scale) const;
@@ -103,8 +71,40 @@ private:
     std::int32_t relativeLocation_ = 0;
     std::int32_t relativeRotation_ = 0;
     std::int32_t relativeScale_ = 0;
-    std::unordered_map<std::uintptr_t, bool> misaligned_;  // a framed component not laid along the view, said once
     std::size_t real_ = 4;
+};
+
+class Carrier : Places {
+public:
+    // Throws when the build lacks a SceneComponent function or field it needs.
+    Carrier(const ue::Discovery& discovery, const cu::Reflection& refl) : Places(discovery, refl) {}
+
+    // Game thread. `clean` is the view before the head pose, `drawn` after;
+    // when they are the same and `stretch` is 1 the component is only given its
+    // own transform back. `stretch` (FovStretch) scales the component across
+    // the view.
+    void Apply(std::uintptr_t component, double multiplier, const cameraunlock::unreal::FVector& cleanEye,
+               const cameraunlock::unreal::FRotator& clean, const cameraunlock::unreal::FVector& drawnEye,
+               const cameraunlock::unreal::FRotator& drawn, double stretch);
+
+    // Game thread, once the frame is drawn: `component` gets the game's own
+    // place back where it still holds what the carry wrote. Its stretch stays
+    // until the next Apply. True when it was put back.
+    bool PutBack(std::uintptr_t component);
+
+    // Game thread. A component a [[follow]] path no longer reads is forgotten;
+    // one that is `live` and still where the carry left it gets its own
+    // transform back first.
+    void LetGo(std::uintptr_t component, bool live);
+
+private:
+    struct Carried {
+        Relative own;      // the game's, before the carry
+        Relative written;  // what the carry left there
+        bool back = false; // its own place was put back once the frame was drawn
+    };
+
+    std::unordered_map<std::uintptr_t, bool> misaligned_;  // a framed component not laid along the view, said once
     std::unordered_map<std::uintptr_t, Carried> carried_;
 };
 
