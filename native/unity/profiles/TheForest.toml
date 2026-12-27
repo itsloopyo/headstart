@@ -53,6 +53,10 @@ hold = "frame"
 [vr]
 scale = 2.5
 
+# A head that leans 20 cm back saw the shoulder straps of the player's own backpack from inside, as black shapes
+# across the view (seen on 2026-12-27). The shirt, the arms and the head stay.
+without = ["TheForest.Utils.LocalPlayer.Transform.Find(\"player_BASE/clothingParent/char_Backpack1\").GetComponent(typeof(Renderer))"]
+
 # AimingReticle._targetLayers minus Player (the local player's collider at the camera).
 [aim]
 layers = ["enemyBody", "treeMid", "ReflectBig", "Cave", "Prop", "Blocker", "Terrain"]

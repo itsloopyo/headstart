@@ -24,6 +24,19 @@ namespace UniversalHeadTracking.Unity.Tests
         public void The_Forest_is_two_and_a_half_units_to_a_metre() =>
             Assert.Equal(2.5, FirstPersonHoldTests.Shipped("TheForest.toml").Vr.Scale);
 
+        // The player's own shoulder straps hung across the view as black shapes when the head leaned back (2026-12-27).
+        [Fact]
+        public void The_Forest_leaves_the_backpack_out_in_a_headset() =>
+            Assert.Contains("char_Backpack1", Assert.Single(FirstPersonHoldTests.Shipped("TheForest.toml").Vr.Without).ToString());
+
+        // Their vehicles stood up to 42 degrees to one side of the view (2026-12-27).
+        [Theory]
+        [InlineData("SubnauticaZero.toml")]
+        [InlineData("Subnautica.toml")]
+        public void Subnauticas_view_turns_with_its_vehicles(string profile) =>
+            Assert.Equal(new[] { "Player.main.IsPiloting()", "Player.main.cinematicModeActive" },
+                FirstPersonHoldTests.Shipped(profile).Vr.Carried.ConvertAll(p => p.ToString()));
+
         [Fact]
         public void Every_shipped_profile_parses_and_names_its_exe()
         {
