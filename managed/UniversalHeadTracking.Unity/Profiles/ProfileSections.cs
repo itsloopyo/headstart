@@ -520,7 +520,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         /// <summary>without: the game's own components that are off inside a headset only.</summary>
         public List<MemberPath> Without = new List<MemberPath>();
         /// <summary>carried: while one of these holds the game turns the player's camera itself, as a craft or a cutscene does, and the
-        /// view turns all the way with it.</summary>
+        /// view turns all the way with it, and for a second after (CarriedHold).</summary>
         public List<MemberPath> Carried = new List<MemberPath>();
         public MemberPath UpPath;
 

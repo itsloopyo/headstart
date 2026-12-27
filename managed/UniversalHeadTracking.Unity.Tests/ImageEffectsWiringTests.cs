@@ -81,10 +81,12 @@ namespace UniversalHeadTracking.Unity.Tests
         public void The_view_turns_all_the_way_with_a_camera_that_the_game_turns_itself()
         {
             string draws = Method("Host.Vr.cs", "void DrawVr(");
-            int carried = draws.IndexOf("_rig.InsideCarried = carried || _wasCarried;", StringComparison.Ordinal);
+            int carried = draws.IndexOf("_rig.InsideCarried = _carriedHold.Holds(VrCarried(), Time.time);", StringComparison.Ordinal);
             Assert.True(carried >= 0 && carried < draws.IndexOf("_rig.LeanBasis()", StringComparison.Ordinal), "the eyes are drawn before it is known");
             Assert.Contains("_profile.Reticle != null && !InsideCarried)", Method("Runtime/CameraRig.cs", "Quaternion LeanBasis("));
             Assert.Contains("catch (Exception e)", Method("Host.Vr.cs", "bool VrCarried("));
+            Assert.Contains("_rig.InsideCarried = _rig.Inside && _carriedHold.Holds(VrCarried(), Time.time);", Method("Host.Frame.cs", "void Frame("));
+            Assert.Contains("_carriedHold = new CarriedHold(1f);", Source("Host.Vr.cs"));
         }
 
         // The Forest crashed as it closed from full screen (2026-12-27): native/unity/src/quit.h.

@@ -60,6 +60,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WholeScreen.cs" Link="UnderTest\WholeScreen.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\GateValue.cs" Link="UnderTest\GateValue.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\AimHold.cs" Link="UnderTest\AimHold.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\CarriedHold.cs" Link="UnderTest\CarriedHold.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\StereoLayers.cs" Link="UnderTest\StereoLayers.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\FrameSettingsBits.cs" Link="UnderTest\FrameSettingsBits.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\StackedHuds.cs" Link="UnderTest\StackedHuds.cs" />

@@ -17,7 +17,7 @@ namespace UniversalHeadTracking.Unity
         private int _vrTaken = -1;
         // In play and with the head known, no scene could be left to the eyes in the last frame.
         private bool _vrFlat;
-        private bool _wasCarried;
+        private readonly CarriedHold _carriedHold = new CarriedHold(1f);
 
         // What VR throws turns it off for good, and the game's frame goes on.
         private void InVr(Action<Host> step)
@@ -140,10 +140,7 @@ namespace UniversalHeadTracking.Unity
             // The game's own code has run since the frame's gates were read. The last picture stays up.
             if (!_vr.StillDraws(_rig) || !VrScale(out float scale) || !VrUpright()) return;
             Player one = _players[0];
-            // The game may turn the camera once more as it lets go of the player.
-            bool carried = VrCarried();
-            _rig.InsideCarried = carried || _wasCarried;
-            _wasCarried = carried;
+            _rig.InsideCarried = _carriedHold.Holds(VrCarried(), Time.time);
             _rig.InsideScale = scale;
             _rig.InsideCorner = Mathf.Max(CameraRig.CornerOf(_vr.Lens(0)(1f, 2f)), CameraRig.CornerOf(_vr.Lens(1)(1f, 2f)));
             _rig.CameraMoved();
