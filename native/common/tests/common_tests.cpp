@@ -1257,8 +1257,10 @@ void TestSmoothingRows() {
     {
         // Player n's tracker is whatever reaches UdpPort + n - 1, and only player n's session hears it.
         // Below 40000, where Windows gives no socket bound to port 0 a port and Headstart puts no game.
+        // Each run of these tests has a pair of its own, as two can be under way at once.
+        const int port = 20000 + static_cast<int>(GetCurrentProcessId() / 4 % 9500) * 2;
         Config split = c;
-        split.udp_port = 31881;
+        split.udp_port = port;
         view::Trackers trackers(split, 2);
         view::Session& p1 = trackers.Of(0);
         view::Session& p2 = trackers.Of(1);
@@ -1266,11 +1268,11 @@ void TestSmoothingRows() {
         CHECK(WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
         const SOCKET sender = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         CHECK(sender != INVALID_SOCKET);
-        const auto send = [&](int port, double yaw) {
+        const auto send = [&](int at, double yaw) {
             const double packet[6] = {0, 0, 0, yaw, 0, 0};
             sockaddr_in to{};
             to.sin_family = AF_INET;
-            to.sin_port = htons(static_cast<u_short>(port));
+            to.sin_port = htons(static_cast<u_short>(at));
             to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
             CHECK(sendto(sender, reinterpret_cast<const char*>(packet), sizeof packet, 0, reinterpret_cast<const sockaddr*>(&to),
                          sizeof to) == static_cast<int>(sizeof packet));
@@ -1278,20 +1280,20 @@ void TestSmoothingRows() {
         const auto heard = [](view::Session& s) { return std::isfinite(s.MsSinceLastPacket(view::SteadyNowUs())); };
         // Sent over and over, as a tracker does: Windows can drop a datagram that arrives just as a
         // read times out.
-        const auto sendUntilHeard = [&](int port, double yaw, view::Session& s) {
+        const auto sendUntilHeard = [&](int at, double yaw, view::Session& s) {
             for (int i = 0; i < 500 && !heard(s); ++i) {
-                send(port, yaw);
+                send(at, yaw);
                 Sleep(10);
             }
             return heard(s);
         };
-        CHECK(sendUntilHeard(31882, 20, p2));
+        CHECK(sendUntilHeard(port + 1, 20, p2));
         Sleep(100);
         CHECK(!heard(p1));
         // At a fixed time, MsSinceLastPacket changes only when the session hears another packet.
         const std::int64_t at = view::SteadyNowUs();
         const double p2Before = p2.MsSinceLastPacket(at);
-        CHECK(sendUntilHeard(31881, -10, p1));
+        CHECK(sendUntilHeard(port, -10, p1));
         Sleep(100);
         CHECK(p2.MsSinceLastPacket(at) == p2Before);
         closesocket(sender);
@@ -2778,10 +2780,13 @@ void TestAimPartIsLoggedAndTrackingGoesOn() {
     // A brief miss ends by itself kBriefMs after its last call and logs only its first;
     // one already out by Missing stays out.
     for (int cycle = 0; cycle < 2; ++cycle) {
+        const std::uint64_t from = GetTickCount64();
         hold::HoldBriefly("aim-trace", "the line check did not answer");
         hold::HoldBriefly("aim-trace", "the line check did not answer");
         bool brief = false;
-        CHECK(!hold::NotInPlace(&brief).empty() && brief);
+        const bool out = !hold::NotInPlace(&brief).empty() && brief;
+        // A busy machine can stop this thread for longer than the miss lasts.
+        CHECK(out || GetTickCount64() - from >= hold::kBriefMs);
         CHECK(Near(frame(), 70, 1e-3));
         Sleep(static_cast<DWORD>(hold::kBriefMs + 50));
         CHECK(hold::NotInPlace().empty());

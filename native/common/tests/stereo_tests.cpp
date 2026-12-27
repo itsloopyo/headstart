@@ -1277,8 +1277,11 @@ void TestNeverForetold() {
     for (int n = 0; n < 2; ++n) present(g.back.Get());
     CHECK(present(g.back.Get()) && !split->Lost());
     for (int time = 0; time < 2; ++time) {
+        const auto from = std::chrono::steady_clock::now();
         for (int n = 0; n < 61; ++n) present(other.Get());
-        CHECK(!split->Lost());
+        // On a busy machine the frames themselves can take longer than the patience.
+        const bool lost = split->Lost() != nullptr;
+        CHECK(!lost || std::chrono::steady_clock::now() - from >= patience);
         std::this_thread::sleep_for(patience);
         for (int n = 0; n < 2; ++n) present(other.Get());
         CHECK(!split->Ready() && split->Lost() && std::string(split->Lost()).find("which back buffer the game shows next") != std::string::npos);

@@ -363,6 +363,10 @@ void TestRing() {
     }
 }
 
+// A process id that is nobody's, for the names of shared memory. Each run of these tests has its own, as two can be
+// under way at once.
+DWORD NoProcess(DWORD n) { return 0x80000000 | GetCurrentProcessId() << 3 | n; }
+
 // The app's side of the View, written at the offsets of the table in share.rs and not through ViewBlock.
 class App {
 public:
@@ -400,10 +404,10 @@ private:
 
 void TestView() {
     std::printf("-- the View\n");
-    constexpr DWORD kProcess = 0xFFFFFFF1;
-    ViewReader reader(kProcess);
+    const DWORD process = NoProcess(1);
+    ViewReader reader(process);
     CHECK(!reader.Read(0) && reader.Holds() == 0);
-    App app(kProcess);
+    App app(process);
     app.Write(1, 0x2'0000'0003);
     // It is not looked for in every frame.
     CHECK(!reader.Read(100));
@@ -457,16 +461,16 @@ void TestView() {
 
 void TestAwait() {
     std::printf("-- the headset's next frame\n");
-    constexpr DWORD kProcess = 0xFFFFFFF3;
+    const DWORD process = NoProcess(3);
     const auto took = [](auto&& wait) {
         const auto from = std::chrono::steady_clock::now();
         wait();
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
     };
-    ViewReader reader(kProcess);
+    ViewReader reader(process);
     // There is no app to wait for.
     CHECK(took([&] { reader.Await(0, 5000); }) < 1000);
-    App app(kProcess);
+    App app(process);
     app.Write(1, 1);
     reader.Read(1000);
     CHECK(reader.Sequence() == 2);
@@ -568,18 +572,18 @@ void TestBlock() {
 // one that reads from the picture's block, whether or not the game has ever had a picture for it.
 void TestOtherView() {
     std::printf("-- a View of another version\n");
-    constexpr DWORD kProcess = 0xFFFFFFF5;
-    const auto reads = [](std::uint32_t version) {
-        ViewReader reader(kProcess);
+    const DWORD process = NoProcess(5);
+    const auto reads = [process](std::uint32_t version) {
+        ViewReader reader(process);
         CHECK(!reader.Read(0));
-        CHECK(!Shown::There(kProcess));
-        App app(kProcess);
+        CHECK(!Shown::There(process));
+        App app(process);
         for (std::uint64_t id = 1; id < 4; ++id) {
             app.Write(1, id);
             app.Put<std::uint32_t>(4, version);
             CHECK(reader.Read(1000 + static_cast<double>(id)).has_value() == (version == 2 && id > 1));
         }
-        const Shown block(kProcess);
+        const Shown block(process);
         CHECK(std::memcmp(block.at, "HST3", 4) == 0 && U32(block.at, 4) == 1 && U32(block.at, 20) == 2 && U64(block.at, 24) == 0);
     };
     for (const std::uint32_t version : {1u, 2u, 3u}) reads(version);
@@ -602,7 +606,7 @@ constexpr int kW = 80, kH = 60;
 
 struct Player {
     Gpu gpu;
-    ViewReader view{0xFFFFFFF2};
+    ViewReader view{NoProcess(2)};
     std::unique_ptr<PublisherD3D11> publisher = std::make_unique<PublisherD3D11>(gpu.device.Get(), view);
     Shown block;
     std::uint64_t frames = U64(block.at, 32);
@@ -746,7 +750,7 @@ void TestPictures12() {
     if (uht::test::SkippedUnderWine("it has no D3D11On12")) return;
     Gpu12 game;
     Gpu headset;
-    ViewReader view{0xFFFFFFF3};
+    ViewReader view{NoProcess(3)};
     std::optional<PublisherD3D12> publisher;
     publisher.emplace(game.device.Get(), game.queue.Get(), view);
     CHECK(publisher->On(game.device.Get(), game.queue.Get()) && !publisher->On(game.device.Get(), nullptr));
@@ -843,7 +847,7 @@ void TestSplitPublished12() {
     } nobody, through;
     Gpu12 game;
     Gpu headset;
-    ViewReader view{0xFFFFFFF3};
+    ViewReader view{NoProcess(3)};
     std::optional<PublisherD3D12> publisher;
     publisher.emplace(game.device.Get(), game.queue.Get(), view);
     through.to = &*publisher;
@@ -1050,7 +1054,7 @@ void TestEyeBehind() {
         std::uint64_t Reached() const override { return 0; }
     };
     Gpu gpu;
-    ViewReader view{0xFFFFFFF4};
+    ViewReader view{NoProcess(4)};
     PublisherD3D11 publisher(gpu.device.Get(), view, std::make_unique<Never>());
     // Two eyes of 80 x 60 in one picture, the left one red over green and the right one blue, and a window of 40 x 20.
     Image pair(kW * 2, kH, kBlue);
@@ -1207,7 +1211,7 @@ void TestNewSwapChain12() {
     ComPtr<ID3D12CommandQueue> other;
     const D3D12_COMMAND_QUEUE_DESC direct{};
     uht::test::Must(game.device->CreateCommandQueue(&direct, IID_PPV_ARGS(&other)), "CreateCommandQueue");
-    ViewReader view{0xFFFFFFF3};
+    ViewReader view{NoProcess(3)};
     PublisherD3D12 publishes(game.device.Get(), game.queue.Get(), view);
     publisher = &publishes;
     CHECK(MH_Initialize() == MH_OK);
