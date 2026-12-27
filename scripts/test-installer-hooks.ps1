@@ -19,6 +19,13 @@ if (-not (Test-Path $makensis)) {
 # UTF-8 spells. As codes: Windows PowerShell reads a script with no byte order mark as ANSI.
 $mixed = -join [char[]](0x6E38, 0x620F, 0x20, 0x0438, 0x0433, 0x20, 0x30B2, 0x30E0, 0x20, 0xAC8C, 0xC784, 0x20, 0x0E40, 0x0E01, 0x20, 0x0131, 0x011F, 0x0130)
 $work = Join-Path ([IO.Path]::GetTempPath()) ("headstart-hooks-test-" + [Guid]::NewGuid().ToString('N') + " $mixed")
+# The registry keys below are the same for every run on this PC, so a second run waits for the first.
+$turn = [Threading.Mutex]::new($false, 'Local\headstart-installer-hooks-test')
+try {
+    if (-not $turn.WaitOne([TimeSpan]::FromMinutes(10))) { throw 'another run of this test has not ended in 10 minutes' }
+} catch [Threading.AbandonedMutexException] {
+    # A run that was ended leaves its turn to this one.
+}
 New-Item -ItemType Directory $work | Out-Null
 $failures = [Collections.Generic.List[string]]::new()
 function Check([bool]$ok, [string]$what) {
@@ -539,6 +546,7 @@ public static class Noter {
     Remove-Item -LiteralPath 'HKCU:\Software\headstart-hooks-test' -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath 'HKCU:\Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C11}' -Recurse -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath 'HKCU:\Software\Classes\CLSID\{0F3B7C1E-5A0D-4C55-9D0B-6E1B7A2F4C12}' -Recurse -ErrorAction SilentlyContinue
+    $turn.ReleaseMutex()
 }
 
 if ($failures.Count -gt 0) {
