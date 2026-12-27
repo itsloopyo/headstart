@@ -34,7 +34,7 @@ namespace UniversalHeadTracking.Unity.Tests
         [InlineData("SubnauticaZero.toml")]
         [InlineData("Subnautica.toml")]
         public void Subnauticas_view_turns_with_its_vehicles(string profile) =>
-            Assert.Equal(new[] { "Player.main.IsPiloting()", "Player.main.cinematicModeActive" },
+            Assert.Equal(new[] { "Player.main.IsPiloting()", "Player.main.cinematicModeActive", "MainCameraControl.main.cinematicMode" },
                 FirstPersonHoldTests.Shipped(profile).Vr.Carried.ConvertAll(p => p.ToString()));
 
         [Fact]

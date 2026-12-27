@@ -84,6 +84,7 @@ namespace UniversalHeadTracking.Unity.Tests
             int carried = draws.IndexOf("_rig.InsideCarried = carried || _wasCarried;", StringComparison.Ordinal);
             Assert.True(carried >= 0 && carried < draws.IndexOf("_rig.LeanBasis()", StringComparison.Ordinal), "the eyes are drawn before it is known");
             Assert.Contains("_profile.Reticle != null && !InsideCarried)", Method("Runtime/CameraRig.cs", "Quaternion LeanBasis("));
+            Assert.Contains("catch (Exception e)", Method("Host.Vr.cs", "bool VrCarried("));
         }
 
         // The Forest crashed as it closed from full screen (2026-12-27): native/unity/src/quit.h.

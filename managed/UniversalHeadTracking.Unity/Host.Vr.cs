@@ -193,9 +193,20 @@ namespace UniversalHeadTracking.Unity
         {
             foreach (MemberPath path in _profile.Vr.Carried)
             {
-                PathValue v = path.Evaluate(this, _types);
-                if (v.Ok && Gates.Truthy(v.Value)) return true;
-                if (!v.Ok && _logged.Add("vr carried " + path)) Log.Line("vr: [vr] carried " + path + " is unreadable: " + v.Detail + "; it does not hold until it reads");
+                string why;
+                try
+                {
+                    PathValue v = path.Evaluate(this, _types);
+                    if (v.Ok && Gates.Truthy(v.Value)) return true;
+                    if (v.Ok) continue;
+                    why = "is unreadable: " + v.Detail;
+                }
+                catch (Exception e)
+                {
+                    // The game's own code, which the path calls.
+                    why = "threw " + (e.InnerException ?? e);
+                }
+                if (_logged.Add("vr carried " + path)) Log.Line("vr: [vr] carried " + path + " " + why + "; it does not hold until it reads");
             }
             return false;
         }

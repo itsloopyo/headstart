@@ -130,6 +130,8 @@ namespace UniversalHeadTracking.Unity
             float scale = 1f;
             _rig.Inside = _inPlay && _vr.KnowsHead && !SharesScreen() && VrScale(out scale) && VrUpright();
             _rig.InsideScale = scale;
+            // The HUD's marks are placed before DrawVr reads it again.
+            _rig.InsideCarried = _rig.Inside && (VrCarried() || _wasCarried);
             // Before the host reads the rig's clean view this frame (the lean's collision does). An eye
             // [[scope]] run from the game's Update reads it earlier, with last frame's hold.
             bool firstPersonHeld = (settling ?? sharedFirstPerson ?? one.ItemBlockedFirstPerson) != null;

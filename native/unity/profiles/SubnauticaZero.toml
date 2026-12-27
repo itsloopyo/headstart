@@ -93,7 +93,8 @@ up = "world"
 # The game turns the camera itself in a craft and in its cutscenes (Player.EnterLockedMode calls
 # MainCameraControl.ResetCamera). Taken for the aim, that left the Snowfox and the Seatruck 42 degrees to the left of
 # the view, and the Prawn Suit up to 38 degrees to one side (measured on 2026-12-27).
-carried = ["Player.main.IsPiloting()", "Player.main.cinematicModeActive"]
+# A bench and a ridden creature set only the camera's own cinematicMode (Bench.EnterSittingMode, CreatureRiding.StartRiding).
+carried = ["Player.main.IsPiloting()", "Player.main.cinematicModeActive", "MainCameraControl.main.cinematicMode"]
 
 # As in Subnautica, whose code this is: the dive mask is made to fit one flat picture (and Player.SetScubaMaskActive
 # leaves it out of the game's own VR), the options' gamma is an image effect of the HUD's camera, and the PDA's
