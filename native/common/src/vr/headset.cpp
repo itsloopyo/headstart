@@ -80,6 +80,11 @@ void Headset::MarkAt(int slot, const std::array<vr::Mark, 2>& marks) {
     frames_[static_cast<std::size_t>(slot)].marks = marks;
 }
 
+void Headset::InsideAt(int slot, const std::array<int, 4>& inside) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    frames_[static_cast<std::size_t>(slot)].inside = inside;
+}
+
 void Headset::Drop(int slot) {
     const std::lock_guard<std::mutex> hold(lock_);
     frames_[static_cast<std::size_t>(slot)].id = 0;
@@ -116,6 +121,7 @@ void Headset::Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::opt
             Tell(picture, *frame);
             picture.eyes[0] = drawn->eyes;
             picture.screen = drawn->hud;
+            std::ranges::copy(frame->inside, picture.inside);
         }
         if (device != device_.Get()) publisher_.reset();
         if (!publisher_) {
@@ -161,6 +167,7 @@ void Headset::Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3
             const std::optional<Frame> frame = Drawn(slot);
             if (!frame) return;
             Tell(picture, *frame);
+            std::ranges::copy(frame->inside, picture.inside);
         }
         if (publisher9_ && publisher9_->Device() != device) publisher9_.reset();
         if (!publisher9_) publisher9_ = std::make_unique<vr::PublisherD3D9>(device, D3D_DRIVER_TYPE_HARDWARE, reader_);

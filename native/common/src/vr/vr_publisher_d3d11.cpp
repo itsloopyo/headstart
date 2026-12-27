@@ -291,6 +291,7 @@ void PublisherD3D11::DrawPanel(const Drawn& drawn, const Source& source, Slot& s
     Fit(to, world ? width : width * 2, height);
     PassConstants k;
     k.kind = static_cast<int>(world ? Pass::Hud : Pass::Screen);
+    if (world) std::ranges::copy(drawn.inside, k.inside);
     k.shrink = static_cast<int>(shrink);
     k.linearBlend = drawn.linearBlend;
     k.alphaSquared = drawn.alphaSquared;

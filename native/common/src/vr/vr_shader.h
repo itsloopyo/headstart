@@ -42,8 +42,10 @@ struct PassConstants {
     // How far out a ring round the mark lies, in reaches of the mark. 0 for no ring.
     float markRing = 0;
     float padding[2]{};
+    // Drawn::inside.
+    int inside[4]{};
 };
-static_assert(sizeof(PassConstants) == 96);
+static_assert(sizeof(PassConstants) == 112);
 
 inline constexpr char kPassShader[] = R"hlsl(
 cbuffer Constants : register(b0) {
@@ -61,6 +63,8 @@ cbuffer Constants : register(b0) {
     float4 pointerBox;
     float markOpacity;
     float markRing;
+    float2 padding;
+    int4 inside;
 };
 Texture2D<float4> source : register(t0);
 Texture2D<float4> pointerImage : register(t1);
@@ -78,6 +82,8 @@ float3 Encode(float3 c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(abs(c)
 float4 Light(int2 at) {
     float4 c = source.Load(int3(min(at, int2(size) - 1), 0));
     if (kind == 2) return float4(Decode(saturate(c.rgb)), 1);
+    // Mirror's Edge's brightness setting lifts its bars to 2 of 255.
+    if (inside.z > 0 && (any(at < inside.xy) || any(at >= inside.zw)) && c.a >= 1 && all(c.rgb < 4.5 / 255)) return 0;
     float cover = saturate(c.a);
     if (alphaSquared) cover = sqrt(cover);
     if (linearBlend) return float4(Decode(saturate(c.rgb)), cover);

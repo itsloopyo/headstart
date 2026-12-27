@@ -466,6 +466,8 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
     ue3inside::Cuts cuts = ue3inside::CutsFor(HeadsetView(), {seen->tanH, seen->tanV, {static_cast<int>(seen->width), static_cast<int>(seen->height)}});
     for (auto& from : cuts.from) from.x += static_cast<int>(seen->x), from.y += static_cast<int>(seen->y);
     const int slot = headset_.Draw(cuts.fov);
+    const auto edge = [](double at) { return static_cast<int>(std::lround(at)); };
+    headset_.InsideAt(slot, {edge(all->x), edge(all->y), edge(all->x + all->width), edge(all->y + all->height)});
     if (plays_) headset_.MarkAt(slot, marks);
     else headset_.Drop(slot);
     const std::lock_guard<std::mutex> hold(lock_);

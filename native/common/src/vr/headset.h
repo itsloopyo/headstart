@@ -60,6 +60,8 @@ public:
     int Draw(const std::array<vr::Fov, 2>& fov);
     // Before the engine has the frame's views: where its eyes see what the game is aimed at.
     void MarkAt(int slot, const std::array<vr::Mark, 2>& marks);
+    // Where on the game's screen its own picture lies in that frame, as vr::Drawn::inside.
+    void InsideAt(int slot, const std::array<int, 4>& inside);
     // The frame in `slot` is not fit to be seen. The last picture stays.
     void Drop(int slot);
 
@@ -87,6 +89,7 @@ private:
         std::uint64_t hudId = 0;
         vr::Fov fov[2]{};
         std::array<vr::Mark, 2> marks{};
+        std::array<int, 4> inside{};
     };
     void Fail(const std::string& why);
     // What was drawn in `slot`, or nothing where it is not to be seen.

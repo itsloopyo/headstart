@@ -933,6 +933,22 @@ void TestHud() {
         d.alphaSquared = squared;
         return p.Show(d, 88);
     };
+    // The game's picture lies between bars of black, with a caption in one and the HUD's own black in the picture.
+    {
+        const Px black{0, 0, 0, 255};
+        Image barred(kW, kH, kNothing);
+        barred.Fill(0, 0, kW, 3, black);
+        barred.Fill(0, kH - 3, kW, kH, {2, 2, 2, 255});
+        barred.Set(4, 1, {200, 100, 0, 255});
+        barred.Set(5, 5, black);
+        const auto hud = p.gpu.Texture(barred);
+        Drawn d = World(eye.Get(), eye.Get(), hud.Get());
+        CHECK(p.Show(d, 88).At(2, 1).a == 255);
+        d.inside[1] = 3, d.inside[2] = kW, d.inside[3] = kH - 3;
+        const Image clear = p.Show(d, 88);
+        CHECK(clear.At(2, 0).a == 0 && clear.At(2, 2).a == 0 && clear.At(2, kH - 3).a == 0 && clear.At(2, kH - 1).a == 0);
+        CHECK(Same(clear.At(4, 1), {200, 100, 0}) && clear.At(4, 1).a == 255 && clear.At(5, 5).a == 255);
+    }
     const int half = Stored(Light(200) / 2);
     // White-ish text at half cover, blended with stored values: 100 over nothing is 200 at a half.
     Image i(kW, kH, {100, 100, 100, 128});

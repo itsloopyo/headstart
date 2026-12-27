@@ -45,6 +45,9 @@ struct Drawn {
     Mark marks[2]{};
     // The game's screen: its HUD over nothing, or everything in a frame with no world.
     ID3D11Texture2D* screen = nullptr;
+    // Where on `screen` the game's own picture lies: left, top, right and bottom, in pixels. An engine that keeps a shape
+    // of its own paints black bars round it, which are left off the HUD. All of it where these are 0.
+    int inside[4]{};
     // How the game's UI writes, as stereo::HudLayer has it.
     bool linearBlend = false, alphaSquared = false;
     // For a game whose window has only `screen` to show: the left eye is put behind the HUD there, stretched over
