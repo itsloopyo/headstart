@@ -56,12 +56,18 @@ culls_before_draw = true
 [first_person]
 body = "pawn.SkelMesh"
 bone = "Head"
-# The scenes the game shows in play are each a CameraMoment in the level, whose Status is 0, ECameraMomentStatus::Idle,
-# but while its camera comes in, waits and goes out. In KelpForest the diver stays the view's target through them, so
-# the engine gate does not hold (ShowDepositCamMoment1, begun in the game 2026-12-27). In meditation the camera goes
-# round the fish, away from the diver.
+# The diver is one mesh, so it keeps its head for its shadow and reflections and the player sees a copy without it.
+# CollisionJoint is the last of its 106 bones and has none under it (read in the game 2026-12-27).
+spare_bone = "CollisionJoint"
+# It swims flat out with the head first, which goes into what it is pressed against.
+keep_off_walls = true
+# The scenes the game shows in play are each a CameraMoment in the level, which DiverCameraManager takes its picture from
+# as its current transition: InTransition() (0x42e160) from the moment's begin (0x187930) to its end (0x187730), when the
+# camera sets off back to the diver. Its Status says as much of any moment there is, drawn or not. In KelpForest the
+# diver stays the view's target through them, so the engine gate does not hold (ShowDepositCamMoment1, begun in the game
+# 2026-12-27). In meditation the camera goes round the fish, away from the diver.
 third_person_while = [
-    "<CameraTransitionBase>.Status",
+    "camera_manager.InTransition()",
     "<AbzuGameInstance>.IsMeditatingInGame()",
     "<AbzuGameInstance>.IsMeditatingFromMenu()",
 ]

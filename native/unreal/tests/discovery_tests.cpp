@@ -1394,6 +1394,18 @@ forbid = ["*"]
             if (!test::Ue3ProfileNamed(name)) profile::RefuseUe3Only(shippedProfile);
             // Without this ABZU's fish and RoboCop's people are gone from the sides of a headset.
             if (name == "AbzuGame-Win64-Shipping.toml" || name == "RoboCop-Win64-Shipping.toml") CHECK(shippedProfile.vr.cullsBeforeDraw);
+            if (name == "AbzuGame-Win64-Shipping.toml") {
+                const auto gated = [&](double session) {
+                    return std::any_of(shippedProfile.gates.begin(), shippedProfile.gates.end(), [&](const profile::Gate& g) {
+                        return g.path.text == "game_instance.SessionMode" && g.value == session;
+                    });
+                };
+                // Loading, the intro and the menu, and not play (4).
+                CHECK(gated(1) && gated(2) && gated(3) && !gated(4));
+                CHECK(shippedProfile.firstPerson && std::any_of(shippedProfile.firstPerson->thirdPersonWhile.begin(), shippedProfile.firstPerson->thirdPersonWhile.end(),
+                                                                [](const ue::Path& w) { return w.text == "camera_manager.InTransition()" && !w.anyRoot; }));
+                CHECK(std::any_of(shippedProfile.modules.begin(), shippedProfile.modules.end(), [](const std::string& m) { return m == "unreal.abzu.steering"; }));
+            }
         } catch (const std::exception& e) {
             CHECK(!"a shipped profile parses and passes its engine's check");
             std::printf("   %s\n", e.what());
@@ -2850,6 +2862,9 @@ void TestFirstPerson() {
     CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nhide_components = [\"pawn.GetMesh()\"]\n", "a call"); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nhide_components = [\"nowhere.Mesh\"]\n", "no root"); }));
     CHECK(d.firstPerson->spareBone.empty());
+    CHECK(!d.firstPerson->keepOffWalls);
+    CHECK(profile::Parse("schema = 1\n[first_person]\nkeep_off_walls = true\n", "off walls").firstPerson->keepOffWalls);
+    CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nkeep_off_walls = true\n[collision]\nenabled = false\n", "no sweep"); }));
     CHECK(profile::Parse("schema = 1\n[first_person]\nspare_bone = \"Align\"\n", "spare").firstPerson->spareBone == "Align");
     CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nspare_bone = \"\"\n", "no spare"); }));
     CHECK(Throws([] {
@@ -2862,9 +2877,6 @@ void TestFirstPerson() {
         "\"pawn.Node.Y = aim_y\", \"pawn.Node.Z = -0.5\", \"pawn.Node.On = 1\"]\n"
         "face_view_unless = [\"pawn.CurrentSpecialMove\"]\n",
         "fv");
-    CHECK(!d.firstPerson->keepOffWalls);
-    CHECK(profile::Parse("schema = 1\n[first_person]\nkeep_off_walls = true\n", "off walls").firstPerson->keepOffWalls);
-    CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nkeep_off_walls = true\n[collision]\nenabled = false\n", "no sweep"); }));
     using FaceValue = profile::FirstPerson::FaceViewWrite::Value;
     CHECK(fv.firstPerson->faceViewBefore == "AdjustMovementDirection" && fv.firstPerson->faceView.size() == 4);
     CHECK(fv.firstPerson->faceView[0].path.text == "pawn.Mesh.AnimTickArray[1].PosePlayer.FaceAtRequest.Target.Position.X");
