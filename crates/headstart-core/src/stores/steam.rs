@@ -202,6 +202,58 @@ pub(super) fn acf_value(acf: &str, key: &str) -> Option<String> {
     acf.lines().map(vdf_tokens).find(|t| t.len() == 2 && t[0].eq_ignore_ascii_case(key)).map(|mut t| t.remove(1))
 }
 
+/// What the player has set as launch options of the game `app` for the account `user`, which is
+/// logged in to the Steam client at `root`: nothing where they have set none.
+pub fn steam_launch_options(root: &Path, user: u32, app: u32) -> Result<Option<String>, String> {
+    let file = root.join("userdata").join(user.to_string()).join("config").join("localconfig.vdf");
+    launch_options_in(&read(&file)?, app).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+fn launch_options_in(vdf: &str, app: u32) -> Result<Option<String>, String> {
+    let app = app.to_string();
+    let wanted = ["Software", "Valve", "Steam", "apps", &app];
+    let (mut inside, mut last, mut found): (Vec<String>, String, _) = (Vec::new(), String::new(), None);
+    for line in vdf.lines() {
+        match line.trim() {
+            "{" => inside.push(std::mem::take(&mut last)),
+            "}" => {
+                inside.pop().ok_or("it closes more than it opens")?;
+            }
+            _ => {
+                let mut t = vdf_tokens(line);
+                let here = || inside.len() == wanted.len() + 1 && inside[1..].iter().zip(wanted).all(|(a, b)| a.eq_ignore_ascii_case(b));
+                if t.len() == 2 && t[0].eq_ignore_ascii_case("LaunchOptions") && here() {
+                    found = t.pop();
+                } else if t.len() == 1 {
+                    last = t.remove(0);
+                }
+            }
+        }
+    }
+    if inside.is_empty() { Ok(found.filter(|o| !o.trim().is_empty())) } else { Err("it ends too early".into()) }
+}
+
+/// The arguments that launch options give a game, None for those that do more: `%command%` stands
+/// for the game in a line of the player's own.
+pub fn launch_arguments(options: &str) -> Option<Vec<String>> {
+    if options.to_ascii_lowercase().contains("%command%") {
+        return None;
+    }
+    let (mut out, mut arg, mut quoted) = (Vec::new(), None::<String>, false);
+    for c in options.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                arg.get_or_insert_default();
+            }
+            c if c.is_whitespace() && !quoted => out.extend(arg.take()),
+            c => arg.get_or_insert_default().push(c),
+        }
+    }
+    out.extend(arg);
+    (!quoted).then_some(out)
+}
+
 /// The portrait library art the Steam client has cached for an app, read from disk and
 /// never fetched. Steam keeps it in `appcache/librarycache/<app>/`, at the top or one hashed
 /// folder down, as `library_600x900.jpg` or, in newer caches, the half size
@@ -253,6 +305,36 @@ pub fn steam_library_art(steam_root: &Path, app: u32) -> Result<Option<PathBuf>,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_players_launch_options_are_those_of_the_game_and_no_other_place() {
+        let vdf = |options: &str| {
+            format!(
+                "\"UserLocalConfigStore\"\n{{\n\t\"apps\"\n\t{{\n\t\t\"5\"\n\t\t{{\n\t\t\t\"LaunchOptions\"\t\t\"-elsewhere\"\n\t\t}}\n\t}}\n\t\"Software\"\n\t{{\n\t\t\"valve\"\n\t\t{{\n\t\t\t\"Steam\"\n\t\t\t{{\n\t\t\t\t\"apps\"\n\t\t\t\t{{\n\
+                 \"4\"\n{{\n\"LaunchOptions\" \"-four\"\n}}\n\"5\"\n{{\n\"LastPlayed\" \"1\"\n\"cloud\"\n{{\n\"LaunchOptions\" \"-deeper\"\n}}\n{options}}}\n}}\n}}\n}}\n}}\n}}\n"
+            )
+        };
+        let set = vdf("\"LaunchOptions\"\t\t\"-nolog -name \\\"A B\\\"\"\n");
+        assert_eq!(launch_options_in(&set, 5), Ok(Some("-nolog -name \"A B\"".into())));
+        assert_eq!(launch_options_in(&set, 4), Ok(Some("-four".into())));
+        assert_eq!(launch_options_in(&set, 6), Ok(None));
+        assert_eq!(launch_options_in(&vdf(""), 5), Ok(None));
+        assert_eq!(launch_options_in(&vdf("\"LaunchOptions\" \"\"\n"), 5), Ok(None));
+        assert!(launch_options_in(&set[..set.len() - 4], 5).is_err(), "half a file");
+        let root = tempfile::tempdir().unwrap();
+        assert!(steam_launch_options(root.path(), 7, 5).unwrap_err().contains("localconfig.vdf"));
+        std::fs::create_dir_all(root.path().join("userdata/7/config")).unwrap();
+        std::fs::write(root.path().join("userdata/7/config/localconfig.vdf"), set).unwrap();
+        assert_eq!(steam_launch_options(root.path(), 7, 4), Ok(Some("-four".into())));
+    }
+
+    #[test]
+    fn launch_options_that_are_a_line_of_the_players_own_are_no_arguments() {
+        let args = |o: &str| launch_arguments(o).map(|a| a.join("|"));
+        assert_eq!(args(r#" -nolog  -name "A B" -x="C D" "" "#), Some("-nolog|-name|A B|-x=C D|".into()));
+        assert_eq!(args(r#""C:\tool.exe" %COMMAND% -nolog"#), None);
+        assert_eq!(args(r#"-name "A B"#), None);
+    }
 
     #[test]
     fn steam_library_art_is_found_at_the_top_or_one_hashed_folder_down() {

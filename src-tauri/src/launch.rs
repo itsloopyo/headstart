@@ -260,10 +260,10 @@ pub fn start(app: &AppHandle, key: &str, attach: bool, accepted: (bool, bool)) -
     }
     // The wait for the game counts from its start, not from the click a download followed.
     let watch = watch.since(Instant::now());
-    let started = match in_3d(app, &game, launch)? {
+    let started = stereo_on(app).and_then(|on| in_3d(&game, launch, attach && on, steam_user, steam_options)).map_err(Msg::from).and_then(|start| match start {
         Start::Store(l) => stores::launch(&l).map_err(|e| e.to_string().into()),
         Start::Direct { start, .. } => start_direct(app, start),
-    };
+    });
     if let Err(e) = started {
         plugin_games::not_started(key);
         return Err(e);
@@ -272,24 +272,75 @@ pub fn start(app: &AppHandle, key: &str, attach: bool, accepted: (bool, bool)) -
     Ok(())
 }
 
-/// With 3D or VR on, a game that would come up with whatever the player last answered its store is started
-/// with what its profile says 3D takes (`[game] stereo_args`).
-fn in_3d(app: &AppHandle, game: &CatalogGame, launch: Start) -> Result<Start, Msg> {
-    let on = cfg!(windows) && app.state::<App>().settings_with(|f| f.stereo().enabled || f.vr().enabled)?;
-    let (Some(args), true) = (&game.stereo_args, on) else { return Ok(launch) };
-    // The game cannot do without Steam, which starts itself only when it is asked for the game.
-    if !process::list_all().map_err(|e| e.to_string())?.iter().any(|(_, name)| name.eq_ignore_ascii_case("steam.exe")) {
-        crate::applog::line(&format!("play: Steam is not running, so {} is started through it, and may ask what to draw with", game.name));
-        return Ok(launch);
-    }
-    Ok(with_args(game, launch, args)?)
+fn stereo_on(app: &AppHandle) -> Result<bool, String> {
+    app.state::<App>().settings_with(|f| f.stereo().enabled || f.vr().enabled)
 }
 
-fn with_args(game: &CatalogGame, launch: Start, args: &[String]) -> Result<Start, String> {
-    match launch {
-        Start::Store(l) => Ok(Start::Direct { start: stores::start_with(&l, &game.stores, &game.exes[0], args)?, store: l.store.label() }),
-        direct => Ok(direct),
+/// The account that is logged in to Steam, None while Steam does not run.
+#[cfg(windows)]
+fn steam_user() -> Result<Option<u32>, String> {
+    let runs = process::list_all().map_err(|e| e.to_string())?.iter().any(|(_, name)| name.eq_ignore_ascii_case("steam.exe"));
+    if runs { stores::steam_user() } else { Ok(None) }
+}
+
+/// Play starts no game with arguments of its own on Linux, where the game needs Proton around it.
+#[cfg(not(windows))]
+fn steam_user() -> Result<Option<u32>, String> {
+    Ok(None)
+}
+
+fn steam_options(user: u32, app: u32) -> Result<Option<String>, String> {
+    let root = stores::steam_root()?.ok_or("Steam does not say where it is installed")?;
+    stores::steam_launch_options(&root, user, app)
+}
+
+/// With 3D or VR `on`, a game that would come up with whatever the player last answered Steam is started
+/// with what its profile says 3D takes (`[game] stereo_args`), after the player's own launch options.
+fn in_3d(
+    game: &CatalogGame,
+    launch: Start,
+    on: bool,
+    user: impl FnOnce() -> Result<Option<u32>, String>,
+    options: impl FnOnce(u32, u32) -> Result<Option<String>, String>,
+) -> Result<Start, String> {
+    let (Some(args), true, Some(app)) = (&game.stereo_args, on, game.stores.steam) else { return Ok(launch) };
+    let launch = match launch {
+        Start::Store(l) if l.store == stores::Store::Steam => l,
+        other => return Ok(other),
+    };
+    // The game cannot do without Steam, which starts itself only when it is asked for the game.
+    let Some(user) = user()? else {
+        crate::applog::line(&format!("play: nobody is logged in to Steam, so {} is started through it, and may ask what to draw with", game.name));
+        return Ok(Start::Store(launch));
+    };
+    let mut all = own_options(&game.name, options(user, app), args);
+    all.extend(args.iter().cloned());
+    crate::applog::line(&format!("play: {} is started with {}", game.name, args.join(" ")));
+    Ok(Start::Direct { start: stores::start_with(&launch, &game.stores, &game.exes[0], &all)?, store: launch.store.label() })
+}
+
+/// The player's own launch options for the game, but for a renderer, which `ours` names. The log says so of
+/// those that are left out.
+fn own_options(name: &str, set: Result<Option<String>, String>, ours: &[String]) -> Vec<String> {
+    let left_out = |why: &str| crate::applog::line(&format!("play: the launch options Steam has for {name} are not used: {why}"));
+    let options = match set {
+        Ok(Some(options)) => options,
+        Ok(None) => return Vec::new(),
+        Err(e) => {
+            left_out(&e);
+            return Vec::new();
+        }
+    };
+    let Some(mut args) = stores::launch_arguments(&options) else {
+        left_out("they are a command line of the player's own");
+        return Vec::new();
+    };
+    let renderer = |a: &String| a.to_ascii_lowercase().starts_with("-force-");
+    if ours.iter().any(renderer) && args.iter().any(renderer) {
+        left_out("they choose what to draw with; the rest of them is used");
+        args.retain(|a| !renderer(a));
     }
+    args
 }
 
 /// The warning about playing the game `key` online, a paragraph each, for the player to answer
@@ -454,15 +505,56 @@ mod tests {
         assert_eq!(names(shown_catalog(both, true)), ["A", "B"]);
     }
 
-    #[test]
-    fn a_game_that_asks_what_to_draw_with_is_started_with_what_3d_takes() {
-        let root = std::env::temp_dir().join(format!("headstart-stereo-args-{}", std::process::id()));
+    /// What [`in_3d`] makes of a Steam game that is started with -force-d3d11 in 3D.
+    fn started(on: bool, user: Option<u32>, options: Result<Option<String>, String>) -> Start {
+        let root = std::env::temp_dir().join(format!("headstart-stereo-args-{}-{:?}", std::process::id(), std::thread::current().id()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("A.exe"), b"").unwrap();
         let game = catalog::parse_profile("x.toml", "[game]\nname = \"A\"\nexe = \"A.exe\"\nsteam = 5\nstereo_args = [\"-force-d3d11\"]\n").unwrap();
         let steam = Launch { store: stores::Store::Steam, file: "steam://rungameid/5".into(), args: None, root: Some(root.clone()) };
-        let Ok(Start::Direct { start, store }) = with_args(&game, Start::Store(steam), game.stereo_args.as_ref().unwrap()) else { panic!("it goes through Steam") };
-        assert_eq!((start.exe, start.args, start.steam_app, store), (root.join("A.exe"), vec!["-force-d3d11".to_string()], Some(5), "Steam"));
+        let start = in_3d(&game, Start::Store(steam), on, || Ok(user), |user, app| {
+            assert_eq!((user, app), (7, 5));
+            options
+        });
+        std::fs::remove_dir_all(&root).unwrap();
+        start.unwrap()
+    }
+
+    fn args(start: Start) -> Vec<String> {
+        let Start::Direct { start, store } = start else { panic!("it goes through Steam") };
+        assert_eq!((start.exe.file_name().unwrap().to_str(), start.steam_app, store), (Some("A.exe"), Some(5), "Steam"));
+        start.args
+    }
+
+    #[test]
+    fn a_game_that_asks_what_to_draw_with_is_started_with_what_3d_takes() {
+        assert_eq!(args(started(true, Some(7), Ok(None))), ["-force-d3d11"]);
+    }
+
+    #[test]
+    fn the_players_own_launch_options_go_with_it_but_for_the_renderer() {
+        let with = |o: &str| args(started(true, Some(7), Ok(Some(o.into()))));
+        assert_eq!(with("-nolog -name \"A B\""), ["-nolog", "-name", "A B", "-force-d3d11"]);
+        assert_eq!(with("-force-vulkan -nolog"), ["-nolog", "-force-d3d11"]);
+        assert_eq!(with("tool.exe %command% -nolog"), ["-force-d3d11"]);
+        assert_eq!(args(started(true, Some(7), Err("it cannot be read".into()))), ["-force-d3d11"]);
+    }
+
+    #[test]
+    fn a_game_starts_through_steam_as_ever_with_3d_and_vr_off_or_nobody_logged_in() {
+        assert!(matches!(started(false, Some(7), Ok(None)), Start::Store(_)));
+        assert!(matches!(started(true, None, Ok(None)), Start::Store(_)));
+    }
+
+    #[test]
+    fn a_start_without_head_tracking_or_that_fails_goes_the_way_it_says() {
+        // `start` needs a running app, so this reads it: `attach` counts, and no way out goes past `not_started`.
+        let source = include_str!("launch.rs").replace("\r\n", "\n");
+        let body = source.split("pub fn start(app: &AppHandle").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let after = body.split("// The wait for the game counts from its start").nth(1).unwrap();
+        assert!(after.contains("in_3d(&game, launch, attach && on,"));
+        let before = after.split("plugin_games::not_started(key);").next().unwrap();
+        assert!(!before.contains("?;") && !before.contains("? {"), "{before}");
     }
 
     #[test]

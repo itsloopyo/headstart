@@ -12,7 +12,7 @@ use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERRO
 use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ,
-    RRF_RT_REG_SZ,
+    RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -110,6 +110,19 @@ fn reg_subkeys(root: HKEY, key: &str) -> Result<Option<Vec<String>>, Error> {
 /// Where the Steam client is installed, from its own registry value. None without Steam.
 pub fn steam_root() -> Result<Option<PathBuf>, String> {
     Ok(reg_string(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath").map_err(|e| e.to_string())?.map(PathBuf::from))
+}
+
+/// The account that is logged in to the Steam client that runs now. The client may leave it behind
+/// where it did not close by itself.
+pub fn steam_user() -> Result<Option<u32>, String> {
+    let (key, value) = (r"Software\Valve\Steam\ActiveProcess", "ActiveUser");
+    let (k, v) = (wide(key), wide(value));
+    let (mut user, mut len) = (0u32, 4u32);
+    match unsafe { RegGetValueW(HKEY_CURRENT_USER, k.as_ptr(), v.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut user).cast(), &mut len) } {
+        ERROR_SUCCESS => Ok((user != 0).then_some(user)),
+        ERROR_FILE_NOT_FOUND => Ok(None),
+        rc => Err(os_error(format!(r"reading HKCU\{key}\{value}"), rc).to_string()),
+    }
 }
 
 /// Every game Steam has fully installed, in every library on an attached drive.

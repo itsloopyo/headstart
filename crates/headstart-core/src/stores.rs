@@ -484,9 +484,9 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 pub use linux::{clients, galaxy_owned, gog_page, is_linux_build, launch, microsoft_families, scan, steam_apps, steam_data, steam_root};
-pub use steam::{steam_app_id, steam_library_art, SteamApp, SteamAppId};
+pub use steam::{launch_arguments, steam_app_id, steam_launch_options, steam_library_art, SteamApp, SteamAppId};
 #[cfg(windows)]
-pub use windows::{clients, galaxy_owned, gog_page, launch, microsoft_families, scan, steam_apps, steam_root};
+pub use windows::{clients, galaxy_owned, gog_page, launch, microsoft_families, scan, steam_apps, steam_root, steam_user};
 
 #[cfg(test)]
 mod tests {
