@@ -258,6 +258,8 @@ namespace UniversalHeadTracking.Unity.Runtime
             public List<KeyValuePair<Camera, CameraRig.HeldState>> Held;
             // Clean: inside, what a tracked or drawn scope around it has on the camera, taken off.
             public CameraRig.ScopeSight Sight;
+            // Clean: what an image effect that is running has on its camera, taken off.
+            public object Effect;
             // Tracked or drawn.
             public CameraRig.ScopePose Posed;
         }
@@ -271,10 +273,11 @@ namespace UniversalHeadTracking.Unity.Runtime
             bool onHud = OnHud.Contains(__originalMethod);
             if (view == ScopeView.Clean && !(onHud && rig.Inside))
             {
+                object effect = ImageEffects.Lift();
                 CameraRig.ScopeSight sight = rig.LiftSight();
                 List<KeyValuePair<Camera, CameraRig.HeldState>> held = rig.LiftHeld(onHud);
-                if (!rig.AnyApplied && held == null && sight == null) return;
-                __state = new ViewState { Lifted = new List<KeyValuePair<Camera, bool>>(), Held = held, Sight = sight };
+                if (!rig.AnyApplied && held == null && sight == null && effect == null) return;
+                __state = new ViewState { Lifted = new List<KeyValuePair<Camera, bool>>(), Held = held, Sight = sight, Effect = effect };
                 foreach (Camera c in rig.AppliedCameras())
                 {
                     __state.Lifted.Add(new KeyValuePair<Camera, bool>(c, rig.TransformMoved(c)));
@@ -417,6 +420,7 @@ namespace UniversalHeadTracking.Unity.Runtime
                 if (MemberPath.IsNull(kv.Key)) continue;
                 rig.Reapply(kv.Key, onTransform: kv.Value);
             }
+            if (__state.Effect != null) ImageEffects.PutBack(__state.Effect);
             return __exception;
         }
     }

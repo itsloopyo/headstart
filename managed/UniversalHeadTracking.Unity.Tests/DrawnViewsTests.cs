@@ -2,9 +2,6 @@
 // Copyright (c) 2026 itsloopyo
 
 using System;
-using System.IO;
-using System.Runtime.CompilerServices;
-using System.Text.RegularExpressions;
 using UniversalHeadTracking.Unity.Runtime;
 using Xunit;
 
@@ -14,19 +11,33 @@ namespace UniversalHeadTracking.Unity.Tests
     // pose comes off, so the effect asked a straight camera where the sun is (seen 2026-12-27).
     public class DrawnViewsTests
     {
-        private readonly DrawnViews<string, string> _views = new DrawnViews<string, string>();
+        private sealed class Cam
+        {
+            public string View = "straight";
+        }
+
+        private readonly Cam _camera = new Cam();
+        private readonly DrawnViews<Cam, string> _views = new DrawnViews<Cam, string>(c => c.View, (c, v) => c.View = v, (c, v) => c.View = v);
+
+        private void Draw(string pose)
+        {
+            _views.Starts(_camera);
+            _camera.View = pose;
+            _views.Ends(_camera);
+            _camera.View = "straight";
+        }
 
         [Fact]
         public void An_effect_after_the_render_sees_what_the_camera_drew_with()
         {
-            _views.Starts("camera");
-            _views.Ends("camera", "turned");
-            Assert.True(_views.Enter("camera", out string view));
-            Assert.Equal("turned", view);
-            Assert.True(_views.On("camera"));
-            Assert.False(_views.On("another"));
-            _views.Leave();
-            Assert.False(_views.On("camera"));
+            Draw("turned");
+            DrawnViews<Cam, string>.Shown shown = _views.PutOn(_camera);
+            Assert.Equal("turned", _camera.View);
+            Assert.True(_views.On(_camera));
+            Assert.False(_views.On(new Cam()));
+            _views.TakeOff(shown);
+            Assert.Equal("straight", _camera.View);
+            Assert.False(_views.On(_camera));
         }
 
         [Fact]
@@ -34,58 +45,74 @@ namespace UniversalHeadTracking.Unity.Tests
         {
             foreach (string eye in new[] { "left", "right" })
             {
-                _views.Starts("camera");
-                _views.Ends("camera", eye);
-                Assert.True(_views.Enter("camera", out string view));
-                Assert.Equal(eye, view);
-                _views.Leave();
+                Draw(eye);
+                DrawnViews<Cam, string>.Shown shown = _views.PutOn(_camera);
+                Assert.Equal(eye, _camera.View);
+                _views.TakeOff(shown);
             }
         }
 
         [Fact]
         public void An_effect_in_the_middle_of_the_next_render_does_not_get_the_last_ones()
         {
-            _views.Ends("camera", "last");
-            _views.Starts("camera");
-            Assert.False(_views.Enter("camera", out _));
+            Draw("last");
+            _views.Starts(_camera);
+            Assert.Null(_views.PutOn(_camera));
         }
 
         [Fact]
-        public void An_effect_that_calls_its_base_enters_once()
+        public void An_effect_that_calls_its_base_puts_it_on_once()
         {
-            _views.Ends("camera", "turned");
-            Assert.True(_views.Enter("camera", out _));
-            Assert.False(_views.Enter("camera", out _));
-            Assert.True(_views.On("camera"));
+            Draw("turned");
+            Assert.NotNull(_views.PutOn(_camera));
+            Assert.Null(_views.PutOn(_camera));
+            Assert.True(_views.On(_camera));
         }
 
         [Fact]
         public void A_camera_that_drew_without_the_pose_is_left_alone()
         {
-            Assert.False(_views.Enter("camera", out _));
+            Assert.Null(_views.PutOn(_camera));
         }
 
         [Fact]
         public void A_camera_that_is_gone_is_forgotten()
         {
-            _views.Ends("camera", "turned");
-            _views.Forget(c => c == "camera");
-            Assert.False(_views.Enter("camera", out _));
+            Draw("turned");
+            _views.Forget(c => c == _camera);
+            Assert.Null(_views.PutOn(_camera));
         }
 
         [Fact]
-        public void The_host_reads_the_drawn_view_before_anything_comes_off_the_camera()
+        public void A_clean_scope_in_an_effect_gets_the_camera_as_the_game_has_it()
         {
-            Match after = Regex.Match(Source("Host.cs"), @"void AfterCameraRender\(Camera cam\)\s*\{(.*?)\n        \}", RegexOptions.Singleline);
-            Assert.True(after.Success, "Host.cs has no AfterCameraRender");
-            string body = after.Groups[1].Value;
-            int read = body.IndexOf("ImageEffects.Ends(", StringComparison.Ordinal);
-            Assert.True(read >= 0, "AfterCameraRender does not keep what the camera drew with");
-            Assert.True(body.IndexOf("InStereo(", StringComparison.Ordinal) > read, "3D takes its move off first");
-            Assert.True(body.IndexOf("OnPostRender(", StringComparison.Ordinal) > read, "the pose comes off first");
+            Draw("turned");
+            DrawnViews<Cam, string>.Shown shown = _views.PutOn(_camera);
+            DrawnViews<Cam, string>.Shown lifted = _views.Lift();
+            Assert.Equal("straight", _camera.View);
+            Assert.False(_views.On(_camera));
+            _views.PutBack(lifted);
+            Assert.Equal("turned", _camera.View);
+            Assert.True(_views.On(_camera));
+            _views.TakeOff(shown);
+            Assert.Equal("straight", _camera.View);
+            Assert.Null(_views.Lift());
         }
 
-        private static string Source(string file, [CallerFilePath] string here = "") =>
-            File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here), "..", "UniversalHeadTracking.Unity", file)));
+        [Fact]
+        public void A_throw_while_it_goes_on_leaves_none_on()
+        {
+            var views = new DrawnViews<Cam, string>(c => c.View,
+                (c, v) =>
+                {
+                    c.View = "half";
+                    throw new InvalidOperationException();
+                },
+                (c, v) => c.View = v);
+            views.Ends(_camera);
+            Assert.Throws<InvalidOperationException>(() => views.PutOn(_camera));
+            Assert.Equal("straight", _camera.View);
+            Assert.False(views.On(_camera));
+        }
     }
 }

@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+using System;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace UniversalHeadTracking.Unity.Tests
+{
+    // The calls into Unity that these files cannot make here, read in the source.
+    public class ImageEffectsWiringTests
+    {
+        [Fact]
+        public void The_host_reads_the_drawn_view_before_anything_comes_off_the_camera()
+        {
+            string body = Method("Host.cs", "void AfterCameraRender(Camera cam)");
+            int read = body.IndexOf("ImageEffects.Ends(cam)", StringComparison.Ordinal);
+            Assert.True(read >= 0, "AfterCameraRender does not keep what the camera drew with");
+            Assert.True(body.IndexOf("InStereo(", StringComparison.Ordinal) > read, "3D takes its move off first");
+            Assert.True(body.IndexOf("OnPostRender(", StringComparison.Ordinal) > read, "the pose comes off first");
+        }
+
+        // A camera destroyed as it drew left the pose on itself and on every camera after it.
+        [Fact]
+        public void What_reading_a_camera_throws_does_not_keep_the_pose_on()
+        {
+            string body = Method("Host.cs", "void AfterCameraRender(Camera cam)");
+            Assert.Matches(@"^\s*(//[^\n]*\n\s*)*try\s*\{[^}]*!MemberPath\.IsNull\(cam\)[^}]*ImageEffects\.Ends\(cam\);\s*\}\s*\}\s*catch \(Exception e\)\s*\{\s*LogFirst\([^;]*;\s*\}", body);
+        }
+
+        [Fact]
+        public void The_host_looks_for_effects_as_the_game_goes()
+        {
+            string body = Method("Host.Frame.cs", "void Tick()");
+            Assert.Matches(@"if \(_imageEffects\.LookNow\(\)\)\s*\{\s*foreach \(Player p in _players\) _imageEffects\.Look\(p\.Rig\);", body);
+        }
+
+        [Fact]
+        public void An_effect_runs_with_the_drawn_view_on()
+        {
+            Assert.Matches(@"__state = Drawn\.PutOn\(cam\);", Method("Runtime/ImageEffects.cs", "void Prefix("));
+            Assert.Matches(@"Drawn\.TakeOff\(__state\);", Method("Runtime/ImageEffects.cs", "Exception Finalizer("));
+        }
+
+        // One that Harmony cannot rewrite stopped the rest of the frame's work, every second.
+        [Fact]
+        public void An_effect_that_cannot_be_patched_is_left_out()
+        {
+            Assert.Matches(@"try\s*\{\s*_harmony\.Patch\([^}]*\}\s*catch \(Exception e\)\s*\{[^}]*Log\.Line\([^}]*continue;\s*\}", Method("Runtime/ImageEffects.cs", "void Patch(Type effect)"));
+        }
+
+        [Fact]
+        public void An_effect_that_compares_pictures_is_left_out() =>
+            Assert.Matches(@"if \(PictureHistory\.KeptBy\(type\)\)\s*\{[^}]*continue;\s*\}", Method("Runtime/ImageEffects.cs", "void Patch(Type effect)"));
+
+        [Fact]
+        public void A_scope_in_an_effect_does_not_put_the_head_on_twice()
+        {
+            Assert.Contains("|| ImageEffects.On(cam)) return null;", Method("Runtime/CameraRig.Scope.cs", "ScopePose ApplyScope("));
+            string prefix = Method("Runtime/Scopes.cs", "void Prefix(");
+            Assert.True(prefix.IndexOf("ImageEffects.Lift()", StringComparison.Ordinal) is int lift && lift >= 0
+                && lift < prefix.IndexOf("rig.LiftSight()", StringComparison.Ordinal), "a clean scope sees the turned camera");
+            string finalizer = Method("Runtime/Scopes.cs", "Exception Finalizer(");
+            Assert.True(finalizer.IndexOf("ImageEffects.PutBack(__state.Effect)", StringComparison.Ordinal)
+                > finalizer.IndexOf("rig.Reapply(", StringComparison.Ordinal), "the effect goes on without the drawn view");
+        }
+
+        // The Forest crashed as it closed from full screen (2026-12-27): native/unity/src/quit.h.
+        [Fact]
+        public void The_window_is_kept_from_DPI_changes_while_the_game_quits_and_no_longer()
+        {
+            Assert.Contains("LeaveDpiToWindows();", Method("Host.cs", "void OnApplicationQuit()"));
+            Assert.Matches(@"_quitting = true;", Method("Host.cs", "void OnApplicationQuit()"));
+            Assert.Matches(@"if \(_quitting\)\s*\{[^}]*_quitting = false;\s*GiveDpiBack\(\);\s*\}", Method("Host.cs", "void Update()"));
+        }
+
+        private static string Method(string file, string signature)
+        {
+            string source = Source(file);
+            Match m = Regex.Match(source, Regex.Escape(signature) + @"[^{;]*\{(.*?)\n        \}", RegexOptions.Singleline);
+            Assert.True(m.Success, file + " has no " + signature);
+            return m.Groups[1].Value;
+        }
+
+        private static string Source(string file, [CallerFilePath] string here = "") =>
+            File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here), "..", "UniversalHeadTracking.Unity", file))).Replace("\r\n", "\n");
+    }
+}

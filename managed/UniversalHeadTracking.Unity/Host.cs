@@ -514,10 +514,17 @@ namespace UniversalHeadTracking.Unity
 
         private void AfterCameraRender(Camera cam)
         {
-            // While the camera still has on all it drew with.
-            foreach (Player p in _players)
+            // While the camera still has on all it drew with. What it throws must not keep the pose on.
+            try
             {
-                if (p.Rig.IsOn(cam)) ImageEffects.Ends(cam);
+                foreach (Player p in _players)
+                {
+                    if (!MemberPath.IsNull(cam) && p.Rig.IsOn(cam)) ImageEffects.Ends(cam);
+                }
+            }
+            catch (Exception e)
+            {
+                LogFirst("ImageEffects", e);
             }
             // Put on after a second eye's move, so they come off before it.
             if (_stereo != null && _stereo.ByHand && _body != null) DropFollowsAfterCull(cam);

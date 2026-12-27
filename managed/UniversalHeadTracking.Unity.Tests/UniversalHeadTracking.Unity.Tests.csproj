@@ -44,6 +44,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\HeldSetting.cs" Link="UnderTest\HeldSetting.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Pipelines.cs" Link="UnderTest\Pipelines.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\DrawnViews.cs" Link="UnderTest\DrawnViews.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\PictureHistory.cs" Link="UnderTest\PictureHistory.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\EyeDrawing.cs" Link="UnderTest\EyeDrawing.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WaitingCalls.cs" Link="UnderTest\WaitingCalls.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\LateCalls.cs" Link="UnderTest\LateCalls.cs" />

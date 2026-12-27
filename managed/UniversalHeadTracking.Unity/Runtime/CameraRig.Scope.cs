@@ -29,7 +29,7 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         /// <summary>
         /// Puts the pose on the tracked camera for a [[scope]] method that runs between renders;
-        /// null when it is on already or there is nothing to put on. drawn: the camera as it is
+        /// null when it is on already, as in an image effect, or there is nothing to put on. drawn: the camera as it is
         /// drawn, the pose on the transform as well as the view matrix and the lens at GameFov
         /// (which the render takes whether or not the pose is on), for game code that only reads
         /// the camera to cull from its transform and lens; else the pose on the view matrix alone
@@ -40,7 +40,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         public ScopePose ApplyScope(bool drawn, bool onHud)
         {
             Camera cam = _camera;
-            if (cam == null || _applied.ContainsKey(cam)) return null;
+            if (cam == null || _applied.ContainsKey(cam) || ImageEffects.On(cam)) return null;
             if (Inside && DrawsEye)
             {
                 // Another camera of the eye's picture draws.

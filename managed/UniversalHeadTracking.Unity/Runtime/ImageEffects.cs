@@ -24,20 +24,14 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         private struct View
         {
+            public Vector3 Position;
+            public Quaternion Rotation;
             public Matrix4x4 ToCamera, Projection, NonJittered;
             public float Field, Near, Far;
             public bool Orthographic;
         }
 
-        private sealed class Was
-        {
-            public Camera Camera;
-            public Vector3 Position;
-            public Quaternion Rotation;
-            public View View;
-        }
-
-        private static readonly DrawnViews<Camera, View> Drawn = new DrawnViews<Camera, View>();
+        private static readonly DrawnViews<Camera, View> Drawn = new DrawnViews<Camera, View>(Read, Show, Restore);
         private readonly Harmony _harmony = new Harmony(HarmonyId);
         private readonly HashSet<Type> _looked = new HashSet<Type>();
         private float _nextLook;
@@ -48,7 +42,12 @@ namespace UniversalHeadTracking.Unity.Runtime
         public static void Starts(Camera cam) => Drawn.Starts(cam);
 
         /// <summary>A camera with the pose or GameFov on has drawn, and neither is off yet.</summary>
-        public static void Ends(Camera cam) => Drawn.Ends(cam, Read(cam));
+        public static void Ends(Camera cam) => Drawn.Ends(cam);
+
+        /// <summary>For a clean [[scope]] that an effect runs: the camera as the game has it, until PutBack.</summary>
+        public static object Lift() => Drawn.Lift();
+
+        public static void PutBack(object lifted) => Drawn.PutBack((DrawnViews<Camera, View>.Shown)lifted);
 
         /// <summary>A game adds effects and cameras as it goes: it is time to look for them again.</summary>
         public bool LookNow()
@@ -72,14 +71,28 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
         }
 
-        private void Patch(Type type)
+        private void Patch(Type effect)
         {
-            for (; type != null && type != typeof(MonoBehaviour) && _looked.Add(type); type = type.BaseType)
+            for (Type type = effect; type != null && type != typeof(MonoBehaviour) && _looked.Add(type); type = type.BaseType)
             {
                 MethodInfo m = type.GetMethod(Method, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly,
                     null, new[] { typeof(RenderTexture), typeof(RenderTexture) }, null);
                 if (m == null || m.IsAbstract || type.ContainsGenericParameters) continue;
-                _harmony.Patch(m, prefix: Own(nameof(Prefix)), finalizer: Own(nameof(Finalizer)));
+                if (PictureHistory.KeptBy(type))
+                {
+                    Log.Line("view: the image effect " + type.FullName + " compares one picture's camera with the last one's, so it goes on seeing the camera without the head");
+                    continue;
+                }
+                try
+                {
+                    _harmony.Patch(m, prefix: Own(nameof(Prefix)), finalizer: Own(nameof(Finalizer)));
+                }
+                catch (Exception e)
+                {
+                    // The game's own method, which may be one that Harmony cannot rewrite. The others still go on.
+                    Log.Line("view: the image effect " + type.FullName + " is laid over the picture as if the head had not turned, as it cannot be patched: " + e);
+                    continue;
+                }
                 Log.Line("view: the image effect " + type.FullName + " sees its camera as it drew");
             }
         }
@@ -89,41 +102,52 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         public void Dispose() => _harmony.UnpatchAll(HarmonyId);
 
-        private static void Prefix(MonoBehaviour __instance, out Was __state)
+        private static void Prefix(MonoBehaviour __instance, out DrawnViews<Camera, View>.Shown __state)
         {
             __state = null;
             Camera cam = __instance.GetComponent<Camera>();
-            if (cam == null || !Drawn.Enter(cam, out View drew)) return;
+            if (cam != null) __state = Drawn.PutOn(cam);
+        }
+
+        private static Exception Finalizer(Exception __exception, DrawnViews<Camera, View>.Shown __state)
+        {
+            if (__state != null) Drawn.TakeOff(__state);
+            return __exception;
+        }
+
+        private static void Show(Camera cam, View drew)
+        {
+            // What a clean [[scope]] ran may have destroyed it.
+            if (MemberPath.IsNull(cam)) return;
             Transform t = cam.transform;
-            __state = new Was { Camera = cam, Position = t.localPosition, Rotation = t.localRotation, View = Read(cam) };
             Matrix4x4 world = drew.ToCamera.inverse;
             t.position = new Vector3(world.m03, world.m13, world.m23);
             // Unity's view matrix looks down its -z.
             t.rotation = Quaternion.LookRotation(new Vector3(-world.m02, -world.m12, -world.m22), new Vector3(world.m01, world.m11, world.m21));
+            View now = Read(cam);
             cam.worldToCameraMatrix = drew.ToCamera;
-            PutLensOn(cam, ref drew, ref __state.View);
+            PutLensOn(cam, ref drew, ref now);
         }
 
-        private static Exception Finalizer(Exception __exception, Was __state)
+        private static void Restore(Camera cam, View before)
         {
-            if (__state == null) return __exception;
-            Drawn.Leave();
-            Camera cam = __state.Camera;
-            if (MemberPath.IsNull(cam)) return __exception;
-            cam.transform.localPosition = __state.Position;
-            cam.transform.localRotation = __state.Rotation;
+            // The effect may have destroyed it.
+            if (MemberPath.IsNull(cam)) return;
+            cam.transform.localPosition = before.Position;
+            cam.transform.localRotation = before.Rotation;
             // Follows the transform again, but for one that hold = "frame" or the game had set.
             cam.ResetWorldToCameraMatrix();
-            if (cam.worldToCameraMatrix != __state.View.ToCamera) cam.worldToCameraMatrix = __state.View.ToCamera;
+            if (cam.worldToCameraMatrix != before.ToCamera) cam.worldToCameraMatrix = before.ToCamera;
             View now = Read(cam);
-            PutLensOn(cam, ref __state.View, ref now);
-            return __exception;
+            PutLensOn(cam, ref before, ref now);
         }
 
         private static View Read(Camera cam)
         {
+            Transform t = cam.transform;
             var v = new View
             {
+                Position = t.localPosition, Rotation = t.localRotation,
                 ToCamera = cam.worldToCameraMatrix, Projection = cam.projectionMatrix,
                 Field = cam.fieldOfView, Near = cam.nearClipPlane, Far = cam.farClipPlane, Orthographic = cam.orthographic,
             };
