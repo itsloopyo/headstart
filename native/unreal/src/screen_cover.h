@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -42,6 +43,21 @@ inline constexpr std::array<Side, 4> kCoverSides{{
     {{0, 1, 1, 1}, {0, -kCoverOver, 0, kCoverReach}},
 }};
 
+struct Covered {
+    struct One {
+        std::uintptr_t object = 0;
+        std::int32_t index = -1;
+    };
+    One panel;
+    std::vector<One> sides;  // held by the panel, for as long as the game leaves them in it
+};
+
+// A game that clears its panel takes the sides out with the rest, and it is to be covered anew.
+template <class Live>
+bool StaysCovered(const Covered& c, const Live& live) {
+    return live(c.panel) && std::ranges::all_of(c.sides, live);
+}
+
 class ScreenCover {
 public:
     // Both references must outlive this. Throws when the build lacks a function it needs.
@@ -51,13 +67,12 @@ public:
     void Frame(bool shown);
 
 private:
-    struct Covered {
-        std::uintptr_t panel = 0;
-        std::int32_t index = -1;
-        std::vector<std::uintptr_t> sides;  // held by the panel, and gone with it
-    };
+    using One = Covered::One;
+    One OneOf(std::uintptr_t object) const;
+    bool Live(const One& one) const;
     bool Wanted(std::uintptr_t object) const;
-    void Cover(std::uintptr_t panel, std::int32_t index);
+    void Cover(std::uintptr_t panel);
+    std::uintptr_t AddSide(std::uintptr_t panel, const Side& side);
     void Show(std::uintptr_t image, bool shown);
 
     const ue::Discovery& d_;
@@ -70,7 +85,7 @@ private:
     std::uint8_t visible_ = 0, collapsed_ = 0;
     cu::SweepPace pace_;
     std::vector<Covered> covered_;
-    bool shown_ = true, said_ = false;
+    bool shown_ = true, said_ = false, saidNot_ = false;
 };
 
 }  // namespace uht::reticle

@@ -1483,6 +1483,14 @@ void TestScreenCover() {
                 CHECK(own);
             }
     }
+
+    const reticle::Covered full{{1, 10}, {{2, 11}, {3, 12}, {4, 13}, {5, 14}}}, cutShort{{1, 10}, {{2, 11}}};
+    const auto without = [](std::uintptr_t gone) { return [gone](const reticle::Covered::One& one) { return one.object != gone; }; };
+    CHECK(reticle::StaysCovered(full, without(0)));
+    CHECK(!reticle::StaysCovered(full, without(1)));
+    for (const std::uintptr_t side : {2u, 3u, 4u, 5u}) CHECK(!reticle::StaysCovered(full, without(side)));
+    // The engine gave no more than one: it is not asked again every frame.
+    CHECK(reticle::StaysCovered(cutShort, without(0)));
 }
 
 // A game that aims by the camera manager's kept view (Hogwarts Legacy): the getter is the

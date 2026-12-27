@@ -67,46 +67,61 @@ void ScreenCover::Show(std::uintptr_t image, bool shown) {
     f.Call(image);
 }
 
-void ScreenCover::Cover(std::uintptr_t panel, std::int32_t index) {
-    Covered& c = covered_.emplace_back(Covered{panel, index, {}});
+ScreenCover::One ScreenCover::OneOf(std::uintptr_t object) const { return {object, d_.objects.mem->Or0<std::int32_t>(object + cu::kUObjectIndex)}; }
+
+bool ScreenCover::Live(const One& one) const { return cu::Live(d_.objects, one.object, one.index); }
+
+std::uintptr_t ScreenCover::AddSide(std::uintptr_t panel, const Side& side) {
+    cu::ScriptFunction::Frame spawn(spawn_);
+    spawn.Set("ObjectClass", image_);
+    spawn.Set("Outer", d_.objects.Outer(panel));
+    spawn.Call(statics_);
+    const auto image = spawn.Get<std::uintptr_t>("ReturnValue");
+    if (!image) return 0;
+    cu::ScriptFunction::Frame colour(setColour_);
+    colour.Set("InColorAndOpacity", std::array<float, 4>{0, 0, 0, 1});
+    colour.Call(image);
+    Show(image, shown_);
+    cu::ScriptFunction::Frame add(addChild_);
+    add.Set("Content", image);
+    add.Call(panel);
+    const auto slot = add.Get<std::uintptr_t>("ReturnValue");
+    if (!slot) return 0;
+    cu::ScriptFunction::Frame anchors(setAnchors_);
+    if (real_ == 8) anchors.Set("InAnchors", side.anchors);
+    else anchors.Set("InAnchors", std::array<float, 4>{static_cast<float>(side.anchors[0]), static_cast<float>(side.anchors[1]),
+                                                       static_cast<float>(side.anchors[2]), static_cast<float>(side.anchors[3])});
+    anchors.Call(slot);
+    cu::ScriptFunction::Frame offsets(setOffsets_);
+    offsets.Set("InOffset", side.offsets);
+    offsets.Call(slot);
+    return image;
+}
+
+void ScreenCover::Cover(std::uintptr_t panel) {
+    Covered c{OneOf(panel), {}};
     for (const Side& side : kCoverSides) {
-        cu::ScriptFunction::Frame spawn(spawn_);
-        spawn.Set("ObjectClass", image_);
-        spawn.Set("Outer", d_.objects.Outer(panel));
-        spawn.Call(statics_);
-        const auto image = spawn.Get<std::uintptr_t>("ReturnValue");
-        if (!image) return;
-        cu::ScriptFunction::Frame colour(setColour_);
-        colour.Set("InColorAndOpacity", std::array<float, 4>{0, 0, 0, 1});
-        colour.Call(image);
-        Show(image, shown_);
-        cu::ScriptFunction::Frame add(addChild_);
-        add.Set("Content", image);
-        add.Call(panel);
-        const auto slot = add.Get<std::uintptr_t>("ReturnValue");
-        if (!slot) return;
-        cu::ScriptFunction::Frame anchors(setAnchors_);
-        if (real_ == 8) anchors.Set("InAnchors", side.anchors);
-        else anchors.Set("InAnchors", std::array<float, 4>{static_cast<float>(side.anchors[0]), static_cast<float>(side.anchors[1]),
-                                                           static_cast<float>(side.anchors[2]), static_cast<float>(side.anchors[3])});
-        anchors.Call(slot);
-        cu::ScriptFunction::Frame offsets(setOffsets_);
-        offsets.Set("InOffset", side.offsets);
-        offsets.Call(slot);
-        c.sides.push_back(image);
+        const std::uintptr_t image = AddSide(panel, side);
+        if (!image) {
+            if (!std::exchange(saidNot_, true)) log::Line("reticle: the engine puts nothing beside %s, so the scene shows there with the head turned", d_.objects.PathName(panel).c_str());
+            break;
+        }
+        c.sides.push_back(OneOf(image));
 #ifdef UHT_DEV_INPUT
         log::Line("reticle: a black side is 0x%llx", static_cast<unsigned long long>(image));
 #endif
     }
-    if (!std::exchange(said_, true)) log::Line("reticle: black is laid beside %s, for when it is moved with the aim", d_.objects.PathName(panel).c_str());
+    if (c.sides.size() == kCoverSides.size() && !std::exchange(said_, true))
+        log::Line("reticle: black is laid beside %s, for when it is moved with the aim", d_.objects.PathName(panel).c_str());
+    covered_.push_back(std::move(c));
 }
 
 void ScreenCover::Frame(bool shown) {
     const cu::Objects& o = d_.objects;
-    std::erase_if(covered_, [&](const Covered& c) { return !cu::Live(o, c.panel, c.index); });
+    std::erase_if(covered_, [&](const Covered& c) { return !StaysCovered(c, [&](const One& one) { return Live(one); }); });
     if (std::exchange(shown_, shown) != shown)
         for (const Covered& c : covered_)
-            for (const std::uintptr_t image : c.sides) Show(image, shown);
+            for (const One& side : c.sides) Show(side.object, shown);
     // Script that a call below runs could make objects while the array is read.
     std::vector<std::uintptr_t> found;
     pace_.Step(cu::ObjectCount(*o.mem, o.array), cu::SweepNowUs, [&](std::int32_t from, std::int32_t to) {
@@ -115,11 +130,8 @@ void ScreenCover::Frame(bool shown) {
         for (std::int32_t i = 0; i < to - from; ++i)
             if (const std::uintptr_t object = block[static_cast<std::size_t>(i)]; object && Wanted(object)) found.push_back(object);
     });
-    for (const std::uintptr_t panel : found) {
-        const auto index = o.mem->Or0<std::int32_t>(panel + cu::kUObjectIndex);
-        if (!cu::Live(o, panel, index) || std::ranges::any_of(covered_, [&](const Covered& c) { return c.panel == panel; })) continue;
-        Cover(panel, index);
-    }
+    for (const std::uintptr_t panel : found)
+        if (Live(OneOf(panel)) && std::ranges::none_of(covered_, [&](const Covered& c) { return c.panel.object == panel; })) Cover(panel);
 }
 
 }  // namespace uht::reticle
