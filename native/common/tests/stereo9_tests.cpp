@@ -30,6 +30,7 @@
 #include "stereo/stereo_packing.h"
 #include "stereo/stereo_presenter_d3d9.h"
 #include "stereo/stereo_split_d3d9.h"
+#include "stereo/stereo_turns_d3d9.h"
 #include "stereo/view_quad_d3d9.h"
 #include "wine.h"
 
@@ -1344,6 +1345,104 @@ void TestSplitReset() {
     CHECK(SUCCEEDED(g.gpu.device->Reset(&g.gpu.present)));
 }
 
+// An engine that draws its whole frame into its back buffer once for each eye.
+void TestTurns(D3DMULTISAMPLE_TYPE samples) {
+    std::printf("-- each eye drawn into the back buffer, %d samples\n", static_cast<int>(samples));
+    Gpu9 gpu;
+    IDirect3DDevice9* const d = gpu.device.Get();
+    if (samples != D3DMULTISAMPLE_NONE) {
+        gpu.present.MultiSampleType = samples;
+        gpu.present.SwapEffect = D3DSWAPEFFECT_DISCARD;
+        CHECK(SUCCEEDED(d->Reset(&gpu.present)));
+    }
+    TurnsD3D9 turns;
+    const auto screen = [&] {
+        ComPtr<IDirect3DSurface9> s;
+        d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &s);
+        return s;
+    };
+    const auto bound = [&] {
+        ComPtr<IDirect3DSurface9> s;
+        d->GetRenderTarget(0, &s);
+        return s;
+    };
+    const auto state = [&](D3DRENDERSTATETYPE type) {
+        DWORD v = 0;
+        d->GetRenderState(type, &v);
+        return v;
+    };
+    const auto set = [&] {
+        d->SetRenderState(D3DRS_LIGHTING, FALSE);
+        d->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+        d->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+        d->SetRenderState(D3DRS_COLORWRITEENABLE, 7);
+    };
+    const auto quad = [&](int x, D3DCOLOR colour, bool blend) {
+        struct V { float x, y, z, rhw; D3DCOLOR c; };
+        const float l = float(x) - 0.5f, r = l + 20;
+        const V v[] = {{l, 9.5f, 0, 1, colour}, {r, 9.5f, 0, 1, colour}, {l, 19.5f, 0, 1, colour}, {r, 19.5f, 0, 1, colour}};
+        d->SetRenderState(D3DRS_ALPHABLENDENABLE, blend);
+        d->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+        d->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+        d->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
+        d->BeginScene();
+        CHECK(SUCCEEDED(d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V))));
+        d->EndScene();
+    };
+    set();
+    const auto scenes = [&] {
+        d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFFFF0000, 1, 0);
+        turns.LeftDone(d);
+        d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF00FFFF, 1, 0);
+        const D3DVIEWPORT9 part{4, 4, 40, 30, 0, 1};
+        d->SetViewport(&part);
+        turns.RightDone(d);
+        D3DVIEWPORT9 kept;
+        d->GetViewport(&kept);
+        CHECK(kept.X == 4 && kept.Width == 40);
+        const D3DVIEWPORT9 all{0, 0, kW, kH, 0, 1};
+        d->SetViewport(&all);
+    };
+    // A frame of the game's own has nothing of ours.
+    d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF0000FF, 1, 0);
+    CHECK(!turns.Presenting(d));
+    for (int again = 0; again < 3; ++again) {
+        scenes();
+        CHECK(bound() != screen() && state(D3DRS_COLORWRITEENABLE) == 0xF);
+        quad(10, 0x80FFFFFF, true);
+        // A picture of the game's own drawn on the way keeps the game's blend, and its screen is the layer again after.
+        const auto other = gpu.Target(kW, kH, D3DFMT_A8R8G8B8, samples);
+        d->SetRenderTarget(0, other.Get());
+        CHECK(bound() == other && state(D3DRS_COLORWRITEENABLE) == 7);
+        d->SetRenderTarget(0, screen().Get());
+        CHECK(bound() != screen() && state(D3DRS_COLORWRITEENABLE) == 0xF);
+        quad(40, 0xFF00FF00, false);
+        const auto frame = turns.Presenting(d);
+        CHECK(frame.has_value());
+        if (!frame) return;
+        const Image eyes = gpu.Read(frame->eyes), hud = gpu.Read(frame->hud);
+        CHECK(eyes.w == 2 * kW && Same(eyes.At(5, 5), {255, 0, 0, 255}) && Same(eyes.At(kW - 1, 39), {255, 0, 0, 255}));
+        CHECK(Same(eyes.At(kW, 5), {0, 255, 255, 255}) && Same(eyes.At(2 * kW - 1, 39), {0, 255, 255, 255}));
+        CHECK(hud.At(0, 0).a == 0 && std::abs(hud.At(15, 15).a - 128) <= 1 && std::abs(hud.At(15, 15).r - 128) <= 1);
+        CHECK(Same(hud.At(45, 15), {0, 255, 0, 255}));
+        // The game goes on as though its back buffer had been bound all along.
+        CHECK(bound() == screen() && state(D3DRS_COLORWRITEENABLE) == 7);
+    }
+    // The right eye's scene without a left one, and a left one alone, are no frame.
+    turns.RightDone(d);
+    CHECK(bound() == screen() && !turns.Presenting(d));
+    turns.LeftDone(d);
+    CHECK(!turns.Presenting(d));
+    // Nothing of ours stands in the way of a reset, in the middle of a HUD either.
+    scenes();
+    turns.LetGo();
+    CHECK(state(D3DRS_COLORWRITEENABLE) == 7);
+    CHECK(SUCCEEDED(d->Reset(&gpu.present)));
+    set();
+    scenes();
+    CHECK(turns.Presenting(d).has_value());
+}
+
 // Both eyes in one picture and the HUD in another, from the engine to the screen.
 void TestTookAll() {
     std::printf("-- both eyes in one picture\n");
@@ -1423,6 +1522,8 @@ int main() {
     Run("TestQuadsByTheirViews", TestQuadsByTheirViews);
     Run("TestSplitScreenKept", TestSplitScreenKept);
     Run("TestSplitReset", TestSplitReset);
+    Run("TestTurns", [] { TestTurns(D3DMULTISAMPLE_NONE); });
+    Run("TestTurns, multisampled", [] { TestTurns(D3DMULTISAMPLE_4_SAMPLES); });
     Run("TestTookAll", TestTookAll);
     Run("TestPresentPart", TestPresentPart);
     return uht::test::Tally();

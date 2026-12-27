@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <d3d9.h>
+#include <wrl/client.h>
+
+#include <optional>
+#include <vector>
+
+#include "stereo_split_d3d9.h"
+
+namespace uht::stereo {
+
+// The pictures of an engine on Direct3D 9 that draws its whole frame into its back buffer once for each eye: the left one's
+// scene, the right one's scene and then the HUD. The two scenes are copied out as they are done, and from there to Present
+// what the game draws into its back buffer goes into a layer of ours that starts at nothing. The back buffer keeps the
+// right eye's scene, which a HUD that blurs what is behind it reads.
+//
+// Everything is for the thread that draws. MinHook must be initialised. One for the process. A step Direct3D refuses throws
+// std::runtime_error.
+class TurnsD3D9 {
+public:
+    struct Pictures {
+        IDirect3DSurface9* eyes = nullptr;  // the left eye's on the left half, each as large as the back buffer
+        IDirect3DSurface9* hud = nullptr;
+    };
+
+    TurnsD3D9();
+    ~TurnsD3D9();
+    TurnsD3D9(const TurnsD3D9&) = delete;
+    TurnsD3D9& operator=(const TurnsD3D9&) = delete;
+
+    // The back buffer has all of the left eye's scene.
+    void LeftDone(IDirect3DDevice9* device);
+    // It has all of the right one's, and what comes now is the HUD.
+    void RightDone(IDirect3DDevice9* device);
+    // In Present: the frame's pictures, or nothing for a frame without both steps, and the back buffer is bound again where
+    // the game has bound it. They are good until the next LeftDone.
+    std::optional<Pictures> Presenting(IDirect3DDevice9* device);
+    // Before the device is reset, which fails while a surface is held.
+    void LetGo();
+
+private:
+    static HRESULT STDMETHODCALLTYPE OnSetTarget(IDirect3DDevice9* device, DWORD index, IDirect3DSurface9* target);
+    static HRESULT STDMETHODCALLTYPE OnSetState(IDirect3DDevice9* device, D3DRENDERSTATETYPE state, DWORD value);
+    void Match(IDirect3DDevice9* device);
+    void CopyTo(int eye);
+    void Blend(const Blend9& blend);
+    void Lay();
+    void Lift();
+    void Hook();
+    void Unhook();
+
+    IDirect3DDevice9* device_ = nullptr;
+    IDirect3DSurface9* screen_ = nullptr;  // for its address: a reference would stop the game resetting its device
+    D3DSURFACE_DESC desc_{};
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> eyes_, whole_, layer_, hud_;
+    int taken_ = 0;     // how many of the frame's scenes have come
+    bool hudOn_ = false;  // from RightDone to Presenting
+    bool laid_ = false;   // the layer is bound where the game has bound its back buffer
+    Blend9 theirs_;       // as the game has set it, while laid_
+    bool hooked_ = false;
+    std::vector<void*> hooks_;
+};
+
+}  // namespace uht::stereo

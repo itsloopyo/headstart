@@ -61,7 +61,7 @@ target_link_options(uht_common_marker INTERFACE /DELAYLOAD:d3d9.dll /DELAYLOAD:d
 # the marker's are.
 add_library(uht_common_stereo STATIC EXCLUDE_FROM_ALL src/stereo/stereo_settings.cpp src/stereo/d3d12_bridge.cpp src/stereo/stereo_d3d11.cpp
     src/stereo/stereo_d3d12.cpp src/stereo/stereo_d3d9.cpp src/stereo/stereo_presenter_d3d9.cpp src/stereo/stereo_split_d3d9.cpp src/stereo/d3d9_bridge.cpp src/stereo/gl_bridge.cpp
-    src/d3d9_reset.cpp src/stereo/view_quad_d3d9.cpp
+    src/d3d9_reset.cpp src/stereo/view_quad_d3d9.cpp src/stereo/stereo_turns_d3d9.cpp
     src/stereo/stereo_pointer.cpp src/stereo/stereo_frames.cpp src/stereo/stereo_presenter.cpp src/stereo/stereo_share.cpp src/stereo/stereo_split_d3d11.cpp
     src/stereo/stereo_split_d3d12.cpp
     src/stereo/stereo_window.cpp
