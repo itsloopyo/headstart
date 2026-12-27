@@ -38,6 +38,14 @@ path = "local.m_lifeState"
 value = 0
 reason = "dead"
 
+# RTX Remix places the scene and its effects from a main camera that it picks out of what the game draws
+# (portal-with-rtx-headtracking's notes on the portal gun's glow). A second view in the frame has not been tried on it.
+[stereo]
+off = "RTX Remix draws this game from one main camera, and two eyes in a frame have not been tried with it"
+
+[vr]
+off = "RTX Remix draws this game from one main camera, and two eyes in a frame have not been tried with it"
+
 # The player's FOV setting (fov_desired, 75 to 120; portal-with-rtx-headtracking
 # src/fov_override.cpp:18-25), so the zoom key's narrowed view is compensated
 # against it.

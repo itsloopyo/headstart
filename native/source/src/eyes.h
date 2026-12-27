@@ -99,11 +99,9 @@ private:
     static constexpr std::size_t kFunctors = 64;
     std::array<Functor, kFunctors> functors_;
     std::size_t next_ = 0;
-    int unpresented_ = 0;
+    std::uint64_t waitingSinceMs_ = 0;  // for the first Present
 
     std::atomic<std::uint64_t> screen_{0};  // width and height of the back buffer
-    std::atomic<std::uint32_t> presents_{0};
-    std::uint32_t presentsSeen_ = 0;
 
     // The drawing thread only.
     stereo::TurnsD3D9 turns_;

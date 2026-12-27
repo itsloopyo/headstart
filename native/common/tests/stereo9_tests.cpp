@@ -205,6 +205,51 @@ void TestStateKept() {
     CHECK(!shader);
 }
 
+// What the game draws next, with the states it set before the pass and takes to be set still.
+void TestNextDraw() {
+    std::printf("-- the game's first draw after a pass\n");
+    Gpu9 gpu;
+    IDirect3DDevice9* const d = gpu.device.Get();
+    CompositorD3D9 c(d);
+    const auto screen = gpu.Target(kW, kH, D3DFMT_X8R8G8B8);
+    ComPtr<IDirect3DTexture9> texture;
+    CHECK(SUCCEEDED(d->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr)));
+    D3DLOCKED_RECT at{};
+    texture->LockRect(0, &at, nullptr, 0);
+    for (int y = 0; y < 4; ++y) std::fill_n(reinterpret_cast<std::uint32_t*>(static_cast<char*>(at.pBits) + y * at.Pitch), 4, 0xFF969696u);
+    texture->UnlockRect(0);
+    d->SetRenderTarget(0, screen.Get());
+    d->SetRenderState(D3DRS_LIGHTING, FALSE);
+    d->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+    d->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+    d->SetTexture(0, texture.Get());
+    d->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+    const auto draw = [&] {
+        struct V { float x, y, z, w, u, v; };
+        const V v[] = {{0, 0, 0, 1, 0, 0}, {kW, 0, 0, 1, 1, 0}, {0, kH, 0, 1, 0, 1}, {kW, kH, 0, 1, 1, 1}};
+        d->BeginScene();
+        CHECK(SUCCEEDED(d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V))));
+        d->EndScene();
+    };
+    for (const DWORD read : {0, 1})
+        for (const DWORD write : {0, 1}) {
+            d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, read);
+            d->SetRenderState(D3DRS_SRGBWRITEENABLE, write);
+            draw();
+            const Px before = gpu.Read(screen.Get()).At(20, 20);
+            for (int again = 0; again < 3; ++again) {
+                c.Take(CompositorD3D9::Layer::Left, screen.Get());
+                c.Take(CompositorD3D9::Layer::Right, screen.Get());
+                ShaderConstants k;
+                k.packing = static_cast<int>(Packing::HalfSideBySide);
+                c.Compose(k, screen.Get());
+                draw();
+                const Px after = gpu.Read(screen.Get()).At(20, 20);
+                CHECK(Same(after, before));
+            }
+        }
+}
+
 // A device that is reset refuses it while anything of ours is left.
 void TestReset() {
     std::printf("-- the game resets its device\n");
@@ -1425,6 +1470,12 @@ void TestTurns(D3DMULTISAMPLE_TYPE samples) {
         CHECK(Same(eyes.At(kW, 5), {0, 255, 255, 255}) && Same(eyes.At(2 * kW - 1, 39), {0, 255, 255, 255}));
         CHECK(hud.At(0, 0).a == 0 && std::abs(hud.At(15, 15).a - 128) <= 1 && std::abs(hud.At(15, 15).r - 128) <= 1);
         CHECK(Same(hud.At(45, 15), {0, 255, 0, 255}));
+        D3DSURFACE_DESC desc;
+        screen()->GetDesc(&desc);
+        turns.ShowLeft({10, 8, kW - 10, kH - 8});
+        const auto window = gpu.Target(kW, kH, desc.Format);
+        CHECK(SUCCEEDED(d->StretchRect(screen().Get(), nullptr, window.Get(), nullptr, D3DTEXF_NONE)));
+        CHECK(Same(gpu.Read(window.Get()).At(20, 20), {255, 0, 0, 255}));
         // The game goes on as though its back buffer had been bound all along.
         CHECK(bound() == screen() && state(D3DRS_COLORWRITEENABLE) == 7);
     }
@@ -1503,6 +1554,7 @@ int main() {
     Run("TestSamePictures", TestSamePictures);
     Run("TestMultisampled", TestMultisampled);
     Run("TestStateKept", TestStateKept);
+    Run("TestNextDraw", TestNextDraw);
     Run("TestReset", TestReset);
     Run("TestPresenter", TestPresenter);
     Run("TestPresenterReset", TestPresenterReset);

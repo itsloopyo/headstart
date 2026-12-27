@@ -155,6 +155,12 @@ std::optional<TurnsD3D9::Pictures> TurnsD3D9::Presenting(IDirect3DDevice9* devic
     return Pictures{eyes_.Get(), hud_ ? hud_.Get() : layer_.Get()};
 }
 
+void TurnsD3D9::ShowLeft(const RECT& seen) {
+    if (!whole_) return Check(device_->StretchRect(eyes_.Get(), &seen, screen_, nullptr, D3DTEXF_LINEAR), "StretchRect (the left eye on the screen)");
+    Check(device_->StretchRect(eyes_.Get(), &seen, whole_.Get(), nullptr, D3DTEXF_LINEAR), "StretchRect (the left eye, the screen's size)");
+    Check(device_->StretchRect(whole_.Get(), nullptr, screen_, nullptr, D3DTEXF_NONE), "StretchRect (the left eye on the screen)");
+}
+
 void TurnsD3D9::LetGo() {
     taken_ = 0;
     hudOn_ = false;

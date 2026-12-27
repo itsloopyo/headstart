@@ -414,6 +414,11 @@ void TestPutPart() {
     CHECK(IsCut(setup, f) && setup[0x30] == 0x07 && setup[0x31] == 0x55 && setup[0x1F] == 0x55);
     PutWhole(setup, f);
     CHECK(!IsCut(setup, f) && setup[0x30] == 0x05);
+    const auto shaped = [&](float aspect) {
+        Put(setup, f.aspect, aspect);
+        return IsShape(setup, f, 1920, 1080);
+    };
+    CHECK(shaped(0) && shaped(16.0f / 9) && shaped(4.0f / 3) && !shaped(90) && !shaped(0.01f) && !shaped(-1.78f) && !shaped(std::nanf("")));
 }
 
 void TestPushedPart() {

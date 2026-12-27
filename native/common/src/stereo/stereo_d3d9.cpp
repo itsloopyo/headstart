@@ -42,6 +42,12 @@ public:
         device_->SetDepthStencilSurface(depth_.Get());
         // After the targets: setting the first one sets the viewport and the scissor to all of it.
         state_->Apply();
+        // NVIDIA's driver goes on writing without the conversion that the block has just switched on again, until the state
+        // changes: the sky, the first thing Left 4 Dead 2 draws, came out dark in its next frame.
+        DWORD converts = FALSE;
+        if (FAILED(device_->GetRenderState(D3DRS_SRGBWRITEENABLE, &converts))) return;
+        device_->SetRenderState(D3DRS_SRGBWRITEENABLE, !converts);
+        device_->SetRenderState(D3DRS_SRGBWRITEENABLE, converts);
     }
     Saved(const Saved&) = delete;
     Saved& operator=(const Saved&) = delete;

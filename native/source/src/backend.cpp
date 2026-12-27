@@ -362,8 +362,9 @@ void HookViewModelCarry(const source::ViewModelCarry& carry, bool weaponViewIn, 
 }
 
 // 3D and VR are extras on top of tracking, as collision is: a game without what they take goes on flat.
-void InstallEyes(const std::string& off, std::string notInside) {
-    std::string why = off;
+void InstallEyes(const std::string& notDeep, std::string notInside) {
+    // A game that is not drawn in 3D can still have the player inside it, unless it says otherwise.
+    std::string why = notInside.empty() ? std::string{} : notDeep;
     const auto found = [&]() -> std::optional<source::EyesFound> {
         source::EyesFound f;
         const auto fields = source::FindEyeFields(*g_engine, why);
@@ -394,7 +395,8 @@ void InstallEyes(const std::string& off, std::string notInside) {
                 if (!settings.motionBlur) log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", noBlur.c_str());
                 if (!settings.portalsOpen && notInside.empty()) notInside = "rooms seen through a doorway would have parts missing: " + noOpen;
                 source::InstallEyes(*f, settings, notInside);
-                feature::On("stereo");
+                if (notDeep.empty()) feature::On("stereo");
+                else feature::Off("stereo", notDeep);
                 return;
             }
     } catch (const std::exception& e) {
@@ -418,8 +420,7 @@ void RunBackend(HMODULE self) {
     const bool aiming = gameProfile.ads.has_value();
     const bool marker = gameProfile.marker;
     const double reticleCm = gameProfile.reticle.distanceCm;
-    // A game that is not drawn in 3D can still have the player inside it, unless it says otherwise.
-    const std::string notInside = gameProfile.vr.off, noEyes = notInside.empty() ? std::string{} : gameProfile.stereo.off;
+    const std::string notDeep = gameProfile.stereo.off, notInside = gameProfile.vr.off;
 
     g_client.emplace(reinterpret_cast<std::uintptr_t>(client));
     g_engine.emplace(reinterpret_cast<std::uintptr_t>(engine));
@@ -506,7 +507,7 @@ void RunBackend(HMODULE self) {
     InstallLights(lights, config.light.multiplier);
     const bool weaponViewIn = HookWeaponView(push, noWeaponView, weaponDeclared);
     HookViewModelCarry(carry, weaponViewIn, noCarry);
-    InstallEyes(noEyes, notInside);
+    InstallEyes(notDeep, notInside);
 #ifdef UHT_DEV_INPUT
     dev::StartIsolatedInputIfAsked(dir);
 #endif

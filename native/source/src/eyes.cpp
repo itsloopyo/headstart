@@ -31,8 +31,8 @@ namespace log = cameraunlock::logging;
 
 // IVGui's PaintMode_t.
 constexpr int kPaintUi = 1, kPaintInGame = 2;
-// Frames without a Present before 3D says that it sees none.
-constexpr int kMostUnpresented = 600;
+// How long the first Present may take before 3D says that it sees none.
+constexpr std::uint64_t kMostUnpresentedMs = 20000;
 
 using Paint = std::uintptr_t(__fastcall*)(UHT_THIS_TYPES, int);
 Paint g_paint = nullptr;
@@ -70,7 +70,7 @@ bool Eyes::FrameBegins() {
     worldDrawn_ = true;
     const bool up = headset_.Begin(presenter_.VrOn());
     if (!up && !presenter_.Wanted()) {
-        unpresented_ = 0;
+        waitingSinceMs_ = 0;
         return false;
     }
     if (!std::exchange(started_, true)) {
@@ -81,23 +81,20 @@ bool Eyes::FrameBegins() {
 }
 
 bool Eyes::Ready(int width, int height) {
-    const std::uint32_t presents = presents_.load();
-    if (presents == std::exchange(presentsSeen_, presents)) {
-        if (++unpresented_ == kMostUnpresented)
-            Refuse(view::AimMarkerSettled() && !view::AimMarkerDraws() ? "the overlay that shows it did not install"
-                                                                        : "none of the game's frames is seen on its way to the screen");
-    } else {
-        unpresented_ = 0;
-    }
     const std::uint64_t screen = screen_.load();
-    if (!presents || screen != (static_cast<std::uint64_t>(width) << 32 | static_cast<std::uint32_t>(height))) return false;
+    if (!screen) {
+        const std::uint64_t now = GetTickCount64();
+        if (!waitingSinceMs_) waitingSinceMs_ = now;
+        if (view::AimMarkerSettled() && !view::AimMarkerDraws()) Refuse("the overlay that shows it did not install");
+        else if (now - waitingSinceMs_ > kMostUnpresentedMs) Refuse("none of the game's frames is seen on its way to the screen");
+        return false;
+    }
+    if (screen != (static_cast<std::uint64_t>(width) << 32 | static_cast<std::uint32_t>(height))) return false;
     if (std::exchange(checked_, true)) return presenter_.Failure().empty();
     try {
         void* const context = Context();
         void* const queue = Answer(context, found_.queue.slot);
         if (found_.context.counted) Answer(context, 1);
-        if (queue && found_.queue.queueVtable && *static_cast<const Va*>(queue) != found_.queue.queueVtable)
-            throw std::runtime_error("the material system's queue is not the one that was found");
         log::Line("3d: the game draws %s; its picture is %d x %d", queue ? "on a thread of its own, a frame behind" : "on the thread it runs on", width, height);
     } catch (const std::exception& e) {
         Refuse(e.what());
@@ -129,6 +126,8 @@ void Eyes::Queue(const Step& step) {
         if (!queue) {
             Run(step);
         } else {
+            if (found_.queue.queueVtable && *static_cast<const Va*>(queue) != found_.queue.queueVtable)
+                throw std::runtime_error("the material system's queue is not the one that was found");
             const Va put = found_.queue.enqueue ? found_.queue.enqueue : Slot(queue, 0);
             reinterpret_cast<void(__fastcall*)(UHT_THIS_TYPES, void*)>(static_cast<std::uintptr_t>(put))(UHT_ON(queue), &functor);
         }
@@ -191,7 +190,6 @@ bool Eyes::PresentFrame(IDirect3DDevice9* device, const view::Mark& mark) {
         d3d9_reset::Listen(device, &BeforeReset);
         device_ = device;
         screen_.store(static_cast<std::uint64_t>(desc.Width) << 32 | desc.Height);
-        presents_.fetch_add(1);
         drawn = PresentPictures(device, screen.Get(), mark);
     } catch (const std::exception& e) {
         // What a lost device refuses comes right with the reset that follows.
@@ -224,7 +222,7 @@ bool Eyes::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, 
             if (!headset_.Shows()) presenter_.LetGo();
             headset_.Show(device, pictures->hud, pictures->eyes, frame->slot);
         }
-        stereo::d3d9::Check(device->StretchRect(pictures->eyes, &seen, screen, nullptr, D3DTEXF_LINEAR), "StretchRect (the game's window)");
+        turns_.ShowLeft(seen);
     }
     if (up) {
         if (!whole && !stereo::d3d9::Lost(device)) {
@@ -235,6 +233,7 @@ bool Eyes::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, 
         return true;
     }
     headset_.Down();
+    if (!whole && !presenter_.Wanted()) turns_.LetGo();
     return (whole && !deep) || presenter_.Present(device, mark);
 }
 

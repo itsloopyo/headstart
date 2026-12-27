@@ -54,6 +54,15 @@ void Put(std::uint8_t* setup, std::uint32_t at, T value) {
 
 inline bool IsCut(const std::uint8_t* setup, const EyeFields& f) { return (setup[f.flag] & f.flagMask) != 0; }
 
+// Whether `aspect` holds the shape of a view of this size: 0 has the engine work it out, and a screen's own may be stretched.
+inline bool IsShape(const std::uint8_t* setup, const EyeFields& f, int width, int height) {
+    float is;
+    std::memcpy(&is, setup + f.aspect, sizeof is);
+    if (is == 0) return true;
+    const float size = static_cast<float>(width) / static_cast<float>(height);
+    return is > size / 2 && is < size * 2;
+}
+
 inline void PutPart(std::uint8_t* setup, const EyeFields& f, const Part& part, float aspect) {
     Put(setup, f.top, part.top);
     Put(setup, f.bottom, part.bottom);

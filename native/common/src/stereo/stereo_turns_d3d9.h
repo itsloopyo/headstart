@@ -39,7 +39,9 @@ public:
     // In Present: the frame's pictures, or nothing for a frame without both steps, and the back buffer is bound again where
     // the game has bound it. They are good until the next LeftDone.
     std::optional<Pictures> Presenting(IDirect3DDevice9* device);
-    // Before the device is reset, which fails while a surface is held.
+    // After Presenting: the `seen` part of the left eye's picture, over all of the back buffer.
+    void ShowLeft(const RECT& seen);
+    // Before the device is reset, which fails while a surface is held, and once nothing is drawn for two eyes any more.
     void LetGo();
 
 private:

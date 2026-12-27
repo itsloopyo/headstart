@@ -486,7 +486,6 @@ bool DrawInside(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
     g.eyes->RightDraws(slot, true, (left.right - left.left) / (left.up - left.down));
     draw(setup, whatToDraw | Eyes::kNoMonitors);
     g.eyes->RightDrawn();
-    g_eye.reset();
     return true;
 }
 
@@ -496,7 +495,7 @@ bool DrawDeep(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
     const std::optional<stereo::Plan> plan = g.eyes->BeginDeep();
     if (!plan) return false;
     const HeldAt unblurred(g.settings.motionBlur, 0);
-    const FrameViews& f = *LastFrame();
+    const FrameViews f = *LastFrame();
     const double scaleX = 1 / std::tan(f.fov * 3.14159265358979323846 / 360);
     stereo::Depth depth = plan->depth;
     // As the crosshair's own trace goes.
@@ -518,16 +517,19 @@ bool DrawDeep(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
     g.eyes->RightDraws(plan->slot, false, 0);
     draw(setup, whatToDraw | Eyes::kNoMonitors);
     g.eyes->RightDrawn();
-    g_eye.reset();
     return true;
 }
 
 // Whether 3D and VR find the fields where the view that is drawn has them.
-bool EyesFit(const std::uint8_t* setup) {
-    if (!g.fields) return false;
+bool EyesFit(const std::uint8_t* setup, int width, int height) {
     static const bool fit = [&] {
         const EyeFields& at = g.eyes->Fields();
-        const bool same = at.fov == g.fields->fov && at.zNear == g.fields->ZNear() && SpanOf(at) <= Kept::kMost && Readable(setup, SpanOf(at));
+        const bool room = SpanOf(at) <= Kept::kMost && Readable(setup, SpanOf(at));
+        if (room && !IsShape(setup, at, width, height)) {
+            log::Line("3d: a view of %d x %d does not have its shape at +0x%x, so the frames are drawn flat", width, height, at.aspect);
+            return false;
+        }
+        const bool same = room && at.fov == g.fields->fov && at.zNear == g.fields->ZNear();
         if (!same) log::Line("3d: the engine reads its field of view at +0x%x and the frames have it at +0x%x, so they are drawn flat", at.fov, g.fields->fov);
         return same;
     }();
@@ -537,27 +539,52 @@ bool EyesFit(const std::uint8_t* setup) {
 // One player's view fills the screen, and it is theirs that is being drawn, not a picture in it.
 bool OnePlayerFrame(const std::uint8_t* setup, int whatToDraw) {
     if (!(whatToDraw & Eyes::kDrawHud) || ActiveSlot() != 0 || (g.split && g.split->IsValid(1))) return false;
-    if (!g.eyes->FrameBegins() || g.failed || !EyesFit(setup)) return false;
+    if (!g.eyes->FrameBegins() || g.failed || !g.fields) return false;
     int size[2];
     std::memcpy(&size[0], setup + g.fields->width, 4);
     std::memcpy(&size[1], setup + g.fields->height, 4);
-    return g.eyes->Ready(size[0], size[1]);
+    return EyesFit(setup, size[0], size[1]) && g.eyes->Ready(size[0], size[1]);
 }
+
+// One RenderView. The game can draw another view in the middle of a player's (a camera's picture, a script's), which has no
+// eye, and what it leaves behind is not to be taken for the player's.
+class Drawing {
+public:
+    Drawing() : slot_(ActiveSlot()), eye_(std::exchange(g_eye, std::nullopt)) {
+        if (InRange(slot_)) last_ = At(slot_).last, carried_ = At(slot_).carried;
+        ++depth_;
+    }
+    ~Drawing() {
+        --depth_;
+        g_eye = eye_;
+        if (Outer() || !InRange(slot_) || g.failed) return;
+        At(slot_).last = last_, At(slot_).carried = carried_;
+    }
+    Drawing(const Drawing&) = delete;
+    Drawing& operator=(const Drawing&) = delete;
+    static bool Outer() { return depth_ <= 0; }
+
+private:
+    static inline int depth_ = 0;
+    const int slot_;
+    const std::optional<EyeDrawn> eye_;
+    std::optional<FrameViews> last_;
+    bool carried_ = false;
+};
 
 template <class Draw>
 void DrawFrame(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
-    static bool drawing = false;
-    const bool outer = !std::exchange(drawing, true);
+    const bool outer = Drawing::Outer();
+    const Drawing now;
     const bool both = outer && g.eyes && OnePlayerFrame(setup, whatToDraw);
     if (!both || !g.eyes->Lenses().Up() || !DrawInside(setup, whatToDraw, draw)) {
-        if (outer) g_vrBody.reset(), g_vrDepth = {};
+        if (outer && (whatToDraw & Eyes::kDrawHud)) g_vrBody.reset(), g_vrDepth = {};
         SavedView saved;
         const bool applied = Apply(setup, saved);
         if (!applied || !both || g.eyes->Lenses().Up() || !DrawDeep(setup, whatToDraw, draw)) draw(setup, whatToDraw);
         if (applied) Restore(setup, saved);
     }
     Uncarry();
-    if (outer) drawing = false;
 }
 
 void __fastcall Detour3(UHT_THIS, std::uint8_t* setup, int clearFlags, int whatToDraw) {
