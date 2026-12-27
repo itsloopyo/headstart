@@ -32,7 +32,7 @@ std::uint8_t Start(IUnknown* texture, std::uint8_t linear, std::uint8_t alphaSqu
 
 int Look(std::uint8_t next, std::uint8_t centred, frames::Seen* seen) { return frames::Look(next != 0, centred != 0, seen); }
 
-void LevelOf(const Quaternion* camera, const Vector3* up, Quaternion* level) { *level = Level(*camera, *up); }
+void LevelOf(const Quaternion* camera, const Vector3* up, int hasAim, Quaternion* level) { *level = frames::Body(*camera, *up, hasAim != 0); }
 
 void Place(int eye, const Vector3* from, const Quaternion* level, const Vector3* lean, float scale, Placed* placed) {
     *placed = frames::Place(eye, *from, *level, *lean, scale);

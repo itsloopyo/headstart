@@ -630,10 +630,10 @@ namespace UniversalHeadTracking.Unity
             : !RenderTextures.ClearsScreen ? "this Unity cannot clear its own screen"
             : null;
 
-        /// <summary>A camera with its roll removed, where `up` is the way that is up.</summary>
-        public static Quaternion Level(Quaternion camera, Vector3 up)
+        /// <summary>The level body orientation before applying headset tracking.</summary>
+        public static Quaternion Level(Quaternion camera, Vector3 up, bool hasAim)
         {
-            LevelOf(ref camera, ref up, out Quaternion level);
+            LevelOf(ref camera, ref up, hasAim ? 1 : 0, out Quaternion level);
             return level;
         }
 
@@ -646,7 +646,7 @@ namespace UniversalHeadTracking.Unity
         private static extern int Look(bool next, bool centred, out Seen seen);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern void LevelOf(ref Quaternion camera, ref Vector3 up, out Quaternion level);
+        private static extern void LevelOf(ref Quaternion camera, ref Vector3 up, int hasAim, out Quaternion level);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void Place(int eye, ref Vector3 from, ref Quaternion level, ref Vector3 lean, float scale, out Eye placed);

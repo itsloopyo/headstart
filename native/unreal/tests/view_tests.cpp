@@ -1059,7 +1059,25 @@ void TestStandingTurns() {
 void TestStandingBase() {
     for (const cu::FRotator& clean : {cu::FRotator{0, 70, 0}, cu::FRotator{-40, 70, 0}, cu::FRotator{35, 70, 25}, cu::FRotator{-85, 70, -10}}) {
         const cu::FRotator base = cu::QuatToRotator(headset::Base(clean));
-        CHECK(Near(base.Yaw, 70, 1e-2) && Near(base.Pitch, clean.Pitch, 1e-3) && Near(base.Roll, 0, 1e-3));
+        CHECK(Near(base.Yaw, 70, 1e-2) && Near(base.Pitch, 0, 1e-3) && Near(base.Roll, 0, 1e-3));
+    }
+}
+
+void TestFreeAim() {
+    const auto initial = headset::Base({0, 30, 0});
+    const auto body = headset::Base({35, 55, 0}, initial);
+    CHECK(Near(cu::QuatToRotator(body).Yaw, 40, 1e-3));
+    const auto held = headset::Base({-25, 27, 0}, body);
+    CHECK(Near(cu::QuatToRotator(held).Yaw, 40, 1e-3));
+    vr::View v = StandingView();
+    const auto shot = cu::QuatRotateVec(cu::QuatFromEulerDeg(35, 55, 0), {1, 0, 0});
+    for (double look : {0.0, 10.0, 0.0}) {
+        SetTurn(v.head, 1, look);
+        const auto head = headset::Head(v, body, {}, {});
+        const auto turned = cu::QuatToRotator(head.turn);
+        CHECK(Near(turned.Yaw, 40 - look, 1e-3) && Near(turned.Pitch, 0, 1e-3));
+        const auto mark = headset::AimMarks({head, head}, {}, shot, 100)[0];
+        CHECK(mark.shown && Near(mark.right, std::tan((15 + look) * std::acos(-1.0) / 180), 1e-5) && mark.up > 0);
     }
 }
 
@@ -1067,7 +1085,7 @@ void TestStandingPlaces() {
     vr::View v = StandingView();
     const cu::FVector clean{1000, 2000, 300};
     // Facing along +Y: right is -X.
-    const cu::FQuat4d base = headset::Base({0, 90, 0});
+    const cu::FQuat4d base = headset::Base({-20, 90, 0});
     v.head.at[0] = 0.1f, v.head.at[1] = 0.2f, v.head.at[2] = -0.3f;
     const cu::FVector lean = headset::Lean(v, base, 100);
     CHECK(Is(lean, {-10, 30, 20}));
@@ -1081,13 +1099,6 @@ void TestStandingPlaces() {
     head = headset::Head(v, base, clean, {0, 0, 0});
     CHECK(Is(cu::QuatRotateVec(head.turn, {1, 0, 0}), {1, 0, 0}));
     CHECK(Is(headset::EyeOf(v, 1, head, 100).at, {1000, 2003.2, 300}));
-    const auto tilted = headset::Base({30, 90, 0});
-    const auto pitched = headset::Head(v, tilted, clean, lean);
-    CHECK(Is(pitched.at, {990, 2030, 320}));
-    CHECK(Is(cu::QuatRotateVec(pitched.turn, {1, 0, 0}), {std::sqrt(0.75), 0, 0.5}));
-    CHECK(Is(cu::QuatRotateVec(pitched.turn, {0, 1, 0}), {0, 1, 0}));
-    const auto hud = headset::SightOfHud(v, v.head.turn, tilted, pitched.at, 1);
-    CHECK(Is(cu::QuatRotateVec(hud.from.turn, {1, 0, 0}), {std::sqrt(0.75), 0, 0.5}));
     // An eye that is turned out of the head's own direction, as in a headset with canted panels.
     SetTurn(v.eyes[1].fromHead, 1, -10);
     CHECK(Near(cu::QuatToRotator(headset::EyeOf(v, 1, head, 100).turn).Yaw, 10, 1e-2));
@@ -1116,7 +1127,7 @@ void TestHudSight() {
     const auto dot = [](const cu::FVector& a, const cu::FVector& b) { return a.X * b.X + a.Y * b.Y + a.Z * b.Z; };
     const auto scaled = [](const cu::FVector& a, double by) { return cu::FVector{a.X * by, a.Y * by, a.Z * by}; };
     // Facing along +Y: right is -X. The view's own pitch is no part of the panel's place.
-    const cu::FQuat4d base = headset::Base({0, 90, 0});
+    const cu::FQuat4d base = headset::Base({-20, 90, 0});
     struct Panel {
         int axis;
         double deg;
@@ -1156,7 +1167,7 @@ void TestHudSightCarried() {
     };
     const cu::FVector was{1000, 2000, 300}, now{1040, 1990, 320};
     const cu::FQuat4d base = headset::Base({-20, 90, 0}), turned = headset::Base({10, 130, 0});
-    const headset::Place got = headset::Carried(sight(was, base), {was, base}, {now, turned}, v.head), want = sight(now, turned);
+    const headset::Place got = headset::Carried(sight(was, base), {was, base}, {now, turned}), want = sight(now, turned);
     CHECK(Near(got.at.X, want.at.X, 1e-6) && Near(got.at.Y, want.at.Y, 1e-6) && Near(got.at.Z, want.at.Z, 1e-6));
     CHECK(Near(std::fabs(got.turn.X * want.turn.X + got.turn.Y * want.turn.Y + got.turn.Z * want.turn.Z + got.turn.W * want.turn.W), 1, 1e-9));
 }
@@ -1165,7 +1176,6 @@ void TestHudSightCarried() {
 void TestHudSights() {
     vr::View v = StandingView();
     v.head.at[0] = 0.3f, v.head.at[1] = -0.1f, v.head.at[2] = 0.2f;
-    SetTurn(v.head, 1, 60);
     vr::Pose before{}, own{};
     SetTurn(before, 0, -45);
     SetTurn(own, 1, 60);
@@ -1179,7 +1189,7 @@ void TestHudSights() {
                Near(a.aside[0], b.aside[0], 1e-9) && Near(a.aside[1], b.aside[1], 1e-9);
     };
     const headset::Place was{{1000, 2000, 300}, headset::Base({-20, 90, 0})}, now{{1040, 1990, 320}, headset::Base({10, 130, 0})};
-    const headset::HudSights sights{sight(before, was), sight(own, was), was, v.head, 7};
+    const headset::HudSights sights{sight(before, was), sight(own, was), was, 7};
     // The clean eye it is asked for has gone on in both.
     CHECK(same(sights.In(7, now), sight(before, was)) && !same(sights.In(7, now), sight(own, was)));
     CHECK(same(sights.In(8, now), sight(own, now)) && !same(sights.In(8, now), sight(before, now)));
@@ -1815,6 +1825,7 @@ int main() {
     uht::test::Run("TestAddedPlayer", [] { TestAddedPlayer(); });
     uht::test::Run("TestStandingTurns", [] { TestStandingTurns(); });
     uht::test::Run("TestStandingBase", [] { TestStandingBase(); });
+    uht::test::Run("TestFreeAim", [] { TestFreeAim(); });
     uht::test::Run("TestStandingPlaces", [] { TestStandingPlaces(); });
     uht::test::Run("TestWorldClock", [] { TestWorldClock(); });
     uht::test::Run("TestHudSight", [] { TestHudSight(); });

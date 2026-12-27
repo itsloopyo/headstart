@@ -41,6 +41,8 @@ struct Seen {
 // lay the HUD out before the first Look of a frame.
 int Look(bool next, bool centred, Seen* seen);
 
+Quaternion Body(const Quaternion& camera, const Vector3& up, bool hasAim);
+
 // EyeInWorld, for an eye of the View that was taken in last.
 Placed Place(int eye, const Vector3& from, const Quaternion& level, const Vector3& lean, float scale);
 // Column by column, as Unity keeps a matrix.

@@ -535,7 +535,7 @@ private:
                 return unity::Dot(up, up) > 1e-6f ? std::string() : std::string("reads no direction");
             }))
             return false;
-        level = Level(cleanRotation_, up);
+        level = vr_frames::Body(cleanRotation_, up, profile_.reticle || OwnReticles());
         return true;
     }
 

@@ -378,6 +378,7 @@ std::optional<std::array<headset::Place, 2>> g_standing;
 
 // Game thread.
 std::optional<headset::HudSights> g_hudSight;
+std::optional<cu::FQuat4d> g_vrBody;
 std::optional<panel::PanelView> g_panelView;
 
 // The game has a crosshair of its own that says where it is aimed.
@@ -866,6 +867,7 @@ void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
     g_hudSight.reset();
     if (g_stereo) g_stereo->Draw(g_draw, client, a, b, c);
     else g_draw(client, a, b, c);
+    if (!g_standing) g_vrBody.reset();
     g_inDraw = false;
     PutFollowsBack();
     // Not on Wanted(): it may turn as the frame is drawn, and it takes a Draw to give the engine its own back.
@@ -1327,7 +1329,7 @@ void LookThroughPanel(std::uintptr_t controller, cu::FVector& location, cu::FRot
         if (bits) *bits = letterboxed;
         return;
     }
-    const headset::HudSight sight = g_hudSight->In(g_frames[0], {location, headset::Base(rotation)});
+    const headset::HudSight sight = g_hudSight->In(g_frames[0], {location, headset::Base(rotation, g_vrBody)});
     location = sight.from.at;
     rotation = cu::QuatToRotator(sight.from.turn);
     *reinterpret_cast<float*>(viewInfo + g.fovAfterLocation) = static_cast<float>(DegAcross(sight.across, *measure));
@@ -1350,14 +1352,15 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         // It has just closed. The headset keeps the last picture until the next frame, which is flat.
         if (!plays) g_stereo->NotSeen();
         const double cmPerMetre = 100 * g.profile.vr.scale;
-        const cu::FQuat4d base = headset::Base(facing);
+        const cu::FQuat4d base = headset::Base(facing, g_vrBody);
+        if (HasCrosshair()) g_vrBody = base;
         const headset::Place head = headset::Head(view, base, clean, StandingLean(roots, clean, headset::Lean(view, base, cmPerMetre)));
         const cu::FRotator turned = cu::QuatToRotator(head.turn);
         if (const std::optional<SIZE> window = GameWindowSize(); window && CountsFrames()) {
             const auto sight = [&](const vr::View& of) {
                 return headset::SightOfHud(view, of.panel, base, head.at, static_cast<double>(window->cx) / window->cy);
             };
-            g_hudSight = {sight(*g_headset->OfHud()), sight(view), {clean, base}, view.head, g_frames[0]};
+            g_hudSight = {sight(*g_headset->OfHud()), sight(view), {clean, base}, g_frames[0]};
         }
         const std::array<headset::Place, 2>& eyes =
             g_standing.emplace(std::array{headset::EyeOf(view, 0, head, cmPerMetre), headset::EyeOf(view, 1, head, cmPerMetre)});

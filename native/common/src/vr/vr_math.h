@@ -3,9 +3,11 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 
 // What an engine needs to draw one eye, apart from any engine.
 namespace uht::vr {
@@ -28,20 +30,9 @@ inline Vec Turned(const Quat& q, const Vec& v) {
 
 inline constexpr float kAimMetres = 5.0f;
 
-// Conjugate the camera by headset yaw, so applying the full pose afterwards gives
-// yaw * camera * remaining tilt. Extract the twist about OpenXR Y so looking
-// through vertical won't reverse yaw. Both engines mirror the direction of rotation.
-template <typename T>
-inline std::array<T, 2> WorldYaw(const float (&head)[4], T along, T aside) {
-    const T y = head[1], w = head[3];
-    const T length = w * w + y * y;
-    if (length < 1e-12) return {along, aside};  // No unique twist upside down.
-    const T c = w * w - y * y, s = -2 * w * y;
-    return {(c * along - s * aside) / length, (s * along + c * aside) / length};
-}
-
-// Keep the game's yaw and pitch. The horizon rolls only with the headset.
-inline Quat Level(const Quat& q, std::size_t up) {
+// The last rendered body direction excludes headset motion. With no previous
+// direction, start facing the game's aim. Y is up in Unity, Z in Unreal.
+inline Quat Level(const Quat& q, std::size_t up, const Vec& previous = {}) {
     const std::size_t along = (up + 1) % 3, aside = (up + 2) % 3;
     Vec axis{};
     axis[along] = 1;
@@ -56,13 +47,17 @@ inline Quat Level(const Quat& q, std::size_t up) {
         ahead = sign * top[along];
         sideways = sign * top[aside];
     }
-    const float yaw = std::atan2(sideways, ahead) / 2;
-    const float pitch = std::atan2(-look[up], std::hypot(look[along], look[aside])) / 2;
-    Quat base{0, 0, 0, std::cos(yaw) * std::cos(pitch)};
-    base[up] = std::sin(yaw) * std::cos(pitch);
-    base[aside] = std::cos(yaw) * std::sin(pitch);
-    base[along] = -std::sin(yaw) * std::sin(pitch);
-    return base;
+    float yaw = std::atan2(sideways, ahead);
+    if (std::hypot(previous[along], previous[aside]) > 1e-3f) {
+        constexpr float limit = std::numbers::pi_v<float> / 12;  // 15 degrees either side.
+        const float body = std::atan2(previous[aside], previous[along]);
+        const float delta = std::remainder(yaw - body, 2 * std::numbers::pi_v<float>);
+        yaw = std::abs(delta) <= limit ? body : yaw - std::clamp(delta, -limit, limit);
+    }
+    const float half = yaw / 2;
+    Quat level{0, 0, 0, std::cos(half)};
+    level[up] = std::sin(half);
+    return level;
 }
 
 // Where an eye's picture ends: how far to each side it reaches one unit ahead of the eye, left and

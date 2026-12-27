@@ -73,6 +73,7 @@ D3D_DRIVER_TYPE g_bridgeOn = D3D_DRIVER_TYPE_HARDWARE;
 
 // The main thread's.
 Frame g_frame;
+Vector3 g_bodyForward{};
 int g_next = 0;
 // The writing of the View that the last picture was drawn from.
 std::uint32_t g_drawn = 0;
@@ -292,6 +293,7 @@ int Look(bool next, bool centred, Seen* seen) {
         if (next) g_reader.Await(g_drawn, kNextFrameMs);
         const std::optional<vr::View> view = g_reader.Read(NowMs());
         if (!view) {
+            g_bodyForward = {};
             g_frame.hudId = 0;
             return 0;
         }
@@ -309,7 +311,13 @@ int Look(bool next, bool centred, Seen* seen) {
     }
 }
 
+Quaternion Body(const Quaternion& camera, const Vector3& up, bool hasAim) {
+    return Level(camera, up, hasAim ? g_bodyForward : Vector3{});
+}
+
 Placed Place(int eye, const Vector3& from, const Quaternion& level, const Vector3& lean, float scale) {
+    // HUD queries can preview the next heading before the game finishes moving its camera.
+    if (eye == 0) g_bodyForward = Turned(level, {0, 0, 1});
     g_frame.eyes[eye] = EyeInWorld(from, level, lean, g_frame.view.head, g_frame.view.eyes[eye].fromHead, scale);
     return g_frame.eyes[eye];
 }
@@ -320,15 +328,15 @@ float FieldOfView(int eye, float aspect) { return FieldAround(EdgesOf(eye), aspe
 
 Sight SightOf(bool hud, const Vector3& from, const Quaternion& level, float scale, float aspect) {
     const vr::View& v = g_frame.view;
-    if (hud) return SightOfHud(from, level, g_frame.panel, v.head, scale, aspect);
     const Vector3 head = FromOpenXr(v.head.at);
+    if (hud) return SightOfHud(from, level, g_frame.panel, head, scale, aspect);
     const Vector3 lean{head.x * scale, head.y * scale, head.z * scale};
     const Placed eyes[2]{EyeInWorld(from, level, lean, v.head, v.eyes[0].fromHead, scale), EyeInWorld(from, level, lean, v.head, v.eyes[1].fromHead, scale)};
     return SightOfEyes(eyes, {EdgesOf(0), EdgesOf(1)}, static_cast<float>(v.width) / static_cast<float>(v.height));
 }
 
 OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, float scale, float reach, float across) {
-    return unity::CanvasOnPanel(eye, from, level, g_frame.panel, g_frame.view.head, scale, reach, across);
+    return unity::CanvasOnPanel(eye, from, level, g_frame.panel, scale, reach, across);
 }
 
 EventFn Events() { return &Event; }
@@ -342,6 +350,7 @@ int World(IUnknown* left, IUnknown* right, bool aimed, const Vector3& aim) {
 }
 
 int Flat() {
+    g_bodyForward = {};
     g_frame.world = false;
     return Queue();
 }

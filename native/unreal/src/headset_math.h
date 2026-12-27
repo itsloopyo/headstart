@@ -44,10 +44,11 @@ inline cu::FVector Offset(const float (&metres)[3], double cmPerMetre) {
 // The one frame is the other's mirror image, so a turn goes the other way round about the axis it is taken to.
 inline cu::FQuat4d Turn(const float (&q)[4]) { return cu::QuatNormalized({q[2], -q[0], -q[1], q[3]}); }
 
-// The camera supplies yaw and pitch. Only the headset supplies roll.
-inline cu::FQuat4d Base(const cu::FRotator& clean) {
+inline cu::FQuat4d Base(const cu::FRotator& clean, const std::optional<cu::FQuat4d>& previous = {}) {
+    const cu::FVector body = previous ? cu::QuatRotateVec(*previous, {1, 0, 0}) : cu::FVector{};
     const cu::FQuat4d q = cu::QuatFromEulerDeg(clean.Pitch, clean.Yaw, clean.Roll);
-    const vr::Quat level = vr::Level({static_cast<float>(q.X), static_cast<float>(q.Y), static_cast<float>(q.Z), static_cast<float>(q.W)}, 2);
+    const vr::Quat level = vr::Level({static_cast<float>(q.X), static_cast<float>(q.Y), static_cast<float>(q.Z), static_cast<float>(q.W)}, 2,
+                                     {static_cast<float>(body.X), static_cast<float>(body.Y), 0});
     return cu::QuatNormalized({level[0], level[1], level[2], level[3]});
 }
 
@@ -56,13 +57,8 @@ inline cu::FVector Lean(const vr::View& view, const cu::FQuat4d& base, double cm
     return cu::QuatRotateVec(base, Offset(view.head.at, cmPerMetre));
 }
 
-inline cu::FQuat4d WorldBasis(const cu::FQuat4d& base, const vr::Pose& head) {
-    const auto [x, y] = vr::WorldYaw(head.turn, base.X, base.Y);
-    return {x, y, base.Z, base.W};
-}
-
 inline Place Head(const vr::View& view, const cu::FQuat4d& base, const cu::FVector& cleanEye, const cu::FVector& lean) {
-    return {Plus(cleanEye, lean), cu::QuatMul(WorldBasis(base, view.head), Turn(view.head.turn))};
+    return {Plus(cleanEye, lean), cu::QuatMul(base, Turn(view.head.turn))};
 }
 
 inline Place EyeOf(const vr::View& view, std::size_t eye, const Place& head, double cmPerMetre) {
@@ -93,14 +89,14 @@ inline HudSight SightOfHud(const vr::View& view, const float (&panel)[4], const 
     const vr::Vec off = vr::Turned(vr::Quat{-panel[0], -panel[1], -panel[2], panel[3]}, vr::Vec{view.head.at[0], view.head.at[1], view.head.at[2]});
     const vr::Edges e = vr::EdgesOfHud({off[0], off[1], -off[2]}, static_cast<float>(aspect));
     const double left = e.left, right = e.right, up = e.up, down = e.down;
-    return {{head, cu::QuatMul(WorldBasis(base, view.head), Turn(panel))}, (right - left) / 2, {(right + left) / (right - left), (up + down) / (up - down)}};
+    return {{head, cu::QuatMul(base, Turn(panel))}, (right - left) / 2, {(right + left) / (right - left), (up + down) / (up - down)}};
 }
 
 // Where `from` is once the clean eye has gone from `was` to `now`, each with the Base there.
-inline Place Carried(const Place& from, const Place& was, const Place& now, const vr::Pose& head) {
+inline Place Carried(const Place& from, const Place& was, const Place& now) {
     const cu::FQuat4d turned = cu::QuatMul(now.turn, cu::QuatInv(was.turn));
     const cu::FVector off{from.at.X - was.at.X, from.at.Y - was.at.Y, from.at.Z - was.at.Z};
-    return {Plus(now.at, cu::QuatRotateVec(turned, off)), cu::QuatMul(WorldBasis(turned, head), from.turn)};
+    return {Plus(now.at, cu::QuatRotateVec(turned, off)), cu::QuatMul(turned, from.turn)};
 }
 
 // Counts frames by the clock of the world, where the engine has no frame count to ask for. Another level starts its own
@@ -127,14 +123,13 @@ struct HudSights {
     HudSight next;
     // The clean eye it was made for, with its Base.
     Place clean;
-    vr::Pose head;
     std::int64_t frame = 0;
 
     // For a mark that is laid out in `now`, that frame or the next, with the clean eye at `eye` by then.
     HudSight In(std::int64_t now, const Place& eye) const {
         if (now == frame) return sight;
         HudSight gone = next;
-        gone.from = Carried(next.from, clean, eye, head);
+        gone.from = Carried(next.from, clean, eye);
         return gone;
     }
 };

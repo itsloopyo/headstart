@@ -85,9 +85,30 @@ void TestLevel() {
                 // Straight up or down, a roll is a turn about the world's own axis: the two cannot be told apart.
                 if (std::fabs(pitch) == 90 && roll != 0) continue;
                 // Unity: y up, looking along z. Unreal: z up, looking along x.
-                CHECK(SameTurn(Level(Times(Times(About(1, yaw), About(0, pitch)), About(2, roll)), 1), Times(About(1, yaw), About(0, pitch))));
-                CHECK(SameTurn(Level(Times(Times(About(2, yaw), About(1, pitch)), About(0, roll)), 2), Times(About(2, yaw), About(1, pitch))));
+                CHECK(SameTurn(Level(Times(Times(About(1, yaw), About(0, pitch)), About(2, roll)), 1), About(1, yaw)));
+                CHECK(SameTurn(Level(Times(Times(About(2, yaw), About(1, pitch)), About(0, roll)), 2), About(2, yaw)));
             }
+}
+
+void TestFreeAim() {
+    for (std::size_t up : {1u, 2u}) {
+        Vec ahead{};
+        ahead[(up + 1) % 3] = 1;
+        Quat body = Level(About(up, 175), up);
+        const auto aim = [&](float yaw, float expected) {
+            const Quat camera = Times(About(up, yaw), About((up + 2) % 3, 60));
+            body = Level(camera, up, Turned(body, ahead));
+            CHECK(SameTurn(body, About(up, expected)));
+        };
+        aim(-175, 175);
+        aim(-170, 175);
+        aim(-140, -155);
+        aim(-150, -155);
+        aim(-170, -155);
+        aim(175, -170);
+        aim(75, 90);
+        for (int i = 0; i < 1000; ++i) aim(75, 90);
+    }
 }
 
 void TestProjection() {
@@ -134,19 +155,21 @@ void TestUnity() {
     q = about(0, 0, 1, -30);
     CHECK(at(unity::Turned(unity::TurnFromOpenXr({q[0], q[1], q[2], q[3]}), above), 0.5f, std::cos(30 * kDeg), 0));
 
+    // The game's camera faces along x, looks down and is tipped over: the eyes are level all the same.
     const unity::Quaternion camera = unity::Times({0, std::sin(45 * kDeg), 0, std::cos(45 * kDeg)},
                                                   unity::Times({std::sin(20 * kDeg), 0, 0, std::cos(20 * kDeg)}, {0, 0, std::sin(10 * kDeg), std::cos(10 * kDeg)}));
-    const unity::Quaternion upright = unity::Level(camera, {0, 2, 0});
-    CHECK(at(unity::Turned(upright, ahead), std::cos(40 * kDeg), -std::sin(40 * kDeg), 0));
+    const unity::Quaternion level = unity::Level(camera, {0, 2, 0});
+    CHECK(at(unity::Turned(level, ahead), 1, 0, 0) && at(unity::Turned(level, above), 0, 1, 0));
+    // On the side of a planet, and under it: upright there, and ahead is where the camera looks along the ground.
     for (const unity::Vector3 up : {unity::Vector3{0, 0, -1}, unity::Vector3{0, -1, 0}, unity::Vector3{0, 0.6f, 0.8f}}) {
         const unity::Quaternion there = unity::Level(camera, up);
         const unity::Vector3 look = unity::Turned(camera, ahead), faces = unity::Turned(there, ahead);
-        const unity::Vector3 side = unity::Turned(there, {1, 0, 0});
-        CHECK(at(faces, look.x, look.y, look.z));
-        CHECK(Near(side.x * up.x + side.y * up.y + side.z * up.z, 0, 1e-5));
+        const float rise = look.x * up.x + look.y * up.y + look.z * up.z;
+        const unity::Vector3 along{look.x - rise * up.x, look.y - rise * up.y, look.z - rise * up.z};
+        const float length = std::sqrt(along.x * along.x + along.y * along.y + along.z * along.z);
+        CHECK(at(unity::Turned(there, above), up.x, up.y, up.z) && at(faces, along.x / length, along.y / length, along.z / length));
     }
 
-    const unity::Quaternion level{0, std::sin(45 * kDeg), 0, std::cos(45 * kDeg)};
     Pose head{{0, 0, 0}, {0, 0, 0, 1}};
     const Pose rightEye{{0.032f, 0, 0}, {0, 0, 0, 1}};
     // At half the game's size, with the head leaned half a unit ahead. To the right of someone who faces along x is -z.
@@ -157,27 +180,6 @@ void TestUnity() {
     std::copy(q.begin(), q.end(), head.turn);
     eye = unity::EyeInWorld({10, 2, 5}, level, {0, 0, 0}, head, rightEye, 1);
     CHECK(at(eye.position, 10.032f, 2, 5) && at(unity::Turned(eye.rotation, ahead), 0, 0, 1));
-
-    const unity::Placed pitched = unity::EyeInWorld({}, upright, {}, head, rightEye, 1);
-    CHECK(at(unity::Turned(pitched.rotation, ahead), 0, -std::sin(40 * kDeg), std::cos(40 * kDeg)));
-    CHECK(at(pitched.position, 0.032f, 0, 0));
-    const unity::Sight hud = unity::SightOfHud({}, upright, unity::TurnFromOpenXr(head.turn), head, 1, 1);
-    CHECK(at(unity::Turned(hud.at.rotation, ahead), 0, -std::sin(40 * kDeg), std::cos(40 * kDeg)));
-
-    head.at[2] = -0.3f;
-    const auto facing = unity::TurnFromOpenXr(head.turn);
-    const auto sight = unity::SightOfHud({}, upright, facing, head, 2, 1);
-    const auto canvas = unity::CanvasOnPanel(sight.at.position, {}, upright, facing, head, 2, 4, 1);
-    const Mark middle = unity::MarkOn(sight.at, canvas.at.position);
-    CHECK(middle.shown && Near(middle.right, (sight.edges.left + sight.edges.right) / 2, 1e-5));
-    CHECK(Near(middle.up, (sight.edges.up + sight.edges.down) / 2, 1e-5));
-
-    for (float pitch : {89.9f, 90.0f, 90.1f}) {
-        q = Times(About(1, 90), About(0, pitch));
-        std::copy(q.begin(), q.end(), head.turn);
-        const auto up = unity::EyeInWorld({}, upright, {}, head, rightEye, 1);
-        CHECK(at(unity::Turned(up.rotation, ahead), 0, std::sin((pitch - 40) * kDeg), std::cos((pitch - 40) * kDeg)));
-    }
 
     // A point is where a camera with that projection has it.
     const Mark mark = unity::MarkOn(eye, {11.032f, 1, 9});
@@ -197,7 +199,7 @@ unity::Quaternion InUnity(const Quat& q) { return {q[0], q[1], q[2], q[3]}; }
 // Where on the HUD's panel a head that is there sees a point, from -1 at its left and bottom edges to 1 at the others.
 std::array<float, 2> OnHud(const unity::Quaternion& level, const unity::Quaternion& panel, const unity::Vector3& head, float scale,
                            const unity::Vector3& point) {
-    const unity::Sight s = unity::SightOfHud({10, 2, 5}, level, panel, {{head.x, head.y, -head.z}, {0, 0, 0, 1}}, scale, 16.0f / 9);
+    const unity::Sight s = unity::SightOfHud({10, 2, 5}, level, panel, head, scale, 16.0f / 9);
     const Mark m = unity::MarkOn(s.at, point);
     CHECK(m.shown);
     return {2 * (m.right - s.edges.left) / (s.edges.right - s.edges.left) - 1, 2 * (m.up - s.edges.down) / (s.edges.up - s.edges.down) - 1};
@@ -257,7 +259,7 @@ void TestSights() {
     const Edges wide = unity::SightOfHud({}, ahead, ahead, {}, 1, 32.0f / 9).edges, tv = unity::SightOfHud({}, ahead, ahead, {}, 1, 16.0f / 9).edges;
     CHECK(Near(wide.right, tv.right, 1e-6) && Near(2 * wide.up, tv.up, 1e-6) && Near(tv.down, -tv.up, 1e-6));
     // A head that leans through it.
-    const unity::Sight through = unity::SightOfHud({}, ahead, ahead, {{0, 0, -3}, {0, 0, 0, 1}}, 1, 16.0f / 9);
+    const unity::Sight through = unity::SightOfHud({}, ahead, ahead, {0, 0, 3}, 1, 16.0f / 9);
     CHECK(through.edges.right > through.edges.left && through.edges.up > through.edges.down && through.field < 180);
 
     // A canvas half as wide as its camera sees at that distance has its edge there, and each eye sees it on the panel's.
@@ -265,7 +267,7 @@ void TestSights() {
         for (const unity::Quaternion& turned : {ahead, InUnity(Times(About(1, 40), About(0, 50)))}) {
             constexpr float kReach = 0.2f, kAcross = 0.75f, kScale = 3;
             const unity::Vector3 from{10, 2, 5}, eye{x, 2.1f, 5.2f};
-            const unity::OnPanel on = unity::CanvasOnPanel(eye, from, right, turned, {}, kScale, kReach, kAcross);
+            const unity::OnPanel on = unity::CanvasOnPanel(eye, from, right, turned, kScale, kReach, kAcross);
             const float half = kReach / kAcross * on.grow;
             const unity::Vector3 side = unity::Turned(on.at.rotation, {half, 0, 0});
             const unity::Vector3 panel = unity::Turned(right, unity::Turned(turned, {0.8f * kScale, 0, 2 * kScale}));
@@ -1175,8 +1177,21 @@ void TestUnityFrames12() {
     CHECK(present(2) && block.After(1) && U64(block.at, 48) == 7);
     CHECK(present(0) && !block.After(2));
 
+    const auto bodyAt = [](float yaw) { return frames::Body(InUnity(About(1, yaw)), {0, 1, 0}, true); };
+    const auto faces = [&](float yaw, float expected) {
+        const auto q = bodyAt(yaw);
+        return SameTurn({q.x, q.y, q.z, q.w}, About(1, expected));
+    };
+    frames::Place(0, {}, bodyAt(20), {}, 1);
+    CHECK(faces(60, 45) && faces(25, 20));
+    frames::Place(0, {}, bodyAt(60), {}, 1);
+    CHECK(faces(40, 45));
+    const auto driving = frames::Body(InUnity(About(1, 40)), {0, 1, 0}, false);
+    CHECK(SameTurn({driving.x, driving.y, driving.z, driving.w}, About(1, 40)));
+
     // A menu.
     frames::Events()(frames::Flat());
+    CHECK(faces(40, 40));
     CHECK(present(0) && block.After(2) && U64(block.at, 48) == 0);
     CHECK(Same(open(24).At(9, 9), {50, 0, 0}));
 
@@ -1431,6 +1446,7 @@ int main(int argc, char** argv) {
         return uht::test::Tally();
     }
     Run("TestLevel", TestLevel);
+    Run("TestFreeAim", TestFreeAim);
     Run("TestProjection", TestProjection);
     Run("TestSights", TestSights);
     Run("TestTurnedPanel", TestTurnedPanel);

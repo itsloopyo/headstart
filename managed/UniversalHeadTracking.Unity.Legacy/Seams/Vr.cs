@@ -40,6 +40,6 @@ namespace UniversalHeadTracking.Unity
         public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye) => throw new NotSupportedException();
         public void BeforeCamera() => throw new NotSupportedException();
         public static string RefusePipeline(string name) => throw new NotSupportedException();
-        public static Quaternion Level(Quaternion camera, Vector3 up) => throw new NotSupportedException();
+        public static Quaternion Level(Quaternion camera, Vector3 up, bool hasAim) => throw new NotSupportedException();
     }
 }

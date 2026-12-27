@@ -5111,6 +5111,7 @@ struct Standing {
     std::array<std::int32_t, 3> turned{};
 };
 std::optional<Standing> g_standing;
+std::optional<cu::FQuat4d> g_vrBody;
 
 // The view asked for by the CalcSceneView of a frame that is drawn for the eyes of a player inside the game: each eye's
 // own, then the clean one, which the game aims and picks by. Everything that goes with the frame is done at the first.
@@ -5143,7 +5144,8 @@ void StandInside(std::uintptr_t controller, float* outLocation, std::int32_t* ou
     const double cmPerMetre = 100 * g.profile.vr.scale;
     const cu::FRotator faces{facing.pitch, facing.yaw, facing.roll};
     Standing& now = g_standing.emplace();
-    now.base = headset::Base(faces);
+    now.base = headset::Base(faces, g_vrBody);
+    if (g.profile.reticle) g_vrBody = now.base;
     now.at = {static_cast<float>(clean.x), static_cast<float>(clean.y), static_cast<float>(clean.z)};
     now.turned = {ToUnits(facing.pitch), ToUnits(facing.yaw), ToUnits(facing.roll)};
     const headset::Place head =
@@ -5197,6 +5199,7 @@ void TakeViewPoint(std::uintptr_t controller, float* outLocation, std::int32_t* 
         StandInside(controller, outLocation, outRotation);
         return;
     }
+    g_vrBody.reset();
     // Every way out of here has the left eye where the view is then.
     const struct LeftEye {
         const float* location;
