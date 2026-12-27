@@ -195,6 +195,8 @@ export interface GameStatus {
   loaded: boolean;
   status: BackendStatus | null;
   log: string;
+  /** Play starts this game with what 3D and VR work with. Only said of one that draws with something else. */
+  play_picks_renderer: boolean;
   /** Why HeadStart leaves a game alone whose anti-cheat does not let it be read. */
   closed: Told | null;
 }

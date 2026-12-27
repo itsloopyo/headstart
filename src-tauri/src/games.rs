@@ -367,6 +367,8 @@ pub struct GameStatus {
     loaded: bool,
     status: Option<Status>,
     log: PathBuf,
+    /// Play starts this game with what 3D and VR work with.
+    play_picks_renderer: bool,
     /// Why HeadStart leaves a game alone whose anti-cheat does not let it be read. It holds until
     /// the game closes.
     closed: Option<Msg>,
@@ -431,33 +433,61 @@ async fn read_status(app: &AppHandle, pid: u32) -> Result<GameStatus, String> {
             };
             // A log left by an earlier run of the game says nothing about this one.
             let log = backend::log_path(&dll, &process::exe_path(pid).map_err(|e| e.to_string())?, pid).map_err(|e| e.to_string())?;
-            return Ok(GameStatus { loaded: false, status: None, log, closed });
+            return Ok(GameStatus { loaded: false, status: None, log, play_picks_renderer: false, closed });
         };
-        let (status, log) = read_on(&app.state::<App>(), pid, found, kept)?;
-        Ok(GameStatus { loaded: true, status, log, closed: None })
+        let Read { status, log, play_picks_renderer } = read_on(&app.state::<App>(), pid, found, kept)?;
+        Ok(GameStatus { loaded: true, status, log, play_picks_renderer, closed: None })
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// What the backend `dll` in the game `pid` has logged, read on from what is `kept` of it, and the log's path.
-fn read_on(state: &App, pid: u32, dll: PathBuf, kept: Option<StatusKept>) -> Result<(Option<backend::Status>, PathBuf), String> {
+/// Whether Play starts the game `exe` with what 3D and VR work with, by its profile beside the backend that is in it.
+fn play_picks_renderer(dll: &Path, exe: &Path) -> Result<bool, String> {
+    let (Some(folder), Some(name)) = (dll.parent(), exe.file_stem()) else { return Ok(false) };
+    let name = format!("{}.toml", name.to_string_lossy());
+    match std::fs::read_to_string(folder.join("profiles").join(&name)) {
+        Ok(text) => Ok(cfg!(windows) && headstart_core::catalog::parse_profile(&name, &text)?.stereo_args.is_some()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("reading the profile {name}: {e}")),
+    }
+}
+
+/// What a backend has logged.
+pub struct Read {
+    pub status: Option<backend::Status>,
+    log: PathBuf,
+    /// As in [`GameStatus`]. Only looked up for a game that draws with what 3D and VR do not work with.
+    pub play_picks_renderer: bool,
+}
+
+#[cfg(test)]
+impl Read {
+    pub fn of(status: backend::Status, play_picks_renderer: bool) -> Read {
+        Read { status: Some(status), log: PathBuf::new(), play_picks_renderer }
+    }
+}
+
+/// What the backend `dll` in the game `pid` has logged, read on from what is `kept` of it.
+fn read_on(state: &App, pid: u32, dll: PathBuf, kept: Option<StatusKept>) -> Result<Read, String> {
     let mut kept = match kept {
         Some(k) if k.dll == dll => k,
         _ => StatusKept { dll, exe: process::exe_path(pid).map_err(|e| e.to_string())?, tail: backend::StatusTail::default() },
     };
     let log = backend::log_path(&kept.dll, &kept.exe, pid).map_err(|e| e.to_string())?;
     let status = kept.tail.read(&log).map_err(|e| e.to_string())?;
+    let refused = status.as_ref().is_some_and(|s| s.features.iter().any(|f| f.renderer.is_some()));
+    let play_picks_renderer = refused && play_picks_renderer(&kept.dll, &kept.exe)?;
     state.status_tails.lock().insert(pid, kept);
-    Ok((status, log))
+    Ok(Read { status, log, play_picks_renderer })
 }
 
 /// What the backend in the game `pid` last said of itself, None while there is none in it.
 #[cfg(windows)]
-pub fn last_status(state: &App, pid: u32) -> Result<Option<backend::Status>, String> {
+pub fn last_status(state: &App, pid: u32) -> Result<Option<Read>, String> {
     let Some(dll) = process::loaded_backend(pid).map_err(|e| e.to_string())? else { return Ok(None) };
     let kept = state.status_tails.lock().remove(&pid);
-    Ok(read_on(state, pid, dll, kept)?.0)
+    read_on(state, pid, dll, kept).map(Some)
 }
 
 #[cfg(windows)]
@@ -485,6 +515,18 @@ pub fn centre_windows(app: &AppHandle, placer: &mut window_place::Placer) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn the_profile_beside_the_backend_says_whether_play_picks_the_renderer() {
+        let dir = std::env::temp_dir().join(format!("headstart-picks-renderer-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("profiles")).unwrap();
+        let profile = |name: &str, more: &str| std::fs::write(dir.join("profiles").join(format!("{name}.toml")), format!("[game]\nname = \"A\"\nexe = \"{name}.exe\"\nsteam = 5\n{more}")).unwrap();
+        profile("A.B", "stereo_args = [\"-x\"]\n");
+        profile("C", "");
+        let picks = |exe: &str| play_picks_renderer(&dir.join("backend.dll"), Path::new(exe)).unwrap();
+        assert_eq!((picks("A.B.exe"), picks("C.exe"), picks("D.exe")), (cfg!(windows), false, false));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     use crate::testing::auto_app;
 
     #[test]

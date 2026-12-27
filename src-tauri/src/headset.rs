@@ -13,6 +13,7 @@
 //! Through OpenXR the player is inside the game, which draws from where HeadStart says the head is
 //! and from no tracker, so nothing goes to the tracker port. The webcam stops all the same.
 
+#[cfg(windows)]
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -21,7 +22,9 @@ use std::time::{Duration, Instant};
 use headshot::give_way::{self, GiveWay};
 use headstart_headset::screen::State as Screen;
 #[cfg(windows)]
-use headstart_headset::vr::{State as Inside, Vr};
+use headstart_core::process;
+#[cfg(windows)]
+use headstart_headset::vr::{State as Inside, Told, Vr};
 use headstart_headset::{vrpath, Headset};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -63,13 +66,13 @@ impl Holder {
         }
     }
 
-    /// What to say in the headset of the games that have had no picture for it. SteamVR shows its own
+    /// What to say in the headset of the games that will have no picture for it. SteamVR shows its own
     /// surroundings meanwhile.
-    fn notices(&self, notices: BTreeMap<u32, String>) {
+    #[cfg(windows)]
+    fn notices(&self, notices: BTreeMap<u32, String>, told: &Told) {
         match self {
             Holder::Screen(_) => {}
-            #[cfg(windows)]
-            Holder::Inside(vr) => vr.notices(notices),
+            Holder::Inside(vr) => vr.notices(notices, told),
         }
     }
 
@@ -186,6 +189,9 @@ pub struct Slot {
     turned_off: bool,
     #[cfg(windows)]
     no_picture: crate::no_picture::NoPicture,
+    /// Which games the player has been told of there, until their processes have ended.
+    #[cfg(windows)]
+    told: Told,
 }
 
 impl Slot {
@@ -336,12 +342,12 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
     {
         let mut slot = state.headset.lock();
         let off = std::mem::take(&mut slot.turned_off);
+        #[cfg(windows)]
+        if off {
+            slot.told.look_again();
+        }
         if off || slot.running.as_ref().is_some_and(|h| wanted.as_ref().is_none_or(|w| w.way != h.way())) {
             slot.stop(state);
-            #[cfg(windows)]
-            {
-                slot.no_picture = Default::default();
-            }
         }
         if slot.ending.as_mut().is_some_and(|(h, _)| h.ended()) {
             slot.ending = None;
@@ -350,13 +356,15 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
     if wanted.is_none() {
         state.headset.lock().failed = None;
     }
+    #[cfg(windows)]
     let notices = notices(state, wanted.as_ref());
     if let Some(wanted) = wanted {
         let mut slot = state.headset.lock();
         let ending = slot.ending.as_ref().map(|(h, since)| (since.elapsed(), h.software(), h.not_answering()));
         match &slot.running {
             Some(h) => {
-                h.notices(notices);
+                #[cfg(windows)]
+                h.notices(notices, &slot.told);
                 h.games(wanted.games);
                 if h.view(false) == HeadsetView::RuntimeNotAnswering {
                     applog::line_when_changed("headset", &format!("headset: {} does not answer", h.software()));
@@ -409,24 +417,23 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
     }
 }
 
-/// What to say in the headset of the games that have had no picture. Read with no lock of App's held.
+/// What to say in the headset of the games that will have no picture. Read with no lock of App's held.
 #[cfg(windows)]
 fn notices(state: &App, wanted: Option<&Wanted>) -> BTreeMap<u32, String> {
     let mut known = std::mem::take(&mut state.headset.lock().no_picture);
-    let Some(wanted) = wanted.filter(|w| w.way == Way::Inside) else { return BTreeMap::new() };
-    let notices = known.step(&wanted.games, Instant::now(), |pid| {
+    let games = wanted.filter(|w| w.way == Way::Inside).map_or(&[][..], |w| &w.games);
+    // One that cannot be asked about is there: it runs with rights HeadStart has not.
+    let ended = |pid| process::wait_exit(pid, Duration::ZERO).unwrap_or(false);
+    let notices = known.step(games, ended, |pid| {
         crate::games::last_status(state, pid).unwrap_or_else(|e| {
             applog::line_when_changed(&format!("no picture {pid}"), &format!("headset: what process {pid} says of 3D could not be read: {e}"));
             None
         })
     });
-    state.headset.lock().no_picture = known;
+    let mut slot = state.headset.lock();
+    slot.told.retain(|pid| known.knows(pid));
+    slot.no_picture = known;
     notices
-}
-
-#[cfg(not(windows))]
-fn notices(_: &App, _: Option<&Wanted>) -> BTreeMap<u32, String> {
-    BTreeMap::new()
 }
 
 impl Slot {
@@ -985,13 +992,9 @@ mod tests {
         set(&app, Setting::VrMode(Mode::Screen));
         look(&app, &seen);
         assert!(app.headset.lock().running.is_some(), "another change leaves it running");
-        #[cfg(windows)]
-        app.headset.lock().no_picture.step(&[1], Instant::now(), |_| None);
         set(&app, Setting::VrEnabled(false));
         set(&app, Setting::VrEnabled(true));
         look(&app, &seen);
-        #[cfg(windows)]
-        assert!(app.headset.lock().no_picture.is_new(), "a game is given its time again before it is said to have no picture");
         assert!(app.headset.lock().running.is_none(), "the one before is told to stop, and none starts beside it");
         until_shown_again(&app, &seen);
         look(&app, &seen);
@@ -1222,6 +1225,42 @@ mod tests {
             assert_eq!(w.way, Way::Inside);
             Vr::start(headset.entry(), w.games.clone(), Box::new(|_| {})).map(Holder::Inside).map_err(|e| e.to_string())
         });
+    }
+
+    #[test]
+    fn a_game_left_out_of_the_list_for_a_moment_is_not_told_of_again() {
+        let process = Process::new();
+        let pid = process.id();
+        let (app, headset) = (playing_inside(pid), Runtime::default());
+        let _game = Game::new(pid, software_card(), (6, 4), (8, 3));
+        app.headset.lock().no_picture = crate::no_picture::NoPicture::of(pid, "No picture");
+        headset.run_free();
+        look_inside(&app, &headset);
+        look_inside(&app, &headset);
+        until("the player is told", || says(&app) == HeadsetView::NoPicture { pid });
+        // As it is once the message has been read.
+        app.headset.lock().told.done(pid);
+        until("the headset is the player's again", || says(&app) == HeadsetView::Waiting);
+
+        let relays = std::mem::take(&mut *app.relays.lock());
+        until("the headset is let go of", || {
+            step_with(&app, |_| panic!("nothing is on"));
+            let slot = app.headset.lock();
+            slot.running.is_none() && slot.ending.is_none()
+        });
+        *app.relays.lock() = relays;
+        let before = headset.calls().len();
+        look_inside(&app, &headset);
+        look_inside(&app, &headset);
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!((says(&app), headset.calls().len()), (HeadsetView::Waiting, before));
+
+        // Another process under its number has not been told of.
+        app.headset.lock().no_picture = Default::default();
+        look_inside(&app, &headset);
+        app.headset.lock().no_picture = crate::no_picture::NoPicture::of(pid, "No picture");
+        look_inside(&app, &headset);
+        until("the player is told", || says(&app) == HeadsetView::NoPicture { pid });
     }
 
     fn says(app: &App) -> HeadsetView {

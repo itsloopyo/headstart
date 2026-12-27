@@ -719,7 +719,7 @@ impl<'a> Session<'a> {
             chain.fill(&self.gpu, &from).map_err(ended("filling a swapchain"))?;
             self.notice = Some((text, chain));
         }
-        self.keeper.noticed.entry(pid).or_insert_with(Instant::now);
+        self.keeper.seen(pid);
         Ok(Some(pid))
     }
 

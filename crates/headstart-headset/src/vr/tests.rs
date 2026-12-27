@@ -225,7 +225,7 @@ fn the_headset_says_so_when_a_game_has_no_picture_and_is_the_players_again_after
     let mut rig = Rig::unpictured(Patience { notice: Duration::from_millis(400), deserted: Duration::from_millis(50), ..PATIENT }, |_| {});
     let pid = rig.pid();
     let since = Instant::now();
-    rig.vr.notices([(pid, "No picture".to_string())].into());
+    rig.vr.notices([(pid, "No picture".to_string())].into(), &Told::default());
     let first = rig.look(Posef::IDENTITY);
     assert!(first.up, "the game is told of the headset all the same");
     assert_notice(&rig.headset.frame(), "No picture");
@@ -242,10 +242,61 @@ fn the_headset_says_so_when_a_game_has_no_picture_and_is_the_players_again_after
     assert!(rig.vr.wait(Duration::from_secs(20)));
 }
 
+/// The game's window is gone for a moment, so HeadStart leaves it out, and looks at it anew once it is back.
+#[test]
+fn nobody_is_told_twice_of_a_game_that_was_away_for_a_moment() {
+    let patience = Patience { notice: Duration::from_millis(300), deserted: Duration::from_millis(50), ..PATIENT };
+    let mut rig = Rig::unpictured(patience, |_| {});
+    let (pid, told) = (rig.pid(), Told::default());
+    let notices = || [(pid, "No picture".to_string())].into();
+    rig.vr.notices(notices(), &told);
+    rig.look(Posef::IDENTITY);
+    assert_notice(&rig.headset.frame(), "No picture");
+    rig.headset.run_free();
+    rig.becomes(State::Waiting);
+    until("the session is ended", || rig.said("so the session is ended") == 1);
+    rig.vr.games(vec![]);
+    std::thread::sleep(LOOK_EVERY * 3);
+    rig.vr.games(vec![pid]);
+    std::thread::sleep(LOOK_EVERY * 5);
+    assert_eq!(rig.said("looking for the headset"), 1);
+    rig.vr.stop();
+    assert!(rig.vr.wait(Duration::from_secs(20)));
+
+    let (mut next, lines) = start(&rig.headset, vec![pid], patience);
+    next.notices(notices(), &told);
+    std::thread::sleep(LOOK_EVERY * 5);
+    assert_eq!(next.state(), State::Waiting);
+    assert!(!lines.lock().unwrap().iter().any(|l| l.contains("looking for the headset")));
+    // A process that is new under the same number is another game.
+    told.retain(|_| false);
+    until("the headset is looked for", || lines.lock().unwrap().iter().any(|l| l.contains("looking for the headset")));
+    next.stop();
+    assert!(next.wait(Duration::from_secs(20)));
+}
+
+#[test]
+fn closing_the_message_in_the_headset_leaves_the_game_to_be_shown_once_it_has_a_picture() {
+    let mut rig = Rig::unpictured(Patience { deserted: Duration::from_millis(50), ..PATIENT }, |_| {});
+    let pid = rig.pid();
+    rig.vr.notices([(pid, "No picture".to_string())].into(), &Told::default());
+    rig.look(Posef::IDENTITY);
+    assert_notice(&rig.headset.frame(), "No picture");
+    rig.hears([S::STOPPING, S::EXITING]);
+    rig.headset.run_free();
+    until("the message is closed", || rig.said("the player closed the message") == 1);
+    rig.becomes(State::Waiting);
+    std::thread::sleep(LOOK_EVERY * 5);
+    rig.is(State::Waiting);
+    rig.draw_flat();
+    rig.becomes(State::Flat(pid));
+    rig.end();
+}
+
 #[test]
 fn a_message_nobody_puts_a_headset_on_for_is_given_up() {
     let mut rig = Rig::unpictured(Patience { unread: Duration::from_millis(400), deserted: Duration::from_millis(50), ..PATIENT }, |s| s.headset = false);
-    rig.vr.notices([(rig.pid(), "No picture".to_string())].into());
+    rig.vr.notices([(rig.pid(), "No picture".to_string())].into(), &Told::default());
     rig.becomes(State::NoHeadset);
     rig.becomes(State::Waiting);
     let calls = rig.headset.calls().len();
@@ -261,7 +312,7 @@ fn a_game_whose_pictures_cannot_be_read_is_not_said_to_have_none() {
     rig.game.reads = VIEW_VERSION + 1;
     rig.game.say(1, 0, None, 0);
     until("the other version is said", || matches!(rig.vr.state(), State::OtherVersion(_)));
-    rig.vr.notices([(rig.pid(), "No picture".to_string())].into());
+    rig.vr.notices([(rig.pid(), "No picture".to_string())].into(), &Told::default());
     std::thread::sleep(LOOK_EVERY * 4);
     assert!(matches!(rig.vr.state(), State::OtherVersion(_)), "{:?}", rig.vr.state());
     assert!(rig.headset.calls().is_empty());
@@ -273,7 +324,7 @@ fn a_game_whose_pictures_cannot_be_read_is_not_said_to_have_none() {
 fn a_picture_takes_the_place_of_what_is_said_of_having_none() {
     let mut rig = Rig::unpictured(PATIENT, |_| {});
     let pid = rig.pid();
-    rig.vr.notices([(pid, "No picture".to_string())].into());
+    rig.vr.notices([(pid, "No picture".to_string())].into(), &Told::default());
     rig.look(Posef::IDENTITY);
     assert_notice(&rig.headset.frame(), "No picture");
     let view = rig.view();

@@ -382,7 +382,7 @@ export const GamePanel = memo(function GamePanel({
       {refused && (
         <div role="note" className="selectable flex gap-3 rounded-xl border border-caution/40 bg-caution/10 px-4 py-3 text-sm text-ink">
           <TriangleAlert className="mt-0.5 h-4 w-4 flex-none text-caution" aria-hidden />
-          <span>{t("game.renderer.unsupported", { renderer: refused })}</span>
+          <span>{t(status?.play_picks_renderer ? "game.renderer.unsupported" : "game.renderer.unusable", { renderer: refused })}</span>
         </div>
       )}
       {!refused && flatOnly?.stereo.enabled && <p className="text-sm text-muted">{t("game.stereo.unsupported")}</p>}

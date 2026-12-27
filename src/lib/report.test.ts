@@ -26,7 +26,7 @@ const game: GameRow = {
 
 const status: GameStatus = {
   loaded: true,
-  closed: null,
+  play_picks_renderer: false, closed: null,
   log: "C:\\Logs\\Abzu-Win64-Shipping.log",
   status: {
     phase: { state: "running" },

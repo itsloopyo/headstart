@@ -422,9 +422,16 @@ mod tests {
     #[test]
     fn reads_what_a_game_draws_with_where_3d_does_not_go_with_that() {
         let renderer = |line: &str| parse_status(line).features.remove(0).renderer;
-        // As StereoPictures.cs and stereo_pictures.cpp write it.
-        assert_eq!(renderer("[1] feature: stereo off: the game draws with Vulkan, and 3D needs Direct3D 9, 11 or 12\n"), Some("Vulkan".into()));
-        assert_eq!(renderer("[1] feature: stereo off: the game draws with OpenGLCore, and 3D needs Direct3D 11 or 12\n"), Some("OpenGLCore".into()));
+        // Both backends that say it put the sentence together from these two strings.
+        for file in ["managed/UniversalHeadTracking.Unity/Seams/StereoPictures.cs", "native/unity-il2cpp/src/stereo_pictures.cpp"] {
+            let source = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(file)).unwrap();
+            let line = source.lines().find(|l| l.contains("the game draws with ") && l.contains('=')).unwrap_or_else(|| panic!("{file} does not say what a game draws with"));
+            let parts: Vec<&str> = line.split('"').collect();
+            let [_, before, _, after, _] = parts[..] else { panic!("{file} puts it together in another way: {line}") };
+            for name in ["Vulkan", "OpenGLCore"] {
+                assert_eq!(renderer(&format!("[1] feature: stereo off: {before}{name}{after}\n")), Some(name.into()), "{file}");
+            }
+        }
         assert_eq!(renderer("[1] feature: stereo off: this Unity does not say when a frame is drawn\n"), None);
     }
 

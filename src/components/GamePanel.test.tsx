@@ -166,7 +166,7 @@ describe("a game's page", () => {
     const info = { ...game(null).info!, stereo: true };
     const off = "the game draws with Vulkan, and 3D needs Direct3D 9, 11 or 12";
     const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [{ name: "stereo", off, renderer: "Vulkan", failed: false }] };
-    ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
+    ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", play_picks_renderer: true, closed: null });
     const turn = async (enabled: boolean) => {
       ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled }, vr: { ...vrOff(), enabled } } });
       await act(() => loadSettings());
@@ -176,7 +176,14 @@ describe("a game's page", () => {
     expect(container.textContent).not.toContain("running on Vulkan");
     await turn(true);
     expect(container.textContent!.split("This game is running on Vulkan")).toHaveLength(2);
+    expect(container.textContent).toContain("start it again with Play");
     expect(container.textContent).not.toContain("does not work in this game yet");
+
+    // One that Play has no other way to start.
+    ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", play_picks_renderer: false, closed: null });
+    await render(game(null, { info, backend_loaded: true, pid: 4322 }));
+    expect(container.textContent).toContain("This game is running on Vulkan, and 3D and VR do not work with that.");
+    expect(container.textContent).not.toContain("start it again with Play");
   });
 
   it("goes by what the backend found of 3D once it is in the game", async () => {
