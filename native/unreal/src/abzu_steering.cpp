@@ -242,11 +242,10 @@ std::optional<cu::FRotator> Facing(std::uintptr_t controller, std::uintptr_t paw
         stick.Call(controller);
         const ascent::StickTurn by = ascent::TurnBy({stick.Get<float>("StickX"), stick.Get<float>("StickY")},
                                                     std::min(std::chrono::duration<double>(now - g_view.at).count(), kLongestFrame));
-        // The game comes with Camera Pitch at Inverted. There the mouse pushed away looks up, and the stick pushed away
-        // takes the camera up and round to look down: at an eye it looks up, whichever is chosen.
         // The engine has the stick pushed away as -1 here.
-        const double x = At<bool>(controller + g_at.lookInvertX) ? -1 : 1, y = At<bool>(controller + g_at.lookInvertY) ? 1 : -1;
-        g_view.look.Turn(x * (mouse.yaw + by.yaw), y * mouse.pitch - by.pitch);
+        const Turned turned = TurnedBy({mouse.yaw + by.yaw, mouse.pitch - by.pitch}, At<bool>(controller + g_at.lookInvertX),
+                                       At<bool>(controller + g_at.lookInvertY));
+        g_view.look.Turn(turned.right, turned.up);
     }
     g_view.at = now;
     g_atEyeMs = GetTickCount64();

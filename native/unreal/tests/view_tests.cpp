@@ -1550,6 +1550,10 @@ void TestAbzuLook() {
     CHECK(!look.Start(false, {-88, 0, 0}, body(0)) && is(look, -80, 0));
 
     abzu::BodyCheck check;
+    const auto turned = [](bool x, bool y) { return abzu::TurnedBy({3, 2}, x, y); };
+    CHECK(turned(false, true).right == 3 && turned(false, true).up == 2);
+    CHECK(turned(true, true).right == -3 && turned(true, false).up == -2);
+
     CHECK(!check.Passed() && !check.Broken());
     for (int i = 1; i < abzu::BodyCheck::kFailures; ++i) check.Seen(false);
     CHECK(!check.Passed() && !check.Broken());

@@ -96,6 +96,18 @@ inline double CameRound(const cu::FQuat4d& from, const cu::FQuat4d& to) {
     return std::remainder(2 * std::atan2(by.Z, by.W) / steering::kDegToRad, 360.0);
 }
 
+// Degrees, to the right and up.
+struct Turned {
+    double right = 0, up = 0;
+};
+
+// The mouse and the stick, pushed `by`, with the game's own Camera options. It comes with Camera Pitch at Inverted, with
+// which the mouse pushed away looks up. The stick then takes the game's camera up, which looks down on the diver; at the
+// eye it looks up as the mouse does, and the player who chooses the other has both the other way.
+inline Turned TurnedBy(const Turned& by, bool invertX, bool invertY) {
+    return {invertX ? -by.right : by.right, invertY ? by.up : -by.up};
+}
+
 // The way the view faces, which the mouse and the stick turn, and the body where the game moves the diver itself.
 class Look {
 public:
