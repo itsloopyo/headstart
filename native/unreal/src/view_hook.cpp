@@ -379,6 +379,7 @@ std::optional<std::array<headset::Place, 2>> g_standing;
 // Game thread.
 std::optional<headset::HudSights> g_hudSight;
 std::optional<cu::FQuat4d> g_vrBody;
+vr::AimDepth g_vrDepth;
 std::optional<panel::PanelView> g_panelView;
 
 // The game has a crosshair of its own that says where it is aimed.
@@ -867,7 +868,10 @@ void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
     g_hudSight.reset();
     if (g_stereo) g_stereo->Draw(g_draw, client, a, b, c);
     else g_draw(client, a, b, c);
-    if (!g_standing) g_vrBody.reset();
+    if (!g_standing) {
+        g_vrBody.reset();
+        g_vrDepth = {};
+    }
     g_inDraw = false;
     PutFollowsBack();
     // Not on Wanted(): it may turn as the frame is drawn, and it takes a Draw to give the engine its own back.
@@ -1382,8 +1386,12 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         PutCrosshairAway(controller, clean, facing);
         const double tan = HorizontalTan(fov, measure);
         if (const std::optional<CrosshairRays> rays = RaysOf(controller, facing, tan, facing, tan); rays && HasCrosshair()) {
-            g_stereo->MarkAt(headset::AimMarks(eyes, clean, rays->shot, cmPerMetre));
-        }
+            const auto& dir = rays->shot;
+            const double reach = vr::kFarAimMetres * cmPerMetre;
+            const auto hit = LeanLine(clean, {clean.X + dir.X * reach, clean.Y + dir.Y * reach, clean.Z + dir.Z * reach});
+            const double along = hit ? std::hypot(hit->X - clean.X, hit->Y - clean.Y, hit->Z - clean.Z) : reach;
+            g_stereo->MarkAt(headset::AimMarks(eyes, clean, dir, cmPerMetre, along, g_vrDepth, NowMs()));
+        } else g_vrDepth = {};
     }
     const headset::Place& at = (*g_standing)[eye == eyes::Eye::Right];
     location = at.at;

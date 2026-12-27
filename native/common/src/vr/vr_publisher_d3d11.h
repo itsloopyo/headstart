@@ -24,6 +24,7 @@ namespace uht::vr {
 struct Mark {
     bool shown = false;
     float right = 0, up = 0;
+    float opacity = 1;
 };
 
 // What the game has drawn of one frame.

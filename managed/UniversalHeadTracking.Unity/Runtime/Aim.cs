@@ -361,25 +361,29 @@ namespace UniversalHeadTracking.Unity.Runtime
             _hidden.Clear();
         }
 
-        private Vector3 Trace(Vector3 eye, Vector3 forward)
+        public Vector3 VrPoint(Vector3 eye, Vector3 forward, float scale) => Trace(eye, forward, 100f * scale);
+
+        private Vector3 Trace(Vector3 eye, Vector3 forward, float vrReach = 0f)
         {
             AimSection a = _profile.Aim;
+            float min = vrReach > 0f ? 0f : (float)a.MinDistanceM;
+            float max = vrReach > 0f ? vrReach : (float)a.MaxDistanceM;
             // [aim] target and skip read player one's state; the profile reader keeps them from [players] reticle.
-            if (_playerOne && a.Target != null && !_targetOff && TargetDistance(a, eye, forward, out float picked))
+            if (_playerOne && a.Target != null && !_targetOff && TargetDistance(a, eye, forward, min, max, out float picked))
                 return eye + forward * picked;
             int mask = Mask(a.Mask, a.Layers, a.ExcludeLayers, "aim");
             int triggerMask = 0;
             foreach (string l in a.TriggerLayers) triggerMask |= LayerBit(l, "aim");
             mask |= triggerMask;
             Transform skip = _playerOne ? SkipRoot(a.Skip) : null;
-            Vector3 origin = eye + forward * (float)a.MinDistanceM;
-            float reach = (float)(a.MaxDistanceM - a.MinDistanceM);
+            Vector3 origin = eye + forward * min;
+            float reach = vrReach > 0f ? vrReach : (float)(a.MaxDistanceM - a.MinDistanceM);
             int n = Engine.Raycast(origin, forward, _hits, reach, mask, a.Triggers || triggerMask != 0);
             int best = NearestHit(n, skip, a.Triggers, triggerMask);
             bool hit = best >= 0;
-            float distance = hit ? (float)a.MinDistanceM + _hits[best].distance : 0f;
+            float distance = hit ? min + _hits[best].distance : 0f;
             if (hit && Onward != null) hit = Onward(_hits[best], forward, ref distance);
-            if (!hit) distance = (float)(_profile.Reticle?.DistanceM ?? a.MaxDistanceM);
+            if (!hit) distance = vrReach > 0f ? vrReach : (float)(_profile.Reticle?.DistanceM ?? a.MaxDistanceM);
             return eye + forward * distance;
         }
 
@@ -403,7 +407,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// [aim] target: how far down the clean aim the game's own pick lies; false when the game
         /// has picked nothing, or the pick is not in front of the eye.
         /// </summary>
-        private bool TargetDistance(AimSection a, Vector3 eye, Vector3 forward, out float distance)
+        private bool TargetDistance(AimSection a, Vector3 eye, Vector3 forward, float min, float reach, out float distance)
         {
             distance = 0f;
             PathValue v = a.Target.Evaluate(_roots, _types);
@@ -424,8 +428,6 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
             if (c == null) return false;
             if (_colliderRaycast == null && _colliderBounds == null) FindColliderMembers();
-            float min = (float)a.MinDistanceM;
-            float reach = (float)a.MaxDistanceM;
             if (_colliderRaycast != null)
             {
                 if (_colliderRaycast(c, new Ray(eye, forward), out RaycastHit hit, reach))

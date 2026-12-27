@@ -90,6 +90,33 @@ void TestLevel() {
             }
 }
 
+void TestAimDepth() {
+    AimDepth depth;
+    CHECK(Near(depth.Update(50, 0), 50, 1e-4));
+    CHECK(Near(depth.Update(1, 10), 1, 1e-5));
+    CHECK(Near(depth.Update(100, 60), 1 / 0.505, 1e-5));
+    CHECK(Near(depth.Update(100, 110), 100, 1e-4));
+    CHECK(Near(depth.Update(0.5f, 111), 0.5, 1e-5));
+    CHECK(Near(depth.Update(500, 211), 100, 1e-4));
+    CHECK(Near(depth.Update(0, 212), 0.2, 1e-5));
+    CHECK(Near(depth.Update(10, 400), 10, 1e-5));
+    for (int i = 1; i < 10; ++i) depth.Update(i % 2 ? 100.0f : 99.99999f, 400 + 10 * i);
+    CHECK(Near(depth.Update(100, 500), 100, 1e-4));
+
+    const unity::Placed eyes[2]{{{-0.064f, 0, 0}}, {{0.064f, 0, 0}}};
+    const auto marks = [&](float z) { return unity::AimMarks(eyes, {}, {0, 0, z}, 2, depth, 500); };
+    const auto nearPair = marks(1);
+    CHECK(nearPair[0].shown && nearPair[1].shown && nearPair[0].opacity == 1);
+    CHECK(Near(nearPair[0].right, 0.064, 1e-5) && Near(nearPair[1].right, -0.064, 1e-5));
+    const auto fading = marks(0.7f);
+    CHECK(Near(fading[0].opacity, 0.5, 1e-5) && fading[1].opacity == fading[0].opacity);
+    CHECK(!marks(0.4f)[0].shown && !marks(0)[1].shown);
+
+    const unity::Placed leaning[2]{{{-0.032f, 0, 0.35f}}, {{0.032f, 0, 0.35f}}};
+    const auto close = unity::AimMarks(leaning, {}, {0, 0, 0.5f}, 1, depth, 700);
+    CHECK(!close[0].shown && !close[1].shown);
+}
+
 void TestFreeAim() {
     for (std::size_t up : {1u, 2u}) {
         Vec ahead{};
@@ -662,6 +689,12 @@ void TestPictures() {
     const int x0 = column(aimed.fov[0], 0), y0 = row(aimed.fov[0], 0), x1 = column(aimed.fov[1], 0.3f), y1 = row(aimed.fov[1], 0.4f);
     CHECK(x0 > kWide / 2 + 50 && both.At(x0, y0).g > 200 && both.At(kWide + x1, y1).g > 200);
     CHECK(Same(both.At(x0 - 8, y0), kRed) && Same(both.At(x0, y0 + 8), kRed) && Same(both.At(kWide + x1 + 8, y1), kBlue));
+
+    aimed.marks[0].opacity = 0.5f;
+    aimed.marks[1].opacity = 0;
+    const Image faded = p.Show(aimed);
+    CHECK(std::abs(2 * faded.At(x0, y0).g - both.At(x0, y0).g) <= 2);
+    CHECK(Same(faded.At(kWide + x1, y1), kBlue));
 
     // No world: the whole screen, for each eye.
     Drawn flat;
@@ -1447,6 +1480,7 @@ int main(int argc, char** argv) {
         return uht::test::Tally();
     }
     Run("TestLevel", TestLevel);
+    Run("TestAimDepth", TestAimDepth);
     Run("TestFreeAim", TestFreeAim);
     Run("TestProjection", TestProjection);
     Run("TestSights", TestSights);

@@ -28,7 +28,37 @@ inline Vec Turned(const Quat& q, const Vec& v) {
     return out;
 }
 
-inline constexpr float kAimMetres = 5.0f;
+inline constexpr float kFarAimMetres = 100.0f;
+
+class AimDepth {
+public:
+    float Update(float metres, double nowMs) {
+        constexpr double kEaseMs = 100;
+        const double elapsed = nowMs - lastMs_;
+        lastMs_ = nowMs;
+        // Interpolate binocular disparity (proportional to inverse distance).
+        // Easing metres would jump almost all the way to infinity on the first frame.
+        const float target = 1 / std::clamp(metres, 0.2f, kFarAimMetres);
+        // A moving target or a little raycast noise must not restart the clock.
+        if (remaining_ == 0) remaining_ = kEaseMs;
+        if (target >= inverse_ || elapsed >= remaining_) {
+            inverse_ = target;
+            remaining_ = 0;
+        } else {
+            inverse_ = std::lerp(inverse_, target, static_cast<float>(elapsed / remaining_));
+            remaining_ -= elapsed;
+        }
+        return 1 / inverse_;
+    }
+
+private:
+    double lastMs_ = 0, remaining_ = 0;
+    float inverse_ = 0;
+};
+
+inline float AimOpacity(double metres) {
+    return static_cast<float>(std::clamp((metres - 0.2) / 0.3, 0.0, 1.0));
+}
 
 // The last rendered body direction excludes headset motion. With no previous
 // direction, start facing the game's aim. Y is up in Unity, Z in Unreal.

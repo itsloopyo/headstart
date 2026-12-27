@@ -200,7 +200,7 @@ cameraunlock::camera::LeanObstruction Aim::Sweep(void* self, const cameraunlock:
     return out;
 }
 
-bool Aim::TargetDistance(const Vector3& eye, const Vector3& forward, float& distance) {
+bool Aim::TargetDistance(const Vector3& eye, const Vector3& forward, float min, float reach, float& distance) {
     const profile::Aim& a = profile_.aim;
     const PathValue v = rt_.Evaluate(*a.target, roots_);
     // Null is the game picking nothing; anything else unreadable is said once.
@@ -216,8 +216,6 @@ bool Aim::TargetDistance(const Vector3& eye, const Vector3& forward, float& dist
         targetOff_ = true;
         return false;
     }
-    const float min = static_cast<float>(a.minDistanceM);
-    const float reach = static_cast<float>(a.maxDistanceM);
     if (colliderRaycast_) {
         alignas(16) unsigned char hit[kHitRoom]{};
         if (Call<bool>(colliderRaycast_, v.value.object, Ray{eye, forward}, static_cast<void*>(hit), reach)) {
@@ -242,18 +240,20 @@ void Aim::FindProjection() {
     ReadMasks();
 }
 
-Vector3 Aim::PointOn(const Vector3& eye, const Quaternion& rotation) {
+Vector3 Aim::PointOn(const Vector3& eye, const Quaternion& rotation, float vrReach) {
     const profile::Aim& a = profile_.aim;
     const Vector3 forward = Rotate(rotation, {0, 0, 1});
-    const float min = static_cast<float>(a.minDistanceM);
+    const float min = vrReach > 0 ? 0 : static_cast<float>(a.minDistanceM);
+    const float reach = vrReach > 0 ? vrReach : static_cast<float>(a.maxDistanceM);
     const Vector3 origin = Along(eye, forward, min);
     float distance = 0;
-    if (!(a.target && !targetOff_ && TargetDistance(eye, forward, distance))) {
+    if (!(a.target && !targetOff_ && TargetDistance(eye, forward, min, reach, distance))) {
         float hitAt = 0;
-        const bool hit = Trace(raycast_, false, origin, 0, forward, static_cast<float>(a.maxDistanceM - a.minDistanceM), aimMask_,
+        const float length = vrReach > 0 ? vrReach : static_cast<float>(a.maxDistanceM - a.minDistanceM);
+        const bool hit = Trace(raycast_, false, origin, 0, forward, length, aimMask_,
                                a.triggers ? kHitTriggers : kIgnoreTriggers, hitAt);
-        // A miss lands at the reticle's distance, or where the ray gave up.
-        distance = hit ? min + hitAt : static_cast<float>(profile_.reticle ? profile_.reticle->distanceM : a.maxDistanceM);
+        const float miss = vrReach > 0 || !profile_.reticle ? reach : static_cast<float>(profile_.reticle->distanceM);
+        distance = hit ? min + hitAt : miss;
     }
     return Along(eye, forward, distance);
 }

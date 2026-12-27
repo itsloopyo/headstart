@@ -147,7 +147,7 @@ namespace UniversalHeadTracking.Unity
             _rig.LeanNearClip = 0f;
             var lean = new HeadPose { X = head.x, Y = head.y, Z = head.z };
             if (_settings.CollisionEnabled) lean = one.Lean.Collide(lean, _rig.Camera, Engine.UnscaledDeltaTime);
-            Vector3 aim = _aim.Marks ? from + rotation * Vector3.forward * (5f * scale) : Vector3.zero;
+            Vector3 aim = _aim.Marks ? _aim.VrPoint(from, rotation * Vector3.forward, scale) : Vector3.zero;
             bool drew;
             _drawsEyes = true;
             try

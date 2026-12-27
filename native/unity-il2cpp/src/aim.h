@@ -47,7 +47,7 @@ public:
     bool Project(il::Object* cam, const Vector3& eye, const Quaternion& rotation, const Matrix4x4& trackedView, float& ndcX, float& ndcY,
                  float& ahead);
     // The point of the world that lands on, for [reticle] or [ads].
-    Vector3 PointOn(const Vector3& eye, const Quaternion& rotation);
+    Vector3 PointOn(const Vector3& eye, const Quaternion& rotation, float vrReach = 0);
     // Project in a game whose profile asks for no aim: looks up what it needs. Throws where the build stripped it.
     void FindProjection();
     // GameFov: the projection is the game's own until the camera renders, so a point is put
@@ -142,7 +142,7 @@ private:
                int mask, int triggers, float& distance);
     // [aim] target: how far down the clean aim the game's own pick lies; false when
     // the game has picked nothing, or the pick is not in front of the eye.
-    bool TargetDistance(const Vector3& eye, const Vector3& forward, float& distance);
+    bool TargetDistance(const Vector3& eye, const Vector3& forward, float min, float reach, float& distance);
     // Each says why a crosshair that is there could not be moved, "" when it was moved or
     // there is none this frame.
     std::string PlaceElement(Element& e, il::Object* cam, const View& view, const MemberPath& path, float ndcX, float ndcY);

@@ -589,7 +589,7 @@ private:
         stand.lean = {head.x * stand.scale, head.y * stand.scale, head.z * stand.scale};
         if (profile_.collision.enabled && view::CollisionEnabled()) KeepOutOfWalls(stand, ownNear ? stand.nearest.first : least);
         const bool aimed = Marks();
-        const Vector3 aim = aimed ? Along(cleanPosition_, Rotate(cleanRotation_, {0, 0, 1}), uht::vr::kAimMetres * stand.scale) : Vector3{};
+        const Vector3 aim = aimed ? aim_->PointOn(cleanPosition_, cleanRotation_, uht::vr::kFarAimMetres * stand.scale) : Vector3{};
         // What the game's code calls while an eye draws is for that eye alone.
         Scopes::Wait(false);
         const bool drew = vr_->DrawEyes(

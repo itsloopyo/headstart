@@ -38,8 +38,10 @@ struct PassConstants {
     int to[2]{};  // target size, per eye on a flat screen
     int encode = 0;
     float pointer[4]{};
+    float markOpacity = 0;
+    float padding[3]{};
 };
-static_assert(sizeof(PassConstants) == 80);
+static_assert(sizeof(PassConstants) == 96);
 
 inline constexpr char kPassShader[] = R"hlsl(
 cbuffer Constants : register(b0) {
@@ -55,6 +57,7 @@ cbuffer Constants : register(b0) {
     int2 to;
     int encode;
     float4 pointerBox;
+    float markOpacity;
 };
 Texture2D<float4> source : register(t0);
 Texture2D<float4> pointerImage : register(t1);
@@ -91,7 +94,7 @@ float4 PSMain(float4 position : SV_Position) : SV_Target {
             float2 away = (at - mark.xy) / mark.zw;
             float reach = length(away), soft = 1 / min(mark.z, mark.w);
             float ring = 1 - smoothstep(1 - soft, 1 + soft, reach), core = 1 - smoothstep(0.6 - soft, 0.6 + soft, reach);
-            c = lerp(lerp(c, 0, ring * 0.7), 1, core);
+            c = lerp(c, lerp(lerp(c, 0, ring * 0.7), 1, core), markOpacity);
         }
         return float4(c, 1);
     }

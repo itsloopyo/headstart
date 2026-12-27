@@ -235,6 +235,7 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
             k.mark[1] = (e.up - mark.up) * tall;
             k.mark[2] = kMarkReach * across;
             k.mark[3] = kMarkReach * tall;
+            k.markOpacity = mark.opacity;
         }
         ID3D11DeviceContext* const c = context_.Get();
         c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);

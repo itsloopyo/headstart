@@ -1076,7 +1076,8 @@ void TestFreeAim() {
         const auto head = headset::Head(v, body, {}, {});
         const auto turned = cu::QuatToRotator(head.turn);
         CHECK(Near(turned.Yaw, 40 - look, 1e-3) && Near(turned.Pitch, 0, 1e-3));
-        const auto mark = headset::AimMarks({head, head}, {}, shot, 100)[0];
+        vr::AimDepth depth;
+        const auto mark = headset::AimMarks({head, head}, {}, shot, 100, 500, depth, 0)[0];
         CHECK(mark.shown && Near(mark.right, std::tan((45 + look) * std::acos(-1.0) / 180), 1e-5) && mark.up > 0);
     }
 }
@@ -1302,10 +1303,18 @@ void TestStandingMark() {
     for (double scale : {50.0, 100.0, 200.0}) {
         const headset::Place camera{eye.at, headset::Base({35, 70, 0})};
         const std::array eyes{headset::EyeOf(view, 0, camera, scale), headset::EyeOf(view, 1, camera, scale)};
-        const auto marks = headset::AimMarks(eyes, camera.at, cu::QuatRotateVec(camera.turn, {1, 0, 0}), scale);
-        CHECK(marks[0].shown && marks[1].shown);
-        CHECK(Near(marks[0].right, 0.032 / 5, 1e-5) && Near(marks[1].right, -0.032 / 5, 1e-5));
-        CHECK(Near(marks[0].up, 0, 1e-5) && Near(marks[1].up, 0, 1e-5));
+        vr::AimDepth depth;
+        const auto aim = [&](double metres) {
+            return headset::AimMarks(eyes, camera.at, cu::QuatRotateVec(camera.turn, {1, 0, 0}), scale, scale * metres, depth, 0);
+        };
+        for (double metres : {100.0, 10.0, 3.0, 1.0, 0.5}) {
+            const auto marks = aim(metres);
+            CHECK(marks[0].shown && marks[1].shown);
+            CHECK(Near(marks[0].right, 0.032 / metres, 1e-5) && Near(marks[1].right, -0.032 / metres, 1e-5));
+            CHECK(Near(marks[0].up, 0, 1e-5) && Near(marks[1].up, 0, 1e-5));
+        }
+        CHECK(Near(aim(0.35)[0].opacity, 0.5, 1e-5));
+        CHECK(!aim(0.2)[0].shown && !aim(0.1)[1].shown);
     }
 }
 

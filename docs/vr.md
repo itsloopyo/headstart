@@ -31,7 +31,10 @@ ahead is. HeadStart's recenter key only affects the webcam.
   the view starts turning. Aim up and down with the mouse or controller and look up and down
   with your head. Looking around leaves your aim where you put it. Movement still follows the
   game's controls.
-- HeadStart draws its aim mark five metres along the aim direction, even near a surface.
+- The aim mark matches the depth of the target when the game reports a hit. It moves closer
+  immediately and eases back over 100 milliseconds. With no hit it settles at 100 metres.
+  It fades below half a metre and disappears at 20 centimetres. In games that can only
+  check for level geometry, the mark can appear behind a character.
 - The HUD spans about 70 degrees across when you're centered. You can glance at its corners
   before it follows you as you turn further away.
 - When the game shows a Windows cursor over its window, HeadStart also draws it in the headset.

@@ -67,6 +67,24 @@ inline vr::Mark MarkOn(const Placed& eye, const Vector3& point) {
     return {true, v.x / v.z, v.y / v.z};
 }
 
+inline std::array<vr::Mark, 2> AimMarks(const Placed (&eyes)[2], const Vector3& from, const Vector3& hit, float scale,
+                                        vr::AimDepth& depth, double nowMs) {
+    const Vector3 ray{hit.x - from.x, hit.y - from.y, hit.z - from.z};
+    const float along = std::hypot(ray.x, ray.y, ray.z);
+    const float distance = depth.Update(along / scale, nowMs) * scale;
+    if (along <= 0.2f * scale) return {};
+    const float part = distance / along;
+    const Vector3 at{from.x + ray.x * part, from.y + ray.y * part, from.z + ray.z * part};
+    const auto& a = eyes[0].position;
+    const auto& b = eyes[1].position;
+    const float nearHead = std::hypot(at.x - (a.x + b.x) / 2, at.y - (a.y + b.y) / 2, at.z - (a.z + b.z) / 2);
+    const float opacity = vr::AimOpacity(std::min({along, distance, nearHead}) / scale);
+    if (opacity <= 0) return {};
+    std::array marks{MarkOn(eyes[0], at), MarkOn(eyes[1], at)};
+    for (auto& mark : marks) mark.opacity = opacity;
+    return marks;
+}
+
 // The vertical field of view, in degrees, of a camera that looks straight ahead and has all of the eye's
 // picture in its own, whose width is `aspect` times its height.
 inline float FieldAround(const vr::Edges& e, float aspect) {

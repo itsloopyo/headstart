@@ -42,7 +42,7 @@ struct Frame {
     Placed eyes[2];
     // Unity's own, which outlive the event: it lets go of them on the same thread, after it.
     IUnknown* textures[2]{};
-    vr::Mark marks[2]{};
+    std::array<vr::Mark, 2> marks{};
     bool world = false;
     bool linear = false, alphaSquared = false;
 };
@@ -74,6 +74,9 @@ D3D_DRIVER_TYPE g_bridgeOn = D3D_DRIVER_TYPE_HARDWARE;
 // The main thread's.
 Frame g_frame;
 Vector3 g_bodyForward{};
+Vector3 g_aimFrom{};
+float g_aimScale = 1;
+vr::AimDepth g_aimDepth;
 int g_next = 0;
 // The writing of the View that the last picture was drawn from.
 std::uint32_t g_drawn = 0;
@@ -294,6 +297,7 @@ int Look(bool next, bool centred, Seen* seen) {
         const std::optional<vr::View> view = g_reader.Read(NowMs());
         if (!view) {
             g_bodyForward = {};
+            g_aimDepth = {};
             g_frame.hudId = 0;
             return 0;
         }
@@ -317,7 +321,11 @@ Quaternion Body(const Quaternion& camera, const Vector3& up, bool hasAim) {
 
 Placed Place(int eye, const Vector3& from, const Quaternion& level, const Vector3& lean, float scale) {
     // HUD queries can preview the next heading before the game finishes moving its camera.
-    if (eye == 0) g_bodyForward = Turned(level, {0, 0, 1});
+    if (eye == 0) {
+        g_bodyForward = Turned(level, {0, 0, 1});
+        g_aimFrom = from;
+        g_aimScale = scale;
+    }
     g_frame.eyes[eye] = EyeInWorld(from, level, lean, g_frame.view.head, g_frame.view.eyes[eye].fromHead, scale);
     return g_frame.eyes[eye];
 }
@@ -345,12 +353,17 @@ int World(IUnknown* left, IUnknown* right, bool aimed, const Vector3& aim) {
     g_frame.world = true;
     g_frame.textures[0] = left;
     g_frame.textures[1] = right;
-    for (int eye = 0; eye < 2; ++eye) g_frame.marks[eye] = aimed ? MarkOn(g_frame.eyes[eye], aim) : vr::Mark{};
+    if (aimed) g_frame.marks = AimMarks(g_frame.eyes, g_aimFrom, aim, g_aimScale, g_aimDepth, NowMs());
+    else {
+        g_frame.marks = {};
+        g_aimDepth = {};
+    }
     return Queue();
 }
 
 int Flat() {
     g_bodyForward = {};
+    g_aimDepth = {};
     g_frame.world = false;
     return Queue();
 }

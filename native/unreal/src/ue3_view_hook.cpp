@@ -179,6 +179,7 @@ int PlayerOf(std::uintptr_t controller) {
 }
 
 std::optional<ue3lean::Trace> g_lean;
+std::optional<ue3lean::Trace> g_vrAimTrace;
 ProcessEventFn g_processEventOriginal = nullptr;
 // The ProcessEvent that is detoured. An actor's can be a wrapper of its own
 // around the object's (Mass Effect Legendary Edition), so an object whose
@@ -5092,8 +5093,11 @@ cu::FVector StandingLean(const Roots& roots, const Vec3& from, const cu::FVector
     const double now = NowMs(), gap = now - std::exchange(g_stoodAtMs, now);
     const Vec3 had = std::exchange(g_standingFrom, from);
     if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) g_standingLean.Reset();
-    if (!g_lean || !view::CollisionEnabled()) return lean;
-    g_lean->Set(roots.pawn ? roots.pawn : roots.controller, static_cast<float>(headset::kEyeAsideCm * g.profile.vr.scale));
+    const auto source = roots.pawn ? roots.pawn : roots.controller;
+    if (g_vrAimTrace) g_vrAimTrace->Set(source);
+    if (!g_lean) return lean;
+    g_lean->Set(source, static_cast<float>(headset::kEyeAsideCm * g.profile.vr.scale));
+    if (!view::CollisionEnabled()) return lean;
     g_standingLean.SetSettings({0.0f, view::CollisionReleaseSmoothing()});
     const cameraunlock::math::Vec3 allowed =
         g_standingLean.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
@@ -5112,6 +5116,7 @@ struct Standing {
 };
 std::optional<Standing> g_standing;
 std::optional<cu::FQuat4d> g_vrBody;
+vr::AimDepth g_vrDepth;
 
 // The view asked for by the CalcSceneView of a frame that is drawn for the eyes of a player inside the game: each eye's
 // own, then the clean one, which the game aims and picks by. Everything that goes with the frame is done at the first.
@@ -5200,6 +5205,7 @@ void TakeViewPoint(std::uintptr_t controller, float* outLocation, std::int32_t* 
         return;
     }
     g_vrBody.reset();
+    g_vrDepth = {};
     // Every way out of here has the left eye where the view is then.
     const struct LeftEye {
         const float* location;
@@ -5687,10 +5693,9 @@ constexpr double kNearCm = 10000;
 
 // Game thread, in the frame's CalcSceneView, with a view of it worked out that is as wide as the clean one. Nothing where
 // the game has no crosshair, or none yet.
-std::optional<Aimed> AimedNow(bool traceSurface) {
+std::optional<Aimed> AimedNow(double reachCm, ue3lean::Trace* trace) {
     if (!g.profile.reticle || !g_drawn.valid) return std::nullopt;
     const profile::Reticle& ret = *g.profile.reticle;
-    ue3lean::Trace* trace = g_lean ? &*g_lean : nullptr;  // from the pawn, as TakeViewPoint has set it
     Vec3 dir = ue3reticle::RotatorBasis(g_drawn.clean).forward;
     if (g_reticle && !g_frames.empty()) {
         const Frame& f = *std::ranges::max_element(g_frames, {}, &Frame::drawnMs);
@@ -5707,15 +5712,15 @@ std::optional<Aimed> AimedNow(bool traceSurface) {
                                           ue3reticle::CanvasSpace((*screen)[0], (*screen)[1]), g_tanH, g_tanV);
         }
     }
-    if (!traceSurface || !trace) return Aimed{dir, std::nullopt};
+    if (!trace) return Aimed{dir, std::nullopt};
     const auto met = trace->Line({static_cast<float>(g_drawn.cleanEye.x), static_cast<float>(g_drawn.cleanEye.y), static_cast<float>(g_drawn.cleanEye.z)},
-                                 {static_cast<float>(dir.x), static_cast<float>(dir.y), static_cast<float>(dir.z)}, static_cast<float>(kNearCm));
+                                 {static_cast<float>(dir.x), static_cast<float>(dir.y), static_cast<float>(dir.z)}, static_cast<float>(reachCm));
     return Aimed{dir, met.queried && met.hit ? std::optional<double>(met.along) : std::nullopt};
 }
 
 // How deep 3D puts the crosshair: on what the shot meets, seen in the drawn view.
 std::optional<ue3::Stereo::AimedAt> StereoAim() {
-    const std::optional<Aimed> aim = AimedNow(true);
+    const std::optional<Aimed> aim = AimedNow(kNearCm, g_lean ? &*g_lean : nullptr);
     if (!aim || !aim->along) return std::nullopt;
     const auto seen = ue3reticle::SeenOnPicture(g_drawn.cleanEye, aim->dir, *aim->along, g_drawn.eye, g_drawn.view, g_tanH, g_tanV);
     if (!seen || !(seen->ahead > 1)) return std::nullopt;
@@ -5869,10 +5874,17 @@ std::array<vr::Mark, 2> FinishInside(void* hud) {
             else log::Line("vr: a frame's view does not hold its world-to-picture matrix, and the marks the HUD puts on the world stay by the clean view for it");
         }
     }
-    const std::optional<Aimed> aim = AimedNow(false);
-    if (!aim) return {};
+    const double cmPerMetre = 100 * g.profile.vr.scale;
+    const double reach = vr::kFarAimMetres * cmPerMetre;
+    auto* trace = g_vrAimTrace ? &*g_vrAimTrace : g_lean ? &*g_lean : nullptr;
+    const std::optional<Aimed> aim = AimedNow(reach, trace);
+    if (!aim) {
+        g_vrDepth = {};
+        return {};
+    }
     const Vec3& from = g_drawn.cleanEye;
-    return headset::AimMarks(s.eyes, {from.x, from.y, from.z}, {aim->dir.x, aim->dir.y, aim->dir.z}, 100 * g.profile.vr.scale);
+    return headset::AimMarks(s.eyes, {from.x, from.y, from.z}, {aim->dir.x, aim->dir.y, aim->dir.z}, cmPerMetre,
+                             aim->along.value_or(reach), g_vrDepth, NowMs());
 }
 
 // 3D is an extra on top of tracking, like collision. Once there is an engine, which may be after Install.
@@ -5988,6 +6000,10 @@ void Install(const ue3::Discovery& discovery, const cameraunlock::memory::Loaded
     const bool traced = g.profile.reticle &&
                         (g.profile.reticle->draw || g.profile.reticle->eased || g.profile.reticle->gfxMovie ||
                          !g.profile.reticle->invoke.empty() || !g.profile.reticle->native.empty());
+    // A HUD widget can have no aim trace of its own. Use the game's actor trace
+    // where available so a target in front of a wall sets the depth.
+    if (!traced && g.profile.reticle && lineCheck && !lineCheck->params && lineCheck->traceActors)
+        g_vrAimTrace.emplace(*lineCheck, lineCheck->traceActors, 0, 0.0f);
     if (traced && !g.profile.reticle->traceFlags && !lineCheck->traceActors) {
         hold::Missing("crosshair", "the flags a trace that takes actors in is built with were not found: " + lineCheck->actorsWhy);
     } else if (traced) {
