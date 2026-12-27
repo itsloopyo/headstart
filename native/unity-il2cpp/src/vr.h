@@ -85,10 +85,20 @@ public:
         float scale;
         VrEyes::Near nearest;
     };
-    // Draws the scene from both eyes. `eachEye` runs with the cameras at each, before they draw, and is given the middle
+    // What the player looks at through a scope or binoculars: the world as the game's own camera sees it from Stand::from.
+    struct Glass {
+        Quaternion turn;
+        // How high and wide that is, in degrees.
+        float field;
+        // Where the shot goes.
+        Vector3 aim;
+        // The cameras that draw the gun in the player's hands, which stands between the eye and the glass.
+        std::vector<il::Object*> held;
+    };
+    // Draws the scene from both eyes, and then what is in `glass`, null for none. `eachEye` runs with the cameras at each, before they draw, and is given the middle
     // of the head. `after` runs once the eye is drawn. False if the game took a camera away meanwhile, and there are no
     // two eyes to show.
-    bool DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, const std::function<void(const Placed& head)>& eachEye,
+    bool DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, const Glass* glass, const std::function<void(const Placed& head)>& eachEye,
                   const std::function<void()>& after);
     // While an eye is about to be drawn: whether the camera the head moves sees through a lens that is centred where it
     // looks and holds all the eye sees, or through the eye's own.
@@ -135,6 +145,9 @@ private:
     int Samples() const;
     void FindResidentDrawer();
     bool DrawEye(int eye, const Placed& at, const Stand& stand, const std::function<void()>& eachEye);
+    // False where a camera is gone, or the backend has failed in what the cameras run as they draw.
+    bool DrawViews(const std::vector<il::Object*>& views, il::Object* into);
+    void DrawGlass(const Glass& glass, const Vector3& from, const std::vector<il::Object*>& follow, const std::function<void()>& eachEye);
     void PutOnPanel(const SceneCanvases::One& c, const Vector3& eye, const Stand& stand) const;
     // Whether `cam` sees the world from the eye with `follow`. What another one draws, a flat HUD, it draws over each eye as
     // it is.
@@ -197,6 +210,10 @@ private:
     std::vector<Path> paths_;
     // While the eyes are drawn.
     std::vector<SceneCanvases::One> lifted_;
+    // What is in the glass that was drawn with the eyes, null for none, and how it is turned and aimed.
+    IUnknown* magnified_ = nullptr;
+    Quaternion glassTurn_{};
+    Vector3 glassAim_{};
     // A camera of ours that clears the screen in the scene's place, to nothing. In URP, only under a stacked HUD.
     il::Object* clear_ = nullptr;
     GcHold clearHold_;

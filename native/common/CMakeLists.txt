@@ -82,6 +82,7 @@ add_executable(uht_common_vr_tests tests/vr_tests.cpp)
 target_link_libraries(uht_common_vr_tests PRIVATE uht_common_stereo uht_common_marker d3d9 d3d12)
 add_test(NAME common_vr COMMAND uht_common_vr_tests)
 # What is chosen once for a process, for a game on Direct3D 9 or 12.
+add_test(NAME common_vr_d3d11 COMMAND uht_common_vr_tests d3d11)
 add_test(NAME common_vr_d3d9 COMMAND uht_common_vr_tests d3d9)
 add_test(NAME common_vr_d3d9_vsync COMMAND uht_common_vr_tests d3d9-vsync)
 add_test(NAME common_vr_d3d12 COMMAND uht_common_vr_tests d3d12)

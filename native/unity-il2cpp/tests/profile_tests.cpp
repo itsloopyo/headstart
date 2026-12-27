@@ -349,6 +349,10 @@ void VrSection() {
     CHECK(of("up = \"world\"").up == Up::World && of("up = \"world\"").upGiven);
     CHECK(of("up = \"camera\"").up == Up::Camera && of("up = \"camera\"").upGiven && !of("up = \"camera\"").upPath);
     CHECK(!none.vr.centred && of("centred = true").centred && !of("centred = false").centred);
+    CHECK(none.vr.glass.empty());
+    const p::Vr scoped = of("glass = [\"Game.Gun.scoped\", \"Game.Player.aims\"]");
+    CHECK(scoped.glass.size() == 2 && scoped.glass[0].text == "Game.Gun.scoped" && scoped.glass[1].text == "Game.Player.aims");
+    Refuses(kGame + "[vr]\nglass = 3\n", "glass");
     // What [vr] up says goes before a [[camera_yaw]] gate.
     CHECK(!p::CameraSaysUp(none.vr, false) && p::CameraSaysUp(none.vr, true));
     CHECK(!p::CameraSaysUp(of("up = \"world\""), true) && !p::CameraSaysUp(path, true));

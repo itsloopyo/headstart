@@ -584,7 +584,7 @@ the eyes see. The log says when a game works out such a view and from where. Lea
 what to lock on to, to use or to see an enemy by that frustum, for the same reason.
 
 Zoom in a headset magnifies inside the scope only. The world round it stays as wide as the lenses have it.
-In an Unreal 4 or 5 game `glass` in `[vr]` lists paths, and while all of
+In an Unreal 4 or 5 game, or a Unity one, `glass` in `[vr]` lists paths, and while all of
 them read true the player looks through a scope, binoculars or a visor's zoom. It has to be false at the hip, so it
 includes the path that says the sights are up. A round glass 30 degrees across, 1 m away, then stands over what the
 clean aim meets, and shows it as many times larger as the game's own field of view says. The shot lands on the dot in
@@ -599,6 +599,8 @@ has the engine draw one more view, `GlassPixels` square and `GlassLens` wide, fr
 where each eye sees the glass (`GlassAt`, handed to `Headset::GlassAt` in place of the aim's mark), and hands the picture
 to `Headset::Show` with the eyes. The publishers draw it into both eyes, so the app needs to know nothing of it. In
 Unreal 4 and 5 the extra view is a `SceneCapture2D` (`scope_capture.cpp`).
+In Unity the game's own cameras draw a third time, after both eyes, without the ones that draw the held gun or lay something over the picture, and without
+the HUD (`DrawGlass` in `Seams/Vr.cs` and in `vr.cpp`). A game whose module puts the picture together itself has no glass.
 
 ## Where everything is
 

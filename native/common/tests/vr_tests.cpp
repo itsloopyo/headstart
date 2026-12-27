@@ -10,6 +10,7 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -248,6 +249,25 @@ void TestUnity() {
                                                   unity::Times({std::sin(20 * kDeg), 0, 0, std::cos(20 * kDeg)}, {0, 0, std::sin(10 * kDeg), std::cos(10 * kDeg)}));
     const unity::Quaternion level = unity::Level(camera, {0, 2, 0});
     CHECK(at(unity::Turned(level, ahead), 1, 0, 0) && at(unity::Turned(level, above), 0, 1, 0));
+    // The glass is 1 m ahead of the head on the shot's line however the head is turned, and upright by the camera.
+    for (const float scale : {1.0f, 2.5f}) {
+        for (const float yaw : {0.0f, 25.0f, -60.0f}) {
+            const float h = yaw * kDeg / 2;
+            const unity::Quaternion turned = unity::Times(level, {0, std::sin(h), 0, std::cos(h)});
+            const unity::Vector3 side = unity::Turned(turned, {0.03f * scale, 0, 0}), head{4, 5, 6}, way = unity::Turned(camera, ahead);
+            const unity::Placed eyes[2]{{{head.x - side.x, head.y - side.y, head.z - side.z}, turned}, {{head.x + side.x, head.y + side.y, head.z + side.z}, turned}};
+            const auto glass = unity::GlassAt(eyes, {head.x + way.x * 30, head.y + way.y * 30, head.z + way.z * 30}, camera, scale);
+            for (int i = 0; i < 2; ++i) {
+                const auto world = [&](const uht::vr::Vec& v) { return unity::Turned(turned, {v[0] * scale, v[1] * scale, -v[2] * scale}); };
+                const unity::Vector3 m = world(glass[i].middle), u = world(glass[i].up), r = world(glass[i].right);
+                const unity::Vector3 up = unity::Turned(camera, above), right = unity::Turned(camera, {1, 0, 0});
+                const float radius = std::tan(15 * kDeg) * scale;
+                CHECK(glass[i].shown && at({eyes[i].position.x + m.x - head.x, eyes[i].position.y + m.y - head.y, eyes[i].position.z + m.z - head.z}, way.x * scale, way.y * scale, way.z * scale));
+                CHECK(at(u, up.x * radius, up.y * radius, up.z * radius) && at(r, right.x * radius, right.y * radius, right.z * radius));
+            }
+            CHECK(!unity::GlassAt(eyes, head, camera, scale)[0].shown);
+        }
+    }
     // On the side of a planet, and under it: upright there, and ahead is where the camera looks along the ground.
     for (const unity::Vector3 up : {unity::Vector3{0, 0, -1}, unity::Vector3{0, -1, 0}, unity::Vector3{0, 0.6f, 0.8f}}) {
         const unity::Quaternion there = unity::Level(camera, up);
@@ -1590,6 +1610,12 @@ void TestUnityFrames12() {
     const auto driving = frames::Body(InUnity(About(1, 40)), {0, 1, 0}, false);
     CHECK(SameTurn({driving.x, driving.y, driving.z, driving.w}, About(1, 40)));
 
+    // Four times as large as at the hip, and then none.
+    CHECK(frames::GlassField(60, false, false, 60) == 0);
+    const float field = frames::GlassField(2 * std::atan(std::tan(30 * kDeg) / 4) / kDeg, true, false, 60);
+    CHECK(Near(std::tan(field / 2 * kDeg), std::tan(15 * kDeg) / 4, 1e-4) && frames::GlassPixels() >= 256);
+    CHECK(frames::GlassField(60, false, false, 60) == 0);
+
     // A menu.
     frames::Events()(frames::Flat());
     CHECK(faces(40, 40));
@@ -1625,8 +1651,29 @@ void TestUnityFrames12() {
         frames::Events()(frames::World(eyes, nullptr, false, {}));
         CHECK(present(0) && block.After(shown) && U64(block.at, 48) == id && U64(block.at, 40) == hudId);
     };
+    // Glass goes out with its own frame and no other.
+    ID3D12Resource* const inGlass = frames::MakeGlass12(any.Get(), 64);
+    CHECK(inGlass->GetDesc().Width == 64 && inGlass->GetDesc().Height == 64);
+    game.Paint(inGlass, Image(64, 64, {250, 120, 0}), D3D12_RESOURCE_STATE_COMMON, false);
+    const auto glassy = [&] {
+        const Image i = open(24);
+        for (int x = 0; x < i.w; ++x)
+            if (Same(i.At(x, kH / 2 - 8), {250, 120, 0}, 3)) return true;
+        return false;
+    };
+    for (const bool through : {true, false}) {
+        CHECK(look(through ? 13 : 14));
+        const unity::Placed at = frames::Place(0, {}, kNoTurn, {}, 1);
+        frames::Place(1, {}, kNoTurn, {}, 1);
+        const unity::Vector3 way = unity::Turned(at.rotation, {0, 0, 1});
+        if (through) frames::Magnify(inGlass, at.rotation, {way.x * 30, way.y * 30, way.z * 30});
+        const std::uint64_t shown = U64(block.at, 32);
+        frames::Events()(frames::World(eyes, nullptr, true, {way.x * 30, way.y * 30, way.z * 30}));
+        CHECK(present(0) && block.After(shown) && glassy() == through);
+    }
+    frames::FreeGlass12();
     lookAt(false, 15, below);
-    goesOut(15, 12);
+    goesOut(15, 14);
     CHECK(is(below));
     lookAt(false, 16, left);
     CHECK(is(below));
@@ -1723,6 +1770,56 @@ void TestUnseenFrames12() {
     CHECK(look() == -1 && !frames::Showing());
 }
 
+void TestUnityFrames11() {
+    std::printf("-- a Unity game's frames on Direct3D 11\n");
+    namespace frames = uht::unity::vr_frames;
+    Gpu game, headset;
+    App app(GetCurrentProcessId());
+    frames::Seen seen{};
+    const auto look = [&](std::uint64_t id) {
+        app.Write(1, id);
+        const Pose straight{{}, {0, 0, 0, 1}};
+        app.Put(24, straight);
+        app.Put(52, Eye{straight, {-55 * kDeg, 40 * kDeg, 0.8f, -0.8f}});
+        app.Put(96, Eye{straight, {-40 * kDeg, 55 * kDeg, 0.8f, -0.8f}});
+        return frames::Look(false, false, &seen) == 1 && seen.id == static_cast<std::int64_t>(id);
+    };
+    frames::Begin({[] { ++g_stoodAside; }, [] { ++g_composed; }});
+    CHECK(!look(1) && look(2));
+    const auto left = game.Texture(Image(kW, kH, kRed)), right = game.Texture(Image(kW, kH, kBlue));
+    const auto inGlass = game.Texture(Image(64, 64, {250, 120, 0}));
+    const auto screen = game.Texture(Image(kW, kH, {50, 0, 0, 255}));
+    ComPtr<ID3D11RenderTargetView> bound;
+    CHECK(SUCCEEDED(game.device->CreateRenderTargetView(screen.Get(), nullptr, &bound)));
+    game.context->OMSetRenderTargets(1, bound.GetAddressOf(), nullptr);
+    frames::Start(left.Get(), true, false);
+    CHECK(!frames::Direct3D12());
+
+    std::optional<Shown> block;
+    for (const bool through : {false, true, false}) {
+        CHECK(look(through ? 6 : 5));
+        const unity::Placed at = frames::Place(0, {}, kNoTurn, {}, 1);
+        frames::Place(1, {}, kNoTurn, {}, 1);
+        const unity::Vector3 way = unity::Turned(at.rotation, {0, 0, 1});
+        const unity::Vector3 aim{way.x * 30, way.y * 30, way.z * 30};
+        if (through) frames::Magnify(inGlass.Get(), at.rotation, aim);
+        const std::uint64_t shown = block ? U64(block->at, 32) : 0;
+        frames::Events()(frames::World(left.Get(), right.Get(), true, aim));
+        if (!block) block.emplace();
+        CHECK(block->After(shown) && U64(block->at, 48) == (through ? 6u : 5u));
+        ComPtr<ID3D11Texture2D> picture;
+        CHECK(SUCCEEDED(headset.device->OpenSharedResource(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(U64(block->at, 24))), IID_PPV_ARGS(&picture))));
+        const Image both = headset.Read(picture.Get());
+        std::array<bool, 2> glassy{};
+        for (int x = 0; x < both.w; ++x)
+            if (Same(both.At(x, kH / 2 - 4), {250, 120, 0}, 3)) glassy[static_cast<std::size_t>(x >= kW)] = true;
+        CHECK(glassy[0] == through && glassy[1] == through);
+        CHECK(Same(both.At(1, 1), kRed) && Same(both.At(kW * 2 - 2, 1), kBlue));
+    }
+    frames::Events()(frames::End());
+    CHECK(!frames::Showing() && game.Complaints() == 0 && headset.Complaints() == 0);
+}
+
 void TestUnityFrames9() {
     std::printf("-- a Unity game's frames on Direct3D 9\n");
     if (uht::test::SkippedUnderWine("it has no Direct3D 9 on Direct3D 12")) return;
@@ -1796,15 +1893,51 @@ void TestUnityFrames9() {
     frames::Events()(frames::Flat());
     CHECK(block.After(2) && U64(block.at, 48) == 0 && Same(open(24).At(9, 9), {150, 0, 0}));
 
+    // Glass, which comes with its own frame, a call late, and with no other.
+    ComPtr<IDirect3DTexture9> inGlass;
+    CHECK(SUCCEEDED(device->CreateTexture(64, 64, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &inGlass, nullptr)));
+    ComPtr<IDirect3DSurface9> inside;
+    inGlass->GetSurfaceLevel(0, &inside);
+    onto(inside.Get(), Image(64, 64, {250, 120, 0}));
+    const auto glassy = [&] {
+        const Image i = open(24);
+        for (int x = 0; x < i.w; ++x)
+            if (Same(i.At(x, kH / 2 - 8), {250, 120, 0}, 3)) return true;
+        return false;
+    };
+    CHECK(look(20));
+    const unity::Placed left = frames::Place(0, {}, kNoTurn, {}, 1);
+    frames::Place(1, {}, kNoTurn, {}, 1);
+    const unity::Vector3 ahead = unity::Turned(left.rotation, {0, 0, 1});
+    frames::Magnify(inGlass.Get(), left.rotation, {ahead.x * 30, ahead.y * 30, ahead.z * 30});
+    screen(50);
+    std::uint64_t shown = U64(block.at, 32);
+    frames::Events()(frames::World(eyes[0].Get(), eyes[1].Get(), true, {ahead.x * 30, ahead.y * 30, ahead.z * 30}));
+    CHECK(block.After(shown) && !glassy());
+    shown = U64(block.at, 32);
+    drawn(21, 50);
+    CHECK(block.After(shown) && U64(block.at, 48) == 20 && glassy());
+    shown = U64(block.at, 32);
+    drawn(22, 50);
+    CHECK(block.After(shown) && U64(block.at, 48) == 21 && !glassy());
+    inside.Reset();
+    inGlass.Reset();
+    shown = U64(block.at, 32);
+    screen(150);
+    frames::Events()(frames::Flat());
+    CHECK(block.After(shown) && U64(block.at, 48) == 22);
+
     // While the device is lost nothing goes out, and it is no failure.
-    drawn(7, 50);
-    CHECK(block.After(3));
+    shown = U64(block.at, 32);
+    drawn(23, 50);
+    CHECK(block.After(shown));
+    shown = U64(block.at, 32);
     for (const auto from : {uht::test::LostDevice::From::Start, uht::test::LostDevice::From::Read}) {
         {
             const uht::test::LostDevice lost(device, from);
-            drawn(8, 50);
+            drawn(24, 50);
         }
-        CHECK(U64(block.at, 32) == 4 && look(9));
+        CHECK(U64(block.at, 32) == shown && look(25));
     }
 
     // The game's Reset fails while anything of ours is left in video memory.
@@ -1831,6 +1964,10 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc > 1 && std::strcmp(argv[1], "d3d12-unseen") == 0) {
         Run("TestUnseenFrames12", TestUnseenFrames12);
+        return uht::test::Tally();
+    }
+    if (argc > 1 && std::strcmp(argv[1], "d3d11") == 0) {
+        Run("TestUnityFrames11", TestUnityFrames11);
         return uht::test::Tally();
     }
     if (argc > 1 && std::strcmp(argv[1], "d3d9") == 0) {

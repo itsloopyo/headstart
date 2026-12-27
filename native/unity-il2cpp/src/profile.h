@@ -214,6 +214,9 @@ struct Vr {
     std::optional<MemberPath> upPath;
     // Each eye looks at the middle of its picture, for shaders of the game's that take it for so.
     bool centred = false;
+    // While all of these read true the player looks through a scope or binoculars, and what is in it is magnified. False at
+    // the hip.
+    std::vector<MemberPath> glass;
 };
 
 // [widescreen]: the bars the game draws itself to hold its picture to one aspect. Each path reads

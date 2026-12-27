@@ -54,6 +54,14 @@ void CanvasOnPanelFor(const Vector3* eye, const Vector3* from, const Quaternion*
 
 void LensOf(const vr::Edges* edges, float nearPlane, float farPlane, std::array<float, 16>* matrix) { *matrix = vr::Projection(*edges, nearPlane, farPlane); }
 
+float GlassField(float field, std::uint8_t through, std::uint8_t aiming, float setting) {
+    return frames::GlassField(field, through != 0, aiming != 0, setting);
+}
+
+int GlassPixels() { return frames::GlassPixels(); }
+
+void Magnify(IUnknown* picture, const Quaternion* clean, const Vector3* aim) { frames::Magnify(picture, *clean, *aim); }
+
 void* Events() { return reinterpret_cast<void*>(frames::Events()); }
 
 int World(IUnknown* left, IUnknown* right, std::uint8_t aimed, const Vector3* aim) { return frames::World(left, right, aimed != 0, *aim); }
@@ -63,6 +71,15 @@ int Flat() { return frames::Flat(); }
 int End() { return frames::End(); }
 
 // Null, with the reason in the log, when Direct3D refuses it.
+void* MakeGlass12(ID3D12Resource* like, int size) {
+    try {
+        return frames::MakeGlass12(like, size);
+    } catch (const std::exception& e) {
+        log::Line("vr: %s", e.what());
+        return nullptr;
+    }
+}
+
 void* MakeEyes12(ID3D12Resource* like, int width, int height) {
     try {
         return frames::MakeEyes12(like, width, height);
@@ -73,6 +90,8 @@ void* MakeEyes12(ID3D12Resource* like, int width, int height) {
 }
 
 void FreeEyes12() { frames::FreeEyes12(); }
+
+void FreeGlass12() { frames::FreeGlass12(); }
 
 }  // namespace
 
@@ -87,12 +106,17 @@ void Register(const mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::SightOf", reinterpret_cast<const void*>(&SightOf));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::CanvasOnPanel", reinterpret_cast<const void*>(&CanvasOnPanelFor));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::LensOf", reinterpret_cast<const void*>(&LensOf));
+    api.add_internal_call("UniversalHeadTracking.Unity.Vr::GlassField", reinterpret_cast<const void*>(&GlassField));
+    api.add_internal_call("UniversalHeadTracking.Unity.Vr::GlassPixels", reinterpret_cast<const void*>(&GlassPixels));
+    api.add_internal_call("UniversalHeadTracking.Unity.Vr::Magnify", reinterpret_cast<const void*>(&Magnify));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Events", reinterpret_cast<const void*>(&Events));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::World", reinterpret_cast<const void*>(&World));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Flat", reinterpret_cast<const void*>(&Flat));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::End", reinterpret_cast<const void*>(&End));
     api.add_internal_call("UniversalHeadTracking.Unity.EyePictures::MakeEyes12", reinterpret_cast<const void*>(&MakeEyes12));
     api.add_internal_call("UniversalHeadTracking.Unity.EyePictures::FreeEyes12", reinterpret_cast<const void*>(&FreeEyes12));
+    api.add_internal_call("UniversalHeadTracking.Unity.EyePictures::MakeGlass12", reinterpret_cast<const void*>(&MakeGlass12));
+    api.add_internal_call("UniversalHeadTracking.Unity.EyePictures::FreeGlass12", reinterpret_cast<const void*>(&FreeGlass12));
 }
 
 }  // namespace uht::unity::vr_calls

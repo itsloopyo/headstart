@@ -190,7 +190,7 @@ void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resour
     }
 }
 
-void Headset::Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3DSurface9* eyes, int slot) {
+void Headset::Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3DSurface9* eyes, int slot, IDirect3DSurface9* magnified) {
     try {
         shows_ = true;
         view::PresentUnsynced(true);
@@ -202,7 +202,7 @@ void Headset::Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3
         }
         if (publisher9_ && publisher9_->Device() != device) publisher9_.reset();
         if (!publisher9_) publisher9_ = std::make_unique<vr::PublisherD3D9>(device, D3D_DRIVER_TYPE_HARDWARE, reader_);
-        publisher9_->Show(picture, {screen, {eyes, nullptr}});
+        publisher9_->Show(picture, {screen, {eyes, nullptr}, eyes ? magnified : nullptr});
     } catch (const std::exception& e) {
         publisher9_.reset();
         // It can be lost in the middle of a frame.

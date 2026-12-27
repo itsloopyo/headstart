@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "unity_frame.h"
+#include "vr/vr_glass.h"
 #include "vr/vr_math.h"
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_view.h"
@@ -83,6 +84,28 @@ inline std::array<vr::Mark, 2> AimMarks(const Placed (&eyes)[2], const Vector3& 
     std::array marks{MarkOn(eyes[0], at), MarkOn(eyes[1], at)};
     for (auto& mark : marks) mark.opacity = opacity;
     return marks;
+}
+
+// The glass before the aim, as each eye has it. `aimed` is a point the shot goes to and `clean` the way the game's camera is
+// turned, by which the picture in the glass is upright.
+inline std::array<vr::Glass, 2> GlassAt(const Placed (&eyes)[2], const Vector3& aimed, const Quaternion& clean, float scale) {
+    const auto &a = eyes[0].position, &b = eyes[1].position;
+    const Vector3 head{(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2};
+    const Vector3 to{aimed.x - head.x, aimed.y - head.y, aimed.z - head.z};
+    const float away = std::hypot(to.x, to.y, to.z);
+    if (!(away > 0.01f * scale)) return {};
+    std::array<vr::Glass, 2> glass;
+    for (std::size_t i = 0; i < 2; ++i) {
+        const Placed& eye = eyes[i];
+        const Quaternion back{-eye.rotation.x, -eye.rotation.y, -eye.rotation.z, eye.rotation.w};
+        const auto seen = [&](const Vector3& v, float by) {
+            const Vector3 t = Turned(back, v);
+            return vr::Vec{t.x / by, t.y / by, -t.z / by};
+        };
+        glass[i] = vr::GlassAt(seen({eye.position.x - head.x, eye.position.y - head.y, eye.position.z - head.z}, scale), seen(to, away),
+                               seen(Turned(clean, {1, 0, 0}), 1), seen(Turned(clean, {0, 1, 0}), 1));
+    }
+    return glass;
 }
 
 // The vertical field of view, in degrees, of a camera that looks straight ahead and has all of the eye's

@@ -549,7 +549,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             TomlTable t = r.Table(doc, "vr");
             if (t == null) return;
-            r.OnlyKeys(t, "[vr]", "scale", "up", "centred", "without", "carried", "ground");
+            r.OnlyKeys(t, "[vr]", "scale", "up", "centred", "glass", "without", "carried", "ground");
             if (t["scale"] is string) p.Vr.ScalePath = r.Path(t, "scale");
             else p.Vr.Scale = r.Number(t, "scale", p.Vr.Scale);
             if (!(p.Vr.Scale > 0)) r.Fail("[vr] scale must be above 0");
@@ -558,6 +558,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             if (p.Vr.Up == VrUp.Path) p.Vr.UpPath = r.Path(t, "up");
             p.Vr.UpGiven = up != null;
             p.Vr.Centred = r.Bool(t, "centred", false);
+            p.Vr.Glass = r.Paths(t, "glass");
             p.Vr.Without = r.Paths(t, "without");
             p.Vr.Carried = r.Paths(t, "carried");
             p.Vr.Ground = r.Path(t, "ground");

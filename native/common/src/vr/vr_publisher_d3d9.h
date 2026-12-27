@@ -21,6 +21,8 @@ public:
         IDirect3DSurface9* screen = nullptr;
         // As Drawn::eyes and Drawn::together have them; none in a frame with no world.
         IDirect3DSurface9* eyes[2]{};
+        // As Drawn::magnified.
+        IDirect3DSurface9* magnified = nullptr;
     };
 
     // Throws std::runtime_error naming what Direct3D refused, as Show does.

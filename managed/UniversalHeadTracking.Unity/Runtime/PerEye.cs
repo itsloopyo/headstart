@@ -11,7 +11,8 @@ namespace UniversalHeadTracking.Unity.Runtime
 {
     /// <summary>
     /// [stereo] per_eye: the fields in which a component on a camera of the scene keeps its last picture and where it was
-    /// seen from. The left eye goes on from what the game has there, and the right eye from a set of its own.
+    /// seen from. The left eye goes on from what the game has there, and the right eye and what is seen through a glass each from
+    /// a set of their own.
     /// </summary>
     internal sealed class PerEye
     {
@@ -26,6 +27,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         private readonly TypeIndex _types;
         private readonly List<Kind> _kinds = new List<Kind>();
         private readonly List<OwnFields> _rights = new List<OwnFields>();
+        private readonly List<OwnFields> _glasses = new List<OwnFields>();
         private bool _found;
 
         public PerEye(List<string> fields, TypeIndex types)
@@ -42,15 +44,24 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         /// <summary>The right eye is about to be drawn by `cameras`.</summary>
-        public void TakeRight(List<Camera> cameras)
+        public void TakeRight(List<Camera> cameras) => Take(cameras, _rights, "each eye");
+
+        /// <summary>Both eyes are drawn, and `cameras` are about to draw what is seen through a glass.</summary>
+        public void TakeGlass(List<Camera> cameras)
+        {
+            GiveBack();
+            Take(cameras, _glasses, "the glass");
+        }
+
+        private void Take(List<Camera> cameras, List<OwnFields> sets, string what)
         {
             if (_kinds.Count == 0) return;
             if (!_found) Find();
-            for (int i = _rights.Count - 1; i >= 0; i--)
+            for (int i = sets.Count - 1; i >= 0; i--)
             {
-                if (!MemberPath.IsNull(_rights[i].On)) continue;
-                Release(_rights[i]);
-                _rights.RemoveAt(i);
+                if (!MemberPath.IsNull(sets[i].On)) continue;
+                Release(sets[i]);
+                sets.RemoveAt(i);
             }
             foreach (Kind kind in _kinds)
             {
@@ -59,37 +70,42 @@ namespace UniversalHeadTracking.Unity.Runtime
                 {
                     Component on = c == null ? null : c.GetComponent(kind.Type);
                     if (on == null) continue;
-                    OwnFields right = null;
-                    foreach (OwnFields r in _rights)
+                    OwnFields own = null;
+                    foreach (OwnFields s in sets)
                     {
-                        if (ReferenceEquals(r.On, on)) right = r;
+                        if (ReferenceEquals(s.On, on)) own = s;
                     }
-                    if (right == null)
+                    if (own == null)
                     {
-                        _rights.Add(right = new OwnFields(on, kind.Fields));
-                        Log.Line("stereo: [stereo] per_eye: " + kind.Name + " on camera " + c.name + " has its " + string.Join(", ", kind.Names.ToArray()) + " for each eye");
+                        sets.Add(own = new OwnFields(on, kind.Fields));
+                        Log.Line("stereo: [stereo] per_eye: " + kind.Name + " on camera " + c.name + " has its " + string.Join(", ", kind.Names.ToArray()) + " for " + what);
                     }
-                    right.Swap();
+                    own.Swap();
                 }
             }
         }
 
-        /// <summary>The right eye is drawn, or what drew it threw.</summary>
+        /// <summary>What the last set was taken for is drawn, or what drew it threw.</summary>
         public void GiveBack()
         {
-            foreach (OwnFields r in _rights)
+            foreach (List<OwnFields> sets in new[] { _rights, _glasses })
             {
-                if (r.Put) r.Swap();
+                foreach (OwnFields s in sets)
+                {
+                    if (s.Put) s.Swap();
+                }
             }
         }
 
         /// <summary>No eye is drawn any more.</summary>
         public void Drop()
         {
-            if (_rights.Count == 0) return;
             GiveBack();
-            foreach (OwnFields r in _rights) Release(r);
-            _rights.Clear();
+            foreach (List<OwnFields> sets in new[] { _rights, _glasses })
+            {
+                foreach (OwnFields s in sets) Release(s);
+                sets.Clear();
+            }
         }
 
         private void Find()
@@ -107,10 +123,10 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
         }
 
-        // The game's code made them for the right eye, and nothing else knows of them.
-        private static void Release(OwnFields right)
+        // The game's code made them for that picture, and nothing else knows of them.
+        private static void Release(OwnFields own)
         {
-            foreach (object value in right.Values)
+            foreach (object value in own.Values)
             {
                 if (value is Array all)
                 {

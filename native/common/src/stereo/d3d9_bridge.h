@@ -18,8 +18,9 @@ namespace uht::stereo {
 // device.
 class BridgeD3D9 {
 public:
-    // What one frame has at the most: its screen or both eyes in one, or the screen and each eye.
-    static constexpr std::size_t kPictures = 3;
+    // What one frame has at the most: its screen or both eyes in one, or the screen, each eye and what is
+    // seen through a glass.
+    static constexpr std::size_t kPictures = 4;
 
     // Whether red and blue have changed places in the pictures it gets (CompositorD3D9::Wide), and are to come out right.
     enum class Order { Theirs, RedLast };

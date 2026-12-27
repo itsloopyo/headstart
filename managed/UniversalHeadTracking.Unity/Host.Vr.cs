@@ -149,12 +149,14 @@ namespace UniversalHeadTracking.Unity
             _rig.LeanNearClip = 0f;
             var lean = new HeadPose { X = head.x, Y = head.y, Z = head.z };
             if (_settings.CollisionEnabled) lean = one.Lean.Collide(lean, _rig.Camera, Engine.UnscaledDeltaTime);
-            Vector3 aim = _aim.Marks ? _aim.VrPoint(from, rotation * Vector3.forward, scale) : Vector3.zero;
+            float field = GlassField();
+            Vector3 aim = _aim.Marks || field > 0f ? _aim.VrPoint(from, rotation * Vector3.forward, scale) : Vector3.zero;
+            Vr.Glass? glass = field > 0f ? new Vr.Glass { From = from, Turn = rotation, Field = field, Aim = aim } : (Vr.Glass?)null;
             bool drew;
             _drawsEyes = true;
             try
             {
-                drew = _vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, _scopes.RunWaiting);
+                drew = _vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, glass, _scopes.RunWaiting);
             }
             finally
             {
@@ -164,6 +166,26 @@ namespace UniversalHeadTracking.Unity
             // Only now is the HUD's panel where the next frame has it, which the game's scripts lay their marks out for before
             // the host runs again.
             _rig.Hold();
+        }
+
+        // 0 where the player looks through no glass.
+        private float GlassField()
+        {
+            if (_profile.Vr.Glass.Count == 0) return 0f;
+            bool through;
+            float hip;
+            try
+            {
+                through = _gates.AllTruthy(_profile.Vr.Glass);
+                hip = (float)ZoomBase();
+            }
+            catch (Exception e)
+            {
+                // The game's own code, which the paths call.
+                if (_logged.Add("vr glass")) Log.Line("vr: [vr] glass or [zoom] base threw " + (e.InnerException ?? e) + "; nothing is magnified while it does");
+                return 0f;
+            }
+            return Vr.GlassField(_rig.Camera.fieldOfView, through, _rig.FovAiming, hip);
         }
 
         // [players]: another one's view is on the screen beside player one's.

@@ -517,6 +517,9 @@ namespace UniversalHeadTracking.Unity.Profiles
         public bool UpGiven;
         /// <summary>centred: each eye looks at the middle of its picture, for shaders of the game's that take it for so.</summary>
         public bool Centred;
+        /// <summary>glass: while all of these read true the player looks through a scope or binoculars, and what is in it is
+        /// magnified. False at the hip.</summary>
+        public List<MemberPath> Glass = new List<MemberPath>();
         /// <summary>without: the game's own components that are off inside a headset only.</summary>
         public List<MemberPath> Without = new List<MemberPath>();
         /// <summary>carried: while one of these holds the game turns the player's camera itself, as a craft or a cutscene does, and the

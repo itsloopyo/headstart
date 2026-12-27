@@ -155,7 +155,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             return metres * CmPerM <= g.MaxCm && degrees <= g.MaxDeg;
         }
 
-        private bool AllTruthy(List<MemberPath> paths)
+        internal bool AllTruthy(List<MemberPath> paths)
         {
             if (paths.Count == 0) return false;
             foreach (MemberPath p in paths)

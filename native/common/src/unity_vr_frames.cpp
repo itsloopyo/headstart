@@ -9,6 +9,7 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <exception>
 #include <memory>
@@ -43,6 +44,8 @@ struct Frame {
     // Unity's own, which outlive the event: it lets go of them on the same thread, after it.
     IUnknown* textures[2]{};
     std::array<vr::Mark, 2> marks{};
+    IUnknown* magnified = nullptr;
+    std::array<vr::Glass, 2> glass{};
     bool world = false;
     bool linear = false, alphaSquared = false;
 };
@@ -79,6 +82,8 @@ vr::AimLimits g_aimLimits;
 Vector3 g_aimFrom{};
 float g_aimScale = 1;
 vr::AimDepth g_aimDepth;
+vr::Zoom g_zoom;
+vr::GlassDepth g_glassDepth;
 int g_next = 0;
 // The writing of the View that the last picture was drawn from.
 std::uint32_t g_drawn = 0;
@@ -103,8 +108,9 @@ struct Spent {
     ComPtr<ID3D12Resource> texture;
     std::uint64_t goesAt;
 };
-std::mutex g_eyesLock;  // guards the three below
+std::mutex g_eyesLock;  // guards the four below
 ComPtr<ID3D12Resource>& g_eyes12 = *new ComPtr<ID3D12Resource>;
+ComPtr<ID3D12Resource>& g_glass12 = *new ComPtr<ID3D12Resource>;
 std::vector<Spent>& g_spent = *new std::vector<Spent>;
 std::uint64_t g_presents = 0;
 
@@ -141,6 +147,7 @@ D Told(const Frame& frame) {
     for (int eye = 0; eye < 2; ++eye) {
         drawn.fov[eye] = frame.view.eyes[eye].fov;
         drawn.marks[eye] = frame.marks[eye];
+        drawn.glass[eye] = frame.glass[eye];
     }
     return drawn;
 }
@@ -166,6 +173,7 @@ void Show(const Frame& frame) {
     drawn.screen = screen.Get();
     drawn.eyeBehind = frame.world;
     for (int eye = 0; frame.world && eye < 2; ++eye) drawn.eyes[eye] = static_cast<ID3D11Texture2D*>(frame.textures[eye]);
+    if (frame.world) drawn.magnified = static_cast<ID3D11Texture2D*>(frame.magnified);
     g_publisher->Show(drawn);
     TakePace();
 }
@@ -192,12 +200,14 @@ void Show9(const Frame& frame) {
         d3d9_reset::Listen(g_device9, &BeforeReset9);
         g_publisher9 = new vr::PublisherD3D9(g_device9, g_bridgeOn, g_reader);
     }
-    ComPtr<IDirect3DSurface9> screen, eyes[2];
+    ComPtr<IDirect3DSurface9> screen, eyes[2], magnified;
     if (FAILED(g_device9->GetRenderTarget(0, &screen))) throw std::runtime_error("the game had no screen bound where its frame was to be taken");
     stereo::d3d9::RefuseWithoutAlpha(screen.Get());
     for (int eye = 0; frame.world && eye < 2; ++eye)
         if (FAILED(static_cast<IDirect3DTexture9*>(frame.textures[eye])->GetSurfaceLevel(0, &eyes[eye]))) throw std::runtime_error("an eye's texture has no picture");
-    g_publisher9->Show(Told<vr::Drawn>(frame), {screen.Get(), {eyes[0].Get(), eyes[1].Get()}});
+    if (frame.world && frame.magnified && FAILED(static_cast<IDirect3DTexture9*>(frame.magnified)->GetSurfaceLevel(0, &magnified)))
+        throw std::runtime_error("the glass' texture has no picture");
+    g_publisher9->Show(Told<vr::Drawn>(frame), {screen.Get(), {eyes[0].Get(), eyes[1].Get()}, magnified.Get()});
     TakePace();
 }
 
@@ -263,6 +273,16 @@ vr::Edges EdgesOf(int eye) {
 void Spend(ComPtr<ID3D12Resource>& texture) {
     if (texture) g_spent.push_back({std::move(texture), g_presents + kPresentsOnTheWay});
     texture.Reset();
+}
+
+ID3D12Resource* Make12(ComPtr<ID3D12Resource>& in, ID3D12Resource* like, int width, int height) {
+    ComPtr<ID3D12Device> device;
+    if (FAILED(like->GetDevice(IID_PPV_ARGS(&device)))) throw std::runtime_error("a texture of the game's has no Direct3D 12 device");
+    ComPtr<ID3D12Resource> made = stereo::MakeEyes(device.Get(), static_cast<UINT>(width), static_cast<UINT>(height), like->GetDesc().Format);
+    const std::lock_guard<std::mutex> hold(g_eyesLock);
+    Spend(in);
+    in = made;
+    return made.Get();
 }
 
 }  // namespace
@@ -358,16 +378,35 @@ OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion&
 
 EventFn Events() { return &Event; }
 
+float GlassField(float field, bool through, bool aiming, float setting) {
+    const double times = g_zoom.Update(field, through, aiming, NowMs(), setting);
+    return times > 1 ? 2 * std::atan(vr::GlassLens(times)) * 57.29577951f : 0;
+}
+
+int GlassPixels() { return vr::GlassPixels(g_frame.view); }
+
+void Magnify(IUnknown* picture, const Quaternion& clean, const Vector3& aim) {
+    const Vector3 ray{aim.x - g_aimFrom.x, aim.y - g_aimFrom.y, aim.z - g_aimFrom.z};
+    const float along = std::hypot(ray.x, ray.y, ray.z);
+    if (!(along > 0)) return;
+    const float part = g_glassDepth.Update(along / g_aimScale, NowMs()) * g_aimScale / along;
+    g_frame.glass = GlassAt(g_frame.eyes, {g_aimFrom.x + ray.x * part, g_aimFrom.y + ray.y * part, g_aimFrom.z + ray.z * part}, clean, g_aimScale);
+    if (g_frame.glass[0].shown) g_frame.magnified = picture;
+}
+
 int World(IUnknown* left, IUnknown* right, bool aimed, const Vector3& aim) {
     g_frame.world = true;
     g_frame.textures[0] = left;
     g_frame.textures[1] = right;
-    if (aimed) g_frame.marks = AimMarks(g_frame.eyes, g_aimFrom, aim, g_aimScale, g_aimDepth, NowMs());
+    if (aimed && !g_frame.magnified) g_frame.marks = AimMarks(g_frame.eyes, g_aimFrom, aim, g_aimScale, g_aimDepth, NowMs());
     else {
         g_frame.marks = {};
         g_aimDepth = {};
     }
-    return Queue();
+    const int at = Queue();
+    g_frame.magnified = nullptr;
+    g_frame.glass = {};
+    return at;
 }
 
 int Flat() {
@@ -380,18 +419,19 @@ int Flat() {
 int End() { return kEnd; }
 
 ID3D12Resource* MakeEyes12(ID3D12Resource* like, int width, int height) {
-    ComPtr<ID3D12Device> device;
-    if (FAILED(like->GetDevice(IID_PPV_ARGS(&device)))) throw std::runtime_error("a texture of the game's has no Direct3D 12 device");
-    ComPtr<ID3D12Resource> made = stereo::MakeEyes(device.Get(), static_cast<UINT>(width) * 2, static_cast<UINT>(height), like->GetDesc().Format);
-    const std::lock_guard<std::mutex> hold(g_eyesLock);
-    Spend(g_eyes12);
-    g_eyes12 = made;
-    return made.Get();
+    return Make12(g_eyes12, like, width * 2, height);
 }
 
 void FreeEyes12() {
     const std::lock_guard<std::mutex> hold(g_eyesLock);
     Spend(g_eyes12);
+}
+
+ID3D12Resource* MakeGlass12(ID3D12Resource* like, int size) { return Make12(g_glass12, like, size, size); }
+
+void FreeGlass12() {
+    const std::lock_guard<std::mutex> hold(g_eyesLock);
+    Spend(g_glass12);
 }
 
 bool Showing() { return g_showing; }
@@ -420,6 +460,7 @@ bool Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* 
         drawn.screen = screen;
         if (frame->world) {
             drawn.eyes[0] = static_cast<ID3D12Resource*>(frame->textures[0]);
+            drawn.magnified = static_cast<ID3D12Resource*>(frame->magnified);
             drawn.together = true;
             drawn.eyeBehind = true;
         }

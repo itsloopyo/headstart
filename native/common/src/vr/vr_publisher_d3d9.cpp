@@ -12,11 +12,12 @@ PublisherD3D9::PublisherD3D9(IDirect3DDevice9* device, D3D_DRIVER_TYPE on, const
     : bridge_(device, on, stereo::BridgeD3D9::Order::Theirs), publisher_(bridge_.Device11(), view) {}
 
 void PublisherD3D9::Show(const Drawn& drawn, const Pictures& pictures) {
-    bridge_.Carry({pictures.screen, pictures.eyes[0], pictures.eyes[1]});
+    bridge_.Carry({pictures.screen, pictures.eyes[0], pictures.eyes[1], pictures.magnified});
     std::optional<Drawn> before = std::exchange(onItsWay_, drawn);
     if (!before) return;
     before->screen = bridge_.Picture(0);
     for (std::size_t eye = 0; eye < 2; ++eye) before->eyes[eye] = bridge_.Picture(1 + eye);
+    before->magnified = bridge_.Picture(3);
     publisher_.Show(*before);
 }
 

@@ -73,6 +73,9 @@ namespace UniversalHeadTracking.Unity
         private IntPtr _events;
         private Seen _seen;
         private bool _failed;
+        // What is seen through a glass was drawn with the eyes, and its Direct3D texture.
+        private Glass? _through;
+        private IntPtr _magnified;
 
         // native/unity vr_calls.cpp's Seen.
         private struct Seen
@@ -105,6 +108,17 @@ namespace UniversalHeadTracking.Unity
         {
             public Eye At;
             public Edges Edges;
+            public float Field;
+        }
+
+        /// <summary>
+        /// What the player looks at through a scope or binoculars: the world as the game's own camera sees it from `From`,
+        /// turned by `Turn`, `Field` degrees high and wide. The shot goes to `Aim`.
+        /// </summary>
+        public struct Glass
+        {
+            public Vector3 From, Aim;
+            public Quaternion Turn;
             public float Field;
         }
 
@@ -436,10 +450,11 @@ namespace UniversalHeadTracking.Unity
         /// Draws the scene from both eyes. The game's camera is at `from`, and the player's own room is turned by
         /// `level`; the head has moved `lean` from there in that frame. The game's units are `scale` to a metre. `eachEye` is what the
         /// game has to do anew for each, with its camera at that eye. False if the game took a camera away meanwhile,
-        /// and there are no two eyes to show.
+        /// and there are no two eyes to show. `glass` is what is seen through one, or null.
         /// </summary>
-        public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye)
+        public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Glass? glass, Action eachEye)
         {
+            _through = null;
             MatchTextures(rig);
             int width = _seen.Width, height = _seen.Height;
             try
@@ -494,11 +509,12 @@ namespace UniversalHeadTracking.Unity
                     eachEye();
                     _sayWhatMoved?.Invoke();
                     if (_composed) Composer.DrawScene(_eyes.Target(eye), width, height, FlatAt(eye, scale));
-                    else if (!DrawViews(rig, _eyes.Target(eye))) return false;
+                    else if (!DrawViews(rig, _views, _eyes.Target(eye))) return false;
                     rig.EndEye();
                     _eyes.Drew(eye);
                 }
-                return true;
+                if (glass.HasValue && !_composed) DrawGlass(rig, glass.Value, head, turn, canvases, eachEye);
+                return !_failed;
             }
             finally
             {
@@ -517,6 +533,41 @@ namespace UniversalHeadTracking.Unity
                 }
                 _quiet.Clear();
             }
+        }
+
+        private void DrawGlass(CameraRig rig, Glass glass, Vector3 head, Quaternion turn, List<SceneCanvases.One> canvases, Action eachEye)
+        {
+            RenderTexture into = _eyes.Glass(GlassPixels());
+            // The HUD is on its panel for the eyes alone.
+            foreach (SceneCanvases.One c in canvases) c.Transform.localScale = Vector3.zero;
+            var seen = new List<Camera>();
+            for (int i = 0; i < _views.Count; i++)
+            {
+                if (_views[i] == null) return;
+                if (!rig.InGlass(_views[i]))
+                {
+                    // URP draws what is stacked over a camera with it.
+                    if (_stacks == null || !_views[i].enabled || !_stacks.DrawnWithAnother(_views[i])) continue;
+                    _views[i].enabled = false;
+                    _quiet.Add(_views[i]);
+                    continue;
+                }
+                seen.Add(_views[i]);
+                if (_toScreen[i]) _views[i].targetTexture = into;
+            }
+            PerEye.TakeGlass(seen);
+            rig.LookFrom(new CameraRig.Sight { At = glass.From, Turn = glass.Turn, Lens = (near, far) => Matrix4x4.Perspective(glass.Field, 1f, near, far), Field = glass.Field }, head, turn);
+            foreach (Camera c in seen)
+            {
+                if (rig.Carries(c)) rig.SeeThroughEye(c);
+            }
+            eachEye();
+            _sayWhatMoved?.Invoke();
+            bool drew = DrawViews(rig, seen, into);
+            rig.EndEye();
+            if (!drew) return;
+            _magnified = _eyes.DrewGlass();
+            _through = glass;
         }
 
         private static void PutOnPanel(SceneCanvases.One c, Vector3 eye, Vector3 from, Quaternion level, float scale)
@@ -543,9 +594,9 @@ namespace UniversalHeadTracking.Unity
 
         // False if one is gone. A game may clear what is bound as its camera starts (Wobbly Life does, for its split
         // screens): it has the picture the camera draws into to clear, and not the screen with the HUD on it.
-        private bool DrawViews(CameraRig rig, RenderTexture into)
+        private bool DrawViews(CameraRig rig, List<Camera> views, RenderTexture into)
         {
-            foreach (Camera c in _views)
+            foreach (Camera c in views)
             {
                 if (c == null) return false;
                 if (_stacks != null)
@@ -557,6 +608,8 @@ namespace UniversalHeadTracking.Unity
                 if (_hdrp != null) rig.BeforeEyeDraws(c);
                 RenderTextures.Bind(into);
                 c.Render();
+                // The backend has failed in what the camera runs as it draws, and stopped this with it.
+                if (_failed) return false;
             }
             return true;
         }
@@ -566,6 +619,11 @@ namespace UniversalHeadTracking.Unity
         {
             if (_composed) Composer.DrawHud();
             RenderTextures.BindScreen();
+            if (_through.HasValue)
+            {
+                Glass g = _through.Value;
+                Magnify(_magnified, ref g.Turn, ref g.Aim);
+            }
             _issue(_events, World(_eyes.Left, _eyes.Right, aimed, ref aim));
         }
 
@@ -676,6 +734,20 @@ namespace UniversalHeadTracking.Unity
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void LensOf(ref Edges edges, float near, float far, out Matrix4x4 lens);
+
+        /// <summary>
+        /// How high and wide the picture in the player's glass sees, in degrees, or 0 where there is no glass. Once in each
+        /// frame that is drawn for the eyes. `field` is the game's own field of view, `through` whether [vr] glass holds,
+        /// `aiming` any sights, and `setting` the game's setting for it or 0.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        public static extern float GlassField(float field, bool through, bool aiming, float setting);
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern int GlassPixels();
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void Magnify(IntPtr picture, ref Quaternion clean, ref Vector3 aim);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern IntPtr Events();

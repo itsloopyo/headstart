@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <iterator>
 #include <stdexcept>
@@ -333,8 +334,9 @@ bool Vr::StillDraws(il::Object* cam) {
     return Among(views_, cam);
 }
 
-bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, const std::function<void(const Placed& head)>& eachEye,
+bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, const Glass* glass, const std::function<void(const Placed& head)>& eachEye,
                   const std::function<void()>& after) {
+    magnified_ = nullptr;
     MatchTextures();
     Placed at[2];
     for (int eye = 0; eye < 2; ++eye) at[eye] = vr_frames::Place(eye, stand.from, stand.level, stand.lean, stand.scale);
@@ -365,6 +367,10 @@ bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, co
                 drew = DrawEye(eye, at[eye], stand, [&] { eachEye(head); });
                 after();
             }
+            if (!drew || !glass) return;
+            DrawGlass(*glass, stand.from, follow, [&] { eachEye(head); });
+            after();
+            drew = !failed_;
         },
         [&] {
             calls_->BindScreen();
@@ -406,7 +412,13 @@ bool Vr::DrawEye(int eye, const Placed& at, const Stand& stand, const std::funct
     // The backend has failed in it, or in a camera's hooks below, and stopped this with it.
     if (failed_) return false;
     if (sayWhatMoved_) Call<void>(sayWhatMoved_);
-    for (il::Object* c : views_) {
+    if (!DrawViews(views_, pictures_->Target(eye))) return false;
+    pictures_->Drew(eye);
+    return true;
+}
+
+bool Vr::DrawViews(const std::vector<il::Object*>& views, il::Object* into) {
+    for (il::Object* c : views) {
         if (rt_.Destroyed(c)) return false;
         if (stacks_) {
             if (stacks_->DrawnWithAnother(c)) continue;
@@ -414,17 +426,44 @@ bool Vr::DrawEye(int eye, const Placed& at, const Stand& stand, const std::funct
         }
         // A game may clear what is bound as its camera starts (Wobbly Life does, for its split screens): that is the
         // eye's picture, and not the screen with the HUD on it.
-        vr_->Bind(pictures_->Target(eye));
+        vr_->Bind(into);
         calls_->Render(c);
         if (failed_) return false;
     }
-    pictures_->Drew(eye);
     return true;
+}
+
+void Vr::DrawGlass(const Glass& glass, const Vector3& from, const std::vector<il::Object*>& follow, const std::function<void()>& eachEye) {
+    il::Object* const into = pictures_->Glass(vr_frames::GlassPixels());
+    const float up = std::tan(glass.field / 2 / 57.29577951f);
+    const float depth = calls_->Depth(follow.front());
+    std::vector<il::Object*> seen;
+    for (il::Object* c : views_) {
+        if (rt_.Destroyed(c)) return;
+        if (GoesToEye(c, follow) && !Among(glass.held, c) && (c == follow.front() || calls_->Depth(c) < depth)) {
+            seen.push_back(c);
+        } else if (stacks_ && calls_->ActiveAndEnabled(c) && stacks_->DrawnWithAnother(c)) {
+            // URP draws what is stacked over a camera with it.
+            calls_->SetEnabled(c, false);
+            quiet_.push_back(c);
+        }
+    }
+    eyes_->LookFrom({{from, glass.turn}, [up](float n, float f) { return FromColumns(vr::Projection({-up, up, up, -up}, n, f)); }, glass.field, 1, into});
+    // The HUD is on its panel for the eyes alone.
+    for (const SceneCanvases::One& c : lifted_) canvases_->SetScale(c.transform, {0, 0, 0});
+    eachEye();
+    if (failed_) return;
+    if (sayWhatMoved_) Call<void>(sayWhatMoved_);
+    if (!DrawViews(seen, into)) return;
+    magnified_ = pictures_->DrewGlass();
+    glassTurn_ = glass.turn;
+    glassAim_ = glass.aim;
 }
 
 void Vr::ShowWorld(const Vector3* aim) {
     // Unity resolves the last texture that was drawn into as well, for that.
     calls_->BindScreen();
+    if (magnified_) vr_frames::Magnify(magnified_, glassTurn_, glassAim_);
     calls_->OnRenderThread(vr_frames::Events(), vr_frames::World(pictures_->Left(), pictures_->Right(), aim != nullptr, aim ? *aim : Vector3{}));
 }
 

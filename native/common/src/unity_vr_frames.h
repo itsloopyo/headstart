@@ -56,6 +56,15 @@ Sight SightOf(bool hud, const Vector3& from, const Quaternion& level, float scal
 // unity::CanvasOnPanel, for the panel in this frame.
 OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, float scale, float reach, float across);
 
+// The vertical field of view, in degrees, of the picture for the glass the player looks through (vr_glass.h), or 0 where
+// there is no glass. Once in each frame that is drawn for the eyes. The rest is as vr::Zoom has it.
+float GlassField(float field, bool through, bool aiming, float setting);
+// How wide and high that picture is.
+int GlassPixels();
+// Has the next World show that picture, drawn by the game's own camera, which is turned as `clean` where the eyes were
+// placed from and aims at `aim`. On Direct3D 12 it is MakeGlass12's.
+void Magnify(IUnknown* picture, const Quaternion& clean, const Vector3& aim);
+
 // For CommandBuffer.IssuePluginEvent or GL.IssuePluginEvent with the ids below, once the frame is drawn.
 using EventFn = void(__stdcall*)(int id);
 EventFn Events();
@@ -73,6 +82,9 @@ int End();
 // Throws std::runtime_error when Direct3D refuses it.
 ID3D12Resource* MakeEyes12(ID3D12Resource* like, int width, int height);
 void FreeEyes12();
+// The same for the picture in the glass, `size` wide and high.
+ID3D12Resource* MakeGlass12(ID3D12Resource* like, int size);
+void FreeGlass12();
 
 // Pictures for a headset are going out, or on their way. The render thread's to ask.
 bool Showing();

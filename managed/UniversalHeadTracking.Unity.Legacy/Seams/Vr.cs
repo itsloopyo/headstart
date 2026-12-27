@@ -15,6 +15,13 @@ namespace UniversalHeadTracking.Unity
     /// </summary>
     internal sealed class Vr
     {
+        public struct Glass
+        {
+            public Vector3 From, Aim;
+            public Quaternion Turn;
+            public float Field;
+        }
+
         public Vr(Transform under, TypeIndex types, Func<string> refusal) { }
 
         public IComposer Composer { set { } }
@@ -37,7 +44,8 @@ namespace UniversalHeadTracking.Unity
         public Func<float, float, Matrix4x4> Lens(int eye) => throw new NotSupportedException();
         public CameraRig.Sight SightOf(bool hud, Vector3 from, Quaternion level, float scale) => throw new NotSupportedException();
         public bool StillDraws(CameraRig rig) => throw new NotSupportedException();
-        public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Action eachEye) => throw new NotSupportedException();
+        public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Glass? glass, Action eachEye) => throw new NotSupportedException();
+        public static float GlassField(float field, bool through, bool aiming, float setting) => throw new NotSupportedException();
         public void BeforeCamera() => throw new NotSupportedException();
         public static string RefusePipeline(string name) => throw new NotSupportedException();
         public static Quaternion Level(Quaternion camera, Vector3 up, bool hasAim) => throw new NotSupportedException();

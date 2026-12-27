@@ -27,7 +27,12 @@ namespace UniversalHeadTracking.Unity
         private readonly IntPtr[] _natives = new IntPtr[2];
         private RenderTexture _resolved;
         private Texture2D _pair;
-        private int _width, _height;
+        private int _width, _height, _samples;
+        // What is seen through a glass, and on Direct3D 12 the same with one sample to a pixel and the one the native side gets.
+        private RenderTexture _glass, _glassResolved;
+        private Texture2D _glassOut;
+        private IntPtr _glassNative;
+        private int _glassSize;
 
         private EyePictures(bool direct3D12)
         {
@@ -83,6 +88,36 @@ namespace UniversalHeadTracking.Unity
             }
             _width = width;
             _height = height;
+            _samples = samples;
+        }
+
+        /// <summary>What is seen through a glass is drawn into this, which is `size` wide and high and has the eyes' samples to a pixel.</summary>
+        public RenderTexture Glass(int size)
+        {
+            if (_glass != null && _glassSize == size && IsCreated(_glass)) return _glass;
+            DropGlass();
+            _glass = RenderTextures.Make(size, size, DepthBits, _samples, out _glassNative);
+            _glassSize = size;
+            if (!_direct3D12) return _glass;
+            IntPtr like = _glassNative;
+            if (_samples > 1) _glassResolved = RenderTextures.Make(size, size, 0, 1, out like);
+            _glassNative = MakeGlass12(like, size);
+            _glassOut = Textures12.Wrap(_glassNative, size, size);
+            return _glass;
+        }
+
+        /// <summary>That is drawn. What GetNativeTexturePtr answers for it.</summary>
+        public IntPtr DrewGlass()
+        {
+            if (_direct3D12) Textures12.Copy(Plain(_glass, _glassResolved), _glassSize, _glassSize, _glassOut, 0);
+            return _glassNative;
+        }
+
+        private static RenderTexture Plain(RenderTexture drawn, RenderTexture resolved)
+        {
+            if (resolved == null) return drawn;
+            Resolve.Invoke(drawn, new object[] { resolved });
+            return resolved;
         }
 
         /// <summary>What an eye's cameras draw into.</summary>
@@ -92,17 +127,25 @@ namespace UniversalHeadTracking.Unity
         public void Drew(int eye)
         {
             if (!_direct3D12) return;
-            RenderTexture from = _drawn[eye];
-            if (_resolved != null)
+            Textures12.Copy(Plain(_drawn[eye], _resolved), _width, _height, _pair, eye * _width);
+        }
+
+        private void DropGlass()
+        {
+            foreach (UnityEngine.Object o in new UnityEngine.Object[] { _glass, _glassResolved, _glassOut })
             {
-                Resolve.Invoke(from, new object[] { _resolved });
-                from = _resolved;
+                if (o != null) UnityEngine.Object.Destroy(o);
             }
-            Textures12.Copy(from, _width, _height, _pair, eye * _width);
+            if (_direct3D12 && _glassNative != IntPtr.Zero) FreeGlass12();
+            _glass = _glassResolved = null;
+            _glassOut = null;
+            _glassNative = IntPtr.Zero;
+            _glassSize = 0;
         }
 
         public void Drop()
         {
+            DropGlass();
             foreach (UnityEngine.Object o in new UnityEngine.Object[] { _drawn[0], _direct3D12 ? null : _drawn[1], _resolved, _pair })
             {
                 if (o != null) UnityEngine.Object.Destroy(o);
@@ -121,5 +164,12 @@ namespace UniversalHeadTracking.Unity
         // Once no frame on its way uses it.
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void FreeEyes12();
+
+        // As the two above, for what is seen through a glass.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern IntPtr MakeGlass12(IntPtr like, int size);
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void FreeGlass12();
     }
 }

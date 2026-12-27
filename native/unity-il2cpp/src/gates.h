@@ -48,8 +48,10 @@ public:
     // Whether one of the profile's other gates holds; `section` names it in the log.
     bool Holds(const profile::Gate& g, const GateView& view, const char* section) { return !Check(g, view, section).empty(); }
 
-private:
+    // Whether each of them reads true, and there is one.
     bool AllTruthy(const std::vector<MemberPath>& paths);
+
+private:
     bool EqualsValue(const profile::Gate& g, const Value& value);
     // Why the gate holds, or empty. `section` names it in the log.
     std::string Check(const profile::Gate& g, const GateView& view, const char* section = "gate");

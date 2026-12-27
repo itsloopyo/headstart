@@ -143,7 +143,8 @@ public:
         ApplyAxes(trackers_.Of(0));
         roots_ = [this](const std::string& name, Value& out) { return Root(name, out); };
         if (profile_.players) seats_ = std::make_unique<PlayerSeats>(rt_, engine_, *profile_.players, roots_);
-        if (profile_.collision.enabled || profile_.reticle || profile_.ads || OwnReticles() || profile_.vrisingCamera)
+        aimsFlat_ = profile_.collision.enabled || profile_.reticle || profile_.ads || OwnReticles() || profile_.vrisingCamera;
+        if (aimsFlat_ || !profile_.vr.glass.empty())
             aim_ = std::make_unique<Aim>(rt_, engine_, profile_, roots_);
         if (aim_)
             aim_->SetPosed(
@@ -589,11 +590,13 @@ private:
         stand.lean = {head.x * stand.scale, head.y * stand.scale, head.z * stand.scale};
         if (profile_.collision.enabled && view::CollisionEnabled()) KeepOutOfWalls(stand, ownNear ? stand.nearest.first : least);
         const bool aimed = Marks();
-        const Vector3 aim = aimed ? aim_->PointOn(cleanPosition_, cleanRotation_, uht::vr::kFarAimMetres * stand.scale) : Vector3{};
+        const float field = GlassField();
+        const Vector3 aim = aimed || field > 0 ? aim_->PointOn(cleanPosition_, cleanRotation_, uht::vr::kFarAimMetres * stand.scale) : Vector3{};
         // What the game's code calls while an eye draws is for that eye alone.
         Scopes::Wait(false);
+        const std::optional<Vr::Glass> glass = field > 0 ? std::optional(Vr::Glass{cleanRotation_, field, aim, HeldCameras()}) : std::nullopt;
         const bool drew = vr_->DrawEyes(
-            EyeCameras(), stand,
+            EyeCameras(), stand, glass ? &*glass : nullptr,
             [this](const Placed& at) {
                 if (scopes_) scopes_->RunWaiting([this](bool centred) { vr_->CentreLens(centred); });
                 body_->CarryFollows({cleanPosition_, at.position, Mul(at.rotation, Inverse(cleanRotation_))});
@@ -601,6 +604,23 @@ private:
             [this] { body_->DropFollows(); });
         if (scopes_) scopes_->ForgetWaiting();
         if (drew) vr_->ShowWorld(aimed ? &aim : nullptr);
+    }
+
+    // How high what the player sees through glass is, in degrees, or 0 where they look through none.
+    float GlassField() {
+        if (profile_.vr.glass.empty()) return 0;
+        return vr_frames::GlassField(engine_.FieldOfView(camera_), gates_.AllTruthy(profile_.vr.glass), profile_.ads && Aiming(), static_cast<float>(ReadZoomBase()));
+    }
+
+    // [weapon]'s that are there now.
+    std::vector<il::Object*> HeldCameras() {
+        std::vector<il::Object*> held;
+        if (!profile_.weapon) return held;
+        for (const MemberPath& p : profile_.weapon->cameras) {
+            const PathValue v = rt_.Evaluate(p, roots_);
+            if (il::Object* const c = v.Ok() ? engine_.CameraOf(v.value) : nullptr; c && c != camera_) held.push_back(c);
+        }
+        return held;
     }
 
     // Where the game's camera is by now.
@@ -658,7 +678,7 @@ private:
 
     // The depth 3D gives the crosshair: that of what the clean aim is on, where the drawn view shows it.
     void AimStereo(Stereo& s) {
-        if (!s.On() || !inPlay_ || !aim_ || !camera_) return;
+        if (!s.On() || !inPlay_ || !aimsFlat_ || !camera_) return;
         if (!std::exchange(stereoAimLooked_, true)) {
             try {
                 aim_->FindProjection();
@@ -1633,6 +1653,8 @@ private:
     std::unique_ptr<Stereo> stereo_;
     bool stereoLooked_ = false;
     bool stereoAimLooked_ = false;
+    // aim_ is for more than what is in a headset's glass.
+    bool aimsFlat_ = false;
     bool stereoAim_ = false;
 
     FrameEnds frameEnds_{rt_, engine_};

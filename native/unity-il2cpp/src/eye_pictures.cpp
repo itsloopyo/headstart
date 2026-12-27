@@ -60,12 +60,41 @@ void EyePictures::Drew(int eye) const {
     twelve_->Copy(resolved_.texture ? resolved_.texture : drawn_[0].texture, width_, height_, ours_.texture, eye * width_);
 }
 
+il::Object* EyePictures::Glass(int size) {
+    if (glass_.texture && glassSize_ == size && !rt_.Destroyed(glass_.texture) && vr_.Created(glass_.texture)) return glass_.texture;
+    DropGlass();
+    glass_ = MakeOne(size, size, kDepthBits, samples_);
+    glassSize_ = size;
+    if (!twelve_) return glass_.texture;
+    if (samples_ > 1) glassResolved_ = MakeOne(size, size, 0, 1);
+    ID3D12Resource* const ours = vr_frames::MakeGlass12(static_cast<ID3D12Resource*>(glassResolved_.texture ? glassResolved_.native : glass_.native), size);
+    glassOurs_.native = ours;
+    glassOurs_.texture = twelve_->Wrap(ours, size, size);
+    glassOurs_.hold = GcHold(rt_.Api(), glassOurs_.texture);
+    return glass_.texture;
+}
+
+IUnknown* EyePictures::DrewGlass() const {
+    if (!twelve_) return glass_.native;
+    if (glassResolved_.texture) vr_.Resolve(glass_.texture, glassResolved_.texture);
+    twelve_->Copy(glassResolved_.texture ? glassResolved_.texture : glass_.texture, glassSize_, glassSize_, glassOurs_.texture, 0);
+    return glassOurs_.native;
+}
+
+void EyePictures::DropGlass() {
+    const bool ours = glassOurs_.native != nullptr;
+    for (Drawn* d : {&glass_, &glassResolved_, &glassOurs_}) DropOne(*d);
+    if (ours) vr_frames::FreeGlass12();
+    glassSize_ = 0;
+}
+
 void EyePictures::DropOne(Drawn& d) const {
     if (d.texture && !rt_.Destroyed(d.texture)) vr_.Destroy(d.texture);
     d = {};
 }
 
 void EyePictures::Drop() {
+    DropGlass();
     for (Drawn* d : {&drawn_[0], &drawn_[1], &resolved_, &ours_}) DropOne(*d);
     // Once no frame on its way uses it.
     if (std::exchange(both_, nullptr)) vr_frames::FreeEyes12();

@@ -32,6 +32,10 @@ public:
     il::Object* Target(int eye) const { return twelve_ ? drawn_[0].texture : drawn_[eye].texture; }
     // What Target answers for `eye` has its picture.
     void Drew(int eye) const;
+    // What is seen through a glass is drawn into this, which is `size` wide and high and has the eyes' samples to a pixel.
+    il::Object* Glass(int size);
+    // That is drawn. Its Direct3D texture.
+    IUnknown* DrewGlass() const;
     // The Direct3D texture of the left eye, or of both in one; and of the right eye, or null.
     IUnknown* Left() const { return twelve_ ? both_ : drawn_[0].native; }
     IUnknown* Right() const { return drawn_[1].native; }
@@ -44,6 +48,7 @@ private:
     };
     Drawn MakeOne(int width, int height, int depthBits, int samples) const;
     void DropOne(Drawn& d) const;
+    void DropGlass();
 
     Runtime& rt_;
     const VrEngine& vr_;
@@ -55,6 +60,9 @@ private:
     Drawn resolved_, ours_;
     IUnknown* both_ = nullptr;
     int width_ = 0, height_ = 0, samples_ = 0;
+    // Glass', and Direct3D 12's as the two above.
+    Drawn glass_, glassResolved_, glassOurs_;
+    int glassSize_ = 0;
 };
 
 }  // namespace uht::unity
