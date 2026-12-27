@@ -96,9 +96,17 @@ float4 Light(int2 at) {
     float cover = saturate(c.a);
     if (alphaSquared) cover = sqrt(cover);
     if (linearBlend) return float4(Decode(saturate(c.rgb)), cover);
-    // What adds light to the picture has more colour than cover, and keeps it.
-    float3 bare = c.rgb / max(cover, 1 / 255.0);
-    return float4(bare <= 1 ? Decode(bare) * cover : Decode(saturate(c.rgb)), cover);
+    float3 bare = saturate(c.rgb / max(cover, 1 / 255.0));
+    float3 held = Decode(bare) * cover;
+    // A glow has more colour than cover. The game adds it to what the screen shows, and the headset adds it in linear
+    // light, where it all but goes in front of something bright. It is given the light that comes out as in the game
+    // over a background of kBehind: over a brighter one it is fainter than the game's, over a darker one stronger. It
+    // is never less than what is covered alone, or the edge of white text would go dark where rounding made a glow of it.
+    // The faintest light keeps nearer its own: lifted as much, the unseen edges of a glow's picture show as a box.
+    static const float kBehind = 0.2;
+    float3 behind = kBehind * saturate((c.rgb - cover) * 10);
+    float3 glow = Decode(saturate(c.rgb + behind * (1 - cover))) - Decode(behind) * (1 - cover);
+    return float4(c.rgb > cover ? max(held, glow) : held, cover);
 }
 
 float4 PSMain(float4 position : SV_Position) : SV_Target {

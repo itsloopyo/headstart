@@ -914,6 +914,25 @@ void TestHud() {
     Image got = show(i, false, false);
     CHECK(Same(got.At(9, 9), {half, half, half}, 2) && std::abs(got.At(9, 9).a - 128) <= 1);
     CHECK(Same(got.At(0, 0), kNothing) && got.At(0, 0).a == 0 && Same(got.At(1, 0), {200, 100, 0}) && got.At(1, 0).a == 255);
+    // High on Life's health bar adds light and covers nothing. Over a background of a fifth it comes out as in the game,
+    // where the two are added as the screen shows them, and half covered likewise.
+    {
+        Image glows(kW, kH, {0, 120, 60, 0});
+        glows.Set(1, 0, {178, 178, 178, 128});
+        glows.Set(2, 0, {129, 129, 129, 128});
+        glows.Set(3, 0, {5, 5, 5, 0});
+        got = show(glows, false, false);
+        const auto over = [](int hud, int cover) { return Stored(Light(hud) + Light(51) * (1 - static_cast<float>(cover) / 255)); };
+        const Px bar = got.At(9, 9), part = got.At(1, 0);
+        CHECK(bar.a == 0 && bar.r == 0 && std::abs(over(bar.g, 0) - 171) <= 2 && std::abs(over(bar.b, 0) - 111) <= 2);
+        CHECK(std::abs(part.a - 128) <= 1 && std::abs(over(part.g, 128) - 203) <= 2);
+        // White that covers half, a step over its cover by rounding, is as bright as without the step.
+        CHECK(got.At(2, 0).g >= 187);
+        // The edges of a glow's picture that are not seen in the game are not lifted into sight.
+        CHECK(got.At(3, 0).g <= 8);
+        // All of the light there is, and no more.
+        CHECK(Same(show(Image(kW, kH, {255, 255, 255, 0}), false, false).At(9, 9), {Stored(1 - Light(51)), Stored(1 - Light(51)), Stored(1 - Light(51))}, 2));
+    }
     // Blended in linear light it is what the headset wants already.
     got = show(Image(kW, kH, {half, half, half, 128}), true, false);
     CHECK(Same(got.At(9, 9), {half, half, half}) && std::abs(got.At(9, 9).a - 128) <= 1);
