@@ -128,6 +128,7 @@ namespace UniversalHeadTracking.Unity
             Patch(harmony, types.Find("UnityEngine.PostProcessing.FxaaComponent"), "get_active", nameof(ForTaa));
             Patch(harmony, types.Find("UnityEngine.PostProcessing.ScreenSpaceReflectionComponent"), "PopulateCommandBuffer", nameof(ReflectFromEye));
             Patch(harmony, types.Find("CameraExtension")?.GetMethod("GetProjectionExtents", new[] { typeof(Camera), typeof(float), typeof(float) }), nameof(ExtentsOfEye));
+            foreach (MethodInfo pass in MotionBlurs.In(types.Find)) Patch(harmony, pass, nameof(NoBlur), before: true);
             for (int i = 0; vr && i < Lens.GetLength(0); i++) Patch(harmony, types.Find(Lens[i, 0]), Lens[i, 1], nameof(NoLens));
             _lookedAt = Environment.TickCount - LookEveryMs;
         }
@@ -145,14 +146,24 @@ namespace UniversalHeadTracking.Unity
 
         private static void Patch(Harmony harmony, Type type, string method, string postfix) => Patch(harmony, type?.GetMethod(method), postfix);
 
-        private static void Patch(Harmony harmony, MethodInfo m, string postfix)
+        private static void Patch(Harmony harmony, MethodInfo m, string with, bool before = false)
         {
             if (m == null) return;
-            foreach (Patch p in Harmony.GetPatchInfo(m)?.Postfixes ?? new System.Collections.ObjectModel.ReadOnlyCollection<Patch>(new Patch[0]))
+            Patches on = Harmony.GetPatchInfo(m);
+            foreach (Patch p in (before ? on?.Prefixes : on?.Postfixes) ?? new System.Collections.ObjectModel.ReadOnlyCollection<Patch>(new Patch[0]))
             {
                 if (p.owner == HarmonyId) return;
             }
-            harmony.Patch(m, postfix: new HarmonyMethod(typeof(TemporalEffects).GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static)));
+            var ours = new HarmonyMethod(typeof(TemporalEffects).GetMethod(with, BindingFlags.NonPublic | BindingFlags.Static));
+            harmony.Patch(m, prefix: before ? ours : null, postfix: before ? null : ours);
+        }
+
+        // The picture goes on as it came.
+        private static bool NoBlur(RenderTexture __0, RenderTexture __1)
+        {
+            if (!EyeDrawing.Any) return true;
+            RenderTextures.Copy(__0, __1);
+            return false;
         }
 
         private static void No(ref bool __result) => __result &= !EyeDrawing.Any;
