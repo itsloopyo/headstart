@@ -1356,7 +1356,8 @@ void TestCopiedOver(bool named) {
     ComPtr<ID3D12CommandQueue> shows;
     const D3D12_COMMAND_QUEUE_DESC desc{};
     Must(gpu.device->CreateCommandQueue(&desc, IID_PPV_ARGS(&shows)), "CreateCommandQueue");
-    const auto split = std::make_unique<SplitD3D12>(g.presenter12, std::chrono::milliseconds(200));
+    // TestNeverForetold covers elapsed time. A fast GPU can draw all the frames here in under 200 ms.
+    const auto split = std::make_unique<SplitD3D12>(g.presenter12, std::chrono::milliseconds::zero());
     const auto eyes = gpu.Texture(Game12::Eyes(false), kDrawn);
     const ComPtr<ID3D12Resource> back[2] = {gpu.Texture(g.blank), gpu.Texture(g.blank)};
     std::vector<ComPtr<ID3D12Resource>> own, between;  // in the order they are shown, and those of them the engine never draws into
