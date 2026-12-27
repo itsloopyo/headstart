@@ -533,6 +533,7 @@ Profile Parse(const std::string& text, const std::string& source) {
             if (!f.hideComponents.empty()) r.Fail("[first_person] spare_bone is for a body with no hide_components");
             f.spareBone = *spare;
         }
+        f.keepOffWalls = r.Bool(*t, "keep_off_walls").value_or(false);
         f.faceViewBefore = r.String(*t, "face_view_before").value_or("");
         for (const std::string& w : r.Strings(*t, "face_view", true)) {
             // "pawn.A.B = aim_x": a path, then a number or aim_x / aim_y.
@@ -601,6 +602,8 @@ Profile Parse(const std::string& text, const std::string& source) {
         for (const auto& follow : p.follows)
             if (follow.framed) r.Fail("[[follow]] framed and [first_person] cannot be used together");
     }
+    if (p.firstPerson && p.firstPerson->keepOffWalls && !p.collision.enabled)
+        r.Fail("[first_person] keep_off_walls sweeps with [collision]'s sphere, which the profile turns off");
     if (p.head && !p.head->leanFrom.empty() && !p.firstPerson)
         r.Fail("[head] lean_from leans the body with the first-person view, so it goes with [first_person]");
     // Read here rather than with the shared hotkeys: only a backend that has

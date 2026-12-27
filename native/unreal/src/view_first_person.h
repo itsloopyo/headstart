@@ -110,6 +110,10 @@ public:
     // the eye is read off, so the eye is read off it with that lean taken out.
     void LeanHeadWith(head::Turner& turner) { headLean_ = &turner; }
 
+    // [first_person] keep_off_walls: where `eye` may be, for a body whose middle is at `body`. Game thread.
+    using OffWalls = std::function<cu::FVector(int player, std::uintptr_t controller, const cu::FVector& body, const cu::FVector& eye)>;
+    void KeepOffWalls(OffWalls offWalls) { offWalls_ = std::move(offWalls); }
+
     // Game thread, a new frame's view for `player`: drawn from the character's
     // eye while first person is on and the gates let the head pose through,
     // else the game's. `held` gets the gates' answer when first person's
@@ -141,7 +145,7 @@ private:
     std::uintptr_t BodyOf(std::uintptr_t controller, std::uintptr_t pawn, std::string& why);
     // The eye on `mesh` (first_person::Eye::Place), less the lean the body
     // carries the head bone by.
-    bool PlaceEye(std::uintptr_t mesh, const cu::FRotator& facing, cu::FVector& location);
+    bool PlaceEye(int player, std::uintptr_t controller, std::uintptr_t mesh, const cu::FRotator& facing, cu::FVector& location);
     // Game thread, once a frame for `player`: [first_person] hold's fields of
     // `pawn` written while `atEye`, and given back to the game once not.
     void HoldBody(int player, std::uintptr_t pawn, bool atEye);
@@ -211,6 +215,8 @@ private:
     std::array<HeldPawn, Trackers::kMaxPlayers> held_{};
     first_person::BodyTurner* bodyTurner_ = nullptr;
     head::Turner* headLean_ = nullptr;
+    OffWalls offWalls_;
+    cu::ScriptFunction pawnLocation_;  // where offWalls_ is set
     // Whether the body was last logged as turned; nothing before the first log.
     std::optional<bool> bodyTurnLogged_;
     // Game thread: why each player's hold entries were last logged as left to the game.

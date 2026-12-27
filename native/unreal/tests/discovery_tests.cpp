@@ -2862,6 +2862,9 @@ void TestFirstPerson() {
         "\"pawn.Node.Y = aim_y\", \"pawn.Node.Z = -0.5\", \"pawn.Node.On = 1\"]\n"
         "face_view_unless = [\"pawn.CurrentSpecialMove\"]\n",
         "fv");
+    CHECK(!d.firstPerson->keepOffWalls);
+    CHECK(profile::Parse("schema = 1\n[first_person]\nkeep_off_walls = true\n", "off walls").firstPerson->keepOffWalls);
+    CHECK(Throws([] { profile::Parse("schema = 1\n[first_person]\nkeep_off_walls = true\n[collision]\nenabled = false\n", "no sweep"); }));
     using FaceValue = profile::FirstPerson::FaceViewWrite::Value;
     CHECK(fv.firstPerson->faceViewBefore == "AdjustMovementDirection" && fv.firstPerson->faceView.size() == 4);
     CHECK(fv.firstPerson->faceView[0].path.text == "pawn.Mesh.AnimTickArray[1].PosePlayer.FaceAtRequest.Target.Position.X");

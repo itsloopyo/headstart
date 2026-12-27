@@ -240,6 +240,8 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
             throw std::runtime_error("profile " + p.source + ": [first_person] aim_by_camera_view is UE4's and UE5's");
         if (!p.firstPerson->spareBone.empty())
             throw std::runtime_error("profile " + p.source + ": [first_person] spare_bone is UE4's");
+        if (p.firstPerson->keepOffWalls)
+            throw std::runtime_error("profile " + p.source + ": [first_person] keep_off_walls is taken in UE4 and UE5 only");
         if (p.firstPerson->fov > 0)
             throw std::runtime_error("profile " + p.source + ": [first_person] fov is not taken on UE3, where the eye keeps the game's FOV");
         if (p.firstPerson->facing != profile::FirstPerson::Facing::Control)

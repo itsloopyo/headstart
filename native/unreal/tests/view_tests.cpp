@@ -38,6 +38,7 @@
 #include "stand_in.h"
 #include "steering_view.h"
 #include "view_scene.h"
+#include "wall_hold.h"
 #include "weapon_view_fov.h"
 
 #include <cameraunlock/memory/process_memory.h>
@@ -1630,6 +1631,51 @@ void TestAbzuStep() {
     CHECK(std::fabs(yaw(body)) < 1e-3);
 }
 
+// The eye of a body that swims head first into a wall across X at 100, and along it.
+void TestWallHold() {
+    std::printf("-- an eye held off the walls\n");
+    struct Wall {
+        double from = 0, at = 100, radius = 10;
+        int asked = 0;
+    } wall;
+    const auto query = [](void* self, const cameraunlock::math::Vec3&, const cameraunlock::math::Vec3& way, float most) {
+        auto& w = *static_cast<Wall*>(self);
+        ++w.asked;
+        const double room = w.at - w.radius - w.from;
+        cameraunlock::camera::LeanObstruction o{true, way.x > 0 && way.x * most > room, 0};
+        o.distance = static_cast<float>(way.x > 0 ? room / way.x : 0);
+        return o;
+    };
+    uht::lean::WallHold hold;
+    double now = 1000;
+    const auto eye = [&](double x, const cu::FVector& offset) {
+        wall.from = x;
+        now += 16;
+        const cu::FVector off = hold.Apply(now, {x, 0, 0}, offset, {1, 0.9f}, query, &wall);
+        return cu::FVector{x + off.X, off.Y, off.Z};
+    };
+    // In the open it is where the head is; against the wall it stops short of it by the sphere and the skin, at once.
+    CHECK(std::fabs(eye(0, {60, 0, 0}).X - 60) < 1e-4);
+    CHECK(std::fabs(eye(50, {60, 0, 0}).X - 89) < 1e-4);
+    CHECK(std::fabs(eye(80, {60, 0, 0}).X - 89) < 1e-4);
+    // Turned along the wall it comes back out over some frames, and not past the head.
+    const double first = eye(80, {0, 60, 0}).Y;
+    CHECK(first > 5 && first < 40);
+    double last = first;
+    for (int i = 0; i < 200; ++i) {
+        const double y = eye(80, {0, 60, 0}).Y;
+        CHECK(y >= last - 1e-4 && y <= 60.0001);
+        last = y;
+    }
+    CHECK(std::fabs(last - 60) < 0.1);
+    // A cut to elsewhere brings no wall along, nor does a gap.
+    eye(80, {60, 0, 0});
+    CHECK(std::fabs(eye(-500, {60, 0, 0}).X + 440) < 1e-4);
+    eye(80, {60, 0, 0});
+    now += 1000;
+    CHECK(std::fabs(eye(80, {0, 60, 0}).Y - 60) < 1e-4);
+}
+
 void TestSeenVolume() {
     for (const int count : {4, 5, 6}) {
         CheckSeenVolume<float>(count);
@@ -2267,6 +2313,7 @@ int main() {
     uht::test::Run("TestCopyAround", [] { TestCopyAround(); });
     uht::test::Run("TestAbzuLook", [] { TestAbzuLook(); });
     uht::test::Run("TestAbzuStep", [] { TestAbzuStep(); });
+    uht::test::Run("TestWallHold", [] { TestWallHold(); });
     uht::test::Run("TestSeenVolume", [] { TestSeenVolume(); });
     uht::test::Run("TestWorkOut", [] { TestWorkOut(); });
     uht::test::Run("TestStandingGlass", [] { TestStandingGlass(); });

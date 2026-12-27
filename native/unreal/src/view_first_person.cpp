@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include <cameraunlock/logging/file_log.h>
+#include <cameraunlock/unreal/ue_params.h>
 
 #include "abzu_steering.h"
 #include "ascent_coop.h"
@@ -49,6 +50,10 @@ FirstPersonCamera::FirstPersonCamera(Scene& scene, Gates& gates, const ue::Disco
         } catch (const std::exception& e) {
             log::Line("first person: hide_components hide from every view, mirrors included: %s", e.what());
         }
+    }
+    if (section.keepOffWalls) {
+        pawnLocation_ = cu::ScriptFunction(refl, discovery.processEvent, "/Script/Engine.Actor:K2_GetActorLocation");
+        pawnLocation_.Param("ReturnValue", static_cast<std::size_t>(discovery.layout.realSize) * 3);
     }
     if (!section.spareBone.empty()) {
         try {
@@ -168,11 +173,16 @@ std::uintptr_t FirstPersonCamera::BodyOf(std::uintptr_t controller, std::uintptr
     return 0;
 }
 
-bool FirstPersonCamera::PlaceEye(std::uintptr_t mesh, const cu::FRotator& facing, cu::FVector& location) {
+bool FirstPersonCamera::PlaceEye(int player, std::uintptr_t controller, std::uintptr_t mesh, const cu::FRotator& facing, cu::FVector& location) {
     if (!eye_.Place(mesh, facing, location)) return false;
     if (headLean_) {
         const cu::FVector leaned = headLean_->Leaned(mesh);
         location = {location.X - leaned.X, location.Y - leaned.Y, location.Z - leaned.Z};
+    }
+    if (offWalls_) {
+        cu::ScriptFunction::Frame at(pawnLocation_);
+        at.Call(scene_.RootsOf(controller).pawn);
+        location = offWalls_(player, controller, cu::GetVector(at, "ReturnValue", static_cast<std::size_t>(d_.layout.realSize)), location);
     }
     return true;
 }
@@ -216,7 +226,7 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
         if (mesh && (flight.way != Flight::Way::None || (logged && logged->empty()))) {
             // A steering module's facing is its own; the flight keeps the last one it drew.
             const cu::FRotator facing = steering_ == Steering::None ? ownFacing() : flight.eye.rotation;
-            if (cu::FVector at; PlaceEye(mesh, facing, at)) eyeNow.emplace(at, facing);
+            if (cu::FVector at; PlaceEye(player, controller, mesh, facing, at)) eyeNow.emplace(at, facing);
         }
     };
     if (!on_.load()) {
@@ -273,7 +283,7 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
                 }
                 break;
             }
-            if (steered && !(view.drawn = PlaceEye(mesh, view.facing, view.eye))) why = "the mesh has no " + section_.bone + " bone";
+            if (steered && !(view.drawn = PlaceEye(player, controller, mesh, view.facing, view.eye))) why = "the mesh has no " + section_.bone + " bone";
         }
     }
     if (view.drawn) {

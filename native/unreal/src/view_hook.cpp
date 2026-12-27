@@ -58,6 +58,7 @@
 #include "ue_frame.h"
 #include "ue_marker.h"
 #include "lean_trace.h"
+#include "wall_hold.h"
 #include "gfx_movie.h"
 #include "given_view.h"
 #include "vr/headset.h"
@@ -1293,27 +1294,28 @@ void CarryWithView(int player, const Roots& roots, const PoseApplier& applier, b
 headset::FlatFor g_flatFor;
 bool InPlay(const std::string& held) { return held.empty() && !StoppedForAntiCheat(); }
 
-cameraunlock::camera::LeanClamp g_standingLean;
-cu::FVector g_standingFrom{};
-double g_stoodAtMs = 0;
+lean::WallHold g_standingLean;
 
 // How far the head may be from the clean eye, out of the walls. An eye is off to the side of the head's middle, so
 // it is held that much further off them.
 cu::FVector StandingLean(const Roots& roots, const cu::FVector& from, const cu::FVector& lean) {
-    // As PoseApplier's: a camera cut or a gap brings no walls along.
-    constexpr double kCutCm = 100, kCutMs = 250, kMostMs = 100;
-    const double now = NowMs(), gap = now - std::exchange(g_stoodAtMs, now);
-    const cu::FVector had = std::exchange(g_standingFrom, from);
-    if (gap > kCutMs || std::hypot(from.X - had.X, from.Y - had.Y, from.Z - had.Z) > kCutCm) g_standingLean.Reset();
     if (!g_lean) return lean;
     g_lean->Set(roots.pawn, from, LineOn(roots), headset::kEyeAsideCm * g.profile.vr.scale);
     if (!CollisionEnabled()) return lean;
-    g_standingLean.SetSettings({0.0f, CollisionReleaseSmoothing()});
-    const cameraunlock::math::Vec3 allowed = g_standingLean.Apply(
-        {static_cast<float>(from.X), static_cast<float>(from.Y), static_cast<float>(from.Z)},
-        {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
-        static_cast<float>(std::min(gap, kMostMs) / 1000), &lean::Trace::Query, &*g_lean);
-    return {allowed.x, allowed.y, allowed.z};
+    return g_standingLean.Apply(NowMs(), from, lean, {0.0f, CollisionReleaseSmoothing()}, &lean::Trace::Query, &*g_lean);
+}
+
+// [first_person] keep_off_walls: the character's eye, off the walls between it and the middle of the body, which the
+// game keeps out of them. A lean is swept from there, and one that starts against a wall goes nowhere, so the eye is
+// held a little further off.
+cu::FVector EyeOffWalls(int player, std::uintptr_t controller, const cu::FVector& body, const cu::FVector& eye) {
+    constexpr float kClearCm = 1;
+    static std::array<lean::WallHold, Trackers::kMaxPlayers> holds;
+    const Roots roots = g_scene->RootsOf(controller);
+    g_lean->Set(roots.pawn, body, LineOn(roots), g_stereo && g_stereo->Inside() ? headset::kEyeAsideCm * g.profile.vr.scale : 0);
+    const cu::FVector off = holds[static_cast<std::size_t>(player)].Apply(NowMs(), body, {eye.X - body.X, eye.Y - body.Y, eye.Z - body.Z},
+                                                                          {kClearCm, CollisionReleaseSmoothing()}, &lean::Trace::Query, &*g_lean);
+    return {body.X + off.X, body.Y + off.Y, body.Z + off.Z};
 }
 
 // Finds the engine's functions, which takes up to a second, so it waits for a frame with VR up.
@@ -2219,6 +2221,7 @@ void StartLeanCollision(const ue::Discovery& discovery) {
     // still tracks, and the log says the lean is unguarded and why.
     try {
         g_lean.emplace(discovery, *g.refl, g.profile.collision);
+        if (g_firstPerson && g.profile.firstPerson->keepOffWalls) g_firstPerson->KeepOffWalls(&EyeOffWalls);
         feature::On("lean-collision");
     } catch (const std::exception& e) {
         log::Line("lean: collision is off, a lean can go through walls: %s", e.what());
