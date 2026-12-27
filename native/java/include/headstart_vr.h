@@ -120,7 +120,11 @@ typedef struct HeadStartVrPictures {
     uint64_t frame;          // 0: HeadStartVrFrame.frame of the frame the world was drawn from, or 0 for a flat picture
     uint64_t hud_frame;      // 8: the frame whose panel the HUD's marks were laid out by, or 0 for the same as `frame`. For a
                              //     game that lays its HUD out before HeadStartVr_Begin, that is the frame before. Where the
-                             //     panel stands is taken from it. Not read in a flat picture
+                             //     panel stands is taken from it. A mod that draws many pictures from one frame of a slow
+                             //     game names the same one for all of them: the panel is known for the last 128 frames of
+                             //     the headset, over a second at 90 Hz. For an older one the oldest still known is taken, and
+                             //     for one that was never begun `frame`. The picture is shown all the same. Not read in a
+                             //     flat picture
     uint32_t eyes[2];        // 16, 20: the left eye's texture and the right one's. Not read in a flat picture
     uint32_t eye_width;      // 24: the size of each of the two
     uint32_t eye_height;     // 28

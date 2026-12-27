@@ -36,9 +36,16 @@ private:
         int slot = 0;
         vr::View view;
     };
+    // A game lays its HUD out once for each of its own frames, and a mod may draw many of the headset's from one. The app
+    // remembers the last 256 Views (session.rs), and shows nothing of a picture whose HUD has an older one. Half of them
+    // leave it as many for the picture's own way there.
+    static constexpr std::uint64_t kPanelViews = 128;
+    struct Panel {
+        std::uint64_t frame = 0, view = 0;
+    };
     std::int32_t Look(HeadStartVrFrame& out);
-    // What was begun as `frame`, or what to answer for one that is not kept any more or never was.
-    std::int32_t Find(std::uint64_t frame, const char* what, std::optional<Begun>& begun);
+    // The View whose panel the HUD of `frame` is on: that frame's, or the oldest after it that the app still knows.
+    std::uint64_t PanelView(std::uint64_t frame, const Begun& world);
     std::int32_t Misused(const std::string& why);
     std::array<vr::Mark, 2> MarksAt(const vr::View& view, const HeadStartVrPictures& pictures);
 
@@ -46,8 +53,9 @@ private:
     headset::Headset headset_;
     std::atomic<std::int32_t> state_{HEADSTART_VR_OFF};
 
-    std::mutex lock_;  // guards the two below
+    std::mutex lock_;  // guards the three below
     std::array<Begun, headset::Headset::kSlots> begun_{};
+    std::array<Panel, kPanelViews + 1> panels_{};
     bool featureOff_ = false;
 
     // The thread that begins frames.

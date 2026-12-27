@@ -245,6 +245,25 @@ void TestRoom(Rig& rig) {
     shown(late);
     CHECK(U64(block->at, 48) == rig.id && U64(block->at, 40) == rig.id);
 
+    // A slow game's HUD is of one frame while many are drawn, and longer than the panel is known at last.
+    const HeadStartVrFrame slow = rig.Until(HEADSTART_VR_WORLD, 1, Seat{{0, 0, 0}, {0, 0, 0, 1}});
+    const std::uint64_t slowId = rig.id;
+    for (int i = 1; i <= 140; ++i) {
+        late = scene.Draw(rig.Until(HEADSTART_VR_WORLD, 1, Seat{{0, 0, 0}, {0, 0, 0, 1}}));
+        if (i != 7 && i != 40 && i < 120) continue;
+        late.hud_frame = slow.frame;
+        shown(late);
+        const std::uint64_t oldest = std::max(slowId, rig.id - 128);
+        const std::uint64_t is = U64(block->at, 40);
+        CHECK(U64(block->at, 48) == rig.id && (rig.id - slowId <= 128 ? is == slowId : is >= oldest && is <= oldest + 4));
+    }
+    // The app counts on for each frame of the headset, and a game that draws few of them is behind sooner.
+    rig.id += 120;
+    late = scene.Draw(rig.Until(HEADSTART_VR_WORLD, 1, Seat{{0, 0, 0}, {0, 0, 0, 1}}));
+    late.hud_frame = slow.frame;
+    shown(late);
+    CHECK(rig.id - U64(block->at, 40) <= 128);
+
     // A menu, in both eyes and with no eyes' pictures.
     const Image menu = shown(scene.Flat());
     CHECK(U64(block->at, 48) == 0 && Same(menu.At(1152, 648), {255, 128, 0}, 2) && Same(menu.At(1152 + Scene::kHudWidth, 648), {255, 128, 0}, 2) && menu.At(320, 540).a == 255);
@@ -269,9 +288,11 @@ void TestRoom(Rig& rig) {
     HeadStartVrPictures bad = good;
     bad.frame += 100;
     CHECK(rig.vr.show(&bad) == HEADSTART_VR_MISUSED);
+    // Its HUD is of no frame there was, and the world is shown all the same.
     bad = good;
     bad.hud_frame = good.frame + 100;
-    CHECK(rig.vr.show(&bad) == HEADSTART_VR_MISUSED);
+    shown(bad);
+    CHECK(U64(block->at, 48) == rig.id && U64(block->at, 40) == rig.id);
     bad = good;
     bad.eyes[1] = 0;
     CHECK(rig.vr.show(&bad) == HEADSTART_VR_MISUSED);
@@ -282,9 +303,6 @@ void TestRoom(Rig& rig) {
     shown(good);
     for (int i = 0; i < 6; ++i) rig.Until(HEADSTART_VR_WORLD, 1, still);
     CHECK(rig.vr.show(&good) == HEADSTART_VR_BUSY);
-    HeadStartVrPictures old = scene.Draw(rig.Until(HEADSTART_VR_WORLD, 1, still));
-    old.hud_frame = good.frame;
-    CHECK(rig.vr.show(&old) == HEADSTART_VR_BUSY);
     CHECK(glGetError() == GL_NO_ERROR);
 
     std::printf("-- VR is turned off\n");

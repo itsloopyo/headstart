@@ -57,6 +57,7 @@ std::int32_t VrLink::Look(HeadStartVrFrame& out) {
     {
         const std::lock_guard<std::mutex> hold(lock_);
         begun_[static_cast<std::size_t>(begun.slot)] = begun;
+        panels_[begun.frame % panels_.size()] = {begun.frame, view->id};
     }
     out.frame = begun.frame;
     out.width = view->width;
@@ -92,18 +93,17 @@ std::int32_t VrLink::Misused(const std::string& why) {
     return HEADSTART_VR_MISUSED;
 }
 
-std::int32_t VrLink::Find(std::uint64_t frame, const char* what, std::optional<Begun>& begun) {
+std::uint64_t VrLink::PanelView(std::uint64_t frame, const Begun& world) {
     {
         const std::lock_guard<std::mutex> hold(lock_);
-        const auto at = std::ranges::find(begun_, frame, &Begun::frame);
-        if (at != begun_.end()) {
-            begun = *at;
-            return HEADSTART_VR_TAKEN;
-        }
-        // Six have been begun since, as where the graphics card stood still for a moment.
-        if (frame < std::ranges::max(begun_, {}, &Begun::frame).frame) return HEADSTART_VR_BUSY;
+        const Panel* best = nullptr;
+        for (const Panel& p : panels_)
+            if (p.frame >= frame && p.view + kPanelViews >= world.view.id && (!best || p.frame < best->frame)) best = &p;
+        if (best) return best->view;
     }
-    return Misused(std::string(what) + " was never begun");
+    const std::string why = "its HUD's frame was never begun";
+    if (said_.size() < kMostSaid && said_.insert(why).second) log::Line("vr: the mod's HUD is shown where the picture's own frame has it: %s", why.c_str());
+    return world.view.id;
 }
 
 std::int32_t VrLink::Show(const HeadStartVrPictures& pictures) {
@@ -111,11 +111,15 @@ std::int32_t VrLink::Show(const HeadStartVrPictures& pictures) {
     // The headset, or VR altogether, went between the frame's beginning and now. The app looks for a headset once there is
     // a picture, so a flat one goes out before there is one.
     if (pictures.frame ? !headset_.Up() : State() == HEADSTART_VR_OFF) return HEADSTART_VR_BUSY;
-    std::optional<Begun> begun, hud;
+    std::optional<Begun> begun;
     if (pictures.frame) {
-        if (const std::int32_t is = Find(pictures.frame, "its frame", begun); is != HEADSTART_VR_TAKEN) return is;
-        if (const std::int32_t is = Find(pictures.hud_frame ? pictures.hud_frame : pictures.frame, "its HUD's frame", hud); is != HEADSTART_VR_TAKEN) return is;
+        const std::lock_guard<std::mutex> hold(lock_);
+        const auto at = std::ranges::find(begun_, pictures.frame, &Begun::frame);
+        if (at != begun_.end()) begun = *at;
+        // Six have been begun since, as where the graphics card stood still for a moment.
+        else if (pictures.frame < std::ranges::max(begun_, {}, &Begun::frame).frame) return HEADSTART_VR_BUSY;
     }
+    if (pictures.frame && !begun) return Misused("its frame was never begun");
 
     const auto texture = [](std::uint32_t name, std::uint32_t width, std::uint32_t height) {
         return stereo::GlPicture{name, static_cast<int>(width), static_cast<int>(height)};
@@ -126,7 +130,7 @@ std::int32_t VrLink::Show(const HeadStartVrPictures& pictures) {
     if (begun) {
         slot = begun->slot;
         headset_.MarkAt(*slot, MarksAt(begun->view, pictures));
-        headset_.HudAt(*slot, hud->view.id);
+        headset_.HudAt(*slot, pictures.hud_frame ? PanelView(pictures.hud_frame, *begun) : begun->view.id);
     } else {
         depth_ = {};
     }
