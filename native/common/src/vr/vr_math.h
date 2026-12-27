@@ -49,7 +49,7 @@ inline Quat Level(const Quat& q, std::size_t up, const Vec& previous = {}) {
     }
     float yaw = std::atan2(sideways, ahead);
     if (std::hypot(previous[along], previous[aside]) > 1e-3f) {
-        constexpr float limit = std::numbers::pi_v<float> / 12;  // 15 degrees either side.
+        constexpr float limit = std::numbers::pi_v<float> / 6;  // 30 degrees either side.
         const float body = std::atan2(previous[aside], previous[along]);
         const float delta = std::remainder(yaw - body, 2 * std::numbers::pi_v<float>);
         yaw = std::abs(delta) <= limit ? body : yaw - std::clamp(delta, -limit, limit);

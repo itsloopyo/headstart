@@ -101,13 +101,14 @@ void TestFreeAim() {
             CHECK(SameTurn(body, About(up, expected)));
         };
         aim(-175, 175);
-        aim(-170, 175);
-        aim(-140, -155);
-        aim(-150, -155);
-        aim(-170, -155);
-        aim(175, -170);
-        aim(75, 90);
-        for (int i = 0; i < 1000; ++i) aim(75, 90);
+        aim(-155, 175);
+        aim(-154, 176);
+        aim(-140, -170);
+        aim(-170, -170);
+        aim(160, -170);
+        aim(159, -171);
+        aim(75, 105);
+        for (int i = 0; i < 1000; ++i) aim(75, 105);
     }
 }
 
@@ -1183,9 +1184,9 @@ void TestUnityFrames12() {
         return SameTurn({q.x, q.y, q.z, q.w}, About(1, expected));
     };
     frames::Place(0, {}, bodyAt(20), {}, 1);
-    CHECK(faces(60, 45) && faces(25, 20));
+    CHECK(faces(60, 30) && faces(25, 20));
     frames::Place(0, {}, bodyAt(60), {}, 1);
-    CHECK(faces(40, 45));
+    CHECK(faces(40, 30));
     const auto driving = frames::Body(InUnity(About(1, 40)), {0, 1, 0}, false);
     CHECK(SameTurn({driving.x, driving.y, driving.z, driving.w}, About(1, 40)));
 
