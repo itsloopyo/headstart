@@ -61,18 +61,38 @@ inline Glass GlassAt(const Vec& eye, const Vec& ahead, const Vec& right, const V
     return g;
 }
 
+// How far away what the glass is over is taken to be. For a player who leans it is off the shot's line by that, so a glass
+// this large would jump at every edge the aim crosses.
+class GlassDepth {
+public:
+    float Update(float metres, double nowMs) {
+        constexpr double kEaseMs = 150, kAnewMs = 250;
+        const double elapsed = nowMs - lastMs_;
+        lastMs_ = nowMs;
+        const float target = 1 / std::clamp(metres, 0.2f, kFarAimMetres);
+        inverse_ = elapsed > kAnewMs ? target : std::lerp(target, inverse_, static_cast<float>(std::exp(-elapsed / kEaseMs)));
+        return 1 / inverse_;
+    }
+
+private:
+    double lastMs_ = -1e9;
+    float inverse_ = 0;
+};
+
 // How many times the game magnifies what the player looks at through glass.
 class Zoom {
 public:
     // Once a frame of play. `fovDeg` is the game's own field of view, and `through` whether its profile says that the player
     // looks through glass, which has to be false at the hip. `aiming` is any sights, whose view is not the one zoomed
-    // from. Answers 1 where there is no glass to show.
-    double Update(double fovDeg, bool through, bool aiming, double nowMs) {
+    // from. `setting` is the game's own field of view setting, or 0 where that is not read: then it is what the hip has been
+    // seen at for longest, which a sprint in the first seconds or a setting changed in play puts wrong for a while.
+    // Answers 1 where there is no glass to show.
+    double Update(double fovDeg, bool through, bool aiming, double nowMs, double setting = 0) {
         const double seconds = last_ ? std::clamp((nowMs - *last_) / 1000, 0.0, kMostSeconds) : 0;
         last_ = nowMs;
         if (!(fovDeg > 0 && fovDeg < 180)) return Shown(1);
         if (!through && !aiming) reference_.Add(fovDeg, seconds);
-        const double base = reference_.Base();
+        const double base = setting > 0 ? setting : reference_.Base();
         if (!through || !(base > 0)) return Shown(1);
         return Shown(Tan(base) / Tan(fovDeg));
     }

@@ -41,7 +41,7 @@ struct PassConstants {
     float markOpacity = 0;
     // How far out a ring round the mark lies, in reaches of the mark. 0 for no ring.
     float markRing = 0;
-    // The HUD has a scope's black over it, which is left off.
+    // A flat scope may lie over the HUD. Its black, known by being in every corner, is left off.
     int noBlack = 0;
     float padding = 0;
     // Drawn::inside.
@@ -100,12 +100,22 @@ bool Bar(int2 at, float4 c) {
     return all(abs(c.rgb - corner.rgb) < 2.5 / 255);
 }
 
+bool Black(float4 c) { return c.a >= 0.99 && all(c.rgb < 4.5 / 255); }
+
+// Whether a flat scope lies over the game's picture, which is all of the HUD or what `inside` says.
+bool UnderScope() {
+    if (!noBlack) return false;
+    int4 box = inside.z > 0 ? inside : int4(0, 0, int2(size));
+    int2 a = box.xy + 1, b = box.zw - 2;
+    return Black(source.Load(int3(a, 0))) && Black(source.Load(int3(b, 0))) && Black(source.Load(int3(a.x, b.y, 0))) && Black(source.Load(int3(b.x, a.y, 0)));
+}
+
 // A texel in linear light, its colour times its cover.
 float4 Light(int2 at) {
     float4 c = source.Load(int3(min(at, int2(size) - 1), 0));
     if (kind == 2) return float4(Decode(saturate(c.rgb)), 1);
     if (Bar(at, c)) return 0;
-    if (noBlack && c.a >= 0.99 && all(c.rgb < 4.5 / 255)) return 0;
+    if (all(c.rgb < 4.5 / 255) && UnderScope()) return 0;
     float cover = saturate(c.a);
     if (alphaSquared) cover = sqrt(cover);
     if (linearBlend) return float4(Decode(saturate(c.rgb)), cover);

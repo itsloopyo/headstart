@@ -400,6 +400,8 @@ std::optional<headset::HudSights> g_hudSight;
 std::optional<cu::FQuat4d> g_vrBody;
 vr::AimLimits g_aimLimits;
 vr::AimDepth g_vrDepth;
+vr::Zoom g_vrZoom;
+vr::GlassDepth g_glassDepth;
 std::optional<panel::PanelView> g_panelView;
 
 bool HasModule(const char* name);
@@ -1397,35 +1399,52 @@ void LookThroughPanel(std::uintptr_t controller, cu::FVector& location, cu::FRot
     g_panelView->Aside(viewInfo, sight);
 }
 
-// Where the shot of a player who stands inside the game lands, from the clean view: the way there and how far it is.
-// Nothing where no mark of ours shows it.
+// Where the shot of a player who stands inside the game lands, from the clean view: the way there and how far it is, in cm.
 struct AimedInside {
     cu::FVector dir;
     double along = 0;
 };
+
+AimedInside MetInside(const cu::FVector& clean, const cu::FVector& dir, double reach) {
+    const auto hit = LeanLine(clean, {clean.X + dir.X * reach, clean.Y + dir.Y * reach, clean.Z + dir.Z * reach});
+    return {dir, hit ? std::hypot(hit->X - clean.X, hit->Y - clean.Y, hit->Z - clean.Z) : reach};
+}
+
+// Nothing where no mark of ours shows it.
 std::optional<AimedInside> AimInside(std::uintptr_t controller, const cu::FVector& clean, const cu::FRotator& facing, double tan, double reach, bool firstPerson) {
-    const auto to = [&](const cu::FVector& at) { return cu::FVector{at.X - clean.X, at.Y - clean.Y, at.Z - clean.Z}; };
     if (!firstPerson && HasModule(ascent::kModuleName)) {
         const std::optional<cu::FVector> lands = ascent::ShotFromAbove();
         if (!lands) return std::nullopt;
-        const cu::FVector way = to(*lands);
+        const cu::FVector way{lands->X - clean.X, lands->Y - clean.Y, lands->Z - clean.Z};
         const double along = std::hypot(way.X, way.Y, way.Z);
         return AimedInside{{way.X / along, way.Y / along, way.Z / along}, along};
     }
     const std::optional<CrosshairRays> rays = RaysOf(controller, facing, tan, facing, tan);
     if (!rays) return std::nullopt;
-    const cu::FVector& dir = rays->shot;
-    const auto hit = LeanLine(clean, {clean.X + dir.X * reach, clean.Y + dir.Y * reach, clean.Z + dir.Z * reach});
-    if (!hit) return AimedInside{dir, reach};
-    const cu::FVector way = to(*hit);
-    return AimedInside{dir, std::hypot(way.X, way.Y, way.Z)};
+    return MetInside(clean, rays->shot, reach);
+}
+
+// Whether both eyes see what the player looks at through glass. Game thread, in the left eye's.
+bool LooksThroughGlass(const Roots& roots, const vr::View& view, const std::array<headset::Place, 2>& eyes, const headset::Place& head,
+                       const cu::FVector& clean, const cu::FRotator& facing, const AimedInside& shot, double fov, double cmPerMetre) {
+    const bool ready = g_stereo->ReadyScope(roots.pawn, vr::GlassPixels(view));
+    const bool aiming = g.profile.ads && g_scene->AnyTruthy(g.profile.ads->aiming, roots);
+    const double times = g_vrZoom.Update(fov, g_scene->AllTruthy(g.profile.vr.glass, roots), aiming, NowMs(), ZoomBase(roots));
+    if (times <= 1 || !ready) return false;
+    const double depth = g_glassDepth.Update(static_cast<float>(shot.along / cmPerMetre), NowMs()) * cmPerMetre;
+    const cu::FVector aimed{clean.X + shot.dir.X * depth, clean.Y + shot.dir.Y * depth, clean.Z + shot.dir.Z * depth};
+    const cu::FRotator along = headset::Along(shot.dir, facing);
+    const auto glass = headset::GlassAt(eyes, head.at, aimed, cu::QuatFromEulerDeg(along.Pitch, along.Yaw, along.Roll), cmPerMetre);
+    if (!glass[0].shown) return false;
+    g_stereo->Magnify(roots.pawn, clean, along, static_cast<float>(2 * std::atan(vr::GlassLens(times)) * ::cameraunlock::math::kRadToDeg), glass);
+    return true;
 }
 
 // Player one's view in a frame that is drawn for the eyes of a player who stands inside the game. A call for an eye
 // gets that eye's place, and any other the clean view, which the game picks and aims by: the head is laid on the way
 // it faces, and nothing of the head goes back into it. Only what lays out the HUD's marks gets the panel's.
 void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location, cu::FRotator& rotation, const cu::FRotator& gameRotation,
-                 bool firstPerson, std::uintptr_t viewInfo) {
+                 double gameFov, bool firstPerson, std::uintptr_t viewInfo) {
     if (eye == eyes::Eye::None) {
         const headset::Place clean{location, headset::Base(rotation, g_aimLimits, g_vrBody)};
         LookThroughPanel(controller, location, rotation, viewInfo);
@@ -1474,9 +1493,13 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         PutCrosshairAway(controller, clean, facing);
         const double tan = HorizontalTan(fov, measure);
         const double reach = vr::kFarAimMetres * cmPerMetre;
-        if (const auto aimed = HasCrosshair() ? AimInside(controller, clean, facing, tan, reach, firstPerson) : std::nullopt)
+        const auto aimed = HasCrosshair() ? AimInside(controller, clean, facing, tan, reach, firstPerson) : std::nullopt;
+        if (plays && !g.profile.vr.glass.empty() &&
+            LooksThroughGlass(roots, view, eyes, head, clean, facing, aimed ? *aimed : MetInside(clean, Forward(facing), reach), gameFov, cmPerMetre)) {
+            g_vrDepth = {};
+        } else if (aimed) {
             g_stereo->MarkAt(headset::AimMarks(eyes, clean, aimed->dir, cmPerMetre, aimed->along, g_vrDepth, NowMs(), g.profile.vr.AimRing()));
-        else g_vrDepth = {};
+        } else g_vrDepth = {};
         // After all that reads where the game has the gun, as a laser sight's start.
         GrowHands(roots, clean);
     }
@@ -1540,7 +1563,7 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
     if (player == 0 && !sameFrame && g_stereo && g_leftOut) LeaveOut(controller);
     if (player == 0 && g_drawOn && g_stereo && g_stereo->Inside()) {
         if (!sameFrame) CountMissedDraw(player);
-        ApplyInside(eye, controller, location, rotation, gameRotation, firstPerson, viewInfo);
+        ApplyInside(eye, controller, location, rotation, gameRotation, gameFov, firstPerson, viewInfo);
         return;
     }
     if (g_reticleAway) {
@@ -1827,6 +1850,8 @@ void LogProfile() {
         log::Line("profile: the cursor gate stands aside while %s", path.text.c_str());
     for (const ue::Path& path : g.profile.stereo.without)
         log::Line("profile: 3D and VR leave out %s", path.text.c_str());
+    for (const ue::Path& path : g.profile.vr.glass)
+        log::Line("profile: in VR the player looks through glass while %s", path.text.c_str());
     for (const ue::Path& path : g.profile.stereo.flatWhile)
         log::Line("profile: 3D shows both eyes the game's one picture while %s", path.text.c_str());
     if (g.profile.playerActor)

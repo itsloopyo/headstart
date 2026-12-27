@@ -524,6 +524,9 @@ struct Vr {
     // How wide a ring goes round the mark that takes the crosshair's place, in degrees; 0 for none.
     double aimRingDeg = 0;
     float AimRing() const { return static_cast<float>(std::tan(aimRingDeg / 2 * std::numbers::pi / 180)); }
+    // All of these read truthy while the player looks through glass: a scope, binoculars, a visor's zoom. Its picture is then
+    // in a round glass before the aim. Iron sights are none.
+    std::vector<ue::Path> glass;
     // Why nobody can stand inside this game; empty where they can.
     std::string off;
 };

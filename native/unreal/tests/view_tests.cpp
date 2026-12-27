@@ -1489,6 +1489,36 @@ void TestStandingMark() {
     }
 }
 
+void TestStandingGlass() {
+    const vr::View view = StandingView();
+    const headset::Place head{{100, 200, 300}, headset::Base({0, 70, 0})};
+    const cu::FRotator clean{10, 75, 0};
+    const auto turn = [](const cu::FRotator& r) { return cu::QuatFromEulerDeg(r.Pitch, r.Yaw, r.Roll); };
+    const cu::FVector ahead = cu::QuatRotateVec(turn(clean), {1, 0, 0});
+    const cu::FRotator along = headset::Along(ahead, {10, 75, 5});
+    CHECK(Near(along.Pitch, 10, 1e-4) && Near(along.Yaw, 75, 1e-4) && along.Roll == 5);
+    const cu::FVector aimed{head.at.X + ahead.X * 3000, head.at.Y + ahead.Y * 3000, head.at.Z + ahead.Z * 3000};
+    for (const double scale : {50.0, 100.0}) {
+        // However the head is turned, the glass is where it was in the world.
+        for (const double yaw : {0.0, 25.0, -60.0}) {
+            const headset::Place turned{head.at, turn({-15, 70 + yaw, 8})};
+            const std::array eyes{headset::EyeOf(view, 0, turned, scale), headset::EyeOf(view, 1, turned, scale)};
+            const auto glass = headset::GlassAt(eyes, head.at, aimed, turn(clean), scale);
+            for (std::size_t i = 0; i < 2; ++i) {
+                CHECK(glass[i].shown);
+                const auto world = [&](const vr::Vec& v) {
+                    return cu::QuatRotateVec(eyes[i].turn, {-v[2] * scale, v[0] * scale, v[1] * scale});
+                };
+                const cu::FVector m = world(glass[i].middle), r = world(glass[i].right), u = world(glass[i].up);
+                CHECK(Near(eyes[i].at.X + m.X, head.at.X + ahead.X * scale, 1e-2) && Near(eyes[i].at.Y + m.Y, head.at.Y + ahead.Y * scale, 1e-2) &&
+                      Near(eyes[i].at.Z + m.Z, head.at.Z + ahead.Z * scale, 1e-2));
+                CHECK(Near(r.Z, 0, 1e-2) && u.Z > 0.9 * std::hypot(u.X, u.Y, u.Z) && Near(std::hypot(r.X, r.Y, r.Z) / scale, std::tan(15 * std::acos(-1.0) / 180), 1e-4));
+            }
+        }
+    }
+    CHECK(!headset::GlassAt({head, head}, head.at, head.at, turn(clean), 100)[0].shown);
+}
+
 void TestFindSettings() {
     const std::array<headset::Planted, 4> planted{{{0, 0.0123f}, {8, 0.0234f}, {20, 0.0345f}, {24, 0.0456f}}};
     std::vector<std::uint8_t> view(200);
@@ -2062,6 +2092,7 @@ int main() {
     uht::test::Run("TestStandingMark", [] { TestStandingMark(); });
     uht::test::Run("TestSeenVolume", [] { TestSeenVolume(); });
     uht::test::Run("TestWorkOut", [] { TestWorkOut(); });
+    uht::test::Run("TestStandingGlass", [] { TestStandingGlass(); });
     uht::test::Run("TestFindSettings", [] { TestFindSettings(); });
     uht::test::Run("TestFlatFor", [] { TestFlatFor(); });
     uht::test::Run("TestDrawLooks", [] { TestDrawLooks(); });

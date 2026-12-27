@@ -35,6 +35,7 @@
 #include "stereo/stereo_split_d3d12.h"
 #include "shared_exposure.h"
 #include "stereo_engine.h"
+#include "scope_capture.h"
 #include "stereo_rules.h"
 
 // 3D on Unreal Engine 4 and 5: both eyes are drawn as two views of one view family, as the engine
@@ -132,6 +133,12 @@ public:
     void ToEye(std::uintptr_t location);
     // Game thread, in the left eye's: where both see what the game is aimed at.
     void MarkAt(const std::array<vr::Mark, 2>& marks) { headset_.MarkAt(HeadsetSlot(), marks); }
+    // Game thread, in the left eye's, in a game whose player may look through glass: makes what draws that, `pixels` wide and
+    // high, in `pawn`'s world. True once it can be drawn, which takes a few frames.
+    bool ReadyScope(std::uintptr_t pawn, int pixels);
+    // The same, once that is true: has the engine draw what is seen in the glass, from `from` along `facing`, `fovDeg` wide and
+    // high, and both eyes show it in `glass`.
+    void Magnify(std::uintptr_t pawn, const cu::FVector& from, const cu::FRotator& facing, float fovDeg, const std::array<vr::Glass, 2>& glass);
     // Game thread, inside a frame: it is not to be seen after all.
     void NotSeen() { seen_ = false; }
 
@@ -206,6 +213,7 @@ private:
     bool WatchTexture(std::uintptr_t rhi);
     void Unwatch();
     bool Splits();
+    bool FindScopeTexture();
     void* StandIn(int slot, void* viewport);
     void Stand(StandInViewport& s, void* viewport, const ue::HeldTexture& texture, std::array<std::int32_t, 2> size);
     // Where the right eye's view begins, as a share of the width of the picture it is worked out for.
@@ -269,8 +277,11 @@ private:
     stereo::SplitD3D11 split_;
     stereo::PresenterD3D12 presenter12_{presenter_};
     stereo::SplitD3D12 split12_{presenter12_};
-    std::mutex lock_;  // guards refused_
+    std::mutex lock_;  // guards the three below
     std::string refused_;
+    // What the engine draws the inside of a scope into.
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> magnified_;
+    Microsoft::WRL::ComPtr<ID3D12Resource> magnified12_;
     std::atomic<int> shown_{0};  // the slot whose picture the renderer last asked for
     static_assert(headset::Headset::kSlots == SlotsComing::kSlots);
     SlotsComing coming_;         // and those of the frames it is ahead by
@@ -385,6 +396,11 @@ private:
     bool lensInPlace_ = false;       // the function itself has it
     bool lensRight_ = false;         // a projection has come through it
     std::unordered_set<std::uintptr_t> notLens_;
+    std::optional<ScopeCapture> scope_;
+    Target glass_;  // its picture
+    bool scopeOff_ = false, saidScope_ = false;
+    int scopeRests_ = 0;  // frames before it is asked for again
+    bool magnifies_ = false, magnifiedBefore_ = false;  // in this frame, and in the last
 };
 
 }  // namespace uht::eyes

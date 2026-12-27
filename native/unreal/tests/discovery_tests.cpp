@@ -1717,6 +1717,11 @@ void TestStereoProfile() {
     CHECK(profile::Parse("schema = 1\n[vr]\noff = \"it is a pinball table\"\n", "off").vr.off == "it is a pinball table");
     for (const char* bad : {"scale = 0", "scale = -1", "scale = nan", "scale = \"big\"", "off = \"\"", "off = \" \"", "size = 1"})
         CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[vr]\n") + bad + "\n", bad); }));
+    CHECK(profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no glass").vr.glass.empty());
+    const auto glass = profile::Parse("schema = 1\n[vr]\nglass = [\"pawn.bScoped\", \"game_state.bA\"]\n", "glass").vr.glass;
+    CHECK(glass.size() == 2 && glass[0].text == "pawn.bScoped");
+    for (const char* bad : {"glass = true", "glass = [1]", "glass = [\"nowhere.bA\"]"})
+        CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[vr]\n") + bad + "\n", bad); }));
     const std::string moved = "schema = 1\n[reticle]\nwidget = [\"Dot_C\", \"Tip_C\"]\nname = \"Middle\"\n[vr]\ncrosshair = ";
     CHECK(!profile::Parse("schema = 1\n[reticle]\nwidget = \"Dot_C\"\n[vr]\nscale = 2\n", "all").vr.crosshair);
     CHECK((*profile::Parse(moved + "[\"Dot_C\", \"Middle\"]\n", "some").vr.crosshair == std::vector<std::string>{"Dot_C", "Middle"}));

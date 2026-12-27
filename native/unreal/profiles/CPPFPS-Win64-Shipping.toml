@@ -101,6 +101,10 @@ distance_m = 1000
 # inside the game still has to read.
 [vr]
 crosshair = ["CrosshairBox", "Scanner_CrosshairPanel", "ScopeFrame"]
+# A weapon with a scope hides itself and lays ScopeFrame over the screen. The
+# others only narrow the view, and bWantZoom is true for those too.
+# trepang2-headtracking's notes on BaseWeapon::GetZoomUsesScope
+glass = ["pawn.bWantZoom", "pawn.CurrentWeapon.GetZoomUsesScope()"]
 
 # The mod keeps the eye 10 cm off a wall (near clip is 3 cm).
 # src/config.h:45; its notes:71

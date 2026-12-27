@@ -517,6 +517,50 @@ void Stereo::ToEye(std::uintptr_t location) {
     LookForLens();
 }
 
+bool Stereo::ReadyScope(std::uintptr_t pawn, int pixels) {
+    if (scopeOff_) return false;
+    try {
+        if (!scope_) scope_.emplace(d_, refl_);
+        if (!scope_->Stands() || glass_.width != pixels) {
+            if (scopeRests_ > 0 && scopeRests_--) return false;
+            scopeRests_ = 100;
+            const std::uintptr_t object = pawn ? NewTarget(client_, pixels, pixels, format_) : 0;
+            if (!object || !scope_->Make(pawn, object)) return false;
+            scopeRests_ = 0;
+            glass_ = {object, ReadAt<std::int32_t>(object + cu::kUObjectIndex), pixels, pixels};
+        }
+        return glass_.Ready() || FindScopeTexture();
+    } catch (const std::exception& e) {
+        scopeOff_ = true;
+        log::Line("vr: a scope magnifies nothing in the headset: %s", e.what());
+        return false;
+    }
+}
+
+bool Stereo::FindScopeTexture() {
+    if (++glass_.looks > kTextureLooks) throw std::runtime_error("its render target has no Direct3D texture that can be found");
+    const cameraunlock::memory::Memory& mem = *d_.objects.mem;
+    return Holds(glass_, [&](std::uintptr_t rhi) {
+        ComPtr<ID3D11Texture2D> on11;
+        ComPtr<ID3D12Resource> on12;
+        if (direct3D12_) on12 = ResourceIn(mem, rhi, glass_.width, glass_.height);
+        else on11 = TextureIn(mem, rhi, glass_.width, glass_.height);
+        if (!on11 && !on12) return false;
+        const std::lock_guard<std::mutex> hold(lock_);
+        split12_.WatchAlso(on12.Get());
+        magnified_ = on11;
+        magnified12_ = on12;
+        return true;
+    });
+}
+
+void Stereo::Magnify(std::uintptr_t pawn, const cu::FVector& from, const cu::FRotator& facing, float fovDeg, const std::array<vr::Glass, 2>& glass) {
+    magnifies_ = true;
+    scope_->Draw(pawn, from, facing, fovDeg, !magnifiedBefore_);
+    headset_.GlassAt(HeadsetSlot(), glass);
+    if (!std::exchange(saidScope_, true)) log::Line("vr: the game's zoom is seen in a round glass before the aim, %d pixels wide and %.1f degrees at first", glass_.width, fovDeg);
+}
+
 std::uintptr_t Stereo::MakeSpare() {
     const cameraunlock::memory::Memory& mem = *d_.objects.mem;
     const std::size_t from = static_cast<std::size_t>(viewportClient_);
@@ -1037,6 +1081,7 @@ void Stereo::LetGo() {
 
 void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canvas, void* c) {
     into_ = viewport;
+    magnifiedBefore_ = std::exchange(magnifies_, false);
     bool headset = headset_.Begin(VrOn());
     inside_ = false;
     try {
@@ -1343,7 +1388,13 @@ bool Stereo::PresentFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID
         if (!headset_.Shows()) presenter_.LetGo();
         // One that was still drawn in 3D as VR came up goes by, and the headset keeps what it has.
         if (!frame) headset_.Show(device, screen, frame, 0);
-        else if (came && *came >= kDepthSlots) headset_.Show(device, screen, frame, *came - kDepthSlots);
+        else if (came && *came >= kDepthSlots) {
+            const auto magnified = [&] {
+                const std::lock_guard<std::mutex> hold(lock_);
+                return headset_.ThroughGlass(*came - kDepthSlots) ? magnified_ : nullptr;
+            }();
+            headset_.Show(device, screen, frame, *came - kDepthSlots, magnified.Get());
+        }
         split_.Presented();
         return true;
     }
@@ -1385,7 +1436,14 @@ bool Stereo::PresentFrame12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3
             // One that was still drawn in 3D as VR came up goes by, and the headset keeps what it has.
             if (frame) headset_.ClearEyes(frame->eyes, frame->eyesState, frame->drawnOn);
         } else {
-            headset_.Show(device, queue, screen, frame, came.slot ? std::optional(*came.slot - kDepthSlots) : std::nullopt);
+            const std::optional<int> slot = came.slot ? std::optional(*came.slot - kDepthSlots) : std::nullopt;
+            const auto magnified = [&] {
+                const std::lock_guard<std::mutex> hold(lock_);
+                return slot && headset_.ThroughGlass(*slot) ? magnified12_ : nullptr;
+            }();
+            const std::optional<D3D12_RESOURCE_STATES> state = magnified ? split12_.StateOfAlso() : std::nullopt;
+            headset_.Show(device, queue, screen, frame, slot, state ? magnified.Get() : nullptr,
+                          state.value_or(D3D12_RESOURCE_STATE_COMMON));
         }
         return true;
     }

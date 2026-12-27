@@ -726,6 +726,18 @@ void TestPictures() {
     through.screen = flatScope.Get();
     Image panel = p.Show(through, 88);
     CHECK(panel.At(20, 20).a == 0 && Same(panel.At(9, 9), {200, 100, 0}) && panel.At(9, 9).a == 255);
+    // Its soft inner edge goes with it.
+    scope.Set(30, 30, {0, 0, 0, 120});
+    const auto softScope = p.gpu.Texture(scope);
+    through.screen = softScope.Get();
+    CHECK(p.Show(through, 88).At(30, 30).a == 0);
+    // A black box under subtitles is no scope: it leaves the picture's corners alone, or all but one of them.
+    Image box(kW, kH, kNothing);
+    box.Fill(0, 40, 60, kH, {0, 0, 0, 255});
+    const auto subtitles = p.gpu.Texture(box);
+    through.screen = subtitles.Get();
+    CHECK(p.Show(through, 88).At(20, 50).a == 255);
+    through.screen = flatScope.Get();
     through.glass[0].shown = through.glass[1].shown = false;
     panel = p.Show(through, 88);
     CHECK(panel.At(20, 20).a == 255);
@@ -950,6 +962,20 @@ void TestZoom() {
     // Out again it stays a little longer than it took to come, and a view that is widened has none.
     CHECK(frame(82, true, true) > 1.1 && frame(86, true, true) == 1 && frame(82, true, true) == 1);
     CHECK(frame(120, true, true) == 1 && frame(0, true, true) == 1 && frame(40, false, true) == 1);
+
+    // The game's setting is taken at once, whatever was seen before, and from the first frame.
+    CHECK(std::fabs(zoom.Update(40, true, true, now += 16, 100) - std::tan(50 * 3.14159265 / 180) / std::tan(20 * 3.14159265 / 180)) < 1e-3);
+    CHECK(uht::vr::Zoom{}.Update(40, true, true, 5, 90) > 2.7);
+
+    // Over a new distance it goes in a few frames both ways, and where it comes up it is at once.
+    uht::vr::GlassDepth depth;
+    CHECK(depth.Update(3, 5000) == 3);
+    const float first = depth.Update(50, 5011);
+    CHECK(first > 3 && first < 3.5f);
+    float last = first;
+    for (int i = 2; i < 100; ++i) last = depth.Update(50, 5000 + i * 11);
+    CHECK(last > 45);
+    CHECK(depth.Update(3, 6100) > 20 && std::fabs(depth.Update(8, 9000) - 8) < 1e-4);
 
     // Through it, half a degree of the world is as many times wider as the game says.
     CHECK(std::fabs(uht::vr::GlassLens(1) - std::tan(15 * 3.14159265f / 180)) < 1e-6 && std::fabs(uht::vr::GlassLens(4) * 4 - uht::vr::GlassLens(1)) < 1e-6);

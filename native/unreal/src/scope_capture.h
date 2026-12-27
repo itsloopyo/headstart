@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <cameraunlock/unreal/ue_call.h>
+#include <cameraunlock/unreal/ue_math.h>
+#include <cameraunlock/unreal/ue_reflection.h>
+
+#include "body_copy_flag.h"
+#include "discovery.h"
+
+namespace uht::eyes {
+
+// Has Unreal 4 and 5 draw what a player who stands inside the game sees in a scope (vr_glass.h), by a SceneCapture2D of our own:
+// one more view, drawn into a render target as the engine draws a monitor in the world. It is drawn when Draw is called and at no
+// other time. Game thread only.
+class ScopeCapture {
+public:
+    // Throws when the build has none of what it needs.
+    ScopeCapture(const ue::Discovery& discovery, const cameraunlock::unreal::Reflection& refl);
+
+    // Whether the capture is in the world and draws into the render target Into was given last. Both go with their level.
+    bool Stands() const;
+    // Puts one into `pawn`'s world, which draws into `target`, a TextureRenderTarget2D, and keeps that from the engine's
+    // garbage collection. False when the engine makes none, as while a level goes.
+    bool Make(std::uintptr_t pawn, std::uintptr_t target);
+
+    // Draws from `from` along `facing`, `fovDeg` wide and high, without `pawn` and what it owns. `first` is whether the last
+    // call was not in the frame before, as when a scope is raised.
+    void Draw(std::uintptr_t pawn, const cameraunlock::unreal::FVector& from, const cameraunlock::unreal::FRotator& facing, float fovDeg, bool first);
+
+private:
+    struct Ref {
+        std::uintptr_t object = 0;
+        std::int32_t index = -1;
+    };
+    Ref RefTo(std::uintptr_t object) const;
+    bool Live(const Ref& r) const;
+    void Place(cameraunlock::unreal::ScriptFunction::Frame& frame, const char* name, double a, double b, double c) const;
+    void Hide(std::uintptr_t actor);
+    void HideHeld(std::uintptr_t pawn);
+    void Call(std::uintptr_t function);
+
+    const ue::Discovery& d_;
+    cameraunlock::unreal::ScriptFunction beginSpawn_, finishSpawn_, move_, hide_;
+    std::uintptr_t capture_ = 0, unhide_ = 0;  // functions that take nothing
+    std::size_t transform_;
+    bool alsoChildActors_ = false;  // hide_ takes bIncludeFromChildActors
+    std::uintptr_t statics_ = 0, class_ = 0;
+    std::int32_t component_ = 0, target_ = 0, fov_ = 0, source_ = 0, gamma_ = 0;
+    std::int32_t children_ = 0, root_ = 0, attached_ = 0;
+    std::uint8_t finalColour_ = 0;
+    first_person::Flag everyFrame_, onMovement_, persists_;
+    std::optional<first_person::Flag> cut_;
+
+    Ref actor_, capturing_, into_;
+    std::vector<std::uintptr_t> held_;
+    int fresh_ = 0;  // frames that still begin anew
+};
+
+}  // namespace uht::eyes

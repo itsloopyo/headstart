@@ -723,6 +723,7 @@ Profile Parse(const std::string& text, const std::string& source) {
             moved = moved || std::ranges::count(p.follows, hand.text, [](const Follow& f) { return f.component.text; });
             if (moved) r.Fail("[vr] hands: " + hand.text + " is moved by [[follow]], [[eye_anchor]] or [weapon] already");
         }
+        p.vr.glass = detail::Paths(r, kRules, *t, "glass");
         if (t->contains("crosshair")) {
             p.vr.crosshair = r.Strings(*t, "crosshair", true);
             if (!p.reticle && p.crosshair.rfind("backend:", 0) != 0) r.Fail("[vr] crosshair needs a [reticle], or a [game] crosshair that is the backend's: nothing would show the aim");
@@ -802,6 +803,7 @@ void RefuseUe3Only(const Profile& p) {
     for (const ue::Path& path : p.cursorUnless) check(path);
     for (const ue::Path& path : p.stereo.flatWhile) check(path);
     for (const ue::Path& path : p.stereo.without) check(path);
+    for (const ue::Path& path : p.vr.glass) check(path);
     if (p.playerActor) check(*p.playerActor);
     if (p.collision.line) check(p.collision.line->on);
     if (p.reticle && p.reticle->height) check(*p.reticle->height);
