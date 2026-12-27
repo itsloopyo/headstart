@@ -161,6 +161,7 @@ export const GamePanel = memo(function GamePanel({
   const seen3d = loaded ? status?.status?.features.find((f) => f.name === "stereo") : undefined;
   const works3d = seen3d ? seen3d.off === null : game.info?.stereo;
   const flatOnly = settings?.state === "ready" && game.info?.supported && !game.parked && !works3d ? settings.view : null;
+  const refused = flatOnly && (flatOnly.stereo.enabled || (onWindows() && flatOnly.vr.enabled)) ? seen3d?.renderer : null;
   const manual = manualAnticheat(game);
   // Auto inject's note for such a game says what the page already shows.
   const autoNote = manual && typeof game.auto_note === "object" && game.auto_note?.key === "auto.manual" ? null : game.auto_note;
@@ -378,8 +379,14 @@ export const GamePanel = memo(function GamePanel({
         <p className="text-sm text-muted">{t("game.no_tracker", { port: String(port) })}</p>
       )}
 
-      {flatOnly?.stereo.enabled && <p className="text-sm text-muted">{t("game.stereo.unsupported")}</p>}
-      {onWindows() && flatOnly?.vr.enabled && <p className="text-sm text-muted">{t("game.vr.unsupported")}</p>}
+      {refused && (
+        <div role="note" className="selectable flex gap-3 rounded-xl border border-caution/40 bg-caution/10 px-4 py-3 text-sm text-ink">
+          <TriangleAlert className="mt-0.5 h-4 w-4 flex-none text-caution" aria-hidden />
+          <span>{t("game.renderer.unsupported", { renderer: refused })}</span>
+        </div>
+      )}
+      {!refused && flatOnly?.stereo.enabled && <p className="text-sm text-muted">{t("game.stereo.unsupported")}</p>}
+      {!refused && onWindows() && flatOnly?.vr.enabled && <p className="text-sm text-muted">{t("game.vr.unsupported")}</p>}
 
       {status && loaded && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">

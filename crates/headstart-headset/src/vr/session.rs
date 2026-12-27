@@ -18,6 +18,7 @@ use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
 use super::gpu::Gpu;
+use super::notice;
 use super::panel::{Panel, Way};
 use super::share::{self, Eye, Shared, View, ViewBlock};
 use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
@@ -117,6 +118,9 @@ fn find<'a>(keeper: &'a mut Keeper, entry: Entry) -> Result<Option<Session<'a>>,
         }
         if !keeper.pause(RETRY) {
             return Ok(None);
+        }
+        if keeper.deserted().is_some() {
+            return Err(Ended::Deserted);
         }
     };
     Session::new(keeper, instance, system).map(Some)
@@ -236,6 +240,8 @@ struct Session<'a> {
     views: BTreeMap<u32, Option<ViewBlock>>,
     wide: Option<Chain>,
     hud: Option<Chain>,
+    /// What the player was last told of a game with no picture.
+    notice: Option<(String, Chain)>,
     /// What every pose here counts from. The runtime moves it when the player recentres there.
     local: Space,
     viewer: Space,
@@ -315,6 +321,7 @@ impl<'a> Session<'a> {
             views: BTreeMap::new(),
             wide: None,
             hud: None,
+            notice: None,
             local,
             viewer,
             stream,
@@ -485,7 +492,8 @@ impl<'a> Session<'a> {
         if let Some((pid, newest)) = newest.filter(|_| wanted && self.located) {
             self.take(now, pid, newest)?;
         }
-        self.end(now, wanted)?;
+        let notice = if newest.is_none() && wanted && self.located && self.visible() { self.tell_player()? } else { None };
+        self.end(now, wanted, notice.is_some())?;
         let patience = self.keeper.patience;
         let unseen = self.unseen.as_ref().map(|u| (u.since.elapsed(), u.tracked)).filter(|(long, _)| *long >= patience.unseen);
         self.keeper.tell(match &self.shown {
@@ -495,7 +503,7 @@ impl<'a> Session<'a> {
             Some(Shown { pid, world: Some(_), .. }) => State::Inside(*pid),
             Some(Shown { pid, follows: true, .. }) => State::Flat(*pid),
             Some(Shown { pid, .. }) => State::OnScreen(*pid),
-            None => self.refused.clone().unwrap_or(State::Waiting),
+            None => notice.map(State::NoPicture).or(self.refused.clone()).unwrap_or(State::Waiting),
         });
         match unseen {
             Some((long, tracked)) if !tracked || long >= patience.covered => Err(Ended::Unseen { tracked }),
@@ -702,6 +710,19 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    /// Has what is to be said of a game with no picture ready for the headset, and answers which game that is.
+    fn tell_player(&mut self) -> Result<Option<u32>, Ended> {
+        let Some((pid, text)) = self.keeper.notice() else { return Ok(None) };
+        if self.notice.as_ref().is_none_or(|(said, _)| *said != text) {
+            let from = notice::texture(&self.gpu.device, &text).map_err(Ended::Failed)?;
+            let mut chain = Chain::new(&self.session, notice::SIZE).map_err(ended("xrCreateSwapchain"))?;
+            chain.fill(&self.gpu, &from).map_err(ended("filling a swapchain"))?;
+            self.notice = Some((text, chain));
+        }
+        self.keeper.noticed.entry(pid).or_insert_with(Instant::now);
+        Ok(Some(pid))
+    }
+
     /// The picture is left, and none is tried for a while.
     fn refuse(&mut self, now: Time, why: String) {
         self.refused = Some(State::Failed(why));
@@ -711,7 +732,7 @@ impl<'a> Session<'a> {
     }
 
     /// Hands the frame in, with what there is to see.
-    fn end(&mut self, now: Time, wanted: bool) -> Result<(), Ended> {
+    fn end(&mut self, now: Time, wanted: bool, notice: bool) -> Result<(), Ended> {
         let shown = self.shown.as_ref().filter(|_| wanted && self.located).zip(self.wide.as_ref());
         let (views, projection, quads);
         let mut layers: Vec<&CompositionLayerBase<'_, D3D11>> = Vec::new();
@@ -737,7 +758,13 @@ impl<'a> Session<'a> {
                 quads = vec![quad(0, EyeVisibility::LEFT), quad(1, EyeVisibility::RIGHT)];
                 layers.extend(quads.iter().map(|q| &**q));
             }
-            None => {}
+            None => {
+                if let Some((_, chain)) = self.notice.as_ref().filter(|_| notice) {
+                    let at = pose::in_front(&Posef::IDENTITY, DISTANCE);
+                    quads = vec![CompositionLayerQuad::new().space(&self.local).eye_visibility(EyeVisibility::BOTH).pose(at).size(chain.metres(WIDTH, chain.size.0)).sub_image(chain.part(0, chain.size.0))];
+                    layers.push(&quads[0]);
+                }
+            }
         }
         self.stream.end(now, self.blend, &layers).map_err(ended("xrEndFrame"))
     }

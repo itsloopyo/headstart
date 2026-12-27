@@ -107,9 +107,9 @@ describe("a game's page", () => {
 
   it("warns what an aim part that failed does to the game, and not about one the game lacks", async () => {
     const features = [
-      { name: "crosshair", off: "the HUD was not found", failed: true },
-      { name: "aim", off: "the fire routine was not found", failed: true },
-      { name: "pick", off: "the game has none", failed: false },
+      { name: "crosshair", off: "the HUD was not found", renderer: null, failed: true },
+      { name: "aim", off: "the fire routine was not found", renderer: null, failed: true },
+      { name: "pick", off: "the game has none", renderer: null, failed: false },
     ];
     const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features };
     ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
@@ -161,11 +161,29 @@ describe("a game's page", () => {
     expect(container.textContent).not.toContain(line);
   });
 
+  it("says how to start a game again that draws with what 3D and VR do not work with", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    const info = { ...game(null).info!, stereo: true };
+    const off = "the game draws with Vulkan, and 3D needs Direct3D 9, 11 or 12";
+    const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [{ name: "stereo", off, renderer: "Vulkan", failed: false }] };
+    ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
+    const turn = async (enabled: boolean) => {
+      ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled }, vr: { ...vrOff(), enabled } } });
+      await act(() => loadSettings());
+    };
+    await turn(false);
+    await render(game(null, { info, backend_loaded: true }));
+    expect(container.textContent).not.toContain("running on Vulkan");
+    await turn(true);
+    expect(container.textContent!.split("This game is running on Vulkan")).toHaveLength(2);
+    expect(container.textContent).not.toContain("does not work in this game yet");
+  });
+
   it("goes by what the backend found of 3D once it is in the game", async () => {
     const line = "3D does not work in this game yet.";
     const info = { ...game(null).info!, stereo: true };
     const found = (off: string | null) => {
-      const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [{ name: "stereo", off, failed: false }] };
+      const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [{ name: "stereo", off, renderer: null, failed: false }] };
       ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
     };
     ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled: true }, vr: vrOff() } });

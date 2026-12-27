@@ -27,6 +27,8 @@ mod linux_build;
 mod offers;
 mod mouse_look;
 mod new_games;
+#[cfg(windows)]
+mod no_picture;
 mod oldmods;
 mod online;
 mod options;

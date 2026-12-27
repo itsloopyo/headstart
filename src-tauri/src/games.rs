@@ -433,17 +433,31 @@ async fn read_status(app: &AppHandle, pid: u32) -> Result<GameStatus, String> {
             let log = backend::log_path(&dll, &process::exe_path(pid).map_err(|e| e.to_string())?, pid).map_err(|e| e.to_string())?;
             return Ok(GameStatus { loaded: false, status: None, log, closed });
         };
-        let mut kept = match kept {
-            Some(k) if k.dll == found => k,
-            _ => StatusKept { dll: found, exe: process::exe_path(pid).map_err(|e| e.to_string())?, tail: backend::StatusTail::default() },
-        };
-        let log = backend::log_path(&kept.dll, &kept.exe, pid).map_err(|e| e.to_string())?;
-        let status = kept.tail.read(&log).map_err(|e| e.to_string())?;
-        app.state::<App>().status_tails.lock().insert(pid, kept);
+        let (status, log) = read_on(&app.state::<App>(), pid, found, kept)?;
         Ok(GameStatus { loaded: true, status, log, closed: None })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What the backend `dll` in the game `pid` has logged, read on from what is `kept` of it, and the log's path.
+fn read_on(state: &App, pid: u32, dll: PathBuf, kept: Option<StatusKept>) -> Result<(Option<backend::Status>, PathBuf), String> {
+    let mut kept = match kept {
+        Some(k) if k.dll == dll => k,
+        _ => StatusKept { dll, exe: process::exe_path(pid).map_err(|e| e.to_string())?, tail: backend::StatusTail::default() },
+    };
+    let log = backend::log_path(&kept.dll, &kept.exe, pid).map_err(|e| e.to_string())?;
+    let status = kept.tail.read(&log).map_err(|e| e.to_string())?;
+    state.status_tails.lock().insert(pid, kept);
+    Ok((status, log))
+}
+
+/// What the backend in the game `pid` last said of itself, None while there is none in it.
+#[cfg(windows)]
+pub fn last_status(state: &App, pid: u32) -> Result<Option<backend::Status>, String> {
+    let Some(dll) = process::loaded_backend(pid).map_err(|e| e.to_string())? else { return Ok(None) };
+    let kept = state.status_tails.lock().remove(&pid);
+    Ok(read_on(state, pid, dll, kept)?.0)
 }
 
 #[cfg(windows)]

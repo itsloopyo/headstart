@@ -169,6 +169,7 @@ describe("what the headset shows", () => {
     const games = [running(7, "Superliminal")];
     expect(await inside({ kind: "inside", pid: 7 }, games)).toBe("You are inside Superliminal.");
     expect(await inside({ kind: "on_screen", pid: 7 }, games)).toBe("Showing Superliminal on a screen in the headset.");
+    expect(await inside({ kind: "no_picture", pid: 7 }, games)).toBe("HeadStart has no picture of Superliminal for the headset.");
     expect(await inside({ kind: "inside", pid: 7 })).toBeUndefined();
   });
 

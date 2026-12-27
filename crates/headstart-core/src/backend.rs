@@ -155,6 +155,8 @@ pub struct Feature {
     pub name: String,
     /// `None` when the feature is on; why not when it is off.
     pub off: Option<String>,
+    /// What the game draws with, where 3D is off because it does not go with that.
+    pub renderer: Option<String>,
     /// It is off because something the profile counts on was not found or stopped working, not
     /// because the game or its profile does without it (native/common/src/aim_hold.h).
     pub failed: bool,
@@ -167,11 +169,18 @@ fn message(line: &str) -> &str {
     }
 }
 
+/// The renderer in "the game draws with Vulkan, and 3D needs Direct3D 9, 11 or 12", which both Unity hosts log
+/// (StereoPictures.cs, stereo_pictures.cpp).
+fn unusable_renderer(why: &str) -> Option<String> {
+    let (renderer, _) = why.strip_prefix("the game draws with ")?.split_once(", and 3D needs ")?;
+    Some(renderer.to_string())
+}
+
 /// What follows `feature: ` in a log line: `<name> on` or `<name> off: <reason>`.
 fn parse_feature(rest: &str) -> Option<Feature> {
     match rest.split_once(' ') {
-        Some((name, "on")) => Some(Feature { name: name.to_string(), off: None, failed: false }),
-        Some((name, state)) => state.strip_prefix("off: ").map(|why| Feature { name: name.to_string(), off: Some(why.to_string()), failed: false }),
+        Some((name, "on")) => Some(Feature { name: name.to_string(), off: None, renderer: None, failed: false }),
+        Some((name, state)) => state.strip_prefix("off: ").map(|why| Feature { name: name.to_string(), off: Some(why.to_string()), renderer: unusable_renderer(why), failed: false }),
         None => None,
     }
 }
@@ -403,11 +412,20 @@ mod tests {
         assert_eq!(
             s.features,
             vec![
-                Feature { name: "crosshair".into(), off: Some("no profile names the game's crosshair".into()), failed: false },
-                Feature { name: "lean-collision".into(), off: Some("LineTraceSingle was not found".into()), failed: false },
-                Feature { name: "head".into(), off: Some("no profile names the character's head bones".into()), failed: false },
+                Feature { name: "crosshair".into(), off: Some("no profile names the game's crosshair".into()), renderer: None, failed: false },
+                Feature { name: "lean-collision".into(), off: Some("LineTraceSingle was not found".into()), renderer: None, failed: false },
+                Feature { name: "head".into(), off: Some("no profile names the character's head bones".into()), renderer: None, failed: false },
             ]
         );
+    }
+
+    #[test]
+    fn reads_what_a_game_draws_with_where_3d_does_not_go_with_that() {
+        let renderer = |line: &str| parse_status(line).features.remove(0).renderer;
+        // As StereoPictures.cs and stereo_pictures.cpp write it.
+        assert_eq!(renderer("[1] feature: stereo off: the game draws with Vulkan, and 3D needs Direct3D 9, 11 or 12\n"), Some("Vulkan".into()));
+        assert_eq!(renderer("[1] feature: stereo off: the game draws with OpenGLCore, and 3D needs Direct3D 11 or 12\n"), Some("OpenGLCore".into()));
+        assert_eq!(renderer("[1] feature: stereo off: this Unity does not say when a frame is drawn\n"), None);
     }
 
     #[test]

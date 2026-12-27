@@ -7,6 +7,7 @@
 //! OpenXR code is loaded into a game.
 
 mod gpu;
+mod notice;
 mod panel;
 pub mod pose;
 mod session;
@@ -19,7 +20,7 @@ pub mod game;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -61,6 +62,11 @@ struct Patience {
     /// The session is ended once no game has had a picture for this long: it keeps whatever else the
     /// headset would show, such as the desktop, off it.
     deserted: Duration,
+    /// How long the player has to read what is said of a game that has no picture. After that the
+    /// headset is theirs again, as they may need their desktop in it to do something about it.
+    notice: Duration,
+    /// How long the headset is looked for and held only to say it, if nobody wears one.
+    unread: Duration,
     /// A runtime that has not come back from one call for this long is said not to answer.
     answers: Duration,
 }
@@ -71,6 +77,8 @@ const PATIENCE: Patience = Patience {
     away: Duration::from_secs(60),
     away_most: Duration::from_secs(600),
     deserted: Duration::from_secs(10),
+    notice: Duration::from_secs(20),
+    unread: Duration::from_secs(300),
     answers: Duration::from_secs(5),
 };
 
@@ -108,6 +116,8 @@ pub enum State {
     /// The picture of a game that cannot have the player inside it is on that screen. Its view goes
     /// by a head tracker.
     OnScreen(u32),
+    /// This process has no picture for the headset, which says so.
+    NoPicture(u32),
     /// The player closed HeadStart in the headset's own menu. It comes back for the next game.
     Closed,
     /// The runtime, the headset or the graphics card went away, and is looked for again. Says how,
@@ -141,6 +151,7 @@ impl State {
             State::Inside(pid) => format!("vr: the player is inside the picture of process {pid}"),
             State::Flat(pid) => format!("vr: the flat picture of process {pid} is on the screen in the headset"),
             State::OnScreen(pid) => format!("vr: the picture of process {pid} is on the screen in the headset, as the game does not have the player inside it"),
+            State::NoPicture(pid) => format!("vr: process {pid} has no picture for the headset, which says so"),
             State::Closed => "vr: closed in the headset's own menu, until another game starts".into(),
             State::Lost(why) => format!("vr: the session was lost, and is tried again: {why}"),
             State::OtherVersion(why) | State::Failed(why) => format!("vr: nothing is shown: {why}"),
@@ -156,6 +167,8 @@ pub fn installed() -> openxr::Result<Entry> {
 
 struct Shared {
     games: Mutex<Vec<u32>>,
+    /// What the player is told in the headset of each game that has not had a picture.
+    notices: Mutex<BTreeMap<u32, String>>,
     state: Mutex<State>,
     /// When the thread last came back from the runtime, None while it has no session.
     back: Mutex<Option<Instant>>,
@@ -179,7 +192,7 @@ impl Vr {
     }
 
     fn with(patience: Patience, runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
-        let shared = Arc::new(Shared { games: Mutex::new(games), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
+        let shared = Arc::new(Shared { games: Mutex::new(games), notices: Mutex::default(), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("vr".into()).spawn(move || run(&mut Keeper::new(shared, log, patience), runtime))?
@@ -190,6 +203,12 @@ impl Vr {
     /// The games whose pictures may be shown, and which are told where the head is.
     pub fn games(&self, games: Vec<u32>) {
         *self.shared.games.lock().unwrap() = games;
+    }
+
+    /// What to tell the player, in their language, of each game that has not had a picture and may
+    /// never have one. It is in the headset for a while, and only until the game does have one.
+    pub fn notices(&self, notices: BTreeMap<u32, String>) {
+        *self.shared.notices.lock().unwrap() = notices;
     }
 
     pub fn state(&self) -> State {
@@ -248,6 +267,12 @@ struct Keeper {
     mapped: Mapped,
     /// When a game last had a picture.
     pictured: Option<Instant>,
+    /// The games that have had one, or whose pictures are another version's.
+    had: BTreeSet<u32>,
+    /// Since when there is something to tell the player of a game.
+    due: BTreeMap<u32, Instant>,
+    /// Since when the player has been told of a game that has not.
+    noticed: BTreeMap<u32, Instant>,
 }
 
 impl Keeper {
@@ -255,7 +280,7 @@ impl Keeper {
         // A game may still draw from a view that an earlier HeadStart gave it, which must not pass
         // for one of these. Fewer than a thousand are given a second, so the clock is ahead of them.
         let since = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past 1970");
-        Keeper { shared, log, patience, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None }
+        Keeper { shared, log, patience, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None, had: BTreeSet::new(), due: BTreeMap::new(), noticed: BTreeMap::new() }
     }
 
     fn next_id(&mut self) -> u64 {
@@ -306,15 +331,41 @@ impl Keeper {
     fn deserted(&mut self) -> Option<State> {
         let games = self.asked();
         self.mapped.keep_only(&games);
+        self.had.retain(|pid| games.contains(pid));
+        self.noticed.retain(|pid, _| games.contains(pid));
+        self.due.retain(|pid, _| games.contains(pid));
+        for &pid in self.shared.notices.lock().unwrap().keys().filter(|pid| games.contains(pid)) {
+            self.due.entry(pid).or_insert_with(Instant::now);
+        }
         let mut nothing = State::Waiting;
         for pid in games {
             match self.mapped.read_as(pid, share::parse) {
                 Ok(Block::Empty) => {}
-                Ok(Block::Torn | Block::Picture(_)) => self.pictured = Some(Instant::now()),
-                Err(e) => nothing = State::unread(e),
+                Ok(Block::Torn | Block::Picture(_)) => {
+                    self.pictured = Some(Instant::now());
+                    self.had.insert(pid);
+                }
+                Err(e) => {
+                    nothing = State::unread(e);
+                    self.had.insert(pid);
+                }
             }
         }
-        self.pictured.is_none_or(|at| at.elapsed() >= self.patience.deserted).then_some(nothing)
+        let deserted = self.pictured.is_none_or(|at| at.elapsed() >= self.patience.deserted);
+        (deserted && self.notice().is_none()).then_some(nothing)
+    }
+
+    /// The game the player is still to be told of, and what.
+    fn notice(&self) -> Option<(u32, String)> {
+        let notices = self.shared.notices.lock().unwrap();
+        let due = |pid: &u32| {
+            !self.had.contains(pid)
+                && match self.noticed.get(pid) {
+                    Some(since) => since.elapsed() < self.patience.notice,
+                    None => self.due.get(pid).is_some_and(|since| since.elapsed() < self.patience.unread),
+                }
+        };
+        self.asked().into_iter().filter(due).find_map(|pid| Some((pid, notices.get(&pid)?.clone())))
     }
 
     fn asked(&self) -> Vec<u32> {

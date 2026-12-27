@@ -13,6 +13,7 @@
 //! Through OpenXR the player is inside the game, which draws from where HeadStart says the head is
 //! and from no tracker, so nothing goes to the tracker port. The webcam stops all the same.
 
+use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -59,6 +60,16 @@ impl Holder {
             Holder::Screen(h) => h.games(games),
             #[cfg(windows)]
             Holder::Inside(vr) => vr.games(games),
+        }
+    }
+
+    /// What to say in the headset of the games that have had no picture for it. SteamVR shows its own
+    /// surroundings meanwhile.
+    fn notices(&self, notices: BTreeMap<u32, String>) {
+        match self {
+            Holder::Screen(_) => {}
+            #[cfg(windows)]
+            Holder::Inside(vr) => vr.notices(notices),
         }
     }
 
@@ -173,6 +184,8 @@ pub struct Slot {
     closed: bool,
     /// VR was turned off since the last look, and may be on again by the next.
     turned_off: bool,
+    #[cfg(windows)]
+    no_picture: crate::no_picture::NoPicture,
 }
 
 impl Slot {
@@ -325,6 +338,10 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
         let off = std::mem::take(&mut slot.turned_off);
         if off || slot.running.as_ref().is_some_and(|h| wanted.as_ref().is_none_or(|w| w.way != h.way())) {
             slot.stop(state);
+            #[cfg(windows)]
+            {
+                slot.no_picture = Default::default();
+            }
         }
         if slot.ending.as_mut().is_some_and(|(h, _)| h.ended()) {
             slot.ending = None;
@@ -333,11 +350,13 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
     if wanted.is_none() {
         state.headset.lock().failed = None;
     }
+    let notices = notices(state, wanted.as_ref());
     if let Some(wanted) = wanted {
         let mut slot = state.headset.lock();
         let ending = slot.ending.as_ref().map(|(h, since)| (since.elapsed(), h.software(), h.not_answering()));
         match &slot.running {
             Some(h) => {
+                h.notices(notices);
                 h.games(wanted.games);
                 if h.view(false) == HeadsetView::RuntimeNotAnswering {
                     applog::line_when_changed("headset", &format!("headset: {} does not answer", h.software()));
@@ -388,6 +407,26 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
             (false, false) => "the headset is not player one's head tracker now",
         });
     }
+}
+
+/// What to say in the headset of the games that have had no picture. Read with no lock of App's held.
+#[cfg(windows)]
+fn notices(state: &App, wanted: Option<&Wanted>) -> BTreeMap<u32, String> {
+    let mut known = std::mem::take(&mut state.headset.lock().no_picture);
+    let Some(wanted) = wanted.filter(|w| w.way == Way::Inside) else { return BTreeMap::new() };
+    let notices = known.step(&wanted.games, Instant::now(), |pid| {
+        crate::games::last_status(state, pid).unwrap_or_else(|e| {
+            applog::line_when_changed(&format!("no picture {pid}"), &format!("headset: what process {pid} says of 3D could not be read: {e}"));
+            None
+        })
+    });
+    state.headset.lock().no_picture = known;
+    notices
+}
+
+#[cfg(not(windows))]
+fn notices(_: &App, _: Option<&Wanted>) -> BTreeMap<u32, String> {
+    BTreeMap::new()
 }
 
 impl Slot {
@@ -514,6 +553,8 @@ pub enum HeadsetView {
     Inside { pid: u32 },
     /// The game's flat picture is on a screen in the headset, through OpenXR.
     OnScreen { pid: u32 },
+    /// The game has no picture for the headset, which says so for a while.
+    NoPicture { pid: u32 },
     /// The session was lost, and another is tried.
     Lost { reason: String },
     /// The OpenXR runtime does not come back from a call. A session it has not let go of keeps
@@ -547,6 +588,7 @@ impl HeadsetView {
             Inside::Untracked => HeadsetView::Untracked,
             Inside::Inside(pid) => HeadsetView::Inside { pid },
             Inside::Flat(pid) | Inside::OnScreen(pid) => HeadsetView::OnScreen { pid },
+            Inside::NoPicture(pid) => HeadsetView::NoPicture { pid },
             Inside::Closed => HeadsetView::Closed,
             Inside::Lost(reason) => HeadsetView::Lost { reason },
             Inside::OtherVersion(_) => HeadsetView::OtherVersion,
@@ -943,9 +985,13 @@ mod tests {
         set(&app, Setting::VrMode(Mode::Screen));
         look(&app, &seen);
         assert!(app.headset.lock().running.is_some(), "another change leaves it running");
+        #[cfg(windows)]
+        app.headset.lock().no_picture.step(&[1], Instant::now(), |_| None);
         set(&app, Setting::VrEnabled(false));
         set(&app, Setting::VrEnabled(true));
         look(&app, &seen);
+        #[cfg(windows)]
+        assert!(app.headset.lock().no_picture.is_new(), "a game is given its time again before it is said to have no picture");
         assert!(app.headset.lock().running.is_none(), "the one before is told to stop, and none starts beside it");
         until_shown_again(&app, &seen);
         look(&app, &seen);
@@ -1400,6 +1446,7 @@ mod tests {
             (Inside::Inside(5), r#"{"kind":"inside","pid":5}"#),
             (Inside::Flat(5), r#"{"kind":"on_screen","pid":5}"#),
             (Inside::OnScreen(5), r#"{"kind":"on_screen","pid":5}"#),
+            (Inside::NoPicture(5), r#"{"kind":"no_picture","pid":5}"#),
             (Inside::NotAnswering, r#"{"kind":"runtime_not_answering"}"#),
             (Inside::Closed, r#"{"kind":"closed"}"#),
             (Inside::Lost("why".into()), r#"{"kind":"lost","reason":"why"}"#),

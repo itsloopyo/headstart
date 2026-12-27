@@ -178,6 +178,8 @@ export interface Feature {
   name: string;
   /** Null when the feature is on; why not when it is off. */
   off: string | null;
+  /** What the game draws with, where 3D is off because it does not go with that. */
+  renderer: string | null;
   /** Off because something the game's profile counts on was not found or stopped working. */
   failed: boolean;
 }
@@ -495,8 +497,8 @@ export type HeadsetView =
   | { kind: "windows_only" | "off" | "not_installed" | "not_running" | "waiting" | "untracked" | "other_version" | "not_answering" }
   /** OpenXR alone. `unseen`: the runtime wants no pictures and says nothing of it. `closed`: the player closed HeadStart in the headset's own menu. */
   | { kind: "looking" | "no_runtime" | "no_headset" | "resting" | "unseen" | "closed" | "runtime_not_answering" }
-  /** The player is inside the game, or its flat picture is on a screen in front of them. */
-  | { kind: "inside" | "on_screen"; pid: number }
+  /** The player is inside the game, or its flat picture is on a screen in front of them. `no_picture`: it has none, and the headset says so. */
+  | { kind: "inside" | "on_screen" | "no_picture"; pid: number }
   /** `other_tracker`: the headset is followed, and another tracker sends the head in its place. */
   | { kind: "showing"; pid: number; other_tracker: boolean }
   /** `reason` is English: SteamVR's own words, the OpenXR runtime's, Windows' or HeadStart's. After `lost` the headset is looked for again. */
