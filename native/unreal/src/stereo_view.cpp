@@ -78,9 +78,10 @@ constexpr HeldSetting kHeldMade[] = {
 // a second. With vsync on, UE4 waits for the monitor itself in a window on Direct3D 11, where Present is not asked to
 // (System Shock, 4.27: less than one picture a second behind another window).
 constexpr HeldSetting kHeldPace[] = {{L"t.MaxFPS", 1000}, {L"r.VSync", 0}};
-// Faded out towards the edge of the one picture that has both eyes, which each eye has on its other side. Assetto Corsa Rally
-// (5.6) had twice the haze in the left one.
-constexpr HeldSetting kHeldRays[] = {{L"r.LightShaftQuality", 0}};
+// What the headset's eyes are drawn without. Light shafts are faded out towards the edge of the one picture that has both
+// eyes, which each eye has on its other side: Assetto Corsa Rally (5.6) had twice the haze in the left one. Depth of field is
+// for the player's own eyes to do, and with its settings at 0 (headset_effects.h) High on Life still blurred all of the picture.
+constexpr HeldSetting kHeldInside[] = {{L"r.LightShaftQuality", 0}, {L"r.DepthOfFieldQuality", 0}};
 // Eye by eye into one picture, the first frame ends at its middle and the second at its end, and at 0, which the engine
 // comes with, it makes what it draws in anew for each. At 2 it keeps the larger one.
 constexpr HeldSetting kHeldEyeByEye[] = {{L"r.SceneRenderTargetResizeMethod", 2}};
@@ -178,7 +179,7 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
                const std::atomic<HWND>& window, AimFn aim, SeenFn seen, headset::Headset& headset, bool eyeByEye)
     : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)), seenFrom_(std::move(seen)), headset_(headset),
       // Slate blends the cover it draws into alpha as it does its colours, in the values the screen shows.
-      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace), rays_(*this, kHeldRays), made_(*this, kHeldMade, true),
+      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace), plain_(*this, kHeldInside), made_(*this, kHeldMade, true),
       grows_(*this, kHeldEyeByEye), apart_(*this, kHeldApart) {
     if (g_stereo) throw std::logic_error("a second Stereo");
     if (eyeByEye) eyeByEye_.emplace(*d_.objects.mem, code_);
@@ -953,15 +954,15 @@ bool Stereo::Splits() {
     return split12_.Ready();
 }
 
-// The frame limit and the light shafts are the player's own again as soon as VR is down, though 3D may go on.
+// The frame limit, the light shafts and the depth of field are the player's own again as soon as VR is down, though 3D may go on.
 void Stereo::HoldPace(bool headset) {
     if (!holds_ && !tellsMenu_) return;
     if (!headset) {
-        if (pace_.GiveBack() && rays_.GiveBack()) sincePace_ = 0;
+        if (pace_.GiveBack() && plain_.GiveBack()) sincePace_ = 0;
     } else if (sincePace_++ % kSettingsEvery == 0) {
         try {
             pace_.Hold();
-            if (holds_) rays_.Hold();
+            if (holds_) plain_.Hold();
         } catch (const std::exception& e) {
             if (!std::exchange(saidPace_, true)) log::Line("vr: vsync or the frame limit cannot be held off, and may slow the headset down: %s", e.what());
         }
@@ -1008,7 +1009,7 @@ void Stereo::LetGo() {
     inside_ = false;
     if (!Holds()) return;
     try {
-        if ((!headset_.Up() && !(pace_.GiveBack() && rays_.GiveBack() && made_.GiveBack())) || !held_.GiveBack() || !GiveEyeByEyeBack()) {
+        if ((!headset_.Up() && !(pace_.GiveBack() && plain_.GiveBack() && made_.GiveBack())) || !held_.GiveBack() || !GiveEyeByEyeBack()) {
             if (++unanswered_ == kUnanswered) log::Line("3d: stays in the game until the engine can be asked to take its settings back");
             return;
         }
