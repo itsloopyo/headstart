@@ -1301,9 +1301,12 @@ double CloserAtHead() {
     return lean::EyeRadiusCm(g.profile.firstPerson->nearClipM * 100) - g.profile.collision.radiusCm;
 }
 
-// The same for the view as it is now, 0 where it is the game's own.
+// How far the right eye of the 3D on a screen is from the left one, which is where the character's eye is.
+double RightEyeCm() { return g_stereo ? g_stereo->Apart() : 0; }
+
+// Both for the view as it is now, 0 where it is the game's own.
 double Closer(int player) {
-    return g_firstPerson && g.profile.firstPerson->keepOffWalls && g_firstPerson->Last(player).drawn ? CloserAtHead() : 0;
+    return g_firstPerson && g.profile.firstPerson->keepOffWalls && g_firstPerson->Last(player).drawn ? CloserAtHead() + RightEyeCm() : 0;
 }
 
 // How far the head may be from the clean eye, out of the walls. An eye is off to the side of the head's middle, so
@@ -1322,7 +1325,7 @@ cu::FVector EyeOffWalls(int player, std::uintptr_t controller, const cu::FVector
     constexpr float kClearCm = 1;
     static std::array<lean::WallHold, Trackers::kMaxPlayers> holds;
     const Roots roots = g_scene->RootsOf(controller);
-    g_lean->Set(roots.pawn, body, LineOn(roots), CloserAtHead() + (g_stereo && g_stereo->Inside() ? headset::kEyeAsideCm * g.profile.vr.scale : 0));
+    g_lean->Set(roots.pawn, body, LineOn(roots), CloserAtHead() + RightEyeCm() + (g_stereo && g_stereo->Inside() ? headset::kEyeAsideCm * g.profile.vr.scale : 0));
     const cu::FVector off = holds[static_cast<std::size_t>(player)].Apply(NowMs(), body, {eye.X - body.X, eye.Y - body.Y, eye.Z - body.Z},
                                                                           {kClearCm, CollisionReleaseSmoothing()}, &lean::Trace::Query, &*g_lean);
     return {body.X + off.X, body.Y + off.Y, body.Z + off.Z};

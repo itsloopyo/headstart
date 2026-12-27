@@ -13,9 +13,9 @@
 namespace uht::lean {
 
 // How far off a wall an eye at a character's head is held, for the near plane it is drawn with: past the plane's corner,
-// which at 60 degrees up and down and a 32:9 screen is 2.4 times as far off as its middle. No more than that, since the
+// which at 74 degrees up and down on a 32:9 screen is 3 times as far off as its middle. No more than that, since the
 // body it is swept from may lie close to the floor.
-inline double EyeRadiusCm(double nearPlaneCm) { return 2.5 * nearPlaneCm; }
+inline double EyeRadiusCm(double nearPlaneCm) { return 3 * nearPlaneCm; }
 
 // How far from a point an eye may be, out of the walls: the lean of a player who stands inside the game, and the eye of
 // a character as it is off from the body.

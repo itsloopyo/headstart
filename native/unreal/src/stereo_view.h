@@ -126,6 +126,8 @@ public:
     void EnginesDraw(std::uintptr_t root) { enginesDraw_ = root; }
     // Game thread: the player stands inside the frame that is drawn, or between two of them, inside the last.
     bool Inside() const { return inside_; }
+    // Game thread: how many cm to the right of the game's camera the right eye of the last frame in 3D was, 0 outside 3D.
+    double Apart() const { return separation_; }
     // Game thread: the eye whose view is being worked out for a player who stands inside.
     Eye InsideEye() const { return inside_ && !whole_ ? eye_ : Eye::None; }
     // Game thread, in every view call of an eye, as the engine takes one thing from the first and another from the

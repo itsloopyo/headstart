@@ -1062,6 +1062,7 @@ bool Stereo::InStep() {
 
 void Stereo::LetGo() {
     inside_ = false;
+    separation_ = 0;
     if (!Holds()) return;
     try {
         if ((!headset_.Up() && !(pace_.GiveBack() && plain_.GiveBack() && made_.GiveBack())) || !held_.GiveBack() || !GiveEyeByEyeBack()) {

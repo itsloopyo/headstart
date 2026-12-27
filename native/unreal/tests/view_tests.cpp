@@ -1664,9 +1664,9 @@ void TestWallHold() {
         o.distance = static_cast<float>(way.x > 0 ? room / way.x : 0);
         return o;
     };
-    // Past the corner of what is drawn, at 60 degrees up and down on a 32:9 screen.
-    const double up = std::tan(30 * uht::steering::kDegToRad), side = up * 32 / 9;
-    CHECK(uht::lean::EyeRadiusCm(2) == 5 && uht::lean::EyeRadiusCm(2) > 2 * std::sqrt(1 + up * up + side * side));
+    // Past the corner of what is drawn, at 74 degrees up and down on a 32:9 screen.
+    const double up = std::tan(37 * uht::steering::kDegToRad), side = up * 32 / 9;
+    CHECK(uht::lean::EyeRadiusCm(2) == 6 && uht::lean::EyeRadiusCm(2) > 2 * std::sqrt(1 + up * up + side * side));
 
     uht::lean::WallHold hold;
     double now = 1000;
