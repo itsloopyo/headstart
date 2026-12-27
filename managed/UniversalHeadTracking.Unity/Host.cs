@@ -81,6 +81,7 @@ namespace UniversalHeadTracking.Unity
         private Online _online;
         private Widescreen _widescreen;
         private Scopes _scopes;
+        private readonly ImageEffects _imageEffects = new ImageEffects();
         private FirstPersonControls _controls;
         private FirstPersonHolds _holds;
         private Stereo _stereo;
@@ -496,6 +497,7 @@ namespace UniversalHeadTracking.Unity
         // parameterless messages, and logs a script error for each at startup when they take a camera.
         private void BeforeCameraRender(Camera cam)
         {
+            ImageEffects.Starts(cam);
             try
             {
                 EachRig((r, c) => r.OnPreRender(c), cam);
@@ -511,6 +513,11 @@ namespace UniversalHeadTracking.Unity
 
         private void AfterCameraRender(Camera cam)
         {
+            // While the camera still has on all it drew with.
+            foreach (Player p in _players)
+            {
+                if (p.Rig.IsOn(cam)) ImageEffects.Ends(cam);
+            }
             // Put on after a second eye's move, so they come off before it.
             if (_stereo != null && _stereo.ByHand && _body != null) DropFollowsAfterCull(cam);
             InStereo((s, c) => s.AfterCamera(c), cam);
@@ -863,6 +870,7 @@ namespace UniversalHeadTracking.Unity
                 p.Rig.Dispose();
             }
             _scopes?.Dispose();
+            _imageEffects.Dispose();
             if (Instance == this) Instance = null;
         }
     }

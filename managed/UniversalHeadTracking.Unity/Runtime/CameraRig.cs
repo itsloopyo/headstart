@@ -952,7 +952,9 @@ namespace UniversalHeadTracking.Unity.Runtime
             Transform t = cam.transform;
             // A camera hung under the tracked one, drawn while the tracked one's transform carries
             // the pose (a Render() from the game's render callback), has moved with it already.
-            bool carried = !ReferenceEquals(cam, _camera) && TransformMoved(_camera) && t.IsChildOf(_camera.transform);
+            // So has one that an image effect has just put where the tracked one drew.
+            bool carried = !ReferenceEquals(cam, _camera) && TransformMoved(_camera) && (t.IsChildOf(_camera.transform)
+                || (ImageEffects.On(_camera) && t.position == _camera.transform.position && t.rotation == _camera.transform.rotation));
             if (carried)
             {
                 if (_mode == ApplyMode.ViewMatrix) cam.ResetWorldToCameraMatrix();
@@ -1070,7 +1072,20 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         /// <summary>Whether the pose is on this camera's transform right now, not on its view matrix alone.</summary>
-        public bool TransformMoved(Camera cam) => cam != null && _applied.TryGetValue(cam, out AppliedState a) && a.Moved;
+        public bool TransformMoved(Camera cam) => cam != null && ((_applied.TryGetValue(cam, out AppliedState a) && a.Moved) || ImageEffects.On(cam));
+
+        /// <summary>The camera has the pose or GameFov on.</summary>
+        internal bool IsOn(Camera cam) => _applied.ContainsKey(cam) || _fovSaved.ContainsKey(cam);
+
+        /// <summary>The cameras the pose goes on.</summary>
+        internal IEnumerable<Camera> Posed()
+        {
+            if (!MemberPath.IsNull(_camera)) yield return _camera;
+            foreach (Camera c in _mirrors)
+            {
+                if (!MemberPath.IsNull(c)) yield return c;
+            }
+        }
 
         /// <summary>Whether the tracked camera's render puts the pose on its transform, so what hangs under it is drawn moved with the head.</summary>
         public bool PosesTransform(Camera cam) => _mode != ApplyMode.ViewMatrix || RendersDeferred(cam);

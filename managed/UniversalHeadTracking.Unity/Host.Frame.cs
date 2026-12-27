@@ -27,6 +27,10 @@ namespace UniversalHeadTracking.Unity
             if (_hotkeys.AimMode) CycleAimMode();
             if (_hotkeys.FirstPerson) ToggleFirstPerson();
             _scopes.Update();
+            if (_imageEffects.LookNow())
+            {
+                foreach (Player p in _players) _imageEffects.Look(p.Rig);
+            }
             _controls?.Update();
             _holds?.Update();
             foreach (Player p in _players)
