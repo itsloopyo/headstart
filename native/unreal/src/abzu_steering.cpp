@@ -34,8 +34,7 @@ constexpr std::uint8_t kLookStick = 1;
 // Where the movement keeps the body, back from its AttachOverride, and where the controller keeps how far the swim
 // button or trigger is held, on from its SwimInput. Neither is reflected; both are checked against what is.
 constexpr std::int32_t kBodyBefore = 0x70, kSwimHeldAfter = 0x4c;
-// In the air pocket's mode, its EAirPocketSubstate: 0 is Normal, and in the rest the game turns, climbs or tumbles the
-// diver. Not reflected, so the step is checked for it.
+// In the air pocket's mode, its EAirPocketSubstate. Not reflected, so the step is checked for it.
 constexpr std::int32_t kAirSubstate = 0x194;
 // No component's virtual functions run on further than this.
 constexpr std::size_t kSlots = 0x90;
@@ -44,6 +43,7 @@ struct Fields {
     std::int32_t movement = 0;                                                    // of the diver, its pawn
     std::int32_t body = 0, openWater = 0, surface = 0, air = 0, afloat = 0, current = 0;  // of its movement
     std::int32_t control = 0;                                                     // of its mode afloat
+    std::int32_t quickTurnSpeed = 0;                                              // of its air pocket mode
     std::int32_t swim = 0, invertX = 0, invertY = 0, lookInvertX = 0, lookInvertY = 0;  // of the controller
 };
 Fields g_at;
@@ -98,10 +98,17 @@ bool Asks(const cu::ScriptFunction& f, std::uintptr_t object) {
 
 cu::FQuat4d ViewTurn() { return cu::QuatFromEulerDeg(g_view.look.Pitch(), g_view.look.Yaw(), 0.0); }
 
+// Of the air pocket's mode or the one afloat, whose 0 is the diver left to the player.
+std::uint8_t StateOf(std::uintptr_t mode) {
+    return At<std::uint8_t>(mode + (mode == g_view.modes.air ? kAirSubstate : g_at.control));
+}
+
 Moves MovesNow() {
+    const Modes& modes = g_view.modes;
     const std::uintptr_t mode = At<std::uintptr_t>(g_view.movement + g_at.current);
-    if (MovesIn(mode, g_view.modes, false) == Moves::ByGame) return Moves::ByGame;
-    return MovesIn(mode, g_view.modes, Asks(g_hasController, g_view.movement) || Asks(g_hasTarget, g_view.movement));
+    const std::uint8_t state = mode && (mode == modes.air || mode == modes.afloat) ? StateOf(mode) : 0;
+    if (MovesIn(mode, modes, false, state) == Moves::ByGame) return Moves::ByGame;
+    return MovesIn(mode, modes, Asks(g_hasController, g_view.movement) || Asks(g_hasTarget, g_view.movement), state);
 }
 
 #ifdef UHT_DEV_INPUT
@@ -129,9 +136,7 @@ void StepDetour(std::uintptr_t mode, float seconds, Before* before) {
     if (moves == Moves::ByGame) return step();
     Body& body = At<Body>(g_view.movement + g_at.body);
     if (moves == Moves::Walked) {
-        // Either one's 0 is the diver left to the player.
-        const std::int32_t state = Mode == kAir ? kAirSubstate : g_at.control;
-        Walk(body, g_view.look.Yaw(), seconds, step, [&] { return At<std::uint8_t>(mode + state) == 0; });
+        Walk(body, g_view.look.Yaw(), seconds, Mode == kAir ? &At<float>(mode + g_at.quickTurnSpeed) : nullptr, step, [&] { return StateOf(mode) == 0; });
 #ifdef UHT_DEV_INPUT
         Probe(body, "walks");
 #endif
@@ -283,12 +288,12 @@ std::optional<cu::FRotator> Facing(std::uintptr_t controller, std::uintptr_t paw
         log::Line("steering: the diver swims by the first-person view, from yaw %.1f pitch %.1f, %s", g_view.look.Yaw(), g_view.look.Pitch(),
                   resumes ? "where it was before a gate held it" : "the way the body points");
     } else {
-        const bool steered = MovesNow() != Moves::ByGame;
-        if (steered && !g_view.check.Passed()) {
-            g_view.check.Seen(BodyIsThere(pawn, g_view.movement));
+        const Moves moves = MovesNow();
+        if (moves != Moves::ByGame && !g_view.check.Passed()) {
+            g_view.check.Seen(BodyIsThere(pawn, g_view.movement), moves == Moves::Swum);
             if (g_view.check.Broken()) return refuse("the diver's movement does not keep the body where this build is known to");
         }
-        g_view.look.Follow(!steered, TurnOf(At<Body>(g_view.movement + g_at.body)));
+        g_view.look.Follow(g_view.check.Passed() ? moves : Moves::ByGame, TurnOf(At<Body>(g_view.movement + g_at.body)));
         const mouse_look::Turn mouse = mouse_look::Take(raw_mouse::GameHasForeground());
         cu::ScriptFunction::Frame stick(g_stick);
         stick.Set("WhichStick", kLookStick);
@@ -322,9 +327,9 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, const c
     if (discovery.layout.realSize != sizeof(float)) throw std::runtime_error("this build's vectors are doubles; ABZU is UE4's floats");
     const auto t = discovery.objects.FindPaths({"/Script/AbzuGame.DiverPawn", "/Script/AbzuGame.DiverMovement",
                                                 "/Script/AbzuGame.MoveModeOpenWater", "/Script/AbzuGame.AbzuPlayerController",
-                                                "/Script/AbzuGame.MoveModeWaterSurface"});
+                                                "/Script/AbzuGame.MoveModeWaterSurface", "/Script/AbzuGame.MoveModeAirPocket"});
     if (std::find(t.begin(), t.end(), 0) != t.end())
-        throw std::runtime_error("DiverPawn, DiverMovement, MoveModeOpenWater, MoveModeWaterSurface or AbzuPlayerController is not loaded");
+        throw std::runtime_error("DiverPawn, DiverMovement, MoveModeOpenWater, MoveModeWaterSurface, MoveModeAirPocket or AbzuPlayerController is not loaded");
     const auto at = [&](std::uintptr_t type, const char* name, const char* kind) {
         const auto f = refl.Find(type, name);
         if (!f || f->type != kind) throw std::runtime_error(discovery.objects.Name(type) + " has no " + kind + " " + name);
@@ -337,6 +342,7 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, const c
     g_at.air = at(t[1], "Mode_AP", "ObjectProperty");
     g_at.afloat = at(t[1], "Mode_WS", "ObjectProperty");
     g_at.control = at(t[4], "ControlMode", "ByteProperty");
+    g_at.quickTurnSpeed = at(t[5], "QuickturnSpeed", "FloatProperty");
     g_afloatFields = {g_at.control};
     for (const char* name : {"DesiredYawInputSpeed", "YawSmoothTimeNormal", "MaxSpeedBase"}) g_afloatFields.push_back(at(t[4], name, "FloatProperty"));
     g_at.current = at(t[1], "CurMode", "ObjectProperty");

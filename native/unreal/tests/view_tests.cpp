@@ -1523,7 +1523,7 @@ void TestAbzuLook() {
     abzu::Look look;
     CHECK(!look.Start(true, {10, 40, 0}, body(40)) && is(look, 10, 40));
     look.Turn(30, 20);
-    look.Follow(false, body(65));
+    look.Follow(abzu::Moves::Swum, body(65));
     CHECK(is(look, 30, 70));
     // Cut away from by a gate, and the body turned 45 degrees meanwhile.
     look.LetGo(false);
@@ -1539,11 +1539,18 @@ void TestAbzuLook() {
     look.LetGo(false);
     CHECK(!look.Start(false, {0, -80, 0}, body(-80)) && is(look, 0, -80));
     // The game's turns take the view along, those of the view's own do not.
-    look.Follow(true, body(-60));
+    look.Follow(abzu::Moves::ByGame, body(-60));
     CHECK(is(look, 0, -60));
-    look.Follow(false, body(-20));
-    look.Follow(true, body(-10));
+    look.Follow(abzu::Moves::Swum, body(-20));
+    look.Follow(abzu::Moves::ByGame, body(-10));
     CHECK(is(look, 0, -50));
+    // Walking to the side when a climb begins: the game's own heading first, and then the turns of the climb.
+    look.Follow(abzu::Moves::Walked, body(-50));
+    look.Follow(abzu::Moves::ByGame, body(-140));
+    CHECK(is(look, 0, -50));
+    look.Follow(abzu::Moves::ByGame, body(-130));
+    CHECK(is(look, 0, -40));
+    look.Turn(-10, 0);
     look.Turn(-170, 200);
     CHECK(is(look, 80, 140));
     look.Turn(0, -200);
@@ -1556,14 +1563,18 @@ void TestAbzuLook() {
 
     abzu::BodyCheck check;
     CHECK(!check.Passed() && !check.Broken());
-    for (int i = 1; i < abzu::BodyCheck::kFailures; ++i) check.Seen(false);
+    for (int i = 1; i < abzu::BodyCheck::kFailures; ++i) check.Seen(false, true);
     CHECK(!check.Passed() && !check.Broken());
-    check.Seen(true);
+    check.Seen(true, true);
     CHECK(check.Passed());
-    for (int i = 1; i < abzu::BodyCheck::kFailures; ++i) check.Seen(false);
+    for (int i = 1; i < abzu::BodyCheck::kFailures; ++i) check.Seen(false, true);
     CHECK(!check.Passed() && !check.Broken());
-    check.Seen(false);
+    check.Seen(false, true);
     CHECK(check.Broken());
+    // Another mode may keep the body elsewhere; there it is not steered, and nothing is given up.
+    abzu::BodyCheck afloat;
+    for (int i = 0; i < 2 * abzu::BodyCheck::kFailures; ++i) afloat.Seen(false, false);
+    CHECK(!afloat.Passed() && !afloat.Broken());
 }
 
 // One of the game's own steps, run by the view.
@@ -1607,22 +1618,28 @@ void TestAbzuStep() {
     // Who has the diver. In a mode that is not steered, and none of whose steps was found, the game has.
     using abzu::Moves;
     const abzu::Modes modes{1, 2, 3, 5}, waterOnly{1, 0, 0, 0};
-    CHECK(abzu::MovesIn(1, modes, false) == Moves::Swum && abzu::MovesIn(2, modes, false) == Moves::SwumLevel);
-    CHECK(abzu::MovesIn(3, modes, false) == Moves::Walked && abzu::MovesIn(5, modes, false) == Moves::Walked);
-    CHECK(abzu::MovesIn(4, modes, false) == Moves::ByGame);
-    CHECK(abzu::MovesIn(1, modes, true) == Moves::ByGame && abzu::MovesIn(3, modes, true) == Moves::ByGame);
-    CHECK(abzu::MovesIn(0, waterOnly, false) == Moves::ByGame && abzu::MovesIn(2, waterOnly, false) == Moves::ByGame);
+    CHECK(abzu::MovesIn(1, modes, false, 0) == Moves::Swum && abzu::MovesIn(2, modes, false, 0) == Moves::SwumLevel);
+    CHECK(abzu::MovesIn(3, modes, false, 0) == Moves::Walked && abzu::MovesIn(5, modes, false, 0) == Moves::Walked);
+    CHECK(abzu::MovesIn(4, modes, false, 0) == Moves::ByGame);
+    // Climbing out and tumbling take the view along.
+    CHECK(abzu::MovesIn(3, modes, false, 3) == Moves::ByGame && abzu::MovesIn(5, modes, false, 1) == Moves::ByGame);
+    CHECK(abzu::MovesIn(1, modes, true, 0) == Moves::ByGame && abzu::MovesIn(3, modes, true, 0) == Moves::ByGame);
+    CHECK(abzu::MovesIn(0, waterOnly, false, 0) == Moves::ByGame && abzu::MovesIn(2, waterOnly, false, 0) == Moves::ByGame);
 
     // Walking to the view's left in an air pocket: the game turns the body that way, and it is drawn facing the view.
     abzu::Turn(body, view);
     bool walks = true;
+    // Held back, the game would spin the diver round at any speed above this; it gets its own number back after.
+    float quickTurnAbove = 120;
     const auto walk = [&] {
-        abzu::Walk(body, 90, 0.02, [&] {
+        abzu::Walk(body, 90, 0.02, &quickTurnAbove, [&] {
             CHECK(std::fabs(yaw(body) - 90) < 1e-3);
+            CHECK(quickTurnAbove > 1e6f);
             abzu::Turn(body, cu::QuatFromEulerDeg(0, 0, 0));
         }, [&] { return walks; });
     };
     walk();
+    CHECK(quickTurnAbove == 120);
     walk();
     CHECK(std::fabs(yaw(body) - 90) < 1e-3);
     // Climbing out, it is as the game has it.

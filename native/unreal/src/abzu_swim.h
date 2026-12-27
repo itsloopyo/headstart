@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
+#include <utility>
 #include <vector>
 
 #include <cameraunlock/unreal/ue_math.h>
@@ -108,6 +110,9 @@ inline Turned TurnedBy(const Turned& by, bool invertX, bool invertY) {
     return {invertX ? -by.right : by.right, invertY ? by.up : -by.up};
 }
 
+// Who moves the diver, and how.
+enum class Moves { ByGame, Swum, SwumLevel, Walked };
+
 // The way the view faces, which the mouse and the stick turn, and the body where the game moves the diver itself.
 class Look {
 public:
@@ -119,12 +124,15 @@ public:
         else yaw_ = facing.Yaw, pitch_ = std::clamp(facing.Pitch, -kPitchLimit, kPitchLimit);
         held_ = false;
         body_ = body;
+        moves_ = Moves::ByGame;
         return resumes;
     }
-    // A frame in which the body has come to be turned `body`, by the game itself where the diver is `moved` by it.
-    void Follow(bool moved, const cu::FQuat4d& body) {
-        if (moved) Carried(body);
+    // A frame in which the body has come to be turned `body`. Where the game takes over from walking it first puts the
+    // body back to a heading of its own, from facing the view, and the view does not go along with that.
+    void Follow(Moves moves, const cu::FQuat4d& body) {
+        if (moves == Moves::ByGame && moves_ != Moves::Walked) Carried(body);
         body_ = body;
+        moves_ = moves;
     }
     // Degrees, to the right and up.
     void Turn(double right, double up) {
@@ -145,6 +153,7 @@ private:
 
     double yaw_ = 0, pitch_ = 0;
     cu::FQuat4d body_{0, 0, 0, 1};
+    Moves moves_ = Moves::ByGame;
     bool held_ = false;
 };
 
@@ -152,9 +161,10 @@ private:
 class BodyCheck {
 public:
     static constexpr int kFailures = 30;
-    void Seen(bool there) {
+    // `known`: in open water, the one mode where a body that is not there says the game is not the one this is for.
+    void Seen(bool there, bool known) {
         passed_ = there;
-        failures_ = there ? 0 : failures_ + 1;
+        failures_ = there ? 0 : failures_ + known;
     }
     bool Passed() const { return passed_; }
     bool Broken() const { return failures_ >= kFailures; }
@@ -201,25 +211,27 @@ struct Modes {
     std::uintptr_t openWater = 0, surface = 0, air = 0, afloat = 0;
 };
 
-// Who moves the diver, and how.
-enum class Moves { ByGame, Swum, SwumLevel, Walked };
-
-// By the mode the diver is in, and whether a script or something it is drawn to has it. In every other mode, as riding,
-// in a tunnel, tumbling or flipping, the game turns the body and the view goes round with it.
-inline Moves MovesIn(std::uintptr_t mode, const Modes& modes, bool taken) {
+// By the mode the diver is in, what that mode is about (`state` of the two that walk, 0 where it is left to the player),
+// and whether a script or something it is drawn to has it. In every other mode, as riding, in a tunnel, tumbling or
+// flipping, and in the climbs and tumbles of an air pocket, the game turns the body and the view goes round with it.
+inline Moves MovesIn(std::uintptr_t mode, const Modes& modes, bool taken, std::uint8_t state) {
     if (!mode || taken) return Moves::ByGame;
     if (mode == modes.openWater) return Moves::Swum;
     if (mode == modes.surface) return Moves::SwumLevel;
-    return mode == modes.air || mode == modes.afloat ? Moves::Walked : Moves::ByGame;
+    return (mode == modes.air || mode == modes.afloat) && state == 0 ? Moves::Walked : Moves::ByGame;
 }
 
 // The game's own `step` of `seconds` in an air pocket or afloat. It moves the diver by the view already, each way the
 // keys push, and turns the body that way from a heading it keeps apart. So only the body that is drawn is turned to the
 // view. `walks` says after the step that the diver does no more than walk or float along.
+// `quickTurnAbove` is the speed from which the air pocket's step has the diver spin round when the keys push against the
+// way the body points. It points along the view here, so walking backwards would set that off over and over.
 template <class Step, class Walks>
-void Walk(Body& body, double viewYaw, double seconds, Step step, Walks walks) {
+void Walk(Body& body, double viewYaw, double seconds, float* quickTurnAbove, Step step, Walks walks) {
     const cu::FQuat4d turned = TurnOf(body);
+    const float above = quickTurnAbove ? std::exchange(*quickTurnAbove, std::numeric_limits<float>::max()) : 0;
     step();
+    if (quickTurnAbove) *quickTurnAbove = above;
     if (walks()) Turn(body, TurnedTo(turned, cu::QuatFromEulerDeg(0, viewYaw, 0), seconds));
 }
 
