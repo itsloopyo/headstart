@@ -53,4 +53,22 @@ CallQueue FindCallQueue(const Image& materials, std::string& why);
 // calls, once among `methods`, or -1 with the reason in `why`. `vgui` is the object, or 0 for whichever one it is.
 int FindVguiPaint(const Image& engine, const std::vector<Va>& methods, Va vgui, std::string& why);
 
+// The renderer's method that lists what the world draws in the view on top of its stack of views, and what gives it another
+// view to do that by. `push` is the slot of its Push3DView in `renderer`, its methods. What is pushed with kNoDraw in the
+// clear flags changes the stack alone. build 0 with the reason in `why`.
+struct WorldLists {
+    Va build = 0;    // takes kListArguments
+    Va current = 0;  // answers the view on top
+    Va pop = 0;
+    std::uint32_t viewSize = 0;  // no CViewSetup is larger
+    int pushArguments = 0, popArguments = 0;
+};
+inline constexpr int kListArguments = 6;
+inline constexpr std::uintptr_t kNoDraw = 8;
+WorldLists FindWorldLists(const Image& engine, const std::vector<Va>& renderer, std::size_t push, std::string& why);
+
+// The client's function that blurs a view by how far it has moved since the last one: the one that draws with
+// dev/motion_blur, which takes the view first and answers nothing. 0 with the reason in `why`.
+Va FindMotionBlur(const Image& client, std::string& why);
+
 }  // namespace uht::source

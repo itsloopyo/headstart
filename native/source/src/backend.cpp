@@ -361,8 +361,19 @@ void HookViewModelCarry(const source::ViewModelCarry& carry, bool weaponViewIn, 
     if (!noCarry.empty()) log::Line("weapon: the view model is not carried: %s", noCarry.c_str());
 }
 
+// Why nobody can stand inside the game, where a lens could not be given all that it sees.
+std::string HookWorldLists(const source::RendererPush& push) {
+    try {
+        if (!push.holder) throw std::runtime_error("the renderer's Push3DView was not found");
+        source::InstallWorldLists(push, *g_engine);
+        return {};
+    } catch (const std::exception& e) {
+        return std::string("rooms seen through a doorway would have parts missing: ") + e.what();
+    }
+}
+
 // 3D and VR are extras on top of tracking, as collision is: a game without what they take goes on flat.
-void InstallEyes(const std::string& notDeep, std::string notInside) {
+void InstallEyes(const std::string& notDeep, const std::string& notInside) {
     // A game that is not drawn in 3D can still have the player inside it, unless it says otherwise.
     std::string why = notInside.empty() ? std::string{} : notDeep;
     const auto found = [&]() -> std::optional<source::EyesFound> {
@@ -389,17 +400,14 @@ void InstallEyes(const std::string& notDeep, std::string notInside) {
     try {
         if (why.empty())
             if (const auto f = found()) {
-                std::string noBlur, noOpen;
-                // Garry's Mod's is the engine's, Black Mesa's the material system's.
-                const source::Image materials(reinterpret_cast<std::uintptr_t>(WaitForModule(L"materialsystem.dll")));
-                std::optional<source::Setting> motionBlur;
-                for (const source::Image* const module : std::initializer_list<const source::Image*>{&*g_client, &*g_engine, &materials})
-                    if (!motionBlur) motionBlur = source::FindSetting(*module, "mat_motion_blur_enabled", noBlur);
-                const source::HeldSettings settings{motionBlur,
-                                                    source::FindSetting(*g_engine, "r_portalsopenall", noOpen)};
-                if (!settings.motionBlur) log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", noBlur.c_str());
-                if (!settings.portalsOpen && notInside.empty()) notInside = "rooms seen through a doorway would have parts missing: " + noOpen;
-                source::InstallEyes(*f, settings, notInside);
+                std::string noBlur;
+                try {
+                    if (const source::Va blur = source::FindMotionBlur(*g_client, noBlur)) source::InstallNoBlur(blur, *g_client);
+                } catch (const std::exception& e) {
+                    noBlur = e.what();
+                }
+                if (!noBlur.empty()) log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", noBlur.c_str());
+                source::InstallEyes(*f, notInside);
                 if (notDeep.empty()) feature::On("stereo");
                 else feature::Off("stereo", notDeep);
                 return;
@@ -425,7 +433,8 @@ void RunBackend(HMODULE self) {
     const bool aiming = gameProfile.ads.has_value();
     const bool marker = gameProfile.marker;
     const double reticleCm = gameProfile.reticle.distanceCm;
-    const std::string notDeep = gameProfile.stereo.off, notInside = gameProfile.vr.off;
+    const std::string notDeep = gameProfile.stereo.off;
+    std::string notInside = gameProfile.vr.off;
 
     g_client.emplace(reinterpret_cast<std::uintptr_t>(client));
     g_engine.emplace(reinterpret_cast<std::uintptr_t>(engine));
@@ -510,6 +519,8 @@ void RunBackend(HMODULE self) {
 
     InstallCrosshairs(crosshairs, crosshairWanted, marker, reticleCm);
     InstallLights(lights, config.light.multiplier);
+    // Before the weapon's hook, as the renderer's Push3DView is read for it.
+    if (notInside.empty()) notInside = HookWorldLists(push);
     const bool weaponViewIn = HookWeaponView(push, noWeaponView, weaponDeclared);
     HookViewModelCarry(carry, weaponViewIn, noCarry);
     InstallEyes(notDeep, notInside);

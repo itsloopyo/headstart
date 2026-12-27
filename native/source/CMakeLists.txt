@@ -41,7 +41,7 @@ add_library(uht_source_discovery STATIC
     src/profile.cpp
     src/netvars.cpp
     src/eyes_discovery.cpp
-    src/setting.cpp
+    src/two_eyes.cpp
 )
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     target_sources(uht_source_discovery PRIVATE src/walk_x64.cpp src/discovery_x64.cpp)
@@ -93,12 +93,12 @@ add_custom_command(TARGET UniversalHeadTracking.Source POST_BUILD
 add_executable(uht_source_probe tools/probe.cpp)
 target_link_libraries(uht_source_probe PRIVATE uht_source_discovery)
 
-add_executable(uht_source_tests tests/source_tests.cpp tests/eyes_tests.cpp)
+add_executable(uht_source_tests tests/source_tests.cpp tests/eyes_tests.cpp tests/two_eyes_tests.cpp)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     target_sources(uht_source_tests PRIVATE tests/discovery_x64_tests.cpp)
 endif()
 target_include_directories(uht_source_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_link_libraries(uht_source_tests PRIVATE uht_source_discovery)
-target_compile_definitions(uht_source_tests PRIVATE UHT_PROFILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/profiles")
+target_compile_definitions(uht_source_tests PRIVATE UHT_PROFILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/profiles" UHT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src")
 uht_prerelease_profiles(uht_source_tests)
 add_test(NAME source COMMAND uht_source_tests)

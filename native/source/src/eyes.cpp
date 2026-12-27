@@ -16,6 +16,7 @@
 
 #include "aim_marker_overlay.h"
 #include "d3d9_reset.h"
+#include "feature_log.h"
 #include "method.h"
 #include "paths.h"
 #include "stereo/d3d9_check.h"
@@ -52,8 +53,8 @@ void* Answer(void* object, int slot) {
 
 }  // namespace
 
-Eyes::Eyes(const EyesFound& found, double screenUnits, const std::string& notDeep, const std::string& notInside)
-    : found_(found), screenUnits_(screenUnits), notDeep_(notDeep), presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn) {
+Eyes::Eyes(const EyesFound& found, double screenUnits, const std::string& notDeep, const std::string& notInside, void (*between)())
+    : found_(found), screenUnits_(screenUnits), notDeep_(notDeep), between_(between), presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn) {
     if (g_eyes) throw std::logic_error("a second Eyes");
     if (!notInside.empty()) headset_.CannotBe(notInside);
     g_eyes = this;
@@ -61,7 +62,7 @@ Eyes::Eyes(const EyesFound& found, double screenUnits, const std::string& notDee
 }
 
 void Eyes::Refuse(const std::string& why) {
-    if (presenter_.Failure().empty()) log::Line("3d: %s", why.c_str());
+    if (!std::exchange(refused_, true)) feature::Off("stereo", why);
     presenter_.Fail("3D: " + why);
     headset_.CannotBe(why);
 }
@@ -90,7 +91,7 @@ bool Eyes::Ready(int width, int height) {
         return false;
     }
     if (screen != (static_cast<std::uint64_t>(width) << 32 | static_cast<std::uint32_t>(height))) return false;
-    if (std::exchange(checked_, true)) return presenter_.Failure().empty();
+    if (std::exchange(checked_, true)) return true;
     try {
         void* const context = Context();
         void* const queue = Answer(context, found_.queue.slot);
@@ -100,7 +101,14 @@ bool Eyes::Ready(int width, int height) {
         Refuse(e.what());
         return false;
     }
-    return presenter_.Failure().empty();
+    return true;
+}
+
+int Eyes::BeginInside(int width, int height, const std::array<vr::Mark, 2>& marks) {
+    const int slot = headset_.Draw();
+    headset_.InsideAt(slot, {0, 0, width, height});
+    headset_.MarkAt(slot, marks);
+    return slot;
 }
 
 std::optional<stereo::Plan> Eyes::BeginDeep() {
@@ -166,9 +174,13 @@ std::uintptr_t __fastcall Eyes::OnPaint(void* self, void* edx, int mode) {
 #endif
     if (mode & kPaintInGame) g_eyes->RightDrawn();
     // A menu or a load with no world behind it is shown flat, and VR is looked for all the same.
-    if ((mode & kPaintUi) && !std::exchange(g_eyes->worldDrawn_, false)) {
-        g_eyes->FrameBegins();
-        g_eyes->worldDrawn_ = false;
+    if (mode & kPaintUi) {
+        g_eyes->between_();
+        g_eyes->right_.reset();
+        if (!std::exchange(g_eyes->worldDrawn_, false)) {
+            g_eyes->FrameBegins();
+            g_eyes->worldDrawn_ = false;
+        }
     }
     return g_paint(UHT_PASS, mode);
 }

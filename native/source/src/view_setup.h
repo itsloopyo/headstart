@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -89,6 +90,11 @@ struct FrameViews {
     // stands in for the crosshair.
     bool inside = false;
 };
+
+// Whether the held weapon's pass is drawn at a FOV of its own in frame `f`.
+inline bool HasOwnWeaponFov(const FrameViews& f) {
+    return f.fovViewmodel > 0 && f.fovViewmodel < 180 && std::fabs(f.fovViewmodel - f.fov) > 0.01;
+}
 
 SourceView ReadView(const std::uint8_t* setup, const ViewFields& f);
 void WriteView(std::uint8_t* setup, const ViewFields& f, const Vec3& origin, const Rot& angles);

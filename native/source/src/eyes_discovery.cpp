@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <set>
 #include <string_view>
@@ -33,6 +34,8 @@ int Base(const Decoded& h) { return h.modrm_rm; }
 int Register(const Decoded& h) { return h.modrm_reg; }
 constexpr int kThis = 1;  // ecx
 #endif
+
+constexpr std::size_t kWord = sizeof(Va);
 
 struct Op {
     Decoded h{};
@@ -369,6 +372,134 @@ int FindVguiPaint(const Image& engine, const std::vector<Va>& methods, Va vgui, 
     if (found.size() == 1) return *found.begin();
     why = std::to_string(found.size()) + " slots of the engine's vgui are handed a call as IVRenderView::VGui_Paint hands its own, not one";
     return -1;
+}
+
+namespace {
+
+// How large an entry of the renderer's stack of views is, where the method at `at` does no more than answer the start of the
+// top one: the count of them times that size, less one of them, from the stack's own address.
+std::uint32_t AnswersTop(const Image& image, Va at) {
+    std::int64_t size = 0, sum = 0;
+    bool less = false;
+    for (const Op& op : UpToReturn(image, at, 0x30)) {
+        const Decoded& h = op.h;
+        const auto disp = [&]() -> std::int64_t {
+            return h.modrm_mod == 1 ? static_cast<std::int8_t>(h.disp.disp8) : h.modrm_mod == 2 ? static_cast<std::int32_t>(h.disp.disp32) : 0;
+        };
+        if (h.opcode == 0x8B || h.opcode == 0x03 || h.opcode == 0x01 || h.opcode == 0xC3) continue;  // mov, add, ret
+        if (h.opcode == 0x69 && !size) size = static_cast<std::int32_t>(h.imm.imm32);                 // imul
+        else if (h.opcode == 0x05) sum += static_cast<std::int32_t>(h.imm.imm32);                    // add eax, n
+        else if (h.opcode == 0x81 && h.modrm_reg == 0) sum += static_cast<std::int32_t>(h.imm.imm32);
+        else if (h.opcode == 0x83 && h.modrm_reg == 0) sum += static_cast<std::int8_t>(h.imm.imm8);
+        else if (h.opcode == 0x8D) sum += disp();
+        else if (h.opcode == 0xFF && h.modrm_reg == 1 && h.modrm_mod == 3 && !less) less = true;  // dec
+        else return 0;
+    }
+    return size > 0 && sum == (less ? 0 : -size) ? static_cast<std::uint32_t>(size) : 0;
+}
+
+// Whether the code at `at`, or what it calls, names `target`. `known` has what was read before.
+bool Reaches(const Image& image, Va at, Va target, int depth, std::map<Va, std::optional<Walk>>& known) {
+    auto w = known.find(at);
+    if (w == known.end()) w = known.emplace(at, TryWalk(image, at, 0x4000)).first;
+    if (!w->second) return false;
+    if (w->second->immediates.contains(target)) return true;
+    if (!depth) return false;
+    const std::set<Va> calls = w->second->calls;
+    return std::ranges::any_of(calls, [&](Va call) { return image.InCode(call) && Reaches(image, call, target, depth - 1, known); });
+}
+
+// Whether a function can start at `at`: some of what reads as a call goes into the middle of one.
+bool Starts(const Image& image, Va at) {
+    const auto before = [&](Va bytes) { return image.Read<std::uint8_t>(at - bytes); };
+    return at % 16 == 0 && (before(1) == 0xCC || before(1) == 0xC3 || before(3) == 0xC2);
+}
+
+// The start of the one string of the image that ends in `text`.
+Va EndsIn(const Image& image, std::string_view text) {
+    const std::string whole(text);
+    const std::vector<Va> all = image.FindAll(whole.c_str(), whole.size() + 1);
+    if (all.size() != 1) return 0;
+    Va at = all[0];
+    while (image.Read<std::uint8_t>(at - 1) >= 0x20 && image.Read<std::uint8_t>(at - 1) < 0x7F) --at;
+    return at;
+}
+
+}  // namespace
+
+WorldLists FindWorldLists(const Image& engine, const std::vector<Va>& renderer, std::size_t push, std::string& why) {
+    WorldLists found;
+    std::vector<Va> tops;
+    for (const Va method : renderer)
+        if (const std::uint32_t size = AnswersTop(engine, method)) tops.push_back(method), found.viewSize = size;
+    if (tops.size() != 1) {
+        why = std::to_string(tops.size()) + " methods of the renderer answer the top of its stack of views, not one";
+        return {};
+    }
+    found.current = tops[0];
+    if (push >= renderer.size()) {
+        why = "Push3DView is not in the renderer's vtable";
+        return {};
+    }
+    found.pushArguments = MethodArguments(engine, renderer[push], 0x4000);
+    // PopView takes the frustum, after the context where Push3DView has that first.
+    found.popArguments = found.pushArguments - 4;
+    for (std::size_t i = push + 1; i < renderer.size() && !found.pop; ++i)
+        if (const auto w = TryWalk(engine, renderer[i], 0x4000); w && MethodArguments(engine, renderer[i], 0x4000) == found.popArguments) {
+            if (!w->immediates.contains(found.viewSize)) break;
+            found.pop = renderer[i];
+        }
+    if (!found.pop) {
+        why = "no method of the renderer takes a view off its stack";
+        return {};
+    }
+    const Va said = EndsIn(engine, "Viewer area: (solid space)");
+    if (!said) {
+        why = "the engine has not one text about the area the viewer is in";
+        return {};
+    }
+    std::map<Va, std::optional<Walk>> known;
+    std::vector<Va> lists;
+    for (const Va method : renderer)
+        if (Reaches(engine, method, said, 3, known)) lists.push_back(method);
+    if (lists.size() != 1) {
+        why = std::to_string(lists.size()) + " methods of the renderer list the world by the area the viewer is in, not one";
+        return {};
+    }
+    found.build = lists[0];
+    if (const int arguments = MethodArguments(engine, found.build, 0x4000); kWord == 4 ? arguments != kListArguments : arguments > kListArguments) {
+        why = "the method that lists the world takes " + std::to_string(arguments) + " arguments, not " + std::to_string(kListArguments);
+        return {};
+    }
+    return found;
+}
+
+Va FindMotionBlur(const Image& client, std::string& why) {
+    const Va name = EndsIn(client, "dev/motion_blur");
+    if (!name) {
+        why = "the client has not one dev/motion_blur";
+        return 0;
+    }
+    std::set<Va> found;
+#ifdef _WIN64
+    for (const Va at : client.FunctionsReferring(name))
+        if (const auto w = TryWalk(client, at, 0x4000); w && w->immediates.contains(name)) found.insert(at);
+#else
+    // How far into the function the name is.
+    constexpr Va kInto = 0x1800;
+    for (const Va in : client.FindAll(&name, sizeof name)) {
+        if (!client.InCode(in)) continue;
+        // A walk can go on past a function's end, so the last one before the name is the one it is in.
+        Va last = 0;
+        for (const Va at : client.CallTargets(in - kInto, in))
+            if (at <= last || !Starts(client, at)) continue;
+            else if (const auto w = TryWalk(client, at, 0x4000); w && w->immediates.contains(name) && Pops(*w, 0)) last = at;
+        if (last) found.insert(last);
+    }
+#endif
+    if (found.size() == 1) return *found.begin();
+    why = std::to_string(found.size()) + " functions of the client draw with dev/motion_blur, not one";
+    return 0;
 }
 
 }  // namespace uht::source

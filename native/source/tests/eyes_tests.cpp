@@ -19,7 +19,6 @@
 #include "eyes_discovery.h"
 #include "eyes_math.h"
 #include "image.h"
-#include "setting.h"
 #include "view_setup.h"
 
 using namespace uht;
@@ -342,72 +341,104 @@ void TestVguiPaint() {
     CHECK(FindVguiPaint(image, {postInit}, vgui, why) == -1 && why.starts_with("0 slots"));
 }
 
-void TestSetting() {
-    std::printf("-- a setting of the game's\n");
+// The renderer's methods as FindWorldLists reads them, in the shape each build's compiler gives them.
+struct Renderer {
+    static constexpr std::uint32_t kSize = 0x18C, kCount = 0xE8, kStack = 0xD8;
+
+    Fake f;
+    Va said = 0;
+
+    // The top of the stack, and `on` bytes further.
+    Va Top(std::uint32_t on = 0) {
+        Asm a{f.Next(), {}};
+        if (kWord == 8) {
+            a({0x8B, 0x81}).Word(kCount)({0xFF, 0xC8, 0x48, 0x69, 0xC0}).Word(kSize);  // mov eax, [rcx+count]; dec eax; imul rax, rax, size
+            a({0x48, 0x03, 0x81}).Word(kStack);                                        // add rax, [rcx+stack]
+            if (on) a({0x48, 0x83, 0xC0, static_cast<std::uint8_t>(on)});              // add rax, on
+        } else {
+            a({0x69, 0x91}).Word(kCount).Word(kSize)({0x8B, 0x81}).Word(kStack);  // imul edx, [ecx+count], size; mov eax, [ecx+stack]
+            a({0x05}).Word(on - kSize)({0x03, 0xC2});                             // add eax, on - size; add eax, edx
+        }
+        return f.Code(a({0xC3}).b);
+    }
+    // Takes `arguments`, names `size` and calls `callee`.
+    Va Method(int arguments, std::uint32_t size, Va callee = 0) {
+        Asm a{f.Next(), {}};
+        if (kWord == 8) {
+            if (arguments > 3) a({0x48, 0x8B, 0x44, 0x24, static_cast<std::uint8_t>(8 + 8 * arguments)});  // mov rax, [rsp+the last]
+            else if (arguments == 3) a({0x4C, 0x89, 0xC8});                                                 // mov rax, r9
+            else if (arguments == 2) a({0x4C, 0x89, 0xC0});                                                 // mov rax, r8
+            else a({0x48, 0x89, 0xD0});                                                                     // mov rax, rdx
+        }
+        if (size) a({0x69, 0x89}).Word(kCount).Word(size);  // imul ecx, [ecx+count], size
+        if (callee) a.Far(0xE8, callee);
+        if (kWord == 8) a({0xC3});
+        else a({0xC2, static_cast<std::uint8_t>(4 * arguments), 0});
+        return f.Code(a.b);
+    }
+    Va Names(Va text) {
+        Asm a{f.Next(), {}};
+        if (kWord == 8) a({0x48, 0x8D, 0x0D}).Word(static_cast<std::uint32_t>(text - (a.at + 7)));  // lea rcx, [rip+text]
+        else a({0x68}).Word(static_cast<std::uint32_t>(text))({0x58});                              // push text; pop eax
+        return f.Code(a({0xC3}).b);
+    }
+};
+
+void TestWorldLists() {
+    std::printf("-- the renderer's list of what the world draws\n");
     std::string why;
-    // The ConVar `name` whose value is `text`, held in `parent` or, with none, in itself.
-    const auto convar = [](Fake& f, Va name, const char* text, float number, int whole, Va parent = 0) {
-        const Va value = f.Text(text);
-        const Va at = f.Data(Bytes(10 * kWord + 12));
-        auto* const b = reinterpret_cast<std::uint8_t*>(at);
-        const auto put = [&](std::size_t offset, auto v) { std::memcpy(b + offset, &v, sizeof v); };
-        put(3 * kWord, name);
-        put(7 * kWord, parent ? parent : at);
-        put(9 * kWord, value);
-        put(10 * kWord + 4, number);
-        put(10 * kWord + 8, whole);
-        return at;
-    };
-    {
-        Fake f, engine;
-        const char* const kName = "mat_uht_blur";
-        // The client's own is a second one of the engine's, whose value both read.
-        const Va parent = convar(engine, engine.Text(kName), "1.5", 1.5f, 1);
-        convar(f, f.Text(kName), "0", 0, 0, parent);
-        const auto s = FindSetting(f.Map(), kName, why);
-        CHECK(s && s->Number() == 1.5f && s->Whole() == 1);
-        CHECK(s && reinterpret_cast<Va>(s->number) == parent + 10 * kWord + 4);
-        {
-            const HeldAt held(s, 0);
-            CHECK(s->Number() == 0 && s->Whole() == 0);
-            const HeldAt over(s, 1);
-            CHECK(s->Number() == 1 && s->Whole() == 1);
-        }
-        CHECK(s->Number() == 1.5f && s->Whole() == 1);
-        CHECK(!FindSetting(f.Map(), "mat_uht_other", why) && why.find("no mat_uht_other") != std::string::npos);
-        const HeldAt nothing(std::nullopt, 1);
+    for (const int context : {0, 1}) {
+        Renderer r;
+        const Va areas = r.Names(r.f.Text("(%d), Viewer area: (solid space)")), sort = r.Method(1, 0, areas);
+        const Va origin = r.Top(0x40), top = r.Top(), build = r.Method(6, 0, sort), push = r.Method(5 + context, Renderer::kSize);
+        const Va shorter = r.Method(4 + context, 0, push), push2d = r.Method(4 + context, Renderer::kSize), pop = r.Method(1 + context, Renderer::kSize);
+        const Image image = r.f.Map();
+        const std::vector<Va> all{build, origin, top, push, shorter, push2d, pop, r.Method(1 + context, 0)};
+        const WorldLists w = FindWorldLists(image, all, 3, why);
+        CHECK(w.build == build && w.current == top && w.pop == pop && w.viewSize == Renderer::kSize);
+        CHECK(w.pushArguments == 5 + context && w.popArguments == 1 + context);
+        const auto without = [&](Va one) {
+            std::vector<Va> some = all;
+            std::ranges::replace(some, one, shorter);
+            return FindWorldLists(image, some, 3, why).build == 0;
+        };
+        CHECK(without(top) && why.starts_with("0 methods"));
+        CHECK(without(build) && why.find("list the world") != std::string::npos);
+        // The next that takes one argument does nothing with the stack.
+        CHECK(without(pop) && why.find("off its stack") != std::string::npos);
+        std::vector<Va> twice = all;
+        twice.push_back(r.Method(6, 0, sort));
+        CHECK(!FindWorldLists(r.f.Map(), twice, 3, why).build && why.starts_with("2 methods"));
     }
+}
+
+void TestMotionBlur() {
+    std::printf("-- the client's motion blur\n");
+    std::string why;
+    Renderer r;
+    const Va text = r.f.Text("dev/motion_blur"), other = r.Method(0, 0), blur = r.Names(text);
+    r.Method(1, 0, other), r.Method(1, 0, blur);
+#ifndef _WIN64
+    CHECK(FindMotionBlur(r.f.Map(), why) == blur);
     {
-        // Black Mesa's, with the numbers exclusive-ored with the object's own address.
-        Fake f;
-        const Va at = convar(f, f.Text("mat_uht_blur"), "1", 0, 0);
-        const auto masked = [&](std::uint32_t bits) { return bits ^ static_cast<std::uint32_t>(at); };
-        const std::uint32_t one = masked(0x3F800000), whole = masked(1);
-        auto* const kept = reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(at)) + 10 * kWord + 4;
-        std::memcpy(kept, &one, 4), std::memcpy(kept + 4, &whole, 4);
-        const auto s = FindSetting(f.Map(), "mat_uht_blur", why);
-        CHECK(s && s->mask == static_cast<std::uint32_t>(at) && s->Number() == 1 && s->Whole() == 1);
-        {
-            const HeldAt held(s, 0);
-            std::uint32_t now[2];
-            std::memcpy(now, kept, 8);
-            CHECK(now[0] == masked(0) && now[1] == masked(0));
-        }
-        CHECK(s && *s->number == one && *s->whole == whole);
+        // What reads as a call into the middle of the function, and one before it that runs on into it.
+        Renderer m;
+        const Va named = m.f.Text("dev/motion_blur");
+        m.Method(0, 0);
+        const Va at = m.f.Next();
+        Asm a{at, {}};
+        for (int i = 0; i < 40; ++i) a({0x90});
+        a({0x68}).Word(static_cast<std::uint32_t>(named))({0x58, 0xC3});
+        m.f.Code(a.b);
+        m.Method(1, 0, at), m.Method(1, 0, at + 16);
+        CHECK(FindMotionBlur(m.f.Map(), why) == at);
     }
-    {
-        // A value that is not what its text says: not laid out as a ConVar is.
-        Fake f;
-        convar(f, f.Text("mat_uht_blur"), "1", 3, 1);
-        CHECK(!FindSetting(f.Map(), "mat_uht_blur", why));
-    }
-    {
-        Fake f;
-        const Va name = f.Text("mat_uht_blur");
-        convar(f, name, "1", 1, 1);
-        convar(f, name, "0", 0, 0);
-        CHECK(!FindSetting(f.Map(), "mat_uht_blur", why) && why.find("more than one") != std::string::npos);
-    }
+    // One of two functions that name it.
+    r.Method(1, 0, r.Names(text));
+    CHECK(!FindMotionBlur(r.f.Map(), why) && why.starts_with("2 functions"));
+#endif
+    Fake none;
+    CHECK(!FindMotionBlur(none.Map(), why) && why.find("not one dev/motion_blur") != std::string::npos);
 }
 
 // A lens like a headset's: further out than in, and further down than up.
@@ -465,18 +496,22 @@ void TestPutPart() {
 void TestPushedPart() {
     std::printf("-- the views RenderView makes out of a lens's\n");
     const Part lens{0.9f, 0.0f, 0.0f, 0.8f};
-    const Vec3 eye{100, 200, 64};
+    const Stood eye{{100, 200, 64}, {20, 90, 3}};
     const auto same = [](const std::optional<Part>& a, const Part& b) {
         return a && a->top == b.top && a->bottom == b.bottom && a->left == b.left && a->right == b.right;
     };
     // The world, its sky or the held weapon, wherever they are drawn from.
     CHECK(same(PartOfPushed(eye, 100, eye, 100, lens), lens));
-    CHECK(same(PartOfPushed({6.25, 12.5, 4}, 100, eye, 100, lens), lens));
-    // The reflection in water below the eye is upside down.
-    CHECK(same(PartOfPushed({100, 200, -64}, 100, eye, 100, lens), UpsideDown(lens)));
+    CHECK(same(PartOfPushed({{6.25, 12.5, 4}, eye.angles}, 100, eye, 100, lens), lens));
+    // The reflection in water below the eye is upside down, whichever way round its angles are counted.
+    CHECK(same(PartOfPushed({{100, 200, -64}, {-20, 90, -3}}, 100, eye, 100, lens), UpsideDown(lens)));
+    CHECK(same(PartOfPushed({{100, 200, -64}, {340, -270, 357}}, 100, eye, 100, lens), UpsideDown(lens)));
+    // Through a portal in the floor right under one in the ceiling, the world is seen from as straight above and the right way up.
+    CHECK(same(PartOfPushed({{100, 200, 320}, eye.angles}, 100, eye, 100, lens), lens));
+    CHECK(same(PartOfPushed({{100, 200, 320}, {-20, 60, -3}}, 100, eye, 100, lens), lens));
     // A monitor's picture is seen through no lens, even from a camera above the eye.
-    CHECK(!PartOfPushed({5, 5, 5}, 40, eye, 100, lens));
-    CHECK(!PartOfPushed({100, 200, 300}, 40, eye, 100, lens));
+    CHECK(!PartOfPushed({{5, 5, 5}, eye.angles}, 40, eye, 100, lens));
+    CHECK(!PartOfPushed({{100, 200, 300}, {-20, 90, -3}}, 40, eye, 100, lens));
 }
 
 void TestWeaponSeparation() {
@@ -514,7 +549,8 @@ void EyesTests() {
     TestRenderContext();
     TestCallQueue();
     TestVguiPaint();
-    TestSetting();
+    TestWorldLists();
+    TestMotionBlur();
     TestEyeParts();
     TestPutPart();
     TestPushedPart();

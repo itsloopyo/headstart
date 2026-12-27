@@ -12,7 +12,6 @@
 #include "eyes.h"
 #include "interfaces.h"
 #include "profile.h"
-#include "setting.h"
 #include "trackers.h"
 #include "view_setup.h"
 
@@ -72,14 +71,17 @@ void Install(const RenderBoundary& boundary, const Image& client, const EngineVG
              const SplitScreen* split, Entities* entities, GameRules rules, EngineTrace& trace, view::Trackers& trackers,
              const Config& config, Profile profile);
 
-// After Install: the frame is drawn once for each eye while 3D or VR is on.
-// Two settings of the game's are held while it draws an eye. It blurs a view by how far it has moved since the last one it
-// drew, which for the right eye is the left, so `motionBlur` is off. The engine culls what is behind a doorway by where the
-// doorway is in the picture, and takes the picture's middle to be the view's, which a lens's is not, so `portalsOpen` is on and
-// it culls by the whole view. Without that one nobody can stand inside the game, for the reason in `notInside`.
-struct HeldSettings {
-    std::optional<Setting> motionBlur, portalsOpen;
-};
-void InstallEyes(const EyesFound& found, const HeldSettings& settings, const std::string& notInside);
+// After Install, before InstallEyes. The engine lists what the world draws by the doorways it sees, and takes the middle of
+// the picture for the middle of the view, which a lens's is not: for a lens it is given the whole view to do that by. No
+// setting of the game's is written, as those that would do it are its cheats. Throws where the renderer is not as looked
+// for, and then nobody can stand inside the game.
+void InstallWorldLists(const RendererPush& push, const Image& engine);
+// The client blurs a view by how far it has moved since the last one it drew, which for the right eye is the left: the
+// function found is not called while both eyes are drawn.
+void InstallNoBlur(Va blur, const Image& client);
+
+// After Install: the frame is drawn once for each eye while 3D or VR is on. Nobody can stand inside the game for the reason
+// in `notInside`, where there is one.
+void InstallEyes(const EyesFound& found, const std::string& notInside);
 
 }  // namespace uht::source

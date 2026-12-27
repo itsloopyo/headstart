@@ -16,6 +16,7 @@
 #include "eyes_math.h"
 #include "stereo/stereo_presenter_d3d9.h"
 #include "stereo/stereo_turns_d3d9.h"
+#include "two_eyes.h"
 #include "vr/headset.h"
 
 // 3D, and the player inside the game with a VR headset on: the client's RenderView is called once for each eye, and the
@@ -31,31 +32,27 @@ struct EyesFound {
     Va vguiPaint = 0;
 };
 
-class Eyes {
+class Eyes final : public TwoEyes::Screen {
 public:
-    // Of RenderView's whatToDraw.
-    static constexpr int kDrawHud = 2, kNoMonitors = 4;
+    // `between` runs as the engine draws its menus, when no frame of the player's is being drawn. Throws std::runtime_error
+    // where the hook on the engine's vgui does not go in.
+    Eyes(const EyesFound& found, double screenUnits, const std::string& notDeep, const std::string& notInside, void (*between)());
 
-    // Throws std::runtime_error where the hook on the engine's vgui does not go in.
-    Eyes(const EyesFound& found, double screenUnits, const std::string& notDeep, const std::string& notInside);
+    const EyeFields& Fields() const override { return found_.fields; }
+    bool FrameBegins() override;
+    bool HeadsetUp() const override { return headset_.Up(); }
+    const vr::View* Lenses() const override { return headset_.Now(); }
+    int BeginInside(int width, int height, const std::array<vr::Mark, 2>& marks) override;
 
-    const EyeFields& Fields() const { return found_.fields; }
+    bool Ready(int width, int height) override;
+    void Refuse(const std::string& why) override;
 
-    // The game thread, as the player's view is about to be drawn: whether 3D or VR is on.
-    bool FrameBegins();
-    headset::Headset& Lenses() { return headset_; }
+    std::optional<stereo::Plan> BeginDeep() override;
+    stereo::Depth AimAt(int slot, float x, float y, double distance) override { return presenter_.AimAt(slot, x, y, distance); }
 
-    // Whether the frame, whose view is `width` x `height`, can be drawn twice.
-    bool Ready(int width, int height);
-
-    // The frame's depth where 3D is on, and after it what the crosshair is on.
-    std::optional<stereo::Plan> BeginDeep();
-    stereo::Depth AimAt(int slot, float x, float y, double distance) { return presenter_.AimAt(slot, x, y, distance); }
-
-    // After the left eye's RenderView, before the right one's with the slot the frame goes by, and after it.
-    void LeftDrawn();
-    void RightDraws(int slot, bool inside, double shape);
-    void RightDrawn();
+    void LeftDrawn() override;
+    void RightDraws(int slot, bool inside, double shape) override;
+    void RightDrawn() override;
 
 private:
     struct Step {
@@ -75,7 +72,6 @@ private:
     void* Context();
     void Queue(const Step& step);
     void Run(const Step& step);
-    void Refuse(const std::string& why);
     static std::uintptr_t __fastcall OnPaint(void* self,
 #ifndef _WIN64
                                              void* edx,
@@ -89,11 +85,12 @@ private:
     const EyesFound found_;
     const double screenUnits_;
     const std::string notDeep_;
+    void (*const between_)();
     stereo::PresenterD3D9 presenter_;
     headset::Headset headset_;
 
     // The game thread only.
-    bool started_ = false, checked_ = false;
+    bool started_ = false, checked_ = false, refused_ = false;
     bool worldDrawn_ = false;  // since the engine last drew its menus
     std::optional<Step> right_;  // what is to be said once the HUD begins
     static constexpr std::size_t kFunctors = 64;

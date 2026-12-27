@@ -198,9 +198,19 @@ int wmain(int argc, wchar_t** argv) {
                 std::printf("CRender::Push3DView at RVA 0x%x takes %d arguments, the view argument %d\n",
                             static_cast<unsigned>(target - engine.Base()), uht::source::MethodArguments(engine, target, 0x4000),
                             uht::source::FindPushedView(engine, target) + 1);
+                const uht::source::WorldLists w = uht::source::FindWorldLists(engine, renderer, push.offset / sizeof(uht::source::Va), why);
+                if (w.build)
+                    std::printf("world lists: built at RVA 0x%x, the view on top answered at 0x%x (0x%x bytes each), PopView at 0x%x (%d arguments)\n", rva(w.build),
+                                rva(w.current), w.viewSize, rva(w.pop), w.popArguments);
+                else
+                    std::printf("no world lists: %s\n", why.c_str());
             }
             else
                 std::printf("no Push3DView: %s\n", why.c_str());
+            if (const uht::source::Va blur = uht::source::FindMotionBlur(client, why))
+                std::printf("motion blur at client RVA 0x%x\n", static_cast<unsigned>(blur - client.Base()));
+            else
+                std::printf("no motion blur: %s\n", why.c_str());
             if (const auto f = uht::source::FindEyeFields(engine, why))
                 std::printf("CViewSetup off-centre edges: top +0x%x, bottom +0x%x, left +0x%x, right +0x%x, the flag 0x%x of the byte at +0x%x; "
                             "aspect +0x%x, fov +0x%x, zNear +0x%x\n",

@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "two_eyes.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <utility>
+
+#include <cameraunlock/logging/file_log.h>
+
+#include "vr/standing.h"
+
+namespace uht::source {
+namespace {
+
+namespace log = cameraunlock::logging;
+namespace cu = ::cameraunlock::unreal;
+
+// A script's own picture can have any shape, and one is no reason to give up on the player's.
+constexpr int kMostMisshapen = 60;
+
+cu::FVector ToUnreal(const Vec3& v) { return {v.x, v.y, v.z}; }
+
+std::array<int, 2> SizeOf(const std::uint8_t* setup, const ViewFields& f) {
+    std::array<int, 2> size;
+    std::memcpy(&size[0], setup + f.width, 4);
+    std::memcpy(&size[1], setup + f.height, 4);
+    return size;
+}
+
+// The fields a frame drawn twice changes, given back after.
+struct Kept {
+    Kept(std::uint8_t* at, const EyeFields& eye, const ViewFields& view)
+        : setup(at), size(std::max<std::size_t>(SpanOf(eye), view.fov + ViewFields::kThroughAngles)) {
+        std::memcpy(bytes.data(), setup, size);
+    }
+    ~Kept() { std::memcpy(setup, bytes.data(), size); }
+    Kept(const Kept&) = delete;
+    Kept& operator=(const Kept&) = delete;
+    std::array<std::uint8_t, TwoEyes::kMostSpan> bytes;
+    std::uint8_t* const setup;
+    const std::size_t size;
+};
+
+}  // namespace
+
+TwoEyes::Drawing::Drawing(TwoEyes& eyes) : eyes_(eyes) {
+    // The stack grows down, so what a frame still being drawn calls is below it.
+    if (eyes_.outermost_ && this >= eyes_.outermost_) eyes_.Abandon();
+    slot_ = eyes_.game_.Slot();
+    eye_ = std::exchange(eyes_.eye_, std::nullopt);
+    if (const PlayerView* const view = eyes_.game_.ViewOf(slot_)) view_ = *view;
+    outer_ = !eyes_.outermost_;
+    if (outer_) eyes_.outermost_ = this;
+}
+
+TwoEyes::Drawing::~Drawing() {
+    if (outer_) {
+        eyes_.outermost_ = nullptr;
+        eyes_.eye_.reset();
+        return;
+    }
+    eyes_.eye_ = eye_;
+    PlayerView* const view = eyes_.game_.ViewOf(slot_);
+    if (view && eyes_.game_.Fields()) *view = view_;
+}
+
+void TwoEyes::Abandon() {
+    if (!outermost_) return;
+    if (!std::exchange(saidAbandoned_, true)) log::Line("view: the engine left a frame before it was drawn; the next one starts afresh");
+    outermost_ = nullptr;
+    eye_.reset();
+    twice_ = false;
+}
+
+void TwoEyes::DrawFrame(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
+    const Drawing now(*this);
+    const bool both = now.Outer() && screen_ && OnePlayerFrame(setup, whatToDraw);
+    if (!both || !screen_->HeadsetUp() || !DrawInside(setup, whatToDraw, draw)) {
+        if (now.Outer() && (whatToDraw & kDrawHud)) body_.reset(), aimDepth_ = {};
+        SavedView saved;
+        const bool posed = game_.Pose(setup, saved);
+        const std::uint32_t from = posed ? game_.Fields()->fov : 0;
+        if (!posed || !both || screen_->HeadsetUp() || !DrawDeep(setup, whatToDraw, draw)) draw(setup, whatToDraw);
+        if (posed) std::memcpy(setup + from, saved.data(), saved.size());
+    }
+    // A view drawn spends its carry: a later view's pass with no CalcViewModelView before it is turned.
+    if (PlayerView* const view = game_.ViewOf(game_.Slot())) view->carried = false;
+}
+
+// One player's view fills the screen, and it is theirs that is being drawn, not a picture in it.
+bool TwoEyes::OnePlayerFrame(const std::uint8_t* setup, int whatToDraw) {
+    if (!(whatToDraw & kDrawHud) || game_.Slot() != 0 || !game_.Alone()) return false;
+    if (!screen_->FrameBegins() || !game_.Fields()) return false;
+    const std::array<int, 2> size = SizeOf(setup, *game_.Fields());
+    return screen_->Ready(size[0], size[1]) && Fits(setup, size[0], size[1]);
+}
+
+// Whether 3D and VR find the fields where the view that is drawn has them.
+bool TwoEyes::Fits(const std::uint8_t* setup, int width, int height) {
+    if (fits_) return *fits_;
+    const EyeFields& at = screen_->Fields();
+    const ViewFields& fields = *game_.Fields();
+    if (SpanOf(at) > kMostSpan || !Readable(setup, SpanOf(at)) || at.fov != fields.fov || at.zNear != fields.ZNear()) {
+        fits_ = false;
+        screen_->Refuse("the engine reads its field of view at " + Hex(at.fov) + " of a view and the frames have it at " + Hex(fields.fov));
+        return false;
+    }
+    if (IsShape(setup, at, width, height)) {
+        fits_ = true;
+        return true;
+    }
+    if (++misshapen_ < kMostMisshapen) return false;
+    fits_ = false;
+    screen_->Refuse("a view of " + std::to_string(width) + " x " + std::to_string(height) + " does not have its shape at " + Hex(at.aspect));
+    return false;
+}
+
+// Draws the frame for the eyes of a player inside the game; false where it is to be drawn flat.
+bool TwoEyes::DrawInside(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
+    const vr::View* const lenses = screen_->Lenses();
+    PlayerView* const player = lenses ? game_.ViewOf(0) : nullptr;
+    if (!player || !game_.Plays()) return false;
+
+    const EyeFields& at = screen_->Fields();
+    const ViewFields& fields = *game_.Fields();
+    const Kept kept(setup, at, fields);
+    twice_ = true;
+    const SourceView clean = ReadView(setup, fields);
+    const std::array<int, 2> size = SizeOf(setup, fields);
+    const Vec3 from = ToNeutral(clean.origin);
+    const Rot facing = ToNeutral(clean.angles);
+    const cu::FRotator faces{facing.pitch, facing.yaw, facing.roll};
+    const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(*lenses), body_);
+    body_ = base;
+    const headset::Place head =
+        headset::Head(*lenses, base, ToUnreal(from), game_.Lean(from, headset::Lean(*lenses, base, scale_.cmPerMetre), clean.zNear));
+    const std::array<headset::Place, 2> eyes{headset::EyeOf(*lenses, 0, head, scale_.cmPerMetre), headset::EyeOf(*lenses, 1, head, scale_.cmPerMetre)};
+    const cu::FRotator turned = cu::QuatToRotator(head.turn);
+    game_.Stands(headset::HeadOff(turned, faces));
+
+    const Symmetric all = Around(*lenses);
+    const float fov = all.Fov(), aspect = all.Aspect();
+    FrameViews frame = game_.NewFrame();
+    frame.cleanOrigin = clean.origin, frame.cleanAngles = clean.angles;
+    frame.posedOrigin = ToSource(Vec3{head.at.X, head.at.Y, head.at.Z});
+    frame.posedAngles = ToSource(Rot{turned.Pitch, turned.Yaw, turned.Roll});
+    frame.fov = fov, frame.fovViewmodel = fov, frame.width = size[0], frame.height = size[1];
+    frame.inside = true;
+    player->last = frame;
+    const double reach = vr::kFarAimMetres * scale_.cmPerMetre / kInchToCm;
+    const Vec3 way = ToNeutral(Forward(clean.angles));
+    const auto marks = headset::AimMarks(eyes, ToUnreal(from), {way.x / kInchToCm, way.y / kInchToCm, way.z / kInchToCm}, scale_.cmPerMetre,
+                                         game_.AimedAt(frame, reach) * kInchToCm, aimDepth_, game_.NowMs());
+    const int slot = screen_->BeginInside(size[0], size[1], marks);
+    Put(setup, fields.fov, fov);
+    Put(setup, fields.FovViewmodel(), fov);
+    const auto eye = [&](std::size_t i) {
+        const cu::FRotator r = cu::QuatToRotator(eyes[i].turn);
+        const Vec3 origin = ToSource(Vec3{eyes[i].at.X, eyes[i].at.Y, eyes[i].at.Z});
+        const Rot angles = ToSource(Rot{r.Pitch, r.Yaw, r.Roll});
+        const Part part = PartOf(lenses->eyes[i].fov, all);
+        WriteView(setup, fields, origin, angles);
+        PutPart(setup, at, part, aspect);
+        eye_ = EyeDrawn{true, origin, angles, origin, part, fov, aspect};
+    };
+    eye(0);
+    draw(setup, whatToDraw & ~kDrawHud);
+    screen_->LeftDrawn();
+    eye(1);
+    const vr::Edges left = headset::EdgesOf(lenses->eyes[0].fov);
+    screen_->RightDraws(slot, true, (left.right - left.left) / (left.up - left.down));
+    draw(setup, whatToDraw | kNoMonitors);
+    screen_->RightDrawn();
+    twice_ = false;
+    return true;
+}
+
+// Draws the frame once for each eye in 3D, with the pose in `setup` already.
+bool TwoEyes::DrawDeep(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
+    const PlayerView* const player = game_.ViewOf(0);
+    const std::optional<stereo::Plan> plan = player && player->last ? screen_->BeginDeep() : std::nullopt;
+    if (!plan) return false;
+    twice_ = true;
+    // The view model's own steps may write it while the left eye is drawn.
+    const FrameViews f = *player->last;
+    const double scaleX = 1 / std::tan(f.fov * 3.14159265358979323846 / 360);
+    stereo::Depth depth = plan->depth;
+    // As the crosshair's own trace goes.
+    const double along = game_.AimedAt(f, scale_.reticleCm / kInchToCm);
+    const Vec3 way = Forward(f.cleanAngles), shot{f.cleanOrigin.x + way.x * along, f.cleanOrigin.y + way.y * along, f.cleanOrigin.z + way.z * along};
+    double x = 0, y = 0;
+    if (Project(shot, f.posedOrigin, f.posedAngles, f.fov, f.width, f.height, x, y)) {
+        const Vec3 ahead = Forward(f.posedAngles);
+        const double distance = (shot.x - f.posedOrigin.x) * ahead.x + (shot.y - f.posedOrigin.y) * ahead.y + (shot.z - f.posedOrigin.z) * ahead.z;
+        if (distance > 1) depth = screen_->AimAt(plan->slot, static_cast<float>(x / f.width), static_cast<float>(y / f.height), distance);
+    }
+    const double apart = stereo::Separation(depth, scaleX);
+    const Vec3 right = RightOf(f.posedAngles);
+    const auto aside = [&](double by) { return Vec3{f.posedOrigin.x + right.x * by, f.posedOrigin.y + right.y * by, f.posedOrigin.z + right.z * by}; };
+    draw(setup, whatToDraw & ~kDrawHud);
+    screen_->LeftDrawn();
+    const Vec3 there = aside(apart);
+    WriteView(setup, *game_.Fields(), there, f.posedAngles);
+    EyeDrawn eye;
+    eye.origin = there, eye.angles = f.posedAngles;
+    eye.weapon = HasOwnWeaponFov(f) ? aside(WeaponSeparation(apart, f.fov, f.fovViewmodel)) : there;
+    eye_ = eye;
+    screen_->RightDraws(plan->slot, false, 0);
+    draw(setup, whatToDraw | kNoMonitors);
+    screen_->RightDrawn();
+    twice_ = false;
+    return true;
+}
+
+void TwoEyes::ListWorld(const std::uint8_t* top, std::size_t size, const std::function<void(const std::uint8_t*)>& push,
+                        const std::function<void()>& pop, const std::function<void()>& build) const {
+    if (!eye_ || !eye_->inside || size > kMostView || !Readable(top, size) || !IsCut(top, screen_->Fields())) return build();
+    alignas(16) std::array<std::uint8_t, kMostView> whole;
+    std::memcpy(whole.data(), top, size);
+    PutWhole(whole.data(), screen_->Fields());
+    push(whole.data());
+    build();
+    pop();
+}
+
+PushedForLens::PushedForLens(const TwoEyes& eyes, std::uint8_t* view) {
+    const std::optional<EyeDrawn>& eye = eyes.eye_;
+    if (!eye || !eye->inside || !view) return;
+    const EyeFields& at = eyes.screen_->Fields();
+    size_ = SpanOf(at);
+    if (!Readable(view, size_) || !IsCut(view, at)) return;
+    view_ = view;
+    std::memcpy(bytes_.data(), view, size_);
+    const SourceView v = ReadView(view, *eyes.game_.Fields());
+    if (const auto part = PartOfPushed({v.origin, v.angles}, v.fov, {eye->origin, eye->angles}, eye->fov, eye->part)) PutPart(view, at, *part, eye->aspect);
+    else PutWhole(view, at);
+}
+
+PushedForLens::~PushedForLens() {
+    if (view_) std::memcpy(view_, bytes_.data(), size_);
+}
+
+}  // namespace uht::source

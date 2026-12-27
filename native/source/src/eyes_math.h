@@ -77,16 +77,25 @@ inline void PutWhole(std::uint8_t* setup, const EyeFields& f) { setup[f.flag] = 
 // How many bytes of a CViewSetup PutPart writes in.
 inline std::uint32_t SpanOf(const EyeFields& f) { return std::max({f.right + 4, f.flag + 1, f.aspect + 4}); }
 
-// Whether a view from `at` is the reflection in level water of the one from `eye`, both turned the same way round.
-inline bool Reflects(const Vec3& at, const Vec3& eye) {
-    return std::fabs(at.x - eye.x) < 0.01 && std::fabs(at.y - eye.y) < 0.01 && std::fabs(at.z - eye.z) > 0.01;
+struct Stood {
+    Vec3 at;
+    Rot angles;
+};
+
+// Whether `view` is the reflection in level water of the one from `eye`: as far below the water as the eye is above it, and
+// looking up as far as the eye looks down. A portal in the floor under one in the ceiling shows the world from straight
+// above or below as well, the right way up.
+inline bool Reflects(const Stood& view, const Stood& eye) {
+    const auto same = [](double a, double b) { return std::fabs(std::remainder(a - b, 360)) < 0.01; };
+    return std::fabs(view.at.x - eye.at.x) < 0.01 && std::fabs(view.at.y - eye.at.y) < 0.01 && std::fabs(view.at.z - eye.at.z) > 0.01 &&
+           same(view.angles.pitch, -eye.angles.pitch) && same(view.angles.yaw, eye.angles.yaw) && same(view.angles.roll, -eye.angles.roll);
 }
 
-// The part of a view that RenderView makes, from `at` and `fov` degrees wide, out of one drawn for a lens at `eye`: a
-// reflection is drawn upside down, and a picture within the picture, as a monitor's, is seen through no lens.
-inline std::optional<Part> PartOfPushed(const Vec3& at, double fov, const Vec3& eye, double eyeFov, const Part& lens) {
+// The part of a view that RenderView makes, `fov` degrees wide, out of one drawn for a lens at `eye`: a reflection is drawn
+// upside down, and a picture within the picture, as a monitor's, is seen through no lens.
+inline std::optional<Part> PartOfPushed(const Stood& view, double fov, const Stood& eye, double eyeFov, const Part& lens) {
     if (std::fabs(fov - eyeFov) > 0.01) return std::nullopt;
-    return Reflects(at, eye) ? UpsideDown(lens) : lens;
+    return Reflects(view, eye) ? UpsideDown(lens) : lens;
 }
 
 // How far right of the left eye the right one is for the weapon's pass, so that what is drawn there stands as far off as
