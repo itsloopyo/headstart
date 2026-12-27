@@ -14,7 +14,8 @@
 // FINDING THEM. The DLL is in the process before the mod's agentmain runs. Ask kernel32's
 // GetModuleHandleW(L"UniversalHeadTracking.Java.dll") for it, never LoadLibrary, and GetProcAddress for each name. No
 // module, or no HeadStartVr_Version, is a HeadStart without VR for mods. x64 Windows, the platform's own C calling
-// convention, which is java.lang.foreign's default. HeadStartVr_Begin waits, so it must not be linked as `critical`.
+// convention, which is java.lang.foreign's default. No function but HeadStartVr_Version may be
+// linked as `critical`: each can wait, or start something, the first time.
 //
 // VERSIONS. HeadStartVr_Version answers the newest version the HeadStart that runs has. Each later one keeps every
 // function and struct of the ones before it as they are, and adds new functions, so a mod goes on where the answer is at
@@ -80,8 +81,8 @@ typedef struct HeadStartVrEye {
 // What one frame is drawn from. 168 bytes, aligned to 8.
 typedef struct HeadStartVrFrame {
     uint64_t frame;           // 0: what HeadStartVr_Show is told. Never 0 with HEADSTART_VR_WORLD, else 0
+    // From here on everything is 0 but with HEADSTART_VR_WORLD.
     uint32_t width, height;   // 8, 12: the size to draw each eye at, in pixels. It can change from one frame to the next
-    // From here on nothing is said but with HEADSTART_VR_WORLD.
     float head_at[3];         // 16: the head's pose in the room
     float head_turn[4];       // 28
     HeadStartVrEye eyes[2];   // 44: the left eye, then the right one
@@ -134,9 +135,10 @@ typedef struct HeadStartVrPictures {
 
 // What HeadStartVr_Show answers, or HEADSTART_VR_FAILED.
 #define HEADSTART_VR_TAKEN 1
-// Every picture is still on its way through the graphics card. This one is left out and the last stays: carry on.
+// This one is left out, and nothing is wrong: every picture is still on its way through the graphics card, six frames have
+// been begun since its own, or the headset or VR went meanwhile. Carry on with the next HeadStartVr_Begin.
 #define HEADSTART_VR_BUSY 0
-// What was asked cannot be: a frame that was not begun or is too long ago, no texture, a size of 0, more than one sample, no
+// What was asked cannot be: a frame that was never begun, no texture, a size of 0, more than one sample, no
 // context current. The log says which, once for each. Nothing is shown.
 #define HEADSTART_VR_MISUSED (-2)
 
@@ -151,25 +153,28 @@ typedef struct HeadStartVrPictures {
 // HEADSTART_VR_VERSION of the HeadStart that runs.
 HEADSTART_VR_API int32_t HeadStartVr_Version(void);
 
-// What the last HeadStartVr_Begin answered. HEADSTART_VR_OFF before the first. It waits for nothing.
+// What the last HeadStartVr_Begin answered. HEADSTART_VR_OFF before the first. Not a
+// question to the headset, so it can be asked as often as one likes.
 HEADSTART_VR_API int32_t HeadStartVr_State(void);
 
 // Before the frame is laid out. Reads the player's VR switch and the headset, and fills in `out`, which the caller owns.
 // With a headset up it first waits for the headset's next frame, at most 100 ms, and so keeps the headset's pace: a mod
 // that has a frame limiter of its own leaves it out while the state is WORLD or FLAT. `out` is where the head will be when
 // the frame is seen, so what is drawn has to follow it and not a later one.
-// A frame that is begun and never shown is fine: the last picture stays. No more than five others may be begun before one
-// is shown.
+// A frame that is begun and never shown is fine: the last picture stays. One that six others were begun after comes
+// too late to be shown.
 HEADSTART_VR_API int32_t HeadStartVr_Begin(HeadStartVrFrame* out);
 
 // After the last draw into the textures and before the game's window is presented. Answers one of the three above, or
-// HEADSTART_VR_FAILED. Every piece of OpenGL state is left as it was, and GL errors of the mod's own are left for it to
-// read. Not between glBeginConditionalRender and its end, nor in glBegin.
+// HEADSTART_VR_FAILED. Every piece of OpenGL state is left as it was, and no GL error of HeadStart's is left. glGetError
+// is emptied when a texture is seen for the first time or refused, so a mod that looks for errors of its own does it before.
+// The context is the same one every time: for another, call HeadStartVr_End in the old one first. Not between
+// glBeginConditionalRender and its end, nor in glBegin.
 HEADSTART_VR_API int32_t HeadStartVr_Show(const HeadStartVrPictures* pictures);
 
 // No more pictures: takes the last from the headset and lets go of all that is held on the graphics card. To be called
-// whenever the state is OFF or FAILED, and before the OpenGL context is destroyed. Does
-// nothing where nothing is held, so it can be called on every frame without VR. HeadStartVr_Show starts again.
+// whenever the state is OFF or FAILED, and before the OpenGL context is destroyed. Does nothing where nothing is held, so it
+// can be called on every frame without VR. HeadStartVr_Show starts again.
 HEADSTART_VR_API void HeadStartVr_End(void);
 
 // VR cannot be shown in this game, for `why`: one line of English in UTF-8, without a full stop, that goes on from "the

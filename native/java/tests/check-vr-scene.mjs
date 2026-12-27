@@ -37,7 +37,9 @@ const near = (a, b) => a.slice(0, 3).every((c, i) => Math.abs(c - b[i]) <= 3);
 const folder = process.argv[2];
 let wrong = 0;
 let checked = 0;
+let poses = 0;
 for (const pose of JSON.parse(readFileSync(join(folder, "handed.json"), "utf8")).filter((p) => p.left)) {
+  poses++;
   for (const side of ["left", "right"]) {
     const eye = pose[side];
     const picture = tga(join(folder, `${pose.name}-${side}.tga`));
@@ -68,4 +70,5 @@ for (const pose of JSON.parse(readFileSync(join(folder, "handed.json"), "utf8"))
   }
 }
 console.log(`${checked} checked, ${wrong} wrong`);
-if (!checked || wrong) process.exit(1);
+// Some of the ten squares are outside the picture where the head is turned far, and few of them on the whole.
+if (!poses || checked < poses * 6 || wrong) process.exit(1);

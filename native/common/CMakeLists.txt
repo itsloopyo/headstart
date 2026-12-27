@@ -92,6 +92,7 @@ if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     add_executable(uht_common_vr_gl_tests tests/vr_gl_tests.cpp)
     target_link_libraries(uht_common_vr_gl_tests PRIVATE uht_common_stereo uht_common_marker opengl32)
     add_test(NAME common_vr_gl COMMAND uht_common_vr_gl_tests)
+    set_tests_properties(common_vr_gl PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 add_executable(uht_common_tests tests/common_tests.cpp)

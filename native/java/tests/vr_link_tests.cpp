@@ -7,12 +7,15 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "check.h"
 #include "gpu.h"
@@ -222,7 +225,12 @@ void TestRoom(Rig& rig) {
     rig.vr.end();
     CHECK(U64(block->at, 24) == 0);
     frames = U64(block->at, 32);
-    CHECK(Same(shown(scene.Flat()).At(1152, 648), {255, 128, 0}, 2));
+    // HeadStart's screen in SteamVR reads version 1 alone.
+    const auto version = [&] { return U32(block->at, 4); };
+    CHECK(Same(shown(scene.Flat()).At(1152, 648), {255, 128, 0}, 2) && version() == 1);
+    rig.Until(HEADSTART_VR_FLAT, 1, std::nullopt);
+    shown(scene.Flat());
+    CHECK(version() == 3);
 
     std::printf("-- what a mod gets wrong\n");
     const Seat still{{0, 0, 0}, {0, 0, 0, 1}};
@@ -235,13 +243,12 @@ void TestRoom(Rig& rig) {
     bad.eyes[1] = 0;
     CHECK(rig.vr.show(&bad) == HEADSTART_VR_MISUSED);
     CHECK(rig.vr.show(&bad) == HEADSTART_VR_MISUSED);
-    while (glGetError() != GL_NO_ERROR) {
-    }
+    CHECK(glGetError() == GL_NO_ERROR);
     std::thread([&] { CHECK(rig.vr.show(&good) == HEADSTART_VR_MISUSED); }).join();
     // It is no failure, and the thread with the context goes on.
     shown(good);
     for (int i = 0; i < 6; ++i) rig.Until(HEADSTART_VR_WORLD, 1, still);
-    CHECK(rig.vr.show(&good) == HEADSTART_VR_MISUSED);
+    CHECK(rig.vr.show(&good) == HEADSTART_VR_BUSY);
     CHECK(glGetError() == GL_NO_ERROR);
 
     std::printf("-- VR is turned off\n");
@@ -266,6 +273,48 @@ void TestRoom(Rig& rig) {
     CHECK(log.find(line) != std::string::npos && log.find(line) == log.rfind(line));
 }
 
+// As a game does that lays its frames out on one thread and draws them on another.
+void TestTwoThreads(Rig& rig) {
+    std::printf("-- two threads\n");
+    std::atomic<bool> stop{false};
+    std::thread app([&] {
+        while (!stop) {
+            rig.app.Write(1, ++rig.id, Numbers({{0, 0, 0}, {0, 0, 0, 1}}), kWidth, kHeight);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    });
+    std::mutex lock;
+    std::optional<HeadStartVrFrame> next;
+    std::thread game([&] {
+        while (!stop) {
+            HeadStartVrFrame frame;
+            if (rig.vr.begin(&frame) != HEADSTART_VR_WORLD) continue;
+            const std::lock_guard<std::mutex> hold(lock);
+            next = frame;
+        }
+    });
+    const GlContext context;
+    Scene scene(context);
+    int answers[4]{};
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2); std::chrono::steady_clock::now() < until;) {
+        std::optional<HeadStartVrFrame> frame;
+        {
+            const std::lock_guard<std::mutex> hold(lock);
+            frame = std::exchange(next, std::nullopt);
+        }
+        if (!frame) continue;
+        const HeadStartVrPictures pictures = scene.Draw(*frame);
+        ++answers[rig.vr.show(&pictures) + 2];
+    }
+    stop = true;
+    game.join();
+    app.join();
+    rig.vr.end();
+    std::printf("%d taken, %d left out\n", answers[3], answers[2]);
+    CHECK(answers[3] > 20 && answers[2] < answers[3] && answers[1] == 0 && answers[0] == 0);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 void TestCannot(Rig& rig) {
     std::printf("-- a mod that cannot\n");
     rig.vr.cannotBe("the game runs on its software renderer");
@@ -287,15 +336,22 @@ int wmain(int argc, wchar_t** argv) {
         std::printf("uht_java_vr_tests <UniversalHeadTracking.Java.dll> <a folder of its own>\n");
         return 2;
     }
+    bool skipped = false;
     Run("the interface", [&] {
         std::filesystem::create_directories(argv[2]);
         SwitchVr(argv[2], false);
         Rig rig(argv[1], argv[2]);
         Run("TestSwitch", [&] { TestSwitch(rig); });
         Run("TestFrame", [&] { TestFrame(rig); });
-        if (const std::string why = NoSharedGl(); why.empty()) Run("TestRoom", [&] { TestRoom(rig); });
-        else std::printf("skipped the pictures: this PC's OpenGL (%s) shares nothing with Direct3D 11\n", why.c_str());
+        if (const std::string why = NoSharedGl(); why.empty()) {
+            Run("TestRoom", [&] { TestRoom(rig); });
+            Run("TestTwoThreads", [&] { TestTwoThreads(rig); });
+        } else {
+            skipped = true;
+            std::printf("skipped the pictures: this PC's OpenGL (%s) shares nothing with Direct3D 11\n", why.c_str());
+        }
         Run("TestCannot", [&] { TestCannot(rig); });
     });
-    return Tally();
+    const int failed = Tally();
+    return !failed && skipped ? kSkipped : failed;
 }

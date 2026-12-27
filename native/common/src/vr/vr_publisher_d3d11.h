@@ -53,6 +53,9 @@ struct Drawn {
     // For a game whose window has only `screen` to show: the left eye is put behind the HUD there, stretched over
     // it, once the HUD has been read. `screen` must be a render target.
     bool eyeBehind = false;
+    // A flat picture from before a headset is up, which no View had a part in. It is shared as a game's 3D is, and so
+    // HeadStart's screen in SteamVR shows it too.
+    bool plain = false;
 };
 
 // Tells when the graphics card is through with what it was handed.
@@ -99,6 +102,7 @@ private:
         Target world, flat, hud;
         const Target* shown = nullptr;
         stereo::Inside inside;
+        bool plain = false;
     };
     struct Source {
         Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;

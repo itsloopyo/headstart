@@ -7,10 +7,12 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "check.h"
@@ -144,8 +146,7 @@ void TestRefused() {
         const std::vector<GLint> before = State();
         const std::string why = Refusal([&] { bridge.Carry(eyes, screen); });
         CHECK(State() == before);
-        while (glGetError() != GL_NO_ERROR) {
-        }
+        CHECK(glGetError() == GL_NO_ERROR);
         // The next one is shown all the same.
         const GlPicture right2[2]{Of(good, i), Of(good, i)};
         bridge.Carry(right2, Of(good, i));
@@ -158,6 +159,24 @@ void TestRefused() {
     CHECK(refused(ok, ok, {good, 40000, 5}).starts_with("the screen's picture"));
     CHECK(refused(ok, ok, {good + 500, kW, kH}).find("no 2D colour texture") != std::string::npos);
     CHECK(refused(ok, {many, kW, kH}, ok).starts_with("the right eye's picture"));
+    // With one of its size bound, which would be measured in its place.
+    glBindTexture(GL_TEXTURE_2D, good);
+    CHECK(refused(ok, {many, kW, kH}, ok).find("no 2D colour texture") != std::string::npos);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    // Deleted after a frame it was in: the left eye's picture is not to pass for it.
+    const GLuint gone = GlContext::Texture(i);
+    const GlPicture eyes[2]{ok, Of(gone, i)};
+    bridge.Carry(eyes, ok);
+    glDeleteTextures(1, &gone);
+    CHECK(refused(ok, {gone, kW, kH}, ok).starts_with("the right eye's picture"));
+    GLuint whole;
+    glGenTextures(1, &whole);
+    glBindTexture(GL_TEXTURE_2D, whole);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, gl::kRgba8Ui, kW, kH, 0, gl::kRgbaInteger, GL_UNSIGNED_BYTE, nullptr);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    CHECK(glGetError() == GL_NO_ERROR);
+    CHECK(refused(ok, ok, {whole, kW, kH}).ends_with("is of an integer format"));
     CHECK(refused(ok, ok, {good, kW, kH - 1}).ends_with("is 80 x 60"));
 }
 
@@ -169,7 +188,11 @@ struct Published {
     std::uint64_t frames = U64(block.at, 32);
 
     bool Show(const Drawn& d, const GlPictures& p) {
-        if (!publisher->Show(d, p)) return false;
+        // The graphics card may be busy with something else.
+        for (int i = 0; !publisher->Show(d, p); ++i) {
+            if (i == 400) return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
         CHECK(block.After(frames));
         ++frames;
         return true;
@@ -227,7 +250,12 @@ void TestPublisher() {
     game.reset();
     CHECK(!player->publisher->Here());
     game = std::make_unique<GlContext>();
-    CHECK(!player->publisher->Here());
+    // It has framebuffers by the names ours had.
+    GLuint own[8];
+    game->genFramebuffers(8, own);
+    for (const GLuint f : own) game->bindFramebuffer(gl::kFramebuffer, f);
+    game->bindFramebuffer(gl::kFramebuffer, 0);
+    CHECK(!player->publisher->Here() && glGetError() == GL_NO_ERROR);
     player->publisher.reset();
     CHECK(U32(player->block.at, 4) == 1 && U64(player->block.at, 24) == 0);
     player->publisher = std::make_unique<PublisherGl>(player->view);
@@ -270,7 +298,8 @@ int main() {
     Run("TestOldOpenGl", TestOldOpenGl);
     if (const std::string why = NoSharedGl(); !why.empty()) {
         std::printf("skipped the pictures: this PC's OpenGL (%s) shares nothing with Direct3D 11\n", why.c_str());
-        return Tally();
+        const int failed = Tally();
+        return failed ? failed : kSkipped;
     }
     Run("TestPictures", [] { TestPictures(GlContext::Kind::Card); });
     Run("TestPictures (core)", [] { TestPictures(GlContext::Kind::Core); });

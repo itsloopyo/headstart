@@ -7,6 +7,7 @@
 #include <Windows.h>
 
 #include <exception>
+#include <stdexcept>
 #include <string>
 
 #include "backend.h"
@@ -29,17 +30,27 @@ uht::java::VrLink& Link() {
     return link;
 }
 
+template <class T>
+T& Given(T* from) {
+    if (!from) throw std::runtime_error("the mod handed over a null pointer");
+    return *from;
+}
+
 // Nothing may be thrown into the Java VM.
 std::int32_t Guarded(auto&& call) noexcept {
     uht::java::VrLink* link = nullptr;
     try {
-        link = &Link();
-        return call(*link);
-    } catch (const std::exception& e) {
-        if (link) link->Broke(e.what());
-        else uht::paths::DebugFatal(std::string("vr: ") + e.what());
-        return HEADSTART_VR_FAILED;
+        try {
+            link = &Link();
+            return call(*link);
+        } catch (const std::exception& e) {
+            if (link) link->Broke(e.what());
+            else uht::paths::DebugFatal(std::string("vr: ") + e.what());
+        }
+    } catch (...) {
+        // There was no memory left to say it with.
     }
+    return HEADSTART_VR_FAILED;
 }
 
 }  // namespace
@@ -51,11 +62,11 @@ std::int32_t HeadStartVr_State() {
 }
 
 std::int32_t HeadStartVr_Begin(HeadStartVrFrame* out) {
-    return Guarded([&](uht::java::VrLink& link) { return link.Begin(*out); });
+    return Guarded([&](uht::java::VrLink& link) { return link.Begin(Given(out)); });
 }
 
 std::int32_t HeadStartVr_Show(const HeadStartVrPictures* pictures) {
-    return Guarded([&](uht::java::VrLink& link) { return link.Show(*pictures); });
+    return Guarded([&](uht::java::VrLink& link) { return link.Show(Given(pictures)); });
 }
 
 void HeadStartVr_End() {
@@ -67,7 +78,7 @@ void HeadStartVr_End() {
 
 void HeadStartVr_CannotBe(const char* why) {
     Guarded([&](uht::java::VrLink& link) {
-        link.CannotBe(why);
+        link.CannotBe(&Given(why));
         return 0;
     });
 }

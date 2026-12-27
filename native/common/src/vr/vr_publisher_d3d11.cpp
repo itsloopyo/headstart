@@ -106,7 +106,8 @@ void PublisherD3D11::Watch() {
         const std::optional<int> slot = ring_.Finished(done);
         if (!slot) continue;
         const Slot& s = slots_[*slot];
-        share_.Shown(s.shown->handle, s.shown->width, s.shown->height, s.inside);
+        if (s.plain) share_.Shown(s.shown->handle, s.shown->width, s.shown->height);
+        else share_.Shown(s.shown->handle, s.shown->width, s.shown->height, s.inside);
     }
 }
 
@@ -209,6 +210,7 @@ bool PublisherD3D11::Show(const Drawn& drawn, const std::optional<stereo::Pointe
         const std::lock_guard<std::mutex> hold(lock_);
         slot.shown = &shown;
         slot.inside = inside;
+        slot.plain = drawn.plain;
         ring_.Drew(*free, reinterpret_cast<std::uintptr_t>(shown.handle), ticket_);
     }
     progress_->After(ticket_, finished_);

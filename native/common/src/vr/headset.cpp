@@ -201,6 +201,7 @@ bool Headset::Show(const vr::GlPictures& pictures, std::optional<int> slot, bool
         shows_ = true;
         vr::Drawn picture;
         picture.alphaSquared = alphaSquared;
+        picture.plain = !Up();
         if (slot) {
             const std::optional<Frame> frame = Drawn(*slot);
             if (!frame) return false;

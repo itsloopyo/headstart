@@ -102,8 +102,10 @@ std::int32_t VrLink::Show(const HeadStartVrPictures& pictures) {
         const std::lock_guard<std::mutex> hold(lock_);
         const auto at = std::ranges::find(begun_, pictures.frame, &Begun::frame);
         if (at != begun_.end()) begun = *at;
+        // Six have been begun since, as where the graphics card stood still for a moment.
+        else if (pictures.frame < std::ranges::max(begun_, {}, &Begun::frame).frame) return HEADSTART_VR_BUSY;
     }
-    if (pictures.frame && !begun) return Misused("its frame was not begun, or six have been since");
+    if (pictures.frame && !begun) return Misused("its frame was never begun");
 
     const auto texture = [](std::uint32_t name, std::uint32_t width, std::uint32_t height) {
         return stereo::GlPicture{name, static_cast<int>(width), static_cast<int>(height)};

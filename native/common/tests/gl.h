@@ -18,7 +18,7 @@ namespace uht::test {
 namespace gl {
 inline constexpr GLenum kFramebuffer = 0x8D40, kReadFramebuffer = 0x8CA8, kDrawFramebuffer = 0x8CA9, kColour0 = 0x8CE0;
 inline constexpr GLenum kReadBinding = 0x8CAA, kDrawBinding = 0x8CA6, kFramebufferSrgb = 0x8DB9, kActiveTexture = 0x84E0, kTexture0 = 0x84C0;
-inline constexpr GLenum kSrgb8Alpha8 = 0x8C43, kRgba16F = 0x881A, kTexture2DMultisample = 0x9100, kRasterizerDiscard = 0x8C89;
+inline constexpr GLenum kSrgb8Alpha8 = 0x8C43, kRgba16F = 0x881A, kRgba8Ui = 0x8D7C, kRgbaInteger = 0x8D99, kTexture2DMultisample = 0x9100, kRasterizerDiscard = 0x8C89;
 inline constexpr GLenum kPixelPackBuffer = 0x88EB, kPixelPackBinding = 0x88ED, kProgram = 0x8B8D, kVertexArrayBinding = 0x85B5;
 }  // namespace gl
 
@@ -111,6 +111,9 @@ private:
     HDC dc_ = nullptr;
     HGLRC context_ = nullptr;
 };
+
+// What CTest takes for a test that was left out (SKIP_RETURN_CODE).
+inline constexpr int kSkipped = 77;
 
 // Why this PC's OpenGL cannot be shared with Direct3D 11, or empty: a build machine has only the one Windows itself draws with.
 inline std::string NoSharedGl() {

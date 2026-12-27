@@ -27,12 +27,15 @@ using Microsoft::WRL::ComPtr;
 
 constexpr GLenum kReadFramebuffer = 0x8CA8, kDrawFramebuffer = 0x8CA9, kReadBinding = 0x8CAA, kDrawBinding = 0x8CA6;
 constexpr GLenum kColour0 = 0x8CE0, kComplete = 0x8CD5, kFramebufferSrgb = 0x8DB9, kRasterizerDiscard = 0x8C89;
-constexpr GLenum kReadOnly = 0x0000, kWriteDiscard = 0x0002;
+constexpr GLenum kAttached = 0x8CD1, kRenderbuffer = 0x8D41, kRenderbufferBinding = 0x8CA7, kRedType = 0x8C10, kInt = 0x1404, kUnsignedInt = 0x1405;
+constexpr GLenum kMarkAt = kColour0 + 7, kReadOnly = 0x0000, kWriteDiscard = 0x0002;
 
 // opengl32.dll is the game's own: a backend that shares this code with games on Direct3D does not load it.
 struct Gl {
     decltype(&::glGetIntegerv) getIntegerv;
     decltype(&::glGetString) getString;
+    decltype(&::glGetError) getError;
+    decltype(&::glIsTexture) isTexture;
     decltype(&::glIsEnabled) isEnabled;
     decltype(&::glEnable) enable;
     decltype(&::glDisable) disable;
@@ -49,6 +52,11 @@ struct Gl {
     GLboolean(APIENTRY* isFramebuffer)(GLuint);
     void(APIENTRY* framebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
     GLenum(APIENTRY* checkFramebufferStatus)(GLenum);
+    void(APIENTRY* getAttachment)(GLenum, GLenum, GLenum, GLint*);
+    void(APIENTRY* genRenderbuffers)(GLsizei, GLuint*);
+    void(APIENTRY* deleteRenderbuffers)(GLsizei, const GLuint*);
+    void(APIENTRY* bindRenderbuffer)(GLenum, GLuint);
+    void(APIENTRY* framebufferRenderbuffer)(GLenum, GLenum, GLenum, GLuint);
     void(APIENTRY* blitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
 
     HANDLE(WINAPI* openDevice)(void*);
@@ -60,13 +68,15 @@ struct Gl {
 
     Gl() {
         const HMODULE dll = GetModuleHandleW(L"opengl32.dll");
-        if (!dll) throw std::runtime_error("the game has not loaded OpenGL");
+        if (!dll) throw NoGlPicture("no OpenGL context is current on this thread");
         const auto core = [&](auto& f, const char* name) {
             f = reinterpret_cast<std::decay_t<decltype(f)>>(reinterpret_cast<void*>(GetProcAddress(dll, name)));
             if (!f) throw std::runtime_error(std::string("opengl32.dll has no ") + name);
         };
         core(getIntegerv, "glGetIntegerv");
         core(getString, "glGetString");
+        core(getError, "glGetError");
+        core(isTexture, "glIsTexture");
         core(isEnabled, "glIsEnabled");
         core(enable, "glEnable");
         core(disable, "glDisable");
@@ -100,6 +110,11 @@ struct Gl {
         added(isFramebuffer, "glIsFramebuffer");
         added(framebufferTexture2D, "glFramebufferTexture2D");
         added(checkFramebufferStatus, "glCheckFramebufferStatus");
+        added(getAttachment, "glGetFramebufferAttachmentParameteriv");
+        added(genRenderbuffers, "glGenRenderbuffers");
+        added(deleteRenderbuffers, "glDeleteRenderbuffers");
+        added(bindRenderbuffer, "glBindRenderbuffer");
+        added(framebufferRenderbuffer, "glFramebufferRenderbuffer");
         added(blitFramebuffer, "glBlitFramebuffer");
         added(openDevice, "wglDXOpenDeviceNV");
         added(closeDevice, "wglDXCloseDeviceNV");
@@ -107,6 +122,13 @@ struct Gl {
         added(unregisterObject, "wglDXUnregisterObjectNV");
         added(lockObjects, "wglDXLockObjectsNV");
         added(unlockObjects, "wglDXUnlockObjectsNV");
+    }
+
+    // Answers whether there was one. A context that is lost has no end of them.
+    bool TakeErrors() const {
+        bool any = false;
+        for (int i = 0; i < 32 && getError() != GL_NO_ERROR; ++i) any = true;
+        return any;
     }
 
     std::string Driver() const {
@@ -180,21 +202,31 @@ struct BridgeGl::Parts {
     ComPtr<ID3D11Device> device11;
     ComPtr<ID3D11DeviceContext> context11;
     HANDLE device = nullptr;
-    GLuint framebuffers[2]{};  // read from, and drawn into
+    GLuint framebuffers[3]{};  // read from, drawn into, and the one Here knows the context by
+    GLuint mark = 0;
     Shared eyes, screen;
     // The three that were measured last.
     std::array<GlPicture, 3> measured{};
 
     Parts() {
         const Saved saved(gl);
-        gl.genFramebuffers(2, framebuffers);
+        gl.TakeErrors();
+        gl.genFramebuffers(3, framebuffers);
+        GLint renderbuffer = 0;
+        gl.getIntegerv(kRenderbufferBinding, &renderbuffer);
+        gl.genRenderbuffers(1, &mark);
+        gl.bindRenderbuffer(kRenderbuffer, mark);
+        gl.bindRenderbuffer(kRenderbuffer, static_cast<GLuint>(renderbuffer));
+        gl.bindFramebuffer(kReadFramebuffer, framebuffers[2]);
+        gl.framebufferRenderbuffer(kReadFramebuffer, kMarkAt, kRenderbuffer, mark);
         gl.bindFramebuffer(kReadFramebuffer, framebuffers[0]);
         gl.bindFramebuffer(kDrawFramebuffer, framebuffers[1]);
         try {
             FindCard();
         } catch (...) {
             // Only what is OpenGL's own is left by now.
-            gl.deleteFramebuffers(2, framebuffers);
+            Forget();
+            gl.TakeErrors();
             throw;
         }
     }
@@ -209,8 +241,11 @@ struct BridgeGl::Parts {
             DXGI_ADAPTER_DESC1 desc{};
             d3d11::Check(card->GetDesc1(&desc), "GetDesc1");
             if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
-            why = Try(card.Get());
-            if (why.empty()) return;
+            const std::string no = Try(card.Get());
+            if (no.empty()) return;
+            char name[256]{};
+            WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name - 1, nullptr, nullptr);
+            why += (why.empty() ? "" : ", and ") + no + " (" + name + ")";
             CloseCard();
         }
         throw std::runtime_error(gl.Driver() + " shares no OpenGL picture with Direct3D 11: " + (why.empty() ? "Direct3D has no graphics card" : why));
@@ -292,7 +327,19 @@ struct BridgeGl::Parts {
         device11.Reset();
     }
 
-    bool Here() const { return gl.currentContext() == context && gl.isFramebuffer(framebuffers[0]); }
+    // Windows may give a new context the handle of the last one, and OpenGL counts its names from 1 in each, so a
+    // framebuffer of the game's can have the name of ours. Ours is told by a renderbuffer in a place nobody uses.
+    bool Here() const {
+        if (gl.currentContext() != context || !gl.isFramebuffer(framebuffers[2])) return false;
+        GLint bound = 0, attached = 0;
+        gl.getIntegerv(kReadBinding, &bound);
+        gl.bindFramebuffer(kReadFramebuffer, framebuffers[2]);
+        gl.getAttachment(kReadFramebuffer, kMarkAt, kAttached, &attached);
+        gl.bindFramebuffer(kReadFramebuffer, static_cast<GLuint>(bound));
+        const bool ours = attached != 0 && static_cast<GLuint>(attached) == mark;
+        if (!ours) gl.TakeErrors();
+        return ours;
+    }
 
     [[noreturn]] static void Refuse(const GlPicture& p, const char* what, const std::string& why) {
         throw NoGlPicture(std::string(what) + " (texture " + std::to_string(p.name) + ", " + std::to_string(p.width) + " x " + std::to_string(p.height) + ") " + why);
@@ -308,18 +355,28 @@ struct BridgeGl::Parts {
     void Read(const GlPicture& p, std::size_t which, const char* what) {
         const auto refuse = [&](const std::string& why) {
             measured[which] = {};
+            gl.TakeErrors();
             Refuse(p, what, why);
         };
-        gl.framebufferTexture2D(kReadFramebuffer, kColour0, GL_TEXTURE_2D, p.name, 0);
-        if (gl.checkFramebufferStatus(kReadFramebuffer) != kComplete) refuse("is no 2D colour texture with one sample");
+        constexpr const char* kNone = "is no 2D colour texture with one sample";
         GlPicture& was = measured[which];
-        if (was.name == p.name && was.width == p.width && was.height == p.height) return;
-        GLint bound = 0, width = 0, height = 0;
+        const bool seen = was.name == p.name && was.width == p.width && was.height == p.height;
+        if (!seen) gl.TakeErrors();
+        // Where a texture is refused, the one before it would stay, and pass for it.
+        gl.framebufferTexture2D(kReadFramebuffer, kColour0, GL_TEXTURE_2D, 0, 0);
+        if (!gl.isTexture(p.name)) refuse(kNone);
+        gl.framebufferTexture2D(kReadFramebuffer, kColour0, GL_TEXTURE_2D, p.name, 0);
+        if (gl.checkFramebufferStatus(kReadFramebuffer) != kComplete) refuse(kNone);
+        if (seen) return;
+        GLint bound = 0, width = 0, height = 0, type = 0;
         gl.getIntegerv(GL_TEXTURE_BINDING_2D, &bound);
         gl.bindTexture(GL_TEXTURE_2D, p.name);
         gl.getTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
         gl.getTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+        gl.getTexLevelParameteriv(GL_TEXTURE_2D, 0, kRedType, &type);
         gl.bindTexture(GL_TEXTURE_2D, static_cast<GLuint>(bound));
+        if (gl.TakeErrors()) refuse(kNone);
+        if (type == static_cast<GLint>(kInt) || type == static_cast<GLint>(kUnsignedInt)) refuse("is of an integer format");
         if (width != p.width || height != p.height) refuse("is " + std::to_string(width) + " x " + std::to_string(height));
         was = p;
     }
@@ -336,8 +393,12 @@ struct BridgeGl::Parts {
     ~Parts() {
         Drop(eyes);
         Drop(screen);
-        gl.deleteFramebuffers(2, framebuffers);
+        Forget();
         CloseCard();
+    }
+    void Forget() {
+        gl.deleteFramebuffers(3, framebuffers);
+        gl.deleteRenderbuffers(1, &mark);
     }
 };
 
