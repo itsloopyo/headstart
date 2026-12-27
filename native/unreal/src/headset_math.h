@@ -44,10 +44,10 @@ inline cu::FVector Offset(const float (&metres)[3], double cmPerMetre) {
 // The one frame is the other's mirror image, so a turn goes the other way round about the axis it is taken to.
 inline cu::FQuat4d Turn(const float (&q)[4]) { return cu::QuatNormalized({q[2], -q[0], -q[1], q[3]}); }
 
-inline cu::FQuat4d Base(const cu::FRotator& clean, const std::optional<cu::FQuat4d>& previous = {}) {
+inline cu::FQuat4d Base(const cu::FRotator& clean, vr::AimLimits limits = {}, const std::optional<cu::FQuat4d>& previous = {}) {
     const cu::FVector body = previous ? cu::QuatRotateVec(*previous, {1, 0, 0}) : cu::FVector{};
     const cu::FQuat4d q = cu::QuatFromEulerDeg(clean.Pitch, clean.Yaw, clean.Roll);
-    const vr::Quat level = vr::Level({static_cast<float>(q.X), static_cast<float>(q.Y), static_cast<float>(q.Z), static_cast<float>(q.W)}, 2,
+    const vr::Quat level = vr::Level({static_cast<float>(q.X), static_cast<float>(q.Y), static_cast<float>(q.Z), static_cast<float>(q.W)}, 2, limits,
                                      {static_cast<float>(body.X), static_cast<float>(body.Y), 0});
     return cu::QuatNormalized({level[0], level[1], level[2], level[3]});
 }

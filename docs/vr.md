@@ -27,10 +27,10 @@ ahead is. HeadStart's recenter key only affects the webcam.
 
 - Your head comes from the headset, so you don't need a tracker. A webcam stops while you are inside a
   game and starts again afterwards.
-- With a level horizon and a HeadStart aim mark, you can aim 45 degrees to either side before
-  the view starts turning. Aim up and down with the mouse or controller and look up and down
-  with your head. Looking around leaves your aim where you put it. Movement still follows the
-  game's controls.
+- With a level horizon and a HeadStart aim mark, the view starts turning when you aim about
+  15 degrees inside either side of the headset's field of view, measured facing forward.
+  Aim up and down with the mouse or controller and look up and down with your head.
+  Looking around leaves your aim where you put it. Movement still follows the game's controls.
 - The aim mark matches the depth of the target when the game reports a hit. It moves closer
   immediately and eases back over 100 milliseconds. With no hit it settles at 100 metres.
   It fades below half a metre and disappears at 20 centimetres. In games that can only

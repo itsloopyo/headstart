@@ -379,6 +379,7 @@ std::optional<std::array<headset::Place, 2>> g_standing;
 // Game thread.
 std::optional<headset::HudSights> g_hudSight;
 std::optional<cu::FQuat4d> g_vrBody;
+vr::AimLimits g_aimLimits;
 vr::AimDepth g_vrDepth;
 std::optional<panel::PanelView> g_panelView;
 
@@ -1333,7 +1334,7 @@ void LookThroughPanel(std::uintptr_t controller, cu::FVector& location, cu::FRot
         if (bits) *bits = letterboxed;
         return;
     }
-    const headset::HudSight sight = g_hudSight->In(g_frames[0], {location, headset::Base(rotation, g_vrBody)});
+    const headset::HudSight sight = g_hudSight->In(g_frames[0], {location, headset::Base(rotation, g_aimLimits, g_vrBody)});
     location = sight.from.at;
     rotation = cu::QuatToRotator(sight.from.turn);
     *reinterpret_cast<float*>(viewInfo + g.fovAfterLocation) = static_cast<float>(DegAcross(sight.across, *measure));
@@ -1356,7 +1357,8 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         // It has just closed. The headset keeps the last picture until the next frame, which is flat.
         if (!plays) g_stereo->NotSeen();
         const double cmPerMetre = 100 * g.profile.vr.scale;
-        const cu::FQuat4d base = headset::Base(facing, g_vrBody);
+        g_aimLimits = vr::AimLimitsOf(view);
+        const cu::FQuat4d base = headset::Base(facing, g_aimLimits, g_vrBody);
         if (HasCrosshair()) g_vrBody = base;
         const headset::Place head = headset::Head(view, base, clean, StandingLean(roots, clean, headset::Lean(view, base, cmPerMetre)));
         const cu::FRotator turned = cu::QuatToRotator(head.turn);

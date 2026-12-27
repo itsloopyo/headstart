@@ -118,24 +118,39 @@ void TestAimDepth() {
 }
 
 void TestFreeAim() {
+    View view;
+    view.eyes[0].fov = {-50 * kDeg, 40 * kDeg, 0, 0};
+    view.eyes[1].fov = {-40 * kDeg, 50 * kDeg, 0, 0};
+    for (auto& eye : view.eyes) eye.fromHead.turn[3] = 1;
+    const auto limits = AimLimitsOf(view);
+    CHECK(Near(limits.left, -35 * kDeg, 1e-5) && Near(limits.right, 35 * kDeg, 1e-5));
+    const auto left = About(1, 5), right = About(1, -8);
+    std::copy(left.begin(), left.end(), view.eyes[0].fromHead.turn);
+    std::copy(right.begin(), right.end(), view.eyes[1].fromHead.turn);
+    const auto wide = AimLimitsOf(view);
+    CHECK(Near(wide.left, -40 * kDeg, 1e-5) && Near(wide.right, 43 * kDeg, 1e-5));
+    for (auto& eye : view.eyes) eye.fov = {-5 * kDeg, 5 * kDeg, 0, 0};
+    CHECK(AimLimitsOf(view).left == 0 && AimLimitsOf(view).right == 0);
     for (std::size_t up : {1u, 2u}) {
         Vec ahead{};
         ahead[(up + 1) % 3] = 1;
         Quat body = Level(About(up, 175), up);
         const auto aim = [&](float yaw, float expected) {
             const Quat camera = Times(About(up, yaw), About((up + 2) % 3, 60));
-            body = Level(camera, up, Turned(body, ahead));
+            body = Level(camera, up, limits, Turned(body, ahead));
             CHECK(SameTurn(body, About(up, expected)));
         };
         aim(-175, 175);
-        aim(-140, 175);
-        aim(-139, 176);
-        aim(-125, -170);
+        aim(-150, 175);
+        aim(-149, 176);
+        aim(-135, -170);
         aim(-170, -170);
-        aim(145, -170);
-        aim(144, -171);
-        aim(75, 120);
-        for (int i = 0; i < 1000; ++i) aim(75, 120);
+        aim(155, -170);
+        aim(154, -171);
+        aim(75, 110);
+        for (int i = 0; i < 1000; ++i) aim(75, 110);
+        CHECK(SameTurn(Level(About(up, -42), up, wide, ahead), About(up, -2)));
+        CHECK(SameTurn(Level(About(up, 46), up, wide, ahead), About(up, 3)));
     }
 }
 
@@ -1211,14 +1226,20 @@ void TestUnityFrames12() {
     CHECK(present(2) && block.After(1) && U64(block.at, 48) == 7);
     CHECK(present(0) && !block.After(2));
 
+    // The extra pixels drawn for a centred lens aren't part of the headset's view.
+    app.Write(1, 8);
+    const Pose straight{{}, {0, 0, 0, 1}};
+    app.Put(52, Eye{straight, {-55 * kDeg, 40 * kDeg, 0.8f, -0.8f}});
+    app.Put(96, Eye{straight, {-40 * kDeg, 50 * kDeg, 0.8f, -0.8f}});
+    CHECK(frames::Look(false, true, &seen) == 1);
     const auto bodyAt = [](float yaw) { return frames::Body(InUnity(About(1, yaw)), {0, 1, 0}, true); };
     const auto faces = [&](float yaw, float expected) {
         const auto q = bodyAt(yaw);
         return SameTurn({q.x, q.y, q.z, q.w}, About(1, expected));
     };
     frames::Place(0, {}, bodyAt(20), {}, 1);
-    CHECK(faces(75, 30) && faces(25, 20));
-    frames::Place(0, {}, bodyAt(75), {}, 1);
+    CHECK(faces(65, 30) && faces(25, 20));
+    frames::Place(0, {}, bodyAt(65), {}, 1);
     CHECK(faces(40, 30));
     const auto driving = frames::Body(InUnity(About(1, 40)), {0, 1, 0}, false);
     CHECK(SameTurn({driving.x, driving.y, driving.z, driving.w}, About(1, 40)));

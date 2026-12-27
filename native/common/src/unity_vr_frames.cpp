@@ -74,6 +74,7 @@ D3D_DRIVER_TYPE g_bridgeOn = D3D_DRIVER_TYPE_HARDWARE;
 // The main thread's.
 Frame g_frame;
 Vector3 g_bodyForward{};
+vr::AimLimits g_aimLimits;
 Vector3 g_aimFrom{};
 float g_aimScale = 1;
 vr::AimDepth g_aimDepth;
@@ -301,6 +302,7 @@ int Look(bool next, bool centred, Seen* seen) {
             g_frame.hudId = 0;
             return 0;
         }
+        g_aimLimits = vr::AimLimitsOf(*view);
         g_frame.view = *view;
         // The first with a pose. After that only a frame that goes out moves it (Queue): where the last was never handed
         // over, the game's scripts have laid this one's HUD out by the one before that.
@@ -316,7 +318,7 @@ int Look(bool next, bool centred, Seen* seen) {
 }
 
 Quaternion Body(const Quaternion& camera, const Vector3& up, bool hasAim) {
-    return Level(camera, up, hasAim ? g_bodyForward : Vector3{});
+    return Level(camera, up, g_aimLimits, hasAim ? g_bodyForward : Vector3{});
 }
 
 Placed Place(int eye, const Vector3& from, const Quaternion& level, const Vector3& lean, float scale) {

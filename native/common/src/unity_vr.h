@@ -35,7 +35,7 @@ inline Vector3 Turned(const Quaternion& q, const Vector3& v) {
 
 // The game's camera with neither its pitch nor its roll: upright where `up`, of any length but zero, is the way
 // that is up.
-inline Quaternion Level(const Quaternion& q, const Vector3& up, const Vector3& previous = {}) {
+inline Quaternion Level(const Quaternion& q, const Vector3& up, vr::AimLimits limits = {}, const Vector3& previous = {}) {
     // The shortest turn from y to `up`; about x where that is straight down.
     const float length = std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
     Quaternion upright{up.z / length, 0, -up.x / length, 1 + up.y / length};
@@ -45,7 +45,7 @@ inline Quaternion Level(const Quaternion& q, const Vector3& up, const Vector3& p
     const Quaternion inverse{-upright.x, 0, -upright.z, upright.w};
     const Quaternion as = Times(inverse, q);
     const Vector3 body = Turned(inverse, previous);
-    const vr::Quat l = vr::Level({as.x, as.y, as.z, as.w}, 1, {body.x, body.y, body.z});
+    const vr::Quat l = vr::Level({as.x, as.y, as.z, as.w}, 1, limits, {body.x, body.y, body.z});
     return Times(upright, {l[0], l[1], l[2], l[3]});
 }
 

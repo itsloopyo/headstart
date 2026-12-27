@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "vr_math.h"
+
 // Where the player's head is while they stand inside the game, as HeadStart's app says it. Metres,
 // radians and OpenXR's axes: x to the right, y up and z back.
 namespace uht::vr {
@@ -65,6 +67,23 @@ struct View {
     float panel[4]{0, 0, 0, 1};
     std::uint32_t width = 0, height = 0;
 };
+
+// The outside edges of the combined view, in head space. Eye rotations include
+// display cant. The headset's own turn never changes where the weapon points.
+inline AimLimits AimLimitsOf(const View& view) {
+    constexpr float margin = std::numbers::pi_v<float> / 12;
+    AimLimits limits;
+    for (const Eye& eye : view.eyes) {
+        const auto& q = eye.fromHead.turn;
+        const auto edge = [&](float angle) {
+            const Vec ray = Turned({q[0], q[1], q[2], q[3]}, {std::sin(angle), 0, -std::cos(angle)});
+            return std::atan2(ray[0], -ray[2]);
+        };
+        limits.left = std::min(limits.left, edge(eye.fov.left) + margin);
+        limits.right = std::max(limits.right, edge(eye.fov.right) - margin);
+    }
+    return limits;
+}
 
 class ViewReader {
 public:

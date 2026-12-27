@@ -60,9 +60,13 @@ inline float AimOpacity(double metres) {
     return static_cast<float>(std::clamp((metres - 0.2) / 0.3, 0.0, 1.0));
 }
 
+struct AimLimits {
+    float left = 0, right = 0;
+};
+
 // The last rendered body direction excludes headset motion. With no previous
 // direction, start facing the game's aim. Y is up in Unity, Z in Unreal.
-inline Quat Level(const Quat& q, std::size_t up, const Vec& previous = {}) {
+inline Quat Level(const Quat& q, std::size_t up, AimLimits limits = {}, const Vec& previous = {}) {
     const std::size_t along = (up + 1) % 3, aside = (up + 2) % 3;
     Vec axis{};
     axis[along] = 1;
@@ -79,10 +83,10 @@ inline Quat Level(const Quat& q, std::size_t up, const Vec& previous = {}) {
     }
     float yaw = std::atan2(sideways, ahead);
     if (std::hypot(previous[along], previous[aside]) > 1e-3f) {
-        constexpr float limit = std::numbers::pi_v<float> / 4;  // 45 degrees either side.
         const float body = std::atan2(previous[aside], previous[along]);
         const float delta = std::remainder(yaw - body, 2 * std::numbers::pi_v<float>);
-        yaw = std::abs(delta) <= limit ? body : yaw - std::clamp(delta, -limit, limit);
+        const float offset = std::clamp(delta, limits.left, limits.right);
+        yaw = delta == offset ? body : yaw - offset;
     }
     const float half = yaw / 2;
     Quat level{0, 0, 0, std::cos(half)};

@@ -5149,7 +5149,7 @@ void StandInside(std::uintptr_t controller, float* outLocation, std::int32_t* ou
     const double cmPerMetre = 100 * g.profile.vr.scale;
     const cu::FRotator faces{facing.pitch, facing.yaw, facing.roll};
     Standing& now = g_standing.emplace();
-    now.base = headset::Base(faces, g_vrBody);
+    now.base = headset::Base(faces, vr::AimLimitsOf(view), g_vrBody);
     if (g.profile.reticle) g_vrBody = now.base;
     now.at = {static_cast<float>(clean.x), static_cast<float>(clean.y), static_cast<float>(clean.z)};
     now.turned = {ToUnits(facing.pitch), ToUnits(facing.yaw), ToUnits(facing.roll)};
