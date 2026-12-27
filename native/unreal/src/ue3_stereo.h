@@ -199,7 +199,6 @@ private:
     };
     std::optional<TakenOut> takenOut_;
     QuietEffects quiet_;
-    std::uintptr_t quietPlayer_ = 0;
     // The frame that is not handed to the renderer yet, where that is ours to watch.
     std::optional<Turns> turns_;
     int undrawn_ = 0;  // frames in a row that it never was, with pictures coming all the same

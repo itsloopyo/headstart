@@ -841,29 +841,69 @@ void TestHeadsetEffects(const Build& b) {
     if (!c.layout) return;
     const ue3::Reflection r(e.a, *c.layout);
     const std::uintptr_t world = player + 0xA0 + 8;
-    CHECK((ue3::HeadsetEffects(r, player) == std::vector<std::uintptr_t>{world + 0x10, world + 0x14}));
+    const auto places = [&] {
+        std::vector<std::uintptr_t> at;
+        for (const ue3::Strength& s : ue3::HeadsetEffects(r, player)) at.push_back(s.at);
+        return at;
+    };
+    CHECK((places() == std::vector<std::uintptr_t>{world + 0x10, world + 0x14}));
     e.a.Put(player + 0x98, chain);
-    CHECK((ue3::HeadsetEffects(r, player) == std::vector<std::uintptr_t>{world + 0x10, world + 0x14, effect + 0x80, effect + 0x84}));
-}
+    CHECK((places() == std::vector<std::uintptr_t>{world + 0x10, world + 0x14, effect + 0x80, effect + 0x84}));
 
-void TestQuietEffects() {
-    float blur = 2, grain = 1, gone = 0.5f, none = 0;
-    const auto at = [](float& f) { return reinterpret_cast<std::uintptr_t>(&f); };
+    // The fake engine's memory cannot be written to by address, so floats of the test's own stand for those found.
+    std::array<float, 4> f{2, 0, 0.5f, 1};
+    const auto strengths = [&] {
+        std::vector<ue3::Strength> all = ue3::HeadsetEffects(r, player);
+        for (std::size_t n = 0; n < all.size(); ++n) all[n].at = reinterpret_cast<std::uintptr_t>(&f[n]);
+        return all;
+    };
+    using Floats = std::array<float, 4>;
     ue3::QuietEffects quiet;
     CHECK(!quiet.Holds());
-    quiet.Hold({at(blur), at(grain), at(gone), at(none)});
-    CHECK(quiet.Holds());
-    CHECK(blur == 0 && grain == 0 && gone == 0);
-    // The game changed one, and has put another chain in place of the one with the third.
-    grain = 0.25f;
-    quiet.Release({at(blur), at(grain), at(none)});
-    CHECK(blur == 2 && grain == 0.25f && gone == 0 && none == 0);
-    CHECK(quiet.Holds());
-    quiet.Release({at(gone)});
-    CHECK(gone == 0.5f && !quiet.Holds());
-    blur = 0;
-    quiet.Release({at(blur)});
-    CHECK(blur == 0);
+    quiet.Hold(strengths());
+    CHECK((quiet.Holds() && f == Floats{0, 0, 0, 0}));
+    // The game changed one itself, and has put another chain in place of the effect's, which is there still.
+    f[3] = 0.25f;
+    e.a.Put<std::uintptr_t>(player + 0x98, 0);
+    quiet.Release(r);
+    CHECK((!quiet.Holds() && f == Floats{2, 0, 0.5f, 0.25f}));
+    f[0] = 0;
+    quiet.Release(r);
+    CHECK(f[0] == 0);
+
+    // The engine let go of the effect, and has something else in its place among the objects, or at its address.
+    e.a.Put(player + 0x98, chain);
+    const std::uintptr_t slot = e.a.Ptr(c.layout->objects) + kPtr * static_cast<std::uintptr_t>(e.a.Or0<std::int32_t>(effect + l.objectIndex));
+    f = {2, 0, 0.5f, 1};
+    quiet.Hold(strengths());
+    e.a.Put(slot, chain);
+    quiet.Release(r);
+    CHECK((!quiet.Holds() && f == Floats{2, 0, 0, 0}));
+    e.a.Put(slot, effect);
+    f = {2, 0, 0.5f, 1};
+    quiet.Hold(strengths());
+    e.a.Put(effect + l.cls, chainClass);
+    quiet.Release(r);
+    CHECK((f == Floats{2, 0, 0, 0}));
+}
+
+// Stereo needs the game's renderer around it, so what these read is its source: where it has the effects off, and on again.
+void TestStereoHoldsTheEffects() {
+    std::ifstream file(UHT_SOURCE_DIR "/ue3_stereo.cpp");
+    const std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const auto body = [&](const std::string& start) {
+        const std::size_t from = source.find(start);
+        CHECK(from != std::string::npos);
+        return from == std::string::npos ? std::string() : source.substr(from, source.find("\n}\n", from) - from);
+    };
+    const std::string inside = body("void* Stereo::DrawInside(");
+    // The engine works its settings out anew with each view, so after the last.
+    const std::size_t last = inside.find("void* const hud = calc(location, rotation);"), held = inside.find("quiet_.Hold(HeadsetEffects(refl_, player));");
+    CHECK(last != std::string::npos && held != std::string::npos && last < held && inside.find("return hud;") > held);
+    CHECK(body("void Stereo::LoudAgain() {").find("quiet_.Release(refl_);") != std::string::npos);
+    CHECK(body("void Stereo::HudDraws() {").find("{\n    LoudAgain();") != std::string::npos);
+    const std::string draw = body("void* Stereo::Draw(std::uintptr_t player");
+    CHECK(draw.find("\n    LoudAgain();") != std::string::npos && draw.find("\n    LoudAgain();") < draw.find("DrawInside("));
 }
 
 void TestPaths(const Build& b) {
@@ -6139,7 +6179,7 @@ int main() {
     Run("TestCrosshairAtEveryShape", [] { TestCrosshairAtEveryShape(); });
     Run("TestReadStart", [] { TestReadStart(); });
     Run("TestSpeedBlur", [] { TestSpeedBlur(); });
-    Run("TestQuietEffects", [] { TestQuietEffects(); });
+    Run("TestStereoHoldsTheEffects", [] { TestStereoHoldsTheEffects(); });
     Run("TestViewRect", [] { TestViewRect(); });
     Run("TestFoundWeaponAtEveryShape", [] { TestFoundWeaponAtEveryShape(); });
     Run("TestForegroundWeaponAtEveryShape", [] { TestForegroundWeaponAtEveryShape(); });

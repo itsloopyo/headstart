@@ -432,7 +432,6 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
     inside_ = View::Hud;
     void* const hud = calc(location, rotation);
     // The engine works its settings out anew with each view, and its renderer takes them from here when it gets the frame.
-    quietPlayer_ = player;
     quiet_.Hold(HeadsetEffects(refl_, player));
     std::array<vr::Mark, 2> marks{};
     if (hud) marks = game_.finish(hud);
@@ -482,7 +481,7 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
 }
 
 void Stereo::LoudAgain() {
-    if (quiet_.Holds()) quiet_.Release(HeadsetEffects(refl_, quietPlayer_));
+    quiet_.Release(refl_);
 }
 
 void Stereo::HudDraws() {
