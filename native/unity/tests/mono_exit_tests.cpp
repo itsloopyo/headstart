@@ -8,6 +8,10 @@
 // (mono_thread_suspend_all_other_threads). Gone Home sat in that call without end
 // (2026-11-25) while the watcher was blocked in a P/Invoke'd wait. The child is given
 // kCloseMs to come back.
+//
+// A second child checks the other end: a backend that is waiting before the game's runtime is loaded attaches to
+// it and makes a string there. It attached from the thread that had waited, and the legacy runtime took The Forest
+// down for it.
 
 #include <Windows.h>
 
@@ -18,6 +22,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "check.h"
@@ -59,9 +64,14 @@ fs::path ManagedFolder(const fs::path& game) {
 
 fs::path WatchedFolder(DWORD child) { return fs::temp_directory_path() / (L"uht_unity_mono_exit_" + std::to_wstring(child) + L" \u6E38\u620F \u0438\u0433\u0440\u0430 \u30B2\u30FC\u30E0 \uAC8C\uC784 \u0E40\u0E01\u0E21 \u0131\u011F\u0130"); }
 
-// The child: the game's runtime, the host's watcher on a folder of its own, then the runtime's
-// stop of every other thread. Coming back from that stop is the pass; the parent times it.
-int CloseGame(const fs::path& game, const fs::path& hostRoot) {
+struct Runtime {
+    const uht::mono::Api* api;
+    fs::path managed;
+    bool isLegacy;
+};
+
+// The game's runtime, loaded and told where its class libraries are, not started.
+Runtime Load(const fs::path& game) {
     const fs::path legacy = game / L"Mono" / L"EmbedRuntime" / L"mono.dll";
     const fs::path bleeding = game / L"MonoBleedingEdge" / L"EmbedRuntime" / L"mono-2.0-bdwgc.dll";
     const bool isLegacy = fs::is_regular_file(legacy);
@@ -76,9 +86,40 @@ int CloseGame(const fs::path& game, const fs::path& hostRoot) {
     const fs::path etc = isLegacy ? game / L"Mono" / L"etc" : game / L"MonoBleedingEdge" / L"etc";
     Export<void (*)(const char*, const char*)>(api->module, "mono_set_dirs")(Narrow(managed).c_str(), Narrow(etc).c_str());
     Export<void (*)(const char*)>(api->module, "mono_set_assemblies_path")(Narrow(managed).c_str());
-    auto init = Export<uht::mono::MonoDomain* (*)(const char*, const char*)>(api->module, "mono_jit_init_version");
-    uht::mono::MonoDomain* domain = init("uht_unity_mono_exit_tests", isLegacy ? "v2.0.50727" : "v4.0.30319");
+    return {api, managed, isLegacy};
+}
+
+uht::mono::MonoDomain* Start(const Runtime& runtime) {
+    auto init = Export<uht::mono::MonoDomain* (*)(const char*, const char*)>(runtime.api->module, "mono_jit_init_version");
+    uht::mono::MonoDomain* domain = init("uht_unity_mono_exit_tests", runtime.isLegacy ? "v2.0.50727" : "v4.0.30319");
     if (!domain) throw std::runtime_error("mono_jit_init_version failed");
+    return domain;
+}
+
+int StartGame(const fs::path& game) {
+    bool attached = false;
+    std::thread backend([&] {
+        uht::mono::WhenUp([&](const uht::mono::Api& api, uht::mono::MonoDomain* domain) {
+            api.thread_attach(domain);
+            attached = api.string_new(domain, "attached") != nullptr;
+        });
+    });
+    Sleep(200);
+    Start(Load(game));
+    backend.join();
+    std::printf("%s: %s\n", Narrow(game).c_str(), attached ? "a backend loaded before the runtime attached to it" : "no string could be made");
+    std::fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), attached ? kStopped : kNotStarted);
+    return kStopped;
+}
+
+// The child: the game's runtime, the host's watcher on a folder of its own, then the runtime's
+// stop of every other thread. Coming back from that stop is the pass; the parent times it.
+int CloseGame(const fs::path& game, const fs::path& hostRoot) {
+    const Runtime runtime = Load(game);
+    const uht::mono::Api* api = runtime.api;
+    const bool isLegacy = runtime.isLegacy;
+    uht::mono::MonoDomain* domain = Start(runtime);
 
     const fs::path folder = WatchedFolder(GetCurrentProcessId());
     fs::create_directories(folder);
@@ -155,6 +196,21 @@ int CloseGame(const fs::path& game, const fs::path& hostRoot) {
     return kStopped;
 }
 
+void CheckStarts(const std::wstring& self, const std::wstring& game) {
+    std::wstring command = L"\"" + self + L"\" --start \"" + game + L"\"";
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(self.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi))
+        throw std::runtime_error("could not start the child for " + Narrow(game) + ": Windows error " + std::to_string(GetLastError()));
+    CloseHandle(pi.hThread);
+    DWORD code = STILL_ACTIVE;
+    if (WaitForSingleObject(pi.hProcess, kCloseMs) == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 1);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    CHECK(code == kStopped);
+}
+
 void CheckCloses(const std::wstring& self, const std::wstring& game) {
     std::wstring command = L"\"" + self + L"\" --close \"" + game + L"\"";
     STARTUPINFOW si{sizeof(si)};
@@ -181,9 +237,9 @@ void CheckCloses(const std::wstring& self, const std::wstring& game) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc == 3 && std::wstring(argv[1]) == L"--close") {
+    if (argc == 3) {
         try {
-            return CloseGame(argv[2], UHT_UNITY_HOST_DIR);
+            return std::wstring(argv[1]) == L"--start" ? StartGame(argv[2]) : CloseGame(argv[2], UHT_UNITY_HOST_DIR);
         } catch (const std::exception& e) {
             std::printf("child: %s\n", e.what());
             return kNotStarted;
@@ -191,7 +247,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     const wchar_t* games = _wgetenv(L"UNITY_MONO_GAMES");
     if (!games || !*games) {
-        std::printf("No game folder named in UNITY_MONO_GAMES: closing a game's Mono runtime was not tried.\n");
+        std::printf("No game folder named in UNITY_MONO_GAMES: starting and closing a game's Mono runtime were not tried.\n");
         return uht::test::Tally();
     }
     wchar_t self[MAX_PATH];
@@ -200,6 +256,7 @@ int wmain(int argc, wchar_t** argv) {
     for (std::size_t from = 0; from <= list.size();) {
         const std::size_t to = std::min(list.find(L';', from), list.size());
         const std::wstring game = list.substr(from, to - from);
+        if (!game.empty()) uht::test::Run("CheckStarts", [&] { CheckStarts(self, game); });
         if (!game.empty()) uht::test::Run("CheckCloses", [&] { CheckCloses(self, game); });
         from = to + 1;
     }

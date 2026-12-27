@@ -5,12 +5,17 @@
 
 #include <Psapi.h>
 
+#include <chrono>
+#include <exception>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 namespace uht::mono {
 
 namespace {
+
+constexpr std::chrono::milliseconds kPollInterval{100};
 
 std::wstring BaseName(HMODULE module) {
     wchar_t name[MAX_PATH];
@@ -82,6 +87,25 @@ const Api* Find() {
         return &api;
     }
     return nullptr;
+}
+
+const Api* Up() {
+    const Api* api = Find();
+    return api && api->get_root_domain() && api->get_corlib() ? api : nullptr;
+}
+
+void WhenUp(const std::function<void(const Api&, MonoDomain*)>& run) {
+    const Api* api = Up();
+    for (; !api; api = Up()) std::this_thread::sleep_for(kPollInterval);
+    std::exception_ptr thrown;
+    std::thread([&] {
+        try {
+            run(*api, api->get_root_domain());
+        } catch (...) {
+            thrown = std::current_exception();
+        }
+    }).join();
+    if (thrown) std::rethrow_exception(thrown);
 }
 
 std::string Text(const Api& api, MonoString* text) {

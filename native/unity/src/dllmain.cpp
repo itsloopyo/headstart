@@ -9,7 +9,6 @@
 
 #include <Windows.h>
 
-#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
@@ -18,7 +17,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <cameraunlock/hooks/hook_manager.h>
@@ -43,8 +41,6 @@ namespace {
 
 namespace log = cameraunlock::logging;
 namespace fs = std::filesystem;
-
-constexpr std::chrono::milliseconds kMonoPollInterval{100};
 
 HMODULE g_self = nullptr;
 const uht::mono::Api* g_api = nullptr;
@@ -359,28 +355,6 @@ void RequireFullCorlib(const uht::mono::Api& api) {
                              "it is not loaded");
 }
 
-struct Mono {
-    const uht::mono::Api* api;
-    uht::mono::MonoDomain* domain;
-};
-
-// The game's Mono runtime, once its module is loaded and has a root domain and
-// its corlib: mono_init sets the root domain first and loads corlib after it,
-// so a launch can be caught with the domain there and mono_get_corlib null.
-Mono WaitForMono() {
-    bool said = false;
-    for (;;) {
-        const uht::mono::Api* api = uht::mono::Find();
-        uht::mono::MonoDomain* domain = api ? api->get_root_domain() : nullptr;
-        if (domain && api->get_corlib()) return {api, domain};
-        if (!said) {
-            log::Line("discovery: waiting for the Mono runtime");
-            said = true;
-        }
-        std::this_thread::sleep_for(kMonoPollInterval);
-    }
-}
-
 void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Log::Native", reinterpret_cast<const void*>(&LogLine));
     api.add_internal_call("UniversalHeadTracking.Unity.Log::NativeDevBuild", reinterpret_cast<const void*>(&DevBuild));
@@ -461,6 +435,20 @@ const wchar_t* ChooseHost(const uht::mono::Api& api, uht::mono::MonoDomain* doma
     return folder;
 }
 
+void Attach(const uht::mono::Api& api, uht::mono::MonoDomain* domain, const fs::path& dir) {
+    log::Line("discovery: %s (%s class libraries)", Utf8(api.moduleName).c_str(), api.bleedingEdge ? ".NET 4.x" : ".NET 3.5");
+    api.thread_attach(domain);
+    RequireFullCorlib(api);
+    g_api = &api;
+    cameraunlock::hooks::InitializeHooksOrThrow();
+    RegisterInternalCalls(api);
+
+    const fs::path hostDir = dir / L"host" / ChooseHost(api, domain);
+    uht::mono::MonoMethod* start = LoadHost(api, domain, hostDir);
+    log::Line("backend: managed host %s", Utf8(hostDir).c_str());
+    StartHost(api, domain, start, dir);
+}
+
 void Run(const fs::path& dir) {
     log::Line("backend: Unity, %s", Utf8(ModulePath(nullptr)).c_str());
 #ifdef UHT_DEV_INPUT
@@ -474,19 +462,8 @@ void Run(const fs::path& dir) {
         throw std::runtime_error("this is an IL2CPP build (GameAssembly.dll is loaded); the Unity backend runs Mono games only");
     }
 
-    const Mono mono = WaitForMono();
-    const uht::mono::Api& api = *mono.api;
-    log::Line("discovery: %s (%s class libraries)", Utf8(api.moduleName).c_str(), api.bleedingEdge ? ".NET 4.x" : ".NET 3.5");
-    api.thread_attach(mono.domain);
-    RequireFullCorlib(api);
-    g_api = &api;
-    cameraunlock::hooks::InitializeHooksOrThrow();
-    RegisterInternalCalls(api);
-
-    const fs::path hostDir = dir / L"host" / ChooseHost(api, mono.domain);
-    uht::mono::MonoMethod* start = LoadHost(api, mono.domain, hostDir);
-    log::Line("backend: managed host %s", Utf8(hostDir).c_str());
-    StartHost(api, mono.domain, start, dir);
+    if (!uht::mono::Up()) log::Line("discovery: waiting for the Mono runtime");
+    uht::mono::WhenUp([&](const uht::mono::Api& api, uht::mono::MonoDomain* domain) { Attach(api, domain, dir); });
 }
 
 DWORD WINAPI Main(LPVOID) {

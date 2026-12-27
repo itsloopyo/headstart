@@ -5,6 +5,7 @@
 
 #include <Windows.h>
 
+#include <functional>
 #include <string>
 
 // The handful of Mono embedding exports the bootstrap calls, read from the
@@ -50,6 +51,15 @@ struct Api {
 // The loaded module that exports mono_get_root_domain, or nullptr while none is
 // loaded yet. Throws when one is found but lacks an export the bootstrap needs.
 const Api* Find();
+
+// Find()'s answer once that runtime has a root domain and its corlib, otherwise nullptr: mono_init sets the root
+// domain first and loads corlib after it, so a launch can be caught with the domain there and mono_get_corlib null.
+const Api* Up();
+
+// Waits for Up, then does `run` on a thread made after that, waits for it and throws what it threw. The legacy
+// mono.dll learns of a thread as the thread starts, and mono_thread_attach crashes the game on one that is older
+// than the DLL: The Forest, with the backend loaded into it before its mono.dll (2026-12-27).
+void WhenUp(const std::function<void(const Api&, MonoDomain*)>& run);
 
 // A managed string as UTF-8. Mono answers nothing for UTF-16 it cannot convert (a lone
 // surrogate), and the result says so in its place.
