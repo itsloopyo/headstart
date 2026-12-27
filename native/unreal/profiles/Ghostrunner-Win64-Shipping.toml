@@ -49,6 +49,13 @@ distance_m = 1000
 [collision]
 radius_cm = 10
 
+# The game draws the hands and the sword at 0.40 of their size, close to the camera (K2_GetComponentScale of the
+# hand mesh in play, 2026-12-27; its three children go with it). In VR they are as large as they were made: 1 / 0.40.
+# The world is life-size as it is: the eyes are 166 cm above the floor and an enemy's capsule is 176 cm tall.
+[vr]
+hands = ["pawn.HandMeshComponent"]
+hands_scale = 2.5
+
 # The katana, the shuriken and the skill wheel's abilities raise no sight, and
 # the pawn has no zoom state. ghostrunner-headtracking src/tracking_gate.h:18-22
 [absent]
