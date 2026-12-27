@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <cameraunlock/hooks/hook_manager.h>
@@ -75,6 +76,7 @@ struct View {
 };
 View g_view;  // game thread, as the step is
 Stroke g_stroke;
+bool g_facesView = false;  // the body, since a step that walked it; the game's next own step puts it to its own heading
 std::uint64_t g_atEyeMs = 0;
 #ifdef UHT_DEV_INPUT
 DWORD g_viewThread = 0;
@@ -129,14 +131,21 @@ template <std::size_t Mode>
 void StepDetour(std::uintptr_t mode, float seconds, Before* before) {
     const auto step = [&] { g_step[Mode](mode, seconds, before); };
     // The mode first: that of another diver says the one the view was on may be gone, its movement with it.
-    const bool ours = g_view.active && g_view.check.Passed() && GetTickCount64() - g_atEyeMs < kStaleMs &&
-                      mode == std::array{g_view.modes.openWater, g_view.modes.surface, g_view.modes.air, g_view.modes.afloat}[Mode];
+    const bool viewed = mode == std::array{g_view.modes.openWater, g_view.modes.surface, g_view.modes.air, g_view.modes.afloat}[Mode];
+    const bool ours = viewed && g_view.active && g_view.check.Passed() && GetTickCount64() - g_atEyeMs < kStaleMs;
     const Moves moves = ours ? MovesNow() : Moves::ByGame;
     if (moves != Moves::Swum && moves != Moves::SwumLevel) g_stroke.LetGo();
-    if (moves == Moves::ByGame) return step();
+    if (!viewed) return step();
     Body& body = At<Body>(g_view.movement + g_at.body);
+    if (moves == Moves::ByGame) {
+        step();
+        if (std::exchange(g_facesView, false)) g_view.look.PutBack(TurnOf(body));
+        return;
+    }
     if (moves == Moves::Walked) {
         Walk(body, g_view.look.Yaw(), seconds, Mode == kAir ? &At<float>(mode + g_at.quickTurnSpeed) : nullptr, step, [&] { return StateOf(mode) == 0; });
+        g_facesView = StateOf(mode) == 0;
+        if (!g_facesView) g_view.look.PutBack(TurnOf(body));
 #ifdef UHT_DEV_INPUT
         Probe(body, "walks");
 #endif
@@ -293,7 +302,7 @@ std::optional<cu::FRotator> Facing(std::uintptr_t controller, std::uintptr_t paw
             g_view.check.Seen(BodyIsThere(pawn, g_view.movement), moves == Moves::Swum);
             if (g_view.check.Broken()) return refuse("the diver's movement does not keep the body where this build is known to");
         }
-        g_view.look.Follow(g_view.check.Passed() ? moves : Moves::ByGame, TurnOf(At<Body>(g_view.movement + g_at.body)));
+        g_view.look.Follow(moves == Moves::ByGame || !g_view.check.Passed(), TurnOf(At<Body>(g_view.movement + g_at.body)));
         const mouse_look::Turn mouse = mouse_look::Take(raw_mouse::GameHasForeground());
         cu::ScriptFunction::Frame stick(g_stick);
         stick.Set("WhichStick", kLookStick);

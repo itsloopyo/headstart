@@ -1523,7 +1523,7 @@ void TestAbzuLook() {
     abzu::Look look;
     CHECK(!look.Start(true, {10, 40, 0}, body(40)) && is(look, 10, 40));
     look.Turn(30, 20);
-    look.Follow(abzu::Moves::Swum, body(65));
+    look.Follow(false, body(65));
     CHECK(is(look, 30, 70));
     // Cut away from by a gate, and the body turned 45 degrees meanwhile.
     look.LetGo(false);
@@ -1539,16 +1539,17 @@ void TestAbzuLook() {
     look.LetGo(false);
     CHECK(!look.Start(false, {0, -80, 0}, body(-80)) && is(look, 0, -80));
     // The game's turns take the view along, those of the view's own do not.
-    look.Follow(abzu::Moves::ByGame, body(-60));
+    look.Follow(true, body(-60));
     CHECK(is(look, 0, -60));
-    look.Follow(abzu::Moves::Swum, body(-20));
-    look.Follow(abzu::Moves::ByGame, body(-10));
+    look.Follow(false, body(-20));
+    look.Follow(true, body(-10));
     CHECK(is(look, 0, -50));
     // Walking to the side when a climb begins: the game's own heading first, and then the turns of the climb.
-    look.Follow(abzu::Moves::Walked, body(-50));
-    look.Follow(abzu::Moves::ByGame, body(-140));
+    look.Follow(false, body(-50));
+    look.PutBack(body(-140));
+    look.Follow(true, body(-140));
     CHECK(is(look, 0, -50));
-    look.Follow(abzu::Moves::ByGame, body(-130));
+    look.Follow(true, body(-130));
     CHECK(is(look, 0, -40));
     look.Turn(-10, 0);
     look.Turn(-170, 200);

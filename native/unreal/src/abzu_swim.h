@@ -124,16 +124,15 @@ public:
         else yaw_ = facing.Yaw, pitch_ = std::clamp(facing.Pitch, -kPitchLimit, kPitchLimit);
         held_ = false;
         body_ = body;
-        moves_ = Moves::ByGame;
         return resumes;
     }
-    // A frame in which the body has come to be turned `body`. Where the game takes over from walking it first puts the
-    // body back to a heading of its own, from facing the view, and the view does not go along with that.
-    void Follow(Moves moves, const cu::FQuat4d& body) {
-        if (moves == Moves::ByGame && moves_ != Moves::Walked) Carried(body);
+    // A frame in which the body has come to be turned `body`, by the game itself where the diver is `moved` by it.
+    void Follow(bool moved, const cu::FQuat4d& body) {
+        if (moved) Carried(body);
         body_ = body;
-        moves_ = moves;
     }
+    // The body has been put to a heading the game kept apart, from facing the view, which does not go along with that.
+    void PutBack(const cu::FQuat4d& body) { body_ = body; }
     // Degrees, to the right and up.
     void Turn(double right, double up) {
         yaw_ = std::remainder(yaw_ + right, 360.0);
@@ -153,7 +152,6 @@ private:
 
     double yaw_ = 0, pitch_ = 0;
     cu::FQuat4d body_{0, 0, 0, 1};
-    Moves moves_ = Moves::ByGame;
     bool held_ = false;
 };
 
