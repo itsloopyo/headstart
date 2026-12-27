@@ -49,7 +49,12 @@ int main() {
     CHECK(SendMessageW(unity, WM_APP, 0, 0) == 42);
     CHECK(Hears(other, WM_DPICHANGED));
 
-    // A quit the game calls off, and then another.
+    // A quit the game calls off, and then another, asked for twice.
+    uht::unity::GiveDpiBack();
+    CHECK(Hears(unity, WM_DPICHANGED));
+    CHECK(GetWindowLongPtrW(unity, GWLP_WNDPROC) == GetWindowLongPtrW(other, GWLP_WNDPROC));
+    uht::unity::GiveDpiBack();
+    uht::unity::LeaveDpiToWindows();
     uht::unity::LeaveDpiToWindows();
     CHECK(!Hears(unity, WM_DPICHANGED));
     CHECK(SendMessageW(unity, WM_APP, 0, 0) == 42);

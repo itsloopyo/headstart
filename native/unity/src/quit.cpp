@@ -28,8 +28,19 @@ BOOL CALLBACK Take(HWND window, LPARAM) {
     return TRUE;
 }
 
+BOOL CALLBACK Give(HWND window, LPARAM) {
+    const auto games = reinterpret_cast<LONG_PTR>(GetPropW(window, kGamesProc));
+    // One that another program has put its own procedure on since still calls ours, which then stays.
+    if (!games || GetWindowLongPtrW(window, GWLP_WNDPROC) != reinterpret_cast<LONG_PTR>(&Quitting)) return TRUE;
+    SetWindowLongPtrW(window, GWLP_WNDPROC, games);
+    RemovePropW(window, kGamesProc);
+    return TRUE;
+}
+
 }  // namespace
 
 void LeaveDpiToWindows() { EnumThreadWindows(GetCurrentThreadId(), &Take, 0); }
+
+void GiveDpiBack() { EnumThreadWindows(GetCurrentThreadId(), &Give, 0); }
 
 }  // namespace uht::unity

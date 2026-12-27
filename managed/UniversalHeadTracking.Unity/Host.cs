@@ -678,6 +678,12 @@ namespace UniversalHeadTracking.Unity
         {
             try
             {
+                if (_quitting)
+                {
+                    // Another frame: the game has called the quit off.
+                    _quitting = false;
+                    GiveDpiBack();
+                }
 #if UHT_DEV_INPUT
                 _devCalls.Run();
 #endif
@@ -832,11 +838,20 @@ namespace UniversalHeadTracking.Unity
             }
         }
 
-        private void OnApplicationQuit() => LeaveDpiToWindows();
+        private bool _quitting;
+
+        private void OnApplicationQuit()
+        {
+            _quitting = true;
+            LeaveDpiToWindows();
+        }
 
         // native/unity/src/quit.h.
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void LeaveDpiToWindows();
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void GiveDpiBack();
 
         // Also runs for a host whose Build threw part way, to take off what it had put on by then.
         private void OnDestroy()
