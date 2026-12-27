@@ -457,6 +457,8 @@ public:
                               "CurrentPostProcessVolumeInfo", "LastSettings", "PostProcessSettings", "MotionBlur_Amount", "Scene_ImageGrainScale", "MotionBlurAmount",
                               "GrainOpacity", "SceneImageGrainScale"})
             Name(n);
+        // For the rates the engine smooths by, which a third makes.
+        for (const char* n : {"MinSmoothedFrameRate", "MaxSmoothedFrameRate"}) Name(n);
         // A game's array holds a name in every slot up to its count.
         while (nextName_ < kSlots) Name("Filler" + std::to_string(nextName_));
     }
@@ -887,6 +889,42 @@ void TestHeadsetEffects(const Build& b) {
     CHECK((f == Floats{2, 0, 0, 0}));
 }
 
+void TestQuickPace(const Build& b) {
+    Engine e(b);
+    e.Prop(e.classes["Engine"], "MinSmoothedFrameRate", "FloatProperty", 0x90, 4, 0);
+    e.Prop(e.classes["Engine"], "MaxSmoothedFrameRate", "FloatProperty", 0x94, 4, 0);
+    const ue3::Calibration c = ue3::Calibrate(e.a, e.a.module);
+    if (!c.layout) return;
+    const ue3::Reflection r(e.a, *c.layout);
+    CHECK((ue3::SmoothedRates(r, e.engine) == std::vector<std::uintptr_t>{e.engine + 0x90, e.engine + 0x94}));
+
+    std::array<float, 2> rates{22, 62};
+    ue3::QuickPace pace;
+    pace.Of({reinterpret_cast<std::uintptr_t>(&rates[0]), reinterpret_cast<std::uintptr_t>(&rates[1])});
+    using Rates = std::array<float, 2>;
+    pace.Release();
+    CHECK((rates == Rates{22, 62}));
+    for (int frame = 0; frame < 2; ++frame) {
+        pace.Hold();
+        CHECK((rates == Rates{1000, 1000}));
+    }
+    // The game's own menu sets one meanwhile, which is the player's from then on.
+    rates[1] = 120;
+    pace.Hold();
+    CHECK((rates == Rates{1000, 1000}));
+    pace.Release();
+    CHECK((rates == Rates{22, 120}));
+    pace.Hold();
+    rates[0] = 30;
+    pace.Release();
+    CHECK((rates == Rates{30, 120}));
+    // One that has no limit to begin with is left alone.
+    rates = {22, 2000};
+    pace.Hold();
+    pace.Release();
+    CHECK((rates == Rates{22, 2000}));
+}
+
 // Stereo needs the game's renderer around it, so what these read is its source: where it has the effects off, and on again.
 void TestStereoHoldsTheEffects() {
     std::ifstream file(UHT_SOURCE_DIR "/ue3_stereo.cpp");
@@ -904,6 +942,13 @@ void TestStereoHoldsTheEffects() {
     CHECK(body("void Stereo::HudDraws() {").find("{\n    LoudAgain();") != std::string::npos);
     const std::string draw = body("void* Stereo::Draw(std::uintptr_t player");
     CHECK(draw.find("\n    LoudAgain();") != std::string::npos && draw.find("\n    LoudAgain();") < draw.find("DrawInside("));
+    // The pace is the headset's while that is up, flat frames and all.
+    CHECK(source.find("pace_.Of(SmoothedRates(refl_, engine_));") != std::string::npos);
+    // A film that has the engine draw no world leaves the presenting thread to keep the headset's time, and to see it go.
+    const std::string shown = body("bool Stereo::PresentPictures(");
+    CHECK(draw.find("begun_.fetch_add(1);") < draw.find("headset_.Begin(") && shown.find("headset_.KeepsTime(unbegun_ < kFewUnbegun)") != std::string::npos);
+    CHECK(shown.find("if (was && !up) pace_.Release();") != std::string::npos);
+    CHECK(draw.find("if (up) pace_.Hold();\n    else pace_.Release();\n    if (up) return DrawInside(") != std::string::npos);
 }
 
 void TestPaths(const Build& b) {
@@ -6124,6 +6169,7 @@ int main() {
         Run("TestCalibrationNamesRecord", [&] { TestCalibrationNamesRecord(*b); });
         Run("TestPaths", [&] { TestPaths(*b); });
         Run("TestHeadsetEffects", [&] { TestHeadsetEffects(*b); });
+        Run("TestQuickPace", [&] { TestQuickPace(*b); });
         Run("TestEyeHidesAMeshMadeAtAFreedOnesAddress", [&] { TestEyeHidesAMeshMadeAtAFreedOnesAddress(*b); });
         Run("TestEnumValue", [&] { TestEnumValue(*b); });
     }

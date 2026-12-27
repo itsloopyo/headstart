@@ -78,6 +78,9 @@ public:
     // Presenting thread, after a Show on Direct3D 12.
     bool Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) override;
     void ClearEyes(ID3D12Resource* eyes, D3D12_RESOURCE_STATES state, ID3D12CommandQueue* drawnOn) override;
+    // Presenting thread, for each frame while Up: whether VR still is. One that was not `begun`, as in a film that has
+    // the engine draw no world, is held to the headset's time here, as nothing else does it.
+    bool KeepsTime(bool begun);
     // Presenting thread: whether Show was called and Down has not been since.
     bool Shows() const { return shows_; }
     // Presenting thread, while not Up: takes back what was handed over.
@@ -109,6 +112,8 @@ private:
 
     // The presenting thread only.
     bool shows_ = false;
+    vr::ViewReader watch_;
+    bool watched_ = false;  // the last KeepsTime found it up
     std::unique_ptr<vr::PublisherD3D11> publisher_;
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
     std::unique_ptr<vr::PublisherD3D12> publisher12_;

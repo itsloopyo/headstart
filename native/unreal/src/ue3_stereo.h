@@ -199,6 +199,7 @@ private:
     };
     std::optional<TakenOut> takenOut_;
     QuietEffects quiet_;
+    QuickPace pace_;
     // The frame that is not handed to the renderer yet, where that is ours to watch.
     std::optional<Turns> turns_;
     int undrawn_ = 0;  // frames in a row that it never was, with pictures coming all the same
@@ -216,6 +217,10 @@ private:
     std::atomic<std::uint32_t> presents_{0};
     std::atomic<std::uint32_t> came_{0};  // pictures with both eyes
     std::uint32_t presentsSeen_ = 0;
+    std::atomic<std::uint32_t> begun_{0};  // frames the game thread began
+    // The presenting thread's: the last of those it saw, and how many frames have come since.
+    std::uint32_t begunSeen_ = 0;
+    int unbegun_ = 0;
     int waited_ = 0;  // frames in a row the game thread had to draw flat
     int missed_ = 0;  // frames in 3D in a row that came to Present without the eyes
     std::array<bool, 2> arrived_{};  // on the screen and in the headset: one has come with them

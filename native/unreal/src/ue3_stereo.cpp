@@ -40,6 +40,7 @@ constexpr std::size_t kMostClassSize = 0x400;
 constexpr int kMostWaited = 1200, kMostMissed = 300;
 // In coming_, the slots of the headset's come after the presenter's.
 constexpr int kDepthSlots = stereo::FramePlans::kSlots;
+constexpr int kFewUnbegun = 3;
 constexpr int kMostLostViews = 60, kMostUndrawn = 60, kMostUnseen = 120;
 
 Stereo* g_stereo = nullptr;
@@ -93,6 +94,7 @@ Stereo::Stereo(const Reflection& refl, const cameraunlock::memory::ModuleMap& mo
     create_ = refl_.FindCallable(targetClass_, "Create", why);
     if (!create_) throw std::runtime_error(why);
     resourceAt_ = Require(refl_, targetClass_, "Resource", nullptr);
+    pace_.Of(SmoothedRates(refl_, engine_));
     g_stereo = this;
 }
 
@@ -498,6 +500,7 @@ void Stereo::HudDraws() {
 void* Stereo::Draw(std::uintptr_t player, std::uintptr_t family, std::uintptr_t viewport, float* location, std::int32_t* rotation, const Calc& calc) {
     // Where the last frame's HUD was not heard.
     LoudAgain();
+    begun_.fetch_add(1);
     // A film that hides the world has the engine draw none, and then no picture comes either.
     if (const std::uint32_t came = came_.load(); std::exchange(turns_, std::nullopt).has_value() && came != std::exchange(cameSeen_, came)) {
         if (++undrawn_ == kMostUndrawn) Refuse("the engine draws its frames by another call than the one that was found");
@@ -507,7 +510,10 @@ void* Stereo::Draw(std::uintptr_t player, std::uintptr_t family, std::uintptr_t 
     // Without a HUD drawn since, what the engine let go of with the last frame's list was one view short.
     if (std::exchange(takenOut_, std::nullopt) && ++lostViews_ == kMostLostViews)
         headset_.CannotBe("the game draws its HUD unseen, and the views it is laid out by would pile up");
-    if (headset_.Begin(presenter_.VrOn())) return DrawInside(player, family, viewport, location, rotation, calc);
+    const bool up = headset_.Begin(presenter_.VrOn());
+    if (up) pace_.Hold();
+    else pace_.Release();
+    if (up) return DrawInside(player, family, viewport, location, rotation, calc);
     if (!Begin(player, family, viewport)) return calc(location, rotation);
     auto& target = *reinterpret_cast<std::uintptr_t*>(family + *familyTargetAt_);
     target = picture_->target;
@@ -629,8 +635,12 @@ static void ToWindow(IDirect3DDevice9* device, IDirect3DSurface9* eyes, LONG wid
 }
 
 bool Stereo::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, const view::Mark& mark) {
-    // The game thread may change it meanwhile.
-    const bool up = headset_.Up();
+    // The renderer is a frame behind the game thread at most.
+    if (const std::uint32_t begun = begun_.load(); std::exchange(begunSeen_, begun) != begun) unbegun_ = 0;
+    else if (unbegun_ < kFewUnbegun) ++unbegun_;
+    // The game thread may change it meanwhile, and does not while the engine draws no world.
+    const bool was = headset_.Up(), up = was && headset_.KeepsTime(unbegun_ < kFewUnbegun);
+    if (was && !up) pace_.Release();
     const auto frame = split_.Presenting(device, screen);
     std::optional<int> slot;
     D3DSURFACE_DESC eyes{};

@@ -66,4 +66,31 @@ void QuietEffects::Release(const Reflection& refl) {
     held_.clear();
 }
 
+std::vector<std::uintptr_t> SmoothedRates(const Reflection& refl, std::uintptr_t engine) {
+    std::vector<std::uintptr_t> rates;
+    for (const char* name : {"MinSmoothedFrameRate", "MaxSmoothedFrameRate"})
+        if (const std::optional<Property> p = Of(refl, refl.Class(engine), name, "FloatProperty")) rates.push_back(engine + static_cast<std::uintptr_t>(p->offset));
+    return rates;
+}
+
+void QuickPace::Of(const std::vector<std::uintptr_t>& rates) {
+    for (const std::uintptr_t rate : rates) rates_.push_back({reinterpret_cast<float*>(rate), std::nullopt});
+}
+
+void QuickPace::Hold() {
+    const std::lock_guard<std::mutex> hold(lock_);
+    for (Rate& r : rates_) {
+        if (*r.at >= kNoLimit) continue;
+        // The first time, or the game has set it since.
+        r.was = *r.at;
+        *r.at = kNoLimit;
+    }
+}
+
+void QuickPace::Release() {
+    const std::lock_guard<std::mutex> hold(lock_);
+    for (Rate& r : rates_)
+        if (const std::optional<float> was = std::exchange(r.was, std::nullopt); was && *r.at == kNoLimit) *r.at = *was;
+}
+
 }  // namespace uht::ue3

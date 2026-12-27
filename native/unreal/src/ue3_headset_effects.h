@@ -4,6 +4,8 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -37,6 +39,26 @@ public:
 
 private:
     std::vector<std::pair<Strength, float>> held_;  // and what each was
+};
+
+// The engine smooths its frame rate, to no more than 62 a second in Mirror's Edge and Outlast as they are installed. With
+// the least and the most it goes by out of reach, it holds no frame back, and the headset sets the pace.
+std::vector<std::uintptr_t> SmoothedRates(const Reflection& refl, std::uintptr_t engine);
+class QuickPace {
+public:
+    static constexpr float kNoLimit = 1000;
+    // Of an engine that is kept for good. Before the rest, which any thread may call.
+    void Of(const std::vector<std::uintptr_t>& rates);
+    void Hold();
+    void Release();
+
+private:
+    struct Rate {
+        float* at = nullptr;
+        std::optional<float> was;
+    };
+    std::mutex lock_;
+    std::vector<Rate> rates_;
 };
 
 }  // namespace uht::ue3

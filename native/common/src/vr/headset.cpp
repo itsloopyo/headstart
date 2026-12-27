@@ -179,6 +179,13 @@ void Headset::Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3
     }
 }
 
+bool Headset::KeepsTime(bool begun) {
+    // Once it has gone there is nothing to wait for.
+    if (!begun && watched_) watch_.Await(watch_.Sequence(), kAwaitMs);
+    watched_ = watch_.Read(NowMs()).has_value();
+    return watched_ || begun;
+}
+
 bool Headset::Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) {
     if (!publisher12_) return false;
     try {

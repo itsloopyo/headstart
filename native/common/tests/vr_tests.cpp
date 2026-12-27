@@ -1266,6 +1266,40 @@ void TestPresentUnsynced9() {
     CHECK(shown(nullptr) == kFrames);
 }
 
+// A game that presents without having begun a frame, as while a film hides its world.
+void TestKeepsTime() {
+    std::printf("-- the headset's time in frames that are not begun\n");
+    App app(GetCurrentProcessId());
+    uht::headset::Headset headset;
+    const auto took = [&](bool begun, bool& up) {
+        const auto from = std::chrono::steady_clock::now();
+        up = headset.KeepsTime(begun);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+    };
+    bool up = false;
+    for (int id = 1; id < 4; ++id) {
+        app.Write(1, static_cast<std::uint64_t>(id));
+        CHECK(took(true, up) < 60 && up);
+    }
+    // Nothing new to draw for: one that was begun has waited already, and one that was not waits, though not for good.
+    CHECK(took(true, up) < 60 && up);
+    CHECK(took(false, up) >= 90 && up);
+    std::thread writes([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        app.Write(1, 9);
+    });
+    CHECK(took(false, up) >= 10 && up);
+    writes.join();
+    // VR goes down meanwhile, which the game thread is not there to see.
+    app.Write(0, 10);
+    took(false, up);
+    CHECK(!up);
+    CHECK(took(false, up) < 60 && !up);
+    app.Write(1, 11);
+    took(false, up);
+    CHECK(up);
+}
+
 HRESULT __stdcall PresentAsAsked1(IDXGISwapChain* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS*) { return PresentAsAsked(swap, sync, flags); }
 
 // `followed`: 3D has its own hooks under the overlay's when VR first comes up.
@@ -1759,5 +1793,6 @@ int main(int argc, char** argv) {
     Run("TestEyeBehind", TestEyeBehind);
     Run("TestPresentUnsynced", TestPresentUnsynced);
     Run("TestMonitorPace", TestMonitorPace);
+    Run("TestKeepsTime", TestKeepsTime);
     return uht::test::Tally();
 }
