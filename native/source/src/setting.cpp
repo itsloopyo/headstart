@@ -7,7 +7,7 @@
 
 #include <cstdlib>
 #include <cstring>
-#include <set>
+#include <map>
 
 #include "discovery.h"
 
@@ -22,7 +22,7 @@ constexpr std::size_t kName = 3 * kWord, kParent = 7 * kWord, kText = 9 * kWord,
 }  // namespace
 
 std::optional<Setting> FindSetting(const Image& module, const char* name, std::string& why) {
-    std::set<Va> found;
+    std::map<Va, Setting> found;
     for (const Va text : module.FindAll(name, std::strlen(name) + 1))
         for (const Va at : module.FindAll(&text, kWord)) {
             const Va object = at - kName;
@@ -30,7 +30,7 @@ std::optional<Setting> FindSetting(const Image& module, const char* name, std::s
             if (object % kWord || !module.InImage(object, kSize)) continue;
             Va parent = 0, value = 0, parentName = 0;
             std::memcpy(&parent, self + kParent, kWord);
-            const auto* const owner = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(parent));
+            auto* const owner = reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(parent));
             if (!parent || parent % kWord || !Readable(owner, kSize)) continue;
             std::memcpy(&parentName, owner + kName, kWord);
             std::memcpy(&value, owner + kText, kWord);
@@ -38,20 +38,17 @@ std::optional<Setting> FindSetting(const Image& module, const char* name, std::s
                 std::strcmp(reinterpret_cast<const char*>(static_cast<std::uintptr_t>(parentName)), name) != 0)
                 continue;
             if (!Readable(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(value)), 1)) continue;
-            float number = 0;
-            int whole = 0;
-            std::memcpy(&number, owner + kNumber, 4);
-            std::memcpy(&whole, owner + kWhole, 4);
             const double said = std::atof(reinterpret_cast<const char*>(static_cast<std::uintptr_t>(value)));
-            if (static_cast<float>(said) != number || static_cast<int>(said) != whole) continue;
-            found.insert(parent);
+            for (const std::uint32_t mask : {0u, static_cast<std::uint32_t>(parent)}) {
+                const Setting s{reinterpret_cast<std::uint32_t*>(owner + kNumber), reinterpret_cast<std::uint32_t*>(owner + kWhole), mask};
+                if (s.Number() == static_cast<float>(said) && s.Whole() == static_cast<int>(said)) found.emplace(parent, s);
+            }
         }
     if (found.size() != 1) {
         why = std::string("the game has ") + (found.empty() ? "no" : "more than one") + " " + name + " that is laid out as a ConVar";
         return std::nullopt;
     }
-    auto* const owner = reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(*found.begin()));
-    return Setting{reinterpret_cast<float*>(owner + kNumber), reinterpret_cast<int*>(owner + kWhole)};
+    return found.begin()->second;
 }
 
 }  // namespace uht::source

@@ -390,9 +390,11 @@ void InstallEyes(const std::string& notDeep, std::string notInside) {
         if (why.empty())
             if (const auto f = found()) {
                 std::string noBlur, noOpen;
-                // Garry's Mod's is the engine's.
-                auto motionBlur = source::FindSetting(*g_client, "mat_motion_blur_enabled", noBlur);
-                if (!motionBlur) motionBlur = source::FindSetting(*g_engine, "mat_motion_blur_enabled", noBlur);
+                // Garry's Mod's is the engine's, Black Mesa's the material system's.
+                const source::Image materials(reinterpret_cast<std::uintptr_t>(WaitForModule(L"materialsystem.dll")));
+                std::optional<source::Setting> motionBlur;
+                for (const source::Image* const module : std::initializer_list<const source::Image*>{&*g_client, &*g_engine, &materials})
+                    if (!motionBlur) motionBlur = source::FindSetting(*module, "mat_motion_blur_enabled", noBlur);
                 const source::HeldSettings settings{motionBlur,
                                                     source::FindSetting(*g_engine, "r_portalsopenall", noOpen)};
                 if (!settings.motionBlur) log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", noBlur.c_str());

@@ -342,17 +342,35 @@ void TestSetting() {
         const Va parent = convar(engine, engine.Text(kName), "1.5", 1.5f, 1);
         convar(f, f.Text(kName), "0", 0, 0, parent);
         const auto s = FindSetting(f.Map(), kName, why);
-        CHECK(s && *s->number == 1.5f && *s->whole == 1);
+        CHECK(s && s->Number() == 1.5f && s->Whole() == 1);
         CHECK(s && reinterpret_cast<Va>(s->number) == parent + 10 * kWord + 4);
         {
             const HeldAt held(s, 0);
-            CHECK(*s->number == 0 && *s->whole == 0);
+            CHECK(s->Number() == 0 && s->Whole() == 0);
             const HeldAt over(s, 1);
-            CHECK(*s->number == 1 && *s->whole == 1);
+            CHECK(s->Number() == 1 && s->Whole() == 1);
         }
-        CHECK(*s->number == 1.5f && *s->whole == 1);
+        CHECK(s->Number() == 1.5f && s->Whole() == 1);
         CHECK(!FindSetting(f.Map(), "mat_uht_other", why) && why.find("no mat_uht_other") != std::string::npos);
         const HeldAt nothing(std::nullopt, 1);
+    }
+    {
+        // Black Mesa's, with the numbers exclusive-ored with the object's own address.
+        Fake f;
+        const Va at = convar(f, f.Text("mat_uht_blur"), "1", 0, 0);
+        const auto masked = [&](std::uint32_t bits) { return bits ^ static_cast<std::uint32_t>(at); };
+        const std::uint32_t one = masked(0x3F800000), whole = masked(1);
+        auto* const kept = reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(at)) + 10 * kWord + 4;
+        std::memcpy(kept, &one, 4), std::memcpy(kept + 4, &whole, 4);
+        const auto s = FindSetting(f.Map(), "mat_uht_blur", why);
+        CHECK(s && s->mask == static_cast<std::uint32_t>(at) && s->Number() == 1 && s->Whole() == 1);
+        {
+            const HeldAt held(s, 0);
+            std::uint32_t now[2];
+            std::memcpy(now, kept, 8);
+            CHECK(now[0] == masked(0) && now[1] == masked(0));
+        }
+        CHECK(s && *s->number == one && *s->whole == whole);
     }
     {
         // A value that is not what its text says: not laid out as a ConVar is.
