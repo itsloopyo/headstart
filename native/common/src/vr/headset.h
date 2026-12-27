@@ -19,6 +19,7 @@
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_publisher_d3d12.h"
 #include "vr/vr_publisher_d3d9.h"
+#include "vr/vr_publisher_gl.h"
 #include "vr/vr_view.h"
 
 // The player inside the game with a VR headset on: which of HeadStart's Views a frame is drawn from, and what
@@ -53,11 +54,15 @@ public:
 
     // Any thread: the player cannot be inside this game, for `why`. Said once VR is up, and 3D goes on without.
     void CannotBe(const std::string& why);
+    // Any thread: what was said, or what has failed for good. Empty while neither is so.
+    std::string Cannot();
 
     // Game thread: a frame is drawn from Now(). Answers the slot its picture comes with.
     int Draw();
     // The same, with pictures that end at other angles than Now()'s.
     int Draw(const std::array<vr::Fov, 2>& fov);
+    // The same as the first, for a frame whose HUD is laid out for Now()'s panel and not OfHud()'s.
+    int DrawWithHud();
     // Before the engine has the frame's views: where its eyes see what the game is aimed at.
     void MarkAt(int slot, const std::array<vr::Mark, 2>& marks);
     // Where on the game's screen its own picture lies in that frame, as vr::Drawn::inside.
@@ -73,6 +78,10 @@ public:
     void Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot);
     // The same on Direct3D 9, with both eyes in one picture. With no `eyes` the frame is flat, and `screen` all of it.
     void Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3DSurface9* eyes, int slot);
+    // The same on OpenGL, where the presenting thread is the one with the game's context current. The game takes vsync
+    // off itself. With no `slot` the frame is flat. False when it was left out, as every picture is still on its way or its
+    // frame was dropped, or after something failed for good. Throws stereo::NoGlPicture for pictures that cannot be read.
+    bool Show(const vr::GlPictures& pictures, std::optional<int> slot, bool alphaSquared);
     // Presenting thread, before the game resets its Direct3D 9 device.
     void LetGo9() { publisher9_.reset(); }
     // Presenting thread, after a Show on Direct3D 12.
@@ -87,6 +96,7 @@ public:
     void Down();
 
 private:
+    int Queue(const std::array<vr::Fov, 2>& fov, std::uint64_t hudId);
     struct Frame {
         std::uint64_t id = 0;  // 0 for one that is not to be seen
         std::uint64_t hudId = 0;
@@ -118,6 +128,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
     std::unique_ptr<vr::PublisherD3D12> publisher12_;
     std::unique_ptr<vr::PublisherD3D9> publisher9_;
+    std::unique_ptr<vr::PublisherGl> publisherGl_;
 };
 
 }  // namespace uht::headset

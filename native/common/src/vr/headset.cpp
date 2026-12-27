@@ -53,6 +53,11 @@ void Headset::CannotBe(const std::string& why) {
     if (cannot_.empty()) cannot_ = why;
 }
 
+std::string Headset::Cannot() {
+    const std::lock_guard<std::mutex> hold(lock_);
+    return cannot_;
+}
+
 void Headset::Fail(const std::string& why) {
     up_.store(false, std::memory_order_release);
     const std::lock_guard<std::mutex> hold(lock_);
@@ -64,11 +69,15 @@ void Headset::Fail(const std::string& why) {
 
 int Headset::Draw() { return Draw({view_->eyes[0].fov, view_->eyes[1].fov}); }
 
-int Headset::Draw(const std::array<vr::Fov, 2>& fov) {
+int Headset::DrawWithHud() { return Queue({view_->eyes[0].fov, view_->eyes[1].fov}, view_->id); }
+
+int Headset::Draw(const std::array<vr::Fov, 2>& fov) { return Queue(fov, OfHud()->id); }
+
+int Headset::Queue(const std::array<vr::Fov, 2>& fov, std::uint64_t hudId) {
     next_ = (next_ + 1) % kSlots;
     Frame frame;
     frame.id = view_->id;
-    frame.hudId = OfHud()->id;
+    frame.hudId = hudId;
     std::ranges::copy(fov, frame.fov);
     const std::lock_guard<std::mutex> hold(lock_);
     frames_[static_cast<std::size_t>(next_)] = frame;
@@ -186,6 +195,29 @@ bool Headset::KeepsTime(bool begun) {
     return watched_ || begun;
 }
 
+bool Headset::Show(const vr::GlPictures& pictures, std::optional<int> slot, bool alphaSquared) {
+    if (!Cannot().empty()) return false;
+    try {
+        shows_ = true;
+        vr::Drawn picture;
+        picture.alphaSquared = alphaSquared;
+        if (slot) {
+            const std::optional<Frame> frame = Drawn(*slot);
+            if (!frame) return false;
+            Tell(picture, *frame);
+        }
+        if (publisherGl_ && !publisherGl_->Here()) publisherGl_.reset();
+        if (!publisherGl_) publisherGl_ = std::make_unique<vr::PublisherGl>(reader_);
+        return publisherGl_->Show(picture, pictures);
+    } catch (const stereo::NoGlPicture&) {
+        throw;
+    } catch (const std::exception& e) {
+        publisherGl_.reset();
+        Fail(e.what());
+        return false;
+    }
+}
+
 bool Headset::Clear(ID3D12Resource* next, ID3D12CommandQueue* queue) {
     if (!publisher12_) return false;
     try {
@@ -212,6 +244,7 @@ void Headset::Down() {
     device_.Reset();
     publisher12_.reset();
     publisher9_.reset();
+    publisherGl_.reset();
     view::PresentUnsynced(false);
     log::Line("vr: down, the game's picture is on its own screen again");
 }

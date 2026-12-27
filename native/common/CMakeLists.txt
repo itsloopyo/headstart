@@ -60,7 +60,7 @@ target_link_options(uht_common_marker INTERFACE /DELAYLOAD:d3d9.dll /DELAYLOAD:d
 # for a player who stands inside the game (src/vr). The Direct3D and compiler DLLs are delay-loaded, as
 # the marker's are.
 add_library(uht_common_stereo STATIC EXCLUDE_FROM_ALL src/stereo/stereo_settings.cpp src/stereo/d3d12_bridge.cpp src/stereo/stereo_d3d11.cpp
-    src/stereo/stereo_d3d12.cpp src/stereo/stereo_d3d9.cpp src/stereo/stereo_presenter_d3d9.cpp src/stereo/stereo_split_d3d9.cpp src/stereo/d3d9_bridge.cpp
+    src/stereo/stereo_d3d12.cpp src/stereo/stereo_d3d9.cpp src/stereo/stereo_presenter_d3d9.cpp src/stereo/stereo_split_d3d9.cpp src/stereo/d3d9_bridge.cpp src/stereo/gl_bridge.cpp
     src/d3d9_reset.cpp src/stereo/view_quad_d3d9.cpp
     src/stereo/stereo_pointer.cpp src/stereo/stereo_frames.cpp src/stereo/stereo_presenter.cpp src/stereo/stereo_share.cpp src/stereo/stereo_split_d3d11.cpp
     src/stereo/stereo_split_d3d12.cpp
@@ -88,6 +88,11 @@ add_test(NAME common_vr_d3d12 COMMAND uht_common_vr_tests d3d12)
 add_test(NAME common_vr_d3d12_followed COMMAND uht_common_vr_tests d3d12 followed)
 add_test(NAME common_vr_d3d12_unseen COMMAND uht_common_vr_tests d3d12-unseen)
 add_test(NAME common_vr_d3d12_moved COMMAND uht_common_vr_tests d3d12-moved)
+if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(uht_common_vr_gl_tests tests/vr_gl_tests.cpp)
+    target_link_libraries(uht_common_vr_gl_tests PRIVATE uht_common_stereo uht_common_marker opengl32)
+    add_test(NAME common_vr_gl COMMAND uht_common_vr_gl_tests)
+endif()
 
 add_executable(uht_common_tests tests/common_tests.cpp)
 target_link_libraries(uht_common_tests PRIVATE uht_common)
