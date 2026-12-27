@@ -5935,6 +5935,7 @@ void Install(const ue3::Discovery& discovery, const cameraunlock::memory::Loaded
     });
     if (!profile.eyeParameters.empty() || !profile.eyeAnchors.empty() || !profile.hideWhileTurned.empty())
         throw std::runtime_error("[[eye_parameter]], [[eye_anchor]] and [[hide_while_turned]] are UE4 and UE5 only; this is a UE3 game");
+    if (profile.reticle && !profile.reticle->covers.empty()) throw std::runtime_error("[reticle] covers is UE4 and UE5 only; this is a UE3 game");
     g.profile = std::move(profile);
     ApplierOf(0);
     g_engine = ue3::FindEngine(refl);

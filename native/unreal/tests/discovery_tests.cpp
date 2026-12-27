@@ -66,6 +66,7 @@
 #include <cameraunlock/memory/word_scan.h>
 #include <cameraunlock/memory/process_memory.h>
 #include "ue3_profiles.h"
+#include "screen_cover.h"
 #include "screen_position.h"
 #include "ue_frame.h"
 #include "view_point_watch.h"
@@ -1447,6 +1448,41 @@ asked_by = "OakHUDProvider"
     CHECK(Throws([] {
         profile::Parse("schema = 1\n[reticle]\nscreen_position = \"A.B\"\nasked_by = \"H\"\nwidget = \"W\"\n", "and widget");
     }));
+    const profile::Profile covers = profile::Parse("schema = 1\n[reticle]\nname = [\"Dot\", \"Scope\"]\ncovers = [\"Scope\"]\n", "covers");
+    CHECK(covers.reticle && covers.reticle->covers == std::vector<std::string>{"Scope"} && two.reticle->covers.empty());
+    CHECK(Throws([] { profile::Parse("schema = 1\n[reticle]\nname = \"Dot\"\ncovers = [\"Scope\"]\n", "not a name"); }));
+}
+
+// A scope's black round the scope is on a panel as large as the screen. Moved with the aim it left a strip of the scene in
+// sight beside it.
+void TestScreenCover() {
+    std::printf("-- what lies beside a panel moved with the aim\n");
+    // Where a canvas panel puts a child, on a panel this large with its corner at 0, 0.
+    const auto in = [](const reticle::Side& s, double wide, double high, double x, double y) {
+        const auto along = [](double least, double most, double from, double to, double size, double at) {
+            const double start = least * size + from;
+            return at >= start && at < (least == most ? start + to : most * size - to);
+        };
+        return along(s.anchors[0], s.anchors[2], s.offsets[0], s.offsets[2], wide, x) &&
+               along(s.anchors[1], s.anchors[3], s.offsets[1], s.offsets[3], high, y);
+    };
+    for (const auto& [wide, high] : {std::pair{1920.0, 1080.0}, std::pair{2560.0, 1080.0}, std::pair{3840.0, 1080.0}}) {
+        const auto black = [&](double x, double y) { return std::ranges::any_of(reticle::kCoverSides, [&](const reticle::Side& s) { return in(s, wide, high, x, y); }); };
+        for (const double right : {-30000.0, -wide, -407.3, -1.0, 0.0, 0.4, 407.3, 30000.0})
+            for (const double down : {-30000.0, -high, -211.7, 0.0, 0.6, 211.7, 30000.0}) {
+                bool all = true, own = true;
+                for (int i = 0; i <= 24; ++i)
+                    for (int j = 0; j <= 24; ++j) {
+                        const double x = wide * i / 24 - right, y = high * j / 24 - down;
+                        const bool on = x >= 0 && x < wide && y >= 0 && y < high;
+                        const bool inner = x >= 2 && x < wide - 2 && y >= 2 && y < high - 2;
+                        all = all && (on || black(x, y));
+                        own = own && !(inner && black(x, y));
+                    }
+                CHECK(all);
+                CHECK(own);
+            }
+    }
 }
 
 // A game that aims by the camera manager's kept view (Hogwarts Legacy): the getter is the
@@ -4697,6 +4733,7 @@ int main() {
     Run("TestQwordScanSkipsUnreadablePage", [] { TestQwordScanSkipsUnreadablePage(); });
     Run("TestProcessMemory", [] { TestProcessMemory(); });
     Run("TestReticle", [] { TestReticle(); });
+    Run("TestScreenCover", [] { TestScreenCover(); });
     Run("TestCollisionProfile", [] { TestCollisionProfile(); });
     Run("TestGameLineHit", [] { TestGameLineHit(); });
     Run("TestIm2dQuadIdiom", [] { TestIm2dQuadIdiom(); });

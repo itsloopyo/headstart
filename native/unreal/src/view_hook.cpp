@@ -64,6 +64,7 @@
 #include "im2d_quads.h"
 #include "ue_dev_console.h"
 #include "ue_engine.h"
+#include "screen_cover.h"
 #include "screen_position.h"
 #include "profile.h"
 #include "stereo_view.h"
@@ -169,6 +170,7 @@ std::array<std::atomic<float>, Trackers::kMaxPlayers> g_drawnFov{};
 std::optional<cu::UmgCrosshairMover> g_reticle;
 // The same for as long as the player stands inside the game: it holds what is the crosshair alone off the screen.
 std::optional<cu::UmgCrosshairMover> g_reticleAway;
+std::optional<reticle::ScreenCover> g_cover;
 std::optional<reticle::ScreenPosition> g_screen;
 std::optional<reticle::HudTexture> g_hudTexture;
 std::optional<reticle::Im2dQuads> g_im2d;
@@ -1479,6 +1481,8 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
     Rot view = ue_frame::In(rotation);
     const cu::FRotator cleanRotation = rotation;
     if (player == 0 && g_headset->Up()) MakeReticleAway();
+    // On the HUD's panel in a headset there is nothing beside it to hide, and its other marks would go under the black.
+    if (player == 0 && !sameFrame && g_cover) g_cover->Frame(!g_headset->Up());
     if (player == 0 && !sameFrame && g_stereo && g_leftOut) LeaveOut(controller);
     if (player == 0 && g_drawOn && g_stereo && g_stereo->Inside()) {
         if (!sameFrame) CountMissedDraw(player);
@@ -1867,6 +1871,13 @@ void StartCrosshair(const ue::Discovery& discovery, const cameraunlock::memory::
             g_reticle.emplace(*g.refl, discovery.processEvent, cu::CrosshairWidgets{r.holder, r.property, r.widgets, r.names, r.within});
             log::Line("reticle: aim traced up to %.0f m out", r.distanceCm / 100.0);
         });
+        if (const profile::Reticle& r = *g.profile.reticle; g_reticle && !r.covers.empty()) {
+            try {
+                g_cover.emplace(discovery, *g.refl, r.covers, r.within);
+            } catch (const std::exception& e) {
+                log::Line("reticle: no black can be laid beside the scope, so the scene shows there with the head turned: %s", e.what());
+            }
+        }
     } else if (g.profile.crosshair.rfind("backend:", 0) == 0) {
         // [game] crosshair names the code that puts the game's own crosshair on
         // the shot with no [reticle] (the game projecting it through the view

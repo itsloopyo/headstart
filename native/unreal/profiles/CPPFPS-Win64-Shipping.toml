@@ -92,6 +92,9 @@ widget = ["CanvasPanel", "VerticalBox", "Overlay"]
 name = ["CrosshairBox", "Scanner_CrosshairPanel", "Scanner_Overlay", "WeaponSwapPanel", "UI_Interaction",
         "GrenadeSwapCanvasPanel", "AbilitiesPanelNew", "NoAmmoPanel", "ScopeFrame"]
 within = "PlayerHUD2_C"
+# The scope's picture is as large as the screen, so moved to the shot it leaves
+# the scene in sight beside it (trepang2-headtracking's notes:367).
+covers = ["ScopeFrame"]
 distance_m = 1000
 
 # The rest of [reticle] name are prompts and rings, which a player who stands

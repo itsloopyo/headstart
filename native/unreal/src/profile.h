@@ -158,6 +158,9 @@ struct Reticle : ReticleShared {
     // A class pattern one of the widget's outers must match: the HUD that
     // holds it.
     std::string within;
+    // UE4 and UE5: which of `names` are canvas panels that lay a picture with black edges over the whole screen. Black is
+    // laid beside them, so that no scene shows there when they are moved (screen_cover.h).
+    std::vector<std::string> covers;
     // UE3: the widget classes are GFxObjects moved through their script
     // SetPosition and GetPosition called through ProcessEvent, flat (the
     // ancestors' scales and the stage read through GetObject, GetFloat and the

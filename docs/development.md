@@ -418,7 +418,9 @@ The tests fail if a shipped profile leaves any of these out.
 
 **The crosshair.** One of:
 
-- a `[reticle]` section that moves it to where the shot lands
+- a `[reticle]` section that moves it to where the shot lands. In an Unreal 4 or 5 game, list in `covers`
+  the entries of `name` that lay a scope's black over the whole screen, or the scene shows beside it when
+  the head is turned
 - `[game] crosshair = "none: <why>"` if the game has none. In Unreal and HPL3 profiles,
   `[absent] crosshair` works too.
 - `[game] crosshair = "backend: <source file>: <how>"` if the backend's own code moves it

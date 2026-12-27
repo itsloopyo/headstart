@@ -85,6 +85,9 @@ Profile Parse(const std::string& text, const std::string& source) {
         ret.widgets = r.Strings(*t, "widget", true);
         ret.names = r.Strings(*t, "name", true);
         ret.within = r.String(*t, "within").value_or(std::string{});
+        ret.covers = r.Strings(*t, "covers", true);
+        for (const std::string& name : ret.covers)
+            if (std::ranges::find(ret.names, name) == ret.names.end()) r.Fail("[reticle] covers must be entries of name: '" + name + "'");
         if (const auto height = r.String(*t, "height")) {
             ret.height = detail::ParseWith(r, kRules.path, *height);
             if (ret.widgets.empty()) r.Fail("[reticle] height goes with widget: " + *height);

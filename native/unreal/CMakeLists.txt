@@ -97,6 +97,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/body_turn.cpp
         src/player_hidden.cpp
         src/hide_while_turned.cpp
+        src/screen_cover.cpp
         src/left_out.cpp
         src/head_online.cpp
         src/process_event_hook.cpp
