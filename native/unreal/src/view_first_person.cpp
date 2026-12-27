@@ -240,6 +240,7 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
         } else if (steering_ == Steering::Abzu && !abzu::Rejected().empty()) {
             why = abzu::Rejected();
         } else {
+            bool steered = true;
             switch (steering_) {
             case Steering::None:
                 view.facing = ownFacing();
@@ -255,7 +256,9 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
                 view.facing = flyingIn ? weird_west::CharacterFacing(pawn) : weird_west::Facing(player, controller, pawn);
                 break;
             case Steering::Abzu:
-                view.facing = flyingIn ? abzu::CharacterFacing(pawn) : abzu::Facing(controller, pawn, window_.load());
+                if (flyingIn) view.facing = abzu::CharacterFacing(pawn);
+                else if (const auto facing = abzu::Facing(controller, pawn, window_.load(), why)) view.facing = *facing;
+                else steered = false;
                 break;
             case Steering::GtaTrilogy:
                 // The camera flies in to where the game's own camera faces, and the view is held from there.
@@ -270,7 +273,7 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
                 }
                 break;
             }
-            if (!(view.drawn = PlaceEye(mesh, view.facing, view.eye))) why = "the mesh has no " + section_.bone + " bone";
+            if (steered && !(view.drawn = PlaceEye(mesh, view.facing, view.eye))) why = "the mesh has no " + section_.bone + " bone";
         }
     }
     if (view.drawn) {
@@ -560,7 +563,7 @@ void FirstPersonCamera::Settled(const Settling& f, const Trace& trace) const {
     const bool switchedOff = !on_.load();
     const HWND window = window_.load();
     if (steering_ == Steering::GtaTrilogy && !f.drawn) gta_trilogy::LetGo(switchedOff);
-    if (steering_ == Steering::Abzu && !f.drawn) abzu::LetGo(switchedOff);
+    if (steering_ == Steering::Abzu && !f.drawn) abzu::LetGo(flownOut_[static_cast<std::size_t>(f.player)]);
     // Unread, the FOV is horizontal, as OwnFov draws it then.
     const ::cameraunlock::camera::FovAxis axis = f.fovAxis.value_or(::cameraunlock::camera::FovAxis::Horizontal);
     if (steering_ == Steering::WeirdWest)

@@ -6,6 +6,7 @@
 #include <Windows.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include <cameraunlock/memory/process_memory.h>
@@ -33,14 +34,15 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, const c
 const std::string& Rejected();
 
 // Game thread, a new frame about to be drawn from the eye: the way the view faces. Back from a gate that held it, the
-// same diver faces where it last did.
-cu::FRotator Facing(std::uintptr_t controller, std::uintptr_t pawn, HWND window);
+// same diver faces where it last did, by as far round as the game has turned it since. Nothing, with `why`, for a frame
+// the view must stay the game's in: a level that comes in has other pawns, and a diver with no movement yet.
+std::optional<cu::FRotator> Facing(std::uintptr_t controller, std::uintptr_t pawn, HWND window, std::string& why);
 
 // Game thread: the way the diver's body points, level across; where the view starts when first person comes on.
 cu::FRotator CharacterFacing(std::uintptr_t pawn);
 
-// Game thread, a frame that is not drawn from the eye: the diver is the game's again. `forget` when first person was
-// switched off, and not held off by a gate.
-void LetGo(bool forget);
+// Game thread, a frame that is not drawn from the eye: the diver is the game's again. `flies` when the
+// camera flies out to the game's, and is not cut to it by a gate: it flies back in to the way the diver then faces.
+void LetGo(bool flies);
 
 }  // namespace uht::abzu

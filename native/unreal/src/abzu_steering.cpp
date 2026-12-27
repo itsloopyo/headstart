@@ -25,7 +25,6 @@ namespace {
 namespace log = ::cameraunlock::logging;
 using steering::Rot3f;
 
-constexpr double kPitchLimit = 80.0;
 // The game goes on swimming the diver while nothing is drawn, so a view not drawn for this long steers no more.
 constexpr std::uint64_t kStaleMs = 250;
 constexpr double kLongestFrame = 0.1;
@@ -59,15 +58,17 @@ struct View {
     std::uintptr_t movement = 0;
     std::uintptr_t mode = 0;  // its open water one
     std::uintptr_t controller = 0;
-    bool active = false, held = false;
-    bool checked = false;  // the body is where it is taken to be
-    double yaw = 0, pitch = 0;
-    cu::FQuat4d body{0, 0, 0, 1};
+    bool active = false;
+    BodyCheck check;
+    Look look;
     std::chrono::steady_clock::time_point at{};
 };
 View g_view;  // game thread, as the step is
 Stroke g_stroke;
 std::uint64_t g_atEyeMs = 0;
+#ifdef UHT_DEV_INPUT
+DWORD g_viewThread = 0;
+#endif
 
 template <class T>
 T& At(std::uintptr_t at) {
@@ -85,7 +86,7 @@ bool Asks(const cu::ScriptFunction& f, std::uintptr_t object) {
     return frame.Get<bool>("ReturnValue");
 }
 
-cu::FQuat4d ViewTurn() { return cu::QuatFromEulerDeg(g_view.pitch, g_view.yaw, 0.0); }
+cu::FQuat4d ViewTurn() { return cu::QuatFromEulerDeg(g_view.look.Pitch(), g_view.look.Yaw(), 0.0); }
 
 // Whether the diver swims by the player's own keys in open water, and not by a script or towards something.
 bool Swims() {
@@ -95,41 +96,29 @@ bool Swims() {
 
 void StepDetour(std::uintptr_t mode, float seconds, Before* before) {
     // The mode first: that of another diver says the one the view was on may be gone, its movement with it.
-    const bool ours = g_view.active && g_view.checked && GetTickCount64() - g_atEyeMs < kStaleMs && mode == g_view.mode && Swims();
+    const bool ours = g_view.active && g_view.check.Passed() && GetTickCount64() - g_atEyeMs < kStaleMs && mode == g_view.mode && Swims();
     if (!ours) {
         g_stroke.LetGo();
         return g_step(mode, seconds, before);
     }
     Body& body = At<Body>(g_view.movement + g_at.body);
-    const cu::FQuat4d turned = TurnOf(body), view = ViewTurn();
-    const double right = before->yaw * (At<bool>(g_view.controller + g_at.invertX) ? -1.0 : 1.0);
-    const double keys = before->pitch * (At<bool>(g_view.controller + g_at.invertY) ? -1.0 : 1.0);
-    const float button = At<float>(g_view.controller + g_at.swim + kSwimHeldAfter);
-    const double ahead = std::clamp(keys + (button >= 0 && button <= 1 ? button : 0.0f), -1.0, 1.0);
-    const Vec3f v = body.velocity;
-    const cu::FQuat4d stroke = g_stroke.Heading(view, right, ahead, std::hypot(v.X, v.Y, v.Z));
-    // The controller eases this towards how far the button is held, so once it is written no more the stroke ends as the
-    // game's own does.
-    float& swim = At<float>(g_view.controller + g_at.swim);
-    swim = std::max(swim, static_cast<float>(g_stroke.Share()));
-    for (Body* b : {&body, &before->body}) {
-        Turn(*b, stroke);
-        b->spin = {};
-    }
-    before->pitch = before->yaw = 0;
-    g_step(mode, seconds, before);
-    // The game takes how fast the body spins from how far a step turned it.
-    Turn(before->body, turned);
-    Turn(body, TurnedTo(turned, view, seconds));
+    const std::uintptr_t controller = g_view.controller;
+    const Keys keys = KeysOf(*before, At<bool>(controller + g_at.invertX), At<bool>(controller + g_at.invertY),
+                             At<float>(controller + g_at.swim + kSwimHeldAfter));
+    const cu::FQuat4d view = ViewTurn();
+#ifdef UHT_DEV_INPUT
+    const cu::FRotator is = cu::QuatToRotator(TurnOf(body));
+#endif
+    Swim(body, *before, g_stroke, view, keys, At<float>(controller + g_at.swim), seconds, [&] { g_step(mode, seconds, before); });
 #ifdef UHT_DEV_INPUT
     static ULONGLONG last = 0;
     if (const ULONGLONG now = GetTickCount64(); now - last >= 500) {
         last = now;
         const cu::FVector along = cu::QuatRotateVec(cu::QuatInv(view), {body.velocity.X, body.velocity.Y, body.velocity.Z});
-        const cu::FRotator is = cu::QuatToRotator(turned);
         log::Line("steering probe: view yaw %.1f pitch %.1f | body yaw %.1f pitch %.1f roll %.1f | keys right %.2f ahead %.2f | "
-                  "moving ahead %.0f right %.0f up %.0f of the view",
-                  g_view.yaw, g_view.pitch, is.Yaw, is.Pitch, is.Roll, right, ahead, along.X, along.Y, along.Z);
+                  "moving ahead %.0f right %.0f up %.0f of the view | thread %lu, the view's %lu",
+                  g_view.look.Yaw(), g_view.look.Pitch(), is.Yaw, is.Pitch, is.Roll, keys.right, keys.ahead, along.X, along.Y, along.Z,
+                  GetCurrentThreadId(), g_viewThread);
     }
 #endif
 }
@@ -164,8 +153,8 @@ std::uintptr_t FindStep(std::uintptr_t mode) {
     return found[0];
 }
 
-// The body is where it is taken to be: turned as the actor is, and moving as the movement says.
-void Check(std::uintptr_t pawn, std::uintptr_t movement) {
+// Whether the body is where it is taken to be: turned as the actor is, and moving as the movement says.
+bool BodyIsThere(std::uintptr_t pawn, std::uintptr_t movement) {
     const Body& body = At<Body>(movement + g_at.body);
     cu::ScriptFunction::Frame rotation(g_rotation), velocity(g_velocity);
     rotation.Call(pawn);
@@ -174,17 +163,18 @@ void Check(std::uintptr_t pawn, std::uintptr_t movement) {
     const Vec3f v = velocity.Get<Vec3f>("ReturnValue");
     const cu::FQuat4d is = TurnOf(body), want = cu::QuatFromEulerDeg(r.Pitch, r.Yaw, r.Roll);
     const double same = std::fabs(is.X * want.X + is.Y * want.Y + is.Z * want.Z + is.W * want.W);
-    if (!(same > 0.99) || v.X != body.velocity.X || v.Y != body.velocity.Y || v.Z != body.velocity.Z)
-        throw std::runtime_error("the diver's movement does not keep the body where this build is known to");
+    return same > 0.99 && v.X == body.velocity.X && v.Y == body.velocity.Y && v.Z == body.velocity.Z;
 }
 
-void Follow(std::uintptr_t controller, std::uintptr_t pawn) {
+// Takes up `pawn`; says why where it is not a diver ready to swim, as while a level comes in. Throws where the game is
+// not the one this was made for.
+std::string Follow(std::uintptr_t controller, std::uintptr_t pawn) {
     const auto& objects = g_discovery->objects;
-    if (!g_refl->IsA(objects.Class(pawn), g_diver)) throw std::runtime_error(objects.ClassName(pawn) + " is not the diver");
+    if (!g_refl->IsA(objects.Class(pawn), g_diver)) return objects.ClassName(pawn) + " is not the diver";
     const std::uintptr_t movement = At<std::uintptr_t>(pawn + g_at.movement);
-    if (!movement) throw std::runtime_error("the diver has no movement");
+    if (!movement) return "the diver has no movement";
     const std::uintptr_t mode = At<std::uintptr_t>(movement + g_at.openWater);
-    if (!mode) throw std::runtime_error("the diver's movement has no open water mode");
+    if (!mode) return "the diver's movement has no open water mode";
     if (!g_step) {
         const std::uintptr_t step = FindStep(mode);
         cameraunlock::hooks::InstallHookOrThrow(step, &StepDetour, &g_step, "the diver's open water step");
@@ -195,7 +185,8 @@ void Follow(std::uintptr_t controller, std::uintptr_t pawn) {
     g_view.pawnIndex = At<std::int32_t>(pawn + cu::kUObjectIndex);
     g_view.movement = movement;
     g_view.mode = mode;
-    g_view.checked = false;
+    g_view.check = {};
+    return {};
 }
 
 }  // namespace
@@ -206,43 +197,45 @@ cu::FRotator CharacterFacing(std::uintptr_t pawn) {
     cu::ScriptFunction::Frame f(g_rotation);
     f.Call(pawn);
     const Rot3f r = f.Get<Rot3f>("ReturnValue");
-    return {std::clamp(static_cast<double>(r.Pitch), -kPitchLimit, kPitchLimit), r.Yaw, 0.0};
+    return {std::clamp(static_cast<double>(r.Pitch), -Look::kPitchLimit, Look::kPitchLimit), r.Yaw, 0.0};
 }
 
-cu::FRotator Facing(std::uintptr_t controller, std::uintptr_t pawn, HWND window) {
+std::optional<cu::FRotator> Facing(std::uintptr_t controller, std::uintptr_t pawn, HWND window, std::string& why) {
     const bool same = g_view.pawn == pawn && g_view.controller == controller && cu::Live(g_discovery->objects, pawn, g_view.pawnIndex);
-    const bool starting = !g_view.active || !same, resuming = starting && g_view.held && same;
     const auto now = std::chrono::steady_clock::now();
-    if (starting) {
+    const auto refuse = [&](const char* what) {
+        Reject(what);
+        why = g_rejected;
+        return std::nullopt;
+    };
+    if (!window) {
+        why = "the game's window is not known yet";
+        return std::nullopt;
+    }
+    try {
+        raw_mouse::ListenOn(window);
+    } catch (const std::exception& e) {
+        return refuse((std::string("the mouse cannot be read from the game window: ") + e.what()).c_str());
+    }
+    if (!g_view.active || !same) {
         // What the mouse did while the game's camera was up is not a turn.
         mouse_look::Take(false);
-        const cu::FRotator body = CharacterFacing(pawn);
-        if (!resuming) g_view.yaw = body.Yaw, g_view.pitch = body.Pitch;
         try {
-            raw_mouse::ListenOn(window);
-            Follow(controller, pawn);
+            if (why = Follow(controller, pawn); !why.empty()) return std::nullopt;
         } catch (const std::exception& e) {
-            Reject(e.what());
-            return body;
+            return refuse(e.what());
         }
+        const bool resumes = g_view.look.Start(same, CharacterFacing(pawn), TurnOf(At<Body>(g_view.movement + g_at.body)));
         g_view.active = true;
-        g_view.held = false;
-        log::Line("steering: the diver swims by the first-person view, from yaw %.1f pitch %.1f, %s", g_view.yaw, g_view.pitch,
-                  resuming ? "where it was before a gate held it" : "the way the body points");
+        log::Line("steering: the diver swims by the first-person view, from yaw %.1f pitch %.1f, %s", g_view.look.Yaw(), g_view.look.Pitch(),
+                  resumes ? "where it was before a gate held it" : "the way the body points");
     } else {
-        raw_mouse::ListenOn(window);
         const bool swims = Swims();
-        if (swims && !g_view.checked) {
-            try {
-                Check(pawn, g_view.movement);
-            } catch (const std::exception& e) {
-                Reject(e.what());
-                return {g_view.pitch, g_view.yaw, 0.0};
-            }
-            g_view.checked = true;
+        if (swims && !g_view.check.Passed()) {
+            g_view.check.Seen(BodyIsThere(pawn, g_view.movement));
+            if (g_view.check.Broken()) return refuse("the diver's movement does not keep the body where this build is known to");
         }
-        // Moved by the game, the diver takes the view along.
-        if (!swims) g_view.yaw += CameRound(g_view.body, TurnOf(At<Body>(g_view.movement + g_at.body)));
+        g_view.look.Follow(!swims, TurnOf(At<Body>(g_view.movement + g_at.body)));
         const mouse_look::Turn mouse = mouse_look::Take(raw_mouse::GameHasForeground());
         cu::ScriptFunction::Frame stick(g_stick);
         stick.Set("WhichStick", kLookStick);
@@ -253,20 +246,21 @@ cu::FRotator Facing(std::uintptr_t controller, std::uintptr_t pawn, HWND window)
         // takes the camera up and round to look down: at an eye it looks up, whichever is chosen.
         // The engine has the stick pushed away as -1 here.
         const double x = At<bool>(controller + g_at.lookInvertX) ? -1 : 1, y = At<bool>(controller + g_at.lookInvertY) ? 1 : -1;
-        g_view.yaw = std::remainder(g_view.yaw + x * (mouse.yaw + by.yaw), 360.0);
-        g_view.pitch = std::clamp(g_view.pitch + y * mouse.pitch - by.pitch, -kPitchLimit, kPitchLimit);
+        g_view.look.Turn(x * (mouse.yaw + by.yaw), y * mouse.pitch - by.pitch);
     }
     g_view.at = now;
-    g_view.body = TurnOf(At<Body>(g_view.movement + g_at.body));
     g_atEyeMs = GetTickCount64();
-    return {g_view.pitch, g_view.yaw, 0.0};
+#ifdef UHT_DEV_INPUT
+    g_viewThread = GetCurrentThreadId();
+#endif
+    return cu::FRotator{g_view.look.Pitch(), g_view.look.Yaw(), 0.0};
 }
 
-void LetGo(bool forget) {
-    if (forget) g_view.held = false;
+void LetGo(bool flies) {
+    if (flies) g_view.look.LetGo(true);
     if (!g_view.active) return;
     g_view.active = false;
-    g_view.held = !forget;
+    g_view.look.LetGo(flies);
     g_stroke.LetGo();
     mouse_look::Take(false);
     log::Line("steering: the diver swims by the game's own keys again");

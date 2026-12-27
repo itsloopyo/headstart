@@ -1512,11 +1512,102 @@ void TestAbzuStroke() {
     CHECK(!abzu::Reaches(code, {0x284, 0x28c}));
 }
 
+// The way ABZU's view faces, over what takes it away and what turns the diver.
+void TestAbzuLook() {
+    std::printf("-- the way ABZU's view faces\n");
+    using namespace uht;
+    namespace cu = ::cameraunlock::unreal;
+    const auto body = [](double yaw) { return cu::QuatFromEulerDeg(0, yaw, 0); };
+    const auto is = [](const abzu::Look& l, double pitch, double yaw) { return std::fabs(l.Pitch() - pitch) < 1e-6 && std::fabs(l.Yaw() - yaw) < 1e-6; };
+    abzu::Look look;
+    CHECK(!look.Start(true, {10, 40, 0}, body(40)) && is(look, 10, 40));
+    look.Turn(30, 20);
+    look.Follow(false, body(65));
+    CHECK(is(look, 30, 70));
+    // Cut away from by a gate, and the body turned 45 degrees meanwhile.
+    look.LetGo(false);
+    CHECK(look.Start(true, {0, 110, 0}, body(110)) && is(look, 30, 115));
+    // The camera flew out, and flies in to the way the diver now faces.
+    look.LetGo(true);
+    CHECK(!look.Start(true, {5, 44.7, 0}, body(44.7)) && is(look, 5, 44.7));
+    // First it was cut away from, and then switched off.
+    look.LetGo(false);
+    look.LetGo(true);
+    CHECK(!look.Start(true, {0, 10, 0}, body(10)) && is(look, 0, 10));
+    // Another diver.
+    look.LetGo(false);
+    CHECK(!look.Start(false, {0, -80, 0}, body(-80)) && is(look, 0, -80));
+    // The game's turns take the view along, those of the view's own do not.
+    look.Follow(true, body(-60));
+    CHECK(is(look, 0, -60));
+    look.Follow(false, body(-20));
+    look.Follow(true, body(-10));
+    CHECK(is(look, 0, -50));
+    look.Turn(-170, 200);
+    CHECK(is(look, 80, 140));
+    look.Turn(0, -200);
+    CHECK(is(look, -80, 140));
+    CHECK(!look.Start(false, {-88, 0, 0}, body(0)) && is(look, -80, 0));
+
+    abzu::BodyCheck check;
+    CHECK(!check.Passed() && !check.Broken());
+    for (int i = 1; i < abzu::BodyCheck::kFailures; ++i) check.Seen(false);
+    CHECK(!check.Passed() && !check.Broken());
+    check.Seen(true);
+    CHECK(check.Passed());
+    for (int i = 1; i < abzu::BodyCheck::kFailures; ++i) check.Seen(false);
+    CHECK(!check.Passed() && !check.Broken());
+    check.Seen(false);
+    CHECK(check.Broken());
+}
+
+// One of the game's own steps, run by the view.
+void TestAbzuStep() {
+    std::printf("-- ABZU's step by the view\n");
+    using namespace uht;
+    namespace cu = ::cameraunlock::unreal;
+    abzu::Before before{};
+    before.pitch = 0.5f, before.yaw = -1;
+    const auto keys = [&](bool x, bool y, float button) { return abzu::KeysOf(before, x, y, button); };
+    CHECK(keys(false, false, 0).right == -1 && keys(true, false, 0).right == 1);
+    CHECK(keys(false, false, 0).ahead == 0.5 && keys(false, true, 0).ahead == -0.5);
+    // The button swims ahead, no further than the keys can, and what is no button is not taken for one.
+    CHECK(keys(false, false, 1).ahead == 1 && keys(false, true, 1).ahead == 0.5);
+    CHECK(keys(false, false, 1e20f).ahead == 0.5 && keys(false, false, -3).ahead == 0.5);
+
+    const cu::FQuat4d view = cu::QuatFromEulerDeg(0, 90, 0), was = cu::QuatFromEulerDeg(0, 60, 0);
+    const auto yaw = [](const abzu::Body& b) { return cu::QuatToRotator(abzu::TurnOf(b)).Yaw; };
+    abzu::Body body{};
+    abzu::Turn(body, was);
+    body.spin = before.body.spin = {1, 2, 3};
+    abzu::Turn(before.body, was);
+    abzu::Stroke stroke;
+    float swim = 0.25f;
+    int steps = 0;
+    abzu::Swim(body, before, stroke, view, {1, 0}, swim, 0.02, [&] {
+        ++steps;
+        // To the view's right, which is yaw 180, with nothing left for the game to turn it by.
+        CHECK(std::fabs(std::fabs(yaw(body)) - 180) < 1e-3 && std::fabs(std::fabs(yaw(before.body)) - 180) < 1e-3);
+        CHECK(body.spin.X == 0 && before.body.spin.Z == 0 && before.pitch == 0 && before.yaw == 0);
+        body.velocity = {-300, 0, 0};
+    });
+    CHECK(steps == 1 && swim == 1 && body.velocity.X == -300);
+    // Then the body is its own again, a little nearer to the view, and the game sees no spin in it.
+    CHECK(yaw(body) > 60 && yaw(body) < 90 && std::fabs(yaw(before.body) - 60) < 1e-3);
+    // No key, and the button is left as the game eases it.
+    swim = 0.1f;
+    abzu::Swim(body, before, stroke, view, {0, 0}, swim, 0.02, [] {});
+    CHECK(swim == 0.1f);
+}
+
 void TestSeenVolume() {
     for (const int count : {4, 5, 6}) {
         CheckSeenVolume<float>(count);
         CheckSeenVolume<double>(count);
     }
+    // Only a game whose profile says that it draws by it is given one.
+    int from = 0;
+    CHECK(headset::SeenFor(true, &from) == &from && headset::SeenFor(false, &from) == nullptr);
 }
 
 void TestStandingMark() {
@@ -1681,9 +1772,6 @@ void TestSlotsComing() {
         for (int i = 4; i < 8; ++i) draw(s, i);
         CHECK(s.InStep());
         draw(s, 4);
-    // Only a game whose profile says that it draws by it is given one.
-    int from = 0;
-    CHECK(headset::SeenFor(true, &from) == &from && headset::SeenFor(false, &from) == nullptr);
         CHECK(!s.InStep());
         s.StartAgain();
         // One is not presented, and that shows as soon as the renderer is ahead.
@@ -2146,6 +2234,8 @@ int main() {
     uht::test::Run("TestStandingLens", [] { TestStandingLens(); });
     uht::test::Run("TestStandingMark", [] { TestStandingMark(); });
     uht::test::Run("TestAbzuStroke", [] { TestAbzuStroke(); });
+    uht::test::Run("TestAbzuLook", [] { TestAbzuLook(); });
+    uht::test::Run("TestAbzuStep", [] { TestAbzuStep(); });
     uht::test::Run("TestSeenVolume", [] { TestSeenVolume(); });
     uht::test::Run("TestWorkOut", [] { TestWorkOut(); });
     uht::test::Run("TestStandingGlass", [] { TestStandingGlass(); });

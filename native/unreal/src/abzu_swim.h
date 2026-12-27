@@ -96,6 +96,94 @@ inline double CameRound(const cu::FQuat4d& from, const cu::FQuat4d& to) {
     return std::remainder(2 * std::atan2(by.Z, by.W) / steering::kDegToRad, 360.0);
 }
 
+// The way the view faces, which the mouse and the stick turn, and the body where the game moves the diver itself.
+class Look {
+public:
+    // The view comes to the eye of a diver whose body points along `facing`, turned `body`. True when it goes on from
+    // where a gate held it, as `same` diver, by as far as the body has come round since.
+    bool Start(bool same, const cu::FRotator& facing, const cu::FQuat4d& body) {
+        const bool resumes = held_ && same;
+        if (resumes) Carried(body);
+        else yaw_ = facing.Yaw, pitch_ = std::clamp(facing.Pitch, -kPitchLimit, kPitchLimit);
+        held_ = false;
+        body_ = body;
+        return resumes;
+    }
+    // A frame in which the body has come to be turned `body`, by the game itself where the diver is `moved` by it.
+    void Follow(bool moved, const cu::FQuat4d& body) {
+        if (moved) Carried(body);
+        body_ = body;
+    }
+    // Degrees, to the right and up.
+    void Turn(double right, double up) {
+        yaw_ = std::remainder(yaw_ + right, 360.0);
+        pitch_ = std::clamp(pitch_ + up, -kPitchLimit, kPitchLimit);
+    }
+    // The view is the game's again: by a flight of the camera, which comes back to the way the body then points, or by
+    // a cut.
+    void LetGo(bool flies) { held_ = !flies; }
+
+    double Yaw() const { return yaw_; }
+    double Pitch() const { return pitch_; }
+
+    static constexpr double kPitchLimit = 80.0;
+
+private:
+    void Carried(const cu::FQuat4d& body) { yaw_ = std::remainder(yaw_ + CameRound(body_, body), 360.0); }
+
+    double yaw_ = 0, pitch_ = 0;
+    cu::FQuat4d body_{0, 0, 0, 1};
+    bool held_ = false;
+};
+
+// Whether the movement keeps the body where it is taken to. One odd frame, as a level comes in, says nothing.
+class BodyCheck {
+public:
+    static constexpr int kFailures = 30;
+    void Seen(bool there) {
+        passed_ = there;
+        failures_ = there ? 0 : failures_ + 1;
+    }
+    bool Passed() const { return passed_; }
+    bool Broken() const { return failures_ >= kFailures; }
+
+private:
+    bool passed_ = false;
+    int failures_ = 0;
+};
+
+// What the player asks of a stroke, each -1 to 1.
+struct Keys {
+    double right = 0, ahead = 0;
+};
+
+// Out of what the movement is told to turn the body by, and how far the swim button is held.
+inline Keys KeysOf(const Before& before, bool invertX, bool invertY, float button) {
+    const double keys = before.pitch * (invertY ? -1.0 : 1.0);
+    return {before.yaw * (invertX ? -1.0 : 1.0), std::clamp(keys + (button >= 0 && button <= 1 ? button : 0.0f), -1.0, 1.0)};
+}
+
+// The game's own `step` of `seconds`, run on a body that points where the keys push. `body` is the movement's own, and
+// `swim` how hard the game's controller has the button held.
+template <class Step>
+void Swim(Body& body, Before& before, Stroke& stroke, const cu::FQuat4d& view, const Keys& keys, float& swim, double seconds, Step step) {
+    const cu::FQuat4d turned = TurnOf(body);
+    const Vec3f v = body.velocity;
+    const cu::FQuat4d along = stroke.Heading(view, keys.right, keys.ahead, std::hypot(v.X, v.Y, v.Z));
+    // The controller eases this towards how far the button is held, so once it is written no more the stroke ends as the
+    // game's own does.
+    swim = std::max(swim, static_cast<float>(stroke.Share()));
+    for (Body* b : {&body, &before.body}) {
+        Turn(*b, along);
+        b->spin = {};
+    }
+    before.pitch = before.yaw = 0;
+    step();
+    // The game takes how fast the body spins from how far a step turned it.
+    Turn(before.body, turned);
+    Turn(body, TurnedTo(turned, view, seconds));
+}
+
 // Whether the code in `bytes` reaches fields at every one of `offsets` from a register, which tells the open water
 // step from the rest of what its class can do.
 inline bool Reaches(const std::vector<std::uint8_t>& bytes, const std::vector<std::int32_t>& offsets) {
