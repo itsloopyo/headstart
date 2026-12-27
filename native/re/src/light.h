@@ -28,7 +28,7 @@ public:
     // Game thread, once the camera's pose is written: `clean` is the camera's
     // world matrix before the pose, `drawn` after. A second Apply before Restore
     // does nothing.
-    void Apply(void* ctx, const Mat4& clean, const Mat4& drawn);
+    void Apply(void* ctx, const Mat4& clean, const Mat4& drawn, double multiplier);
     // Whether Apply turned the beam this frame.
     bool Turned() const { return !written_.empty(); }
     // Puts back what Apply turned; nothing when it turned nothing.
@@ -55,7 +55,7 @@ private:
     bool Placed(void* object) const;
     // Leads a world matrix by the head's turn, keeping the game's in `own`.
     // False when it faulted.
-    static bool Lead(Mat4* world, const Mat4& clean, const Mat4& drawn, Mat4& own);
+    static bool Lead(Mat4* world, const Mat4& clean, const Mat4& drawn, double multiplier, Mat4& own);
 
     rt::Scene* scene_;
     float multiplier_;

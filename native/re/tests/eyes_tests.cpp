@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include <cmath>
+#include <cstdint>
+#include <numbers>
+#include <vector>
+
+#include "check.h"
+#include "eyes_math.h"
+
+namespace {
+
+using namespace uht::re;
+using eyes::Placed;
+using uht::vr::Quat;
+
+bool Near(double a, double b, double tol = 1e-4) { return std::fabs(a - b) <= tol; }
+
+constexpr float kDeg = std::numbers::pi_v<float> / 180;
+Quat About(int axis, float degrees) {
+    Quat q{0, 0, 0, std::cos(degrees * kDeg / 2)};
+    q[static_cast<std::size_t>(axis)] = std::sin(degrees * kDeg / 2);
+    return q;
+}
+
+// `p` as a row vector through `m`.
+std::array<float, 3> Through(const std::array<float, 3>& p, const Mat4& m) {
+    std::array<float, 3> out{};
+    for (int i = 0; i < 3; ++i)
+        out[static_cast<std::size_t>(i)] = p[0] * m.m[0][i] + p[1] * m.m[1][i] + p[2] * m.m[2][i] + m.m[3][i];
+    return out;
+}
+
+void TestPlaced() {
+    const Placed p{{1, 2, 3}, About(1, 40)};
+    const Placed back = eyes::PlacedAt(eyes::World(p));
+    for (std::size_t i = 0; i < 3; ++i) CHECK(Near(back.at[i], p.at[i]));
+    for (std::size_t i = 0; i < 4; ++i) CHECK(Near(back.turn[i], p.turn[i]));
+    // Turned a quarter to the left, what is ahead of the parent's -z is at -x.
+    const Placed child = eyes::On({{1, 2, 3}, About(1, 90)}, {{0, 0, -1}, {0, 0, 0, 1}}, 2);
+    CHECK(Near(child.at[0], -1) && Near(child.at[1], 2) && Near(child.at[2], 3));
+}
+
+void TestEyeViews() {
+    // The right eye sees what is straight ahead of the camera to its left.
+    const auto seen = Through({0, 0, -5}, eyes::CameraToRight(0.064f));
+    CHECK(Near(seen[0], -0.064) && Near(seen[1], 0) && Near(seen[2], -5));
+    // The camera's view times this is the inverse of where the eye is in the world.
+    const Placed camera{{4, 1, -2}, About(1, 30)};
+    const uht::vr::Pose pose{{0.03f, 0.01f, -0.02f}, {0, std::sin(5 * kDeg), 0, std::cos(5 * kDeg)}};
+    const Mat4 cameraView = eyes::CameraToEye(camera);
+    const Mat4 view = eyes::Times(cameraView, eyes::CameraToEye(eyes::On({}, pose, 1)));
+    const Mat4 none = eyes::Times(eyes::World(eyes::On(camera, pose, 1)), view);
+    for (int row = 0; row < 4; ++row)
+        for (int column = 0; column < 4; ++column) CHECK(Near(none.m[row][column], row == column));
+}
+
+void TestEdges() {
+    Mat4 p{};
+    p.m[2][2] = -1.001f, p.m[3][2] = -0.05f, p.m[2][3] = -1;
+    const uht::vr::Edges e{-1.2f, 0.9f, 1.0f, -1.1f};
+    eyes::SetEdges(p, e);
+    const auto at = [&](float x, float y) {
+        const float z = -3, w = -z;
+        return std::array{(x * w * p.m[0][0] + z * p.m[2][0]) / w, (y * w * p.m[1][1] + z * p.m[2][1]) / w};
+    };
+    CHECK(Near(at(e.left, 0)[0], -1) && Near(at(e.right, 0)[0], 1));
+    CHECK(Near(at(0, e.up)[1], 1) && Near(at(0, e.down)[1], -1));
+    CHECK(p.m[2][2] == -1.001f && p.m[3][2] == -0.05f && p.m[2][3] == -1);
+}
+
+void TestBody() {
+    // 45 degrees to the left of the body and 20 to its right.
+    const uht::vr::AimLimits limits{-45 * kDeg, 20 * kDeg};
+    const auto facing = [](const uht::vr::Vec& back) { return std::atan2(back[0], back[2]) / kDeg; };
+    eyes::Body body = eyes::BodyOf(About(0, 30), limits, {});
+    CHECK(Near(facing(body.back), 0, 1e-2));
+    body = eyes::BodyOf(About(1, 40), limits, body.back);
+    CHECK(Near(facing(body.back), 0, 1e-2));
+    body = eyes::BodyOf(About(1, 50), limits, body.back);
+    CHECK(Near(facing(body.back), 5, 1e-2));
+    body = eyes::BodyOf(About(1, -30), limits, body.back);
+    CHECK(Near(facing(body.back), -10, 1e-2));
+}
+
+void TestMarks() {
+    const std::array<Placed, 2> two{Placed{{-0.032f, 0, 0}}, Placed{{0.032f, 0, 0}}};
+    uht::vr::AimDepth depth;
+    const auto marks = eyes::AimMarks(two, {0, 0, 0}, {0, 0, -1}, 2, 1, depth, 1000);
+    CHECK(marks[0].shown && marks[1].shown);
+    CHECK(Near(marks[0].right, 0.016) && Near(marks[1].right, -0.016) && Near(marks[0].up, 0));
+    CHECK(!eyes::MarkOn(two[0], {0, 0, 1}).shown);
+    uht::vr::AimDepth close;
+    CHECK(!eyes::AimMarks(two, {0, 0, 0}, {0, 0, -1}, 0.1f, 1, close, 1000)[0].shown);
+}
+
+void TestPanel() {
+    // The panel is 2.8 m wide and 2 m ahead, turned 10 degrees left of a body that faces 30 left. A head off the middle
+    // sees its right edge at the right edge of the picture, and its middle in the middle.
+    const Placed level{{1, 2, 3}, About(1, 30)};
+    const Quat panel = About(1, 10);
+    const std::array<float, 3> head{1.1f, 2.05f, 2.9f};
+    const float x = 1.2f, y = x * 16 / 9;
+    const Mat4 camera = eyes::PanelCamera(level, panel, head, 1, x, y);
+    const Mat4 clean = eyes::World(level);
+    const auto onScreen = [&](float right, float up) {
+        const auto place = eyes::On({level.at, eyes::On(level, {{0, 0, 0}, {panel[0], panel[1], panel[2], panel[3]}}, 1).turn}, {{right, up, -2}, {0, 0, 0, 1}}, 1);
+        float moved[3];
+        MovePoint(Repin(clean, camera), place.at.data(), moved);
+        const auto seen = eyes::MarkOn(level, {moved[0], moved[1], moved[2]});
+        return std::array{seen.right * x, seen.up * y};
+    };
+    CHECK(Near(onScreen(0, 0)[0], 0, 1e-3) && Near(onScreen(0, 0)[1], 0, 1e-3));
+    CHECK(Near(onScreen(1.4f, 0)[0], 1, 1e-3));
+    CHECK(Near(onScreen(0, 1.4f * 9 / 16)[1], 1, 1e-3));
+}
+
+void TestPlacesAndCode() {
+    std::vector<std::uint8_t> bytes(32);
+    bytes[8] = 7, bytes[9] = 5;
+    const std::uint8_t value[4] = {7, 5, 0, 0};
+    CHECK(eyes::OnlyPlace(bytes, value) == 8u);
+    bytes[20] = 7, bytes[21] = 5;
+    CHECK(!eyes::OnlyPlace(bytes, value));
+    bytes[8] = bytes[20] = 0;
+    CHECK(!eyes::OnlyPlace(bytes, value));
+
+    const std::uintptr_t one[] = {1, 2, 3, 2}, with[] = {9, 2, 3}, other[] = {3};
+    CHECK(eyes::SharedOnly(one, with, other) == std::vector<std::uintptr_t>{2});
+
+    const auto file = eyes::RenderTexture(2560, 720, 28);
+    CHECK(file[0] == 0x58455452 && file[1] == 5 && file[3] == 28 && file[4] == 2560 && file[5] == 720 && file[9] == 1 && file[11] == 1);
+}
+
+}  // namespace
+
+void RunEyesTests() {
+    TestPlaced();
+    TestEyeViews();
+    TestEdges();
+    TestBody();
+    TestMarks();
+    TestPanel();
+    TestPlacesAndCode();
+}

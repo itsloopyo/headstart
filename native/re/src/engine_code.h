@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+// Reading the running game's own code for the functions no type database names.
+namespace uht::re::code {
+
+// Where the function that `at` is in begins, by the game's unwind data; `at` itself where it has none (a leaf).
+std::uintptr_t FunctionAt(std::uintptr_t at);
+// What the function at `function` calls or leaves for by a relative call or jump, in order.
+std::vector<std::uintptr_t> CallsOf(std::uintptr_t function);
+// The same with what those call, and so on, `deep` calls down.
+std::vector<std::uintptr_t> CallsUnder(std::uintptr_t function, int deep);
+
+// The engine's class of render textures: what makes one, and its loader, which reads a .rtex file from a stream. Found
+// by the file's magic number in the loader's code and by the class's table of functions. Throws naming what is missing.
+struct RenderTextures {
+    void* type = nullptr;
+    int loadSlot = 0;
+};
+RenderTextures FindRenderTextures();
+
+}  // namespace uht::re::code

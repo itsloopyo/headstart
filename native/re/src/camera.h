@@ -24,6 +24,7 @@ void ToggleFirstPerson();
 #ifdef UHT_DEV_INPUT
 // Leaves the arm holding the light to the animation, or gives it back.
 void SetArmOff(bool off);
+void SayEyes();
 #endif
 
 }  // namespace uht::re::camera

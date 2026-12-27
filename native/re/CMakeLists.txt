@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_definitions(-DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_CRT_SECURE_NO_WARNINGS)
+add_definitions(-DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_CRT_SECURE_NO_WARNINGS -DUNICODE -D_UNICODE)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # Core's headers are included with angle brackets and read as external, so our
 # warning level is not held against them.
@@ -36,7 +36,7 @@ endif()
 # The profile reader, the engine's camera matrix to and from the shared view
 # frame, and what the first-person mouse look learns from the game: no game,
 # so the tests run them.
-add_library(uht_re_profile STATIC src/profile.cpp src/re_frame.cpp src/look.cpp)
+add_library(uht_re_profile STATIC src/profile.cpp src/re_frame.cpp src/look.cpp src/eyes_math.cpp)
 target_include_directories(uht_re_profile PUBLIC src)
 target_link_libraries(uht_re_profile PUBLIC uht_common)
 
@@ -51,10 +51,11 @@ target_link_libraries(uht_re_layouts PUBLIC cameraunlock_re_engine)
 # without REFramework.
 
 add_library(UniversalHeadTracking.RE SHARED src/rt_main.cpp src/camera.cpp src/gate.cpp src/light.cpp src/arm.cpp src/head.cpp src/first_person.cpp src/player.cpp
-    src/lean_trace.cpp src/sights.cpp src/ray_cast.cpp src/aim_trace.cpp src/hud.cpp src/field_chain.cpp src/pinned.cpp src/fps_controls.cpp src/fire_line.cpp)
-target_link_libraries(UniversalHeadTracking.RE PRIVATE uht_re_layouts cameraunlock_re_engine_game uht_re_profile uht_common uht_common_marker cameraunlock cameraunlock_hooks minhook ws2_32)
+    src/lean_trace.cpp src/sights.cpp src/ray_cast.cpp src/aim_trace.cpp src/hud.cpp src/field_chain.cpp src/pinned.cpp src/fps_controls.cpp src/fire_line.cpp
+    src/two_eyes.cpp src/engine_code.cpp)
+target_link_libraries(UniversalHeadTracking.RE PRIVATE uht_re_layouts cameraunlock_re_engine_game uht_re_profile uht_common uht_common_stereo uht_common_marker cameraunlock cameraunlock_hooks minhook ws2_32)
 uht_backend_entry(UniversalHeadTracking.RE uht::re)
-# pinned.cpp reads the instructions of a method's entry with MinHook's hde64.
+# pinned.cpp and engine_code.cpp read the game's instructions with MinHook's hde64.
 target_include_directories(UniversalHeadTracking.RE PRIVATE ${CORE_DIR}/../vendor/minhook/src)
 if(UHT_RE_DEV_INPUT)
     target_link_libraries(UniversalHeadTracking.RE PRIVATE uht_common_dev_input)
@@ -68,7 +69,7 @@ add_custom_command(TARGET UniversalHeadTracking.RE POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.RE>/manifest.toml)
 
 add_executable(uht_re_tests tests/profile_tests.cpp tests/frame_tests.cpp tests/layout_tests.cpp tests/hidden_mesh_tests.cpp
-    tests/look_tests.cpp tests/main.cpp)
+    tests/look_tests.cpp tests/eyes_tests.cpp tests/main.cpp)
 target_include_directories(uht_re_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_link_libraries(uht_re_tests PRIVATE uht_re_profile uht_re_layouts)
 target_compile_definitions(uht_re_tests PRIVATE UHT_RE_PROFILES=L"${CMAKE_CURRENT_SOURCE_DIR}/profiles")

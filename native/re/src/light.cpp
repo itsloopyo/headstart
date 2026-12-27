@@ -39,7 +39,7 @@ Carrier::Carrier(const profile::Light& light, double multiplier, rt::Scene& scen
     for (std::size_t i = 1; i < carried_.size(); ++i) log::Line("light: %s turns with the beam", carried_[i].chain.Path().c_str());
 }
 
-void Carrier::Apply(void* ctx, const Mat4& clean, const Mat4& drawn) {
+void Carrier::Apply(void* ctx, const Mat4& clean, const Mat4& drawn, double multiplier) {
     if (!written_.empty()) return;
     // Loading a save tears the player down and builds a new one, so the component
     // is looked for again on a cadence even while one is held.
@@ -84,7 +84,7 @@ void Carrier::Apply(void* ctx, const Mat4& clean, const Mat4& drawn) {
         for (const Written& w : written_)
             if (w.world == world) world = nullptr, transform = nullptr;
         Mat4 own{};
-        if (!read || (transform && (!world || !Lead(world, clean, drawn, own)))) {
+        if (!read || (transform && (!world || !Lead(world, clean, drawn, multiplier, own)))) {
             // What was turned before is put back by Restore as usual.
             if (i == 0) {
                 log::Line("light: the component or its transform did not read; looking for it again");
@@ -126,11 +126,11 @@ bool Carrier::Find(void* ctx, const Carried& carried, void*& object, void*& tran
 
 bool Carrier::Placed(void* object) const { return rt::Scene::Is(object, gameObjectType_) || rt::Scene::IsA(object, componentType_); }
 
-bool Carrier::Lead(Mat4* world, const Mat4& clean, const Mat4& drawn, Mat4& own) {
+bool Carrier::Lead(Mat4* world, const Mat4& clean, const Mat4& drawn, double multiplier, Mat4& own) {
     __try {
         own = CU_SEH_LOAD(world);
         Mat4 led = own;
-        ::cameraunlock::effects::CarryTurn(led.m, clean.m, drawn.m, uht::view::LightMultiplier());
+        ::cameraunlock::effects::CarryTurn(led.m, clean.m, drawn.m, multiplier);
         CU_SEH_STORE(world, led);
         return true;
     } __except (cameraunlock::memory::MemoryFaultFilter(GetExceptionInformation())) {

@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 
+#include <cameraunlock/camera/lean_clamp.h>
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/re_engine/app_entries.h>
 #include <cameraunlock/re_engine/scene.h>
@@ -45,6 +46,7 @@
 #include "rt/rt.h"
 #include "sights.h"
 #include "swoop.h"
+#include "two_eyes.h"
 
 namespace uht::re::camera {
 namespace {
@@ -55,6 +57,8 @@ using Static = void* (*)(void* ctx);
 using Getter = void* (*)(void* ctx, void* self);
 using FloatGetter = float (*)(void* ctx, void* self);
 using MatrixGetter = void* (*)(void* out, void* ctx, void* self);
+
+using eyes::Placed;
 
 struct State {
     Static getMainView = nullptr;
@@ -102,6 +106,8 @@ struct State {
     bool pins = false;
     Mat4* written = nullptr;
     Mat4 clean{};
+    // The camera that the HUD of a player inside the game places its marks for (eyes::PanelCamera).
+    std::optional<Mat4> panel;
     // The view the last frame was drawn from, before its pose: the next
     // frame's pose is computed against it at UpdateBehavior (EarlyPose).
     struct Drawn {
@@ -123,6 +129,19 @@ struct State {
     std::atomic<DWORD> renderThread{0};
     bool saidThreads = false;
     bool saidEarlyDrawn = false;
+    headset::Headset headset;
+    std::optional<TwoEyes> eyes;
+    // A player who stands inside the game: which way their body faces, how far a wall lets them lean, and how far off
+    // their mark is.
+    struct Standing {
+        vr::Vec body{};
+        cameraunlock::camera::LeanClamp lean;
+        double leanedAtMs = 0;
+        Vec3 leanedFrom{};
+        vr::AimDepth depth;
+        std::array<Placed, 2> sees;
+        Placed level;
+    } standing;
 };
 State g;
 
@@ -193,14 +212,16 @@ void ReportDepth(const Vec3& camera, const Vec3& eye, const std::optional<Vec3>&
 // `clean` is the game's camera, which the game aims from, whatever the view is
 // drawn from.
 // `eye` is where the view is drawn from before the head pose moves it.
-void PlaceAimMarks(void* ctx, void* camera, const CameraView& clean, const Vec3& eye, const Vec3& location, const Rot& rotation, double fov) {
+// Answers what the clean aim meets, in the shared frame, where that was looked for.
+std::optional<Vec3> PlaceAimMarks(void* ctx, void* camera, const CameraView& clean, const Vec3& eye, const Vec3& location, const Rot& rotation, double fov,
+                                  bool twoEyes, bool inside) {
     const float opacity = g.applier->MarkerOpacity();
     pose::HeadPose applied;
     const bool posed = g.applier->Last(applied);
     if (!posed && g.hud) g.hud->Clear(ctx);
-    if (!posed && opacity <= 0) {
+    if (!posed && opacity <= 0 && !twoEyes) {
         view::PublishAimMarker(false, 0, 0, 0);
-        return;
+        return std::nullopt;
     }
     const double tanHalf = TanHalfVertical(ctx, camera);
     if (!g.saidLens) {
@@ -210,21 +231,21 @@ void PlaceAimMarks(void* ctx, void* camera, const CameraView& clean, const Vec3&
     if (tanHalf <= 0) {
         if (g.hud) g.hud->Clear(ctx);
         view::PublishAimMarker(false, 0, 0, 0);
-        return;
+        return std::nullopt;
     }
     // The shot leaves along the gun's fire line where the profile names one
     // and a gun is out, else along the game's camera.
     const Vec3 from = g.fireLine ? g.fireLine->origin : clean.location;
     const Rot along = g.fireLine ? g.fireLine->direction : clean.rotation;
     std::optional<Vec3> point;
-    const bool cast = g.aim && (g.hud || (opacity > 0 && view::AimMarkerDraws()));
+    const bool cast = g.aim && (g.hud || twoEyes || (opacity > 0 && view::AimMarkerDraws()));
     if (cast) point = view::CastAim(g.aim->Aim(ctx), from, along);
     if (cast) ReportDepth(clean.location, eye, point);
 #ifdef UHT_DEV_INPUT
     if (g.fire) g.fire->Probe(ctx, g.clean, point);
 #endif
     // The game's own reticle, moved onto the aim, is the marker while it shows.
-    const bool gameReticle = posed && g.hud && g.hud->Apply(ctx, {clean.rotation, rotation, location, point, camera, tanHalf, along});
+    const bool gameReticle = posed && g.hud && g.hud->Apply(ctx, {clean.rotation, rotation, location, point, camera, tanHalf, along, inside});
     if (gameReticle != g.gameReticle && g.reticleLogsLeft > 0) {
         g.gameReticle = gameReticle;
         --g.reticleLogsLeft;
@@ -233,7 +254,8 @@ void PlaceAimMarks(void* ctx, void* camera, const CameraView& clean, const Vec3&
                               : "marker: the game shows no reticle, so the overlay marker is drawn when the aim mode wants one",
                   g.reticleLogsLeft ? "" : " (said for the last time)");
     }
-    view::PublishAimMarker(gameReticle ? 0.f : opacity, along, rotation, {tanHalf, true}, location, point);
+    view::PublishAimMarker(gameReticle || inside ? 0.f : opacity, along, rotation, {tanHalf, true}, location, point);
+    return point;
 }
 
 // The reticle, the markers and the aim cast are optional: one that throws is
@@ -370,7 +392,7 @@ void ReadFireLine(void* ctx) {
 
 // The light is optional: one that throws is turned off, said in the log, and
 // the view goes on.
-void TurnLight(void* ctx, bool held, const Mat4& drawn) {
+void TurnLight(void* ctx, bool held, const Mat4& drawn, double multiplier) {
     if (!g.light) return;
     try {
         if (held) {
@@ -380,10 +402,10 @@ void TurnLight(void* ctx, bool held, const Mat4& drawn) {
         }
         Quat given{};
         const bool armGave = g.arm && g.arm->Gave(given);
-        g.light->Apply(ctx, g.clean, drawn);
+        g.light->Apply(ctx, g.clean, drawn, multiplier);
         if (!g.arm) return;
         if (g.light->Turned())
-            g.arm->Follow(g.clean, drawn, uht::view::LightMultiplier());
+            g.arm->Follow(g.clean, drawn, multiplier);
         else
             g.arm->Rest();
         if (armGave != g.armGave) {
@@ -400,6 +422,67 @@ void TurnLight(void* ctx, bool held, const Mat4& drawn) {
         g.light.reset();
         if (g.arm) g.arm->Rest();
     }
+}
+
+Placed PlacedFrom(const Vec3& location, const Rot& rotation) {
+    CameraView plain;
+    return eyes::PlacedAt(ToEngine(location, rotation, plain, {}));
+}
+
+// How far `head` may go from where the player stands, out of walls.
+Vec3 StandingAt(void* ctx, const Vec3& from, const Vec3& head) {
+    constexpr double kCutCm = 100, kCutMs = 250, kMostMs = 100;
+    const double now = NowMs(), gap = now - std::exchange(g.standing.leanedAtMs, now);
+    if (gap > kCutMs || Distance(from, std::exchange(g.standing.leanedFrom, from)) > kCutCm) g.standing.lean.Reset();
+    if (!g.lean || !view::CollisionEnabled()) return head;
+    const view::LeanQuery query = g.lean->Query(ctx);
+    g.standing.lean.SetSettings({0.0f, view::CollisionReleaseSmoothing()});
+    const auto allowed = g.standing.lean.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
+                                               {static_cast<float>(head.x - from.x), static_cast<float>(head.y - from.y), static_cast<float>(head.z - from.z)},
+                                               static_cast<float>(std::min(gap, kMostMs) / 1000), query.query, query.context);
+    return {from.x + allowed.x, from.y + allowed.y, from.z + allowed.z};
+}
+
+// The view of a player who stands inside the game at `location`, whose aim and body stay the game's: `location` and
+// `rotation` become their head's.
+void StandInside(void* ctx, const vr::View& view, Vec3& location, Rot& rotation) {
+    const Placed aim = PlacedFrom(location, rotation);
+    const eyes::Body body = eyes::BodyOf(aim.turn, vr::AimLimitsOf(view), g.standing.body);
+    g.standing.body = body.back;
+    const CameraView head = ToNeutral(eyes::World(eyes::On({aim.at, body.level}, view.head, 1)));
+    const Rot facing = rotation;
+    location = StandingAt(ctx, location, head.location);
+    rotation = head.rotation;
+    pose::HeadPose off{};
+    off.yaw = static_cast<float>(std::remainder(rotation.yaw - facing.yaw, 360));
+    off.pitch = static_cast<float>(std::remainder(rotation.pitch - facing.pitch, 360));
+    off.roll = static_cast<float>(-std::remainder(rotation.roll - facing.roll, 360));
+    g.applier->Stand(off, headset::kInside);
+    g.standing.level = {aim.at, body.level};
+    const Placed at = PlacedFrom(location, rotation);
+    for (int i = 0; i < 2; ++i) g.standing.sees[i] = eyes::On(at, view.eyes[i].fromHead, 1);
+}
+
+// Has the frame drawn for both eyes, and says what they aim at.
+void DrawEyes(void* ctx, void* camera, bool inside, const CameraView& clean, const Vec3& location, const Rot& rotation, const std::optional<Vec3>& point) {
+    const TwoEyes::Shot shot{ctx, camera, g.getGameObject(ctx, camera)};
+    const Vec3 from = g.fireLine ? g.fireLine->origin : clean.location;
+    const Placed aim = PlacedFrom(from, g.fireLine ? g.fireLine->direction : clean.rotation);
+    const vr::Vec along = vr::Turned(aim.turn, {0, 0, -1});
+    const float metres = point ? static_cast<float>(Distance(*point, from) / 100) : vr::kFarAimMetres;
+    if (inside) {
+        if (g.eyes->Inside(shot) && g.gameReticle) g.eyes->MarkAt(eyes::AimMarks(g.standing.sees, aim.at, along, metres, 1, g.standing.depth, NowMs()));
+        return;
+    }
+    alignas(16) Mat4 lens{};
+    g.getProjection(&lens, ctx, camera);
+    if (!g.eyes->Depth(shot, 1, lens.m[0][0])) return;
+    const std::array<float, 3> at{aim.at[0] + along[0] * metres, aim.at[1] + along[1] * metres, aim.at[2] + along[2] * metres};
+    const Placed eye = PlacedFrom(location, rotation);
+    const vr::Mark mark = eyes::MarkOn(eye, at);
+    if (mark.shown)
+        g.eyes->AimAt((1 + mark.right * lens.m[0][0]) / 2, (1 - mark.up * lens.m[1][1]) / 2,
+                      std::hypot(at[0] - eye.at[0], at[1] - eye.at[1], at[2] - eye.at[2]));
 }
 
 void PoseFrame() {
@@ -420,6 +503,7 @@ void PoseFrame() {
     if (ResolveCamera(ctx, camera, transform)) world = static_cast<Mat4*>(g.scene->WorldMatrix(ctx, transform));
     if (!world) {
         ReleaseFrame(ctx);
+        g.eyes->Flat(ctx);
         return;
     }
     g.clean = *world;
@@ -463,9 +547,16 @@ void PoseFrame() {
     std::function<bool()> aiming;
     if (g.sights) aiming = [ctx] { return g.sights->Up(ctx); };
     const Vec3 eye = location;
+    const bool up = g.headset.Up();
+    const bool inside = up && g.headset.Now() && !g.eyes->Refused() && heldBy().empty();
     g.lastDrawn = State::Drawn{key, location, rotation, drawnFov, g.clean};
     const view::LeanQuery lean = g.lean ? g.lean->Query(ctx) : view::LeanQuery{};
-    if (early) {
+    if (inside) {
+        StandInside(ctx, *g.headset.Now(), location, rotation);
+    } else if (up) {
+        // The picture hangs in front of the player, who has the head already.
+        g.applier->Stand({}, headset::kInsideFlat);
+    } else if (early) {
         g.applier->ApplyLast(location, rotation, lean);
         if (!g.saidEarlyDrawn) log::Line("camera: a frame was drawn with the pose computed before UpdateBehavior");
         g.saidEarlyDrawn = true;
@@ -473,9 +564,17 @@ void PoseFrame() {
         g.applier->Compute(key, location, rotation, drawnFov, heldBy, lean, aiming);
     }
     const Mat4 drawn = ToEngine(location, rotation, clean, g.clean);
+    if (inside && g.pins) {
+        alignas(16) Mat4 lens{};
+        g.getProjection(&lens, ctx, camera);
+        const vr::View& view = *g.headset.Now();
+        g.panel = eyes::PanelCamera(g.standing.level, {view.panel[0], view.panel[1], view.panel[2], view.panel[3]}, PlacedFrom(location, rotation).at, 1,
+                                    lens.m[0][0], lens.m[1][1]);
+        pinned::Clear();
+    }
     // Before the camera holds the posed view: a projection reading the camera
     // between the two would lay the pose on it a second time.
-    if (g.pins) {
+    if (g.pins && !inside) {
         if (!SameCamera(drawn, g.clean))
             pinned::Set(g.clean, drawn, nullptr);
         else
@@ -483,12 +582,19 @@ void PoseFrame() {
     }
     *world = drawn;
     g.written = world;
+    const bool twoEyes = inside || (!up && g.eyes->Wanted());
+    std::optional<Vec3> point;
     try {
-        PlaceAimMarks(ctx, camera, clean, eye, location, rotation, fov);
+        point = PlaceAimMarks(ctx, camera, clean, eye, location, rotation, fov, twoEyes, inside);
     } catch (const std::exception& e) {
         StopAimMarks(ctx, e.what());
     }
-    TurnLight(ctx, held, *world);
+    // The light lies where a player inside the game looks, and not half as far again.
+    TurnLight(ctx, held, *world, inside ? 1.0 : view::LightMultiplier());
+    if (twoEyes)
+        DrawEyes(ctx, camera, inside, clean, location, rotation, point);
+    else
+        g.eyes->Flat(ctx);
 }
 
 // This frame's pose, computed before the game's scripts run. A script that
@@ -512,7 +618,7 @@ void EarlyPose() {
         return;
     }
     g.early = false;
-    if (!g.lastDrawn) return;
+    if (!g.lastDrawn || g.headset.Up()) return;
     void* ctx = rt::Tdb::Get().ThreadContext();
     const State::Drawn& last = *g.lastDrawn;
     ::uht::profile::FirstPersonAnswer firstPersonHeld;
@@ -555,6 +661,8 @@ void BeforeUpdate() {
 // hooks are told first that no pose is on.
 void BeforeRendering() {
     try {
+        g.headset.Begin(g.eyes->VrOn());
+        if (g.headset.Up()) g.eyes->Compose();
         PoseFrame();
     } catch (...) {
         g.applier->NoPose();
@@ -567,10 +675,14 @@ void BeforeRendering() {
 }
 
 void AfterRendering() {
+    g.eyes->Drawn();
     if (g.light) g.light->Restore();
     if (g.firstPerson) g.firstPerson->RestoreLens(rt::Tdb::Get().ThreadContext());
     if (!g.written) return;
     *g.written = g.clean;
+    // The game places what the HUD has on the world in its next update, for the panel as it stands now.
+    if (g.panel) pinned::Set(g.clean, *g.panel, g.written);
+    g.panel.reset();
     g.written = nullptr;
 }
 
@@ -628,6 +740,7 @@ void InstallMarkerPins(const profile::Markers& markers) {
 }  // namespace
 
 #ifdef UHT_DEV_INPUT
+void SayEyes() { g.eyes->Say(); }
 void SetArmOff(bool off) {
     if (g.arm) g.arm->SetOff(off);
 }
@@ -696,6 +809,7 @@ void Install(view::Trackers& trackers, const Config& config, const profile::Prof
     if (game.markers) InstallMarkerPins(*game.markers);
     view::SetTrackingEnabled(config.enable_on_startup);
     view::SetWorldSpaceYaw(config.world_space_yaw);
+    g.eyes.emplace(*g.scene, g.headset);
     rt::AppEntries::Get().Hook({{"BeginRendering", &BeforeRendering, &AfterRendering}});
     log::Line("camera: the head pose goes on the primary camera through BeginRendering");
     const std::string earlyOff = Build([] { rt::AppEntries::Get().Hook({{"UpdateBehavior", &BeforeUpdate, nullptr}}); });

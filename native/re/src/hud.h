@@ -47,6 +47,8 @@ struct HudFrame {
     // The way the shot goes, which the reticle follows to the horizon when
     // there is no aimPoint: the game's camera's, or the gun's fire line's.
     Rot aim;
+    // The player stands inside the game, and has a mark of their own: the reticle goes off the picture.
+    bool away = false;
 };
 
 class Hud {

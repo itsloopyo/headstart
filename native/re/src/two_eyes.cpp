@@ -1,0 +1,609 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "two_eyes.h"
+
+#include <Psapi.h>
+#include <MinHook.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+
+#include <cameraunlock/logging/file_log.h>
+#include <cameraunlock/re_engine/exe.h>
+
+#include "aim_marker_overlay.h"
+#include "engine_code.h"
+#include "feature_log.h"
+#include "paths.h"
+
+namespace uht::re {
+namespace {
+
+namespace log = cameraunlock::logging;
+using Microsoft::WRL::ComPtr;
+
+// A layer is a managed object, whose first word is its class's table: the type, then its functions.
+constexpr int kDestroySlot = 6, kResizeSlot = 8, kEnabledSlot = 9, kSetupSlot = 14, kUpdateSlot = 15;
+constexpr int kSlots = 16;
+// A layer's list of its children, and how many.
+constexpr std::size_t kChildren = 0x48, kChildCount = 0x50;
+// Where a RenderOutput of type database 70 keeps what the stage reads (Resident Evil 7, whose code that fills in a scene
+// layer from it was read). What the setters write is checked against these before they are used.
+constexpr std::size_t kObject = 0x10, kRegion = 0x48, kTarget = 0xb0, kLayers = 0xb8, kLayerCount = 0xc0;
+// The settings a scene layer takes from it besides those: colour and quality, the screen's scale and the flags a camera
+// cut and a cutscene set, upscaling, and the clip plane.
+struct Span {
+    std::size_t at, size;
+};
+constexpr Span kSettings[] = {{0x30, 0x18}, {0x58, 7}, {0x60, 2}, {0x64, 8}, {0x90, 0x10}, {0xa4, 4}, {0xac, 4}};
+constexpr std::size_t kOutputBytes = 0xd0;
+// Where a resource counts who holds it, and says that it is loaded.
+constexpr std::size_t kResourceHolders = 0x28, kResourceLoaded = 0x39;
+constexpr int kDepthSlots = stereo::FramePlans::kSlots;
+// Frames in a row whose layers were not both seen before 3D goes off.
+constexpr int kMostUnseen = 120;
+
+TwoEyes* g_eyes = nullptr;
+
+using LayerFn = void* (*)(void* self, void* a, void* b, void* c);
+using ReadFn = void* (*)(void* camera, void* out, void* c, void* d);
+
+// A class's table for the layers of one eye. The engine's own starts `kBefore` bytes into a block, and its words before the
+// first say where an object's fields are.
+struct Table {
+    static constexpr std::size_t kBefore = 0x40, kBytes = 0x200;
+    int eye = 0;
+    bool off = false;
+    bool scene = false;
+    LayerFn original[kSlots]{};
+    void* was = nullptr;
+    alignas(16) std::uint8_t bytes[kBefore + kBytes]{};
+    void** Functions() { return reinterpret_cast<void**>(bytes + kBefore); }
+};
+
+// Made once for each class and eye and never freed: a layer that the engine has let go of may still be destroyed by it.
+std::vector<Table*>& Tables() {
+    static auto& tables = *new std::vector<Table*>;
+    return tables;
+}
+
+Table* TableOf(void* layer) {
+    void* const at = *static_cast<void**>(layer);
+    for (Table* t : Tables())
+        if (t->Functions() == at) return t;
+    return nullptr;
+}
+
+// The eye whose layer this thread is working on: 1 and 2.
+thread_local int t_eye = 0;
+std::atomic<int> g_seen[3];
+
+struct Frame {
+    void* camera = nullptr;
+    Mat4 view[2]{};
+    std::optional<vr::Edges> edges[2];
+};
+Frame g_frame;
+
+ReadFn g_view = nullptr, g_projection = nullptr;
+
+void* OnView(void* camera, void* out, void* c, void* d) {
+    void* const answer = g_view(camera, out, c, d);
+    if (t_eye && camera == g_frame.camera) *static_cast<Mat4*>(out) = eyes::Times(*static_cast<Mat4*>(out), g_frame.view[t_eye - 1]);
+    return answer;
+}
+
+void* OnProjection(void* camera, void* out, void* c, void* d) {
+    void* const answer = g_projection(camera, out, c, d);
+    if (t_eye && camera == g_frame.camera && g_frame.edges[t_eye - 1]) eyes::SetEdges(*static_cast<Mat4*>(out), *g_frame.edges[t_eye - 1]);
+    return answer;
+}
+
+template <int Slot>
+void* OnLayer(void* self, void* a, void* b, void* c) {
+    Table* const t = reinterpret_cast<Table*>(*static_cast<std::uint8_t**>(self) - Table::kBefore - offsetof(Table, bytes));
+    if (Slot == kUpdateSlot && t->scene) g_seen[t->eye].fetch_add(1, std::memory_order_relaxed);
+    const int before = std::exchange(t_eye, t->eye);
+    void* const answer = t->original[Slot](self, a, b, c);
+    t_eye = before;
+    return answer;
+}
+
+bool IsOff(void*) { return false; }
+
+// What the engine reads a file through, over what we hand it.
+class Bytes {
+public:
+    Bytes(const void* data, std::size_t size) : functions_(Functions()), data_(static_cast<const std::uint8_t*>(data)), size_(size) {}
+
+private:
+    static void* const* Functions() {
+        static void* const functions[16] = {
+            reinterpret_cast<void*>(&None), reinterpret_cast<void*>(&None), reinterpret_cast<void*>(&Read), reinterpret_cast<void*>(&None),
+            reinterpret_cast<void*>(&None), reinterpret_cast<void*>(&None), reinterpret_cast<void*>(&None), reinterpret_cast<void*>(&None),
+            reinterpret_cast<void*>(&None), reinterpret_cast<void*>(&None), reinterpret_cast<void*>(&None), reinterpret_cast<void*>(&None),
+            reinterpret_cast<void*>(&Size), reinterpret_cast<void*>(&None), reinterpret_cast<void*>(&None), reinterpret_cast<void*>(&None)};
+        return functions;
+    }
+    static std::size_t None(Bytes*) { return 0; }
+    static std::size_t Read(Bytes* self, void* to, std::size_t size) {
+        const std::size_t taken = std::min(size, self->size_ - self->at_);
+        std::memcpy(to, self->data_ + self->at_, taken);
+        self->at_ += taken;
+        return taken;
+    }
+    static std::size_t Size(Bytes* self) { return self->size_; }
+
+    void* const* functions_;
+    const std::uint8_t* data_;
+    std::size_t size_, at_ = 0;
+};
+
+HMODULE Self() {
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&Self), &self);
+    return self;
+}
+
+// Whether the object at `at` is one of Direct3D 12's, by whose code its table of functions is.
+bool IsDirect3D12(std::uintptr_t at) {
+    const std::optional<std::uintptr_t> table = rt::Read<std::uintptr_t>(at);
+    if (!table) return false;
+    const std::optional<std::uintptr_t> first = rt::Read<std::uintptr_t>(*table);
+    HMODULE module = nullptr;
+    if (!first || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                      reinterpret_cast<LPCWSTR>(*first), &module))
+        return false;
+    wchar_t path[MAX_PATH] = {};
+    GetModuleFileNameW(module, path, MAX_PATH);
+    const wchar_t* const name = std::wcsrchr(path, L'\\');
+    return name && _wcsnicmp(name + 1, L"d3d12", 5) == 0;
+}
+
+// The Direct3D 12 texture of that size at `at`, or null.
+ID3D12Resource* PictureAt(std::uintptr_t at, UINT64 width, UINT height) {
+    if (!IsDirect3D12(at)) return nullptr;
+    ComPtr<ID3D12Resource> r;
+    if (FAILED(reinterpret_cast<IUnknown*>(at)->QueryInterface(IID_PPV_ARGS(&r)))) return nullptr;
+    const D3D12_RESOURCE_DESC d = r->GetDesc();
+    return d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && d.Width == width && d.Height == height ? r.Get() : nullptr;
+}
+
+// The one that a resource of the engine's was made into. The resource has the engine's texture, that one a holder of
+// what Direct3D made, and the holder that: in Resident Evil 7 at 0x50, 0x98 and 0x10.
+ID3D12Resource* PictureIn(std::uintptr_t object, UINT64 width, UINT height, int deep) {
+    constexpr std::size_t kBytes[] = {0x100, 0x100, 0x40};
+    constexpr int kDeepest = 2;
+    for (std::size_t i = 8; i < kBytes[deep]; i += 8) {
+        const std::optional<std::uintptr_t> at = rt::Read<std::uintptr_t>(object + i);
+        if (!at) break;
+        if (*at < 0x10000 || *at % 8) continue;
+        ID3D12Resource* r = PictureAt(*at, width, height);
+        if (!r && deep < kDeepest) r = PictureIn(*at, width, height, deep + 1);
+        if (r) return r;
+    }
+    return nullptr;
+}
+
+// The one function that both the camera's getter `method` and a scene layer's update have their matrix from, and that
+// `other` has nothing to do with. The getter's own calls come before what those call.
+void* Source(const char* method, const char* other, std::uintptr_t update) {
+    constexpr int kDeep = 3;
+    const auto code = [](const char* name) { return reinterpret_cast<std::uintptr_t>(rt::MethodCode("via.Camera", name, 0, "via.mat4")); };
+    const std::vector<std::uintptr_t> updates = code::CallsUnder(update, 2), others = code::CallsUnder(code(other), kDeep);
+    for (int deep = 1; deep <= kDeep; ++deep) {
+        const std::vector<std::uintptr_t> found = eyes::SharedOnly(code::CallsUnder(code(method), deep), updates, others);
+        if (found.size() == 1) return reinterpret_cast<void*>(found[0]);
+        if (!found.empty()) break;
+    }
+    throw std::runtime_error("a scene layer and via.Camera." + std::string(method) + " have no one function in common");
+}
+
+const rt::Type& TypeNamed(const char* name) {
+    const rt::Type* t = rt::Tdb::Get().FindType(name);
+    if (!t) throw std::runtime_error(std::string("the type database has no ") + name);
+    return *t;
+}
+
+}  // namespace
+
+TwoEyes::TwoEyes(rt::Scene& scene, headset::Headset& headset)
+    : scene_(scene), headset_(headset),
+      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn) {
+    if (g_eyes) throw std::logic_error("a second TwoEyes");
+    g_eyes = this;
+    try {
+        Find();
+    } catch (const std::exception& e) {
+        Refuse(e.what());
+    }
+}
+
+void TwoEyes::Find() {
+    if (rt::Tdb::Get().Version() != 70) throw std::runtime_error("the engine's render layers are known for type database 70 alone");
+    outputType_ = &TypeNamed("via.render.RenderOutput");
+    sceneLayer_ = &TypeNamed("via.render.layer.Scene");
+    overlayLayer_ = &TypeNamed("via.render.layer.Overlay");
+    layerType_ = &TypeNamed("via.render.RenderLayer");
+    compositeKind_ = static_cast<std::int32_t>(rt::Tdb::Get().EnumConstant(TypeNamed("via.render.RenderOutput.OutputType"), "Composite"));
+    mainView_ = reinterpret_cast<Static>(rt::StaticMethodCode("via.SceneManager", "get_MainView", 0));
+    viewSize_ = reinterpret_cast<decltype(viewSize_)>(rt::MethodCode("via.SceneView", "get_Size", 0, "via.Size"));
+    rt::Tdb::Get().RequireFloats(TypeNamed("via.Size"), {"w", "h"}, 8);
+    create_ = reinterpret_cast<Maker>(rt::StaticMethodCode("via.GameObject", "create", 1, "via.GameObject"));
+    destroy_ = reinterpret_cast<Maker>(rt::StaticMethodCode("via.GameObject", "destroy", 1));
+    valid_ = reinterpret_cast<Asker>(rt::MethodCode("via.GameObject", "get_Valid", 0, "System.Boolean"));
+    createComponent_ = reinterpret_cast<Finder>(rt::MethodCode("via.GameObject", "createComponent", 1, "via.Component"));
+    getComponent_ = reinterpret_cast<Finder>(rt::MethodCode("via.GameObject", "getComponent", 1, "via.Component"));
+    setKind_ = reinterpret_cast<IntTaker>(rt::MethodCode("via.render.RenderOutput", "setOutputType", 1));
+    setRegion_ = reinterpret_cast<Taker>(rt::MethodCode("via.render.RenderOutput", "set_Region", 1));
+    const code::RenderTextures textures = code::FindRenderTextures();
+    textures_ = textures.type;
+    loadSlot_ = textures.loadSlot;
+}
+
+bool TwoEyes::Refused() {
+    const std::lock_guard<std::mutex> hold(lock_);
+    return !refused_.empty() || !presenter_.Failure().empty();
+}
+
+void TwoEyes::Refuse(const std::string& why) {
+    {
+        const std::lock_guard<std::mutex> hold(lock_);
+        if (!refused_.empty()) return;
+        refused_ = why;
+    }
+    headset_.CannotBe(why);
+    feature::Off("stereo", why);
+}
+
+bool TwoEyes::Wanted() { return !Refused() && presenter_.Wanted(); }
+
+void TwoEyes::Compose() {
+    if (std::exchange(composes_, true)) return;
+    view::ComposeD3D12Frames(&Compose12);
+}
+
+void TwoEyes::Write(void* at, const void* value, std::size_t size) {
+    Kept k{at, {}, size};
+    std::memcpy(k.was.data(), at, size);
+    kept_.push_back(k);
+    std::memcpy(at, value, size);
+}
+
+std::vector<void*> TwoEyes::Children(void* layer) const {
+    const auto at = reinterpret_cast<std::uintptr_t>(layer);
+    const std::optional<std::uintptr_t> list = rt::Read<std::uintptr_t>(at + kChildren);
+    const std::optional<std::uint32_t> count = rt::Read<std::uint32_t>(at + kChildCount);
+    constexpr std::uint32_t kMost = 256;
+    if (!list || !count || *count > kMost) return {};
+    std::vector<void*> children(*count);
+    if (*count && !rt::SafeRead(*list, children.data(), children.size() * sizeof(void*))) return {};
+    std::erase_if(children, [&](void* c) { return !rt::Scene::IsA(c, layerType_); });
+    return children;
+}
+
+void* TwoEyes::OutputOf(void* ctx, void* object) {
+    void* const output = getComponent_(ctx, object, scene_.RuntimeType(ctx, *outputType_));
+    return rt::Scene::Is(output, outputType_) ? output : nullptr;
+}
+
+void* TwoEyes::LayerOf(void* output) const {
+    const auto at = static_cast<std::uint8_t*>(output);
+    std::uint32_t count = 0;
+    std::uintptr_t list = 0;
+    std::memcpy(&count, at + kLayerCount, sizeof count);
+    std::memcpy(&list, at + kLayers, sizeof list);
+    if (!count || !list) return nullptr;
+    const std::optional<void*> first = rt::Read<void*>(list);
+    return first && rt::Scene::IsA(*first, layerType_) ? *first : nullptr;
+}
+
+void TwoEyes::Wrap(void* layer, int eye) {
+    void* const now = *static_cast<void**>(layer);
+    const bool off = rt::Scene::IsA(layer, overlayLayer_);
+    const Table* const has = TableOf(layer);
+    if (!has || has->eye != eye) {
+        void* const was = has ? has->was : now;
+        auto t = std::ranges::find_if(Tables(), [&](const Table* k) { return k->was == was && k->eye == eye; });
+        if (t == Tables().end()) {
+            auto* made = new Table;
+            made->eye = eye;
+            made->off = off;
+            made->scene = rt::Scene::IsA(layer, sceneLayer_);
+            made->was = was;
+            const auto from = reinterpret_cast<std::uintptr_t>(was) - Table::kBefore;
+            // The engine's table may end before ours does, and with it what can be read.
+            if (!rt::SafeRead(from, made->bytes, sizeof made->bytes) && !rt::SafeRead(from, made->bytes, Table::kBefore + kSlots * sizeof(void*)))
+                throw std::runtime_error("a render layer's table of functions does not read");
+            void** const f = made->Functions();
+            for (int i = 0; i < kSlots; ++i) made->original[i] = reinterpret_cast<LayerFn>(f[i]);
+            f[kResizeSlot] = reinterpret_cast<void*>(&OnLayer<kResizeSlot>);
+            f[kSetupSlot] = reinterpret_cast<void*>(&OnLayer<kSetupSlot>);
+            f[kUpdateSlot] = reinterpret_cast<void*>(&OnLayer<kUpdateSlot>);
+            if (off) f[kEnabledSlot] = reinterpret_cast<void*>(&IsOff);
+            Tables().push_back(made);
+            t = std::prev(Tables().end());
+        }
+        *static_cast<void**>(layer) = (*t)->Functions();
+    }
+    for (void* child : Children(layer)) Wrap(child, eye);
+}
+
+void TwoEyes::Unwrap(void* layer) {
+    if (const Table* t = TableOf(layer)) *static_cast<void**>(layer) = t->was;
+    for (void* child : Children(layer)) Unwrap(child);
+}
+
+void* TwoEyes::MakeTexture() {
+    using MakeFn = void** (*)(void* type, void** out, void* place);
+    void* made = nullptr;
+    (*static_cast<MakeFn**>(textures_))[1](textures_, &made, nullptr);
+    if (!made) throw std::runtime_error("the engine made no render texture");
+    InterlockedIncrement(reinterpret_cast<volatile LONG*>(static_cast<std::uint8_t*>(made) + kResourceHolders));
+    return made;
+}
+
+void TwoEyes::Load(void* texture, int width, int height) {
+    const auto file = eyes::RenderTexture(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), DXGI_FORMAT_R8G8B8A8_UNORM);
+    Bytes bytes(file.data(), sizeof file);
+    Bytes* stream = &bytes;
+    using LoadFn = bool (*)(void* self, Bytes** stream);
+    if (!(*static_cast<LoadFn**>(texture))[loadSlot_](texture, &stream)) throw std::runtime_error("the engine refused a render texture for the eyes");
+    static_cast<std::uint8_t*>(texture)[kResourceLoaded] = 1;
+}
+
+ID3D12Resource* TwoEyes::TargetPicture(int width, int height) const {
+    return PictureIn(reinterpret_cast<std::uintptr_t>(target_), static_cast<UINT64>(width) * 2, static_cast<UINT>(height), 0);
+}
+
+bool TwoEyes::Make(void* ctx, Extra& extra, bool hudOnly) {
+    if (extra.object) {
+        if (rt::Scene::Live(extra.object) && valid_(ctx, extra.object) && rt::Scene::Is(extra.output, outputType_)) return true;
+        extra.object = extra.output = nullptr;
+    }
+    void* const name = scene_.NewString(ctx, extra.name);
+    if (!name) return false;
+    void* const object = create_(ctx, name);
+    if (!rt::Scene::Live(object)) return false;
+    void* const output = createComponent_(ctx, object, scene_.RuntimeType(ctx, *outputType_));
+    if (!rt::Scene::Is(output, outputType_)) {
+        destroy_(ctx, object);
+        return false;
+    }
+    extra.object = object;
+    extra.output = output;
+    if (!placesChecked_) CheckPlaces(ctx, output);
+    // It lets go of it when it is destroyed.
+    InterlockedIncrement(reinterpret_cast<volatile LONG*>(static_cast<std::uint8_t*>(parked_) + kResourceHolders));
+    std::memcpy(static_cast<std::uint8_t*>(output) + kTarget, &parked_, sizeof parked_);
+    if (hudOnly) setKind_(ctx, output, compositeKind_);
+    return true;
+}
+
+void TwoEyes::Destroy(void* ctx, Extra& extra) {
+    if (extra.object && rt::Scene::Live(extra.object) && valid_(ctx, extra.object)) destroy_(ctx, extra.object);
+    extra.object = extra.output = nullptr;
+}
+
+void TwoEyes::CheckPlaces(void* ctx, void* output) {
+    alignas(16) const float region[4] = {0.125f, 0.25f, 0.625f, 0.875f};
+    setRegion_(ctx, output, const_cast<float*>(region));
+    std::uint8_t bytes[kOutputBytes];
+    if (!rt::SafeRead(reinterpret_cast<std::uintptr_t>(output), bytes, sizeof bytes)) throw std::runtime_error("a RenderOutput does not read");
+    const auto at = [&](const void* value, std::size_t size) { return eyes::OnlyPlace(bytes, {static_cast<const std::uint8_t*>(value), size}); };
+    if (at(region, sizeof region) != kRegion || at(&right_.object, sizeof(void*)) != kObject)
+        throw std::runtime_error("a RenderOutput keeps its object and region elsewhere than is known");
+    placesChecked_ = true;
+}
+
+void TwoEyes::HookCamera(void* layer) {
+    if (g_view) return;
+    const auto update = reinterpret_cast<std::uintptr_t>((*static_cast<void***>(layer))[kUpdateSlot]);
+    void* const view = Source("get_ViewMatrix", "get_ProjectionMatrix", update);
+    void* const projection = Source("get_ProjectionMatrix", "get_ViewMatrix", update);
+    if (MH_CreateHook(view, reinterpret_cast<void*>(&OnView), reinterpret_cast<void**>(&g_view)) != MH_OK ||
+        MH_CreateHook(projection, reinterpret_cast<void*>(&OnProjection), reinterpret_cast<void**>(&g_projection)) != MH_OK ||
+        MH_QueueEnableHook(view) != MH_OK || MH_QueueEnableHook(projection) != MH_OK || MH_ApplyQueued() != MH_OK)
+        throw std::runtime_error("the functions a scene layer has its camera's view and projection from could not be hooked");
+    const auto from = [](void* f) { return static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(f) - rt::Game().base); };
+    log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx", from(view), from(projection));
+}
+
+bool TwoEyes::Prepare(const Shot& shot, void* layer, int width, int height) {
+    Compose();
+    if (view::AimMarkerSettled() && !view::AimMarkerDraws()) throw std::runtime_error("the overlay that shows it did not install");
+    const std::optional<view::Renderer> renderer = view::OverlayRenderer();
+    if (!renderer) return false;
+    if (*renderer != view::Renderer::D3D12) throw std::runtime_error("the game draws with something other than Direct3D 12");
+    HookCamera(layer);
+    if (!parked_) {
+        parked_ = MakeTexture();
+        Load(parked_, 16, 16);
+        target_ = MakeTexture();
+    }
+    if (width != width_ || height != height_) {
+        split_.Unwatch();
+        watched_ = nullptr;
+        width_ = height_ = 0;
+        Load(target_, width * 2, height);
+        width_ = width;
+        height_ = height;
+        log::Line("3d: a picture of %d x %d for each eye", width, height);
+    }
+    if (!watched_) {
+        watched_ = TargetPicture(width, height);
+        if (!watched_) throw std::runtime_error("the Direct3D 12 texture of the render texture for both eyes was not found");
+        split_.Watch(watched_);
+    }
+    return Make(shot.ctx, right_, false) && Make(shot.ctx, hud_, true) && split_.Ready();
+}
+
+bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye, 2>& eyes, int slot) {
+    void* const own = OutputOf(shot.ctx, shot.object);
+    void* const left = own ? LayerOf(own) : nullptr;
+    std::uintptr_t itsTarget = 0;
+    if (own) std::memcpy(&itsTarget, static_cast<std::uint8_t*>(own) + kTarget, sizeof itsTarget);
+    // A camera the game draws into a picture of its own is not what the player sees.
+    if (!left || !rt::Scene::IsA(left, sceneLayer_) || itsTarget) {
+        Flat(shot.ctx);
+        return false;
+    }
+    const bool ready = Prepare(shot, left, width, height);
+    if (!right_.output || !hud_.output) return false;
+    auto* const main = static_cast<std::uint8_t*>(own);
+    auto* const right = static_cast<std::uint8_t*>(right_.output);
+    auto* const hud = static_cast<std::uint8_t*>(hud_.output);
+    Write(right + kObject, &shot.object, sizeof(void*));
+    Write(hud + kObject, &shot.object, sizeof(void*));
+    for (const Span& s : kSettings) std::memcpy(right + s.at, main + s.at, s.size);
+    void* const other = LayerOf(right_.output);
+    // It has none until the stage has run once with it.
+    if (!ready || !other || !LayerOf(hud_.output)) return false;
+    g_frame.camera = shot.camera;
+    for (int i = 0; i < 2; ++i) {
+        g_frame.view[i] = eyes[i].fromCamera;
+        g_frame.edges[i] = eyes[i].edges;
+    }
+    if (left_ && left_ != left && rt::Scene::Live(left_)) Unwrap(left_);
+    left_ = left;
+    Wrap(left, 1);
+    Wrap(other, 2);
+    const float leftHalf[4] = {0, 0, 0.5f, 1}, rightHalf[4] = {0.5f, 0, 1, 1}, all[4] = {0, 0, 1, 1};
+    void* const screen = nullptr;
+    Write(main + kRegion, leftHalf, sizeof leftHalf);
+    Write(main + kTarget, &target_, sizeof target_);
+    Write(right + kRegion, rightHalf, sizeof rightHalf);
+    Write(right + kTarget, &target_, sizeof target_);
+    Write(hud + kRegion, all, sizeof all);
+    Write(hud + kTarget, &screen, sizeof screen);
+    for (std::atomic<int>& s : g_seen) s.store(0, std::memory_order_relaxed);
+    slot_ = slot;
+    drawing_ = true;
+    return true;
+}
+
+bool TwoEyes::Depth(const Shot& shot, double screenM, double scaleX) {
+    if (Refused()) return false;
+    try {
+        alignas(16) float size[4] = {};
+        void* const view = mainView_(shot.ctx);
+        if (!rt::Scene::Live(view)) return false;
+        viewSize_(size, shot.ctx, view);
+        const int width = static_cast<int>(size[0]), height = static_cast<int>(size[1]);
+        if (width < 16 || height < 16) return false;
+        Compose();
+        const std::optional<stereo::Plan> plan = presenter_.Begin(screenM);
+        if (!plan) return false;
+        std::array<Eye, 2> eyes;
+        eyes[0].fromCamera = eyes::CameraToRight(0);
+        eyes[1].fromCamera = eyes::CameraToRight(static_cast<float>(stereo::Separation(plan->depth, scaleX)));
+        return Draw(shot, width, height, eyes, plan->slot);
+    } catch (const std::exception& e) {
+        Drawn();
+        Refuse(e.what());
+        return false;
+    }
+}
+
+bool TwoEyes::Inside(const Shot& shot) {
+    const vr::View* const view = headset_.Now();
+    if (!view || Refused()) return false;
+    try {
+        std::array<Eye, 2> eyes;
+        for (std::size_t i = 0; i < 2; ++i) {
+            const vr::Fov& f = view->eyes[i].fov;
+            eyes[i] = {eyes::CameraToEye(eyes::On({}, view->eyes[i].fromHead, 1)), vr::EdgesOf(f.left, f.right, f.up, f.down)};
+        }
+        const int slot = headset_.Draw();
+        const bool drawn = Draw(shot, static_cast<int>(view->width), static_cast<int>(view->height), eyes, kDepthSlots + slot);
+        if (!drawn) headset_.Drop(slot);
+        return drawn;
+    } catch (const std::exception& e) {
+        Drawn();
+        Refuse(e.what());
+        return false;
+    }
+}
+
+void TwoEyes::Flat(void* ctx) {
+    if (left_ && rt::Scene::Live(left_)) Unwrap(left_);
+    left_ = nullptr;
+    Destroy(ctx, right_);
+    Destroy(ctx, hud_);
+}
+
+void TwoEyes::Drawn() {
+    for (auto k = kept_.rbegin(); k != kept_.rend(); ++k) std::memcpy(k->at, k->was.data(), k->size);
+    kept_.clear();
+    if (!std::exchange(drawing_, false)) return;
+    if (g_seen[1].load(std::memory_order_relaxed) && g_seen[2].load(std::memory_order_relaxed)) {
+        unseen_ = 0;
+        split_.Drew(slot_);
+        if (!std::exchange(saidDrawn_, true)) log::Line("3d: a frame was drawn with a scene layer for each eye");
+    } else if (++unseen_ == kMostUnseen) {
+        Refuse("the engine did not draw both eyes' scene layers");
+    }
+}
+
+void TwoEyes::AimAt(float x, float y, double distance) {
+    if (drawing_ && slot_ < kDepthSlots) presenter_.AimAt(slot_, x, y, distance);
+}
+
+void TwoEyes::MarkAt(const std::array<vr::Mark, 2>& marks) {
+    if (drawing_ && slot_ >= kDepthSlots) headset_.MarkAt(slot_ - kDepthSlots, marks);
+}
+
+bool TwoEyes::Compose12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) {
+    return g_eyes->Present12(device, queue, screen, mark);
+}
+
+bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) {
+    static constexpr view::Follow12 kFollow = {[](ID3D12CommandQueue* q, UINT count, ID3D12CommandList* const* lists) { g_eyes->split_.Submitted(q, count, lists); },
+                                               [](ID3D12Resource* next, ID3D12CommandQueue* q) { g_eyes->split_.Presented(next, q); }};
+    std::optional<stereo::Pictures12> frame;
+    // The game thread may change it meanwhile.
+    const bool up = headset_.Up();
+    // Both hand their pictures to HeadStart by the same name.
+    if (up && !headset_.Shows()) {
+        presenter12_.Release();
+        split_.ShownBy(headset_);
+    }
+    try {
+        frame = split_.Presenting(device, queue, screen);
+        view::FollowD3D12(split_.Watches() ? &kFollow : nullptr);
+    } catch (const std::exception& e) {
+        Refuse(e.what());
+    }
+    if (up) {
+        if (frame && frame->slot < kDepthSlots) headset_.ClearEyes(frame->eyes, frame->eyesState, frame->drawnOn);
+        else headset_.Show(device, queue, screen, frame, frame ? std::optional(frame->slot - kDepthSlots) : std::nullopt);
+        return true;
+    }
+    if (frame && frame->slot >= kDepthSlots) {
+        // Drawn for the headset as VR went down, so the presenter has no plan for it.
+        headset_.ClearEyes(frame->eyes, frame->eyesState, frame->drawnOn);
+        return true;
+    }
+    if (headset_.Shows()) {
+        split_.ShownBy(presenter12_);
+        headset_.Down();
+    }
+    if (!frame && Refused()) {
+        presenter12_.Release();
+        return false;
+    }
+    return presenter12_.Present(device, queue, screen, mark, frame);
+}
+
+#ifdef UHT_DEV_INPUT
+void TwoEyes::Say() {
+    log::Line("dev: eyes: drawing slot %d, seen %d and %d, target %p of %d x %d, right %p with layer %p, hud %p with layer %p, ready %d, lost %s", slot_,
+              g_seen[1].load(), g_seen[2].load(), static_cast<void*>(watched_), width_, height_, right_.output, right_.output ? LayerOf(right_.output) : nullptr,
+              hud_.output, hud_.output ? LayerOf(hud_.output) : nullptr, split_.Ready(), split_.Lost() ? split_.Lost() : "no");
+}
+#endif
+
+}  // namespace uht::re

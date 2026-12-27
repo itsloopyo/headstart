@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include <cameraunlock/diagnostics/crash_handler.h>
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/memory/safe_memory.h>
 #include <cameraunlock/re_engine/app_entries.h>
@@ -681,6 +682,89 @@ void Guis(void* ctx, rt::Scene& scene, const std::string& verb, const std::strin
     LogLines(verb + " " + rest + " (" + std::to_string(n) + " GUIs):" + out);
 }
 
+// `call [name=]Type.Method args...` and `raw [name=]rva args...`: any method, or
+// any code of the game's, on the game's thread. An argument is a number, $name
+// (an earlier answer), t:Type (its System.Type), v:1,2,3,4 (floats, by
+// address), f:1.5 (a float, third argument only) or o:n (room for n bytes,
+// printed after as floats). `ctx` is the thread's context, put first by call.
+std::uintptr_t GuardedCall(void* fn, const std::uintptr_t* a, bool floating, float f) {
+    using Ints = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+    using OneFloat = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t, float);
+    __try {
+        return floating ? reinterpret_cast<OneFloat>(fn)(a[0], a[1], f) : reinterpret_cast<Ints>(fn)(a[0], a[1], a[2], a[3], a[4], a[5]);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0xDEADDEADDEADDEAD;
+    }
+}
+
+void CallAny(void* ctx, rt::Scene& scene, const std::string& verb, const std::string& rest) {
+    static std::map<std::string, std::uintptr_t> names;
+    std::vector<std::string> words;
+    for (std::size_t at = 0; at < rest.size();) {
+        const std::size_t end = std::min(rest.find(' ', at), rest.size());
+        if (end > at) words.push_back(rest.substr(at, end - at));
+        at = end + 1;
+    }
+    if (words.empty()) throw std::runtime_error("nothing to call");
+    std::string keep, what = words[0];
+    if (const std::size_t eq = what.find('='); eq != std::string::npos) keep = what.substr(0, eq), what = what.substr(eq + 1);
+    std::uintptr_t a[8] = {};
+    std::size_t n = 0;
+    void* fn = nullptr;
+    if (verb == "raw") {
+        fn = reinterpret_cast<void*>(rt::Game().base + std::strtoull(what.c_str(), nullptr, 16));
+    } else {
+        const std::size_t dot = what.rfind('.');
+        std::string method = what.substr(dot + 1);
+        int params = -1;
+        if (const std::size_t slash = method.find('/'); slash != std::string::npos) {
+            params = std::atoi(method.c_str() + slash + 1);
+            method.resize(slash);
+        }
+        fn = rt::Tdb::Get().FindMethod(KnownType(what.substr(0, dot)), method, params).fn;
+        if (!fn) throw std::runtime_error("no code for " + what);
+        a[n++] = reinterpret_cast<std::uintptr_t>(ctx);
+    }
+    alignas(16) static std::uint8_t room[8][512];
+    float f = 0;
+    bool floating = false;
+    int out = -1, outBytes = 0;
+    for (std::size_t w = 1; w < words.size() && n < 6; ++w, ++n) {
+        const std::string& t = words[w];
+        if (t[0] == '$') {
+            a[n] = names[t.substr(1)];
+        } else if (t.rfind("t:", 0) == 0) {
+            a[n] = reinterpret_cast<std::uintptr_t>(scene.RuntimeType(ctx, KnownType(t.substr(2))));
+        } else if (t.rfind("v:", 0) == 0) {
+            float* to = reinterpret_cast<float*>(room[n]);
+            for (const char* c = t.c_str() + 2; *c;) {
+                char* end = nullptr;
+                *to++ = std::strtof(c, &end);
+                c = *end ? end + 1 : end;
+            }
+            a[n] = reinterpret_cast<std::uintptr_t>(room[n]);
+        } else if (t.rfind("f:", 0) == 0) {
+            floating = true;
+            f = std::strtof(t.c_str() + 2, nullptr);
+        } else if (t.rfind("o:", 0) == 0) {
+            out = static_cast<int>(n);
+            outBytes = std::atoi(t.c_str() + 2);
+            std::memset(room[n], 0, sizeof room[n]);
+            a[n] = reinterpret_cast<std::uintptr_t>(room[n]);
+        } else {
+            a[n] = std::strtoull(t.c_str(), nullptr, 0);
+        }
+    }
+    // A struct comes back through a pointer passed before the context.
+    if (verb == "call" && out == 1) std::swap(a[0], a[1]);
+    const std::uintptr_t answer = GuardedCall(fn, a, floating, f);
+    if (!keep.empty()) names[keep] = answer;
+    std::string said = verb + " " + rest + " -> " + Hex(answer);
+    if (out >= 0)
+        for (int i = 0; i < outBytes / 4; ++i) said += (i % 4 ? " " : "\n  ") + std::to_string(reinterpret_cast<float*>(room[out])[i]);
+    LogLines(said);
+}
+
 void Command(void* ctx, rt::Scene& scene, const std::string& line) {
     const std::size_t space = line.find(' ');
     const std::string verb = line.substr(0, space);
@@ -708,12 +792,14 @@ void Command(void* ctx, rt::Scene& scene, const std::string& line) {
         LogLines("lensmap " + rest);
         return;
     }
+    if (verb == "eyes") return camera::SayEyes();
     if (verb == "write") return WriteTypes(rest);
     if (verb == "pins") {
         if (rest == "on" || rest == "off") return pinned::Enable(rest == "on");
         if (rest.rfind("add ", 0) == 0) return pinned::Install({rest.substr(4)});
         return pinned::Report();
     }
+    if (verb == "call" || verb == "raw") return CallAny(ctx, scene, verb, rest);
     if (verb == "calls") return CallsOf(rest);
     if (verb == "stages") return Stages();
     if (verb == "enum") return Enum(rest);
@@ -750,7 +836,10 @@ void RunConsoleFile(void* ctx, rt::Scene& scene) {
 
 }  // namespace
 
-void Start(const std::wstring& dir) { g_dir = dir; }
+void Start(const std::wstring& dir) {
+    g_dir = dir;
+    ::cameraunlock::diagnostics::InstallCrashHandler();
+}
 
 std::string CodeName(std::uintptr_t at) {
     const std::vector<Code>& index = CodeIndex();

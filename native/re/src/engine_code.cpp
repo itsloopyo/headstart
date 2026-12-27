@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "engine_code.h"
+
+#include <Windows.h>
+#include <hde/hde64.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <optional>
+#include <stdexcept>
+#include <string>
+
+#include <cameraunlock/re_engine/exe.h>
+
+#include "rt/rt.h"
+
+namespace uht::re::code {
+namespace {
+
+struct Unwind {
+    std::uint8_t versionAndFlags, prolog, codes, frame;
+};
+
+// The entry a chained one goes on from, or null for one that begins a function.
+const RUNTIME_FUNCTION* ParentOf(std::uintptr_t image, const RUNTIME_FUNCTION& f) {
+    const std::uintptr_t at = image + f.UnwindData;
+    const std::optional<Unwind> u = rt::Read<Unwind>(at);
+    if (!u || !((u->versionAndFlags >> 3) & UNW_FLAG_CHAININFO)) return nullptr;
+    const auto chained = rt::Read<RUNTIME_FUNCTION>(at + sizeof(Unwind) + ((u->codes + 1u) & ~1u) * 2);
+    if (!chained) return nullptr;
+    DWORD64 base = 0;
+    return RtlLookupFunctionEntry(image + chained->BeginAddress, &base, nullptr);
+}
+
+const RUNTIME_FUNCTION* EntryOf(std::uintptr_t at, std::uintptr_t& image) {
+    DWORD64 base = 0;
+    const RUNTIME_FUNCTION* f = RtlLookupFunctionEntry(at, &base, nullptr);
+    image = base;
+    constexpr int kMostParts = 16;
+    for (int i = 0; f && i < kMostParts; ++i) {
+        const RUNTIME_FUNCTION* parent = ParentOf(image, *f);
+        if (!parent || parent == f) break;
+        f = parent;
+    }
+    return f;
+}
+
+struct Part {
+    std::uintptr_t from, to;
+};
+
+// Compilers split a function into parts, each with an entry of its own that names the one before it.
+std::vector<Part> PartsOf(std::uintptr_t function) {
+    std::uintptr_t image = 0;
+    const RUNTIME_FUNCTION* f = EntryOf(function, image);
+    if (!f) {
+        // A leaf ends at its first return or jump, which CallsOf stops at.
+        constexpr std::size_t kLeaf = 0x100;
+        return {{function, function + kLeaf}};
+    }
+    std::vector<Part> parts{{image + f->BeginAddress, image + f->EndAddress}};
+    for (const RUNTIME_FUNCTION* next = f + 1;; ++next) {
+        const auto entry = rt::Read<RUNTIME_FUNCTION>(reinterpret_cast<std::uintptr_t>(next));
+        if (!entry || !entry->BeginAddress || !ParentOf(image, *next)) break;
+        std::uintptr_t same = 0;
+        if (EntryOf(image + entry->BeginAddress, same) != f) break;
+        parts.push_back({image + entry->BeginAddress, image + entry->EndAddress});
+    }
+    return parts;
+}
+
+std::string PointerPattern(std::uintptr_t to) {
+    std::string pattern;
+    for (int i = 0; i < 8; ++i) {
+        char byte[4];
+        std::snprintf(byte, sizeof byte, "%02X ", static_cast<unsigned>(to >> (8 * i) & 0xFF));
+        pattern += byte;
+    }
+    pattern.pop_back();
+    return pattern;
+}
+
+}  // namespace
+
+std::uintptr_t FunctionAt(std::uintptr_t at) {
+    std::uintptr_t image = 0;
+    const RUNTIME_FUNCTION* f = EntryOf(at, image);
+    return f ? image + f->BeginAddress : at;
+}
+
+std::vector<std::uintptr_t> CallsOf(std::uintptr_t function) {
+    std::vector<std::uintptr_t> out;
+    const std::vector<Part> parts = PartsOf(function);
+    const auto inside = [&](std::uintptr_t at) { return std::ranges::any_of(parts, [&](const Part& p) { return at >= p.from && at < p.to; }); };
+    std::uintptr_t image = 0;
+    const bool leaf = !EntryOf(function, image);
+    for (const Part& part : parts) {
+        // hde64 reads up to fifteen bytes whatever the instruction's length.
+        std::vector<std::uint8_t> bytes(part.to - part.from + 15);
+        if (!rt::SafeRead(part.from, bytes.data(), bytes.size())) continue;
+        for (std::size_t i = 0; i < part.to - part.from;) {
+            hde64s hs;
+            const unsigned length = hde64_disasm(&bytes[i], &hs);
+            if (hs.flags & F_ERROR) break;
+            if (hs.opcode == 0xE8 || hs.opcode == 0xE9) {
+                const std::uintptr_t to = part.from + i + length + static_cast<std::int32_t>(hs.imm.imm32);
+                if (rt::Game().Contains(to) && !inside(to)) out.push_back(to);
+            }
+            if (leaf && (hs.opcode == 0xC3 || hs.opcode == 0xE9)) break;
+            i += length;
+        }
+    }
+    return out;
+}
+
+std::vector<std::uintptr_t> CallsUnder(std::uintptr_t function, int deep) {
+    std::vector<std::uintptr_t> all = CallsOf(function);
+    std::vector<std::uintptr_t> level = all;
+    for (int i = 1; i < deep; ++i) {
+        std::vector<std::uintptr_t> next;
+        for (const std::uintptr_t f : level)
+            for (const std::uintptr_t called : CallsOf(f))
+                if (!std::ranges::count(all, called)) all.push_back(called), next.push_back(called);
+        level = std::move(next);
+    }
+    return all;
+}
+
+RenderTextures FindRenderTextures() {
+    // cmp dword ptr [reg], 'RTEX'
+    std::optional<std::uintptr_t> loader;
+    for (const std::uintptr_t at : rt::ScanAll("81 ? 52 54 45 58")) {
+        const std::uintptr_t f = FunctionAt(at);
+        if (f == at) continue;
+        // The version it reads, compared right after: cmp dword ptr [reg + 4], 5.
+        std::uint8_t after[32] = {};
+        if (!rt::SafeRead(at, after, sizeof after)) continue;
+        bool reads = false;
+        for (std::size_t i = 6; i + 4 <= sizeof after; ++i) reads |= after[i] == 0x83 && after[i + 2] == 4 && after[i + 3] == 5;
+        if (!reads) throw std::runtime_error("the engine's render textures are not read by version 5");
+        if (loader && *loader != f) throw std::runtime_error("more than one function reads the engine's render textures");
+        loader = f;
+    }
+    if (!loader) throw std::runtime_error("no function that reads the engine's render textures was found");
+    std::optional<RenderTextures> found;
+    for (const std::uintptr_t at : rt::ScanAll(PointerPattern(*loader))) {
+        // A resource's table of functions: its fourth answers its type (mov rax, [rip + type]; ret) and its eighth loads it.
+        constexpr int kTypeSlot = 3, kLoadSlot = 7;
+        const std::optional<std::uintptr_t> getter = rt::Read<std::uintptr_t>(at - (kLoadSlot - kTypeSlot) * sizeof(void*));
+        std::uint8_t code[8] = {};
+        if (!getter || !rt::Game().Contains(*getter) || !rt::SafeRead(*getter, code, sizeof code)) continue;
+        if (code[0] != 0x48 || code[1] != 0x8B || code[2] != 0x05 || code[7] != 0xC3) continue;
+        const std::optional<void*> type = rt::Read<void*>(rt::RipTarget(*getter + 3));
+        if (!type || !*type) throw std::runtime_error("the engine has not made its type of render textures");
+        if (found) throw std::runtime_error("more than one class loads the engine's render textures");
+        found = RenderTextures{*type, kLoadSlot};
+    }
+    if (!found) throw std::runtime_error("the engine's class of render textures was not found");
+    return *found;
+}
+
+}  // namespace uht::re::code

@@ -418,7 +418,8 @@ bool Hud::PlaceReticle(void* ctx, Group& g, Element& e, const HudFrame& f, float
     // player's own arm reports, says nothing about where the shot goes.
     std::optional<view::marker::Slope> aim = f.aimPoint ? view::marker::PointInView(f.drawnEye, f.drawn, *f.aimPoint) : std::nullopt;
     if (!aim) aim = view::marker::AimInView(f.aim, f.drawn);
-    const view::marker::Pixel p = aim ? Lensed(ctx, view::marker::OnScreen(*aim, lens, w, h), w, h) : view::marker::Pixel{cx, cy};
+    const view::marker::Pixel p = f.away ? view::marker::Pixel{w * 10.0, h * 10.0}
+                                  : aim ? Lensed(ctx, view::marker::OnScreen(*aim, lens, w, h), w, h) : view::marker::Pixel{cx, cy};
 #ifdef UHT_DEV_INPUT
     if (reticleProbe && aim) {
         reticleProbe = false;

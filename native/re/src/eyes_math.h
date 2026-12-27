@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "re_frame.h"
+#include "vr/vr_publisher_d3d11.h"
+#include "vr/vr_view.h"
+
+// Where each eye of a player is, for an engine whose matrices take row vectors (re_frame.h). Its axes are OpenXR's:
+// x to the right, y up and z back, in metres.
+namespace uht::re::eyes {
+
+Mat4 Times(const Mat4& a, const Mat4& b);
+
+struct Placed {
+    std::array<float, 3> at{};
+    vr::Quat turn{0, 0, 0, 1};
+};
+
+// `child` is given from `parent`, `scale` engine metres for each of the player's.
+Placed On(const Placed& parent, const vr::Pose& child, float scale);
+// The camera's world matrix there, and back.
+Mat4 World(const Placed& p);
+Placed PlacedAt(const Mat4& world);
+
+// What a camera's view matrix is multiplied by to be an eye's, whose pose is given from the camera.
+Mat4 CameraToEye(const Placed& eye);
+// The same for one that is only `right` metres to the camera's right.
+Mat4 CameraToRight(float right);
+
+// The clean camera with neither its pitch nor its roll, for a body that goes on facing `previousBack` until the aim
+// leaves the headset's picture. `back` is what to hand in as that for the next frame.
+struct Body {
+    vr::Quat level{0, 0, 0, 1};
+    vr::Vec back{};
+};
+Body BodyOf(const vr::Quat& clean, vr::AimLimits limits, const vr::Vec& previousBack);
+
+// Gives a perspective projection the edges of an eye's picture. Its near and far planes stay.
+void SetEdges(Mat4& projection, const vr::Edges& edges);
+
+// The camera that sees a point of the world where a player does through the HUD's panel, for a HUD that places its marks
+// with the game's own projection, whose first two scales are `scaleX` and `scaleY`. `level` is where the player stands
+// and which way they face, and `head` where their head is in the world. Its axes are neither of length 1 nor square to
+// one another, as the panel is not in the middle of what the head sees.
+Mat4 PanelCamera(const Placed& level, const std::array<float, 4>& panel, const std::array<float, 3>& head, float scale, float scaleX, float scaleY);
+
+// Where an eye sees `point`: how far to the right and up, one unit ahead of it. Not seen behind it.
+vr::Mark MarkOn(const Placed& eye, const std::array<float, 3>& point);
+// Both eyes' marks for an aim from `from` along `direction` (of length 1) that meets something `along` metres off.
+std::array<vr::Mark, 2> AimMarks(const std::array<Placed, 2>& eyes, const std::array<float, 3>& from, const std::array<float, 3>& direction,
+                                 float along, float scale, vr::AimDepth& depth, double nowMs);
+
+// The one place in `bytes`, looked for every four of them, that holds `value`. Nothing for none or for more than one.
+std::optional<std::size_t> OnlyPlace(std::span<const std::uint8_t> bytes, std::span<const std::uint8_t> value);
+
+// A render texture of the engine's (.rtex, version 5) that is drawn into and sampled: `width` by `height`, one mip.
+std::array<std::uint32_t, 16> RenderTexture(std::uint32_t width, std::uint32_t height, std::uint32_t dxgiFormat);
+
+// The functions of `one` that `with` calls too and `other` does not, each once.
+std::vector<std::uintptr_t> SharedOnly(std::span<const std::uintptr_t> one, std::span<const std::uintptr_t> with, std::span<const std::uintptr_t> other);
+
+}  // namespace uht::re::eyes
