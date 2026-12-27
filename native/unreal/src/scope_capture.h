@@ -26,6 +26,9 @@ namespace uht::eyes {
 std::vector<std::uintptr_t> HeldBy(std::uintptr_t pawn, std::uintptr_t root, const std::function<std::vector<std::uintptr_t>(std::uintptr_t)>& attachedTo,
                                    const std::function<std::uintptr_t(std::uintptr_t)>& outerOf, const std::function<bool(std::uintptr_t)>& isActor);
 
+// The player's own view is drawn at the engine's DisplayGamma, which a game's gamma slider sets, and a render target at its own.
+void FollowGamma(std::uintptr_t engine, std::int32_t displayGamma, std::uintptr_t target, std::int32_t targetGamma);
+
 // Has Unreal 4 and 5 draw what a player who stands inside the game sees in a scope (vr_glass.h), by a SceneCapture2D of our own:
 // one more view, drawn into a render target as the engine draws a monitor in the world. It is drawn when Draw is called and at no
 // other time. Game thread only.
@@ -37,8 +40,8 @@ public:
     // Whether the capture is in the world and draws into the render target Into was given last. Both go with their level.
     bool Stands() const;
     // Puts one into `pawn`'s world, which draws into `target`, a TextureRenderTarget2D, and keeps that from the engine's
-    // garbage collection. False when the engine makes none, as while a level goes.
-    bool Make(std::uintptr_t pawn, std::uintptr_t target);
+    // garbage collection. False when the engine makes none, as while a level goes. `engine` is the game's UEngine.
+    bool Make(std::uintptr_t pawn, std::uintptr_t target, std::uintptr_t engine);
 
     // Takes the capture out of the world.
     void LetGo();
@@ -67,8 +70,8 @@ private:
     std::uintptr_t capture_ = 0, unhide_ = 0, destroy_ = 0;  // functions that take nothing
     std::size_t transform_;
     bool alsoChildActors_ = false;  // hide_ takes bIncludeFromChildActors
-    std::uintptr_t statics_ = 0, class_ = 0, actorClass_ = 0;
-    std::int32_t component_ = 0, target_ = 0, fov_ = 0, source_ = 0, gamma_ = 0, settings_ = 0, weight_ = 0;
+    std::uintptr_t statics_ = 0, class_ = 0, actorClass_ = 0, engineClass_ = 0, engine_ = 0;
+    std::int32_t component_ = 0, target_ = 0, fov_ = 0, source_ = 0, gamma_ = 0, engineGamma_ = 0, settings_ = 0, weight_ = 0;
     std::int32_t root_ = 0, attached_ = 0;
     std::uint8_t finalColour_ = 0;
     first_person::Flag everyFrame_, onMovement_, persists_;

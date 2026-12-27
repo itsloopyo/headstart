@@ -525,7 +525,7 @@ bool Stereo::ReadyScope(std::uintptr_t pawn, int pixels) {
             if (scopeRests_ > 0 && scopeRests_--) return false;
             scopeRests_ = 100;
             const std::uintptr_t object = pawn ? NewTarget(client_, pixels, pixels, format_) : 0;
-            if (!object || !scope_->Make(pawn, object)) return false;
+            if (!object || !scope_->Make(pawn, object, d_.objects.Outer(player_))) return false;
             scopeRests_ = 0;
             glass_ = {object, ReadAt<std::int32_t>(object + cu::kUObjectIndex), pixels, pixels};
         }

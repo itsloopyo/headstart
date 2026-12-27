@@ -1901,6 +1901,18 @@ void TestHeldBy() {
     CHECK((eyes::HeldBy(kPawn, 0, attachedTo, outerOf, isActor) == std::vector<std::uintptr_t>{kPawn}));
 }
 
+// A game's gamma slider at 2.78 left a scope at 2.2, and so darker than what was round it.
+void TestScopeGamma() {
+    std::printf("-- the gamma of what is seen in a scope\n");
+    std::array<float, 4> engine{0, 2.78f, 0, 0}, target{7, 7, 0, 7};
+    const auto at = [](const std::array<float, 4>& o) { return reinterpret_cast<std::uintptr_t>(o.data()); };
+    eyes::FollowGamma(at(engine), 4, at(target), 8);
+    CHECK((target == std::array<float, 4>{7, 7, 2.78f, 7}));
+    engine[1] = 1.9f;  // moved while the scope is up
+    eyes::FollowGamma(at(engine), 4, at(target), 8);
+    CHECK((target == std::array<float, 4>{7, 7, 1.9f, 7}));
+}
+
 // [stereo] without: what is named, with what is attached to it, is in the player's list and comes out of it again.
 void TestLeftOut() {
     std::printf("-- what is left out of 3D\n");
@@ -4962,6 +4974,7 @@ int main() {
     Run("TestEffects", [] { TestEffects(); });
     Run("TestViewSettings", [] { TestViewSettings(); });
     Run("TestHeldBy", [] { TestHeldBy(); });
+    Run("TestScopeGamma", [] { TestScopeGamma(); });
     Run("TestLeftOut", [] { TestLeftOut(); });
     Run("TestAbsentProfile", [] { TestAbsentProfile(); });
     Run("TestNewProfileKeys", [] { TestNewProfileKeys(); });

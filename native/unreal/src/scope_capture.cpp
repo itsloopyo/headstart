@@ -25,8 +25,6 @@ constexpr std::uint8_t kAlwaysSpawn = 1;
 // A capture's exposure settles from what it last was over seconds. A cut makes it jump to what it measures.
 constexpr int kFreshFrames = 8;
 constexpr std::int32_t kMostChildren = 256;
-// What a monitor shows. At 0, which it comes with, the engine stores linear light in it.
-constexpr float kDisplayGamma = 2.2f;
 
 template <class T>
 T& At(std::uintptr_t object, std::int32_t offset) {
@@ -82,6 +80,8 @@ ScopeCapture::ScopeCapture(const ue::Discovery& discovery, const cu::Reflection&
     if (!own || !cameras || own->size != cameras->size) throw std::runtime_error("SceneCaptureComponent2D has no PostProcessSettings as a camera has them");
     settings_ = own->offset;
     look_.emplace(refl, settings);
+    engineClass_ = object("/Script/Engine.Engine");
+    engineGamma_ = offset(engineClass_, "DisplayGamma", 4);
     gamma_ = offset(object("/Script/Engine.TextureRenderTarget2D"), "TargetGamma", 4);
     root_ = offset(actorClass_, "RootComponent", kObject);
     attached_ = offset(object("/Script/Engine.SceneComponent"), "AttachChildren", 16);
@@ -108,8 +108,9 @@ bool ScopeCapture::Live(const Ref& r) const { return r.object && cu::Live(d_.obj
 
 bool ScopeCapture::Stands() const { return Live(actor_) && Live(capturing_) && Live(into_); }
 
-bool ScopeCapture::Make(std::uintptr_t pawn, std::uintptr_t target) {
-    At<float>(target, gamma_) = kDisplayGamma;
+bool ScopeCapture::Make(std::uintptr_t pawn, std::uintptr_t target, std::uintptr_t engine) {
+    if (!refl_.IsA(d_.objects.Class(engine), engineClass_)) throw std::runtime_error("the player's outer is " + d_.objects.PathName(engine) + ", which is no engine");
+    engine_ = engine;
     into_ = RefTo(target);
     if (Live(actor_) && Live(capturing_)) {
         At<std::uintptr_t>(capturing_.object, target_) = target;
@@ -190,6 +191,10 @@ void ScopeCapture::HideHeld(std::uintptr_t pawn) {
         Hide(actor);
 }
 
+void FollowGamma(std::uintptr_t engine, std::int32_t displayGamma, std::uintptr_t target, std::int32_t targetGamma) {
+    At<float>(target, targetGamma) = At<float>(engine, displayGamma);
+}
+
 void ScopeCapture::LetGo() {
     if (Live(actor_)) Call(actor_.object, destroy_);
     actor_ = capturing_ = into_ = {};
@@ -215,6 +220,7 @@ void ScopeCapture::Draw(std::uintptr_t pawn, const cu::FVector& from, const cu::
     if (first) fresh_ = kFreshFrames;
     Call(component, unhide_);
     if (pawn) HideHeld(pawn);
+    FollowGamma(engine_, engineGamma_, into_.object, gamma_);
     if (cut_) cut_->Set(component, fresh_ > 0);
     if (fresh_ > 0) --fresh_;
     At<float>(component, fov_) = fovDeg;
