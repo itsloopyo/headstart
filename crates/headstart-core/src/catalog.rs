@@ -91,6 +91,8 @@ struct ProfileGame {
     /// `[game] seen_in`: see [`CatalogGame::seen_in`].
     #[serde(default)]
     seen_in: Vec<SeenIn>,
+    /// `[game] stereo_args`: see [`CatalogGame::stereo_args`].
+    stereo_args: Option<Vec<String>>,
     /// `[game] gamesdb`: the game's id in GOG's games database (gamesdb.gog.com), which finds
     /// its box art when no store id does.
     gamesdb: Option<u64>,
@@ -195,6 +197,11 @@ pub struct CatalogGame {
     /// `[game] seen_in`: what the game has been seen working in, in play. With 3D or VR on, the
     /// Games page lists only the games that have it.
     pub seen_in: Vec<SeenIn>,
+    /// `[game] stereo_args`: what Play starts the game's executable with while 3D or VR is on, for a
+    /// game that asks the player at its start what to draw with, and can be started with a renderer
+    /// the backend has no second eye for.
+    #[serde(skip)]
+    pub stereo_args: Option<Vec<String>>,
     /// The id of the catalog package that is this game's head tracking, for a game Headstart's
     /// catalog lists rather than a profile. Such a game has no profile file and no settings
     /// Headstart edits: the package keeps its own.
@@ -301,6 +308,17 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
     let refused = refused_anticheat(&anticheat);
     let exes: Vec<String> = game.exe.into_iter().chain(game.also_exe).collect();
     check_starts(source, game.no_anticheat.as_ref(), game.direct_start.as_ref(), refused, &exes)?;
+    if let Some(args) = &game.stereo_args {
+        if args.is_empty() || args.iter().any(|a| a.trim().is_empty()) {
+            return Err(format!("{source}: [game] stereo_args must be what the game is started with in 3D and VR"));
+        }
+        if game.stores.steam.is_none() || exes.len() != 1 {
+            return Err(format!("{source}: [game] stereo_args is for a game with a steam id and one exe, which is what Play starts"));
+        }
+        if refused.is_some() || game.no_anticheat.is_some() || game.direct_start.is_some() {
+            return Err(format!("{source}: [game] stereo_args is for a game that Steam starts by itself, and this one has a launcher or anti-cheat to go around"));
+        }
+    }
     let online_key = if game.online_mode.is_some() { "online_mode" } else { "online_warning" };
     let online_warning = match (game.online_warning, game.online_mode) {
         (Some(why), _) => Some(OnlineWarning::MayBan { why, advice: game.online_advice }),
@@ -333,6 +351,7 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
         online_warning,
         stereo_off,
         seen_in: game.seen_in,
+        stereo_args: game.stereo_args,
         ..CatalogGame::default()
     })
 }
@@ -886,6 +905,24 @@ evidence = "the launcher stops with Initialization error"
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nsteam = \"220\"\n").unwrap_err().starts_with("x.toml: "));
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nsteam = 0\n").unwrap_err().contains("steam must be"));
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nubisoft = 0\n").unwrap_err().contains("ubisoft must be"));
+    }
+
+    #[test]
+    fn a_profile_says_what_its_game_is_started_with_in_3d() {
+        let read = |keys: &str| parse_profile("x.toml", &format!("[game]\nname = \"A\"\n{keys}")).map(|g| g.stereo_args);
+        let whole = "exe = \"A.exe\"\nsteam = 5\n";
+        assert_eq!(read(whole), Ok(None));
+        assert_eq!(read(&format!("{whole}stereo_args = [\"-force-d3d11\"]\n")), Ok(Some(vec!["-force-d3d11".to_string()])));
+        for (keys, why) in [
+            (format!("{whole}stereo_args = []\n"), "must be what"),
+            (format!("{whole}stereo_args = [\" \"]\n"), "must be what"),
+            ("exe = \"A.exe\"\nstereo_args = [\"-x\"]\n".to_string(), "a steam id and one exe"),
+            (format!("{whole}also_exe = [\"B.exe\"]\nstereo_args = [\"-x\"]\n"), "a steam id and one exe"),
+            (format!("{whole}anticheat = [\"eac\"]\nstereo_args = [\"-x\"]\n"), "to go around"),
+        ] {
+            let e = read(&keys).unwrap_err();
+            assert!(e.contains(why), "{keys}: {e}");
+        }
     }
 
     #[test]

@@ -301,10 +301,10 @@ void ReadGame(Reader& r, const char* engine, std::string& name, std::vector<std:
     // The store ids, gamesdb and [game.direct_start] are Headstart's, for starting the game and
     // finding its box art, local_players is Headstart's account of the players on one PC
     // (crates/headstart-core/src/catalog/declaration.rs), seen_in has the Games page list the game with 3D or
-    // VR on, and online_warning, online_advice and online_mode are the warning
+    // VR on, stereo_args is what Play starts it with then, and online_warning, online_advice and online_mode are the warning
     // Headstart shows before it loads (src-tauri/src/online.rs); no backend has a use for them,
     // and Headstart checks the table's keys.
-    for (const char* key : {"steam", "epic", "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "seen_in", "online_warning", "online_advice", "online_mode"})
+    for (const char* key : {"steam", "epic", "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "seen_in", "stereo_args", "online_warning", "online_advice", "online_mode"})
         r.Node(*game, key);
     if (const auto e = r.String(*game, "engine"); e && *e != engine)
         r.Fail("[game] engine is " + *e + ", and this is the " + engine + " backend");

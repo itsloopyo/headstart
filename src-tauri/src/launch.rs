@@ -260,7 +260,7 @@ pub fn start(app: &AppHandle, key: &str, attach: bool, accepted: (bool, bool)) -
     }
     // The wait for the game counts from its start, not from the click a download followed.
     let watch = watch.since(Instant::now());
-    let started = match launch {
+    let started = match in_3d(app, &game, launch)? {
         Start::Store(l) => stores::launch(&l).map_err(|e| e.to_string().into()),
         Start::Direct { start, .. } => start_direct(app, start),
     };
@@ -270,6 +270,26 @@ pub fn start(app: &AppHandle, key: &str, attach: bool, accepted: (bool, bool)) -
     }
     app.state::<App>().plays.lock().watch(key.to_string(), watch);
     Ok(())
+}
+
+/// With 3D or VR on, a game that would come up with whatever the player last answered its store is started
+/// with what its profile says 3D takes (`[game] stereo_args`).
+fn in_3d(app: &AppHandle, game: &CatalogGame, launch: Start) -> Result<Start, Msg> {
+    let on = cfg!(windows) && app.state::<App>().settings_with(|f| f.stereo().enabled || f.vr().enabled)?;
+    let (Some(args), true) = (&game.stereo_args, on) else { return Ok(launch) };
+    // The game cannot do without Steam, which starts itself only when it is asked for the game.
+    if !process::list_all().map_err(|e| e.to_string())?.iter().any(|(_, name)| name.eq_ignore_ascii_case("steam.exe")) {
+        crate::applog::line(&format!("play: Steam is not running, so {} is started through it, and may ask what to draw with", game.name));
+        return Ok(launch);
+    }
+    Ok(with_args(game, launch, args)?)
+}
+
+fn with_args(game: &CatalogGame, launch: Start, args: &[String]) -> Result<Start, String> {
+    match launch {
+        Start::Store(l) => Ok(Start::Direct { start: stores::start_with(&l, &game.stores, &game.exes[0], args)?, store: l.store.label() }),
+        direct => Ok(direct),
+    }
 }
 
 /// The warning about playing the game `key` online, a paragraph each, for the player to answer
@@ -432,5 +452,22 @@ mod tests {
         let names = |c: Vec<CatalogBackend>| c[0].games.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(shown_catalog(both.clone(), false)), ["A"]);
         assert_eq!(names(shown_catalog(both, true)), ["A", "B"]);
+    }
+
+    #[test]
+    fn a_game_that_asks_what_to_draw_with_is_started_with_what_3d_takes() {
+        let root = std::env::temp_dir().join(format!("headstart-stereo-args-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("A.exe"), b"").unwrap();
+        let game = catalog::parse_profile("x.toml", "[game]\nname = \"A\"\nexe = \"A.exe\"\nsteam = 5\nstereo_args = [\"-force-d3d11\"]\n").unwrap();
+        let steam = Launch { store: stores::Store::Steam, file: "steam://rungameid/5".into(), args: None, root: Some(root.clone()) };
+        let Ok(Start::Direct { start, store }) = with_args(&game, Start::Store(steam), game.stereo_args.as_ref().unwrap()) else { panic!("it goes through Steam") };
+        assert_eq!((start.exe, start.args, start.steam_app, store), (root.join("A.exe"), vec!["-force-d3d11".to_string()], Some(5), "Steam"));
+    }
+
+    #[test]
+    fn peak_is_started_on_directx_11_in_3d_and_vr() {
+        let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/unity/profiles/PEAK.toml")).unwrap();
+        assert_eq!(catalog::parse_profile("PEAK.toml", &text).unwrap().stereo_args, Some(vec!["-force-d3d11".to_string()]));
     }
 }

@@ -408,7 +408,7 @@ pub struct DirectStart {
     pub exe: PathBuf,
     pub args: Vec<String>,
     pub dir: PathBuf,
-    /// The launcher this start goes around, as a file name.
+    /// The launcher this start goes around, as a file name. Empty for [`start_with`]'s.
     pub skips: String,
     /// The anti-cheat the launcher is ("Easy Anti-Cheat", "BattlEye") for a start from
     /// `[game.no_anticheat]`: the game is told it was started without it
@@ -448,6 +448,18 @@ pub fn direct_start(launch: &Launch, ids: &StoreIds, start: &crate::catalog::Exe
     let skips = skips.file_name().expect("checked to be a file").to_string_lossy().into_owned();
     let steam_app = if launch.store == Store::Steam { ids.steam } else { None };
     Ok(DirectStart { exe, args: start.args.clone(), dir, skips, anticheat, steam_app })
+}
+
+/// How to start the game `launch` found from its own executable `exe` with `args`, which its store
+/// would ask the player for.
+pub fn start_with(launch: &Launch, ids: &StoreIds, exe: &str, args: &[String]) -> Result<DirectStart, String> {
+    let root = launch.root.as_ref().ok_or_else(|| format!("installed from {}, which gives HeadStart no install folder to start the game from", launch.store.label()))?;
+    let path = root.join(exe);
+    if !path.is_file() {
+        return Err(format!("{} is not there, so the install is not the one the profile describes", path.display()));
+    }
+    let steam_app = if launch.store == Store::Steam { ids.steam } else { None };
+    Ok(DirectStart { exe: path, args: args.to_vec(), dir: root.clone(), skips: String::new(), anticheat: None, steam_app })
 }
 
 /// Starts the game as `start` says, with this process as its parent. The child's handle
@@ -690,6 +702,24 @@ mod tests {
         });
         let package = Launch { store: Store::Microsoft, root: None, ..steam.clone() };
         assert!(direct_start(&package, &ids, &start, None).unwrap_err().contains("to start the game around its launcher"));
+    }
+
+    #[test]
+    fn a_start_with_what_the_store_would_ask_for_is_the_games_own_executable() {
+        let root = tempfile::tempdir().unwrap();
+        let ids = StoreIds { steam: Some(3527290), ..Default::default() };
+        let steam = Launch { store: Store::Steam, file: "steam://rungameid/3527290".into(), args: None, root: Some(root.path().into()) };
+        let args = vec!["-force-d3d11".to_string()];
+        assert!(start_with(&steam, &ids, "PEAK.exe", &args).unwrap_err().contains("PEAK.exe is not there"));
+        std::fs::write(root.path().join("PEAK.exe"), b"").unwrap();
+        assert_eq!(start_with(&steam, &ids, "PEAK.exe", &args).unwrap(), DirectStart {
+            exe: root.path().join("PEAK.exe"),
+            args,
+            dir: root.path().into(),
+            skips: String::new(),
+            anticheat: None,
+            steam_app: Some(3527290),
+        });
     }
 
     #[test]

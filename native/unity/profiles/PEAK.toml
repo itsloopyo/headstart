@@ -5,6 +5,9 @@ name = "PEAK"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 3527290, read 2026-12-03)"
 # Both eyes' pictures captured in play on 2026-12-24, in 3D and in VR.
 seen_in = ["3d", "vr"]
+# Steam asks how to start it: with DirectX 12, with this for DirectX 11, or with -force-vulkan (the launch options
+# in Steam's app info, read 2026-12-27). On Vulkan there is no second eye.
+stereo_args = ["-force-d3d11"]
 exe = "PEAK.exe"
 engine = "unity"
 steam = 3527290

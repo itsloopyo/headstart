@@ -153,7 +153,7 @@ void ReadGame(const toml::table& game, const std::string& source, Profile& p) {
     // and Headstart checks the table's keys.
     OnlyKeys(game,
              {"name", "exe", "also_exe", "product", "files", "engine", "anticheat", "no_anticheat", "crosshair", "culling", "weapon", "prerelease", "steam",
-              "epic", "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "seen_in", "online_warning", "online_advice", "online_mode"},
+              "epic", "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "seen_in", "stereo_args", "online_warning", "online_advice", "online_mode"},
              source, "[game]");
     p.name = Text(game, "name", source, "[game]");
     p.exes.push_back(Text(game, "exe", source, "[game]"));
