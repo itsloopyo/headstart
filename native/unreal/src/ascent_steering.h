@@ -33,6 +33,10 @@ namespace cu = ::cameraunlock::unreal;
 
 inline constexpr const char* kModuleName = "unreal.the_ascent.steering";
 
+// Whether a mark in the world shows a player who stands inside the game where they aim. Only the view from the eye aims
+// along itself: over the shoulder the shot goes to the cursor, which the game's own ring is at.
+constexpr bool MarkInWorld(bool steered, bool fromTheEye) { return !steered || fromTheEye; }
+
 // Finds every function it detours and installs the detours. Throws when the
 // build lacks a class, field or function, a search does not find exactly one,
 // or a detour cannot be made.

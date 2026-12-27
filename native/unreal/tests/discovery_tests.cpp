@@ -34,6 +34,7 @@
 #include "ascent_inside.h"
 #include "ascent_pointer.h"
 #include "ascent_scan.h"
+#include "ascent_steering.h"
 #include "ascent_stick.h"
 #include "camera_view.h"
 #include "discovery.h"
@@ -3141,6 +3142,8 @@ void TestAscentInside() {
     CHECK(search.Due(4101));
     search.Ended(4200, true);
     CHECK(!search.Due(4201));
+    // With first person off the shot goes to the cursor's ring, and a second mark would show where it does not.
+    CHECK(!ascent::MarkInWorld(true, false) && ascent::MarkInWorld(true, true) && ascent::MarkInWorld(false, false));
     // One the game shows on its target itself is given back as it was.
     bool own = false;
     CHECK(!LetOntoTarget(own, true, false) && !LetOntoTarget(own, false, false));

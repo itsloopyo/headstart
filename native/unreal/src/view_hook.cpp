@@ -400,6 +400,8 @@ vr::AimLimits g_aimLimits;
 vr::AimDepth g_vrDepth;
 std::optional<panel::PanelView> g_panelView;
 
+bool HasModule(const char* name);
+
 // The game has a crosshair of its own that says where it is aimed.
 bool HasCrosshair() { return g.profile.reticle || g.profile.crosshair.rfind("backend:", 0) == 0; }
 
@@ -1418,7 +1420,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         CarryWithView(0, roots, applier, firstPerson, true, eyeKept, clean, facing, head.at, turned, headset::HalfWidth(view.eyes[0].fov));
         PutCrosshairAway(controller, clean, facing);
         const double tan = HorizontalTan(fov, measure);
-        if (const std::optional<CrosshairRays> rays = RaysOf(controller, facing, tan, facing, tan); rays && HasCrosshair()) {
+        if (const std::optional<CrosshairRays> rays = RaysOf(controller, facing, tan, facing, tan); rays && HasCrosshair() && ascent::MarkInWorld(HasModule(ascent::kModuleName), firstPerson)) {
             const auto& dir = rays->shot;
             const double reach = vr::kFarAimMetres * cmPerMetre;
             const auto hit = LeanLine(clean, {clean.X + dir.X * reach, clean.Y + dir.Y * reach, clean.Z + dir.Z * reach});
