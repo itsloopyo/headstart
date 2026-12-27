@@ -8,7 +8,7 @@ seen_in = ["3d", "vr"]
 exe = "AbzuGame-Win64-Shipping.exe"
 steam = 384190
 gog = 1622602219
-culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view. The game picks which fish to draw by a view it works out for itself, which in VR has the frustum of what the eyes see (native/unreal/src/seen_volume.h)"
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view. The game picks which fish to draw by a view it works out for itself, which in VR has the frustum of what the eyes see ([vr] culls_before_draw)"
 weapon = "none: the diver carries no weapon ([absent] ads)"
 
 # The mod has no gates: it writes the pose into the camera cache after
@@ -25,6 +25,11 @@ weapon = "none: the diver carries no weapon ([absent] ads)"
 # 51,92,13; the frame read draw by draw, 2026-12-25).
 [stereo]
 eye_by_eye = true
+
+# The game works out a view each tick (0x178e90 to 0x3001f0) and copies its frustum to pick the fish it draws by. The one
+# other place it asks for a view (0x302e90) only puts a point on the screen by its matrices, which stay the clean ones.
+[vr]
+culls_before_draw = true
 
 # What becomes of the crosshair (reticle audit 2026-11-05).
 [absent]

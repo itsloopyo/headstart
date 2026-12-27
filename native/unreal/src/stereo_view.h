@@ -68,7 +68,8 @@ struct AimedAt {
 using AimFn = std::function<std::optional<AimedAt>(double scaleX, double scaleY)>;
 
 // What a player who stands inside sees, for a view the game has asked for outside the frame's draw: from where and which
-// way that view was told to look, and what the eyes see from there. Nothing where it was told none.
+// way that view was told to look, and what the eyes see from there. Nothing where it was told none. A game that picks
+// nothing to draw by such a view has no SeenFn.
 struct Seen {
     cu::FVector at;
     cu::FVector ahead;
@@ -211,8 +212,9 @@ private:
     double RightAt() const { return copy_ ? 0 : 0.5; }
     EyeByEye::Apart RightApart();
     std::optional<std::array<double, 2>> PerspectiveOf(const void* view) const;
-    void* Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
-    void ShowSeen(void* view);
+    void* Calc(CalcFn original, const void* caller, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
+    void* CalcFrame(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
+    void ShowSeen(void* view, const void* caller);
     void* CalcEye(Eye eye, const std::function<void*()>& calc);
     void LookForLens();
     void SetLens(const std::array<std::uintptr_t, 3>& handed);
@@ -281,7 +283,7 @@ private:
     Candidates<kCalcDetours> candidates_;  // game thread only
     std::atomic<DWORD> drawing_{0};  // the thread that is in the engine's Draw
     std::atomic<DWORD> drew_{0};     // and the one that was last
-    bool saidSeen_ = false;
+    std::unordered_set<const void*> saidSeen_;  // the places in the game that worked out a view for themselves
 
     // Read off the build when it is made.
     std::int32_t shareAt_ = 0;

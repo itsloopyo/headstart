@@ -557,6 +557,10 @@ copy of its own by that name. Leave it out where the game also chooses what to l
 choice would then go by the head. `marks_late` lists the game's own native functions, by path, that a widget which moves
 itself finds its place with, such as `["/Script/TheAscent.TADirectionalWidget:CalculateClampedPosition"]`. The widget is
 painted there a frame later, so it's told where the panel will be by then and stays on its object while the panel moves.
+`culls_before_draw = true` is for one that works out a view of its own between frames
+and leaves out of the picture what that doesn't hold, as ABZU does with its fish: the view then has the frustum of what
+the eyes see. The log says when a game works out such a view and from where. Leave the key out where the game chooses
+what to lock on to, to use or to see an enemy by that frustum, for the same reason.
 
 ## Where everything is
 

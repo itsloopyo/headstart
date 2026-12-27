@@ -91,6 +91,8 @@ constexpr HeldSetting kHeldApart[] = {{L"r.RDG.TransientAllocator", 0}};
 constexpr std::size_t kLensSpan = 0x200;
 // Eyes in a row, about two seconds of them, whose projection did not come through.
 constexpr int kLensMisses = 360;
+// Places in the game that work out a view for themselves, and are told of in the log.
+constexpr std::size_t kSeenSaid = 8;
 // Scenes in a row that were drawn with both eyes in one frame where each is to have its own.
 constexpr int kTogether = 30;
 // A view state's exposure is measured by what it was, and settles from a wrong start over seconds. A cut
@@ -319,7 +321,7 @@ void Stereo::MissedFrame(const std::string& why) {
 
 template <std::size_t N>
 void* __fastcall Stereo::CalcDetour(std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
-    return g_stereo->Calc(reinterpret_cast<CalcFn>(g_stereo->calcs_.Call(N)), player, family, location, rotation, viewport, drawer, pass);
+    return g_stereo->Calc(reinterpret_cast<CalcFn>(g_stereo->calcs_.Call(N)), _ReturnAddress(), player, family, location, rotation, viewport, drawer, pass);
 }
 
 Stereo::CalcFn Stereo::CalcDetourAt(std::size_t i) {
@@ -1138,13 +1140,16 @@ std::optional<std::array<double, 2>> Stereo::PerspectiveOf(const void* view) con
     return ue::FindProjection(*d_.objects.mem, reinterpret_cast<std::uintptr_t>(view), kViewSpan, d_.layout.realSize);
 }
 
-void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
-    const bool drawing = GetCurrentThreadId() == drawing_.load(std::memory_order_relaxed);
-    if (!views_.Asked(drawing, drawing && player == player_, drawing && viewport == into_)) {
-        void* const view = original(player, family, location, rotation, viewport, drawer, pass);
-        if (view && !drawing && GetCurrentThreadId() == drew_.load(std::memory_order_relaxed) && inside_ && player == player_) ShowSeen(view);
-        return view;
-    }
+void* Stereo::Calc(CalcFn original, const void* caller, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
+    const DWORD thread = GetCurrentThreadId();
+    const bool drawing = thread == drawing_.load(std::memory_order_relaxed), game = thread == drew_.load(std::memory_order_relaxed);
+    return headset::WorkOut(
+        views_, {drawing, (drawing || game) && player == player_, drawing && viewport == into_, game && inside_},
+        [&] { return original(player, family, location, rotation, viewport, drawer, pass); }, [&](void* view) { ShowSeen(view, caller); },
+        [&] { return CalcFrame(original, player, family, location, rotation, viewport, drawer, pass); });
+}
+
+void* Stereo::CalcFrame(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
     if (!slot_) {
         void* const view = original(player, family, location, rotation, viewport, drawer, pass);
         if (view && !frames_.Draws()) views_.WorkedOut(PerspectiveOf(view).has_value());
@@ -1196,14 +1201,20 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
 }
 
 // Of a view the game has worked out for itself between two frames, to pick what to draw by.
-void Stereo::ShowSeen(void* view) {
+void Stereo::ShowSeen(void* view, const void* caller) {
+    const auto rva = static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(caller) - code_.Map().base);
+    const bool says = saidSeen_.size() < kSeenSaid && saidSeen_.insert(caller).second;
+    if (!seenFrom_) {
+        if (says) log::Line("vr: the game works out a view for itself, from RVA 0x%llx, and it is its own camera's", rva);
+        return;
+    }
     const std::optional<Seen> seen = seenFrom_();
     if (!seen) return;
     const std::span bytes(static_cast<std::uint8_t*>(view), kViewSpan);
     const auto at = d_.layout.realSize == sizeof(double) ? headset::PutSeen<double>(bytes, seen->at, seen->ahead, seen->planes)
                                                          : headset::PutSeen<float>(bytes, seen->at, seen->ahead, seen->planes);
-    if (std::exchange(saidSeen_, true)) return;
-    if (at) log::Line("vr: a view the game works out for itself has the frustum of what the eyes see (at +0x%zx of it)", *at);
+    if (!says) return;
+    if (at) log::Line("vr: a view the game works out for itself, from RVA 0x%llx, has the frustum of what the eyes see (at +0x%zx of it)", rva, *at);
     else log::Line("vr: a view the game works out for itself has no frustum that can be found in it, so what the game picks by it is what its own camera sees");
 }
 

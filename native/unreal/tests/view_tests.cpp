@@ -1309,10 +1309,10 @@ std::vector<std::uint8_t> SceneViewWith(std::size_t at, const cu::FVector& eye, 
     std::memcpy(bytes.data() + at + Volume::kFours + 8 * Volume::kPlane + 16, &fours, 4);
     const cu::FQuat4d turn = cu::QuatFromEulerDeg(facing.Pitch, facing.Yaw, facing.Roll);
     const double s = std::sin(halfAcross), c = std::cos(halfAcross);
-    const cu::FVector out[] = {{-s, -c, 0}, {-s, c, 0}, {-s, 0, c}, {-s, 0, -c}, {1, 0, 0}};
+    const cu::FVector out[] = {{-s, -c, 0}, {-s, c, 0}, {-s, 0, c}, {-s, 0, -c}, {1, 0, 0}, {-1, 0, 0}};
     for (int i = 0; i < count; ++i) {
         const cu::FVector n = cu::QuatRotateVec(turn, out[i]);
-        const T plane[] = {T(n.X), T(n.Y), T(n.Z), T(headset::Dot(n, eye) + (i == 4 ? 50000 : 0))};
+        const T plane[] = {T(n.X), T(n.Y), T(n.Z), T(headset::Dot(n, eye) + (i == 4 ? 90000 : i == 5 ? -10 : 0))};
         std::memcpy(bytes.data() + at + i * Volume::kPlane, plane, sizeof plane);
     }
     return bytes;
@@ -1366,6 +1366,12 @@ void CheckSeenVolume(int count) {
         }
         const cu::FVector behind = headset::Plus(clean, cu::QuatRotateVec(head.turn, {-5000, 0, 0}));
         CHECK((Holds<T>(view, kAt, behind, 100) == std::array{false, false}));
+        // The plane beyond which the game draws nothing is where it was, and only a game that has one leaves out by it.
+        const cu::FVector beyond = headset::Plus(clean, cu::QuatRotateVec(headset::Base(facing), {100000, 0, 0}));
+        const auto seen = SceneViewWith<T>(kAt, clean, facing, 0.6, count);
+        const bool holds = count == 4 && (turn.Yaw == 0 && turn.Pitch == 0);
+        CHECK(Holds<T>(seen, kAt, beyond, 0)[0] == (count == 4));
+        if (count > 4 || holds) CHECK((Holds<T>(view, kAt, beyond, 0) == std::array{holds, holds}));
     }
     // One of another view's is left alone, and so is one that has its planes elsewhere.
     std::vector<std::uint8_t> other = SceneViewWith<T>(kAt, {0, 0, 0}, facing, 0.6, count);
@@ -1377,8 +1383,33 @@ void CheckSeenVolume(int count) {
     CHECK(!headset::PutSeen<T>(elsewhere, clean, ahead, headset::SeenBy(v, {still, still})));
 }
 
+// Which calls for a view are the frame's own, which the engine's alone, and which are shown to what puts the eyes' frustum in.
+void TestWorkOut() {
+    std::printf("-- whose a view is\n");
+    const auto by = [](const headset::Asked& asked, void* view) {
+        uht::eyes::FrameViews views(true);
+        std::string said;
+        void* const got = headset::WorkOut(views, asked, [&] { said += "engine "; return view; },
+                                           [&](void* v) { said += v == view ? "own " : "another "; }, [&] { said += "frame "; return view; });
+        CHECK(got == view);
+        return said;
+    };
+    int view = 0;
+    CHECK(by({true, true, true, false}, &view) == "frame ");
+    CHECK(by({true, true, true, true}, &view) == "frame ");
+    // The game's, between frames, of the player who stands inside.
+    CHECK(by({false, true, false, true}, &view) == "engine own ");
+    CHECK(by({false, true, true, true}, &view) == "engine own ");
+    CHECK(by({false, true, false, true}, nullptr) == "engine ");
+    // Another player's, one from another thread or with no headset on, and those inside Draw that are not the eyes'.
+    CHECK(by({false, false, false, true}, &view) == "engine ");
+    CHECK(by({false, true, false, false}, &view) == "engine ");
+    CHECK(by({true, true, false, true}, &view) == "engine ");
+    CHECK(by({true, false, true, true}, &view) == "engine ");
+}
+
 void TestSeenVolume() {
-    for (const int count : {4, 5}) {
+    for (const int count : {4, 5, 6}) {
         CheckSeenVolume<float>(count);
         CheckSeenVolume<double>(count);
     }
@@ -1961,6 +1992,7 @@ int main() {
     uht::test::Run("TestStandingLens", [] { TestStandingLens(); });
     uht::test::Run("TestStandingMark", [] { TestStandingMark(); });
     uht::test::Run("TestSeenVolume", [] { TestSeenVolume(); });
+    uht::test::Run("TestWorkOut", [] { TestWorkOut(); });
     uht::test::Run("TestFindSettings", [] { TestFindSettings(); });
     uht::test::Run("TestFlatFor", [] { TestFlatFor(); });
     uht::test::Run("TestDrawLooks", [] { TestDrawLooks(); });

@@ -18,6 +18,8 @@
 // (ABZU's fish). Such a call is told the clean view, whose frustum is the game's own camera's, and with a
 // headset on that is neither where the player looks nor as wide as what they see. So the FSceneView it is handed has the
 // planes of what the eyes see, and is the clean one in all else: what the game projects or aims by it stays the same.
+// Another game may pick what to lock on to or to use by such a frustum, and that choice must not go by the head, so a
+// profile has to say that it draws by it ([vr] culls_before_draw).
 namespace uht::headset {
 
 // Its normal points out: what is seen has Dot(normal, point) < w.
@@ -72,38 +74,55 @@ struct ConvexVolume {
         return more ? 0 : count;
     }
 
+    static std::array<T, 4> Plane4(const std::uint8_t* at, std::int32_t i) {
+        std::array<T, 4> p;
+        std::memcpy(p.data(), at + i * kPlane, sizeof p);
+        return p;
+    }
+
+    // What a plane is to a view from `eye` the way `ahead` faces: one of its sides, the one things too near are beyond, or
+    // another, as the one too far away is.
+    enum class Kind { Side, Near, Other };
+    static Kind KindOf(const std::array<T, 4>& p, const cu::FVector& eye, const cu::FVector& ahead) {
+        const cu::FVector n{static_cast<double>(p[0]), static_cast<double>(p[1]), static_cast<double>(p[2])};
+        const double facing = Dot(n, ahead);
+        if (facing < -0.999) return Kind::Near;
+        // A float has seven digits, and a world may be kilometres across.
+        const double slack = 1 + 1e-5 * (std::fabs(eye.X) + std::fabs(eye.Y) + std::fabs(eye.Z));
+        return facing < 0 && std::fabs(Dot(n, eye) - p[3]) < slack ? Kind::Side : Kind::Other;
+    }
+
     // Whether one lies at `at` that is the frustum of a view from `eye` the way `ahead` faces.
     static bool Is(const std::uint8_t* at, const cu::FVector& eye, const cu::FVector& ahead) {
         const std::int32_t count = Count(at, 6), fours = Count(at + kFours, 8);
         if (count < 4 || count > 6 || fours != (count + 3) / 4 * 4) return false;
-        int through = 0;
+        int sides = 0;
         for (std::int32_t i = 0; i < count; ++i) {
-            std::array<T, 4> p;
-            std::memcpy(p.data(), at + i * kPlane, sizeof p);
+            const std::array<T, 4> p = Plane4(at, i);
             const cu::FVector n{static_cast<double>(p[0]), static_cast<double>(p[1]), static_cast<double>(p[2])};
             if (!(std::fabs(Dot(n, n) - 1) < 1e-2)) return false;
-            // A float has seven digits, and a world may be kilometres across.
-            const double slack = 1 + 1e-5 * (std::fabs(eye.X) + std::fabs(eye.Y) + std::fabs(eye.Z));
-            if (std::fabs(Dot(n, eye) - p[3]) < slack && Dot(n, ahead) < 0) ++through;
+            sides += KindOf(p, eye, ahead) == Kind::Side;
         }
-        return through >= 4;
+        return sides == 4;
     }
 
-    // Every plane it has is one of `planes`, and those it has more of are the last again.
-    static void Put(std::uint8_t* at, std::span<const Plane, 4> planes) {
+    // Its sides are `planes`. The near one, which cuts off all that is behind the game's camera, is the last of them
+    // again, and any other stays: a game that draws nothing beyond a distance has one there.
+    static void Put(std::uint8_t* at, const cu::FVector& eye, const cu::FVector& ahead, std::span<const Plane, 4> planes) {
         const std::int32_t count = Count(at, 6), fours = Count(at + kFours, 8);
-        const auto real = [&](std::int32_t plane, int axis) {
-            const Plane& p = planes[static_cast<std::size_t>(std::min(plane, 3))];
-            return static_cast<T>(axis == 0 ? p.normal.X : axis == 1 ? p.normal.Y : axis == 2 ? p.normal.Z : p.w);
-        };
-        for (std::int32_t i = 0; i < count; ++i)
-            for (int axis = 0; axis < 4; ++axis) {
-                const T v = real(i, axis);
-                std::memcpy(at + i * kPlane + axis * sizeof(T), &v, sizeof v);
-            }
+        std::array<std::array<T, 4>, 6> now;
+        std::size_t side = 0;
+        for (std::int32_t i = 0; i < count; ++i) {
+            auto& p = now[static_cast<std::size_t>(i)] = Plane4(at, i);
+            const Kind kind = KindOf(p, eye, ahead);
+            if (kind == Kind::Other) continue;
+            const Plane& to = kind == Kind::Side ? planes[side++] : planes[3];
+            p = {static_cast<T>(to.normal.X), static_cast<T>(to.normal.Y), static_cast<T>(to.normal.Z), static_cast<T>(to.w)};
+        }
+        std::memcpy(at, now.data(), static_cast<std::size_t>(count) * kPlane);
         for (std::int32_t i = 0; i < fours; ++i)
             for (int axis = 0; axis < 4; ++axis) {
-                const T v = real(i, axis);
+                const T v = now[static_cast<std::size_t>(std::min(i, count - 1))][static_cast<std::size_t>(axis)];
                 std::memcpy(at + kFours + (i / 4 * 16 + axis * 4 + i % 4) * sizeof(T), &v, sizeof v);
             }
     }
@@ -115,10 +134,28 @@ template <class T>
 std::optional<std::size_t> PutSeen(std::span<std::uint8_t> view, const cu::FVector& eye, const cu::FVector& ahead, std::span<const Plane, 4> planes) {
     for (std::size_t at = 0; at + ConvexVolume<T>::kEnd <= view.size(); at += 16) {
         if (!ConvexVolume<T>::Is(view.data() + at, eye, ahead)) continue;
-        ConvexVolume<T>::Put(view.data() + at, planes);
+        ConvexVolume<T>::Put(view.data() + at, eye, ahead, planes);
         return at;
     }
     return std::nullopt;
+}
+
+// Whose a call for a view is.
+struct Asked {
+    bool drawing = false;  // the thread that is in the engine's Draw makes it
+    bool player = false;   // for the player the eyes are drawn for
+    bool viewport = false; // and the viewport that is drawn into
+    bool between = false;  // or the game does, of the player who stands inside, between two frames
+};
+
+// Works out a view: a frame's own by `frame`, and any other as the engine does, by `original`. One the game has asked for
+// between two frames is shown to `own`.
+template <class Views, class Original, class Own, class Frame>
+void* WorkOut(Views& views, const Asked& asked, Original&& original, Own&& own, Frame&& frame) {
+    if (views.Asked(asked.drawing, asked.drawing && asked.player, asked.drawing && asked.viewport)) return frame();
+    void* const view = original();
+    if (view && !asked.drawing && asked.player && asked.between) own(view);
+    return view;
 }
 
 }  // namespace uht::headset

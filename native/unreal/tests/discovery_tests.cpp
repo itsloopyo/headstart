@@ -1372,6 +1372,8 @@ forbid = ["*"]
         try {
             const profile::Profile shippedProfile = profile::Parse(text.str(), name);
             if (!test::Ue3ProfileNamed(name)) profile::RefuseUe3Only(shippedProfile);
+            // Its fish are gone from the sides of a headset without this.
+            if (name == "AbzuGame-Win64-Shipping.toml") CHECK(shippedProfile.vr.cullsBeforeDraw);
         } catch (const std::exception& e) {
             CHECK(!"a shipped profile parses and passes its engine's check");
             std::printf("   %s\n", e.what());
@@ -1679,6 +1681,8 @@ void TestStereoProfile() {
     CHECK(profile::Parse("schema = 1\n[vr]\nmarks_before_draw = true\n", "marks").vr.marksBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nscale = 1\n", "none late").vr.marksLate.empty());
     CHECK((profile::Parse("schema = 1\n[vr]\nmarks_late = [\"/Script/A.B:C\"]\n", "late").vr.marksLate == std::vector<std::string>{"/Script/A.B:C"}));
+    CHECK(!profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no culls").vr.cullsBeforeDraw);
+    CHECK(profile::Parse("schema = 1\n[vr]\nculls_before_draw = true\n", "culls").vr.cullsBeforeDraw);
     CHECK(profile::Parse("schema = 1\n", "no ring").vr.AimRing() == 0);
     CHECK(std::fabs(profile::Parse("schema = 1\n[vr]\naim_ring_deg = 4\n", "ring").vr.AimRing() - 0.03492) < 1e-5);
     for (const char* bad : {"0", "0.5", "21", "nan", "\"wide\""})

@@ -6136,6 +6136,7 @@ void TestProfileChecks() {
     CHECK(Refused("[vr]\ncrosshair = []", true));
     CHECK(Refused("[vr]\nmarks_before_draw = true", true));
     CHECK(Refused("[vr]\nmarks_late = [\"/Script/A.B:C\"]", true));
+    CHECK(Refused("[vr]\nculls_before_draw = true", true));
     CHECK(!Refused("[vr]\nscale = 0.5", true));
     CHECK(Refused("[[follow]]\ncomponent = \"pawn.Mask\"\nlight = false\nframed = true", true));
     CHECK(!Refused("[[follow]]\ncomponent = \"pawn.Mask\"\nlight = false", true));

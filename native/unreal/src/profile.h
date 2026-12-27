@@ -511,6 +511,8 @@ struct Vr {
     // The game's native functions, by path, that a widget which moves itself lays out its mark on the world with: it is
     // painted there from the next frame on.
     std::vector<std::string> marksLate;
+    // The game picks what to draw by a view it works out for itself before the frame is drawn, and nothing else.
+    bool cullsBeforeDraw = false;
     // How wide a ring goes round the mark that takes the crosshair's place, in degrees; 0 for none.
     double aimRingDeg = 0;
     float AimRing() const { return static_cast<float>(std::tan(aimRingDeg / 2 * std::numbers::pi / 180)); }
