@@ -426,6 +426,16 @@ struct HeldSetting {
     float value;
 };
 
+// Eye by eye into two pictures.
+inline constexpr HeldSetting kHeldApart[] = {
+    // Subnautica 2 (5.7) had a white glow in the right eye alone: what lights its smoke and particles was noise in the
+    // second frame of a step for as long as the engine's passes took turns in one piece of memory.
+    {L"r.RDG.TransientAllocator", 0},
+    // The engine takes the sky's light anew a step in each frame it draws, twelve to a round, so the step that shows is
+    // always one eye's. The Outer Worlds (4.27) grew brighter in the left eye alone every sixth picture.
+    {L"r.SkyLight.RealTimeReflectionCapture.TimeSlice", 0},
+};
+
 // The frames on their way from the game thread to the one that presents them, each presented once and in turn. One
 // that never comes to a Present would have every later picture taken for the frame before it, and nothing in the
 // pictures tells. So they are counted anew, from none, before the first with a slot after a flat one, and

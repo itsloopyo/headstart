@@ -83,9 +83,6 @@ constexpr HeldSetting kHeldRays[] = {{L"r.LightShaftQuality", 0}};
 // Eye by eye into one picture, the first frame ends at its middle and the second at its end, and at 0, which the engine
 // comes with, it makes what it draws in anew for each. At 2 it keeps the larger one.
 constexpr HeldSetting kHeldEyeByEye[] = {{L"r.SceneRenderTargetResizeMethod", 2}};
-// Eye by eye into two pictures. Subnautica 2 (5.7) had a white glow in the right eye alone: what lights its smoke and
-// particles was noise in the second frame of a step for as long as the engine's passes took turns in one piece of memory.
-constexpr HeldSetting kHeldApart[] = {{L"r.RDG.TransientAllocator", 0}};
 // How much of what GetProjectionData is handed is looked through for projections. FSceneViewProjectionData has
 // one, and Gearbox's engine a second one for the weapon at +0x90.
 constexpr std::size_t kLensSpan = 0x200;

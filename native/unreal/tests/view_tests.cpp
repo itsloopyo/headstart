@@ -1727,6 +1727,17 @@ struct FakeConsole : eyes::EngineSettings {
 
 constexpr eyes::HeldSetting kHeld[] = {{L"occlusion", 0}, {L"frames", 0}};
 
+// The Outer Worlds' left eye flickered as the sky's light was taken a step a frame, and each eye is a frame of its own.
+void TestSkyTakenWhole() {
+    const std::wstring sky = L"r.SkyLight.RealTimeReflectionCapture.TimeSlice";
+    FakeConsole c;
+    c.Menu(sky.c_str(), 1);
+    eyes::HeldSettings held(c, eyes::kHeldApart);
+    held.Hold();
+    CHECK(c.Get(sky.c_str()) == 0);
+    CHECK(held.GiveBack() && c.Get(sky.c_str()) == 1);
+}
+
 void TestSettingsHeld() {
     for (const bool older : {false, true}) {
         FakeConsole c;
@@ -2000,6 +2011,7 @@ int main() {
     uht::test::Run("TestSamePlace", [] { TestSamePlace(); });
     uht::test::Run("TestObjectOf", [] { TestObjectOf(); });
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
+    uht::test::Run("TestSkyTakenWhole", [] { TestSkyTakenWhole(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });
     uht::test::Run("TestSettingsAlwaysHeld", [] { TestSettingsAlwaysHeld(); });
