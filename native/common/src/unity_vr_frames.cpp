@@ -158,6 +158,7 @@ void Show(const Frame& frame) {
     const ComPtr<ID3D11Texture2D> screen = Screen(context.Get());
     vr::Drawn drawn = Told<vr::Drawn>(frame);
     drawn.screen = screen.Get();
+    drawn.eyeBehind = frame.world;
     for (int eye = 0; frame.world && eye < 2; ++eye) drawn.eyes[eye] = static_cast<ID3D11Texture2D*>(frame.textures[eye]);
     g_publisher->Show(drawn);
     TakePace();
@@ -389,6 +390,7 @@ bool Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* 
         if (frame->world) {
             drawn.eyes[0] = static_cast<ID3D12Resource*>(frame->textures[0]);
             drawn.together = true;
+            drawn.eyeBehind = true;
         }
         g_publisher12->Show(drawn);
         TakePace();

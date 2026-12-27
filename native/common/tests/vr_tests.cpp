@@ -540,8 +540,8 @@ struct Player {
     Shown block;
     std::uint64_t frames = U64(block.at, 32);
     // Shows it and answers the picture at `handle` once the app may read it.
-    Image Show(const Drawn& d, std::size_t handle = 24) {
-        CHECK(publisher->Show(d));
+    Image Show(const Drawn& d, std::size_t handle = 24, std::optional<uht::stereo::PointerNow> pointer = std::nullopt) {
+        CHECK(publisher->Show(d, pointer));
         CHECK(block.After(frames));
         ++frames;
         return Open(handle);
@@ -564,6 +564,25 @@ Drawn World(ID3D11Texture2D* left, ID3D11Texture2D* right, ID3D11Texture2D* hud)
     d.fov[1] = {-0.7f, 0.9f, 0.8f, -0.8f};
     d.screen = hud;
     return d;
+}
+
+void TestCursor() {
+    if (uht::test::SkippedUnderWine("its Direct3D 11 has no fence")) return;
+    Player p;
+    const auto screen = p.gpu.Texture(Image(kW, kH, kGreen));
+    Drawn flat;
+    flat.screen = screen.Get();
+    const uht::stereo::PointerNow arrow{LoadCursorW(nullptr, IDC_ARROW), 0.25f, 0.25f, kW, kH};
+    const Image hidden = p.Show(flat);
+    const Image shown = p.Show(flat, 24, arrow);
+    int changed = 0;
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < kW; ++x) {
+            if (!Same(shown.At(x, y), hidden.At(x, y))) ++changed;
+            CHECK(Same(shown.At(x, y), shown.At(x + kW, y)));
+        }
+    CHECK(changed > 0 && p.Show(flat).px == hidden.px);
+    CHECK(p.gpu.Complaints() == 0);
 }
 
 void TestPictures() {
@@ -876,6 +895,9 @@ void TestEyeBehind() {
         d.together = true;
         CHECK(publisher.Show(d) && gpu.Read(window.Get()).px == hud.px);
     }
+    const auto srgb = gpu.Texture(hud, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+    Drawn mirror = World(eyes.Get(), nullptr, srgb.Get());
+    mirror.together = mirror.eyeBehind = true;
     ComPtr<ID3D11RenderTargetView> drawing;
     if (FAILED(gpu.device->CreateRenderTargetView(eyes.Get(), nullptr, &drawing))) throw std::runtime_error("CreateRenderTargetView");
     for (int i = 1; i < 9; ++i) {
@@ -893,6 +915,17 @@ void TestEyeBehind() {
         CHECK(Same(got.At(5, 5), {200, 100, 0}));
         CHECK(Same(got.At(6, 5), {over.r * 127 / 255, over.g * 127 / 255, 100 + over.b * 127 / 255}, 1));
     }
+    publisher.Show(mirror);
+    for (const bool linear : {false, true}) {
+        const int blue = linear ? Stored(Light(200) / 2) : 100;
+        const auto overlay = gpu.Texture(Image(kW, kH, {0, 0, blue, 64}));
+        Drawn unity = World(eyes.Get(), nullptr, overlay.Get());
+        unity.together = unity.eyeBehind = unity.alphaSquared = true;
+        unity.linearBlend = linear;
+        publisher.Show(unity);
+        CHECK(Same(gpu.Read(overlay.Get()).At(5, 5), {blue, 0, blue}, 2));
+    }
+    CHECK(Same(gpu.Read(srgb.Get()).At(0, 0), kRed, 1));
     CHECK(gpu.Complaints() == 0);
 }
 
@@ -1386,6 +1419,7 @@ int main(int argc, char** argv) {
     Run("TestAwait", TestAwait);
     Run("TestBlock", TestBlock);
     Run("TestOtherView", TestOtherView);
+    Run("TestCursor", TestCursor);
     Run("TestPictures", TestPictures);
     Run("TestPictures12", TestPictures12);
     Run("TestSplitPublished12", TestSplitPublished12);

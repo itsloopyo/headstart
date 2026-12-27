@@ -740,6 +740,13 @@ void TestSplitBehind() {
         c->ClearRenderTargetView(g.target.Get(), half);
         const std::optional<Image> hud = present();
         CHECK(hud && Same(hud->At(5, 5), {255, 0, 0}) && std::abs(hud->At(5, 5).a - 128) <= 1);
+
+        // With no HUD pass the game never binds its back buffer again.
+        c->ClearRenderTargetView(g.target.Get(), half);
+        c->OMSetRenderTargets(1, eyesView.GetAddressOf(), nullptr);
+        CHECK(split.Presenting(g.gpu.device.Get(), c, g.screen.Get(), true).has_value());
+        split.Presented();
+        CHECK(Same(g.gpu.Read(g.screen.Get()).At(5, kH / 2), kRed));
     }
     split.Unwatch();
     for (int i = 0; i < 12; ++i) present();

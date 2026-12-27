@@ -154,7 +154,7 @@ bool PresenterD3D9::Present(IDirect3DDevice9* device, const view::Mark& mark) {
         const int width = static_cast<int>(desc.Width), height = static_cast<int>(desc.Height);
         CompositorD3D9& c = *compositor_;
         ShaderConstants k = Constants(frame, whole, width, height, mark);
-        if (split || window || headset) pointer_.Place(k, [&](const PointerImage& i) { c.SetPointer(i.bgra.data(), i.width, i.height); });
+        if (split || window || headset) pointer_.Place(k.pointer, PointerOver(), [&](const PointerImage& i) { c.SetPointer(i.bgra.data(), i.width, i.height); });
         if (!whole) {
             c.Take(CompositorD3D9::Layer::Left, screen.Get());
             c.Take(CompositorD3D9::Layer::Right, screen.Get());

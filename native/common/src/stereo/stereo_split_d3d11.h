@@ -57,7 +57,7 @@ public:
     // In Present, before anything of ours is drawn: this frame's pictures, or nothing for a flat one.
     // What is drawn from here to Presented is ours and goes where it is told. Throws std::runtime_error
     // when Direct3D or MinHook refuses a step.
-    std::optional<Pictures> Presenting(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen);
+    std::optional<Pictures> Presenting(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, bool mirror = false);
     void Presented();
 
 private:

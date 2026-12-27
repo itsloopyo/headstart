@@ -35,10 +35,11 @@ struct PassConstants {
     float mark[4]{};
     // Where in the source an eye's picture starts, in pixels from its left edge.
     int from = 0;
-    int to[2]{};  // Pass::Behind: the target's size
-    int unused = 0;
+    int to[2]{};  // target size, per eye on a flat screen
+    int encode = 0;
+    float pointer[4]{};
 };
-static_assert(sizeof(PassConstants) == 64);
+static_assert(sizeof(PassConstants) == 80);
 
 inline constexpr char kPassShader[] = R"hlsl(
 cbuffer Constants : register(b0) {
@@ -52,8 +53,12 @@ cbuffer Constants : register(b0) {
     float4 mark;
     int from;
     int2 to;
+    int encode;
+    float4 pointerBox;
 };
 Texture2D<float4> source : register(t0);
+Texture2D<float4> pointerImage : register(t1);
+Texture2D<float4> hud : register(t2);
 SamplerState smooth : register(s0);
 
 float4 VSMain(uint id : SV_VertexID) : SV_Position {
@@ -99,13 +104,29 @@ float4 PSMain(float4 position : SV_Position) : SV_Target {
             if (upsideDown) p.y = size.y - p.y;
             c += source.SampleLevel(smooth, clamp(p, 0.5, size - 0.5) / whole, 0).rgb;
         }
-        return float4(saturate(c / 4), 1);
+        c = saturate(c / 4);
+        if (linearBlend || alphaSquared) {
+            float4 h = hud.Load(int3(int2(position.xy), 0));
+            float cover = saturate(h.a);
+            if (alphaSquared) cover = sqrt(cover);
+            if (linearBlend) c = Encode(Decode(saturate(h.rgb)) + Decode(c) * (1 - cover));
+            else c = h.rgb + c * (1 - cover);
+        }
+        return float4(encode ? Decode(c) : c, 1);
     }
     float4 sum = 0;
     for (int y = 0; y < shrink; ++y)
         for (int x = 0; x < shrink; ++x) sum += Light(int2(at) * shrink + int2(x, y));
     sum /= shrink * shrink;
-    return float4(Encode(saturate(sum.rgb)), sum.a);
+    float4 result = float4(Encode(saturate(sum.rgb)), sum.a);
+    if (pointerBox.z > 0) {
+        float2 uv = (at / to - pointerBox.xy) / pointerBox.zw;
+        if (all(uv >= 0) && all(uv < 1)) {
+            float4 cursor = pointerImage.SampleLevel(smooth, uv, 0);
+            result = cursor + result * (1 - cursor.a);
+        }
+    }
+    return result;
 }
 )hlsl";
 

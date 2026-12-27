@@ -27,7 +27,10 @@ ahead is. HeadStart's recenter key only affects the webcam.
 
 - Your head comes from the headset, so you don't need a tracker. A webcam stops while you are inside a
   game and starts again afterwards.
-- You still aim with the mouse or the controller, and a mark in the world shows where.
+- Moving the mouse or controller to aim turns the camera both sideways and up and down. HeadStart
+  draws its aim mark five metres along the aim direction, even when you aim at a nearby surface.
+- When the game shows a Windows cursor over its window, HeadStart also draws it in the headset.
+- On Direct3D 11 and 12, HeadStart shows the left eye's view in the game window on the monitor.
 - Menus are on a screen in front of you. While the game loads or is minimised, you see its last picture.
 - When your headset's software has said for five seconds that the headset is off your head or shows
   something else, the game goes back to the monitor. It's in the headset again as soon as you are.

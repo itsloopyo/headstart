@@ -1267,7 +1267,7 @@ bool Stereo::PresentFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID
     // The game thread may change it meanwhile.
     const bool up = headset_.Up();
     try {
-        frame = split_.Presenting(device, context, screen);
+        frame = split_.Presenting(device, context, screen, up);
         if (frame && depth && !up) {
             presenter_.TookAll(device, context, frame->eyes, frame->hud, slot);
             whole = true;

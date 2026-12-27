@@ -125,33 +125,34 @@ void PublisherD3D11::Fit(Target& target, UINT width, UINT height) {
 }
 
 // Its stored values, whatever the game reads them as.
-PublisherD3D11::Source PublisherD3D11::Readable(ID3D11Texture2D* texture) {
+PublisherD3D11::Source PublisherD3D11::Readable(ID3D11Texture2D* texture, bool snapshot) {
     D3D11_TEXTURE2D_DESC desc;
     texture->GetDesc(&desc);
     const DXGI_FORMAT raw = stereo::RawFormat(desc.Format), typeless = stereo::Typeless(desc.Format);
     const CD3D11_SHADER_RESOURCE_VIEW_DESC view(D3D11_SRV_DIMENSION_TEXTURE2D, raw);
     const bool as = desc.SampleDesc.Count == 1 && desc.BindFlags & D3D11_BIND_SHADER_RESOURCE && (desc.Format == raw || desc.Format == typeless);
-    if (as) {
+    if (as && !snapshot) {
         Source source{texture, nullptr, desc.Width, desc.Height};
         Check(device_->CreateShaderResourceView(texture, &view, &source.view), "CreateShaderResourceView (what the game drew)");
         return source;
     }
+    Source& copy = snapshot ? hudCopy_ : copy_;
     D3D11_TEXTURE2D_DESC had{};
-    if (copy_.texture) copy_.texture->GetDesc(&had);
+    if (copy.texture) copy.texture->GetDesc(&had);
     if (had.Width != desc.Width || had.Height != desc.Height || had.Format != typeless) {
-        copy_ = {};
+        copy = {};
         const CD3D11_TEXTURE2D_DESC to(typeless, desc.Width, desc.Height, 1, 1, D3D11_BIND_SHADER_RESOURCE);
-        Check(device_->CreateTexture2D(&to, nullptr, &copy_.texture), "CreateTexture2D (a copy of the screen)");
-        Check(device_->CreateShaderResourceView(copy_.texture.Get(), &view, &copy_.view), "CreateShaderResourceView (a copy of the screen)");
-        copy_.width = desc.Width;
-        copy_.height = desc.Height;
+        Check(device_->CreateTexture2D(&to, nullptr, &copy.texture), "CreateTexture2D (a copy of the screen)");
+        Check(device_->CreateShaderResourceView(copy.texture.Get(), &view, &copy.view), "CreateShaderResourceView (a copy of the screen)");
+        copy.width = desc.Width;
+        copy.height = desc.Height;
     }
-    if (desc.SampleDesc.Count > 1) context_->ResolveSubresource(copy_.texture.Get(), 0, texture, 0, desc.Format == typeless ? raw : desc.Format);
-    else context_->CopySubresourceRegion(copy_.texture.Get(), 0, 0, 0, 0, texture, 0, nullptr);
-    return copy_;
+    if (desc.SampleDesc.Count > 1) context_->ResolveSubresource(copy.texture.Get(), 0, texture, 0, desc.Format == typeless ? raw : desc.Format);
+    else context_->CopySubresourceRegion(copy.texture.Get(), 0, 0, 0, 0, texture, 0, nullptr);
+    return copy;
 }
 
-bool PublisherD3D11::Show(const Drawn& drawn) {
+bool PublisherD3D11::Show(const Drawn& drawn, const std::optional<stereo::PointerNow>& pointer) {
     std::optional<int> free;
     {
         const std::lock_guard<std::mutex> hold(lock_);
@@ -173,9 +174,14 @@ bool PublisherD3D11::Show(const Drawn& drawn) {
         c->RSSetState(raster_.Get());
         c->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
         c->OMSetDepthStencilState(depth_.Get(), 0);
-        if (free) {
-            if (drawn.id) DrawEyes(drawn, slots_[*free]);
-            DrawPanel(drawn, slots_[*free], drawn.id != 0);
+        if (free && drawn.id) DrawEyes(drawn, slots_[*free]);
+        c->OMSetRenderTargets(0, nullptr, nullptr);
+        // Unity can store squared coverage or blend in linear light. Both need the original
+        // HUD in the shader, even on frames when the headset has no free slot.
+        const bool snapshot = drawn.eyeBehind && (drawn.linearBlend || drawn.alphaSquared);
+        if (free || snapshot) {
+            const Source screen = Readable(drawn.screen, snapshot);
+            if (free) DrawPanel(drawn, screen, slots_[*free], pointer);
         }
         if (drawn.eyeBehind) PutBehind(drawn);
         // Its view comes off here, as what the state is put back to may not name every place.
@@ -249,11 +255,16 @@ void PublisherD3D11::PutBehind(const Drawn& drawn) {
     c->PSSetShaderResources(0, 1, source.view.GetAddressOf());
     D3D11_TEXTURE2D_DESC desc;
     drawn.screen->GetDesc(&desc);
-    const CD3D11_RENDER_TARGET_VIEW_DESC stored(D3D11_RTV_DIMENSION_TEXTURE2D, stereo::RawFormat(desc.Format));
+    const bool srgb = stereo::IsSrgb(desc.Format);
+    const CD3D11_RENDER_TARGET_VIEW_DESC stored(desc.SampleDesc.Count > 1 ? D3D11_RTV_DIMENSION_TEXTURE2DMS : D3D11_RTV_DIMENSION_TEXTURE2D,
+                                              srgb ? desc.Format : stereo::RawFormat(desc.Format));
     ComPtr<ID3D11RenderTargetView> view;
     Check(device_->CreateRenderTargetView(drawn.screen, &stored, &view), "CreateRenderTargetView (the screen)");
     PassConstants k;
     k.kind = static_cast<int>(Pass::Behind);
+    k.encode = srgb;
+    k.linearBlend = drawn.linearBlend;
+    k.alphaSquared = drawn.alphaSquared;
     k.upsideDown = drawn.upsideDown;
     k.size[0] = static_cast<float>(drawn.together ? source.width / 2 : source.width);
     k.size[1] = static_cast<float>(source.height);
@@ -261,18 +272,17 @@ void PublisherD3D11::PutBehind(const Drawn& drawn) {
     k.to[1] = static_cast<int>(desc.Height);
     c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
     c->PSSetSamplers(0, 1, sampler_.GetAddressOf());
-    c->OMSetBlendState(behind_.Get(), nullptr, 0xFFFFFFFF);
+    if (drawn.linearBlend || drawn.alphaSquared) c->PSSetShaderResources(2, 1, hudCopy_.view.GetAddressOf());
+    else c->OMSetBlendState(behind_.Get(), nullptr, 0xFFFFFFFF);
     c->OMSetRenderTargets(1, view.GetAddressOf(), nullptr);
     const CD3D11_VIEWPORT all(0.0f, 0.0f, static_cast<float>(desc.Width), static_cast<float>(desc.Height));
     c->RSSetViewports(1, &all);
     c->Draw(3, 0);
 }
 
-void PublisherD3D11::DrawPanel(const Drawn& drawn, Slot& slot, bool world) {
+void PublisherD3D11::DrawPanel(const Drawn& drawn, const Source& source, Slot& slot, const std::optional<stereo::PointerNow>& pointer) {
     ID3D11DeviceContext* const c = context_.Get();
-    // The screen is what the game has bound, which it may not be while it is copied or read.
-    c->OMSetRenderTargets(0, nullptr, nullptr);
-    const Source source = Readable(drawn.screen);
+    const bool world = drawn.id != 0;
     const UINT shrink = (std::max(source.width, source.height) + kPanel - 1) / kPanel;
     const UINT width = std::max(source.width / shrink, 1u), height = std::max(source.height / shrink, 1u);
     Target& to = world ? slot.hud : slot.flat;
@@ -282,6 +292,18 @@ void PublisherD3D11::DrawPanel(const Drawn& drawn, Slot& slot, bool world) {
     k.shrink = static_cast<int>(shrink);
     k.linearBlend = drawn.linearBlend;
     k.alphaSquared = drawn.alphaSquared;
+    k.to[0] = static_cast<int>(width);
+    k.to[1] = static_cast<int>(height);
+    pointer_.Place(k.pointer, pointer, [&](const stereo::PointerImage& image) {
+        const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_B8G8R8A8_UNORM, static_cast<UINT>(image.width), static_cast<UINT>(image.height), 1, 1,
+                                         D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
+        const D3D11_SUBRESOURCE_DATA data{image.bgra.data(), desc.Width * 4, 0};
+        ComPtr<ID3D11Texture2D> texture;
+        Check(device_->CreateTexture2D(&desc, &data, &texture), "CreateTexture2D (VR cursor)");
+        Check(device_->CreateShaderResourceView(texture.Get(), nullptr, &cursor_), "CreateShaderResourceView (VR cursor)");
+    });
+    c->PSSetShaderResources(1, 1, cursor_.GetAddressOf());
+    c->PSSetSamplers(0, 1, sampler_.GetAddressOf());
     k.size[0] = static_cast<float>(source.width);
     k.size[1] = static_cast<float>(source.height);
     c->OMSetRenderTargets(1, to.view.GetAddressOf(), nullptr);

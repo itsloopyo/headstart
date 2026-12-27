@@ -168,7 +168,7 @@ bool PresenterD3D11::Present(ID3D11Device* device, ID3D11DeviceContext* context,
         const int width = static_cast<int>(desc.Width);
         CompositorD3D11& c = *compositor_;
         ShaderConstants k = Constants(frame, whole, width, static_cast<int>(desc.Height), mark);
-        if (split || window || headset) pointer_.Place(k, [&](const PointerImage& i) { c.SetPointer(i.bgra.data(), i.width, i.height); });
+        if (split || window || headset) pointer_.Place(k.pointer, PointerOver(), [&](const PointerImage& i) { c.SetPointer(i.bgra.data(), i.width, i.height); });
         if (whole) {
             k.hudCoarse = c.HudIsCoarse();
             k.hudOver = behind_;

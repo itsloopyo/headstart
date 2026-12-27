@@ -275,7 +275,7 @@ void SplitD3D11::Know(ID3D11Texture2D* screen) {
     Check(screen->SetPrivateDataInterface(kGone, gone.Get()), "SetPrivateDataInterface");
 }
 
-std::optional<SplitD3D11::Pictures> SplitD3D11::Presenting(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen) {
+std::optional<SplitD3D11::Pictures> SplitD3D11::Presenting(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, bool mirror) {
     ours_ = true;
     if (failed_) std::rethrow_exception(std::exchange(failed_, nullptr));
     std::optional<Pictures> frame;
@@ -311,6 +311,11 @@ std::optional<SplitD3D11::Pictures> SplitD3D11::Presenting(ID3D11Device* device,
     if (known != AsResource(screen) || gone_->load(std::memory_order_acquire)) Know(screen);
     if (known != screen_ || before != layer_) frame.reset();
     if (!behindBy_) behindBy_ = std::make_unique<CompositorD3D11>(device, context);
+    if (mirror && frame && (!behind_ || hudOver_)) {
+        PutHudBehind();
+        ours_ = true;
+        if (failed_) std::rethrow_exception(std::exchange(failed_, nullptr));
+    }
     if (!hooked_) Hook(context);
     const std::lock_guard<std::mutex> hold(lock_);
     if (coming_.empty() && !unwatch_ && watched_.back().wanted) ready_.store(true, std::memory_order_release);

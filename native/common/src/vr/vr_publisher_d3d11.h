@@ -12,6 +12,7 @@
 #include <string>
 #include <thread>
 
+#include "stereo/stereo_pointer.h"
 #include "stereo/stereo_share.h"
 #include "vr_ring.h"
 #include "vr_view.h"
@@ -44,8 +45,7 @@ struct Drawn {
     // How the game's UI writes, as stereo::HudLayer has it.
     bool linearBlend = false, alphaSquared = false;
     // For a game whose window has only `screen` to show: the left eye is put behind the HUD there, stretched over
-    // it, once the HUD has been read. `screen` is then a render target of one sample, and neither of the two
-    // above is set.
+    // it, once the HUD has been read. `screen` must be a render target.
     bool eyeBehind = false;
 };
 
@@ -79,7 +79,7 @@ public:
 
     // Draws a picture of it and answers at once. None is drawn, and false answered, while every picture is
     // on its way or being read. Leaves the context as it was but for what Flush does. Throws std::runtime_error.
-    bool Show(const Drawn& drawn);
+    bool Show(const Drawn& drawn, const std::optional<stereo::PointerNow>& pointer = stereo::PointerOver());
 
 private:
     struct Target {
@@ -101,9 +101,9 @@ private:
     };
 
     void Fit(Target& target, UINT width, UINT height);
-    Source Readable(ID3D11Texture2D* texture);
+    Source Readable(ID3D11Texture2D* texture, bool snapshot = false);
     void DrawEyes(const Drawn& drawn, Slot& slot);
-    void DrawPanel(const Drawn& drawn, Slot& slot, bool world);
+    void DrawPanel(const Drawn& drawn, const Source& source, Slot& slot, const std::optional<stereo::PointerNow>& pointer);
     void PutBehind(const Drawn& drawn);
     void Watch();
 
@@ -119,7 +119,9 @@ private:
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_;
     Microsoft::WRL::ComPtr<ID3D11BlendState> behind_;
     // A copy of a screen that the shader cannot read as it is.
-    Source copy_;
+    Source copy_, hudCopy_;
+    stereo::PointerLayer pointer_;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> cursor_;
     std::uint64_t ticket_ = 0;
     stereo::PictureShare share_;
 
