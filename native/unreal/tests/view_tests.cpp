@@ -1381,6 +1381,25 @@ void CheckSeenVolume(int count) {
     std::vector<std::uint8_t> elsewhere = SceneViewWith<T>(kAt, clean, facing, 0.6, count);
     elsewhere[kAt + 6 * headset::ConvexVolume<T>::kPlane] = 1;
     CHECK(!headset::PutSeen<T>(elsewhere, clean, ahead, headset::SeenBy(v, {still, still})));
+    // In the game the memory may end before the span that is looked through does, and nothing but the frustum is written:
+    // here the game changes a byte elsewhere in the view while it is read.
+    const auto planes = headset::SeenBy(v, {still, still});
+    std::vector<std::uint8_t> live = SceneViewWith<T>(kAt, clean, facing, 0.6, count);
+    live.resize((kAt + headset::ConvexVolume<T>::kEnd + 0xff) / 0x100 * 0x100);
+    std::vector<std::uint8_t> expected = live;
+    CHECK(headset::PutSeen<T>(expected, clean, ahead, planes) == kAt);
+    expected[0x10] = 77;
+    const auto start = reinterpret_cast<std::uintptr_t>(live.data());
+    const auto readTo = [&](std::size_t readable) {
+        return [&live, start, readable](std::uintptr_t from, void* to, std::size_t bytes) {
+            if (from + bytes > start + readable) return false;
+            std::memcpy(to, reinterpret_cast<const void*>(from), bytes);
+            live[0x10] = 77;
+            return true;
+        };
+    };
+    CHECK(!headset::PutSeenAt<T>(start, 0x1800, readTo(kAt + 0x100), clean, ahead, planes));
+    CHECK(headset::PutSeenAt<T>(start, 0x1800, readTo(live.size()), clean, ahead, planes) == kAt && live == expected);
 }
 
 // Which calls for a view are the frame's own, which the engine's alone, and which are shown to what puts the eyes' frustum in.
@@ -1547,6 +1566,9 @@ void TestSlotsComing() {
         for (int i = 4; i < 8; ++i) draw(s, i);
         CHECK(s.InStep());
         draw(s, 4);
+    // Only a game whose profile says that it draws by it is given one.
+    int from = 0;
+    CHECK(headset::SeenFor(true, &from) == &from && headset::SeenFor(false, &from) == nullptr);
         CHECK(!s.InStep());
         s.StartAgain();
         // One is not presented, and that shows as soon as the renderer is ahead.

@@ -1207,9 +1207,11 @@ void Stereo::ShowSeen(void* view, const void* caller) {
     }
     const std::optional<Seen> seen = seenFrom_();
     if (!seen) return;
-    const std::span bytes(static_cast<std::uint8_t*>(view), kViewSpan);
-    const auto at = d_.layout.realSize == sizeof(double) ? headset::PutSeen<double>(bytes, seen->at, seen->ahead, seen->planes)
-                                                         : headset::PutSeen<float>(bytes, seen->at, seen->ahead, seen->planes);
+    const auto put = [&]<class T>(T) {
+        const auto read = [&](std::uintptr_t from, void* to, std::size_t bytes) { return d_.objects.mem->Read(from, to, bytes); };
+        return headset::PutSeenAt<T>(reinterpret_cast<std::uintptr_t>(view), kViewSpan, read, seen->at, seen->ahead, seen->planes);
+    };
+    const auto at = d_.layout.realSize == sizeof(double) ? put(double{}) : put(float{});
     if (!says) return;
     if (at) log::Line("vr: a view the game works out for itself, from RVA 0x%llx, has the frustum of what the eyes see (at +0x%zx of it)", rva, *at);
     else log::Line("vr: a view the game works out for itself has no frustum that can be found in it, so what the game picks by it is what its own camera sees");

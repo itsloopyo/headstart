@@ -11,6 +11,7 @@
 #include <numbers>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "headset_math.h"
 
@@ -21,6 +22,12 @@
 // Another game may pick what to lock on to or to use by such a frustum, and that choice must not go by the head, so a
 // profile has to say that it draws by it ([vr] culls_before_draw).
 namespace uht::headset {
+
+// What tells the eyes' view of such a game; nothing for one whose profile does not say so.
+template <class SeenFrom>
+SeenFrom SeenFor(bool cullsBeforeDraw, SeenFrom from) {
+    return cullsBeforeDraw ? from : SeenFrom{};
+}
 
 // Its normal points out: what is seen has Dot(normal, point) < w.
 struct Plane {
@@ -138,6 +145,20 @@ std::optional<std::size_t> PutSeen(std::span<std::uint8_t> view, const cu::FVect
         return at;
     }
     return std::nullopt;
+}
+
+// The same for the view at `view` in the game, of which no more than `span` bytes are looked through. How long one is
+// differs by engine, so they are copied by `read`(address, to, bytes), as far as it can, and only the frustum is written.
+template <class T, class Read>
+std::optional<std::size_t> PutSeenAt(std::uintptr_t view, std::size_t span, const Read& read, const cu::FVector& eye, const cu::FVector& ahead,
+                                     std::span<const Plane, 4> planes) {
+    constexpr std::size_t kAtOnce = 0x100;
+    std::vector<std::uint8_t> copy(span);
+    std::size_t have = 0;
+    while (have < span && read(view + have, copy.data() + have, std::min(kAtOnce, span - have))) have += std::min(kAtOnce, span - have);
+    const auto at = PutSeen<T>(std::span(copy.data(), have), eye, ahead, planes);
+    if (at) std::memcpy(reinterpret_cast<void*>(view + *at), copy.data() + *at, ConvexVolume<T>::kEnd);
+    return at;
 }
 
 // Whose a call for a view is.
