@@ -1402,7 +1402,12 @@ forbid = ["*"]
                 };
                 // Loading, the intro and the menu, and not play (4).
                 CHECK(gated(1) && gated(2) && gated(3) && !gated(4));
-                CHECK(shippedProfile.firstPerson && std::any_of(shippedProfile.firstPerson->thirdPersonWhile.begin(), shippedProfile.firstPerson->thirdPersonWhile.end(),
+                CHECK(shippedProfile.firstPerson && !shippedProfile.firstPerson->spareBone.empty() && shippedProfile.firstPerson->keepOffWalls);
+                CHECK(shippedProfile.firstPerson->nearClipM == 0.02);
+                // Not a moment that merely runs somewhere in the level.
+                CHECK(std::none_of(shippedProfile.firstPerson->thirdPersonWhile.begin(), shippedProfile.firstPerson->thirdPersonWhile.end(),
+                                   [](const ue::Path& w) { return w.anyRoot && w.root == "CameraTransitionBase"; }));
+                CHECK(std::any_of(shippedProfile.firstPerson->thirdPersonWhile.begin(), shippedProfile.firstPerson->thirdPersonWhile.end(),
                                                                 [](const ue::Path& w) { return w.text == "camera_manager.InTransition()" && !w.anyRoot; }));
                 CHECK(std::any_of(shippedProfile.modules.begin(), shippedProfile.modules.end(), [](const std::string& m) { return m == "unreal.abzu.steering"; }));
             }

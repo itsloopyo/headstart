@@ -1296,23 +1296,33 @@ bool InPlay(const std::string& held) { return held.empty() && !StoppedForAntiChe
 
 lean::WallHold g_standingLean;
 
+// How much closer than [collision]'s radius an eye at a character's head may come to a wall, as its near plane is closer.
+double CloserAtHead() {
+    return lean::EyeRadiusCm(g.profile.firstPerson->nearClipM * 100) - g.profile.collision.radiusCm;
+}
+
+// The same for the view as it is now, 0 where it is the game's own.
+double Closer(int player) {
+    return g_firstPerson && g.profile.firstPerson->keepOffWalls && g_firstPerson->Last(player).drawn ? CloserAtHead() : 0;
+}
+
 // How far the head may be from the clean eye, out of the walls. An eye is off to the side of the head's middle, so
 // it is held that much further off them.
 cu::FVector StandingLean(const Roots& roots, const cu::FVector& from, const cu::FVector& lean) {
     if (!g_lean) return lean;
-    g_lean->Set(roots.pawn, from, LineOn(roots), headset::kEyeAsideCm * g.profile.vr.scale);
+    g_lean->Set(roots.pawn, from, LineOn(roots), Closer(0) + headset::kEyeAsideCm * g.profile.vr.scale);
     if (!CollisionEnabled()) return lean;
     return g_standingLean.Apply(NowMs(), from, lean, {0.0f, CollisionReleaseSmoothing()}, &lean::Trace::Query, &*g_lean);
 }
 
 // [first_person] keep_off_walls: the character's eye, off the walls between it and the middle of the body, which the
 // game keeps out of them. A lean is swept from there, and one that starts against a wall goes nowhere, so the eye is
-// held a little further off.
+// held a little further off. The player's setting for collision is about leans, and leaves this on.
 cu::FVector EyeOffWalls(int player, std::uintptr_t controller, const cu::FVector& body, const cu::FVector& eye) {
     constexpr float kClearCm = 1;
     static std::array<lean::WallHold, Trackers::kMaxPlayers> holds;
     const Roots roots = g_scene->RootsOf(controller);
-    g_lean->Set(roots.pawn, body, LineOn(roots), g_stereo && g_stereo->Inside() ? headset::kEyeAsideCm * g.profile.vr.scale : 0);
+    g_lean->Set(roots.pawn, body, LineOn(roots), CloserAtHead() + (g_stereo && g_stereo->Inside() ? headset::kEyeAsideCm * g.profile.vr.scale : 0));
     const cu::FVector off = holds[static_cast<std::size_t>(player)].Apply(NowMs(), body, {eye.X - body.X, eye.Y - body.Y, eye.Z - body.Z},
                                                                           {kClearCm, CollisionReleaseSmoothing()}, &lean::Trace::Query, &*g_lean);
     return {body.X + off.X, body.Y + off.Y, body.Z + off.Z};
@@ -1600,7 +1610,7 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
     g_stereoViews.reset();
     LeanQuery lean;
     if (g_lean) {
-        g_lean->Set(roots.pawn, location, LineOn(roots));
+        g_lean->Set(roots.pawn, location, LineOn(roots), Closer(player));
         lean = {&lean::Trace::Query, &*g_lean};
     }
     const double zoomBase = ZoomBase(roots);

@@ -61,6 +61,9 @@ bone = "Head"
 spare_bone = "CollisionJoint"
 # It swims flat out with the head first, which goes into what it is pressed against.
 keep_off_walls = true
+# The eye is held off walls by 2.5 times this, 5 cm, so that it still gets out to the head where the diver lies on the
+# floor. At the usual 5 cm a wall that close was cut open.
+near_clip_m = 0.02
 # The scenes the game shows in play are each a CameraMoment in the level, which DiverCameraManager takes its picture from
 # as its current transition: InTransition() (0x42e160) from the moment's begin (0x187930) to its end (0x187730), when the
 # camera sets off back to the diver. Its Status says as much of any moment there is, drawn or not. In KelpForest the
