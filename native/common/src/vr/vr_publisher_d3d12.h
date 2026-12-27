@@ -22,6 +22,7 @@ struct Drawn12 {
     bool upsideDown = false;
     Fov fov[2]{};
     Mark marks[2]{};
+    int inside[4]{};
     ID3D12Resource* screen = nullptr;
     D3D12_RESOURCE_STATES screenState = D3D12_RESOURCE_STATE_PRESENT;
     bool linearBlend = false, alphaSquared = false;

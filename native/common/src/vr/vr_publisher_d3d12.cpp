@@ -97,6 +97,7 @@ bool PublisherD3D12::Show(const Drawn12& drawn) {
     to.linearBlend = drawn.linearBlend;
     to.alphaSquared = drawn.alphaSquared;
     to.eyeBehind = drawn.eyeBehind;
+    std::ranges::copy(drawn.inside, to.inside);
     ID3D11Resource* wrapped[3] = {screen_.wrapped.Get()};
     for (int i = 0; i < pictures; ++i) wrapped[1 + i] = to.eyes[i] = eyes_[i].wrapped.Get();
     for (int eye = 0; eye < 2; ++eye) {

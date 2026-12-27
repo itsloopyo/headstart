@@ -105,6 +105,7 @@ void Tell(auto& picture, const auto& frame) {
     picture.together = true;
     std::ranges::copy(frame.fov, picture.fov);
     std::ranges::copy(frame.marks, picture.marks);
+    std::ranges::copy(frame.inside, picture.inside);
 }
 
 }  // namespace
@@ -121,7 +122,6 @@ void Headset::Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::opt
             Tell(picture, *frame);
             picture.eyes[0] = drawn->eyes;
             picture.screen = drawn->hud;
-            std::ranges::copy(frame->inside, picture.inside);
         }
         if (device != device_.Get()) publisher_.reset();
         if (!publisher_) {
@@ -167,7 +167,6 @@ void Headset::Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3
             const std::optional<Frame> frame = Drawn(slot);
             if (!frame) return;
             Tell(picture, *frame);
-            std::ranges::copy(frame->inside, picture.inside);
         }
         if (publisher9_ && publisher9_->Device() != device) publisher9_.reset();
         if (!publisher9_) publisher9_ = std::make_unique<vr::PublisherD3D9>(device, D3D_DRIVER_TYPE_HARDWARE, reader_);

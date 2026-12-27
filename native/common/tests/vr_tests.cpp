@@ -36,6 +36,7 @@
 #include "stereo/stereo_split_d3d12.h"
 #include "unity_vr.h"
 #include "unity_vr_frames.h"
+#include "vr/headset.h"
 #include "vr/vr_math.h"
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_publisher_d3d12.h"
@@ -948,6 +949,17 @@ void TestHud() {
         const Image clear = p.Show(d, 88);
         CHECK(clear.At(2, 0).a == 0 && clear.At(2, 2).a == 0 && clear.At(2, kH - 3).a == 0 && clear.At(2, kH - 1).a == 0);
         CHECK(Same(clear.At(4, 1), {200, 100, 0}) && clear.At(4, 1).a == 255 && clear.At(5, 5).a == 255);
+
+        // Bars at the sides, on a screen wide enough for its HUD to be made smaller by three.
+        Image sides(5120, 1440, kNothing);
+        sides.Fill(0, 0, 1280, 1440, black);
+        sides.Fill(3840, 0, 5120, 1440, black);
+        sides.Fill(2000, 600, 2100, 700, black);
+        const auto wide = p.gpu.Texture(sides);
+        d.screen = wide.Get();
+        d.inside[0] = 1280, d.inside[1] = 0, d.inside[2] = 3840, d.inside[3] = 1440;
+        const Image open = p.Show(d, 88);
+        CHECK(open.At(100, 240).a == 0 && open.At(426, 240).a == 0 && open.At(1280, 240).a == 0 && open.At(1700, 240).a == 0 && open.At(683, 216).a == 255);
     }
     const int half = Stored(Light(200) / 2);
     // White-ish text at half cover, blended with stored values: 100 over nothing is 200 at a half.
@@ -971,6 +983,63 @@ void TestHud() {
     CHECK(got.w == 5120 / 3 && got.h == 1440 / 3);
     const int third = Stored(1 / 3.0f);
     CHECK(Same(got.At(700, 0), {third, third, third}, 2) && std::abs(got.At(700, 0).a - 85) <= 1 && got.At(700, 1).a == 0);
+}
+
+// Where the game's picture lies comes with the frame it was drawn for, on each way to the headset.
+void TestHeadsetBars() {
+    std::printf("-- black bars, by way of the headset\n");
+    if (uht::test::SkippedUnderWine("it has no D3D11On12")) return;
+    App app(GetCurrentProcessId());
+    uht::headset::Headset headset;
+    for (int i = 0; i < 100 && !headset.Up(); ++i) {
+        app.Write(1, 42);
+        headset.Look(true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    CHECK(headset.Up() && headset.Now());
+    if (!headset.Now()) return;
+    Image barred(kW, kH, kNothing);
+    barred.Fill(0, 0, kW, 3, {0, 0, 0, 255});
+    const Image pair(kW * 2, kH, kRed);
+    Gpu gpu;
+    const auto panel = [&](const Shown& block) {
+        ComPtr<ID3D11Texture2D> picture;
+        if (!U64(block.at, 88)) throw std::runtime_error("the frame has no HUD panel");
+        if (FAILED(gpu.device->OpenSharedResource(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(U64(block.at, 88))), IID_PPV_ARGS(&picture))))
+            throw std::runtime_error("OpenSharedResource");
+        return gpu.Read(picture.Get());
+    };
+    // The bar is black in a frame that says nothing of it, and gone in one that does.
+    const auto check = [&](const auto& show) {
+        const Shown block;
+        const std::uint64_t frames = U64(block.at, 32);
+        show(headset.Draw());
+        CHECK(block.After(frames));
+        CHECK(panel(block).At(2, 1).a == 255);
+        const int slot = headset.Draw();
+        headset.InsideAt(slot, {0, 3, kW, kH});
+        show(slot);
+        CHECK(block.After(frames + 1));
+        CHECK(panel(block).At(2, 1).a == 0);
+        headset.Down();
+    };
+    {
+        const auto eyes = gpu.Texture(pair), hud = gpu.Texture(barred);
+        check([&](int slot) { headset.Show(gpu.device.Get(), hud.Get(), uht::stereo::SplitD3D11::Pictures{eyes.Get(), hud.Get()}, slot); });
+    }
+    {
+        Gpu12 game;
+        const auto eyes = game.Texture(pair, D3D12_RESOURCE_STATE_RENDER_TARGET, DXGI_FORMAT_R8G8B8A8_UNORM);
+        // Each frame's own, as the left eye is put behind the HUD in it.
+        const ComPtr<ID3D12Resource> backs[2] = {game.Texture(barred, D3D12_RESOURCE_STATE_PRESENT), game.Texture(barred, D3D12_RESOURCE_STATE_PRESENT)};
+        int frame = 0;
+        check([&](int slot) {
+            uht::stereo::Pictures12 drawn;
+            drawn.eyes = eyes.Get();
+            drawn.eyesState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+            headset.Show(game.device.Get(), game.queue.Get(), backs[frame++].Get(), drawn, slot);
+        });
+    }
 }
 
 void TestEyeBehind() {
@@ -1547,6 +1616,7 @@ int main(int argc, char** argv) {
     Run("TestPictures12", TestPictures12);
     Run("TestSplitPublished12", TestSplitPublished12);
     Run("TestHud", TestHud);
+    Run("TestHeadsetBars", TestHeadsetBars);
     Run("TestEyeBehind", TestEyeBehind);
     Run("TestPresentUnsynced", TestPresentUnsynced);
     return uht::test::Tally();
