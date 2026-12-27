@@ -29,6 +29,7 @@
 #include "vr/headset.h"
 #include "headset_effects.h"
 #include "headset_math.h"
+#include "seen_volume.h"
 #include "stereo/stereo_presenter.h"
 #include "stereo/stereo_split_d3d11.h"
 #include "stereo/stereo_split_d3d12.h"
@@ -66,6 +67,15 @@ struct AimedAt {
 };
 using AimFn = std::function<std::optional<AimedAt>(double scaleX, double scaleY)>;
 
+// What a player who stands inside sees, for a view the game has asked for outside the frame's draw: from where and which
+// way that view was told to look, and what the eyes see from there. Nothing where it was told none.
+struct Seen {
+    cu::FVector at;
+    cu::FVector ahead;
+    std::array<headset::Plane, 4> planes;
+};
+using SeenFn = std::function<std::optional<Seen>()>;
+
 enum class Eye { None, Left, Right };
 
 struct StandInViewport;
@@ -75,7 +85,7 @@ public:
     // `discovery`, `refl`, `code` and `headset` must outlive it. Throws when the build has none of what it needs
     // that can be told before a frame is drawn. One for the process.
     Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
-           const std::atomic<HWND>& window, AimFn aim, headset::Headset& headset, bool eyeByEye);
+           const std::atomic<HWND>& window, AimFn aim, SeenFn seen, headset::Headset& headset, bool eyeByEye);
     Stereo(const Stereo&) = delete;
     Stereo& operator=(const Stereo&) = delete;
 
@@ -202,6 +212,7 @@ private:
     EyeByEye::Apart RightApart();
     std::optional<std::array<double, 2>> PerspectiveOf(const void* view) const;
     void* Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass);
+    void ShowSeen(void* view);
     void* CalcEye(Eye eye, const std::function<void*()>& calc);
     void LookForLens();
     void SetLens(const std::array<std::uintptr_t, 3>& handed);
@@ -249,6 +260,7 @@ private:
     const double screenCm_;
     const std::atomic<HWND>& window_;
     const AimFn aim_;
+    const SeenFn seenFrom_;
     headset::Headset& headset_;
 
     stereo::PresenterD3D11 presenter_;
@@ -268,6 +280,8 @@ private:
     Originals<kLensDetours> lenses_;
     Candidates<kCalcDetours> candidates_;  // game thread only
     std::atomic<DWORD> drawing_{0};  // the thread that is in the engine's Draw
+    std::atomic<DWORD> drew_{0};     // and the one that was last
+    bool saidSeen_ = false;
 
     // Read off the build when it is made.
     std::int32_t shareAt_ = 0;

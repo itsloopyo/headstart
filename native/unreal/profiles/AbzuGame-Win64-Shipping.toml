@@ -8,7 +8,7 @@ seen_in = ["3d", "vr"]
 exe = "AbzuGame-Win64-Shipping.exe"
 steam = 384190
 gog = 1622602219
-culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
+culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view. The game picks which fish to draw by a view it works out for itself, which in VR has the frustum of what the eyes see (native/unreal/src/seen_volume.h)"
 weapon = "none: the diver carries no weapon ([absent] ads)"
 
 # The mod has no gates: it writes the pose into the camera cache after

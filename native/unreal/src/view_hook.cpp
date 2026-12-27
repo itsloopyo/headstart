@@ -376,6 +376,21 @@ std::optional<StereoViews> g_stereoViews;
 // Where the eyes of a player who stands inside the game are, in the frame that is being drawn. Game thread.
 std::optional<std::array<headset::Place, 2>> g_standing;
 
+// Game thread. What the eyes saw in the last frame that was drawn for them, with the clean eye it was for; and the clean
+// eye now, and the view that was handed out for it, in a call that is not for an eye.
+struct SeenFrom {
+    std::array<headset::Place, 2> eyes;
+    vr::View view;
+    headset::Place clean;
+};
+std::optional<SeenFrom> g_seenFrom;
+struct AskedFrom {
+    headset::Place clean;
+    cu::FVector at;
+    cu::FRotator facing;
+};
+std::optional<AskedFrom> g_askedFrom;
+
 // Game thread.
 std::optional<headset::HudSights> g_hudSight;
 std::optional<cu::FQuat4d> g_vrBody;
@@ -403,6 +418,14 @@ std::optional<eyes::AimedAt> StereoAim(double scaleX, double scaleY) {
                                              {hit->X - v.drawn.X, hit->Y - v.drawn.Y, hit->Z - v.drawn.Z});
     if (!(at.X > 1)) return std::nullopt;
     return eyes::AimedAt{static_cast<float>(0.5 + 0.5 * scaleX * at.Y / at.X), static_cast<float>(0.5 - 0.5 * scaleY * at.Z / at.X), at.X};
+}
+
+// What the player sees, for the view the game has just worked out for itself.
+std::optional<eyes::Seen> StereoSeen() {
+    const std::optional<AskedFrom> asked = std::exchange(g_askedFrom, std::nullopt);
+    if (!asked || !g_seenFrom) return std::nullopt;
+    const auto now = [&](std::size_t i) { return headset::Carried(g_seenFrom->eyes[i], g_seenFrom->clean, asked->clean); };
+    return eyes::Seen{asked->at, Forward(asked->facing), headset::SeenBy(g_seenFrom->view, {now(0), now(1)})};
 }
 
 // The game window's client area; nothing before the window is known, or
@@ -1346,7 +1369,12 @@ void LookThroughPanel(std::uintptr_t controller, cu::FVector& location, cu::FRot
 // it faces, and nothing of the head goes back into it. Only what lays out the HUD's marks gets the panel's.
 void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location, cu::FRotator& rotation, const cu::FRotator& gameRotation,
                  bool firstPerson, std::uintptr_t viewInfo) {
-    if (eye == eyes::Eye::None) return LookThroughPanel(controller, location, rotation, viewInfo);
+    if (eye == eyes::Eye::None) {
+        const headset::Place clean{location, headset::Base(rotation, g_aimLimits, g_vrBody)};
+        LookThroughPanel(controller, location, rotation, viewInfo);
+        g_askedFrom = {clean, location, rotation};
+        return;
+    }
     const vr::View& view = *g_headset->Now();
     if (eye == eyes::Eye::Left && !g_standing) {
         const cu::FVector clean = location;
@@ -1370,6 +1398,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         }
         const std::array<headset::Place, 2>& eyes =
             g_standing.emplace(std::array{headset::EyeOf(view, 0, head, cmPerMetre), headset::EyeOf(view, 1, head, cmPerMetre)});
+        g_seenFrom = {eyes, view, {clean, base}};
         PoseApplier& applier = ApplierOf(0);
         g_flatFor.Tell(false, 0);
         applier.Stand(headset::HeadOff(turned, facing), headset::kInside);
@@ -1941,7 +1970,7 @@ void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::Loa
     // 3D is an extra on top of tracking, like collision.
     try {
         WaitForDefaults(discovery, {"/Script/Engine.Default__GameplayStatics"});
-        g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim, *g_headset, g.profile.stereo.eyeByEye);
+        g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim, &StereoSeen, *g_headset, g.profile.stereo.eyeByEye);
         feature::On("stereo");
     } catch (const std::exception& e) {
         return without(e.what());

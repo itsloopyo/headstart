@@ -175,8 +175,8 @@ HMODULE Self() {
 }  // namespace
 
 Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
-               const std::atomic<HWND>& window, AimFn aim, headset::Headset& headset, bool eyeByEye)
-    : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)), headset_(headset),
+               const std::atomic<HWND>& window, AimFn aim, SeenFn seen, headset::Headset& headset, bool eyeByEye)
+    : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)), seenFrom_(std::move(seen)), headset_(headset),
       // Slate blends the cover it draws into alpha as it does its colours, in the values the screen shows.
       presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace), rays_(*this, kHeldRays), made_(*this, kHeldMade, true),
       grows_(*this, kHeldEyeByEye), apart_(*this, kHeldApart) {
@@ -1088,6 +1088,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
     seen_ = inside_;
     views_ = FrameViews(calcEntry_ != 0);
     if (composes_) coming_.Built(slot_ ? std::optional(static_cast<int>(*slot_)) : std::nullopt);
+    drew_.store(GetCurrentThreadId(), std::memory_order_relaxed);
     drawing_.store(GetCurrentThreadId(), std::memory_order_relaxed);
     draw(client, into_, canvas, c);
     drawing_.store(0, std::memory_order_relaxed);
@@ -1139,8 +1140,11 @@ std::optional<std::array<double, 2>> Stereo::PerspectiveOf(const void* view) con
 
 void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
     const bool drawing = GetCurrentThreadId() == drawing_.load(std::memory_order_relaxed);
-    if (!views_.Asked(drawing, drawing && player == player_, drawing && viewport == into_))
-        return original(player, family, location, rotation, viewport, drawer, pass);
+    if (!views_.Asked(drawing, drawing && player == player_, drawing && viewport == into_)) {
+        void* const view = original(player, family, location, rotation, viewport, drawer, pass);
+        if (view && !drawing && GetCurrentThreadId() == drew_.load(std::memory_order_relaxed) && inside_ && player == player_) ShowSeen(view);
+        return view;
+    }
     if (!slot_) {
         void* const view = original(player, family, location, rotation, viewport, drawer, pass);
         if (view && !frames_.Draws()) views_.WorkedOut(PerspectiveOf(view).has_value());
@@ -1189,6 +1193,18 @@ void* Stereo::Calc(CalcFn original, std::uintptr_t player, void* family, void* l
         }
     }
     return left;
+}
+
+// Of a view the game has worked out for itself between two frames, to pick what to draw by.
+void Stereo::ShowSeen(void* view) {
+    const std::optional<Seen> seen = seenFrom_();
+    if (!seen) return;
+    const std::span bytes(static_cast<std::uint8_t*>(view), kViewSpan);
+    const auto at = d_.layout.realSize == sizeof(double) ? headset::PutSeen<double>(bytes, seen->at, seen->ahead, seen->planes)
+                                                         : headset::PutSeen<float>(bytes, seen->at, seen->ahead, seen->planes);
+    if (std::exchange(saidSeen_, true)) return;
+    if (at) log::Line("vr: a view the game works out for itself has the frustum of what the eyes see (at +0x%zx of it)", *at);
+    else log::Line("vr: a view the game works out for itself has no frustum that can be found in it, so what the game picks by it is what its own camera sees");
 }
 
 EyeByEye::Apart Stereo::RightApart() {

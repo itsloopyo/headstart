@@ -33,6 +33,7 @@
 #include "stereo_rules.h"
 #include "view_flight.h"
 #include "view_fov.h"
+#include "seen_volume.h"
 #include "steering_view.h"
 #include "view_scene.h"
 #include "weapon_view_fov.h"
@@ -1298,6 +1299,91 @@ void TestStandingLens() {
     CHECK(Near(headset::HalfWidth(v.eyes[0].fov), (std::tan(0.95) + std::tan(0.7)) / 2, 1e-5));
 }
 
+// What an engine makes of `T`s for a view from `eye`, its planes and the same four at a time.
+template <class T>
+std::vector<std::uint8_t> SceneViewWith(std::size_t at, const cu::FVector& eye, const cu::FRotator& facing, double halfAcross, int count) {
+    using Volume = headset::ConvexVolume<T>;
+    std::vector<std::uint8_t> bytes(at + Volume::kEnd + 0x40, 0);
+    const std::int32_t fours = (count + 3) / 4 * 4;
+    std::memcpy(bytes.data() + at + 6 * Volume::kPlane + 16, &count, 4);
+    std::memcpy(bytes.data() + at + Volume::kFours + 8 * Volume::kPlane + 16, &fours, 4);
+    const cu::FQuat4d turn = cu::QuatFromEulerDeg(facing.Pitch, facing.Yaw, facing.Roll);
+    const double s = std::sin(halfAcross), c = std::cos(halfAcross);
+    const cu::FVector out[] = {{-s, -c, 0}, {-s, c, 0}, {-s, 0, c}, {-s, 0, -c}, {1, 0, 0}};
+    for (int i = 0; i < count; ++i) {
+        const cu::FVector n = cu::QuatRotateVec(turn, out[i]);
+        const T plane[] = {T(n.X), T(n.Y), T(n.Z), T(headset::Dot(n, eye) + (i == 4 ? 50000 : 0))};
+        std::memcpy(bytes.data() + at + i * Volume::kPlane, plane, sizeof plane);
+    }
+    return bytes;
+}
+
+// Whether a ball there is in the volume at `at`, as the engine asks it: by the planes, and by four of them at a time.
+template <class T>
+std::array<bool, 2> Holds(const std::vector<std::uint8_t>& view, std::size_t at, const cu::FVector& p, double radius) {
+    using Volume = headset::ConvexVolume<T>;
+    std::int32_t count, fours;
+    std::memcpy(&count, view.data() + at + 6 * Volume::kPlane + 16, 4);
+    std::memcpy(&fours, view.data() + at + Volume::kFours + 8 * Volume::kPlane + 16, 4);
+    std::array<bool, 2> in{true, true};
+    const auto real = [&](std::size_t offset) {
+        T v;
+        std::memcpy(&v, view.data() + at + offset, sizeof v);
+        return static_cast<double>(v);
+    };
+    for (int i = 0; i < count; ++i) {
+        const std::size_t o = i * Volume::kPlane, r = sizeof(T);
+        in[0] = in[0] && real(o) * p.X + real(o + r) * p.Y + real(o + 2 * r) * p.Z - real(o + 3 * r) <= radius;
+    }
+    for (int i = 0; i < fours; ++i) {
+        const std::size_t o = Volume::kFours + (i / 4 * 16 + i % 4) * sizeof(T), r = 4 * sizeof(T);
+        in[1] = in[1] && real(o) * p.X + real(o + r) * p.Y + real(o + 2 * r) * p.Z - real(o + 3 * r) <= radius;
+    }
+    return in;
+}
+
+// ABZU leaves out fish and plants by the frustum of a view it asks for itself, which has the clean camera's.
+template <class T>
+void CheckSeenVolume(int count) {
+    const vr::View v = StandingView();
+    const cu::FVector clean{12000, -8000, 3000};
+    const cu::FRotator facing{5, 70, 0};
+    const cu::FVector ahead = cu::QuatRotateVec(cu::QuatFromEulerDeg(facing.Pitch, facing.Yaw, facing.Roll), {1, 0, 0});
+    constexpr std::size_t kAt = 0x600;
+    for (const cu::FRotator& turn : {cu::FRotator{0, 0, 0}, cu::FRotator{0, 60, 0}, cu::FRotator{0, -60, 0}, cu::FRotator{45, 0, 0}, cu::FRotator{-45, 0, 0}, cu::FRotator{0, 110, 20}}) {
+        const headset::Place head{clean, cu::QuatMul(headset::Base(facing), cu::QuatFromEulerDeg(turn.Pitch, turn.Yaw, turn.Roll))};
+        const std::array eyes{headset::EyeOf(v, 0, head, 100), headset::EyeOf(v, 1, head, 100)};
+        std::vector<std::uint8_t> view = SceneViewWith<T>(kAt, clean, facing, 0.6, count);
+        CHECK(headset::PutSeen<T>(view, clean, ahead, headset::SeenBy(v, eyes)) == kAt);
+        for (std::size_t i = 0; i < 2; ++i) {
+            const vr::Edges e = headset::EdgesOf(v.eyes[i].fov);
+            for (const double away : {50.0, 3000.0, 30000.0})
+                for (const float aside : {e.left, 0.0f, e.right})
+                    for (const float up : {e.down, 0.0f, e.up}) {
+                        const cu::FVector at = headset::Plus(eyes[i].at, cu::QuatRotateVec(eyes[i].turn, {away, away * aside, away * up}));
+                        CHECK((Holds<T>(view, kAt, at, 0) == std::array{true, true}));
+                    }
+        }
+        const cu::FVector behind = headset::Plus(clean, cu::QuatRotateVec(head.turn, {-5000, 0, 0}));
+        CHECK((Holds<T>(view, kAt, behind, 100) == std::array{false, false}));
+    }
+    // One of another view's is left alone, and so is one that has its planes elsewhere.
+    std::vector<std::uint8_t> other = SceneViewWith<T>(kAt, {0, 0, 0}, facing, 0.6, count);
+    const std::vector<std::uint8_t> was = other;
+    const headset::Place still{clean, headset::Base(facing)};
+    CHECK(!headset::PutSeen<T>(other, clean, ahead, headset::SeenBy(v, {still, still})) && other == was);
+    std::vector<std::uint8_t> elsewhere = SceneViewWith<T>(kAt, clean, facing, 0.6, count);
+    elsewhere[kAt + 6 * headset::ConvexVolume<T>::kPlane] = 1;
+    CHECK(!headset::PutSeen<T>(elsewhere, clean, ahead, headset::SeenBy(v, {still, still})));
+}
+
+void TestSeenVolume() {
+    for (const int count : {4, 5}) {
+        CheckSeenVolume<float>(count);
+        CheckSeenVolume<double>(count);
+    }
+}
+
 void TestStandingMark() {
     const headset::Place eye{{100, 200, 300}, cu::QuatFromEulerDeg(0, 90, 0)};
     const vr::Mark mark = headset::MarkAt(eye, {50, 700, 400});
@@ -1874,6 +1960,7 @@ int main() {
     uht::test::Run("TestSlotsComing", [] { TestSlotsComing(); });
     uht::test::Run("TestStandingLens", [] { TestStandingLens(); });
     uht::test::Run("TestStandingMark", [] { TestStandingMark(); });
+    uht::test::Run("TestSeenVolume", [] { TestSeenVolume(); });
     uht::test::Run("TestFindSettings", [] { TestFindSettings(); });
     uht::test::Run("TestFlatFor", [] { TestFlatFor(); });
     uht::test::Run("TestDrawLooks", [] { TestDrawLooks(); });
