@@ -49,7 +49,7 @@ hold = "frame"
 # The game is built at 2.5 units to a metre. Its own VR camera rig stands at that scale
 # (LocalPlayer.vrPlayerControl.VRCameraRig.lossyScale is 2.5), and measured in play the player's capsule is 4.7
 # units tall with the eye 4.46 above the soles of the shoes, 1.78 m, and a soda can 0.18 wide and 0.34 tall, 7 by
-# 13 cm. At 1 the eyes were two and a half times too close together for this world, and the player was a giant.
+# 13 cm. At 1 a unit was drawn as a metre, so the player stood with their eyes 4.46 m up in it, a giant.
 [vr]
 scale = 2.5
 

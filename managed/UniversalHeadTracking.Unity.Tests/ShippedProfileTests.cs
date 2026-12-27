@@ -19,6 +19,11 @@ namespace UniversalHeadTracking.Unity.Tests
             return files;
         }
 
+        // At 1 the player stood 4.46 m tall at the eyes in VR, a giant (2026-12-27).
+        [Fact]
+        public void The_Forest_is_two_and_a_half_units_to_a_metre() =>
+            Assert.Equal(2.5, FirstPersonHoldTests.Shipped("TheForest.toml").Vr.Scale);
+
         [Fact]
         public void Every_shipped_profile_parses_and_names_its_exe()
         {
