@@ -1056,11 +1056,10 @@ void TestStandingTurns() {
     CHECK(Is(headset::Offset({0.1f, 0.2f, -0.3f}, 250), {75, 25, 50}));
 }
 
-// Only the way the clean camera faces is the base: its pitch and its roll stay off the player's head.
 void TestStandingBase() {
     for (const cu::FRotator& clean : {cu::FRotator{0, 70, 0}, cu::FRotator{-40, 70, 0}, cu::FRotator{35, 70, 25}, cu::FRotator{-85, 70, -10}}) {
         const cu::FRotator base = cu::QuatToRotator(headset::Base(clean));
-        CHECK(Near(base.Yaw, 70, 1e-2) && Near(base.Pitch, 0, 1e-3) && Near(base.Roll, 0, 1e-3));
+        CHECK(Near(base.Yaw, 70, 1e-2) && Near(base.Pitch, clean.Pitch, 1e-3) && Near(base.Roll, 0, 1e-3));
     }
 }
 
@@ -1068,7 +1067,7 @@ void TestStandingPlaces() {
     vr::View v = StandingView();
     const cu::FVector clean{1000, 2000, 300};
     // Facing along +Y: right is -X.
-    const cu::FQuat4d base = headset::Base({-20, 90, 0});
+    const cu::FQuat4d base = headset::Base({0, 90, 0});
     v.head.at[0] = 0.1f, v.head.at[1] = 0.2f, v.head.at[2] = -0.3f;
     const cu::FVector lean = headset::Lean(v, base, 100);
     CHECK(Is(lean, {-10, 30, 20}));
@@ -1110,7 +1109,7 @@ void TestHudSight() {
     const auto dot = [](const cu::FVector& a, const cu::FVector& b) { return a.X * b.X + a.Y * b.Y + a.Z * b.Z; };
     const auto scaled = [](const cu::FVector& a, double by) { return cu::FVector{a.X * by, a.Y * by, a.Z * by}; };
     // Facing along +Y: right is -X. The view's own pitch is no part of the panel's place.
-    const cu::FQuat4d base = headset::Base({-20, 90, 0});
+    const cu::FQuat4d base = headset::Base({0, 90, 0});
     struct Panel {
         int axis;
         double deg;
@@ -1280,6 +1279,16 @@ void TestStandingMark() {
     const vr::Mark mark = headset::MarkAt(eye, {50, 700, 400});
     CHECK(mark.shown && Near(mark.right, 0.1, 1e-5) && Near(mark.up, 0.2, 1e-5));
     CHECK(!headset::MarkAt(eye, {50, -300, 400}).shown && !headset::MarkAt(eye, {100, 200.5, 300}).shown);
+
+    const vr::View view = StandingView();
+    for (double scale : {50.0, 100.0, 200.0}) {
+        const headset::Place camera{eye.at, headset::Base({35, 70, 0})};
+        const std::array eyes{headset::EyeOf(view, 0, camera, scale), headset::EyeOf(view, 1, camera, scale)};
+        const auto marks = headset::AimMarks(eyes, camera.at, cu::QuatRotateVec(camera.turn, {1, 0, 0}), scale);
+        CHECK(marks[0].shown && marks[1].shown);
+        CHECK(Near(marks[0].right, 0.032 / 5, 1e-5) && Near(marks[1].right, -0.032 / 5, 1e-5));
+        CHECK(Near(marks[0].up, 0, 1e-5) && Near(marks[1].up, 0, 1e-5));
+    }
 }
 
 void TestFindSettings() {

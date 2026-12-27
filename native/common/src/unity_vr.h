@@ -33,8 +33,7 @@ inline Vector3 Turned(const Quaternion& q, const Vector3& v) {
     return {t[0], t[1], t[2]};
 }
 
-// The game's camera with neither its pitch nor its roll: upright where `up`, of any length but zero, is the way
-// that is up.
+// Remove roll about the camera's forward axis relative to the local up direction.
 inline Quaternion Level(const Quaternion& q, const Vector3& up) {
     // The shortest turn from y to `up`; about x where that is straight down.
     const float length = std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z);

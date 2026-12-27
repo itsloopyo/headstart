@@ -1379,10 +1379,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         PutCrosshairAway(controller, clean, facing);
         const double tan = HorizontalTan(fov, measure);
         if (const std::optional<CrosshairRays> rays = RaysOf(controller, facing, tan, facing, tan); rays && HasCrosshair()) {
-            const cu::FVector& f = rays->shot;
-            const cu::FVector end{clean.X + f.X * kStereoAimCm, clean.Y + f.Y * kStereoAimCm, clean.Z + f.Z * kStereoAimCm};
-            const cu::FVector aim = LeanLine(clean, end).value_or(end);
-            g_stereo->MarkAt({headset::MarkAt(eyes[0], aim), headset::MarkAt(eyes[1], aim)});
+            g_stereo->MarkAt(headset::AimMarks(eyes, clean, rays->shot, cmPerMetre));
         }
     }
     const headset::Place& at = (*g_standing)[eye == eyes::Eye::Right];

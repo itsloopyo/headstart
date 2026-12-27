@@ -44,7 +44,7 @@ inline cu::FVector Offset(const float (&metres)[3], double cmPerMetre) {
 // The one frame is the other's mirror image, so a turn goes the other way round about the axis it is taken to.
 inline cu::FQuat4d Turn(const float (&q)[4]) { return cu::QuatNormalized({q[2], -q[0], -q[1], q[3]}); }
 
-// What the head's turn and lean are laid on: the way the clean camera faces, on the level.
+// The camera supplies yaw and pitch. Only the headset supplies roll.
 inline cu::FQuat4d Base(const cu::FRotator& clean) {
     const cu::FQuat4d q = cu::QuatFromEulerDeg(clean.Pitch, clean.Yaw, clean.Roll);
     const vr::Quat level = vr::Level({static_cast<float>(q.X), static_cast<float>(q.Y), static_cast<float>(q.Z), static_cast<float>(q.W)}, 2);
@@ -182,6 +182,12 @@ inline vr::Mark MarkAt(const Place& eye, const cu::FVector& point) {
     // Nearer than a centimetre in front of the eye, or behind it.
     if (!(at.X > 1)) return {};
     return {true, static_cast<float>(at.Y / at.X), static_cast<float>(at.Z / at.X)};
+}
+
+inline std::array<vr::Mark, 2> AimMarks(const std::array<Place, 2>& eyes, const cu::FVector& from, const cu::FVector& direction, double cmPerMetre) {
+    const double distance = vr::kAimMetres * cmPerMetre;
+    const cu::FVector at{from.X + direction.X * distance, from.Y + direction.Y * distance, from.Z + direction.Z * distance};
+    return {MarkAt(eyes[0], at), MarkAt(eyes[1], at)};
 }
 
 // A value put into the settings a view is made from, `at` bytes into them.

@@ -5684,7 +5684,7 @@ constexpr double kNearCm = 10000;
 
 // Game thread, in the frame's CalcSceneView, with a view of it worked out that is as wide as the clean one. Nothing where
 // the game has no crosshair, or none yet.
-std::optional<Aimed> AimedNow() {
+std::optional<Aimed> AimedNow(bool traceSurface) {
     if (!g.profile.reticle || !g_drawn.valid) return std::nullopt;
     const profile::Reticle& ret = *g.profile.reticle;
     ue3lean::Trace* trace = g_lean ? &*g_lean : nullptr;  // from the pawn, as TakeViewPoint has set it
@@ -5704,7 +5704,7 @@ std::optional<Aimed> AimedNow() {
                                           ue3reticle::CanvasSpace((*screen)[0], (*screen)[1]), g_tanH, g_tanV);
         }
     }
-    if (!trace) return Aimed{dir, std::nullopt};
+    if (!traceSurface || !trace) return Aimed{dir, std::nullopt};
     const auto met = trace->Line({static_cast<float>(g_drawn.cleanEye.x), static_cast<float>(g_drawn.cleanEye.y), static_cast<float>(g_drawn.cleanEye.z)},
                                  {static_cast<float>(dir.x), static_cast<float>(dir.y), static_cast<float>(dir.z)}, static_cast<float>(kNearCm));
     return Aimed{dir, met.queried && met.hit ? std::optional<double>(met.along) : std::nullopt};
@@ -5712,7 +5712,7 @@ std::optional<Aimed> AimedNow() {
 
 // How deep 3D puts the crosshair: on what the shot meets, seen in the drawn view.
 std::optional<ue3::Stereo::AimedAt> StereoAim() {
-    const std::optional<Aimed> aim = AimedNow();
+    const std::optional<Aimed> aim = AimedNow(true);
     if (!aim || !aim->along) return std::nullopt;
     const auto seen = ue3reticle::SeenOnPicture(g_drawn.cleanEye, aim->dir, *aim->along, g_drawn.eye, g_drawn.view, g_tanH, g_tanV);
     if (!seen || !(seen->ahead > 1)) return std::nullopt;
@@ -5866,12 +5866,10 @@ std::array<vr::Mark, 2> FinishInside(void* hud) {
             else log::Line("vr: a frame's view does not hold its world-to-picture matrix, and the marks the HUD puts on the world stay by the clean view for it");
         }
     }
-    const std::optional<Aimed> aim = AimedNow();
+    const std::optional<Aimed> aim = AimedNow(false);
     if (!aim) return {};
-    const double along = aim->along.value_or(kNearCm);
     const Vec3& from = g_drawn.cleanEye;
-    const cu::FVector at{from.x + aim->dir.x * along, from.y + aim->dir.y * along, from.z + aim->dir.z * along};
-    return {headset::MarkAt(s.eyes[0], at), headset::MarkAt(s.eyes[1], at)};
+    return headset::AimMarks(s.eyes, {from.x, from.y, from.z}, {aim->dir.x, aim->dir.y, aim->dir.z}, 100 * g.profile.vr.scale);
 }
 
 // 3D is an extra on top of tracking, like collision. Once there is an engine, which may be after Install.

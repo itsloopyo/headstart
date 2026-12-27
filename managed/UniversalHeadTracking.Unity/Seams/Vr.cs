@@ -630,7 +630,7 @@ namespace UniversalHeadTracking.Unity
             : !RenderTextures.ClearsScreen ? "this Unity cannot clear its own screen"
             : null;
 
-        /// <summary>A camera with neither its pitch nor its roll, where `up` is the way that is up.</summary>
+        /// <summary>A camera with its roll removed, where `up` is the way that is up.</summary>
         public static Quaternion Level(Quaternion camera, Vector3 up)
         {
             LevelOf(ref camera, ref up, out Quaternion level);

@@ -26,9 +26,9 @@ inline Vec Turned(const Quat& q, const Vec& v) {
     return out;
 }
 
-// Which way the game's camera faces, with neither its pitch nor its roll: a turn about the axis that points
-// up in the world, `up` (1 where y is up, 2 where z is). The camera looks along the axis after it, to
-// either end: z in Unity, -z in OpenXR, x in Unreal. A roll does not change the answer.
+inline constexpr float kAimMetres = 5.0f;
+
+// Keep the game's yaw and pitch. The horizon rolls only with the headset.
 inline Quat Level(const Quat& q, std::size_t up) {
     const std::size_t along = (up + 1) % 3, aside = (up + 2) % 3;
     Vec axis{};
@@ -44,10 +44,13 @@ inline Quat Level(const Quat& q, std::size_t up) {
         ahead = sign * top[along];
         sideways = sign * top[aside];
     }
-    const float half = std::atan2(sideways, ahead) / 2;
-    Quat level{0, 0, 0, std::cos(half)};
-    level[up] = std::sin(half);
-    return level;
+    const float yaw = std::atan2(sideways, ahead) / 2;
+    const float pitch = std::atan2(-look[up], std::hypot(look[along], look[aside])) / 2;
+    Quat base{0, 0, 0, std::cos(yaw) * std::cos(pitch)};
+    base[up] = std::sin(yaw) * std::cos(pitch);
+    base[aside] = std::cos(yaw) * std::sin(pitch);
+    base[along] = -std::sin(yaw) * std::sin(pitch);
+    return base;
 }
 
 // Where an eye's picture ends: how far to each side it reaches one unit ahead of the eye, left and

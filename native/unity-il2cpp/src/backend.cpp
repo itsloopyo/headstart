@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include "vector3.h"
+#include "vr/vr_math.h"
 #include "backend.h"
 
 #include <Windows.h>
@@ -586,9 +588,8 @@ private:
         const Vector3& head = vr_->Head();
         stand.lean = {head.x * stand.scale, head.y * stand.scale, head.z * stand.scale};
         if (profile_.collision.enabled && view::CollisionEnabled()) KeepOutOfWalls(stand, ownNear ? stand.nearest.first : least);
-        // Asked before the cameras move, as [aim] target may read them.
         const bool aimed = Marks();
-        const Vector3 aim = aimed ? aim_->PointOn(cleanPosition_, cleanRotation_) : Vector3{};
+        const Vector3 aim = aimed ? Along(cleanPosition_, Rotate(cleanRotation_, {0, 0, 1}), uht::vr::kAimMetres * stand.scale) : Vector3{};
         // What the game's code calls while an eye draws is for that eye alone.
         Scopes::Wait(false);
         const bool drew = vr_->DrawEyes(

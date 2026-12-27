@@ -85,8 +85,8 @@ void TestLevel() {
                 // Straight up or down, a roll is a turn about the world's own axis: the two cannot be told apart.
                 if (std::fabs(pitch) == 90 && roll != 0) continue;
                 // Unity: y up, looking along z. Unreal: z up, looking along x.
-                CHECK(SameTurn(Level(Times(Times(About(1, yaw), About(0, pitch)), About(2, roll)), 1), About(1, yaw)));
-                CHECK(SameTurn(Level(Times(Times(About(2, yaw), About(1, pitch)), About(0, roll)), 2), About(2, yaw)));
+                CHECK(SameTurn(Level(Times(Times(About(1, yaw), About(0, pitch)), About(2, roll)), 1), Times(About(1, yaw), About(0, pitch))));
+                CHECK(SameTurn(Level(Times(Times(About(2, yaw), About(1, pitch)), About(0, roll)), 2), Times(About(2, yaw), About(1, pitch))));
             }
 }
 
@@ -134,21 +134,19 @@ void TestUnity() {
     q = about(0, 0, 1, -30);
     CHECK(at(unity::Turned(unity::TurnFromOpenXr({q[0], q[1], q[2], q[3]}), above), 0.5f, std::cos(30 * kDeg), 0));
 
-    // The game's camera faces along x, looks down and is tipped over: the eyes are level all the same.
     const unity::Quaternion camera = unity::Times({0, std::sin(45 * kDeg), 0, std::cos(45 * kDeg)},
                                                   unity::Times({std::sin(20 * kDeg), 0, 0, std::cos(20 * kDeg)}, {0, 0, std::sin(10 * kDeg), std::cos(10 * kDeg)}));
-    const unity::Quaternion level = unity::Level(camera, {0, 2, 0});
-    CHECK(at(unity::Turned(level, ahead), 1, 0, 0) && at(unity::Turned(level, above), 0, 1, 0));
-    // On the side of a planet, and under it: upright there, and ahead is where the camera looks along the ground.
+    const unity::Quaternion upright = unity::Level(camera, {0, 2, 0});
+    CHECK(at(unity::Turned(upright, ahead), std::cos(40 * kDeg), -std::sin(40 * kDeg), 0));
     for (const unity::Vector3 up : {unity::Vector3{0, 0, -1}, unity::Vector3{0, -1, 0}, unity::Vector3{0, 0.6f, 0.8f}}) {
         const unity::Quaternion there = unity::Level(camera, up);
         const unity::Vector3 look = unity::Turned(camera, ahead), faces = unity::Turned(there, ahead);
-        const float rise = look.x * up.x + look.y * up.y + look.z * up.z;
-        const unity::Vector3 along{look.x - rise * up.x, look.y - rise * up.y, look.z - rise * up.z};
-        const float length = std::sqrt(along.x * along.x + along.y * along.y + along.z * along.z);
-        CHECK(at(unity::Turned(there, above), up.x, up.y, up.z) && at(faces, along.x / length, along.y / length, along.z / length));
+        const unity::Vector3 side = unity::Turned(there, {1, 0, 0});
+        CHECK(at(faces, look.x, look.y, look.z));
+        CHECK(Near(side.x * up.x + side.y * up.y + side.z * up.z, 0, 1e-5));
     }
 
+    const unity::Quaternion level{0, std::sin(45 * kDeg), 0, std::cos(45 * kDeg)};
     Pose head{{0, 0, 0}, {0, 0, 0, 1}};
     const Pose rightEye{{0.032f, 0, 0}, {0, 0, 0, 1}};
     // At half the game's size, with the head leaned half a unit ahead. To the right of someone who faces along x is -z.

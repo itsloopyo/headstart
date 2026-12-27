@@ -175,13 +175,6 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>Whether the game shows where it is aimed.</summary>
         public bool Marks => _profile.Reticle != null;
 
-        /// <summary>Where the clean aim lands in the world.</summary>
-        public Vector3 Point()
-        {
-            _rig.Clean(out Vector3 eye, out Quaternion rotation);
-            return Trace(eye, rotation * Vector3.forward);
-        }
-
         private void LogOnce(string line)
         {
             if (_logged.Add(line)) Log.Line(line);
