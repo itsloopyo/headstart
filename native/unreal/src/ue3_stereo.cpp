@@ -431,6 +431,9 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
     const std::optional<Seen> seen = game_.seen(left), other = game_.seen(right);
     inside_ = View::Hud;
     void* const hud = calc(location, rotation);
+    // The engine works its settings out anew with each view, and its renderer takes them from here when it gets the frame.
+    quietPlayer_ = player;
+    quiet_.Hold(HeadsetEffects(refl_, player));
     std::array<vr::Mark, 2> marks{};
     if (hud) marks = game_.finish(hud);
     inside_ = View::None;
@@ -478,7 +481,12 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
     return hud;
 }
 
+void Stereo::LoudAgain() {
+    if (quiet_.Holds()) quiet_.Release(HeadsetEffects(refl_, quietPlayer_));
+}
+
 void Stereo::HudDraws() {
+    LoudAgain();
     const std::optional<TakenOut> out = std::exchange(takenOut_, std::nullopt);
     if (!out) return;
     // It lay on the stack of a frame that is over by now, where that one's HUD was not heard.
@@ -489,6 +497,8 @@ void Stereo::HudDraws() {
 }
 
 void* Stereo::Draw(std::uintptr_t player, std::uintptr_t family, std::uintptr_t viewport, float* location, std::int32_t* rotation, const Calc& calc) {
+    // Where the last frame's HUD was not heard.
+    LoudAgain();
     // A film that hides the world has the engine draw none, and then no picture comes either.
     if (const std::uint32_t came = came_.load(); std::exchange(turns_, std::nullopt).has_value() && came != std::exchange(cameSeen_, came)) {
         if (++undrawn_ == kMostUndrawn) Refuse("the engine draws its frames by another call than the one that was found");

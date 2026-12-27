@@ -22,6 +22,7 @@
 #include "vr/headset.h"
 #include "stereo/stereo_presenter_d3d9.h"
 #include "stereo/stereo_split_d3d9.h"
+#include "ue3_headset_effects.h"
 #include "ue3_inside.h"
 #include "ue3_reflection.h"
 #include "ue3_speed_blur.h"
@@ -131,6 +132,7 @@ private:
     void ListenToWindow(std::uintptr_t viewport);
     void MakeViewState(std::uintptr_t player);
     void KeepAlive(std::uintptr_t object) const;
+    void LoudAgain();
     void Refuse(const std::string& why);
     void MatchBrightness();
 
@@ -196,6 +198,8 @@ private:
         std::uintptr_t view = 0;
     };
     std::optional<TakenOut> takenOut_;
+    QuietEffects quiet_;
+    std::uintptr_t quietPlayer_ = 0;
     // The frame that is not handed to the renderer yet, where that is ours to watch.
     std::optional<Turns> turns_;
     int undrawn_ = 0;  // frames in a row that it never was, with pictures coming all the same

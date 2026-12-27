@@ -42,6 +42,7 @@
 #include "ue3_inside.h"
 #include "ue3_reticle.h"
 #include "ue3_speed_blur.h"
+#include "ue3_headset_effects.h"
 #include "ue3_two_eyes.h"
 #include "ue3_wide_view.h"
 #include "weapon_fov.h"
@@ -451,6 +452,11 @@ public:
         for (const char* n : {"TestMeshComponent", "TestMeshComponent_0", "TestMeshComponent_1", "GetBoneLocation", "MatchRefBone",
                               "HideBoneByName", "UnHideBoneByName", "BoneName", "b_Head"})
             Name(n);
+        // For the player's post-processing, which another makes.
+        for (const char* n : {"PostProcessChain", "PostProcessChain_0", "UberEffect", "UberEffect_0", "Effects", "PlayerPostProcess", "CurrentPPInfo",
+                              "CurrentPostProcessVolumeInfo", "LastSettings", "PostProcessSettings", "MotionBlur_Amount", "Scene_ImageGrainScale", "MotionBlurAmount",
+                              "GrainOpacity", "SceneImageGrainScale"})
+            Name(n);
         // A game's array holds a name in every slot up to its count.
         while (nextName_ < kSlots) Name("Filler" + std::to_string(nextName_));
     }
@@ -796,6 +802,68 @@ void TestEyeHidesAMeshMadeAtAFreedOnesAddress(const Build& b) {
     CHECK_EQ(unhides, 0);
     eye.Hide(mesh, false);
     CHECK_EQ(unhides, 1);
+}
+
+void TestHeadsetEffects(const Build& b) {
+    Engine e(b);
+    const ue3::Layout& l = b.l;
+    const std::uintptr_t player = e.localPlayers[1], playerClass = e.classes["LocalPlayer"];
+    const auto type = [&](const char* name, const char* kind) {
+        const std::uintptr_t t = e.Obj(e.a.Heap(static_cast<std::size_t>(l.propertiesSize) + 0x40), name, e.core);
+        e.a.Put(t + l.cls, e.classes[kind]);
+        return t;
+    };
+    const std::uintptr_t info = type("CurrentPostProcessVolumeInfo", "ScriptStruct"), settings = type("PostProcessSettings", "ScriptStruct");
+    e.Prop(playerClass, "CurrentPPInfo", "StructProperty", 0xA0, 0x30, info);
+    e.Prop(info, "LastSettings", "StructProperty", 8, 0x20, settings);
+    e.Prop(settings, "MotionBlur_Amount", "FloatProperty", 0x10, 4, 0);
+    e.Prop(settings, "Scene_ImageGrainScale", "FloatProperty", 0x14, 4, 0);
+    const auto cls = [&](const char* name) {
+        const std::uintptr_t t = type(name, "Class");
+        e.a.Put(t + l.super, e.classes["Object"]);
+        e.classes[name] = t;
+        return t;
+    };
+    const std::uintptr_t chainClass = cls("PostProcessChain"), effectClass = cls("UberEffect");
+    e.Prop(playerClass, "PlayerPostProcess", "ObjectProperty", 0x98, kPtr, chainClass);
+    e.Prop(chainClass, "Effects", "ArrayProperty", 0x80, kPtr + 8, 0);
+    e.Prop(effectClass, "MotionBlurAmount", "FloatProperty", 0x80, 4, 0);
+    e.Prop(effectClass, "GrainOpacity", "FloatProperty", 0x84, 4, 0);
+    const std::uintptr_t chain = e.Live("PostProcessChain", 0x100), effect = e.Live("UberEffect", 0x100), effects = e.a.Heap(3 * kPtr);
+    // One that the game took out leaves a gap, and one without either is passed over.
+    e.a.Put(effects + kPtr, e.worldInfo);
+    e.a.Put(effects + 2 * kPtr, effect);
+    e.a.Put(chain + 0x80, effects);
+    e.a.Put<std::int32_t>(chain + 0x80 + kPtr, 3);
+
+    const ue3::Calibration c = ue3::Calibrate(e.a, e.a.module);
+    CHECK(c.layout.has_value());
+    if (!c.layout) return;
+    const ue3::Reflection r(e.a, *c.layout);
+    const std::uintptr_t world = player + 0xA0 + 8;
+    CHECK((ue3::HeadsetEffects(r, player) == std::vector<std::uintptr_t>{world + 0x10, world + 0x14}));
+    e.a.Put(player + 0x98, chain);
+    CHECK((ue3::HeadsetEffects(r, player) == std::vector<std::uintptr_t>{world + 0x10, world + 0x14, effect + 0x80, effect + 0x84}));
+}
+
+void TestQuietEffects() {
+    float blur = 2, grain = 1, gone = 0.5f, none = 0;
+    const auto at = [](float& f) { return reinterpret_cast<std::uintptr_t>(&f); };
+    ue3::QuietEffects quiet;
+    CHECK(!quiet.Holds());
+    quiet.Hold({at(blur), at(grain), at(gone), at(none)});
+    CHECK(quiet.Holds());
+    CHECK(blur == 0 && grain == 0 && gone == 0);
+    // The game changed one, and has put another chain in place of the one with the third.
+    grain = 0.25f;
+    quiet.Release({at(blur), at(grain), at(none)});
+    CHECK(blur == 2 && grain == 0.25f && gone == 0 && none == 0);
+    CHECK(quiet.Holds());
+    quiet.Release({at(gone)});
+    CHECK(gone == 0.5f && !quiet.Holds());
+    blur = 0;
+    quiet.Release({at(blur)});
+    CHECK(blur == 0);
 }
 
 void TestPaths(const Build& b) {
@@ -6014,6 +6082,7 @@ int main() {
         Run("TestCalibrationHeapClasses", [&] { TestCalibrationHeapClasses(*b); });
         Run("TestCalibrationNamesRecord", [&] { TestCalibrationNamesRecord(*b); });
         Run("TestPaths", [&] { TestPaths(*b); });
+        Run("TestHeadsetEffects", [&] { TestHeadsetEffects(*b); });
         Run("TestEyeHidesAMeshMadeAtAFreedOnesAddress", [&] { TestEyeHidesAMeshMadeAtAFreedOnesAddress(*b); });
         Run("TestEnumValue", [&] { TestEnumValue(*b); });
     }
@@ -6070,6 +6139,7 @@ int main() {
     Run("TestCrosshairAtEveryShape", [] { TestCrosshairAtEveryShape(); });
     Run("TestReadStart", [] { TestReadStart(); });
     Run("TestSpeedBlur", [] { TestSpeedBlur(); });
+    Run("TestQuietEffects", [] { TestQuietEffects(); });
     Run("TestViewRect", [] { TestViewRect(); });
     Run("TestFoundWeaponAtEveryShape", [] { TestFoundWeaponAtEveryShape(); });
     Run("TestForegroundWeaponAtEveryShape", [] { TestForegroundWeaponAtEveryShape(); });

@@ -47,6 +47,7 @@ add_library(uht_unreal_discovery STATIC
     src/stereo_rules.cpp
     src/ue3_two_eyes.cpp
     src/ue3_speed_blur.cpp
+    src/ue3_headset_effects.cpp
     src/shared_exposure.cpp
 )
 # A 32-bit build reads x86 code with its own walker; the 64-bit code analysis
