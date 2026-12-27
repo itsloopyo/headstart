@@ -264,7 +264,7 @@ fn the_hud_stands_on_a_panel_of_its_own_in_front_of_the_centre() {
     let frame = rig.headset.frame();
     assert_world(&frame, &centre);
     let [_, Layer::Panel { seen_by, pose, metres, pixels, flags }] = &frame.layers[..] else { panic!("no panel in {frame:?}") };
-    assert_eq!((*seen_by, *metres, *flags), (EyeVisibility::BOTH, (1.6, 1.6 * 3.0 / 8.0), CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA));
+    assert_eq!((*seen_by, *metres, *flags), (EyeVisibility::BOTH, (2.8, 2.8 * 3.0 / 8.0), CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA));
     assert!(same(pose, &pose::in_front(&centre, 2.0)), "{pose:?}");
     assert_eq!(*pixels, all(PANEL, GREEN));
     assert_eq!(view.panel, Quaternionf::IDENTITY);

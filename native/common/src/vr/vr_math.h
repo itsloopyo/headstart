@@ -72,7 +72,7 @@ inline Edges EdgesOf(float angleLeft, float angleRight, float angleUp, float ang
 
 // The panel the game's HUD is on, in metres: HUD_WIDTH and HUD_DISTANCE of crates/headstart-headset/src/vr/mod.rs. It
 // faces where the player stands, from the way that a View's `panel` turns to.
-constexpr float kHudWidth = 1.6f, kHudDistance = 2;
+constexpr float kHudWidth = 2.8f, kHudDistance = 2;
 
 // How far that panel reaches to each side for a head this many metres to the right of, above and ahead of where the
 // player stands, as one who faces the panel from there has it, one unit ahead of the head. `aspect` is the shape of the

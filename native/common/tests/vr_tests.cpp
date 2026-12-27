@@ -226,7 +226,7 @@ void TestTurnedPanel() {
         // Its left edge is no higher than its right one, and it is up that is up.
         CHECK(Near(right.y, 0, 1e-6) && above.y > 0 && Near(faces.y, std::sin(up * kDeg), 1e-6));
         const Edges centred = unity::SightOfHud(from, level, panel, {}, 1, 16.0f / 9).edges;
-        CHECK(Near(centred.left, -0.4, 1e-6) && Near(centred.right, 0.4, 1e-6) && Near(centred.up, 0.225, 1e-6) && Near(centred.down, -0.225, 1e-6));
+        CHECK(Near(centred.left, -0.7, 1e-6) && Near(centred.right, 0.7, 1e-6) && Near(centred.up, 0.39375, 1e-6) && Near(centred.down, -0.39375, 1e-6));
         for (const float scale : {1.0f, 3.0f})
             for (const unity::Vector3 lean : {unity::Vector3{0, 0, 0}, unity::Vector3{0.3f, -0.1f, 0.2f}, unity::Vector3{-0.2f, 0.15f, -0.3f}}) {
                 const auto put = [&](float along, float x, float y) {
@@ -235,12 +235,12 @@ void TestTurnedPanel() {
                 };
                 const unity::Vector3 leaned = unity::Turned(level, lean), middle = put(2, 0, 0);
                 const unity::Vector3 head{from.x + leaned.x * scale, from.y + leaned.y * scale, from.z + leaned.z * scale};
-                for (const unity::Vector3 mark : {put(1.5f, 0.2f, -0.1f), put(2, -0.8f, 0.45f), put(40, 3, 5)}) {
+                for (const unity::Vector3 mark : {put(1.5f, 0.2f, -0.1f), put(2, -1.4f, 0.7875f), put(40, 3, 5)}) {
                     const unity::Vector3 line = minus(mark, head);
                     const float share = dot(minus(middle, head), faces) / dot(line, faces);
                     const unity::Vector3 on = minus({head.x + line.x * share, head.y + line.y * share, head.z + line.z * share}, middle);
                     const std::array<float, 2> seen = OnHud(level, panel, lean, scale, mark);
-                    CHECK(Near(seen[0], dot(on, right) / (0.8 * scale), 1e-3) && Near(seen[1], dot(on, above) / (0.45 * scale), 1e-3));
+                    CHECK(Near(seen[0], dot(on, right) / (1.4 * scale), 1e-3) && Near(seen[1], dot(on, above) / (0.7875 * scale), 1e-3));
                 }
             }
     }
@@ -248,14 +248,14 @@ void TestTurnedPanel() {
 
 void TestSights() {
     const unity::Quaternion ahead = kNoTurn, right = InUnity(About(1, 90));
-    // The panel is 1.6 m wide, 2 m ahead. What is where it is stays in its place on it wherever the head is.
+    // The panel is 2.8 m wide, 2 m ahead. What is where it is stays in its place on it wherever the head is.
     for (const float x : {-0.3f, 0.0f, 0.2f}) {
-        CHECK(Near(AcrossHud(ahead, {x, 0.1f, 0.15f}, 1, {10.4f, 2, 7}), 0.5, 1e-4));
-        CHECK(Near(AcrossHud(ahead, {x, 0, -0.1f}, 10, {2, 2, 25}), -1, 1e-4));
-        CHECK(Near(AcrossHud(right, {x, 0, 0}, 1, {12, 2, 4.6f}), 0.5, 1e-4));
+        CHECK(Near(AcrossHud(ahead, {x, 0.1f, 0.15f}, 1, {10.7f, 2, 7}), 0.5, 1e-4));
+        CHECK(Near(AcrossHud(ahead, {x, 0, -0.1f}, 10, {-4, 2, 25}), -1, 1e-4));
+        CHECK(Near(AcrossHud(right, {x, 0, 0}, 1, {12, 2, 4.3f}), 0.5, 1e-4));
     }
     // What is far away goes along with the head.
-    CHECK(Near(AcrossHud(ahead, {0.1f, 0, 0}, 1, {10, 2, 1e6f}), 0.125, 1e-3));
+    CHECK(Near(AcrossHud(ahead, {0.14f, 0, 0}, 1, {10, 2, 1e6f}), 0.1, 1e-3));
     // It has the shape of the game's picture.
     const Edges wide = unity::SightOfHud({}, ahead, ahead, {}, 1, 32.0f / 9).edges, tv = unity::SightOfHud({}, ahead, ahead, {}, 1, 16.0f / 9).edges;
     CHECK(Near(wide.right, tv.right, 1e-6) && Near(2 * wide.up, tv.up, 1e-6) && Near(tv.down, -tv.up, 1e-6));
@@ -271,7 +271,7 @@ void TestSights() {
             const unity::OnPanel on = unity::CanvasOnPanel(eye, from, right, turned, kScale, kReach, kAcross);
             const float half = kReach / kAcross * on.grow;
             const unity::Vector3 side = unity::Turned(on.at.rotation, {half, 0, 0});
-            const unity::Vector3 panel = unity::Turned(right, unity::Turned(turned, {0.8f * kScale, 0, 2 * kScale}));
+            const unity::Vector3 panel = unity::Turned(right, unity::Turned(turned, {1.4f * kScale, 0, 2 * kScale}));
             const unity::Vector3 to{on.at.position.x + side.x - eye.x, on.at.position.y + side.y - eye.y, on.at.position.z + side.z - eye.z};
             const unity::Vector3 want{from.x + panel.x - eye.x, from.y + panel.y - eye.y, from.z + panel.z - eye.z};
             const float share = kReach / (2 * kScale);

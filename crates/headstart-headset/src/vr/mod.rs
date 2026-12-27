@@ -32,7 +32,7 @@ use crate::screen::Log;
 use session::{Ended, RETRY};
 
 /// How wide the panel with the game's HUD is, in metres.
-pub const HUD_WIDTH: f32 = 1.6;
+pub const HUD_WIDTH: f32 = 2.8;
 /// How far from the centre it is, in metres: straight ahead, or where [`panel`] has it.
 pub const HUD_DISTANCE: f32 = 2.0;
 

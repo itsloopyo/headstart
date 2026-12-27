@@ -11,7 +11,7 @@ use super::{pose, HUD_DISTANCE};
 
 /// The panel leaves home once the player looks further from there than this, and goes back once they
 /// look nearer than [`BACK`].
-const AWAY: Way = Way { left: 30.0, up: 22.0 };
+const AWAY: Way = Way { left: 43.0, up: 31.0 };
 const BACK: Way = Way { left: 20.0, up: 14.0 };
 /// How far from a panel that has come to rest away from home the player can look before it comes
 /// after, in degrees.
@@ -162,7 +162,7 @@ mod tests {
         let mut panel = Panel::default();
         for i in 0..2000 {
             let (s, c) = (i as f32 * 0.05).sin_cos();
-            panel = panel.after(FRAME, way(29.9 * s, 21.9 * c));
+            panel = panel.after(FRAME, way(42.9 * s, 30.9 * c));
             assert_eq!(panel, Panel::default());
         }
         assert_eq!(panel.turn(), Quaternionf::IDENTITY);
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn it_comes_to_where_the_player_looks_and_is_most_of_the_way_there_in_a_quarter_of_a_second() {
-        for looks in [way(31.0, 0.0), way(-31.0, 0.0), way(0.0, -45.0), way(0.0, 23.0), way(-80.0, 40.0)] {
+        for looks in [way(44.0, 0.0), way(-44.0, 0.0), way(0.0, -45.0), way(0.0, 32.0), way(-80.0, 40.0)] {
             let first = Panel::default().after(FRAME, looks);
             assert!(first.at.apart(HOME) < 0.02 * looks.apart(HOME), "it starts slowly: {first:?}");
             let soon = looked(Panel::default(), looks, 0.25);
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_look_that_trembles_at_a_border_moves_it_once() {
-        for (border, across) in [(way(30.0, 0.0), way(0.5, 0.0)), (way(0.0, -22.0), way(0.0, 0.5)), (way(20.0, 0.0), way(0.5, 0.0)), (way(0.0, 14.0), way(0.0, 0.5))] {
+        for (border, across) in [(way(43.0, 0.0), way(0.5, 0.0)), (way(0.0, -31.0), way(0.0, 0.5)), (way(20.0, 0.0), way(0.5, 0.0)), (way(0.0, 14.0), way(0.0, 0.5))] {
             for start in [Panel::default(), looked(Panel::default(), way(border.left * 1.2, border.up * 1.2), 1.0), looked(Panel::default(), way(60.0, 0.0), 1.0)] {
                 let mut panel = start;
                 let mut turns = 0;
@@ -286,8 +286,8 @@ mod tests {
         let home = |back: f32, turned: Way| Panel::default().after(FRAME, Way::looks(&at(0.0, 0.0, back, pose::facing(turned.left, turned.up))).unwrap()) == Panel::default();
         for back in [0.0, 1.0, 1.5, 2.0] {
             assert!(home(back, HOME), "{back} m back, straight ahead");
-            // It is 1.6 m wide and 0.9 m tall, and this is past its corner.
-            let [aside, down] = [0.95f32, 0.6].map(|v| v.atan2(HUD_DISTANCE + back).to_degrees());
+            // Just past the corner of a 16:9 HUD, 2.8 m wide and 1.575 m tall.
+            let [aside, down] = [1.5f32, 0.86].map(|v| v.atan2(HUD_DISTANCE + back).to_degrees());
             assert!(home(back, way(aside, -down)), "{back} m back");
             assert!(!home(back, way(2.0 * aside, 0.0)), "{back} m back, well past it");
         }

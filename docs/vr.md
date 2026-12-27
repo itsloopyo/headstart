@@ -32,6 +32,8 @@ ahead is. HeadStart's recenter key only affects the webcam.
   with your head. Looking around leaves your aim where you put it. Movement still follows the
   game's controls.
 - HeadStart draws its aim mark five metres along the aim direction, even near a surface.
+- The HUD spans about 70 degrees across when you're centered. You can glance at its corners
+  before it follows you as you turn further away.
 - When the game shows a Windows cursor over its window, HeadStart also draws it in the headset.
 - On Direct3D 11 and 12, HeadStart shows the left eye's view in the game window on the monitor.
 - Menus are on a screen in front of you. While the game loads or is minimised, you see its last picture.

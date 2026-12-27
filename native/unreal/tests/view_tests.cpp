@@ -1105,7 +1105,7 @@ void TestStandingPlaces() {
 }
 
 // A mark laid out by the panel's view is on the straight line from the player's head to what it marks: where that line
-// goes through the panel, 2 m from the clean eye and 1.6 m wide.
+// goes through the panel, 2 m from the clean eye and 2.8 m wide.
 void TestWorldClock() {
     std::printf("-- frames counted by the world's clock\n");
     headset::WorldClock one, two;
@@ -1121,7 +1121,7 @@ void TestWorldClock() {
 }
 
 void TestHudSight() {
-    constexpr double kAspect = 16.0 / 9, kHalfWide = 80, kHalfTall = kHalfWide / kAspect, kAhead = 200;
+    constexpr double kAspect = 16.0 / 9, kHalfWide = 140, kHalfTall = kHalfWide / kAspect, kAhead = 200;
     const cu::FVector clean{1000, 2000, 300};
     const auto minus = [](const cu::FVector& a, const cu::FVector& b) { return cu::FVector{a.X - b.X, a.Y - b.Y, a.Z - b.Z}; };
     const auto dot = [](const cu::FVector& a, const cu::FVector& b) { return a.X * b.X + a.Y * b.Y + a.Z * b.Z; };
