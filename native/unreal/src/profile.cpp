@@ -726,7 +726,7 @@ Profile Parse(const std::string& text, const std::string& source) {
         if (t->contains("crosshair")) {
             p.vr.crosshair = r.Strings(*t, "crosshair", true);
             for (const std::string& name : *p.vr.crosshair)
-                if (!p.reticle || (!std::ranges::count(p.reticle->widgets, name) && !std::ranges::count(p.reticle->names, name)))
+                if (p.reticle && !std::ranges::count(p.reticle->widgets, name) && !std::ranges::count(p.reticle->names, name))
                     r.Fail("[vr] crosshair must be of what [reticle] widget and name list: '" + name + "'");
         }
     }

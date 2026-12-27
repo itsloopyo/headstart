@@ -567,7 +567,8 @@ one that is, which is not checked.
 In an Unreal 4 or 5 game `crosshair` lists which entries of `[reticle]`
 `widget` and `name` are the crosshair itself. Inside the game a mark in the world takes its place, so it's moved off
 the screen, and the others, such as an interaction prompt, stay where the game has them. Without the key all of them
-are moved off, and with `[]` none. The HUD's marks on things in the world are laid out for the panel the HUD is on
+are moved off, and with `[]` none. In a profile without `[reticle]`, for a game that puts its crosshair on the shot
+itself, it lists the classes of the crosshair's widgets. The HUD's marks on things in the world are laid out for the panel the HUD is on
 when a widget asks for the view. In an Unreal 4 or 5 game `marks_before_draw = true` is for one whose own code does
 that before the frame is drawn, with one of the engine's functions that put a point of the world on the screen or a
 copy of its own by that name. Leave it out where the game also chooses what to lock on to or to use by those: that

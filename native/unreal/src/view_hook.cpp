@@ -1316,18 +1316,21 @@ cu::FVector StandingLean(const Roots& roots, const cu::FVector& from, const cu::
 // Finds the engine's functions, which takes up to a second, so it waits for a frame with VR up.
 void MakeReticleAway() {
     static bool made = false;
-    if (std::exchange(made, true) || !g_reticle) return;
     const std::optional<std::vector<std::string>>& only = g.profile.vr.crosshair;
-    if (only && only->empty()) return;
+    if (std::exchange(made, true) || (g.profile.reticle ? !g_reticle : !only) || (only && only->empty())) return;
     // The entries of `all` that are the crosshair, or all of them where none is singled out.
     const auto crosshair = [&](const std::vector<std::string>& all) {
         std::vector<std::string> of;
         if (only) std::ranges::copy_if(all, std::back_inserter(of), [&](const std::string& s) { return std::ranges::count(*only, s) > 0; });
         return of.empty() ? all : of;
     };
-    const profile::Reticle& r = *g.profile.reticle;
+    cu::CrosshairWidgets widgets;
+    if (g.profile.reticle) {
+        const profile::Reticle& r = *g.profile.reticle;
+        widgets = {r.holder, r.property, crosshair(r.widgets), crosshair(r.names), r.within};
+    } else widgets.widgets = *only;
     try {
-        g_reticleAway.emplace(*g.refl, g.d->processEvent, cu::CrosshairWidgets{r.holder, r.property, crosshair(r.widgets), crosshair(r.names), r.within});
+        g_reticleAway.emplace(*g.refl, g.d->processEvent, widgets);
     } catch (const std::exception& e) {
         g_headset->CannotBe(e.what());
     }

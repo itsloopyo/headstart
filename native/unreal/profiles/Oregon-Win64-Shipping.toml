@@ -79,3 +79,8 @@ aiming = "pawn.ADSOn"
 # passed true at that one call to get the impact point.
 # high-on-life-headtracking's notes, "The reticle comes free from the
 # game's own projection"; src/aim_point.cpp
+
+# On the HUD's panel the game's crosshair stays in the middle, beside the mark in the world. The HUD's one container holds
+# a crosshair for each gun (HUD_DynamicCrosshair_Kenny_BP_C and the like; read off the widgets in play, 2026-12-27).
+[vr]
+crosshair = ["HUD_DynamicCrosshair_Container_C"]
