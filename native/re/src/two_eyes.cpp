@@ -42,6 +42,8 @@ constexpr Span kSettings[] = {{0x30, 0x18}, {0x58, 7}, {0x60, 2}, {0x64, 8}, {0x
 constexpr std::size_t kOutputBytes = 0xd0;
 // Where a resource counts who holds it, and says that it is loaded.
 constexpr std::size_t kResourceHolders = 0x28, kResourceLoaded = 0x39;
+// The engine cannot make the targets of a scene whose picture is so small that its smallest copies have no pixels.
+constexpr int kLeast = 256;
 constexpr int kDepthSlots = stereo::FramePlans::kSlots;
 // Frames in a row whose layers were not both seen before 3D goes off.
 constexpr int kMostUnseen = 120;
@@ -376,9 +378,6 @@ bool TwoEyes::Make(void* ctx, Extra& extra, bool hudOnly) {
     extra.object = object;
     extra.output = output;
     if (!placesChecked_) CheckPlaces(ctx, output);
-    // It lets go of it when it is destroyed.
-    InterlockedIncrement(reinterpret_cast<volatile LONG*>(static_cast<std::uint8_t*>(parked_) + kResourceHolders));
-    std::memcpy(static_cast<std::uint8_t*>(output) + kTarget, &parked_, sizeof parked_);
     if (hudOnly) setKind_(ctx, output, compositeKind_);
     return true;
 }
@@ -419,11 +418,7 @@ bool TwoEyes::Prepare(const Shot& shot, void* layer, int width, int height) {
     if (!renderer) return false;
     if (*renderer != view::Renderer::D3D12) throw std::runtime_error("the game draws with something other than Direct3D 12");
     HookCamera(layer);
-    if (!parked_) {
-        parked_ = MakeTexture();
-        Load(parked_, 16, 16);
-        target_ = MakeTexture();
-    }
+    if (!target_) target_ = MakeTexture();
     if (width != width_ || height != height_) {
         split_.Unwatch();
         watched_ = nullptr;
@@ -459,6 +454,12 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
     Write(right + kObject, &shot.object, sizeof(void*));
     Write(hud + kObject, &shot.object, sizeof(void*));
     for (const Span& s : kSettings) std::memcpy(right + s.at, main + s.at, s.size);
+    const float leftHalf[4] = {0, 0, 0.5f, 1}, rightHalf[4] = {0.5f, 0, 1, 1}, all[4] = {0, 0, 1, 1};
+    Write(right + kRegion, rightHalf, sizeof rightHalf);
+    Write(right + kTarget, &target_, sizeof target_);
+    Write(hud + kRegion, all, sizeof all);
+    // Until the game's own layer leaves its HUD out, this one is kept off the screen.
+    Write(hud + kTarget, &target_, sizeof target_);
     void* const other = LayerOf(right_.output);
     // It has none until the stage has run once with it.
     if (!ready || !other || !LayerOf(hud_.output)) return false;
@@ -471,13 +472,9 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
     left_ = left;
     Wrap(left, 1);
     Wrap(other, 2);
-    const float leftHalf[4] = {0, 0, 0.5f, 1}, rightHalf[4] = {0.5f, 0, 1, 1}, all[4] = {0, 0, 1, 1};
     void* const screen = nullptr;
     Write(main + kRegion, leftHalf, sizeof leftHalf);
     Write(main + kTarget, &target_, sizeof target_);
-    Write(right + kRegion, rightHalf, sizeof rightHalf);
-    Write(right + kTarget, &target_, sizeof target_);
-    Write(hud + kRegion, all, sizeof all);
     Write(hud + kTarget, &screen, sizeof screen);
     for (std::atomic<int>& s : g_seen) s.store(0, std::memory_order_relaxed);
     slot_ = slot;
@@ -493,7 +490,7 @@ bool TwoEyes::Depth(const Shot& shot, double screenM, double scaleX) {
         if (!rt::Scene::Live(view)) return false;
         viewSize_(size, shot.ctx, view);
         const int width = static_cast<int>(size[0]), height = static_cast<int>(size[1]);
-        if (width < 16 || height < 16) return false;
+        if (width < kLeast || height < kLeast) return false;
         Compose();
         const std::optional<stereo::Plan> plan = presenter_.Begin(screenM);
         if (!plan) return false;

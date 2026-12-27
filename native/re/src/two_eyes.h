@@ -146,10 +146,8 @@ private:
 
     Extra right_{L"HeadStart right eye"}, hud_{L"HeadStart HUD"};
     bool placesChecked_ = false;
-    // The render texture both eyes are drawn into, and a small one that our own outputs draw into while no frame is in 3D.
-    // Kept for as long as the process runs.
+    // The render texture both eyes are drawn into. Kept for as long as the process runs.
     void* target_ = nullptr;
-    void* parked_ = nullptr;
     // The game's own scene layer, while its table is ours.
     void* left_ = nullptr;
     int width_ = 0, height_ = 0;
