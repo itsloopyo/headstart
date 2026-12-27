@@ -766,7 +766,7 @@ void Released(const Frame& frame, Seat& seat, const std::function<bool()>& playi
         PutCursorAhead(frame, seat.kept.last);
     if (frame.player == 0) {
         pointer::Release();
-        inside::Update(false);
+        inside::Update(false, seat.gamepad);
     }
     rig::Undress(frame.player);
 }
@@ -914,7 +914,7 @@ void Settled(const Frame& frame, const Trace& trace, const std::function<bool()>
     ReleaseSRWLockExclusive(&g_lock);
     if (frame.player == 0) {
         pointer::Update(frame.pawn, frame.inside);
-        inside::Update(frame.inside);
+        inside::Update(frame.inside, gamepad);
     }
     rig::Dress({frame.player, frame.pawn, weapon, eye, frame.facing, aim});
 #ifdef UHT_DEV_INPUT

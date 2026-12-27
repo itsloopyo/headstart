@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <cameraunlock/logging/file_log.h>
@@ -22,9 +23,6 @@ namespace uht::ascent::inside {
 namespace {
 
 namespace log = ::cameraunlock::logging;
-
-// Between two passes over the engine's objects once there is something to keep.
-constexpr std::uint64_t kRestMs = 3000;
 
 enum class Kind { None, Crosshair, Marker };
 
@@ -50,8 +48,8 @@ cu::SweepPace g_pace;
 // What each class met in this pass is.
 std::unordered_map<std::uintptr_t, Kind> g_classes;
 std::vector<Widget> g_widgets;
-std::uint64_t g_restUntil = 0;
-bool g_inside = false;
+Search g_search;
+bool g_inside = false, g_gamepad = false;
 
 Kind KindOf(const std::string& cls) {
     if (cls == "WB_Crosshair_Mouse_C" || cls == "WB_Crosshair_Gamepad_C") return Kind::Crosshair;
@@ -70,7 +68,7 @@ std::uintptr_t FaceOf(const Widget& w) {
 
 void Look() {
     const std::uint64_t now = GetTickCount64();
-    if (now < g_restUntil) return;
+    if (!g_search.Due(now)) return;
     const cu::Objects& o = g_d->objects;
     const bool ended = g_pace.Step(cu::ObjectCount(*o.mem, o.array), cu::SweepNowUs, [&](std::int32_t from, std::int32_t to) {
         for (std::int32_t i = from; i < to; ++i) {
@@ -82,13 +80,18 @@ void Look() {
             // A widget tree's own template is loaded with its class, and what is written there goes into every copy.
             if (seen->second == Kind::None || o.IsTemplate(object) || (o.Flags(object) & cu::kWasLoaded)) continue;
             if (std::ranges::any_of(g_widgets, [&](const Widget& w) { return w.at == object; })) continue;
+            // A class unloaded during the pass can leave another at its address.
+            if (KindOf(o.Name(cls)) != seen->second) {
+                g_classes.erase(seen);
+                continue;
+            }
             g_widgets.push_back({object, cls, i, seen->second});
             log::Line("vr: %s %s", seen->second == Kind::Marker ? "the objective marker goes on its target:" : "the crosshair is hidden:", o.PathName(object).c_str());
         }
     });
     if (!ended) return;
     g_classes.clear();
-    if (!g_widgets.empty()) g_restUntil = now + kRestMs;
+    g_search.Ended(now, !g_widgets.empty());
 }
 
 void Apply(Widget& w, bool inside) {
@@ -111,6 +114,12 @@ void Apply(Widget& w, bool inside) {
         f.Set("InOpacity", *write);
         f.Call(w.face);
     }
+}
+
+void LookAtOnce() {
+    g_classes.clear();
+    g_pace.Soon();
+    g_search.AtOnce();
 }
 
 }  // namespace
@@ -143,18 +152,17 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl) {
     g_d = &discovery;
 }
 
-void Update(bool inside) {
+void Update(bool inside, bool gamepad) {
     if (!g_d || (!inside && !g_inside)) return;
-    std::erase_if(g_widgets, [](const Widget& w) { return !cu::Live(g_d->objects, w.at, w.index) || g_d->objects.Class(w.at) != w.cls; });
+    const auto gone = std::erase_if(g_widgets, [](const Widget& w) { return !cu::Live(g_d->objects, w.at, w.index) || g_d->objects.Class(w.at) != w.cls; });
+    if (std::exchange(g_gamepad, gamepad) != gamepad || gone) LookAtOnce();
     if (inside) Look();
     for (Widget& w : g_widgets) Apply(w, inside);
     if (!inside) log::Line("vr: the crosshairs and objective markers are the game's again, %zu of them", g_widgets.size());
     g_inside = inside;
     if (inside) return;
     // A level may load before the next look, and leave another class at an address seen in this one.
-    g_classes.clear();
-    g_pace.Soon();
-    g_restUntil = 0;
+    LookAtOnce();
 }
 
 }  // namespace uht::ascent::inside

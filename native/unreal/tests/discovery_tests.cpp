@@ -3127,6 +3127,20 @@ void TestAscentInside() {
     CHECK(LetOntoTarget(shown, true, true) == std::optional<bool>(false));  // the game set it back
     CHECK(LetOntoTarget(shown, false, false) == std::optional<bool>(true));
     CHECK(!LetOntoTarget(shown, false, true));
+    ascent::inside::Search search;
+    CHECK(search.Due(100));
+    search.Ended(100, false);
+    CHECK(search.Due(101));  // nothing found yet: the sweep's own pace alone
+    search.Ended(200, true);
+    CHECK(!search.Due(3199) && search.Due(3200));
+    // A crosshair the game builds again is wanted at once, even one that a pass under way has gone past.
+    search.Ended(4000, true);
+    search.AtOnce();
+    CHECK(search.Due(4001));
+    search.Ended(4100, true);
+    CHECK(search.Due(4101));
+    search.Ended(4200, true);
+    CHECK(!search.Due(4201));
     // One the game shows on its target itself is given back as it was.
     bool own = false;
     CHECK(!LetOntoTarget(own, true, false) && !LetOntoTarget(own, false, false));

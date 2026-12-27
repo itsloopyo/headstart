@@ -54,6 +54,11 @@ void Look() {
             const auto [seen, first] = g_classes.try_emplace(cls, false);
             if (first) seen->second = o.Name(cls) == kPointerClass;
             if (!seen->second || o.IsTemplate(object)) continue;
+            // A class unloaded during the pass can leave another at its address.
+            if (o.Name(cls) != kPointerClass) {
+                g_classes.erase(seen);
+                continue;
+            }
             g_widget = object;
             g_widgetClass = cls;
             g_index = i;

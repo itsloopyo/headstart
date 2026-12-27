@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
+#include <utility>
 
 #include "discovery.h"
 #include <cameraunlock/unreal/ue_reflection.h>
@@ -33,11 +35,31 @@ inline std::optional<bool> LetOntoTarget(bool& shown, bool inside, bool hides) {
     return true;
 }
 
+// When the engine's objects are looked through again for the HUD's widgets. A pass that found some is followed by a rest,
+// unless a widget is wanted at once: one that was found is gone, or the player went from the mouse to the pad or back.
+class Search {
+public:
+    static constexpr std::uint64_t kRestMs = 3000;
+    bool Due(std::uint64_t now) const { return now >= until_; }
+    void AtOnce() {
+        until_ = 0;
+        again_ = true;
+    }
+    void Ended(std::uint64_t now, bool found) {
+        // The pass may have been past the new one's place when it came.
+        if (!std::exchange(again_, false) && found) until_ = now + kRestMs;
+    }
+
+private:
+    std::uint64_t until_ = 0;
+    bool again_ = false;
+};
+
 // When the build lacks a field or function this needs, the log says so and the HUD stays as the game has it.
 void Install(const ue::Discovery& discovery, const cu::Reflection& refl);
 
-// Game thread, every frame of player one: whether they stand inside the game and it is drawn from the eye. The first
-// frame that is not gives the HUD back to the game.
-void Update(bool inside);
+// Game thread, every frame of player one: whether they stand inside the game and it is drawn from the eye, and whether
+// they are on a pad. The first frame that is not inside gives the HUD back to the game.
+void Update(bool inside, bool gamepad);
 
 }  // namespace uht::ascent::inside
