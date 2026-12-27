@@ -6168,9 +6168,11 @@ void Install(const ue3::Discovery& discovery, const cameraunlock::memory::Loaded
                            "the distance to what is aimed at");
         feature::On("crosshair");
     }
+    else if (!traced && g.profile.reticle && !g.profile.reticle->widgets.empty()) {
+        // backend.cpp has said that its Scaleform functions are missing.
+    }
 #endif
-    // backend.cpp has said that a named crosshair's Scaleform functions are missing.
-    else if (!traced && !(g.profile.reticle && !g.profile.reticle->widgets.empty())) {
+    else if (!traced) {
         feature::Off("crosshair", profile::OffReason(g.profile, "crosshair", "no profile names the game's crosshair, so HeadStart leaves it where the game draws it"));
     }
 #if defined(_WIN64)
