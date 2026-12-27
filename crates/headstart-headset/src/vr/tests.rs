@@ -457,13 +457,33 @@ fn the_hud_stays_where_it_is_while_the_head_is_further_from_the_centre_than_the_
 }
 
 #[test]
-fn a_hud_laid_out_by_a_view_nobody_gave_leaves_its_picture_out() {
+fn a_hud_laid_out_by_a_view_nobody_gave_is_where_the_worlds_view_has_it() {
     let mut rig = Rig::new();
     let view = rig.look(Posef::IDENTITY);
-    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id + 1000) });
-    assert!(rig.headset.frame().layers.is_empty());
-    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id) });
-    assert_hud(&rig.headset.frame(), &pose::in_front(&Posef::IDENTITY, 2.0));
+    for hud in [view.id + 1000, 0, view.id] {
+        rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(hud) });
+        let frame = rig.headset.frame();
+        assert_world(&frame, &Posef::IDENTITY);
+        assert_hud(&frame, &pose::in_front(&Posef::IDENTITY, 2.0));
+    }
+    assert_eq!(rig.said("the game's HUD was laid out from a view"), 1);
+    rig.end();
+}
+
+/// A slow game's HUD is of a View from before the runtime moved the centre and did not say where to.
+#[test]
+fn a_hud_from_before_a_lost_centre_does_not_take_the_world_with_it() {
+    let mut rig = Rig::new();
+    let head = turned_left(0.2, 1.6, 0.1, 25.0);
+    let old = rig.look(head);
+    rig.headset.say(Said::Moved { at: rig.headset.next_time(), to: None });
+    rig.headset.frame();
+    rig.headset.frame();
+    let since = rig.view();
+    rig.draw_with(Drawn { id: since.id, fov: DRAWN_AT, hud: Some(old.id) });
+    let frame = rig.headset.frame();
+    assert_world(&frame, &head);
+    assert_hud(&frame, &panel_at(&Posef::IDENTITY, &since));
     rig.end();
 }
 

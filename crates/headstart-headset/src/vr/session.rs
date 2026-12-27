@@ -525,7 +525,7 @@ impl<'a> Session<'a> {
                 // place, whatever time it was for.
                 let nowhere = |g: &Given| g.id <= after || before(g.time);
                 self.given.retain(|g| !nowhere(g));
-                if self.shown.as_ref().and_then(|s| s.world.as_ref()).is_some_and(|w| nowhere(&w.from) || w.hud.as_ref().is_some_and(nowhere)) {
+                if self.shown.as_ref().and_then(|s| s.world.as_ref()).is_some_and(|w| nowhere(&w.from)) {
                     self.unshow();
                 }
                 continue;
@@ -656,8 +656,7 @@ impl<'a> Session<'a> {
             None => None,
             Some(world) => {
                 let given = |id| self.given.iter().find(|g| g.id == id).copied();
-                let hud = world.hud.map(|hud| given(hud.id));
-                let (Some(from), None | Some(Some(_))) = (given(world.id), hud) else {
+                let Some(from) = given(world.id) else {
                     let since = *self.unknown.get_or_insert(now);
                     if (now - since).as_nanos() >= STILL && !self.seen[&pid].still(now) {
                         self.unshow();
@@ -669,7 +668,15 @@ impl<'a> Session<'a> {
                     self.refuse(now, format!("the game's picture has a field of view that cannot be: {fov:?}"));
                     return Ok(());
                 }
-                Some(Placed { from, fov: world.fov, hud: hud.flatten() })
+                // A HUD may be of a View from long before the world's, as in a slow game that draws many pictures from one
+                // frame, and that View goes when the runtime moves the centre without saying where to, or a session ends.
+                let hud = world.hud.map(|hud| {
+                    given(hud.id).unwrap_or_else(|| {
+                        self.keeper.once("vr: the game's HUD was laid out from a view HeadStart does not know, or no longer, and is shown where the picture's own view has it".into());
+                        from
+                    })
+                });
+                Some(Placed { from, fov: world.fov, hud })
             }
         };
         let both = (picture.both.width, picture.both.height);
