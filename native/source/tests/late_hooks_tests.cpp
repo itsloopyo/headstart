@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <regex>
@@ -27,12 +28,14 @@
 #include "lens_hooks.h"
 #include "method.h"
 #include "two_eyes_rig.h"
+#include "vr/vr_view.h"
 
 namespace uht::source {
 
 struct EyesTests {
     static bool Wanted(Eyes& e) { return e.Wanted(); }
     static bool In(const Eyes& e) { return e.hooks_.In(); }
+    static bool HeadsetUp(const Eyes& e) { return e.headset_.Up(); }
     static stereo::PresenterD3D9& Presenter(Eyes& e) { return e.presenter_; }
     // As if the overlay on the game's Present were in already.
     static void Started(Eyes& e) { e.started_ = true; }
@@ -76,9 +79,41 @@ __declspec(noinline) void __cdecl GameBlur(std::uintptr_t a, std::uintptr_t, std
     g_ran = g_ran + static_cast<int>(a + h);
 }
 
+// A renderer whose methods take as many arguments as one branch's or the other's. It keeps what they were handed.
+struct Stack {
+    Setup lens = View(), pushed;
+    std::vector<std::uintptr_t> push, pop;
+    int listed = 0;
+};
+Stack* g_stack = nullptr;
+
+template <class... A>
+std::uintptr_t Pushes(A... a) {
+    g_stack->push = {a...};
+    for (const std::uintptr_t v : g_stack->push)
+        if (v > 0x10000) g_stack->pushed.assign(reinterpret_cast<const std::uint8_t*>(v), reinterpret_cast<const std::uint8_t*>(v) + 0x100);
+    return 0;
+}
+#ifdef _WIN64
+#define UHT_NO_EDX
+#else
+#define UHT_NO_EDX (void)edx;
+#endif
+using U = std::uintptr_t;
+U __fastcall Push5(UHT_THIS, U a, U b, U c, U d, U e) { UHT_NO_EDX (void)self; return Pushes(a, b, c, d, e); }
+U __fastcall Push6(UHT_THIS, U a, U b, U c, U d, U e, U f) { UHT_NO_EDX (void)self; return Pushes(a, b, c, d, e, f); }
+void __fastcall Pop1(UHT_THIS, U a) { UHT_NO_EDX (void)self; g_stack->pop = {a}, g_stack->pushed.clear(); }
+void __fastcall Pop2(UHT_THIS, U a, U b) { UHT_NO_EDX (void)self; g_stack->pop = {a, b}, g_stack->pushed.clear(); }
+const std::uint8_t* __fastcall StackTop(UHT_THIS) { UHT_NO_EDX (void)self; return g_stack->pushed.empty() ? g_stack->lens.data() : g_stack->pushed.data(); }
+
 template <class F>
 Va Of(F f) {
     return reinterpret_cast<Va>(f);
+}
+
+// So that the next test can hook them again.
+void Unhook(std::initializer_list<Va> targets) {
+    for (const Va t : targets) CHECK(cameraunlock::hooks::HookManager::Instance().RemoveHook(reinterpret_cast<void*>(t)) == cameraunlock::hooks::HookStatus::Ok);
 }
 
 using Start = std::array<std::uint8_t, 16>;
@@ -244,6 +279,25 @@ struct SettingsAt {
     }
 };
 
+// HeadStart with VR up, as this process finds it.
+struct App {
+    HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(vr::ViewBlock),
+                                        (L"Local\\HeadStart.View." + std::to_wstring(GetCurrentProcessId())).c_str());
+    vr::ViewBlock* block = static_cast<vr::ViewBlock*>(MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, 0));
+    App() {
+        block->head.turn[3] = 1, block->panel[3] = 1, block->width = block->height = 2000;
+        for (vr::Eye& eye : block->eyes) eye.fromHead.turn[3] = 1, eye.fov = {-0.8f, 0.8f, 0.8f, -0.8f};
+        block->version = vr::ViewBlock::kVersion, block->flags = vr::ViewBlock::kUp, block->magic = vr::ViewBlock::kMagic;
+    }
+    ~App() {
+        UnmapViewOfFile(block);
+        CloseHandle(mapping);
+    }
+    App(const App&) = delete;
+    App& operator=(const App&) = delete;
+    void Write() { ++block->id, block->sequence += 2; }
+};
+
 void TestEyes() {
     std::printf("-- what of the game is hooked for 3D and VR\n");
     Rig r;
@@ -297,7 +351,95 @@ void TestEyes() {
     CHECK(patched() == 3);
     settings.Set(false, false);
     CHECK(paint(UHT_ON(&r), 1) == 41 && patched() == 0);
+
+    // What fails of the picture in 3D turns 3D off, and the player with a headset on goes on.
+    settings.Set(true, false);
+    CHECK(eyes.FrameBegins());
+    EyesTests::Presenter(eyes).Fail("a step of 3D threw");
+    CHECK(!EyesTests::Wanted(eyes) && !eyes.FrameBegins() && patched() == 0);
+    settings.Set(true, true);
+    App app;
+    for (int i = 0; i < 4 && !EyesTests::HeadsetUp(eyes); ++i) {
+        app.Write();
+        eyes.FrameBegins();
+        Sleep(260);
+    }
+    app.Write();
+    CHECK(EyesTests::Wanted(eyes) && eyes.FrameBegins() && EyesTests::HeadsetUp(eyes) && patched() == 3);
     r.eyes.Show(nullptr);
+    Unhook({targets[0], targets[1], targets[2]});
+}
+
+// What the hooks do in the middle of a frame that is drawn for each eye.
+void TestInTheFrame() {
+    std::printf("-- the hooks of 3D and VR while a frame is drawn twice\n");
+    struct Layout {
+        int push, view, pop;
+    };
+    for (const Layout& at : {Layout{5, 0, 1}, Layout{6, 1, 2}}) {
+        Rig r;
+        Connection c;
+        SettingsAt settings;
+        settings.Set(false, true);
+        Stack stack;
+        g_stack = &stack;
+        PutPart(stack.lens.data(), r.screen.eye, {}, 1.2f);
+        EyesFound found;
+        found.fields = r.screen.eye, found.vguiPaint = Of(&GamePaint), found.connection = c.Fields(), found.blur = Of(&GameBlur);
+        ListCalls calls;
+        calls.lists.build = Of(&GameList), calls.lists.current = Of(&StackTop), calls.lists.viewSize = 0x100;
+        calls.lists.pushArguments = at.push, calls.lists.popArguments = at.pop, calls.pushedView = at.view;
+        calls.push3d = at.push == 5 ? Of(&Push5) : Of(&Push6), calls.lists.pop = at.pop == 1 ? Of(&Pop1) : Of(&Pop2);
+        found.lists = calls;
+        Eyes eyes(found, 100, "", "", r.eyes, settings.file.wstring());
+        EyesTests::Started(eyes);
+        eyes.Look();
+        CHECK(EyesTests::In(eyes));
+
+        std::uintptr_t(__fastcall* volatile list)(UHT_THIS_TYPES, U, U, U, U, U, U) = &GameList;
+        void(__cdecl* volatile blur)(U, U, U, U, U, U, U, U) = &GameBlur;
+        std::uintptr_t(__fastcall* volatile paint)(UHT_THIS_TYPES, int) = &GamePaint;
+        const auto ran = [&](const std::function<void()>& does) {
+            const int had = g_ran;
+            does();
+            return g_ran - had;
+        };
+        CHECK(ran([&] { blur(3, 0, 0, 0, 0, 0, 0, 4); }) == 7);
+
+        // The game's picture stands in for the headset's, so that a frame for its lenses is drawn with no headset there.
+        r.screen.headset = true;
+        int drawn = 0;
+        r.meanwhile = [&](int) {
+            ++drawn;
+            CHECK(ran([&] { blur(3, 0, 0, 0, 0, 0, 0, 4); }) == 0);
+            stack.push.clear(), stack.pop.clear();
+            CHECK(ran([&] { CHECK(list(UHT_ON(&r), 1, 2, 3, 4, 5, 6) == 654321); }) == 100);
+            const auto view = static_cast<std::size_t>(at.view);
+            CHECK(stack.push.size() == static_cast<std::size_t>(at.push) && stack.push[view] > 0x10000 && stack.push[view + 1] == kNoDraw);
+            for (std::size_t i = 0; i < stack.push.size(); ++i) CHECK(i == view || i == view + 1 || !stack.push[i]);
+            CHECK(stack.pop.size() == static_cast<std::size_t>(at.pop) && stack.pop.back() > 0x10000 && (at.pop == 1 || !stack.pop.front()));
+        };
+        r.Frame();
+        CHECK(drawn == 2);
+        CHECK(ran([&] { blur(3, 0, 0, 0, 0, 0, 0, 4); }) == 7);
+
+        // A frame the engine jumped out of is let go of as it draws its menus, and not as it draws the HUD in one.
+        r.screen.headset = false, r.screen.deep = true;
+        r.meanwhile = [&](int n) {
+            if (n % 2) return;
+            paint(UHT_ON(&r), 2);
+            CHECK(r.eyes.Twice() && r.eyes.Eye());
+            paint(UHT_ON(&r), 1);
+            CHECK(!r.eyes.Twice() && !r.eyes.Eye());
+        };
+        r.drawn.clear();
+        r.Frame();
+        CHECK(r.drawn.size() == 2);
+        settings.Set(false, false);
+        CHECK(!eyes.FrameBegins() && !EyesTests::In(eyes));
+        Unhook({Of(&GamePaint), Of(&GameList), Of(&GameBlur)});
+        g_stack = nullptr;
+    }
 }
 
 // What is hooked in a game with 3D and VR off is what was before they were: each call that hooks, in the backend's own code.
@@ -336,5 +478,6 @@ void LateHooksTests() {
     uht::test::Run("TestServerOf", [] { TestServerOf(); });
     uht::test::Run("TestLate", [] { TestLate(); });
     uht::test::Run("TestEyes", [] { TestEyes(); });
+    uht::test::Run("TestInTheFrame", [] { TestInTheFrame(); });
     uht::test::Run("TestHooksOfOld", [] { TestHooksOfOld(); });
 }

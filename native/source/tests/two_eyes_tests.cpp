@@ -365,20 +365,35 @@ void TestWorldList() {
 
 // r_portalsopenall is one of the engine's cheats, and Left 4 Dead 2's co-op servers are VAC secured. HeadStart writes no
 // setting of a game's, whosever session it is, so it has no way of finding one.
+// Every way the backend's source has to write in the game's memory by an address: a setting of the game's could be written
+// through any of them, whatever it is called. A new one is put here by who has looked at what it writes.
 void TestNoSettings() {
     std::printf("-- no setting of the game's is written\n");
+    const std::multiset<std::string> known{
+        "entities.cpp static_cast<std::uint8_t*>(entity",         // an entity, read
+        "flashlight.cpp reinterpret_cast<float*>(state",          // the light's own state
+        "view_hook.cpp reinterpret_cast<std::uint8_t*>(all[K]",   // a view RenderView made
+    };
+    const std::regex comment(R"(//[^\n]*)");
+    const std::regex way(R"((?:reinterpret_cast|static_cast|const_cast|bit_cast)<\s*(?!const\b|void\b)[\w:]+(?:<[^<>;]*>)?\s*\*\s*>\([^,;)]*)"
+                         R"(|mem(?:cpy|set|move)\(\s*(?:reinterpret_cast|static_cast|const_cast)<[^,;]*)"
+                         R"(|\((?:float|double|int|bool|char|std::u?int\w+|Va)\s*\*\)[^,;)]*)"
+                         R"(|WriteProcessMemory|VirtualProtect\w*|Interlocked\w+|SetValue|FindVar|ICvar|VEngineCvar|r_portalsopenall|mat_motion_blur_enabled)");
+    // Not blind.
+    for (const char* const writes : {"*reinterpret_cast<int*>(at + 0x30) = 1;", "auto* v = reinterpret_cast<float*>(at);", "std::memcpy(reinterpret_cast<void*>(at), &one, 4);",
+                                     "*(int*)(at) = 1;", "*static_cast<std::atomic<int>*>(p) = 1;", "WriteProcessMemory(self, p, &one, 4, 0);"})
+        CHECK(std::regex_search(std::string(writes), way));
+    std::multiset<std::string> now;
     int files = 0;
     for (const auto& entry : std::filesystem::directory_iterator(UHT_SOURCE_DIR)) {
         std::ifstream in(entry.path(), std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(in), {}};
+        const std::string text = std::regex_replace(std::string{std::istreambuf_iterator<char>(in), {}}, comment, "");
         ++files;
-        for (const char* const name : {"r_portalsopenall", "mat_motion_blur_enabled", "ICvar", "VEngineCvar", "FindVar"})
-            if (text.find(name) != std::string::npos) {
-                std::printf("%s names %s\n", entry.path().filename().string().c_str(), name);
-                CHECK(false);
-            }
+        for (std::sregex_iterator m(text.begin(), text.end(), way), end; m != end; ++m) now.insert(entry.path().filename().string() + " " + m->str());
     }
-    CHECK(files > 30);
+    CHECK(files > 30 && now == known);
+    for (const std::string& n : now)
+        if (!known.contains(n)) std::printf("     new: %s\n", n.c_str());
 }
 
 }  // namespace

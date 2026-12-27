@@ -13,6 +13,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "check.h"
@@ -76,6 +77,7 @@ public:
     Va Next() const { return Base() + text_; }
     Va Code(const Bytes& b) {
         const Va at = Next();
+        functions_.push_back({text_, text_ + static_cast<std::uint32_t>(b.size())});
         std::memcpy(base_ + text_, b.data(), b.size());
         text_ = (text_ + static_cast<std::uint32_t>(b.size()) + 47) & ~15u;
         return at;
@@ -106,6 +108,14 @@ public:
         return Data(table) + kWord;
     }
 
+    // The table an x64 image has of its functions, with each piece of code so far as one.
+    void ListFunctions() {
+        const auto unwind = static_cast<std::uint32_t>(Data({1, 0, 0, 0}) - Base());
+        Bytes table;
+        for (const auto& [begin, end] : functions_) table = Join({table, As(begin), As(end), As(unwind)});
+        nt_->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION] = {static_cast<DWORD>(Data(table) - Base()), static_cast<DWORD>(table.size())};
+    }
+
     // An import table of one DLL with these names. The slot of each.
     std::vector<Va> Imports(const std::vector<std::string>& names) {
         Bytes list;
@@ -128,6 +138,7 @@ private:
     std::uint8_t* base_ = nullptr;
     IMAGE_NT_HEADERS* nt_ = nullptr;
     std::uint32_t text_ = kText, data_ = kData;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> functions_;
 };
 
 // Code under construction: where it will lie, for what is relative to it.
@@ -419,8 +430,9 @@ void TestMotionBlur() {
     Renderer r;
     const Va text = r.f.Text("dev/motion_blur"), other = r.Method(0, 0), blur = r.Names(text);
     r.Method(1, 0, other), r.Method(1, 0, blur);
-#ifndef _WIN64
+    r.f.ListFunctions();
     CHECK(FindMotionBlur(r.f.Map(), why) == blur);
+#ifndef _WIN64
     {
         // What reads as a call into the middle of the function, and one before it that runs on into it.
         Renderer m;
@@ -434,10 +446,11 @@ void TestMotionBlur() {
         m.Method(1, 0, at), m.Method(1, 0, at + 16);
         CHECK(FindMotionBlur(m.f.Map(), why) == at);
     }
+#endif
     // One of two functions that name it.
     r.Method(1, 0, r.Names(text));
+    r.f.ListFunctions();
     CHECK(!FindMotionBlur(r.f.Map(), why) && why.starts_with("2 functions"));
-#endif
     Fake none;
     CHECK(!FindMotionBlur(none.Map(), why) && why.find("not one dev/motion_blur") != std::string::npos);
 }
