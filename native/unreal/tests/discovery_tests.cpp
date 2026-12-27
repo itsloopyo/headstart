@@ -1392,8 +1392,8 @@ forbid = ["*"]
         try {
             const profile::Profile shippedProfile = profile::Parse(text.str(), name);
             if (!test::Ue3ProfileNamed(name)) profile::RefuseUe3Only(shippedProfile);
-            // Its fish are gone from the sides of a headset without this.
-            if (name == "AbzuGame-Win64-Shipping.toml") CHECK(shippedProfile.vr.cullsBeforeDraw);
+            // Without this ABZU's fish and RoboCop's people are gone from the sides of a headset.
+            if (name == "AbzuGame-Win64-Shipping.toml" || name == "RoboCop-Win64-Shipping.toml") CHECK(shippedProfile.vr.cullsBeforeDraw);
         } catch (const std::exception& e) {
             CHECK(!"a shipped profile parses and passes its engine's check");
             std::printf("   %s\n", e.what());

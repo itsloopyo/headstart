@@ -86,3 +86,7 @@ turn_bone = "spine_03"
 # GlobalFunctionLibrary:ProjectWorldLocationToScreen (seen in the game, 2026-12-25).
 [vr]
 marks_before_draw = true
+# The game works out a view each tick (at 0x20ed0e0 of the Steam exe) and tries a sphere round each of its characters
+# against the frustum. One that is outside is hidden, with all that is attached to it (0x21eda40 calls
+# Actor.SetActorHiddenInGame), and stops moving until it is inside again.
+culls_before_draw = true
