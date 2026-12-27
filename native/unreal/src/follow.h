@@ -60,7 +60,7 @@ protected:
 
     Relative ReadRelative(std::uintptr_t component) const;
     void SetScale(std::uintptr_t component, const cameraunlock::unreal::FVector& scale) const;
-    void PlaceOwn(std::uintptr_t component, const Relative& own, bool teleport = false) const;
+    void PlaceOwn(std::uintptr_t component, const Relative& own) const;
 
     const ue::Discovery& d_;
     cu::ScriptFunction getLocation_;

@@ -83,11 +83,10 @@ void Places::SetScale(std::uintptr_t component, const cu::FVector& scale) const 
     f.Call(component);
 }
 
-void Places::PlaceOwn(std::uintptr_t component, const Relative& own, bool teleport) const {
+void Places::PlaceOwn(std::uintptr_t component, const Relative& own) const {
     cu::ScriptFunction::Frame f(setRelative_);
     cu::SetVector(f, "NewLocation", real_, own.location);
     cu::SetVector(f, "NewRotation", real_, Triple(own.rotation));
-    if (teleport) f.Set("bTeleport", true);
     f.Call(component);
 }
 

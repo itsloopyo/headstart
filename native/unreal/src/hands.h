@@ -57,13 +57,35 @@ std::uintptr_t Colliding(std::uintptr_t component, ChildrenOf&& childrenOf, Coll
     return 0;
 }
 
+// Which parts have been found to collide. One that has stays refused, as a sword's hit box may be there for the swing
+// alone, and with it all of them, or the hands and the sword they hold would come apart.
+class Refused {
+public:
+    template <class IndexOf, class Hits>
+    bool Any(const std::vector<std::uintptr_t>& parts, IndexOf&& indexOf, Hits&& hits) {
+        bool any = false;
+        for (const std::uintptr_t part : parts) {
+            const auto known = parts_.find(part);
+            if (known != parts_.end() && known->second == indexOf(part)) any = true;
+            else if (hits(part)) {
+                parts_[part] = indexOf(part);
+                any = true;
+            }
+        }
+        return any;
+    }
+
+private:
+    std::unordered_map<std::uintptr_t, std::int32_t> parts_;  // by its object's index
+};
+
 class Grower : follow::Places {
 public:
     // Throws when the build lacks a SceneComponent function or field it needs.
     Grower(const ue::Discovery& discovery, const cu::Reflection& refl);
 
-    // Game thread, in the frame's draw, after all that reads where the game has them. One that collides with anything, or
-    // carries what does, stays as it is: it would hit what the game's own does not reach.
+    // Game thread, in the frame's draw, after all that reads where the game has them. When one
+    // collides with anything, or carries what does, all stay as they are: it would hit what the game's own does not reach.
     void Grow(const std::vector<std::uintptr_t>& components, const cu::FVector& eye, double by);
     // Game thread, once the frame is drawn: each has the game's own place and size again.
     void PutBack();
@@ -81,7 +103,7 @@ private:
     cu::ScriptFunction collision_;
     std::uintptr_t primitive_ = 0;
     std::int32_t attachParent_ = 0, attachChildren_ = 0;
-    std::unordered_map<std::uintptr_t, std::int32_t> refused_;  // said once for each component, by its object's index
+    Refused refused_;
     std::unordered_map<std::uintptr_t, Kept> kept_;
 };
 

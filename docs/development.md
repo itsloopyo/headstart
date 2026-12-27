@@ -557,11 +557,12 @@ out of a game where it can't be right. Inside the game a dot under 1 degree wide
 the components that are the player's own hands and what they hold, for a game that draws them small and close to the
 camera, and `hands_scale` how many times as large, and as far away, they are drawn for the eyes. With the head
 where the game has it they cover the same of the view, and what is attached to one goes with it. Measure the scale in the
-game so that they come out life-size: they reach that much further too, and go into a near wall sooner. One that has
-collision, or carries a part that has, is left alone and the log says so. The game's own place and size are put back after
+game so that they come out life-size: they reach that much further too, and go into a near wall sooner. When one has
+its collision on, or carries a part that has, as static meshes do unless the game turns it off, all of them are left alone
+from then on and the log names the part. The game's own place and size are put back after
 each frame, but code of the game's that runs in it, such as a HUD that traces from the muzzle, reads the larger one: check
-the crosshair and the shots. None may also be in `[[follow]]`, `[[eye_anchor]]` or `[weapon]` `parts`, or be attached to
-one that is.
+the crosshair and the shots. None may also be in `[[follow]]`, `[[eye_anchor]]` or `[weapon]` `parts`, and none may be attached to
+one that is, which is not checked.
 
 In an Unreal 4 or 5 game `crosshair` lists which entries of `[reticle]`
 `widget` and `name` are the crosshair itself. Inside the game a mark in the world takes its place, so it's moved off
