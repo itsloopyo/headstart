@@ -176,11 +176,13 @@ std::vector<Op> UpToReturn(const Image& image, Va at, std::uint32_t bytes) {
     return ops;
 }
 
-// `lea eax, [ecx + X]; ret`.
-bool AnswersOwnField(const Image& image, Va at) {
+// `lea eax, [ecx + X]; ret`: X.
+std::optional<std::int32_t> AnswersOwnField(const Image& image, Va at) {
     const std::vector<Op> ops = Read(image, at, 9);
     int base = 0;
-    return ops.size() >= 2 && ops[0].h.opcode == 0x8D && Register(ops[0].h) == 0 && Field(ops[0].h, base) && base == kThis && ops[1].h.opcode == 0xC3;
+    if (ops.size() < 2 || ops[0].h.opcode != 0x8D || Register(ops[0].h) != 0 || ops[1].h.opcode != 0xC3) return std::nullopt;
+    const auto field = Field(ops[0].h, base);
+    return base == kThis ? field : std::nullopt;
 }
 
 // `xor eax, eax; ret`.
@@ -260,17 +262,36 @@ CallQueue FindCallQueue(const Image& materials, std::string& why) {
     CallQueue q;
     q.contexts = {queued, direct};
     const std::vector<Va> ofQueued = materials.Methods(queued), ofDirect = materials.Methods(direct);
+    for (const Image::Vtable& v : materials.AllVtables(".?AVCCallQueueExternal@CMatQueuedRenderContext@@"))
+        if (v.offset == 0) q.queueVtable = v.table;
+    // The queued context has a queue of its own as well, which another method answers. The one that is for others is where
+    // its constructor puts that class.
+    std::set<std::int32_t> external;
+#ifndef _WIN64
+    if (q.queueVtable)
+        for (const Va at : materials.FindAll(&q.queueVtable, sizeof q.queueVtable))
+            for (const Va from : {at - 6, at - 3}) {
+                if (!materials.InCode(from)) continue;
+                Decoded h{};
+                const unsigned length = Decode(materials.Ptr(from), &h);
+                int base = 0;
+                if (h.flags & F_ERROR || h.opcode != 0xC7 || from + length != at + 4) continue;
+                if (const auto field = Field(h, base)) external.insert(*field);
+            }
+#endif
+    std::map<std::int32_t, int> slots;
     for (std::size_t i = 0; i < std::min(ofQueued.size(), ofDirect.size()); ++i)
-        if (AnswersOwnField(materials, ofQueued[i]) && AnswersNull(materials, ofDirect[i])) {
-            q.slot = static_cast<int>(i);
-            break;
-        }
-    if (q.slot < 0) {
+        if (const auto field = AnswersOwnField(materials, ofQueued[i]); field && AnswersNull(materials, ofDirect[i])) slots.emplace(*field, static_cast<int>(i));
+    if (slots.empty()) {
         why = "no method of the material system's render contexts answers a call queue in the one and none in the other";
         return {};
     }
-    for (const Image::Vtable& v : materials.AllVtables(".?AVCCallQueueExternal@CMatQueuedRenderContext@@"))
-        if (v.offset == 0) q.queueVtable = v.table;
+    if (slots.size() > 1) std::erase_if(slots, [&](const auto& s) { return !external.contains(s.first); });
+    if (slots.size() != 1) {
+        why = "more than one method of the material system's render contexts answers what could be the call queue";
+        return {};
+    }
+    q.slot = slots.begin()->second;
     if (q.queueVtable) return q;
     // Garry's Mod answers the queue itself. Each of the context's queued calls ends in the function that puts one in.
     std::map<Va, int> calls;

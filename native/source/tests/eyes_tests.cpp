@@ -258,6 +258,29 @@ void TestCallQueue() {
         CHECK(q.slot == 3 && q.queueVtable == queue && !q.enqueue);
         CHECK((q.contexts == std::vector<Va>{queued, direct}));
     }
+    {
+        // The queued context answers its own queue as well. The one for others is where the constructor puts that class.
+        Fake f;
+        const Bytes inner = kWord == 8 ? Bytes{0x48, 0x8D, 0x41, 0x20, 0xC3} : Bytes{0x8D, 0x41, 0x20, 0xC3};
+        const Va own = f.Code(field), engines = f.Code(inner), none = f.Code(null);
+        f.Vtable(kQueued, {engines, own}), f.Vtable(kDirect, {none, none});
+        const Va queue = f.Vtable(".?AVCCallQueueExternal@CMatQueuedRenderContext@@", {none});
+        CHECK(FindCallQueue(f.Map(), why).slot == -1 && why.find("more than one") != std::string::npos);
+        if (kWord == 4) {
+            f.Code(Join({{0xC7, 0x46, 0x40}, As(static_cast<std::uint32_t>(queue)), {0xC3}}));  // mov dword [esi+0x40], the class
+            CHECK(FindCallQueue(f.Map(), why).slot == 1);
+            f.Code(Join({{0xC7, 0x86}, As(0x20u), As(static_cast<std::uint32_t>(queue)), {0xC3}}));
+            CHECK(FindCallQueue(f.Map(), why).slot == -1);
+        }
+    }
+    {
+        // Two methods that answer the same one, as Garry's Mod has them.
+        Fake f;
+        const Va own = f.Code(field), none = f.Code(null);
+        f.Vtable(kQueued, {own, own}), f.Vtable(kDirect, {none, none});
+        f.Vtable(".?AVCCallQueueExternal@CMatQueuedRenderContext@@", {none});
+        CHECK(FindCallQueue(f.Map(), why).slot == 0);
+    }
     // No class of its own: the function that the context's queued calls end in.
     const auto built = [&](int first, int second) {
         Fake f;
