@@ -65,6 +65,8 @@ public:
     int DrawWithHud();
     // Before the engine has the frame's views: where its eyes see what the game is aimed at.
     void MarkAt(int slot, const std::array<vr::Mark, 2>& marks);
+    // The HUD of that frame was laid out for the panel of the View `id`, where that is known only once it is drawn.
+    void HudAt(int slot, std::uint64_t id);
     // Where on the game's screen its own picture lies in that frame, as vr::Drawn::inside.
     void InsideAt(int slot, const std::array<int, 4>& inside);
     // The frame in `slot` is not fit to be seen. The last picture stays.

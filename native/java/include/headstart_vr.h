@@ -108,7 +108,7 @@ typedef struct HeadStartVrFrame {
 // colour is times its cover, which both of them do.
 #define HEADSTART_VR_HUD_ALPHA_SQUARED 2u
 
-// What was drawn. 56 bytes, aligned to 8.
+// What was drawn. 64 bytes, aligned to 8.
 //
 // The textures are names in the context that is current: GL_TEXTURE_2D, level 0, one sample, 8 bits a colour or more, a
 // colour format that can be attached to a framebuffer (no integer one, and one with alpha for the HUD), with the rows as
@@ -118,19 +118,25 @@ typedef struct HeadStartVrFrame {
 // OpenGL's own order goes, and stay the mod's: it may draw into them or delete them straight afterwards.
 typedef struct HeadStartVrPictures {
     uint64_t frame;          // 0: HeadStartVrFrame.frame of the frame the world was drawn from, or 0 for a flat picture
-    uint32_t eyes[2];        // 8, 12: the left eye's texture and the right one's. Not read in a flat picture
-    uint32_t eye_width;      // 16: the size of each of the two
-    uint32_t eye_height;     // 20
-    uint32_t screen;         // 24: the HUD over nothing, or in a flat picture the whole screen, whose alpha is not read.
+    uint64_t hud_frame;      // 8: the frame whose panel the HUD's marks were laid out by, or 0 for the same as `frame`. For a
+                             //     game that lays its HUD out before HeadStartVr_Begin, that is the frame before. Where the
+                             //     panel stands is taken from it. Not read in a flat picture
+    uint32_t eyes[2];        // 16, 20: the left eye's texture and the right one's. Not read in a flat picture
+    uint32_t eye_width;      // 24: the size of each of the two
+    uint32_t eye_height;     // 28
+    uint32_t screen;         // 32: the HUD over nothing, or in a flat picture the whole screen, whose alpha is not read.
                              //     Always needed: a HUD that is off is a clear texture. Windows' own mouse pointer is
                              //     drawn over it where it is over the game's window, so the mod draws none of its own for it
-    uint32_t screen_width;   // 28
-    uint32_t screen_height;  // 32
-    uint32_t flags;          // 36
-    float aim[3];            // 40: with HEADSTART_VR_AIM, what the aim hits, or a point far along it, in the room. The aim
+    uint32_t screen_width;   // 36
+    uint32_t screen_height;  // 40
+    uint32_t flags;          // 44
+    float aim[3];            // 48: with HEADSTART_VR_AIM, what the aim hits, or a point far along it, in the room. The aim
                              //     starts at the room's origin. HeadStart draws the mark at that depth for each eye, eases it
-                             //     from one depth to the next and fades it close up. The mod draws no crosshair of its own
-    float aim_ring;          // 52: a ring round the mark, this many radians out from it, or 0 for none
+                             //     from one depth to the next and fades it close up. The mod draws no crosshair of its own.
+                             //     The mark is worked out from the head's pose as HeadStartVr_Begin gave it. A mod that draws
+                             //     from another place, as where a wall holds a lean back, adds to `aim` what takes its own
+                             //     head_at to the one it was given (given - drawn), or the mark is off what is aimed at
+    float aim_ring;          // 60: a ring round the mark, this many radians out from it, or 0 for none
 } HeadStartVrPictures;
 
 // What HeadStartVr_Show answers, or HEADSTART_VR_FAILED.
@@ -189,6 +195,6 @@ static_assert(sizeof(HeadStartVrEye) == 44 && offsetof(HeadStartVrEye, turn) == 
 static_assert(sizeof(HeadStartVrFrame) == 168 && offsetof(HeadStartVrFrame, head_at) == 16 && offsetof(HeadStartVrFrame, eyes) == 44 &&
               offsetof(HeadStartVrFrame, panel_turn) == 132 && offsetof(HeadStartVrFrame, panel_width) == 148 &&
               offsetof(HeadStartVrFrame, aim_left) == 156);
-static_assert(sizeof(HeadStartVrPictures) == 56 && offsetof(HeadStartVrPictures, eyes) == 8 && offsetof(HeadStartVrPictures, screen) == 24 &&
-              offsetof(HeadStartVrPictures, flags) == 36 && offsetof(HeadStartVrPictures, aim) == 40 && offsetof(HeadStartVrPictures, aim_ring) == 52);
+static_assert(sizeof(HeadStartVrPictures) == 64 && offsetof(HeadStartVrPictures, hud_frame) == 8 && offsetof(HeadStartVrPictures, eyes) == 16 && offsetof(HeadStartVrPictures, screen) == 32 &&
+              offsetof(HeadStartVrPictures, flags) == 44 && offsetof(HeadStartVrPictures, aim) == 48 && offsetof(HeadStartVrPictures, aim_ring) == 60);
 #endif

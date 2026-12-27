@@ -92,20 +92,30 @@ std::int32_t VrLink::Misused(const std::string& why) {
     return HEADSTART_VR_MISUSED;
 }
 
+std::int32_t VrLink::Find(std::uint64_t frame, const char* what, std::optional<Begun>& begun) {
+    {
+        const std::lock_guard<std::mutex> hold(lock_);
+        const auto at = std::ranges::find(begun_, frame, &Begun::frame);
+        if (at != begun_.end()) {
+            begun = *at;
+            return HEADSTART_VR_TAKEN;
+        }
+        // Six have been begun since, as where the graphics card stood still for a moment.
+        if (frame < std::ranges::max(begun_, {}, &Begun::frame).frame) return HEADSTART_VR_BUSY;
+    }
+    return Misused(std::string(what) + " was never begun");
+}
+
 std::int32_t VrLink::Show(const HeadStartVrPictures& pictures) {
     if (!headset_.Cannot().empty()) return HEADSTART_VR_FAILED;
     // The headset, or VR altogether, went between the frame's beginning and now. The app looks for a headset once there is
     // a picture, so a flat one goes out before there is one.
     if (pictures.frame ? !headset_.Up() : State() == HEADSTART_VR_OFF) return HEADSTART_VR_BUSY;
-    std::optional<Begun> begun;
+    std::optional<Begun> begun, hud;
     if (pictures.frame) {
-        const std::lock_guard<std::mutex> hold(lock_);
-        const auto at = std::ranges::find(begun_, pictures.frame, &Begun::frame);
-        if (at != begun_.end()) begun = *at;
-        // Six have been begun since, as where the graphics card stood still for a moment.
-        else if (pictures.frame < std::ranges::max(begun_, {}, &Begun::frame).frame) return HEADSTART_VR_BUSY;
+        if (const std::int32_t is = Find(pictures.frame, "its frame", begun); is != HEADSTART_VR_TAKEN) return is;
+        if (const std::int32_t is = Find(pictures.hud_frame ? pictures.hud_frame : pictures.frame, "its HUD's frame", hud); is != HEADSTART_VR_TAKEN) return is;
     }
-    if (pictures.frame && !begun) return Misused("its frame was never begun");
 
     const auto texture = [](std::uint32_t name, std::uint32_t width, std::uint32_t height) {
         return stereo::GlPicture{name, static_cast<int>(width), static_cast<int>(height)};
@@ -116,6 +126,7 @@ std::int32_t VrLink::Show(const HeadStartVrPictures& pictures) {
     if (begun) {
         slot = begun->slot;
         headset_.MarkAt(*slot, MarksAt(begun->view, pictures));
+        headset_.HudAt(*slot, hud->view.id);
     } else {
         depth_ = {};
     }

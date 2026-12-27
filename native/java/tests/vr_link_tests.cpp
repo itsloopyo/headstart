@@ -89,6 +89,20 @@ std::optional<std::array<float, 2>> Middle(const Image& both, int eye, Px colour
     return std::array{static_cast<float>(x / n), static_cast<float>(y / n)};
 }
 
+// How far the middle of the aim mark is from `at` in one eye's half, over nothing but the sky.
+float MarkOff(const Image& both, int eye, const std::array<float, 2>& at) {
+    float x = 0, y = 0, light = 0;
+    for (int j = -6; j <= 6; ++j)
+        for (int i = -6; i <= 6; ++i) {
+            const int column = static_cast<int>(at[0]) + i, row = static_cast<int>(at[1]) + j;
+            const float white = static_cast<float>(std::max(0, both.At(column + eye * kWidth, row).g - kSky.g));
+            x += white * (static_cast<float>(column) + 0.5f);
+            y += white * (static_cast<float>(row) + 0.5f);
+            light += white;
+        }
+    return light > 200 ? std::hypot(x / light - at[0], y / light - at[1]) : 1000.0f;
+}
+
 struct Rig {
     std::filesystem::path folder;
     VrFunctions vr;
@@ -192,16 +206,7 @@ void TestRoom(Rig& rig) {
             }
             // The aim mark, a dot of a few pixels at this size, is on what is aimed at.
             const std::array<float, 2> aim = Seen(head, kLenses[eye], kAim);
-            float x = 0, y = 0, light = 0;
-            for (int j = -6; j <= 6; ++j)
-                for (int i = -6; i <= 6; ++i) {
-                    const int column = static_cast<int>(aim[0]) + i, row = static_cast<int>(aim[1]) + j;
-                    const float white = static_cast<float>(std::max(0, both.At(column + eye * kWidth, row).g - kSky.g));
-                    x += white * (static_cast<float>(column) + 0.5f);
-                    y += white * (static_cast<float>(row) + 0.5f);
-                    light += white;
-                }
-            CHECK(light > 200 && std::hypot(x / light - aim[0], y / light - aim[1]) < 0.5f);
+            CHECK(MarkOff(both, eye, aim) < 0.5f);
         }
         // White with half its cover, drawn over nothing and blended as its colours: a quarter is in alpha.
         const Image hud = gpu.Open(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(U64(block->at, 88))));
@@ -214,6 +219,31 @@ void TestRoom(Rig& rig) {
         const std::array<float, 2> aim = Seen(head, kLenses[0], kAim);
         CHECK(Same(bare.At(static_cast<int>(aim[0]), static_cast<int>(aim[1])), kSky));
     }
+
+    // A mod that holds the head back from a wall adds the difference to its aim, and the mark is on what it aims at.
+    HeadStartVrFrame held = rig.Until(HEADSTART_VR_WORLD, 1, Seat{{0.3f, 0.1f, -0.4f}, About(1, 8)});
+    const V3 given{held.head_at[0], held.head_at[1], held.head_at[2]};
+    const Seat drawn{{0.05f, 0.1f, -0.1f}, About(1, 8)};
+    std::copy(drawn.at.begin(), drawn.at.end(), held.head_at);
+    HeadStartVrPictures back = scene.Draw(held);
+    for (std::size_t i = 0; i < 3; ++i) back.aim[i] += given[i] - drawn.at[i];
+    const Image walled = shown(back);
+    for (int eye = 0; eye < 2; ++eye) {
+        const std::array<float, 2> want = Seen(drawn, kLenses[eye], kAim);
+        CHECK(MarkOff(walled, eye, want) < 0.5f);
+    }
+
+    // A HUD laid out by the frame before is on the panel as it was then, and the world is the newer frame's.
+    const HeadStartVrFrame before = rig.Until(HEADSTART_VR_WORLD, 1, Seat{{0, 0, 0}, {0, 0, 0, 1}});
+    const std::uint64_t beforeId = rig.id;
+    HeadStartVrPictures late = scene.Draw(rig.Until(HEADSTART_VR_WORLD, 1, Seat{{0, 0, 0}, About(1, 12)}));
+    CHECK(late.frame != before.frame && rig.id != beforeId);
+    late.hud_frame = before.frame;
+    shown(late);
+    CHECK(U64(block->at, 48) == rig.id && U64(block->at, 40) == beforeId);
+    late.hud_frame = 0;
+    shown(late);
+    CHECK(U64(block->at, 48) == rig.id && U64(block->at, 40) == rig.id);
 
     // A menu, in both eyes and with no eyes' pictures.
     const Image menu = shown(scene.Flat());
@@ -240,6 +270,9 @@ void TestRoom(Rig& rig) {
     bad.frame += 100;
     CHECK(rig.vr.show(&bad) == HEADSTART_VR_MISUSED);
     bad = good;
+    bad.hud_frame = good.frame + 100;
+    CHECK(rig.vr.show(&bad) == HEADSTART_VR_MISUSED);
+    bad = good;
     bad.eyes[1] = 0;
     CHECK(rig.vr.show(&bad) == HEADSTART_VR_MISUSED);
     CHECK(rig.vr.show(&bad) == HEADSTART_VR_MISUSED);
@@ -249,10 +282,13 @@ void TestRoom(Rig& rig) {
     shown(good);
     for (int i = 0; i < 6; ++i) rig.Until(HEADSTART_VR_WORLD, 1, still);
     CHECK(rig.vr.show(&good) == HEADSTART_VR_BUSY);
+    HeadStartVrPictures old = scene.Draw(rig.Until(HEADSTART_VR_WORLD, 1, still));
+    old.hud_frame = good.frame;
+    CHECK(rig.vr.show(&old) == HEADSTART_VR_BUSY);
     CHECK(glGetError() == GL_NO_ERROR);
 
     std::printf("-- VR is turned off\n");
-    HeadStartVrPictures late = scene.Draw(rig.Until(HEADSTART_VR_WORLD, 1, still));
+    late = scene.Draw(rig.Until(HEADSTART_VR_WORLD, 1, still));
     rig.Until(HEADSTART_VR_WAITING, 0, std::nullopt);
     CHECK(rig.vr.show(&late) == HEADSTART_VR_BUSY);
     rig.vr.end();

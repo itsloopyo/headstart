@@ -37,6 +37,8 @@ private:
         vr::View view;
     };
     std::int32_t Look(HeadStartVrFrame& out);
+    // What was begun as `frame`, or what to answer for one that is not kept any more or never was.
+    std::int32_t Find(std::uint64_t frame, const char* what, std::optional<Begun>& begun);
     std::int32_t Misused(const std::string& why);
     std::array<vr::Mark, 2> MarksAt(const vr::View& view, const HeadStartVrPictures& pictures);
 

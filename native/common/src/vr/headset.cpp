@@ -89,6 +89,11 @@ void Headset::MarkAt(int slot, const std::array<vr::Mark, 2>& marks) {
     frames_[static_cast<std::size_t>(slot)].marks = marks;
 }
 
+void Headset::HudAt(int slot, std::uint64_t id) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    frames_[static_cast<std::size_t>(slot)].hudId = id;
+}
+
 void Headset::InsideAt(int slot, const std::array<int, 4>& inside) {
     const std::lock_guard<std::mutex> hold(lock_);
     frames_[static_cast<std::size_t>(slot)].inside = inside;
