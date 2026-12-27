@@ -19,7 +19,7 @@
 #include <cameraunlock/hooks/vtable_slot.h>
 #include <cameraunlock/memory/memory_view.h>
 
-#include "headset.h"
+#include "vr/headset.h"
 #include "stereo/stereo_presenter_d3d9.h"
 #include "stereo/stereo_split_d3d9.h"
 #include "ue3_inside.h"

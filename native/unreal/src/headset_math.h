@@ -186,7 +186,7 @@ inline vr::Mark MarkAt(const Place& eye, const cu::FVector& point) {
 }
 
 inline std::array<vr::Mark, 2> AimMarks(const std::array<Place, 2>& eyes, const cu::FVector& from, const cu::FVector& direction,
-                                        double cmPerMetre, double along, vr::AimDepth& depth, double nowMs) {
+                                        double cmPerMetre, double along, vr::AimDepth& depth, double nowMs, float ring = 0) {
     const double distance = depth.Update(static_cast<float>(along / cmPerMetre), nowMs) * cmPerMetre;
     const cu::FVector at{from.X + direction.X * distance, from.Y + direction.Y * distance, from.Z + direction.Z * distance};
     const auto& a = eyes[0].at;
@@ -195,7 +195,7 @@ inline std::array<vr::Mark, 2> AimMarks(const std::array<Place, 2>& eyes, const 
     const float opacity = vr::AimOpacity(std::min({along, distance, nearHead}) / cmPerMetre);
     if (opacity <= 0) return {};
     std::array marks{MarkAt(eyes[0], at), MarkAt(eyes[1], at)};
-    for (auto& mark : marks) mark.opacity = opacity;
+    for (auto& mark : marks) mark.opacity = opacity, mark.ring = ring;
     return marks;
 }
 

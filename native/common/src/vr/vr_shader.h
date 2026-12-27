@@ -39,7 +39,9 @@ struct PassConstants {
     int encode = 0;
     float pointer[4]{};
     float markOpacity = 0;
-    float padding[3]{};
+    // How far out a ring round the mark lies, in reaches of the mark. 0 for no ring.
+    float markRing = 0;
+    float padding[2]{};
 };
 static_assert(sizeof(PassConstants) == 96);
 
@@ -58,6 +60,7 @@ cbuffer Constants : register(b0) {
     int encode;
     float4 pointerBox;
     float markOpacity;
+    float markRing;
 };
 Texture2D<float4> source : register(t0);
 Texture2D<float4> pointerImage : register(t1);
@@ -93,8 +96,13 @@ float4 PSMain(float4 position : SV_Position) : SV_Target {
             // A light dot in a dark ring stands out from whatever is behind it.
             float2 away = (at - mark.xy) / mark.zw;
             float reach = length(away), soft = 1 / min(mark.z, mark.w);
-            float ring = 1 - smoothstep(1 - soft, 1 + soft, reach), core = 1 - smoothstep(0.6 - soft, 0.6 + soft, reach);
-            c = lerp(c, lerp(lerp(c, 0, ring * 0.7), 1, core), markOpacity);
+            float dark = 1 - smoothstep(1 - soft, 1 + soft, reach), light = 1 - smoothstep(0.6 - soft, 0.6 + soft, reach);
+            if (markRing > 0) {
+                float off = abs(reach - markRing);
+                dark = max(dark, 1 - smoothstep(0.75 - soft, 0.75 + soft, off));
+                light = max(light, 1 - smoothstep(0.4 - soft, 0.4 + soft, off));
+            }
+            c = lerp(c, lerp(lerp(c, 0, dark * 0.7), 1, light), markOpacity);
         }
         return float4(c, 1);
     }

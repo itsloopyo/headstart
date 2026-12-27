@@ -58,7 +58,7 @@
 #include "lean_trace.h"
 #include "gfx_movie.h"
 #include "given_view.h"
-#include "headset.h"
+#include "vr/headset.h"
 #include "headset_math.h"
 #include "hud_texture.h"
 #include "im2d_quads.h"
@@ -1392,7 +1392,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
             const double reach = vr::kFarAimMetres * cmPerMetre;
             const auto hit = LeanLine(clean, {clean.X + dir.X * reach, clean.Y + dir.Y * reach, clean.Z + dir.Z * reach});
             const double along = hit ? std::hypot(hit->X - clean.X, hit->Y - clean.Y, hit->Z - clean.Z) : reach;
-            g_stereo->MarkAt(headset::AimMarks(eyes, clean, dir, cmPerMetre, along, g_vrDepth, NowMs()));
+            g_stereo->MarkAt(headset::AimMarks(eyes, clean, dir, cmPerMetre, along, g_vrDepth, NowMs(), g.profile.vr.AimRing()));
         } else g_vrDepth = {};
     }
     const headset::Place& at = (*g_standing)[eye == eyes::Eye::Right];

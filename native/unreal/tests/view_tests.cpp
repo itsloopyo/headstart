@@ -27,7 +27,7 @@
 #include "eye_by_eye.h"
 #include "first_person_hide.h"
 #include "first_person_hold.h"
-#include "headset.h"
+#include "vr/headset.h"
 #include "headset_math.h"
 #include "stereo_rules.h"
 #include "view_flight.h"

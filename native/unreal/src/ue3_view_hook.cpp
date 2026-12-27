@@ -42,7 +42,7 @@
 #include "first_person_flight.h"
 #include "aim_hold.h"
 #include "feature_log.h"
-#include "headset.h"
+#include "vr/headset.h"
 #include "pose_applier.h"
 #include "ue3_lean.h"
 #include "ue3_path.h"
@@ -5884,7 +5884,7 @@ std::array<vr::Mark, 2> FinishInside(void* hud) {
     }
     const Vec3& from = g_drawn.cleanEye;
     return headset::AimMarks(s.eyes, {from.x, from.y, from.z}, {aim->dir.x, aim->dir.y, aim->dir.z}, cmPerMetre,
-                             aim->along.value_or(reach), g_vrDepth, NowMs());
+                             aim->along.value_or(reach), g_vrDepth, NowMs(), g.profile.vr.AimRing());
 }
 
 // 3D is an extra on top of tracking, like collision. Once there is an engine, which may be after Install.

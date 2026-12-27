@@ -26,7 +26,7 @@
 #include "discovery.h"
 #include "eye_by_eye.h"
 #include "eye_copy.h"
-#include "headset.h"
+#include "vr/headset.h"
 #include "headset_effects.h"
 #include "headset_math.h"
 #include "stereo/stereo_presenter.h"
@@ -253,6 +253,7 @@ private:
     std::mutex lock_;  // guards refused_
     std::string refused_;
     std::atomic<int> shown_{0};  // the slot whose picture the renderer last asked for
+    static_assert(headset::Headset::kSlots == SlotsComing::kSlots);
     SlotsComing coming_;         // and those of the frames it is ahead by
     std::array<std::atomic<bool>, kSlots> wipes_{};  // by slot: the engine wipes the back buffer before that frame's HUD
     Frames<kSlots> frames_;

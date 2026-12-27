@@ -25,6 +25,8 @@ struct Mark {
     bool shown = false;
     float right = 0, up = 0;
     float opacity = 1;
+    // How far from it a ring round it lies, one unit ahead too. 0 for no ring.
+    float ring = 0;
 };
 
 // What the game has drawn of one frame.

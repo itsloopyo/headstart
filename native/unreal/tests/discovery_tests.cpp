@@ -1676,6 +1676,10 @@ void TestStereoProfile() {
     CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\ncrosshair = [\"Dot_C\"]\n", "no [reticle]"); }));
     CHECK(!profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no marks").vr.marksBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nmarks_before_draw = true\n", "marks").vr.marksBeforeDraw);
+    CHECK(profile::Parse("schema = 1\n", "no ring").vr.AimRing() == 0);
+    CHECK(std::fabs(profile::Parse("schema = 1\n[vr]\naim_ring_deg = 4\n", "ring").vr.AimRing() - 0.03492) < 1e-5);
+    for (const char* bad : {"0", "0.5", "21", "nan", "\"wide\""})
+        CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[vr]\naim_ring_deg = ") + bad + "\n", bad); }));
     std::printf("-- [stereo]\n");
     const profile::Profile none = profile::Parse("schema = 1\n", "none");
     CHECK(none.stereo.screenM == 1 && none.stereo.off.empty());

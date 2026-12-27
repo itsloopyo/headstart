@@ -546,7 +546,8 @@ is drawn into, for example. A Renderer or a renderer feature of URP is off only 
 switching it itself.
 
 In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, and `off = "<why>"` keeps the player
-out of a game where it can't be right. In an Unreal 4 or 5 game `crosshair` lists which entries of `[reticle]`
+out of a game where it can't be right. Inside the game a dot under 1 degree wide takes the crosshair's place.
+`aim_ring_deg = 4` puts a ring that many degrees wide round it, for a game whose aim goes all over the picture. In an Unreal 4 or 5 game `crosshair` lists which entries of `[reticle]`
 `widget` and `name` are the crosshair itself. Inside the game a mark in the world takes its place, so it's moved off
 the screen, and the others, such as an interaction prompt, stay where the game has them. Without the key all of them
 are moved off, and with `[]` none. The HUD's marks on things in the world are laid out for the panel the HUD is on

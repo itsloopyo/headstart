@@ -711,6 +711,20 @@ void TestPictures() {
     CHECK(std::abs(2 * faded.At(x0, y0).g - both.At(x0, y0).g) <= 2);
     CHECK(Same(faded.At(kWide + x1, y1), kBlue));
 
+    aimed.marks[0] = {true, 0, 0, 1, 0.05f};
+    aimed.marks[1] = {true, 0.3f, 0.4f};
+    const Image ringed = p.Show(aimed);
+    const int out = column(aimed.fov[0], 0.05f) - x0, over = y0 - row(aimed.fov[0], 0.05f);
+    CHECK(out > 12 && ringed.At(x0, y0).g > 200);
+    const auto lit = [&](int x, int y) {
+        int most = 0;
+        for (int d = -1; d <= 1; ++d) most = std::max({most, int{ringed.At(x + d, y).g}, int{ringed.At(x, y + d).g}});
+        return most > 200;
+    };
+    CHECK(lit(x0 + out, y0) && lit(x0 - out, y0) && lit(x0, y0 + over) && lit(x0, y0 - over));
+    CHECK(Same(ringed.At(x0 + out / 2, y0), kRed) && Same(ringed.At(x0 + out * 2, y0), kRed));
+    CHECK(Same(ringed.At(kWide + x1 + out, y1), kBlue));
+
     // No world: the whole screen, for each eye.
     Drawn flat;
     flat.screen = l.Get();

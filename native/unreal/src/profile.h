@@ -4,8 +4,10 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <vector>
@@ -506,6 +508,9 @@ struct Vr {
     // The game's own code lays out its marks on the world before the frame is drawn, and picks nothing by where that
     // puts a point on the screen.
     bool marksBeforeDraw = false;
+    // How wide a ring goes round the mark that takes the crosshair's place, in degrees; 0 for none.
+    double aimRingDeg = 0;
+    float AimRing() const { return static_cast<float>(std::tan(aimRingDeg / 2 * std::numbers::pi / 180)); }
     // Why nobody can stand inside this game; empty where they can.
     std::string off;
 };

@@ -16,14 +16,13 @@
 
 #include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_split_d3d11.h"
-#include "stereo_rules.h"
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_publisher_d3d12.h"
 #include "vr/vr_publisher_d3d9.h"
 #include "vr/vr_view.h"
 
 // The player inside the game with a VR headset on: which of HeadStart's Views a frame is drawn from, and what
-// was drawn handed back with it. What the engine is made to do for that is Stereo's (stereo_view.h).
+// was drawn handed back with it. What the engine is made to do for that is each backend's own.
 namespace uht::headset {
 
 // The reasons the app reads for a player with a VR headset on (crates/headstart-core/src/status_reasons.toml).
@@ -33,7 +32,7 @@ inline constexpr const char* kInsideFlat = "the picture in the VR headset is fla
 class Headset final : public stereo::Clears12 {
 public:
     // They go round, each for one frame on its way from the thread that builds it to the one that presents it.
-    static constexpr int kSlots = eyes::SlotsComing::kSlots;
+    static constexpr int kSlots = 6;
 
     Headset() = default;
     Headset(const Headset&) = delete;

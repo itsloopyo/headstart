@@ -87,6 +87,11 @@ positions = ["controller.m_pGUICrossHair.m_vPos", "controller.m_pGUICrossHair.m_
 screen = [1280, 720]
 distance_m = 1000
 
+# The game's ring is about 6 degrees wide and goes all over the screen. The dot VR has instead is under 1 degree,
+# and could not be found there (the owner in a headset, 2026-12-27).
+[vr]
+aim_ring_deg = 4
+
 # Lean collision is the default: TRACE_World (0x2086), 15 cm off walls against
 # a 10 unit near plane. blue-estate-headtracking src/config.h:22-31
 
