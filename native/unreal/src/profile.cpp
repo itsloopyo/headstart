@@ -808,6 +808,7 @@ void RefuseUe3Only(const Profile& p) {
     if (p.ads)
         for (const ue::Path& path : p.ads->aiming) check(path);
     if (p.zoom.base) check(*p.zoom.base);
+    for (const ue::Path& path : p.vr.hands) check(path);
     if (p.head) check(p.head->mesh);
     if (p.head && p.head->online) check(*p.head->online);
     if (p.firstPerson) {

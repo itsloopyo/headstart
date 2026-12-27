@@ -46,12 +46,24 @@ std::vector<std::uintptr_t> Topmost(const std::vector<std::uintptr_t>& component
     return top;
 }
 
+// The first of `component` and all that hangs from it that `collides`, or 0.
+template <class ChildrenOf, class Collides>
+std::uintptr_t Colliding(std::uintptr_t component, ChildrenOf&& childrenOf, Collides&& collides, int deep = 0) {
+    constexpr int kDeep = 32;
+    if (collides(component)) return component;
+    if (deep == kDeep) return 0;
+    for (const std::uintptr_t child : childrenOf(component))
+        if (const std::uintptr_t found = child ? Colliding(child, childrenOf, collides, deep + 1) : 0) return found;
+    return 0;
+}
+
 class Grower : follow::Places {
 public:
     // Throws when the build lacks a SceneComponent function or field it needs.
     Grower(const ue::Discovery& discovery, const cu::Reflection& refl);
 
-    // Game thread, in the frame's draw, after all that reads where the game has them.
+    // Game thread, in the frame's draw, after all that reads where the game has them. One that collides with anything, or
+    // carries what does, stays as it is: it would hit what the game's own does not reach.
     void Grow(const std::vector<std::uintptr_t>& components, const cu::FVector& eye, double by);
     // Game thread, once the frame is drawn: each has the game's own place and size again.
     void PutBack();
@@ -62,7 +74,14 @@ private:
         follow::Relative own, left;
         bool grown = false;
     };
-    std::int32_t attachParent_ = 0;
+    std::vector<std::uintptr_t> ChildrenOf(std::uintptr_t component) const;
+    bool Collides(std::uintptr_t component) const;
+
+    const cu::Reflection& refl_;
+    cu::ScriptFunction collision_;
+    std::uintptr_t primitive_ = 0;
+    std::int32_t attachParent_ = 0, attachChildren_ = 0;
+    std::unordered_map<std::uintptr_t, std::int32_t> refused_;  // said once for each component, by its object's index
     std::unordered_map<std::uintptr_t, Kept> kept_;
 };
 

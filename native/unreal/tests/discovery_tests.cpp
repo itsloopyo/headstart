@@ -1740,6 +1740,7 @@ void TestStereoProfile() {
         const std::string mask = "schema = 1\n[[follow]]\ncomponent = \"pawn.Mask\"\nlight = false\n[vr]\nhands_scale = 2\nhands = [";
         CHECK(Throws([&] { profile::Parse(mask + "\"pawn.Mask\"]\n", "both"); }));
         CHECK(!Throws([&] { profile::Parse(mask + "\"pawn.Mesh1P\"]\n", "one each"); }));
+        CHECK(Throws([&] { profile::RefuseUe3Only(hands("hands = [\"world_info.Arms\"]\nhands_scale = 2\n")); }));
         const std::string anchor = "schema = 1\n[[eye_anchor]]\ncomponent = \"pawn.Mask\"\n[vr]\nhands_scale = 2\nhands = [";
         CHECK(Throws([&] { profile::Parse(anchor + "\"pawn.Mask\"]\n", "both"); }));
         CHECK(!Throws([&] { profile::Parse(anchor + "\"pawn.Mesh1P\"]\n", "one each"); }));
@@ -2647,6 +2648,11 @@ void TestFollow() {
         moved = left;
         moved.scale.Z = 2;
         CHECK(&hands::OwnPlace(moved, own, left) == &moved);
+        // A hit box on the sword keeps the whole of it as it is, however deep it hangs.
+        const auto childrenOf = [](std::uintptr_t c) { return c < 3 ? std::vector<std::uintptr_t>{0, c + 1} : std::vector<std::uintptr_t>{}; };
+        const auto only = [](std::uintptr_t hit) { return [hit](std::uintptr_t c) { return c == hit; }; };
+        CHECK(hands::Colliding(1, childrenOf, only(3)) == 3 && hands::Colliding(1, childrenOf, only(1)) == 1);
+        CHECK(hands::Colliding(2, childrenOf, only(1)) == 0 && hands::Colliding(1, childrenOf, only(4)) == 0);
         // 3 hangs from 2 and 2 from 1: a gun in the arms is grown with them, and not once more by itself.
         const auto parentOf = [](std::uintptr_t c) -> std::uintptr_t { return c == 3 ? 2 : c == 2 ? 1 : 0; };
         using List = std::vector<std::uintptr_t>;

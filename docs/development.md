@@ -555,9 +555,15 @@ In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, a
 out of a game where it can't be right. Inside the game a dot under 1 degree wide takes the crosshair's place.
 `aim_ring_deg = 4` puts a ring that many degrees wide round it, for a game whose aim goes all over the picture. In an Unreal 4 or 5 game `hands` lists
 the components that are the player's own hands and what they hold, for a game that draws them small and close to the
-camera, and `hands_scale` how many times as large, and as far away, they are drawn for the eyes. They cover the same of the
-view, and what is attached to one goes with it. Measure the scale in the game so that they come out life-size. The game's
-own place and size are put back after each frame. None may also be in `[[follow]]`, `[[eye_anchor]]` or `[weapon]` `parts`. `crosshair` lists which entries of `[reticle]`
+camera, and `hands_scale` how many times as large, and as far away, they are drawn for the eyes. With the head
+where the game has it they cover the same of the view, and what is attached to one goes with it. Measure the scale in the
+game so that they come out life-size: they reach that much further too, and go into a near wall sooner. One that has
+collision, or carries a part that has, is left alone and the log says so. The game's own place and size are put back after
+each frame, but code of the game's that runs in it, such as a HUD that traces from the muzzle, reads the larger one: check
+the crosshair and the shots. None may also be in `[[follow]]`, `[[eye_anchor]]` or `[weapon]` `parts`, or be attached to
+one that is.
+
+In an Unreal 4 or 5 game `crosshair` lists which entries of `[reticle]`
 `widget` and `name` are the crosshair itself. Inside the game a mark in the world takes its place, so it's moved off
 the screen, and the others, such as an interaction prompt, stay where the game has them. Without the key all of them
 are moved off, and with `[]` none. The HUD's marks on things in the world are laid out for the panel the HUD is on
