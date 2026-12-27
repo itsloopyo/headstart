@@ -36,9 +36,10 @@
 //   1. state = HeadStartVr_Begin(&frame)
 //   2. HEADSTART_VR_WORLD, with a world to see: draw the world from both eyes into a texture each, and the HUD alone into a
 //      texture that was cleared to 0,0,0,0. Show them with `frame.frame`.
-//      HEADSTART_VR_WORLD in a menu or a loading screen, or HEADSTART_VR_FLAT: draw the screen as without VR, and Show it
-//      with frame 0.
-//      Anything else: draw as without VR, and call HeadStartVr_End.
+//      HEADSTART_VR_WORLD in a menu or a loading screen, HEADSTART_VR_FLAT or HEADSTART_VR_WAITING: draw the screen as
+//      without VR, and Show it with frame 0. HeadStart opens the headset only once a game has a picture, so a mod that
+//      shows none while it waits is left waiting.
+//      HEADSTART_VR_OFF or HEADSTART_VR_FAILED: draw as without VR, and call HeadStartVr_End.
 //   3. Present the game's window as ever. Turn vsync off (swap interval 0) while the state is WORLD or FLAT, and back
 //      afterwards, or the headset gets no more frames than the monitor. What the window shows is the mod's choice; the
 //      other games show the left eye with the HUD over it.
@@ -52,7 +53,7 @@ extern "C" {
 // What HeadStartVr_Begin and HeadStartVr_State answer.
 #define HEADSTART_VR_FAILED (-1)  // no VR in this game until it is started again. The log says why.
 #define HEADSTART_VR_OFF 0        // the player has VR off in HeadStart
-#define HEADSTART_VR_WAITING 1    // VR is on, and there is no headset to draw for yet
+#define HEADSTART_VR_WAITING 1    // VR is on, and no headset is up yet: only a flat picture can go to it
 #define HEADSTART_VR_FLAT 2       // a headset is up, and it is not known yet where the head is: only a flat picture can go to it
 #define HEADSTART_VR_WORLD 3      // draw the world for both eyes
 
@@ -108,8 +109,9 @@ typedef struct HeadStartVrFrame {
 
 // What was drawn. 56 bytes, aligned to 8.
 //
-// The textures are names in the context that is current: GL_TEXTURE_2D, level 0, one sample, a colour format that can be
-// attached to a framebuffer, 8 bits a colour or more, with the rows as OpenGL draws them (the first is the bottom one).
+// The textures are names in the context that is current: GL_TEXTURE_2D, level 0, one sample, 8 bits a colour or more, a
+// colour format that can be attached to a framebuffer (no integer one, and one with alpha for the HUD), with the rows as
+// OpenGL draws them (the first is the bottom one). At most 8192 pixels each way. The context has OpenGL 3.0 or later.
 // They hold what would go to a monitor (gamma-encoded colours). An sRGB format is read as it is stored, so what a shader
 // wrote into one with GL_FRAMEBUFFER_SRGB on is right too. They are copied before HeadStartVr_Show returns, as far as
 // OpenGL's own order goes, and stay the mod's: it may draw into them or delete them straight afterwards.
@@ -130,6 +132,15 @@ typedef struct HeadStartVrPictures {
     float aim_ring;          // 52: a ring round the mark, this many radians out from it, or 0 for none
 } HeadStartVrPictures;
 
+// What HeadStartVr_Show answers, or HEADSTART_VR_FAILED.
+#define HEADSTART_VR_TAKEN 1
+// Every picture is still on its way through the graphics card. This one is left out and the last stays: carry on.
+#define HEADSTART_VR_BUSY 0
+// What was asked cannot be: a frame that was not begun or is too long ago, no texture, a size of 0, more than one sample, no
+// context current. The log says which, once for each. Nothing is shown.
+#define HEADSTART_VR_MISUSED (-2)
+
+// Left out where the functions are looked up by name.
 #if defined(_WIN32) && !defined(HEADSTART_VR_NO_DECLARATIONS)
 #ifdef HEADSTART_VR_BUILD
 #define HEADSTART_VR_API __declspec(dllexport)
@@ -151,20 +162,13 @@ HEADSTART_VR_API int32_t HeadStartVr_State(void);
 // is shown.
 HEADSTART_VR_API int32_t HeadStartVr_Begin(HeadStartVrFrame* out);
 
-#define HEADSTART_VR_TAKEN 1
-// Every picture is still on its way through the graphics card. This one is left out and the last stays: carry on.
-#define HEADSTART_VR_BUSY 0
-// What was asked cannot be: a frame that was not begun or is too long ago, no texture, a size of 0, more than one sample, no
-// context current. The log says which, once for each. Nothing is shown.
-#define HEADSTART_VR_MISUSED (-2)
-
 // After the last draw into the textures and before the game's window is presented. Answers one of the three above, or
 // HEADSTART_VR_FAILED. Every piece of OpenGL state is left as it was, and GL errors of the mod's own are left for it to
 // read. Not between glBeginConditionalRender and its end, nor in glBegin.
 HEADSTART_VR_API int32_t HeadStartVr_Show(const HeadStartVrPictures* pictures);
 
 // No more pictures: takes the last from the headset and lets go of all that is held on the graphics card. To be called
-// whenever the state has gone from WORLD or FLAT to anything else, and before the OpenGL context is destroyed. Does
+// whenever the state is OFF or FAILED, and before the OpenGL context is destroyed. Does
 // nothing where nothing is held, so it can be called on every frame without VR. HeadStartVr_Show starts again.
 HEADSTART_VR_API void HeadStartVr_End(void);
 

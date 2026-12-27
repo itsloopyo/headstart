@@ -63,7 +63,13 @@ add_library(uht_java_core STATIC src/profile.cpp src/order.cpp src/host_keys.cpp
 target_include_directories(uht_java_core PUBLIC src)
 target_link_libraries(uht_java_core PUBLIC uht_common)
 
+# VR for the mod of a game HeadStart loads as a package: include/headstart_vr.h.
+add_library(uht_java_vr STATIC src/vr_link.cpp)
+target_include_directories(uht_java_vr PUBLIC src include)
+target_link_libraries(uht_java_vr PUBLIC uht_common_stereo uht_common_marker)
+
 add_library(UniversalHeadTracking.Java SHARED
+    src/vr_exports.cpp
     src/dllmain.cpp
     src/backend.cpp
     src/agent.cpp
@@ -73,7 +79,7 @@ add_library(UniversalHeadTracking.Java SHARED
 )
 target_include_directories(UniversalHeadTracking.Java PRIVATE src ${CORE_DIR}/include)
 target_include_directories(UniversalHeadTracking.Java SYSTEM PRIVATE ${JNI_INCLUDE} ${JNI_MD_INCLUDE})
-target_link_libraries(UniversalHeadTracking.Java PRIVATE uht_java_core uht_common cameraunlock ws2_32)
+target_link_libraries(UniversalHeadTracking.Java PRIVATE uht_java_vr uht_java_core uht_common cameraunlock ws2_32)
 
 # The host: the bridge jar goes on the game's boot class path, since the
 # patched game classes call it through their own loader; the host jar loads
@@ -122,3 +128,12 @@ target_compile_definitions(uht_java_tests PRIVATE UHT_JAVA_PROFILES="${CMAKE_CUR
 uht_prerelease_profiles(uht_java_tests)
 add_test(NAME java_native COMMAND uht_java_tests)
 add_test(NAME java_host COMMAND ${JAVA} -cp ${JAVA_OUT}/test uht.java.HostTests)
+if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    foreach(program vr_link_tests vr_scene)
+        add_executable(uht_java_${program} tests/${program}.cpp)
+        target_include_directories(uht_java_${program} PRIVATE tests include ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
+        target_link_libraries(uht_java_${program} PRIVATE uht_common d3d11 opengl32 gdi32 user32)
+        add_dependencies(uht_java_${program} UniversalHeadTracking.Java)
+    endforeach()
+    add_test(NAME java_vr COMMAND uht_java_vr_link_tests $<TARGET_FILE:UniversalHeadTracking.Java> ${CMAKE_CURRENT_BINARY_DIR}/vr-link-tests)
+endif()

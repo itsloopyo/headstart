@@ -12,4 +12,7 @@ namespace uht::java {
 // left as it was, when anything the profile names is not there.
 void RunBackend(const std::filesystem::path& dir);
 
+// Until the game's log is open, or could not be opened. Not to be called under the loader lock.
+void AwaitLog();
+
 }  // namespace uht::java

@@ -9,6 +9,7 @@
 
 #include <exception>
 #include <filesystem>
+#include <latch>
 
 #include <cameraunlock/logging/file_log.h>
 
@@ -24,9 +25,13 @@ namespace log = cameraunlock::logging;
 namespace fs = std::filesystem;
 
 HMODULE g_self = nullptr;
+// Counted down once the log is open, or has been refused.
+std::latch g_logTried(1);
 
 DWORD WINAPI Main(LPVOID) {
-    if (!uht::paths::OpenGameLog(g_self)) return 0;
+    const bool logs = uht::paths::OpenGameLog(g_self);
+    g_logTried.count_down();
+    if (!logs) return 0;
     try {
         const fs::path dir = fs::path(uht::java::ForJvm(uht::java::ModulePath(g_self, "the backend DLL"))).parent_path();
         log::Line("backend: Java, %s", uht::profile::Narrow(uht::java::ModulePath(nullptr, "the game's exe")).c_str());
@@ -38,6 +43,8 @@ DWORD WINAPI Main(LPVOID) {
 }
 
 }  // namespace
+
+void uht::java::AwaitLog() { g_logTried.wait(); }
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
