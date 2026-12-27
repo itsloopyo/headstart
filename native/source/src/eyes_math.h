@@ -84,10 +84,10 @@ struct Stood {
 
 // Whether `view` is the reflection in level water of the one from `eye`: as far below the water as the eye is above it, and
 // looking up as far as the eye looks down. A portal in the floor under one in the ceiling shows the world from straight
-// above or below as well, the right way up.
+// above as well, the right way up, and with a level eye the angles are the same.
 inline bool Reflects(const Stood& view, const Stood& eye) {
     const auto same = [](double a, double b) { return std::fabs(std::remainder(a - b, 360)) < 0.01; };
-    return std::fabs(view.at.x - eye.at.x) < 0.01 && std::fabs(view.at.y - eye.at.y) < 0.01 && std::fabs(view.at.z - eye.at.z) > 0.01 &&
+    return std::fabs(view.at.x - eye.at.x) < 0.01 && std::fabs(view.at.y - eye.at.y) < 0.01 && view.at.z < eye.at.z - 0.01 &&
            same(view.angles.pitch, -eye.angles.pitch) && same(view.angles.yaw, eye.angles.yaw) && same(view.angles.roll, -eye.angles.roll);
 }
 

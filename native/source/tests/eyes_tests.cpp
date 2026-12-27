@@ -558,6 +558,10 @@ void TestPushedPart() {
     // Through a portal in the floor right under one in the ceiling, the world is seen from as straight above and the right way up.
     CHECK(same(PartOfPushed({{100, 200, 320}, eye.angles}, 100, eye, 100, lens), lens));
     CHECK(same(PartOfPushed({{100, 200, 320}, {-20, 60, -3}}, 100, eye, 100, lens), lens));
+    // The angles of a level eye are those of its reflection.
+    const Stood level{{100, 200, 64}, {0, 90, 0}};
+    CHECK(same(PartOfPushed({{100, 200, 320}, level.angles}, 100, level, 100, lens), lens));
+    CHECK(same(PartOfPushed({{100, 200, -64}, level.angles}, 100, level, 100, lens), UpsideDown(lens)));
     // A monitor's picture is seen through no lens, even from a camera above the eye.
     CHECK(!PartOfPushed({{5, 5, 5}, eye.angles}, 40, eye, 100, lens));
     CHECK(!PartOfPushed({{100, 200, 300}, {-20, 90, -3}}, 40, eye, 100, lens));
