@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <exception>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include <cameraunlock/hooks/hook_manager.h>
@@ -59,21 +60,32 @@ void LateHooks::PutIn() {
         if (const hooks::HookStatus s = hooks::HookManager::Instance().EnableHook(target); s != hooks::HookStatus::Ok)
             log::Line("3d: a hook on the game's Direct3D did not go in again: %s", hooks::HookStatusToString(s));
     in_.store(true, std::memory_order_release);
+    log::Line("3d: hooked in the game for 3D and VR: %s", Named().c_str());
 }
 
 void LateHooks::TakeOut() {
     in_.store(false, std::memory_order_release);
     for (const Placed& p : placed_)
         if (p.made && !p.failed) Disable(reinterpret_cast<void*>(p.hook.target), p.hook.what);
+    log::Line("3d: unhooked again: %s", Named().c_str());
+}
+
+std::string LateHooks::Named() const {
+    std::string all;
+    for (const Placed& p : placed_)
+        if (p.made && !p.failed) all += (all.empty() ? "" : ", ") + std::string(p.hook.what);
+    return all.empty() ? "nothing" : all;
 }
 
 void LateHooks::AlsoOut(std::initializer_list<void*> targets) {
     const std::lock_guard<std::mutex> hold(lock_);
     if (In()) return;
+    const std::size_t had = also_.size();
     for (void* const target : targets) {
         if (std::ranges::find(also_, target) != also_.end()) continue;
         if (hooks::HookManager::Instance().DisableHook(target) == hooks::HookStatus::Ok) also_.push_back(target);
     }
+    if (also_.size() > had) log::Line("3d: %zu hooks on the game's Direct3D are out as well", also_.size() - had);
 }
 
 }  // namespace uht::source

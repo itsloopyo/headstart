@@ -56,6 +56,7 @@ private:
     bool Settle(bool canTakeOut);
     void PutIn();
     void TakeOut();
+    std::string Named() const;
 
     const std::function<bool()> wanted_;
     const std::function<Server()> server_;
