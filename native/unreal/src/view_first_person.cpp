@@ -7,6 +7,7 @@
 
 #include <cameraunlock/logging/file_log.h>
 
+#include "abzu_steering.h"
 #include "ascent_coop.h"
 #include "ascent_steering.h"
 #include "first_person_hide.h"
@@ -236,6 +237,8 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
             why = "The Ascent's movement function takes other than the camera here, so the steering cannot follow the view";
         } else if (steering_ == Steering::WeirdWest && !weird_west::Rejected().empty()) {
             why = weird_west::Rejected();
+        } else if (steering_ == Steering::Abzu && !abzu::Rejected().empty()) {
+            why = abzu::Rejected();
         } else {
             switch (steering_) {
             case Steering::None:
@@ -250,6 +253,9 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
                 break;
             case Steering::WeirdWest:
                 view.facing = flyingIn ? weird_west::CharacterFacing(pawn) : weird_west::Facing(player, controller, pawn);
+                break;
+            case Steering::Abzu:
+                view.facing = flyingIn ? abzu::CharacterFacing(pawn) : abzu::Facing(controller, pawn, window_.load());
                 break;
             case Steering::GtaTrilogy:
                 // The camera flies in to where the game's own camera faces, and the view is held from there.
@@ -554,6 +560,7 @@ void FirstPersonCamera::Settled(const Settling& f, const Trace& trace) const {
     const bool switchedOff = !on_.load();
     const HWND window = window_.load();
     if (steering_ == Steering::GtaTrilogy && !f.drawn) gta_trilogy::LetGo(switchedOff);
+    if (steering_ == Steering::Abzu && !f.drawn) abzu::LetGo(switchedOff);
     // Unread, the FOV is horizontal, as OwnFov draws it then.
     const ::cameraunlock::camera::FovAxis axis = f.fovAxis.value_or(::cameraunlock::camera::FovAxis::Horizontal);
     if (steering_ == Steering::WeirdWest)

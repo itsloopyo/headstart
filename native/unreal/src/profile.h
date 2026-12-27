@@ -586,7 +586,7 @@ inline constexpr const char* kSpeedBlur = "unreal.mirrors_edge.speed_blur";
 
 // The modules a [[module]] may name. The others steer a game by its [first_person] view.
 inline constexpr const char* kModules[] = {"unreal.the_ascent.steering", "unreal.weird_west.steering",
-                                           "unreal.gta_trilogy.steering", kSpeedBlur};
+                                           "unreal.gta_trilogy.steering", "unreal.abzu.steering", kSpeedBlur};
 
 // The profile for `exeName`: `dir`\<exe stem>.toml, else the one in `dir`
 // whose [game] exe or also_exe names it, else the engine defaults. Throws on

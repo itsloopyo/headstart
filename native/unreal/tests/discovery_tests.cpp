@@ -3266,6 +3266,8 @@ void TestWeirdWestModule() {
                        "two steerings");
     }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[[module]]\nname = \"unreal.weird_west.steering\"\n", "no first person"); }));
+    CHECK(profile::Parse("schema = 1\n[first_person]\n[[module]]\nname = \"unreal.abzu.steering\"\n", "abzu").modules.size() == 1);
+    CHECK(Throws([] { profile::Parse("schema = 1\n[[module]]\nname = \"unreal.abzu.steering\"\n", "abzu, no first person"); }));
 }
 
 void TestAscentPointer() {

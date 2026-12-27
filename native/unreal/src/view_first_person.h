@@ -44,7 +44,7 @@ namespace uht::view {
 namespace cu = ::cameraunlock::unreal;
 
 // A [[module]] that turns the first-person view and the game's steering and aim with it.
-enum class Steering { None, Ascent, WeirdWest, GtaTrilogy };
+enum class Steering { None, Ascent, WeirdWest, GtaTrilogy, Abzu };
 
 class FirstPersonCamera {
 public:

@@ -113,6 +113,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/ascent_inside.cpp
         src/ascent_pointer.cpp
         src/ascent_markers.cpp
+        src/abzu_steering.cpp
         src/weird_west_steering.cpp
         src/gta_trilogy_steering.cpp
         src/stereo_view.cpp

@@ -13,10 +13,32 @@ weapon = "none: the diver carries no weapon ([absent] ads)"
 
 # The mod has no gates: it writes the pose into the camera cache after
 # APlayerCameraManager::UpdateCamera whenever tracking is on and the pose is
-# valid, menus included. The engine gates are left as they are. It has no lean
-# collision either, so the backend's sweep is new here.
+# valid, menus included. The engine gates are left as they are, and the title,
+# which the game does not pause for, has one here. It has no lean collision
+# either, so the backend's sweep is new here.
 # abzu-headtracking src/AbzuHeadTracking/mods/UnrealCamera.cpp:104-160; its notes:330-331
 #
+# EAbzuSessionMode, in the exe's order: None, Loading, ShowingIntroCutscene, ShowingMainMenu, Playing, Meditating,
+# Credits. It read 3 at the title and 4 in play (2026-12-27). In meditation the head still turns the game's camera.
+[[gate]]
+kind = "while_equals"
+path = "game_instance.SessionMode"
+value = 1
+reason = "loading"
+
+[[gate]]
+kind = "while_equals"
+path = "game_instance.SessionMode"
+value = 2
+reason = "cutscene"
+cutscene = true
+
+[[gate]]
+kind = "while_equals"
+path = "game_instance.SessionMode"
+value = 3
+reason = "main menu"
+
 # The exe is AbzuGame\Binaries\Win64\AbzuGame-Win64-Shipping.exe.
 # README.md:49
 
@@ -30,6 +52,23 @@ eye_by_eye = true
 # other place it asks for a view (0x302e90) only puts a point on the screen by its matrices, which stay the clean ones.
 [vr]
 culls_before_draw = true
+
+[first_person]
+body = "pawn.SkelMesh"
+bone = "Head"
+# The scenes the game shows in play are each a CameraMoment in the level, whose Status is 0, ECameraMomentStatus::Idle,
+# but while its camera comes in, waits and goes out. In KelpForest the diver stays the view's target through them, so
+# the engine gate does not hold (ShowDepositCamMoment1, begun in the game 2026-12-27). In meditation the camera goes
+# round the fish, away from the diver.
+third_person_while = [
+    "<CameraTransitionBase>.Status",
+    "<AbzuGameInstance>.IsMeditatingInGame()",
+    "<AbzuGameInstance>.IsMeditatingFromMenu()",
+]
+
+# The keys turn the diver's body and a button swims it the way it points, so the module swims it by the view.
+[[module]]
+name = "unreal.abzu.steering"
 
 # What becomes of the crosshair (reticle audit 2026-11-05).
 [absent]

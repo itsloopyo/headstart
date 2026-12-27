@@ -33,6 +33,7 @@
 #include "stereo_rules.h"
 #include "view_flight.h"
 #include "view_fov.h"
+#include "abzu_swim.h"
 #include "seen_volume.h"
 #include "stand_in.h"
 #include "steering_view.h"
@@ -1457,6 +1458,60 @@ void TestWorkOut() {
     CHECK(by({true, false, true, true}, &view) == "engine ");
 }
 
+void TestAbzuStroke() {
+    std::printf("-- ABZU's strokes by the view\n");
+    using namespace uht;
+    namespace cu = ::cameraunlock::unreal;
+    const auto along = [](const cu::FQuat4d& q) { return cu::QuatRotateVec(q, {1, 0, 0}); };
+    const auto same = [](const cu::FVector& a, const cu::FVector& b) {
+        return std::hypot(a.X - b.X, a.Y - b.Y, a.Z - b.Z) < 1e-6;
+    };
+    // Looking 30 degrees up along yaw 90: Unreal's right of that is -X.
+    const cu::FQuat4d view = cu::QuatFromEulerDeg(30, 90, 0);
+    const double c = std::cos(30 * steering::kDegToRad), h = 0.5;
+    abzu::Stroke stroke;
+    CHECK(same(along(stroke.Heading(view, 0, 1, 0)), {0, c, h}));
+    CHECK(stroke.Share() == 1);
+    CHECK(same(along(stroke.Heading(view, 0, -1, 0)), {0, -c, -h}));
+    CHECK(same(along(stroke.Heading(view, 1, 0, 0)), {-1, 0, 0}));
+    CHECK(same(along(stroke.Heading(view, -1, 0, 0)), {1, 0, 0}));
+    CHECK(same(along(stroke.Heading(view, -1, 1, 0)), {std::sqrt(0.5), c * std::sqrt(0.5), h * std::sqrt(0.5)}));
+    CHECK(stroke.Share() == 1);
+    CHECK(same(along(stroke.Heading(view, 0.3, 0.4, 0)), {-0.6, 0.8 * c, 0.8 * h}));
+    CHECK(std::fabs(stroke.Share() - 0.5) < 1e-9);
+    // Gliding on with the keys let go, the diver keeps the way it went whichever way the view turns, until it drifts.
+    stroke.Heading(view, 1, 0, 300);
+    const cu::FQuat4d turned = cu::QuatFromEulerDeg(0, 0, 0);
+    CHECK(same(along(stroke.Heading(turned, 0, 0, 300)), {-1, 0, 0}));
+    CHECK(stroke.Share() == 0);
+    CHECK(same(along(stroke.Heading(turned, 0, 0, 50)), {1, 0, 0}));
+    // Back from the game's hands there is no stroke to keep.
+    stroke.Heading(view, 1, 0, 300);
+    stroke.LetGo();
+    CHECK(same(along(stroke.Heading(turned, 0, 0, 300)), {1, 0, 0}));
+
+    // The body comes round to the view, further in a longer step, never past it, and two halves of a step are the step.
+    const cu::FQuat4d from = cu::QuatFromEulerDeg(0, 0, 0), to = cu::QuatFromEulerDeg(0, 60, 0);
+    const auto yaw = [](const cu::FQuat4d& q) { return cu::QuatToRotator(q).Yaw; };
+    CHECK(std::fabs(yaw(abzu::TurnedTo(from, to, 0))) < 1e-9);
+    const double once = yaw(abzu::TurnedTo(from, to, 0.02));
+    CHECK(once > 5 && once < 30);
+    CHECK(std::fabs(yaw(abzu::TurnedTo(abzu::TurnedTo(from, to, 0.01), to, 0.01)) - once) < 1e-6);
+    CHECK(std::fabs(yaw(abzu::TurnedTo(from, to, 1.0)) - 60) < 0.01);
+
+    // A somersault past straight up does not come round, a turn does, and so does a turn made while leaning over.
+    const auto at = [](double pitch, double yaw2, double roll) { return cu::QuatFromEulerDeg(pitch, yaw2, roll); };
+    CHECK(std::fabs(abzu::CameRound(at(80, 30, 0), cu::QuatMul(at(80, 30, 0), at(20, 0, 0)))) < 1e-9);
+    CHECK(std::fabs(abzu::CameRound(at(0, 175, 0), at(0, -175, 0)) - 10) < 1e-9);
+    CHECK(std::fabs(abzu::CameRound(at(40, 0, 25), cu::QuatMul(at(0, 12, 0), at(40, 0, 25))) - 12) < 1e-9);
+
+    // movss xmm0, [rdi + 0x284]; movss xmm1, [rbx + 0x288]; and a constant that is no field.
+    const std::vector<std::uint8_t> code{0xf3, 0x0f, 0x10, 0x87, 0x84, 0x02, 0, 0, 0xf3, 0x0f, 0x10, 0x8b,
+                                         0x88, 0x02, 0,    0,    0xb8, 0x94, 0x02, 0, 0};
+    CHECK(abzu::Reaches(code, {0x284, 0x288}));
+    CHECK(!abzu::Reaches(code, {0x284, 0x28c}));
+}
+
 void TestSeenVolume() {
     for (const int count : {4, 5, 6}) {
         CheckSeenVolume<float>(count);
@@ -2090,6 +2145,7 @@ int main() {
     uht::test::Run("TestSlotsComing", [] { TestSlotsComing(); });
     uht::test::Run("TestStandingLens", [] { TestStandingLens(); });
     uht::test::Run("TestStandingMark", [] { TestStandingMark(); });
+    uht::test::Run("TestAbzuStroke", [] { TestAbzuStroke(); });
     uht::test::Run("TestSeenVolume", [] { TestSeenVolume(); });
     uht::test::Run("TestWorkOut", [] { TestWorkOut(); });
     uht::test::Run("TestStandingGlass", [] { TestStandingGlass(); });

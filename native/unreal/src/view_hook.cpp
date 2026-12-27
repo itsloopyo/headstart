@@ -35,6 +35,7 @@
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/math/angle_utils.h>
 
+#include "abzu_steering.h"
 #include "ascent_steering.h"
 #include "gta_trilogy_steering.h"
 #include "weird_west_steering.h"
@@ -2197,6 +2198,8 @@ void StartSteeringModules(const ue::Discovery& discovery, const cameraunlock::me
         });
     if (HasModule(weird_west::kModuleName))
         StartSteering("Weird West", Steering::WeirdWest, [&] { weird_west::Install(discovery, *g.refl, code); });
+    if (HasModule(abzu::kModuleName))
+        StartSteering("ABZU", Steering::Abzu, [&] { abzu::Install(discovery, *g.refl, code); });
     if (HasModule(gta_trilogy::kModuleName))
         StartSteering("the GTA Trilogy", Steering::GtaTrilogy,
                       [&] {
