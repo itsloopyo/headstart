@@ -78,12 +78,21 @@ float4 VSMain(uint id : SV_VertexID) : SV_Position {
 float3 Decode(float3 c) { return c <= 0.04045 ? c / 12.92 : pow(abs(c + 0.055) / 1.055, 2.4); }
 float3 Encode(float3 c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(abs(c), 1 / 2.4) - 0.055; }
 
+// Mirror's Edge's brightness setting lifts its bars from black, all of them alike: a corner of the screen says to what.
+// With something of the HUD in that corner, what is all but black is a bar.
+// A corner lighter than a quarter is taken for a screen that fades to white.
+bool Bar(int2 at, float4 c) {
+    if (inside.z <= 0 || (all(at >= inside.xy) && all(at < inside.zw)) || c.a < 1) return false;
+    float4 corner = source.Load(int3(any(inside.xy > 0) ? int2(0, 0) : int2(size) - 1, 0));
+    if (corner.a < 1 || any(corner.rgb > 64.5 / 255)) return all(c.rgb < 4.5 / 255);
+    return all(abs(c.rgb - corner.rgb) < 2.5 / 255);
+}
+
 // A texel in linear light, its colour times its cover.
 float4 Light(int2 at) {
     float4 c = source.Load(int3(min(at, int2(size) - 1), 0));
     if (kind == 2) return float4(Decode(saturate(c.rgb)), 1);
-    // Mirror's Edge's brightness setting lifts its bars to 2 of 255.
-    if (inside.z > 0 && (any(at < inside.xy) || any(at >= inside.zw)) && c.a >= 1 && all(c.rgb < 4.5 / 255)) return 0;
+    if (Bar(at, c)) return 0;
     float cover = saturate(c.a);
     if (alphaSquared) cover = sqrt(cover);
     if (linearBlend) return float4(Decode(saturate(c.rgb)), cover);

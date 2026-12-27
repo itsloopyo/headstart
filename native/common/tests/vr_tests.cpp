@@ -944,6 +944,7 @@ void TestHud() {
         Image barred(kW, kH, kNothing);
         barred.Fill(0, 0, kW, 3, black);
         barred.Fill(0, kH - 3, kW, kH, {2, 2, 2, 255});
+        barred.Set(0, 0, {200, 100, 0, 255});
         barred.Set(4, 1, {200, 100, 0, 255});
         barred.Set(5, 5, black);
         const auto hud = p.gpu.Texture(barred);
@@ -953,6 +954,25 @@ void TestHud() {
         const Image clear = p.Show(d, 88);
         CHECK(clear.At(2, 0).a == 0 && clear.At(2, 2).a == 0 && clear.At(2, kH - 3).a == 0 && clear.At(2, kH - 1).a == 0);
         CHECK(Same(clear.At(4, 1), {200, 100, 0}) && clear.At(4, 1).a == 255 && clear.At(5, 5).a == 255);
+
+        // Lifted by the game's brightness setting, with a caption's black edge on one, and a screen that fades to white.
+        barred.Fill(0, 0, kW, 3, {40, 40, 40, 255});
+        barred.Fill(0, kH - 3, kW, kH, {40, 40, 40, 255});
+        barred.Set(4, 1, {200, 100, 0, 255});
+        barred.Set(5, 1, black);
+        const auto lifted = p.gpu.Texture(barred);
+        d.screen = lifted.Get();
+        const Image grey = p.Show(d, 88);
+        CHECK(grey.At(2, 0).a == 0 && grey.At(2, kH - 1).a == 0);
+        CHECK(grey.At(4, 1).a == 255 && Same(grey.At(5, 1), black) && grey.At(5, 1).a == 255 && grey.At(5, 5).a == 255);
+        // Only below, where the last corner says it.
+        d.inside[1] = 0;
+        const Image below = p.Show(d, 88);
+        CHECK(below.At(2, 0).a == 255 && below.At(2, kH - 1).a == 0);
+        d.inside[1] = 3;
+        const auto white = p.gpu.Texture(Image(kW, kH, {255, 255, 255, 255}));
+        d.screen = white.Get();
+        CHECK(p.Show(d, 88).At(2, 0).a == 255);
 
         // Bars at the sides, on a screen wide enough for its HUD to be made smaller by three.
         Image sides(5120, 1440, kNothing);
