@@ -1722,7 +1722,8 @@ void TestStereoProfile() {
     CHECK((*profile::Parse(moved + "[\"Dot_C\", \"Middle\"]\n", "some").vr.crosshair == std::vector<std::string>{"Dot_C", "Middle"}));
     CHECK(profile::Parse(moved + "[]\n", "none").vr.crosshair->empty());
     CHECK(Throws([&] { profile::Parse(moved + "[\"Dot\"]\n", "a name it does not have"); }));
-    CHECK((*profile::Parse("schema = 1\n[vr]\ncrosshair = [\"Dot_C\"]\n", "no [reticle]").vr.crosshair == std::vector<std::string>{"Dot_C"}));
+    CHECK((*profile::Parse("schema = 1\n[game]\ncrosshair = \"backend: native/unreal/src/view_hook.cpp: the shot goes to it\"\n[vr]\ncrosshair = [\"Dot_C\"]\n", "no [reticle]").vr.crosshair == std::vector<std::string>{"Dot_C"}));
+    CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\ncrosshair = [\"Dot_C\"]\n", "nothing to show the aim"); }));
     CHECK(!profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no marks").vr.marksBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nmarks_before_draw = true\n", "marks").vr.marksBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nscale = 1\n", "none late").vr.marksLate.empty());

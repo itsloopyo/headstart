@@ -559,7 +559,7 @@ camera, and `hands_scale` how many times as large, and as far away, they are dra
 where the game has it they cover the same of the view, and what is attached to one goes with it. Measure the scale in the
 game so that they come out life-size: they reach that much further too, and go into a near wall sooner. When one has
 its collision on, or carries a part that has, as static meshes do unless the game turns it off, all of them are left alone
-from then on and the log names the part. The game's own place and size are put back after
+until the game makes new ones, and the log names the part. The game's own place and size are put back after
 each frame, but code of the game's that runs in it, such as a HUD that traces from the muzzle, reads the larger one: check
 the crosshair and the shots. None may also be in `[[follow]]`, `[[eye_anchor]]` or `[weapon]` `parts`, and none may be attached to
 one that is, which is not checked.

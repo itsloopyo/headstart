@@ -725,6 +725,7 @@ Profile Parse(const std::string& text, const std::string& source) {
         }
         if (t->contains("crosshair")) {
             p.vr.crosshair = r.Strings(*t, "crosshair", true);
+            if (!p.reticle && p.crosshair.rfind("backend:", 0) != 0) r.Fail("[vr] crosshair needs a [reticle], or a [game] crosshair that is the backend's: nothing would show the aim");
             for (const std::string& name : *p.vr.crosshair)
                 if (p.reticle && !std::ranges::count(p.reticle->widgets, name) && !std::ranges::count(p.reticle->names, name))
                     r.Fail("[vr] crosshair must be of what [reticle] widget and name list: '" + name + "'");
