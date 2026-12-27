@@ -47,7 +47,7 @@ struct CanvasCrosshair {
 // the profile's [reticle] names. Throws when a detour cannot be made.
 void Install(const ue3::Discovery& discovery, const cameraunlock::memory::LoadedModule& code, view::Trackers& trackers, const Config& config,
              const ue3::Reflection& refl, std::optional<std::uint32_t> processEventSlot,
-             std::optional<ue3::LineCheck> lineCheck, std::optional<ue3::GfxFunctions> gfx,
+             std::optional<ue3::LineCheck> lineCheck, const std::string& noLineCheck, std::optional<ue3::GfxFunctions> gfx,
              std::optional<CanvasCrosshair> canvas, profile::Profile profile);
 
 #if !defined(_WIN64)

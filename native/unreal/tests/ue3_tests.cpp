@@ -5734,6 +5734,26 @@ void TestFindFrameDraw() {
     CHECK(ue3::FindFrameDraw(a, a.module, 0, 4, why) == 0);
 }
 
+// One part that is not found stops no head tracking.
+void TestWithoutLineCheck() {
+    std::printf("-- an UE3 game whose line check is not found\n");
+    const auto lost = [](const std::string& text) { return ue3::WithoutLineCheck(profile::Parse("schema = 1\n" + text, "test"), "no trace"); };
+    const std::string drawn = "[reticle]\ndraw = \"controller.myHUD.PostRender()\"\npositions = [\"controller.myHUD.CenterX\"]\nscreen = [1280, 720]\n";
+    const std::string off = "[collision]\nenabled = false\n";
+    ue3::Untraced u = lost(drawn);
+    CHECK(u.collision.ends_with("no trace") && u.crosshair.ends_with("no trace"));
+    u = lost(drawn + off);
+    CHECK(u.collision.empty() && !u.crosshair.empty());
+    u = lost("");
+    CHECK(!u.collision.empty() && u.crosshair.empty());
+    // A widget has only its distance from the line check, and a canvas's tile has nothing from it.
+    for (const char* own : {"[reticle]\nwidget = \"XClikHUDCrosshair\"\n", "[reticle]\nwidget = \"PecanHUDReticleManager\"\nscript = true\n",
+                            "[reticle]\ncanvas = true\ndrawn_in = \"A.DrawHUD\"\npoint = \"P\"\n"}) {
+        u = lost(own);
+        CHECK(!u.collision.empty() && u.crosshair.empty());
+    }
+}
+
 void TestProfileChecks() {
     std::printf("-- UE3 profile checks\n");
     const std::string gate = "[[gate]]\nkind = \"while_true\"\npath = ";
@@ -6214,6 +6234,7 @@ int main() {
     Run("TestSurfacePlaces", [] { TestSurfacePlaces(); });
     Run("TestFindFrameDraw", [] { TestFindFrameDraw(); });
     Run("TestCountAlone", [] { TestCountAlone(); });
+    Run("TestWithoutLineCheck", [] { TestWithoutLineCheck(); });
     Run("TestProfileChecks", [] { TestProfileChecks(); });
     Run("TestReticleMath", [] { TestReticleMath(); });
     Run("TestHudLens", [] { TestHudLens(); });

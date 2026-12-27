@@ -332,10 +332,8 @@ void RunUe3(const std::wstring& dir, const Config& config, bool aiming, const ca
                                  ": [reticle] hud is UE4's; a UE3 HUD's crosshair is [reticle] canvas or draw");
     std::optional<ue3::LineCheck> lineCheck;
     // The lean's collision and the crosshair's aim line both trace through it.
-    if (gameProfile.collision.enabled ||
-        (gameProfile.reticle && (gameProfile.reticle->draw || gameProfile.reticle->eased ||
-                                 gameProfile.reticle->gfxMovie || !gameProfile.reticle->invoke.empty() ||
-                                 !gameProfile.reticle->native.empty()))) {
+    std::string noLineCheck;
+    if (gameProfile.collision.enabled || (gameProfile.reticle && ue3::TracesAim(*gameProfile.reticle))) {
         for (int attempt = 1;; ++attempt) {
             ue3::LineCheckResult found = ue3::FindLineCheck(g_mem, module.Map(), module);
             const char* maker = "AActor::execTrace";
@@ -365,9 +363,10 @@ void RunUe3(const std::wstring& dir, const Config& config, bool aiming, const ca
                 break;
             }
             log::Line("discovery: no line check for the lean or the crosshair: %s", found.why.c_str());
-            if (!found.retry || std::chrono::steady_clock::now() - started > kStartupWait)
-                throw std::runtime_error("the UE3 line check was not found; a profile with [collision] enabled = false "
-                                         "and no [reticle] draw, eased, gfx_movie, invoke or native runs without it");
+            if (!found.retry || std::chrono::steady_clock::now() - started > kStartupWait) {
+                noLineCheck = found.why;
+                break;
+            }
             std::this_thread::sleep_for(kRetryEvery);
         }
     }
@@ -449,7 +448,7 @@ void RunUe3(const std::wstring& dir, const Config& config, bool aiming, const ca
 #ifdef UHT_DEV_INPUT
     ue3view::DevWatchFrom(dir);
 #endif
-    ue3view::Install(*g_ue3, module, *g_trackers, config, *g_ue3Reflection, processEvent, std::move(lineCheck),
+    ue3view::Install(*g_ue3, module, *g_trackers, config, *g_ue3Reflection, processEvent, std::move(lineCheck), noLineCheck,
                      gfx, std::move(canvas), std::move(gameProfile));
 #ifdef UHT_DEV_INPUT
     dev::StartIsolatedInputIfAsked(dir);

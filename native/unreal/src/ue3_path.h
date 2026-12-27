@@ -42,6 +42,16 @@ void CheckPath(const ue::Path& path);
 // [[follow]] with no ProcessEvent to run it.
 void CheckProfile(const profile::Profile& profile, bool canCall);
 
+// Whether [reticle] traces its aim through the engine's line check, and cannot place the crosshair without it. A widget
+// has only the distance of the aim from it.
+bool TracesAim(const profile::Reticle& reticle);
+// What the game goes without where the line check is not found, for `why`: the reason for each, empty for what the profile
+// does not ask for.
+struct Untraced {
+    std::string collision, crosshair;
+};
+Untraced WithoutLineCheck(const profile::Profile& p, const std::string& why);
+
 // `path` without its last step: what that step is taken on
 // ("controller.myHUD.PostRender()" is "controller.myHUD"). `path` has a step.
 ue::Path Holder(const ue::Path& path);

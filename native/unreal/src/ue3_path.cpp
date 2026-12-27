@@ -82,6 +82,15 @@ ue::Path Holder(const ue::Path& path) {
     return on;
 }
 
+bool TracesAim(const profile::Reticle& r) { return r.draw || r.eased || r.gfxMovie || !r.invoke.empty() || !r.native.empty(); }
+
+Untraced WithoutLineCheck(const profile::Profile& p, const std::string& why) {
+    Untraced out;
+    if (p.collision.enabled) out.collision = "the engine's line check was not found, so a lean can go through walls: " + why;
+    if (p.reticle && TracesAim(*p.reticle)) out.crosshair = "the engine's line check, which the aim is traced with, was not found: " + why;
+    return out;
+}
+
 void CheckProfile(const profile::Profile& p, bool canCall) {
     if (p.playerActor)
         throw std::runtime_error("profile " + p.source + ": [player] actor is UE4's and UE5's; a UE3 player is its Pawn");

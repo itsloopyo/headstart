@@ -5918,7 +5918,7 @@ void StartStereo() {
 
 void Install(const ue3::Discovery& discovery, const cameraunlock::memory::LoadedModule& code, view::Trackers& trackers, const Config& config,
              const ue3::Reflection& refl, std::optional<std::uint32_t> processEventSlot,
-             std::optional<ue3::LineCheck> lineCheck, std::optional<ue3::GfxFunctions> gfx,
+             std::optional<ue3::LineCheck> lineCheck, const std::string& noLineCheck, std::optional<ue3::GfxFunctions> gfx,
              std::optional<CanvasCrosshair> canvas, profile::Profile profile) {
     g_trackers = &trackers;
     view::SetTrackingEnabled(config.enable_on_startup);
@@ -5951,6 +5951,7 @@ void Install(const ue3::Discovery& discovery, const cameraunlock::memory::Loaded
         for (const ue::Path& path : gate.unlessAny) unless += (unless.empty() ? ", unless " : " or ") + path.text;
         log::Line("profile: gate %s holds the pose off as '%s'%s", gate.path.text.c_str(), gate.reason.c_str(), unless.c_str());
     }
+    const ue3::Untraced untraced = lineCheck ? ue3::Untraced{} : ue3::WithoutLineCheck(g.profile, noLineCheck);
     const bool collision = lineCheck && g.profile.collision.enabled;
     if (collision && lineCheck->params) {
         // TRACE_World means nothing to this line check, so the profile says
@@ -5973,6 +5974,8 @@ void Install(const ue3::Discovery& discovery, const cameraunlock::memory::Loaded
         g_lean.emplace(*lineCheck, flags, 0, static_cast<float>(g.profile.collision.radiusCm));
         log::Line("lean: kept %.0f cm off walls by the engine's line check, flags 0x%x", g.profile.collision.radiusCm, flags);
         feature::On("lean-collision");
+    } else if (!untraced.collision.empty()) {
+        feature::Off("lean-collision", untraced.collision);
     } else {
         log::Line("lean: the profile turns lean collision off");
         feature::Off("lean-collision", "the profile turns it off, so a lean can go through walls");
@@ -5997,14 +6000,14 @@ void Install(const ue3::Discovery& discovery, const cameraunlock::memory::Loaded
 #endif
     cameraunlock::hooks::InitializeHooksOrThrow();
     if (g_engine) StartStereo();
-    const bool traced = g.profile.reticle &&
-                        (g.profile.reticle->draw || g.profile.reticle->eased || g.profile.reticle->gfxMovie ||
-                         !g.profile.reticle->invoke.empty() || !g.profile.reticle->native.empty());
+    const bool traced = g.profile.reticle && ue3::TracesAim(*g.profile.reticle);
     // A HUD widget can have no aim trace of its own. Use the game's actor trace
     // where available so a target in front of a wall sets the depth.
     if (!traced && g.profile.reticle && lineCheck && !lineCheck->params && lineCheck->traceActors)
         g_vrAimTrace.emplace(*lineCheck, lineCheck->traceActors, 0, 0.0f);
-    if (traced && !g.profile.reticle->traceFlags && !lineCheck->traceActors) {
+    if (!untraced.crosshair.empty()) {
+        hold::Missing("crosshair", untraced.crosshair);
+    } else if (traced && !g.profile.reticle->traceFlags && !lineCheck->traceActors) {
         hold::Missing("crosshair", "the flags a trace that takes actors in is built with were not found: " + lineCheck->actorsWhy);
     } else if (traced) {
         const profile::Reticle& ret = *g.profile.reticle;
